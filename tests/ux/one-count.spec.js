@@ -30,7 +30,8 @@ test.describe("域名入口", () => {
     const lane = page.locator("[data-progress-lane=owner]"), stopped = page.locator("[data-progress-state=outcome_unknown]");
     await expect(lane.getByRole("heading")).toHaveText("等你2");
     await expect(lane.locator("article"), "要他定的那件").toHaveCount(1);
-    await expect(stopped.locator("summary"), "没做完的单列，算在上面那个数里").toHaveText("已中断 · 结果待核对 · 1");
+    await expect(stopped.locator("article"), "没做完的接着列，算在上面那个数里").toHaveCount(1);
+    await expect(stopped).toContainText("没做完");
     expect(await lane.evaluate((el) => el.nextElementSibling?.getAttribute("data-progress-state")), "紧跟在等你下面").toBe("outcome_unknown");
     await expect(badge(page)).toHaveText("2");
     await capture(page, "progress");

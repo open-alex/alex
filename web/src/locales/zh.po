@@ -1846,7 +1846,6 @@ msgstr "事项等我确认完成"
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
-#: src/pages/ProgressPage.tsx
 msgid "事项详情"
 msgstr "事项详情"
 
@@ -2383,7 +2382,6 @@ msgstr "你许可了「完全放开」：选这一档时，它不受目录限制
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
-#: src/components/OwnerList.tsx
 #: src/components/WaitContext.tsx
 msgid "你说的"
 msgstr "你说的"
@@ -3171,8 +3169,10 @@ msgstr "关闭通知"
 msgid "其中 1 个位置留给你刚说的话"
 msgstr "其中 1 个位置留给你刚说的话"
 
+#: src/components/home/TaskPane.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/telemetry/UsageByWork.tsx
+#: src/pages/ProgressPage.tsx
 msgid "其他"
 msgstr "其他"
 
@@ -3279,10 +3279,6 @@ msgstr "最近 20 次自动归类里已纠正 3 次，自动归类暂停了。�
 #: src/components/shell/Frame.tsx
 msgid "最近 24 小时暂无用量记录。"
 msgstr "最近 24 小时暂无用量记录。"
-
-#: src/pages/ProgressPage.tsx
-msgid "最近 24 小时还没有事情完成"
-msgstr "最近 24 小时还没有事情完成"
 
 #: src/components/shell/twigs.ts
 msgid "最近 7 天"
@@ -3589,6 +3585,11 @@ msgstr "别名"
 #: src/pages/RepositoryTreeView.tsx
 msgid "别名 · {0}"
 msgstr "别名 · {0}"
+
+#. placeholder {0}: wait.target
+#: src/lib/workStatus.ts
+msgid "到 {0} 接着做"
+msgstr "到 {0} 接着做"
 
 #: src/components/Continuation.tsx
 msgid "到原对话答复"
@@ -4425,6 +4426,15 @@ msgstr "同一远端的副本归为一个仓库。主仓用于标明项目入口
 msgid "同事拉进去的"
 msgstr "同事拉进去的"
 
+#: src/components/home/TaskPane.tsx
+#: src/components/OwnerList.tsx
+msgid "同名 {n} 条"
+msgstr "同名 {n} 条"
+
+#: src/components/OwnerList.tsx
+msgid "同名的另外几条"
+msgstr "同名的另外几条"
+
 #: src/pages/KnowledgePage.tsx
 msgid "同意对外"
 msgstr "同意对外"
@@ -4825,10 +4835,6 @@ msgstr "在「渠道」页连接和管理飞书。"
 msgid "在事项中发起新对话时可指定这些目录。"
 msgstr "在事项中发起新对话时可指定这些目录。"
 
-#: src/pages/ProgressPage.tsx
-msgid "在列表中查看"
-msgstr "在列表中查看"
-
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
 msgstr "在副本里改"
@@ -4894,11 +4900,10 @@ msgid "在浏览器里用"
 msgstr "在浏览器里用"
 
 #. placeholder {0}: wait.target
-#: src/components/chat/threadActivity.ts
+#: src/lib/workStatus.ts
 msgid "在等{0}"
 msgstr "在等{0}"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/WaitContext.tsx
 msgid "在等{target}"
 msgstr "在等{target}"
@@ -5331,7 +5336,6 @@ msgid "对比度"
 msgstr "对比度"
 
 #: src/components/chat/TalkTop.tsx
-#: src/components/OwnerList.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/Phone.tsx
 #: src/components/shell/TabStrip.tsx
@@ -5574,10 +5578,6 @@ msgstr "左侧栏 (⌘B)"
 msgid "已中断"
 msgstr "已中断"
 
-#: src/pages/ProgressPage.tsx
-msgid "已中断 · 结果待核对"
-msgstr "已中断 · 结果待核对"
-
 #: src/components/OwnerList.tsx
 msgid "已交代放回"
 msgstr "已交代放回"
@@ -5769,6 +5769,10 @@ msgstr "已启用本机话题分类器，保存时会核对先前的前提。只
 #: src/components/shell/twigs.ts
 msgid "已回复"
 msgstr "已回复"
+
+#: src/lib/workStatus.ts
+msgid "已回复，没有独立核对过"
+msgstr "已回复，没有独立核对过"
 
 #: src/components/home/TaskOutcome.tsx
 msgid "已回复「{request}」"
@@ -5979,10 +5983,6 @@ msgstr "已撤销引用，原记忆保留"
 #: src/components/home/TaskOutcome.tsx
 msgid "已收到回复，具体内容可展开查看。"
 msgstr "已收到回复，具体内容可展开查看。"
-
-#: src/pages/ProgressPage.tsx
-msgid "已收到回复，未核实独立交付。"
-msgstr "已收到回复，未核实独立交付。"
 
 #: src/components/OwnerList.tsx
 #: src/components/telemetry/Patrol.tsx
@@ -6551,10 +6551,6 @@ msgstr "当前没有在线设备"
 msgid "当前没有在线设备，所有档位均不可派发"
 msgstr "当前没有在线设备，所有档位均不可派发"
 
-#: src/pages/ProgressPage.tsx
-msgid "当前没有正在执行的任务"
-msgstr "当前没有正在执行的任务"
-
 #: src/pages/RepositoriesPage.tsx
 msgid "当前清单中没有此仓库。"
 msgstr "当前清单中没有此仓库。"
@@ -6625,9 +6621,7 @@ msgid "待导入 {available}"
 msgstr "待导入 {available}"
 
 #: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 #: src/lib/workStatus.ts
-#: src/pages/ProgressPage.tsx
 msgid "待开始"
 msgstr "待开始"
 
@@ -6899,6 +6893,7 @@ msgstr "手机扫码或点桌面直达按钮都可以，确认后本页自动进
 
 #: src/components/home/Side.tsx
 #: src/components/Meet.tsx
+#: src/components/OwnerList.tsx
 #: src/pages/Groups.tsx
 msgid "打开"
 msgstr "打开"
@@ -6927,6 +6922,10 @@ msgstr "打开《{title}》"
 msgid "打开「对我生效」"
 msgstr "打开「对我生效」"
 
+#: src/components/OwnerList.tsx
+msgid "打开事项"
+msgstr "打开事项"
+
 #: src/components/home/TaskPane.tsx
 msgid "打开事项页"
 msgstr "打开事项页"
@@ -6952,7 +6951,6 @@ msgstr "打开完整搜索目录"
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerAsk.tsx
 #: src/components/OwnerList.tsx
-#: src/pages/ProgressPage.tsx
 msgid "打开对话"
 msgstr "打开对话"
 
@@ -8471,10 +8469,6 @@ msgstr "暂时无法继续"
 msgid "暂时没有可验证的同平台安装包。"
 msgstr "暂时没有可验证的同平台安装包。"
 
-#: src/pages/ProgressPage.tsx
-msgid "暂时没有进行中或需要处理的任务。"
-msgstr "暂时没有进行中或需要处理的任务。"
-
 #: src/shell/Shell.tsx
 msgid "暂时读不到待处理对话"
 msgstr "暂时读不到待处理对话"
@@ -8598,10 +8592,6 @@ msgstr "有人私聊机器人，它没有回答"
 msgid "有人问：「{0}」"
 msgstr "有人问：「{0}」"
 
-#: src/components/home/TaskPane.tsx
-msgid "有回复"
-msgstr "有回复"
-
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
 msgstr "有改动没保存"
@@ -8658,7 +8648,6 @@ msgstr "有结果"
 
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 msgid "有结果，可以看了"
 msgstr "有结果，可以看了"
 
@@ -9002,14 +8991,21 @@ msgstr "查看仓库清单"
 msgid "查看仓库详情"
 msgstr "查看仓库详情"
 
+#. placeholder {0}: it.title
 #: src/components/home/TaskPane.tsx
-msgid "查看任务：{title}"
-msgstr "查看任务：{title}"
+msgid "查看任务：{0}"
+msgstr "查看任务：{0}"
 
-#. placeholder {0}: data[id].length
-#: src/pages/ProgressPage.tsx
+#. placeholder {0}: idle.length
+#. placeholder {0}: rows.length
+#: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 msgid "查看全部 · {0}"
 msgstr "查看全部 · {0}"
+
+#: src/pages/ProgressPage.tsx
+msgid "查看全部 · {all}"
+msgstr "查看全部 · {all}"
 
 #: src/components/home/Side.tsx
 msgid "查看全部 · {count}"
@@ -9152,7 +9148,6 @@ msgid "查看等待"
 msgstr "查看等待"
 
 #: src/components/WaitContext.tsx
-#: src/pages/ProgressPage.tsx
 msgid "查看结果"
 msgstr "查看结果"
 
@@ -9389,21 +9384,15 @@ msgid "正在保存…"
 msgstr "正在保存…"
 
 #: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "正在做"
-
-#: src/components/OwnerList.tsx
-msgid "正在做 · {going}"
-msgstr "正在做 · {going}"
 
 #. placeholder {0}: doing.length
 #: src/components/home/Side.tsx
@@ -10056,10 +10045,6 @@ msgstr "没有独立检查记录"
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "没有独立检查记录，是你看过以后点的完成。"
 
-#: src/pages/ProgressPage.tsx
-msgid "没有登记中的等待"
-msgstr "没有登记中的等待"
-
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
 msgstr "没有确认送达，请先查看执行记录。"
@@ -10071,6 +10056,16 @@ msgstr "没有符合条件的事项。"
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "没有等你的"
+
+#: src/components/home/TaskPane.tsx
+#: src/pages/ProgressPage.tsx
+msgid "没有等你的事"
+msgstr "没有等你的事"
+
+#: src/components/home/TaskPane.tsx
+#: src/pages/ProgressPage.tsx
+msgid "没有等你的事，也没有在做的"
+msgstr "没有等你的事，也没有在做的"
 
 #. placeholder {0}: e.message
 #: src/components/shell/usePin.ts
@@ -10116,10 +10111,6 @@ msgstr "没有连上 Alex，请稍后再试"
 #: src/pages/ProfilePicks.tsx
 msgid "没有选"
 msgstr "没有选"
-
-#: src/pages/ProgressPage.tsx
-msgid "没有需要你决定的事"
-msgstr "没有需要你决定的事"
 
 #: src/components/MeetPortrait.tsx
 msgid "没看成"
@@ -10698,10 +10689,6 @@ msgstr "登记等待"
 #: src/components/nodes/TopologyStage.tsx
 msgid "监听中"
 msgstr "监听中"
-
-#: src/components/home/TaskPane.tsx
-msgid "目前没有任务"
-msgstr "目前没有任务"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目录"
@@ -11355,12 +11342,10 @@ msgstr "等我"
 msgid "等本轮执行结果"
 msgstr "等本轮执行结果"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "等条件"
@@ -11372,6 +11357,10 @@ msgstr "等条件再开始"
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
 msgstr "等着开始"
+
+#: src/components/chat/threadActivity.ts
+msgid "等额度"
+msgstr "等额度"
 
 #: src/components/home/Reply.tsx
 msgid "答：{words}"
@@ -12230,6 +12219,10 @@ msgstr "该设备没有可导入的技能。"
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "该飞书消息已撤回 · 正文已隐藏"
 
+#: src/components/OwnerList.tsx
+msgid "详情"
+msgstr "详情"
+
 #: src/pages/OverviewPage.tsx
 msgid "说一件事，或者问问进度"
 msgstr "说一件事，或者问问进度"
@@ -13045,6 +13038,10 @@ msgstr "这个机器人建得早，比现在新建的少 {0} 项权限。群里�
 msgid "这个模型已移除，请换一个或到模型页恢复。"
 msgstr "这个模型已移除，请换一个或到模型页恢复。"
 
+#: src/components/home/TaskPane.tsx
+msgid "这个话题没有等你的事"
+msgstr "这个话题没有等你的事"
+
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "这个身份只有查看权限。请使用可操作的身份登录。"
@@ -13303,8 +13300,10 @@ msgid "进行与等待"
 msgstr "进行与等待"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/ProgressPage.tsx
 msgid "进行中"
 msgstr "进行中"
 

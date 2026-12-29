@@ -60,6 +60,8 @@ const (
 	orphanUnsaved  = "the ending could not be stored"
 	orphanChanged  = "what it began with has changed"
 	orphanCopy     = "interrupted before switching to a copy"
+	orphanSpoken   = "the owner has said something since"
+	orphanStuck    = "it went on several times and got nothing done"
 )
 
 // ReconcileOfflineOrphans gives up the turns of devices nothing was heard from
@@ -133,6 +135,10 @@ func (h *Hub) reconcileTurn(ctx context.Context, sess domain.Session, d store.De
 		content = say.T("%s。", here(copyRecovery()))
 	case orphanChanged:
 		content = say.T("设备重新连上时，这一轮已经中断。你的全局指令、角色、技能或外部服务和它开始时对不上了，所以没有自动接着做。先核对做到了哪一步，要接着做就说「继续」，会按现在的来。")
+	case orphanSpoken:
+		content = say.T("设备重新连上时，这一轮已经中断。你后来又说了新的，按新的来，这一轮不再自动接着做。")
+	case orphanStuck:
+		content = say.T("设备接连重启，这一轮自动接着做了 %d 次，每次都没有进展就又断了，先停在这里。先看看设备为什么重启，要接着做就说「继续」。", goesOnIdle)
 	case orphanUnsaved:
 		content = say.T("这一轮在设备上已经结束，但它的收尾没能存下来，所以结果标成未确认。核对后可以接着说。")
 	case orphanGaveWay:

@@ -242,7 +242,7 @@ test("总台一句话建项目并绑定原会话，查全局进度无需模型",
   await capture(page, "status");
   await told.getByRole("link", { name: "待开始 · 1" }).click();
   const idle = page.locator("[data-progress-state=idle]");
-  await expect(idle.locator("article")).toBeInViewport();
+  await expect(idle.locator("article"), "点进来就摊开着").toBeInViewport();
   await expect(idle.locator("article")).toContainText(project.name);
 });
 test("运行中未挂事项的会话显示在正在做，审批进入等你，本人停下的不留在任何一栏", async ({
@@ -415,7 +415,7 @@ for (const mobile of [false, true]) {
       const hidden = lane
         .locator("article")
         .filter({ hasText: "需要核对的最早一项" });
-      await hidden.getByRole("link", { name: "事项详情" }).click();
+      await hidden.getByRole("link", { name: "打开事项" }).click();
       await expect(page).toHaveURL(new RegExp("/missions/" + oldest + "$"));
       expect(
         (await (await request.get("/api/v1/status")).json()).telemetry
@@ -896,8 +896,8 @@ for (const width of [1440, 390])
       await fits(page);
       await capture(page, "broken-home");
       await page.goto("/progress?show=outcome_unknown");
-      await expect(listed.locator("summary")).toHaveText("已中断 · 结果待核对 · 2");
-      await expect(page.locator("main")).not.toContainText("暂时没有进行中或需要处理的任务");
+      await expect(listed.locator("article")).toHaveCount(2);
+      await expect(page.locator("[data-owner-none]")).toHaveCount(0);
       await expect(listed).toBeInViewport({ ratio: 1 });
       await fits(page);
       await capture(page, "broken-progress");

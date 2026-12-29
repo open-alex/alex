@@ -278,7 +278,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 		return err
 	}
 	if c.ProjectID != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?1,NULLIF(?2,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?1,NULLIF(?2,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id,by_default=0,
  node_id=iif(project_id IS excluded.project_id,node_id,''),cwd=iif(project_id IS excluded.project_id,cwd,'')`, mid, *c.ProjectID); err != nil {
 			return say.Errorf("无法关联，请确认项目仍存在")
 		}

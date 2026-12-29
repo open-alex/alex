@@ -1007,8 +1007,10 @@ export interface ProgressItem {
   /** "failed" did not get done, "confirm" is done and waits for the owner to say so. */
   phase: "failed" | "confirm" | (string & {});
   since: string;
-  /** What it is doing right now, from its latest tool run. */
+  /** The last sentence the executor wrote. Never the command it runs. */
   step?: string;
+  /** The project of its mission. Two with the same name are not the same work. */
+  project?: string;
   /** Titles of what waits for this one. */
   holds?: string[];
   /** Whose failure it is, to say that the owner has seen it. */
@@ -1085,6 +1087,10 @@ export interface WaitInfo {
   project?: string;
   kind: string;
   target: string;
+  /** 这件事对他来说到哪一步了，比如「改好了，排队上线」。有这一句就不写 target。 */
+  plain?: string;
+  /** 同一句只用一两个词，左栏用。 */
+  short?: string;
   action: string;
   commit?: string;
   branch?: string;

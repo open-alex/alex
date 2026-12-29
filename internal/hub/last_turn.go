@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -238,7 +238,7 @@ func openEnds(ctx context.Context, h *Hub) (map[domain.ThreadID]lastTurn, error)
 	return out, err
 }
 
-// showWhereAt adds to what is being done since when, and what it is at.
+// showWhereAt adds to what is being done since when, and what was said of it last.
 func showWhereAt(ctx context.Context, h *Hub, items []ProgressItem, threads map[domain.ThreadID]domain.Thread) error {
 	turns, err := lastTurns(ctx, h, `t.status IN ('running', 'starting', 'queued')`)
 	if err != nil {
@@ -262,36 +262,65 @@ func showWhereAt(ctx context.Context, h *Hub, items []ProgressItem, threads map[
 			it.Phase, it.Detail = state, text
 		}
 		if state == "running" {
-			it.Step = stepNow(ctx, h, t.ID, it.Since)
+			it.Step = lastSaid(ctx, h, t.ID)
 		}
 	}
 	return nil
 }
 
-// stepNow names the tool a turn used last. Before the first one there is
-// nothing to say.
-func stepNow(ctx context.Context, h *Hub, tid domain.ThreadID, began time.Time) string {
-	var tool, target string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT tool, target FROM tool_runs
-WHERE thread_id=? AND message_id='' AND kind<>'thinking' AND rtrim(started_at, 'Z')>=? ORDER BY rtrim(started_at, 'Z') DESC, rowid DESC LIMIT 1`, tid, sqlTime(began)).Scan(&tool, &target)
+// lastSaid is the last sentence an executor wrote in the turn that goes on. Which
+// command it runs tells the owner nothing, so without a sentence there is none.
+func lastSaid(ctx context.Context, h *Hub, tid domain.ThreadID) string {
+	sess, err := h.store.GetLatestSessionByThread(ctx, tid)
 	if err != nil {
 		return ""
 	}
-	label := protocol.HumanizeTool(tool)
-	if label.Category == "command" {
-		target = cleanFeishuShellCommand(target)
+	d, err := h.store.OpenDraft(ctx, tid, sess.ID)
+	if err != nil {
+		return ""
 	}
-	target = shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(target, 1200)), " "), 80)
-	if label.Category == "command" && target != "" {
-		return say.T("运行 %s", target)
+	for _, p := range slices.Backward(d.Said) {
+		if line := lastSentence(p.Text); line != "" {
+			return shorten(strings.Join(strings.Fields(store.RedactAndBoundPreview(line, 1200)), " "), 80)
+		}
 	}
-	return strings.TrimSpace(label.DisplayName + " " + target)
+	return ""
 }
+
+var (
+	aRule     = regexp.MustCompile(`^(\||[-*_=]{3,}$)`)
+	aMark     = regexp.MustCompile(`^(#{1,6}|[-*+>]|\d+[.)])\s+`)
+	aLink     = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	aLongPath = regexp.MustCompile(`(^|[^\w/.:~-])(?:~|/(?:Users|home|root|private|tmp|var|opt|Volumes))/(?:[\w.@+-]+/)*([\w.@+-]+)`)
+)
+
+// lastSentence is the last line of a text that reads as a sentence, without its marks and
+// with files by their names. Tables and code are none.
+func lastSentence(md string) string {
+	last, code := "", false
+	for line := range strings.Lines(md) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			code = !code
+		} else if !code && line != "" && !aRule.MatchString(line) {
+			last = line
+		}
+	}
+	last = aLink.ReplaceAllString(aMark.ReplaceAllString(last, ""), "$1")
+	last = strings.NewReplacer("**", "", "__", "", "`", "").Replace(last)
+	return strings.TrimRight(aLongPath.ReplaceAllString(last, "$1$2"), "：: ")
+}
+
+// notAskedFor picks the conversations that Alex began himself: those that read the
+// history of a device, those he opened with a greeting to get to know the owner, and
+// work he found. What came of them has a place of its own.
+const notAskedFor = `(t.begun_by='alex' OR EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||t.id)
+ OR (SELECT sender_type FROM messages WHERE thread_id=t.id ORDER BY rowid LIMIT 1)='assistant')`
 
 // answeredTurns lists the conversations outside any mission that were answered,
 // the latest first. A scheduled task has one row here too.
 func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []ProgressItem, err error) {
-	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(i.updated_at, 'Z')>=?`, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(i.updated_at, 'Z')>=? AND NOT `+notAskedFor, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}

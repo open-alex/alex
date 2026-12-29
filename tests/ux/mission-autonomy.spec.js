@@ -192,7 +192,7 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     expect(revised.summary).not.toContain("版本复验通过");
     expect(show().mailbox).toHaveLength(6);
     await page.goto(base + "/progress");
-    await page.getByText("待开始 · 1").click();
+    await page.getByText("其他 · 1").click();
     const card = page
       .locator("[data-progress-state=idle] article")
       .filter({ hasText: "版本核对" });
@@ -203,7 +203,7 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     const digest=(await (await page.request.get(base+"/api/v1/progress",{headers:{"X-Alex-Web":"1"}})).json()).summary;
     expect(digest).toContain("待开始 · 1　版本核对");
     expect(digest).not.toMatch(/人工补查|版本复验通过/);
-    await card.getByRole("link", { name: "事项详情" }).click();
+    await card.getByRole("link", { name: "打开事项" }).click();
     await expect(
       page.getByText("核对下一版的输出", { exact: true }).first(),
     ).toBeVisible();

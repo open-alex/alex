@@ -342,6 +342,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     );
     const pending = page.locator("[data-progress-lane=doing] details").filter({ hasText: "完成清单" });
     await expect(pending.locator("summary")).toHaveText(/完成清单 · 0\/2/);
+    await page.locator("[data-progress-lane=doing] article").filter({ hasText: "修复计算结果" }).getByRole("button", { name: "详情", exact: true }).click();
     await pending.locator("summary").click();
     await expect(pending).toContainText("分支集成 · 待核验");
     await info.attach("unverified.png", {
@@ -456,6 +457,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     });
     const done = page.locator("[data-progress-lane=done]");
     await expect(done).toContainText(reached);
+    await done.getByRole("button", { name: "详情", exact: true }).click();
     await done.getByRole("link", { name: "事项详情" }).click();
     await expect(page).toHaveURL(site + "/missions/" + mid);
     const delivery = page.getByRole("region", { name: "交付核验" });

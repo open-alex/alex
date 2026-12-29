@@ -501,9 +501,9 @@ func TestSummarySaysWhatThereIsToDecide(t *testing.T) {
 	}
 }
 
-// How long it has been going on counts from the start of the turn, and what it
-// is at comes from the tool it used last.
-func TestWorkShowsItsStartAndStep(t *testing.T) {
+// How long it has been going on counts from the start of the turn. What it is at are
+// the executor's own words, never the command it runs.
+func TestWorkShowsItsStartAndLastWords(t *testing.T) {
 	h, cmds := ownerSite(t)
 	setTestNow(h, time.Now().UTC())
 	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "查一下慢查询"}, viaLocal).ThreadID
@@ -512,26 +512,34 @@ func TestWorkShowsItsStartAndStep(t *testing.T) {
 	if first.Phase != "running" || first.Step != "" || time.Since(first.Since).Abs() > time.Minute {
 		t.Fatalf("%+v", first)
 	}
-	use := func(kind, tool, target string) {
+	var seq int64
+	event := func(kind string, payload map[string]string) {
 		t.Helper()
+		seq++
 		time.Sleep(2 * time.Millisecond)
 		setTestNow(h, time.Now().UTC())
-		raw, err := json.Marshal(map[string]string{"id": domain.NewID("trn"), "kind": kind, "tool": tool, "target": target, "command_id": cmd.CommandID})
+		payload["command_id"] = cmd.CommandID
+		raw, err := json.Marshal(payload)
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, EventType: protocol.EventToolStarted, Payload: raw})
+		h.handleNodeEvent(t.Context(), protocol.NodeEventParams{SessionID: cmd.SessionID, Seq: seq, EventType: kind, Payload: raw})
 	}
-	for _, tc := range []struct{ kind, tool, target, want string }{
-		{"command", "shell", "go test ./...", "运行 go test ./..."},
-		{"thinking", "reasoning", "", "运行 go test ./..."},
-		{"command", "shell", `/bin/zsh -lc 'go vet ./... && ls'`, "运行 go vet ./... && ls"},
-		{"command", "shell", "/bin/zsh -lc \"python3 - <<'PY'\nprint(1", "运行 python3 - <<'PY' print(1"}, // cut off on its way
-		{"file", "read", "internal/hub/progress.go", "读取文件 internal/hub/progress.go"},
+	for _, tc := range []struct{ kind, text, want string }{
+		{"command", "go test ./...", ""},
+		{"says", "先看**慢日志**。\n\n- 再读 [计划](docs/plan.md)：", "再读 计划"},
+		{"command", "/bin/zsh -lc 'go vet ./... && ls'", "再读 计划"},
+		{"thinking", "", "再读 计划"},
+		{"says", "对照 `/Users/x/work/app/slow.log` 里的三条\n\n```sh\nmake check\n```\n| 表 | 行 |", "对照 slow.log 里的三条"},
+		{"file", "internal/hub/progress.go", "对照 slow.log 里的三条"},
 	} {
-		use(tc.kind, tc.tool, tc.target)
+		if tc.kind == "says" {
+			event(protocol.EventAssistantDelta, map[string]string{"text": tc.text, "part": domain.NewID("p")})
+		} else {
+			event(protocol.EventToolStarted, map[string]string{"id": domain.NewID("trn"), "kind": tc.kind, "tool": "shell", "target": tc.text})
+		}
 		if _, it := placed(t, h, inThread(id)); it.Step != tc.want || !it.Since.Equal(first.Since) {
-			t.Errorf("after %s: %q since %v, want %q since %v", tc.tool, it.Step, it.Since, tc.want, first.Since)
+			t.Errorf("after %s %q: %q since %v, want %q since %v", tc.kind, tc.text, it.Step, it.Since, tc.want, first.Since)
 		}
 	}
 	finishReply(t, h, cmd)
@@ -545,8 +553,71 @@ func TestWorkShowsItsStartAndStep(t *testing.T) {
 		t.Errorf("%+v", again)
 	}
 	asks(t, h, next, map[string]any{"action": "goal", "goal": "慢查询都有索引"})
-	if _, it := placed(t, h, inThread(id)); it.Mission == "" || !it.Since.Equal(again.Since) || it.Step != "按你的要求登记" {
+	if _, it := placed(t, h, inThread(id)); it.Mission == "" || !it.Since.Equal(again.Since) || it.Step != "" {
 		t.Errorf("%+v", it)
+	}
+}
+
+// What a goal was told to do, a command or a path maybe, is no answer to what it is
+// doing. That its device is gone is one.
+func TestInstructionIsNotWhatItIsDoing(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	var made struct{ Mission domain.Mission }
+	w := webCall(t, h, "POST", "/api/v1/missions", map[string]string{"title": "慢查询", "goal": "慢查询都有索引"}, viaLocal)
+	if err := json.Unmarshal(w.Body.Bytes(), &made); err != nil || w.Code != 200 && w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w = webCall(t, h, "POST", "/api/v1/missions/"+string(made.Mission.ID)+"/instruct", map[string]string{"instruction": "cd /srv/app && make check", "harness": "fake"}, viaLocal); w.Code >= 300 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	mac.dispatched(1)
+	// A record from before this was kept has nothing but the instruction.
+	if _, err := h.store.Writer().Exec("UPDATE mission_workspace SET control_json='' WHERE mission_id=?", made.Mission.ID); err != nil {
+		t.Fatal(err)
+	}
+	doing := func() ProgressItem {
+		t.Helper()
+		var p Progress
+		if err := json.Unmarshal(webCall(t, h, "GET", "/api/v1/progress", nil, viaLocal).Body.Bytes(), &p); err != nil || len(p.Doing) != 1 {
+			t.Fatalf("%+v %v", p, err)
+		}
+		return p.Doing[0]
+	}
+	if it := doing(); it.Detail != "正在做" || it.Step != "" {
+		t.Errorf("%+v", it)
+	}
+	mac.drop()
+	if it := doing(); it.Phase != "offline" || !strings.Contains(it.Detail, "mac 不在线") {
+		t.Errorf("%+v", it)
+	}
+}
+
+// What Alex began himself is not among what got done, whatever it is called. A
+// conversation of the owner's with the same name is.
+func TestJustDoneIsWhatHeAskedFor(t *testing.T) {
+	h, cmds := ownerSite(t)
+	setTestNow(h, time.Now().UTC())
+	ask := func() domain.ThreadID {
+		t.Helper()
+		id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看「desk」上的历史对话"}, viaLocal).ThreadID
+		finishReply(t, h, nextDispatch(t, cmds))
+		return id
+	}
+	his, reads, greets, found := ask(), ask(), ask(), ask()
+	if err := h.store.SetSystemState(t.Context(), historyThread(reads), "1"); err != nil {
+		t.Fatal(err)
+	}
+	for id, change := range map[domain.ThreadID]string{
+		greets: `UPDATE messages SET sender_type='assistant' WHERE rowid=(SELECT MIN(rowid) FROM messages WHERE thread_id=?)`,
+		found:  `UPDATE threads SET begun_by='alex' WHERE id=?`,
+	} {
+		if _, err := h.store.Writer().Exec(change, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done := board(t, h).Done; len(done) != 1 || done[0].Thread != his {
+		t.Errorf("%+v", done)
 	}
 }
 

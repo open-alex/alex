@@ -28,7 +28,8 @@ type ProgressItem struct {
 	Detail     string              `json:"detail"`
 	Generation string              `json:"generation,omitempty"`
 	Phase      string              `json:"phase"`
-	Step       string              `json:"step,omitempty"` // what it is at, from the tool it used last
+	Step       string              `json:"step,omitempty"`    // what the executor said last, see lastSaid
+	Project    string              `json:"project,omitempty"` // tells apart what has the same name
 	Since      time.Time           `json:"since"`
 	AskAt      *time.Time          `json:"ask_at,omitempty"`
 	NextCheck  *time.Time          `json:"next_check,omitempty"`
@@ -56,6 +57,7 @@ type ProgressItem struct {
 
 	Copy domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
 	bare string           // the detail without a word of that
+	told string           // the detail, as long as it is only what it was told to do
 }
 
 func (it ProgressItem) choiceID() string {
@@ -123,7 +125,11 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	if waits = append(waits, limits...); cmp.Or(e, e2) != nil {
 		return p, cmp.Or(e, e2)
 	}
-	p.Conditions, e = h.waitInfo(ctx, missions, controls)
+	projects, e := projectNames(ctx, h)
+	if e != nil {
+		return p, e
+	}
+	p.Conditions, e = h.waitInfo(ctx, missions, controls, projects)
 	if e != nil {
 		return p, e
 	}
@@ -201,7 +207,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		if m.Status == domain.MissionArchived || needs[m.ID] {
 			continue
 		}
-		r := ProgressItem{Mission: m.ID, Title: m.Title, Since: m.UpdatedAt}
+		r := ProgressItem{Mission: m.ID, Title: m.Title, Since: m.UpdatedAt, Project: projects[m.ID]}
 		if last, ok := latestWait[m.ID]; ok && m.CurrentRevisionNo == 1 && last.Title != "" && (strings.HasPrefix(r.Title, legacyWakeLead) || last.Commit != "" && strings.Contains(r.Title, last.Commit)) {
 			r.Title = last.Title
 		}
@@ -248,7 +254,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 				if condition.goesOn { // nobody asks about that, see keepWaiting
 					r.AskAt = nil
 				}
-				if condition.Note != "" && condition.Early { // read just now
+				if condition.Plain != "" { // where the commit has got to is nothing he needs to follow
+					r.Detail = condition.Plain
+				} else if condition.Note != "" && condition.Early { // read just now
 					r.Detail += " · " + condition.Note
 				} else if condition.Note != "" {
 					r.Detail += say.T(" · 上次检查 · %s", condition.Note)
@@ -271,7 +279,8 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 				r.Thread = current.ThreadID
 			}
 			if r.Detail == "" {
-				r.Detail = shorten(instructionSummary(*current), 100)
+				r.told = shorten(instructionSummary(*current), 100)
+				r.Detail = r.told
 			}
 		}
 		if strings.HasPrefix(r.Title, legacyWakeLead) {
@@ -431,7 +440,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			r.Detail = say.T("已收到回复，未核实独立交付。")
 			if w, ok := latestWait[m.ID]; ok && current != nil && w.matches(current) {
 				r.WaitID = w.ID
-				if w.State == "met" {
+				if w.State == "met" && w.Kind != "git" {
 					r.Detail = say.T("%s · 已唤醒并收到回复，未核实独立交付。", w.Target)
 				}
 				if w.Last != nil {
@@ -658,6 +667,11 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 			p.Owner[i].Detail = say.T("要你选一个做法")
 		}
 		p.Owner[i].GroupAsk, p.Owner[i].Choice = nil, nil // what was held back from a group is not for whoever else reads along here
+	}
+	for i := range p.Doing { // what to do is no answer to what it is doing
+		if it := &p.Doing[i]; it.told != "" && it.Detail == it.told {
+			it.Detail = say.T("正在做")
+		}
 	}
 	p.Summary = summaryFor(r.Context(), h, p, false) // preview of the owner DM
 	writeJSON(w, 200, p)

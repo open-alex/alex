@@ -170,35 +170,19 @@ func TestQuotaRelayReconnectUsesTheDeviceJournal(t *testing.T) {
 	}
 }
 
-// A valid wire ID does not make an unconfirmed operation reversible. A
-// checkpoint used for one continuation cannot buy a second attempt either.
-func TestQuotaRelayReconnectRequiresASafeUnusedCheckpoint(t *testing.T) {
-	for _, mode := range []string{"unfinished action", "already continued"} {
-		t.Run(mode, func(t *testing.T) {
-			d := newQuotaDesk(t, map[string]any{"harness": "cc"})
-			mid := missionIn(t, d.h, project(t, d.h, "对账工具"))
-			instruct(t, d.h, mid, "复核四月流水")
-			d.runsOut(d.mac.dispatched(1), time.Hour)
-			opened := func(cmd protocol.DispatchCommandParams) {
-				d.mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "second", "checkpoint_ready": true}))
-			}
-			d.cmd = d.mac.dispatched(2)
-			opened(d.cmd)
-			want := 2
-			if mode == "unfinished action" {
-				d.step("trn_undecided", "command", "shell", "publish report", "running")
-			} else {
-				d.mac.drop()
-				d.mac.connect()
-				want++
-				opened(d.mac.dispatched(want))
-			}
-			h := rebootHub(t, d.h, d.mac)
-			waitForCondition(t, 4*time.Second, func() bool {
-				last, _, err := h.store.LastTurn(t.Context(), d.cmd.ThreadID)
-				return err == nil && last.Item.InDoubt()
-			}, "the incomplete instruction to require review")
-			d.mac.noMore(want)
-		})
-	}
+// A valid wire ID does not make an unconfirmed operation reversible.
+func TestQuotaRelayReconnectRequiresASafeCheckpoint(t *testing.T) {
+	d := newQuotaDesk(t, map[string]any{"harness": "cc"})
+	mid := missionIn(t, d.h, project(t, d.h, "对账工具"))
+	instruct(t, d.h, mid, "复核四月流水")
+	d.runsOut(d.mac.dispatched(1), time.Hour)
+	d.cmd = d.mac.dispatched(2)
+	d.mac.event(d.cmd.SessionID, protocol.EventSessionStarted, ending(d.cmd, map[string]any{"cli_session_ref": "second", "checkpoint_ready": true}))
+	d.step("trn_undecided", "command", "shell", "publish report", "running")
+	h := rebootHub(t, d.h, d.mac)
+	waitForCondition(t, 4*time.Second, func() bool {
+		last, _, err := h.store.LastTurn(t.Context(), d.cmd.ThreadID)
+		return err == nil && last.Item.InDoubt()
+	}, "the incomplete instruction to require review")
+	d.mac.noMore(2)
 }

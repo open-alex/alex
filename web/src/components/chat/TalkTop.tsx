@@ -57,16 +57,19 @@ export function TalkTop(props: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = thread && <TopicMenu open={asking} onClose={() => setAsking(false)} anchor={button} thread={{ id: thread.ID, title, no_matter: noMatter }} topic={topic} own={{}} />;
   const about = topic ? t`和它是一件事的：《${topic.title}》，${topic.n} 条` : noMatter ? t`改名、复制 ID` : t`这条对话归到哪件事`;
+  /** 事项、归在一起的那件事和这条对话同名的，左边已经写着了，只留图标。 */
+  const named = mission.title?.trim() === title.trim(), place = topic?.title.trim() === title.trim() ? "" : topic?.title;
   if (phone) return <PhoneTop {...props} mission={mission} views={views} button={button} about={about} onAbout={() => setAsking(true)}>{menu}</PhoneTop>;
   return (
     <div className="hm-bar">
-      {node && <span className="hm-on" title={title}><Icon name="monitor" className="xs" /><span className="ell">{node}</span></span>}
+      <h1 className="hm-name ell" title={title}>{title}</h1>
+      {node && <span className="hm-on" title={node}><Icon name="monitor" className="xs" /><span className="ell">{node}</span></span>}
       {thread && (mission.href
-        ? <Link href={mission.href} className="btn xs ghost hm-mission" aria-label={t`查看关联事项`} title={mission.title}><Icon name="target" className="xs" /><span className="ell">{mission.title}</span></Link>
+        ? <Link href={mission.href} className={named ? "ibtn sm" : "btn xs ghost hm-mission"} aria-label={t`查看关联事项`} title={mission.title}><Icon name="target" className="xs" />{!named && <span className="ell">{mission.title}</span>}</Link>
         : <button type="button" className="btn xs ghost" onClick={mission.open}><Icon name="target" className="xs" />{t`关联事项`}</button>)}
       {props.onFlow && <button type="button" className="btn xs ghost" aria-label={t`查看流程图`} aria-haspopup="dialog" onClick={props.onFlow}><Icon name="branch" className="xs" />{t`流程图`}</button>}
       {props.onTask && <button type="button" className="ibtn sm" aria-label={t`任务详情`} title={t`任务详情`} onClick={props.onTask}><Icon name="list" /></button>}
-      {thread && <button ref={button} type="button" className={topic ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{topic && <span className="ell">{topic.title}</span>}</button>}
+      {thread && <button ref={button} type="button" className={place ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{place && <span className="ell">{place}</span>}</button>}
       <span className="hm-sp" />
       {views}
       {diff && (diff.shown

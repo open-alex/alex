@@ -23,8 +23,10 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     await sample(page, { rows: [...threads,
       thread("queued", "校对案例", "codex", "家里", 0, "08:30", { Status: "queued" }),
       thread("wait", "汇总测试", "codex", "家里", 0, "08:32", { MissionID: "mis_wait" }),
-    ], waiting: [{ thread_id: "thr_wait", detail: "等待前置事项" }],
-    conditions: [{ thread_id: "thr_wait", mission_id: "mis_wait", state: "waiting", target: "「核对发布清单」完成" }] });
+      thread("ship", "顶部标签改成浏览器那样，选中的和下面连成一片", "codex", "家里", 0, "08:33", { MissionID: "mis_ship" }),
+    ], waiting: [{ thread_id: "thr_wait", detail: "等待前置事项" }, { thread_id: "thr_ship", detail: "改好了，排队上线" }],
+    conditions: [{ thread_id: "thr_wait", mission_id: "mis_wait", state: "waiting", target: "「核对发布清单」完成" },
+      { thread_id: "thr_ship", mission_id: "mis_ship", state: "waiting", kind: "git", target: "「目标代码变更」进入 origin/release/preview", plain: "改好了，排队上线", short: "排队上线" }] });
     await page.goto("/");
     await openTree(page);
     await expect(tree(page)).toBeVisible();
@@ -40,8 +42,14 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     await expect(state("thr_move")).toHaveText("已回复");
     await expect(state("thr_list")).toHaveText("有新结果");
     await expect(state("thr_queued")).toHaveText("排队中");
-    await expect(state("thr_wait")).toHaveText("在等「核对发布清单」完成");
-    await expect(node(page, "thr_wait")).toHaveAccessibleName(/在等「核对发布清单」完成/);
+    await expect(state("thr_wait"), "行尾只写一两个词，在等什么悬停看").toHaveText("等条件");
+    await expect(node(page, "thr_wait")).toHaveAttribute("title", /在等「核对发布清单」完成/);
+    await expect(state("thr_ship")).toHaveText("排队上线");
+    await expect(node(page, "thr_ship")).toHaveAttribute("title", /改好了，排队上线/);
+    await expect(node(page, "thr_ship")).not.toContainText(/origin|目标代码变更/);
+    const wide = async (row, part) => (await row.locator(part).boundingBox()).width;
+    expect(await wide(node(page, "thr_ship"), ".lbl"), "标题占的比状态宽").toBeGreaterThan(1.5 * await wide(node(page, "thr_ship"), "[data-thread-state]"));
+    expect((await state("thr_ship").boundingBox()).height, "状态不换行").toBeLessThan(22);
     await state("thr_mail3").scrollIntoViewIfNeeded();
     await node(page, "thr_mail3").hover();
     await expect(state("thr_mail3").locator("../..")).toHaveCSS("opacity", "1");

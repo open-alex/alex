@@ -35,11 +35,12 @@ func (s *Store) CreateLinkedMission(ctx context.Context, m domain.Mission, initi
 }
 
 // CreateMissionAt is CreateLinkedMission for a goal that nobody works on yet. at is the
-// directory in which it is to be done, if its project does not say so.
-func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal string, constraints, milestones []string, projectID string, at ProjectFolder) (domain.Mission, domain.MissionRevision, error) {
+// directory in which it is to be done, if its project does not say so. byDefault is for a
+// project that nobody chose: the work is done there, and says nothing about what it is on.
+func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal string, constraints, milestones []string, projectID string, byDefault bool, at ProjectFolder) (domain.Mission, domain.MissionRevision, error) {
 	return s.createMission(ctx, m, goal, constraints, milestones, "owner", projectID, func(tx *sql.Tx, mid domain.MissionID) error {
-		if at.Path == "" {
-			return nil
+		if err := markDefault(ctx, tx, mid, byDefault); err != nil || at.Path == "" {
+			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,node_id,cwd) VALUES(?1,?2,?3) ON CONFLICT(mission_id) DO UPDATE SET node_id=?2,cwd=?3`, mid, at.NodeID, at.Path)
 		return err
@@ -47,12 +48,23 @@ func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal stri
 }
 
 // CreateRunningMission is CreateLinkedMission for what the owner says in the
-// turn that is running in the conversation.
-func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, authorID, projectID string, threadID domain.ThreadID) (domain.Mission, error) {
+// turn that is running in the conversation. For byDefault see CreateMissionAt.
+func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, authorID, projectID string, byDefault bool, threadID domain.ThreadID) (domain.Mission, error) {
 	m, _, err := s.createMission(ctx, m, goal, nil, milestones, authorID, projectID, func(tx *sql.Tx, mid domain.MissionID) error {
+		if err := markDefault(ctx, tx, mid, byDefault); err != nil {
+			return err
+		}
 		return linkRunningTurn(ctx, tx, mid, threadID, "", "")
 	})
 	return m, err
+}
+
+func markDefault(ctx context.Context, tx *sql.Tx, mid domain.MissionID, byDefault bool) error {
+	if !byDefault {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET by_default=1 WHERE mission_id=?`, mid)
+	return err
 }
 
 func (s *Store) createMission(ctx context.Context, m domain.Mission, initialGoal string, constraints, milestones []string, authorID, projectID string, link func(*sql.Tx, domain.MissionID) error) (domain.Mission, domain.MissionRevision, error) {
@@ -491,6 +503,8 @@ type MissionMailboxItem struct {
 	QuotaCommand     string           `json:"quota_command,omitempty"`  // fresh device command for a handoff, same logical instruction
 	FromChatPage     bool             `json:"from_chat_page,omitempty"` // a private conversation page requested a reply
 	BoundedRound     int              `json:"bounded_round,omitempty"`
+	Free             bool             `json:"free,omitempty"`  // nothing on its device restricts the turn that began last
+	Again            *Again           `json:"again,omitempty"` // it goes on with a turn that its device was restarted in
 	RetryOf          string           `json:"retry_of,omitempty"`
 	RepairNote       string           `json:"repair_note,omitempty"`
 	ResultID         domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply
@@ -537,6 +551,14 @@ type MissionMailboxItem struct {
 	StartedAt   *time.Time            `json:"started_at,omitempty"`
 	ProcessedAt *time.Time            `json:"processed_at,omitempty"`
 	StopAt      *time.Time            `json:"stop_requested_at,omitempty"`
+}
+
+// Again is how a turn came to go on after its device was restarted.
+type Again struct {
+	First string `json:"first"`          // the turn that was begun with the words
+	From  string `json:"from,omitempty"` // the last command that is known to have begun on the device, until this one has
+	Step  int64  `json:"step,omitempty"` // the session's last step before it, see LastStep
+	Idle  int    `json:"idle,omitempty"` // how often in a row it went on and got nothing done
 }
 
 // InDoubt tells whether the owner has to look what became of an instruction

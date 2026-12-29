@@ -339,7 +339,8 @@ export function ProjectsPage() {
   const progress = useWorkStatus().data;
   const mine =
     missions.data?.filter((m) => p?.mission_ids.includes(m.ID)) || [];
-  const chats = threads.data?.filter((th) => p && (th.project?.id === p.id || p.mission_ids.includes(th.MissionID))) ?? [];
+  // 对话自己归了哪个项目就按那个；还没带上的（刚转成事项，列表还是旧的）看事项归属。
+  const chats = threads.data?.filter((th) => p && (th.project ? th.project.id === p.id : p.mission_ids.includes(th.MissionID))) ?? [];
   const filtered = mine.filter((m) => {
     if (filter === "all") return true;
     if (filter === "done") return m.Status === "completed";

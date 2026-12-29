@@ -23,18 +23,10 @@
   .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
   .look .hm-hid { color: var(--secondary); }
   .look #hm-threads .hm-when[data-thread-state] {
-    max-inline-size: min(14em, 44vw);
+    max-inline-size: 8em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .look #hm-threads .hm-when[data-thread-state=held] {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.2;
   }
   /* How many it is does not give way to the name: half a word says nothing. */
   .look #hm-threads .has-kids .lbl > .s { flex: none; }
@@ -365,6 +357,12 @@
   .look .hm-bar > .hm-toks { flex-shrink: 4; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
   .look a.hm-mission { max-width: 200px; }
+  /* What the conversation is called comes first and takes the room that is left. The device and its matter give way before it loses a letter. */
+  .look .hm-bar > .hm-name { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
+  .look .hm-bar > :is(.hm-on, .hm-mission) { flex-shrink: 1000; min-width: 52px; }
+  /* A phone cannot point at a name to read all of it: it gets the width between the buttons, and a second line. */
+  .look .mob-top.hm-mtop .mob-conv-nav + .mob-title-btn { width: auto; }
+  .look .mob-top.hm-mtop .mob-title-copy > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
   /* What came of the steps. One thing after another goes to the next line, none of them breaks in two. */
   .look .hm-bits { flex-wrap: wrap; row-gap: 0; text-align: left; }
   .look .hm-bits > span { white-space: nowrap; }

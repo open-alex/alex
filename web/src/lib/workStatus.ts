@@ -1,7 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { api, type MissionDetail, type MissionInfo, type ProgressItem, type ProgressSnapshot } from "@/api/client";
+import { api, type MissionDetail, type MissionInfo, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 
 export const stateName = (status: string) =>
   (
@@ -39,6 +39,56 @@ export const useWorkStatus = (enabled = true) =>
 export const forOwner = (data?: ProgressSnapshot) => [...(data?.owner ?? []), ...(data?.interrupted ?? [])];
 /** 没做完的。做到一半断了、不知道结果的也是。 */
 export const brokeOff = (item: ProgressItem) => item.phase === "failed" || item.phase === "outcome_unknown";
+
+/** 在等什么，写成一句。 */
+export const waitLine = (wait: WaitInfo) =>
+  wait.plain || (wait.kind === "time" ? t`到 ${wait.target} 接着做` : t`在等${wait.target}`);
+
+/** 一件事现在怎么样，只写一句。正在做的写执行器最近说的，没说过就只写正在做，从不写它在跑哪条命令。 */
+export function stateLine(item: ProgressItem, wait?: WaitInfo) {
+  if (wait?.state === "waiting" && !wait.broke && item.phase === "waiting") return waitLine(wait);
+  if (item.phase === "replied" && item.mission_id) return t`已回复，没有独立核对过`;
+  return item.step || (item.phase === "running" ? "" : item.detail) || t`正在做`;
+}
+
+export type WorkLane = "owner" | "interrupted" | "doing" | "waiting" | "done" | "replied" | "idle";
+export interface WorkRow {
+  item: ProgressItem;
+  lane: WorkLane;
+  /** 同一个项目里同名的另外几条。 */
+  same: WorkRow[];
+  /** 这一组里别的项目也有同名的，写上是哪个项目的才分得开。 */
+  project?: string;
+}
+const RECENT = 24 * 3600_000;
+
+/** 同名的并成一条，留排在最前面的。不同项目里的同名不是一回事。 */
+function merged(rows: WorkRow[]) {
+  const first = new Map<string, WorkRow>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.item.project, row.item.title.trim()]);
+    const kept = first.get(key);
+    if (kept) kept.same.push(row);
+    else first.set(key, row);
+  }
+  const list = [...first.values()], names = list.map((row) => row.item.title.trim());
+  for (const [i, row] of list.entries()) if (names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!)) row.project = row.item.project;
+  return list;
+}
+
+/** 事项页和右栏的任务清单都照这几组列。等他的每一条都要他单独拿主意，同名也不并。 */
+export function workGroups(data: ProgressSnapshot, now: number, titleOf: (item: ProgressItem) => string) {
+  const rows = (lane: WorkLane, items: ProgressItem[] = []) => items.map((item): WorkRow => ({ item: { ...item, title: titleOf(item) }, lane, same: [] }));
+  const at = ({ item }: WorkRow) => Date.parse(item.since) || 0;
+  const recent = (row: WorkRow) => now - at(row) < RECENT;
+  const replied = rows("replied", data.replied);
+  return {
+    owner: [...rows("owner", data.owner), ...rows("interrupted", data.interrupted)],
+    doing: merged([...rows("doing", data.doing), ...rows("waiting", data.waiting)]),
+    done: merged([...rows("done", data.done), ...replied.filter(recent)].sort((a, b) => at(b) - at(a))),
+    other: merged([...rows("idle", data.idle), ...replied.filter((row) => !recent(row))]),
+  };
+}
 
 export function waitForMission(data: ProgressSnapshot | undefined, id: string) {
   const records = data?.conditions?.filter((w) => w.mission_id === id) ?? [];

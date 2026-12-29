@@ -285,6 +285,7 @@ test.describe("从域名", () => {
     await page.goto("/progress");
     await expect(lane(page, "done")).toContainText("已回复，结果在原对话里");
     for (const name of ["owner", "doing", "waiting", "replied"]) await expect(lane(page, name), name).toHaveCount(0);
+    await lane(page, "done").getByRole("button", { name: "详情", exact: true }).click();
     await lane(page, "done").getByRole("link", { name: "事项详情" }).click();
     const state = page.getByRole("region", { name: "交付核验" });
     await bothWidths(page, "queued-answered", state, async () => {
@@ -466,6 +467,7 @@ test.describe("从域名", () => {
       await expect(half).toHaveCount(0);
     });
     await page.goto("/progress");
+    await lane(page, "waiting").getByRole("button", { name: "详情", exact: true }).click();
     await bothWidths(page, "limit-half-done-lane", lane(page, "waiting"), async () => {
       await expect(lane(page, "waiting")).toHaveCount(1);
       await expect(lane(page, "waiting")).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
@@ -609,7 +611,7 @@ test.describe("从域名", () => {
       await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
     });
     await page.goto("/progress");
-    await page.getByText("待开始 · 1").click();
+    await page.getByText("其他 · 1").click();
     await expect(page.locator("[data-progress-state=idle] article")).toContainText("计算结果改对");
     await expect(page.getByText(/没有检查和提交|没提交/)).toHaveCount(0);
     await page.goto(goal);
