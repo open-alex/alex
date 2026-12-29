@@ -124,7 +124,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 	if len(stops) > 0 {
 		also = append(also, isOrder(talks, just, said))
 	}
-	small := "small talk, feedback about how the assistant or its interface works, an opinion about the assistant itself, or a general question unrelated to the user's work or just_before"
+	small := "small talk, product feedback, or a general question about the assistant or unrelated to current work and just_before"
 	switch just.In {
 	case Overall:
 		small += "; or merely that the user has seen the overall progress"
@@ -132,7 +132,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		small += "; or that what the user meant is none of those offered in just_before"
 	}
 	options := slices.Concat(stops, says, []Option{
-		{Overall, "current tasks across conversations: what runs, is blocked or waits for the user. Excludes reports that an interface does not show or explain a status, opinions, requests to continue work and questions about a specific topic or project"},
+		{Overall, "a current list of tasks across conversations: running, blocked or waiting for the user. Not UI feedback, continuation or a specific task or project"},
 		{Recap, "user asks to look back: what was done, finished or not finished over some time (today, yesterday, the last days, this week, lately), or what came of something older than all listed conversations, and names no repository, project, person or topic"},
 		{Chat, small},
 		{New, "a separate request unrelated to the listed conversations, asking what is going on in some repository, project or service, asking to stop some other service, program or schedule, or asking the assistant to take over and push forward everything unfinished. Includes the user asking what they can or should do, how to plan or prioritize their day, and requests to check their calendar or messages."},
