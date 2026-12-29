@@ -25,8 +25,8 @@ export const left = {
   /** 哪一轮的全文摊开着，哪一轮他自己收起来了。 */
   opened: new Map<string, boolean>(),
   /** 那一轮眼前写着的全文。正在写的换成回答、回答又换了一份，新的读到之前还照这份显示。 */
-  shown: new Map<string, TimelineWhole & { preview?: boolean }>(),
-  /** 只记本人选过的过程范围。运行时自动露出的最近几步随 shown 交给答复收起。 */
+  shown: new Map<string, TimelineWhole>(),
+  /** 只记本人选过的过程范围。总台不列过程，从那儿点过来的，对话里摊开着。 */
   steps: new Map<string, "" | "some" | "all">(),
   /** 对话页里点开了输出的步骤。正在做的换成回答、几步合成一行以后还摊开着。 */
   unfolded: new Set<string>(),

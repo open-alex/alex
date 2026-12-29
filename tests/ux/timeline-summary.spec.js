@@ -40,24 +40,13 @@ for (const [kind, width] of [["仅有公开摘要", 390], ["只有空标记", 14
         return;
       }
       await expect(button).toHaveAccessibleName(mixed ? /^过程 2 步/ : "思考摘要");
-      await expect(button).toHaveAttribute("aria-expanded", "false");
       await expect(row.getByText(summary, { exact: true })).toHaveCount(0);
-      for (let round = 0; round < 2; round++) {
-        await button.click();
-        await expect(button).toHaveAttribute("aria-expanded", "true");
-        await expect(row.locator("[data-trace-thinking]")).toHaveText([summary]);
-        await expect(row.locator("[data-trace-cmd], [data-trace-thinking]")).toHaveText(mixed ? [/git status/, summary, /npm test/] : [summary]);
-        if (round === 0) {
-          await capture(page, "opening");
-          await still(page);
-          await capture(page, "shown");
-        }
-        await button.click();
-        await expect(button).toHaveAttribute("aria-expanded", "false");
-        await expect(row.locator("[data-trace-thinking], [data-trace-cmd]")).toHaveCount(0);
-        await expect(row).toContainText("版本符合要求。");
-      }
-      await capture(page, "closed");
+      await button.click();
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      await expect(page.locator("[data-trace-thinking]"), "过去就摊开着").toHaveText([summary]);
+      await expect(page.locator("[data-trace-cmd], [data-trace-thinking]")).toHaveText(mixed ? [/git status/, summary, /npm test/] : [summary]);
+      await still(page);
+      await capture(page, "shown");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     } finally {
       device.leave();

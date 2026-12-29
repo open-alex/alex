@@ -113,10 +113,7 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await capture(page, "look");
       const answer = page.locator("[data-answer=msg_1a]");
       await expect(answer.locator("[data-f=files]")).toHaveText("值班手册.md+27−58");
-      await page.getByRole("button", { name: "过程 45 分钟" }).click();
-      await expect(answer.locator("[data-ran]")).toHaveText("Claude Code · 主力 高 · 书房主机 · 3.2万 token · 缓存 89%");
-      await expect(answer.locator("[data-ran] :is(img, svg)")).toBeVisible();
-      await capture(page, "ran");
+      await expect(answer.getByRole("button", { name: "过程 45 分钟" })).toBeVisible();
     });
 
     if (theme === "light") test("回答里的表格、有序列表、代码和长行都在阅读栏里，放不下的横着滚", async ({ page, request, site }) => {
