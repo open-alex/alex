@@ -269,6 +269,12 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
       await useAlexPalette(page, theme);
       await page.clock.install({ time: new Date(NOW) });
       await sample(page);
+      // 右上角平时是空的。掉线一台、飞书停着，才量得到那两格。
+      await page.route("**/api/v1/status", async (r) => {
+        const now = await (await r.fetch()).json();
+        await r.fulfill({ json: { ...now, nodes_total: now.nodes_online + 1 } });
+      });
+      await page.route("**/api/v1/channels/feishu/status", (r) => r.fulfill({ json: { configured: true, running: false, mode: "ws" } }));
       await page.goto("/");
       await expect(page.locator("#hm-threads .row.agent").first()).toBeVisible();
       await page.waitForTimeout(600); // 等进场的动效走完

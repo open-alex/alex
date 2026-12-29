@@ -8,7 +8,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { settingsSection, visit } from "./fixture.js";
+import { openAccount, settingsSection, signOut, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
 
 const LIVE = "/api/v1/events";
@@ -236,13 +236,13 @@ for (const width of [390, 1440]) {
       site.expire();
       site.cut();
       await expect(bar).toContainText("登录已过期", { timeout: 15000 });
-      await expect(bar).not.toContainText("已登录");
     };
 
     await expireAndCut();
-    await shot(page, "expired-" + width);
     const tries = site.asked.length;
     await page.waitForTimeout(6000);
+    await expect(button(page, "重新登录")).toBeInViewport({ ratio: 1 });
+    await shot(page, "expired-" + width);
     expect(site.asked.length, "过期后不再重连").toBe(tries);
     expect(site.asked.filter((r) => r.path === LIVE)).toEqual([]);
 
@@ -253,7 +253,7 @@ for (const width of [390, 1440]) {
     await other.close();
     await show(page, "hidden");
     await show(page, "visible");
-    await expect(bar).toContainText("已登录 · 本人");
+    await expect(bar).toHaveCount(0);
     await waitLive(site);
     await site.say(thread, "登录后从电脑说的");
     await expect(answer(page, "登录后从电脑说的")).toBeVisible();
@@ -265,7 +265,8 @@ for (const width of [390, 1440]) {
     await expect(page).toHaveURL(site.origin + "/c/" + thread);
     await expect(answer(page, "登录后从电脑说的")).toBeVisible();
     await expect(box(page)).toHaveValue("写到一半的话");
-    await expect(button(page, "退出登录")).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await expect((await openAccount(page)).getByRole("menuitem", { name: "退出登录", exact: true })).toBeVisible();
     await waitLive(site);
   });
 }
@@ -436,10 +437,10 @@ const savedDrafts = (page) => page.evaluate(() => Object.keys(sessionStorage).fi
 test("登录其实已经过期，点退出登录也能回到登录页，没发的字清掉", async ({ page, site }) => {
   await chat(page, site, "退出前的一句");
   await box(page).fill("还没发的私密草稿");
-  // 页面还没来得及发现过期。发现了按钮就是“重新登录”，字要留着。
+  // 页面还没来得及发现过期。发现了菜单里就没有退出登录，顶上写着“重新登录”，字要留着。
   await page.route(site.origin + ACCESS, (r) => r.abort());
   site.expire();
-  await button(page, "退出登录").click();
+  await signOut(page);
   await expect(page.getByLabel("访问令牌")).toBeVisible();
   expect(await savedDrafts(page)).toEqual([]);
 });
@@ -451,7 +452,7 @@ test("一个标签页退出登录，另一个也回到登录页，两边没发�
   await expect(answer(other, "两个标签页都开着")).toBeVisible();
   await box(page).fill("第一页的私密草稿");
   await box(other).fill("第二页的私密草稿");
-  await button(page, "退出登录").click();
+  await signOut(page);
   for (const tab of [page, other]) {
     await expect(tab.getByLabel("访问令牌")).toBeVisible();
     expect(await savedDrafts(tab)).toEqual([]);
@@ -490,13 +491,12 @@ for (const width of [390, 1440]) {
     await expect(row("先记一句")).toBeVisible();
     await waitLive(site);
     await expect(lost(page)).toHaveCount(0);
-    const before = await page.locator("[data-remote-access]").boundingBox();
+    await expect(page.locator("[data-remote-access]")).toHaveCount(0);
 
     await site.stop();
     await expect(lost(page)).toHaveText(/^连不上 Alex，下面是 \d\d:\d\d 的内容，正在重连$/, { timeout: 15000 });
     await expect(row("先记一句")).toBeVisible();
-    expect((await page.locator("[data-remote-access]").boundingBox()).height, "提示就在登录条里，下面的内容不跳").toBe(before.height);
-    await expect(button(page, "退出登录")).toBeHidden();
+    await expect(page.locator("[data-remote-access]"), "首页自己写明了，顶上不再写一遍").toHaveCount(0);
     await shot(page, "lost-" + width);
     // 断着的时候点开没读过的页，也只说没读到。项目左栏一直读着，所以换仓库这一页。
     if (width === 1440) {
@@ -511,7 +511,7 @@ for (const width of [390, 1440]) {
     await site.say("", "断开后电脑上说的");
     await expect(lost(page)).toHaveCount(0, { timeout: 35000 });
     await expect(row("断开后电脑上说的")).toBeVisible({ timeout: 35000 });
-    await expect(button(page, "退出登录")).toBeVisible();
+    await expect(page.locator("[data-remote-access]")).toHaveCount(0);
   });
 }
 
@@ -632,7 +632,7 @@ test("登录过期后在另一个窗口登录，这个窗口自己接上实时�
   const other = await context.newPage();
   await other.goto(site.origin + "/projects");
   await login(other, site);
-  await expect(bar).toContainText("已登录 · 本人", { timeout: 25000 });
+  await expect(bar).toHaveCount(0, { timeout: 25000 });
   await waitLive(site, 2);
   await expect(row("过期那会儿电脑上说的")).toBeVisible();
   await site.say("", "接上以后电脑上说的");
@@ -975,7 +975,7 @@ test("在别的窗口重新登录过，这一页不用点，自己发现，实�
   await login(other, site);
   await expect(button(other, "新建项目")).toBeVisible();
   await other.close();
-  await expect(bar).toContainText("已登录 · 本人", { timeout: 15000 });
+  await expect(bar).toHaveCount(0, { timeout: 15000 });
   await waitLive(site);
   await site.say(thread, "登录后从电脑说的");
   await expect(answer(page, "登录后从电脑说的")).toBeVisible();
@@ -1090,7 +1090,7 @@ test("只有进度没读到，顶上写明停在几点；还没读到过的，�
   await expect(stale).toHaveCount(0, { timeout: 30000 });
 });
 
-test("首页断开后，在线数换成连不上、进度变灰，不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
+test("首页断开后，右上角写连不上、进度变灰，不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
   test.setTimeout(60000);
   await page.goto(site.origin + "/");
   await login(page, site);
@@ -1101,7 +1101,7 @@ test("首页断开后，在线数换成连不上、进度变灰，不再写成�
   const device = page.locator("[data-doing] [data-live-activity-header]");
   await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
   await expect(device).toBeVisible();
-  await expect(now).toHaveText("1 台设备在线");
+  await expect(now).toHaveCount(0);
   await expect(strip).toHaveCSS("opacity", "1");
   cutOff(site);
   await expect(lost(page)).toBeVisible({ timeout: 5000 });
@@ -1114,7 +1114,7 @@ test("首页断开后，在线数换成连不上、进度变灰，不再写成�
   await shot(page, "home-cut");
   site.refuse = false;
   await expect(lost(page)).toHaveCount(0, { timeout: 5000 });
-  await expect(now).toHaveText("1 台设备在线");
+  await expect(now).toHaveCount(0);
   await expect(strip).toHaveCSS("filter", "none");
 
   const unread = /\/api\/v1\/(progress|approvals|nodes|missions|timeline)(\?|$)/;

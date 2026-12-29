@@ -252,7 +252,7 @@ test.describe(() => {
       return new URL(page.url()).pathname.split("/").pop();
     };
     await page.goto("/c");
-    await expect(page.locator("[data-remote-access]")).toContainText("已登录 · 本人");
+    await expect(button(page, "外观和退出登录")).toBeVisible(); // 认出是本人了
     await up();
     const words = "核对采购交期\n列出仓库的收货时段";
     const first = await say(words);

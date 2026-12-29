@@ -32,6 +32,9 @@ function watchPage(changed: () => void) {
 const onOwnerPage = () => !!access && !credential && !access.expired &&
   (access.remote ? access.owner_session === true : ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname));
 export const useOwnerPage = () => useSyncExternalStore(watchPage, onOwnerPage);
+const signedIn = () => !!access?.remote && !!access.owner_session && !access.expired;
+/** 本人从域名登录着，还没过期。菜单里这时才有退出登录。 */
+export const useSignedIn = () => useSyncExternalStore(watchPage, signedIn);
 
 function headersFor(identity: Credential, headers?: HeadersInit) {
   const next = new Headers(headers);
