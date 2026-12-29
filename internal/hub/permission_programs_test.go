@@ -122,6 +122,12 @@ func programCalls() []programCall {
 		{"POST /api/v1/followups/{id}/resend", "given back", true, false, func(w *tierDesk, id domain.ThreadID, _, words string) (int, string) {
 			return w.calls("POST", "/api/v1/followups/"+w.givenBack(id, words)+"/resend", nil)
 		}},
+		{"POST /api/v1/followups/{id}/now", "what waits there", true, false, func(w *tierDesk, id domain.ThreadID, _, words string) (int, string) {
+			return w.calls("POST", "/api/v1/followups/"+w.waits(id, words, "")+"/now", nil)
+		}},
+		{"POST /api/v1/followups/{id}/apart", "what waits there", true, false, func(w *tierDesk, id domain.ThreadID, _, words string) (int, string) {
+			return w.calls("POST", "/api/v1/followups/"+w.waits(id, words, "")+"/apart", nil)
+		}},
 		{"POST /api/v1/routes/{id}/pick", "a question of Alex's", true, false, func(w *tierDesk, id domain.ThreadID, title, words string) (int, string) {
 			return w.calls("POST", "/api/v1/routes/"+w.asked(words, title, "")+"/pick", map[string]any{"choice": decide.Say + "_" + string(id)})
 		}},

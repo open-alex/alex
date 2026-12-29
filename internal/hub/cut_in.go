@@ -146,9 +146,11 @@ func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendRe
 	req := SendRequest{Channel: "web", Prompt: f.Text, modelPrompt: cmp.Or(said.modelPrompt, said.Prompt) + before, AssetIDs: said.AssetIDs, ExternalMsgID: next.Message,
 		NodeName: said.NodeName, Harness: said.Harness, Model: said.Model, Effort: said.Effort, CWD: said.CWD, Tier: cmp.Or(said.Tier, was.Tier),
 		by: who.by, ownerBinding: who.ownerBinding, moved: true}
-	if said.PermissionMode != "" { // as in moveRoute, it opens nothing up there
-		req.PermissionMode = lesser(said.PermissionMode, tierOf(ctx, h, req))
-	}
+	// No more than it would have had here, which is what the page showed him, nor than the settings allow.
+	stays := said
+	stays.ThreadID = f.ThreadID
+	stays.PermissionMode = turnTier(ctx, h, stays, f.At)
+	req.PermissionMode = lesser(tierOf(ctx, h, stays), tierOf(ctx, h, req))
 	req.PermissionMode = turnTier(ctx, h, req, f.At)
 	next.Permission = req.PermissionMode
 	if err = inDefaultProject(ctx, h, &req); err != nil {
