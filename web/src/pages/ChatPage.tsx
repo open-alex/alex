@@ -27,6 +27,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
 import { OwnerAsk } from "@/components/OwnerAsk";
+import { keep } from "@/components/shell/tabs";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
@@ -354,6 +355,7 @@ export function ChatPage() {
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
     setErrMsg(null);
+    if (activeId) keep(activeId);
     // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
     requestAnimationFrame(() => talk.current?.toEnd());
     void handOver(draftId, it, {

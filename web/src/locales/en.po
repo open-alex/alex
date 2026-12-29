@@ -3029,6 +3029,11 @@ msgstr "{totalModels, plural, one {{totalModels} model} other {{totalModels} mod
 msgid "共享"
 msgstr "Shared"
 
+#. placeholder {0}: some.length
+#: src/components/shell/TabStrip.tsx
+msgid "关了 {0} 个标签"
+msgstr "Closed {0} tabs"
+
 #: src/pages/Groups.tsx
 msgid "关掉这 {open} 个群？"
 msgstr "Close these {open} groups?"
@@ -3099,6 +3104,7 @@ msgstr "Linked project"
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/shell/TabStrip.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/InstructionCard.tsx
@@ -3122,6 +3128,18 @@ msgstr "Close {name}"
 msgid "关闭代码改动标签"
 msgstr "Close the code changes tab"
 
+#: src/components/shell/TabStrip.tsx
+msgid "关闭做完且看过的"
+msgstr "Close finished and read"
+
+#: src/components/shell/TabStrip.tsx
+msgid "关闭其他"
+msgstr "Close others"
+
+#: src/components/shell/TabStrip.tsx
+msgid "关闭右侧全部"
+msgstr "Close all to the right"
+
 #: src/components/look/Look.tsx
 msgid "关闭右侧栏"
 msgstr "Close the right column"
@@ -3133,6 +3151,10 @@ msgstr "Close right panel"
 #: src/components/models/TierSheet.tsx
 msgid "关闭后可限定此候选仅在勾选的设备上执行。"
 msgstr "When off, this candidate runs only on the devices you tick."
+
+#: src/components/shell/TabStrip.tsx
+msgid "关闭左侧全部"
+msgstr "Close all to the left"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ExecSheet.tsx
@@ -4225,6 +4247,10 @@ msgstr "Only “{title}”"
 #: src/components/shell/Tree.tsx
 msgid "只看一台设备"
 msgstr "One device only"
+
+#: src/components/shell/TabStrip.tsx
+msgid "只看一眼，双击留下来"
+msgstr "Preview tab, double-click to keep it"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "只看你和编程工具的对话在哪些目录里进行，不读内容。默认只列已授权目录里的仓库。"
@@ -7788,6 +7814,7 @@ msgid "撤权并清除知识"
 msgstr "Revoke and clear knowledge"
 
 #: src/components/shell/Nav.tsx
+#: src/components/shell/TabStrip.tsx
 msgid "撤销"
 msgstr "Undo"
 
@@ -7798,6 +7825,10 @@ msgstr "Undo last turn"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销中…"
 msgstr "Undoing…"
+
+#: src/components/shell/TabStrip.tsx
+msgid "撤销关闭"
+msgstr "Undo close"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销最后一轮的改动？"
@@ -9192,6 +9223,7 @@ msgstr "Mark for revision"
 msgid "标为需修改：{label}"
 msgstr "Mark for revision — {label}"
 
+#: src/components/shell/TabStrip.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/NodesPage.tsx
 msgid "标签"
@@ -13850,6 +13882,10 @@ msgstr "Project"
 #: src/components/chat/Composer.tsx
 msgid "项目 {project}"
 msgstr "Project {project}"
+
+#: src/components/shell/TabStrip.tsx
+msgid "项目「{name}」，{n} 个标签"
+msgstr "Project “{name}”, {n} tabs"
 
 #: src/pages/ProjectsPage.tsx
 msgid "项目事项"

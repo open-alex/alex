@@ -20,13 +20,21 @@ interface Props {
   fresh?: boolean;
   /** 不滑，换了位置的也淡入：里面有谁正靠量位置来守着他看的那一行 */
   still?: boolean;
+  /** 横着排的 */
+  across?: boolean;
+  /** 这一次不滑，直接到位 */
+  skip?: () => boolean;
   children: ReactNode;
 }
 
 /** 里面换了先后，换了位置的从原来的地方滑过去，不跳。只有这一种写法能在页面改动之前量一次。 */
 export class Slides extends Component<Props> {
   getSnapshotBeforeUpdate(before: Props) {
-    return before.of === this.props.of || reducedMotion() ? null : new Map([...this.props.find()].map(([key, el]) => [key, el.getBoundingClientRect().top]));
+    return before.of === this.props.of || reducedMotion() || this.props.skip?.() ? null : new Map([...this.props.find()].map(([key, el]) => [key, this.place(el)]));
+  }
+  place(el: Element) {
+    const { left, top } = el.getBoundingClientRect();
+    return this.props.across ? left : top;
   }
   componentDidUpdate(_props: Props, _state: unknown, was: Map<string, number> | null) {
     if (!was) return;
@@ -39,10 +47,10 @@ export class Slides extends Component<Props> {
         if (this.props.fresh && was.size) fade(el);
         continue;
       }
-      const by = from - el.getBoundingClientRect().top;
+      const by = from - this.place(el);
       if (Math.abs(by) <= (this.props.still ? 1 : 0.5)) continue;
       if (this.props.still) fade(el);
-      else el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: this.props.ms, easing: OUT, id: SLIDE });
+      else el.animate([{ transform: `translate${this.props.across ? "X" : "Y"}(${by}px)` }, { transform: "none" }], { duration: this.props.ms, easing: OUT, id: SLIDE });
     }
   }
   render() {
