@@ -12,7 +12,7 @@ export function ResultRow({ row }: { row: TimelineRow }) {
     <Line long icon="spec" data-result={row.id}>
       <div>
         <button type="button" className="hm-to hm-soft" title={t`打开《${thread.title}》`} onClick={() => navigate(`/c/${thread.id}`)}><span className="ell">{thread.title}</span></button>
-        <MarkdownMessage evidence content={row.text} />
+        <MarkdownMessage evidence content={row.text} tableSource={row.incomplete ? "incomplete" : row.more ? "preview" : undefined} />
       </div>
     </Line>
   );

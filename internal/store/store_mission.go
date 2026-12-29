@@ -488,27 +488,28 @@ func (s *Store) UpdateMissionStatus(ctx context.Context, missionID domain.Missio
 // MissionMailboxItem represents a persisted FIFO instruction queued for a Mission.
 // One row in instructions. The same command ID is used on the wire.
 type MissionMailboxItem struct {
-	QuotaCommand    string           `json:"quota_command,omitempty"`  // fresh device command for a handoff, same logical instruction
-	FromChatPage    bool             `json:"from_chat_page,omitempty"` // a private conversation page requested a reply
-	BoundedRound    int              `json:"bounded_round,omitempty"`
-	RetryOf         string           `json:"retry_of,omitempty"`
-	RepairNote      string           `json:"repair_note,omitempty"`
-	ResultID        domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply
-	Failed          []int            `json:"failed,omitempty"`    // indices in that revision
-	WaitID          domain.TriggerID `json:"wait_id,omitempty"`
-	ProjectScope    string           `json:"project_scope,omitempty"`
-	ControlRevision int              `json:"control_revision,omitempty"`
-	Advance         *MissionAdvance  `json:"advance,omitempty"`
-	Restored        bool             `json:"restored,omitempty"`
-	Firing          *Firing          `json:"firing,omitempty"` // the run of a scheduled task it belongs to
-	RequestID       string           `json:"request_id,omitempty"`
-	RequestHash     string           `json:"request_hash,omitempty"`
-	CommandID       string           `json:"command_id,omitempty"`
-	NodeID          domain.NodeID    `json:"node_id,omitempty"`
-	InputID         domain.MessageID `json:"input_message_id,omitempty"`
-	ReplyID         domain.MessageID `json:"reply_message_id,omitempty"`
-	LastAnswer      int              `json:"last_answer,omitempty"` // its length, at the end of the reply
-	Result          string           `json:"result,omitempty"`      // populated on authorized reads only
+	QuotaCommand     string           `json:"quota_command,omitempty"`  // fresh device command for a handoff, same logical instruction
+	FromChatPage     bool             `json:"from_chat_page,omitempty"` // a private conversation page requested a reply
+	BoundedRound     int              `json:"bounded_round,omitempty"`
+	RetryOf          string           `json:"retry_of,omitempty"`
+	RepairNote       string           `json:"repair_note,omitempty"`
+	ResultID         domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply
+	Failed           []int            `json:"failed,omitempty"`    // indices in that revision
+	WaitID           domain.TriggerID `json:"wait_id,omitempty"`
+	ProjectScope     string           `json:"project_scope,omitempty"`
+	ControlRevision  int              `json:"control_revision,omitempty"`
+	Advance          *MissionAdvance  `json:"advance,omitempty"`
+	Restored         bool             `json:"restored,omitempty"`
+	Firing           *Firing          `json:"firing,omitempty"` // the run of a scheduled task it belongs to
+	RequestID        string           `json:"request_id,omitempty"`
+	RequestHash      string           `json:"request_hash,omitempty"`
+	CommandID        string           `json:"command_id,omitempty"`
+	NodeID           domain.NodeID    `json:"node_id,omitempty"`
+	InputID          domain.MessageID `json:"input_message_id,omitempty"`
+	ReplyID          domain.MessageID `json:"reply_message_id,omitempty"`
+	LastAnswer       int              `json:"last_answer,omitempty"`       // its length, at the end of the reply
+	Result           string           `json:"result,omitempty"`            // populated on authorized reads only
+	ResultIncomplete bool             `json:"result_incomplete,omitempty"` // source message, independent of preview length
 
 	ID          string                `json:"id"`
 	MissionID   domain.MissionID      `json:"mission_id"`

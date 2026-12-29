@@ -3794,6 +3794,10 @@ msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命�
 msgid "原决定"
 msgstr "原决定"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "原回复不完整，仅显示已收到的行，无法导出完整表格。"
+msgstr "原回复不完整，仅显示已收到的行，无法导出完整表格。"
+
 #: src/components/MissionReply.tsx
 msgid "原回复不完整，无法展示或导出完整表格。"
 msgstr "原回复不完整，无法展示或导出完整表格。"
@@ -5141,10 +5145,6 @@ msgstr "完整模型目录"
 #: src/components/chat/TableReader.tsx
 msgid "完整表格"
 msgstr "完整表格"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "定位原回复"
-msgstr "定位原回复"
 
 #: src/pages/MissionsPage.tsx
 msgid "定位回复"
@@ -8861,6 +8861,7 @@ msgstr "查看凭据清单"
 msgid "查看原事项"
 msgstr "查看原事项"
 
+#: src/components/home/TaskOutcome.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "查看原回复"
 msgstr "查看原回复"

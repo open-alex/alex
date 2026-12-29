@@ -31,6 +31,7 @@ FEATURE_FLOWS = {
     r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
     r"/(?:usagecost[.]ts|telemetry/|(?:telemetrypage|contextusagering|execsheet|modelspage)[.]tsx)": {"usage", "usage-work"},
     r"/(?:store_telemetry|usage_work|claude_usage|budget|hub/(?:rsi|budget_rsi_litestream|intake)|adapter/pi|protocol/adapter|node/(?:daemon|ask_once|outsider))(?:_test)?[.]go": {"usage", "usage-work"},
+    r"/(?:hub/(?:missions_http|timeline)|store/(?:store_mission|mission_run|timeline))(?:_test)?[.]go|/(?:taskoutcome|missionreply|markdownmessage|answer|answerrow|resultrow|words|talk|tablereader)[.]tsx": {"partial-table"},
     r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer", "composer-hints"},
     r"/(?:skin[.]css|skin[.]ts)$": {"skin"},
     r"/(?:lib/permission[.]ts|adapter/(?:agy|permission)(?:_test)?[.]go|hub/permission(?:_test)?[.]go)$": {"permission-receipt"},

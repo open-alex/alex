@@ -138,7 +138,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       <WrittenAt value={row.at}>
         {full ? <Words whole={{ ...full, session_id: full.session_id ?? row.session_id }} /> : (
           <TurnOf value={row.session_id ?? ""}>
-            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={row.text} answer={!row.more} /></div>
+            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={row.text} answer={!row.more} tableSource={row.half || row.incomplete ? "incomplete" : row.more ? "preview" : undefined} /></div>
           </TurnOf>
         )}
       </WrittenAt>

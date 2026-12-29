@@ -13,7 +13,8 @@ export function MissionReply({ item, text, expanded = false }: {
   text: string;
   expanded?: boolean;
 }) {
-  if (!text.endsWith("\n...[clipped]")) return <MarkdownMessage evidence content={text} />;
+  if (!text.endsWith("\n...[clipped]")) return <MarkdownMessage evidence content={text}
+    tableSource={item?.result_incomplete ? "incomplete" : undefined} />;
   return <WholeReply key={item?.reply_message_id} item={item} expanded={expanded} />;
 }
 
@@ -21,7 +22,7 @@ function WholeReply({ item, expanded }: { item?: Instruction; expanded: boolean 
   const [requested, request] = useState(expanded);
   const thread = item?.thread_id, id = item?.reply_message_id;
   const query = useQuery({
-    queryKey: ["mission-reply", thread, id],
+    queryKey: ["mission-reply", thread, id, item?.session_id, item?.result_incomplete],
     enabled: !!(requested && thread && id),
     queryFn: async ({ signal }) => {
       const answer = await api.threadDetail(thread!, id!, signal);

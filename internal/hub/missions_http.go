@@ -168,14 +168,14 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			if h.ownerWorkspace(r) && len(mailbox) > 0 {
 				for i, it := range mailbox {
 					if it.ReplyID != "" {
-						mailbox[i].Result = h.store.MissionReply(r.Context(), it)
+						mailbox[i].Result, mailbox[i].ResultIncomplete = h.store.MissionReplyPreview(r.Context(), it)
 					}
 				}
 				it := mailbox[len(mailbox)-1]
 				latest = it.Result
 				// Compatibility for older rows which have no command/reply IDs.
-				if it.CommandID == "" && it.Status == "done" && it.StartedAt != nil && it.ProcessedAt != nil {
-					_ = h.store.Reader().QueryRowContext(r.Context(), `SELECT content FROM messages WHERE thread_id=? AND session_id=? AND sender_type='assistant' AND recalled=0 AND created_at>=? AND created_at<=? ORDER BY rowid DESC LIMIT 1`, it.ThreadID, it.SessionID, it.StartedAt.UTC().Format(time.RFC3339Nano), it.ProcessedAt.UTC().Format(time.RFC3339Nano)).Scan(&latest)
+				if it.CommandID == "" && it.ReplyID == "" && it.Status == "done" && it.StartedAt != nil && it.ProcessedAt != nil {
+					_ = h.store.Reader().QueryRowContext(r.Context(), `SELECT content, truncated OR unfinished FROM messages WHERE thread_id=? AND session_id=? AND sender_type='assistant' AND recalled=0 AND created_at>=? AND created_at<=? ORDER BY rowid DESC LIMIT 1`, it.ThreadID, it.SessionID, it.StartedAt.UTC().Format(time.RFC3339Nano), it.ProcessedAt.UTC().Format(time.RFC3339Nano)).Scan(&latest, &mailbox[len(mailbox)-1].ResultIncomplete)
 					latest = store.RedactAndBoundPreview(latest, 1200)
 				}
 			}

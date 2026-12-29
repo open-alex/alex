@@ -354,3 +354,41 @@ func TestMissionReviewRetryOnlyBeforeDispatch(t *testing.T) {
 		})
 	}
 }
+
+// A device flag is authoritative even when the source fits the preview
+// budget. Keep the flags per message, including older inbox rows.
+func TestMissionReplyCompletenessFollowsOriginal(t *testing.T) {
+	d := reviewableMission(t)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		truncated, unfinished, hidden bool
+	}{
+		{true, false, false}, {false, true, false}, {false, false, false}, {false, false, true},
+	} {
+		if _, err := d.h.store.Writer().ExecContext(ctx, "UPDATE messages SET truncated=?,unfinished=?,recalled=? WHERE id=?", tc.truncated, tc.unfinished, tc.hidden, d.item.ReplyID); err != nil {
+			t.Fatal(err)
+		}
+		want := tc.truncated || tc.unfinished
+		page := webCall(t, d.h, "GET", d.path(), nil, viaDomain)
+		var detail struct {
+			Latest  string `json:"latest_result"`
+			Mailbox []store.MissionMailboxItem
+		}
+		if page.Code != 200 || json.Unmarshal(page.Body.Bytes(), &detail) != nil || len(detail.Mailbox) != 1 {
+			t.Fatalf("missing receipt %d", page.Code)
+		}
+		line := detail.Mailbox[0]
+		if line.ResultIncomplete != want || (line.Result == "") != tc.hidden || line.Result != detail.Latest {
+			t.Fatalf("wrong preview flags %+v: incomplete=%v empty=%v", tc, line.ResultIncomplete, line.Result == "")
+		}
+		msg, err := d.h.store.Words(ctx, []domain.MessageID{d.item.ReplyID}, 0)
+		if err != nil || msg[d.item.ReplyID].Unfinished != tc.unfinished || msg[d.item.ReplyID].Truncated != tc.truncated {
+			t.Fatalf("timeline lost the receipt: %v", err)
+		}
+		other := d.item
+		other.ThreadID = "another"
+		if text, partial := d.h.store.MissionReplyPreview(ctx, other); text != "" || partial {
+			t.Fatal("another thread inherited the receipt")
+		}
+	}
+}

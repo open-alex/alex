@@ -229,7 +229,7 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
         return (
           <Reply at={at} copy={m.Content} over={<div className="companion-msg-overline hm-over"><Trig news={news} />{news && <time dateTime={m.CreatedAt} className="hm-sub">{at}</time>}</div>}>
             <WrittenAt value={m.CreatedAt}><TurnOf value={news ? m.SessionID ?? "" : ""}>
-              <div className="md hm-c"><MarkdownMessage evidence={!news} content={m.Content} /></div>
+              <div className="md hm-c"><MarkdownMessage evidence={!news} content={m.Content} tableSource={m.Truncated || m.Unfinished ? "incomplete" : undefined} /></div>
               {!news && <WaitReceipt id={m.ID} />}
             </TurnOf></WrittenAt>
           </Reply>
@@ -255,7 +255,7 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
           </Failed>
         );
       // What came of a change links to its goal. Other notices may quote raw output.
-      return <Line long icon="spec" data-system-notice=""><div>{m.SenderID === "hub-result" ? <MarkdownMessage evidence content={m.Content} /> : sanitizeDisplayText(m.Content)}</div></Line>;
+      return <Line long icon="spec" data-system-notice=""><div>{m.SenderID === "hub-result" ? <MarkdownMessage evidence content={m.Content} tableSource={m.Truncated || m.Unfinished ? "incomplete" : undefined} /> : sanitizeDisplayText(m.Content)}</div></Line>;
     }
 
     const harness = harnessShortFromSender(m.SenderID, sess?.Harness), changed = harness !== who;
@@ -265,7 +265,7 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} last={!next || next.SenderType === "user"} session={m.SessionID}
+      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? { harness, label: HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType } : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onOpenDiff={onOpenDiff} /></WrittenAt>

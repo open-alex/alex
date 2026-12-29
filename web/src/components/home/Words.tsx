@@ -4,20 +4,21 @@ import { turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 
 /** 一轮里 Alex 写的话：他补话之前的、边做边写的、最后的回答，按先后排。步骤不在这里，见 Steps。 */
-export function Words({ whole, live = false }: { whole: Pick<TimelineWhole, "text" | "before" | "tool_runs" | "session_id"> & { id?: string }; live?: boolean }) {
+export function Words({ whole, live = false }: { whole: Pick<TimelineWhole, "text" | "before" | "tool_runs" | "session_id" | "incomplete" | "truncated"> & { id?: string }; live?: boolean }) {
   const { before = [], tool_runs, text, session_id } = whole;
   const runs = tool_runs ?? [];
   const parts = [
-    ...before.map((part) => ({ id: part.id, text: part.text, steps: runs.filter((r) => r.message_id === part.id), live: false })),
-    { id: "last", text, steps: runs.filter((r) => !before.some((part) => part.id === r.message_id)), live },
+    ...before.map((part) => ({ id: part.id, text: part.text, incomplete: part.incomplete, steps: runs.filter((r) => r.message_id === part.id), live: false })),
+    { id: "last", text, incomplete: whole.incomplete ?? whole.truncated, steps: runs.filter((r) => !before.some((part) => part.id === r.message_id)), live },
   ];
   return (
     <TurnOf value={session_id ?? ""}>
       {parts.flatMap((part) => {
         const { groups, final } = turnParts(part.steps, part.text, part.live);
+        const tableSource = part.incomplete ? "incomplete" : undefined;
         return [
-          ...groups.filter((g) => g.text).map((g) => <div key={part.id + g.id} className="md" data-turn-progress><MarkdownMessage content={g.text} /></div>),
-          final && <div key={part.id} className="md" data-turn-answer><MarkdownMessage content={final} live={part.live} answer={!part.live} /></div>,
+          ...groups.filter((g) => g.text).map((g) => <div key={part.id + g.id} className="md" data-turn-progress><MarkdownMessage content={g.text} tableSource={tableSource} /></div>),
+          final && <div key={part.id} className="md" data-turn-answer><MarkdownMessage content={final} tableSource={tableSource} live={part.live} answer={!part.live} /></div>,
         ];
       })}
     </TurnOf>

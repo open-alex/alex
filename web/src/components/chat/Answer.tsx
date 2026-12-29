@@ -25,7 +25,7 @@ function noted(steps: ToolRunSummary[], active: boolean) {
 }
 
 /** Alex 在这条对话里写的一段，正文占满阅读栏，过程在结果前面。首页那一行的结论也是这段话。 */
-export function Answer({ id, turn = id, at, text, steps, active, files, half, last, session, executor, onQuote, onOpenDiff }: {
+export function Answer({ id, turn = id, at, text, steps, active, files, half, truncated, last, session, executor, onQuote, onOpenDiff }: {
   id: string;
   /** 正在做的时候他把过程摊开了，写完换成这一条还是摊开的。 */
   turn?: string;
@@ -37,6 +37,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
   files?: MessageAttachment[] | null;
   /** 停在半截。 */
   half?: boolean;
+  truncated?: boolean;
   /** 这一轮的最后一段。用了哪个模型、多少 token，按一轮记在它上面。 */
   last?: boolean;
   session: string;
@@ -47,7 +48,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
 }) {
   const [open, setOpen] = useStepsOpen(turn);
   const ran = useWhole(id, !!last && !!open).data;
-  const whole = { text, tool_runs: steps, session_id: session };
+  const whole = { text, tool_runs: steps, session_id: session, incomplete: half || truncated };
   const did = steps.filter(s => s.kind !== "thinking");
   const hasTrace = did.length > 0 || steps.some(s => s.kind === "thinking" && thought(s));
   const { groups, final } = turnParts(steps, text, false);
@@ -94,7 +95,7 @@ export function Answer({ id, turn = id, at, text, steps, active, files, half, la
   return (
     <Reply at={at} over={!lead && !plain && over} tools={plain && over} activity={lead && trace} alone={!hasWords(whole)} copy={text || undefined} onQuote={onQuote}
       below={<><Files files={files} />{!lead && trace}</>}>
-      <Words whole={lead ? { text: final, session_id: session } : whole} />
+      <Words whole={lead ? { text: final, session_id: session, incomplete: whole.incomplete } : whole} />
     </Reply>
   );
 }

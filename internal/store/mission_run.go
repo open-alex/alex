@@ -79,14 +79,23 @@ func (s *Store) LinkMissionReply(ctx context.Context, mid domain.MissionID, id s
 }
 
 func (s *Store) MissionReply(ctx context.Context, it MissionMailboxItem) string {
+	text, _ := s.MissionReplyPreview(ctx, it)
+	return text
+}
+
+// MissionReplyPreview reads the original completeness flags with the exact
+// receipt. Even a short, syntactically valid table can end in a missing row.
+func (s *Store) MissionReplyPreview(ctx context.Context, it MissionMailboxItem) (string, bool) {
 	if it.ReplyID == "" {
-		return ""
+		return "", false
 	}
 	var content string
-	if err := s.reader.QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND session_id=? AND thread_id=? AND recalled=0 AND sender_type='assistant'`, it.ReplyID, it.SessionID, it.ThreadID).Scan(&content); err != nil {
-		return ""
+	var incomplete bool
+	if err := s.reader.QueryRowContext(ctx, `SELECT content, truncated OR unfinished FROM messages
+ WHERE id=? AND session_id=? AND thread_id=? AND recalled=0 AND sender_type='assistant'`, it.ReplyID, it.SessionID, it.ThreadID).Scan(&content, &incomplete); err != nil {
+		return "", false
 	}
-	return RedactAndBoundPreview(content, 1200)
+	return RedactAndBoundPreview(content, 1200), incomplete
 }
 
 // Settlement and the three-failure guard share a commit. A duplicate

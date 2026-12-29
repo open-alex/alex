@@ -240,7 +240,7 @@ func (s *Store) Words(ctx context.Context, ids []domain.MessageID, most int) (ma
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,session_id,sender_type,CASE ?2 WHEN 0 THEN content ELSE substr(content,1,?2) END,coalesce(attachments_json,'[]'),recalled,truncated,transcript_ref,created_at
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,session_id,sender_type,CASE ?2 WHEN 0 THEN content ELSE substr(content,1,?2) END,coalesce(attachments_json,'[]'),recalled,truncated,unfinished,transcript_ref,created_at
  FROM messages WHERE id IN (SELECT value FROM json_each(?1))`, string(list), most)
 	if err != nil {
 		return nil, err
@@ -250,7 +250,7 @@ func (s *Store) Words(ctx context.Context, ids []domain.MessageID, most int) (ma
 	for rows.Next() {
 		var m domain.Message
 		var files, at string
-		if err = rows.Scan(&m.ID, &m.ThreadID, &m.SessionID, &m.SenderType, &m.Content, &files, &m.Recalled, &m.Truncated, &m.TranscriptRef, &at); err != nil {
+		if err = rows.Scan(&m.ID, &m.ThreadID, &m.SessionID, &m.SenderType, &m.Content, &files, &m.Recalled, &m.Truncated, &m.Unfinished, &m.TranscriptRef, &at); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(files), &m.Attachments)

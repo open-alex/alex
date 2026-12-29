@@ -52,8 +52,9 @@ type timelineRoute struct {
 }
 
 type saidShort struct {
-	ID   domain.MessageID `json:"id"`
-	Text string           `json:"text"`
+	Incomplete bool             `json:"incomplete,omitempty"`
+	ID         domain.MessageID `json:"id"`
+	Text       string           `json:"text"`
 }
 
 // quotedLine is what he quoted when he said something.
@@ -73,6 +74,7 @@ type saidFrom struct {
 // that was. What he said has one result, and so has all that Alex went on with by
 // itself after that: the latest.
 type timelineRow struct {
+	Incomplete  bool                       `json:"incomplete,omitempty"`
 	UnreadReply bool                       `json:"unread_reply,omitempty"`
 	Also        *alsoSent                  `json:"also,omitempty"`
 	TopicAdvice *store.TopicAdvice         `json:"topic_advice,omitempty"`
@@ -609,7 +611,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 		}
 		for _, l := range r.said {
 			short, _ := firstLetters(strings.Join(strings.Fields(texts[l.ID].Content), " "), 40)
-			r.To = append(r.To, saidShort{l.ID, short})
+			r.To = append(r.To, saidShort{ID: l.ID, Text: short})
 		}
 	}
 	return b.quotes(ctx, rows)
@@ -696,6 +698,7 @@ func (s *talkStep) work() (ms int64, files []protocol.TurnFile) {
 
 // fits shows a message as far as there is room for it.
 func fits(r *timelineRow, m domain.Message) {
+	r.Incomplete = m.Truncated || m.Unfinished
 	r.Text, r.Attachments = strings.TrimSpace(m.Content), m.Attachments
 	if r.More = utf8.RuneCountInString(r.Text) > answerShown; r.More {
 		r.Text = conclusion(r.Text)
@@ -987,14 +990,15 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 var errNotOnTimeline = errors.New("not on the timeline")
 
 type timelineWholeView struct {
-	ID        domain.MessageID `json:"id"`
-	Session   domain.SessionID `json:"session_id,omitempty"`
-	Before    []saidShort      `json:"before,omitempty"` // what the same turn had answered until then
-	Text      string           `json:"text"`
-	Truncated bool             `json:"truncated"`
-	ToolRuns  []ToolRunSummary `json:"tool_runs"`
-	Ran       *turnRan         `json:"ran,omitempty"`
-	Usage     *turnUsed        `json:"usage,omitempty"`
+	Incomplete bool             `json:"incomplete"` // the last message, separate from truncation in earlier parts
+	ID         domain.MessageID `json:"id"`
+	Session    domain.SessionID `json:"session_id,omitempty"`
+	Before     []saidShort      `json:"before,omitempty"` // what the same turn had answered until then
+	Text       string           `json:"text"`
+	Truncated  bool             `json:"truncated"`
+	ToolRuns   []ToolRunSummary `json:"tool_runs"`
+	Ran        *turnRan         `json:"ran,omitempty"`
+	Usage      *turnUsed        `json:"usage,omitempty"`
 }
 
 // turnRan is what a turn ran with: the last one, if several executors had it.
@@ -1068,8 +1072,9 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 		}
 		restoreAnswers(ctx, h, whole)
 		view.Session, view.Text, view.Truncated = m.SessionID, whole[0].Content, whole[0].Truncated
+		view.Incomplete = whole[0].Truncated || whole[0].Unfinished
 		for _, m := range whole[1:] {
-			view.Before, view.Truncated = append(view.Before, saidShort{m.ID, m.Content}), view.Truncated || m.Truncated
+			view.Before, view.Truncated = append(view.Before, saidShort{ID: m.ID, Text: m.Content, Incomplete: m.Truncated || m.Unfinished}), view.Truncated || m.Truncated
 		}
 	}
 	if row.step == nil || row.step.turn == nil {

@@ -1139,7 +1139,7 @@ export interface MissionDetail {
   revisions: MissionRevision[] | null;
   tasks: TaskInfo[] | null;
   threads: ThreadInfo[];
-  mailbox: { id: string; bounded_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; bounded_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; result_incomplete?:boolean; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }
@@ -1246,9 +1246,10 @@ export interface TimelineWhole {
   id: string;
   text: string;
   truncated?: boolean;
+  incomplete?: boolean;
   session_id?: string;
   /** 他在途中补了话，之前写出来的那几段。 */
-  before?: { id: string; text: string }[];
+  before?: { id: string; text: string; incomplete?: boolean }[];
   /** 整一轮的，message_id 写着是哪一段的。 */
   tool_runs?: ToolRunSummary[] | null;
   /** 这一轮最后是谁、用哪个模型、在哪台设备上做的，没记下的不给。他点名要某个模型时没有档位。 */
@@ -1272,6 +1273,7 @@ export interface Regrouped {
 
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
+  incomplete?: boolean;
   unread_reply?: boolean;
   also?: { id: string; thread: TimelineRow["thread"]; route: RouteRecord & { movable: boolean } };
   topic_advice?: { id: string; title: string; change?: string };

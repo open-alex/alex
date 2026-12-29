@@ -3794,6 +3794,10 @@ msgstr "The one-time pairing token was revoked on the Hub, so you don’t need t
 msgid "原决定"
 msgstr "Original decision"
 
+#: src/components/chat/MarkdownMessage.tsx
+msgid "原回复不完整，仅显示已收到的行，无法导出完整表格。"
+msgstr "The reply is incomplete. Only the rows received are shown. The full table cannot be exported."
+
 #: src/components/MissionReply.tsx
 msgid "原回复不完整，无法展示或导出完整表格。"
 msgstr "The original reply is incomplete. The full table cannot be displayed or exported."
@@ -5141,10 +5145,6 @@ msgstr "Full model catalog"
 #: src/components/chat/TableReader.tsx
 msgid "完整表格"
 msgstr "Full table"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "定位原回复"
-msgstr "Go to original reply"
 
 #: src/pages/MissionsPage.tsx
 msgid "定位回复"
@@ -8861,6 +8861,7 @@ msgstr "View credentials list"
 msgid "查看原事项"
 msgstr "View original task"
 
+#: src/components/home/TaskOutcome.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "查看原回复"
 msgstr "View original reply"

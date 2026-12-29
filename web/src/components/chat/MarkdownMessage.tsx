@@ -310,6 +310,20 @@ const evidenceComponents: Components = {
   img: ({ alt }) => <span>{alt || t`图片`}</span>,
 };
 
+// Keep readable rows in place. With no full source a preview must not
+// expose the dialog that labels, copies and downloads a complete table.
+const previewComponents: Components = {
+  ...evidenceComponents,
+  table: ({ children }) => <ReadableTable>{children}</ReadableTable>,
+};
+const partialComponents: Components = {
+  ...evidenceComponents,
+  table: ({ children }) => <>
+    <ReadableTable>{children}</ReadableTable>
+    <p role="status" data-incomplete-table="">{t`原回复不完整，仅显示已收到的行，无法导出完整表格。`}</p>
+  </>,
+};
+
 const liveComponents: Components = {
   ...evidenceComponents,
   table: ({ node, children }) => <ReadableTable node={node} live>{children}</ReadableTable>,
@@ -406,7 +420,9 @@ function pieces(text: string) {
   return parts;
 }
 
-const MarkdownPart = memo(function MarkdownPart({ text, live, answer, evidence }: {
+type TableSource = "incomplete" | "preview";
+const MarkdownPart = memo(function MarkdownPart({ text, live, answer, evidence, tableSource }: {
+  tableSource?: TableSource;
   text: string;
   live: boolean;
   answer: boolean;
@@ -415,7 +431,8 @@ const MarkdownPart = memo(function MarkdownPart({ text, live, answer, evidence }
   return (
     <ReactMarkdown
       remarkPlugins={live ? livePlugins : answer ? answerPlugins : plugins}
-      components={live ? liveComponents : evidence ? evidenceComponents : components}
+      components={tableSource === "incomplete" ? partialComponents : tableSource === "preview" ? previewComponents :
+        live ? liveComponents : evidence ? evidenceComponents : components}
       urlTransform={(url) => (LOCAL.test(url) ? url : defaultUrlTransform(url))}
     >
       {/* A last line of nothing but a mark is not one yet: a dash would turn the paragraph above it
@@ -430,8 +447,10 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   evidence = false,
   live = false,
   answer = false,
+  tableSource,
 }: {
   content: string;
+  tableSource?: TableSource;
   evidence?: boolean;
   live?: boolean;
   /** All of it is there. Files it names in code can be fetched, too. */
@@ -441,7 +460,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   return (
     <div className="alex-codex-prose min-w-0 max-w-full">
       {parts.map((text, i) => (
-        <MarkdownPart key={i} text={text} live={live && i === parts.length - 1} answer={answer && !live} evidence={evidence || live} />
+        <MarkdownPart key={i} tableSource={tableSource} text={text} live={live && i === parts.length - 1} answer={answer && !live} evidence={evidence || live} />
       ))}
     </div>
   );
