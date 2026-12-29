@@ -1,5 +1,6 @@
 /* The shell and the application use different token names. Keep the original
-   Alex preset intact, including the light and dark prototype measurements. */
+   Alex preset intact, including the light and dark prototype measurements.
+   Only the ground of his own messages is set for all of them, in look/ours.css. */
 :root[data-skin]:not([data-skin=alex]) {
   --canvas: var(--skin-bg);
   --surface: var(--skin-bg);
@@ -79,9 +80,6 @@
   --diff-removed-text: var(--danger);
   --token-command: var(--working);
   --surface-user-message: var(--skin-panel);
-  --companion-user-theme-bg: var(--selection);
-  --companion-user-theme-ink: var(--selection-text);
-  --companion-user-theme-border: var(--skin-edge);
   --companion-user-theme-accent: var(--skin-action);
   --code-surface: var(--skin-soft);
   --stage-opacity: 100%;

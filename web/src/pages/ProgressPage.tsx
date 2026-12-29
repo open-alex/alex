@@ -1,13 +1,15 @@
 import { t } from "@lingui/core/macro";
-import { WorkHeader } from "./WorkHeader";
+import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
-import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
+import { linkClass, OwnerList, OwnerReceipt, ProgressCard, Rows } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { useGoOn } from "@/lib/useGoOn";
 import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
   missionDisplay,
   forOwner,
+  goesOn,
   useWorkStatus as useProgress,
   useWorkTitle,
   waitTime,
@@ -25,7 +27,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearch } from "wouter";
-import { api } from "@/api/client";
+import { api, type ProgressItem } from "@/api/client";
 import { Checkbox } from "@/components/affect/checkbox-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -60,6 +62,9 @@ export function ProgressPage() {
   const mine = some(asked, "owner", "owner");
   const owner = useOwnerRows(mine, now);
   const { rows } = owner;
+  // 做到一半断了的另放一处，能按的和上面几件一样。
+  const cut = useOwnerRows(broken.map((row) => row.item), now);
+  const goOnIn = useGoOn(), goOn = (item: ProgressItem) => goOnIn(item.thread_id!);
   useLayoutEffect(() => {
     target.current?.scrollIntoView({ block: "start" });
   }, [param, loaded]);
@@ -85,20 +90,21 @@ export function ProgressPage() {
   const later = other.some((row) => row.lane === "replied");
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WorkHeader view="overview">
+        <button
+          aria-label={t`刷新进度`}
+          className="p-1 text-[var(--ink-3)]"
+          onClick={() => void query.refetch()}
+        >
+          <RefreshCw
+            size={15}
+            className={query.isFetching ? "animate-spin" : ""}
+          />
+        </button>
+      </WorkHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="workspace">
-          <WorkHeader view="overview">
-            <button
-              aria-label={t`刷新进度`}
-              className="p-1 text-[var(--ink-3)]"
-              onClick={() => void query.refetch()}
-            >
-              <RefreshCw
-                size={15}
-                className={query.isFetching ? "animate-spin" : ""}
-              />
-            </button>
-          </WorkHeader>
+          <PhoneViews view="overview" />
           {query.isLoading && <p role="status">{t`正在读取进度…`}</p>}
           {isUnread(query) && <Unread of={query} />}
           {query.isError && data && (
@@ -111,14 +117,21 @@ export function ProgressPage() {
               <div className="min-w-0" data-progress-board>
                 <section aria-label={t`等你`} data-progress-group="owner" className="ws-lane min-w-0" ref={at("owner")}>
                   <div data-progress-lane="owner">
-                    {rows.length > 0 || broken.length > 0
+                    {rows.length > 0 || cut.rows.length > 0
                       ? <GroupHead name={t`等你`} icon={MessageSquareText} color="var(--attention-fg)" count={forOwner(data).length} />
                       : <p data-owner-none className="ws-none"><CheckCircle2 size={15} />{groups.doing.length ? t`没有等你的事` : t`没有等你的事，也没有在做的`}</p>}
-                    <OwnerList owner={owner} data={data} now={now} />
+                    <OwnerList owner={owner} data={data} now={now} onGoOn={goOn} />
                     {rest("owner", mine.length, asked.length)}
                   </div>
                   <OwnerReceipt owner={owner} className="px-1 pt-1" />
-                  {broken.length > 0 && <div data-progress-state="outcome_unknown" ref={at("outcome_unknown")}>{broken.map(card)}</div>}
+                  {cut.rows.length > 0 && (
+                    <div data-progress-state="outcome_unknown" ref={at("outcome_unknown")}>
+                      <Rows rows={cut}>
+                        {(own) => <ProgressCard key={own.row.key} own={own} item={own.row.item} condition={data.conditions?.find((w) => w.id === own.row.item.wait_id)} lane="interrupted" canAnswer={data.can_answer} now={now} ask={owner.ask} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
+                      </Rows>
+                    </div>
+                  )}
+                  <OwnerReceipt owner={cut} className="px-1 pt-1" />
                 </section>
                 {doing.length > 0 && (
                   <section aria-label={t`进行中`} data-progress-group="doing" className="ws-lane min-w-0" ref={at("doing", "waiting")}>

@@ -2,7 +2,7 @@
   width: 100%;
   max-width: 1020px;
   margin-inline: auto;
-  padding: 0 42px 84px;
+  padding: 18px 42px 84px;
   overflow-wrap: anywhere;
   font-size: 14px;
 }
@@ -344,7 +344,7 @@
 }
 @media (max-width: 767px) {
   .workspace {
-    padding: 0 16px 24px;
+    padding: 14px 16px 24px;
   }
   .ws-views {
     width: 100%;
@@ -436,18 +436,18 @@
   border-radius: 50%;
   flex: none;
 }
-.ws-state[data-status="等你"] {
+.ws-state[data-status="owner"] {
   color: var(--attention-fg);
   background: var(--attention-soft);
 }
-.ws-state[data-status="正在做"] {
+.ws-state[data-status="doing"] {
   color: var(--working-fg);
   background: var(--working-soft);
 }
-.ws-state[data-status="已完成"] {
+.ws-state[data-status="completed"] {
   color: var(--success-fg);
 }
-.ws-state[data-status="失败"] {
+.ws-state[data-status="failed"] {
   color: var(--danger-fg);
 }
 .ws-detail .ws-subnav {
@@ -459,7 +459,7 @@
 .ws-detail .ws-subnav + div div {
   scroll-margin-top: 58px;
 }
-.workspace select:not([multiple]) {
+:is(.workspace, .page-head) select:not([multiple]) {
   appearance: none;
   padding-right: 31px;
   background-image:
@@ -471,7 +471,7 @@
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
-.ws-state[data-status="待核对"] {
+.ws-state[data-status="needs_review"] {
   color: var(--attention-fg);
   background: var(--attention-soft);
 }

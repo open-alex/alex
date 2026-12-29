@@ -79,6 +79,25 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("英文界面里，全部事项的状态也有颜色", async ({ page, request }) => {
+  const make = async (title) => (await (await request.post("/api/v1/missions", { data: { title, goal: title } })).json()).mission.ID;
+  const done = await make("Tidy the handbook");
+  await make("Plan next week");
+  expect((await request.post("/api/v1/missions/" + done + "/workspace", { data: { action: "complete", checked: [], revision: 1 } })).ok()).toBeTruthy();
+  await switchTo(request, "en");
+  await page.goto("/missions");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
+  const state = (title) => page.locator("[data-mission-row]").filter({ hasText: title }).locator(".ws-state");
+  const colour = (name) => page.evaluate((name) => {
+    const el = document.body.appendChild(Object.assign(document.createElement("i"), { style: "color:var(" + name + ")" })), { color } = getComputedStyle(el);
+    el.remove();
+    return color;
+  }, name);
+  await expect(state("Tidy the handbook")).toHaveText("Completed");
+  await expect(state("Tidy the handbook")).toHaveCSS("color", await colour("--success-fg"));
+  await expect(state("Plan next week")).not.toHaveCSS("color", await colour("--success-fg"));
+});
+
 const switchTo = async (request, language) => {
   const config = await (await request.get("/api/v1/config")).json();
   expect((await request.patch("/api/v1/config", { data: { ...config, language } })).ok()).toBeTruthy();

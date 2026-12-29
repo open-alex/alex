@@ -271,6 +271,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       if (!phone) {
         await expect(name).toHaveAttribute("title", (await name.textContent()));
         await expect(page.getByRole("link", { name: "查看关联事项" }), "名字不同就写出来").toContainText("提交之后");
+        expect(await page.locator(".hm-on > .ell").evaluate((el) => el.scrollWidth - el.clientWidth), "让的是标题，设备名写全").toBeLessThanOrEqual(0);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await capture(page, "title-long");
