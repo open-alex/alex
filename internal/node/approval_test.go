@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +33,15 @@ func TestMain(m *testing.M) {
 		if git, err := exec.Command("/usr/bin/xcrun", "-f", "git").Output(); err == nil {
 			if at, _ := exec.LookPath("git"); at == "/usr/bin/git" {
 				_ = os.Setenv("PATH", filepath.Dir(string(git))+":"+os.Getenv("PATH"))
+			}
+		}
+		// Each parallel checkout starts many Git subprocesses. On a large
+		// Mac the default one test per core can exhaust the real ten-second
+		// settlement window when the browser and race jobs also run.
+		// Set only the default; explicit -parallel is parsed by m.Run.
+		if runtime.GOOS == "darwin" && runtime.GOMAXPROCS(0) > 8 {
+			if err := flag.Set("test.parallel", "8"); err != nil {
+				panic(err)
 			}
 		}
 		os.Exit(m.Run())
