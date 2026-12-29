@@ -57,7 +57,8 @@ for (const width of [1440, 390])
       await page.goto("/c/" + completed.thread_id);
       await openTree(page);
       await arrange(page, "按状态");
-      const waits = inGroup(page, "s:run").getByRole("treeitem", { name: /核对手机分页.*等条件/ });
+      const waits = inGroup(page, "s:run").getByRole("treeitem", { name: /核对手机分页.*在等.*修复移动端目录选择/ });
+      await expect(waits.locator("[data-thread-state]")).toContainText("修复移动端目录选择");
       await expect(waits).toHaveAttribute("title", /修复移动端目录选择/);
       await expect(inGroup(page, "s:run")).toContainText("正在核对");
       await expect(inGroup(page, "s:wait")).toContainText("需要授权");
