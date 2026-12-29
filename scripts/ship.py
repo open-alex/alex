@@ -3,6 +3,8 @@
 
   ship.py --site 登记文件 [--interrupt]
 
+有事在跑时只重启 Hub，任务不打断，节点和在忙的设备空闲后再换；--interrupt 则连节点一起换。
+
 按正式站现在的提交以来的改动选用例。不跑完整回归，也不等 GitHub，那些在合入 main 时跑。
 """
 import argparse
@@ -31,7 +33,7 @@ def main():
                 evidence = line.split(" ", 1)[1].strip()
     release.require(checks.returncode == 0 and evidence, "定向检查没有通过，没有上线。")
     command = [sys.executable, "-u", "scripts/release.py", "--site", args.site, "--evidence", evidence, "--quick", "apply"]
-    return subprocess.call(command + ["--interrupt"] * args.interrupt, cwd=release.REPO)
+    return subprocess.call(command + ["--interrupt" if args.interrupt else "--keep-tasks"], cwd=release.REPO)
 
 
 if __name__ == "__main__":
