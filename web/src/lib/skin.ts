@@ -1,5 +1,7 @@
 // Public Appearance examples are documented in docs/design/ui-ade.md.
 // Alex derives secondary colors and keeps its own versioned clipboard format.
+import { presets } from "./skin-presets";
+
 export type Mode = "light" | "dark";
 export type Skin = {
   accent: string;
@@ -11,25 +13,6 @@ export type Skin = {
   translucent: boolean;
 };
 
-const sample = (accent: string, background: string, foreground: string, contrast: number,
-  options: Partial<Pick<Skin, "uiFont" | "codeFont" | "translucent">> = {}): Skin =>
-  ({ accent, background, foreground, contrast, uiFont: "", codeFont: "", translucent: false, ...options });
-
-export const presets: Record<Mode, Record<string, Skin>> = {
-  light: {
-    codex: sample("#0285FF", "#FFFFFF", "#0D0D0D", 45, { translucent: true }),
-    catppuccin: sample("#8839EF", "#EFF1F5", "#4C4F69", 45, { translucent: true }),
-    absolutely: sample("#CC7D5E", "#F9F9F7", "#2D2D2B", 28, { uiFont: "Styrene A" }),
-    alex: sample("#2E5F94", "#FFFFFF", "#18191D", 45),
-  },
-  dark: {
-    codex: sample("#339CFF", "#181818", "#FFFFFF", 60, { translucent: true }),
-    dracula: sample("#FF79C6", "#282A36", "#F8F8F2", 60, { uiFont: "Inter" }),
-    everforest: sample("#A7C080", "#2D353B", "#D3C6AA", 15, { uiFont: "Avenir", codeFont: "Menlo" }),
-    matrix: sample("#1EFF5A", "#0C170E", "#B8FFCA", 27, { uiFont: "ui-monospace", codeFont: "ui-monospace" }),
-    alex: sample("#82B7F2", "#18191E", "#EDEFF4", 60),
-  },
-};
 const fields = Object.keys(presets.light.codex) as (keyof Skin)[];
 export const presetOf = (mode: Mode, skin: Skin) => Object.keys(presets[mode]).find((id) =>
   fields.every((key) => presets[mode][id][key] === skin[key])) ?? "custom";

@@ -92,6 +92,8 @@ type timelineRow struct {
 	State string         `json:"state,omitempty"`           // unsent, queued, running, owner, done, failed or stopped
 	Note  string         `json:"note,omitempty"`
 	Words string         `json:"words,omitempty"` // the number of what has not gone out
+	Now   bool           `json:"now,omitempty"`   // see followupView
+	Apart bool           `json:"apart,omitempty"`
 	Route *timelineRoute `json:"route,omitempty"`
 	Quote *quotedLine    `json:"quote,omitempty"`
 
@@ -103,6 +105,8 @@ type timelineRow struct {
 	// Of all the executors that had it, one after the other.
 	Took  int64               `json:"took_ms,omitempty"`
 	Files []protocol.TurnFile `json:"files,omitempty"`
+
+	Report string `json:"report,omitempty"` // see report
 
 	Half  bool             `json:"half,omitempty"`
 	Stop  *stopping        `json:"stop,omitempty"`
@@ -616,6 +620,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			r.To = append(r.To, saidShort{ID: l.ID, Text: short})
 		}
 	}
+	if err = b.reports(ctx, rows); err != nil {
+		return err
+	}
 	return b.quotes(ctx, rows)
 }
 
@@ -789,7 +796,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 				continue
 			}
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
-				State: "queued", Note: v.Note, Words: f.ID, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
+				State: "queued", Note: v.Note, Words: f.ID, Now: v.Now, Apart: v.Apart, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
 			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
 				r.State = "unsent"
 			}

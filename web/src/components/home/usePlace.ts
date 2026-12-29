@@ -87,6 +87,8 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   const touched = useRef(false);
   /** 他的滚轮、手指上一次在这一块上动是什么时候。 */
   const hand = useRef(-Infinity);
+  /** 他刚点开一处，那时滚到哪儿。 */
+  const opened = useRef<{ top: number; until: number }>(undefined);
   const below = useRef(false);
   const [more, setMore] = useState(false);
   const [resting, setResting] = useState(keep.follow);
@@ -236,7 +238,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
   /** 他自己动了。 */
   const mine = () => {
     touched.current = true;
-    pinned.current = seek.current = landed.current = undefined;
+    pinned.current = seek.current = landed.current = opened.current = undefined;
     stop();
   };
   /** 是他在翻就是 true。 */
@@ -254,12 +256,15 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
     }
     const by = box.scrollTop - top.current;
     const rest = gap();
+    // 点开之前滚的那一下，这时才报上来，或者手机底栏让开，位置被浏览器收回来一点。里面还没长出来，看着像停在最下面，
+    // 他没有再往下翻，就不能又跟过去，把点开的那一行顶走。
+    const late = !!opened.current && performance.now() < opened.current.until && box.scrollTop <= opened.current.top + 1;
     // 正在滑过去，或者内容变短被浏览器收回来的，都不是他在翻。
     if (gliding.current && (Math.abs(by) <= 2 || rest <= 2)) return false;
     if (gliding.current || (by < -1 && rest > 2)) {
       mine();
       follow.current = false;
-    } else if (rest <= 2 || (by > 1 && rest <= 40)) {
+    } else if (!late && (rest <= 2 || (by > 1 && rest <= 40))) {
       if (by > 1) landed.current = undefined;
       follow.current = true;
     } else if (by > 1 && !follow.current) mine();
@@ -290,7 +295,10 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       const closes = at.getAttribute("aria-expanded") === "true" || at.matches("details[open] > summary");
       mine();
       follow.current = false;
-      if (!under && !closes) return look();
+      if (!under && !closes) {
+        opened.current = { top: pane.current!.scrollTop, until: performance.now() + 400 };
+        return look();
+      }
       pinned.current = { at, top: at.getBoundingClientRect().top, until: performance.now() + 400 };
       // 收起以后就在最下面了，接着跟。
       if (closes) window.setTimeout(() => {
@@ -321,7 +329,7 @@ export function usePlace(onTop: () => void, keep: { follow: boolean; places: Pla
       if (!row || !box) return undefined;
       const goal = () => goalOf(box, row, space);
       stop();
-      pinned.current = seek.current = undefined;
+      pinned.current = seek.current = opened.current = undefined;
       landed.current = space === "middle" ? undefined : { id, space };
       follow.current = false;
       if (smooth) glide(goal);

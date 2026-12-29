@@ -213,12 +213,12 @@ func TestFeishuOwnerProfileBinding(t *testing.T) {
 
 func TestDefaultStyleBudget(t *testing.T) {
 	style := personaStyle(domain.Persona{Name: "chief-of-staff", StylePrompt: defaultStyle})
-	for _, word := range []string{"工程参谋", "独立核验", "档案", "回顾、设备、提醒、进度、等待用 alex", "外部内容", "kind=memory", "AGENTS.md", "要改先问", "只提不改"} {
+	for _, word := range []string{"工程参谋", "独立核验", "档案", "回顾、设备、提醒、进度、等待用 alex", "外部内容", "kind=memory", "AGENTS.md", "要改先问", "只提不改", "别只写在答复里"} {
 		if !strings.Contains(style, word) {
 			t.Errorf("missing instruction %s", word)
 		}
 	}
-	if got := domain.EstimateTokens(style); got > 130 {
+	if got := domain.EstimateTokens(style); got > 160 {
 		t.Fatalf("default style budget exceeded: %d", got)
 	}
 }

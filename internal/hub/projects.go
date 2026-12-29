@@ -1,8 +1,9 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
-
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -124,6 +125,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.bus.Publish("project.updated", map[string]string{"id": id})
+		go considerRecent(context.WithoutCancel(r.Context()), h)
 		writeJSON(w, 200, map[string]string{"id": id})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -169,9 +171,19 @@ func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, say.T("请先选择设备"), http.StatusBadRequest)
 		return
 	}
+	// An executor on this machine gets as far as the page does. What a device
+	// opens is for the owner to say.
+	if q.Everything != nil && !byHisHand(h, r) {
+		http.Error(w, say.T("放开或收回设备的目录，只能由本人在网页上操作"), http.StatusForbidden)
+		return
+	}
 	result, err := h.nodes.projectDir(r.Context(), q.NodeID, q.ProjectDirRequest)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if _, ok := errors.AsType[notOpenedError](err); ok {
+			status = http.StatusUnprocessableEntity // the page offers to open it
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

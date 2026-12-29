@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
+import { SquareTerminal } from "lucide-react";
 import { Fragment, useState } from "react";
 import type { ToolRunSummary } from "@/api/client";
 import { cleanFileBasename, computeWaitedMs, extractCommandText, extractOutputText, formatDurationMs, formatTurnDuration, humanizeToolRun, parseDiffStats, sanitizeDisplayText, type ToolCategory } from "@/components/chat/chatUtils";
@@ -7,10 +8,12 @@ import { isLikelyFilePath } from "@/components/chat/FileTypeIcon";
 import { cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Copy } from "@/components/home/Bubble";
+import { Clock } from "@/components/home/Clock";
 import { Fold, Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
+import { left } from "./left";
 
-const icons: Partial<Record<ToolCategory, IconName>> = {
+export const icons: Partial<Record<ToolCategory, IconName>> = {
   command: "term", file_edit: "edit", file: "read", search: "search", knowledge: "list", history: "clock", comms: "chat", security: "shield", mission: "target", thinking: "sparkles",
 };
 /** 正在做的时候只列最近这几步，免得把正写着的字顶出屏幕。 */
@@ -94,9 +97,14 @@ export function Blocked({ step }: { step: ToolRunSummary }) {
   );
 }
 
-function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; active: boolean; unsure?: boolean; onOpenDiff: (path?: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const { info, running, said, target, verb, object, stats, state } = told(step, active, unsure);
+/** tidy 是对话页里的样子，照 Codex：用时写进「已在 15s 内运行」，不到一秒的不写；摊开过的换了地方还摊着，命令和输出在一张卡里。 */
+export function Step({ step, active, unsure, tidy, hush, onOpenDiff }: { step: ToolRunSummary; active: boolean; unsure?: boolean; tidy?: boolean; /** 被拦下的原因写在别处了。 */ hush?: boolean; onOpenDiff: (path?: string) => void }) {
+  const [open, setOpened] = useState(!!tidy && !!step.id && left.unfolded.has(step.id));
+  const setOpen = (to: boolean) => {
+    if (tidy && step.id) left.unfolded[to ? "add" : "delete"](step.id);
+    setOpened(to);
+  };
+  const { info, running, said, target, verb: did, object, stats, state } = told(step, active, unsure);
   const out = extractOutputText(step).trim();
   const blocked = state === "blocked";
   const diff = !blocked && info.isFileEdit && !!info.target;
@@ -107,14 +115,17 @@ function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; acti
   // An expanded command is already shown in full in the copyable output.
   // Keep the button's accessible name and all status/approval details.
   const expandedCommand = useStays(info.isCommand && open, 320);
-  const result = [said, !running && formatDurationMs(step.duration_ms)].filter(Boolean).join(" · ");
+  const ran = tidy && info.isCommand && (state === "ok" || state === "failed"), took = ran && (step.duration_ms ?? 0) >= 1000 ? formatTurnDuration(step.duration_ms) : "";
+  const verb = !ran ? did : expandedCommand ? (took ? t`命令已在 ${took} 内运行完成` : t`已运行命令`) : took ? t`已在 ${took} 内运行` : did;
+  const result = [said, !running && !ran && (!tidy || (step.duration_ms ?? 0) >= 1000) && formatDurationMs(step.duration_ms)].filter(Boolean).join(" · ");
   const line = (
     <>
-      <span className="act-ico">{running ? <Spin /> : <Icon name={icons[info.category] ?? "suites"} className="" />}</span>
+      <span className="act-ico">{tidy && info.isCommand ? <SquareTerminal size={16} strokeWidth={1.6} aria-hidden="true" /> : running ? <Spin /> : <Icon name={icons[info.category] ?? "suites"} className="" />}</span>
       <span className="act-title" title={target || undefined}>{verb} <span className="hm-obj" hidden={expandedCommand}>{object}</span></span>
       <span className="hm-res">
         {stats && <span className="diffn"><span className="p">+{stats.added}</span><span className="m">−{stats.removed}</span></span>}
         {result}
+        {tidy && running && step.started_at && <Clock since={step.started_at} brief />}
       </span>
       {(diff || body) && <Icon name="chev" className="xs chv" />}
     </>
@@ -122,13 +133,15 @@ function Step({ step, active, unsure, onOpenDiff }: { step: ToolRunSummary; acti
   const cls = "act-line" + (running ? " is-live" : "");
   return (
     <div className="m tight" data-fresh={active || undefined}>
-      {diff ? <button type="button" className={cls} data-trace-edit title={t`${info.target}（点击查看 Diff）`} onClick={() => onOpenDiff(info.target)}>{line}</button>
+      {diff ? <button type="button" className={cls} data-trace-edit data-state={state} title={t`${info.target}（点击查看 Diff）`} onClick={() => onOpenDiff(info.target)}>{line}</button>
         : body ? <button type="button" className={cls} aria-expanded={open} aria-label={expandedCommand ? [verb, object, result].filter(Boolean).join(" ") : undefined} data-trace-cmd={info.isCommand ? "" : undefined} data-trace-tool={info.isCommand ? undefined : ""} data-trace-status={state} onClick={() => setOpen(!open)}>{line}</button>
         : <div className={cls} data-trace-status={state}>{line}</div>}
       {/* 拦下的不用点开就写明原因。 */}
-      {blocked && !open && <Blocked step={step} />}
+      {blocked && !open && !hush && <Blocked step={step} />}
       {body && !diff && (
-        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}><pre className="tool-in" style={blocked ? { paddingInlineEnd: 36 } : undefined}>{body}</pre><Copy text={body} label={t`复制命令与输出`} /></div></Fold>
+        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}>{tidy && info.isCommand && <p className="ax-shell">Shell</p>}<pre className="tool-in" style={blocked ? { paddingInlineEnd: 36 } : undefined}>{body}</pre><Copy text={body} label={t`复制命令与输出`} />
+          {ran && <p className="ax-end">{state === "ok" ? <><Icon name="check" className="xs" />{t`成功`}</> : said}</p>}
+        </div></Fold>
       )}
     </div>
   );

@@ -1,12 +1,11 @@
 import { t } from "@lingui/core/macro";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useLocation } from "wouter";
 import type { TimelineRow } from "@/api/client";
 import { Copy, Tool } from "@/components/home/Bubble";
 import { Grows } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { TopicName } from "@/components/topics/TopicName";
-import { left } from "./left";
 import "./reading.css";
 
 /** Alex 的一条回复，写完的和正在写的是同一个样子，换过去不动。 */
@@ -74,22 +73,4 @@ export function Asked({ row, onAsked }: { row: TimelineRow; onAsked: (id: string
       )}
     </div>
   );
-}
-
-/** 过程摊开没有。some 是正在做时只列最近几步，all 是他点开的，列全部。换成回答以后还是这样。 */
-export type StepsOpen = "" | "some" | "all";
-export function useStepsOpen(turn: string, first: StepsOpen = "") {
-  const [open, setOpen] = useState<StepsOpen>(left.steps.get(turn) ?? first);
-  const set = (to: StepsOpen) => {
-    left.steps.set(turn, to);
-    setOpen(to);
-  };
-  return [open, set] as const;
-}
-
-/** Fold 收完才卸下列表。收起过程中保持点按钮时的范围，避免最近几步突然变成全部。 */
-export function useShownSteps(open: StepsOpen) {
-  const [shown, setShown] = useState(open);
-  if (open && shown !== open) setShown(open);
-  return shown;
 }

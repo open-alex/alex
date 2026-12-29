@@ -1,4 +1,5 @@
-import { test, expect, capture, searchBox } from "./fixture.js";
+import { laptop } from "./device.js";
+import { test, expect, capture, corner, openAccount, searchBox, signOut } from "./fixture.js";
 import { frames, sample, still } from "./sidebar.js";
 
 // 左栏上面的菜单：拖着排、收进「更多」、调整面板。排好的存在 Alex 那里，换一个浏览器也是这样。
@@ -68,6 +69,90 @@ test.describe("域名入口", () => {
       await expect(search).toHaveCount(0);
     }
   });
+
+  test("右上角平时是空的，打开时也不闪；设备掉线、飞书不通才用提醒色写出来，好了自己收起", async ({ page, request, site }) => {
+    test.setTimeout(60_000);
+    let feishu = { configured: true, running: true, mode: "ws" };
+    await page.route("**/api/v1/channels/feishu/status", (r) => r.fulfill({ json: feishu }));
+    await page.addInitScript(() => {
+      window.shown = [];
+      new MutationObserver(() => document.querySelectorAll(".host-chip, .companion-top-pill, [data-remote-access]").forEach((el) => window.shown.push(el.textContent))).observe(document, { childList: true, subtree: true });
+    });
+    const device = await laptop(request, site);
+    const read = Promise.all(["/api/v1/status", "/api/v1/channels/feishu/status"].map((path) => page.waitForResponse((r) => new URL(r.url()).pathname === path)));
+    await page.goto("/");
+    await read;
+    await expect(page.getByRole("button", { name: "外观和退出登录", exact: true })).toBeVisible();
+    await still(page);
+    await expect(corner(page)).toHaveCount(0);
+    expect(await page.evaluate(() => window.shown), "从打开到读完一次都没出现过").toEqual([]);
+    await capture(page, "corner-empty");
+
+    const warns = (at) => at.evaluate((el) => {
+      const probe = el.parentElement.appendChild(document.createElement("i"));
+      probe.style.color = "var(--status-attention)";
+      const same = getComputedStyle(probe).color === getComputedStyle(el).color;
+      probe.remove();
+      return same;
+    });
+    const devices = page.locator(".topbar .host-chip"), pill = page.locator(".topbar .companion-top-pill");
+    device.leave();
+    await expect(devices).toHaveText("1/2 台设备在线", { timeout: 15_000 });
+    expect(await warns(devices.locator(".host-chip-name"))).toBe(true);
+    await capture(page, "corner-device");
+    await device.restart();
+    await expect(devices).toHaveCount(0, { timeout: 15_000 });
+
+    for (const [at, words] of [[{ configured: true, running: false }, "飞书已停止"], [{ configured: true, running: false, last_error: "timeout" }, "飞书异常"], [{ configured: true, running: true, needs_owner: true }, "飞书没填账号"]]) {
+      feishu = { mode: "ws", ...at };
+      await page.reload();
+      await expect(pill).toHaveText(words);
+      await expect.poll(() => warns(pill)).toBe(true);
+    }
+    await capture(page, "corner-feishu");
+    await pill.click();
+    await expect(page).toHaveURL(site.url + "/channels");
+    feishu = { mode: "ws", configured: false, running: false };
+    await expect(pill, "没接入的不提").toHaveCount(0, { timeout: 15_000 });
+  });
+
+  test("手机首页右上角也是设备掉线了才写", async ({ page, request, site }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const device = await laptop(request, site);
+    const read = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/status");
+    await page.goto("/");
+    await read;
+    await expect(page.locator(".mob-top").getByRole("button", { name: "搜索", exact: true })).toBeVisible();
+    await expect(corner(page)).toHaveCount(0);
+    device.leave();
+    await expect(corner(page)).toHaveText("1/2 台在线", { timeout: 15_000 });
+    await capture(page, "phone-device");
+    await device.restart();
+    await expect(corner(page)).toHaveCount(0, { timeout: 15_000 });
+  });
+
+  for (const width of [390, 1440])
+    test(width + "px 从菜单退出登录，没退成写明还登录着，再点一次就退了", async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      const out = (await openAccount(page)).getByRole("menuitem", { name: "退出登录", exact: true });
+      await expect(out).toBeVisible();
+      await page.waitForTimeout(500); // 等它拉到位
+      if (width === 390) {
+        const tab = await page.locator(".mob-btab").last().boundingBox(), at = await out.boundingBox();
+        expect(at.y + at.height, "不压在「更多」上面，连点两下不会退出").toBeLessThan(tab.y);
+      }
+      await capture(page, "sign-out-" + width);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await page.route("**/api/v1/auth/logout", (r) => r.fulfill({ status: 500, body: "boom" }), { times: 1 });
+      await signOut(page);
+      await expect(page.locator(".toast")).toHaveText("退出失败，请重试。");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await signOut(page);
+      await expect(page.getByLabel("访问令牌")).toBeVisible();
+    });
 });
 
 test("拖过更多它自己打开，放进去随后收起；Esc 放回去；总台不会收起来", async ({ page, request, site }) => {

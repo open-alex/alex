@@ -12,6 +12,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "feishu.inbound": ["feishu", "feishuStatus", "status", "threads"],
   "reply.seen": ["threads"],
   "thread.pinned": ["threads"],
+  "thread.filed": ["threads"],
   "topic-notes.updated": ["topic-notes"],
   "thread.updated": ["topic-notes", "timeline", "threads", "thread", "status", "triggers"],
   "session.started": ["timeline", "threads", "thread", "status", "triggers", "meet"],
@@ -173,7 +174,7 @@ export function useHubEvents(): void {
       for (const k of keys ?? []) scheduleKey(k, here && (k === "thread" || k === "threads"));
       // 改动看不到多半是因为设备不在线，它一进一出就重问一次。
       if (name === "node.updated") void qc.invalidateQueries({ queryKey: ["worktree-diff"], predicate: q => q.state.status === "error" });
-      if (name !== "reply.seen" && name !== "thread.pinned" && keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress", here);
+      if (name !== "reply.seen" && name !== "thread.pinned" && name !== "thread.filed" && keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress", here);
       if (!STREAM_EVENTS.has(name) || !subscribers.size) return;
       if (payload && typeof payload === "object") {
         for (const fn of subscribers) fn(name, payload);

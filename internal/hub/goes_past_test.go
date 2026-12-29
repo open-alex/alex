@@ -734,7 +734,7 @@ func TestOnlyHeSendsHisSentenceAgain(t *testing.T) {
 					tid := make(t, h, cmds, viaLocal)
 					was := signedBy(t, h, tid)
 					for _, in := range []domain.ThreadID{tid, ""} {
-						if w := webCall(t, h, "POST", path, map[string]any{"prompt": text, "thread_id": in, "external_msg_id": "web-1"}, via); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "这句话只有本人能重发或删掉") {
+						if w := webCall(t, h, "POST", path, map[string]any{"prompt": text, "thread_id": in, "external_msg_id": "web-1"}, via); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "这句话只有本人能改发法或删掉") {
 							t.Fatalf("%d %s", w.Code, w.Body)
 						}
 					}

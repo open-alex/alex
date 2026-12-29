@@ -148,9 +148,12 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await page.goto("/c/" + thread_id);
       job.writes("先看看有什么。");
       job.uses("t1", "ls 手册");
-      await expect(doing(page).locator("[data-live-activity-header]")).toHaveText("正在运行 ls 手册");
+      await expect(doing(page).locator("[data-trace-cmd]"), "正在跑的直接看得到").toContainText("正在运行 ls 手册");
       await expect(doing(page).locator(".hm-clock")).toHaveText(/^\d+:\d\d$/);
-      await expect(doing(page).locator("[data-trace-cmd]"), "最近几步直接看得到").toContainText("正在运行 ls 手册");
+      await expect(doing(page).locator("[data-live-activity-header]"), "上面写着了，最下面不再写一遍").toHaveText("");
+      await doing(page).locator("[data-f=proc]").click();
+      await expect(doing(page).locator("[data-live-activity-header]"), "过程收起来了，就写在最下面").toHaveText("正在运行 ls 手册");
+      await doing(page).locator("[data-f=proc]").click();
       await capture(page, "running");
       await button(doing(page), "停下").click();
       await expect(doing(page)).toHaveCount(0);
@@ -195,7 +198,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await expect(page.getByText("补好了。")).toBeVisible();
       const all = page.locator("[data-trace-disclosure]").last(), thoughts = page.locator("[data-trace-thinking]");
       await expect(thoughts.filter({ visible: true })).toHaveCount(0);
-      await all.getByRole("button", { name: /^过程 2 步/ }).click();
+      await expect(all.locator("[data-f=proc]")).toHaveAttribute("aria-expanded", "false");
+      await all.locator("[data-f=proc]").click();
       await expect(thoughts).toHaveText(["目录里只有第一章，先补第二章。"]);
       await expect(thoughts).toBeInViewport({ ratio: 1 });
       const y = async (row) => (await row.boundingBox()).y;
@@ -347,7 +351,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await say(page, "再核对一遍 " + steps({ name: "Edit", input: { file_path: join(repo, "账单.md"), old_string: "口径一", new_string: "口径二" } }));
       const last = page.locator("[data-trace-disclosure]").last();
       await expect(page.locator("[data-turn-answer]").last()).toContainText("都结束了");
-      await last.getByRole("button", { name: /^过程 1 步/ }).click();
+      await expect(last.locator("[data-f=proc]"), "做完自己收起").toHaveAttribute("aria-expanded", "false");
+      await last.locator("[data-f=proc]").click();
       await last.locator("[data-trace-edit]").click();
       await expect(page.locator("[data-diff-tab-panel] .alex-diff-table")).toContainText("口径三");
       await expect(diff).toHaveAttribute("aria-selected", "true");

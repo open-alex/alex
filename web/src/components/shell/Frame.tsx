@@ -5,17 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type FeishuRuntimeStatus } from "@/api/client";
 import { useAlex } from "@/api/meet";
+import { useSignedIn } from "@/api/webAccess";
 import { AlexFace } from "@/components/AlexFace";
 import { ChannelLogo, ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { LookPortal, LookRoot, Stage } from "@/components/look/Look";
 import { Item, Line, Menu, Note } from "@/components/look/Menu";
-import { isUnread } from "@/components/Unread";
 import { locale } from "@/i18n";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { openPalette } from "@/shell/CommandPalette";
 import { Nav } from "./Nav";
 import { HOME, pageAt, threadAt } from "./pages";
+import { SignOut } from "./SignOut";
 import { TabStrip } from "./TabStrip";
 import { Toasts } from "./Toast";
 import { Tree } from "./Tree";
@@ -77,37 +78,39 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
   );
 }
 
-/** 右上角：几台设备连着，飞书通不通。每一页都看得到。 */
+/** 右上角：设备掉线了、飞书不通，才写出来。都好好的，或者还没读到，就什么都没有。 */
 function Now({ lost }: { lost: boolean }) {
   const [, navigate] = useLocation();
-  const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
-  const feishu = useQuery({ queryKey: ["feishu", "status"], queryFn: api.feishuStatus, refetchInterval: 10_000 }).data;
-  const st = statusQ.data, cut = !!st && lost, conn = st?.nodes_online && !cut ? "live" : "offline";
-  const online = cut ? t`连不上` : !st ? (isUnread(statusQ) ? t`没读到` : t`加载中…`)
-    : st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台设备在线` : t`${st.nodes_online}/${st.nodes_total} 台设备在线`;
+  const st = useQuery({ queryKey: ["status"], queryFn: api.status }).data;
+  const feishu = feishuTrouble(useQuery({ queryKey: ["feishu", "status"], queryFn: api.feishuStatus, refetchInterval: 10_000 }).data);
+  const devices = !st ? "" : lost ? t`连不上` : st.nodes_online < st.nodes_total ? t`${st.nodes_online}/${st.nodes_total} 台设备在线` : "";
   return (
     <>
-      <button type="button" data-now={cut ? undefined : ""} className="host-chip conn-tag is-interactive" data-conn={conn} data-phase={conn} data-local="true" title={t`查看设备`} onClick={() => navigate("/nodes")}>
-        <span className="host-chip-dot" data-conn={conn} data-phase={conn} /><span className="host-chip-name ell">{online}</span>
-      </button>
-      <div className="top-actions"><div className="companion-top-acts">
-        <button type="button" className="btn xs ghost companion-top-pill" title={t`查看飞书`} onClick={() => navigate("/channels")}><span className="hm-fs"><ChannelLogo channel="feishu" size="xs" variant="glyph" /></span><span className="companion-top-pill-lbl">{feishuWords(feishu)}</span></button>
-      </div></div>
+      {devices && (
+        <button type="button" className="host-chip conn-tag is-interactive" data-conn="reconnecting" title={t`查看设备`} onClick={() => navigate("/nodes")}>
+          <span className="host-chip-dot" data-conn="reconnecting" /><span className="host-chip-name ell">{devices}</span>
+        </button>
+      )}
+      {feishu && (
+        <div className="top-actions"><div className="companion-top-acts">
+          <button type="button" className="btn xs ghost companion-top-pill hm-warn" title={feishu} onClick={() => navigate("/channels")}><span className="hm-fs"><ChannelLogo channel="feishu" size="xs" variant="glyph" /></span><span className="companion-top-pill-lbl">{feishu}</span></button>
+        </div></div>
+      )}
     </>
   );
 }
-function feishuWords(at?: FeishuRuntimeStatus) {
-  if (!at) return t`飞书 —`;
-  if (!at.configured) return t`飞书未接入`;
+function feishuTrouble(at?: FeishuRuntimeStatus) {
+  if (!at?.configured) return "";
   // 在跑的时候也可能记着一条错，那是旁边的小毛病，不影响收发。
-  if (at.running) return at.needs_owner ? t`飞书没填账号` : t`飞书正常`;
+  if (at.running) return at.needs_owner ? t`飞书没填账号` : "";
   return at.last_error ? t`飞书异常` : t`飞书已停止`;
 }
 
-/** 左栏最下面：外观，和这一天用了多少。 */
+/** 左栏最下面：头像里是外观和退出登录，旁边是这一天用了多少。 */
 function Dock() {
   const [, navigate] = useLocation();
   const theme = useTheme();
+  const look = useSignedIn() ? t`外观和退出登录` : t`外观`;
   const me = useRef<HTMLButtonElement>(null), use = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<"look" | "usage">();
   const usage = useQuery({ queryKey: ["telemetry", "usage", "24h"], queryFn: () => api.telemetryUsage("24h"), refetchInterval: 30_000 }).data;
@@ -121,15 +124,16 @@ function Dock() {
   const close = () => setOpen(undefined);
   return (
     <div className="sb-dock">
-      <button ref={me} type="button" className="avatar is-dock" aria-haspopup="menu" aria-expanded={open === "look"} aria-label={t`外观`} title={t`外观`} onClick={() => setOpen(open === "look" ? undefined : "look")}><Icon name="user" /></button>
+      <button ref={me} type="button" className="avatar is-dock" aria-haspopup="menu" aria-expanded={open === "look"} aria-label={look} title={look} onClick={() => setOpen(open === "look" ? undefined : "look")}><Icon name="user" /></button>
       <button ref={use} type="button" className="hm-usage" data-now aria-haspopup="dialog" aria-expanded={open === "usage"} aria-label={t`近 24 小时用量`} onClick={() => setOpen(open === "usage" ? undefined : "usage")}>
         <span className="ell">{usage ? t`近 24 小时 ${many(tokens)} token` : t`近 24 小时 —`}</span>{saved && <span className="hm-sub">{saved}</span>}
       </button>
-      <Menu open={open === "look"} onClose={close} anchor={me} title={t`外观`}>
+      <Menu open={open === "look"} onClose={close} anchor={me} title={look}>
         {themes.map(([to, name, icon]) => <Item key={to} icon={icon} name={name} on={theme === to} onPick={() => {
           setTheme(to);
           close();
         }} />)}
+        <SignOut onPick={close} />
       </Menu>
       <Menu open={open === "usage"} onClose={close} anchor={use} title={t`近 24 小时用量`} role="dialog">
         {!usage?.by_harness?.length && <Note>{t`最近 24 小时暂无用量记录。`}</Note>}

@@ -24,7 +24,7 @@ export interface Talk {
   failed: boolean;
   at: number;
   harness?: string;
-  project?: { id: string; name: string };
+  project?: ThreadInfo["project"];
   topic?: Topic;
   no_matter?: boolean;
   device: string;

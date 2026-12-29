@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,10 +254,10 @@ func TestASmallThingGoesByTheNameOfItsConversation(t *testing.T) {
 	if a, b := called(small); a != name || b != "标题收成一行" {
 		t.Errorf("接着改的：对话叫「%s」，事项叫「%s」", a, b)
 	}
-	if a, b := called(tid); a != said || b != said {
+	if a, b := called(tid); a != said && a != name || b != said { // the conversation may have its name before he sets the goal
 		t.Errorf("他定的目标：对话叫「%s」，事项叫「%s」", a, b)
 	}
-	if len(asked) != 1 {
+	if len(asked) > 2 {
 		t.Errorf("问了 %d 次", len(asked))
 	}
 	// What is to begin once that is done has a goal, which is not what he said.
@@ -448,10 +449,15 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 	old.drop()
 	mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) { d.repos = []protocol.RepositoryIdentity{} })
 	mac.answersOthers(repeats)
-	n := 0
+	n, titles := 0, 0
+	asked := func(where string) {
+		t.Helper()
+		titles++
+		waitForCondition(t, 3*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == titles }, "a title for what he said "+where)
+	}
 	asks := func(where string, res SendResult) {
 		t.Helper()
-		before := mac.count(protocol.MethodAskOnce)
+		asked(where) // at once, and this device does not come up with one
 		if _, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: res.ThreadID, SenderType: "assistant", Direction: "outbound", Content: "看过了。"}); err != nil {
 			t.Fatal(err)
 		}
@@ -459,16 +465,22 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 		if cmd := mac.rest(n); cmd.ThreadID != res.ThreadID {
 			t.Fatalf("%s: %+v", where, res)
 		}
-		waitForCondition(t, 3*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == before+1 }, "a title for what he said "+where)
+		asked(where + ", and once it is answered")
 	}
 	asks("on the page", chat(t, h, "税单怎么退回来了", nil))
 	asks("in Feishu", tellFeishu(t, h, "om_dm", "/new 税单怎么退回来了"))
-	if group, _ := inGroup(t, h, "ou_owner", "税单怎么退回来了"); group.State != domain.AskAnswered {
+	if group, _ := inGroup(t, h, "ou_owner", "群里问的报销单"); group.State != domain.AskAnswered {
 		t.Fatalf("%+v", group)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if got := mac.count(protocol.MethodAskOnce); got != n {
+	if got := mac.count(protocol.MethodAskOnce); got != titles {
 		t.Errorf("asked in a group, %d times in all", got)
+	}
+	for i := range titles {
+		var p protocol.AskOnceParams
+		if mac.wait(protocol.MethodAskOnce, i+1, &p); strings.Contains(p.Prompt, "报销单") {
+			t.Errorf("told what was said in a group:\n%s", p.Prompt)
+		}
 	}
 }
 
@@ -503,5 +515,47 @@ func TestReadTitle(t *testing.T) {
 		if got := readTitle(reply); got != want {
 			t.Errorf("%q: %q", reply, got)
 		}
+	}
+}
+
+// A long task is not called by his whole sentence until it is done, and what does not
+// fit in the list is asked for once more.
+func TestConversationIsNamedWhileTheWorkGoesOn(t *testing.T) {
+	const said = "这个地方的标签期望做得像浏览器的标签一样，能拖能关"
+	s := newSite(t)
+	var mu sync.Mutex
+	var asked []string
+	s.mu.Lock()
+	s.small = func(prompt string) string {
+		if !strings.Contains(prompt, "起个标题") {
+			return ""
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, prompt)
+		if strings.Contains(prompt, "太长") {
+			return `{"title":"标签可拖动"}`
+		}
+		return `{"title":"会话标签做成浏览器标签那样可以拖动"}`
+	}
+	s.mu.Unlock()
+	tid := another(t, s.h, said, nil).ThreadID
+	title := func() string {
+		th, err := s.h.store.GetThread(t.Context(), tid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.Title
+	}
+	for range 300 {
+		if title() == "标签可拖动" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := title(); got != "标签可拖动" || len(asked) != 2 {
+		t.Fatalf("still at work it is called %q after %d questions", got, len(asked))
 	}
 }

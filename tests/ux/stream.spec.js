@@ -16,12 +16,10 @@ const order = async (page) => {
   const timeline = page.locator(
     "[data-turn-progress], [data-trace-disclosure], [data-turn-answer]",
   );
-  // 执行过程在最终答复之前。收起保留进度摘要，展开后每句话只出现一次。
-  await expect(timeline).toHaveCount(4);
-  await expect(timeline.nth(0)).toContainText("过程 3 步");
-  await expect(timeline.nth(1)).toHaveText("我先检查项目目录。");
-  await expect(timeline.nth(2)).toHaveText("目录已核对。接下来跑测试。");
-  await expect(timeline.nth(3)).toHaveText("检查完成，可以继续。");
+  // 做完收成一行，在最终答复之前。展开后每句话只出现一次。
+  await expect(timeline).toHaveCount(2);
+  await expect(timeline.nth(0)).toHaveText(/^已工作 \d+ 秒/);
+  await expect(timeline.nth(1)).toHaveText("检查完成，可以继续。");
   await expect(
     page.getByText("检查完成，可以继续。", { exact: true }),
   ).toHaveCount(1);
@@ -38,9 +36,9 @@ for (const mobile of [false, true]) {
       ).toBeVisible();
       await capture(page, "first-delta");
       const first = group(page).first();
-      const toggle = first.locator("button[aria-expanded]").first();
-      await expect(toggle).toContainText("正在运行");
-      await expect(toggle, "正在做的时候最近几步直接看得到").toHaveAttribute("aria-expanded", "true");
+      const toggle = first.locator("[data-f=proc]");
+      await expect(first).toContainText("正在运行");
+      await expect(toggle, "正在做的时候过程摊开着").toHaveAttribute("aria-expanded", "true");
       const cmd = first.locator("[data-trace-cmd]").first();
       await cmd.click();
       await expect(first.locator("[data-shell-card]")).toContainText(
@@ -49,9 +47,7 @@ for (const mobile of [false, true]) {
       await capture(page, "running-expanded");
       await toggle.click();
       await expect(first.locator("[data-shell-card]")).toBeHidden();
-      await expect(
-        page.getByText("目录已核对。接下来跑测试。", { exact: true }),
-      ).toBeVisible();
+      await expect(page.getByText("检查完成，可以继续。", { exact: true })).toBeVisible();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(page.getByRole("button", { name: "停止执行" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "发送消息", exact: true })).toBeVisible();
@@ -71,6 +67,7 @@ for (const mobile of [false, true]) {
       await page.reload();
       await order(page);
       await toggle.click();
+      await first.locator("[data-trace-group=command]").click();
       await expect(first.locator("[data-trace-cmd]")).toHaveCount(3);
       // 摊开来看得出哪几步是接着哪句做的。
       const steps = (await first.innerText()).replace(/\s+/g, " ");
@@ -118,8 +115,8 @@ test("增量不依赖反复查询详情，运行中刷新继续输出，其他�
     for (const resume of pending) resume();
   }
   await page.reload();
-  const toggle = group(page).first().locator("button[aria-expanded]").first();
-  await expect(toggle).toContainText("正在运行");
+  const toggle = group(page).first().locator("[data-f=proc]");
+  await expect(group(page).first()).toContainText("正在运行");
   await toggle.click();
   await toggle.click(); // 他自己摊开的，做完也留着
   const other = await request.post("/api/v1/chat/send", {
@@ -138,7 +135,8 @@ test("增量不依赖反复查询详情，运行中刷新继续输出，其他�
     "检查完成，可以继续。",
   );
   await expect(page.locator("[data-turn-progress]")).toHaveCount(2);
-  await expect(page.locator("[data-trace-cmd]")).toHaveCount(3);
+  await expect(page.locator("[data-trace-group=command]")).toHaveText("已运行 2 条命令");
+  await expect(page.locator("[data-trace-cmd]")).toHaveCount(1);
 });
 
 for (const inside of [false, true])
@@ -187,8 +185,9 @@ test("中断的一轮留在原位，之后的继续按时间往下排", async ({
     );
     await expect(items).toHaveCount(8);
     await expect(items.nth(0)).toContainText("请检查项目");
-    await expect(items.nth(1)).toHaveText("我先检查项目目录。");
-    await expect(items.nth(2)).toContainText(/失败|已中断/);
+    // 没有结论的一轮不收起，说明排在过程里。
+    await expect(items.nth(1)).toContainText(/失败|已中断/);
+    await expect(items.nth(2)).toHaveText("我先检查项目目录。");
     await expect(items.nth(3)).toHaveAttribute("data-system-notice");
     await expect(items.nth(4)).toHaveText("继续");
     await expect(items.nth(5)).toContainText("ack: 继续");

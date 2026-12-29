@@ -266,8 +266,8 @@ func TestOthersLeaveTheWaitingWordsAlone(t *testing.T) {
 	addTestCollaborator(t, h)
 	his := thingsOf(t, h, cmds, viaLocal)
 	for name, via := range programs {
-		for _, do := range [][2]string{{"DELETE", ""}, {"POST", "/resend"}} {
-			if w := webCall(t, h, do[0], "/api/v1/followups/"+his["words"]+do[1], nil, via); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "这句话只有本人能重发或删掉") {
+		for _, do := range [][2]string{{"DELETE", ""}, {"POST", "/resend"}, {"POST", "/now"}, {"POST", "/apart"}} {
+			if w := webCall(t, h, do[0], "/api/v1/followups/"+his["words"]+do[1], nil, via); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "这句话只有本人能改发法或删掉") {
 				t.Errorf("%s %s: %d %s", name, do[0], w.Code, w.Body)
 			}
 		}

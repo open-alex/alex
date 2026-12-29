@@ -176,6 +176,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 
 	mux.HandleFunc("PUT /api/v1/threads/{thread}/pin", pinThread(h, true))
 	mux.HandleFunc("DELETE /api/v1/threads/{thread}/pin", pinThread(h, false))
+	mux.HandleFunc("PUT /api/v1/threads/{thread}/project", fileInProject(h))
 	mux.HandleFunc("/api/v1/threads/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/threads/")
 		parts := strings.Split(strings.Trim(path, "/"), "/")

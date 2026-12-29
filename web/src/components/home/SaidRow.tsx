@@ -62,7 +62,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
           <TopicTool thread={thread} />
         </>
       )}>
-      {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : "held"} note={row.note ?? ""} onDropped={() => onPutBack(row)} />}
+      {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : "held"} note={row.note ?? ""} now={row.now} apart={row.apart} onDropped={() => onPutBack(row)} />}
       <div className={"hm-go" + (answered && Date.now() - Date.parse(row.at) > FRESH ? " is-quiet" : "")}>
         <From from={row.from} />
         <time dateTime={row.at}>{at}</time>
@@ -96,13 +96,15 @@ export const Stopped = ({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: st
   </Line>
 );
 
-/** 还没交给执行器的一句：正在等，或者没有送到。 */
-export function Kept({ id, at, note, onDropped }: { id: string; at: "held" | "sending" | "unsent"; note: string; onDropped: () => void }) {
+/** 还没交给执行器的一句：正在等，或者没有送到。等着的可以现在就说，也可以拿出来另开一条。 */
+export function Kept({ id, at, note, now, apart, onDropped, onApart = () => {} }: {
+  id: string; at: "held" | "sending" | "unsent"; note: string; now?: boolean; apart?: boolean; onDropped: () => void; onApart?: (thread: string) => void;
+}) {
   const qc = useQueryClient();
   const unsent = at === "unsent";
   const change = useMutation({
     mutationFn: (act: (id: string) => Promise<unknown>) => act(id),
-    onSettled: () => Promise.all(["thread", "timeline"].map((key) => qc.invalidateQueries({ queryKey: [key] }))), // 被拒就是页面上的已经过时
+    onSettled: () => Promise.all(["thread", "threads", "timeline"].map((key) => qc.invalidateQueries({ queryKey: [key] }))), // 被拒就是页面上的已经过时
   });
   return (
     <>
@@ -110,6 +112,8 @@ export function Kept({ id, at, note, onDropped }: { id: string; at: "held" | "se
         <span className="companion-outbox-recovery-copy"><Icon name={unsent ? "x" : "clock"} className="xs" /><span role="status">{note}</span></span>
         <span className="companion-outbox-recovery-acts">
           {unsent && <button type="button" className="btn xs" disabled={change.isPending} onClick={() => change.mutate(api.resendWords)}>{t`重发`}</button>}
+          {now && <button type="button" className="btn xs" disabled={change.isPending} title={t`不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停`} onClick={() => change.mutate(api.sayNow)}>{t`现在就说`}</button>}
+          {apart && <button type="button" className="btn xs" disabled={change.isPending} title={t`从这里拿出来，在新对话里马上开始；这边照常做`} onClick={() => change.mutate((words) => api.sayApart(words).then((res) => onApart(res.thread_id)))}>{t`另开对话`}</button>}
           {at !== "sending" && <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate((words) => api.dropWords(words).then(onDropped))}>{t`删除`}</button>}
         </span>
       </div>

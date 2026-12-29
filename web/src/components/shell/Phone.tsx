@@ -7,6 +7,7 @@ import { Item, Line, Menu, Sheet } from "@/components/look/Menu";
 import { openPalette } from "@/shell/CommandPalette";
 import { NavSheet } from "./Nav";
 import { arranged, BAR, cut, pageAt, pageOf, same, threadAt, usual } from "./pages";
+import { SignOut } from "./SignOut";
 import { Toasts } from "./Toast";
 import { Tree } from "./Tree";
 import { useLayout } from "./useLayout";
@@ -63,6 +64,8 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
       <Sheet open={open === "talks"} onClose={close} anchor={talks} title={t`对话`} role="dialog" bare className="hm-chats"><Talks owner={owner} onLeave={close} /></Sheet>
       <Menu open={open === "more"} onClose={close} anchor={last} title={t`更多`}>
         {more.map((path) => <Item key={path} icon={pageOf(path).icon} name={pageOf(path).name} sub={path === WORK && owner > 0 && t`等你 ${owner} 件`} aria-current={path === here ? "page" : undefined} onPick={() => go(path)} />)}
+        {/* 不放最后一格：那一格拉上来正好压在「更多」上，连点两下就退出了。 */}
+        <SignOut onPick={close} />
         <Line />
         <Item icon="search" name={t`搜索`} onPick={() => {
           close();

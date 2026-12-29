@@ -25,7 +25,6 @@ import { Slides } from "@/components/shell/motion";
 import { HOME } from "@/components/shell/pages";
 import { useOnly } from "@/components/topics/only";
 import { NoLines, TopicBar, useMatter } from "@/components/topics/TopicBar";
-import { isUnread } from "@/components/Unread";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
 import { overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
@@ -177,15 +176,15 @@ export function OverviewPage() {
 
   /** 和 Alex 断着：上次读到的在线数不能当成现在的。 */
   const cut = !!st && statusQ.errorUpdatedAt > statusQ.dataUpdatedAt;
-  const conn = st?.nodes_online && !cut ? "live" : "offline";
-  const online = cut ? t`连不上` : !st ? (isUnread(statusQ) ? t`没读到` : t`加载中…`) : st.nodes_online === st.nodes_total ? t`${st.nodes_online} 台在线` : t`${st.nodes_online}/${st.nodes_total} 台在线`;
+  // 和桌面右上角一样，设备都在线、还没读到，就不写。
+  const devices = cut ? t`连不上` : st && st.nodes_online < st.nodes_total ? t`${st.nodes_online}/${st.nodes_total} 台在线` : "";
   return (
     <>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
       <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
-          {phone && <PhoneTop alex={alex} conn={conn} online={online} cut={cut} tasks={() => { work.pick("list"); setPanel(true); }} />}
+          {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick("list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
             <Timeline
               key={line.of}
@@ -235,7 +234,7 @@ export function OverviewPage() {
 type Face = ReturnType<typeof useAlex>;
 
 /** 手机的顶栏，浮在对话上面。 */
-function PhoneTop({ alex, conn, online, cut, tasks }: { tasks: () => void; alex: Face; conn: string; online: string; cut: boolean }) {
+function PhoneTop({ alex, devices, tasks }: { tasks: () => void; alex: Face; /** 设备怎么不对了，都好就是空的 */ devices: string }) {
   const [, navigate] = useLocation();
   const theme = useTheme();
   const me = useRef<HTMLButtonElement>(null);
@@ -249,9 +248,11 @@ function PhoneTop({ alex, conn, online, cut, tasks }: { tasks: () => void; alex:
       <div className="mob-gcluster">
         <button type="button" className="mob-ibtn" aria-label={t`任务清单`} onClick={tasks}><Icon name="list" /></button>
         <button type="button" className="mob-ibtn" aria-label={t`搜索`} onClick={() => openPalette()}><Icon name="search" /></button>
-        <button type="button" data-now={cut ? undefined : ""} className="mob-host-btn is-pill host-chip" data-conn={conn} data-phase={conn} title={t`查看设备`} onClick={() => navigate("/nodes")}>
-          <span className={"mob-host-btn-dot host-chip-dot" + (conn === "live" ? " ok" : "")} data-conn={conn} data-phase={conn} /><span className="mob-host-btn-meta host-chip-name">{online}</span>
-        </button>
+        {devices && (
+          <button type="button" className="mob-host-btn is-pill host-chip" data-conn="reconnecting" title={t`查看设备`} onClick={() => navigate("/nodes")}>
+            <span className="mob-host-btn-dot host-chip-dot" data-conn="reconnecting" /><span className="mob-host-btn-meta host-chip-name">{devices}</span>
+          </button>
+        )}
       </div>
       <Menu open={open} onClose={() => setOpen(false)} anchor={me} title={t`外观`}>
         {themes.map(([to, name, icon]) => <Item key={to} icon={icon} name={name} on={theme === to} onPick={() => {

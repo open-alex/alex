@@ -35,30 +35,34 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe(entry + " " + width, () => {
     test.use({ entry, claude, viewport: { width, height: 844 }, hasTouch: width === 390 });
 
-    test("用命令改的文件也写在回答下面，过程最下面写着谁、哪一档、哪台设备、用了多少；没记下的不写也不留空位", async ({ page, request, hubHome }) => {
+    test("用命令改的文件也写在汇报卡上，过程到对话里看，写着哪一档、用了多少；没记下的不写也不留空位", async ({ page, request, hubHome }) => {
       const repo = await repository(hubHome);
       const tier = await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "cc", effort: "high" }], is_default: true } });
       expect(tier.ok(), await tier.text()).toBeTruthy();
       const send = async (prompt) => (await request.post("/api/v1/chat/send", { headers, data: { prompt, cwd: repo, tier: "workhorse" } })).json();
       const { thread_id } = await send("把账单对账");
       await page.goto("/");
-      const answer = answers(page), changed = answer.locator("[data-f=files]"), steps = answer.locator("[data-f=proc]"), ran = answer.locator("[data-ran]");
+      const answer = answers(page), changed = answer.locator("[data-f=files]"), steps = answer.locator("[data-f=proc]");
       await expect(answer).toContainText("做完了", { timeout: 15_000 });
-      await expect(changed).toHaveText("账单.md+2−1");
-      await expect(steps).toHaveText(/^过程 \d+ 秒$/);
+      await expect(answer.locator("[data-report-state]")).toHaveText("做完了");
+      await expect(answer.locator("[data-report-took]")).toHaveText(/^用时 \d+ 秒$/);
+      await expect(changed).toHaveText("改了 1 个文件+2−1");
+      await expect(changed).toHaveAttribute("title", "账单.md");
       await steps.click();
-      await expect(answer.locator("[data-trace-cmd]")).toContainText("sh 改账单.sh");
-      await expect(ran).toHaveText(/^Claude Code · 日常主力 高 · local · 3\.2万 token · 缓存 90%$/);
-      await expect(ran).toBeVisible();
+      await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
+      await expect(page.locator("[data-trace-cmd]"), "过去就摊开着").toContainText("sh 改账单.sh");
+      await expect(page.locator("[data-ran]")).toContainText("日常主力 高");
+      await expect(page.locator("[data-ran]")).toContainText("3.2万 token · 缓存 90%");
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await capture(page, "ran");
+      await page.goto("/");
       await changed.click();
       await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
       await expect(page.locator("[data-tab-diff]")).toContainText("+2");
 
       await send("拆成两份");
       await page.goto("/");
-      await expect(changed).toHaveText("乙.md 等 2 个文件+2", { timeout: 15_000 });
+      await expect(changed).toHaveText("改了 2 个文件+2", { timeout: 15_000 });
 
       // 以前的版本没有记这些。
       within(hubHome, (db) => {
@@ -71,7 +75,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(old.locator("[data-f=proc]")).toHaveText("过程 1 步");
       await expect(page.locator("[data-f=files]")).toHaveCount(0);
       await old.locator("[data-f=proc]").click();
-      await expect(old.locator("[data-ran]")).toHaveText("Claude Code · local");
+      await expect(page.locator("[data-ran]").first()).toHaveText("local");
       await capture(page, "old");
     });
   });

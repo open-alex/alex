@@ -114,7 +114,7 @@ func askChoice(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 		choiceMoved(ctx, h, th.ID)
 		askInFeishu(ctx, h, c)
 	}
-	return map[string]string{"status": "asked", "message": say.T("已经问了。请现在结束这一轮，不要等，也不要再问。本人答了会在这条对话里接着，可能要过很久。")}, nil
+	return map[string]string{"status": "asked", "message": say.T("已经问了。现在把结论写成最后一条答复，结束这一轮，不要等，也不要再问。本人答了会在这条对话里接着，可能要过很久。")}, nil
 }
 
 // readChoice takes the arguments of the tool, also those from before it had options.

@@ -85,6 +85,8 @@ for (const [url, width] of [["/c", 1440], ["/", 390]]) {
       await pane.hover();
       await page.mouse.wheel(0, -55);
       await expect(page.getByRole("button", { name: /滚动到最新消息/ })).toBeEnabled();
+      // 开头那一下点击可能让页面先滚过去、停了跟随，这里不靠“停在最下面”找按钮。
+      await launch.scrollIntoViewIfNeeded();
       await expect(launch).toBeInViewport();
       const top = await pane.evaluate(async (e) => { await new Promise(requestAnimationFrame); return e.scrollTop; });
       await launch.press("Enter");

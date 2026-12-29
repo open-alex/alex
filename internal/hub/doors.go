@@ -45,7 +45,7 @@ const (
 var (
 	schedulesAreHis = say.Later("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger")
 	threadIsHis     = say.Later("这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令")
-	wordsAreHis     = say.Later("这句话只有本人能重发或删掉")
+	wordsAreHis     = say.Later("这句话只有本人能改发法或删掉")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
@@ -53,6 +53,7 @@ var (
 	profilesAreHis  = say.Later("请使用本人账号登录 Alex 正式站后管理 profile")
 	groupsAreHis    = say.Later("群里的事只有本人能管。请用本人网页")
 	topicsAreHis    = say.Later("哪几条对话是一件事，只有本人能改")
+	filingIsHis     = say.Later("对话归在哪个项目，只有本人能改")
 	pinsAreHis      = say.Later("哪几条对话置顶，只有本人能改")
 	ownerOnly       = say.Later("这件事只有本人能做。请用本人网页，或在装着 Alex 的那台设备上用 alex 命令")
 )
@@ -106,6 +107,7 @@ var doors = map[string]door{
 	"POST /api/v1/threads/{thread}/topic-notes":  {who: theOwnersHand},
 	"PUT /api/v1/threads/{thread}/pin":           {who: onlyTheOwner, say: pinsAreHis},
 	"DELETE /api/v1/threads/{thread}/pin":        {who: onlyTheOwner, say: pinsAreHis},
+	"PUT /api/v1/threads/{thread}/project":       {who: onlyTheOwner, say: filingIsHis},
 	"PUT /api/v1/threads/{thread}/topic":         {who: onlyTheOwner, say: topicsAreHis},
 	"DELETE /api/v1/threads/{thread}/topic":      {who: onlyTheOwner, say: topicsAreHis},
 	"POST /api/v1/topics/{topic}/merge":          {who: onlyTheOwner, say: topicsAreHis},
@@ -174,6 +176,8 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/clean": {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/followups/{words}/resend":          {who: whoseItIs, say: wordsAreHis},
+	"POST /api/v1/followups/{words}/now":             {who: whoseItIs, say: wordsAreHis},
+	"POST /api/v1/followups/{words}/apart":           {who: whoseItIs, say: wordsAreHis},
 	"DELETE /api/v1/followups/{words}":               {who: whoseItIs, say: wordsAreHis},
 	"DELETE /api/v1/threads/{thread}/wait/{turn}":    {who: whoseItIs, say: threadIsHis},
 

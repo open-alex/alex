@@ -194,7 +194,11 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	for kind, group := range map[string][]notice{noticeApproval: waiting, noticeChoice: choices, noticeFailure: stopped, noticeBatch: receipts, noticeSchedule: missed} {
+	done, err := finishedTurns(ctx, h, since)
+	if err != nil {
+		return
+	}
+	for kind, group := range map[string][]notice{noticeDone: done, noticeApproval: waiting, noticeChoice: choices, noticeFailure: stopped, noticeBatch: receipts, noticeSchedule: missed} {
 		for i := range group {
 			group[i].kind = kind
 		}
@@ -202,7 +206,7 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	for i := range voided {
 		voided[i].kind = noticeApproval
 	}
-	all := slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news, extra)
+	all := slices.Concat(waiting, choices, stopped, voided, missed, answers, receipts, news, extra, done)
 	n.deliver(ctx, cfg, all, true)
 }
 
@@ -471,7 +475,20 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 			add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
 		}
 	} else {
-		summary = say.T("有 %d 件事在等你", len(cases))
+		finished := 0
+		for _, c := range cases {
+			if c.kind == noticeDone {
+				finished++
+			}
+		}
+		switch finished {
+		case 0:
+			summary = say.T("有 %d 件事在等你", len(cases))
+		case len(cases):
+			summary = say.T("%d 件事做完了", len(cases))
+		default:
+			summary = say.T("%d 件事做完了，%d 件在等你", finished, len(cases)-finished)
+		}
 		add("normal_v2", "**"+summary+"**")
 		for i, c := range cases {
 			if i == 10 {
@@ -486,7 +503,9 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 			}
 			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), open(c)))
 		}
-		add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。要选的，在对话里选。停下的，在对话里说「继续」。</font>"))
+		if finished < len(cases) {
+			add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。要选的，在对话里选。停下的，在对话里说「继续」。</font>"))
+		}
 	}
 	return map[string]any{
 		"schema": "2.0",

@@ -1,6 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { more } from "./home.js";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -230,6 +231,61 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
       })
     ).status(),
   ).toBe(403);
+});
+
+test("目录没放开时当场放开全部，保存后能收回，命令和外人放不开", async ({
+  page,
+  hubHome,
+  request,
+  outsider,
+}) => {
+  const outside = await realpath(await mkdtemp(join(tmpdir(), "alex-outside-")));
+  const roots = join(hubHome, "nodes", "local", "project-roots.json");
+  const listed = async () => JSON.parse(await readFile(roots, "utf8"));
+  try {
+    execFileSync("git", ["init", "-q", outside]);
+    await page.goto("/projects");
+    await button(page, "新建项目").click();
+    await field(page, "项目名称").fill("目录之外");
+    await button(page, "添加目录").click();
+    await field(page, "目录 1").fill(outside);
+    await field(page, "目录 1").press("Enter");
+    const browser = page.getByRole("region", { name: "浏览设备目录" });
+    await expect(browser.getByRole("alert")).toContainText("超出该设备允许的目录范围");
+    await button(browser, "放开全部目录").click();
+    await capture(page, "open-all-directories");
+    await button(browser, "先不放开").click();
+    expect(await listed()).toEqual([hubHome]);
+    await button(browser, "放开全部目录").click();
+    await button(browser, "确认放开").click();
+    await expect(browser.locator("[data-current-path]")).toHaveText(outside);
+    await expect(browser.getByText("Git 仓库", { exact: true })).toBeVisible();
+    expect(await listed()).toEqual([hubHome, "/"]);
+    await button(browser, "根目录 /").click();
+    await expect(browser.locator("[data-current-path]")).toHaveText("/");
+    await button(page, "关闭目录浏览").click();
+    await button(page, "保存项目").click();
+    await expect(page.getByRole("heading", { name: "目录之外" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(outside, { exact: true })).toBeVisible();
+
+    const saved = (await (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json())[0].folders[0];
+    expect(saved.vcs).toBe("git");
+    await button(page, "编辑项目").click();
+    await button(page, "添加目录").click();
+    await button(browser, "收回").click();
+    await expect(browser.getByText("只能选这台设备放开的目录")).toBeVisible();
+    expect(await listed()).toEqual([hubHome]);
+    const refused = await outsider.post("/api/v1/projects/browse", { data: { node_id: saved.node_id, everything: true } });
+    expect(refused.status()).toBe(403);
+    // The alex command, which any executor on the machine can run.
+    const command = await request.post("/api/v1/projects/browse", { headers: { "X-Alex-Cli": "1" }, data: { node_id: saved.node_id, everything: true } });
+    expect(command.status()).toBe(403);
+    expect(await command.text()).toContain("只能由本人在网页上操作");
+    expect(await listed()).toEqual([hubHome]);
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });
 
 test("手机上从第二页选择目录，保存前发现路径已失效", async ({

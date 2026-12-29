@@ -768,8 +768,8 @@ export interface ThreadInfo {
   latest_session?: ThreadLatestSession | null;
   /** 群里的对话：在哪个群，哪个机器人答的。 */
   group?: { name?: string; by?: string };
-  /** 目标挂着的项目，没有就看它在哪个项目的目录里做。 */
-  project?: { id: string; name: string };
+  /** 本人归的项目；没归过就看目标挂着哪个、在哪个项目的目录里做，再没有才看说的是什么，那样归的 by 是 alex。 */
+  project?: { id: string; name: string; by?: "alex" };
   /** 和它是一件事的不止它一条。n 是一共几条，归档的也算。 */
   topic?: Topic;
   /** 说的不是一件事：闲聊、问进度、回顾和群里的，归不到哪件里。 */
@@ -777,6 +777,9 @@ export interface ThreadInfo {
   /** 本人什么时候置顶的，没有置顶就没有。 */
   pinned_at?: string;
 }
+
+/** 改归属之前在哪个项目、谁归的。 */
+export interface WasFiled { id: string; project: string; by: string }
 
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
 /** 左栏他摆成什么样，换一个浏览器也一样。没摆过的不在里面。 */
@@ -940,6 +943,10 @@ export interface DirectoryListing {
   /** What the device allows there, if one has looked at just this directory. */
   check?: string;
   branch?: string;
+  /** 本人能不能在网页上放开、收回这台设备的全部目录。 */
+  may_open?: boolean;
+  /** 不管这里放开多少，「完全放开」以外的对话只能在设备限定的目录里做。 */
+  limited?: boolean;
 }
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
@@ -1236,6 +1243,10 @@ export interface WaitingWords {
   note: string;
   attachments?: MessageAttachment[];
   at: string;
+  /** 不用等这一轮做完，现在就能让它听到。 */
+  now?: boolean;
+  /** 能拿出来另开一条对话。 */
+  apart?: boolean;
 }
 
 export interface SendChatResult {
@@ -1320,6 +1331,8 @@ export interface TimelineRow {
   note?: string;
   /** 还没进对话时的编号，重发、删掉用它。 */
   words?: string;
+  now?: boolean;
+  apart?: boolean;
   route?: RouteRecord & { why: string; movable: boolean };
   /** 他引用的那一句。 */
   quote?: { id: string; kind: "said" | "answer"; thread: TimelineRow["thread"]; text: string };
@@ -1333,6 +1346,8 @@ export interface TimelineRow {
   took_ms?: number;
   /** 那一轮改过的文件，最多 300 个。没有行数就是 0，或者像图片那样数不出来。 */
   files?: { path: string; added?: number; removed?: number }[];
+  /** 交出去的一件事（改了文件，或者做了两分钟以上）怎么样了，用汇报卡写。asked 是问过他，已经有了答复。没有就是平常的问答。 */
+  report?: "done" | "failed" | "owner" | "asked";
   stop?: Stopping;
   /** 断之前写出来的那份回答的编号。 */
   wrote?: string;
@@ -1621,6 +1636,10 @@ export const api = {
   changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
+  /** 只改列在哪个项目下面，空的就是不归项目。 */
+  fileInProject: (id: string, project: string) => reqJSON<{ was: WasFiled[] }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ project }) }),
+  /** was 是归的时候给的，每条都回到原来的地方。 */
+  fileBack: (id: string, was: WasFiled[]) => reqJSON<{ was: WasFiled[] }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ back: was }) }),
   /** 归属的编号都可以是话题的，也可以是里面任何一条对话的。 */
   fileThread: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ with: into }) }),
   dismissTopic: (id: string, target: string) => reqJSON<{ dismissed: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/topic?advice=${encodeURIComponent(target)}`, { method: "DELETE", headers: webHeaders }),
@@ -1674,6 +1693,8 @@ export const api = {
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
+  sayNow: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/now`, { method: "POST", headers: webHeaders }),
+  sayApart: (id: string) => reqJSON<SendChatResult>(`/api/v1/followups/${encodeURIComponent(id)}/apart`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   worktreeDiff: (sessionId: string, of: "all" | "turn" = "all") =>
     reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff?of=${of}`),
@@ -1800,6 +1821,8 @@ export const api = {
       method: "POST", headers: webHeaders, signal,
       body: JSON.stringify({node_id,path,filter,hidden,offset}),
     }),
+  openDirectories: (node_id: string, path: string, everything: boolean) =>
+    reqJSON<DirectoryListing>("/api/v1/projects/browse", { method: "POST", headers: webHeaders, body: JSON.stringify({ node_id, path, everything }) }),
   projectFolder: (node_id: string, path: string) =>
     reqJSON<DirectoryListing>("/api/v1/projects/browse", { method: "POST", headers: webHeaders, body: JSON.stringify({ node_id, path, inspect_only: true }) }),
   projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),

@@ -348,7 +348,10 @@ func cutOff(h *Hub, turn store.MissionMailboxItem) bool {
 func stoppedToNarrow(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, ev protocol.NodeEventParams) string {
 	list, _ := h.store.Followups(ctx, tid)
 	i := slices.IndexFunc(list, func(f store.Followup) bool { return f.Narrower && f.Past == turn })
+	now := slices.ContainsFunc(list, func(f store.Followup) bool { return f.Now && f.Past == turn })
 	switch {
+	case i < 0 && now && ev.EventType != protocol.EventSessionCompleted:
+		return say.T("已停下手头这一步，先办你刚说的这句。")
 	case i < 0:
 		return ""
 	case ev.EventType == protocol.EventSessionCompleted && list[i].Again != "":
@@ -557,6 +560,15 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 			})
 		}
 	}
+	slices.SortStableFunc(held, func(a, b store.Followup) int { // what he did not want to wait goes first
+		switch {
+		case a.Now == b.Now:
+			return 0
+		case a.Now:
+			return -1
+		}
+		return 1
+	})
 	for len(held) > 0 {
 		req, n := due(ctx, h, held[0]), 1
 		for n < len(held) && alike(req, due(ctx, h, held[n])) {
@@ -797,6 +809,8 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		return say.T("正在停下这一轮，停好后改成只读继续")
 	case f.Narrower:
 		return say.T("正在停下这一轮，停好后按新的权限继续")
+	case f.Now && cur.StopAt != nil && f.Past == cur.ID:
+		return say.T("正在停下手头这一步，停好就办这句")
 	case cur.StopAt != nil && f.Past == cur.ID:
 		return say.T("等它停下就发")
 	case cur.ID == "" && unpack(f).firing != nil:
@@ -1474,6 +1488,8 @@ type followupView struct {
 	Note        string                     `json:"note"`
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
 	At          time.Time                  `json:"at"`
+	Now         bool                       `json:"now,omitempty"`   // it can be heard before the turn is over, see sayNow
+	Apart       bool                       `json:"apart,omitempty"` // it can begin a conversation of its own, see beginApart
 }
 
 func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupView {
@@ -1483,12 +1499,14 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 		return views
 	}
 	turns, _, _ := underWay(ctx, h, tid)
+	th, _ := h.store.GetThread(ctx, tid)
+	last, _ := h.store.GetLatestSessionByThread(ctx, tid)
 	for _, f := range list {
 		if f.Again != "" && f.Status == store.FollowupHeld {
 			continue // it stands in the conversation
 		}
 		files, _, _ := attachments(ctx, h, unpack(f).AssetIDs)
-		views = append(views, followupView{f.ID, f.Text, f.Status, followupNote(ctx, h, f, turns), files, f.At})
+		views = append(views, followupView{f.ID, f.Text, f.Status, followupNote(ctx, h, f, turns), files, f.At, canCutIn(ctx, h, f, last, turns), canBeginApart(ctx, h, f, th)})
 	}
 	return views
 }
@@ -1558,15 +1576,25 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 // drop takes a sentence back that has not gone out. A conversation it leaves empty says so.
 func drop(ctx context.Context, h *Hub, id, _ string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
-	if err == nil {
-		var release func()
-		ctx, release = hold(context.WithoutCancel(ctx), h, f.ThreadID)
-		defer release()
-		if f, err = h.store.FollowupBy(ctx, id, ""); err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
-			// First, or its card finds no turn and says that it failed.
-			endWait(ctx, h, unpack(f), say.T("这句已经在网页上删掉，不会再发。"), FeishuTurnStateUnsent)
-			noLonger(ctx, h, f, say.T("这句已经在网页上删掉，不会再发。"))
-		}
+	if errors.Is(err, sql.ErrNoRows) {
+		return errFollowupGone
+	}
+	if err != nil {
+		return err
+	}
+	ctx, release := hold(context.WithoutCancel(ctx), h, f.ThreadID)
+	defer release()
+	return dropHere(ctx, h, id, say.T("这句已经在网页上删掉，不会再发。"), say.T("你删掉了这句话"))
+}
+
+// dropHere has a sentence not go out here. told is for where it was said, why for a
+// conversation that is empty without it. The caller holds the conversation.
+func dropHere(ctx context.Context, h *Hub, id, told, why string) error {
+	f, err := h.store.FollowupBy(ctx, id, "")
+	if err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
+		// First, or its card finds no turn and says that it failed.
+		endWait(ctx, h, unpack(f), told, FeishuTurnStateUnsent)
+		noLonger(ctx, h, f, told)
 	}
 	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err == nil {
 		goneBefore(ctx, h, f)
@@ -1575,7 +1603,7 @@ func drop(ctx context.Context, h *Hub, id, _ string) error {
 		return err
 	}
 	if empty, e := saysNothing(ctx, h, f.ThreadID, ""); unpack(f).firing != nil || e == nil && empty {
-		neverBegan(ctx, h, f, say.T("你删掉了这句话"))
+		neverBegan(ctx, h, f, why)
 	}
 	return nil
 }
@@ -1626,5 +1654,16 @@ func followupHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"thread_id": tid})
 	})
 	mux.HandleFunc("POST /api/v1/followups/{id}/resend", answer(resend))
+	mux.HandleFunc("POST /api/v1/followups/{id}/now", answer(sayNow))
+	mux.HandleFunc("POST /api/v1/followups/{id}/apart", func(w http.ResponseWriter, r *http.Request) {
+		var who SendRequest
+		h.identifyWebRequest(r, &who)
+		res, err := beginApart(context.WithoutCancel(r.Context()), h, r.PathValue("id"), who)
+		if err != nil {
+			http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
 	mux.HandleFunc("DELETE /api/v1/followups/{id}", answer(drop))
 }

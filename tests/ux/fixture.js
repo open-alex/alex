@@ -224,8 +224,9 @@ export async function settledPanel(locator, { parentDialog = false } = {}) {
     const root = parentDialog ? element.closest('[role="dialog"]') ?? element : element;
     for (let n = 0; n < 2; n++) {
       await new Promise(resolve => requestAnimationFrame(resolve));
+      // 自己收起的一段是停着一帧一帧往前拨的，也算在动。
       if (!root.isConnected || root.getAnimations({ subtree: !parentDialog }).some(a =>
-        (a.pending || a.playState === "running") && a.effect?.getComputedTiming().endTime !== Infinity
+        (a.pending || a.playState === "running" || a.playState === "paused") && a.effect?.getComputedTiming().endTime !== Infinity
       )) return false;
     }
     return true;
@@ -287,9 +288,18 @@ export async function openSearch(page) {
   await expect(searchBox(page)).toBeFocused();
   return searchBox(page);
 }
+/** 有退出登录的那张菜单：桌面点左栏最下面的头像，手机是「更多」。 */
+export async function openAccount(page) {
+  if (page.viewportSize().width < 768) return openMore(page);
+  await page.getByRole("button", { name: "外观和退出登录", exact: true }).click();
+  return page.getByRole("menu", { name: "外观和退出登录", exact: true });
+}
+export const signOut = async (page) => (await openAccount(page)).getByRole("menuitem", { name: "退出登录", exact: true }).click();
+/** 右上角平时什么都没有：设备、飞书、登录那一条，出了事才写。 */
+export const corner = (page) => page.locator(":is(.topbar, .mob-top) :is(.host-chip, .companion-top-pill), [data-remote-access]");
 /** 桌面左栏最下面换深浅色。 */
 export async function wear(page, name) {
-  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: /^外观(和退出登录)?$/ }).click();
   await page.getByRole("menuitemradio", { name, exact: true }).click();
 }
 

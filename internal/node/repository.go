@@ -27,6 +27,10 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 	}
 	if chosen == "" {
 		chosen = roots[0]
+		if chosen == everything { // nobody means the whole disk
+			home, _ := os.UserHomeDir()
+			chosen, _ = filepath.EvalSymlinks(home)
+		}
 	}
 	if !filepath.IsAbs(chosen) || filepath.Clean(chosen) != chosen || chosen == string(filepath.Separator) {
 		return out, say.Errorf("请选择已授权的子目录")

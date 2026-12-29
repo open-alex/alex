@@ -1,4 +1,4 @@
-import { test, expect, capture, settledPanel } from "./fixture.js";
+import { test, expect, capture, openAccount, settledPanel } from "./fixture.js";
 import { laptop } from "./device.js";
 import { openNow } from "./sidebar.js";
 
@@ -78,16 +78,9 @@ for (const width of [390, 1440]) {
       expect(tier.ok()).toBeTruthy();
       await page.goto("/c");
       const identity = page.locator("[data-remote-access]");
-      await expect(identity).toContainText("已登录 · 本人");
-      await expect(identity.getByRole("button", {name:"退出登录"})).toBeVisible();
-      if (width >= 1320) {
-        await expect(page.locator(".topbar [data-remote-access]")).toHaveCount(1);
-        const bar = await identity.boundingBox(), tabs = await page.getByRole("tablist", { name:"打开着的" }).boundingBox();
-        expect(bar.y+bar.height).toBeLessThanOrEqual(tabs.y+tabs.height);
-        expect(bar.x).toBeGreaterThanOrEqual(tabs.x+tabs.width-1);
-      } else {
-        await expect(page.locator("main [data-remote-access]")).toBeVisible();
-      }
+      await expect((await openAccount(page)).getByRole("menuitem", {name:"退出登录",exact:true})).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(identity).toHaveCount(0);
       await page.locator("main textarea:visible").fill("核对这次发布的三个变更，列出还在等谁。");
       await page.getByRole("button", { name:"发送消息", exact:true }).click();
       const run = await device.turn();
@@ -114,7 +107,7 @@ for (const width of [390, 1440]) {
         let timer;
         const sample = () => {
           const answer = document.querySelector("[data-turn-answer] h2");
-          const trace = document.querySelector("[data-complete-trace]");
+          const trace = document.querySelector("[data-trace-disclosure]");
           frames.push({ at: performance.now(), y: answer?.getBoundingClientRect().top, trace: trace?.offsetHeight,
             previews: document.querySelectorAll("[data-turn-progress]").length });
           timer = requestAnimationFrame(sample);
@@ -131,7 +124,7 @@ for (const width of [390, 1440]) {
       expect.soft(sizes.pad).toBeLessThanOrEqual(2);
       expect.soft(sizes.shape).toBe("rgba(0, 0, 0, 0)");
       const trace = page.locator("[data-trace-disclosure]").first();
-      const toggle = trace.getByRole("button", { name:/^过程 2 步/ });
+      const toggle = trace.locator("[data-f=proc]");
       await expect(toggle).toHaveAttribute("aria-expanded","false");
       expect.soft((await trace.boundingBox()).y).toBeLessThan((await body.boundingBox()).y);
       const reading = await body.evaluate(el => {
@@ -153,9 +146,9 @@ for (const width of [390, 1440]) {
       await settledPanel(trace);
       const frames = await page.evaluate(() => window.readFrames());
       await test.info().attach("finish-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
-      expect.soft(frames.every(frame => frame.y !== undefined && frame.previews === 1), "完成前后没有空帧或双份摘要").toBe(true);
-      const positions = frames.map(frame => frame.y);
-      expect.soft(Math.max(...positions) - Math.min(...positions), "短摘要完成时正文不多出一行").toBeLessThan(8);
+      expect.soft(frames.every(frame => frame.y !== undefined && frame.previews <= 1), "完成前后没有空帧或双份说明").toBe(true);
+      const jumps = frames.slice(1).map((frame, i) => frame.y - frames[i].y);
+      expect.soft(Math.max(...jumps.map(Math.abs)), "过程慢慢收，正文不一下跳过去").toBeLessThan(60);
       await tableEdges(page,"final");
       await capture(page,"conclusion");
       await toggle.click();
@@ -189,10 +182,10 @@ for (const width of [390, 1440]) {
         const editor=page.locator("main textarea:visible").first();
         await editor.fill("稍后继续核对");
         await page.setViewportSize({width:1090,height:900});
-        await expect(page.locator("main [data-remote-access]")).toBeVisible();
+        await expect(identity).toHaveCount(0);
         await expect(editor).toHaveValue("稍后继续核对");
         await page.setViewportSize({width,height:900});
-        await expect(page.locator(".topbar [data-remote-access]")).toBeVisible();
+        await expect(identity).toHaveCount(0);
         await expect(editor).toHaveValue("稍后继续核对");
         await expect(toggle).toHaveAttribute("aria-expanded","true");
       }
