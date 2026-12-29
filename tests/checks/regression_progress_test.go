@@ -46,7 +46,7 @@ echo 'UX_MISSING two.spec.js'
 	for file, body := range map[string]string{
 		"tests/ux/run.sh":           read(t, "../ux/run.sh"),
 		"tests/ux/offline-vars.txt": read(t, "../ux/offline-vars.txt"),
-		"tests/ux/build.sh":         "mkdir -p \"$1/bin\"; printf '#!/bin/bash\\nexit 0\\n' > \"$1/bin/alex\"; chmod +x \"$1/bin/alex\"\n",
+		"tests/ux/build.sh":         "mkdir -p \"$1/bin\" \"$1/platform-releases\"; printf '#!/bin/bash\\nexit 0\\n' > \"$1/bin/alex\"; chmod +x \"$1/bin/alex\"; printf linux-package > \"$1/platform-releases/alex-linux-amd64\"\n",
 		"tests/ux/go-tests.sh":      goFailure, "tests/linux.sh": goFailure,
 		"tests/ux/gates.py": "import sys\nprint(sys.stdin.read())\n",
 		"tests/ux/mbp.sh":   preflight, "fake/playwright": browser,
@@ -62,7 +62,7 @@ echo 'UX_MISSING two.spec.js'
 	fake, ready := filepath.Join(repo, "fake"), filepath.Join(repo, "ready")
 	fakeBrowserResources(t, fake)
 	cmd := exec.CommandContext(t.Context(), "bash", "tests/ux/run.sh", "mbp")
-	cmd.Dir, cmd.Env = repo, append(os.Environ(), "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "READY="+ready, "UX_RESULTS=")
+	cmd.Dir, cmd.Env = repo, append(os.Environ(), "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "READY="+ready, "UX_RESULTS=", "ALEX_KEEP_TEST_BUILD=1")
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +108,10 @@ echo 'UX_MISSING two.spec.js'
 		if !strings.Contains(raw, "case-payload-tail") || strings.Count(raw, "case-payload") < 2 {
 			t.Errorf("truncated %s log: %q", name, raw)
 		}
+	}
+
+	if got := read(t, evidence, "releases/alex-linux-amd64"); got != "linux-package" {
+		t.Errorf("release package changed: %q", got)
 	}
 
 	// The command can exit successfully with a bad receipt and no list output.

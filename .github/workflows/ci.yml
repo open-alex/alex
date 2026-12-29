@@ -76,7 +76,9 @@ jobs:
       - name: Discover tests and balance browser jobs
         id: inventory
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # A preview always runs the whole inventory, including failures
+          # from a previous preview push that today's diff may not touch.
+          BASE_SHA: ${{ github.ref == 'refs/heads/release/preview' && 'full' || github.event.pull_request.base.sha || github.event.before }}
         run: python3 -B tests/ux/browser_batches.py plan bin/alex --ci-base "$BASE_SHA"
       - uses: actions/upload-artifact@v4
         with:

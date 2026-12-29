@@ -507,7 +507,9 @@ for (const width of [1440, 390])
   test.describe("域名入口 " + width, () => {
     test.use({ entry: "domain", viewport: { width, height: 844 } });
 
-    test(width + "px 在首页连着交代三件，一直留在首页，三件都在正在做，点开才进对话", async ({ page }) => {
+    test(width + "px 在首页连着交代三件，一直留在首页，三件都在正在做，点开才进对话", async ({ page, request }) => {
+      const slots = await request.patch("/api/v1/nodes/local", { data: { turns: 3 } });
+      expect(slots.ok()).toBeTruthy();
       await page.goto("/");
       for (const words of ["整理值班手册", "核对发布清单", "清点备用钥匙"]) {
         if (words !== "整理值班手册") await anew(page);

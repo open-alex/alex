@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
+import { openNow } from "./sidebar.js";
 
 const linux = process.platform === "linux";
 
@@ -107,6 +108,7 @@ test.describe("从域名", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto("/c");
+    await openNow(page);
     await folders(page);
     const dir = page.getByLabel("自定义 Workdir 路径");
     await dir.fill(repo.path);

@@ -1,3 +1,5 @@
+export const nativePairPlatform = `${process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
+
 // Speaks the device protocol, so that a test decides what the device says and
 // when it is gone. It answers requests through answers[method](params).
 const kept = new Map(); // 每台设备报过的，和真的一样存着，重新连上时把 Alex 还没收到的再报一遍

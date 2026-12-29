@@ -28,12 +28,17 @@ cat web/src/demo.ts web/package-lock.json >internal/webui/dist/assets/app.js
 	write(t, filepath.Join(repo, "helpers/node"), "#!/bin/bash\necho node-1\n")
 	write(t, filepath.Join(repo, "helpers/go"), `#!/bin/bash
 set -eu
+case "$*" in
+  'env GOOS') echo darwin; exit ;;
+  'env GOARCH') echo arm64; exit ;;
+esac
+[[ $1 == build && $4 == -o ]]
 echo "GO-BUILD"
 test ! -f internal/webui/dist/stale
 cmp web/index.html internal/webui/dist/index.html
 cat web/src/demo.ts web/package-lock.json | cmp - internal/webui/dist/assets/app.js
-printf '#!/bin/bash\necho test-version\n' >bin/alex
-chmod +x bin/alex
+printf '#!/bin/bash\necho test-version\n' >"$5"
+chmod +x "$5"
 `)
 	init := `set -eu
 mkdir -p .alex-test cmd internal/webui/dist web/src scripts tests/{checks,e2e,fixtures,scenarios} evals .github
@@ -49,7 +54,7 @@ echo first > web/src/demo.ts
 		t.Helper()
 		out, got := bash(t, repo, `set -eu
 export PATH="$PWD/helpers:$PATH"
-unset CI GITHUB_ACTIONS ALEX_REBUILD_WEB
+unset CI GITHUB_ACTIONS ALEX_REBUILD_WEB ALEX_KEEP_TEST_BUILD
 `+before+"\n"+`bash tests/ux/build.sh "$(mktemp -d "$PWD/run.XXXXXXXX")" `+flag)
 		if got != code || strings.Contains(out, "VITE") != wantBuild || strings.Contains(out, "INSTALL") != wantBuild ||
 			strings.Contains(out, "GO-BUILD") != (code == 0) {
@@ -82,4 +87,16 @@ PYTHON`, quick, true, 0)
 	check(":", "", true, 0)
 	check("touch web/src/broken", quick, true, 13)
 	check("rm web/src/broken", quick, false, 0)
+	if out, code := bash(t, repo, `set -eu
+export PATH="$PWD/helpers:$PATH" ALEX_KEEP_TEST_BUILD=1
+scratch=$(mktemp -d "$PWD/run.XXXXXXXX")
+bash tests/ux/build.sh "$scratch" --quick-web
+test ! -e "$scratch/bin/releases"
+test -x "$scratch/bin/alex"
+for variant in darwin-amd64 linux-arm64 linux-amd64; do
+  test -x "$scratch/platform-releases/alex-$variant"
+done
+`); code != 0 {
+		t.Fatal(out)
+	}
 }

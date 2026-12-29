@@ -1,3 +1,4 @@
+import { nativePairPlatform } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 import { enter, option } from "./home.js";
 
@@ -89,9 +90,12 @@ test("配对命令、自定义 Hub、备选安装、刷新和重新打开", asyn
   await button(dialog, "应用").click();
   await expect(dialog.locator("pre").first()).toContainText("https://qa.invalid");
   await dialog.getByRole("radio", { name: "先安装再配对" }).click();
-  await dialog.locator('[data-pair-platform="linux/amd64"]').click();
-  await expect(dialog.locator('[data-pair-platform="linux/amd64"]')).toBeChecked();
-  await dialog.locator('[data-pair-platform="darwin/arm64"]').click();
+  const other = nativePairPlatform === "linux/amd64" ? "darwin/arm64" : "linux/amd64";
+  const alternate = dialog.locator(`[data-pair-platform="${other}"]`);
+  await alternate.click();
+  await expect(alternate).toBeChecked();
+  await expect(dialog.getByText(/已切换为备选安装方式/)).toBeVisible();
+  await dialog.locator(`[data-pair-platform="${nativePairPlatform}"]`).click();
   await expect(dialog.locator("[data-pair-audit-details]")).toHaveCount(1);
   await page.clock.setFixedTime(new Date(Date.now() + 9 * 60000));
   const token = page.waitForResponse(/pair\/tokens/);

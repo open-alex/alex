@@ -79,7 +79,9 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await page.setViewportSize({ width, height: 844 });
       await task(request);
       const once = await task(request, { name: "交周报", kind: "once", schedule_expr: "2037-01-02 20:00", enabled: false });
-      change(hubHome, "UPDATE triggers SET schedule_expr='2026-01-02 20:00', next_run_at='2026-01-02T12:00:00Z' WHERE id=?", once.id);
+      const past = "2026-01-02 20:00";
+      const nextRun = new Date(past.replace(" ", "T") + ":00").toISOString();
+      change(hubHome, "UPDATE triggers SET schedule_expr=?, next_run_at=? WHERE id=?", past, nextRun, once.id);
       await page.goto("/automations");
       await fits(page);
       await capture(page, "list");

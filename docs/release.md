@@ -52,7 +52,7 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 ## 不合并 `main` 的预发布
 
-把候选提交推到 `release/preview`，GitHub 会运行同一套推送检查。用 `python3 scripts/ci_result.py --branch release/preview` 查看当前提交的结果，再以 `--ci-branch release/preview` 试装和切换。预发布必须在切换前看到该提交的 GitHub 检查通过，即使本机 Linux 已经通过也不能略过。回到 `main` 发布时须保留已上线的提交祖先，不要 squash 或 rebase 掉它们。
+把候选提交推到 `release/preview`，GitHub 会运行推送检查，并执行完整的浏览器清单，不按推送差异缩减。用 `python3 scripts/ci_result.py --branch release/preview` 查看当前提交的结果，再以 `--ci-branch release/preview` 试装和切换。预发布必须在切换前看到该提交的 GitHub 检查通过，即使本机 Linux 已经通过也不能略过。回到 `main` 发布时须保留已上线的提交祖先，不要 squash 或 rebase 掉它们。
 
 ## 从设备页更新独立节点
 

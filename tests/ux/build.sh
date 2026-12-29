@@ -24,12 +24,12 @@ bin/alex version
 shasum -a 256 bin/alex
 # The devices page can only hand a device a program that was built from this very commit with these flags.
 # A kept candidate gets the other platforms' programs too, so a release can put them where the Hub looks.
-# The regression itself runs nothing but the one for this computer.
+# Keep them outside bin/releases: the Hub automatically searches next to its own executable.
 if [[ ${ALEX_KEEP_TEST_BUILD:-0} == 1 ]]; then
   here=$(go env GOOS)/$(go env GOARCH)
-  mkdir -p bin/releases
+  mkdir -p platform-releases
   for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
     [[ $target == "$here" ]] && continue
-    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -ldflags "$flags" -o "bin/releases/alex-${target%/*}-${target#*/}" ./cmd/alex
+    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -ldflags "$flags" -o "platform-releases/alex-${target%/*}-${target#*/}" ./cmd/alex
   done
 fi

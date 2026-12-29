@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
-import { talk } from "./sidebar.js";
+import { openNow, talk } from "./sidebar.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -145,6 +145,7 @@ test.describe.configure({ mode: "parallel" });
 // host opens the page and does there what its forms do.
 async function host(page, repo) {
   await page.goto("/c");
+  await openNow(page); // These flows read the live check status in the right sidebar.
   const call = (method, path, data) => page.evaluate(async ([method, path, body]) => {
     const res = await fetch("/api/v1/" + path, { method, body, headers: { "Content-Type": "application/json", "X-Alex-Web": "1" } });
     if (!res.ok) throw Error(path + " " + res.status + " " + (await res.text()));
