@@ -211,8 +211,14 @@ test("连着关几个，下一个叉就在手底下，指针离开才变宽", as
   await page.goto("/");
   for (const name of ["搬家清单", "阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册"]) await open(page, name);
   await tab(page, "搬家清单").click();
-  const cross = await chosen(page).getByRole("button").boundingBox(), at = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  // 选中的那格还在变宽、旁边的还在滑过来时，量到的位置和点下去的地方都不算数。
+  const button = chosen(page).getByRole("button");
+  let seen = "";
+  await expect.poll(async () => { const was = seen; seen = JSON.stringify(await button.boundingBox()); return seen === was; }, { intervals: [120] }).toBe(true);
+  const cross = await button.boundingBox(), at = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  const under = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? "", at);
   for (const left of [6, 5, 4]) {
+    await expect.poll(async () => await under() === `关闭 ${(await chosen(page).getAttribute("title")).split("\n")[0]}`, "下一个叉就在手底下").toBe(true);
     await page.mouse.click(...at);
     await expect(tabs(page)).toHaveCount(left);
   }
