@@ -88,6 +88,9 @@ test("单项退回失败保留选择和说明，重试丢回执仍只执行一�
   await review({ page, request, site }, async ({ device, finish, read, path }) => {
     const ids = [];
     const note = "窄屏下检查图片宽度";
+    // A local Hub can accept the write even when Chromium reports the
+    // machine is offline (e.g. a laptop on loopback without Wi-Fi).
+    await page.evaluate(() => Object.defineProperty(navigator, "onLine", { value: false, configurable: true }));
     await page.route("**" + path + "/instruct", async (route) => {
       const body = route.request().postDataJSON();
       ids.push(body.request_id);

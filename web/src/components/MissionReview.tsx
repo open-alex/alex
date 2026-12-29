@@ -4,7 +4,7 @@ import { CheckCircle2, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, type MissionDetail } from "@/api/client";
-import { noReply } from "@/api/webAccess";
+import { unreached } from "@/api/webAccess";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -84,7 +84,9 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
     mutationFn: async (request: Repair) => {
       const { item } = await api.instructMission(id, request).catch(async (error: unknown) => {
         // A dropped response does not imply that the instruction was lost.
-        if (noReply(error)) {
+        // navigator.onLine can be false while a local Hub is reachable.
+        // Read back this exact request without sending a second instruction.
+        if (unreached(error)) {
           const fresh = await api.missionDetail(id);
           const saved = fresh.mailbox?.find((it) => it.request_id === request.request_id);
           if (saved) return { item: saved };
