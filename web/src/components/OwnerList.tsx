@@ -27,7 +27,7 @@ export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
 // 一按就生效的两个按钮：隔开，手机上各占一半，免得按错。
 const choices = "flex shrink-0 items-center gap-[16px] max-sm:w-full";
-const choice = "max-sm:h-[40px] max-sm:flex-1";
+const choice = "max-sm:h-[40px] max-sm:min-w-max max-sm:flex-1";
 // 进度页的卡片外观由 workspace.css 定，这里只管对话页。
 const row = "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0";
 /** 排队的和设备不在的没有在做，不写做了多久。 */

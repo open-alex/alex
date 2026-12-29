@@ -653,6 +653,11 @@ for (const width of [1440, 390])
         await visit(page, path);
         const all = page.locator("[data-choices] button");
         await expect(all).toHaveCount(7);
+        // Fonts differ between systems. Wider letters must move a button to the next line, never cut its words.
+        const wide = await page.addStyleTag({ content: "[data-choices] button { letter-spacing: 1px !important }" });
+        expect(await all.evaluateAll((list) => list.flatMap((b) => [b, ...b.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(() => b.textContent)))).toEqual([]);
+        await capture(page, "english-wide" + path.replace("/", "-"));
+        await wide.evaluate((el) => el.remove());
         expect(await all.evaluateAll((list) => list.flatMap((b) => [b, ...b.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(() => b.textContent)))).toEqual([]);
         await capture(page, "english" + path.replace("/", "-"));
       }
