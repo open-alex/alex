@@ -449,10 +449,15 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 	old.drop()
 	mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) { d.repos = []protocol.RepositoryIdentity{} })
 	mac.answersOthers(repeats)
-	n := 0
+	n, titles := 0, 0
+	asked := func(where string) {
+		t.Helper()
+		titles++
+		waitForCondition(t, 3*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == titles }, "a title for what he said "+where)
+	}
 	asks := func(where string, res SendResult) {
 		t.Helper()
-		before := mac.count(protocol.MethodAskOnce)
+		asked(where) // at once, and this device does not come up with one
 		if _, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: res.ThreadID, SenderType: "assistant", Direction: "outbound", Content: "看过了。"}); err != nil {
 			t.Fatal(err)
 		}
@@ -460,16 +465,22 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 		if cmd := mac.rest(n); cmd.ThreadID != res.ThreadID {
 			t.Fatalf("%s: %+v", where, res)
 		}
-		waitForCondition(t, 3*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == before+1 }, "a title for what he said "+where)
+		asked(where + ", and once it is answered")
 	}
 	asks("on the page", chat(t, h, "税单怎么退回来了", nil))
 	asks("in Feishu", tellFeishu(t, h, "om_dm", "/new 税单怎么退回来了"))
-	if group, _ := inGroup(t, h, "ou_owner", "税单怎么退回来了"); group.State != domain.AskAnswered {
+	if group, _ := inGroup(t, h, "ou_owner", "群里问的报销单"); group.State != domain.AskAnswered {
 		t.Fatalf("%+v", group)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if got := mac.count(protocol.MethodAskOnce); got != n {
+	if got := mac.count(protocol.MethodAskOnce); got != titles {
 		t.Errorf("asked in a group, %d times in all", got)
+	}
+	for i := range titles {
+		var p protocol.AskOnceParams
+		if mac.wait(protocol.MethodAskOnce, i+1, &p); strings.Contains(p.Prompt, "报销单") {
+			t.Errorf("told what was said in a group:\n%s", p.Prompt)
+		}
 	}
 }
 

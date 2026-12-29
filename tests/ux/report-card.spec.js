@@ -67,11 +67,11 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
         const now = page.locator("[data-doing] [data-live-activity-header]"), lines = page.locator("[data-timeline] [data-line]");
         job.writes("先核对第一节。");
         job.uses("s1", "sed -n 1p 手册");
-        await expect(now).toHaveText("正在运行 sed -n 1p 手册");
+        await expect(now, "没多久的只写它说的那句").toHaveText("先核对第一节。");
         began(hubHome, 3);
         await page.reload();
         await expect(now).toHaveText("现在在做：先核对第一节。");
-        await expect(page.locator("[data-doing] .hm-clock")).toHaveText(/^3:\d\d$/);
+        await expect(page.locator("[data-doing] .hm-task-meta [data-now]")).toHaveText(/^3:\d\d$/);
         const many = await lines.count();
         job.used("s1", "sed -n 1p 手册", "ok");
         job.writes("第一节对上了，**接着看第二节**。");

@@ -1,28 +1,19 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo } from "react";
-import { api, type TimelineRow, type TimelineWhole } from "@/api/client";
-import { turnParts } from "@/components/chat/LiveExecutionTimeline";
+import { api, type TimelineRow } from "@/api/client";
 import { useAtWork } from "@/components/chat/useAtWork";
 import { Needs } from "@/components/home/Need";
 import { Reply } from "@/components/home/Reply";
 import { TaskCard } from "@/components/home/TaskCard";
 import { Words } from "@/components/home/Words";
 import { left } from "./left";
-import { longWork } from "./longWork";
+import { lastSaid, longWork } from "./longWork";
 import { useLiveTurn } from "./useLiveTurn";
 
 /** 动手前的一两句开场白不算回答。写成了几段还没用过工具，才是在当场答他。 */
 const OPENING = 120;
 const answering = (text: string) => text.trim().length > OPENING || /\S\n\s*\n\s*\S/.test(text);
-
-/** 它最近写的一句，去掉排版记号。表格和代码念不成一句，不拿来写。 */
-function lastWords({ before = [], tool_runs, text }: Pick<TimelineWhole, "before" | "tool_runs" | "text">) {
-  const { groups, final } = turnParts(tool_runs ?? [], text, true);
-  const wrote = [...before.map((part) => part.text), ...groups.map((g) => g.text), final].filter((it) => it?.trim()).at(-1) ?? "";
-  const line = wrote.split("\n").map((it) => it.trim()).filter((it) => it && !/^(\||```|~~~|[-*_=]{3,}$)/.test(it)).at(-1) ?? "";
-  return line.replace(/^(#{1,6}|[-*+>]|\d+[.)])\s+/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
-}
 
 /** 他说的那句还在做：一张卡写到哪了，要他批的排在下面。当场答他的，字还是一边写一边看得到。做完就换成回答，还在原来的位置。 */
 export function DoingRow({ row, first, onOwner }: {
@@ -57,9 +48,9 @@ export function DoingRow({ row, first, onOwner }: {
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: pending.length > 0 }).data;
   const stopNote = stop.isPending ? t`正在停止。` : detail?.stop_note;
   const { doing: step, took, still } = useAtWork({ since: since ?? row.at, steps: tail, answer: liveDraft, activity });
-  const doing = longWork(whole, { since: since ?? row.at, heard: activity.heard, still, doing: step });
+  const doing = longWork(whole, { since: since ?? row.at, heard: activity.heard, still, doing: (!still && !direct && lastSaid(whole)) || step });
   const waits = pending.length > 0 || row.state === "owner";
-  const now = stopNote || (waits ? t`等你批准` : held || (atWork ? (!still && !direct && lastWords(whole)) || doing : lastWords(whole) || t`做完了`));
+  const now = stopNote || (waits ? t`等你批准` : held || (atWork ? doing : lastSaid(whole) || t`做完了`));
   return (
     <>
       {direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
