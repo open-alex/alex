@@ -217,6 +217,9 @@ type startOfTurn struct {
 
 func anyTier(_, _, _ domain.PermissionMode) bool { return true }
 
+// waitsForTurn leaves out a sentence with less than the turn that runs, which stops that one by itself.
+func waitsForTurn(_, has, picked domain.PermissionMode) bool { return !narrower(picked, has) }
+
 // More than it would get anyway is chosen on the page only.
 func fromProgram(settings, has, picked domain.PermissionMode) bool {
 	return !narrower(lesser(settings, has), picked)
@@ -240,6 +243,17 @@ func startsOfTurns() []startOfTurn {
 				} else {
 					w.mac.done(cmd)
 				}
+				return w.next()
+			}},
+		{"what waits there, heard now", there, []string{"sayNow"}, waitsForTurn,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				stops := w.mac.count(protocol.MethodInterruptTurn)
+				back := w.waits(id, words, picked)
+				if got := webCall(w.T, w.h, "POST", "/api/v1/followups/"+back+"/now", nil, nil); got.Code != 200 {
+					w.Fatalf("%d %s", got.Code, got.Body)
+				}
+				w.mac.stopped(stops + 1)
+				w.mac.killed(w.mac.dispatched(w.seen))
 				return w.next()
 			}},
 		{"the device was too busy at first", there, nil, anyTier,
@@ -639,6 +653,16 @@ func startsOfTurns() []startOfTurn {
 				}
 				return again
 			}},
+		{"what waits there, in a conversation of its own", later, []string{"beginApart"}, waitsForTurn,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				back := w.waits(id, words, picked)
+				runs := w.mac.dispatched(w.seen)
+				if got := webCall(w.T, w.h, "POST", "/api/v1/followups/"+back+"/apart", nil, nil); got.Code != 200 {
+					w.Fatalf("%d %s", got.Code, got.Body)
+				}
+				w.mac.done(runs) // these share the same hosted checkout
+				return w.next()
+			}},
 		{"moved to a new conversation", toNew, nil, anyTier,
 			func(w *tierDesk, _ domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				w.moved(w.misplaced(words, picked), "")
@@ -753,6 +777,18 @@ func picks(tier domain.PermissionMode) map[string]any {
 		return nil
 	}
 	return map[string]any{"permission_mode": tier}
+}
+
+// waits says something while a turn runs, which goes on.
+func (w *tierDesk) waits(id domain.ThreadID, words string, picked domain.PermissionMode) string {
+	w.Helper()
+	w.runs(id)
+	tell(w.T, w.h, id, words, picks(picked))
+	list := waitingIn(w.T, w.h, id)
+	if len(list) != 1 || list[0].Text != words || list[0].Status != "held" {
+		w.Fatalf("%q does not wait: %+v", words, list)
+	}
+	return list[0].ID
 }
 
 // givenBack says something while a turn runs, and stops that one.

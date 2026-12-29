@@ -228,7 +228,7 @@ def optional(package, name, reason):
         return reason == "needs a real executor"
     if top == "TestLiveRepoCopyTime":
         return reason == "needs a repository"
-    if top in {"TestLiveSplitSet", "TestLiveTopicSet"}:
+    if top in {"TestLiveSplitSet", "TestLiveTopicSet", "TestLiveProjectSet"}:
         return reason == "no local exam requested"
     return top.startswith("TestLive") and reason == "needs a real model"
 

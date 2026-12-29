@@ -8,7 +8,7 @@ const LONG = 120_000;
 const SILENT = 60_000;
 
 /** 它最近说的一句，去掉排版记号。表格和代码念不成一句，不拿来写。 */
-function lastSaid({ before = [], tool_runs, text }: Pick<TimelineWhole, "before" | "tool_runs" | "text">) {
+export function lastSaid({ before = [], tool_runs, text }: Pick<TimelineWhole, "before" | "tool_runs" | "text">) {
   const { groups, final } = turnParts(tool_runs ?? [], text, true);
   const wrote = [...before.map((part) => part.text), ...groups.map((g) => g.text), final].filter((it) => it?.trim()).at(-1) ?? "";
   let code = false;
@@ -20,7 +20,7 @@ function lastSaid({ before = [], tool_runs, text }: Pick<TimelineWhole, "before"
   return (lines.at(-1) ?? "").replace(/^(#{1,6}|[-*+>]|\d+[.)])\s+/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
 }
 
-/** 做得久的一件，写它最近说的那一句；没说过、或者很久没动静了，还是写在用哪一步。 */
+/** 做得久的一件，写明现在在做、它最近说的那一句；没说过、或者很久没动静了，照原来的 doing 写。 */
 export function longWork(whole: Parameters<typeof lastSaid>[0], { since, heard, still, doing }: { since: string; heard: number; still: boolean; doing: string }) {
   const now = Date.now(), asked = Date.parse(since);
   if (now - asked < LONG || (still && now - Math.max(asked, heard) >= SILENT)) return doing;
