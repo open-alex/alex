@@ -134,12 +134,23 @@ def checked_batch(binary, index, seal):
 
 def merge(data, folder):
     expected = {f"browser-proof-{i}" for i in range(len(data["batches"]))}
-    require({f.name for f in folder.iterdir()} == expected, "missing or extra browser job")
+    present = {f.name for f in folder.iterdir()} if folder.is_dir() else set()
+    roots = {}
+    for proof in sorted(expected & present):
+        jobs = list((folder / proof).glob("fast-*"))
+        require(len(jobs) <= 1, f"duplicate browser runs in {proof}")
+        if jobs:
+            files = [jobs[0] / name for name in ("plan.json", "timings.json", "selected/flows.json")]
+            if all(p.is_file() and p.stat().st_size for p in files):
+                roots[proof] = jobs[0]
+    # ci-result only recommends rebuilding a successful producer for a
+    # specific missing receipt from this commit. Extra archives are separate.
+    missing = sorted(expected - roots.keys())
+    require(not missing, f"missing browser proofs for {data['commit']}: {','.join(missing)}")
+    require(not present - expected, "unexpected browser job")
     seen = {}
     for index in range(len(expected)):
-        jobs = list((folder / f"browser-proof-{index}").glob("fast-*"))
-        require(len(jobs) == 1, "expected exactly one browser run per job")
-        root = jobs[0]
+        root = roots[f"browser-proof-{index}"]
         plan = json.loads((root / "plan.json").read_text())
         times = json.loads((root / "timings.json").read_text())
         flow = json.loads((root / "selected/flows.json").read_text())

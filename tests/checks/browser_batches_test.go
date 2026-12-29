@@ -149,14 +149,24 @@ def swap():
 swap()
 invalid("complete jobs exchanged", merge)
 swap()
+raw = times.read_bytes()
+times.write_bytes(b"")
+assert invalid("empty timings", merge) == f"missing browser proofs for {head}: browser-proof-{chat}"
+times.write_bytes(raw)
 for item in [plan, times, flow, source, source.parent]:
     held = artifacts / "held"
     item.rename(held)
-    invalid("missing "+item.name, merge)
+    message = invalid("missing "+item.name, merge)
+    assert message == f"missing browser proofs for {head}: browser-proof-{chat}", message
     held.rename(item)
+held = artifacts / "empty"
+folder.rename(held)
+message = invalid("no jobs downloaded", merge)
+assert message == "missing browser proofs for "+head+": "+",".join(f"browser-proof-{i}" for i in range(len(parts)))
+held.rename(folder)
 for extra in [folder / "browser-proof-99", folder / "browser-retry-previous", source.parent / "fast-previous"]:
     shutil.copytree(source, extra)
-    invalid("unrelated proof", merge)
+    assert "missing browser proofs" not in invalid("unrelated proof", merge)
     shutil.rmtree(extra)
 merge()
 `)
@@ -173,8 +183,8 @@ from fast import CI
 def invalid(reason, action):
     try:
         action()
-    except (ValueError, FileNotFoundError):
-        return
+    except (ValueError, FileNotFoundError) as err:
+        return str(err)
     raise AssertionError("accepted " + reason)
 def save(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)

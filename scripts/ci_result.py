@@ -17,7 +17,14 @@ REPO = Path(__file__).resolve().parent.parent
 FIRST = re.compile(r"(?:INFRA|GO_FAILED)\s+.+|missing test lanes: \[[^\]]+\]|empty test artifact .+")
 NO_BUILD = re.compile(r"Artifact not found for name:\s*hub-race-([a-f0-9]{40})\b", re.I)
 NO_LANES = re.compile(r"missing test lanes:\s*\[([^\]\r\n]+)\]")
+NO_PROGRAM = re.compile(r"Artifact not found for name:[ \t]*browser-program-([a-f0-9]{40})(?=\s|$)", re.I)
+NO_PROOFS = re.compile(r"UX_MISSING browser inventory: missing browser proofs for ([a-f0-9]{40}): "
+                       r"(browser-proof-[0-4](?:,browser-proof-[0-4])*)(?=\s|$)")
+BROWSER_JOB = re.compile(r"browser \(([0-4])\)")
 FAILURE = re.compile(r"(UX_(?:FAILED|MISSING) [^\r\n]*|--- FAIL: \S+|panic: test timed out.*|FAIL\t\S+|##\[error\].*)")
+# Both program → browser and hub-build → tests can take 20 + 45 minutes.
+# The final gate has 5 minutes. Allow another 5 for scheduling and polling.
+WAIT_LIMIT = (20 + 45 + 5 + 5) * 60
 
 
 class Unknown(Exception):
@@ -144,6 +151,34 @@ def missing_artifacts(commit, log, jobs):
     return "分片记录 " + "、".join("events-" + lane for lane in sorted(missing)) if missing else ""
 
 
+def browser_repair(commit, log, jobs, direct):
+    """只为重跑失败任务仍无法补齐的浏览器工件寻找上游。"""
+    if "program" in direct:
+        return None
+    program = commit in NO_PROGRAM.findall(log)
+    missing = {proof for sha, group in NO_PROOFS.findall(log) if sha == commit for proof in group.split(",")}
+    for name in direct:
+        if match := BROWSER_JOB.fullmatch(name):
+            missing.discard("browser-proof-" + match[1])
+    if not program and not missing:
+        return None
+
+    # A single lost proof can be replaced by its successful browser job.
+    # The program job rebuilds every browser job, but no unrelated Go lane.
+    reason = "浏览器候选程序" if program else "浏览器回执 " + "、".join(sorted(missing))
+    target = "program"
+    if not program and len(missing) == 1 and not direct:
+        target = "browser (" + next(iter(missing)).removeprefix("browser-proof-") + ")"
+    if all(BROWSER_JOB.fullmatch(name) for name in direct):
+        producers = [job for job in jobs if isinstance(job, dict) and job.get("name") == target
+                     and job.get("conclusion") == "success"]
+        if len(producers) == 1:
+            number = producers[0].get("databaseId")
+            if type(number) is int and number > 0:
+                return reason, target, number
+    return reason, None, None
+
+
 def past_retention(start):
     try:
         began = datetime.fromisoformat(start.replace("Z", "+00:00"))
@@ -171,7 +206,7 @@ def report(commit, run):
                 and j.get("conclusion") in ("failure", "timed_out", "cancelled", "startup_failure", "action_required")]
         for job in jobs:
             name = job.get("name") or "未命名任务"
-            kind = "分片" if name == "rest" or str(name).startswith("tests (") else "任务"
+            kind = "分片" if name == "rest" or str(name).startswith("tests (") or BROWSER_JOB.fullmatch(str(name)) else "任务"
             print(f"{label}未通过的{kind}  {name}  {job.get('url', '')}".rstrip())
         return jobs
 
@@ -179,21 +214,29 @@ def report(commit, run):
         show_failed("首轮", first)
     if failed(run):
         jobs = show_failed("本轮", current)
-        if missing := missing_artifacts(commit, log, jobs):
+        direct = [job for job in jobs if job.get("name") != "gates"]
+        missing = missing_artifacts(commit, log, jobs)
+        names = [str(j.get("name")) for j in direct]
+        if not missing and (repair := browser_repair(commit, log, current.get("jobs", []), names)):
+            missing, producer, number = repair
+            if number:
+                print(f"本次检查缺少所需工件（{missing}）。可用 gh run rerun --job {number} 复验 {producer} 和依赖它的检查。")
+                return
+        if missing:
             print(f"本次检查缺少所需工件（{missing}），只复验失败任务不能补齐。可用 gh run rerun {run['databaseId']} 重跑整次检查。")
             return
         if current and past_retention(start):
-            print("首次排队已超过 1 天，Hub 测试程序和分片记录只保留 1 天，复验时可能已过期。")
+            print("首次排队已超过 1 天，Hub 测试程序、浏览器候选程序和分片记录只保留 1 天，复验时可能已过期。")
         # gates 依赖所有上游任务，重跑失败的分片会连带重跑汇总。
-        direct = [job for job in jobs if job.get("name") != "gates"]
         job_id = direct[0].get("databaseId") if len(direct) == 1 else None
         target = f"--job {job_id}" if type(job_id) is int and job_id > 0 else f"{run['databaseId']} --failed"
         print(f"若确认是临时故障，可用 gh run rerun {target} 只复验失败任务和依赖它的检查。")
 
 
-def wait(commit, appear=0, finish=3600):
+def wait(commit, appear=0, finish=WAIT_LIMIT):
     """跑完才返回。appear 是刚推送后等它出现的秒数。"""
     began, run = time.monotonic(), None
+    last_seen, next_message = None, 0
     while True:
         try:
             run = latest(commit) or run
@@ -203,8 +246,13 @@ def wait(commit, appear=0, finish=3600):
         if run and run["status"] == "completed":
             return run
         spent = time.monotonic() - began
+        if run and (run["status"] != last_seen or spent >= next_message):
+            last_seen, next_message = run["status"], spent + 300
+            phase = {"queued": "排队中", "in_progress": "检查中", "waiting": "等待中"}.get(last_seen, "尚未结束")
+            print(f"{commit[:8]} 最近状态为{phase}，本机已等 {int(spent // 60)} 分钟。{run['url']}",
+                  flush=True, file=sys.stderr)
         if spent >= (finish if run else appear):
-            raise Unknown(f"等了 {round(spent / 60)} 分钟还没跑完，{run['url']}" if run else f"{commit[:8]} 还没有推送，或者检查没有开始")
+            raise Unknown(f"已等 {round(spent / 60)} 分钟，仍未取得最终结论，请稍后再查 {run['url']}" if run else f"{commit[:8]} 还没有推送，或者检查没有开始")
         time.sleep(15 if run else 3)
 
 

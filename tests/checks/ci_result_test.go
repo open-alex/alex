@@ -22,6 +22,13 @@ func TestCIResult(t *testing.T) {
 	two := strings.Replace(first, gate, `{"name":"tests (rest)","databaseId":127,"conclusion":"failure"}`, 1)
 	stillFailed := strings.NewReplacer(`"attempt":1`, `"attempt":2`, "hub 2/4", "hub 3/4", "125", "128").Replace(first)
 	const buildMissing = "##[error]Unable to download artifact(s): Artifact not found for name: hub-race-" + commit
+	const program = `{"name":"program","databaseId":130,"conclusion":"success"}`
+	const proof = `{"name":"browser (0)","databaseId":131,"conclusion":"success"}`
+	const browser = `{"name":"browser (1)","databaseId":132,"conclusion":"failure"}`
+	const missingProgram = "##[error]Unable to download artifact(s): Artifact not found for name: browser-program-" + commit
+	const missingProof = "UX_MISSING browser inventory: missing browser proofs for " + commit + ": browser-proof-"
+	oneBrowser := strings.Replace(first, job, program+","+proof+","+browser, 1)
+	onlyGate := strings.Replace(oneBrowser, browser, strings.Replace(browser, "failure", "success", 1), 1)
 	older := strings.ReplaceAll(first, "2026-01-01", "2020-01-01")
 	logs := map[string]string{
 		"browser did not start": strings.Repeat("UX_FAILED a.spec.js:5 example (not run)\n", 35) +
@@ -36,6 +43,18 @@ func TestCIResult(t *testing.T) {
 		"missing failed shard":     "ValueError: missing test lanes: ['1']",
 		"build itself failed":      "ValueError: missing test lanes: ['0', '1', '2', '3']",
 		"only a possible expiry":   "Please ensure that your artifact is not expired",
+		"browser failed":           missingProof + "1",
+		"browser program gone":     missingProgram + "\n" + missingProof + "1",
+		"browser proof gone":       missingProof + "0",
+		"two browser proofs gone":  missingProof + "0,browser-proof-1",
+		"browser program failed":   missingProgram,
+		"browser and Go":           missingProgram,
+		"invalid program ID":       missingProgram,
+		"other browser commit":     strings.Replace(missingProgram, commit, strings.Repeat("a", 40), 1),
+		"other proof commit":       strings.Replace(missingProof, commit, strings.Repeat("a", 40), 1) + "0",
+		"older browser archive":    missingProgram + "-attempt1",
+		"extra proof":              "UX_MISSING browser inventory: unexpected browser job",
+		"possible browser expiry":  "Please ensure that your artifact is not expired",
 	}
 	for _, tc := range []struct {
 		name, run, view, original string
@@ -81,6 +100,30 @@ func TestCIResult(t *testing.T) {
 			[]string{"gh run rerun --job 125"}, []string{"重跑整次"}},
 		{"only a possible expiry", failed, older, "", 1,
 			[]string{"只保留 1 天", "gh run rerun --job 125"}, []string{"重跑整次"}},
+		{"browser failed", failed, oneBrowser, "", 1,
+			[]string{"未通过的分片  browser (1)", "gh run rerun --job 132"}, []string{"--job 130", "重跑整次"}},
+		{"browser program gone", failed, oneBrowser, "", 1,
+			[]string{"缺少所需工件（浏览器候选程序）", "gh run rerun --job 130"}, []string{"--job 132", "--failed", "重跑整次"}},
+		{"browser proof gone", failed, onlyGate, "", 1,
+			[]string{"浏览器回执 browser-proof-0", "gh run rerun --job 131"}, []string{"--job 130", "--failed", "重跑整次"}},
+		{"two browser proofs gone", failed, onlyGate, "", 1,
+			[]string{"browser-proof-0、browser-proof-1", "gh run rerun --job 130"}, []string{"--job 131", "--failed", "重跑整次"}},
+		{"browser program failed", failed, strings.Replace(first, "tests (hub 2/4)", "program", 1), "", 1,
+			[]string{"gh run rerun --job 125"}, []string{"缺少所需工件", "重跑整次"}},
+		{"browser and Go", failed, strings.Replace(oneBrowser, gate, job+","+gate, 1), "", 1,
+			[]string{"gh run rerun 7 重跑整次"}, []string{"--job", "--failed"}},
+		{"invalid program ID", failed, strings.Replace(oneBrowser, "130", "false", 1), "", 1,
+			[]string{"gh run rerun 7 重跑整次"}, []string{"--job", "--failed"}},
+		{"other browser commit", failed, oneBrowser, "", 1,
+			[]string{"gh run rerun --job 132"}, []string{"缺少所需工件", "重跑整次"}},
+		{"other proof commit", failed, oneBrowser, "", 1,
+			[]string{"gh run rerun --job 132"}, []string{"缺少所需工件", "重跑整次"}},
+		{"older browser archive", failed, oneBrowser, "", 1,
+			[]string{"gh run rerun --job 132"}, []string{"缺少所需工件", "重跑整次"}},
+		{"extra proof", failed, onlyGate, "", 1,
+			[]string{"gh run rerun 7 --failed"}, []string{"缺少所需工件", "--job", "重跑整次"}},
+		{"possible browser expiry", failed, strings.ReplaceAll(oneBrowser, "2026-01-01", "2020-01-01"), "", 1,
+			[]string{"浏览器候选程序", "只保留 1 天", "gh run rerun --job 132"}, []string{"缺少所需工件", "重跑整次"}},
 		{"malformed list", "not-json", "", "", 2,
 			[]string{"没看到 GitHub 上的检查结果"}, []string{"Traceback", "gh run rerun"}},
 		{"wrong list type", "{}", "", "", 2,
@@ -137,5 +180,42 @@ cd scripts && python3 -B -c 'import release; assert release.on_github(release.Pa
 				}
 			}
 		})
+	}
+}
+
+// A complete matrix can consume 20 minutes for its build, 45 for the
+// browser or race job and another 5 for merge, before queue delays.
+func TestCIResultWaitsForTheLongestChain(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "ci_result.py"), read(t, "../../scripts/ci_result.py"))
+	out, code := bash(t, dir, `python3 -B - <<'PY'
+import ci_result as ci
+import contextlib, io
+class Clock:
+    def __init__(self):
+        self.now = 0
+    def monotonic(self):
+        return self.now
+    def sleep(self, seconds):
+        self.now += seconds
+ci.time = Clock()
+ci.latest = lambda _: {"url":"example", "status":"completed" if ci.time.now >= 70 * 60 else "in_progress"}
+heartbeat = io.StringIO()
+with contextlib.redirect_stderr(heartbeat):
+    assert ci.wait("commit")["status"] == "completed"
+assert len(heartbeat.getvalue().splitlines()) == 14 and "65 分钟" in heartbeat.getvalue()
+ci.latest = lambda _: {"url":"example", "status":"in_progress"}
+for options, seconds in [({}, 75 * 60), ({"finish":30}, 30)]:
+    ci.time = Clock()
+    try:
+        ci.wait("commit", **options)
+    except ci.Unknown as err:
+        assert ci.time.now == seconds and "未取得最终结论" in str(err) and "example" in str(err)
+    else:
+        raise AssertionError("still running but reported a verdict")
+PY`)
+	if code != 0 {
+		t.Fatal(out)
 	}
 }
