@@ -365,10 +365,15 @@ func (d *Daemon) mayShow(root string) error {
 	if err != nil {
 		return directoryError(err)
 	}
-	outside := say.Errorf("超出该设备允许的目录范围")
 	if d.grant != nil && withinProjectRoot([]string{d.grant.Work, d.grant.Scratch}, path) == "" {
-		return outside
+		return errNotOpened
 	}
+	return d.opened(path)
+}
+
+// opened tells whether a directory is one of those the owner can browse here, if he has
+// named any.
+func (d *Daemon) opened(path string) error {
 	if _, err := os.Stat(filepath.Join(d.cfg.NodeDir, "project-roots.json")); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -377,7 +382,7 @@ func (d *Daemon) mayShow(root string) error {
 		return err
 	}
 	if withinProjectRoot(roots, path) == "" {
-		return outside
+		return errNotOpened
 	}
 	return nil
 }

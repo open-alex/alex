@@ -527,6 +527,10 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 				answer = protocol.RefreshCatalogResult{Harnesses: as.Harnesses}
 			} else if known && msg.Method == protocol.MethodTurnFile { // it has none
 				answer = protocol.TurnFileResult{}
+			} else if known && msg.Method == protocol.MethodFindCommit { // it is wherever one looks
+				var q protocol.CommitQuery
+				_ = json.Unmarshal(msg.Params, &q)
+				answer = protocol.CommitPlace{Repository: q.Dirs[0]}
 			}
 			say := func(ctx context.Context, answer any) {
 				result, _ := json.Marshal(answer)
