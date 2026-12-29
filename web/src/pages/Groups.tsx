@@ -42,7 +42,8 @@ function useChange<T>(change: (arg: T) => Promise<GroupsInfo>) {
   return useMutation({
     scope: { id: "groups" },
     mutationFn: change,
-    onSuccess: (now) => {
+    onSuccess: async (now) => {
+      await qc.cancelQueries({ queryKey: ["groups"] }); // 保存前就发出的刷新带着旧清单，别让它盖回来
       qc.setQueryData(["groups"], now);
       void qc.invalidateQueries({ queryKey: ["feishu"] });
     },
@@ -80,7 +81,8 @@ function Networks({ saved }: { saved: string[] }) {
   const [words, setWords] = useState<string>();
   const save = useMutation({
     mutationFn: () => groupsApi.networks((words ?? "").split("\n")),
-    onSuccess: (networks) => {
+    onSuccess: async (networks) => {
+      await qc.cancelQueries({ queryKey: ["groups"] });
       qc.setQueryData<GroupsInfo>(["groups"], (now) => now && { ...now, networks });
       setWords(undefined);
     },

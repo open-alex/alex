@@ -304,9 +304,31 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await expect.poll(() => under(next), { timeout: 20000 }).toContain("退款能撤吗");
     expect(town.posts.filter((p) => p.path.endsWith(`/messages/${late}/reply`))).toHaveLength(1);
     await page.getByText("你的网段 · 没有登记").click();
-    await page.getByLabel("一行一个").fill("10.77.0.0/16");
-    await button(page, "保存网段").click();
-    await expect(page.getByText("你的网段 · 1 个")).toBeVisible();
+    // 保存前发出的那次定时刷新后到，带的是旧清单，不能把刚存的盖回去。
+    {
+      let caught, letGo;
+      const holding = new Promise((done) => { caught = done; }), later = new Promise((done) => { letGo = done; });
+      const list = (url) => url.pathname === "/api/v1/groups";
+      let held = false, passed = false;
+      await page.route(list, async (route) => {
+        if (held || route.request().method() !== "GET") return route.continue();
+        held = true;
+        const old = await route.fetch();
+        caught();
+        await later;
+        await route.fulfill({ response: old }).catch(() => {}); // 页面可能已经不要它了
+        passed = true;
+      });
+      await holding;
+      await page.getByLabel("一行一个").fill("10.77.0.0/16");
+      await button(page, "保存网段").click();
+      await expect(page.getByText("你的网段 · 1 个")).toBeVisible();
+      letGo();
+      await expect.poll(() => passed).toBe(true);
+      await page.waitForTimeout(500);
+      await expect(page.getByText("你的网段 · 1 个")).toBeVisible({ timeout: 1 });
+      await page.unroute(list);
+    }
 
     await button(row, "关掉这个群").click();
     await expect(row).toContainText("关着");
