@@ -74,9 +74,18 @@ for (const width of [1440, 390]) {
     await trace(page).locator("[data-trace-group]").click();
     const kids = trace(page).locator("[data-fold=group] [data-trace-cmd]");
     await expect(kids).toHaveCount(3);
-    await kids.nth(1).click();
+    // 刚翻到最下面就点开，滚动比点击晚一步报上来。点开的那一行还在手指底下，不跟到最下面去。
+    await settledPanel(trace(page));
+    const under = await kids.nth(1).evaluate((el) => {
+      const pane = el.closest("[data-talk]");
+      pane.scrollTop = pane.scrollHeight;
+      el.click();
+      return el.getBoundingClientRect().top;
+    });
     await expect(trace(page).locator("[data-shell-card]")).toContainText("18 passed");
     await settledPanel(trace(page));
+    // 手机上翻到底，下面那一条「正在做」同时让开，位置跟着挪它那么高。
+    expect(Math.abs((await kids.nth(1).boundingBox()).y - under), "点开的那一行不动").toBeLessThan(width === 390 ? 46 : 2);
     await capture(page, "working-" + width);
 
     turn.step("c6", "go test ./internal/hub", "ok", { took: 6_000 });

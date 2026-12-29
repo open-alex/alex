@@ -224,8 +224,9 @@ export async function settledPanel(locator, { parentDialog = false } = {}) {
     const root = parentDialog ? element.closest('[role="dialog"]') ?? element : element;
     for (let n = 0; n < 2; n++) {
       await new Promise(resolve => requestAnimationFrame(resolve));
+      // 自己收起的一段是停着一帧一帧往前拨的，也算在动。
       if (!root.isConnected || root.getAnimations({ subtree: !parentDialog }).some(a =>
-        (a.pending || a.playState === "running") && a.effect?.getComputedTiming().endTime !== Infinity
+        (a.pending || a.playState === "running" || a.playState === "paused") && a.effect?.getComputedTiming().endTime !== Infinity
       )) return false;
     }
     return true;

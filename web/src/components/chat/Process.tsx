@@ -117,7 +117,7 @@ export function workedMs(steps: ToolRunSummary[], ended?: string) {
 export const hasProcess = (steps: ToolRunSummary[]) => steps.some((step) => step.kind !== "thinking" || !!thought(step).trim());
 
 /** 这一轮怎么做的。做完是一行「已工作多久」，点开是说明和操作；正在做的时候摊开着。 */
-export function Process({ steps, active, atWork = false, unsure, writing, ended, open, session, incomplete, source, mark, after, onOpen, onOpenDiff }: {
+export function Process({ steps, active, atWork = false, unsure, writing, ended, open, itself, session, incomplete, source, mark, after, onOpen, onOpenDiff }: {
   steps: ToolRunSummary[];
   /** 这几步里有还没做完的。 */
   active: boolean;
@@ -129,6 +129,8 @@ export function Process({ steps, active, atWork = false, unsure, writing, ended,
   writing?: boolean;
   ended?: string;
   open: boolean;
+  /** 他没点过，开合是自己来的。 */
+  itself?: boolean;
   session: string;
   /** 写到一半停下的，里面的表格不能当成全的。 */
   incomplete?: boolean;
@@ -157,7 +159,7 @@ export function Process({ steps, active, atWork = false, unsure, writing, ended,
       </div>
       {/* 收起时原因从里面挪到这一行下面，同一时刻只写一处。 */}
       {!open && blocked.map((step, i) => <Blocked key={step.id ?? i} step={step} />)}
-      <Fold open={open} part="proc" className="hm-proc">
+      <Fold open={open} part="proc" itself={itself} className="hm-proc">
         <TurnOf value={session}>
           <div className="ax-flow companion-msg-body prose-a" data-steps>
             {laidOut(steps, atWork && !writing ? did.at(-1) : undefined).map((it) =>

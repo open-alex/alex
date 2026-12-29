@@ -48,8 +48,14 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(card(page).getByRole("button", { name: "拒绝" })).toBeInViewport({ ratio: 1 });
       await expect(pill(page)).toHaveCount(0);
       await capture(page, "in-sight");
+      // 刚出来时先不让点。等它能点再点，不然 Playwright 每试一次换个位置滚，算成他往上翻了，做完就不收。
+      await expect(yes(page)).toBeEnabled();
       await yes(page).click();
       await expect(page.getByText("标记打好了")).toBeVisible();
+      // 做完收成一行，写过的说明点开还在。
+      await expect(page.getByText("先说第 60 点。")).toHaveCount(0);
+      await unfold(page);
+      await expect(page.getByText("先说第 60 点。")).toHaveCount(1);
 
       await say(page, "再来一段 [LONG] [WAIT] touch " + join(hubHome, "two"));
       await expect(page.getByText("先说第 60 点。")).toHaveCount(2);

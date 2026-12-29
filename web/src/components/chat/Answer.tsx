@@ -65,7 +65,7 @@ export function Answer({ id, turn = id, at, ended, text, report, steps, active, 
   return (
     <Reply at={at} tools={!worked && who} alone={alone} copy={text || undefined} onQuote={onQuote}
       activity={worked && (
-        <Process steps={steps} active={active} open={open} ended={ended} session={session} incomplete={incomplete} mark={unfinished} onOpen={pick} onOpenDiff={onOpenDiff}
+        <Process steps={steps} active={active} open={open} itself={picked === undefined} ended={ended} session={session} incomplete={incomplete} mark={unfinished} onOpen={pick} onOpenDiff={onOpenDiff}
           source={who && <div className="ax-trace-source">{who}{same && open && <Ran {...ran} inline />}</div>} after={ran && !same && <Ran {...ran} />} />
       )}
       below={<><Files files={files} />{!worked && unfinished && <div className="hm-foot">{unfinished}</div>}</>}>
