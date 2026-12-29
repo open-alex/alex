@@ -424,6 +424,8 @@ func TestDevicesTellSinceWhenTheyAreUp(t *testing.T) {
 	is(by["mac"], "program_started", started.Local().Format("2006-01-02 15:04"))
 	is(by["mac"], "computer_started", "9 天前")
 	is(by["mac"], "version", "3.1.0")
+	is(by["mac"], "commit", "没有上报")
+	is(by["mac"], "same_build_as_alex", "看不出来")
 	is(by["mac"], "doing", "数一下测试") // not the question itself
 	is(by["mac"], "doing_count", "1")
 	is(by["mac"], "executors", "needs_auth")

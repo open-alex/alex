@@ -216,6 +216,10 @@ export interface FeishuTestResponse {
 
 export interface HubStatus {
   version?: VersionInfo;
+  /** 这次什么时候启动的。 */
+  started_at?: string;
+  /** 这一版什么时候换上的。看不出来就没有。 */
+  version_since?: string;
   agent: string;
   slot_status: SlotStatus;
   nodes_online: number;
@@ -674,6 +678,9 @@ export interface NodeInfo {
   /** Why a connection of this device was turned away. A stranger says nothing about the device itself. */
   Refused?: { Why: string; Stranger: boolean };
   LastSeenAt: string;
+  /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
+  StartedAt?: string;
+  BootedAt?: string;
   LastHubEventSeq: number;
   Harnesses: NodeHarness[] | null;
   ActiveSlots?: number;

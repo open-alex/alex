@@ -17,7 +17,7 @@ import { Spinner } from "@/components/affect/spinner-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
-import { NodeState, NodeVersion, buildLabel } from "@/components/nodes/NodeVersion";
+import { NodeState, NodeVersion, buildLabel, startTime } from "@/components/nodes/NodeVersion";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
 import { TopologyStage } from "@/components/nodes/TopologyStage";
@@ -66,6 +66,8 @@ export function NodesPage() {
   const slotCap = statusQ.data?.slot_status.slot_cap ?? 2;
   const feishuRunning = feishuStQ.data?.running ?? false;
   const alex = statusQ.data?.version;
+  const since = statusQ.data?.version_since;
+  const started = statusQ.data?.started_at;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -126,7 +128,8 @@ export function NodesPage() {
               title={t`设备健康`}
               description={
                 <>
-                  {alex && <span data-alex-version>{t`Alex 自己的版本是 ${buildLabel(alex.version, alex.commit)}。`}</span>}{t`点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。`}</>
+                  {alex && <span data-alex-version>{t`Alex 自己的版本是 ${buildLabel(alex.version, alex.commit)}。`}</span>}
+                  {started && <span data-alex-started>{since ? t`这一版 ${startTime(since)} 换上，这次 ${startTime(started)} 启动。` : t`这次 ${startTime(started)} 启动。`}</span>}{t`点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。`}</>
               }
               action={
                 <div className="hidden sm:block">

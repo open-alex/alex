@@ -1438,8 +1438,9 @@ func routes(h *Hub) *http.ServeMux {
 		unread, _ := h.store.UnreadThreads(r.Context())
 		detectedURLs, isLoopback := DetectListenURLs(h.listenAddrs())
 		hn, _ := os.Hostname()
-		writeJSON(w, http.StatusOK, map[string]any{
+		about := map[string]any{
 			"version":            version.Current(),
+			"started_at":         h.startedAt.UTC(),
 			"agent":              ag.Name,
 			"slot_status":        slots,
 			"nodes_online":       online,
@@ -1454,7 +1455,11 @@ func routes(h *Hub) *http.ServeMux {
 			"is_loopback_listen": isLoopback,
 			"detected_urls":      detectedURLs,
 			"hostname":           hn,
-		})
+		}
+		if since := ownBuildSince(r.Context(), h); !since.IsZero() {
+			about["version_since"] = since
+		}
+		writeJSON(w, http.StatusOK, about)
 	})
 
 	configHandlers(h, mux)
