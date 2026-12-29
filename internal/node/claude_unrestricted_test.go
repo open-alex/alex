@@ -178,7 +178,7 @@ func TestWhatClaudeIsToldWhereNothingRestrictsIt(t *testing.T) {
 	for what, c := range map[string]struct {
 		p    protocol.DispatchCommandParams
 		want bool
-	}{"kept to files": {held, true}, "may have run anything": {free, false}, "only looked": {looks, true}} {
+	}{"kept to files": {held, true}, "may have run anything": {free, true}, "only looked": {looks, true}} {
 		if got := d.checkpoint(t.Context(), c.p, repo); (got != "") != c.want {
 			t.Errorf("%s: goes on by itself: %v", what, got != "")
 		}

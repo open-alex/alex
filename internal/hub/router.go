@@ -783,7 +783,8 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 // said by then and went out since.
 func meant(ctx context.Context, h *Hub, w waiting, asked time.Time, live []store.Delivery) []store.Delivery {
 	return slices.DeleteFunc(slices.Clone(live), func(d store.Delivery) bool {
-		if slices.Contains(w.Turns, d.Item.ID) || d.PriorID != "" && slices.Contains(w.Turns, d.PriorID) {
+		again := d.Item.Again
+		if slices.Contains(w.Turns, d.Item.ID) || d.PriorID != "" && slices.Contains(w.Turns, d.PriorID) || again != nil && slices.Contains(w.Turns, again.First) {
 			return false
 		}
 		words, err := h.store.FollowupsOf(ctx, d.Item.ID)

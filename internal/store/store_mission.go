@@ -491,6 +491,8 @@ type MissionMailboxItem struct {
 	QuotaCommand     string           `json:"quota_command,omitempty"`  // fresh device command for a handoff, same logical instruction
 	FromChatPage     bool             `json:"from_chat_page,omitempty"` // a private conversation page requested a reply
 	BoundedRound     int              `json:"bounded_round,omitempty"`
+	Free             bool             `json:"free,omitempty"`  // nothing on its device restricts the turn that began last
+	Again            *Again           `json:"again,omitempty"` // it goes on with a turn that its device was restarted in
 	RetryOf          string           `json:"retry_of,omitempty"`
 	RepairNote       string           `json:"repair_note,omitempty"`
 	ResultID         domain.MessageID `json:"result_id,omitempty"` // the reply he reviewed, distinct from this instruction's reply
@@ -537,6 +539,14 @@ type MissionMailboxItem struct {
 	StartedAt   *time.Time            `json:"started_at,omitempty"`
 	ProcessedAt *time.Time            `json:"processed_at,omitempty"`
 	StopAt      *time.Time            `json:"stop_requested_at,omitempty"`
+}
+
+// Again is how a turn came to go on after its device was restarted.
+type Again struct {
+	First string `json:"first"`          // the turn that was begun with the words
+	From  string `json:"from,omitempty"` // the last command that is known to have begun on the device, until this one has
+	Step  int64  `json:"step,omitempty"` // the session's last step before it, see LastStep
+	Idle  int    `json:"idle,omitempty"` // how often in a row it went on and got nothing done
 }
 
 // InDoubt tells whether the owner has to look what became of an instruction

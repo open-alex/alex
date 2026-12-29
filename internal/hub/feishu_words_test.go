@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,7 +156,11 @@ func TestFeishuHasTheSameWordsOnce(t *testing.T) {
 			cmd := mac.dispatched(1)
 			waitForCondition(t, 3*time.Second, func() bool { return keepsCard(t, h, "om_a") }, "the card")
 			run(mac, cmd)
-			wantWords(t, h, res.ThreadID, "我：讲讲苏州", "答："+whole)
+			reads := []string{"我：讲讲苏州", "答：" + whole}
+			if mac.count(protocol.MethodDispatchCommand) > 1 {
+				reads = slices.Insert(reads, 1, "告知：设备重启过，已接着做。")
+			}
+			wantWords(t, h, res.ThreadID, reads...)
 			waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "DONE" }, "the end")
 			if got, _, _ := strings.Cut(mock.shows("card_ck_1"), "final_output"); strings.Count(got, half) != 1 {
 				t.Errorf("%s", got)

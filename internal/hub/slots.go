@@ -417,3 +417,14 @@ func (m *SlotManager) restore(node domain.NodeID, sid domain.SessionID, key stri
 		d.writers[sid] = key
 	}
 }
+
+// goesOn puts a turn that its device was restarted in back on a slot. It waits for no
+// approval any more, nor for room to hear of one.
+func (m *SlotManager) goesOn(node domain.NodeID, sid domain.SessionID, key string) {
+	m.mu.Lock()
+	d := m.on(node)
+	delete(d.waitingApproval, sid)
+	d.queue = slices.DeleteFunc(d.queue, func(q QueuedTurn) bool { return q.SessionID == sid && q.Approval != nil })
+	m.mu.Unlock()
+	m.restore(node, sid, key, false)
+}

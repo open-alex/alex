@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -482,16 +483,33 @@ func (s *Store) OpenDeliveries(ctx context.Context) ([]Delivery, error) {
 }
 
 // Bind only an actual CLI reference acknowledged by the node. Absence of a
-// receipt or an older protocol peer is not evidence that retrying is safe.
-func (s *Store) EnableContinuation(ctx context.Context, id string, sid domain.SessionID) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE instructions SET reversible=1 WHERE id=? AND session_id=? AND prior_id='' AND delivery='sent'`, id, sid)
+// receipt or an older protocol peer is not evidence that retrying is safe. free says
+// that nothing on the device restricts the turn, so there are no files to go by.
+func (s *Store) EnableContinuation(ctx context.Context, id string, sid domain.SessionID, free bool) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE instructions SET reversible=1,item=json_remove(json_set(item,'$.free',json(?)),'$.again.from')
+ WHERE id=? AND session_id=? AND delivery='sent'`, strconv.FormatBool(free), id, sid)
 	return err
 }
 
-// ContinueDelivery consumes one checkpoint atomically. A new ID is allowed
-// once, and only while neither a reply, a stop, human approval nor a newer input
-// has appeared. Restored backups are deliberately excluded.
-func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string) error {
+// GotOn tells whether a session has finished a step after a mark, see LastStep.
+func (s *Store) GotOn(ctx context.Context, sid domain.SessionID, mark int64) (did bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tool_runs WHERE session_id=? AND rowid>? AND kind<>'thinking' AND status IN ('ok','error'))`, sid, mark).Scan(&did)
+	return did, err
+}
+
+// newerWords is true if somebody has said something in a conversation since a turn began
+// which its session has not heard. Words that went into the turn are part of it.
+const newerWords = `EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=? AND m.recalled=0
+  AND (m.sender_type='user' OR m.sender_type='system' AND m.sender_id='hub-control')
+  AND m.rowid>(SELECT rowid FROM messages WHERE id=?)
+  AND NOT EXISTS (SELECT 1 FROM instructions f WHERE f.source='followup' AND f.status='sent' AND json_extract(f.item,'$.message')=m.id
+   AND json_extract(f.item,'$.turn') IN (SELECT id FROM instructions WHERE session_id=?)))`
+
+// ContinueDelivery consumes one checkpoint atomically. It hands the turn on to a new ID,
+// and only while neither a reply, a stop nor a newer input has appeared. Where the
+// device keeps a turn to its files, human approval and a step that may have changed
+// something rule that out as well. Restored backups are deliberately excluded.
+func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string, again Again) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -501,12 +519,14 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string)
 	now := time.Now().UTC()
 	result, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='interrupted',updated_at=?,
  item=json_set(item,'$.status','interrupted','$.processed_at',?)
- WHERE id=? AND session_id=? AND delivery='sent' AND reversible=1 AND prior_id='' AND status='in_flight'
+ WHERE id=? AND session_id=? AND delivery='sent' AND reversible=1 AND status='in_flight'
  AND COALESCE(json_extract(item,'$.reply_message_id'),'')='' AND json_extract(item,'$.stop_requested_at') IS NULL
- AND NOT EXISTS (SELECT 1 FROM approvals WHERE session_id=?)
- AND NOT EXISTS (SELECT 1 FROM tool_runs WHERE session_id=? AND message_id='' AND NOT `+onlyLooks+`)
- AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status='running' AND cli_session_ref<>'')
- AND ?=(SELECT id FROM messages WHERE thread_id=? AND (sender_type='user' OR (sender_type='system' AND sender_id='hub-control')) AND recalled=0 ORDER BY rowid DESC LIMIT 1)`, nowRFC3339(), now.Format(time.RFC3339Nano), old.ID, old.SessionID, old.SessionID, old.SessionID, old.SessionID, old.InputID, old.ThreadID)
+ AND (json_extract(item,'$.free') OR NOT EXISTS (SELECT 1 FROM approvals WHERE session_id=?)
+  AND NOT EXISTS (SELECT 1 FROM tool_runs WHERE session_id=? AND message_id='' AND NOT `+onlyLooks+`))
+ AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status IN ('running','waiting_approval') AND cli_session_ref<>'')
+ AND EXISTS (SELECT 1 FROM messages WHERE id=? AND thread_id=? AND recalled=0)
+ AND NOT `+newerWords, nowRFC3339(), now.Format(time.RFC3339Nano), old.ID, old.SessionID, old.SessionID, old.SessionID, old.SessionID,
+		old.InputID, old.ThreadID, old.ThreadID, old.InputID, old.SessionID)
 	if err != nil {
 		return err
 	}
@@ -529,6 +549,7 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string)
 	// The prior attempt keeps its device command. Only the new ID may
 	// supply a result for this continuation in the same native session.
 	next.QuotaCommand = ""
+	next.Again = &again
 	next.RequestID = ""
 	next.RequestHash = ""
 	next.EnqueuedAt = now
@@ -537,8 +558,13 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,mission_id,item,delivery,exclusive_key,prior_id,coalesce_key,updated_at,project_id)
- VALUES(?,?,?,?,'sent',?,?,?,?,?)`, nextID, d.Source, next.MissionID, string(b), d.ExclusiveKey, old.ID, d.CoalesceKey, nowRFC3339(), d.ProjectID); err != nil {
+	// It can go on once more even if the device is gone again before it has begun.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO instructions(id,source,mission_id,item,delivery,exclusive_key,reversible,prior_id,coalesce_key,updated_at,project_id)
+ VALUES(?,?,?,?,'sent',?,1,?,?,?,?)`, nextID, d.Source, next.MissionID, string(b), d.ExclusiveKey, old.ID, d.CoalesceKey, nowRFC3339(), d.ProjectID); err != nil {
+		return err
+	}
+	// What was said into it goes with it, also what the device has not confirmed yet.
+	if _, err = tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.turn',?),updated_at=? WHERE source='followup' AND status IN ('sent','sending') AND json_extract(item,'$.turn')=?`, nextID, nowRFC3339(), old.ID); err != nil {
 		return err
 	}
 	return tx.Commit()
