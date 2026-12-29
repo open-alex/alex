@@ -14,10 +14,36 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Source validation
+        run: |
+          test -z "$(gofmt -s -l cmd internal tests)"
+          node --test tests/ux/gate-audit.mjs
+          go vet ./...
+      - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7.0.1
+        with:
+          version: v2.15.0
+
+  # Build the Web bundle, executable and exact browser inventory once. A
+  # browser-only rerun reads this run's sealed artifact, including its SHA.
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.inventory.outputs.matrix }}
+      seal: ${{ steps.inventory.outputs.seal }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the version counts the commits
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -28,16 +54,10 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             tests/ux/package-lock.json
-      - name: Source and Web validation
+      - name: Build the Web bundle
         run: |
-          test -z "$(gofmt -s -l cmd internal tests)"
           npm --prefix web ci --no-audit --no-fund
           npm --prefix web run build
-          go vet ./...
-      # Not from GitHub itself, so it is held to one commit.
-      - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7.0.1
-        with:
-          version: v2.15.0
       - name: Check release binary and offline evaluation
         run: |
           flags=$(sh scripts/ldflags.sh)
@@ -53,21 +73,69 @@ jobs:
           curl --retry 8 --retry-connrefused --fail http://127.0.0.1:19740/healthz
           curl -fsS http://127.0.0.1:19740/ | grep -F '<title>Alex</title>'
 
-      - name: Check critical browser flows on the release binary
-        shell: bash
+      - name: Discover tests and balance browser jobs
+        id: inventory
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          node --test tests/ux/gate-audit.mjs
-          python3 tests/ux/fast.py --ci-binary bin/alex --ci-base "$BASE_SHA" --out "$RUNNER_TEMP/browser"
-      # Only the selection and the reporter's case manifest, never screenshots,
-      # videos, traces, temporary databases or a downloaded executable.
+        run: python3 -B tests/ux/browser_batches.py plan bin/alex --ci-base "$BASE_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-program-${{ github.sha }}
+          path: |
+            bin/alex
+            bin/manifest.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
+
+  browser:
+    name: browser (${{ matrix.batch }})
+    needs: program
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.program.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/ux/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-program-${{ github.sha }}
+          path: bin
+      - name: Run the assigned browser flows
+        env:
+          BATCH: ${{ matrix.batch }}
+          BROWSER_SEAL: ${{ needs.program.outputs.seal }}
+        run: python3 tests/ux/fast.py --ci-binary bin/alex --ci-batch "$BATCH" --out "$RUNNER_TEMP/browser"
+      # Canonical receipts for merge. Never upload traces, screenshots,
+      # temporary profiles, databases or transcripts from the browser.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-proof-${{ matrix.batch }}
+          path: |
+            ${{ runner.temp }}/browser/fast-*/plan.json
+            ${{ runner.temp }}/browser/fast-*/timings.json
+            ${{ runner.temp }}/browser/fast-*/selected/flows.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-retry-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: browser-retry-${{ github.sha }}-batch${{ matrix.batch }}-attempt${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/browser/fast-*/plan.json
+            ${{ runner.temp }}/browser/fast-*/timings.json
             ${{ runner.temp }}/browser/fast-*/selected/flows.json
           if-no-files-found: warn
           retention-days: 1
@@ -177,7 +245,7 @@ jobs:
   # One canonical artifact per lane. On failure keep an independent archive
   # per attempt outside this pattern. Never search archives for a missing pass.
   gates:
-    needs: [check, hub-build, tests, rest]
+    needs: [check, program, browser, hub-build, tests, rest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -190,6 +258,21 @@ jobs:
       - name: Every test and every gate
         shell: bash
         run: python3 tests/ux/go-names.py merge parts 4 | python3 tests/ux/gates.py "$RUNNER_TEMP" --without TestPiNativeLoopback
+      - uses: actions/download-artifact@v4
+        if: always() && needs.program.result == 'success'
+        with:
+          name: browser-program-${{ github.sha }}
+          path: verified-program
+      - uses: actions/download-artifact@v4
+        if: always() && needs.program.result == 'success'
+        with:
+          pattern: browser-proof-*
+          path: browser-parts
+      - name: Check every browser receipt
+        if: always() && needs.program.result == 'success'
+        env:
+          BROWSER_SEAL: ${{ needs.program.outputs.seal }}
+        run: python3 -B tests/ux/browser_batches.py merge verified-program/manifest.json browser-parts
       - name: All checks passed
         if: always()
-        run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success && test "${{ needs.hub-build.result }}" = success && test "${{ needs.rest.result }}" = success
+        run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success && test "${{ needs.hub-build.result }}" = success && test "${{ needs.rest.result }}" = success && test "${{ needs.program.result }}" = success && test "${{ needs.browser.result }}" = success

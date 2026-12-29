@@ -666,13 +666,13 @@ func TestWorkflowOnGitHub(t *testing.T) {
 		t.Errorf("%d steps read the tests", piped)
 	}
 	_, gates, found := strings.Cut(flow, "\n  gates:")
-	if !found || !strings.Contains(gates, "\n    needs: [check, hub-build, tests, rest]\n") || !strings.Contains(gates, "\n    if: always()\n") {
+	if !found || !strings.Contains(gates, "\n    needs: [check, program, browser, hub-build, tests, rest]\n") || !strings.Contains(gates, "\n    if: always()\n") {
 		t.Fatalf("the last job is left out when a part failed:\n%s", gates)
 	}
 	if !strings.Contains(gates, `run: test "${{ needs.tests.result }}" = success && test "${{ needs.check.result }}" = success`) || !strings.Contains(flow, "python3 tests/ux/fast.py --ci-binary bin/alex") {
 		t.Errorf("a part that failed does not fail the last job:\n%s", gates)
 	}
-	for _, job := range []string{"hub-build", "rest"} {
+	for _, job := range []string{"hub-build", "rest", "program", "browser"} {
 		if !strings.Contains(gates, `test "${{ needs.`+job+`.result }}" = success`) {
 			t.Error(job + " does not fail the gate")
 		}
@@ -683,10 +683,24 @@ func TestWorkflowOnGitHub(t *testing.T) {
 		!strings.Contains(flow, "go-tests.sh rest |") || !strings.Contains(gates, "go-names.py merge parts 4 ") {
 		t.Fatal("expected one Hub build, four consumers and an independent rest lane")
 	}
-	if strings.Count(flow, "uses: actions/upload-artifact@v4\n        if: always()") != 2 ||
+	if strings.Count(flow, "uses: actions/upload-artifact@v4\n        if: always()") != 3 ||
 		strings.Count(flow, "-${{ github.run_attempt }}") != 2 || strings.Count(flow, "name: failed-") != 2 ||
-		strings.Count(flow, "overwrite: true") != 3 || !strings.Contains(gates, "pattern: events-*") {
+		strings.Count(flow, "overwrite: true") != 5 || !strings.Contains(gates, "pattern: events-*") {
 		t.Fatal("a failed lane or previous attempt would lose its event stream")
+	}
+	_, jobs, found := strings.Cut(flow, "\n  browser:\n")
+	browser, _, ok := strings.Cut(jobs, "\n  rest:\n")
+	if !found || !ok || !strings.Contains(browser, "needs: program") || !strings.Contains(browser, "fail-fast: false") ||
+		!strings.Contains(browser, "fromJSON(needs.program.outputs.matrix)") || strings.Contains(browser, "go build") ||
+		strings.Count(flow, "go build -ldflags") != 1 || strings.Count(flow, "npm --prefix web run build") != 1 ||
+		strings.Count(flow, "name: browser-program-${{ github.sha }}") != 3 {
+		t.Fatal("browser jobs must reuse this workflow's sole release binary")
+	}
+	for _, needle := range []string{"browser-proof-${{ matrix.batch }}", "browser-retry-", "--ci-batch", "timings.json",
+		"needs.program.outputs.seal", "pattern: browser-proof-*", "browser_batches.py merge verified-program/manifest.json browser-parts"} {
+		if !strings.Contains(flow, needle) {
+			t.Fatalf("missing browser plan check: %s", needle)
+		}
 	}
 }
 

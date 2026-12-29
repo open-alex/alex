@@ -31,7 +31,11 @@ FEATURE_FLOWS = {
     r"/(?:usechatstream|useevents)[.]ts$": {"stream", "rereads"},
     r"/(?:usagecost[.]ts|telemetry/|(?:telemetrypage|contextusagering|execsheet|modelspage)[.]tsx)": {"usage", "usage-work"},
     r"/(?:store_telemetry|usage_work|claude_usage|budget|hub/(?:rsi|budget_rsi_litestream|intake)|adapter/pi|protocol/adapter|node/(?:daemon|ask_once|outsider))(?:_test)?[.]go": {"usage", "usage-work"},
-    r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer"},
+    r"/(?:chat|lib)/composer[.]tsx|/chatpage[.]tsx": {"composer", "composer-hints"},
+    r"/(?:skin[.]css|skin[.]ts)$": {"skin"},
+    r"/(?:lib/permission[.]ts|adapter/(?:agy|permission)(?:_test)?[.]go|hub/permission(?:_test)?[.]go)$": {"permission-receipt"},
+    r"/(?:hub/(?:quota_relay|limit_wait)|node/limits)(?:_test)?[.]go": {"limits"},
+    r"/(?:hub/(?:uncommitted|uncommitted_desk|project_delivery)|node/project_job)(?:_test)?[.]go": {"uncommitted"},
     r"/shell/(?:shell|commandpalette)[.]tsx": {"palette"},
     r"/lib/appearance[.]ts": {"appearance"},
     r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
@@ -101,9 +105,9 @@ def ci_specs(base):
             selected = CI.copy()
             for file in os.fsdecode(diff.stdout).split("\0"):
                 if file.startswith("tests/ux/") and file.endswith(".spec.js"):
-                    name = changed_spec(file)
-                    if name in feature_specs:
-                        selected.add(name)
+                    # The source rules are additive. An edited spec never
+                    # needs a second entry in a hand-maintained allowlist.
+                    selected.add(changed_spec(file))
                 elif file == MANAGED:
                     selected.add("managed-preview")
                 elif file == "tests/ux/decider.js":
@@ -113,8 +117,8 @@ def ci_specs(base):
                         if re.search(pattern, file, re.I):
                             selected.update(specs)
             return selected
-    print("无法核对变更基准，增加设备、队列、画像、分工和路由检查", flush=True)
-    return CI | feature_specs
+    print("无法核对变更基准，保留核心与关联检查并纳入全部页面测试文件", flush=True)
+    return CI | feature_specs | {changed_spec(str(path.relative_to(ROOT))) for path in HERE.glob("*.spec.js")}
 
 
 def changed():
@@ -131,7 +135,7 @@ def changed():
 CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
-        "watch.js", "fast.py", "linux-retry.py", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "watch.js", "fast.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
         "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "offline-vars.txt",
     )),
 }
@@ -541,6 +545,13 @@ def run(command, log, cwd=ROOT, **env):
         return job.wait()
 
 
+def copy_browser_sources(ux):
+    ux.mkdir()
+    for source in [*HERE.glob("*.js"), *HERE.glob("package*.json"), ROOT / "docs/design/prototypes/managed.html",
+                   ROOT / "internal/decide/cases.json"]:
+        shutil.copyfile(source, ux / source.name)
+
+
 def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp:
         root = Path(temp)
@@ -552,10 +563,7 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
                 shutil.copyfile(binary, out / "alex")
                 (out / "alex").chmod(0o700)
         ux = root / "ux"
-        ux.mkdir()
-        for source in [*HERE.glob("*.js"), *HERE.glob("package*.json"), ROOT / "docs/design/prototypes/managed.html",
-                       ROOT / "internal/decide/cases.json"]:
-            shutil.copyfile(source, ux / source.name)
+        copy_browser_sources(ux)
         pw = "./node_modules/.bin/playwright"
         log = out / "browser.log"
         if run(["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"], log, ux):
@@ -611,6 +619,7 @@ def main():
     mode.add_argument("--watch", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--failed-from", type=Path, metavar="DIR", help="本机定向复验上一轮未通过的页面用例和 Go 顶层测试")
     mode.add_argument("--ci-binary", type=Path, help="run the mandatory CI browser set on this candidate")
+    parser.add_argument("--ci-batch", type=int, help="run a sealed browser batch from this workflow")
     parser.add_argument("--ci-base", help="compare CI changes to this commit, retaining every critical browser check")
     parser.add_argument("--retry-files", action="store_true", help="按完整文件复验失败的页面场景")
     parser.add_argument("--reuse-from", type=Path, help="先核验本工作树上次保留的相同提交构建，不匹配时自动重建")
@@ -624,6 +633,9 @@ def main():
     expected, required_ids, exact = set(), {}, False
     if args.reuse_from and args.ci_binary:
         parser.error("GitHub 浏览器检查必须使用本轮指定程序")
+    batch = None
+    if args.ci_batch is not None and (not args.ci_binary or args.ci_base is not None):
+        parser.error("--ci-batch requires --ci-binary and a sealed plan, without --ci-base")
     if args.ci_base is not None and not args.ci_binary:
         parser.error("--ci-base requires --ci-binary")
     if args.retry_files and not source:
@@ -634,6 +646,14 @@ def main():
             exact = exact and not args.retry_files
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as err:
             parser.error(f"无法安全复验 {source}: {err}")
+    elif args.ci_batch is not None:
+        from browser_batches import checked_batch
+        try:
+            batch = checked_batch(args.ci_binary, args.ci_batch, os.environ["BROWSER_SEAL"])
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
+            parser.error(f"UX_MISSING 浏览器批次无法核对：{err}")
+        files, packages = {name.removesuffix(".spec.js") for name in batch["specs"]}, {}
+        required_ids = batch["id_files"]
     elif args.ci_binary:
         files, packages = ci_specs(args.ci_base), {}
     elif not args.watch and (explicit := os.environ.get("UX_SPECS")):
@@ -668,6 +688,8 @@ def main():
     selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
     if check_ci:
         selection["ci_check"] = True
+    if batch is not None:
+        selection.update(batch, scope="selected")
     binary = args.ci_binary.resolve() if args.ci_binary else None
     if source:
         print("仅在本机复验失败的浏览器与 Go 测试，不替代双机、Linux、lint 和 eval", flush=True)

@@ -1,9 +1,12 @@
 import { test as fixture, expect, capture } from "./fixture.js";
+import { seedGo } from "./go-seed.js";
 import { small } from "./small.js";
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
+
+const linux = process.platform === "linux";
 
 // A real device with a real checkout and the owner's own check. Only claude is a
 // stand-in: it writes the files that the test put down for the next turn.
@@ -25,10 +28,31 @@ const test = fixture.extend({
     git("init", "-q", "-b", "main");
     await writeFile(join(path, "price.txt"), "0\n");
     await writeFile(join(path, "check.sh"), 'p=$(cat price.txt)\n[ "$p" = 42 ] || { echo "价格应为 42，现在是 $p"; exit 1; }\n');
+    if (linux && verification === "command") {
+      // The device puts TMPDIR in scratch for both kinds of project checks.
+      // A shell must never start here. The built-in Go check must actually run.
+      await seedGo(scratch);
+      await writeFile(join(path, "go.mod"), "module shop\n\ngo 1.23\n");
+      await writeFile(join(path, "price_test.go"), `package shop
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPrice(t *testing.T) {
+	p, err := os.ReadFile("price.txt")
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(os.TempDir(), "checked-price"), p, 0600); err != nil { t.Fatal(err) }
+	if string(p) != "42\\n" { t.Fatalf("价格应为 42，现在是 %s", p) }
+}
+`);
+    }
     git("add", ".");
     git("commit", "-qm", "initial");
     await writeFile(join(device, "workspace-grant.json"), JSON.stringify({ work_root: work, scratch_root: scratch, checkout: path, verification, target_branch: "main" }));
-    await use({ git, path, next: (files) => writeFile(join(hubHome, "next.json"), JSON.stringify(files)) });
+    await use({ git, path, scratch, next: (files) => writeFile(join(hubHome, "next.json"), JSON.stringify(files)) });
   },
   // The device reads what it may do when it starts, so the checkout comes first.
   site: async ({ repo, site }, use) => {
@@ -57,23 +81,24 @@ const say = async (page, text) => {
 
 test.describe("从域名", () => {
   test.use({ entry: "domain" });
-  test.skip(process.platform !== "darwin", "自己填的命令只在 Mac 上跑");
 
   test("项目页填检查命令，刷新和重启后还在；写错了改对再查，没通过说出原因，通过后提交", async ({ page, repo, site }) => {
     test.setTimeout(240_000);
     const at = "/projects/" + (await project(page, repo.path)), before = repo.git("rev-parse", "HEAD");
+    const initial = linux ? 'echo started > "$TMPDIR/shell-ran" && sh check.sh' : "sh chek.sh";
+    const corrected = linux ? "go-test" : "sh check.sh";
     await expect(page.getByText("没有打开。")).toBeVisible();
-    await command(page).fill("sh chek.sh");
+    await command(page).fill(initial);
     await page.getByLabel("检查通过后").selectOption({ label: "通过后提交到 main，不推送" });
     await page.getByRole("button", { name: "保存检查" }).click();
-    const on = page.getByText("已打开：跑「sh chek.sh」，通过后提交到 main。");
+    const on = page.getByText(`已打开：跑「${initial}」，通过后提交到 main。`);
     await expect(on).toBeVisible();
     await page.reload();
     await expect(on).toBeVisible();
     await site.restart();
     await page.reload();
     await expect(on).toBeVisible();
-    await expect(command(page)).toHaveValue("sh chek.sh");
+    await expect(command(page)).toHaveValue(initial);
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await command(page).scrollIntoViewIfNeeded();
@@ -88,24 +113,41 @@ test.describe("从域名", () => {
     await dir.press("Enter");
     await repo.next({ "price.txt": "41\n" });
     await say(page, "把价格改成 42");
-    await expect(page.getByText(/检查命令没能跑起来.*chek\.sh/).first()).toBeVisible({ timeout: 60_000 });
+    if (linux) {
+      await expect(page.getByText("自己填的检查命令现在只能在 Mac 上跑，这台设备没法限制它能改哪些文件").first()).toBeVisible({ timeout: 60_000 });
+      await expect(readFile(join(repo.scratch, "shell-ran"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(repo.git("rev-parse", "HEAD")).toBe(before);
+      expect(repo.git("show", "HEAD:price.txt")).toBe("0");
+      expect(await readFile(join(repo.path, "price.txt"), "utf8")).toBe("41\n");
+      await capture(page, "command-refused");
+    } else {
+      await expect(page.getByText(/检查命令没能跑起来.*chek\.sh/).first()).toBeVisible({ timeout: 60_000 });
+    }
     const talk = page.url();
 
     await page.goto(at);
-    await command(page).fill("sh check.sh");
+    await command(page).fill(corrected);
     await page.getByRole("button", { name: "保存检查" }).click();
-    await expect(page.getByText("已打开：跑「sh check.sh」，通过后提交到 main。")).toBeVisible();
+    await expect(page.getByText(`已打开：跑「${corrected}」，通过后提交到 main。`)).toBeVisible();
     await page.goto(talk);
     await say(page, "重新检查");
-    await expect(page.getByText(/返修没有产生新改动.*价格应为 42，现在是 41/).first()).toBeVisible({ timeout: 90_000 });
+    const reason = linux ? /返修没有产生新改动[\s\S]*价格应为 42，现在是 41/ : /返修没有产生新改动.*价格应为 42，现在是 41/;
+    await expect(page.getByText(reason).first()).toBeVisible({ timeout: 90_000 });
+    if (linux) expect(await readFile(join(repo.scratch, "checked-price"), "utf8")).toBe("41\n");
     await capture(page, "failed");
     expect(repo.git("rev-parse", "HEAD")).toBe(before);
 
-    await repo.next({ "price.txt": "42\n", "check.sh": '[ "$(cat price.txt)" = 42 ]\n' });
+    await repo.next(linux ? { "price.txt": "42\n" } : { "price.txt": "42\n", "check.sh": '[ "$(cat price.txt)" = 42 ]\n' });
     await say(page, "价格还是不对，再改一次");
     await expect.poll(() => repo.git("rev-parse", "HEAD"), { timeout: 90_000 }).not.toBe(before);
     expect(repo.git("show", "HEAD:price.txt")).toBe("42");
-    await expect(page.getByText(/已提交到 .* 的 main，没有推送（check\.sh、price\.txt）。这次也改了检查要用的 check\.sh。$/).first()).toBeVisible({ timeout: 30_000 });
+    if (linux) {
+      expect(await readFile(join(repo.scratch, "checked-price"), "utf8")).toBe("42\n");
+      expect(repo.git("show", "--format=", "--name-only", "HEAD")).toBe("price.txt");
+      await expect(page.getByText(/已提交到 .* 的 main，没有推送（price\.txt）。$/).first()).toBeVisible({ timeout: 30_000 });
+    } else {
+      await expect(page.getByText(/已提交到 .* 的 main，没有推送（check\.sh、price\.txt）。这次也改了检查要用的 check\.sh。$/).first()).toBeVisible({ timeout: 30_000 });
+    }
     await capture(page, "committed");
 
     await page.goto(at);
