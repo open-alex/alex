@@ -9,6 +9,7 @@ import { ChevronRight, Search } from "lucide-react";
 import { WaitContext } from "@/components/WaitContext";
 import {
   useWorkStatus,
+  waitLine,
   waitTime,
   missionDisplay,
   isWakePrompt,
@@ -95,7 +96,7 @@ export function MissionsPage() {
       ...display,
       summary:
         display.wait?.state === "waiting"
-          ? display.wait.target
+          ? waitLine(display.wait)
           : r?.detail || originalInstruction(m.Ledger?.objective || ""),
     };
   });

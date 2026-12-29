@@ -82,8 +82,32 @@ func TestLegacyWaitDisplaysItsSubjectAndActualOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := h.progress(ctx)
-	if err != nil || len(p.Waiting) != 1 || !strings.Contains(p.Waiting[0].Detail, "修复登录过期提示") || !strings.Contains(p.Waiting[0].Detail, "origin/main") || strings.Contains(p.Waiting[0].Detail, "refs/") {
+	if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != "改好了，等着合入" || !strings.Contains(p.Conditions[0].Target, "修复登录过期提示") || strings.Contains(p.Conditions[0].Target, "refs/") {
 		t.Fatalf("%+v %v", p.Waiting, err)
+	}
+}
+
+// Of a commit on its way into the branch that goes live he reads that, and neither
+// the branch nor what the last look at it found.
+func TestWaitForReleaseSaysSo(t *testing.T) {
+	for ref, want := range map[string]string{
+		"refs/remotes/origin/release/preview": "改好了，排队上线",
+		"refs/heads/production":               "改好了，排队上线",
+		"refs/remotes/origin/main":            "改好了，等着合入",
+		"refs/heads/fix/release-notes":        "改好了，等着合入",
+	} {
+		h, _, mid, now := controlPair(t)
+		tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: "核对线上版本", LastError: "本地尚未看到指定提交", Enabled: true, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"` + ref + `"}`, NextRunAt: now.Add(time.Minute)}
+		if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &tr}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := h.progress(t.Context())
+		if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != want || p.Conditions[0].Plain != want || (p.Conditions[0].Short == "排队上线") != strings.HasSuffix(want, "排队上线") {
+			t.Errorf("%s: %+v %v", ref, p.Waiting, err)
+		}
+		if text := p.summaryText(nil); !strings.Contains(text, want) || strings.Contains(text, "目标代码变更") || strings.Contains(text, "本地尚未") {
+			t.Errorf("%s: %s", ref, text)
+		}
 	}
 }
 

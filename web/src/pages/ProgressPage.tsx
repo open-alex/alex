@@ -3,7 +3,6 @@ import { WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
-import { WaitContext } from "@/components/WaitContext";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
@@ -12,21 +11,21 @@ import {
   useWorkStatus as useProgress,
   useWorkTitle,
   waitTime,
-  workCode,
+  workGroups,
+  type WorkRow,
 } from "@/lib/workStatus";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
-  Clock3,
   CircleDot,
   MessageSquareText,
   MoveUpRight,
   PauseCircle,
   RefreshCw,
 } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearch } from "wouter";
-import { api, type ProgressItem } from "@/api/client";
+import { api } from "@/api/client";
 import { Checkbox } from "@/components/affect/checkbox-clean";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -40,122 +39,50 @@ import {
   useRefreshWork,
 } from "@/components/MissionActions";
 
-const lanes = [
-  {
-    id: "doing",
-    name: t`正在做`,
-    icon: CircleDot,
-    color: "var(--working-fg)",
-    empty: t`当前没有正在执行的任务`,
-  },
-  {
-    id: "owner",
-    name: t`等你`,
-    icon: MessageSquareText,
-    color: "var(--attention-fg)",
-    empty: t`没有需要你决定的事`,
-  },
-  {
-    id: "waiting",
-    name: t`等条件`,
-    icon: Clock3,
-    color: "var(--ink-2)",
-    empty: t`没有登记中的等待`,
-  },
-  {
-    id: "done",
-    name: t`刚完成`,
-    icon: CheckCircle2,
-    color: "var(--success-fg)",
-    empty: t`最近 24 小时还没有事情完成`,
-  },
-] as const;
 const SHORT = 5;
 
 export function ProgressPage() {
   const query = useProgress();
-  const data = query.data;
+  const data = query.data, now = query.dataUpdatedAt;
   const titleOf = useWorkTitle();
   const [opened, setOpened] = useState<string[]>([]);
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
-  const inLane = (id: (typeof lanes)[number]["id"]) => {
-    const all = (data?.[id] ?? []).map((item) => ({ ...item, title: titleOf(item) }));
-    return param === id || opened.includes(id) ? all : all.slice(0, SHORT);
-  };
-  const owner = useOwnerRows(inLane("owner"), query.dataUpdatedAt);
+  const groups = data && workGroups(data, now, titleOf);
+  /** 每组先列几条，点了再全列。从别处点进来看哪一组的，那一组直接全列。 */
+  const some = <T,>(rows: T[], key: string, ...from: string[]) => (from.includes(param ?? "") || opened.includes(key) ? rows : rows.slice(0, SHORT));
+  const rest = (key: string, shown: number, all: number) => shown < all && (
+    <button type="button" className={linkClass + " mt-2 px-1"} onClick={() => setOpened([...opened, key])}>{t`查看全部 · ${all}`}</button>
+  );
+  const asked = groups?.owner.filter((row) => row.lane === "owner").map((row) => row.item) ?? [];
+  const broken = groups?.owner.filter((row) => row.lane === "interrupted") ?? [];
+  const mine = some(asked, "owner", "owner");
+  const owner = useOwnerRows(mine, now);
   const { rows } = owner;
   useLayoutEffect(() => {
     target.current?.scrollIntoView({ block: "start" });
   }, [param, loaded]);
-  /** 收着的那几组：点开看有哪些。 */
-  const group = (key: "outcome_unknown" | "replied" | "idle", name: string, items?: ProgressItem[]) => data && !!items?.length && (
-    <details
-      key={key}
-      ref={
-        param === key
-          ? (el) => {
-              target.current = el;
-            }
-          : undefined
-      }
-      data-progress-state={key}
-      open={key === "outcome_unknown" || param === key}
-      className="ws-foot"
-    >
-      <summary className="cursor-pointer text-[13px] font-medium">
-        {name} · {items.length}
-      </summary>
-      <div className="mt-2 grid min-w-0 gap-2">
-        {items.map((item) => {
-          const wait = item.wait_id
-            ? data.conditions?.find((w) => w.id === item.wait_id)
-            : undefined;
-          return (
-            <article
-              key={item.mission_id || item.thread_id}
-              className="min-w-0 space-y-2 rounded-lg border border-[var(--hairline)] p-3 text-[13px] [overflow-wrap:anywhere]"
-            >
-              <div className="flex flex-wrap justify-between gap-2">
-                <b>
-                  {item.mission_id && (
-                    <code className="ws-code mr-2">
-                      {workCode(item.mission_id)}
-                    </code>
-                  )}
-                  {titleOf(item)}
-                </b>
-                <time className={small}>{waitTime(item.since)}</time>
-              </div>
-              {wait && <WaitContext compact wait={wait} />}
-              <p className={small}>
-                {key === "replied" && wait?.state === "met"
-                  ? t`已收到回复，未核实独立交付。`
-                  : item.detail}
-              </p>
-              <div className="flex gap-4">
-                {item.mission_id && (
-                  <Link
-                    className={linkClass}
-                    href={"/missions/" + item.mission_id}
-                  >
-                    {key === "replied" ? t`查看结果` : t`事项详情`}
-                  </Link>
-                )}
-                {item.thread_id && (
-                  <Link
-                    className={linkClass}
-                    href={"/c/" + item.thread_id}
-                  >{t`打开对话`}</Link>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </details>
+  /** 从别处点进来要看的是这里。 */
+  const at = (...keys: string[]) => (keys.includes(param ?? "") ? (el: HTMLElement | null) => { target.current = el; } : undefined);
+  const card = (row: WorkRow): ReactNode => (
+    <ProgressCard
+      key={[row.lane, row.item.limit || row.item.mission_id || row.item.thread_id || row.item.title].join(" ")}
+      item={row.item}
+      condition={data!.conditions?.find((w) => w.id === row.item.wait_id)}
+      lane={row.lane}
+      canAnswer={data!.can_answer}
+      now={now}
+      ask={owner.ask}
+      onReceipt={owner.setReceipt}
+      same={row.same.map(card)}
+      project={row.project}
+    />
   );
+  const of = (list: WorkRow[], ...lanes: WorkRow["lane"][]) => list.filter((row) => lanes.includes(row.lane));
+  const doing = some(groups?.doing ?? [], "doing", "doing", "waiting"), done = some(groups?.done ?? [], "done", "done", "replied");
+  const waits = of(doing, "waiting"), other = groups?.other ?? [];
+  const later = other.some((row) => row.lane === "replied");
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -178,82 +105,44 @@ export function ProgressPage() {
             <div role="alert">{t`进度读取失败。`}<Button onClick={() => void query.refetch()}>{t`重试`}</Button>
             </div>
           )}
-          {data && (
+          {data && groups && (
             <>
               <OwnerAsk owner={owner} data={data} />
               <div className="min-w-0" data-progress-board>
-                {!rows.length && !data.interrupted?.length && !lanes.some((l) => data[l.id].length > 0) && (
-                  <p className="my-6 text-sm text-[var(--ink-2)]">{t`暂时没有进行中或需要处理的任务。`}</p>
+                <section aria-label={t`等你`} data-progress-group="owner" className="ws-lane min-w-0" ref={at("owner")}>
+                  <div data-progress-lane="owner">
+                    {rows.length > 0 || broken.length > 0
+                      ? <GroupHead name={t`等你`} icon={MessageSquareText} color="var(--attention-fg)" count={forOwner(data).length} />
+                      : <p data-owner-none className="ws-none"><CheckCircle2 size={15} />{groups.doing.length ? t`没有等你的事` : t`没有等你的事，也没有在做的`}</p>}
+                    <OwnerList owner={owner} data={data} now={now} />
+                    {rest("owner", mine.length, asked.length)}
+                  </div>
+                  <OwnerReceipt owner={owner} className="px-1 pt-1" />
+                  {broken.length > 0 && <div data-progress-state="outcome_unknown" ref={at("outcome_unknown")}>{broken.map(card)}</div>}
+                </section>
+                {doing.length > 0 && (
+                  <section aria-label={t`进行中`} data-progress-group="doing" className="ws-lane min-w-0" ref={at("doing", "waiting")}>
+                    <GroupHead name={t`进行中`} icon={CircleDot} color="var(--working-fg)" count={groups.doing.length} />
+                    <div data-progress-lane="doing">{of(doing, "doing").map(card)}</div>
+                    {waits.length > 0 && <div data-progress-lane="waiting">{waits.map(card)}</div>}
+                    {rest("doing", doing.length, groups.doing.length)}
+                  </section>
                 )}
-                {[lanes[1], lanes[0], lanes[2], lanes[3]].map(
-                  ({ id, name, icon: Icon, color, empty }) => {
-                    const items = inLane(id);
-                    return (
-                    <Fragment key={id}>
-                    <section
-                      aria-label={name}
-                      data-progress-lane={id}
-                      className="ws-lane min-w-0"
-                      hidden={!(id === "owner" ? rows : data[id]).length && param !== id}
-                      ref={
-                        param === id
-                          ? (el) => {
-                              target.current = el;
-                            }
-                          : undefined
-                      }
-                    >
-                      <h2 className="mb-2 flex items-center gap-2 px-1 py-1 text-[13px] font-semibold">
-                        <Icon size={15} style={{ color }} />
-                        {name}
-                        {id === "doing" &&
-                          data.doing.some((t) => t.mission_id) && (
-                            <Link
-                              href="/missions?status=active"
-                              className={linkClass + " ml-auto"}
-                            >{t`在列表中查看`}</Link>
-                          )}
-                        <span className="font-normal tabular-nums text-[var(--ink-3)]">
-                          {/* 断在半路的也要他看，紧跟在下面单列一组，数算在这里。 */}
-                          {id === "owner" ? forOwner(data).length : data[id].length}
-                        </span>
-                      </h2>
-                      {!(id === "owner" ? rows.length || data.interrupted?.length : data[id].length) && (
-                        <p className="px-1 py-5 text-center text-[12.5px] text-[var(--ink-3)]">
-                          {empty}
-                        </p>
-                      )}
-                      <div className="min-w-0">
-                        {id === "owner" ? (
-                          <OwnerList owner={owner} data={data} now={query.dataUpdatedAt} />
-                        ) : (
-                          items.map((item) => (
-                            <ProgressCard
-                              key={item.limit || (item.mission_id ?? item.thread_id)}
-                              item={item}
-                              condition={data.conditions?.find((w) => w.id === item.wait_id)}
-                              lane={id}
-                              canAnswer={data.can_answer}
-                              now={query.dataUpdatedAt}
-                              ask={owner.ask}
-                              onReceipt={owner.setReceipt}
-                            />
-                          ))
-                        )}
-                      </div>
-                      {items.length < data[id].length && (
-                        <button type="button" className={linkClass + " mt-2 px-1"} onClick={() => setOpened([...opened, id])}>{t`查看全部 · ${data[id].length}`}</button>
-                      )}
-                    </section>
-                    {id === "owner" && <OwnerReceipt owner={owner} className={"mb-[22px] px-1" + (rows.length ? " -mt-[14px]" : "")} />}
-                    {id === "owner" && group("outcome_unknown", t`已中断 · 结果待核对`, data.interrupted)}
-                    </Fragment>
-                    );
-                  },
+                {done.length > 0 && (
+                  <section aria-label={t`刚完成`} data-progress-group="done" className="ws-lane min-w-0" ref={at("done", ...(later ? [] : ["replied"]))}>
+                    <GroupHead name={t`刚完成`} icon={CheckCircle2} color="var(--success-fg)" count={groups.done.length} />
+                    <div data-progress-lane="done">{done.map(card)}</div>
+                    {rest("done", done.length, groups.done.length)}
+                  </section>
                 )}
               </div>
-              {group("replied", t`有结果，可以看了`, data.replied)}
-              {group("idle", t`待开始`, data.idle)}
+              {other.length > 0 && (
+                <details data-progress-group="other" className="ws-foot ws-lane" open={param === "idle" || (later && param === "replied")} ref={at("idle", ...(later ? ["replied"] : []))}>
+                  <summary>{t`其他`} · {other.length}</summary>
+                  <div data-progress-state="idle">{of(other, "idle").map(card)}</div>
+                  <div data-progress-state="replied">{of(other, "replied").map(card)}</div>
+                </details>
+              )}
             </>
           )}
         </div>
@@ -261,6 +150,14 @@ export function ProgressPage() {
     </div>
   );
 }
+
+const GroupHead = ({ name, icon: Icon, color, count }: { name: string; icon: typeof CircleDot; color: string; count: number }) => (
+  <h2 className="mb-2 flex items-center gap-2 px-1 py-1 text-[13px] font-semibold">
+    <Icon size={15} style={{ color }} />
+    {name}
+    <span className="font-normal tabular-nums text-[var(--ink-3)]">{count}</span>
+  </h2>
+);
 
 function branchRef(value: string) {
   const branch = value.trim();

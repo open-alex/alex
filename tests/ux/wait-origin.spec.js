@@ -50,8 +50,10 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(receipt.locator("[data-wait-original]")).toContainText(original);
     await page.getByRole("link", { name: "查看进度", exact: true }).click();
     const row = page.locator("[data-progress-lane=waiting] article").filter({ hasText: action });
-    await expect(row.locator("[data-wait-original]")).toBeVisible();
-    await expect(row.locator("[data-wait-original]")).toContainText(original);
+    await expect(row.getByText(action).first(), "登记的动作收在详情里").toBeHidden();
+    await row.getByRole("button", { name: "详情", exact: true }).click();
+    await expect(row).toContainText(original);
+    await expect(row.getByText(action).first()).toBeVisible();
     await expect(row).toContainText("在等《依赖升级》那条做完");
     await expect(row).toContainText(action);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

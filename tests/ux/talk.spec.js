@@ -234,6 +234,49 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       device.leave();
     });
 
+    test("最上面先写这条对话的标题，放得下就写全，放不下的悬停看得到；关联的事项同名就只留图标", async ({ page, request, site }) => {
+      const device = await laptop(request, site);
+      const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });
+      (await device.turn()).ends("手册分三章。");
+      const title = "提交之后等检查跑完接着做，把手册补齐";
+      const named = async (to) => expect((await request.patch("/api/v1/threads/" + thread_id, { headers, data: { title: to } })).ok()).toBeTruthy();
+      await named(title);
+      await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id, { headers })).json()).thread.Status).toBe("completed");
+      await post(request, "missions", { title, goal: title, thread_id });
+      await page.goto("/c/" + thread_id);
+      const phone = width === 390;
+      const name = page.locator(phone ? ".hm-mtop .mob-title-copy > b" : ".hm-bar > .hm-name");
+      const cut = () => name.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+      await expect(name).toHaveText(title);
+      expect(await cut(), "写全了").toBe(false);
+      if (!phone) {
+        const matter = page.getByRole("link", { name: "查看关联事项" });
+        await expect(matter).toHaveAttribute("title", title);
+        await expect(matter, "同名的不再写一遍").toHaveText("");
+        const x = async (el) => (await el.boundingBox()).x;
+        expect(await x(name)).toBeLessThan(await x(page.locator(".hm-on")));
+        expect(await x(page.locator(".hm-on"))).toBeLessThan(await x(matter));
+      }
+      for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.reload();
+        await expect(name).toHaveText(title);
+        await capture(page, "title-" + colorScheme);
+      }
+      const long = title + "，" + "再把每一节的负责人和交接时间都核对一遍，".repeat(8);
+      await named(long);
+      await page.reload();
+      await expect(name).toContainText(title);
+      expect(await cut()).toBe(true);
+      if (!phone) {
+        await expect(name).toHaveAttribute("title", (await name.textContent()));
+        await expect(page.getByRole("link", { name: "查看关联事项" }), "名字不同就写出来").toContainText("提交之后");
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      await capture(page, "title-long");
+      device.leave();
+    });
+
     test("要找的那句已经没有了，写明没有找到，还能回到最新", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });

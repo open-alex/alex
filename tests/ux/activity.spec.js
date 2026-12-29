@@ -57,8 +57,8 @@ for (const width of [1440, 390])
       await page.goto("/c/" + completed.thread_id);
       await openTree(page);
       await arrange(page, "按状态");
-      const waits = inGroup(page, "s:run").getByRole("treeitem", { name: /核对手机分页.*在等.*修复移动端目录选择/ });
-      await expect(waits.locator("[data-thread-state]")).toContainText("修复移动端目录选择");
+      const waits = inGroup(page, "s:run").getByRole("treeitem", { name: /核对手机分页/ });
+      await expect(waits.locator("[data-thread-state]")).toHaveText("等条件");
       await expect(waits).toHaveAttribute("title", /修复移动端目录选择/);
       await expect(inGroup(page, "s:run")).toContainText("正在核对");
       await expect(inGroup(page, "s:wait")).toContainText("需要授权");
@@ -77,8 +77,7 @@ for (const width of [1440, 390])
       // 首页只列等他的和在做的。等条件的在「进度概览」，那一栏写着在等哪件。
       await page.goto("/progress");
       const row = page.locator("[data-progress-lane=waiting]");
-      await expect(row).toContainText("等条件");
-      await expect(row).toContainText("修复移动端目录选择");
+      await expect(row).toContainText("在等你确认《修复移动端目录选择》做完");
       await page.goto("/automations");
       const list = page.locator("[data-mission-waits]");
       await expect(list).toContainText("修复移动端目录选择");
@@ -93,7 +92,7 @@ for (const width of [1440, 390])
       const entry = page
         .locator("[data-progress-lane=waiting] article")
         .first();
-      await expect(entry).toContainText("修复移动端目录选择");
+      await entry.getByRole("button", { name: "详情", exact: true }).click();
       await entry.getByRole("link", { name: /修复移动端目录选择/ }).click();
       await expect(page).toHaveURL("/missions/" + dep);
     },

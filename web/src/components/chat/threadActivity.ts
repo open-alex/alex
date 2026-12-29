@@ -1,13 +1,15 @@
 import { t } from "@lingui/core/macro";
 import type { ProgressSnapshot, ThreadInfo } from "@/api/client";
 import { stripTitleMarkdown } from "./chatUtils";
-import { isWakePrompt, waitTime } from "@/lib/workStatus";
+import { isWakePrompt, waitLine, waitTime } from "@/lib/workStatus";
 
 type State = "doing" | "owner" | "waiting" | "interrupted" | "ended";
 export type Activity = {
   state: State;
   title: string;
   note: string;
+  /** 等条件的，只用一两个词写它在等什么 */
+  brief?: string;
   search: string;
   verified?: boolean;
   /** The matter was marked complete, not merely answered this turn. */
@@ -63,12 +65,12 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot, home = fals
       ["starting", "queued", "running", "waiting_approval"].includes(th.Status) &&
       Date.parse(done.since) > Date.parse(th.UpdatedAt))
     return status("ended", done.detail || t`已回复`);
-  if (waiting && !doing && wait?.state === "waiting") return status("waiting", t`在等${wait.target}`);
+  if (waiting && !doing && wait?.state === "waiting") return { ...status("waiting", waitLine(wait)), brief: wait.short };
   if (th.Status === "starting") return status("doing", t`正在启动`);
   if (th.Status === "queued") return { ...status("doing", t`排队中`), held: "queued" };
   if (th.Status === "running") return status("doing", t`执行中`);
   if (doing) return status("doing", doing.detail);
-  if (waiting) return status("waiting", waiting.detail);
+  if (waiting) return { ...status("waiting", waiting.detail), brief: waiting.limit && t`等额度` };
   // 答完一句也算进度里的「刚完成」，但没有人说过它做完了。
   if (done && done.phase !== "replied")
     return { ...status("ended", done.detail || t`已标记完成`), verified: done.verified, complete: done.phase === "done" };

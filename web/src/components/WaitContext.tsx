@@ -43,11 +43,14 @@ export function WaitContext({
   wait: w,
   compact = false,
   links = false,
+  full = false,
   originalShown = false,
 }: {
   wait: WaitInfo;
   compact?: boolean;
   links?: boolean;
+  /** 摊开的详情里，提交和分支也写上 */
+  full?: boolean;
   originalShown?: boolean;
 }) {
   const active = w.state === "waiting",
@@ -93,7 +96,7 @@ export function WaitContext({
       )}
       {!originalShown && <Original wait={w} collapsed={compact && !!w.origin?.receipt_id} />}
       <div>
-        {active && work ? <Trans>在等{target}</Trans> : <>{active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}</>}
+        {active && w.plain ? w.plain : active && work ? <Trans>在等{target}</Trans> : <>{active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}</>}
       </div>
       {w.action && (
         <div className="text-[var(--ink-2)]">
@@ -109,7 +112,7 @@ export function WaitContext({
       {active && w.origin && !compact && (
         <Link className={linkClass} href="/progress?show=waiting">{t`不符合原意？去事项页取消等待`}</Link>
       )}
-      {active && w.note && (
+      {active && w.note && (!w.plain || full) && (
         <div className="text-[var(--ink-2)]">{w.early ? w.note : t`上次检查　${w.note}`}</div>
       )}
       {active && w.way && <div className="text-[var(--ink-2)]">{w.way}</div>}
@@ -132,7 +135,7 @@ export function WaitContext({
           )}
         </div>
       )}
-      {w.commit && !compact && (
+      {w.commit && (!compact || full) && (
         <details>
           <summary className="cursor-pointer text-[12px] text-[var(--ink-3)]">{t`技术信息`}</summary>
           <code>{t`提交 ${w.commit} ·`}{" "}{w.branch}

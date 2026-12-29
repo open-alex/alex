@@ -16,7 +16,7 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, forOwner, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { brokeOff, forOwner, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
 
 const SHORT = 5;
 const TOLD_MS = 8000;
@@ -78,7 +78,7 @@ export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) 
   const { info, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
-    <TaskPane view={work.view} data={data} pick={work.pick} topic={work.topic} onFollow={onFollow} />
+    <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
   </div>;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   // 事项里没做完的，用「直接干预」接着说。
@@ -104,9 +104,11 @@ export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) 
         <Receipt of={runs} />
       </Card>
       {idle.length > 0 && (
-        <Card name={t`待开始`} bar="idle" dot="" count={idle.length} all="idle" data-idle-card>
+        <details className="ax-task-other" data-idle-card>
+          <summary className="ax-task-label"><Icon name="chev" className="xs" />{t`待开始`}<span className="num">{idle.length}</span></summary>
           {parked.map((item) => <ParkedRow key={runKey(item)} item={item} />)}
-        </Card>
+          {idle.length > SHORT && <Link href="/progress?show=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
+        </details>
       )}
     </div>
   );
@@ -230,7 +232,7 @@ function RunRow({ own }: { own: RowProps<ProgressItem> }) {
     <article data-progress-card {...rowProps(own)} className="hm-sr">
       <Link href={pathOf(item)} className="hm-sw-main" title={t`打开《${item.title}》`}>
         <span className="companion-orow-ic" data-tone={idle ? undefined : "working"}>{idle ? <Icon name="hourglass" /> : <Spin />}</span>
-        <span className="companion-orow-copy"><span className="companion-orow-title ell">{item.title}</span><span className="companion-orow-sub ell" data-pace>{said ?? (item.step || item.detail)}</span></span>
+        <span className="companion-orow-copy"><span className="companion-orow-title ell">{item.title}</span><span className="companion-orow-sub ell" data-pace>{said ?? stateLine(item)}</span></span>
         {!idle && <Clock since={item.since} className="companion-orow-meta num" />}
       </Link>
       {item.thread_id && (

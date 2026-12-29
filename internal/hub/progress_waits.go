@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +28,8 @@ type WaitInfo struct {
 	Title     string           `json:"title"`
 	Project   string           `json:"project,omitempty"`
 	Target    string           `json:"target"`
+	Plain     string           `json:"plain,omitempty"` // how that stands, where the target is only good for a program
+	Short     string           `json:"short,omitempty"` // the same in a word, for a narrow column
 	Action    string           `json:"action"`
 	Commit    string           `json:"commit,omitempty"`
 	Branch    string           `json:"branch,omitempty"`
@@ -78,6 +80,22 @@ func branchLabel(ref string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/")
 }
 
+// releases tells whether what gets into this branch goes live. Branches are named for
+// it: release/preview, production.
+func releases(ref string) bool {
+	return slices.ContainsFunc(strings.Split(branchLabel(ref), "/"), func(part string) bool {
+		return slices.Contains([]string{"release", "releases", "production", "prod"}, part)
+	})
+}
+
+// onItsWay is what the owner reads of a commit that is not in its branch yet.
+func onItsWay(ref string) (plain, short string) {
+	if releases(ref) {
+		return say.T("改好了，排队上线"), say.T("排队上线")
+	}
+	return say.T("改好了，等着合入"), say.T("等合入")
+}
+
 // waitAction says what a wait belongs to and what happens once it is met. A
 // commit's ID is an address, not a name.
 func waitAction(m domain.Mission, tr domain.Trigger, q waitRequest) (title, action string) {
@@ -96,20 +114,22 @@ func waitAction(m domain.Mission, tr domain.Trigger, q waitRequest) (title, acti
 	return plainLabel(title, 90), plainLabel(action, 130)
 }
 
-func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls map[domain.MissionID]store.MissionControl) ([]WaitInfo, error) {
-	triggers, e := h.store.ListTriggers(ctx)
-	if e != nil {
-		return nil, e
-	}
-	projects, e := h.store.ListProjects(ctx)
-	if e != nil {
-		return nil, e
-	}
+// projectNames says which project each mission belongs to.
+func projectNames(ctx context.Context, h *Hub) (map[domain.MissionID]string, error) {
+	projects, err := h.store.ListProjects(ctx)
 	names := map[domain.MissionID]string{}
 	for _, p := range projects {
 		for _, id := range p.MissionIDs {
 			names[id] = p.Name
 		}
+	}
+	return names, err
+}
+
+func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls map[domain.MissionID]store.MissionControl, names map[domain.MissionID]string) ([]WaitInfo, error) {
+	triggers, e := h.store.ListTriggers(ctx)
+	if e != nil {
+		return nil, e
 	}
 	all := map[domain.MissionID]domain.Mission{}
 	for _, m := range missions {
@@ -168,6 +188,9 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 			x.State = "inactive"
 		}
 		h.describeWait(ctx, &x, q, tr.Prompt, find)
+		if x.State == "waiting" && q.Kind == "git" {
+			x.Plain, x.Short = onItsWay(q.Branch)
+		}
 		out = append(out, x)
 	}
 	return out, nil
@@ -265,7 +288,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 			x.Title = shorten(x.Action, 40) + " · " + plainLabel(subject, 48)
 		}
 		if x.Title == "" || strings.Contains(x.Title, q.Commit) && q.Commit != "" {
-			x.Title = say.T("等待代码进入 %s", x.Branch)
+			x.Title, _ = onItsWay(q.Branch)
 		}
 		x.Target = say.T("「%s」进入 %s", plainLabel(subject, 95), x.Branch)
 	case "check":

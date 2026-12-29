@@ -144,12 +144,12 @@ for (const width of [1440, 390])
       await expect(page.getByText("ack: 推送发布分支")).toBeVisible();
     });
 
-    test(width + "px 正在做的写做了多久、到哪一步，首页和进度页一样（约定的数据）", async ({ page, request }) => {
+    test(width + "px 正在做的写做了多久、它最近说的一句，首页和进度页一样（约定的数据）", async ({ page, request }) => {
       const busy = await send(request, "跑一遍全部测试 [FAKE:SLOW]");
       const waits = await send(request, "生成月报 [FAKE:SLOW]");
       await given(page, () => ({
         doing: [
-          { thread_id: busy, title: "跑一遍全部测试", phase: "running", detail: "正在执行", since: ago(12.5), step: "运行 go test ./...", unassigned: true },
+          { thread_id: busy, title: "跑一遍全部测试", phase: "running", detail: "正在执行", since: ago(12.5), step: "单元测试过了，接着跑页面用例", unassigned: true },
           { thread_id: waits, title: "生成月报", phase: "queued", detail: "排队中，第 1 个", since: ago(90), unassigned: true },
         ],
       }));
@@ -157,17 +157,78 @@ for (const width of [1440, 390])
       await expect(count(page, "doing")).toHaveText(tally("正在做", 2));
       await openBar(page);
       const recent = (text) => page.locator("[data-doing-card] article").filter({ hasText: text });
-      await expect(recent("跑一遍全部测试")).toContainText(/运行 go test .\/\.\.\.\s*12:\d\d/);
+      await expect(recent("跑一遍全部测试")).toContainText(/单元测试过了，接着跑页面用例\s*12:\d\d/);
       await expect(recent("生成月报")).toContainText("排队中，第 1 个");
       await expect(recent("生成月报")).not.toContainText(/小时|分钟|\d:\d\d/);
       await recent("跑一遍全部测试").scrollIntoViewIfNeeded();
       await fits(page);
       await capture(page, "pace-home");
       await page.goto("/progress");
-      await expect(cards(page, "doing").first()).toContainText("正在做 · 12 分钟 · 运行 go test ./...");
+      await expect(cards(page, "doing").first()).toContainText("单元测试过了，接着跑页面用例");
+      await expect(cards(page, "doing").first().locator("[data-pace]")).toHaveText("12 分钟");
       await expect(cards(page, "doing").last().locator("[data-pace]")).toHaveCount(0);
       await expect(cards(page, "doing").last()).toContainText("排队中，第 1 个");
       await capture(page, "pace-progress");
+    });
+
+    test(width + "px 一件事两行：说不清的只写正在做，排队上线不露分支，同名并成一条，待开始的收着，其余点详情才看到（约定的数据）", async ({ page }) => {
+      const release = { id: "trg_ship", mission_id: "mis_ship", state: "waiting", kind: "git", title: "顶部标签改成浏览器那样", target: "「目标代码变更」进入 origin/release/preview", plain: "改好了，排队上线", short: "排队上线", action: "核对线上版本，工作树在 /srv/app/chrome-tabs", commit: "f7554c97", branch: "origin/release/preview", note: "本地尚未看到指定提交", count: 0 };
+      const wait = (id, title) => ({ mission_id: id, thread_id: "thr_" + id, title, project: "网站", phase: "waiting", detail: "改好了，排队上线", since: ago(20), wait_id: "trg_ship", generation: "g", next_check: ago(-1), ask_at: ago(-40) });
+      const talk = (id, title, at, more) => ({ thread_id: "thr_" + id, title, phase: "replied", detail: "已回复", since: ago(at), unassigned: true, ...more });
+      await given(page, () => ({
+        owner: [], interrupted: [], conditions: [release],
+        doing: [
+          { thread_id: "thr_a", title: "会话置顶与布局原型，桌面和手机两种宽度各做一版，再比一比哪种放得下更多的对话标题", phase: "running", detail: "正在执行", since: ago(36), unassigned: true },
+          { thread_id: "thr_b", title: "详情不要放在总台", phase: "running", detail: "正在执行", step: "卡片已经收短，正在看手机上放不放得下", since: ago(38), unassigned: true },
+        ],
+        waiting: [wait("mis_ship", "顶部标签改成浏览器那样"), wait("mis_ship2", "顶部标签改成浏览器那样"), { ...wait("mis_other", "顶部标签改成浏览器那样"), project: "手机端" }],
+        done: [talk("d1", "提交之后等检查跑完接着做", 90), talk("d2", "提交之后等检查跑完接着做", 200)],
+        replied: [
+          talk("r1", "发布说明写完了", 60, { mission_id: "mis_r1", unassigned: false, detail: "「变更」进入 origin/main · 已唤醒并收到回复，未核实独立交付。" }),
+          talk("r2", "上周的巡检记录", 5000, { mission_id: "mis_r2", unassigned: false }),
+        ],
+        idle: [{ mission_id: "mis_idle", title: "补一份巡检手册", phase: "idle", detail: "项目已创建，尚未安排工作。", since: ago(300) }],
+      }));
+      const group = (key) => page.locator(`[data-progress-group=${key}]`);
+      const plain = async (root) => expect(await root.evaluate((el) => el.innerText)).not.toMatch(/release\/preview|origin|目标代码变更|\/srv\/|MIS_|下次检查|运行 /i);
+      for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.goto("/progress");
+        await expect(page.locator("[data-owner-none]")).toHaveText("没有等你的事");
+        await expect(cards(page, "doing").first()).toContainText("正在做");
+        await expect(page.locator("[data-progress-lane=waiting] > article"), "同一个项目里同名的并成一条，别的项目的不并，写上是哪个项目的").toHaveCount(2);
+        await expect(cards(page, "waiting").last()).toContainText("手机端");
+        await expect(cards(page, "waiting").first().locator("> .ws-item-now p")).toHaveText("网站 · 改好了，排队上线");
+        await expect(cards(page, "waiting").first()).toContainText("同名 2 条");
+        await expect(page.locator("[data-progress-lane=done] > article"), "一天里回复过的也在刚完成").toHaveCount(2);
+        await expect(cards(page, "done").first()).toContainText("已回复，没有独立核对过");
+        await expect(page.getByText("补一份巡检手册")).toBeHidden();
+        await expect(page.getByText("上周的巡检记录")).toBeHidden();
+        await plain(page.locator("[data-progress-board]"));
+        for (const row of await page.locator("[data-progress-board] .ws-item:visible").all()) expect((await row.boundingBox()).height, "一件事两行").toBeLessThan(width === 390 ? 96 : 76);
+        await fits(page);
+        await capture(page, "two-lines-" + colorScheme);
+        await page.goto("/");
+        await openBar(page);
+        const panel = page.locator("[data-work-panel]");
+        await button(panel, "任务清单").click();
+        await expect(panel.locator("[data-owner-none]")).toHaveText("没有等你的事");
+        await expect(panel.locator("[data-task-group]")).toHaveCount(3);
+        await expect(panel.locator("[data-task-group=doing] > .ax-task-row")).toHaveCount(4);
+        await expect(panel.getByText("补一份巡检手册")).toBeHidden();
+        await plain(panel);
+        await capture(page, "two-lines-list-" + colorScheme);
+      }
+      await page.goto("/progress");
+      await button(cards(page, "waiting").first(), "详情").click();
+      const more = cards(page, "waiting").first().locator("[data-item-more]").first();
+      for (const text of ["下次检查", "核对线上版本", "本地尚未看到指定提交"]) await expect(more.getByText(text).first()).toBeVisible();
+      await expect(more.locator("[data-progress-card]")).toHaveCount(1);
+      await page.locator("[data-progress-group=other] > summary").click();
+      await expect(group("other").getByText("补一份巡检手册")).toBeVisible();
+      await expect(group("other").getByText("上周的巡检记录")).toBeVisible();
+      await fits(page);
+      await capture(page, "details");
     });
 
     test(width + "px 每栏先列五条，点查看全部就地展开（约定的数据）", async ({ page }) => {

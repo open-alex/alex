@@ -41,6 +41,12 @@ for (const width of [390, 1440]) {
     await button(phone ? page.locator(".hm-mtop") : pane(page), "任务清单").click();
     await expect(pane(page).locator('[data-task-view="list"]')).toBeVisible();
   }
+  /** 还没开始的平时收着。 */
+  const unfold = async (page) => {
+    const other = pane(page).locator("[data-task-group=other]");
+    await expect(other).toBeVisible();
+    if (!(await other.evaluate((el) => el.open))) await other.locator("summary").click();
+  };
   const close = async page => {
     if (phone) await button(page.getByRole("dialog", { name: "现在" }), "关闭").click();
   };
@@ -67,6 +73,7 @@ for (const width of [390, 1440]) {
     if (phone) await list(page);
     const panel = pane(page);
     const tasks = button(panel, "查看任务：复核合同");
+    await unfold(page);
     await expect(tasks).toHaveCount(1, { timeout: 3500 });
     await expect(button(panel, "当前话题")).toHaveAttribute("aria-pressed", "true");
     await expect(panel.locator('[data-task-group="owner"]')).toHaveCount(0);
@@ -102,12 +109,14 @@ for (const width of [390, 1440]) {
     await page.reload();
     await expect(page.locator("[data-only]")).toContainText("2 条对话");
     await list(page);
+    await unfold(page);
     await expect(tasks).toHaveCount(1);
     await close(page);
     await button(page.locator("[data-only]"), "看全部").click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator("[data-only]")).toHaveCount(0);
     if (phone) await list(page);
+    await unfold(page);
     await expect(tasks).toHaveCount(2);
     await expect(button(panel, "当前话题")).toHaveCount(0);
     await close(page);
