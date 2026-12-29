@@ -9,6 +9,7 @@ import { extractDeltaBlock, withDecisions } from "@/components/chat/chatUtils";
 import { Composer, type Citable } from "@/components/chat/Composer";
 import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
+import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { TalkTop } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
@@ -303,17 +304,26 @@ export function ChatPage() {
   // Derive the landing label from the verified flow and message IDs only.
   // Search, paging and missing messages keep their own navigation.
   const landing = replyID && reading && !jump?.words?.length && !jump?.older;
+  const missionID = detailQ.data?.thread.MissionID;
+  const hasWork = owner && !branch && !!missionID && (!!landing || msgs.some(m => m.SenderID === "mission"));
+  const workDetail = useQuery({
+    queryKey: ["mission", missionID], queryFn: () => api.missionDetail(missionID!), enabled: hasWork,
+  });
+  const runsByMessage = useMemo(() => taskRuns(hasWork ? workDetail.data : undefined, activeId), [hasWork, workDetail.data, activeId]);
+  const originalTask = landing ? runFor(runsByMessage, msgs.find(m => m.ID === replyID)) : undefined;
   const flowTarget = landing && detailQ.data?.flows?.find(f => f.kind === "parallel" && f.root === activeId &&
     (f.reply_id === replyID || f.source_id === replyID));
   let flowLabel: string | undefined;
   if (flowTarget) flowLabel = flowTarget.reply_id === replyID ? t`汇总回复` : t`原问题`;
+  else if (originalTask) flowLabel = originalTask.session.reply_id === replyID ? t`子任务回复` : t`子任务`;
   else if (landing && part) {
     if (part.reply_id === replyID) flowLabel = t`子任务回复`;
     else if (part.source_id === replyID) flowLabel = t`子任务`;
   }
   // Never pair a prior executor's reply with the current session's
   // terminal action, changes or usage in the header.
-  const historicalBranch = !!(part && flowLabel && branchSession?.ID !== sess?.ID);
+  const original = originalTask?.session;
+  const historicalBranch = original ? original.session_id !== sess?.ID : !!(part && flowLabel && branchSession?.ID !== sess?.ID);
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
     for (const [id, run] of Object.entries(live.liveTools)) if (!runs.get(id)?.message_id) runs.set(id, run);
@@ -384,9 +394,8 @@ export function ChatPage() {
     });
   }, [qc, noOnlineNodes]);
   const work = useWork(goOnIn, activeId);
-  const task = detailQ.data?.thread.MissionID;
-  const openTask = task && !paneOpen ? () => {
-    work.pick({ id: task, thread: activeId });
+  const openTask = missionID && !paneOpen ? () => {
+    work.pick({ id: missionID, thread: activeId });
     setPanel(true);
   } : undefined;
 
@@ -428,8 +437,8 @@ export function ChatPage() {
               thread={detailQ.data?.thread}
               topic={detailQ.data?.topic}
               noMatter={detailQ.data?.no_matter}
-              harness={historicalBranch ? branchSession?.Harness : sess?.Harness}
-              node={historicalBranch ? branchNode : sessNodeName}
+              harness={historicalBranch ? original?.harness ?? branchSession?.Harness : sess?.Harness}
+              node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}
               usage={historicalBranch ? undefined : sessionUsage}
               diff={!historicalBranch && sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
               view={mainTab === "diff" && diffTabOpen ? "diff" : "chat"}
@@ -480,6 +489,7 @@ export function ChatPage() {
                     readAt={detailQ.dataUpdatedAt}
                     reply={replyID}
                     flowLabel={flowLabel}
+                    taskRuns={runsByMessage}
                     older={jump?.older}
                     words={jump?.words ?? NO_WORDS}
                     live={live}

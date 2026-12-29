@@ -1,6 +1,7 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
+import { Subtasks } from "@/components/Subtasks";
 import { MissionReview } from "@/components/MissionReview";
 import { WorkHeader } from "./WorkHeader";
 import { instructionSummary, isRepair, workCode } from "@/lib/workStatus";
@@ -1026,12 +1027,7 @@ function Work({
               <Card>
                 <CardHeader title={t`任务`} />
                 <CardContent>
-                  {data.tasks.map((t) => (
-                    <div key={t.ID} className="mb-2">
-                      <b>{t.Title}</b> · {stateName(t.Status)}
-                      <p>{t.ReportSummary}</p>
-                    </div>
-                  ))}
+                  <Subtasks data={data} />
                 </CardContent>
               </Card>
             )}

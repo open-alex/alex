@@ -9,6 +9,7 @@ import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
+import { SessionDetails, runFor, type TaskRun } from "@/components/Subtasks";
 import { InlineFlow, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
@@ -51,6 +52,7 @@ interface Props {
   /** 从搜索或首页点过来，要找的那一句，和它里面搜的字。 */
   reply: string;
   flowLabel?: string;
+  taskRuns: Map<string, TaskRun>;
   /** 不是找到的，是往前翻到的。 */
   older?: boolean;
   words: string[];
@@ -83,7 +85,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -297,6 +299,7 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
       {msgs.map((m, i) => {
         // Whoever took a turn over was asked the same once more.
         if (m.SenderID === "handoff") return null;
+        const task = runFor(taskRuns, m);
         const before = loose.before.get(m.ID);
         const diagrams = placements.get(m.ID)?.map(flow =>
           <InlineFlow key={flow.id} flow={flow}
@@ -309,7 +312,8 @@ export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, l
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
             {m.SenderType === "assistant" && diagrams}
             <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
-              {m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
+              {task && <SessionDetails run={task} inline />}
+              {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
               {row(m, i)}
             </div>
             {m.SenderType === "user" && diagrams}

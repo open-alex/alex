@@ -3,12 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, type ProgressItem, type ProgressSnapshot, type TimelinePage } from "@/api/client";
+import { Subtasks } from "@/components/Subtasks";
 import { TaskOutcome } from "./TaskOutcome";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Icon } from "@/components/look/Icon";
 import { MissionReview } from "@/components/MissionReview";
 import { WaitContext } from "@/components/WaitContext";
-import { forOwner, missionDisplay, stateName, useWorkTitle, waitForMission, waitTime } from "@/lib/workStatus";
+import { forOwner, missionDisplay, useWorkTitle, waitForMission, waitTime } from "@/lib/workStatus";
 import "./task-pane.css";
 
 type ListView = "list" | "all";
@@ -134,7 +135,7 @@ function Task({ selected: { id, thread }, data, onFollow }: {
       {wait && <WaitContext wait={wait} compact />}
       {!!tasks?.length && <div>
         <b>{t`子任务`}</b>
-        {tasks.map(step => <p key={step.ID}>{step.Title} · {stateName(step.Status)}{step.ReportSummary && <small>{step.ReportSummary}</small>}</p>)}
+        <Subtasks data={query.data} onFollow={onFollow} />
       </div>}
       <DeliveryChecklist checks={delivery?.checklist} />
       {data.can_answer && (!!query.data.review || item?.phase === "confirm" || (!!goal?.Milestones?.length && (mission.Status === "completed" || !!latest_result))) &&
