@@ -220,14 +220,14 @@ function answersFirst(entry, width) {
     const answer = page.getByText("附录让助手去查了。");
     const stop = page.getByRole("button", { name: "停止执行", exact: true });
     await expect(answer).toBeVisible();
-    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText("正在运行 cat appendix.md"); // below the answer
+    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText(/^正在运行 cat appendix\.md/); // below the answer
     await expect(stop).toBeVisible();
     await expect(answer).toHaveCount(1);
     await capture(page, "helper-at-work");
     await page.reload(); // it is kept, not just on this page
     await expect(answer).toHaveCount(1);
     await expect(stop).toBeVisible();
-    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText("正在运行 cat appendix.md");
+    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText(/^正在运行 cat appendix\.md/);
 
     writeFileSync(join(hubHome, "limit"), "");
     const told = page.locator("[data-system-notice]", { hasText: "助手没做完：额度用完了。" });

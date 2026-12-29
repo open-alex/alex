@@ -147,11 +147,12 @@ test("飞书本人私聊查今天的安排，Codex 读取日程、提及和值�
     await expect(page.locator("[data-approval-card]")).toHaveCount(0);
     await expect(main).not.toContainText(/fake|cwd=|alex-ux-/i);
     const trace = main.locator("[data-trace-disclosure]");
-    const toggle = trace.getByRole("button", { name: /^过程 4 步/ });
+    const toggle = trace.locator("[data-f=proc]");
     await expect(toggle).toBeVisible();
     await expect(main.getByRole("button", { name: "权限：完全放开" })).toBeVisible();
     await capture(page, "feishu-today");
     await toggle.click();
+    await trace.locator("[data-trace-group=command]").click();
     const commands = trace.locator("[data-trace-cmd]");
     await expect(commands).toHaveCount(tools.length);
     for (const [i, step] of expected.entries()) {

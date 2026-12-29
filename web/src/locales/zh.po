@@ -551,7 +551,11 @@ msgstr "{at}（{zone}）"
 msgid "{authorized} 个已授权"
 msgstr "{authorized} 个已授权"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
+msgid "{bad} 次失败"
+msgstr "{bad} 次失败"
+
+#: src/components/chat/Process.tsx
 msgid "{blocked} 次被拦下"
 msgstr "{blocked} 次被拦下"
 
@@ -563,7 +567,7 @@ msgstr "{brokenCount} 个档位暂无可用候选，请检查执行器健康状�
 msgid "{by} 判断"
 msgstr "{by} 判断"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 msgid "{changed} 次你改了主意"
 msgstr "{changed} 次你改了主意"
 
@@ -600,7 +604,7 @@ msgstr "{cpu} 核 CPU"
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
 msgstr "{deadline} · 同一目录还有 {0} 件任务在等它"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 msgid "{denied} 次你没批准"
 msgstr "{denied} 次你没批准"
 
@@ -628,7 +632,6 @@ msgstr "{elsewhere} 件在「事项」里"
 msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} 次 · {threads} 条对话"
 
-#: src/components/chat/Answer.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "{failed} 次失败"
 msgstr "{failed} 次失败"
@@ -800,6 +803,10 @@ msgstr "{node} 上的 {name} 还没有登录"
 msgid "{node} 上的 {name} 额度用完了，约 {0} 恢复"
 msgstr "{node} 上的 {name} 额度用完了，约 {0} 恢复"
 
+#: src/components/chat/Process.tsx
+msgid "{nonzero} 条退出码非 0"
+msgstr "{nonzero} 条退出码非 0"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} 在线"
@@ -845,7 +852,7 @@ msgstr "{rangeLabel}累计已上报账单"
 msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} 就绪"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 msgid "{refused} 次不允许"
 msgstr "{refused} 次不允许"
 
@@ -2708,6 +2715,7 @@ msgstr "做完就自动开始"
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "做的时候用表情示意，做完发一张卡片"
 
+#: src/components/chat/Talk.tsx
 #: src/components/home/Run.tsx
 #: src/components/home/Side.tsx
 msgid "停下"
@@ -4063,6 +4071,7 @@ msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "另有 {extraCount} 台设备未在图内展开"
 
 #. placeholder {0}: formatTurnDuration(waited)
+#: src/components/chat/Process.tsx
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "另等你批准 {0}"
@@ -4518,6 +4527,10 @@ msgstr "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "命令仅可使用一次，兑换后自动失效"
 msgstr "命令仅可使用一次，兑换后自动失效"
+
+#: src/components/home/Steps.tsx
+msgid "命令已在 {took} 内运行完成"
+msgstr "命令已在 {took} 内运行完成"
 
 #. placeholder {0}: r.commands_ok
 #: src/components/Continuation.tsx
@@ -5689,6 +5702,10 @@ msgstr "已回复"
 msgid "已回复「{request}」"
 msgstr "已回复「{request}」"
 
+#: src/components/home/Steps.tsx
+msgid "已在 {took} 内运行"
+msgstr "已在 {took} 内运行"
+
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
@@ -5755,6 +5772,11 @@ msgstr "已完结"
 #: src/pages/RepositoryImport.tsx
 msgid "已导入 {0} 个项目。已关联的仓库已跳过。"
 msgstr "已导入 {0} 个项目。已关联的仓库已跳过。"
+
+#. placeholder {0}: lasted(took)
+#: src/components/chat/Process.tsx
+msgid "已工作 {0}"
+msgstr "已工作 {0}"
 
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
@@ -5935,6 +5957,10 @@ msgstr "已替代 · {0} · {1}"
 msgid "已有自建应用，填写 App ID / App Secret"
 msgstr "已有自建应用，填写 App ID / App Secret"
 
+#: src/components/chat/Process.tsx
+msgid "已查阅 {n} 项"
+msgstr "已查阅 {n} 项"
+
 #: src/components/chat/threadActivity.ts
 msgid "已标记完成"
 msgstr "已标记完成"
@@ -6070,6 +6096,10 @@ msgstr "已给出结果"
 msgid "已编辑"
 msgstr "已编辑"
 
+#: src/components/chat/Process.tsx
+msgid "已编辑 {files} 个文件"
+msgstr "已编辑 {files} 个文件"
+
 #: src/components/topics/TopicAdvice.tsx
 msgid "已自动归到《{title}》"
 msgstr "已自动归到《{title}》"
@@ -6107,6 +6137,10 @@ msgstr "已设为可对外，群里问到时 Alex 可以用它"
 msgid "已识别 Bot："
 msgstr "已识别 Bot："
 
+#: src/components/chat/Process.tsx
+msgid "已调用 {n} 次工具"
+msgstr "已调用 {n} 次工具"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "已超时"
 msgstr "已超时"
@@ -6131,6 +6165,14 @@ msgstr "已运行"
 #: src/pages/AutomationsPage.tsx
 msgid "已运行 {0} 次"
 msgstr "已运行 {0} 次"
+
+#: src/components/chat/Process.tsx
+msgid "已运行 {n} 条命令"
+msgstr "已运行 {n} 条命令"
+
+#: src/components/home/Steps.tsx
+msgid "已运行命令"
+msgstr "已运行命令"
 
 #: src/components/MissionReview.tsx
 msgid "已退回原对话，等待执行。"
@@ -6609,7 +6651,7 @@ msgstr "思考中"
 msgid "思考强度"
 msgstr "思考强度"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Steps.tsx
 msgid "思考摘要"
@@ -6694,6 +6736,10 @@ msgstr "悬停柱条查看详情"
 #: src/pages/ChatPage.tsx
 msgid "想推进什么任务？"
 msgstr "想推进什么任务？"
+
+#: src/components/home/Steps.tsx
+msgid "成功"
+msgstr "成功"
 
 #: src/shell/CommandPalette.tsx
 msgid "我"
@@ -9373,6 +9419,10 @@ msgstr "正在取更早的"
 msgid "正在启动"
 msgstr "正在启动"
 
+#: src/components/chat/Process.tsx
+msgid "正在工作"
+msgstr "正在工作"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "正在扫描…"
 msgstr "正在扫描…"
@@ -11056,7 +11106,8 @@ msgstr "等你 1 件，没做完"
 msgid "等你和正在做"
 msgstr "等你和正在做"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
+#: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/Run.tsx
 #: src/components/home/Steps.tsx
@@ -12489,7 +12540,7 @@ msgstr "过程 {0}"
 
 #. placeholder {0}: did.length
 #. placeholder {0}: row.steps
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
 msgid "过程 {0} 步"
 msgstr "过程 {0} 步"
@@ -13051,6 +13102,10 @@ msgstr "这条对话现在只读，不改文件。选一档之后才会动手。
 #: src/components/chat/Composer.tsx
 msgid "这条对话的文件放在："
 msgstr "这条对话的文件放在："
+
+#: src/components/chat/Asks.tsx
+msgid "这条对话里的提问"
+msgstr "这条对话里的提问"
 
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx

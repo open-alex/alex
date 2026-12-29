@@ -114,7 +114,7 @@ for (const width of [390, 1440]) {
         let timer;
         const sample = () => {
           const answer = document.querySelector("[data-turn-answer] h2");
-          const trace = document.querySelector("[data-complete-trace]");
+          const trace = document.querySelector("[data-trace-disclosure]");
           frames.push({ at: performance.now(), y: answer?.getBoundingClientRect().top, trace: trace?.offsetHeight,
             previews: document.querySelectorAll("[data-turn-progress]").length });
           timer = requestAnimationFrame(sample);
@@ -131,7 +131,7 @@ for (const width of [390, 1440]) {
       expect.soft(sizes.pad).toBeLessThanOrEqual(2);
       expect.soft(sizes.shape).toBe("rgba(0, 0, 0, 0)");
       const trace = page.locator("[data-trace-disclosure]").first();
-      const toggle = trace.getByRole("button", { name:/^过程 2 步/ });
+      const toggle = trace.locator("[data-f=proc]");
       await expect(toggle).toHaveAttribute("aria-expanded","false");
       expect.soft((await trace.boundingBox()).y).toBeLessThan((await body.boundingBox()).y);
       const reading = await body.evaluate(el => {
@@ -153,9 +153,9 @@ for (const width of [390, 1440]) {
       await settledPanel(trace);
       const frames = await page.evaluate(() => window.readFrames());
       await test.info().attach("finish-frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
-      expect.soft(frames.every(frame => frame.y !== undefined && frame.previews === 1), "完成前后没有空帧或双份摘要").toBe(true);
-      const positions = frames.map(frame => frame.y);
-      expect.soft(Math.max(...positions) - Math.min(...positions), "短摘要完成时正文不多出一行").toBeLessThan(8);
+      expect.soft(frames.every(frame => frame.y !== undefined && frame.previews <= 1), "完成前后没有空帧或双份说明").toBe(true);
+      const jumps = frames.slice(1).map((frame, i) => frame.y - frames[i].y);
+      expect.soft(Math.max(...jumps.map(Math.abs)), "过程慢慢收，正文不一下跳过去").toBeLessThan(60);
       await tableEdges(page,"final");
       await capture(page,"conclusion");
       await toggle.click();
