@@ -25,6 +25,8 @@ const emit = body => console.log(JSON.stringify(body));
 const result = text => emit({type:"result", result:text, usage:{input_tokens:3,output_tokens:2}});
 const finish = (id, text) => {
   if (!fs.existsSync(__filename)) return;
+  if (id === 0 && fs.existsSync(__dirname + "/fail-0"))
+    return emit({type:"result",is_error:true,api_error_status:500,terminal_reason:"api_error",result:"API Error: 500 upstream"});
   if (!fs.existsSync(__dirname + "/release-" + id)) return setTimeout(() => finish(id, text), 40);
   result(text);
 };
@@ -229,6 +231,19 @@ async function jump(page, from, path) {
   await expect(page).toHaveURL(path);
 }
 
+const files = ["签收单.md", "含税报价单.md"];
+async function inspectTool(page, i) {
+  const steps = page.locator("main [data-trace-disclosure]");
+  await expect(steps).toHaveCount(1);
+  const reveal = steps.locator("button[aria-expanded]").first();
+  if (await reveal.getAttribute("aria-expanded") === "false") await reveal.click();
+  await expect(reveal).toHaveAttribute("aria-expanded", "true");
+  const tool = steps.locator("[data-trace-status]").filter({ hasText: files[i] });
+  await expect(tool).toBeVisible();
+  await expect(steps).not.toContainText(files[1-i]);
+  return { steps, tool };
+}
+
 async function begin(page, request, hubHome, source = question) {
   expect((await request.patch("/api/v1/nodes/local", { data: { turns: 4 } })).ok()).toBeTruthy();
   expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
@@ -266,6 +281,7 @@ async function begin(page, request, hubHome, source = question) {
     expect(id).toMatch(/^thr_/);
     await expect(part(dialog, i + 1)).toContainText(plan.parts[i].title);
     await expect(part(dialog, i + 1)).toHaveAttribute("href", "/c/" + id);
+    await expect(part(inline, i + 1)).toHaveAttribute("href", "/c/" + id);
     await expect(part(dialog, i + 1)).toHaveAttribute("data-state", "running");
   }
   await expect(button(dialog, "停止分工")).toBeEnabled();
@@ -383,14 +399,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
       await expect(page.locator(`#reply-${branch.reply_id} [data-turn-answer]`)).toHaveText(answers[i]);
       await expect(page.locator("main [data-inline-flow]")).toHaveCount(0);
       await expect(page.getByText(answers[1-i], { exact: true })).toHaveCount(0);
-      const steps = page.locator("main [data-trace-disclosure]");
-      await expect(steps).toHaveCount(1);
-      const reveal = steps.locator("button[aria-expanded]").first();
-      if (await reveal.getAttribute("aria-expanded") === "false") await reveal.click();
-      await expect(reveal).toHaveAttribute("aria-expanded", "true");
-      const tool = steps.locator("[data-trace-status]").filter({ hasText: i === 0 ? "签收单.md" : "含税报价单.md" });
-      await expect(tool).toBeVisible();
-      await expect(steps).not.toContainText(i === 0 ? "含税报价单.md" : "签收单.md");
+      const { steps, tool } = await inspectTool(page, i);
       await button(origin, "子会话详情").click();
       const sessionInfo = origin.locator("[data-flow-session]");
       await expect(sessionInfo.locator("code")).toHaveText(message.SessionID);
@@ -494,11 +503,23 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
   });
 });
 
-test.describe("定向停止", () => {
-  test.use({ claude, viewport: { width: 1440, height: 900 } });
-  test("从主对话停止当前分工，回读终态后不再汇总", async ({ page, request, hubHome }) => {
-    test.setTimeout(60_000);
-    const { root, id, dialog } = await begin(page, request, hubHome);
+for (const width of [1440, 390]) test.describe("定向停止", () => {
+  const phone = width === 390;
+  test.use({ claude, viewport: { width, height: 900 }, hasTouch: phone, isMobile: phone });
+  test(phone ? "手机一支失败后停止其余分工，从原问题回看各自的工具记录" : "从主对话停止当前分工，回读终态后不再汇总", async ({ page, request, hubHome }) => {
+    test.setTimeout(phone ? 90_000 : 60_000);
+    const { root, id, dialog, ids, sourceID } = await begin(page, request, hubHome);
+    // A CLI can print its marker just before the device journals the tool.
+    // Stop only once both actual tool results reached the Hub.
+    for (const [i, thread] of ids.entries()) {
+      await expect.poll(async () => (await detail(request, thread)).tool_runs?.some(
+        step => step.status === "ok" && step.target?.includes(files[i]))).toBe(true);
+    }
+    if (phone) {
+      await writeFile(join(hubHome, "fail-0"), "");
+      await expect(part(dialog, 1)).toHaveAttribute("data-state", "failed", { timeout: 20_000 });
+      await expect(part(dialog, 2)).toHaveAttribute("data-state", "running");
+    }
     const sent = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/threads/" + root + "/interrupt");
     await button(dialog, "停止分工").click();
     const response = await sent;
@@ -512,7 +533,65 @@ test.describe("定向停止", () => {
     await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "stopped");
     await checkLayout(dialog);
     await capture(page, "stopped");
-    expect((await detail(request, root)).flows[0].reply_id).toBeFalsy();
+    const stopped = (await detail(request, root)).flows[0];
+    expect(stopped).toMatchObject({ id, root, source_id: sourceID, state: "stopped" });
+    expect(stopped.parts).toHaveLength(2);
+    expect(stopped.reply_id).toBeFalsy();
+    const inline = page.locator(`main [data-inline-flow="${id}"]`);
+    const targets = stopped.parts.map(p => "/c/" + p.thread_id + "?reply=" + p.source_id);
+    for (const scope of [dialog, inline]) {
+      await expect(scope.locator("[data-flow-summary]")).not.toHaveAttribute("href", /./);
+      for (const [i, p] of stopped.parts.entries()) {
+        expect(p).toMatchObject({ thread_id: ids[i], state: phone && i === 0 ? "failed" : "stopped" });
+        expect(p.source_id).toMatch(/^msg_/);
+        expect(p.reply_id).toBeFalsy();
+        await expect(part(scope, i + 1)).toHaveAttribute("href", targets[i]);
+      }
+    }
+    await button(dialog, "关闭").click();
+    await expect(dialog).toHaveCount(0);
+    const composer = page.locator("main textarea:visible");
+    const draft = "等拿到凭据再核实";
+    await composer.fill(draft);
+    await composer.blur();
+    const origin = page.locator(`main [data-flow-origin="${id}"]`);
+    const visit = async (link, i) => {
+      const p = stopped.parts[i];
+      await jump(page, link, targets[i]);
+      const content = await detail(request, ids[i]);
+      expect(content.messages.find(m => m.ID === p.source_id)).toMatchObject({
+        ThreadID: ids[i], SenderType: "system", SenderID: "hub-control", Content: plan.parts[i].question,
+      });
+      expect(content.session.ID).toBe(p.session_id);
+      expect(content.tool_runs).toContainEqual(expect.objectContaining({ session_id: p.session_id, target: expect.stringContaining(files[i]) }));
+      const source = page.locator(`#reply-${p.source_id}.is-highlighted`);
+      await expect(source.locator("[data-flow-label]")).toHaveText("子任务");
+      await expect(source).toContainText(plan.parts[i].question);
+      await expect(source).toBeInViewport();
+      await expect(origin).toContainText(p.state === "failed" ? "失败" : "已停止");
+      await expect(origin.locator("[data-return-summary]")).toHaveCount(0);
+      await inspectTool(page, i);
+      const info = button(origin, "子会话详情");
+      if (await info.getAttribute("aria-expanded") === "false") await info.click();
+      await expect(origin.locator("[data-flow-session] code")).toHaveText(p.session_id);
+      await expect(origin.locator("[data-flow-session]")).toContainText("Claude Code");
+      const sibling = origin.locator("[data-flow-session]").getByRole("link");
+      await expect(sibling).toHaveAttribute("href", targets[1-i]);
+      return sibling;
+    };
+    const back = async () => {
+      await jump(page, origin.locator("[data-flow-source]"), "/c/" + root + "?reply=" + sourceID);
+      await expect(page.locator(`#reply-${sourceID}.is-highlighted [data-user-message]`)).toContainText(question);
+      await expect(composer).toHaveValue(draft);
+      await expect(page.locator("main")).not.toContainText(final);
+    };
+    await openFlow(page);
+    const sibling = await visit(part(dialog, 1), 0);
+    await capture(page, "no-reply-source");
+    await visit(sibling, 1);
+    await back();
+    await visit(part(inline, 2), 1);
+    await back();
     expect(await calls(hubHome)).toHaveLength(3);
   });
 });
@@ -587,7 +666,7 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   const parts = [
     { title: "到货日期与仓库签收时间核对", state: "done", preview: "周三到货，下午四点前可以签收。" },
     { title: "预算与含税报价", state: "done", detail: "这条核查问题不能代替已撤回的回复" },
-    { title: "运输费用", state: "failed", why: "没有收到可核对的回复" },
+    { title: "运输费用", state: "failed", why: "没有收到可核对的回复", source_id: "msg_without_thread" },
     { title: "发票抬头", state: "stopped" },
   ];
   const flows = [4, 3].map(n => ({
@@ -615,6 +694,7 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
       await expect(dialog).not.toContainText(parts[1].detail);
       await expect(part(dialog, 2)).not.toHaveAttribute("href", /./);
       await expect(part(dialog, 3)).toContainText(parts[2].why);
+      await expect(dialog.locator("a[data-flow-part]")).toHaveCount(0);
       const summary = dialog.locator("[data-flow-summary]");
       await expect(summary).toHaveAttribute("data-state", "partial");
       await expect(summary).toContainText("部分完成");

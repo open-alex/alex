@@ -48,6 +48,14 @@ function agentStatus(state: string): TreeAgentStatus {
 const url = (id: string, message?: string) =>
   "/c/" + encodeURIComponent(id) + (message ? "?reply=" + encodeURIComponent(message) : "");
 
+const pendingPart = (state: string) => ["planned", "waiting", "running", "reading", "offered"].includes(state);
+
+// Open live work at the tail. If the work ended without a reply, the
+// verified assignment is the one message that still identifies this run.
+function branchAnchor(part: WorkFlow["parts"][number]) {
+  return part.reply_id || (pendingPart(part.state) ? undefined : part.source_id);
+}
+
 function Diagram({ flow, thread, close, inline = false }: {
   flow: WorkFlow; thread: string; close?: () => void; inline?: boolean;
 }) {
@@ -99,14 +107,13 @@ function Diagram({ flow, thread, close, inline = false }: {
     ...card(flow.state, flow.root),
     ...(assigned && { status: "done" as const, statusLabel: t`已分工` }),
     children: parts.map((part, i) => {
-      const pending = ["planned", "waiting", "running", "reading", "offered"].includes(part.state);
-      const question = pending && part.detail !== part.title ? part.detail : undefined;
+      const question = pendingPart(part.state) && part.detail !== part.title ? part.detail : undefined;
       return {
         id: flow.id + "-" + i,
         name: part.title || (meet ? t`设备` : t`分支 ${i + 1}`),
         task: part.why || part.preview || question || "",
         avatar: meet ? <Monitor size={16} /> : <Bot size={17} />,
-        ...card(part.state, part.thread_id, part.reply_id || (inline && !pending ? part.source_id : undefined), i),
+        ...card(part.state, part.thread_id, meet ? part.reply_id : branchAnchor(part), i),
       };
     }),
   };
@@ -188,7 +195,7 @@ export function FlowOrigin({ branch, session, node }: {
       </dl>
       {others.length > 0 && <div className="wf-siblings">
         <span>{t`其他子会话`}</span>
-        {others.map(p => <Link key={p.thread_id} href={url(p.thread_id!, p.reply_id)}>
+        {others.map(p => <Link key={p.thread_id} href={url(p.thread_id!, branchAnchor(p))}>
           {p.title} <ArrowUpRight size={13} aria-hidden />
         </Link>)}
       </div>}
