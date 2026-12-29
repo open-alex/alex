@@ -180,3 +180,45 @@ func TestWhatIsNotSureStaysInNoProject(t *testing.T) {
 	}
 	soonIn(t, h, id, "Kite:alex")
 }
+
+// Those about one matter go together, and taking it back puts each where it was, not all
+// in one place.
+func TestFilingAMatterCanBeTakenBack(t *testing.T) {
+	h, mac := ownerDesk(t)
+	ids := map[string]string{}
+	for _, name := range []string{"Kite", "Redis"} {
+		id, err := h.store.SaveProject(t.Context(), store.Project{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	first := chat(t, h, "风筝的说明书", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "写好了。")
+	second := chat(t, h, "说明书加一页", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(2), "加了。")
+	if _, err := h.store.FileInProject(t.Context(), first, store.Filed{Project: ids["Kite"], By: store.FiledByAlex}); err != nil {
+		t.Fatal(err)
+	}
+	puts(t, h, "PUT", "threads/"+string(second)+"/topic", map[string]any{"with": first})
+	put := func(body map[string]any, want int) (out struct{ Was []store.WasFiled }) {
+		t.Helper()
+		w := webCall(t, h, "PUT", "/api/v1/threads/"+string(second)+"/project", body, viaDomain)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return out
+	}
+	was := put(map[string]any{"project": ids["Redis"]}, 200).Was
+	if a, b := listedIn(t, h, first), listedIn(t, h, second); a != "Redis:" || b != "Redis:" || len(was) != 2 {
+		t.Fatalf("one is in %q, the other in %q, moved %v", a, b, was)
+	}
+	put(map[string]any{"back": []map[string]string{{"id": string(first), "project": "prj_none", "by": "owner"}}}, 404)
+	put(map[string]any{"back": []map[string]string{{"id": string(first), "by": "someone"}}}, 400)
+	put(map[string]any{}, 400)
+	put(map[string]any{"back": was}, 200)
+	if a, b := listedIn(t, h, first), listedIn(t, h, second); a != "Kite:alex" || b != "" {
+		t.Errorf("taken back, one is in %q, the other in %q", a, b)
+	}
+}

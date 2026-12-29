@@ -75,3 +75,74 @@ for (const width of [390, 1440])
       classifier.close();
     }
   });
+
+test("按住一条拖进空项目，刷新还在；拖到别处和 Esc 都不算；同一件事一起走，撤回各回各处；拖完不会点开它", async ({ page, request, desk }) => {
+  const rowOf = (id) => page.locator(`#hm-threads [data-thread="${id}"]`);
+  const drop = (name) => page.locator("#hm-threads .sb-ws-group").filter({ has: page.getByRole("treeitem", { name: new RegExp("^" + name + "，") }) });
+  const where = async (id) => {
+    const { threads } = await (await request.get("/api/v1/threads?limit=200", { headers: web })).json();
+    return threads.find((th) => th.ID === id).project?.name ?? "";
+  };
+  for (const name of ["风筝", "账本"]) expect((await request.post("/api/v1/projects", { headers: web, data: { name, folders: [] } })).ok()).toBe(true);
+  const a = await desk.send("整理说明书", "整理好了。"), b = await desk.send("说明书加一页", "加了。"), c = await desk.send("另一件事", "好。");
+  expect((await request.put(`/api/v1/threads/${a}/project`, { headers: web, data: { project: (await (await request.get("/api/v1/projects", { headers: web })).json()).find((p) => p.name === "账本").id } })).ok()).toBe(true);
+  await page.goto("/");
+  await expect(rowOf(c)).toBeVisible();
+  await expect(drop("风筝"), "平时不列空的项目").toHaveCount(0);
+  const url = page.url();
+  const lift = async (row) => {
+    const at = await row.boundingBox();
+    await page.mouse.move(at.x + 70, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 80, at.y + at.height / 2 + 12, { steps: 4 });
+  };
+  const over = async (name) => {
+    await expect(drop(name)).toBeVisible();
+    await still(page);
+    const at = await drop(name).getByRole("treeitem").first().boundingBox();
+    await page.mouse.move(at.x + 60, at.y + at.height / 2, { steps: 6 });
+    await expect(drop(name)).toHaveAttribute("data-over", "true");
+  };
+
+  await lift(rowOf(c));
+  await over("风筝");
+  await expect(page.locator(".hm-lifted")).toHaveText("另一件事");
+  await capture(page, "dragging");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".hm-lifted")).toHaveCount(0);
+  await page.mouse.up();
+  expect(await where(c), "Esc 不算").toBe("");
+  await lift(rowOf(c));
+  await page.mouse.move(900, 400, { steps: 6 });
+  await page.mouse.up();
+  expect(await where(c), "拖到外面不算").toBe("");
+
+  await lift(rowOf(c));
+  await over("风筝");
+  await page.mouse.up();
+  await expect.poll(() => where(c)).toBe("风筝");
+  await expect(page.locator(".toast")).toContainText("归到「风筝」了");
+  expect(page.url(), "没有点开它").toBe(url);
+  await page.reload();
+  await expect(drop("风筝")).toBeVisible();
+  await capture(page, "dropped");
+
+  // 一条在账本，一条没归项目，归成一件以后一起拖，撤回各回各处。
+  expect((await request.put(`/api/v1/threads/${b}/topic`, { headers: web, data: { with: a } })).ok()).toBe(true);
+  await page.reload();
+  await lift(rowOf(b).first());
+  await over("风筝");
+  await page.mouse.up();
+  await expect.poll(async () => [await where(a), await where(b)]).toEqual(["风筝", "风筝"]);
+  await expect(page.locator(".toast")).toContainText("同一件事的 2 条一起");
+  await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
+  await expect.poll(async () => [await where(a), await where(b)]).toEqual(["账本", ""]);
+
+  // 没存成就回到原处，并且说一声。
+  await page.route("**/threads/*/project", (r) => r.fulfill({ status: 500, contentType: "text/plain", body: "磁盘满了" }));
+  await lift(rowOf(b).first());
+  await over("风筝");
+  await page.mouse.up();
+  await expect(page.locator(".toast")).toContainText("没有归成：磁盘满了");
+  expect(await where(b)).toBe("");
+});

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/decide"
@@ -79,7 +80,7 @@ func considerProject(ctx context.Context, h *Hub, id domain.ThreadID) string {
 		if v.Choice != fmt.Sprintf("P%d", i+1) {
 			continue
 		}
-		if err := h.store.FileInProject(ctx, id, store.Filed{Project: p.ID, By: store.FiledByAlex}); err != nil {
+		if _, err := h.store.FileInProject(ctx, id, store.Filed{Project: p.ID, By: store.FiledByAlex}); err != nil {
 			return ""
 		}
 		h.bus.Publish("thread.filed", map[string]any{"thread_id": id})
@@ -160,18 +161,32 @@ func considerRecent(ctx context.Context, h *Hub) {
 	}
 }
 
-// fileInProject is his own choice, and stays. An empty project keeps it out of all.
+const mostFiledBack = 500
+
+// fileInProject is his own choice, and stays. An empty project keeps it out of all. Back
+// takes such a choice back: it is what the answer to it said, and each is again where it
+// was, for the same reason.
 func fileInProject(h *Hub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var to struct {
-			Project *string `json:"project"`
+			Project *string          `json:"project"`
+			Back    []store.WasFiled `json:"back"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&to) != nil || to.Project == nil {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&to) != nil || (to.Project == nil) == (len(to.Back) == 0) || len(to.Back) > mostFiledBack ||
+			slices.ContainsFunc(to.Back, func(one store.WasFiled) bool {
+				return one.By != "" && one.By != store.ByOwner.By && one.By != store.FiledByAlex || one.By == "" && one.Project != ""
+			}) {
 			http.Error(w, say.T("没有说归到哪个项目"), http.StatusBadRequest)
 			return
 		}
 		id := domain.ThreadID(r.PathValue("thread"))
-		err := h.store.FileInProject(r.Context(), id, store.Filed{Project: *to.Project, By: store.ByOwner.By})
+		was := []store.WasFiled{}
+		var err error
+		if to.Project == nil {
+			err = h.store.FileBack(r.Context(), to.Back)
+		} else {
+			was, err = h.store.FileInProject(r.Context(), id, store.Filed{Project: *to.Project, By: store.ByOwner.By})
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, say.T("没有找到，请刷新后再试"), http.StatusNotFound)
 			return
@@ -181,6 +196,6 @@ func fileInProject(h *Hub) http.HandlerFunc {
 			return
 		}
 		h.bus.Publish("thread.filed", map[string]any{"thread_id": id})
-		writeJSON(w, http.StatusOK, map[string]string{"project": *to.Project})
+		writeJSON(w, http.StatusOK, map[string]any{"was": was})
 	}
 }
