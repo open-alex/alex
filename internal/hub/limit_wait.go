@@ -205,7 +205,12 @@ func fullQuotaForOwner(ctx context.Context, h *Hub, th domain.Thread, sess domai
 		return false
 	}
 	entry, account, err := h.store.OwnerWordSource(ctx, it.InputID)
-	if err != nil || !(entry == "web" && account == "" || entry == entryFeishu && account != webOwner && h.verifiedOwner(ctx, account)) {
+	if err != nil {
+		return false
+	}
+	ownerWeb := entry == "web" && account == ""
+	ownerDM := entry == entryFeishu && account != webOwner && h.verifiedOwner(ctx, account)
+	if !ownerWeb && !ownerDM {
 		return false
 	}
 	names, err := h.store.TurnSaidBy(ctx, it.ID)
