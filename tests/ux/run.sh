@@ -4,6 +4,7 @@
 {
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source_root=$PWD
 mode=${1:-all}
 # Only the explicit live phase below opts in. A manual Playwright shard
 # must never turn into a successful full regression.
@@ -114,14 +115,17 @@ PYTHON
 progress() {
   tee -a "$out/$1.log" | python3 -u "$scratch/progress.py" "$1" "$out"
 }
-# GitHub runs the Go checks on Linux. What only fails there has to come out before the push.
-if [[ $mode != ui ]]; then
-  # Keep the launcher PID and its exit status (including not_run = 3).
+# GitHub also tests Linux. On a busy Mac, the same suite can run after the
+# macOS lanes instead of competing with them; the receipt is still required.
+start_linux() {
   mkfifo "$scratch/linux.pipe"
   progress linux <"$scratch/linux.pipe" &
   linux_log=$!
-  bash tests/linux.sh "$out/linux" >"$scratch/linux.pipe" 2>&1 &
+  (cd "$source_root" && exec bash tests/linux.sh "$out/linux") >"$scratch/linux.pipe" 2>&1 &
   linux=$!
+}
+if [[ $mode != ui && ${ALEX_REGRESSION_DEFER_LINUX:-0} != 1 ]]; then
+  start_linux
 fi
 cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py,offline-vars.txt} "$scratch/"
 mkdir "$scratch/ux"
@@ -163,7 +167,10 @@ if [[ $mode == mbp ]]; then
   # Playwright's usual 33% on 18+ cores. ALEX_UX_LOW_LOAD=1 caps it at four.
   workers=25%
   budget="双机常规配额，未确认 Linux 同跑"
-  if [[ -s "$out/linux/result.json" ]] && grep -Eq '"result"[[:space:]]*:[[:space:]]*"not_run"' "$out/linux/result.json"; then
+  if [[ -z $linux ]]; then
+    workers=4
+    budget="Linux 在本机和双机检查之后运行"
+  elif [[ -s "$out/linux/result.json" ]] && grep -Eq '"result"[[:space:]]*:[[:space:]]*"not_run"' "$out/linux/result.json"; then
     workers=33%
     budget="Linux 未运行，使用常规本机配额"
   elif [[ ! -e "$out/linux/result.json" ]] && kill -0 "$linux" 2>/dev/null; then
@@ -208,6 +215,7 @@ if [[ $mode == mbp ]]; then
 fi
 if [[ $mode != ui ]]; then
   wait "$go" || status=1
+  if [[ -z $linux ]]; then start_linux; fi
   linux_ended=0
   wait "$linux" || linux_ended=$?
   linux=

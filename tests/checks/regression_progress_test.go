@@ -129,4 +129,33 @@ echo '{"scope":"full","tests":[{"id":"a","attempts":'"${PROBE}"'}],"failed":[],"
 			t.Errorf("attempts %s ended with %d\n%s", attempts, code, said)
 		}
 	}
+
+	// Deferring Linux must still produce its receipt after both Macs and Go.
+	phases := filepath.Join(repo, "phases")
+	if err := os.Mkdir(phases, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const receipt = `echo '{"scope":"full","tests":[{"id":"a","attempts":["passed"]}],"failed":[],"missing":[]}'`
+	write(t, filepath.Join(fake, "playwright"), `#!/bin/bash
+if [[ $1 == install ]]; then exit 0; fi
+mkdir -p "$UX_RESULTS"
+`+receipt+` >"$UX_RESULTS/flows.json"
+touch "$PHASES/local"
+`)
+	write(t, filepath.Join(repo, "tests/ux/mbp.sh"), `mkdir -p "$1"
+`+receipt+` >"$1/flows.json"
+touch "$PHASES/mbp"
+`)
+	write(t, filepath.Join(repo, "tests/ux/go-tests.sh"), `touch "$PHASES/go"
+`)
+	write(t, filepath.Join(repo, "tests/linux.sh"), `set -eu
+for lane in local mbp go; do test -f "$PHASES/$lane"; done
+mkdir -p "$1"
+printf '{"result":"passed"}' > "$1/result.json"
+`)
+	out, code := bash(t, repo, "bash tests/ux/run.sh mbp", "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"),
+		"PHASES="+phases, "ALEX_REGRESSION_DEFER_LINUX=1")
+	if code != 0 || !strings.Contains(out, "Linux 通过") {
+		t.Fatalf("deferred Linux exited %d:\n%s", code, out)
+	}
 }
