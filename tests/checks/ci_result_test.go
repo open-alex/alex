@@ -189,7 +189,7 @@ printf '%s\n' "$result"
 				// The release path should not need permission to read the optional job details.
 				write(t, filepath.Join(dir, "scripts", "release.py"), read(t, "../../scripts/release.py"))
 				out, code = bash(t, dir, `: > calls
-cd scripts && python3 -B -c 'import release; assert release.on_github(release.Path("."), "`+commit+`")[0]'`,
+cd scripts && python3 -B -c 'import release; assert release.on_github(release.Path("."), "`+commit+`", "main")[0]'`,
 					"PATH="+dir+":"+os.Getenv("PATH"), "RUN="+passed)
 				calls = read(t, dir, "calls")
 				if code != 0 || !strings.HasPrefix(calls, "run list ") || strings.Count(calls, "\n") != 1 {
@@ -217,12 +217,12 @@ class Clock:
     def sleep(self, seconds):
         self.now += seconds
 ci.time = Clock()
-ci.latest = lambda _: {"url":"example", "status":"completed" if ci.time.now >= 70 * 60 else "in_progress"}
+ci.latest = lambda _, branch: {"url":"example", "status":"completed" if ci.time.now >= 70 * 60 else "in_progress"}
 heartbeat = io.StringIO()
 with contextlib.redirect_stderr(heartbeat):
     assert ci.wait("commit")["status"] == "completed"
 assert len(heartbeat.getvalue().splitlines()) == 14 and "65 分钟" in heartbeat.getvalue()
-ci.latest = lambda _: {"url":"example", "status":"in_progress"}
+ci.latest = lambda _, branch: {"url":"example", "status":"in_progress"}
 for options, seconds in [({}, 75 * 60), ({"finish":30}, 30)]:
     ci.time = Clock()
     try:

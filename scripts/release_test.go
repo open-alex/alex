@@ -1617,6 +1617,33 @@ func TestReleaseLooksAtTheChecksOnGitHub(t *testing.T) {
 	s.expect(out, "不用换", "GitHub 上的检查通过了")
 }
 
+func TestReleasePreviewRequiresItsOwnPushCheckBeforeSwitching(t *testing.T) {
+	s := newStation(t)
+	evidence := s.evidence(built.update, built.next)
+	s.write("fake/gh", strings.Replace(fakeGitHub, "if [ -e github-first ]; then", `
+	case " $* " in
+		*" --branch release/preview --limit "*) ;;
+		*) exit 2 ;;
+	esac
+	if [ -e github-first ]; then`, 1))
+	args := []string{"--evidence", evidence, "--ci-branch", "release/preview", "apply"}
+	s.write("github-list", githubPending)
+	out, err := s.release("", 30, args...)
+	if err == nil {
+		t.Fatal("changed production before the preview check finished")
+	}
+	s.expect(out, "release/preview 的候选必须先通过", "正式站没有动")
+	s.expectLive(built.old)
+
+	s.onGitHub("completed", "success")
+	out, err = s.release("", 30, args...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	s.expect(out, "已换到 "+built.next[:8], "GitHub 上的检查通过了")
+	s.expectLive(built.next)
+}
+
 // The trial opens a copy of private data. A killed check must not leave that
 // copy, or a Hub serving it, behind for good.
 func TestReleaseCleansUpAKilledTrial(t *testing.T) {

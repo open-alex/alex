@@ -50,6 +50,10 @@ python3 scripts/release.py --site SITE.json --evidence EVIDENCE_DIR apply
 
 正式站换好后更新 `remotes`。某台设备关机、休眠、还有事在跑，或者它的服务没写 `ALEX_HOME`，只会说明它没有更新，不影响正式站；之后再跑一次同一条命令，只补没更新的设备。换完打开「设备」页核对：Alex 和每台设备都写着版本和提交号，不同的会标出来。不在 `remotes` 里的设备要各自更新，程序用 `make build-releases` 生成。
 
+## 不合并 `main` 的预发布
+
+把候选提交推到 `release/preview`，GitHub 会运行同一套推送检查。用 `python3 scripts/ci_result.py --branch release/preview` 查看当前提交的结果，再以 `--ci-branch release/preview` 试装和切换。预发布必须在切换前看到该提交的 GitHub 检查通过，即使本机 Linux 已经通过也不能略过。回到 `main` 发布时须保留已上线的提交祖先，不要 squash 或 rebase 掉它们。
+
 ## 从设备页更新独立节点
 
 在本人网页打开「设备」，点设备版本下的「升级方式」。详情页也有同一入口。总台只提供与当前正式构建的版本、提交号一致的 Alex 程序，核对 Go 主包、系统和架构。自己的平台优先使用总台自身的程序，其余平台从指定的 releases 目录或 `$ALEX_HOME/releases` 读取，发布脚本换完会把它们放进去。缺包时可在同一提交运行 `make build-releases` 后放入该目录。开发版和有未提交改动的构建不用于升级。

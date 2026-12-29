@@ -381,10 +381,10 @@ def in_container(evidence, commit):
     return (result, reason) if tested == commit else ("not_run", f"跑的是另一个提交 {tested[:8]}")
 
 
-def on_github(evidence, commit):
+def on_github(evidence, commit, ci_branch):
     """GitHub 上跑完并通过没有，和一句说明。明确没通过就停下：正式站停着也一样，没有开关能放行。"""
     try:
-        found = ci_result.latest(commit)
+        found = ci_result.latest(commit, ci_branch)
     except ci_result.Unknown as error:
         return False, f"GitHub 上查不到：{error}"
     finally:
@@ -396,24 +396,30 @@ def on_github(evidence, commit):
     return False, "GitHub 上还没跑完" if found else "GitHub 上还没有这个提交"
 
 
-def on_linux(evidence, commit):
+def on_linux(evidence, commit, ci_branch):
     """这个提交在 Linux 上通过没有，和一句说明。只认本机通过，或者本机没跑而 GitHub 上通过。哪一边跑挂了都直接停下。"""
     result, reason = in_container(evidence, commit)
     require(result != "failed", f"候选提交在本机的 Linux 容器里没有通过：{reason}。详情在证据目录的 linux.log，重跑用 bash tests/linux.sh {evidence / 'linux'}。")
-    passed, there = on_github(evidence, commit)
+    passed, there = on_github(evidence, commit, ci_branch)
     if result == "passed":
         return True, "Linux：本机跑过，通过。"
     return passed, f"Linux：本机没有跑（{reason}），{there}。"
 
 
-def seen_on_github(commit):
+def github_for_switch(evidence, commit, ci_branch):
+    passed, reason = on_github(evidence, commit, ci_branch)
+    if ci_branch != "main":
+        require(passed, f"{ci_branch} 的候选必须先通过 GitHub 检查：{reason}")
+
+
+def seen_on_github(commit, ci_branch):
     """换完以后：看到通过才算发布完。"""
     checkpoint()
     for number in INTERRUPTS:  # 往后没有要收尾的，按了就直接退
         signal.signal(number, signal.SIG_DFL)
     say("在等 GitHub 上的检查跑完。正式站已经换好，这时中断不影响它。")
     try:
-        found = ci_result.wait(commit)
+        found = ci_result.wait(commit, branch=ci_branch)
     except ci_result.Unknown as error:
         raise Stop(f"正式站已经换好，但没看到 GitHub 上的检查结果：{error}。推送后再跑一次同一条命令，只补这一步。")
     require(not ci_result.failed(found), ci_result.verdict(commit, found) + "\n正式站已经换好，带着这个问题在运行。修好后再发一版。")
@@ -544,7 +550,7 @@ def rehearse(site, new, commit, trial):
     }
 
 
-def check(site, evidence, last, keep, interrupt, without_linux):
+def check(site, evidence, last, keep, interrupt, without_linux, ci_branch):
     program, commit = candidate(evidence)
     try:
         now = look(site)
@@ -563,7 +569,7 @@ def check(site, evidence, last, keep, interrupt, without_linux):
         return None
     ancestor = finish(["git", "-C", REPO, "merge-base", "--is-ancestor", installed, commit])
     require(ancestor.returncode == 0, f"候选提交 {commit[:8]} 不包含正式站现在的提交 {installed[:8]}，换过去会丢掉已经上线的改动")
-    proven, linux = on_linux(evidence, commit)
+    proven, linux = on_linux(evidence, commit, ci_branch)
     if not proven and without_linux:
         linux += "没有 Linux 的结果，加了 --without-linux，照样换。"
     elif not proven:
@@ -577,7 +583,7 @@ def check(site, evidence, last, keep, interrupt, without_linux):
     except OSError as error:
         raise Stop(f"记录目录写不进去：{error}")
     new, trial = folder / "alex.new", folder / "trial"
-    record = {"phase": "checking", "from": installed, "to": commit, "started_at": clock(), "linux": linux, "feishu": last["feishu"] if broken and "feishu" in last else bool(now and now.feishu)}
+    record = {"phase": "checking", "from": installed, "to": commit, "started_at": clock(), "linux": linux, "ci_branch": ci_branch, "feishu": last["feishu"] if broken and "feishu" in last else bool(now and now.feishu)}
     note(folder, record)
     passed = False
     try:
@@ -585,7 +591,7 @@ def check(site, evidence, last, keep, interrupt, without_linux):
         shutil.copy2(program, new)
         found = record["trial"] = rehearse(site, new, commit, trial)
         if keep:
-            on_github(evidence, commit)  # 刚才没查到、没跑完的，试装这一会儿可能有了结果
+            github_for_switch(evidence, commit, ci_branch)  # 试装期间，检查状态可能变了
             os.replace(trial / "before.zip", folder / "before.zip")
         passed = True
     except Exception as error:
@@ -729,10 +735,17 @@ def update_device(site, device, program, commit, interrupt):
     return True
 
 
-def update_devices(site, program, commit, interrupt):
+def update_devices(site, program, commit, interrupt, ci_branch):
     if site.remotes:
-        with contextlib.suppress(ci_result.Unknown):
-            require(not ci_result.failed(ci_result.latest(commit)), "这个提交在 GitHub 上没有通过，其他设备不更新。")
+        try:
+            run = ci_result.latest(commit, ci_branch)
+        except ci_result.Unknown as error:
+            if ci_branch != "main":
+                raise Stop(f"查不到 {ci_branch} 的 GitHub 检查，其他设备不更新：{error}") from error
+            run = None
+        require(not ci_result.failed(run), "这个提交在 GitHub 上没有通过，其他设备不更新。")
+        if ci_branch != "main":
+            require(run and run["status"] == "completed", f"{ci_branch} 的候选还没有通过 GitHub 检查，其他设备不更新。")
     left = []
     for device in site.remotes:
         try:
@@ -783,6 +796,7 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True, help="make regression 的证据目录")
     parser.add_argument("--interrupt", action="store_true", help="打断还在跑、排队或等审批的事")
     parser.add_argument("--without-linux", action="store_true", help="没有 Linux 上的结果也换，只用于急修。明确没通过的不放行")
+    parser.add_argument("--ci-branch", choices=ci_result.BRANCHES, default="main", help="核对该分支的推送检查，预发布须在切换前通过")
     parser.add_argument("action", nargs="?", choices=("check", "apply"), default="check")
     args = parser.parse_args()
     os.umask(0o077)
@@ -812,7 +826,7 @@ def main():
                 last, halfway, unread = record, path.parent, ""
         try:
             require(not unread, unread)
-            checked = check(site, evidence, last, apply, args.interrupt, args.without_linux)
+            checked = check(site, evidence, last, apply, args.interrupt, args.without_linux, args.ci_branch)
             if apply and checked:
                 about_to_switch(site, *checked)
         except BaseException as error:
@@ -832,7 +846,7 @@ def main():
         program, commit = candidate(evidence)
         left = []
         try:
-            update_devices(site, program, commit, args.interrupt)
+            update_devices(site, program, commit, args.interrupt, args.ci_branch)
         except Stop as error:
             left.append(str(error))
         # 换完了再备安装包：备不成不影响正式站，只是设备页暂时没有别的平台的程序可给。
@@ -847,7 +861,7 @@ def main():
         if refused:
             left.append("没有备好设备安装包：" + "；".join(refused) + "。设备页暂时不能给这些平台的设备换程序。")
     try:
-        seen_on_github(commit)
+        seen_on_github(commit, args.ci_branch)
     except Stop as error:
         left.append(str(error))
     require(not left, "\n".join(left))

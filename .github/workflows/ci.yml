@@ -1,11 +1,11 @@
 name: CI Gate
 on:
   push:
-    branches: [main]
+    branches: [main, release/preview]
   pull_request:
     branches: [main]
-# New PR commits supersede earlier ones. Keep every main push independently
-# verifiable: the release command looks up one exact commit.
+# New PR commits supersede earlier ones. Keep every release-eligible push
+# independently verifiable: the release command looks up one exact commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
