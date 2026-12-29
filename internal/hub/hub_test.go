@@ -43,7 +43,16 @@ func newTestHub(t *testing.T) *Hub {
 	})
 	key, _, _ := store.GenerateRecoveryKey()
 	vault, _ := store.NewVault(st, key)
-	return New(st, vault, Config{})
+	// Not what the computer running the tests has room for: one with two cores would
+	// run a single turn, and leave waiting what a test has beside each other.
+	return New(st, vault, Config{TurnsPerDevice: turnsPerDevice})
+}
+
+// newMeasuredHub gives each device as many turns as it reports room for.
+func newMeasuredHub(t *testing.T) *Hub {
+	h := newTestHub(t)
+	h.cfg.TurnsPerDevice, h.slots.fixed = 0, false
+	return h
 }
 
 func TestSecurityMiddlewareRejectsMCPAndBadHostOrigin(t *testing.T) {

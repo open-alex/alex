@@ -11,7 +11,7 @@ import (
 )
 
 func TestDeviceCapacityAffectsDispatch(t *testing.T) {
-	h := newTestHub(t)
+	h := newMeasuredHub(t)
 	small := newStopDevice(t, h, "a-small", func(d *stopDevice, _ *domain.Node) {
 		d.resources = domain.NodeResources{CPUMillis: 2000, MemoryBytes: 8 << 30}
 	})
@@ -53,7 +53,7 @@ func TestDeviceCapacityAffectsDispatch(t *testing.T) {
 }
 
 func TestDeviceCapacityFollowsRegistrationAndRestart(t *testing.T) {
-	h := newTestHub(t)
+	h := newMeasuredHub(t)
 	d := newStopDevice(t, h, "laptop")
 	check := func(h *Hub, want, automatic int, source string) {
 		t.Helper()

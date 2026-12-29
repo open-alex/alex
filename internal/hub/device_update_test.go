@@ -119,7 +119,7 @@ func TestDeviceUpgradeNeedsLiveConsent(t *testing.T) {
 func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 	for _, outcome := range []string{"confirmed", "refused", "lost"} {
 		t.Run(outcome, func(t *testing.T) {
-			h := newTestHub(t)
+			h := newMeasuredHub(t)
 			ctx := t.Context()
 			final := make(chan string, 1)
 			mac := newStopDevice(t, h, "studio", func(d *stopDevice, _ *domain.Node) {
