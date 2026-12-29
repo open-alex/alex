@@ -45,7 +45,7 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
 
         await card(page).getByRole("link").click();
         await expect(page).toHaveURL(/\/c\/thr_/);
-        await expect(page.locator("[data-talk] [data-steps]"), "过去就看得到做到哪").toContainText("sed -n 6p");
+        await expect(page.locator("[data-talk] [data-steps]"), "过去就看得到做到哪").toContainText("已运行 6 条命令");
         await page.goBack();
         await expect(card(page)).toBeVisible();
 
