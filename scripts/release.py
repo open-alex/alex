@@ -239,9 +239,17 @@ def start_all(site, started):
             started.add(name)
 
 
-def stop_all(site, folder, record):
+def working(site):
+    """有没有事在跑。问不出来也当作有：宁可让节点多等一会儿。"""
+    try:
+        return bool(look(site).busy)
+    except NO_ANSWER:
+        return True
+
+
+def stop_all(site, folder, record, names):
     record["stopping"] = {}
-    for name in reversed(site.services):
+    for name in reversed(names):
         checkpoint()
         # 先记下再停。停到一半断了，拉起来的时候要知道谁正在退出。
         record["stopping"][name] = time.time()
@@ -357,11 +365,11 @@ def outside_station(site):
         pid = int(found[0])
 
 
-def free_to_switch(site, now, broken, interrupt):
+def free_to_switch(site, now, broken, interrupt, keep_tasks):
     outside_station(site)
     if not now:
         return
-    require(interrupt or not now.busy, f"还有 {now.busy} 件事在跑、排队或等审批。可以等它们结束，或者加 --interrupt 确认打断")
+    require(interrupt or keep_tasks or not now.busy, f"还有 {now.busy} 件事在跑、排队或等审批。可以等它们结束，加 --keep-tasks 只换 Hub、不打断它们，或者加 --interrupt 确认打断")
     absent = [name for name in site.devices if name not in now.online]
     require(broken or not absent, f"设备 {'、'.join(absent)} 现在就不在线，换完没法确认它连得回来")
 
@@ -550,7 +558,7 @@ def rehearse(site, new, commit, trial):
     }
 
 
-def check(site, evidence, last, keep, interrupt, without_linux, quick):
+def check(site, evidence, last, keep, interrupt, without_linux, quick, keep_tasks):
     program, commit = candidate(evidence, quick)
     try:
         now = look(site)
@@ -576,7 +584,7 @@ def check(site, evidence, last, keep, interrupt, without_linux, quick):
         linux += f"没有 Linux 的结果就不会换：推送后等 GitHub 跑完，或者在本机补跑 bash tests/linux.sh {evidence / 'linux'}；急着修就加 --without-linux。"
         require(not keep, linux)
     if keep:
-        free_to_switch(site, now, broken, interrupt)
+        free_to_switch(site, now, broken, interrupt, keep_tasks)
 
     try:
         folder = Path(tempfile.mkdtemp(prefix=f"{time.strftime('%Y%m%d-%H%M%S')}-{commit[:8]}-", dir=site.records))
@@ -655,10 +663,12 @@ def without_switching(site, folder, last, apply):
     return tells if back and not started else f"{broke}。{tells}"
 
 
-def switch(site, folder, record):
+def switch(site, folder, record, keep_tasks):
     limit, ends, started, placed = record["trial"]["limit_seconds"], None, set(), False
+    # 执行任务的进程挂在节点服务下面。只停 Hub（登记里的第一个服务），在跑的任务照常做完，结果等新 Hub 起来后收。
+    spared = site.services[1:] if keep_tasks and working(site) else []
     try:
-        stop_all(site, folder, record)
+        stop_all(site, folder, record, site.services[:len(site.services) - len(spared)])
         with hub_stopped(site):
             # 只用来救写坏的数据，不用来退版本。
             original = folder / "original"
@@ -690,6 +700,8 @@ def switch(site, folder, record):
     note(folder, record, phase="done", finished_at=clock())
     (folder / "alex.new").unlink()
     say(f"已换到 {record['to'][:8]}。在线设备：{'、'.join(now.online)}。")
+    for name in spared:
+        say(f"有事在跑，{name} 没有重启，任务没有打断。它还是原来的程序，空闲后运行 launchctl kickstart -k {DOMAIN}/{name} 换上新的。")
     say(f"切换前的数据库和备份留在 {folder}，确认没问题后可以删掉，里面有私人数据。")
 
 
@@ -736,7 +748,7 @@ def update_device(site, device, program, commit, interrupt):
     return True
 
 
-def update_devices(site, program, commit, interrupt, quick):
+def update_devices(site, program, commit, interrupt, quick, keep_tasks):
     if site.remotes and not quick:
         try:
             run = ci_result.latest(commit)
@@ -746,6 +758,11 @@ def update_devices(site, program, commit, interrupt, quick):
     left = []
     for device in site.remotes:
         try:
+            if keep_tasks and not interrupt:
+                node = next((node for node in fetch(site.url, "/api/v1/nodes")["nodes"] or [] if node["Name"] == device["name"]), None)
+                if node and node["ActiveSlots"] and node.get("Commit") != commit:
+                    say(f"{device['name']}：上面有事在跑，这次不换，空闲后再运行一次 apply。")
+                    continue
             changed = update_device(site, device, program, commit, interrupt)
             say(f"{device['name']}：{'已更新到' if changed else '已经是'} {commit[:8]}。")
         except (Stop, *NO_ANSWER) as error:
@@ -792,6 +809,7 @@ def main():
     parser.add_argument("--site", required=True, help="本机登记文件，放在仓库外；格式见 scripts/release.example.json")
     parser.add_argument("--evidence", type=Path, required=True, help="make regression 的证据目录")
     parser.add_argument("--interrupt", action="store_true", help="打断还在跑、排队或等审批的事")
+    parser.add_argument("--keep-tasks", action="store_true", help="有事在跑时也换：只重启 Hub，节点进程和在忙的其他设备空闲后再换")
     parser.add_argument("--without-linux", action="store_true", help="没有 Linux 上的结果也换，只用于急修。明确没通过的不放行")
     parser.add_argument("--quick", action="store_true", help="开发分支快速上线：只认定向检查，不等 GitHub 和 Linux。试装、备份和回读照旧")
     parser.add_argument("action", nargs="?", choices=("check", "apply"), default="check")
@@ -823,7 +841,7 @@ def main():
                 last, halfway, unread = record, path.parent, ""
         try:
             require(not unread, unread)
-            checked = check(site, evidence, last, apply, args.interrupt, args.without_linux, args.quick)
+            checked = check(site, evidence, last, apply, args.interrupt, args.without_linux, args.quick, args.keep_tasks)
             if apply and checked:
                 about_to_switch(site, *checked)
         except BaseException as error:
@@ -837,13 +855,13 @@ def main():
             say(f"只做了检查和试装，确认后加 apply 切换。{without_switching(site, halfway, last, apply)}")
             return
         if checked:
-            switch(site, *checked)
+            switch(site, *checked, args.keep_tasks and not args.interrupt)
         elif last.get("phase") == "switching":
             note(halfway, last, phase="done", finished_at=clock())
         program, commit = candidate(evidence, args.quick)
         left = []
         try:
-            update_devices(site, program, commit, args.interrupt, args.quick)
+            update_devices(site, program, commit, args.interrupt, args.quick, args.keep_tasks)
         except Stop as error:
             left.append(str(error))
         # 换完了再备安装包：备不成不影响正式站，只是设备页暂时没有别的平台的程序可给。
