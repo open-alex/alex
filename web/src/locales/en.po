@@ -1374,6 +1374,10 @@ msgstr "The last independent check failed. Review the fix and the latest accepta
 msgid "上次用不了"
 msgstr "Didn't work last time"
 
+#: src/components/nodes/NodeVersion.tsx
+msgid "上次连上时，程序是 {at} 启动的"
+msgstr "Program running since {at} when last connected"
+
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
@@ -9727,6 +9731,10 @@ msgstr "Not changed: {0}"
 msgid "没放回去的改动也不要了"
 msgstr "Drop the changes that were not put back, too"
 
+#: src/components/nodes/NodeVersion.tsx
+msgid "没有上报程序启动时间"
+msgstr "Program start time not reported"
+
 #. placeholder {0}: e.message
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有丢掉：{0}"
@@ -10438,6 +10446,11 @@ msgstr "Usage records"
 msgid "由档位里排好的顺序决定"
 msgstr "The order in the tier decides"
 
+#. placeholder {0}: startTime(node.BootedAt)
+#: src/pages/NodeDetailPage.tsx
+msgid "电脑 {0} 开机"
+msgstr "Computer up since {0}"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "画像候选"
 msgstr "Profile candidates"
@@ -10879,6 +10892,10 @@ msgstr "Remove connection"
 #: src/pages/ConnectorCard.tsx
 msgid "移除连接并清除该连接的知识快照？"
 msgstr "Remove the connection and clear its knowledge snapshot?"
+
+#: src/components/nodes/NodeVersion.tsx
+msgid "程序 {at} 启动"
+msgstr "Program running since {at}"
 
 #: src/components/OwnerList.tsx
 msgid "程序内部的细节"
@@ -12764,6 +12781,12 @@ msgstr "All candidates in this tier were removed. Choose another tier or select 
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 msgstr "No executor in this tier can name conversations right now, so new ones keep your first message as their title"
 
+#. placeholder {0}: startTime(since)
+#. placeholder {1}: startTime(started)
+#: src/pages/NodesPage.tsx
+msgid "这一版 {0} 换上，这次 {1} 启动。"
+msgstr " This version has been in use since {0}, last started {1}."
+
 #. placeholder {0}: plan.kept.length
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮之前 Git 就忽略的 {0} 个文件，不删："
@@ -13011,6 +13034,11 @@ msgstr "This conversation is read-only and changes no files. Pick a level to let
 #: src/components/chat/Composer.tsx
 msgid "这条对话的文件放在："
 msgstr "Files of this conversation are kept in:"
+
+#. placeholder {0}: startTime(started)
+#: src/pages/NodesPage.tsx
+msgid "这次 {0} 启动。"
+msgstr " Last started {0}."
 
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"

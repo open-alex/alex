@@ -38,12 +38,15 @@ for (const width of [390, 1440]) {
       tokens[name] = (await (await request.post("/api/v1/nodes/pair", { data: { name } })).json()).token;
     const close = [
       await connect(baseURL, "studio", tokens.studio),
-      await connect(baseURL, "laptop", tokens.laptop, { version: alex.version, commit: "1".repeat(40) }),
+      await connect(baseURL, "laptop", tokens.laptop, { version: alex.version, commit: "1".repeat(40), started_at: "2025-03-04T05:06:00Z", booted_at: "2025-03-01T02:03:00Z" }),
       await connect(baseURL, "builder", tokens.builder, { version: "3.0.0", commit: "2".repeat(40) }),
       await connect(baseURL, "plain", tokens.plain, { version: "3.0.0", commit: "dev" }),
     ];
     const open = (name) => visit(page, name);
     const version = (name) => page.locator(`[data-node-version="${name}"]:visible`);
+    const started = (name) => page.locator(`[data-node-started="${name}"]:visible`);
+    const at = (iso) => page.evaluate((iso) => new Date(iso).toLocaleString("zh-CN", {
+      year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), iso);
 
     await page.goto("/");
     await open("设备");
@@ -54,6 +57,17 @@ for (const width of [390, 1440]) {
     await expect(version("builder")).toHaveText("3.0.0 · 22222222，比 Alex 旧，要更新");
     await expect(version("plain")).toHaveText("3.0.0，没有提交号，看不出和 Alex 是不是同一版");
     await expect(version("spare")).toHaveText("版本未知，连上后才知道");
+    // Alex itself and its own device say it of the programs that really run here.
+    const status = await (await request.get("/api/v1/status")).json();
+    const local = (await (await request.get("/api/v1/nodes")).json()).nodes.find((n) => n.Name === "local");
+    for (const time of [status.started_at, local.StartedAt]) expect(Math.abs(Date.now() - Date.parse(time))).toBeLessThan(10 * 60_000);
+    await expect(page.locator("[data-alex-started]")).toHaveText(alex.commit === "dev"
+      ? `这次 ${await at(status.started_at)} 启动。`
+      : `这一版 ${await at(status.version_since)} 换上，这次 ${await at(status.started_at)} 启动。`);
+    await expect(started("local")).toHaveText(`程序 ${await at(local.StartedAt)} 启动`);
+    await expect(started("laptop")).toHaveText(`程序 ${await at("2025-03-04T05:06:00Z")} 启动`);
+    await expect(started("studio")).toHaveText("没有上报程序启动时间");
+    await expect(started("spare")).toHaveCount(0);
     expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
     await version("spare").scrollIntoViewIfNeeded();
     await capture(page, "versions");
@@ -77,8 +91,11 @@ for (const width of [390, 1440]) {
     else await page.locator('[data-node-row="laptop"]').click();
     await expect(page).toHaveURL(/\/nodes\/nod_/);
     await expect(version("laptop")).toContainText("和 Alex 不是同一版");
+    await expect(started("laptop")).toHaveText(`程序 ${await at("2025-03-04T05:06:00Z")} 启动`);
+    await expect(page.getByText(`电脑 ${await at("2025-03-01T02:03:00Z")} 开机`)).toBeVisible();
     await capture(page, "detail");
     for (const leave of close) leave();
+    await expect(started("laptop")).toHaveText(`上次连上时，程序是 ${await at("2025-03-04T05:06:00Z")} 启动的`);
   });
 }
 
@@ -109,7 +126,8 @@ test.describe("从自己的域名进来", () => {
       await expect(page).toHaveURL(/\/nodes\/nod_/);
       await expect(page.getByText(older)).toBeVisible();
       await capture(page, "refused-detail");
-      const leave = await connect(site.hub, "laptop", tokens.laptop, { version: "3.0.1", commit: "dev" });
+      const leave = await connect(site.hub, "laptop", tokens.laptop, { version: "3.0.1", commit: "dev", started_at: new Date().toISOString() });
+      await expect(page.locator('[data-node-started="laptop"]:visible')).toHaveText(/^程序 .+ 启动$/);
       await expect(page.getByText(older)).toHaveCount(0);
       await expect(page.locator("main").getByText("在线", { exact: true }).locator("visible=true")).not.toHaveCount(0);
       const config = await (await request.get("/api/v1/config")).json();
@@ -119,6 +137,7 @@ test.describe("从自己的域名进来", () => {
       await expect(row("laptop")).toHaveText(unknown);
       await page.goto("/nodes");
       await expect(row("laptop")).toHaveText(unknown);
+      await expect(page.locator('[data-node-started="laptop"]:visible')).toHaveText(/^Program running since /);
       leave();
     });
   }
