@@ -35,11 +35,12 @@ func (s *Store) CreateLinkedMission(ctx context.Context, m domain.Mission, initi
 }
 
 // CreateMissionAt is CreateLinkedMission for a goal that nobody works on yet. at is the
-// directory in which it is to be done, if its project does not say so.
-func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal string, constraints, milestones []string, projectID string, at ProjectFolder) (domain.Mission, domain.MissionRevision, error) {
+// directory in which it is to be done, if its project does not say so. byDefault is for a
+// project that nobody chose: the work is done there, and says nothing about what it is on.
+func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal string, constraints, milestones []string, projectID string, byDefault bool, at ProjectFolder) (domain.Mission, domain.MissionRevision, error) {
 	return s.createMission(ctx, m, goal, constraints, milestones, "owner", projectID, func(tx *sql.Tx, mid domain.MissionID) error {
-		if at.Path == "" {
-			return nil
+		if err := markDefault(ctx, tx, mid, byDefault); err != nil || at.Path == "" {
+			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,node_id,cwd) VALUES(?1,?2,?3) ON CONFLICT(mission_id) DO UPDATE SET node_id=?2,cwd=?3`, mid, at.NodeID, at.Path)
 		return err
@@ -47,12 +48,23 @@ func (s *Store) CreateMissionAt(ctx context.Context, m domain.Mission, goal stri
 }
 
 // CreateRunningMission is CreateLinkedMission for what the owner says in the
-// turn that is running in the conversation.
-func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, authorID, projectID string, threadID domain.ThreadID) (domain.Mission, error) {
+// turn that is running in the conversation. For byDefault see CreateMissionAt.
+func (s *Store) CreateRunningMission(ctx context.Context, m domain.Mission, goal string, milestones []string, authorID, projectID string, byDefault bool, threadID domain.ThreadID) (domain.Mission, error) {
 	m, _, err := s.createMission(ctx, m, goal, nil, milestones, authorID, projectID, func(tx *sql.Tx, mid domain.MissionID) error {
+		if err := markDefault(ctx, tx, mid, byDefault); err != nil {
+			return err
+		}
 		return linkRunningTurn(ctx, tx, mid, threadID, "", "")
 	})
 	return m, err
+}
+
+func markDefault(ctx context.Context, tx *sql.Tx, mid domain.MissionID, byDefault bool) error {
+	if !byDefault {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET by_default=1 WHERE mission_id=?`, mid)
+	return err
 }
 
 func (s *Store) createMission(ctx context.Context, m domain.Mission, initialGoal string, constraints, milestones []string, authorID, projectID string, link func(*sql.Tx, domain.MissionID) error) (domain.Mission, domain.MissionRevision, error) {

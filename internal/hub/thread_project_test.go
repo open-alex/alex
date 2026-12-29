@@ -222,3 +222,70 @@ func TestFilingAMatterCanBeTakenBack(t *testing.T) {
 		t.Errorf("taken back, one is in %q, the other in %q", a, b)
 	}
 }
+
+// A goal that is put off where nobody said where to work is done in the default project.
+// That says nothing about what it is on: not when it is written down, and not once the
+// conversation has gone on in that project's directory. A project he chooses does.
+func TestDefaultProjectIsNotWhatAConversationIsAbout(t *testing.T) {
+	h, mac := ownerDesk(t)
+	kite, err := h.store.SaveProject(t.Context(), store.Project{Name: "Kite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	judge := &projectJudge{sure: 0.5, word: "风筝", name: "Kite"}
+	judge.serve(t, h)
+	about := chat(t, h, "风筝的侧栏标签太长了", withCC(nil))
+	first := mac.dispatched(1)
+	other := chat(t, h, "这个地方的颜色太深", withCC(nil))
+	second := mac.dispatched(2)
+	home, err := h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: mac.id, Path: hostedRepo, VCS: "git"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.store.SetProjectPolicy(t.Context(), home, &store.ProjectPolicy{NodeID: mac.id, Repository: hostedRepo, Check: "regression", Finish: "commit", Branch: "main", Default: true}); err != nil {
+		t.Fatal(err)
+	}
+	wait := map[string]any{"action": "wait", "until": "time", "seconds": 3600, "then": "核对上线了没有"}
+	asks(t, h, first, wait)
+	asks(t, h, second, wait)
+	asks(t, h, second, map[string]any{"action": "later", "goal": "把颜色改浅"})
+
+	byDefault, err := h.store.InDefaultProject(t.Context())
+	if err != nil || len(byDefault) != 3 {
+		t.Fatalf("by default: %v, %v", byDefault, err)
+	}
+	for mid := range byDefault { // the work is still done there
+		if w, err := h.store.MissionWorkspace(t.Context(), mid, 1); err != nil || w.ProjectID != home {
+			t.Errorf("%s is in %q, %v", mid, w.ProjectID, err)
+		}
+	}
+	if _, err = h.store.Writer().ExecContext(t.Context(), `UPDATE sessions SET cwd=?`, hostedRepo); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []domain.ThreadID{about.ThreadID, other.ThreadID} {
+		if got := listedIn(t, h, id); got != "" {
+			t.Errorf("listed in %q because it waits", got)
+		}
+	}
+	judge.says(0.99)
+	if w := webCall(t, h, "POST", "/api/v1/projects", map[string]any{"name": "Redis", "folders": []any{}}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	soonIn(t, h, about.ThreadID, "Kite:alex")
+	if got := listedIn(t, h, other.ThreadID); got != "" {
+		t.Errorf("what is about nothing known is in %q", got)
+	}
+
+	th, err := h.store.GetThread(t.Context(), other.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []struct{ id, name string }{{kite, "Kite:"}, {home, "app:"}} {
+		if err = h.store.ChangeMission(t.Context(), th.MissionID, store.MissionChange{Revision: 1, ProjectID: &to.id}); err != nil {
+			t.Fatal(err)
+		}
+		if got := listedIn(t, h, other.ThreadID); got != to.name {
+			t.Errorf("he put the goal in %s, it is listed in %q", to.name, got)
+		}
+	}
+}

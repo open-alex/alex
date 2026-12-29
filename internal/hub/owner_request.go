@@ -447,6 +447,16 @@ func (c *ownerCall) project(ctx context.Context, byDefault bool) (store.HostedPr
 	return p, ok, nil
 }
 
+// nobodySaid tells whether a goal made here is in its project only because nobody said
+// where: there is no directory, or the goal of this conversation came to it that way.
+func (c *ownerCall) nobodySaid(ctx context.Context) (bool, error) {
+	if c.th.MissionID != "" {
+		all, err := c.h.store.InDefaultProject(ctx)
+		return all[c.th.MissionID], err
+	}
+	return !slices.ContainsFunc(append([]string{c.sess.CWD}, c.sess.ScopeRoots...), filepath.IsAbs), nil
+}
+
 // milestones are what the owner named as proof that it is done. Alex adds none:
 // they would be read as his.
 func (c *ownerCall) milestones() []string {
@@ -552,7 +562,7 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 			still = stillComes(ctx, h, waits)
 		}
 	} else {
-		m, err := h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, milestones, theOwner, project.ID, c.th.ID)
+		m, err := h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, milestones, theOwner, project.ID, false, c.th.ID)
 		if err != nil {
 			return none, err
 		}
@@ -586,7 +596,11 @@ func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
 			where = []string{say.T("在设备 %s 的目录 %s 里做", nameOfDevice(ctx, c.h, at.NodeID), dir)}
 		}
 	}
-	m, rev, err := c.h.store.CreateMissionAt(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), project.ID, at)
+	nobodySaid, err := c.nobodySaid(ctx)
+	if err != nil {
+		return none, err
+	}
+	m, rev, err := c.h.store.CreateMissionAt(ctx, domain.Mission{AgentID: c.th.AgentID, Title: shorten(goal, 48)}, goal, where, c.milestones(), project.ID, hosted && nobodySaid, at)
 	if err != nil {
 		return none, err
 	}
@@ -814,7 +828,11 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		if q.forWork() && goal == q.Instruction && len(milestones) == 0 { // it only has to wait for its turn, and ends like what he asks for right away
 			author = alexAuthor
 		}
-		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: title}, goal, milestones, author, project.ID, c.th.ID)
+		nobodySaid, err := c.nobodySaid(ctx)
+		if err != nil {
+			return none, err
+		}
+		m, err := c.h.store.CreateRunningMission(ctx, domain.Mission{AgentID: c.th.AgentID, Title: title}, goal, milestones, author, project.ID, hosted && nobodySaid, c.th.ID)
 		if err != nil {
 			return none, err
 		}
@@ -1085,7 +1103,7 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 	first := domain.Mission{Title: say.T("%s · 启动", name), AgentID: c.th.AgentID}
 	linked := say.T("它有自己的事项，这条对话仍留在原来的事项里。")
 	if c.th.MissionID == "" {
-		first, err = h.store.CreateRunningMission(ctx, first, say.T(projectSetupGoal), nil, theOwner, project, c.th.ID)
+		first, err = h.store.CreateRunningMission(ctx, first, say.T(projectSetupGoal), nil, theOwner, project, false, c.th.ID)
 		linked = say.T("本次对话已关联。直接告诉我希望交付什么，后续工作会留在这个项目里。")
 	} else {
 		first, _, err = h.store.CreateLinkedMission(ctx, first, say.T(projectSetupGoal), nil, nil, "owner", project, "")
