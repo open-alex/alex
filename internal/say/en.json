@@ -2452,5 +2452,9 @@
   "，它改文件、跑命令都会直接做，拦不拦由它自己定": ", which edits files and runs commands right away and decides by itself what to stop",
   "，未核实独立交付": "; its delivery was not checked independently",
   "：": ": ",
-  "；": "; "
+  "；": "; ",
+  "用时 %s": "Took %s",
+  "改了 %d 个文件": "%d files changed",
+  "%d 件事做完了": "%d pieces of work are done",
+  "%d 件事做完了，%d 件在等你": "%d pieces of work are done, %d wait for you"
 }

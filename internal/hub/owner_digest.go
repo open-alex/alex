@@ -39,7 +39,7 @@ func (d noticeDigest) active(all map[string]notice, p *domain.NoticePreferences)
 
 func (g noticeGroup) passive() bool {
 	for _, c := range g.cases {
-		if c.kind == "" || c.kind == noticeBatch || c.approval != nil || c.choice != nil {
+		if c.kind == "" || c.kind == noticeBatch || c.kind == noticeDone || c.approval != nil || c.choice != nil {
 			return false
 		}
 	}

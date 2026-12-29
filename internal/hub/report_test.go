@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -86,4 +87,115 @@ func TestReportSaysHowItCameOut(t *testing.T) {
 	if row = lastRow(t, h); row.Report != "failed" || row.Took < reportAfter.Milliseconds() {
 		t.Fatalf("%q %d", row.Report, row.Took)
 	}
+}
+
+// handsOver is work from the front page that has been going on for a while.
+func (r *awayRig) handsOver(text string, ago time.Duration) SendResult {
+	r.Helper()
+	res := r.say("", text)
+	began(r.T, r.h, ago)
+	return res
+}
+
+func TestFeishuTellsThatLongWorkIsDone(t *testing.T) {
+	r := started(t)
+	res := r.handsOver("把手册重写一遍", 12*time.Minute)
+	r.device(res, protocol.EventAssistantMessage, map[string]any{"text": "三章都**重写好了**。\n\n明细在下面。"})
+	r.device(res, protocol.EventSessionCompleted, map[string]any{"files": []protocol.TurnFile{{Path: "a.md"}, {Path: "b.md"}}})
+	r.wait(40 * time.Second)
+	r.want(0)
+	r.wait(10 * time.Second)
+	r.want(1, "做完了", "把手册重写一遍", "三章都重写好了。", "用时 12 分", "改了 2 个文件", linkTo(res))
+	if strings.Contains(r.cards()[0], "明细在下面") || strings.Contains(r.cards()[0], "在等你") {
+		t.Fatal(r.cards()[0])
+	}
+	r.wait(time.Minute)
+	r.restart()
+	r.wait(time.Minute)
+	r.want(1)
+}
+
+func TestFeishuLeavesOutWorkHeNeedNotHearOf(t *testing.T) {
+	for name, run := range map[string]func(*awayRig) int{
+		"他在网页上看过了": func(r *awayRig) int {
+			res := r.handsOver("重写手册", 12*time.Minute)
+			r.answers(res, "写好了")
+			reply := unreadReply(r.T, r.h, res.ThreadID)
+			if reply == "" {
+				r.Fatal("做得久的没有算未读")
+			}
+			if w := r.web("POST", "/api/v1/threads/"+string(res.ThreadID)+"/seen?reply="+reply, nil); w.Code != 200 {
+				r.Fatal(w.Code, w.Body)
+			}
+			return 0
+		},
+		"一会儿就做完": func(r *awayRig) int {
+			r.answers(r.handsOver("重写手册", 4*time.Minute), "写好了")
+			return 0
+		},
+		"关了这一类": func(r *awayRig) int {
+			r.preferences([]string{noticeDone}, nil)
+			r.answers(r.handsOver("重写手册", 12*time.Minute), "写好了")
+			return 0
+		},
+		"关了飞书通知": func(r *awayRig) int {
+			r.settings(map[string]any{"private_notices": false})
+			r.answers(r.handsOver("重写手册", 12*time.Minute), "写好了")
+			return 0
+		},
+		"他说过做完告诉他，只说一次": func(r *awayRig) int {
+			res := r.handsOver("重写手册", 12*time.Minute)
+			r.asks(res, map[string]any{"action": "tell_when_done"})
+			r.answers(res, "写好了")
+			r.tick(time.Second)
+			return 1
+		},
+		"没做完只发原来那张": func(r *awayRig) int {
+			r.fail(r.handsOver("重写手册", 12*time.Minute), domain.ErrAPI5xx, "503")
+			return 1
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := started(t)
+			n := run(r)
+			r.wait(time.Minute)
+			r.wait(time.Minute)
+			r.want(n)
+		})
+	}
+}
+
+// What got done before Alex told this stays where it is, and so does it before he
+// switched notices on.
+func TestFeishuDoesNotBringUpWorkDoneBefore(t *testing.T) {
+	r := started(t)
+	if _, err := r.h.store.Writer().ExecContext(t.Context(), `DELETE FROM system_state WHERE key=?`, doneSinceKey); err != nil {
+		t.Fatal(err)
+	}
+	r.answers(r.handsOver("上个月的活", 12*time.Minute), "写好了")
+	r.wait(time.Minute)
+	r.wait(time.Minute)
+	r.want(0)
+}
+
+func TestFeishuSeveralDoneOnOneCard(t *testing.T) {
+	r := started(t)
+	for _, what := range []string{"一", "二", "三", "四"} {
+		r.answers(r.handsOver("第"+what+"件", 12*time.Minute), what+"好了")
+	}
+	r.wait(time.Minute)
+	r.want(1, "4 件事做完了", "一好了", "四好了")
+	if strings.Contains(r.cards()[0], "在等你") || strings.Contains(r.cards()[0], "停下的") {
+		t.Fatal(r.cards()[0])
+	}
+}
+
+func TestFeishuAsksInsteadOfSayingDone(t *testing.T) {
+	r := newChoiceRig(t)
+	res := r.begins("把导出做完")
+	began(t, r.h, 12*time.Minute)
+	r.asks(res)
+	r.wait(time.Minute)
+	r.wait(time.Minute)
+	r.want(1, "先发哪一版")
 }

@@ -13573,6 +13573,10 @@ msgstr "重置"
 msgid "重试"
 msgstr "重试"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "长任务做完了，你还没看过"
+msgstr "长任务做完了，你还没看过"
+
 #: src/components/shell/pages.ts
 #: src/pages/SettingsPage.tsx
 msgid "长期记忆"

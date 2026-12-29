@@ -241,6 +241,7 @@ test.describe("域名入口", () => {
     });
     await page.goto("/channels");
     await expect(page.getByRole("switch", { name: "一批任务的处理结果", exact: true })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "长任务做完了，你还没看过", exact: true })).toBeChecked();
     const box = page.getByRole("region", { name: "补权限", exact: true });
     await expect(box).toContainText("比现在新建的少 2 项权限");
     await button("补权限").click();

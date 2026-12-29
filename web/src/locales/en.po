@@ -13573,6 +13573,10 @@ msgstr "Reset"
 msgid "重试"
 msgstr "Retry"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "长任务做完了，你还没看过"
+msgstr "Long work got done and you have not seen it"
+
 #: src/components/shell/pages.ts
 #: src/pages/SettingsPage.tsx
 msgid "长期记忆"

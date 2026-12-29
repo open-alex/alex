@@ -95,6 +95,7 @@ export function PrivateNoticesSwitch() {
   const kinds = [
     ["approval", t`操作等我批准`], ["choice", t`需要我选择`], ["confirmation", t`事项等我确认完成`],
     ["failure", t`任务失败或暂停`], ["schedule", t`定时任务没能开始`], ["wait", t`等待条件未满足`], ["batch", t`一批任务的处理结果`],
+    ["done", t`长任务做完了，你还没看过`],
   ];
   return (
     <section className="flex min-w-0 flex-col gap-3 border-t border-[var(--hairline)] pt-3">
