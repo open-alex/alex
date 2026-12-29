@@ -4033,6 +4033,15 @@ msgstr "Unmark — {label}"
 msgid "取消等待"
 msgstr "Cancel waiting"
 
+#: src/components/shell/Tree.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "取消置顶"
+msgstr "Unpin"
+
+#: src/components/shell/Tree.tsx
+msgid "取消置顶「{title}」"
+msgstr "Unpin “{title}”"
+
 #: src/pages/RepositoriesPage.tsx
 msgid "取消选择"
 msgstr "Deselect"
@@ -9774,6 +9783,11 @@ msgstr "Nothing needs attention."
 msgid "没有取完，请再试一次。"
 msgstr "It did not come through whole. Please try again."
 
+#. placeholder {0}: e.message
+#: src/components/shell/usePin.ts
+msgid "没有取消成：{0}"
+msgstr "Could not unpin: {0}"
+
 #: src/pages/ProjectsPage.tsx
 msgid "没有可关联的独立事项"
 msgstr "No standalone missions to link"
@@ -9881,6 +9895,11 @@ msgstr "No matching missions."
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "Nothing is waiting for you"
+
+#. placeholder {0}: e.message
+#: src/components/shell/usePin.ts
+msgid "没有置顶成：{0}"
+msgstr "Could not pin: {0}"
 
 #: src/components/telemetry/QuotaCard.tsx
 msgid "没有能用的执行器。"
@@ -11459,6 +11478,20 @@ msgstr "Web"
 #: src/pages/LanguageCard.tsx
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "The page, notices and Feishu cards use this language. The language you use with Alex is not affected."
+
+#: src/components/shell/Tree.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "置顶"
+msgstr "Pin"
+
+#: src/components/shell/Tree.tsx
+msgctxt "左栏里的一区"
+msgid "置顶"
+msgstr "Pinned"
+
+#: src/components/shell/Tree.tsx
+msgid "置顶「{title}」"
+msgstr "Pin “{title}”"
 
 #. placeholder {0}: group.name
 #: src/components/shell/twigs.ts

@@ -166,6 +166,7 @@ export default class RequiredFlows {
       "one-count.spec.js": 7,
       "pages.spec.js": 4,
       "phone.spec.js": 12,
+      "pins.spec.js": 4,
       "quote.spec.js": 12,
       "reading.spec.js": 2,
       "rereads.spec.js": 4,

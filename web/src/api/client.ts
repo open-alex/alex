@@ -767,6 +767,8 @@ export interface ThreadInfo {
   topic?: Topic;
   /** 说的不是一件事：闲聊、问进度、回顾和群里的，归不到哪件里。 */
   no_matter?: boolean;
+  /** 本人什么时候置顶的，没有置顶就没有。 */
+  pinned_at?: string;
 }
 
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
@@ -787,6 +789,8 @@ export interface ThreadFilter {
   archived?: boolean;
   /** 不写就没有群里的对话。too 是带上，only 是只要这些。 */
   groups?: "too" | "only";
+  /** 置顶的多早都在第一页，群里的也算。只有左栏这样要。 */
+  pinned?: boolean;
 }
 
 export interface ThreadPage {
@@ -1602,13 +1606,14 @@ export const api = {
   timelineSeen: (id: string) =>
     reqJSON<unknown>("/api/v1/timeline/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ id }) }),
   threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
-  threadPage: ({ q = "", node = "", archived, groups }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
-    reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "" })}`, { headers: webHeaders, signal }),
+  threadPage: ({ q = "", node = "", archived, groups, pinned }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
+    reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "", ...(pinned && { pinned: "1" }) })}`, { headers: webHeaders, signal }),
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
   /** 只写变了的那几样，别的不动。 */
   saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
   changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
+  pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
   /** 归属的编号都可以是话题的，也可以是里面任何一条对话的。 */
   fileThread: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ with: into }) }),
   dismissTopic: (id: string, target: string) => reqJSON<{ dismissed: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/topic?advice=${encodeURIComponent(target)}`, { method: "DELETE", headers: webHeaders }),

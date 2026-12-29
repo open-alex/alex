@@ -4033,6 +4033,15 @@ msgstr "取消标记：{label}"
 msgid "取消等待"
 msgstr "取消等待"
 
+#: src/components/shell/Tree.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "取消置顶"
+msgstr "取消置顶"
+
+#: src/components/shell/Tree.tsx
+msgid "取消置顶「{title}」"
+msgstr "取消置顶「{title}」"
+
 #: src/pages/RepositoriesPage.tsx
 msgid "取消选择"
 msgstr "取消选择"
@@ -9774,6 +9783,11 @@ msgstr "没有发现要处理的。"
 msgid "没有取完，请再试一次。"
 msgstr "没有取完，请再试一次。"
 
+#. placeholder {0}: e.message
+#: src/components/shell/usePin.ts
+msgid "没有取消成：{0}"
+msgstr "没有取消成：{0}"
+
 #: src/pages/ProjectsPage.tsx
 msgid "没有可关联的独立事项"
 msgstr "没有可关联的独立事项"
@@ -9881,6 +9895,11 @@ msgstr "没有符合条件的事项。"
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "没有等你的"
+
+#. placeholder {0}: e.message
+#: src/components/shell/usePin.ts
+msgid "没有置顶成：{0}"
+msgstr "没有置顶成：{0}"
 
 #: src/components/telemetry/QuotaCard.tsx
 msgid "没有能用的执行器。"
@@ -11459,6 +11478,20 @@ msgstr "网页"
 #: src/pages/LanguageCard.tsx
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
+
+#: src/components/shell/Tree.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "置顶"
+msgstr "置顶"
+
+#: src/components/shell/Tree.tsx
+msgctxt "左栏里的一区"
+msgid "置顶"
+msgstr "置顶"
+
+#: src/components/shell/Tree.tsx
+msgid "置顶「{title}」"
+msgstr "置顶「{title}」"
 
 #. placeholder {0}: group.name
 #: src/components/shell/twigs.ts

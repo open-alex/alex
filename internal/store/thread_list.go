@@ -16,6 +16,7 @@ import (
 // others asked in groups.
 type ThreadFilter struct {
 	KeepUnreadReplies bool   // only for the owner looking at the conversation list
+	KeepPinned        bool   // the same: what he pinned is on the first page however old it is, and if it is of a group
 	Words             string // these, in the title as they are, or all of them in one message
 	Node              domain.NodeID
 	Archived          bool
@@ -62,7 +63,11 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	case GroupsOnly:
 		where += ` AND ` + ofAGroup
 	default:
-		where += ` AND NOT ` + ofAGroup
+		if f.KeepPinned {
+			where += ` AND (pinned_at<>'' OR NOT ` + ofAGroup + `)`
+		} else {
+			where += ` AND NOT ` + ofAGroup
+		}
 	}
 	if words := strings.Fields(f.Words); len(words) > 0 {
 		words = words[:min(len(words), 50)]
@@ -83,6 +88,9 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	if f.KeepUnreadReplies {
 		keep += ` OR EXISTS(SELECT 1 FROM system_state s JOIN messages m ON m.id=s.value
 			WHERE s.key='` + unreadReply + `'||threads.id AND m.thread_id=threads.id AND NOT m.recalled)`
+	}
+	if f.KeepPinned {
+		keep += ` OR pinned_at<>''`
 	}
 	if f.Before != "" {
 		at, row, _ := strings.Cut(f.Before, "~")
@@ -157,4 +165,45 @@ func (s *Store) ChangeThread(ctx context.Context, id domain.ThreadID, title stri
 		return errors.Join(err, sql.ErrNoRows)
 	}
 	return nil
+}
+
+// PinThread keeps a conversation at the top of the owner's list, or lets it go
+// back to where it was. Nothing else about it changes, not even when somebody
+// last spoke in it. Pinned once more it keeps its place among the pinned.
+func (s *Store) PinThread(ctx context.Context, id domain.ThreadID, on bool) error {
+	at := ""
+	if on {
+		at = nowRFC3339()
+	}
+	res, err := s.writer.ExecContext(ctx, `UPDATE threads SET pinned_at=CASE WHEN ?1<>'' AND pinned_at<>'' THEN pinned_at ELSE ?1 END WHERE id=?2`, at, string(id))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, sql.ErrNoRows)
+	}
+	return nil
+}
+
+// PinnedThreads tells which of these conversations he pinned, and when.
+func (s *Store) PinnedThreads(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]string, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,pinned_at FROM threads WHERE pinned_at<>'' AND id IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.ThreadID]string{}
+	for rows.Next() {
+		var id domain.ThreadID
+		var at string
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
 }

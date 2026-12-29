@@ -36,7 +36,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   thread?: { id: string; title: string; no_matter?: boolean };
   topic?: Topic;
   /** 说的是这条对话自己，也能改名、复制编号。知道它归档了没有，才能归档、取回。时间线上一句话的旁边没有。 */
-  own?: { archived?: boolean; handover?: boolean };
+  own?: { archived?: boolean; handover?: boolean; pinned?: boolean; /** 左栏里才能置顶 */ onPin?: () => void };
   /** 改成了，现在在哪件里。 */
   onDone?: (topic?: Topic) => void;
 }) {
@@ -80,6 +80,10 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   return (
     <Menu key="acts" {...frame} title={thread?.title ?? topic?.title ?? ""}>
       {thread && own && <Item icon="edit" name={t`改名…`} disabled={busy} onPick={() => setStep("title")} />}
+      {own?.onPin && <Item icon="pin" name={own.pinned ? t`取消置顶` : t`置顶`} disabled={busy} onPick={() => {
+        onClose();
+        own.onPin!();
+      }} />}
       {thread && own?.archived !== undefined && <Item icon={own.archived ? <ArchiveRestore className="i sm" aria-hidden="true" /> : <Archive className="i sm" aria-hidden="true" />} name={own.archived ? t`取回` : t`归档`} disabled={busy} onPick={() => change.mutate(() => putAway(qc, thread, !own.archived))} />}
       {thread && own && <Item icon="copy" name={t`复制对话 ID`} onPick={() => change.mutate(() => navigator.clipboard.writeText(thread.id).then(() => toast(t`已复制 ID`)))} />}
       {thread && own?.handover && <Item icon="term" name={t`终端接管`} disabled={busy} onPick={() => change.mutate(async () => {

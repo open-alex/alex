@@ -405,7 +405,7 @@ test("键盘也能归：Shift+F10 打开这一行的选单，关上以后上下�
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menu", { name: "写这周的周报" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "改名…", exact: true })).toBeFocused();
-  for (const next of [/^归档/, /^复制对话 ID/, /^终端接管/, /^归到哪件事/]) {
+  for (const next of [/^置顶/, /^归档/, /^复制对话 ID/, /^终端接管/, /^归到哪件事/]) {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: next })).toBeFocused();
   }

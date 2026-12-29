@@ -39,6 +39,7 @@ type threadListItem struct {
 	Project       *whichProject               `json:"project,omitempty"`
 	Topic         *store.Topic                `json:"topic,omitempty"`
 	NoMatter      bool                        `json:"no_matter,omitempty"` // it can be put into no topic
+	PinnedAt      string                      `json:"pinned_at,omitempty"` // only the owner is told
 }
 
 // whichGroup is where a conversation takes place that is not the owner's own.
@@ -95,9 +96,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		// Sample before reading. A change during the read must count as missed, too.
 		revision := h.bus.revision.Load()
+		owner := h.ownerWorkspace(r)
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
 			Words: words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
-			Before: q.Get("before"), Limit: min(limit, 200), KeepUnreadReplies: h.ownerWorkspace(r),
+			Before: q.Get("before"), Limit: min(limit, 200), KeepUnreadReplies: owner, KeepPinned: owner && q.Get("pinned") == "1",
 		})
 		if errors.Is(err, store.ErrNoSuchPlace) {
 			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
@@ -125,7 +127,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		var topics map[domain.ThreadID]*store.Topic
 		var noMatter map[domain.ThreadID]bool
 		var unread map[domain.ThreadID]domain.MessageID
-		owner := h.ownerWorkspace(r)
+		var pinned map[domain.ThreadID]string
 		if owner { // as in groupRoutes
 			if groups, err = groupsOf(r.Context(), h, page.Threads); err == nil {
 				projects, err = projectsOf(r.Context(), h, page.Threads, latest)
@@ -139,6 +141,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if err == nil {
 				unread, err = h.store.UnreadReplies(r.Context(), numbersOf(page.Threads))
 			}
+			if err == nil {
+				pinned, err = h.store.PinnedThreads(r.Context(), numbersOf(page.Threads))
+			}
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -149,7 +154,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			th.Title = cleanThreadTitle(th.Title)
 			th.Unread = th.Unread || unread[th.ID] != ""
 			origin := origins[th.ID]
-			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: origin.from, Group: groups[th.ID], Project: projects[th.ID], Topic: origin.topic, NoMatter: noMatter[th.ID]}
+			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: origin.from, Group: groups[th.ID], Project: projects[th.ID], Topic: origin.topic, NoMatter: noMatter[th.ID], PinnedAt: pinned[th.ID]}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,
@@ -169,6 +174,8 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"threads": items, "total": page.Total, "next": page.Next, "revision": revision})
 	})
 
+	mux.HandleFunc("PUT /api/v1/threads/{thread}/pin", pinThread(h, true))
+	mux.HandleFunc("DELETE /api/v1/threads/{thread}/pin", pinThread(h, false))
 	mux.HandleFunc("/api/v1/threads/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/threads/")
 		parts := strings.Split(strings.Trim(path, "/"), "/")
@@ -305,6 +312,25 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		http.NotFound(w, r)
 	})
+}
+
+// pinThread moves a conversation to the top of the owner's list or back. It is no
+// news about the conversation, so only the lists are read again.
+func pinThread(h *Hub, on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := domain.ThreadID(r.PathValue("thread"))
+		err := h.store.PinThread(r.Context(), id, on)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, say.T("没有找到，请刷新后再试"), http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.bus.Publish("thread.pinned", map[string]any{"thread_id": id})
+		writeJSON(w, http.StatusOK, map[string]bool{"pinned": on})
+	}
 }
 
 const longestTitle = 200

@@ -83,6 +83,7 @@
   "patrol.spec.js": 2,
   "permission.spec.js": 58,
   "phone.spec.js": 12,
+  "pins.spec.js": 19,
   "pictures.spec.js": 4,
   "plain-words.spec.js": 1,
   "portable-settings.spec.js": 2,

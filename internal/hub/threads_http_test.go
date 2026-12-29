@@ -251,3 +251,97 @@ func TestWhatIsTakenBackIsNoLongerTheName(t *testing.T) {
 		})
 	}
 }
+
+// What he pinned is there however old it is, on every device of his and on none
+// of the others'. Only its place changes: not when it was last spoken in, nor the
+// list anybody else reads.
+func TestPinnedStaysWithinReach(t *testing.T) {
+	h := stagingHub(t)
+	ctx := t.Context()
+	ag, per, err := h.EnsureDefaults(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	begin := func(chat, title string) domain.ThreadID {
+		c, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "web", ExternalChatID: chat, AgentID: ag.ID, PersonaID: per.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: c.ID, AgentID: ag.ID, PersonaID: per.ID, Title: title, Status: "completed"}, store.ByOwner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.ID
+	}
+	old, group := begin("main", "最早的"), begin("ext:oc_ops", "群里的")
+	begin("main", "中间的")
+	last := begin("main", "最近的")
+	type listed struct {
+		Threads []threadListItem `json:"threads"`
+		Total   int              `json:"total"`
+	}
+	list := func(query string, edit func(*http.Request)) (out listed) {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/threads?limit=1"+query, nil, edit)
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body, err)
+		}
+		return out
+	}
+	titles := func(l listed) (out string) {
+		for _, th := range l.Threads {
+			out += th.Title
+			if th.PinnedAt != "" {
+				out += "*"
+			}
+			out += " "
+		}
+		return strings.TrimSpace(out)
+	}
+	pin := func(method string, id domain.ThreadID, want int, edit func(*http.Request)) {
+		t.Helper()
+		if w := webCall(t, h, method, "/api/v1/threads/"+string(id)+"/pin", nil, edit); w.Code != want {
+			t.Fatalf("%s %s: %d %s", method, id, w.Code, w.Body)
+		}
+	}
+	before, err := h.store.GetThread(ctx, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger := func(r *http.Request) { r.Header.Del("X-Alex-Web"); r.RemoteAddr = "192.0.2.2:5000" }
+	pin("PUT", old, http.StatusForbidden, stranger)
+	if got := titles(list("&pinned=1", nil)); got != "最近的" {
+		t.Fatalf("a stranger pinned it: %s", got)
+	}
+	pin("PUT", old, http.StatusOK, nil)
+	pin("PUT", group, http.StatusOK, nil)
+	at := list("&pinned=1", nil)
+	if got := titles(at); got != "最近的 群里的* 最早的*" || at.Total != 4 {
+		t.Fatalf("%s, %d in all", got, at.Total)
+	}
+	pin("PUT", old, http.StatusOK, nil)
+	if again := list("&pinned=1", nil); again.Threads[2].PinnedAt != at.Threads[2].PinnedAt {
+		t.Error("pinned once more, it lost its place")
+	}
+	if after, err := h.store.GetThread(ctx, old); err != nil || !after.UpdatedAt.Equal(before.UpdatedAt) || after.Status != before.Status {
+		t.Errorf("more than its place changed: %+v %v", after, err)
+	}
+	if got := titles(list("", nil)); got != "最近的" {
+		t.Errorf("a list that did not ask for them has them: %s", got)
+	}
+	if w := webCall(t, h, "PATCH", "/api/v1/threads/"+string(old), map[string]any{"archived": true}, nil); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := titles(list("&pinned=1", nil)); got != "最近的 群里的*" {
+		t.Errorf("put away and still there: %s", got)
+	}
+	pin("DELETE", group, http.StatusOK, nil)
+	if got := titles(list("&pinned=1", nil)); got != "最近的" {
+		t.Errorf("let go and still there: %s", got)
+	}
+	pin("PUT", last, http.StatusOK, nil)
+	if got := titles(list("&pinned=1", nil)); got != "最近的*" {
+		t.Errorf("the latest one is there once: %s", got)
+	}
+	pin("PUT", "thr_none", http.StatusNotFound, nil)
+}
