@@ -571,7 +571,8 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
             if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":
                 shutil.copyfile(binary, out / "alex")
                 (out / "alex").chmod(0o700)
-                shutil.copytree(root / "platform-releases", out / "releases")
+                if (root / "platform-releases").is_dir():
+                    shutil.copytree(root / "platform-releases", out / "releases")
         ux = root / "ux"
         copy_browser_sources(ux)
         pw = "./node_modules/.bin/playwright"
@@ -582,7 +583,8 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
         if run([pw, "install", *deps, "--only-shell", "chromium"], log, ux, PLAYWRIGHT_SKIP_BROWSER_GC="1"):
             return 1
         match = "/(" + "|".join(re.escape(name) for name in specs) + ")$"
-        args = [pw, "test", "--workers=2", "--shuffle=alex-v1", match]
+        workers = 2 if os.environ.get("GITHUB_ACTIONS") == "true" else min(4, max(2, (os.cpu_count() or 2) // 4))
+        args = [pw, "test", f"--workers={workers}", "--shuffle=alex-v1", match]
         env = {}
         if exact:
             # Playwright rewrites its last-run file. Never point at the source
