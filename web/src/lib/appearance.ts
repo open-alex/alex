@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { palette, parseSkin, presetOf, presets, serializeSkin, validSkin, type Mode, type Skin } from "./skin";
+import { palette, parseSkin, presetOf, serializeSkin, validSkin, type Mode, type Skin } from "./skin";
+import { presets } from "./skin-presets";
 
 /** 外观只记在这个浏览器里，手机和电脑各记各的。载入时就用上，页面露面前已经是对的。 */
 const root = document.documentElement;

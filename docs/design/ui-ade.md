@@ -23,7 +23,9 @@
 
 「设置 → 外观」分别保存浅色和深色方案。选择「跟随系统」时，浏览器根据系统外观切换这两套设置。换预设会更新当前模式的配色、字体、对比度和半透明侧栏。切换模式不改另一套设置。浏览器中已保存的自定义值优先于预设，旧主题仍能导入。
 
-下表按 OpenAI [外观设置插图](https://learn.chatgpt.com/docs/reference/settings#appearance) 和 [2026 年 3 月 12 日 Codex 更新说明](https://learn.chatgpt.com/docs/changelog#codex-2026-03-12-app) 的[主题对照图](https://learn.chatgpt.com/images/codex/app/themes-side-by-side.webp) 整理。两处的 Dracula 字体不同，Alex 采用设置插图里的 Inter。表中数值是公开示例，不能据此推定每台设备的出厂默认值。Alex 原有的浅色和深色预设也可继续选用。
+Codex app 的主题共 29 个，按它提供的模式计 16 个浅色、28 个深色，Alex 全部提供，另留 Alex 原有的一浅一深。名单按本机安装的 Codex app 26.1218 核对。OpenAI 的文档只给出其中几个的取值，没有列全。
+
+官方公开过取值的 7 套按 OpenAI [外观设置插图](https://learn.chatgpt.com/docs/reference/settings#appearance) 和 [2026 年 3 月 12 日 Codex 更新说明](https://learn.chatgpt.com/docs/changelog#codex-2026-03-12-app) 的[主题对照图](https://learn.chatgpt.com/images/codex/app/themes-side-by-side.webp) 整理。两处的 Dracula 字体不同，Alex 采用设置插图里的 Inter。表中数值是公开示例，不能据此推定每台设备的出厂默认值。
 
 | 来源 | 模式 | 预设 | 强调色 | 背景色 | 前景色 | 对比度 | 界面字体 | 代码字体 | 半透明侧栏 |
 | --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- |
@@ -34,6 +36,20 @@
 | 更新说明 | 浅色 | Absolutely | `#CC7D5E` | `#F9F9F7` | `#2D2D2B` | 28 | Styrene A | 默认等宽 | 关 |
 | 更新说明 | 深色 | Everforest | `#A7C080` | `#2D353B` | `#D3C6AA` | 15 | Avenir | Menlo | 关 |
 | 更新说明 | 深色 | Matrix | `#1EFF5A` | `#0C170E` | `#B8FFCA` | 27 | ui-monospace | ui-monospace | 关 |
+
+其余 37 套在 `web/src/lib/skin-presets.ts`。对比度浅色 45、深色 60，Vercel 为 40 和 50。色值依据分三类：
+
+| 依据 | 主题 |
+| --- | --- |
+| 上游公开色板，三色都能对上 | Ayu（前景是上游半透明色叠在背景上的结果）、Catppuccin 深、Everforest 浅、GitHub（深色按 Primer Primitives 7.x）、Gruvbox、Material、Monokai、Night Owl、Nord、One、Oscurange（上游叫 Oscura Midnight）、Rosé Pine（Dawn 和 Moon）、Solarized、Tokyo Night、VS Code Plus、Xcode（对照 Xcode 自带的 Default 主题） |
+| 只有部分颜色能对上公开出处，其余按本机安装的 Codex app 里的取值 | Linear（浅色的强调色和前景）、Lobster（强调色、前景）、Raycast（强调色）、Vercel（Geist 的灰阶和蓝色，浅色强调色差一级） |
+| 没找到公开出处，三色都按本机安装的 Codex app 里的取值 | Absolutely 深、Notion、OG、Proof、Sentry、Temple |
+
+Solarized 浅色有一处有意的不同。官方正文色 base00 `#657B83` 在 base3 上只有 4.13∶1，Alex 改用同一色板的 base01 `#586E75`，为 4.99∶1。
+
+官方公开示例和本机安装的 Codex app 对不上时，Alex 用官方示例。涉及三色的有两处：Codex 浅色在应用里是强调色 `#339CFF`、前景 `#1A1C1F`，Matrix 在应用里的背景是 `#040805`。Absolutely 浅色、Dracula、Everforest 深色和 Matrix 的对比度、字体或侧栏也取自示例，应用没有给这些主题单独设同样的值。
+
+预设只决定强调色、背景、前景、对比度、字体和侧栏。代码高亮与成功、警告、出错的颜色由 Alex 按背景调整，不随主题各配一套。
 
 字体由本机提供，缺少时浏览器使用后备字体。`ui-monospace` 使用系统等宽字体。半透明效果遵守系统的「降低透明度」设置。为了让选中项和本人消息在着色背景上仍可读，Alex 会调整这些位置的文字颜色，必要时减淡局部底色，并保留用户填写和导出的原色。
 
