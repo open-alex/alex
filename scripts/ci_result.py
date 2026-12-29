@@ -187,11 +187,40 @@ def past_retention(start):
         return False
 
 
+def billing_hold(info):
+    """Only GitHub's check annotation can establish a billing refusal."""
+    # A failed job with no steps has no runner log. Probe one such job from
+    # this verified attempt. Never classify a test's output as a billing issue.
+    for job in info.get("jobs", []):
+        if not isinstance(job, dict) or job.get("steps") != [] or job.get("conclusion") not in ("failure", "startup_failure"):
+            continue
+        number = job.get("databaseId")
+        if type(number) is not int or number <= 0:
+            continue
+        try:
+            notes = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/check-runs/{number}/annotations", timeout=10))
+        except (Unknown, ValueError):
+            return False
+        if not isinstance(notes, list):
+            return False
+        for note in notes:
+            if not isinstance(note, dict) or note.get("annotation_level") != "failure":
+                continue
+            message = str(note.get("message", "")).casefold()
+            if "job was not started" in message and ("account payments" in message or "spending limit" in message):
+                return True
+        return False
+    return False
+
+
 def report(commit, run):
     """保留首轮失败的线索。只给复验命令提示，从不发起重跑。"""
-    log = failed_log(run) if failed(run) else ""
-    print(verdict(commit, run, log), flush=True)
     current = details(commit, run)
+    held = failed(run) and billing_hold(current)
+    # A mixed attempt can still have actual test failures to report.
+    no_steps = held and all(isinstance(job, dict) and job.get("steps") == [] for job in current["jobs"])
+    log = failed_log(run) if failed(run) and not no_steps else ""
+    print(verdict(commit, run, log), flush=True)
     count = current.get("attempt", 0)
     first = details(commit, run, first=True) if count > 1 else current
     start = first.get("createdAt") or current.get("createdAt")
@@ -214,6 +243,9 @@ def report(commit, run):
         show_failed("首轮", first)
     if failed(run):
         jobs = show_failed("本轮", current)
+        if held:
+            print("GitHub 因账单限制未启动作业。请账号所有者在 Billing & plans 核实付款状态和支出上限，恢复后再复验。")
+            return
         direct = [job for job in jobs if job.get("name") != "gates"]
         missing = missing_artifacts(commit, log, jobs)
         names = [str(j.get("name")) for j in direct]

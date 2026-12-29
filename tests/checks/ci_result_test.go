@@ -8,7 +8,7 @@ import (
 )
 
 // Run the real CLI in a throwaway checkout, also when the regression snapshot
-// has no .git. Only the two read commands below are available on fake GitHub.
+// has no .git. Only the read commands below are available on fake GitHub.
 func TestCIResult(t *testing.T) {
 	t.Parallel()
 	const commit = "0123456789abcdef0123456789abcdef01234567"
@@ -19,6 +19,16 @@ func TestCIResult(t *testing.T) {
 	const again = `{"databaseId":7,"headSha":"` + commit + `","event":"push","headBranch":"main","attempt":2,"status":"completed","conclusion":"success","createdAt":"2026-01-01T12:00:00Z","updatedAt":"2026-01-01T12:03:21Z","jobs":[{"name":"tests (hub 2/4)","conclusion":"success"}]}`
 	const failed = `[{"databaseId":7,"status":"completed","conclusion":"failure","url":"` + url + `"}]`
 	passed := strings.Replace(failed, "failure", "success", 1)
+	noSteps := strings.ReplaceAll(first, `"conclusion":"failure","completedAt"`, `"conclusion":"failure","steps":[],"completedAt"`)
+	noSteps = strings.Replace(noSteps, `"url":"https://example.invalid/job/999"`, `"steps":[],"url":"https://example.invalid/job/999"`, 1)
+	mixed := strings.Replace(noSteps, `"steps":[],"completedAt"`, `"steps":[{"name":"verify"}],"completedAt"`, 1)
+	notes := map[string]string{
+		"account limit":           `[{"annotation_level":"failure","message":"The job was not started because recent account payments have failed or your spending limit needs to be increased. PRIVATE"}]`,
+		"mixed account failure":   `[{"annotation_level":"failure","message":"The job was not started because of the spending limit"}]`,
+		"unrelated start failure": `[{"annotation_level":"failure","message":"The job was not started because a runner was unavailable."}]`,
+		"unrelated annotation":    `[{"annotation_level":"notice","message":"The job was not started because of the spending limit."}]`,
+		"invalid annotations":     "not json",
+	}
 	two := strings.Replace(first, gate, `{"name":"tests (rest)","databaseId":127,"conclusion":"failure"}`, 1)
 	stillFailed := strings.NewReplacer(`"attempt":1`, `"attempt":2`, "hub 2/4", "hub 3/4", "125", "128").Replace(first)
 	const buildMissing = "##[error]Unable to download artifact(s): Artifact not found for name: hub-race-" + commit
@@ -61,6 +71,12 @@ func TestCIResult(t *testing.T) {
 		exit                      int
 		contains, absent          []string
 	}{
+		{"account limit", failed, noSteps, "", 1, []string{"账单限制", "Billing & plans", "没有通过"}, []string{"gh run rerun", "TestOnLinux", "PRIVATE"}},
+		{"mixed account failure", failed, mixed, "", 1, []string{"账单限制", "TestOnLinux"}, []string{"gh run rerun"}},
+		{"unrelated start failure", failed, noSteps, "", 1, []string{"没有通过"}, []string{"账单限制"}},
+		{"unrelated annotation", failed, noSteps, "", 1, []string{"没有通过"}, []string{"账单限制"}},
+		{"invalid annotations", failed, noSteps, "", 1, []string{"没有通过"}, []string{"账单限制", "Traceback"}},
+		{"annotations unavailable", failed, noSteps, "", 1, []string{"没有通过"}, []string{"账单限制", "Traceback"}},
 		{"one failed shard", failed, first, "", 1,
 			[]string{"没有通过", "TestOnLinux", "首轮", "1分10秒", "总耗时", "tests (hub 2/4)", "https://example.invalid/job/999", "gh run rerun --job 125", url + "/attempts/1"},
 			[]string{"--job 999", "--job 126", "--failed"}},
@@ -143,6 +159,7 @@ func TestCIResult(t *testing.T) {
 echo "$*" >> calls
 case "$*" in
   "run list "*"--workflow ci.yml "*"--event push "*"--commit `+commit+` "*) result="$RUN" ;;
+  "api repos/{owner}/{repo}/check-runs/125/annotations") result="$NOTES" ;;
   "run view 7 --log-failed") printf '%s\n' "${FAIL_LOG:-tests (hub 2/4) --- FAIL: TestOnLinux (0.01s)}"; exit 0 ;;
   "run view 7 "*"--attempt 1 "*) result="$ORIGINAL" ;;
   "run view 7 --json "*) result="$VIEW" ;;
@@ -152,7 +169,7 @@ test -n "$result" || exit 1
 printf '%s\n' "$result"
 `)
 			out, code := bash(t, dir, "python3 scripts/ci_result.py", "PATH="+dir+":"+os.Getenv("PATH"),
-				"RUN="+tc.run, "VIEW="+tc.view, "ORIGINAL="+tc.original, "FAIL_LOG="+logs[tc.name])
+				"RUN="+tc.run, "VIEW="+tc.view, "ORIGINAL="+tc.original, "FAIL_LOG="+logs[tc.name], "NOTES="+notes[tc.name])
 			calls := read(t, dir, "calls")
 			if code != tc.exit || strings.Contains(calls, "unexpected command") || strings.Contains(calls, "rerun") ||
 				!strings.Contains(calls, "--branch main") || strings.Count(calls, "--log-failed") > 1 {
