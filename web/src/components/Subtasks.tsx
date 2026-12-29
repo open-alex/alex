@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { ArrowUpRight, ChevronDown, GitBranch } from "lucide-react";
 import { Link } from "wouter";
-import type { MessageInfo, MissionDetail, TaskInfo, TaskSession } from "@/api/client";
+import { useQuery } from "@tanstack/react-query";
+import { api, type MessageInfo, type MissionDetail, type TaskInfo, type TaskSession } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { stateName } from "@/lib/workStatus";
@@ -26,12 +27,31 @@ export function runFor(runs: Map<string, TaskRun>, message?: MessageInfo) {
     return run;
 }
 
+// Only translate a verified work receipt when every field can be accounted
+// for. Unknown output, extra fields and search matches keep the original text.
+export function taskReport({ task, session }: TaskRun, message: MessageInfo) {
+  if (message.ID !== session.reply_id || message.SenderType !== "assistant" ||
+      message.Truncated || message.Unfinished || !task.ReportSummary) return;
+  try {
+    const value = JSON.parse(message.Content);
+    if (!value || !["passed", "failed"].includes(value.action) ||
+        typeof value.summary !== "string" || typeof value.evidence !== "string" ||
+        Object.keys(value).length !== 3 || (value.action === "passed" ? "done" : "failed") !== task.Status ||
+        (value.summary + "\n" + value.evidence).trim() !== task.ReportSummary) return;
+    return task.ReportSummary;
+  } catch {
+    return;
+  }
+}
+
 function State({ status }: { status: string }) {
   const tone = status === "done" ? "success" : status === "failed" ? "danger" : status === "blocked" ? "warning" : "neutral";
   return <Badge size="md" tone={tone} dot>{stateName(status)}</Badge>;
 }
 
 export function SessionDetails({ run: { task, session }, inline = false }: { run: TaskRun; inline?: boolean }) {
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, staleTime: 60_000 });
+  const device = nodes.data?.find(n => n.ID === session.node_id)?.Name || session.node_id;
   return <details className="ax-run" data-task-session={task.ID} data-inline={inline || undefined}>
     <summary>
       {inline && <><GitBranch size={14} aria-hidden /><strong dir="auto">{task.Title}</strong><State status={task.Status} /></>}
@@ -39,7 +59,7 @@ export function SessionDetails({ run: { task, session }, inline = false }: { run
     </summary>
     <dl>
       {session.harness && <><dt>{t`执行器`}</dt><dd>{harnessDisplayName(session.harness)}</dd></>}
-      {session.node_id && <><dt>{t`设备`}</dt><dd>{session.node_id}</dd></>}
+      {session.node_id && <><dt>{t`设备`}</dt><dd title={session.node_id}>{device}</dd></>}
       {session.model && <><dt>{t`模型`}</dt><dd>{session.model}</dd></>}
       <dt>{t`会话编号`}</dt><dd><code>{session.session_id}</code></dd>
     </dl>

@@ -17,7 +17,7 @@
 .ax-subtask-name strong, .ax-run summary strong { font-weight: 550; color: var(--ink); }
 .ax-subtask-name strong { min-width: 0; }
 .ax-subtasks > li p { color: var(--ink-2); margin: 3px 0; white-space: pre-line; }
-.ax-run-links { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: start; }
+.ax-run-links { position: relative; }
 .ax-run-links, .ax-run { font-size: 12.5px; line-height: 1.6; }
 .ax-run-links > a, .ax-run summary {
   width: fit-content;
@@ -26,12 +26,14 @@
   cursor: pointer;
   border-radius: 6px;
 }
-.ax-run-links > a { justify-self: end; gap: 2px; }
+.ax-run-links > a { position: absolute; inset: 0 0 auto auto; gap: 2px; }
+.ax-run-links summary { max-width: calc(100% - 7.5em); }
 .ax-run summary { list-style: none; flex-wrap: wrap; }
 .ax-run summary::-webkit-details-marker { display: none; }
 .ax-run[open] summary > svg:last-child { transform: rotate(180deg); }
-.ax-run-links:has(details[open]) { grid-template-columns: minmax(0,1fr); }
-.ax-run-links:has(details[open]) > a { justify-self: start; }
+.ax-run-raw { font-size: 12px; color: var(--ink-2); }
+.ax-run-raw summary { width: fit-content; cursor: pointer; padding-block: 5px; }
+.ax-run-raw pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: 6px 0; }
 .ax-run dl {
   display: grid;
   grid-template-columns: auto minmax(0,1fr);

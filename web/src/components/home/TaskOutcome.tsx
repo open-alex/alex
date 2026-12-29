@@ -86,7 +86,9 @@ export function TaskOutcome({ data, onFollow }: { data: MissionDetail; onFollow?
   const instruction = last?.instruction ?? "";
   const promptText = useMemo(() => excerpt(instruction), [instruction]);
   const request = shorten(promptText.lead || promptText.points[0] || "", 40);
-  const quote = useMemo(() => excerpt(answer), [answer]);
+  const result = last?.advance?.phase === "review" && last.advance.state === "ready" && last.result === answer
+    ? last.advance.summary || answer : answer;
+  const quote = useMemo(() => excerpt(result), [result]);
   // An executor echoing the prompt has not supplied a conclusion.
   const lead = quote.lead !== promptText.lead ? quote.lead : "";
   const points = quote.points.filter(line => !promptText.points.includes(line));

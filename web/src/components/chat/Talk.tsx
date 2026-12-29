@@ -9,7 +9,7 @@ import { Answer } from "@/components/chat/Answer";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
-import { SessionDetails, runFor, type TaskRun } from "@/components/Subtasks";
+import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
 import { InlineFlow, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
@@ -191,7 +191,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   }, [detail.choices, msgs, past]);
 
   let who = "", turn = "";
-  const row = (m: MessageInfo, i: number) => {
+  const row = (m: MessageInfo, i: number, report?: string) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
@@ -267,7 +267,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
+      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={report ?? m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? { harness, label: HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType } : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onOpenDiff={onOpenDiff} /></WrittenAt>
@@ -300,6 +300,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         // Whoever took a turn over was asked the same once more.
         if (m.SenderID === "handoff") return null;
         const task = runFor(taskRuns, m);
+        const report = task && !words.length ? taskReport(task, m) : undefined;
         const before = loose.before.get(m.ID);
         const diagrams = placements.get(m.ID)?.map(flow =>
           <InlineFlow key={flow.id} flow={flow}
@@ -314,7 +315,11 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
             <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
               {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
-              {row(m, i)}
+              {row(m, i, report)}
+              {report && <details className="ax-run-raw">
+                <summary>{t`查看原回复`}</summary>
+                <pre dir="auto">{m.Content}</pre>
+              </details>}
             </div>
             {m.SenderType === "user" && diagrams}
           </Fragment>

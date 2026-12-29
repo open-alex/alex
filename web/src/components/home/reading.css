@@ -117,7 +117,7 @@
 }
 .look [data-look=prose] .companion-msg-body .table-preview table { min-width: 100%; }
 .look [data-look=prose] .companion-msg-body .alex-codex-prose th { font-weight:550; }
-.look [data-look=prose] .companion-vrow.is-highlighted:not(:has(> [data-flow-label])) .companion-msg-bubble[data-intent=answer] {
+.look [data-look=prose] .companion-vrow.is-highlighted:not(:has(> [data-flow-label], > [data-task-session])) .companion-msg-bubble[data-intent=answer] {
   outline:2px solid color-mix(in srgb,var(--brand-accent) 60%,transparent);
   outline-offset:3px;
 }

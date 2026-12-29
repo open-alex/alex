@@ -1140,7 +1140,7 @@ export interface MissionDetail {
   tasks: TaskInfo[] | null;
   task_sessions?: Record<string, TaskSession>;
   threads: ThreadInfo[];
-  mailbox: { id: string; bounded_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: object; session_id?:string; reply_message_id?:string; result?:string; result_incomplete?:boolean; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
+  mailbox: { id: string; bounded_round?: number; request_id?: string; failed?: number[]; result_id?: string; author_id?: string; others?: boolean; advance?: { phase?: string; summary?: string; state?: string }; session_id?:string; reply_message_id?:string; result?:string; result_incomplete?:boolean; node_id?:string; instruction: string; thread_id?: string; status: string; error?: string; enqueued_at: string }[] | null;
   workspace: { project_id: string; checked: number[] };
   latest_result: string;
 }

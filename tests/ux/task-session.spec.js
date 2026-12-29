@@ -15,8 +15,9 @@ const reply = plan ? prompt.includes("新版通过")
 const emit = value => console.log(JSON.stringify(value));
 emit({type:"system",subtype:"init",session_id:"native-qa-"+process.pid});
 if (!plan) {
-  emit({type:"assistant",message:{id:"inspect",content:[{type:"tool_use",id:"read",name:"Read",input:{file_path:retry?"新版.md":"旧版.md"}}]}});
-  emit({type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"read",content:"版本已读"}]}});
+  const tool = retry ? "read-new" : "read-old";
+  emit({type:"assistant",message:{id:"inspect-" + tool,content:[{type:"tool_use",id:tool,name:"Read",input:{file_path:retry?"新版.md":"旧版.md"}}]}});
+  emit({type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:tool,content:"版本已读"}]}});
 }
 emit({type:"assistant",message:{content:[{type:"text",text:JSON.stringify(reply)}]}});
 emit({type:"result",is_error:false,result:JSON.stringify(reply),usage:{input_tokens:10,output_tokens:2}});
@@ -70,6 +71,7 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     await more(page, "任务详情");
     const panel = page.locator("[data-work-panel]");
     await expect(panel.locator("[data-subtask]")).toHaveCount(2);
+    await expect(panel.locator("[data-task-outcome]")).toContainText("版本复验完成");
     const link = await open(panel.locator("[data-subtask]").nth(i));
     await link.scrollIntoViewIfNeeded();
     await settledPanel(panel, { parentDialog: true });
@@ -85,11 +87,18 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     const steps = target.locator("[data-trace-disclosure]");
     const button = steps.locator("button[aria-expanded]").first();
     if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
-    await expect(steps).toContainText(i ? "新版.md" : "旧版.md");
+    await expect(steps.locator("[data-trace-status]").filter({hasText: i ? "新版.md" : "旧版.md"})).toBeVisible();
+    await settledPanel(steps);
     await expect(steps).not.toContainText(i ? "旧版.md" : "新版.md");
-    await expect(target).toContainText(i ? "新版通过" : "版本落后");
+    await expect(target.locator("[data-turn-answer]")).toContainText(i ? "新版通过" : "版本落后");
+    await expect(target.locator("[data-turn-answer]")).not.toContainText('"action"');
+    await expect(details).toContainText("local");
+    const raw = target.locator(".ax-run-raw");
+    await expect(raw.locator("pre")).toBeHidden();
     await expect(details).toBeInViewport();
     await capture(page, "in-chat-" + width);
+    await raw.locator("summary").click();
+    await expect(raw.locator("pre")).toHaveText(work.result);
     await page.goBack();
     await expect(page).toHaveURL(from);
     await expect(compose).toHaveValue(draft);
