@@ -7242,6 +7242,10 @@ msgstr "Registered at your request"
 msgid "按原可见范围恢复到知识库。"
 msgstr "Restore to the knowledge base with the same visibility."
 
+#: src/components/shell/TabStrip.tsx
+msgid "按名字找"
+msgstr "Find by name"
+
 #: src/lib/routes.ts
 msgid "按固定规则"
 msgstr "By fixed rule"
@@ -8048,6 +8052,7 @@ msgstr "Used by default when a new chat doesn’t specify a tier."
 msgid "新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。"
 msgstr "New installations use Full Access by default. Choose Auto for risk checks or Ask to approve actions yourself."
 
+#: src/components/shell/TabStrip.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "New chat"
@@ -8120,6 +8125,10 @@ msgstr "New conversations and ones you select remember this setting. An automati
 #: src/pages/OverviewPage.tsx
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档"
 msgstr "New and manually selected conversations remember this permission. When routed automatically, only this message is affected and the stricter permission applies."
+
+#: src/components/shell/TabStrip.tsx
+msgid "新标签"
+msgstr "New tab"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "新版已送达，等待设备重新连接并报告版本…"
@@ -8840,6 +8849,10 @@ msgstr "Find an executor or model"
 #: src/components/chat/chatUtils.ts
 msgid "查找文件"
 msgstr "Find files"
+
+#: src/components/shell/TabStrip.tsx
+msgid "查找标签"
+msgstr "Find a tab"
 
 #. placeholder {0}: Object.keys(files).length
 #: src/pages/SkillCard.tsx
@@ -9956,6 +9969,10 @@ msgstr "Not enough evidence. Name a known repository and identify again."
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "没有达到 3 次的话题。"
 msgstr "No topic reached 3 requests."
+
+#: src/components/shell/TabStrip.tsx
+msgid "没有这个名字的标签"
+msgstr "No tab with this name"
 
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"

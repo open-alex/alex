@@ -215,6 +215,7 @@ const column = {
   ".tabs": { height: "44px" },
   ".tab[aria-selected=true]": { height: "44px", "font-size": "13px", "font-weight": "500" },
   ".tab[data-tid=home]": { "min-width": "84px" },
+  ".tab[aria-selected=true] .tab-content": { height: "32px", "border-radius": "10px" }, // a pill as in Chrome, not the square cell of the prototype
   ".topbar": { height: "44px" },
   ".host-chip": { height: "28px", "font-size": "12px" },
   ".companion-top-pill": { height: "25px", "font-size": "12px" },
@@ -237,7 +238,8 @@ const columnColour = {
     "#hm-threads .row.agent .hm-when": { color: "rgb(94, 98, 108)" },
     ".hm-usage": { "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.05)", color: "rgb(24, 25, 29)" },
     ".tabs": { "background-color": "rgb(244, 245, 247)" },
-    ".tab[aria-selected=true]": { "background-color": "color(srgb 1 1 1 / 0.7568)", color: "rgb(24, 25, 29)", "box-shadow": "oklab(0.214079 0.000642762 -0.00795604 / 0.13) -1px 0px 0px 0px inset, rgb(24, 25, 29) 0px 1px 0px 0px inset" },
+    ".tab[aria-selected=true]": { color: "rgb(24, 25, 29)" },
+    ".tab[aria-selected=true] .tab-content": { "background-color": "rgb(255, 255, 255)" },
   },
   dark: {
     ".app-name": { color: "rgb(237, 239, 244)" },
@@ -255,7 +257,8 @@ const columnColour = {
     "#hm-threads .row.agent .hm-when": { color: "rgb(159, 165, 178)" },
     ".hm-usage": { "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.05)", color: "rgb(237, 239, 244)" },
     ".tabs": { "background-color": "rgb(19, 20, 24)" },
-    ".tab[aria-selected=true]": { "background-color": "color(srgb 0.0941176 0.0980392 0.117647 / 0.8336)", color: "rgb(237, 239, 244)", "box-shadow": "oklab(0.952027 -0.000135154 -0.00701272 / 0.13) -1px 0px 0px 0px inset, rgb(237, 239, 244) 0px 1px 0px 0px inset" },
+    ".tab[aria-selected=true]": { color: "rgb(237, 239, 244)" },
+    ".tab[aria-selected=true] .tab-content": { "background-color": "color-mix(in oklab, rgb(237, 239, 244) 14%, rgb(19, 20, 24))" },
   },
 };
 for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const theme of ["light", "dark"])
