@@ -2090,6 +2090,7 @@ msgid "会话工具桥接"
 msgstr "Session tool bridge"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/Subtasks.tsx
 msgid "会话编号"
 msgstr "Session ID"
 
@@ -2426,6 +2427,7 @@ msgstr "e.g. Everyday"
 msgid "例如：每日工程晨报"
 msgstr "For example: Daily engineering report"
 
+#: src/components/chat/Answer.tsx
 #: src/components/Meet.tsx
 msgid "依据"
 msgstr "Why"
@@ -5021,6 +5023,7 @@ msgid "好"
 msgstr "OK"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/Subtasks.tsx
 #: src/pages/ChatPage.tsx
 msgid "子任务"
 msgstr "Subtasks"
@@ -5034,6 +5037,7 @@ msgid "子会话"
 msgstr "Subtask conversation"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/Subtasks.tsx
 msgid "子会话详情"
 msgstr "Subtask session details"
 
@@ -6895,6 +6899,7 @@ msgstr "Runs on"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/NodesPage.tsx
 msgid "执行器"
@@ -8861,7 +8866,9 @@ msgstr "View credentials list"
 msgid "查看原事项"
 msgstr "View original task"
 
+#: src/components/chat/Talk.tsx
 #: src/components/home/TaskOutcome.tsx
+#: src/components/Subtasks.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "查看原回复"
 msgstr "View original reply"
@@ -8888,6 +8895,7 @@ msgid "查看原话"
 msgstr "View original"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/Subtasks.tsx
 msgid "查看原问题"
 msgstr "View original request"
 
@@ -9141,6 +9149,7 @@ msgstr "Overview"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 msgid "模型"
 msgstr "Model"
@@ -11811,6 +11820,7 @@ msgstr "Make default tier"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx

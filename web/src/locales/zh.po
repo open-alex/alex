@@ -2090,6 +2090,7 @@ msgid "会话工具桥接"
 msgstr "会话工具桥接"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/Subtasks.tsx
 msgid "会话编号"
 msgstr "会话编号"
 
@@ -2426,6 +2427,7 @@ msgstr "例如：日常主力"
 msgid "例如：每日工程晨报"
 msgstr "例如：每日工程晨报"
 
+#: src/components/chat/Answer.tsx
 #: src/components/Meet.tsx
 msgid "依据"
 msgstr "依据"
@@ -5021,6 +5023,7 @@ msgid "好"
 msgstr "好"
 
 #: src/components/home/TaskPane.tsx
+#: src/components/Subtasks.tsx
 #: src/pages/ChatPage.tsx
 msgid "子任务"
 msgstr "子任务"
@@ -5034,6 +5037,7 @@ msgid "子会话"
 msgstr "子会话"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/Subtasks.tsx
 msgid "子会话详情"
 msgstr "子会话详情"
 
@@ -6895,6 +6899,7 @@ msgstr "执行位置"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/NodesPage.tsx
 msgid "执行器"
@@ -8861,7 +8866,9 @@ msgstr "查看凭据清单"
 msgid "查看原事项"
 msgstr "查看原事项"
 
+#: src/components/chat/Talk.tsx
 #: src/components/home/TaskOutcome.tsx
+#: src/components/Subtasks.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "查看原回复"
 msgstr "查看原回复"
@@ -8888,6 +8895,7 @@ msgid "查看原话"
 msgstr "查看原话"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/Subtasks.tsx
 msgid "查看原问题"
 msgstr "查看原问题"
 
@@ -9141,6 +9149,7 @@ msgstr "概览"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 msgid "模型"
 msgstr "模型"
@@ -11811,6 +11820,7 @@ msgstr "设为默认档位"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
