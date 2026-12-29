@@ -162,7 +162,9 @@ test.describe("有四台设备，一台不在", () => {
       const main = page.locator("main");
       await expect(main).toContainText(/构建机，在线 true，Alex 程序 \d{4}-\d\d-\d\d \d\d:\d\d 周.（\d+ 分钟前）启动/);
       await expect(main).toContainText("旧笔记本，在线 false，Alex 程序 没有上报");
-      await expect(page.getByText(/等你批准|待批准/)).toHaveCount(0);
+      // Other conversations can be waiting for approval in the sidebar.
+      await expect(main.getByText(/等你批准|待批准/)).toHaveCount(0);
+      await expect(main.locator("[data-approval-card]")).toHaveCount(0);
       await main.getByRole("button", { name: /^过程 1 步/ }).click();
       await expect(main.getByText("查看设备").first()).toBeVisible();
       await capture(page, "devices-" + width);
