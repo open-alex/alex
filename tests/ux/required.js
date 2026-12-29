@@ -162,7 +162,7 @@ export default class RequiredFlows {
       "home-options.spec.js": 4,
       "light.spec.js": 2,
       "look.spec.js": 10,
-      "menu.spec.js": 7,
+      "menu.spec.js": 11,
       "one-count.spec.js": 7,
       "pages.spec.js": 4,
       "phone.spec.js": 12,

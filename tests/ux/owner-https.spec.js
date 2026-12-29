@@ -1,4 +1,4 @@
-import { test, expect, settingsSection, searchBox, openSearch } from "./fixture.js";
+import { test, expect, corner, settingsSection, searchBox, openSearch, signOut } from "./fixture.js";
 
 // Start signed out. The access token is typed into the page, so keep it out of
 // recordings.
@@ -15,9 +15,6 @@ for (const width of [390, 1440]) {
     await page.getByLabel("访问令牌").fill(token);
     await click("登录");
     await expect(page).toHaveURL(origin + "/knowledge");
-    await expect(
-      page.getByText("已登录 · 本人", { exact: true }),
-    ).toBeVisible();
     await click("新建页面");
     await page.getByRole("textbox", { name: "标题" }).fill("示例知识");
     await page
@@ -35,6 +32,7 @@ for (const width of [390, 1440]) {
       page.getByText("周一验证公网访问", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("维护记录", { exact: true })).toBeVisible();
+    await expect(corner(page), "登录正常，顶上没有登录那一条").toHaveCount(0);
     await page.screenshot({
       path: info.outputPath("private-knowledge.png"),
     });
@@ -81,7 +79,7 @@ for (const width of [390, 1440]) {
       page.getByText(/^带来的记录：[^]*称呼：测试本人/),
     ).toBeVisible();
     await expect(page.locator("main textarea")).toHaveValue("写到一半的话");
-    await click("退出登录");
+    await signOut(page);
     await expect(page.getByLabel("访问令牌")).toBeVisible();
     await page.goto(chat);
     await page.getByLabel("访问令牌").fill(token);

@@ -1,6 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, signOut } from "./fixture.js";
 import { enter } from "./home.js";
 
 // 本人平时就是从域名进来的。
@@ -197,7 +197,7 @@ test("附件只留在自己那段对话；还没等到结果就刷新，没送�
   await pasteFile(page, sheet);
   await expect(button(page, "移除 报价.xlsx")).toBeVisible();
   await expect(waiting(page).getByRole("status")).toHaveCount(0);
-  await button(page, "退出登录").click();
+  await signOut(page);
   await page.getByLabel("访问令牌").fill(site.token);
   await button(page, "登录").click();
   await expect(draft(page)).toBeVisible();

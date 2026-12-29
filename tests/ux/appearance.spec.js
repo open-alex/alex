@@ -41,7 +41,7 @@ async function sizes(page) {
 async function tabInView(page) {
   const selected = page.getByRole("tablist", { name: "打开着的" }).getByRole("tab", { selected: true });
   await expect(selected).toHaveAttribute("title", /^执行两组命令/);
-  await expect(page.locator(".topbar [data-remote-access]")).toBeVisible();
+  await expect(page.getByRole("button", { name: "外观和退出登录", exact: true })).toBeVisible();
   await expect.poll(() => selected.evaluate(tab => {
     const rect = el => el.getBoundingClientRect();
     const left = rect(tab.parentElement.querySelector("[data-tid=home]")).right;
