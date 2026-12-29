@@ -368,6 +368,11 @@ func TestHalfDoneOfAnAccountThatIsNotHisAnyMore(t *testing.T) {
 // or after.
 func TestTierIsTheSameAfterARestart(t *testing.T) {
 	const words = "把旧的都删了"
+	// Each comparison owns two Hubs, their databases and real loopback
+	// connections. Keep the matrix from bursting to every host core while
+	// the other race batches and browsers are also active. Smaller test
+	// runners keep their own lower parallelism and all 112 combinations.
+	admission := make(chan struct{}, 12)
 	for _, where := range []string{"new", "placed", "in it"} {
 		for _, picked := range []domain.PermissionMode{noChoice, domain.PermBypass, domain.PermAuto, domain.PermDefault} {
 			for _, had := range []domain.PermissionMode{domain.PermBypass, domain.PermAuto} {
@@ -377,6 +382,8 @@ func TestTierIsTheSameAfterARestart(t *testing.T) {
 					}
 					t.Run(where+"/"+string(picked)+"/had "+string(had)+"/"+narrow, func(t *testing.T) {
 						t.Parallel()
+						admission <- struct{}{}
+						t.Cleanup(func() { <-admission })
 						run := func(reboot bool) (string, string) {
 							w := newTierDesk(t)
 							w.mac.observeAcks = true
