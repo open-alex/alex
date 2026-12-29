@@ -121,9 +121,10 @@ test.describe("先答一段，后台命令完了再看一眼，前面那段只�
       await ask(page, "整理手册，" + how);
       const words = page.locator("[data-turn-progress], [data-turn-answer]");
       await expect(words.filter({ hasText: "第一章重写" })).toHaveCount(1);
-      await expect(page.getByText("看看测试的输出。")).toBeVisible();
       await expect(button(page, "停止执行")).toHaveCount(0);
       await twice(page, async () => {
+        const proc = page.locator("[data-f=proc]").last();
+        if (await proc.getAttribute("aria-expanded") === "false") await proc.click();
         await expect(page.locator("[data-turn-answer]")).toContainText(how.includes("撞额度") ? "第一章重写" : /第一章重写.*测试都过了。/s);
         await expect(page.getByText(/看看测试的输出。/)).toHaveCount(1);
         expect((await page.locator("main").innerText()).split("第一章重写").length - 1).toBe(1);

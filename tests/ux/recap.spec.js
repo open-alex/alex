@@ -46,7 +46,8 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]])
       await expect(main).toContainText("他停掉的");
       await expect(main).toContainText("ack: 给阳台的花排一张浇水表");
       await expect(main).toContainText("回答完了");
-      await main.getByRole("button", { name: /^过程 1 步/ }).click();
+      await expect(main.locator("[data-f=proc]").last()).toHaveAttribute("aria-expanded", "false");
+      await main.locator("[data-f=proc]").last().click();
       await expect(main.getByText("查看对话列表").first()).toBeVisible();
       expect(await tidy(page), "横向溢出").toBeLessThanOrEqual(1);
       await capture(page, "looked-back-" + width);
@@ -165,7 +166,8 @@ test.describe("有四台设备，一台不在", () => {
       // Other conversations can be waiting for approval in the sidebar.
       await expect(main.getByText(/等你批准|待批准/)).toHaveCount(0);
       await expect(main.locator("[data-approval-card]")).toHaveCount(0);
-      await main.getByRole("button", { name: /^过程 1 步/ }).click();
+      await expect(main.locator("[data-f=proc]").last()).toHaveAttribute("aria-expanded", "false");
+      await main.locator("[data-f=proc]").last().click();
       await expect(main.getByText("查看设备").first()).toBeVisible();
       await capture(page, "devices-" + width);
     });

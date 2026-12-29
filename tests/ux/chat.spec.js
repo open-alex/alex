@@ -254,8 +254,8 @@ test.describe("换执行器", () => {
     await expect(page.locator("[data-system-notice]")).toContainText(/没有自动换执行器：停下的时候「.*git push origin main.*」还没有结果，不知道做没做成/);
     await expect(page.locator("[data-stopped]")).toContainText("等额度恢复后说「继续」");
     const step = page.locator("[data-trace-disclosure]");
-    await expect(step.getByRole("button", { name: /过程 1 步/ })).toContainText("结果不明");
-    await step.getByRole("button", { name: /过程 1 步/ }).click();
+    await expect(step.locator("[data-f=proc]")).toContainText("结果不明");
+    await step.locator("[data-f=proc]").click();
     await expect(step.locator("[data-trace-cmd]")).toContainText(/git push origin main.*结果不明/);
     await expect(page.getByText("第二家整理好了")).toHaveCount(0);
     await capture(page, "unclear-step");

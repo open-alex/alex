@@ -78,16 +78,6 @@
   min-height: 24px;
   flex-wrap: wrap;
 }
-.look [data-look=prose] .ax-log-preview {
-  flex: 1 1 80px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--secondary);
-  font-size: var(--text-caption);
-}
-.look [data-look=prose] .ax-log-preview > span+span { margin-inline-start: .5em; }
 .look [data-look=prose] .hm-proc .activity-stack {
   margin: 4px 0 6px 7px;
   padding: 0 0 0 9px;
@@ -139,17 +129,11 @@
 /* The process, its duration and the executor share one quiet line. Keep
    interruption and approval notices above the associated work. */
 /* A shut fold has zero height. A flex gap before it would still move the answer. */
-.look [data-look=prose] [data-complete-trace] { gap:0; }
-.look [data-look=prose] [data-complete-trace] > .hm-foot {
+.look [data-look=prose] .ax-process { gap:0; }
+.look [data-look=prose] .ax-process > .ax-worked {
   align-self: stretch;
   gap: 2px 9px;
-  padding-bottom: 4px;
   border-bottom: 1px solid var(--hairline);
-}
-.look [data-look=prose] [data-complete-trace] > .hm-foot .hm-bits {
-  font-size: var(--text-nav);
-  padding: 3px 4px 3px 0;
-  border-radius: 6px;
 }
 .look [data-look=prose] .ax-trace-source {
   display:flex;
@@ -173,10 +157,10 @@
   line-height:1.32;
   overflow-wrap:anywhere;
 }
-.look [data-look=prose] [data-complete-trace] .hm-over .hm-trig,
+.look [data-look=prose] .ax-process .hm-over .hm-trig,
 .look [data-look=prose] .companion-msg-side-meta .hm-over .hm-trig {
   padding-inline: 0;
 }
-.look [data-look=prose] [data-complete-trace] .hm-proc:not([data-open=true]) { margin: 0; }
+.look [data-look=prose] .ax-process .hm-proc:not([data-open=true]) { margin: 0; }
 .look [data-look=prose] .companion-msg-side-meta .hm-over { margin: 0 3px; }
 .look [data-look=prose] .companion-msg-side-meta .hm-over [data-turn-executor] { font-size: var(--text-micro); }
