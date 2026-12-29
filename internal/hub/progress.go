@@ -55,6 +55,10 @@ type ProgressItem struct {
 	Recheck  string   `json:"recheck,omitempty"`  // the answer that has them checked as they are
 	Checking bool     `json:"checking,omitempty"` // that is going on, and can be stopped
 
+	Outcome string     `json:"outcome,omitempty"` // what came of it in a sentence, see showOutcomes
+	Live    string     `json:"live,omitempty"`    // live, queued, or none if nothing says that its change is
+	LiveAt  *time.Time `json:"live_at,omitempty"`
+
 	Copy domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
 	bare string           // the detail without a word of that
 	told string           // the detail, as long as it is only what it was told to do
@@ -645,6 +649,10 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
 		p = withHandover(r.Context(), h, p)
+		if err := showOutcomes(r.Context(), h, &p); err != nil {
+			http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
+			return
+		}
 		if len(p.Conditions) > 0 {
 			origins, err := h.store.WaitOrigins(r.Context(), "")
 			if err != nil {

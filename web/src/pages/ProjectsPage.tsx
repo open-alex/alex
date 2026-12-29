@@ -1,23 +1,25 @@
 import { t } from "@lingui/core/macro";
 import { ProjectCheck } from "./ProjectCheck";
 import { ProjectRepositories } from "./ProjectRepositories";
-import { missionDisplay, useWorkStatus } from "@/lib/workStatus";
+import { clockTime, missionDisplay, useWorkStatus, waitTime } from "@/lib/workStatus";
 import { useProjectTalk } from "@/components/shell/useProjectTalk";
 import "./project-nav.css";
 import { PageHead } from "@/components/shell/PageHead";
-import { threadActivity } from "@/components/chat/threadActivity";
+import { when } from "@/components/shell/twigs";
+import { useTalks } from "@/components/shell/useTalks";
+import { ExecutorLogo } from "@/components/brand/ProductLogo";
+import { Live } from "@/components/OwnerList";
 import {
   ProjectDirectoryBrowser,
   directoryKind,
 } from "@/components/ProjectDirectoryBrowser";
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useParams, useSearch } from "wouter";
 import {
   FolderKanban,
   FolderOpen,
   Plus,
-  ArrowUpRight,
   Trash2,
 } from "lucide-react";
 import { isUnread, Unread } from "@/components/Unread";
@@ -289,6 +291,9 @@ export function ProjectForm({
   );
 }
 
+/** 一个项目里先各列这么多条，其余的点了再列。 */
+const FIRST = 8;
+
 export function ProjectsPage() {
   const [, navigate] = useLocation();
   const draftId = new URLSearchParams(useSearch()).get("draft") ?? "";
@@ -313,6 +318,11 @@ export function ProjectsPage() {
   >(null);
   const [mid, setMid] = useState("");
   const [filter, setFilter] = useState("all");
+  const [whole, setWhole] = useState<("missions" | "talks")[]>([]);
+  const some = <T,>(key: "missions" | "talks", rows: T[]) => (whole.includes(key) ? rows : rows.slice(0, FIRST));
+  const rest = (key: "missions" | "talks", n: number) => !whole.includes(key) && n > FIRST && (
+    <button type="button" className="mt-2 text-[12.5px] text-[var(--working-fg)] hover:underline" onClick={() => setWhole([...whole, key])}>{t`查看全部 · ${n}`}</button>
+  );
   const begin = useProjectTalk();
   const projects = useQuery({
     queryKey: ["projects"],
@@ -320,7 +330,7 @@ export function ProjectsPage() {
     retry: false,
   });
   const missions = useQuery({ queryKey: ["missions"], queryFn: api.missions });
-  const threads = useQuery({ queryKey: ["threads"], queryFn: api.threads });
+  const talks = useTalks();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const list = projects.data || [];
   const proposal = draftId ? draft.data : undefined;
@@ -340,8 +350,11 @@ export function ProjectsPage() {
   const mine =
     missions.data?.filter((m) => p?.mission_ids.includes(m.ID)) || [];
   // 对话自己归了哪个项目就按那个；还没带上的（刚转成事项，列表还是旧的）看事项归属。
-  const chats = threads.data?.filter((th) => p && (th.project ? th.project.id === p.id : p.mission_ids.includes(th.MissionID))) ?? [];
-  const filtered = mine.filter((m) => {
+  const chats = talks.talks.filter((talk) => p && (talk.project ? talk.project.id === p.id : p.mission_ids.includes(talk.mission)));
+  const items = new Map([progress?.replied, progress?.done, progress?.owner].flatMap((list) => list ?? []).map((it) => [it.mission_id, it]));
+  const over = (m: { Status: string }) => Number(["completed", "archived"].includes(m.Status));
+  // 没了结的排前面，做完的跟在后面。
+  const filtered = [...mine].sort((a, b) => over(a) - over(b)).filter((m) => {
     if (filter === "all") return true;
     if (filter === "done") return m.Status === "completed";
     if (filter === "waiting") return progress?.waiting.some((it) => it.mission_id === m.ID);
@@ -351,6 +364,7 @@ export function ProjectsPage() {
   // A filter or draft applied in one project cannot follow a history move to another.
   useEffect(() => {
     setFilter("all");
+    setWhole([]);
     setMid("");
     if (!draftId) setDialog(null);
   }, [p?.id, draftId]);
@@ -360,6 +374,13 @@ export function ProjectsPage() {
         m.Status !== "archived" &&
         !list.some((x) => x.mission_ids.includes(m.ID)),
     ) || [];
+  // 手机上项目排成一条横着滑的，正看着的那个要在眼前。
+  const index = useRef<HTMLDivElement>(null);
+  const shownId = p?.id;
+  useEffect(() => {
+    const at = index.current?.querySelector<HTMLElement>("[aria-current]"), box = at?.parentElement;
+    if (at && box && box.scrollWidth > box.clientWidth) box.scrollLeft = at.offsetLeft - box.offsetLeft - 16;
+  }, [shownId, list.length]);
   const refresh = useRefreshWork();
   const link = useMutation({
     mutationFn: () =>
@@ -374,8 +395,6 @@ export function ProjectsPage() {
       setMid("");
     },
   });
-  const row =
-    "flex min-w-0 items-center justify-between gap-3 border-b border-[var(--hairline)] py-3 text-[var(--ink)] no-underline last:border-0 hover:text-[var(--working-fg)]";
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
       <PageHead path="/projects">
@@ -409,28 +428,22 @@ export function ProjectsPage() {
           </div>
         ) : (
           <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
-            <Card className="ax-project-index">
-              <CardHeader title={t`全部项目`} />
-              <CardContent>
+            <div ref={index} className="ax-project-index">
+              <div className="ax-project-index-head"><b>{t`全部项目`}</b><span>{t`事项`}</span></div>
+              <nav aria-label={t`全部项目`}>
                 {list.map((x) => (
                   <Link
                     key={x.id}
                     href={"/projects/" + x.id}
                     title={x.name}
                     aria-current={p?.id === x.id ? "page" : undefined}
-                    className={
-                      row +
-                      (p?.id === x.id
-                        ? " font-semibold text-[var(--working-fg)]"
-                        : "")
-                    }
                   >
                     <span className="truncate">{x.name}</span>
-                    <span className={small}>{x.mission_ids.length}</span>
+                    <span>{x.mission_ids.length || ""}</span>
                   </Link>
                 ))}
-              </CardContent>
-            </Card>
+              </nav>
+            </div>
             {p ? (
               <div className={stack + " ax-project-detail"}>
                 <div className="ax-project-head">
@@ -443,6 +456,7 @@ export function ProjectsPage() {
                     )}
                     <Button size="sm" variant="secondary" onClick={() => setDialog("edit")}>{t`编辑项目`}</Button>
                   </div>
+                  {p.description && <p>{p.description}</p>}
                 </div>
                 {isUnread(nodes) ? <Unread of={nodes} /> : nodes.data && p.folders.length > 0 && !begin.can(p.id) && (
                   <p className={small}>{t`当前没有可用的项目目录。`} <Link className="text-[var(--working-fg)] hover:underline" href="/nodes">{t`查看设备`}</Link></p>
@@ -484,48 +498,41 @@ export function ProjectsPage() {
                     ))}
                   </section>
                 )}
-                {p.description && (
-                  <p className="break-words text-[var(--ink-2)]">
-                    {p.description}
-                  </p>
-                )}
                 <Card>
-                  <CardHeader title={t`项目事项`} action={mine.length > 0 && (
-                    <select className="ax-project-filter" aria-label={t`筛选项目事项`} value={filter} onChange={(e) => setFilter(e.target.value)}>
+                  <CardHeader title={t`项目事项`} action={<div className="ax-project-acts">
+                    {mine.length > 0 && <select className="ax-project-filter" aria-label={t`筛选项目事项`} value={filter} onChange={(e) => setFilter(e.target.value)}>
                       <option value="all">{t`全部`} · {mine.length}</option>
                       <option value="owner">{t`等你`}</option>
                       <option value="doing">{t`正在做`}</option>
                       <option value="waiting">{t`等条件`}</option>
                       <option value="done">{t`已完成`}</option>
-                    </select>
-                  )} />
+                    </select>}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setMid("");
+                        link.reset();
+                        setDialog("link");
+                      }}
+                    >{t`关联已有事项`}</Button>
+                    <Button size="sm" variant={p.folders.length ? "secondary" : "primary"} onClick={() => setDialog("mission")}>{t`新建事项`}</Button>
+                  </div>} />
                   <CardContent>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant={p.folders.length ? "secondary" : "primary"} onClick={() => setDialog("mission")}>{t`新建事项`}</Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setMid("");
-                          link.reset();
-                          setDialog("link");
-                        }}
-                      >{t`关联已有事项`}</Button>
-                    </div>
-                    {filtered.map((m) => (
-                      <Link
-                        href={"/missions/" + m.ID}
-                        key={m.ID}
-                        className={row}
-                      >
-                        <span className="truncate">
-                          {missionDisplay(m, progress).title}
-                        </span>
-                        <span className={small + " shrink-0"}>
-                          {missionDisplay(m, progress).label}
-                        </span>
-                      </Link>
-                    ))}
+                    {some("missions", filtered).map((m) => {
+                      const { title, label } = missionDisplay(m, progress), item = items.get(m.ID);
+                      return (
+                        <Link href={"/missions/" + m.ID} key={m.ID} className="ws-row">
+                          <div className="ws-row-main"><strong title={title}>{title}</strong>{item?.outcome && <p>{item.outcome}</p>}</div>
+                          <div className="ws-row-meta">
+                            {item && <Live item={item} />}
+                            <span className="ws-state" data-status={label}>{label}</span>
+                            <time title={waitTime(m.UpdatedAt)}>{clockTime(m.UpdatedAt)}</time>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                    {rest("missions", filtered.length)}
                     {!!mine.length && !filtered.length && (
                       <p className={small + " mt-3"}>{t`没有匹配的事项。`} <button type="button" className="text-[var(--working-fg)] hover:underline" onClick={() => setFilter("all")}>{t`清空筛选`}</button></p>
                     )}
@@ -537,16 +544,19 @@ export function ProjectsPage() {
                 <Card>
                   <CardHeader title={t`最近的项目对话`} />
                   <CardContent>
-                    {chats.map((t) => (
-                      <Link key={t.ID} className={row} href={"/c/" + t.ID}>
-                        <span className="truncate">
-                          {threadActivity(t, progress).title}
-                        </span>
-                        <ArrowUpRight size={15} />
+                    {some("talks", chats).map((talk) => (
+                      <Link key={talk.id} className="ws-row" href={"/c/" + talk.id}>
+                        <ExecutorLogo executor={talk.harness ?? ""} size="xs" variant="glyph" />
+                        <div className="ws-row-main"><strong title={talk.title}>{talk.title}</strong></div>
+                        <div className="ws-row-meta">
+                          <span className="ax-talk-state" data-status={talk.mark} title={talk.note}>{talk.status}</span>
+                          <time title={waitTime(new Date(talk.at).toISOString())}>{when(talk.at)}</time>
+                        </div>
                       </Link>
                     ))}
-                    {!chats.length && (isUnread(threads) ? <Unread of={threads} /> : (
-                      <p className={small}>{t`在项目目录里开始的对话会列在这里。`}</p>
+                    {rest("talks", chats.length)}
+                    {!chats.length && (talks.failed ? <p role="alert" className={small}>{t`没读到`} <button type="button" className="text-[var(--working-fg)] hover:underline" onClick={talks.onRetry}>{t`再读一次`}</button></p> : (
+                      <p className={small}>{talks.ready ? t`在项目目录里开始的对话会列在这里。` : t`加载中…`}</p>
                     ))}
                   </CardContent>
                 </Card>

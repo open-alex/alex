@@ -157,7 +157,7 @@ export function WaitHistory({ conditions }: { conditions: WaitInfo[] }) {
     list.map((w) => (
       <div
         key={w.id}
-        className="min-w-0 border-t border-[var(--hairline)] py-3"
+        className="min-w-0 border-t border-[var(--hairline)] py-3 [&>[data-wait-context]]:border-0 [&>[data-wait-context]]:p-0"
       >
         <h3 className="mb-1 text-[14px] font-medium [overflow-wrap:anywhere]">
           {w.title}

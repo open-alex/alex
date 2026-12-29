@@ -205,11 +205,8 @@ export function NodesPage() {
                                     style={{ background: online ? (n.ActiveSlots ?? 0) > 0 ? "var(--working)" : "var(--success)" : "var(--ink-3)" }}
                                   />
                                   <div className="min-w-0">
-                                    <div className="font-medium text-[var(--ink)]">{n.Name}</div>
+                                    <div className="font-medium text-[var(--ink)]" title={n.ID}>{n.Name}</div>
                                     <NodeVersion node={n} alex={alex} className="max-w-[300px]" />
-                                    <div className="hidden max-w-[120px] truncate font-mono text-[10.5px] text-[var(--ink-3)]/70 xl:block" title={n.ID}>
-                                      {n.ID}
-                                    </div>
                                   </div>
                                 </div>
                               </td>

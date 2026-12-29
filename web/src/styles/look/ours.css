@@ -348,6 +348,14 @@
 
   .look .toast-msg { text-wrap: pretty; }
 
+  /* What waits for him has no coloured ground: the dot, the marks and the count say it. */
+  .look .companion-panel-card.is-attention { border-color: var(--border); background: var(--raised); }
+
+  /* With a mouse the rows of a menu stand as close as those of the side column. */
+  .look .pop.hm-menu .mi:not(:has(small)) { min-height: 31px; padding-block: 4px; }
+  .look .pop.hm-menu .mi:has(small) { min-height: 42px; }
+  .look .pop.hm-menu > .pop-h { height: auto; min-height: 28px; padding-block: 5px 3px; overflow-wrap: anywhere; }
+
   /* A menu that can be searched, or written into. */
   .look .hm-menu .hm-seek { margin: 4px 6px 6px; height: 34px; padding: 0 4px 0 10px; flex: none; }
   .look .hm-menu .mi.opt[aria-checked=false] > .ck { visibility: hidden; }

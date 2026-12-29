@@ -1,21 +1,33 @@
-/* Keep the four common filters fixed. Extra filters live with the list,
-   and disappear when there is nothing left to address. */
+/* Keep the four common filters fixed. Extra filters stand beside the name of
+   the list, and disappear when there is nothing left to address. */
+.look .hm-tree > .sb-proj-head { gap: 1px; }
+.look .hm-tree > .sb-proj-head:has(> .ax-quick-filter) > .t { flex: none; }
 .look .hm-tree .ax-quick-filter {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 2px 10px 6px;
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: 5px;
 }
+/* Where the words are longer or the screen is narrow they take a line of their own. */
+.look .hm-tree > .sb-proj-head:has(> .ax-quick-filter):lang(en) { flex-wrap: wrap; }
+.look .hm-tree > .sb-proj-head:has(> .ax-quick-filter):lang(en) > .t { flex: 1; }
+.look .hm-tree > .sb-proj-head:lang(en) > .ax-quick-filter { order: 1; flex-basis: 100%; padding-inline-start: 0; }
 .look .ax-quick-filter button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   border-radius: 7px;
-  padding: 4px 8px;
+  padding: 2px 5px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 18px;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
+/* What "More" opens belongs to it, and what arranges the menu is no page. */
+.look .hm-nav #hm-nav-rest .hm-nav-list > .act { padding-left: 20px; }
+.look .hm-nav #hm-nav-rest .act.hm-nav-set { height: 28px; padding-left: 20px; font-size: 12px; }
 .look .ax-quick-filter button span { font-variant-numeric: tabular-nums; color: var(--ink-3); }
 .look .ax-quick-filter button:hover,
 .look .ax-quick-filter button[aria-pressed="true"] { background: var(--fill-strong); color: var(--ink); }
@@ -42,7 +54,12 @@
 .look.sh-pal .pal-list [cmdk-item] .grow { min-width: 0; }
 .look.sh-pal .pal-list [cmdk-item] > .r { min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 767px) {
-  .look .ax-quick-filter button { min-height: 36px; }
+  .look .ax-quick-filter button { min-height: 36px; padding-inline: 7px; font-size: 12.5px; }
+}
+@media (max-width: 359px) {
+  .look .hm-tree > .sb-proj-head:has(> .ax-quick-filter) { flex-wrap: wrap; }
+  .look .hm-tree > .sb-proj-head:has(> .ax-quick-filter) > .t { flex: 1; }
+  .look .hm-tree > .sb-proj-head > .ax-quick-filter { order: 1; flex-basis: 100%; padding-inline-start: 0; }
 }
 
 /* Keep the menu scrollable on short windows. Search and unread filters

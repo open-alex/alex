@@ -175,8 +175,6 @@ export function TopologyStage({
       >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold">{t`入口和设备怎么连着`}</span>
-          <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>
-            {t`${online}/${nodes.length} 设备在线`}</Badge>
           <Badge size="sm">{t`正在做 ${slotActive}/${slotCap}`}</Badge>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-[var(--ink-3)]">
@@ -272,8 +270,6 @@ export function TopologyStage({
               </span>
               <div className="text-[13.5px] font-semibold tracking-tight text-[var(--ink)]">Alex Hub</div>
               <div className="text-[10.5px] text-[var(--ink-3)]">{t`派活和记录都在这里`}</div>
-              <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot className="mt-0.5">
-                {t`${online} 设备在线`}</Badge>
             </div>
 
             {/* Right compute nodes column */}
@@ -373,7 +369,6 @@ export function TopologyStage({
               <div className="flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--card)] px-3.5 py-2 text-[12.5px] font-semibold">
                 <Server className="size-3.5 text-[var(--ink-2)]" strokeWidth={1.75} />
                 <span>Alex Hub</span>
-                <Badge size="sm" tone={online > 0 ? "success" : "neutral"} dot>{t`${online} 在线`}</Badge>
               </div>
             </div>
             <div className="flex flex-col gap-2">

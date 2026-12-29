@@ -21,7 +21,7 @@ import { WaitContext } from "@/components/WaitContext";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, clockTime, elapsed, stateLine, waitTime, workCode, type WorkLane } from "@/lib/workStatus";
+import { brokeOff, clockTime, elapsed, liveWord, stateLine, waitTime, workCode, type WorkLane } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -463,7 +463,7 @@ export function ProgressCard({
   const { lost, settle } = useUnheardWord(item, !!own);
   const acts = own ? progressActs(item, own, { canAnswer, ask, onGoOn }) : [];
   const n = (same?.length ?? 0) + 1;
-  const folded = !!item.mission_id || n > 1 || !!item.notice || !!item.evidence?.length || !!item.holds?.length || !!item.files?.length || Array.from(line).length > 40;
+  const folded = !!item.mission_id || n > 1 || !!item.notice || !!item.evidence?.length || !!item.holds?.length || !!item.files?.length || (!item.outcome && Array.from(line).length > 40);
   return (
     <article data-progress-card {...(own && rowProps(own))} className="ws-item">
       <div className="ws-item-top">
@@ -477,6 +477,7 @@ export function ProgressCard({
       <div className="ws-item-now">
         {phase && !item.detail.includes(phase) && <Badge size="sm" tone={brokeOff(item) ? "danger" : "warning"}>{phase}</Badge>}
         <p title={line}>{item.trigger_id && <>{t`定时任务`} · </>}{project && <>{project} · </>}{line}</p>
+        <Live item={item} />
         {lane === "waiting" && !item.limit && answers(item, canAnswer) && (
           <button type="button" className={linkClass} onClick={() => ask(item, "cancel-wait")}>{askTitle("cancel-wait", item)}</button>
         )}
@@ -502,7 +503,7 @@ export function ProgressCard({
               {!to.startsWith("/missions/") && <Link className={linkClass} href={"/missions/" + item.mission_id}>{t`事项详情`}<ChevronRight size={13} /></Link>}
             </p>
           )}
-          {wait ? <WaitContext wait={wait} compact full originalShown={originalTitle} /> : (his || item.detail !== line) && <p>{item.detail}</p>}
+          {wait ? <WaitContext wait={wait} compact full originalShown={originalTitle} /> : (his || (item.detail !== line && !(item.outcome && item.unassigned))) && <p>{item.detail}</p>}
           {lane === "waiting" && !item.limit && (
             <p className={small}>
               {wait?.kind === "time"
@@ -524,6 +525,12 @@ export function ProgressCard({
       )}
     </article>
   );
+}
+
+/** 上线没有：一个点加两三个字，不铺底色。 */
+export function Live({ item }: { item: ProgressItem }) {
+  const word = liveWord(item);
+  return word && <span className="ws-live" data-live={item.live} title={item.live_at && t`${waitTime(item.live_at)} 上线`}>{word}</span>;
 }
 
 /** 等额度恢复的，和对话里那一行旁边的是同一个。 */

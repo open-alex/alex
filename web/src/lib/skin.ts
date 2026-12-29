@@ -91,11 +91,15 @@ export function palette(mode: Mode, skin: Skin) {
   const faint = (surface: string, text: string) =>
     ratio(selection, surface) < 1.15 && ratio(action, text) < 1.15;
   const mark = faint(rail, ink) || faint(bg, muted);
+  // Where he is in a menu or a list: a neutral fill, as in the Codex app. Only the icon has the accent.
+  // Where the text has no contrast to spare for a fill, the accent has to tell.
+  const fill = quiet(dark ? .11 : .085), flat = ratio(fill, rail) < 1.04;
   return {
     "--skin-button": button,
     "--skin-bg": bg, "--skin-fg": ink, "--skin-accent": accent,
     "--skin-button-ink": ratio(button, "#FFFFFF") > ratio(button, "#000000") ? "#FFFFFF" : "#000000",
     "--skin-action": action,
+    "--skin-here": flat ? selection : fill, "--skin-here-ink": flat ? action : ink,
     "--skin-nav-line": mark ? "inset 3px 0 0 currentColor" : "",
     "--skin-tab-ring": mark ? "inset 0 0 0 2px currentColor" : "",
     "--skin-selection": selection, "--skin-selection-ink": label(ink, true),
