@@ -1,3 +1,4 @@
+/* affectUI Pro – licensed under https://www.affectui.com/license, not under this project's open-source license. Don't copy it out of this project. */
 /* affectUI Pro · https://www.affectui.com/components/agent-tree
  * Adapted for Alex. The host supplies localized status, links and actual
  * dispatch metadata. This component is part of the licensed app. */

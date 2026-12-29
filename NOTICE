@@ -98,6 +98,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+affectUI (https://www.affectui.com)
+The *-clean.tsx files in web/src/components/affect are MIT licensed,
+Copyright (c) 2026 Florian Höller (adfects). Each file links to the full text.
+web/src/components/affect/agent-tree.tsx is part of affectUI Pro. It is licensed
+under https://www.affectui.com/license, not under the license of this project.
+Do not copy it out of this project. Using it elsewhere needs a license of your own.
+
 Ramulus (https://github.com/ramulus-ai/ramulus, commit 861ba8f, and its public demo page)
 The styles in web/src/styles/look/wide.css and phone.css, and the page structure
 that goes with them. Copyright 2026 Ramulus (https://github.com/ramulus-ai).
