@@ -104,6 +104,7 @@
   "remote-access.spec.js": 3,
   "repository-map.spec.js": 4,
   "rereads.spec.js": 6,
+  "report-card.spec.js": 13,
   "resources.spec.js": 4,
   "restart.spec.js": 6,
   "said-again.spec.js": 3,

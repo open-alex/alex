@@ -2388,6 +2388,11 @@ msgstr "You enabled Full access on this device. That mode removes its directory 
 msgid "你说的"
 msgstr "you said"
 
+#. placeholder {0}: asked.text
+#: src/components/home/ReportRow.tsx
+msgid "你说的：{0}"
+msgstr "You said: {0}"
+
 #. placeholder {0}: tr.said
 #: src/pages/AutomationsPage.tsx
 msgid "你说的：「{0}」"
@@ -2734,6 +2739,7 @@ msgid "做完 {0} 件"
 msgstr "{0} done"
 
 #: src/components/home/DoingRow.tsx
+#: src/components/home/ReportRow.tsx
 msgid "做完了"
 msgstr "Done"
 
@@ -4492,6 +4498,7 @@ msgid "后面说的，要一起挪走就勾上"
 msgstr "Said after it. Tick what should go along"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/ReportRow.tsx
 msgid "后面还有，打开对话看完"
 msgstr "There is more, open the conversation to read on"
 
@@ -4722,6 +4729,7 @@ msgstr "Answer in the group"
 
 #: src/components/home/Bubble.tsx
 #: src/components/home/Reply.tsx
+#: src/components/home/ReportRow.tsx
 msgid "回到这句话"
 msgstr "Back to this message"
 
@@ -6904,6 +6912,7 @@ msgstr "Open the Lark console"
 #. placeholder {0}: row.thread.title
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Reply.tsx
+#: src/components/home/ReportRow.tsx
 #: src/components/home/ResultRow.tsx
 #: src/components/home/SaidRow.tsx
 #: src/components/home/Side.tsx
@@ -6938,6 +6947,7 @@ msgstr "Open the original conversation"
 msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
 
+#: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerAsk.tsx
@@ -7864,6 +7874,7 @@ msgstr "Undo"
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Failed.tsx
 #: src/components/home/Need.tsx
+#: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -7935,6 +7946,15 @@ msgstr "Move under More"
 msgctxt "调整菜单里的分隔"
 msgid "收进更多"
 msgstr "Under More"
+
+#. placeholder {0}: files.length
+#: src/components/home/ReportRow.tsx
+msgid "改了 {0} 个文件"
+msgstr "{0, plural, one {# file changed} other {# files changed}}"
+
+#: src/components/home/ReportRow.tsx
+msgid "改了 300 个以上文件"
+msgstr "Over 300 files changed"
 
 #: src/components/OwnerList.tsx
 msgid "改了再发"
@@ -9770,6 +9790,7 @@ msgstr "Could not save: {0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/ReportRow.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -10133,6 +10154,7 @@ msgid "没说是哪件"
 msgstr "Did not say which one"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/ReportRow.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
@@ -10475,6 +10497,10 @@ msgstr "Now"
 msgid "现在哪个群都不回答：{problem}"
 msgstr "No group is answered at the moment: {problem}"
 
+#: src/components/home/longWork.ts
+msgid "现在在做：{said}"
+msgstr "Now: {said}"
+
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "You can message it in private now. It remembers what it knows about you, can do things for you, and stops when you tell it to."
@@ -10560,6 +10586,11 @@ msgstr "Restart the original service or use the same startup method. No new pair
 #: src/pages/ProfileExtras.tsx
 msgid "用名字的头一个字"
 msgstr "First letter of the name"
+
+#. placeholder {0}: lasted(row.took_ms)
+#: src/components/home/ReportRow.tsx
+msgid "用时 {0}"
+msgstr "Took {0}"
 
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "用时未记录"
@@ -10747,6 +10778,7 @@ msgid "看了 {0} 句，共 {1} 句"
 msgstr "{0} of {1} sentences read"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/ReportRow.tsx
 msgid "看全文"
 msgstr "Read all"
 
@@ -10799,6 +10831,7 @@ msgid "看整张"
 msgstr "Show all of it"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/ReportRow.tsx
 msgid "看断之前写的"
 msgstr "What it wrote before"
 
@@ -11149,6 +11182,7 @@ msgstr "Waiting {0}"
 msgid "等什么"
 msgstr "What to wait for"
 
+#: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
@@ -12632,6 +12666,7 @@ msgstr "Steps, {0}"
 #. placeholder {0}: row.steps
 #: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/ReportRow.tsx
 msgid "过程 {0} 步"
 msgstr "{0, plural, one {{0} step} other {{0} steps}}"
 
@@ -13687,6 +13722,7 @@ msgid "重置"
 msgstr "Reset"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/ReportRow.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/MissionReply.tsx
 #: src/components/MissionReview.tsx
@@ -13705,10 +13741,18 @@ msgstr "Reset"
 msgid "重试"
 msgstr "Retry"
 
+#: src/pages/PrivateNoticesSwitch.tsx
+msgid "长任务做完了，你还没看过"
+msgstr "Long work got done and you have not seen it"
+
 #: src/components/shell/pages.ts
 #: src/pages/SettingsPage.tsx
 msgid "长期记忆"
 msgstr "Long-term memory"
+
+#: src/components/home/ReportRow.tsx
+msgid "问过你"
+msgstr "Asked you"
 
 #: src/components/chat/Composer.tsx
 msgid "附件、引用和其他选项"

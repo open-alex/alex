@@ -75,6 +75,8 @@ export async function laptop(request, site, { answers: more, ...program } = {}) 
         /** 听到了他补的话，手里这一段先停在这儿，后面接着写。 */
         pauses: (text) => device.report(it, "assistant.message", { text, goes_on: true, unfinished: true }),
         ends: (text) => { over(it); device.report(it, "assistant.message", { text }); device.report(it, "session.completed", {}); },
+        /** 执行器自己出了错，没做完。 */
+        breaks: (message) => { over(it); device.report(it, "session.error", { error_class: "protocol_error", message }); },
       };
     },
     leave: () => device.leave(),

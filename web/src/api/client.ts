@@ -1346,6 +1346,8 @@ export interface TimelineRow {
   took_ms?: number;
   /** 那一轮改过的文件，最多 300 个。没有行数就是 0，或者像图片那样数不出来。 */
   files?: { path: string; added?: number; removed?: number }[];
+  /** 交出去的一件事（改了文件，或者做了两分钟以上）怎么样了，用汇报卡写。asked 是问过他，已经有了答复。没有就是平常的问答。 */
+  report?: "done" | "failed" | "owner" | "asked";
   stop?: Stopping;
   /** 断之前写出来的那份回答的编号。 */
   wrote?: string;

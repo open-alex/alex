@@ -178,7 +178,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		}
 	}
 	if meta.ID == "" && meta.Command != "" {
-		if err := h.store.LinkChatReply(ctx, meta.Command, sess.ID, msg.ID); err != nil {
+		if err := h.store.LinkChatReply(ctx, meta.Command, sess.ID, msg.ID, len(last)); err != nil {
 			return err
 		}
 	}

@@ -106,6 +106,8 @@ type timelineRow struct {
 	Took  int64               `json:"took_ms,omitempty"`
 	Files []protocol.TurnFile `json:"files,omitempty"`
 
+	Report string `json:"report,omitempty"` // see report
+
 	Half  bool             `json:"half,omitempty"`
 	Stop  *stopping        `json:"stop,omitempty"`
 	Wrote domain.MessageID `json:"wrote,omitempty"` // what it had written before it broke off
@@ -617,6 +619,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			short, _ := firstLetters(strings.Join(strings.Fields(texts[l.ID].Content), " "), 40)
 			r.To = append(r.To, saidShort{ID: l.ID, Text: short})
 		}
+	}
+	if err = b.reports(ctx, rows); err != nil {
+		return err
 	}
 	return b.quotes(ctx, rows)
 }
