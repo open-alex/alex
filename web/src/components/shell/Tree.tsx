@@ -181,6 +181,20 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
       <div className="sbb hm-tree" data-tree="rails">
         <div className="sh sb-proj-head">
           <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total}</span>}</span>
+          {(!!quick || unreadCount > 0 || failedCount > 0) && (
+            <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
+              {(unreadCount > 0 || quick === "unread") && (
+                <button type="button" aria-pressed={quick === "unread"} onClick={() => {
+                  setFilter("all"); setQuick(quick === "unread" ? "" : "unread");
+                }}>{t`未读`} <span>{unreadCount}</span></button>
+              )}
+              {(failedCount > 0 || quick === "failed") && (
+                <button type="button" aria-pressed={quick === "failed"} onClick={() => {
+                  setFilter("all"); setQuick(quick === "failed" ? "" : "failed");
+                }}>{t`失败`} <span>{failedCount}</span></button>
+              )}
+            </div>
+          )}
           <button type="button" className="ibtn" aria-label={t`新建对话`} title={t`新建对话`} onClick={() => {
             onNew?.();
             newTalk();
@@ -196,20 +210,6 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
           setFinding(false);
           finder.current!.focus();
         }} />}
-        {(!!quick || unreadCount > 0 || failedCount > 0) && (
-          <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
-            {(unreadCount > 0 || quick === "unread") && (
-              <button type="button" aria-pressed={quick === "unread"} onClick={() => {
-                setFilter("all"); setQuick(quick === "unread" ? "" : "unread");
-              }}>{t`未读`} <span>{unreadCount}</span></button>
-            )}
-            {(failedCount > 0 || quick === "failed") && (
-              <button type="button" aria-pressed={quick === "failed"} onClick={() => {
-                setFilter("all"); setQuick(quick === "failed" ? "" : "failed");
-              }}>{t`失败`} <span>{failedCount}</span></button>
-            )}
-          </div>
-        )}
         <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={count} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
         {(narrow.node || narrow.place) && (
           <div className="hm-narrow">

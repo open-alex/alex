@@ -23,8 +23,11 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("main")).not.toContainText(/已回复|尚未核实交付|交付核验|独立检查记录/);
       await capture(page, "result");
       await page.goto("/progress");
-      await expect(page.locator("main")).toContainText("有结果，可以看了");
-      await expect(page.locator("main")).not.toContainText("未核实交付");
+      const done = page.locator("[data-progress-lane=done] .ws-item-now");
+      await expect(done, "写它答了什么").toContainText("fake turn=1");
+      await expect(done).not.toContainText(/已回复|未核实/);
+      await page.goto("/missions");
+      await expect(page.locator("[data-mission-row]")).toContainText("有结果，可以看了");
     });
   });
 }

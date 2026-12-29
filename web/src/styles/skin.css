@@ -85,7 +85,10 @@
   --companion-user-theme-accent: var(--skin-action);
   --code-surface: var(--skin-soft);
   --stage-opacity: 100%;
-  --chrome-selection: var(--working-soft);
+  --chrome-selection: var(--skin-here);
+  --chrome-selection-hover: color-mix(in srgb, var(--skin-fg) 4%, var(--skin-here));
+  --mob-glass-lens-bg: var(--skin-here);
+  --glass-tint: transparent;
 }
 :root[data-skin]:not([data-skin=alex]) .ui-codec {
   --ui-codec-bg: var(--skin-soft);
@@ -102,14 +105,14 @@
 :root[data-skin]:not([data-skin=alex]) .ui-swc { --ui-swc-on: var(--primary); --ui-swc-on-hover: var(--primary-hover); }
 :root[data-skin]:not([data-skin=alex]) .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: var(--on-primary); }
 :root[data-skin]:not([data-skin=alex]) :is(input,textarea) { caret-color: var(--working); }
-:root[data-skin]:not([data-skin=alex]) .settings-layout nav a[aria-current] { color: var(--skin-action); background: var(--working-soft); }
-:root[data-skin]:not([data-skin=alex]) .look .hm-nav a[aria-current] { color: var(--skin-action); }
+/* The page he is on has a neutral fill. The accent is on its icon only. */
+:root[data-skin]:not([data-skin=alex]) :is(.settings-layout nav a, .look .hm-nav .act, .look .mob-btab)[aria-current] { background: var(--skin-here); color: var(--skin-here-ink); }
+:root[data-skin]:not([data-skin=alex]) :is(.settings-layout nav a, .look .hm-nav .act, .look .mob-btab)[aria-current] :is(svg, .act-ic) { color: var(--skin-action); }
 :root[data-skin]:not([data-skin=alex]) .look .composer-editor { font-family: var(--skin-ui); }
 
 /* Keep preset and keyboard focus styles. On the phone, the outline replaces
    the glass shadow when a custom palette needs stronger separation. */
 :root[data-skin=custom] :is(.look .hm-nav .act, .settings-layout nav a)[aria-current=page] {
-  color: var(--skin-action);
   box-shadow: var(--skin-nav-line, revert-layer);
 }
 :root[data-skin=custom] .look .mob-btab[aria-current=page] {
@@ -121,7 +124,7 @@
   :root[data-translucent=true] .sh-frame {
     background-image: linear-gradient(150deg, color-mix(in srgb, var(--skin-accent) 18%, var(--skin-rail)), var(--skin-rail) 58%);
   }
-  :root[data-translucent=true] .look :is(.sb, .rb, .hd-left, .hd-right, .hm-sb-sheet) {
+  :root[data-translucent=true] .look :is(.sb, .rb, .hd-left, .hd-right) {
     background: color-mix(in srgb, var(--skin-rail) 68%, transparent);
     -webkit-backdrop-filter: blur(18px) saturate(1.15);
     backdrop-filter: blur(18px) saturate(1.15);

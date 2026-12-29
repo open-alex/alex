@@ -47,9 +47,13 @@ export const waitLine = (wait: WaitInfo) =>
 /** 一件事现在怎么样，只写一句。正在做的写执行器最近说的，没说过就只写正在做，从不写它在跑哪条命令。 */
 export function stateLine(item: ProgressItem, wait?: WaitInfo) {
   if (wait?.state === "waiting" && !wait.broke && item.phase === "waiting") return waitLine(wait);
+  if (item.outcome) return item.outcome;
   if (item.phase === "replied" && item.mission_id) return t`已回复，没有独立核对过`;
   return item.step || (item.phase === "running" ? "" : item.detail) || t`正在做`;
 }
+
+/** 做完的那处改动上线没有。没有登记过等上线的，只说没有记录，不说没上。 */
+export const liveWord = ({ live }: ProgressItem) => (live ? { live: t`已上线`, queued: t`排队上线`, none: t`没有上线记录` }[live] : "");
 
 export type WorkLane = "owner" | "interrupted" | "doing" | "waiting" | "done" | "replied" | "idle";
 export interface WorkRow {

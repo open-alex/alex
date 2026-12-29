@@ -341,3 +341,24 @@ test("手机上从第二页选择目录，保存前发现路径已失效", async
   await expect(page.getByRole("alert")).toContainText("目录不存在");
   await expect(field(page, "项目名称")).toHaveValue("目录测试");
 });
+
+for (const width of [1440, 390])
+  test(width + "px 归进项目的对话列在项目页，写着眼下怎么样；手机上项目排成一行，项目自己在第一屏", async ({ page, request }) => {
+    const headers = { "X-Alex-Web": "1" };
+    const made = async (name) => (await (await request.post("/api/v1/projects", { headers, data: { name, folders: [] } })).json()).id;
+    for (const name of ["照片", "花园", "阅读"]) await made(name);
+    const id = await made("值班");
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { headers, data: { prompt: "排一下下周的班", harness: "fake", force_new_session: true } })).json();
+    expect((await request.put(`/api/v1/threads/${thread_id}/project`, { headers, data: { project: id } })).ok()).toBe(true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/projects/" + id);
+    const row = page.locator(".ax-project-detail").getByRole("link", { name: /排一下下周的班/ });
+    await expect(row).toContainText(/有新结果|已回复/);
+    await expect(row).toHaveAttribute("href", "/c/" + thread_id);
+    const index = page.getByRole("navigation", { name: "全部项目" }), head = page.getByRole("heading", { name: "值班", exact: true });
+    await expect(index.getByRole("link", { name: "值班" })).toBeInViewport();
+    if (width === 390) expect((await index.boundingBox()).height, "只占一行").toBeLessThan(50);
+    expect((await head.boundingBox()).y).toBeLessThan(180);
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "project-talks");
+  });

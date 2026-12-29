@@ -56,7 +56,6 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
         <div className="hd-row">
           <button type="button" className="app-name" aria-label={t`回到总台`} onClick={() => navigate(HOME)}><AlexFace {...alex} size={17} tile /><span className="ell">{alex.name}</span></button>
           <button ref={inner} type="button" className="ibtn" data-act="toggle-left" aria-pressed="true" aria-label={toggle} title={toggle} onClick={turn}><Icon name="panelL" /></button>
-          <div className="navgrp hd-end tb-cluster"><button type="button" className="ibtn" aria-label={t`搜索 (⌘K)`} title={t`搜索 (⌘K)`} onClick={() => openPalette()}><Icon name="search" /></button></div>
         </div>
       </div>
       <header ref={top} className="topbar">
@@ -65,7 +64,7 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
       </header>
       <aside className="sb" id="sidebar" aria-label={t`左侧栏`} inert={!left}>
         <div className="sb-top">
-          <button type="button" className="sb-filter lead hm-find" onClick={() => openPalette()}><Icon name="search" /><span>{t`搜一件事，或者说过的话`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></button>
+          <button type="button" className="sb-filter lead hm-find" title={t`搜索 (⌘K)`} onClick={() => openPalette()}><Icon name="search" /><span>{t`搜一件事，或者说过的话`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></button>
         </div>
         <Nav at={pageAt(pathname)} owner={owner} />
         <Tree list={list} owner={owner} current={threadAt(pathname)} />

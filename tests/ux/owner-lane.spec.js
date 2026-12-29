@@ -182,7 +182,7 @@ for (const width of [1440, 390])
           { thread_id: "thr_b", title: "详情不要放在总台", phase: "running", detail: "正在执行", step: "卡片已经收短，正在看手机上放不放得下", since: ago(38), unassigned: true },
         ],
         waiting: [wait("mis_ship", "顶部标签改成浏览器那样"), wait("mis_ship2", "顶部标签改成浏览器那样"), { ...wait("mis_other", "顶部标签改成浏览器那样"), project: "手机端" }],
-        done: [talk("d1", "提交之后等检查跑完接着做", 90), talk("d2", "提交之后等检查跑完接着做", 200)],
+        done: [talk("d1", "提交之后等检查跑完接着做", 90, { outcome: "检查都过了，标签可以批量关闭。", live: "live", live_at: ago(80) }), talk("d2", "提交之后等检查跑完接着做", 200)],
         replied: [
           talk("r1", "发布说明写完了", 60, { mission_id: "mis_r1", unassigned: false, detail: "「变更」进入 origin/main · 已唤醒并收到回复，未核实独立交付。" }),
           talk("r2", "上周的巡检记录", 5000, { mission_id: "mis_r2", unassigned: false }),
@@ -202,6 +202,8 @@ for (const width of [1440, 390])
         await expect(cards(page, "waiting").first()).toContainText("同名 2 条");
         await expect(page.locator("[data-progress-lane=done] > article"), "一天里回复过的也在刚完成").toHaveCount(2);
         await expect(cards(page, "done").first()).toContainText("已回复，没有独立核对过");
+        const came = page.locator("[data-progress-lane=done] > article").last().locator("> .ws-item-now");
+        await expect(came, "做完的写结论和上线没有，不写已回复").toHaveText("检查都过了，标签可以批量关闭。已上线详情");
         await expect(page.getByText("补一份巡检手册")).toBeHidden();
         await expect(page.getByText("上周的巡检记录")).toBeHidden();
         await plain(page.locator("[data-progress-board]"));
@@ -317,11 +319,12 @@ for (const width of [1440, 390])
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
-  test("刚答完的普通对话在刚完成里，写已回复", async ({ page, request }) => {
+  test("刚答完的普通对话在刚完成里，写它答了什么", async ({ page, request }) => {
     await settled(request, await send(request, "珠峰有多高"), "completed");
     await page.goto("/progress");
     await expect(cards(page, "done")).toContainText("珠峰有多高");
-    await expect(cards(page, "done")).toContainText("已回复");
+    await expect(cards(page, "done")).toContainText(/fake turn=1/);
+    await expect(cards(page, "done")).not.toContainText(/已回复|上线/);
   });
 
   test("本人确认做完的那件进刚完成", async ({ page, request }) => {

@@ -1029,6 +1029,11 @@ export interface ProgressItem {
   unassigned?: boolean;
   /** Done, and the receipts prove it. */
   verified?: boolean;
+  /** What came of something done, in a sentence. Only on the owner's page. */
+  outcome?: string;
+  /** Whether its change is live: "none" if nothing says so. Without it there is no such thing to say. */
+  live?: "live" | "queued" | "none";
+  live_at?: string;
   /** What it changed and has not committed. */
   files?: string[];
   /** The answer that has these files checked as they are, while they wait for the owner. */
@@ -1633,7 +1638,7 @@ export const api = {
   /** 本人看到了最下面这一行。 */
   timelineSeen: (id: string) =>
     reqJSON<unknown>("/api/v1/timeline/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ id }) }),
-  threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads", { headers: webHeaders }).then((r) => r.threads ?? []),
   threadPage: ({ q = "", node = "", archived, groups, pinned }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
     reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "", ...(pinned && { pinned: "1" }) })}`, { headers: webHeaders, signal }),
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),

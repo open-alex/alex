@@ -72,12 +72,13 @@ export function formatRelativeTime(iso?: string): string {
   if (Number.isNaN(ts)) return "—";
   const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
   if (diffSec < 10) return t`刚刚`;
-  if (diffSec < 60) return t`${diffSec}s 前`;
+  if (diffSec < 60) return t`${diffSec} 秒前`;
   const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return t`${diffMin}m 前`;
+  if (diffMin < 60) return t`${diffMin} 分钟前`;
   const diffHr = Math.round(diffMin / 60);
-  if (diffHr < 24) return t`${diffHr}h 前`;
-  return t`${Math.round(diffHr / 24)}d 前`;
+  if (diffHr < 24) return t`${diffHr} 小时前`;
+  const diffDay = Math.round(diffHr / 24);
+  return t`${diffDay} 天前`;
 }
 
 /** Names the day and clock time in the offset the Hub sent, which may differ from the browser's zone. */

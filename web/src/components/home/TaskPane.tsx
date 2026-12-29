@@ -9,7 +9,7 @@ import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Icon } from "@/components/look/Icon";
 import { MissionReview } from "@/components/MissionReview";
 import { WaitContext } from "@/components/WaitContext";
-import { clockTime, elapsed, forOwner, missionDisplay, stateLine, useWorkTitle, waitForMission, waitTime, workGroups, type WorkRow } from "@/lib/workStatus";
+import { clockTime, elapsed, forOwner, liveWord, missionDisplay, stateLine, useWorkTitle, waitForMission, waitTime, workGroups, type WorkRow } from "@/lib/workStatus";
 import "./task-pane.css";
 
 type ListView = "list" | "all";
@@ -113,7 +113,7 @@ function TaskLine({ row: { item: it, lane, same, project }, now, conditions, onP
   row: WorkRow; now: number; conditions: Map<string, WaitInfo>; onPick: (it: ProgressItem) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const about = [project, stateLine(it, conditions.get(it.wait_id ?? ""))].filter(Boolean).join(" · ");
+  const about = [project, liveWord(it), stateLine(it, conditions.get(it.wait_id ?? ""))].filter(Boolean).join(" · ");
   const going = lane === "doing" && !["queued", "offline"].includes(it.phase);
   const inner = <>
     <span title={it.title}>{it.title}</span>
@@ -157,7 +157,7 @@ function Task({ selected: { id, thread }, data, onFollow }: {
         <div className="ax-task-label"><i aria-hidden="true" />{info.label}<span>{waitTime(mission.UpdatedAt)}</span></div>
         <h3>{info.title}</h3>
         {goal?.Goal && goal.Goal !== info.title && <p>{goal.Goal}</p>}
-        {item && !duplicate && !(item.phase === "confirm" && latest_result) && !(item.phase === "waiting" && wait?.state === "waiting") && <p className="hm-sub">{step}</p>}
+        {item && !duplicate && !(item.outcome && latest_result) && !(item.phase === "confirm" && latest_result) && !(item.phase === "waiting" && wait?.state === "waiting") && <p className="hm-sub">{step}</p>}
       </div>
       {receipt && <p className="hm-note" role="status">{receipt}</p>}
       {latest_result && <TaskOutcome key={query.data.mailbox?.at(-1)?.id} data={query.data} onFollow={onFollow} />}

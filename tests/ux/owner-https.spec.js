@@ -92,7 +92,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/ack: /)).toBeVisible();
     await page.goto(origin + "/settings");
     if (width === 390) await openSearch(page);
-    else await click("搜索 (⌘K)");
+    else await page.locator(".hm-find").click();
     await searchBox(page).fill("回滚");
     const hit = page.getByRole("option").filter({ hasText: "请先回滚再部署", hasNotText: "助手" });
     await expect(hit).toContainText(/月.*日 \d\d:\d\d/);

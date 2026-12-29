@@ -171,6 +171,11 @@ msgstr "{0} · group “{1}”"
 msgid "{0} · 默认"
 msgstr "{0} · default"
 
+#. placeholder {0}: waitTime(item.live_at)
+#: src/components/OwnerList.tsx
+msgid "{0} 上线"
+msgstr "Went live {0}"
+
 #. placeholder {0}: project.mission_ids.length
 #: src/shell/CommandPalette.tsx
 msgid "{0} 个事项"
@@ -497,11 +502,6 @@ msgstr "{0}/{1} devices online"
 msgid "{0}% · {1} 条"
 msgstr "{0}% · {1, plural, one {{1} record} other {{1} records}}"
 
-#. placeholder {0}: Math.round(diffHr / 24)
-#: src/components/models/modelUtils.ts
-msgid "{0}d 前"
-msgstr "{0}d ago"
-
 #. placeholder {0}: project ? t`仅向现有项目追加资料关联。` : t`核实后将按当前名称新建项目。`
 #: src/pages/ProjectRepositories.tsx
 msgid "{0}以确认的仓库或唯一匹配为起点，核对直接依赖。不新增执行目录，不保存其他未提交的表单变更。"
@@ -604,15 +604,19 @@ msgid "{denied} 次你没批准"
 msgstr "{denied} declined by you"
 
 #: src/components/models/modelUtils.ts
-msgid "{diffHr}h 前"
+msgid "{diffDay} 天前"
+msgstr "{diffDay}d ago"
+
+#: src/components/models/modelUtils.ts
+msgid "{diffHr} 小时前"
 msgstr "{diffHr}h ago"
 
 #: src/components/models/modelUtils.ts
-msgid "{diffMin}m 前"
+msgid "{diffMin} 分钟前"
 msgstr "{diffMin}m ago"
 
 #: src/components/models/modelUtils.ts
-msgid "{diffSec}s 前"
+msgid "{diffSec} 秒前"
 msgstr "{diffSec}s ago"
 
 #: src/pages/NodeDetailPage.tsx
@@ -801,19 +805,6 @@ msgstr "{name} on {node} is out of quota until about {0}"
 #: src/components/chat/Process.tsx
 msgid "{nonzero} 条退出码非 0"
 msgstr "{nonzero} with a non-zero exit"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "{online} 在线"
-msgstr "{online} online"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "{online} 设备在线"
-msgstr "{online, plural, one {{online} device} other {{online} devices}} online"
-
-#. placeholder {0}: nodes.length
-#: src/components/nodes/TopologyStage.tsx
-msgid "{online}/{0} 设备在线"
-msgstr "{online}/{0} devices online"
 
 #. placeholder {0}: nodes.length
 #: src/pages/NodesPage.tsx
@@ -1799,6 +1790,7 @@ msgstr "Event mapping"
 
 #: src/components/shell/pages.ts
 #: src/components/telemetry/UsageByWork.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "事项"
 msgstr "Missions"
 
@@ -3275,6 +3267,7 @@ msgid "再试一次"
 msgstr "Try again"
 
 #: src/components/shell/Tree.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "再读一次"
 msgstr "Read again"
 
@@ -3788,6 +3781,7 @@ msgstr "Add to project"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "加载中…"
 msgstr "Loading…"
 
@@ -5596,6 +5590,10 @@ msgstr "Sidebar"
 #: src/components/shell/Frame.tsx
 msgid "左侧栏 (⌘B)"
 msgstr "Sidebar (⌘B)"
+
+#: src/lib/workStatus.ts
+msgid "已上线"
+msgstr "Live"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -7541,6 +7539,10 @@ msgstr "Change colour"
 msgid "授权此工具"
 msgstr "Authorize this tool"
 
+#: src/lib/workStatus.ts
+msgid "排队上线"
+msgstr "Going live soon"
+
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -9042,6 +9044,10 @@ msgstr "Show all · {all}"
 msgid "查看全部 · {count}"
 msgstr "See all · {count}"
 
+#: src/pages/ProjectsPage.tsx
+msgid "查看全部 · {n}"
+msgstr "Show all · {n}"
+
 #: src/components/chat/TalkTop.tsx
 msgid "查看关联事项"
 msgstr "View linked mission"
@@ -9919,6 +9925,10 @@ msgstr "Drop the changes that were not put back, too"
 msgid "没有上报程序启动时间"
 msgstr "Program start time not reported"
 
+#: src/lib/workStatus.ts
+msgid "没有上线记录"
+msgstr "No release on record"
+
 #. placeholder {0}: e.message
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有丢掉：{0}"
@@ -10181,6 +10191,7 @@ msgstr "Did not say which one"
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ProjectsPage.tsx
 msgid "没读到"
 msgstr "Could not load"
 
