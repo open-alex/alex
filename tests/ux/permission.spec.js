@@ -700,6 +700,7 @@ test.describe("Claude", () => {
       await page.reload();
       await expect(stopped).toBeInViewport();
       await capture(page, "stopped");
+      await expect(page.locator("[data-f=proc]")).toHaveAttribute("aria-expanded", "false");
       await page.getByRole("button", { name: /1 次被拦下/ }).click();
       await expect(page.locator('[data-trace-status="blocked"]')).toHaveText("命令 rm -rf ../old-data被拦下");
       await capture(page, "stopped-open");
@@ -715,6 +716,7 @@ test.describe("Claude", () => {
       await say(page, "清掉旧数据，长命令");
       await expect(stopped).toContainText("最后的原因");
       await expect(stopped).not.toContainText("末尾标志");
+      await expect(page.locator("[data-f=proc]")).toHaveAttribute("aria-expanded", "false");
       await page.getByRole("button", { name: /1 次被拦下/ }).click();
       await step.click();
       await expect(detail.locator("pre")).toContainText("末尾标志");

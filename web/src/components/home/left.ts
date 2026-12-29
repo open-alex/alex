@@ -28,6 +28,8 @@ export const left = {
   shown: new Map<string, TimelineWhole & { preview?: boolean }>(),
   /** 只记本人选过的过程范围。运行时自动露出的最近几步随 shown 交给答复收起。 */
   steps: new Map<string, "" | "some" | "all">(),
+  /** 对话页里点开了输出的步骤。正在做的换成回答、几步合成一行以后还摊开着。 */
+  unfolded: new Set<string>(),
 };
 
 /** 只看一件事的时候，看到哪儿了各记各的。没有写是哪件，就是整条线。 */

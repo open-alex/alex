@@ -1,0 +1,119 @@
+/* 对话页的正文区。数字是从 Codex app 的截图上量的（1410 宽、一倍图）：
+   正文栏 736，正文 14/22.75，段间 14，列表项之间不另留空，列表后 7；
+   操作行 14/21，前后各 16，点开里面各 12、往里缩 24；命令卡片 13/19.5、圆角 10；
+   左边的刻度一道 6×2、隔 10，停上去是 26、20、14、10。
+   标题、表格、代码围栏和手机没有截图可量，按同一套节奏配。 */
+.look [data-look=prose][data-view=thread] { --reading-width: 736px; }
+.look [data-view=thread] .companion-stream-scroll {
+  --ax-scale: var(--stage-eff-scale, var(--text-scale, 1));
+  --text-body: calc(14px * var(--ax-scale));
+  --ax-code: calc(13px * var(--type-scale-code, 1));
+}
+@media (max-width: 767.98px) { .look [data-view=thread] .companion-stream-scroll { --text-body: calc(15px * var(--ax-scale)); } }
+
+/* 正文 */
+.look [data-view=thread] .companion-msg-body .alex-codex-prose { line-height: 1.625; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > * { margin-block: 0; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > * + * { margin-top: 1em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > :is(ul, ol) + * { margin-top: .5em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; line-height: 1.5; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose h1 { font-size: 1.286em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose h2 { font-size: 1.143em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > * + :is(h1, h2, h3, h4, h5, h6) { margin-top: 18px; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > :is(h1, h2, h3, h4, h5, h6) + * { margin-top: 8px; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > ul { padding-left: 2em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose > ol { padding-left: 2.36em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose li { margin: 0; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose li > :is(ul, ol) { margin: 0; padding-left: 1.6em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose li > p + p { margin-top: .5em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose li::marker { color: inherit; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose code:not(.ui-codec__code) { padding: 1px 5px; border-radius: 4px; font-size: .93em; line-height: 1; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose blockquote { padding: 0 0 0 17px; border: 0; border-inline-start: 3px solid var(--border); border-radius: 0; background: none; color: var(--secondary); font-size: 1em; line-height: inherit; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose blockquote::before { content: none; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose [data-table] { margin: 0; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose table { font-size: .93em; line-height: 1.5; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose th { font-size: 1em; }
+.look [data-view=thread] .companion-msg-body .alex-codex-prose :is(th, td) { padding-block: 4px; }
+/* 看完整表格的入口在指针停到表格上时出现，不另占一行。没有悬停的设备照旧排在下面。 */
+@media (hover: hover) and (pointer: fine) {
+  .look [data-view=thread] .companion-msg-body .table-preview { position: relative; }
+  .look [data-view=thread] .companion-msg-body .table-preview-open { position: absolute; top: -1px; right: 0; padding-block: 3px; background: var(--stage-fill); opacity: 0; transition: opacity .14s; }
+  .look [data-view=thread] .companion-msg-body .table-preview:is(:hover, :focus-within) > .table-preview-open { opacity: 1; }
+}
+.look [data-view=thread] .ax-code .ui-codec { border-radius: 10px; }
+.look [data-view=thread] .ax-code .ui-codec__head { height: 28px; padding-inline: 10px 4px; box-shadow: none; }
+.look [data-view=thread] .ax-code > .ax-code-acts { top: 2px; right: 32px; }
+.look [data-view=thread] .ax-code .ui-codec__pre { padding: 2px 0 8px; font-size: var(--ax-code); line-height: 1.5; }
+.look [data-view=thread] .ax-code .ui-codec__line { min-height: 1.5em; padding-inline: 10px; }
+
+/* 一轮怎么做的：说明是正文，操作是灰的一行。挨着的命令并成一行，点开往里缩一格。 */
+.look .ax-flow { display: flex; flex-direction: column; gap: 16px; padding-block: 6px 10px; }
+.look .ax-flow > .md + .md { margin-top: 0; }
+.look .ax-flow .m.tight { width: 100%; min-width: 0; margin: 0; }
+.look .ax-flow .act-line { position: relative; width: fit-content; max-width: 100%; min-height: 0; margin: 0; padding: 0; border-radius: 4px; font-size: var(--text-body); line-height: 1.5; text-align: start; }
+.look .ax-flow button.act-line { background: none; }
+.look .ax-flow button.act-line::after { content: ""; position: absolute; inset: -6px -4px; }
+.look .ax-flow :is(.act-ico, .act-ico > .i) { width: 16px; height: 16px; }
+.look .ax-flow .act-title { color: inherit; }
+.look .ax-flow .hm-obj { color: inherit; overflow-wrap: normal; }
+.look .ax-flow .hm-res { margin-inline-start: 0; font-size: inherit; }
+.look .ax-flow .hm-res:empty { display: none; }
+.look .ax-flow .is-live .act-title { color: var(--status-running); }
+.look .ax-flow [data-trace-status=blocked] .hm-res,
+.look .ax-flow [data-trace-status=asking] .hm-res { color: var(--status-attention); }
+.look .ax-flow [data-trace-tool][data-trace-status=failed] .hm-res,
+.look .ax-flow [data-trace-edit][data-state=failed] .hm-res { color: var(--status-error); }
+@media (hover: hover) and (pointer: fine) {
+  .look .ax-flow .act-line .chv { opacity: 0; }
+  .look .ax-flow .act-line:is(:hover, :focus-visible, [aria-expanded=true]) .chv { opacity: .9; }
+}
+.look .ax-kids { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 0 8px; padding-inline-start: 15px; border-inline-start: 1px solid var(--hairline); }
+.look .ax-flow .act-body { margin: 6px 0 0; padding: 0 0 0 24px; border: 0; }
+.look .ax-flow .hm-out { margin-top: 12px; padding: 0; border: 1px solid var(--hairline); border-radius: 10px; background: var(--code-fill); overflow: hidden; }
+.look .ax-flow .hm-out .tool-in { max-height: 260px; margin: 0; padding: 8px 8px 9px; border: 0; border-radius: 0; background: none; font-size: var(--ax-code); line-height: 1.5; }
+.look .ax-shell, .look .ax-end { margin: 0; color: var(--secondary); font-size: var(--ax-code); line-height: 1.5; }
+.look .ax-shell { padding: 4px 8px 0; }
+.look .ax-end { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 12px 5px; font-size: var(--text-body); }
+.look .ax-flow .hm-env { padding: 0; font-size: var(--text-caption); }
+.look [data-look=prose] .hm-proc .ax-flow > .ax-thought { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; padding: 0; color: var(--secondary); font-size: var(--text-body); line-height: 1.5; text-align: start; }
+.look .ax-thought > .i { flex: none; width: 16px; height: 16px; padding: 1px; margin-top: 2.5px; }
+.look .ax-thought > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.look .ax-thought[aria-expanded=false] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+/* 「已工作多久」那一行。没做成的、被拦下的带颜色，退出码不是 0 不在这里写。 */
+.look [data-look=prose] .ax-process > .ax-worked { min-height: 0; margin-bottom: 6px; padding-bottom: 6px; }
+.look [data-look=prose] .ax-process > .ax-worked .hm-bits { min-height: 21px; padding: 0 4px 0 0; font-size: var(--text-body); line-height: 1.5; }
+.look .ax-worked [data-tone=wait] { color: var(--status-attention); }
+.look .ax-worked [data-tone=bad] { color: var(--status-error); }
+.look .ax-process > .act-body { margin: 0; padding: 0 0 6px; border: 0; }
+
+/* 正在做的最后一行。 */
+.look .ax-now { min-height: 24px; gap: 8px; margin-top: 4px; color: var(--secondary); font-size: var(--text-body); line-height: 1.5; }
+.look .companion-msg:has([data-turn-answer]) + .ax-now { margin-top: 14px; }
+.look .ax-now > .act-ico { flex: none; width: 16px; height: 16px; }
+.look .ax-now-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look .ax-now-what:empty { display: none; }
+.look .ax-now-what[role=status] { white-space: normal; }
+.look .ax-now .hm-clock { font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
+@media (max-width: 767.98px) { .look [data-look=prose] .ax-process > .ax-worked { min-height: 38px; } }
+@media (max-width: 767.98px) { .look .ax-now { gap: 6px; font-size: calc(13px * var(--ax-scale)); } }
+.look .ax-now-acts { display: flex; flex: none; gap: 6px; margin-inline-start: auto; }
+
+/* 左边的提问刻度，停上去的那一道和它旁边的几道伸长。 */
+.look .ax-asks { --edge: 9px; position: absolute; z-index: 4; left: 0; top: 50%; display: none; flex-direction: column; max-height: calc(100% - 48px); transform: translateY(-50%); }
+@container pane (min-width: 681px) { .look .ax-asks { display: flex; } }
+@container pane (min-width: 880px) { .look .ax-asks { --edge: 17px; } }
+.look .ax-asks > button { display: flex; align-items: center; flex: 0 1 10px; min-height: 3px; height: 10px; width: calc(var(--edge) + 28px); padding: 0 0 0 var(--edge); }
+.look .ax-asks i { width: clamp(6px, calc(26px - var(--far) * 6px), 26px); height: 2px; background: color-mix(in oklab, var(--text) 22%, transparent); }
+.look .ax-asks [aria-current] i { background: color-mix(in oklab, var(--text) 62%, transparent); }
+.look .ax-asks > button:is(:hover, :focus-visible) i { background: var(--text); }
+.look .ax-asks > button:focus-visible { outline: none; }
+.look .ax-asks > button:focus-visible i { box-shadow: 0 0 0 2px var(--stage-fill), 0 0 0 4px var(--focus); }
+.look .ax-peek { position: absolute; left: calc(var(--edge) + 35px); width: 320px; padding: 10px; border-radius: 14px; background: var(--overlay); box-shadow: var(--elev-popover); color: var(--text); font-size: calc(13px * var(--text-scale, 1)); line-height: 1.625; pointer-events: none; transform: translateY(-50%); }
+.look .ax-peek b { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.look .ax-peek span { display: -webkit-box; margin-top: 3px; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: var(--secondary); }
+@media (prefers-reduced-motion: no-preference) {
+  .look .ax-asks i { transition: width .16s var(--ease-standard), background .16s; }
+  .look .ax-peek { transition: top .16s var(--ease-standard); animation: ax-peek .14s var(--ease-standard); }
+}
+@keyframes ax-peek { from { opacity: 0; translate: -4px 0; } }

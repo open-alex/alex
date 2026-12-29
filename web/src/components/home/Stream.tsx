@@ -35,13 +35,15 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
   hint?: ReactNode;
   /** 下面还有没看到的，按一下去最下面。要他先去别处的，换成那一处。 */
   jump?: { on: boolean; name: string; caption: string; lit: boolean; /** 去的是哪儿，写成 data-to-… */ mark?: string; go: () => void };
+  /** 贴着左边的提问刻度。 */
+  rail?: ReactNode;
   /** 一句都没有。 */
   none?: boolean;
   children: ReactNode;
 }
 
 /** 一条对话滚动的那一块。首页的线和点开的一条对话是同一个：跟到底、往上翻不动、浮着的日期、回到最新。 */
-export function Stream({ place, notices, hint, jump = { on: place.more, name: t`滚动到最新消息`, caption: t`回到最新`, lit: false, go: () => place.toEnd() }, none, children, ...rest }: Props) {
+export function Stream({ place, notices, hint, jump = { on: place.more, name: t`滚动到最新消息`, caption: t`回到最新`, lit: false, go: () => place.toEnd() }, rail, none, children, ...rest }: Props) {
   const phone = usePhone();
   const { pane, flow } = place;
   useLayoutEffect(() => {
@@ -81,6 +83,7 @@ export function Stream({ place, notices, hint, jump = { on: place.more, name: t`
           }}>
           <div ref={flow} className={"companion-stream-inner" + (none ? " is-empty" : "")}>{children}</div>
         </div>
+        {!phone && rail}
         <div className="jump-dock" data-visible={jump.on}>
           <button type="button" className={"jump-target " + (jump.lit ? "is-new" : "is-bare")} disabled={!jump.on} tabIndex={jump.on ? 0 : -1} aria-hidden={!jump.on} onClick={jump.go} aria-label={jump.name} {...("mark" in jump && jump.mark && { ["data-to-" + jump.mark]: "" })}>
             <span className="jump"><Icon name="down" /><span className="jump-caption">{jump.caption}</span></span>
