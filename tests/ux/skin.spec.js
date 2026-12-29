@@ -1,7 +1,12 @@
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, wear } from "./fixture.js";
 
-test.use({ entry: "domain", colorScheme: "light", permissions: ["clipboard-read", "clipboard-write"] });
+test.use({
+  entry: "domain", colorScheme: "light",
+  // WebKit cannot grant these permissions. Its supplementary project only
+  // exercises presets and contrast. Chromium still verifies clipboard I/O.
+  permissions: async ({ browserName }, use) => use(browserName === "webkit" ? [] : ["clipboard-read", "clipboard-write"]),
+});
 
 const settings = "/settings?section=appearance";
 const editor = (page, mode) => page.locator(`[data-skin-editor="${mode}"]`);

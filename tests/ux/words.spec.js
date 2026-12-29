@@ -133,11 +133,49 @@ test.describe("先答一段，后台命令完了再看一眼，前面那段只�
   }
 });
 
-test("长回答写完后和刷新后都是全文，不挖掉中间", async ({ page }) => {
+// A long answer may be complete in the DOM but clipped on a phone. Use the
+// actual line boxes and hit testing, then take the normal jump back to the end.
+async function readOnPhone(page, phase) {
+  await expect(page.locator('[id^="reply-"] [data-turn-answer]')).toContainText("TAIL_MARKER");
+  const marker = (word, scroll = false) => answers(page).evaluate((answer, { word, scroll }) => {
+    const pane = answer.closest("[data-talk]");
+    const view = pane.getBoundingClientRect();
+    const nodes = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+    for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+      const i = word === "TAIL_MARKER" ? node.data.lastIndexOf(word) : node.data.indexOf(word);
+      if (i < 0) continue;
+      const line = document.createRange();
+      line.setStart(node, i);
+      line.setEnd(node, i + word.length);
+      const b = line.getBoundingClientRect();
+      if (scroll) pane.scrollTop += (b.top + b.bottom - view.top - view.bottom) / 2;
+      return b.width > 0 && b.left >= view.left && b.right <= view.right &&
+        b.top >= view.top && b.bottom <= view.bottom &&
+        answer.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+    }
+    return false;
+  }, { word, scroll });
+  await expect.poll(() => marker("TAIL_MARKER"), { message: phase + " · 已读到末尾" }).toBe(true);
+  for (const word of ["NOISE_BLOCK", "HEAD_MARKER"]) {
+    await marker(word, true);
+    await expect.poll(() => marker(word), { message: phase + " · " + word }).toBe(true);
+    await capture(page, phase + "-" + word);
+  }
+  const jump = button(page, "滚动到最新消息");
+  await jump.tap();
+  await expect(jump).toHaveCount(0);
+  await expect.poll(() => marker("TAIL_MARKER"), { message: phase + " · 回到最新" }).toBe(true);
+  await capture(page, phase + "-tail");
+}
+
+test("长回答写完后和刷新后都是全文，不挖掉中间", async ({ page, isMobile }) => {
   await begin(page, "写长一点 [FAKE:OVERSIZE]");
+  let phase = "finished";
   await twice(page, async () => {
     await expect(answers(page)).toContainText("TAIL_MARKER");
     expect((await answers(page).textContent()).split("NOISE_BLOCK").length - 1).toBe(4500);
     await expect(page.locator("main")).not.toContainText(/截断|truncated/);
+    if (isMobile) await readOnPhone(page, phase);
+    phase = "reloaded";
   });
 });

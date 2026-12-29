@@ -145,6 +145,7 @@ make e2e-replay
 | `make regression-failed FROM=.alex-test/regression-…` | 按本机和 MBP 失败用例 ID 的并集复验，核对项目入口和文件。Go 复验所属顶层测试，核对原失败子场景。也接受上次定向结果目录，原回执保留 | 新的 `.alex-test/fast-*/plan.json` 记录来源、入选文件、入口、用例 ID 和构建方式 |
 | `make regression-failed-linux FROM=.alex-test/regression-…` | 在本机已有的 Linux 容器服务里复验原 Linux 失败的 Go 顶层用例，核对原有全部子项。也可直接指定原 `linux/` 或 `make linux` 的结果目录 | 独立的 `.alex-test/fast-linux-*/`，只用于定位 Linux Go 问题，不能作为完整 Linux 或发布回执 |
 | `make regression-failed FROM=.alex-test/regression-… RETRY_FILES=1` | 扩大到失败用例所在的完整文件，包括全部适用入口。旧格式 ID 或缺少整份文件时自动使用此范围 | 同样保留原 ID 核对，定向结果不能用于发布 |
+| `make regression-webkit` | 补充执行 WebKit 的域名会话、任务结果、分工、主题、设置、窄屏提示和长文检查。加 `REUSE_FROM=.alex-test/fast-…` 可指定本工作树同提交保留程序，摘要或提交不符会停止 | 独立的 `.alex-test/webkit-*/report/index.html` 和 `flows.json`。检查全部项目和编号，仅证明 WebKit 引擎及模拟视口 |
 | `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
 | `make regression`、`make regression-mbp` | 完整离线回归。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
 | `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出首轮与总耗时、失败任务、首轮链接和复验建议。只读，不会触发重跑 |
@@ -181,6 +182,8 @@ make e2e-replay
 - `patrol.spec.js` 从本人域名的「可观测」进入，核对最近一次失败的消息编号。两个标签页同时确认时只能保存同一个事项和初版验收条件。重启后核对事项与原对话归属，没有下发任务、审批或新消息。收起提醒不应影响进行中的工作。
 - 失败次数与涉及的对话数分开计算。记录来源为设备报告，跳过停止、限流、余额或额度耗尽，过滤已撤回、归档、外域和不再属于本人的私聊。旧库仅识别带来源证明的旧格式。日志序号按设备和会话核对，不能只凭错误内容相同就丢弃多次真实失败。
 - 保存时保留当时的次数和对话数。后续窗口只统计仍可查看的记录。任务状态、归档、接入变化都会影响统计，不能凭数字下降推断某个修复已生效。部署后的验证须从真实生效时间开始。
+
+`make ci-result` 只读已有的主线运行。缺少与当前提交对应的浏览器程序或某一份成功分组的回执时，先定位能补齐它的上游作业，能定位时输出单项重跑建议。历史记录过了一天只提示可能过期，不据此认定丢失。状态变化及持续等待时每五分钟报告最近一次查询的状态。只读等待上限为 75 分钟，覆盖 20 分钟构建、45 分钟检查、5 分钟汇总的最长作业链及排队余量。到期仍无结果时输出未确认，工作流自身的时限保持不变。
 
 ### 怎样决定要跑哪些检查
 

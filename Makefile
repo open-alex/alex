@@ -94,6 +94,11 @@ ci-check:
 regression-fast:
 	python3 tests/ux/fast.py $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)")
 
+# 补充 WebKit 验收。和 Chromium、双机验收分开记录。
+.PHONY: regression-webkit
+regression-webkit:
+	python3 -B tests/ux/webkit.py $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)")
+
 # 快速定位上一轮未通过的场景。结果写入新的定向目录。
 .PHONY: regression-failed
 regression-failed:

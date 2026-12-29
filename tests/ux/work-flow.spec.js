@@ -132,6 +132,49 @@ async function checkLayout(dialog, count = 2) {
   }, count), { message: "每个分支都要从主问题连到同一条汇总，连线不能横穿卡片" }).toBe("ok");
 }
 
+// Keep Chromium's compositor clock. WebKit exposes the actual CSS animations
+// through the Web Animations API, including nodes added after the click.
+async function duringMotion(page, rate, act) {
+  if (page.context().browser().browserType().name() !== "webkit") {
+    const clock = await page.context().newCDPSession(page);
+    try {
+      await clock.send("Animation.setPlaybackRate", { playbackRate: rate });
+      await act();
+    } finally {
+      await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
+      await clock.detach();
+    }
+    return;
+  }
+  const runner = await page.evaluateHandle(rate => {
+    const speeds = new Map();
+    let frame;
+    function sample() {
+      const tree = document.querySelector("dialog[open] .ui-agt");
+      for (const animation of tree?.getAnimations({ subtree: true }) ?? []) {
+        if (speeds.has(animation) || animation.playState !== "running" ||
+            !Number.isFinite(animation.effect?.getComputedTiming().endTime)) continue;
+        speeds.set(animation, animation.playbackRate);
+        animation.updatePlaybackRate(rate);
+      }
+      frame = requestAnimationFrame(sample);
+    }
+    sample();
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const [animation, speed] of speeds) {
+        if (animation.playState === "running") animation.updatePlaybackRate(speed);
+      }
+    };
+  }, rate);
+  try {
+    await act();
+  } finally {
+    await runner.evaluate(restore => restore());
+    await runner.dispose();
+  }
+}
+
 async function foldBranches(page, dialog) {
   const collapse = button(dialog, "收起分支");
   await expect(collapse).toHaveAttribute("aria-expanded", "true");
@@ -143,10 +186,7 @@ async function foldBranches(page, dialog) {
   await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "waiting");
   await checkLayout(dialog, 0);
   await capture(page, "collapsed");
-  // Slow only the compositor while sampling a real expansion, as in motion.spec.js.
-  const clock = await page.context().newCDPSession(page);
-  try {
-    await clock.send("Animation.setPlaybackRate", { playbackRate: 0.35 });
+  await duringMotion(page, 0.35, async () => {
     await expand.click();
     await page.waitForFunction(() => {
       const card = document.querySelector('dialog[open] .ui-agt__node[data-depth="1"]');
@@ -154,10 +194,7 @@ async function foldBranches(page, dialog) {
       return opacity > 0.08 && opacity < 0.95;
     }, null, { timeout: 4000 });
     await capture(page, "expanding");
-  } finally {
-    await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
-    await clock.detach();
-  }
+  });
   await expect(collapse).toHaveAttribute("aria-expanded", "true");
   await checkLayout(dialog);
 }
@@ -596,9 +633,7 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   // Changing CDP playback speed while their start time is still pending can
   // move it seconds into the future. Slow only the resize under test.
   await checkLayout(dialog, 3);
-  const clock = await page.context().newCDPSession(page);
-  try {
-    await clock.send("Animation.setPlaybackRate", { playbackRate: 0.25 });
+  await duringMotion(page, 0.25, async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(dialog.locator(".ui-agt")).toHaveAttribute("data-wide", "");
     const overlap = await dialog.locator(".ui-agt__tree").evaluate(async tree => {
@@ -614,9 +649,6 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
       return null;
     });
     expect(overlap, "窗口变宽时，分支不能挡住别的分支和汇总").toBeNull();
-  } finally {
-    await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
-    await clock.detach();
-  }
+  });
   await checkLayout(dialog, 3);
 });
