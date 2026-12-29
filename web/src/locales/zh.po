@@ -2791,6 +2791,10 @@ msgstr "停用配置"
 msgid "允许随说明发送只读文本"
 msgstr "允许随说明发送只读文本"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "先不放开"
+msgstr "先不放开"
+
 #: src/components/Meet.tsx
 msgid "先不用"
 msgstr "先不用"
@@ -4182,6 +4186,10 @@ msgstr "只能从你已经允许的里面选。在群里只用得上标成只查
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
 msgstr "只能用纯文字的技能"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "只能选这台设备放开的目录"
+msgstr "只能选这台设备放开的目录"
 
 #: src/lib/permission.ts
 msgid "只读"
@@ -7730,6 +7738,10 @@ msgstr "支持工具挂载"
 msgid "支持的推理强度 (Effort)"
 msgstr "支持的推理强度 (Effort)"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "收回"
+msgstr "收回"
+
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/chat/FoldedText.tsx
 #: src/components/chat/MarkdownMessage.tsx
@@ -7949,6 +7961,14 @@ msgstr "放大 {name}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "放完副本就删掉。"
 msgstr "放完副本就删掉。"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "放开全部目录"
+msgstr "放开全部目录"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "放开后，你可以在网页上浏览、选择 {name} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。"
+msgstr "放开后，你可以在网页上浏览、选择 {name} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "放弃"
@@ -10780,6 +10800,14 @@ msgstr "确认撤销"
 msgid "确认放回去"
 msgstr "确认放回去"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "确认放开"
+msgstr "确认放开"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "确认放开全部目录"
+msgstr "确认放开全部目录"
+
 #. placeholder {0}: node.Name
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "确认断开并删除在线设备「{0}」？"
@@ -12914,6 +12942,10 @@ msgstr "这台设备上的 Antigravity 只能用于「完全放开」。"
 msgid "这台设备与总台共用程序，请随总台一起更新。"
 msgstr "这台设备与总台共用程序，请随总台一起更新。"
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "这台设备已放开全部目录"
+msgstr "这台设备已放开全部目录"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
@@ -12941,6 +12973,10 @@ msgstr "这台设备还没安装 Alex？"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
+
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "这台设备限定了对话能用的目录。在限定以外的目录里做事，对话的权限要选「完全放开」。"
+msgstr "这台设备限定了对话能用的目录。在限定以外的目录里做事，对话的权限要选「完全放开」。"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
