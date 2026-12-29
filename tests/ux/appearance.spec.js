@@ -22,7 +22,7 @@ async function conversation(page, hubHome) {
 
 async function sizes(page) {
   await page.reload();
-  const step = page.locator("main").getByRole("button", { name: /^过程 \d+ 步/ }).first();
+  const step = page.locator("main [data-f=proc]").first();
   if (await step.getAttribute("aria-expanded") === "false") await step.click();
   if (!(await page.locator("[data-shell-card]").first().isVisible())) await page.locator("[data-trace-cmd]").first().click();
   await expect(page.locator("[data-shell-card]").first()).toBeVisible();

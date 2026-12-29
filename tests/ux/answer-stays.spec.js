@@ -220,10 +220,13 @@ test("它当场听到你插的话，先答一句，前后的字都不倒退，�
   await page.waitForTimeout(600);
   const all = await frames(page);
   expect(all.filter((f) => f.cut)).toEqual([]);
-  for (const words of ["我先检查项目目录。", "STEER_APPLIED:顺便看看测试", "目录已核对。接下来跑测试。", "检查完成，可以继续。"]) {
+  // 途中的说明跟着过程一起收，只在做完以后收一次；回答一直在。
+  for (const [words, folds] of [["我先检查项目目录。", true], ["STEER_APPLIED:顺便看看测试", false], ["目录已核对。接下来跑测试。", true], ["检查完成，可以继续。", false]]) {
     const from = all.findIndex((f) => f.said.includes(words));
     expect(from, words).toBeGreaterThan(-1);
-    expect(all.slice(from).filter((f) => !f.said.includes(words)), words + " 出现以后又不见了").toEqual([]);
+    const gone = all.slice(from).findIndex((f) => !f.said.includes(words));
+    if (!folds) expect(gone, words + " 出现以后又不见了").toBe(-1);
+    else if (gone > 0) expect(all.slice(from + gone).filter((f) => f.said.includes(words)), words + " 收起以后又冒出来").toEqual([]);
   }
 });
 

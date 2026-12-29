@@ -45,7 +45,7 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
 
         await card(page).getByRole("link").click();
         await expect(page).toHaveURL(/\/c\/thr_/);
-        await expect(page.locator("[data-talk]")).toContainText("sed -n 6p");
+        await expect(page.locator("[data-talk] [data-steps]"), "过去就看得到做到哪").toContainText("sed -n 6p");
         await page.goBack();
         await expect(card(page)).toBeVisible();
 
@@ -61,7 +61,10 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
         await capture(page, "done");
         await answers(page).locator("[data-f=proc]").click();
         await expect(page).toHaveURL(/\/c\/thr_.*reply=/);
-        await expect(page.locator("[data-trace-cmd]").first(), "过去就摊开着").toContainText("sed -n 1p");
+        const group = page.locator("[data-trace-group]").first();
+        await expect(group, "过去就摊开着").toContainText("6 条命令");
+        await group.click();
+        await expect(page.locator("[data-trace-cmd]").first()).toContainText("sed -n 1p");
         await capture(page, "trace");
       } finally { device.leave(); }
     });

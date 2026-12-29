@@ -59,8 +59,8 @@ export function WrappableCodeBlock({
   }, [open, drawn]);
 
   return (
-    <div ref={box} className="relative my-2 min-w-0 max-w-full">
-      <div className="absolute top-[6px] right-[36px] z-[2] flex gap-1">
+    <div ref={box} className="ax-code relative my-2 min-w-0 max-w-full">
+      <div className="ax-code-acts absolute top-[6px] right-[36px] z-[2] flex gap-1">
         {actions}
         {!drawn && (
           <button

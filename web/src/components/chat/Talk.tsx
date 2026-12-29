@@ -5,37 +5,43 @@ import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, use
 import { Link, useLocation } from "wouter";
 import { api, type MessageInfo, type OwnerChoice, type RouteRecord, type ToolRunSummary } from "@/api/client";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { Answer } from "@/components/chat/Answer";
+import { Answer, Who, type Executor } from "@/components/chat/Answer";
+import { Asks, plain } from "@/components/chat/Asks";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
 import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
 import { HandoverCard } from "@/components/chat/HandoverCard";
-import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
+import { isRunningStatus, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
+import { hasProcess, Process } from "@/components/chat/Process";
 import { scrollToMessage } from "@/components/chat/scrollToMessage";
 import { useAtWork } from "@/components/chat/useAtWork";
 import type { useChatStream } from "@/components/chat/useChatStream";
+import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
+import { Clock } from "@/components/home/Clock";
 import { Failed } from "@/components/home/Failed";
 import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Needs } from "@/components/home/Need";
 import { NoNeed } from "@/components/home/NoNeed";
-import { Reply, Trig, useStepsOpen } from "@/components/home/Reply";
-import { Run } from "@/components/home/Run";
+import { Reply, Trig } from "@/components/home/Reply";
 import { From, hourOf, Kept } from "@/components/home/SaidRow";
 import { Day, Stream } from "@/components/home/Stream";
 import { usePlace } from "@/components/home/usePlace";
 import { useTimeline } from "@/components/home/useTimeline";
 import { Ways } from "@/components/home/Ways";
-import { hasWords, Words } from "@/components/home/Words";
+import { stepNow } from "@/components/home/Steps";
+import { Words } from "@/components/home/Words";
+import { Spin } from "@/components/look/Fold";
+import { Icon } from "@/components/look/Icon";
 import { MeetPanel } from "@/components/Meet";
 import { useAvailability } from "@/components/models/availability";
-import { harnessDisplayName, workingHarnesses } from "@/components/models/modelUtils";
+import { workingHarnesses } from "@/components/models/modelUtils";
 import type { Quoted } from "@/lib/choice";
 import { routedBy } from "@/lib/routes";
 
@@ -192,6 +198,20 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     return { before, end };
   }, [detail.choices, msgs, past]);
 
+  /** 一问一道刻度。预览写的是那一问最后的结论，不是中途的说明。 */
+  const asks = useMemo(() => msgs.flatMap((m, i) => {
+    if (m.SenderType !== "user" || m.Recalled) return [];
+    const next = msgs.findIndex((it, j) => j > i && it.SenderType === "user");
+    const said = plain(extractDeltaBlock(m.Content).clean) || (m.Attachments ?? []).map((f) => f.name).join("，");
+    return [{ id: m.ID, text: said.slice(0, 200), answer: () => {
+      const last = msgs.slice(i + 1, next < 0 ? undefined : next).filter((it) => it.SenderType === "assistant" && it.Content).at(-1);
+      return last ? plain(turnParts(byMessage.get(last.ID) ?? [], last.Content, false).final || last.Content).slice(0, 300) : "";
+    } }];
+  }), [msgs, byMessage]);
+
+  // 看着它做的那几轮。写完换成回答时先是摊开的样子，再收起来。
+  const watched = useRef(new Set<string>()).current;
+  const named = (harness: string, sender = ""): Executor => ({ harness, label: HARNESS_DISPLAY[harness]?.label || sender });
   let who = "", turn = "";
   const row = (m: MessageInfo, i: number, report?: ReturnType<typeof taskReport>) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
@@ -269,8 +289,9 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} text={m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
-        executor={changed ? { harness, label: HARNESS_DISPLAY[harness]?.label || m.SenderID || m.SenderType } : undefined}
+      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} ended={m.CreatedAt} reading={place.reading}
+        fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
+        executor={changed ? named(harness, m.SenderID || m.SenderType) : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onOpenDiff={onOpenDiff} /></WrittenAt>
     );
@@ -285,7 +306,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const repeated = !!coverage && final?.SenderType === "assistant" && final.Content.endsWith(coverage.slice(coverage.indexOf("\n\n")));
 
   return (
-    <Stream place={place} notices={notices} data-talk={id}
+    <Stream place={place} notices={notices} data-talk={id} rail={<Asks asks={asks} pane={pane} onGo={(to) => toLine(to, 16, true)} />}
       jump={need ? { on: true, name: need, caption: need, lit: true, mark: "approval", go: () => {
         if (past) navigate(`/c/${id}`);
         else {
@@ -316,8 +337,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
-            {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
-            <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
+            {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} reading={place.reading} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
+            <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && turn) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
               {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
               {row(m, i, report)}
@@ -339,8 +360,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         </div>
       )}
       {!past && (atWork || live.liveDraft || loose.tail.length > 0 || stuck) && (
-        <div data-line="doing" data-writing="" data-live-activity className="companion-vrow hm-run">
-          <Doing turn={turn || "doing " + id} session={sess?.ID ?? ""} harness={sess?.Harness ?? ""} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
+        <div data-line="doing" data-part={turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
+          <Doing turn={turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} executor={sess?.Harness && sess.Harness !== who ? named(sess.Harness) : undefined} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
             steps={loose.tail} live={live} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
         </div>
       )}
@@ -376,15 +397,17 @@ function Went({ route, thread, onMoved }: { route: RouteRecord; thread: string; 
   );
 }
 
-/** 正在跑的这一轮：写到哪儿了，在做什么，能停下。 */
-function Doing({ turn, session, harness, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+/** 正在跑的这一轮：做过的一行行摊开着，后面是正写的字，最下面是现在在做什么、多久了，能停下。 */
+function Doing({ turn, watched, session, executor, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
   turn: string;
+  watched: Set<string>;
   session: string;
-  harness: string;
+  executor?: Executor;
   since: string;
   steps: ToolRunSummary[];
   live: Props["live"];
   atWork: boolean;
+  /** 没有在动，在等什么。 */
   held: string;
   asking: boolean;
   stopNote?: string;
@@ -393,15 +416,34 @@ function Doing({ turn, session, harness, since, steps, live, atWork, held, askin
   onOpenDiff: (path?: string) => void;
 }) {
   const { liveDraft, activity } = live;
-  const [open, setOpen] = useStepsOpen(turn, "some");
+  useEffect(() => void watched.add(turn), [watched, turn]);
+  const { open, pick } = useWorkOpen(turn, { going: true });
   const { doing, took, still } = useAtWork({ since, steps, answer: liveDraft, activity });
-  const whole = { text: liveDraft, tool_runs: steps, session_id: session };
+  const worked = hasProcess(steps), { final } = turnParts(steps, liveDraft, atWork), writing = !!final.trim();
+  // 正在跑的命令就在上面那一行，这里不再写一遍。
+  const above = worked && open && activity.kind !== "background" && !!stepNow(steps);
+  const told = stopNote || (asking ? t`等你批准` : held);
   return (
     <TurnOf value={session}>
-      {hasWords(whole) && <Reply><Words whole={whole} live={atWork} /></Reply>}
-      <Run title={harness && harnessDisplayName(harness)} runs={steps} atWork={atWork} held={held} waits={asking} stopNote={stopNote} doing={doing} took={took} since={since} open={open} last onOpen={setOpen}
-        onStop={onStop} onOpenDiff={onOpenDiff} more={still && onAgain && <button type="button" className="btn xs ghost" onClick={onAgain}>{t`停下重试`}</button>} />
+      {(worked || writing) && (
+        <Reply alone={!writing} activity={worked && (
+          <Process steps={steps} active={atWork} atWork={atWork} unsure={!!held && !asking} writing={writing} open={open} session={session} onOpen={pick} onOpenDiff={onOpenDiff}
+            source={executor && <div className="ax-trace-source"><Who {...executor} /></div>} />
+        )}>
+          <Words whole={{ text: final, session_id: session }} live={atWork} />
+        </Reply>
+      )}
+      {atWork && (
+        <div className="hm-runhead ax-now">
+          <span className="act-ico">{asking ? <Icon name="shield" className="" /> : held ? <Icon name="hourglass" className="" /> : <Spin />}</span>
+          <span className="ax-now-what" role={told ? "status" : undefined} data-live-activity-header={told ? undefined : ""} data-now>{told || (above ? "" : doing)}</span>
+          {!held && took && <Clock since={since} className="hm-clock num" />}
+          <span className="ax-now-acts">
+            {still && onAgain && <button type="button" className="btn xs ghost" onClick={onAgain}>{t`停下重试`}</button>}
+            {onStop && <button type="button" className="btn xs ghost hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></button>}
+          </span>
+        </div>
+      )}
     </TurnOf>
   );
 }
-

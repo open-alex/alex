@@ -50,13 +50,13 @@ async function watch(fold) {
   });
 }
 
-async function checkFrames(page) {
+async function checkFrames(page, shown = 4) {
   const frames = await page.evaluate(() => window.finishChatFrames());
   await test.info().attach("frames.json", { body: JSON.stringify(frames), contentType: "application/json" });
   const max = (field) => Math.max(...frames.map((f) => f[field]));
   console.log({ steps: max("steps"), height: max("height"), initial: frames[0].height, reads: max("reads"), frames: frames.length });
   expect.soft(frames.some((f) => f.height > 0 && f.height < frames[0].height), "收起有中间帧").toBe(true);
-  expect.soft(max("steps"), "收起过程中不应突然把前面的步骤全挂上来").toBe(4);
+  expect.soft(max("steps"), "收起过程中不应突然把前面的步骤全挂上来").toBe(shown);
   expect.soft(max("height"), "收起不应把正在看的内容先向上推").toBeLessThanOrEqual(frames[0].height + 1);
   expect.soft(max("reads"), "每帧不从第一行量到正在读的那一行").toBeLessThan(rows / 2);
   return frames;
@@ -83,12 +83,12 @@ for (const width of [1440, 390]) {
       turn.writes(report);
       const table = pane.locator("[data-turn-answer] tbody tr");
       await expect(table).toHaveCount(rows);
-      const fold = pane.locator('[data-fold="run"]');
-      await expect(fold.locator("[data-earlier-steps]")).toContainText("还有 8 步");
-      await expect(fold.locator("[data-trace-cmd]")).toHaveCount(4);
+      const fold = pane.locator('[data-fold="proc"]'), toggle = pane.locator("[data-f=proc]");
+      await expect(fold.locator("[data-trace-group]"), "挨着的命令并成一行").toHaveText("已运行 12 条命令");
+      await expect(fold.locator("[data-trace-cmd]")).toHaveCount(0);
       await watch(fold);
       await capture(page, "recent");
-      await pane.getByRole("button", { name: "收起过程", exact: true }).click();
+      await toggle.click();
       await expect(fold.locator("[data-steps]")).toHaveCount(0);
       await expect(fold).toBeHidden();
       await pane.evaluate((el) => el.scrollBy(0, -450));
@@ -103,11 +103,11 @@ for (const width of [1440, 390]) {
         await expect(pane.locator("[data-turn-answer]")).toContainText(more.trim());
       }
       expect(Math.abs(await pane.evaluate((el) => el.scrollTop) - at)).toBeLessThan(2);
-      await checkFrames(page);
+      await checkFrames(page, 0);
       await jump.click();
       await expect(page.getByText("已汇总第 5 项。", { exact: true })).toBeInViewport();
-      await pane.getByRole("button", { name: "过程", exact: true }).click();
-      await fold.locator("[data-earlier-steps]").click();
+      await toggle.click();
+      await fold.locator("[data-trace-group]").click();
       await expect(fold.locator("[data-trace-cmd]")).toHaveCount(12);
       turn.ends(text);
       await expect(pane.locator("[data-live-activity]")).toHaveCount(0);

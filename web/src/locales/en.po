@@ -551,7 +551,11 @@ msgstr "{at} ({zone})"
 msgid "{authorized} 个已授权"
 msgstr "{authorized} authorized"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
+msgid "{bad} 次失败"
+msgstr "{bad} failed"
+
+#: src/components/chat/Process.tsx
 msgid "{blocked} 次被拦下"
 msgstr "{blocked} stopped by Auto"
 
@@ -563,7 +567,7 @@ msgstr "{brokenCount, plural, one {{brokenCount} tier has} other {{brokenCount} 
 msgid "{by} 判断"
 msgstr "Decided by {by}"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 msgid "{changed} 次你改了主意"
 msgstr "{changed} given up as you changed your mind"
 
@@ -600,7 +604,7 @@ msgstr "{cpu} CPU cores"
 msgid "{deadline} · 同一目录还有 {0} 件任务在等它"
 msgstr "{deadline} · {0, plural, one {{0} other task in the same directory is} other {{0} other tasks in the same directory are}} waiting on it"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 msgid "{denied} 次你没批准"
 msgstr "{denied} declined by you"
 
@@ -628,7 +632,6 @@ msgstr "{elsewhere} under Missions"
 msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} occurrences · {threads} chats"
 
-#: src/components/chat/Answer.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 msgid "{failed} 次失败"
 msgstr "{failed} failed"
@@ -800,6 +803,10 @@ msgstr "{name} on {node} isn’t signed in"
 msgid "{node} 上的 {name} 额度用完了，约 {0} 恢复"
 msgstr "{name} on {node} is out of quota until about {0}"
 
+#: src/components/chat/Process.tsx
+msgid "{nonzero} 条退出码非 0"
+msgstr "{nonzero} with a non-zero exit"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "{online} 在线"
 msgstr "{online} online"
@@ -845,7 +852,7 @@ msgstr "Reported cost · {rangeLabel}"
 msgid "{readyOnline}/{0} 就绪"
 msgstr "{readyOnline}/{0} ready"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 msgid "{refused} 次不允许"
 msgstr "{refused} not allowed"
 
@@ -2716,7 +2723,7 @@ msgstr "Starts by itself once that is done"
 msgid "做的时候用表情示意，做完发一张卡片"
 msgstr "An emoji shows that it is working, and a card arrives when it is done"
 
-#: src/components/home/Run.tsx
+#: src/components/chat/Talk.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskCard.tsx
 msgid "停下"
@@ -4076,6 +4083,7 @@ msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "Devices not shown in the diagram: {extraCount}"
 
 #. placeholder {0}: formatTurnDuration(waited)
+#: src/components/chat/Process.tsx
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "plus {0} waiting for you"
@@ -4531,6 +4539,10 @@ msgstr "Single-use command · if the new device hasn’t refreshed PATH, use <0>
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "命令仅可使用一次，兑换后自动失效"
 msgstr "Single-use command; it expires once redeemed"
+
+#: src/components/home/Steps.tsx
+msgid "命令已在 {took} 内运行完成"
+msgstr "Command finished in {took}"
 
 #. placeholder {0}: r.commands_ok
 #: src/components/Continuation.tsx
@@ -5702,6 +5714,10 @@ msgstr "Replied"
 msgid "已回复「{request}」"
 msgstr "Replied to “{request}”"
 
+#: src/components/home/Steps.tsx
+msgid "已在 {took} 内运行"
+msgstr "Ran in {took}"
+
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
@@ -5768,6 +5784,11 @@ msgstr "Completed"
 #: src/pages/RepositoryImport.tsx
 msgid "已导入 {0} 个项目。已关联的仓库已跳过。"
 msgstr "Imported {0, plural, one {{0} project} other {{0} projects}}. Repositories already linked were skipped."
+
+#. placeholder {0}: lasted(took)
+#: src/components/chat/Process.tsx
+msgid "已工作 {0}"
+msgstr "Worked for {0}"
 
 #. placeholder {0}: stamp(next)
 #: src/pages/KnowledgePatrol.tsx
@@ -5948,6 +5969,10 @@ msgstr "Replaced · {0} · {1}"
 msgid "已有自建应用，填写 App ID / App Secret"
 msgstr "Already have a custom app: enter the App ID / App Secret"
 
+#: src/components/chat/Process.tsx
+msgid "已查阅 {n} 项"
+msgstr "Looked at {n, plural, one {{n} item} other {{n} items}}"
+
 #: src/components/chat/threadActivity.ts
 msgid "已标记完成"
 msgstr "Marked done"
@@ -6083,6 +6108,10 @@ msgstr "Results ready"
 msgid "已编辑"
 msgstr "Edited"
 
+#: src/components/chat/Process.tsx
+msgid "已编辑 {files} 个文件"
+msgstr "Edited {files, plural, one {{files} file} other {{files} files}}"
+
 #: src/components/topics/TopicAdvice.tsx
 msgid "已自动归到《{title}》"
 msgstr "Automatically grouped under “{title}”"
@@ -6120,6 +6149,10 @@ msgstr "Public now; Alex may use it when a group asks"
 msgid "已识别 Bot："
 msgstr "Bot found:"
 
+#: src/components/chat/Process.tsx
+msgid "已调用 {n} 次工具"
+msgstr "Called tools {n, plural, one {once} other {{n} times}}"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "已超时"
 msgstr "Timed out"
@@ -6144,6 +6177,14 @@ msgstr "Ran"
 #: src/pages/AutomationsPage.tsx
 msgid "已运行 {0} 次"
 msgstr "Ran {0, plural, one {{0} time} other {{0} times}}"
+
+#: src/components/chat/Process.tsx
+msgid "已运行 {n} 条命令"
+msgstr "Ran {n, plural, one {{n} command} other {{n} commands}}"
+
+#: src/components/home/Steps.tsx
+msgid "已运行命令"
+msgstr "Ran a command"
 
 #: src/components/MissionReview.tsx
 msgid "已退回原对话，等待执行。"
@@ -6622,7 +6663,7 @@ msgstr "Thinking"
 msgid "思考强度"
 msgstr "Reasoning effort"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Steps.tsx
 msgid "思考摘要"
@@ -6707,6 +6748,10 @@ msgstr "Hover over a bar for details"
 #: src/pages/ChatPage.tsx
 msgid "想推进什么任务？"
 msgstr "What do you want to get done?"
+
+#: src/components/home/Steps.tsx
+msgid "成功"
+msgstr "Succeeded"
 
 #: src/shell/CommandPalette.tsx
 msgid "我"
@@ -7811,10 +7856,6 @@ msgstr "Collapse session"
 #: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
-
-#: src/components/home/Run.tsx
-msgid "收起过程"
-msgstr "Hide steps"
 
 #: src/components/home/TaskPane.tsx
 msgid "收起验收"
@@ -9376,6 +9417,10 @@ msgstr "Getting earlier messages"
 #: src/components/chat/threadActivity.ts
 msgid "正在启动"
 msgstr "Starting"
+
+#: src/components/chat/Process.tsx
+msgid "正在工作"
+msgstr "Working"
 
 #: src/pages/ProjectRepositories.tsx
 msgid "正在扫描…"
@@ -11056,10 +11101,10 @@ msgstr "1 waiting for you, not finished"
 msgid "等你和正在做"
 msgstr "Waiting for you and in progress"
 
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
+#: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
-#: src/components/home/Run.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/twigs.ts
 msgid "等你批准"
@@ -12479,10 +12524,6 @@ msgstr "Checkup failed: {0}"
 msgid "迁移核对"
 msgstr "Migration check"
 
-#: src/components/home/Run.tsx
-msgid "过程"
-msgstr "Steps"
-
 #. placeholder {0}: lasted(row.took_ms)
 #: src/components/home/AnswerRow.tsx
 msgid "过程 {0}"
@@ -12490,7 +12531,7 @@ msgstr "Steps, {0}"
 
 #. placeholder {0}: did.length
 #. placeholder {0}: row.steps
-#: src/components/chat/Answer.tsx
+#: src/components/chat/Process.tsx
 #: src/components/home/AnswerRow.tsx
 msgid "过程 {0} 步"
 msgstr "{0, plural, one {{0} step} other {{0} steps}}"
@@ -13052,6 +13093,10 @@ msgstr "This conversation is read-only and changes no files. Pick a level to let
 #: src/components/chat/Composer.tsx
 msgid "这条对话的文件放在："
 msgstr "Files of this conversation are kept in:"
+
+#: src/components/chat/Asks.tsx
+msgid "这条对话里的提问"
+msgstr "Questions in this conversation"
 
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx
