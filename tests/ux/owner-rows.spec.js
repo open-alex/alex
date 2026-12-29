@@ -446,6 +446,11 @@ for (const width of [1440, 390])
 
     test(width + "px 对话页里同时等两步，在一处接着按，隔多久都只批看着的那一步", async ({ page, request }) => {
       test.setTimeout(90_000);
+      const sent = [], expected = [];
+      page.on("request", r => {
+        const match = new URL(r.url()).pathname.match(/^\/api\/v1\/approvals\/([^/]+)\/resolve$/);
+        if (match && r.method() === "POST") sent.push([match[1], r.postDataJSON().approved]);
+      });
       for (const [n, gap] of [400, 1000, 1900].entries()) {
         const [a, b] = [await send(request, "甲：推送发布分支 [FAKE:APPROVAL]"), await send(request, "乙：删掉旧分支 [FAKE:APPROVAL]")];
         await expect.poll(() => waiting(request)).toBe("乙甲".split("").sort().join(""));
@@ -462,18 +467,35 @@ for (const width of [1440, 390])
         await expect(cards).toHaveCount(2);
         await expect(button(cards.first(), "批准")).toBeEnabled();
         await page.waitForTimeout(900);
+        const { owner } = await progress(request);
+        const pending = name => owner.find(it => it.title.startsWith(name)).approval_id;
+        const [firstID, secondID] = [pending("甲"), pending("乙")];
         const spot = await centre(button(cards.first(), "批准"));
-        await page.mouse.click(...spot);
-        await page.waitForTimeout(gap);
-        await page.mouse.click(...spot);
-        await page.waitForTimeout(500);
-        expect(await waiting(request), "隔 " + gap + " 毫秒").toBe("乙");
+        // 不等第一下的回音就按第二下。只在核对结果时等甲的真实回执，
+        // 避免机器忙时把还没处理完当成漏批。保留同一位置的误触观察期。
+        const [receipt] = await Promise.all([
+          page.waitForResponse(r => r.request().method() === "POST" &&
+            new URL(r.url()).pathname === "/api/v1/approvals/" + firstID + "/resolve", { timeout: 10_000 }),
+          (async () => {
+            await page.mouse.click(...spot);
+            await page.waitForTimeout(gap);
+            await page.mouse.click(...spot);
+            await page.waitForTimeout(500);
+          })(),
+        ]);
+        expect(receipt.ok()).toBeTruthy();
+        expect(await receipt.json()).toMatchObject({ approval_id: firstID, approved: true });
+        expected.push([firstID, true]);
+        expect(sent, "双击只批准甲一次").toEqual(expected);
+        await expect.poll(() => waiting(request), { message: "隔 " + gap + " 毫秒" }).toBe("乙");
         if (!n) await capture(page, "chat-kept");
         await expect(cards).toHaveCount(1);
         await button(cards, "拒绝").click();
         await expect(cards).toContainText("已拒绝");
         await expect.poll(() => waiting(request)).toBe("");
         await expect(cards).toHaveCount(0);
+        expected.push([secondID, false]);
+        expect(sent, "乙只收到本人明确点的拒绝").toEqual(expected);
       }
     });
 
