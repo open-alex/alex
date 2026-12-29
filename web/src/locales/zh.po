@@ -10351,6 +10351,10 @@ msgstr "现在"
 msgid "现在哪个群都不回答：{problem}"
 msgstr "现在哪个群都不回答：{problem}"
 
+#: src/components/home/longWork.ts
+msgid "现在在做：{said}"
+msgstr "现在在做：{said}"
+
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"

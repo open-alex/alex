@@ -58,6 +58,31 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
       } finally { device.leave(); }
     });
 
+    test("做了两分钟以上，派出去的那张卡原地写它最近说的一句和已用时间，不多出一行", async ({ page, request, site, hubHome }) => {
+      const device = await laptop(request, site);
+      try {
+        await page.goto("/");
+        await say(page, "把手册逐节核对");
+        const job = await device.turn();
+        const now = page.locator("[data-doing] [data-live-activity-header]"), lines = page.locator("[data-timeline] [data-line]");
+        job.writes("先核对第一节。");
+        job.uses("s1", "sed -n 1p 手册");
+        await expect(now).toHaveText("正在运行 sed -n 1p 手册");
+        began(hubHome, 3);
+        await page.reload();
+        await expect(now).toHaveText("现在在做：先核对第一节。");
+        await expect(page.locator("[data-doing] .hm-clock")).toHaveText(/^3:\d\d$/);
+        const many = await lines.count();
+        job.used("s1", "sed -n 1p 手册", "ok");
+        job.writes("第一节对上了，**接着看第二节**。");
+        job.uses("s2", "sed -n 2p 手册");
+        await expect(now).toHaveText("现在在做：第一节对上了，接着看第二节。");
+        expect(await lines.count()).toBe(many);
+        await fits(page);
+        await capture(page, "doing");
+      } finally { device.leave(); }
+    });
+
     test("做得久的一件没做完，卡上写着没做完和为什么，能接着做", async ({ page, request, site, hubHome }) => {
       const device = await laptop(request, site);
       try {

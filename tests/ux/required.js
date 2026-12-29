@@ -170,7 +170,7 @@ export default class RequiredFlows {
       "quote.spec.js": 12,
       "reading.spec.js": 2,
       "rereads.spec.js": 4,
-      "report-card.spec.js": 4,
+      "report-card.spec.js": 6,
       "scheduled-files.spec.js": 2,
       "skin.spec.js": 6,
       "tabs.spec.js": 8,

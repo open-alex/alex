@@ -9,6 +9,7 @@ import { Reply, useStepsOpen } from "@/components/home/Reply";
 import { Run } from "@/components/home/Run";
 import { hasWords, Words } from "@/components/home/Words";
 import { left } from "./left";
+import { longWork } from "./longWork";
 import { useLiveTurn } from "./useLiveTurn";
 
 /** 他说的那句还在做：写到哪儿了，用到哪一步，要他批的，能停下。做完就换成回答，还在原来的位置。 */
@@ -46,7 +47,8 @@ export function DoingRow({ row, first, latest, onOwner }: {
   });
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: pending.length > 0 }).data;
   const stopNote = stop.isPending ? t`正在停止。` : detail?.stop_note;
-  const { doing, took } = useAtWork({ since: since ?? row.at, steps: tail, answer: liveDraft, activity });
+  const { doing: step, took, still } = useAtWork({ since: since ?? row.at, steps: tail, answer: liveDraft, activity });
+  const doing = longWork(whole, { since: since ?? row.at, heard: activity.heard, still, doing: step });
   const waits = pending.length > 0 || row.state === "owner";
   return (
     <>
