@@ -44,6 +44,70 @@ func (h *Hub) canReview(ctx context.Context, m domain.Mission, it store.MissionM
 	return err == nil && h.localProfileAllowed(ctx, th) && h.store.CanReview(ctx, m.ID, m.CurrentRevisionNo, it)
 }
 
+type taskSession struct {
+	ThreadID  domain.ThreadID    `json:"thread_id"`
+	SessionID domain.SessionID   `json:"session_id"`
+	Harness   domain.HarnessKind `json:"harness,omitempty"`
+	NodeID    domain.NodeID      `json:"node_id,omitempty"`
+	Model     string             `json:"model,omitempty"`
+	ReplyID   domain.MessageID   `json:"reply_id,omitempty"`
+	SourceID  domain.MessageID   `json:"source_id,omitempty"`
+}
+
+// An advance creates the task before dispatch and fills in its report only
+// after settlement. Use the exact work receipt, never the thread's latest
+// session or an arbitrary transcript reference. A withdrawn reply invalidates
+// the link, unlike a stopped turn which never had a reply.
+func (h *Hub) taskSessions(ctx context.Context, mid domain.MissionID) map[domain.TaskID]taskSession {
+	rows, err := h.store.Reader().QueryContext(ctx, `
+SELECT t.id, th.id, s.id, s.harness, s.node_id, s.model, coalesce(r.id,''), m.id, c.trust_domain
+FROM instructions i
+JOIN instructions a ON a.id=json_extract(i.item,'$.advance.run') AND a.mission_id=i.mission_id
+ AND a.source='mission' AND json_extract(a.item,'$.advance.phase')='review'
+ AND json_extract(a.item,'$.author_id')='owner' AND coalesce(json_extract(a.item,'$.others'),0)=0
+ AND json_extract(a.item,'$.advance.revision')=json_extract(i.item,'$.advance.revision')
+JOIN tasks t ON t.mission_id=i.mission_id AND t.id=json_extract(i.item,'$.advance.task_id')
+ AND t.title=json_extract(i.item,'$.instruction') AND t.acceptance_criteria=json_extract(i.item,'$.advance.check')
+JOIN threads th ON th.mission_id=t.mission_id AND th.id=json_extract(i.item,'$.thread_id')
+ AND th.archived_at='' AND (t.thread_id='' OR t.thread_id=th.id)
+JOIN chats c ON c.id=th.chat_id AND c.channel='mission' AND c.external_chat_id='mission-'||t.mission_id
+JOIN sessions s ON s.thread_id=th.id AND s.id=i.session_id AND s.node_id=i.node_id
+ AND (t.owner_node_id='' OR t.owner_node_id=s.node_id)
+JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.thread_id=th.id AND m.chat_id=c.id
+ AND m.sender_type='user' AND m.sender_id='mission' AND m.content=t.title AND m.recalled=0
+ AND (m.session_id='' OR m.session_id=s.id)
+LEFT JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id') AND r.thread_id=th.id
+ AND r.session_id=s.id AND r.sender_type='assistant' AND r.recalled=0 AND r.unfinished=0 AND r.truncated=0
+WHERE i.source='mission' AND i.mission_id=? AND i.mission_id=json_extract(i.item,'$.mission_id')
+ AND i.id=json_extract(i.item,'$.id') AND i.id=json_extract(i.item,'$.command_id') AND i.delivery<>''
+ AND json_extract(i.item,'$.advance.phase')='work' AND json_extract(i.item,'$.author_id')='coordinator'
+ AND coalesce(json_extract(i.item,'$.others'),0)=0
+ AND ((r.id=t.transcript_ref AND i.status IN ('done','failed')) OR
+      (json_extract(i.item,'$.reply_message_id') IS NULL AND t.transcript_ref='' AND i.status<>'done'))
+ AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||th.id)
+GROUP BY t.id HAVING count(*)=1`, mid)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[domain.TaskID]taskSession)
+	for rows.Next() {
+		var id domain.TaskID
+		var s taskSession
+		var trust string
+		if rows.Scan(&id, &s.ThreadID, &s.SessionID, &s.Harness, &s.NodeID, &s.Model, &s.ReplyID, &s.SourceID, &trust) != nil {
+			return nil
+		}
+		if !domain.IsExternalTrustDomain(trust) {
+			out[id] = s
+		}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return out
+}
+
 func missionHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/missions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -203,6 +267,11 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				"consecutive_failures": failures,
 			}
 			if h.ownerWorkspace(r) {
+				if len(tasks) > 0 {
+					if sessions := h.taskSessions(r.Context(), mid); len(sessions) > 0 {
+						out["task_sessions"] = sessions
+					}
+				}
 				if trial := continuationForOwner(r.Context(), h, m, prompts); trial != nil {
 					out["continuation"] = trial
 				}
