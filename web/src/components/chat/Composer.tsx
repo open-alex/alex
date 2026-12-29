@@ -161,11 +161,12 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   // 手机上，读消息时只占一行。完全放开、询问、只读和实际权限变化始终可见。
   const [focused, setFocused] = useState(false);
   const expanded = phone && (focused || !!text.trim() || !!quote || files.items.length > 0);
-  // 保留原生占位符和完整的对话名称。只有正在读消息时，才在权限按钮旁显示短提示。
+  // 原生占位和读屏保留送达条件及对话名称。只有手机空框收起时，才显示短提示。
   const hint = over ? t`松开就加进来，单个不超过 32 MB` : typeof placeholder === "string" ? placeholder : placeholder.full;
   const compactHint = phone && !expanded && !over && !text && typeof placeholder !== "string" ? placeholder.compact : undefined;
   useKeyboard(editor, phone, focused);
-  const height = useTall(editor, text, expanded);
+  // 键盘已打开时，运行转为等待批准也可能让占位多出一行。
+  const height = useTall(editor, text || (expanded ? hint : ""), expanded);
 
   /** 手机上选过的，写成一片一片，点叉就恢复。 */
   const chosen: (readonly [string, string, Choose?])[] = !phone ? [] : [

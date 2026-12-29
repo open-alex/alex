@@ -100,16 +100,26 @@ export function palette(mode: Mode, skin: Skin) {
     return high;
   };
   const button = ratio(accent, bg) >= 3 ? accent : label(accent);
+  const rail = quiet(.02 + .045 * c), action = label(accent, true);
+  const muted = label(mix(ink, bg, .43 - .19 * c));
+  // Near the text contrast limit, tint can fall all the way to zero.
+  // If neither fill nor label distinguishes the current page, give it
+  // a shape in the same readable color without darkening its background.
+  const faint = (surface: string, text: string) =>
+    ratio(selection, surface) < 1.15 && ratio(action, text) < 1.15;
+  const mark = faint(rail, ink) || faint(bg, muted);
   return {
     "--skin-button": button,
     "--skin-bg": bg, "--skin-fg": ink, "--skin-accent": accent,
     "--skin-button-ink": ratio(button, "#FFFFFF") > ratio(button, "#000000") ? "#FFFFFF" : "#000000",
-    "--skin-action": label(accent, true),
+    "--skin-action": action,
+    "--skin-nav-line": mark ? "inset 3px 0 0 currentColor" : "",
+    "--skin-tab-ring": mark ? "inset 0 0 0 2px currentColor" : "",
     "--skin-selection": selection, "--skin-selection-ink": label(ink, true),
     "--skin-highlight-weight": Math.min(9, tint) + "%",
     "--skin-soft": quiet(.015 + .028 * c), "--skin-panel": panel,
-    "--skin-rail": quiet(.02 + .045 * c),
-    "--skin-muted": label(mix(ink, bg, .43 - .19 * c)),
+    "--skin-rail": rail,
+    "--skin-muted": muted,
     "--skin-quiet": label(mix(ink, bg, .52 - .16 * c)),
     "--skin-edge": mix(bg, ink, .09 + .20 * c),
     "--skin-hair": mix(bg, ink, .055 + .105 * c),

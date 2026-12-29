@@ -1431,6 +1431,10 @@ msgstr "下次需要远程升级时，在独立节点的 node up 启动参数中
 msgid "下移"
 msgstr "下移"
 
+#: src/pages/ChatPage.tsx
+msgid "下轮送达"
+msgstr "下轮送达"
+
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 msgid "下载"
@@ -2773,6 +2777,10 @@ msgstr "允许随说明发送只读文本"
 #: src/components/Meet.tsx
 msgid "先不用"
 msgstr "先不用"
+
+#: src/pages/ChatPage.tsx
+msgid "先交还给 Alex"
+msgstr "先交还给 Alex"
 
 #: src/pages/ProfileEditor.tsx
 msgid "先保存或放弃现在的改动"
@@ -4232,6 +4240,14 @@ msgstr "可用模型目录 ({0})"
 msgid "可直接在下方点选探测到的可达地址（命令将实时更新）："
 msgstr "可直接在下方点选探测到的可达地址（命令将实时更新）："
 
+#: src/pages/ChatPage.tsx
+msgid "可直接改口"
+msgstr "可直接改口"
+
+#: src/pages/ChatPage.tsx
+msgid "可继续说"
+msgstr "可继续说"
+
 #: src/pages/ConnectorCard.tsx
 msgid "可能写入"
 msgstr "可能写入"
@@ -5162,6 +5178,10 @@ msgstr "审批"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "审批到期前 2 小时、选择或确认等了 1 天、定时任务晚了 1 小时，各提醒一次。已关闭的分类不发。"
 msgstr "审批到期前 2 小时、选择或确认等了 1 天、定时任务晚了 1 小时，各提醒一次。已关闭的分类不发。"
+
+#: src/pages/ChatPage.tsx
+msgid "审批后送达"
+msgstr "审批后送达"
 
 #: src/pages/ChannelsPage.tsx
 msgid "密钥加密保存"
@@ -7473,6 +7493,10 @@ msgstr "推进事项"
 msgid "描述任务，或拖入/粘贴图片与文件…"
 msgstr "描述任务，或拖入/粘贴图片与文件…"
 
+#: src/pages/ChatPage.tsx
+msgid "描述任务…"
+msgstr "描述任务…"
+
 #. placeholder {0}: w.commit
 #: src/components/WaitContext.tsx
 msgid "提交 {0} ·"
@@ -8583,6 +8607,10 @@ msgstr "未知"
 #: src/pages/ProjectsPage.tsx
 msgid "未知设备"
 msgstr "未知设备"
+
+#: src/lib/permission.ts
+msgid "未确认"
+msgstr "未确认"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/pages/FeishuAccess.tsx
@@ -10859,6 +10887,10 @@ msgstr "立即检查"
 msgid "立即巡检"
 msgstr "立即巡检"
 
+#: src/pages/ChatPage.tsx
+msgid "立即送达"
+msgstr "立即送达"
+
 #: src/pages/ChannelsPage.tsx
 msgid "立即重连"
 msgstr "立即重连"
@@ -13009,6 +13041,10 @@ msgstr "连上了"
 #: src/components/nodes/NodeVersion.tsx
 msgid "连上后才知道"
 msgstr "连上后才知道"
+
+#: src/pages/ChatPage.tsx
+msgid "连上就发"
+msgstr "连上就发"
 
 #: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/TopologyStage.tsx

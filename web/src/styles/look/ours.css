@@ -104,18 +104,32 @@
   .look .composer textarea.composer-editor::placeholder { opacity: 1; }
   .look .app[data-companion-talk] .companion-composer[data-compact=auto] textarea.composer-editor::placeholder { font-size: inherit; }
   .look .composer .composer-editor-wrap:has(> [data-rest-hint]) textarea.composer-editor::placeholder { opacity: 0; }
-  .look .composer-editor-wrap > [data-rest-hint] {
+  /* On narrow screens with large type the hint may need a second line.
+     Let it size the cell and keep the whole cell tappable as a textarea. */
+  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) {
+    display: grid;
+    align-items: center;
+    height: auto !important;
+    min-height: var(--composer-rest-control);
+    max-height: none;
+  }
+  .look .composer[data-compact=auto] > .composer-editor-wrap:has(> [data-rest-hint]) > textarea.composer-editor {
     position: absolute;
-    inset: 0 6px 0 2px;
+    inset: 0;
+    height: 100% !important;
+    max-height: none;
+  }
+  .look .composer-editor-wrap > [data-rest-hint] {
+    min-width: 0;
+    padding-inline: 2px 6px;
     pointer-events: none;
     user-select: none;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
     color: var(--draft-label, var(--secondary));
     font-family: var(--font-prose);
     font-size: max(16px, var(--text-title));
-    line-height: var(--composer-rest-control);
+    line-height: 1.25;
   }
 
   /* On phones reserve the remaining space for the end of the question,

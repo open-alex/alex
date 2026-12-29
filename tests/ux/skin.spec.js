@@ -297,8 +297,52 @@ const contrastAt = (where) => where.evaluate((el) => {
   return { background: css.backgroundColor, color: css.color, contrast: (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05) };
 });
 
+// Read the painted edge in the padding before the icon on every item.
+// A ribbon or ring must run through the middle eight rows. Text, an icon
+// or a single antialiased pixel cannot stand in for a selection mark.
+async function paintedNavigation(nav, label, marked) {
+  await expect(nav).toBeVisible();
+  const png = await nav.screenshot({ scale: "css", animations: "disabled" });
+  const rows = await nav.evaluate(async (box, data) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: "image/png" }));
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    image.close();
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    const lum = (x, y) => {
+      const i = (y * canvas.width + x) * 4;
+      return .2126 * linear(pixels[i] / 255) + .7152 * linear(pixels[i + 1] / 255) + .0722 * linear(pixels[i + 2] / 255);
+    };
+    const frame = box.getBoundingClientRect();
+    return Array.from(box.children, el => {
+      const rect = el.getBoundingClientRect(), left = Math.round(rect.left - frame.left);
+      const middle = Math.round(rect.top + rect.height / 2 - frame.top);
+      const band = [];
+      for (let y = middle - 4; y < middle + 4; y++) {
+        const fill = lum(left + 5, y);
+        band.push(Math.max(...[0, 1, 2, 3, 4].map(dx => {
+          const edge = lum(left + dx, y);
+          return (Math.max(fill, edge) + .05) / (Math.min(fill, edge) + .05);
+        })));
+      }
+      return { current: el.getAttribute("aria-current") === "page", text: el.textContent.trim(), contrast: Math.min(...band) };
+    });
+  }, png.toString("base64"));
+  expect(rows, label).toHaveLength(5);
+  expect(rows.filter(r => r.current), label).toHaveLength(1);
+  expect(rows.find(r => r.current).text, label).toContain("对话");
+  for (const r of rows) {
+    if (r.current && marked) expect.soft(r.contrast, label + " · " + r.text).toBeGreaterThanOrEqual(3);
+    else expect.soft(r.contrast, label + " · " + r.text).toBeLessThan(3);
+  }
+  return rows;
+}
+
 test("高对比度和临界前景色下，当前页名称和本人消息仍然可读", async ({ page }) => {
   const readings = {};
+  const markers = {}, desktop = page.locator('.hm-nav-list[data-l="top"]'), phone = page.locator(".mob-bnav");
   const measure = async (label, element) => {
     await expect(element).toBeVisible();
     await element.evaluate((el) => Promise.allSettled(el.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished)));
@@ -310,6 +354,8 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
   await colour(page, "#EFF1F5");
   await measure("catppuccin", page.locator(".hm-nav a[aria-current=page]"));
   await measure("catppuccin-settings", page.locator(".settings-layout nav a[aria-current=page]"));
+  await page.goto("/c");
+  markers.catppuccin = await paintedNavigation(desktop, "catppuccin", false);
   for (const [mode, background, foreground, accent] of [
     ["light", "#FFFFFF", "#767676", "#000000"], ["dark", "#000000", "#757575", "#FFFFFF"],
     ["light", "#757575", "#000000", "#000000"], ["dark", "#767676", "#FFFFFF", "#FFFFFF"],
@@ -330,7 +376,18 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
     const name = mode + "-" + background.slice(1);
     await measure(name + "-message", page.locator("[data-user-message]").last());
     await capture(page, name + "-contrast");
+    const marked = background === "#767676" || background === "#757575";
+    await measure(name + "-nav", desktop.locator("[aria-current=page]"));
+    markers[name] = await paintedNavigation(desktop, name, marked);
+    if (marked) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await measure(name + "-phone", phone.locator("[aria-current=page]"));
+      markers[name + "-phone"] = await paintedNavigation(phone, name + "-phone", true);
+      await capture(page, name + "-phone-contrast");
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
   }
+  await test.info().attach("navigation-contrast.json", { contentType: "application/json", body: JSON.stringify(markers) });
   console.log("Measured theme contrast", JSON.stringify(readings));
   await test.info().attach("measured-contrast.json", { contentType: "application/json", body: JSON.stringify(readings) });
 });

@@ -559,22 +559,22 @@ export function ChatPage() {
                     }}
                     placeholder={
                       noOnlineNodes && !canStop
-                        ? t`设备没连上，话照样写，连上就发…`
+                        ? { full: t`设备没连上，话照样写，连上就发…`, compact: t`连上就发` }
                         : composerBlockedByDetach
-                          ? t`先点「交还给 Alex」，再在这里说`
+                          ? { full: t`先点「交还给 Alex」，再在这里说`, compact: t`先交还给 Alex` }
                           : canStop && !turnOn
-                            ? t`接着说，不用等这些做完…`
+                            ? { full: t`接着说，不用等这些做完…`, compact: t`可继续说` }
                             : canStop
                               ? asked.length > 0
                                 ? detailQ.data?.hears_now
-                                  ? t`它在等你批准，改了主意就直接说…`
-                                  : t`它在等你批准，现在说的要等你点过以后才送到…`
+                                  ? { full: t`它在等你批准，改了主意就直接说…`, compact: t`可直接改口` }
+                                  : { full: t`它在等你批准，现在说的要等你点过以后才送到…`, compact: t`审批后送达` }
                                 : detailQ.data?.hears_now
-                                  ? t`接着说，它马上就能听到…`
-                                  : t`接着说，等它做完这一轮就交给它…`
+                                  ? { full: t`接着说，它马上就能听到…`, compact: t`立即送达` }
+                                  : { full: t`接着说，等它做完这一轮就交给它…`, compact: t`下轮送达` }
                               : activeId
                                 ? { full: t`接着说《${headerTitle}》`, compact: t`接着说…` }
-                                : t`描述任务，或拖入/粘贴图片与文件…`
+                                : { full: t`描述任务，或拖入/粘贴图片与文件…`, compact: t`描述任务…` }
                     }
                     above={
                       <>

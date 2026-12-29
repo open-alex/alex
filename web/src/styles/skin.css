@@ -105,6 +105,18 @@
 :root[data-skin]:not([data-skin=alex]) .look .hm-nav a[aria-current] { color: var(--skin-action); }
 :root[data-skin]:not([data-skin=alex]) .look .composer-editor { font-family: var(--skin-ui); }
 
+/* Keep preset and keyboard focus styles. On the phone, the outline replaces
+   the glass shadow when a custom palette needs stronger separation. */
+:root[data-skin=custom] :is(.look .hm-nav .act, .settings-layout nav a)[aria-current=page] {
+  color: var(--skin-action);
+  box-shadow: var(--skin-nav-line, revert-layer);
+}
+:root[data-skin=custom] .look .mob-btab[aria-current=page] {
+  --brand-accent: var(--skin-action);
+  color: var(--skin-action);
+  box-shadow: var(--skin-tab-ring, var(--mob-glass-lens-shadow));
+}
+
 /* Browser-level transparency only. Respect the OS override for reduced transparency. */
 @media not (prefers-reduced-transparency: reduce) {
   :root[data-translucent=true] .sh-frame {
