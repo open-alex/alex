@@ -54,6 +54,9 @@ func newCopyRigWith(t *testing.T, check string) *copyRig {
 	if err := errors.Join(os.Mkdir(repo, 0o700), os.Mkdir(scratch, 0o700)); err != nil {
 		t.Fatal(err)
 	}
+	if check == "go-test" {
+		fixtureGoCache(t, scratch)
+	}
 	if check != "" {
 		inSettings(t, h, "auto")
 		grant, _ := json.Marshal(protocol.WorkspaceGrant{Work: repo, Scratch: scratch, Checkout: repo, Verification: check, TargetBranch: "main"})

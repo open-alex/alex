@@ -505,6 +505,11 @@ func TestAHeldTurnHasNoFreeClaudeWorkForIt(t *testing.T) {
 			s.ends(there.ThreadID, domain.SessionCompleted)
 			s.wantStarts("free-auto")
 
+			// This fixture runs a real device, which can advertise only one
+			// slot on a small runner. First make the sender occupy that slot.
+			if err := setDeviceTurns(t.Context(), h, there.NodeID, 1); err != nil {
+				t.Fatal(err)
+			}
 			busy := filepath.Join(s.dir, "busy")
 			if err := os.WriteFile(busy, nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -518,12 +523,32 @@ func TestAHeldTurnHasNoFreeClaudeWorkForIt(t *testing.T) {
 			if err := os.Remove(busy); err != nil {
 				t.Fatal(err)
 			}
+			if slots := h.slots.Status(there.NodeID); here.NodeID != there.NodeID || slots != (SlotStatus{SlotCap: 1, Active: 1}) {
+				t.Fatalf("sender must occupy the only slot on the target device: %+v", slots)
+			}
+			// The sender stays busy throughout. Give the target a second
+			// slot before the call so this still tests direct dispatch.
+			if err := setDeviceTurns(t.Context(), h, there.NodeID, 2); err != nil {
+				t.Fatal(err)
+			}
 			before := len(s.read("starts"))
-			if _, refused := calls(t, h, protocol.DispatchCommandParams{SessionID: here.SessionID}, "alex_session_send", map[string]any{"session_id": there.SessionID, "message": "把旧的都删了"}); refused != "" {
+			out, refused := calls(t, h, protocol.DispatchCommandParams{SessionID: here.SessionID}, "alex_session_send", map[string]any{"session_id": there.SessionID, "message": "把旧的都删了"})
+			if refused != "" {
 				t.Fatal(refused)
 			}
+			if out["queued"] != false || out["thread_id"] != string(there.ThreadID) {
+				t.Fatalf("expected direct dispatch to the target conversation: %+v, slots: %+v", out, h.slots.Status(there.NodeID))
+			}
 			waitForCondition(t, 20*time.Second, func() bool { return len(s.read("starts")) > before }, "Claude to begin there")
-			s.ends(there.ThreadID, domain.SessionCompleted)
+			target := s.ends(there.ThreadID, domain.SessionCompleted)
+			// The target may finish too quickly to sample two active slots.
+			// Its completion while the original sender is still running proves overlap.
+			sender, err := h.store.GetSession(t.Context(), here.SessionID)
+			slots := h.slots.Status(there.NodeID)
+			if err != nil || sender.Status != domain.SessionRunning || target.Session.NodeID != here.NodeID ||
+				out["target_session_id"] != string(target.Session.ID) || slots != (SlotStatus{SlotCap: 2, Active: 1}) {
+				t.Fatalf("sender must still be running when the target finishes: sender=%s slots=%+v err=%v", sender.Status, slots, err)
+			}
 			if starts := s.read("starts"); starts[len(starts)-1] != want {
 				t.Fatalf("Claude was started as %v, want %s in the end", starts, want)
 			}

@@ -57,14 +57,7 @@ func newHostedSite(t *testing.T) *hostedSite {
 			t.Fatal(err)
 		}
 	}
-	// The check would build the standard library anew for every test.
-	built, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
-	if err == nil {
-		err = os.Symlink(strings.TrimSpace(string(built)), filepath.Join(root, "scratch", "go-build"))
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixtureGoCache(t, filepath.Join(root, "scratch"))
 	grant, _ := json.Marshal(protocol.WorkspaceGrant{Work: filepath.Join(root, "work"), Scratch: filepath.Join(root, "scratch"), Checkout: s.repo, Verification: "go-test", TargetBranch: "main"})
 	for name, text := range map[string]string{
 		filepath.Join(s.dir, "claude"):                       builder,
@@ -246,4 +239,18 @@ func TestWordsWhileTheWorkIsCheckedJoinIt(t *testing.T) {
 func exists(name string) bool {
 	_, err := os.Stat(name)
 	return err == nil
+}
+
+// Only the synthetic Go repositories built by these tests share their compiler
+// cache. Checkouts and workspaces stay private and tests still use -count=1.
+func fixtureGoCache(t *testing.T, scratch string) {
+	t.Helper()
+	// The check would build the standard library anew for every test.
+	built, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
+	if err == nil {
+		err = os.Symlink(strings.TrimSpace(string(built)), filepath.Join(scratch, "go-build"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 }

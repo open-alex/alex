@@ -47,7 +47,18 @@ func TestConversationsAboutNoDirectoryKeepApart(t *testing.T) {
 		talks := map[string]talk{}
 		for _, what := range []string{"番茄钟", "倒计时"} {
 			res := mustSend(t, h, map[string]any{"prompt": "做一个" + what + "网页", "harness": "fake"})
-			req := <-hand.asked
+			if res.Queued {
+				t.Fatalf("independent workspaces must start concurrently: %+v", h.slots.Status(res.NodeID))
+			}
+			var req protocol.AdapterStartRequest
+			select {
+			case req = <-hand.asked:
+				if req.SessionID != res.SessionID {
+					t.Fatal("another conversation received the request")
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("workspace dispatch timed out: %+v", h.slots.Status(res.NodeID))
+			}
 			if talks[what] = (talk{res, req}); req.CWD != filepath.Join(places, string(res.ThreadID)) || !strings.Contains(req.LedgerBlock, "当前目录 "+req.CWD+" 只归这条对话用") {
 				t.Errorf("%s works in %s and is told %q", what, req.CWD, req.LedgerBlock)
 			}
