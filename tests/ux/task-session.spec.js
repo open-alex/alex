@@ -11,7 +11,7 @@ const reply = plan ? prompt.includes("新版通过")
   ? { action: "ready", summary: "版本复验完成" }
   : { action: "work", task: prompt.includes("版本落后") ? "修正版本再复验" : "检查版本", check: "版本与发布记录一致" }
   : retry ? { action: "passed", summary: "已修正版本", evidence: "新版通过" }
-          : { action: "failed", summary: "版本和记录不一致", evidence: "版本落后" };
+          : { action: "failed", summary: "版本和记录不一致", evidence: "版本落后 [旧版](./log.md)" };
 const emit = value => console.log(JSON.stringify(value));
 emit({type:"system",subtype:"init",session_id:"native-qa-"+process.pid});
 if (!plan) {
