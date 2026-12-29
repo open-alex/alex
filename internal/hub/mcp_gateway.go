@@ -430,7 +430,12 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				return nil, err
 			}
 		}
-		return threadList(ctx, g.hub, th, args)
+		out, err := threadList(ctx, g.hub, th, args)
+		if err != nil {
+			return nil, err
+		}
+		turnsBeside(ctx, g.hub, sess, th).mark(ctx, g.hub, out, 40)
+		return out, nil
 
 	case "alex_device_list":
 		return deviceList(ctx, g.hub, sess)
@@ -442,7 +447,12 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if err := json.Unmarshal(argsJSON, &args); err != nil {
 			return nil, err
 		}
-		return threadSearch(ctx, g.store, args.Query, th.ID)
+		out, err := threadSearch(ctx, g.store, args.Query, th.ID)
+		if err != nil {
+			return nil, err
+		}
+		turnsBeside(ctx, g.hub, sess, th).mark(ctx, g.hub, out, 40)
+		return out, nil
 
 	case protocol.ChoiceTool, protocol.FormerAskTool:
 		return askChoice(ctx, g.hub, sess, th, argsJSON)
@@ -494,6 +504,7 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		}
 		var args struct {
 			SessionID domain.SessionID `json:"session_id"`
+			ThreadID  domain.ThreadID  `json:"thread_id"`
 			Message   string           `json:"message"`
 			Prompt    string           `json:"prompt"`
 		}
@@ -505,11 +516,18 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		if msg == "" {
 			msg = strings.TrimSpace(args.Prompt)
 		}
-		if targetID == "" {
-			return nil, fmt.Errorf("session_id required")
-		}
 		if msg == "" {
 			return nil, fmt.Errorf("message required")
+		}
+		if tid := domain.ThreadID(strings.TrimSpace(string(args.ThreadID))); tid != "" {
+			last, err := g.store.GetLatestSessionByThread(ctx, tid)
+			if err != nil || !onlyHis(ctx, g.hub, tid) {
+				return nil, say.Errorf("没有带过去：没有这条对话，或者那里不只本人能看到。thread_id 用 %s 查", recapTool)
+			}
+			targetID = last.ID
+		}
+		if targetID == "" {
+			return nil, fmt.Errorf("thread_id required")
 		}
 		fn := g.sender()
 		if fn == nil {

@@ -112,6 +112,7 @@ type NodeHub struct {
 	strangers   map[domain.NodeID]time.Time // when somebody last came without the credentials
 	pendingRPC  map[string]rpcWaiter
 	looks       singleflight.Group
+	dirs        sync.Map // what a device last said of a directory: WorkdirLockKey -> protocol.WorkdirInfo
 	transitions sync.Map // domain.NodeID -> *sync.Mutex, for registered devices
 }
 
@@ -886,7 +887,23 @@ func (nh *NodeHub) workdirInfo(ctx context.Context, id domain.NodeID, cwd string
 		return info, err
 	}
 	err = json.Unmarshal(raw, &info)
+	if err == nil {
+		nh.dirs.Store(WorkdirLockKey(id, cwd), info)
+		nh.dirs.Store(WorkdirLockKey(id, info.Dir), info)
+	}
 	return info, err
+}
+
+// lookedAt is what is known of a directory. Its device is only asked if it was not
+// asked before, and not for long.
+func (nh *NodeHub) lookedAt(ctx context.Context, id domain.NodeID, dir string) protocol.WorkdirInfo {
+	if known, ok := nh.dirs.Load(WorkdirLockKey(id, dir)); ok {
+		return known.(protocol.WorkdirInfo)
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	info, _ := nh.workdirInfo(ctx, id, dir)
+	return info
 }
 
 // notOpenedError is about a directory that the owner can open on that device.

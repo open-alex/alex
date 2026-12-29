@@ -199,9 +199,12 @@
      ```
 2. **只读感知：`session_list(status?, project?, limit?)` & `session_read(session_id, tail_turns?)` `[v0.1]`**：
    - 返回精炼进展、关键对话轮次与 Diff 摘要；`[v0.3]` 外部群物理锁死仅可见本 `Chat` 自身。
+   - 现在的工具是 `alex_thread_list` 和 `alex_thread_search`。对话正在运行时，那一条带 `running`：当前步骤、最后一句话、这一轮改过的文件。只有替本人工作、没有别人旁观的一轮看得到，也只看得到本人自己的对话。命令行写的文件不在里面。
+   - 一轮发给设备时，如果别的运行中对话这一轮改过同一个仓库的文件，执行器会在 `[同时在改]` 里读到是哪几条、改了哪些（`tellBeside`，最多 3 条、700 字）。同一仓库的不同 worktree 按共用的 git 目录认。只读、受限和来源不明的一轮不带。
 3. **受控协同通信：`session_send(target_session_id, message)` `[v0.1]`**：
    - 仅同一信任域内可用、且 `hop_count <= 2` 向目标 `Mailbox` 入队（送达时带 `<from_session id="..."/>` 标记）；
    - **`[v0.3]` 外部群会话直接禁用 `session_send`**，不做跨信任域脱敏审批代发。
+   - 现在的工具是 `alex_session_send(thread_id, message)`，编号从上面两个工具来，权限取两边里更窄的一档。群里的对话不能作为目标。
 4. **本人当面交代 Alex 做的事：`alex_owner_request(action, …)` 与只读的 `alex_mission_status(mission_id?, all?)`**：
    - 定目标、等条件、接管、建项目、记称呼和偏好都由模型调用这一个工具，Hub 不按词语猜意图。动作清单和权限限制见 [hosting-loop.md](hosting-loop.md) 第四节。
    - 模型得先看得见这个工具。Claude Code 默认只列工具名，搜到才读说明，所以这个工具带 `_meta["anthropic/alwaysLoad"]`，说明始终在场。Codex 自己的提示要求「让等就睡到点」，到点提醒也会自己睡着等，所以内置人设点明提醒、进度和等待用 alex。登录 ChatGPT 的 Codex 还会带上账号里的应用，其中有一套自己的定时提醒，本人在 Alex 里收不到，所以受管配置把应用和插件关掉，工具说明也点明不用它。Codex 自带的目标和睡眠也在受管配置里关掉，否则它自己记一个目标、自己睡到点，就对本人说办好了，Alex 里什么都没有。没有 `workspace-grant.json` 的设备用本人自己的 Codex 配置，这几个开关 Alex 不改。改这几处文字后，用 `tests/live/words.mjs` 让真实执行器各说一遍再合入。
