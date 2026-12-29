@@ -357,6 +357,33 @@ test("自动化页不再有路由器卡片，定时任务说得清是新开还�
 test.describe("域名入口的评价、进度和回顾", () => {
   test.use({ entry: "domain", here: false });
 
+  test("总台把会话树不好读当成界面反馈，而不是查询所有进度", async ({ page, request, site }) => {
+    const feedback = "Alex 这个会话树，看不出来谁在执行，谁已经执行完了，也看不出来谁在等谁";
+    const progress = "总台现在有哪些任务在做？";
+    service = await decider({ [feedback]: ["overall", "", .994], [progress]: ["overall", "", .99] });
+    service.replyKind = text => text === feedback ? ["assessment", "", .98] : undefined;
+    const device = await connect(site.hub, "laptop", await pair(request, "laptop"));
+    try {
+      await useDecider(request, service);
+      await say(page, feedback);
+      const turn = await device.turn();
+      expect(turn.user_prompt).toContain(feedback);
+      const repro = "你说的是会话树没把状态和等待对象写清楚，不是在问有几件事在跑。";
+      device.report(turn, "session.started", {});
+      device.report(turn, "assistant.message", { text: repro });
+      device.report(turn, "session.completed", {});
+      await enter(page, feedback);
+      await expect(page.getByText(repro, { exact: true })).toBeVisible();
+      await expect(page.locator("main")).not.toContainText("现在没有在做的事");
+      expect(service.asked.filter((q) => q.said === feedback)).toHaveLength(2);
+      await say(page, progress);
+      await expect(answers(page, "现在没有在做的事")).toBeVisible();
+      expect(service.asked.filter((q) => q.said === progress)).toHaveLength(1);
+    } finally {
+      device.leave();
+    }
+  });
+
   for (const width of [390, 1440]) {
     test(width + "px 刚看过进度，接着问看法会收到回答；复核不清先问，刷新后仍能选择", async ({ page, request, site }) => {
       const progress = "有几件事还等着我处理？";

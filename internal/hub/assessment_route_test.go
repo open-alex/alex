@@ -18,6 +18,7 @@ import (
 func TestAssessmentRouteInOwnerDM(t *testing.T) {
 	const opinion = "请给这款助理打个分，谈谈它的优缺点。"
 	const progress = "现在手头的任务各自到哪一步了？"
+	const feedback = "Alex 这个会话树，看不出来谁在执行，谁已经执行完了，也看不出来谁在等谁"
 	for _, tc := range []struct {
 		name, words, review string
 		confidence          float64
@@ -33,6 +34,8 @@ func TestAssessmentRouteInOwnerDM(t *testing.T) {
 		{"none", opinion, "none", .99, "ask", false},
 		{"unavailable", opinion, "down", 0, "ask", false},
 		{"clear progress", progress, "", 0, decide.Overall, false},
+		{"UI feedback", feedback, "assessment", .98, decide.Chat, false},
+		{"UI feedback misread twice", feedback, decide.Overall, .99, "ask", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -52,8 +55,8 @@ func TestAssessmentRouteInOwnerDM(t *testing.T) {
 				if options["assessment"] != "" {
 					return tc.review, tc.confidence
 				}
-				if tc.review == "" {
-					return decide.Overall, .99
+				if tc.review == "" || strings.HasPrefix(tc.name, "UI feedback") {
+					return decide.Overall, .994
 				}
 				if tc.review == "down" {
 					d.mu.Lock()

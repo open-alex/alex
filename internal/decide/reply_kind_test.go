@@ -20,9 +20,14 @@ func TestReviewOnlyAnAmbiguousProgressCard(t *testing.T) {
 		{Answer{Choice: Chat, Sure: .63}, false},
 		{Answer{Choice: StopAll, Sure: .63}, false},
 	} {
-		if got := ReviewOverall(tc.answer); got != tc.review {
+		if got := ReviewOverall(tc.answer, "现在有什么在做？"); got != tc.review {
 			t.Errorf("%+v: got %t, want %t", tc.answer, got, tc.review)
 		}
+	}
+	if !ReviewOverall(Answer{Choice: Overall, Sure: .994}, "这个会话树分不清谁在执行") ||
+		ReviewOverall(Answer{Choice: New, Sure: .994}, "这个会话树分不清谁在执行") ||
+		ReviewOverall(Answer{Choice: Overall, Sure: .994}, "总台现在有哪些任务在做？") {
+		t.Fatal("only a status-card candidate about an interface defect needs this guard")
 	}
 	q := ReplyKind("同一条话")
 	raw, err := json.Marshal(q.State)
