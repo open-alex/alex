@@ -17,7 +17,7 @@ export interface Talk {
   note: string;
   /** 这条对话里有几件等他，一次要批两样就是 2 */
   waits: number;
-  /** A short, visible status; different from the badge for action required. */
+  /** A word or two at the end of the row; the whole sentence is the note. Different from the badge for action required. */
   status: string;
   unread: boolean;
   /** 未核对的中断也会亮起提示，但只有明确的失败才进失败筛选。 */
@@ -68,7 +68,7 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
     : own.length > 1 ? t`等你 ${own.length}`
     : attention === "wait" ? (own.some((item) => item.approval_id) || th.Status === "waiting_approval" ? t`等你批准` : STATES.wait)
     : mark === "running" ? STATES.run
-    : mark === "held" ? (act.state === "waiting" ? act.note || t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`)
+    : mark === "held" ? (act.state === "waiting" ? act.brief || t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`)
     : act.complete ? STATES.done : th.Unread ? STATES.fresh
     : th.Status === "completed" ? t`已回复` : act.note;
   return {

@@ -259,6 +259,9 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 					q.Subject = plainLabel(info.Subject, 95)
 				}
 			}
+			if releases(q.Branch) {
+				return say.T("改好的这一版上线"), due, nil
+			}
 			return say.T("「%s」进入 %s", cmp.Or(q.Subject, say.T("目标代码变更")), branchLabel(q.Branch)), due, nil
 		}
 		if !checkName.MatchString(q.Check) {

@@ -75,7 +75,8 @@ for (const width of [1440, 390]) {
     const thread = new URL(page.url()).pathname.split("/").pop();
     await page.goto("/progress");
     const target = page.locator("[data-progress-lane=owner] article").filter({ hasText: goal });
-    await target.getByRole("link", { name: "事项详情" }).click({ timeout: 25_000 });
+    await target.getByRole("button", { name: "详情", exact: true }).click({ timeout: 25_000 });
+    await target.getByRole("link", { name: "事项详情" }).click();
     await expect(page).toHaveURL(/\/missions\/mis_/);
     const task = new URL(page.url()).pathname.split("/").pop();
     const box = page.getByRole("region", { name: "自动推进", exact: true });
@@ -134,6 +135,7 @@ example("从事项详情按停当前交代，重启后不重发，旁观者看�
   if (other.ok()) expect((await other.json()).continuation).toBeUndefined();
   else expect([401, 403]).toContain(other.status());
   await page.goto("/progress");
+  await page.locator("[data-progress-lane=doing] article").getByRole("button", { name: "详情", exact: true }).click();
   await page.locator('[href="/missions/' + mid + '"]').filter({ visible: true }).first().click();
   const box = page.getByRole("region", { name: "自动推进", exact: true });
   const stop = box.getByRole("button", { name: "停止自动推进" });

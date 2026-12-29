@@ -89,6 +89,7 @@ for (const width of [1440, 390]) {
         .locator("[data-progress-lane=done] article")
         .filter({ hasText: "核对附件" });
       await expect(done).toContainText("已标记完成，未核实独立交付");
+      await done.getByRole("button", { name: "详情", exact: true }).click();
       await done.getByRole("link", { name: "事项详情" }).click();
       await expect(page).toHaveURL("/missions/" + b);
       const delivery = page.getByRole("region", { name: "交付核验" });

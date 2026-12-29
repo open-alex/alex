@@ -43,6 +43,7 @@ for (const [width, theme] of [[1440, "light"], [390, "dark"]])
       await expect(row).toContainText("在等《依赖升级》那条做完");
       await expect(row).toContainText("做完就自动开始");
       await expect(row).not.toContainText(/下次检查|仍无进展就问你/);
+      await row.getByRole("button", { name: "详情", exact: true }).click();
       await row.getByRole("link", { name: "《依赖升级》那条做完" }).click();
       await expect(page).toHaveURL(new RegExp("/c/" + first));
 

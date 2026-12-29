@@ -1805,7 +1805,6 @@ msgstr "Goals awaiting my confirmation"
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
-#: src/pages/ProgressPage.tsx
 msgid "事项详情"
 msgstr "Mission details"
 
@@ -2338,7 +2337,6 @@ msgstr "You enabled Full access on this device. That mode removes its directory 
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
-#: src/components/OwnerList.tsx
 #: src/components/WaitContext.tsx
 msgid "你说的"
 msgstr "you said"
@@ -3111,8 +3109,10 @@ msgstr "Dismiss notice"
 msgid "其中 1 个位置留给你刚说的话"
 msgstr "One place is kept for what you say yourself"
 
+#: src/components/home/TaskPane.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/telemetry/UsageByWork.tsx
+#: src/pages/ProgressPage.tsx
 msgid "其他"
 msgstr "Other"
 
@@ -3219,10 +3219,6 @@ msgstr "Automatic grouping is paused after 3 corrections in the last 20 groups. 
 #: src/components/shell/Frame.tsx
 msgid "最近 24 小时暂无用量记录。"
 msgstr "No usage recorded in the last 24 hours."
-
-#: src/pages/ProgressPage.tsx
-msgid "最近 24 小时还没有事情完成"
-msgstr "Nothing finished in the last 24 hours"
 
 #: src/components/shell/twigs.ts
 msgid "最近 7 天"
@@ -3529,6 +3525,11 @@ msgstr "Other names"
 #: src/pages/RepositoryTreeView.tsx
 msgid "别名 · {0}"
 msgstr "Alias · {0}"
+
+#. placeholder {0}: wait.target
+#: src/lib/workStatus.ts
+msgid "到 {0} 接着做"
+msgstr "Goes on at {0}"
 
 #: src/components/Continuation.tsx
 msgid "到原对话答复"
@@ -4350,6 +4351,15 @@ msgstr "Copies of the same remote are grouped as one repository. The main reposi
 msgid "同事拉进去的"
 msgstr "added by a colleague"
 
+#: src/components/home/TaskPane.tsx
+#: src/components/OwnerList.tsx
+msgid "同名 {n} 条"
+msgstr "{n} with this name"
+
+#: src/components/OwnerList.tsx
+msgid "同名的另外几条"
+msgstr "The others with this name"
+
 #: src/pages/KnowledgePage.tsx
 msgid "同意对外"
 msgstr "Make public"
@@ -4744,10 +4754,6 @@ msgstr "Connect and manage Feishu on the Channels page."
 msgid "在事项中发起新对话时可指定这些目录。"
 msgstr "These directories can be chosen when you start a new chat from a mission."
 
-#: src/pages/ProgressPage.tsx
-msgid "在列表中查看"
-msgstr "View in list"
-
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
 msgstr "Work in a copy"
@@ -4813,11 +4819,10 @@ msgid "在浏览器里用"
 msgstr "In a browser"
 
 #. placeholder {0}: wait.target
-#: src/components/chat/threadActivity.ts
+#: src/lib/workStatus.ts
 msgid "在等{0}"
 msgstr "Waiting for {0}"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/WaitContext.tsx
 msgid "在等{target}"
 msgstr "Waiting for {target}"
@@ -5246,7 +5251,6 @@ msgid "对比度"
 msgstr "Contrast"
 
 #: src/components/chat/TalkTop.tsx
-#: src/components/OwnerList.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/Phone.tsx
 #: src/components/shell/TabStrip.tsx
@@ -5489,10 +5493,6 @@ msgstr "Sidebar (⌘B)"
 msgid "已中断"
 msgstr "Interrupted"
 
-#: src/pages/ProgressPage.tsx
-msgid "已中断 · 结果待核对"
-msgstr "Interrupted · result needs checking"
-
 #: src/components/OwnerList.tsx
 msgid "已交代放回"
 msgstr "Asked for"
@@ -5684,6 +5684,10 @@ msgstr "Local topic classification is enabled. Saving will check earlier assumpt
 #: src/components/shell/twigs.ts
 msgid "已回复"
 msgstr "Replied"
+
+#: src/lib/workStatus.ts
+msgid "已回复，没有独立核对过"
+msgstr "Answered, not checked independently"
 
 #: src/components/home/TaskOutcome.tsx
 msgid "已回复「{request}」"
@@ -5885,10 +5889,6 @@ msgstr "Reference removed; the original memory is kept"
 #: src/components/home/TaskOutcome.tsx
 msgid "已收到回复，具体内容可展开查看。"
 msgstr "A reply is available. Expand it to see the details."
-
-#: src/pages/ProgressPage.tsx
-msgid "已收到回复，未核实独立交付。"
-msgstr "A reply was received, but independent delivery was not verified."
 
 #: src/components/OwnerList.tsx
 #: src/components/telemetry/Patrol.tsx
@@ -6433,10 +6433,6 @@ msgstr "No device is online"
 msgid "当前没有在线设备，所有档位均不可派发"
 msgstr "No device is online, so no tier can be dispatched"
 
-#: src/pages/ProgressPage.tsx
-msgid "当前没有正在执行的任务"
-msgstr "No task is running right now"
-
 #: src/pages/RepositoriesPage.tsx
 msgid "当前清单中没有此仓库。"
 msgstr "This repository is not in the current list."
@@ -6507,9 +6503,7 @@ msgid "待导入 {available}"
 msgstr "{available} to import"
 
 #: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 #: src/lib/workStatus.ts
-#: src/pages/ProgressPage.tsx
 msgid "待开始"
 msgstr "Not started"
 
@@ -6777,6 +6771,7 @@ msgstr "Scan with your phone or use the desktop button. This page moves on by it
 
 #: src/components/home/Side.tsx
 #: src/components/Meet.tsx
+#: src/components/OwnerList.tsx
 #: src/pages/Groups.tsx
 msgid "打开"
 msgstr "Open"
@@ -6799,6 +6794,10 @@ msgstr "Open {0}"
 #: src/pages/SettingsPage.tsx
 msgid "打开「对我生效」"
 msgstr "Turn on “Applies to me”"
+
+#: src/components/OwnerList.tsx
+msgid "打开事项"
+msgstr "Open goal"
 
 #: src/components/home/TaskPane.tsx
 msgid "打开事项页"
@@ -6824,7 +6823,6 @@ msgstr "Open full catalog search"
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerAsk.tsx
 #: src/components/OwnerList.tsx
-#: src/pages/ProgressPage.tsx
 msgid "打开对话"
 msgstr "Open chat"
 
@@ -8314,10 +8312,6 @@ msgstr "Unable to continue for now"
 msgid "暂时没有可验证的同平台安装包。"
 msgstr "No verified package is available for this platform."
 
-#: src/pages/ProgressPage.tsx
-msgid "暂时没有进行中或需要处理的任务。"
-msgstr "Nothing is in progress or needs attention."
-
 #: src/shell/Shell.tsx
 msgid "暂时读不到待处理对话"
 msgstr "Can’t load chats needing attention right now"
@@ -8441,10 +8435,6 @@ msgstr "Someone sent the bot a direct message and it didn’t answer"
 msgid "有人问：「{0}」"
 msgstr "Somebody asks: “{0}”"
 
-#: src/components/home/TaskPane.tsx
-msgid "有回复"
-msgstr "Answered"
-
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
 msgstr "Unsaved changes"
@@ -8501,7 +8491,6 @@ msgstr "Has a result"
 
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 msgid "有结果，可以看了"
 msgstr "Has a result to look at"
 
@@ -8841,14 +8830,21 @@ msgstr "View repository list"
 msgid "查看仓库详情"
 msgstr "View repository details"
 
+#. placeholder {0}: it.title
 #: src/components/home/TaskPane.tsx
-msgid "查看任务：{title}"
-msgstr "View task — {title}"
+msgid "查看任务：{0}"
+msgstr "View task: {0}"
 
-#. placeholder {0}: data[id].length
-#: src/pages/ProgressPage.tsx
+#. placeholder {0}: idle.length
+#. placeholder {0}: rows.length
+#: src/components/home/Side.tsx
+#: src/components/home/TaskPane.tsx
 msgid "查看全部 · {0}"
 msgstr "Show all · {0}"
+
+#: src/pages/ProgressPage.tsx
+msgid "查看全部 · {all}"
+msgstr "Show all · {all}"
 
 #: src/components/home/Side.tsx
 msgid "查看全部 · {count}"
@@ -8991,7 +8987,6 @@ msgid "查看等待"
 msgstr "View wait"
 
 #: src/components/WaitContext.tsx
-#: src/pages/ProgressPage.tsx
 msgid "查看结果"
 msgstr "View result"
 
@@ -9232,21 +9227,15 @@ msgid "正在保存…"
 msgstr "Saving…"
 
 #: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodesPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "In progress"
-
-#: src/components/OwnerList.tsx
-msgid "正在做 · {going}"
-msgstr "In progress · {going}"
 
 #. placeholder {0}: doing.length
 #: src/components/home/Side.tsx
@@ -9888,10 +9877,6 @@ msgstr "No independent check recorded"
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "No independent check on record. You looked at it and marked it done."
 
-#: src/pages/ProgressPage.tsx
-msgid "没有登记中的等待"
-msgstr "No waits registered"
-
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
 msgstr "Delivery is unconfirmed. Check the run history first."
@@ -9903,6 +9888,16 @@ msgstr "No matching missions."
 #: src/components/shell/Tree.tsx
 msgid "没有等你的"
 msgstr "Nothing is waiting for you"
+
+#: src/components/home/TaskPane.tsx
+#: src/pages/ProgressPage.tsx
+msgid "没有等你的事"
+msgstr "Nothing is waiting for you"
+
+#: src/components/home/TaskPane.tsx
+#: src/pages/ProgressPage.tsx
+msgid "没有等你的事，也没有在做的"
+msgstr "Nothing is waiting for you, and nothing is in progress"
 
 #. placeholder {0}: e.message
 #: src/components/shell/usePin.ts
@@ -9944,10 +9939,6 @@ msgstr "Could not reach Alex. Try again later"
 #: src/pages/ProfilePicks.tsx
 msgid "没有选"
 msgstr "Nothing chosen"
-
-#: src/pages/ProgressPage.tsx
-msgid "没有需要你决定的事"
-msgstr "Nothing needs your decision"
 
 #: src/components/MeetPortrait.tsx
 msgid "没看成"
@@ -10514,10 +10505,6 @@ msgstr "Register wait"
 #: src/components/nodes/TopologyStage.tsx
 msgid "监听中"
 msgstr "Listening"
-
-#: src/components/home/TaskPane.tsx
-msgid "目前没有任务"
-msgstr "No tasks yet"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目录"
@@ -11159,12 +11146,10 @@ msgstr "Waiting for me"
 msgid "等本轮执行结果"
 msgstr "Waiting for the result"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "Waiting for a condition"
@@ -11176,6 +11161,10 @@ msgstr "Wait for a condition, then start"
 #: src/components/MeetPortrait.tsx
 msgid "等着开始"
 msgstr "waiting to start"
+
+#: src/components/chat/threadActivity.ts
+msgid "等额度"
+msgstr "Waiting for quota"
 
 #: src/components/home/Reply.tsx
 msgid "答：{words}"
@@ -12034,6 +12023,10 @@ msgstr "This device has no skills to import."
 msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "This Feishu message was recalled · text hidden"
 
+#: src/components/OwnerList.tsx
+msgid "详情"
+msgstr "Details"
+
 #: src/pages/OverviewPage.tsx
 msgid "说一件事，或者问问进度"
 msgstr "Say what you want done, or ask how things stand"
@@ -12848,6 +12841,10 @@ msgstr "This bot was made earlier and lacks {0} permissions that a new one gets.
 msgid "这个模型已移除，请换一个或到模型页恢复。"
 msgstr "This model has been removed. Choose another or restore it under Models."
 
+#: src/components/home/TaskPane.tsx
+msgid "这个话题没有等你的事"
+msgstr "Nothing in this topic is waiting for you"
+
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
@@ -13094,8 +13091,10 @@ msgid "进行与等待"
 msgstr "In progress and waiting"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/ProgressPage.tsx
 msgid "进行中"
 msgstr "In progress"
 
