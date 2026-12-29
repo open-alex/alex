@@ -18,7 +18,7 @@ for (const home of [false, true]) {
       await page.goto("/projects");
       await openTree(page);
       const row = (surface) => surface.locator('[data-thread="' + id + '"]');
-      // 左栏只标要本人处理的，有新结果的不画点，名字里仍然写着，上面的「未读」筛选数得到。
+      // 有新结果用文字表示，不另加高亮圆点；「未读」筛选仍然可用。
       const fresh = (surface) => surface.locator('[data-thread="' + id + '"][aria-label*="有新结果"]');
       await expect(row(page)).toBeVisible();
       await expect(fresh(page)).toHaveCount(0);

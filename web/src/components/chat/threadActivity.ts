@@ -10,6 +10,8 @@ export type Activity = {
   note: string;
   search: string;
   verified?: boolean;
+  /** The matter was marked complete, not merely answered this turn. */
+  complete?: boolean;
   /** Not going on: it waits for its turn, or its device is away. */
   held?: "queued" | "offline";
 };
@@ -61,18 +63,15 @@ export function threadActivity(th: ThreadInfo, p?: ProgressSnapshot, home = fals
       ["starting", "queued", "running", "waiting_approval"].includes(th.Status) &&
       Date.parse(done.since) > Date.parse(th.UpdatedAt))
     return status("ended", done.detail || t`已回复`);
+  if (waiting && !doing && wait?.state === "waiting") return status("waiting", t`在等${wait.target}`);
   if (th.Status === "starting") return status("doing", t`正在启动`);
-  if (th.Status === "queued") return status("doing", t`排队中`);
+  if (th.Status === "queued") return { ...status("doing", t`排队中`), held: "queued" };
   if (th.Status === "running") return status("doing", t`执行中`);
   if (doing) return status("doing", doing.detail);
-  if (waiting)
-    return status(
-      "waiting",
-      wait?.state === "waiting" ? t`在等${wait.target}` : waiting.detail,
-    );
+  if (waiting) return status("waiting", waiting.detail);
   // 答完一句也算进度里的「刚完成」，但没有人说过它做完了。
   if (done && done.phase !== "replied")
-    return { ...status("ended", done.detail || t`已标记完成`), verified: done.verified };
+    return { ...status("ended", done.detail || t`已标记完成`), verified: done.verified, complete: done.phase === "done" };
   if (th.Status === "waiting_approval") return status("owner", t`需要审批`);
   if (th.Status === "paused_quota" && !p) return status("owner", t`额度不足，等待处理`);
   if (th.Status === "outcome_unknown") return status("interrupted", t`结果未确认`);

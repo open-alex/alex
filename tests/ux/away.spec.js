@@ -32,7 +32,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(live).not.toContainText("已中断");
       if (width === 1440) {
         const row = talk(page, /生成压测报表/);
-        // 左栏只标要本人处理的，设备没连上不画出来，名字里仍然写着。
+        await expect(row.locator("[data-thread-state]")).toHaveText("没连上");
         await expect(row).toHaveAccessibleName(/没连上/);
         await expect(row).toHaveAttribute("title", new RegExp(lost));
       }

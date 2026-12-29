@@ -1,7 +1,7 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openNow, openTree, sample } from "./sidebar.js";
+import { openNow, openTree, sample, thread, threads } from "./sidebar.js";
 
-// 四条界面意见：左栏只标要本人处理的，对话页的右栏平时收着；结论在前、做完的分工收成一行；
+// 四条界面意见：左栏只给待本人处理的状态加醒目标记，对话页的右栏平时收着；结论在前、做完的分工收成一行；
 // 三个分支以上用紧凑的列表，图放进详情；输入框固定在底部，只换作用。
 test.use({ entry: "domain" });
 
@@ -17,10 +17,14 @@ async function say(page, prompt) {
   await expect(box).toHaveValue("");
 }
 
-test.describe("左栏只标要本人处理的", () => {
-  for (const width of [1440, 390]) test(width + "px 等你的和停在半路的有标记，在做的、有新结果的、排着的没有", async ({ page }) => {
+test.describe("左栏状态可扫读，只有要本人处理的才醒目", () => {
+  for (const width of [1440, 390]) test(width + "px 执行、已回复和等待对象可见，普通状态不占待办数", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await sample(page);
+    await sample(page, { rows: [...threads,
+      thread("queued", "校对案例", "codex", "家里", 0, "08:30", { Status: "queued" }),
+      thread("wait", "汇总测试", "codex", "家里", 0, "08:32", { MissionID: "mis_wait" }),
+    ], waiting: [{ thread_id: "thr_wait", detail: "等待前置事项" }],
+    conditions: [{ thread_id: "thr_wait", mission_id: "mis_wait", state: "waiting", target: "「核对发布清单」完成" }] });
     await page.goto("/");
     await openTree(page);
     await expect(tree(page)).toBeVisible();
@@ -30,8 +34,19 @@ test.describe("左栏只标要本人处理的", () => {
     await expect(node(page, "thr_read")).toContainText("等你");
     await expect(node(page, "thr_photo")).toContainText("没做完");
     await expect(page.locator("#hm-threads .amark[data-badge=true]"), "整棵树上带标记的只有这两条").toHaveCount(2);
+    const state = (key) => node(page, key).locator("[data-thread-state]");
+    await expect(state("thr_read")).toHaveText("等你批准");
+    await expect(state("thr_mail3")).toHaveText("进行中");
+    await expect(state("thr_move")).toHaveText("已回复");
+    await expect(state("thr_list")).toHaveText("有新结果");
+    await expect(state("thr_queued")).toHaveText("排队中");
+    await expect(state("thr_wait")).toHaveText("在等「核对发布清单」完成");
+    await expect(node(page, "thr_wait")).toHaveAccessibleName(/在等「核对发布清单」完成/);
+    await state("thr_mail3").scrollIntoViewIfNeeded();
+    await node(page, "thr_mail3").hover();
+    await expect(state("thr_mail3").locator("../..")).toHaveCSS("opacity", "1");
+    await expect(state("thr_mail3")).toBeInViewport();
     await expect(node(page, "thr_mail3").locator("[data-s=running]")).toHaveCount(0);
-    await expect(node(page, "thr_mail3")).not.toContainText("进行中");
     await expect(node(page, "thr_list").locator(".hm-newdot, .hm-new")).toHaveCount(0);
     // 读屏的名字里仍然写着各自的状态，没有因为不画出来就不说。
     await expect(node(page, "thr_mail3")).toHaveAccessibleName(/进行中/);

@@ -5652,6 +5652,7 @@ msgid "已启用本机话题分类器，保存时会核对先前的前提。只�
 msgstr "已启用本机话题分类器，保存时会核对先前的前提。只提示，不自动修改。"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/shell/twigs.ts
 msgid "已回复"
 msgstr "已回复"
 
@@ -8729,6 +8730,7 @@ msgid "本次结果"
 msgstr "本次结果"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/shell/Tree.tsx
 msgid "本轮已结束"
 msgstr "本轮已结束"
 
@@ -10981,8 +10983,8 @@ msgctxt "筛选"
 msgid "等你"
 msgstr "等你"
 
-#. placeholder {0}: talk.waits
-#: src/components/shell/Tree.tsx
+#. placeholder {0}: own.length
+#: src/components/shell/twigs.ts
 msgid "等你 {0}"
 msgstr "等你 {0}"
 
@@ -11020,6 +11022,7 @@ msgstr "等你和正在做"
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/Run.tsx
 #: src/components/home/Steps.tsx
+#: src/components/shell/twigs.ts
 msgid "等你批准"
 msgstr "等你批准"
 

@@ -42,10 +42,10 @@ for (const theme of ["light", "dark"])
       await expect(node(page, "thr_photo")).toContainText("没做完");
       await expect(node(page, "thr_read").locator("[data-s=waiting]"), "等他的标在小图标上").toBeVisible();
       await expect(node(page, "thr_photo").locator("[data-s=failed]"), "停在半路的标在小图标上").toBeVisible();
-      // 左栏只标要本人处理的：在做的、有新结果的不标，读屏的名字里仍然写着。
+      // 文字说明普通状态，醒目的图标仍只给本人待处理的事。
       await expect(node(page, "thr_mail3")).toHaveClass(/is-running/);
       await expect(node(page, "thr_mail3").locator("[data-s=running]")).toHaveCount(0);
-      await expect(node(page, "thr_mail3")).not.toContainText("进行中");
+      await expect(node(page, "thr_mail3").locator("[data-thread-state]")).toHaveText("进行中");
       await expect(node(page, "thr_list").locator(".hm-newdot")).toHaveCount(0);
       await expect(node(page, "thr_list").locator(".hm-new")).toHaveCount(0);
       await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
@@ -86,7 +86,8 @@ test("收起来的项目写着有几件等你，收放换一次打开还记得",
   await node(page, "t:thr_mail").click();
   await expect.poll(() => seen(page), "一件事也能收起来").not.toContain("写三封回信草稿");
   await expect(page, "收放不会打开对话").toHaveURL(/\/$/);
-  await expect(node(page, "t:thr_mail").locator("[data-s=running]"), "里面有在做的，收起来也不标").toHaveCount(0);
+  await expect(node(page, "t:thr_mail").locator("[data-thread-state]"), "收起来也看得到里面有人在做").toHaveText("进行中");
+  await expect(node(page, "t:thr_mail").locator("[data-s=running]")).toHaveCount(0);
   await capture(page, "fold");
   await page.reload();
   await expect(project(page, "家里")).toBeVisible();

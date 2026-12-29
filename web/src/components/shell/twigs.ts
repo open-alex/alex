@@ -17,8 +17,8 @@ export interface Talk {
   note: string;
   /** 这条对话里有几件等他，一次要批两样就是 2 */
   waits: number;
-  /** 没停也没在跑的，为什么 */
-  held?: string;
+  /** A short, visible status; different from the badge for action required. */
+  status: string;
   unread: boolean;
   /** 未核对的中断也会亮起提示，但只有明确的失败才进失败筛选。 */
   failed: boolean;
@@ -61,8 +61,16 @@ const groupOf = ({ group }: ThreadInfo) => group && [group.name ? t`群「${grou
 export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): Talk {
   const own = forOwner(work).filter((item) => item.thread_id === th.ID);
   const mark = markOf(act, work && own.some(brokeOff));
+  const attention = owed({ mark, waits: own.length });
+  const status = attention === "failed" ? STATES.failed
+    : own.length > 1 ? t`等你 ${own.length}`
+    : attention === "wait" ? (own.some((item) => item.approval_id) || th.Status === "waiting_approval" ? t`等你批准` : STATES.wait)
+    : mark === "running" ? STATES.run
+    : mark === "held" ? (act.state === "waiting" ? act.note || t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`)
+    : act.complete ? STATES.done : th.Unread ? STATES.fresh
+    : th.Status === "completed" ? t`已回复` : act.note;
   return {
-    id: th.ID, title: act.title, mark, note: act.note, waits: own.length, held: mark === "held" ? (act.state === "waiting" ? t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`) : undefined,
+    id: th.ID, title: act.title, mark, note: act.note, waits: own.length, status,
     failed: work ? own.some((item) => item.phase === "failed") : th.Status === "failed",
     unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
@@ -129,10 +137,10 @@ export function twigs(talks: Talk[]): Twig[] {
 export const together = (talks: Talk[]): Mark => (["wait", "failed", "running", "held"] as const).find((m) => talks.some((x) => x.mark === m)) ?? "";
 
 /**
- * 左栏只标要本人处理的：等他决定的，停在半路的。在跑的、排队的、有新结果的不标，想找它们用上面的筛选。
- * 这和「等你」筛选、右栏、事项里的那个数是同一件事；读屏的标签里仍写着各自的状态。
+ * 左栏只给本人需要处理的状态加醒目标记；普通状态用文字，不计入「等你」。
+ * 这和「等你」筛选、右栏、事项里的那个数是同一件事。
  */
-export const owed = ({ mark, waits }: Talk): Mark => (mark === "failed" ? "failed" : mark === "wait" || waits > 0 ? "wait" : "");
+export const owed = ({ mark, waits }: Pick<Talk, "mark" | "waits">): Mark => (mark === "failed" ? "failed" : mark === "wait" || waits > 0 ? "wait" : "");
 /** 一枝里要本人处理的那个样子，等他的比停在半路的要紧。 */
 export const owedTogether = (talks: Talk[]): Mark => (["wait", "failed"] as const).find((m) => talks.some((x) => owed(x) === m)) ?? "";
 export const active = (talk: Talk) => !!talk.mark || talk.unread;

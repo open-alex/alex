@@ -5652,6 +5652,7 @@ msgid "已启用本机话题分类器，保存时会核对先前的前提。只�
 msgstr "Local topic classification is enabled. Saving will check earlier assumptions. Suggestions never change your decisions."
 
 #: src/components/chat/threadActivity.ts
+#: src/components/shell/twigs.ts
 msgid "已回复"
 msgstr "Replied"
 
@@ -8729,6 +8730,7 @@ msgid "本次结果"
 msgstr "This result"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/shell/Tree.tsx
 msgid "本轮已结束"
 msgstr "This turn has ended"
 
@@ -10981,8 +10983,8 @@ msgctxt "筛选"
 msgid "等你"
 msgstr "For you"
 
-#. placeholder {0}: talk.waits
-#: src/components/shell/Tree.tsx
+#. placeholder {0}: own.length
+#: src/components/shell/twigs.ts
 msgid "等你 {0}"
 msgstr "{0} for you"
 
@@ -11020,6 +11022,7 @@ msgstr "Waiting for you and in progress"
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/Run.tsx
 #: src/components/home/Steps.tsx
+#: src/components/shell/twigs.ts
 msgid "等你批准"
 msgstr "Waiting for you"
 
