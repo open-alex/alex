@@ -74,6 +74,9 @@ type Daemon struct {
 	git  gitSeen
 	told told
 
+	originsMu sync.Mutex
+	origins   map[string]*originLook // the last one at each branch of a remote
+
 	mu         sync.Mutex
 	runCtx     context.Context
 	conn       *websocket.Conn
@@ -668,6 +671,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.finishes(func() { d.serveJob(ctx, c, msg) })
 	case protocol.MethodProjectProbe:
 		go d.serveProbe(ctx, c, msg)
+	case protocol.MethodFindCommit:
+		go answer(ctx, d, c, msg, d.findCommit(ctx))
 	case protocol.MethodTurnFile:
 		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:

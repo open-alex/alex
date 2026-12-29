@@ -2,7 +2,22 @@ package protocol
 
 import "github.com/open-alex/alex/internal/domain"
 
-const MethodProjectProbe = "hub.project_probe"
+const (
+	MethodProjectProbe = "hub.project_probe"
+	MethodFindCommit   = "hub.find_commit"
+)
+
+// CommitQuery asks which repository a commit is in that somebody waits for in a branch.
+type CommitQuery struct {
+	Dirs   []string `json:"dirs"` // where the work was done, the likeliest first
+	Commit string   `json:"commit"`
+	Branch string   `json:"branch"` // refs/heads/… or refs/remotes/…
+}
+
+type CommitPlace struct {
+	Repository string `json:"repository"`
+	Subject    string `json:"subject,omitempty"`
+}
 
 // The Hub can select a check by name, never supply a command to execute.
 type ProjectProbe struct {

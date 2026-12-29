@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -31,6 +32,8 @@ type waitRequest struct {
 	Commit      string                `json:"commit,omitempty"`
 	Subject     string                `json:"subject,omitempty"`
 	Branch      string                `json:"branch,omitempty"`
+	Node        domain.NodeID         `json:"node_id,omitempty"`    // that has the repository of the commit. Alex sets both, see findCommit
+	Repository  string                `json:"repository,omitempty"` // what was registered before 2026-12-30 has none
 	Check       string                `json:"check,omitempty"`
 	Instruction string                `json:"instruction"`
 	Deadline    time.Time             `json:"deadline,omitempty"`
@@ -77,6 +80,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			return
 		}
 		q.Permission = "" // it goes by the conversation, and nobody can say otherwise
+		q.Node, q.Repository = "", ""
 		q.Proved = byHisHand(h, r)
 		if q.Kind == "mission" && !q.Early {
 			err = isHisToConfirm(r.Context(), h, q.Mission)
@@ -241,28 +245,25 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 	case "mission", waitThread:
 		desc, err = workTerms(ctx, h, m, *q)
 		return desc, due, err
-	case "git", "check":
-		if !bound {
-			return fail(say.Errorf("该事项还没有登记可检查的仓库"))
-		}
-		if q.Kind == "git" {
-			if !gitObject.MatchString(q.Commit) || !branchText.MatchString(q.Branch) || strings.Contains(q.Branch, "..") {
-				return fail(say.Errorf("请指定提交和完整分支引用"))
-			}
-			q.Subject = plainLabel(q.Subject, 95)
-			if q.Subject == "" && h.nodes.IsOnline(project.NodeID) {
-				timed, stop := context.WithTimeout(ctx, 1200*time.Millisecond)
-				result, e := h.nodes.callRPC(timed, project.NodeID, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: "git", Repository: project.Repository, Commit: q.Commit, Branch: q.Branch}, time.Second)
-				stop()
-				var info protocol.ProbeResult
-				if e == nil && json.Unmarshal(result, &info) == nil {
-					q.Subject = plainLabel(info.Subject, 95)
+	case "git":
+		if q.Repository == "" {
+			sess := domain.Session{}
+			if q.Thread != "" {
+				if sess, err = h.store.GetLatestSessionByThread(ctx, q.Thread); err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return fail(err)
 				}
 			}
-			if releases(q.Branch) {
-				return say.T("改好的这一版上线"), due, nil
+			if err = findCommit(ctx, h, q, sess, "", project); err != nil {
+				return fail(err)
 			}
-			return say.T("「%s」进入 %s", cmp.Or(q.Subject, say.T("目标代码变更")), branchLabel(q.Branch)), due, nil
+		}
+		if releases(q.Branch) {
+			return say.T("改好的这一版上线"), due, nil
+		}
+		return say.T("「%s」进入 %s", cmp.Or(q.Subject, say.T("目标代码变更")), branchLabel(q.Branch)), due, nil
+	case "check":
+		if !bound {
+			return fail(say.Errorf("该事项还没有登记可检查的仓库"))
 		}
 		if !checkName.MatchString(q.Check) {
 			return fail(say.Errorf("请指定设备上已登记的检查名"))
@@ -329,15 +330,19 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 		}
 		return conditionStatus{ready: f.verified, note: f.control.Detail}
 	case "git", "check":
-		projects, e := h.store.HostedProjects(ctx)
-		if e != nil {
-			return conditionStatus{note: say.T("暂时无法核对项目策略")}
+		node, repository := q.Node, q.Repository
+		if repository == "" {
+			projects, e := h.store.HostedProjects(ctx)
+			if e != nil {
+				return conditionStatus{note: say.T("暂时无法核对项目策略")}
+			}
+			project, ok := h.boundProject(ctx, mid, projects)
+			if !ok || project.NodeID != c.Node || project.Repository != c.CWD || (q.Check == "regression" && project.CIProbe != "regression") {
+				return conditionStatus{note: say.T("项目的检查范围已改变，请核对")}
+			}
+			node, repository = c.Node, c.CWD
 		}
-		project, ok := h.boundProject(ctx, mid, projects)
-		if !ok || project.NodeID != c.Node || project.Repository != c.CWD || (q.Check == "regression" && project.CIProbe != "regression") {
-			return conditionStatus{note: say.T("项目的检查范围已改变，请核对")}
-		}
-		raw, e := h.nodes.callRPC(ctx, c.Node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: q.Kind, Repository: c.CWD, Commit: q.Commit, Branch: q.Branch, Name: q.Check}, 6*time.Second)
+		raw, e := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: q.Kind, Repository: repository, Commit: q.Commit, Branch: q.Branch, Name: q.Check}, 6*time.Second)
 		if e != nil {
 			return conditionStatus{note: store.RedactAndBoundPreview(e.Error(), 300)}
 		}

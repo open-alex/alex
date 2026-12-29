@@ -23,7 +23,11 @@ var commitID = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 
 func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (protocol.ProbeResult, error) {
 	var out protocol.ProbeResult
-	if d.grant == nil || d.grant.Checkout == "" || d.grant.Checkout != q.Repository {
+	if q.Kind == "git" { // wherever the commit was made
+		if err := d.mayLookIn(q.Repository); err != nil {
+			return out, err
+		}
+	} else if d.grant == nil || d.grant.Checkout == "" || d.grant.Checkout != q.Repository {
 		return out, say.Errorf("设备未授权这个项目")
 	}
 	root, err := filepath.EvalSymlinks(q.Repository)
@@ -49,39 +53,7 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 		out.Recent, err = recentCommits(ctx, root)
 		return out, err
 	case "git":
-		if !commitID.MatchString(q.Commit) || !strings.HasPrefix(q.Branch, "refs/") {
-			return out, say.Errorf("提交或分支无效")
-		}
-		if _, err := gitRun(ctx, root, "check-ref-format", q.Branch); err != nil {
-			return out, say.Errorf("分支无效")
-		}
-		revision, err := gitRun(ctx, root, "rev-parse", "--verify", q.Commit+"^{commit}")
-		if err != nil {
-			return protocol.ProbeResult{Detail: say.T("本地尚未看到指定提交")}, nil
-		}
-		subject, _ := gitRun(ctx, root, "show", "-s", "--no-show-signature", "--format=%s", strings.TrimSpace(revision), "--")
-		out.Subject = boundNodeField(strings.TrimSpace(subject), 384)
-		source, ref := root, q.Branch
-		// A push by fixed path does not refresh refs/remotes/origin.
-		// Only inspect the separately authorized local staging destination.
-		if branch, ok := strings.CutPrefix(ref, "refs/remotes/origin/"); ok && validStage(d.grant) {
-			target := filepath.Join(d.grant.StagingRoot, "integration.git")
-			origin, e := gitRun(ctx, root, "remote", "get-url", "origin")
-			if e == nil && strings.TrimSpace(origin) == target {
-				if real, e := filepath.EvalSymlinks(target); e != nil || real != target {
-					return out, say.Errorf("演练分支位置已变化")
-				}
-				source, ref = target, "refs/heads/"+branch
-			}
-		}
-		tip, err := gitRun(ctx, source, "rev-parse", "--verify", ref+"^{commit}")
-		if err != nil {
-			out.Detail = say.T("本地尚未看到指定分支")
-			return out, nil
-		}
-		_, err = gitRun(ctx, root, "merge-base", "--is-ancestor", strings.TrimSpace(revision), strings.TrimSpace(tip))
-		out.Ready = err == nil
-		return out, nil
+		return d.commitIn(ctx, root, q)
 	case "check":
 		if q.Name == "regression" {
 			return d.regressionProbe(ctx, root)

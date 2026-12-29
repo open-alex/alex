@@ -217,6 +217,7 @@ type ownerRequestArgs struct {
 	At          string             `json:"at"`
 	Commit      string             `json:"commit"`
 	Branch      string             `json:"branch"`
+	Directory   string             `json:"directory"`
 	Mission     domain.MissionID   `json:"mission_id"`
 	Thread      domain.ThreadID    `json:"thread_id"`
 	Confirmed   bool               `json:"confirmed"`
@@ -736,6 +737,12 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 		default:
 			q.Branch = "refs/heads/" + branch
 		}
+		if branch == "" {
+			return q, say.Errorf("请用 branch 写明提交要进哪个分支")
+		}
+		if err := findCommit(ctx, c.h, &q, c.sess, c.q.Directory, p); err != nil {
+			return q, say.Errorf("没有登记：%w。提交在别的目录里做的话，用 directory 写明那个目录", err)
+		}
 	case "ci":
 		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
 	case "mission", "conversation":
@@ -773,8 +780,8 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 	default:
 		return q, say.Errorf("until 只能是 time、commit、ci、mission 或 conversation")
 	}
-	if !hosted && (q.Kind == "git" || q.Kind == "check") {
-		return q, say.Errorf("这条对话没有关联能检查提交和 CI 的项目，登记不了这种等待。可以改等一段时间")
+	if !hosted && q.Kind == "check" {
+		return q, say.Errorf("这条对话没有关联能检查 CI 的项目，登记不了这种等待。可以改等一段时间")
 	}
 	return q, nil
 }
