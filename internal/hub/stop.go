@@ -33,6 +33,10 @@ func (h *Hub) InterruptThread(ctx context.Context, tid domain.ThreadID, reason s
 	return andThen(text, rest), err
 }
 
+// onlyTheTurn tells whether a stop makes room for something the owner said, and leaves
+// alone whatever else is going on in the conversation.
+func onlyTheTurn(reason string) bool { return reason == "narrower" || reason == "now" }
+
 // interrupt keeps apart what is to be said of the turn and what of the work that was
 // handed over there, of a check of earlier work and of the reminders that come after it.
 func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) (text, rest string, err error) {
@@ -42,7 +46,7 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		return "", "", err
 	}
 	off := ""
-	if reason != "narrower" { // that is only about the turn
+	if !onlyTheTurn(reason) {
 		if off, err = callOffHandover(ctx, h, tid); err != nil {
 			return "", "", err
 		}
@@ -91,7 +95,7 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 				return say.T("已停止。"), off, err
 			}
 			note := ""
-			if reason != "narrower" {
+			if !onlyTheTurn(reason) {
 				note, err = stopCheck(ctx, h, tid)
 			}
 			if off == "" {

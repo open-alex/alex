@@ -1583,6 +1583,10 @@ msgstr "Not what you meant? Cancel this wait in Progress"
 msgid "不等了，先写草稿"
 msgstr "Write the draft now"
 
+#: src/components/home/SaidRow.tsx
+msgid "不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停"
+msgstr "Don’t wait for this turn: stop the current step, do this first, then go on with the rest. An executor that can listen while it works is not stopped"
+
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
 msgstr "What it leaves alone"
@@ -1991,6 +1995,10 @@ msgstr "Counted from now. If the condition is met in the meantime, it continues 
 #: src/pages/SkillCard.tsx
 msgid "从目录或在线设备选择"
 msgstr "Choose from a directory or an online device"
+
+#: src/components/home/SaidRow.tsx
+msgid "从这里拿出来，在新对话里马上开始；这边照常做"
+msgstr "Take this out and start it in a new conversation. The work here goes on"
 
 #: src/components/shell/pages.ts
 #: src/pages/ProfileEditor.tsx
@@ -4057,6 +4065,10 @@ msgstr "Managed Claude and Pi will receive the full text of these resources, up 
 #: src/pages/ProgressPage.tsx
 msgid "另一个事项做完"
 msgstr "Another mission is done"
+
+#: src/components/home/SaidRow.tsx
+msgid "另开对话"
+msgstr "New conversation"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "另有 {extraCount} 台设备未在图内展开"
@@ -10329,6 +10341,10 @@ msgstr "No group is answered at the moment: {problem}"
 #: src/pages/ProfileBot.tsx
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "You can message it in private now. It remembers what it knows about you, can do things for you, and stops when you tell it to."
+
+#: src/components/home/SaidRow.tsx
+msgid "现在就说"
+msgstr "Say it now"
 
 #: src/pages/AutomationsPage.tsx
 msgid "现在提醒一次"

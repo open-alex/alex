@@ -45,7 +45,7 @@ const (
 var (
 	schedulesAreHis = say.Later("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger")
 	threadIsHis     = say.Later("这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令")
-	wordsAreHis     = say.Later("这句话只有本人能重发或删掉")
+	wordsAreHis     = say.Later("这句话只有本人能改发法或删掉")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
@@ -174,6 +174,8 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/clean": {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/followups/{words}/resend":          {who: whoseItIs, say: wordsAreHis},
+	"POST /api/v1/followups/{words}/now":             {who: whoseItIs, say: wordsAreHis},
+	"POST /api/v1/followups/{words}/apart":           {who: whoseItIs, say: wordsAreHis},
 	"DELETE /api/v1/followups/{words}":               {who: whoseItIs, say: wordsAreHis},
 	"DELETE /api/v1/threads/{thread}/wait/{turn}":    {who: whoseItIs, say: threadIsHis},
 

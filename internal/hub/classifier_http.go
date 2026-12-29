@@ -245,7 +245,8 @@ func leave(ctx context.Context, h *Hub, tid domain.ThreadID, gone []domain.Messa
 }
 
 // cameBefore shows a new conversation what a sentence came after where it was
-// said. "One more, but stricter" means nothing without it.
+// said. "One more, but stricter" means nothing without it. One that still waits there
+// has no ID.
 func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error) {
 	list, err := h.store.ListMessages(ctx, msg.ThreadID, 100)
 	if err != nil {
@@ -253,6 +254,9 @@ func cameBefore(ctx context.Context, h *Hub, msg domain.Message) (string, error)
 	}
 	asked, answered := "", ""
 	var before domain.MessageID
+	if msg.ID == "" { // it waits there and comes after everything
+		list = append(list, msg)
+	}
 	for _, m := range list {
 		switch {
 		case m.ID == msg.ID && asked != "":

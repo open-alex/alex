@@ -354,7 +354,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       {waiting.map((w) => (
         <div key={w.id} data-line={w.id} className="companion-vrow">
           <SaidBubble text={w.text} files={w.attachments} pending={w.status === "unsent" ? "rejected" : "queued_offline"}>
-            <Kept id={w.id} at={w.status} note={w.note} onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />
+            <Kept id={w.id} at={w.status} note={w.note} now={w.now} apart={w.apart} onApart={(to) => navigate(`/c/${to}`)}
+              onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />
           </SaidBubble>
         </div>
       ))}

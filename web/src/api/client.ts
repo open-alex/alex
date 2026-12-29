@@ -1236,6 +1236,10 @@ export interface WaitingWords {
   note: string;
   attachments?: MessageAttachment[];
   at: string;
+  /** 不用等这一轮做完，现在就能让它听到。 */
+  now?: boolean;
+  /** 能拿出来另开一条对话。 */
+  apart?: boolean;
 }
 
 export interface SendChatResult {
@@ -1320,6 +1324,8 @@ export interface TimelineRow {
   note?: string;
   /** 还没进对话时的编号，重发、删掉用它。 */
   words?: string;
+  now?: boolean;
+  apart?: boolean;
   route?: RouteRecord & { why: string; movable: boolean };
   /** 他引用的那一句。 */
   quote?: { id: string; kind: "said" | "answer"; thread: TimelineRow["thread"]; text: string };
@@ -1674,6 +1680,8 @@ export const api = {
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
+  sayNow: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/now`, { method: "POST", headers: webHeaders }),
+  sayApart: (id: string) => reqJSON<SendChatResult>(`/api/v1/followups/${encodeURIComponent(id)}/apart`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   worktreeDiff: (sessionId: string, of: "all" | "turn" = "all") =>
     reqJSON<WorktreeDiffResponse>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/worktree/diff?of=${of}`),
