@@ -130,6 +130,9 @@ func (a *AgyAdapter) execTurn(ctx context.Context, r *process, req protocol.Adap
 		if ev != nil {
 			if ev.Kind == "started" {
 				ev.PermissionMode = agySays(ev.PermissionMode, req.PermissionMode)
+				if ev.PermissionMode == "" {
+					ev.PermissionWhy = protocol.TierUnreported
+				}
 			}
 			if ev.Kind == "delta" {
 				if streamed.WriteString(ev.Text); spoken.cut && paragraphs.Len() > 0 {

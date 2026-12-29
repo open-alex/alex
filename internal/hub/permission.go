@@ -417,6 +417,9 @@ const (
 func noteTier(ctx context.Context, h *Hub, sess domain.Session, says *domain.PermissionMode, why string) error {
 	now := ""
 	switch {
+	case sess.PermissionMode == domain.PermBypass && (says == nil || why == protocol.TierUnreported) &&
+		(sess.Harness == domain.HarnessAgy || sess.Harness == domain.HarnessCodex || sess.Harness == domain.HarnessCC):
+		now = protocol.TierUnreported
 	case says == nil && sess.PermissionMode == domain.PermAuto:
 		now = tierUnknown
 	case says != nil && *says == "":
@@ -467,8 +470,9 @@ func changesFreely(ctx context.Context, h *Hub, sess domain.Session) bool {
 // actualTier is what a session works with where that is not what its
 // conversation is set to, and why.
 type actualTier struct {
-	Mode domain.PermissionMode `json:"mode"`
-	Note string                `json:"note"`
+	Unconfirmed bool                  `json:"unconfirmed,omitempty"`
+	Mode        domain.PermissionMode `json:"mode"`
+	Note        string                `json:"note"`
 }
 
 // tierNote is the same in words, empty if there is nothing to say.
@@ -491,6 +495,8 @@ func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier 
 	mode, why, _ := strings.Cut(was, " ")
 	name, now := feishuFriendlyHarnessName(string(sess.Harness)), domain.PermissionMode(mode)
 	switch {
+	case was == protocol.TierUnreported:
+		return &actualTier{Unconfirmed: true, Note: say.T("%s 没有回报实际权限。这条对话选择了「完全放开」，本轮是否生效尚未确认。", name)}
 	case why == protocol.TierUnreviewed:
 		return &actualTier{Mode: now, Note: say.T("Claude 的自动审查没有响应，这一轮改成逐条问你。你在 Claude 里放行过的步骤照样不问")}
 	case was == tierGranted && sess.PermissionMode == domain.PermDefault && sess.Harness != domain.HarnessPi:

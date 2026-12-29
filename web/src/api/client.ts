@@ -280,7 +280,8 @@ export type PermissionMode = "default" | "auto" | "bypass" | "plan";
 
 /** What a program works in where that is not the tier of its conversation, and why. */
 export interface TierInEffect {
-  /** Empty when the device goes by its own grant. */
+  /** Empty for a workspace grant or an unconfirmed report. */
+  unconfirmed?: boolean;
   mode: PermissionMode | "";
   note: string;
 }

@@ -616,19 +616,21 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 		started        map[string]any
 		mode, note     string // empty for "as asked"
 	}{
-		"auto":                     {"auto", "cc", says("auto"), "", ""},
-		"ask":                      {"default", "cc", says("default"), "", ""},
-		"full access":              {"bypass", "cc", says("bypass"), "", ""},
-		"auto it does not have":    {"auto", "cc", says("default"), "default", "Claude 这次没能进入「自动」"},
-		"auto, with no reviewer":   {"auto", "cc", map[string]any{"permission_mode": "default", "permission_why": "unreviewed"}, "default", "Claude 的自动审查没有响应，这一轮改成逐条问你"},
-		"auto, but it only reads":  {"auto", "cc", says("plan"), "plan", "Claude 这次没能进入「自动」，现在按「只读」执行"},
-		"full access it drops":     {"bypass", "agy", says("default"), "default", "没有按这一档启动，现在按「询问」执行"},
-		"full access, to auto":     {"bypass", "agy", says("auto"), "auto", "没有按这一档启动，现在按「自动」执行"},
-		"an old device in auto":    {"auto", "cc", map[string]any{}, "default", "更新"},
-		"an old device in ask":     {"default", "cc", map[string]any{}, "", ""},
-		"a device under a grant":   {"auto", "cc", says(""), "", "限定了目录"},
-		"a grant, asking":          {"default", "cc", says(""), "", "目录里的文件会直接改，不会先问"},
-		"a program that only chat": {"auto", "pi", says(""), "", ""},
+		"auto":                        {"auto", "cc", says("auto"), "", ""},
+		"ask":                         {"default", "cc", says("default"), "", ""},
+		"full access":                 {"bypass", "cc", says("bypass"), "", ""},
+		"auto it does not have":       {"auto", "cc", says("default"), "default", "Claude 这次没能进入「自动」"},
+		"auto, with no reviewer":      {"auto", "cc", map[string]any{"permission_mode": "default", "permission_why": "unreviewed"}, "default", "Claude 的自动审查没有响应，这一轮改成逐条问你"},
+		"auto, but it only reads":     {"auto", "cc", says("plan"), "plan", "Claude 这次没能进入「自动」，现在按「只读」执行"},
+		"full access it drops":        {"bypass", "agy", says("default"), "default", "没有按这一档启动，现在按「询问」执行"},
+		"full access, to auto":        {"bypass", "agy", says("auto"), "auto", "没有按这一档启动，现在按「自动」执行"},
+		"missing full access receipt": {"bypass", "agy", map[string]any{"permission_mode": "", "permission_why": "unreported"}, "", "没有回报实际权限"},
+		"old device, no receipt":      {"bypass", "cc", map[string]any{}, "", "没有回报实际权限"},
+		"an old device in auto":       {"auto", "cc", map[string]any{}, "default", "更新"},
+		"an old device in ask":        {"default", "cc", map[string]any{}, "", ""},
+		"a device under a grant":      {"auto", "cc", says(""), "", "限定了目录"},
+		"a grant, asking":             {"default", "cc", says(""), "", "目录里的文件会直接改，不会先问"},
+		"a program that only chat":    {"auto", "pi", says(""), "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -653,6 +655,9 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 			}
 			if actual == nil || string(actual.Mode) != tc.mode || !strings.Contains(actual.Note, tc.note) {
 				t.Fatalf("%+v", actual)
+			}
+			if actual.Unconfirmed != strings.Contains(tc.note, "没有回报实际权限") {
+				t.Fatalf("unconfirmed=%v for %s", actual.Unconfirmed, name)
 			}
 			// Later it does get there.
 			tc.started["permission_mode"] = tc.asked

@@ -78,6 +78,10 @@ type AdapterStartRequest struct {
 // nothing answered for the reviewer of the program's auto mode.
 const TierUnreviewed = "unreviewed"
 
+// TierUnreported distinguishes a missing confirmation from an explicit
+// report that only a device workspace grant applies.
+const TierUnreported = "unreported"
+
 type AdapterEvent struct {
 	SessionID      domain.SessionID
 	Kind           string // "started", "delta", "message", "tool_started", "tool_completed", "activity", "approval", "usage", "quota", "compacted", "completed", "error"

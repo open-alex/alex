@@ -20,6 +20,7 @@ export function tierName(mode: PermissionMode): string {
 /** The tier a program really works in. A device limited to certain directories goes by none of them. */
 export function nameInEffect(mode: PermissionMode, actual?: TierInEffect | null): string {
   if (!actual) return tierName(mode);
+  if (actual.unconfirmed) return t`未确认`;
   return actual.mode ? tierName(actual.mode) : t`按设备规则`;
 }
 

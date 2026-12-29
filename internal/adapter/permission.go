@@ -68,8 +68,15 @@ func settle(said domain.PermissionMode, req *protocol.AdapterStartRequest) domai
 // agySays can only tell full access from the rest: agy reports the same for
 // auto as without a mode.
 func agySays(native, asked domain.PermissionMode) domain.PermissionMode {
-	if asked = NormalizePermissionMode(asked); asked == domain.PermBypass && native != "" && native != "always-proceed" {
-		return domain.PermDefault
+	if asked = NormalizePermissionMode(asked); asked == domain.PermBypass {
+		switch native {
+		case "":
+			return ""
+		case "always-proceed":
+			return domain.PermBypass
+		default:
+			return domain.PermDefault
+		}
 	}
 	return asked
 }

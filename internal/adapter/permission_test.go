@@ -405,11 +405,16 @@ func TestAgyReportsNoMoreThanItKnows(t *testing.T) {
 		"auto":                 {domain.PermAuto, "request-review", "auto"},
 		"full access":          {domain.PermBypass, "always-proceed", "bypass"},
 		"full access it drops": {domain.PermBypass, "request-review", "default"},
+		"no acknowledgement":   {domain.PermBypass, "", ""},
 	} {
 		out := `echo '{"event":"init","conversation_id":"native","init":{"permission_mode":"` + tc.native + `"}}'; echo '{"event":"result","result":{"status":"SUCCESS","response":"完成"}}'`
 		events := turn(t, NewAgyAdapter(script(t, out), ""), protocol.AdapterStartRequest{PermissionMode: tc.asked})
-		if got := find(events, "started", "").PermissionMode; string(got) != tc.got {
+		start := find(events, "started", "")
+		if got := start.PermissionMode; string(got) != tc.got {
 			t.Errorf("%s: %q, want %q", name, got, tc.got)
+		}
+		if (start.PermissionWhy == protocol.TierUnreported) != (tc.native == "") {
+			t.Errorf("%s: missing permission report not distinguished from a workspace grant", name)
 		}
 	}
 }
