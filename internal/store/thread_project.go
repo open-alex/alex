@@ -45,20 +45,64 @@ func (s *Store) FiledThreads(ctx context.Context, ids []domain.ThreadID) (map[do
 	return out, rows.Err()
 }
 
-// FileInProject lists a conversation in a project, or in none. The others about the same
-// matter go along, or it would be in two places. What the owner chose nobody else
-// changes, and sql.ErrNoRows says so, as it does if there is no such conversation or project.
-func (s *Store) FileInProject(ctx context.Context, id domain.ThreadID, to Filed) error {
-	res, err := s.writer.ExecContext(ctx, `UPDATE threads SET project_id=?1,project_by=?2
-		WHERE (id=?3 OR topic_id<>'' AND topic_id=(SELECT topic_id FROM threads WHERE id=?3)) AND (?2=?4 OR project_by<>?4)
-		AND (?1='' OR EXISTS(SELECT 1 FROM projects WHERE id=?1))`, to.Project, to.By, string(id), ByOwner.By)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(err, sql.ErrNoRows)
-	}
-	return nil
+// WasFiled is where a conversation was before it was put elsewhere.
+type WasFiled struct {
+	ID      domain.ThreadID `json:"id"`
+	Project string          `json:"project"`
+	By      string          `json:"by"`
+}
+
+// FileInProject lists a conversation in a project, or in none, and tells where it was. The
+// others about the same matter go along, or it would be in two places. What the owner chose
+// nobody else changes, and sql.ErrNoRows says so, as it does if there is no such
+// conversation or project.
+func (s *Store) FileInProject(ctx context.Context, id domain.ThreadID, to Filed) (was []WasFiled, err error) {
+	err = s.inOneGo(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id,project_id,project_by FROM threads
+			WHERE (id=?3 OR topic_id<>'' AND topic_id=(SELECT topic_id FROM threads WHERE id=?3)) AND (?2=?4 OR project_by<>?4)
+			AND (?1='' OR EXISTS(SELECT 1 FROM projects WHERE id=?1))`, to.Project, to.By, string(id), ByOwner.By)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var one WasFiled
+			if err := rows.Scan(&one.ID, &one.Project, &one.By); err != nil {
+				return err
+			}
+			was = append(was, one)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(was) == 0 {
+			return sql.ErrNoRows
+		}
+		for _, one := range was {
+			if _, err := tx.ExecContext(ctx, `UPDATE threads SET project_id=?,project_by=? WHERE id=?`, to.Project, to.By, string(one.ID)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return was, err
+}
+
+// FileBack puts each of them where it was, and whoever had put it there. sql.ErrNoRows says
+// that one of the conversations or projects is gone, and nothing has changed.
+func (s *Store) FileBack(ctx context.Context, was []WasFiled) error {
+	return s.inOneGo(ctx, func(tx *sql.Tx) error {
+		for _, one := range was {
+			res, err := tx.ExecContext(ctx, `UPDATE threads SET project_id=?1,project_by=?2 WHERE id=?3 AND (?1='' OR EXISTS(SELECT 1 FROM projects WHERE id=?1))`, one.Project, one.By, string(one.ID))
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n == 0 {
+				return errors.Join(err, sql.ErrNoRows)
+			}
+		}
+		return nil
+	})
 }
 
 // AskForProject reports whether to ask what project a conversation is about, and counts

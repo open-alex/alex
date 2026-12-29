@@ -909,14 +909,26 @@ msgid "《{0}》 · {1} 条"
 msgstr "《{0}》 · {1} 条"
 
 #. placeholder {0}: thread.title
-#: src/components/topics/TopicMenu.tsx
+#: src/components/shell/useFiling.ts
 msgid "《{0}》不归项目了"
 msgstr "《{0}》不归项目了"
 
 #. placeholder {0}: thread.title
-#: src/components/topics/TopicMenu.tsx
-msgid "《{0}》归到「{name}」了"
-msgstr "《{0}》归到「{name}」了"
+#: src/components/shell/useFiling.ts
+msgid "《{0}》不归项目了，同一件事的 {many} 条一起"
+msgstr "《{0}》不归项目了，同一件事的 {many} 条一起"
+
+#. placeholder {0}: thread.title
+#. placeholder {1}: project.name
+#: src/components/shell/useFiling.ts
+msgid "《{0}》归到「{1}」了"
+msgstr "《{0}》归到「{1}」了"
+
+#. placeholder {0}: thread.title
+#. placeholder {1}: project.name
+#: src/components/shell/useFiling.ts
+msgid "《{0}》归到「{1}」了，同一件事的 {many} 条一起"
+msgstr "《{0}》归到「{1}」了，同一件事的 {many} 条一起"
 
 #. placeholder {0}: topic.title
 #: src/components/topics/TopicMenu.tsx
@@ -7670,6 +7682,7 @@ msgstr "搜索知识库"
 msgid "搜索飞书消息"
 msgstr "搜索飞书消息"
 
+#: src/components/shell/useFiling.ts
 #: src/components/topics/TopicMenu.tsx
 #: src/components/topics/useRegroup.ts
 msgid "撤回"
@@ -7679,6 +7692,7 @@ msgstr "撤回"
 msgid "撤回上一次"
 msgstr "撤回上一次"
 
+#: src/components/shell/useFiling.ts
 #: src/components/topics/useRegroup.ts
 msgid "撤回了，和原来一样"
 msgstr "撤回了，和原来一样"
@@ -9725,6 +9739,7 @@ msgstr "没填你的飞书账号，机器人现在谁都不理"
 msgid "没填模型"
 msgstr "没填模型"
 
+#: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
 msgid "没归项目"
 msgstr "没归项目"
@@ -9864,6 +9879,11 @@ msgstr "没有完成。"
 #: src/pages/ProfilePicks.tsx
 msgid "没有对得上的"
 msgstr "没有对得上的"
+
+#. placeholder {0}: e.message
+#: src/components/shell/useFiling.ts
+msgid "没有归成：{0}"
+msgstr "没有归成：{0}"
 
 #: src/components/shell/Tree.tsx
 msgid "没有归档的对话"

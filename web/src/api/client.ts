@@ -778,6 +778,9 @@ export interface ThreadInfo {
   pinned_at?: string;
 }
 
+/** 改归属之前在哪个项目、谁归的。 */
+export interface WasFiled { id: string; project: string; by: string }
+
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
 /** 左栏他摆成什么样，换一个浏览器也一样。没摆过的不在里面。 */
 export interface PageLayout {
@@ -1622,7 +1625,9 @@ export const api = {
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
   /** 只改列在哪个项目下面，空的就是不归项目。 */
-  fileInProject: (id: string, project: string) => reqJSON<{ project: string }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ project }) }),
+  fileInProject: (id: string, project: string) => reqJSON<{ was: WasFiled[] }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ project }) }),
+  /** was 是归的时候给的，每条都回到原来的地方。 */
+  fileBack: (id: string, was: WasFiled[]) => reqJSON<{ was: WasFiled[] }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ back: was }) }),
   /** 归属的编号都可以是话题的，也可以是里面任何一条对话的。 */
   fileThread: (id: string, into: string) => reqJSON<Regrouped>(`/api/v1/threads/${encodeURIComponent(id)}/topic`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ with: into }) }),
   dismissTopic: (id: string, target: string) => reqJSON<{ dismissed: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/topic?advice=${encodeURIComponent(target)}`, { method: "DELETE", headers: webHeaders }),

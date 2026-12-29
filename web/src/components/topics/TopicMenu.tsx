@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { Archive, ArchiveRestore, Bookmark } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useLocation } from "wouter";
-import { api, type Regrouped, type ThreadInfo, type Topic } from "@/api/client";
+import { api, type Project, type Regrouped, type ThreadInfo, type Topic } from "@/api/client";
 import { useThreadList } from "@/components/chat/useThreadPages";
 import { lookFrom } from "@/components/home/left";
 import { Spin } from "@/components/look/Fold";
@@ -11,6 +11,7 @@ import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
 import { toast } from "@/components/shell/Toast";
+import { fileIn } from "@/components/shell/useFiling";
 import { useWorkStatus } from "@/lib/workStatus";
 import { TopicNotes } from "./TopicNotes";
 import { onlyPath, useOnly } from "./only";
@@ -116,28 +117,20 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   );
 }
 
-/** 列在哪个项目下面。改完说一声，旁边就能反悔。 */
-async function fileIn(qc: QueryClient, thread: { id: string; title: string }, to: string, name: string, was?: { id: string; name: string }) {
-  await api.fileInProject(thread.id, to);
-  toast(to ? t`《${thread.title}》归到「${name}」了` : t`《${thread.title}》不归项目了`, {
-    act: { name: t`撤回`, run: () => fileIn(qc, thread, was?.id ?? "", was?.name ?? "", to ? { id: to, name } : undefined).catch((e: Error) => toast(e.message, { bad: true })) },
-  });
-  void qc.invalidateQueries({ queryKey: ["threads"] });
-}
-
+/** 挑一个项目列在下面。左栏里拖过去也是同一件事。 */
 function Filing({ thread, now, ...frame }: Frame & { thread: { id: string; title: string }; now?: ThreadInfo["project"] }) {
   const qc = useQueryClient();
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const file = useMutation({ mutationFn: ({ to, name }: { to: string; name: string }) => fileIn(qc, thread, to, name, now), onSuccess: frame.onClose });
+  const file = useMutation({ mutationFn: (to?: Project) => fileIn(qc, thread, to), onSuccess: frame.onClose });
   const error = file.error ?? projects.error;
   return (
     <Menu {...frame} title={t`归到项目`}>
       <Note>{now?.by === "alex" ? t`Alex 按内容归到了「${now.name}」。只影响列在哪里，不换目录和会话。` : t`只影响列在哪里，不换目录和会话。`}</Note>
-      {projects.data?.map((p) => <Item key={p.id} icon="folder" name={p.name} on={p.id === now?.id} disabled={file.isPending} onPick={() => (p.id === now?.id ? frame.onClose() : file.mutate({ to: p.id, name: p.name }))} />)}
+      {projects.data?.map((p) => <Item key={p.id} icon="folder" name={p.name} on={p.id === now?.id} disabled={file.isPending} onPick={() => (p.id === now?.id ? frame.onClose() : file.mutate(p))} />)}
       {projects.data?.length === 0 && <Note>{t`还没有项目`}</Note>}
       {projects.isPending && <p className="hm-note"><Spin /></p>}
       <Line />
-      <Item icon="x" name={t`不归项目`} on={!now} disabled={file.isPending} onPick={() => (now ? file.mutate({ to: "", name: "" }) : frame.onClose())} />
+      <Item icon="x" name={t`不归项目`} on={!now} disabled={file.isPending} onPick={() => (now ? file.mutate(undefined) : frame.onClose())} />
       {error && <p role="alert" className="hm-note hm-bad">{error.message}</p>}
     </Menu>
   );
