@@ -127,8 +127,12 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const button = (name) => page.getByRole("button", { name, exact: true });
       let lang = "en-GB";
       const ask = async (text) => {
-        await page.goto("/c");
         // The page loads once more when it learns of another language, and what is sent before that is not sent.
+        // That load can also cut off this one. Only then is it asked for again.
+        await page.goto("/c").catch((err) => {
+          if (!String(err).includes("net::ERR_ABORTED")) throw err;
+          return page.goto("/c");
+        });
         await expect(page.locator("html")).toHaveAttribute("lang", lang);
         await page.locator("main textarea:visible").fill(text);
         await page.keyboard.press("Enter");
