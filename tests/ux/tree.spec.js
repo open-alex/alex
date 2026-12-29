@@ -37,11 +37,19 @@ for (const theme of ["light", "dark"])
       expect((await seen(page)).split(" ").sort(), "放久了的项目收着，在做的那件自己展开").toEqual(OPEN.split(" ").sort());
       await expect(tree(page).locator("[data-topic]"), "只有一条的没有这一层").toHaveCount(1);
       await expect(filter(page, "等你")).toHaveText("等你2");
-      await expect(filter(page, "进行中")).toHaveText("进行中1");
+      await expect(filter(page, "进行中"), "只有要本人处理的写数，在做的不写").toHaveText("进行中");
       await expect(node(page, "thr_read")).toContainText("等你");
       await expect(node(page, "thr_photo")).toContainText("没做完");
-      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toBeVisible();
-      await expect(node(page, "thr_list").locator(".hm-newdot")).toBeVisible();
+      await expect(node(page, "thr_read").locator("[data-s=waiting]"), "等他的标在小图标上").toBeVisible();
+      await expect(node(page, "thr_photo").locator("[data-s=failed]"), "停在半路的标在小图标上").toBeVisible();
+      // 左栏只标要本人处理的：在做的、有新结果的不标，读屏的名字里仍然写着。
+      await expect(node(page, "thr_mail3")).toHaveClass(/is-running/);
+      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toHaveCount(0);
+      await expect(node(page, "thr_mail3")).not.toContainText("进行中");
+      await expect(node(page, "thr_list").locator(".hm-newdot")).toHaveCount(0);
+      await expect(node(page, "thr_list").locator(".hm-new")).toHaveCount(0);
+      await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
+      await expect(page.locator("#hm-threads .amark[data-badge=true]"), "整棵树上带标记的只有等你的和停在半路的").toHaveCount(2);
       await capture(page, "tree");
 
       await filter(page, "等你").click();
@@ -78,7 +86,7 @@ test("收起来的项目写着有几件等你，收放换一次打开还记得",
   await node(page, "t:thr_mail").click();
   await expect.poll(() => seen(page), "一件事也能收起来").not.toContain("写三封回信草稿");
   await expect(page, "收放不会打开对话").toHaveURL(/\/$/);
-  await expect(node(page, "t:thr_mail").locator("[data-s=running]"), "里面有在做的，收起来也看得到").toBeVisible();
+  await expect(node(page, "t:thr_mail").locator("[data-s=running]"), "里面有在做的，收起来也不标").toHaveCount(0);
   await capture(page, "fold");
   await page.reload();
   await expect(project(page, "家里")).toBeVisible();

@@ -858,11 +858,6 @@ msgstr "{start} 到第二天 {end}"
 msgid "{stopping}停下以后，这里给出终端命令。"
 msgstr "{stopping}停下以后，这里给出终端命令。"
 
-#: src/components/shell/Nav.tsx
-#: src/components/shell/Phone.tsx
-msgid "{unread} 条对话有没看过的消息"
-msgstr "{unread} 条对话有没看过的消息"
-
 #: src/components/Meet.tsx
 msgid "{until} 前有效，不点就不看"
 msgstr "{until} 前有效，不点就不看"
@@ -8974,6 +8969,7 @@ msgid "查看流程图"
 msgstr "查看流程图"
 
 #: src/components/WaitContext.tsx
+#: src/components/chat/FlowDialog.tsx
 msgid "查看登记的完整动作"
 msgstr "查看登记的完整动作"
 

@@ -11,7 +11,9 @@ const box = (page) => page.locator("main textarea:visible");
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
 const receipt = (page) => page.locator("[data-owner-receipt]").last();
 const news = (page) => page.locator("[data-alex-news]");
-const unread = (page) => page.locator("[data-unread][role=img]:visible"); // the number on the way there, not the mark on the row
+// How many conversations hold something he has not seen. Nothing in the left column writes it any more:
+// only what waits for him is marked there. The tab title and the filter above the list still tell.
+const unread = async (request) => (await (await request.get("/api/v1/status")).json()).unread_threads ?? 0;
 const saved = async (request, name) => (await (await request.get("/api/v1/triggers")).json()).triggers.find((t) => t.name === name);
 
 async function say(page, text) {
@@ -71,9 +73,9 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(drawer.getByRole("combobox", { name: "执行档位" })).toHaveCount(0);
       await button(drawer, "取消").click();
 
-      await expect(unread(page)).toHaveCount(0);
+      await expect.poll(() => unread(request)).toBe(0);
       due(hubHome, "喝水");
-      await expect(unread(page)).toHaveText("1", { timeout: 25_000 });
+      await expect.poll(() => unread(request), { timeout: 25_000 }).toBe(1);
       await expect(page).toHaveTitle("(1) Alex");
       await expect(it).toContainText("已提醒 1 次");
       // What is over makes room for what is still to come.
@@ -86,20 +88,21 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await openTree(page);
       const fresh = talk(page, /有新结果$/);
       await expect(fresh).toHaveCount(1);
-      await expect(fresh.locator(".hm-newdot")).toBeVisible();
+      await expect(fresh.locator(".hm-newdot"), "有新结果的不标，只在筛选里数").toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^未读/ })).toContainText("1");
       await capture(page, "list");
       await page.goto("/automations");
       await it.getByRole("link", { name: "看对话" }).click();
       expect(new URL(page.url()).pathname).toBe(chat);
       await expect(news(page)).toContainText("提醒你：喝水");
       await expect(news(page)).not.toContainText("没在运行");
-      await expect(unread(page)).toHaveCount(0);
+      await expect.poll(() => unread(request)).toBe(0);
       await expect(page).toHaveTitle("Alex");
       await fits(page);
       await capture(page, "reminder");
       await page.reload();
       await expect(news(page)).toHaveCount(1);
-      await expect(unread(page)).toHaveCount(0);
+      await expect.poll(() => unread(request)).toBe(0);
       expect((await saved(request, "喝水")).run_count).toBe(1);
     });
 
@@ -119,7 +122,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(it).toContainText("做完告诉你");
       await button(it, "现在跑一次").click();
       await expect(it).toContainText("已运行 1 次");
-      await expect(unread(page)).toHaveText("1", { timeout: 25_000 });
+      await expect.poll(() => unread(request), { timeout: 25_000 }).toBe(1);
       await it.locator("[data-said] a").click();
       expect(page.url()).toBe(chat);
       await expect(news(page)).toContainText("「看新提交」");
@@ -163,13 +166,13 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
     });
   });
 
-test("到点时 Alex 没开着，打开后补一次并写明本该几点", async ({ page, hubHome }) => {
+test("到点时 Alex 没开着，打开后补一次并写明本该几点", async ({ page, request, hubHome }) => {
   test.setTimeout(45_000);
   await say(page, asks("提醒我开会", "schedule", { what: "remind", seconds: 10800, then: "开会", name: "开会" }));
   await enter(page);
   await expect(receipt(page)).toContainText("定好了");
   due(hubHome, "开会", 40 * 60_000);
   await expect(news(page)).toContainText(/提醒你：开会\s*本该 .*\d\d:\d\d 提醒，那时 Alex 没在运行。/, { timeout: 25_000 });
-  await expect(unread(page)).toHaveCount(0); // it is before his eyes
+  await expect.poll(() => unread(request)).toBe(0); // it is before his eyes
   await capture(page, "late");
 });

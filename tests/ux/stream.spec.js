@@ -1,7 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { talk } from "./sidebar.js";
+import { openNow, talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
 /** 还在写的第一句。机器忙的时候，页面打开时后半句也到了。 */
@@ -384,6 +384,7 @@ test.describe(() => {
         device.report(turn, "session.started", { cli_session_ref: "same-session" });
         await expect(stop).toBeVisible();
         await expect(row).toHaveClass(/is-running/);
+        await openNow(page);
         await expect(panel.locator('[data-bar="doing"]')).toBeVisible();
         return turn;
       };

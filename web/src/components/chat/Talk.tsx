@@ -10,7 +10,7 @@ import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
-import { InlineFlow, branchOf, flowActive } from "@/components/chat/FlowDialog";
+import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
@@ -75,6 +75,8 @@ interface Props {
   onTake: (harness?: string) => void;
   onQuote: (it: Quoted) => void;
   onOpenDiff: (path?: string) => void;
+  /** 分工那几行里要看流程图的那一件。 */
+  onGraph?: (flow: string) => void;
   onError: (e: Error) => void;
   /** 排在最后的：正在交出去的话、在终端里的那张卡。 */
   children: ReactNode;
@@ -85,7 +87,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onGraph, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -302,16 +304,16 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         const task = runFor(taskRuns, m);
         const report = task && !words.length ? taskReport(task, m) : undefined;
         const before = loose.before.get(m.ID);
+        // 最新一问的分工，还在做的、没做完的摊开着；全做完了就收成一行，结论在它上面。
         const diagrams = placements.get(m.ID)?.map(flow =>
           <InlineFlow key={flow.id} flow={flow}
-            open={openFlows[flow.id] ?? (flow.source_id === lastQuestion || flow.source_id === found || flow.reply_id === found || (!lastQuestion && m === final))}
-            onOpen={next => setOpenFlows(old => ({ ...old, [flow.id]: next }))} />);
+            open={openFlows[flow.id] ?? (flow.source_id === found || flow.reply_id === found || ((flow.source_id === lastQuestion || (!lastQuestion && m === final)) && !flowCalm(flow)))}
+            onOpen={next => setOpenFlows(old => ({ ...old, [flow.id]: next }))} onGraph={onGraph && (() => onGraph(flow.id))} />);
         return (
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
-            {m.SenderType === "assistant" && diagrams}
             <div id={"reply-" + m.ID} data-line={m.ID} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
               {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
@@ -321,7 +323,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
                 <pre dir="auto">{m.Content}</pre>
               </details>}
             </div>
-            {m.SenderType === "user" && diagrams}
+            {diagrams}
           </Fragment>
         );
       })}

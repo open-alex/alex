@@ -140,7 +140,7 @@ for (const width of [1440, 390]) {
       const panel = page.locator("[data-work-panel] [data-doing-card]");
       if (width === 1440) {
         await expect(task).toHaveClass(/is-running/);
-        await expect(running).toHaveText("1");
+        await expect(running, "左栏只给要本人处理的写数，在做的不写").toHaveText("");
         await expect(panel).toContainText("逐组核对清单");
       }
       await watch(live);

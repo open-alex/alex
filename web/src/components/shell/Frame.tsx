@@ -22,13 +22,12 @@ import { Tree } from "./Tree";
 import { useTalks } from "./useTalks";
 
 /** 桌面的外壳：左栏、顶上的标签、右上角。页面在它上面，不在它里面，所以旧页面不会沾上这里的样式。 */
-export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
+export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
   left: boolean;
   right: boolean;
   onLeft: () => void;
-  /** 有几件在等他，几条对话有没看过的。左栏里写「等你」几件都是这个数。 */
+  /** 有几件在等他。左栏里写「等你」几件都是这个数；没看过的不另写一个数。 */
   owner: number;
-  unread: number;
   /** 和 Alex 断着：上次读到的在线数不能当成现在的 */
   lost: boolean;
   onSlots: { right: (el: HTMLElement | null) => void; bar: (el: HTMLElement | null) => void };
@@ -67,7 +66,7 @@ export function Frame({ left, right, onLeft, owner, unread, lost, onSlots }: {
         <div className="sb-top">
           <button type="button" className="sb-filter lead hm-find" onClick={() => openPalette()}><Icon name="search" /><span>{t`搜一件事，或者说过的话`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></button>
         </div>
-        <Nav at={pageAt(pathname)} owner={owner} unread={unread} />
+        <Nav at={pageAt(pathname)} owner={owner} />
         <Tree list={list} owner={owner} current={threadAt(pathname)} />
         <Dock />
       </aside>

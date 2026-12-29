@@ -28,11 +28,11 @@ export function LookPortal({ children }: { children: ReactNode }) {
   return layer && createPortal(children, layer);
 }
 
-/** 左右两栏开着还是收着，各记在这个浏览器里。没动过就看窗口够不够宽。 */
-export function useSeat(side: "left" | "side", room: string) {
+/** 左右两栏开着还是收着，各记在这个浏览器里。没动过就看窗口够不够宽；usual 是 false 的页面，没动过就收着。 */
+export function useSeat(side: "left" | "side", room: string, usual = true) {
   const roomy = useMedia(`(min-width: ${room})`), key = "alex-" + side;
   const [chosen, setChosen] = useState(() => localStorage.getItem(key));
-  const open = chosen ? chosen === "on" : roomy;
+  const open = chosen ? chosen === "on" : usual && roomy;
   const turn = useCallback(() => {
     const to = open ? "off" : "on";
     localStorage.setItem(key, to);
@@ -81,10 +81,12 @@ export function Stage({ bar, children }: { bar?: ReactNode; children?: ReactNode
 }
 
 /** 用新样子画的一页。外面那一圈（左栏、标签、顶栏）在外壳里，这里是正文，和要送进右栏的那些。 */
-export function Look({ side, sideName, waiting = 0, open: wanted, onOpened, children, className }: {
+export function Look({ side, sideName, shut, waiting = 0, open: wanted, onOpened, children, className }: {
   /** 桌面的右栏。手机没有右栏，同样的内容由页面自己放进抽屉 */
   side?: ReactNode;
   sideName?: string;
+  /** 他没动过右栏时，这一页让它收着。他自己开过的照旧开着。 */
+  shut?: boolean;
   /** 右栏收着的时候，按钮上写还有几件等他 */
   waiting?: number;
   /** 页面里的按钮要打开右栏时给 true，打开了就告诉它 */
@@ -94,7 +96,7 @@ export function Look({ side, sideName, waiting = 0, open: wanted, onOpened, chil
   className?: string;
 }) {
   const phone = usePhone(), { right, bar, sit } = useContext(Seats);
-  const [seated, turn] = useSeat("side", "1180px");
+  const [seated, turn] = useSeat("side", "1180px", !shut);
   const open = !phone && !!side && seated;
   useEffect(() => {
     if (!wanted || phone) return;

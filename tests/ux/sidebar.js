@@ -82,6 +82,13 @@ export async function openTree(page) {
   await bar(page).getByRole("button", { name: /对话$/ }).click(); // 有没看过的，名字前面带着几条
   await still(page);
 }
+/** 对话页的右栏平时收着；要看「等你和正在做」，按右上角那个键打开，开着就不动它。 */
+export async function openNow(page) {
+  const toggle = page.getByRole("button", { name: "等你和正在做", exact: true });
+  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("aside.rb")).not.toHaveAttribute("inert", "");
+}
 /** 在清单里找。 */
 export async function seek(page, words) {
   const field = page.getByLabel("搜索对话");

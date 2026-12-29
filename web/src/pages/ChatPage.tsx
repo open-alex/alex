@@ -62,6 +62,8 @@ export function ChatPage() {
   const [landed, setLanded] = useState<{ it: Sent; thread: string; at: number }[]>([]);
   const [panel, setPanel] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
+  /** 从分工那几行点开流程图时，要看的是哪一件。 */
+  const [flowPick, setFlowPick] = useState<string>();
   const talk = useRef<TalkHandle>(null);
   const phone = usePhone();
   const newTalk = useNewTalk();
@@ -142,6 +144,7 @@ export function ChatPage() {
     setDiffTabOpen(false);
     setDiffTabDismissed(false);
     setFlowOpen(false);
+    setFlowPick(undefined);
     setErrMsg(null);
   }, [activeId]);
 
@@ -427,7 +430,7 @@ export function ChatPage() {
     <div className="relative flex min-h-0 flex-1">
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{headerTitle}</h1>}
-      <Look side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look shut side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
             data-has-banner={!!replyID || !!branch || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
@@ -512,6 +515,7 @@ export function ChatPage() {
                     onTake={(harness) => choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" })}
                     onQuote={quote}
                     onOpenDiff={handleOpenDiff}
+                    onGraph={(flow) => { setFlowPick(flow); setFlowOpen(true); void detailQ.refetch(); }}
                     onError={setErrMsg}
                   >
                     {isDetached && (
@@ -613,7 +617,7 @@ export function ChatPage() {
             )}
           </section>
           {activeId && !!detailQ.data?.flows?.length && (
-            <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} open={flowOpen} onOpenChange={setFlowOpen} />
+            <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} pick={flowPick} open={flowOpen} onOpenChange={(next) => { setFlowOpen(next); if (!next) setFlowPick(undefined); }} />
           )}
           {/* 挨在右边的一栏，窄的时候盖住整页。 */}
           <WorktreeDrawer

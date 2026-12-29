@@ -203,9 +203,44 @@ export function FlowOrigin({ branch, session, node }: {
   </div>;
 }
 
-/** Show the latest work in place. Older turns keep a compact disclosure
- * until explicitly opened. The rich answer stays in its normal message row. */
-export function InlineFlow({ flow, open, onOpen }: { flow: WorkFlow; open: boolean; onOpen: (open: boolean) => void }) {
+/** Nothing left for the owner to do or wait for: a finished, stopped or replaced job. */
+export const flowCalm = (flow: WorkFlow) => ["done", "stopped", "superseded"].includes(flow.state);
+/** From this many branches on, the picture is wider than the conversation. A list says the same in less room. */
+export const LISTED = 3;
+
+/** One line per branch, each leading to its own conversation. The picture of the same job is one click away. */
+function Branches({ flow, onGraph }: { flow: WorkFlow; onGraph?: () => void }) {
+  const parts = flow.parts ?? [];
+  return <div className="wf-listed" data-flow-list>
+    <ul className="wf-list" aria-label={t`并行分支`}>
+      {parts.map((part, i) => {
+        const target = part.thread_id ? url(part.thread_id, branchAnchor(part)) : undefined;
+        const question = pendingPart(part.state) && part.detail !== part.title ? part.detail : undefined;
+        const line = part.why || part.preview || question || "";
+        const data = {
+          className: "wf-row", "data-flow-part": i + 1, "data-state": part.state, "data-tone": agentStatus(part.state),
+        };
+        const face = <>
+          <span className="wf-mark" aria-hidden="true" />
+          <span className="wf-row-text">
+            <span className="wf-row-title" dir="auto">{part.title || t`分支 ${i + 1}`}</span>
+            {line && <span className="wf-row-line" dir="auto">{line}</span>}
+          </span>
+          <span className="wf-row-state">{statusText(part.state)}</span>
+          {target && <ArrowUpRight size={14} aria-hidden="true" />}
+        </>;
+        return <li key={flow.id + "-" + i}>{target
+          ? <Link {...data} href={target} title={t`查看子会话`}>{face}<span className="sr-only">{t`查看子会话`}</span></Link>
+          : <div {...data}>{face}</div>}</li>;
+      })}
+    </ul>
+    {onGraph && <button type="button" className="wf-graph" onClick={onGraph}><GitBranch size={14} aria-hidden="true" />{t`查看流程图`}</button>}
+  </div>;
+}
+
+/** Show the latest work in place. A job with nothing left to do folds into one line, and so do older turns, until
+ * opened. Three branches or more are listed, the picture is in the detail. The rich answer stays in its normal row. */
+export function InlineFlow({ flow, open, onOpen, onGraph }: { flow: WorkFlow; open: boolean; onOpen: (open: boolean) => void; onGraph?: () => void }) {
   const parts = flow.parts ?? [];
   const count = parts.filter(p => p.state === "done").length;
   return <section className="companion-vrow wf-dialog wf-inline" data-inline-flow={flow.id}
@@ -216,21 +251,24 @@ export function InlineFlow({ flow, open, onOpen }: { flow: WorkFlow; open: boole
       <span className="wf-inline-state">{count}/{parts.length} · {statusText(flow.state)}</span>
       <ChevronDown size={14} aria-hidden />
     </button>
-    {open && <Suspense fallback={<div className="wf-map" aria-busy="true" />}>
+    {open && (parts.length >= LISTED ? <Branches flow={flow} onGraph={onGraph} /> : <Suspense fallback={<div className="wf-map" aria-busy="true" />}>
       <Diagram flow={flow} thread={flow.root} inline />
-    </Suspense>}
+    </Suspense>)}
   </section>;
 }
 
-export function FlowDialog({ thread, flows, open, onOpenChange, anchor }: {
+export function FlowDialog({ thread, flows, open, onOpenChange, anchor, pick }: {
   anchor?: string;
   thread: string;
   flows: WorkFlow[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The job whose picture was asked for from its own line in the conversation. */
+  pick?: string;
 }) {
   const qc = useQueryClient();
-  const [chosen, setChosen] = useState<string>();
+  const [own, setChosen] = useState<string>();
+  const chosen = own ?? pick;
   const anchored = anchor ? flows.find(f => f.root === thread
     ? f.source_id === anchor || f.reply_id === anchor
     : f.parts?.some(p => p.thread_id === thread && (p.source_id === anchor || p.reply_id === anchor))) : undefined;

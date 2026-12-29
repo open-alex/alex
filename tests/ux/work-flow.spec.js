@@ -372,8 +372,15 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await page.reload();
     const inline = page.locator(`main [data-inline-flow="${id}"]`);
     await expect(inline).toBeVisible();
-    await expect(inline.locator("[data-flow-summary]")).toHaveAttribute("href", result);
+    // 全做完了：结论排在前面，分工收成一行，点开才看到图。
+    const fold = inline.locator(".wf-switch");
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(inline.locator("[data-flow-summary]")).toHaveCount(0);
+    await expect(inline.locator("xpath=preceding-sibling::*[1]"), "结论在这一行前面").toContainText(final);
     await expect(page.locator("main").getByText(final, { exact: true })).toHaveCount(1);
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(inline.locator("[data-flow-summary]")).toHaveAttribute("href", result);
     await checkLayout(inline);
     await expect(page.locator("main [data-system-notice]").filter({ hasText: "正在汇总" })).toHaveCount(0);
     await capture(page, "inline-branches");
@@ -528,6 +535,11 @@ for (const width of [1440, 390]) test.describe("定向停止", () => {
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "stopped", { timeout: 20_000 });
     await expect(button(dialog, "停止分工")).toHaveCount(0);
     await page.reload();
+    // 停掉的没有什么可做了，分工收成一行，要看再点开。
+    const inline = page.locator(`main [data-inline-flow="${id}"]`);
+    await expect(inline.locator(".wf-switch")).toHaveAttribute("aria-expanded", "false");
+    await inline.locator(".wf-switch").click();
+    await expect(inline.locator("[data-flow-summary]")).toBeVisible();
     await openFlow(page);
     await expect(dialog.locator("[data-work-flow]")).toHaveAttribute("data-state", "stopped");
     await expect(dialog.locator("[data-flow-summary]")).toHaveAttribute("data-state", "stopped");
@@ -537,7 +549,6 @@ for (const width of [1440, 390]) test.describe("定向停止", () => {
     expect(stopped).toMatchObject({ id, root, source_id: sourceID, state: "stopped" });
     expect(stopped.parts).toHaveLength(2);
     expect(stopped.reply_id).toBeFalsy();
-    const inline = page.locator(`main [data-inline-flow="${id}"]`);
     const targets = stopped.parts.map(p => "/c/" + p.thread_id + "?reply=" + p.source_id);
     for (const scope of [dialog, inline]) {
       await expect(scope.locator("[data-flow-summary]")).not.toHaveAttribute("href", /./);

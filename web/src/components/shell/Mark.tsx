@@ -14,10 +14,10 @@ function Badge({ state }: { state: Exclude<State, "" | "held"> }) {
 }
 
 /** 一条对话的小图标：谁做的，角上是眼下怎么样。icon 是一件事有好几条的时候。 */
-export function Mark({ harness, icon, state = "", unread }: { harness?: string; icon?: IconName; state?: State; unread?: boolean }) {
+export function Mark({ harness, icon, state = "" }: { harness?: string; icon?: IconName; state?: State }) {
   const art = !icon && executorArt(harness), badge = state && state !== "held" ? state : undefined;
   return (
-    <span className="amark" data-badge={!!badge} data-state={badge ?? "idle"} data-unread={unread || undefined}>
+    <span className="amark" data-badge={!!badge} data-state={badge ?? "idle"}>
       <span className="logo ext" data-brand={art ? resolveExecutorBrand(harness) : undefined}>{art ? <img alt="" draggable={false} src={art} /> : <Icon name={icon ?? "term"} className="" />}</span>
       {badge && <span className="ov"><Badge state={badge} /></span>}
     </span>

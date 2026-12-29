@@ -12,7 +12,7 @@ import { useLayout } from "./useLayout";
 import { flipped, moved, slots, useSorting } from "./useSorting";
 
 /** 左栏上面的菜单。能拖着排，能收进「更多」；排成什么样存在 Alex 那里，换一个浏览器也是这样。 */
-export function Nav({ at, owner, unread }: { at: Page; owner: number; unread: number }) {
+export function Nav({ at, owner }: { at: Page; owner: number }) {
   const { layout, save } = useLayout();
   const kept = arranged(layout.menu), opened = !!layout.menu?.open;
   const box = useRef<HTMLElement>(null), row = useRef<HTMLElement>(null);
@@ -77,7 +77,6 @@ export function Nav({ at, owner, unread }: { at: Page; owner: number; unread: nu
         }}>
         <span className="act-ic"><Icon name={icon} className="" /></span><span className="act-t">{name}</span>
         {path === "/progress" && <OwnerCount n={owner} />}
-        {path === "/c" && unread > 0 && <span data-unread role="img" aria-label={t`${unread} 条对话有没看过的消息`} className="hm-count is-soft is-new">{unread}</span>}
       </Link>
     );
   };

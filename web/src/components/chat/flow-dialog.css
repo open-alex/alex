@@ -192,6 +192,33 @@
 .wf-inline .wf-map .ui-agt__result { width: min(340px, 100%); }
 .wf-inline .wf-map .wf-summary { padding: 9px 12px; }
 .wf-inline .wf-map a.wf-face ~ .ui-agt__meta .wf-meta { color: var(--aui-info); }
+/* Three branches or more: one line each. The picture of the same job is in the detail. */
+.wf-listed { margin: 4px 0 0; display: grid; gap: 4px; }
+.wf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; border: 1px solid var(--aui-border); border-radius: 12px; overflow: hidden; background: var(--aui-border); }
+.wf-list li { display: block; background: var(--aui-surface); min-width: 0; }
+.wf-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-width: 0; color: var(--aui-ink); text-decoration: none; }
+a.wf-row:hover { background: var(--wf-tray); }
+a.wf-row:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: -2px; }
+.wf-mark { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--wf-quiet); opacity: .55; }
+.wf-row[data-tone="done"] .wf-mark { background: var(--aui-success); opacity: 1; }
+.wf-row[data-tone="running"] .wf-mark { background: var(--aui-info); opacity: 1; }
+.wf-row[data-tone="failed"] .wf-mark { background: var(--aui-danger); opacity: 1; }
+.wf-row[data-tone="waiting"] .wf-mark { background: var(--aui-warning); opacity: 1; }
+.wf-row-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.wf-row-title { font: 550 13.5px/20px var(--aui-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-row-line { font: 400 12.5px/18px var(--aui-font); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-row-state { flex: none; font: 400 12px/18px var(--aui-font); color: var(--wf-quiet); white-space: nowrap; }
+.wf-row[data-tone="failed"] .wf-row-state { color: var(--aui-danger); }
+.wf-row > svg { flex: none; color: var(--wf-quiet); }
+a.wf-row:hover > svg { color: var(--aui-info); }
+.wf-graph { justify-self: start; display: inline-flex; align-items: center; gap: 5px; border: none; background: none; cursor: pointer; color: var(--ink-2); font: 500 12.5px/18px var(--aui-font); padding: 6px 5px; border-radius: 8px; }
+.wf-graph:hover { color: var(--aui-info); background: var(--wf-tray); }
+.wf-graph:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 2px; }
+@media (max-width: 540px) {
+  .wf-row { padding: 10px; min-height: 48px; }
+  .wf-row-state { max-width: 5.5em; white-space: normal; text-align: right; }
+  .wf-graph { min-height: 40px; }
+}
 .wf-origin {
   flex: none;
   gap: 10px;

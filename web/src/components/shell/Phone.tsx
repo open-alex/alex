@@ -16,7 +16,7 @@ const TALKS = "/c", WORK = "/progress";
 type Open = "" | "talks" | "more" | "set";
 
 /** 手机的外壳：浮在页面上的底栏，和从它上面拉出来的抽屉。放哪几页和左栏的菜单是同一份名单。 */
-export function Phone({ owner, unread }: { /** 有几件在等他，几条对话有没看过的 */ owner: number; unread: number }) {
+export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   const [pathname, navigate] = useLocation();
   const { layout, save } = useLayout();
   const kept = arranged(layout.menu), [order, rest] = cut(kept);
@@ -50,7 +50,7 @@ export function Phone({ owner, unread }: { /** 有几件在等他，几条对话
           <nav className="mob-bnav" aria-label={t`页面`}>
             {bar.map((path) => {
               const { name, icon } = pageOf(path), current = path === here ? "page" : undefined;
-              const face = <Face icon={icon} name={name}>{path === WORK && owner > 0 && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}{path === TALKS && unread > 0 && <span data-unread role="img" aria-label={t`${unread} 条对话有没看过的消息`} className="hm-count is-tab is-new">{unread}</span>}</Face>;
+              const face = <Face icon={icon} name={name}>{path === WORK && owner > 0 && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</Face>;
               return path === TALKS ? <button key={path} ref={from} type="button" className="mob-btab" aria-current={current} aria-haspopup="dialog" aria-expanded={open === "talks"} onClick={() => setOpen("talks")}>{face}</button>
                 : <Link key={path} href={path} className="mob-btab" aria-current={current} draggable={false}>{face}</Link>;
             })}

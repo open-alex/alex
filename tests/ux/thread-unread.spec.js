@@ -18,16 +18,19 @@ for (const home of [false, true]) {
       await page.goto("/projects");
       await openTree(page);
       const row = (surface) => surface.locator('[data-thread="' + id + '"]');
-      const dot = (surface) => row(surface).locator(".hm-newdot");
+      // 左栏只标要本人处理的，有新结果的不画点，名字里仍然写着，上面的「未读」筛选数得到。
+      const fresh = (surface) => surface.locator('[data-thread="' + id + '"][aria-label*="有新结果"]');
       await expect(row(page)).toBeVisible();
-      await expect(dot(page)).toHaveCount(0);
-      await expect(dot(page)).toBeVisible({ timeout: 18_000 });
-      await expect(dot(desk)).toBeVisible();
+      await expect(fresh(page)).toHaveCount(0);
+      await expect(fresh(page)).toBeVisible({ timeout: 18_000 });
+      await expect(fresh(desk)).toBeVisible();
+      await expect(row(page).locator(".hm-newdot, .hm-new")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^未读/ })).toContainText("1");
       await expect(page).toHaveTitle("Alex");
       expect((await (await request.get("/api/v1/status")).json()).unread_threads ?? 0).toBe(0);
       await capture(page, "unread");
       await page.reload();
-      await expect(dot(page)).toBeVisible();
+      await expect(fresh(page)).toBeVisible();
       if (home) {
         await page.goto("/");
         await expect(page.locator("[data-answer]").filter({ hasText: "ack: " + text })).toBeVisible();
@@ -37,11 +40,11 @@ for (const home of [false, true]) {
         await expect(page).toHaveURL(new RegExp(path));
         await expect(page.getByText("ack: " + text)).toBeVisible();
       }
-      await expect(dot(desk)).toHaveCount(0);
-      await expect(dot(page)).toHaveCount(0);
+      await expect(fresh(desk)).toHaveCount(0);
+      await expect(fresh(page)).toHaveCount(0);
       await desk.reload();
       await expect(row(desk)).toBeVisible();
-      await expect(dot(desk)).toHaveCount(0);
+      await expect(fresh(desk)).toHaveCount(0);
       await capture(page, "seen");
     } finally {
       await desk.close();
@@ -73,6 +76,6 @@ test("隐藏的会话页不算看过，回到前台才确认且只回写一次",
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect.poll(mark).toBe("");
-  await expect(page.locator('[data-thread="' + id + '"] .hm-newdot')).toHaveCount(0);
+  await expect(page.locator('[data-thread="' + id + '"][aria-label*="有新结果"]')).toHaveCount(0);
   expect(seen).toHaveLength(1);
 });

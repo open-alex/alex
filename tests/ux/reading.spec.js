@@ -1,5 +1,6 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { laptop } from "./device.js";
+import { openNow } from "./sidebar.js";
 
 test.use({ entry: "domain", here: false });
 const brief = "已找到漏项，先比对两份明细。";
@@ -101,6 +102,8 @@ for (const width of [390, 1440]) {
       const activity = page.locator("[data-work-panel] [data-doing-card]");
       const current = page.locator('[role=treeitem][data-thread][aria-current=true]');
       if (width === 1440) {
+        await expect(page.getByRole("button", { name: "等你和正在做", exact: true }), "对话页的右栏平时收着").toHaveAttribute("aria-pressed", "false");
+        await openNow(page);
         await expect(activity.locator('[data-bar="doing"]')).toBeVisible();
         await expect(current).toHaveClass(/is-running/);
       }

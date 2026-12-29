@@ -125,14 +125,14 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <Seats value={seats}>
     <div data-lost={lost || undefined} style={seated} className="relative flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
-      {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} unread={unread} lost={lost} onSlots={onSlots} />}
+      {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} />}
       {/* 页面不在外壳那层样式里面，照外壳留出来的那一块摆着。手机上它就是整个窗口。 */}
       <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")}>
         <RemoteAccess toolbar={slots.bar} trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
         {children}
       </main>
 
-      {phone && <Phone owner={ownerCount} unread={unread} />}
+      {phone && <Phone owner={ownerCount} />}
 
       <CommandPalette
         open={paletteOpen}

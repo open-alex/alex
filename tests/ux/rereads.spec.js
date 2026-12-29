@@ -91,7 +91,7 @@ test.describe("域名入口", () => {
       await expect(page.locator(`[data-doing-thread="${id}"]`)).toContainText("正在核对第二份。");
       const row = page.locator(`#hm-threads [data-thread="${id}"]`);
       await expect(row).toHaveClass(/is-running/);
-      await expect(page.locator('.sb-seg [data-v="run"] .num')).toHaveText("1");
+      await expect(page.locator('.sb-seg [data-v="run"] .num'), "在做的不写数").toHaveText("");
       await page.unroute("**/api/v1/progress");
       next.ends("第二份也已完成。");
       await expect(page.locator("[data-answer]").filter({ hasText: "第二份也已完成。" })).toHaveCount(1);

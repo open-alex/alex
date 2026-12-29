@@ -15,7 +15,7 @@ import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
-import { active, grouped, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { active, grouped, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
@@ -292,7 +292,7 @@ function Filters({ filter, count, onPick }: { filter?: Filter; count: (f: Filter
     <div ref={box} className="seg lite sb-seg" role="group" aria-label={t`按状态筛选`} data-thumb-ready={!!at} data-animated={moves}>
       <span className="sb-seg-thumb" aria-hidden="true" data-ready={!!at} style={at} />
       {FILTERS.map(([f, name]) => (
-        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num">{(f === "wait" || f === "run") && count(f) ? count(f) : ""}</span></button>
+        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num">{f === "wait" && count(f) ? count(f) : ""}</span></button>
       ))}
     </div>
   );
@@ -388,7 +388,7 @@ function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn
       {list.map((twig, i) => {
         const last = i === list.length - 1 && !hidden, path = pathOf(i, at);
         if (!twig.topic) return <Leaf key={twig.key} depth={2} last={last} path={path} {...row(twig.talks[0])} />;
-        const open = isOpen(twig), { topic } = twig, n = whole ? topic.n : twig.talks.length, state = together(twig.talks), unread = twig.talks.some((x) => x.unread), latest = Math.max(...twig.talks.map((x) => x.at));
+        const open = isOpen(twig), { topic } = twig, n = whole ? topic.n : twig.talks.length, state = together(twig.talks), flag = owedTogether(twig.talks), unread = twig.talks.some((x) => x.unread), latest = Math.max(...twig.talks.map((x) => x.at));
         const inner = twig.talks.findIndex((x) => x.id === current), about = (e: MouseEvent<HTMLElement>) => onAsk({ topic }, e);
         return (
           <div key={twig.key} className="sb-agent-node" data-depth="2">
@@ -396,10 +396,9 @@ function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn
               <Elbow g={2} last={last} path={path} />
               {open && guide("stem", 3, inner >= 0)}
               <span className="row-pill">
-                <span className="idtw" aria-hidden="true"><Mark icon="suites" state={open ? "" : state} unread={!open && unread} /></span>
-                <span className="lbl"><span className={"t" + (unread && !open ? " hm-new" : "")}>{topic.title}</span><span className="s">{t`${n} 条`}</span></span>
-                {unread && !open && <span className="hm-newdot" />}
-                <When>{(!open && word(state)) || when(latest)}</When>
+                <span className="idtw" aria-hidden="true"><Mark icon="suites" state={open ? "" : flag} /></span>
+                <span className="lbl"><span className="t">{topic.title}</span><span className="s">{t`${n} 条`}</span></span>
+                <When>{(!open && word(flag)) || when(latest)}</When>
                 <Ask name={topic.title} open={twig.key === asking} onClick={about} />
                 <Chevron open={open} name={topic.title} />
               </span>
@@ -422,23 +421,22 @@ function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn
   );
 }
 
-/** 在跑的已经在转了，不用再写；没有动静的写时间。 */
-const word = (mark: Talk["mark"], held?: string) => (mark === "wait" ? STATES.wait : mark === "failed" ? STATES.failed : mark === "held" ? held ?? "" : "");
+/** 只有要本人处理的写字；别的写时间。 */
+const word = (mark: Talk["mark"]) => (mark === "wait" ? STATES.wait : mark === "failed" ? STATES.failed : "");
 const label = (name: string, mark: Talk["mark"], unread: boolean, more = "") => [name, more, mark === "running" ? STATES.run : word(mark), unread && STATES.fresh].filter(Boolean).join(t`，`);
 
 /** 一条对话。整行是一个链接，中键能另开一页。 */
 function Leaf({ talk, depth, last, path, beside, current, where, color, asking, onAsk }: { talk: Talk; depth: 2 | 3; last: boolean; path: Path; beside?: boolean; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void }) {
-  const { id, title, mark, unread } = talk;
+  const { id, title, mark, unread } = talk, flag = owed(talk);
   return (
     <div className="sb-agent-node" data-depth={depth}>
       <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} data-thread={id} aria-level={depth} aria-current={current || undefined} aria-label={label(title, mark, unread, talk.held)} title={`${title}\n${[talk.note, talk.device].filter(Boolean).join(" · ")}`} onContextMenu={onAsk}>
         {beside !== undefined && guide("", 2, beside)}
         <Elbow g={depth} last={last} path={path} />
         <span className="row-pill">
-          <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={mark} unread={unread} /></span>
-          <span className="lbl"><span className={"t" + (unread ? " hm-new" : "")}>{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
-          {unread && <span className="hm-newdot" />}
-          <When>{(talk.waits > 1 ? t`等你 ${talk.waits}` : word(mark, talk.held)) || when(talk.at)}</When>
+          <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={flag} /></span>
+          <span className="lbl"><span className="t">{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
+          <When>{(talk.waits > 1 ? t`等你 ${talk.waits}` : word(flag)) || when(talk.at)}</When>
           <Ask name={title} open={asking} onClick={onAsk} />
           {depth === 2 && <span className="hm-nochev" />}
           <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />

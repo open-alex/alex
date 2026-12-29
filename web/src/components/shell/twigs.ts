@@ -127,6 +127,14 @@ export function twigs(talks: Talk[]): Twig[] {
 
 /** 一枝里最要紧的那个样子。 */
 export const together = (talks: Talk[]): Mark => (["wait", "failed", "running", "held"] as const).find((m) => talks.some((x) => x.mark === m)) ?? "";
+
+/**
+ * 左栏只标要本人处理的：等他决定的，停在半路的。在跑的、排队的、有新结果的不标，想找它们用上面的筛选。
+ * 这和「等你」筛选、右栏、事项里的那个数是同一件事；读屏的标签里仍写着各自的状态。
+ */
+export const owed = ({ mark, waits }: Talk): Mark => (mark === "failed" ? "failed" : mark === "wait" || waits > 0 ? "wait" : "");
+/** 一枝里要本人处理的那个样子，等他的比停在半路的要紧。 */
+export const owedTogether = (talks: Talk[]): Mark => (["wait", "failed"] as const).find((m) => talks.some((x) => owed(x) === m)) ?? "";
 export const active = (talk: Talk) => !!talk.mark || talk.unread;
 
 /** 今天的写几点，昨天写昨天，再早写几月几日。 */
