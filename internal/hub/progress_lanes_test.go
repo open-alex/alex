@@ -530,7 +530,7 @@ func TestWorkShowsItsStartAndLastWords(t *testing.T) {
 		{"says", "先看**慢日志**。\n\n- 再读 [计划](docs/plan.md)：", "再读 计划"},
 		{"command", "/bin/zsh -lc 'go vet ./... && ls'", "再读 计划"},
 		{"thinking", "", "再读 计划"},
-		{"says", "对照 `/Users/lee/work/app/slow.log` 里的三条\n\n```sh\nmake check\n```\n| 表 | 行 |", "对照 slow.log 里的三条"},
+		{"says", "对照 `/Users/x/work/app/slow.log` 里的三条\n\n```sh\nmake check\n```\n| 表 | 行 |", "对照 slow.log 里的三条"},
 		{"file", "internal/hub/progress.go", "对照 slow.log 里的三条"},
 	} {
 		if tc.kind == "says" {
