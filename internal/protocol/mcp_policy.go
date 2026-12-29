@@ -271,13 +271,13 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierWrite,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "Send a message or follow-up turn to another active session via the Hub.",
+			Description:        "Tell another conversation of the owner's something. It goes into the turn at work there, or begins one.",
 			InputSchema: map[string]any{
 				"type":     "object",
-				"required": []string{"session_id", "message"},
+				"required": []string{"thread_id", "message"},
 				"properties": map[string]any{
-					"session_id": map[string]any{"type": "string"},
-					"message":    map[string]any{"type": "string"},
+					"thread_id": map[string]any{"type": "string", "description": "From alex_thread_list or alex_thread_search."},
+					"message":   map[string]any{"type": "string"},
 				},
 			},
 		},
@@ -303,7 +303,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierRead,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "What was going on in Alex over some time, in every conversation: what the owner asked for, how it ended, why it stopped. Read it before answering 今天做了什么, 这两天都干了啥, 上周那几件怎么样了. thread_id: how one of them went, with the files it changed. Tokens, quota and cost are not in it: the owner finds them on the page 可观测 (/telemetry).",
+			Description:        "What was going on in Alex over some time, in every conversation: what the owner asked for, how it ended, why it stopped. Read it before answering 今天做了什么, 这两天都干了啥, 上周那几件怎么样了. thread_id: how one of them went, with the files it changed. running: what one is doing right now and the files it changed this turn. Tokens, quota and cost are not in it: the owner finds them on the page 可观测 (/telemetry).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -319,7 +319,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			Tier:               TierRead,
 			DefaultAction:      ActionAllow,
 			RequiresScopeCheck: false,
-			Description:        "Search historical messages across threads via FTS5.",
+			Description:        "Search historical messages across threads via FTS5. running: what that conversation is doing right now.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"query"},

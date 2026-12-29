@@ -1602,6 +1602,7 @@
   "没有在时限内回答": "No answer in time",
   "没有在线的设备能用它": "No device online can use it",
   "没有带「%s」标签的设备。到设备页给设备加上这个标签，或者换个条件再发一次": "No device has the label “%s”. Add it to one on the Devices page, or ask for something else and send it again",
+  "没有带过去：没有这条对话，或者那里不只本人能看到。thread_id 用 %s 查": "Not passed on: there is no such conversation, or others can read it too. Look up its thread_id with %s",
   "没有开始：%s。": "Did not begin: %s.",
   "没有得到批准，没有执行。": "It was not approved, so it was not run.",
   "没有得到有效的下一步或可验收的工作证据，请核对原对话": "There was no valid next step and no evidence that could be accepted. Check the original chat",

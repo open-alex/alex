@@ -133,6 +133,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		addWaitOrigin(ctx, h, &p, wait)
 	}
 	p.UserPrompt += revisedInLine(ctx, h, p)
+	p.LedgerBlock = tellBeside(ctx, h, node, p)
 	p.CommandID = wire
 	if err := h.nodes.sendDispatch(ctx, node, original, p); err != nil {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), original, p.SessionID, "needs_review")

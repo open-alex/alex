@@ -319,6 +319,34 @@ func TestDeviceSaysWhetherADirectoryIsThere(t *testing.T) {
 	}
 }
 
+// Two worktrees are one repository, which the root of each does not tell.
+func TestDeviceSaysWhichWorktreesBelongTogether(t *testing.T) {
+	repo, other := filepath.Join(t.TempDir(), "repo"), filepath.Join(t.TempDir(), "other")
+	for _, args := range [][]string{{"init", "-q", repo}, {"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if err := CreateWorktree(t.Context(), repo, other); err != nil {
+		t.Fatal(err)
+	}
+	look := func(dir string) protocol.WorkdirInfo {
+		t.Helper()
+		got, err := lookAtDir(t.Context())(protocol.WorkdirInfo{Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.(protocol.WorkdirInfo)
+	}
+	a, b := look(repo), look(other)
+	if a.Repository == "" || a.Repository != b.Repository || a.GitRoot == b.GitRoot {
+		t.Fatalf("%+v %+v", a, b)
+	}
+	if none := look(t.TempDir()); none.Repository != "" {
+		t.Fatalf("%+v", none)
+	}
+}
+
 // git status rewrites the index when files were only touched, and holds its lock
 // for that. A commit made in the same moment then fails.
 func TestLookingAtARepositoryDoesNotLockIt(t *testing.T) {

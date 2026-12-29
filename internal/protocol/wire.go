@@ -157,6 +157,8 @@ type WorkdirInfo struct {
 	Dir     string `json:"dir"`
 	GitRoot string `json:"git_root,omitempty"`
 	Exists  *bool  `json:"exists,omitempty"` // left out by a device that does not look
+	// Repository is the git directory that all worktrees of a repository share.
+	Repository string `json:"repository,omitempty"`
 }
 
 // Missing tells whether the device looked for the directory and it is not there.

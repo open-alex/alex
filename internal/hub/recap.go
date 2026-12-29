@@ -152,6 +152,9 @@ func threadList(ctx context.Context, h *Hub, asking domain.Thread, args listArgs
 				continue
 			}
 			row := map[string]any{"title": plainLabel(it.Title, 60), "detail": plainLabel(it.Detail, 80), "since": dayAndTime(it.Since)}
+			if it.Thread != "" {
+				row["thread_id"] = it.Thread
+			}
 			if at := link(it.Thread, it.Mission); at != "" {
 				row["link"] = at
 			}
