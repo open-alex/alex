@@ -314,6 +314,27 @@ for (const width of [1440, 390])
       await expect(cards(page, "owner")).toContainText("没做完");
       await expect(button(cards(page, "owner"), "先放着")).toBeVisible();
     });
+
+    test(width + "px 事项页上没做完的，和总台一样能接着做：在它那条对话里说一声继续；没送到就写在这儿，按钮还给他", async ({ page, request }) => {
+      const thread = await send(request, "同步账单 [FAKE:503]");
+      const said = async () => (await (await request.get("/api/v1/threads/" + thread)).json()).messages.filter((m) => m.SenderType === "user").map((m) => m.Content);
+      await page.goto("/progress");
+      const card = cards(page, "owner").filter({ hasText: "同步账单" }), go = button(card, "接着做");
+      await expect(go).toBeVisible();
+      await fits(page);
+      await capture(page, "go-on");
+      await page.route("**/api/v1/chat/send", (r) => r.fulfill({ status: 503, contentType: "text/plain", body: "设备都不在线" }), { times: 1 });
+      await go.click();
+      await expect(page.locator("[data-progress-group=owner]").getByRole("alert")).toContainText("没送到：设备都不在线");
+      await expect(go).toBeEnabled();
+      expect(await said()).toHaveLength(1);
+      await go.click();
+      await expect.poll(said).toEqual([expect.stringContaining("同步账单"), "继续"]);
+      await expect(page).toHaveURL("/progress");
+      await expect(cards(page, "owner")).toHaveCount(0, { timeout: 15_000 });
+      await page.goto("/");
+      await expect(page.locator("main textarea:visible"), "没送到的那声继续不留在总台的框里").toHaveValue("");
+    });
   });
 
 test.describe("域名入口", () => {

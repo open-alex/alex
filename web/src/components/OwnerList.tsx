@@ -21,7 +21,7 @@ import { WaitContext } from "@/components/WaitContext";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, clockTime, elapsed, liveWord, stateLine, waitTime, workCode, type WorkLane } from "@/lib/workStatus";
+import { brokeOff, clockTime, elapsed, goesOn, liveWord, stateLine, waitTime, workCode, type WorkLane } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -93,7 +93,7 @@ export function useToApprove(owner: OwnerRows) {
 }
 
 /** 进度页和对话页共用，首页的在 home/Side。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
-export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string }) {
+export function OwnerList({ owner, data, now, className, onGoOn }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
   const { info, unread, nodeName } = useToApprove(owner);
 
   return (
@@ -124,6 +124,7 @@ export function OwnerList({ owner, data, now, className }: { owner: OwnerRows; d
             lane="owner"
             canAnswer={data.can_answer}
             ask={owner.ask}
+            onGoOn={goesOn(item) ? onGoOn : undefined}
           />
         );
       }}
@@ -388,7 +389,7 @@ async function putBack(session: string) {
 
 /** 没做完、等你确认、做到一半断了、改动还在副本里的，能按哪几样。 */
 export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { canAnswer, ask, onGoOn }: {
-  canAnswer: boolean; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void;
+  canAnswer: boolean; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void | Promise<void>;
 }): OwnerAct[] {
   const allow = answers(item, canAnswer), confirm = item.phase === "confirm";
   if (!canAnswer) return [];
@@ -407,7 +408,7 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
     allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
-    onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { onGoOn(item); return ""; }) },
+    onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { await onGoOn(item); return ""; }) },
     copied && { label: t`放回去`, said: t`已交代放回`, primary: true, run: () => own.run(own.row, t`已交代放回`, () => putBack(item.copy!)) },
     (brokeOff(item) || copied) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
   ];
@@ -442,7 +443,7 @@ export function ProgressCard({
   ask: OwnerRows["ask"];
   onReceipt?: OwnerRows["setReceipt"];
   /** 断掉的，在那条对话里说一声「继续」。 */
-  onGoOn?: (item: ProgressItem) => void;
+  onGoOn?: (item: ProgressItem) => void | Promise<void>;
   /** 只有“等你”和断掉的才有。 */
   own?: RowProps<ProgressItem>;
   /** 同名的另外几条，收在详情里。 */

@@ -536,7 +536,7 @@ details[open] > .cap-grid .cap-name svg {
 .settings-caption:first-child {
   padding-top: 10px;
 }
-.settings-view .page-head select {
+.page-head select {
   background-color: var(--fill);
   font-weight: 550;
 }

@@ -520,13 +520,13 @@ export function ProjectsPage() {
                   </div>} />
                   <CardContent>
                     {some("missions", filtered).map((m) => {
-                      const { title, label } = missionDisplay(m, progress), item = items.get(m.ID);
+                      const { title, label, state } = missionDisplay(m, progress), item = items.get(m.ID);
                       return (
                         <Link href={"/missions/" + m.ID} key={m.ID} className="ws-row">
                           <div className="ws-row-main"><strong title={title}>{title}</strong>{item?.outcome && <p>{item.outcome}</p>}</div>
                           <div className="ws-row-meta">
                             {item && <Live item={item} />}
-                            <span className="ws-state" data-status={label}>{label}</span>
+                            <span className="ws-state" data-status={state}>{label}</span>
                             <time title={waitTime(m.UpdatedAt)}>{clockTime(m.UpdatedAt)}</time>
                           </div>
                         </Link>

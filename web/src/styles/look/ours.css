@@ -6,6 +6,9 @@
   .look > .app { position: absolute; inset: 0; }
   main > .look > .app:not([data-tier=mobile]) { --chrome-header-h: 0px !important; }
 
+  /* What he said lies on a neutral ground in every skin, the Alex one too, where the prototype has a pale blue. */
+  .look[data-theme=neutral][data-appearance] { --companion-user-theme-bg: var(--skin-panel); --companion-user-theme-ink: var(--skin-fg); --companion-user-theme-border: var(--skin-edge); }
+
   /* The menu is made of links: they can be opened in another tab. So is a conversation in the tree, over the whole row but under its buttons. */
   .look a.act { text-decoration: none; }
   .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
@@ -381,12 +384,12 @@
   .look .hm-bar > * { flex: none; }
   .look .hm-bar > .hm-sp { flex: 1 1 0; }
   .look .hm-bar > :is(.hm-on, .hm-mission, .hm-toks) { flex: 0 1 auto; min-width: 0; }
-  .look .hm-bar > .hm-toks { flex-shrink: 4; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
   .look a.hm-mission { max-width: 200px; }
-  /* What the conversation is called comes first and takes the room that is left. The device and its matter give way before it loses a letter. */
-  .look .hm-bar > .hm-name { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
-  .look .hm-bar > :is(.hm-on, .hm-mission) { flex-shrink: 1000; min-width: 52px; }
+  /* What the conversation is called comes first and takes the room that is left. When that is not enough it is the one to give way: all of it is there to point at, and two letters of a device say nothing. The others only do so when the name is down to a few letters. */
+  .look .hm-bar > .hm-name { flex: 0 1000 auto; min-width: 5em; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
+  .look .hm-bar > .hm-on { min-width: 84px; max-width: max(132px, 22%); }
+  .look .hm-bar > .hm-mission { min-width: 84px; }
   /* A phone cannot point at a name to read all of it: it gets the width between the buttons, and a second line. */
   .look .mob-top.hm-mtop .mob-conv-nav + .mob-title-btn { width: auto; }
   .look .mob-top.hm-mtop .mob-title-copy > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }

@@ -236,30 +236,30 @@ export function KnowledgePage() {
   const editing = edit === "add" || edit === "correct";
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex-1 overflow-auto">
-        <div className="workspace wiki-view">
-          <PageHead path="/knowledge">
-            {query.data && (
-              <>
-                {!!row && (
-                  <span className="md:hidden">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setDirectory(!directory)}
-                    >
-                      {directory ? t`返回正文` : t({ message: "目录", context: "文章" })}
-                    </Button>
-                  </span>
-                )}
+      <PageHead path="/knowledge">
+        {query.data && (
+          <>
+            {!!row && (
+              <span className="md:hidden">
                 <Button
                   size="sm"
-                  icon={<Plus size={15} />}
-                  onClick={() => start("add")}
-                >{t`新建页面`}</Button>
-              </>
+                  variant="secondary"
+                  onClick={() => setDirectory(!directory)}
+                >
+                  {directory ? t`返回正文` : t({ message: "目录", context: "文章" })}
+                </Button>
+              </span>
             )}
-          </PageHead>
+            <Button
+              size="sm"
+              icon={<Plus size={15} />}
+              onClick={() => start("add")}
+            >{t`新建页面`}</Button>
+          </>
+        )}
+      </PageHead>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="workspace wiki-view">
           {query.data && (
             <KnowledgePatrol
               onRewrite={(d) => start("correct", d)}
@@ -413,7 +413,7 @@ export function KnowledgePage() {
                     <span
                       className="ws-state"
                       data-status={
-                        row.status === "active" ? t`已完成` : t`待核对`
+                        row.status === "active" ? "completed" : "needs_review"
                       }
                     >
                       {row.expires

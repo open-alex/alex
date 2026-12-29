@@ -239,6 +239,15 @@ export function drop(number: string) {
   if (id) writeSent(id, readSent(id).filter((s) => s.number !== number));
 }
 
+/** 没送到，而原因写在按下的那个地方，还能在那里再按：这一句就不留着，也不占着框。回来的是原因，送到了就没有。 */
+export function giveUp(number: string) {
+  const { id, it } = find(number) ?? {};
+  if (!id || !it) return;
+  drop(number);
+  if (it.at === "box" && readDraft(id) === it.text) writeDraft(id, "");
+  return it.why;
+}
+
 /** 本人要它回输入框，框里已经写着的接在它下面。没送到、原样回去的还是同一句。 */
 export function takeBack({ number }: Sent) {
   const { id, it } = find(number) ?? {};

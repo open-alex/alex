@@ -9,20 +9,11 @@ import { Button } from "@/components/affect/button-clean";
 import { useMissionPages } from "@/lib/useMissionPages";
 import "./workspace.css";
 
-export function WorkHeader({
-  view,
-  children,
-  listUrl = "/missions",
-}: {
-  view: "overview" | "list" | "detail";
-  children?: ReactNode;
-  listUrl?: string;
-}) {
-  const [create, setCreate] = useState(false);
+type View = "overview" | "list" | "detail";
+/** 桌面和标题在同一行，手机上在页面最上面占满宽，好按。 */
+function Views({ view, listUrl }: { view: View; listUrl: string }) {
   const { total } = useMissionPages();
-  const phone = usePhone();
-  // 桌面和标题在同一行，手机上另起一行，占满宽好按。
-  const views = (
+  return (
     <nav aria-label={t`事项视图`} className="ws-views">
       <Link
         href="/progress"
@@ -37,9 +28,23 @@ export function WorkHeader({
       </Link>
     </nav>
   );
+}
+export const PhoneViews = ({ view, listUrl = "/missions" }: { view: View; listUrl?: string }) => usePhone() && <Views view={view} listUrl={listUrl} />;
+
+export function WorkHeader({
+  view,
+  children,
+  listUrl = "/missions",
+}: {
+  view: View;
+  children?: ReactNode;
+  listUrl?: string;
+}) {
+  const [create, setCreate] = useState(false);
+  const phone = usePhone();
   return (
     <>
-      <PageHead path="/progress" note={!phone && views}>
+      <PageHead path="/progress" note={!phone && <Views view={view} listUrl={listUrl} />}>
         {children}
         <Button
           variant="secondary"
@@ -48,7 +53,6 @@ export function WorkHeader({
           onClick={() => setCreate(true)}
         >{t`新建事项`}</Button>
       </PageHead>
-      {phone && views}
       {create && <NewMission onClose={() => setCreate(false)} />}
     </>
   );

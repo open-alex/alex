@@ -561,7 +561,7 @@ for (const width of [1440, 390])
             while (!lane.previousElementSibling?.offsetHeight) lane = lane.parentElement;
             near = lane.previousElementSibling;
           }
-          near.style.paddingBottom = "60px";
+          near.style.minHeight = near.offsetHeight + 60 + "px"; // 页头是定高的，加内边距推不动
           setTimeout(() => done([...el.querySelectorAll("[data-choices] button")].map((b) => b.getAttribute("aria-disabled"))), 150);
         }), width === 390);
         expect(off).toEqual(["true", "true"]);

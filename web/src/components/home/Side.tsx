@@ -16,13 +16,13 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, forOwner, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
 
 const SHORT = 5;
 const TOLD_MS = 8000;
 
 /** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
-export function useWork(onGoOn: (thread: string) => void, scope?: string, topic?: TaskTopic | null) {
+export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?: string, topic?: TaskTopic | null) {
   const [selected, select] = useState<{ scope?: string; view: TaskView | null }>();
   // The timeline passes null when showing every topic. Keep its open list
   // through navigation, but never carry a selected task into another scope.
@@ -81,8 +81,6 @@ export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) 
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
   </div>;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
-  // 事项里没做完的，用「直接干预」接着说。
-  const goesOn = (it: ProgressItem) => brokeOff(it) && !!it.thread_id && !it.mission_id;
   return (
     <div className="hm-side" data-work-panel data-now>
       <button type="button" className="ax-task-switch" onClick={() => work.pick("list")}>
@@ -189,7 +187,7 @@ function ChoiceRow({ own, now, choice: c }: { own: RowProps<ProgressItem>; now: 
 }
 
 /** 没做完、等你确认、等得太久的。 */
-export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria }: { compactCriteria?: boolean; onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void }) {
+export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria }: { compactCriteria?: boolean; onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
   const { item } = own.row;
   const wait = data.conditions?.find((w) => w.id === item.wait_id);
   const stuck = wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;

@@ -79,10 +79,11 @@ const size = {
     ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "16px" }, "[data-owner-card] .companion-orow-title": { "font-size": "13.5px" } },
   390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
+// 气泡的底是中性的，不是原型的浅蓝。
 const colour = {
-  light: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.913725 0.929412 0.960784)", color: "rgb(27, 32, 43)" }, ".companion-msg-body p": { color: "rgb(24, 25, 29)" }, ".hm-go": { color: "rgb(94, 98, 108)" },
+  light: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.94902 0.94902 0.952941)", color: "rgb(24, 25, 29)" }, ".companion-msg-body p": { color: "rgb(24, 25, 29)" }, ".hm-go": { color: "rgb(94, 98, 108)" },
     ".approval-card": { "background-color": "color(srgb 1 1 1 / 0.7056)", "border-top-color": "oklab(0.80099 0.0180499 0.0243245)" }, ".companion-failure-card": { "border-top-color": "oklab(0.788619 0.0492024 0.0154341)" } },
-  dark: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.145098 0.168627 0.211765)", color: "rgb(239, 242, 248)" }, ".companion-msg-body p": { color: "rgb(237, 239, 244)" }, ".hm-go": { color: "rgb(159, 165, 178)" },
+  dark: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.145098 0.14902 0.168627)", color: "rgb(237, 239, 244)" }, ".companion-msg-body p": { color: "rgb(237, 239, 244)" }, ".hm-go": { color: "rgb(159, 165, 178)" },
     ".approval-card": { "background-color": "color(srgb 0.12549 0.133333 0.160784 / 0.7696)", "border-top-color": "oklab(0.469727 0.0116329 0.0250484)" }, ".companion-failure-card": { "border-top-color": "oklab(0.448806 0.0407883 0.00214981)" } },
 };
 

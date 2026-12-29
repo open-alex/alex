@@ -35,6 +35,7 @@ import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence,
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
+import { useGoOn } from "@/lib/useGoOn";
 import { useWorkStatus } from "@/lib/workStatus";
 
 const CITABLE = 6;
@@ -391,14 +392,7 @@ export function ChatPage() {
   const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.length) send(t`继续`); } });
 
   /** 右栏是同一份「现在」。别的事说「继续」，就在它那条里说，人不离开这儿。 */
-  const goOnIn = useCallback((thread_id: string) => {
-    void handOver("home", { ...sentence(t`继续`), picked: {} }, {
-      arrived: () => ["thread", "threads", "timeline", "progress", "status"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),
-      away: noOnlineNodes ? () => noDevice(qc) : undefined,
-      post: async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }),
-    });
-  }, [qc, noOnlineNodes]);
-  const work = useWork(goOnIn, activeId);
+  const work = useWork(useGoOn(), activeId);
   const openTask = missionID && !paneOpen ? () => {
     work.pick({ id: missionID, thread: activeId });
     setPanel(true);

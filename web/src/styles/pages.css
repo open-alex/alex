@@ -55,13 +55,6 @@
   height: 12px;
   color: var(--ink-3);
 }
-/* On a page set in a column the head is the first line of the column. */
-.workspace > .page-head {
-  padding: 0;
-  margin-bottom: 14px;
-  border: 0;
-}
-
 .page-body {
   flex: 1;
   min-height: 0;
