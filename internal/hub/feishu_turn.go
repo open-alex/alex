@@ -234,7 +234,7 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, 
 		// missed its last event. Use the same interruption notice as the page.
 		return cmp.Or(message, say.T(feishuResultUnknown)), FeishuTurnStateFailed
 	case status == "failed":
-		return stopLineIn(ctx, h, turn.ThreadID, status, message), FeishuTurnStateFailed
+		return stopLineIn(ctx, h, turn.ThreadID, turn.ID, status, message), FeishuTurnStateFailed
 	case answer != "" && !half:
 		return answer, ""
 	case status == "done":

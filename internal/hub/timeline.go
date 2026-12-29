@@ -595,6 +595,8 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			w, waits := b.limits[r.Thread.ID]
 			if waits = waits && r.step.input == w.last.Item.InputID; waits {
 				stop = w.told(ctx, b.h, stop)
+			} else if r.Open != "" {
+				stop = explainManualQuota(ctx, b.h, r.Thread.ID, text.ID, text.Content, stop)
 			}
 			if stop.Next = here(stop.Next); r.Open == "" {
 				stop.Next = ""

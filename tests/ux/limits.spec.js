@@ -329,3 +329,36 @@ test.describe("同一句话连换两家", () => {
     }
   });
 });
+
+test.describe("本人新会话", () => {
+  test.use({ initialPermission: null, entry: "domain" });
+  test("默认完全放开时额度恢复时间不是重试时间，重启后总台和会话仍说明如何继续", async ({ page, request, site }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/c");
+    await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("完全放开");
+    await say(page, "请核对下周的值班表 " + twoHours);
+    const check = async () => {
+      await expect(stopped(page)).toContainText(/额度用完了，约 .+ 恢复/);
+      await expect(stopped(page)).toContainText("本轮选择了「完全放开」，不会自动重试");
+      await expect(stopped(page)).toContainText("继续");
+      await expect(stopped(page)).not.toContainText("到点自己接着做");
+      await expect(noNeed(page)).toHaveCount(0);
+      await fits(page);
+    };
+    await check();
+    const path = new URL(page.url()).pathname;
+    expect(path).toMatch(/^\/c\/thr_/);
+    const read = async () => (await request.get("/api/v1/threads/" + path.split("/").at(-1))).json();
+    const before = await read();
+    expect(before.permission_mode).toBe("bypass");
+    await capture(page, "manual-quota-phone");
+    await site.restart();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await check();
+    await capture(page, "manual-quota-home");
+    await page.goto(path);
+    await check();
+    expect((await read()).session.ID).toBe(before.session.ID);
+  });
+});

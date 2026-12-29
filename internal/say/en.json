@@ -131,6 +131,7 @@
   "%s。交给我的 %d 件里接着做了 %d 件，每件一轮。": "%s. Items you handed over: %d. Worked on: %d, one turn each.",
   "%s。在跑的 %d 件结束后给你回执": "%s. Still running: %d. The receipt comes when they end",
   "%s。已恢复并回读旧版，切换期间未确认的数据保留在升级记录旁。": "%s. The old version is back and passed its health check. Data not confirmed during the switch is kept next to the upgrade record.",
+  "%s。本轮选择了「完全放开」，不会自动重试": "%s. Full Access was selected for this turn, so Alex won't retry automatically",
   "%s。核对一下目录再发一次": "%s. Check the directory and send it again",
   "%s。清理后就找不回来了": "%s. After a clean-up it cannot be recovered",
   "%s。目标「%s」是否做完由你确认，在这里说做完了，或者到%s确认。": "%s. Whether the goal “%s” is done is for you to say: tell me here that it is, or confirm it on %s.",

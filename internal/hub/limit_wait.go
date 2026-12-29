@@ -15,6 +15,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -134,6 +135,12 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 		return tell(plain), false, err
 	}
 	it := last.Item
+	// The quota time is a report from the executor, not a scheduled retry.
+	// Only explain this choice to the owner when no one took over the turn.
+	if broke.class == domain.ErrQuotaExhaust && !broke.copyPending && it.ID == command && input.onlyTool == "" &&
+		fullQuotaForOwner(ctx, h, th, sess, it) {
+		plain = whyStopped(string(domain.SessionPausedQuota), broke.String(), h.now()).manualQuota().line()
+	}
 	// What others ask is not taken up again, and without limits nothing begins that he does
 	// not look at.
 	if broke.class != domain.ErrQuotaExhaust || broke.resets == 0 || it.ID != command || it.Others || input.onlyTool != "" || free(sess) || !h.localProfileAllowed(ctx, th) {
@@ -183,7 +190,59 @@ func waitForQuota(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 	if err := h.store.SetSystemState(ctx, limitWaitKey+string(th.ID), string(raw)); err != nil {
 		return tell(plain), false, err
 	}
-	return tell(stopLineIn(ctx, h, th.ID, string(domain.SessionPausedQuota), broke.String())), !w.Over, nil
+	return tell(stopLineIn(ctx, h, th.ID, it.InputID, string(domain.SessionPausedQuota), broke.String())), !w.Over, nil
+}
+
+// Use the tier selected for this turn, never today's default. A device may
+// have omitted its receipt, so make no assertion about the native program.
+func fullQuotaForOwner(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, it store.MissionMailboxItem) bool {
+	if !free(sess) || sess.Harness == domain.HarnessPi || it.Others || !it.Proved || it.Firing != nil || it.SessionID != sess.ID ||
+		it.ThreadID != th.ID || it.StopAt != nil || !h.localProfileAllowed(ctx, th) || notOfAGroup(ctx, h.store, th.ID) != nil {
+		return false
+	}
+	actual, err := h.store.GetSystemState(ctx, actualKey(sess.ID))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) || actual != "" && actual != protocol.TierUnreported {
+		return false
+	}
+	entry, account, err := h.store.OwnerWordSource(ctx, it.InputID)
+	if err != nil || !(entry == "web" && account == "" || entry == entryFeishu && account != webOwner && h.verifiedOwner(ctx, account)) {
+		return false
+	}
+	names, err := h.store.TurnSaidBy(ctx, it.ID)
+	return err == nil && len(names) == 1 && names[0] == theOwner
+}
+
+func (s stopping) manualQuota() stopping {
+	s.Next = say.T("%s。本轮选择了「完全放开」，不会自动重试", s.Next)
+	return s
+}
+
+// Feishu keeps the input ID. On the page, match the error to that same
+// instruction. A later turn can have reused the session.
+func explainManualQuota(ctx context.Context, h *Hub, tid domain.ThreadID, ref domain.MessageID, message string, s stopping) stopping {
+	if t, ok := readTrouble(message); !ok || t.class != domain.ErrQuotaExhaust || t.copyPending || s.Next == "" || ref == "" {
+		return s
+	}
+	d, status, err := h.store.LastTurn(ctx, tid)
+	if err != nil || status != string(domain.SessionPausedQuota) {
+		return s
+	}
+	if ref != d.Item.InputID {
+		var matches bool
+		if err := h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages
+ WHERE id=? AND thread_id=? AND session_id=? AND error_instruction=? AND error_class=? AND recalled=0)`,
+			ref, tid, d.Item.SessionID, d.Item.ID, domain.ErrQuotaExhaust).Scan(&matches); err != nil || !matches {
+			return s
+		}
+	}
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil {
+		return s
+	}
+	if sess, err := h.store.GetSession(ctx, d.Item.SessionID); err == nil && fullQuotaForOwner(ctx, h, th, sess, d.Item) {
+		return s.manualQuota()
+	}
+	return s
 }
 
 // asksHimself tells whether a turn does what he has asked for in the conversation, right
@@ -328,10 +387,12 @@ func (w limitWait) told(ctx context.Context, h *Hub, s stopping) stopping {
 }
 
 // stopLineIn is stopLine with that.
-func stopLineIn(ctx context.Context, h *Hub, tid domain.ThreadID, status, message string) string {
+func stopLineIn(ctx context.Context, h *Hub, tid domain.ThreadID, input domain.MessageID, status, message string) string {
 	s := whyStopped(status, message, h.now())
 	if w, counts, err := limitWaitIn(ctx, h, tid); err == nil && counts {
 		s = w.told(ctx, h, s)
+	} else if err == nil {
+		s = explainManualQuota(ctx, h, tid, input, message, s)
 	}
 	return s.line()
 }
@@ -688,11 +749,16 @@ func runsAfterLimit(ctx context.Context, h *Hub, goals map[domain.MissionID]stor
 func stopsIn(ctx context.Context, h *Hub, tid domain.ThreadID, msgs []domain.Message, more bool) map[domain.MessageID]stopping {
 	stops := explainStops(msgs, more)
 	w, counts, err := limitWaitIn(ctx, h, tid)
-	for i := len(msgs) - 1; i >= 0 && counts && err == nil; i-- {
+	by, _ := ctx.Value(asked{}).(speaker)
+	for i := len(msgs) - 1; i >= 0 && err == nil; i-- {
 		if stops[msgs[i].ID].Next != "" {
-			s := w.told(ctx, h, whyStopped("", msgs[i].Content, h.now()))
-			s.Next = here(s.Next)
-			stops[msgs[i].ID] = s
+			if counts {
+				s := w.told(ctx, h, whyStopped("", msgs[i].Content, h.now()))
+				s.Next = here(s.Next)
+				stops[msgs[i].ID] = s
+			} else if by.Name == theOwner {
+				stops[msgs[i].ID] = explainManualQuota(ctx, h, tid, msgs[i].ID, msgs[i].Content, stops[msgs[i].ID])
+			}
 			break
 		}
 	}

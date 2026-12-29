@@ -14,6 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -815,7 +816,7 @@ func TestFullAccessDoesNotGoOnAfterALimit(t *testing.T) {
 		t.Fatal(cmd.PermissionMode)
 	}
 	d.hits(cmd, 2*time.Hour)
-	if s := d.told(); s.Wait != "" || s.Why != "额度用完了，约 "+d.at(2*time.Hour)+" 恢复" || !strings.Contains(s.Next, "继续") {
+	if s := d.told(); s.Wait != "" || s.Why != "额度用完了，约 "+d.at(2*time.Hour)+" 恢复" || !strings.Contains(s.Next, "继续") || !strings.Contains(s.Next, "本轮选择了「完全放开」，不会自动重试") {
 		t.Fatalf("%+v", s)
 	}
 	if p := d.lanes(); len(p.Owner) != 1 || len(p.Waiting) != 0 {
@@ -823,6 +824,98 @@ func TestFullAccessDoesNotGoOnAfterALimit(t *testing.T) {
 	}
 	d.later(3 * time.Hour)
 	d.mac.noMore(2)
+}
+
+func TestFullQuotaExplainsTheOwnersChoice(t *testing.T) {
+	d := &quotaDesk{relay: newRelay(t), start: time.Now()}
+	letHimIn(t, d.h)
+	d.clocked(d.h)
+	d.begin(nil)
+	if d.cmd.PermissionMode != domain.PermBypass || d.cmd.By != protocol.ByOwner {
+		t.Fatal("expected a new owner conversation with implicit Full Access")
+	}
+	d.hits(d.cmd, 2*time.Hour)
+	stop := d.told()
+	if stop.Wait != "" || strings.Count(stop.Next, "不会自动重试") != 1 || strings.Count(stop.Next, "继续") != 1 {
+		t.Fatalf("wrong next step: %s", stop.Next)
+	}
+	rows := timelineOf(t, d.h, "").Rows
+	if got := rows[len(rows)-1].Stop; got == nil || got.Next != stop.Next {
+		t.Fatal("the timeline did not show the same next step")
+	}
+	viewer := webCall(t, d.h, "GET", "/api/v1/threads/"+string(d.res.ThreadID), nil, noOwner)
+	if viewer.Code != http.StatusOK || strings.Contains(viewer.Body.String(), "不会自动重试") {
+		t.Fatalf("owner advice on the read-only view: HTTP %d", viewer.Code)
+	}
+	say.Use("en")
+	t.Cleanup(func() { say.Use("") })
+	if got := d.told(); !strings.Contains(got.Next, "won't retry automatically") || !strings.Contains(got.Next, "continue") {
+		t.Fatalf("English next step: %s", got.Next)
+	}
+	say.Use("")
+	d.later(3 * time.Hour)
+	d.mac.noMore(1)
+	tell(t, d.h, d.res.ThreadID, "继续", nil)
+	if cmd := d.runs(2); cmd.ThreadID != d.res.ThreadID || cmd.PermissionMode != domain.PermBypass {
+		t.Fatal("manual continuation lost the thread or its tier")
+	}
+}
+
+func TestFullQuotaInPrivateFeishu(t *testing.T) {
+	h, mac, mock := feishuDesk(t)
+	d := &quotaDesk{relay: &relay{T: t, h: h, mac: mac}, start: time.Now()}
+	d.clocked(h)
+	d.res = tellFeishu(t, h, "om_full", "整理值班手册")
+	cmd := d.runs(1)
+	if cmd.PermissionMode != domain.PermBypass || cmd.By != protocol.ByOwner {
+		t.Fatal("the private conversation did not use the owner default")
+	}
+	d.hits(cmd, 2*time.Hour)
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_full"), "不会自动重试") }, "the private quota notice")
+	if text := mock.under("om_full"); !strings.Contains(text, "说「继续」") || strings.Contains(text, "到点自己接着做") || strings.Contains(text, "不用了") {
+		t.Fatal("the private card did not distinguish a manual retry from a wait")
+	}
+	last, _, err := h.store.LastTurn(t.Context(), d.res.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay, _ := howItEnded(t.Context(), h, domain.Message{ID: last.Item.InputID, ThreadID: d.res.ThreadID}); strings.Count(replay, "不会自动重试") != 1 || !strings.Contains(replay, "说「继续」") {
+		t.Fatal("reopening the private card lost the advice")
+	}
+	d.later(3 * time.Hour)
+	mac.noMore(1)
+}
+
+func TestFullQuotaDoesNotMislabelRestrictedOrMixedWork(t *testing.T) {
+	for _, source := range []string{"read-only", "workspace", "mixed", "external"} {
+		t.Run(source, func(t *testing.T) {
+			d := &quotaDesk{relay: newRelay(t), start: time.Now()}
+			d.clocked(d.h)
+			d.begin(nil)
+			ctx := t.Context()
+			switch source {
+			case "read-only", "workspace":
+				seen := map[string]string{"read-only": "plan", "workspace": ""}
+				d.mac.event(d.cmd.SessionID, protocol.EventSessionStarted, ending(d.cmd, map[string]any{"cli_session_ref": "cli-1", "permission_mode": seen[source]}))
+			case "mixed":
+				th := must(d.h.store.GetThread(ctx, d.res.ThreadID))
+				word := must(d.h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: d.cmd.SessionID, SenderType: "user", Direction: "inbound", Content: "一起核对"}))
+				if err := d.h.store.MarkSaidBy(ctx, word.ID, "principal:guest"); err != nil {
+					t.Fatal(err)
+				}
+			case "external":
+				th := must(d.h.store.GetThread(ctx, d.res.ThreadID))
+				if err := d.h.store.SetChatTrustDomain(ctx, th.ChatID, "ext:group", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d.hits(d.cmd, 2*time.Hour)
+			view := webCall(t, d.h, "GET", "/api/v1/threads/"+string(d.res.ThreadID), nil, nil)
+			if view.Code != http.StatusOK || !strings.Contains(view.Body.String(), "额度用完了") || strings.Contains(view.Body.String(), "不会自动重试") {
+				t.Fatalf("wrong scope of the quota advice: HTTP %d", view.Code)
+			}
+		})
+	}
 }
 
 // What cannot be true counts as nothing said, and the way it was without that is what he
