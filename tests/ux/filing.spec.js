@@ -1,7 +1,6 @@
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect } from "./fixture.js";
 import { decider } from "./decider.js";
-import { answers } from "./home.js";
 import { act, openTree, still, talk, tree } from "./sidebar.js";
 
 // 说的是哪个项目就列在哪个项目下面，不等做完；归错了撤得回，本人改过的不再动。从域名进。
@@ -40,13 +39,13 @@ for (const width of [390, 1440])
       await capture(page, "filed-while-working");
       if (width === 390) await page.reload();
       await desk.answer(sure, "侧栏改窄了。");
-      await expect(answers(page, "侧栏改窄了。").first()).toBeVisible();
+      await expect(page.locator("main").getByText("侧栏改窄了。").first()).toBeVisible();
 
       await page.goto("/c");
       await box.fill(unsure);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await desk.answer(unsure, "哪里不对？");
-      await expect(answers(page, "哪里不对？").first()).toBeVisible();
+      await expect(page.locator("main").getByText("哪里不对？").first()).toBeVisible();
       expect((await listed(request, unsure)).project, "没把握的不动").toBe("");
 
       await openTree(page);
@@ -56,14 +55,14 @@ for (const width of [390, 1440])
       await expect(menu.getByText(/Alex 按内容归到了「风筝」/)).toBeVisible();
       await still(page);
       await capture(page, "choose");
-      await menu.getByRole("menuitem", { name: "不归项目" }).click();
+      await menu.getByRole("menuitemradio", { name: "不归项目" }).click();
       await expect.poll(async () => (await listed(request, sure)).project).toBe("");
       await expect(page.locator(".toast")).toContainText("不归项目了");
       await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
       await expect.poll(async () => (await listed(request, sure)).project).toBe("风筝");
 
       await act(page, row, /^归到项目…/);
-      await menu.getByRole("menuitem", { name: "账本" }).click();
+      await menu.getByRole("menuitemradio", { name: "账本" }).click();
       await expect.poll(async () => (await listed(request, sure)).project).toBe("账本");
       // 又有了新项目，会再看一遍没归的，他改过的不动。
       expect((await request.post("/api/v1/projects", { headers: web, data: { name: "菜谱", folders: [] } })).ok()).toBe(true);
