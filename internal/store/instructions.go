@@ -452,8 +452,10 @@ func settleTurnTx(ctx context.Context, tx *sql.Tx, id string, sid domain.Session
 	return nil
 }
 
-func (s *Store) LinkChatReply(ctx context.Context, id string, sid domain.SessionID, mid domain.MessageID) error {
-	_, err := s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.reply_message_id',?),updated_at=? WHERE id=? AND session_id=? AND source='chat' AND delivery='sent'`, mid, nowRFC3339(), id, sid)
+// LinkChatReply keeps which message answers a turn. last is how much of it, from its end,
+// is the last of several answers, see LinkMissionReply.
+func (s *Store) LinkChatReply(ctx context.Context, id string, sid domain.SessionID, mid domain.MessageID, last int) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.reply_message_id',?,'$.last_answer',?),updated_at=? WHERE id=? AND session_id=? AND source='chat' AND delivery='sent'`, mid, last, nowRFC3339(), id, sid)
 	return err
 }
 

@@ -149,7 +149,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
 });
 
 /** 没做完：为什么、接下来怎么办。他还没说怎么办的才是红的，说过了就是一张灰的。 */
-function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) => void }) {
+export function Failure({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: string) => void }) {
   const qc = useQueryClient();
   const { why, next, detail, open, wait } = row.stop ?? { why: t`没有写明原因`, next: "", detail: "" };
   const away = useMutation({

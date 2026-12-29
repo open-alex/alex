@@ -1,0 +1,30 @@
+/* What came of work he handed over. A card, so that it stands out from the answers. */
+.look .hm-report {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background: var(--stage-card);
+}
+.look .hm-report[data-report=owner] { border-color: color-mix(in oklab, var(--status-attention) 45%, var(--hairline)); }
+.look .hm-report-head { display: flex; align-items: center; gap: 4px 8px; width: 100%; min-width: 0; min-height: 24px; }
+.look .hm-report-state { display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: var(--text-caption); font-weight: 600; color: var(--status-accepted); }
+.look [data-report=failed] .hm-report-state { color: var(--status-error); }
+.look [data-report=owner] .hm-report-state { color: var(--status-attention); }
+.look [data-report=asked] .hm-report-state { color: var(--secondary); }
+.look .hm-report-title { min-width: 0; font-size: var(--text-nav); font-weight: 500; color: var(--text); text-decoration: none; }
+.look .hm-report-meta { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-inline-start: auto; font-size: var(--text-caption); color: var(--secondary); }
+.look .hm-report-files { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+.look .hm-report-asked { min-width: 0; max-width: 100%; }
+.look .hm-report-asked > .ell { max-width: 18em; }
+.look .hm-report .hm-foot a { text-decoration: none; }
+.look .hm-report :is(.hm-report-title, .hm-report-files):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .look .hm-report :is(.hm-report-title, .hm-report-files):hover { text-decoration: underline; }
+}
+@media (max-width: 767px) {
+  .look .hm-report-head { flex-wrap: wrap; }
+  .look .hm-report-title { flex: 1; }
+  .look .hm-report-meta { flex-basis: 100%; margin-inline-start: 0; }
+}

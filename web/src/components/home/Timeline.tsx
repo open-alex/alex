@@ -8,6 +8,7 @@ import { AnswerRow } from "./AnswerRow";
 import { AwayLine, useAwayWords } from "./AwayLine";
 import { DoingRow } from "./DoingRow";
 import { left, type Kept } from "./left";
+import { ReportRow } from "./ReportRow";
 import { ResultRow } from "./ResultRow";
 import { SaidRow, Stopped } from "./SaidRow";
 import { Day, Stream } from "./Stream";
@@ -156,6 +157,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
             {said
               ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
               : kind === "result" ? <ResultRow row={row} />
+              : row.report ? <ReportRow row={row} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
               : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
                   follows={id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
           </div>,

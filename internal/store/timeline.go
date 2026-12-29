@@ -83,6 +83,7 @@ type TalkTurn struct {
 	Session  domain.SessionID
 	Input    domain.MessageID // the sentence that began it
 	Reply    domain.MessageID
+	Last     int // see LinkChatReply
 	Delivery string
 	Began    time.Time          // zero if nobody noted it
 	Ended    time.Time          // unless it still goes on
@@ -168,7 +169,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 }
 
 func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),coalesce(json_extract(i.item,'$.last_answer'),0),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files
  FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
 	if err != nil {
 		return err
@@ -179,7 +180,7 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 		var t TalkTurn
 		var tid domain.ThreadID
 		var began, ended string
-		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Delivery, &ended, &began, &t.Files); err != nil {
+		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Last, &t.Delivery, &ended, &began, &t.Files); err != nil {
 			return err
 		}
 		if t.Ended = parseTime(ended); began != "" {
