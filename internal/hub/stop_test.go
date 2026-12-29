@@ -66,6 +66,12 @@ type stopDevice struct {
 	seq  int64
 	from int64 // the last of its records the Hub has, as told when it signed in
 	got  []protocol.WireMessage
+
+	// A large parallel matrix can wait for the wire instead of reading
+	// each device's entire catalog every 15 ms while a turn settles.
+	observeAcks bool
+	ackThrough  int64
+	ackSignal   chan struct{}
 }
 
 func deviceName(id domain.NodeID) string { return strings.TrimPrefix(string(id), "nod_") }
@@ -159,6 +165,16 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			msg.Error = d.full
 		}
 		d.got = append(d.got, msg)
+		if d.ackSignal != nil && d.conn == c && msg.Method == protocol.MethodAckEvents {
+			var ack protocol.AckEventsParams
+			if json.Unmarshal(msg.Params, &ack) == nil {
+				d.ackThrough = max(d.ackThrough, ack.UpToSeq)
+				select {
+				case d.ackSignal <- struct{}{}:
+				default:
+				}
+			}
+		}
 		rooms := d.rooms
 		changed := d.changed
 		d.mu.Unlock()
@@ -306,6 +322,35 @@ func (d *stopDevice) emit(sid domain.SessionID, kind string, payload map[string]
 
 func (d *stopDevice) event(sid domain.SessionID, kind string, payload map[string]any) {
 	d.t.Helper()
+	if d.observeAcks {
+		d.mu.Lock()
+		if d.ackSignal == nil {
+			d.ackSignal = make(chan struct{}, 1)
+		}
+		d.mu.Unlock()
+		seq := d.emit(sid, kind, payload)
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-timer.C:
+				d.t.Fatalf("no acknowledgement for %s event %d", kind, seq)
+			case <-d.ackSignal:
+				d.mu.Lock()
+				through := d.ackThrough
+				d.mu.Unlock()
+				if through < seq {
+					continue
+				}
+				var stored int64
+				err := d.h.store.Reader().QueryRowContext(d.t.Context(), "SELECT last_hub_event_seq FROM nodes WHERE id=?", d.id).Scan(&stored)
+				if err != nil || stored < seq {
+					d.t.Fatalf("event %d acknowledged through %d, persisted through %d: %v", seq, through, stored, err)
+				}
+				return
+			}
+		}
+	}
 	seq := d.emit(sid, kind, payload)
 	waitForCondition(d.t, 3*time.Second, func() bool {
 		n, err := d.h.store.GetNode(d.t.Context(), d.id)

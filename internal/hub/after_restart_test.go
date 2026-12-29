@@ -379,6 +379,7 @@ func TestTierIsTheSameAfterARestart(t *testing.T) {
 						t.Parallel()
 						run := func(reboot bool) (string, string) {
 							w := newTierDesk(t)
+							w.mac.observeAcks = true
 							inSettings(t, w.h, string(had))
 							id, title := w.conversation(had)
 							other, _ := w.conversation(domain.PermAuto)
@@ -387,10 +388,29 @@ func TestTierIsTheSameAfterARestart(t *testing.T) {
 							}
 							busy := w.runs(other)
 							var tid domain.ThreadID
+							defer func() {
+								if !t.Failed() {
+									return
+								}
+								last, status, readErr := w.h.store.LastTurn(t.Context(), tid)
+								waiters, waitErr := w.h.store.Followups(t.Context(), tid)
+								var states []string
+								for _, pending := range waiters {
+									states = append(states, pending.Status)
+								}
+								_, scanning := w.h.placing.Load(holding{})
+								t.Logf("reboot=%t dispatches=%d expected=%d slots=%+v session=%s delivery=%s pending=%v scanning=%t read=%v/%v",
+									reboot, w.mac.count(protocol.MethodDispatchCommand), w.seen, w.h.slots.Status(w.mac.id),
+									status, last.State, states, scanning, readErr, waitErr)
+							}()
 							switch where {
 							case "new":
 								w.d.says(decide.New, "", 0.95)
-								tid = w.home(words, picked).ThreadID
+								queued := w.home(words, picked)
+								tid = queued.ThreadID
+								if !queued.Queued || tid == "" || tid == id || tid == other {
+									t.Fatalf("new conversation did not enter the queue: queued=%t held=%t route=%s", queued.Queued, queued.Held, queued.RouteAction)
+								}
 							case "placed":
 								w.d.says(decide.Say, title, 0.9)
 								tid = w.home(words, picked).ThreadID
