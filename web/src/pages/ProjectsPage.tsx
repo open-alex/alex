@@ -339,7 +339,7 @@ export function ProjectsPage() {
   const progress = useWorkStatus().data;
   const mine =
     missions.data?.filter((m) => p?.mission_ids.includes(m.ID)) || [];
-  const chats = threads.data?.filter((th) => p && (th.project?.id === p.id || p.mission_ids.includes(th.MissionID))) ?? [];
+  const chats = threads.data?.filter((th) => p && th.project?.id === p.id) ?? [];
   const filtered = mine.filter((m) => {
     if (filter === "all") return true;
     if (filter === "done") return m.Status === "completed";

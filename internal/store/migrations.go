@@ -537,6 +537,16 @@ CREATE INDEX idx_threads_topic ON threads(topic_id)`},
 		{"threads", "pinned_at", `ALTER TABLE threads ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''`},
 		{"threads", "project_id", `ALTER TABLE threads ADD COLUMN project_id TEXT NOT NULL DEFAULT ''`},
 		{"threads", "project_by", `ALTER TABLE threads ADD COLUMN project_by TEXT NOT NULL DEFAULT ''`},
+		// Nobody chose the project of such a goal, see CreateMissionAt. Of the older ones it
+		// is those put off in a conversation that had been in no directory by then.
+		{"mission_workspace", "by_default", `ALTER TABLE mission_workspace ADD COLUMN by_default INTEGER NOT NULL DEFAULT 0;
+UPDATE mission_workspace SET by_default=1
+ WHERE project_id IN (SELECT id FROM projects WHERE iif(json_valid(policy_json),json_extract(policy_json,'$.default'),0))
+ AND iif(json_valid(control_json),json_extract(control_json,'$.put_off'),0)
+ AND EXISTS (SELECT 1 FROM missions m JOIN threads t ON t.mission_id=m.id JOIN sessions s ON s.thread_id=t.id
+  WHERE m.id=mission_workspace.mission_id AND s.created_at<m.created_at)
+ AND NOT EXISTS (SELECT 1 FROM missions m JOIN threads t ON t.mission_id=m.id JOIN sessions s ON s.thread_id=t.id
+  WHERE m.id=mission_workspace.mission_id AND s.created_at<m.created_at AND s.cwd NOT IN ('','.'))`},
 	}
 	for _, m := range migrations {
 		if err := s.ensureColumn(ctx, m.table, m.col, m.ddl); err != nil {

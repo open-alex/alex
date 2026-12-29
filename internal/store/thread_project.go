@@ -45,6 +45,24 @@ func (s *Store) FiledThreads(ctx context.Context, ids []domain.ThreadID) (map[do
 	return out, rows.Err()
 }
 
+// InDefaultProject has the goals that are in a project only because nobody said where.
+func (s *Store) InDefaultProject(ctx context.Context) (map[domain.MissionID]bool, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT mission_id FROM mission_workspace WHERE by_default=1`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.MissionID]bool{}
+	for rows.Next() {
+		var id domain.MissionID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // WasFiled is where a conversation was before it was put elsewhere.
 type WasFiled struct {
 	ID      domain.ThreadID `json:"id"`

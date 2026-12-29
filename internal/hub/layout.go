@@ -132,6 +132,10 @@ func projectsOf(ctx context.Context, h *Hub, list []domain.Thread, latest map[do
 	if err != nil {
 		return nil, err
 	}
+	byDefault, err := h.store.InDefaultProject(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var folders []store.HostedProject
 	names := map[string]string{}
 	byGoal := map[domain.MissionID]*whichProject{}
@@ -154,10 +158,14 @@ func projectsOf(ctx context.Context, h *Hub, list []domain.Thread, latest map[do
 			}
 			continue
 		}
-		if in := byGoal[th.MissionID]; in != nil {
+		in := byGoal[th.MissionID]
+		// It is done there because nobody said where, and so is the directory it is in now.
+		// What it is about tells more.
+		nobodySaid := in != nil && byDefault[th.MissionID]
+		if in != nil && !nobodySaid {
 			out[th.ID] = in
 		} else if sess, ok := latest[th.ID]; ok {
-			if p, ok := store.MatchProject(folders, sess.NodeID, append([]string{sess.CWD}, sess.ScopeRoots...)); ok {
+			if p, ok := store.MatchProject(folders, sess.NodeID, append([]string{sess.CWD}, sess.ScopeRoots...)); ok && (!nobodySaid || p.ID != in.ID) {
 				out[th.ID] = &whichProject{ID: p.ID, Name: p.Name}
 			}
 		}

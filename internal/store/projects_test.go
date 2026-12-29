@@ -90,7 +90,7 @@ func TestAGoalIsDoneWhereItWasWrittenDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, project := range []string{"", p} {
-		m, _, err := s.CreateMissionAt(ctx, domain.Mission{Title: "month", AgentID: "a"}, "month 加 --json", nil, nil, project, ProjectFolder{NodeID: "nod_mac", Path: "/work/notes"})
+		m, _, err := s.CreateMissionAt(ctx, domain.Mission{Title: "month", AgentID: "a"}, "month 加 --json", nil, nil, project, false, ProjectFolder{NodeID: "nod_mac", Path: "/work/notes"})
 		if err != nil {
 			t.Fatal(err)
 		}
