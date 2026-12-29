@@ -682,7 +682,18 @@ def switch(site, folder, record, keep_tasks):
             placed = True
         start_all(site, started)
         ends = time.monotonic() + limit
-        now = wait_for(site, record["to"], limit, site.devices, record["feishu"])
+        try:
+            now = wait_for(site, record["to"], limit, site.devices, record["feishu"])
+        except Stop:
+            if not spared:
+                raise
+            # 旧节点接不上新 Hub（比如两边的协议变了）：只好连它一起换，上面的任务会断。
+            say(f"不重启节点换不成，连 {'、'.join(spared)} 一起重启。")
+            for name in spared:
+                launchctl("kickstart", "-k", f"{DOMAIN}/{name}")
+            spared = []
+            ends = time.monotonic() + limit
+            now = wait_for(site, record["to"], limit, site.devices, record["feishu"])
     except BaseException as error:
         # 哪怕换到一半，也先让站点带着手上的程序起来，别停在那里等人。
         # 再按一次 Ctrl-C、磁盘写满记不了账，都不能挡在它前面。
