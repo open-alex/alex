@@ -58,9 +58,10 @@ type taskSession struct {
 // after settlement. Use the exact work receipt, never the thread's latest
 // session or an arbitrary transcript reference. A withdrawn reply invalidates
 // the link, unlike a stopped turn which never had a reply.
-func (h *Hub) taskSessions(ctx context.Context, mid domain.MissionID) map[domain.TaskID]taskSession {
+func (h *Hub) taskSessions(ctx context.Context, mid domain.MissionID, tasks []domain.Task, mailbox []store.MissionMailboxItem) map[domain.TaskID]taskSession {
 	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT t.id, th.id, s.id, s.harness, s.node_id, s.model, coalesce(r.id,''), m.id, c.trust_domain
+SELECT t.id, th.id, s.id, s.harness, s.node_id, s.model, coalesce(r.id,''), m.id, c.trust_domain,
+ i.id, m.recalled OR coalesce(r.recalled,0)
 FROM instructions i
 JOIN instructions a ON a.id=json_extract(i.item,'$.advance.run') AND a.mission_id=i.mission_id
  AND a.source='mission' AND json_extract(a.item,'$.advance.phase')='review'
@@ -74,10 +75,10 @@ JOIN chats c ON c.id=th.chat_id AND c.channel='mission' AND c.external_chat_id='
 JOIN sessions s ON s.thread_id=th.id AND s.id=i.session_id AND s.node_id=i.node_id
  AND (t.owner_node_id='' OR t.owner_node_id=s.node_id)
 JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.thread_id=th.id AND m.chat_id=c.id
- AND m.sender_type='user' AND m.sender_id='mission' AND m.content=t.title AND m.recalled=0
+ AND m.sender_type='user' AND m.sender_id='mission' AND (m.content=t.title OR (m.recalled=1 AND m.content=''))
  AND (m.session_id='' OR m.session_id=s.id)
 LEFT JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id') AND r.thread_id=th.id
- AND r.session_id=s.id AND r.sender_type='assistant' AND r.recalled=0 AND r.unfinished=0 AND r.truncated=0
+ AND r.session_id=s.id AND r.sender_type='assistant' AND (r.recalled=1 OR (r.unfinished=0 AND r.truncated=0))
 WHERE i.source='mission' AND i.mission_id=? AND i.mission_id=json_extract(i.item,'$.mission_id')
  AND i.id=json_extract(i.item,'$.id') AND i.id=json_extract(i.item,'$.command_id') AND i.delivery<>''
  AND json_extract(i.item,'$.advance.phase')='work' AND json_extract(i.item,'$.author_id')='coordinator'
@@ -91,19 +92,39 @@ GROUP BY t.id HAVING count(*)=1`, mid)
 	}
 	defer func() { _ = rows.Close() }()
 	out := make(map[domain.TaskID]taskSession)
+	withdrawn := make(map[domain.TaskID]string)
 	for rows.Next() {
 		var id domain.TaskID
 		var s taskSession
-		var trust string
-		if rows.Scan(&id, &s.ThreadID, &s.SessionID, &s.Harness, &s.NodeID, &s.Model, &s.ReplyID, &s.SourceID, &trust) != nil {
+		var trust, instruction string
+		var recalled bool
+		if rows.Scan(&id, &s.ThreadID, &s.SessionID, &s.Harness, &s.NodeID, &s.Model, &s.ReplyID, &s.SourceID, &trust, &instruction, &recalled) != nil {
 			return nil
 		}
-		if !domain.IsExternalTrustDomain(trust) {
+		if recalled {
+			withdrawn[id] = instruction
+		} else if !domain.IsExternalTrustDomain(trust) {
 			out[id] = s
 		}
 	}
 	if rows.Err() != nil {
 		return nil
+	}
+	// Suppress only the copies made by the withdrawn work receipt in this
+	// response. A missing link alone says nothing about an older report.
+	if len(withdrawn) > 0 {
+		for i := range tasks {
+			if _, ok := withdrawn[tasks[i].ID]; ok {
+				tasks[i].ReportSummary = ""
+			}
+		}
+		for i := range mailbox {
+			it := &mailbox[i]
+			if a := it.Advance; a != nil && it.ID != "" && withdrawn[a.TaskID] == it.ID {
+				a.Summary, a.Evidence = "", ""
+				it.Result, it.ResultIncomplete = "", false
+			}
+		}
 	}
 	return out
 }
@@ -229,11 +250,15 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			var latest string
+			var sessions map[domain.TaskID]taskSession
 			if h.ownerWorkspace(r) && len(mailbox) > 0 {
 				for i, it := range mailbox {
 					if it.ReplyID != "" {
 						mailbox[i].Result, mailbox[i].ResultIncomplete = h.store.MissionReplyPreview(r.Context(), it)
 					}
+				}
+				if len(tasks) > 0 {
+					sessions = h.taskSessions(r.Context(), mid, tasks, mailbox)
 				}
 				it := mailbox[len(mailbox)-1]
 				latest = it.Result
@@ -267,10 +292,8 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				"consecutive_failures": failures,
 			}
 			if h.ownerWorkspace(r) {
-				if len(tasks) > 0 {
-					if sessions := h.taskSessions(r.Context(), mid); len(sessions) > 0 {
-						out["task_sessions"] = sessions
-					}
+				if len(sessions) > 0 {
+					out["task_sessions"] = sessions
 				}
 				if trial := continuationForOwner(r.Context(), h, m, prompts); trial != nil {
 					out["continuation"] = trial

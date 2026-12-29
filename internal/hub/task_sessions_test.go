@@ -27,20 +27,25 @@ func TestMissionTaskSessions(t *testing.T) {
 	if w := webCall(t, h, http.MethodPost, path+"/advance", start, viaCommand); w.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s", w.Code, w.Body)
 	}
-	read := func(as func(*http.Request)) map[domain.TaskID]taskSession {
+	type detail struct {
+		Sessions map[domain.TaskID]taskSession `json:"task_sessions"`
+		Tasks    []domain.Task                 `json:"tasks"`
+		Mailbox  []store.MissionMailboxItem    `json:"mailbox"`
+		Latest   string                        `json:"latest_result"`
+	}
+	get := func(as func(*http.Request)) detail {
 		t.Helper()
 		w := webCall(t, h, http.MethodGet, path, nil, as)
-		var body struct {
-			Sessions map[domain.TaskID]taskSession `json:"task_sessions"`
-		}
+		var body detail
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil {
 			t.Fatalf("read: %d", w.Code)
 		}
 		if strings.Contains(w.Body.String(), "private-executor-id") {
 			t.Fatal("native session reference exposed")
 		}
-		return body.Sessions
+		return body
 	}
+	read := func(as func(*http.Request)) map[domain.TaskID]taskSession { return get(as).Sessions }
 	var items []store.MissionMailboxItem
 	for i, answer := range []string{
 		`{"action":"work","task":"检查版本","check":"显示正确"}`,
@@ -97,10 +102,35 @@ func TestMissionTaskSessions(t *testing.T) {
 			t.Fatalf("%s: mixed task receipts: %+v", reason, got)
 		}
 	}
+	// A same-title legacy report without an advance receipt is independent.
+	legacy, err := h.store.CreateTask(ctx, domain.Task{MissionID: m.ID, Title: first.Instruction, ReportSummary: "历史记录"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := get(viaDomain)
+	if len(before.Tasks) != 3 || before.Tasks[0].ReportSummary == "" || before.Mailbox[1].Result == "" {
+		t.Fatal("expected report and source preview before withdrawal")
+	}
 	for _, id := range []domain.MessageID{first.InputID, first.ReplyID} {
-		write("UPDATE messages SET recalled=1 WHERE id=?", id)
+		var text string
+		if err := h.store.Reader().QueryRowContext(ctx, "SELECT content FROM messages WHERE id=?", id).Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		write("UPDATE messages SET recalled=1,content='' WHERE id=?", id)
 		missing("withdrawn message")
-		write("UPDATE messages SET recalled=0 WHERE id=?", id)
+		d := get(viaDomain)
+		if len(d.Tasks) != 3 || len(d.Mailbox) != len(before.Mailbox) || d.Tasks[0].Status != domain.TaskFailed ||
+			d.Tasks[0].ReportSummary != "" || d.Mailbox[1].Result != "" || d.Mailbox[1].Advance.Summary != "" || d.Mailbox[1].Advance.Evidence != "" {
+			t.Fatal("withdrawal must hide the work report and evidence without losing the task")
+		}
+		if d.Tasks[1].ReportSummary != before.Tasks[1].ReportSummary || d.Tasks[2].ID != legacy.ID || d.Tasks[2].ReportSummary != legacy.ReportSummary ||
+			d.Mailbox[3].Result != before.Mailbox[3].Result || d.Mailbox[3].Advance.Evidence != other.Advance.Evidence || d.Latest != before.Latest {
+			t.Fatal("withdrawal affected an unrelated work receipt")
+		}
+		write("UPDATE messages SET recalled=0,content=? WHERE id=?", text, id)
+		if get(viaDomain).Tasks[0].ReportSummary != before.Tasks[0].ReportSummary {
+			t.Fatal("reading a withdrawn report changed the stored task")
+		}
 	}
 	var raw string
 	if err := h.store.Reader().QueryRowContext(ctx, "SELECT item FROM instructions WHERE id=?", first.ID).Scan(&raw); err != nil {

@@ -23,7 +23,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "assistant.message": ["timeline", "threads", "thread", "status"],
   "intake.routed": ["timeline", "threads", "thread", "status", "classifier", "routeQuestions"],
   "intake.asked": ["timeline", "classifier", "routeQuestions"],
-  "message.recalled": ["topic-notes", "timeline", "threads", "thread", "status"],
+  "message.recalled": ["mission", "topic-notes", "timeline", "threads", "thread", "status"],
   "approval.requested": ["timeline", "approvals", "thread", "threads", "status"],
   "approval.resolved": ["timeline", "approvals", "thread", "threads", "status"],
   "usage.reported": ["telemetry", "telemetryUsage", "budget", "status"],
