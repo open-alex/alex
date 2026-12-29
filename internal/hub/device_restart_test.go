@@ -94,7 +94,7 @@ func goesOnDesk(t *testing.T) (*Hub, *stopDevice, SendResult) {
 	return h, mac, chat(t, h, "发一版", nil)
 }
 
-func (d *stopDevice) begins(cmd protocol.DispatchCommandParams) {
+func (d *stopDevice) opens(cmd protocol.DispatchCommandParams) {
 	d.t.Helper()
 	d.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-1", "checkpoint_ready": true, "unrestricted": true})
 }
@@ -115,7 +115,7 @@ func pushStep(d *stopDevice, cmd protocol.DispatchCommandParams, event, id, stat
 func TestGoingOnNamesTheStepsWithoutAnEnd(t *testing.T) {
 	h, mac, res := goesOnDesk(t)
 	cmd := mac.dispatched(1)
-	mac.begins(cmd)
+	mac.opens(cmd)
 	pushStep(mac, cmd, protocol.EventToolStarted, "one", "running")
 	mac.restarts(h)
 	next := mac.dispatched(2)
@@ -133,11 +133,11 @@ func TestGoingOnNamesTheStepsWithoutAnEnd(t *testing.T) {
 func TestGoingOnEndsWhereItGetsNowhere(t *testing.T) {
 	h, mac, res := goesOnDesk(t)
 	cmd := mac.dispatched(1)
-	mac.begins(cmd)
+	mac.opens(cmd)
 	for n := 2; n <= 3; n++ {
 		mac.restarts(h)
 		cmd = mac.dispatched(n)
-		mac.begins(cmd)
+		mac.opens(cmd)
 	}
 	pushStep(mac, cmd, protocol.EventToolStarted, "one", "running")
 	pushStep(mac, cmd, protocol.EventToolCompleted, "one", "ok") // so it counts anew
@@ -161,7 +161,7 @@ func TestNewWordsGoBeforeWhatWasCutOff(t *testing.T) {
 	for _, away := range []bool{true, false} {
 		h, mac, res := goesOnDesk(t)
 		cmd := mac.dispatched(1)
-		mac.begins(cmd)
+		mac.opens(cmd)
 		if !away {
 			tell(t, h, res.ThreadID, "先别发，改成只看", map[string]any{"new_session": false})
 		}
@@ -185,7 +185,7 @@ func TestWaitingForApprovalGoesOnAfterARestart(t *testing.T) {
 	inSettings(t, h, "default")
 	res := chat(t, h, "发一版", nil)
 	cmd := mac.dispatched(1)
-	mac.begins(cmd)
+	mac.opens(cmd)
 	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"command_id": cmd.CommandID, "approval_id": "apr_1", "kind": domain.ApprovalToolPerm, "payload": `{"command":"git push"}`})
 	waitForCondition(t, 5*time.Second, func() bool { return openThread(t, h, res.ThreadID).Session.Status == domain.SessionWaitingApproval }, "it to ask")
 	mac.restarts(h)
