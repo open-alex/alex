@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -70,7 +71,9 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 	req := SendRequest{by: aModel(ctx, h, from), ThreadID: target.ThreadID, Channel: sessionSend, controlNotice: whose, Prompt: whose + "\n\n" + message, modelPrompt: message,
 		PermissionMode: noWider(ctx, h, from, target.ThreadID), placed: true}
 	req.by.Hops = hops
-	if managed(ctx, h, from.ID) { // it is held to a grant, and has nobody do for it what it may not
+	// A binding selects the destination profile. It cannot vouch for a wake,
+	// another model, or a turn held to its own device grant.
+	if !req.by.Helps || managed(ctx, h, from.ID) {
 		req.by.Proved = false
 	}
 	if works := worksFor(ctx, h, from); (works.Name == theOwner || works.Name == itself) && !inHostedProject(ctx, h, target.ThreadID) {
@@ -90,6 +93,41 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 		"queued":            res.Queued,
 		"queue_pos":         res.QueuePos,
 	}, nil
+}
+
+var carriedRefusal = say.Later("这句话是别的对话带来的，在这台限定了目录的设备上不能按「完全放开」执行")
+
+// Check before either steering or queuing. Store the refusal directly as unsent:
+// a concurrent drain or restart must never see it as ready to run.
+func checkCarried(ctx context.Context, h *Hub, req SendRequest, to domain.Session) error {
+	if req.Channel != sessionSend || req.controlNotice == "" || req.PermissionMode != domain.PermBypass {
+		return nil
+	}
+	node, err := h.store.GetNode(ctx, to.NodeID)
+	if err != nil || h.acceptsFull(node, to.Harness, vouched(whoSays(ctx, h, req), false)) {
+		return err
+	}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: req.ThreadID, Message: domain.MessageID(domain.NewID("msg")),
+		Text: req.Prompt, At: h.now(), Status: store.FollowupUnsent, Why: carriedRefusal, Request: pack(req)}
+	if err := h.store.AddFollowup(ctx, f); err != nil {
+		return err
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
+	return say.Errorf("没有带过去：%s。已留在目标对话里，只有本人点「按自动发」才会执行", say.T(carriedRefusal))
+}
+
+// Older Hubs stored the localized device refusal with its name. Check the
+// original internal request too: a channel supplied over HTTP is not enough.
+func carriedAuto(f store.Followup) bool {
+	if f.Status != store.FollowupUnsent {
+		return false
+	}
+	req := unpack(f)
+	if req.Channel != sessionSend || req.controlNotice == "" || !req.placed || req.PermissionMode != domain.PermBypass {
+		return false
+	}
+	return say.Is(f.Why, carriedRefusal) || strings.Contains(f.Why, "限定了目录，不能用「完全放开」") ||
+		strings.Contains(f.Why, "is limited to certain directories, so Full access cannot be used there")
 }
 
 // inHostedProject tells whether a conversation works where Alex checks and commits.

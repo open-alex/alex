@@ -7925,6 +7925,10 @@ msgstr "By folder"
 msgid "按目录导入项目"
 msgstr "Import projects by directory"
 
+#: src/components/home/SaidRow.tsx
+msgid "按自动发"
+msgstr "Send with Auto"
+
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/RepositoriesPage.tsx

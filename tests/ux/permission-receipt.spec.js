@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
@@ -173,4 +174,56 @@ test.describe("Claude 权限回执", () => {
       await expect(page.locator("[data-perm-popover]")).toBeHidden();
     }
   });
+});
+
+test("旧的带话被目录限制拦下，本人按自动发只改这一轮", async ({ page, request, site, hubHome }) => {
+  const desk = await connect(site.hub, "desk", await pair(request, "desk"), {
+    managed_codex: true, managed_version: 2, turn_rights: true,
+    harnesses: [{ Harness: "fake", Status: "ready", Capabilities: { full_access: true } }],
+  });
+  try {
+    const sent = await request.post("/api/v1/chat/send", { data: { node: "desk", harness: "fake", permission_mode: "bypass", prompt: "整理手册" } });
+    expect(sent.ok(), await sent.text()).toBeTruthy();
+    const first = await desk.turn();
+    expect(first.permission_mode).toBe("bypass");
+    desk.report(first, "session.started", { cli_session_ref: "native" });
+    desk.report(first, "assistant.message", { text: "已整理" });
+    desk.report(first, "session.completed", {});
+    const thread_id = first.thread_id;
+    await page.goto("/c/" + thread_id);
+    await expect(page.locator("[data-turn-answer]").last()).toContainText("已整理");
+
+    // Older Hubs saved only the original request and the generic device refusal.
+    const notice = "《核对接口》带来的话，不是本人说的：";
+    const model_prompt = "补上接口名";
+    const prompt = notice + "\n\n" + model_prompt;
+    const at = new Date().toISOString();
+    const item = { id: "flw_old", thread_id, message: "msg_old", status: "unsent", enqueued_at: at, instruction: prompt,
+      error: "desk 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」。" };
+    const kept = { request: { thread_id, channel: "session_send", permission_mode: "bypass", prompt },
+      model_prompt, notice, placed: true, by: { name: "model", hops: 2 } };
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
+    try {
+      db.prepare("INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)")
+        .run(item.id, JSON.stringify(item), JSON.stringify(kept), at);
+    } finally { db.close(); }
+    await page.reload();
+    const row = page.locator('[data-waiting="unsent"]');
+    await expect(row.getByRole("status")).toContainText("别的对话");
+    await expect(row.getByRole("button", { name: "重发", exact: true })).toHaveCount(0);
+    await capture(page, "carried-unsent");
+    await row.getByRole("button", { name: "按自动发", exact: true }).click();
+    const next = await desk.turn();
+    expect(next).toMatchObject({ thread_id, permission_mode: "auto", user_prompt: model_prompt });
+    expect(next.by).toBeFalsy();
+    desk.report(next, "session.started", { permission_mode: "auto" });
+    desk.report(next, "assistant.message", { text: "已补上" });
+    desk.report(next, "session.completed", {});
+    await expect(page.locator("[data-turn-answer]").last()).toContainText("已补上");
+    await page.reload();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText("这一轮按「自动」执行，这条对话仍是「完全放开」。", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-perm-trigger]:visible")).toHaveText("完全放开");
+    await capture(page, "carried-auto");
+  } finally { desk.leave(); }
 });

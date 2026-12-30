@@ -7925,6 +7925,10 @@ msgstr "按目录"
 msgid "按目录导入项目"
 msgstr "按目录导入项目"
 
+#: src/components/home/SaidRow.tsx
+msgid "按自动发"
+msgstr "按自动发"
+
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/RepositoriesPage.tsx
