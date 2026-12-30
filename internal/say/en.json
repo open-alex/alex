@@ -2723,7 +2723,13 @@
   "到点的 %d 件": "%d due",
   "上次没处理完的 %d 件": "%d left from last time",
   "，": ", ",
-  "只有总台那条对话能用这个工具": "Only the front desk conversation can use this tool",
+  "只有坐过总台的对话能用这个工具": "Only a conversation that has been at the front desk can use this tool",
+  "这一轮里不只本人说过话，不能代他转交。等本人自己说一句再转": "Others also spoke in this turn, so nothing can be passed on for him. Wait until the owner says something himself",
+  "这一轮里没有本人在总台说的、还没处置的原话可以转交。要给别的对话带话用 %s": "There is nothing the owner said at the front desk in this turn that is still open to pass on. To send another conversation a message, use %s",
+  "这一轮里有几句，用 event_id 指明一句：%s": "Several sentences came this turn; name one with event_id: %s",
+  "这条对话已经归档了": "That conversation is archived",
+  "就是这条对话，直接办": "That is this conversation; just do it here",
+  "原话交给《%s》了": "His words were passed to \u201c%s\u201d",
   "最多 2000 字，只留做到哪和下一步": "At most 2000 characters: where you are and what is next",
   "这一轮里不只本人说过话，不能照它派任务。等本人自己说一句再派": "The owner is not the only one who spoke in this turn, so no work can be handed out for it. Wait until the owner says so",
   "要写清标题、做什么、做到什么算完，part 从 1 开始": "Give a title, what to do and when it is done; part begins at 1",
@@ -2756,5 +2762,6 @@
   "那条对话": "That conversation",
   "那一轮已经结束，没有停别的。": " had ended that turn already; nothing else was stopped.",
   "没停成：%s": " could not be stopped: %s",
-  "请你确认停哪件": "Ask you which to stop"
+  "请你确认停哪件": "Ask you which to stop",
+  "原话转交": "Pass on your words"
 }

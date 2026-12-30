@@ -10,6 +10,7 @@ const (
 	DeskSettleTool = "alex_desk_settle"
 	DeskNoteTool   = "alex_desk_note"
 	DeskStopTool   = "alex_desk_stop"
+	DeskPassTool   = "alex_desk_pass"
 
 	MostStops = MostOptions - 1 // the last button stops nothing
 )
@@ -34,6 +35,15 @@ func DeskTools() []ToolPolicy {
 				"done_when":  str("What has to be true at the end, so that somebody can check it."),
 				"project_id": str("From alex_list_projects, if he named a project."),
 				"device":     str("Name of the device, only if he named one."),
+			}),
+		},
+		{
+			Name: DeskPassTool, Tier: TierWrite,
+			Description: "Hand what the owner just said here, word for word, to the conversation it belongs to. Do not rephrase it and do not answer it yourself. With thread_id: it adds to, or asks about, what that conversation holds. Without thread_id: you still hold unfinished work and this is something else, so a new conversation takes it and the reception from you. " +
+				"Afterwards end your turn: the answer reaches him there and does not come back to you. For several unrelated things in one sentence, or for another device or program, use alex_desk_start instead.",
+			InputSchema: object([]string{}, map[string]any{
+				"thread_id": str("From the other matters you were told of, or from alex_thread_list. Leave out for new work."),
+				"event_id":  str("Only if several of his sentences came this turn."),
 			}),
 		},
 		{

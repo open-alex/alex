@@ -470,7 +470,7 @@ func afterRestart(ctx context.Context, h *Hub, d store.Delivery, th domain.Threa
 	p.Copy = sess.WorktreePath
 	p.CopyGoesBack = goesBack(ctx, h, th.ID, d.Item.InputID)
 	p.OnlyTool = singleTool(ctx, h, th.ID, sess.ID)
-	p.Desk = p.OnlyTool == "" && isDesk(ctx, h, th.ID) && h.nodes.hasDesk(sess.NodeID)
+	p.Desk = p.OnlyTool == "" && (isDesk(ctx, h, th.ID) || satThere(ctx, h, th.ID)) && h.nodes.hasDesk(sess.NodeID)
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if free {
 		if p.UserPrompt, err = fromWhereItWas(ctx, h, d.Item); err != nil {

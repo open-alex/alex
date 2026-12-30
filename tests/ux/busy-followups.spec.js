@@ -20,7 +20,10 @@ async function begin(page, request, site, desk, width, home = desk) {
     desk: true, active_session_ids: active,
     answers: { "hub.steer_turn": (v) => { steers.push(v.prompt); return {}; } },
   });
+  let spoken = 0;
   const say = async (text) => {
+    // 总台忙着时首页的话默认交给新接待；要排进正在做的这条，就指定「主会话」。
+    if (desk && home && spoken++) await button(page, "主会话").click();
     const box = page.locator("main textarea:visible");
     await box.fill(text);
     await button(page, home ? "发送" : "发送消息").click();
