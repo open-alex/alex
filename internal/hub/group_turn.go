@@ -560,6 +560,10 @@ func groupPrefix(ctx context.Context, h *Hub, p domain.Profile, repos bool) stri
 }
 
 func outsiderPrompt(a domain.GroupAsk) string {
+	if a.Unasked {
+		block, _ := WrapExternalData("feishu-group", "question", a.Question)
+		return "一位同事在群里问了下面这句，没有 @ 你，过了几分钟还没有人答。查得到、有把握才答，直接说答案。查完还是答不了、拿不准，或者不归你管，就只写 " + staysOut + "，别的一个字都不写：\n" + block
+	}
 	asked := cmp.Or(a.Question, "（只 @ 了你，没有写别的。看群里刚才的话，弄清他要问什么。）")
 	block, _ := WrapExternalData("feishu-group", "question", asked)
 	return "一位同事在群里问你：\n" + block
@@ -646,7 +650,7 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 		case !seen[m.MessageID]:
 			lines = append(lines, line{m.At, name(m.Asker, ""), m.Text})
 		}
-		if heard := heardInstead(m.Stands); heard != "" {
+		if heard := heardInstead(m.Stands); heard != "" && (!m.Unasked || m.Stands != domain.AskFailed) { // of that one the group heard nothing
 			lines = append(lines, line{m.At, "你", heard})
 		}
 	}

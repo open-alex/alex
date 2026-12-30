@@ -10,6 +10,8 @@ export interface GroupInfo {
   name?: string;
   added_by?: "you" | "colleague";
   open: boolean;
+  /** 没有 @ 它，过几分钟没人答也接话。 */
+  unasked: boolean;
   /** 它的 profile 停用着。 */
   off?: boolean;
   today: GroupUse;
@@ -32,6 +34,7 @@ const call = <T>(method: string, path: string, body?: unknown) =>
 export const groupsApi = {
   list: () => call<GroupsInfo>("GET", ""),
   turn: ({ profile_id, chat_id }: GroupInfo, open: boolean) => call<GroupsInfo>("POST", "/switch", { profile_id, chat_id, open }),
+  unasked: ({ profile_id, chat_id }: GroupInfo, on: boolean) => call<GroupsInfo>("POST", "/unasked", { profile_id, chat_id, on }),
   closeAll: () => call<GroupsInfo>("POST", "/close-all"),
   networks: (list: string[]) => call<string[]>("PUT", "/networks", list),
 };

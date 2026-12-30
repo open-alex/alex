@@ -39,6 +39,7 @@ type FeishuMessage struct {
 	ChatID    string `json:"chat_id"`
 	ParentID  string `json:"parent_id,omitempty"`
 	RootID    string `json:"root_id,omitempty"`
+	ThreadID  string `json:"thread_id,omitempty"` // the topic it is in, or that somebody opened on it
 	SenderID  string `json:"sender_id"`
 	Sender    string `json:"sender_name,omitempty"`
 	MsgType   string `json:"msg_type"` // "text" | "audio" | ...
