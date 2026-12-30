@@ -31,6 +31,13 @@ for (const width of [1440, 390, 320]) {
           await expect(page).toHaveURL("/results");
           await expect(button(page, "新建事项")).toBeVisible();
           await fits(page.locator("main"));
+        } else if (name === "仓库") {
+          const views = page.getByRole("navigation", { name: "设备视图" });
+          await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+          await expect(button(page.locator("main"), "扫描设备")).toBeVisible();
+          await expect(bar(page).locator('a[href="/repositories"]')).toHaveCount(0);
+          await views.getByRole("link", { name: "设备" }).click();
+          await expect(page).toHaveURL("/nodes");
         } else if (name === "设备") {
           await page.locator("main").getByText("local", { exact: true }).filter({ visible: true }).first().click();
           await expect(page).toHaveURL(/\/nodes\/nod_/);

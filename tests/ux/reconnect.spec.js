@@ -505,6 +505,9 @@ for (const width of [390, 1440]) {
       await expect(page.locator("main")).not.toContainText("还没有发现仓库");
       await shot(page, "lost-repositories");
       await page.goBack();
+      await expect(page).toHaveURL(site.origin + "/nodes");
+      await page.goBack();
+      await expect(page).toHaveURL(site.origin + "/");
     }
 
     await site.start();

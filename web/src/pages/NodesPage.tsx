@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Plus, RefreshCw, ServerOff, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { DeviceTabs } from "./DeviceTabs";
 import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type NodeInfo } from "@/api/client";
@@ -84,6 +85,7 @@ export function NodesPage() {
 
       <div className="page-body">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
+          <DeviceTabs active="/nodes" />
           {!isUnread(nodesQ) && <TopologyStage
             nodes={nodes}
             slotActive={slotActive}

@@ -21,6 +21,10 @@ msgstr " · asks you if still no progress by {0}"
 msgid " · {count} 模型"
 msgstr " · {count, plural, one {{count} model} other {{count} models}}"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid " · 多个工作树"
+msgstr " · Multiple worktrees"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid " · 扫描未覆盖全部目录"
 msgstr " · the scan did not cover every directory"
@@ -71,6 +75,7 @@ msgstr ". Passed"
 #: src/components/OwnerList.tsx
 #: src/pages/NodeDirectories.tsx
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
 msgid "、"
 msgstr ", "
 
@@ -2779,6 +2784,10 @@ msgstr "Save first, then scan a code here to make the bot."
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "Once saved, it shares this with “{0}”. A change on either side changes both."
 
+#: src/pages/ProjectForm.tsx
+msgid "保存关联"
+msgstr "Save links"
+
 #: src/pages/ChannelsPage.tsx
 msgid "保存并启动"
 msgstr "Save and start"
@@ -3252,6 +3261,7 @@ msgstr "Select all importable repositories"
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProjectsPage.tsx
+#: src/pages/RepositoriesPage.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "全部"
 msgstr "All"
@@ -5649,10 +5659,6 @@ msgstr "In project “{0}”, move elsewhere"
 #: src/pages/ProjectsPage.tsx
 msgid "在项目中对话"
 msgstr "New project chat"
-
-#: src/pages/ProjectsPage.tsx
-msgid "在项目目录里开始的对话会列在这里。"
-msgstr "Conversations started in this project's folders appear here."
 
 #: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
@@ -11481,6 +11487,10 @@ msgstr "No topic reached 3 requests."
 msgid "没有这个名字的标签"
 msgstr "No tab with this name"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "没有远端"
+msgstr "No remote"
+
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "Can’t reach Alex. Check your network and try again"
@@ -11492,6 +11502,10 @@ msgstr "Could not reach Alex. Try again later"
 #: src/pages/ProfilePicks.tsx
 msgid "没有选"
 msgstr "Nothing chosen"
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "没有项目在用"
+msgstr "Not used by any project"
 
 #: src/components/MeetPortrait.tsx
 msgid "没看成"
@@ -11722,10 +11736,6 @@ msgstr "Add"
 #: src/components/models/TierSheet.tsx
 msgid "添加备用"
 msgstr "Add fallback"
-
-#: src/pages/ProjectWhere.tsx
-msgid "添加或调整"
-msgstr "Add or change"
 
 #: src/components/chat/Composer.tsx
 msgid "添加附件"
@@ -12047,8 +12057,11 @@ msgstr "Restart the original service or use the same startup method. No new pair
 msgid "用名字的头一个字"
 msgstr "First letter of the name"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "用在 "
+msgstr "Used by "
+
 #: src/pages/ProjectForm.tsx
-#: src/pages/ProjectWhere.tsx
 msgid "用已有的"
 msgstr "Use existing"
 
@@ -12263,6 +12276,10 @@ msgstr "Looks at the cache, executors, spending and recent failures. No model is
 #: src/components/MeetPortrait.tsx
 msgid "看了 {0} 句，共 {1} 句"
 msgstr "{0} of {1} sentences read"
+
+#: src/pages/ProjectWhere.tsx
+msgid "看仓库"
+msgstr "View repository"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Publishing.tsx
@@ -12991,10 +13008,6 @@ msgstr "Count as done"
 #: src/pages/SettingsPage.tsx
 msgid "管理"
 msgstr "Manage"
-
-#: src/pages/ProjectsPage.tsx
-msgid "管理仓库"
-msgstr "Manage repositories"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "管理关联"
@@ -13848,6 +13861,10 @@ msgstr "Device version"
 msgid "设备的磁盘满了。"
 msgstr "The device’s disk is full."
 
+#: src/pages/DeviceTabs.tsx
+msgid "设备视图"
+msgstr "Device views"
+
 #: src/pages/CapabilityList.tsx
 #: src/pages/ModelsPage.tsx
 msgid "设备离线"
@@ -13926,6 +13943,7 @@ msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "This Feishu message was recalled · text hidden"
 
 #: src/components/OwnerList.tsx
+#: src/pages/RepositoryTreeView.tsx
 msgid "详情"
 msgstr "Details"
 
@@ -14182,6 +14200,10 @@ msgstr "Who does it"
 #: src/components/TriggerDrawer.tsx
 msgid "调度表达式"
 msgstr "Schedule expression"
+
+#: src/pages/ProjectWhere.tsx
+msgid "调整"
+msgstr "Change"
 
 #: src/components/BudgetNotice.tsx
 #: src/components/home/HomeNotices.tsx
@@ -14648,6 +14670,10 @@ msgstr "No scheduled tasks yet"
 #: src/components/shell/Tree.tsx
 msgid "还没有对话"
 msgstr "No chats yet"
+
+#: src/pages/ProjectsPage.tsx
+msgid "还没有对话。没有目录也能直接开始。"
+msgstr "No conversations yet. You can start one without a folder."
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "还没有扫描过，设备连上后再扫描。"
@@ -15356,6 +15382,10 @@ msgstr "Works with · {0}"
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "With Full access, hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
 
+#: src/pages/ProjectWhere.tsx
+msgid "选一个"
+msgstr "Choose"
+
 #: src/components/MergeProject.tsx
 msgid "选一个项目"
 msgstr "Choose a project"
@@ -15388,6 +15418,11 @@ msgstr "Choose the directory it works in"
 #: src/pages/ProfilePicks.tsx
 msgid "选择"
 msgstr "Choose"
+
+#. placeholder {0}: repo.Name
+#: src/pages/RepositoryTreeView.tsx
+msgid "选择 {0}"
+msgstr "Select {0}"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "选择 {title}"

@@ -271,10 +271,13 @@ export async function openMore(page) {
   await bar(page).getByRole("button", { name: "更多", exact: true }).click();
   return page.getByRole("menu", { name: "更多", exact: true });
 }
-/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，归在设置里的都从设置进。 */
+/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，仓库从设备进，归在设置里的从设置进。 */
 export async function visit(page, name) {
   const exact = { name, exact: true }, phone = page.viewportSize().width < 768;
-  if (["渠道", "Profile", "模型", "可观测"].includes(name)) {
+  if (name === "仓库") {
+    await visit(page, "设备");
+    await page.getByRole("navigation", { name: "设备视图" }).getByRole("link", exact).click();
+  } else if (["渠道", "Profile", "模型", "可观测"].includes(name)) {
     await visit(page, "设置");
     if (phone) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: name });
     else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();

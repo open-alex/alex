@@ -215,7 +215,7 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   const saved = (await result.json())[0].folders[0];
   expect(saved.workdir_id).toBeTruthy();
   expect(saved.vcs).toBe("git");
-  await button(page, "编辑项目").click();
+  await button(page, "调整").click();
   const path = field(page, "搜仓库或粘贴路径");
   for (const [wrong, why] of [["~/工作 区/不存在", "目录不存在"], ["~/工作 区/普通文件.txt", "不是目录"]]) {
     await path.fill(wrong);
@@ -227,7 +227,7 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   await expect(page.locator("[data-current-path]")).toHaveText(repo);
   await button(page, "用这个目录").click();
   await expect(page.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(1);
-  await button(page, "保存项目").click();
+  await button(page, "保存关联").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(
     (await (await request.get("/api/v1/projects", { headers })).json())[0]

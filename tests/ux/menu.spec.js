@@ -9,7 +9,7 @@ const line = (page, name) => nav(page).getByRole("link", { name, exact: true });
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单" });
 const names = (page, part) => nav(page).locator(`[data-l=${part}] .act[href] .act-t`).allTextContents();
 const top = async (page) => (await names(page, "top")).join(" "), rest = async (page) => (await names(page, "rest")).join(" ");
-const USUAL = "总台 事项 对话 项目 自动化", USUAL_REST = "仓库 设备 知识库 设置";
+const USUAL = "总台 事项 对话 项目 自动化", USUAL_REST = "设备 知识库 设置";
 const middle = async (page, at) => {
   await still(page);
   const { x, y, width, height } = await at.boundingBox();
@@ -61,7 +61,7 @@ test.describe("域名入口", () => {
     } finally { await other.close(); }
 
     const search = searchBox(page);
-    for (const [word, to] of [["自动化", "/automations"], ["知识库", "/knowledge"], ["可观测", "/telemetry"], ["渠道", "/channels"]]) {
+    for (const [word, to] of [["仓库", "/repositories"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["可观测", "/telemetry"], ["渠道", "/channels"]]) {
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill(word);
       await page.locator("[cmdk-group]").filter({ has: page.getByText("页面", { exact: true }) }).getByRole("option", { name: word }).click();
@@ -237,6 +237,7 @@ test("全都留在菜单里就没有更多；正看着的页在更多里它自�
   await page.goto("/");
   await expect(line(page, "设置")).toBeVisible();
   await expect(more(page)).toBeHidden();
+  await expect(nav(page).locator('a[href="/repositories"]')).toHaveCount(0);
   const [x, y] = await middle(page, line(page, "设置"));
   await page.mouse.move(x, y);
   await page.mouse.down();

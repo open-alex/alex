@@ -21,6 +21,10 @@ msgstr " · {0} 仍无进展就问你"
 msgid " · {count} 模型"
 msgstr " · {count} 模型"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid " · 多个工作树"
+msgstr " · 多个工作树"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid " · 扫描未覆盖全部目录"
 msgstr " · 扫描未覆盖全部目录"
@@ -71,6 +75,7 @@ msgstr "，已通过"
 #: src/components/OwnerList.tsx
 #: src/pages/NodeDirectories.tsx
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
 msgid "、"
 msgstr "、"
 
@@ -2779,6 +2784,10 @@ msgstr "保存以后，在这里扫码建机器人。"
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "保存以后和「{0}」用同一份，改哪边两边都变。"
 
+#: src/pages/ProjectForm.tsx
+msgid "保存关联"
+msgstr "保存关联"
+
 #: src/pages/ChannelsPage.tsx
 msgid "保存并启动"
 msgstr "保存并启动"
@@ -3252,6 +3261,7 @@ msgstr "全选可导入仓库"
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProjectsPage.tsx
+#: src/pages/RepositoriesPage.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "全部"
 msgstr "全部"
@@ -5649,10 +5659,6 @@ msgstr "在项目「{0}」里，改归别的"
 #: src/pages/ProjectsPage.tsx
 msgid "在项目中对话"
 msgstr "在项目中对话"
-
-#: src/pages/ProjectsPage.tsx
-msgid "在项目目录里开始的对话会列在这里。"
-msgstr "在项目目录里开始的对话会列在这里。"
 
 #: src/pages/FeishuScan.tsx
 msgid "在飞书里打开"
@@ -11481,6 +11487,10 @@ msgstr "没有达到 3 次的话题。"
 msgid "没有这个名字的标签"
 msgstr "没有这个名字的标签"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "没有远端"
+msgstr "没有远端"
+
 #: src/api/webAccess.ts
 msgid "没有连上 Alex，请检查网络后再试"
 msgstr "没有连上 Alex，请检查网络后再试"
@@ -11492,6 +11502,10 @@ msgstr "没有连上 Alex，请稍后再试"
 #: src/pages/ProfilePicks.tsx
 msgid "没有选"
 msgstr "没有选"
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "没有项目在用"
+msgstr "没有项目在用"
 
 #: src/components/MeetPortrait.tsx
 msgid "没看成"
@@ -11722,10 +11736,6 @@ msgstr "添加"
 #: src/components/models/TierSheet.tsx
 msgid "添加备用"
 msgstr "添加备用"
-
-#: src/pages/ProjectWhere.tsx
-msgid "添加或调整"
-msgstr "添加或调整"
 
 #: src/components/chat/Composer.tsx
 msgid "添加附件"
@@ -12047,8 +12057,11 @@ msgstr "用原服务或原启动方式重启节点，不用重新配对。若启
 msgid "用名字的头一个字"
 msgstr "用名字的头一个字"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "用在 "
+msgstr "用在 "
+
 #: src/pages/ProjectForm.tsx
-#: src/pages/ProjectWhere.tsx
 msgid "用已有的"
 msgstr "用已有的"
 
@@ -12263,6 +12276,10 @@ msgstr "看一遍缓存、执行器、花费和最近的失败，不调用模型
 #: src/components/MeetPortrait.tsx
 msgid "看了 {0} 句，共 {1} 句"
 msgstr "看了 {0} 句，共 {1} 句"
+
+#: src/pages/ProjectWhere.tsx
+msgid "看仓库"
+msgstr "看仓库"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Publishing.tsx
@@ -12991,10 +13008,6 @@ msgstr "算做完"
 #: src/pages/SettingsPage.tsx
 msgid "管理"
 msgstr "管理"
-
-#: src/pages/ProjectsPage.tsx
-msgid "管理仓库"
-msgstr "管理仓库"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "管理关联"
@@ -13848,6 +13861,10 @@ msgstr "设备版本"
 msgid "设备的磁盘满了。"
 msgstr "设备的磁盘满了。"
 
+#: src/pages/DeviceTabs.tsx
+msgid "设备视图"
+msgstr "设备视图"
+
 #: src/pages/CapabilityList.tsx
 #: src/pages/ModelsPage.tsx
 msgid "设备离线"
@@ -13926,6 +13943,7 @@ msgid "该飞书消息已撤回 · 正文已隐藏"
 msgstr "该飞书消息已撤回 · 正文已隐藏"
 
 #: src/components/OwnerList.tsx
+#: src/pages/RepositoryTreeView.tsx
 msgid "详情"
 msgstr "详情"
 
@@ -14182,6 +14200,10 @@ msgstr "谁来做"
 #: src/components/TriggerDrawer.tsx
 msgid "调度表达式"
 msgstr "调度表达式"
+
+#: src/pages/ProjectWhere.tsx
+msgid "调整"
+msgstr "调整"
 
 #: src/components/BudgetNotice.tsx
 #: src/components/home/HomeNotices.tsx
@@ -14648,6 +14670,10 @@ msgstr "还没有定时任务"
 #: src/components/shell/Tree.tsx
 msgid "还没有对话"
 msgstr "还没有对话"
+
+#: src/pages/ProjectsPage.tsx
+msgid "还没有对话。没有目录也能直接开始。"
+msgstr "还没有对话。没有目录也能直接开始。"
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "还没有扫描过，设备连上后再扫描。"
@@ -15356,6 +15382,10 @@ msgstr "适用端 · {0}"
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
+#: src/pages/ProjectWhere.tsx
+msgid "选一个"
+msgstr "选一个"
+
 #: src/components/MergeProject.tsx
 msgid "选一个项目"
 msgstr "选一个项目"
@@ -15388,6 +15418,11 @@ msgstr "选它在哪个目录里做"
 #: src/pages/ProfilePicks.tsx
 msgid "选择"
 msgstr "选择"
+
+#. placeholder {0}: repo.Name
+#: src/pages/RepositoryTreeView.tsx
+msgid "选择 {0}"
+msgstr "选择 {0}"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "选择 {title}"
