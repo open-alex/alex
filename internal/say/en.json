@@ -792,6 +792,7 @@
   "单独处理这批附件": "Handle this batch of attachments separately",
   "历史版本总量超过 16 MiB，请导出后整理": "The earlier versions exceed 16 MiB together. Export and tidy them",
   "原会话太大，模型收不下": "the original session was too large for the model",
+  "原会话没有打开，改用记录接着做。": "The original session could not be opened. Going on from the record instead.",
   "原会话连着两次打不开": "the original session failed to open twice in a row",
   "原会话里有你的个人档案，这一轮不能用": "the original session holds your profile, which this turn may not use",
   "原因：%s\n下一步：%s": "Reason: %s\nNext: %s",
