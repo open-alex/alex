@@ -27,6 +27,7 @@ func TestCompactingIsToldOnce(t *testing.T) {
 	}{
 		{"claude", "claude/compacted.ndjson", "", ""},
 		{"claude, once it did not work", "claude/compacted.ndjson", `"subtype":"init"`, failed},
+		{"claude, no summary", "claude/compacted.ndjson", `"subtype":"compact_boundary"`, `{"type":"user","session_id":"ses-replay-compacted","message":{"content":[{"type":"text","text":"not a summary"}]}}`},
 		{"codex", "codex/compacted.ndjson", "", ""},
 		{"codex, both notices", "codex/compacted.ndjson", `"contentTokenCount"`, older},
 		{"codex, a helper as well", "codex/compacted.ndjson", `"method":"turn/started"`, helper},
@@ -56,9 +57,13 @@ func TestCompactingIsToldOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got []string
+			var detail *domain.Compaction
 			for limit := time.After(stopLimit); !slices.Contains(got, "completed"); {
 				select {
 				case ev := <-a.Events():
+					if ev.Kind == "compacted" {
+						detail = ev.Compaction
+					}
 					if slices.Contains([]string{"tool_completed", "compacted", "message", "completed", "error"}, ev.Kind) {
 						got = append(got, ev.Kind)
 					}
@@ -68,6 +73,22 @@ func TestCompactingIsToldOnce(t *testing.T) {
 			}
 			if want := []string{"tool_completed", "compacted", "message", "completed"}; !slices.Equal(got, want) {
 				t.Errorf("heard %v, want %v", got, want)
+			}
+			if a.Kind() == domain.HarnessCodex {
+				if detail != nil {
+					t.Fatalf("ordinary usage reports are not compaction counts: %+v", detail)
+				}
+				return
+			}
+			if detail == nil || detail.PreTokens == nil || *detail.PreTokens != 124423 || detail.PostTokens == nil || *detail.PostTokens != 1916 {
+				t.Fatalf("missing boundary counts: %+v", detail)
+			}
+			if tc.after == `"subtype":"compact_boundary"` {
+				if detail.Summary != "" {
+					t.Fatalf("accepted ordinary user text: %q", detail.Summary)
+				}
+			} else if !strings.Contains(detail.Summary, "read notes.md") {
+				t.Fatalf("missing continuation: %q", detail.Summary)
 			}
 		})
 	}

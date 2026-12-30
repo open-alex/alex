@@ -1387,7 +1387,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventQuotaReported, map[string]any{"windows": ev.Quota})
 	case "compacted":
 		d.told.forget(ev.SessionID)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{})
+		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{"compaction": ev.Compaction})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, over))

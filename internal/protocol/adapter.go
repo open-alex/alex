@@ -122,6 +122,7 @@ type AdapterEvent struct {
 	CostReported   bool  // distinguishes an explicitly reported zero from a missing price
 	ContextTokens  int64 // of "usage": all that went into the last request, 0 if not known
 	ContextWindow  int64 // of "usage": the most this model takes, 0 if not known
+	Compaction     *domain.Compaction
 	PrefixReused   bool
 	ErrorClass     domain.ErrorClass
 	ErrorMessage   string

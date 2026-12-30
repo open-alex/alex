@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -194,9 +195,39 @@ func takeActivity(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th d
 // keepNotice puts into the conversation what the owner has to know of a turn that
 // goes on.
 func keepNotice(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta, by, text string) {
-	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
-		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: by, Direction: "internal", Content: text})
+	m := domain.Message{ID: domain.MessageID(recordID("msg_", commandID(meta.ID, meta.Command), ev)),
+		ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: by, Direction: "internal", Content: text}
+	if by == store.CompactedSender {
+		m.Compaction = reportedCompaction(ev.Payload)
+	}
+	_, _ = h.store.AppendMessage(ctx, m)
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+}
+
+// An old device sends only the notice. Missing fields stay absent, including
+// when the only text would expose private context inserted by the Hub.
+func reportedCompaction(payload json.RawMessage) *domain.Compaction {
+	var data struct {
+		Compaction domain.Compaction `json:"compaction"`
+	}
+	if json.Unmarshal(payload, &data) != nil {
+		return nil
+	}
+	d := data.Compaction
+	if d.PreTokens != nil && *d.PreTokens < 0 {
+		d.PreTokens = nil
+	}
+	if d.PostTokens != nil && *d.PostTokens < 0 {
+		d.PostTokens = nil
+	}
+	if strings.Contains(d.Summary, "<external_data") || strings.Contains(d.Summary, "<alex_delta>") {
+		d.Summary = ""
+	}
+	d.Summary = clip(scrub(d.Summary), 32000)
+	if d == (domain.Compaction{}) {
+		return nil
+	}
+	return &d
 }
 
 // One-shot and group replies carry optional numeric prices. Older devices

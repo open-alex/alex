@@ -507,7 +507,17 @@ type MessageAttachment struct {
 	URL         string `json:"url"`
 }
 
+// Compaction contains only what the executor reported at a successful boundary.
+// A missing count differs from an explicit zero.
+type Compaction struct {
+	PreTokens  *int64 `json:"pre_tokens,omitempty"`
+	PostTokens *int64 `json:"post_tokens,omitempty"`
+	Summary    string `json:"summary,omitempty"`
+}
+
 type Message struct {
+	HasCompaction bool        `json:"HasCompaction,omitempty"`
+	Compaction    *Compaction `json:"-"` // only on the owner's full timeline row
 	ID            MessageID
 	ChatID        ChatID
 	ThreadID      ThreadID

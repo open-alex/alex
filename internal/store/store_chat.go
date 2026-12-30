@@ -696,14 +696,23 @@ func appendMessageWithClass(ctx context.Context, db messageWriter, m domain.Mess
 			attBytes = b
 		}
 	}
+	var compacted *string
+	if m.Compaction != nil {
+		raw, err := json.Marshal(m.Compaction)
+		if err != nil {
+			return m, err
+		}
+		compacted = new(string(raw))
+		m.HasCompaction = true
+	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished, error_class, error_instruction, error_command, received_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ?5='user' THEN (
+		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished, error_class, error_instruction, error_command, compaction, received_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ?5='user' THEN (
  SELECT json_extract(item,'$.enqueued_at') FROM instructions WHERE source='followup' AND json_extract(item,'$.message')=?1
  AND json_extract(item,'$.thread_id')=?3 ORDER BY rowid LIMIT 1) END)`,
 		string(m.ID), string(m.ChatID), string(m.ThreadID), string(m.SessionID),
 		m.SenderType, m.SenderID, m.Direction, m.Content, string(attBytes), m.ExternalMsgID, recInt, trInt, m.TranscriptRef, m.TokenEstimate,
-		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished, class, command.Instruction, command.Wire,
+		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished, class, command.Instruction, command.Wire, compacted,
 	)
 	return m, err
 }
@@ -804,7 +813,7 @@ func messageWindow(ctx context.Context, db instructionReader, threadID domain.Th
 	rows, err := db.QueryContext(ctx,
 		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY `+position+`) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND replaced_by='' AND NOT (sender_type='user' AND sender_id='handoff')),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
- SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,`+at+`,unfinished,
+ SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,`+at+`,unfinished,compaction IS NOT NULL,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)
   FROM messages WHERE rowid IN (SELECT rid FROM w)
   ORDER BY rtrim(`+at+`,'Z'),rowid`, threadID, target, limit)
@@ -816,7 +825,7 @@ func messageWindow(ctx context.Context, db instructionReader, threadID domain.Th
 		var m domain.Message
 		var mid, cid, tid, sid, attJSON, cAt string
 		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &m.Unfinished, &older, &newer); err != nil {
+		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &m.Unfinished, &m.HasCompaction, &older, &newer); err != nil {
 			return nil, false, false, err
 		}
 		m.ID = domain.MessageID(mid)

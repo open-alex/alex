@@ -4519,6 +4519,16 @@ msgstr "历史记录"
 msgid "历史读取不完整"
 msgstr "历史读取不完整"
 
+#. placeholder {0}: record.pre_tokens.toLocaleString(locale)
+#: src/components/home/Compacted.tsx
+msgid "压缩前 {0} token"
+msgstr "压缩前 {0} token"
+
+#. placeholder {0}: record.post_tokens.toLocaleString(locale)
+#: src/components/home/Compacted.tsx
+msgid "压缩后 {0} token"
+msgstr "压缩后 {0} token"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
@@ -8219,6 +8229,10 @@ msgstr "打开 Lark 控制台"
 msgid "打开《{0}》"
 msgstr "打开《{0}》"
 
+#: src/components/home/Compacted.tsx
+msgid "打开《{name}》"
+msgstr "打开《{name}》"
+
 #: src/components/home/TaskCard.tsx
 msgid "打开《{title}》"
 msgstr "打开《{title}》"
@@ -8396,6 +8410,10 @@ msgstr "执行器受限"
 #: src/components/chat/Composer.tsx
 msgid "执行器和设备"
 msgstr "执行器和设备"
+
+#: src/components/home/Compacted.tsx
+msgid "执行器带回的摘要"
+msgstr "执行器带回的摘要"
 
 #: src/components/home/Steps.tsx
 msgid "执行器未提供更多详情"
@@ -10426,6 +10444,7 @@ msgstr "未命名事项"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/Compacted.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx

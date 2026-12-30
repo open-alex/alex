@@ -81,7 +81,7 @@ type timelineRow struct {
 	Also        *alsoSent                  `json:"also,omitempty"`
 	TopicAdvice *store.TopicAdvice         `json:"topic_advice,omitempty"`
 	ID          string                     `json:"id"`
-	Kind        string                     `json:"kind"` // said, answer, failed, receipt, result or news
+	Kind        string                     `json:"kind"` // said, answer, failed, receipt, result, compacted or news
 	At          time.Time                  `json:"at"`
 	Text        string                     `json:"text"`
 	More        bool                       `json:"more,omitempty"`
@@ -103,10 +103,11 @@ type timelineRow struct {
 	Route    *timelineRoute  `json:"route,omitempty"`
 	Quote    *quotedLine     `json:"quote,omitempty"`
 
-	Session    domain.SessionID `json:"session_id,omitempty"`
-	To         []saidShort      `json:"to,omitempty"`
-	Steps      int              `json:"steps,omitempty"` // tools only
-	HasSummary bool             `json:"has_summary,omitempty"`
+	Session       domain.SessionID `json:"session_id,omitempty"`
+	To            []saidShort      `json:"to,omitempty"`
+	Steps         int              `json:"steps,omitempty"` // tools only
+	HasCompaction bool             `json:"has_compaction,omitempty"`
+	HasSummary    bool             `json:"has_summary,omitempty"`
 
 	// Of all the executors that had it, one after the other.
 	Took  int64               `json:"took_ms,omitempty"`
@@ -241,7 +242,7 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 					p.said = append(p.said, l)
 				}
 			}
-		case l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender:
+		case l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender || l.By == store.CompactedSender:
 			if !l.Gone {
 				aside = append(aside, l)
 			}
@@ -364,7 +365,9 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 		if b.desk.On && !main {
 			// Filter before pagination, and before pairing answers. One turn
 			// may have heard sentences from several different entry points.
-			aside = nil
+			// Compactions identify their own conversation even when its inputs
+			// are kept off the main desk.
+			aside = slices.DeleteFunc(aside, func(l store.TalkLine) bool { return l.By != store.CompactedSender })
 			for _, p := range parts {
 				p.said = slices.DeleteFunc(p.said, func(l store.TalkLine) bool { return !l.AtDesk && (talk.ChatPage[l.ID] || l.By == "cli") })
 			}
@@ -378,6 +381,8 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 			}
 			kind := "receipt"
 			switch l.By {
+			case store.CompactedSender:
+				kind = "compacted"
 			case store.ResultSender:
 				kind = "result"
 			case store.NewsSender:
@@ -622,6 +627,9 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 	for _, r := range rows {
 		text := texts[r.line.ID]
 		switch r.Kind {
+		case "compacted":
+			r.Text, r.HasCompaction = text.Content, text.HasCompaction
+			continue
 		case "news":
 			if strings.HasPrefix(r.line.Key, deskWake) {
 				r.Text = say.T("正在跟进")
@@ -1064,6 +1072,7 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 var errNotOnTimeline = errors.New("not on the timeline")
 
 type timelineWholeView struct {
+	Compaction *domain.Compaction                  `json:"compaction,omitempty"`
 	Cuts       map[domain.MessageID]store.DraftCut `json:"cuts,omitempty"`
 	Incomplete bool                                `json:"incomplete"` // the last message, separate from truncation in earlier parts
 	ID         domain.MessageID                    `json:"id"`
@@ -1134,6 +1143,10 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 	row := b.row(m.ThreadID, id)
 	if !ok || m.Recalled || row == nil {
 		return view, errNotOnTimeline
+	}
+	if row.Kind == "compacted" {
+		view.Text, view.Compaction = m.Content, m.Compaction
+		return view, nil
 	}
 	if string(at) == id {
 		if words, err = h.store.Words(ctx, row.before, 0); err != nil {
