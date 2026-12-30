@@ -586,7 +586,7 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
         if run([pw, "install", *deps, "--only-shell", "chromium"], log, ux, PLAYWRIGHT_SKIP_BROWSER_GC="1"):
             return 1
         match = "/(" + "|".join(re.escape(name) for name in specs) + ")$"
-        workers = 2 if os.environ.get("GITHUB_ACTIONS") == "true" else min(4, max(2, (os.cpu_count() or 2) // 4))
+        workers = 1 if os.environ.get("ALEX_UX_PATIENT") else 2 if os.environ.get("GITHUB_ACTIONS") == "true" else min(4, max(2, (os.cpu_count() or 2) // 4))
         args = [pw, "test", f"--workers={workers}", "--shuffle=alex-v1", match]
         env = {}
         if exact:
