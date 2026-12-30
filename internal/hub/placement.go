@@ -71,6 +71,14 @@ func given(cwd string) string {
 // to. If there is none it says so here, before anything is sent. What a scheduled
 // task says is new work, whatever conversation it goes on in.
 func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
+	if req.home != nil && req.home.checked != nil {
+		v := req.home.checked
+		if req.transfer == nil || req.transfer.ScopeSnapshot == "" || req.transfer.ScopeSnapshot != v.snapshot ||
+			req.PermissionMode != domain.PermPlan || req.ProjectID != v.project || req.CWD != v.folder.Path || !h.nodes.IsOnline(v.folder.NodeID) {
+			return nil, store.ErrStaleControl
+		}
+		return spots{v.folder.NodeID: {dir: v.folder.Path, info: &v.info}}, nil
+	}
 	home := req.home != nil && req.home.project.ID != ""
 	if req.ThreadID != "" && req.firing == nil && (req.home == nil || !req.home.begins) {
 		if last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); err == nil {

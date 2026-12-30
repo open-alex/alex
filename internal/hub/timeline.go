@@ -94,7 +94,8 @@ type timelineRow struct {
 	State    string          `json:"state,omitempty"`           // unsent, queued, running, owner, done, failed or stopped
 	Note     string          `json:"note,omitempty"`
 	Words    string          `json:"words,omitempty"` // the number of what has not gone out
-	Now      bool            `json:"now,omitempty"`   // see followupView
+	StopNext string          `json:"stop_next,omitempty"`
+	Now      bool            `json:"now,omitempty"` // see followupView
 	Apart    bool            `json:"apart,omitempty"`
 	MovedTo  domain.ThreadID `json:"moved_to,omitempty"`
 	Decision string          `json:"decision,omitempty"`
@@ -867,7 +868,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 				continue
 			}
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
-				State: "queued", Note: v.Note, Words: f.ID, MovedTo: v.MovedTo, Decision: v.Decision, Sending: f.Status == store.FollowupSending, Now: v.Now, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
+				State: "queued", Note: v.Note, Words: f.ID, MovedTo: v.MovedTo, Decision: v.Decision, Sending: f.Status == store.FollowupSending, Now: v.Now, StopNext: v.StopNext, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
 			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
 				r.State = "unsent"
 			} else if f.Status == store.FollowupApart {

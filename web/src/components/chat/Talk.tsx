@@ -269,8 +269,9 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     if (w) return (
       <SaidBubble text={w.text} files={w.attachments} at={at} pending={w.status === "apart" ? undefined : w.status === "unsent" ? "rejected" : "queued_offline"}>
         {w.status === "apart" ? w.moved_to && <Moved to={w.moved_to} why={w.decision} /> :
-          <Kept id={w.id} at={w.status} note={w.note} why={w.decision} now={w.now} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
+          <Kept id={w.id} at={w.status} note={w.note} why={w.decision} now={w.now} stopNext={w.stop_next} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
             onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />}
+        {w.result && <p data-apart-result className="hm-note max-w-full break-words">{plain(w.result)}</p>}
         <div className="hm-go"><time dateTime={w.at}>{at}</time></div>
       </SaidBubble>
     );

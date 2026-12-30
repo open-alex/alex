@@ -14,7 +14,8 @@ const line = (v) => console.log(JSON.stringify(v));
 const words = process.argv.at(-1).trim().split("\\n").at(-1);
 const mode = process.argv[process.argv.indexOf("--permission-mode") + 1];
 line({ type: "system", subtype: "init", session_id: "native", permissionMode: mode });
-fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify({ words, mode, prompt: process.argv.at(-1) }) + "\\n");
+if (words === "整理值班手册") fs.writeFileSync(process.env.HOME + "/manual.md", "值班手册草稿");
+fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify({ words, mode, resumed: process.argv.includes("--resume"), prompt: process.argv.at(-1) }) + "\\n");
 (function finish() {
   if (!fs.existsSync(__filename)) return;
   if (!fs.existsSync(process.env.HOME + "/go")) return setTimeout(finish, 30);
@@ -99,22 +100,34 @@ for (const width of [390, 1440]) {
 }
 
 for (const width of [390, 1440]) {
-  test(width + "px 不支持插话时说明原因，不停掉原工作，仍按顺序发", async ({ page, hubHome }) => {
+  test(width + "px Claude Code 只有本人点停下才先办选中的这句，保留原会话和其他排队消息", async ({ page, hubHome }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
     await busy(page, hubHome);
+    const where = page.url();
+    await say(page, "再加一个日期");
     await say(page, "先别动标题");
-    await expect(button(waiting(page), "另开对话")).toBeVisible();
+    await expect(waiting(page)).toHaveCount(2);
+    if (width === 1440) await page.goto("/");
+    const row = page.locator("[data-waiting]").last();
+    const stop = button(row, "停下当前这轮，接着做这句");
+    await expect(stop).toBeVisible();
+    await expect(button(row, "插话")).toHaveCount(0);
+    await expect(button(row, "另开对话")).toBeVisible();
     await capture(page, "cut-in");
-    await button(waiting(page), "插话").click();
-    await expect(page.getByRole("alert")).toContainText("当前轮不支持插话，这句仍会按原顺序发");
-    await expect(waiting(page)).toContainText("等它做完就发");
-    await expect(notice(page)).toHaveCount(0);
     expect(turns(hubHome)).toHaveLength(1);
+    await stop.click();
+    await expect.poll(() => turns(hubHome).length).toBe(2);
+    expect(turns(hubHome)[1]).toMatchObject({ words: "先别动标题", resumed: true });
+    expect(readFileSync(join(hubHome, "manual.md"), "utf8")).toBe("值班手册草稿");
+    await page.goto(where);
+    await expect(waiting(page)).toHaveCount(1);
+    await expect(waiting(page)).toContainText("再加一个日期");
+    await capture(page, "resumed");
     await finish(hubHome);
-    await expect(page.getByText("办好了：先别动标题")).toBeVisible();
+    await expect(page.getByText("办好了：再加一个日期")).toBeVisible();
     await expect(waiting(page)).toHaveCount(0);
-    expect(turns(hubHome).map((t) => t.words)).toEqual(["整理值班手册", "先别动标题"]);
+    expect(turns(hubHome).map((t) => t.words)).toEqual(["整理值班手册", "先别动标题", "再加一个日期"]);
   });
 
   test(width + "px 总台那句排在别的事后面，点另开对话就单独开始，原来的照常做", async ({ page, hubHome }) => {

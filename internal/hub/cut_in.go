@@ -17,8 +17,7 @@ import (
 
 var noCutIn = say.Later("当前轮不支持插话，这句仍会按原顺序发")
 
-// Offer the action even while a device starts or lacks steer. A tap then
-// explains why the request stays in the queue; it can never imply stop.
+// Both actions require a live turn and an ordinary sentence from the owner.
 func canCutIn(ctx context.Context, h *Hub, f store.Followup, last domain.Session, turns []store.Delivery) bool {
 	req := unpack(f)
 	if f.Status != store.FollowupHeld || !ordinary(f, req) || len(turns) == 0 || !h.verifiedOwner(ctx, req.ownerBinding) {
@@ -26,6 +25,18 @@ func canCutIn(ctx context.Context, h *Hub, f store.Followup, last domain.Session
 	}
 	cur := turns[len(turns)-1].Item
 	return cur.SessionID == last.ID && cur.StopAt == nil
+}
+
+// Bind a destructive click to the exact turn shown on the page. A stale
+// page must never interrupt its successor, even in the same native session.
+func stopNextTurn(ctx context.Context, h *Hub, f store.Followup, last domain.Session, turns []store.Delivery) string {
+	if last.Harness != domain.HarnessCC || hearsMidTurn(last.Harness) || last.CLISessionRef == "" ||
+		last.Status != domain.SessionRunning && last.Status != domain.SessionWaitingApproval ||
+		len(turns) != 1 || !canCutIn(ctx, h, f, last, turns) || turns[0].Item.Others ||
+		cutOff(h, turns[0].Item) || isEnding(h, f.ThreadID) || awaits(ctx, h, f) != "" {
+		return ""
+	}
+	return turns[0].Item.ID
 }
 
 // canBeginApart tells whether a waiting sentence can go to a new conversation. What was
@@ -37,13 +48,17 @@ func canBeginApart(ctx context.Context, h *Hub, f store.Followup, th domain.Thre
 }
 
 func ordinary(f store.Followup, req SendRequest) bool {
-	return f.Again == "" && !f.Narrower && !f.Instead && !f.Now && req.firing == nil && req.controlNotice == "" &&
+	return !f.AutoApart && f.Again == "" && !f.Narrower && !f.Instead && !f.Now && req.firing == nil && req.controlNotice == "" &&
 		req.onlyTool == "" && !req.chose && req.asked == "" && req.missionItemID == "" && !req.coordinator && !req.settles &&
 		!req.boundedWork && req.by.Name != itself && !req.by.Helps && req.Recognition == nil && req.Replaces == ""
 }
 
 // sayNow only attempts a steer. Never convert refusal into interruption.
 func sayNow(ctx context.Context, h *Hub, id, by string) error {
+	return cutIn(ctx, h, id, by, "")
+}
+
+func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
 	if !h.verifiedOwner(ctx, by) {
 		return refusal(say.T("只有本人能改"))
 	}
@@ -65,6 +80,12 @@ func sayNow(ctx context.Context, h *Hub, id, by string) error {
 	}
 	if f.Status != store.FollowupHeld {
 		return errFollowupGone
+	}
+	if stopID != "" {
+		if by != webOwner || stopNextTurn(ctx, h, f, last, turns) != stopID {
+			return refusal(say.T(noCutIn))
+		}
+		return stopAndSend(ctx, h, f, turns[0])
 	}
 	if !canCutIn(ctx, h, f, last, turns) {
 		return refusal(say.T(noCutIn))
@@ -103,6 +124,25 @@ func sayNow(ctx context.Context, h *Hub, id, by string) error {
 	return refusal(say.T(noCutIn))
 }
 
+// The conversation is held. Mark the selected sentence before requesting
+// the stop, since the device may report the end before replying to the RPC.
+func stopAndSend(ctx context.Context, h *Hub, f store.Followup, turn store.Delivery) error {
+	was := f
+	f.Now, f.Past, f.Decision = true, turn.Item.ID, "手动停下当前轮，接着做这句"
+	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); !ok || err != nil {
+		return cmp.Or(err, error(errFollowupGone))
+	}
+	reached, err := stopTurn(ctx, h, turn, "now")
+	if err != nil || !reached {
+		was.Decision = "未停下，按原顺序发"
+		_, restore := h.store.MoveFollowup(ctx, was, store.FollowupHeld)
+		return cmp.Or(err, restore, error(errFollowupGone))
+	}
+	freeBehind(ctx, h, turn.Item)
+	sendHeld(ctx, h, f.ThreadID) // still waits for the terminal event if necessary
+	return nil
+}
+
 // beginApart and the automatic decision serialize with sendHeld, sayNow and drop.
 func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
@@ -121,7 +161,7 @@ func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendRe
 	if err != nil {
 		return SendResult{}, err
 	}
-	return transferFollowup(ctx, h, f, who, "", "手动另开")
+	return transferFollowup(ctx, h, f, who, "", "手动另开", nil)
 }
 
 // Work choices are stored separately at the desk. They belong to the child,
@@ -136,7 +176,7 @@ func workChoices(said SendRequest) (SendRequest, error) {
 }
 
 // The caller holds the original conversation. Only queueTurn can commit a move.
-func transferFollowup(ctx context.Context, h *Hub, f store.Followup, who SendRequest, parent, reason string) (SendResult, error) {
+func transferFollowup(ctx context.Context, h *Hub, f store.Followup, who SendRequest, parent, reason string, repo *checkedRepository) (SendResult, error) {
 	th, err := h.store.GetThread(ctx, f.ThreadID)
 	if err != nil {
 		return SendResult{}, err
@@ -169,7 +209,20 @@ func transferFollowup(ctx context.Context, h *Hub, f store.Followup, who SendReq
 		req.PermissionMode = least(req.PermissionMode, was.PermissionMode)
 	}
 	req.PermissionMode = turnTier(ctx, h, req, f.At)
-	if parent != "" {
+	if repo != nil {
+		// Pin both placement and scope. Never let a fallback select another
+		// copy, a wider root or the default project.
+		now, e := h.store.ScopeSnapshot(ctx)
+		if e != nil || now != repo.snapshot || parent == "" {
+			return SendResult{}, store.ErrStaleControl
+		}
+		req.transfer.ScopeSnapshot = repo.snapshot
+		req.home = &placing{checked: repo, named: true}
+		req.NodeName, req.Nodes = string(repo.folder.NodeID), []domain.NodeID{repo.folder.NodeID}
+		req.ProjectID, req.FiledIn = repo.project, repo.project
+		req.CWD, req.ScopeRoots = repo.folder.Path, []string{repo.folder.Path}
+		req.PermissionMode = least(req.PermissionMode, domain.PermPlan)
+	} else if parent != "" {
 		// A self-contained answer has neither project work nor a reason to write.
 		req.small, req.PermissionMode = true, domain.PermPlan
 	} else {

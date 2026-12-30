@@ -263,7 +263,7 @@ export function ChatPage() {
       permission_mode: mine.permission,
       quote: mine.quote?.id,
       write_intent: (!opened && mine.inCopy) || undefined,
-      urgent: (atDesk && mine.urgent) || undefined,
+      urgent: (atDesk && now?.Harness !== "cc" && mine.urgent) || undefined,
       force_new_session: (!opened && forceNewOnDetached) || undefined,
     };
   };
@@ -679,7 +679,9 @@ export function ChatPage() {
                                 ? detailQ.data?.hears_now
                                   ? { full: t`它在等你批准，改了主意就直接说…`, compact: t`可直接改口` }
                                   : { full: t`它在等你批准，现在说的要等你点过以后才送到…`, compact: t`审批后送达` }
-                                : { full: t`接着说，默认排队，可手动插话…`, compact: t`默认排队` }
+                                : sess?.Harness === "cc"
+                                  ? { full: t`接着说，默认排队，发送后可选择停下当前轮…`, compact: t`默认排队` }
+                                  : { full: t`接着说，默认排队，可手动插话…`, compact: t`默认排队` }
                               : activeId
                                 ? { full: t`接着说《${headerTitle}》`, compact: t`接着说…` }
                                 : forkAt && (here.side || aside) ? { full: t`另外问一句，不打断原来那条…`, compact: t`另外问一句…` }

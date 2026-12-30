@@ -3117,6 +3117,10 @@ msgstr "停下"
 msgid "停下：{0}"
 msgstr "停下：{0}"
 
+#: src/components/home/SaidRow.tsx
+msgid "停下当前这轮，接着做这句"
+msgstr "停下当前这轮，接着做这句"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
 msgstr "停下节点一样会打断在跑的任务，最好等空闲时再换。"
@@ -6646,6 +6650,10 @@ msgstr "已保存，启用后才会运行"
 msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 
+#: src/components/home/SaidRow.tsx
+msgid "已做的改动会保留，停下后先发这句"
+msgstr "已做的改动会保留，停下后先发这句"
+
 #: src/components/home/Side.tsx
 msgid "已停下"
 msgstr "已停下"
@@ -9048,6 +9056,10 @@ msgstr "接着说"
 #: src/pages/ChatPage.tsx
 msgid "接着说，不用等这些做完…"
 msgstr "接着说，不用等这些做完…"
+
+#: src/pages/ChatPage.tsx
+msgid "接着说，默认排队，发送后可选择停下当前轮…"
+msgstr "接着说，默认排队，发送后可选择停下当前轮…"
 
 #: src/pages/ChatPage.tsx
 msgid "接着说，默认排队，可手动插话…"

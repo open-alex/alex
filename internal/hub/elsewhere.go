@@ -17,6 +17,7 @@ import (
 // is on. To be there is a condition like any other, so where that one falls
 // short, the next that meets what was asked for takes the work.
 type placing struct {
+	checked *checkedRepository  // one node and directory, already inspected before taking the conversation lock
 	project store.HostedProject // whose device comes first
 	named   bool                // by the owner, so the work stays within its directories
 	begins  bool                // in a conversation that has had no place so far, see onlyLookedBack

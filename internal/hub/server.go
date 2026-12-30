@@ -309,6 +309,7 @@ func (h *Hub) getPublicHubURL() string {
 
 // Keep transient model context out of the conversation, routing, ledger and FTS.
 type turnInput struct {
+	workPicks      string // original desk work selection, separate from its executor
 	nodes          []domain.NodeID
 	missionItemID  string
 	ownerEntry     string
@@ -843,6 +844,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		return SendResult{}, err
 	}
 	skills, as := begins.skills, 0
+	if req.automaticApart() {
+		h.nodes.mu.RLock()
+		canRead := h.nodes.conns[node.ID].canReadApart(harness, skills.digest != "")
+		h.nodes.mu.RUnlock()
+		if req.PermissionMode != domain.PermPlan || !canRead {
+			return SendResult{}, errApartRights
+		}
+	}
 	if req.boundedWork && harness == domain.HarnessCC && skills.digest == "" {
 		skills.digest = protocol.SkillDigest(skills.list)
 	}
@@ -1212,7 +1221,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.missionItemID != "" {
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
-	h.turnPrompt[sess.ID] = turnInput{nodes: slices.Clone(req.Nodes), missionItemID: req.missionItemID, ownerEntry: req.ownerEntry, coordinator: req.coordinator,
+	h.turnPrompt[sess.ID] = turnInput{workPicks: req.picks, nodes: slices.Clone(req.Nodes), missionItemID: req.missionItemID, ownerEntry: req.ownerEntry, coordinator: req.coordinator,
 		recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, directoryAuto: req.directoryAuto, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	h.mu.Unlock()
 	noteBegun(ctx, h, sess, req, words)

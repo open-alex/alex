@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/decide"
 )
 
 // The two question sheets have the same input and different options.
@@ -24,8 +26,8 @@ func TestBusyDecision(t *testing.T) {
 	earlier := []string{"修正上面的说明", "保留回滚步骤"}
 	check := func(ctx context.Context, want bool, reason string) {
 		t.Helper()
-		if ok, why := judgeFollowup(ctx, h, current, earlier, incoming); ok != want || !strings.Contains(why, reason) {
-			t.Fatalf("eligible=%t reason=%q, want %t with %q", ok, why, want, reason)
+		if ok, why := judgeFollowup(ctx, h, current, earlier, incoming); (ok == decide.TextOnly) != want || !strings.Contains(why, reason) {
+			t.Fatalf("eligible=%q reason=%q, want %t with %q", ok, why, want, reason)
 		}
 	}
 	check(t.Context(), false, "不可用")
@@ -58,8 +60,8 @@ func TestBusyDecisionRequiresCompleteContext(t *testing.T) {
 	d := sorted(t, h)
 	lastTrial := d.judgedBy()
 	for _, text := range []string{" ", strings.Repeat("正文", 800), "Bearer " + strings.Repeat("x", 32)} {
-		if ok, why := judgeFollowup(t.Context(), h, "修改甲项目", []string{text}, "用一句话解释日食"); ok || !strings.Contains(why, "上下文") {
-			t.Fatalf("eligible=%t reason=%s", ok, why)
+		if ok, why := judgeFollowup(t.Context(), h, "修改甲项目", []string{text}, "用一句话解释日食"); ok != decide.KeepQueued || !strings.Contains(why, "上下文") {
+			t.Fatalf("eligible=%q reason=%s", ok, why)
 		}
 	}
 	if d.judgedBy() != lastTrial {

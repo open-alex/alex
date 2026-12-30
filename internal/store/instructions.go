@@ -168,6 +168,12 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if x := d.Transfer; x != nil && x.ScopeSnapshot != "" {
+		now, err := scopeSnapshot(ctx, tx)
+		if err != nil || now != x.ScopeSnapshot {
+			return cmp.Or(err, ErrStaleControl)
+		}
+	}
 	if d.Source == "chat" {
 		if err = belongsTo(ctx, tx, d, &it); err != nil {
 			return err
@@ -263,7 +269,7 @@ func belongsTo(ctx context.Context, tx *sql.Tx, d Delivery, it *MissionMailboxIt
 		return nil
 	}
 	var raw string
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(item,'$.firing'),'null') FROM instructions WHERE session_id=? ORDER BY rowid DESC LIMIT 1`, d.From).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(item,'$.firing'),'null'), COALESCE(json_extract(item,'$.auto_apart'),0) FROM instructions WHERE session_id=? ORDER BY rowid DESC LIMIT 1`, d.From).Scan(&raw, &it.AutoApart)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -623,6 +629,7 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string,
 // FollowupTransfer is an internal claim, never read from the client.
 // Automatic transfers are valid only while the observed parent is live.
 type FollowupTransfer struct {
+	ScopeSnapshot            string // nonempty only for independently verified repository work
 	ID, From, Parent, Reason string
 }
 
@@ -630,6 +637,7 @@ type FollowupTransfer struct {
 // It lies among the turns, but has no session and none of their states, so
 // nothing that counts, stops or recovers turns takes it for one.
 type Followup struct {
+	AutoApart    bool `json:"auto_apart,omitempty"`    // requeued read-only child
 	OwnerStopped bool `json:"owner_stopped,omitempty"` // left unsent at the owner's request
 
 	Withdrawn bool                  `json:"withdrawn,omitempty"`

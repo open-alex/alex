@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { pair, connect } from "./device.js";
-import { settled } from "./home.js";
+import { settled, option } from "./home.js";
 import { decider, useDecider } from "./decider.js";
 
 test.describe.configure({ mode: "parallel" });
@@ -193,6 +193,7 @@ for (const desk of [true, false]) {
       const queue = page.locator("main [data-waiting]");
       await expect(queue).toHaveCount(2);
       expect(steers).toEqual([]);
+      await expect(button(queue.last(), "停下当前这轮，接着做这句")).toHaveCount(0);
       await button(queue.last(), "插话").click();
       await expect(queue).toHaveCount(1);
       expect(steers).toEqual([expect.stringContaining(correction)]);
@@ -274,4 +275,97 @@ test("未启用总台的首页也把同一对话的工具按消息分开", async
     expect(steers).toEqual([]);
     await capture(page, "ordinary-home");
   } finally { device.leave(); }
+});
+
+test.describe("独立仓库查询", () => {
+  test.use({ initialPermission: "default" });
+  for (const desk of [true, false]) {
+    test((desk ? "总台" : "对话") + "核实不同仓库后只读另开，原处可回读和跳转", async ({ page, request, site }) => {
+      const service = await decider();
+      const active = [];
+      const device = await connect(site.hub, "laptop", await pair(request, "laptop"), {
+        desk: true, active_session_ids: active, workdir_probe: true, project_dirs: true,
+        answers: {
+          "hub.project_dir": ({ path, inspect_only }) => inspect_only && ["/work/a", "/work/b"].includes(path) && ({
+            path, vcs: "git", git_root: path, roots: ["/work"],
+            identity: { Path: path, Main: path, Remote: "example.invalid" + path, DiscoveryOnly: false },
+          }),
+          "hub.workdir_info": ({ dir }) => ({ dir, git_root: dir, exists: true, repository: dir + "/.git" }),
+        },
+      });
+      try {
+        const { ID: node_id } = (await (await request.get("/api/v1/nodes")).json()).nodes.find((n) => n.Name === "laptop");
+        const project = async (name, path) => {
+          const response = await request.post("/api/v1/projects", { data: { name, folders: [{ node_id, path }] } });
+          expect(response.ok(), await response.text()).toBe(true);
+          return (await response.json()).id;
+        };
+        await project("甲仓", "/work/a");
+        const target = await project("乙仓", "/work/b");
+        await page.setViewportSize({ width: desk ? 390 : 1440, height: 844 });
+        if (desk) {
+          await page.goto("/settings?section=desk");
+          const toggle = page.getByRole("switch", { name: "总台主会话" });
+          await toggle.click();
+          await expect(toggle).toBeChecked();
+          await expect(toggle).toBeEnabled();
+        }
+        await page.goto(desk ? "/" : "/c");
+        const send = async (text, path) => {
+          if (desk && active.length) await button(page, "主会话").click();
+          const input = page.locator("main textarea:visible");
+          await input.fill(text);
+          await option(page, "项目");
+          const field = page.getByLabel("自定义 Workdir 路径");
+          await field.fill(path);
+          await field.press("Enter");
+          const sent = page.waitForRequest(/\/api\/v1\/(chat|intake)\/send$/);
+          await button(page, desk ? "发送" : "发送消息").click();
+          expect((await sent).postDataJSON().cwd).toBe(path);
+          await expect(input).toHaveValue("");
+        };
+        const read = async () => {
+          const cmd = await device.turn();
+          active.push(cmd.session_id);
+          device.report(cmd, "session.started", { cli_session_ref: "cli-" + cmd.session_id });
+          return cmd;
+        };
+        await send("核对甲仓的版本记录", "/work/a");
+        const first = await read();
+        expect(!!first.desk).toBe(desk);
+        if (!desk) expect(first.cwd).toBe("/work/a");
+        device.report(first, "assistant.delta", { text: "正在核对甲仓的标签。" });
+        await expect(page.locator("main")).toContainText("正在核对甲仓的标签。");
+        service.followup = name => [name === "followup_relation" ? "independent" : "repository_read", 0.99];
+        await useDecider(request, service);
+        const words = "只读乙仓的 README，列出支持的文件格式";
+        await send(words, "/work/b");
+        const link = page.locator("main [data-moved-to]");
+        await expect(link).toContainText("已另开");
+        const child = await read();
+        expect(child.thread_id).not.toBe(first.thread_id);
+        expect(child).toMatchObject({ cwd: "/work/b", scope_roots: ["/work/b"], permission_mode: "plan", user_prompt: words });
+        expect(child.desk).toBeFalsy();
+        const decision = await link.getAttribute("title");
+        expect(decision).toContain(target);
+        expect(decision).toContain("单仓只读查询 0.99");
+        const answer = "乙仓支持 CSV 和 JSON。";
+        device.report(child, "assistant.message", { text: answer });
+        device.report(child, "session.completed", {});
+        await page.reload();
+        await expect(link).toHaveAttribute("href", "/c/" + child.thread_id);
+        if (!desk) await expect(page.locator("[data-apart-result]")).toHaveText(answer);
+        await expect(page.locator("main [data-user-message]").filter({ hasText: words })).toHaveCount(1);
+        await capture(page, "repository-link");
+        await link.click();
+        await expect(page).toHaveURL("/c/" + child.thread_id);
+        await expect(page.locator("main [data-user-message]")).toHaveText([words]);
+        await expect(page.locator("main")).toContainText(answer);
+        const threads = (await (await request.get("/api/v1/threads")).json()).threads;
+        expect(threads.find(t => t.ID === child.thread_id).project.name).toBe("乙仓");
+        await capture(page, "repository-child");
+        console.log("repository-check", JSON.stringify({ desk, node_id, project: target, cwd: child.cwd, scopes: child.scope_roots, permission: child.permission_mode, link: "/c/" + child.thread_id, decision }));
+      } finally { service.close(); device.leave(); }
+    });
+  }
 });

@@ -133,7 +133,7 @@ test.describe("已有自动权限", () => {
     await send(page, "几步一起 " + Buffer.from(JSON.stringify(steps)).toString("base64"));
     // 过程展开时命令只写在上面那一行，收着时写在状态行，看得见就行。
     await expect(page.locator("main").getByText("ls 手册").first()).toBeVisible();
-    await sizes(page, settings, "next", "默认排队", "接着说，默认排队，可手动插话…");
+    await sizes(page, settings, "next", "默认排队", "接着说，默认排队，发送后可选择停下当前轮…");
     await send(page, "再整理项目说明");
     await expect(page.locator("[data-waiting]")).toHaveCount(1);
     await writeFile(until, "");
