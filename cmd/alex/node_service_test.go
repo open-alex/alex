@@ -315,6 +315,23 @@ func TestADeviceInATerminalIsTakenOver(t *testing.T) {
 	d.unseen(code)
 }
 
+// The owner may have written a service himself, under the very name that this one gets.
+func TestAServiceOfTheOwnerIsNotReplaced(t *testing.T) {
+	for _, kind := range []string{protocol.ServiceSystemd, protocol.ServiceLaunchd} {
+		d := newDesk(t, kind)
+		file := keeperOf(kind, serviceSpec{unit: unitName(d.dir())}).file()
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("his own"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.install(d.code()); err == nil || !strings.Contains(err.Error(), file) || readLine(filepath.Dir(file), filepath.Base(file)) != "his own" {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
 func TestInstallTouchesNothingWithoutAHub(t *testing.T) {
 	d := newDesk(t, protocol.ServiceSystemd)
 	if _, err := d.install("", "--pair-token", "alex_pair_x"); err == nil || !strings.Contains(err.Error(), "ALEX_PAIR_TOKEN") {

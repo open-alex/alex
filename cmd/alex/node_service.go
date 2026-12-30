@@ -175,7 +175,10 @@ func installNode(ctx context.Context, cfg appConfig, args []string) error {
 	if k.file() != "" {
 		on, err := os.ReadFile(k.file())
 		same = same && string(on) == k.text()
-		if err == nil && before.Kind == "" { // ours all the same
+		switch {
+		case err == nil && !strings.Contains(string(on), `Written by "alex node install"`):
+			return say.Errorf("%s 不是 alex node install 写的，没有动它。要换成这条命令来管，先停用并移走它，再运行一次", k.file())
+		case err == nil && before.Kind == "": // ours all the same
 			before.Kind = kind
 		}
 	}

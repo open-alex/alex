@@ -62,6 +62,7 @@
   "%s 不是 Alex 的备份": "%s is not a backup of Alex",
   "%s 不是 Git 仓库，没法另开一份副本，所以没有发出去。取消「在副本里改」再发，会直接改这个目录里的文件": "%s is not a Git repository, so no copy can be made of it, and nothing was sent. Clear \"Work in a copy\" and send again to edit the files in this directory itself",
   "%s 不是 Git 仓库，没法开副本。请如实告知本人，不要直接改。": "%s is not a Git repository, so Alex cannot make a copy. Tell the owner and leave the directory unchanged.",
+  "%s 不是 alex node install 写的，没有动它。要换成这条命令来管，先停用并移走它，再运行一次": "%s was not written by alex node install and was left alone. To have this command manage it, disable it and move it away first, then run this again",
   "%s 两边改过同一处，放进去的是这条对话处理好的版本": "%s had been changed in the same place on both sides; what went in is the version this conversation settled on",
   "%s 两边都改过，改的不是同一处，已经合到一起": "%s changed on both sides, in different places, and both changes were kept",
   "%s 个提交还没有合并": "commits not merged yet: %s",
