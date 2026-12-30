@@ -137,7 +137,7 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 // the project if there was only one to choose. What runs keeps its session. A scheduled task
 // would have nowhere to run, so the owner first says where. sql.ErrNoRows says that there is
 // no such project.
-func (s *Store) DeleteProject(ctx context.Context, id string) error {
+func (s *Store) DeleteProject(ctx context.Context, id string, unused ...domain.MissionID) error {
 	return s.inOneGo(ctx, func(tx *sql.Tx) error {
 		var raw, tasks string
 		var folders []ProjectFolder
@@ -159,6 +159,11 @@ func (s *Store) DeleteProject(ctx context.Context, id string) error {
 			node_id=iif(cwd='' AND by_default=0 AND ?3<>'',?2,node_id),cwd=iif(cwd='' AND by_default=0,?3,cwd) WHERE project_id=?1`, id, string(only.NodeID), only.Path); err != nil {
 			return err
 		}
+		for _, mid := range unused {
+			if err := putAway(ctx, tx, mid, domain.MissionActive); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE threads SET project_id='',project_by='' WHERE project_id=?`, id); err != nil {
 			return err
 		}
@@ -177,7 +182,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,COALESCE(w.mission_id,'')
- FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
+ FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=w.mission_id AND m.status='archived') ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +281,51 @@ type Word struct {
 	Only       bool   // only find out whether that is possible
 }
 
+// deletedKey holds what a mission was before the owner deleted it, for him to undo that.
+const deletedKey = "mission_deleted:"
+
+// mayDelete refuses while something is still under way for the mission. What it has
+// left on a device stays there, and is no reason to keep it in his lists.
+func mayDelete(ctx context.Context, tx *sql.Tx, mid domain.MissionID, rev int, c MissionControl) error {
+	if c.Revision == rev {
+		if c.WaitID != "" {
+			return say.Errorf("它还在等一个条件，先取消等待再删除")
+		}
+		if why := c.Unfinished(); why != "" {
+			return say.Errorf("%s。等有了结果再删除", why)
+		}
+	}
+	items, err := loadMailboxTx(ctx, tx, mid)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.Status == "in_flight" || it.Status == "pending" {
+			return say.Errorf("它还在执行，先停下再删除")
+		}
+	}
+	var busy int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM threads t WHERE t.mission_id=? AND t.slot_state NOT IN ('idle','released')`, mid).Scan(&busy); err != nil {
+		return err
+	}
+	if busy > 0 {
+		return say.Errorf("有对话正在执行或等待审批，先停下再删除")
+	}
+	return nil
+}
+
+// putAway takes a mission out of every list. Its history cannot be deleted, see missions_no_delete.
+func putAway(ctx context.Context, tx *sql.Tx, mid domain.MissionID, was domain.MissionStatus) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, deletedKey+string(mid), string(was)); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE missions SET status=?,updated_at=? WHERE id=?`, domain.MissionArchived, nowRFC3339(), mid)
+	return err
+}
+
 func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c MissionChange) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -288,7 +338,7 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json,COALESCE(w.control_json,'') FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id LEFT JOIN mission_workspace w ON w.mission_id=m.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones, &control); err != nil {
 		return err
 	}
-	if rev != c.Revision || status == domain.MissionArchived {
+	if rev != c.Revision || (status == domain.MissionArchived) != (c.Action == "restore") {
 		return say.Errorf("事项已变更，请刷新页面")
 	}
 	if c.ExpectedChecked != nil {
@@ -418,6 +468,24 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				return err
 			}
 			status = domain.MissionActive
+		case "delete":
+			if err := mayDelete(ctx, tx, mid, rev, state); err != nil {
+				return err
+			}
+			if err := putAway(ctx, tx, mid, status); err != nil {
+				return err
+			}
+			status = domain.MissionArchived
+		case "restore":
+			err := tx.QueryRowContext(ctx, `DELETE FROM system_state WHERE key=? RETURNING value`, deletedKey+string(mid)).Scan(&status)
+			if errors.Is(err, sql.ErrNoRows) { // put away in another way, by an owner who did not want it done
+				now := time.Now()
+				_, err = tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, state.Anew(rev, now, now.Add(StallAfter)), mid)
+				status = domain.MissionActive
+			}
+			if err != nil {
+				return err
+			}
 		default:
 			return say.Errorf("未知操作")
 		}

@@ -24,7 +24,7 @@ const latestMission = ` ORDER BY rtrim(updated_at,'Z') DESC,rowid DESC`
 func (s *Store) ListMissionPage(ctx context.Context, words, before string, limit int) (p MissionPage, err error) {
 	where := ` WHERE (?1='' OR instr(lower(title||char(10)||id||char(10)||CASE WHEN json_valid(ledger_json) THEN coalesce(json_extract(ledger_json,'$.objective'),'') ELSE '' END),lower(?1)))`
 	args := []any{words}
-	if err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM missions`+where, args...).Scan(&p.Total); err != nil {
+	if err = s.reader.QueryRowContext(ctx, `SELECT count(*) FROM missions`+where+` AND status<>'archived'`, args...).Scan(&p.Total); err != nil {
 		return p, err
 	}
 	keep := ` OR status NOT IN ('completed','archived')`
