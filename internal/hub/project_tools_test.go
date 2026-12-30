@@ -249,3 +249,46 @@ func TestProjectAnswerIsTheLastOne(t *testing.T) {
 		}
 	}
 }
+
+// The page words the question itself, with the project's name in it. That names
+// what to look up, not where to work: a limited device refuses a turn that only
+// reads in a directory outside its own.
+func TestRecognitionStaysOutOfTheProjectDirectory(t *testing.T) {
+	h, mac := ownerDesk(t)
+	mac.drop()
+	mac.dirs = []string{"/work/atlas"}
+	mac.runs = []domain.HarnessKind{domain.HarnessCC, domain.HarnessCodex}
+	mac.connect()
+	d := sorted(t, h)
+	d.where = map[string]string{"Atlas": "Atlas"}
+	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/atlas", "github.com/me/atlas")}})
+	id, err := h.store.SaveProject(t.Context(), store.Project{Name: "Atlas", Folders: []store.ProjectFolder{{NodeID: mac.id, Path: "/work/atlas", VCS: "git"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := h.repoState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := h.store.ListProjects(t.Context())
+	if err != nil || len(p) != 1 {
+		t.Fatal(p, err)
+	}
+	q := projectRecognition{Name: "Atlas", Project: id, Version: p[0].Revision, Revision: inv.Revision}
+	n := 0
+	for _, harness := range []string{"cc", "codex"} {
+		w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "识别", "permission_mode": "plan", "harness": harness, "project_recognition": q}, viaDomain)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", harness, w.Code, w.Body)
+		}
+		n++
+		if cmd := mac.rest(n); cmd.CWD != "." || cmd.PermissionMode != domain.PermPlan || string(cmd.Harness) != harness {
+			t.Errorf("%s works in %q as %s, %s", harness, cmd.CWD, cmd.Harness, cmd.PermissionMode)
+		}
+	}
+	// What the owner says himself still goes to the project he names.
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "看看 Atlas 的测试怎么跑", "harness": "cc"}, viaDomain)
+	if cmd := mac.rest(n + 1); cmd.CWD != "/work/atlas" {
+		t.Errorf("a sentence about the project went to %q", cmd.CWD)
+	}
+}
