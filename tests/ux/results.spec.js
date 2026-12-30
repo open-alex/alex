@@ -143,14 +143,18 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   await openBar(page);
   const row = page.locator("[data-desk-matter]").filter({ hasText: "打印页" });
   await expect(row).toHaveAttribute("data-state", "unverified");
-  const publish = async (commit, version) => {
+  const publish = async (commit, version, ...attempts) => {
     await mkdir(join(hubHome, "publishing"), { recursive: true });
-    await writeFile(join(hubHome, "publishing", "print.json"), JSON.stringify({ repository: "example.org/team/site", items: [{ commit, state: "live", version }] }));
+    await writeFile(join(hubHome, "publishing", "print.json"), JSON.stringify({ repository: "example.org/team/site", items: [{ commit, state: "live", version }, ...attempts] }));
   };
   await publish(previous, "1.0");
   await expect(row).toHaveAttribute("data-state", "undelivered", { timeout: 10000 });
   await expect(row).toContainText("线上版本尚未包含这个提交");
-  await publish(batch, "2.0");
+  const failed = { commit: change, state: "failed", reason: "首次检查没有通过" };
+  await publish(previous, "1.0", failed);
+  await expect(row).toHaveAttribute("data-state", "failed", { timeout: 10000 });
+  await expect(row).toContainText(failed.reason);
+  await publish(batch, "2.0", failed);
   await expect(row).toHaveAttribute("data-state", "delivered", { timeout: 10000 });
   await capture(page, "batch-delivered");
   await row.getByRole("link").click();

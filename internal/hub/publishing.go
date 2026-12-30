@@ -37,6 +37,7 @@ const (
 var publishingStates = []string{"queued", "checking", releaseLive, releaseFailed, releaseHeld}
 
 type publishingItem struct {
+	includes   []string        // original commits confirmed by the publisher, not additional queue entries
 	Commit     string          `json:"commit,omitempty"`
 	Title      string          `json:"title"`
 	State      string          `json:"state"` // unknown for one that Alex has no word for
@@ -106,14 +107,29 @@ func readBoard(home, name string) (b publishingBoard, ok bool) {
 	}
 	b.name, b.repository = name, strings.TrimSuffix(strings.Trim(strings.TrimSpace(board.Repository), "/"), ".git")
 	for _, one := range board.Items {
-		var it publishingItem
-		if json.Unmarshal(one, &it) != nil {
+		var record struct {
+			publishingItem
+			Includes json.RawMessage `json:"includes"`
+		}
+		if json.Unmarshal(one, &record) != nil {
 			continue
 		}
+		it := record.publishingItem
 		it.Thread, it.ProjectIDs = "", nil // nobody but Alex says which one waits, or whose it is
 		it.Board, it.Project = name, shorten(name, 60)
 		if it.Commit = strings.ToLower(strings.TrimSpace(it.Commit)); !gitObject.MatchString(it.Commit) {
 			it.Commit = ""
+		}
+		if it.State == releaseLive && it.Commit != "" {
+			var originals []string
+			if json.Unmarshal(record.Includes, &originals) == nil {
+				for _, id := range originals {
+					id = strings.ToLower(strings.TrimSpace(id))
+					if (len(id) == 40 || len(id) == 64) && gitObject.MatchString(id) {
+						it.includes = append(it.includes, id)
+					}
+				}
+			}
 		}
 		if it.Title = shorten(it.Title, 200); it.Title == "" {
 			it.Title = shorten(it.Commit, 9)

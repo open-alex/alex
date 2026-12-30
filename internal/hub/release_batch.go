@@ -101,8 +101,9 @@ func checkBatch(ctx context.Context, h *Hub, board publishingBoard, origins map[
 			Ready        *bool
 			Detail       string
 			Idle, Failed bool
+			PatchChecked bool `json:"patch_checked"`
 		}
-		if err != nil || json.Unmarshal(raw, &answer) != nil || answer.Ready == nil || answer.Detail != "" || answer.Idle || answer.Failed {
+		if err != nil || json.Unmarshal(raw, &answer) != nil || answer.Ready == nil || answer.Detail != "" || answer.Idle || answer.Failed || !*answer.Ready && !answer.PatchChecked {
 			continue // missing object, incomplete history, or an older device
 		}
 		// A board can move while the request is away. Never apply its old

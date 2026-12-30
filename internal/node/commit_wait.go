@@ -185,8 +185,8 @@ func (d *Daemon) canArrive(ctx context.Context, repo, ref string) error {
 // commitIn tells whether a commit is in a branch, there or on the remote.
 func (d *Daemon) commitIn(ctx context.Context, repo string, q protocol.ProjectProbe) (out protocol.ProbeResult, err error) {
 	// A published batch is an immutable commit, never a moving branch.
-	// Stay local, under the usual projectProbe grant. Only exit 1 with
-	// complete history proves exclusion. Old devices reject a SHA as a ref.
+	// Stay local, under the usual projectProbe grant. Only compare patches after
+	// a conclusive ancestry check against complete local history.
 	if commitID.MatchString(q.Branch) && commitID.MatchString(q.Commit) {
 		if q.Name != "" {
 			url, err := gitRun(ctx, repo, "remote", "get-url", "origin")
@@ -225,7 +225,9 @@ func (d *Daemon) commitIn(ctx context.Context, repo string, q protocol.ProjectPr
 		if err != nil || strings.TrimSpace(shallow) != "false" {
 			return out, errors.New("incomplete commit history")
 		}
-		return out, nil
+		out.Ready, err = publishedPatch(ctx, repo, commit, tip)
+		out.PatchChecked = err == nil
+		return out, err
 	}
 	if err := validWait(ctx, q.Commit, q.Branch); err != nil {
 		return out, err
@@ -273,6 +275,58 @@ func (d *Daemon) commitIn(ctx context.Context, repo string, q protocol.ProjectPr
 		out.Detail = err.Error()
 	}
 	return out, nil
+}
+
+// publishedPatch runs within projectProbe's deadline. Git's cherry comparison
+// also marks matches for ancestors of commit and ignores whitespace (even
+// inside string literals). Recheck just the marked release-side patches
+// against this exact commit, preserving whitespace. Empty commits have no ID.
+func publishedPatch(ctx context.Context, repo, commit, tip string) (bool, error) {
+	local := []string{"--no-lazy-fetch", "--no-replace-objects"}
+	marked, err := gitRun(ctx, repo, append(local, "rev-list", "--left-only", "--cherry-mark", "--no-merges", tip+"..."+commit)...)
+	if err != nil {
+		return false, err
+	}
+	var candidates []string
+	for line := range strings.Lines(marked) {
+		if id, ok := strings.CutPrefix(line, "="); ok {
+			candidates = append(candidates, strings.TrimSpace(id))
+		}
+	}
+	if len(candidates) == 0 {
+		return false, nil
+	}
+	// Stream the diffs so a large binary change doesn't have to fit in memory.
+	diff := exec.CommandContext(ctx, "git", SafeGitArgs(append(local, "diff-tree", "--stdin", "--root", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--binary", "-p")...)...)
+	diff.Dir = repo
+	diff.Stdin = strings.NewReader(commit + "\n" + strings.Join(candidates, "\n") + "\n")
+	pipe, err := diff.StdoutPipe()
+	if err != nil {
+		return false, err
+	}
+	if err := diff.Start(); err != nil {
+		return false, err
+	}
+	ids := exec.CommandContext(ctx, "git", SafeGitArgs("patch-id", "--verbatim")...)
+	ids.Dir, ids.Stdin = repo, pipe
+	raw, err := ids.Output()
+	_ = pipe.Close()
+	if err = errors.Join(err, diff.Wait()); err != nil {
+		return false, err
+	}
+	var original string
+	for line := range strings.Lines(string(raw)) {
+		id, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok || id == "" {
+			return false, errors.New("invalid patch ID")
+		}
+		if sha == commit {
+			original = id
+		} else if id == original && slices.Contains(candidates, sha) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // remoteCopy is what this device knows of one branch of a remote. It is kept apart from

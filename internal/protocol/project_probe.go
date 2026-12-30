@@ -46,12 +46,13 @@ type ProjectProbe struct {
 	Since      string           `json:"since,omitempty"`      // the commit that the files on record are not in
 }
 type ProbeResult struct {
-	Subject string   `json:"subject,omitempty"`
-	Ready   bool     `json:"ready"`
-	Failed  bool     `json:"failed,omitempty"` // and it stays so unless somebody does something
-	Idle    bool     `json:"idle,omitempty"`   // what would make it so has not begun
-	Detail  string   `json:"detail,omitempty"`
-	Recent  []string `json:"recent,omitempty"`
+	PatchChecked bool     `json:"patch_checked,omitempty"` // release misses from ancestry-only devices are inconclusive
+	Subject      string   `json:"subject,omitempty"`
+	Ready        bool     `json:"ready"`
+	Failed       bool     `json:"failed,omitempty"` // and it stays so unless somebody does something
+	Idle         bool     `json:"idle,omitempty"`   // what would make it so has not begun
+	Detail       string   `json:"detail,omitempty"`
+	Recent       []string `json:"recent,omitempty"`
 	ProjectReport
 }
 

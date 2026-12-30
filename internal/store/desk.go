@@ -448,7 +448,7 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.changed_at,
  p.thread_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,
  p.state='committed' AND EXISTS(SELECT 1 FROM product_release_misses m JOIN json_each(?) t ON t.key=m.board AND t.value=m.tip
- WHERE m.product_id=p.id AND m.commit_id=p.commit_id AND m.node_id=p.node_id AND m.repository=p.repository)
+ WHERE m.patch_checked=1 AND m.product_id=p.id AND m.commit_id=p.commit_id AND m.node_id=p.node_id AND m.repository=p.repository)
  FROM recent r JOIN products p ON p.result_id=r.id WHERE p.state NOT IN ('replaced','dropped')
  ORDER BY r.changed_at DESC,r.n DESC,p.rowid DESC`, string(live))
 	if err != nil {
