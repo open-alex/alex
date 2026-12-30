@@ -32,8 +32,12 @@
   white-space: normal;
   unicode-bidi: isolate;
 }
-.ax-file-ref button.ax-file-name:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
-.ax-file-name[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.ax-file-name > button { display: inline-flex; align-items: center; cursor: pointer; }
+.ax-file-open { gap: 5px; min-width: 0; text-align: start; }
+.ax-file-open:hover code { text-decoration: underline; text-underline-offset: 3px; }
+.ax-file-path { margin: -1px -7px -1px -3px; padding: 4px 7px 4px 4px; color: var(--ink-3); }
+.ax-file-path:hover { color: var(--ink); }
+.ax-file-path[aria-expanded=true] svg { transform: rotate(180deg); }
 .ax-file-ref button:focus-visible { outline: 2px solid var(--working-fg); outline-offset: 1px; }
 .ax-file-ref [role=alert] { flex-basis: 100%; order: 1; }
 @media (pointer: coarse) {

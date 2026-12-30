@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
-import { Download, ExternalLink, FileAudio, FileText, FileVideo, Image as ImageIcon, Paperclip, X } from "lucide-react";
+import { Download, Eye, FileAudio, FileText, FileVideo, Image as ImageIcon, Paperclip, X } from "lucide-react";
 import { useState } from "react";
 import { api, type MessageAttachment } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
+import { openPreview } from "@/components/preview/opened";
 import { Spinner } from "@/components/affect/spinner-clean";
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
@@ -23,10 +24,6 @@ export function isAudioMime(mime?: string): boolean {
 
 export function isVideoMime(mime?: string): boolean {
   return (mime ?? "").toLowerCase().startsWith("video/");
-}
-
-export function isPdfMime(mime?: string): boolean {
-  return (mime ?? "").toLowerCase().split(";")[0].trim() === "application/pdf";
 }
 
 export function formatBytes(bytes?: number): string {
@@ -211,7 +208,6 @@ export function MessageAttachments({
           );
         }
 
-        const isPdf = isPdfMime(att.content_type);
         return (
           <div
             key={att.id}
@@ -225,16 +221,13 @@ export function MessageAttachments({
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {isPdf && (
-                <a
-                  href={inlineUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={t`预览 ${att.name}`}
-                  className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-[var(--ink-2)] no-underline hover:bg-[var(--fill)] hover:text-[var(--ink)]"
-                >
-                  <ExternalLink className="size-3" strokeWidth={1.75} />{t`预览`}</a>
-              )}
+              <button
+                type="button"
+                onClick={() => openPreview({ asset: att.id, name: att.name })}
+                aria-label={t`预览 ${att.name}`}
+                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-[var(--ink-2)] hover:bg-[var(--fill)] hover:text-[var(--ink)]"
+              >
+                <Eye className="size-3" strokeWidth={1.75} />{t`预览`}</button>
               <a
                 href={downloadUrl}
                 download={att.name}

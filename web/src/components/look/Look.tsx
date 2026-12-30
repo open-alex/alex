@@ -42,8 +42,8 @@ export function useSeat(side: "left" | "side", room: string, usual = true) {
 }
 const WIDE = 304;
 
-/** 页面往外壳里送的东西放在哪儿：右栏，和顶上开关它的按钮。sit 是告诉外壳右栏开没开。 */
-export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement | null; sit: (open: boolean) => void }>({ right: null, bar: null, sit: () => {} });
+/** 页面往外壳里送的东西放在哪儿：右栏，和顶上开关它的按钮。sit 是告诉外壳右栏开没开。giveWay 有的时候，右边的地方正让给打开的文件，按它就收起来。 */
+export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement | null; sit: (open: boolean) => void; giveWay?: () => void }>({ right: null, bar: null, sit: () => {} });
 
 /** 新界面的根。样式全从原型裁来（scripts/look.mjs），只在这里面生效；类名、层次照原型写。 */
 export function LookRoot({ className = "", left, right, children }: { className?: string; left: boolean; right: boolean; children: ReactNode }) {
@@ -95,12 +95,16 @@ export function Look({ side, sideName, shut, waiting = 0, open: wanted, onOpened
   children: ReactNode;
   className?: string;
 }) {
-  const phone = usePhone(), { right, bar, sit } = useContext(Seats);
-  const [seated, turn] = useSeat("side", "1180px", !shut);
-  const open = !phone && !!side && seated;
+  const phone = usePhone(), { right, bar, sit, giveWay } = useContext(Seats);
+  const [seated, turnSeat] = useSeat("side", "1180px", !shut);
+  const open = !phone && !!side && seated && !giveWay;
+  const turn = () => {
+    giveWay?.();
+    if (!giveWay || !seated) turnSeat();
+  };
   useEffect(() => {
     if (!wanted || phone) return;
-    if (!seated) turn();
+    if (!open) turn();
     onOpened?.();
   });
   useLayoutEffect(() => {

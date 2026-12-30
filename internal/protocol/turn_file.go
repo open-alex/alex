@@ -19,6 +19,8 @@ type TurnFileParams struct {
 	// Among asks which of these name a file that can be fetched, instead of
 	// fetching one. A device with an older Alex refuses it: there is no path.
 	Among []string `json:"among,omitempty"`
+	// OnPage is for the owner's own page, which shows it to him and keeps nothing.
+	OnPage bool `json:"on_page,omitempty"`
 }
 
 type TurnFileResult struct {

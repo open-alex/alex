@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { ChevronDown, WrapText } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { memo, use, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkCjk from "remark-cjk-friendly/parseOnly";
@@ -10,7 +10,8 @@ import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { isJson } from "./chatUtils";
-import { DeviceFile, DevicePicture, FileInCode, readablePath } from "./DeviceFile";
+import { cleanPath, openPreview } from "@/components/preview/opened";
+import { DeviceFile, DevicePicture, FileInCode, Folder, readablePath, TurnOf } from "./DeviceFile";
 import { useDiagram } from "./useDiagram";
 import { ReadableTable } from "./TableReader";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -192,14 +193,15 @@ const LOCAL = /^(?:file|sandbox):(?:\/\/(?:localhost)?(?=\/))?/i;
 
 /** Where a link or a picture of an answer leads: to a file on the device of that turn, to a page, or nowhere.
     A link can lead to a page of Alex. The only pictures it has itself are below /api/, all others are on the device. */
-function leadsTo(target = "", picture = false): { file?: string; page?: string } {
+function leadsTo(target = "", picture = false, folder = ""): { file?: string; page?: string } {
   const local = LOCAL.test(target);
   const href = target.replace(LOCAL, "");
   if (!href || href.startsWith("//") || href.includes("\\")) return {};
   const absoluteFile = local || (picture ? /^\/(?!api\/)/ : /^\/(?:Users|private|home|tmp|var)\//).test(href);
   if (!absoluteFile && /^(?:https?:\/\/|mailto:|\/(?!\/)|#|[?])/i.test(href)) return { page: href };
   if (!local && /^[a-z][a-z0-9+.-]*:/i.test(href)) return {};
-  return { file: readablePath(href) };
+  const file = readablePath(href);
+  return { file: /^[/~]/.test(file) ? file : folder + file };
 }
 
 // Files in model output are on the device of that turn, which hands them out
@@ -207,7 +209,8 @@ function leadsTo(target = "", picture = false): { file?: string; page?: string }
 function ResultLink({ href: target, children, title, file, handed }: ComponentPropsWithoutRef<"a"> & { file?: string; handed?: boolean }) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
   const [revealed, reveal] = useState<string>();
-  const { file: path, page: href } = file ? { file } : leadsTo(target);
+  const folder = use(Folder), turn = use(TurnOf);
+  const { file: path, page: href } = file ? { file } : leadsTo(target, false, folder);
   if (href) {
     const away = /^https?:/i.test(href) && !(href + "/").startsWith(window.location.origin + "/");
     return (
@@ -240,18 +243,22 @@ function ResultLink({ href: target, children, title, file, handed }: ComponentPr
     <span data-checkout-file className="[overflow-wrap:anywhere]">
       {children !== name && <>{children}{" "}</>}
       <span className="ax-file-ref">
-        {canExpand && copy !== "manual" ? (
-          <button type="button" className="ax-file-name" title={path} aria-expanded={expanded}
-            aria-label={expanded ? t`收起文件路径 ${name}` : t`展开文件路径 ${name}`}
-            onClick={() => reveal(expanded ? undefined : path)}>
-            <FileTypeIcon path={name} /><code>{visiblePath}</code>
-            <ChevronDown size={12} aria-hidden="true" />
-          </button>
-        ) : (
-          <span className="ax-file-name">
-            <FileTypeIcon path={name} /><code className="select-all" title={path}>{visiblePath}</code>
-          </span>
-        )}{" "}
+        <span className="ax-file-name">
+          {/* 路径摊开了是要选中它，那时只有图标还能点开看。 */}
+          {turn ? (
+            <button type="button" className="ax-file-open" title={path} aria-label={t`预览 ${name}`} onClick={() => openPreview({ turn, path, name: cleanPath(name) })}>
+              <FileTypeIcon path={name} />{visiblePath === name && <code>{name}</code>}
+            </button>
+          ) : <FileTypeIcon path={name} />}
+          {(!turn || visiblePath !== name) && <code className="select-all" title={path}>{visiblePath}</code>}
+          {canExpand && copy !== "manual" && (
+            <button type="button" className="ax-file-path" aria-expanded={expanded}
+              aria-label={expanded ? t`收起文件路径 ${name}` : t`展开文件路径 ${name}`}
+              onClick={() => reveal(expanded ? undefined : path)}>
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+          )}
+        </span>{" "}
         <DeviceFile path={path} />
         <button
           type="button"
@@ -274,8 +281,8 @@ function ResultLink({ href: target, children, title, file, handed }: ComponentPr
 // blocks would lose their scroll position and line wrap whenever the page updates.
 const components: Components = {
   a: ResultLink,
-  img({ src, alt = "", title }) {
-    const { file } = leadsTo(src, true);
+  img: function Picture({ src, alt = "", title }) {
+    const { file } = leadsTo(src, true, use(Folder));
     if (!file) return <img src={src} alt={alt} title={title} />;
     return <DevicePicture path={file} alt={alt}>{(there) => <ResultLink file={file} handed={there}>{alt || t`图片`}</ResultLink>}</DevicePicture>;
   },

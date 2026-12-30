@@ -1,14 +1,18 @@
 package node
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -107,7 +111,7 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 	var out protocol.TurnFileResult
 	if len(p.Among) > 0 {
 		for _, name := range p.Among {
-			path, err := d.fileForOwner(ctx, p.SessionID, name)
+			path, err := d.fileForOwner(ctx, p, name)
 			if err != nil {
 				continue
 			}
@@ -117,7 +121,7 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 		}
 		return out, nil
 	}
-	path, err := d.fileForOwner(ctx, p.SessionID, p.Path)
+	path, err := d.fileForOwner(ctx, p, p.Path)
 	if err != nil {
 		return out, err
 	}
@@ -131,7 +135,7 @@ func (d *Daemon) turnFile(ctx context.Context, p protocol.TurnFileParams) (proto
 		return out, directoryError(err)
 	}
 	// Something else may have been put there between the look and the opening.
-	if again, err := d.fileForOwner(ctx, p.SessionID, p.Path); err != nil {
+	if again, err := d.fileForOwner(ctx, p, p.Path); err != nil {
 		return out, err
 	} else if now, err := os.Lstat(again); err != nil || !os.SameFile(info, now) {
 		return out, say.Errorf("这个文件正在变，请过一会儿再取")
@@ -155,8 +159,10 @@ var fileLine = regexp.MustCompile(`(:\d+){1,2}$|#L\d+(-L?\d+)?$`)
 // fileForOwner finds a file an answer names. It has to be where that session
 // worked, or in a directory the owner opened on this device. Links that lead out
 // of there, anything hidden below it and Alex's own data stay here: that is where
-// keys and settings live.
-func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name string) (string, error) {
+// keys and settings live. Where he opened the whole device, his page also gets what
+// an answer of that session shows him from elsewhere, be it in /tmp.
+func (d *Daemon) fileForOwner(ctx context.Context, p protocol.TurnFileParams, name string) (string, error) {
+	sid, said := p.SessionID, name
 	if id, ok := strings.CutPrefix(name, protocol.PicturePath); ok {
 		return d.keptPicture(sid, id)
 	}
@@ -200,7 +206,60 @@ func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name st
 		}
 		return path, nil
 	}
+	if p.OnPage && alex == "" && slices.Contains(opened, everything) && (!strings.Contains(found, "/.") || isMedia(path)) && d.journal.shows(ctx, sid, said) {
+		if err != nil {
+			return "", say.Errorf("设备上没有这个文件，可能已经改名或删掉了")
+		}
+		return path, nil
+	}
 	return "", staysError{say.Errorf("这个文件不在允许取用的目录里，请到设备上拿")}
+}
+
+// isMedia goes by what is in a file. Keys and settings lie hidden, and are none of these.
+func isMedia(path string) bool {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(f, head)
+	kind, _, _ := strings.Cut(http.DetectContentType(head[:n]), "/")
+	return kind == "image" || kind == "video" || kind == "audio" || bytes.HasPrefix(head, []byte("%PDF-"))
+}
+
+var percentCoded = regexp.MustCompile(`(%[0-9A-Fa-f]{2})+`)
+
+// shows tells whether an answer of that session links to a file or has its path in code.
+// The device goes by what it heard the executor say itself, not by what the Hub makes of it.
+func (j *Journal) shows(ctx context.Context, sid domain.SessionID, name string) bool {
+	rows, err := j.db.QueryContext(ctx, `SELECT coalesce(json_extract(payload_json,'$.text'),'') FROM outbound_events WHERE session_id=? AND event_type=?`, string(sid), protocol.EventAssistantMessage)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	q := regexp.QuoteMeta(name)
+	at := `(?:(?:file|sandbox):(?://(?:localhost)?)?)?` + q
+	shown, err := regexp.Compile("\\]\\(" + at + "[ )]|<" + at + ">|`" + q + "`|(?m:^[ \\t]*" + q + "[ \\t]*$)")
+	if err != nil {
+		return false
+	}
+	for rows.Next() {
+		var text string
+		if rows.Scan(&text) != nil {
+			return false
+		}
+		if shown.MatchString(text) || shown.MatchString(percentCoded.ReplaceAllStringFunc(text, func(s string) string {
+			plain, _ := url.PathUnescape(s)
+			return plain
+		})) {
+			return true
+		}
+	}
+	return false
 }
 
 // inside is the way from a directory to something in it, or "" if it is elsewhere.

@@ -332,7 +332,7 @@ function flows(entry, width) {
         await expect(answer).not.toContainText(/thr_|\/private\/|\/var\//);
         const reveal = answer.getByRole("button",{name:"展开文件路径 清单.md"});
         await reveal.click();
-        await expect(answer.locator("code:has(+ [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/, /^\.\/清单\.md\s*$/]);
+        await expect(answer.locator("code:has(+ button + [data-file-in-code])")).toHaveText(["清单.md", "清单.md:1", /^\/.+\/清单\.md$/, /^\.\/清单\.md\s*$/]);
         await answer.getByRole("button",{name:"收起文件路径 清单.md"}).click();
         await expect(answer).toContainText("/etc/hosts"); // Not a served file.
         await expect(answer).not.toContainText(/thr_|\/private\/|\/var\//);

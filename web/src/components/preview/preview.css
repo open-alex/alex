@@ -1,0 +1,98 @@
+/* The page and what is opened beside it share the room that the frame leaves. */
+.fp-room { display: flex; flex: 1 1 0%; min-width: 0; min-height: 0; }
+.fp-room > .fp-beside { display: flex; flex: 1 1 0%; flex-direction: column; min-width: 0; min-height: 0; }
+.fp { position: relative; display: flex; flex: 0 0 var(--fp-w); flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--hairline); background: var(--surface); color: var(--ink); font: 13px/1.5 var(--aui-font); outline: none; }
+.fp-edge { position: absolute; z-index: 2; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+.fp-edge:is(:hover, :active, :focus-visible) { background: linear-gradient(90deg, transparent 3px, var(--border-strong) 3px 5px, transparent 5px); outline: none; }
+
+.fp-tabs { display: flex; flex: none; align-items: center; gap: 2px; height: 40px; padding: 0 8px; border-bottom: 1px solid var(--hairline); }
+.fp-tabs > [role=tablist] { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.fp-tab { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 92px; max-width: 220px; height: 28px; padding-right: 4px; border-radius: 8px; color: var(--ink-2); }
+.fp-tab:hover { background: var(--fill); }
+.fp-tab[data-on] { background: var(--fill-strong); color: var(--ink); }
+.fp-tab > button { display: inline-flex; align-items: center; height: 100%; cursor: pointer; }
+.fp-tab > button:first-child { flex: 1; gap: 6px; min-width: 0; padding: 0 4px 0 9px; }
+.fp-tab > button:first-child > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-tab > button:last-child { flex: none; justify-content: center; width: 20px; height: 20px; border-radius: 5px; color: var(--ink-3); }
+.fp-tab > button:last-child:hover { background: var(--fill-strong); color: var(--ink); }
+
+.fp-bar { display: flex; flex: none; align-items: center; gap: 4px; min-height: 40px; padding: 4px 8px 4px 14px; }
+/* What matters is the end of a path, so it is cut at the beginning. */
+.fp-bar > p { flex: 1; min-width: 0; margin: 0; overflow: hidden; direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+.fp-bar > p b { font-weight: 500; color: var(--ink); }
+.fp-act { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px; color: var(--ink-2); cursor: pointer; }
+.fp-act:hover { background: var(--fill); color: var(--ink); }
+.fp-act[aria-pressed=true] { background: var(--fill-strong); color: var(--ink); }
+.fp-act:disabled { opacity: .4; cursor: default; }
+.fp-seg { display: inline-flex; flex: none; padding: 2px; border-radius: 8px; background: var(--fill); }
+.fp-seg > button { height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.fp-seg > button[aria-pressed=true] { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--hairline); }
+.fp :is(button, [tabindex="0"]):focus-visible { outline: 2px solid var(--working-fg); outline-offset: -2px; }
+.fp-cut { flex: none; margin: 0; padding: 6px 14px; background: var(--fill); font-size: 12px; color: var(--ink-2); }
+
+.fp-body { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--hairline); }
+.fp-body[aria-busy=true] > :not(.fp-note) { opacity: .6; }
+.fp-note { display: flex; align-items: center; justify-content: center; gap: 8px; margin: auto; padding: 32px 24px; color: var(--ink-2); text-align: center; overflow-wrap: anywhere; }
+.fp-prose { width: 100%; max-width: 860px; margin: 0 auto; padding: 18px 24px 48px; }
+.fp-prose img { max-width: 100%; }
+.fp-cell { margin: 10px 0; }
+.fp-cell > pre { max-height: 400px; margin: 4px 0; padding: 4px 12px; overflow: auto; font: 12px/1.6 var(--aui-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+.fp-cell > pre[data-bad] { color: var(--danger-fg); }
+.fp-cell > img { background: #fff; border-radius: 6px; }
+
+.fp-picture { display: flex; flex: 1 0 auto; align-items: center; justify-content: center; min-height: 100%; padding: 20px; }
+/* What is see-through shows that it is, on dark ground as well. */
+.fp-picture > img { max-width: 100%; height: auto; background: repeating-conic-gradient(#8882 0% 25%, transparent 0% 50%) 0 0 / 16px 16px; }
+.fp-picture > video { max-width: 100%; max-height: 100%; border-radius: 8px; background: #000; }
+.fp-picture > audio { width: min(100%, 520px); }
+/* A page says itself what it looks like. One that says nothing expects white paper. */
+.fp-page { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; color-scheme: light; }
+.fp-pdf { display: flex; flex-direction: column; gap: 12px; padding: 14px; background: var(--sunken); }
+.fp-pdf > canvas { display: block; width: 100%; max-width: 1000px; margin: 0 auto; background: #fff; box-shadow: 0 0 0 1px var(--hairline); }
+.fp-office { flex: 1 0 auto; min-width: 0; overflow-x: hidden; background: #f4f4f5; color: #000; color-scheme: light; }
+.fp-fill { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.fp-sheets { display: flex; flex: none; gap: 2px; padding: 5px 8px; overflow-x: auto; border-top: 1px solid var(--hairline); }
+.fp-sheets > button { flex: none; padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.fp-sheets > button[aria-selected=true] { background: var(--fill-strong); color: var(--ink); }
+.table-reader.fp-grid { position: static; flex: 1; width: 100%; height: auto; min-height: 0; margin: 0; border: 0; border-radius: 0; box-shadow: none; font-size: 13px; }
+.fp-grid .tr-tools { padding: 10px 14px; }
+.table-reader.fp-grid :is(td) { padding: 6px 12px; }
+.table-reader.fp-grid table { font-size: 13px; }
+
+.fp-code { min-width: max-content; margin: 0; padding: 8px 0 40px; border: 0; border-radius: 0; background: none; font: 12.5px/20px var(--aui-font-mono); tab-size: 4; color: var(--ink); }
+.fp-code[data-wrap] { min-width: 0; }
+.fp-block { content-visibility: auto; }
+.fp-line { position: relative; padding: 0 20px 0 64px; white-space: pre; }
+.fp-code[data-wrap] .fp-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fp-line::before { content: attr(data-n); position: absolute; left: 0; width: 48px; text-align: right; color: var(--ink-3); opacity: .75; user-select: none; }
+.fp-line[data-at] { background: var(--working-soft); box-shadow: inset 2px 0 var(--working-fg); }
+.fp-code :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--ui-codec-com); }
+.fp-code :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--ui-codec-str); }
+.fp-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-tag .hljs-name, .hljs-section) { color: var(--ui-codec-kw); }
+.fp-code :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) { color: var(--ui-codec-num); }
+.fp-code :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-built_in, .hljs-link, .hljs-selector-class, .hljs-selector-id) { color: var(--ui-codec-fn); }
+.fp-code .hljs-deletion { color: var(--danger-fg); }
+.fp-code .hljs-strong { font-weight: 600; }
+.fp-code .hljs-emphasis { font-style: italic; }
+
+/* The panel of a conversation gives way: it lies over the talk instead of leaving it a strip. */
+.fp-room:has(> .fp) .look .hm-drawer { position: absolute; border-left: 0; }
+.fp[data-whole] { flex-basis: 100%; }
+.fp-room:has(> .fp[data-whole]) > .fp-beside { display: none; }
+@media (max-width: 1099.98px) {
+  .fp { position: absolute; z-index: 45; inset: 0; border-left: 0; }
+  .fp :is(.fp-edge, .fp-wide) { display: none; }
+}
+@media (max-width: 767.98px) {
+  .fp { position: fixed; z-index: 60; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .fp-prose { padding: 14px 16px 40px; }
+  .fp-line { padding-left: 48px; }
+  .fp-line::before { width: 36px; }
+}
+@media (pointer: coarse) {
+  .fp-tabs { height: 48px; }
+  .fp-act { width: 38px; height: 38px; }
+  .fp-tab { height: 36px; }
+  .fp-tab > button:last-child { width: 30px; height: 30px; }
+  .fp-seg > button { height: 32px; }
+}
