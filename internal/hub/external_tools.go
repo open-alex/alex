@@ -61,7 +61,7 @@ func externalRevision(ctx context.Context, h *Hub, harness domain.HarnessKind, o
 // A change detected on the device also retires the stale preview. A newer
 // review on the page wins the revision check.
 func (v connections) invoke(ctx context.Context, h *Hub, c connection, t *connector.Tool, args map[string]any) connector.Result {
-	r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest, Args: args})
+	r := h.runConnector(ctx, c, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest, Args: args})
 	if r.Changed {
 		_, _ = h.changeConnection(ctx, connectionAction{Revision: v.Revision, Action: "revoke", Name: c.Ref.Name, Tool: t.Name, definitionChanged: true})
 	}

@@ -20,6 +20,7 @@ import (
 const connectionsKey = "owner-connectors-v1"
 
 type connection struct {
+	Plugin         *pluginBinding `json:",omitempty"`
 	Origin, ScanID string
 	Paused         bool
 	Ref            connector.Ref
@@ -67,11 +68,15 @@ func (h *Hub) connections(ctx context.Context) (connections, error) {
 	}
 	return v, e
 }
-func (h *Hub) runConnector(ctx context.Context, node domain.NodeID, q connector.Request) connector.Result {
+func (h *Hub) runConnector(ctx context.Context, c connection, q connector.Request) connector.Result {
+	if c.Plugin != nil {
+		return c.Plugin.run(ctx, h, c.Node, q)
+	}
+	node := c.Node
 	if node == "" {
 		return connector.Run(ctx, h.cfg.HomeDir, q)
 	}
-	b, e := h.nodes.callRPC(ctx, node, connector.Method, q, 15*time.Second)
+	b, e := h.nodes.callRPC(ctx, node, connector.Method, q, connector.RPCTimeout)
 	var out connector.Result
 	if e != nil || json.Unmarshal(b, &out) != nil {
 		return connector.Result{Error: say.T("设备离线、版本不兼容或连接超时")}
@@ -133,7 +138,7 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		if a.Tool != "" {
 			return v, stale
 		}
-		result := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref})
+		result := h.runConnector(ctx, c, connector.Request{Ref: c.Ref})
 		if result.Error != "" {
 			return v, errors.New(result.Error)
 		}
@@ -205,7 +210,11 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		v.History = v.History[:50]
 	}
 	b, err := json.Marshal(v)
-	if err != nil || len(b) > 4<<20 || h.store.SetSystemState(ctx, connectionsKey, string(b)) != nil {
+	var drop []string
+	if a.Action == "remove" && c.Plugin != nil {
+		drop = []string{c.Plugin.Scope}
+	}
+	if err != nil || len(b) > 4<<20 || h.store.SavePluginSettings(ctx, h.vault, map[string]string{connectionsKey: string(b)}, nil, drop) != nil {
 		return v, say.Errorf("容量超限或保存失败")
 	}
 	return v, nil

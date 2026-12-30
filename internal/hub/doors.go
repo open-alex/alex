@@ -84,6 +84,7 @@ var doors = map[string]door{
 	"PUT /api/v1/settings/knowledge/patrol":      {who: onlyTheOwner},
 	"POST /api/v1/settings/extensions":           {who: onlyTheOwner},
 	"POST /api/v1/settings/discovery":            {who: onlyTheOwner},
+	"POST /api/v1/settings/market":               {who: ownerSettingsPage, say: settingsAreHis},
 	"POST /api/v1/settings/connectors":           {who: onlyTheOwner},
 	"POST /api/v1/settings/skills":               {who: onlyTheOwner},
 	"POST /api/v1/settings/skills/preview":       {who: onlyTheOwner},

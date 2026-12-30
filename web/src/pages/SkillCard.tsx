@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
@@ -140,11 +141,15 @@ export function SkillCard() {
                   >
                     {item.enabled ? t`撤销授权` : t`启用技能`}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => begin("replace", item)}
-                  >{t`替换版本`}</Button>
+                  {item.plugin ? (
+                    <Link className="underline" href="/settings?section=market">{t`插件市场`}</Link>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => begin("replace", item)}
+                    >{t`替换版本`}</Button>
+                  )}
                   {!!item.history?.length && (
                     <Button
                       size="sm"

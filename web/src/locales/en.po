@@ -1739,6 +1739,10 @@ msgstr "None"
 msgid "不支持"
 msgstr "Not supported"
 
+#: src/pages/MarketCard.tsx
+msgid "不支持此启动配置，请检查地址、参数和环境变量引用"
+msgstr "Unsupported launch settings. Check the address, arguments and environment references."
+
 #: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
@@ -2682,6 +2686,10 @@ msgstr "Active"
 msgid "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
 msgstr "Uses a registered identity and access token. Kept only on this page; cleared on refresh or sign-out."
 
+#: src/pages/MarketCard.tsx
+msgid "使用所选设备的 Git 凭据读取市场。安装只保存文件，技能默认关闭。"
+msgstr "The selected device uses its Git credentials to read the marketplace. Installation saves files only. Skills start disabled."
+
 #: src/pages/SkinEditor.tsx
 msgid "使用手形光标"
 msgstr "Use pointer cursors"
@@ -2909,6 +2917,10 @@ msgstr "Kept sections"
 msgid "修复向导"
 msgstr "Repair guide"
 
+#: src/pages/MarketCard.tsx
+msgid "修改"
+msgstr "Modified"
+
 #: src/pages/SettingsPage.tsx
 msgid "修改称呼"
 msgstr "Change name"
@@ -3122,6 +3134,10 @@ msgstr "Turn off"
 #: src/pages/ProfileBot.tsx
 msgid "停用后它断开，不再回话，正在答的也停掉。内容都留着。"
 msgstr "Switched off, it disconnects, says nothing more and stops the answer it is working on. The content stays."
+
+#: src/pages/MarketCard.tsx
+msgid "停用市场"
+msgstr "Disable marketplace"
 
 #: src/pages/ExtensionCard.tsx
 msgid "停用扩展"
@@ -3995,6 +4011,7 @@ msgid "删掉的只是这个归类，里面的东西都不删。"
 msgstr "Only the grouping goes. Nothing in it is deleted."
 
 #: src/components/home/SaidRow.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "删除"
 msgstr "Delete"
@@ -4028,6 +4045,10 @@ msgstr "Delete candidate #{n}"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "删除失败：{errMsg}"
 msgstr "Delete failed: {errMsg}"
+
+#: src/pages/MarketCard.tsx
+msgid "删除市场"
+msgstr "Delete marketplace"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "删除设备"
@@ -4176,6 +4197,10 @@ msgstr "the message before it was not delivered, so this one stopped here"
 #: src/components/results/ResultRow.tsx
 msgid "前后对比"
 msgstr "Before and after"
+
+#: src/pages/MarketCard.tsx
+msgid "前往 MCP 服务检查并授权工具"
+msgstr "Go to MCP services to inspect and authorize tools"
 
 #: src/pages/ChannelsPage.tsx
 msgid "前往手动/高级配置"
@@ -4356,6 +4381,14 @@ msgstr "Expires soon"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "即将失效（剩余 {left}）"
 msgstr "Expires soon ({left} left)"
+
+#: src/pages/MarketCard.tsx
+msgid "卸载并删除插件文件、技能、连接和凭据？"
+msgstr "Uninstall and delete plugin files, skills, connections and credentials?"
+
+#: src/pages/MarketCard.tsx
+msgid "卸载插件"
+msgstr "Uninstall plugin"
 
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
@@ -4975,6 +5008,14 @@ msgstr "Usage & health"
 msgid "可观测与用量"
 msgstr "Usage & health"
 
+#: src/pages/MarketCard.tsx
+msgid "可访问"
+msgstr "Accessible"
+
+#: src/pages/MarketCard.tsx
+msgid "可访问，没有清单"
+msgstr "Accessible, no manifest"
+
 #: src/components/MissionActions.tsx
 #: src/pages/ProjectForm.tsx
 msgid "可选"
@@ -5068,9 +5109,17 @@ msgstr "{n} with this name"
 msgid "同名的另外几条"
 msgstr "The others with this name"
 
+#: src/pages/MarketCard.tsx
+msgid "同意启动"
+msgstr "Allow launch"
+
 #: src/pages/KnowledgePage.tsx
 msgid "同意对外"
 msgstr "Make public"
+
+#: src/pages/MarketCard.tsx
+msgid "同意连接"
+msgstr "Allow connection"
 
 #: src/components/nodes/NodeCapacity.tsx
 msgid "同时最多"
@@ -5191,6 +5240,10 @@ msgstr "Turn on"
 #: src/pages/InstructionCard.tsx
 msgid "启用助理身份（含群聊）"
 msgstr "Use this identity, including in group chats"
+
+#: src/pages/MarketCard.tsx
+msgid "启用市场"
+msgstr "Enable marketplace"
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -5599,6 +5652,7 @@ msgstr "Waiting for the model to go on, nothing for {silence}"
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/RepositoryScanDialog.tsx
@@ -5978,6 +6032,18 @@ msgstr "Install on"
 msgid "安装并试运行"
 msgstr "Install and trial run"
 
+#: src/pages/MarketCard.tsx
+msgid "安装插件"
+msgstr "Install plugin"
+
+#: src/pages/MarketCard.tsx
+msgid "安装设备"
+msgstr "Installation device"
+
+#: src/pages/MarketCard.tsx
+msgid "安装预览"
+msgstr "Installation preview"
+
 #: src/components/chat/Composer.tsx
 #: src/lib/permission.ts
 msgid "完全放开"
@@ -6015,6 +6081,10 @@ msgstr "Full model catalog"
 #: src/components/chat/TableReader.tsx
 msgid "完整表格"
 msgstr "Full table"
+
+#: src/pages/MarketCard.tsx
+msgid "官方市场"
+msgstr "Official marketplace"
 
 #: src/pages/MissionsPage.tsx
 msgid "定位回复"
@@ -6627,6 +6697,10 @@ msgstr "Check scheduled"
 msgid "已安装 Alex"
 msgstr "Alex installed"
 
+#: src/pages/MarketCard.tsx
+msgid "已安装的插件"
+msgstr "Installed plugins"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/FlowDialog.tsx
 #: src/components/shell/twigs.ts
@@ -6814,6 +6888,10 @@ msgstr "In your profile. Your own chats carry it along."
 #: src/pages/KnowledgePage.tsx
 msgid "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
 msgstr "In your profile. The profile is off, turn on “Applies to me” to use it."
+
+#: src/pages/MarketCard.tsx
+msgid "已是最新版本"
+msgstr "Already up to date"
 
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
@@ -7130,6 +7208,18 @@ msgstr "Dismissed; the original memory is kept"
 #: src/components/MissionReview.tsx
 msgid "已验收并完成"
 msgstr "Accepted and completed"
+
+#: src/pages/MarketCard.tsx
+msgid "市场 Git 地址"
+msgstr "Marketplace Git address"
+
+#: src/pages/MarketCard.tsx
+msgid "市场提交"
+msgstr "Marketplace commit"
+
+#: src/pages/MarketCard.tsx
+msgid "市场清单无效"
+msgstr "Invalid marketplace manifest"
 
 #: src/components/MissionActions.tsx
 msgid "希望完成什么？"
@@ -8297,6 +8387,7 @@ msgstr "Technical details"
 msgid "技术细节与安全"
 msgstr "Technical details and security"
 
+#: src/pages/MarketCard.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/SettingsPage.tsx
 msgid "技能"
@@ -8358,6 +8449,10 @@ msgstr "Guard OK"
 #: src/components/telemetry/QuotaCard.tsx
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "was to be back {0}, nothing said since"
+
+#: src/pages/MarketCard.tsx
+msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
+msgstr "Fetch failed. Check the address, network and Git credentials on the device."
 
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "拒绝"
@@ -8779,6 +8874,21 @@ msgstr "Prompt"
 #: src/components/TriggerDrawer.tsx
 msgid "提醒你什么"
 msgstr "What to remind you of"
+
+#: src/pages/CapabilityList.tsx
+#: src/pages/MarketCard.tsx
+#: src/pages/SettingsPage.tsx
+#: src/pages/SkillCard.tsx
+msgid "插件市场"
+msgstr "Plugin marketplace"
+
+#: src/pages/MarketCard.tsx
+msgid "插件提交"
+msgstr "Plugin commit"
+
+#: src/pages/MarketCard.tsx
+msgid "插件文件没有变化"
+msgstr "No plugin files changed"
 
 #: src/components/chat/Composer.tsx
 #: src/components/home/SaidRow.tsx
@@ -9385,6 +9495,10 @@ msgstr "New message"
 msgid "新发起对话未指定档位时默认使用此配置。"
 msgstr "Used by default when a new chat doesn’t specify a tier."
 
+#: src/pages/MarketCard.tsx
+msgid "新增"
+msgstr "Added"
+
 #: src/pages/PermissionCard.tsx
 msgid "新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。"
 msgstr "New installations use Full Access by default. Choose Auto for risk checks or Ask to approve actions yourself."
@@ -9665,6 +9779,10 @@ msgstr "Show hidden directories"
 msgid "普通目录"
 msgstr "Plain directory"
 
+#: src/pages/MarketCard.tsx
+msgid "暂不支持此来源类型"
+msgstr "This source type is not supported"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "暂无关联会话。"
 msgstr "No linked sessions yet."
@@ -9764,6 +9882,10 @@ msgstr "Update task progress"
 msgid "更新后的个人画像"
 msgstr "Updated profile"
 
+#: src/pages/MarketCard.tsx
+msgid "更新后须重新启用技能、同意启动并授权工具。"
+msgstr "After updating, enable skills again, approve launches and reauthorize tools."
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "更新所选设备的仓库清单，不会创建项目或修改权限。"
 msgstr "Updates the repository list of the chosen devices. It does not create projects or change permissions."
@@ -9771,6 +9893,10 @@ msgstr "Updates the repository list of the chosen devices. It does not create pr
 #: src/pages/ExtensionCard.tsx
 msgid "更新扩展"
 msgstr "Update extension"
+
+#: src/pages/MarketCard.tsx
+msgid "更新预览"
+msgstr "Update preview"
 
 #: src/components/shell/Tree.tsx
 msgid "更早的 {rest} 条"
@@ -9949,6 +10075,10 @@ msgstr "The service provided no description."
 msgid "未关联项目"
 msgstr "Not linked to a project"
 
+#: src/pages/MarketCard.tsx
+msgid "未加载"
+msgstr "Skipped"
+
 #: src/components/MissionReview.tsx
 msgid "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
 msgstr "No acceptance criteria are listed. Check the result against the goal. You can add some under “Adjust goal”."
@@ -9985,6 +10115,10 @@ msgstr "Untitled mission"
 #: src/shell/CommandPalette.tsx
 msgid "未命名对话"
 msgstr "Untitled chat"
+
+#: src/pages/MarketCard.tsx
+msgid "未固定版本，启动时可能下载并运行新代码"
+msgstr "Version not pinned. Launching may download and run new code."
 
 #: src/pages/SettingsPage.tsx
 msgid "未填写"
@@ -10209,6 +10343,10 @@ msgstr "It wakes once when the condition is met. To change it, open the mission.
 msgid "来源"
 msgstr "Source"
 
+#: src/pages/MarketCard.tsx
+msgid "来源地址或路径无效，或包含凭据"
+msgstr "Invalid source address or path, or embedded credentials"
+
 #: src/components/models/modelUtils.ts
 msgid "极高"
 msgstr "Extra high"
@@ -10386,6 +10524,10 @@ msgstr "View current instruction"
 msgid "查看授权工具"
 msgstr "View authorized tools"
 
+#: src/pages/MarketCard.tsx
+msgid "查看插件"
+msgstr "View plugin"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "查看新原话"
 msgstr "See the new message"
@@ -10558,6 +10700,14 @@ msgstr "Check command"
 #: src/pages/ProjectCheck.tsx
 msgid "检查哪个目录"
 msgstr "Directory to check"
+
+#: src/pages/MarketCard.tsx
+msgid "检查时会以设备用户身份运行此命令。配置值由 Hub 加密保存，仅传给该进程。"
+msgstr "Inspection runs this command as the device user. The Hub encrypts settings and sends them only to this process."
+
+#: src/pages/MarketCard.tsx
+msgid "检查更新"
+msgstr "Check for updates"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "检查未完成"
@@ -10824,6 +10974,10 @@ msgstr "Getting earlier messages"
 #: src/components/chat/threadActivity.ts
 msgid "正在启动"
 msgstr "Starting"
+
+#: src/pages/MarketCard.tsx
+msgid "正在处理…"
+msgstr "Working…"
 
 #: src/components/chat/Process.tsx
 msgid "正在工作"
@@ -11512,6 +11666,10 @@ msgstr "No title"
 msgid "没有标题的对话"
 msgstr "Untitled conversation"
 
+#: src/pages/MarketCard.tsx
+msgid "没有清单"
+msgstr "No manifest"
+
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "No independent check recorded"
@@ -11793,6 +11951,10 @@ msgstr "The browser does not allow copying. Select the command and copy it yours
 msgid "浏览器未能保存外观设置。"
 msgstr "Your browser could not save these appearance settings."
 
+#: src/pages/MarketCard.tsx
+msgid "浏览市场"
+msgstr "Browse marketplace"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "浏览设备目录"
 msgstr "Browse device directories"
@@ -11829,6 +11991,10 @@ msgstr "Add"
 msgid "添加备用"
 msgstr "Add fallback"
 
+#: src/pages/MarketCard.tsx
+msgid "添加市场"
+msgstr "Add marketplace"
+
 #: src/pages/ProjectWhere.tsx
 msgid "添加或调整"
 msgstr "Add or change"
@@ -11840,6 +12006,10 @@ msgstr "Add attachment"
 #: src/components/chat/Composer.tsx
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "Add attachment (drag and drop or paste a screenshot)"
+
+#: src/pages/MarketCard.tsx
+msgid "清单中没有插件"
+msgstr "No plugins in the manifest"
 
 #: src/components/approvals/ApprovalRequest.tsx
 #: src/components/home/Need.tsx
@@ -12613,6 +12783,10 @@ msgstr "Confirm opening all directories"
 msgid "确认断开并删除在线设备「{0}」？"
 msgstr "Disconnect and delete the online device “{0}”?"
 
+#: src/pages/MarketCard.tsx
+msgid "确认更新"
+msgstr "Confirm update"
+
 #: src/components/MeetPortrait.tsx
 msgid "确认清除"
 msgstr "Confirm removal"
@@ -12659,6 +12833,7 @@ msgstr "Video"
 #: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/TopologyStage.tsx
 #: src/pages/ConnectorCard.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
@@ -13904,9 +14079,17 @@ msgstr "Check name registered on the device"
 msgid "设备插件 · 文本处理"
 msgstr "Device plugin · text processing"
 
+#: src/pages/MarketCard.tsx
+msgid "设备无法写入插件目录"
+msgstr "The device cannot write to the plugin directory"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "设备未上报硬件信息，沿用默认上限。"
 msgstr "This device did not report its resources. Alex uses the default limit."
+
+#: src/pages/MarketCard.tsx
+msgid "设备未能删除插件文件，请检查设备后重试"
+msgstr "The device could not remove the plugin files. Check the device and retry."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
@@ -13979,6 +14162,10 @@ msgstr "Device is offline. Switch devices or wait for it to reconnect."
 #: src/pages/NodeDirectories.tsx
 msgid "设备离线，连上后再看"
 msgstr "The device is offline. Look again once it is back"
+
+#: src/pages/MarketCard.tsx
+msgid "设备离线、版本不兼容或连接超时"
+msgstr "Device offline, incompatible or connection timed out"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "设备能力标签"
@@ -15337,6 +15524,10 @@ msgctxt "筛选"
 msgid "进行中"
 msgstr "Active"
 
+#: src/pages/MarketCard.tsx
+msgid "远程服务，会向该地址发送请求"
+msgstr "Remote service. Requests will be sent to this address."
+
 #: src/shell/RemoteAccess.tsx
 msgid "远端只读 · 登录后可发消息和处理审批"
 msgstr "Remote is read-only · sign in to send messages and handle approvals"
@@ -15802,6 +15993,7 @@ msgstr "Reset"
 #: src/components/telemetry/QuotaCard.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/pages/SettingsPage.tsx

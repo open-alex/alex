@@ -27,6 +27,13 @@ import (
 
 const Method = "node.connector"
 
+// Leave time at each hop for a final receipt, especially after writes.
+const (
+	executionTimeout = 12 * time.Second
+	RPCTimeout       = executionTimeout + 3*time.Second
+	ProxyTimeout     = RPCTimeout + 5*time.Second
+)
+
 var valid = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
 var envName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
 
@@ -139,12 +146,18 @@ func Run(parent context.Context, dir string, q Request) Result {
 	if dir == "" || err != nil || json.Unmarshal(data, &grants) != nil {
 		return fail(say.T("执行端尚未配置 connectors.json 授权"))
 	}
-	ep := grants[q.Ref.Name]
+	return RunEndpoint(parent, grants[q.Ref.Name], q, nil)
+}
+
+// RunEndpoint uses an already authorized transport. A non-nil environment
+// comes exclusively from the plugin grant and never falls back to the host.
+func RunEndpoint(parent context.Context, ep Endpoint, q Request, env map[string]string) Result {
+	fail := func(s string) Result { return Result{Error: s} }
 	ref, err := ep.ref(q.Ref.Name)
 	if err != nil || ref != q.Ref {
 		return fail(say.T("连接与本机授权不符"))
 	}
-	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
+	ctx, cancel := context.WithTimeout(parent, executionTimeout)
 	defer cancel()
 	secrets := []string{}
 	containsSecret := func(s string) bool {
@@ -162,13 +175,16 @@ func Run(parent context.Context, dir string, q Request) Result {
 	if ref.Kind == "http" {
 		token := ""
 		if ep.Bearer != "" {
+			if env != nil {
+				return fail(say.T("缺少凭据引用"))
+			}
 			token = os.Getenv(ep.Bearer)
 			if token == "" {
 				return fail(say.T("缺少凭据引用"))
 			}
 			secrets = append(secrets, token)
 		}
-		tr = &mcp.StreamableClientTransport{Endpoint: ep.URL, HTTPClient: &http.Client{Timeout: 12 * time.Second, Transport: authTransport(token), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: 1 << 20}
+		tr = &mcp.StreamableClientTransport{Endpoint: ep.URL, HTTPClient: &http.Client{Timeout: executionTimeout, Transport: authTransport(token), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: 1 << 20}
 	} else {
 		if !filepath.IsAbs(ep.Command) {
 			return fail(say.T("请使用已授权程序的绝对路径"))
@@ -180,9 +196,16 @@ func Run(parent context.Context, dir string, q Request) Result {
 		defer func() { _ = os.RemoveAll(tmp) }()
 		cmd := exec.CommandContext(ctx, ep.Command, ep.Args...)
 		cmd.Dir = tmp
-		cmd.Env = []string{"HOME=" + tmp, "PATH=/usr/bin:/bin", "TMPDIR=" + tmp}
+		search := "/usr/bin:/bin"
+		if env != nil {
+			search = filepath.Dir(ep.Command) + ":" + search
+		}
+		cmd.Env = []string{"HOME=" + tmp, "PATH=" + search, "TMPDIR=" + tmp}
 		for _, key := range ep.Env {
-			v := os.Getenv(key)
+			v := env[key]
+			if env == nil {
+				v = os.Getenv(key)
+			}
 			if v == "" {
 				return fail(say.T("缺少凭据引用"))
 			}

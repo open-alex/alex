@@ -22,7 +22,8 @@ import (
 const libraryKey = "managed-skills-v1"
 
 type skillItem struct {
-	CanRead bool `json:"can_read_as_text,omitempty"` // response only
+	Plugin  string `json:"plugin,omitempty"`
+	CanRead bool   `json:"can_read_as_text,omitempty"` // response only
 	// Older authorizations covered native files only. Only a fresh approval
 	// may pass their contents to a text-only model as part of its input.
 	ReadAsText bool `json:"read_as_text,omitempty"`
@@ -128,6 +129,10 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				found = true
+				if s.Plugin != "" && in.Action != "enable" && in.Action != "disable" {
+					http.Error(w, say.T("请在插件市场更新或卸载此技能"), http.StatusConflict)
+					return
+				}
 				switch in.Action {
 				case "enable", "disable":
 					v.Items[i].Enabled = in.Action == "enable"

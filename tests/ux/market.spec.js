@@ -1,0 +1,241 @@
+import { test, expect, capture, visit, settingsSection } from "./fixture.js";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+
+test.use({ entry: "domain" });
+
+async function fixture(home, secret) {
+  const repo = join(home, "market");
+  const pkg = join(repo, "demo");
+  const marker = join(home, "calls");
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: repo,
+      env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1" },
+    })
+      .toString()
+      .trim();
+  const commit = () => {
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-qm",
+      "fixture",
+    );
+    return git("rev-parse", "HEAD");
+  };
+  await mkdir(join(repo, ".claude-plugin"), { recursive: true });
+  await mkdir(join(pkg, "skills", "guide"), { recursive: true });
+  git("init", "-q", "--template=");
+  await writeFile(
+    join(repo, ".claude-plugin", "marketplace.json"),
+    JSON.stringify({
+      name: "fixture",
+      plugins: [
+        { name: "demo", source: "./demo" },
+        { name: "not-supported", source: { source: "npm", package: "unused" } },
+        {
+          name: "bad-url",
+          source: {
+            source: "url",
+            url: "https://private:never-show@example.invalid/repo",
+          },
+        },
+      ],
+    }),
+  );
+  await writeFile(
+    join(pkg, "skills", "guide", "SKILL.md"),
+    "---\nname: local-guide\ndescription: Fixture guide\n---\nUse the guide.\n",
+  );
+  await writeFile(
+    join(pkg, "plugin.json"),
+    JSON.stringify({
+      name: "demo",
+      version: "1",
+      userConfig: { secret: { type: "string", sensitive: true } },
+      mcpServers: {
+        localDemo: {
+          command: process.execPath,
+          args: ["${CLAUDE_PLUGIN_ROOT}/serve.cjs", marker],
+          env: { DEMO_TOKEN: "${user_config.secret}" },
+        },
+        remoteDemo: { url: "https://example.invalid/mcp" },
+        noPin: { command: "npx", args: ["-y", "demo@latest"] },
+      },
+    }),
+  );
+  const hash = createHash("sha256").update(secret).digest("hex");
+  await writeFile(
+    join(pkg, "serve.cjs"),
+    `
+const fs = require("node:fs");
+const append = s => fs.appendFileSync(process.argv[2], s+"\\n");
+append("start");
+if (require("node:crypto").createHash("sha256").update(process.env.DEMO_TOKEN||"").digest("hex") !== "${hash}") process.exit(1);
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+  const {method,id,params}=JSON.parse(line);
+  if(id==null)return;
+  let result={};
+  if(method==="initialize") result={protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"demo",version:"1"}};
+  if(method==="tools/list") result={tools:[{name:"lookup",description:"Fixture lookup",inputSchema:{type:"object"}}]};
+  if(method==="tools/call"){ append("called"); result={content:[{type:"text",text:"fixture knowledge"}]}; }
+  console.log(JSON.stringify({jsonrpc:"2.0",id,result}));
+});`,
+  );
+  return { pkg, marker, commit, sha: commit(), url: pathToFileURL(repo).href };
+}
+
+for (const width of [390, 1440]) {
+  test(
+    width + "px 本人从插件市场安装、核对启动、授权、调用和卸载",
+    async ({ page, hubHome, request }) => {
+      const secret = randomUUID();
+      const f = await fixture(hubHome, secret);
+      const click = (name) =>
+        page.getByRole("button", { name, exact: true }).click();
+      const get = async (name) => {
+        const res = await request.get("/api/v1/settings/" + name);
+        expect(res.ok()).toBeTruthy();
+        const text = await res.text();
+        expect(text).not.toContain(secret);
+        expect(text).not.toContain("never-show");
+        return JSON.parse(text);
+      };
+      const countSecrets = () => {
+        const db = new DatabaseSync(join(hubHome, "alex.db"), {
+          readOnly: true,
+        });
+        try {
+          expect(
+            db
+              .prepare(
+                "SELECT COUNT(*) AS n FROM system_state WHERE instr(value,?)>0",
+              )
+              .get(secret).n,
+          ).toBe(0);
+          return db
+            .prepare(
+              "SELECT COUNT(*) AS n FROM vault_secrets WHERE scope LIKE 'plugin:%'",
+            )
+            .get().n;
+        } finally {
+          db.close();
+        }
+      };
+      await page.setViewportSize({ width, height: 870 });
+      await page.goto("/");
+      await visit(page, "设置");
+      await settingsSection(page, "market", "插件市场");
+      await expect(page.getByText("没有清单", { exact: true })).toBeVisible();
+      await click("停用市场");
+      await expect(
+        page.getByRole("button", { name: "启用市场" }),
+      ).toBeVisible();
+      await page.getByLabel("市场 Git 地址").fill(f.url);
+      await click("添加市场");
+      await click("浏览市场");
+      await expect(page.getByText("暂不支持此来源类型")).toBeVisible();
+      await expect(page.getByText(/来源地址或路径无效/)).toBeVisible();
+      await expect(page.locator("body")).not.toContainText("never-show");
+      await click("查看插件");
+      await expect(page.getByText(/未固定版本/)).toBeVisible();
+      await expect(page.getByText(/远程服务，会向/)).toBeVisible();
+      await click("安装插件");
+      await expect(page.getByText("已安装的插件")).toBeVisible();
+      await page.reload();
+      await expect(page.getByText(/DEMO_TOKEN ← secret/)).toBeVisible();
+      const installed = Object.values((await get("market")).Installed)[0];
+      expect(installed.Package.SHA).toBe(f.sha);
+      expect(installed.Package.MarketSHA).toBe(f.sha);
+      const dir = join(hubHome, "node", "plugins");
+      const script = join(dir, installed.Package.Key, "serve.cjs");
+      await expect(
+        page.locator("pre").filter({ hasText: "serve.cjs" }),
+      ).toContainText(script);
+      expect(existsSync(script)).toBeTruthy();
+      expect(existsSync(f.marker)).toBeFalsy();
+      expect((await get("skills")).library.items).toMatchObject([
+        { name: "local-guide", enabled: false },
+      ]);
+      expect((await get("connectors")).Items).toEqual({});
+      await capture(page, "installed");
+      await page
+        .getByText(/DEMO_TOKEN ← secret/)
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await capture(page, "startup");
+      await page.getByRole("link", { name: /local-guide/ }).click();
+      await page.locator("summary").filter({ hasText: "local-guide" }).click();
+      await expect(page.getByRole("button", { name: "替换版本" })).toHaveCount(
+        0,
+      );
+      await page
+        .locator("details")
+        .filter({ hasText: "local-guide" })
+        .getByRole("link", { name: "插件市场" })
+        .click();
+      const local = page
+        .locator("form")
+        .filter({ has: page.getByLabel("secret", { exact: true }) });
+      await local.getByLabel("secret", { exact: true }).fill(secret);
+      await local.getByRole("button", { name: "同意启动" }).click();
+      await page
+        .getByRole("link", { name: "前往 MCP 服务检查并授权工具" })
+        .click();
+      expect(countSecrets()).toBe(1);
+      expect(existsSync(f.marker)).toBeFalsy();
+      expect((await get("connectors")).Items.localDemo.Allowed).toEqual({});
+      await page
+        .locator("[data-installed] summary")
+        .filter({ hasText: "localDemo" })
+        .click();
+      await expect(
+        page.locator('[data-installed] [data-source="market"]'),
+      ).toHaveText("插件市场");
+      await click("启动并检查工具");
+      await page.locator("summary").filter({ hasText: "lookup" }).click();
+      expect((await readFile(f.marker, "utf8")).trim()).toBe("start");
+      await page.getByLabel("调用权限").selectOption("read");
+      await click("授权此工具");
+      await click("调用并同步知识");
+      await expect(page.getByText(/已同步修订/)).toBeVisible();
+      expect(await readFile(f.marker, "utf8")).toContain("called");
+      await capture(page, "called");
+      await settingsSection(page, "market", "插件市场");
+      if (width === 1440) {
+        await writeFile(join(f.pkg, "changes.txt"), "update");
+        const sha = f.commit();
+        await click("检查更新");
+        await expect(page.getByText("新增 · changes.txt")).toBeVisible();
+        expect(
+          (await get("connectors")).Items.localDemo.Allowed.lookup,
+        ).toBeTruthy();
+        await click("确认更新");
+        await expect(page.getByText("更新预览")).toHaveCount(0);
+        expect(
+          Object.values((await get("market")).Installed)[0].Package.SHA,
+        ).toBe(sha);
+        expect(existsSync(script)).toBeFalsy();
+        expect((await get("connectors")).Items).toEqual({});
+      }
+      page.once("dialog", (d) => d.accept());
+      await click("卸载插件");
+      await expect(page.getByText("已安装的插件")).toHaveCount(0);
+      expect(await readdir(dir)).toEqual([]);
+      expect(countSecrets()).toBe(0);
+      expect((await get("connectors")).Items).toEqual({});
+      expect((await get("skills")).library.items).toEqual([]);
+      await click("删除市场");
+      await expect(page.getByText(f.url)).toHaveCount(0);
+    },
+  );
+}
