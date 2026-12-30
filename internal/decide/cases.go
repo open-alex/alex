@@ -111,6 +111,23 @@ func readItselves(raw []byte) []Case {
 	return set.Itself.Cases
 }
 
+// LookCases are sentences that all speak of what runs and what waits. Some ask to
+// see it, some want the product changed so that it shows.
+func LookCases() []Case {
+	var set struct {
+		Look struct {
+			Cases []Case `json:"cases"`
+		} `json:"look_or_change"`
+	}
+	if err := json.Unmarshal(casesJSON, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Look.Cases {
+		set.Look.Cases[i].Question = LookOrChange(c.Say)
+	}
+	return set.Look.Cases
+}
+
 // EarlierCases are sentences beside conversations that share words with them.
 // Taking a new request for an old matter is worse than the other way round.
 func EarlierCases() []Case { return readEarlier(casesJSON) }
