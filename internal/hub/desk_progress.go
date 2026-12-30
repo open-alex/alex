@@ -28,28 +28,44 @@ type deskMatter struct {
 const (
 	undelivered = "undelivered"
 	delivered   = "delivered"
+	unverified  = "unverified"
 )
 
-// A check or a local integration alone does not establish that a change
-// reached its destination. Nor does a receipt cover edits that came later.
+// An edit seen during a turn may be a scratch file or a note. Only the
+// checkout ledger knows whether work was actually left behind.
+func deskHasChanges(it ProgressItem) bool {
+	return it.Copy != "" || len(it.Files) > 0 || it.uncommitted
+}
+
+func outstandingDetail(it ProgressItem) string {
+	switch {
+	case deskHasChanges(it):
+		return say.T("还有未提交或未放回的改动")
+	case it.staged:
+		return say.T("只部署到了演练环境")
+	default:
+		return say.T("正在等待发布")
+	}
+}
+
 func deskOutcome(it ProgressItem) string {
 	switch {
-	case it.Copy != "" || len(it.Files) > 0 || it.Live == liveQueued:
+	case deskHasChanges(it):
 		return undelivered
-	case it.Live == liveNow && it.LiveAt != nil && !it.changed.After(*it.LiveAt),
-		!it.staged.IsZero() && !it.changed.After(it.staged):
+	case it.Live == liveNow && it.LiveAt != nil && !it.changed.After(*it.LiveAt):
 		return delivered
-	case !it.changed.IsZero() || it.Live == liveNone || len(it.Evidence) > 0:
+	case it.Live == liveQueued || it.staged:
 		return undelivered
+	case it.integrated:
+		return unverified
 	}
 	return "replied"
 }
 
-// Check every current product. A released commit cannot stand for a second
-// commit, and the executor's own assertion is never proof of publication.
+// A single confirmed outstanding commit takes precedence over unverified
+// commits. A separate file or finding cannot vouch for any of them.
 func deskProducts(r store.Result) (state, detail string) {
-	state = delivered
-	found := false
+	var found, pending, staged, unknown, excluded, reply bool
 	for _, p := range r.Products {
 		if p.State == store.ProductReplaced || p.State == "dropped" {
 			continue
@@ -58,21 +74,35 @@ func deskProducts(r store.Result) (state, detail string) {
 		switch {
 		case p.State == releaseFailed || p.State == releaseHeld:
 			return resultFailed, cmp.Or(p.Reason, say.T("发布未通过"))
+		case p.State == "staging":
+			staged = true
+		case p.State == "queued" || p.State == "checking":
+			pending = true
 		case p.Commit != "" || p.Kind == "code":
-			if !p.Known || p.State != releaseLive {
-				state, detail = undelivered, say.T("尚未核实上线")
-				if p.State == store.ProductCommitted && p.Known {
-					detail = say.T("已提交，尚未核实上线")
-				}
+			if p.State == store.ProductCommitted && p.Excluded {
+				excluded = true
+			} else if !p.Known || p.State != releaseLive {
+				unknown = true
 			}
 		case p.State == "draft" || p.Asset == "" && p.Kind != "finding" && !(p.Known && p.State == "in_effect"):
-			state = undelivered
+			reply = true
 		}
 	}
-	if !found {
-		return "", ""
+	switch {
+	case excluded:
+		return undelivered, say.T("线上版本尚未包含这个提交")
+	case pending:
+		return undelivered, say.T("正在等待发布")
+	case staged:
+		return undelivered, say.T("只部署到了演练环境")
+	case unknown:
+		return unverified, say.T("已提交，尚未核实上线")
+	case reply:
+		return "replied", ""
+	case found:
+		return delivered, ""
 	}
-	return state, detail
+	return "", ""
 }
 
 func deskOwner(it ProgressItem) bool {
@@ -100,7 +130,13 @@ func stopTarget(c store.Choice) domain.ThreadID {
 }
 
 func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
-	results, err := h.store.DeskResults(ctx)
+	tips := map[string]string{}
+	for _, board := range readBoards(h.cfg.HomeDir) {
+		if live := latestLive(board); live.Commit != "" {
+			tips[board.name] = live.Commit
+		}
+	}
+	results, err := h.store.DeskResults(ctx, tips)
 	if err != nil {
 		return err
 	}
@@ -145,7 +181,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	// Like resultViews, attach live progress to the most recent result of
 	// the conversation. Keep distinct, explicitly recorded results separate.
 	latest := map[domain.ThreadID]string{}
-	proofAt := map[string]time.Time{}
+
 	for _, r := range results {
 		state, detail := deskProducts(r)
 		if state == "" {
@@ -161,9 +197,6 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		}
 		for _, product := range r.Products {
 			latest[product.Thread] = cmp.Or(latest[product.Thread], id)
-			if product.Commit != "" && product.Changed.After(proofAt[id]) {
-				proofAt[id] = product.Changed
-			}
 		}
 	}
 	waits := map[domain.TriggerID]WaitInfo{}
@@ -226,8 +259,10 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			case "replied":
 				state = deskOutcome(*it)
 				if old.Result != "" {
-					if old.State == delivered && it.changed.After(proofAt[id]) && state == undelivered {
-						old.State, old.Detail = state, say.T("有新的改动，尚未核实上线")
+					// A later reply, edit timestamp or old wait cannot undo
+					// the live receipts of all current products.
+					if old.State != resultFailed && (deskHasChanges(*it) || old.State != delivered && state == undelivered) {
+						old.State, old.Detail = state, outstandingDetail(*it)
 						rows[id] = old
 					}
 					continue
@@ -237,10 +272,12 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 				}
 				detail = cmp.Or(it.Outcome, it.Detail)
 				if state == undelivered {
-					detail = say.T("尚未核实上线")
+					detail = outstandingDetail(*it)
 				}
 			case resultIdle:
-				if old.ID != "" {
+				if deskHasChanges(*it) {
+					state, detail = undelivered, outstandingDetail(*it)
+				} else if old.ID != "" {
 					continue
 				}
 			case resultFailed:
@@ -248,12 +285,18 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 					continue
 				}
 				if it.Phase != "failed" && it.Phase != "outcome_unknown" && it.Phase != "paused" && it.Phase != "paused_quota" {
-					state = undelivered
+					state = deskOutcome(*it)
 				}
 			case "waiting":
-				if w := waits[it.WaitID]; w.Kind == "git" || w.Release {
+				w := waits[it.WaitID]
+				switch {
+				case deskHasChanges(*it) || w.Release && w.published != releaseLive:
 					state = undelivered
-				} else {
+				case (w.Kind == "git" || w.Release) && old.Result != "":
+					continue
+				case w.Kind == "git":
+					state = unverified
+				default:
 					state = resultDoing
 				}
 			}

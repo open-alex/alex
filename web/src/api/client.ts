@@ -1116,7 +1116,7 @@ export interface OwnerChoice {
 export interface DeskMatter {
   id: string;
   title: string;
-  state: "owner" | "doing" | "failed" | "undelivered" | "delivered" | "replied" | "idle";
+  state: "owner" | "doing" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
   detail?: string;
   thread_id?: string;
   mission_id?: string;

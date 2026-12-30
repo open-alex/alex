@@ -10332,6 +10332,10 @@ msgstr "未构建"
 msgid "未校验"
 msgstr "未校验"
 
+#: src/components/home/DeskList.tsx
+msgid "未核实上线"
+msgstr "未核实上线"
+
 #: src/components/DeliveryChecklist.tsx
 msgid "未满足"
 msgstr "未满足"
@@ -12101,10 +12105,6 @@ msgstr "沿用现在的档案"
 #: src/components/home/HomeNotices.tsx
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "活是在设备上做的，先到设备页接入一台。"
-
-#: src/pages/DeskCard.tsx
-msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
-msgstr "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
 
 #: src/pages/ModelsPage.tsx
 msgid "派发时跳过已移除的候选。"
@@ -16800,6 +16800,10 @@ msgstr "默认 {0}"
 #: src/pages/KnowledgePage.tsx
 msgid "默认仅本人可见，请勿填写凭据。"
 msgstr "默认仅本人可见，请勿填写凭据。"
+
+#: src/pages/DeskCard.tsx
+msgid "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
+msgstr "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
 
 #: src/pages/ProjectPlaces.tsx
 msgid "默认在 {name} 里做"

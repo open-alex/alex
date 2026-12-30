@@ -11,7 +11,7 @@ type Work = ReturnType<typeof useWork>;
 type State = DeskMatter["state"];
 
 function names(): Record<State, string> {
-  return { owner: t`等你`, doing: t`在做`, failed: t`失败`, undelivered: t`未交付`, delivered: t`已交付`, replied: t`已回复`, idle: t`待开始` };
+  return { owner: t`等你`, doing: t`在做`, failed: t`失败`, undelivered: t`未交付`, delivered: t`已交付`, replied: t`已回复`, idle: t`待开始`, unverified: t`未核实上线` };
 }
 
 /** The Hub groups by identity before we count or fold. All buttons still
@@ -62,11 +62,20 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
     );
     if (!all.length) return null;
     const visible = more.includes(state) || state === "doing" ? all : all.slice(0, 5);
+    const rows = <>
+      {visible.map(row)}
+      {visible.length < all.length && <button type="button" className="hm-to ax-task-rest" onClick={() => setMore([...more, state])}>{t`查看全部 · ${all.length}`}</button>}
+    </>;
+    if (state === "unverified") return (
+      <details key={state} data-task-group={state} className="ax-task-other">
+        <summary className="ax-task-label"><Icon name="chev" className="xs" />{labels[state]}<span>{all.length}</span></summary>
+        {rows}
+      </details>
+    );
     return (
       <section key={state} data-task-group={state} data-doing-card={state === "doing" || undefined} aria-label={labels[state]}>
         <div className="ax-task-label"><i aria-hidden="true" />{labels[state]}<span>{all.length}</span></div>
-        {visible.map(row)}
-        {visible.length < all.length && <button type="button" className="hm-to ax-task-rest" onClick={() => setMore([...more, state])}>{t`查看全部 · ${all.length}`}</button>}
+        {rows}
       </section>
     );
   }

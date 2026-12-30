@@ -434,7 +434,11 @@ func (s *Store) DeskOrigins(ctx context.Context, seats []domain.ThreadID) (map[d
 // DeskResults reads only delivery fields, without fetching message bodies,
 // diffs or file lists on every progress refresh. Select whole results before
 // joining their products so that a missing receipt can never be cut off.
-func (s *Store) DeskResults(ctx context.Context) ([]Result, error) {
+func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Result, error) {
+	live, err := json.Marshal(tips)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.reader.QueryContext(ctx, `WITH recent AS (
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.changed_at,r.rowid AS n
  FROM results r LEFT JOIN threads t ON t.id=r.thread_id
@@ -442,9 +446,11 @@ func (s *Store) DeskResults(ctx context.Context) ([]Result, error) {
  AND EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND state NOT IN ('dropped','replaced'))
  ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500)
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.changed_at,
- p.thread_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,p.changed_at
+ p.thread_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,
+ p.state='committed' AND EXISTS(SELECT 1 FROM product_release_misses m JOIN json_each(?) t ON t.key=m.board AND t.value=m.tip
+ WHERE m.product_id=p.id AND m.commit_id=p.commit_id AND m.node_id=p.node_id AND m.repository=p.repository)
  FROM recent r JOIN products p ON p.result_id=r.id WHERE p.state NOT IN ('replaced','dropped')
- ORDER BY r.changed_at DESC,r.n DESC,p.rowid DESC`)
+ ORDER BY r.changed_at DESC,r.n DESC,p.rowid DESC`, string(live))
 	if err != nil {
 		return nil, err
 	}
@@ -453,15 +459,14 @@ func (s *Store) DeskResults(ctx context.Context) ([]Result, error) {
 	for rows.Next() {
 		var r Result
 		var p Product
-		var changed, at string
-		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &changed, &p.Thread, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &at); err != nil {
+		var changed string
+		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &changed, &p.Thread, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Excluded); err != nil {
 			return nil, err
 		}
 		if len(list) == 0 || list[len(list)-1].ID != r.ID {
 			r.Changed = parseTime(changed)
 			list = append(list, r)
 		}
-		p.Changed = parseTime(at)
 		last := &list[len(list)-1]
 		last.Products = append(last.Products, p)
 	}

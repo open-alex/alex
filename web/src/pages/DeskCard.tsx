@@ -25,7 +25,7 @@ export function DeskCard() {
         <DeskInbox desk={desk.data} />
         {error && <p role="alert" className="m-0 text-[12px] text-[var(--danger-fg)]">{error.message}</p>}
         <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
-          <li>{t`派任务不会先问你。推送、部署、删除、花钱仍要你点头。`}</li>
+          <li>{t`默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。`}</li>
           <li>{t`它默认用「最强推理」那一档，在首页点「主会话」可更换执行器、模型和权限。每次有任务结束都会多用一轮额度。`}</li>
           <li>{t`想自己另开一条，在输入框的「归到哪件」里选「新开一件」。`}</li>
         </ul>

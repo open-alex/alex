@@ -60,12 +60,14 @@ type ProgressItem struct {
 	Live    string     `json:"live,omitempty"`    // live, queued, or none if nothing says that its change is
 	LiveAt  *time.Time `json:"live_at,omitempty"`
 
-	Copy       domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
-	stopTarget domain.ThreadID  // single task named in a stop choice
-	changed    time.Time        // most recent recorded edit
-	staged     time.Time        // independently verified deployment and health readback
-	bare       string           // the detail without a word of that
-	told       string           // the detail, as long as it is only what it was told to do
+	Copy        domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
+	stopTarget  domain.ThreadID  // single task named in a stop choice
+	changed     time.Time        // most recent recorded edit
+	staged      bool             // verified in the rehearsal environment only
+	integrated  bool             // committed without a production receipt
+	uncommitted bool             // the checkout may have no file list on older devices
+	bare        string           // the detail without a word of that
+	told        string           // the detail, as long as it is only what it was told to do
 }
 
 func (it ProgressItem) choiceID() string {
@@ -229,8 +231,10 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 				r.Detail = f.completionDetail()
 				r.Evidence = f.checks
 				r.Verified = f.verified
-				if f.verified && f.control.Job.Finish == "staging" {
-					r.staged = f.checks[len(f.checks)-1].At
+				r.uncommitted = f.control.Uncommitted.Open()
+				if f.control.VerifiedJob() {
+					r.staged = f.control.Job.Finish == "staging"
+					r.integrated = f.control.Job.Finish == "commit"
 				}
 				r.Thread = f.control.Thread
 			}
@@ -558,6 +562,7 @@ func showUncommitted(ctx context.Context, h *Hub, c store.MissionControl, r *Pro
 	if !u.Open() {
 		return
 	}
+	r.uncommitted = true
 	r.Files = u.Files
 	if c.Held() {
 		r.Recheck = say.T(recheckWord(c))

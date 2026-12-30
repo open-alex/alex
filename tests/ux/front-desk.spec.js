@@ -25,6 +25,7 @@ async function switchOn(page) {
   await page.goto("/settings?section=desk");
   const on = page.getByRole("switch", { name: "总台主会话" });
   await expect(on).not.toBeChecked();
+  await expect(page.getByText("默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。")).toBeVisible();
   await on.click();
   await expect(on).toBeChecked();
   await expect(on).toBeEnabled(); // 存下了

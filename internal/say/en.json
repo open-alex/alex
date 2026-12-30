@@ -2771,9 +2771,11 @@
   "请你确认停哪件": "Ask you which to stop",
   "原话转交": "Pass on your words",
   "发布未通过": "Release failed",
-  "尚未核实上线": "Release not yet verified",
+  "正在等待发布": "Waiting for release",
+  "只部署到了演练环境": "Deployed to staging only",
   "已提交，尚未核实上线": "Committed, release not yet verified",
   "总台进度读取失败": "Could not load front desk progress",
-  "有新的改动，尚未核实上线": "New changes, release not yet verified",
+  "还有未提交或未放回的改动": "Some changes are still uncommitted or in a worktree",
+  "线上版本尚未包含这个提交": "The live version does not include this commit yet",
   "正在跟进": "Following up"
 }

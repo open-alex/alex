@@ -48,7 +48,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "availability.updated": ["availability", "tiers"],
   "config.updated": ["desk", "threads", "timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
-  "publishing.updated": ["publishing"],
+  "publishing.updated": ["publishing", "progress"],
   "results.updated": ["results", "result", "progress"],
 };
 

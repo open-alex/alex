@@ -52,11 +52,15 @@ func TestDeskProgressProof(t *testing.T) {
 		item ProgressItem
 		want string
 	}{
-		{ProgressItem{Outcome: "已提交并上线", changed: now}, undelivered},
+		{ProgressItem{Outcome: "已提交并上线", changed: now}, "replied"},
 		{ProgressItem{Outcome: "已上线"}, "replied"},
-		{ProgressItem{Verified: true, Evidence: []store.CheckResult{{Passed: true}}}, undelivered},
-		{ProgressItem{staged: now, changed: now}, delivered},
-		{ProgressItem{Live: liveNow, LiveAt: &now, changed: now.Add(time.Second)}, undelivered},
+		{ProgressItem{Verified: true, Evidence: []store.CheckResult{{Passed: true}}}, "replied"},
+		{ProgressItem{staged: true}, undelivered},
+		{ProgressItem{integrated: true}, unverified},
+		{ProgressItem{Live: liveNone, changed: now}, "replied"},
+		{ProgressItem{Files: []string{"work.txt"}}, undelivered},
+		{ProgressItem{Copy: "copy"}, undelivered},
+		{ProgressItem{Live: liveNow, LiveAt: &now, changed: now.Add(time.Second)}, "replied"},
 		{ProgressItem{Live: liveNow, LiveAt: &now, changed: now}, delivered},
 		{ProgressItem{Live: liveQueued}, undelivered},
 	} {
@@ -73,9 +77,13 @@ func TestDeskProgressProof(t *testing.T) {
 		want     string
 	}{
 		{[]store.Product{live}, delivered},
-		{[]store.Product{code(releaseLive, false)}, undelivered},
-		{[]store.Product{live, code(store.ProductCommitted, true)}, undelivered},
+		{[]store.Product{code(releaseLive, false)}, unverified},
+		{[]store.Product{live, code(store.ProductCommitted, true)}, unverified},
 		{[]store.Product{live, code(store.ProductReplaced, true)}, delivered},
+		{[]store.Product{live, code("queued", true)}, undelivered},
+		{[]store.Product{code("checking", true)}, undelivered},
+		{[]store.Product{code("staging", true)}, undelivered},
+		{[]store.Product{{Kind: "code", State: store.ProductCommitted, Excluded: true}}, undelivered},
 		{[]store.Product{live, code(releaseFailed, true)}, resultFailed},
 	} {
 		if got, _ := deskProducts(store.Result{Products: test.products}); got != test.want {
