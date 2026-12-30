@@ -194,7 +194,7 @@ export async function more(page, name) {
 /** 转到终端要先答一句。空闲、命令自己会告诉 Hub 的那种不停对话，只给命令，不走这里。 */
 export async function toTerminal(page) {
   await more(page, "终端接管");
-  await page.getByRole("alertdialog").getByRole("button", { name: /^(停下并)?转到终端$/ }).click();
+  await page.getByRole("dialog", { name: "在终端里继续" }).getByRole("button", { name: "转到自己的终端" }).click();
   await expect(page.locator("[data-in-terminal]")).toBeVisible();
 }
 

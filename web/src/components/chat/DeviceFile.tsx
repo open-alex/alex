@@ -1,15 +1,19 @@
 import { t } from "@lingui/core/macro";
-import { ChevronRight, Download } from "lucide-react";
+import { ChevronRight, Download, Eye } from "lucide-react";
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { hubRequest } from "@/api/webAccess";
 import { Dialog } from "@/components/affect/dialog-clean";
+import { cleanPath, openPreview } from "@/components/preview/opened";
 import { inPlace } from "./useDiagram";
 
 /** 正在画的是哪一轮的回答。文件在那一轮的设备上，只有知道是哪一轮才取得到。 */
 export const TurnOf = createContext("");
 /** 那份回答是什么时候写的。 */
 export const WrittenAt = createContext("");
+
+/** 正在看的那份文档在哪个目录里，它写的相对路径从那里算起。回答里的从那一轮的目录算起，这里是空的。 */
+export const Folder = createContext("");
 
 /** 链接里的中文名是编过码的，还原成人看得懂的路径。 */
 export function readablePath(href: string): string {
@@ -21,7 +25,7 @@ export function readablePath(href: string): string {
 }
 
 /** 设备给的真名。英文名和中文名在这个头里写法不同。 */
-function fileName(disposition: string | null): string | undefined {
+export function fileName(disposition: string | null): string | undefined {
   const [, coded, quoted, plain] = /filename(?:\*=utf-8''([^;]+)|="((?:[^"\\]|\\.)*)"|=([^;\s]+))/i.exec(disposition ?? "") ?? [];
   return coded ? readablePath(coded) : (quoted?.replace(/\\(.)/g, "$1") ?? plain);
 }
@@ -77,15 +81,27 @@ export function FileInCode({ text, children }: { text: string; children?: ReactN
           <ChevronRight size={13} aria-hidden="true" />
         </button>
         {expanded ? children : <code title={text}>{name}</code>}
+        <Look path={text} />
         <DeviceFile path={text} small />
       </span>
     );
   }
-  return <>{children}<DeviceFile path={text} small /></>;
+  return <>{children}<Look path={text} /><DeviceFile path={text} small /></>;
 }
 
-export async function fetchFile(turn: string, path: string) {
-  const res = await hubRequest(`/api/v1/sessions/${turn}/file?path=${encodeURIComponent(path)}`, { headers: { "X-Alex-Web": "1" } });
+/** 写成代码的文件，在旁边点一下就能看。 */
+function Look({ path }: { path: string }) {
+  const turn = use(TurnOf), name = path.split("/").at(-1) || path;
+  return (
+    <button type="button" aria-label={t`预览 ${name}`} title={t`预览`} onClick={() => openPreview({ turn, path, name: cleanPath(name) })}
+      className="alex-fade-in whitespace-nowrap pl-1 align-middle text-[12px] text-[var(--ink-3)] hover:text-[var(--ink)] pointer-coarse:px-2 pointer-coarse:py-2">
+      <Eye className="size-3" strokeWidth={1.75} />
+    </button>
+  );
+}
+
+export async function fetchFile(turn: string, path: string, signal?: AbortSignal) {
+  const res = await hubRequest(`/api/v1/sessions/${turn}/file?path=${encodeURIComponent(path)}`, { headers: { "X-Alex-Web": "1" }, signal });
   if (!res.ok) throw new Error((await res.text()).trim());
   return res;
 }

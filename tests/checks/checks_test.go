@@ -831,6 +831,10 @@ for name in ("delivery.go", "takeover.go", "new_entry.go"):
         raise SystemExit("Hub growth check missing for " + name)
 if "./internal/archtest" in plan(["internal/hub/isolated_test.go"])[1]:
     raise SystemExit("a test-only edit does not add production methods")
+# A plain go test leaves out a file that asks for a tag of our own.
+for src in ("internal/node/outsider_native_test.go", "internal/adapter/workspace_native_test.go"):
+    if found := plan([src])[1].get("./" + src.rsplit("/", 1)[0]):
+        raise SystemExit("picked tests that cannot run: " + str(sorted(found)))
 `
 	if out, err := exec.Command("python3", "-c", probe).CombinedOutput(); err != nil {
 		t.Fatalf("inaccurate focused selection: %v\n%s", err, out)

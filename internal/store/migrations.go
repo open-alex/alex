@@ -496,6 +496,7 @@ UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WH
 		{"sessions", "handoff_from_session_id", `ALTER TABLE sessions ADD COLUMN handoff_from_session_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "external_msg_id", `ALTER TABLE messages ADD COLUMN external_msg_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "recalled", `ALTER TABLE messages ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0`},
+		{"messages", "replaced_by", `ALTER TABLE messages ADD COLUMN replaced_by TEXT NOT NULL DEFAULT ''`}, // see ReplaceFrom
 		{"messages", "unfinished", `ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0`},
 		// NULL means an older writer, before ordinary messages explicitly wrote ''.
 		{"messages", "error_class", `ALTER TABLE messages ADD COLUMN error_class TEXT`},
@@ -536,6 +537,7 @@ CREATE INDEX idx_threads_topic ON threads(topic_id)`},
 		{"threads", "topic_by", `ALTER TABLE threads ADD COLUMN topic_by TEXT NOT NULL DEFAULT ''`},
 		{"threads", "pinned_at", `ALTER TABLE threads ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''`},
 		{"threads", "project_id", `ALTER TABLE threads ADD COLUMN project_id TEXT NOT NULL DEFAULT ''`},
+		{"threads", "forked_at", `ALTER TABLE threads ADD COLUMN forked_at TEXT NOT NULL DEFAULT ''`}, // see Origin
 		{"threads", "project_by", `ALTER TABLE threads ADD COLUMN project_by TEXT NOT NULL DEFAULT ''`},
 		// Nobody chose the project of such a goal, see CreateMissionAt. Of the older ones it
 		// is those put off in a conversation that had been in no directory by then.
@@ -639,6 +641,15 @@ END;`); err != nil {
 		return err
 	}
 	if err := s.migrateChoices(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateProducts(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateResults(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateDesk(ctx); err != nil {
 		return err
 	}
 	if err := s.settleTopics(ctx); err != nil {

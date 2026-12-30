@@ -1,0 +1,42 @@
+{
+ "passages": {
+  "rollback": {"title": "发布手册", "heading": "回滚", "text": "新版本上线后健康检查不过，执行 rollback 脚本，把流量切到之前的构建，再通知值班人。"},
+  "naming": {"title": "版本命名", "heading": "规则", "text": "每一版服务按年份加序号命名，上一版的编号不再使用。"},
+  "backup": {"title": "存储约定", "heading": "备份", "text": "每天凌晨两点做全量备份，白天每十五分钟传一次增量，保留三十天。"},
+  "engine": {"title": "数据库选型", "heading": "结论", "text": "数据库用 SQLite，单机够用，副本和分片暂不考虑。"},
+  "leave": {"title": "团队约定", "heading": "休假", "text": "年假至少在一周前告诉组长，病假当天早上发消息即可。"},
+  "meeting": {"title": "周会记录", "heading": "出席", "text": "小周请假，几天后补看录像。会议提前十分钟结束。"},
+  "rotate": {"title": "密钥管理", "heading": "更换", "text": "在控制台生成新的访问凭据，更新到加密库，确认调用正常后再作废旧的那一个。"},
+  "api_style": {"title": "API style guide", "heading": "Naming", "text": "Every key in an API response is written in snake_case. Do not rotate or shorten names."},
+  "slow_page": {"title": "性能排查", "heading": "首屏", "text": "First check the waterfall in the browser: a large bundle or a blocking request usually explains a long time to first paint."},
+  "dialog": {"title": "页面规范", "heading": "弹窗", "text": "打开弹窗时动画放慢到 200 毫秒，页面背景变暗。"},
+  "price": {"title": "销售话术", "heading": "价格异议", "text": "对方说预算不够，先问清最看重哪一项，再给出减配方案，不要直接打折。"},
+  "visits": {"title": "客户名单", "heading": "回访", "text": "贵州的客户每季度回访一次，由小林负责。"},
+  "power_cut": {"title": "值班手册", "heading": "停电处理", "text": "市电中断时由基础设施组的当班同事处理，先看 UPS 剩余时间，再决定要不要关机。"},
+  "moving": {"title": "机房搬迁", "heading": "清单", "text": "机房搬迁前先断电，贴好标签，负责打包的公司周六到场。"},
+  "report": {"title": "汇报习惯", "text": "每周五下午把进展发给部门主管，抄送项目经理，不超过十行。"},
+  "template": {"title": "周报模板", "heading": "格式", "text": "周报分三段写：完成、进行中、风险。标题带日期。"},
+  "access": {"title": "入职流程", "heading": "第一天", "text": "由导师在代码平台把新人加进开发组，默认只读，转正后再开写入。"},
+  "review": {"title": "代码评审", "heading": "时限", "text": "新同事提交的代码在一个工作日内评审，仓库管理员合并。"}
+ },
+ "cases": [
+  {"query": "服务挂了怎么退回上一版", "among": ["naming", "leave", "api_style", "rollback"], "want": "rollback"},
+  {"query": "数据库多久存一次副本", "among": ["engine", "rotate", "backup", "dialog"], "want": "backup"},
+  {"query": "请假要提前几天说", "among": ["meeting", "slow_page", "visits", "leave"], "want": "leave"},
+  {"query": "how do I rotate the API key", "among": ["api_style", "price", "rotate", "moving"], "want": "rotate"},
+  {"query": "页面打开很慢怎么查", "among": ["dialog", "power_cut", "template", "slow_page"], "want": "slow_page"},
+  {"query": "客户嫌贵时怎么回", "among": ["visits", "report", "price", "review"], "want": "price"},
+  {"query": "谁负责机房断电", "among": ["moving", "access", "naming", "power_cut"], "want": "power_cut"},
+  {"query": "周报写给谁看", "among": ["template", "rollback", "report", "engine"], "want": "report"},
+  {"query": "怎么让新同事拿到代码仓库的访问权", "among": ["review", "backup", "meeting", "access"], "want": "access"},
+  {"query": "服务挂了怎么退回上一版", "among": ["naming", "leave", "api_style"], "want": "none"},
+  {"query": "请假要提前几天说", "among": ["meeting", "slow_page", "visits"], "want": "none"},
+  {"query": "页面打开很慢怎么查", "among": ["dialog", "power_cut", "template"], "want": "none"},
+  {"query": "谁负责机房断电", "among": ["moving", "access", "naming"], "want": "none"},
+  {"query": "怎么让新同事拿到代码仓库的访问权", "among": ["review", "backup", "meeting"], "want": "none"},
+  {"query": "上线出问题了，怎么恢复到之前能用的", "among": ["naming", "engine", "rollback", "moving"], "want": "rollback"},
+  {"query": "误删的数据能找回多久以前的", "among": ["engine", "api_style", "leave", "backup"], "want": "backup"},
+  {"query": "身体不舒服来不了要跟谁讲", "among": ["meeting", "visits", "leave", "access"], "want": "leave"},
+  {"query": "凭据泄露了怎么换新的", "among": ["api_style", "access", "rotate", "review"], "want": "rotate"}
+ ]
+}

@@ -440,6 +440,7 @@ func (h *Hub) DetachSession(ctx context.Context, sessionID domain.SessionID, rea
 		notBegun(ctx, h, turn, store.ErrTakenOver)
 	}
 	if !runs { // else its end does all this
+		leaveSession(ctx, h, sess)
 		if err = keepDraft(ctx, h, th, sess, true, ""); err != nil {
 			return domain.Session{}, err
 		}

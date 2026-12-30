@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -133,7 +134,10 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		id := r.URL.Query().Get("id")
 		h.missionMu.Lock()
-		err := h.store.DeleteProject(r.Context(), id)
+		unused, err := unusedSetup(r.Context(), h, id)
+		if err == nil {
+			err = h.store.DeleteProject(r.Context(), id, unused...)
+		}
 		h.missionMu.Unlock()
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, say.T("这个项目已经不在了，请刷新页面"), http.StatusNotFound)
@@ -149,6 +153,41 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// unusedSetup is what came with the project for its first conversation, if nothing was ever
+// asked for in it. Without the project it stands for nothing.
+func unusedSetup(ctx context.Context, h *Hub, project string) (unused []domain.MissionID, err error) {
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range projects {
+		if p.ID != project {
+			continue
+		}
+		for _, mid := range p.MissionIDs {
+			m, _, err := h.store.GetMission(ctx, mid)
+			if err != nil {
+				return nil, err
+			}
+			if m.Status != domain.MissionActive || m.CurrentRevisionNo != 1 || !say.Is(m.Ledger.Objective, projectSetupGoal) {
+				continue
+			}
+			c, err := h.store.Control(ctx, mid)
+			if err != nil {
+				return nil, err
+			}
+			box, err := h.store.MissionMailboxProgress(ctx, m)
+			if err != nil {
+				return nil, err
+			}
+			if c.Phase == "" && cmp.Or(box.Running, box.Queued, box.Latest, box.Review) == nil {
+				unused = append(unused, mid)
+			}
+		}
+	}
+	return unused, nil
 }
 
 // mergeProjects puts one project into another one. What runs keeps its session, see DeleteProject.

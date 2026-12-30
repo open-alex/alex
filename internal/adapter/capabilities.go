@@ -39,7 +39,7 @@ func NormalizePermissionMode(raw domain.PermissionMode) domain.PermissionMode {
 	return domain.NormalizePermissionMode(raw)
 }
 
-// NormalizeCanonicalEffort normalizes effort aliases onto default|none|low|medium|high|xhigh|max.
+// NormalizeCanonicalEffort normalizes effort aliases onto default|none|low|medium|high|xhigh|max|ultra.
 func NormalizeCanonicalEffort(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "default", "auto":
@@ -54,8 +54,10 @@ func NormalizeCanonicalEffort(raw string) string {
 		return "high"
 	case "xhigh", "x-high", "extra_high", "extra-high":
 		return "xhigh"
-	case "max", "ultra", "persistent":
+	case "max", "persistent":
 		return "max"
+	case "ultra":
+		return "ultra"
 	default:
 		return "default"
 	}
@@ -123,6 +125,15 @@ func TranslateEffort(harness domain.HarnessKind, model string, raw string) Effor
 	if canon == "default" {
 		return EffortTranslation{Canonical: "default", Native: ""}
 	}
+	// Only Codex has it. Whether the model there does, the Hub knows from its list.
+	if canon == "ultra" && harness != domain.HarnessCodex {
+		tr := TranslateEffort(harness, model, "max")
+		tr.Canonical = canon
+		if !tr.Degraded && tr.Native != "" {
+			tr.Degraded, tr.Note = true, say.T("只有 Codex 有 ultra，这里用 max")
+		}
+		return tr
+	}
 	switch harness {
 	case domain.HarnessCC:
 		if canon == "none" {
@@ -160,7 +171,7 @@ func BuildCapabilitiesMatrix() []HarnessCapabilityMatrix {
 		domain.PermAuto,
 		domain.PermBypass,
 	}
-	canonEfforts := []string{"default", "none", "low", "medium", "high", "xhigh", "max"}
+	canonEfforts := []string{"default", "none", "low", "medium", "high", "xhigh", "max", "ultra"}
 
 	harnesses := []struct {
 		kind        domain.HarnessKind

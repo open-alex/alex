@@ -9,6 +9,7 @@ import { AlexFace } from "@/components/AlexFace";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Composer, type Citable, type Recent } from "@/components/chat/Composer";
 import { useHomeNotices } from "@/components/home/HomeNotices";
+import { DeskLine, useDesk } from "@/components/home/Desk";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
 import { useReleases } from "@/components/home/Publishing";
@@ -66,6 +67,7 @@ export function OverviewPage() {
   const only = useOnly();
   const line = useTimeline(only);
   const matter = useMatter(only, line.rows, line.of === only);
+  const desk = useDesk();
   const flow = useRef<TimelineHandle>(null);
   /** 送到了、线上还没读到的那几句，先照样子留着，读到了再换下来，中间不空一下。 */
   const [landed, setLanded] = useState<{ it: Sent; at: number }[]>([]);
@@ -138,14 +140,15 @@ export function OverviewPage() {
         permission_mode: picked.permission,
         cwd: picked.cwd?.trim() || undefined,
         write_intent: picked.inCopy,
+        urgent: (desk?.on && picked.urgent) || undefined,
         quote: picked.quote?.id,
         mentions: toSend(it.text, picked.mentions),
       };
       const { into, direct } = picked;
-      return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, force_new_session: direct, external_msg_id }));
+      return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, filed_in: picked.filed?.id, force_new_session: direct, external_msg_id }));
     });
     // 这一句已带上目的对话和权限。先清掉完全放开，免得回执到来前下一句带到别处。
-    if (!again) choose({ quote: undefined, mentions: undefined, into: undefined, direct: false, permission: was.permission === "bypass" ? undefined : was.permission });
+    if (!again) choose({ quote: undefined, mentions: undefined, into: undefined, direct: false, urgent: false, permission: was.permission === "bypass" ? undefined : was.permission });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
   const goOn = useCallback((thread_id: string) => {
@@ -231,14 +234,15 @@ export function OverviewPage() {
             id="home"
             onSend={send}
             permission={{ usual: st && (st.runtime_config?.default_permission ?? initialPermission), scope: t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档` }}
-            into={{ judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent: recent.filter((r) => r.id !== latest?.id) }}
+            into={{ desk: desk?.on && desk.ready, judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent: recent.filter((r) => r.id !== latest?.id) }}
+            cutsIn={desk?.on && desk.ready && !latest}
             citable={citable}
             over={over}
             away={noOnlineNodes}
             offer={offer}
             onOfferDone={() => setOffer(null)}
             placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            above={phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}
+            above={<>{phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}<DeskLine desk={desk} /></>}
           />
         </section>
       </Look>

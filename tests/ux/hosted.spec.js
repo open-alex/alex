@@ -525,8 +525,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect(page.locator("[data-turn-answer]")).toHaveCount(7);
     expect(await session()).not.toBe(hisSession);
     await page.getByRole("button", { name: "终端接管" }).click();
-    await expect(page.getByRole("alertdialog", { name: "在终端里继续" })).toContainText(hisSession);
-    await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
+    await expect(page.getByRole("dialog", { name: "在终端里继续" })).toContainText(hisSession);
+    await page.getByRole("dialog", { name: "在终端里继续" }).getByRole("button", { name: "关闭" }).click();
     await api("sessions/" + hisSession + "/detach", {});
     await expect(page.locator("[data-in-terminal]")).toBeVisible();
     expect(await session()).toBe(hisSession);

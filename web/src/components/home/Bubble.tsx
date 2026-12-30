@@ -3,12 +3,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { api, type MessageAttachment } from "@/api/client";
 import { extractDeltaBlock } from "@/components/chat/chatUtils";
 import { FoldedText } from "@/components/chat/FoldedText";
-import { isAudioMime, isPdfMime, isSafeInlineImage, isVideoMime, MessageAttachments } from "@/components/chat/MediaAttachments";
+import { isAudioMime, isSafeInlineImage, isVideoMime, MessageAttachments } from "@/components/chat/MediaAttachments";
+import { openPreview } from "@/components/preview/opened";
 import { Fold } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import type { Quoted } from "@/lib/choice";
 
-/** 图片、声音、视频在原处就能看能听，别的是一小片，点了下载。 */
+/** 图片、声音、视频在原处就能看能听，别的是一小片，点名字打开来看。 */
 export function Files({ files, mine }: { files?: MessageAttachment[] | null; mine?: boolean }) {
   const all = files ?? [];
   const plays = (f: MessageAttachment) => isSafeInlineImage(f.content_type) || isAudioMime(f.content_type) || isVideoMime(f.content_type);
@@ -21,9 +22,7 @@ export function Files({ files, mine }: { files?: MessageAttachment[] | null; min
           {rest.map((f) => (
             <span key={f.id} className="hm-file">
               <Icon name="file" className="xs" />
-              {isPdfMime(f.content_type)
-                ? <a className="ell" href={api.assetInlineUrl(f.id)} target="_blank" rel="noreferrer" aria-label={t`预览 ${f.name}`}>{f.name}</a>
-                : <span className="ell">{f.name}</span>}
+              <button type="button" className="ell" aria-label={t`预览 ${f.name}`} onClick={() => openPreview({ asset: f.id, name: f.name })}>{f.name}</button>
               <a href={api.assetDownloadUrl(f.id)} download={f.name} aria-label={t`下载 ${f.name}`}><Icon name="down" className="xs" /></a>
             </span>
           ))}
@@ -33,7 +32,7 @@ export function Files({ files, mine }: { files?: MessageAttachment[] | null; min
   );
 }
 
-export function Tool({ icon, label, onClick }: { icon: "copy" | "edit" | "reply" | "check"; label: string; onClick: () => void }) {
+export function Tool({ icon, label, onClick }: { icon: "copy" | "edit" | "reply" | "check" | "branch"; label: string; onClick: () => void }) {
   return <button type="button" className="companion-msg-icon-btn" aria-label={label} title={label} onClick={onClick}><Icon name={icon} className="xs" /></button>;
 }
 export function Copy({ text, label = t`复制回复内容` }: { text: string; label?: string }) {

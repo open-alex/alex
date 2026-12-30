@@ -80,7 +80,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       tools={<TopicTool thread={thread} />}
       over={told ? (
         <div className="companion-msg-overline hm-over">
-          <Trig news={kind === "news"} />
+          <Trig news={kind === "news"} id={row.id} />
           <button type="button" className="hm-to hm-soft" title={t`打开《${thread.title}》`} onClick={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)}><span className="ell">{thread.title}</span></button>
           <TopicName of={thread} />
         </div>

@@ -22,6 +22,7 @@ import (
 // shows, and the machine that runs them may stand somewhere else.
 func TestMain(m *testing.M) {
 	time.Local = time.FixedZone("", 8*60*60)
+	deskPause = 100 * time.Millisecond
 	os.Exit(m.Run())
 }
 

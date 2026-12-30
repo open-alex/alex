@@ -209,6 +209,7 @@ func (h *Hub) registerWait(ctx context.Context, mid domain.MissionID, q waitRequ
 	if _, err = h.store.ChangeControl(ctx, mid, store.ControlChange{State: c, Wait: tr, FinishWait: q.replaces, Now: now}); err != nil {
 		return "", err
 	}
+	waitsForCommit(ctx, h, mid, c.Thread, q)
 	h.publishControl(mid)
 	if was.Uncommitted.Open() {
 		if err = setApart(ctx, h, m, project.ID, was); err != nil {

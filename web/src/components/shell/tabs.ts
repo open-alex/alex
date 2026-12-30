@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
+import { dropPanes, isPaned, onFilled } from "./panes";
 import { HOME, pageAt, pageOf, threadAt } from "./pages";
 import type { Talk } from "./twigs";
 
@@ -44,7 +45,8 @@ const kept = () => read<Tab>(localStorage, KEPT, (tab) => typeof tab?.key === "s
 export function tabAt(pathname: string, search = ""): Tab | undefined {
   const id = threadAt(pathname);
   if (id) return { key: id, path: `/c/${id}` };
-  if (pathname === FRESH_AT) return { key: FRESH, path: FRESH_AT };
+  const from = new URLSearchParams(search).get("from");
+  if (pathname === FRESH_AT) return { key: FRESH, path: FRESH_AT + (from ? "?from=" + encodeURIComponent(from) : "") };
   return pageAt(pathname) === pageOf(HOME) ? undefined : { key: PAGE, path: pathname + (search && "?" + search) };
 }
 
@@ -87,13 +89,16 @@ function arrange(opened: Tab[], at: Tab | undefined, last: string | undefined, g
   if (!at) return opened;
   if (has(opened, at.key)) return opened.map((tab) => (tab.key === at.key && tab.path !== at.path ? { ...tab, path: at.path } : tab));
   const seen = glance && at.key !== PAGE;
-  const gives = (tab: Tab) => (tab.key === FRESH && last === FRESH && at.key !== PAGE) || (seen && !!tab.glance);
+  const gives = (tab: Tab) => !isPaned(tab.key) && ((tab.key === FRESH && last === FRESH && at.key !== PAGE) || (seen && !!tab.glance));
   const from = opened.indexOf(opened.find((tab) => tab.key === FRESH && gives(tab)) ?? opened.find(gives)!);
   const left = opened.filter((tab) => !gives(tab));
   const to = from < 0 ? left.length : opened.slice(0, from).filter((tab) => !gives(tab)).length;
   return put(left, { ...told(at, talks.find((talk) => talk.id === at.key)), glance: seen || undefined }, to);
 }
 
+let shutting: ((key: string) => void) | undefined;
+/** 不经标签栏关掉一个，比如收起来的旁支。不记进「撤销关闭」。 */
+export const shutTab = (key: string) => shutting?.(key);
 let keeping: ((key: string) => void) | undefined;
 /** 看一眼的那一格留下来，不再让给下一条：在里面说了话，双击了它，或者拖过它。 */
 export const keep = (key: string) => keeping?.(key);
@@ -122,6 +127,18 @@ export function useTabs(talks: Talk[]) {
     return () => void (keeping = undefined);
   }, []);
 
+  useEffect(() => {
+    shutting = (key) => setOpened((was) => was.filter((tab) => tab.key !== key));
+    onFilled((path) => setOpened((was) => {
+      const tab = tabAt(path)!, n = was.findIndex((it) => it.key === FRESH);
+      return n < 0 || has(was, tab.key) ? was : swapped(was, n, tab);
+    }));
+    return () => {
+      shutting = undefined;
+      onFilled();
+    };
+  }, []);
+
   // 一组散了就不再记着它收着，下次凑成一组是摊开的。
   const folded = shut.filter((id) => blocks(tabs).some((block) => block.length > 1 && block[0]!.project!.id === id));
   const folds = JSON.stringify(folded);
@@ -137,14 +154,15 @@ export function useTabs(talks: Talk[]) {
     sessionStorage.setItem(CLOSED, JSON.stringify(next));
     setClosed(next);
   };
-  /** 关的里面有正看着的，落到右边还开着的那个；没有就左边，再没有就总台。 */
+  /** 关的里面有正看着的，分着屏就落到旁边那一格；不然落到右边还开着的那个；没有就左边，再没有就总台。 */
   const close = (keys: string[]) => {
     const gone = keys.filter((key) => has(tabs, key)), left = tabs.filter((tab) => !gone.includes(tab.key));
     if (!gone.length) return;
     const i = tabs.findIndex((tab) => tab.key === at?.key), here = !!at && gone.includes(at.key);
     remember([...undoable, { before: tabs, gone, at: here ? tabs[i]!.path : undefined }].slice(-UNDO));
     setOpened(left);
-    if (here) navigate((tabs.slice(i).find((tab) => left.includes(tab)) ?? tabs.slice(0, i).reverse().find((tab) => left.includes(tab)))?.path ?? HOME);
+    const stays = dropPanes(gone);
+    if (here) navigate(stays ?? (tabs.slice(i).find((tab) => left.includes(tab)) ?? tabs.slice(0, i).reverse().find((tab) => left.includes(tab)))?.path ?? HOME);
   };
   /** 最近一次关掉的放回原来的位置；当时正看着的也在里面，就回到它。 */
   const undo = () => {

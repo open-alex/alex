@@ -89,6 +89,7 @@ type Daemon struct {
 	access     map[domain.SessionID]sessionAccess
 	checks     map[string]context.CancelFunc // of projects, by job
 	pendingMCP map[string]chan protocol.MCPProxyResponse
+	terminals  map[string]*keptTerminal
 	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
 	lastRegErr error
 	onUndo     func(step string, i int) error // a test stops an undo half way
@@ -301,6 +302,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.pumpAdapterEvents(ctx, ad)
 	}
 	go d.watchStarts(ctx)
+	d.findTerminals(ctx)
 	go dropOldPictures(ctx, d.cfg.NodeDir)
 
 	protoDelay := time.Duration(0)
@@ -403,6 +405,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
 	defer d.update.discard()
+	defer d.leaveTerminals() // whoever looked at one did so over this connection
 	d.mu.Lock()
 	d.conn = c
 	d.mu.Unlock()
@@ -438,8 +441,12 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Service:          d.cfg.Service,
 		Resources:        resources(),
 		ManagedVersion:   protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
+		Forks:            true,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
+		Terminal:         d.terminalAccess(),
+		Terminals:        d.liveTerminals(),
+		Desk:             true,
 		WorkdirProbe:     true,
 		TurnRights:       true,
 		Outsiders:        true,
@@ -690,6 +697,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go d.serveProbe(ctx, c, msg)
 	case protocol.MethodFindCommit:
 		go answer(ctx, d, c, msg, d.findCommit(ctx))
+	case protocol.MethodCommitFacts:
+		go answer(ctx, d, c, msg, d.commitFacts(ctx))
 	case protocol.MethodFindCI:
 		go answer(ctx, d, c, msg, d.findCI(ctx))
 	case protocol.MethodTurnFile:
@@ -700,6 +709,12 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.finishes(func() { answer(ctx, d, c, msg, d.writeFile) })
 	case protocol.MethodNodeWorkdirInfo:
 		go answer(ctx, d, c, msg, lookAtDir(ctx))
+	case protocol.MethodLeaveSession:
+		go answer(ctx, d, c, msg, d.leaveSession(ctx))
+	case protocol.MethodTerminalOpen:
+		d.finishes(func() { answer(ctx, d, c, msg, d.openTerminal(context.WithoutCancel(ctx))) })
+	case protocol.MethodTerminalFrame: // in the order it was typed
+		d.toTerminal(msg.Params)
 	case protocol.MethodAskOnce:
 		d.finishes(func() { d.serveAskOnce(ctx, c, msg) }) // it has an executor of its own
 	case protocol.MethodAnswerOutsider:
@@ -710,6 +725,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, d.hisLogins(ctx))
 	case protocol.MethodDeviceSessions:
 		go answer(ctx, d, c, msg, d.deviceSessions(ctx))
+	case protocol.MethodSessionWords:
+		go answer(ctx, d, c, msg, sessionWords(ctx))
 	case protocol.MethodSpareRepo:
 		go d.serveSpareRepo(ctx, c, msg)
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
@@ -1149,6 +1166,13 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
+	if p.Fork != nil {
+		if err := d.bringFork(ctx, p); err != nil {
+			Log.Printf("%q begins %s with a note, not as a fork of %s: %v", d.cfg.NodeName, p.SessionID, p.Fork.Session, err)
+			p.LedgerBlock, p.Fork = p.Fork.Afresh(p.LedgerBlock), nil
+			d.handleAdapterEvent(ctx, protocol.AdapterEvent{SessionID: p.SessionID, Kind: "activity", ToolKind: protocol.ActivityNotice, Text: say.T("原会话没有打开，改用记录接着做。")})
+		}
+	}
 	if p.SkillDigest != "" && box == d {
 		names := []string{}
 		for _, s := range p.Skills {
@@ -1167,7 +1191,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
-	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, OnlyTool: p.OnlyTool, Copy: inCopy,
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, OnlyTool: p.OnlyTool, Desk: p.Desk, Copy: inCopy,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,
@@ -1177,6 +1201,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		CWD:            cwd,
 		ScopeRoots:     scopes,
 		ResumeRef:      p.ResumeRef,
+		Fork:           p.Fork,
 		PrefixBlock:    p.PrefixBlock,
 		LedgerBlock:    p.LedgerBlock,
 		UserPrompt:     p.UserPrompt,
@@ -1318,7 +1343,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
 			ev.LastAnswer = 0
 		}
-		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer}
+		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer, "turn": ev.Turn}
 		if ev.GoesOn {
 			said["goes_on"], said["unfinished"] = true, ev.Unfinished
 		}

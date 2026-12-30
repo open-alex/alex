@@ -46,6 +46,7 @@ var (
 	schedulesAreHis = say.Later("定时任务只有本人能管理。请用本人网页，或在装着 Alex 的那台设备上用 alex trigger")
 	threadIsHis     = say.Later("这条对话不是你开的，只能看。本人请用自己的网页，或在装着 Alex 的那台设备上用 alex 命令")
 	wordsAreHis     = say.Later("这句话只有本人能改发法或删掉")
+	terminalIsHis   = say.Later("终端只有本人能在自己的网页里打开和关闭")
 	approvalIsHis   = say.Later("只有本人能批准或拒绝，请在网页或飞书里批")
 	choiceIsHis     = say.Later("这是问本人的，只有本人能选，请在网页或飞书里选")
 	feishuIsHis     = say.Later("飞书渠道只有本人能管理")
@@ -71,6 +72,8 @@ var doors = map[string]door{
 	"PUT /api/v1/projects/policy":                {who: onlyTheOwner},
 	"PUT /api/v1/projects/spares":                {who: onlyTheOwner},
 	"PUT /api/v1/settings/daily":                 {who: onlyTheOwner},
+	"PUT /api/v1/desk":                           {who: ownerSettingsPage, say: settingsAreHis},
+	"DELETE /api/v1/desk/events/{event}":         {who: onlyTheOwner},
 	"PATCH /api/v1/settings/availability":        {who: ownerSettingsPage, say: settingsAreHis},
 	"PUT /api/v1/settings/availability":          {who: ownerSettingsPage, say: settingsAreHis},
 	"PUT /api/v1/settings":                       {who: onlyTheOwner},
@@ -127,6 +130,7 @@ var doors = map[string]door{
 	"POST /api/v1/missions/{goal}/workspace":     {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/threads":       {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/review/{item}": {who: onlyTheOwner},
+	"POST /api/v1/results/{result}":              {who: onlyTheOwner},
 	"POST /api/v1/triggers":                      {who: theOwnersHand, say: schedulesAreHis},
 	"PATCH /api/v1/triggers/{schedule}":          {who: theOwnersHand, say: schedulesAreHis},
 	"PUT /api/v1/triggers/{schedule}":            {who: theOwnersHand, say: schedulesAreHis},
@@ -181,6 +185,8 @@ var doors = map[string]door{
 	"POST /api/v1/threads/{thread}/detach":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/detach":         {who: whoseItIs, say: threadIsHis}, // also the device it is on, see fromItsDevice
 	"POST /api/v1/sessions/{session}/handback":       {who: whoseItIs, say: threadIsHis},
+	"POST /api/v1/threads/{thread}/terminal":         {who: ownerSettingsPage, say: terminalIsHis}, // a command line on the device
+	"POST /api/v1/terminals/{terminal}/end":          {who: ownerSettingsPage, say: terminalIsHis},
 	"POST /api/v1/sessions/{session}/undo":           {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/merge": {who: whoseItIs, say: threadIsHis},
 	"POST /api/v1/sessions/{session}/worktree/clean": {who: whoseItIs, say: threadIsHis},
@@ -206,6 +212,8 @@ var doors = map[string]door{
 // reads, none of these is offered.
 var toolDoors = map[string]door{
 	ownerRequestTool:         {who: onlyTheOwner}, // ownerRequest looks for his very sentence
+	protocol.DeskStartTool:   {who: onlyTheOwner}, // deskStart looks whose turn it is, and only his desk has it
+	protocol.DeskStopTool:    {who: onlyTheOwner}, // it only asks him, see deskStop
 	"alex_mission_revise":    {who: whoseItIs, about: "goal", say: notYourGoal},
 	"alex_task_update":       {who: whoseItIs, about: "task", say: notYourGoal},
 	"alex_session_send":      {who: whoeverSpeaks}, // goes on in the name of the turn it is called in, see aModel
@@ -216,6 +224,7 @@ var toolDoors = map[string]door{
 	"alex_write_file_scoped": {who: anybody, why: "only below the directories of its own conversation, and asks for approval every time"},
 	protocol.ChoiceTool:      {who: onlyTheOwner}, // askChoice looks whose turn it is
 	protocol.FormerAskTool:   {who: onlyTheOwner}, // the same
+	protocol.ProductTool:     {who: onlyTheOwner}, // recordProducts looks whose turn it is
 }
 
 // thing is something of somebody's, by what a path calls it.

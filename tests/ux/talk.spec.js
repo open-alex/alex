@@ -54,7 +54,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
         const job = await device.turn();
         // 看到它写了字再断开，这一轮才一定已经开始了。
         job.writes(`第 ${i} 份写到一半。`);
-        await expect(page.getByText(`第 ${i} 份写到一半。`)).toBeVisible();
+        await expect(page.locator("[data-talk]").getByText(`第 ${i} 份写到一半。`)).toBeVisible();
         await device.restart();
         await expect(page.locator("[data-orphan-banner]")).toBeVisible();
         await page.waitForTimeout(400);
@@ -162,8 +162,48 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await expect(page.locator("[data-turn-answer], [data-turn-progress]").first()).toContainText("先看看有什么。");
       const mine = said(page, "整理值班手册");
       await reach(page, mine, button(mine, "改了重发"));
-      await expect(box(page)).toHaveValue("整理值班手册");
+      await expect(page.getByLabel("改这句话"), "就在原处改").toHaveValue("整理值班手册");
+      await expect(box(page).last(), "输入框不动").toHaveValue("");
       await capture(page, "stopped");
+      device.leave();
+    });
+
+    test("说过的一句在原处改了重发：它和后面的都换掉，取消就什么都不变", async ({ page, request, site }) => {
+      test.slow(); // 前后五轮
+      const device = await laptop(request, site);
+      const answers = async (text) => (await device.turn()).ends("ack: " + text);
+      const { thread_id } = await post(request, "chat/send", { prompt: "端口用 8080", harness: "fake" });
+      await answers("端口用 8080");
+      await page.goto("/c/" + thread_id);
+      await expect(page.getByText("ack: 端口用 8080")).toBeVisible();
+      for (const text of ["域名用红狐", "再加上蓝鲸"]) {
+        await say(page, text);
+        await answers(text);
+        await expect(page.getByText("ack: " + text)).toBeVisible();
+      }
+      const edit = async () => {
+        const mine = said(page, "域名用红狐");
+        await reach(page, mine, button(mine, "改了重发"));
+      };
+      const field = page.getByLabel("改这句话");
+      await edit();
+      await field.fill("不算数");
+      await field.press("Escape");
+      await expect(field).toHaveCount(0);
+      await expect(page.locator("main [data-user-message]")).toHaveCount(3);
+      await edit();
+      await expect(page.locator("[data-edit-said]")).toContainText("这句之后的对话作废，改过的文件不还原");
+      await field.fill("域名用白鹭");
+      await capture(page, "editing");
+      await button(page.locator("[data-edit-said]"), "发送").click();
+      await answers("域名用白鹭");
+      await expect(page.getByText("ack: 域名用白鹭")).toBeVisible();
+      await expect(field).toHaveCount(0);
+      await expect(page.locator("main [data-user-message]")).toHaveText(["端口用 8080", "域名用白鹭"]);
+      await capture(page, "said-anew");
+      await page.reload();
+      await expect(page.locator("main [data-user-message]")).toHaveText(["端口用 8080", "域名用白鹭"]);
+      await expect(page.getByText("蓝鲸")).toHaveCount(0);
       device.leave();
     });
 

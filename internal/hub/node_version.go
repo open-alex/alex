@@ -12,8 +12,9 @@ import (
 // silence is all the Hub gets. managed_version came with the first of them: a
 // device that does not report it knows none.
 var addedLater = []string{
+	protocol.MethodTerminalOpen, protocol.MethodLeaveSession,
 	protocol.MethodSkillSource, protocol.MethodRepoScan, protocol.MethodRepositoryMap, capability.Method,
-	protocol.MethodAskOnce, protocol.MethodAnswerOutsider, protocol.MethodLeaveOutsider, protocol.MethodHisLogins, protocol.MethodTurnChanges, protocol.MethodTurnFile, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy, protocol.MethodFindCommit, protocol.MethodFindCI, protocol.MethodDeviceSessions, protocol.MethodSpareRepo,
+	protocol.MethodAskOnce, protocol.MethodAnswerOutsider, protocol.MethodLeaveOutsider, protocol.MethodHisLogins, protocol.MethodTurnChanges, protocol.MethodTurnFile, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy, protocol.MethodFindCommit, protocol.MethodFindCI, protocol.MethodDeviceSessions, protocol.MethodCommitFacts, protocol.MethodSpareRepo,
 }
 
 // Shown to the owner as it is.

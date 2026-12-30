@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -355,6 +356,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		}
 		return g.hub.projectTool(ctx, sess, tool, argsJSON)
 	}
+	if isDeskTool(tool) {
+		return deskTool(ctx, g.hub, sess, th, tool, argsJSON)
+	}
 	switch tool {
 	case ownerRequestTool:
 		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
@@ -459,6 +463,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 
 	case protocol.ChoiceTool, protocol.FormerAskTool:
 		return askChoice(ctx, g.hub, sess, th, argsJSON)
+
+	case protocol.ProductTool:
+		return recordProducts(ctx, g.hub, sess, th, argsJSON)
 
 	case "alex_secret_list":
 		if g.vault == nil {
@@ -840,6 +847,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			}
 		} else if search {
 			msgs, cov, err = fc.SearchMessages(ctx, args.Query, args.Limit)
+			if errors.Is(err, errSearchNeedsChat) {
+				return notSearched(), nil
+			}
 			source = "feishu:search"
 		} else {
 			return nil, fmt.Errorf("chat_id required")

@@ -65,7 +65,7 @@ var dailySources = `WITH private AS MATERIALIZED (
  AND NOT EXISTS(SELECT 1 FROM sessions WHERE thread_id=t.id AND status='detached_external')
  AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='` + coverageKey("") + `'||t.id)
  AND NOT EXISTS(SELECT 1 FROM messages m LEFT JOIN system_state o ON o.key='owner-word:'||m.id
-   WHERE m.thread_id=t.id AND (m.recalled OR (m.sender_type='user' AND
+   WHERE m.thread_id=t.id AND m.replaced_by='' AND (m.recalled OR (m.sender_type='user' AND
      NOT (coalesce(o.value,'')='web' OR (?2<>'' AND coalesce(o.value,'')='feishu '||?2)))))
 )`
 

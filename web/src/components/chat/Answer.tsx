@@ -22,7 +22,7 @@ export const Who = ({ harness, label }: Executor) => (
 );
 
 /** Alex 在这条对话里写的一段，正文占满阅读栏，过程在结论前面。首页那一行的结论也是这段话。 */
-export function Answer({ id, turn = id, at, ended, text, report, steps, active, going = false, fresh, reading, files, half, truncated, last, session, executor, onQuote, onOpenDiff }: {
+export function Answer({ id, turn = id, at, ended, text, report, steps, active, going = false, fresh, reading, files, half, truncated, last, session, executor, onQuote, onBranch, onOpenDiff }: {
   id: string;
   /** 正在做的时候他把过程收起或者摊开了，写完换成这一条还是那样。 */
   turn?: string;
@@ -49,6 +49,7 @@ export function Answer({ id, turn = id, at, ended, text, report, steps, active, 
   session: string;
   executor?: Executor;
   onQuote?: () => void;
+  onBranch?: () => void;
   onOpenDiff: (path?: string) => void;
 }) {
   const worked = hasProcess(steps), incomplete = half || truncated;
@@ -63,7 +64,7 @@ export function Answer({ id, turn = id, at, ended, text, report, steps, active, 
   const who = executor && <Who {...executor} />;
   const unfinished = half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>;
   return (
-    <Reply at={at} tools={!worked && who} alone={alone} copy={text || undefined} onQuote={onQuote}
+    <Reply at={at} tools={!worked && who} alone={alone} copy={text || undefined} onQuote={onQuote} onBranch={onBranch}
       activity={worked && (
         <Process steps={steps} active={active} open={open} itself={picked === undefined} ended={ended} session={session} incomplete={incomplete} mark={unfinished} onOpen={pick} onOpenDiff={onOpenDiff}
           source={who && <div className="ax-trace-source">{who}{same && open && <Ran {...ran} inline />}</div>} after={ran && !same && <Ran {...ran} />} />

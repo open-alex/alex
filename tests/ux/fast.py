@@ -26,6 +26,7 @@ SHARED = {"tests/ux/" + name for name in (
 )}
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
+    r"/(?:hub/desk(?:_tools)?|store/desk|protocol/desk)(?:_test)?[.]go|/home/desk[.]tsx|/deskcard[.]tsx": {"front-desk"},
     r"/subtasks[.]|/hub/(?:missions_http|task_sessions_test|mission_advance)[.]go|/(?:taskpane|missionspage|talk|chatpage)[.]tsx": {"mission-autonomy", "task-pane", "task-session"},
     r"/useprofilefield[.]ts$": {"settings", "meet", "restart"},
     r"/home/useplace[.]ts$": {"timeline", "chat-smooth", "reading"},
@@ -43,6 +44,8 @@ FEATURE_FLOWS = {
     r"/(?:hub/(?:uncommitted|uncommitted_desk|project_delivery)|node/project_job)(?:_test)?[.]go": {"uncommitted"},
     r"/shell/(?:shell|commandpalette)[.]tsx": {"palette"},
     r"/lib/appearance[.]ts": {"appearance"},
+    r"/shell/(?:pane\w*|splititems|tabstrip|tabs|usetabdrag|usefiling)[.]|/chatpage[.]tsx": {"panes"},
+    r"/lib/aside[.]ts|/hub/fork[.]go|/chatpage[.]tsx": {"aside"},
     r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
@@ -50,11 +53,13 @@ FEATURE_FLOWS = {
     r"/(?:spare_repo(?:_test)?[.]go|projectspares[.]tsx)": {"project-spares"},
     r"/(?:hub/(?:reconcile|delivery|kept_answer|chat_progress)|store/(?:store_tool_runs|store_chat))(?:_test)?[.]go": {"away"},
     r"/approvals?-?(?:card|content|request|answer)[.]tsx?$": {"approval-card", "claude-approval"},
+    r"/terminal/|/terminal[.]go|/node_terminal[.]go|/hub/detach[.]go|/chat/(?:webterminal|takeover|talktop)[.]tsx": {"web-terminal", "takeover"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }
 AREAS = {
     **FEATURE_FLOWS,
+    r"/(?:products?|results?)(?:page|row|detail|view|_test)?[.](?:go|tsx|css)|/commit_facts|/publishing[.]go": {"products", "results"},
     r"/(?:devicesessions|outsidepage|projectsessions)[.]tsx|/useoutside[.]ts|/device_sessions(?:_test)?[.]go|/history/": {"device-sessions"},
     r"/nodes/(?:noderestart|pairing|pairnodedialog)|device_restart|/node_(?:service|keeper|login)": {"node-restart", "pairing"},
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
@@ -62,6 +67,7 @@ AREAS = {
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},
     r"topicmenu|thread_(?:project|title)|decide/project|/hub/layout[.]go|/shell/(?:tree|twigs|usefiling)[.]": {"filing", "names"},
     r"thread_project|/hub/(?:filing|projects)[.]go|/store/projects[.]go|/shell/(?:tree|filed)[.]|/pages/(?:projectfiling|deleteproject)[.]": {"project-filing"},
+    r"/shell/useprojecttalk[.]ts": {"project-talk", "tree"},
     r"daily|telemetrypage": {"daily"},
     r"knowledge|archive_(?:reply|results)|sag2/(?:store|governance)": {"archive-results", "knowledge"},
     r"/split[._]|routequestion|styles/look/ours\.css": {"split", "split-routes"},
@@ -76,7 +82,7 @@ AREAS = {
     r"useevents|/groups\.tsx|group_owner|group_run|feishu_access": {"feishu-access"},
     r"clipboard|markdown|table|home/reading\.css": {"table-reader", "markdown"},
     # Images that cannot be rendered use the same file control as Markdown links.
-    r"devicefile|file-reference|filetypeicon|markdownmessage": {"pictures", "executors", "markdown"},
+    r"devicefile|file-reference|filetypeicon|markdownmessage|components/preview/|/turn_file[.]go": {"pictures", "executors", "markdown", "file-preview"},
     r"/(?:use)?composer\.|styles/look/ours\.css": {"composer", "mobile-composer"},
     r"chat/(?:answer|matter|tablereader)\.|home/reading\.css": {"reading"},
     r"home/reading\.css": {"conversation", "chat-smooth"},
@@ -174,6 +180,13 @@ def watched(batch):
     return files
 
 
+def own_tag(source):
+    """A tag of our own that a file asks for. A plain `go test` leaves the file out, so a name
+    from it never runs and would count as failed every time."""
+    found = re.search(r"(?m)^//go:build (\w+)[ \t]*$", source)
+    return found[1] if found and found[1] not in ("unix", "linux", "darwin", "windows", "race") else ""
+
+
 def plan(paths):
     files, packages = set(), {}
     names = runpy.run_path(str(HERE / "go-names.py"))
@@ -228,8 +241,12 @@ def plan(paths):
                 focus.update(("TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"))
                 packages.setdefault("./internal/archtest", set()).add("TestHubDoesNotGrow")
             if tests.is_file():
-                body = names["ASIDE"].sub(" ", tests.read_text())
-                focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
+                text = tests.read_text()
+                if tag := own_tag(text):
+                    print(f"没有跑 {tests.relative_to(ROOT)}：它要编译标签 {tag}")
+                else:
+                    body = names["ASIDE"].sub(" ", text)
+                    focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
         if path.startswith(("tests/checks/", ".github/workflows/")) or path.endswith((".py", ".sh", "required.js", "Makefile")):
             packages["./tests/checks"] = set()
         if path.startswith(("web/", "internal/")):

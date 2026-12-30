@@ -54,6 +54,7 @@ type OwnCopy struct {
 type AdapterStartRequest struct {
 	OneShot        bool   // answers once from the prompt alone: no tools, nothing kept
 	OnlyTool       string // the turn may use this tool of Alex and nothing else
+	Desk           bool   // it also has the tools of the front desk
 	ChatNetwork    bool
 	Grant          *WorkspaceGrant
 	Copy           *OwnCopy  // what the turn works in, if it is one
@@ -66,6 +67,7 @@ type AdapterStartRequest struct {
 	CWD            string
 	ScopeRoots     []string
 	ResumeRef      string
+	Fork           *Fork // instead of ResumeRef, for a session that begins
 	PrefixBlock    string
 	LedgerBlock    string
 	UserPrompt     string
@@ -90,6 +92,7 @@ type AdapterEvent struct {
 	Part           string // which of its answers a "delta" belongs to; another one begins a new paragraph
 	GoesOn         bool   // a "message" that is not the last: the owner cut in
 	Unfinished     bool   // such a "message" stops halfway
+	Turn           string // of the "message" that ends a turn: where Fork.At can cut the session off after it
 	LastAnswer     int    // how much of a "message", from its end, is the last of several answers
 	CLISessionID   string
 	CLIResumeCmd   string

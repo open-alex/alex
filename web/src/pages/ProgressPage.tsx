@@ -1,4 +1,6 @@
 import { t } from "@lingui/core/macro";
+import { ResultRow } from "@/components/results/ResultRow";
+import { useResults } from "./ResultsPage";
 import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard, Rows } from "@/components/OwnerList";
@@ -22,6 +24,7 @@ import {
   CircleDot,
   MessageSquareText,
   MoveUpRight,
+  PackageCheck,
   PauseCircle,
   RefreshCw,
 } from "lucide-react";
@@ -51,7 +54,13 @@ export function ProgressPage() {
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
-  const groups = data && workGroups(data, now, titleOf);
+  const results = useResults().data ?? [], groups = data && workGroups(data, now, titleOf);
+  const made = results.filter((r) => (r.state === "done" || r.state === "failed") && r.products.length > 0);
+  if (groups) { // 做出了东西的，看东西那一行就够了
+    const shown = new Set(made.flatMap((r) => r.threads.map((x) => x.id)));
+    groups.done = groups.done.filter((row) => !shown.has(row.item.thread_id ?? ""));
+    groups.other = groups.other.filter((row) => row.lane === "idle" || !shown.has(row.item.thread_id ?? ""));
+  }
   /** 每组先列几条，点了再全列。从别处点进来看哪一组的，那一组直接全列。 */
   const some = <T,>(rows: T[], key: string, ...from: string[]) => (from.includes(param ?? "") || opened.includes(key) ? rows : rows.slice(0, SHORT));
   const rest = (key: string, shown: number, all: number) => shown < all && (
@@ -139,6 +148,13 @@ export function ProgressPage() {
                     <div data-progress-lane="doing">{of(doing, "doing").map(card)}</div>
                     {waits.length > 0 && <div data-progress-lane="waiting">{waits.map(card)}</div>}
                     {rest("doing", doing.length, groups.doing.length)}
+                  </section>
+                )}
+                {made.length > 0 && (
+                  <section aria-label={t`做出来的`} data-progress-group="made" className="ws-lane min-w-0">
+                    <GroupHead name={t`做出来的`} icon={PackageCheck} color="var(--success-fg)" count={made.length} />
+                    {made.slice(0, 6).map((r) => <ResultRow key={r.id} result={r} />)}
+                    {made.length > 6 && <Link className={linkClass + " mt-2 px-1"} href="/results">{t`查看全部 · ${made.length}`}</Link>}
                   </section>
                 )}
                 {done.length > 0 && (

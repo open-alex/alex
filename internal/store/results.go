@@ -1,0 +1,222 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// Result is one thing the owner wanted and can check off, with what was made for it. A
+// conversation can bring about several, and one can take several conversations. A mission
+// is something else: how Alex goes on with a conversation by itself.
+type Result struct {
+	ID      string           `json:"id"`
+	Title   string           `json:"title"`
+	Summary string           `json:"summary,omitempty"`    // what is achieved, in a sentence
+	Said    string           `json:"said,omitempty"`       // his own words that it began with, not a bare "go on"
+	Thread  domain.ThreadID  `json:"thread_id"`            // the conversation that it began in
+	Mission domain.MissionID `json:"mission_id,omitempty"` // that he set up for it, if he did
+	Closed  string           `json:"closed,omitempty"`     // by his word: ResultDone or ResultDropped
+	Reached bool             `json:"-"`                    // the mission is completed
+	Project string           `json:"project_id,omitempty"`
+	At      time.Time        `json:"at"`
+	Changed time.Time        `json:"changed_at"`
+
+	Threads  []ResultThread `json:"threads"`
+	Products []Product      `json:"products"`
+}
+
+type ResultThread struct {
+	ID    domain.ThreadID `json:"id"`
+	Title string          `json:"title"`
+}
+
+const (
+	ResultDone    = "done"
+	ResultDropped = "dropped"
+)
+
+var ErrNoResult = errors.New("no such result")
+
+func (s *Store) migrateResults(ctx context.Context) error {
+	if err := s.ensureColumn(ctx, "products", "result_id", `ALTER TABLE products ADD COLUMN result_id TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "products", "before_asset", `ALTER TABLE products ADD COLUMN before_asset TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	// guessed is for one that nobody named: it is there because something was made, and goes
+	// away when that turns out to belong to another. What is on record from before has one
+	// for each conversation, as nobody can tell any more what belonged together.
+	_, err := s.writer.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS results(
+   id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL, message_id TEXT NOT NULL DEFAULT '',
+   mission_id TEXT NOT NULL DEFAULT '', closed TEXT NOT NULL DEFAULT '', guessed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, changed_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_results_thread ON results(thread_id);
+ CREATE INDEX IF NOT EXISTS idx_products_result ON products(result_id);
+ INSERT OR IGNORE INTO results(id,title,thread_id,guessed,created_at,changed_at)
+  SELECT 'res_'||t.id, coalesce(nullif(t.title,''),min(p.title)), t.id, 1, min(p.created_at), max(p.changed_at)
+  FROM products p JOIN threads t ON t.id=p.thread_id WHERE p.result_id='' GROUP BY t.id;
+ UPDATE products SET result_id='res_'||thread_id WHERE result_id='' AND EXISTS(SELECT 1 FROM results WHERE id='res_'||products.thread_id);`)
+	if err != nil {
+		return fmt.Errorf("create results: %w", err)
+	}
+	return nil
+}
+
+// NamedResult is what the executor calls the result that its products belong to.
+type NamedResult struct{ ID, Title, Summary string }
+
+// ResultFor finds the result that something made in a conversation belongs to, or begins
+// one. An ID may be that of another conversation. Without a name it is the one that this
+// turn is about already.
+func (s *Store) ResultFor(ctx context.Context, named NamedResult, tid domain.ThreadID, msg domain.MessageID, fallback string, now time.Time) (string, error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	at := dueTime(now)
+	var id string
+	switch {
+	case named.ID != "":
+		err = tx.QueryRowContext(ctx, `SELECT id FROM results WHERE id=?`, named.ID).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNoResult
+		}
+	case named.Title != "":
+		err = tx.QueryRowContext(ctx, `SELECT id FROM results r WHERE title=?1 AND (thread_id=?2 OR EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND thread_id=?2)) ORDER BY changed_at DESC LIMIT 1`, named.Title, tid).Scan(&id)
+	default:
+		err = tx.QueryRowContext(ctx, `SELECT r.id FROM results r JOIN products p ON p.result_id=r.id WHERE p.thread_id=?1 AND p.message_id=?2 AND ?2<>'' ORDER BY p.changed_at DESC,p.rowid DESC LIMIT 1`, tid, msg).Scan(&id)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if id == "" && named.ID == "" { // what he set up himself, and nothing came of yet, is what this is for. It keeps his name
+		err = tx.QueryRowContext(ctx, `SELECT r.id FROM results r JOIN threads t ON t.mission_id=r.mission_id WHERE t.id=? AND r.mission_id<>'' AND r.closed='' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id)`, tid).Scan(&id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if id != "" {
+			named.Title = ""
+			if _, err = tx.ExecContext(ctx, `UPDATE results SET thread_id=? WHERE id=? AND thread_id=''`, tid, id); err != nil {
+				return "", err
+			}
+		}
+	}
+	if id == "" {
+		id = domain.NewID("res")
+		title, guessed := named.Title, named.Title == ""
+		if guessed {
+			title = fallback
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO results(id,title,summary,thread_id,message_id,guessed,created_at,changed_at) VALUES(?,?,?,?,?,?,?,?)`, id, title, named.Summary, tid, msg, guessed, at, at)
+	} else {
+		// What goes on after he was done with it is open again.
+		_, err = tx.ExecContext(ctx, `UPDATE results SET title=coalesce(nullif(?2,''),title),summary=coalesce(nullif(?3,''),summary),guessed=guessed*(?2=''),closed='',changed_at=?4 WHERE id=?1`, id, named.Title, named.Summary, at)
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
+}
+
+// SetUpResult is for a goal that he has written down himself, before anybody is at it.
+func (s *Store) SetUpResult(ctx context.Context, m domain.Mission, tid domain.ThreadID, now time.Time) error {
+	at := dueTime(now)
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO results(id,title,thread_id,mission_id,created_at,changed_at) VALUES(?,?,?,?,?,?)`, domain.NewID("res"), m.Title, tid, m.ID, at, at)
+	return err
+}
+
+// ChangeResult is his word on a result: another name, or that he is done with it.
+func (s *Store) ChangeResult(ctx context.Context, id string, title, closed *string, now time.Time) error {
+	res, err := s.writer.ExecContext(ctx, `UPDATE results SET title=coalesce(?2,title),guessed=guessed*(?2 IS NULL),closed=coalesce(?3,closed),changed_at=CASE WHEN ?3 IS NULL THEN changed_at ELSE ?4 END WHERE id=?1`, id, title, closed, dueTime(now))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoResult
+	}
+	return nil
+}
+
+// What is only what he set up goes out of his lists with the mission that he deletes.
+const notPutAway = ` AND NOT EXISTS(SELECT 1 FROM missions gone WHERE gone.id=r.mission_id AND gone.status='archived' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id))`
+
+// Results lists them, the latest first, or only one. What others brought about is not his.
+func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND m.status='completed'),coalesce(t.project_id,''),r.created_at,r.changed_at,
+  coalesce((SELECT content FROM messages m WHERE m.thread_id=r.thread_id AND m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0 AND m.content<>'' AND coalesce(m.external_msg_id,'') NOT LIKE 'pick\_%' ESCAPE '\'
+    AND m.rowid<=coalesce((SELECT rowid FROM messages WHERE id=r.message_id),(SELECT min(rowid) FROM messages WHERE thread_id=r.thread_id AND sender_type='user')) ORDER BY length(m.content)<8,m.rowid DESC LIMIT 1),'')
+ FROM results r LEFT JOIN threads t ON t.id=r.thread_id WHERE (?1='' OR r.id=?1) AND (r.thread_id='' OR `+hisOwn+`)`+notPutAway+` ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Result
+	at := map[string]int{}
+	for rows.Next() {
+		var r Result
+		var begun, changed string
+		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Reached, &r.Project, &begun, &changed, &r.Said); err != nil {
+			return nil, err
+		}
+		r.At, r.Changed, r.Said, r.Threads, r.Products = parseTime(begun), parseTime(changed), publicMessageText(r.Said), []ResultThread{}, []Product{}
+		at[r.ID] = len(out)
+		out = append(out, r)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	made, err := s.products(ctx, `WHERE (?='' OR result_id=?) AND result_id<>''`, id, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range made {
+		if i, ok := at[p.Result]; ok {
+			out[i].Products = append(out[i].Products, p)
+		}
+	}
+	names, err := s.reader.QueryContext(ctx, `SELECT r.id,t.id,t.title FROM results r JOIN threads t ON t.id=r.thread_id WHERE ?1='' OR r.id=?1
+ UNION SELECT r.id,t.id,t.title FROM results r JOIN threads t ON t.mission_id=r.mission_id WHERE r.mission_id<>'' AND (?1='' OR r.id=?1)
+ UNION SELECT p.result_id,t.id,t.title FROM products p JOIN threads t ON t.id=p.thread_id WHERE p.result_id<>'' AND (?1='' OR p.result_id=?1) ORDER BY 2`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = names.Close() }()
+	for names.Next() {
+		var res string
+		var t ResultThread
+		if err = names.Scan(&res, &t.ID, &t.Title); err != nil {
+			return nil, err
+		}
+		if i, ok := at[res]; ok {
+			out[i].Threads = append(out[i].Threads, t)
+		}
+	}
+	return out, names.Err()
+}
+
+// ResultsBeside names the other results that came out of the same conversations.
+func (s *Store) ResultsBeside(ctx context.Context, id string) ([]ResultThread, error) {
+	rows, err := s.reader.QueryContext(ctx, `WITH mine AS (SELECT thread_id FROM results WHERE id=?1 UNION SELECT thread_id FROM products WHERE result_id=?1)
+ SELECT r.id,r.title FROM results r WHERE r.id<>?1 AND r.closed<>'dropped' AND (r.thread_id IN mine OR EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND thread_id IN mine))`+notPutAway+` ORDER BY r.changed_at DESC LIMIT 20`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []ResultThread{}
+	for rows.Next() {
+		var r ResultThread
+		if err = rows.Scan(&r.ID, &r.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

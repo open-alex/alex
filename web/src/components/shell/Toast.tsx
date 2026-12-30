@@ -28,7 +28,7 @@ export function Toasts() {
 
 /** 有输入框的页面，写在输入框上面，不挡着它。 */
 function beside(): CSSProperties | undefined {
-  const box = document.querySelector("main .dock-in")?.getBoundingClientRect();
+  const box = (document.querySelector("main [data-on] .dock-in") ?? document.querySelector("main .dock-in"))?.getBoundingClientRect();
   return box && { top: "auto", bottom: innerHeight - box.top + 12, left: box.left, right: "auto", width: box.width };
 }
 

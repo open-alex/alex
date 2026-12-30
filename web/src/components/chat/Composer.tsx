@@ -8,10 +8,12 @@ import { formatBytes } from "@/components/chat/MediaAttachments";
 import { useComposer, type Box } from "@/components/chat/useComposer";
 import { MENTION_LIST, mentionIcon, MentionList, mentionRow } from "@/components/chat/MentionList";
 import { useDirs } from "@/components/chat/useDirs";
+import { typingAside } from "@/lib/aside";
 import { useMention } from "@/components/chat/useMention";
 import { useRunner } from "@/components/chat/useRunner";
 import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
+import { useKeyboard } from "@/components/chat/useKeyboard";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
 import { effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
@@ -43,6 +45,8 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     goesOn?: Recent;
     /** 正只看着一件事，接着的是它。 */
     only?: boolean;
+    /** 没点名去哪条的，都交给总台主会话。 */
+    desk?: boolean;
     recent: Recent[];
   };
   /** 点开的一条对话，从哪儿接着说。还没说过话的也给，里面是空的。 */
@@ -58,7 +62,11 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     /** Read the visible text of the last confirmed, manually sent request. */
     previous?: () => string;
     stop?: { settling: boolean; onStop: () => void };
+    /** 这里能用 /side，写了就会叫它。 */
+    onSide?: () => void;
   };
+  /** 这句是说给总台的，可以插队。 */
+  cutsIn?: boolean;
   citable: Citable[];
   /** 正有文件拖在上面。 */
   over: boolean;
@@ -71,7 +79,7 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
 }
 
 /** 输入框，首页和点开的对话是同一个。桌面一排按钮，手机没在写就收成一行，别的选项在加号里。这句话发去哪儿、怎么发，由页面定。 */
-export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, citable, over, away, offer, onOfferDone, above, problem }: Props) {
+export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, cutsIn = false, citable, over, away, offer, onOfferDone, above, problem }: Props) {
   const phone = usePhone();
   const { session, shut = false, stop } = talk ?? {};
   const c = useComposer({ id, permission, session, sessionNode: talk?.node, problem });
@@ -100,7 +108,19 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const editor = useRef<HTMLTextAreaElement>(null);
   const quote = choice.quote;
   const mention = useMention({ editor, text, setText, choice, choose, nodes, here: session?.ThreadID });
-  const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => mention.onKeyDown(e) || sendOnEnter(submit, restore)(e);
+  /** 打了斜杠，还没打完。回车、Tab 补全，接着写要问的。 */
+  const command = !!talk?.onSide && typingAside(text);
+  const complete = () => {
+    setText("/side ");
+    editor.current?.focus();
+  };
+  const commandKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!command || e.nativeEvent.isComposing || e.shiftKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
+    e.preventDefault();
+    complete();
+    return true;
+  };
+  const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => mention.onKeyDown(e) || commandKeys(e) || sendOnEnter(submit, restore)(e);
   const previous = talk?.previous;
   const restore = previous && !shut && mode && mode !== "plan" && actual?.mode !== "plan" &&
     !over && !quote && !files.items.length && !text && !menu.open ? () => setText(previous()) : undefined;
@@ -127,12 +147,19 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
 
   /** 归到哪件：他点名的，引用的那句所在的，没选就由 Alex 判断或者接着刚才那条。 */
   const into = choice.into?.title;
-  const auto = home?.judges ? t`自动归类` : home?.goesOn ? t`接着《${home.goesOn.title}》` : t`新开一件`;
+  const auto = home?.desk && !home.only ? t`交给总台` : home?.judges ? t`自动归类` : home?.goesOn ? t`接着《${home.goesOn.title}》` : t`新开一件`;
   const dest = into ? t`接着《${into}》` : choice.direct ? t`新开一件` : quote ? t`接着《${quote.thread.title}》` : auto;
+  // 点了名去别的对话的，不归总台管，也就没有插队。
+  const urgent = cutsIn && !choice.into && !choice.direct && !quote;
+  const urgentTitle = t`先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响`;
   // 没有自己的目录的对话，存着的是一个点。
   const cwd = c.cwd === "." ? "" : c.cwd;
   const inCopy = !!talk?.inCopy && choice.cwd === undefined;
-  const project = !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
+  const dir = !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
+  /** 从项目里新开的，还没说话。说了就在那个项目里了，不用再写。 */
+  const filed = session || choice.into ? undefined : choice.filed;
+  const project = !filed ? dir : !cwd || dir.toLowerCase() === filed.name.toLowerCase() ? filed.name : `${filed.name} · ${dir}`;
+  const unfile = { filed: undefined, cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false };
   const doer = [(override.harness || now) && harnessDisplayName(effectiveHarness), override.node || now?.node].filter(Boolean).join(" · ") || t`自动`;
   const model = now ? (effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认模型`) : override.model || activeTier?.name;
   /** 选的就是它现在用着的，等于没选。 */
@@ -180,9 +207,10 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
 
   /** 手机上选过的，写成一片一片，点叉就恢复。 */
   const chosen: (readonly [string, string, Choose?])[] = !phone ? [] : [
-    ...(choice.cwd ? [["proj", t`项目 ${project}`, { cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false }] as const] : []),
+    ...(filed || choice.cwd ? [["proj", t`项目 ${project}`, unfile] as const] : []),
     ...(choice.inCopy ? [["copy", t`在副本里改`, { inCopy: false }] as const] : []),
     ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : home?.only && !quote ? [["dest", dest] as const] : []),
+    ...(urgent && choice.urgent ? [["urgent", t`插队`, { urgent: false }] as const] : []),
     ...(override.harness ? [["exec", harnessDisplayName(override.harness), { harness: "", model: "", effort: "" }] as const] : []),
     ...(override.node ? [["dev", override.node, { node: "" }] as const] : []),
     ...(choice.tier ? [["tier", activeTier?.name ?? "", { tier: "" }] as const] : []),
@@ -242,6 +270,14 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={perm === "full" || undefined} style={{ position: "relative" }}>
           {phone && <span className="composer-surface" aria-hidden="true" />}
           {mention.at && <MentionList of={mention} />}
+          {command && (
+            <div role="listbox" aria-label={t`命令`} className="pop hm-menu wide" data-side="top" data-align="start" data-command-list style={{ position: "absolute", left: 0, bottom: "calc(100% + 8px)", zIndex: 5 }} onMouseDown={(e) => e.preventDefault()}>
+              <button type="button" role="option" aria-selected tabIndex={-1} className="mi opt" onClick={complete}>
+                <span className="mi-icon-slot"><Icon name="branch" /></span>
+                <span className="ot"><b className="ell">/side</b><small className="ell">{t`带着前面的内容另外问一句，不打断这条`}</small></span>
+              </button>
+            </div>
+          )}
           <div className="composer-editor-wrap">
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}
               placeholder={hint} aria-label={typeof placeholder === "string" ? undefined : hint}
@@ -266,8 +302,9 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                     <button type="button" className="chip icon" aria-label={t`添加附件`} title={t`添加附件（支持拖拽与粘贴截图）`} disabled={shut} onClick={() => picker.current?.click()}><Icon name="plus" /></button>
                     <button type="button" className="chip icon mention-toggle" aria-haspopup="menu" aria-expanded={menu.open && menu.kind === "cite"} aria-label={t`引用`} title={t`引用一条回答`} onClick={press("cite")}><Icon name="at" /></button>
                     {permChip}
-                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
+                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: filed ? [t`新对话归到「${filed.name}」`, cwd].filter(Boolean).join(" · ") : inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
                     {home && chip("dest", <Icon name="branch" />, t`归到哪件`, dest, { "data-auto-route-toggle": "" })}
+                    {urgent && <button type="button" className="chip" data-cut-in aria-pressed={!!choice.urgent} title={urgentTitle} onClick={() => choose({ urgent: !choice.urgent })}><Icon name="bolt" /><span className="lbl-opt">{t`插队`}</span></button>}
                   </>
                 )}
             </div>
@@ -329,7 +366,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         </Menu>
       );
     if (kind === "proj")
-      return <Project key={kind} frame={frame} cwd={cwd} device={talk?.node || override.node} settled={!!session} workDir={cwd ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy} onCopy={(inCopy) => choose({ inCopy })} onPick={(dir, on) => pick(session ? { cwd: dir === cwd && choice.cwd === undefined ? undefined : dir } : {
+      return <Project key={kind} frame={frame} cwd={cwd} device={talk?.node || override.node} settled={!!session} workDir={cwd ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy} filed={filed?.name} onUnfile={() => pick(unfile)} onCopy={(inCopy) => choose({ inCopy })} onPick={(dir, on) => pick(session ? { cwd: dir === cwd && choice.cwd === undefined ? undefined : dir } : {
         cwd: dir,
         // 目录带着它的设备，去掉目录时一起去掉。
         ...(on ? { node: on, cwdNode: on } : !dir && override.node === choice.cwdNode && { node: "", cwdNode: "" }),
@@ -337,10 +374,11 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     if (kind === "dest" && home)
       return (
         <Menu key={kind} {...frame} title={t`归到哪件`}>
-          {home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
+          {home.desk && !home.only ? <Item icon="sparkles" name={t`交给总台`} sub={t`由它答，或者派出去再跟到底`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
+            : home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
             : home.goesOn && <Item icon="sparkles" name={t`接着《${home.goesOn.title}》`} sub={home.only ? t`你在这件事里最后说的是这条` : t`你一天内最后说的是这条`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />}
           {quote && <Item icon="reply" name={t`接着《${quote.thread.title}》`} sub={t`引用的那句在这条里`} on={!into && !choice.direct} onPick={() => pick({ into: undefined, direct: false })} />}
-          <Item icon="plus" name={t`新开一件`} on={!into && (!!choice.direct || (!home.judges && !home.goesOn && !quote))} onPick={() => pick({ into: undefined, direct: true })} />
+          <Item icon="plus" name={t`新开一件`} on={!into && (!!choice.direct || (!home.desk && !home.judges && !home.goesOn && !quote))} onPick={() => pick({ into: undefined, direct: true })} />
           {home.recent.length > 0 && <Line />}
           {home.recent.map((r) => <Item key={r.id} icon={faceOf(r.id)} name={t`接着《${r.title}》`} on={choice.into?.id === r.id} onPick={() => pick({ into: { id: r.id, title: r.title }, direct: false })} />)}
         </Menu>
@@ -409,6 +447,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <Line />
         <Item icon="folder" name={t`项目`} value={project} onPick={() => go("proj")} />
         {home && <Item icon="branch" name={t`归到哪件`} value={dest} onPick={() => go("dest")} />}
+        {urgent && <Item icon="bolt" name={t`插队`} sub={urgentTitle} on={!!choice.urgent} onPick={() => pick({ urgent: !choice.urgent })} />}
         <Item icon="monitor" name={t`执行器和设备`} value={doer} onPick={() => go("exec")} />
         <Item icon="target" name={t`档位`} value={activeTier?.name} onPick={() => go("tier")} />
         <Item icon="suites" name={t`模型和思考强度`} value={[now ? model : override.model || t`默认`, override.effort && effortShort(override.effort)].filter(Boolean).join(" · ")} onPick={() => go("model")} />
@@ -436,7 +475,7 @@ function Seek({ value, onChange, label, placeholder, onEnter }: { value: string;
 }
 
 /** 在哪个目录里做。能选用过的和已知的仓库，也能写一个。 */
-function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy, onPick }: {
+function Project({ frame, cwd, device, settled, workDir, copied, inCopy, filed, onUnfile, onCopy, onPick }: {
   frame: Frame;
   cwd: string;
   device: string;
@@ -447,6 +486,9 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy,
   /** 这条对话正改在它的副本里。 */
   copied: boolean;
   inCopy: boolean;
+  /** 新开的这条会列在哪个项目下面。 */
+  filed?: string;
+  onUnfile: () => void;
   onCopy: (on: boolean) => void;
   onPick: (dir: string, device?: string) => void;
 }) {
@@ -457,6 +499,7 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy,
     <Menu {...frame} title={t`项目`} role="dialog" wide>
       <div data-workdir-popover>
         <Note>{workDir ? <span data-work-dir>{t`这条对话的文件放在：`}<span className="hm-path">{workDir}</span></span> : t`不绑定也可直接对话、查状态或做摘要。`}</Note>
+        {filed && <><Item icon="folder" name={t`新对话归到「${filed}」`} sub={t`点一下就不归`} on onPick={onUnfile} /><Line /></>}
         <Seek value={typed} onChange={setTyped} label={t`自定义 Workdir 路径`} placeholder={t`输入绝对或 ~/ 路径，回车确认…`} onEnter={() => onPick(typed.trim())} />
         <Item icon="x" name={t`不绑定目录`} on={!cwd} onPick={() => onPick("")} />
         {cwd && !dirs.some(isPicked) && <Item icon="folder" name={lastOf(cwd)} sub={cwd} on onPick={frame.onClose} />}
@@ -560,32 +603,4 @@ function useTall(editor: { current: HTMLTextAreaElement | null }, text: string, 
     return () => seen.disconnect();
   }, [editor, text, expanded]);
   return tall;
-}
-
-/** 手机键盘出来的时候：上面那一条先收着，输入框贴着键盘。 */
-function useKeyboard(editor: { current: HTMLTextAreaElement | null }, phone: boolean, focused: boolean) {
-  useLayoutEffect(() => {
-    const look = editor.current?.closest<HTMLElement>(".look");
-    if (!phone || !look) return;
-    const view = window.visualViewport;
-    const inset = () => view && view.scale === 1 ? Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop)) : 0;
-    // 点发送后焦点可能先走，键盘还在收。等可见区域恢复才把底栏放回来。
-    const fit = () => {
-      const height = inset();
-      if (!focused && !height) return clear();
-      look.dataset.kbOpen = "true";
-      look.style.setProperty("--hm-kb", `${height}px`);
-    };
-    const clear = () => {
-      delete look.dataset.kbOpen;
-      look.style.removeProperty("--hm-kb");
-      view?.removeEventListener("resize", fit);
-      view?.removeEventListener("scroll", fit);
-    };
-    if (!focused && !inset()) return;
-    fit();
-    view?.addEventListener("resize", fit);
-    view?.addEventListener("scroll", fit);
-    return clear;
-  }, [editor, phone, focused]);
 }

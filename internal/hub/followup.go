@@ -40,10 +40,11 @@ type keptWords struct {
 	OnlyTool    string         `json:"only_tool,omitempty"`
 	Chose       bool           `json:"chose,omitempty"`
 	Asked       string         `json:"asked,omitempty"`
+	Picks       string         `json:"picks,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks})
 	return string(raw)
 }
 
@@ -56,6 +57,7 @@ func unpack(f store.Followup) SendRequest {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
 	req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked = k.Said, k.Notice, k.OnlyTool, k.Chose, k.Asked
+	req.picks = k.Picks
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -122,15 +124,31 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return res, err
 		}
 	}
+	if req.Replaces != "" {
+		return sayAnew(ctx, h, req)
+	}
 	if req.ThreadID == "" {
+		if err := branchOff(ctx, h, &req); err != nil {
+			return SendResult{}, err
+		}
 		if err := widens(ctx, h, req); err != nil {
 			return SendResult{}, err
 		}
-		return start(ctx, h, req)
+		res, err := start(ctx, h, req)
+		if err == nil {
+			pastDesk(ctx, h, req, res)
+		}
+		return res, err
 	}
-	ctx, release := hold(ctx, h, req.ThreadID)
+	took, done, err := atDesk(ctx, h, &req)
+	if done || err != nil {
+		return SendResult{ThreadID: req.ThreadID}, err
+	}
+	held, release := hold(ctx, h, req.ThreadID)
 	defer release()
-	return sendInto(ctx, h, req)
+	res, err := sendInto(held, h, req)
+	took(res, err)
+	return res, err
 }
 
 // sendInto is for a conversation that the caller holds.
@@ -158,6 +176,9 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	}
 	own, err := goesOnIn(ctx, h, req, last)
 	if err = cmp.Or(err, inATerminal(ctx, h, req, own)); err != nil {
+		return SendResult{}, err
+	}
+	if err := checkCarried(ctx, h, req, own); err != nil {
 		return SendResult{}, err
 	}
 	if res, done, err := answerAsked(ctx, h, &req, last, busy); done || err != nil {
@@ -315,10 +336,12 @@ func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session)
 	}
 	next := last
 	next.Harness = cmp.Or(req.Harness, last.Harness)
-	next.Model, next.Effort, next.CWD = pick(req.Model, last.Model), canonicalEffort(pick(req.Effort, last.Effort)), cmp.Or(req.CWD, last.CWD)
+	next.Model, next.CWD = pick(req.Model, last.Model), cmp.Or(req.CWD, last.CWD)
 	if name := pick(req.NodeName, ""); name != "" {
 		next.NodeID = deviceCalled(ctx, h, name)
 	}
+	on, _ := h.store.GetNode(ctx, next.NodeID)
+	next.Effort = effortOn(on, next.Harness, next.Model, pick(req.Effort, last.Effort))
 	if req.Tier == "" && len(req.Labels) == 0 && !req.ForceNewSession && whyOther(last, next) == "" {
 		req.NodeName, req.Harness, req.Model, req.Effort, req.CWD = "", "", "", "", ""
 	}
@@ -412,6 +435,8 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 // device says what became of it and does not take it in twice.
 func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) store.Followup {
 	asked := time.Now().UTC() // the answer may be here before the device says that it took them in
+	desk, event := intoDesk(ctx, h, f)
+	words += desk
 	err := h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words})
 	var refused *protocol.WireError
 	switch {
@@ -422,6 +447,9 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
+		if event != "" {
+			_ = h.store.CarryDeskEvents(ctx, f.Turn, []string{event}, false)
+		}
 		// Another executor that takes the turn over has to know them too.
 		h.mu.Lock()
 		turn := h.turnPrompt[sid]
@@ -784,6 +812,9 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 // followupNote says how a sentence stands that has not gone out.
 func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.Delivery) string {
 	if f.Status == store.FollowupUnsent {
+		if carriedAuto(f) {
+			f.Why = carriedRefusal
+		}
 		return say.T("没有送到：%s。", strings.TrimRight(say.T(f.Why), "。."))
 	}
 	if last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID); err == nil && last.Status == domain.SessionDetachedExternal && !unpack(f).ForceNewSession {
@@ -935,10 +966,14 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 		go func() {
 			back.happen(after, h, th, ev.EventType == protocol.EventSessionCompleted)
 			lookAfter(after, h, th, turn, wrote)
+			tendDesk(after, h)
 		}()
 		return nil
 	}
-	go lookAfter(after, h, th, turn, wrote)
+	go func() {
+		lookAfter(after, h, th, turn, wrote)
+		tendDesk(after, h)
+	}()
 	goOn(ctx, h, th.ID, th.MissionID)
 	go watchMeeting(context.WithoutCancel(ctx), h)
 	go advanceParallel(context.WithoutCancel(ctx), h)
@@ -1488,7 +1523,8 @@ type followupView struct {
 	Note        string                     `json:"note"`
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
 	At          time.Time                  `json:"at"`
-	Now         bool                       `json:"now,omitempty"`   // it can be heard before the turn is over, see sayNow
+	Now         bool                       `json:"now,omitempty"` // it can be heard before the turn is over, see sayNow
+	Auto        bool                       `json:"auto,omitempty"`
 	Apart       bool                       `json:"apart,omitempty"` // it can begin a conversation of its own, see beginApart
 }
 
@@ -1506,7 +1542,10 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 			continue // it stands in the conversation
 		}
 		files, _, _ := attachments(ctx, h, unpack(f).AssetIDs)
-		views = append(views, followupView{f.ID, f.Text, f.Status, followupNote(ctx, h, f, turns), files, f.At, canCutIn(ctx, h, f, last, turns), canBeginApart(ctx, h, f, th)})
+		views = append(views, followupView{
+			ID: f.ID, Text: f.Text, Status: f.Status, Note: followupNote(ctx, h, f, turns), Attachments: files, At: f.At,
+			Now: canCutIn(ctx, h, f, last, turns), Auto: carriedAuto(f), Apart: canBeginApart(ctx, h, f, th),
+		})
 	}
 	return views
 }
@@ -1514,21 +1553,23 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 var errFollowupGone = refusal(say.Later("这句已经发出去了，或者已经删掉了"))
 
 // changeFollowup does to a sentence that has not gone out what the owner tapped.
-func changeFollowup(ctx context.Context, h *Hub, id string, from []string, change func(*store.Followup)) (store.Followup, error) {
+func changeFollowup(ctx context.Context, h *Hub, id string, from []string, change func(*store.Followup) error) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
-		return f, errFollowupGone
+		return errFollowupGone
 	}
 	if err != nil {
-		return f, err
+		return err
 	}
-	change(&f)
+	if err := change(&f); err != nil {
+		return err
+	}
 	ok, err := h.store.MoveFollowup(ctx, f, from...)
 	if err == nil && !ok {
 		err = errFollowupGone
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
-	return f, err
+	return err
 }
 
 // resend sends what was given back. How the last turn ended does not matter now.
@@ -1536,6 +1577,10 @@ func changeFollowup(ctx context.Context, h *Hub, id string, from []string, chang
 // That makes it his word, for the page alone to answer. Whoever else does so gets
 // no more for it than for words of his own.
 func resend(ctx context.Context, h *Hub, id, by string) error {
+	return resendAs(ctx, h, id, by, false)
+}
+
+func resendAs(ctx context.Context, h *Hub, id, by string, auto bool) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
 		return errFollowupGone
@@ -1554,9 +1599,22 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 		return err
 	}
 	defer givesWay(ctx, h, f.ThreadID)()
-	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) {
+	if err = changeFollowup(ctx, h, id, []string{store.FollowupUnsent}, func(f *store.Followup) error {
+		if f.Status != store.FollowupUnsent {
+			return errFollowupGone
+		}
+		if auto != carriedAuto(*f) {
+			return say.Errorf("这句话的发送方式已变，请刷新对话后再试")
+		}
+		if auto && by != webOwner {
+			return errHisWords
+		}
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
-		if req := unpack(*f); !h.verifiedOwner(ctx, by) {
+		if req := unpack(*f); auto {
+			// Keep the sender and hops. This click permits just this turn.
+			req.PermissionMode, req.by.Proved = domain.PermAuto, false
+			f.Request = pack(req)
+		} else if !h.verifiedOwner(ctx, by) {
 			req.placed, req.PermissionMode = true, stepTier(ctx, h, store.MissionMailboxItem{ThreadID: f.ThreadID, Permission: least(req.PermissionMode, h.defaultTier(ctx))})
 			f.Request = pack(req)
 		} else if by == webOwner && formerly(ctx, h, req.ownerBinding) {
@@ -1567,6 +1625,7 @@ func resend(ctx context.Context, h *Hub, id, by string) error {
 		if !busy {
 			f.Past = last.Item.ID
 		}
+		return nil
 	}); err == nil {
 		sendHeld(ctx, h, f.ThreadID)
 	}
@@ -1596,7 +1655,10 @@ func dropHere(ctx context.Context, h *Hub, id, told, why string) error {
 		endWait(ctx, h, unpack(f), told, FeishuTurnStateUnsent)
 		noLonger(ctx, h, f, told)
 	}
-	if _, err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) { f.Status = store.FollowupDropped }); err == nil {
+	if err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) error {
+		f.Status = store.FollowupDropped
+		return nil
+	}); err == nil {
 		goneBefore(ctx, h, f)
 	}
 	if err != nil {
@@ -1653,7 +1715,21 @@ func followupHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"thread_id": tid})
 	})
-	mux.HandleFunc("POST /api/v1/followups/{id}/resend", answer(resend))
+	mux.HandleFunc("POST /api/v1/followups/{id}/resend", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("mode") != "auto" {
+			answer(resend)(w, r)
+			return
+		}
+		if !h.ownerBrowserRequest(r) || !byHisHand(h, r) {
+			http.Error(w, say.T(wordsAreHis), http.StatusForbidden)
+			return
+		}
+		if err := resendAs(r.Context(), h, r.PathValue("id"), webOwner, true); err != nil {
+			http.Error(w, failureReason(r.Context(), h, err), http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
 	mux.HandleFunc("POST /api/v1/followups/{id}/now", answer(sayNow))
 	mux.HandleFunc("POST /api/v1/followups/{id}/apart", func(w http.ResponseWriter, r *http.Request) {
 		var who SendRequest

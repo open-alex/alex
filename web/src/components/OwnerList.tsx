@@ -12,6 +12,7 @@ import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
 import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
+import { DeleteMission } from "@/components/DeleteMission";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Issue, small, useRefreshWork } from "@/components/MissionActions";
@@ -441,6 +442,7 @@ export function ProgressCard({
           : lane === "doing" && !held(item) ? <span data-pace className="ws-item-at" title={waitTime(item.since)}>{elapsed(item.since, now)}</span>
           : <time dateTime={item.since} className="ws-item-at" title={waitTime(item.since)}>{clockTime(item.since)}</time>}
         {to && <Link className={linkClass} href={to} aria-label={opens} title={opens}>{t`打开`}<MoveUpRight size={12} /></Link>}
+        {canAnswer && item.mission_id && ["idle", "replied", "done"].includes(lane) && <DeleteMission icon="page" id={item.mission_id} title={item.title} />}
       </div>
       <div className="ws-item-now">
         {phase && !item.detail.includes(phase) && <Badge size="sm" tone={brokeOff(item) ? "danger" : "warning"}>{phase}</Badge>}

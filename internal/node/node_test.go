@@ -213,7 +213,7 @@ func TestUDSAndMCPShimProtocolHandshakeAndProxy(t *testing.T) {
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
-	if err := mcpshim.ServeStdio(ctx, strings.NewReader(in), &out, srv.Path(), "ses_test", false); err != nil {
+	if err := mcpshim.ServeStdio(ctx, strings.NewReader(in), &out, srv.Path(), "ses_test", false, false); err != nil {
 		t.Fatalf("ServeStdio: %v", err)
 	}
 	res := out.String()

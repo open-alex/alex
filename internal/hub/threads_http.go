@@ -83,6 +83,7 @@ func groupsOf(ctx context.Context, h *Hub, list []domain.Thread) (map[domain.Thr
 }
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/branches/{message}", branchPage(h))
 	mux.HandleFunc("/api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
@@ -251,23 +252,45 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if asked, err := choicesIn(r.Context(), h, tid); err == nil && len(asked) > 0 {
 					payload["choices"] = asked
 				}
+				if made, err := h.store.ProductsIn(r.Context(), tid); err == nil && len(made) > 0 {
+					payload["products"] = made
+				}
 				begun := originsOf(r.Context(), h, []domain.Thread{th})
 				topics, _ := topicsOf(r.Context(), h, tid)
 				origin := cameFrom(r.Context(), h, begun, topics, onHisPage(h, r))[tid]
 				if origin.from != nil {
 					payload["came_from"] = origin.from
 				}
+				if before := beforeBranch(r.Context(), h, begun[tid].At); before != nil && onHisPage(h, r) {
+					payload["branch"] = before
+				}
 				if origin.topic != nil {
 					payload["topic"] = origin.topic
+				}
+				latest := map[domain.ThreadID]domain.Session{}
+				if latestSess != nil {
+					latest[tid] = *latestSess
+				}
+				if in, err := projectsOf(r.Context(), h, []domain.Thread{th}, latest); err == nil && in[tid] != nil {
+					payload["project"] = in[tid]
+				} else if err == nil && payload["no_matter"] == nil && payload["read_only"] == nil {
+					if some := guessesFor(r.Context(), h, tid); len(some) > 0 {
+						payload["project_guesses"] = some
+					}
 				}
 			}
 			if latestSess != nil {
 				shown := *latestSess
 				shown.PermissionMode = asLeft(r.Context(), h, shown)
+				his := shown.ID
 				if own, err := goesOnIn(r.Context(), h, SendRequest{by: speaker{Name: theOwner}}, shown); err == nil {
+					his = own.ID
 					shown.CLIResumeCmd = own.CLIResumeCmd // whoever takes the conversation over goes on where the owner was
 				}
 				payload["session"] = shown
+				if onHisPage(h, r) {
+					payload["terminal"] = map[string]any{"access": h.nodes.terminalAccess(shown.NodeID), "open": h.nodes.terminals.of(shown.NodeID, his)}
+				}
 				payload["tool_runs"] = h.windowTools(r.Context(), *latestSess, window)
 				payload["permission_actual"] = tierInEffect(r.Context(), h, *latestSess)
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID); uErr == nil {

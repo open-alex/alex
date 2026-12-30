@@ -28,10 +28,11 @@ type codexRights struct {
 	copied                 protocol.OwnCopy
 	tier                   domain.PermissionMode
 	only                   string // which tools there are is settled when it starts
+	desk                   bool   // the same
 }
 
 func rightsOf(req protocol.AdapterStartRequest) codexRights {
-	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode), only: req.OnlyTool}
+	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode), only: req.OnlyTool, desk: req.Desk}
 	if r.reads = r.tier == domain.PermPlan; r.granted {
 		if r.online = req.ChatNetwork; req.Copy != nil {
 			r.copied = *req.Copy
@@ -46,7 +47,7 @@ func (r codexRights) allow(req protocol.AdapterStartRequest) bool {
 	next := rightsOf(req)
 	more := domain.Narrower(next.tier, r.tier) != next.tier
 	r.tier = next.tier
-	return next.only == r.only && (next.reads || r == next && !more)
+	return next.only == r.only && next.desk == r.desk && (next.reads || r == next && !more)
 }
 
 func codexProfile(req protocol.AdapterStartRequest) string {

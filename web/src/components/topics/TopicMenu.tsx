@@ -11,6 +11,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
+import { SplitItems } from "@/components/shell/SplitItems";
 import { toast } from "@/components/shell/Toast";
 import { fileIn } from "@/components/shell/useFiling";
 import { useWorkStatus } from "@/lib/workStatus";
@@ -84,6 +85,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   return (
     <Menu key="acts" {...frame} title={thread?.title ?? topic?.title ?? ""}>
       {thread && own && <Item icon="edit" name={t`改名…`} disabled={busy} onPick={() => setStep("title")} />}
+      {thread && own?.archived !== undefined && <SplitItems id={thread.id} path={`/c/${thread.id}`} onPick={onClose} />}
       {own?.onPin && <Item icon="pin" name={own.pinned ? t`取消置顶` : t`置顶`} disabled={busy} onPick={() => {
         onClose();
         own.onPin!();
@@ -115,8 +117,8 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   );
 }
 
-/** 挑一个项目列在下面。左栏里拖过去也是同一件事。 */
-function Filing({ thread, now, ...frame }: Frame & { thread: { id: string; title: string }; now?: ThreadInfo["project"] }) {
+/** 挑一个项目列在下面。左栏里拖过去也是同一件事，对话顶上打开的也是它。 */
+export function Filing({ thread, now, ...frame }: Frame & { thread: { id: string; title: string }; now?: ThreadInfo["project"] }) {
   const qc = useQueryClient();
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const file = useMutation({ mutationFn: (to?: Project) => fileIn(qc, thread, to), onSuccess: frame.onClose });

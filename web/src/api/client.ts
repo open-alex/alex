@@ -539,6 +539,8 @@ export interface WorktreeDiffFile {
 
 export interface WorktreeDiffResponse {
   branch: string;
+  /** A local branch that retains the copy's commits after disposal. */
+  saved_branch?: string;
   base_ref: string;
   dirty_count: number;
   ahead_count: number;
@@ -1034,6 +1036,68 @@ export interface DeliveryCheck {
   binary_hash?: string;
 }
 
+/** Something a conversation has made. */
+export interface Product {
+  id: string;
+  thread_id: string;
+  mission_id?: string;
+  /** Of his, which it was made for. */
+  message_id?: string;
+  kind: "code" | "page" | "picture" | "media" | "file" | "change" | "finding" | (string & {});
+  title: string;
+  note?: string;
+  commit?: string;
+  url?: string;
+  path?: string;
+  node_id?: string;
+  repository?: string;
+  files?: { path: string; added?: number; removed?: number }[];
+  file_count?: number;
+  added?: number;
+  removed?: number;
+  /** The copy of the file that Alex keeps. */
+  asset_id?: string;
+  /** Of a picture, the same view before the change. */
+  before_asset_id?: string;
+  result_id?: string;
+  content_type?: string;
+  state: string;
+  /** Alex found the state out. Otherwise the executor said so. */
+  known: boolean;
+  version?: string;
+  reason?: string;
+  checked?: string;
+  unchecked?: string;
+  at: string;
+  changed_at: string;
+}
+
+/** One thing he wanted and can check off, with what was made for it. */
+export interface WorkResult {
+  id: string;
+  title: string;
+  summary?: string;
+  /** His own words that it began with. */
+  said?: string;
+  thread_id: string;
+  /** That he set up for it himself. */
+  mission_id?: string;
+  /** His word on it: done, or dropped. */
+  closed?: string;
+  project_id?: string;
+  at: string;
+  changed_at: string;
+  threads: { id: string; title: string }[];
+  products: Product[];
+  state: "owner" | "doing" | "failed" | "idle" | "done" | (string & {});
+  /** What it waits for, or what its conversation is at. */
+  detail?: string;
+  /** Other results of the same conversations. Only on its own page. */
+  beside?: { id: string; title: string }[];
+}
+
+export interface CommitFacts { files?: { path: string; added?: number; removed?: number }[]; count: number; added: number; removed: number; diff?: string }
+
 /** A question with a few ways to go on, asked by the model. What he picks is said in the conversation as a sentence of his. It approves nothing. */
 export interface OwnerChoice {
   id: string;
@@ -1295,27 +1359,57 @@ export interface TaskInfo {
   TranscriptRef: string;
 }
 
+/** 分支和原对话共有的那一段。 */
+export interface BranchView {
+  from: { id: string; title: string };
+  /** 从哪条回答分出来的。 */
+  message: string;
+  messages: MessageInfo[];
+  older_messages?: boolean;
+}
+
 export interface SendChatPayload {
+  /** 新对话从这条回答接着说。 */
+  fork?: string;
+  /** 分出来只为另外问一句，不接着做那边的事。 */
+  side?: boolean;
   from_chat_page?: boolean;
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
   mission_id?: string;
+  /** 新开的这条列在哪个项目下面。在哪个目录里做另外说。 */
+  filed_in?: string;
   tier?: string;
   node?: string;
   harness?: string;
   model?: string;
   effort?: string;
   cwd?: string;
+  /** 改了重发的是哪一句。它和后面的都不再算数。 */
+  replaces?: string;
   prompt: string;
   asset_ids?: string[];
   permission_mode?: PermissionMode;
   write_intent?: boolean;
   auto_route?: boolean;
   force_new_session?: boolean;
+  /** 总台先办这句，手上的先停一停。 */
+  urgent?: boolean;
   /** 打 @ 或 # 选中的会话、项目和设备。只说明指的是哪个，不换地方做。 */
   mentions?: { kind: "thread" | "project" | "device"; id: string; name: string }[];
   /** 这句话自己的编号。同一个编号再来，就是同一句话。 */
   external_msg_id?: string;
+}
+
+/** 总台主会话，和它收件箱里还没了结的。 */
+export interface FrontDesk {
+  on: boolean;
+  thread_id?: string;
+  /** 有能坐总台的设备连着。 */
+  ready: boolean;
+  items: { id: string; state: "unhandled" | "waiting" | "todo"; line: string; note?: string; thread_id?: string }[];
+  /** 派出去还在做的有几件。 */
+  at_work: number;
 }
 
 /** 说了但还没交出去的一句话。held 会自己发，unsent 等本人决定。 */
@@ -1330,6 +1424,7 @@ export interface WaitingWords {
   now?: boolean;
   /** 能拿出来另开一条对话。 */
   apart?: boolean;
+  auto?: boolean;
 }
 
 export interface SendChatResult {
@@ -1416,6 +1511,7 @@ export interface TimelineRow {
   words?: string;
   now?: boolean;
   apart?: boolean;
+  auto?: boolean;
   route?: RouteRecord & { why: string; movable: boolean };
   /** 他引用的那一句。 */
   quote?: { id: string; kind: "said" | "answer"; thread: TimelineRow["thread"]; text: string };
@@ -1629,12 +1725,23 @@ export interface RegisteredSession {
   project_by?: string;
   /** 本人什么时候归的 */
   filed_at?: string;
+  /** 说过的话导入了，note 是缺了什么、为什么没有 */
+  imported?: boolean;
+  note?: string;
+}
+/** 导入的一句话。有的工具不记时间。 */
+export interface ImportedLine {
+  n: number;
+  mine?: boolean;
+  at?: string;
+  text: string;
 }
 export interface DeviceSessionPage {
   sessions: RegisteredSession[];
   sources: { source: string; count: number; problem?: string }[];
   total: number;
   suggested: number;
+  imported: number;
   scanned?: string;
 }
 export const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
@@ -1696,6 +1803,8 @@ export const api = {
   nodeDetail: (id: string) =>
     reqJSON<NodeDetailResponse>(`/api/v1/nodes/${encodeURIComponent(id)}`),
   outsideSessions: () => reqJSON<DeviceSessionPage>("/api/v1/device-sessions", { headers: webHeaders, cache: "no-store" }),
+  sessionWords: (node: string, source: string, id: string, before: number) =>
+    reqJSON<{ lines: ImportedLine[]; problem?: string }>(`/api/v1/nodes/${[node, "sessions", source, id].map(encodeURIComponent).join("/")}?before=${before}`, { headers: webHeaders, cache: "no-store" }),
   projectSessions: (id: string) =>
     reqJSON<DeviceSessionPage>(`/api/v1/projects/${encodeURIComponent(id)}/sessions`, { headers: webHeaders, cache: "no-store" }),
   fileDeviceSessions: (id: string, sessions: { source: string; id: string; project_id: string }[]) =>
@@ -1764,7 +1873,10 @@ export const api = {
       thread: ThreadInfo;
       unread_reply?: string;
       topic?: Topic;
+      project?: ThreadInfo["project"];
       no_matter?: boolean;
+      /** 没归成项目时最像的几个，最像的在前。归了或说了不归，就没有。 */
+      project_guesses?: { id: string; name: string }[];
       messages: MessageInfo[] | null;
       /** By message ID. */
       stops?: Record<string, Stopping>;
@@ -1781,6 +1893,8 @@ export const api = {
       approvals: ApprovalInfo[] | null;
       /** All that was ever asked here, the first one first. */
       choices?: OwnerChoice[];
+      /** What it has made, the latest first. */
+      products?: Product[];
       /** What the executor says while the model does not answer and is asked again. */
       asking_again?: string;
       /** Why nothing can be said here, for a conversation with a group. */
@@ -1794,6 +1908,8 @@ export const api = {
       flows?: WorkFlow[];
       /** The conversation this one was opened from. */
       came_from?: { id: string; title: string };
+      /** What was said before it was branched off there. */
+      branch?: BranchView;
       stop_note?: string;
       /** Where the turn that has not ended is, as in ProgressItem. */
       where?: { state: string; text: string; last?: { at: string; kind?: string; text?: string } } | null;
@@ -1804,8 +1920,13 @@ export const api = {
       /** All it still has, the latest one first. */
       copies?: CopyInfo[] | null;
       session_usage?: SessionUsageSummary | null;
+      /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
+      terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
-  resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
+  /** 从一条回答分出新对话之前要看的：前面的内容，和它接着用什么做。 */
+  branch: (answer: string, signal?: AbortSignal) =>
+    reqJSON<{ branch: BranchView; session: SessionInfo; work_dir?: string; permission_mode: PermissionMode }>(`/api/v1/branches/${encodeURIComponent(answer)}`, { headers: webHeaders, cache: "no-store", signal }),
+  resendWords: (id: string, auto?: boolean) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend${auto ? "?mode=auto" : ""}`, { method: "POST", headers: webHeaders }),
   sayNow: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/now`, { method: "POST", headers: webHeaders }),
   sayApart: (id: string) => reqJSON<SendChatResult>(`/api/v1/followups/${encodeURIComponent(id)}/apart`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
@@ -1828,6 +1949,9 @@ export const api = {
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
   whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
   intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
+  desk: () => reqJSON<FrontDesk>("/api/v1/desk", { headers: webHeaders }),
+  switchDesk: (on: boolean) => reqJSON<FrontDesk>("/api/v1/desk", { method: "PUT", headers: webHeaders, body: JSON.stringify({ on }) }),
+  dismissDesk: (id: string) => reqJSON<{ status: string }>(`/api/v1/desk/events/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates" | "topic_mode"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),
@@ -1845,6 +1969,10 @@ export const api = {
   /** threadId 留空就是另开一条；withThem 是跟着一起挪走的后面几句。 */
   moveRoute: (id: string, threadId: string, withThem: string[]) =>
     reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId, with: withThem }) }),
+  /** 有 id 就只接回那一个，它没了是 410。stopping 是这一轮还没停好，过一会儿再问。 */
+  openTerminal: (threadId: string, body: { id?: string; shell: boolean; cols: number; rows: number }) =>
+    reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {
       method: "POST",
@@ -1916,6 +2044,12 @@ export const api = {
   publishing: () => reqJSON<{ items: PublishingItem[] }>("/api/v1/publishing", { headers: webHeaders, cache: "no-store" }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
+  results: () => reqJSON<{ results: WorkResult[] }>("/api/v1/results", { headers: webHeaders, cache: "no-store" }).then((r) => r.results),
+  result: (id: string) => reqJSON<WorkResult>(`/api/v1/results/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store" }),
+  changeResult: (id: string, change: { title?: string; closed?: "" | "done" | "dropped" }) =>
+    reqJSON<unknown>(`/api/v1/results/${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders, body: JSON.stringify(change), ...soon() }),
+  productDiff: (id: string, file: string) => reqJSON<CommitFacts>(`/api/v1/products/${encodeURIComponent(id)}/diff?file=${encodeURIComponent(file)}`, { headers: webHeaders }),
+  productFiles: (id: string) => reqJSON<CommitFacts>(`/api/v1/products/${encodeURIComponent(id)}/files`, { headers: webHeaders }),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {
       method:"POST",headers:webHeaders,body:JSON.stringify(body),

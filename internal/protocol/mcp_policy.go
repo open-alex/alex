@@ -88,7 +88,7 @@ func RegisteredMCPTools() []ToolPolicy {
 				"type":     "object",
 				"required": []string{"query"},
 				"properties": map[string]any{
-					"chat_id": map[string]any{"type": "string", "description": "Search up to 50 recent messages in this chat. External sessions are limited to their own chat."},
+					"chat_id": map[string]any{"type": "string", "description": "Search up to 50 recent messages in this chat. Most connections cannot search across chats and need it: searched=false means that nothing was searched, not that nothing was found. External sessions are limited to their own chat."},
 					"query":   map[string]any{"type": "string"},
 					"limit":   map[string]any{"type": "integer"},
 				},
@@ -112,7 +112,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			DefaultAction: ActionAllow,
 			Description: "The owner's conversations in the coding tools of his devices that did not go through Alex: Claude Code, Codex, Antigravity, Cursor, OpenCode. " +
 				"Use scan with device when he wants those of a device scanned or registered in Alex (扫描一下那台上的会话，注册到 alex). It can be repeated and registers nothing twice. Without scan it lists what is registered. " +
-				"To sort them into his projects, give suggest with device; he confirms on the page. Only source, id, title, times and the address of the repository are here. The words stay on the device, and they cannot be gone on with from Alex.",
+				"To sort them into his projects, give suggest with device; he confirms on the page. You get source, id, title, times and the address of the repository. What was said is imported after a scan and he reads it on the page of the conversation. They cannot be gone on with from Alex.",
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"device": map[string]any{"type": "string", "description": "Name of the device. Needed to scan."},
 				"scan":   map[string]any{"type": "boolean"},
@@ -373,7 +373,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			},
 		},
 	}
-	tools = append(append(tools, repositoryTools()...), meetTool(), choiceTool())
+	tools = append(append(tools, repositoryTools()...), meetTool(), choiceTool(), productTool())
 	for i := range tools {
 		// In its plan mode Claude refuses a tool that does not say this, before the
 		// Hub is asked. In such a turn the Hub lets a request of the owner's do no
@@ -389,7 +389,7 @@ func RegisteredMCPTools() []ToolPolicy {
 // DefaultToolPolicies maps tool name -> ToolPolicy.
 func DefaultToolPolicies() map[string]ToolPolicy {
 	out := make(map[string]ToolPolicy)
-	for _, t := range slices.Concat(RegisteredMCPTools(), HistoryTools(), formerTools()) {
+	for _, t := range slices.Concat(RegisteredMCPTools(), HistoryTools(), DeskTools(), formerTools()) {
 		out[t.Name] = t
 	}
 	return out

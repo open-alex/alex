@@ -374,7 +374,7 @@ func sessionWith(ctx context.Context, h *Hub, j *groupJob, a answerer, last doma
 			return last, err
 		}
 	}
-	return h.store.CreateSession(ctx, domain.Session{ThreadID: j.ask.ThreadID, NodeID: a.node.ID, Harness: a.by.Harness, Model: a.by.Model, Effort: canonicalEffort(a.by.Effort),
+	return h.store.CreateSession(ctx, domain.Session{ThreadID: j.ask.ThreadID, NodeID: a.node.ID, Harness: a.by.Harness, Model: a.by.Model, Effort: effortOn(a.node, a.by.Harness, a.by.Model, a.by.Effort),
 		HandoffFromSessionID: last.ID, PermissionMode: domain.PermPlan, Status: domain.SessionCompleted, PrefixHash: hash})
 }
 

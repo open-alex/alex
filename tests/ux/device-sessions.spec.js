@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { capture, expect, test } from "./fixture.js";
 
@@ -14,7 +14,7 @@ const put = async (path, rows) => {
 const codex = (home, id, text, cwd = "/work") => put(join(home, ".codex", "sessions", "2026", "12", "20", `rollout-${id}.jsonl`), [
   { type: "session_meta", timestamp: at, payload: { id, cwd, originator: "codex-tui", source: "cli" } },
   { type: "response_item", timestamp: at, payload: { type: "message", role: "user", id: "m" + id, content: [{ type: "input_text", text }] } },
-  { type: "response_item", timestamp: at, payload: { type: "message", role: "assistant", id: "r" + id, content: [{ type: "output_text", text: "只在原设备上的回答" }] } },
+  { type: "response_item", timestamp: at, payload: { type: "message", role: "assistant", id: "r" + id, content: [{ type: "output_text", text: "回答：" + text }] } },
 ]);
 const cursor = (home, id, text) => put(join(home, ".cursor", "projects", "work", "agent-transcripts", id, id + ".jsonl"),
   [{ role: "user", message: { content: [{ type: "text", text: `<user_query>\n${text}\n</user_query>` }] } }]);
@@ -48,8 +48,7 @@ for (const width of [390, 1440]) {
     await page.reload();
     await expect(card.getByRole("radio", { name: "全部 25" })).toBeVisible();
     await expect(card).toContainText("刚聊的一段");
-    // 正文没有离开设备。
-    expect((await readFile(join(hubHome, "alex.db"))).includes("只在原设备上的回答")).toBe(false);
+    await expect(card, "全都导入完，进度就收走").not.toContainText("正文已导入");
   });
 }
 
@@ -123,7 +122,11 @@ for (const width of [390, 1440]) {
     await row("看一下报警").click();
     await expect(page).toHaveURL(/\/nodes\/[^/]+\/sessions\/codex\/alarm$/);
     const one = page.getByRole("region", { name: "看一下报警" });
-    await expect(one).toContainText("不能在这里看，也不能接着聊");
+    const talk = page.locator('[data-outside-talk="alarm"]');
+    await expect(talk.locator("[data-user-message]")).toHaveText("看一下报警");
+    await expect(talk).toContainText("回答：看一下报警");
+    await expect(talk.locator("[data-read-only]")).toContainText("只能看");
+    await expect(talk.locator("textarea")).toHaveCount(0);
     await expect(one).toContainText("alarm");
     await expect(one).toContainText("example.org/me/shop");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -183,5 +186,34 @@ for (const width of [390, 1440]) {
     await file(["old-13"]);
     tree = await open();
     await expect(head(), "他自己收起来的不动").toHaveAttribute("aria-expanded", "false");
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(width + "px 导入的长会话从最后看起，往上翻接着取，原记录删了也还在", async ({ page, request, hubHome }) => {
+    const headers = { "X-Alex-Web": "1" };
+    const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes;
+    const path = join(hubHome, ".codex", "sessions", "2026", "12", "20", "rollout-long.jsonl");
+    const said = (role, i) => ({ type: "response_item", timestamp: new Date(Date.parse(at) + i * 60e3).toISOString(), payload: { type: "message", role, id: role + i, content: [{ type: "text", text: role === "user" ? `第 ${i} 问` : `**第 ${i} 答**\n\n| 项 | 值 |\n|---|---|\n| a | ${i} |` }] } });
+    await put(path, [{ type: "session_meta", timestamp: at, payload: { id: "long", cwd: "/work", originator: "codex-tui", source: "cli" } },
+      ...Array.from({ length: 150 }, (_, i) => [said("user", i + 1), said("assistant", i + 1)]).flat()]);
+    expect((await request.post(`/api/v1/nodes/${node.ID}/sessions`, { headers })).ok()).toBe(true);
+    await expect.poll(async () => (await (await request.get(`/api/v1/nodes/${node.ID}/sessions`, { headers })).json()).imported).toBe(1);
+    await rm(path);
+    expect((await request.post(`/api/v1/nodes/${node.ID}/sessions`, { headers })).ok()).toBe(true);
+
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/nodes/${node.ID}/sessions/codex/long`);
+    const talk = page.locator('[data-outside-talk="long"]');
+    await expect(talk.getByText("第 150 答"), "停在最后一句").toBeInViewport();
+    await expect(talk.locator("table").last()).toBeVisible();
+    await expect(talk.locator("[data-user-message]")).toHaveCount(100);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "transcript-" + width);
+    await talk.getByRole("region", { name: "对话记录" }).evaluate((el) => (el.scrollTop = 0));
+    await expect(talk.locator("[data-user-message]")).toHaveCount(150);
+    await talk.getByRole("region", { name: "对话记录" }).evaluate((el) => (el.scrollTop = 0));
+    await expect(page.getByRole("region", { name: "第 1 问" })).toBeInViewport();
+    await capture(page, "transcript-top-" + width);
   });
 }

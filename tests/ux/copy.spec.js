@@ -17,6 +17,7 @@ printf '%s\\n' "$note" >> "$HOME/told"
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 case "$*" in *"--tools "*Edit*) ;; *"--tools "*) echo '{"type":"result","subtype":"success","result":"我这里只能看，没法动手改"}'; exit 0 ;; esac
 case "$said" in *慢慢*) for i in $(seq 600); do [ -e "$HOME/go" ] && break; sleep 0.1; done ;; esac
+case "$said" in *切到发布分支*) git switch -q release/test || exit 1 ;; esac
 case "$said" in *版本号*) sed 's/0\\.3\\.0/0.4.0/' package.json > p.tmp && mv p.tmp package.json ;; esac
 case "$said" in *说明*) echo 用法 > 说明.md ;; esac
 case "$said" in *清掉列表*) rm -f list.js ;; esac
@@ -663,6 +664,58 @@ test("目录不是 Git 仓库还勾了「在副本里改」：不发出去，写
   await expect(page.getByText("做完了").first()).toBeVisible();
   expect((await told()).places).toEqual([plain]);
   expect(await readFile(join(plain, "package.json"), "utf8")).toBe(text("0.4.0"));
+});
+
+async function commitOnBranch(page, api, repo) {
+  repo.git("switch", "-qc", "release/test");
+  await repo.write("earlier.txt", "already on release\n");
+  repo.git("add", "earlier.txt");
+  repo.git("commit", "-qm", "earlier");
+  repo.git("switch", "-q", "main");
+  const { thread_id } = await api("chat/send", { prompt: "切到发布分支，改版本号并提交", harness: "cc", cwd: repo.path, write_intent: true });
+  await open(page, thread_id);
+  expect(repo.git("show", "release/test:package.json")).toBe(text("0.4.0").trim());
+  await expect(inCopy(page)).toContainText("改动已提交到分支 release/test");
+}
+
+test("副本切到发布分支后提交，只提示提交所在分支，丢掉副本保留提交", async ({ page, api, repo }) => {
+  const before = repo.git("status", "--porcelain");
+  await commitOnBranch(page, api, repo);
+  const notice = inCopy(page), panel = panelOf(page);
+  await expect(notice).not.toContainText(/个文件|还没放回/);
+  await expect(button(notice, "放回去")).toHaveCount(0);
+  await expect(button(notice, "丢掉副本")).toBeVisible();
+  await capture(page, "copy-on-branch");
+  await button(notice, "看改动").click();
+  await expect(panel).toContainText("release/test");
+  await expect(panel).not.toContainText("earlier.txt");
+  await expect(button(panel, "放回去")).toHaveCount(0);
+  await button(panel, "丢掉副本").click();
+  await expect(panel).toContainText("提交仍保留在分支 release/test 上");
+  await expect(panel.getByLabel("没放回去的改动也不要了")).toHaveCount(0);
+  await capture(page, "discard-branch-copy");
+  await button(panel, "确认丢掉").click();
+  await expect.poll(repo.copies).toBe(1);
+  await expect(notice).toHaveCount(0);
+  expect(repo.git("show", "release/test:package.json")).toBe(text("0.4.0").trim());
+  expect(repo.git("status", "--porcelain")).toBe(before);
+  expect(await repo.read("package.json")).toBe(text("0.3.0"));
+});
+
+test("副本切到发布分支后又改了文件，手机上只放回未提交的那一个", async ({ page, api, repo, told }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await commitOnBranch(page, api, repo);
+  await noScroll(page);
+  await writeFile(join((await told()).places[0], "loose.txt"), "loose\n");
+  await page.reload();
+  await expect(inCopy(page)).toContainText("1 个文件");
+  await button(inCopy(page), "放回去").click();
+  await expect(cameBack(page).last()).toContainText("放回去了 1 个文件");
+  await expect.poll(repo.copies).toBe(1);
+  expect(await repo.read("loose.txt")).toBe("loose\n");
+  expect(await repo.read("package.json")).toBe(text("0.3.0"));
+  expect(repo.git("status", "--porcelain")).toBe("M list.js\n?? loose.txt");
+  expect(repo.git("show", "release/test:package.json")).toBe(text("0.4.0").trim());
 });
 
 test("它在副本里提交了，你也改过同一处：别的照放，你的提交记录里不多一条", async ({ page, api, repo }) => {

@@ -314,6 +314,7 @@ func watchPublishing(ctx context.Context, h *Hub) {
 		return seen
 	}
 	was := look()
+	followReleases(ctx, h) // it may have moved on while Alex was not running
 	tick := time.NewTicker(publishingLook)
 	defer tick.Stop()
 	for {
@@ -327,6 +328,7 @@ func watchPublishing(ctx context.Context, h *Hub) {
 			return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 		})
 		if was = now; !same {
+			followReleases(ctx, h)
 			h.bus.Publish("publishing.updated", map[string]any{})
 		}
 	}

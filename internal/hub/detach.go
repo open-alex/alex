@@ -48,7 +48,12 @@ func terminalRoutes(h *Hub, mux *http.ServeMux) {
 		h.handleDetach(w, r, domain.SessionID(r.PathValue("id")))
 	})
 	mux.HandleFunc("POST /api/v1/sessions/{id}/handback", func(w http.ResponseWriter, r *http.Request) {
-		sess, err := handBack(context.WithoutCancel(r.Context()), h, domain.SessionID(r.PathValue("id")))
+		ctx, sid := context.WithoutCancel(r.Context()), domain.SessionID(r.PathValue("id"))
+		if err := endTakeoverTerminals(ctx, h, sid); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		sess, err := handBack(ctx, h, sid)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

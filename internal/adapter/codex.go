@@ -157,6 +157,8 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	shim := []string{c.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
 	if req.OnlyTool != "" {
 		shim = append(shim, "--only", req.OnlyTool)
+	} else if req.Desk {
+		shim = append(shim, "--desk")
 	}
 	var binary string
 	var args []string
@@ -288,7 +290,10 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	}); err != nil {
 		return err
 	}
+	return c.beginThread(cs, req)
+}
 
+func (c *CodexAdapter) beginThread(cs *codexSession, req protocol.AdapterStartRequest) error {
 	params := map[string]any{}
 	for _, arg := range TranslatePermission(domain.HarnessCodex, req.PermissionMode).NativeArgs {
 		key, value, _ := strings.Cut(arg, "=")
@@ -330,10 +335,18 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		params["model"] = req.Model
 	}
 	params["config"] = c.threadConfig(req)
+	method := "thread/start"
+	if req.Fork != nil {
+		method = "thread/fork"
+		params["threadId"], params["excludeTurns"] = req.Fork.Ref, true
+		if req.Fork.At != "" {
+			params["lastTurnId"] = req.Fork.At
+		}
+	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
-		"method":  "thread/start",
+		"method":  method,
 		"params":  params,
 	})
 }
@@ -499,7 +512,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 		method, _ := msg["method"].(string)
 
-		// Handle response to thread/start or thread/resume.
+		// Handle response to thread/start, thread/resume or thread/fork.
 		if method == "" {
 			rpcErr, refused := msg["error"].(map[string]any)
 			c.mu.Lock()
@@ -521,6 +534,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					cs.requested, terminal = 0, false
 				}
 				c.mu.Unlock()
+				if req.Fork != nil && !stopping && !opened {
+					c.emit(notForked(&req))
+					if writeErr = c.beginThread(cs, req); writeErr == nil {
+						continue
+					}
+				}
 				if !stopping {
 					fail(domain.ErrProtocol, fmt.Sprint(rpcErr["message"]))
 				}
@@ -775,7 +794,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				fail(domain.ErrProtocol, "Codex returned no assistant response")
 				continue
 			}
-			finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt},
+			finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt, Turn: turnID},
 				protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 		case "error":
 			detail, _ := params["error"].(map[string]any)
@@ -836,6 +855,24 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 }
 
 // Steer returns once Codex has said whether it takes the words in.
+// Leave ends the app-server that waits for the next words of a conversation: Codex lets
+// a single program write to a thread, and now that is the owner's own.
+func (c *CodexAdapter) Leave(ctx context.Context, sessionID domain.SessionID) error {
+	c.mu.Lock()
+	cs := c.sessions[sessionID]
+	c.mu.Unlock()
+	if cs == nil {
+		return nil
+	}
+	cs.run.stop()
+	select {
+	case <-cs.run.over:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, prompt string) error {
 	id, answer := c.seq.Add(1), make(chan error, 1)
 	c.mu.Lock()

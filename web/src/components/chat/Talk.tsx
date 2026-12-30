@@ -11,7 +11,9 @@ import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
+import { BeforeBranch } from "@/components/chat/Branch";
 import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
+import { EditSaid } from "@/components/chat/EditSaid";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
@@ -77,10 +79,14 @@ interface Props {
   onNew: () => void;
   /** 一句话放回输入框。 */
   onFill: (words: Pick<MessageInfo, "Content" | "Attachments">) => void;
+  /** 说过的一句改了重发，它和后面的都换掉。现在改不了的时候没有。 */
+  onAnew?: (old: MessageInfo, text: string, number: string) => Promise<void>;
   /** 停下的那一轮问的几句，都放回输入框。 */
   onPutBack: (stopped: MessageInfo) => void;
   onTake: (harness?: string) => void;
   onQuote: (it: Quoted) => void;
+  /** 从这条回答分出新对话，不能分的地方没有。 */
+  onBranch?: (answer: string) => void;
   onOpenDiff: (path?: string) => void;
   /** 分工那几行里要看流程图的那一件。 */
   onGraph?: (flow: string) => void;
@@ -94,7 +100,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onGraph, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onAnew, onPutBack, onTake, onQuote, onBranch, onOpenDiff, onGraph, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -213,7 +219,13 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   // 看着它做的那几轮。写完换成回答时先是摊开的样子，再收起来。
   const watched = useRef(new Set<string>()).current;
   const named = (harness: string, sender = ""): Executor => ({ harness, label: HARNESS_DISPLAY[harness]?.label || sender });
+  /** 一轮的最后一段。后面可能还跟着回执、通知，不算回答；正在做的那一轮还没有。 */
+  const endsTurn = (i: number) => {
+    const later = msgs.slice(i + 1).find((m) => m.SenderType !== "system");
+    return later ? later.SenderType === "user" : past || !atWork;
+  };
   let who = "", turn = "";
+  const [editing, setEditing] = useState("");
   const row = (m: MessageInfo, i: number, report?: ReturnType<typeof taskReport>) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
@@ -222,13 +234,17 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       turn = m.ID;
       const { clean } = extractDeltaBlock(m.Content), line = lineOf.get(m.ID), quote = line?.quote, route = detail.routes?.[m.ID];
       const from = line?.from ?? (m.SenderID === "feishu" ? { entry: "feishu" as const } : undefined);
+      // 目标和定时任务自己说的不是本人的话，只存了一半的改了会丢字。
+      const edits = onAnew && !m.Truncated && !route?.moved_to && ["web", "feishu", "cli"].includes(m.SenderID);
+      if (edits && editing === m.ID)
+        return <EditSaid said={m} busy={canStop} onSend={(text, number) => onAnew(m, text, number)} onClose={() => setEditing("")} />;
       return (
         <SaidBubble text={m.Content} files={m.Attachments} at={at} found={hit}
           quote={quote && { who: quote.kind === "said" ? t`你说的` : quote.thread.title, text: quote.text }} onQuote={quote && (() => quotedFrom(quote))}
           tools={clean && (
             <>
               <Tool icon="reply" label={t`引用这句`} onClick={() => onQuote({ id: m.ID, who: t`你说的`, text: clean.slice(0, 80), thread: { id, title: thread.Title } })} />
-              <Tool icon="edit" label={t`改了重发`} onClick={() => onFill(m)} />
+              {edits && <Tool icon="edit" label={t`改了重发`} onClick={() => setEditing(m.ID)} />}
               <Copy text={clean} label={t`复制这句话`} />
             </>
           )}>
@@ -252,7 +268,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       if (news || m.SenderID === "hub-receipt")
         // What Alex did because the owner asked for it in this turn, and what it came to say by itself.
         return (
-          <Reply at={at} copy={m.Content} over={<div className="companion-msg-overline hm-over"><Trig news={news} />{news && <time dateTime={m.CreatedAt} className="hm-sub">{at}</time>}</div>}>
+          <Reply at={at} copy={m.Content} over={<div className="companion-msg-overline hm-over"><Trig news={news} id={m.ID} />{news && <time dateTime={m.CreatedAt} className="hm-sub">{at}</time>}</div>}>
             <WrittenAt value={m.CreatedAt}><TurnOf value={news ? m.SessionID ?? "" : ""}>
               <div className="md hm-c"><MarkdownMessage evidence={!news} content={m.Content} tableSource={m.Truncated || m.Unfinished ? "incomplete" : undefined} /></div>
               {!news && <WaitReceipt id={m.ID} />}
@@ -294,6 +310,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? named(harness, m.SenderID || m.SenderType) : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
+        onBranch={onBranch && m.SessionID && !m.Unfinished && endsTurn(i) ? () => onBranch(m.ID) : undefined}
         onOpenDiff={onOpenDiff} /></WrittenAt>
     );
   };
@@ -315,7 +332,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           if (yes) place.reveal(yes);
         }
       } } : undefined}>
-      {detail.came_from && !branchOf(detail.flows, id) && (
+      {!older && detail.branch && <BeforeBranch of={detail.branch} />}
+      {detail.came_from && !detail.branch && !branchOf(detail.flows, id) && (
         <div className="companion-vrow"><Line icon="branch"><Link href={"/c/" + detail.came_from.id} data-came-from className="companion-msg-system-link">{t`从「${detail.came_from.title}」开出来的`}</Link></Line></div>
       )}
       {older && msgs[0] && (
@@ -337,7 +355,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         return (
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
-            <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt} />
+            <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt ?? (older ? undefined : detail.branch?.messages.at(-1)?.CreatedAt)} />
             {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} reading={place.reading} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
             <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && turn) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
@@ -376,7 +394,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       {waiting.map((w) => (
         <div key={w.id} data-line={w.id} className="companion-vrow">
           <SaidBubble text={w.text} files={w.attachments} pending={w.status === "unsent" ? "rejected" : "queued_offline"}>
-            <Kept id={w.id} at={w.status} note={w.note} now={w.now} apart={w.apart} onApart={(to) => navigate(`/c/${to}`)}
+            <Kept id={w.id} at={w.status} note={w.note} now={w.now} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
               onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />
           </SaidBubble>
         </div>

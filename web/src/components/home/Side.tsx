@@ -6,6 +6,7 @@ import { api, type OwnerChoice, type ProgressItem, type ProgressSnapshot } from 
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { AgentInbox, AgentInboxCard, type AgentInboxCardProps } from "@/components/affect/agent-inbox";
 import { CriteriaStatus, TaskPane, type TaskTopic, type TaskView } from "./TaskPane";
+import { DeleteMission } from "@/components/DeleteMission";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts } from "@/components/home/Need";
@@ -122,7 +123,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
       {idle.length > 0 && (
         <details className="ax-task-other" data-idle-card>
           <summary className="ax-task-label"><Icon name="chev" className="xs" />{t`待开始`}<span className="num">{idle.length}</span></summary>
-          {parked.map((item) => <ParkedRow key={runKey(item)} item={item} />)}
+          {parked.map((item) => <ParkedRow key={runKey(item)} item={item} canDelete={data.can_answer} />)}
           {idle.length > SHORT && <Link href="/progress?show=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
         </details>
       )}
@@ -296,13 +297,14 @@ function RunRow({ own }: { own: RowProps<ProgressItem> }) {
   );
 }
 
-function ParkedRow({ item }: { item: ProgressItem }) {
+function ParkedRow({ item, canDelete }: { item: ProgressItem; canDelete: boolean }) {
   return (
     <article data-progress-card className="hm-sr">
       <Link href={pathOf(item)} className="hm-sw-main" title={t`打开《${item.title}》`}>
         <span className="companion-orow-ic"><Icon name="hourglass" /></span>
         <span className="companion-orow-copy"><span className="companion-orow-title ell">{item.title}</span><span className="companion-orow-sub ell">{item.detail}</span></span>
       </Link>
+      {canDelete && item.mission_id && <DeleteMission icon="side" id={item.mission_id} title={item.title} />}
     </article>
   );
 }

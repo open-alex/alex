@@ -77,6 +77,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	shim := []string{c.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
 	if req.OnlyTool != "" {
 		shim = append(shim, "--only", req.OnlyTool)
+	} else if req.Desk {
+		shim = append(shim, "--desk")
 	}
 	hasShim := c.ShimBinPath != "" && req.MCPSocketPath != ""
 	if req.Outsider != nil {
@@ -113,6 +115,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	if req.ResumeRef != "" {
 		args = append(args, "--resume", req.ResumeRef)
+	} else if req.Fork != nil {
+		args = append(args, "--resume", req.Fork.Ref, "--fork-session")
+		if req.Fork.At != "" {
+			args = append(args, "--resume-session-at", req.Fork.At)
+		}
 	}
 	if req.Outsider == nil {
 		args = append(args, claudePermissionArgs(req)...)
@@ -236,7 +243,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var failed *protocol.AdapterEvent
 	var trouble claudeTrouble
 	resolvedModel := req.Model
-	var native string // Claude's own name for the conversation
+	var native string  // Claude's own name for the conversation
+	var turnEnd string // and for the last it said there
+	var heard bool     // the model, not just Claude Code itself
 	var unchecked bool
 	var used claudeUsage
 	report := func(ev protocol.AdapterEvent, ok bool) {
@@ -370,6 +379,10 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 		case "assistant":
 			if msg, ok := raw["message"].(map[string]any); ok {
+				if parent == "" && raw["error"] == nil && msg["model"] != "<synthetic>" {
+					turnEnd, _ = raw["uuid"].(string)
+					heard = true
+				}
 				if arr, ok := msg["content"].([]any); ok {
 					for _, item := range arr {
 						m, ok := item.(map[string]any)
@@ -505,10 +518,16 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 	answer := strings.Join(answers, "\n\n")
 	if answer != "" { // Claude may take a while to leave
-		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer, LastAnswer: len(answers[len(answers)-1])})
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer, Turn: turnEnd, LastAnswer: len(answers[len(answers)-1])})
 	}
 	err = cmd.Wait()
 	report(used.unfinished())
+	unopened := failed != nil && failed.ErrorClass == domain.ErrProtocol || failed == nil && err != nil && !gotResult
+	if req.Fork != nil && unopened && !heard && streamedText.Len() == 0 && !r.stopped() {
+		c.emit(notForked(&req))
+		c.execTurn(ctx, r, req, from)
+		return
+	}
 	if failed != nil && failed.ErrorClass == domain.ErrProtocol && unchecked && native != "" && NormalizePermissionMode(req.PermissionMode) == domain.PermAuto && claudeAsks(req) && c.ShimBinPath != "" && req.MCPSocketPath != "" && !r.stopped() {
 		// Nobody answers for the reviewer of its auto mode, so it gave up without
 		// doing any of that. The owner can say yes instead.
@@ -518,7 +537,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				req.ScopeRoots = append(req.ScopeRoots, filepath.Dir(att.LocalPath))
 			}
 		}
-		req.PermissionMode, req.ResumeRef, req.LedgerBlock, req.Attachments = domain.PermDefault, native, "", nil
+		req.PermissionMode, req.ResumeRef, req.Fork, req.LedgerBlock, req.Attachments = domain.PermDefault, native, nil, "", nil
 		req.UserPrompt = askingFromHere
 		spoken.cut = true
 		c.execTurn(ctx, r, req, claudeAgain{why: protocol.TierUnreviewed, spoken: spoken})
@@ -546,7 +565,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			c.emitError(req.SessionID, domain.ErrProtocol, "Claude stream ended without a complete response")
 			return
 		}
-		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer})
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer, Turn: turnEnd})
 	}
 	for id, name := range tasks.away { // Claude ends them together with itself
 		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})

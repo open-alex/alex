@@ -1121,7 +1121,7 @@ test.describe("三千件事项", () => {
     const rows = page.locator("[data-mission-row]");
     const pick = page.getByRole("combobox", { name: "筛选事项状态" });
     await page.goto("/missions");
-    await expect(page.locator("[data-mission-total]")).toHaveText("3000");
+    await expect(page.locator("[data-mission-total]")).toHaveText("2999"); // 归档的那件不算
     await pick.selectOption("待开始");
     await expect(rows).toHaveCount(3);
     await page.waitForTimeout(1500);
@@ -1136,7 +1136,7 @@ test.describe("三千件事项", () => {
     }).toPass();
     asked = [];
     await create(request, "新来的一件");
-    await expect(page.locator("[data-mission-total]")).toHaveText("3001");
+    await expect(page.locator("[data-mission-total]")).toHaveText("3000");
     await expect(rows.first()).toContainText("新来的一件");
     await page.waitForTimeout(2000);
     expect(await rows.count()).toBeGreaterThan(250);
@@ -1160,3 +1160,49 @@ test("手机底栏有事项，模型从更多里的设置进", async ({ page }) 
   await visit(page, "模型");
   await expect(page).toHaveURL("/models");
 });
+
+for (const width of [390, 1440])
+  test.describe(width + "px", () => {
+  test.use({ entry: width === 1440 ? "domain" : "local" });
+  test(width + "px 事项能删：首页和进度页点一下就没了，按错能撤，删掉的在归档里能恢复", async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const [slip, junk, open] = [await create(request, "按错的一件"), await create(request, "测试残留"), await create(request, "点开再删")];
+    const status = async (id) => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mission.Status;
+    const row = (name) => page.locator("[data-progress-card]").filter({ hasText: name });
+    const drop = (name) => row(name).getByRole("button", { name: "删除事项：" + name }).click();
+    if (width > 1000) {
+      await page.goto("/");
+      const idle = page.locator("[data-idle-card]");
+      await idle.locator("summary").click();
+      await capture(page, "side");
+      await drop("按错的一件");
+      await expect(row("按错的一件")).toHaveCount(0);
+      expect(await status(slip)).toBe("archived");
+      await page.locator(".toast").getByRole("button", { name: "撤销" }).click();
+      await expect(row("按错的一件")).toHaveCount(1);
+      expect(await status(slip)).toBe("active");
+    }
+    await page.goto("/progress?show=idle");
+    await capture(page, "idle");
+    await drop("测试残留");
+    await expect(page.locator(".toast")).toContainText("已删除「测试残留」");
+    await expect(row("测试残留")).toHaveCount(0);
+    await expect(row("点开再删")).toHaveCount(1);
+
+    await page.goto("/missions/" + open);
+    await capture(page, "detail");
+    await page.getByRole("button", { name: "删除事项", exact: true }).click();
+    await expect(page).toHaveURL(/\/missions$/);
+    const listed = page.locator("[data-mission-row]");
+    await expect(listed).toHaveCount(1);
+    await page.reload();
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText("按错的一件");
+    await page.getByRole("combobox", { name: "筛选事项状态" }).selectOption("已归档");
+    await expect(listed).toHaveCount(2);
+    await listed.filter({ hasText: "测试残留" }).click();
+    await page.getByRole("button", { name: "恢复事项" }).click();
+    await expect(page.getByRole("button", { name: "删除事项", exact: true })).toBeVisible();
+    expect(await status(junk)).toBe("active");
+  });
+  });

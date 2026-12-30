@@ -9,7 +9,7 @@ import { TopicName } from "@/components/topics/TopicName";
 import "./reading.css";
 
 /** Alex 的一条回复，写完的和正在写的是同一个样子，换过去不动。 */
-export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = "", children, below, foot }: {
+export function Reply({ at, over, activity, copy, onQuote, onBranch, tools, alone, of = "", children, below, foot }: {
   at?: string;
   /** 气泡上面那一行：哪件事、答的哪句。 */
   over?: ReactNode;
@@ -18,6 +18,8 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
   copy?: string;
   /** 给「引用」用，不能引用的没有。 */
   onQuote?: () => void;
+  /** 从这里分出一条新对话，只有本人的对话里一轮的最后一段能分。 */
+  onBranch?: () => void;
   /** 引用、复制后面还有的。 */
   tools?: ReactNode;
   /** 里面的字整个换了一份的记号，换的时候慢慢长高。 */
@@ -34,6 +36,7 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
       {at && <span className="companion-msg-hover-time">{at}</span>}
       {onQuote && <Tool icon="reply" label={t`引用这条回答`} onClick={onQuote} />}
       {copy !== undefined && <Copy text={copy} />}
+      {onBranch && <Tool icon="branch" label={t`分支到新对话`} onClick={onBranch} />}
       {tools}
     </div></div>
   ) : null;
@@ -60,7 +63,10 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
 }
 
 /** 不是答哪句话的：定时来说的，或者办好了的回执。 */
-export const Trig = ({ news }: { news: boolean }) => <span className="hm-trig"><Icon name={news ? "clock" : "check"} className="xs" />{news ? t`定时` : t`办好了`}</span>;
+export const Trig = ({ news, id }: { news: boolean; id: string }) => {
+  const left = id.startsWith("desk-left-"); // 总台说自己收件箱里剩下什么，不是定时
+  return <span className="hm-trig"><Icon name={left ? "list" : news ? "clock" : "check"} className="xs" />{left ? t`没处理` : news ? t`定时` : t`办好了`}</span>;
+};
 
 /** 几件事同时在做，回答会错开，写清是哪件、答的哪句。标题就是那句话的，只留一个。 */
 export function Asked({ row, onAsked }: { row: TimelineRow; onAsked: (id: string) => boolean }) {

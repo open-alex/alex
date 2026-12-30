@@ -12,7 +12,7 @@ import { named } from "@/components/nodes/DeviceSessions";
 
 const first = 8;
 
-/** 归进这个项目的、在别的编程工具里聊的会话。只有目录，点开是它自己的一页。 */
+/** 归进这个项目的、在别的编程工具里聊的会话。点开是它自己的一页。 */
 export function ProjectSessions({ project }: { project: string }) {
   const [all, setAll] = useState(false);
   const list = useQuery({ queryKey: ["projectSessions", project], queryFn: () => api.projectSessions(project) });
@@ -21,7 +21,7 @@ export function ProjectSessions({ project }: { project: string }) {
   if (!sessions.length && !list.error) return null;
   return (
     <Card as="section" aria-label={t`其他工具里的会话`}>
-      <CardHeader title={t`其他工具里的会话`} description={t`正文留在原设备，不能在这里接着聊。要改归类，点开来改。`} />
+      <CardHeader title={t`其他工具里的会话`} description={t`从设备上导入的，点开看内容、改归类，不能在这里接着聊。`} />
       <CardContent>
         <Issue error={list.error} />
         {sessions.slice(0, all ? undefined : first).map((s) => (

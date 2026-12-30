@@ -25,10 +25,14 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
   cwdNode?: string;
+  /** 从哪个项目里新开的，开出来就列在它下面。 */
+  filed?: { id: string; name: string };
   /** 在副本里改，看过再放回去。 */
   inCopy?: boolean;
   /** 首页：不让 Alex 判断这句归哪件事，直接新开一条。 */
   direct?: boolean;
+  /** 交给总台的这句先办，手上的先停一停。只有他自己点了才算。 */
+  urgent?: boolean;
   /** 首页：这句接着哪条对话说，他点了名的。 */
   into?: { id: string; title: string };
   /** 首页：引用了哪一句，who 是谁在哪件事里说的。 */

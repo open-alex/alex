@@ -39,8 +39,11 @@ type nodeConn struct {
 	workdirProbe    bool // protected by NodeHub.mu
 	turnRights      bool
 	outsiders       bool
+	forks           bool
 	boundedWork     bool
 	oneTool         bool
+	terminal        string // see protocol.TerminalsOpen
+	desk            bool
 	version         string
 	commit          string
 	updatePlatform  string
@@ -119,6 +122,7 @@ type NodeHub struct {
 	pendingRPC  map[string]rpcWaiter
 	looks       singleflight.Group
 	dirs        sync.Map // what a device last said of a directory: WorkdirLockKey -> protocol.WorkdirInfo
+	terminals   *terminals
 	transitions sync.Map // domain.NodeID -> *sync.Mutex, for registered devices
 }
 
@@ -167,6 +171,7 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		refused:    make(map[domain.NodeID]int),
 		strangers:  make(map[domain.NodeID]time.Time),
 		noticeFor:  10 * time.Minute,
+		terminals:  newTerminals(),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
 	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
@@ -273,8 +278,12 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.projectDirs = p.ProjectDirs
 	nc.makesDirs = p.MakesDirs
 	nc.outsiders = p.Outsiders
+	nc.forks = p.Forks
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
+	nc.terminal = p.Terminal
+	nh.terminals.registered(nodeID, p.Terminals)
+	nc.desk = p.Desk
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
@@ -314,6 +323,7 @@ func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
 	}
 	if cur, ok := nh.conns[nodeID]; ok && cur == nc {
 		delete(nh.conns, nodeID)
+		nh.terminals.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
 				close(w.ch)
@@ -339,6 +349,15 @@ func (nh *NodeHub) describe(n *domain.Node) {
 	if c := nh.conns[n.ID]; c != nil {
 		n.InHub, n.Restarts, n.Service = c.inHub, c.restarts, c.service
 	}
+}
+
+// forks tells whether a device can begin a session as a fork of another. An older
+// one would begin it with nothing, and not say so.
+func (nh *NodeHub) forks(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.forks
 }
 
 func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
@@ -372,6 +391,7 @@ func (nh *NodeHub) DisconnectNode(nodeID domain.NodeID) bool {
 		delete(nh.signing, nodeID)
 	} else {
 		delete(nh.conns, nodeID)
+		nh.terminals.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
 				close(w.ch)
@@ -548,6 +568,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		ev.NodeID = nodeID
 		nh.take(ctx, nc, ev)
 
+	case protocol.MethodTerminalFrame:
+		nh.terminals.written(nodeID, msg.Params)
+
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest
 		if err := json.Unmarshal(msg.Params, &req); err != nil {
@@ -617,6 +640,14 @@ func (nh *NodeHub) oneTool(id domain.NodeID) bool {
 	defer nh.mu.RUnlock()
 	c := nh.conns[id]
 	return c != nil && c.oneTool
+}
+
+// hasDesk tells whether a device can give a turn the tools of the front desk.
+func (nh *NodeHub) hasDesk(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.registered && c.desk
 }
 
 // noteFullAccess runs under NodeHub.mu. Older managed programs neither

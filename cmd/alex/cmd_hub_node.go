@@ -354,6 +354,8 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		return uninstallNode(ctx, cfg, args[1:])
 	case "status":
 		return nodeStatus(ctx, cfg, args[1:])
+	case "terminal": // started by the device program, never by hand
+		return keepTerminal(ctx, args[1:])
 	case "guard":
 		return guardNode(ctx, cfg, args[1:])
 	case "pair":
@@ -480,14 +482,18 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			return err
 		}
 		if err := tellTakenOver(ctx, cfg.Home, t.Device, ids[0]); err == nil {
-			fmt.Fprintln(os.Stderr, say.T("网页、飞书和定时任务不会再往这段对话里写。要回去说，先退出这里，再到网页上点「交还给 Alex」。"))
+			if os.Getenv(node.OnThePage) != "" {
+				fmt.Fprintln(os.Stderr, say.T("Alex 先不往这段对话里写。退出这个程序，就交还给 Alex。"))
+			} else {
+				fmt.Fprintln(os.Stderr, say.T("网页、飞书和定时任务不会再往这段对话里写。要回去说，先退出这里，再到网页上点「交还给 Alex」。"))
+			}
 		} else if err = say.Errorf("没能告诉 Hub 这段对话改在终端里进行，网页、飞书和定时任务可能还会往里写：%v", err); *now {
 			fmt.Fprintln(os.Stderr, err)
 		} else {
 			return say.Errorf("%w。等 Hub 能连上再运行这条命令。一定要现在接着用，就加上 --now", err)
 		}
 		fmt.Fprintln(os.Stderr, say.T("在 %s 里接着用 %s。终端里不受 Alex 的目录授权限制，做的事也不会出现在网页上。", t.Dir, name))
-		return syscall.Exec(program, append([]string{name}, t.Args...), os.Environ())
+		return syscall.Exec(program, append([]string{name}, resumeArgs(ctx, program, t)...), os.Environ())
 
 	case "up":
 		fs := flag.NewFlagSet("node up", flag.ContinueOnError)
@@ -625,8 +631,23 @@ func parseAnywhere(fs *flag.FlagSet, args []string) (rest []string, err error) {
 	}
 }
 
-// tellTakenOver has the Hub stop writing to a session that goes on in a terminal.
 // A device that runs on its own knows the address, the one inside the Hub does not.
+// resumeArgs keeps a Codex that has a server of its own in the background from opening the
+// conversation there: that would hold on to it after he has left, and Alex could not go on.
+func resumeArgs(ctx context.Context, program string, t node.Takeover) []string {
+	if t.Harness != domain.HarnessCodex {
+		return t.Args
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	help, _ := exec.CommandContext(ctx, program, "resume", "--help").Output() // #nosec G204 -- the executor itself
+	if !bytes.Contains(help, []byte("--no-daemon")) {
+		return t.Args
+	}
+	return append(slices.Clone(t.Args), "--no-daemon")
+}
+
+// tellTakenOver has the Hub stop writing to a session that goes on in a terminal.
 func tellTakenOver(ctx context.Context, home, nodeDir, sid string) error {
 	base := cmp.Or(readLine(nodeDir, "hub_url"), hubAt(home))
 	if base == "" {

@@ -314,3 +314,64 @@ func TestAFileOfACopyThatIsGoneIsWhereItWasPut(t *testing.T) {
 		}
 	}
 }
+
+// Where he opened the whole device, his page gets what an answer of that very session
+// shows him, wherever that is. All else out there stays, and so does what lies hidden.
+func TestHisPageGetsWhatAnAnswerShowsFromElsewhere(t *testing.T) {
+	t.Parallel()
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	work, other := t.TempDir(), t.TempDir()
+	at := func(name string) string { return filepath.Join(other, name) }
+	for _, path := range []string{at("图 1.png"), at("main.go"), at("run.log"), at("clip.mp4"), at("只提到.txt"), at("没提到.txt"), at(".ssh/id"), at(".test/shot.png"), at(".test/key.png"), filepath.Join(d.cfg.NodeDir, "token")} {
+		data := []byte("x")
+		if strings.HasSuffix(path, "shot.png") {
+			data = []byte("\x89PNG\r\n\x1a\n")
+		}
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, data, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text := "![图](" + strings.ReplaceAll(at("图 1.png"), "图 1", "%E5%9B%BE%201") + ")，[代码](" + at("main.go") + ":12)，`" + at("run.log") + "`，[录像](file://" + at("clip.mp4") + " \"看\")。\n" +
+		"顺带说到 " + at("只提到.txt") + " 这份。![截图](" + at(".test/shot.png") + ") [钥匙](" + at(".ssh/id") + ") [假图](" + at(".test/key.png") + ") [令牌](" + filepath.Join(d.cfg.NodeDir, "token") + ") [没了](" + at("没了.txt") + ")"
+	said, _ := json.Marshal(map[string]any{"text": text})
+	_, err := d.journal.AppendOutboundEvent(t.Context(), "ses_a", protocol.EventAssistantMessage, string(said))
+	if err := errors.Join(err, d.journal.recordDirs(t.Context(), "ses_a", []string{work}), d.journal.recordDirs(t.Context(), "ses_b", []string{work})); err != nil {
+		t.Fatal(err)
+	}
+	get := func(sid domain.SessionID, name string, onPage bool) string {
+		if _, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: sid, Path: name, OnPage: onPage}); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	shown := []string{at("图 1.png"), at("main.go") + ":12", at("run.log"), at("clip.mp4"), at(".test/shot.png")}
+	const stays = "不在允许取用的目录里"
+	if got := get("ses_a", shown[0], true); !strings.Contains(got, stays) {
+		t.Errorf("he has not opened the device: %q", got)
+	}
+	if err := d.openEverything(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range shown {
+		if got := get("ses_a", name, true); got != "" {
+			t.Errorf("%s: %s", name, got)
+		}
+		if got := get("ses_a", name, false); !strings.Contains(got, stays) {
+			t.Errorf("%s, not for his page: %q", name, got)
+		}
+		if got := get("ses_b", name, true); !strings.Contains(got, stays) {
+			t.Errorf("%s, in another session: %q", name, got)
+		}
+	}
+	for _, name := range []string{at("只提到.txt"), at("没提到.txt"), at(".ssh/id"), at(".test/key.png"), filepath.Join(d.cfg.NodeDir, "token"), at("main"), other} {
+		if got := get("ses_a", name, true); !strings.Contains(got, stays) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if got := get("ses_a", at("没了.txt"), true); !strings.Contains(got, "设备上没有这个文件") {
+		t.Error(got)
+	}
+	if res, err := d.turnFile(t.Context(), protocol.TurnFileParams{SessionID: "ses_a", Among: append(slices.Clone(shown), at("没提到.txt")), OnPage: true}); err != nil || !slices.Equal(res.There, shown) {
+		t.Errorf("%q %v", res.There, err)
+	}
+}

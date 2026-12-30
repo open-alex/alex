@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   api,
   type MessageInfo,
+  type Product,
   type SessionInfo,
   type TierInEffect,
   type ToolRunSummary,
@@ -13,100 +14,16 @@ import {
 } from "@/api/client";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { agreesTo, awaitsReturn, cleanFileBasename, humanizeToolRun, onlyCommits, statusLabelZh } from "./chatUtils";
+import { DiffTable, parseUnifiedDiff } from "./DiffLines";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { WrappableCodeBlock } from "./MarkdownMessage";
 import { formatBytes, MessageAttachments } from "./MediaAttachments";
+import { Products } from "@/components/Products";
 import { Steps } from "@/components/home/Steps";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Seg } from "@/components/look/Seg";
 import { nameInEffect } from "@/lib/permission";
-
-interface DiffLine {
-  kind: "hunk" | "add" | "del" | "ctx";
-  oldNo: string;
-  newNo: string;
-  sign: string;
-  text: string;
-}
-
-interface ParsedFileDiff {
-  path: string;
-  lines: DiffLine[];
-}
-
-function parseUnifiedDiff(raw: string): ParsedFileDiff[] {
-  if (!raw.trim()) return [];
-  const files: ParsedFileDiff[] = [];
-  let current: ParsedFileDiff | null = null;
-  let oldLn = 0;
-  let newLn = 0;
-
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith("diff --git ")) {
-      const match = line.match(/ b\/(.+)$/);
-      current = { path: match ? match[1] : line.slice(11), lines: [] };
-      files.push(current);
-      continue;
-    }
-    if (line.startsWith("+++ b/") && current) {
-      current.path = line.slice(6);
-      continue;
-    }
-    if (
-      line.startsWith("--- ") ||
-      line.startsWith("+++ ") ||
-      line.startsWith("index ") ||
-      line.startsWith("new file mode") ||
-      line.startsWith("deleted file mode")
-    ) {
-      continue;
-    }
-    if (line.startsWith("@@")) {
-      if (!current) {
-        current = { path: "diff", lines: [] };
-        files.push(current);
-      }
-      const m = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      if (m) {
-        oldLn = Number(m[1]);
-        newLn = Number(m[2]);
-      }
-      current.lines.push({ kind: "hunk", oldNo: "", newNo: "", sign: "", text: line });
-      continue;
-    }
-    if (!current) {
-      current = { path: "diff", lines: [] };
-      files.push(current);
-    }
-    if (line.startsWith("+")) {
-      current.lines.push({
-        kind: "add",
-        oldNo: "",
-        newNo: String(newLn++),
-        sign: "+",
-        text: line.slice(1),
-      });
-    } else if (line.startsWith("-")) {
-      current.lines.push({
-        kind: "del",
-        oldNo: String(oldLn++),
-        newNo: "",
-        sign: "-",
-        text: line.slice(1),
-      });
-    } else if (line.startsWith(" ")) {
-      current.lines.push({
-        kind: "ctx",
-        oldNo: String(oldLn++),
-        newNo: String(newLn++),
-        sign: " ",
-        text: line.slice(1),
-      });
-    }
-  }
-  return files;
-}
 
 export type PaneTab = "diff" | "sources" | "outputs";
 
@@ -125,6 +42,7 @@ interface Props {
   busy?: boolean;
   toolRuns?: ToolRunSummary[];
   messages?: MessageInfo[];
+  products?: Product[];
   initialTab?: PaneTab;
   initialFilePath?: string;
   initialConfirm?: "merge" | "clean" | null;
@@ -143,6 +61,7 @@ export function WorktreeDrawer({
   busy = false,
   toolRuns = [],
   messages = [],
+  products = [],
   initialTab = "diff",
   initialFilePath,
   initialConfirm = null,
@@ -314,7 +233,9 @@ export function WorktreeDrawer({
   const pending = awaitsReturn(diff);
   const commits = onlyCommits(diff);
   const theirs = diff?.repo_root || session?.CWD || "";
-  const branchLabel = inCopy ? t`副本` : diff?.branch || t`更改`;
+  const saved = inCopy && diff.saved_branch;
+  const branchLabel = saved || (inCopy ? t`副本` : diff?.branch || t`更改`);
+  const committed = saved && !pending && !diff.losses?.length;
   const against = !shown ? "" : scope === "turn" ? t`和这一轮之前比` : inCopy ? (pending && !commits ? t`还没放回 ${theirs}` : t`没有要放回去的改动`) : shown.whole ? t`和这条对话动手之前比` : t`和这次动手之前比`;
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
@@ -360,11 +281,12 @@ export function WorktreeDrawer({
         busy={cleanMut.isPending}
         onAct={() => cleanMut.mutate()}
         onCancel={cancel}
-        choice={{ label: t`没放回去的改动也不要了`, on: forceClean, set: setForceClean }}
+        choice={committed ? undefined : { label: t`没放回去的改动也不要了`, on: forceClean, set: setForceClean }}
       >
-        <div><Trans>
+        {saved && <div>{t`提交仍保留在分支 ${saved} 上。`}</div>}
+        {committed ? <div><Trans>只删掉副本 <code>{diff.worktree_path}</code>，你的目录不动。</Trans></div> : <div><Trans>
           会删掉 <code>{diff?.worktree_path}</code>，你的目录不动。里面还有没放回去的改动时不会删，除非勾上下面这一项。
-        </Trans></div>
+        </Trans></div>}
         {!!diff?.losses?.length && <Names label={t`这些只在副本里，会一起丢掉：`} names={diff.losses} />}
         {goesWithIt}
       </Confirm>
@@ -412,7 +334,7 @@ export function WorktreeDrawer({
   const lines = <span className="diffn"><span className="p">+{totalAdded}</span><span className="m">-{totalRemoved}</span></span>;
   /** 还没有改动可列的时候，说一句为什么。 */
   const none = !session ? t`暂无关联会话。` : !bound ? t`这个对话没有绑定目录。` : shownQ.isLoading ? <><Spin /> {t`正在加载改动…`}</>
-    : shownQ.isError ? <><b>{t`现在看不到改动`}</b><br />{shownQ.error.message}</> : files.length === 0 && !activeDiff ? t`没有改动文件。` : undefined;
+    : shownQ.isError ? <><b>{t`现在看不到改动`}</b><br />{shownQ.error.message}</> : files.length === 0 && !activeDiff ? (scope === "all" && committed ? t`改动已提交到分支 ${saved}` : t`没有改动文件。`) : undefined;
   const list = (
     <div className="hm-flist">
       {files.map((f, i) => <FileRow key={f.path} file={f} on={i === selectedFileIdx} onPick={() => setSelectedFileIdx(i)} />)}
@@ -439,7 +361,7 @@ export function WorktreeDrawer({
         {none ? <p className="hm-note hm-pad">{none}</p> : (
           <div className="hm-diff-body">
             {list}
-            <div className="hm-diff-text">{activeDiff ? <Text of={activeDiff} /> : <p className="hm-note">{t`这个文件改了什么没有列出来。`}</p>}</div>
+            <div className="hm-diff-text">{activeDiff ? <DiffTable of={activeDiff} /> : <p className="hm-note">{t`这个文件改了什么没有列出来。`}</p>}</div>
           </div>
         )}
       </div>
@@ -449,7 +371,7 @@ export function WorktreeDrawer({
   return (
     <aside role="region" aria-label={t`更改、来源与输出内容`} data-worktree-drawer className="hm-diff hm-drawer">
       <div className="hm-diff-top">
-        <Seg tabs label={t`更改、来源与输出内容`} value={tab} options={[["diff", t`更改`, files.length], ["sources", t`来源`, sourceRuns.length], ["outputs", t`输出内容`, allAttachments.length]]} onPick={(v) => {
+        <Seg tabs label={t`更改、来源与输出内容`} value={tab} options={[["diff", t`更改`, files.length], ["sources", t`来源`, sourceRuns.length], ["outputs", t`输出内容`, products.length + allAttachments.length]]} onPick={(v) => {
           setTab(v);
           setConfirmAction(null);
         }} />
@@ -466,7 +388,7 @@ export function WorktreeDrawer({
               <>
                 <p className="hm-diff-at"><span className="hm-sub ell" title={against}>{branchLabel} {against}</span>{lines}</p>
                 {list}
-                {activeDiff && <Text of={activeDiff} />}
+                {activeDiff && <DiffTable of={activeDiff} />}
               </>
             )}
           </>
@@ -519,8 +441,9 @@ export function WorktreeDrawer({
           </>
         ) : (
           <>
+            {products.length > 0 && <section className="hm-sect"><h3>{t`做出了什么`}</h3><Products list={products} /></section>}
             <section className="hm-sect">
-              <h3>{t`本会话产物汇总`}</h3>
+              <h3>{products.length > 0 ? t`改动和命令` : t`本会话产物汇总`}</h3>
               <p className="hm-sub">
                 {[
                   t`${files.length} 个改动文件`,
@@ -532,7 +455,7 @@ export function WorktreeDrawer({
             </section>
             {allAttachments.length > 0
               ? <section className="hm-sect"><h3>{t`对话附件与媒体`}</h3><MessageAttachments attachments={allAttachments} align="start" /></section>
-              : files.length === 0 && commandSummary.total === 0 && <p className="hm-note">{t`暂无生成的补丁或附件输出。`}</p>}
+              : files.length === 0 && commandSummary.total === 0 && products.length === 0 && <p className="hm-note">{t`暂无生成的补丁或附件输出。`}</p>}
           </>
         )}
       </div>
@@ -557,28 +480,6 @@ function FileRow({ file: f, on, onPick }: { file: { path: string; added: number;
       <span className="ell">{cleanFileBasename(f.path)}</span>
       <span className="diffn"><span className="p">+{f.added}</span><span className="m">-{f.removed}</span></span>
     </button>
-  );
-}
-
-function Text({ of }: { of: ParsedFileDiff }) {
-  return (
-    <section className="hm-diff-file" aria-label={of.path}>
-      <h3 className="ell" title={of.path}>{of.path}</h3>
-      <div className="alex-diff-scroll">
-        <table className="alex-diff-table">
-          <tbody>
-            {of.lines.map((ln, i) => ln.kind === "hunk" ? <tr key={i} className="alex-diff-line is-hunk"><td colSpan={4}>{ln.text}</td></tr> : (
-              <tr key={i} className={"alex-diff-line " + (ln.kind === "add" ? "is-add" : ln.kind === "del" ? "is-del" : "")}>
-                <td className="alex-diff-ln">{ln.oldNo}</td>
-                <td className="alex-diff-ln">{ln.newNo}</td>
-                <td className="alex-diff-sign">{ln.sign}</td>
-                <td className="alex-diff-code">{ln.text}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }
 

@@ -77,12 +77,15 @@ func createThread(ctx context.Context, db topicWriter, th domain.Thread, from Or
 		return th, err
 	}
 	_, err = db.ExecContext(ctx,
-		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from, topic_id, topic_by)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from, forked_at, topic_id, topic_by)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(th.ID), string(th.ChatID), string(th.AgentID), string(th.PersonaID), string(th.MissionID),
 		string(th.TargetNodeID), string(th.WorkdirID), th.Title, th.Status, string(th.SlotState), th.QueueRank,
-		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From, topic, by,
+		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From, from.At, topic, by,
 	)
+	if err == nil && from.At != "" { // he had filed the one, so it goes for the other
+		_, err = db.ExecContext(ctx, `UPDATE threads SET (project_id,project_by)=(SELECT project_id,project_by FROM threads WHERE id=?) WHERE id=?`, from.From, th.ID)
+	}
 	return th, err
 }
 
@@ -793,7 +796,7 @@ func messageWindow(ctx context.Context, db instructionReader, threadID domain.Th
 		limit = 100
 	}
 	rows, err := db.QueryContext(ctx,
-		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND NOT (sender_type='user' AND sender_id='handoff')),
+		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND replaced_by='' AND NOT (sender_type='user' AND sender_id='handoff')),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
  SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,unfinished,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)

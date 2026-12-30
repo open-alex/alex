@@ -196,6 +196,13 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if h.ownerWorkspace(r) {
+			if err := h.store.SetUpResult(r.Context(), m, req.ThreadID, h.now()); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			h.bus.Publish("results.updated", map[string]any{})
+		}
 		h.bus.Publish("mission.updated", map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo})
 		writeJSON(w, http.StatusOK, map[string]any{"mission": m, "revision": rev})
 	})
@@ -203,6 +210,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/progress/seen", h.markSeen)
 	timelineHandlers(h, mux)
 	topicHandlers(h, mux)
+	resultRoutes(h, mux)
 
 	mux.HandleFunc("/api/v1/missions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/missions/")

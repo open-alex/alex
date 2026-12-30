@@ -190,10 +190,10 @@ func TestWhatHeWasShownStaysOnTheDevice(t *testing.T) {
 		t.Errorf("%v %v", isDir(drew), isDir(talked))
 	}
 	again := &Daemon{cfg: d.cfg, journal: d.journal}
-	if path, err := again.fileForOwner(t.Context(), "ses_drew", chart); err != nil || filepath.Base(path) != "图.png" {
+	if path, err := again.fileForOwner(t.Context(), protocol.TurnFileParams{SessionID: "ses_drew"}, chart); err != nil || filepath.Base(path) != "图.png" {
 		t.Errorf("%q %v", path, err)
 	}
-	if _, err := again.fileForOwner(t.Context(), "ses_talked", chart); err == nil {
+	if _, err := again.fileForOwner(t.Context(), protocol.TurnFileParams{SessionID: "ses_talked"}, chart); err == nil {
 		t.Error("another conversation can name it")
 	}
 }

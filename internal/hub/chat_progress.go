@@ -119,6 +119,7 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		TranscriptRef string `json:"transcript_ref"`
 		GoesOn        bool   `json:"goes_on"`
 		Unfinished    bool   `json:"unfinished"`
+		Turn          string `json:"turn"`
 	}
 	_ = json.Unmarshal(ev.Payload, &p)
 	if p.GoesOn {
@@ -176,6 +177,9 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 		if err := h.store.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM messages WHERE id=? AND thread_id=? AND session_id=?)", replyID, th.ID, sess.ID).Scan(&present); err != nil || !present {
 			return writeErr
 		}
+	}
+	if err := noteForkPoint(ctx, h, cmp.Or(replyID, msg.ID), p.Turn); err != nil {
+		return err
 	}
 	if meta.ID == "" && meta.Command != "" {
 		if err := h.store.LinkChatReply(ctx, meta.Command, sess.ID, msg.ID, len(last)); err != nil {

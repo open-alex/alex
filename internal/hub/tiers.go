@@ -316,7 +316,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	for pass := range passes {
 		for idx, cand := range candidates {
 			wantHarness := cand.Harness
-			if pass == 0 && (wantHarness != stay.Harness || cand.Model != stay.Model || canonicalEffort(cand.Effort) != stay.Effort) {
+			if pass == 0 && (wantHarness != stay.Harness || cand.Model != stay.Model) {
 				continue
 			}
 			eligible := make([]domain.Node, 0, len(nodes))
@@ -334,7 +334,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				refused := pass < 3 && slices.Contains(refusedModels(ctx, h, n.ID, wantHarness), cand.Model)
 				switch {
 				case refused,
-					pass == 0 && (n.ID != stay.NodeID || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
+					pass == 0 && (n.ID != stay.NodeID || effortOn(n, wantHarness, cand.Model, cand.Effort) != stay.Effort || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
 					pass == 1 && unlisted(n, wantHarness),
 					(pass == 1 || pass == 2) && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness):
 					continue
