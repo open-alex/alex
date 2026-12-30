@@ -164,7 +164,7 @@ func (s spareRepo) ready(ctx context.Context, h *Hub) (list []domain.NodeID) {
 	return list
 }
 
-func (h *Hub) spareCall(ctx context.Context, n domain.NodeID, q protocol.SpareRepoRequest, timeout time.Duration) (res protocol.SpareRepoResult, err error) {
+func spareCall(ctx context.Context, h *Hub, n domain.NodeID, q protocol.SpareRepoRequest, timeout time.Duration) (res protocol.SpareRepoResult, err error) {
 	raw, err := h.nodes.callRPC(ctx, n, protocol.MethodSpareRepo, q, timeout)
 	if err == nil {
 		err = json.Unmarshal(raw, &res)
@@ -173,16 +173,16 @@ func (h *Hub) spareCall(ctx context.Context, n domain.NodeID, q protocol.SpareRe
 }
 
 // carry takes a pack from one device to another.
-func (h *Hub) carry(ctx context.Context, from, to domain.NodeID, token string, size int64) error {
+func carry(ctx context.Context, h *Hub, from, to domain.NodeID, token string, size int64) error {
 	for at := int64(0); at < size; {
-		piece, err := h.spareCall(ctx, from, protocol.SpareRepoRequest{Step: protocol.SpareRead, Token: token, Offset: at}, time.Minute)
+		piece, err := spareCall(ctx, h, from, protocol.SpareRepoRequest{Step: protocol.SpareRead, Token: token, Offset: at}, time.Minute)
 		if err != nil {
 			return err
 		}
 		if len(piece.Data) == 0 {
 			return errors.New("the pack ended early")
 		}
-		if _, err = h.spareCall(ctx, to, protocol.SpareRepoRequest{Step: protocol.SpareWrite, Token: token, Offset: at, Data: piece.Data}, time.Minute); err != nil {
+		if _, err = spareCall(ctx, h, to, protocol.SpareRepoRequest{Step: protocol.SpareWrite, Token: token, Offset: at, Data: piece.Data}, time.Minute); err != nil {
 			return err
 		}
 		at += int64(len(piece.Data))
@@ -198,19 +198,19 @@ func (s spareRepo) update(ctx context.Context, h *Hub, n domain.NodeID) (spareSt
 	var got protocol.SpareRepoResult
 	err := error(say.Errorf("这个仓库没有远端"))
 	if s.Remote != "" {
-		got, err = h.spareCall(ctx, n, q, 10*time.Minute)
+		got, err = spareCall(ctx, h, n, q, 10*time.Minute)
 	}
 	if err != nil && !errors.Is(err, errOldDevice) && !errors.Is(err, errNodeOffline) && h.nodes.IsOnline(s.Home) {
-		tip, e := h.spareCall(ctx, s.Home, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: s.Dir, Branch: s.Branch, Tip: true, Have: was.Head}, time.Minute)
+		tip, e := spareCall(ctx, h, s.Home, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: s.Dir, Branch: s.Branch, Tip: true, Have: was.Head}, time.Minute)
 		switch {
 		case e != nil:
 			err = errors.Join(err, e)
 		case tip.Commits == 0:
 			got, err = protocol.SpareRepoResult{Head: tip.Head, Branch: tip.Branch}, nil
 		default:
-			if err = h.carry(ctx, s.Home, n, tip.Token, tip.Size); err == nil {
+			if err = carry(ctx, h, s.Home, n, tip.Token, tip.Size); err == nil {
 				q.Token, q.Ref, q.Branch = tip.Token, tip.Ref, tip.Branch
-				got, err = h.spareCall(ctx, n, q, 10*time.Minute)
+				got, err = spareCall(ctx, h, n, q, 10*time.Minute)
 			}
 		}
 	}
@@ -230,13 +230,13 @@ func (s spareRepo) open(ctx context.Context, h *Hub, n domain.NodeID, tid domain
 	st := s.state(ctx, h, n)
 	// It is at most some minutes old. Newer is better, but nobody waits long for it.
 	if s.Remote != "" {
-		if got, err := h.spareCall(ctx, n, protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: st.Branch}, 8*time.Second); err == nil {
+		if got, err := spareCall(ctx, h, n, protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: st.Branch}, 8*time.Second); err == nil {
 			st.Head, st.Branch = got.Head, got.Branch
 		}
 	}
 	id := domain.NewID("w")
 	key := strings.ToLower(id[len(id)-10:])
-	got, err := h.spareCall(ctx, n, protocol.SpareRepoRequest{Step: protocol.SpareOpen, ID: s.ID, Name: s.Name, Branch: st.Branch, Key: key}, 45*time.Second)
+	got, err := spareCall(ctx, h, n, protocol.SpareRepoRequest{Step: protocol.SpareOpen, ID: s.ID, Name: s.Name, Branch: st.Branch, Key: key}, 45*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -307,11 +307,11 @@ func (w *spareWork) bringHome(ctx context.Context, h *Hub) (commits, dirty int, 
 		return 0, 0, err
 	}
 	w.At = h.now()
-	pack, err := h.spareCall(ctx, w.Node, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: w.Dir, Have: w.Sent}, time.Minute)
+	pack, err := spareCall(ctx, h, w.Node, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: w.Dir, Have: w.Sent}, time.Minute)
 	if err == nil && pack.Commits > 0 {
-		if err = h.carry(ctx, w.Node, w.Home, pack.Token, pack.Size); err == nil {
+		if err = carry(ctx, h, w.Node, w.Home, pack.Token, pack.Size); err == nil {
 			var took protocol.SpareRepoResult
-			took, err = h.spareCall(ctx, w.Home, protocol.SpareRepoRequest{Step: protocol.SpareTake, Dir: w.HomeDir, Token: pack.Token, Ref: pack.Ref, Have: pack.Head, Branch: w.Branch}, 10*time.Minute)
+			took, err = spareCall(ctx, h, w.Home, protocol.SpareRepoRequest{Step: protocol.SpareTake, Dir: w.HomeDir, Token: pack.Token, Ref: pack.Ref, Have: pack.Head, Branch: w.Branch}, 10*time.Minute)
 			if err == nil {
 				w.Sent, w.SentAs = pack.Head, took.Branch
 			}
@@ -427,7 +427,7 @@ func tend(ctx context.Context, h *Hub, w spareWork) {
 	if sess, err := h.store.GetLatestSessionByThread(ctx, w.Thread); err == nil && !atRest(h, sess) {
 		return
 	}
-	got, err := h.spareCall(ctx, w.Node, protocol.SpareRepoRequest{Step: protocol.SpareClose, Dir: w.Dir, Have: w.Sent}, time.Minute)
+	got, err := spareCall(ctx, h, w.Node, protocol.SpareRepoRequest{Step: protocol.SpareClose, Dir: w.Dir, Have: w.Sent}, time.Minute)
 	if err != nil {
 		log.Printf("spare directory %s on %s: %v", w.Dir, w.Node, err)
 	}
