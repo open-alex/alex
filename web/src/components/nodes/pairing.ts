@@ -110,6 +110,20 @@ export function bootstrapInstallCommand(input: InstallStep): string {
   ].join("\n");
 }
 
+/** 配过对的设备换一次新版：脚本下载校验后接着把它装成后台服务，原来的配对保留。 */
+export function updateCommand(input: { bootstrapToken: string; hubUrl: string; nodeId: string }): string {
+  return [
+    "(",
+    `  export ALEX_BOOTSTRAP_TOKEN=${shellQuote(input.bootstrapToken)}`,
+    `  export ALEX_HUB_URL=${shellQuote(input.hubUrl)}`,
+    `  export ALEX_UPDATE_NODE=${shellQuote(input.nodeId)}`,
+    ...(isPlainHttpUrl(input.hubUrl) ? [] : ["  export ALEX_NODE_ALLOW_UPDATE=1"]),
+    '  curl -fsSL -H "Authorization: Bearer $ALEX_BOOTSTRAP_TOKEN" \\',
+    '    "$ALEX_HUB_URL/api/v1/nodes/pair/install.sh" | sh',
+    ")",
+  ].join("\n");
+}
+
 export function bootstrapAuditCommand(input: InstallStep): string {
   const cleanHub = input.hubUrl.replace(/\/+$/, "");
   return [

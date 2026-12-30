@@ -1349,6 +1349,10 @@ msgstr "Find all configured connections at once. Services with the same name and
 msgid "一行一个"
 msgstr "One per line"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "一行更新"
+msgstr "One-line update"
+
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
 msgstr "Connect by scanning a code"
@@ -5224,6 +5228,14 @@ msgstr "What you say here belongs to this matter"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "在那台设备上停止原来的 Alex 节点，在下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
 msgstr "Stop the Alex node on that device and run the following command in the download folder. It verifies the file and only replaces ~/.local/bin/alex. Check the path first if you use a custom location."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备的终端运行这一行：换成总台这一版，装成后台服务。原来的配对保留，30 分钟内有效。"
+msgstr "Run this in a terminal on that device. It switches to the Hub's version and installs it as a background service. The pairing is kept. Valid for 30 minutes."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备的终端运行这一行：换成总台这一版，装成后台服务并开启远程升级。原来的配对保留，30 分钟内有效。"
+msgstr "Run this in a terminal on that device. It switches to the Hub's version, installs it as a background service and turns on remote upgrades. The pairing is kept. Valid for 30 minutes."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在那台设备的终端里运行："
@@ -13902,8 +13914,12 @@ msgid "这台设备"
 msgstr "This device"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。"
+msgstr "Alex on this device is too old for remote upgrades, so there is no “Update and restart” button here."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。"
-msgstr "Alex on this device is too old for remote upgrades, so there is no “Upgrade and restart” here. Upgrade it by hand once, then run alex node install --allow-update there. After that you can upgrade it from here with one click."
+msgstr "Alex on this device is too old for remote upgrades, so there is no “Update and restart” here. Upgrade it by hand once, then run alex node install --allow-update there. After that you can upgrade it from here with one click."
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "这台设备上的 Alex 太旧，不认重启指令。要先升级它，升级本身也会重启。"
@@ -13955,7 +13971,11 @@ msgstr "Remote updates are off, or version order is unclear. Update manually on 
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
-msgstr "Remote upgrades are off on this device, so there is no “Upgrade and restart” here. Run alex node install --allow-update there to upgrade it from here with one click later. If you set up a service of your own, add --allow-update to its node up arguments and restart it."
+msgstr "Remote upgrades are off on this device, so there is no “Update and restart” here. Run alex node install --allow-update there to upgrade it from here with one click later. If you set up a service of your own, add --allow-update to its node up arguments and restart it."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
+msgstr "Remote upgrades are off on this device, so there is no “Update and restart” button here. If you set up the service yourself, add --allow-update to its node up arguments and restart it."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"

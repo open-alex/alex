@@ -1,15 +1,18 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -26,7 +29,7 @@ func TestDeviceUpgradeRequiresOwnerPage(t *testing.T) {
 		func(r *http.Request) { r.Header.Set("Origin", "https://someone.invalid") },
 		func(r *http.Request) { r.RemoteAddr = "192.0.2.12:4920" },
 	} {
-		for _, action := range []string{"plan", "download", "install", "cancel"} {
+		for _, action := range []string{"plan", "download", "install", "cancel", "command"} {
 			if got := webCall(t, h, "POST", path, upgradeRequest{Action: action}, edit); got.Code != http.StatusForbidden {
 				t.Fatalf("untrusted %s caller %d %s", action, got.Code, got.Body)
 			}
@@ -37,6 +40,37 @@ func TestDeviceUpgradeRequiresOwnerPage(t *testing.T) {
 	}
 	if got := webCall(t, h, "POST", path, map[string]string{"action": "install", "path": "/tmp/test"}, viaLocal); got.Code != 400 {
 		t.Fatalf("accepted client path %d", got.Code)
+	}
+}
+
+// The token for the one line fetches the program and nothing else.
+func TestDeviceUpgradeCommandTokenOnlyFetches(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	ctx := context.Background()
+	n, err := h.store.GetNode(ctx, mac.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := httptest.NewRecorder()
+	h.writeUpdateToken(ctx, got, n, upgradePlan{State: "manual"})
+	var said map[string]string
+	if err := json.Unmarshal(got.Body.Bytes(), &said); err != nil || got.Code != http.StatusCreated {
+		t.Fatalf("%d %s", got.Code, got.Body)
+	}
+	if err := h.store.VerifyBootstrapToken(ctx, store.HashToken(said["bootstrap_token"]), h.now()); err != nil {
+		t.Fatalf("it does not fetch: %v", err)
+	}
+	if err := h.store.VerifyBootstrapToken(ctx, store.HashToken(said["bootstrap_token"]), h.now().Add(updateTokenTTL+time.Second)); err == nil {
+		t.Fatal("it does not expire")
+	}
+	if strings.Contains(got.Body.String(), "alex_pair_") {
+		t.Fatalf("a token that pairs was told: %s", got.Body)
+	}
+	current := httptest.NewRecorder()
+	h.writeUpdateToken(ctx, current, n, upgradePlan{State: "current"})
+	if current.Code != http.StatusConflict {
+		t.Fatalf("a device that is up to date got one: %d", current.Code)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -232,6 +233,10 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
+	if req.Action == "command" {
+		h.writeUpdateToken(ctx, w, n, plan)
+		return
+	}
 	if req.Action != "install" && req.Action != "download" {
 		http.Error(w, "invalid update action", http.StatusBadRequest)
 		return
@@ -291,6 +296,41 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Error(w, "release no longer available", http.StatusConflict)
+}
+
+const updateTokenTTL = 30 * time.Minute
+
+// writeUpdateToken gives the owner a token for the one line that he runs on a device which
+// cannot be upgraded from here. It fetches the program and nothing else: the pairing token
+// that goes on record with it is never told to anyone.
+func (h *Hub) writeUpdateToken(ctx context.Context, w http.ResponseWriter, n domain.Node, plan upgradePlan) {
+	switch plan.State {
+	case "current", "newer", "local", "installing":
+		writeJSON(w, http.StatusConflict, plan)
+		return
+	}
+	fetch, err := randomPrefixedToken("alex_boot_")
+	if err != nil {
+		http.Error(w, "no token", http.StatusInternalServerError)
+		return
+	}
+	untold, err := randomPrefixedToken("alex_pair_")
+	if err != nil {
+		http.Error(w, "no token", http.StatusInternalServerError)
+		return
+	}
+	now := h.now()
+	expires := now.Add(updateTokenTTL)
+	if err := h.store.CreatePairingToken(ctx, domain.PairingTokenRecord{
+		TokenHash: store.HashToken(untold), BootstrapTokenHash: store.HashToken(fetch),
+		NodeName: n.Name, NodeIDHint: string(n.ID), ExpiresAt: expires, CreatedAt: now,
+	}); err != nil {
+		http.Error(w, "no token", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{
+		"bootstrap_token": fetch, "public_hub_url": h.getPublicHubURL(), "expires_at": expires.UTC().Format(time.RFC3339),
+	})
 }
 
 var (

@@ -70,6 +70,10 @@ for (const width of [390,1440]) {
         await expect(dialog.getByText(/make build-releases/)).toBeVisible();
         return;
       }
+      const line=dialog.locator("[data-one-line]");
+      await expect(line,"升不了的设备给一行命令").toContainText("ALEX_UPDATE_NODE='"+device.node.ID+"'");
+      await expect(line).toContainText("/api/v1/nodes/pair/install.sh");
+      await dialog.getByText("手动更新", { exact: true }).click();
       const [download]=await Promise.all([page.waitForEvent("download"),dialog.getByRole("button",{name:/下载/}).first().click()]);
       expect(download.suggestedFilename()).toBe("alex-"+os+"-"+arch);
       const bytes=await readFile(await download.path());

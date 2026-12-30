@@ -1349,6 +1349,10 @@ msgstr "一次查找已配置的连接。同名且配置相同的服务合并显
 msgid "一行一个"
 msgstr "一行一个"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "一行更新"
+msgstr "一行更新"
+
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
 msgstr "一键扫码接入"
@@ -5224,6 +5228,14 @@ msgstr "在这里说的都归这件"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "在那台设备上停止原来的 Alex 节点，在下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
 msgstr "在那台设备上停止原来的 Alex 节点，在下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备的终端运行这一行：换成总台这一版，装成后台服务。原来的配对保留，30 分钟内有效。"
+msgstr "在那台设备的终端运行这一行：换成总台这一版，装成后台服务。原来的配对保留，30 分钟内有效。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备的终端运行这一行：换成总台这一版，装成后台服务并开启远程升级。原来的配对保留，30 分钟内有效。"
+msgstr "在那台设备的终端运行这一行：换成总台这一版，装成后台服务并开启远程升级。原来的配对保留，30 分钟内有效。"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在那台设备的终端里运行："
@@ -13902,6 +13914,10 @@ msgid "这台设备"
 msgstr "这台设备"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。"
+msgstr "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。"
 msgstr "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。"
 
@@ -13956,6 +13972,10 @@ msgstr "这台设备没有启用远程升级，或无法确认版本先后。请
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
 msgstr "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
+msgstr "这台设备没有开远程升级，所以这里没有「确认升级并重启」。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
