@@ -259,6 +259,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var heard bool     // the model, not just Claude Code itself
 	var unchecked bool
 	var used claudeUsage
+	var boundary *domain.Compaction
 	report := func(ev protocol.AdapterEvent, ok bool) {
 		if ev.SessionID, ev.Model = req.SessionID, resolvedModel; ok {
 			c.emit(ev)
@@ -281,6 +282,15 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 		typ, _ := raw["type"].(string)
 		parent, _ := raw["parent_tool_use_id"].(string) // set for what a helper of Claude's does
+		// Claude puts its synthetic continuation immediately after the boundary.
+		// Keep the two in one replayable event, even if no summary follows.
+		if boundary != nil {
+			if req.Outsider == nil && parent == "" {
+				boundary.Summary = claudeContinuation(raw, native)
+			}
+			c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted", Compaction: boundary})
+			boundary = nil
+		}
 		trouble.hear(raw)
 		used.hear(raw)
 		if !vetted && slices.Contains([]string{"stream_event", "assistant", "user", "result"}, typ) {
@@ -352,7 +362,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				c.emit(retrying(req.SessionID, int64FromAny(raw["attempt"]), httpStatus(raw, "error_status")))
 			case "compact_boundary": // only once it went well; "status" also tells that it begins, and that it failed
 				if parent == "" {
-					c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted"})
+					meta, _ := raw["compact_metadata"].(map[string]any)
+					boundary = &domain.Compaction{PreTokens: compactCount(meta["pre_tokens"]), PostTokens: compactCount(meta["post_tokens"])}
 				}
 			case "init":
 				if req.Outsider != nil {
@@ -536,6 +547,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		}
 	}
 
+	if boundary != nil {
+		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted", Compaction: boundary})
+	}
 	readErr := sc.Err()
 	if readErr != nil {
 		r.stop()
@@ -604,6 +618,29 @@ func (c *ClaudeAdapter) emitError(sid domain.SessionID, cls domain.ErrorClass, m
 		ErrorClass:   cls,
 		ErrorMessage: msg,
 	})
+}
+
+func claudeContinuation(raw map[string]any, native string) string {
+	if raw["type"] != "user" || raw["isSynthetic"] != true || raw["session_id"] != nil && raw["session_id"] != native {
+		return ""
+	}
+	msg, _ := raw["message"].(map[string]any)
+	blocks, _ := msg["content"].([]any)
+	var lines []string
+	for _, block := range blocks {
+		part, _ := block.(map[string]any)
+		if text, _ := part["text"].(string); part["type"] == "text" && text != "" {
+			lines = append(lines, text)
+		}
+	}
+	return protocol.Scrub(strings.Join(lines, "\n"))
+}
+
+func compactCount(v any) *int64 {
+	if n, ok := v.(float64); ok && n >= 0 && n == float64(int64(n)) {
+		return new(int64(n))
+	}
+	return nil
 }
 
 func int64FromAny(v any) int64 {

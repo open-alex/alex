@@ -13,7 +13,7 @@ echo '{"type":"system","subtype":"status","status":"compacting","compact_output_
 sleep 1
 echo '{"type":"system","subtype":"status","status":null,"compact_result":"success"}'
 echo '{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":124423,"post_tokens":1916,"duration_ms":12550}}'
-echo '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"This session is being continued from a previous conversation."}]},"parent_tool_use_id":null,"isSynthetic":true}'
+echo '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"已核对 notes.md，值班手册还差交接步骤。"}]},"parent_tool_use_id":null,"isSynthetic":true}'
 sleep 4
 echo '{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"都读完了"}]},"parent_tool_use_id":null}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"都读完了"}'
@@ -54,19 +54,48 @@ for (const width of [1440, 390]) {
     await say("把值班手册写完");
 
     // It says so while the turn goes on.
-    await expect(line).toHaveText("前面的内容已压缩");
+    const expand = line.getByRole("button", { name: "前面的内容已压缩" });
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expect(line.locator("time")).toHaveText(/\d{2}:\d{2}/);
     await expect(line).toBeInViewport({ ratio: 1 });
     await expect(answer("都读完了")).toHaveCount(0);
     await capture(page, "at-work");
     await inOrder();
 
+    const thread = new URL(page.url()).pathname.split("/").pop();
+    const id = await line.getAttribute("data-summed-up");
+    const at = await line.locator("time").getAttribute("datetime");
+    const title = "值班手册与交接安排";
+    expect((await request.patch("/api/v1/threads/" + thread, { data: { title } })).ok()).toBeTruthy();
     await page.reload();
     await expect(line).toHaveCount(1);
     await site.restart();
     await page.reload();
     await inOrder();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await capture(page, "later");
+    const details = async (name) => {
+      await expect(line).toHaveCount(1);
+      await expect(line).toContainText(title);
+      await expect(line.locator("time")).toHaveAttribute("datetime", at);
+      await expect(line).not.toContainText("notes.md");
+      await expand.click();
+      await expect(line).toContainText("压缩前 124,423 token");
+      await expect(line).toContainText("压缩后 1,916 token");
+      await expect(line).toContainText("已核对 notes.md，值班手册还差交接步骤。");
+      await expect(line).not.toContainText("%");
+      await expect(line).toBeInViewport({ ratio: 1 });
+      expect(await line.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      await capture(page, name);
+      await expand.click();
+      await expect(line).not.toContainText("notes.md");
+    };
+    await details("later");
+    await page.goto("/");
+    await expect(page.locator('[data-timeline] [data-kind="compacted"]')).toHaveCount(1);
+    await details("home");
+    await line.getByRole("link", { name: title }).click();
+    await expect(page).toHaveURL(new RegExp("/c/" + thread + "\\?reply=" + id));
+    await expect(line).toBeInViewport();
 
     await say("标题改短一点");
     await expect(answer("标题改好了")).toBeVisible();

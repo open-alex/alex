@@ -17,6 +17,9 @@ const shownAt = "coalesce(received_at,created_at)"
 const shownKey = "rtrim(" + shownAt + ",'Z')"
 
 func (s *Store) migrateTimeline(ctx context.Context) error {
+	if err := s.ensureColumn(ctx, "messages", "compaction", "ALTER TABLE messages ADD COLUMN compaction TEXT"); err != nil {
+		return err
+	}
 	if err := s.ensureColumn(ctx, "messages", "received_at", "ALTER TABLE messages ADD COLUMN received_at TEXT"); err != nil {
 		return err
 	}
@@ -53,7 +56,7 @@ type Spot struct {
 // shownKinds are the senders whose messages the timeline may show. What an
 // executor was told, and what it did in between, are not among them.
 const shownKinds = `(m.sender_type='user' AND m.sender_id<>'handoff' OR m.sender_type='assistant'
- OR m.sender_type='system' AND (m.sender_id IN ('hub-receipt','hub-news','` + ResultSender + `','hub-interrupted') OR m.content LIKE '[error%'))`
+ OR m.sender_type='system' AND (m.sender_id IN ('hub-receipt','hub-news','` + CompactedSender + `','` + ResultSender + `','hub-interrupted') OR m.content LIKE '[error%'))`
 
 // SpotsBefore goes back from one message to the ones that came before it, the latest
 // first, in all conversations or only in some. Zero stands for the end. Those of other
@@ -309,7 +312,7 @@ func (s *Store) Words(ctx context.Context, ids []domain.MessageID, most int) (ma
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,session_id,sender_type,CASE ?2 WHEN 0 THEN content ELSE substr(content,1,?2) END,coalesce(attachments_json,'[]'),recalled,truncated,unfinished,transcript_ref,created_at
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,session_id,sender_type,CASE ?2 WHEN 0 THEN content ELSE substr(content,1,?2) END,coalesce(attachments_json,'[]'),recalled,truncated,unfinished,transcript_ref,created_at,compaction IS NOT NULL,CASE WHEN ?2=0 THEN compaction END
  FROM messages WHERE id IN (SELECT value FROM json_each(?1))`, string(list), most)
 	if err != nil {
 		return nil, err
@@ -319,8 +322,14 @@ func (s *Store) Words(ctx context.Context, ids []domain.MessageID, most int) (ma
 	for rows.Next() {
 		var m domain.Message
 		var files, at string
-		if err = rows.Scan(&m.ID, &m.ThreadID, &m.SessionID, &m.SenderType, &m.Content, &files, &m.Recalled, &m.Truncated, &m.Unfinished, &m.TranscriptRef, &at); err != nil {
+		var detail []byte
+		if err = rows.Scan(&m.ID, &m.ThreadID, &m.SessionID, &m.SenderType, &m.Content, &files, &m.Recalled, &m.Truncated, &m.Unfinished, &m.TranscriptRef, &at, &m.HasCompaction, &detail); err != nil {
 			return nil, err
+		}
+		if detail != nil {
+			if err := json.Unmarshal(detail, &m.Compaction); err != nil {
+				return nil, err
+			}
 		}
 		_ = json.Unmarshal([]byte(files), &m.Attachments)
 		if m.CreatedAt = parseTime(at); m.SenderType == "user" {

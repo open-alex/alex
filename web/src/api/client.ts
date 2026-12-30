@@ -927,6 +927,7 @@ export interface Stopping {
 }
 
 export interface MessageInfo {
+  HasCompaction?: boolean;
   ID: string;
   ThreadID: string;
   SessionID: string;
@@ -1473,6 +1474,7 @@ export interface SendChatResult {
 /** 一行的全文和过程，点开才取。 */
 export type DraftCuts = Record<string, { part: string; letters: number }>;
 export interface TimelineWhole {
+  compaction?: { pre_tokens?: number; post_tokens?: number; summary?: string };
   cuts?: DraftCuts;
   id: string;
   text: string;
@@ -1509,7 +1511,8 @@ export interface TimelineRow {
   also?: { id: string; thread: TimelineRow["thread"]; route: RouteRecord & { movable: boolean } };
   topic_advice?: { id: string; title: string; change?: string };
   id: string;
-  kind: "said" | "answer" | "failed" | "receipt" | "result" | "news";
+  kind: "said" | "answer" | "failed" | "receipt" | "result" | "news" | "compacted";
+  has_compaction?: boolean;
   at: string;
   text: string;
   /** text 不是全部，点开再取。 */

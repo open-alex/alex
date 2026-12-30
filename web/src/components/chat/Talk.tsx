@@ -26,6 +26,7 @@ import { useAtWork } from "@/components/chat/useAtWork";
 import type { useChatStream } from "@/components/chat/useChatStream";
 import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
+import { Compacted } from "@/components/home/Compacted";
 import { Clock } from "@/components/home/Clock";
 import { Failed } from "@/components/home/Failed";
 import { Line } from "@/components/home/Line";
@@ -305,7 +306,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       // still say “merging”. Keep it when directly addressed or recalled.
       if (m.SenderID === "hub-control" && m.ExternalMsgID && joined.has(m.ExternalMsgID) && m.ID !== reply) return null;
       if (m === lastBreak) return brokenOff(m);
-      if (m.SenderID === "hub-compacted") return <Line icon="collapseAll" data-summed-up=""><span>{m.Content}</span></Line>; // by the executor, to go on with less
+      if (m.SenderID === "hub-compacted") return <Compacted id={m.ID} title={thread.Title} at={m.CreatedAt} text={m.Content} details={m.HasCompaction} />;
       if (tellsOfBreak(m)) return <Line icon="stop" data-historical-interrupt=""><span>{t`上一轮没做完就断了`}</span></Line>;
       const news = m.SenderID === "hub-news";
       if (news || m.SenderID === "hub-receipt")

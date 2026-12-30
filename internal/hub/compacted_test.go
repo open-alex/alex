@@ -63,6 +63,48 @@ func TestSummingUpLeavesOneLine(t *testing.T) {
 	}
 }
 
+// The line remains visible on the main desk even if the owner spoke elsewhere.
+// Each disclosure belongs to its own event, never to the latest session usage.
+func TestCompactionOnTimeline(t *testing.T) {
+	k := newTalk(t)
+	k.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	cmd := k.send("整理交接清单", map[string]any{"harness": "cc"}, viaDomain)
+	k.starts(cmd)
+	k.compacts(cmd, 7) // an older device has no details
+	raw, _ := json.Marshal(ending(cmd, map[string]any{"compaction": map[string]any{
+		"pre_tokens": 0, "summary": "保留交接时间。 password=example1234",
+	}}))
+	for range 2 {
+		k.h.handleNodeEvent(t.Context(), protocol.NodeEventParams{Seq: 8, SessionID: cmd.SessionID, EventType: protocol.EventContextCompacted, Payload: raw})
+	}
+	k.answers(cmd, "前面的内容已压缩") // answer text is never a notice
+	rows := timelineOf(t, k.h, "").Rows
+	if len(rows) != 4 || rows[0].State != "done" || rows[1].Kind != "compacted" || rows[1].HasCompaction || !rows[2].HasCompaction || rows[3].Kind != "answer" {
+		t.Fatalf("wrong pairing: %s", reads(rows))
+	}
+	if err := switchDesk(t.Context(), k.h, true); err != nil {
+		t.Fatal(err)
+	}
+	row := rows[2]
+	if err := k.h.store.MarkFromChatPage(t.Context(), domain.MessageID(rows[0].ID)); err != nil {
+		t.Fatal(err)
+	}
+	desk := timelineOf(t, k.h, "").Rows
+	if len(desk) != 2 || desk[1].ID != row.ID || desk[1].Thread.ID != cmd.ThreadID || desk[1].Thread.Title == "" || !desk[1].At.Equal(row.At) {
+		t.Fatalf("wrong desk: %s", reads(desk))
+	}
+	for _, path := range []string{"/api/v1/timeline", "/api/v1/threads/" + string(cmd.ThreadID)} {
+		k.wantOut(string(k.call("GET", path, nil)), "保留交接时间", "example1234")
+	}
+	d := wholeOf(t, k.h, row.ID).Compaction
+	if d == nil || d.PreTokens == nil || *d.PreTokens != 0 || d.PostTokens != nil || !strings.Contains(d.Summary, "保留交接时间") || strings.Contains(d.Summary, "example1234") {
+		t.Fatalf("wrong disclosure: %+v", d)
+	}
+	if wholeOf(t, k.h, rows[1].ID).Compaction != nil {
+		t.Fatal("older line acquired details")
+	}
+}
+
 // A summary may have lost what the owner asked for. The next sentence brings along
 // all of it, in his words and once, and so does everything told only when it changes.
 func TestAfterSummingUpItHearsAgainWhatTheOwnerWants(t *testing.T) {

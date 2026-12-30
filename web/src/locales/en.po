@@ -4519,6 +4519,16 @@ msgstr "History"
 msgid "历史读取不完整"
 msgstr "Incomplete history"
 
+#. placeholder {0}: record.pre_tokens.toLocaleString(locale)
+#: src/components/home/Compacted.tsx
+msgid "压缩前 {0} token"
+msgstr "Before compaction · {0} tokens"
+
+#. placeholder {0}: record.post_tokens.toLocaleString(locale)
+#: src/components/home/Compacted.tsx
+msgid "压缩后 {0} token"
+msgstr "After compaction · {0} tokens"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "The one-time pairing token and the bootstrap download token were both revoked on the Hub, so you don’t need to keep the terminal command."
@@ -8219,6 +8229,10 @@ msgstr "Open the Lark console"
 msgid "打开《{0}》"
 msgstr "Open {0}"
 
+#: src/components/home/Compacted.tsx
+msgid "打开《{name}》"
+msgstr "Open {name}"
+
 #: src/components/home/TaskCard.tsx
 msgid "打开《{title}》"
 msgstr "Open {title}"
@@ -8396,6 +8410,10 @@ msgstr "Executor limited"
 #: src/components/chat/Composer.tsx
 msgid "执行器和设备"
 msgstr "Executor and device"
+
+#: src/components/home/Compacted.tsx
+msgid "执行器带回的摘要"
+msgstr "Summary carried over by the executor"
 
 #: src/components/home/Steps.tsx
 msgid "执行器未提供更多详情"
@@ -10426,6 +10444,7 @@ msgstr "Untitled mission"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/Compacted.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx
