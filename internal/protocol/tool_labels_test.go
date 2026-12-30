@@ -2,8 +2,11 @@ package protocol
 
 import (
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestHumanizeToolRegisteredInternalTools(t *testing.T) {
@@ -38,6 +41,34 @@ func TestOwnerRequestIsAlwaysShownToClaude(t *testing.T) {
 	raw, err := json.Marshal(ownerRequestTool())
 	if err != nil || !strings.Contains(string(raw), `"_meta":{"anthropic/alwaysLoad":true}`) {
 		t.Fatal(string(raw), err)
+	}
+}
+
+// Claude Code truncates always-loaded MCP descriptions after 4096 characters.
+func TestAlwaysLoadedToolDescriptionsFitClaude(t *testing.T) {
+	tools := slices.Concat(RegisteredMCPTools(), DeskTools(), HistoryTools(), AskOwnerTools(), formerTools())
+	for _, tool := range tools {
+		if tool.Meta["anthropic/alwaysLoad"] != true {
+			continue
+		}
+		n := utf8.RuneCountInString(tool.Description)
+		t.Logf("%s: %d runes", tool.Name, n)
+		if n > 4096 {
+			t.Errorf("%s: shorten Description from %d runes to at most 4096 so Claude Code sees the whole tool", tool.Name, n)
+		}
+	}
+}
+
+// Shortening the text must leave every action discoverable by name.
+func TestOwnerRequestDescribesEveryAction(t *testing.T) {
+	tool := ownerRequestTool()
+	props := tool.InputSchema["properties"].(map[string]any)
+	actions := props["action"].(map[string]any)["enum"].([]string)
+	words := regexp.MustCompile(`[a-z_]+`).FindAllString(tool.Description, -1)
+	for _, action := range actions {
+		if !slices.Contains(words, action) {
+			t.Errorf("%s: describe the %q action in Description", tool.Name, action)
+		}
 	}
 }
 

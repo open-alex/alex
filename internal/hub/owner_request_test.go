@@ -379,11 +379,13 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			cmd := tc.begin(t, h, cmds)
+			writeBoard(t, h, "site", "", map[string]any{"commit": "abc1234", "state": "queued"})
 			before := hubTrace(t, h)
-			// A wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
+			// A time wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
 			requests := slices.DeleteFunc(everyRequest(h, t), func(args map[string]any) bool {
 				return tc.name == "条件满足后自己接着做" && args["until"] == "time"
 			})
+			requests = append(requests, releaseArgs("abc1234"), map[string]any{"action": "wait", "until": "commit", "branch": "main", "commit": "abc1234", "then": "核对 abc1234"})
 			for _, args := range requests {
 				out, refused := calls(t, h, cmd, "alex_owner_request", args)
 				if refused == "" {

@@ -55,6 +55,7 @@ type waitRequest struct {
 	replaces    domain.TriggerID      // the wait this one takes over from
 	extended    bool                  // the same condition with more time
 	id          domain.TriggerID      // of the wait it was read from
+	forMission  domain.MissionID      // the mission of that trigger, not the mission it waits for
 	name        string                // what it waits for, in words
 }
 type ownerAnswer struct {
