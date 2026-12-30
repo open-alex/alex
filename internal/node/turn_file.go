@@ -157,6 +157,9 @@ var fileLine = regexp.MustCompile(`(:\d+){1,2}$|#L\d+(-L?\d+)?$`)
 // of there, anything hidden below it and Alex's own data stay here: that is where
 // keys and settings live.
 func (d *Daemon) fileForOwner(ctx context.Context, sid domain.SessionID, name string) (string, error) {
+	if id, ok := strings.CutPrefix(name, protocol.PicturePath); ok {
+		return d.keptPicture(sid, id)
+	}
 	dirs := d.journal.dirs(ctx, sid)
 	name = inHome(name)
 	if !filepath.IsAbs(name) {

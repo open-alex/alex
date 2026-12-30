@@ -1,0 +1,8 @@
+/* 看过的图：等高排一行，宽度随图。 */
+.look .ax-shots { --shot: 144px; display: flex; gap: 10px; min-width: 0; padding: 2px; overflow-x: auto; scrollbar-width: thin; }
+.look .m.tight > .ax-shots { margin: 10px 0 0 22px; }
+.look .ax-shot { box-sizing: content-box; flex: none; display: grid; place-items: center; height: var(--shot); min-width: 48px; padding: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--code-fill); overflow: hidden; }
+.look .ax-shot[data-state=ready] { cursor: zoom-in; }
+.look .ax-shot > img { display: block; height: var(--shot); width: auto; max-width: min(300px, 70vw); margin: 0; object-fit: cover; object-position: top; }
+.look .ax-shot > span { width: 180px; padding: 0 12px; color: var(--secondary); font-size: var(--text-caption); white-space: normal; }
+@media (max-width: 767.98px) { .look .ax-shots { --shot: 120px; } }

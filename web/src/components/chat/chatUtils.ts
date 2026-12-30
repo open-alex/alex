@@ -194,6 +194,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   // Native CLI tools
   commandexecution: { displayName: t`运行命令`, category: "command" },
   shell: { displayName: t`运行命令`, category: "command" },
+  view_image: { displayName: t`查看图片`, category: "file" },
   bash: { displayName: t`运行命令`, category: "command" },
   filechange: { displayName: t`已编辑`, category: "file_edit" },
   file_change: { displayName: t`已编辑`, category: "file_edit" },
