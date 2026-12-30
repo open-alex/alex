@@ -180,6 +180,8 @@ export default class RequiredFlows {
       "scheduled-files.spec.js": 2,
       "skin.spec.js": 6,
       "tabs.spec.js": 8,
+      "panes.spec.js": 4,
+      "aside.spec.js": 3,
       "talk.spec.js": 46,
       "timeline-place.spec.js": 44,
       "timeline-work.spec.js": 2,

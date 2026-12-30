@@ -43,6 +43,8 @@ FEATURE_FLOWS = {
     r"/(?:hub/(?:uncommitted|uncommitted_desk|project_delivery)|node/project_job)(?:_test)?[.]go": {"uncommitted"},
     r"/shell/(?:shell|commandpalette)[.]tsx": {"palette"},
     r"/lib/appearance[.]ts": {"appearance"},
+    r"/shell/(?:pane\w*|splititems|tabstrip|tabs|usetabdrag|usefiling)[.]|/chatpage[.]tsx": {"panes"},
+    r"/lib/aside[.]ts|/hub/fork[.]go|/chatpage[.]tsx": {"aside"},
     r"/chat/composer[.]tsx|/styles/look/(?:phone|ours)[.]css": {"mobile-composer"},
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
