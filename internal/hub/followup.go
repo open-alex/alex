@@ -315,10 +315,12 @@ func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session)
 	}
 	next := last
 	next.Harness = cmp.Or(req.Harness, last.Harness)
-	next.Model, next.Effort, next.CWD = pick(req.Model, last.Model), canonicalEffort(pick(req.Effort, last.Effort)), cmp.Or(req.CWD, last.CWD)
+	next.Model, next.CWD = pick(req.Model, last.Model), cmp.Or(req.CWD, last.CWD)
 	if name := pick(req.NodeName, ""); name != "" {
 		next.NodeID = deviceCalled(ctx, h, name)
 	}
+	on, _ := h.store.GetNode(ctx, next.NodeID)
+	next.Effort = effortOn(on, next.Harness, next.Model, pick(req.Effort, last.Effort))
 	if req.Tier == "" && len(req.Labels) == 0 && !req.ForceNewSession && whyOther(last, next) == "" {
 		req.NodeName, req.Harness, req.Model, req.Effort, req.CWD = "", "", "", "", ""
 	}

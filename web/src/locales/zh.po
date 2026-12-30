@@ -13498,6 +13498,7 @@ msgstr "超过 {0} MB，传不了"
 msgid "超高"
 msgstr "超高"
 
+#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "超高 (ultra)"
 msgstr "超高 (ultra)"

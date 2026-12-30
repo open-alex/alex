@@ -635,7 +635,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if model, err = available.model(node, harness, model); err != nil {
 		return SendResult{}, err
 	}
-	effort = canonicalEffort(effort)
+	effort = effortOn(node, harness, model, effort)
 	if tierUsed == "" && priorSess != nil && harness == priorSess.Harness && model == priorSess.Model && effort == priorSess.Effort {
 		tierUsed = priorSess.Tier // the others there can still take over, though it goes on in a new session
 	}

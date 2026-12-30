@@ -13498,6 +13498,7 @@ msgstr "Larger than {0} MB, so it cannot be uploaded"
 msgid "超高"
 msgstr "Ultra"
 
+#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "超高 (ultra)"
 msgstr "Ultra (ultra)"

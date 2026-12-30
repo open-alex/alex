@@ -79,7 +79,7 @@ func TestNormalizeAndTranslateEffort(t *testing.T) {
 		"med":        "medium",
 		"high":       "high",
 		"extra-high": "xhigh",
-		"ultra":      "max",
+		"ultra":      "ultra",
 		"persistent": "max",
 		"bogus":      "default",
 	}
@@ -98,8 +98,17 @@ func TestNormalizeAndTranslateEffort(t *testing.T) {
 	if tr := TranslateEffort(HarnessPi, "", "xhigh"); tr.Native != "high" || !tr.Degraded {
 		t.Errorf("expected pi xhigh->high degraded, got %+v", tr)
 	}
-	if tr := TranslateEffort(HarnessPi, "", "ultra"); tr.Canonical != "max" || tr.Native != "high" || !tr.Degraded {
+	if tr := TranslateEffort(HarnessPi, "", "ultra"); tr.Canonical != "ultra" || tr.Native != "high" || !tr.Degraded {
 		t.Errorf("expected pi ultra->max->high degraded, got %+v", tr)
+	}
+	if tr := TranslateEffort(domain.HarnessCodex, "", "ultra"); tr.Native != "ultra" || tr.Degraded {
+		t.Errorf("expected codex to keep ultra, got %+v", tr)
+	}
+	if tr := TranslateEffort(domain.HarnessCC, "", "ultra"); tr.Native != "max" || !tr.Degraded {
+		t.Errorf("expected cc ultra->max degraded, got %+v", tr)
+	}
+	if tr := TranslateEffort(domain.HarnessAgy, "gemini-4-neon-xhigh", "ultra"); tr.Native != "" {
+		t.Errorf("expected no effort beside an agy model, got %+v", tr)
 	}
 	if tr := TranslateEffort(domain.HarnessAgy, "", "high"); tr.Native != "high" || tr.Degraded {
 		t.Errorf("expected agy high non-degraded, got %+v", tr)
@@ -120,8 +129,8 @@ func TestBuildCapabilitiesMatrix(t *testing.T) {
 		if len(h.Permissions) != 3 {
 			t.Errorf("harness %s expected the three tiers, got %d", h.Harness, len(h.Permissions))
 		}
-		if len(h.Efforts) != 7 {
-			t.Errorf("harness %s expected 7 effort entries, got %d", h.Harness, len(h.Efforts))
+		if len(h.Efforts) != 8 {
+			t.Errorf("harness %s expected 8 effort entries, got %d", h.Harness, len(h.Efforts))
 		}
 	}
 	for _, want := range []domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, HarnessPi} {

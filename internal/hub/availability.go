@@ -193,27 +193,49 @@ func (a availability) restricted(kind domain.HarnessKind) bool {
 	return slices.ContainsFunc(a.Models, func(m domain.ModelRef) bool { return m.Harness == id })
 }
 
+// catalogOf is what an executor on a device told of its models.
+func catalogOf(n domain.Node, kind domain.HarnessKind) (catalog domain.HarnessCatalog) {
+	for _, on := range n.Harnesses {
+		if on.Harness == kind {
+			data, _ := json.Marshal(on.Capabilities["catalog"])
+			_ = json.Unmarshal(data, &catalog)
+			break
+		}
+	}
+	return catalog
+}
+
 // catalogDefault is the default of this particular executor on this device.
 // Selecting the first listed model could override an explicit choice.
 func catalogDefault(n domain.Node, kind domain.HarnessKind) string {
-	for _, on := range n.Harnesses {
-		if on.Harness != kind {
-			continue
-		}
-		data, _ := json.Marshal(on.Capabilities["catalog"])
-		var catalog domain.HarnessCatalog
-		if json.Unmarshal(data, &catalog) == nil {
-			if id := strings.TrimSpace(catalog.DefaultModel); id != "" {
-				return id
-			}
-			for _, m := range catalog.Models {
-				if m.IsDefault {
-					return strings.TrimSpace(m.ID)
-				}
-			}
+	catalog := catalogOf(n, kind)
+	if id := strings.TrimSpace(catalog.DefaultModel); id != "" {
+		return id
+	}
+	for _, m := range catalog.Models {
+		if m.IsDefault {
+			return strings.TrimSpace(m.ID)
 		}
 	}
 	return ""
+}
+
+// effortOn is the effort a turn runs at on that device. Ultra goes only to a
+// model of Codex that is listed there with it. Any other would refuse the turn.
+func effortOn(n domain.Node, kind domain.HarnessKind, model, raw string) string {
+	effort := canonicalEffort(raw)
+	if effort != "ultra" {
+		return effort
+	}
+	if implicitModel(kind, model) {
+		model = catalogDefault(n, kind)
+	}
+	if kind == domain.HarnessCodex && slices.ContainsFunc(catalogOf(n, kind).Models, func(m domain.ModelOption) bool {
+		return strings.EqualFold(m.ID, strings.TrimSpace(model)) && slices.Contains(m.SupportedEfforts, effort)
+	}) {
+		return effort
+	}
+	return "max"
 }
 
 // Pi's fallback catalog names a placeholder. The adapter omits --model

@@ -493,7 +493,8 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 // use goes on record under what it was for, also when no answer came of it. What
 // the executor did not tell of that is estimated.
 func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: c.Effort, Prompt: prompt}, patience)
+	on, _ := h.store.GetNode(ctx, node)
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: effortOn(on, c.Harness, c.Model, c.Effort), Prompt: prompt}, patience)
 	if err != nil && !errors.Is(err, errNoReply) && ctx.Err() == nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {
