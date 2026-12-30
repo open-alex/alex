@@ -23,7 +23,7 @@ printf '%s\n' "$*" >> "$HOME/commands"
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", root)
-	if err := recordChange(t.Context(), dir, "sample", "write", "digest"); err != nil {
+	if err := recordChange(t.Context(), dir, "write", change{"sample", "digest"}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(ledgerPath(dir), "commands"))

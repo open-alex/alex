@@ -1020,8 +1020,8 @@ msgid "@ 它就回答"
 msgstr "@ 它就回答"
 
 #: src/pages/Groups.tsx
-msgid "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
-msgstr "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgid "@ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgstr "@ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
 
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
@@ -1186,8 +1186,8 @@ msgid "Alex 飞书机器人"
 msgstr "Alex 飞书机器人"
 
 #: src/pages/KnowledgePage.tsx
-msgid "Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。"
-msgstr "Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。"
+msgid "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
+msgstr "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
 
 #: src/components/home/Reply.tsx
 msgid "Alex，{at}"
@@ -1609,8 +1609,8 @@ msgid "不发了"
 msgstr "不发了"
 
 #: src/pages/KnowledgePage.tsx
-msgid "不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。"
-msgstr "不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。"
+msgid "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
+msgstr "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
 
 #: src/components/models/modelUtils.ts
 msgid "不可用"
@@ -2860,6 +2860,10 @@ msgstr "停下"
 msgid "停下：{0}"
 msgstr "停下：{0}"
 
+#: src/components/chat/TakeOver.tsx
+msgid "停下并转到终端"
+msgstr "停下并转到终端"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
 msgstr "停下节点一样会打断在跑的任务，最好等空闲时再换。"
@@ -2867,6 +2871,10 @@ msgstr "停下节点一样会打断在跑的任务，最好等空闲时再换。
 #: src/components/chat/HandoverCard.tsx
 msgid "停下这一件，其余照旧"
 msgstr "停下这一件，其余照旧"
+
+#: src/components/chat/TakeOver.tsx
+msgid "停下这一轮，转到终端？"
+msgstr "停下这一轮，转到终端？"
 
 #: src/components/chat/Talk.tsx
 msgid "停下重试"
@@ -3236,6 +3244,7 @@ msgstr "关联项目"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
@@ -4312,6 +4321,7 @@ msgstr "取回"
 msgid "取回了《{0}》"
 msgstr "取回了《{0}》"
 
+#: src/components/chat/TakeOver.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
@@ -4923,6 +4933,10 @@ msgstr "命令"
 msgid "命令 {0} 通过{failedToo}"
 msgstr "命令 {0} 通过{failedToo}"
 
+#: src/components/chat/TakeOver.tsx
+msgid "命令复制好了"
+msgstr "命令复制好了"
+
 #: src/components/home/Steps.tsx
 msgid "命令已在 {took} 内运行完成"
 msgstr "命令已在 {took} 内运行完成"
@@ -5141,6 +5155,10 @@ msgstr "在「{0}」那台设备的终端里运行，会回到原来的目录接
 msgid "在「{0}」里说一件事"
 msgstr "在「{0}」里说一件事"
 
+#: src/components/chat/TakeOver.tsx
+msgid "在「{node}」的终端里运行这条命令，会回到原来的目录接上这段对话。运行之前，这里照常能用。"
+msgstr "在「{node}」的终端里运行这条命令，会回到原来的目录接上这段对话。运行之前，这里照常能用。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
@@ -5257,6 +5275,10 @@ msgstr "在线设备"
 #: src/components/nodes/NodeRestart.tsx
 msgid "在终端里前台运行，关掉终端就断开。"
 msgstr "在终端里前台运行，关掉终端就断开。"
+
+#: src/components/chat/TakeOver.tsx
+msgid "在终端里继续"
+msgstr "在终端里继续"
 
 #: src/pages/ProfileEditor.tsx
 msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
@@ -5385,8 +5407,10 @@ msgstr "复制"
 msgid "复制主题"
 msgstr "复制主题"
 
+#: src/components/chat/TakeOver.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
+#: src/pages/ChatPage.tsx
 msgid "复制命令"
 msgstr "复制命令"
 
@@ -5506,6 +5530,10 @@ msgstr "存下并测试话题"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "存下并试一下"
+
+#: src/pages/Groups.tsx
+msgid "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
+msgstr "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。"
@@ -6401,6 +6429,11 @@ msgstr "已替代 · {0} · {1}"
 msgid "已有自建应用，填写 App ID / App Secret"
 msgstr "已有自建应用，填写 App ID / App Secret"
 
+#. placeholder {0}: picturesOf(steps).length || n
+#: src/components/chat/Process.tsx
+msgid "已查看 {0} 张图片"
+msgstr "已查看 {0} 张图片"
+
 #: src/components/chat/Process.tsx
 msgid "已查阅 {n} 项"
 msgstr "已查阅 {n} 项"
@@ -6431,8 +6464,8 @@ msgid "已检查 {0} 条"
 msgstr "已检查 {0} 条"
 
 #: src/pages/KnowledgePage.tsx
-msgid "已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。"
-msgstr "已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。"
+msgid "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
+msgstr "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "已清除清单，现有项目保持不变。"
@@ -7286,6 +7319,11 @@ msgstr "我确认另一个事项做完"
 msgid "我记下的，你看对不对"
 msgstr "我记下的，你看对不对"
 
+#. placeholder {0}: i + 1
+#: src/components/chat/StepPictures.tsx
+msgid "截图 {0}"
+msgstr "截图 {0}"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "所在设备"
 msgstr "所在设备"
@@ -8001,6 +8039,10 @@ msgstr "换颜色"
 msgid "授权此工具"
 msgstr "授权此工具"
 
+#: src/components/chat/TakeOver.tsx
+msgid "排着的 {waiting} 句话先留着，交还给 Alex 后再发。"
+msgstr "排着的 {waiting} 句话先留着，交还给 Alex 后再发。"
+
 #: src/components/home/Publishing.tsx
 msgid "排第 {nth}"
 msgstr "排第 {nth}"
@@ -8615,6 +8657,7 @@ msgid "放大"
 msgstr "放大"
 
 #: src/components/chat/DeviceFile.tsx
+#: src/components/chat/StepPictures.tsx
 msgid "放大 {name}"
 msgstr "放大 {name}"
 
@@ -9145,6 +9188,10 @@ msgstr "有两台以上设备，或者有项目时，你在对话里说的话也
 msgid "有人只 @ 了它，没写别的"
 msgstr "有人只 @ 了它，没写别的"
 
+#: src/pages/Groups.tsx
+msgid "有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。"
+msgstr "有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
 msgstr "有人私聊机器人，它没有回答"
@@ -9632,6 +9679,10 @@ msgstr "查看命令"
 msgid "查看回复"
 msgstr "查看回复"
 
+#: src/components/chat/chatUtils.ts
+msgid "查看图片"
+msgstr "查看图片"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "查看子会话"
 msgstr "查看子会话"
@@ -10063,6 +10114,7 @@ msgid "正在升级，进度写在这台设备的版本下面。"
 msgstr "正在升级，进度写在这台设备的版本下面。"
 
 #: src/components/chat/DeviceFile.tsx
+#: src/components/chat/StepPictures.tsx
 msgid "正在取…"
 msgstr "正在取…"
 
@@ -10180,6 +10232,10 @@ msgstr "正在看放到哪"
 #: src/pages/NewDirectory.tsx
 msgid "正在看放在哪里合适…"
 msgstr "正在看放在哪里合适…"
+
+#: src/components/chat/TakeOver.tsx
+msgid "正在看这条对话现在怎么样。"
+msgstr "正在看这条对话现在怎么样。"
 
 #: src/pages/ChatPage.tsx
 msgid "正在看这条消息前后的对话"
@@ -10516,6 +10572,7 @@ msgstr "没收到设备的最终确认，等它连上后核对。"
 msgid "没收到设备的最终确认，等它连上后核对版本。"
 msgstr "没收到设备的最终确认，等它连上后核对版本。"
 
+#. placeholder {0}: join.error.message
 #. placeholder {0}: turn.error.message
 #: src/pages/Groups.tsx
 msgid "没改成：{0}"
@@ -10524,6 +10581,10 @@ msgstr "没改成：{0}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没放回去的改动也不要了"
 msgstr "没放回去的改动也不要了"
+
+#: src/pages/Groups.tsx
+msgid "没有 @ 也答"
+msgstr "没有 @ 也答"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有上报程序启动时间"
@@ -10969,6 +11030,10 @@ msgstr "测试连接"
 #: src/pages/ChannelsPage.tsx
 msgid "测试连接通过"
 msgstr "测试连接通过"
+
+#: src/components/chat/TakeOver.tsx
+msgid "浏览器不让复制，请选中命令自己复制"
+msgstr "浏览器不让复制，请选中命令自己复制"
 
 #: src/pages/SkinEditor.tsx
 msgid "浏览器未能保存外观设置。"
@@ -12318,10 +12383,13 @@ msgstr "累计使用与缓存命中"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/TalkTop.tsx
-#: src/components/topics/TopicMenu.tsx
 #: src/lib/workStatus.ts
 msgid "终端接管"
 msgstr "终端接管"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "终端接管…"
+msgstr "终端接管…"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "终端接管命令"
@@ -12817,6 +12885,10 @@ msgstr "要不要看以前的对话，等你点一下。"
 #: src/components/Meet.tsx
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "要不要让我看看你以前和编程工具的对话？"
+
+#: src/components/chat/TakeOver.tsx
+msgid "要回来说，点「交还给 Alex」。"
+msgstr "要回来说，点「交还给 Alex」。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
@@ -13496,6 +13568,18 @@ msgstr "身份或令牌无效，请核对后重试。"
 msgid "转为新事项"
 msgstr "转为新事项"
 
+#: src/components/chat/TakeOver.tsx
+msgid "转到终端"
+msgstr "转到终端"
+
+#: src/components/chat/TakeOver.tsx
+msgid "转到终端？"
+msgstr "转到终端？"
+
+#: src/components/chat/TakeOver.tsx
+msgid "转过去以后，Alex 不再往这条对话里写。"
+msgstr "转过去以后，Alex 不再往这条对话里写。"
+
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
 msgstr "辅助信息与工程详情"
@@ -13564,6 +13648,10 @@ msgstr "过程 {0} 步"
 #: src/pages/NodeDetailPage.tsx
 msgid "运行中"
 msgstr "运行中"
+
+#: src/components/chat/TakeOver.tsx
+msgid "运行之后，Alex 不再往里写，直到你在这里点「交还给 Alex」。"
+msgstr "运行之后，Alex 不再往里写，直到你在这里点「交还给 Alex」。"
 
 #: src/components/chat/chatUtils.ts
 msgid "运行了命令"
@@ -13874,6 +13962,10 @@ msgstr "还没来得及重启，设备就断开了。"
 msgid "还没检查过"
 msgstr "还没检查过"
 
+#: src/components/chat/TakeOver.tsx
+msgid "还没看到这条对话现在怎么样，稍等再试"
+msgstr "还没看到这条对话现在怎么样，稍等再试"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
@@ -13928,6 +14020,10 @@ msgstr "这一轮没做完就断了"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
 msgstr "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
+
+#: src/components/chat/TakeOver.tsx
+msgid "这一轮还在跑。转过去要先停下它，没做完的不会自动接着做。"
+msgstr "这一轮还在跑。转过去要先停下它，没做完的不会自动接着做。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"

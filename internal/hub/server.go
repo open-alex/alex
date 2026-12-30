@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -220,6 +221,11 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 			if idx, sErr := sag2.Open(ctx, dbPath, kbDir); sErr == nil {
 				idx.SetRewriter(sag2.LocalRewrite)
 				idx.SetScorer(sag2.LocalEvidenceScore)
+				if changed, err := idx.CatchUp(ctx); err != nil {
+					log.Printf("alex hub: the knowledge index may be behind its files: %v", err)
+				} else if changed {
+					log.Print("alex hub: rebuilt the knowledge index from its files")
+				}
 				h.gateway.SetSAG2(idx)
 			} else {
 				h.mu.Lock()
@@ -1319,6 +1325,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			OutputPreview string `json:"output_preview"`
 			Status        string `json:"status"`
 			DurationMS    int64  `json:"duration_ms"`
+
+			Pictures []domain.Picture `json:"pictures"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		if p.ID == "" {
@@ -1337,6 +1345,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			OutputPreview: p.OutputPreview,
 			Status:        p.Status,
 			DurationMS:    p.DurationMS,
+			Pictures:      p.Pictures,
 			CompletedAt:   &doneAt,
 		})
 		if err != nil {

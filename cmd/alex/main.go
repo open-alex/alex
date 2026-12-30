@@ -94,6 +94,8 @@ func main() {
 		err = runTelemetryCmd(ctx, cfg, filtered[1:])
 	case "config":
 		err = runConfigCmd(ctx, cfg, filtered[1:])
+	case "browser":
+		err = runBrowserCmd(ctx, filtered[1:])
 	case "mcp-shim":
 		err = runMCPShimCmd(ctx, filtered[1:])
 	case "eval":
@@ -148,6 +150,7 @@ Commands:
   approval ls|approve|deny         Review and resolve pending approvals
   search <query>                   Find past messages containing these words
   telemetry                        Show token usage, cost, and prompt-cache reuse rate
+  browser install|login|save       Give turns on this device a browser, and sign in to sites in it
   mcp-shim --socket S --session I  Run stateless stdio MCP <-> UDS bridge
   eval run|compare                 Run 20 internal self-checks (not a score of the assistant) or compare reports
 `, version.Current().Label())

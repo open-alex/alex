@@ -64,6 +64,22 @@ for (const width of [390, 1440]) {
       await g.asks("灰度到第几批");
       await expect.poll(() => heard("灰度到第几批")).toBe(1);
 
+      // 没有 @ 也答：默认关着，打开写明要的权限，刷新还在。
+      const joins = ops.getByRole("switch", { name: "没有 @ 也答" });
+      await expect(joins).not.toBeChecked();
+      await expect(ops).not.toContainText("im:message.group_msg");
+      await joins.click();
+      await expect(joins).toBeChecked();
+      await expect(ops).toContainText("im:message.group_msg");
+      await page.reload();
+      await expect(joins).toBeChecked();
+      await expect(kept.getByRole("switch")).not.toBeChecked();
+      await ops.scrollIntoViewIfNeeded();
+      await capture(page, "groups-unasked");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      await joins.click();
+      await expect(joins).not.toBeChecked();
+
       await ops.getByRole("button", { name: "关掉这个群" }).click();
       await expect(ops).toContainText("关着");
       await expect(kept).toContainText("@ 它就回答");
