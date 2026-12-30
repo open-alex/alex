@@ -4,8 +4,6 @@
 
 Alex 是自托管的个人工作中枢。Hub 保存对话、项目、事项和交付记录，已配对的 Node 在各自的工作目录运行工具。你可以在一台电脑交代任务，在另一台设备检查结果。
 
-Alex 采用 [Apache License 2.0](LICENSE)。第三方素材按各自的许可使用，见 [NOTICE](NOTICE)。其中 `web/src/components/affect/agent-inbox.tsx`、`web/src/components/affect/agent-tree.tsx`、`web/src/components/affect/approval-card.tsx` 和 `web/src/components/affect/model-picker.tsx` 属于 affectUI Pro，不在 Apache 许可范围内。你可以随 Alex 运行和修改它们，单独用到别处需要自己购买 [affectUI Pro 许可](https://www.affectui.com/license)。
-
 ## 本机体验
 
 准备 Go 1.27.4、Node.js 24 或更新版本、npm、Git、Make 和 Bash。在仓库根目录执行下列命令，用临时目录和模拟执行器体验，不调用真实模型。
@@ -44,3 +42,5 @@ export ALEX_HOME="$(mktemp -d)"
 对外提供服务前先读 [SECURITY.md](SECURITY.md)。正式入口需要 HTTPS 和本人认证。允许旁观的演练站会开放读取，仅用于受控的私有网络。
 
 完整回归用 `make regression`。验收口径见[回归说明](tests/scenarios/README.md)和[执行计划](docs/design/execution-plan.md)。
+
+<p align="center"><sub><a href="LICENSE">Apache-2.0</a> · <a href="NOTICE">第三方声明</a></sub></p>

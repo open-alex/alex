@@ -48,7 +48,8 @@ func newPairingTestHub(t *testing.T, cfg Config) (*Hub, *httptest.Server, *time.
 func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 	relDir := t.TempDir()
 	// Use a runnable POSIX script as the mock alex binary so `alex version` passes inside install.sh.
-	mockBin := "#!/bin/sh\nif [ \"${1:-}\" = \"version\" ]; then echo \"alex 0.2.0\"; exit 0; fi\nexit 1\n"
+	mockBin := "#!/bin/sh\nif [ \"${1:-}\" = \"version\" ]; then echo \"alex 0.2.0\"; exit 0; fi\n" +
+		"if [ \"${1:-}\" = \"node\" ]; then echo \"ran: $* token=${ALEX_BOOTSTRAP_TOKEN:-unset}\"; exit 0; fi\nexit 1\n"
 	binName := "alex-" + runtime.GOOS + "-" + runtime.GOARCH
 	binPath := filepath.Join(relDir, binName)
 	if err := testprog.WriteFile(binPath, []byte(mockBin), 0o755); err != nil {
@@ -161,6 +162,19 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 	installedPath := filepath.Join(installDir, "alex")
 	if got, err := os.ReadFile(installedPath); err != nil || string(got) != mockBin {
 		t.Fatalf("installed binary mismatch: err=%v len=%d", err, len(got))
+	}
+
+	// A device that is paired already: the same script goes on to install the program as a
+	// service, keeps the old one, and does not hand the token on to it.
+	cmd = exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), "ALEX_BOOTSTRAP_TOKEN="+tokResp.BootstrapToken, "ALEX_HUB_URL="+ts.URL,
+		"ALEX_INSTALL_DIR="+installDir, "ALEX_UPDATE_NODE=nod_office", "ALEX_NODE_ALLOW_UPDATE=1")
+	out, err = cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "ran: node install --node-id nod_office --allow-update token=unset\n") {
+		t.Fatalf("update of a paired device: %v\n%s", err, out)
+	}
+	if got, err := os.ReadFile(installedPath + ".previous"); err != nil || string(got) != mockBin {
+		t.Errorf("the program from before is not kept: %v", err)
 	}
 
 	// 5. Exchange succeeds once and returns alex_node_ token.

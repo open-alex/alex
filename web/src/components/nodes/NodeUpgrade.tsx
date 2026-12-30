@@ -8,7 +8,7 @@ import { language } from "@/i18n";
 import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { AlertDialog, Dialog } from "@/components/affect/dialog-clean";
-import { formatBytes, PLATFORM_LABELS, targetPlatformKey, type BootstrapPlatformKey } from "./pairing";
+import { formatBytes, isPlainHttpUrl, PLATFORM_LABELS, targetPlatformKey, updateCommand, type BootstrapPlatformKey } from "./pairing";
 
 /** 现在升级会打断的一件。goes_on 是重启后自己接着做，不会的写着为什么。 */
 export type Turn = { id: string; thread_id?: string; title: string; steps?: string[]; goes_on: boolean; why?: string; asks?: string; blocks?: string };
@@ -184,7 +184,18 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
   };
   const item = pick(data);
   const showManual = data && !["current", "newer", "local", "installing"].includes(data.state);
-  const error = plan.error || install.error || download.error;
+  // 这里升不了的，给一行命令：在那台设备上运行一次就换好。
+  const oneLine = !!showManual && data.packages.length > 0 && data.remote !== "on";
+  const line = useQuery({
+    queryKey: ["node-upgrade-command", node.ID],
+    queryFn: async () => (await send(node.ID, "command")).json() as Promise<{ bootstrap_token: string; public_hub_url: string }>,
+    enabled: oneLine,
+    retry: false,
+    gcTime: 0,
+    staleTime: 20 * 60_000,
+  });
+  const hubUrl = line.data?.public_hub_url || window.location.origin;
+  const error = plan.error || install.error || download.error || line.error;
   const busy = install.isPending || download.isPending;
   return (<>
     <Dialog
@@ -217,13 +228,19 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
             <ul className="flex flex-col gap-1.5">{blocks.map((turn) => <TurnRow key={turn.id} turn={turn} />)}</ul>
           </section>}
           {showManual && <>
-            {data.remote === "old" && <p data-remote="old">{t`这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。`}</p>}
-            {data.remote === "off" && <p data-remote="off">{t`这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。`}</p>}
+            {data.remote === "old" && <p data-remote="old">{oneLine ? t`这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。` : t`这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。`}</p>}
+            {data.remote === "off" && <p data-remote="off">{oneLine ? t`这台设备没有开远程升级，所以这里没有「确认升级并重启」。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。` : t`这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。`}</p>}
+            {oneLine && line.data && <div className="flex min-w-0 flex-col gap-1.5" data-one-line>
+              <p>{isPlainHttpUrl(hubUrl)
+                ? t`在那台设备的终端运行这一行：换成总台这一版，装成后台服务。原来的配对保留，30 分钟内有效。`
+                : t`在那台设备的终端运行这一行：换成总台这一版，装成后台服务并开启远程升级。原来的配对保留，30 分钟内有效。`}</p>
+              <CodeBlock code={updateCommand({ bootstrapToken: line.data.bootstrap_token, hubUrl, nodeId: node.ID })} language="sh" filename={t`一行更新`} wrap maxHeight={180} labels={{copy:t`复制命令`,copied:t`已复制`}} />
+            </div>}
             {!data.packages.length ? <>
               {data.hint && <p data-no-package={data.hint}>{t`总台还没有 ${platformName(data.hint)} 的安装包。`}</p>}
               <p>{t`可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。`}</p>
             </> : (
-              <details open={data.state !== "busy" && (!ready || !!error)}>
+              <details open={!oneLine && data.state !== "busy" && (!ready || !!error)}>
                 <summary className="cursor-pointer font-medium text-[var(--ink)]">{t`手动更新`}</summary>
                 <div className="mt-2 flex flex-col gap-2">
                   {data.state === "busy" && <p>{t`停下节点一样会打断在跑的任务，最好等空闲时再换。`}</p>}
