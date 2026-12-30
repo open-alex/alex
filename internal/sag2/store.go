@@ -93,6 +93,11 @@ type RewriteFunc func(ctx context.Context, query string) ([]string, error)
 // EvidenceScorer optionally scores candidate snippets in parallel (Levels 0/1).
 type EvidenceScorer func(ctx context.Context, query string, hit SearchHit) (float64, error)
 
+// EvidenceJudge optionally tells which hits answer the query, by their place in the
+// list, and how likely each does. It is given nothing the search may not show, and no
+// archives. Without an answer the scores of EvidenceScorer stand.
+type EvidenceJudge func(ctx context.Context, query string, hits []SearchHit) (map[int]float64, error)
+
 // SearchRequest configures a SAG2 retrieval query.
 type SearchRequest struct {
 	AgentID           string
@@ -156,6 +161,7 @@ type Index struct {
 	reader       *sql.DB
 	rewriter     RewriteFunc
 	scorer       EvidenceScorer
+	judge        EvidenceJudge
 }
 
 // Open opens (or creates) cache/sag2.db with WAL + synchronous=NORMAL.
@@ -289,6 +295,7 @@ func (idx *Index) Close() error {
 
 func (idx *Index) SetRewriter(fn RewriteFunc)  { idx.rewriter = fn }
 func (idx *Index) SetScorer(fn EvidenceScorer) { idx.scorer = fn }
+func (idx *Index) SetJudge(fn EvidenceJudge)   { idx.judge = fn }
 func (idx *Index) KnowledgeDir() string        { return idx.knowledgeDir }
 func (idx *Index) DBPath() string              { return idx.dbPath }
 
@@ -848,6 +855,10 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	// Optional EvidenceSelector scoring.
 	if idx.scorer != nil && len(hits) > 0 {
 		tried, scoredAny := false, false
+		answering, jErr := idx.judged(ctx, req.Query, hits)
+		if jErr != nil && res.DegradeFallback == "" {
+			res.DegradeFallback = "classifier unavailable"
+		}
 		for i := range hits {
 			// Never forward private results to an optional scorer.
 			if hits[i].Kind == "archive" {
@@ -856,6 +867,12 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 			tried = true
 			if sc, sErr := idx.scorer(ctx, req.Query, hits[i]); sErr == nil {
 				scoredAny = true
+				// What answers the query comes before all that only shares its words.
+				if likely, ok := answering[i]; ok {
+					sc = 0.75 + 0.25*likely
+				} else if len(answering) > 0 {
+					sc *= 0.5
+				}
 				hits[i].Score = sc*0.8 + hits[i].Score*0.2
 			}
 		}
@@ -931,6 +948,31 @@ func (idx *Index) Search(ctx context.Context, req SearchRequest) (SearchResult, 
 	res.Hits = hits
 	res.RelatedPaths = related
 	return res, nil
+}
+
+// judged puts the hits to the judge and has its answer by their place in hits.
+func (idx *Index) judged(ctx context.Context, query string, hits []SearchHit) (map[int]float64, error) {
+	if idx.judge == nil {
+		return nil, nil
+	}
+	var shown []SearchHit
+	var at []int
+	for i, hit := range hits {
+		if hit.Kind != "archive" { // never forwarded
+			shown, at = append(shown, hit), append(at, i)
+		}
+	}
+	if len(shown) == 0 {
+		return nil, nil
+	}
+	said, err := idx.judge(ctx, query, shown)
+	out := map[int]float64{}
+	for i, likely := range said {
+		if i >= 0 && i < len(at) {
+			out[at[i]] = likely
+		}
+	}
+	return out, err
 }
 
 // saidSince finds a memory n under the title of d that was written later and still

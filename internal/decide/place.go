@@ -72,7 +72,11 @@ func spots(all []Spot, means, none string) (options []Option) {
 // Named is what an answer about the place comes to: nothing if the owner most
 // likely said nothing about it. "The one with a display" may fit two devices.
 // The odds are split between them then, and either will do.
-func Named(a Answer) (ids []string) {
+func Named(a Answer) []string { return likeliest(a, unsaid, SureOfPlace) }
+
+// likeliest takes the most likely options until together they are sure enough. It
+// takes none if the one that stands for nothing comes before that.
+func likeliest(a Answer, nothing string, enough float64) (ids []string) {
 	odds := a.Odds
 	if len(odds) == 0 {
 		odds = map[string]float64{a.Choice: a.Sure}
@@ -84,11 +88,11 @@ func Named(a Answer) (ids []string) {
 	slices.SortFunc(likely, func(x, y string) int { return cmp.Or(cmp.Compare(odds[y], odds[x]), cmp.Compare(x, y)) })
 	sure := 0.0
 	for _, id := range likely {
-		if id == unsaid || odds[id] <= 0 {
+		if id == nothing || odds[id] <= 0 {
 			return nil
 		}
 		ids = append(ids, id)
-		if sure += odds[id]; sure >= SureOfPlace {
+		if sure += odds[id]; sure >= enough {
 			return ids
 		}
 	}
