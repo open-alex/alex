@@ -1,6 +1,6 @@
 import { test, expect, capture, openAccount, settledPanel } from "./fixture.js";
 import { laptop } from "./device.js";
-import { openNow } from "./sidebar.js";
+import { openNow, showAll } from "./sidebar.js";
 
 test.use({ entry: "domain", here: false });
 const brief = "已找到漏项，先比对两份明细。";
@@ -77,6 +77,7 @@ for (const width of [390, 1440]) {
       const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "codex" }], is_default: true } });
       expect(tier.ok()).toBeTruthy();
       await page.goto("/c");
+      if (width === 1440) await showAll(page);
       const identity = page.locator("[data-remote-access]");
       await expect((await openAccount(page)).getByRole("menuitem", {name:"退出登录",exact:true})).toBeVisible();
       await page.keyboard.press("Escape");

@@ -1,7 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { openNow, talk } from "./sidebar.js";
+import { openNow, showAll, talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
 /** 对话里写着的。右栏「正在做的」也写执行器最近说的一句，不算在里面。 */
@@ -33,6 +33,8 @@ for (const mobile of [false, true]) {
     async ({ page }) => {
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });
       await start(page);
+      // 左栏默认只列进行中的，做完的那条要在「全部」里看。
+      if (!mobile) await showAll(page);
       await expect(begun(page)).toBeVisible();
       await expect(
         page.getByRole("button", { name: "停止执行" }),
@@ -318,6 +320,7 @@ test.describe(() => {
       const detail = async () => (await request.get(url)).json();
       await expect.poll(async () => (await detail()).live_draft).toBe(first);
       await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
+      await showAll(page);
       await page.route("**" + url, async route => {
         if (route.request().method() !== "GET" || ++reads > 2) return route.continue();
         // Both responses come from the Hub. Neither may reach the page
@@ -391,6 +394,7 @@ test.describe(() => {
         return turn;
       };
       await page.goto("/c");
+      await showAll(page);
       const first = await send("核对交付时间");
       // 留住结束前读到的清单，保证结束事件落在一次慢读里。
       await page.route(list, async route => {
