@@ -668,6 +668,19 @@ export interface NodeHarness {
   } | null;
 }
 
+export interface NodeUpgradeRun {
+  state: "running" | "done" | "failed" | "timeout" | "cancelled";
+  /** 校验和安装是设备收到最后一帧后一口气做完的，中间插不进别的，所以算一步。 */
+  step: "download" | "install" | "restart" | "reconnect";
+  reason?: "busy" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
+  /** 设备拒绝时自己给的原因。 */
+  detail?: string;
+  version: string;
+  sent: number;
+  size: number;
+  elapsed_ms: number;
+}
+
 export interface NodeInfo {
   ID: string;
   Name: string;
@@ -677,6 +690,8 @@ export interface NodeInfo {
   Status: string;
   /** Why a connection of this device was turned away. A stranger says nothing about the device itself. */
   Refused?: { Why: string; Stranger: boolean };
+  /** 从设备页发起的上一次升级走到哪了。Hub 重启后不留。 */
+  Upgrade?: NodeUpgradeRun;
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;

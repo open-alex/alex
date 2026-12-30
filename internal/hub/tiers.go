@@ -395,6 +395,7 @@ func (h *Hub) enrichNode(ctx context.Context, n *domain.Node) {
 		n.Status = domain.NodeOffline
 	}
 	n.Refused = h.nodes.whyRefused(n.ID)
+	n.Upgrade = h.upgradeOf(n.ID)
 	h.slots.describe(n)
 	if since, err := h.store.GetNodeSince(ctx, n.ID); err == nil {
 		n.StartedAt, n.BootedAt = since.Program, since.Computer

@@ -18,6 +18,7 @@ import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { NodeState, NodeVersion, buildLabel, startTime } from "@/components/nodes/NodeVersion";
+import { upgrading } from "@/components/nodes/NodeUpgrade";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
 import { TopologyStage } from "@/components/nodes/TopologyStage";
@@ -33,7 +34,7 @@ export function NodesPage() {
   const [refreshErr, setRefreshErr] = useState<string | null>(null);
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
-  const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
+  const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, refetchInterval: (q) => (q.state.data?.some(upgrading) ? 1000 : false) });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const nodes = nodesQ.data ?? [];

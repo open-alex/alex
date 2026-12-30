@@ -98,6 +98,7 @@ type Hub struct {
 	pairBootLimiter      *rateLimiter
 	artifactCache        map[string]cachedArtifact
 	decisions            decisions
+	upgrades             upgradeRuns
 }
 
 func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
@@ -136,6 +137,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.Reconnected(nodeID)
+			h.upgradeOf(nodeID) // it counts as back even if no page is open
 		} else {
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
