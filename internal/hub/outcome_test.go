@@ -59,7 +59,7 @@ func TestDoneSaysWhatCameOfIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: ag.ID, MissionID: m.ID, Kind: "condition", Prompt: "核对线上版本", Enabled: true, NextRunAt: time.Now().Add(time.Minute),
-		ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/release/preview","thread_id":"` + string(id) + `"}`}
+		ScheduleExpr: `{"kind":"release","commit":"abc1234","board":"site","subject":"右键菜单","thread_id":"` + string(id) + `"}`}
 	if _, err = h.store.ChangeControl(ctx, m.ID, store.ControlChange{Now: time.Now(), State: store.MissionControl{Revision: 1, Phase: "waiting", Thread: id}, Wait: &wait}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,16 @@ func TestDoneSaysWhatCameOfIt(t *testing.T) {
 	if _, err = h.store.Writer().ExecContext(ctx, `UPDATE triggers SET enabled=0,run_count=1,last_run_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339Nano), wait.ID); err != nil { // as when the commit is there
 		t.Fatal(err)
 	}
-	wants("菜单加好了，用例都过。", liveNow)
+	wants("菜单加好了，用例都过。", liveQueued) // the tool has not said how it went
+	for came, live := range map[string]string{releaseHeld: liveNone, releaseFailed: liveNone, releaseLive: liveNow} {
+		if err = h.store.SetSystemState(ctx, waitReleaseKey(wait.ID), came); err != nil {
+			t.Fatal(err)
+		}
+		wants("菜单加好了，用例都过。", live)
+	}
+	if err = h.store.SetSystemState(ctx, waitReleaseKey(wait.ID), releaseLive); err != nil {
+		t.Fatal(err)
+	}
 	does(id, "线上看一眼", "线上是新的一版。")
 	wants("线上是新的一版。", liveNow)
 	closed := time.Now() // what comes after a goal was closed is not of it

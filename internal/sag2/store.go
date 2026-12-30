@@ -21,6 +21,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -303,11 +304,29 @@ func clampMaxVisibility(maxRank int) int {
 func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
-	if err := os.MkdirAll(idx.knowledgeDir, 0o700); err != nil {
-		return 0, err
+	n, _, err := idx.rebuild(ctx, true)
+	return n, err
+}
+
+// CatchUp rebuilds an index that does not say what the files do, because it was lost
+// or somebody edited them. One that agrees stays as it is, for conversations start
+// over with a new one, see Generation.
+func (idx *Index) CatchUp(ctx context.Context) (changed bool, err error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	if err = idx.ready(); err != nil {
+		return false, err
 	}
-	var docs []Document
-	err := filepath.WalkDir(idx.knowledgeDir, func(path string, d fs.DirEntry, wErr error) error {
+	_, changed, err = idx.rebuild(ctx, false)
+	return changed, err
+}
+
+func (idx *Index) rebuild(ctx context.Context, always bool) (n int, changed bool, err error) {
+	if err := os.MkdirAll(idx.knowledgeDir, 0o700); err != nil {
+		return 0, false, err
+	}
+	docs := map[string]Document{} // of two files with one ID the later one counts
+	err = filepath.WalkDir(idx.knowledgeDir, func(path string, d fs.DirEntry, wErr error) error {
 		if wErr != nil {
 			return wErr
 		}
@@ -328,20 +347,36 @@ func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 		rel, _ := filepath.Rel(idx.knowledgeDir, path)
 		fallbackID := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		fallbackAgent := inferAgentFromRel(rel)
-		doc := ParseMarkdown(string(raw), fallbackID, fallbackAgent)
+		info, rErr := d.Info()
+		if rErr != nil {
+			return rErr
+		}
+		doc := parseMarkdown(string(raw), fallbackID, fallbackAgent, stamp(info))
 		doc.Path = filepath.ToSlash(rel)
-		docs = append(docs, doc)
+		docs[doc.ID] = doc
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	tx, err := idx.writer.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	before, err := indexed(ctx, tx)
+	if err != nil {
+		return 0, false, err
+	}
+	var gone bool
+	var forgotten string
+	if err = tx.QueryRowContext(ctx, "SELECT revision FROM sag2_generation WHERE id=2").Scan(&forgotten); err != nil {
+		return 0, false, err
+	}
+	if gone, err = saysLess(ctx, tx, docs); err != nil {
+		return 0, false, err
+	}
 	for _, stmt := range []string{
 		`DELETE FROM sag2_chunks_fts`,
 		`DELETE FROM sag2_chunks`,
@@ -350,22 +385,87 @@ func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 		`DELETE FROM sag2_expiry`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 	for _, doc := range docs {
-		if err := indexDocTx(ctx, tx, doc); err != nil {
-			return 0, err
+		if err := addDocTx(ctx, tx, doc); err != nil {
+			return 0, false, err
+		}
+	}
+	after, err := indexed(ctx, tx)
+	if err != nil {
+		return 0, false, err
+	}
+	if changed = before != after; !changed && !always {
+		return len(docs), false, nil
+	}
+	if !gone && !always { // clearing the tables counted as forgetting
+		if _, err = tx.ExecContext(ctx, "UPDATE sag2_generation SET revision=? WHERE id=2", forgotten); err != nil {
+			return 0, false, err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16)))"); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return len(docs), nil
+	return len(docs), changed, nil
 }
+
+// saysLess reports whether something that the index has is no longer in the files.
+// Whoever still knows it must not pass it on, see ForgottenAt.
+func saysLess(ctx context.Context, tx *sql.Tx, docs map[string]Document) (gone bool, err error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id,title,body_hash FROM sag2_docs")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, title, body string
+		if err = rows.Scan(&id, &title, &body); err != nil {
+			return false, err
+		}
+		doc, there := docs[id]
+		gone = gone || !there || doc.Title != title || hashOf(doc.Body) != body
+	}
+	return gone, rows.Err()
+}
+
+// indexed is a digest of all that the index says. Links to what is not there say nothing.
+func indexed(ctx context.Context, tx *sql.Tx) (string, error) {
+	sum := sha256.New()
+	for _, query := range []string{
+		`SELECT json_array(id,agent_id,path,title,kind,visibility_rank,trust_origin,status,superseded_by,source_ref,updated_at,body_hash) FROM sag2_docs ORDER BY id`,
+		`SELECT json_array(id,doc_id,agent_id,heading,content,tokens,visibility_rank,status) FROM sag2_chunks ORDER BY id`,
+		`SELECT chunk_id FROM sag2_chunks_fts ORDER BY chunk_id`,
+		`SELECT json_array(l.agent_id,src_doc_id,rel,dst_doc_id,l.visibility_rank) FROM sag2_links l JOIN sag2_docs d ON d.id=dst_doc_id ORDER BY src_doc_id,rel,dst_doc_id`,
+		`SELECT json_array(doc_id,until_unix) FROM sag2_expiry ORDER BY doc_id`,
+	} {
+		if err := func() error {
+			rows, err := tx.QueryContext(ctx, query)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var row string
+				if err = rows.Scan(&row); err != nil {
+					return err
+				}
+				sum.Write([]byte(row + "\n"))
+			}
+			return rows.Err()
+		}(); err != nil {
+			return "", err
+		}
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// stamp is when a file was written, for one that does not say so itself.
+func stamp(info fs.FileInfo) string { return info.ModTime().UTC().Format(time.RFC3339Nano) }
 
 func inferAgentFromRel(rel string) string {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
@@ -378,7 +478,28 @@ func inferAgentFromRel(rel string) string {
 	return "shared"
 }
 
+func hashOf(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
 func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
+	for _, stmt := range []string{
+		`DELETE FROM sag2_expiry WHERE doc_id=?`,
+		`DELETE FROM sag2_chunks_fts WHERE doc_id=?`,
+		`DELETE FROM sag2_chunks WHERE doc_id=?`,
+		`DELETE FROM sag2_links WHERE src_doc_id=?`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, doc.ID); err != nil {
+			return err
+		}
+	}
+	return addDocTx(ctx, tx, doc)
+}
+
+// addDocTx is for a document of which the index has no chunks, links or expiry.
+// Looking for them reads every chunk there is.
+func addDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	doc.VisibilityRank = domain.NormalizeVisibilityRank(doc.VisibilityRank)
 	if doc.Status == "" {
 		doc.Status = "active"
@@ -386,8 +507,7 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	if doc.AgentID == "" {
 		doc.AgentID = "shared"
 	}
-	sum := sha256.Sum256([]byte(doc.Body))
-	bodyHash := hex.EncodeToString(sum[:])
+	bodyHash := hashOf(doc.Body)
 
 	_, err := tx.ExecContext(ctx,
 		`INSERT OR REPLACE INTO sag2_docs(id, agent_id, path, title, kind, visibility_rank, trust_origin, status, superseded_by, source_ref, updated_at, body_hash)
@@ -398,29 +518,15 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sag2_expiry WHERE doc_id=?", doc.ID); err != nil {
-		return err
-	}
 	if doc.ValidUntil != "" {
-		until, e := time.Parse(time.RFC3339, doc.ValidUntil)
-		if e != nil {
-			return say.Errorf("知识有效期格式错误")
+		var ends int64 // somebody typed a date that nobody can read, so it does not hold, see ReadDoc
+		if until, e := time.Parse(time.RFC3339, doc.ValidUntil); e == nil {
+			ends = until.Unix()
 		}
-		if _, e = tx.ExecContext(ctx, "INSERT INTO sag2_expiry VALUES(?,?)", doc.ID, until.Unix()); e != nil {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO sag2_expiry VALUES(?,?)", doc.ID, ends); e != nil {
 			return e
 		}
 	}
-	// Clear prior chunks & links for doc.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id = ?`, doc.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id = ?`, doc.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id = ?`, doc.ID); err != nil {
-		return err
-	}
-
 	chunks := ChunkMarkdown(doc.Body, DefaultChunkMinRunes, DefaultChunkMaxRunes)
 	if len(chunks) == 0 && strings.TrimSpace(doc.Title) != "" {
 		chunks = []Chunk{{Heading: doc.Title, Content: doc.Title}}
@@ -480,11 +586,20 @@ func docPath(doc Document) string {
 
 // WriteDoc writes a Markdown document atomically under knowledgeDir, runs a 0ms
 // BM25 dedupe check (auto-superseding a near-duplicate doc when no explicit ID
-// is supplied), and updates cache/sag2.db incrementally.
+// is supplied), and updates cache/sag2.db incrementally. It returns the ID of the
+// version that was replaced: of the duplicate, or the one that the old text got
+// when the document was written over.
 func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold float64) (Document, string, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
-	return idx.writeDoc(ctx, doc, dedupeThreshold, "")
+	return idx.writeDoc(ctx, withoutSecrets(doc), dedupeThreshold, "")
+}
+
+// withoutSecrets covers credentials before anything reaches the disk, where Git,
+// backups and later conversations would pick them up.
+func withoutSecrets(doc Document) Document {
+	doc.Title, doc.Body, doc.SourceRef = protocol.Scrub(doc.Title), protocol.Scrub(doc.Body), protocol.Scrub(doc.SourceRef)
+	return doc
 }
 
 func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold float64, replace string) (Document, string, error) {
@@ -519,11 +634,8 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		}
 	}
 	doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	doc.Body = strings.TrimSpace(doc.Body)
-	if doc.Kind == "archive" {
-		// ParseMarkdown normalizes Windows line endings on a read or rebuild.
-		doc.Body = strings.ReplaceAll(doc.Body, "\r\n", "\n")
-	}
+	// ParseMarkdown normalizes Windows line endings on a read or rebuild.
+	doc.Body = strings.ReplaceAll(strings.TrimSpace(doc.Body), "\r\n", "\n")
 	extractDeterministicLinks(&doc)
 
 	supersededID := replace
@@ -531,11 +643,7 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		if dupID, overlap := idx.findDuplicate(ctx, doc.AgentID, doc.Title, doc.Body, dedupeThreshold); replace == "" && dupID != "" && overlap >= dedupeThreshold {
 			supersededID = dupID
 		}
-		prefix := "doc"
-		if doc.Kind == "memory" {
-			prefix = "mem"
-		}
-		doc.ID = domain.NewID(prefix)
+		doc.ID = newDocID(doc.Kind)
 	}
 	if doc.Kind != "doc" && doc.Kind != "memory" && doc.Kind != "archive" {
 		return doc, "", errors.New("invalid knowledge kind")
@@ -548,13 +656,14 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		return doc, "", err
 	}
 	var previous Document
+	var source string // the file that has it
 	if supersededID != "" {
 		prior, err := idx.ReadDoc(ctx, supersededID, domain.VisibilityPrivate)
 		if err != nil {
 			return doc, "", err
 		}
 		if sameSubject(prior, doc) {
-			previous = prior
+			previous, source = prior, prior.Path
 		} else if replace != "" {
 			return doc, "", errors.New("record has changed")
 		} else {
@@ -564,6 +673,14 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	if existing, e := idx.ReadDoc(ctx, doc.ID, domain.VisibilityPrivate); e == nil {
 		if existing.AgentID != doc.AgentID || existing.Path != doc.Path || existing.Status != "active" || existing.TrustOrigin != doc.TrustOrigin {
 			return doc, "", errors.New("document unavailable")
+		}
+		// The ID stays with what counts now, so links to it hold. What it said until
+		// now moves on to an ID of its own.
+		if existing.Digest() != doc.Digest() {
+			previous, source = existing, existing.Path
+			previous.ID = newDocID(doc.Kind)
+			previous.Path = docPath(previous)
+			supersededID = previous.ID
 		}
 	} else if !errors.Is(e, sql.ErrNoRows) {
 		return doc, "", e
@@ -576,7 +693,8 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 	}
 	fullPath := filepath.Join(idx.knowledgeDir, doc.Path)
 	if supersededID != "" {
-		if err := idx.persistReplacement(previous, doc); err != nil {
+		previous.Status, previous.SupersededBy = "superseded", doc.ID
+		if err := idx.persistReplacement(source, previous, doc); err != nil {
 			return doc, "", err
 		}
 	} else if err := atomicWriteFile(fullPath, []byte(RenderMarkdown(doc)), 0o600); err != nil {
@@ -588,7 +706,11 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		return doc, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if supersededID != "" {
+	if source == doc.Path && supersededID != "" {
+		if err := indexDocTx(ctx, tx, previous); err != nil {
+			return doc, "", err
+		}
+	} else if supersededID != "" {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE sag2_docs SET status='superseded', superseded_by=? WHERE id=?`,
 			doc.ID, supersededID,
@@ -612,8 +734,6 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		return doc, "", err
 	}
 	if supersededID != "" {
-		previous.Status = "superseded"
-		previous.SupersededBy = doc.ID
 		if err := idx.record(ctx, previous.ID, "supersede", revision(previous)); err != nil {
 			return doc, "", err
 		}
@@ -622,6 +742,13 @@ func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold fl
 		}
 	}
 	return doc, supersededID, idx.record(ctx, doc.ID, "write", revision(doc))
+}
+
+func newDocID(kind string) string {
+	if kind == "memory" {
+		return domain.NewID("mem")
+	}
+	return domain.NewID("doc")
 }
 
 func (idx *Index) findDuplicate(ctx context.Context, agentID, title, body string, threshold float64) (string, float64) {
@@ -902,7 +1029,7 @@ func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank i
 		return Document{}, fmt.Errorf("knowledge source unavailable")
 	}
 
-	parsed := ParseMarkdown(string(raw), doc.ID, doc.AgentID)
+	parsed := parseMarkdown(string(raw), doc.ID, doc.AgentID, doc.UpdatedAt)
 	if parsed.ID != doc.ID || parsed.AgentID != doc.AgentID || parsed.VisibilityRank > maxVis {
 		return Document{}, fmt.Errorf("document metadata changed, rebuild the knowledge index")
 	}
@@ -1000,8 +1127,8 @@ func (idx *Index) LinksForAgent(ctx context.Context, agentID, docID string, maxH
 	return out, nil
 }
 
-// Forget moves a document file to <knowledgeDir>/.trash/ (24h recovery buffer)
-// and removes it from the derived search index.
+// Forget moves a document and what it said before to <knowledgeDir>/.trash/ (24h
+// recovery buffer) and removes both from the derived search index.
 func (idx *Index) Forget(ctx context.Context, docID string) (string, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
@@ -1013,7 +1140,6 @@ func (idx *Index) forget(ctx context.Context, docID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	srcPath := filepath.Join(idx.knowledgeDir, filepath.FromSlash(doc.Path))
 	trashDir := filepath.Join(idx.knowledgeDir, ".trash")
 	if info, err := os.Lstat(trashDir); err == nil && !info.IsDir() {
 		return "", errors.New("invalid trash directory")
@@ -1028,17 +1154,40 @@ func (idx *Index) forget(ctx context.Context, docID string) (string, error) {
 	if _, e := os.Lstat(trashPath); !errors.Is(e, os.ErrNotExist) {
 		return "", errors.New("trash entry already exists")
 	}
-	now := time.Now()
-	if err = os.Chtimes(srcPath, now, now); err != nil {
+	old, err := idx.versions(ctx, docID)
+	if err != nil {
 		return "", err
 	}
-	if err = os.Rename(srcPath, trashPath); err != nil {
+	now := time.Now()
+	moves := [][2]string{{doc.Path, filepath.Join(".trash", docID+".md")}}
+	gone := []change{{id: docID}}
+	for _, v := range old {
+		to := filepath.Join(".trash", v.ID+".md")
+		if v.Path == to {
+			continue
+		}
+		gone = append(gone, change{id: v.ID})
+		if _, e := os.Lstat(filepath.Join(idx.knowledgeDir, v.Path)); errors.Is(e, os.ErrNotExist) {
+			continue
+		}
+		if _, e := os.Lstat(filepath.Join(idx.knowledgeDir, to)); !errors.Is(e, os.ErrNotExist) {
+			return "", errors.New("trash entry already exists")
+		}
+		moves = append(moves, [2]string{v.Path, to})
+	}
+	for _, m := range moves { // the day to take it back starts now
+		if err = os.Chtimes(filepath.Join(idx.knowledgeDir, m[0]), now, now); err != nil {
+			return "", err
+		}
+	}
+	undo, err := idx.move(moves)
+	if err != nil {
 		return "", err
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = os.Rename(trashPath, srcPath)
+			_ = undo()
 		}
 	}()
 	tx, err := idx.writer.BeginTx(ctx, nil)
@@ -1046,19 +1195,21 @@ func (idx *Index) forget(ctx context.Context, docID string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = removeIndexedDoc(ctx, tx, docID); err != nil {
-		return "", err
+	for _, c := range gone {
+		if err = removeIndexedDoc(ctx, tx, c.id); err != nil {
+			return "", err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	committed = true
-	return trashPath, idx.record(ctx, doc.ID, "forget", "")
+	return trashPath, idx.recordAll(ctx, "forget", gone...)
 }
 
 var secretLeakPattern = regexp.MustCompile(`(?i)(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|(?:alex_(?:node|boot|pair|tok|ses)|c3[pbn])_[A-Za-z0-9_-]{16,})`)
 
-// Purge permanently deletes a document from live storage and .trash/, runs a
+// Purge permanently deletes a document and what it said before from live storage and .trash/, runs a
 // secret-pattern check on the removed body, and returns an honest PurgeReport.
 func (idx *Index) Purge(ctx context.Context, docID string) (PurgeReport, error) {
 	idx.mutate.Lock()
@@ -1079,6 +1230,15 @@ func (idx *Index) purge(ctx context.Context, docID string) (PurgeReport, error) 
 	if doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate); err == nil && doc.Path != "" {
 		candidates = append(candidates, filepath.Join(idx.knowledgeDir, filepath.FromSlash(doc.Path)))
 	}
+	old, err := idx.versions(ctx, docID)
+	if err != nil {
+		return rep, err
+	}
+	gone := []change{{id: docID}}
+	for _, v := range old {
+		candidates = append(candidates, filepath.Join(idx.knowledgeDir, filepath.FromSlash(v.Path)))
+		gone = append(gone, change{id: v.ID})
+	}
 	for _, p := range candidates {
 		raw, err := os.ReadFile(p)
 		if err != nil {
@@ -1095,13 +1255,15 @@ func (idx *Index) purge(ctx context.Context, docID string) (PurgeReport, error) 
 		return rep, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = removeIndexedDoc(ctx, tx, docID); err != nil {
-		return rep, err
+	for _, c := range gone {
+		if err = removeIndexedDoc(ctx, tx, c.id); err != nil {
+			return rep, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return rep, err
 	}
-	return rep, idx.record(ctx, docID, "purge", "")
+	return rep, idx.recordAll(ctx, "purge", gone...)
 }
 
 func mergeHits(a, b []SearchHit) []SearchHit {

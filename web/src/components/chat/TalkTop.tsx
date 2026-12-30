@@ -40,7 +40,6 @@ interface Props {
   onFlow?: () => void;
   /** 转到终端，现在不能转的没有。 */
   onTerminal?: () => void;
-  moving: boolean;
 }
 
 /** 改了几行，没数出来就只写名字。 */
@@ -50,7 +49,7 @@ const Lines = ({ of }: { of: { added: number; removed: number } | null }) => of 
 export function TalkTop(props: Props) {
   const phone = usePhone();
   const mission = useThreadMission(props.thread);
-  const { title, thread, topic, project, canFile, noMatter, harness, node, usage, diff, view, onView, waits, onNew, onSources, onTerminal, moving } = props;
+  const { title, thread, topic, project, canFile, noMatter, harness, node, usage, diff, view, onView, waits, onNew, onSources, onTerminal } = props;
   const views = diff?.shown && (
     <div role="tablist" aria-label={t`主区视图标签`} data-main-tabbar className="hm-tabs">
       <button type="button" role="tab" aria-selected={view === "chat"} onClick={() => onView("chat")}><span className="ell">{t`对话`}</span>{view === "diff" && waits && <span className="hm-warn">{t`等你批准`}</span>}</button>
@@ -85,7 +84,7 @@ export function TalkTop(props: Props) {
         : <button type="button" className="btn xs ghost" aria-label={t`打开代码改动标签`} title={t`打开代码改动标签页`} onClick={diff.onOpen}>{t`代码改动`}<Lines of={diff.totals} /></button>)}
       <span className="hm-sp" />
       <ContextUsageRing usage={usage} />
-      {onTerminal && <button type="button" className="btn xs ghost" disabled={moving} onClick={onTerminal}><Icon name="term" className="xs" />{t`终端接管`}</button>}
+      {onTerminal && <button type="button" className="btn xs ghost" aria-haspopup="dialog" onClick={onTerminal}><Icon name="term" className="xs" />{t`终端接管`}</button>}
       {onNew && <button type="button" className="ibtn sm" aria-label={t`新建对话`} title={t`新建对话`} onClick={onNew}><Icon name="plus" /></button>}
       <button type="button" className="ibtn sm" aria-label={t`辅助信息与工程详情`} title={t`辅助信息与工程详情`} onClick={onSources}><Icon name="spec" /></button>
       {mission.dialog}
@@ -124,7 +123,7 @@ function PhoneTop({ title, thread, topic, project, canFile, noMatter, harness, n
           {thread && canFile && <Item icon="folder" name={t`归到项目…`} sub={project && (project.by === "alex" ? t`${project.name}，Alex 归的` : project.name)} onPick={then(onFile)} />}
           <Item icon={noMatter ? "edit" : "suites"} name={topic ? topic.title : noMatter ? about : t`归到哪件事…`} sub={topic && t`${topic.n} 条对话`} aria-label={about} onPick={then(onAbout)} />
           <Item icon="spec" name={t`辅助信息与工程详情`} onPick={then(onSources)} />
-          {onTerminal && <Item icon="term" name={t`终端接管`} onPick={then(onTerminal)} />}
+          {onTerminal && <Item icon="term" name={t`终端接管`} aria-haspopup="dialog" onPick={then(onTerminal)} />}
           {!!usage?.turns && (
             <>
               <Line />

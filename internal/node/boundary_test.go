@@ -340,6 +340,7 @@ func TestEnvironmentThatStays(t *testing.T) {
 		"HTTPS_PROXY=p", "SSL_CERT_FILE=c", "XDG_CONFIG_HOME=/owner/.config", "ANTHROPIC_API_KEY=a", "ANTHROPIC_BASE_URL=u", "CLAUDE_CONFIG_DIR=/owner/.claude",
 		"CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1", "OPENAI_API_KEY=o", "CODEX_HOME=/owner/.codex", "CODEX_API_KEY=k",
 		"GOOGLE_API_KEY=g", "GEMINI_API_KEY=m", "GITHUB_TOKEN=x", "AWS_SECRET_ACCESS_KEY=x", "ALEX_HUB_TOKEN=x", "FEISHU_APP_SECRET=x", "SSH_AUTH_SOCK=/s", "MY_OWN=x",
+		"TZ=UTC", "GOPATH=/owner/go", "CARGO_HOME=/owner/.cargo", "npm_config_cache=/owner/.npm",
 	}
 	names := func(env []string) string {
 		var out []string
@@ -386,6 +387,9 @@ func TestEnvironmentThatStays(t *testing.T) {
 		}
 		if err != nil || !slices.Contains(env, "HOME="+b.Home) || !slices.Contains(env, variable+"="+b.Config) {
 			t.Errorf("%s starts in another home than %s: %v", h, b.Home, err)
+		}
+		if joined := strings.Join(env, " "); !slices.Contains(env, "TZ=UTC") || strings.Contains(joined, "/owner/go") || strings.Contains(joined, "/owner/.cargo") || strings.Contains(joined, "/owner/.npm") {
+			t.Errorf("%s would build in the owner's own directories: %s", h, names(env))
 		}
 		for _, pair := range environ(b, base) {
 			if !slices.Contains(env, pair) {

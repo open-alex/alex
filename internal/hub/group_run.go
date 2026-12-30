@@ -47,6 +47,14 @@ type groupDesk struct {
 	stopped bool
 	jobs    map[string]*groupJob
 	wg      sync.WaitGroup
+
+	// For what was said without a mention, see heed.
+	looking   bool
+	lookAgain bool
+	stopLook  context.CancelFunc
+	timer     *time.Timer
+	patience  time.Duration // instead of unaskedWait, in tests
+	trouble   map[string]unaskedTrouble
 }
 
 // groupJob is one question while it is worked on, with the profile as it was
@@ -68,7 +76,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 	case ev.MessageID == "" || ev.ChatID == "" || ev.SenderID == "":
 		return "group message without a sender", nil
 	case !ev.IsMention:
-		return "group message without a mention", nil
+		return hearUnasked(ctx, h, ev)
 	case bot != nil && !h.checkBot(bot.scope, bot):
 		return "bot scope mismatch", nil
 	}
@@ -192,6 +200,10 @@ func (d *groupDesk) nextAsk(ctx context.Context, h *Hub) {
 			continue
 		}
 		if h.now().Sub(a.CreatedAt) > askTooOld && h.now().Sub(a.StartedAt) > askTooOld { // the owner may have had it tried again
+			if a.Unasked {
+				passAsk(ctx, h, a)
+				continue
+			}
 			a.State, a.Why, a.EndedAt = domain.AskFailed, say.T("Alex 没有开着，这条过了半天才看到，没有再回。"), h.now()
 			_, _ = h.store.MoveAsk(ctx, a, domain.AskWaiting, domain.AskWorking)
 			continue
@@ -305,6 +317,12 @@ func (d *groupDesk) aside(what func()) {
 func (d *groupDesk) halt() {
 	d.mu.Lock()
 	d.stopped = true
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	if d.stopLook != nil {
+		d.stopLook()
+	}
 	for _, j := range d.jobs {
 		j.stop(errHubStops)
 	}
@@ -317,6 +335,7 @@ func (d *groupDesk) resume(ctx context.Context, h *Hub) {
 	d.stopped = false
 	d.mu.Unlock()
 	d.nextAsk(ctx, h)
+	d.heed(ctx, h)
 }
 
 // answerGroup answers one question. Whatever goes wrong, the group hears one of
@@ -329,8 +348,14 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 	markAsk(ctx, h, j.ask, FeishuReactionProcessing)
 	said, err := workOnAsk(ctx, h, j)
 	var v groupVerdict
-	if err == nil {
+	out := err == nil && j.ask.Unasked && strings.Contains(said, staysOut)
+	if err == nil && !out {
 		v, err = checkForGroup(ctx, h, j, said)
+	}
+	if err == nil && !out && j.ask.Unasked { // somebody may have answered meanwhile
+		var open bool
+		open, err = stillUnanswered(ctx, h, j)
+		out = err == nil && !open
 	}
 	if ctx.Err() != nil {
 		if errors.Is(context.Cause(ctx), errAskOver) {
@@ -338,6 +363,10 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 			markAsk(context.WithoutCancel(ctx), h, j.ask, FeishuReactionStopped)
 		}
 		return // or it goes on after the restart
+	}
+	if out {
+		passAsk(ctx, h, j.ask)
+		return
 	}
 	a, words, whom, mark := j.ask, v.Cleared, "", FeishuReactionDone
 	a.State, a.Draft, a.EndedAt = domain.AskAnswered, "", h.now()
@@ -349,7 +378,10 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 		words, whom, mark = decide.NotSure(), j.cfg.OwnerOpenID, FeishuReactionStopped
 		a.State, a.Why, a.Draft, a.Found = domain.AskUnsure, errText(v.Err), scrub(v.Draft), findings(v.Found)
 	}
-	post, err := postToGroup(ctx, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try))
+	var post groupPost
+	if err = nil; !a.Unasked || a.State != domain.AskFailed { // nobody there waits to hear that it cannot
+		post, err = postToGroup(ctx, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try))
+	}
 	switch {
 	case ctx.Err() != nil:
 		return
@@ -404,7 +436,11 @@ func chatOf(ctx context.Context, h *Hub, thread domain.ThreadID) domain.ChatID {
 // it. The group only heard that there is no answer now.
 func tellWhy(ctx context.Context, h *Hub, j *groupJob, a domain.GroupAsk) {
 	why, _, _ := strings.Cut(a.Why, "\n\n") // what follows is in the executor's own words
-	text := say.T("%s里有人 @ 我，我没能回答：「%s」\n\n%s\n\n到网页「等你」里可以再试一次，或者自己写一句。", feishuGroupLabel(ctx, h, a.Bot, a.ChatID, time.Minute), feishuPlainInMD(a.Question), why)
+	group, asked := feishuGroupLabel(ctx, h, a.Bot, a.ChatID, time.Minute), feishuPlainInMD(a.Question)
+	text := say.T("%s里有人 @ 我，我没能回答：「%s」\n\n%s\n\n到网页「等你」里可以再试一次，或者自己写一句。", group, asked, why)
+	if a.Unasked {
+		text = say.T("%s里有一问没人答，我也没能答上，没有在群里说话：「%s」\n\n%s\n\n到网页「等你」里可以再试一次，或者自己写一句。", group, asked, why)
+	}
 	if err := tellPrivately(ctx, h, j.client, j.cfg, text, "/progress?show=owner", a.ID+":owner"); err != nil {
 		feishuLog("没能转告本人: %v", err)
 	}
@@ -430,7 +466,7 @@ func tellPrivately(ctx context.Context, h *Hub, client FeishuClient, cfg domain.
 // markAsk puts an emoji under a question in place of the last one.
 func markAsk(ctx context.Context, h *Hub, a domain.GroupAsk, state FeishuReactionState) {
 	rich, ok := h.botClient(ctx, a.Bot).(FeishuRichClient)
-	if !ok {
+	if !ok || a.Unasked && state != FeishuReactionDone { // whoever wrote it did not ask the bot
 		return
 	}
 	marks := h.feishuLive.reactions

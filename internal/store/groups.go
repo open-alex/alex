@@ -44,6 +44,11 @@ func (s *Store) migrateGroups(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create groups: %w", err)
 	}
+	for _, table := range []string{"feishu_groups", "group_asks"} {
+		if err = s.ensureColumn(ctx, table, "unasked", `ALTER TABLE `+table+` ADD COLUMN unasked INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -54,7 +59,7 @@ func timeText(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05.000000000Z") // always as long, so that it can be compared
 }
 
-const groupRow = `SELECT bot,chat_id,profile_id,name,added_by,joined_at,greeted_at,closed_at,left_at FROM feishu_groups `
+const groupRow = `SELECT bot,chat_id,profile_id,name,added_by,joined_at,greeted_at,closed_at,left_at,unasked FROM feishu_groups `
 
 func (s *Store) readGroups(ctx context.Context, where string, args ...any) ([]domain.Group, error) {
 	rows, err := s.reader.QueryContext(ctx, groupRow+where, args...)
@@ -66,7 +71,7 @@ func (s *Store) readGroups(ctx context.Context, where string, args ...any) ([]do
 	for rows.Next() {
 		var g domain.Group
 		var joined, greeted, closed, left string
-		if err = rows.Scan(&g.Bot, &g.ChatID, &g.ProfileID, &g.Name, &g.AddedBy, &joined, &greeted, &closed, &left); err != nil {
+		if err = rows.Scan(&g.Bot, &g.ChatID, &g.ProfileID, &g.Name, &g.AddedBy, &joined, &greeted, &closed, &left, &g.Unasked); err != nil {
 			return nil, err
 		}
 		g.JoinedAt, g.GreetedAt, g.ClosedAt, g.LeftAt = parseTime(joined), parseTime(greeted), parseTime(closed), parseTime(left)
@@ -140,6 +145,14 @@ func (s *Store) SwitchGroup(ctx context.Context, bot, chat string, closed time.T
 	return err
 }
 
+// SwitchUnasked is the owner's word whether a bot answers in a group without a
+// mention, too. The group may be one that nobody has mentioned the bot in yet.
+func (s *Store) SwitchUnasked(ctx context.Context, g domain.Group) error {
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO feishu_groups(bot,chat_id,profile_id,joined_at,unasked) VALUES(?,?,?,?,?)
+ ON CONFLICT(bot,chat_id) DO UPDATE SET unasked=excluded.unasked`, g.Bot, g.ChatID, g.ProfileID, timeText(g.JoinedAt), g.Unasked)
+	return err
+}
+
 func changed(res sql.Result, err error) (bool, error) {
 	if err != nil {
 		return false, err
@@ -148,7 +161,7 @@ func changed(res sql.Result, err error) (bool, error) {
 	return n > 0, err
 }
 
-const askRow = `SELECT id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,thread_id,session_id,try,state,why,draft,found_json,posted,mark,tokens,created_at,started_at,ended_at FROM group_asks `
+const askRow = `SELECT id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,thread_id,session_id,try,state,why,draft,found_json,posted,mark,tokens,created_at,started_at,ended_at,unasked FROM group_asks `
 
 func (s *Store) readAsks(ctx context.Context, where string, args ...any) ([]domain.GroupAsk, error) {
 	rows, err := s.reader.QueryContext(ctx, askRow+where, args...)
@@ -161,7 +174,7 @@ func (s *Store) readAsks(ctx context.Context, where string, args ...any) ([]doma
 		var a domain.GroupAsk
 		var found, created, started, ended string
 		if err = rows.Scan(&a.ID, &a.Key, &a.Bot, &a.ChatID, &a.Topic, &a.MessageID, &a.InTopic, &a.QuotedID, &a.Asker, &a.Question, &a.ThreadID, &a.SessionID, &a.Try,
-			&a.State, &a.Why, &a.Draft, &found, &a.Posted, &a.Mark, &a.Tokens, &created, &started, &ended); err != nil {
+			&a.State, &a.Why, &a.Draft, &found, &a.Posted, &a.Mark, &a.Tokens, &created, &started, &ended, &a.Unasked); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(found), &a.Found); err != nil {
@@ -173,18 +186,31 @@ func (s *Store) readAsks(ctx context.Context, where string, args ...any) ([]doma
 	return list, rows.Err()
 }
 
-// TakeAsk keeps a question before anything else is done about it.
+// TakeAsk keeps a question before anything else is done about it. One that was only
+// heard so far, and has got a mention since, is a question like any other from
+// then on.
 func (s *Store) TakeAsk(ctx context.Context, a domain.GroupAsk) (domain.GroupAsk, error) {
 	if a.ID == "" {
 		a.ID = domain.NewID("ask")
 	}
-	took, err := changed(s.writer.ExecContext(ctx, `INSERT INTO group_asks(id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,state,created_at,ended_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(ask_key) DO NOTHING`,
-		a.ID, a.Key, a.Bot, a.ChatID, a.Topic, a.MessageID, a.InTopic, a.QuotedID, a.Asker, a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt)))
+	took, err := changed(s.writer.ExecContext(ctx, `INSERT INTO group_asks(id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,state,created_at,ended_at,unasked)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(ask_key) DO NOTHING`,
+		a.ID, a.Key, a.Bot, a.ChatID, a.Topic, a.MessageID, a.InTopic, a.QuotedID, a.Asker, a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt), a.Unasked))
+	if err != nil || took {
+		return a, err
+	}
+	if a.Unasked {
+		return a, ErrAskTaken
+	}
+	took, err = changed(s.writer.ExecContext(ctx, `UPDATE group_asks SET unasked=0,question=?,state=?,session_id='',created_at=?,ended_at=? WHERE ask_key=? AND state IN ('heard','passed')`,
+		a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt), a.Key))
 	if err == nil && !took {
 		err = ErrAskTaken
 	}
-	return a, err
+	if err != nil {
+		return a, err
+	}
+	return s.AskByKey(ctx, a.Key)
 }
 
 func (s *Store) GetAsk(ctx context.Context, id string) (domain.GroupAsk, error) {
@@ -212,6 +238,37 @@ func (s *Store) OpenAsks(ctx context.Context) ([]domain.GroupAsk, error) {
 	return s.readAsks(ctx, `WHERE state IN ('waiting','working') ORDER BY created_at, rowid`)
 }
 
+// HeardAsks lists what was said without a mention and nobody has looked at yet,
+// the oldest first.
+func (s *Store) HeardAsks(ctx context.Context) ([]domain.GroupAsk, error) {
+	return s.readAsks(ctx, `WHERE state='heard' ORDER BY created_at, rowid`)
+}
+
+// PassAsk forgets the words of what was said without a mention, for the bot keeps
+// out of it. That it was heard is kept for a day, since Feishu may deliver it again.
+func (s *Store) PassAsk(ctx context.Context, id string, at time.Time) error {
+	return s.passAsks(ctx, at, `id=? AND state IN ('heard','waiting','working')`, id)
+}
+
+// PassHeard does it for all that waits in a group.
+func (s *Store) PassHeard(ctx context.Context, bot, chat string, at time.Time) error {
+	return s.passAsks(ctx, at, `bot=? AND chat_id=? AND state='heard'`, bot, chat)
+}
+
+func (s *Store) passAsks(ctx context.Context, at time.Time, which string, args ...any) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE group_asks SET state='passed',question='',ended_at=? WHERE unasked=1 AND `+which, append([]any{timeText(at)}, args...)...)
+	if err == nil {
+		_, err = s.writer.ExecContext(ctx, `DELETE FROM group_asks WHERE state='passed' AND thread_id='' AND ended_at<?`, timeText(at.Add(-24*time.Hour)))
+	}
+	return err
+}
+
+// SpokeUnasked tells whether the bot has spoken up in a topic by itself before.
+func (s *Store) SpokeUnasked(ctx context.Context, bot, chat, topic string) (spoke bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM group_asks WHERE bot=? AND chat_id=? AND topic=? AND unasked=1 AND state IN ('waiting','working','answered','unsure','settled'))`, bot, chat, topic).Scan(&spoke)
+	return spoke, err
+}
+
 // AsksForOwner lists what he has to see to since a time, the newest first.
 func (s *Store) AsksForOwner(ctx context.Context, since time.Time) ([]domain.GroupAsk, error) {
 	return s.readAsks(ctx, `WHERE state IN ('unsure','failed') AND ended_at>=? ORDER BY ended_at DESC, rowid DESC`, timeText(since))
@@ -233,7 +290,7 @@ func (s *Store) AsksIn(ctx context.Context, bot, chat string, limit int) ([]doma
 // AskedSince counts the questions of a group, and whether asker was told since
 // that there are too many.
 func (s *Store) AskedSince(ctx context.Context, chat, asker string, since time.Time) (n int, told bool, err error) {
-	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(sum(state<>'too_many'),0), coalesce(sum(state='too_many' AND asker=?),0)>0 FROM group_asks WHERE chat_id=? AND created_at>?`,
+	err = s.reader.QueryRowContext(ctx, `SELECT coalesce(sum(state NOT IN ('too_many','heard','passed')),0), coalesce(sum(state='too_many' AND asker=?),0)>0 FROM group_asks WHERE chat_id=? AND created_at>?`,
 		asker, chat, timeText(since)).Scan(&n, &told)
 	return n, told, err
 }
@@ -266,13 +323,14 @@ type GroupLine struct {
 	Asker, MessageID, Text string
 	At                     time.Time
 	Stands                 domain.AskState // of a question
+	Unasked                bool
 }
 
 // SaidInGroup lists what a bot was asked in a group last and what it said to
 // that, the newest first, but for one conversation. What was put away when the
 // bot left does not count.
 func (s *Store) SaidInGroup(ctx context.Context, bot, chat string, but domain.ThreadID, since time.Time, limit int) ([]GroupLine, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT coalesce(a.asker,''),coalesce(a.message_id,''),coalesce(a.state,''),m.content,m.created_at FROM messages m LEFT JOIN group_asks a ON a.ask_key=m.external_msg_id
+	rows, err := s.reader.QueryContext(ctx, `SELECT coalesce(a.asker,''),coalesce(a.message_id,''),coalesce(a.state,''),coalesce(a.unasked,0),m.content,m.created_at FROM messages m LEFT JOIN group_asks a ON a.ask_key=m.external_msg_id
  WHERE m.thread_id IN (SELECT thread_id FROM group_asks WHERE bot=?1 AND chat_id=?2 AND thread_id NOT IN ('',?3) AND created_at>=coalesce((SELECT joined_at FROM feishu_groups WHERE bot=?1 AND chat_id=?2),''))
   AND m.sender_type IN ('user','assistant') AND m.recalled=0 AND rtrim(m.created_at,'Z')>=rtrim(?4,'Z') ORDER BY m.rowid DESC LIMIT ?5`, bot, chat, but, timeText(since), limit)
 	if err != nil {
@@ -283,7 +341,7 @@ func (s *Store) SaidInGroup(ctx context.Context, bot, chat string, but domain.Th
 	for rows.Next() {
 		var l GroupLine
 		var at string
-		if err = rows.Scan(&l.Asker, &l.MessageID, &l.Stands, &l.Text, &at); err != nil {
+		if err = rows.Scan(&l.Asker, &l.MessageID, &l.Stands, &l.Unasked, &l.Text, &at); err != nil {
 			return nil, err
 		}
 		l.At = parseTime(at)
@@ -341,7 +399,7 @@ func (s *Store) MoveAsk(ctx context.Context, a domain.GroupAsk, from ...domain.A
 // WithdrawAsk forgets the words of a question that was taken back, and what was
 // drafted for it. It reports whether nobody has answered it yet.
 func (s *Store) WithdrawAsk(ctx context.Context, id string, at time.Time) (open bool, err error) {
-	if open, err = changed(s.writer.ExecContext(ctx, `UPDATE group_asks SET state='withdrawn', ended_at=? WHERE id=? AND state IN ('waiting','working','unsure','failed')`, timeText(at), id)); err != nil {
+	if open, err = changed(s.writer.ExecContext(ctx, `UPDATE group_asks SET state='withdrawn', ended_at=? WHERE id=? AND state IN ('heard','waiting','working','unsure','failed')`, timeText(at), id)); err != nil {
 		return false, err
 	}
 	_, err = s.writer.ExecContext(ctx, `UPDATE group_asks SET question='', draft='', found_json='[]' WHERE id=?`, id)

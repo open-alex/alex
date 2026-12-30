@@ -355,3 +355,71 @@ func TestOneOffStillRunsAtItsTimeAfterATrial(t *testing.T) {
 		})
 	}
 }
+
+// One switch holds all schedules and leaves the switch of each alone, also when Alex is
+// started anew. What came due meanwhile is not made up for.
+func TestAllSchedulesArePausedAtOnce(t *testing.T) {
+	h, mac := ownerDesk(t)
+	monday := time.Date(2026, 12, 21, 21, 0, 0, 0, time.Local)
+	setTestNow(h, monday)
+	pause := func(on bool) {
+		t.Helper()
+		if w := webCall(t, h, "PUT", "/api/v1/triggers/paused", map[string]any{"paused": on}, nil); w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	get := func(tr domain.Trigger) domain.Trigger {
+		t.Helper()
+		got, err := h.store.GetTrigger(t.Context(), tr.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	daily, often := scheduled(t, h, "cron", "0 9 * * *"), scheduled(t, h, "interval", "10m")
+	soon, later := scheduled(t, h, "once", "2026-12-22 09:00"), scheduled(t, h, "once", "2026-12-25 09:00")
+	off := scheduled(t, h, "cron", "0 9 * * *")
+	schedule(t, h, "PATCH", "/"+string(off.ID), map[string]any{"enabled": false})
+
+	pause(true)
+	if w := webCall(t, h, "PUT", "/api/v1/triggers/paused", map[string]any{}, nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("a request that says nothing: %d", w.Code)
+	}
+	thursday := monday.Add(72 * time.Hour)
+	setTestNow(h, thursday)
+	if err := rescheduleCron(t.Context(), h); err != nil { // as when the Hub starts
+		t.Fatal(err)
+	}
+	h.TickTriggers(t.Context())
+	h.drainReadyTriggers(t.Context())
+	if _, code, said := schedule(t, h, "POST", "/"+string(daily.ID)+"/fire", nil); code != http.StatusBadRequest || !strings.Contains(said, "全部暂停着") {
+		t.Fatalf("%d %s", code, said)
+	}
+	for _, tr := range []domain.Trigger{daily, often, soon, later, off} {
+		if got := get(tr); got.RunCount != 0 || got.Enabled != (tr.ID != off.ID) || got.State.Fault != nil {
+			t.Fatalf("it did something while all were paused: %+v", got)
+		}
+	}
+
+	pause(false)
+	if n := h.TickTriggers(t.Context()); n != 0 {
+		t.Fatalf("made up for %d runs", n)
+	}
+	nine := time.Date(2026, 12, 25, 9, 0, 0, 0, time.Local)
+	for tr, want := range map[domain.TriggerID]time.Time{daily.ID: nine, often.ID: thursday.Add(10 * time.Minute), later.ID: nine} {
+		if got := get(domain.Trigger{ID: tr}); !got.Enabled || !got.NextRunAt.Equal(want) || got.LastError != "" {
+			t.Fatalf("%+v, want it at %s", got, want)
+		}
+	}
+	if got := get(soon); got.Enabled || !strings.Contains(got.LastError, "全部暂停着") {
+		t.Fatalf("a time that is over: %+v", got)
+	}
+	if get(off).Enabled {
+		t.Fatal("one that was off is on")
+	}
+	setTestNow(h, thursday.Add(10*time.Minute))
+	if n := h.TickTriggers(t.Context()); n != 1 {
+		t.Fatalf("%d began after that", n)
+	}
+	mac.dispatched(1)
+}

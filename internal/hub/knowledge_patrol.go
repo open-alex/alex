@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 
 	"net/http"
 	"sort"
@@ -248,6 +249,16 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 	}
 	state.LastError = ""
 	return nil
+}
+
+// sweepForgotten keeps the promise that what the owner forgets is gone after a day,
+// whether or not he ever looks at the trash.
+func sweepForgotten(ctx context.Context, h *Hub) {
+	if idx := h.gateway.sag2(); idx != nil {
+		if _, err := idx.SweepForgotten(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Printf("alex hub: clearing forgotten knowledge: %v", err)
+		}
+	}
 }
 
 // Local maintenance continues even when optional classification is paused.

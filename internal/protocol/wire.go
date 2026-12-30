@@ -196,6 +196,7 @@ type NodeRegisterParams struct {
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
+	Detected         map[string]string    `json:"detected,omitempty"` // labels the device worked out by itself: those of the owner go first, see Hub
 	Harnesses        []domain.NodeHarness `json:"harnesses"`
 	LastNodeEventSeq int64                `json:"last_node_event_seq"`
 	ActiveSessionIDs []domain.SessionID   `json:"active_session_ids,omitempty"`

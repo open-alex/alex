@@ -27,6 +27,10 @@ type speaker struct {
 	// because a model can run it.
 	Proved bool `json:"proved,omitempty"`
 
+	// Hops is how many models have passed on what this comes from, one conversation to
+	// the next. What the owner says himself is at none, see carryWords.
+	Hops int `json:"hops,omitempty"`
+
 	unsure string // what to tell the owner where it could be him and nobody can say
 }
 
@@ -128,6 +132,7 @@ func noteSpeaker(ctx context.Context, h *Hub, req SendRequest, id domain.Message
 		by = req.by
 	}
 	_ = h.store.MarkSaidBy(ctx, id, by.Name)
+	_ = h.store.MarkHops(ctx, id, by.Hops)
 	_ = h.store.MarkAnswer(ctx, id, req.asked)
 	if req.by.Away && req.feishuRoute == nil {
 		_ = h.store.MarkFromDomain(ctx, id)

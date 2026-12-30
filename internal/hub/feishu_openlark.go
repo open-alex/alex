@@ -405,6 +405,7 @@ func convertSDKMessage(m *larkim.Message) FeishuMessage {
 		ChatID:    derefStrPtr(m.ChatId),
 		ParentID:  derefStrPtr(m.ParentId),
 		RootID:    derefStrPtr(m.RootId),
+		ThreadID:  derefStrPtr(m.ThreadId),
 		SenderID:  senderID,
 		Sender:    sender,
 		MsgType:   msgType,
@@ -539,6 +540,26 @@ func (c *OpenLarkFeishuClient) ListRecentMessages(ctx context.Context, chatID st
 // mentionedSince lists what people said since then in a group, or in a topic of
 // it, that mentions the bot as the message reads now.
 func (c *OpenLarkFeishuClient) mentionedSince(ctx context.Context, chat, topic, bot string, since time.Time) (found []*larkim.Message, err error) {
+	err = c.eachSince(ctx, chat, topic, since, func(m *larkim.Message) {
+		if slices.ContainsFunc(m.Mentions, func(one *larkim.Mention) bool { return one != nil && derefStrPtr(one.Id) == bot }) {
+			found = append(found, m)
+		}
+	})
+	return found, err
+}
+
+// saidSince lists what was said since then in a group, or in a topic of it, the
+// newest first. What was taken back is not in it.
+func (c *OpenLarkFeishuClient) saidSince(ctx context.Context, chat, topic string, since time.Time) (said []FeishuMessage, err error) {
+	err = c.eachSince(ctx, chat, topic, since, func(m *larkim.Message) {
+		if m.Deleted == nil || !*m.Deleted {
+			said = append(said, convertSDKMessage(m))
+		}
+	})
+	return said, err
+}
+
+func (c *OpenLarkFeishuClient) eachSince(ctx context.Context, chat, topic string, since time.Time, hear func(*larkim.Message)) error {
 	kind, id := "chat", chat
 	if topic != "" {
 		kind, id = "thread", topic
@@ -550,27 +571,25 @@ func (c *OpenLarkFeishuClient) mentionedSince(ctx context.Context, chat, topic, 
 		}
 		resp, err := c.client.Im.Message.List(ctx, req.Build())
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !resp.Success() {
-			return nil, newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
+			return newFeishuAPIError("list messages", resp.ApiResp, resp.Code, resp.Msg)
 		}
 		if resp.Data == nil {
-			return found, nil
+			return nil
 		}
 		for _, m := range resp.Data.Items {
 			switch {
 			case sentAt(m.CreateTime).Before(since):
-				return found, nil
+				return nil
 			case m.Sender == nil || m.Body == nil:
 				continue
 			}
-			if slices.ContainsFunc(m.Mentions, func(one *larkim.Mention) bool { return one != nil && derefStrPtr(one.Id) == bot }) {
-				found = append(found, m)
-			}
+			hear(m)
 		}
 		if page = derefStrPtr(resp.Data.PageToken); page == "" || resp.Data.HasMore == nil || !*resp.Data.HasMore {
-			return found, nil
+			return nil
 		}
 	}
 }
@@ -1738,7 +1757,9 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				}
 				return found, err
 			})
-			return nil
+			if on, err := answersUnasked(evCtx, h, bot.scopeID(), derefStrPtr(msg.ChatId)); err != nil || !on {
+				return err
+			}
 		}
 		owned := cfg
 		if bot == nil {

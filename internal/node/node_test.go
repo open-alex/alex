@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,27 @@ func TestBuildCleanEnvZeroSecretExposure(t *testing.T) {
 	for _, wanted := range []string{"HOME=/Users/example", "ANTHROPIC_API_KEY=sk-ant-ok", "OPENAI_API_KEY=sk-oai-ok", "TERM=xterm-256color"} {
 		if !strings.Contains(joined, wanted) {
 			t.Fatalf("expected %q preserved in clean env:\n%s", wanted, joined)
+		}
+	}
+}
+
+// What the owner has set for his own tools holds for an executor as well. Tokens do
+// not, and nothing there waits for a password.
+func TestExecutorsBuildWhereTheOwnerDoes(t *testing.T) {
+	kept := []string{"TZ=Asia/Taipei", "GOPATH=/g", "GOMODCACHE=/g/mod", "GOCACHE=/g/build", "CARGO_HOME=/c", "RUSTUP_HOME=/r", "npm_config_cache=/n", "PIP_CACHE_DIR=/p", "UV_CACHE_DIR=/u"}
+	left := []string{"CARGO_REGISTRY_TOKEN=x", "NPM_TOKEN=x", "npm_config__authToken=x", "GITLAB_TOKEN=x", "GH_TOKEN=x", "AWS_ACCESS_KEY_ID=x", "SSH_AUTH_SOCK=/s", "KUBECONFIG=/k", "GIT_ASKPASS=/a"}
+	for _, hub := range []string{"", "ws://127.0.0.1:19761/ws/node"} {
+		d := &Daemon{cfg: DaemonConfig{HubWSURL: hub}}
+		env := d.executorEnv(slices.Concat(kept, left, []string{"GIT_TERMINAL_PROMPT=1", "NO_COLOR="}))
+		for _, want := range append(slices.Clone(kept), "GIT_TERMINAL_PROMPT=0", "NO_COLOR=1") {
+			if !slices.Contains(env, want) {
+				t.Errorf("%s is missing: %v", want, env)
+			}
+		}
+		for _, not := range append(slices.Clone(left), "GIT_TERMINAL_PROMPT=1", "NO_COLOR=") {
+			if slices.Contains(env, not) {
+				t.Errorf("%s got through", not)
+			}
 		}
 	}
 }

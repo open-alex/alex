@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,14 @@ type changeRecord struct {
 
 func ledgerPath(dir string) string { return filepath.Clean(dir) + ".audit" }
 func ledgerName(id string) string  { return domain.ComputeHash("knowledge", id) + ".json" }
-func recordChange(ctx context.Context, dir, id, action, digest string) error {
+
+// change is a document and what it says now. Without a digest it says nothing any more.
+type change struct{ id, digest string }
+
+func recordChange(ctx context.Context, dir, action string, changes ...change) error {
+	if len(changes) == 0 {
+		return nil
+	}
 	ledger := ledgerPath(dir)
 	if info, err := os.Lstat(ledger); err == nil && !info.IsDir() {
 		return errors.New("invalid knowledge ledger")
@@ -35,13 +43,16 @@ func recordChange(ctx context.Context, dir, id, action, digest string) error {
 	if err := os.MkdirAll(ledger, 0700); err != nil {
 		return err
 	}
-	file := ledgerName(id)
-	raw, err := json.Marshal(changeRecord{action, digest, time.Now().UTC()})
-	if err != nil {
-		return err
-	}
-	if err = atomicWriteFile(filepath.Join(ledger, file), raw, 0600); err != nil {
-		return err
+	files := []string{"--"}
+	for _, c := range changes {
+		raw, err := json.Marshal(changeRecord{action, c.digest, time.Now().UTC()})
+		if err != nil {
+			return err
+		}
+		if err = atomicWriteFile(filepath.Join(ledger, ledgerName(c.id)), raw, 0600); err != nil {
+			return err
+		}
+		files = append(files, ledgerName(c.id))
 	}
 	// No user configuration, templates, external filters, hooks or remotes.
 	if st, e := os.Lstat(filepath.Join(ledger, ".git")); e == nil && !st.IsDir() {
@@ -60,18 +71,22 @@ func recordChange(ctx context.Context, dir, id, action, digest string) error {
 		return cmd.Run()
 	}
 	if _, e := os.Stat(filepath.Join(ledger, ".git", "HEAD")); errors.Is(e, os.ErrNotExist) {
-		if err = run("init", "-q", "--template="); err != nil {
+		if err := run("init", "-q", "--template="); err != nil {
 			return err
 		}
 	}
-	if err = run("add", "--", file); err != nil {
+	if err := run(append([]string{"add"}, files...)...); err != nil {
 		return err
 	}
-	return run("commit", "-qm", "knowledge: "+action, "--", file)
+	return run(append([]string{"commit", "-qm", "knowledge: " + action}, files...)...)
 }
 
 func (idx *Index) record(ctx context.Context, id, action, digest string) error {
-	if err := recordChange(ctx, idx.knowledgeDir, id, action, digest); err != nil {
+	return idx.recordAll(ctx, action, change{id, digest})
+}
+
+func (idx *Index) recordAll(ctx context.Context, action string, changes ...change) error {
+	if err := recordChange(ctx, idx.knowledgeDir, action, changes...); err != nil {
 		return say.Errorf("知识已变更，无法写入本地审计记录，请先核对: %w", err)
 	}
 	return nil
@@ -135,6 +150,41 @@ func ValidateRestore(existing, incoming string) error {
 	})
 }
 
+// SweepForgotten deletes what was forgotten so long ago that it can no longer be
+// taken back, see trashed. It touches nothing but the trash.
+func (idx *Index) SweepForgotten(ctx context.Context, now time.Time) (int, error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	root, err := os.OpenRoot(idx.knowledgeDir)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = root.Close() }()
+	if st, e := root.Lstat(".trash"); errors.Is(e, fs.ErrNotExist) {
+		return 0, nil
+	} else if e != nil || !st.IsDir() {
+		return 0, errors.New("invalid trash directory")
+	}
+	files, err := fs.ReadDir(root.FS(), ".trash")
+	if err != nil {
+		return 0, err
+	}
+	var gone []change
+	for _, f := range files {
+		id, ok := strings.CutSuffix(f.Name(), ".md")
+		st, e := f.Info()
+		if !ok || e != nil || !st.Mode().IsRegular() || now.Before(st.ModTime().Add(undoWindow)) {
+			continue
+		}
+		if e = root.Remove(filepath.Join(".trash", f.Name())); e != nil {
+			err = errors.Join(err, e)
+			continue
+		}
+		gone = append(gone, change{id: id})
+	}
+	return len(gone), errors.Join(err, idx.recordAll(ctx, "expire", gone...))
+}
+
 func (idx *Index) PurgeForgotten(ctx context.Context, agent, id, version string) error {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
@@ -150,7 +200,7 @@ func (idx *Index) PurgeForgotten(ctx context.Context, agent, id, version string)
 	if err != nil {
 		return err
 	}
-	if len(report.RemovedFiles) != 1 {
+	if !slices.Contains(report.RemovedFiles, filepath.Join(idx.knowledgeDir, ".trash", id+".md")) {
 		return say.Errorf("未能核实清理结果")
 	}
 	return nil
@@ -180,6 +230,6 @@ func (idx *Index) ArchiveOnce(ctx context.Context, doc Document) (bool, error) {
 			return false, err
 		}
 	}
-	_, _, err := idx.writeDoc(ctx, doc, 1, "")
+	_, _, err := idx.writeDoc(ctx, withoutSecrets(doc), 1, "")
 	return err == nil, err
 }

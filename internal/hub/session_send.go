@@ -9,7 +9,13 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-const sessionSend = "session_send" // channel of what one conversation tells another
+const (
+	sessionSend = "session_send" // channel of what one conversation tells another
+
+	// maxHops is how often models may pass on what comes of one sentence. Two
+	// conversations that keep answering each other stop there.
+	maxHops = 2
+)
 
 // tellConversation goes on with a conversation of the owner's although nobody
 // typed anything. The page shows notice, the model gets words. The executor keeps
@@ -49,6 +55,13 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 	if err != nil {
 		return nil, fmt.Errorf("target session %q not found: %w", to, err)
 	}
+	hops, err := h.store.TurnHops(ctx, from.ID, theOwner)
+	if err != nil {
+		return nil, err
+	}
+	if hops++; hops > maxHops {
+		return nil, say.Errorf("没有带过去：这件事已经在对话之间转了 %d 次，到上限了，不能再往别的对话转。把要说的写在这条对话里就行，还要接着转得由本人来说", maxHops)
+	}
 	title := string(from.ThreadID)
 	if th, err := h.store.GetThread(ctx, from.ThreadID); err == nil && th.Title != "" {
 		title = th.Title
@@ -56,6 +69,7 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 	whose := say.T("《%s》带来的话，不是本人说的：", plainLabel(title, 60))
 	req := SendRequest{by: aModel(ctx, h, from), ThreadID: target.ThreadID, Channel: sessionSend, controlNotice: whose, Prompt: whose + "\n\n" + message, modelPrompt: message,
 		PermissionMode: noWider(ctx, h, from, target.ThreadID), placed: true}
+	req.by.Hops = hops
 	if managed(ctx, h, from.ID) { // it is held to a grant, and has nobody do for it what it may not
 		req.by.Proved = false
 	}

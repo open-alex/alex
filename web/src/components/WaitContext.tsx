@@ -55,7 +55,7 @@ export function WaitContext({
   full?: boolean;
   originalShown?: boolean;
 }) {
-  const stage = useStage(w), branch = w.branch ?? "";
+  const stage = useStage(w);
   const active = w.state === "waiting",
     met = w.state === "met";
   const work = w.kind === "thread" || w.kind === "mission";
@@ -103,7 +103,6 @@ export function WaitContext({
       </div>
       {stage?.reason && <p data-stage-why className="line-clamp-4 whitespace-pre-wrap text-[var(--ink-2)]">{stage.reason}</p>}
       {stage?.there && <Link className={linkClass} href={RELEASES}>{t`看发布过程`}</Link>}
-      {active && w.release && !stage?.there && <div className="text-[var(--ink-2)]">{t`在等它进 ${branch}，由你或别的任务合入。Alex 只查进没进`}</div>}
       {w.action && (
         <div className="text-[var(--ink-2)]">
           {active ? t`满足后` : met ? t`后续工作` : t`原计划`}　{w.action}

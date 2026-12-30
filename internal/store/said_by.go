@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -26,6 +27,45 @@ func (s *Store) SaidBy(ctx context.Context, id domain.MessageID) (string, error)
 		err = nil
 	}
 	return name, err
+}
+
+func hopsKey(id domain.MessageID) string { return "hops:" + string(id) }
+
+// MarkHops keeps with a message how often models have passed on what it comes from.
+// Nothing is kept for what somebody said himself.
+func (s *Store) MarkHops(ctx context.Context, id domain.MessageID, hops int) error {
+	if hops == 0 {
+		return nil
+	}
+	return s.SetSystemState(ctx, hopsKey(id), strconv.Itoa(hops))
+}
+
+// TurnHops is how far what a session works on has come from the owner: the furthest of
+// what was said to its latest turn, counted anew from where he last spoke himself.
+func (s *Store) TurnHops(ctx context.Context, session domain.SessionID, owner string) (hops int, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT coalesce(k.value,'')=?2, coalesce(CAST(h.value AS INTEGER),0)
+ FROM (SELECT rowid AS at, json_extract(item,'$.input_message_id') AS input FROM instructions
+   WHERE session_id=?1 AND delivery NOT IN ('','queued') ORDER BY rowid DESC LIMIT 1) i
+ JOIN messages b ON b.id=i.input
+ JOIN messages m ON m.thread_id=b.thread_id AND m.rowid>=b.rowid AND (m.id=b.id OR m.sender_type='user')
+  AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.at AND json_extract(n.item,'$.input_message_id')=m.id)
+ LEFT JOIN system_state k ON k.key='said-by:'||m.id
+ LEFT JOIN system_state h ON h.key='hops:'||m.id ORDER BY m.rowid`, string(session), owner)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var his bool
+		var n int
+		if err := rows.Scan(&his, &n); err != nil {
+			return 0, err
+		}
+		if hops = max(hops, n); his {
+			hops = 0
+		}
+	}
+	return hops, rows.Err()
 }
 
 // Asked is what the latest turn of a conversation is about.

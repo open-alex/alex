@@ -7,6 +7,7 @@ import { groupsApi, type GroupInfo, type GroupsInfo } from "@/api/groups";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { AlertDialog } from "@/components/affect/dialog-clean";
+import { Switch } from "@/components/affect/switch-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { formatTokens } from "@/components/models/modelUtils";
 import { linkClass } from "@/components/OwnerList";
@@ -54,7 +55,8 @@ const used = ({ answered, tokens }: GroupInfo["today"]) => (tokens ? t`${answere
 
 function Group({ group, mute }: { group: GroupInfo; mute: boolean }) {
   const turn = useChange((open: boolean) => groupsApi.turn(group, open));
-  const { open, off } = group;
+  const join = useChange((on: boolean) => groupsApi.unasked(group, on));
+  const { open, off, unasked } = group;
   const added = group.added_by === "you" ? t`你拉进去的` : group.added_by ? t`同事拉进去的` : "";
   return (
     <li data-group={group.chat_id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
@@ -70,6 +72,20 @@ function Group({ group, mute }: { group: GroupInfo; mute: boolean }) {
         <dt className="text-[var(--ink-3)]">{t`近 7 天`}</dt><dd className="m-0">{used(group.week)}</dd>
       </dl>
       <Button size="sm" variant="secondary" loading={turn.isPending} onClick={() => turn.mutate(!open)}>{open ? t`关掉这个群` : t`打开`}</Button>
+      {open && (
+        <div className="col-span-full flex flex-col gap-1.5">
+          <Switch
+            size="sm"
+            label={t`没有 @ 也答`}
+            description={t`有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。`}
+            checked={unasked}
+            disabled={join.isPending}
+            onChange={(e) => join.mutate(e.target.checked)}
+          />
+          {unasked && <p className={quiet}>{t`它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。`}</p>}
+        </div>
+      )}
+      {join.error && <p role="alert" className={alarm + " col-span-full"}>{t`没改成：${join.error.message}`}</p>}
       {turn.error && <p role="alert" className={alarm + " col-span-full"}>{t`没改成：${turn.error.message}`}</p>}
     </li>
   );
@@ -125,7 +141,7 @@ export function Groups({ nameless }: { nameless?: string }) {
       </div>
       <p className={quiet}>
         <Trans>
-          @ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<Link href="/progress?show=owner" className={linkClass}>等你</Link>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。
+          @ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<Link href="/progress?show=owner" className={linkClass}>等你</Link>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。
         </Trans>
       </p>
       {data && <CannotAnswer groups={data} />}
