@@ -1601,10 +1601,23 @@ export interface MemoryEntry {
   content: string;
 }
 
+export interface RegisteredSession {
+  node_id: string;
+  source: string;
+  id: string;
+  title: string;
+  started?: string;
+  updated?: string;
+  repo?: string;
+  project_id?: string;
+  /** suggested 只是建议，本人确认了才算 */
+  project_by?: string;
+}
 export interface DeviceSessionPage {
-  sessions: { source: string; id: string; title: string; started?: string; updated?: string }[];
+  sessions: RegisteredSession[];
   sources: { source: string; count: number; problem?: string }[];
   total: number;
+  suggested: number;
   scanned?: string;
 }
 export const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
@@ -1665,8 +1678,12 @@ export const api = {
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),
   nodeDetail: (id: string) =>
     reqJSON<NodeDetailResponse>(`/api/v1/nodes/${encodeURIComponent(id)}`),
-  deviceSessions: (id: string, source: string, limit: number) =>
-    reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions?${new URLSearchParams({ source, limit: String(limit) })}`, { headers: webHeaders, cache: "no-store" }),
+  projectSessions: (id: string) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/projects/${encodeURIComponent(id)}/sessions`, { headers: webHeaders, cache: "no-store" }),
+  fileDeviceSessions: (id: string, sessions: { source: string; id: string; project_id: string }[]) =>
+    reqJSON<{ filed: number }>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions/filing`, { method: "POST", headers: webHeaders, body: JSON.stringify({ sessions }) }),
+  deviceSessions: (id: string, source: string, limit: number, suggested: boolean) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions?${new URLSearchParams({ source, limit: String(limit), ...(suggested && { suggested: "1" }) })}`, { headers: webHeaders, cache: "no-store" }),
   scanDeviceSessions: (id: string) =>
     reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions`, { method: "POST", headers: webHeaders }),
   pairNode: (name: string, labels?: Record<string, string>) =>

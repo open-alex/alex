@@ -963,6 +963,11 @@ msgstr "「{0}」已创建并接入"
 msgid "「{0}」并进「{1}」了"
 msgstr "「{0}」并进「{1}」了"
 
+#. placeholder {0}: s.title
+#: src/components/nodes/DeviceSessions.tsx
+msgid "「{0}」归到哪个项目"
+msgstr "「{0}」归到哪个项目"
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
@@ -2413,8 +2418,8 @@ msgid "你的飞书账号（OpenID）"
 msgstr "你的飞书账号（OpenID）"
 
 #: src/components/nodes/DeviceSessions.tsx
-msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。"
-msgstr "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。"
+msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
+msgstr "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
@@ -2935,6 +2940,10 @@ msgstr "先不放开"
 msgid "先不用"
 msgstr "先不用"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "先不确认"
+msgstr "先不确认"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "先不重启"
 msgstr "先不重启"
@@ -3305,6 +3314,7 @@ msgid "其他子会话"
 msgstr "其他子会话"
 
 #: src/components/nodes/DeviceSessions.tsx
+#: src/pages/ProjectSessions.tsx
 msgid "其他工具里的会话"
 msgstr "其他工具里的会话"
 
@@ -3374,6 +3384,11 @@ msgstr "再找更早的"
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "再次确认"
+
+#. placeholder {0}: sessions.length - first
+#: src/pages/ProjectSessions.tsx
+msgid "再看 {0} 条"
+msgstr "再看 {0} 条"
 
 #: src/components/OwnerList.tsx
 msgid "再等多久"
@@ -6669,6 +6684,10 @@ msgstr "建目录并保存"
 msgid "建目录并创建项目"
 msgstr "建目录并创建项目"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "建议"
+msgstr "建议"
+
 #: src/pages/ProjectForm.tsx
 msgid "建议对应的仓库清单已变化，请重新识别。"
 msgstr "建议对应的仓库清单已变化，请重新识别。"
@@ -9018,6 +9037,11 @@ msgstr "有 {0} 件等你批准"
 msgid "有 {0} 条 Alex 想设为可对外，等你确认。"
 msgstr "有 {0} 条 Alex 想设为可对外，等你确认。"
 
+#. placeholder {0}: page?.suggested ?? 0
+#: src/components/nodes/DeviceSessions.tsx
+msgid "有 {0} 条归类建议，确认后才归进项目。"
+msgstr "有 {0} 条归类建议，确认后才归进项目。"
+
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
 msgid "有 {0} 条记录缺少来源。"
@@ -9678,6 +9702,15 @@ msgstr "核对「{name}」"
 msgid "核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。"
 msgstr "核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "核对建议"
+msgstr "核对建议"
+
+#. placeholder {0}: page?.suggested ?? 0
+#: src/components/nodes/DeviceSessions.tsx
+msgid "核对这 {0} 条建议，不对的先在右边改掉，再确认。"
+msgstr "核对这 {0} 条建议，不对的先在右边改掉，再确认。"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "根目录 /"
 msgstr "根目录 /"
@@ -10153,6 +10186,10 @@ msgstr "正在运行"
 msgid "正在连接"
 msgstr "正在连接"
 
+#: src/pages/ProjectSessions.tsx
+msgid "正文留在原设备，不能在这里接着聊。要改归类，点开到设备页改。"
+msgstr "正文留在原设备，不能在这里接着聊。要改归类，点开到设备页改。"
+
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/TriggerDrawer.tsx
@@ -10365,6 +10402,7 @@ msgstr "没填你的飞书账号，机器人现在谁都不理"
 msgid "没填模型"
 msgstr "没填模型"
 
+#: src/components/nodes/DeviceSessions.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
 msgid "没归项目"
@@ -10599,6 +10637,7 @@ msgid "没有未读对话"
 msgstr "没有未读对话"
 
 #: src/components/nodes/DeviceSessions.tsx
+#: src/pages/ProjectSessions.tsx
 msgid "没有标题"
 msgstr "没有标题"
 
@@ -11666,6 +11705,11 @@ msgstr "确认移除"
 #: src/pages/ChannelsPage.tsx
 msgid "确认解绑"
 msgstr "确认解绑"
+
+#. placeholder {0}: page.sessions.length
+#: src/components/nodes/DeviceSessions.tsx
+msgid "确认这 {0} 条"
+msgstr "确认这 {0} 条"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "确认重启"

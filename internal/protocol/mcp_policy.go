@@ -112,12 +112,16 @@ func RegisteredMCPTools() []ToolPolicy {
 			DefaultAction: ActionAllow,
 			Description: "The owner's conversations in the coding tools of his devices that did not go through Alex: Claude Code, Codex, Antigravity, Cursor, OpenCode. " +
 				"Use scan with device when he wants those of a device scanned or registered in Alex (扫描一下那台上的会话，注册到 alex). It can be repeated and registers nothing twice. Without scan it lists what is registered. " +
-				"Only source, id, title and times are here. The words stay on the device, and they cannot be gone on with from Alex.",
+				"To sort them into his projects, give suggest with device; he confirms on the page. Only source, id, title, times and the address of the repository are here. The words stay on the device, and they cannot be gone on with from Alex.",
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"device": map[string]any{"type": "string", "description": "Name of the device. Needed to scan."},
 				"scan":   map[string]any{"type": "boolean"},
 				"source": map[string]any{"type": "string", "enum": []string{"cc", "codex", "agy", "cursor", "opencode"}},
 				"query":  map[string]any{"type": "string", "description": "Words of the title, or a whole id."},
+				"suggest": map[string]any{"type": "array", "description": "Only when he wants them sorted. An empty project_id takes a suggestion back.", "items": map[string]any{
+					"type": "object", "additionalProperties": false, "required": []string{"source", "id", "project_id"},
+					"properties": map[string]any{"source": map[string]any{"type": "string"}, "id": map[string]any{"type": "string"}, "project_id": map[string]any{"type": "string"}},
+				}},
 			}},
 		},
 		{

@@ -151,6 +151,7 @@ func ledIn(ctx context.Context, f file, names map[string]string) ([]protocol.Dev
 			}
 			return true
 		case !his && (r.owner || r.unsure):
+			s.Dir = r.dir
 			his, s.ID, first, s.Started = true, r.talk, strings.Clone(cut(r.text, maxKept)), r.at
 		}
 		return kinds[f.source] != "codex" || !his // its name is in another file
@@ -198,7 +199,7 @@ func typedAt(ctx context.Context, f file) ([]protocol.DeviceSession, error) {
 		if !ok {
 			i = len(out)
 			at[r.talk] = i
-			out = append(out, protocol.DeviceSession{ID: r.talk, Title: r.text, Started: r.at})
+			out = append(out, protocol.DeviceSession{ID: r.talk, Title: r.text, Started: r.at, Dir: r.dir})
 		}
 		out[i].Updated = r.at
 		return true
@@ -226,11 +227,11 @@ func antigravityApp(ctx context.Context) (out []protocol.DeviceSession, err erro
 	root := under("", ".gemini", "antigravity")
 	listed := map[string]bool{}
 	err = query(ctx, filepath.Join(root, "conversation_summaries.db"), `SELECT conversation_id,COALESCE(NULLIF(title,''),preview),CAST(last_modified_time AS TEXT),
- nesting_depth=0 AND parent_conversation_id='' AND source<>'CORTEX_TRAJECTORY_SOURCE_CLI' FROM conversation_summaries`, func(scan func(...any) error) error {
+ nesting_depth=0 AND parent_conversation_id='' AND source<>'CORTEX_TRAJECTORY_SOURCE_CLI',workspace_uris FROM conversation_summaries`, func(scan func(...any) error) error {
 		var s protocol.DeviceSession
-		var at string
+		var at, folders string
 		var his bool
-		if err := scan(&s.ID, &s.Title, &at, &his); err != nil {
+		if err := scan(&s.ID, &s.Title, &at, &his, &folders); err != nil {
 			return err
 		}
 		listed[s.ID] = true
@@ -239,6 +240,12 @@ func antigravityApp(ctx context.Context) (out []protocol.DeviceSession, err erro
 		}
 		if t, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", at); err == nil && t.Year() > 1970 {
 			s.Updated = t
+		}
+		var open []string
+		if json.Unmarshal([]byte(folders), &open) == nil && len(open) > 0 {
+			if u, err := url.Parse(open[0]); err == nil && u.Scheme == "file" {
+				s.Dir = u.Path
+			}
 		}
 		out = append(out, s)
 		return nil
@@ -262,10 +269,10 @@ func antigravityApp(ctx context.Context) (out []protocol.DeviceSession, err erro
 
 func opencode(ctx context.Context) (out []protocol.DeviceSession, err error) {
 	path := under("XDG_DATA_HOME", filepath.Join(".local", "share"), filepath.Join("opencode", "opencode.db"))
-	err = query(ctx, path, `SELECT id,title,time_created,time_updated FROM session WHERE COALESCE(parent_id,'')='' AND time_archived IS NULL`, func(scan func(...any) error) error {
+	err = query(ctx, path, `SELECT id,title,time_created,time_updated,directory FROM session WHERE COALESCE(parent_id,'')='' AND time_archived IS NULL`, func(scan func(...any) error) error {
 		var s protocol.DeviceSession
 		var started, updated int64 // milliseconds
-		if err := scan(&s.ID, &s.Title, &started, &updated); err != nil {
+		if err := scan(&s.ID, &s.Title, &started, &updated, &s.Dir); err != nil {
 			return err
 		}
 		s.Started, s.Updated = time.UnixMilli(started), time.UnixMilli(updated)
@@ -282,6 +289,7 @@ func cursor(ctx context.Context) (out []protocol.DeviceSession, err error) {
 	if _, e := os.ReadDir(root); e != nil && !errors.Is(e, fs.ErrNotExist) {
 		return nil, e
 	}
+	dirs := map[string]string{}
 	for _, form := range []string{"*/agent-transcripts/*/*.jsonl", "*/agent-transcripts/*.jsonl"} {
 		paths, _ := filepath.Glob(filepath.Join(root, form))
 		for _, path := range paths {
@@ -297,11 +305,60 @@ func cursor(ctx context.Context) (out []protocol.DeviceSession, err error) {
 			if e != nil {
 				err = errors.Join(err, e)
 			} else if first != "" {
-				out = append(out, protocol.DeviceSession{ID: id, Title: first, Updated: info.ModTime()})
+				project, _, _ := strings.Cut(strings.TrimPrefix(path, root+string(filepath.Separator)), string(filepath.Separator))
+				dir, known := dirs[project]
+				if !known {
+					dir = cursorDir(project)
+					dirs[project] = dir
+				}
+				out = append(out, protocol.DeviceSession{ID: id, Title: first, Updated: info.ModTime(), Dir: dir})
 			}
 		}
 	}
 	return out, err
+}
+
+// cursorDir finds the directory that Cursor named a project after. Whatever is no
+// letter or digit became a dash there, so it takes a look at which ones there are.
+func cursorDir(project string) string {
+	plain := func(s string) string {
+		return strings.Trim(strings.Map(func(r rune) rune {
+			if r < 128 && (r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				return r
+			}
+			return '-'
+		}, s), "-")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	if project == plain(home) {
+		return home
+	}
+	var below func(dir, rest string) string
+	below = func(dir, rest string) string {
+		list, _ := os.ReadDir(dir)
+		for _, e := range list {
+			name := plain(e.Name())
+			if name == "" || !e.IsDir() {
+				continue
+			}
+			if name == rest {
+				return filepath.Join(dir, e.Name())
+			}
+			if left, ok := strings.CutPrefix(rest, name+"-"); ok {
+				if found := below(filepath.Join(dir, e.Name()), left); found != "" {
+					return found
+				}
+			}
+		}
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(project, plain(home)+"-"); ok {
+		return below(home, rest)
+	}
+	return ""
 }
 
 // cursorAsked is the first thing that was asked. Cursor puts it in tags, next to

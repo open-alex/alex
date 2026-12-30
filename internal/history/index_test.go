@@ -75,20 +75,24 @@ func TestIndexOfWhatHeLedHimself(t *testing.T) {
 		return map[string]any{"display": text, "timestamp": noon.UnixMilli(), "workspace": "/work", "conversationId": id}
 	}
 	write(t, filepath.Join(dir, ".gemini", "antigravity-cli", "history.jsonl"), line("g1", "画一张图"), line("g1", "再大一点"), line("", "哪一段不知道"))
-	const summaries = `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER,preview TEXT DEFAULT '')`
+	const summaries = `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER,preview TEXT DEFAULT '',workspace_uris TEXT DEFAULT '["file:///work/my%20app"]')`
 	database(t, filepath.Join(dir, ".gemini", "antigravity-cli", "conversation_summaries.db"), summaries, `INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,source,parent_conversation_id,nesting_depth) VALUES('g1','Draw a chart','','','',0),('g2','a program','','','',0)`)
 	database(t, filepath.Join(dir, ".gemini", "antigravity", "conversation_summaries.db"), summaries,
 		`INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,source,parent_conversation_id,nesting_depth) VALUES('w1','Window talk','2026-12-20 12:00:00.5+00:00','','',0),('g2','a program','2026-12-20 12:00:00+00:00','CORTEX_TRAJECTORY_SOURCE_CLI','',0),('w2','helper','2026-12-20 12:00:00+00:00','','w1',1)`)
 
-	transcripts := filepath.Join(dir, ".cursor", "projects", "work-app", "agent-transcripts")
+	if err := os.MkdirAll(filepath.Join(dir, "my.work", "app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	slug := strings.Trim(strings.NewReplacer("/", "-", "_", "-", ".", "-").Replace(dir), "-") + "-my-work-app"
+	transcripts := filepath.Join(dir, ".cursor", "projects", slug, "agent-transcripts")
 	said := func(text string) map[string]any {
 		return map[string]any{"role": "user", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}}
 	}
 	write(t, filepath.Join(transcripts, "k1", "k1.jsonl"), said("<user_info>mac</user_info>"), said("<timestamp>today</timestamp>\n<user_query>\n"+strings.Repeat("很长的一句", 40)+"\n</user_query>"))
 	write(t, filepath.Join(transcripts, "k1", "subagents", "k2.jsonl"), said("helper"))
 
-	database(t, filepath.Join(dir, ".local", "share", "opencode", "opencode.db"), `CREATE TABLE session(id TEXT,parent_id TEXT,title TEXT,time_created INTEGER,time_updated INTEGER,time_archived INTEGER)`,
-		`INSERT INTO session VALUES('ses_A',NULL,'Try it',1766232000000,1766235600000,NULL),('ses_B','ses_A','helper',1,1,NULL),('ses_C',NULL,'old',1,1,5)`)
+	database(t, filepath.Join(dir, ".local", "share", "opencode", "opencode.db"), `CREATE TABLE session(id TEXT,parent_id TEXT,title TEXT,time_created INTEGER,time_updated INTEGER,time_archived INTEGER,directory TEXT DEFAULT '/work/oc')`,
+		`INSERT INTO session(id,parent_id,title,time_created,time_updated,time_archived) VALUES('ses_A',NULL,'Try it',1766232000000,1766235600000,NULL),('ses_B','ses_A','helper',1,1,NULL),('ses_C',NULL,'old',1,1,5)`)
 
 	found := Index(t.Context())
 	got := indexed(t, found)
@@ -102,6 +106,14 @@ func TestIndexOfWhatHeLedHimself(t *testing.T) {
 	}
 	if s := got["cursor/k1"]; len([]rune(s.Title)) != maxTitle || !strings.HasPrefix(s.Title, "很长的一句") {
 		t.Errorf("%+v", s)
+	}
+	for id, where := range map[string]string{"cc/c1": dir + "/shop", "codex/x1": "/work/api", "agy/g1": "/work", "agy/w1": "/work/my app", "opencode/ses_A": "/work/oc", "cursor/k1": dir + "/my.work/app"} {
+		if got[id].Dir != where {
+			t.Errorf("%s was in %q", id, got[id].Dir)
+		}
+	}
+	if raw, _ := json.Marshal(found); strings.Contains(string(raw), "/work") {
+		t.Errorf("a path leaves the device: %s", raw)
 	}
 	if len(got) != 9 {
 		t.Errorf("somebody else's are among them: %v", got)
@@ -121,8 +133,8 @@ func TestIndexTellsOfConversationsWithoutATitle(t *testing.T) {
 	put(t, filepath.Join(app, "conversations", "w1.db"), "")
 	put(t, filepath.Join(app, "conversations", "w1.db-wal"), "")
 	put(t, filepath.Join(app, "conversations", "w2.db"), "")
-	database(t, filepath.Join(app, "conversation_summaries.db"), `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,preview TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER)`,
-		`INSERT INTO conversation_summaries VALUES('w1','','没有起名的','2026-12-20 12:00:00+00:00','','',0)`)
+	database(t, filepath.Join(app, "conversation_summaries.db"), `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,preview TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER,workspace_uris TEXT)`,
+		`INSERT INTO conversation_summaries VALUES('w1','','没有起名的','2026-12-20 12:00:00+00:00','','',0,'')`)
 	found := Index(t.Context())
 	if len(found.Sessions) != 1 || found.Sessions[0].Title != "没有起名的" {
 		t.Errorf("%+v", found.Sessions)
