@@ -21,6 +21,7 @@ import (
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -94,7 +95,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 	}
 	var threads, here []domain.Thread // here is what was said in this Feishu chat before
 	if route == nil {
-		if at := req.quoted.thread(); at != "" {
+		if at := req.quoted.ThreadID(); at != "" {
 			also = append(also, at)
 		}
 		threads, err = h.store.ListThreads(ctx, most)
@@ -150,7 +151,7 @@ func reachable(ctx context.Context, h *Hub, req *SendRequest, most int) ([]place
 				line = append(line, th.ID)
 			}
 		}
-		if !taken || req.Quote != "" && req.quoted.thread() == th.ID { // which says so, rather than have it go elsewhere
+		if !taken || req.Quote != "" && req.quoted.ThreadID() == th.ID { // which says so, rather than have it go elsewhere
 			out = append(out, p)
 		}
 	}
@@ -175,7 +176,7 @@ func saidHere(ctx context.Context, h *Hub, route *OutboxPayload, limit int) ([]d
 // where he spoke today and what he points at.
 func andElsewhere(ctx context.Context, h *Hub, req SendRequest, here []domain.Thread, also []domain.ThreadID, most int) ([]domain.Thread, error) {
 	threads := slices.Clone(here)
-	pointed := append(req.quoted.about(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.thread())
+	pointed := append(req.quoted.AboutThreads(), domain.ThreadID(threadIDRe.FindString(req.Prompt)), req.quoted.ThreadID())
 	more := slices.Clone(pointed)
 	if req.feishuRoute.ChatType == "p2p" && h.verifiedOwner(ctx, req.ownerBinding) {
 		page, err := h.store.ListPageThreads(ctx, most)
@@ -240,7 +241,7 @@ func pointed(req SendRequest, places []place) (choice, why string) {
 	case at(id):
 		return decide.Say + "_" + string(id), say.T("你写了这条对话的编号")
 	}
-	if id := req.quoted.thread(); at(id) {
+	if id := req.quoted.ThreadID(); at(id) {
 		return decide.Say + "_" + string(id), say.T("你引用的消息在这条对话里")
 	}
 	// A single upload without a caption can be the screenshot that an
@@ -351,8 +352,8 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	var question RouteQuestion
 	mine := ownWords(ctx, h, req)
 	if q := req.quoted; q != nil && (mine || choice != "") {
-		q.text = quoteForModel(ctx, h, q.Message)
-		req.modelPrompt, log.Quoted = cmp.Or(req.modelPrompt, req.Prompt)+q.text, q.Message
+		q.Text = quoteForModel(ctx, h, q.Message)
+		req.modelPrompt, log.Quoted = cmp.Or(req.modelPrompt, req.Prompt)+q.Text, q.Message
 	}
 	if choice == "" {
 		if tid, ok := deskFor(ctx, h, req); ok {
@@ -542,7 +543,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			var th domain.Thread
 			if th, err = h.store.GetThread(ctx, tid); err == nil {
 				req.ThreadID = tid
-				res, err = h.receipt(ctx, req, "", say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(cleanThreadTitle(th.Title), 48)))
+				res, err = h.receipt(ctx, req, "", say.T("「%s」当时在跑的那一轮已经结束了，没有停别的。", plainLabel(feishu.CleanThreadTitle(th.Title), 48)))
 			}
 			res.RouteAction = "stopped"
 			break
@@ -561,7 +562,7 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			if k := slices.IndexFunc(places, func(p place) bool { return p.ID == tid }); k >= 0 && places[k].running && !h.AtRest(ctx, tid) {
 				action = "steer_running"
 			} else if k < 0 && req.feishuRoute != nil {
-				return SendResult{}, refusal(say.T("这条对话现在接不上，请到网页打开它再说"))
+				return SendResult{}, feishu.RefusalError(say.T("这条对话现在接不上，请到网页打开它再说"))
 			}
 			if req.ThreadID == "" {
 				req.ThreadID, req.placed = tid, true
@@ -643,7 +644,7 @@ func stopEach(ctx context.Context, h *Hub, req SendRequest, running []domain.Thr
 		failed = cmp.Or(failed, err)
 	}
 	if failed != nil {
-		return res, refusal(res.StatusText)
+		return res, feishu.RefusalError(res.StatusText)
 	}
 	return res, nil
 }
@@ -672,7 +673,7 @@ type waiting struct {
 	Request     SendRequest    `json:"request"`
 	ModelPrompt string         `json:"model_prompt,omitempty"`
 	Feishu      *OutboxPayload `json:"feishu,omitempty"`
-	Quoted      *quote         `json:"quote,omitempty"`
+	Quoted      *feishu.Quote  `json:"quote,omitempty"`
 	Question    RouteQuestion  `json:"question"`
 	Turns       []string       `json:"turns,omitempty"` // what was running, and all a stop is about
 	All         int            `json:"all,omitempty"`   // in how many conversations
@@ -685,7 +686,7 @@ func asking(a decide.Answer, real func(string) string, places, near []place, las
 	title := map[string]string{}
 	aside := map[string]bool{}
 	for _, p := range near {
-		title[string(p.ID)], aside[string(p.ID)] = plainLabel(cleanThreadTitle(p.Title), 24), p.aside
+		title[string(p.ID)], aside[string(p.ID)] = plainLabel(feishu.CleanThreadTitle(p.Title), 24), p.aside
 		if p.running {
 			running = append(running, string(p.ID))
 		}
@@ -890,7 +891,7 @@ func askWhere(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 func pickRoute(ctx context.Context, h *Hub, id string, pick routePick, who SendRequest) (SendResult, SendRequest, error) {
 	choice := pick.Choice
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
-		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
+		return SendResult{}, SendRequest{}, feishu.RefusalError(say.T("只有本人能选"))
 	}
 	release, err := holdRoute(h, id)
 	if err != nil {
@@ -902,16 +903,16 @@ func pickRoute(ctx context.Context, h *Hub, id string, pick routePick, who SendR
 		return SendResult{}, SendRequest{}, err
 	}
 	if len(w.Question.Parts) > 0 && (who.ownerBinding != webOwner || w.Feishu != nil || log.Channel != "web" || w.Request.Channel != "web") {
-		return SendResult{}, SendRequest{}, refusal(say.T("只有本人能选"))
+		return SendResult{}, SendRequest{}, feishu.RefusalError(say.T("只有本人能选"))
 	}
 	if w.Question.Revision != pick.Revision {
-		return SendResult{}, SendRequest{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+		return SendResult{}, SendRequest{}, feishu.RefusalError(say.T("原来的对话已经变了，请重新确认去处。"))
 	}
 	if choice != "change_part" && (pick.Part != 0 || pick.To != "") {
-		return SendResult{}, SendRequest{}, refusal(say.T("没有这个选项"))
+		return SendResult{}, SendRequest{}, feishu.RefusalError(say.T("没有这个选项"))
 	}
 	if choice != "" && choice != "change_part" && !slices.ContainsFunc(w.Question.Options, func(o RouteOption) bool { return o.Choice == choice }) {
-		return SendResult{}, SendRequest{}, refusal(say.T("没有这个选项"))
+		return SendResult{}, SendRequest{}, feishu.RefusalError(say.T("没有这个选项"))
 	}
 	req := w.Request
 	req.modelPrompt, req.feishuRoute, req.quoted, req.by, req.ownerBinding = w.ModelPrompt, w.Feishu, w.Quoted, who.by, who.ownerBinding
@@ -943,7 +944,7 @@ func pickRoute(ctx context.Context, h *Hub, id string, pick routePick, who SendR
 		// "Combine" still means the original, single destination, which
 		// could have closed while the owner was choosing.
 		if choice != "" && choice != decide.New && !currentSplitChoice(ctx, h, choice, places) {
-			return SendResult{}, req, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+			return SendResult{}, req, feishu.RefusalError(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 	}
 	kept, began := log.Waiting, log.Picked != ""
@@ -990,7 +991,7 @@ func pickRoute(ctx context.Context, h *Hub, id string, pick routePick, who SendR
 // by a request the browser repeats.
 func holdRoute(h *Hub, id string) (release func(), err error) {
 	if _, busy := h.placing.LoadOrStore(id, true); busy {
-		return nil, refusal(say.T("这句正在处理，稍等一下"))
+		return nil, feishu.RefusalError(say.T("这句正在处理，稍等一下"))
 	}
 	return func() { h.placing.Delete(id) }, nil
 }
@@ -1009,7 +1010,7 @@ func waitingFor(ctx context.Context, h *Hub, id string) (store.Route, waiting, e
 
 func alreadyPicked(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
-		return refusal(say.T("这句已经处理过了"))
+		return feishu.RefusalError(say.T("这句已经处理过了"))
 	}
 	return err
 }

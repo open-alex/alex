@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -169,7 +170,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		if strings.TrimSpace(req.Title) == "" {
-			req.Title = titleFrom(req.Goal)
+			req.Title = feishu.TitleFrom(req.Goal)
 			if req.Title == "" {
 				http.Error(w, "goal required", http.StatusBadRequest)
 				return

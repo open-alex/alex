@@ -54,6 +54,7 @@ func collectImports(t *testing.T, pkgDir string) map[string][]string {
 func TestLayerImportBoundaries(t *testing.T) {
 	root := repoRoot(t)
 	rules := map[string][]string{
+		"internal/feishu":   {"github.com/open-alex/alex/internal/hub"},
 		"internal/domain":   {"github.com/open-alex/alex/internal/", "database/sql", "net/http", "os/exec", "modernc.org/"},
 		"internal/protocol": {"github.com/open-alex/alex/internal/store", "github.com/open-alex/alex/internal/hub", "github.com/open-alex/alex/internal/node", "github.com/open-alex/alex/internal/adapter", "database/sql", "net/http", "os/exec"},
 		"internal/store":    {"github.com/open-alex/alex/internal/hub", "github.com/open-alex/alex/internal/node", "github.com/open-alex/alex/internal/adapter", "net/http", "os/exec"},

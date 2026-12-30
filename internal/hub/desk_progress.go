@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -243,7 +244,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 				if text == "" && (state == "replied" || state == resultDoing) {
 					continue
 				}
-				title = cmp.Or(titleFrom(text), title)
+				title = cmp.Or(feishu.TitleFrom(text), title)
 			}
 			if topic := topics[it.Thread]; topic != nil {
 				title = topic.Title

@@ -12,23 +12,11 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
-
-// unnamed is the key under which a conversation keeps the name it has only
-// because the words it was called by were taken back.
-func unnamed(tid domain.ThreadID) string { return "unnamed:" + string(tid) }
-
-// titleFrom is what a conversation is called after the words that began it.
-func titleFrom(words string) string {
-	title := []rune(cleanThreadTitle(words))
-	if len(title) > 48 {
-		return string(title[:48]) + "..."
-	}
-	return string(title)
-}
 
 // unsay takes a sentence its author took back out of everything that is kept
 // about its conversation, and finds another name if it was called by it or by a
@@ -42,7 +30,7 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 	if err != nil || words == "" && !named {
 		return err
 	}
-	first := titleFrom(words) // the goal goes by it still when the conversation has another name by now
+	first := feishu.TitleFrom(words) // the goal goes by it still when the conversation has another name by now
 	var waitErr error
 	if first != "" && msg.Recalled {
 		waitErr = h.store.UnsayWaitTitle(ctx, msg.ID, first, say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04")))
@@ -52,9 +40,9 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 	}
 	var next string
 	_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0 AND content<>'' AND lower(trim(content))<>'/stop' AND external_msg_id NOT LIKE 'pick\_%' ESCAPE '\' ORDER BY rowid LIMIT 1`, th.ID).Scan(&next)
-	if next = titleFrom(next); next == "" {
+	if next = feishu.TitleFrom(next); next == "" {
 		next = say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04"))
-		err = h.store.SetSystemState(ctx, unnamed(th.ID), next)
+		err = h.store.SetSystemState(ctx, feishu.Unnamed(th.ID), next)
 	}
 	if err = errors.Join(err, h.store.Unsay(ctx, th.ID, words, first, next), h.store.Unsay(ctx, th.ID, words, th.Title, next)); err == nil {
 		h.feishuLive.rename(ctx, th.ID, next)
@@ -64,8 +52,8 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 
 // nameAgain calls such a conversation by what is said in it next.
 func nameAgain(ctx context.Context, h *Hub, req SendRequest) error {
-	was, err := h.store.GetSystemState(ctx, unnamed(req.ThreadID))
-	next := titleFrom(cmp.Or(req.title, req.Prompt))
+	was, err := h.store.GetSystemState(ctx, feishu.Unnamed(req.ThreadID))
+	next := feishu.TitleFrom(cmp.Or(req.title, req.Prompt))
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (was == "" || next == "" || req.controlNotice != "" || req.chose) {
 		return nil
 	}
@@ -74,7 +62,7 @@ func nameAgain(ctx context.Context, h *Hub, req SendRequest) error {
 		err = h.store.Unsay(ctx, th.ID, was, was, next)
 		h.feishuLive.rename(ctx, th.ID, next)
 	}
-	return errors.Join(err, h.store.SetSystemState(ctx, unnamed(req.ThreadID), ""))
+	return errors.Join(err, h.store.SetSystemState(ctx, feishu.Unnamed(req.ThreadID), ""))
 }
 
 // forgetWaiting drops a sentence that was taken back and has not gone out yet. It
@@ -110,9 +98,9 @@ func (m *feishuLiveManager) endRecalled(ctx context.Context, message string) {
 	told := correct(ctx, m.hub, row, text)
 	if t := m.cardOf(row.ID); t != nil {
 		if told = told || t.showProcess; t.showProcess {
-			t.end(text, FeishuTurnStateUnsent)
+			t.end(text, feishu.TurnStateUnsent)
 		} else {
-			t.end("", FeishuTurnStateCanceled)
+			t.end("", feishu.TurnStateCanceled)
 		}
 		t.wake(true)
 	} else if row.Status != "pending" || m.holds(row.ID) {
@@ -123,7 +111,7 @@ func (m *feishuLiveManager) endRecalled(ctx context.Context, message string) {
 	if !told {
 		m.wg.Go(func() {
 			if _, err := sayInChat(context.WithoutCancel(ctx), m.hub, row, text, "gone-"+message); err != nil {
-				feishuLog("消息 %s 撤回了，没能说明不会再发: %v", message, err)
+				feishu.Log("消息 %s 撤回了，没能说明不会再发: %v", message, err)
 			}
 		})
 	}
@@ -135,14 +123,14 @@ func correct(ctx context.Context, h *Hub, row domain.OutboxEntry, words string) 
 	var p OutboxPayload
 	_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
 	r := replyTo(ctx, h, p)
-	rich, ok := r.client.(FeishuRichClient)
+	rich, ok := r.client.(feishu.RichClient)
 	if !ok || p.Card == "" {
 		return false
 	}
 	r.target.ThreadID = string(row.ThreadID)
 	h.feishuLive.wg.Go(func() { // nobody has to wait for Feishu
-		if err := rich.PatchCard(context.WithoutCancel(ctx), r.target, p.Card, feishuTextCard(rich, r.target, words)); err != nil {
-			feishuLog("消息 %s 下面的话过时了，但没改成: %v", p.ReplyTo, err)
+		if err := rich.PatchCard(context.WithoutCancel(ctx), r.target, p.Card, feishu.TextCard(rich, r.target, words)); err != nil {
+			feishu.Log("消息 %s 下面的话过时了，但没改成: %v", p.ReplyTo, err)
 		}
 	})
 	return true
@@ -155,13 +143,13 @@ func sayInChat(ctx context.Context, h *Hub, row domain.OutboxEntry, text, key st
 		return "", err
 	}
 	r := replyTo(ctx, h, p)
-	rich, ok := r.client.(FeishuRichClient)
+	rich, ok := r.client.(feishu.RichClient)
 	if !ok || r.target.Restricted {
 		return "", nil
 	}
 	r.target.OriginMessageID = "" // nobody can reply to it any more
 	r.target.ThreadID = string(row.ThreadID)
-	return rich.SendReplyCards(ctx, r.target, instantCards(rich, r.target, FeishuTurnStateRunning, text, buttons...), key)
+	return rich.SendReplyCards(ctx, r.target, feishu.InstantCards(rich, r.target, feishu.TurnStateRunning, text, buttons...), key)
 }
 
 // sentenceWith finds the sentence a message is part of. A picture goes with what
@@ -211,14 +199,14 @@ func (m *feishuLiveManager) rename(ctx context.Context, thread domain.ThreadID, 
 	asking := slices.Collect(maps.Values(m.approvals))
 	m.mu.Unlock()
 	for _, ref := range asking {
-		ref.mu.Lock()
-		shown := ref.approval.ThreadID == thread && !ref.busy && !ref.settled && ref.messageID != ""
-		ref.busy = ref.busy || shown
-		ref.mu.Unlock()
+		ref.Mu.Lock()
+		shown := ref.Approval.ThreadID == thread && !ref.Busy && !ref.Settled && ref.MessageID != ""
+		ref.Busy = ref.Busy || shown
+		ref.Mu.Unlock()
 		if shown {
-			card, _ := requestCard(ctx, m.hub, ref.approval, ref.target, ref.client.Brand(), title)
-			_ = ref.client.PatchCard(ctx, ref.target, ref.messageID, card)
-			ref.showNext(ctx) // it may have been answered meanwhile
+			card, _ := requestCard(ctx, m.hub, ref.Approval, ref.Target, ref.Client.Brand(), title)
+			_ = ref.Client.PatchCard(ctx, ref.Target, ref.MessageID, card)
+			ref.ShowNext(ctx) // it may have been answered meanwhile
 		}
 	}
 	m.mu.Lock()
@@ -348,7 +336,7 @@ func stopRecalled(ctx context.Context, h *Hub, route OutboxPayload, event *callb
 		h.feishuLive.stopSaid(tid)
 		// Another sentence may have begun that turn, which was taken back as well.
 		text, err = leave(ctx, h, tid, []domain.MessageID{d.Item.InputID})
-		stops := []feishuStop{{Thread: tid}} // the card says already which one, and its words are gone
+		stops := []feishu.Stop{{Thread: tid}} // the card says already which one, and its words are gone
 		if now, going := howStopsGo(ctx, h, stops); err == nil && going {
 			text = now
 			offer := route
@@ -362,9 +350,9 @@ func stopRecalled(ctx context.Context, h *Hub, route OutboxPayload, event *callb
 	}
 	resp := &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: text}}
 	r := replyTo(ctx, h, route)
-	if rich, ok := r.client.(FeishuRichClient); ok {
+	if rich, ok := r.client.(feishu.RichClient); ok {
 		r.target.ThreadID = string(tid)
-		resp.Card = &callback.Card{Type: "raw", Data: feishuTextCard(rich, r.target, text)}
+		resp.Card = &callback.Card{Type: "raw", Data: feishu.TextCard(rich, r.target, text)}
 	}
 	return resp
 }

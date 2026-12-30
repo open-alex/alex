@@ -15,6 +15,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -63,7 +64,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	}
 	st := domain.SessionCompleted
 	thStatus := "completed"
-	outcome, toolFinal, cardState := "done", "ok", FeishuTurnStateCompleted
+	outcome, toolFinal, cardState := "done", "ok", feishu.TurnStateCompleted
 	var missionErrMsg string
 	var broke trouble
 	// The words of the turn come after the line that says it was stopped.
@@ -85,9 +86,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	case stopped && ev.EventType != protocol.EventSessionCompleted:
 		// The owner's own stop is no fault of the executor or the goal.
 		st, thStatus = domain.SessionInterrupted, "interrupted"
-		outcome, toolFinal, cardState = "interrupted", "interrupted", FeishuTurnStateCanceled
+		outcome, toolFinal, cardState = "interrupted", "interrupted", feishu.TurnStateCanceled
 	case ev.EventType == protocol.EventSessionError:
-		outcome, toolFinal, cardState = "failed", "failed", FeishuTurnStateFailed
+		outcome, toolFinal, cardState = "failed", "failed", feishu.TurnStateFailed
 		var p struct {
 			turnMeta
 			ErrorClass domain.ErrorClass `json:"error_class"`
@@ -167,7 +168,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	retireApprovals(ctx, h, sess.ID, st)
 	cutOff := toolFinal
 	if outcome == "failed" {
-		cutOff = unclear
+		cutOff = feishu.Unclear
 	}
 	_, _ = h.store.FinalizeRunningToolRuns(ctx, sess.ID, cutOff, h.now())
 	if st == domain.SessionCompleted {
@@ -213,7 +214,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			return err
 		}
 		if stopNotice != "" {
-			outcome, missionErrMsg, cardState = "interrupted", "", FeishuTurnStateCanceled
+			outcome, missionErrMsg, cardState = "interrupted", "", feishu.TurnStateCanceled
 		} else if limitedTrial || broke.copyPending {
 			waits = false
 		} else if ended, waits, err = waitForQuota(ctx, h, th, sess, commandID(meta.ID, meta.Command), broke, savedPrompt, alone); err != nil {
@@ -316,7 +317,7 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 		return false, ""
 	}
 	if err != nil {
-		return false, aside(ctx, h, th, oldSess, say.T("想换成 %s（%s）接着做，没有换成：%s", feishuFriendlyHarnessName(string(cand.Harness)), node.Name, failureReason(ctx, h, err)))
+		return false, aside(ctx, h, th, oldSess, say.T("想换成 %s（%s）接着做，没有换成：%s", feishu.FriendlyHarnessName(string(cand.Harness)), node.Name, failureReason(ctx, h, err)))
 	}
 	return true, ""
 }

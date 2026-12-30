@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -189,7 +190,7 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 		res, err := carryOut(ctx, h, req, log, places, say.T("按意思判断"))
 		if err == nil && verb == decide.Say && res.ThreadID == target.ID {
 			_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "routed:" + log.Message, Kind: store.DeskRouted,
-				Thread: target.ID, Title: cleanThreadTitle(target.Title), Text: shorten(req.Prompt, 600), At: log.At})
+				Thread: target.ID, Title: feishu.CleanThreadTitle(target.Title), Text: shorten(req.Prompt, 600), At: log.At})
 		}
 		return res, err
 	}
@@ -298,7 +299,7 @@ func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult
 		return took, false, nil
 	}
 	if byOthers(ctx, h, *req) {
-		return took, false, refusal(say.T("总台只听本人的。要说的事请新开一条对话"))
+		return took, false, feishu.RefusalError(say.T("总台只听本人的。要说的事请新开一条对话"))
 	}
 	if _, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); errors.Is(err, sql.ErrNoRows) {
 		// A manual selection in the main conversation applies to the desk
@@ -340,7 +341,7 @@ func pastDesk(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	if !req.ForceNewSession || res.ThreadID == "" || req.feishuRoute != nil || !ownWords(ctx, h, req) || !readDesk(ctx, h).On {
 		return
 	}
-	_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "began:" + string(res.ThreadID), Kind: store.DeskBegan, Thread: res.ThreadID, Title: titleFrom(req.Prompt), Text: shorten(req.Prompt, 600), At: h.now()})
+	_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "began:" + string(res.ThreadID), Kind: store.DeskBegan, Thread: res.ThreadID, Title: feishu.TitleFrom(req.Prompt), Text: shorten(req.Prompt, 600), At: h.now()})
 }
 
 // deskOpen lists what a turn is to hear of. Words that still wait on the page go out by

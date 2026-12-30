@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -54,14 +55,14 @@ func whoToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID
 		for _, x := range n.Harnesses {
 			id := string(x.Harness)
 			if x.Harness != now && !available.removed(x.Harness) && (h.nodes.IsOnline(n.ID) || awaited(n.ID)) && !slices.ContainsFunc(others, func(s decide.Spot) bool { return s.ID == id }) {
-				others = append(others, decide.Spot{ID: id, Name: feishuFriendlyHarnessName(id), Known: alsoCalled[x.Harness]})
+				others = append(others, decide.Spot{ID: id, Name: feishu.FriendlyHarnessName(id), Known: alsoCalled[x.Harness]})
 			}
 		}
 	}
 	if len(others) == 0 || now == "" && len(others) == 1 {
 		return nil
 	}
-	return []decide.Question{decide.Who(feishuFriendlyHarnessName(string(now)), others, before, bothEnds(req.Prompt, 200))}
+	return []decide.Question{decide.Who(feishu.FriendlyHarnessName(string(now)), others, before, bothEnds(req.Prompt, 200))}
 }
 
 // goWith hands a sentence to the executor it names. The settings that came along
@@ -83,7 +84,7 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 		i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness })
 		switch here := t.ID == picked; {
 		case i < 0 && here && !t.IsDefault:
-			req.aside = say.T("「%s」这一档里没有 %s，这次用的是它平时的模型。", say.T(t.Name), feishuFriendlyHarnessName(id))
+			req.aside = say.T("「%s」这一档里没有 %s，这次用的是它平时的模型。", say.T(t.Name), feishu.FriendlyHarnessName(id))
 		case i >= 0 && (here || t.IsDefault && selected == ""):
 			selected = t.ID
 			req.Model, req.Effort = t.Candidates[i].Model, t.Candidates[i].Effort
@@ -138,7 +139,7 @@ func offerOther(ctx context.Context, h *Hub, req SendRequest, res SendResult) Se
 		return res
 	}
 	res.OfferHarness = req.maybe
-	if name := feishuFriendlyHarnessName(string(req.maybe)); req.feishuRoute != nil {
+	if name := feishu.FriendlyHarnessName(string(req.maybe)); req.feishuRoute != nil {
 		res.Notice = strings.TrimSpace(res.Notice + "\n\n" + say.T("没有换执行器。想换成 %s 的话，说一声「用 %s 来做」。", name, name))
 	}
 	return res

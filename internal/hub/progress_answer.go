@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -100,7 +101,7 @@ func conversationsSummary(threads []domain.Thread) string {
 		rows := []string{lane.label}
 		for _, th := range threads {
 			if state := lane.statuses[th.Status]; state != "" && len(rows) < 5 {
-				rows = append(rows, fmt.Sprintf("- %s · %s", plainLabel(cleanThreadTitle(th.Title), 32), state))
+				rows = append(rows, fmt.Sprintf("- %s · %s", plainLabel(feishu.CleanThreadTitle(th.Title), 32), state))
 			}
 		}
 		if len(rows) > 1 {

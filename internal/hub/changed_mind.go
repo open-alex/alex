@@ -4,21 +4,12 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
-)
-
-const (
-	// changedMindBy settles a request that nobody pressed a button for: the owner
-	// said something else in its place.
-	changedMindBy = "changed_mind"
-	// The words are kept by the time this is asked, so it may take a moment longer
-	// than what a sentence waits for on its way.
-	mindPatience = 3 * time.Second
 )
 
 // changedMind tells whether what the owner says while a step waits for approval
@@ -36,7 +27,7 @@ func changedMind(ctx context.Context, h *Hub, req SendRequest, f store.Followup,
 	for _, a := range steps {
 		does = append(does, bothEnds(approvalStep(a), 300))
 	}
-	v, ok := inPassing(ctx, h, decide.Changed(strings.Join(does, "\n"), saidUpTo(ctx, h, last), bothEnds(req.Prompt, 200)), ClassifierCandidate.mayStop, mindPatience)
+	v, ok := inPassing(ctx, h, decide.Changed(strings.Join(does, "\n"), saidUpTo(ctx, h, last), bothEnds(req.Prompt, 200)), ClassifierCandidate.mayStop, feishu.MindPatience)
 	return ok && decide.GivenUp(v.Answer)
 }
 
@@ -80,6 +71,6 @@ func stepsAsked(ctx context.Context, h *Hub, sid domain.SessionID) []domain.Appr
 // something else.
 func giveUpSteps(ctx context.Context, h *Hub, sid domain.SessionID) {
 	for _, a := range stepsAsked(ctx, h, sid) {
-		_, _ = h.resolveApprovalWithSource(ctx, a.ID, false, changedMindBy, "", say.T("你改了主意"), false)
+		_, _ = h.resolveApprovalWithSource(ctx, a.ID, false, feishu.ChangedMindBy, "", say.T("你改了主意"), false)
 	}
 }

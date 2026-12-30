@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -75,7 +76,7 @@ func TestWordsInsteadOfApprovingGoStraightThrough(t *testing.T) {
 				if mac.wait(protocol.MethodResolveApproval, 2-len(wait)+i+1, &no); no.Approved {
 					t.Fatalf("words approved of %s", no.ApprovalID)
 				}
-				approvalIs(t, h, id, domain.ApprovalDenied, changedMindBy)
+				approvalIs(t, h, id, domain.ApprovalDenied, feishu.ChangedMindBy)
 			}
 			wantWaiting(t, h, res.ThreadID, "", "")
 			mac.answers(cmd, "大概一万行。")

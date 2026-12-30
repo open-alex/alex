@@ -12,13 +12,10 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
-
-// errCardLost is for a card whose sentence cannot be found. The latest one of the
-// conversation may be another, and doing that again may do harm.
-var errCardLost = refusal(say.Later("找不到这张卡片是哪句话的，可能已经撤回或挪走了。要做就再说一次。"))
 
 // sayAgain does once more what a card is about, however much was said since. If
 // that has to wait, it returns what for.
@@ -34,7 +31,7 @@ func sayAgain(ctx context.Context, h *Hub, event *callback.CardActionTriggerRequ
  WHERE idempotency_key LIKE 'feishu-reply-%' AND (id=?1 OR ?1='' AND ?2<>'' AND json_extract(payload_json,'$.shown.message')=?2)`, row, card).Scan(&key, &raw)
 	var p OutboxPayload
 	if errors.Is(err, sql.ErrNoRows) || err == nil && json.Unmarshal([]byte(raw), &p) != nil {
-		return "", errCardLost
+		return "", feishu.ErrCardLost
 	}
 	if err != nil {
 		return "", err
@@ -60,7 +57,7 @@ func sayAgain(ctx context.Context, h *Hub, event *callback.CardActionTriggerRequ
 		return "", err
 	}
 	if len(words) == 0 || p.ChatType != "p2p" {
-		return "", errCardLost
+		return "", feishu.ErrCardLost
 	}
 	to := p.address()
 	to.Inbound, to.ReplyTo = true, card

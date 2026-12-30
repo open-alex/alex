@@ -1,8 +1,7 @@
-package hub
+package feishu
 
 import (
 	"encoding/json"
-
 	"strings"
 	"unicode/utf8"
 
@@ -54,12 +53,12 @@ type feishuLineSpan struct {
 }
 
 func parseFeishuMarkdownBlocks(md string) []feishuMarkdownBlock {
-	normalized := normalizeFeishuMarkdownNewlines(md)
+	normalized := NormalizeMarkdownNewlines(md)
 	if normalized == "" {
 		return nil
 	}
 	src := []byte(normalized)
-	doc := parseFeishuGFM(src)
+	doc := ParseGFM(src)
 
 	tableSpans := collectFeishuTopLevelTableSpans(src, doc)
 	listItemSpans := collectFeishuTopLevelListItemSpans(src, doc)
@@ -217,7 +216,7 @@ func joinFeishuUnitsText(units []feishuMarkdownUnit) string {
 }
 
 func splitFeishuMarkdownASTChunks(md string, maxChunkBytes int) []string {
-	normalized := normalizeFeishuMarkdownNewlines(md)
+	normalized := NormalizeMarkdownNewlines(md)
 	if normalized == "" {
 		return nil
 	}
@@ -470,7 +469,7 @@ func splitFeishuProseOrGenericBlockSafely(textVal string, firstBudget, maxChunkB
 		cut := findFeishuSafeProseCut(remaining, limit)
 		piece := strings.TrimSpace(remaining[:cut])
 		if piece != "" {
-			chunks = append(chunks, closeMarkdownFences(piece))
+			chunks = append(chunks, CloseMarkdownFences(piece))
 		}
 		remaining = strings.TrimSpace(remaining[cut:])
 	}

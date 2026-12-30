@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -138,7 +139,7 @@ func resultRoutes(h *Hub, mux *http.ServeMux) {
 			switch {
 			case errors.Is(err, store.ErrNoResult) || errors.Is(err, sql.ErrNoRows):
 				http.NotFound(w, r)
-			case say.Ours(err) || errors.As(err, new(refusal)):
+			case say.Ours(err) || errors.As(err, new(feishu.RefusalError)):
 				http.Error(w, err.Error(), http.StatusConflict)
 			case err != nil:
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -210,7 +211,7 @@ func resultRoutes(h *Hub, mux *http.ServeMux) {
 func commitFactsOf(ctx context.Context, h *Hub, p store.Product, file string) (out protocol.CommitFacts, err error) {
 	raw, err := h.nodes.callRPC(ctx, p.Node, protocol.MethodCommitFacts, protocol.CommitAsk{Dirs: []string{p.Repo}, Commit: p.Commit, File: file}, 15*time.Second)
 	if err != nil {
-		return out, refusal(whyNoFile(ctx, h, p.Node, err))
+		return out, feishu.RefusalError(whyNoFile(ctx, h, p.Node, err))
 	}
 	return out, json.Unmarshal(raw, &out)
 }

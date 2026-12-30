@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -253,7 +254,7 @@ func TestAnotherBotKnowsHim(t *testing.T) {
 	cfg.AppID = "cli_the_next_bot"
 	raw, err := json.Marshal(cfg)
 	if err == nil {
-		err = h.store.SetSystemState(t.Context(), feishuConfigKey, string(raw))
+		err = h.store.SetSystemState(t.Context(), feishu.ConfigKey, string(raw))
 	}
 	if err != nil {
 		t.Fatal(err)

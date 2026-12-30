@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -696,10 +697,10 @@ func TestFeishuReplySaysWhyThereIsANewSession(t *testing.T) {
 			h, client := setupFeishuLiveHub(t, mock, tc.live)
 			defer h.StopFeishu(context.Background())
 			th, sess := seedWarmDM(t, h, domain.SessionCompleted, time.Minute)
-			target := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: "p2p", Restricted: !tc.want}
+			target := feishu.ReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_1", ChatType: "p2p", Restricted: !tc.want}
 			h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: th.ID, SessionID: sess.ID, Harness: domain.HarnessCC, Notice: "已换新会话，原因是换了权限" + carried}, target, tc.live, "")
 			h.feishuLive.OnAssistantMessage(sess.ID, "msg_1", "接着改完了", "")
-			h.feishuLive.OnSessionTerminal(t.Context(), th.ID, sess.ID, FeishuTurnStateCompleted, "")
+			h.feishuLive.OnSessionTerminal(t.Context(), th.ID, sess.ID, feishu.TurnStateCompleted, "")
 			waitForCondition(t, 5*time.Second, func() bool { return h.feishuLive.findTurn(th.ID, sess.ID) == nil }, "the reply")
 			var last string
 			for _, call := range mock.snapshotCalls() {
@@ -746,7 +747,7 @@ func (k *talk) revision() string {
 // searching the whole disk for it.
 func TestSwitchingExecutorsHandsOverThePictures(t *testing.T) {
 	k := newTalk(t)
-	k.h.assets = NewAssetStore(k.h.store, t.TempDir(), 0)
+	k.h.assets = feishu.NewAssetStore(k.h.store, t.TempDir(), 0)
 	file := func(id, name, kind string, size int64) string {
 		if _, err := k.h.store.CreateAsset(t.Context(), domain.Asset{ID: id, Name: name, ContentType: kind, SizeBytes: size, SHA256: id, StoragePath: id}); err != nil {
 			t.Fatal(err)

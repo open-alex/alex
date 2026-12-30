@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -60,7 +61,7 @@ func groupsOf(ctx context.Context, h *Hub, list []domain.Thread) (map[domain.Thr
 		return nil, err
 	}
 	for _, g := range groups {
-		known[domain.ExternalTrustDomain(botKey(g.Bot, g.ChatID))] = &whichGroup{Name: g.Name, By: named(g.ProfileID)}
+		known[domain.ExternalTrustDomain(feishu.BotKey(g.Bot, g.ChatID))] = &whichGroup{Name: g.Name, By: named(g.ProfileID)}
 	}
 	out, seen := map[domain.ThreadID]*whichGroup{}, map[domain.ChatID]*whichGroup{}
 	for _, th := range list {
@@ -159,7 +160,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		origins := cameFrom(r.Context(), h, begun, topics, owner && onHisPage(h, r))
 		for _, th := range page.Threads {
-			th.Title = cleanThreadTitle(th.Title)
+			th.Title = feishu.CleanThreadTitle(th.Title)
 			th.Unread = th.Unread || unread[th.ID] != ""
 			origin := origins[th.ID]
 			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: origin.from, Group: groups[th.ID], Project: projects[th.ID], Topic: origin.topic, NoMatter: noMatter[th.ID], PinnedAt: pinned[th.ID]}
@@ -204,7 +205,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			th, latestSess, window := view.Thread, view.Session, view.Window
-			th.Title = cleanThreadTitle(th.Title)
+			th.Title = feishu.CleanThreadTitle(th.Title)
 			if latestSess != nil {
 				latestSess.PermissionMode = asLeft(r.Context(), h, *latestSess)
 			}
@@ -396,7 +397,7 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 	}
 	title := ""
 	if change.Title != nil {
-		title = cleanThreadTitle(*change.Title)
+		title = feishu.CleanThreadTitle(*change.Title)
 		switch {
 		case title == "":
 			http.Error(w, say.T("名字不能是空的"), http.StatusBadRequest)

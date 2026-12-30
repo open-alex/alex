@@ -13,6 +13,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -26,22 +27,22 @@ func choiceCard(h *Hub, c store.Choice, brand string) map[string]any {
 	}
 	page := ""
 	if base := webBase(h); base != "" {
-		page = wrapFeishuAppLink(strings.TrimRight(base, "/")+"/c/"+string(c.Thread), base, brand, feishuLinkOpenSidebarSemi)
+		page = feishu.WrapAppLink(strings.TrimRight(base, "/")+"/c/"+string(c.Thread), base, brand, feishu.LinkOpenSidebarSemi)
 	}
-	title := feishuTruncatePlain(cleanThreadTitle(c.Title), 44)
+	title := feishu.TruncatePlain(feishu.CleanThreadTitle(c.Title), 44)
 	label, foot := say.T("等你选"), say.T("也可以在对话里直接说")
 	if c.State != store.ChoiceOpen {
 		label, foot = choiceEnd(c), c.Ended.Local().Format("15:04")
 	}
-	add("normal_v2", "0px", fmt.Sprintf("**%s**", feishuEscapeInlineMD(c.Question)))
+	add("normal_v2", "0px", fmt.Sprintf("**%s**", feishu.EscapeInlineMD(c.Question)))
 	if title != "" {
-		add("x-small", "2px 0px 0px 0px", "<font color='grey'>"+feishuEscapeInlineMD(title)+"</font>")
+		add("x-small", "2px 0px 0px 0px", "<font color='grey'>"+feishu.EscapeInlineMD(title)+"</font>")
 	}
 	for i, o := range c.Options {
 		if c.State != store.ChoiceOpen {
 			continue
 		}
-		name, result := o.Name, feishuEscapeInlineMD(o.Result)
+		name, result := o.Name, feishu.EscapeInlineMD(o.Result)
 		if i == c.Recommended {
 			result = say.T("推荐") + " · " + result
 		}
@@ -53,17 +54,17 @@ func choiceCard(h *Hub, c store.Choice, brand string) map[string]any {
 		add("x-small", "0px", "<font color='grey'>"+result+"</font>")
 	}
 	if c.State == store.ChoicePicked {
-		add("normal_v2", "6px 0px 0px 0px", feishuEscapeInlineMD(label))
-		add("x-small", "0px", "<font color='grey'>"+feishuEscapeInlineMD(c.Options[c.Picked].Result)+"</font>")
+		add("normal_v2", "6px 0px 0px 0px", feishu.EscapeInlineMD(label))
+		add("x-small", "0px", "<font color='grey'>"+feishu.EscapeInlineMD(c.Options[c.Picked].Result)+"</font>")
 	} else if c.State != store.ChoiceOpen {
-		add("normal_v2", "6px 0px 0px 0px", feishuEscapeInlineMD(label))
+		add("normal_v2", "6px 0px 0px 0px", feishu.EscapeInlineMD(label))
 	}
-	elements = append(elements, buildFeishuCompactFooter(foot, page))
+	elements = append(elements, feishu.BuildCompactFooter(foot, page))
 	return map[string]any{
 		"schema": "2.0",
-		"config": map[string]any{"update_multi": true, "width_mode": "default", "summary": map[string]any{"content": say.T("%s：%s", label, feishuTruncatePlain(c.Question, 64))}},
+		"config": map[string]any{"update_multi": true, "width_mode": "default", "summary": map[string]any{"content": say.T("%s：%s", label, feishu.TruncatePlain(c.Question, 64))}},
 		"body": map[string]any{
-			"direction": "vertical", "vertical_spacing": feishuCompactBodySpacing, "padding": feishuTraceBodyPadding, "elements": elements,
+			"direction": "vertical", "vertical_spacing": feishu.CompactBodySpacing, "padding": feishu.TraceBodyPadding, "elements": elements,
 		},
 	}
 }
@@ -83,7 +84,7 @@ func waitingChoices(ctx context.Context, h *Hub, since time.Time) (out []notice,
 		if err == nil && row.Status != "pending" {
 			continue
 		}
-		out = append(out, notice{id: q.ID, label: say.T("等你选"), why: say.T("要你选一个做法"), thread: q.Thread, title: cleanThreadTitle(q.Title), choice: &q, old: q.At.Before(since), recorded: err == nil})
+		out = append(out, notice{id: q.ID, label: say.T("等你选"), why: say.T("要你选一个做法"), thread: q.Thread, title: feishu.CleanThreadTitle(q.Title), choice: &q, old: q.At.Before(since), recorded: err == nil})
 	}
 	return out, nil
 }
@@ -105,7 +106,7 @@ func askInFeishu(ctx context.Context, h *Hub, c store.Choice) {
 		defer cancel()
 		sent, err := client.SendInteractiveCard(ctx, target, choiceCard(h, c, client.Brand()), noticePrefix+c.ID)
 		if err != nil {
-			feishuLog("「%s」没问到飞书对话里: %v", c.Question, err)
+			feishu.Log("「%s」没问到飞书对话里: %v", c.Question, err)
 			return
 		}
 		_, _ = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: noticePrefix + c.ID, Status: "sent", PayloadJSON: noticeState{Message: sent, Asks: true, Bot: route.BotScope}.String()})
@@ -124,11 +125,11 @@ func settleChoiceCards(ctx context.Context, h *Hub) {
 	if err != nil {
 		return
 	}
-	target := FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishuLinkOpenSidebarSemi}
+	target := feishu.ReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishu.LinkOpenSidebarSemi}
 	for _, c := range list {
 		var sent noticeState
 		_ = json.Unmarshal([]byte(c.Payload), &sent)
-		client, ok := h.botClient(ctx, sent.Bot).(FeishuRichClient)
+		client, ok := h.botClient(ctx, sent.Bot).(feishu.RichClient)
 		if !ok {
 			continue
 		}
@@ -168,7 +169,7 @@ func pickFromCard(ctx context.Context, h *Hub, bot *botConnection, event *callba
 	ctx = context.WithoutCancel(ctx)
 	done := make(chan *callback.CardActionTriggerResponse, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
+		ctx, cancel := context.WithTimeout(ctx, feishu.CardActionAsyncTimeout)
 		defer cancel()
 		c, res, err := pickChoice(ctx, h, id, option, speaker{Name: theOwner, Proved: true}, &route)
 		var over choiceOverError
@@ -212,7 +213,7 @@ func followTap(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	payload, _ := json.Marshal(r.route)
 	row, e := h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "feishu-reply-" + req.ExternalMsgID, PayloadJSON: string(payload)})
 	if err = cmp.Or(err, e); err != nil {
-		feishuLog("选好了，但飞书里接不上回复: %v", err)
+		feishu.Log("选好了，但飞书里接不上回复: %v", err)
 		return
 	}
 	r.id = row.ID

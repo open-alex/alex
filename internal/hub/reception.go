@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -80,7 +81,7 @@ func nameSeat(ctx context.Context, h *Hub, tid domain.ThreadID) {
 		if m.SenderType != "user" || m.SenderID != "web" || h.store.Repeated(ctx, m.ID) {
 			continue // what was passed on is not what it holds
 		}
-		if title := titleFrom(m.Content); title != "" {
+		if title := feishu.TitleFrom(m.Content); title != "" {
 			_ = h.store.ChangeThread(ctx, tid, title, nil)
 			return
 		}
@@ -148,7 +149,7 @@ func matters(ctx context.Context, h *Hub, current domain.ThreadID, anew bool) st
 			state = "答过了：" + plainLabel(text, 80)
 		}
 		n++
-		rows.WriteString("\n- 《" + plainLabel(cleanThreadTitle(th.Title), 60) + "》（thread_id " + string(id) + "）" + state)
+		rows.WriteString("\n- 《" + plainLabel(feishu.CleanThreadTitle(th.Title), 60) + "》（thread_id " + string(id) + "）" + state)
 	}
 	var b strings.Builder
 	if n > 0 {
@@ -170,7 +171,7 @@ func matters(ctx context.Context, h *Hub, current domain.ThreadID, anew bool) st
 	}
 	if len(tail) > 0 {
 		slices.Reverse(tail)
-		b.WriteString("\n\n上一位接待《" + plainLabel(cleanThreadTitle(before.Title), 60) + "》（thread_id " + string(before.ID) + "）最后几句，接得上就接：\n" + strings.Join(tail, "\n"))
+		b.WriteString("\n\n上一位接待《" + plainLabel(feishu.CleanThreadTitle(before.Title), 60) + "》（thread_id " + string(before.ID) + "）最后几句，接得上就接：\n" + strings.Join(tail, "\n"))
 	}
 	return b.String()
 }
@@ -257,7 +258,7 @@ func deskPass(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	// It stands where it went and no longer here, as if he had said it there.
 	err = h.store.MarkRepeated(ctx, domain.MessageID(e.Input))
 	target, e2 := h.store.GetThread(ctx, res.ThreadID)
-	title := plainLabel(cleanThreadTitle(target.Title), 60)
+	title := plainLabel(feishu.CleanThreadTitle(target.Title), 60)
 	if _, e3 := h.store.SettleDeskEvent(ctx, e.ID, store.DeskSettled, say.T("原话交给《%s》了", title)); cmp.Or(err, e2, e3) != nil {
 		return nil, cmp.Or(err, e2, e3)
 	}

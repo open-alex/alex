@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -92,7 +93,7 @@ func TestFeishuCSVAndPicture(t *testing.T) {
 
 func TestCSVUploadChecksTheBodyAndMediaType(t *testing.T) {
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 4<<20)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 4<<20)
 	for _, tc := range []struct {
 		name, mime, data string
 		code             int

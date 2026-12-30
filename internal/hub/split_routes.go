@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -45,7 +46,7 @@ func splitDestinations(ctx context.Context, h *Hub, near []place) []RouteOption 
 		if p.shared || p.aside || !splitTarget(ctx, h, p.Thread) {
 			continue
 		}
-		name := plainLabel(cleanThreadTitle(p.Title), 48)
+		name := plainLabel(feishu.CleanThreadTitle(p.Title), 48)
 		if name != "" {
 			out = append(out, RouteOption{decide.Say + "_" + string(p.ID), say.T("接着说「%s」", name)})
 		}
@@ -98,7 +99,7 @@ func currentSplitChoice(ctx context.Context, h *Hub, choice string, places []pla
 
 func changePart(ctx context.Context, h *Hub, log store.Route, w waiting, choice routePick, places []place) (SendResult, error) {
 	q := &w.Question
-	denied := func() (SendResult, error) { return SendResult{}, refusal(say.T("没有这个选项")) }
+	denied := func() (SendResult, error) { return SendResult{}, feishu.RefusalError(say.T("没有这个选项")) }
 	if log.Picked != "" && log.Picked != decide.Split || len(q.Parts) != 2 || choice.Part < 1 || choice.Part > 2 || len(q.Destinations) == 0 {
 		return denied()
 	}
@@ -129,7 +130,7 @@ func changePart(ctx context.Context, h *Hub, log store.Route, w waiting, choice 
 			return denied()
 		}
 		if !currentSplitChoice(ctx, h, choice.To, places) {
-			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+			return SendResult{}, feishu.RefusalError(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 	}
 	part.Choice, part.Label = choice.To, q.Destinations[at].Label

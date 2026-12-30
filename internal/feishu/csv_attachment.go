@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"bufio"

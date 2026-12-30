@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -128,7 +129,7 @@ func finishedTurns(ctx context.Context, h *Hub, since time.Time) (out []notice, 
 			continue
 		}
 		c.why = said.Text
-		c.text = feishuEscapeInlineMD(said.Text) + "\n" + say.T("用时 %s", spent(turn.ended.Sub(turn.began)))
+		c.text = feishu.EscapeInlineMD(said.Text) + "\n" + say.T("用时 %s", spent(turn.ended.Sub(turn.began)))
 		if n := len(said.Files); n > 0 {
 			c.text += " · " + say.T("改了 %d 个文件", n)
 		}

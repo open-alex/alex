@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -69,7 +70,7 @@ func hisLogins(h *Hub, writer domain.NodeID) func(context.Context, []string) ([]
 	return func(ctx context.Context, addresses []string) ([]bool, error) {
 		at := h.nodes.connected()
 		if len(at) == 0 || writer != "" && !slices.Contains(at, writer) {
-			feishuLog("文字里有邮箱，写它的设备 %s 不在，都当作是本人登录用的", writer)
+			feishu.Log("文字里有邮箱，写它的设备 %s 不在，都当作是本人登录用的", writer)
 			return nil, errNodeOffline
 		}
 		his, errs := make([]bool, len(addresses)), make([]error, len(at))
@@ -85,7 +86,7 @@ func hisLogins(h *Hub, writer domain.NodeID) func(context.Context, []string) ([]
 					err = errOldDevice
 				}
 				if errs[i] = err; err != nil {
-					feishuLog("设备 %s 说不出文字里的邮箱是不是本人登录用的，都当作是: %v", node, err)
+					feishu.Log("设备 %s 说不出文字里的邮箱是不是本人登录用的，都当作是: %v", node, err)
 				}
 			})
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -69,8 +70,8 @@ func whatItSaid(ctx context.Context, h *Hub, reply domain.MessageID) (text strin
 }
 
 // sendFinding sends it like any other answer.
-func sendFinding(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, c notice) (string, error) {
-	in := FeishuReplyCardInput{Title: c.title, Markdown: c.answer, State: FeishuTurnStateCompleted, ThreadID: string(c.thread), ChatType: target.ChatType}
+func sendFinding(ctx context.Context, h *Hub, client *feishu.OpenLarkClient, target feishu.ReplyTarget, c notice) (string, error) {
+	in := feishu.ReplyCardInput{Title: c.title, Markdown: c.answer, State: feishu.TurnStateCompleted, ThreadID: string(c.thread), ChatType: target.ChatType}
 	if target.WebBaseURL != "" {
 		in.WebURL = strings.TrimRight(target.WebBaseURL, "/") + c.path()
 	}
@@ -79,7 +80,7 @@ func sendFinding(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targ
 		got = bring(ctx, h, client, c.row.ID, c.thread, c.answer)
 		in.Whole, in.Markdown = got.whole, in.Markdown+got.note
 	}
-	cards := BuildFeishuReplyCards(in, FeishuCardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures})
+	cards := feishu.BuildReplyCards(in, feishu.CardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures})
 	sent, err := client.SendReplyCards(ctx, target, cards, noticePrefix+c.id)
 	if err == nil {
 		err = got.queueFiles(context.WithoutCancel(ctx), h)

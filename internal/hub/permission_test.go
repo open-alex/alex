@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -673,24 +674,24 @@ func TestShownTierIsTheOneInEffect(t *testing.T) {
 
 // What auto stopped stands in the card itself, not only in the folded steps.
 func TestFeishuCardSaysWhatAutoStopped(t *testing.T) {
-	step := FeishuToolStep{RawTool: "Bash", Summary: "rm -rf ../old-data", Output: "没有点名这个目录", Status: "blocked"}
-	card := func(snap FeishuTurnCardSnapshot) string {
-		b, _ := json.Marshal(BuildFeishuTurnCard(snap, FeishuTurnCardOptions{}))
+	step := feishu.ToolStep{RawTool: "Bash", Summary: "rm -rf ../old-data", Output: "没有点名这个目录", Status: "blocked"}
+	card := func(snap feishu.TurnCardSnapshot) string {
+		b, _ := json.Marshal(feishu.BuildTurnCard(snap, feishu.TurnCardOptions{}))
 		return string(b)
 	}
-	snap := FeishuTurnCardSnapshot{State: FeishuTurnStateCompleted, Markdown: "其余的都做完了。", Tools: []FeishuToolStep{step, {RawTool: "Bash", Summary: "ls", Status: "done"}}}
-	if body := BuildFeishuTurnBodyMarkdown(snap, FeishuTurnCardOptions{}); !strings.Contains(body, "自动模式拦下了 rm -rf ../old-data：没有点名这个目录") || !strings.Contains(body, "其余的都做完了。") || strings.Contains(body, "拦下了 ls") {
+	snap := feishu.TurnCardSnapshot{State: feishu.TurnStateCompleted, Markdown: "其余的都做完了。", Tools: []feishu.ToolStep{step, {RawTool: "Bash", Summary: "ls", Status: "done"}}}
+	if body := feishu.BuildTurnBodyMarkdown(snap, feishu.TurnCardOptions{}); !strings.Contains(body, "自动模式拦下了 rm -rf ../old-data：没有点名这个目录") || !strings.Contains(body, "其余的都做完了。") || strings.Contains(body, "拦下了 ls") {
 		t.Fatal(body)
 	}
 	if !strings.Contains(card(snap), "自动模式拦下了 rm -rf ../old-data") {
 		t.Fatal(card(snap))
 	}
-	snap.Tools = []FeishuToolStep{step, step, step, step, step}
-	if body := BuildFeishuTurnBodyMarkdown(snap, FeishuTurnCardOptions{}); strings.Count(body, "自动模式拦下了") != 3 || !strings.Contains(body, "另有 2 步也被拦下") {
+	snap.Tools = []feishu.ToolStep{step, step, step, step, step}
+	if body := feishu.BuildTurnBodyMarkdown(snap, feishu.TurnCardOptions{}); strings.Count(body, "自动模式拦下了") != 3 || !strings.Contains(body, "另有 2 步也被拦下") {
 		t.Fatal(body)
 	}
 	snap.Restricted = true
-	if body := BuildFeishuTurnBodyMarkdown(snap, FeishuTurnCardOptions{}); strings.Contains(body, "拦下") {
+	if body := feishu.BuildTurnBodyMarkdown(snap, feishu.TurnCardOptions{}); strings.Contains(body, "拦下") {
 		t.Fatal(body)
 	}
 }

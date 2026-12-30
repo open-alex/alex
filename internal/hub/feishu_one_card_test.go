@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -302,7 +303,7 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 			}
 			if sid := turns[0].Item.SessionID; d.h.feishuLive.running(sid) != nil {
 				d.h.feishuLive.OnAssistantMessage(sid, "msg_early", "标题改短了", "")
-				d.h.feishuLive.OnSessionTerminal(d.Context(), d.thread, sid, FeishuTurnStateCompleted, "")
+				d.h.feishuLive.OnSessionTerminal(d.Context(), d.thread, sid, feishu.TurnStateCompleted, "")
 				for end := time.Now().Add(3 * time.Second); d.h.feishuLive.holds(row) && time.Now().Before(end); {
 					time.Sleep(5 * time.Millisecond)
 				}
@@ -447,8 +448,8 @@ func TestTheWorkerSendsWhatARowSaysTheSecondTime(t *testing.T) {
 func TestAMessageThatIsNotAnsweredLosesItsMark(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	h, client := setupFeishuLiveHub(t, mock, true)
-	h.feishuLive.reactions.keep("om_a", "", "rx_9")
-	h.feishuLive.reactions.SetState(t.Context(), client, "om_a", FeishuReactionStopped)
+	h.feishuLive.reactions.Keep("om_a", "", "rx_9")
+	h.feishuLive.reactions.SetState(t.Context(), client, "om_a", feishu.ReactionStopped)
 	for _, c := range mock.snapshotCalls() {
 		if c.Method == http.MethodDelete && strings.HasSuffix(c.Path, "/messages/om_a/reactions/rx_9") {
 			return
@@ -496,8 +497,8 @@ func TestASentenceThatIsSentAgainAndAgainIsAlwaysUnderWay(t *testing.T) {
 func TestShowingAMessageTwiceOpensOneCard(t *testing.T) {
 	d := newRefusedDesk(t, true, false)
 	cmd := d.mac.taken(1)
-	client, _ := d.h.getFeishuClient(t.Context()).(FeishuRichClient)
-	d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: cmd.SessionID}, FeishuReplyTarget{OriginMessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p"}, true, d.row("om_a"))
+	client, _ := d.h.getFeishuClient(t.Context()).(feishu.RichClient)
+	d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: cmd.SessionID}, feishu.ReplyTarget{OriginMessageID: "om_a", ChatID: "oc_dm", ChatType: "p2p"}, true, d.row("om_a"))
 	d.mac.answers(cmd, "手册分三章")
 	d.reads("om_a", "DONE", "手册分三章")
 	if n := cardsUnder(d.mock, "om_a"); n != 1 {
@@ -510,7 +511,7 @@ func TestShowingAMessageTwiceOpensOneCard(t *testing.T) {
 func TestTwoAtOnceShowOneFeishuCard(t *testing.T) {
 	d := newRefusedDesk(t, true, false)
 	d.mac.taken(1)
-	client, _ := d.h.getFeishuClient(t.Context()).(FeishuRichClient)
+	client, _ := d.h.getFeishuClient(t.Context()).(feishu.RichClient)
 	row, err := d.h.store.CreateOutbox(t.Context(), domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "feishu-reply-om_t", PayloadJSON: `{"inbound":true,"chat_id":"oc_dm","chat_type":"p2p","reply_to":"om_t"}`})
 	if err != nil {
 		t.Fatal(err)
@@ -518,7 +519,7 @@ func TestTwoAtOnceShowOneFeishuCard(t *testing.T) {
 	var all sync.WaitGroup
 	for range 12 {
 		all.Go(func() {
-			d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: "ses_x"}, FeishuReplyTarget{OriginMessageID: "om_t", ChatID: "oc_dm", ChatType: "p2p"}, true, row.ID)
+			d.h.feishuLive.StartTurn(t.Context(), client, SendResult{ThreadID: d.thread, SessionID: "ses_x"}, feishu.ReplyTarget{OriginMessageID: "om_t", ChatID: "oc_dm", ChatType: "p2p"}, true, row.ID)
 		})
 	}
 	all.Wait()

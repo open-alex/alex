@@ -13,6 +13,7 @@ import (
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -41,7 +42,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	named := func(th domain.Thread, words ...string) string {
 		t.Helper()
 		if th.Title == "" {
-			th.Title = titleFrom(words[0])
+			th.Title = feishu.TitleFrom(words[0])
 		}
 		th, err := h.store.CreateThread(t.Context(), th, store.ByOwner)
 		if err != nil {
@@ -96,7 +97,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 			}
 		}
 		before := asked()
-		if got := named(domain.Thread{}, said, "税号填错了。"); (got == "报税退回的原因") != c.named || !c.named && got != titleFrom(said) {
+		if got := named(domain.Thread{}, said, "税号填错了。"); (got == "报税退回的原因") != c.named || !c.named && got != feishu.TitleFrom(said) {
 			t.Errorf("%s, yet it is called %q", c.why, got)
 		}
 		if n := asked() - before; (n == 1) != c.named || n > 1 {
@@ -145,7 +146,7 @@ func TestConversationIsNamedAfterItsFirstAnswer(t *testing.T) {
 	}
 	// What he takes back is not to live on in a name made of it.
 	const back = "这张不对 [FAKE:TITLE:发票抬头重开]"
-	th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(back)}, store.ByOwner)
+	th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: feishu.TitleFrom(back)}, store.ByOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ func TestTitleIsAskedForWithWhatHeAsks(t *testing.T) {
 			h, old := ownerDesk(t)
 			old.drop()
 			mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) { d.repos = []protocol.RepositoryIdentity{} })
-			th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(said[0])}, store.ByOwner)
+			th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: feishu.TitleFrom(said[0])}, store.ByOwner)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -376,7 +377,7 @@ func TestNothingIsCalledByWhatHeTookBack(t *testing.T) {
 		plain  = "周报也写一下"
 		name   = "保存密码"
 	)
-	if titleFrom(secret) == secret {
+	if feishu.TitleFrom(secret) == secret {
 		t.Fatal("a title is to be shorter than what he said")
 	}
 	for what, c := range map[string]struct {
@@ -411,7 +412,7 @@ func TestNothingIsCalledByWhatHeTookBack(t *testing.T) {
 				of = append(of, m.ID)
 			}
 			if c.of > 0 {
-				if ok, err := h.store.NameThread(t.Context(), id, of[:c.of], titleFrom(c.said[0]), name); !ok || err != nil {
+				if ok, err := h.store.NameThread(t.Context(), id, of[:c.of], feishu.TitleFrom(c.said[0]), name); !ok || err != nil {
 					t.Fatal(ok, err)
 				}
 			}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 const devicesNote = "alex 是 Alex 自己：现在的版本、提交、这一版什么时候换上的（in_use_since）、这次什么时候启动的（started）。问 Alex 的版本和状态就照它答，" +
@@ -65,7 +66,7 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 		}
 		var executors []map[string]any
 		for _, x := range n.Harnesses {
-			one := map[string]any{"name": feishuFriendlyHarnessName(string(x.Harness)), "usable": online && !available.removed(x.Harness) && IsHarnessReady(n, x.Harness)}
+			one := map[string]any{"name": feishu.FriendlyHarnessName(string(x.Harness)), "usable": online && !available.removed(x.Harness) && IsHarnessReady(n, x.Harness)}
 			if x.Version != "" {
 				one["version"] = x.Version
 			}
@@ -87,7 +88,7 @@ func deviceList(ctx context.Context, h *Hub, asking domain.Session) (map[string]
 				continue
 			}
 			th, _ := h.store.GetThread(ctx, d.Item.ThreadID)
-			doing = append(doing, plainLabel(cleanThreadTitle(th.Title), 40))
+			doing = append(doing, plainLabel(feishu.CleanThreadTitle(th.Title), 40))
 		}
 		row["doing"], row["doing_count"], row["waiting_count"] = doing[:min(len(doing), 8)], len(doing), waiting
 		rows = append(rows, row)

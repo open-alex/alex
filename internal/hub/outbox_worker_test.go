@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 type fakeReplyCall struct {
@@ -25,20 +26,20 @@ type fakeFeishuSender struct {
 	errFn func(attempt int, call fakeReplyCall) error
 }
 
-func (f *fakeFeishuSender) GetMessage(_ context.Context, _ string) (FeishuMessage, error) {
-	return FeishuMessage{}, nil
+func (f *fakeFeishuSender) GetMessage(_ context.Context, _ string) (feishu.Message, error) {
+	return feishu.Message{}, nil
 }
 
-func (f *fakeFeishuSender) ListRecentMessages(_ context.Context, _ string, _ int) ([]FeishuMessage, string, error) {
+func (f *fakeFeishuSender) ListRecentMessages(_ context.Context, _ string, _ int) ([]feishu.Message, string, error) {
 	return nil, "fake", nil
 }
 
-func (f *fakeFeishuSender) SearchMessages(_ context.Context, _ string, _ int) ([]FeishuMessage, string, error) {
+func (f *fakeFeishuSender) SearchMessages(_ context.Context, _ string, _ int) ([]feishu.Message, string, error) {
 	return nil, "fake", nil
 }
 
-func (f *fakeFeishuSender) ReplyMessage(_ context.Context, to FeishuReplyTarget, text string) error {
-	if err := to.private(); err != nil {
+func (f *fakeFeishuSender) ReplyMessage(_ context.Context, to feishu.ReplyTarget, text string) error {
+	if err := to.Private(); err != nil {
 		return err
 	}
 	return f.sent(fakeReplyCall{ChatID: to.ChatID, ReplyTo: to.OriginMessageID, Text: text})
@@ -56,8 +57,8 @@ func (f *fakeFeishuSender) sent(call fakeReplyCall) error {
 	return nil
 }
 
-func (f *fakeFeishuSender) postGroup(_ context.Context, at groupPlace, text decide.Cleared, whom, _ string) (groupPost, error) {
-	return "", f.sent(fakeReplyCall{ChatID: at.Chat, ReplyTo: at.Under, Text: called(whom) + text.In(at.room())})
+func (f *fakeFeishuSender) PostGroup(_ context.Context, at feishu.GroupPlace, text decide.Cleared, whom, _ string) (feishu.GroupPost, error) {
+	return "", f.sent(fakeReplyCall{ChatID: at.Chat, ReplyTo: at.Under, Text: feishu.Called(whom) + text.In(at.Room())})
 }
 
 func (f *fakeFeishuSender) getCalls() []fakeReplyCall {
@@ -72,7 +73,7 @@ func TestOutboxWorkerDrainsPendingAndSkipsNeedsReview(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
 	fake := &fakeFeishuSender{}
-	w := NewOutboxWorker(h.Store(), func(_ context.Context) FeishuClient { return fake }, OutboxWorkerConfig{
+	w := NewOutboxWorker(h.Store(), func(_ context.Context) feishu.Client { return fake }, OutboxWorkerConfig{
 		BaseBackoff: 10 * time.Millisecond,
 		MaxRetries:  3,
 	})
@@ -161,7 +162,7 @@ func TestOutboxWorkerRetryBackoffAndMaxRetries(t *testing.T) {
 			return nil
 		},
 	}
-	w := NewOutboxWorker(h.Store(), func(_ context.Context) FeishuClient { return fake }, OutboxWorkerConfig{
+	w := NewOutboxWorker(h.Store(), func(_ context.Context) feishu.Client { return fake }, OutboxWorkerConfig{
 		BaseBackoff: 10 * time.Second,
 		MaxBackoff:  60 * time.Second,
 		MaxRetries:  3,
@@ -211,7 +212,7 @@ func TestOutboxWorkerRetryBackoffAndMaxRetries(t *testing.T) {
 
 	// Exhaust max retries -> transitions to 'failed'.
 	alwaysFail := &fakeFeishuSender{errFn: func(_ int, _ fakeReplyCall) error { return errors.New("perm 500") }}
-	wFail := NewOutboxWorker(h.Store(), func(_ context.Context) FeishuClient { return alwaysFail }, OutboxWorkerConfig{
+	wFail := NewOutboxWorker(h.Store(), func(_ context.Context) feishu.Client { return alwaysFail }, OutboxWorkerConfig{
 		BaseBackoff: time.Second,
 		MaxRetries:  2,
 		Now:         func() time.Time { return now },
@@ -239,7 +240,7 @@ func TestOutboxWorkerIdempotencyAndGracefulShutdown(t *testing.T) {
 	h := newTestHub(t)
 	ctx := t.Context()
 	fake := &fakeFeishuSender{}
-	w := NewOutboxWorker(h.Store(), func(_ context.Context) FeishuClient { return fake }, OutboxWorkerConfig{
+	w := NewOutboxWorker(h.Store(), func(_ context.Context) feishu.Client { return fake }, OutboxWorkerConfig{
 		PollInterval: 15 * time.Millisecond,
 	})
 
@@ -292,7 +293,7 @@ func TestAWorkerOnItsWayOutIsReplaced(t *testing.T) {
 	h := newTestHub(t)
 	busy, over := make(chan struct{}), make(chan struct{})
 	var looks atomic.Int32
-	w := NewOutboxWorker(h.Store(), func(context.Context) FeishuClient {
+	w := NewOutboxWorker(h.Store(), func(context.Context) feishu.Client {
 		if looks.Add(1) == 1 {
 			close(busy)
 			<-over

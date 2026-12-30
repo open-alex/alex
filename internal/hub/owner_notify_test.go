@@ -17,6 +17,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -85,7 +86,7 @@ func (r *awayRig) restart() {
 
 // online takes the Feishu connection away or brings it back.
 func (r *awayRig) online(on bool) {
-	cli, _ := r.h.feishuClient.(*OpenLarkFeishuClient)
+	cli, _ := r.h.feishuClient.(*feishu.OpenLarkClient)
 	if !on {
 		cli = nil
 	}

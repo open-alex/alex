@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 const (
@@ -116,7 +117,7 @@ func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, 
 		case m.SenderType == "assistant":
 			answer = m
 		case m.SenderType != "user" || m.SenderID == "handoff": // that one only repeats the sentence before it
-		case len(of) == titleWords && !back || len(of) == 0 && titleFrom(m.Content) != th.Title:
+		case len(of) == titleWords && !back || len(of) == 0 && feishu.TitleFrom(m.Content) != th.Title:
 			return
 		default: // what he asks may come after all he pasted
 			of, said = append(of, m.ID), append(said, bothEnds(m.Content, 500))

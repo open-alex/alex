@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -223,7 +224,7 @@ func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string, prov
 	all := slices.Concat(run.Items, asked, open)
 	i := slices.IndexFunc(all, meant)
 	if i < 0 {
-		return "", refusal(say.T("名单里没有这一件"))
+		return "", feishu.RefusalError(say.T("名单里没有这一件"))
 	}
 	rows, err := rowsOf(ctx, h, run, all[i:i+1])
 	if err != nil {
@@ -245,7 +246,7 @@ func takeNamed(ctx context.Context, h *Hub, tid domain.ThreadID, id string, prov
 	case row.live || row.State == pieceDoing || row.State == pieceQueued:
 		return say.T("「%s」已经在名单里接着做了。", plainLabel(it.Title, 48)), nil
 	case it.Todo == "" || it.Left != "":
-		return "", refusal(say.T("「%s」现在不能接着做：%s", plainLabel(it.Title, 48), cmp.Or(it.Left, row.Note)))
+		return "", feishu.RefusalError(say.T("「%s」现在不能接着做：%s", plainLabel(it.Title, 48), cmp.Or(it.Left, row.Note)))
 	}
 	if k := slices.IndexFunc(run.Items, it.same); k >= 0 {
 		run.Items[k] = it
@@ -495,7 +496,7 @@ func openWork(ctx context.Context, h *Hub, self domain.ThreadID, since time.Time
 		if inCopy[th.ID] == "" {
 			continue
 		}
-		if err := add(ProgressItem{Thread: th.ID, Title: cleanThreadTitle(th.Title), Since: th.UpdatedAt, Phase: "replied"}, inCopy[th.ID]); err != nil {
+		if err := add(ProgressItem{Thread: th.ID, Title: feishu.CleanThreadTitle(th.Title), Since: th.UpdatedAt, Phase: "replied"}, inCopy[th.ID]); err != nil {
 			return nil, err
 		}
 	}
@@ -737,7 +738,7 @@ func handoverView(ctx context.Context, h *Hub, id domain.ThreadID) (v HandoverVi
 func viewOf(ctx context.Context, h *Hub, c ownerCoverage) (v HandoverView, err error) {
 	if c.Moved != "" {
 		th, err := h.store.GetThread(ctx, c.Moved)
-		title := cleanThreadTitle(th.Title)
+		title := feishu.CleanThreadTitle(th.Title)
 		return HandoverView{State: "moved", Note: say.T("在「%s」里接着做", plainLabel(title, 48)), Moved: &openedFrom{c.Moved, title}, Items: []HandoverRow{}, at: c.At}, err
 	}
 	run := cmp.Or(c.Run, &coverageRun{})
@@ -853,7 +854,7 @@ func rowsOf(ctx context.Context, h *Hub, run coverageRun, items []coverageItem) 
 		}
 		seen[it.key()] = true
 		at := now[it.key()]
-		row := HandoverRow{Mission: it.Mission, Thread: cmp.Or(it.Thread, at.Thread), Title: cmp.Or(it.Title, at.ProgressItem.name(), cleanThreadTitle(th.Title))}
+		row := HandoverRow{Mission: it.Mission, Thread: cmp.Or(it.Thread, at.Thread), Title: cmp.Or(it.Title, at.ProgressItem.name(), feishu.CleanThreadTitle(th.Title))}
 		if row.State, row.Note, err = standingOf(ctx, h, run, it, at, th, &row); err != nil {
 			return nil, err
 		}

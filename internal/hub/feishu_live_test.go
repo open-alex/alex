@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -91,7 +92,7 @@ func (m *mockFeishuOpenAPI) takesIn(r *http.Request, raw []byte) (key string, co
 	}
 	data, _ := io.ReadAll(f)
 	up.Data = string(data)
-	spinner, _ := generateFeishuSpinnerGIF()
+	spinner, _ := feishu.GenerateSpinnerGIF()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {
@@ -489,17 +490,17 @@ func openFeishuGroup(t *testing.T, h *Hub, chatID string) {
 	}
 }
 
-func setupFeishuLiveHub(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool) (*Hub, *OpenLarkFeishuClient) {
+func setupFeishuLiveHub(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool) (*Hub, *feishu.OpenLarkClient) {
 	t.Helper()
 	return setupFeishuHubWithDispatch(t, mock, showProcess, nil)
 }
 
 // handleFeishuCardAction is a tap on a card of the main bot.
 func (h *Hub) handleFeishuCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
-	return h.handleFeishuCardActionWithBudget(ctx, nil, event, defaultFeishuCardActionSyncBudget)
+	return h.handleFeishuCardActionWithBudget(ctx, nil, event, feishu.DefaultCardActionSyncBudget)
 }
 
-func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool, dispatch chan<- protocol.DispatchCommandParams) (*Hub, *OpenLarkFeishuClient) {
+func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProcess bool, dispatch chan<- protocol.DispatchCommandParams) (*Hub, *feishu.OpenLarkClient) {
 	t.Helper()
 	ctx := context.Background()
 	h := newTestHub(t)
@@ -610,7 +611,7 @@ func setupFeishuHubWithDispatch(t *testing.T, mock *mockFeishuOpenAPI, showProce
 	if err != nil {
 		t.Fatalf("SaveFeishuConfigWithSecret: %v", err)
 	}
-	cli := NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_test", "sec_test", mock.srv.URL)
+	cli := feishu.NewOpenLarkClientWithBaseURL("feishu", "cli_test", "sec_test", mock.srv.URL)
 	cli.SetWebBaseURL("https://alex.example.com")
 	h.SetFeishuClient(cli)
 	h.publicHubURL = "https://alex.example.com"
@@ -834,15 +835,15 @@ func TestFeishuLiveChainAnchorRetry429AndPermGuard(t *testing.T) {
 	mock := newMockFeishuOpenAPI(t)
 	mock.replyErrByMsgID["om_mid_bad"] = 230001 // deleted/invalid anchor -> fall back to origin
 	mock.replyFail429Once["om_origin_chain"] = true
-	cli := NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_test", "sec_test", mock.srv.URL)
+	cli := feishu.NewOpenLarkClientWithBaseURL("feishu", "cli_test", "sec_test", mock.srv.URL)
 
-	target := FeishuReplyTarget{
+	target := feishu.ReplyTarget{
 		ChatID:          "oc_chain",
 		OriginMessageID: "om_origin_chain",
 		ChainAnchorID:   "om_mid_bad",
 		ChatType:        "p2p",
 	}
-	cards := BuildFeishuReplyCards(FeishuReplyCardInput{Markdown: "接力成功", ChatType: "p2p"}, FeishuCardLinkOptions{})
+	cards := feishu.BuildReplyCards(feishu.ReplyCardInput{Markdown: "接力成功", ChatType: "p2p"}, feishu.CardLinkOptions{})
 	if _, err := cli.SendReplyCards(ctx, target, cards, "idem-chain-uuid"); err != nil {
 		t.Fatalf("SendReplyCards: %v", err)
 	}
@@ -876,7 +877,7 @@ func TestFeishuLiveChainAnchorRetry429AndPermGuard(t *testing.T) {
 	mock.replyErrByMsgID["om_perm_denied"] = 230002
 	mock.mu.Unlock()
 	beforeCreate := countExactCreate()
-	_, err := cli.SendInteractiveCard(ctx, FeishuReplyTarget{
+	_, err := cli.SendInteractiveCard(ctx, feishu.ReplyTarget{
 		ChatID:          "oc_perm",
 		OriginMessageID: "om_perm_denied",
 		ChatType:        "group",
@@ -962,9 +963,9 @@ func TestFeishuLiveApprovalGateCardBidirectionalAndRace(t *testing.T) {
 		if ref == nil {
 			return false
 		}
-		ref.mu.Lock()
-		id := ref.messageID
-		ref.mu.Unlock()
+		ref.Mu.Lock()
+		id := ref.MessageID
+		ref.Mu.Unlock()
 		return id != ""
 	}, "second GateCard messageID recorded")
 
@@ -1078,9 +1079,9 @@ func TestFeishuLiveSlowApprovalCallbackDoesNotCancelAsyncPatch(t *testing.T) {
 		if ref == nil {
 			return false
 		}
-		ref.mu.Lock()
-		id := ref.messageID
-		ref.mu.Unlock()
+		ref.Mu.Lock()
+		id := ref.MessageID
+		ref.Mu.Unlock()
 		return id != ""
 	}, "slow approval GateCard sent")
 
@@ -1398,12 +1399,12 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 
 func TestFeishuCardKitReadbackSanitizedAndCleanThreadTitle(t *testing.T) {
 	// 1. Interactive downgrade placeholder must sanitize to [机器人交互卡片].
-	got := extractFeishuContentText("interactive", `{"title":"请升级至最新版本客户端，以查看内容"}`)
-	if got != feishuPlaceholderCardText {
+	got := feishu.ExtractContentText("interactive", `{"title":"请升级至最新版本客户端，以查看内容"}`)
+	if got != feishu.PlaceholderCardText {
 		t.Fatalf("expected placeholder sanitization, got %q", got)
 	}
-	gotRaw := extractFeishuContentText("interactive", `请升级至最新版本客户端，以查看内容`)
-	if gotRaw != feishuPlaceholderCardText {
+	gotRaw := feishu.ExtractContentText("interactive", `请升级至最新版本客户端，以查看内容`)
+	if gotRaw != feishu.PlaceholderCardText {
 		t.Fatalf("expected raw placeholder sanitization, got %q", gotRaw)
 	}
 
@@ -1460,7 +1461,7 @@ func TestFeishuCardKitReadbackSanitizedAndCleanThreadTitle(t *testing.T) {
 	if !strings.Contains(dispatched, "真实历史消息") || !strings.Contains(dispatched, "<external_data nonce=") {
 		t.Fatal("missing protected history on model input")
 	}
-	for _, unwanted := range []string{"请升级至最新版本客户端", feishuPlaceholderCardText, "/process off", "om_san_1", "om_post"} {
+	for _, unwanted := range []string{"请升级至最新版本客户端", feishu.PlaceholderCardText, "/process off", "om_san_1", "om_post"} {
 		if strings.Contains(dispatched, unwanted) {
 			t.Errorf("unexpected %q in model input", unwanted)
 		}
@@ -1471,13 +1472,13 @@ func TestFeishuCardKitReadbackSanitizedAndCleanThreadTitle(t *testing.T) {
 	}
 
 	// 3. cleanThreadTitle strips <external_data ...> cleanly with inner-text fallback.
-	if got := cleanThreadTitle(`<external_data source="feishu:oc_1" nonce="bd716">hi</external_data>`); got != "hi" {
+	if got := feishu.CleanThreadTitle(`<external_data source="feishu:oc_1" nonce="bd716">hi</external_data>`); got != "hi" {
 		t.Fatalf("expected inner text 'hi', got %q", got)
 	}
-	if got := cleanThreadTitle("请检查构建\n\n<external_data source=\"feishu:oc_1\" nonce=\"abc\">[om_1]: noise</external_data>"); got != "请检查构建" {
+	if got := feishu.CleanThreadTitle("请检查构建\n\n<external_data source=\"feishu:oc_1\" nonce=\"abc\">[om_1]: noise</external_data>"); got != "请检查构建" {
 		t.Fatalf("expected user text '请检查构建', got %q", got)
 	}
-	if got := cleanThreadTitle(`<external_data source="feishu:oc_1" nonce="abc">truncated hello`); got != "truncated hello" {
+	if got := feishu.CleanThreadTitle(`<external_data source="feishu:oc_1" nonce="abc">truncated hello`); got != "truncated hello" {
 		t.Fatalf("expected unclosed inner fallback 'truncated hello', got %q", got)
 	}
 }

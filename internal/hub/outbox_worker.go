@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -28,13 +29,13 @@ type OutboxPayload struct {
 	With  string            `json:"with,omitempty"`  // the message it was put together with, which gets the answer
 	About []domain.ThreadID `json:"about,omitempty"` // the conversations a progress answer lists
 	Card  string            `json:"card,omitempty"`  // the message with what Alex says about it by itself: a question, or how a stop goes
-	Stops []feishuStop      `json:"stops,omitempty"` // what it stopped
-	Shown feishuShown       `json:"shown,omitzero"`
+	Stops []feishu.Stop     `json:"stops,omitempty"` // what it stopped
+	Shown feishu.Shown      `json:"shown,omitzero"`
 	Woke  domain.MessageID  `json:"woke,omitempty"`  // what began the turn these words come from, if he was not waiting for them
 	Files []string          `json:"files,omitempty"` // to send instead of words, and below which answer
 	Below domain.OutboxID   `json:"below,omitempty"`
 
-	MissingFiles *fileIssue        `json:"missing_files,omitempty"`
+	MissingFiles *feishu.FileIssue `json:"missing_files,omitempty"`
 	Parts        map[string]string `json:"parts,omitempty"`    // the files that came in other messages, and in which
 	Recalled     string            `json:"recalled,omitempty"` // the message whose author took it back, and is asked whether to stop its work
 }
@@ -62,16 +63,16 @@ type OutboxDrainStats struct {
 	Skipped int
 }
 
-// OutboxWorker drains pending Feishu outbox rows via FeishuClient.ReplyMessage with
+// OutboxWorker drains pending Feishu outbox rows via feishu.Client.ReplyMessage with
 // exponential retry/backoff, idempotency-key deduplication, graceful ctx shutdown,
 // and strict skipping of non-pending rows (including post-restore 'needs_review').
 type OutboxWorker struct {
-	botFn    func(context.Context, string) FeishuClient
-	settle   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
-	follow   func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload)       // looks whether what was to stop has stopped
-	below    func(context.Context, FeishuRichClient, domain.OutboxEntry, OutboxPayload) error // sends the files of an answer
+	botFn    func(context.Context, string) feishu.Client
+	settle   func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload) error // brings what the owner sees of a message to its end
+	follow   func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload)       // looks whether what was to stop has stopped
+	below    func(context.Context, feishu.RichClient, domain.OutboxEntry, OutboxPayload) error // sends the files of an answer
 	store    *store.Store
-	senderFn func(ctx context.Context) FeishuClient
+	senderFn func(ctx context.Context) feishu.Client
 	cfg      OutboxWorkerConfig
 
 	mu          sync.Mutex
@@ -87,7 +88,7 @@ type OutboxWorker struct {
 }
 
 // NewOutboxWorker constructs a new worker without starting any background goroutine.
-func NewOutboxWorker(st *store.Store, senderFn func(ctx context.Context) FeishuClient, cfg OutboxWorkerConfig) *OutboxWorker {
+func NewOutboxWorker(st *store.Store, senderFn func(ctx context.Context) feishu.Client, cfg OutboxWorkerConfig) *OutboxWorker {
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 500 * time.Millisecond
 	}
@@ -244,14 +245,14 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 			}
 		}
 		if strings.TrimSpace(payload.Text) == "" && len(payload.Files) == 0 {
-			if rich, ok := client.(FeishuRichClient); ok && payload.Card != "" && (len(payload.Stops) > 0 || payload.Recalled != "") && w.follow != nil {
+			if rich, ok := client.(feishu.RichClient); ok && payload.Card != "" && (len(payload.Stops) > 0 || payload.Recalled != "") && w.follow != nil {
 				w.follow(ctx, rich, entry, payload)
 			}
 			// Waiting for assistant reply text to be attached.
 			stats.Skipped++
 			continue
 		}
-		// An earlier version answered groups from here, see postToGroup.
+		// An earlier version answered groups from here, see feishu.PostToGroup.
 		if payload.ChatType != "p2p" {
 			_, _ = w.store.UpdateOutboxStatus(ctx, entry.ID, "canceled", entry.RetryCount)
 			stats.Skipped++
@@ -295,18 +296,18 @@ func (w *OutboxWorker) DrainOnce(ctx context.Context) (OutboxDrainStats, error) 
 		w.mu.Unlock()
 
 		var sendErr error
-		richCli, ok := client.(FeishuRichClient)
+		richCli, ok := client.(feishu.RichClient)
 		if ok && w.below != nil && len(payload.Files) > 0 {
 			w.aside.Go(func() { w.ended(ctx, entry, true, w.below(ctx, richCli, entry, payload), &OutboxDrainStats{}) })
 			continue
 		}
-		settles := ok && w.settle != nil && (payload.Shown.visible() || payload.Woke != "")
+		settles := ok && w.settle != nil && (payload.Shown.Visible() || payload.Woke != "")
 		if settles {
 			sendErr = w.settle(ctx, richCli, entry, payload)
 		} else if ok {
 			sendErr = richCli.ReplyRichText(ctx, payload.ChatID, payload.ReplyTo, payload.ChatType, payload.Text, key)
 		} else {
-			sendErr = client.ReplyMessage(ctx, FeishuReplyTarget{ChatID: payload.ChatID, OriginMessageID: payload.ReplyTo, ChatType: payload.ChatType}, payload.Text)
+			sendErr = client.ReplyMessage(ctx, feishu.ReplyTarget{ChatID: payload.ChatID, OriginMessageID: payload.ReplyTo, ChatType: payload.ChatType}, payload.Text)
 		}
 		w.ended(ctx, entry, settles, sendErr, &stats)
 		if sendErr != nil && ctx.Err() != nil {
@@ -398,22 +399,22 @@ func (h *Hub) ensureOutboxWorker() *OutboxWorker {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.outboxWorker == nil {
-		h.outboxWorker = NewOutboxWorker(h.store, func(ctx context.Context) FeishuClient {
+		h.outboxWorker = NewOutboxWorker(h.store, func(ctx context.Context) feishu.Client {
 			return h.getFeishuClient(ctx)
 		}, OutboxWorkerConfig{
 			Now: h.now,
 		})
 		h.outboxWorker.botFn = h.botClient
-		h.outboxWorker.settle = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
+		h.outboxWorker.settle = func(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload) error {
 			if p.Woke != "" {
 				return sayWithFiles(ctx, h, client, row, p)
 			}
 			return h.feishuLive.settle(ctx, client, row, p)
 		}
-		h.outboxWorker.below = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
+		h.outboxWorker.below = func(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload) error {
 			return sendBelow(ctx, h, client, row, p)
 		}
-		h.outboxWorker.follow = func(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) {
+		h.outboxWorker.follow = func(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload) {
 			followStop(ctx, h, client, row, p)
 		}
 	}
@@ -439,7 +440,7 @@ func followUpWith(ctx context.Context, h *Hub, threadID domain.ThreadID, words O
 	route.Text, route.Woke = words.Text, words.Woke
 	payload, _ := json.Marshal(route)
 	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", ChatID: th.ChatID, ThreadID: th.ID, IdempotencyKey: "feishu-" + id, PayloadJSON: string(payload)}); err != nil && !errors.Is(err, store.ErrOutboxTaken) {
-		feishuLog("对话 %s 有后续，没能记下要发的话: %v", threadID, err)
+		feishu.Log("对话 %s 有后续，没能记下要发的话: %v", threadID, err)
 	}
 }
 
@@ -447,6 +448,6 @@ func followUpWith(ctx context.Context, h *Hub, threadID domain.ThreadID, words O
 // own chat with the bot, if its latest answer went there.
 func privateRoute(ctx context.Context, h *Hub, tid domain.ThreadID) (OutboxPayload, bool) {
 	route, ok := feishuRoute(ctx, h, tid)
-	route.Inbound, route.Text, route.Shown = false, "", feishuShown{}
+	route.Inbound, route.Text, route.Shown = false, "", feishu.Shown{}
 	return route, ok && route.ChatType == "p2p" && h.verifiedOwner(ctx, route.OwnerScope)
 }

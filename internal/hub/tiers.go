@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -355,7 +356,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, overrideModel, reqLabels, fits, stay, among); err == nil {
 			why := notThere(n, c.Harness, mode)
 			if why != nil && overrideHarness == "" {
-				why = refusal(say.T("现在没有别的执行器能用。%s", why.Error()))
+				why = feishu.RefusalError(say.T("现在没有别的执行器能用。%s", why.Error()))
 			}
 			return domain.Node{}, domain.ModelCandidate{}, false, why
 		}

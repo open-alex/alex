@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -128,7 +129,7 @@ func inATerminal(ctx context.Context, h *Hub, req SendRequest, last domain.Sessi
 	case last.Status != domain.SessionDetachedExternal:
 		return nil
 	case byOthers(ctx, h, req):
-		return refusal(say.T("本人正在终端里接着做这条对话，等他接回来再说。急用就新开一条对话"))
+		return feishu.RefusalError(say.T("本人正在终端里接着做这条对话，等他接回来再说。急用就新开一条对话"))
 	case !req.ForceNewSession:
 		return errInTerminal
 	}

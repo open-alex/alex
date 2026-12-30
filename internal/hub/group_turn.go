@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -93,7 +94,7 @@ func workOnAsk(ctx context.Context, h *Hub, j *groupJob) (string, error) {
 			return said, err
 		}
 		reason, raw := whyNoAnswer(class, err)
-		why = append(why, say.T("%s 上的 %s：%s", a.node.Name, feishuFriendlyHarnessName(string(a.by.Harness)), reason))
+		why = append(why, say.T("%s 上的 %s：%s", a.node.Name, feishu.FriendlyHarnessName(string(a.by.Harness)), reason))
 		if raw != "" && !slices.Contains(theirs, raw) {
 			theirs = append(theirs, raw)
 		}
@@ -134,7 +135,7 @@ func beginTalk(ctx context.Context, h *Hub, j *groupJob) error {
 			if err != nil {
 				return err
 			}
-			key := domain.ExternalTrustDomain(botKey(a.Bot, a.ChatID))
+			key := domain.ExternalTrustDomain(feishu.BotKey(a.Bot, a.ChatID))
 			chat, err := h.store.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: key, AgentID: ag.ID, PersonaID: per.ID})
 			if err == nil {
 				err = h.store.SetChatTrustDomain(ctx, chat.ID, key, nil)
@@ -142,7 +143,7 @@ func beginTalk(ctx context.Context, h *Hub, j *groupJob) error {
 			if err != nil {
 				return err
 			}
-			th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: titleFrom(cmp.Or(a.Question, j.profile.Name)), Status: "open", SlotState: domain.SlotIdle}, store.ByOther)
+			th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: feishu.TitleFrom(cmp.Or(a.Question, j.profile.Name)), Status: "open", SlotState: domain.SlotIdle}, store.ByOther)
 			if err != nil {
 				return err
 			}
@@ -436,7 +437,7 @@ func costOf(ctx context.Context, h *Hub, j *groupJob, sess domain.Session, turn 
 	if err := h.store.RecordUsage(ctx, domain.UsageEvent{SessionID: sess.ID, ThreadID: j.ask.ThreadID, NodeID: sess.NodeID, Harness: sess.Harness, Model: cmp.Or(got.Model, sess.Model),
 		CostUSD: cost, CostReported: reported, CostScope: scope, CommandID: turn.CommandID,
 		InputTokens: got.Input, CachedInputTokens: got.Cached, OutputTokens: got.Output, PrefixReused: got.Cached > 0}); err != nil {
-		feishuLog("群里那一轮的用量没记下来: %v", err)
+		feishu.Log("群里那一轮的用量没记下来: %v", err)
 	}
 }
 
@@ -592,10 +593,10 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 		}
 		return called[id]
 	}
-	words := func(m FeishuMessage) string {
+	words := func(m feishu.Message) string {
 		text := strings.TrimSpace(m.Content)
 		if strings.HasPrefix(text, "{") { // some answer with what Feishu keeps
-			text = feishuWords(m.MsgType, text, nil)
+			text = feishu.Words(m.MsgType, text, nil)
 		}
 		if m.ChatID != "" && m.ChatID != a.ChatID {
 			return ""
@@ -611,8 +612,8 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 			m, err := j.client.GetMessage(ctx, a.QuotedID)
 			if text = words(m); err != nil {
 				text = ""
-			} else if text == feishuPlaceholderCardText {
-				text = notOpened("interactive", nil)
+			} else if text == feishu.PlaceholderCardText {
+				text = feishu.NotOpened("interactive", nil)
 			}
 			who = name(m.SenderID, m.Sender)
 		}
@@ -635,7 +636,7 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 			last = at
 		}
 		text := words(m)
-		if text == "" || text == feishuPlaceholderCardText || seen[m.MessageID] || m.SenderID != "" && m.SenderID == j.cfg.AppID {
+		if text == "" || text == feishu.PlaceholderCardText || seen[m.MessageID] || m.SenderID != "" && m.SenderID == j.cfg.AppID {
 			continue
 		}
 		seen[m.MessageID] = true
@@ -643,7 +644,7 @@ func saidAround(ctx context.Context, h *Hub, j *groupJob) string {
 	}
 	own, err := h.store.SaidInGroup(ctx, a.Bot, a.ChatID, a.ThreadID, h.now().Add(-asksRecall), asksRecalled)
 	if err != nil {
-		feishuLog("群 %s 里之前的回答没读到: %v", a.ChatID, err)
+		feishu.Log("群 %s 里之前的回答没读到: %v", a.ChatID, err)
 	}
 	for _, m := range own {
 		switch {

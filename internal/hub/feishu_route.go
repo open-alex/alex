@@ -15,10 +15,9 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
-
-const newTopicKey = "feishu-new-topic:"
 
 // newTopicCommand reads "/new". With words behind it they start a new
 // conversation. Alone it counts for the next message in this chat.
@@ -31,9 +30,9 @@ func newTopicCommand(ctx context.Context, h *Hub, chat, text string) (rest strin
 		if rest != "" {
 			return rest, true, false, nil
 		}
-		return "", true, true, h.store.SetSystemState(ctx, newTopicKey+chat, h.now().UTC().Format(time.RFC3339))
+		return "", true, true, h.store.SetSystemState(ctx, feishu.NewTopicKey+chat, h.now().UTC().Format(time.RFC3339))
 	}
-	kept, err := h.store.GetSystemState(ctx, newTopicKey+chat)
+	kept, err := h.store.GetSystemState(ctx, feishu.NewTopicKey+chat)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && kept == "" {
 		return text, false, false, nil
 	}
@@ -41,41 +40,12 @@ func newTopicCommand(ctx context.Context, h *Hub, chat, text string) (rest strin
 		return text, false, false, err
 	}
 	at, _ := time.Parse(time.RFC3339, kept)
-	return text, h.now().Sub(at) < feishuWarmWindow, false, h.store.SetSystemState(ctx, newTopicKey+chat, "")
-}
-
-// quote is what a reply points at, as far as Alex can tell.
-type quote struct {
-	Thread  domain.ThreadID   `json:"thread,omitempty"`
-	Message domain.MessageID  `json:"message,omitempty"` // whose words were quoted: an answer of Alex, or the owner's own
-	About   []domain.ThreadID `json:"about,omitempty"`   // the conversations those words list, when they are about several
-	text    string            // those words, as the model got them
-}
-
-func (q *quote) about() []domain.ThreadID {
-	if q == nil {
-		return nil
-	}
-	return slices.Clone(q.About)
-}
-
-func (q *quote) words() string {
-	if q == nil {
-		return ""
-	}
-	return q.text
-}
-
-func (q *quote) thread() domain.ThreadID {
-	if q == nil {
-		return ""
-	}
-	return q.Thread
+	return text, h.now().Sub(at) < feishuWarmWindow, false, h.store.SetSystemState(ctx, feishu.NewTopicKey+chat, "")
 }
 
 // findQuote goes from a message in Feishu to the conversation it belongs to. A
 // card of Alex answers one of the owner's messages, or was sent because of one.
-func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent FeishuMessage) *quote {
+func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent feishu.Message) *feishu.Quote {
 	cameOf := func(message string) (p OutboxPayload) {
 		if row, err := h.store.OutboxByKey(ctx, "feishu-reply-"+message); err == nil {
 			_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
@@ -84,7 +54,7 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 	}
 	for said := ev.bot.key(ev.ParentID); said != ""; said = cameOf(said).With { // a picture is part of the sentence after it
 		if m, err := h.store.GetMessageByExternalID(ctx, said); err == nil {
-			return &quote{Thread: m.ThreadID, Message: m.ID}
+			return &feishu.Quote{Thread: m.ThreadID, Message: m.ID}
 		}
 	}
 	roots := []string{parent.ParentID}
@@ -96,16 +66,16 @@ func findQuote(ctx context.Context, h *Hub, ev FeishuInboundEvent, parent Feishu
 			answer, _, _, _ := answerTo(ctx, h, m)
 			switch about := cameOf(ev.bot.key(id)).About; len(about) {
 			case 0:
-				return &quote{Thread: m.ThreadID, Message: answer}
+				return &feishu.Quote{Thread: m.ThreadID, Message: answer}
 			case 1:
-				return &quote{Thread: about[0], Message: answer}
+				return &feishu.Quote{Thread: about[0], Message: answer}
 			default:
-				return &quote{About: about, Message: answer}
+				return &feishu.Quote{About: about, Message: answer}
 			}
 		}
 	}
 	thread, _ := h.store.ThreadOfNotice(ctx, ev.ParentID)
-	return &quote{Thread: thread}
+	return &feishu.Quote{Thread: thread}
 }
 
 // quoteOnPage takes a message the owner quotes on the page, which he can see there.
@@ -121,11 +91,11 @@ func quoteOnPage(ctx context.Context, h *Hub, req *SendRequest) error {
 			return err
 		}
 		if h.localProfileAllowed(ctx, th) {
-			req.quoted = &quote{Thread: th.ID, Message: m.ID}
+			req.quoted = &feishu.Quote{Thread: th.ID, Message: m.ID}
 			return nil
 		}
 	}
-	return refusal(say.T("你引用的那句找不到了，可能已经撤回。去掉引用再发一次"))
+	return feishu.RefusalError(say.T("你引用的那句找不到了，可能已经撤回。去掉引用再发一次"))
 }
 
 // saidIn lists what was answered to a message, oldest first. If it began a turn,
@@ -164,20 +134,7 @@ func answerTo(ctx context.Context, h *Hub, m domain.Message) (id domain.MessageI
 		return "", "", false, err
 	}
 	last := said[len(said)-1]
-	return last.ID, strings.TrimSpace(wholeAnswer(said[:len(said)-1]) + "\n\n" + last.Content), last.Unfinished, nil
-}
-
-// wholeAnswer is what stands above the next words of a turn: its answers before
-// the owner cut in or somebody else took it over. Who goes on after a half one
-// says it anew.
-func wholeAnswer(said []domain.Message) string {
-	var parts []string
-	for _, m := range said {
-		if !m.Unfinished {
-			parts = append(parts, m.Content)
-		}
-	}
-	return strings.Join(parts, "\n\n")
+	return last.ID, strings.TrimSpace(feishu.WholeAnswer(said[:len(said)-1]) + "\n\n" + last.Content), last.Unfinished, nil
 }
 
 // quoteForModel repeats the quoted words. Even the conversation they come from
@@ -217,7 +174,7 @@ func whichQuoted(req SendRequest, near []place) *RouteQuestion {
 	}
 	for _, p := range near {
 		if (listed(p) || !among && !p.aside) && len(q.Options) < 4 {
-			q.Options = append(q.Options, RouteOption{decide.Say + "_" + string(p.ID), say.T("接着说「%s」", plainLabel(cleanThreadTitle(p.Title), 24))})
+			q.Options = append(q.Options, RouteOption{decide.Say + "_" + string(p.ID), say.T("接着说「%s」", plainLabel(feishu.CleanThreadTitle(p.Title), 24))})
 		}
 	}
 	if len(q.Options) == 0 {
@@ -237,10 +194,10 @@ func (r *feishuReply) ask(ctx context.Context, q *RouteQuestion) {
 		})
 	}
 	text := q.Text
-	if _, rich := r.client.(FeishuRichClient); !rich {
+	if _, rich := r.client.(feishu.RichClient); !rich {
 		text += say.T("\n\n到网页首页点选：%s", webBase(r.h))
 	}
-	r.say(ctx, FeishuTurnStateCompleted, "", text, buttons...)
+	r.say(ctx, feishu.TurnStateCompleted, "", text, buttons...)
 }
 
 // picked goes on answering a Feishu message once the owner has chosen what it
@@ -254,13 +211,13 @@ func picked(ctx context.Context, h *Hub, req SendRequest, res SendResult, card s
 		again, err = h.store.ReopenOutbox(ctx, row.ID)
 	}
 	if err != nil {
-		feishuLog("消息 %s 选好了，但接不上原来的回复: %v", req.feishuRoute.ReplyTo, err)
+		feishu.Log("消息 %s 选好了，但接不上原来的回复: %v", req.feishuRoute.ReplyTo, err)
 		return ""
 	}
 	r := replyTo(ctx, h, *req.feishuRoute)
 	// The question went out under the plain key, and Feishu sends each key once.
 	r.id, r.key, r.route.Shown.Again = row.ID, key+":picked", again
-	rich, ok := r.client.(FeishuRichClient)
+	rich, ok := r.client.(feishu.RichClient)
 	if ok = ok && card != ""; ok {
 		r.route.Card = card
 	}
@@ -272,16 +229,16 @@ func picked(ctx context.Context, h *Hub, req SendRequest, res SendResult, card s
 			text = res.StatusText
 		}
 		if !going {
-			r.mark(ctx, rich, FeishuReactionDone)
+			r.mark(ctx, rich, feishu.ReactionDone)
 		} else {
-			r.mark(ctx, rich, FeishuReactionProcessing)
+			r.mark(ctx, rich, feishu.ReactionProcessing)
 		}
 		if err = r.said(ctx, going); err != nil {
-			feishuLog("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
+			feishu.Log("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
 		}
 		return text
 	case ok && res.RouteAction == "status_reply":
-		r.mark(ctx, rich, FeishuReactionDone)
+		r.mark(ctx, rich, feishu.ReactionDone)
 		_ = r.said(ctx, false)
 		return res.StatusText
 	case res.RouteAction == "dropped":
@@ -302,9 +259,9 @@ func followPicked(ctx context.Context, h *Hub, req SendRequest, res SendResult) 
 	_ = json.Unmarshal([]byte(row.PayloadJSON), &p)
 	text := cmp.Or(picked(ctx, h, req, res, p.Card), say.T("已经在网页上选好了。"))
 	r := replyTo(ctx, h, *req.feishuRoute)
-	if rich, ok := r.client.(FeishuRichClient); ok && p.Card != "" {
-		if err := rich.PatchCard(context.WithoutCancel(ctx), r.target, p.Card, feishuTextCard(rich, r.target, text)); err != nil {
-			feishuLog("在网页上选好了，但飞书里那张反问没改成: %v", err)
+	if rich, ok := r.client.(feishu.RichClient); ok && p.Card != "" {
+		if err := rich.PatchCard(context.WithoutCancel(ctx), r.target, p.Card, feishu.TextCard(rich, r.target, text)); err != nil {
+			feishu.Log("在网页上选好了，但飞书里那张反问没改成: %v", err)
 		}
 	}
 }
@@ -329,7 +286,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 		return toast("error", say.T("没有这个选项"))
 	}
 	says := func(text string) map[string]any {
-		return BuildFeishuReplyCards(FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
+		return feishu.BuildReplyCards(feishu.ReplyCardInput{ChatType: "p2p", Markdown: text}, feishu.CardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand})[0]
 	}
 	card, question := says(say.T("你选了：%s", label)), ""
 	if event.Event.Context != nil {
@@ -338,7 +295,7 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 	ctx = context.WithoutCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
+		ctx, cancel := context.WithTimeout(ctx, feishu.CardActionAsyncTimeout)
 		defer cancel()
 		res, req, err := pickRoute(ctx, h, id, routePick{Choice: choice}, SendRequest{by: fromFeishu(feishuOwnerBinding(cfg)), ownerBinding: feishuOwnerBinding(cfg)})
 		if err == nil {
@@ -359,12 +316,12 @@ func routeFromCard(ctx context.Context, h *Hub, event *callback.CardActionTrigge
 	case <-timer.C:
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(ctx, feishuCardActionAsyncTimeout)
+		ctx, cancel := context.WithTimeout(ctx, feishu.CardActionAsyncTimeout)
 		defer cancel()
 		if err := <-done; err != nil {
 			card = says(say.T("「%s」没办成：%s", label, failureReason(ctx, h, err)))
 		}
-		if rich, ok := h.botClient(ctx, w.Feishu.BotScope).(FeishuRichClient); ok && question != "" {
+		if rich, ok := h.botClient(ctx, w.Feishu.BotScope).(feishu.RichClient); ok && question != "" {
 			_ = rich.PatchCard(ctx, replyTo(ctx, h, *w.Feishu).target, question, card)
 		}
 	}()

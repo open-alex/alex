@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -106,7 +107,7 @@ func feishuRoutes(h *Hub, mux *http.ServeMux) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		var req FeishuTestRequest
+		var req feishu.TestRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		writeJSON(w, http.StatusOK, h.TestFeishuConnection(r.Context(), req))
 	})

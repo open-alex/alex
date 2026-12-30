@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -244,7 +245,7 @@ func TestBusyManualTransferKeepsPicks(t *testing.T) {
 	r := newDeskRig(t, domain.HarnessCodex)
 	h := r.h
 	h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_sun", Name: "日食.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
 	if err != nil {
 		t.Fatal(err)

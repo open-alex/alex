@@ -19,6 +19,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -1428,7 +1429,7 @@ func TestATurnTakenOverMeanwhileHasNotEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: before.ID}}); err != nil {
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishu.Shown{Turn: before.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	h.mu.Lock()
@@ -1440,7 +1441,7 @@ func TestATurnTakenOverMeanwhileHasNotEnded(t *testing.T) {
 		looked <- words
 	}()
 	time.Sleep(50 * time.Millisecond)
-	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishuShown{Turn: live.ID}}); err != nil {
+	if _, err := h.store.PatchOutbox(t.Context(), row, OutboxPayload{Shown: feishu.Shown{Turn: live.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	h.mu.Lock()
@@ -1522,7 +1523,7 @@ func TestFeishuSaysThatItFailedOnlyIfNobodyTookOver(t *testing.T) {
 			winding(1)
 			type end struct {
 				words string
-				state FeishuTurnState
+				state feishu.TurnState
 			}
 			got := make(chan end, 1)
 			go func() {
@@ -1535,7 +1536,7 @@ func TestFeishuSaysThatItFailedOnlyIfNobodyTookOver(t *testing.T) {
 			case <-time.After(150 * time.Millisecond):
 			}
 			winding(-1)
-			if e := <-got; taken && e.words != "" || !taken && (e.state != FeishuTurnStateFailed || !strings.Contains(e.words, "没做完")) {
+			if e := <-got; taken && e.words != "" || !taken && (e.state != feishu.TurnStateFailed || !strings.Contains(e.words, "没做完")) {
 				t.Errorf("%+v", e)
 			}
 			if by := goesBy(""); by != now {

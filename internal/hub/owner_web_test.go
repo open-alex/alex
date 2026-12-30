@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -986,7 +987,7 @@ func TestOnlyTheOwnerIsHeardAsOwner(t *testing.T) {
 					h.cfg.ListenAddr, h.cfg.ListenAddrs = "127.0.0.1:18430", []string{"127.0.0.1:18430", "100.64.0.10:18430"}
 				}
 				if !bound {
-					if err := h.store.SetSystemState(t.Context(), feishuConfigKey, "{}"); err != nil {
+					if err := h.store.SetSystemState(t.Context(), feishu.ConfigKey, "{}"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -1041,7 +1042,7 @@ func TestVerifiedOwnerBinding(t *testing.T) {
 			t.Errorf("bound Feishu, %q: want %v", binding, want)
 		}
 	}
-	if err := h.store.SetSystemState(ctx, feishuConfigKey, "{}"); err != nil {
+	if err := h.store.SetSystemState(ctx, feishu.ConfigKey, "{}"); err != nil {
 		t.Fatal(err)
 	}
 	for binding, want := range map[string]bool{webOwner: true, dm: false, "": false} {

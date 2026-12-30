@@ -2,6 +2,8 @@ package hub
 
 import (
 	"testing"
+
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 func TestParseFeishuInboundLineNestedV2Envelope(t *testing.T) {
@@ -142,16 +144,16 @@ func TestParseFeishuInboundLineLarkCLIFlattenedAndLegacyFlat(t *testing.T) {
 }
 
 func TestParseFeishuRecallLine(t *testing.T) {
-	if id, ok := ParseFeishuRecallLine(`{"message_id":"om_rec_flat"}`); !ok || id != "om_rec_flat" {
+	if id, ok := feishu.ParseRecallLine(`{"message_id":"om_rec_flat"}`); !ok || id != "om_rec_flat" {
 		t.Fatalf("flat recall failed: id=%q ok=%v", id, ok)
 	}
-	if id, ok := ParseFeishuRecallLine(`{"schema":"2.0","event":{"message_id":"om_rec_nested"}}`); !ok || id != "om_rec_nested" {
+	if id, ok := feishu.ParseRecallLine(`{"schema":"2.0","event":{"message_id":"om_rec_nested"}}`); !ok || id != "om_rec_nested" {
 		t.Fatalf("nested recall failed: id=%q ok=%v", id, ok)
 	}
-	if id, ok := ParseFeishuRecallLine(`{"schema":"2.0","event":{"message":{"message_id":"om_rec_msg"}}}`); !ok || id != "om_rec_msg" {
+	if id, ok := feishu.ParseRecallLine(`{"schema":"2.0","event":{"message":{"message_id":"om_rec_msg"}}}`); !ok || id != "om_rec_msg" {
 		t.Fatalf("nested message recall failed: id=%q ok=%v", id, ok)
 	}
-	if _, ok := ParseFeishuRecallLine(`{"other":"x"}`); ok {
+	if _, ok := feishu.ParseRecallLine(`{"other":"x"}`); ok {
 		t.Fatal("expected missing message_id recall to return ok=false")
 	}
 }

@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
-
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -483,7 +483,7 @@ func stopOne(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID, 
 	alone := leftAlone(ctx, h, others)
 	res.StatusText += alone
 	if req.feishuRoute != nil && req.ThreadID == "" {
-		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishuStop{tid, name, rest, alone, text == ""})
+		req.feishuRoute.Stops = append(req.feishuRoute.Stops, feishu.Stop{Thread: tid, Name: name, Rest: rest, Alone: alone, Idle: text == ""})
 	}
 	return res, said.ID, nil
 }
@@ -643,11 +643,6 @@ func holdAfterStop(ctx context.Context, h *Hub, mid domain.MissionID, stopped st
 func hearsMidTurn(kind domain.HarnessKind) bool {
 	return kind == domain.HarnessCodex || kind == domain.HarnessFake
 }
-
-// refusal is a sentence that was not taken in, in words meant for the owner.
-type refusal string
-
-func (r refusal) Error() string { return say.T(string(r)) }
 
 func interruptThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	if r.URL.Query().Has("flow") {

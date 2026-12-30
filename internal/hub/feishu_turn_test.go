@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -354,7 +355,7 @@ func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
 	// The owner taps "now" after seeing the waiting status. Delay opening
 	// the live card until the next executor has taken the turn over.
 	reply.answer(ctx, cfg, res)
-	h.SetFeishuClient(slowCards{h.getFeishuClient(ctx).(*OpenLarkFeishuClient), new(atomic.Bool), func() {
+	h.SetFeishuClient(slowCards{h.getFeishuClient(ctx).(*feishu.OpenLarkClient), new(atomic.Bool), func() {
 		mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
 		mac.dispatched(2)
 	}})
@@ -642,15 +643,15 @@ func TestFeishuStopsWhileSomethingBegins(t *testing.T) {
 	mock.slow = "/om_card"
 	mock.mu.Unlock()
 	apr := domain.Approval{ID: "apr_1", Status: domain.ApprovalApproved}
-	ref := h.feishuLive.trackApproval(apr, h.getFeishuClient(t.Context()).(FeishuRichClient), FeishuReplyTarget{OriginMessageID: "om_a", ChatType: "p2p"})
-	ref.messageID, ref.busy = "om_card", false
+	ref := h.feishuLive.trackApproval(apr, h.getFeishuClient(t.Context()).(feishu.RichClient), feishu.ReplyTarget{OriginMessageID: "om_a", ChatType: "p2p"})
+	ref.MessageID, ref.Busy = "om_card", false
 	go h.feishuLive.OnApprovalResolved(t.Context(), apr, true, "web", "owner", "", false)
 	time.Sleep(50 * time.Millisecond) // waiting for it would keep the two in order and hide the race
 	h.feishuLive.Stop()
 	waitForCondition(t, 3*time.Second, func() bool {
-		ref.mu.Lock()
-		defer ref.mu.Unlock()
-		return mock.countPathContains("/om_card", http.MethodPatch) == 1 && !ref.busy
+		ref.Mu.Lock()
+		defer ref.Mu.Unlock()
+		return mock.countPathContains("/om_card", http.MethodPatch) == 1 && !ref.Busy
 	}, "what had begun to be through")
 }
 
@@ -691,8 +692,8 @@ func TestFeishuStopWaitsForWhatHadBegun(t *testing.T) {
 // the same, it can be cut off halfway, and then nobody knows the number of the card.
 func TestFeishuBeginsNothingOnceItIsStopped(t *testing.T) {
 	h, _, mock := feishuDesk(t)
-	client := h.getFeishuClient(t.Context()).(FeishuRichClient)
-	turn := h.feishuLive.newTurn(t.Context(), client, SendResult{ThreadID: "thr_1", SessionID: "ses_1"}, FeishuReplyTarget{OriginMessageID: "om_a"}, true, "")
+	client := h.getFeishuClient(t.Context()).(feishu.RichClient)
+	turn := h.feishuLive.newTurn(t.Context(), client, SendResult{ThreadID: "thr_1", SessionID: "ses_1"}, feishu.ReplyTarget{OriginMessageID: "om_a"}, true, "")
 	turn.cancel()
 	h.feishuLive.runTurn(turn)
 	if marks, cards := mock.countPathContains("/reactions", http.MethodPost), mock.countPathContains("/reply", http.MethodPost); marks+cards != 0 {
@@ -706,8 +707,8 @@ func TestFeishuKeepsTheMarkOfARequest(t *testing.T) {
 	for name, approved := range map[string]bool{"approved": true, "declined, and the work goes on another way": false} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, mock := oftenShown(t)
-			marks := h.feishuLive.reactions.slot("om_a")
-			marks.gate <- struct{}{} // Feishu takes its time with the one before
+			marks := h.feishuLive.reactions.Slot("om_a")
+			marks.Gate <- struct{}{} // Feishu takes its time with the one before
 			tellFeishu(t, h, "om_a", "整理值班手册")
 			cmd := mac.dispatched(1)
 			place := func() string {
@@ -718,7 +719,7 @@ func TestFeishuKeepsTheMarkOfARequest(t *testing.T) {
 			}
 			waitForCondition(t, 3*time.Second, func() bool { return place() == "正在执行" }, "the turn to run")
 			mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "command_id": cmd.CommandID, "payload": `{"command":"git push"}`})
-			<-marks.gate
+			<-marks.Gate
 			waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "Alarm" }, "the request")
 			for _, c := range mock.snapshotCalls() {
 				if strings.Contains(c.Path, "/reactions") && strings.Contains(c.Body, "OnIt") {
@@ -743,10 +744,10 @@ func requestShown(t *testing.T, h *Hub, id domain.ApprovalID) (message string) {
 		if ref == nil {
 			return false
 		}
-		ref.mu.Lock()
-		defer ref.mu.Unlock()
-		message = ref.messageID
-		return message != "" && !ref.busy
+		ref.Mu.Lock()
+		defer ref.Mu.Unlock()
+		message = ref.MessageID
+		return message != "" && !ref.Busy
 	}, "the request "+string(id))
 	return message
 }
@@ -997,7 +998,7 @@ func TestFeishuGoesOnAfterAnApprovalAcrossARestart(t *testing.T) {
 // keepsMark which reaction does. Only then can another Hub take them away.
 func keepsCard(t *testing.T, h *Hub, id string) bool { return shownFor(t, h, id).Message != "" }
 func keepsMark(t *testing.T, h *Hub, id string) bool { return shownFor(t, h, id).Reaction != "" }
-func shownFor(t *testing.T, h *Hub, id string) feishuShown {
+func shownFor(t *testing.T, h *Hub, id string) feishu.Shown {
 	t.Helper()
 	var p OutboxPayload
 	row, err := h.store.OutboxByKey(t.Context(), "feishu-reply-"+id)

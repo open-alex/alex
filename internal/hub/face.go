@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -93,7 +94,7 @@ func plainPicture(raw []byte) (string, error) {
 }
 
 // nameOnCard is what the owner calls Alex, for cards in his own private chat.
-func nameOnCard(h *Hub, target FeishuReplyTarget) string {
+func nameOnCard(h *Hub, target feishu.ReplyTarget) string {
 	if target.Restricted || target.ChatType != "p2p" {
 		return ""
 	}

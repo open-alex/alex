@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -62,7 +63,7 @@ type groupDesk struct {
 type groupJob struct {
 	ask     domain.GroupAsk
 	profile domain.Profile
-	client  FeishuClient
+	client  feishu.Client
 	cfg     domain.FeishuConfig // of the bot
 	stop    context.CancelCauseFunc
 	asked   domain.SessionID // an executor is at work on it right now, and may use the tools
@@ -87,7 +88,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 	}
 	if !open {
 		if err := noteClosedGroup(ctx, h, main, ev.ChatID); err != nil {
-			feishuLog("群 %s 有人 @ 机器人，没能提醒本人: %v", ev.ChatID, err)
+			feishu.Log("群 %s 有人 @ 机器人，没能提醒本人: %v", ev.ChatID, err)
 		}
 		return "group outside Feishu allowlist", nil
 	}
@@ -95,7 +96,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 		return "the owner closed this group", nil
 	}
 	if _, err := groupJudge(ctx, h, judgePatience); err != nil {
-		feishuLog("群 %s 里有人 @，没有回答: %v", ev.ChatID, err)
+		feishu.Log("群 %s 里有人 @，没有回答: %v", ev.ChatID, err)
 		tellMute(ctx, h, bot, ev.ChatID, err)
 		return "nothing here can check an answer", nil
 	}
@@ -126,8 +127,8 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 		}
 		client := h.botClient(ctx, a.Bot)
 		h.groups.aside(func() {
-			if _, err := postToGroup(context.WithoutCancel(ctx), client, whereAsked(a), decide.TooMany(), "", a.ID); err != nil {
-				feishuLog("群 %s 问的太多，没能说一声: %v", a.ChatID, err)
+			if _, err := feishu.PostToGroup(context.WithoutCancel(ctx), client, whereAsked(a), decide.TooMany(), "", a.ID); err != nil {
+				feishu.Log("群 %s 问的太多，没能说一声: %v", a.ChatID, err)
 			}
 		})
 		return "", nil
@@ -143,7 +144,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 func nameGroups(ctx context.Context, h *Hub, bot string, maxAge time.Duration) {
 	news, err := h.store.NameGroups(ctx, bot, feishuGroupNames(ctx, h, bot, maxAge))
 	if err != nil {
-		feishuLog("群名没存下来: %v", err)
+		feishu.Log("群名没存下来: %v", err)
 	}
 	if news {
 		h.bus.Publish("group.updated", nil)
@@ -154,16 +155,16 @@ func nameGroups(ctx context.Context, h *Hub, bot string, maxAge time.Duration) {
 func groupQuestion(ev FeishuInboundEvent) string {
 	switch ev.MsgType {
 	case "", "text", "post":
-		said := strings.TrimSpace(feishuMentionPrefixRe.ReplaceAllString(strings.TrimSpace(ev.Text), ""))
+		said := strings.TrimSpace(feishu.MentionPrefixRe.ReplaceAllString(strings.TrimSpace(ev.Text), ""))
 		if len(ev.resources) == 0 {
 			return said
 		}
 		if strings.HasPrefix(said, "{") { // pictures and nothing else
 			said = ""
 		}
-		return strings.TrimSpace(said + "\n" + notOpened("image", ev.resources))
+		return strings.TrimSpace(said + "\n" + feishu.NotOpened("image", ev.resources))
 	}
-	return notOpened(ev.MsgType, ev.resources)
+	return feishu.NotOpened(ev.MsgType, ev.resources)
 }
 
 func (b *botConnection) profileID() string {
@@ -173,8 +174,8 @@ func (b *botConnection) profileID() string {
 	return b.profile
 }
 
-func whereAsked(a domain.GroupAsk) groupPlace {
-	return groupPlace{Bot: a.Bot, Chat: a.ChatID, Topic: a.Topic, Under: a.MessageID, InTopic: a.InTopic}
+func whereAsked(a domain.GroupAsk) feishu.GroupPlace {
+	return feishu.GroupPlace{Bot: a.Bot, Chat: a.ChatID, Topic: a.Topic, Under: a.MessageID, InTopic: a.InTopic}
 }
 
 // nextAsk begins as many of the open questions as may be worked on at once, the
@@ -188,7 +189,7 @@ func (d *groupDesk) nextAsk(ctx context.Context, h *Hub) {
 	ctx = context.WithoutCancel(ctx)
 	open, err := h.store.OpenAsks(ctx)
 	if err != nil {
-		feishuLog("没读到群里还没答的问题: %v", err)
+		feishu.Log("没读到群里还没答的问题: %v", err)
 		return
 	}
 	busy := map[string]bool{}
@@ -209,13 +210,13 @@ func (d *groupDesk) nextAsk(ctx context.Context, h *Hub) {
 			continue
 		}
 		if len(d.jobs) >= asksAtOnce || busy[a.ChatID] {
-			busy[a.ChatID] = true                                        // those after it wait for it
-			d.wg.Go(func() { markAsk(ctx, h, a, FeishuReactionQueued) }) // until its turn comes
+			busy[a.ChatID] = true                                         // those after it wait for it
+			d.wg.Go(func() { markAsk(ctx, h, a, feishu.ReactionQueued) }) // until its turn comes
 			continue
 		}
 		j, err := jobFor(ctx, h, a)
 		if err != nil {
-			feishuLog("群 %s 里的问题先等着: %v", a.ChatID, err)
+			feishu.Log("群 %s 里的问题先等着: %v", a.ChatID, err)
 			continue
 		}
 		busy[a.ChatID] = true
@@ -252,11 +253,11 @@ func jobFor(ctx context.Context, h *Hub, a domain.GroupAsk) (*groupJob, error) {
 	bot := h.feishuMgr.bots[a.Bot]
 	h.feishuMgr.mu.Unlock()
 	if bot == nil {
-		return nil, errBotOff
+		return nil, feishu.ErrBotOff
 	}
 	p, err := h.store.GetProfile(ctx, bot.profile)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !p.Enabled {
-		err = errBotOff
+		err = feishu.ErrBotOff
 	}
 	j.profile, j.cfg = p, bot.cfg
 	return j, err
@@ -342,10 +343,10 @@ func (d *groupDesk) resume(ctx context.Context, h *Hub) {
 // the fixed sentences and the owner finds the rest on his page.
 func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 	if err := h.groups.working(ctx, h, j, func(a *domain.GroupAsk) { a.State, a.StartedAt = domain.AskWorking, h.now() }); err != nil {
-		feishuLog("群 %s 里的问题没有开始答: %v", j.ask.ChatID, err)
+		feishu.Log("群 %s 里的问题没有开始答: %v", j.ask.ChatID, err)
 		return
 	}
-	markAsk(ctx, h, j.ask, FeishuReactionProcessing)
+	markAsk(ctx, h, j.ask, feishu.ReactionProcessing)
 	said, err := workOnAsk(ctx, h, j)
 	var v groupVerdict
 	out := err == nil && j.ask.Unasked && strings.Contains(said, staysOut)
@@ -360,7 +361,7 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 	if ctx.Err() != nil {
 		if errors.Is(context.Cause(ctx), errAskOver) {
 			leaveRoom(ctx, h, j.ask, false)
-			markAsk(context.WithoutCancel(ctx), h, j.ask, FeishuReactionStopped)
+			markAsk(context.WithoutCancel(ctx), h, j.ask, feishu.ReactionStopped)
 		}
 		return // or it goes on after the restart
 	}
@@ -368,42 +369,42 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 		passAsk(ctx, h, j.ask)
 		return
 	}
-	a, words, whom, mark := j.ask, v.Cleared, "", FeishuReactionDone
+	a, words, whom, mark := j.ask, v.Cleared, "", feishu.ReactionDone
 	a.State, a.Draft, a.EndedAt = domain.AskAnswered, "", h.now()
 	switch {
 	case err != nil:
-		words, mark = decide.CannotNow(), FeishuReactionFailed
+		words, mark = decide.CannotNow(), feishu.ReactionFailed
 		a.State, a.Why = domain.AskFailed, err.Error()
 	case words == (decide.Cleared{}):
-		words, whom, mark = decide.NotSure(), j.cfg.OwnerOpenID, FeishuReactionStopped
+		words, whom, mark = decide.NotSure(), j.cfg.OwnerOpenID, feishu.ReactionStopped
 		a.State, a.Why, a.Draft, a.Found = domain.AskUnsure, errText(v.Err), scrub(v.Draft), findings(v.Found)
 	}
-	var post groupPost
+	var post feishu.GroupPost
 	if err = nil; !a.Unasked || a.State != domain.AskFailed { // nobody there waits to hear that it cannot
-		post, err = postToGroup(ctx, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try))
+		post, err = feishu.PostToGroup(ctx, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try))
 	}
 	switch {
 	case ctx.Err() != nil:
 		return
-	case notInThatGroup(err): // and nobody said so
+	case feishu.NotInThatGroup(err): // and nobody said so
 		if err := leaveGroup(context.WithoutCancel(ctx), h, a.Bot, a.ChatID); err != nil {
-			feishuLog("不在群 %s 里了，没收拾干净: %v", a.ChatID, err)
+			feishu.Log("不在群 %s 里了，没收拾干净: %v", a.ChatID, err)
 		}
 		return
 	case err != nil:
-		mark = FeishuReactionFailed
+		mark = feishu.ReactionFailed
 		a.State, a.Why, a.Draft = domain.AskFailed, say.T("答案没有送到群里。")+"\n\n"+scrub(err.Error()), scrub(v.Draft)
 	}
 	a.Posted = string(post)
 	moved, err := h.store.MoveAsk(context.WithoutCancel(ctx), a, domain.AskWorking)
 	if err != nil || !moved {
-		feishuLog("群 %s 里的问题答了，没记下来: %v", a.ChatID, err)
+		feishu.Log("群 %s 里的问题答了，没记下来: %v", a.ChatID, err)
 		return
 	}
 	if a.State == domain.AskAnswered {
 		if _, err = h.store.AppendMessage(context.WithoutCancel(ctx), domain.Message{ThreadID: a.ThreadID, ChatID: chatOf(ctx, h, a.ThreadID), SessionID: a.SessionID,
-			SenderType: "assistant", SenderID: "alex", Direction: "outbound", Content: v.Cleared.In(whereAsked(a).room())}); err != nil {
-			feishuLog("群 %s 里的答案没存进对话: %v", a.ChatID, err)
+			SenderType: "assistant", SenderID: "alex", Direction: "outbound", Content: v.Cleared.In(whereAsked(a).Room())}); err != nil {
+			feishu.Log("群 %s 里的答案没存进对话: %v", a.ChatID, err)
 		}
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": a.ThreadID})
@@ -436,46 +437,46 @@ func chatOf(ctx context.Context, h *Hub, thread domain.ThreadID) domain.ChatID {
 // it. The group only heard that there is no answer now.
 func tellWhy(ctx context.Context, h *Hub, j *groupJob, a domain.GroupAsk) {
 	why, _, _ := strings.Cut(a.Why, "\n\n") // what follows is in the executor's own words
-	group, asked := feishuGroupLabel(ctx, h, a.Bot, a.ChatID, time.Minute), feishuPlainInMD(a.Question)
+	group, asked := feishuGroupLabel(ctx, h, a.Bot, a.ChatID, time.Minute), feishu.PlainInMD(a.Question)
 	text := say.T("%s里有人 @ 我，我没能回答：「%s」\n\n%s\n\n到网页「等你」里可以再试一次，或者自己写一句。", group, asked, why)
 	if a.Unasked {
 		text = say.T("%s里有一问没人答，我也没能答上，没有在群里说话：「%s」\n\n%s\n\n到网页「等你」里可以再试一次，或者自己写一句。", group, asked, why)
 	}
 	if err := tellPrivately(ctx, h, j.client, j.cfg, text, "/progress?show=owner", a.ID+":owner"); err != nil {
-		feishuLog("没能转告本人: %v", err)
+		feishu.Log("没能转告本人: %v", err)
 	}
 }
 
 // tellPrivately says something about a group to the owner alone, with a way to the
 // page where he can see to it.
-func tellPrivately(ctx context.Context, h *Hub, client FeishuClient, cfg domain.FeishuConfig, text, page, key string) error {
-	rich, ok := client.(FeishuRichClient)
+func tellPrivately(ctx context.Context, h *Hub, client feishu.Client, cfg domain.FeishuConfig, text, page, key string) error {
+	rich, ok := client.(feishu.RichClient)
 	if !ok || cfg.OwnerOpenID == "" {
 		return errNobodyToTell
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	in, link := FeishuReplyCardInput{ChatType: "p2p", Markdown: text}, FeishuCardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand, LinkOpenMode: feishuLinkOpenSidebarSemi}
+	in, link := feishu.ReplyCardInput{ChatType: "p2p", Markdown: text}, feishu.CardLinkOptions{WebBaseURL: webBase(h), Brand: cfg.Brand, LinkOpenMode: feishu.LinkOpenSidebarSemi}
 	if link.WebBaseURL != "" {
 		in.WebURL = link.WebBaseURL + page
 	}
-	_, err := rich.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, BuildFeishuReplyCards(in, link)[0], key)
+	_, err := rich.SendInteractiveCard(ctx, feishu.ReplyTarget{ChatID: "open_id:" + cfg.OwnerOpenID, ChatType: "p2p"}, feishu.BuildReplyCards(in, link)[0], key)
 	return err
 }
 
 // markAsk puts an emoji under a question in place of the last one.
-func markAsk(ctx context.Context, h *Hub, a domain.GroupAsk, state FeishuReactionState) {
-	rich, ok := h.botClient(ctx, a.Bot).(FeishuRichClient)
-	if !ok || a.Unasked && state != FeishuReactionDone { // whoever wrote it did not ask the bot
+func markAsk(ctx context.Context, h *Hub, a domain.GroupAsk, state feishu.ReactionState) {
+	rich, ok := h.botClient(ctx, a.Bot).(feishu.RichClient)
+	if !ok || a.Unasked && state != feishu.ReactionDone { // whoever wrote it did not ask the bot
 		return
 	}
 	marks := h.feishuLive.reactions
-	marks.keep(a.MessageID, domain.OutboxID(a.ID), a.Mark)
-	marks.setWhile(ctx, rich, a.MessageID, state, func() bool {
+	marks.Keep(a.MessageID, domain.OutboxID(a.ID), a.Mark)
+	marks.SetWhile(ctx, rich, a.MessageID, state, func() bool {
 		now, err := h.store.GetAsk(ctx, a.ID)
-		return state != FeishuReactionQueued || err == nil && now.State == domain.AskWaiting
+		return state != feishu.ReactionQueued || err == nil && now.State == domain.AskWaiting
 	})
-	if state != FeishuReactionQueued && state != FeishuReactionProcessing {
+	if state != feishu.ReactionQueued && state != feishu.ReactionProcessing {
 		marks.Forget(a.MessageID)
 	}
 }
@@ -494,7 +495,7 @@ func checkForGroup(ctx context.Context, h *Hub, j *groupJob, said string) (group
 	if err != nil {
 		return groupVerdict{}, err
 	}
-	d := decide.Draft{Room: whereAsked(j.ask).room(), Text: said, Posted: posted, Code: j.profile.CodeDetails}
+	d := decide.Draft{Room: whereAsked(j.ask).Room(), Text: said, Posted: posted, Code: j.profile.CodeDetails}
 	v := clearForGroup(ctx, h, d, j.ask.Question, known, func(ctx context.Context, prompt string) (string, error) {
 		return rewriteApart(ctx, h, j, prompt)
 	})
@@ -537,7 +538,7 @@ func leaveRoom(ctx context.Context, h *Hub, a domain.GroupAsk, forget bool) {
 	}
 	h.groups.aside(func() {
 		if _, err := h.nodes.callRPC(ctx, sess.NodeID, protocol.MethodLeaveOutsider, protocol.LeaveOutsiderParams{ThreadID: a.ThreadID, Close: forget}, 10*time.Second); err != nil {
-			feishuLog("设备上那一轮没停干净: %v", err)
+			feishu.Log("设备上那一轮没停干净: %v", err)
 		}
 	})
 }

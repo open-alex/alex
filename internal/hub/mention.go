@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -30,17 +31,17 @@ func mentionsOnPage(ctx context.Context, h *Hub, req *SendRequest) error {
 		return nil
 	}
 	if len(req.Mentions) > mostMentions {
-		return refusal(say.T("一句话最多点名 %d 个，去掉几个再发", mostMentions))
+		return feishu.RefusalError(say.T("一句话最多点名 %d 个，去掉几个再发", mostMentions))
 	}
 	if !ownWords(ctx, h, *req) {
-		return refusal(say.T("只有本人能在这里点名会话、项目和设备"))
+		return feishu.RefusalError(say.T("只有本人能在这里点名会话、项目和设备"))
 	}
 	words, gone, err := mentioned(ctx, h, req.Mentions)
 	if err != nil {
 		return err
 	}
 	if gone != "" {
-		return refusal(say.T("你点名的「%s」找不到了，去掉它再发一次", gone))
+		return feishu.RefusalError(say.T("你点名的「%s」找不到了，去掉它再发一次", gone))
 	}
 	if req.ExternalMsgID != "" { // moved to another conversation, the words start from the message again
 		raw, _ := json.Marshal(req.Mentions)
@@ -84,7 +85,7 @@ func mentioned(ctx context.Context, h *Hub, list []mention) (words, gone string,
 		switch m.Kind {
 		case "thread":
 			if th, err := h.store.GetThread(ctx, domain.ThreadID(m.ID)); err == nil && h.localProfileAllowed(ctx, th) {
-				line = "- " + name + " 是对话《" + plainLabel(cleanThreadTitle(th.Title), 60) + "》，thread_id=" + string(th.ID) + "。要看经过，用 " + recapTool + " 传这个 thread_id。"
+				line = "- " + name + " 是对话《" + plainLabel(feishu.CleanThreadTitle(th.Title), 60) + "》，thread_id=" + string(th.ID) + "。要看经过，用 " + recapTool + " 传这个 thread_id。"
 			}
 		case "project":
 			if projects == nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -41,7 +42,7 @@ func (w *feishuWire) shows(t *testing.T, id string) {
 func album(t *testing.T, patience time.Duration) (*Hub, *stopDevice, *mockFeishuOpenAPI, *feishuWire) {
 	t.Helper()
 	h, mac, mock, _ := ownerPhone(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 1<<20)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 1<<20)
 	h.feishuLive.patience = patience
 	mock.mu.Lock()
 	mock.resourceStatus = 200

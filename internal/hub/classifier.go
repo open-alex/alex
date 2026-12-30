@@ -19,6 +19,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -621,7 +622,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 	// A bare "go on" or "never mind" does not tell what a conversation is about.
 	telling := func(text string) bool { return utf8.RuneCountInString(text) >= 6 }
 	for i, p := range places {
-		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(cleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
+		t := decide.Talk{ID: fmt.Sprintf("T%d", i+1), Title: plainLabel(feishu.CleanThreadTitle(p.Title), 30), Status: standing(h.now(), p), Running: p.running}
 		msgs, _ := h.store.ListMessages(ctx, p.ID, 12)
 		var said time.Time
 		answer := "(still working on it)"
@@ -629,7 +630,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 			answer = "(no answer: " + t.Status + ")"
 		}
 		for _, m := range slices.Backward(msgs) {
-			text := func() string { return forClassifier(cleanThreadTitle(m.Content), i) }
+			text := func() string { return forClassifier(feishu.CleanThreadTitle(m.Content), i) }
 			switch {
 			case m.Recalled:
 			case m.SenderType == "user" && !said.IsZero():
@@ -657,7 +658,7 @@ func talks(ctx context.Context, h *Hub, places []place) (out []decide.Talk, just
 		for _, f := range slices.Backward(waits) {
 			waiting := f.Status != store.FollowupUnsent
 			if channel := unpack(f).Channel; (waiting || f.At.After(said)) && slices.Contains([]string{"web", "feishu", "cli"}, channel) {
-				t.LastUser = forClassifier(cleanThreadTitle(f.Text), i)
+				t.LastUser = forClassifier(feishu.CleanThreadTitle(f.Text), i)
 				if f.At.After(last) || waiting && just.In == t.ID { // the one before it may have gone out later than this was said
 					if just = (decide.Just{In: t.ID, Assistant: "(has not got to it yet)"}); f.At.After(last) {
 						last = f.At

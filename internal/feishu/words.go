@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"regexp"
@@ -10,9 +10,9 @@ import (
 // Feishu writes a number of its own for everybody who is mentioned.
 var feishuNumberRe = regexp.MustCompile(`(@_user_\d+|@_all\b)( ?)`)
 
-// withNames puts names in the place of those numbers. An empty name leaves the
+// WithNames puts names in the place of those numbers. An empty name leaves the
 // mention out.
-func withNames(text string, names map[string]string) string {
+func WithNames(text string, names map[string]string) string {
 	return feishuNumberRe.ReplaceAllStringFunc(text, func(all string) string {
 		key := strings.TrimSpace(all)
 		name, known := names[key]
@@ -28,28 +28,28 @@ func withNames(text string, names map[string]string) string {
 	})
 }
 
-// feishuWords is a message in words: what it says, and what else is in it that
+// Words is a message in words: what it says, and what else is in it that
 // nobody opens for a model that only reads it.
-func feishuWords(kind, raw string, names map[string]string) string {
-	parts := messageResources("", kind, raw)
+func Words(kind, raw string, names map[string]string) string {
+	parts := MessageResources("", kind, raw)
 	switch kind {
 	case "", "text", "interactive":
-		return withNames(extractFeishuContentText(kind, raw), names)
+		return WithNames(ExtractContentText(kind, raw), names)
 	case "post":
-		said := extractFeishuContentText(kind, raw)
+		said := ExtractContentText(kind, raw)
 		if strings.HasPrefix(said, "{") { // pictures and nothing else
 			said = ""
 		}
 		if len(parts) > 0 {
-			said += "\n" + notOpened("image", parts)
+			said += "\n" + NotOpened("image", parts)
 		}
-		return strings.TrimSpace(withNames(said, names))
+		return strings.TrimSpace(WithNames(said, names))
 	}
-	return notOpened(kind, parts)
+	return NotOpened(kind, parts)
 }
 
-// notOpened tells of what a message brings besides words.
-func notOpened(kind string, parts []messageResource) string {
+// NotOpened tells of what a message brings besides words.
+func NotOpened(kind string, parts []MessageResource) string {
 	switch kind {
 	case "image":
 		if len(parts) > 1 {

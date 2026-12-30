@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -66,7 +67,7 @@ func TestScenariosV02(t *testing.T) {
 			}
 		}))
 		defer mockFeishu.Close()
-		sb.Hub.SetFeishuClient(&hub.HTTPFeishuClient{BaseURL: mockFeishu.URL})
+		sb.Hub.SetFeishuClient(&feishu.HTTPClient{BaseURL: mockFeishu.URL})
 		if _, err := sb.Hub.UpdateFeishuConfig(sb.Ctx, domain.FeishuConfig{Mode: "lark_cli", OwnerOpenID: "ou_owner"}); err != nil {
 			t.Fatal(err)
 		}

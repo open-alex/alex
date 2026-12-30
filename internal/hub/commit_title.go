@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -191,7 +192,7 @@ func quotes(line string, said []store.Saying) bool {
 	const known = 24 // bytes, so eight characters or four or five words
 	line = plain(line)
 	for _, w := range said {
-		if strings.HasPrefix(plain(cleanThreadTitle(w.Text)), line) {
+		if strings.HasPrefix(plain(feishu.CleanThreadTitle(w.Text)), line) {
 			return true
 		}
 		for _, part := range strings.FieldsFunc(w.Text, func(r rune) bool { return strings.ContainsRune("\n。！？；，!?;,:：", r) }) {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -21,7 +22,7 @@ func TestWhatAConversationMadeIsOnRecord(t *testing.T) {
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
 	h, mac := newerDesk(t)
 	h.cfg.HomeDir = t.TempDir()
-	h.assets = NewAssetStore(h.store, filepath.Join(h.cfg.HomeDir, "assets"), 1<<20)
+	h.assets = feishu.NewAssetStore(h.store, filepath.Join(h.cfg.HomeDir, "assets"), 1<<20)
 	mac.answer = func(msg protocol.WireMessage) any {
 		switch msg.Method {
 		case protocol.MethodCommitFacts:

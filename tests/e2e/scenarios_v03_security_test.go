@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/hub"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -203,7 +204,7 @@ func TestScenariosV03Security(t *testing.T) {
 	})
 
 	t.Run("AssetRelayStreamingRangeAndTraversalGuard", func(t *testing.T) {
-		assets := hub.NewAssetStore(st, filepath.Join(t.TempDir(), "assets"), 1024)
+		assets := feishu.NewAssetStore(st, filepath.Join(t.TempDir(), "assets"), 1024)
 		upReq := httptest.NewRequest(http.MethodPost, "/api/v1/assets", bytes.NewReader([]byte("0123456789ABCDEF")))
 		upReq.Header.Set("X-Alex-Asset-Name", "../evil/report.txt")
 		upReq.Header.Set("X-Alex-Visibility-Rank", "1")

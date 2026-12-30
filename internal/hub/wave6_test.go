@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -193,7 +194,7 @@ func TestWave6EnrichedThreadsNodesAndDeltaStripping(t *testing.T) {
 }
 
 func TestWave6CleanThreadTitleTruncatedDelta(t *testing.T) {
-	got := cleanThreadTitle("任务总结 <alex_delta>{\"truncated\":true")
+	got := feishu.CleanThreadTitle("任务总结 <alex_delta>{\"truncated\":true")
 	if got != "任务总结" {
 		t.Fatalf("expected unclosed delta stripped, got %q", got)
 	}
