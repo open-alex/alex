@@ -260,6 +260,10 @@
 
 `cc`、`codex` 和 `pi` 的 `cli_resume_cmd` 是 `alex node resume <session_id>`，在跑这段对话的设备上执行。它从设备日志取原生会话号和托管配置，找到执行器自己的记录文件，进入原来的目录再启动执行器；启动前先用设备自己的凭据告诉 Hub 这段对话已被终端接管，网页、飞书和定时任务从此不再往里写。记录或目录没了时说明原因，不启动。上一轮还没结束（设备已经收下、还没有结束记录），或者 Hub 连不上时也不启动，除非加上 `--now`。`agy` 没有可核对的记录文件，仍给原生命令。
 
+对话也能在网页里接管，或者只开一个命令行。两种终端都走设备现有的那条 WSS：Hub 用 `hub.terminal_open` 打开，之后双向发 `terminal.frame`，每帧最多 16 KB，在途最多 256 KB，网页画完一段才放下一段。浏览器到 Hub 另有一个 WebSocket，凭 `POST /api/v1/threads/{thread}/terminal` 给出的一次性票据进来，30 秒内有效。程序跑在 `alex node terminal` 这个独立进程里，设备程序重启、升级后按 `terminals/*.json` 接回；systemd 下另开 scope，开不成时终端随升级结束。退出程序就交还给 Alex，被掐断的不自动交还。输入输出不落库，独立进程只在内存里留最近 2 MB。设备限定了目录又没有 `full_access` 时不提供。
+
+转到终端时 Hub 用 `hub.leave_session` 让设备放开这段会话：Codex 的 `app-server` 一轮结束后留着等下一句，而 Codex 只让一个程序写同一段会话。`alex node resume` 启动支持 `--no-daemon` 的 Codex 时带上它，否则它的常驻服务在本人退出后仍占着会话，Alex 接不回来。
+
 ### 7.3 Prompt Cache 冻结与有界上下文协议（融合 MiniMax Code 实践）
 
 - **Prefix-Window Byte-Identical Freeze**：同一 `Session` 内，系统规则与排序后的 `tools/list` 冻结为不可变前缀；`ClaudeAdapter` 默认启用 `--system-prompt-snapshot=on`；每轮变化状态（队列长度、`WorkingStateLedger` 摘要）统一放在消息尾部的 `<alex_delta>`，严禁修改前置系统提示词导致 Cache Miss。

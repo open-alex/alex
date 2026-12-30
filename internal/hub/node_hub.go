@@ -41,6 +41,7 @@ type nodeConn struct {
 	forks           bool
 	boundedWork     bool
 	oneTool         bool
+	terminal        string // see protocol.TerminalsOpen
 	version         string
 	commit          string
 	updatePlatform  string
@@ -119,6 +120,7 @@ type NodeHub struct {
 	pendingRPC  map[string]rpcWaiter
 	looks       singleflight.Group
 	dirs        sync.Map // what a device last said of a directory: WorkdirLockKey -> protocol.WorkdirInfo
+	terminals   *terminals
 	transitions sync.Map // domain.NodeID -> *sync.Mutex, for registered devices
 }
 
@@ -167,6 +169,7 @@ func NewNodeHub(st *store.Store, gw *MCPGateway, slots *SlotManager, onEvent Eve
 		refused:    make(map[domain.NodeID]int),
 		strangers:  make(map[domain.NodeID]time.Time),
 		noticeFor:  10 * time.Minute,
+		terminals:  newTerminals(),
 		pendingRPC: make(map[string]rpcWaiter),
 	}
 	slots.away = func(id domain.NodeID) bool { return !nh.IsOnline(id) }
@@ -276,6 +279,8 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.forks = p.Forks
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
+	nc.terminal = p.Terminal
+	nh.terminals.registered(nodeID, p.Terminals)
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
@@ -315,6 +320,7 @@ func (nh *NodeHub) detachConn(nodeID domain.NodeID, nc *nodeConn) bool {
 	}
 	if cur, ok := nh.conns[nodeID]; ok && cur == nc {
 		delete(nh.conns, nodeID)
+		nh.terminals.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
 				close(w.ch)
@@ -382,6 +388,7 @@ func (nh *NodeHub) DisconnectNode(nodeID domain.NodeID) bool {
 		delete(nh.signing, nodeID)
 	} else {
 		delete(nh.conns, nodeID)
+		nh.terminals.away(nodeID)
 		for id, w := range nh.pendingRPC {
 			if w.nodeID == nodeID {
 				close(w.ch)
@@ -557,6 +564,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		}
 		ev.NodeID = nodeID
 		nh.take(ctx, nc, ev)
+
+	case protocol.MethodTerminalFrame:
+		nh.terminals.written(nodeID, msg.Params)
 
 	case protocol.MethodNodeMCPProxy:
 		var req protocol.MCPProxyRequest

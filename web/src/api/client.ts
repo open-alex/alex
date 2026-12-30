@@ -1813,6 +1813,8 @@ export const api = {
       /** All it still has, the latest one first. */
       copies?: CopyInfo[] | null;
       session_usage?: SessionUsageSummary | null;
+      /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
+      terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
   /** 从一条回答分出新对话之前要看的：前面的内容，和它接着用什么做。 */
   branch: (answer: string, signal?: AbortSignal) =>
@@ -1857,6 +1859,10 @@ export const api = {
   /** threadId 留空就是另开一条；withThem 是跟着一起挪走的后面几句。 */
   moveRoute: (id: string, threadId: string, withThem: string[]) =>
     reqJSON<SendChatResult>(`/api/v1/routes/${encodeURIComponent(id)}/move`, { method: "POST", headers: webHeaders, body: JSON.stringify({ thread_id: threadId, with: withThem }) }),
+  /** 有 id 就只接回那一个，它没了是 410。stopping 是这一轮还没停好，过一会儿再问。 */
+  openTerminal: (threadId: string, body: { id?: string; shell: boolean; cols: number; rows: number }) =>
+    reqJSON<{ id?: string; ticket?: string; stopping?: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/terminal`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  endTerminal: (id: string) => reqJSON<unknown>(`/api/v1/terminals/${encodeURIComponent(id)}/end`, { method: "POST", headers: webHeaders }),
   detachSession: (sessionId: string, reason?: string) =>
     reqJSON<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/detach`, {
       method: "POST",

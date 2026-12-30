@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/hub"
+	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/testprog"
 )
 
@@ -122,5 +123,19 @@ func TestGoingOnInATerminalTellsTheHub(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A newer Codex opens conversations in a server that it shares and that stays.
+func TestCodexInATerminalLeavesNothingBehind(t *testing.T) {
+	for help, want := range map[string]string{"--remote <ADDR>\n--no-daemon": "resume native --no-daemon", "--remote <ADDR>": "resume native"} {
+		program := filepath.Join(t.TempDir(), "codex")
+		if err := testprog.WriteFile(program, []byte("#!/bin/sh\necho '"+help+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		got := resumeArgs(t.Context(), program, node.Takeover{Harness: domain.HarnessCodex, Args: []string{"resume", "native"}})
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q: %q", help, got)
+		}
 	}
 }

@@ -549,3 +549,42 @@ esac; done`), "")
 		})
 	}
 }
+
+// Codex waits for the next words with the thread open, and lets no other program write to it.
+func TestCodexLetsGoOfAConversation(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	lock := filepath.Join(dir, "writer")
+	a := NewCodexAdapter(script(t, `trap 'rm -rf "`+lock+`"; exit' TERM
+while read -r line; do
+id=$(expr "$line" : '.*"id":\([0-9]*\)')
+case "$line" in
+*thread/start*|*thread/resume*) mkdir "`+lock+`" && echo '{"id":'$id',"result":{"thread":{"id":"native"}}}' ;;
+*turn/start*) echo '{"method":"turn/started","params":{"turn":{"id":"tu"}}}'
+	echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"好"}}}'
+	`+codexDone+` ;;
+esac; done`), "")
+	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	turn := func(ref string) {
+		t.Helper()
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses", CWD: dir, UserPrompt: "干活", ResumeRef: ref, CleanEnv: os.Environ()}); err != nil {
+			t.Fatal(err)
+		}
+		if _, end := turnEnd(t, a); end.Kind != "completed" {
+			t.Fatalf("%+v", end)
+		}
+	}
+	turn("")
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatal("it does not keep the thread open, so there is nothing to test")
+	}
+	for range 2 { // nothing is left to end the second time
+		if err := a.Leave(t.Context(), "ses"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(lock); err == nil {
+		t.Fatal("the thread is still open")
+	}
+	turn("native") // and it goes on after the owner is done
+}
