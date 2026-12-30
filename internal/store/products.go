@@ -1,0 +1,197 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// Product is something that a conversation has made and the owner can look at.
+type Product struct {
+	ID        string              `json:"id"`
+	Thread    domain.ThreadID     `json:"thread_id"`
+	Mission   domain.MissionID    `json:"mission_id,omitempty"`
+	Session   domain.SessionID    `json:"session_id,omitempty"`
+	Message   domain.MessageID    `json:"message_id,omitempty"` // of his, which it was made for
+	Kind      string              `json:"kind"`
+	Title     string              `json:"title"`
+	Note      string              `json:"note,omitempty"`
+	Commit    string              `json:"commit,omitempty"`
+	URL       string              `json:"url,omitempty"`
+	Path      string              `json:"path,omitempty"`
+	Node      domain.NodeID       `json:"node_id,omitempty"`
+	Repo      string              `json:"repository,omitempty"`
+	Files     []protocol.TurnFile `json:"files,omitempty"`
+	Count     int                 `json:"file_count,omitempty"`
+	Added     int                 `json:"added,omitempty"`
+	Removed   int                 `json:"removed,omitempty"`
+	Asset     string              `json:"asset_id,omitempty"` // the copy of the file
+	Media     string              `json:"content_type,omitempty"`
+	State     string              `json:"state"`
+	Known     bool                `json:"known"` // Alex found the state out, nobody just said so
+	Version   string              `json:"version,omitempty"`
+	Reason    string              `json:"reason,omitempty"` // why it did not go live
+	Checked   string              `json:"checked,omitempty"`
+	Unchecked string              `json:"unchecked,omitempty"`
+	At        time.Time           `json:"at"`
+	Changed   time.Time           `json:"changed_at"`
+}
+
+const (
+	ProductCommitted = "committed" // and nothing is known of it going live
+	ProductReplaced  = "replaced"  // by a later one
+)
+
+func (s *Store) migrateProducts(ctx context.Context) error {
+	// What a conversation made is found by where it is, or by its title if it is nowhere.
+	// The commits that were waited for before this table was there are in it from the start.
+	_, err := s.writer.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS products(
+   id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, mission_id TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', message_id TEXT NOT NULL DEFAULT '',
+   place TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+   commit_id TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', node_id TEXT NOT NULL DEFAULT '', repository TEXT NOT NULL DEFAULT '',
+   files_json TEXT NOT NULL DEFAULT '[]', file_count INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0,
+   asset_id TEXT NOT NULL DEFAULT '', content_type TEXT NOT NULL DEFAULT '',
+   state TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0, version TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+   checked TEXT NOT NULL DEFAULT '', unchecked TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, changed_at TEXT NOT NULL,
+   UNIQUE(thread_id, place)
+ );
+ CREATE INDEX IF NOT EXISTS idx_products_commit ON products(commit_id) WHERE commit_id<>'';
+ INSERT OR IGNORE INTO products(id,thread_id,mission_id,place,kind,title,commit_id,node_id,repository,state,known,created_at,changed_at)
+ SELECT 'prd_'||t.id, json_extract(t.schedule_expr,'$.thread_id'), t.mission_id, lower(json_extract(t.schedule_expr,'$.commit')), 'code',
+   CASE WHEN coalesce(json_extract(t.schedule_expr,'$.subject'),'')='' OR json_extract(t.schedule_expr,'$.subject') LIKE 'Merge %' THEN h.title ELSE json_extract(t.schedule_expr,'$.subject') END, lower(json_extract(t.schedule_expr,'$.commit')),
+   coalesce(json_extract(t.schedule_expr,'$.node_id'),''), coalesce(json_extract(t.schedule_expr,'$.repository'),''), 'committed', 1, t.created_at, t.created_at
+ FROM (SELECT id,mission_id,CASE WHEN json_valid(schedule_expr) THEN schedule_expr ELSE '{}' END schedule_expr,
+   coalesce(nullif(last_run_at,''),next_run_at) created_at FROM triggers WHERE kind='condition') t
+ JOIN threads h ON h.id=json_extract(t.schedule_expr,'$.thread_id')
+ WHERE json_extract(t.schedule_expr,'$.kind')='git' AND coalesce(json_extract(t.schedule_expr,'$.commit'),'')<>''
+   AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='products_from_waits');
+ INSERT OR IGNORE INTO system_state(key,value) VALUES('products_from_waits','1');`)
+	if err != nil {
+		return fmt.Errorf("create products: %w", err)
+	}
+	return nil
+}
+
+const productFields = `id,thread_id,mission_id,session_id,message_id,kind,title,note,commit_id,url,path,node_id,repository,files_json,file_count,added,removed,asset_id,content_type,state,known,version,reason,checked,unchecked,created_at,changed_at`
+
+// place is what tells one product of a conversation from another.
+func (p Product) place() string {
+	for _, at := range []string{p.Commit, p.URL, p.Path} {
+		if at != "" {
+			return at
+		}
+	}
+	return "title:" + p.Title
+}
+
+// SaveProduct puts a product on record, or brings the one of the same place up to date.
+// What is known of how far it is stays: whoever calls it a second time does not know better.
+func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) error {
+	files, err := json.Marshal(p.Files)
+	if err != nil {
+		return err
+	}
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	at := dueTime(p.At)
+	if p.Commit != "" { // it may have been put down in short
+		if _, err = tx.ExecContext(ctx, `UPDATE OR IGNORE products SET commit_id=?1,place=?1 WHERE thread_id=?2 AND length(commit_id)>=7 AND commit_id<>?1 AND ?1 LIKE commit_id||'%'`, p.Commit, p.Thread); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO products(`+productFields+`,place) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26,?27)
+ ON CONFLICT(thread_id,place) DO UPDATE SET mission_id=excluded.mission_id,session_id=excluded.session_id,message_id=excluded.message_id,kind=excluded.kind,title=excluded.title,
+  note=coalesce(nullif(excluded.note,''),note),node_id=coalesce(nullif(excluded.node_id,''),node_id),repository=coalesce(nullif(excluded.repository,''),repository),
+  files_json=CASE WHEN excluded.file_count>0 THEN excluded.files_json ELSE files_json END,added=CASE WHEN excluded.file_count>0 THEN excluded.added ELSE added END,
+  removed=CASE WHEN excluded.file_count>0 THEN excluded.removed ELSE removed END,file_count=max(excluded.file_count,file_count*(excluded.file_count=0)),
+  asset_id=coalesce(nullif(excluded.asset_id,''),asset_id),content_type=coalesce(nullif(excluded.content_type,''),content_type),
+  state=CASE WHEN known=1 AND excluded.state='committed' AND state<>'replaced' THEN state ELSE excluded.state END,
+  known=CASE WHEN known=1 AND excluded.state='committed' THEN 1 ELSE excluded.known END,
+  checked=coalesce(nullif(excluded.checked,''),checked),unchecked=excluded.unchecked,changed_at=excluded.changed_at`,
+		p.ID, p.Thread, p.Mission, p.Session, p.Message, p.Kind, p.Title, p.Note, p.Commit, p.URL, p.Path, p.Node, p.Repo, string(files), p.Count, p.Added, p.Removed,
+		p.Asset, p.Media, p.State, p.Known, p.Version, p.Reason, p.Checked, p.Unchecked, at, p.place()); err != nil {
+		return err
+	}
+	if replaces != "" {
+		if _, err = tx.ExecContext(ctx, `UPDATE products SET state='replaced',changed_at=? WHERE thread_id=? AND title=? AND place<>?`, at, p.Thread, replaces, p.place()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// WaitedCommit puts a commit on record that a conversation waits for. If what it made is
+// there already, in better words, nothing changes.
+func (s *Store) WaitedCommit(ctx context.Context, p Product) error {
+	_, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO products(id,thread_id,mission_id,place,kind,title,commit_id,node_id,repository,state,known,created_at,changed_at)
+ SELECT ?1,?2,?3,?5,'code',?4,?5,?6,?7,'committed',1,?8,?8 WHERE NOT EXISTS(SELECT 1 FROM products WHERE thread_id=?2 AND commit_id<>'' AND (commit_id LIKE ?5||'%' OR ?5 LIKE commit_id||'%'))`,
+		p.ID, p.Thread, p.Mission, p.Title, p.Commit, p.Node, p.Repo, dueTime(p.At))
+	return err
+}
+
+// ProductsIn lists what a conversation has made, the latest first.
+func (s *Store) ProductsIn(ctx context.Context, tid domain.ThreadID) ([]Product, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+productFields+` FROM products WHERE thread_id=? ORDER BY state IN ('replaced','dropped'),changed_at DESC,rowid DESC LIMIT 200`, tid)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Product
+	for rows.Next() {
+		var p Product
+		var files, at, changed string
+		if err = rows.Scan(&p.ID, &p.Thread, &p.Mission, &p.Session, &p.Message, &p.Kind, &p.Title, &p.Note, &p.Commit, &p.URL, &p.Path, &p.Node, &p.Repo, &files, &p.Count, &p.Added, &p.Removed,
+			&p.Asset, &p.Media, &p.State, &p.Known, &p.Version, &p.Reason, &p.Checked, &p.Unchecked, &at, &changed); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(files), &p.Files); err != nil {
+			return nil, err
+		}
+		p.At, p.Changed = parseTime(at), parseTime(changed)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Release is how far the tool that releases changes says a commit is.
+type Release struct{ Commit, State, Version, Reason string }
+
+// FollowReleases takes over how far commits are, and names the conversations for which
+// that is news.
+func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Time) (moved []domain.ThreadID, err error) {
+	seen := map[string]bool{}
+	for _, r := range list { // the latest word on a commit comes first
+		r.Commit = strings.ToLower(r.Commit)
+		if len(r.Commit) < 7 || seen[r.Commit] {
+			continue
+		}
+		seen[r.Commit] = true
+		rows, err := s.writer.QueryContext(ctx, `UPDATE products SET state=?1,known=1,version=?2,reason=?3,changed_at=?4
+ WHERE commit_id<>'' AND length(commit_id)>=7 AND (?5 LIKE commit_id||'%' OR commit_id LIKE ?5||'%') AND state NOT IN ('replaced','dropped') AND (state<>?1 OR version<>?2 OR reason<>?3) RETURNING thread_id`,
+			r.State, r.Version, r.Reason, dueTime(now), r.Commit)
+		if err != nil {
+			return moved, err
+		}
+		for rows.Next() {
+			var tid domain.ThreadID
+			if err = rows.Scan(&tid); err != nil {
+				break
+			}
+			moved = append(moved, tid)
+		}
+		if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
+			return moved, err
+		}
+	}
+	return moved, nil
+}

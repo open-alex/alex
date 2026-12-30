@@ -251,6 +251,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if asked, err := choicesIn(r.Context(), h, tid); err == nil && len(asked) > 0 {
 					payload["choices"] = asked
 				}
+				if made, err := h.store.ProductsIn(r.Context(), tid); err == nil && len(made) > 0 {
+					payload["products"] = made
+				}
 				begun := originsOf(r.Context(), h, []domain.Thread{th})
 				topics, _ := topicsOf(r.Context(), h, tid)
 				origin := cameFrom(r.Context(), h, begun, topics, onHisPage(h, r))[tid]

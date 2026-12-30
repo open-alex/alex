@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   api,
   type MessageInfo,
+  type Product,
   type SessionInfo,
   type TierInEffect,
   type ToolRunSummary,
@@ -16,6 +17,7 @@ import { agreesTo, awaitsReturn, cleanFileBasename, humanizeToolRun, onlyCommits
 import { FileTypeIcon } from "./FileTypeIcon";
 import { WrappableCodeBlock } from "./MarkdownMessage";
 import { formatBytes, MessageAttachments } from "./MediaAttachments";
+import { Products } from "@/components/Products";
 import { Steps } from "@/components/home/Steps";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
@@ -125,6 +127,7 @@ interface Props {
   busy?: boolean;
   toolRuns?: ToolRunSummary[];
   messages?: MessageInfo[];
+  products?: Product[];
   initialTab?: PaneTab;
   initialFilePath?: string;
   initialConfirm?: "merge" | "clean" | null;
@@ -143,6 +146,7 @@ export function WorktreeDrawer({
   busy = false,
   toolRuns = [],
   messages = [],
+  products = [],
   initialTab = "diff",
   initialFilePath,
   initialConfirm = null,
@@ -449,7 +453,7 @@ export function WorktreeDrawer({
   return (
     <aside role="region" aria-label={t`更改、来源与输出内容`} data-worktree-drawer className="hm-diff hm-drawer">
       <div className="hm-diff-top">
-        <Seg tabs label={t`更改、来源与输出内容`} value={tab} options={[["diff", t`更改`, files.length], ["sources", t`来源`, sourceRuns.length], ["outputs", t`输出内容`, allAttachments.length]]} onPick={(v) => {
+        <Seg tabs label={t`更改、来源与输出内容`} value={tab} options={[["diff", t`更改`, files.length], ["sources", t`来源`, sourceRuns.length], ["outputs", t`输出内容`, products.length + allAttachments.length]]} onPick={(v) => {
           setTab(v);
           setConfirmAction(null);
         }} />
@@ -519,8 +523,9 @@ export function WorktreeDrawer({
           </>
         ) : (
           <>
+            {products.length > 0 && <section className="hm-sect"><h3>{t`做出了什么`}</h3><Products list={products} /></section>}
             <section className="hm-sect">
-              <h3>{t`本会话产物汇总`}</h3>
+              <h3>{products.length > 0 ? t`改动和命令` : t`本会话产物汇总`}</h3>
               <p className="hm-sub">
                 {[
                   t`${files.length} 个改动文件`,
@@ -532,7 +537,7 @@ export function WorktreeDrawer({
             </section>
             {allAttachments.length > 0
               ? <section className="hm-sect"><h3>{t`对话附件与媒体`}</h3><MessageAttachments attachments={allAttachments} align="start" /></section>
-              : files.length === 0 && commandSummary.total === 0 && <p className="hm-note">{t`暂无生成的补丁或附件输出。`}</p>}
+              : files.length === 0 && commandSummary.total === 0 && products.length === 0 && <p className="hm-note">{t`暂无生成的补丁或附件输出。`}</p>}
           </>
         )}
       </div>

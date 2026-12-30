@@ -1024,6 +1024,39 @@ export interface DeliveryCheck {
   binary_hash?: string;
 }
 
+/** Something a conversation has made. */
+export interface Product {
+  id: string;
+  thread_id: string;
+  mission_id?: string;
+  /** Of his, which it was made for. */
+  message_id?: string;
+  kind: "code" | "page" | "picture" | "media" | "file" | "change" | "finding" | (string & {});
+  title: string;
+  note?: string;
+  commit?: string;
+  url?: string;
+  path?: string;
+  node_id?: string;
+  repository?: string;
+  files?: { path: string; added?: number; removed?: number }[];
+  file_count?: number;
+  added?: number;
+  removed?: number;
+  /** The copy of the file that Alex keeps. */
+  asset_id?: string;
+  content_type?: string;
+  state: string;
+  /** Alex found the state out. Otherwise the executor said so. */
+  known: boolean;
+  version?: string;
+  reason?: string;
+  checked?: string;
+  unchecked?: string;
+  at: string;
+  changed_at: string;
+}
+
 /** A question with a few ways to go on, asked by the model. What he picks is said in the conversation as a sentence of his. It approves nothing. */
 export interface OwnerChoice {
   id: string;
@@ -1766,6 +1799,8 @@ export const api = {
       approvals: ApprovalInfo[] | null;
       /** All that was ever asked here, the first one first. */
       choices?: OwnerChoice[];
+      /** What it has made, the latest first. */
+      products?: Product[];
       /** What the executor says while the model does not answer and is asked again. */
       asking_again?: string;
       /** Why nothing can be said here, for a conversation with a group. */

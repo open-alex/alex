@@ -581,6 +581,10 @@ msgstr "{cost} · Subscription estimates are for reference only"
 msgid "{count} / {total} 行"
 msgstr "{count} / {total} rows"
 
+#: src/components/Products.tsx
+msgid "{count} 个文件"
+msgstr "{count} files"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "{count} 台设备"
 msgstr "{count, plural, one {{count} device} other {{count} devices}}"
@@ -1152,6 +1156,10 @@ msgstr "Alex put it here"
 msgid "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 msgstr "Before Alex commits for a project, what you said about that change, the end of the answer you said it after and the names of the changed files go there too, to tell whether you want it held back."
 
+#: src/components/Products.tsx
+msgid "Alex 查到的"
+msgstr "Found out by Alex"
+
 #: src/api/client.ts
 msgid "Alex 没有正常回应（{status}），请稍后再试"
 msgstr "Alex did not answer properly ({status}). Try again later"
@@ -1519,6 +1527,7 @@ msgstr "Send next turn"
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/nodes/NodeUpgrade.tsx
+#: src/components/Products.tsx
 msgid "下载"
 msgstr "Download"
 
@@ -1691,6 +1700,10 @@ msgstr "No directory"
 #: src/components/models/modelUtils.ts
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "Cannot ask you midway. Steps that need approval follow its own rules."
+
+#: src/components/Products.tsx
+msgid "不要了"
+msgstr "Dropped"
 
 #: src/pages/ProfileEditor.tsx
 msgid "不讲"
@@ -2796,6 +2809,14 @@ msgstr "Preferences"
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别 · {0}"
 msgstr "Spotting preferences · {0}"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "做出了什么"
+msgstr "What was made"
+
+#: src/components/Products.tsx
+msgid "做好了"
+msgstr "Ready"
 
 #. placeholder {0}: totals.succeeded_runs
 #: src/components/telemetry/UsageKpis.tsx
@@ -5186,6 +5207,10 @@ msgstr "Under More"
 msgid "在浏览器里用"
 msgstr "In a browser"
 
+#: src/components/Products.tsx
+msgid "在用"
+msgstr "In use"
+
 #. placeholder {0}: wait.target
 #: src/lib/workStatus.ts
 msgid "在等{0}"
@@ -5895,9 +5920,15 @@ msgid "左侧栏 (⌘B)"
 msgstr "Sidebar (⌘B)"
 
 #: src/components/home/Publishing.tsx
+#: src/components/Products.tsx
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "Live"
+
+#. placeholder {0}: p.version
+#: src/components/Products.tsx
+msgid "已上线 {0}"
+msgstr "Live {0}"
 
 #: src/lib/stage.ts
 msgid "已上线，Alex 查到后接着做"
@@ -6066,6 +6097,10 @@ msgstr "Posted to “{0}”"
 #: src/components/OwnerList.tsx
 msgid "已发到群里"
 msgstr "Posted to the group"
+
+#: src/components/Products.tsx
+msgid "已发布"
+msgstr "Published"
 
 #: src/components/RouteQuestions.tsx
 msgid "已发送 · "
@@ -6301,6 +6336,10 @@ msgstr "Detected executors"
 msgid "已接管"
 msgstr "Taken over"
 
+#: src/components/Products.tsx
+msgid "已提交"
+msgstr "Committed"
+
 #: src/pages/AutomationsPage.tsx
 msgid "已提醒"
 msgstr "Reminded"
@@ -6368,6 +6407,10 @@ msgstr "Replaced · {0} · {1}"
 msgid "已有自建应用，填写 App ID / App Secret"
 msgstr "Already have a custom app: enter the App ID / App Secret"
 
+#: src/components/Products.tsx
+msgid "已查清"
+msgstr "Answered"
+
 #: src/components/chat/Process.tsx
 msgid "已查阅 {n} 项"
 msgstr "Looked at {n, plural, one {{n} item} other {{n} items}}"
@@ -6409,6 +6452,10 @@ msgstr "Cleared the list. Existing projects are unchanged."
 #: src/components/WaitContext.tsx
 msgid "已满足"
 msgstr "Met"
+
+#: src/components/Products.tsx
+msgid "已生效"
+msgstr "In effect"
 
 #. placeholder {0}: spent(run.elapsed_ms)
 #: src/components/nodes/NodeUpgrade.tsx
@@ -7312,6 +7359,7 @@ msgstr "Scan with your phone or use the desktop button. This page moves on by it
 #: src/components/home/Side.tsx
 #: src/components/Meet.tsx
 #: src/components/OwnerList.tsx
+#: src/components/Products.tsx
 #: src/pages/Groups.tsx
 msgid "打开"
 msgstr "Open"
@@ -7363,6 +7411,11 @@ msgstr "Open the code changes tab"
 #: src/components/Continuation.tsx
 msgid "打开原对话"
 msgstr "Open the original conversation"
+
+#. placeholder {0}: p.title
+#: src/components/Products.tsx
+msgid "打开图片：{0}"
+msgstr "Open picture: {0}"
 
 #: src/components/home/Publishing.tsx
 msgid "打开在等它的对话"
@@ -7486,6 +7539,10 @@ msgstr "Executor and device"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "Executors"
+
+#: src/components/Products.tsx
+msgid "执行器说的"
+msgstr "Said by the executor"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -7975,6 +8032,7 @@ msgstr "No. {nth} in line"
 msgid "排第 {nth}，等前面 {checking} 项检查完"
 msgstr "No. {nth} in line, after {checking} being checked"
 
+#: src/components/Products.tsx
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "Going live soon"
@@ -8464,6 +8522,10 @@ msgstr "Files changed {0}"
 #: src/pages/ProgressPage.tsx
 msgid "改动名称（可选）"
 msgstr "Change name (optional)"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改动和命令"
+msgstr "Changes and commands"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
@@ -9098,6 +9160,10 @@ msgstr "One item needs your decision"
 #: src/components/models/ClassifierPanel.tsx
 msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
 msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along. When what you say on the home page fits none of those 8, up to 4 older chats that share words with it are sent along and asked about once more. {commits}"
+
+#: src/components/Products.tsx
+msgid "有了新的一版"
+msgstr "Superseded"
 
 #: src/components/OwnerList.tsx
 msgid "有人只 @ 了它，没写别的"
@@ -10097,6 +10163,10 @@ msgstr "Checking the device and available packages…"
 msgid "正在核对设备目录…"
 msgstr "Checking the device’s directories…"
 
+#: src/components/Products.tsx
+msgid "正在检查"
+msgstr "Being checked"
+
 #: src/lib/stage.ts
 msgid "正在检查，过了就上线"
 msgstr "Being checked, goes live if it passes"
@@ -10483,6 +10553,10 @@ msgstr "Not changed: {0}"
 msgid "没放回去的改动也不要了"
 msgstr "Drop the changes that were not put back, too"
 
+#: src/components/Products.tsx
+msgid "没有上成"
+msgstr "Did not go live"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有上报程序启动时间"
 msgstr "Program start time not reported"
@@ -10850,6 +10924,11 @@ msgstr "Not connected"
 #: src/lib/useGoOn.ts
 msgid "没送到：{why}"
 msgstr "Not delivered: {why}"
+
+#. placeholder {0}: p.unchecked
+#: src/components/Products.tsx
+msgid "没验证：{0}"
+msgstr "Not checked: {0}"
 
 #. placeholder {0}: p.name
 #: src/pages/ProfileEditor.tsx
@@ -12681,6 +12760,7 @@ msgstr "Usage by mission and chat"
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
+#: src/components/Products.tsx
 msgid "草稿"
 msgstr "Draft"
 
@@ -12745,6 +12825,10 @@ msgstr "QR code to add permissions"
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
 msgstr "Table contents"
+
+#: src/components/Products.tsx
+msgid "被扣住了"
+msgstr "Held back"
 
 #: src/components/home/Steps.tsx
 msgid "被拦下"
@@ -13088,6 +13172,10 @@ msgstr "Describe what needs to change (optional)"
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "Say what kind of tasks it suits"
+
+#: src/components/Products.tsx
+msgid "说是已提交，没核对到"
+msgstr "Said to be committed, not confirmed"
 
 #: src/pages/ProfileEditor.tsx
 msgid "说话方式不再共用"

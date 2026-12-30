@@ -460,6 +460,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 	case protocol.ChoiceTool, protocol.FormerAskTool:
 		return askChoice(ctx, g.hub, sess, th, argsJSON)
 
+	case protocol.ProductTool:
+		return recordProducts(ctx, g.hub, sess, th, argsJSON)
+
 	case "alex_secret_list":
 		if g.vault == nil {
 			return map[string]any{"secrets": []any{}}, nil

@@ -474,6 +474,7 @@ export function ChatPage() {
                 busy={canStop}
                 toolRuns={allTraceRuns}
                 messages={msgs}
+            products={detailQ.data?.products}
                 initialTab="diff"
                 initialFilePath={paneFilePath}
                 initialConfirm={paneConfirm}
@@ -632,6 +633,7 @@ export function ChatPage() {
             busy={canStop}
             toolRuns={allTraceRuns}
             messages={msgs}
+            products={detailQ.data?.products}
             initialTab={paneTab}
             initialFilePath={paneFilePath}
             initialConfirm={paneConfirm}

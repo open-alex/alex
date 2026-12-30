@@ -581,6 +581,10 @@ msgstr "{cost} · 订阅制仅作参考口径"
 msgid "{count} / {total} 行"
 msgstr "{count} / {total} 行"
 
+#: src/components/Products.tsx
+msgid "{count} 个文件"
+msgstr "{count} 个文件"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "{count} 台设备"
 msgstr "{count} 台设备"
@@ -1152,6 +1156,10 @@ msgstr "Alex 放在这里"
 msgid "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 msgstr "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 
+#: src/components/Products.tsx
+msgid "Alex 查到的"
+msgstr "Alex 查到的"
+
 #: src/api/client.ts
 msgid "Alex 没有正常回应（{status}），请稍后再试"
 msgstr "Alex 没有正常回应（{status}），请稍后再试"
@@ -1519,6 +1527,7 @@ msgstr "下轮送达"
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/nodes/NodeUpgrade.tsx
+#: src/components/Products.tsx
 msgid "下载"
 msgstr "下载"
 
@@ -1691,6 +1700,10 @@ msgstr "不绑定目录"
 #: src/components/models/modelUtils.ts
 msgid "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
 msgstr "不能中途问你，碰到要批准的步骤按它自己的规则处理。"
+
+#: src/components/Products.tsx
+msgid "不要了"
+msgstr "不要了"
 
 #: src/pages/ProfileEditor.tsx
 msgid "不讲"
@@ -2796,6 +2809,14 @@ msgstr "偏好"
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别 · {0}"
 msgstr "偏好识别 · {0}"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "做出了什么"
+msgstr "做出了什么"
+
+#: src/components/Products.tsx
+msgid "做好了"
+msgstr "做好了"
 
 #. placeholder {0}: totals.succeeded_runs
 #: src/components/telemetry/UsageKpis.tsx
@@ -5186,6 +5207,10 @@ msgstr "在更多里"
 msgid "在浏览器里用"
 msgstr "在浏览器里用"
 
+#: src/components/Products.tsx
+msgid "在用"
+msgstr "在用"
+
 #. placeholder {0}: wait.target
 #: src/lib/workStatus.ts
 msgid "在等{0}"
@@ -5895,9 +5920,15 @@ msgid "左侧栏 (⌘B)"
 msgstr "左侧栏 (⌘B)"
 
 #: src/components/home/Publishing.tsx
+#: src/components/Products.tsx
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "已上线"
+
+#. placeholder {0}: p.version
+#: src/components/Products.tsx
+msgid "已上线 {0}"
+msgstr "已上线 {0}"
 
 #: src/lib/stage.ts
 msgid "已上线，Alex 查到后接着做"
@@ -6066,6 +6097,10 @@ msgstr "已发到「{0}」"
 #: src/components/OwnerList.tsx
 msgid "已发到群里"
 msgstr "已发到群里"
+
+#: src/components/Products.tsx
+msgid "已发布"
+msgstr "已发布"
 
 #: src/components/RouteQuestions.tsx
 msgid "已发送 · "
@@ -6301,6 +6336,10 @@ msgstr "已探测执行器"
 msgid "已接管"
 msgstr "已接管"
 
+#: src/components/Products.tsx
+msgid "已提交"
+msgstr "已提交"
+
 #: src/pages/AutomationsPage.tsx
 msgid "已提醒"
 msgstr "已提醒"
@@ -6368,6 +6407,10 @@ msgstr "已替代 · {0} · {1}"
 msgid "已有自建应用，填写 App ID / App Secret"
 msgstr "已有自建应用，填写 App ID / App Secret"
 
+#: src/components/Products.tsx
+msgid "已查清"
+msgstr "已查清"
+
 #: src/components/chat/Process.tsx
 msgid "已查阅 {n} 项"
 msgstr "已查阅 {n} 项"
@@ -6409,6 +6452,10 @@ msgstr "已清除清单，现有项目保持不变。"
 #: src/components/WaitContext.tsx
 msgid "已满足"
 msgstr "已满足"
+
+#: src/components/Products.tsx
+msgid "已生效"
+msgstr "已生效"
 
 #. placeholder {0}: spent(run.elapsed_ms)
 #: src/components/nodes/NodeUpgrade.tsx
@@ -7312,6 +7359,7 @@ msgstr "手机扫码或点桌面直达按钮都可以，确认后本页自动进
 #: src/components/home/Side.tsx
 #: src/components/Meet.tsx
 #: src/components/OwnerList.tsx
+#: src/components/Products.tsx
 #: src/pages/Groups.tsx
 msgid "打开"
 msgstr "打开"
@@ -7363,6 +7411,11 @@ msgstr "打开代码改动标签页"
 #: src/components/Continuation.tsx
 msgid "打开原对话"
 msgstr "打开原对话"
+
+#. placeholder {0}: p.title
+#: src/components/Products.tsx
+msgid "打开图片：{0}"
+msgstr "打开图片：{0}"
 
 #: src/components/home/Publishing.tsx
 msgid "打开在等它的对话"
@@ -7486,6 +7539,10 @@ msgstr "执行器和设备"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "执行器概览"
+
+#: src/components/Products.tsx
+msgid "执行器说的"
+msgstr "执行器说的"
 
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
@@ -7975,6 +8032,7 @@ msgstr "排第 {nth}"
 msgid "排第 {nth}，等前面 {checking} 项检查完"
 msgstr "排第 {nth}，等前面 {checking} 项检查完"
 
+#: src/components/Products.tsx
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "排队上线"
@@ -8464,6 +8522,10 @@ msgstr "改动 {0} 个文件"
 #: src/pages/ProgressPage.tsx
 msgid "改动名称（可选）"
 msgstr "改动名称（可选）"
+
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改动和命令"
+msgstr "改动和命令"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
@@ -9098,6 +9160,10 @@ msgstr "有一项需要你决定"
 #: src/components/models/ClassifierPanel.tsx
 msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
 msgstr "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
+
+#: src/components/Products.tsx
+msgid "有了新的一版"
+msgstr "有了新的一版"
 
 #: src/components/OwnerList.tsx
 msgid "有人只 @ 了它，没写别的"
@@ -10097,6 +10163,10 @@ msgstr "正在核对设备和可用安装包…"
 msgid "正在核对设备目录…"
 msgstr "正在核对设备目录…"
 
+#: src/components/Products.tsx
+msgid "正在检查"
+msgstr "正在检查"
+
 #: src/lib/stage.ts
 msgid "正在检查，过了就上线"
 msgstr "正在检查，过了就上线"
@@ -10483,6 +10553,10 @@ msgstr "没改成：{0}"
 msgid "没放回去的改动也不要了"
 msgstr "没放回去的改动也不要了"
 
+#: src/components/Products.tsx
+msgid "没有上成"
+msgstr "没有上成"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有上报程序启动时间"
 msgstr "没有上报程序启动时间"
@@ -10850,6 +10924,11 @@ msgstr "没连上"
 #: src/lib/useGoOn.ts
 msgid "没送到：{why}"
 msgstr "没送到：{why}"
+
+#. placeholder {0}: p.unchecked
+#: src/components/Products.tsx
+msgid "没验证：{0}"
+msgstr "没验证：{0}"
 
 #. placeholder {0}: p.name
 #: src/pages/ProfileEditor.tsx
@@ -12681,6 +12760,7 @@ msgstr "花在哪件事"
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
+#: src/components/Products.tsx
 msgid "草稿"
 msgstr "草稿"
 
@@ -12745,6 +12825,10 @@ msgstr "补权限的二维码"
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
 msgstr "表格内容"
+
+#: src/components/Products.tsx
+msgid "被扣住了"
+msgstr "被扣住了"
 
 #: src/components/home/Steps.tsx
 msgid "被拦下"
@@ -13088,6 +13172,10 @@ msgstr "说明哪里不符合要求（可选）"
 #: src/components/models/TierSheet.tsx
 msgid "说明适合哪类任务"
 msgstr "说明适合哪类任务"
+
+#: src/components/Products.tsx
+msgid "说是已提交，没核对到"
+msgstr "说是已提交，没核对到"
 
 #: src/pages/ProfileEditor.tsx
 msgid "说话方式不再共用"
