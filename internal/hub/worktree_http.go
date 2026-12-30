@@ -35,6 +35,8 @@ type ToolRunSummary struct {
 	Output         string `json:"output,omitempty"`
 	StartedAt      string `json:"started_at,omitempty"`
 	CompletedAt    string `json:"completed_at,omitempty"`
+
+	Pictures []domain.Picture `json:"pictures,omitempty"`
 }
 
 // ThreadExtras bundles optional fields appended to GET /api/v1/threads/{id}.
@@ -218,6 +220,7 @@ func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 			Output:         r.OutputPreview,
 			Status:         r.Status,
 			DurationMS:     r.DurationMS,
+			Pictures:       r.Pictures,
 		}
 		if !r.StartedAt.IsZero() {
 			s.StartedAt = r.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")

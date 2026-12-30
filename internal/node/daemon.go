@@ -300,6 +300,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.pumpAdapterEvents(ctx, ad)
 	}
 	go d.watchStarts(ctx)
+	go dropOldPictures(ctx, d.cfg.NodeDir)
 
 	protoDelay := time.Duration(0)
 	connDelay := defaultReconnectDelay
@@ -1179,6 +1180,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		UserPrompt:     p.UserPrompt,
 		Attachments:    stagedAttachments,
 		MCPSocketPath:  socket.Path(),
+		BrowserDir:     d.browserFor(p, grant),
 		CleanEnv:       cleanEnv,
 	})
 	if err != nil {
@@ -1285,7 +1287,11 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		if status == "" {
 			status = "ok"
 		}
+		d.mu.Lock()
+		cwd := d.access[ev.SessionID].dir
+		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolCompleted, map[string]any{
+			"pictures":       d.keepPictures(ev.SessionID, cwd, ev.Pictures),
 			"id":             ev.ToolCallID,
 			"kind":           ev.ToolKind,
 			"tool":           ev.ToolName,

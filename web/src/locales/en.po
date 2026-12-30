@@ -3252,6 +3252,7 @@ msgstr "Linked project"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
@@ -6454,6 +6455,11 @@ msgstr "Already have a custom app: enter the App ID / App Secret"
 msgid "已查清"
 msgstr "Answered"
 
+#. placeholder {0}: picturesOf(steps).length || n
+#: src/components/chat/Process.tsx
+msgid "已查看 {0} 张图片"
+msgstr "Viewed {0} images"
+
 #: src/components/chat/Process.tsx
 msgid "已查阅 {n} 项"
 msgstr "Looked at {n, plural, one {{n} item} other {{n} items}}"
@@ -7342,6 +7348,11 @@ msgstr "I confirm that another mission is done"
 #: src/components/Meet.tsx
 msgid "我记下的，你看对不对"
 msgstr "What I noted. Is it right?"
+
+#. placeholder {0}: i + 1
+#: src/components/chat/StepPictures.tsx
+msgid "截图 {0}"
+msgstr "Screenshot {0}"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "所在设备"
@@ -8691,6 +8702,7 @@ msgid "放大"
 msgstr "Enlarge"
 
 #: src/components/chat/DeviceFile.tsx
+#: src/components/chat/StepPictures.tsx
 msgid "放大 {name}"
 msgstr "Enlarge {name}"
 
@@ -9708,6 +9720,10 @@ msgstr "View command"
 msgid "查看回复"
 msgstr "View reply"
 
+#: src/components/chat/chatUtils.ts
+msgid "查看图片"
+msgstr "View image"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "查看子会话"
 msgstr "Open subtask conversation"
@@ -10139,6 +10155,7 @@ msgid "正在升级，进度写在这台设备的版本下面。"
 msgstr "Updating. Progress is shown below this device’s version."
 
 #: src/components/chat/DeviceFile.tsx
+#: src/components/chat/StepPictures.tsx
 msgid "正在取…"
 msgstr "Fetching…"
 

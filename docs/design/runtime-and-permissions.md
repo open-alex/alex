@@ -100,6 +100,7 @@
    - **socket 路径即会话身份（不做额外进程树检验）**，验证归属后经 **Node ↔ Hub 已认证 WSS 隧道** 转发至 Hub `/mcp`；Hub 不可用期间，`mcp-shim` 返回可重试错误 **`hub_unavailable`**；
    - **Hub 外部 HTTP 端口明确拒绝任何未持有效节点 WSS 隧道上下文的会话级 `/mcp` 直连**；
    - **诚实边界**：同一 OS UID 下的其他进程同样有权连接该 `0600` socket，因此同机共部署防不了恶意代码（恶意代码隔离留待 `v0.3` 隔离节点）。
+   - **浏览器**：设备装了 `npx` 和 Chrome（或 `alex browser install` 装的 Chromium）时，Claude 和 Codex 的一轮另带一个 `alexbrowser` MCP 服务（`alex browser serve`，`internal/browser`），由它转接固定版本的 Playwright MCP，每个会话一份独立配置，无窗口。工具清单记在设备上，第一次真的用到才启动。本人在 `alex browser login` 打开的窗口里登录，`alex browser save` 关窗保存，之后各会话用的是这份登录的副本，正开着的也会换上。给别人答话的、限定了目录的和只读的一轮不带。
 4. **CLI 配置零污染与 OAuth 复用（纳入 `OD-1` 逐家实测）**：不锁定宿主机 `~/.claude` / `~/.codex` 为只读（以免破坏 CLI 自身 OAuth token 刷新与锁文件），只做到 Alex 不主动改写用户原生配置；按需通过原生 CLI 隔离参数或按 `Adapter` 约定隔离 MCP 列表。
 
 ### 3.2 文件系统 `FS` 四区视图与并发 `Worktree` 规则

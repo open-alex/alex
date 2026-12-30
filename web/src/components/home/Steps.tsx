@@ -6,6 +6,7 @@ import type { ToolRunSummary } from "@/api/client";
 import { cleanFileBasename, computeWaitedMs, extractCommandText, extractOutputText, formatDurationMs, formatTurnDuration, humanizeToolRun, parseDiffStats, sanitizeDisplayText, type ToolCategory } from "@/components/chat/chatUtils";
 import { isLikelyFilePath } from "@/components/chat/FileTypeIcon";
 import { cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
+import { StepPictures } from "@/components/chat/StepPictures";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Copy } from "@/components/home/Bubble";
 import { Clock } from "@/components/home/Clock";
@@ -138,6 +139,7 @@ export function Step({ step, active, unsure, tidy, hush, onOpenDiff }: { step: T
         : <div className={cls} data-trace-status={state}>{line}</div>}
       {/* 拦下的不用点开就写明原因。 */}
       {blocked && !open && !hush && <Blocked step={step} />}
+      <StepPictures steps={[step]} />
       {body && !diff && (
         <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}>{tidy && info.isCommand && <p className="ax-shell">Shell</p>}<pre className="tool-in" style={blocked ? { paddingInlineEnd: 36 } : undefined}>{body}</pre><Copy text={body} label={t`复制命令与输出`} />
           {ran && <p className="ax-end">{state === "ok" ? <><Icon name="check" className="xs" />{t`成功`}</> : said}</p>}
