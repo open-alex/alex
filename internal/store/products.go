@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ type Product struct {
 	ID        string              `json:"id"`
 	Thread    domain.ThreadID     `json:"thread_id"`
 	Mission   domain.MissionID    `json:"mission_id,omitempty"`
+	Result    string              `json:"result_id,omitempty"`
 	Session   domain.SessionID    `json:"session_id,omitempty"`
 	Message   domain.MessageID    `json:"message_id,omitempty"` // of his, which it was made for
 	Kind      string              `json:"kind"`
@@ -31,7 +33,8 @@ type Product struct {
 	Count     int                 `json:"file_count,omitempty"`
 	Added     int                 `json:"added,omitempty"`
 	Removed   int                 `json:"removed,omitempty"`
-	Asset     string              `json:"asset_id,omitempty"` // the copy of the file
+	Asset     string              `json:"asset_id,omitempty"`        // the copy of the file
+	Before    string              `json:"before_asset_id,omitempty"` // of a picture, the same view before the change
 	Media     string              `json:"content_type,omitempty"`
 	State     string              `json:"state"`
 	Known     bool                `json:"known"` // Alex found the state out, nobody just said so
@@ -79,7 +82,7 @@ func (s *Store) migrateProducts(ctx context.Context) error {
 	return nil
 }
 
-const productFields = `id,thread_id,mission_id,session_id,message_id,kind,title,note,commit_id,url,path,node_id,repository,files_json,file_count,added,removed,asset_id,content_type,state,known,version,reason,checked,unchecked,created_at,changed_at`
+const productFields = `id,thread_id,mission_id,session_id,message_id,kind,title,note,commit_id,url,path,node_id,repository,files_json,file_count,added,removed,asset_id,content_type,state,known,version,reason,checked,unchecked,created_at,changed_at,result_id,before_asset`
 
 // place is what tells one product of a conversation from another.
 func (p Product) place() string {
@@ -109,7 +112,7 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO products(`+productFields+`,place) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26,?27)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO products(`+productFields+`,place) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26,?28,?29,?27)
  ON CONFLICT(thread_id,place) DO UPDATE SET mission_id=excluded.mission_id,session_id=excluded.session_id,message_id=excluded.message_id,kind=excluded.kind,title=excluded.title,
   note=coalesce(nullif(excluded.note,''),note),node_id=coalesce(nullif(excluded.node_id,''),node_id),repository=coalesce(nullif(excluded.repository,''),repository),
   files_json=CASE WHEN excluded.file_count>0 THEN excluded.files_json ELSE files_json END,added=CASE WHEN excluded.file_count>0 THEN excluded.added ELSE added END,
@@ -117,9 +120,9 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
   asset_id=coalesce(nullif(excluded.asset_id,''),asset_id),content_type=coalesce(nullif(excluded.content_type,''),content_type),
   state=CASE WHEN known=1 AND excluded.state='committed' AND state<>'replaced' THEN state ELSE excluded.state END,
   known=CASE WHEN known=1 AND excluded.state='committed' THEN 1 ELSE excluded.known END,
-  checked=coalesce(nullif(excluded.checked,''),checked),unchecked=excluded.unchecked,changed_at=excluded.changed_at`,
+  checked=coalesce(nullif(excluded.checked,''),checked),unchecked=excluded.unchecked,result_id=coalesce(nullif(excluded.result_id,''),result_id),before_asset=coalesce(nullif(excluded.before_asset,''),before_asset),changed_at=excluded.changed_at`,
 		p.ID, p.Thread, p.Mission, p.Session, p.Message, p.Kind, p.Title, p.Note, p.Commit, p.URL, p.Path, p.Node, p.Repo, string(files), p.Count, p.Added, p.Removed,
-		p.Asset, p.Media, p.State, p.Known, p.Version, p.Reason, p.Checked, p.Unchecked, at, p.place()); err != nil {
+		p.Asset, p.Media, p.State, p.Known, p.Version, p.Reason, p.Checked, p.Unchecked, at, p.place(), p.Result, p.Before); err != nil {
 		return err
 	}
 	if replaces != "" {
@@ -127,21 +130,47 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 			return err
 		}
 	}
+	// One that nobody named is of no use once what was made belongs to another.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM results WHERE guessed=1 AND thread_id=? AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=results.id)`, p.Thread); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 // WaitedCommit puts a commit on record that a conversation waits for. If what it made is
 // there already, in better words, nothing changes.
 func (s *Store) WaitedCommit(ctx context.Context, p Product) error {
-	_, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO products(id,thread_id,mission_id,place,kind,title,commit_id,node_id,repository,state,known,created_at,changed_at)
- SELECT ?1,?2,?3,?5,'code',?4,?5,?6,?7,'committed',1,?8,?8 WHERE NOT EXISTS(SELECT 1 FROM products WHERE thread_id=?2 AND commit_id<>'' AND (commit_id LIKE ?5||'%' OR ?5 LIKE commit_id||'%'))`,
-		p.ID, p.Thread, p.Mission, p.Title, p.Commit, p.Node, p.Repo, dueTime(p.At))
-	return err
+	var there bool
+	if err := s.writer.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM products WHERE thread_id=?1 AND commit_id<>'' AND (commit_id LIKE ?2||'%' OR ?2 LIKE commit_id||'%'))`, p.Thread, p.Commit).Scan(&there); err != nil || there {
+		return err
+	}
+	var err error
+	if p.Result, err = s.ResultFor(ctx, NamedResult{}, p.Thread, p.Message, p.Title, p.At); err != nil {
+		return err
+	}
+	p.Kind, p.State, p.Known = "code", ProductCommitted, true
+	return s.SaveProduct(ctx, p, "")
 }
 
 // ProductsIn lists what a conversation has made, the latest first.
 func (s *Store) ProductsIn(ctx context.Context, tid domain.ThreadID) ([]Product, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT `+productFields+` FROM products WHERE thread_id=? ORDER BY state IN ('replaced','dropped'),changed_at DESC,rowid DESC LIMIT 200`, tid)
+	return s.products(ctx, `WHERE thread_id=?`, tid)
+}
+
+// GetProduct reads one that belongs to him.
+func (s *Store) GetProduct(ctx context.Context, id string) (Product, error) {
+	list, err := s.products(ctx, `WHERE id=? AND thread_id IN (SELECT id FROM threads t WHERE `+hisOwn+`)`, id)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return Product{}, err
+	}
+	return list[0], nil
+}
+
+func (s *Store) products(ctx context.Context, where string, args ...any) ([]Product, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+productFields+` FROM products `+where+` ORDER BY state IN ('replaced','dropped'),changed_at DESC,rowid DESC LIMIT 2000`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +180,7 @@ func (s *Store) ProductsIn(ctx context.Context, tid domain.ThreadID) ([]Product,
 		var p Product
 		var files, at, changed string
 		if err = rows.Scan(&p.ID, &p.Thread, &p.Mission, &p.Session, &p.Message, &p.Kind, &p.Title, &p.Note, &p.Commit, &p.URL, &p.Path, &p.Node, &p.Repo, &files, &p.Count, &p.Added, &p.Removed,
-			&p.Asset, &p.Media, &p.State, &p.Known, &p.Version, &p.Reason, &p.Checked, &p.Unchecked, &at, &changed); err != nil {
+			&p.Asset, &p.Media, &p.State, &p.Known, &p.Version, &p.Reason, &p.Checked, &p.Unchecked, &at, &changed, &p.Result, &p.Before); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(files), &p.Files); err != nil {
@@ -170,6 +199,7 @@ type Release struct{ Commit, State, Version, Reason string }
 // that is news.
 func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Time) (moved []domain.ThreadID, err error) {
 	seen := map[string]bool{}
+	var results []string
 	for _, r := range list { // the latest word on a commit comes first
 		r.Commit = strings.ToLower(r.Commit)
 		if len(r.Commit) < 7 || seen[r.Commit] {
@@ -177,21 +207,26 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 		}
 		seen[r.Commit] = true
 		rows, err := s.writer.QueryContext(ctx, `UPDATE products SET state=?1,known=1,version=?2,reason=?3,changed_at=?4
- WHERE commit_id<>'' AND length(commit_id)>=7 AND (?5 LIKE commit_id||'%' OR commit_id LIKE ?5||'%') AND state NOT IN ('replaced','dropped') AND (state<>?1 OR version<>?2 OR reason<>?3) RETURNING thread_id`,
+ WHERE commit_id<>'' AND length(commit_id)>=7 AND (?5 LIKE commit_id||'%' OR commit_id LIKE ?5||'%') AND state NOT IN ('replaced','dropped') AND (state<>?1 OR version<>?2 OR reason<>?3) RETURNING thread_id,result_id`,
 			r.State, r.Version, r.Reason, dueTime(now), r.Commit)
 		if err != nil {
 			return moved, err
 		}
 		for rows.Next() {
 			var tid domain.ThreadID
-			if err = rows.Scan(&tid); err != nil {
+			var res string
+			if err = rows.Scan(&tid, &res); err != nil {
 				break
 			}
-			moved = append(moved, tid)
+			moved, results = append(moved, tid), append(results, res)
 		}
 		if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
 			return moved, err
 		}
 	}
-	return moved, nil
+	if len(results) > 0 {
+		raw, _ := json.Marshal(results)
+		_, err = s.writer.ExecContext(ctx, `UPDATE results SET changed_at=?1 WHERE id IN (SELECT value FROM json_each(?2))`, dueTime(now), string(raw))
+	}
+	return moved, err
 }

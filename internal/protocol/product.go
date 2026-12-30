@@ -11,6 +11,7 @@ const MethodCommitFacts = "hub.commit_facts"
 type CommitAsk struct {
 	Dirs   []string `json:"dirs"`
 	Commit string   `json:"commit"`
+	File   string   `json:"file,omitempty"` // of which the changes are wanted as well
 }
 
 // MostCommitFiles is how many files of a commit are named. All of them are counted.
@@ -24,6 +25,7 @@ type CommitFacts struct {
 	Count      int        `json:"count"`
 	Added      int        `json:"added"`
 	Removed    int        `json:"removed"`
+	Diff       string     `json:"diff,omitempty"`
 }
 
 // The kinds of things that can be made. A page shows each in its own way.
@@ -41,21 +43,29 @@ func productTool() ToolPolicy {
 		Description: "Put on record what you made for the owner, so that he can open it without reading the conversation. Call it once before your final answer, whenever this turn made or changed something he would look at: a commit or pull request, a published page or document, a picture, a recording, a file for him, a change to a configuration, to data or to something that runs, or the answer to what he wanted investigated. " +
 			"Not for scratch files, test logs or steps on the way. Put things that belong together in one entry: ten commits for one thing are one entry with the last commit. The same commit, url, path or title again in this conversation updates its entry, so call it again when something you recorded has moved on. " +
 			"Say only what you have seen: a page counts as in_effect once you have seen it published.",
-		InputSchema: map[string]any{"type": "object", "required": []string{"products"}, "additionalProperties": false, "properties": map[string]any{
+		InputSchema: map[string]any{"type": "object", "required": []string{"result", "products"}, "additionalProperties": false, "properties": map[string]any{
+			"result": map[string]any{"type": "object", "required": []string{"title", "summary"}, "additionalProperties": false,
+				"description": "The one thing he can check off that these were made for. What he would accept on its own is a result of its own, so a conversation can have several: call this once for each. Going on with the same thing keeps its title.",
+				"properties": map[string]any{
+					"title":   text("What he gets, in a few words of his language, not what you did."),
+					"summary": text("What is achieved by now, in one sentence."),
+					"id":      text("From an earlier receipt, to go on with a result of another conversation or to give it another title."),
+				}},
 			"products": map[string]any{"type": "array", "minItems": 1, "maxItems": MostProducts, "items": map[string]any{
 				"type": "object", "required": []string{"kind", "title", "note"}, "additionalProperties": false,
 				"properties": map[string]any{
-					"kind":      map[string]any{"type": "string", "enum": ProductKinds, "description": "page: a website, document or pull request, with url. media: sound or video. change: configuration, data or something that runs. finding: what you found out."},
-					"title":     text("What it is, in a few words of his language. No commit, no file name."),
-					"note":      text("What is different now from before, or for a finding the conclusion. One or two sentences, in words he would use."),
-					"commit":    text("For code. The device looks it up, so it has to exist."),
-					"directory": text("The absolute directory of the repository, if you did not work in it by editing files there."),
-					"url":       text("Where it can be opened."),
-					"path":      text("A file on this device. A copy is kept, so that it can still be opened when the file is gone."),
-					"state":     map[string]any{"type": "string", "enum": ProductStates, "description": "Leave it out for a commit: Alex follows that by itself."},
-					"checked":   text("What you did to see that it works, if anything."),
-					"unchecked": text("What nobody has checked yet, if anything."),
-					"replaces":  text("The title of an earlier entry of this conversation that this one takes the place of."),
+					"kind":        map[string]any{"type": "string", "enum": ProductKinds, "description": "page: a website, document or pull request, with url. media: sound or video. change: configuration, data or something that runs. finding: what you found out."},
+					"title":       text("What it is, in a few words of his language. No commit, no file name."),
+					"note":        text("What is different now from before, or for a finding the conclusion. One or two sentences, in words he would use."),
+					"commit":      text("For code. The device looks it up, so it has to exist."),
+					"directory":   text("The absolute directory of the repository, if you did not work in it by editing files there."),
+					"url":         text("Where it can be opened."),
+					"path":        text("A file on this device. A copy is kept, so that it can still be opened when the file is gone."),
+					"before_path": text("For a picture of a page that you changed: the same view before the change."),
+					"state":       map[string]any{"type": "string", "enum": ProductStates, "description": "Leave it out for a commit: Alex follows that by itself."},
+					"checked":     text("What you did to see that it works, if anything."),
+					"unchecked":   text("What nobody has checked yet, if anything."),
+					"replaces":    text("The title of an earlier entry of this conversation that this one takes the place of."),
 				},
 			}},
 		}},

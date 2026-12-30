@@ -35,7 +35,7 @@ for (const width of [390, 1440]) {
       { kind: "page", title: "改动说明", note: "写清为什么会错开", url: "https://wiki.example.org/note", state: "in_effect", unchecked: "没在真手机上看" },
       { kind: "code", title: "编出来的提交", note: "并没有", commit: "abcdef123" },
     ];
-    const res = await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: `对齐结算按钮 [FAKE:TOOL:alex_product:${JSON.stringify({ products })}]` } });
+    const res = await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: `对齐结算按钮 [FAKE:TOOL:alex_product:${JSON.stringify({ result: { title: "结算按钮不再错开", summary: "手机上也对齐了" }, products })}]` } });
     const { thread_id } = await res.json();
     const made = async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).products ?? [];
     await expect.poll(async () => (await made()).length).toBe(3); // 编出来的那条没有记下

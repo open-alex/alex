@@ -12,6 +12,8 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
+const maxCommitDiff = 200 << 10
+
 // commitFacts tells what a commit changed, from the first of the directories whose
 // repository has it. A merge counts as what it brought to the branch it went into.
 func (d *Daemon) commitFacts(ctx context.Context) func(protocol.CommitAsk) (any, error) {
@@ -57,7 +59,13 @@ func (d *Daemon) commitFacts(ctx context.Context) func(protocol.CommitAsk) (any,
 					out.Files = append(out.Files, f)
 				}
 			}
-			return out, nil
+			if q.File != "" {
+				out.Diff, err = gitRun(ctx, repo, "show", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames", "--first-parent", "-m", "--format=", commit, "--", ":(top,literal)"+q.File)
+				if len(out.Diff) > maxCommitDiff {
+					out.Diff = strings.ToValidUTF8(out.Diff[:maxCommitDiff], "") + "\n"
+				}
+			}
+			return out, err
 		}
 		if ctx.Err() != nil {
 			return nil, say.Errorf("设备没来得及找到这个提交")

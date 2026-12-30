@@ -30,6 +30,8 @@ const (
 
 type saidProduct struct {
 	Kind, Title, Note, Commit, Directory, URL, Path, State, Checked, Unchecked, Replaces string
+
+	Before string `json:"before_path"`
 }
 
 type productReceipt struct {
@@ -47,7 +49,10 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if by := worksFor(ctx, h, sess); by.Name != theOwner && by.Name != itself || !h.localProfileAllowed(ctx, th) {
 		return nil, say.Errorf(cmp.Or(by.unsure, say.Later("这一轮不是在做本人的事，不能记到他名下")))
 	}
-	var q struct{ Products []saidProduct }
+	var q struct {
+		Result   store.NamedResult
+		Products []saidProduct
+	}
 	if err := json.Unmarshal(raw, &q); err != nil {
 		return nil, err
 	}
@@ -55,12 +60,21 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 		return nil, errors.New("nothing was recorded: it takes 1 to 10 products")
 	}
 	turn, _ := h.store.SpokenTurn(ctx, sess.ID)
+	q.Result.ID, q.Result.Title, q.Result.Summary = strings.TrimSpace(q.Result.ID), shorten(inOneLine(q.Result.Title), longestProduct), shorten(inOneLine(q.Result.Summary), longestProductNote)
+	result := ""
 	var done, refused []productReceipt
 	for _, said := range q.Products {
 		p, err := readProduct(ctx, h, sess, said)
 		if err == nil {
 			p.ID, p.Thread, p.Mission, p.Session, p.Message, p.At = domain.NewID("prd"), th.ID, th.MissionID, sess.ID, turn.Message, h.now()
-			err = h.store.SaveProduct(ctx, p, inOneLine(said.Replaces))
+			if result == "" { // not before there is something to go into it
+				result, err = h.store.ResultFor(ctx, q.Result, th.ID, turn.Message, p.Title, h.now())
+			}
+			if p.Result = result; errors.Is(err, store.ErrNoResult) {
+				return nil, say.Errorf("没有这一件事项：%s", q.Result.ID)
+			} else if err == nil {
+				err = h.store.SaveProduct(ctx, p, inOneLine(said.Replaces))
+			}
 		}
 		if err != nil {
 			refused = append(refused, productReceipt{Title: shorten(inOneLine(said.Title), longestProduct), Problem: err.Error()})
@@ -71,11 +85,12 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if len(done) > 0 {
 		followReleases(ctx, h)
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+		h.bus.Publish("results.updated", map[string]any{})
 	}
 	if len(done) == 0 {
 		return nil, say.Errorf("没有记下：%s", refused[0].Problem)
 	}
-	return map[string]any{"recorded": done, "not_recorded": refused}, nil
+	return map[string]any{"result_id": result, "recorded": done, "not_recorded": refused}, nil
 }
 
 func inOneLine(s string) string { return strings.Join(strings.Fields(scrub(s)), " ") }
@@ -113,8 +128,16 @@ func readProduct(ctx context.Context, h *Hub, sess domain.Session, said saidProd
 	}
 	if said.Path != "" {
 		p.Path, p.Node = strings.TrimSpace(said.Path), sess.NodeID
-		if err = keepCopy(ctx, h, sess, &p); err != nil {
+		kept, err := keepCopy(ctx, h, sess, p.Path)
+		if err != nil {
 			return p, err
+		}
+		p.Asset, p.Media = kept.ID, kept.ContentType
+		if said.Before != "" {
+			if kept, err = keepCopy(ctx, h, sess, strings.TrimSpace(said.Before)); err != nil {
+				return p, err
+			}
+			p.Before = kept.ID
 		}
 	}
 	return p, nil
@@ -154,14 +177,14 @@ func commitOf(ctx context.Context, h *Hub, sess domain.Session, said saidProduct
 }
 
 // keepCopy takes the file from the device as he would get it from an answer.
-func keepCopy(ctx context.Context, h *Hub, sess domain.Session, p *store.Product) error {
+func keepCopy(ctx context.Context, h *Hub, sess domain.Session, path string) (none domain.Asset, err error) {
 	if h.assets == nil {
-		return nil
+		return none, nil
 	}
 	from, to := io.Pipe()
-	kind, name := make(chan [2]string, 1), ""
+	kind := make(chan [2]string, 1)
 	go func() {
-		err := passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: p.Path}, to, func(f protocol.TurnFileResult) error {
+		err := passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: path}, to, func(f protocol.TurnFileResult) error {
 			if f.Size > h.assets.maxBytes {
 				return say.Errorf("文件超过 %d MB", h.assets.maxBytes>>20)
 			}
@@ -178,15 +201,9 @@ func keepCopy(ctx context.Context, h *Hub, sess domain.Session, p *store.Product
 		if err == nil || errors.Is(err, io.EOF) {
 			err = errChanging
 		}
-		return refusal(whyNoFile(ctx, h, sess.NodeID, err))
+		return none, refusal(whyNoFile(ctx, h, sess.NodeID, err))
 	}
-	name, p.Media = about[0], about[1]
-	kept, err := h.assets.Store(ctx, from, name, p.Media, sess.ID, sess.NodeID, domain.VisibilityPrivate)
-	if err != nil {
-		return err
-	}
-	p.Asset, p.Media = kept.ID, kept.ContentType
-	return nil
+	return h.assets.Store(ctx, from, about[0], about[1], sess.ID, sess.NodeID, domain.VisibilityPrivate)
 }
 
 // waitsForCommit puts a commit that has just begun to be waited for on record as well: that
@@ -203,7 +220,11 @@ func waitsForCommit(ctx context.Context, h *Hub, mid domain.MissionID, tid domai
 	if strings.HasPrefix(title, "Merge ") { // Git's own words for a merge name nothing he asked for
 		title = cmp.Or(th.Title, title)
 	}
-	if err = h.store.WaitedCommit(ctx, store.Product{ID: domain.NewID("prd"), Thread: tid, Mission: mid, Title: title, Commit: strings.ToLower(q.Commit), Node: q.Node, Repo: q.Repository, At: h.now()}); err != nil {
+	var turn store.SpokenTurn
+	if sess, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
+		turn, _ = h.store.SpokenTurn(ctx, sess.ID)
+	}
+	if err = h.store.WaitedCommit(ctx, store.Product{ID: domain.NewID("prd"), Message: turn.Message, Thread: tid, Mission: mid, Title: title, Commit: strings.ToLower(q.Commit), Node: q.Node, Repo: q.Repository, At: h.now()}); err != nil {
 		deviceLog.Printf("products: the commit of %s is not on record: %v", tid, err)
 		return
 	}
@@ -224,6 +245,9 @@ func followReleases(ctx context.Context, h *Hub) {
 	moved, err := h.store.FollowReleases(ctx, list, h.now())
 	if err != nil {
 		deviceLog.Printf("products: how far commits are is not known: %v", err)
+	}
+	if len(moved) > 0 {
+		h.bus.Publish("results.updated", map[string]any{})
 	}
 	slices.Sort(moved)
 	for _, tid := range slices.Compact(moved) {

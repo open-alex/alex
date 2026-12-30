@@ -2181,7 +2181,6 @@
   "读不到移除清单，暂时不能选择执行器。请在模型页重新保存": "Cannot read the list of removed executors and models. Save the list again on the Models page before selecting an executor.",
   "读取": "Read",
   "读取文件": "Read file",
-  "查看图片": "View image",
   "读取知识失败，请核对索引与原文": "Could not read the knowledge base. Check the index and the source files",
   "读取知识文档": "Read knowledge document",
   "读取自动扫描设置失败": "The settings for automatic scans could not be read",
@@ -2641,5 +2640,8 @@
   "暂时读不到这个项目的发布记录": "The release record of this project cannot be read right now",
   "发布记录里已经没有这个提交，等不到结果了": "This commit is no longer in the release record, so no result will come",
   "请写明提交号，至少 7 位": "Give the commit, at least 7 characters",
-  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait"
+  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait",
+  "请在本人网页查看事项": "Look at this on your own page",
+  "没有这一件事项：%s": "There is no such item: %s",
+  "这件没有可以看的代码改动": "There are no code changes to look at here"
 }
