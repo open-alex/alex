@@ -300,7 +300,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.pumpAdapterEvents(ctx, ad)
 	}
 	go d.watchStarts(ctx)
-	go d.dropOldPictures(ctx)
+	go dropOldPictures(ctx, d.cfg.NodeDir)
 
 	protoDelay := time.Duration(0)
 	connDelay := defaultReconnectDelay

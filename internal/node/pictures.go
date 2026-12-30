@@ -84,17 +84,17 @@ func (d *Daemon) keptPicture(sid domain.SessionID, id string) (string, error) {
 	return "", staysError{say.Errorf("这张图设备上已经没有了，只保留 30 天")}
 }
 
-// dropOldPictures runs beside the daemon and looks once a day.
-func (d *Daemon) dropOldPictures(ctx context.Context) {
+// dropOldPictures runs beside the daemon and looks once a day, for old browsers as well.
+func dropOldPictures(ctx context.Context, dir string) {
 	for {
-		found, _ := filepath.Glob(filepath.Join(d.cfg.NodeDir, "pictures", "*", "*"))
+		found, _ := filepath.Glob(filepath.Join(dir, "pictures", "*", "*"))
 		for _, path := range found {
 			if info, err := os.Lstat(path); err == nil && time.Since(info.ModTime()) > picturesStay {
 				_ = os.Remove(path)
 				_ = os.Remove(filepath.Dir(path)) // stays as long as anything is in it
 			}
 		}
-		browser.DropOld(d.cfg.NodeDir)
+		browser.DropOld(dir)
 		select {
 		case <-ctx.Done():
 			return
