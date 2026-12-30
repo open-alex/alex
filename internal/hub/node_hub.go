@@ -459,10 +459,15 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			if p.LastNodeEventSeq < cur.LastHubEventSeq && nh.store.SetNodeAckSeq(ctx, nodeID, p.LastNodeEventSeq) == nil {
 				cur.LastHubEventSeq = p.LastNodeEventSeq
 			}
+			if cur.Labels == nil {
+				cur.Labels = make(map[string]string, len(p.Labels)+len(p.Detected))
+			}
+			before, unread := nh.store.GetNodeDetected(ctx, nodeID)
+			detected := maps.Clone(before)
+			if unread == nil && len(p.Detected) > 0 { // an older device does not look
+				detected = putDetected(cur.Labels, before, p.Detected)
+			}
 			if len(p.Labels) > 0 {
-				if cur.Labels == nil {
-					cur.Labels = make(map[string]string, len(p.Labels))
-				}
 				for k, v := range p.Labels {
 					if k == "os" || k == "arch" || k == "host" {
 						cur.Labels[k] = v
@@ -480,6 +485,9 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			cur.Status = domain.NodeOnline
 			cur.LastSeenAt = time.Now().UTC()
 			if err = nh.store.UpdateNode(ctx, cur); err == nil {
+				if !maps.Equal(before, detected) {
+					_ = nh.store.SetNodeDetected(ctx, nodeID, detected)
+				}
 				_ = nh.store.SetNodeProgram(ctx, nodeID, p.Version, p.Commit)
 				_ = nh.store.SetNodeSince(ctx, nodeID, store.NodeSince{Program: p.StartedAt, Computer: p.BootedAt, Resources: p.Resources})
 				// Set the limit before publishing the socket: the first dispatch
@@ -872,6 +880,34 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 		return fmt.Errorf("node %q %w: %w", nodeID, errNodeOffline, err)
 	}
 	return nil
+}
+
+// putDetected puts on a device what it found out about itself now, and takes away what it
+// put there before and does not find any more. A label that the owner wrote, changed or
+// removed is his from then on. It returns what to remember, see GetNodeDetected.
+func putDetected(have, before, found map[string]string) map[string]string {
+	after := maps.Clone(before)
+	if after == nil {
+		after = map[string]string{}
+	}
+	keys := maps.Clone(found)
+	maps.Copy(keys, before)
+	for k := range keys {
+		was, known := before[k]
+		is, there := have[k]
+		now := found[k]
+		switch {
+		case !known && there, known && was != "" && (!there || is != was):
+			after[k] = ""
+		case known && was == "":
+		case now == "":
+			delete(have, k)
+			delete(after, k)
+		default:
+			have[k], after[k] = now, now
+		}
+	}
+	return after
 }
 
 func labelsMatch(have, want map[string]string) bool {
