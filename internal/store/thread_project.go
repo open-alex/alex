@@ -45,6 +45,34 @@ func (s *Store) FiledThreads(ctx context.Context, ids []domain.ThreadID) (map[do
 	return out, rows.Err()
 }
 
+// TitleInProject is what a conversation is called that the owner put in a project. Without
+// a thread it is one of a device that did not go through Alex.
+type TitleInProject struct {
+	Thread  domain.ThreadID
+	Project string
+	Title   string
+}
+
+// TitlesInProjects has those that he put there himself, the latest first.
+func (s *Store) TitlesInProjects(ctx context.Context, most int) ([]TitleInProject, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,project_id,title,updated_at AS at FROM threads WHERE project_by=?1 AND project_id<>'' AND title<>''
+		UNION ALL SELECT '',project_id,title,updated_at FROM device_sessions WHERE project_by=?1 AND project_id<>'' AND title<>'' ORDER BY at DESC LIMIT ?2`, ByOwner.By, most)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []TitleInProject
+	for rows.Next() {
+		var one TitleInProject
+		var at string
+		if err := rows.Scan(&one.Thread, &one.Project, &one.Title, &at); err != nil {
+			return nil, err
+		}
+		out = append(out, one)
+	}
+	return out, rows.Err()
+}
+
 // InDefaultProject has the goals that are in a project only because nobody said where.
 func (s *Store) InDefaultProject(ctx context.Context) (map[domain.MissionID]bool, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT mission_id FROM mission_workspace WHERE by_default=1`)

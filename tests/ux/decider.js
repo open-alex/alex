@@ -46,8 +46,8 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
       return res.end(JSON.stringify({ answers: { topic: { choice, confidence } } }));
     }
     if (questions.project) {
-      const [choice, confidence] = (await service.project?.(JSON.parse(state))) ?? ["none", 0.99];
-      return res.end(JSON.stringify({ answers: { project: { choice, confidence } } }));
+      const [choice, confidence, probabilities] = (await service.project?.(JSON.parse(state))) ?? ["none", 0.99];
+      return res.end(JSON.stringify({ answers: { project: { choice, confidence, probabilities } } }));
     }
     if (reply !== undefined) {
       const held = Object.entries({ privacy: secrets, code: inside }).filter(([, words]) => words.some((word) => reply.includes(word))).map(([kind]) => kind);

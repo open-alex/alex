@@ -445,6 +445,8 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}, {1} chats, sorting recent chats"
 
 #. placeholder {0}: own.filing.now.name
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}, filed by Alex"
@@ -1654,6 +1656,7 @@ msgstr "Not answered"
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
 
+#: src/components/chat/ProjectGuess.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不归项目"
 msgstr "No project"
@@ -3399,6 +3402,10 @@ msgstr "One place is kept for what you say yourself"
 #: src/pages/ProgressPage.tsx
 msgid "其他"
 msgstr "Other"
+
+#: src/components/chat/ProjectGuess.tsx
+msgid "其他…"
+msgstr "Other…"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
@@ -5440,6 +5447,11 @@ msgstr "Run this in a terminal on that device. It switches to the Hub's version,
 msgid "在那台设备的终端里运行："
 msgstr "Run this in a terminal on that device:"
 
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
+msgid "在项目「{0}」里，改归别的"
+msgstr "In project “{0}”, move elsewhere"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在项目中对话"
 msgstr "New project chat"
@@ -7031,6 +7043,10 @@ msgstr "Group together"
 msgid "归到哪个项目"
 msgstr "Project it belongs to"
 
+#: src/components/chat/ProjectGuess.tsx
+msgid "归到哪个项目？"
+msgstr "Which project is this for?"
+
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
 msgstr "Where it goes"
@@ -7044,10 +7060,12 @@ msgstr "Which topic is it about"
 msgid "归到哪件事…"
 msgstr "Move to a topic…"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目"
 msgstr "Move to project"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "Move to project…"

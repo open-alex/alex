@@ -445,6 +445,8 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}，{1} 条对话，正在归最近的对话"
 
 #. placeholder {0}: own.filing.now.name
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}，Alex 归的"
@@ -1654,6 +1656,7 @@ msgstr "不回了"
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 
+#: src/components/chat/ProjectGuess.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不归项目"
 msgstr "不归项目"
@@ -3399,6 +3402,10 @@ msgstr "其中 1 个位置留给你刚说的话"
 #: src/pages/ProgressPage.tsx
 msgid "其他"
 msgstr "其他"
+
+#: src/components/chat/ProjectGuess.tsx
+msgid "其他…"
+msgstr "其他…"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
@@ -5440,6 +5447,11 @@ msgstr "在那台设备的终端运行这一行：换成总台这一版，装成
 msgid "在那台设备的终端里运行："
 msgstr "在那台设备的终端里运行："
 
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
+msgid "在项目「{0}」里，改归别的"
+msgstr "在项目「{0}」里，改归别的"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在项目中对话"
 msgstr "在项目中对话"
@@ -7031,6 +7043,10 @@ msgstr "归到一起"
 msgid "归到哪个项目"
 msgstr "归到哪个项目"
 
+#: src/components/chat/ProjectGuess.tsx
+msgid "归到哪个项目？"
+msgstr "归到哪个项目？"
+
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
 msgstr "归到哪件"
@@ -7044,10 +7060,12 @@ msgstr "归到哪件事"
 msgid "归到哪件事…"
 msgstr "归到哪件事…"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目"
 msgstr "归到项目"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "归到项目…"

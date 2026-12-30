@@ -12,6 +12,7 @@ import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { copyCommand, openHere, TakeOver, useOpenHere } from "@/components/chat/TakeOver";
+import { ProjectGuess } from "@/components/chat/ProjectGuess";
 import { TalkTop, type View } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -503,6 +504,8 @@ export function ChatPage() {
               title={headerTitle}
               thread={detailQ.data?.thread}
               topic={detailQ.data?.topic}
+              project={detailQ.data?.project}
+              canFile={!!detailQ.data && !detailQ.data.read_only && !detailQ.data.thread.group}
               noMatter={detailQ.data?.no_matter}
               harness={historicalBranch ? original?.harness ?? branchSession?.Harness : sess?.Harness}
               node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}
@@ -681,6 +684,7 @@ export function ChatPage() {
                     }
                     above={
                       <>
+                        {detailQ.data?.thread && !!detailQ.data.project_guesses?.length && <ProjectGuess key={activeId} thread={{ id: detailQ.data.thread.ID, title: headerTitle }} guesses={detailQ.data.project_guesses} />}
                         {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}

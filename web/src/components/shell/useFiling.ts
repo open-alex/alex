@@ -14,6 +14,9 @@ const place = (qc: QueryClient, id: string, project?: Pick<Project, "id" | "name
     return was && { ...was, pages: was.pages.map((page) => ({ ...page, threads: page.threads?.map((th) => (th.ID === id || (topic && th.topic?.id === topic) ? { ...th, project: project && { id: project.id, name: project.name } } : th)) ?? null })) };
   });
 
+/** 左栏的清单，和开着的那条对话顶上写的。 */
+const reread = (qc: QueryClient) => Promise.all([["threads"], ["thread"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+
 async function putBack(qc: QueryClient, id: string, was: WasFiled[]) {
   try {
     await api.fileBack(id, was);
@@ -21,7 +24,7 @@ async function putBack(qc: QueryClient, id: string, was: WasFiled[]) {
   } catch (e) {
     toast((e as Error).message, { bad: true });
   }
-  await qc.invalidateQueries({ queryKey: ["threads"] });
+  await reread(qc);
 }
 
 /** 归到一个项目，不写就是不归项目。说一声，旁边就能撤回，每一条都回到各自原来的地方。没存成就挪回去。 */
@@ -35,7 +38,7 @@ export async function fileIn(qc: QueryClient, thread: { id: string; title: strin
     toast(project ? (many > 1 ? t`《${thread.title}》归到「${project.name}」了，同一件事的 ${many} 条一起` : t`《${thread.title}》归到「${project.name}」了`) : many > 1 ? t`《${thread.title}》不归项目了，同一件事的 ${many} 条一起` : t`《${thread.title}》不归项目了`,
       { act: { name: t`撤回`, run: () => void putBack(qc, thread.id, was) } });
   } finally {
-    void qc.invalidateQueries({ queryKey: ["threads"] });
+    void reread(qc);
   }
 }
 

@@ -264,6 +264,17 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if origin.topic != nil {
 					payload["topic"] = origin.topic
 				}
+				latest := map[domain.ThreadID]domain.Session{}
+				if latestSess != nil {
+					latest[tid] = *latestSess
+				}
+				if in, err := projectsOf(r.Context(), h, []domain.Thread{th}, latest); err == nil && in[tid] != nil {
+					payload["project"] = in[tid]
+				} else if err == nil && payload["no_matter"] == nil && payload["read_only"] == nil {
+					if some := guessesFor(r.Context(), h, tid); len(some) > 0 {
+						payload["project_guesses"] = some
+					}
+				}
 			}
 			if latestSess != nil {
 				shown := *latestSess
