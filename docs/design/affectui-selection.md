@@ -24,6 +24,7 @@ flowchart TD
 [Approval Card](https://www.affectui.com/components/approval-card) 用在总台右栏、总台正在做的那一行、事项页和会话里，四处是同一个 [ApprovalRequest](../../web/src/components/approvals/ApprovalRequest.tsx)，外观在 [approval-card.tsx](../../web/src/components/affect/approval-card.tsx)。
 
 - 去掉了原组件的倒计时、到时自动拒绝、Esc 和 ⌘↵ 快捷键、“始终允许”、编辑按钮和风险等级。Hub 没有给这些数据，或者会替本人作决定。标签只写 Hub 给出的步骤类型和要留意的地方。
+- 卡只有一层框，没有灰色托盘。设备和等了多久写在标题下面，按钮在卡内底部。右栏和事项页的清单里卡不画框，几件之间用一条线隔开。
 - 有效期只写到几点。到点以后批准按钮关掉，作废仍由 Hub 处理。
 - 请求没读到、内容没收全、已过期、正在处理、已经处理过，都不能批准。折着的内容是完整的，可以直接批准。
 - 同一请求在一处按下，同一页面的另一处也锁上。在别的设备上处理过的，清单重读后收走。没办成就把按钮还回来，原因写在清单上面。

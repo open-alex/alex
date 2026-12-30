@@ -70,7 +70,7 @@ const both = {
   ".hm-go": { "font-size": "11px" },
   ".companion-msg-foot-btn": { "font-size": "11px" },
   ".companion-talk-capsule": { "border-radius": "999px", "font-size": "12px" },
-  ".ui-ap__card": { "border-radius": "16px" },
+  ".hm-needs .ui-ap": { "border-radius": "16px" },
   ".ui-ap__title": { "font-size": "14px", "font-weight": "550" },
   ".companion-failure-card": { "border-radius": "22px" },
 };
@@ -82,9 +82,9 @@ const size = {
 // 气泡的底是中性的，不是原型的浅蓝。
 const colour = {
   light: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.94902 0.94902 0.952941)", color: "rgb(24, 25, 29)" }, ".companion-msg-body p": { color: "rgb(24, 25, 29)" }, ".hm-go": { color: "rgb(94, 98, 108)" },
-    ".ui-ap__card": { "background-color": "rgb(255, 255, 255)" }, ".companion-failure-card": { "border-top-color": "oklab(0.788619 0.0492024 0.0154341)" } },
+    ".hm-needs .ui-ap": { "background-color": "rgb(255, 255, 255)" }, ".companion-failure-card": { "border-top-color": "oklab(0.788619 0.0492024 0.0154341)" } },
   dark: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.145098 0.14902 0.168627)", color: "rgb(237, 239, 244)" }, ".companion-msg-body p": { color: "rgb(237, 239, 244)" }, ".hm-go": { color: "rgb(159, 165, 178)" },
-    ".ui-ap__card": { "background-color": "rgb(32, 34, 41)" }, ".companion-failure-card": { "border-top-color": "oklab(0.448806 0.0407883 0.00214981)" } },
+    ".hm-needs .ui-ap": { "background-color": "rgb(32, 34, 41)" }, ".companion-failure-card": { "border-top-color": "oklab(0.448806 0.0407883 0.00214981)" } },
 };
 
 for (const width of [1440, 390]) for (const theme of ["light", "dark"])

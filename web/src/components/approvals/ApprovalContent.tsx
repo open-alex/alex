@@ -41,7 +41,7 @@ export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: n
               style={{ maxHeight: open ? undefined : fold }}
               className={"m-0 min-w-0 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] text-[length:calc(12px*var(--type-scale-code,1))] leading-[1.5] text-[var(--ink)] " +
                 (part.form === "text" ? "font-sans" : "font-mono") +
-                (boxed ? " rounded-md border border-[var(--hairline)] bg-[var(--sunken)] px-2.5 py-1" : "")}
+                (boxed ? " rounded-md bg-[var(--sunken)] px-2.5 py-1" : "")}
             >
               {part.form === "bash" && <span className="select-none text-[var(--ink-3)]">$ </span>}
               {part.text}

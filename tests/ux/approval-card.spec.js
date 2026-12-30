@@ -7,10 +7,10 @@ const button = (root, name) => root.getByRole("button", { name, exact: true });
 const card = (page) => page.locator("[data-approval-card]");
 const row = (page) => page.locator("[data-approval-row]");
 const waiting = async (request) => (await (await request.get("/api/v1/approvals?status=pending", { headers })).json()).approvals?.length ?? 0;
-const ask = async (request) => {
+const ask = async (request, n = 1) => {
   const res = await request.post("/api/v1/chat/send", { headers, data: { prompt: "推送发布分支 [FAKE:APPROVAL]", harness: "fake" } });
   expect(res.ok()).toBeTruthy();
-  await expect.poll(() => waiting(request)).toBe(1);
+  await expect.poll(() => waiting(request)).toBe(n);
   return (await res.json()).thread_id;
 };
 /** 发出去的每一次答复。 */
@@ -61,6 +61,33 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await page.waitForTimeout(600); // 等勾画完
       await capture(page, "approved");
       expect(sent).toEqual([true]);
+    });
+  });
+
+for (const width of [1440, 390]) for (const theme of ["light", "dark"])
+  test.describe(`两件 ${width} ${theme}`, () => {
+    test.use({ entry: "domain", viewport: { width, height: 844 }, colorScheme: theme, hasTouch: width === 390 });
+
+    test("框只有一层：清单里的卡不画框，两件之间一条线；中间和会话里的卡一层框", async ({ page, request }) => {
+      const thread = await ask(request);
+      await ask(request, 2);
+      const look = (it) => it.evaluate((el) => {
+        const drawn = (n) => { const css = getComputedStyle(n); return css.boxShadow !== "none" || parseFloat(css.borderLeftWidth) > 0; };
+        return { own: drawn(el), inside: [...el.querySelectorAll("*")].filter(drawn).map((n) => n.className), line: getComputedStyle(el).borderTopWidth };
+      });
+      for (const [path, name] of [["/", "home"], ["/progress", "progress"]]) {
+        await page.goto(path);
+        if (path === "/" && width === 1440) expect(await look(card(page).first())).toMatchObject({ own: true, inside: [] });
+        if (path === "/") await openBar(page);
+        await expect(row(page)).toHaveCount(2);
+        await ready(row(page).first());
+        expect(await look(row(page).first())).toEqual({ own: false, inside: [], line: "0px" });
+        expect(await look(row(page).last())).toEqual({ own: false, inside: [], line: "1px" });
+        await capture(page, "two-" + name);
+      }
+      await page.goto("/c/" + thread);
+      await ready(card(page));
+      expect(await look(card(page))).toMatchObject({ own: true, inside: [] });
     });
   });
 

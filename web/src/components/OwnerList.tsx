@@ -219,6 +219,7 @@ export function ApprovalRow({ own, now, info, gone, unread, nodeName }: { own: R
       {...rowProps(own)}
       data-progress-card
       data-approval-row
+      plain
       own={own}
       id={item.approval_id!}
       info={info}

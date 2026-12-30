@@ -7,7 +7,7 @@ import type { RowProps } from "@/components/OwnerList";
 import { answerApproval, isOver, useAnswered, useOver } from "@/lib/approvalAnswer";
 
 /** 等他批的一步。总台右栏、事项页和对话里都是这一张，按钮什么时候能按也只在这里定。 */
-export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallback, from, meta, name, fold, raw, unread, children, ...rest }: {
+export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallback, from, meta, plain, name, fold, raw, unread, children, ...rest }: {
   own: RowProps<T>;
   id: string;
   /** 还没读到就两样都不能按。 */
@@ -20,6 +20,8 @@ export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallbac
   fallback?: string;
   from?: ReactNode;
   meta?: ReactNode;
+  /** 外面的清单已经有框，卡自己不再画。 */
+  plain?: boolean;
   /** 办好以后写在清单下面的是哪件事。 */
   name?: string;
   fold: number;
@@ -62,7 +64,8 @@ export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallbac
       description={from}
       kind={info?.Shown.kind ?? t`审批`}
       flags={info?.Shown.flags}
-      label={meta}
+      meta={meta}
+      plain={plain}
       note={info && <span data-approval-deadline>{shut ? t`这一步已经处理过了` : over ? t`已过期，不能再批准` : approvalDeadline(info)}</span>}
       approve={action(true)}
       deny={action(false)}
@@ -81,7 +84,7 @@ function Raw({ payload }: { payload: string }) {
   return (
     <div className="text-[12px]">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--ink)]">{t`查看原始请求数据`}</button>
-      {open && <pre tabIndex={0} className="m-0 mt-2 max-h-[200px] overflow-auto rounded-md border border-[var(--hairline)] bg-[var(--sunken)] px-2.5 py-1.5 font-mono whitespace-pre-wrap text-[var(--ink)] [overflow-wrap:anywhere]">{rawRequest(payload)}</pre>}
+      {open && <pre tabIndex={0} className="m-0 mt-2 max-h-[200px] overflow-auto rounded-md bg-[var(--sunken)] px-2.5 py-1.5 font-mono whitespace-pre-wrap text-[var(--ink)] [overflow-wrap:anywhere]">{rawRequest(payload)}</pre>}
     </div>
   );
 }

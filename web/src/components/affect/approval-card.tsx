@@ -26,11 +26,13 @@ export type ApprovalCardProps = Omit<ComponentPropsWithRef<"article">, "title"> 
   kind?: string;
   /** What to look at twice */
   flags?: string[];
-  /** On the gray tray above the card */
-  label?: ReactNode;
+  /** Where it runs and since when, right below the title */
+  meta?: ReactNode;
+  /** No frame of its own: the list around it has one, and lines keep the rows apart */
+  plain?: boolean;
   /** What is to be approved */
   children?: ReactNode;
-  /** On the tray, beside the buttons */
+  /** Beside the buttons */
   note?: ReactNode;
   approve: ApprovalAction;
   deny: ApprovalAction;
@@ -40,7 +42,7 @@ export type ApprovalCardProps = Omit<ComponentPropsWithRef<"article">, "title"> 
   settled?: { status: "approved" | "denied"; label: string };
 };
 
-export function ApprovalCard({ title, description, kind, flags, label, children, note, approve, deny, hint, settled, className, ...rest }: ApprovalCardProps) {
+export function ApprovalCard({ title, description, kind, flags, meta, plain, children, note, approve, deny, hint, settled, className, ...rest }: ApprovalCardProps) {
   const id = useId();
   const result = useRef<HTMLSpanElement>(null);
   // The pressed button is gone, the focus stays in the card.
@@ -64,30 +66,28 @@ export function ApprovalCard({ title, description, kind, flags, label, children,
   );
 
   return (
-    <article aria-labelledby={rest["aria-label"] ? undefined : id} {...rest} className={["ui-ap", className].filter(Boolean).join(" ")} data-status={settled?.status ?? "pending"}>
+    <article aria-labelledby={rest["aria-label"] ? undefined : id} {...rest} className={["ui-ap", className].filter(Boolean).join(" ")} data-status={settled?.status ?? "pending"} data-plain={plain || undefined}>
       <style href="ui-approval-card" precedence="default">{css}</style>
-      {label && <div className="ui-ap__label">{label}</div>}
-      <div className="ui-ap__card">
-        <div className="ui-ap__head">
-          <span className="ui-ap__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M12 3 5 5.8v5.4c0 4.3 2.9 8.2 7 9.8 4.1-1.6 7-5.5 7-9.8V5.8L12 3Z" />
-              <path d="m9.2 12.2 2 2 3.8-4" />
-            </svg>
-          </span>
-          <div className="ui-ap__titles">
-            <h3 className="ui-ap__title" dir="auto" id={id}>{title}</h3>
-            {description && <p className="ui-ap__desc" dir="auto">{description}</p>}
-          </div>
-          {(kind || !!flags?.length) && (
-            <div className="ui-ap__tags">
-              {kind && <span className="ui-ap__tag">{kind}</span>}
-              {flags?.map((flag) => <span key={flag} className="ui-ap__tag" data-flag>{flag}</span>)}
-            </div>
-          )}
+      <div className="ui-ap__head">
+        <span className="ui-ap__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 3 5 5.8v5.4c0 4.3 2.9 8.2 7 9.8 4.1-1.6 7-5.5 7-9.8V5.8L12 3Z" />
+            <path d="m9.2 12.2 2 2 3.8-4" />
+          </svg>
+        </span>
+        <div className="ui-ap__titles">
+          <h3 className="ui-ap__title" dir="auto" id={id}>{title}</h3>
+          {meta && <p className="ui-ap__desc">{meta}</p>}
+          {description && <p className="ui-ap__desc" dir="auto">{description}</p>}
         </div>
-        {children}
+        {(kind || !!flags?.length) && (
+          <div className="ui-ap__tags">
+            {kind && <span className="ui-ap__tag">{kind}</span>}
+            {flags?.map((flag) => <span key={flag} className="ui-ap__tag" data-flag>{flag}</span>)}
+          </div>
+        )}
       </div>
+      {children}
       <div className="ui-ap__foot">
         {note && <div className="ui-ap__note">{note}</div>}
         <div className="ui-ap__actions" data-choices>
@@ -112,17 +112,20 @@ export function ApprovalCard({ title, description, kind, flags, label, children,
 
 const css = /* css */ `
 .ui-ap {
-  --ui-ap-tray: color-mix(in srgb, var(--aui-ink) 5%, var(--aui-subtle));
   --ui-ap-hover: color-mix(in srgb, var(--aui-ink) 8%, transparent);
   --ui-ap-scale: var(--type-scale-text, 1);
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  padding: 4px;
-  border-radius: calc(var(--aui-radius-lg) + 4px);
-  background: var(--ui-ap-tray);
+  padding: 14px;
+  border-radius: var(--aui-radius-lg);
+  background: var(--aui-surface);
+  box-shadow: var(--aui-shadow-card);
   color: var(--aui-muted);
   font-family: var(--aui-font);
   font-size: calc(13px * var(--ui-ap-scale));
@@ -133,20 +136,7 @@ const css = /* css */ `
 .ui-ap *, .ui-ap *::before, .ui-ap *::after { box-sizing: border-box; }
 .ui-ap:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 2px; }
 
-.ui-ap__label {
-  padding: 5px 10px 6px;
-  font-size: calc(12px * var(--ui-ap-scale));
-  overflow-wrap: anywhere;
-}
-.ui-ap__card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 14px;
-  border-radius: var(--aui-radius-lg);
-  background: var(--aui-surface);
-  box-shadow: var(--aui-shadow-card);
-}
+.ui-ap[data-plain] { padding: 12px 8px; border-radius: 0; background: none; box-shadow: none; }
 
 .ui-ap__head {
   display: grid;
@@ -211,7 +201,6 @@ const css = /* css */ `
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 16px;
-  padding: 6px 2px 2px 10px;
 }
 .ui-ap__note {
   flex: 1 1 0;
@@ -309,8 +298,7 @@ const css = /* css */ `
 @container (max-width: 460px) {
   .ui-ap__head { grid-template-columns: auto minmax(0, 1fr); }
   .ui-ap__tags { grid-column: 1 / -1; justify-content: flex-start; padding-top: 0; }
-  .ui-ap__foot { padding-inline-start: 2px; }
-  .ui-ap__note { flex-basis: 100%; padding-inline: 8px; }
+  .ui-ap__note { flex-basis: 100%; }
   .ui-ap__actions { flex: 1 1 100%; }
   .ui-ap__btn { flex: 1 1 0; }
   .ui-ap__result { justify-content: center; }
@@ -330,6 +318,6 @@ const css = /* css */ `
 :root.reduce-motion :is(.ui-ap__result, .ui-ap__mark path) { animation: none; }
 :root.reduce-motion .ui-ap__spinner { animation-duration: 1.6s; }
 @media (forced-colors: active) {
-  .ui-ap, .ui-ap__card, .ui-ap__btn { border: 1px solid CanvasText; }
+  .ui-ap:not([data-plain]), .ui-ap__btn { border: 1px solid CanvasText; }
 }
 `;
