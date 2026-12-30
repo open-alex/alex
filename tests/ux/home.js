@@ -170,16 +170,17 @@ export const within = (home, work) => {
   } finally { db.close(); }
 };
 /** 他以前说过这么多句，每句都有回答，长短不一。先后按写进去的次序，得先说过一句。 */
-export const talked = (home, many) => within(home, (db) => {
+// 默认记成更早说过的；after 记在已经说过的后面。时间线按时间排，时间要和次序对得上。
+export const talked = (home, many, { after = false } = {}) => within(home, (db) => {
   const one = db.prepare("SELECT * FROM messages WHERE sender_type='user' ORDER BY rowid LIMIT 1").get();
-  const from = Date.now() - many * 600_000;
+  const gap = after ? 1000 : 600_000, from = after ? Date.now() : Date.now() - many * gap;
   const names = Object.keys(one);
   const add = db.prepare(`INSERT INTO messages(${names}) VALUES(${names.map(() => "?")})`);
   db.exec("BEGIN");
   for (let i = 1; i <= many; i++)
     for (const mineToo of [true, false])
       add.run(...Object.values({ ...one, id: `msg_old_${i}_${mineToo ? "a" : "b"}`, external_msg_id: "", sender_type: mineToo ? "user" : "assistant", sender_id: mineToo ? "web" : "fake",
-        direction: mineToo ? "inbound" : "outbound", content: mineToo ? `问第 ${i} 件事` : `第 ${i} 件的结果。` + "核对过了，和写的一致。".repeat(i % 7), created_at: new Date(from + i * 600_000).toISOString() }));
+        direction: mineToo ? "inbound" : "outbound", content: mineToo ? `问第 ${i} 件事` : `第 ${i} 件的结果。` + "核对过了，和写的一致。".repeat(i % 7), created_at: new Date(from + i * gap).toISOString() }));
   db.exec("COMMIT");
 });
 

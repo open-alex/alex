@@ -147,12 +147,13 @@ func TestAHalfStaysOneHoweverMuchComesAfterIt(t *testing.T) {
 func TestAHalfOfSeveralSentences(t *testing.T) {
 	s := newSite(t)
 	tid, turn := s.takesOn("日志在哪")
-	s.says(tid, twoColumns, nil) // it hears nothing while it works
-	s.says(tid, "按钮再大一点", nil)
+	s.says(tid, twoColumns, map[string]any{"harness": "fake"})
+	held, _ := s.says(tid, "按钮再大一点", nil)
 	s.ends(turn, "done")
-	if turn = s.running(); turn == nil || turn.cmd.UserPrompt != twoColumns+"\n\n按钮再大一点" {
+	if turn = s.running(); turn == nil || turn.cmd.UserPrompt != twoColumns {
 		t.Fatalf("那一轮要做的是 %+v", turn)
 	}
+	mustSteer(t, s.h, held)
 	s.edit("login.go", "半截")
 	s.ends(turn, "failed")
 	s.checks("passed")
@@ -539,10 +540,12 @@ func TestTheSameWordsUntilItIsDone(t *testing.T) {
 		s.saysOfHalf("breaks")
 		s.checks("passed")
 		tid, turn := s.takesOn("日志在哪")
-		s.says(tid, twoColumns, nil)
-		s.says(tid, "按钮再大一点", nil)
+		// Each waits for its own turn; the second is one with the first only if he has it heard.
+		s.says(tid, twoColumns, map[string]any{"harness": "fake"})
+		held, _ := s.says(tid, "按钮再大一点", nil)
 		s.ends(turn, "done")
 		turn = s.running()
+		mustSteer(t, s.h, held)
 		for _, half := range []string{"半", "大半"} {
 			s.edit("login.go", half)
 			s.ends(turn, "failed")

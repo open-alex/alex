@@ -254,6 +254,9 @@ type ThreadWindow struct {
 	Draft        Draft
 	ToolRuns     []domain.ToolRun
 	AllowMemory  bool
+	Cuts         map[domain.MessageID]DraftCut
+	CurrentInput domain.MessageID
+	ReplyInputs  map[domain.MessageID]domain.MessageID
 }
 
 func (s *Store) ThreadWindow(ctx context.Context, threadID domain.ThreadID, limit int, target string) (ThreadWindow, error) {
@@ -304,8 +307,16 @@ func readThreadWindow(ctx context.Context, tx *sql.Tx, threadID domain.ThreadID,
 	}
 	var err error
 	var w ThreadWindow
-	w.Messages, w.Older, w.Newer, err = messageWindow(ctx, tx, threadID, limit, target)
+	w.Messages, w.Older, w.Newer, err = messageWindow(ctx, tx, threadID, limit, target, true)
 	if err != nil {
+		return ThreadWindow{}, err
+	}
+	// A queued question may precede the answer to an earlier question.
+	// Use actual turn membership instead of the nearest preceding sentence.
+	if err = attributeReplies(ctx, tx, threadID, &w); err != nil {
+		return ThreadWindow{}, err
+	}
+	if w.Cuts, err = draftCuts(ctx, tx, threadID); err != nil {
 		return ThreadWindow{}, err
 	}
 	// A link can point into the last page. Keep its current turn live, but

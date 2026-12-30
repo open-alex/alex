@@ -655,7 +655,10 @@ END;`); err != nil {
 	if err := s.settleTopics(ctx); err != nil {
 		return fmt.Errorf("sort conversations by topic: %w", err)
 	}
-	return s.migrateInstructions(ctx)
+	if err := s.migrateInstructions(ctx); err != nil {
+		return err
+	}
+	return s.migrateTimeline(ctx)
 }
 
 // migrateV6 adds additive multimedia attachments metadata on messages.

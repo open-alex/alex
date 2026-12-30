@@ -171,14 +171,19 @@ func TestTheOwnerAddsNothingToASessionOfOthers(t *testing.T) {
 	if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionRunning); err != nil {
 		t.Fatal(err)
 	}
-	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "也看看目录", "thread_id": tid}, noOwner); !res.Steered {
-		t.Fatalf("they wait for themselves: %+v", res)
+	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "也看看目录", "thread_id": tid}, noOwner); !res.Held || res.Steered {
+		t.Fatalf("not queued: %+v", res)
 	}
 	now := shownIn(t, h, his.ThreadID)
 	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录也重排一下", "thread_id": tid, "model": now.Model, "cwd": now.CWD, "permission_mode": string(now.PermissionMode)}, viaLocal); theirs.SessionID == his.SessionID || !res.Held || res.Steered {
 		t.Fatalf("%+v", res)
 	}
 	answers(t, h, theirs, "做到第三章")
+	more := nextDispatch(t, cmds)
+	if more.SessionID != theirs.SessionID || more.UserPrompt != "也看看目录" {
+		t.Fatalf("wrong turn: %s %q", more.SessionID, more.UserPrompt)
+	}
+	answers(t, h, more, "目录核对完了")
 	if cmd := nextDispatch(t, cmds); cmd.SessionID != his.SessionID || cmd.UserPrompt != "目录也重排一下" || cmd.Model != "gpt-mine" {
 		t.Fatalf("%s, not %s: %q with %s", cmd.SessionID, his.SessionID, cmd.UserPrompt, cmd.Model)
 	}
@@ -219,7 +224,9 @@ func TestTheOwnerAddsToATurnInHisOwnSession(t *testing.T) {
 	if err := h.store.UpdateSessionStatusOnly(t.Context(), theirs.SessionID, domain.SessionRunning); err != nil {
 		t.Fatal(err)
 	}
-	if res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录也重排一下", "thread_id": tid}, viaLocal); theirs.SessionID != his.SessionID || !res.Steered {
+	res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "目录也重排一下", "thread_id": tid}, viaLocal)
+	mustSteer(t, h, res)
+	if theirs.SessionID != his.SessionID {
 		t.Fatalf("%s, not %s: %+v", theirs.SessionID, his.SessionID, res)
 	}
 }

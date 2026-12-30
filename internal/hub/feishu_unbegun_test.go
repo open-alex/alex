@@ -343,11 +343,10 @@ func TestStopKeepsWhatWaitsBehindASentenceStillToBegin(t *testing.T) {
 	d, _, turns := waitingDesk(t, true, false)
 	d.says("om_c", "再加一章")
 	d.mac.dispatched(3)
-	d.reads("om_b", "", "结果回在后一句下面")
-	waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 2 && !d.h.feishuLive.holds(d.row("om_b")) }, "both to wait")
+	waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 2 && d.h.feishuLive.holds(d.row("om_b")) }, "both to wait")
 	mustStop(t, d.h, d.thread, "停止")
-	d.reads("om_c", "", "已停止，还没开始做。")
-	d.reads("om_b", "DONE", "没有送到：你停止了上一轮。")
+	d.reads("om_b", "", "已停止，还没开始做。")
+	d.reads("om_c", "DONE", "没有送到：你停止了上一轮。")
 	d.staysPut()
 	for _, w := range waitingIn(t, d.h, d.thread) {
 		if w.Status != "unsent" {

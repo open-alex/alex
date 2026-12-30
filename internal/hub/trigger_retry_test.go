@@ -208,7 +208,7 @@ func TestReminderIsTriedAgainOnlyWhileNothingElseHappens(t *testing.T) {
 		"he spoke during the run, which heard it": {do: func(r *reminder) {
 			turn := must(r.h.store.LiveTurns(r.Context(), r.first.ThreadID))[0].Item
 			waitForCondition(r.T, 5*time.Second, func() bool { return !cutOff(r.h, turn) }, "Alex to know after its restart that the run goes on")
-			r.tell("算了，不用提醒了")
+			mustSteer(r.T, r.h, tell(r.T, r.h, r.first.ThreadID, "算了，不用提醒了", nil))
 			var heard protocol.SteerTurnParams
 			if r.mac.wait(protocol.MethodSteerTurn, 1, &heard); heard.SessionID != r.first.SessionID {
 				r.Fatalf("%+v", heard)

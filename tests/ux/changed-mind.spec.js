@@ -12,6 +12,16 @@ const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const card = (page) => page.locator("[data-approval-card]");
 const waiting = (page) => page.locator("[data-waiting]");
+// The interrupted step is a separate segment before the correction.
+// Collapsing and reopening it must retain the original approval outcome.
+const reopen = async (page) => {
+  const toggle = page.locator("[data-f=proc]").first();
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+};
 const say = async (page, text) => {
   await box(page).fill(text);
   await button(page, "发送消息").click();
@@ -57,8 +67,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         const top = (what) => what.boundingBox().then((b) => b.y);
         expect(await top(page.locator("[data-trace-disclosure]")), "没做的那一步在改口的话上面").toBeLessThan(await top(page.locator("[data-user-message]").last()));
       }
-      await expect(page.locator("[data-f=proc]").first()).toHaveAttribute("aria-expanded", "false");
-      await page.locator("[data-f=proc]").first().click();
+      await reopen(page);
       await expect(page.locator("[data-trace-cmd]")).toHaveText(/^命令 touch .*你改了主意$/);
       await capture(page, "given-up");
       expect(existsSync(file)).toBe(false);
@@ -85,8 +94,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(service.minds[0].state).toContain("git push");
       writeFileSync(goes, "");
       await expect(page.getByText("都结束了")).toBeVisible();
-      await expect(page.locator("[data-f=proc]").first()).toHaveAttribute("aria-expanded", "false");
-      await page.locator("[data-f=proc]").first().click();
+      await reopen(page);
       await expect(page.locator("[data-trace-cmd]").filter({ hasText: "git push" })).toHaveText(/^命令 git push\s*你改了主意$/);
       await expect(page.locator("[data-trace-cmd]").filter({ hasText: "wc -l" })).not.toContainText("你改了主意");
       await capture(page, "other-given-up");
@@ -99,7 +107,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const decided = [];
       page.on("request", (r) => r.method() === "POST" && r.url().includes("/approvals/") && decided.push(r.url()));
       await say(page, "可以");
-      await expect(waiting(page).getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
+      await expect(waiting(page).getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到");
       expect(service.minds.map((m) => m.said)).toEqual(["可以"]);
       await expect(card(page)).toHaveCount(1);
       await capture(page, "a-word-is-no-yes");

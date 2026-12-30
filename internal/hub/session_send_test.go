@@ -159,7 +159,7 @@ func TestWordsThatJoinHisTurnCount(t *testing.T) {
 	if n := hops(); n != 1 {
 		t.Fatalf("it is at %d", n)
 	}
-	tell(t, h, turns[1].ThreadID, "照它说的改", nil)
+	mustSteer(t, h, tell(t, h, turns[1].ThreadID, "照它说的改", nil))
 	waitForCondition(t, 5*time.Second, func() bool { return hops() == 0 }, "his own words to count from the start")
 }
 

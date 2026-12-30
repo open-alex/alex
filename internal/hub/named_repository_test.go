@@ -88,7 +88,7 @@ func TestOnlyTheOwnerIsToldWhereRepositoriesAre(t *testing.T) {
 	}
 	// He names another one while it works.
 	onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {checkout("/work/ledger", ""), checkout("/work/diary", "")}})
-	tell(t, h, mine.ThreadID, "也看看 diary", nil)
+	mustSteer(t, h, tell(t, h, mine.ThreadID, "也看看 diary", nil))
 	var p protocol.SteerTurnParams
 	if mac.wait(protocol.MethodSteerTurn, 1, &p); !strings.Contains(p.Prompt, "「diary」在 /work/diary") {
 		t.Error(p.Prompt)

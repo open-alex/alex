@@ -9,6 +9,7 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
     headers: { Authorization: "Bearer " + token, "X-Alex-Node-Name": name },
   });
   const send = (message) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
+  const calls = new Map();
   const waiting = [], turns = [], events = (kept.get(token) ?? []).filter((it) => it.seq <= seq);
   kept.set(token, events);
   const beat = setInterval(() => socket.readyState === 1 && send({ id: "beat", method: "node.heartbeat", params: { active_session_ids: program.active_session_ids ?? [] } }), 10_000);
@@ -23,6 +24,11 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
       });
     socket.onmessage = async ({ data }) => {
       const message = JSON.parse(data);
+      if (!message.method && calls.has(message.id)) {
+        const reply = calls.get(message.id);
+        calls.delete(message.id);
+        return message.error ? reply.reject(new Error(message.error.message)) : reply.resolve(message.result);
+      }
       if (message.result?.node_id) {
         // 连上时，或者 Alex 有一条没存成时，它说收到了哪一条，后面的都再报一遍。
         for (const params of events) if (params.seq > message.result.last_hub_acked_seq) send({ method: "node.event", params });
@@ -40,6 +46,12 @@ export async function connect(hub, name, token, { answers = {}, seq = 0, ...prog
     report: (turn, event_type, payload) => {
       events.push({ seq: ++seq, session_id: turn.session_id, event_type, payload: { command_id: turn.command_id, ...payload } });
       send({ method: "node.event", params: events.at(-1) });
+    },
+    call: (method, params) => {
+      const id = crypto.randomUUID(), reply = Promise.withResolvers();
+      calls.set(id, reply);
+      send({ id, method, params });
+      return reply.promise;
     },
     tell: (method, params) => send({ method, params }),
     seq: () => seq,

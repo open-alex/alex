@@ -238,22 +238,19 @@ func TestMoveKeepsWhatElseTheTurnHeard(t *testing.T) {
 			turn := mac.dispatched(2)
 			mac.works(turn, "cli-x")
 			d.says(decide.New, "", 1)
-			if res := chat(t, h, "再加一节交接", map[string]string{"thread_id": string(a)}); !res.Steered {
-				t.Fatalf("%+v", res)
-			}
+			mustSteer(t, h, chat(t, h, "再加一节交接", map[string]string{"thread_id": string(a)}))
 			return turn
 		},
-		"排着合成一轮的": func(t *testing.T, h *Hub, mac *stopDevice, _ *decider, a domain.ThreadID) protocol.DispatchCommandParams {
-			if _, err := h.store.Writer().Exec(`UPDATE sessions SET harness='cc' WHERE thread_id=?`, a); err != nil {
-				t.Fatal(err)
-			}
-			atHome(t, h, "再加一节交接", nil)
+		"排队后手动插话的": func(t *testing.T, h *Hub, mac *stopDevice, _ *decider, a domain.ThreadID) protocol.DispatchCommandParams {
 			atHome(t, h, "起草发布说明", nil)
+			held := atHome(t, h, "再加一节交接", nil)
 			mac.rest(1)
 			turn := mac.dispatched(2)
-			if !strings.Contains(turn.UserPrompt, "再加一节交接") || !strings.Contains(turn.UserPrompt, "起草发布说明") {
-				t.Fatalf("not one turn: %q", turn.UserPrompt)
+			if turn.UserPrompt != "起草发布说明" {
+				t.Fatalf("expected one message: %q", turn.UserPrompt)
 			}
+			mac.works(turn, "cli-x")
+			mustSteer(t, h, held)
 			return turn
 		},
 	} {
@@ -300,9 +297,7 @@ func TestMoveOutOfATurnThatGetsDoneAllTheSame(t *testing.T) {
 			turn := mac.dispatched(2)
 			mac.works(turn, "cli-x")
 			d.says(decide.New, "", 1)
-			if res := chat(t, h, "把交接邮件发给值班组", map[string]string{"thread_id": string(a)}); !res.Steered {
-				t.Fatalf("%+v", res)
-			}
+			mustSteer(t, h, chat(t, h, "把交接邮件发给值班组", map[string]string{"thread_id": string(a)}))
 			devices := []*stopDevice{mac}
 			switch how {
 			case "设备没回话":

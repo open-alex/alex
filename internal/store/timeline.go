@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -12,7 +11,38 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 )
 
-// Spot is where a message stands among all of them: Row grows in the order they came.
+// Execution timestamps are still needed to attribute answers and tool runs.
+// Only the two reading views use the earlier arrival time of a queued input.
+const shownAt = "coalesce(received_at,created_at)"
+const shownKey = "rtrim(" + shownAt + ",'Z')"
+
+func (s *Store) migrateTimeline(ctx context.Context) error {
+	if err := s.ensureColumn(ctx, "messages", "received_at", "ALTER TABLE messages ADD COLUMN received_at TEXT"); err != nil {
+		return err
+	}
+	_, err := s.writer.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_message_shown ON messages(`+shownKey+`);
+ CREATE TABLE IF NOT EXISTS draft_cuts(
+   message TEXT PRIMARY KEY, thread TEXT NOT NULL, part TEXT NOT NULL, letters INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS idx_cut_thread ON draft_cuts(thread);
+ CREATE INDEX IF NOT EXISTS idx_cut_part ON draft_cuts(part);
+ CREATE TRIGGER IF NOT EXISTS remember_visible_draft AFTER INSERT ON instructions
+ WHEN new.source='followup' AND new.status='held' AND json_extract(new.item,'$.again') IS NULL
+ BEGIN
+   INSERT OR IGNORE INTO draft_cuts(message,thread,part,letters)
+   SELECT json_extract(new.item,'$.message'),thread_id,id,sum(length(text)) FROM drafts
+   WHERE thread_id=json_extract(new.item,'$.thread_id')
+   GROUP BY thread_id,id ORDER BY max(created_at) DESC LIMIT 1;
+ END;
+ CREATE INDEX IF NOT EXISTS idx_followup_message ON instructions(json_extract(item,'$.message')) WHERE source='followup';
+ UPDATE messages SET received_at=json_extract(i.item,'$.enqueued_at')
+ FROM instructions i WHERE i.source='followup' AND i.status='sent' AND messages.id=json_extract(i.item,'$.message')
+ AND messages.thread_id=json_extract(i.item,'$.thread_id') AND messages.received_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='timeline-arrivals');
+ INSERT OR IGNORE INTO system_state(key,value) VALUES('timeline-arrivals','1');`)
+	return err
+}
+
+// Spot is a stable cursor. Row breaks ties at the same display time.
 type Spot struct {
 	Row      int64
 	ID       domain.MessageID
@@ -29,15 +59,18 @@ const shownKinds = `(m.sender_type='user' AND m.sender_id<>'handoff' OR m.sender
 // first, in all conversations or only in some. Zero stands for the end. Those of other
 // people are left out.
 func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []domain.ThreadID, desk domain.ThreadID) ([]Spot, error) {
-	if row == 0 {
-		row = math.MaxInt64
+	key := "~"
+	if row != 0 {
+		if err := s.reader.QueryRowContext(ctx, `SELECT coalesce((SELECT `+shownKey+` FROM messages WHERE rowid>=? ORDER BY rowid LIMIT 1),'~')`, row).Scan(&key); err != nil {
+			return nil, err
+		}
 	}
 	list, err := json.Marshal(only)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,m.created_at FROM messages m CROSS JOIN threads t ON t.id=m.thread_id CROSS JOIN chats c ON c.id=t.chat_id
- WHERE m.rowid<?1 AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND (`+shownKinds+` OR m.thread_id=?4 AND m.sender_id='hub-control') AND c.trust_domain NOT LIKE 'ext:%' ORDER BY m.rowid DESC LIMIT ?3`, row, string(list), limit, desk)
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,coalesce(m.received_at,m.created_at) FROM messages m CROSS JOIN threads t ON t.id=m.thread_id CROSS JOIN chats c ON c.id=t.chat_id
+ WHERE (rtrim(coalesce(m.received_at,m.created_at),'Z'),m.rowid)<(?5,?1) AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND (`+shownKinds+` OR m.thread_id=?4 AND m.sender_id='hub-control') AND c.trust_domain NOT LIKE 'ext:%' ORDER BY rtrim(coalesce(m.received_at,m.created_at),'Z') DESC,m.rowid DESC LIMIT ?3`, row, string(list), limit, desk, key)
 	if err != nil {
 		return nil, err
 	}
@@ -68,17 +101,18 @@ type Talk struct {
 // TalkLine is a message without its text.
 type TalkLine struct {
 	Spot
-	Session  domain.SessionID
-	Kind, By string
-	Key      string // what its sender calls it
-	Half     bool   // the answer broke off
-	Broke    bool   // it tells what went wrong
-	Gone     bool   // taken back, taken elsewhere by the owner, or shown in another conversation
-	Word     string // the entry, if the owner is proved to have said it
-	Who      string // said it, see noteSpeaker
-	AtDesk   bool   // said to a main conversation, which may since have been archived
-	Domain   bool   // on the page he opens from outside
-	Told     string // what Alex answered that is no message of the conversation
+	Session     domain.SessionID
+	Kind, By    string
+	Key         string // what its sender calls it
+	Half        bool   // the answer broke off
+	Broke       bool   // it tells what went wrong
+	Gone        bool   // taken back, taken elsewhere by the owner, or shown in another conversation
+	Word        string // the entry, if the owner is proved to have said it
+	Who         string // said it, see noteSpeaker
+	Transferred bool   // shown at the original queue position
+	AtDesk      bool   // said to a main conversation, which may since have been archived
+	Domain      bool   // on the page he opens from outside
+	Told        string // what Alex answered that is no message of the conversation
 }
 
 // TalkTurn is one time an executor was asked, the earliest first.
@@ -159,6 +193,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
  m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromDomainKey+`'||m.id),
  m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromChatPageKey+`'||m.id),
  m.sender_type='user' AND m.external_msg_id<>'' AND EXISTS(SELECT 1 FROM desk_events WHERE key='said:'||m.external_msg_id),
+ m.sender_type='user' AND m.external_msg_id LIKE 'apart:%' AND EXISTS(SELECT 1 FROM instructions i WHERE i.id=substr(m.external_msg_id,7) AND i.source='followup' AND i.status='apart' AND json_extract(i.item,'$.moved_to')=m.thread_id),
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='`+toldKey+`'||m.id),'') ELSE '' END
  FROM messages m WHERE m.thread_id IN (SELECT value FROM json_each(?)) AND (`+shownKinds+` OR m.sender_id='hub-control') ORDER BY m.rowid`, string(list))
 	if err != nil {
@@ -169,7 +204,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 		var l TalkLine
 		var chatPage bool
 		var at string
-		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &chatPage, &l.AtDesk, &l.Told); err != nil {
+		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &chatPage, &l.AtDesk, &l.Transferred, &l.Told); err != nil {
 			return nil, err
 		}
 		l.At = parseTime(at)
@@ -258,7 +293,7 @@ func (s *Store) NoteFiles(ctx context.Context, turn string, sid domain.SessionID
 // TimeOfRow is when the message at a place of the timeline came.
 func (s *Store) TimeOfRow(ctx context.Context, row int64) (time.Time, error) {
 	var at string
-	err := s.reader.QueryRowContext(ctx, `SELECT coalesce((SELECT created_at FROM messages WHERE rowid>=? ORDER BY rowid LIMIT 1),'')`, row).Scan(&at)
+	err := s.reader.QueryRowContext(ctx, `SELECT coalesce((SELECT `+shownAt+` FROM messages WHERE rowid>=? ORDER BY rowid LIMIT 1),'')`, row).Scan(&at)
 	return parseTime(at), err
 }
 
@@ -398,4 +433,61 @@ func (s *Store) StepsFor(ctx context.Context, in Stretch, most int) ([]domain.To
 		}
 	}
 	return runs, err
+}
+
+func attributeReplies(ctx context.Context, db instructionReader, tid domain.ThreadID, w *ThreadWindow) error {
+	rows, err := db.QueryContext(ctx, `SELECT json_extract(i.item,'$.input_message_id'),coalesce(json_extract(i.item,'$.reply_message_id'),'')
+ FROM sessions s JOIN instructions i ON i.session_id=s.id
+ WHERE s.thread_id=? AND i.delivery<>'' AND json_extract(i.item,'$.input_message_id')<>'' ORDER BY i.rowid DESC`, tid)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	w.ReplyInputs = map[domain.MessageID]domain.MessageID{}
+	present := map[domain.MessageID]bool{}
+	for _, m := range w.Messages {
+		present[m.ID] = true
+	}
+	for rows.Next() {
+		var reply, input domain.MessageID
+		if err = rows.Scan(&input, &reply); err != nil {
+			return err
+		}
+		if w.CurrentInput == "" {
+			w.CurrentInput = input
+		}
+		if present[reply] && w.ReplyInputs[reply] == "" {
+			w.ReplyInputs[reply] = input
+		}
+	}
+	return rows.Err()
+}
+
+// DraftCut records only how many Unicode code points had been shown at the
+// arrival of a followup. The pointer follows the draft into a tool or reply.
+type DraftCut struct {
+	Part    string `json:"part"`
+	Letters int    `json:"letters"`
+}
+
+func (s *Store) DraftCuts(ctx context.Context, tid domain.ThreadID) (map[domain.MessageID]DraftCut, error) {
+	return draftCuts(ctx, s.reader, tid)
+}
+
+func draftCuts(ctx context.Context, db instructionReader, tid domain.ThreadID) (map[domain.MessageID]DraftCut, error) {
+	rows, err := db.QueryContext(ctx, `SELECT message,part,letters FROM draft_cuts WHERE thread=?`, tid)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.MessageID]DraftCut{}
+	for rows.Next() {
+		var id domain.MessageID
+		var cut DraftCut
+		if err = rows.Scan(&id, &cut.Part, &cut.Letters); err != nil {
+			return nil, err
+		}
+		out[id] = cut
+	}
+	return out, rows.Err()
 }

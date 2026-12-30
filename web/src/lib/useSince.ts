@@ -20,7 +20,7 @@ export function useSince(item: ProgressItem, from: string, on: boolean) {
   // 设备不在线时，收下的话先排在事项里，对话里还没有。
   const since = [
     ...messages.filter((m) => m.SenderType === "user").map((m) => ({ at: m.CreatedAt, text: extractDeltaBlock(m.Content).clean })),
-    ...(chat?.followups ?? []),
+    ...(chat?.followups ?? []).filter((w) => w.status !== "apart"),
     ...(mission?.mailbox ?? []).filter((m) => !m.advance).map((m) => ({ at: m.enqueued_at, text: m.instruction })),
   ].filter((w) => after(w.at));
   const told = [...new Set(since.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((w) => w.text))];

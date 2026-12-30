@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo } from "react";
+import { useLocation } from "wouter";
+import { RunPart } from "@/components/chat/RunPart";
 import { api, type TimelineRow } from "@/api/client";
 import { Answer, Who } from "@/components/chat/Answer";
 import { WrittenAt } from "@/components/chat/DeviceFile";
@@ -29,18 +31,26 @@ export function DoingRow({ row, first, onOwner }: {
   /** 在等他，可是要他定的不在这条对话里。 */
   onOwner: () => void;
 }) {
+  return <DoingTurn row={row} onOwner={onOwner} live={useLiveTurn(row.thread.id, first)} />;
+}
+
+type Live = ReturnType<typeof useLiveTurn>;
+export function DoingTurn({ row, onOwner, live, rest = live }: {
+  row: TimelineRow; onOwner: () => void; live: Live; rest?: Pick<Live, "wrote" | "tail" | "liveDraft">;
+}) {
   const qc = useQueryClient();
+  const [, navigate] = useLocation();
   const thread = row.thread.id;
   const turn = row.turn ?? row.id;
-  const { detail, readAt, wrote, tail, liveDraft, activity, held, pending, atWork, since } = useLiveTurn(thread, first);
+  const { detail, readAt, wrote, tail, liveDraft, activity, held, pending, atWork, since } = live;
   /** 总台页就是主会话，这里是看它正在做什么的地方。 */
   const main = useDeskTrace(thread);
   const whole = useMemo(() => {
-    const parts = wrote.map(({ message }) => ({ id: message.ID, text: message.Content }));
-    if (tail.length || liveDraft) parts.push({ id: "", text: liveDraft });
+    const parts = wrote.map(({ message }) => ({ id: message.ID, text: message.Content, at: message.CreatedAt }));
+    if (tail.length || liveDraft) parts.push({ id: live.draftId, text: liveDraft, at: live.draftAt ?? "" });
     const last = parts.pop() ?? { id: "", text: "" };
-    return { ...last, before: parts, session_id: detail?.session?.ID, tool_runs: [...wrote.flatMap((w) => w.steps), ...tail] };
-  }, [wrote, tail, liveDraft, detail]);
+    return { ...last, cuts: detail?.cuts, before: parts, session_id: detail?.session?.ID, tool_runs: [...wrote.flatMap((w) => w.steps), ...tail] };
+  }, [wrote, tail, liveDraft, detail, live.draftAt, live.draftId]);
   const steps = whole.tool_runs.filter((s) => s.kind !== "thinking").length;
   const direct = !steps && answering([...whole.before.map((part) => part.text), whole.text].join("\n\n"));
   // 看着它写完的回答不收起来，换过去之前先用这里写着的。
@@ -63,18 +73,19 @@ export function DoingRow({ row, first, onOwner }: {
   return (
     <>
       {main ? <>
-        {wrote.map(({ message, steps }) => (
+        {rest.wrote.map(({ message, steps }) => (
           <WrittenAt key={message.ID} value={message.CreatedAt}>
             <Answer id={message.ID} ended={message.CreatedAt} text={message.Content} steps={steps} active={atWork} going session={message.SessionID} onOpenDiff={() => main("")} />
           </WrittenAt>
         ))}
-        <Doing turn={turn} watched={seen} session={session?.ID ?? ""} since={since ?? row.at} steps={tail} live={{ liveDraft, activity }} atWork={atWork} held={held} asking={waits} stopNote={stopNote}
+        <Doing turn={turn} watched={seen} session={session?.ID ?? ""} since={since ?? row.at} steps={rest.tail} live={{ liveDraft: rest.liveDraft, activity }} atWork={atWork} held={held} asking={waits} stopNote={stopNote}
           source={session?.Harness ? <div className="ax-trace-source"><Who harness={session.Harness} label={harnessDisplayName(session.Harness)} /><RunsWith session={session} nodes={nodes ?? []} /></div> : undefined}
           onStop={atWork ? () => stop.mutate() : undefined} onOpenDiff={() => main("")} />
       </> : <>
-        {direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
+        {rest !== live ? <RunPart turn={turn} steps={rest.tail} text={rest.liveDraft} session={session?.ID ?? ""} onOpenDiff={() => navigate(`/c/${thread}`)} />
+          : direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
         {(atWork || steps > 0) && (
-          <TaskCard thread={thread} title={row.thread.title} now={now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
+          <TaskCard thread={thread} title={row.thread.title} now={rest !== live && !stopNote && !waits && !held ? step : now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
             since={atWork && !held && took ? since ?? row.at : undefined} stopping={!!stopNote} onStop={atWork ? () => stop.mutate() : undefined} />
         )}
       </>}

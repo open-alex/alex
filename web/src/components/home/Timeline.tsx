@@ -6,7 +6,9 @@ import { Reading } from "@/components/Unread";
 import type { Quoted } from "@/lib/choice";
 import { AnswerRow } from "./AnswerRow";
 import { AwayLine, useAwayWords } from "./AwayLine";
-import { DoingRow } from "./DoingRow";
+import { InReplyTo } from "@/components/chat/RunPart";
+import { useDeskParts } from "./useDeskParts";
+import { DoingRow, DoingTurn } from "./DoingRow";
 import { left, type Kept } from "./left";
 import { ReportRow } from "./ReportRow";
 import { ResultRow } from "./ResultRow";
@@ -72,6 +74,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
   }));
 
   const { first, last, settled, latest } = useMemo(() => pairUp(rows), [rows]);
+  const desk = useDeskParts(rows, settled);
   const lastSaid = rows.filter((r) => r.kind === "said").at(-1)?.id;
   const newestId = rows.at(-1)?.id;
   // 只看着一件事，不算把新来的都看到了。
@@ -151,8 +154,9 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         const watched = left.opened.get(turn) ?? (id === answered || came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
         /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
         const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
-        const goes = (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+        const goes = !thread.desk && turn !== desk.running?.turn && (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
         return [
+          desk.before.get(id),
           <Day key={"day " + id} at={row.at} before={before?.at} />,
           id === awayAt && <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>,
           <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined} data-follows={follows && turn !== id ? "" : undefined}
@@ -162,10 +166,16 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
               ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
               : kind === "result" ? <ResultRow row={row} />
               : row.report ? <ReportRow row={row} latest={id === answered} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
-              : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
+              : <AnswerRow row={row} separated={desk.split.get(row.id)} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
                   follows={follows && (row.to?.length ?? 0) <= 1} />}
           </div>,
           said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow" data-follows=""><Stopped row={row} onGoOn={onGoOn} /></div>,
+          desk.running && id === newestId && desk.live && (
+            <div key={"doing " + desk.running.turn} data-line={"doing " + desk.running.turn} data-part={desk.running.turn} data-writing="" data-run-part="tail" data-turn={desk.running.turn} data-doing={desk.running.turn} data-doing-thread={desk.running.thread.id} data-follows="" className="companion-vrow hm-run">
+              {desk.running.id !== newestId && <InReplyTo text={desk.running.text} />}
+              <DoingTurn row={desk.running} live={desk.live} rest={desk.rest} onOwner={onOwner} />
+            </div>
+          ),
           goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} data-follows="" className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
         ];
       })}

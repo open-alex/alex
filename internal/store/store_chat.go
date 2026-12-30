@@ -697,8 +697,10 @@ func appendMessageWithClass(ctx context.Context, db messageWriter, m domain.Mess
 		}
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished, error_class, error_instruction, error_command)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO messages(id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, attachments_json, external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at, unfinished, error_class, error_instruction, error_command, received_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ?5='user' THEN (
+ SELECT json_extract(item,'$.enqueued_at') FROM instructions WHERE source='followup' AND json_extract(item,'$.message')=?1
+ AND json_extract(item,'$.thread_id')=?3 ORDER BY rowid LIMIT 1) END)`,
 		string(m.ID), string(m.ChatID), string(m.ThreadID), string(m.SessionID),
 		m.SenderType, m.SenderID, m.Direction, m.Content, string(attBytes), m.ExternalMsgID, recInt, trInt, m.TranscriptRef, m.TokenEstimate,
 		m.CreatedAt.UTC().Format(time.RFC3339Nano), m.Unfinished, class, command.Instruction, command.Wire,
@@ -788,20 +790,24 @@ func (s *Store) ListMessages(ctx context.Context, threadID domain.ThreadID, limi
 // older and newer report messages left out on either side. Until 2026-12-23 a
 // change of executor put the owner's sentence down a second time.
 func (s *Store) MessageWindow(ctx context.Context, threadID domain.ThreadID, limit int, target string) (out []domain.Message, older, newer bool, err error) {
-	return messageWindow(ctx, s.reader, threadID, limit, target)
+	return messageWindow(ctx, s.reader, threadID, limit, target, false)
 }
 
-func messageWindow(ctx context.Context, db instructionReader, threadID domain.ThreadID, limit int, target string) (out []domain.Message, older, newer bool, err error) {
+func messageWindow(ctx context.Context, db instructionReader, threadID domain.ThreadID, limit int, target string, display bool) (out []domain.Message, older, newer bool, err error) {
 	if limit <= 0 {
 		limit = 100
 	}
+	at, position := "created_at", "rowid"
+	if display {
+		at, position = shownAt, shownKey+",rowid"
+	}
 	rows, err := db.QueryContext(ctx,
-		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND replaced_by='' AND NOT (sender_type='user' AND sender_id='handoff')),
+		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY `+position+`) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND replaced_by='' AND NOT (sender_type='user' AND sender_id='handoff')),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
- SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,unfinished,
+ SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,`+at+`,unfinished,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)
   FROM messages WHERE rowid IN (SELECT rid FROM w)
-  ORDER BY rtrim(created_at,'Z'),rowid`, threadID, target, limit)
+  ORDER BY rtrim(`+at+`,'Z'),rowid`, threadID, target, limit)
 	if err != nil {
 		return nil, false, false, err
 	}

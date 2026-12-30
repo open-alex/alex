@@ -1361,7 +1361,8 @@ func TestMovingASentenceLeavesEarlierWorkAlone(t *testing.T) {
 	a := chat(t, h, "整理值班手册", nil)
 	mac.dispatched(1)
 	d.says(decide.Say, "整理值班手册", 0.9)
-	sayOnWeb(viaLocal)(t, h, "", "把日期补全")
+	// It waits for its turn, unless he has the running one hear it at once.
+	mustSteer(t, h, sayOnWeb(viaLocal)(t, h, "", "把日期补全"))
 	if code, _, body := move(t, h, routeOf(t, h, a.ThreadID, "把日期补全"), ""); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}

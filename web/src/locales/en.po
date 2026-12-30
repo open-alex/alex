@@ -1602,10 +1602,6 @@ msgstr "To upgrade it from here next time, first run alex node install --allow-u
 msgid "下移"
 msgstr "Move down"
 
-#: src/pages/ChatPage.tsx
-msgid "下轮送达"
-msgstr "Send next turn"
-
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -1772,10 +1768,6 @@ msgstr "Not what you meant? Cancel this wait in Progress"
 #: src/components/Meet.tsx
 msgid "不等了，先写草稿"
 msgstr "Write the draft now"
-
-#: src/components/home/SaidRow.tsx
-msgid "不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停"
-msgstr "Don’t wait for this turn: stop the current step, do this first, then go on with the rest. An executor that can listen while it works is not stopped"
 
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
@@ -3191,10 +3183,6 @@ msgstr "Scan a device on the Repositories page first"
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "Stop here"
-
-#: src/components/chat/Composer.tsx
-msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
-msgstr "Do this first: the front desk puts aside what it is at and goes on with it afterwards. Work already handed out goes on"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
@@ -5394,6 +5382,10 @@ msgstr "Answer in the group"
 msgid "回到这句话"
 msgstr "Back to this message"
 
+#: src/components/chat/RunPart.tsx
+msgid "回复「{short}」"
+msgstr "Replying to “{short}”"
+
 #: src/components/home/Steps.tsx
 msgid "回报"
 msgstr "Report"
@@ -6239,6 +6231,14 @@ msgstr "No devices paired yet"
 msgid "尚未配对设备，请先在「设备」页面配对设备。"
 msgstr "No device is paired yet. Pair one on the Devices page first."
 
+#: src/components/home/SaidRow.tsx
+msgid "尝试把这句送入当前轮，不支持时继续排队"
+msgstr "Send this to the current turn if supported. Otherwise, keep it in the queue."
+
+#: src/components/chat/Composer.tsx
+msgid "尝试插话，不支持时继续排队，不会停下当前轮"
+msgstr "Try to cut in. If unsupported, this stays queued and the current turn continues."
+
 #: src/components/models/modelUtils.ts
 msgid "就绪"
 msgstr "Ready"
@@ -6529,6 +6529,10 @@ msgstr "Update cancelled. The device keeps its version"
 #: src/pages/ChannelsPage.tsx
 msgid "已取消或拒绝创建"
 msgstr "Creation was canceled or denied"
+
+#: src/components/home/SaidRow.tsx
+msgid "已另开"
+msgstr "Opened in a new chat"
 
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
@@ -8666,12 +8670,8 @@ msgid "接着说，不用等这些做完…"
 msgstr "Go on, no need to wait for these…"
 
 #: src/pages/ChatPage.tsx
-msgid "接着说，它马上就能听到…"
-msgstr "Go on, it hears you right away…"
-
-#: src/pages/ChatPage.tsx
-msgid "接着说，等它做完这一轮就交给它…"
-msgstr "Go on, it gets this once the turn is done…"
+msgid "接着说，默认排队，可手动插话…"
+msgstr "Messages queue by default. You can cut in…"
 
 #: src/pages/ChatPage.tsx
 msgid "接着说…"
@@ -8759,7 +8759,8 @@ msgid "提醒你什么"
 msgstr "What to remind you of"
 
 #: src/components/chat/Composer.tsx
-msgid "插队"
+#: src/components/home/SaidRow.tsx
+msgid "插话"
 msgstr "Cut in"
 
 #: src/components/shell/Frame.tsx
@@ -8868,6 +8869,7 @@ msgstr "Search the knowledge base"
 msgid "搜索飞书消息"
 msgstr "Search Feishu messages"
 
+#: src/components/home/SaidRow.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
 #: src/components/topics/TopicMenu.tsx
@@ -12036,10 +12038,6 @@ msgstr "Now: {said}"
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "You can message it in private now. It remembers what it knows about you, can do things for you, and stops when you tell it to."
 
-#: src/components/home/SaidRow.tsx
-msgid "现在就说"
-msgstr "Say it now"
-
 #: src/pages/AutomationsPage.tsx
 msgid "现在提醒一次"
 msgstr "Remind me now"
@@ -12752,10 +12750,6 @@ msgstr "Check now"
 #: src/components/telemetry/Patrol.tsx
 msgid "立即巡检"
 msgstr "Check now"
-
-#: src/pages/ChatPage.tsx
-msgid "立即送达"
-msgstr "Send now"
 
 #: src/pages/ChannelsPage.tsx
 msgid "立即重连"
@@ -16194,6 +16188,10 @@ msgstr "Default workspace"
 #: src/pages/ChannelsPage.tsx
 msgid "默认执行档位"
 msgstr "Default run tier"
+
+#: src/pages/ChatPage.tsx
+msgid "默认排队"
+msgstr "Queue by default"
 
 #. placeholder {0}: defaultTier.name
 #. placeholder {1}: harnessDisplayName(defaultTier.candidates[0]?.harness)

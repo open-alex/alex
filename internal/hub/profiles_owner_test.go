@@ -53,7 +53,9 @@ func TestATalkWithASecondBotGoesOnWhereverHeIs(t *testing.T) {
 	p.onPage(first.ThreadID, "周末算吗")
 	next := nextDispatch(t, cmds)
 	stillKnows(t, next, first, "支付答疑的口气")
-	if res := p.onPage(first.ThreadID, "国庆呢"); !res.Steered || res.SessionID != first.SessionID {
+	res := p.onPage(first.ThreadID, "国庆呢")
+	mustSteer(t, p.h, res)
+	if res.ThreadID != first.ThreadID {
 		t.Fatalf("what he adds meanwhile does not reach the same talk: %+v", res)
 	}
 	finishReply(t, p.h, next)

@@ -1417,7 +1417,10 @@ export interface FrontDesk {
 export interface WaitingWords {
   id: string;
   text: string;
-  status: "held" | "sending" | "unsent";
+  status: "held" | "sending" | "unsent" | "apart";
+  moved_to?: string;
+  message_id?: string;
+  decision?: string;
   note: string;
   attachments?: MessageAttachment[];
   at: string;
@@ -1454,14 +1457,16 @@ export interface SendChatResult {
 }
 
 /** 一行的全文和过程，点开才取。 */
+export type DraftCuts = Record<string, { part: string; letters: number }>;
 export interface TimelineWhole {
+  cuts?: DraftCuts;
   id: string;
   text: string;
   truncated?: boolean;
   incomplete?: boolean;
   session_id?: string;
   /** 他在途中补了话，之前写出来的那几段。 */
-  before?: { id: string; text: string; incomplete?: boolean }[];
+  before?: { id: string; at?: string; text: string; incomplete?: boolean }[];
   /** 整一轮的，message_id 写着是哪一段的。 */
   tool_runs?: ToolRunSummary[] | null;
   /** 这一轮最后是谁、用哪个模型、在哪台设备上做的，没记下的不给。他点名要某个模型时没有档位。 */
@@ -1505,7 +1510,10 @@ export interface TimelineRow {
   from?: { entry: "web" | "domain" | "feishu"; bot?: string };
   /** 在网页上说的才有：发的时候带的编号。 */
   external_msg_id?: string;
-  state?: "unsent" | "queued" | "running" | "owner" | "done" | "failed" | "stopped";
+  state?: "unsent" | "queued" | "running" | "owner" | "done" | "failed" | "stopped" | "apart";
+  moved_to?: string;
+  decision?: string;
+  sending?: boolean;
   /** state 的补充：排第几、为什么没发出、转到哪儿去了。 */
   note?: string;
   /** 还没进对话时的编号，重发、删掉用它。 */
@@ -1882,7 +1890,7 @@ export const api = {
       /** By message ID. */
       stops?: Record<string, Stopping>;
       followups?: WaitingWords[];
-      /** What is said now reaches it at once. Otherwise it waits for the end of the turn. */
+      /** While waiting for approval the owner can still change their mind. */
       hears_now?: boolean;
       /** Messages left out before and after the ones above. */
       older_messages?: boolean;
@@ -1903,6 +1911,10 @@ export const api = {
       live_draft?: string;
       live_draft_id?: string;
       live_draft_revision?: number;
+      live_draft_at?: string;
+      current_input?: string;
+      cuts?: DraftCuts;
+      reply_inputs?: Record<string, string>;
       /** The handover below, as an answer about the progress puts it. */
       coverage?: string;
       handover?: Handover;

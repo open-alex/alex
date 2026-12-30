@@ -46,7 +46,7 @@ export function TakeOver({ thread, open, onClose }: { thread: { id: string }; op
   const sess = detail.data?.session, command = sess?.CLIResumeCmd ?? "", access = detail.data?.terminal?.access;
   const node = nodes.data?.find((n) => n.ID === sess?.NodeID)?.Name ?? sess?.NodeID ?? "";
   const busy = detail.data?.handover?.state === "going" || ["starting", "queued", "running", "waiting_approval"].includes(detail.data?.thread.Status ?? "");
-  const tells = command.includes(" node resume "), waiting = detail.data?.followups?.length ?? 0;
+  const tells = command.includes(" node resume "), waiting = detail.data?.followups?.filter((w) => w.status !== "apart").length ?? 0;
   const act = useMutation({ mutationFn: (what: () => Promise<unknown> | void) => Promise.resolve(what()), onSuccess: () => close() });
   const close = () => {
     onClose();

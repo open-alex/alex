@@ -279,6 +279,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       });
       const lost = () => page.evaluate(() => [...new Set(window.lost)]);
       await say(page, "改成四章");
+      await button(page.locator("[data-waiting]"), "插话").click();
       await expect(mine(page)).toContainText("改成四章");
       await expect(page.locator("[data-mine]")).toHaveCount(2);
       job.pauses("先看看现在有什么。第一章理好了。");
@@ -295,7 +296,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(answers(page)).toContainText("四章都写好了。");
       await expect(answers(page)).not.toContainText("第一章理好了。");
       await button(answers(page), "看全文").click();
-      await expect(answers(page)).toContainText(/先看看现在有什么。[^]*第一章理好了。[^]*按新的要求接着写。四章都写好了。/);
+      await expect(pane(page)).toContainText(/先看看现在有什么。[^]*第一章理好了。[^]*改成四章[^]*按新的要求接着写。四章都写好了。/);
+      await expect(answers(page)).not.toContainText("第一章理好了。");
+      await expect(pane(page).getByText("第一章理好了。", { exact: true })).toHaveCount(1);
       await capture(page, "whole");
       device.leave();
     });
@@ -467,7 +470,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await say(page, "整理值班手册");
       (await device.turn()).ends(lines(60).join("\n\n"));
       await expect(answers(page)).toContainText("第 60 条已经理好。");
-      talked(hubHome, 60);
+      talked(hubHome, 60, { after: true }); // 长回答在最上面，离最下面远
       await page.reload();
       const long = page.locator("[data-answer]").filter({ hasText: "第 1 条已经理好。" });
       await expect(mine(page)).toContainText("问第 60 件事");
@@ -613,6 +616,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         step();
       });
       await say(page, "改成四章");
+      await button(page.locator("[data-waiting]"), "插话").click();
       await page.waitForTimeout(3500);
       expect(await page.evaluate(() => window.lost)).toEqual([]);
       device.leave();

@@ -149,16 +149,14 @@ func TestFeishuRetryAfterAStopSendsTheWork(t *testing.T) {
 // over. What was taken back since is not done again.
 func TestFeishuRetrySendsAllThatTheTurnWasAbout(t *testing.T) {
 	for _, recalled := range []string{"", "om_b", "om_c"} {
-		d := newRefusedDesk(t, true, false).begins()
-		if w := webCall(t, d.h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "cc"}, {"harness": "agy"}}, "is_default": true}, nil); w.Code != 200 {
-			t.Fatal(w.Body)
-		}
+		d := newRefusedDesk(t, true, false, "fake", "agy").begins()
 		first := d.mac.taken(1)
 		d.says("om_b", "把标题改短")
-		d.says("om_c", "再加一章")
+		held := d.says("om_c", "再加一章")
 		d.mac.answers(first, "手册分三章")
 		both := d.mac.taken(2)
 		d.mac.works(both, "cli-1")
+		mustSteer(t, d.h, held)
 		d.mac.fails(both, domain.ErrRateLimit, "429")
 		other := d.mac.taken(3)
 		if other.Harness == both.Harness {
