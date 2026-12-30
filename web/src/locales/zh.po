@@ -952,6 +952,12 @@ msgstr "「{0}」{text}"
 msgid "「{0}」不再列在这里"
 msgstr "「{0}」不再列在这里"
 
+#. placeholder {0}: saved.name
+#. placeholder {1}: saved.home
+#: src/pages/ProjectSpares.tsx
+msgid "「{0}」在 {1} 上。选中的设备会留一份代码。"
+msgstr "「{0}」在 {1} 上。选中的设备会留一份代码。"
+
 #. placeholder {0}: regResult?.display_name || t`Alex 助理`
 #: src/pages/ChannelsPage.tsx
 msgid "「{0}」已创建并接入"
@@ -1624,6 +1630,10 @@ msgstr "不回"
 msgid "不回了"
 msgstr "不回了"
 
+#: src/pages/ProjectSpares.tsx
+msgid "不在线"
+msgstr "不在线"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
@@ -2062,6 +2072,10 @@ msgstr "从你说过的话里归纳的"
 msgid "从原话添加"
 msgstr "从原话添加"
 
+#: src/pages/ProjectSpares.tsx
+msgid "从哪个分支开始"
+msgstr "从哪个分支开始"
+
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "从对话中关联"
@@ -2097,6 +2111,10 @@ msgstr "仓库分组"
 msgid "仓库别名 {0}"
 msgstr "仓库别名 {0}"
 
+#: src/pages/ProjectSpares.tsx
+msgid "仓库的默认分支"
+msgstr "仓库的默认分支"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
 msgstr "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
@@ -2105,9 +2123,17 @@ msgstr "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可�
 msgid "代码和命令输出"
 msgstr "代码和命令输出"
 
+#: src/pages/ProjectSpares.tsx
+msgid "代码备好了"
+msgstr "代码备好了"
+
 #: src/pages/SkinEditor.tsx
 msgid "代码字体"
 msgstr "代码字体"
+
+#: src/pages/ProjectSpares.tsx
+msgid "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
+msgstr "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -2582,6 +2608,7 @@ msgstr "便宜快速"
 #: src/components/TriggerDrawer.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/ProjectSpares.tsx
 msgid "保存"
 msgstr "保存"
 
@@ -5017,6 +5044,10 @@ msgstr "和选的不完全一样"
 #: src/components/TriggerDrawer.tsx
 msgid "哪一天"
 msgstr "哪一天"
+
+#: src/pages/ProjectSpares.tsx
+msgid "哪些设备能接"
+msgstr "哪些设备能接"
 
 #: src/lib/schedule.ts
 msgid "四"
@@ -10035,6 +10066,10 @@ msgstr "正在写草稿，写好放在这里。"
 msgid "正在写草稿。"
 msgstr "正在写草稿。"
 
+#: src/pages/ProjectSpares.tsx
+msgid "正在准备代码…"
+msgstr "正在准备代码…"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/MissionsPage.tsx
 msgid "正在加载…"
@@ -12637,6 +12672,11 @@ msgstr "能力标签"
 msgid "能力管理"
 msgstr "能力管理"
 
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "能接活，但代码没更新成：{0}"
+msgstr "能接活，但代码没更新成：{0}"
+
 #: src/pages/ProfileEditor.tsx
 msgid "能用什么"
 msgstr "能用什么"
@@ -13739,6 +13779,11 @@ msgstr "返回设备列表"
 #: src/pages/NodeDetailPage.tsx
 msgid "还不知道做到哪了"
 msgstr "还不知道做到哪了"
+
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "还不能接：{0}"
+msgstr "还不能接：{0}"
 
 #: src/components/chat/useAtWork.ts
 msgid "还在想，{silence} 没有新内容"

@@ -94,6 +94,7 @@
   "profiles.spec.js": 14,
   "progress.spec.js": 41,
   "project-check.spec.js": 5,
+  "project-spares.spec.js": 5,
   "project-repositories.spec.js": 2,
   "projects.spec.js": 5,
   "queue-status.spec.js": 2,

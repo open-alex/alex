@@ -159,7 +159,7 @@ func checkTrigger(ctx context.Context, h *Hub, tr domain.Trigger) error {
 	if to := nodeNamed(ctx, h, tr.TargetNode); to != "" {
 		may = anyOf([]domain.NodeID{to})
 	}
-	if _, err := inProject(ctx, h, may, tr.ProjectID); !errors.Is(err, ErrNoCapable) { // a device can be away now and back in time
+	if _, err := inProject(ctx, h, may, tr.ProjectID, false); !errors.Is(err, ErrNoCapable) { // a device can be away now and back in time
 		return err
 	}
 	return nil

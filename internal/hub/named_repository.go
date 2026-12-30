@@ -131,11 +131,13 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 		names = uniqueAppend(names, r.Called)
 		called[r.Called] = append(called[r.Called], r)
 	}
+	own, inOwn := spareWorkAt(ctx, h, node, cwd)
 	var here, closed, there, asleep []string
 	for _, name := range names {
 		var mine []repoLocation
 		standing, other := false, called[name]
 		for _, r := range called[name] {
+			standing = standing || inOwn && r.ID == own.Repository
 			for _, c := range r.Locations {
 				if c.Node != node {
 					continue
@@ -171,7 +173,7 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 		}
 	}
 	if len(here)+len(closed)+len(there)+len(asleep) == 0 {
-		return ""
+		return own.note(ctx, h)
 	}
 	text := "[仓库目录] 话里有和本人仓库清单里一样的名字，说的不是它就不用管。"
 	if len(here) > 0 {
@@ -186,7 +188,7 @@ func namedRepositories(ctx context.Context, h *Hub, node domain.NodeID, cwd, wor
 	if len(asleep) > 0 {
 		text += strings.Join(asleep, "；") + "。说的是它就告诉本人要等哪台设备连上，不要让他去授权。"
 	}
-	return text
+	return strings.TrimSpace(own.note(ctx, h) + "\n" + text)
 }
 
 // namesIt finds a name as a word of its own: "alex" is in "看看 alex 仓库" and in

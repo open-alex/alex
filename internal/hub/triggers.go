@@ -206,6 +206,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 		fmt.Fprintf(os.Stderr, "alex triggers: could not move saved schedules to local time: %v\n", err)
 	}
 	go h.watchRepositories(ctx)
+	go watchSpares(ctx, h)
 	go (&ownerNotices{hub: h}).run(ctx)
 	go settleAway(ctx, h)
 	go watchHandover(ctx, h)

@@ -61,6 +61,7 @@ type Daemon struct {
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
+	spares         spares
 	indexing       sync.Mutex // one look through the records of the coding tools at a time
 	rootsMu        sync.Mutex // held while project-roots.json is changed
 	jobs           nodeJobs
@@ -488,6 +489,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 					LastNodeEventSeq: seq,
 					ActiveSessions:   len(activeIDs),
 					ActiveSessionIDs: activeIDs,
+					Load:             loadAverage() * 1000 / float64(max(1000, resources().CPUMillis)),
 				})
 				// The Hub answers whatever has an ID, and so shows that it is still there.
 				_ = d.writeWire(hbCtx, c, protocol.WireMessage{
@@ -708,6 +710,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, d.hisLogins(ctx))
 	case protocol.MethodDeviceSessions:
 		go answer(ctx, d, c, msg, d.deviceSessions(ctx))
+	case protocol.MethodSpareRepo:
+		go d.serveSpareRepo(ctx, c, msg)
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:
