@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { useLocation, useParams } from "wouter";
+import { Link, useLocation, useParams } from "wouter";
 import { api, type ImportedLine, type RegisteredSession } from "@/api/client";
 import { Breadcrumb } from "@/components/affect/breadcrumb-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -67,6 +67,7 @@ function Transcript({ s, device }: { s: RegisteredSession; device: string }) {
   const place = usePlace(older, useRef({ follow: true, places: [] }).current);
   const lines = useMemo(() => [...(data?.pages ?? [])].reverse().flatMap((page) => page.lines), [data]);
   const problem = data?.pages[0]?.problem || s.note;
+  const empty = !!data && !words.error && !lines.length && !data.pages[0]?.problem;
   return (
     <Look shut>
       <div className="hm-cols">
@@ -81,9 +82,18 @@ function Transcript({ s, device }: { s: RegisteredSession; device: string }) {
             {lines.map((line, i) => <Spoken key={line.n} line={line} before={lines[i - 1]} source={s.source} />)}
             {words.isLoading && <p className="hm-note"><Spin /> {s.imported ? t`加载对话…` : t`正在从设备上导入…`}</p>}
             {words.error && <Unread of={words} />}
-            {problem && <p role="status" className="hm-note hm-warn">{problem}</p>}
+            {empty ? (
+              <div className="companion-vrow" data-line="empty">
+                <div role="status" className="flex flex-col gap-2 text-sm text-[var(--ink-2)]">
+                  <p className="font-medium text-[var(--ink)]">{t`这里只剩登记信息，没有对话正文。`}</p>
+                  {problem && <p>{problem}</p>}
+                  <p>{t`请在 ${device} 上打开 ${named(s.source)}，用上面的会话 ID 查找原记录。确认会话存在且未归档后，回到设备页重新扫描。`}</p>
+                  <Link className="w-fit underline" href={"/nodes/" + encodeURIComponent(s.node_id)}>{t`回到设备页`}</Link>
+                </div>
+              </div>
+            ) : problem && <p role="status" className="hm-note hm-warn">{problem}</p>}
           </Stream>
-          <p role="note" data-read-only className="hm-note hm-readonly">{t`从 ${device} 上的 ${named(s.source)} 导入，只能看，不能在这里接着聊。不含中间的步骤和图片。`}</p>
+          {!empty && <p role="note" data-read-only className="hm-note hm-readonly">{t`从 ${device} 上的 ${named(s.source)} 导入，只能看，不能在这里接着聊。不含中间的步骤和图片。`}</p>}
         </section>
       </div>
     </Look>

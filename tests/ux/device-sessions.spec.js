@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { showAll } from "./sidebar.js";
 import { capture, expect, test } from "./fixture.js";
 
@@ -233,5 +234,33 @@ for (const width of [390, 1440]) {
     await talk.getByRole("region", { name: "对话记录" }).evaluate((el) => (el.scrollTop = 0));
     await expect(page.getByRole("region", { name: "第 1 问" })).toBeInViewport();
     await capture(page, "transcript-top-" + width);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(width + "px 登记后原记录找不到，说明只剩登记信息并能回设备重新扫描", async ({ page, request, hubHome }) => {
+    const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes;
+    // 旧设备已经把失败原因报给 Hub，没有正文。
+    const db = openFixtureDatabase(join(hubHome, "alex.db"));
+    try {
+      db.prepare("INSERT INTO device_sessions(node_id,source,session_id,title,words_of,words_note) VALUES (?,'codex','gone','排查超时','','设备上找不到这段记录了')").run(node.ID);
+      db.prepare("INSERT INTO device_session_scans(node_id,source,at) VALUES (?,'codex',?)").run(node.ID, at);
+    } finally { db.close(); }
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/nodes/" + node.ID);
+    const card = page.getByRole("region", { name: "其他工具里的会话" });
+    await card.getByRole("link", { name: "排查超时" }).click();
+    const talk = page.locator('[data-outside-talk="gone"]');
+    await expect(talk).toContainText("设备上找不到这段记录了");
+    await expect(talk).toContainText("只剩登记信息");
+    await expect(talk).toContainText("重新扫描");
+    await capture(page, "missing-" + width);
+    await talk.getByRole("link", { name: "回到设备页" }).click();
+    await codex(hubHome, "gone", "排查超时");
+    await card.getByRole("button", { name: "重新扫描" }).click();
+    await expect(card.getByRole("button", { name: "重新扫描" })).toBeEnabled();
+    await card.getByRole("link", { name: "排查超时" }).click();
+    await expect(talk).toContainText("回答：排查超时");
+    await expect(talk).not.toContainText("只剩登记信息");
   });
 }
