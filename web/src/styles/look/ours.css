@@ -268,6 +268,10 @@
   .look .hm-ways-end > .hm-early { min-width: 0; line-height: 1.3; }
   @media (pointer: coarse), (max-width: 767px) { .look .hm-ways-end { height: 40px; } }
   .look .hm-ways > .btn.hm-way { display: grid; align-self: stretch; justify-content: start; justify-items: start; gap: 1px; height: auto; min-height: 40px; padding: 6px 12px; border-radius: var(--radius-nav, 10px); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  /* The card has the only frame, so a way to go on stands on a tone, as in the side column. */
+  .look .hm-ask .hm-ways > .btn.hm-way { border: 0; border-radius: var(--aui-radius-sm); box-shadow: none; background: var(--aui-subtle); }
+  .look .hm-ask :is(.hm-way, .hm-ways-end > .btn):focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 2px; }
+  @media (hover: hover) { .look .hm-ask .hm-ways > .btn.hm-way:hover:not([aria-disabled=true]) { background: color-mix(in srgb, var(--aui-ink) 14%, transparent); } }
   .look .hm-way > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .look .hm-way b { font-weight: 500; }
   .look .hm-way small { font-size: var(--text-caption); font-weight: 400; line-height: 1.45; color: var(--secondary); }
