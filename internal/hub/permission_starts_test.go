@@ -260,7 +260,7 @@ func startsOfTurns() []startOfTurn {
 				tell(w.T, w.h, id, words, more)
 				return w.next()
 			}},
-		{"what waits there, heard now", there, []string{"sayNow"}, waitsForTurn,
+		{"what waits there, heard now", there, []string{"cutIn"}, waitsForTurn,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				stops := w.mac.count(protocol.MethodInterruptTurn)
 				back := w.waits(id, words, picked)
