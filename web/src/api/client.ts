@@ -672,12 +672,14 @@ export interface NodeUpgradeRun {
   state: "running" | "done" | "failed" | "timeout" | "cancelled";
   /** 校验和安装是设备收到最后一帧后一口气做完的，中间插不进别的，所以算一步。 */
   step: "download" | "install" | "restart" | "reconnect";
-  reason?: "busy" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
+  reason?: "busy" | "jobs" | "changed" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
   /** 设备拒绝时自己给的原因。 */
   detail?: string;
   version: string;
   sent: number;
   size: number;
+  /** 本人确认过会打断在跑的任务。开始换程序时才打断。 */
+  interrupts?: boolean;
   elapsed_ms: number;
 }
 

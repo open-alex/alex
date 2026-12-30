@@ -505,6 +505,50 @@ const newerWords = `EXISTS (SELECT 1 FROM messages m WHERE m.thread_id=? AND m.r
   AND NOT EXISTS (SELECT 1 FROM instructions f WHERE f.source='followup' AND f.status='sent' AND json_extract(f.item,'$.message')=m.id
    AND json_extract(f.item,'$.turn') IN (SELECT id FROM instructions WHERE session_id=?)))`
 
+// goesOn holds for a turn that may go on in its session after its device was restarted.
+const goesOn = `id=? AND session_id=? AND delivery='sent' AND reversible=1 AND status='in_flight'
+ AND COALESCE(json_extract(item,'$.reply_message_id'),'')='' AND json_extract(item,'$.stop_requested_at') IS NULL
+ AND (json_extract(item,'$.free') OR NOT EXISTS (SELECT 1 FROM approvals WHERE session_id=?)
+  AND NOT EXISTS (SELECT 1 FROM tool_runs WHERE session_id=? AND message_id='' AND NOT ` + onlyLooks + `))
+ AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status IN ('running','waiting_approval') AND cli_session_ref<>'')
+ AND EXISTS (SELECT 1 FROM messages WHERE id=? AND thread_id=? AND recalled=0)
+ AND NOT ` + newerWords
+
+func goesOnArgs(it MissionMailboxItem) []any {
+	return []any{it.ID, it.SessionID, it.SessionID, it.SessionID, it.SessionID, it.InputID, it.ThreadID, it.ThreadID, it.InputID, it.SessionID}
+}
+
+type rowReader interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// goalStands is part of the same question: the goal of a turn is still the one it was begun for.
+func goalStands(ctx context.Context, db rowReader, it MissionMailboxItem) error {
+	if it.MissionID == "" {
+		return nil
+	}
+	var status string
+	var rev int
+	if err := db.QueryRowContext(ctx, "SELECT status,current_revision_no FROM missions WHERE id=?", it.MissionID).Scan(&status, &rev); err != nil {
+		return err
+	}
+	if status != string(domain.MissionActive) || it.Advance != nil && (it.Advance.State == "paused" || it.Advance.Revision != rev) {
+		return fmt.Errorf("mission has changed")
+	}
+	return nil
+}
+
+// WouldContinue tells whether ContinueDelivery would take a turn as things are now. spoken
+// says that newer words are in the way.
+func (s *Store) WouldContinue(ctx context.Context, d Delivery) (would, spoken bool, err error) {
+	it := d.Item
+	if err = s.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE `+goesOn+`),`+newerWords,
+		append(goesOnArgs(it), it.ThreadID, it.InputID, it.SessionID)...).Scan(&would, &spoken); err != nil {
+		return false, false, err
+	}
+	return would && goalStands(ctx, s.reader, it) == nil, spoken, nil
+}
+
 // ContinueDelivery consumes one checkpoint atomically. It hands the turn on to a new ID,
 // and only while neither a reply, a stop nor a newer input has appeared. Where the
 // device keeps a turn to its files, human approval and a step that may have changed
@@ -519,29 +563,15 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string,
 	now := time.Now().UTC()
 	result, err := tx.ExecContext(ctx, `UPDATE instructions SET delivery='interrupted',updated_at=?,
  item=json_set(item,'$.status','interrupted','$.processed_at',?)
- WHERE id=? AND session_id=? AND delivery='sent' AND reversible=1 AND status='in_flight'
- AND COALESCE(json_extract(item,'$.reply_message_id'),'')='' AND json_extract(item,'$.stop_requested_at') IS NULL
- AND (json_extract(item,'$.free') OR NOT EXISTS (SELECT 1 FROM approvals WHERE session_id=?)
-  AND NOT EXISTS (SELECT 1 FROM tool_runs WHERE session_id=? AND message_id='' AND NOT `+onlyLooks+`))
- AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status IN ('running','waiting_approval') AND cli_session_ref<>'')
- AND EXISTS (SELECT 1 FROM messages WHERE id=? AND thread_id=? AND recalled=0)
- AND NOT `+newerWords, nowRFC3339(), now.Format(time.RFC3339Nano), old.ID, old.SessionID, old.SessionID, old.SessionID, old.SessionID,
-		old.InputID, old.ThreadID, old.ThreadID, old.InputID, old.SessionID)
+ WHERE `+goesOn, append([]any{nowRFC3339(), now.Format(time.RFC3339Nano)}, goesOnArgs(old)...)...)
 	if err != nil {
 		return err
 	}
 	if n, _ := result.RowsAffected(); n != 1 {
 		return fmt.Errorf("continuation is not safe")
 	}
-	if old.MissionID != "" {
-		var status string
-		var rev int
-		if err = tx.QueryRowContext(ctx, "SELECT status,current_revision_no FROM missions WHERE id=?", old.MissionID).Scan(&status, &rev); err != nil {
-			return err
-		}
-		if status != string(domain.MissionActive) || old.Advance != nil && (old.Advance.State == "paused" || old.Advance.Revision != rev) {
-			return fmt.Errorf("mission has changed")
-		}
+	if err = goalStands(ctx, tx, old); err != nil {
+		return err
 	}
 	next := old
 	next.ID = nextID

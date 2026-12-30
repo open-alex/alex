@@ -126,6 +126,10 @@ func (r *upgradeRun) finish(err error, connected bool, now time.Time) {
 	switch {
 	case errors.Is(err, errUpdateBusy):
 		r.view.Reason = "busy"
+	case errors.Is(err, errUpdateJobs):
+		r.view.Reason = "jobs"
+	case errors.Is(err, errUpdateChanged):
+		r.view.Reason = "changed"
 	case errors.As(err, &refused):
 		r.view.Reason = "refused"
 		r.view.Detail = strings.TrimPrefix(strings.TrimPrefix(refused.Message, protocol.UpdateRejected), ": ")
@@ -137,13 +141,13 @@ func (r *upgradeRun) finish(err error, connected bool, now time.Time) {
 }
 
 // startUpgrade returns at once. What becomes of it is on the device from then on.
-func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, program io.ReadCloser) bool {
+func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, program io.ReadCloser, agreed map[string]bool) bool {
 	h.upgradeOf(id) // the one before may have ended with nobody looking
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	run := &upgradeRun{
 		old: c, target: meta, cancel: cancel, started: h.now(), done: make(chan struct{}),
 		tell: func() { h.bus.Publish("node.updated", map[string]any{"node_id": id}) },
-		view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload, Version: meta.Version, Size: meta.SizeBytes},
+		view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload, Version: meta.Version, Size: meta.SizeBytes, Interrupts: agreed != nil},
 	}
 	if !h.upgrades.begin(id, run) {
 		cancel()
@@ -153,7 +157,7 @@ func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, m
 	go func() {
 		defer cancel()
 		defer func() { _ = program.Close() }()
-		err := h.pushProgram(ctx, id, c, meta, from, program, run)
+		err := h.pushProgram(ctx, id, c, meta, from, program, run, agreed)
 		run.finish(err, h.nodes.conn(id) == c, h.now())
 		close(run.done)
 		run.tell()

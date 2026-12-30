@@ -44,6 +44,7 @@ type nodeConn struct {
 	commit          string
 	updatePlatform  string
 	programPlatform string
+	interrupts      bool // it can be upgraded while turns run, see protocol.DeviceUpdate.Interrupt
 	inHub           bool
 	transferring    bool
 	nodeID          domain.NodeID
@@ -272,7 +273,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.oneTool = p.OneTool
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
-	nc.inHub, nc.programPlatform = p.InHub, p.ProgramPlatform
+	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
 	delete(nh.refused, nodeID)

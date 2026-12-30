@@ -308,7 +308,8 @@ type NodeUpgrade struct {
 	Version       string `json:"version"`          // the one it is to get
 	Sent          int64  `json:"sent"`
 	Size          int64  `json:"size"`
-	ElapsedMillis int64  `json:"elapsed_ms"` // by the Hub's clock, up to the end if it has ended
+	Interrupts    bool   `json:"interrupts,omitempty"` // he agreed to have the turns there cut off by it
+	ElapsedMillis int64  `json:"elapsed_ms"`           // by the Hub's clock, up to the end if it has ended
 }
 
 type ModelOption struct {

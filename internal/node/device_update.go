@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/open-alex/alex/internal/domain"
@@ -28,6 +29,7 @@ import (
 type nodeJobs struct {
 	sync.WaitGroup
 	active atomic.Int64
+	begins atomic.Int64 // those of them that hand a turn to its executor
 }
 
 func (j *nodeJobs) Go(work func()) {
@@ -38,8 +40,36 @@ func (j *nodeJobs) Go(work func()) {
 	})
 }
 
+// begin is Go for a turn on its way to its executor. It can be cut off like the turn.
+func (j *nodeJobs) begin(work func()) {
+	j.begins.Add(1)
+	j.active.Add(1)
+	j.WaitGroup.Go(func() {
+		defer j.begins.Add(-1) // after active, so that others never counts it
+		defer j.active.Add(-1)
+		work()
+	})
+}
+
+// others counts what nobody goes on with after a restart.
+func (j *nodeJobs) others() int64 {
+	begins := j.begins.Load()
+	return j.active.Load() - begins
+}
+
+// settle gives short work, like a look at the changes of a turn, the time to end. It is
+// called by the reader, so nothing new comes in meanwhile.
+func (j *nodeJobs) settle(ctx context.Context) {
+	for until := time.Now().Add(jobsSettle); j.others() > 0 && time.Now().Before(until) && ctx.Err() == nil; {
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+const jobsSettle = 3 * time.Second
+
 var ErrProgramUpdated = errors.New("restart after updating this device")
 var errBusyUpdating = errors.New("node is not idle")
+var errJobsRunning = errors.New("node does something that cannot be cut off")
 
 func (d *Daemon) updatePlatform(build version.Info) string {
 	if !d.cfg.AllowUpdate || d.cfg.InHub || !version.Release(build.Version, build.Commit) {
@@ -75,6 +105,9 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 		d.update.discard()
 		return d.report(ctx, c, msg.ID, errors.New("invalid update frame"))
 	}
+	if q.Interrupt && !q.Cancel {
+		d.jobs.settle(ctx)
+	}
 	// This is serialized with incoming dispatches. Recheck before every
 	// block including the final empty block, which replaces the program.
 	d.mu.Lock()
@@ -83,7 +116,9 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 		err = errors.New("updates disabled")
 	case q.Cancel:
 		d.update.discard()
-	case d.closed || len(d.access) > 0 || len(d.activeCommands) > 0 || d.jobs.active.Load() > 0:
+	case q.Interrupt && d.jobs.others() > 0:
+		err = errJobsRunning
+	case d.closed || !q.Interrupt && (len(d.access) > 0 || len(d.activeCommands) > 0 || d.jobs.active.Load() > 0):
 		err = errBusyUpdating
 	default:
 		err = d.update.receive(exe, q, version.Current())
@@ -95,6 +130,9 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 	d.mu.Unlock()
 	if err != nil {
 		d.update.discard()
+		if errors.Is(err, errJobsRunning) {
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeInUse, err)})
+		}
 		if errors.Is(err, errBusyUpdating) {
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeBusy, err)})
 		}

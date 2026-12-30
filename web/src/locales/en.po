@@ -1527,6 +1527,10 @@ msgstr "Download verification failed. Try again."
 msgid "下载进度"
 msgstr "Download progress"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "不会自动接着做（{stays}）"
+msgstr "Will not go on by themselves ({stays})"
+
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
 msgstr "Never runs by itself"
@@ -2798,6 +2802,10 @@ msgstr "Stop"
 msgid "停下：{0}"
 msgstr "Stop: {0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
+msgstr "Stopping the node cuts off running tasks as well. Better do this while it is idle."
+
 #: src/components/chat/HandoverCard.tsx
 msgid "停下这一件，其余照旧"
 msgstr "Stop this one, the rest goes on"
@@ -2870,6 +2878,10 @@ msgstr "Turn off configuration"
 #: src/pages/SkillCard.tsx
 msgid "允许随说明发送只读文本"
 msgstr "Include read-only text with the instructions"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "先不升级"
+msgstr "Not now"
 
 #: src/pages/ProjectForm.tsx
 msgid "先不定"
@@ -4284,6 +4296,10 @@ msgstr "{0} more moved into other projects"
 msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "Devices not shown in the diagram: {extraCount}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "另有 {queued} 件在排队，升级完照常开始。"
+msgstr "Also in the queue: {queued}. They start as usual after the upgrade."
+
 #. placeholder {0}: formatTurnDuration(waited)
 #: src/components/chat/Process.tsx
 #: src/components/home/Steps.tsx
@@ -5116,6 +5132,14 @@ msgstr "Used for answers in groups. Pick none and Alex chooses; pick some and on
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在要接入的设备上运行命令，它会以独立可吊销凭证连接到 Alex。"
 msgstr "Run the command on the device you want to add. It connects to Alex with its own revocable credentials."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在跑的任务照常做，开始换程序时才打断。现在取消，任务不受影响。"
+msgstr "Running tasks carry on until the program is replaced. If you cancel now, they are not affected."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在跑的任务这时打断，能接着做的等设备连上后自动接着做。"
+msgstr "Running tasks are interrupted at this point. Those that can resume do so by themselves once the device is back."
 
 #: src/components/chat/TalkTop.tsx
 msgid "在这里说的都归这件"
@@ -7245,6 +7269,14 @@ msgstr "Open the Feishu developer platform"
 msgid "打开飞书搜索机器人发一句「你好」，它只回答你本人。拉进群后默认不回答：先在群里 <0>@机器人</0> 一次，再到渠道管理里打开那个群。"
 msgstr "Open Feishu, search for the bot and say “Hello”. It answers only you. After you add it to a group it stays silent by default: <0>@mention the bot</0> in the group once, then turn that group on in channel management."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断在跑的任务，现在升级？"
+msgstr "Interrupt running tasks and upgrade now?"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断并升级"
+msgstr "Interrupt and upgrade"
+
 #: src/pages/PermissionCard.tsx
 msgid "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "Hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
@@ -8851,6 +8883,10 @@ msgstr "{fresh} new, scroll to the latest"
 msgid "有 {paused} 个定时任务等你恢复"
 msgstr "{paused} scheduled tasks wait for you to resume them"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "有 {running} 件在跑。正在执行的命令会中断，回来后先核对有没有生效，没生效的再重做。"
+msgstr "Tasks running: {running}. Commands in progress are cut off. Afterwards each task first checks whether they took effect, and repeats those that did not."
+
 #: src/components/RouteQuestions.tsx
 msgid "有一句没听准：「{said}」"
 msgstr "Wasn’t sure about “{said}”"
@@ -9799,6 +9835,10 @@ msgstr "Working"
 msgid "正在归最近的对话"
 msgstr "Sorting recent chats"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在执行 {step}"
+msgstr "Running {step}"
+
 #: src/components/chat/MentionList.tsx
 msgid "正在找…"
 msgstr "Searching…"
@@ -9889,6 +9929,11 @@ msgstr "Showing the chat around this message"
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "Waiting for"
+
+#. placeholder {0}: turn.asks
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等你批准「{0}」。这次请求会作废，不会当成同意，接着做到这一步会重新问你。"
+msgstr "Waiting for you to approve “{0}”. This request lapses and does not count as a yes. You are asked again when the task gets back to this step."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等设备重启后重新连上"
@@ -10381,6 +10426,10 @@ msgstr "No new progress · decide how much longer to wait, or step in"
 msgid "没有未读对话"
 msgstr "No unread conversations"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没有标题的对话"
+msgstr "Untitled conversation"
+
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "No independent check recorded"
@@ -10388,6 +10437,10 @@ msgstr "No independent check recorded"
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "No independent check on record. You looked at it and marked it done."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没有登记在跑的任务，设备刚做完手上的。"
+msgstr "No running task is on record. The device has just finished what it was doing."
 
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
@@ -10845,6 +10898,10 @@ msgstr "Independent checks passed: {0} / {1}"
 msgid "现在"
 msgstr "Now"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在升级（打断后自动接着做）"
+msgstr "Upgrade now (tasks resume afterwards)"
+
 #: src/pages/Groups.tsx
 msgid "现在哪个群都不回答：{problem}"
 msgstr "No group is answered at the moment: {problem}"
@@ -11277,6 +11334,14 @@ msgstr "Got it"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "确认丢掉"
 msgstr "Discard"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认之后情况又变了，没有升级，也没有打断任何任务。请看过现在的情况再确认一次。"
+msgstr "Things changed after you confirmed. Nothing was upgraded or interrupted. Look at the current state and confirm again."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认之后情况又变了，没有换程序，也没有打断任何任务。请看过现在的情况再确认一次。"
+msgstr "Things changed after you confirmed. The program was not replaced, and no task was interrupted. Look at the current state and confirm again."
 
 #: src/components/OwnerList.tsx
 msgid "确认做完"
@@ -12548,6 +12613,10 @@ msgstr "This device did not report its resources. Alex uses the default limit."
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 msgstr "Device offline. You can download the program now and check the version once Alex restarts."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有换程序，在跑的任务也没有打断。等它做完再试。"
+msgstr "The device is doing something that cannot be cut off: a project check or commit, undoing changes, or answering someone else. The program was not replaced, and no running task was interrupted. Try again once that is done."
+
 #. placeholder {0}: platformName(hint)
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台，按它自己的标签是 {0}，下面只列这个平台的安装包。"
@@ -13540,6 +13609,10 @@ msgstr "This profile is gone."
 msgid "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
 msgstr "This profile was just changed somewhere else. Discard your changes to see the latest, then try again."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这几件要先处理，现在不能打断："
+msgstr "Settle these first. They cannot be interrupted now:"
+
 #: src/components/shell/filed.ts
 msgid "这几条你后来都挪过了，没有动"
 msgstr "You have moved these since, so nothing was changed"
@@ -13573,6 +13646,10 @@ msgstr "Alex on this device is too old to take remote upgrades, so there is no �
 msgid "这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台。"
 msgstr "Alex on this device is too old to make directories. Update it on the device page, or pick another device."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 还不会在忙的时候升级。要先等它空闲升这一次，以后忙着也能在这里升。"
+msgstr "Alex on this device cannot be upgraded while it is busy yet. Upgrade it once while it is idle. After that you can upgrade it from here at any time."
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
 msgstr "Antigravity on this device is only available in Full access mode."
@@ -13604,6 +13681,10 @@ msgstr "Alex on this device is older. Here it cannot ask you midway, and steps t
 #: src/components/nodes/NodeVersion.tsx
 msgid "这台设备要更新"
 msgstr "This device needs an update"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备还在干活。可以等它空闲，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "This device is at work. Wait until it is idle, or upgrade now: running tasks are interrupted and go on in the same session after the restart."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备还有任务、排队或审批，等它空闲后再升级。"
@@ -14126,6 +14207,10 @@ msgstr "Send again"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "重启"
 msgstr "Restart"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重启后自动接着做（{goes}）"
+msgstr "Go on by themselves after the restart ({goes})"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "重建核对通过"

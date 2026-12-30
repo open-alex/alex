@@ -176,8 +176,9 @@ func (w WorkdirInfo) Missing() bool { return w.Exists != nil && !*w.Exists }
 
 type NodeRegisterParams struct {
 	InHub            bool                 `json:"in_hub,omitempty"`
-	ProgramPlatform  string               `json:"program_platform,omitempty"` // OS/architecture of the process, independent of editable labels
-	UpdatePlatform   string               `json:"update_platform,omitempty"`  // only an opted-in standalone process reports its real target
+	ProgramPlatform  string               `json:"program_platform,omitempty"`  // OS/architecture of the process, independent of editable labels
+	UpdatePlatform   string               `json:"update_platform,omitempty"`   // only an opted-in standalone process reports its real target
+	UpdateInterrupts bool                 `json:"update_interrupts,omitempty"` // knows DeviceUpdate.Interrupt
 	Resources        domain.NodeResources `json:"resources,omitzero"`
 	Version          string               `json:"version,omitempty"`
 	Commit           string               `json:"commit,omitempty"`

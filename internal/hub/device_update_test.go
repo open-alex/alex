@@ -170,7 +170,7 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 			reply := make(chan error, 1)
 			go func() {
 				reply <- h.pushProgram(ctx, mac.id, first, domain.BootstrapTarget{Version: "3.0.2", Commit: strings.Repeat("b", 40), GOOS: "linux", GOARCH: "arm64", SizeBytes: 3}, from, strings.NewReader("abc"),
-					&upgradeRun{tell: func() {}, view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload}})
+					&upgradeRun{tell: func() {}, view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload}}, nil)
 			}()
 			var id string
 			select {

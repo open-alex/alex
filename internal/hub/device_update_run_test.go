@@ -18,7 +18,8 @@ type upgradeRig struct {
 	t      *testing.T
 	h      *Hub
 	mac    *stopDevice
-	hold   string // "block" or "commit"
+	hold   string          // "block" or "commit"
+	agreed map[string]bool // to cut off, see upgradeRequest.Interrupt
 	held   chan string
 	frames chan string
 }
@@ -60,7 +61,7 @@ func (r *upgradeRig) start() bool {
 	c.updatePlatform = "linux/arm64"
 	r.h.nodes.mu.Unlock()
 	return r.h.startUpgrade(r.t.Context(), r.mac.id, c, domain.BootstrapTarget{Version: "3.0.2", Commit: upgradeNew, GOOS: "linux", GOARCH: "arm64", SizeBytes: size},
-		upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))))
+		upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))), r.agreed)
 }
 
 func (r *upgradeRig) waits() string {

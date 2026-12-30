@@ -392,24 +392,24 @@ func (h *Hub) rememberDisconnect(ctx context.Context, node domain.NodeID) {
 	}
 }
 
-// continueInterrupted has a session go on by itself with a turn that its device lost. It
-// returns why not, and nothing if it does.
-func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th domain.Thread, sess domain.Session) (why string) {
+// afterRestart is how a turn that its device lost would go on in its session, or why it would
+// not. It only looks, so that he can be told before a device is restarted.
+func afterRestart(ctx context.Context, h *Hub, d store.Delivery, th domain.Thread, sess domain.Session) (p protocol.DispatchCommandParams, again store.Again, why string) {
 	if pendingCopy(ctx, h, sess.ID, d.Item.ID) {
-		return orphanCopy
+		return p, again, orphanCopy
 	}
 	free := d.Item.Free // the device says so of the turn itself, not of what it may do now
 	if d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID) || !d.Reversible || d.Item.ReplyID != "" || sess.CLISessionRef == "" ||
 		sess.Status != domain.SessionRunning && (!free || sess.Status != domain.SessionWaitingApproval) {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	if !free && (sess.PermissionMode == domain.PermBypass || sess.Harness != domain.HarnessCC && sess.Harness != domain.HarnessCodex) {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	if free && saidOnceLost(ctx, h, d.Item) {
-		return orphanSpoken
+		return p, again, orphanSpoken
 	}
-	again := store.Again{First: d.Item.ID}
+	again = store.Again{First: d.Item.ID}
 	// The device saved its checkpoint under the command it received, which
 	// can differ from the mailbox ID after an executor switch.
 	again.From = cmp.Or(d.Item.QuotaCommand, d.Item.ID)
@@ -417,32 +417,32 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 		again.First, again.From = was.First, cmp.Or(was.From, again.From)
 		did, err := h.store.GotOn(ctx, sess.ID, was.Step)
 		if err != nil {
-			return orphanOnReturn
+			return p, again, orphanOnReturn
 		}
 		if !did {
 			again.Idle = was.Idle + 1
 		}
 		if again.Idle >= goesOnIdle {
-			return orphanStuck
+			return p, again, orphanStuck
 		}
 	}
 	revision, err := h.knowledgeGeneration(ctx)
 	if err != nil {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	if forget, e := mustForget(ctx, h, sess, revision); e != nil || forget {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	ag, err := h.store.GetAgent(ctx, th.AgentID)
 	if err != nil {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	per, err := h.store.GetPersona(ctx, th.PersonaID)
 	if err != nil {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	by := "" // and in the home that was set up for it, if there was one
 	if !managed(ctx, h, sess.ID) {
@@ -450,20 +450,19 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	}
 	if sess.PermissionMode == domain.PermBypass { // the device may have taken that back since
 		if n, err := h.store.GetNode(ctx, sess.NodeID); err != nil || !h.acceptsFull(n, sess.Harness, by) {
-			return orphanOnReturn
+			return p, again, orphanOnReturn
 		}
 	}
 	begins, as := asItBegan(ctx, h, ag, per, sess, by)
 	if as < 0 { // then it goes on only when he says so
-		return orphanChanged
+		return p, again, orphanChanged
 	}
 	prefix := freezePrefix(sess.ID, begins.texts[as], per, begins.style)
 	tag := "cmd"
 	if d.Source == "mission" {
 		tag = "mbx"
 	}
-	next := domain.NewID(tag)
-	p := protocol.DispatchCommandParams{By: by, Skills: begins.skills.list, SkillDigest: begins.skills.digest, CommandID: next, PriorCommandID: again.From, SessionID: sess.ID, ThreadID: th.ID,
+	p = protocol.DispatchCommandParams{By: by, Skills: begins.skills.list, SkillDigest: begins.skills.digest, CommandID: domain.NewID(tag), PriorCommandID: again.From, SessionID: sess.ID, ThreadID: th.ID,
 		Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode, CWD: sess.CWD,
 		ScopeRoots: sess.ScopeRoots, ResumeRef: sess.CLISessionRef, PrefixBlock: prefix.SystemText, ToolsHash: prefix.ToolsHash, PrefixHash: prefix.PrefixHash,
 		UserPrompt: "这台设备重启过，已重新接入原会话。先核对上次进度，只续做同一目标中尚未完成的部分。不得重复已发生的操作，结果不确定就停下说明。"}
@@ -473,19 +472,31 @@ func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th doma
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if free {
 		if p.UserPrompt, err = fromWhereItWas(ctx, h, d.Item); err != nil {
-			return orphanOnReturn
+			return p, again, orphanOnReturn
 		}
 		if p.ChatNetwork, err = online(ctx, h, sess.ID); err != nil {
-			return orphanOnReturn
+			return p, again, orphanOnReturn
 		}
 	}
 	if err := guardParallel(ctx, h, p); err != nil {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
 	if !h.restoreObservation(ctx, d, th, &p) {
-		return orphanOnReturn
+		return p, again, orphanOnReturn
 	}
-	if err = keepDraft(ctx, h, th, sess, true, ""); err != nil {
+	return p, again, ""
+}
+
+// continueInterrupted has a session go on by itself with a turn that its device lost. It
+// returns why not, and nothing if it does.
+func (h *Hub) continueInterrupted(ctx context.Context, d store.Delivery, th domain.Thread, sess domain.Session) (why string) {
+	p, again, why := afterRestart(ctx, h, d, th, sess)
+	if why != "" {
+		return why
+	}
+	next, free := p.CommandID, d.Item.Free
+	err := keepDraft(ctx, h, th, sess, true, "")
+	if err != nil {
 		return orphanOnReturn
 	}
 	if again.Step, err = h.store.LastStep(ctx, sess.ID); err != nil {
@@ -569,6 +580,15 @@ func fromWhereItWas(ctx context.Context, h *Hub, it store.MissionMailboxItem) (s
 		}
 		if n := len(open) - most; n > 0 {
 			text += fmt.Sprintf("\n- 另有 %d 步没有列出", n)
+		}
+	}
+	asking, err := h.store.SessionApprovals(ctx, it.SessionID)
+	if err != nil {
+		return "", err
+	}
+	for _, a := range asking {
+		if a.Status == domain.ApprovalPending && !isToolAsk(a.ID) {
+			text += "\n\n打断时这一步正在等本人批准，他还没有答应：" + shorten(approvalStep(a), 300) + "\n还要做就照常再申请一次，等他决定，不要换个办法绕过去。"
 		}
 	}
 	if words := clip(asked, 2000); words != "" {
