@@ -128,6 +128,23 @@ func LookCases() []Case {
 	return set.Look.Cases
 }
 
+// ActCases are sentences about the tasks. Some ask how they stand, some want
+// something done about them.
+func ActCases() []Case {
+	var set struct {
+		Act struct {
+			Cases []Case `json:"cases"`
+		} `json:"look_or_act"`
+	}
+	if err := json.Unmarshal(casesJSON, &set); err != nil {
+		panic(err)
+	}
+	for i, c := range set.Act.Cases {
+		set.Act.Cases[i].Question = LookOrAct(c.Say)
+	}
+	return set.Act.Cases
+}
+
 // EarlierCases are sentences beside conversations that share words with them.
 // Taking a new request for an old matter is worse than the other way round.
 func EarlierCases() []Case { return readEarlier(casesJSON) }

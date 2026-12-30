@@ -157,6 +157,7 @@ func ReviewOverall(a Answer) bool {
 const (
 	look   = "look"
 	change = "change"
+	act    = "act"
 )
 
 // LookOrChange asks whether a sentence wants to be shown how the tasks stand, or
@@ -175,6 +176,26 @@ func LookOrChange(message string) Question {
 		Options: []Option{
 			{look, "a question: the user asks to be told or shown now how the tasks stand, how many run or wait, or to refresh that"},
 			{change, "feedback or a feature request: what some part of the product (page, sidebar, group, list, card, title, icon, notification) should show, contain or look like, or what is wrong with it. Also when the reason given is to know how many tasks run or wait"},
+		},
+	}
+}
+
+// LookOrAct asks whether a sentence wants to be told how the tasks stand, or wants
+// something done about them. "Several releases are failing, coordinate them" fits
+// neither option of LookOrChange, which then leans to look. It is a question of its
+// own: as a third option there it drew a wish for the product to look. The wording
+// is measured with the sentences under "look_or_act" and "look_or_change" in
+// cases.json: change one only together with the others.
+func LookOrAct(message string) Question {
+	return Question{
+		Name: "look_or_act",
+		Ask:  "Does new_message only ask to be told how the tasks stand, or does it order something to be done about them?",
+		State: struct {
+			Message string `json:"new_message"`
+		}{message},
+		Options: []Option{
+			{look, "only to be told or shown: how the tasks stand, how many run or wait, which are stuck, or to refresh that"},
+			{act, "an order to work on the tasks: handle, fix, coordinate, push forward or rearrange them, or find out why they fail, even if the message first says how they stand"},
 		},
 	}
 }
@@ -290,7 +311,7 @@ func SaysNew(a Answer) bool {
 // answers disagree on, and a stop that the question beside it takes for none.
 //
 // It also asks twice before a progress card, however sure the model is of that:
-// see LookOrChange. Without a sure answer to it the card stays.
+// see LookOrChange and LookOrAct. Without a sure answer to either the card stays.
 func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
 	a, err := put(ctx, q)
 	verb, _ := Target(a.Choice)
@@ -321,10 +342,13 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 	told := a.Also[order].Choice == Stop && a.Also[order].Sure >= SureToStop
 	if !ok || said.stopped || len(again.Options) == 0 || !told && (sum < SureToStop || !stopping) {
 		if ok && a.Choice == Overall && Settled(a, false) {
-			b, err := put(ctx, LookOrChange(said.Message))
-			a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output
-			if err == nil && b.Choice == change && b.Sure >= SureEnough {
-				a.Choice, a.Sure, a.Odds = New, b.Sure, nil
+			for _, q := range []Question{LookOrChange(said.Message), LookOrAct(said.Message)} {
+				b, err := put(ctx, q)
+				a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output
+				if err == nil && (b.Choice == change || b.Choice == act) && b.Sure >= SureEnough {
+					a.Choice, a.Sure, a.Odds = New, b.Sure, nil
+					break
+				}
 			}
 		}
 		return a, nil

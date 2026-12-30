@@ -386,6 +386,32 @@ test.describe("域名入口的评价、进度和回顾", () => {
     }
   });
 
+  test("让 Alex 去处理几件卡住的事、想让页面多显示个数，都交出去做，不只回一张进度；真问进度才当场回", async ({ page, request, site }) => {
+    const order = "现在几个发布都有问题，你统筹协调一下", wish = "左边那两类对话旁边标个数吧，我好知道几件在跑", look = "现在几个发布怎么样了";
+    service = await decider({ [order]: ["overall", "", .975], [wish]: ["overall", "", .995], [look]: ["overall", "", .99] });
+    service.lookOrChange = (said) => said === wish ? "change" : "look";
+    service.lookOrAct = (said) => said === order ? "act" : "look";
+    const device = await connect(site.hub, "laptop", await pair(request, "laptop"));
+    try {
+      await useDecider(request, service);
+      for (const [text, response] of [[order, "先排好这几个发布的先后。"], [wish, "两类旁边都标上数。"]]) {
+        await say(page, text);
+        const turn = await device.turn();
+        expect(turn.user_prompt).toContain(text);
+        device.report(turn, "session.started", {});
+        device.report(turn, "assistant.message", { text: response });
+        device.report(turn, "session.completed", {});
+        await enter(page, text);
+        await expect(page.getByText(response, { exact: true })).toBeVisible();
+        await expect(answers(page, "没有在等你的")).toHaveCount(0);
+      }
+      await say(page, look);
+      await expect(answers(page, "没有在等你的")).toBeVisible();
+    } finally {
+      device.leave();
+    }
+  });
+
   for (const width of [390, 1440]) {
     test(width + "px 刚看过进度，接着问看法会收到回答；复核不清先问，刷新后仍能选择", async ({ page, request, site }) => {
       const progress = "有几件事还等着我处理？";
