@@ -60,21 +60,17 @@ for (const width of [390, 1440]) {
       await click("加入项目");
       await sheet.getByRole("button", { name: "新建项目" }).click();
       await sheet.getByLabel("项目名称").fill("研发工作");
-      await expect(
-        sheet.locator("[data-project-repository] input:checked[type=checkbox]"),
-      ).toHaveCount(2);
-      await click("保存项目");
+      await expect(sheet.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(2);
+      await click("创建项目");
       await expect(page).toHaveURL(/\/projects\/prj_/);
-      await expect(
-        page.getByRole("heading", { name: "关联仓库 · 2" }),
-      ).toBeVisible();
+      await expect(page.locator("main").getByText("默认在这里做")).toHaveCount(1);
       const list = await (
         await request.get("/api/v1/projects", {
           headers: { "X-Alex-Web": "1" },
         })
       ).json();
       expect(list).toHaveLength(1);
-      expect(list[0].folders).toHaveLength(3);
+      expect(list[0].folders, "同一个仓库在一台设备上只取一份").toHaveLength(2);
       await page.getByRole("link", { name: "管理仓库" }).click();
       await page.getByRole("button", { name: /研发工作.*2 个仓库/ }).click();
       await expect(
@@ -175,12 +171,9 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   await click("加入项目");
   await editor.getByRole("button", { name: "新建项目" }).click();
   await editor.getByLabel("项目名称").fill("资料归档");
-  const metadata = editor
-    .locator("[data-project-repository]")
-    .filter({ hasText: "personal-checkout" });
-  await expect(metadata).toContainText("仅资料关联");
-  await expect(metadata.getByRole("checkbox")).toBeChecked();
-  await editor.getByRole("button", { name: "保存项目" }).click();
+  await expect(editor.getByRole("list", { name: "已选的地方" })).toContainText("personal-checkout");
+  await expect(editor.getByRole("list", { name: "已选的地方" })).toContainText("仅资料关联");
+  await editor.getByRole("button", { name: "创建项目" }).click();
   await expect(editor).toHaveCount(0);
   const linked = await (
     await request.get("/api/v1/projects", { headers })

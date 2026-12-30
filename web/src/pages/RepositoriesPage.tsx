@@ -17,7 +17,7 @@ import { api, type Project, type RepoSelection } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Issue, small } from "@/components/MissionActions";
-import { ProjectForm } from "./ProjectsPage";
+import { ProjectForm } from "./ProjectForm";
 import { RepositoryImport } from "./RepositoryImport";
 import { RepositoryScanDialog } from "./RepositoryScanDialog";
 import { RepositoryDetail, RepositoryGroup } from "./RepositoryTreeView";

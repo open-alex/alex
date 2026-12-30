@@ -55,6 +55,7 @@ type DaemonConfig struct {
 // and drives registered HarnessAdapters.
 type Daemon struct {
 	grant          *protocol.WorkspaceGrant
+	made           sync.Map   // directories made for a project since the start, by path
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
@@ -432,6 +433,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		TurnRights:       true,
 		Outsiders:        true,
 		ProjectDirs:      true,
+		MakesDirs:        true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
 		Commit:           version.Commit,

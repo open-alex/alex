@@ -974,8 +974,10 @@ export interface DirectoryListing {
   branch?: string;
   /** 本人能不能在网页上放开、收回这台设备的全部目录。 */
   may_open?: boolean;
-  /** 不管这里放开多少，「完全放开」以外的对话只能在设备限定的目录里做。 */
+  /** 不管这里放开多少，「完全放开」以外的对话不能在这个目录里做。 */
   limited?: boolean;
+  /** 新项目的目录默认放在哪。旧版本的设备不会建，也就不说。 */
+  new_in?: string;
 }
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
@@ -1891,7 +1893,7 @@ export const api = {
   mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
-  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
+  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>

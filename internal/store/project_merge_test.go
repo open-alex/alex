@@ -132,20 +132,17 @@ func TestAMergeDoesNotMoveNewWork(t *testing.T) {
 		ids = append(ids, id)
 	}
 	notes, app, bare := ids[0], ids[1], ids[2]
-	if err := s.MergeProject(ctx, app, notes); err == nil || !strings.Contains(err.Error(), "反过来") {
+	if err := s.MergeProject(ctx, app, notes); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MergeProject(ctx, notes, app); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.MergeProject(ctx, app, bare); err != nil {
+	if err := s.MergeProject(ctx, notes, bare); err != nil {
 		t.Fatal(err)
 	}
 	all, err := s.ListProjects(ctx)
 	if err != nil || len(all) != 1 || all[0].Name != "空的" {
 		t.Fatalf("%+v %v", all, err)
 	}
-	if at, _ := all[0].mainFolder(); at.Path != "/app" || len(all[0].Folders) != 2 {
+	if at, _ := all[0].mainFolder(); at.Path != "/notes" || len(all[0].Folders) != 2 {
 		t.Fatalf("%+v", all[0])
 	}
 }

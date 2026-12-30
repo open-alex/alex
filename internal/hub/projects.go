@@ -1,12 +1,14 @@
 package hub
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -43,6 +45,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			store.Project
 			RepoIDs     []string `json:"repository_ids"`
 			MapRevision int      `json:"map_revision"`
+			Make        *newDir  `json:"make"`
 		}
 		p := &in.Project
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in) != nil {
@@ -110,20 +113,16 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, say.T("第 %d 个目录：%v", i+1, e), http.StatusBadRequest)
 				return
 			}
-			verified := store.ProjectFolder{NodeID: f.NodeID, Path: dir.Path, VCS: dir.VCS, GitRoot: dir.GitRoot}
-			if dir.Identity != nil && dir.VCS == "git" && dir.GitRoot == dir.Path && dir.Identity.Path == dir.Path && !dir.Identity.DiscoveryOnly {
-				verified.RepositoryID = repoIdentity(f.NodeID, *dir.Identity)
-				verified.Remote = dir.Identity.Remote
-			}
+			verified := folderAt(f.NodeID, dir)
 			if f.RepositoryID != "" && verified.RepositoryID != f.RepositoryID {
 				http.Error(w, say.T("目录与选中仓库不再一致，请重新扫描"), http.StatusConflict)
 				return
 			}
 			p.Folders[i] = verified
 		}
-		id, err := h.store.SaveProject(r.Context(), *p)
+		id, err := saveWithNewDir(r.Context(), h, *p, in.Make)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			http.Error(w, err.Error(), browseStatus(err))
 			return
 		}
 		h.bus.Publish("project.updated", map[string]string{"id": id})
@@ -227,24 +226,90 @@ func (h *Hub) browseProject(w http.ResponseWriter, r *http.Request) {
 	}
 	// An executor on this machine gets as far as the page does. What a device
 	// opens is for the owner to say.
+	if q.Make || q.Undo { // only along with a project
+		http.Error(w, say.T("目录只在保存项目时建"), http.StatusBadRequest)
+		return
+	}
 	if q.Everything != nil && !byHisHand(h, r) {
 		http.Error(w, say.T("放开或收回设备的目录，只能由本人在网页上操作"), http.StatusForbidden)
 		return
 	}
 	result, err := h.nodes.projectDir(r.Context(), q.NodeID, q.ProjectDirRequest)
 	if err != nil {
-		status := http.StatusBadRequest
-		if _, ok := errors.AsType[notOpenedError](err); ok {
-			status = http.StatusUnprocessableEntity // the page offers to open it
-		}
-		http.Error(w, err.Error(), status)
+		http.Error(w, err.Error(), browseStatus(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
 }
 
+// browseStatus tells the page what it can offer: to open the directories of the device,
+// or to take the directory as it is.
+func browseStatus(err error) int {
+	if _, ok := errors.AsType[notOpenedError](err); ok {
+		return http.StatusUnprocessableEntity
+	}
+	if _, ok := errors.AsType[occupiedError](err); ok {
+		return http.StatusPreconditionFailed
+	}
+	return http.StatusBadRequest
+}
+
+// newDir is a directory that is made along with a project.
+type newDir struct {
+	NodeID domain.NodeID `json:"node_id"`
+	Path   string        `json:"path"`
+	Git    bool          `json:"git"`
+	Reuse  bool          `json:"reuse"` // there is something in it, and he wants it all the same
+}
+
+// saveWithNewDir saves a project, with a directory made for it if one is asked for. That
+// comes last, when all else has been checked, and does not outlive a project that could
+// not be saved.
+func saveWithNewDir(ctx context.Context, h *Hub, p store.Project, at *newDir) (string, error) {
+	if at == nil {
+		return h.store.SaveProject(ctx, p)
+	}
+	all, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		return "", say.Errorf("请填写项目名称")
+	}
+	if slices.ContainsFunc(all, func(o store.Project) bool { return o.Name == name && o.ID != p.ID }) {
+		return "", say.Errorf("项目名称已存在")
+	}
+	dir, err := h.nodes.projectDir(ctx, at.NodeID, protocol.ProjectDirRequest{Path: strings.TrimSpace(at.Path), Make: true, Git: at.Git, Reuse: at.Reuse})
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(p.Folders, func(f store.ProjectFolder) bool { return f.NodeID == at.NodeID && f.Path == dir.Path }) {
+		p.Folders = append(p.Folders, folderAt(at.NodeID, dir))
+	}
+	id, err := h.store.SaveProject(ctx, p)
+	if err != nil && dir.Made {
+		// It has its own time: the request may be what ran out.
+		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		_, _ = h.nodes.projectDir(undo, at.NodeID, protocol.ProjectDirRequest{Path: dir.Path, Undo: true})
+	}
+	return id, err
+}
+
+// folderAt is a directory as its device found it.
+func folderAt(node domain.NodeID, dir protocol.ProjectDirResult) store.ProjectFolder {
+	f := store.ProjectFolder{NodeID: node, Path: dir.Path, VCS: dir.VCS, GitRoot: dir.GitRoot}
+	if dir.Identity != nil && dir.VCS == "git" && dir.GitRoot == dir.Path && dir.Identity.Path == dir.Path && !dir.Identity.DiscoveryOnly {
+		f.RepositoryID = repoIdentity(node, *dir.Identity)
+		f.Remote = dir.Identity.Remote
+	}
+	return f
+}
+
 // A choice is a logical repository ID. Resolve physical locations from the
-// owner's inventory and then inspect every selected path at save time.
+// owner's inventory and then inspect every selected path at save time. Of the copies
+// that a device has, one is where the work is done.
 func expandSelection(inv repositoryState, ids []string, manual []store.ProjectFolder) ([]store.ProjectFolder, error) {
 	if len(ids) > 50 {
 		return nil, say.Errorf("一次最多选择 50 个仓库")
@@ -260,20 +325,19 @@ func expandSelection(inv repositoryState, ids []string, manual []store.ProjectFo
 			if g.ID != id {
 				continue
 			}
-			for _, loc := range g.Locations {
-				if loc.DiscoveryOnly {
-					count++
-					continue
-				}
-				count++
+			count += len(g.Locations)
+			for _, loc := range onePerDevice(g.Locations) {
 				idx := slices.IndexFunc(out, func(f store.ProjectFolder) bool { return f.NodeID == loc.Node && f.Path == loc.Path })
 				if idx >= 0 {
 					out[idx].RepositoryID = id
 					continue
 				}
+				if slices.ContainsFunc(out, func(f store.ProjectFolder) bool { return f.NodeID == loc.Node && f.RepositoryID == id }) {
+					continue // he chose another copy there
+				}
 				out = append(out, store.ProjectFolder{RepositoryID: id, NodeID: loc.Node, Path: loc.Path})
 				if len(out) > 50 {
-					return nil, say.Errorf("所选副本超过 50 个工作目录")
+					return nil, say.Errorf("每个项目最多关联 50 个目录")
 				}
 			}
 		}

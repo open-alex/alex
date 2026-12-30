@@ -34,6 +34,7 @@ type nodeConn struct {
 	managedCodex    bool
 	fullAccess      map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
 	projectDirs     bool
+	makesDirs       bool
 	workdirProbe    bool // protected by NodeHub.mu
 	turnRights      bool
 	outsiders       bool
@@ -265,6 +266,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.turnRights = p.TurnRights
 	nc.noteFullAccess(p.Harnesses)
 	nc.projectDirs = p.ProjectDirs
+	nc.makesDirs = p.MakesDirs
 	nc.outsiders = p.Outsiders
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
@@ -909,11 +911,15 @@ func (nh *NodeHub) lookedAt(ctx context.Context, id domain.NodeID, dir string) p
 // notOpenedError is about a directory that the owner can open on that device.
 type notOpenedError struct{ error }
 
+// occupiedError is about a directory that was to be made and has something in it.
+type occupiedError struct{ error }
+
 func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {
 	var res protocol.ProjectDirResult
 	nh.mu.RLock()
 	nc := nh.conns[id]
 	supported := nc != nil && nc.projectDirs
+	makes := nc != nil && nc.makesDirs
 	nh.mu.RUnlock()
 	if nc == nil {
 		return res, say.Errorf("设备离线，请重新连接后再试")
@@ -921,10 +927,16 @@ func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.
 	if !supported {
 		return res, say.Errorf("设备版本不支持浏览目录，请更新该设备")
 	}
+	if q.Make && !makes {
+		return res, say.Errorf("这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台")
+	}
 	raw, err := nh.callRPC(ctx, id, protocol.MethodProjectDir, q, 6*time.Second)
 	if err != nil {
 		if refused, ok := errors.AsType[*protocol.WireError](err); ok && refused.Code == protocol.CodeNotOpened {
 			return res, notOpenedError{errors.New(refused.Message)}
+		}
+		if refused, ok := errors.AsType[*protocol.WireError](err); ok && refused.Code == protocol.CodeOccupied {
+			return res, occupiedError{errors.New(refused.Message)}
 		}
 		if _, reason, ok := strings.Cut(err.Error(), "): "); ok {
 			return res, fmt.Errorf("%s", reason)

@@ -97,25 +97,23 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
     await page.goto("/projects");
     await page.getByRole("button", { name: "新建项目" }).click();
     await page.getByLabel("项目名称").fill("远端路径验收");
-    await page.getByRole("button", { name: "添加目录" }).click();
-    const device = page.getByLabel("设备 1");
+    await page.getByRole("radio", { name: "用已有的" }).click();
+    await page.getByRole("button", { name: "到设备上找目录" }).click();
+    const device = page.getByLabel("设备", { exact: true });
     await device.selectOption({ label: "Quality Runner" });
     const remote = page.getByRole("button", { name: "Remote application" });
     await remote.click();
     const path = await realpath(join(dir, "Remote application"));
     await expect(page.locator("[data-current-path]")).toHaveText(path);
-    await page.getByRole("button", { name: "选择当前目录" }).click();
-    await expect(page.getByLabel("目录 1")).toHaveValue(path);
     await device.selectOption({ label: "local" });
-    await expect(page.getByLabel("目录 1")).toHaveValue("");
     await expect(page.locator("[data-current-path]")).not.toHaveText(path);
     await expect(remote).toHaveCount(0);
     await device.selectOption({ label: "Quality Runner" });
     await remote.click();
     await expect(page.locator("[data-current-path]")).toHaveText(path);
-    await page.getByRole("button", { name: "选择当前目录" }).click();
-    await page.getByRole("button", { name: "保存项目" }).click();
-    await expect(page.getByText(path, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "用这个目录" }).click();
+    await page.getByRole("button", { name: "创建项目" }).click();
+    await expect(page.locator("main code").getByText(path, { exact: true })).toBeVisible();
   } finally {
     node.kill("SIGTERM");
     const timeout = setTimeout(() => node.kill("SIGKILL"), 5000);
@@ -128,7 +126,8 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
   }
   await page.reload();
   await page.getByRole("button", { name: "编辑项目" }).click();
-  await page.getByRole("button", { name: "浏览目录" }).click();
+  await page.getByRole("button", { name: "到设备上找目录" }).click();
+  await page.getByLabel("设备", { exact: true }).selectOption({ label: "Quality Runner（离线）" });
   await expect(page.getByRole("alert")).toContainText("设备离线");
   await page.getByRole("button", { name: "取消" }).click();
   await page.goto("/nodes");

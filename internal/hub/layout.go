@@ -141,14 +141,11 @@ func projectsOf(ctx context.Context, h *Hub, list []domain.Thread, latest map[do
 	if err != nil {
 		return nil, err
 	}
-	var folders []store.HostedProject
+	folders := dirsOf(ctx, h, projects)
 	names := map[string]string{}
 	byGoal := map[domain.MissionID]*whichProject{}
 	for _, p := range projects {
 		names[p.ID] = p.Name
-		for _, f := range p.Folders {
-			folders = append(folders, store.HostedProject{ID: p.ID, Name: p.Name, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
-		}
 		for _, goal := range p.MissionIDs {
 			byGoal[goal] = &whichProject{ID: p.ID, Name: p.Name}
 		}

@@ -1159,7 +1159,6 @@
   "我还听不了语音，这句没有办。请打字说一遍。": "I cannot listen to voice messages yet, so nothing was done. Please type it.",
   "我还看不了视频，这条没有办。请用文字、图片或文件发给我。": "I cannot watch videos yet, so nothing was done. Please send text, a picture or a file.",
   "或者新开一条说": "or start a new conversation",
-  "所选副本超过 50 个工作目录": "The chosen copies cover more than 50 working directories",
   "所选路径不是目录": "The path you chose is not a directory",
   "打开「自动化」页": "Open Automations",
   "打开对话": "Open the chat",
@@ -2499,6 +2498,15 @@
   "请选另一个项目": "Choose another project",
   "还有定时任务在「%s」里跑：%s。先到「自动化」里换个项目或停用，再合并": "Scheduled tasks still run in “%s”: %s. Give them another project or turn them off under Automations first, then merge it",
   "合并后超过 50 个工作目录，先移除一些再合并": "Together they have more than 50 working directories. Remove some first, then merge them",
-  "合并后「%s」的新任务会改在「%s」的目录里做。请反过来，把「%s」合并到「%s」": "After that, new work for “%s” would be done in the directory of “%s”. Merge them the other way round: “%s” into “%s”",
-  "项目只有本人能合并，请在网页的左栏或项目页里合并": "Only the owner can merge projects, in the sidebar or on the project page"
+  "项目只有本人能合并，请在网页的左栏或项目页里合并": "Only the owner can merge projects, in the sidebar or on the project page",
+  "这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台": "Alex on this device is too old to make directories. Update it on the device page, or pick another device",
+  "项目没有建：%w（%s）。问本人是用它还是换个名字，要用它就把 directory 写成这个路径再调一次": "The project was not created: %w (%s). Ask the owner whether to use that directory or take another name. To use it, call again with directory set to this path",
+  "目录在 %s 的 %s。": " Its directory is on %s: %s.",
+  "目录只在保存项目时建": "Directories are only made when a project is saved",
+  "请填写项目名称": "Give the project a name",
+  "这里已经有同名的目录，里面有内容": "There is already a directory of that name with something in it",
+  "设备没有权限在这里建目录，换个位置": "The device may not make a directory here. Pick another place",
+  "没能建目录，请检查路径和磁盘": "Could not make the directory. Check the path and the disk",
+  "没能在这里初始化 Git，请确认设备上装了 Git": "Could not initialise Git here. Check that Git is installed on the device",
+  "刚建的目录没能撤掉：%s": "Could not remove the directory that was just made: %s"
 }
