@@ -162,7 +162,7 @@ func (s *Store) DeleteProject(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE threads SET project_id='',project_by='' WHERE project_id=?`, id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE device_sessions SET project_id='',project_by='' WHERE project_id=?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE device_sessions SET project_id='',project_by='',filed_at='' WHERE project_id=?`, id); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id=?`, id)

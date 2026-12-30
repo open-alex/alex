@@ -21,7 +21,7 @@ export function useOutside({ words, node, place }: Narrow): Talk[] {
     return {
       id: outsideAt(s), outside: outsideAt(s), title: s.title || t`没有标题`, mark: "", note: t`在别的工具里聊的，正文留在原设备`, waits: 0, status: STATES.done, unread: false, failed: false,
       at: Date.parse(s.updated ?? s.started ?? "") || 0, harness: s.source, project: project && { id: project.id, name: project.name }, mission: "",
-      device: nodes?.find((n) => n.ID === s.node_id)?.Name || s.node_id, folder: "", handover: false, pinned: 0,
+      device: nodes?.find((n) => n.ID === s.node_id)?.Name || s.node_id, folder: "", handover: false, pinned: 0, filed: project && (Date.parse(s.filed_at ?? "") || undefined),
     };
   }), [sessions, nodes, projects, find, node, place]);
 }

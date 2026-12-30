@@ -40,6 +40,8 @@ export interface Talk {
   pinned: number;
   /** 不经过 Alex、在别的编程工具里聊的，写的是它自己那一页的地址。置顶、归到一件事、归档都没有 */
   outside?: string;
+  /** 本人什么时候把它归进项目的，只有 outside 的才记 */
+  filed?: number;
 }
 /** 树上的一枝：一条对话，或者一件事里的好几条。 */
 export type Twig = { key: string; talks: [Talk]; topic?: undefined } | { key: string; talks: Talk[]; topic: Topic };
@@ -151,6 +153,9 @@ export const owed = ({ mark, waits }: Pick<Talk, "mark" | "waits">): Mark => (ma
 /** 一枝里要本人处理的那个样子，等他的比停在半路的要紧。 */
 export const owedTogether = (talks: Talk[]): Mark => (["wait", "failed"] as const).find((m) => talks.some((x) => owed(x) === m)) ?? "";
 export const active = (talk: Talk) => !!talk.mark || talk.unread;
+/** 刚归好的，聊得再早也先露着，让他看得到归成了。 */
+const JUST = 864e5;
+export const justFiled = ({ filed }: Talk) => !!filed && Date.now() - filed < JUST;
 
 /** 今天的写几点，昨天写昨天，再早写几月几日。 */
 export function when(at: number) {

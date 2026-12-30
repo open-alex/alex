@@ -22,6 +22,7 @@ type RegisteredSession struct {
 	Node    domain.NodeID `json:"node_id"`
 	Project string        `json:"project_id,omitempty"`
 	By      string        `json:"project_by,omitempty"` // the owner, or SuggestedProject
+	Filed   time.Time     `json:"filed_at,omitzero"`    // when the owner put it there
 }
 
 // SessionInProject names a registered session and a project, which may be none.
@@ -68,7 +69,9 @@ func (s *Store) migrateDeviceSessions(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	// What he had filed before this was noted counts as filed now.
+	return s.ensureColumn(ctx, "device_sessions", "filed_at", `ALTER TABLE device_sessions ADD COLUMN filed_at TEXT NOT NULL DEFAULT '';
+ UPDATE device_sessions SET filed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE project_by='owner' AND project_id<>''`)
 }
 
 // SaveDeviceSessions registers what a scan found. What a tool no longer has goes,
@@ -116,8 +119,9 @@ func (s *Store) FileDeviceSessions(ctx context.Context, node domain.NodeID, list
 			if one.Project == "" && by == SuggestedProject {
 				mark = ""
 			}
-			res, err := tx.ExecContext(ctx, `UPDATE device_sessions SET project_id=?1,project_by=?2 WHERE node_id=?3 AND source=?4 AND session_id=?5
- AND (?1='' OR EXISTS(SELECT 1 FROM projects WHERE id=?1)) AND (?6<>'suggested' OR project_by IN ('','suggested'))`, one.Project, mark, node, one.Source, one.ID, by)
+			res, err := tx.ExecContext(ctx, `UPDATE device_sessions SET project_id=?1,project_by=?2,
+ filed_at=CASE WHEN ?1='' OR ?2<>'owner' THEN '' WHEN project_by='owner' AND project_id=?1 THEN filed_at ELSE ?7 END WHERE node_id=?3 AND source=?4 AND session_id=?5
+ AND (?1='' OR EXISTS(SELECT 1 FROM projects WHERE id=?1)) AND (?6<>'suggested' OR project_by IN ('','suggested'))`, one.Project, mark, node, one.Source, one.ID, by, timeText(time.Now()))
 			if err != nil {
 				return err
 			}
@@ -146,18 +150,18 @@ func (s *Store) DeviceSessions(ctx context.Context, q DeviceSessionQuery) (page 
 	if err = s.reader.QueryRowContext(ctx, `SELECT count(*)`+fits, args...).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT node_id,source,session_id,title,started_at,updated_at,repo,repo_id,project_id,project_by`+fits+` ORDER BY updated_at DESC,session_id LIMIT ?6`, append(args, q.Limit)...)
+	rows, err := s.reader.QueryContext(ctx, `SELECT node_id,source,session_id,title,started_at,updated_at,repo,repo_id,project_id,project_by,filed_at`+fits+` ORDER BY updated_at DESC,session_id LIMIT ?6`, append(args, q.Limit)...)
 	if err != nil {
 		return page, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var one RegisteredSession
-		var started, updated string
-		if err = rows.Scan(&one.Node, &one.Source, &one.ID, &one.Title, &started, &updated, &one.Repo, &one.RepoID, &one.Project, &one.By); err != nil {
+		var started, updated, filed string
+		if err = rows.Scan(&one.Node, &one.Source, &one.ID, &one.Title, &started, &updated, &one.Repo, &one.RepoID, &one.Project, &one.By, &filed); err != nil {
 			return page, err
 		}
-		one.Started, one.Updated = parseTime(started), parseTime(updated)
+		one.Started, one.Updated, one.Filed = parseTime(started), parseTime(updated), parseTime(filed)
 		page.Sessions = append(page.Sessions, one)
 	}
 	return page, rows.Err()
