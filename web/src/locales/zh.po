@@ -51,6 +51,7 @@ msgstr "---\n"
 "先核对验收记录。"
 
 #: src/components/home/AwayLine.tsx
+#: src/components/home/Desk.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
 msgid "，"
@@ -973,6 +974,12 @@ msgstr "「{0}」不再列在这里"
 msgid "「{0}」哪里不对，直接说"
 msgstr "「{0}」哪里不对，直接说"
 
+#. placeholder {0}: saved.name
+#. placeholder {1}: saved.home
+#: src/pages/ProjectSpares.tsx
+msgid "「{0}」在 {1} 上。选中的设备会留一份代码。"
+msgstr "「{0}」在 {1} 上。选中的设备会留一份代码。"
+
 #. placeholder {0}: regResult?.display_name || t`Alex 助理`
 #: src/pages/ChannelsPage.tsx
 msgid "「{0}」已创建并接入"
@@ -1703,6 +1710,10 @@ msgstr "不回"
 msgid "不回了"
 msgstr "不回了"
 
+#: src/pages/ProjectSpares.tsx
+msgid "不在线"
+msgstr "不在线"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
@@ -1729,6 +1740,10 @@ msgstr "不是一件事"
 #: src/components/OwnerList.tsx
 msgid "不用了"
 msgstr "不用了"
+
+#: src/components/home/Desk.tsx
+msgid "不用办了"
+msgstr "不用办了"
 
 #: src/pages/ChannelsPage.tsx
 msgid "不用手动复制密钥，绑定你本人的飞书账号"
@@ -2028,6 +2043,10 @@ msgstr "交接清单 · 最新进度"
 msgid "交给原事项"
 msgstr "交给原事项"
 
+#: src/components/chat/Composer.tsx
+msgid "交给总台"
+msgstr "交给总台"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "交谈中"
 msgstr "交谈中"
@@ -2172,6 +2191,10 @@ msgstr "从原话添加"
 msgid "从另一条对话分出来问的，关掉就收起来"
 msgstr "从另一条对话分出来问的，关掉就收起来"
 
+#: src/pages/ProjectSpares.tsx
+msgid "从哪个分支开始"
+msgstr "从哪个分支开始"
+
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "从对话中关联"
@@ -2219,6 +2242,10 @@ msgstr "仓库分组"
 msgid "仓库别名 {0}"
 msgstr "仓库别名 {0}"
 
+#: src/pages/ProjectSpares.tsx
+msgid "仓库的默认分支"
+msgstr "仓库的默认分支"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
 msgstr "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
@@ -2231,9 +2258,17 @@ msgstr "代码"
 msgid "代码和命令输出"
 msgstr "代码和命令输出"
 
+#: src/pages/ProjectSpares.tsx
+msgid "代码备好了"
+msgstr "代码备好了"
+
 #: src/pages/SkinEditor.tsx
 msgid "代码字体"
 msgstr "代码字体"
+
+#: src/pages/ProjectSpares.tsx
+msgid "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
+msgstr "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -2714,6 +2749,7 @@ msgstr "便宜快速"
 #: src/components/TriggerDrawer.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/ProjectSpares.tsx
 msgid "保存"
 msgstr "保存"
 
@@ -3139,6 +3175,10 @@ msgstr "先到「仓库」页扫描设备"
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "先到这里"
+
+#: src/components/chat/Composer.tsx
+msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
+msgstr "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
@@ -5274,6 +5314,10 @@ msgstr "和选的不完全一样"
 msgid "哪一天"
 msgstr "哪一天"
 
+#: src/pages/ProjectSpares.tsx
+msgid "哪些设备能接"
+msgstr "哪些设备能接"
+
 #: src/components/results/ResultDetail.tsx
 msgid "哪里不对，直接说"
 msgstr "哪里不对，直接说"
@@ -5858,6 +5902,10 @@ msgstr "它正在接着做，这句先交不出去。等它再问你，或者到
 #: src/pages/ProfileEditor.tsx
 msgid "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
 msgstr "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
+
+#: src/pages/DeskCard.tsx
+msgid "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
+msgstr "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
 
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
@@ -7559,13 +7607,27 @@ msgid "性格"
 msgstr "性格"
 
 #: src/components/shell/pages.ts
+#: src/pages/DeskCard.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/SettingsPage.tsx
 msgid "总台"
 msgstr "总台"
+
+#: src/components/home/Desk.tsx
+msgid "总台：{words}"
+msgstr "总台：{words}"
 
 #: src/components/shell/Nav.tsx
 msgid "总台一直留在菜单里"
 msgstr "总台一直留在菜单里"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话"
+msgstr "总台主会话"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话（试用）"
+msgstr "总台主会话（试用）"
 
 #: src/components/shell/useProjectTalk.ts
 msgid "总台和新对话都有未发内容，请先处理一份草稿。"
@@ -7649,6 +7711,10 @@ msgstr "情况刚刚变了，没有重启，也没有打断任何任务。请看
 #: src/pages/ChatPage.tsx
 msgid "想推进什么任务？"
 msgstr "想推进什么任务？"
+
+#: src/pages/DeskCard.tsx
+msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
+msgstr "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
 
 #: src/components/home/Steps.tsx
 msgid "成功"
@@ -7796,6 +7862,10 @@ msgstr "打开代码改动标签页"
 msgid "打开原对话"
 msgstr "打开原对话"
 
+#: src/pages/DeskCard.tsx
+msgid "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+msgstr "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+
 #. placeholder {0}: p.title
 #: src/components/Products.tsx
 msgid "打开图片：{0}"
@@ -7858,6 +7928,10 @@ msgstr "打开网页"
 #: src/components/OwnerList.tsx
 msgid "打开自动化"
 msgstr "打开自动化"
+
+#: src/pages/DeskCard.tsx
+msgid "打开这条对话"
+msgstr "打开这条对话"
 
 #. placeholder {0}: project.name
 #: src/shell/CommandPalette.tsx
@@ -8622,6 +8696,10 @@ msgstr "提示词"
 msgid "提醒你什么"
 msgstr "提醒你什么"
 
+#: src/components/chat/Composer.tsx
+msgid "插队"
+msgstr "插队"
+
 #: src/components/shell/Frame.tsx
 msgid "搜一件事，或者说过的话"
 msgstr "搜一件事，或者说过的话"
@@ -9132,6 +9210,14 @@ msgstr "放弃"
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "放弃修改"
+
+#: src/components/home/Desk.tsx
+msgid "放着"
+msgstr "放着"
+
+#: src/components/home/Desk.tsx
+msgid "放着 {later} 件"
+msgstr "放着 {later} 件"
 
 #: src/pages/KnowledgePage.tsx
 msgid "放进我的画像"
@@ -10559,6 +10645,10 @@ msgstr "正在写草稿，写好放在这里。"
 msgid "正在写草稿。"
 msgstr "正在写草稿。"
 
+#: src/pages/ProjectSpares.tsx
+msgid "正在准备代码…"
+msgstr "正在准备代码…"
+
 #: src/components/results/ResultDetail.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/MissionsPage.tsx
@@ -11039,6 +11129,15 @@ msgstr "没填你的飞书账号，机器人现在谁都不理"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没填模型"
 msgstr "没填模型"
+
+#: src/components/home/Desk.tsx
+#: src/components/home/Reply.tsx
+msgid "没处理"
+msgstr "没处理"
+
+#: src/components/home/Desk.tsx
+msgid "没处理 {lying} 件"
+msgstr "没处理 {lying} 件"
 
 #: src/components/nodes/DeviceSessions.tsx
 #: src/components/shell/Tree.tsx
@@ -11522,6 +11621,10 @@ msgstr "沿用现在的档案"
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "活是在设备上做的，先到设备页接入一台。"
 
+#: src/pages/DeskCard.tsx
+msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
+msgstr "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
+
 #: src/pages/ModelsPage.tsx
 msgid "派发时跳过已移除的候选。"
 msgstr "派发时跳过已移除的候选。"
@@ -11858,6 +11961,10 @@ msgstr "现在就说"
 msgid "现在提醒一次"
 msgstr "现在提醒一次"
 
+#: src/pages/DeskCard.tsx
+msgid "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+msgstr "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在没有能放回去的"
 msgstr "现在没有能放回去的"
@@ -11989,6 +12096,10 @@ msgstr "用量报表加载失败。"
 #: src/pages/ModelsPage.tsx
 msgid "用量记录"
 msgstr "用量记录"
+
+#: src/components/chat/Composer.tsx
+msgid "由它答，或者派出去再跟到底"
+msgstr "由它答，或者派出去再跟到底"
 
 #: src/components/chat/Composer.tsx
 msgid "由档位里排好的顺序决定"
@@ -12636,6 +12747,7 @@ msgstr "等了 {0}"
 msgid "等什么"
 msgstr "等什么"
 
+#: src/components/home/Desk.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -12674,6 +12786,7 @@ msgid "等你 {waits}"
 msgstr "等你 {waits}"
 
 #: src/components/home/AwayLine.tsx
+#: src/components/home/Desk.tsx
 msgid "等你 {waits} 件"
 msgstr "等你 {waits} 件"
 
@@ -13278,6 +13391,11 @@ msgstr "能力标签"
 #: src/pages/SkillCard.tsx
 msgid "能力管理"
 msgstr "能力管理"
+
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "能接活，但代码没更新成：{0}"
+msgstr "能接活，但代码没更新成：{0}"
 
 #: src/pages/ProfileEditor.tsx
 msgid "能用什么"
@@ -14387,6 +14505,11 @@ msgstr "返回设备列表"
 #: src/pages/NodeDetailPage.tsx
 msgid "还不知道做到哪了"
 msgstr "还不知道做到哪了"
+
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "还不能接：{0}"
+msgstr "还不能接：{0}"
 
 #: src/components/results/ResultDetail.tsx
 msgid "还剩什么"
@@ -15731,6 +15854,7 @@ msgstr "预算只累计已上报的费用。Codex 和 Antigravity 不报价格�
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/preview/FilePreview.tsx
+#: src/components/Products.tsx
 msgid "预览"
 msgstr "预览"
 
@@ -15871,6 +15995,10 @@ msgstr "飞书默认档位"
 msgid "饼图"
 msgstr "饼图"
 
+#: src/pages/DeskCard.tsx
+msgid "首页说的话由谁接。只管网页，飞书照旧。"
+msgstr "首页说的话由谁接。只管网页，飞书照旧。"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "驳回候选"
 msgstr "驳回候选"
@@ -16000,124 +16128,3 @@ msgstr "默认等宽字体"
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "默认设备"
-
-#. placeholder {0}: saved.name
-#. placeholder {1}: saved.home
-#: src/pages/ProjectSpares.tsx
-msgid "「{0}」在 {1} 上。选中的设备会留一份代码。"
-msgstr "「{0}」在 {1} 上。选中的设备会留一份代码。"
-
-#: src/pages/ProjectSpares.tsx
-msgid "不在线"
-msgstr "不在线"
-
-#: src/pages/ProjectSpares.tsx
-msgid "从哪个分支开始"
-msgstr "从哪个分支开始"
-
-#: src/pages/ProjectSpares.tsx
-msgid "仓库的默认分支"
-msgstr "仓库的默认分支"
-
-#: src/pages/ProjectSpares.tsx
-msgid "代码备好了"
-msgstr "代码备好了"
-
-#: src/pages/ProjectSpares.tsx
-msgid "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
-msgstr "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
-
-#: src/pages/ProjectSpares.tsx
-msgid "哪些设备能接"
-msgstr "哪些设备能接"
-
-#: src/pages/ProjectSpares.tsx
-msgid "正在准备代码…"
-msgstr "正在准备代码…"
-
-#. placeholder {0}: d.problem
-#: src/pages/ProjectSpares.tsx
-msgid "能接活，但代码没更新成：{0}"
-msgstr "能接活，但代码没更新成：{0}"
-
-#. placeholder {0}: d.problem
-#: src/pages/ProjectSpares.tsx
-msgid "还不能接：{0}"
-msgstr "还不能接：{0}"
-
-#: src/components/home/Desk.tsx
-msgid "不用办了"
-msgstr "不用办了"
-
-#: src/components/chat/Composer.tsx
-msgid "交给总台"
-msgstr "交给总台"
-
-#: src/components/chat/Composer.tsx
-msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
-msgstr "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
-
-#: src/pages/DeskCard.tsx
-msgid "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
-msgstr "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
-
-#: src/components/home/Desk.tsx
-msgid "总台：{words}"
-msgstr "总台：{words}"
-
-#: src/pages/DeskCard.tsx
-msgid "总台主会话"
-msgstr "总台主会话"
-
-#: src/pages/DeskCard.tsx
-msgid "总台主会话（试用）"
-msgstr "总台主会话（试用）"
-
-#: src/pages/DeskCard.tsx
-msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
-msgstr "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
-
-#: src/pages/DeskCard.tsx
-msgid "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
-msgstr "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
-
-#: src/pages/DeskCard.tsx
-msgid "打开这条对话"
-msgstr "打开这条对话"
-
-#: src/components/chat/Composer.tsx
-msgid "插队"
-msgstr "插队"
-
-#: src/components/home/Desk.tsx
-msgid "放着"
-msgstr "放着"
-
-#: src/components/home/Desk.tsx
-msgid "放着 {later} 件"
-msgstr "放着 {later} 件"
-
-#: src/components/home/Desk.tsx
-#: src/components/home/Reply.tsx
-msgid "没处理"
-msgstr "没处理"
-
-#: src/components/home/Desk.tsx
-msgid "没处理 {lying} 件"
-msgstr "没处理 {lying} 件"
-
-#: src/pages/DeskCard.tsx
-msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
-msgstr "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
-
-#: src/pages/DeskCard.tsx
-msgid "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
-msgstr "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
-
-#: src/components/chat/Composer.tsx
-msgid "由它答，或者派出去再跟到底"
-msgstr "由它答，或者派出去再跟到底"
-
-#: src/pages/DeskCard.tsx
-msgid "首页说的话由谁接。只管网页，飞书照旧。"
-msgstr "首页说的话由谁接。只管网页，飞书照旧。"

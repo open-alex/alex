@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Link } from "wouter";
 import { api, type Product } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
+import { openPreview } from "@/components/preview/opened";
 import "./products.css";
 
 /** 到哪一步了，写成几个字。是 Alex 查到的还是执行器说的，差别写在 title 里。 */
@@ -27,10 +28,12 @@ const past = (p: Product) => p.state === "replaced" || p.state === "dropped";
 function Row({ product: p }: { product: Product }) {
   const state = productState(p);
   const { added = 0, removed = 0, file_count: count = 0 } = p;
+  // 类型先看文件名，原来的名字比标题靠得住。
+  const look = () => openPreview({ asset: p.asset_id!, name: p.path?.split("/").pop() || p.title });
   return (
     <li className="made" data-product={p.kind} data-state={p.state}>
       {picture(p) && !past(p) && (
-        <a href={api.assetInlineUrl(p.asset_id!)} target="_blank" rel="noreferrer" aria-label={t`打开图片：${p.title}`}><img src={api.assetInlineUrl(p.asset_id!)} alt="" loading="lazy" /></a>
+        <button type="button" className="made-shot" onClick={look} aria-label={t`打开图片：${p.title}`}><img src={api.assetInlineUrl(p.asset_id!)} alt="" loading="lazy" /></button>
       )}
       <div>
         <div className="made-top">
@@ -45,6 +48,7 @@ function Row({ product: p }: { product: Product }) {
           {p.result_id && <Link href={"/results/" + p.result_id}>{t`看这件事项`}</Link>}
           {p.commit && <code title={p.commit}>{p.commit.slice(0, 9)}</code>}
           {p.url && <a href={p.url} target="_blank" rel="noreferrer">{t`打开`}<Icon name="arrowR" /></a>}
+          {p.asset_id && !picture(p) && <button type="button" className="made-look" onClick={look}>{t`预览`}</button>}
           {p.asset_id && !picture(p) && <a href={api.assetDownloadUrl(p.asset_id)}>{t`下载`}</a>}
         </div>
       </div>
