@@ -1,0 +1,12 @@
+/* What the rows of the side column bring along, laid out for the inbox cards. */
+.look .ui-ai { --ui-ai-size: var(--text-nav); --ui-ai-small: var(--text-caption); }
+.look .ui-ai .hm-sw-more { padding: 0; }
+.look .ui-ai .hm-sw-acts { padding: 0; }
+.look .ui-ai .hm-said { left: 0; }
+.look .ui-ai > :is(.companion-quiet-note, .hm-note, .hm-all, [role=alert]) { margin: 0; padding: 6px 10px 8px; }
+/* Decided: the result stands where the buttons were. The state above only fades, so that nothing moves. */
+.ui-ai [data-said] .ui-ai__state { opacity: .45; }
+.hm-in-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-caption); }
+/* The panel cuts off what reaches past it: room for the focus ring of what stands at its edge. */
+.look .ui-ai .ui-ai__clip { margin-inline: -4px; padding-inline: 4px; }
+.hm-in-links > .hm-to { margin: 0; }

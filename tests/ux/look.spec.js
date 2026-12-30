@@ -76,7 +76,7 @@ const both = {
 };
 const size = {
   1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "28px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
-    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "16px" }, "[data-owner-card] .companion-orow-title": { "font-size": "13.5px" } },
+    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "16px" }, "[data-owner-card] .ui-ai__title": { "font-size": "13.5px" } },
   390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
 // 气泡的底是中性的，不是原型的浅蓝。

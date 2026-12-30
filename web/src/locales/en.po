@@ -11537,6 +11537,7 @@ msgstr "Waiting for you and in progress"
 #: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
+#: src/components/home/Side.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/twigs.ts
 msgid "等你批准"
