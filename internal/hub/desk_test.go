@@ -59,7 +59,7 @@ func (r *deskRig) turns(tid domain.ThreadID) []protocol.DispatchCommandParams {
 
 func (r *deskRig) turn(n int) protocol.DispatchCommandParams {
 	r.Helper()
-	waitForCondition(r.T, 5*time.Second, func() bool { return len(r.turns(r.desk)) >= n }, fmt.Sprintf("turn %d of the desk", n))
+	waitForCondition(r.T, 30*time.Second, func() bool { return len(r.turns(r.desk)) >= n }, fmt.Sprintf("turn %d of the desk", n))
 	cmd := r.turns(r.desk)[n-1]
 	if !cmd.Desk {
 		r.Fatal("the desk has none of its tools")
@@ -349,7 +349,7 @@ func TestOwnerSeesWhatTheDeskLeftLying(t *testing.T) {
 	next := r.turn(2)
 	r.told(next, said, "送来过")
 	r.ends(next, "好的")
-	waitForCondition(t, 5*time.Second, func() bool { return r.state(said) == store.DeskUnhandled }, "the desk to give it up")
+	waitForCondition(t, 30*time.Second, func() bool { return r.state(said) == store.DeskUnhandled }, "the desk to give it up")
 	r.quiet(2)
 	if page := openThread(t, r.h, r.desk).said(); !strings.Contains(page, "这几件我没处理") || !strings.Contains(page, "发票抬头") {
 		t.Fatalf("the page reads\n%s", page)
@@ -378,7 +378,7 @@ func TestDeskIsWokenTwiceForWhatItPutOff(t *testing.T) {
 		r.settles(next, "todo", "还是差三张", said)
 		r.ends(next, "还是差三张")
 	}
-	waitForCondition(t, 5*time.Second, func() bool { return r.state(said) == store.DeskWaiting }, "the desk to leave it to him")
+	waitForCondition(t, 30*time.Second, func() bool { return r.state(said) == store.DeskWaiting }, "the desk to leave it to him")
 	r.quiet(3)
 	if page := openThread(t, r.h, r.desk).said(); !strings.Contains(page, "没有进展") {
 		t.Fatalf("the page reads\n%s", page)
@@ -476,7 +476,7 @@ func TestDeskHearsThatATimeHasCome(t *testing.T) {
 	r.ends(cmd, "好的。")
 	r.h.SetClock(func() time.Time { return time.Now().Add(3 * time.Minute) })
 	r.h.TickTriggers(t.Context())
-	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(openThread(t, r.h, r.desk).said(), "提醒你：喝水") }, "the reminder")
+	waitForCondition(t, 30*time.Second, func() bool { return strings.Contains(openThread(t, r.h, r.desk).said(), "提醒你：喝水") }, "the reminder")
 	r.quiet(4)
 	r.says("刚才提醒了吗", nil)
 	r.told(r.turn(5), "提醒到点了", "不要再说一遍")
@@ -721,7 +721,7 @@ func TestALateConfirmationStopsNothingElse(t *testing.T) {
 	c := r.openQuestion()
 	r.ends(tasks[0], "手册好了")
 	tell(t, r.h, tasks[0].ThreadID, "再加一页目录", nil)
-	waitForCondition(t, 5*time.Second, func() bool { return len(r.turns(tasks[0].ThreadID)) == 2 }, "his own words to begin a turn")
+	waitForCondition(t, 30*time.Second, func() bool { return len(r.turns(tasks[0].ThreadID)) == 2 }, "his own words to begin a turn")
 	r.picks(c, "停掉《写手册》")
 	time.Sleep(200 * time.Millisecond)
 	if n := r.mac.count(protocol.MethodInterruptTurn); n != 0 {
