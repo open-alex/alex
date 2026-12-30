@@ -38,9 +38,9 @@ type nodeConn struct {
 	workdirProbe    bool // protected by NodeHub.mu
 	turnRights      bool
 	outsiders       bool
+	forks           bool
 	boundedWork     bool
 	oneTool         bool
-	forks           bool
 	version         string
 	commit          string
 	updatePlatform  string
@@ -273,9 +273,9 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.projectDirs = p.ProjectDirs
 	nc.makesDirs = p.MakesDirs
 	nc.outsiders = p.Outsiders
+	nc.forks = p.Forks
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
-	nc.forks = p.Forks
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
@@ -340,6 +340,15 @@ func (nh *NodeHub) describe(n *domain.Node) {
 	if c := nh.conns[n.ID]; c != nil {
 		n.InHub, n.Restarts, n.Service = c.inHub, c.restarts, c.service
 	}
+}
+
+// forks tells whether a device can begin a session as a fork of another. An older
+// one would begin it with nothing, and not say so.
+func (nh *NodeHub) forks(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.forks
 }
 
 func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
@@ -611,15 +620,6 @@ func (nh *NodeHub) oneTool(id domain.NodeID) bool {
 	defer nh.mu.RUnlock()
 	c := nh.conns[id]
 	return c != nil && c.oneTool
-}
-
-// forks tells whether a device can begin a session as a fork of another. An older
-// one would begin it with nothing, and not say so.
-func (nh *NodeHub) forks(id domain.NodeID) bool {
-	nh.mu.RLock()
-	defer nh.mu.RUnlock()
-	c := nh.conns[id]
-	return c != nil && c.forks
 }
 
 // noteFullAccess runs under NodeHub.mu. Older managed programs neither
