@@ -1186,8 +1186,8 @@ msgid "Alex 飞书机器人"
 msgstr "Alex Feishu bot"
 
 #: src/pages/KnowledgePage.tsx
-msgid "Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。"
-msgstr "Alex stops using it at once, and the next turn starts without it. The original conversation stays. You can undo this within 24 hours."
+msgid "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
+msgstr "Alex stops using it at once, and the next turn starts without it. Its earlier versions are forgotten with it. The original conversation stays. You can undo this within 24 hours, after that it is deleted."
 
 #: src/components/home/Reply.tsx
 msgid "Alex，{at}"
@@ -1609,8 +1609,8 @@ msgid "不发了"
 msgstr "Don’t send"
 
 #: src/pages/KnowledgePage.tsx
-msgid "不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。"
-msgstr "This cannot be undone. It removes only this version from the trash and from search. The original conversation, other versions and existing backups may still contain it."
+msgid "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
+msgstr "This cannot be undone. It removes this entry and its earlier versions, from search as well. The original conversation and existing backups may still contain it."
 
 #: src/components/models/modelUtils.ts
 msgid "不可用"
@@ -6414,8 +6414,8 @@ msgid "已检查 {0} 条"
 msgstr "Checked {0}"
 
 #: src/pages/KnowledgePage.tsx
-msgid "已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。"
-msgstr "Removed from the trash and from search. The original conversation, other versions and existing backups were not touched."
+msgid "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
+msgstr "Removed from the trash and from search, together with its earlier versions. The original conversation and existing backups were not touched."
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "已清除清单，现有项目保持不变。"

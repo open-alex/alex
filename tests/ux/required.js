@@ -44,7 +44,7 @@ export default class RequiredFlows {
       "patrol.spec.js": 2,
       "partial-table.spec.js": 1,
       "language.spec.js": 8,
-      "knowledge.spec.js": 7,
+      "knowledge.spec.js": 8,
       "known.spec.js": 1,
       "preferences.spec.js": 3,
       "meet.spec.js": 12,
