@@ -28,7 +28,7 @@ test.describe("域名入口", () => {
 
     await (await inMenu(page, "事项")).click();
     const lane = page.locator("[data-progress-lane=owner]"), stopped = page.locator("[data-progress-state=outcome_unknown]");
-    await expect(lane.getByRole("heading")).toHaveText("等你2");
+    await expect(lane.getByRole("heading", { level: 2 })).toHaveText("等你2");
     await expect(lane.locator("article"), "要他定的那件").toHaveCount(1);
     await expect(stopped.locator("article"), "没做完的接着列，算在上面那个数里").toHaveCount(1);
     await expect(stopped).toContainText("没做完");

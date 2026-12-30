@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
 import { gitToolPath } from "./git-tool.js";
-import { folders, mode, openBar, worksIn } from "./home.js";
+import { folders, mode, openBar, unfoldCards, worksIn } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -312,6 +312,8 @@ test("他那边也改了同一处的，在「等你」里不直接放，请他�
   await repo.write("package.json", text("1.0.0"));
   await page.goto("/");
   const row = waits(page);
+  await expect(row).toHaveCount(1);
+  await unfoldCards(page);
   await button(row, "放回去").click();
   await expect(page.getByRole("alert")).toContainText("这次要先看过再放：打开这条对话");
   await expect(button(row, "放回去")).toBeEnabled();

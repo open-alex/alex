@@ -30,6 +30,8 @@ export type ApprovalCardProps = Omit<ComponentPropsWithRef<"article">, "title"> 
   meta?: ReactNode;
   /** No frame of its own: the list around it has one, and lines keep the rows apart */
   plain?: boolean;
+  /** Only the request and the buttons: the card it opens in has said the rest */
+  bare?: boolean;
   /** What is to be approved */
   children?: ReactNode;
   /** Beside the buttons */
@@ -42,7 +44,7 @@ export type ApprovalCardProps = Omit<ComponentPropsWithRef<"article">, "title"> 
   settled?: { status: "approved" | "denied"; label: string };
 };
 
-export function ApprovalCard({ title, description, kind, flags, meta, plain, children, note, approve, deny, hint, settled, className, ...rest }: ApprovalCardProps) {
+export function ApprovalCard({ title, description, kind, flags, meta, plain, bare, children, note, approve, deny, hint, settled, className, ...rest }: ApprovalCardProps) {
   const id = useId();
   const result = useRef<HTMLSpanElement>(null);
   // The pressed button is gone, the focus stays in the card.
@@ -65,10 +67,18 @@ export function ApprovalCard({ title, description, kind, flags, meta, plain, chi
     </button>
   );
 
+  const tags = (kind || !!flags?.length) && (
+    <div className="ui-ap__tags">
+      {kind && <span className="ui-ap__tag">{kind}</span>}
+      {flags?.map((flag) => <span key={flag} className="ui-ap__tag" data-flag>{flag}</span>)}
+    </div>
+  );
+  const Box = bare ? "div" : "article";
+
   return (
-    <article aria-labelledby={rest["aria-label"] ? undefined : id} {...rest} className={["ui-ap", className].filter(Boolean).join(" ")} data-status={settled?.status ?? "pending"} data-plain={plain || undefined}>
+    <Box role={bare ? "group" : undefined} aria-labelledby={rest["aria-label"] ? undefined : id} {...rest as ComponentPropsWithRef<"div">} className={["ui-ap", className].filter(Boolean).join(" ")} data-status={settled?.status ?? "pending"} data-plain={plain || undefined} data-bare={bare || undefined}>
       <style href="ui-approval-card" precedence="default">{css}</style>
-      <div className="ui-ap__head">
+      {bare ? tags : <div className="ui-ap__head">
         <span className="ui-ap__icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M12 3 5 5.8v5.4c0 4.3 2.9 8.2 7 9.8 4.1-1.6 7-5.5 7-9.8V5.8L12 3Z" />
@@ -80,13 +90,8 @@ export function ApprovalCard({ title, description, kind, flags, meta, plain, chi
           {meta && <p className="ui-ap__desc">{meta}</p>}
           {description && <p className="ui-ap__desc" dir="auto">{description}</p>}
         </div>
-        {(kind || !!flags?.length) && (
-          <div className="ui-ap__tags">
-            {kind && <span className="ui-ap__tag">{kind}</span>}
-            {flags?.map((flag) => <span key={flag} className="ui-ap__tag" data-flag>{flag}</span>)}
-          </div>
-        )}
-      </div>
+        {tags}
+      </div>}
       {children}
       <div className="ui-ap__foot">
         {note && <div className="ui-ap__note">{note}</div>}
@@ -106,7 +111,7 @@ export function ApprovalCard({ title, description, kind, flags, meta, plain, chi
           )}
         </div>
       </div>
-    </article>
+    </Box>
   );
 }
 
@@ -136,6 +141,8 @@ const css = /* css */ `
 .ui-ap *, .ui-ap *::before, .ui-ap *::after { box-sizing: border-box; }
 .ui-ap:focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 2px; }
 
+.ui-ap[data-bare] { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.ui-ap[data-bare] > .ui-ap__tags { justify-content: flex-start; padding-top: 0; }
 .ui-ap[data-plain] { padding: 12px 8px; border-radius: 0; background: none; box-shadow: none; }
 
 .ui-ap__head {
@@ -318,6 +325,6 @@ const css = /* css */ `
 :root.reduce-motion :is(.ui-ap__result, .ui-ap__mark path) { animation: none; }
 :root.reduce-motion .ui-ap__spinner { animation-duration: 1.6s; }
 @media (forced-colors: active) {
-  .ui-ap:not([data-plain]), .ui-ap__btn { border: 1px solid CanvasText; }
+  .ui-ap:not([data-plain], [data-bare]), .ui-ap__btn { border: 1px solid CanvasText; }
 }
 `;

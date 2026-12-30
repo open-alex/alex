@@ -106,6 +106,7 @@ SOFTWARE.
 affectUI (https://www.affectui.com)
 The *-clean.tsx files in web/src/components/affect are MIT licensed,
 Copyright (c) 2026 Florian Höller (adfects). Each file links to the full text.
+web/src/components/affect/agent-inbox.tsx,
 web/src/components/affect/agent-tree.tsx,
 web/src/components/affect/approval-card.tsx and
 web/src/components/affect/model-picker.tsx are part of affectUI Pro. They are licensed

@@ -5456,6 +5456,7 @@ msgid "定时任务没能开始"
 msgstr "Scheduled tasks that could not start"
 
 #: src/components/approvals/ApprovalRequest.tsx
+#: src/components/home/Side.tsx
 msgid "审批"
 msgstr "Approval"
 
@@ -7045,6 +7046,7 @@ msgid "所在项目"
 msgstr "In projects"
 
 #. placeholder {0}: item.title
+#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "所属对话：{0}"
 msgstr "Conversation: {0}"
@@ -11593,6 +11595,7 @@ msgstr "Waiting for you and in progress"
 #: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
+#: src/components/home/Side.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/twigs.ts
 msgid "等你批准"
@@ -13366,6 +13369,7 @@ msgid "这一档里现在没有适合起标题的执行器，新对话先用你�
 msgstr "No executor in this tier can name conversations right now, so new ones keep your first message as their title"
 
 #: src/components/approvals/ApprovalRequest.tsx
+#: src/components/home/Side.tsx
 msgid "这一步已经处理过了"
 msgstr "This step has already been dealt with"
 

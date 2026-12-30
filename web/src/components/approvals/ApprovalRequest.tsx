@@ -7,7 +7,7 @@ import type { RowProps } from "@/components/OwnerList";
 import { answerApproval, isOver, useAnswered, useOver } from "@/lib/approvalAnswer";
 
 /** 等他批的一步。总台右栏、事项页和对话里都是这一张，按钮什么时候能按也只在这里定。 */
-export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallback, from, meta, plain, name, fold, raw, unread, children, ...rest }: {
+export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallback, from, meta, plain, bare, name, fold, raw, unread, children, ...rest }: {
   own: RowProps<T>;
   id: string;
   /** 还没读到就两样都不能按。 */
@@ -22,6 +22,8 @@ export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallbac
   meta?: ReactNode;
   /** 外面的清单已经有框，卡自己不再画。 */
   plain?: boolean;
+  /** 摊开在收件卡里：标题、类型和设备那张卡已经写了，只要内容和按钮。 */
+  bare?: boolean;
   /** 办好以后写在清单下面的是哪件事。 */
   name?: string;
   fold: number;
@@ -29,7 +31,7 @@ export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallbac
   raw?: boolean;
   unread?: ReactNode;
   children?: ReactNode;
-  "data-row": string;
+  "data-row"?: string;
   "data-said"?: string;
   "data-approval-card"?: boolean;
   "data-approval-row"?: boolean;
@@ -62,10 +64,11 @@ export function ApprovalRequest<T>({ own, id, info, gone, readAt, title, fallbac
       aria-label={t`等你批准：${words}`}
       title={title ? title(words) : words}
       description={from}
-      kind={info?.Shown.kind ?? t`审批`}
+      kind={bare ? undefined : info?.Shown.kind ?? t`审批`}
       flags={info?.Shown.flags}
       meta={meta}
       plain={plain}
+      bare={bare}
       note={info && <span data-approval-deadline>{shut ? t`这一步已经处理过了` : over ? t`已过期，不能再批准` : approvalDeadline(info)}</span>}
       approve={action(true)}
       deny={action(false)}

@@ -5456,6 +5456,7 @@ msgid "定时任务没能开始"
 msgstr "定时任务没能开始"
 
 #: src/components/approvals/ApprovalRequest.tsx
+#: src/components/home/Side.tsx
 msgid "审批"
 msgstr "审批"
 
@@ -7045,6 +7046,7 @@ msgid "所在项目"
 msgstr "所在项目"
 
 #. placeholder {0}: item.title
+#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "所属对话：{0}"
 msgstr "所属对话：{0}"
@@ -11593,6 +11595,7 @@ msgstr "等你和正在做"
 #: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
+#: src/components/home/Side.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/twigs.ts
 msgid "等你批准"
@@ -13366,6 +13369,7 @@ msgid "这一档里现在没有适合起标题的执行器，新对话先用你�
 msgstr "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 
 #: src/components/approvals/ApprovalRequest.tsx
+#: src/components/home/Side.tsx
 msgid "这一步已经处理过了"
 msgstr "这一步已经处理过了"
 

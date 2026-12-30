@@ -24,7 +24,7 @@ flowchart TD
 [Approval Card](https://www.affectui.com/components/approval-card) 用在总台右栏、总台正在做的那一行、事项页和会话里，四处是同一个 [ApprovalRequest](../../web/src/components/approvals/ApprovalRequest.tsx)，外观在 [approval-card.tsx](../../web/src/components/affect/approval-card.tsx)。
 
 - 去掉了原组件的倒计时、到时自动拒绝、Esc 和 ⌘↵ 快捷键、“始终允许”、编辑按钮和风险等级。Hub 没有给这些数据，或者会替本人作决定。标签只写 Hub 给出的步骤类型和要留意的地方。
-- 卡只有一层框，没有灰色托盘。设备和等了多久写在标题下面，按钮在卡内底部。右栏和事项页的清单里卡不画框，几件之间用一条线隔开。
+- 卡只有一层框，没有灰色托盘。设备和等了多久写在标题下面，按钮在卡内底部。右栏里它只出内容和按钮，标题写在收件卡上。右栏和事项页的清单里卡不画框，几件之间用一条线隔开。
 - 有效期只写到几点。到点以后批准按钮关掉，作废仍由 Hub 处理。
 - 请求没读到、内容没收全、已过期、正在处理、已经处理过，都不能批准。折着的内容是完整的，可以直接批准。
 - 同一请求在一处按下，同一页面的另一处也锁上。在别的设备上处理过的，清单重读后收走。没办成就把按钮还回来，原因写在清单上面。
@@ -42,11 +42,11 @@ flowchart TD
 
 ## 其余候选
 
-下面是选型建议。Alex 已有部分对应能力，表中列的是值得借鉴的具体交互。除审批卡和模型选择已接入，其余 Pro 组件尚未安装。
+下面是选型建议。Alex 已有部分对应能力，表中列的是值得借鉴的具体交互。除审批卡、模型选择和收件箱已接入，其余 Pro 组件尚未安装。
 
 | 用户要解决的问题 | 参考 | 放在哪里 | 怎么验 |
 | --- | --- | --- | --- |
-| 哪件事等我决定 | [Agent Inbox](https://www.affectui.com/components/agent-inbox) | 总台右栏，按需展开一条记录，首行给出原因和下一步 | 从手机和桌面都可直接处理；另一端处理后旧按钮失效 |
+| 哪件事等我决定 | [Agent Inbox](https://www.affectui.com/components/agent-inbox) | 已接入。总台右栏，按需展开一条记录，首行给出原因和下一步；只有一件时直接摊开 | 从手机和桌面都可直接处理；另一端处理后旧按钮失效 |
 | 为什么没开始 | [Agent Queue](https://www.affectui.com/components/agent-queue) | 点开排队状态看设备、槽位和排在前面的工作 | 离线、已满和额度不足显示不同原因；没有可靠时间不预测 |
 | 刚补充的要求有没有听到 | [Agent Steering](https://www.affectui.com/components/agent-steering) | 就在补充的原话下方显示送达、本轮采纳或下一轮处理 | 在慢回执、断线和停止时不能把未送达写成已生效 |
 | 回答断了一次还能读吗 | [Response Stream](https://www.affectui.com/components/response-stream) | 会话正文保留原位置，底部承接重试、继续和结束状态 | 旧事件不能清掉新一轮；上一段不能重复出现 |

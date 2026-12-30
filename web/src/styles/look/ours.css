@@ -280,7 +280,6 @@
   .look .hm-way-over > b { font-weight: 500; color: var(--text); }
 
   /* Several cards can wait in one turn. They keep the width of the reading column. */
-  .look [data-owner-card] :is(.ui-ap + [data-row], [data-row] + .ui-ap) { border-top: 1px solid var(--hairline); }
   .look [data-doing] .hm-needs { margin-top: 8px; }
   .look .hm-needs { gap: 10px; width: 100%; max-width: 600px; }
   .look .hm-needs > div { display: flex; flex-direction: column; gap: 10px; width: 100%; }

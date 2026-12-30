@@ -195,11 +195,18 @@ export async function more(page, name) {
 export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
 export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
 export const tally = (words, n) => new RegExp(`^${words} ${n}( 件)?$`);
-/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。 */
-export async function openBar(page) {
+/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。等他的几张卡也摊开，cards 写 false 就不摊。 */
+export async function openBar(page, { cards = true } = {}) {
   await expect(async () => {
     const panel = page.locator("[data-work-panel]");
     if (!(await panel.isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
     await expect(panel).toBeInViewport({ timeout: 1000 });
   }).toPass();
+  if (cards) await unfoldCards(page);
+}
+/** 等他的每一件收成一张卡，点一下摊开，里面才有内容和按钮。后来的一件也是收着的。 */
+export async function unfoldCards(page) {
+  const shut = page.locator("[data-owner-card] .ui-ai__card-main[aria-expanded=false]");
+  while (await shut.count()) await shut.first().click();
+  await expect.poll(() => page.locator("[data-owner-card]").evaluateAll((all) => all.some((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === "running"))), { message: "都摊开了，不再动" }).toBe(false);
 }

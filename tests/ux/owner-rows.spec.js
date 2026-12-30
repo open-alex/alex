@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openBar } from "./home.js";
+import { openBar, unfoldCards } from "./home.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
 test.describe.configure({ mode: "parallel" });
@@ -206,6 +206,8 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       await expect(came).toHaveText("又来了 1 件");
       await came.click();
       await expect(came).toHaveCount(0);
+      await unfoldCards(page);
+      await rows(page).filter({ hasText: "甲" }).scrollIntoViewIfNeeded();
       await expect(button(rows(page).filter({ hasText: "甲" }), "批准")).toBeInViewport({ ratio: 1 });
     });
 
@@ -296,8 +298,11 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       await expect(dialog).toHaveCount(0);
       const thread = (await progress(request)).owner[0]?.thread_id ?? (await (await request.get("/api/v1/threads")).json()).threads[0].ID;
       await expect.poll(async () => JSON.stringify((await (await request.get("/api/v1/threads/" + thread)).json()).messages)).toContain("先别发，等我看过再说");
-      // 发出去了，下次打开是空的。
-      await button(row, "说下一步").click({ timeout: 15_000 });
+      // 发出去了，下次打开是空的。它换了一版，卡片又是收着的。
+      await expect(async () => {
+        if (path === "/") await unfoldCards(page);
+        await button(row, "说下一步").click({ timeout: 2000 });
+      }).toPass({ timeout: 15_000 });
       await expect(words).toHaveValue("");
     });
 
@@ -335,6 +340,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
       await expect(rows(page)).toHaveCount(4);
       // 批掉的那件后来做完了，会列到下面去；只留“等你”，页面才正好短一行。
       await page.addStyleTag({ content: path === "/" ? "[data-doing-card] {display:none}" : "[data-progress-group]:not([data-progress-group=owner]), [data-progress-state] {display:none}" });
+      if (path === "/") await settledPanel(page.locator("[data-owner-card]"));
       await bottom(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
       await expect(button(rows(page).last(), "批准")).toBeEnabled();
       await page.waitForTimeout(900);

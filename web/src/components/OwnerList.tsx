@@ -211,15 +211,12 @@ const buttons = (own: RowProps<ProgressItem>, acts: OwnerAct[]) => acts.map(({ l
   <Button key={label} {...act(own, said)} variant={primary ? "primary" : "secondary"} disabled={off} onClick={run}>{label}</Button>
 ));
 
-/** 等他批准的一步，首页右栏和事项页共用。 */
-export function ApprovalRow({ own, now, info, gone, unread, nodeName }: { own: RowProps<ProgressItem>; now: number } & Omit<ReturnType<typeof useToApprove>, "info" | "gone"> & { info?: ApprovalInfo; gone: boolean }) {
+/** 等他批准的一步，首页右栏和事项页共用。右栏里它摊开在收件卡里，行的标记和标题都在那张卡上。 */
+export function ApprovalRow({ own, now, info, gone, unread, nodeName, bare }: { own: RowProps<ProgressItem>; now: number; bare?: boolean } & Omit<ReturnType<typeof useToApprove>, "info" | "gone"> & { info?: ApprovalInfo; gone: boolean }) {
   const { item } = own.row;
   return (
     <ApprovalRequest
-      {...rowProps(own)}
-      data-progress-card
-      data-approval-row
-      plain
+      {...(bare ? { bare } : { ...rowProps(own), "data-progress-card": true, "data-approval-row": true, plain: true })}
       own={own}
       id={item.approval_id!}
       info={info}
