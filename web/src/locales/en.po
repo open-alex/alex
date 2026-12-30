@@ -12018,10 +12018,6 @@ msgstr "No title"
 msgid "没有标题的对话"
 msgstr "Untitled conversation"
 
-#: src/pages/MarketCard.tsx
-msgid "没有清单"
-msgstr "No manifest"
-
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "No independent check recorded"
@@ -15506,6 +15502,10 @@ msgstr "No bot yet"
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没有检查记录。"
 msgstr "No checks yet."
+
+#: src/pages/MarketCard.tsx
+msgid "还没有浏览过"
+msgstr "Not browsed yet"
 
 #: src/components/models/modelUtils.ts
 msgid "还没有登录。在这台设备上登录后，直接发一句就行。"
