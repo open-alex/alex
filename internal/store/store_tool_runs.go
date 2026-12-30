@@ -221,7 +221,8 @@ func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.Thread
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
 		        input_preview, output_preview, status, duration_ms, started_at, completed_at,
 		        COALESCE(progress_before,''),progress_before IS NULL,pictures
-		 FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?
+		 FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?1
+		       AND message_id NOT IN (SELECT id FROM messages WHERE thread_id=?1 AND replaced_by<>'')
 		       ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?)
 		 ORDER BY rtrim(started_at,'Z'),ordinal`,
 		string(threadID), limit,

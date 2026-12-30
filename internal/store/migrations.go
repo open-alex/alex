@@ -496,6 +496,7 @@ UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WH
 		{"sessions", "handoff_from_session_id", `ALTER TABLE sessions ADD COLUMN handoff_from_session_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "external_msg_id", `ALTER TABLE messages ADD COLUMN external_msg_id TEXT NOT NULL DEFAULT ''`},
 		{"messages", "recalled", `ALTER TABLE messages ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0`},
+		{"messages", "replaced_by", `ALTER TABLE messages ADD COLUMN replaced_by TEXT NOT NULL DEFAULT ''`}, // see ReplaceFrom
 		{"messages", "unfinished", `ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0`},
 		// NULL means an older writer, before ordinary messages explicitly wrote ''.
 		{"messages", "error_class", `ALTER TABLE messages ADD COLUMN error_class TEXT`},

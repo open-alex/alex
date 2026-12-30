@@ -1309,6 +1309,8 @@ export interface SendChatPayload {
   model?: string;
   effort?: string;
   cwd?: string;
+  /** 改了重发的是哪一句。它和后面的都不再算数。 */
+  replaces?: string;
   prompt: string;
   asset_ids?: string[];
   permission_mode?: PermissionMode;

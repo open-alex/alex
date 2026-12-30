@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,12 +27,31 @@ var errNoBranch = refusal(say.Later("这条回答不能分支到新对话"))
 // branchAt looks up an answer of the owner's own. What others can read, or take part
 // in, has rights of its own that a new conversation would not have.
 func branchAt(ctx context.Context, h *Hub, id domain.MessageID) (*branching, error) {
+	b, err := branchedAt(ctx, h, id)
+	if err == nil && b.at.Recalled {
+		return nil, errNoBranch
+	}
+	return b, err
+}
+
+// branchedAt is for a branch that is there already. It keeps what was said before it,
+// even if the owner has said that anew in the other conversation since.
+func branchedAt(ctx context.Context, h *Hub, id domain.MessageID) (*branching, error) {
 	found, err := h.store.Words(ctx, []domain.MessageID{id}, 0)
 	at, there := found[id]
 	if err != nil {
 		return nil, err
 	}
-	if !there || at.Recalled || at.Unfinished || at.SenderType != "assistant" || at.SessionID == "" {
+	if there && at.Recalled {
+		list, err := h.store.SaidUpTo(ctx, at.ThreadID, id)
+		if err != nil {
+			return nil, err
+		}
+		if n := len(list); n == 0 || list[n-1].Recalled {
+			return nil, errNoBranch
+		}
+	}
+	if !there || at.Unfinished || at.SenderType != "assistant" || at.SessionID == "" {
 		return nil, errNoBranch
 	}
 	th, err := h.store.GetThread(ctx, at.ThreadID)
@@ -89,7 +107,7 @@ func branchFor(ctx context.Context, h *Hub, req SendRequest) (*branching, error)
 	if at == "" {
 		return nil, nil
 	}
-	return branchAt(ctx, h, at)
+	return branchedAt(ctx, h, at)
 }
 
 // filesIn is where the files are that were spoken of, if the conversation was about no
@@ -195,7 +213,7 @@ func roundsBefore(ctx context.Context, h *Hub, m handoff) ([]noteRound, error) {
 	if err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN system_state f ON f.key='fresh:'||s.id WHERE s.thread_id=? AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='aside:'||s.id))`, m.thread.ID).Scan(&left); err != nil || left {
 		return nil, err
 	}
-	b, err := branchAt(ctx, h, begun[m.thread.ID].At)
+	b, err := branchedAt(ctx, h, begun[m.thread.ID].At)
 	if err != nil {
 		return nil, nil //nolint:nilerr // taken back since, or not his alone any more
 	}
@@ -221,12 +239,11 @@ type branchView struct {
 func (b *branching) view(ctx context.Context, h *Hub) (branchView, error) {
 	v := branchView{From: openedFrom{ID: b.thread.ID, Title: cleanThreadTitle(b.thread.Title)}, Message: b.at.ID}
 	for b != nil && len(v.Messages) < shownBefore {
-		list, err := h.store.ListMessages(ctx, b.thread.ID, math.MaxInt32)
+		list, err := h.store.SaidUpTo(ctx, b.thread.ID, b.at.ID)
 		if err != nil {
 			return v, err
 		}
-		end := slices.IndexFunc(list, func(x domain.Message) bool { return x.ID == b.at.ID }) + 1
-		said := slices.DeleteFunc(list[:end], func(x domain.Message) bool {
+		said := slices.DeleteFunc(list, func(x domain.Message) bool {
 			return x.Recalled || x.SenderType != "user" && x.SenderType != "assistant"
 		})
 		v.Messages = append(said, v.Messages...)
@@ -236,7 +253,7 @@ func (b *branching) view(ctx context.Context, h *Hub) (branchView, error) {
 		}
 		if at := begun[b.thread.ID].At; at == "" {
 			b = nil
-		} else if b, err = branchAt(ctx, h, at); err != nil {
+		} else if b, err = branchedAt(ctx, h, at); err != nil {
 			b = nil
 		}
 	}
@@ -253,7 +270,7 @@ func beforeBranch(ctx context.Context, h *Hub, at domain.MessageID) *branchView 
 	if at == "" {
 		return nil
 	}
-	b, err := branchAt(ctx, h, at)
+	b, err := branchedAt(ctx, h, at)
 	if err != nil {
 		return nil
 	}

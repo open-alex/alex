@@ -587,7 +587,12 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 	if err = cmp.Or(err, e, e2); err != nil {
 		return nil, err
 	}
-	list, err := h.store.ListMessages(ctx, m.thread.ID, math.MaxInt32)
+	var list []domain.Message
+	if m.upto != "" {
+		list, err = h.store.SaidUpTo(ctx, m.thread.ID, m.upto)
+	} else {
+		list, err = h.store.ListMessages(ctx, m.thread.ID, math.MaxInt32)
+	}
 	if err != nil {
 		return nil, err
 	}

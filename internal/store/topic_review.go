@@ -28,7 +28,7 @@ var topicSource = aMatter + `
  AND t.chat_id IN (SELECT id FROM chats WHERE channel IN ('web','feishu'))
  AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='` + coverageKey("") + `'||t.id)
  AND NOT EXISTS (SELECT 1 FROM messages m LEFT JOIN system_state o ON o.key='owner-word:'||m.id
-   WHERE m.thread_id=t.id AND (m.recalled OR (m.sender_type='user' AND coalesce(o.value,'') NOT IN ('web',?2))))
+   WHERE m.thread_id=t.id AND m.replaced_by='' AND (m.recalled OR (m.sender_type='user' AND coalesce(o.value,'') NOT IN ('web',?2))))
  AND NOT EXISTS (SELECT 1 FROM topic_reviews r WHERE r.thread_id=t.id AND r.dismissed)`
 
 // Never move the head of an existing topic, or a conversation it was once
