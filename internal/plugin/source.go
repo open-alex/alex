@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -72,6 +73,9 @@ func (s GitSource) validate() error {
 	}
 	switch u.Scheme {
 	case "https", "ssh":
+		if forbiddenUserinfo(u) {
+			return fmt.Errorf("remove HTTPS user information or SSH password from Git URL")
+		}
 		if u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") || strings.HasPrefix(u.User.Username(), "-") {
 			return fmt.Errorf("invalid Git host or username")
 		}
@@ -85,19 +89,28 @@ func (s GitSource) validate() error {
 	return nil
 }
 
+func forbiddenUserinfo(u *url.URL) bool {
+	_, password := u.User.Password()
+	return u.User != nil && (u.Scheme != "ssh" || password)
+}
+
 type Marketplace struct {
 	Name, File string
 	Plugins    []Entry
 }
 
 // For relative and local entries Source.Subdir is relative to the marketplace.
-// Unsupported entries stay in order with their original source and a reason.
+// Unsupported entries stay in order. Credentials are never retained.
+// A nil Strict means true. Components are interpreted only when the plugin
+// directory is available and we know whether it has its own manifest.
 type Entry struct {
 	Name, Version, Description string
 	Kind                       string
 	Source                     GitSource
 	UnsupportedReason          string
 	RawSource                  json.RawMessage
+	Strict                     *bool
+	Components                 map[string]json.RawMessage
 }
 
 // ReadMarketplaces returns all present catalogs in Claude, Codex order.
@@ -113,10 +126,7 @@ func ReadMarketplaces(dir string) ([]Marketplace, error) {
 		var doc struct {
 			Name     string
 			Metadata struct{ PluginRoot string }
-			Plugins  []struct {
-				Name, Version, Description string
-				Source                     json.RawMessage
-			}
+			Plugins  []json.RawMessage
 		}
 		ok, err := r.readJSON(file, &doc)
 		if err != nil {
@@ -126,8 +136,24 @@ func ReadMarketplaces(dir string) ([]Marketplace, error) {
 			continue
 		}
 		m := Marketplace{Name: doc.Name, File: file}
-		for _, item := range doc.Plugins {
-			e := Entry{Name: item.Name, Version: item.Version, Description: item.Description, RawSource: item.Source}
+		for _, raw := range doc.Plugins {
+			var item struct {
+				Name, Version, Description string
+				Source                     json.RawMessage
+				Strict                     *bool
+			}
+			if err := json.Unmarshal(raw, &item); err != nil {
+				return nil, fmt.Errorf("%s: plugin entry: %w", file, err)
+			}
+			e := Entry{Name: item.Name, Version: item.Version, Description: item.Description, RawSource: item.Source, Strict: item.Strict}
+			if err := json.Unmarshal(raw, &e.Components); err != nil {
+				return nil, err
+			}
+			for key := range e.Components {
+				if key != "skills" && key != "mcpServers" && !slices.Contains(skippedComponents, key) {
+					delete(e.Components, key)
+				}
+			}
 			if err := e.parseSource(doc.Metadata.PluginRoot); err != nil {
 				e.UnsupportedReason = err.Error()
 			} else if e.Source.URL == "" {
@@ -169,6 +195,11 @@ func (e *Entry) parseSource(prefix string) error {
 		return fmt.Errorf("invalid plugin source")
 	}
 	e.Kind = raw.Source
+	// Do not retain a rejected credential-bearing URL in the raw entry,
+	// even when another field (such as the ref or path) is also invalid.
+	if u, err := url.Parse(raw.URL); !scpSSH.MatchString(raw.URL) && (err != nil || forbiddenUserinfo(u)) {
+		e.RawSource = nil
+	}
 	s := GitSource{URL: raw.URL, Ref: raw.Ref, SHA: raw.SHA}
 	switch raw.Source {
 	case "local":

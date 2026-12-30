@@ -153,3 +153,127 @@ func TestManifestContainment(t *testing.T) {
 		}
 	}
 }
+
+func marketEntry(t *testing.T, dir, item string) Entry {
+	t.Helper()
+	write(t, dir, ".claude-plugin/marketplace.json", `{"name":"market","plugins":[`+item+`]}`)
+	ms, err := ReadMarketplaces(dir)
+	if err != nil || len(ms) != 1 || len(ms[0].Plugins) != 1 {
+		t.Fatalf("read market: %v", err)
+	}
+	return ms[0].Plugins[0]
+}
+
+func TestOptionalManifest(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "pkg")
+	write(t, dir, "skills/a/SKILL.md", "default")
+	write(t, dir, "extra/SKILL.md", "extra")
+	write(t, dir, "dev.alex/config", "config")
+	write(t, dir, ".mcp.json", `{"default":{"command":"node"}}`)
+	write(t, dir, "more.json", `{"additional":{"command":"tool"}}`)
+	m, err := ReadPlugin(dir)
+	if err != nil || m.Name != "pkg" || m.File != "" || !slices.Equal(m.Skills, []string{"skills/a/SKILL.md"}) ||
+		m.MCPServers["default"].Command != "node" || !slices.Equal(m.DevAlex, []string{"dev.alex/config"}) {
+		t.Fatalf("defaults %+v, %v", m, err)
+	}
+
+	e := marketEntry(t, base, `{"name":"listed","version":"1","description":"from entry","source":"./pkg","strict":false,
+		"skills":"./extra","mcpServers":["./more.json",{"inline":{"command":"npx","args":["demo"]}}],
+		"hooks":{},"commands":"./commands","agents":["./ignored"],"userConfig":{},"lspServers":"./ignored.json"}`)
+	m, err = ReadPluginWithEntry(dir, e)
+	if err != nil || m.Name != "listed" || m.Version != "1" || m.Description != "from entry" || m.File != "" ||
+		!slices.Equal(m.Skills, []string{"skills/a/SKILL.md", "extra/SKILL.md"}) ||
+		len(m.MCPServers) != 3 || !m.MCPServers["inline"].UnpinnedDownload || m.MCPServers["additional"].Command != "tool" ||
+		!slices.Equal(m.Skipped, []string{"agents", "commands", "hooks", "lspServers", "userConfig"}) {
+		t.Fatalf("entry %+v, %v", m, err)
+	}
+}
+
+func TestStrictMerge(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "pkg")
+	write(t, dir, ".claude-plugin/plugin.json", `{"name":"manifest","version":"2","description":"plugin","skills":["./other","./skills/a"],
+		"hooks":{},"mcpServers":{"own":{"command":"node"}}}`)
+	for _, name := range []string{"skills/a", "other", "more"} {
+		write(t, dir, name+"/SKILL.md", "skill")
+	}
+	for _, strict := range []string{"", `"strict":true,`} {
+		e := marketEntry(t, base, `{"name":"listed","source":"./pkg","version":"1","description":"listing",`+strict+`
+			"skills":["./more/","./other"],"agents":[],"hooks":{},"mcpServers":"./does-not-exist.json"}`)
+		m, err := ReadPluginWithEntry(dir, e)
+		if err != nil || m.Name != "manifest" || m.Version != "2" || m.Description != "listing" ||
+			!slices.Equal(m.Skills, []string{"skills/a/SKILL.md", "other/SKILL.md", "more/SKILL.md"}) ||
+			!slices.Equal(m.Skipped, []string{"agents", "hooks"}) || len(m.MCPServers) != 1 || m.MCPServers["own"].Command != "node" {
+			t.Fatalf("strict %s: %+v, %v", strict, m, err)
+		}
+	}
+	for _, key := range []string{"commands", "agents", "skills", "hooks", "outputStyles", "themes"} {
+		e := marketEntry(t, base, fmt.Sprintf(`{"name":"listed","source":"./pkg","strict":false,%q:[]}`, key))
+		if _, err := ReadPluginWithEntry(dir, e); err == nil || !strings.Contains(err.Error(), "conflicting manifests") || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s conflict: %v", key, err)
+		}
+	}
+	e := marketEntry(t, base, `{"name":"listed","source":"./pkg","strict":false,"mcpServers":"./missing.json","channels":[]}`)
+	m, err := ReadPluginWithEntry(dir, e)
+	if err != nil || len(m.MCPServers) != 1 || m.MCPServers["own"].Command != "node" {
+		t.Fatalf("non-conflicting: %+v, %v", m, err)
+	}
+}
+
+func TestRootSkill(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "SKILL.md", "single")
+	write(t, dir, "assets/data", "resource")
+	write(t, dir, ".git/config", "not a skill asset")
+	write(t, dir, "hooks/hooks.json", "ignored")
+	write(t, dir, "dev.alex/metadata", "separate component")
+	m, err := ReadPlugin(dir)
+	if err != nil || !slices.Equal(m.Skills, []string{"SKILL.md", "assets/data"}) {
+		t.Fatalf("root skill %+v, %v", m, err)
+	}
+	write(t, dir, "skills/a/SKILL.md", "a")
+	write(t, dir, "skills/b/SKILL.md", "b")
+	m, err = ReadPlugin(dir)
+	if err != nil || !slices.Equal(m.Skills, []string{"skills/a/SKILL.md", "skills/b/SKILL.md"}) {
+		t.Fatalf("default skills %+v, %v", m, err)
+	}
+	e := marketEntry(t, dir, `{"name":"only-b","source":".","skills":["./skills/b"]}`)
+	m, err = ReadPluginWithEntry(dir, e)
+	if err != nil || !slices.Equal(m.Skills, []string{"skills/b/SKILL.md"}) {
+		t.Fatalf("market root %+v, %v", m, err)
+	}
+}
+
+func TestDeclaredSkillContainment(t *testing.T) {
+	dir := t.TempDir()
+	link(t, dir, "escape", t.TempDir())
+	write(t, dir, "file", "not a directory")
+	for _, name := range []string{"./a/../escape", "./escape", "/absolute", "./missing", "./file"} {
+		write(t, dir, "plugin.json", fmt.Sprintf(`{"name":"p","skills":%q}`, name))
+		if _, err := ReadPlugin(dir); err == nil {
+			t.Errorf("accepted skill path %q", name)
+		}
+	}
+}
+
+func TestRejectGitCredentials(t *testing.T) {
+	dir := t.TempDir()
+	for _, user := range []string{"https://hidden@", "https://@", "https://hidden:private@", "https://%68idden@", "ssh://git:private@", "ssh://git:@"} {
+		address := user + "example.invalid/repo"
+		err := (GitSource{URL: address}).validate()
+		if err == nil || strings.Contains(err.Error(), "example.invalid") || strings.Contains(err.Error(), "hidden") || strings.Contains(err.Error(), "private") {
+			t.Error("credential-bearing URL accepted or echoed")
+		}
+		e := marketEntry(t, dir, fmt.Sprintf(`{"name":"demo","source":{"source":"url","url":%q}}`, address))
+		if e.UnsupportedReason == "" || strings.Contains(e.UnsupportedReason, "example.invalid") || e.Source.URL != "" || len(e.RawSource) != 0 {
+			t.Error("credential-bearing URL accepted or retained in marketplace")
+		}
+	}
+	for _, address := range []string{"https://example.invalid/a", "ssh://git@example.invalid/a", "git@example.invalid:org/a.git"} {
+		e := marketEntry(t, dir, fmt.Sprintf(`{"name":"demo","source":{"source":"url","url":%q}}`, address))
+		if e.UnsupportedReason != "" || e.Source.URL != address || len(e.RawSource) == 0 {
+			t.Errorf("valid source rejected: %s", e.UnsupportedReason)
+		}
+	}
+}

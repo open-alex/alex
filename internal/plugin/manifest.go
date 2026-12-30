@@ -1,12 +1,14 @@
 package plugin
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -19,8 +21,25 @@ type Manifest struct {
 	MCPServers                       map[string]Server
 }
 
+// Only these six fields participate in Claude's strict conflict rule.
+var mergedComponents = []string{"commands", "agents", "skills", "hooks", "outputStyles", "themes"}
+var skippedComponents = []string{
+	"agents", "apps", "channels", "commands", "experimental", "hooks", "lspServers",
+	"monitors", "outputStyles", "settings", "themes", "userConfig", "workflows",
+}
+var skippedPaths = map[string]string{
+	"hooks": "hooks", "agents": "agents", "commands": "commands", "output-styles": "outputStyles",
+	"workflows": "workflows", ".lsp.json": "lspServers", "settings.json": "settings", ".app.json": "apps",
+}
+
 // ReadPlugin prefers the portable manifest, then Claude, then Codex.
 func ReadPlugin(dir string) (Manifest, error) {
+	return ReadPluginWithEntry(dir, Entry{})
+}
+
+// ReadPluginWithEntry reads a resolved plugin directory. Without plugin.json
+// the entry supplies the manifest, and File remains empty.
+func ReadPluginWithEntry(dir string, entry Entry) (Manifest, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Manifest{}, err
@@ -40,33 +59,50 @@ func ReadPlugin(dir string) (Manifest, error) {
 		}
 	}
 	if m.File == "" {
-		return Manifest{}, fmt.Errorf("plugin.json: %w", os.ErrNotExist)
-	}
-	for key, dst := range map[string]*string{"name": &m.Name, "version": &m.Version, "description": &m.Description} {
-		if v, ok := doc[key]; ok {
-			if err := json.Unmarshal(v, dst); err != nil {
-				return Manifest{}, fmt.Errorf("%s: %s: %w", m.File, key, err)
+		m.Name, m.Version, m.Description = entry.Name, entry.Version, entry.Description
+		if m.Name == "" {
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				return Manifest{}, err
+			}
+			m.Name = filepath.Base(abs)
+		}
+	} else {
+		for key, dst := range map[string]*string{"name": &m.Name, "version": &m.Version, "description": &m.Description} {
+			if v, ok := doc[key]; ok {
+				if err := json.Unmarshal(v, dst); err != nil {
+					return Manifest{}, fmt.Errorf("%s: %s: %w", m.File, key, err)
+				}
+			}
+		}
+		if m.Name == "" {
+			return Manifest{}, fmt.Errorf("%s: missing plugin name", m.File)
+		}
+		m.Version = cmp.Or(m.Version, entry.Version)
+		m.Description = cmp.Or(entry.Description, m.Description)
+		if entry.Strict != nil && !*entry.Strict {
+			for _, key := range mergedComponents {
+				if _, ok := entry.Components[key]; ok {
+					return Manifest{}, fmt.Errorf("plugin %q has conflicting manifests: marketplace entry declares %s with strict=false", m.Name, key)
+				}
 			}
 		}
 	}
-	if m.Name == "" {
-		return Manifest{}, fmt.Errorf("%s: missing plugin name", m.File)
-	}
-	for _, key := range []string{"agents", "apps", "channels", "commands", "experimental", "hooks", "lspServers", "monitors", "outputStyles", "settings", "themes", "workflows"} {
-		if _, ok := doc[key]; ok {
+	for _, key := range skippedComponents {
+		if doc[key] != nil || entry.Components[key] != nil {
 			m.Skipped = append(m.Skipped, key)
 		}
 	}
-	for file, key := range map[string]string{"hooks": "hooks", "agents": "agents", "commands": "commands", "output-styles": "outputStyles", "workflows": "workflows", ".lsp.json": "lspServers", "settings.json": "settings", ".app.json": "apps"} {
+	for file, key := range skippedPaths {
 		if _, err := root.Lstat(file); err == nil && !slices.Contains(m.Skipped, key) {
 			m.Skipped = append(m.Skipped, key)
 		}
 	}
 	slices.Sort(m.Skipped)
-	if m.Skills, err = r.files("skills"); err != nil {
+	if m.Skills, err = r.skills(doc["skills"], entry); err != nil {
 		return Manifest{}, err
 	}
-	if m.DevAlex, err = r.files("dev.alex"); err != nil {
+	if m.DevAlex, err = r.files("dev.alex", nil); err != nil {
 		return Manifest{}, err
 	}
 	m.MCPServers = make(map[string]Server)
@@ -75,9 +111,15 @@ func ReadPlugin(dir string) (Manifest, error) {
 			return Manifest{}, err
 		}
 	}
-	if raw, ok := doc["mcpServers"]; ok {
+	// With plugin.json present, entry MCP declarations never apply, even
+	// when the manifest itself has no mcpServers field.
+	raw := doc["mcpServers"]
+	if m.File == "" {
+		raw = entry.Components["mcpServers"]
+	}
+	if raw != nil {
 		if err := r.declaredMCP(&m, raw); err != nil {
-			return Manifest{}, fmt.Errorf("%s: mcpServers: %w", m.File, err)
+			return Manifest{}, fmt.Errorf("%s: mcpServers: %w", cmp.Or(m.File, "marketplace entry"), err)
 		}
 	}
 	return m, nil
@@ -137,9 +179,93 @@ func (r *reader) readJSON(file string, dst any) (bool, error) {
 	return true, nil
 }
 
-func (r *reader) files(dir string) ([]string, error) {
+func skillPaths(raw json.RawMessage) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var paths []string
+	if len(raw) > 0 && raw[0] == '"' {
+		var one string
+		if err := json.Unmarshal(raw, &one); err != nil {
+			return nil, err
+		}
+		paths = []string{one}
+	} else if err := json.Unmarshal(raw, &paths); err != nil || paths == nil {
+		return nil, errors.New("skills must be a directory or an array of directories")
+	}
+	for i, p := range paths {
+		dir, err := relative(p)
+		if err != nil {
+			return nil, fmt.Errorf("skills: %w", err)
+		}
+		paths[i] = dir
+	}
+	return paths, nil
+}
+
+func (r *reader) skills(raw json.RawMessage, entry Entry) ([]string, error) {
+	dirs, err := skillPaths(raw)
+	if err != nil {
+		return nil, err
+	}
+	extra, err := skillPaths(entry.Components["skills"])
+	if err != nil {
+		return nil, err
+	}
+	// A marketplace can split its own root into distinct skill subsets.
+	restricted := entry.Kind == "relative" && entry.Source.Subdir == "." && len(extra) > 0 && !slices.Contains(extra, ".")
+	var scan []string
+	if !restricted {
+		_, err := r.root.Stat("skills")
+		switch {
+		case err == nil:
+			scan = append(scan, "skills")
+		case !errors.Is(err, fs.ErrNotExist):
+			return nil, err
+		case raw == nil && entry.Components["skills"] == nil:
+			if st, err := r.root.Stat("SKILL.md"); err == nil {
+				if !st.Mode().IsRegular() {
+					return nil, errors.New("expected a regular file at SKILL.md")
+				}
+				scan = append(scan, ".")
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+		}
+	}
+	scan = append(scan, dirs...)
+	scan = append(scan, extra...)
+	seen := make(map[string]bool)
+	var files []string
+	for _, dir := range scan {
+		if seen[dir] {
+			continue
+		}
+		part, err := r.files(dir, seen)
+		if err != nil {
+			return nil, fmt.Errorf("skills: %w", err)
+		}
+		files = append(files, part...)
+	}
+	return files, nil
+}
+
+// A root skill includes its supporting files, but not plugin metadata,
+// unrelated components, or the checkout's Git database.
+func rootSkillExcluded(name string) bool {
+	if skippedPaths[name] != "" {
+		return true
+	}
+	switch name {
+	case ".git", ".agents", ".claude-plugin", ".codex-plugin", "plugin.json", "mcp.json", ".mcp.json", "dev.alex":
+		return true
+	}
+	return false
+}
+
+func (r *reader) files(dir string, seen map[string]bool) ([]string, error) {
 	st, err := r.root.Stat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
+	if seen == nil && errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
@@ -153,10 +279,19 @@ func (r *reader) files(dir string) ([]string, error) {
 		if err != nil {
 			return err
 		}
+		if seen[name] || dir == "." && rootSkillExcluded(name) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if _, err := relative(name); err != nil {
 			return err
 		}
 		if d.IsDir() {
+			if seen != nil {
+				seen[name] = true
+			}
 			return nil
 		}
 		info, err := r.root.Stat(name)
