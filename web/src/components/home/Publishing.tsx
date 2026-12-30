@@ -15,28 +15,31 @@ const SHUT = "alex-released";
 /** 点到总台的「发布」：打开右栏或抽屉，滚到那一块。 */
 export const RELEASES = HOME + "?show=releases";
 
-/** 发版工具写下的那份，新的在前。没有就是空的，页面上什么都不多。 */
+const since = (it: PublishingItem) => (it.at ? Date.parse(it.at) : 0);
+
+/** 各个项目的发版工具写下的，每份里新的在前。没有就是空的，页面上什么都不多。 */
 export function useReleases(enabled = true) {
   const query = useQuery({ queryKey: ["publishing"], queryFn: api.publishing, enabled });
   const items = query.data?.items ?? [];
   const going = items.filter((it) => it.state !== "live");
   return {
-    items, going, read: !query.isPending,
-    live: items.filter((it) => it.state === "live").slice(0, LATELY),
+    items, going, boards: new Set(items.map((it) => it.board)).size, read: !query.isPending,
+    live: items.filter((it) => it.state === "live").sort((a, b) => since(b) - since(a)).slice(0, LATELY),
     stuck: going.some((it) => it.state === "failed" || it.state === "held"),
   };
 }
 export type Releases = ReturnType<typeof useReleases>;
 
-/** 先申请的先轮到，所以从最下面数起。 */
+/** 先申请的先轮到，所以从最下面数起。各个项目各排各的。 */
 export function placeOf(it: PublishingItem, going: PublishingItem[]) {
-  const line = going.filter((other) => other.state === "queued").reverse();
-  const checking = going.filter((other) => other.state === "checking").length;
+  const same = going.filter((other) => other.board === it.board);
+  const line = same.filter((other) => other.state === "queued").reverse();
+  const checking = same.filter((other) => other.state === "checking").length;
   const nth = line.indexOf(it) + 1;
   return checking ? t`排第 ${nth}，等前面 ${checking} 项检查完` : t`排第 ${nth}`;
 }
 
-export function Publishing({ of: { items, going, live, stuck }, sought, onSeen }: { of: Releases; /** 他点过来就是看这一块的 */ sought?: boolean; onSeen?: () => void }) {
+export function Publishing({ of: { items, going, live, stuck, boards }, sought, onSeen }: { of: Releases; /** 他点过来就是看这一块的 */ sought?: boolean; onSeen?: () => void }) {
   const block = useRef<HTMLElement>(null);
   const here = items.length > 0;
   useEffect(() => {
@@ -51,11 +54,11 @@ export function Publishing({ of: { items, going, live, stuck }, sought, onSeen }
   }, [sought, here]);
   const [open, setOpen] = useState(() => localStorage.getItem(SHUT) !== "shut");
   if (!items.length) return null;
-  const row = (it: PublishingItem, i: number) => <Release key={(it.commit ?? it.title) + i} it={it} place={it.state === "queued" ? placeOf(it, going) : ""} />;
+  const row = (it: PublishingItem, i: number) => <Release key={it.board + (it.commit ?? it.title) + i} it={it} whose={boards > 1 ? it.project : ""} place={it.state === "queued" ? placeOf(it, going) : ""} />;
   return (
     <section ref={block} className="companion-panel-card" aria-label={t`发布`} data-publishing>
       <div className="companion-panel-card-head">
-        <span className="companion-panel-card-title"><span className="companion-panel-dot" data-s={stuck ? "wait" : going.length ? "run" : ""} /><span>{t`发布`}</span></span>
+        <span className="companion-panel-card-title"><span className="companion-panel-dot" data-s={stuck ? "wait" : going.length ? "run" : ""} /><span>{t`发布`}{boards === 1 && <span className="ax-release-whose"> · {items[0]!.project}</span>}</span></span>
         {" "}<span className="companion-sec-count num">{going.length || ""}</span>
       </div>
       <div className="companion-sec-body">
@@ -75,23 +78,26 @@ export function Publishing({ of: { items, going, live, stuck }, sought, onSeen }
   );
 }
 
-function Release({ it, place }: { it: PublishingItem; place: string }) {
+/** 走到哪一步：一个词、颜色和图标。 */
+export const stepOf = (state: PublishingItem["state"]) => (({
+  queued: [t`排队中`, undefined, <Icon name="hourglass" />],
+  checking: [t`检查中`, "working", <Spin />],
+  live: [t`已上线`, "ok", <Icon name="check" />],
+  failed: [t`没过`, "error", <Icon name="x" />],
+  held: [t`扣住了`, "attention", <Icon name="pause" />],
+  unknown: [t`状态不明`, undefined, <Icon name="more" />],
+}) as const)[state];
+
+function Release({ it, place, whose }: { it: PublishingItem; place: string; /** 不止一个项目时写明是谁的 */ whose: string }) {
   const { state, version } = it;
-  const [word, tone, icon] = {
-    queued: [t`排队中`, undefined, <Icon name="hourglass" />],
-    checking: [t`检查中`, "working", <Spin />],
-    live: [t`已上线`, "ok", <Icon name="check" />],
-    failed: [t`没过`, "error", <Icon name="x" />],
-    held: [t`扣住了`, "attention", <Icon name="pause" />],
-    unknown: [t`状态不明`, undefined, <Icon name="more" />],
-  }[state];
+  const [word, tone, icon] = stepOf(state);
   const copy = (
     <>
       <span className="companion-orow-ic" data-tone={tone}>{icon}</span>
       <span className="companion-orow-copy">
         <span className="companion-orow-title">{it.title}</span>
         <span className="companion-orow-sub">
-          {[word, place, state === "live" && version].filter(Boolean).join(" · ")}
+          {[whose, word, place, state === "live" && version].filter(Boolean).join(" · ")}
           {it.at && <> · <time dateTime={it.at} title={waitTime(it.at)}>{clockTime(it.at)}</time></>}
           {it.thread_id && <> · {t`有对话在等`}</>}
         </span>
@@ -108,7 +114,7 @@ function Release({ it, place }: { it: PublishingItem; place: string }) {
 }
 
 /** 长的先露几行，写明还有，点了就地看全。 */
-function Reason({ text }: { text: string }) {
+export function Reason({ text }: { text: string }) {
   const [whole, setWhole] = useState(false);
   const long = text.length > 160 || text.split("\n").length > 4;
   return (

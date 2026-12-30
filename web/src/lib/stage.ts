@@ -22,7 +22,7 @@ const first = (text: string) => {
 export function useStage(wait?: WaitInfo | null): Stage | undefined {
   // 发布只给本人看，不是本人的页面不去问。
   const mine = !!useWorkStatus(false).data?.can_answer;
-  const asks = mine && wait?.kind === "git" && wait.state === "waiting" && !!wait.commit;
+  const asks = mine && (wait?.kind === "git" || wait?.kind === "release") && wait.state === "waiting" && !!wait.commit;
   const { items, going } = useReleases(asks);
   if (!asks) return undefined;
   const commit = short(wait.commit), it = items.find((one) => !!one.commit && short(one.commit).startsWith(commit));

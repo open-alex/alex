@@ -738,6 +738,8 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 		if err := findCommit(ctx, c.h, &q, c.sess, c.q.Directory, p); err != nil {
 			return q, say.Errorf("没有登记：%w。提交在别的目录里做的话，用 directory 写明那个目录", err)
 		}
+	case "release":
+		q.Kind, q.Commit = waitRelease, strings.TrimSpace(c.q.Commit)
 	case "ci":
 		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
 	case "mission", "conversation":
@@ -773,7 +775,7 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 			return q, isHisToConfirm(ctx, c.h, q.Mission)
 		}
 	default:
-		return q, say.Errorf("until 只能是 time、commit、ci、mission 或 conversation")
+		return q, say.Errorf("until 只能是 time、commit、release、ci、mission 或 conversation")
 	}
 	if !hosted && q.Kind == "check" {
 		return q, say.Errorf("这条对话没有关联能检查 CI 的项目，登记不了这种等待。可以改等一段时间")

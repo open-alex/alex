@@ -300,7 +300,7 @@
   "request_id 已用于不同指令": "request_id was already used for a different instruction",
   "stdio 必须选择设备": "stdio needs a device to run on",
   "today 要写今天的日期。现在是 %s，周%s，按这个把 at 重新算一遍": "today has to be today's date. It is now %s, %s. Work out at again from that",
-  "until 只能是 time、commit、ci、mission 或 conversation": "until can only be time, commit, ci, mission or conversation",
+  "until 只能是 time、commit、release、ci、mission 或 conversation": "until can only be time, commit, release, ci, mission or conversation",
   "…（完整内容见下方接力卡片）": "… (the rest is in the cards below)",
   "　[核对待确认项](/projects?draft=%s)": "　[Check what is waiting for you](/projects?draft=%s)",
   "、": ", ",
@@ -2551,7 +2551,6 @@
   "排队上线": "Going live soon",
   "改好了，排队上线": "The change is ready and waits to go live",
   "改好了，等它进 %s，由你或别的任务合入": "Ready. It waits for you or another task to merge it into %s",
-  "改好的这一版上线": "this change going live",
   "等合入": "To be merged",
   "还有定时任务在这个项目里跑：%s。先到「自动化」里换个项目或停用，再删": "Scheduled tasks still run in this project: %s. Give them another project or turn them off under Automations first, then delete it",
   "这个项目已经不在了，请刷新页面": "This project is gone. Refresh the page",
@@ -2581,5 +2580,15 @@
   "扫描要写明是哪台设备": "Say which device to scan",
   "登记设备上的会话": "Register sessions of a device",
   "这台设备正在扫描，请稍等": "This device is being scanned. Please wait",
-  "窗口版有 %d 段对话不在它自己的目录里，看不出标题，没有登记": "%d conversations of the app are missing from its own list, so they have no title and were not registered"
+  "窗口版有 %d 段对话不在它自己的目录里，看不出标题，没有登记": "%d conversations of the app are missing from its own list, so they have no title and were not registered",
+  "「%s」的发布结果": "What comes of the release of “%s”",
+  "「%s」已上线": "“%s” is live",
+  "，版本 %s": ", version %s",
+  "「%s」没过检查，没有上线": "“%s” did not pass the checks and is not live",
+  "「%s」被扣住，没有上线": "“%s” was held back and is not live",
+  "。原因：%s": ". Reason: %s",
+  "暂时读不到这个项目的发布记录": "The release record of this project cannot be read right now",
+  "发布记录里已经没有这个提交，等不到结果了": "This commit is no longer in the release record, so no result will come",
+  "请写明提交号，至少 7 位": "Give the commit, at least 7 characters",
+  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait"
 }
