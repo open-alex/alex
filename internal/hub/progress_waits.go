@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -33,13 +33,14 @@ type WaitInfo struct {
 	Action    string           `json:"action"`
 	Commit    string           `json:"commit,omitempty"`
 	Branch    string           `json:"branch,omitempty"`
-	Release   bool             `json:"release,omitempty"` // what gets into that branch goes live
+	Release   bool             `json:"release,omitempty"` // it waits for what comes of the release
 	Count     int              `json:"count"`
 	Last      *time.Time       `json:"last_at,omitempty"`
 	Next      *time.Time       `json:"next_at,omitempty"`
 	Note      string           `json:"note,omitempty"`
 	Way       string           `json:"way,omitempty"`   // how that gets done after all
 	Early     bool             `json:"early,omitempty"` // it begins once other work is done, without his word on that
+	published string           // see releaseOf
 	work      bool             // it waits for other work
 	goesOn    bool             // and that is under way
 
@@ -81,21 +82,13 @@ func branchLabel(ref string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/")
 }
 
-// releases tells whether what gets into this branch goes live. Branches are named for
-// it: release/preview, production.
-func releases(ref string) bool {
-	return slices.ContainsFunc(strings.Split(branchLabel(ref), "/"), func(part string) bool {
-		return slices.Contains([]string{"release", "releases", "production", "prod"}, part)
-	})
-}
-
-// onItsWay is what the owner reads of a commit that is not in its branch yet. Alex only
-// looks whether it is there, and does not merge it.
-func onItsWay(ref string) (plain, short string) {
-	if releases(ref) {
+// onItsWay is what the owner reads of a commit that is not where it is waited for yet. Alex
+// only looks whether it is there, and does not merge or release it.
+func onItsWay(q waitRequest) (plain, short string) {
+	if q.Kind == waitRelease {
 		return say.T("改好了，排队上线"), say.T("排队上线")
 	}
-	return say.T("改好了，等它进 %s，由你或别的任务合入", branchLabel(ref)), say.T("等合入")
+	return say.T("改好了，等它进 %s，由你或别的任务合入", branchLabel(q.Branch)), say.T("等合入")
 }
 
 // waitAction says what a wait belongs to and what happens once it is met. A
@@ -149,6 +142,7 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 	if e != nil {
 		return nil, e
 	}
+	boards := readBoards(h.cfg.HomeDir)
 	out := []WaitInfo{}
 	for i := len(triggers) - 1; i >= 0; i-- {
 		tr := triggers[i]
@@ -161,7 +155,7 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		}
 		m := find(tr.MissionID)
 		control := controls[tr.MissionID]
-		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early()}
+		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early(), published: releaseOf(ctx, h, tr.ID, q, boards)}
 		x.Title, x.Action = waitAction(m, tr, q)
 		if n := q.count(); n != "" {
 			x.Action += " · " + n
@@ -190,8 +184,8 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 			x.State = "inactive"
 		}
 		h.describeWait(ctx, &x, q, tr.Prompt, find)
-		if x.State == "waiting" && q.Kind == "git" {
-			x.Plain, x.Short = onItsWay(q.Branch)
+		if x.State == "waiting" && (q.Kind == "git" || q.Kind == waitRelease) {
+			x.Plain, x.Short = onItsWay(q)
 		}
 		out = append(out, x)
 	}
@@ -278,7 +272,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		x.Target = q.target(target)
 	case "git":
 		x.Commit = q.Commit
-		x.Branch, x.Release = branchLabel(q.Branch), releases(q.Branch)
+		x.Branch = branchLabel(q.Branch)
 		subject := strings.TrimSpace(q.Subject)
 		if subject == "" {
 			subject, _ = h.store.GetSystemState(ctx, waitSubjectKey(x.ID))
@@ -293,12 +287,25 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 			x.Title = plainLabel(subject, 90)
 		}
 		x.Target = say.T("「%s」进入 %s", plainLabel(subject, 95), x.Branch)
+	case waitRelease:
+		x.Commit, x.Release = q.Commit, true
+		x.Target = say.T("「%s」的发布结果", q.Subject)
+		if x.State == "met" {
+			switch x.published {
+			case releaseLive:
+				x.Target = say.T("「%s」已上线", q.Subject)
+			case releaseFailed:
+				x.Target = say.T("「%s」没过检查，没有上线", q.Subject)
+			case releaseHeld:
+				x.Target = say.T("「%s」被扣住，没有上线", q.Subject)
+			}
+		}
 	case "check":
 		switch q.Check {
 		case "regression":
 			x.Target = say.T("当前提交的本机完整回归通过")
-		case "ci":
-			x.Target = say.T("项目的 CI 检查通过")
+		case protocol.CheckCI:
+			x.Target = ciWords(q)
 		default:
 			x.Target = say.T("检查「%s」通过", plainLabel(q.Check, 64))
 		}

@@ -56,6 +56,7 @@ export function useHomeNotices() {
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const feishu = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus }).data;
   const triggers = useQuery({ queryKey: ["triggers"], queryFn: api.triggers }).data ?? [];
+  const allPaused = useQuery({ queryKey: ["triggers", "paused"], queryFn: api.triggersPaused }).data;
   const { b, resume } = useBudget();
   const lost = status.errorUpdatedAt > status.dataUpdatedAt;
   const back = useBack(lost);
@@ -68,6 +69,7 @@ export function useHomeNotices() {
       text: wrong(HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness), n.Name, h),
       href: `/nodes/${encodeURIComponent(n.ID)}`,
     }))),
+    ...(allPaused ? [{ text: t`定时任务全部暂停着`, href: "/automations" }] : []),
     ...(paused ? [{ text: t`有 ${paused} 个定时任务等你恢复`, href: "/automations" }] : []),
   ];
   const [trouble] = troubles;

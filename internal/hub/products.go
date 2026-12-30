@@ -192,7 +192,7 @@ func keepCopy(ctx context.Context, h *Hub, sess domain.Session, p *store.Product
 // waitsForCommit puts a commit that has just begun to be waited for on record as well: that
 // is a fact, whether the executor thinks of saying so or not.
 func waitsForCommit(ctx context.Context, h *Hub, mid domain.MissionID, tid domain.ThreadID, q waitRequest) {
-	if q.Kind != "git" || q.Commit == "" || tid == "" {
+	if q.Kind != "git" && q.Kind != waitRelease || q.Commit == "" || tid == "" {
 		return
 	}
 	th, err := h.store.GetThread(ctx, tid)
@@ -210,13 +210,15 @@ func waitsForCommit(ctx context.Context, h *Hub, mid domain.MissionID, tid domai
 	followReleases(ctx, h)
 }
 
-// followReleases takes over from the board of the release tool how far commits are. They
-// leave the board after a while, what is on record stays.
+// followReleases takes over from the boards of the release tools how far commits are. They
+// leave a board after a while, what is on record stays.
 func followReleases(ctx context.Context, h *Hub) {
 	var list []store.Release
-	for _, it := range readPublishing(h.cfg.HomeDir) {
-		if it.State != "unknown" {
-			list = append(list, store.Release{Commit: it.Commit, State: it.State, Version: it.Version, Reason: it.Reason})
+	for _, b := range readBoards(h.cfg.HomeDir) {
+		for _, it := range b.items {
+			if it.State != "unknown" {
+				list = append(list, store.Release{Commit: it.Commit, State: it.State, Version: it.Version, Reason: it.Reason})
+			}
 		}
 	}
 	moved, err := h.store.FollowReleases(ctx, list, h.now())

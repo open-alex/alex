@@ -4,7 +4,7 @@ import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitHistory } from "@/components/WaitContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Pause, Pencil, Play, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link } from "wouter";
 import { api, type TriggerInfo } from "@/api/client";
@@ -64,6 +64,9 @@ export function AutomationsPage() {
   const projectsQ = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
+  // 总开关和每个任务自己的开关分开存，恢复后各回各的。
+  const allPaused = useQuery({ queryKey: ["triggers", "paused"], queryFn: api.triggersPaused }).data;
+
   const closeDrawer = useCallback(() => setDrawer(null), []);
 
   const flash = (msg: string) => {
@@ -89,6 +92,12 @@ export function AutomationsPage() {
       if (tr.enabled) setActionMsg(e.message);
       else setDrawer({ trigger: tr, then: "enable", problem: e.message });
     },
+  });
+
+  const pauseAllMut = useMutation({
+    mutationFn: api.pauseTriggers,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["triggers"] }),
+    onError: (e: Error, pause) => setActionMsg(pause ? t`没能全部暂停：${e.message}` : t`没能全部恢复：${e.message}`),
   });
 
   const resumeMut = useMutation({
@@ -194,6 +203,16 @@ export function AutomationsPage() {
           {tab === "triggers" ? (
             <>
               <BudgetNotice reminds />
+              {allPaused && (
+                <div role="status" data-triggers-paused className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
+                  <div className="min-w-[200px] flex-1">
+                    <div className="font-semibold text-[var(--attention-fg)]">{t`定时任务全部暂停着`}</div>
+                    <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{t`一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。`}</div>
+                  </div>
+                  <Button variant="primary" size="sm" loading={pauseAllMut.isPending} onClick={() => pauseAllMut.mutate(false)}>{t`全部恢复`}</Button>
+                </div>
+              )}
               {pausedRestoreCount > 0 && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
@@ -209,6 +228,9 @@ export function AutomationsPage() {
                 <CardHeader
                   title={t`定时任务`}
                   description={t`到点提醒你，或者自己去做。在对话里说一声就能定，也能取消。`}
+                  action={allPaused === false && triggers.length > 0 && (
+                    <Button variant="ghost" size="sm" className="whitespace-nowrap" icon={<Pause className="size-3" strokeWidth={1.75} />} loading={pauseAllMut.isPending} onClick={() => pauseAllMut.mutate(true)}>{t`全部暂停`}</Button>
+                  )}
                 />
                 <CardContent>
                   {triggersQ.isLoading ? (
@@ -281,7 +303,7 @@ export function AutomationsPage() {
                                 </>
                               )}
                               <span className="tabular-nums">{reminds(tr) ? t`已提醒 ${tr.run_count} 次` : t`已运行 ${tr.run_count} 次`}</span>
-                              {tr.enabled && !tr.paused_by_restore && tr.next_run_at && new Date(tr.next_run_at).getTime() > Date.now() && (
+                              {tr.enabled && !allPaused && !tr.paused_by_restore && tr.next_run_at && new Date(tr.next_run_at).getTime() > Date.now() && (
                                 <>
                                   <span>·</span>
                                   <span>{t`下次 ${formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)}`}</span>
@@ -327,7 +349,7 @@ export function AutomationsPage() {
                                   size="sm"
                                   className="whitespace-nowrap"
                                   icon={<Play className="size-3" strokeWidth={1.75} />}
-                                  disabled={fireMut.isPending}
+                                  disabled={fireMut.isPending || allPaused}
                                   onClick={() => fireMut.mutate(tr.id)}
                                 >{reminds(tr) ? t`现在提醒一次` : t`现在跑一次`}</Button>
                                 {!byHand(tr) && (

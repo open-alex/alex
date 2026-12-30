@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,55 +15,103 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
-// Whatever tool releases the owner's changes can write in a file of the data directory
-// how far each of them is, see docs/release.md. Alex shows that and never writes it.
+// Whatever tool releases the changes of a project can write in a file of its own in this
+// directory how far each of them is, see docs/release.md. Alex shows that and never writes it.
 const (
-	publishingFile  = "publishing.json"
-	publishingBytes = 1 << 20
-	publishingItems = 50
-	publishingLook  = 2 * time.Second
+	publishingDir    = "publishing"
+	publishingBytes  = 1 << 20
+	publishingBoards = 50
+	publishingItems  = 50 // of each
+	publishingLook   = 2 * time.Second
 )
 
-var publishingStates = []string{"queued", "checking", "live", "failed", "held"}
+const (
+	releaseLive   = "live"
+	releaseFailed = "failed"
+	releaseHeld   = "held"
+)
+
+var publishingStates = []string{"queued", "checking", releaseLive, releaseFailed, releaseHeld}
 
 type publishingItem struct {
-	Commit  string          `json:"commit,omitempty"`
-	Title   string          `json:"title"`
-	State   string          `json:"state"` // unknown for one that Alex has no word for
-	Reason  string          `json:"reason,omitempty"`
-	At      string          `json:"at,omitempty"`
-	Version string          `json:"version,omitempty"`
-	Thread  domain.ThreadID `json:"thread_id,omitempty"` // that waits for this commit
+	Commit     string          `json:"commit,omitempty"`
+	Title      string          `json:"title"`
+	State      string          `json:"state"` // unknown for one that Alex has no word for
+	Reason     string          `json:"reason,omitempty"`
+	At         string          `json:"at,omitempty"`
+	Version    string          `json:"version,omitempty"`
+	Thread     domain.ThreadID `json:"thread_id,omitempty"` // that waits for this commit
+	Board      string          `json:"board"`               // each has a line of its own
+	Project    string          `json:"project"`             // whose release it is, in words
+	ProjectIDs []string        `json:"project_ids,omitempty"`
 }
 
-// readPublishing takes from the file what can be shown. It is somebody else's: one item
-// that makes no sense must not hide the others, nor a long one fill the page.
-func readPublishing(home string) []publishingItem {
-	path := filepath.Join(home, publishingFile)
-	if about, err := os.Stat(path); home == "" || err != nil || !about.Mode().IsRegular() || about.Size() > publishingBytes {
+// publishingBoard is what one tool wrote. The name is that of its file.
+type publishingBoard struct {
+	name       string
+	repository string
+	items      []publishingItem
+}
+
+// boardFiles are the files that can be a board, by name.
+func boardFiles(home string) (names []string) {
+	if home == "" {
 		return nil
+	}
+	entries, _ := os.ReadDir(filepath.Join(home, publishingDir))
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && e.Type().IsRegular() && !strings.HasPrefix(name, ".") && name != "" {
+			if names = append(names, name); len(names) == publishingBoards {
+				break
+			}
+		}
+	}
+	return names
+}
+
+func readBoards(home string) (boards []publishingBoard) {
+	for _, name := range boardFiles(home) {
+		if b, ok := readBoard(home, name); ok {
+			boards = append(boards, b)
+		}
+	}
+	return boards
+}
+
+// readBoard takes from a file what can be shown. It is somebody else's: one item
+// that makes no sense must not hide the others, nor a long one fill the page.
+func readBoard(home, name string) (b publishingBoard, ok bool) {
+	if home == "" || name == "" {
+		return b, false
+	}
+	path := filepath.Join(home, publishingDir, name+".json")
+	if about, err := os.Lstat(path); err != nil || !about.Mode().IsRegular() || about.Size() > publishingBytes {
+		return b, false
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil
+		return b, false
 	}
 	defer func() { _ = file.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(file, publishingBytes))
 	var board struct {
-		Items []json.RawMessage `json:"items"`
+		Repository string            `json:"repository"`
+		Items      []json.RawMessage `json:"items"`
 	}
 	if err != nil || json.Unmarshal(raw, &board) != nil {
-		return nil
+		return b, false
 	}
-	var out []publishingItem
+	b.name, b.repository = name, strings.TrimSuffix(strings.Trim(strings.TrimSpace(board.Repository), "/"), ".git")
 	for _, one := range board.Items {
 		var it publishingItem
 		if json.Unmarshal(one, &it) != nil {
 			continue
 		}
-		it.Thread = "" // nobody but Alex says which one waits
+		it.Thread, it.ProjectIDs = "", nil // nobody but Alex says which one waits, or whose it is
+		it.Board, it.Project = name, shorten(name, 60)
 		if it.Commit = strings.ToLower(strings.TrimSpace(it.Commit)); !gitObject.MatchString(it.Commit) {
 			it.Commit = ""
 		}
@@ -79,11 +128,106 @@ func readPublishing(home string) []publishingItem {
 			it.At = ""
 		}
 		it.Reason, it.Version = shorten(it.Reason, 8000), shorten(it.Version, 60)
-		if out = append(out, it); len(out) == publishingItems {
+		if b.items = append(b.items, it); len(b.items) == publishingItems {
 			break
 		}
 	}
-	return out
+	return b, true
+}
+
+// find is the latest that the board has of a commit, which may be written short.
+func (b publishingBoard) find(commit string) (publishingItem, bool) {
+	commit = strings.ToLower(commit)
+	i := slices.IndexFunc(b.items, func(it publishingItem) bool {
+		return commit != "" && it.Commit != "" && strings.HasPrefix(it.Commit, commit)
+	})
+	if i < 0 {
+		return publishingItem{}, false
+	}
+	return b.items[i], true
+}
+
+func findRelease(boards []publishingBoard, commit string) (publishingItem, bool) {
+	for _, b := range boards {
+		if it, ok := b.find(commit); ok {
+			return it, true
+		}
+	}
+	return publishingItem{}, false
+}
+
+// nameProjects says whose release each board is: that of the projects with its repository.
+// If there is none, or more than one, the name of the file says it.
+func nameProjects(boards []publishingBoard, projects []store.Project) {
+	for _, b := range boards {
+		var ids []string
+		name := ""
+		for _, p := range projects {
+			if b.repository != "" && slices.ContainsFunc(p.Repositories, func(r store.RepositoryLink) bool { return strings.EqualFold(r.Remote, b.repository) }) {
+				ids, name = append(ids, p.ID), p.Name
+			}
+		}
+		for i := range b.items {
+			b.items[i].ProjectIDs = ids
+			if len(ids) == 1 {
+				b.items[i].Project = name
+			}
+		}
+	}
+}
+
+// A wait for a release is over once the tool is done with the commit, whichever way that
+// went: what did not go live has to be seen to as well.
+func checkRelease(ctx context.Context, h *Hub, c store.MissionControl, q waitRequest) conditionStatus {
+	board, ok := readBoard(h.cfg.HomeDir, q.Board)
+	if !ok {
+		return conditionStatus{note: say.T("暂时读不到这个项目的发布记录")}
+	}
+	it, ok := board.find(q.Commit)
+	if !ok {
+		return conditionStatus{ask: true, note: say.T("发布记录里已经没有这个提交，等不到结果了")}
+	}
+	var note string
+	switch it.State {
+	case releaseLive:
+		note = say.T("「%s」已上线", it.Title)
+		if it.Version != "" {
+			note += say.T("，版本 %s", it.Version)
+		}
+	case releaseFailed:
+		note = say.T("「%s」没过检查，没有上线", it.Title)
+	case releaseHeld:
+		note = say.T("「%s」被扣住，没有上线", it.Title)
+	default:
+		return conditionStatus{}
+	}
+	if it.Reason != "" {
+		note += say.T("。原因：%s", it.Reason)
+	}
+	if c.WaitID != "" { // the board does not keep it for ever
+		if err := h.store.SetSystemState(ctx, waitReleaseKey(c.WaitID), it.State); err != nil {
+			return conditionStatus{note: store.RedactAndBoundPreview(err.Error(), 300)}
+		}
+	}
+	return conditionStatus{ready: true, note: note}
+}
+
+func waitReleaseKey(id domain.TriggerID) string { return "wait_release:" + string(id) }
+
+// releaseOf is how far the release of the commit is that a wait is for, or was. It is empty
+// if no tool has said anything of it.
+func releaseOf(ctx context.Context, h *Hub, id domain.TriggerID, q waitRequest, boards []publishingBoard) string {
+	switch q.Kind {
+	case waitRelease:
+		if came, _ := h.store.GetSystemState(ctx, waitReleaseKey(id)); came != "" {
+			return came
+		}
+		return "queued"
+	case "git":
+		it, _ := findRelease(boards, q.Commit)
+		return it.State
+	}
+	return ""
 }
 
 // waitedCommits are the commits that conversations wait for right now, the latest wait
@@ -107,7 +251,7 @@ func waitedCommits(ctx context.Context, h *Hub) ([]waitRequest, error) {
 			continue
 		}
 		var q waitRequest
-		if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil || q.Kind != "git" || q.Commit == "" || q.Thread == "" {
+		if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil || q.Kind != "git" && q.Kind != waitRelease || q.Commit == "" || q.Thread == "" {
 			continue
 		}
 		q.Commit = strings.ToLower(q.Commit)
@@ -128,30 +272,46 @@ func publishingRoutes(h *Hub, mux *http.ServeMux) {
 			http.Error(w, say.T("请在本人网页查看发布"), http.StatusForbidden)
 			return
 		}
-		items := readPublishing(h.cfg.HomeDir)
-		if len(items) > 0 {
+		items := []publishingItem{}
+		if boards := readBoards(h.cfg.HomeDir); len(boards) > 0 {
+			projects, err := h.store.ListProjects(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			nameProjects(boards, projects)
+			for _, b := range boards {
+				items = append(items, b.items...)
+			}
 			waits, err := waitedCommits(r.Context(), h)
 			if err != nil && !errors.Is(err, context.Canceled) {
 				deviceLog.Printf("publishing: which conversations wait is not known: %v", err)
 			}
 			for i, it := range items {
-				if n := slices.IndexFunc(waits, func(q waitRequest) bool { return it.Commit != "" && strings.HasPrefix(it.Commit, q.Commit) }); n >= 0 {
+				if n := slices.IndexFunc(waits, func(q waitRequest) bool {
+					return it.Commit != "" && strings.HasPrefix(it.Commit, q.Commit) && (q.Board == "" || q.Board == it.Board)
+				}); n >= 0 {
 					items[i].Thread = waits[n].Thread
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": append([]publishingItem{}, items...)})
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
 }
 
-// watchPublishing tells open pages when the file is another one than before.
+// watchPublishing tells open pages when one of the files is another one than before.
 func watchPublishing(ctx context.Context, h *Hub) {
 	if h.cfg.HomeDir == "" {
 		return
 	}
-	look := func() os.FileInfo {
-		about, _ := os.Stat(filepath.Join(h.cfg.HomeDir, publishingFile))
-		return about
+	look := func() map[string]os.FileInfo {
+		seen := map[string]os.FileInfo{}
+		for _, name := range boardFiles(h.cfg.HomeDir) {
+			if about, err := os.Lstat(filepath.Join(h.cfg.HomeDir, publishingDir, name+".json")); err == nil {
+				seen[name] = about
+			}
+		}
+		return seen
 	}
 	was := look()
 	followReleases(ctx, h) // it may have moved on while Alex was not running
@@ -164,10 +324,9 @@ func watchPublishing(ctx context.Context, h *Hub) {
 		case <-tick.C:
 		}
 		now := look()
-		same := was == nil && now == nil
-		if was != nil && now != nil {
-			same = os.SameFile(was, now) && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime())
-		}
+		same := maps.EqualFunc(was, now, func(a, b os.FileInfo) bool {
+			return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+		})
 		if was = now; !same {
 			followReleases(ctx, h)
 			h.bus.Publish("publishing.updated", map[string]any{})

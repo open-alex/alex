@@ -23,7 +23,7 @@ var commitID = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 
 func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (protocol.ProbeResult, error) {
 	var out protocol.ProbeResult
-	if q.Kind == "git" { // wherever the commit was made
+	if q.Kind == "git" || q.Kind == protocol.ProbeCI { // wherever the commit was made
 		if err := d.mayLookIn(q.Repository); err != nil {
 			return out, err
 		}
@@ -54,6 +54,12 @@ func (d *Daemon) projectProbe(ctx context.Context, q protocol.ProjectProbe) (pro
 		return out, err
 	case "git":
 		return d.commitIn(ctx, root, q)
+	case protocol.ProbeCI:
+		if !gitID.MatchString(q.Commit) {
+			return out, say.Errorf("提交或分支无效")
+		}
+		look, err := d.lookAtCI(ctx, root, q.Commit)
+		return look.ProbeResult, err
 	case "check":
 		if q.Name == "regression" {
 			return d.regressionProbe(ctx, root)

@@ -247,6 +247,9 @@ func (c *ownerCall) setUp(ctx context.Context, tr domain.Trigger, now time.Time)
 	if tr.NewsOnly {
 		head += say.T("有新情况才告诉你，没有就不打扰。")
 	}
+	if paused, err := triggersPaused(ctx, c.h); err == nil && paused {
+		more += "\n\n" + say.T("现在定时任务全部暂停着，在[自动化页](/automations)点「全部恢复」以后才会开始。")
+	}
 	return head + more + "\n\n" + c.whereTold(ctx, tr.Action == domain.Remind) + say.T("想取消就说一声，也可以在[自动化页](/automations)停用。")
 }
 
@@ -363,6 +366,9 @@ func scheduleLines(ctx context.Context, h *Hub, web bool) string {
 	slices.SortStableFunc(list, func(a, b domain.Trigger) int { return a.NextRunAt.Compare(b.NextRunAt) })
 	const shown = 3
 	text := "\n\n" + say.T("**定时 · %d**", len(list))
+	if paused, err := triggersPaused(ctx, h); err == nil && paused {
+		text += say.T("（全部暂停着）")
+	}
 	if more := len(list) - shown; more > 0 && web {
 		text += say.T(" · [另有 %d 个，查看全部](/automations)", more)
 	} else if more > 0 {
@@ -422,6 +428,11 @@ func schedules(ctx context.Context, h *Hub) (any, error) {
 			row["last"] = v.LastRun.Words + " " + v.LastRun.At.Format("01-02 15:04")
 		}
 		out = append(out, row)
+	}
+	if paused, err := triggersPaused(ctx, h); err != nil {
+		return nil, err
+	} else if paused {
+		note = "本人把定时全部暂停了，现在一个都不会开始，过了的点也不补。要恢复得他自己在「自动化」页点「全部恢复」。" + note
 	}
 	return map[string]any{"now": now.Local().Format(time.RFC3339), "schedules": out, "note": note}, nil
 }

@@ -87,7 +87,10 @@ func TestWhatAConversationMadeIsOnRecord(t *testing.T) {
 	// The board of the release tool moves it, and forgets it later. What is on record stays.
 	board := func(raw string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(h.cfg.HomeDir, publishingFile), []byte(raw), 0o600); err != nil {
+		if err := os.MkdirAll(filepath.Join(h.cfg.HomeDir, publishingDir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(h.cfg.HomeDir, publishingDir, "site.json"), []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		followReleases(t.Context(), h)

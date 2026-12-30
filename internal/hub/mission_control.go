@@ -21,6 +21,11 @@ import (
 
 const stallInterval = store.StallAfter
 const conditionInterval = time.Minute
+const ciStart = 10 * time.Minute // a run shows up within seconds of a push
+
+// waitRelease is the kind of wait for what comes of the release of a commit. The one for a
+// commit to get into a branch says nothing of that.
+const waitRelease = "release"
 
 type waitRequest struct {
 	Kind        string                `json:"kind"`
@@ -34,6 +39,7 @@ type waitRequest struct {
 	Branch      string                `json:"branch,omitempty"`
 	Node        domain.NodeID         `json:"node_id,omitempty"`    // that has the repository of the commit. Alex sets both, see findCommit
 	Repository  string                `json:"repository,omitempty"` // what was registered before 2026-12-30 has none
+	Board       string                `json:"board,omitempty"`      // that has the release of the commit, see waitRelease. Alex sets it
 	Check       string                `json:"check,omitempty"`
 	Instruction string                `json:"instruction"`
 	Deadline    time.Time             `json:"deadline,omitempty"`
@@ -80,7 +86,7 @@ func (h *Hub) controlMission(w http.ResponseWriter, r *http.Request, mid domain.
 			return
 		}
 		q.Permission = "" // it goes by the conversation, and nobody can say otherwise
-		q.Node, q.Repository = "", ""
+		q.Node, q.Repository, q.Board = "", "", ""
 		q.Proved = byHisHand(h, r)
 		if q.Kind == "mission" && !q.Early {
 			err = isHisToConfirm(r.Context(), h, q.Mission)
@@ -248,21 +254,40 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 		return desc, due, err
 	case "git":
 		if q.Repository == "" {
-			sess := domain.Session{}
-			if q.Thread != "" {
-				if sess, err = h.store.GetLatestSessionByThread(ctx, q.Thread); err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return fail(err)
-				}
+			sess, err := lastIn(ctx, h, q.Thread)
+			if err != nil {
+				return fail(err)
 			}
 			if err = findCommit(ctx, h, q, sess, "", project); err != nil {
 				return fail(err)
 			}
 		}
-		if releases(q.Branch) {
-			return say.T("改好的这一版上线"), due, nil
-		}
 		return say.T("「%s」进入 %s", cmp.Or(q.Subject, say.T("目标代码变更")), branchLabel(q.Branch)), due, nil
+	case waitRelease:
+		if !gitObject.MatchString(q.Commit) {
+			return fail(say.Errorf("请写明提交号，至少 7 位"))
+		}
+		if q.Board == "" {
+			it, ok := findRelease(readBoards(h.cfg.HomeDir), q.Commit)
+			if !ok {
+				return fail(say.Errorf("没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等"))
+			}
+			q.Board, q.Subject = it.Board, plainLabel(it.Title, 95)
+		}
+		return say.T("「%s」的发布结果", q.Subject), due, nil
 	case "check":
+		if q.Check == protocol.CheckCI {
+			if q.Repository == "" {
+				sess, err := lastIn(ctx, h, q.Thread)
+				if err != nil {
+					return fail(err)
+				}
+				if err = findCI(ctx, h, q, sess, project); err != nil {
+					return fail(err)
+				}
+			}
+			return ciWords(*q), due, nil
+		}
 		if !bound {
 			return fail(say.Errorf("该事项还没有登记可检查的仓库"))
 		}
@@ -278,6 +303,24 @@ func waitTerms(ctx context.Context, h *Hub, m domain.Mission, q *waitRequest, pr
 		return say.T("检查「%s」通过", q.Check), due, nil
 	}
 	return fail(say.Errorf("请选择等待时间、事项、提交或登记的检查"))
+}
+
+func lastIn(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.Session, error) {
+	if tid == "" {
+		return domain.Session{}, nil
+	}
+	sess, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return sess, err
+}
+
+func ciWords(q waitRequest) string {
+	if q.Commit == "" {
+		return say.T("项目的 CI 检查通过")
+	}
+	return say.T("「%s」（%s）的 CI 通过", cmp.Or(q.Subject, say.T("目标代码变更")), q.Commit[:min(9, len(q.Commit))])
 }
 
 func (h *Hub) publishControl(mid domain.MissionID) {
@@ -330,6 +373,8 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 			return conditionStatus{note: say.T("前置事项已有发布回执，仍有 %d 个子任务未完成", f.open)}
 		}
 		return conditionStatus{ready: f.verified, note: f.control.Detail}
+	case waitRelease:
+		return checkRelease(ctx, h, c, q)
 	case "git", "check":
 		node, repository := q.Node, q.Repository
 		if repository == "" {
@@ -343,7 +388,11 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 			}
 			node, repository = c.Node, c.CWD
 		}
-		raw, e := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: q.Kind, Repository: repository, Commit: q.Commit, Branch: q.Branch, Name: q.Check}, 6*time.Second)
+		kind := q.Kind
+		if q.Check == protocol.CheckCI && q.Commit != "" {
+			kind = protocol.ProbeCI
+		}
+		raw, e := h.nodes.callRPC(ctx, node, protocol.MethodProjectProbe, protocol.ProjectProbe{Kind: kind, Repository: repository, Commit: q.Commit, Branch: q.Branch, Name: q.Check}, 6*time.Second)
 		if e != nil {
 			return conditionStatus{note: store.RedactAndBoundPreview(e.Error(), 300)}
 		}
@@ -357,7 +406,10 @@ func (h *Hub) checkCondition(ctx context.Context, mid domain.MissionID, c store.
 				_ = h.store.SetSystemState(ctx, key, plainLabel(result.Subject, 95))
 			}
 		}
-		return conditionStatus{ready: result.Ready, note: result.Detail}
+		if result.Idle && h.now().Sub(c.Since) > ciStart { // a branch may be left out of what the CI runs on
+			return conditionStatus{ask: true, note: say.T("%s。等了 %d 分钟还没有开始，这个分支可能不会触发 CI", result.Detail, int(ciStart/time.Minute))}
+		}
+		return conditionStatus{ready: result.Ready, ask: result.Failed, note: result.Detail}
 	}
 	return conditionStatus{note: say.T("未知条件")}
 }

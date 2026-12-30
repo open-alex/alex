@@ -70,7 +70,7 @@ func (s *Store) migrateProducts(ctx context.Context) error {
  FROM (SELECT id,mission_id,CASE WHEN json_valid(schedule_expr) THEN schedule_expr ELSE '{}' END schedule_expr,
    coalesce(nullif(last_run_at,''),next_run_at) created_at FROM triggers WHERE kind='condition') t
  JOIN threads h ON h.id=json_extract(t.schedule_expr,'$.thread_id')
- WHERE json_extract(t.schedule_expr,'$.kind')='git' AND coalesce(json_extract(t.schedule_expr,'$.commit'),'')<>''
+ WHERE json_extract(t.schedule_expr,'$.kind') IN ('git','release') AND coalesce(json_extract(t.schedule_expr,'$.commit'),'')<>''
    AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='products_from_waits');
  INSERT OR IGNORE INTO system_state(key,value) VALUES('products_from_waits','1');`)
 	if err != nil {

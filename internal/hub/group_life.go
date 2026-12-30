@@ -141,7 +141,7 @@ func leaveGroup(ctx context.Context, h *Hub, bot, chat string) error {
 	stopped, err := h.store.StopAsks(ctx, bot, chat, say.T("它已经不在这个群里。"), h.now(), domain.AskWaiting, domain.AskWorking, domain.AskUnsure, domain.AskFailed)
 	h.groups.end(stopped...)
 	threads, e := h.store.GroupThreads(ctx, bot, chat)
-	err = errors.Join(err, e, h.store.LeaveGroup(ctx, bot, chat, h.now()))
+	err = errors.Join(err, e, h.store.PassHeard(ctx, bot, chat, h.now()), h.store.LeaveGroup(ctx, bot, chat, h.now()))
 	away := true
 	for _, id := range threads {
 		if sess, e := h.store.GetLatestSessionByThread(ctx, id); e == nil {
@@ -159,7 +159,7 @@ func silenceGroup(ctx context.Context, h *Hub, bot, chat string) error {
 	stopped, err := h.store.StopAsks(ctx, bot, chat, say.T("你关掉了这个群。"), h.now(), domain.AskWaiting, domain.AskWorking)
 	h.groups.end(stopped...)
 	h.bus.Publish("group.updated", map[string]any{"chat_id": chat})
-	return err
+	return errors.Join(err, h.store.PassHeard(ctx, bot, chat, h.now()))
 }
 
 // groupsView is what the page shows of all groups together.
@@ -178,6 +178,7 @@ type groupView struct {
 	Name    string         `json:"name,omitempty"`
 	AddedBy string         `json:"added_by,omitempty"` // you or colleague, if Feishu told
 	Open    bool           `json:"open"`
+	Unasked bool           `json:"unasked"`       // it answers without a mention, too
 	Off     bool           `json:"off,omitempty"` // with its profile
 	Today   store.GroupUse `json:"today"`
 	Week    store.GroupUse `json:"week"`
@@ -244,7 +245,7 @@ func listGroups(ctx context.Context, h *Hub) ([]groupView, error) {
 	cfg := h.GetFeishuConfig(ctx)
 	out := []groupView{}
 	for _, g := range list {
-		owner, v := cfg.OwnerOpenID, groupView{Profile: g.ProfileID, By: named(g.ProfileID), Chat: g.ChatID, Name: g.Name, Open: g.ClosedAt.IsZero(), bot: g.Bot}
+		owner, v := cfg.OwnerOpenID, groupView{Profile: g.ProfileID, By: named(g.ProfileID), Chat: g.ChatID, Name: g.Name, Open: g.ClosedAt.IsZero(), Unasked: g.Unasked, bot: g.Bot}
 		if g.Bot == "" {
 			v.Open = slices.Contains(cfg.AllowedChatIDs, g.ChatID)
 		} else {

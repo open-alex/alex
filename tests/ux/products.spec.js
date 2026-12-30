@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
@@ -52,7 +52,8 @@ for (const width of [390, 1440]) {
     await expect(row("改动说明").getByRole("link", { name: "打开" })).toHaveAttribute("href", "https://wiki.example.org/note");
     await expect.poll(() => row("改后的结算页").locator("img").evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
 
-    await writeFile(join(hubHome, "publishing.json"), JSON.stringify({ items: [{ commit, title: "align", state: "live", version: "3.1.4" }] }));
+    await mkdir(join(hubHome, "publishing"), { recursive: true });
+    await writeFile(join(hubHome, "publishing", "shop.json"), JSON.stringify({ items: [{ commit, title: "align", state: "live", version: "3.1.4" }] }));
     await expect(row("结算按钮对齐")).toContainText("已上线 3.1.4", { timeout: 10_000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await capture(page, "products-" + width);
