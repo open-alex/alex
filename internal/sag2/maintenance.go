@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -173,6 +174,7 @@ func (idx *Index) Revise(ctx context.Context, agent, id, version, body string, u
 	if err != nil || !owned(doc, agent) || revision(doc) != version || (doc.Status != "active" && doc.Status != "expired") || strings.TrimSpace(body) == "" {
 		return Document{}, say.Errorf("记录已变化，请重新加载")
 	}
+	body = protocol.Scrub(body)
 	if strings.TrimSpace(body) == doc.Body && (until == nil || doc.ValidUntil == *until) {
 		return doc, nil
 	}

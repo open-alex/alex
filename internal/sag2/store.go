@@ -21,6 +21,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -484,7 +485,14 @@ func docPath(doc Document) string {
 func (idx *Index) WriteDoc(ctx context.Context, doc Document, dedupeThreshold float64) (Document, string, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
-	return idx.writeDoc(ctx, doc, dedupeThreshold, "")
+	return idx.writeDoc(ctx, withoutSecrets(doc), dedupeThreshold, "")
+}
+
+// withoutSecrets covers credentials before anything reaches the disk, where Git,
+// backups and later conversations would pick them up.
+func withoutSecrets(doc Document) Document {
+	doc.Title, doc.Body, doc.SourceRef = protocol.Scrub(doc.Title), protocol.Scrub(doc.Body), protocol.Scrub(doc.SourceRef)
+	return doc
 }
 
 func (idx *Index) writeDoc(ctx context.Context, doc Document, dedupeThreshold float64, replace string) (Document, string, error) {

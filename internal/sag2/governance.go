@@ -180,6 +180,6 @@ func (idx *Index) ArchiveOnce(ctx context.Context, doc Document) (bool, error) {
 			return false, err
 		}
 	}
-	_, _, err := idx.writeDoc(ctx, doc, 1, "")
+	_, _, err := idx.writeDoc(ctx, withoutSecrets(doc), 1, "")
 	return err == nil, err
 }
