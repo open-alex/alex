@@ -198,7 +198,13 @@ export function MarketCard() {
   const [catalog, setCatalog] = useState("");
   const [busy, setBusy] = useState(false);
   const [warning, warn] = useState("");
-  const node = choice || nodes.find((n) => n.online)?.id || nodes[0]?.id || "";
+  // 默认用 Hub 所在的设备：它和页面是同一版本，一定支持市场。
+  const node =
+    choice ||
+    nodes.find((n) => n.name === "local" && n.online)?.id ||
+    nodes.find((n) => n.online)?.id ||
+    nodes[0]?.id ||
+    "";
   const label = (id: string) => nodes.find((n) => n.id === id)?.name || id;
   const installed = Object.values(data?.Installed ?? {});
   const preview = data?.Preview;
@@ -336,9 +342,7 @@ export function MarketCard() {
               {index === 0 && t`官方市场` + " · "}
               {site.URL}
             </strong>
-            {index === 0 && !Object.keys(site.Access).length && (
-              <p>{t`没有清单`}</p>
-            )}
+            {!Object.keys(site.Access).length && <p>{t`还没有浏览过`}</p>}
             {Object.entries(site.Access).map(([id, code]) => (
               <p key={id}>
                 {label(id)} · {accessMessage(code)}

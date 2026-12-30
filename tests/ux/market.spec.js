@@ -154,7 +154,7 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       await visit(page, "设置");
       await settingsSection(page, "market", "插件市场");
-      await expect(page.getByText("没有清单", { exact: true })).toBeVisible();
+      await expect(page.getByText("还没有浏览过", { exact: true }).first()).toBeVisible();
       await click("停用市场");
       await expect(
         page.getByRole("button", { name: "启用市场" }),
@@ -295,7 +295,7 @@ for (const width of [390, 1440]) {
 
 test("设备解绑后本人可清除遗留的插件删除提示", async ({ page, hubHome }) => {
   await page.goto("/settings?section=market");
-  await expect(page.getByText("没有清单", { exact: true })).toBeVisible();
+  await expect(page.getByText("还没有浏览过", { exact: true }).first()).toBeVisible();
   const db = openFixtureDatabase(join(hubHome, "alex.db"));
   try {
     db.prepare(
@@ -317,6 +317,6 @@ test("设备解绑后本人可清除遗留的插件删除提示", async ({ page,
   await page.getByRole("button", { name: "清除提示", exact: true }).click();
   await expect(page.getByText(/former-plugin/)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("没有清单", { exact: true })).toBeVisible();
+  await expect(page.getByText("还没有浏览过", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/former-plugin/)).toHaveCount(0);
 });

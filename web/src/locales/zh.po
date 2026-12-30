@@ -12018,10 +12018,6 @@ msgstr "没有标题"
 msgid "没有标题的对话"
 msgstr "没有标题的对话"
 
-#: src/pages/MarketCard.tsx
-msgid "没有清单"
-msgstr "没有清单"
-
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "没有独立检查记录"
@@ -15506,6 +15502,10 @@ msgstr "还没有机器人"
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没有检查记录。"
 msgstr "还没有检查记录。"
+
+#: src/pages/MarketCard.tsx
+msgid "还没有浏览过"
+msgstr "还没有浏览过"
 
 #: src/components/models/modelUtils.ts
 msgid "还没有登录。在这台设备上登录后，直接发一句就行。"
