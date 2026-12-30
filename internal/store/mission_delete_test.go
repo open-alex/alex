@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -102,5 +103,51 @@ func TestAMissionAtWorkIsNotDeleted(t *testing.T) {
 		if got, _, err := s.GetMission(ctx, m.ID); err != nil || got.Status != domain.MissionActive {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
+	}
+}
+
+// What he only set up is a result too. It goes and comes back with the mission, and is
+// done when the mission is.
+func TestAResultWithNothingMadeFollowsItsMission(t *testing.T) {
+	s, ctx, chat := deleteFrom(t)
+	m, _, err := s.CreateLinkedMission(ctx, domain.Mission{AgentID: "agent", Title: "残留"}, "测试", nil, nil, "owner", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := s.CreateThread(ctx, domain.Thread{ChatID: chat}, Origin{By: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetUpResult(ctx, m, thread.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() []Result {
+		t.Helper()
+		list, err := s.Results(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if list := listed(); len(list) != 1 || list[0].Reached {
+		t.Fatalf("set up: %+v", list)
+	}
+	if err = s.UpdateMissionStatus(ctx, m.ID, domain.MissionCompleted); err != nil {
+		t.Fatal(err)
+	}
+	if list := listed(); len(list) != 1 || !list[0].Reached {
+		t.Fatalf("completed: %+v", list)
+	}
+	if err = s.ChangeMission(ctx, m.ID, MissionChange{Revision: 1, Action: "delete"}); err != nil {
+		t.Fatal(err)
+	}
+	if list := listed(); len(list) != 0 {
+		t.Fatalf("deleted: %+v", list)
+	}
+	if err = s.ChangeMission(ctx, m.ID, MissionChange{Revision: 1, Action: "restore"}); err != nil {
+		t.Fatal(err)
+	}
+	if list := listed(); len(list) != 1 || !list[0].Reached {
+		t.Fatalf("restored: %+v", list)
 	}
 }

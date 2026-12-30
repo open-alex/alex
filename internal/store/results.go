@@ -21,6 +21,7 @@ type Result struct {
 	Thread  domain.ThreadID  `json:"thread_id"`            // the conversation that it began in
 	Mission domain.MissionID `json:"mission_id,omitempty"` // that he set up for it, if he did
 	Closed  string           `json:"closed,omitempty"`     // by his word: ResultDone or ResultDropped
+	Reached bool             `json:"-"`                    // the mission is completed
 	Project string           `json:"project_id,omitempty"`
 	At      time.Time        `json:"at"`
 	Changed time.Time        `json:"changed_at"`
@@ -144,12 +145,15 @@ func (s *Store) ChangeResult(ctx context.Context, id string, title, closed *stri
 	return nil
 }
 
+// What is only what he set up goes out of his lists with the mission that he deletes.
+const notPutAway = ` AND NOT EXISTS(SELECT 1 FROM missions gone WHERE gone.id=r.mission_id AND gone.status='archived' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id))`
+
 // Results lists them, the latest first, or only one. What others brought about is not his.
 func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,coalesce(t.project_id,''),r.created_at,r.changed_at,
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND m.status='completed'),coalesce(t.project_id,''),r.created_at,r.changed_at,
   coalesce((SELECT content FROM messages m WHERE m.thread_id=r.thread_id AND m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0 AND m.content<>'' AND coalesce(m.external_msg_id,'') NOT LIKE 'pick\_%' ESCAPE '\'
     AND m.rowid<=coalesce((SELECT rowid FROM messages WHERE id=r.message_id),(SELECT min(rowid) FROM messages WHERE thread_id=r.thread_id AND sender_type='user')) ORDER BY length(m.content)<8,m.rowid DESC LIMIT 1),'')
- FROM results r LEFT JOIN threads t ON t.id=r.thread_id WHERE (?1='' OR r.id=?1) AND (r.thread_id='' OR `+hisOwn+`) ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500`, id)
+ FROM results r LEFT JOIN threads t ON t.id=r.thread_id WHERE (?1='' OR r.id=?1) AND (r.thread_id='' OR `+hisOwn+`)`+notPutAway+` ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +163,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 	for rows.Next() {
 		var r Result
 		var begun, changed string
-		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Project, &begun, &changed, &r.Said); err != nil {
+		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Reached, &r.Project, &begun, &changed, &r.Said); err != nil {
 			return nil, err
 		}
 		r.At, r.Changed, r.Said, r.Threads, r.Products = parseTime(begun), parseTime(changed), publicMessageText(r.Said), []ResultThread{}, []Product{}
@@ -201,7 +205,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 // ResultsBeside names the other results that came out of the same conversations.
 func (s *Store) ResultsBeside(ctx context.Context, id string) ([]ResultThread, error) {
 	rows, err := s.reader.QueryContext(ctx, `WITH mine AS (SELECT thread_id FROM results WHERE id=?1 UNION SELECT thread_id FROM products WHERE result_id=?1)
- SELECT r.id,r.title FROM results r WHERE r.id<>?1 AND r.closed<>'dropped' AND (r.thread_id IN mine OR EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND thread_id IN mine)) ORDER BY r.changed_at DESC LIMIT 20`, id)
+ SELECT r.id,r.title FROM results r WHERE r.id<>?1 AND r.closed<>'dropped' AND (r.thread_id IN mine OR EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND thread_id IN mine))`+notPutAway+` ORDER BY r.changed_at DESC LIMIT 20`, id)
 	if err != nil {
 		return nil, err
 	}

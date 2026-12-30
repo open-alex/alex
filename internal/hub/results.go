@@ -72,7 +72,7 @@ func resultStanding(r store.Result, lane map[domain.ThreadID]ProgressItem, at ma
 	case failed:
 		return resultFailed, ""
 	}
-	if len(r.Products) == 0 {
+	if len(r.Products) == 0 && !r.Reached {
 		return resultIdle, ""
 	}
 	return resultDone, ""

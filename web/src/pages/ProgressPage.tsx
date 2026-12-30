@@ -55,9 +55,9 @@ export function ProgressPage() {
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
   const results = useResults().data ?? [], groups = data && workGroups(data, now, titleOf);
-  const made = results.filter((r) => r.state === "done" || r.state === "failed");
+  const made = results.filter((r) => (r.state === "done" || r.state === "failed") && r.products.length > 0);
   if (groups) { // 做出了东西的，看东西那一行就够了
-    const shown = new Set(results.flatMap((r) => r.threads.map((x) => x.id)));
+    const shown = new Set(made.flatMap((r) => r.threads.map((x) => x.id)));
     groups.done = groups.done.filter((row) => !shown.has(row.item.thread_id ?? ""));
     groups.other = groups.other.filter((row) => row.lane === "idle" || !shown.has(row.item.thread_id ?? ""));
   }
