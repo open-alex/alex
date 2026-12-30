@@ -591,19 +591,26 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 				"title":           doc.Title,
 				"superseded_id":   supersededID,
 			}
+			var notes []string
+			if protocol.Scrub(args.Title) != args.Title || protocol.Scrub(args.Content) != args.Content {
+				notes = append(notes, "Credentials were left out and read [REDACTED] now. Tell him so, and that they belong into the vault.")
+			}
 			if asks {
-				out["note"] = "Saved as private. Whether others may read it waits for the owner's answer on the knowledge page. Tell him so."
+				notes = append(notes, "Saved as private. Whether others may read it waits for the owner's answer on the knowledge page. Tell him so.")
+			}
+			if len(notes) > 0 {
+				out["note"] = strings.Join(notes, " ")
 			}
 			return out, nil
 		}
 		saved, err := g.store.UpsertKnowledgeItem(ctx, domain.KnowledgeItem{
 			ID:             args.ID,
 			AgentID:        th.AgentID,
-			Title:          args.Title,
-			Content:        args.Content,
+			Title:          protocol.Scrub(args.Title),
+			Content:        protocol.Scrub(args.Content),
 			VisibilityRank: vis,
 			TrustOrigin:    trust,
-			SourceRef:      args.SourceRef,
+			SourceRef:      protocol.Scrub(args.SourceRef),
 		})
 		if err != nil {
 			return nil, err

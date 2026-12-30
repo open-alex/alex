@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ import (
 // answers if hang is set.
 type watcher struct {
 	private []string
+	answers []string // what in a group counts as somebody taking a question up
+	chat    []string // what counts as no question
 
 	mu   sync.Mutex
 	hang chan struct{}
@@ -54,17 +57,39 @@ func judges(t *testing.T, h *Hub, w *watcher) {
 			return
 		}
 		var state struct {
-			Reply string `json:"reply"`
+			Reply    string        `json:"reply"`
+			Lines    []decide.Line `json:"messages"`
+			Question struct{ ID, Text string }
 		}
 		_ = json.Unmarshal([]byte(q.State), &state)
 		answers := map[string]any{}
-		for name := range q.Questions {
+		for name, asked := range q.Questions {
 			choice := map[string]string{"which": "M1", "aimed": "anyone", "mine": "yes"}[name]
 			if choice == "" {
 				choice = "no"
 			}
 			if name == decide.Privacy && slices.ContainsFunc(w.private, func(p string) bool { return strings.Contains(state.Reply, p) }) {
 				choice = "yes"
+			}
+			has := func(text string, words []string) bool {
+				return slices.ContainsFunc(words, func(p string) bool { return strings.Contains(text, p) })
+			}
+			switch name {
+			case "which": // the first one that may be picked
+				if id := regexp.MustCompile(`"(M\d+)":`).FindSubmatch(asked); id != nil {
+					choice = string(id[1])
+				}
+				if i := slices.IndexFunc(state.Lines, func(l decide.Line) bool { return l.ID == choice }); i >= 0 && has(state.Lines[i].Text, w.chat) {
+					choice = "none"
+				}
+			case "taken":
+				after := false
+				for _, l := range state.Lines {
+					if after && has(l.Text, w.answers) {
+						choice = "yes"
+					}
+					after = after || l.ID == state.Question.ID
+				}
 			}
 			answers[name] = map[string]any{"choice": choice, "probabilities": map[string]float64{choice: 0.96}}
 		}

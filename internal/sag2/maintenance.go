@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -127,11 +128,15 @@ func sameSubject(old, next Document) bool {
 		old.VisibilityRank == next.VisibilityRank && strings.TrimSpace(old.Title) == strings.TrimSpace(next.Title) && old.SourceRef == next.SourceRef
 }
 
-func (idx *Index) persistReplacement(previous, next Document) error {
-	if err := safeParents(idx.knowledgeDir, previous.Path); err != nil {
-		return err
+// source is the file that has the previous version now. Unless that keeps its ID,
+// it is not where it goes.
+func (idx *Index) persistReplacement(source string, previous, next Document) error {
+	for _, path := range []string{source, previous.Path} {
+		if err := safeParents(idx.knowledgeDir, path); err != nil {
+			return err
+		}
 	}
-	raw, err := os.ReadFile(filepath.Join(idx.knowledgeDir, previous.Path))
+	raw, err := os.ReadFile(filepath.Join(idx.knowledgeDir, source))
 	if err != nil {
 		return err
 	}
@@ -139,17 +144,17 @@ func (idx *Index) persistReplacement(previous, next Document) error {
 	// body, including headings, aliases and links that are not understood here.
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	front, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
-	if !ok || !strings.HasPrefix(text, "---\n") {
-		return errors.New("knowledge metadata required for replacement")
+	if !ok || !strings.HasPrefix(text, "---\n") { // written by hand
+		front, body, _ = strings.Cut(strings.TrimPrefix(RenderMarkdown(previous), "---\n"), "\n---\n")
 	}
 	fields := []string{"---"}
 	for _, line := range strings.Split(front, "\n") {
 		k, _, _ := strings.Cut(line, ":")
-		if k != "status" && k != "superseded_by" {
+		if !slices.Contains([]string{"id", "agent_id", "status", "superseded_by", "updated_at"}, k) {
 			fields = append(fields, line)
 		}
 	}
-	fields = append(fields, "status: superseded", "superseded_by: "+next.ID, "---", body)
+	fields = append(fields, "id: "+previous.ID, "agent_id: "+previous.AgentID, "updated_at: "+previous.UpdatedAt, "status: superseded", "superseded_by: "+next.ID, "---", body)
 	change := replacement{previous.Path, strings.Join(fields, "\n"), next.Path, RenderMarkdown(next)}
 	data, err := json.Marshal(change)
 	if err != nil {
@@ -173,6 +178,7 @@ func (idx *Index) Revise(ctx context.Context, agent, id, version, body string, u
 	if err != nil || !owned(doc, agent) || revision(doc) != version || (doc.Status != "active" && doc.Status != "expired") || strings.TrimSpace(body) == "" {
 		return Document{}, say.Errorf("记录已变化，请重新加载")
 	}
+	body = protocol.Scrub(body)
 	if strings.TrimSpace(body) == doc.Body && (until == nil || doc.ValidUntil == *until) {
 		return doc, nil
 	}
@@ -344,7 +350,7 @@ func (idx *Index) trashed(agent, id string, now time.Time) (Document, time.Time,
 	if err != nil {
 		return empty, zero, err
 	}
-	d := ParseMarkdown(string(raw), id, "shared")
+	d := parseMarkdown(string(raw), id, "shared", stamp(st))
 	if !owned(d, agent) || d.ID != id || d.Status != "active" {
 		return empty, zero, invalid
 	}
@@ -371,23 +377,127 @@ func (idx *Index) Restore(ctx context.Context, agent, id string) error {
 	if _, err = os.Lstat(filepath.Join(idx.knowledgeDir, d.Path)); !errors.Is(err, os.ErrNotExist) {
 		return say.Errorf("目标文件已存在")
 	}
-	src := filepath.Join(idx.knowledgeDir, ".trash", id+".md")
-	dst := filepath.Join(idx.knowledgeDir, d.Path)
+	old, err := idx.versions(ctx, id)
+	if err != nil {
+		return err
+	}
 	tx, err := idx.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = indexDocTx(ctx, tx, d); err != nil {
-		return err
+	var moves [][2]string
+	var back []change
+	for _, v := range append([]Document{d}, old...) {
+		src := filepath.Join(".trash", v.ID+".md")
+		if v.ID != id && v.Path != src { // was never forgotten
+			continue
+		}
+		v.Path = docPath(v)
+		if err = safeParents(idx.knowledgeDir, v.Path); err != nil {
+			return err
+		}
+		if _, err = os.Lstat(filepath.Join(idx.knowledgeDir, v.Path)); !errors.Is(err, os.ErrNotExist) {
+			return say.Errorf("目标文件已存在")
+		}
+		if err = indexDocTx(ctx, tx, v); err != nil {
+			return err
+		}
+		moves = append(moves, [2]string{src, v.Path})
+		back = append(back, change{v.ID, revision(v)})
 	}
-	if err = os.Rename(src, dst); err != nil {
+	undo, err := idx.move(moves)
+	if err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
-		return errors.Join(err, os.Rename(dst, src))
+		return errors.Join(err, undo())
 	}
-	return idx.record(ctx, d.ID, "restore", revision(d))
+	return idx.recordAll(ctx, "restore", back...)
+}
+
+// versions are what a document said before, however often it was replaced. Path is
+// where the file is: on the shelf, or in the trash with the document.
+func (idx *Index) versions(ctx context.Context, id string) ([]Document, error) {
+	var trash []Document
+	files, err := os.ReadDir(filepath.Join(idx.knowledgeDir, ".trash"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, f := range files {
+		name, ok := strings.CutSuffix(f.Name(), ".md")
+		if !ok || !f.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(".trash", f.Name())
+		raw, err := os.ReadFile(filepath.Join(idx.knowledgeDir, path))
+		if err != nil {
+			return nil, err
+		}
+		if d := ParseMarkdown(string(raw), name, "shared"); d.ID == name && d.Status == "superseded" {
+			d.Path = path
+			trash = append(trash, d)
+		}
+	}
+	var out []Document
+	seen := map[string]bool{id: true}
+	for left := []string{id}; len(left) > 0; left = left[1:] {
+		found, err := idx.replacedBy(ctx, left[0])
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range trash {
+			if d.SupersededBy == left[0] {
+				found = append(found, d)
+			}
+		}
+		for _, d := range found {
+			if !seen[d.ID] {
+				seen[d.ID] = true
+				out, left = append(out, d), append(left, d.ID)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (idx *Index) replacedBy(ctx context.Context, id string) (out []Document, err error) {
+	rows, err := idx.reader.QueryContext(ctx, "SELECT id,path FROM sag2_docs WHERE superseded_by=? AND status='superseded'", id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var d Document
+		if err = rows.Scan(&d.ID, &d.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// move renames files below the knowledge directory, all of them or none.
+func (idx *Index) move(files [][2]string) (undo func() error, err error) {
+	done := 0
+	undo = func() (err error) {
+		for ; done > 0; done-- {
+			f := files[done-1]
+			err = errors.Join(err, os.Rename(filepath.Join(idx.knowledgeDir, f[1]), filepath.Join(idx.knowledgeDir, f[0])))
+		}
+		return err
+	}
+	for _, f := range files {
+		to := filepath.Join(idx.knowledgeDir, f[1])
+		if err = os.MkdirAll(filepath.Dir(to), 0o700); err == nil {
+			err = os.Rename(filepath.Join(idx.knowledgeDir, f[0]), to)
+		}
+		if err != nil {
+			return nil, errors.Join(err, undo())
+		}
+		done++
+	}
+	return undo, nil
 }
 
 func (idx *Index) ForgetOwned(ctx context.Context, agent, id, version string) error {

@@ -191,6 +191,13 @@ export async function more(page, name) {
   await page.getByRole("menuitem", { name }).click();
 }
 
+/** 转到终端要先答一句。空闲、命令自己会告诉 Hub 的那种不停对话，只给命令，不走这里。 */
+export async function toTerminal(page) {
+  await more(page, "终端接管");
+  await page.getByRole("alertdialog").getByRole("button", { name: /^(停下并)?转到终端$/ }).click();
+  await expect(page.locator("[data-in-terminal]")).toBeVisible();
+}
+
 /** 等他几件（没做完的也算）、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
 export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
 export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);

@@ -74,10 +74,19 @@ func TestSAG2PipelineLinksVisibilityDegradationAndGovernance(t *testing.T) {
 	}
 	_, _, err = idx.WriteDoc(ctx, Document{
 		ID: "doc_prv", AgentID: "agt_1", Title: "私密密钥说明",
-		Body:           "包含私有凭证 sk-abcdefghijklmnopqrstuvwx 的轮换流程。",
+		Body:           "包含私有凭证的轮换流程。",
 		VisibilityRank: domain.VisibilityPrivate,
 	}, 0.9)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Nothing writes a credential by now. One from before, or typed into the file, is still found.
+	prv := filepath.Join(kDir, "agents", "agt_1", "docs", "doc_prv.md")
+	raw, err := os.ReadFile(prv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(prv, append(raw, "sk-"+"abcdefghijklmnopqrstuvwx\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
