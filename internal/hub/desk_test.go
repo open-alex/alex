@@ -214,6 +214,36 @@ func TestDeskHandsOutThreeThingsAndHearsOfEach(t *testing.T) {
 }
 
 // What comes close together goes into one turn.
+// 返工发回原来那条对话做，做完总台照样听得到；每一轮都带着“动手的事派出去”这条。
+func TestDeskHearsOfWhatItSentBack(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex, domain.HarnessCC)
+	r.says("把手册写掉", nil)
+	first := r.turn(1)
+	said := eventAbout(t, first, "手册")
+	task := r.starts(first, said, 1, "写手册")
+	r.settles(first, "done", "", said)
+	r.ends(first, "派出去了")
+	r.ends(r.work(task, 1), "初稿")
+	heard := r.turn(2)
+	r.told(heard, "初稿", "不重做、不整套重跑")
+	desk, err := r.h.store.GetSession(t.Context(), heard.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := r.h.store.GetLatestSessionByThread(t.Context(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.h.gateway.sender()(t.Context(), desk, at.ID, "补上目录"); err != nil {
+		t.Fatal(err)
+	}
+	again := r.work(task, 2)
+	r.settles(heard, "done", "", eventAbout(t, heard, "做完了"))
+	r.ends(heard, "发回去补了")
+	r.ends(again, "目录补上了")
+	r.told(r.turn(3), "派出的任务做完了", "目录补上了")
+}
+
 func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	r := newDeskRig(t, domain.HarnessCodex)
 	r.says("手册和账单都弄一下", nil)
