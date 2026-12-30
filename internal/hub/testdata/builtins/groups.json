@@ -1,0 +1,17 @@
+{
+  "both": [
+    "alex_kb_search",
+    "alex_kb_read",
+    "alex_extension_list",
+    "alex_extension_call"
+  ],
+  "kb": [
+    "alex_kb_search",
+    "alex_kb_read"
+  ],
+  "none": null,
+  "service": [
+    "alex_extension_list",
+    "alex_extension_call"
+  ]
+}

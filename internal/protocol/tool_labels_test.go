@@ -38,7 +38,7 @@ func TestHumanizeToolRegisteredInternalTools(t *testing.T) {
 // Claude Code hides the description of a server tool until it searches for it,
 // and nothing in the name says that goals and waits are asked for here.
 func TestOwnerRequestIsAlwaysShownToClaude(t *testing.T) {
-	raw, err := json.Marshal(ownerRequestTool())
+	raw, err := json.Marshal(DefaultToolPolicies()[OwnerRequestTool])
 	if err != nil || !strings.Contains(string(raw), `"_meta":{"anthropic/alwaysLoad":true}`) {
 		t.Fatal(string(raw), err)
 	}
@@ -61,7 +61,7 @@ func TestAlwaysLoadedToolDescriptionsFitClaude(t *testing.T) {
 
 // Shortening the text must leave every action discoverable by name.
 func TestOwnerRequestDescribesEveryAction(t *testing.T) {
-	tool := ownerRequestTool()
+	tool := DefaultToolPolicies()[OwnerRequestTool]
 	props := tool.InputSchema["properties"].(map[string]any)
 	actions := props["action"].(map[string]any)["enum"].([]string)
 	words := regexp.MustCompile(`[a-z_]+`).FindAllString(tool.Description, -1)

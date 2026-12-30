@@ -23,7 +23,7 @@ import (
 // ownerRequestTool is how the model does what the owner asks of Alex itself.
 // The model decides what a sentence means. Everything here only checks who said
 // it, does it once, and tells the owner what was done.
-const ownerRequestTool = "alex_owner_request"
+const ownerRequestTool = protocol.OwnerRequestTool
 
 // receiptSender marks what Alex tells the owner about a request it carried out.
 const receiptSender = "hub-receipt"

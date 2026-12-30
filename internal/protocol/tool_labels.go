@@ -13,55 +13,18 @@ type ToolLabel struct {
 	IsInternal  bool   `json:"is_internal"`
 }
 
-var internalToolLabels = map[string]ToolLabel{
-	"alex_scan_repositories":            {DisplayName: say.Later("扫描已授权仓库"), Category: "file", IsInternal: true},
-	"alex_list_projects":                {DisplayName: say.Later("列出项目"), Category: "file", IsInternal: true},
-	"alex_list_repositories":            {DisplayName: say.Later("查看仓库清单"), Category: "file", IsInternal: true},
-	"alex_go_to_repository":             {DisplayName: say.Later("换到有这个仓库的设备"), Category: "file", IsInternal: true},
-	"alex_get_project_meta":             {DisplayName: say.Later("查看项目仓库关系"), Category: "file", IsInternal: true},
-	"alex_suggest_project_repositories": {DisplayName: say.Later("识别相关仓库"), Category: "file", IsInternal: true},
-	"alex_prepare_project":              {DisplayName: say.Later("准备项目关联建议"), Category: "file", IsInternal: true},
-
-	"alex_read_file_scoped":  {DisplayName: say.Later("读取文件"), Category: "file", IsInternal: true},
-	"alex_write_file_scoped": {DisplayName: say.Later("写入文件"), Category: "file", IsInternal: true},
-	"alex_worktree_info":     {DisplayName: say.Later("查看工作区"), Category: "file", IsInternal: true},
-	"alex_history_recent":    {DisplayName: say.Later("查看近期对话"), Category: "history", IsInternal: true},
-	"alex_history_search":    {DisplayName: say.Later("检索对话历史"), Category: "history", IsInternal: true},
-	"alex_device_list":       {DisplayName: say.Later("查看设备"), Category: "history", IsInternal: true},
-	"alex_device_sessions":   {DisplayName: say.Later("登记设备上的会话"), Category: "history", IsInternal: true},
-	"alex_thread_list":       {DisplayName: say.Later("查看对话列表"), Category: "history", IsInternal: true},
-	"alex_thread_search":     {DisplayName: say.Later("检索历史消息"), Category: "history", IsInternal: true},
-	"alex_extension_list":    {DisplayName: say.Later("查看授权工具"), Category: "tool", IsInternal: true},
-	"alex_extension_call":    {DisplayName: say.Later("调用授权工具"), Category: "tool"},
-	"alex_kb_search":         {DisplayName: say.Later("检索知识库"), Category: "knowledge", IsInternal: true},
-	"alex_kb_read":           {DisplayName: say.Later("读取知识文档"), Category: "knowledge", IsInternal: true},
-	"alex_kb_write":          {DisplayName: say.Later("写入知识库"), Category: "knowledge", IsInternal: true},
-	"alex_kb_links":          {DisplayName: say.Later("查看知识关联"), Category: "knowledge", IsInternal: true},
-	"alex_kb_forget":         {DisplayName: say.Later("遗忘知识文档"), Category: "knowledge", IsInternal: true},
-	"alex_session_send":      {DisplayName: say.Later("跨会话发送"), Category: "comms", IsInternal: true},
-	"alex_im_history":        {DisplayName: say.Later("读取飞书历史"), Category: "comms", IsInternal: true},
-	"alex_im_search":         {DisplayName: say.Later("搜索飞书消息"), Category: "comms", IsInternal: true},
-	"alex_secret_list":       {DisplayName: say.Later("查看凭据清单"), Category: "security", IsInternal: true},
-	"alex_secret_use":        {DisplayName: say.Later("调用受控凭据"), Category: "security", IsInternal: true},
-	FormerAskTool:            {DisplayName: say.Later("发起审批请求"), Category: "security", IsInternal: true},
-	ChoiceTool:               {DisplayName: say.Later("请你选一个做法"), Category: "mission", IsInternal: true},
-	ProductTool:              {DisplayName: say.Later("记下做出了什么"), Category: "mission", IsInternal: true},
-	"alex_mission_status":    {DisplayName: say.Later("查看事项状态"), Category: "mission", IsInternal: true},
-	"alex_owner_request":     {DisplayName: say.Later("按你的要求登记"), Category: "mission", IsInternal: true},
-	"alex_mission_revise":    {DisplayName: say.Later("修订事项记录"), Category: "mission", IsInternal: true},
-	"alex_mission_instruct":  {DisplayName: say.Later("下发事项指令"), Category: "mission", IsInternal: true},
-	"alex_task_update":       {DisplayName: say.Later("更新任务进展"), Category: "mission", IsInternal: true},
-	HistoryTool:              {DisplayName: say.Later("翻看你说过的话"), Category: "history", IsInternal: true},
-	MeetTool:                 {DisplayName: say.Later("准备卡片"), Category: "history", IsInternal: true},
-	DeskStartTool:            {DisplayName: say.Later("派出任务"), Category: "mission", IsInternal: true},
-	DeskStopTool:             {DisplayName: say.Later("请你确认停哪件"), Category: "mission", IsInternal: true},
-	DeskPassTool:             {DisplayName: say.Later("原话转交"), Category: "mission", IsInternal: true},
-	DeskTaskTool:             {DisplayName: say.Later("查看派出的任务"), Category: "mission", IsInternal: true},
-	DeskInboxTool:            {DisplayName: say.Later("查看收件箱"), Category: "mission", IsInternal: true},
-	DeskSettleTool:           {DisplayName: say.Later("登记处置"), Category: "mission", IsInternal: true},
-	DeskNoteTool:             {DisplayName: say.Later("记下进行到哪"), Category: "mission", IsInternal: true},
-	"alex_ping":              {DisplayName: say.Later("连通性探测"), Category: "tool", IsInternal: true},
-}
+var internalToolLabels = func() map[string]ToolLabel {
+	// Old transcripts can name tools which the gateway no longer accepts.
+	labels := map[string]ToolLabel{
+		"alex_history_recent":   {DisplayName: say.Later("查看近期对话"), Category: "history", IsInternal: true},
+		"alex_history_search":   {DisplayName: say.Later("检索对话历史"), Category: "history", IsInternal: true},
+		"alex_mission_instruct": {DisplayName: say.Later("下发事项指令"), Category: "mission", IsInternal: true},
+	}
+	for _, tool := range Builtins() {
+		labels[tool.Name] = tool.Label
+	}
+	return labels
+}()
 
 var nativeToolLabels = map[string]ToolLabel{
 	"commandexecution": {DisplayName: say.Later("运行命令"), Category: "command"},

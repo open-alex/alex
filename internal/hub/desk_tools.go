@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,29 +18,32 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-func isDeskTool(tool string) bool {
-	return slices.Contains([]string{protocol.DeskStartTool, protocol.DeskTaskTool, protocol.DeskInboxTool, protocol.DeskSettleTool, protocol.DeskNoteTool, protocol.DeskStopTool, protocol.DeskPassTool}, tool)
+func (c *builtinCall) DeskPass(ctx context.Context) (any, error) {
+	return deskPass(ctx, c.g.hub, c.sess, c.th, c.args)
 }
 
-// deskTool runs a tool that only the front desk has, and those that sat there.
-func deskTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, tool string, raw json.RawMessage) (any, error) {
-	if h == nil || !isDesk(ctx, h, th.ID) && !satThere(ctx, h, th.ID) || !h.localProfileAllowed(ctx, th) {
-		return nil, say.Errorf("只有坐过总台的对话能用这个工具")
-	}
-	switch tool {
-	case protocol.DeskPassTool:
-		return deskPass(ctx, h, sess, th, raw)
-	case protocol.DeskStartTool:
-		return deskStart(ctx, h, sess, th, raw)
-	case protocol.DeskStopTool:
-		return deskStop(ctx, h, sess, th, raw)
-	case protocol.DeskTaskTool:
-		return deskTask(ctx, h, th, raw)
-	case protocol.DeskInboxTool:
-		return deskInbox(ctx, h, sess, raw)
-	case protocol.DeskSettleTool:
-		return deskSettle(ctx, h, sess, th, raw)
-	}
+func (c *builtinCall) DeskStart(ctx context.Context) (any, error) {
+	return deskStart(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) DeskStop(ctx context.Context) (any, error) {
+	return deskStop(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) DeskTask(ctx context.Context) (any, error) {
+	return deskTask(ctx, c.g.hub, c.th, c.args)
+}
+
+func (c *builtinCall) DeskInbox(ctx context.Context) (any, error) {
+	return deskInbox(ctx, c.g.hub, c.sess, c.args)
+}
+
+func (c *builtinCall) DeskSettle(ctx context.Context) (any, error) {
+	return deskSettle(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) DeskNote(ctx context.Context) (any, error) {
+	h, th, raw := c.g.hub, c.th, c.args
 	var in struct{ Text string }
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err

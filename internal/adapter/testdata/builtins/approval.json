@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"approve","tier":"","default_action":"","requires_scope_check":false,"description":"Ask the owner whether a step may run.","inputSchema":{"properties":{"input":{"type":"object"},"tool_name":{"type":"string"}},"required":["tool_name","input"],"type":"object"}}]}}

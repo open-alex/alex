@@ -1,5 +1,7 @@
 package protocol
 
+import "github.com/open-alex/alex/internal/say"
+
 // ProductTool puts on record what a turn has made, so that the owner finds it without
 // reading how it came about.
 const ProductTool = "alex_product"
@@ -36,10 +38,15 @@ var ProductStates = []string{"draft", "ready", "in_effect", "dropped"}
 
 const MostProducts = 10
 
-func productTool() ToolPolicy {
+func productTool() declaration {
 	text := func(about string) map[string]any { return map[string]any{"type": "string", "description": about} }
-	return ToolPolicy{
-		Name: ProductTool, Tier: TierWrite, DefaultAction: ActionAllow,
+	return declaration{
+		Builtin: Builtin{
+			Name: ProductTool, Tier: TierWrite, DefaultAction: ActionAllow,
+			Offer: ordinary, Load: onDemand, Who: ToolOwner,
+			Label: ToolLabel{DisplayName: say.Later("记下做出了什么"), Category: "mission", IsInternal: true},
+			Run:   BuiltinCall.Product,
+		},
 		Description: "Put on record what you made for the owner, so that he can open it without reading the conversation. Call it once before your final answer, whenever this turn made or changed something he would look at: a commit or pull request, a published page or document, a picture, a recording, a file for him, a change to a configuration, to data or to something that runs, or the answer to what he wanted investigated. " +
 			"Not for scratch files, test logs or steps on the way. Put things that belong together in one entry: ten commits for one thing are one entry with the last commit. The same commit, url, path or title again in this conversation updates its entry, so call it again when something you recorded has moved on. " +
 			"Say only what you have seen: a page counts as in_effect once you have seen it published.",
