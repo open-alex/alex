@@ -1,0 +1,432 @@
+{
+  "alex_approval_request": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_ask_owner": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_desk_inbox": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_desk_note": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_desk_pass": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_desk_settle": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_desk_start": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_desk_stop": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_desk_task": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_device_list": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_device_sessions": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_extension_call": {
+    "auto": "ask",
+    "auto-unbound": "deny",
+    "bypass": "ask",
+    "bypass-unbound": "deny",
+    "default": "ask",
+    "default-unbound": "deny",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_extension_list": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_get_project_meta": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_go_to_repository": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_history": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_im_history": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_im_search": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_kb_forget": {
+    "auto": "ask",
+    "auto-unbound": "ask",
+    "bypass": "ask",
+    "bypass-unbound": "ask",
+    "default": "ask",
+    "default-unbound": "ask",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_kb_links": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_kb_read": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_kb_search": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_kb_write": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_list_projects": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_list_repositories": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_meet": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_mission_revise": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_mission_status": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_owner_request": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_ping": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_prepare_project": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_product": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_read_file_scoped": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_scan_repositories": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_secret_list": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_secret_use": {
+    "auto": "ask",
+    "auto-unbound": "ask",
+    "bypass": "ask",
+    "bypass-unbound": "ask",
+    "default": "ask",
+    "default-unbound": "ask",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_session_send": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_suggest_project_repositories": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "allow",
+    "plan-unbound": "deny"
+  },
+  "alex_task_update": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_thread_list": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_thread_search": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_worktree_info": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "allow",
+    "plan-unbound": "allow"
+  },
+  "alex_write_file_scoped": {
+    "auto": "ask",
+    "auto-unbound": "ask",
+    "bypass": "ask",
+    "bypass-unbound": "ask",
+    "default": "ask",
+    "default-unbound": "ask",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  }
+}

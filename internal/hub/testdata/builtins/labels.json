@@ -1,0 +1,232 @@
+{
+  "alex_approval_request": {
+    "display_name": "发起审批请求",
+    "category": "security",
+    "is_internal": true
+  },
+  "alex_ask_owner": {
+    "display_name": "请你选一个做法",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_inbox": {
+    "display_name": "查看收件箱",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_note": {
+    "display_name": "记下进行到哪",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_pass": {
+    "display_name": "原话转交",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_settle": {
+    "display_name": "登记处置",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_start": {
+    "display_name": "派出任务",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_stop": {
+    "display_name": "请你确认停哪件",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_desk_task": {
+    "display_name": "查看派出的任务",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_device_list": {
+    "display_name": "查看设备",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_device_sessions": {
+    "display_name": "登记设备上的会话",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_extension_call": {
+    "display_name": "调用授权工具",
+    "category": "tool",
+    "is_internal": false
+  },
+  "alex_extension_list": {
+    "display_name": "查看授权工具",
+    "category": "tool",
+    "is_internal": true
+  },
+  "alex_get_project_meta": {
+    "display_name": "查看项目仓库关系",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_go_to_repository": {
+    "display_name": "换到有这个仓库的设备",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_history": {
+    "display_name": "翻看你说过的话",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_history_recent": {
+    "display_name": "查看近期对话",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_history_search": {
+    "display_name": "检索对话历史",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_im_history": {
+    "display_name": "读取飞书历史",
+    "category": "comms",
+    "is_internal": true
+  },
+  "alex_im_search": {
+    "display_name": "搜索飞书消息",
+    "category": "comms",
+    "is_internal": true
+  },
+  "alex_kb_forget": {
+    "display_name": "遗忘知识文档",
+    "category": "knowledge",
+    "is_internal": true
+  },
+  "alex_kb_links": {
+    "display_name": "查看知识关联",
+    "category": "knowledge",
+    "is_internal": true
+  },
+  "alex_kb_read": {
+    "display_name": "读取知识文档",
+    "category": "knowledge",
+    "is_internal": true
+  },
+  "alex_kb_search": {
+    "display_name": "检索知识库",
+    "category": "knowledge",
+    "is_internal": true
+  },
+  "alex_kb_write": {
+    "display_name": "写入知识库",
+    "category": "knowledge",
+    "is_internal": true
+  },
+  "alex_list_projects": {
+    "display_name": "列出项目",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_list_repositories": {
+    "display_name": "查看仓库清单",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_meet": {
+    "display_name": "准备卡片",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_mission_instruct": {
+    "display_name": "下发事项指令",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_mission_revise": {
+    "display_name": "修订事项记录",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_mission_status": {
+    "display_name": "查看事项状态",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_owner_request": {
+    "display_name": "按你的要求登记",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_ping": {
+    "display_name": "连通性探测",
+    "category": "tool",
+    "is_internal": true
+  },
+  "alex_prepare_project": {
+    "display_name": "准备项目关联建议",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_product": {
+    "display_name": "记下做出了什么",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_read_file_scoped": {
+    "display_name": "读取文件",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_scan_repositories": {
+    "display_name": "扫描已授权仓库",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_secret_list": {
+    "display_name": "查看凭据清单",
+    "category": "security",
+    "is_internal": true
+  },
+  "alex_secret_use": {
+    "display_name": "调用受控凭据",
+    "category": "security",
+    "is_internal": true
+  },
+  "alex_session_send": {
+    "display_name": "跨会话发送",
+    "category": "comms",
+    "is_internal": true
+  },
+  "alex_suggest_project_repositories": {
+    "display_name": "识别相关仓库",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_task_update": {
+    "display_name": "更新任务进展",
+    "category": "mission",
+    "is_internal": true
+  },
+  "alex_thread_list": {
+    "display_name": "查看对话列表",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_thread_search": {
+    "display_name": "检索历史消息",
+    "category": "history",
+    "is_internal": true
+  },
+  "alex_worktree_info": {
+    "display_name": "查看工作区",
+    "category": "file",
+    "is_internal": true
+  },
+  "alex_write_file_scoped": {
+    "display_name": "写入文件",
+    "category": "file",
+    "is_internal": true
+  }
+}
