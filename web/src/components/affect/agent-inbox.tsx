@@ -3,7 +3,8 @@
  * Adapted for Alex. The host supplies the rows, the localized words and the
  * actions. Only the lane of what needs the owner is kept: no board, no other
  * lanes, no local decisions, no tool or source counts. Cards open on their own,
- * so opening one never pulls another from under the pointer. */
+ * so opening one never pulls another from under the pointer. Only the tray has a
+ * frame: lines keep the cards apart. */
 "use client";
 
 import { useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
@@ -118,8 +119,8 @@ export function AgentInboxCard({ title, description, brief, status, word, time, 
 const css = /* css */ `
 /* Colors and motion as variables – override them on .ui-ai. They follow the host's theme through --aui-*. */
 .ui-ai {
-  --ui-ai-tray: var(--aui-subtle);
-  --ui-ai-card: var(--aui-surface);
+  --ui-ai-tray: var(--aui-surface);
+  --ui-ai-chip: var(--aui-subtle);
   --ui-ai-line: var(--aui-border);
   --ui-ai-ink: var(--aui-ink);
   --ui-ai-text: var(--aui-muted);
@@ -130,7 +131,7 @@ const css = /* css */ `
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 4px;
+  padding: 6px 0 4px;
   border-radius: var(--aui-radius-lg);
   background: var(--ui-ai-tray);
   box-shadow: inset 0 0 0 1px var(--ui-ai-line);
@@ -141,19 +142,19 @@ const css = /* css */ `
 .ui-ai__lane-head svg, .ui-ai__card-main svg { display: block; flex: none; }
 
 /* ----- Heading on the tray, cards below ----- */
-.ui-ai__lane-head { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; }
+.ui-ai__lane-head { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 14px; }
 .ui-ai__lane-spark { display: grid; color: var(--aui-amber); }
 .ui-ai__lane-spark[data-idle] { color: var(--aui-placeholder); }
 .ui-ai__lane-name { font-size: var(--ui-ai-small); font-weight: 600; color: var(--ui-ai-ink); }
-.ui-ai__count { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--ui-ai-card); box-shadow: 0 0 0 1px var(--ui-ai-line); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.ui-ai__cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.ui-ai__count { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--ui-ai-chip); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ui-ai__cards { display: grid; grid-template-columns: minmax(0, 1fr); }
 
 /* ----- A card ----- */
-.ui-ai__card { position: relative; min-width: 0; border-radius: var(--aui-radius); background: var(--ui-ai-card); box-shadow: var(--aui-shadow-card); transition: box-shadow 200ms ease; }
-.ui-ai__card:hover, .ui-ai__card[data-open] { box-shadow: var(--aui-shadow-card-hover); }
+.ui-ai__card { position: relative; min-width: 0; }
+.ui-ai__card + .ui-ai__card { border-top: 1px solid var(--ui-ai-line); }
 .ui-ai__card:focus { outline: none; }
 .ui-ai__card:focus-visible, .ui-ai__card-main:focus-visible { outline: 2px solid var(--ui-ai-focus); outline-offset: -2px; }
-.ui-ai__card-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; width: 100%; margin: 0; padding: 12px; border: 0; border-radius: var(--aui-radius); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ui-ai__card-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; width: 100%; margin: 0; padding: 12px 14px; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 /* Top-aligned: the spark stays on the first line when a long title wraps */
 .ui-ai__title-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .ui-ai__spark { display: grid; flex: none; place-items: center; width: 14px; height: 20px; color: var(--aui-amber); }
@@ -168,21 +169,21 @@ const css = /* css */ `
 /* The state: a pill on a soft tone, with its glyph */
 .ui-ai__state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-width: 0; min-height: 22px; padding: 2px 9px 2px 7px; border-radius: 11px; background: var(--aui-warning-soft); font-size: var(--ui-ai-small); font-weight: 500; line-height: 18px; color: var(--aui-warning); font-variant-numeric: tabular-nums; }
 .ui-ai__card[data-status="failed"] .ui-ai__state { background: var(--aui-danger-soft); color: var(--aui-danger); }
-.ui-ai__state-mark { stroke: var(--ui-ai-card); }
+.ui-ai__state-mark { stroke: var(--ui-ai-tray); }
 .ui-ai__meta { min-width: 0; font-size: var(--ui-ai-small); overflow-wrap: anywhere; }
-.ui-ai__notice { padding: 0 12px 12px; font-size: var(--ui-ai-small); overflow-wrap: anywhere; }
+.ui-ai__notice { padding: 0 14px 12px; font-size: var(--ui-ai-small); overflow-wrap: anywhere; }
 
 /* Open: details and decisions unfold under the card's text */
 .ui-ai__fold { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; visibility: hidden; opacity: 0; transition: grid-template-rows 200ms var(--ui-ai-ease), opacity 160ms ease, visibility 0s 200ms; }
 .ui-ai__card[data-open] .ui-ai__fold { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: 0s; }
 .ui-ai__clip { min-height: 0; overflow: hidden; }
-.ui-ai__more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 12px; padding: 10px 0 12px; border-top: 1px solid var(--ui-ai-line); }
+.ui-ai__more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 14px; padding: 0 0 14px; }
 
 @media (pointer: coarse) {
   .ui-ai__card-main { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ui-ai__card, .ui-ai__chevron, .ui-ai__fold { transition: none; }
+  .ui-ai__chevron, .ui-ai__fold { transition: none; }
 }
-.reduce-motion :is(.ui-ai__card, .ui-ai__chevron, .ui-ai__fold) { transition: none; }
+.reduce-motion :is(.ui-ai__chevron, .ui-ai__fold) { transition: none; }
 `;

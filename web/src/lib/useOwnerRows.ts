@@ -161,7 +161,7 @@ function* above(el: HTMLElement | null) {
   for (; el && el !== document.body; el = el.parentElement) yield el;
 }
 /** row 是这一行的上沿，top 是它的按钮。 */
-type Place = { row: number; top: number; said: boolean };
+type Place = { row: number; top: number; said: boolean; /** 按钮还收着，看不见。 */ shut: boolean };
 
 /**
  * 哪一行的按钮刚在屏幕上挪过、刚出来或者刚拿回来，就先不收点击，免得按到的不是看着的那一样。
@@ -184,10 +184,10 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     // 在后台时变的没人看着，回到眼前再跟走之前比。
     if (!box.current || !panes.length || document.hidden) return;
     const was = places.current;
-    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => [
-      el.dataset.row!,
-      { row: el.getBoundingClientRect().top, top: (el.querySelector("[data-choices]") ?? el).getBoundingClientRect().top, said: el.dataset.said !== undefined },
-    ]));
+    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => {
+      const choices = el.querySelector("[data-choices]") ?? el;
+      return [el.dataset.row!, { row: el.getBoundingClientRect().top, top: choices.getBoundingClientRect().top, said: el.dataset.said !== undefined, shut: getComputedStyle(choices).visibility === "hidden" }];
+    }));
     const scrolled = panes.reduce((sum, el) => sum + el.scrollTop, 0);
     const shape = [panes.at(-1)!.getBoundingClientRect().top, ...panes.flatMap((el) => [el.clientHeight, el.scrollHeight]), ...[...now.values()].map((p) => p.top + scrolled)];
     // 排版没变只是滚了，那是本人在滚。排版刚变过的一两帧不算，浏览器自己改滚动位置要晚一拍才报。
@@ -196,7 +196,7 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     const off = (key: string, at: "row" | "top") => Math.abs(now.get(key)![at] - (was.get(key) ?? now.get(key)!)[at]) > 2;
     const shifted = settling.current ? [...now.keys()].filter((key) => off(key, "top")) : [];
     const moved = shifted.some((key) => off(key, "row"));
-    const fresh = [...now].filter(([key, { said }]) => moved || shifted.includes(key) || !was.has(key) || (was.get(key)!.said && !said)).map(([key]) => key);
+    const fresh = [...now].filter(([key, { said }]) => moved || shifted.includes(key) || !was.has(key) || (was.get(key)!.said && !said) || (was.get(key)!.shut && !now.get(key)!.shut)).map(([key]) => key);
     places.current = new Map([...now].map(([key, place]) => {
       const old = was.get(key) ?? place;
       return [key, { ...place, row: (off(key, "row") ? place : old).row, top: (off(key, "top") ? place : old).top }];

@@ -40,6 +40,13 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
       await expect(page.locator("[data-publishing]:visible")).toContainText("右栏换一种列法");
       await capture(page, "shut");
 
+      // 整栏只有外面一层框：卡片、选项、命令和按钮都不另画，两张卡之间一条线。
+      expect(await list.evaluate((el) => [...el.querySelectorAll("*")].filter((n) => {
+        const css = getComputedStyle(n);
+        return css.boxShadow !== "none" || parseFloat(css.borderLeftWidth) > 0;
+      }).map((n) => n.className))).toEqual([]);
+      expect(await cards.evaluateAll((all) => all.map((el) => getComputedStyle(el).borderTopWidth))).toEqual(["0px", "1px", "1px", "1px"]);
+
       // 键盘：回车只摊开，Esc 收起后焦点还在这张卡上，抽屉也没有跟着关。
       await main("甲：").focus();
       await page.keyboard.press("Enter");
@@ -92,5 +99,48 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
       await button(card("丁："), "先放着").click();
       await card("丙：").getByRole("button", { name: /^先发一版/ }).click();
       await expect.poll(async () => (await read("progress")).owner.length).toBe(0);
+    });
+
+    test("只有一件时直接摊开，一下就批；又来一件它不收回去，办完剩下的那件再摊开，刚露出来的按钮先不收点击", async ({ page, request }) => {
+      const read = async (path) => (await request.get("/api/v1/" + path, { headers })).json();
+      const say = async (name, n) => {
+        expect((await request.post("/api/v1/chat/send", { headers, data: { prompt: name + "：推送发布分支 [FAKE:APPROVAL]", harness: "fake" } })).ok()).toBeTruthy();
+        await expect.poll(async () => (await read("progress")).owner.length).toBe(n);
+      };
+      await say("甲", 1);
+      await page.goto("/");
+      await openBar(page, { cards: false });
+      const list = page.locator("[data-owner-card]"), card = (name) => list.locator("[data-progress-card]").filter({ hasText: name + "：" });
+      const main = (name) => card(name).locator(".ui-ai__card-main");
+      await expect(main("甲")).toHaveAttribute("aria-expanded", "true");
+      await expect(button(card("甲"), "批准")).toBeEnabled();
+      await settledPanel(list, { parentDialog: width === 390 });
+      await capture(page, "only");
+
+      await say("乙", 2);
+      await expect(main("乙")).toHaveAttribute("aria-expanded", "false");
+      await expect(main("甲"), "看着的那张不收回去").toHaveAttribute("aria-expanded", "true");
+      // 剩下的那件自己摊开的那一帧就按下去，不算。
+      const pressed = page.evaluate(() => new Promise((done) => {
+        const step = () => {
+          const all = document.querySelectorAll("[data-owner-card] [data-progress-card]");
+          const yes = all.length === 1 && all[0].textContent.includes("乙：") && all[0].querySelector("[data-approve]");
+          if (!yes || getComputedStyle(yes).visibility === "hidden") return requestAnimationFrame(step);
+          yes.click();
+          done(yes.textContent);
+        };
+        step();
+      }));
+      await button(card("甲"), "批准").click();
+      await expect(card("甲")).toContainText("已批准");
+      expect(await pressed).toBe("批准");
+      await expect(main("乙")).toHaveAttribute("aria-expanded", "true");
+      await expect(button(card("乙"), "批准")).toBeEnabled();
+      expect((await read("approvals?status=pending")).approvals, "没有误批").toHaveLength(1);
+      // 他自己收起的不再摊开。
+      await main("乙").click();
+      await expect(main("乙")).toHaveAttribute("aria-expanded", "false");
+      await page.waitForTimeout(500);
+      await expect(main("乙")).toHaveAttribute("aria-expanded", "false");
     });
   });

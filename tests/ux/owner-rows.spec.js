@@ -1064,10 +1064,15 @@ for (const width of [1440, 390])
         const rows = page.locator("[data-approval-row]");
         const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙丁]：/)[0][0]);
         await expect(button(rows.first(), "批准")).toBeEnabled();
+        const drawer = path === "/" && width === 390;
+        // 抽屉里放不下三张卡，先滚到底：少了下面一条，浏览器往回滚，上面的才会落下来。
+        if (drawer) await rows.first().evaluate((el) => { const pane = el.closest(".rsheet-body"); pane.scrollTop = pane.scrollHeight; });
         await page.waitForTimeout(900);
         const [first, second, third] = await names();
-        // 手机首页的清单停在底部，放得下的时候少了上面一条，别的都不动，少了下面一条才会落下来；别处是少了上面一条，下面的顶上来。
-        const [gone, next] = path === "/" && width === 390 ? [third, second] : [first, third];
+        const top = async () => (await button(rows.nth(1), "批准").boundingBox()).y;
+        const was = await top();
+        // 手机首页看的是下面少一条，别处是少了上面一条，下面的顶上来。
+        const [gone, next] = drawer ? [third, second] : [first, third];
         const see = (to) => page.evaluate((to) => {
           Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
           Object.defineProperty(document, "hidden", { configurable: true, get: () => to === "hidden" });
@@ -1085,6 +1090,7 @@ for (const width of [1440, 390])
         expect((await names())[1]).toBe(next);
         await page.waitForTimeout(1500);
         const left = await waiting(request);
+        if (drawer) expect(Math.abs((await top()) - was), "这一条在屏幕上挪了").toBeGreaterThan(20);
         // 他走开以后，这一条挪了地方。
         await button(rows.nth(1), "批准").scrollIntoViewIfNeeded();
         const spot = await centre(button(rows.nth(1), "批准"));

@@ -3,19 +3,18 @@ import { Trans } from "@lingui/react/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type OwnerChoice, type ProgressItem, type ProgressSnapshot } from "@/api/client";
-import { approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { AgentInbox, AgentInboxCard, type AgentInboxCardProps } from "@/components/affect/agent-inbox";
 import { CriteriaStatus, TaskPane, type TaskTopic, type TaskView } from "./TaskPane";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
-import { Acts, Asked } from "@/components/home/Need";
+import { Acts } from "@/components/home/Need";
 import { Publishing, type Releases } from "@/components/home/Publishing";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
 import { OwnerNotice } from "@/components/OwnerNotice";
-import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
+import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
@@ -33,20 +32,22 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
   const view = selected?.scope === scope ? selected?.view : keepList ? "list" : null;
   const pick = (view: TaskView | null) => select({ scope, view });
   // 摊开的卡片记在这里：去看一眼任务详情、关上抽屉再回来，还是摊开的。
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const unfold = (key: string, open: boolean) => setOpened((was) => {
-    const next = new Set(was);
-    if (open) next.add(key); else next.delete(key);
-    return next;
-  });
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const unfold = (key: string, open: boolean) => setOpened((was) => new Map(was).set(key, open));
   const progress = useWorkStatus();
   const data = progress.data, now = progress.dataUpdatedAt;
   const titleOf = useWorkTitle();
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
   const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
+  const owner = useOwnerRows(named(waits.slice(0, SHORT)), now);
+  // 只有一件在等就直接摊开，一下就能批。记下来，后面又来几件它也不收回去；他自己收起的不再摊开。
+  const only = waits.length === 1 && owner.rows.length === 1 ? owner.rows[0]!.key : "";
+  useEffect(() => {
+    if (only) setOpened((was) => (was.has(only) ? was : new Map(was).set(only, true)));
+  }, [only]);
   return {
-    data, now, waits, doing, idle, onGoOn, view, pick, opened, unfold, topic: topic ?? undefined,
-    owner: useOwnerRows(named(waits.slice(0, SHORT)), now),
+    data, now, waits, doing, idle, onGoOn, view, pick, unfold, owner,
+    isOpen: (key: string) => opened.get(key) ?? key === only, topic: topic ?? undefined,
     runs: useKeptRows(named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
   };
@@ -87,13 +88,13 @@ export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setRe
 
 export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () => void; /** 只有总台写 */ releases?: Releases }) {
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
-  const { info, unread, nodeName } = useToApprove(owner);
+  const { info, gone, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
     {releases && typeof work.view === "string" && <Publishing of={releases} />}
   </div>;
-  const card = (key: string): CardState => ({ open: work.opened.has(key), onOpenChange: (open) => work.unfold(key, open) });
+  const card = (key: string): CardState => ({ open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   return (
     <div className="hm-side" data-work-panel data-now>
@@ -102,7 +103,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
       </button>
       <AgentInbox title={t`等你`} count={waits.length} data-owner-card>
         <Rows rows={owner} className="ui-ai__cards">
-          {(own) => own.row.item.approval_id ? <ApprovalRow key={own.row.key} card={card(own.row.key)} own={own} now={now} info={info(own.row.item)} unread={unread} nodeName={nodeName} />
+          {(own) => own.row.item.approval_id ? <InboxApproval key={own.row.key} card={card(own.row.key)} own={own} now={now} info={info(own.row.item)} gone={gone(own.row.item)} unread={unread} nodeName={nodeName} />
             : own.row.item.group_ask ? <GroupAskRow key={own.row.key} card={card(own.row.key)} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
             : own.row.item.choice ? <ChoiceRow key={own.row.key} card={card(own.row.key)} own={own} now={now} choice={own.row.item.choice} />
             : <WorkRow key={own.row.key} card={card(own.row.key)} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
@@ -168,17 +169,15 @@ function InboxRow({ own, now, card, failed, title, text, brief, word, meta, to =
   );
 }
 
-function ApprovalRow({ own, now, card, info, unread, nodeName }: { card: CardState; own: RowProps<ProgressItem>; now: number; info: ReturnType<ReturnType<typeof useToApprove>["info"]>; unread: ReactNode; nodeName: (id: string) => string }) {
-  const { item } = own.row;
+/** 等他批准的一步。摊开的内容和按钮就是各处共用的那张审批卡。 */
+function InboxApproval({ card, ...row }: { card: CardState } & Parameters<typeof ApprovalRow>[0]) {
+  const { own, now, info, gone, nodeName } = row, { item, doing, said } = own.row;
   return (
-    <InboxRow own={own} now={now} card={card} title={info?.Shown.title ?? item.detail} word={t`等你批准`} data-approval-row acts={approvalActs(item, own, info)}
+    <InboxRow own={own} now={now} card={card} data-approval-row acts={[]} title={info?.Shown.title ?? item.detail}
+      word={gone && !doing && !said ? t`这一步已经处理过了` : t`等你批准`}
       text={<span title={t`所属对话：${item.title}`}>{item.title}</span>}
       meta={<>{info?.Shown.kind ?? t`审批`}{info?.NodeID && ` · ${nodeName(info.NodeID)}`}</>}>
-      {info?.Shown.flags && <span className="approval-eyebrow">{info.Shown.flags.map((flag) => <span key={flag} className="approval-risk-badge">{flag}</span>)}</span>}
-      {info ? <Asked shown={info.Shown} fold={76} /> : unread}
-      {info && <span data-approval-deadline className="hm-sub">{approvalDeadline(info)}</span>}
-      {item.notice && <span className="hm-sub"><OwnerNotice notice={item.notice} /></span>}
-      <Holds item={item} />
+      <ApprovalRow {...row} bare />
     </InboxRow>
   );
 }

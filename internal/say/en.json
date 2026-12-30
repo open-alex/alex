@@ -2495,5 +2495,10 @@
   "这个项目已经不在了，请刷新页面": "This project is gone. Refresh the page",
   "项目只有本人能删，请在网页的项目页里删": "Only the owner can delete a project, on the Projects page",
   "没有说撤回哪几条": "It was not said which chats to take back",
-  "还在看最近的对话，看完再撤": "The recent chats are still being looked at. Take it back once that is done"
+  "还在看最近的对话，看完再撤": "The recent chats are still being looked at. Take it back once that is done",
+  "请选另一个项目": "Choose another project",
+  "还有定时任务在「%s」里跑：%s。先到「自动化」里换个项目或停用，再合并": "Scheduled tasks still run in “%s”: %s. Give them another project or turn them off under Automations first, then merge it",
+  "合并后超过 50 个工作目录，先移除一些再合并": "Together they have more than 50 working directories. Remove some first, then merge them",
+  "合并后「%s」的新任务会改在「%s」的目录里做。请反过来，把「%s」合并到「%s」": "After that, new work for “%s” would be done in the directory of “%s”. Merge them the other way round: “%s” into “%s”",
+  "项目只有本人能合并，请在网页的左栏或项目页里合并": "Only the owner can merge projects, in the sidebar or on the project page"
 }

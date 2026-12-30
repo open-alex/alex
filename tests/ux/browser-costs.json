@@ -4,6 +4,7 @@
   "answer-stays.spec.js": 25,
   "appearance.spec.js": 8,
   "approval-away.spec.js": 9,
+  "approval-card.spec.js": 6,
   "archive-results.spec.js": 2,
   "assistant-identity.spec.js": 2,
   "attachments.spec.js": 5,

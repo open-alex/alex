@@ -3,10 +3,17 @@
 .look .ui-ai .hm-sw-more { padding: 0; }
 .look .ui-ai .hm-sw-acts { padding: 0; }
 .look .ui-ai .hm-said { left: 0; }
-.look .ui-ai > :is(.companion-quiet-note, .hm-note, .hm-all, [role=alert]) { margin: 0; padding: 6px 10px 8px; }
+.look .ui-ai > :is(.companion-quiet-note, .hm-note, .hm-all, [role=alert]) { margin: 0; padding: 6px 14px 8px; }
+/* The tray has the only frame. What can be pressed stands on a tone, as in the approval card. */
+.look .ui-ai .hm-acts > .btn { border: 0; border-radius: var(--aui-radius-sm); box-shadow: none; background: color-mix(in srgb, var(--aui-ink) 8%, transparent); color: var(--aui-ink); }
+.look .ui-ai .hm-acts > .btn.primary { background: var(--aui-primary); color: var(--aui-on-primary); }
+.look .ui-ai .hm-acts:not(.hm-ways) > .btn:not(:only-of-type) { flex: 1 1 auto; }
+.look .ui-ai .hm-acts > .hm-way { background: var(--aui-subtle); }
+@media (hover: hover) {
+  .look .ui-ai .hm-acts > .btn:hover:not(:disabled, [aria-disabled=true]) { background: color-mix(in srgb, var(--aui-ink) 14%, transparent); }
+  .look .ui-ai .hm-acts > .btn.primary:hover:not(:disabled, [aria-disabled=true]) { background: var(--aui-primary-hover); }
+}
 /* Decided: the result stands where the buttons were. The state above only fades, so that nothing moves. */
 .ui-ai [data-said] .ui-ai__state { opacity: .45; }
 .hm-in-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-caption); }
-/* The panel cuts off what reaches past it: room for the focus ring of what stands at its edge. */
-.look .ui-ai .ui-ai__clip { margin-inline: -4px; padding-inline: 4px; }
 .hm-in-links > .hm-to { margin: 0; }

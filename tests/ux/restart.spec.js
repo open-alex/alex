@@ -307,7 +307,7 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
 });
 `;
 
-test("干到一半 Alex 重启，在开着的页面上说“继续”，接的是原来那段对话", async ({ page }, info) => {
+test("干到一半 Alex 重启，自己在原来那段对话里接着做；在开着的页面上再说“继续”，接的还是它", async ({ page }, info) => {
   const binary = resolve(process.env.UX_BIN || "./bin/alex");
   const home = await mkdtemp(join(tmpdir(), "alex-continue-"));
   const opts = { cwd: home, env: { PATH: home + ":/usr/bin:/bin", HOME: home, TMPDIR: tmpdir(), ALEX_HOME: home } };
@@ -348,8 +348,12 @@ test("干到一半 Alex 重启，在开着的页面上说“继续”，接的�
     await expect.poll(() => readFile(join(home, heard), "utf8")).toContain("开始改配置；");
     await stop();
     await start();
+    // 不用他开口：重启以后自己接着做，前面说过的都还记得。
+    await expect(page.getByText("设备重启过，已接着做。")).toHaveCount(1);
+    const resumed = /^听到过：先定下端口用 8080；开始改配置；这台设备上的 Alex 程序重启过，[^；]*；/;
+    await expect(page.getByText(new RegExp(resumed.source + "$"))).toBeVisible();
     await say("继续");
-    await expect(page.getByText("听到过：先定下端口用 8080；开始改配置；继续；")).toBeVisible();
+    await expect(page.getByText(new RegExp(resumed.source + "继续；$"))).toBeVisible();
     await info.attach("conversation", { body: await page.screenshot(), contentType: "image/png" });
     expect(page.url()).toBe(thread);
     const [first, second, ...more] = await calls();

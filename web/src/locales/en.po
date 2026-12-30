@@ -946,7 +946,9 @@ msgstr "Moved “{0}” to “{1}”, with all {many} about the same thing"
 msgid "《{0}》整件并过去，以后用选中那件的名字。"
 msgstr "All of “{0}” goes there and takes that name."
 
+#. placeholder {0}: hue.name
 #. placeholder {0}: p.name
+#: src/components/shell/Tree.tsx
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
 msgstr "“{0}”"
@@ -966,10 +968,26 @@ msgstr "“{0}” is no longer listed here"
 msgid "「{0}」已创建并接入"
 msgstr "“{0}” was created and connected"
 
-#. placeholder {0}: hue.name
+#. placeholder {0}: project.name
+#. placeholder {1}: to.name
+#: src/components/MergeProject.tsx
+msgid "「{0}」并进「{1}」了"
+msgstr "“{0}” is now part of “{1}”"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
+msgstr "The name, description and colour of “{0}” are not kept. There is no one-click way to split them again."
+
+#. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
-msgid "「{0}」的颜色"
-msgstr "Colour of “{0}”"
+msgid "「{0}」的更多操作"
+msgstr "More for “{0}”"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "「{0}」的自动检查会停，还没提交的改动留在目录里。"
+msgstr "Automatic checks for “{0}” stop. Uncommitted changes stay in the directory."
 
 #: src/components/shell/Tree.tsx
 msgid "「{name}」的更多操作"
@@ -1429,6 +1447,7 @@ msgstr "Program running since {at} when last connected"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Tree.tsx
 msgid "上移"
 msgstr "Move up"
 
@@ -1487,6 +1506,7 @@ msgstr "To allow remote updates, add --allow-update to the standalone node up co
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Tree.tsx
 msgid "下移"
 msgstr "Move down"
 
@@ -2944,6 +2964,10 @@ msgstr "First select “Start listening” below."
 msgid "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
 msgstr "Let's take a few minutes to get to know each other: what to call you and how you like to work. If something else comes up, just say so."
 
+#: src/components/MergeProject.tsx
+msgid "先选合并到哪个项目"
+msgstr "Choose the project to merge into"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "免打扰时区"
 msgstr "Quiet hours time zone"
@@ -3121,6 +3145,10 @@ msgstr "Link existing missions"
 #: src/pages/MissionsPage.tsx
 msgid "关联已有对话"
 msgstr "Link an existing chat"
+
+#: src/components/MergeProject.tsx
+msgid "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
+msgstr "Linked repositories and directories move too, and no file changes. Existing tasks go on in the directory they had."
 
 #: src/pages/MissionsPage.tsx
 msgid "关联项目"
@@ -4144,6 +4172,7 @@ msgstr "Brought \"{0}\" back"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MeetPortrait.tsx
+#: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -4516,6 +4545,27 @@ msgstr "What is installed on each device, and what is paused after failures"
 #: src/pages/SettingsPage.tsx
 msgid "各项目的约定"
 msgstr "Rules for each project"
+
+#: src/components/MergeProject.tsx
+msgid "合并"
+msgstr "Merge"
+
+#: src/components/MergeProject.tsx
+msgid "合并到"
+msgstr "Merge into"
+
+#: src/pages/ProjectsPage.tsx
+msgid "合并到…"
+msgstr "Merge into…"
+
+#: src/components/shell/Tree.tsx
+msgid "合并到别的项目…"
+msgstr "Merge into another project…"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "合并项目「{0}」"
+msgstr "Merge project “{0}”"
 
 #. placeholder {0}: res.topic?.title ?? ""
 #: src/components/topics/TopicMenu.tsx
@@ -5405,8 +5455,8 @@ msgstr "Scheduled tasks and missions are waiting. What you send yourself still r
 msgid "定时任务没能开始"
 msgstr "Scheduled tasks that could not start"
 
+#: src/components/approvals/ApprovalRequest.tsx
 #: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
 msgid "审批"
 msgstr "Approval"
 
@@ -5471,6 +5521,10 @@ msgstr "Could not load the chat. Check the link or try again."
 #: src/components/topics/TopicMenu.tsx
 msgid "对话名字"
 msgstr "Conversation name"
+
+#: src/components/MergeProject.tsx
+msgid "对话和事项都过去，正在跑的接着跑。"
+msgstr "Chats and tasks all move. What is running goes on."
 
 #: src/pages/AppearanceCard.tsx
 msgid "对话正文"
@@ -5610,7 +5664,6 @@ msgid "就绪 · {0} 模型"
 msgstr "Ready · {0, plural, one {{0} model} other {{0} models}}"
 
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/home/Need.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/TopologyStage.tsx
 msgid "展开"
@@ -6038,16 +6091,13 @@ msgstr "On: runs “{0}”, then commits to {1}."
 msgid "已执行 {total} 次工具"
 msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
 msgstr "Approved"
 
-#. placeholder {0}: item.title
-#: src/components/OwnerList.tsx
-msgid "已批准「{0}」"
-msgstr "Approved “{0}”"
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "已批准「{name}」"
+msgstr "Approved “{name}”"
 
 #. placeholder {0}: files.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -6059,16 +6109,13 @@ msgstr "Put {0} files back to how they were before this turn: {names}"
 msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
 msgstr "Put {0} files back to how they were before this turn: {names} and more"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "已拒绝"
 msgstr "Denied"
 
-#. placeholder {0}: item.title
-#: src/components/OwnerList.tsx
-msgid "已拒绝「{0}」"
-msgstr "Denied “{0}”"
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "已拒绝「{name}」"
+msgstr "Denied “{name}”"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "已换行"
@@ -6256,7 +6303,7 @@ msgstr "Removed"
 msgid "已移除 {count} 项"
 msgstr "Removed ({count})"
 
-#. placeholder {0}: elapsed(CreatedAt, Date.now())
+#. placeholder {0}: elapsed(a.CreatedAt, Date.now())
 #: src/components/home/Need.tsx
 msgid "已等 {0}"
 msgstr "waiting {0}"
@@ -6367,6 +6414,10 @@ msgstr "Handed to terminal"
 #: src/pages/KnowledgePage.tsx
 msgid "已过期"
 msgstr "Expired"
+
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "已过期，不能再批准"
+msgstr "Expired, can no longer be approved"
 
 #: src/components/home/Steps.tsx
 msgid "已运行"
@@ -6864,7 +6915,7 @@ msgstr "Mind map"
 msgid "思考中"
 msgstr "Thinking"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "思考强度"
 msgstr "Reasoning effort"
 
@@ -7351,9 +7402,7 @@ msgstr "Once the new one is made, this one disconnects, stops the answer it is w
 msgid "扫码建机器人"
 msgstr "Scan to make a bot"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "批准"
 msgstr "Approve"
 
@@ -7459,9 +7508,7 @@ msgstr "Guard OK"
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "was to be back {0}, nothing said since"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "拒绝"
 msgstr "Deny"
 
@@ -7912,7 +7959,7 @@ msgstr "Search detected models or enter a custom model ID…"
 msgid "搜索本人原话"
 msgstr "Search your messages"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型"
 msgstr "Search models"
 
@@ -7920,7 +7967,7 @@ msgstr "Search models"
 msgid "搜索模型 ID、名称或说明…"
 msgstr "Search model ID, name or description…"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型或输入自定义 ID…"
 msgstr "Search models or enter a custom ID…"
 
@@ -8054,7 +8101,6 @@ msgstr "Undo"
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Failed.tsx
-#: src/components/home/Need.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
@@ -9234,8 +9280,7 @@ msgstr "View raw state JSON (advanced)"
 msgid "查看原始诊断"
 msgstr "View raw diagnostics"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "查看原始请求数据"
 msgstr "View raw request data"
 
@@ -9499,7 +9544,7 @@ msgstr "Search knowledge base"
 msgid "概览"
 msgstr "Overview"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
@@ -9537,6 +9582,10 @@ msgstr "Only Codex is picked, which cannot see repositories in groups. Pick a Cl
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型名"
 msgstr "Model name"
+
+#: src/components/chat/Composer.tsx
+msgid "模型和思考强度"
+msgstr "Model and reasoning effort"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型地址"
@@ -10203,6 +10252,10 @@ msgstr "No matching messages to add."
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "No visible subdirectories. You can choose the current directory."
 
+#: src/components/affect/model-picker.tsx
+msgid "没有可选的模型"
+msgstr "No models to pick from"
+
 #: src/components/home/Side.tsx
 #: src/components/shell/Tree.tsx
 msgid "没有在做的"
@@ -10561,6 +10614,7 @@ msgstr "Add attachment"
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "Add attachment (drag and drop or paste a screenshot)"
 
+#: src/components/approvals/ApprovalRequest.tsx
 #: src/components/home/Need.tsx
 #: src/components/home/Ways.tsx
 #: src/components/OwnerList.tsx
@@ -11547,10 +11601,9 @@ msgstr "Waiting for you"
 msgid "等你批准，点开看"
 msgstr "Waiting for your approval, take a look"
 
-#. placeholder {0}: Shown.title
-#: src/components/home/Need.tsx
-msgid "等你批准：{0}"
-msgstr "Waiting for your approval: {0}"
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "等你批准：{words}"
+msgstr "Waiting for your approval: {words}"
 
 #: src/components/home/AwayLine.tsx
 msgid "等你的都处理了"
@@ -11618,7 +11671,6 @@ msgstr "Waiting for you to confirm in {0}"
 msgid "等待回应"
 msgstr "Awaiting a reply"
 
-#: src/components/approvals/ThreadApprovals.tsx
 #: src/lib/workStatus.ts
 msgid "等待审批"
 msgstr "Waiting for approval"
@@ -13141,7 +13193,6 @@ msgstr "{0} more"
 
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/home/Need.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 msgstr "{0} more characters are not shown. This was too long, and Alex kept only the part above. It cannot be read in full, so it cannot be approved here. You can deny it and have it done in smaller steps."
 
@@ -13158,7 +13209,6 @@ msgid "还有 {hidden} 条"
 msgstr "{hidden} more"
 
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/home/Need.tsx
 msgid "还有 {left} 行没显示"
 msgstr "{left} more lines not shown"
 
@@ -13313,6 +13363,11 @@ msgstr "All candidates in this tier were removed. Choose another tier or select 
 #: src/pages/ModelsPage.tsx
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 msgstr "No executor in this tier can name conversations right now, so new ones keep your first message as their title"
+
+#: src/components/approvals/ApprovalRequest.tsx
+#: src/components/home/Side.tsx
+msgid "这一步已经处理过了"
+msgstr "This step has already been dealt with"
 
 #. placeholder {0}: startTime(since)
 #. placeholder {1}: startTime(started)
@@ -13810,6 +13865,10 @@ msgstr "Works with · {0}"
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "With Full access, hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
 
+#: src/components/MergeProject.tsx
+msgid "选一个项目"
+msgstr "Choose a project"
+
 #: src/components/RouteQuestions.tsx
 msgid "选一件"
 msgstr "Pick one"
@@ -13999,6 +14058,11 @@ msgstr "Settings changed. Sending will start a new session that carries over the
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
 msgstr "Color preset"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
+msgstr "Everything in it goes into the project you choose, and “{0}” is gone."
 
 #: src/components/home/SaidRow.tsx
 msgid "重发"
@@ -14284,6 +14348,10 @@ msgstr "Preview assistant identity changes"
 msgid "预览变更"
 msgstr "Preview changes"
 
+#: src/components/shell/Tree.tsx
+msgid "颜色"
+msgstr "Colour"
+
 #: src/pages/SkinEditor.tsx
 msgid "颜色请填六位十六进制值，例如 #0285FF。"
 msgstr "Enter a six-digit hex color, such as #0285FF."
@@ -14457,10 +14525,6 @@ msgstr "Yellow"
 #: src/pages/ModelsPage.tsx
 msgid "默认"
 msgstr "Default"
-
-#: src/components/chat/Composer.tsx
-msgid "默认 ({defaultModel})"
-msgstr "Default ({defaultModel})"
 
 #: src/components/chat/Composer.tsx
 msgid "默认 ({usual})"

@@ -100,7 +100,7 @@ function flows(entry, width) {
       const list = await models(page);
       await list.getByLabel("搜索模型").fill("claude-gone");
       await capture(page, "picker");
-      await list.getByRole("radio", { name: "使用自定义: claude-gone" }).click();
+      await list.getByRole("option", { name: "使用自定义: claude-gone" }).click();
       await say(page, "列一份采购单");
       const card = page.locator("[data-model-refused]");
       await expect(card).toContainText("在 Claude Code 里用不了「claude-gone」这个模型，这一轮没有做");
@@ -139,7 +139,7 @@ function flows(entry, width) {
 
       await page.goto("/c");
       await runBy(page, { by: "Claude Code" });
-      await expect((await models(page)).getByRole("radio").first()).toContainText("上次用不了");
+      await expect((await models(page)).getByRole("option").first()).toContainText("上次用不了");
       await page.keyboard.press("Escape");
       await say(page, "点名再试一次，用默认的");
       await button(card, "到模型页改").click();
@@ -192,9 +192,9 @@ function flows(entry, width) {
       try {
         await page.goto("/c");
         await runBy(page, { by: "Antigravity", effort: "中" });
-        await (await models(page)).getByRole("radio", { name: "agy-low", exact: true }).click();
+        await (await models(page)).getByRole("option", { name: "agy-low", exact: true }).click();
         await expect(page.locator("[data-tier-trigger], [data-chosen=model] > span")).toHaveText("agy-low");
-        await expect((await efforts(page)).getByRole("menuitemradio")).toHaveText(["默认"]);
+        await expect((await efforts(page)).getByRole("radio")).toHaveText(["默认"]);
       } finally {
         laptop.leave();
       }

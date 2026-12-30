@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { MergeProject } from "@/components/MergeProject";
 import { DeleteProject } from "./DeleteProject";
 import { ProjectCheck } from "./ProjectCheck";
 import { FilingDot, ProjectFiling } from "./ProjectFiling";
@@ -316,7 +317,7 @@ export function ProjectsPage() {
 
   const { projectId } = useParams<{ projectId?: string }>();
   const [dialog, setDialog] = useState<
-    "create" | "edit" | "mission" | "link" | null
+    "create" | "edit" | "merge" | "mission" | "link" | null
   >(null);
   const [mid, setMid] = useState("");
   const [filter, setFilter] = useState("all");
@@ -458,6 +459,7 @@ export function ProjectsPage() {
                       </Button>
                     )}
                     <Button size="sm" variant="secondary" onClick={() => setDialog("edit")}>{t`编辑项目`}</Button>
+                    {list.length > 1 && <Button size="sm" variant="ghost" onClick={() => setDialog("merge")}>{t`合并到…`}</Button>}
                     <DeleteProject key={p.id} project={p} />
                   </div>
                   {p.description && <p>{p.description}</p>}
@@ -615,6 +617,7 @@ export function ProjectsPage() {
           }}
         />
       )}
+      {p && <MergeProject key={"merge " + p.id} project={p} open={dialog === "merge"} onOpenChange={(open) => setDialog(open ? "merge" : null)} />}
       {dialog === "mission" && p && (
         <NewMission projectID={p.id} onClose={() => setDialog(null)} />
       )}
