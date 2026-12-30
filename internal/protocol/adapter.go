@@ -98,6 +98,7 @@ type AdapterEvent struct {
 	CLIResumeCmd   string
 	PermissionMode domain.PermissionMode // of "started": what the program says it works with, empty if it does not say
 	PermissionWhy  string                // and why it is not the tier asked for, if the device knows
+	Scope          domain.StepScope
 	ToolCallID     string
 	ToolKind       string // "command", "file", "mcp", "search", "thinking"
 	ToolName       string

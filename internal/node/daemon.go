@@ -1301,6 +1301,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 	case "tool_started":
 		d.git.edits(ev)
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
+			"scope":         protocol.MaskScope(ev.Scope),
 			"id":            ev.ToolCallID,
 			"kind":          ev.ToolKind,
 			"tool":          ev.ToolName,
@@ -1318,6 +1319,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		cwd := d.access[ev.SessionID].dir
 		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolCompleted, map[string]any{
+			"scope":          protocol.MaskScope(ev.Scope),
 			"pictures":       d.keepPictures(ev.SessionID, cwd, ev.Pictures),
 			"id":             ev.ToolCallID,
 			"kind":           ev.ToolKind,

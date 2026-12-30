@@ -580,9 +580,22 @@ type Approval struct {
 	Heard      bool `json:"-"` // the device has confirmed the answer
 }
 
+// StepScope identifies a branch within a turn. Its first step (ID == Agent)
+// carries the lifecycle. Ordinary steps repeat the parent and label so a
+// partial window can still group them. An empty Agent means the main thread.
+type StepScope struct {
+	Agent      string `json:"agent,omitempty"`
+	Parent     string `json:"parent,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Task       string `json:"task,omitempty"`
+	Background bool   `json:"background,omitempty"`
+	Calls      int64  `json:"calls,omitempty"` // workflow agents can report a count without individual calls
+}
+
 // ToolRun persists a bounded, redacted execution trace entry for command, file,
 // MCP, search, or reasoning steps within a session turn.
 type ToolRun struct {
+	Scope          StepScope  `json:"scope,omitzero"`
 	ProgressBefore string     `json:"progress_before,omitempty"` // public assistant text preceding this action
 	LegacyProgress bool       `json:"-"`                         // historical row created before progress capture
 	ID             string     `json:"id"`

@@ -355,7 +355,7 @@ func (s *Store) StepsIn(ctx context.Context, list []Stretch) (map[domain.Message
 // StepsFor lists what was done in a stretch, and what helpers still did for the
 // answer after that.
 func (s *Store) StepsFor(ctx context.Context, in Stretch, most int) ([]domain.ToolRun, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
  FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE rowid IN `+fmt.Sprintf(timelineStepIDs, "?1", "?2", "?3", "?4")+`
  AND `+visibleTimelineStep+` ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?5) ORDER BY rtrim(started_at,'Z'),ordinal`,
 		in.From, in.To, in.Thread, in.Answer, most)

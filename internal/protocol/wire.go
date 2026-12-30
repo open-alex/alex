@@ -7,6 +7,13 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
+// MaskScope bounds native labels before journaling and again on receipt.
+func MaskScope(s domain.StepScope) domain.StepScope {
+	s.Agent, s.Parent = MaskText(s.Agent, 256), MaskText(s.Parent, 256)
+	s.Name, s.Task = MaskText(s.Name, 256), MaskText(s.Task, 1024)
+	return s
+}
+
 const (
 	// MaxWSFrameBytes caps inbound Hub<->Node WebSocket frames (coder/websocket defaults to 32 KiB).
 	MaxWSFrameBytes int64 = 16 << 20

@@ -12,6 +12,7 @@ import { Copy } from "@/components/home/Bubble";
 import { Clock } from "@/components/home/Clock";
 import { Fold, Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
+import { stepTree, type Branch } from "./stepTree";
 import { left } from "./left";
 
 export const icons: Partial<Record<ToolCategory, IconName>> = {
@@ -32,7 +33,7 @@ function told(step: ToolRunSummary, active: boolean, unsure = false) {
   const file = !info.isCommand && (info.category === "file" || info.category === "file_edit" || isLikelyFilePath(target));
   return {
     info, running, said, target,
-    verb: !info.isCommand ? info.displayName : undone || cut || (unsure && isRunningStatus(status)) ? t`命令` : running ? t`正在运行` : t`已运行`,
+    verb: step.tool === "helper_report" ? t`回报` : step.tool === "helper_input" ? t`补话` : !info.isCommand ? info.displayName : undone || cut || (unsure && isRunningStatus(status)) ? t`命令` : running ? t`正在运行` : t`已运行`,
     object: file ? info.shortTarget || cleanFileBasename(target) || target : target,
     stats: info.isFileEdit ? parseDiffStats(step.summary || step.output_preview) : undefined,
     state: isBlockedStatus(status) ? "blocked" : isDeniedStatus(status) ? "denied" : isAskingStatus(status) ? "asking" : isFailedStatus(status) ? "failed" : cut ? "interrupted" : running ? "running" : "ok",
@@ -42,6 +43,7 @@ function told(step: ToolRunSummary, active: boolean, unsure = false) {
 /** 现在这一步，一行写完。 */
 export function stepNow(steps: ToolRunSummary[]) {
   const step = steps.filter((s) => s.kind !== "thinking" && isRunningStatus(s.status)).at(-1);
+  if (step?.scope?.agent && step.id === step.scope.agent) return [step.scope.name, step.scope.task].filter(Boolean).join(" · ");
   const now = step && told(step, true);
   return now && [now.verb, now.object].filter(Boolean).join(" ");
 }
@@ -64,10 +66,12 @@ export function Steps({ steps, active, unsure, live, notes, thoughts, onAll, onO
   onOpenDiff: (path?: string) => void;
 }) {
   const all = steps.filter((s) => s.kind !== "thinking" || (thoughts && thought(s)));
-  const before = live ? Math.max(0, all.length - LAST) : 0;
+  const { roots, groups } = stepTree(all);
+  const before = live ? Math.max(0, roots.length - LAST) : 0;
   const waited = computeWaitedMs(all);
   return (
     <div className="activity-stack" data-live={live} data-steps>
+      {active && !unsure && <Background steps={all} />}
       {before > 0 && (
         <div className="m tight">
           <button type="button" className="act-line" aria-expanded={false} data-earlier-steps onClick={onAll}>
@@ -75,10 +79,10 @@ export function Steps({ steps, active, unsure, live, notes, thoughts, onAll, onO
           </button>
         </div>
       )}
-      {all.slice(before).map((step, i) => (
+      {roots.slice(before).map((step, i) => (
         <Fragment key={step.id ?? before + i}>
           {notes && step.progress_before?.trim() && <div className="md hm-between" data-turn-progress={notes === "again" ? undefined : ""}><MarkdownMessage content={step.progress_before.trim()} /></div>}
-          {step.kind === "thinking" ? <div className="hm-between hm-sub" data-trace-thinking aria-label={t`思考摘要`}><Icon name="sparkles" className="xs" /><span>{thought(step)}</span></div> : <Step step={step} active={active} unsure={unsure} onOpenDiff={onOpenDiff} />}
+          {groups.has(step) ? <AgentGroup branch={groups.get(step)!} active={active} unsure={unsure} onOpenDiff={onOpenDiff} /> : step.kind === "thinking" ? <div className="hm-between hm-sub" data-trace-thinking aria-label={t`思考摘要`}><Icon name="sparkles" className="xs" /><span>{thought(step)}</span></div> : <Step step={step} active={active} unsure={unsure} onOpenDiff={onOpenDiff} />}
         </Fragment>
       ))}
       {!live && waited >= 1000 && <div className="hm-env"><Icon name="hourglass" className="xs" /><span>{t`另等你批准 ${formatTurnDuration(waited)}`}</span></div>}
@@ -106,11 +110,12 @@ export function Step({ step, active, unsure, tidy, hush, onOpenDiff }: { step: T
     setOpened(to);
   };
   const { info, running, said, target, verb: did, object, stats, state } = told(step, active, unsure);
-  const out = extractOutputText(step).trim();
+  const exchange = step.tool === "helper_input" || step.tool === "helper_report";
+  const out = (exchange ? step.output || step.output_preview || "" : extractOutputText(step)).trim();
   const blocked = state === "blocked";
   const diff = !blocked && info.isFileEdit && !!info.target;
   const undone = isGivenUp(step.status) ? t`你改了主意，没有执行` : isDeniedStatus(step.status) ? t`你没批准，没有执行` : "";
-  const input = (step.input_preview ?? "").trim();
+  const input = (step.input_preview ?? "").trim() || (exchange && !out ? t`执行器未提供消息正文` : "");
   const body = info.isCommand ? [target && `$ ${target}`, out || undone].filter(Boolean).join("\n")
     : blocked ? [target || input, out].filter(Boolean).join("\n") : out || input;
   // An expanded command is already shown in full in the copyable output.
@@ -141,10 +146,64 @@ export function Step({ step, active, unsure, tidy, hush, onOpenDiff }: { step: T
       {blocked && !open && !hush && <Blocked step={step} />}
       <StepPictures steps={[step]} />
       {body && !diff && (
-        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}>{tidy && info.isCommand && <p className="ax-shell">Shell</p>}<pre className="tool-in" style={blocked ? { paddingInlineEnd: 36 } : undefined}>{body}</pre><Copy text={body} label={t`复制命令与输出`} />
+        <Fold open={open} part="step"><div className="act-body hm-out" data-shell-card={info.isCommand ? "" : undefined}>{tidy && info.isCommand && <p className="ax-shell">Shell</p>}<pre className="tool-in" style={blocked ? { paddingInlineEnd: 36 } : undefined}>{body}</pre><Copy text={body} label={exchange ? t`复制` : t`复制命令与输出`} />
           {ran && <p className="ax-end">{state === "ok" ? <><Icon name="check" className="xs" />{t`成功`}</> : said}</p>}
         </div></Fold>
       )}
+    </div>
+  );
+}
+
+export function Background({ steps }: { steps: ToolRunSummary[] }) {
+  return steps.filter((s) => s.kind === "command" && s.scope?.background && isRunningStatus(s.status)).map((step) => (
+    <div key={step.id} className="act-line is-live" data-background-command>
+      <span className="act-ico"><Spin /></span>
+      <span className="act-title">{t`后台运行`} · {step.scope?.name && step.scope.name + " · "}{extractCommandText(step)}</span>
+      {step.started_at && <Clock since={step.started_at} brief />}
+    </div>
+  ));
+}
+
+type GroupProps = {
+  branch: Branch;
+  active: boolean;
+  unsure?: boolean;
+  tidy?: boolean;
+  onOpenDiff: (path?: string) => void;
+};
+
+export function AgentGroup({ branch, ...props }: GroupProps) {
+  const { head, children, count } = branch;
+  const { scope, status, started_at, completed_at } = head;
+  const [open, setOpen] = useState(() => left.unfolded.has(head.id!));
+  const running = isRunningStatus(status) && props.active && !props.unsure;
+  const failed = isFailedStatus(status) || isBlockedStatus(status) || isDeniedStatus(status) || isRefusedStatus(status);
+  const state = failed ? t`失败` : running ? t`进行中` : !status || (props.unsure && isRunningStatus(status)) ? t`状态未知`
+    : isInterruptedStatus(status) || isRunningStatus(status) ? t`中断` : t`完成`;
+  const duration = head.duration_ms || (Date.parse(completed_at ?? "") - Date.parse(started_at ?? ""));
+  const name = scope?.name || t`助手`;
+  const output = (head.output || head.output_preview || "").trim();
+  const report = output && !children.some((s) => !("head" in s) && s.tool === "helper_report" && (s.output || s.output_preview || "").trim() === output);
+  return (
+    <div className="m tight" data-agent-group={head.id}>
+      <button type="button" className="act-line ax-agent" aria-expanded={open} data-agent-state={status} onClick={() => {
+        left.unfolded[open ? "delete" : "add"](head.id!);
+        setOpen(!open);
+      }}>
+        <span className="act-ico">{running ? <Spin /> : <Icon name={head.tool === "workflow_phase" ? "list" : "suites"} className="" />}</span>
+        <span className="act-title" title={scope?.task}>{name}{scope?.task && <span className="hm-obj"> · {scope.task}</span>}</span>
+        <span className="hm-res" data-tone={failed ? "bad" : undefined}>{state} · {t`${count} 步`} · {running && started_at ? <Clock since={started_at} brief /> : formatDurationMs(duration) || (completed_at ? "<1s" : "—")}</span>
+        <Icon name="chev" className="xs chv" />
+      </button>
+      <Fold open={open} part="group">
+        <div className="ax-kids">
+          {children.map((child, i) => "head" in child ? <AgentGroup key={child.head.id} branch={child} {...props} />
+            : child.kind === "thinking" ? thought(child) && <div key={child.id ?? i} className="hm-sub" data-trace-thinking>{thought(child)}</div>
+            : <Step key={child.id ?? i} step={child} {...props} />)}
+          {report && <Step step={{ id: head.id + "/report", kind: "agent", tool: "helper_report", output, status: "ok" }} {...props} />}
+          {!children.length && !report && <span className="hm-sub">{t`执行器未提供更多详情`}</span>}
+        </div>
+      </Fold>
     </div>
   );
 }

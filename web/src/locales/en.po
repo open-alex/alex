@@ -614,6 +614,10 @@ msgstr "{count, plural, one {{count} model} other {{count} models}} (cached)"
 msgid "{count} 次"
 msgstr "{count, plural, one {# request} other {# requests}}"
 
+#: src/components/home/Steps.tsx
+msgid "{count} 步"
+msgstr "{count, plural, one {# step} other {# steps}}"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "{cpu} 核 CPU"
 msgstr "{cpu} CPU cores"
@@ -1854,6 +1858,10 @@ msgstr "Medium"
 #: src/components/models/modelUtils.ts
 msgid "中 (medium)"
 msgstr "Medium (medium)"
+
+#: src/components/home/Steps.tsx
+msgid "中断"
+msgstr "Interrupted"
 
 #. placeholder {0}: totals.interrupted_runs
 #: src/components/telemetry/UsageKpis.tsx
@@ -4261,6 +4269,7 @@ msgstr "Loading devices…"
 msgid "动手之前先问你"
 msgstr "Asks you before it acts"
 
+#: src/components/home/Steps.tsx
 #: src/shell/CommandPalette.tsx
 msgid "助手"
 msgstr "Assistant"
@@ -5085,6 +5094,10 @@ msgstr "Name conflict"
 msgid "名称和别名"
 msgstr "Name and other names"
 
+#: src/components/home/Steps.tsx
+msgid "后台运行"
+msgstr "Running in background"
+
 #: src/components/models/modelUtils.ts
 msgid "后天"
 msgstr "Day after tomorrow"
@@ -5366,6 +5379,10 @@ msgstr "Answer in the group"
 #: src/components/home/ReportRow.tsx
 msgid "回到这句话"
 msgstr "Back to this message"
+
+#: src/components/home/Steps.tsx
+msgid "回报"
+msgstr "Report"
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
@@ -5724,6 +5741,7 @@ msgstr "Fallback #{n}"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
+#: src/components/home/Steps.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "复制"
@@ -5821,6 +5839,7 @@ msgid "天"
 msgstr "days"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -5948,6 +5967,7 @@ msgstr "Full access"
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 msgstr "Full Access lets executors run commands and read or write files your account can access. Remove executors or models you do not trust under Models."
 
+#: src/components/home/Steps.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
 msgstr "Done"
@@ -8002,6 +8022,14 @@ msgstr "Executor (Harness)"
 #: src/components/chat/Composer.tsx
 msgid "执行器和设备"
 msgstr "Executor and device"
+
+#: src/components/home/Steps.tsx
+msgid "执行器未提供更多详情"
+msgstr "No further details from the executor"
+
+#: src/components/home/Steps.tsx
+msgid "执行器未提供消息正文"
+msgstr "The executor did not provide the message text"
 
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
@@ -11905,6 +11933,7 @@ msgid "状态图"
 msgstr "State diagram"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 msgid "状态未知"
 msgstr "Unknown status"
 
@@ -13606,6 +13635,10 @@ msgstr "Add permissions"
 msgid "补权限的二维码"
 msgstr "QR code to add permissions"
 
+#: src/components/home/Steps.tsx
+msgid "补话"
+msgstr "Follow-up"
+
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
 msgstr "Table contents"
@@ -15193,6 +15226,7 @@ msgid "进行与等待"
 msgstr "In progress and waiting"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts

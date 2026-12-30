@@ -428,6 +428,7 @@ export interface ToolCallDetail {
 }
 
 export interface ToolRunSummary {
+  scope?: { agent?: string; parent?: string; name?: string; task?: string; background?: boolean; calls?: number };
   progress_before?: string;
   id?: string;
   session_id?: string;

@@ -232,6 +232,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var streamedText strings.Builder
 	tools := map[string]string{}
 	tasks := newClaudeTasks()
+	tree := newClaudeBranches(req.SessionID, c.emit)
 	var partial bool
 	var gotResult bool
 	spoken := from.spoken
@@ -299,14 +300,14 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						if strings.HasPrefix(name, "mcp__alex__") {
 							continue
 						}
-						c.emit(protocol.AdapterEvent{
+						tree.start(protocol.AdapterEvent{
 							SessionID:  req.SessionID,
 							Kind:       "tool_started",
 							ToolCallID: id,
 							ToolKind:   claudeToolKind(name),
 							ToolName:   name,
 							ToolStatus: "running",
-						})
+						}, parent, cb["input"])
 					}
 				case "content_block_delta":
 					if delta, ok := ev["delta"].(map[string]any); ok {
@@ -334,6 +335,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 		case "system":
 			behind.hears(raw, r.stopped())
+			tree.system(raw, tasks)
 			switch raw["subtype"] {
 			case "api_retry":
 				waits = true
@@ -375,7 +377,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 			}
 			if id, name, status := tasks.hear(raw); id != "" {
 				summary, _ := raw["summary"].(string)
-				c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolOutput: summary, ToolStatus: status})
+				tree.finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolOutput: summary, ToolStatus: status, DurationMS: int64FromAny(raw["duration_ms"])}, nil)
 			}
 		case "assistant":
 			if msg, ok := raw["message"].(map[string]any); ok {
@@ -391,7 +393,13 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						}
 						switch m["type"] {
 						case "text":
-							if t, _ := m["text"].(string); t != "" && parent == "" {
+							if parent != "" {
+								if text := field(m, "text"); text != "" {
+									tree.words(tree.owner(parent), "", "helper_report", "", text)
+								}
+								continue
+							}
+							if t, _ := m["text"].(string); t != "" {
 								lastText = t
 								// Claude Code itself says why it cannot go on. That is no part of the answer.
 								if !partial && raw["error"] == nil && msg["model"] != "<synthetic>" {
@@ -422,7 +430,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							if tool, ok := strings.CutPrefix(name, "mcp__"+browserServer+"__"); ok {
 								browserStep(&ev, tool, m["input"])
 							}
-							c.emit(ev)
+							tree.start(ev, parent, m["input"])
 						}
 					}
 				}
@@ -445,6 +453,12 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						}
 						isErr, _ := m["is_error"].(bool)
 						if !isErr && tasks.goesOn(id, name, raw["tool_use_result"]) {
+							if claudeToolKind(name) == "command" {
+								s := tree.calls[id]
+								s.Background = true
+								tree.calls[id] = s
+								c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_started", ToolKind: "command", ToolName: name, ToolCallID: id, ToolStatus: "running", Scope: s})
+							}
 							continue
 						}
 						content := m["content"]
@@ -462,7 +476,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							status, outStr = "blocked", meta.reason(outStr)
 							unchecked = unchecked || meta.Kind == autoUnavailable
 						}
-						c.emit(protocol.AdapterEvent{
+						tree.finish(protocol.AdapterEvent{
 							SessionID:  req.SessionID,
 							Kind:       "tool_completed",
 							ToolKind:   claudeToolKind(name),
@@ -471,7 +485,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							ToolOutput: outStr,
 							ToolStatus: status,
 							Pictures:   pictures,
-						})
+						}, raw["tool_use_result"])
 					}
 				}
 			}
@@ -568,7 +582,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: answer, Turn: turnEnd})
 	}
 	for id, name := range tasks.away { // Claude ends them together with itself
-		c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear})
+		tree.finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_completed", ToolKind: claudeToolKind(name), ToolName: name, ToolCallID: id, ToolStatus: unclear}, nil)
 	}
 	c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 }

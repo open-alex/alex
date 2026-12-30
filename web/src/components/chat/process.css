@@ -120,3 +120,10 @@
   .look .ax-peek { transition: top .16s var(--ease-standard); animation: ax-peek .14s var(--ease-standard); }
 }
 @keyframes ax-peek { from { opacity: 0; translate: -4px 0; } }
+
+.look [data-steps] .act-line.ax-agent { width: 100%; }
+.look [data-steps] .ax-agent .act-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.look [data-steps] .ax-agent .hm-res { flex: none; white-space: nowrap; font-size: var(--text-caption); }
+.look [data-steps] .ax-agent [data-tone=bad] { color: var(--status-error); }
+.look [data-steps] .ax-agent[aria-expanded=true] :is(.act-title, .hm-obj) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.look [data-steps] [data-agent-group] .ax-kids { min-width: 0; }
