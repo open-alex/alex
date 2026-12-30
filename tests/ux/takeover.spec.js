@@ -87,8 +87,11 @@ for (const width of [390, 1440]) {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await written(page, request, hubHome);
     await more(page, "终端接管");
-    const ask = page.getByRole("alertdialog", { name: "在终端里继续" });
+    const ask = page.getByRole("dialog", { name: "在终端里继续" });
     await expect(ask).toContainText("node resume");
+    // 这台设备限定了目录，不给网页终端，写明为什么。
+    await expect(ask).toContainText("限定了工作目录，没有开放网页终端");
+    await expect(ask.getByRole("button", { name: "在这里接管" })).toBeDisabled();
     await capture(page, "ask-idle");
     await ask.getByRole("button", { name: "复制命令" }).click();
     await expect(ask).toBeHidden();
@@ -161,9 +164,9 @@ for (const width of [390, 1440]) {
     const writes = async () => (await readFile(join(hubHome, "work", "writes"), "utf8").catch(() => "")).length;
     await expect.poll(writes).toBeGreaterThan(0);
     await more(page, "终端接管");
-    const ask = page.getByRole("alertdialog", { name: "停下这一轮，转到终端？" });
+    const ask = page.getByRole("dialog", { name: "在终端里继续" });
     await capture(page, "ask-busy");
-    await ask.getByRole("button", { name: "取消" }).click();
+    await ask.getByRole("button", { name: "关闭" }).click();
     await expect(ask).toBeHidden();
     const sofar = await writes();
     await expect.poll(writes).toBeGreaterThan(sofar + 3); // 取消了，它接着写

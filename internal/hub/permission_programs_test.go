@@ -247,6 +247,7 @@ func TestEveryAddressThatBeginsTurnsIsTried(t *testing.T) {
 		"/api/v1/approvals/":                          "the turn it is about goes on. If that one is over, it gives back a slot as the others above do",
 		"DELETE /api/v1/threads/{thread}/wait/{turn}": "nothing goes on there. What he added goes back to him, see TestWhatHeAddedComesAfterTheQuotaToo",
 		"/api/v1/sessions/":                           "undoing calls off such a wait, like that",
+		"POST /api/v1/threads/{thread}/terminal":      "only his page gets there, see TestWhoGetsThroughADoor",
 	}
 	names, err := filepath.Glob("*.go")
 	if err != nil {

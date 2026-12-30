@@ -245,6 +245,21 @@ func startsOfTurns() []startOfTurn {
 				}
 				return w.next()
 			}},
+		{"a sentence of his said anew", there, []string{"sayAnew"}, anyTier,
+			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
+				w.mac.done(w.runs(id))
+				more := map[string]any{}
+				for _, m := range openThread(w.T, w.h, id).Messages {
+					if m.SenderType == "user" && m.Content == "先核对名单" {
+						more["replaces"] = m.ID
+					}
+				}
+				if picked != "" {
+					more["permission_mode"] = picked
+				}
+				tell(w.T, w.h, id, words, more)
+				return w.next()
+			}},
 		{"what waits there, heard now", there, []string{"sayNow"}, waitsForTurn,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				stops := w.mac.count(protocol.MethodInterruptTurn)

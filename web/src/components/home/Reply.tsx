@@ -9,7 +9,7 @@ import { TopicName } from "@/components/topics/TopicName";
 import "./reading.css";
 
 /** Alex 的一条回复，写完的和正在写的是同一个样子，换过去不动。 */
-export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = "", children, below, foot }: {
+export function Reply({ at, over, activity, copy, onQuote, onBranch, tools, alone, of = "", children, below, foot }: {
   at?: string;
   /** 气泡上面那一行：哪件事、答的哪句。 */
   over?: ReactNode;
@@ -18,6 +18,8 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
   copy?: string;
   /** 给「引用」用，不能引用的没有。 */
   onQuote?: () => void;
+  /** 从这里分出一条新对话，只有本人的对话里一轮的最后一段能分。 */
+  onBranch?: () => void;
   /** 引用、复制后面还有的。 */
   tools?: ReactNode;
   /** 里面的字整个换了一份的记号，换的时候慢慢长高。 */
@@ -34,6 +36,7 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
       {at && <span className="companion-msg-hover-time">{at}</span>}
       {onQuote && <Tool icon="reply" label={t`引用这条回答`} onClick={onQuote} />}
       {copy !== undefined && <Copy text={copy} />}
+      {onBranch && <Tool icon="branch" label={t`分支到新对话`} onClick={onBranch} />}
       {tools}
     </div></div>
   ) : null;

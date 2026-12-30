@@ -106,25 +106,32 @@ func lastTurn(ctx context.Context, nodeDir string, sid domain.SessionID) (ref, m
 	return ref, managed, running, err
 }
 
-func takeover(nodeDir string, sid domain.SessionID, ref, managed string) (t Takeover, err error) {
-	states := map[domain.HarnessKind]string{}
+// statesOf is where the executors keep the records of a session. managed is the
+// environment that it was last given, empty if it had none of its own.
+func statesOf(nodeDir string, sid domain.SessionID, managed string) (states map[domain.HarnessKind]string, err error) {
+	states = map[domain.HarnessKind]string{}
 	if managed != "" {
 		var env struct {
 			Digest  string             `json:"digest"`
 			Harness domain.HarnessKind `json:"harness"`
 		}
-		if err = json.Unmarshal([]byte(managed), &env); err != nil {
-			return t, err
+		if err = json.Unmarshal([]byte(managed), &env); err == nil {
+			_, states[env.Harness], err = managedState(nodeDir, sid, env.Digest, env.Harness)
 		}
-		if _, states[env.Harness], err = managedState(nodeDir, sid, env.Digest, env.Harness); err != nil {
-			return t, err
+		return states, err
+	}
+	for kind, n := range natives {
+		if states[kind], err = n.own(); err != nil {
+			return nil, err
 		}
-	} else {
-		for kind, n := range natives {
-			if states[kind], err = n.own(); err != nil {
-				return t, err
-			}
-		}
+	}
+	return states, nil
+}
+
+func takeover(nodeDir string, sid domain.SessionID, ref, managed string) (t Takeover, err error) {
+	states, err := statesOf(nodeDir, sid, managed)
+	if err != nil {
+		return t, err
 	}
 	for kind, state := range states {
 		n := natives[kind]
@@ -154,13 +161,10 @@ func takeover(nodeDir string, sid domain.SessionID, ref, managed string) (t Take
 // recordedDir finds a session's own record and reads which directory it ran in.
 // Every executor puts the session's ID at the end of the file name.
 func recordedDir(records, ref string) (dir string) {
-	_ = filepath.WalkDir(records, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(entry.Name(), ref+".jsonl") {
-			return nil
-		}
+	eachRecord(records, ref, func(path string) bool {
 		file, err := os.Open(path)
 		if err != nil {
-			return nil
+			return true
 		}
 		defer func() { _ = file.Close() }()
 		for lines := json.NewDecoder(file); dir == ""; {
@@ -169,13 +173,24 @@ func recordedDir(records, ref string) (dir string) {
 				Payload struct{ Cwd string }
 			}
 			if lines.Decode(&line) != nil {
-				return nil
+				return true
 			}
 			dir = line.Cwd + line.Payload.Cwd
 		}
-		return fs.SkipAll
+		return false
 	})
 	return dir
+}
+
+// eachRecord goes through the files that may be a session's own record, until told
+// to stop.
+func eachRecord(records, ref string, next func(path string) bool) {
+	_ = filepath.WalkDir(records, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(entry.Name(), ref+".jsonl") || next(path) {
+			return nil
+		}
+		return fs.SkipAll
+	})
 }
 
 var plainPath = regexp.MustCompile(`^[\w./-]+$`)

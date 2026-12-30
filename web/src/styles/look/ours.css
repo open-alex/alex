@@ -569,3 +569,25 @@
 /* Where the frame leaves room for the page. Over the frame, under its menus. */
 .sh-main { position: absolute; z-index: 2; top: 44px; right: var(--sh-r); bottom: 0; left: var(--sh-l); }
 @media (pointer: coarse) { .sh-main { top: 52px; } }
+
+/* A terminal on the page. It is dark in every look, as the programs in it expect. */
+.look .hm-term { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: #17181c; color: #d8dae0; }
+.look .hm-term-screen { flex: 1; min-height: 0; margin: 10px 4px 8px 12px; overflow: hidden; }
+.look .hm-term-note { position: absolute; z-index: 5; top: 14px; left: 50%; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 8px 14px; transform: translateX(-50%); border: 1px solid var(--hairline); border-radius: var(--radius-pill); background: var(--surface, var(--bg)); color: var(--text); font-size: var(--text-control); box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
+.look .hm-term-note > .btn { flex: none; }
+.look .hm-term-keys { display: flex; flex: none; gap: 6px; padding: 6px 10px; overflow-x: auto; }
+.look .hm-term-keys > button { flex: 1 0 auto; min-width: 40px; height: 36px; padding: 0 8px; border-radius: 8px; background: #2a2c33; color: inherit; font: 500 13px/1 var(--aui-font-mono); }
+.look .hm-term-keys > button[aria-pressed=true] { background: #7aa7f0; color: #17181c; }
+
+/* Above the tabs at the bottom of a phone, or above the keyboard that takes their place. */
+.look .app[data-tier=mobile] .hm-term { padding-bottom: calc(var(--mob-bnav-h) + 14px + var(--sab-eff)); }
+.look[data-kb-open=true] .app[data-tier=mobile] .hm-term { padding-bottom: var(--hm-kb, 0px); }
+
+/* What to do with a conversation in a terminal: each way with what comes of it. */
+.hm-take-ways { display: flex; flex-direction: column; gap: 8px; }
+.hm-take-way { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 12px; text-align: left; transition: background .15s, border-color .15s; }
+.hm-take-way:not(:disabled):hover { border-color: color-mix(in srgb, var(--accent, #0a84ff) 50%, var(--hairline)); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.hm-take-way:disabled { opacity: .5; }
+.hm-take-way > :first-child { flex: none; margin-top: 2px; }
+.hm-take-way b { display: block; font-size: 14px; font-weight: 600; }
+.hm-take-way small { display: block; margin-top: 2px; color: var(--secondary); font-size: 13px; line-height: 1.5; }

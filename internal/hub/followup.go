@@ -122,7 +122,13 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 			return res, err
 		}
 	}
+	if req.Replaces != "" {
+		return sayAnew(ctx, h, req)
+	}
 	if req.ThreadID == "" {
+		if err := branchOff(ctx, h, &req); err != nil {
+			return SendResult{}, err
+		}
 		if err := widens(ctx, h, req); err != nil {
 			return SendResult{}, err
 		}

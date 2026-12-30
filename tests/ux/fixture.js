@@ -55,6 +55,22 @@ export async function ownerHTTPS(home, options) {
       req.pipe(forward);
     },
   );
+  // A terminal on the page has a WebSocket of its own.
+  proxy.on("upgrade", (req, socket, head) => {
+    const forward = http.request(hop.hub + req.url, { headers: { ...req.headers, "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.5" } });
+    const say = (reply) => socket.write(`HTTP/1.1 ${reply.statusCode} ${reply.statusMessage}\r\n` + reply.rawHeaders.reduce((all, x, i) => all + x + (i % 2 ? "\r\n" : ": "), "") + "\r\n");
+    forward.on("upgrade", (reply, to, first) => {
+      say(reply);
+      socket.write(first);
+      to.write(head);
+      to.pipe(socket).pipe(to);
+      for (const [one, other] of [[to, socket], [socket, to]]) one.on("error", () => other.destroy()).on("close", () => other.destroy());
+    });
+    forward.on("response", (reply) => { say(reply); socket.end(); });
+    forward.on("error", () => socket.destroy());
+    socket.on("error", () => forward.destroy());
+    forward.end();
+  });
   // Bound idle sockets to the fixture lifetime. Node's default 5 s + 1 s
   // timer can close an idle connection while the next assertion reuses it.
   // Scenarios that exercise a disconnect explicitly call rest() below.

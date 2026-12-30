@@ -338,12 +338,12 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   const session = async () => (await (await request.get("/api/v1/threads/" + id)).json()).session.ID;
   const before = await session();
   await button(page, "终端接管").click();
-  const ask = page.getByRole("alertdialog", { name: "转到终端？" });
-  await ask.getByRole("button", { name: "取消" }).click();
+  const ask = page.getByRole("dialog", { name: "在终端里继续" });
+  await ask.getByRole("button", { name: "关闭" }).click();
   await expect(ask).toBeHidden();
   await expect(draft(page)).toBeEnabled();
   await button(page, "终端接管").click();
-  await ask.getByRole("button", { name: "转到终端" }).click();
+  await ask.getByRole("button", { name: "转到自己的终端" }).click();
   await expect(draft(page)).toBeDisabled();
   await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
   await expect(draft(page)).toHaveAttribute("placeholder", "先点「交还给 Alex」，再在这里说");

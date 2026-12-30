@@ -126,7 +126,8 @@ func (s *Store) ChoicesIn(ctx context.Context, ids ...domain.ThreadID) ([]Choice
 	if err != nil {
 		return nil, err
 	}
-	return s.readChoices(ctx, `WHERE c.thread_id IN (SELECT value FROM json_each(?)) ORDER BY c.created_at`, string(list))
+	return s.readChoices(ctx, `WHERE c.thread_id IN (SELECT value FROM json_each(?))
+ AND NOT EXISTS (SELECT 1 FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE i.id=c.turn AND m.replaced_by<>'') ORDER BY c.created_at`, string(list))
 }
 
 // UnsentChoices lists the answers that were given before then and have not gone out.

@@ -126,6 +126,7 @@
   "table-reader.spec.js": 2,
   "tabs.spec.js": 4,
   "takeover.spec.js": 4,
+  "web-terminal.spec.js": 4,
   "talk.spec.js": 26,
   "task-pane.spec.js": 5,
   "task-sync.spec.js": 2,

@@ -104,6 +104,19 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 	if cliRef == "" {
 		cliRef = "fake_" + string(req.SessionID)
 	}
+	if req.Fork != nil && turnNum == 1 {
+		before, known := f.heard[req.Fork.Ref]
+		if n, err := strconv.Atoi(req.Fork.At); req.Fork.At != "" && err == nil && n <= len(before) {
+			before = before[:n]
+		} else if req.Fork.At != "" {
+			known = false
+		}
+		if known {
+			f.heard[cliRef] = slices.Clone(before)
+		} else {
+			defer f.emit(notForked(&req))
+		}
+	}
 	if req.Outsider != nil { // like the real ones it finds what was said before in its room
 		kept := filepath.Join(req.Outsider.Config, cliRef+".jsonl")
 		if raw, err := os.ReadFile(kept); err == nil {
@@ -112,6 +125,7 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 		_ = os.WriteFile(kept, []byte(strings.Join(append(f.heard[cliRef], req.UserPrompt), "\x00")), 0o600)
 	}
 	f.heard[cliRef] = append(f.heard[cliRef], req.UserPrompt)
+	turn := strconv.Itoa(len(f.heard[cliRef]))
 	heard, limited := strings.Join(f.heard[cliRef], "；"), usedUpFor(f.heard[cliRef])
 	f.mu.Unlock()
 
@@ -131,7 +145,7 @@ func (f *FakeAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSta
 		f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrQuotaExhaust, ErrorMessage: "You've hit your limit", ResetsAt: time.Now().Unix() + limited})
 		return nil
 	}
-	go f.runTurn(turnCtx, st, req, turnNum, prefixReused, heard)
+	go f.runTurn(turnCtx, st, req, turnNum, prefixReused, heard, turn)
 	return nil
 }
 
@@ -155,7 +169,7 @@ func (f *FakeAdapter) fail(sid domain.SessionID, class domain.ErrorClass, msg st
 	f.emit(protocol.AdapterEvent{SessionID: sid, Kind: "error", ErrorClass: class, ErrorMessage: msg})
 }
 
-func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool, heard string) {
+func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req protocol.AdapterStartRequest, turnNum int, prefixReused bool, heard, turn string) {
 	p := fakeSaid.ReplaceAllString(req.UserPrompt, "") // what was said elsewhere is material
 
 	if m := fakeQuota.FindStringSubmatch(p); m != nil {
@@ -325,6 +339,7 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		SessionID: req.SessionID,
 		Kind:      "message",
 		Text:      outText,
+		Turn:      turn,
 	})
 	f.emit(protocol.AdapterEvent{
 		SessionID: req.SessionID,

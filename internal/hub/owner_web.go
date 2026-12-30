@@ -80,6 +80,19 @@ func (g *PrivateWeb) secure(r *http.Request) bool {
 	return false
 }
 
+// stillIn is asked again while a request goes on for long.
+func (g *PrivateWeb) stillIn(r *http.Request) bool {
+	if directWeb(r) {
+		return true
+	}
+	now := time.Now()
+	if token := extractBearer(r.Header.Get("Authorization")); token != "" && g.access.Token(r.Context(), token, now) != "" {
+		return true
+	}
+	cookie, err := r.Cookie(ownerCookieName)
+	return err == nil && g.access.Session(r.Context(), cookie.Value, now)
+}
+
 const ownerCookieName = "alex_session"
 
 // Check the exact endpoint, including the TCP peer, before accepting cookies.

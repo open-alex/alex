@@ -3,6 +3,8 @@ import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/r
 import { useEffect, useRef, useState, type PointerEvent as Press, type RefObject } from "react";
 import { api, type Project, type ThreadPage, type WasFiled } from "@/api/client";
 import { carry } from "./carry";
+import { aimAt, dropAim } from "./panes";
+import { keep as stay } from "./tabs";
 import { toast } from "./Toast";
 
 /** 列在哪个项目下面，当场就挪。同一件事的几条一起走，不然它会在两个地方。 */
@@ -40,6 +42,7 @@ export async function fileIn(qc: QueryClient, thread: { id: string; title: strin
 /**
  * 把一条对话、一件事拖进项目。光标旁边跟着它的名字，经过的那个项目亮起来，松手才存，Esc 和拖到别处都不算。
  * 能拖的行上写 data-lift，是对话的编号；能放的写 data-drop，是项目的编号，空的是不归项目。
+ * 拖到正开着的对话上，是和它分着看，按什么分组都行。
  * 手指按着是滚动，不拖，手机上从选单里归。
  */
 export function useFiling(box: RefObject<HTMLElement | null>, projects: Project[], on: boolean) {
@@ -52,21 +55,27 @@ export function useFiling(box: RefObject<HTMLElement | null>, projects: Project[
 
   const onPointerDown = (e: Press) => {
     const row = (e.target as Element).closest<HTMLElement>("[data-lift]");
-    if (!on || !row) return;
+    if (!row) return;
     const { lift: id = "", liftFrom: from = "" } = row.dataset, title = row.dataset.liftName!, node = row.closest<HTMLElement>(".sb-agent-node")!;
     let over: string | undefined;
     stop.current = carry(e, row, title, {
       onStart: () => {
         node.dataset.dragging = "true";
-        setDrag({ from });
+        document.documentElement.dataset.carrying = "";
+        if (on) setDrag({ from });
       },
       onStep: (x, y) => {
+        aimAt(x, y, id);
+        if (!on) return;
         const at = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]"), next = at && box.current?.contains(at) ? at.dataset.drop : undefined;
         if (next !== over) setDrag({ from, over: (over = next) });
       },
       onEnd: (keep) => {
         delete node.dataset.dragging;
+        delete document.documentElement.dataset.carrying;
         setDrag(undefined);
+        if (keep) stay(id);
+        if (dropAim(`/c/${id}`, keep)) return;
         if (!keep || over === undefined || over === from) return;
         const project = latest.current.find((p) => p.id === over);
         if (project || !over) void fileIn(qc, { id, title }, project).catch((e: Error) => toast(t`没有归成：${e.message}`, { bad: true }));

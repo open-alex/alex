@@ -1,18 +1,18 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLocation, useParams, useSearch } from "wouter";
-import { useHistoryState } from "wouter/use-browser-location";
 import { api, type CopyInfo, type MessageInfo, type PermissionMode } from "@/api/client";
 import { useOwnerPage } from "@/api/webAccess";
 import { extractDeltaBlock, withDecisions } from "@/components/chat/chatUtils";
+import { BeforeBranch } from "@/components/chat/Branch";
 import { Composer, type Citable } from "@/components/chat/Composer";
 import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
-import { copyCommand, TakeOver } from "@/components/chat/TakeOver";
-import { TalkTop } from "@/components/chat/TalkTop";
+import { copyCommand, openHere, TakeOver, useOpenHere } from "@/components/chat/TakeOver";
+import { TalkTop, type View } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
@@ -28,17 +28,23 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
 import { OwnerAsk } from "@/components/OwnerAsk";
+import { useHere, useStillAt } from "@/components/shell/PaneStage";
+import { hasRoom, keyOf, openAlone, splitHere } from "@/components/shell/panes";
 import { keep } from "@/components/shell/tabs";
+import { toast } from "@/components/shell/Toast";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
+import { asideFrom, asideIn, beginAside, takeWords, useAside } from "@/lib/aside";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
-import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { branchBox, branchOfBox, contents, isGoing, NEW, unopened, noDevice, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
 import { useGoOn } from "@/lib/useGoOn";
 import { useWorkStatus } from "@/lib/workStatus";
+
+const WebTerminal = lazy(() => import("@/components/chat/WebTerminal").then((m) => ({ default: m.WebTerminal })));
 
 const CITABLE = 6;
 
@@ -46,6 +52,7 @@ export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
   const [, navigate] = useLocation();
   const qc = useQueryClient();
+  const here = useHere(), still = useStillAt();
 
   const [paneOpen, setPaneOpen] = useState(false);
   const [paneTab, setPaneTab] = useState<PaneTab>("diff");
@@ -53,11 +60,13 @@ export function ChatPage() {
   const [paneConfirm, setPaneConfirm] = useState<"merge" | "clean" | null>(null);
   /** 代码改动里看的是之前那份副本，不是现在这一份。 */
   const [paneCopy, setPaneCopy] = useState<CopyInfo | null>(null);
-  const [mainTab, setMainTab] = useState<"chat" | "diff">("chat");
+  const [mainTab, setMainTab] = useState<View>("chat");
   const [diffTabOpen, setDiffTabOpen] = useState(false);
   const [diffTabDismissed, setDiffTabDismissed] = useState(false);
-  const draftId = threadId ?? NEW;
-  const [, setDraft] = useTextDraft(draftId);
+  /** 要从哪条回答分出新对话。说了第一句，对话才开出来。 */
+  const search = new URLSearchParams(useSearch()), forkAt = (!threadId && search.get("from")) || "";
+  const draftId = threadId ?? (forkAt ? branchBox(forkAt) : NEW);
+  const [draft, setDraft] = useTextDraft(draftId);
   const { choice, choose } = useChoice(draftId);
   const [sentPerm, setSentPerm] = useState<PermissionMode | null>(null);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
@@ -86,7 +95,9 @@ export function ChatPage() {
 
   // True empty new-chat view when visiting /c without a threadId
   const activeId = threadId || undefined;
-  const replyID=new URLSearchParams(useSearch()).get("reply")||"";
+  const replyID = search.get("reply") || "";
+  const branchQ = useQuery({ queryKey: ["branch", forkAt], queryFn: ({ signal }) => api.branch(forkAt, signal), enabled: !!forkAt, retry: false });
+  const begins = forkAt ? branchQ.data : undefined;
 
   const detailQ = useQuery({
     queryKey: ["thread", activeId, replyID],
@@ -155,7 +166,7 @@ export function ChatPage() {
   }, [activeId]);
 
   const chosenPerm = statusQ.data && (statusQ.data.runtime_config?.default_permission ?? initialPermission);
-  const currentPerm = activeId ? detailQ.data?.permission_mode : chosenPerm;
+  const currentPerm = activeId ? detailQ.data?.permission_mode : forkAt ? begins?.permission_mode : chosenPerm;
   const pickedPerm = choice.permission ?? sentPerm;
   const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;
   // One sentence can have a tier of its own, and so can what Alex does by itself.
@@ -187,6 +198,7 @@ export function ChatPage() {
   const handBackMut = useMutation({
     mutationFn: api.handBack,
     onSuccess: () => {
+      setMainTab((at) => (at === "term" ? "chat" : at));
       setForceNewOnDetached(false);
       void qc.invalidateQueries({ queryKey: ["thread", activeId] });
       void qc.invalidateQueries({ queryKey: ["threads"] });
@@ -206,7 +218,7 @@ export function ChatPage() {
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
     void qc.invalidateQueries({ queryKey: ["timeline"] });
-    if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
+    if (apart || !still.current || keyOf(still.current) !== (branchOfBox(id) ? "new:" + branchOfBox(id) : id)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
     if (picked?.permission) {
@@ -224,11 +236,14 @@ export function ChatPage() {
     // 排着的时候，前一句刚开出了这条对话。
     const opened = id !== draftId;
     const over = overrideOf(mine);
-    const now = opened || (activeId && !sess)
+    const from = branchOfBox(id);
+    const now = from ? (await qc.ensureQueryData({ queryKey: ["branch", from], queryFn: () => api.branch(from) })).session : opened || (activeId && !sess)
       ? (qc.getQueryData<typeof detailQ.data>(["thread", id, ""]) ?? (await api.threadDetail(id))).session
       : sess;
     return {
-      thread_id: id === NEW ? undefined : id,
+      thread_id: unopened(id) ? undefined : id,
+      fork: from || undefined,
+      side: (!!from && !!(here.side || asideFrom(from))) || undefined,
       ...(now && !mine.tier
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
         ? { ...goOn(runsOn(now, nodes), over, nodes, tiers.find((t) => t.id === tierOf(mine, tiers))), ...(over.harness && !over.node && { node: undefined }) }
@@ -263,15 +278,29 @@ export function ChatPage() {
       : detailQ.data?.stop_note;
   const msgs = detailQ.data?.messages ?? [];
   const reading = !!replyID && msgs.some((m) => m.ID === replyID);
-  const jump = useHistoryState<{ words?: string[]; offer?: Offer | null; older?: boolean } | null>();
+  const jump = here.state as { words?: string[]; offer?: Offer | null; older?: boolean } | null;
   useEffect(() => setMainTab("chat"), [replyID, jump]);
+  // 要在这里打开终端：从左栏来的，这时候刚换到这条对话。
+  const [wanted, clearWanted] = useOpenHere();
+  useEffect(() => {
+    if (!wanted || wanted.thread !== activeId) return;
+    setMainTab(wanted.view);
+    clearWanted();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, activeId]);
+  const opened = detailQ.data?.terminal?.open ?? [];
+  const viewed = mainTab === "term" || mainTab === "shell" ? mainTab : undefined;
+  const terminalOf = (kind: "term" | "shell") => opened.find((it) => !!it.shell === (kind === "shell"))?.id;
+  const terms = (["term", "shell"] as const).filter((kind) => kind === viewed || terminalOf(kind));
+  const hasViews = (phone && (diffTabOpen || terms.length > 0)) || undefined;
+  const endShell = useMutation({ mutationFn: api.endTerminal, onSuccess: () => setMainTab("chat"), onError: (e: Error) => setErrMsg(e) });
   const live = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   const past = detailQ.data?.newer_messages;
   const asked = (detailQ.data?.approvals ?? []).filter((a) => a.Status === "pending");
   const isDetached = sess?.Status === "detached_external";
   const stopping = isDetached ? stopNote : undefined;
   const composerBlockedByDetach = isDetached && !forceNewOnDetached;
-  const shut = composerBlockedByDetach || threadUnavailable;
+  const shut = composerBlockedByDetach || threadUnavailable || (!!forkAt && !begins);
   const owner = useOwnerPage();
   const directChat = owner && mainTab === "chat" && !replyID && !jump?.older && !past && !branch && !isDetached &&
     !detailQ.isError && (!activeId || (detailQ.data?.thread.ID === activeId && !detailQ.data.read_only &&
@@ -339,10 +368,30 @@ export function ChatPage() {
 
   const headerTitle = activeId
     ? (detailQ.data?.thread ? threadActivity(detailQ.data.thread, workStatus).title : t`对话`)
-    : t`新对话`;
+    : forkAt ? t`新分支` : t`新对话`;
+
+  /** 能带着前面的内容另开旁支的，只有本人自己的对话。 */
+  const canSide = owner && !!activeId && !!detailQ.data && !detailQ.data.read_only && !detailQ.data.thread.group;
+  /** 从最近一条答完的回答分出旁支，放在旁边。正在做的那一轮照样做，它不知道这边问了什么。said 是框里写着「/side 问什么」。 */
+  const startSide = async (said: boolean) => {
+    if (activeId && detailQ.data?.thread.group) return setErrMsg(new Error(t`群里的对话不能开旁支`));
+    const seen = past && activeId ? await api.threadDetail(activeId).catch(() => undefined) : detailQ.data;
+    const answer = canSide && seen ? answeredLast(seen.messages ?? [], turnOn) ?? seen.branch?.message : undefined;
+    if (!answer) return setErrMsg(new Error(t`这条对话还没有完整的回答，等它答完再开旁支`));
+    const it = said ? take(draftId) : undefined;
+    if (said && !it) return;
+    const text = it && asideIn(it.text)!;
+    setErrMsg(null);
+    beginAside(answer, { of: activeId!, it: it && (text || it.files.length) ? { ...it, text: text! } : undefined });
+    const path = `/c?from=${encodeURIComponent(answer)}`;
+    if (!phone && splitHere(path, hasRoom("right") ? "right" : "bottom", activeId)) return;
+    openAlone(path);
+    if (!phone) toast(t`这里放不下两格了，旁支单独打开`);
+  };
 
   /** What is in the box, what a button says for the owner, or once more what did not arrive. */
   const send = (what?: string | Sent) => {
+    if (!what && !shut && asideIn(draft) !== undefined) return void startSide(true);
     if (typeof what === "string" ? readSent(draftId).some(isGoing) : !what && shut) return;
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
@@ -362,6 +411,17 @@ export function ChatPage() {
     });
     // 引用和点名只管这一句，已经跟着它走了；没送到会一起回来。
     if (!what) choose({ quote: undefined, mentions: undefined });
+  };
+
+  /** 说过的一句改了重发。总台把它和后面的换掉，从它前面接着做。 */
+  const sayAnew = async (old: MessageInfo, text: string, number: string) => {
+    if (!activeId) return;
+    await api.sendChat({ ...await payload(activeId, { ...choice, quote: undefined, mentions: undefined }), prompt: text, replaces: old.ID,
+      asset_ids: old.Attachments?.map((a) => a.id), external_msg_id: number, from_chat_page: true });
+    for (const key of ["threads", "status", "timeline"]) void qc.invalidateQueries({ queryKey: [key] });
+    await qc.invalidateQueries({ queryKey: ["thread", activeId] });
+    if (replyID) navigate(`/c/${activeId}`);
+    else requestAnimationFrame(() => talk.current?.toEnd());
   };
 
   const handleOpenDiff = useCallback((path?: string) => {
@@ -389,6 +449,24 @@ export function ChatPage() {
     setPanel(true);
   } : undefined;
 
+  // 「/side」后面跟着的那句，旁支一开出来就替他说。
+  const aside = useAside(forkAt);
+  useEffect(() => {
+    const it = aside?.it && takeWords(forkAt);
+    if (it) send(it);
+  });
+  // 前面的内容读到了才能写，这时候把光标放进去。
+  const ready = here.on && !phone && begins ? forkAt : "", placed = useRef("");
+  useEffect(() => {
+    if (!ready || placed.current === ready) return;
+    placed.current = ready;
+    write();
+  }, [ready]);
+
+  const branchAt = useCallback((answer: string) => {
+    navigate(`/c?from=${encodeURIComponent(answer)}`);
+    requestAnimationFrame(write);
+  }, [navigate]);
   const quote = useCallback((it: Quoted) => choose({ quote: it }), [choose]);
   const citable = useMemo(() => {
     const all: Citable[] = [], thread = { id: activeId ?? "", title: headerTitle };
@@ -401,10 +479,10 @@ export function ChatPage() {
 
   /** 对话里已经有了的那句，外面就不再留一份：对话常常比发送的回音先读到。 */
   const heard = new Set(msgs.map((m) => m.ExternalMsgID));
-  const here = landed.filter(({ it, thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at && !heard.has(it.number));
+  const waiting = landed.filter(({ it, thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at && !heard.has(it.number));
   const saying = (
     <>
-      {here.map(({ it }) => <Landed key={it.number} it={it} />)}
+      {waiting.map(({ it }) => <Landed key={it.number} it={it} />)}
       <Sending lost={lost.others.filter((it) => !isGoing(it) || !heard.has(it.number))} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
     </>
   );
@@ -418,10 +496,10 @@ export function ChatPage() {
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       <Look shut side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <div className="hm-cols" {...handlers}>
-          <section className="companion-talk-stage hm-talk" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !lost.others.length) || undefined}
-            data-has-banner={!!replyID || !!branch || (phone && diffTabOpen) || undefined} data-has-views={(phone && diffTabOpen) || undefined}>
+          <section className="companion-talk-stage hm-talk" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !forkAt && !lost.others.length) || undefined}
+            data-has-banner={!!replyID || !!branch || hasViews} data-has-views={hasViews}>
             <TalkTop
-              key={activeId ?? NEW}
+              key={draftId}
               title={headerTitle}
               thread={detailQ.data?.thread}
               topic={detailQ.data?.topic}
@@ -430,7 +508,10 @@ export function ChatPage() {
               node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}
               usage={historicalBranch ? undefined : sessionUsage}
               diff={!historicalBranch && sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
-              view={mainTab === "diff" && diffTabOpen ? "diff" : "chat"}
+              view={viewed ?? (mainTab === "diff" && diffTabOpen ? "diff" : "chat")}
+              terms={terms}
+              end={viewed === "term" && sess ? { name: t`交还给 Alex`, busy: handBackMut.isPending, onEnd: () => handBackMut.mutate(sess.ID) }
+                : viewed && terminalOf(viewed) ? { name: t`结束命令行`, busy: endShell.isPending, onEnd: () => endShell.mutate(terminalOf(viewed)!) } : undefined}
               onView={(to) => {
                 if (to === "diff") {
                   setPaneConfirm(null);
@@ -448,10 +529,23 @@ export function ChatPage() {
                 setPaneConfirm(null);
                 setPaneOpen((v) => !v);
               }}
+              onSide={canSide && answeredLast(msgs, turnOn) ? () => void startSide(false) : undefined}
               onTerminal={!historicalBranch && sess && !isDetached ? () => setTakingOver(true) : undefined}
             />
 
-            {mainTab === "diff" && diffTabOpen ? (
+            {viewed && activeId ? (
+              <Suspense fallback={<div className="hm-term" />}>
+                <WebTerminal key={activeId + viewed} thread={activeId} shell={viewed === "shell"} id={terminalOf(viewed)}
+                  onOpened={() => void qc.invalidateQueries({ queryKey: ["thread", activeId] })}
+                  onLeave={() => setMainTab("chat")}
+                  onEnded={(clean) => {
+                    for (const key of ["thread", "threads"]) void qc.invalidateQueries({ queryKey: [key] });
+                    if (!clean) return;
+                    setMainTab("chat");
+                    if (viewed === "term") toast(t`终端里的程序退出了，对话交还给 Alex 了`);
+                  }} />
+              </Suspense>
+            ) : mainTab === "diff" && diffTabOpen ? (
               <WorktreeDrawer
                 open
                 mode="tab"
@@ -496,32 +590,39 @@ export function ChatPage() {
                     onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)}
                     onNew={handleNewChat}
                     onFill={fillIn}
+                    onAnew={owner && !isDetached && !detailQ.data.read_only && !detailQ.data.thread.group ? sayAnew : undefined}
                     onPutBack={putBack}
                     onTake={(harness) => choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" })}
                     onQuote={quote}
+                    onBranch={owner && !detailQ.data.read_only && !detailQ.data.thread.group ? branchAt : undefined}
                     onOpenDiff={handleOpenDiff}
                     onGraph={(flow) => { setFlowPick(flow); setFlowOpen(true); void detailQ.refetch(); }}
                     onError={setErrMsg}
                   >
                     {isDetached && (
                       <div className="companion-vrow">
-                        <Failed muted icon="term" data-in-terminal="" title={t`这条对话在终端里继续`} next={t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
+                        <Failed muted icon="term" data-in-terminal="" title={t`这条对话在终端里继续`} next={terminalOf("term") ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
                           acts={
                             <>
-                              {!stopping && sess?.CLIResumeCmd && <button type="button" className="btn sm" onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</button>}
+                              {!stopping && !terminalOf("term") && sess?.CLIResumeCmd && <button type="button" className="btn sm" onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</button>}
+                              {!stopping && activeId && (terminalOf("term")
+                                ? <button type="button" className="btn sm primary" onClick={() => setMainTab("term")}><Icon name="term" className="xs" />{t`打开终端`}</button>
+                                : detailQ.data?.terminal?.access === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <button type="button" className="btn sm" title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</button>)}
                               <button type="button" className="btn sm primary" disabled={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{handBackMut.isPending && <Spin />}{t`交还给 Alex`}</button>
                               <button type="button" className="btn sm" onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</button>
                             </>
                           }>
-                          {stopping ? <p role="status">{t`${stopping}停下以后，这里给出终端命令。`}</p> : sess?.CLIResumeCmd && <pre className="companion-failure-raw">{sess.CLIResumeCmd}</pre>}
+                          {stopping ? <p role="status">{t`${stopping}停下以后，这里给出终端命令。`}</p> : !terminalOf("term") && sess?.CLIResumeCmd && <pre className="companion-failure-raw">{sess.CLIResumeCmd}</pre>}
                         </Failed>
                       </div>
                     )}
                     {saying}
                   </Talk>
                 ) : (
-                  <Bare handle={talk} none={!lost.others.length && !here.length}>
-                    {!activeId ? !lost.others.length && (
+                  <Bare key={draftId} handle={talk} none={!forkAt && !lost.others.length && !waiting.length}>
+                    {forkAt ? begins ? <BeforeBranch of={begins.branch} /> : (
+                      <div className="hm-blank">{branchQ.isError ? <p role="alert" className="hm-note hm-bad">{branchQ.error.message}</p> : <p className="hm-note"><Spin /> {t`加载对话…`}</p>}</div>
+                    ) : !activeId ? !lost.others.length && (
                       <div className="hm-blank" data-blank>
                         <div className="companion-empty-chat">
                           <div className="companion-empty-copy">
@@ -532,7 +633,7 @@ export function ChatPage() {
                       </div>
                     ) : detailQ.isError ? (
                       <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <button type="button" className="btn xs" onClick={() => void detailQ.refetch()}>{t`重试`}</button></p></div>
-                    ) : !here.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
+                    ) : !waiting.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
                     {saying}
                   </Bare>
                 )}
@@ -544,7 +645,7 @@ export function ChatPage() {
                     id={draftId}
                     onSend={() => send()}
                     sendLabel={t`发送消息`}
-                    talk={{ session: sess, node: sessNodeName, workDir: detailQ.data?.work_dir, inCopy, shut, previous, stop: canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined }}
+                    talk={{ session: sess ?? begins?.session ?? null, node: begins ? nodes.find((n) => n.ID === begins.session.NodeID)?.Name ?? begins.session.NodeID : sessNodeName, workDir: detailQ.data?.work_dir ?? begins?.work_dir, inCopy, shut, previous, onSide: canSide ? () => void startSide(false) : undefined, stop: canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined }}
                     citable={citable}
                     over={over}
                     away={noOnlineNodes && !canStop}
@@ -554,7 +655,7 @@ export function ChatPage() {
                       usual: currentPerm,
                       sent: sentPerm,
                       actual: detailQ.data?.permission_actual,
-                      same: !!activeId,
+                      same: !!activeId || !!forkAt,
                       scope: activeId ? t`只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽` : t`只改这条新对话，直到你换回来`,
                     }}
                     placeholder={
@@ -574,6 +675,8 @@ export function ChatPage() {
                                   : { full: t`接着说，等它做完这一轮就交给它…`, compact: t`下轮送达` }
                               : activeId
                                 ? { full: t`接着说《${headerTitle}》`, compact: t`接着说…` }
+                                : forkAt && (here.side || aside) ? { full: t`另外问一句，不打断原来那条…`, compact: t`另外问一句…` }
+                                : forkAt ? { full: t`从这里接着说，原对话不受影响…`, compact: t`从这里接着说…` }
                                 : { full: t`描述任务，或拖入/粘贴图片与文件…`, compact: t`描述任务…` }
                     }
                     above={
@@ -634,6 +737,11 @@ export function ChatPage() {
 }
 
 const NO_WORDS: string[] = [];
+/** 最近一条答完了的。正在做的那一轮不算。 */
+function answeredLast(msgs: MessageInfo[], going: boolean) {
+  const late = [...msgs].reverse(), from = going ? late.findIndex((m) => m.SenderType === "user") : 0;
+  return (from < 0 ? [] : late.slice(from)).find((m) => m.SenderType === "assistant" && m.SessionID && !m.Unfinished && !m.Recalled)?.ID;
+}
 /** 还没有内容的一条：新开的、没读到的、正在读的。刚说的那句也排在这里。 */
 function Bare({ none, handle, children }: { none: boolean; handle: Ref<TalkHandle>; children: ReactNode }) {
   const place = usePlace(() => {}, useRef({ follow: true, places: [] }).current);

@@ -191,7 +191,10 @@ type NodeRegisterParams struct {
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
 	Outsiders        bool                 `json:"outsiders,omitempty"`    // knows MethodAnswerOutsider
 	TurnRights       bool                 `json:"turn_rights,omitempty"`  // a turn may do less, or more again, than the one before it in its session
+	Forks            bool                 `json:"forks,omitempty"`        // knows DispatchCommandParams.Fork
 	BoundedWork      bool                 `json:"bounded_work,omitempty"` // enforces the restricted workspace for autonomous rounds
+	Terminal         string               `json:"terminal,omitempty"`     // TerminalsOpen or TerminalsClosed
+	Terminals        []TerminalInfo       `json:"terminals,omitempty"`    // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`     // keeps to DispatchCommandParams.OnlyTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
@@ -256,6 +259,7 @@ type DispatchCommandParams struct {
 	ScopeRoots     []string              `json:"scope_roots"`
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
+	Fork           *Fork                 `json:"fork,omitempty"`            // instead of ResumeRef, for a session that begins
 	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
 	Follows        domain.SessionID      `json:"follows,omitempty"`         // of the same conversation, whose copy of the directory goes over to this one
 	Copy           string                `json:"copy,omitempty"`            // where that is, should another one have it after all
