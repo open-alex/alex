@@ -5,6 +5,7 @@ import "github.com/open-alex/alex/internal/domain"
 const (
 	MethodProjectProbe = "hub.project_probe"
 	MethodFindCommit   = "hub.find_commit"
+	MethodFindCI       = "hub.find_ci"
 )
 
 // CommitQuery asks which repository a commit is in that somebody waits for in a branch.
@@ -19,6 +20,21 @@ type CommitPlace struct {
 	Subject    string `json:"subject,omitempty"`
 }
 
+// CIQuery asks for the commit whose CI somebody waits for: the one checked out where the
+// work was done. The Hub names directories it has on record and nothing a model said.
+type CIQuery struct {
+	Dirs []string `json:"dirs"` // the likeliest first
+}
+
+type CIPlace struct {
+	Repository string `json:"repository"`
+	Commit     string `json:"commit,omitempty"` // empty if the owner installed a check named CheckCI there, which goes first
+	Subject    string `json:"subject,omitempty"`
+}
+
+// CheckCI is the check that stands for the CI of a project.
+const CheckCI = "ci"
+
 // The Hub can select a check by name, never supply a command to execute.
 type ProjectProbe struct {
 	Repository string           `json:"repository"`
@@ -32,6 +48,8 @@ type ProjectProbe struct {
 type ProbeResult struct {
 	Subject string   `json:"subject,omitempty"`
 	Ready   bool     `json:"ready"`
+	Failed  bool     `json:"failed,omitempty"` // and it stays so unless somebody does something
+	Idle    bool     `json:"idle,omitempty"`   // what would make it so has not begun
 	Detail  string   `json:"detail,omitempty"`
 	Recent  []string `json:"recent,omitempty"`
 	ProjectReport
@@ -44,4 +62,5 @@ const (
 	ProbeChanges = "changes"
 	ProbeStatus  = "status"
 	ProbeRecent  = "recent"
+	ProbeCI      = "ci" // what the host of the repository says about the CI of a commit
 )

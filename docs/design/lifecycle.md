@@ -312,7 +312,7 @@ sequenceDiagram
 | `PairingToken` | 安全机制 | 短效一次性节点配对令牌，换取正式凭据后即刻销毁 |
 | `NodeCredential` | 安全机制 | 每个 `Node` 独立的长期连接凭证，支持在 Hub 一键吊销，互不影响其他节点 |
 | `NodePolicy`（节点侧硬上限） | 安全机制（已写入 `Node` 边界） | 存在目标 `Node` 本地的防线：允许访问的目录白名单、最大允许权限档位、并发 `Session` 上限 |
-| `NodeLabels` | 调度属性 | 节点客观标签（OS、架构、GPU、网络域、是否带浏览器；`[v0.3]` 扩展 `isolation: L0\|L1`） |
+| `NodeLabels` | 调度属性 | 节点客观标签（OS、架构、GPU、网络域、是否带浏览器；除网络域外由设备自动查，Owner 改过或删掉的不再覆盖；`[v0.3]` 扩展 `isolation: L0\|L1`） |
 
 ---
 

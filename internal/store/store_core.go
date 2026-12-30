@@ -302,6 +302,7 @@ func (s *Store) SetNodeProgram(ctx context.Context, nodeID domain.NodeID, versio
 }
 
 const nodeSinceKey = "node-since:"
+const nodeDetectedKey = "node-detected:"
 
 // NodeSince is when the program of a device was started and when the computer
 // was, as the device said when it came last. Either may be unknown.
@@ -328,6 +329,27 @@ func (s *Store) GetNodeSince(ctx context.Context, nodeID domain.NodeID) (since N
 		err = json.Unmarshal([]byte(raw), &since)
 	}
 	return since, err
+}
+
+// GetNodeDetected has the labels that a device found out by itself, as they were last
+// put on it. One without a value is the owner's: he wrote another or took it away.
+func (s *Store) GetNodeDetected(ctx context.Context, nodeID domain.NodeID) (labels map[string]string, err error) {
+	raw, err := s.GetSystemState(ctx, nodeDetectedKey+string(nodeID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &labels)
+	}
+	return labels, err
+}
+
+func (s *Store) SetNodeDetected(ctx context.Context, nodeID domain.NodeID, labels map[string]string) error {
+	raw, err := json.Marshal(labels)
+	if err != nil {
+		return err
+	}
+	return s.SetSystemState(ctx, nodeDetectedKey+string(nodeID), string(raw))
 }
 
 func (s *Store) SetNodeStatus(ctx context.Context, nodeID domain.NodeID, status domain.NodeStatus) error {
@@ -401,7 +423,7 @@ func (s *Store) DeleteNode(ctx context.Context, nodeID domain.NodeID) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key IN (?,?)`, nodeProgramKey+string(nodeID), nodeSinceKey+string(nodeID)); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key IN (?,?,?)`, nodeProgramKey+string(nodeID), nodeSinceKey+string(nodeID), nodeDetectedKey+string(nodeID)); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id=?`, string(nodeID))
