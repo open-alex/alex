@@ -22,6 +22,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
     test.use({ entry, viewport: { width, height: 844 }, hasTouch: width === 390 });
 
     test("从中间一条回答分出新对话：记得前面的，不知道后面的，原对话不变", async ({ page, request }) => {
+      test.slow(); // 两条对话各说几句，来回刷新
       await page.goto("/c");
       await say(page, "暗号是红狐");
       const from = page.url();
