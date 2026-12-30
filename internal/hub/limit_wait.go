@@ -418,7 +418,8 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 		_, _, account, e3 = h.store.WaitAsked(ctx, it.WaitID)
 	}
 	near, _, _, e4 := h.store.MessageWindow(ctx, it.ThreadID, 1, string(w.Said))
-	if err = cmp.Or(err, e, e2, e3, e4); err != nil {
+	hops, e5 := h.store.TurnHops(ctx, it.SessionID, theOwner)
+	if err = cmp.Or(err, e, e2, e3, e4, e5); err != nil {
 		return SendRequest{}, err
 	}
 	if len(near) == 0 || near[0].ID != w.Said {
@@ -445,7 +446,7 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	req := SendRequest{afterQuota: w.Parts, Channel: "web", ThreadID: it.ThreadID, Nodes: []domain.NodeID{sess.NodeID}, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness,
 		Model: cmp.Or(sess.Model, "default"), Effort: cmp.Or(sess.Effort, "default"), CWD: sess.CWD,
 		PermissionMode: stepTier(ctx, h, store.MissionMailboxItem{ThreadID: it.ThreadID, Permission: sess.PermissionMode}), placed: true,
-		by: speaker{Name: name, Proved: it.Proved}, message: w.Next, Prompt: notice, controlNotice: notice,
+		by: speaker{Name: name, Proved: it.Proved, Hops: hops}, message: w.Next, Prompt: notice, controlNotice: notice,
 		modelPrompt: "[Alex] 额度恢复了。上一轮做到中途时额度用完，停下了。现在接着把它做完：先看清已经做到哪一步，做过的不要重做，改过的文件先核对现状。本人后来说过别的，以后来说的为准。" + words}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots

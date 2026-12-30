@@ -206,7 +206,7 @@
 3. **受控协同通信：`session_send(target_session_id, message)` `[v0.1]`**：
    - 仅同一信任域内可用、且 `hop_count <= 2` 向目标 `Mailbox` 入队（送达时带 `<from_session id="..."/>` 标记）；
    - **`[v0.3]` 外部群会话直接禁用 `session_send`**，不做跨信任域脱敏审批代发。
-   - 现在的工具是 `alex_session_send(thread_id, message)`，编号从上面两个工具来，权限取两边里更窄的一档。群里的对话不能作为目标。
+   - 现在的工具是 `alex_session_send(thread_id, message)`，编号从上面两个工具来，权限取两边里更窄的一档。群里的对话不能作为目标。本人说的算第 0 跳，模型每转一次加一，跟着话一起存，排队、重启和额度恢复后接着做都不清零。到 2 跳就不能再转，工具返回里写明原因；本人在那条对话里再说一句才重新从 0 算（`carryWords`、`TurnHops`）。
 4. **本人当面交代 Alex 做的事：`alex_owner_request(action, …)` 与只读的 `alex_mission_status(mission_id?, all?)`**：
    - 定目标、等条件、接管、建项目、记称呼和偏好都由模型调用这一个工具，Hub 不按词语猜意图。动作清单和权限限制见 [hosting-loop.md](hosting-loop.md) 第四节。
    - 模型得先看得见这个工具。Claude Code 默认只列工具名，搜到才读说明，所以这个工具带 `_meta["anthropic/alwaysLoad"]`，说明始终在场。Codex 自己的提示要求「让等就睡到点」，到点提醒也会自己睡着等，所以内置人设点明提醒、进度和等待用 alex。登录 ChatGPT 的 Codex 还会带上账号里的应用，其中有一套自己的定时提醒，本人在 Alex 里收不到，所以受管配置把应用和插件关掉，工具说明也点明不用它。Codex 自带的目标和睡眠也在受管配置里关掉，否则它自己记一个目标、自己睡到点，就对本人说办好了，Alex 里什么都没有。没有 `workspace-grant.json` 的设备用本人自己的 Codex 配置，这几个开关 Alex 不改。改这几处文字后，用 `tests/live/words.mjs` 让真实执行器各说一遍再合入。
