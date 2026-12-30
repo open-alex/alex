@@ -2,6 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, signOut } from "./fixture.js";
 import { enter } from "./home.js";
+import { showAll } from "./sidebar.js";
 
 // 本人平时就是从域名进来的。
 test.use({ entry: "domain" });
@@ -171,6 +172,7 @@ test("附件只留在自己那段对话；还没等到结果就刷新，没送�
   const [one, other] = [await talk("对一下报价"), await talk("订会议室")];
   const link = (path) => page.locator(`a[href="${path}"]`).first();
   await page.goto(one);
+  await showAll(page);
   await page.locator("main input[type=file]").setInputFiles(sheet);
   await expect(button(page, "移除 报价.xlsx")).toBeVisible();
   await expect(waiting(page).getByRole("status")).toHaveCount(0);

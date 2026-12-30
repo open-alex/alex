@@ -46,6 +46,7 @@ test("写到一半插一句，前半截留在那句话上面，新的回答另�
   await begin(page, "整理值班手册 [FAKE:HALF]");
   await expect(page.getByText(half, { exact: true })).toBeVisible();
   await say(page, "加上附录。");
+  await button(page.locator("[data-waiting]"), "插话").click();
   await twice(page, async () => {
     const feed = page.locator("[data-user-message], [data-turn-answer]");
     await expect(feed).toHaveText([/整理值班手册/, half, "加上附录。", "手册分四章。加上附录。"]);

@@ -1,5 +1,6 @@
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, wear } from "./fixture.js";
+import { showAll } from "./sidebar.js";
 
 test.use({
   entry: "domain", colorScheme: "light",
@@ -137,6 +138,7 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
   });
   expect(painted).toEqual({ text: true, background: true });
   await expect(page.locator("[data-work-panel] [data-doing-card]")).toContainText("没有在做的");
+  await showAll(page);
   const current = page.locator('[role="treeitem"][data-thread][aria-current="true"]');
   await expect(current).toBeVisible();
   await expect(current).not.toHaveClass(/is-running/);

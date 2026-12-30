@@ -426,6 +426,26 @@ func TestTimelineGoesAllTheWayBack(t *testing.T) {
 	}
 }
 
+// Backfilling history must not push a recent message out of the activity
+// window. Otherwise the home page loads old pages looking for a false absence.
+func TestTimelineRecentSpeechSurvivesBackfill(t *testing.T) {
+	h, mac := ownerDesk(t)
+	latest := newOnWeb(viaDomain)(t, h, "", "整理手册")
+	mac.rest(1)
+	old := h.now().Add(-48 * time.Hour).UTC().Format(time.RFC3339Nano)
+	_, err := h.store.Writer().ExecContext(t.Context(), `WITH RECURSIVE history(n) AS (
+ VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n<400)
+ INSERT INTO messages(id,chat_id,thread_id,sender_type,sender_id,direction,content,created_at)
+ SELECT 'msg_old_'||n,chat_id,id,'user','web','inbound','以前的问题',? FROM threads,history WHERE id=?`, old, latest.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := timelineOf(t, h, "")
+	if v.Away != nil || v.GoesOn == nil || v.GoesOn.ID != latest.ThreadID {
+		t.Fatalf("after backfill: away=%+v goes_on=%+v", v.Away, v.GoesOn)
+	}
+}
+
 // Back after two hours he reads what happened meanwhile, on every page and after
 // a restart, until he has been away again. After ten minutes there is no such line.
 func TestTimelineTellsWhatHappenedMeanwhile(t *testing.T) {

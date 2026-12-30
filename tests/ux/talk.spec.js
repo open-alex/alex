@@ -342,6 +342,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await page.goto("/c/" + thread_id);
       const last = page.getByText("问第 90 件事", { exact: true });
       await expect(last).toBeInViewport();
+      await expect(said(page, "整理值班手册")).toBeAttached();
       const older = page.locator("[data-older]");
       for (let page_ = 0; await older.count(); page_++) {
         expect(page_, "翻得到头").toBeLessThan(6);
@@ -357,7 +358,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
         await expect(page.getByText("找到的这条"), "是翻到的，不是找到的").toHaveCount(0);
         if (!page_) await capture(page, "older");
       }
-      await expect(said(page, "整理值班手册")).toBeAttached();
+      await expect(pane(page).locator("[data-user-message]").first()).toHaveText("问第 1 件事");
       await expect(last).toHaveCount(0);
       await button(page.locator(".hm-banner"), "返回最新对话").click();
       await expect(last).toBeInViewport();

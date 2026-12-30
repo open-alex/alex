@@ -57,7 +57,12 @@ export function carry(e: Press, row: HTMLElement, name: string, { onStart, onSte
     window.addEventListener("click", eat, { capture: true, once: true });
     window.setTimeout(() => window.removeEventListener("click", eat, true));
   };
-  const up = () => end(true), no = () => end(false);
+  const up = (e: PointerEvent) => {
+    // 最后一次移动和松手可能在同一帧，按松手的位置落下。
+    if (ghost) onStep(e.clientX, e.clientY);
+    end(true);
+  };
+  const no = () => end(false);
   const esc = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !ghost) return;
     e.preventDefault();

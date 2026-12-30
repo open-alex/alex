@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, pair } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel } from "./fixture.js";
 import { mode, openBar } from "./home.js";
 
 // Looks around, and then its account is at the limit, if need be after a while.
@@ -219,15 +219,26 @@ function answersFirst(entry, width) {
     await page.goto("/c/" + (await sent.json()).thread_id);
     const answer = page.getByText("附录让助手去查了。");
     const stop = page.getByRole("button", { name: "停止执行", exact: true });
+    const checkHelper = async () => {
+      const helper = page.locator("[data-live-activity] [data-agent-group]");
+      const header = helper.locator(":scope > button");
+      await expect(header).toContainText("查附录");
+      if (await header.getAttribute("aria-expanded") === "false") await header.click();
+      const command = helper.locator("[data-trace-cmd]");
+      await settledPanel(helper);
+      await expect(command).toHaveText(/^正在运行 cat appendix\.md/);
+      await expect(command).toBeInViewport();
+      expect((await command.boundingBox()).y).toBeGreaterThan((await answer.boundingBox()).y);
+    };
     await expect(answer).toBeVisible();
-    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText(/^正在运行 cat appendix\.md/); // below the answer
+    await checkHelper();
     await expect(stop).toBeVisible();
     await expect(answer).toHaveCount(1);
     await capture(page, "helper-at-work");
     await page.reload(); // it is kept, not just on this page
     await expect(answer).toHaveCount(1);
     await expect(stop).toBeVisible();
-    await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText(/^正在运行 cat appendix\.md/);
+    await checkHelper();
 
     writeFileSync(join(hubHome, "limit"), "");
     const told = page.locator("[data-system-notice]", { hasText: "助手没做完：额度用完了。" });

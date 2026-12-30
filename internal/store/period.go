@@ -112,8 +112,10 @@ type Spoke struct {
 // schedule or the command line, and it was said when he sent it, not when it went
 // out. The last few hundred of all sentences reach back far enough.
 func (s *Store) SaidLately(ctx context.Context, owner string, since time.Time) ([]Spoke, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,rtrim(created_at,'Z') FROM (
-  SELECT id,thread_id,created_at,rowid AS n FROM messages WHERE sender_type='user' AND sender_id IN ('web','feishu') ORDER BY rowid DESC LIMIT 400) m
+	// Apply the limit in timeline order: older history can be written last.
+	rows, err := s.reader.QueryContext(ctx, `SELECT thread_id,at FROM (
+  SELECT id,thread_id,`+shownAt+` AS at,rowid AS n FROM messages WHERE sender_type='user' AND sender_id IN ('web','feishu')
+  ORDER BY `+shownKey+` DESC,rowid DESC LIMIT 400) m
  WHERE coalesce((SELECT value FROM system_state WHERE key='said-by:'||m.id),?1)=?1 ORDER BY n DESC`, owner)
 	if err != nil {
 		return nil, err
@@ -124,28 +126,17 @@ func (s *Store) SaidLately(ctx context.Context, owner string, since time.Time) (
 	if err != nil {
 		return nil, err
 	}
-	sent, err := s.followups(ctx, `mission_id='' AND status='sent' ORDER BY rowid DESC LIMIT 400`)
-	if err != nil {
-		return nil, err
-	}
-	waited := make(map[domain.MessageID]time.Time, len(sent))
-	for _, f := range sent {
-		waited[f.Message] = f.At
-	}
 	var all []Spoke
 	for _, f := range held {
 		all = append(all, Spoke{f.ThreadID, f.At})
 	}
 	for rows.Next() {
 		var one Spoke
-		var id domain.MessageID
 		var at string
-		if err = rows.Scan(&id, &one.ThreadID, &at); err != nil {
+		if err = rows.Scan(&one.ThreadID, &at); err != nil {
 			return nil, err
 		}
-		if one.At = waited[id]; one.At.IsZero() {
-			one.At = parseTime(at + "Z")
-		}
+		one.At = parseTime(at)
 		all = append(all, one)
 	}
 	slices.SortStableFunc(all, func(a, b Spoke) int { return b.At.Compare(a.At) })

@@ -173,8 +173,11 @@ test("项目拖着排先后，松手才存，Esc 和拖到外面不算；选单�
   expect(kept.saved).toEqual([]);
 
   await lift(last);
+  // 在下一帧到来之前移到第一项上方并松手，不能落在上一帧的位置。
+  await page.clock.pauseAt(new Date(Date.parse(NOW) + 60_000));
   await above(first);
   await page.mouse.up();
+  await page.clock.resume();
   const dragged = [last, ...names.slice(0, -1), "没归项目"];
   await expect.poll(order).toEqual(dragged);
   expect((await seen(page)).length, "拖完不会把它收起或摊开").toBe(before.length);
