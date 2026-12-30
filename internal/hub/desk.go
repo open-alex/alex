@@ -562,7 +562,8 @@ func tendDesk(ctx context.Context, h *Hub) {
 		return
 	}
 	if _, busy := h.placing.LoadOrStore(deskKey, true); busy {
-		return // it comes round again
+		tendSoon(ctx, h, deskPause) // the one at it may have looked before this news was there
+		return
 	}
 	defer h.placing.Delete(deskKey)
 	deskNews(ctx, h, d.Thread)

@@ -57,6 +57,14 @@ func (r *deskRig) turns(tid domain.ThreadID) []protocol.DispatchCommandParams {
 	return slices.DeleteFunc(r.mac.begun(), func(p protocol.DispatchCommandParams) bool { return p.ThreadID != tid })
 }
 
+// work is the n-th turn of a conversation, once the device has it. What begins a
+// conversation comes back before the device has been told.
+func (r *deskRig) work(tid domain.ThreadID, n int) protocol.DispatchCommandParams {
+	r.Helper()
+	waitForCondition(r.T, 30*time.Second, func() bool { return len(r.turns(tid)) >= n }, fmt.Sprintf("turn %d of %s", n, tid))
+	return r.turns(tid)[n-1]
+}
+
 func (r *deskRig) turn(n int) protocol.DispatchCommandParams {
 	r.Helper()
 	waitForCondition(r.T, 30*time.Second, func() bool { return len(r.turns(r.desk)) >= n }, fmt.Sprintf("turn %d of the desk", n))
@@ -170,7 +178,7 @@ func TestDeskHandsOutThreeThingsAndHearsOfEach(t *testing.T) {
 	r.ends(first, "已经分成三件派出去了")
 	r.quiet(1)
 	for i, tid := range tasks {
-		cmd := r.turns(tid)[0]
+		cmd := r.work(tid, 1)
 		if cmd.Desk || !strings.Contains(cmd.UserPrompt, "这三件分别做掉") {
 			t.Fatalf("a task was told %q, with the tools of the desk %v", cmd.UserPrompt, cmd.Desk)
 		}
@@ -212,8 +220,8 @@ func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	first := r.turn(1)
 	said := eventAbout(t, first, "手册和账单")
 	a, b := r.starts(first, said, 1, "写手册"), r.starts(first, said, 2, "对账单")
-	r.ends(r.turns(a)[0], "手册好了")
-	r.ends(r.turns(b)[0], "账单好了")
+	r.ends(r.work(a, 1), "手册好了")
+	r.ends(r.work(b, 1), "账单好了")
 	r.settles(first, "done", "", said)
 	r.ends(first, "派了")
 	next := r.turn(2)
@@ -255,7 +263,7 @@ func TestCuttingInAtTheDesk(t *testing.T) {
 	if got := r.mac.count(protocol.MethodInterruptTurn); got != 1 {
 		t.Fatalf("%d turns were stopped", got)
 	}
-	r.ends(r.turns(other)[0], "名单在这里")
+	r.ends(r.work(other, 1), "名单在这里")
 	r.told(r.turn(4), "名单在这里")
 }
 
@@ -304,7 +312,7 @@ func TestDeskHearsAfterARestart(t *testing.T) {
 	task := r.starts(first, said, 1, "写手册")
 	r.settles(first, "done", "", said)
 	r.mac.begins(first)
-	r.ends(r.turns(task)[0], "手册在 docs 里")
+	r.ends(r.work(task, 1), "手册在 docs 里")
 	deskNews(t.Context(), r.h, r.desk) // it is written down, and the desk is still busy
 	r.mac.drop()
 	r.h = restarted(t, r.h)
@@ -327,12 +335,12 @@ func TestDeskHandsOutAgainWhatFailed(t *testing.T) {
 	task := r.starts(first, said, 1, "写手册")
 	r.settles(first, "todo", "等手册", said)
 	r.ends(first, "派了")
-	r.mac.fails(r.turns(task)[0], domain.ErrProtocol, "stream closed")
+	r.mac.fails(r.work(task, 1), domain.ErrProtocol, "stream closed")
 	next := r.turn(2)
 	r.told(next, "派出的任务没做成", "没做完")
 	failed := eventAbout(t, next, "没做成")
-	if again := r.starts(next, failed, 1, "写手册"); again == task || !strings.Contains(r.turns(again)[0].UserPrompt, "本人的原话（里面别的事不归你）：「写手册」") {
-		t.Fatalf("handed out again as %s: %s", again, r.turns(again)[0].UserPrompt)
+	if again := r.starts(next, failed, 1, "写手册"); again == task || !strings.Contains(r.work(again, 1).UserPrompt, "本人的原话（里面别的事不归你）：「写手册」") {
+		t.Fatalf("handed out again as %s: %s", again, r.work(again, 1).UserPrompt)
 	}
 	r.settles(next, "done", "", failed)
 	r.ends(next, "手册那条断了，重派了一次")
@@ -397,11 +405,11 @@ func TestWhatGoesPastTheDesk(t *testing.T) {
 	if apart.ThreadID == r.desk {
 		t.Fatal("it went to the desk")
 	}
-	r.ends(r.turns(apart.ThreadID)[0], "周报好了")
+	r.ends(r.work(apart.ThreadID, 1), "周报好了")
 	if to := r.says("接着写", map[string]any{"thread_id": apart.ThreadID}); to.ThreadID != apart.ThreadID {
 		t.Fatal("the open conversation did not get it")
 	}
-	if out, why := r.uses(r.turns(apart.ThreadID)[1], protocol.DeskInboxTool, map[string]any{}); why == "" {
+	if out, why := r.uses(r.work(apart.ThreadID, 2), protocol.DeskInboxTool, map[string]any{}); why == "" {
 		t.Fatalf("another conversation read the inbox: %v", out)
 	}
 	r.quiet(1) // that alone is no reason to wake it
@@ -497,7 +505,7 @@ func TestDeskHearsThatWorkAsksHimAndRestsAfterAStop(t *testing.T) {
 	if r.state(said) != store.DeskOpen {
 		t.Fatal("what it was at is gone")
 	}
-	work := r.turns(task)[0]
+	work := r.work(task, 1)
 	r.mac.begins(work)
 	r.mac.event(work.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "kind": "tool_perm", "payload": `{"kind":"command","command":"git push"}`})
 	tendDesk(t.Context(), r.h)
@@ -545,7 +553,7 @@ func TestDeskKeepsToTheTiers(t *testing.T) {
 			want = picked
 		}
 		said := eventAbout(t, cmd, "就是这一轮的这句")
-		task := r.turns(r.starts(cmd, said, 1, "写手册"+string(picked)))[0]
+		task := r.work(r.starts(cmd, said, 1, "写手册"+string(picked)), 1)
 		if cmd.PermissionMode != want || task.PermissionMode != want {
 			t.Fatalf("picked %q: the desk works with %s and the task with %s", picked, cmd.PermissionMode, task.PermissionMode)
 		}
@@ -558,7 +566,7 @@ func TestDeskKeepsToTheTiers(t *testing.T) {
 		}
 		if picked == domain.PermAuto { // he allows less by now
 			setTier(domain.PermDefault)
-			again := r.turns(r.starts(news, eventAbout(t, news, "做完了"), 1, "再核对一遍"))[0]
+			again := r.work(r.starts(news, eventAbout(t, news, "做完了"), 1, "再核对一遍"), 1)
 			if again.PermissionMode != domain.PermDefault {
 				t.Fatalf("handed out later with %s", again.PermissionMode)
 			}
@@ -621,7 +629,7 @@ func (r *deskRig) threeAtWork() (said string, tasks []protocol.DispatchCommandPa
 	first := r.turn(1)
 	said = eventAbout(r.T, first, "手册、账单、海报")
 	for i, what := range []string{"写手册", "对账单", "画海报"} {
-		task := r.turns(r.starts(first, said, i+1, what))[0]
+		task := r.work(r.starts(first, said, i+1, what), 1)
 		r.mac.begins(task)
 		tasks = append(tasks, task)
 	}
