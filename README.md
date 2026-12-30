@@ -184,6 +184,4 @@ Open <http://127.0.0.1:9740>. New chats start with full access. To tighten that 
 | Know why it is built this way | [Design](docs/design/philosophy-and-concepts.md) (Chinese) |
 | Contribute | [Contributing](CONTRIBUTING.md) |
 
-## License
-
-Alex is licensed under the [Apache License 2.0](LICENSE). Third-party materials keep their own terms, listed in [NOTICE](NOTICE). Four files, `web/src/components/affect/agent-inbox.tsx`, `web/src/components/affect/agent-tree.tsx`, `web/src/components/affect/approval-card.tsx` and `web/src/components/affect/model-picker.tsx`, are part of affectUI Pro and are not covered by the Apache license. You may run and modify Alex with them, but using any of these files in anything else needs your own [affectUI Pro license](https://www.affectui.com/license).
+<p align="center"><sub><a href="LICENSE">Apache-2.0</a> · <a href="NOTICE">Third-party notices</a></sub></p>

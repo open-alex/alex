@@ -184,6 +184,4 @@ export ALEX_HOME="$(mktemp -d)"
 | 为什么这样设计 | [设计理念与核心概念](docs/design/philosophy-and-concepts.md) |
 | 参与开发 | [开发说明](CONTRIBUTING.md) |
 
-## 许可
-
-Alex 采用 [Apache License 2.0](LICENSE)。第三方素材按各自的许可使用，见 [NOTICE](NOTICE)。其中 `web/src/components/affect/agent-inbox.tsx`、`web/src/components/affect/agent-tree.tsx`、`web/src/components/affect/approval-card.tsx` 和 `web/src/components/affect/model-picker.tsx` 属于 affectUI Pro，不在 Apache 许可范围内。你可以随 Alex 运行和修改它们，单独用到别处需要自己购买 [affectUI Pro 许可](https://www.affectui.com/license)。
+<p align="center"><sub><a href="LICENSE">Apache-2.0</a> · <a href="NOTICE">第三方声明</a></sub></p>
