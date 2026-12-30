@@ -148,6 +148,8 @@ func whyStopped(status, message string, now time.Time) stopping {
 		s.Why, s.Next = say.T("模型账号的登录失效了"), say.T("到执行它的设备上重新登录，再%s说「继续」")
 	case domain.ErrModel:
 		s.Why, s.Next = say.T("这个模型现在用不了"), say.T("%s换个模型，再说「继续」")
+	case domain.ErrTooLarge:
+		s.Why, s.Next = say.T("这段会话太大，模型收不下了，多半是截图攒多了"), say.T("%s说「继续」，会换新会话，带上最近的进展接着做")
 	case domain.ErrAPI5xx:
 		s.Why, s.Next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
 	case domain.ErrNotRun:

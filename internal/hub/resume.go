@@ -98,7 +98,8 @@ func noteOpened(h *Hub, id domain.SessionID) {
 // noteOpening gives a session up once it failed to open twice in a row, so that
 // the next sentence starts a new one. Otherwise a lost or damaged conversation
 // file would fail every "continue" for good. A limit, a refused login, a program
-// that is not installed or the owner's stop say nothing about the file.
+// that is not installed or the owner's stop say nothing about the file. One that
+// got too large for the model is given up at once.
 func noteOpening(ctx context.Context, h *Hub, id domain.SessionID, opened bool, class domain.ErrorClass) error {
 	was, err := h.store.GetSystemState(ctx, noResumeKey(id))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -106,6 +107,8 @@ func noteOpening(ctx context.Context, h *Hub, id domain.SessionID, opened bool, 
 	}
 	now := openedNot
 	switch {
+	case class == domain.ErrTooLarge: // it would be sent whole again, and refused again
+		now = say.Later("原会话太大，模型收不下")
 	case opened:
 		now = ""
 	case class != domain.ErrProtocol:

@@ -71,7 +71,7 @@ func (s *Store) AppendCommandFailure(ctx context.Context, m domain.Message, clas
 func knownFailure(c domain.ErrorClass) bool {
 	switch c {
 	case domain.ErrAuthInvalid, domain.ErrAPI5xx, domain.ErrModel, domain.ErrProtocol, domain.ErrNotRun,
-		domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrTimeout, domain.ErrPolicyBlocked:
+		domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrTimeout, domain.ErrPolicyBlocked, domain.ErrTooLarge:
 		return true
 	}
 	return c.Limited()
