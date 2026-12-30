@@ -31,6 +31,7 @@ import { keep } from "@/components/shell/tabs";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
+import { toSend } from "@/lib/mention";
 import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
@@ -366,11 +367,11 @@ export function ChatPage() {
       away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
       post: async (id, { picked = {} }) => {
         const how = await payload(id, picked);
-        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id, from_chat_page: true });
+        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), mentions: toSend(it.text, picked.mentions), external_msg_id, from_chat_page: true });
       },
     });
-    // 引用只管这一句，已经跟着它走了；没送到会一起回来。
-    if (!what) choose({ quote: undefined });
+    // 引用和点名只管这一句，已经跟着它走了；没送到会一起回来。
+    if (!what) choose({ quote: undefined, mentions: undefined });
   };
 
   const handleOpenDiff = useCallback((path?: string) => {

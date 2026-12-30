@@ -347,7 +347,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 	for _, a := range msg.Attachments {
 		req.AssetIDs = append(req.AssetIDs, a.ID)
 	}
-	gone := []domain.MessageID{msg.ID}
+	gone, keys := []domain.MessageID{msg.ID}, []string{msg.ExternalMsgID}
 	for _, s := range after {
 		if s.tier != "" { // said together, they get what the narrowest has
 			req.PermissionMode = lesser(cmp.Or(req.PermissionMode, h.defaultTier(ctx)), s.tier)
@@ -355,6 +355,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		}
 		req.Prompt, req.modelPrompt = req.Prompt+"\n\n"+s.Text, req.modelPrompt+"\n\n"+s.Text
 		req.AssetIDs, gone = append(req.AssetIDs, s.assets...), append(gone, s.ID)
+		keys = append(keys, s.key)
 	}
 	title := say.T("新对话")
 	if to != "" {
@@ -392,6 +393,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		next.Permission = req.PermissionMode
 	}
 	next.Message, req.ExternalMsgID = next.ID, next.ID
+	req.modelPrompt += mentionedWith(ctx, h, next.ID, keys...)
 	if to != "" {
 		next.Choice = decide.Say + "_" + string(to)
 	}
