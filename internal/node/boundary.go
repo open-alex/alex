@@ -102,7 +102,7 @@ func (d *Daemon) grantBoundary(p protocol.DispatchCommandParams, by string, inCo
 		return protocol.Boundary{}, err
 	}
 	b := protocol.Boundary{By: by, Grant: g, Mode: mode, Env: slices.DeleteFunc(ownEnv(), func(name string) bool {
-		return name == "HOME" || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CODEX_") || strings.HasPrefix(name, "CLAUDE_")
+		return name == "HOME" || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CODEX_") || strings.HasPrefix(name, "CLAUDE_") || slices.Contains(buildDirs, name)
 	})}
 	switch p.Harness {
 	case domain.HarnessCC, domain.HarnessFake:

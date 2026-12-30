@@ -48,7 +48,11 @@ func showTrigger(ctx context.Context, h *Hub, tr domain.Trigger) (v taskView, er
 		return v, err
 	}
 	now := h.now()
-	if goesByClock(tr) && !tr.NextRunAt.After(now) && tr.State.Waits != "" {
+	paused, err := triggersPaused(ctx, h)
+	if err != nil {
+		return v, err
+	}
+	if goesByClock(tr) && !tr.NextRunAt.After(now) && tr.State.Waits != "" && !paused {
 		at := tr.NextRunAt.Local().Format("15:04")
 		if day := tr.NextRunAt.Local().Format("01-02 "); day != now.Local().Format("01-02 ") {
 			at = day + at
@@ -317,6 +321,8 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
+
+	triggerPauseRoutes(h, mux)
 
 	// The page has no clock of the Hub's own and shows what it would do.
 	mux.HandleFunc("GET /api/v1/triggers/next", func(w http.ResponseWriter, r *http.Request) {

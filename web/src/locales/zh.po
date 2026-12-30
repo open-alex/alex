@@ -1321,6 +1321,10 @@ msgstr "一个文件一个文件地放，不会替你提交。你原有的文件
 msgid "一个月内"
 msgstr "一个月内"
 
+#: src/pages/AutomationsPage.tsx
+msgid "一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。"
+msgstr "一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。"
+
 #: src/pages/ProfilesPage.tsx
 msgid "一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
 msgstr "一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
@@ -3083,9 +3087,17 @@ msgstr "全部关掉"
 msgid "全部展开"
 msgstr "全部展开"
 
+#: src/pages/AutomationsPage.tsx
+msgid "全部恢复"
+msgstr "全部恢复"
+
 #: src/components/shell/Tree.tsx
 msgid "全部收起"
 msgstr "全部收起"
+
+#: src/pages/AutomationsPage.tsx
+msgid "全部暂停"
+msgstr "全部暂停"
 
 #: src/pages/CapabilityList.tsx
 msgid "全部来源"
@@ -5598,6 +5610,11 @@ msgstr "定时"
 #: src/pages/TelemetryPage.tsx
 msgid "定时任务"
 msgstr "定时任务"
+
+#: src/components/home/HomeNotices.tsx
+#: src/pages/AutomationsPage.tsx
+msgid "定时任务全部暂停着"
+msgstr "定时任务全部暂停着"
 
 #: src/components/BudgetNotice.tsx
 #: src/components/home/HomeNotices.tsx
@@ -10773,6 +10790,16 @@ msgstr "没等到回音，还不知道交到没有。再按一次还是这一句
 #: src/components/OwnerList.tsx
 msgid "没答上"
 msgstr "没答上"
+
+#. placeholder {0}: e.message
+#: src/pages/AutomationsPage.tsx
+msgid "没能全部恢复：{0}"
+msgstr "没能全部恢复：{0}"
+
+#. placeholder {0}: e.message
+#: src/pages/AutomationsPage.tsx
+msgid "没能全部暂停：{0}"
+msgstr "没能全部暂停：{0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没能取消，设备已经开始换程序。"

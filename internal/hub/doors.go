@@ -128,6 +128,7 @@ var doors = map[string]door{
 	"POST /api/v1/triggers":                      {who: theOwnersHand, say: schedulesAreHis},
 	"PATCH /api/v1/triggers/{schedule}":          {who: theOwnersHand, say: schedulesAreHis},
 	"PUT /api/v1/triggers/{schedule}":            {who: theOwnersHand, say: schedulesAreHis},
+	"PUT /api/v1/triggers/paused":                {who: theOwnersHand, say: schedulesAreHis},
 	"DELETE /api/v1/triggers/{schedule}":         {who: theOwnersHand, say: schedulesAreHis},
 	"POST /api/v1/triggers/{schedule}/fire":      {who: theOwnersHand, say: schedulesAreHis},
 	"POST /api/v1/triggers/{schedule}/resume":    {who: theOwnersHand, say: schedulesAreHis},

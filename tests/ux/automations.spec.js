@@ -290,6 +290,42 @@ test.describe("从页面交代一件定时的事", () => {
     await expect(page.getByText("还没有定时任务")).toBeVisible();
   });
 
+  test("全部暂停后一个都不触发，刷新后还停着，恢复后各回原来的开关，过了的点不补", async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await task(request, { name: "巡检", kind: "interval", schedule_expr: "2s", prompt: "巡检服务" });
+    await task(request, { name: "周报", enabled: false });
+    await page.goto("/automations");
+    await button(page, "全部暂停").click();
+    const paused = page.locator("[data-triggers-paused]");
+    await expect(paused).toContainText("定时任务全部暂停着");
+    await expect(button(page, "全部暂停")).toHaveCount(0);
+    await expect(button(row(page, "巡检"), "现在跑一次")).toBeDisabled();
+    await expect(row(page, "巡检")).not.toContainText("下次");
+    await capture(page, "all-paused");
+    const { run_count: ran } = await saved(request, "巡检");
+    await page.waitForTimeout(12_000); // the Hub looks every ten seconds
+    expect((await saved(request, "巡检")).run_count).toBe(ran);
+    const fired = await request.post(`/api/v1/triggers/${(await saved(request, "巡检")).id}/fire`);
+    expect(fired.status()).toBe(400);
+    expect(await fired.text()).toContain("全部暂停着");
+
+    await page.goto("/");
+    await expect(page.locator("[data-trouble]")).toContainText("定时任务全部暂停着");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/automations");
+    await expect(paused).toBeVisible();
+    await fits(page);
+    await capture(page, "all-paused-phone");
+    await button(paused, "全部恢复").click();
+    await expect(paused).toHaveCount(0);
+    await expect(button(page, "全部暂停")).toBeVisible();
+    await fits(page);
+    await expect(button(row(page, "巡检"), "停用")).toBeVisible();
+    await expect(button(row(page, "周报"), "启用")).toBeVisible();
+    expect((await saved(request, "周报")).enabled).toBe(false);
+    await expect.poll(async () => (await saved(request, "巡检")).run_count, { timeout: 35_000 }).toBe(ran + 1); // one, not all that passed
+  });
+
   test("带合并键的任务不和自己并排跑：再点一次等着，停用后等着的那次不再跑", async ({ page, request }) => {
     test.setTimeout(90_000);
     await task(request, { name: "巡检", prompt: "巡检服务 [FAKE:SLOW]", coalesce_key: "nightly" });

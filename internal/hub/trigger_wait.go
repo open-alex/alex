@@ -109,10 +109,13 @@ func whatFor(ctx context.Context, h *Hub, f store.Followup) (status, why, words 
 		return "offline", away, say.T("%s，回来后再开始", away)
 	}
 	paused, budget := h.IsBudgetPaused(ctx)
+	all, _ := triggersPaused(ctx, h)
 	other, busy, _ := inTheWay(ctx, h, domain.Trigger{ID: req.firing.Trigger, CoalesceKey: req.firing.Key}, nil)
 	switch {
 	case !h.AtRest(ctx, f.ThreadID):
 		why = say.T("它接着用的那条对话还没停下来")
+	case all:
+		why = say.T("定时任务全部暂停着")
 	case paused:
 		why = budget
 	case busy != "":
@@ -140,6 +143,9 @@ func itsTurn(ctx context.Context, h *Hub, f store.Followup) (release func(), ok 
 		return nil, false
 	}
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
+		return nil, false
+	}
+	if paused, err := triggersPaused(ctx, h); err != nil || paused {
 		return nil, false
 	}
 	if run.Key == "" {

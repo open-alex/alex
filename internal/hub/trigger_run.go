@@ -84,6 +84,9 @@ func tendTrigger(ctx context.Context, h *Hub, id domain.TriggerID) (began bool) 
 		return false // someone is changing it or runs it right now
 	}
 	defer line.Unlock()
+	if paused, err := triggersPaused(ctx, h); err != nil || paused {
+		return false
+	}
 	now := h.now()
 	tr, err := h.store.GetTrigger(ctx, id)
 	if err == nil && gaveUpTooSoon(tr, now) {
@@ -663,6 +666,11 @@ func (h *Hub) FireTriggerByID(ctx context.Context, id domain.TriggerID) (tr doma
 	if tr.PausedByRestore && byClock(tr.Kind) {
 		return tr, false, say.Errorf("「%s」是从备份恢复的，还停着。先点「恢复」", tr.Name)
 	}
+	if paused, err := triggersPaused(ctx, h); err != nil {
+		return tr, false, err
+	} else if paused {
+		return tr, false, say.Errorf("定时任务全部暂停着。先在自动化页点「全部恢复」")
+	}
 	if tr.Action == domain.Remind {
 		tr, err = remindNow(ctx, h, tr)
 		return tr, false, err
@@ -696,6 +704,9 @@ func runsAgain(ctx context.Context, h *Hub, tr domain.Trigger) bool {
 // drainReadyTriggers is for a button that was pressed during a run.
 func (h *Hub) drainReadyTriggers(ctx context.Context) {
 	if paused, _ := h.IsBudgetPaused(ctx); paused {
+		return
+	}
+	if paused, err := triggersPaused(ctx, h); err != nil || paused {
 		return
 	}
 	places, _ := h.store.TriggersInLine(ctx)
