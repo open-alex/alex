@@ -116,9 +116,9 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
   await runBy(page, { on: "local", by: "Fake" });
   const list = await models(page);
-  await list.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
-  await expect(list.getByRole("radio", { name: /^fake/ })).toHaveCount(1);
-  await list.getByRole("radio", { name: "fake-fast", exact: true }).click();
+  await list.getByRole("combobox", { name: "搜索模型" }).fill("FAST");
+  await expect(list.getByRole("option", { name: /^fake/ })).toHaveCount(1);
+  await list.getByRole("option", { name: "fake-fast", exact: true }).click();
   await chat(page, "查看模型");
   const id = page.url().split("/").pop();
   const res = await (await request.get("/api/v1/threads/" + id)).json();

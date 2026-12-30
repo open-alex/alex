@@ -19,9 +19,18 @@ flowchart TD
 - 在对话正文展开“分工与汇总”，点每个分支的“查看子会话”。点子会话标题可以核对执行器、设备、会话编号和当前有权访问的其他分支。只有能确认本条消息对应当前执行会话时才显示该会话的元数据。回到汇总定位到同一轮实际回复，尚未汇总时可回到原问题。已有的流程图弹窗用于放大查看和停止分工。
 - 入口和数据分别见 [FlowDialog](../../web/src/components/chat/FlowDialog.tsx)、[Agent Tree](../../web/src/components/affect/agent-tree.tsx)、[Hub 分工与汇总](../../internal/hub/parallel.go)。[端到端检查](../../tests/ux/work-flow.spec.js)覆盖等待、汇总中、部分完成、停止、回看和重启。
 
-## 优先试做的八项
+## 已经接入的模型选择
 
-下面是选型建议。Alex 已有部分对应能力，表中列的是值得借鉴的具体交互，尚未安装这些 Pro 组件。
+[Model Picker](https://www.affectui.com/components/model-picker) 用在首页和对话的输入区，见 [model-picker.tsx](../../web/src/components/affect/model-picker.tsx)，由 [Composer](../../web/src/components/chat/Composer.tsx) 提供清单和当前选择。
+
+- 桌面点输入框右下的档位或型号按钮，手机点加号里的“模型和思考强度”。型号和强度在同一张单子里，选型号后收起，选强度不收起。桌面的档位从这张单子里进，手机仍是单独一行。
+- 只列当前执行器在所选设备上可用的型号，沿用模型页的移除清单和自定义 ID 校验。换设备后换成那台的清单，重启后不变。强度只列该型号支持的几档。
+- 没有设备上报过速度、质量、成本和首字时间，原组件的评分条、价格和时间都去掉。联网搜索和扩展思考开关没有对应的设置，也去掉。型号说明来自执行器目录，没有就不显示。
+- 弹层、手机抽屉和焦点归还沿用 Alex 的选单。[用例](../../tests/ux/model-picker.spec.js)覆盖键盘、换设备、重启、减少动态效果和英文。
+
+## 其余候选
+
+下面是选型建议。Alex 已有部分对应能力，表中列的是值得借鉴的具体交互。除模型选择已接入，其余 Pro 组件尚未安装。
 
 | 用户要解决的问题 | 参考 | 放在哪里 | 怎么验 |
 | --- | --- | --- | --- |
@@ -31,7 +40,7 @@ flowchart TD
 | 回答断了一次还能读吗 | [Response Stream](https://www.affectui.com/components/response-stream) | 会话正文保留原位置，底部承接重试、继续和结束状态 | 旧事件不能清掉新一轮；上一段不能重复出现 |
 | 哪个分支失败、凭什么这么说 | [Run Inspector](https://www.affectui.com/blocks/run-inspector) | 点分支就地看失败步骤和一条依据，保留跳转原回复 | 查看详情后回到同一条汇总，不另设横向图或日志页 |
 | 这一次具体要批准什么 | [Approval Card](https://www.affectui.com/components/approval-card) | 总台和会话复用同一请求，只在确实需要本人决定时出现 | 已完整接收后可折叠批准；内容未收全或过期时不可批准 |
-| 现在能用哪个模型 | [Model Picker](https://www.affectui.com/components/model-picker) | 输入区按可用执行器选型号，再展示它支持的思考强度 | 移除、切换设备和重启后仍按同一清单校验，未知成本留空 |
+| 现在能用哪个模型 | [Model Picker](https://www.affectui.com/components/model-picker) | 已接入。输入区按可用执行器选型号，再展示它支持的思考强度 | 移除、切换设备和重启后仍按同一清单校验，未知成本留空 |
 | 新画像和原来有什么不同 | [Inline Diff](https://www.affectui.com/components/inline-diff) | 整篇画像保留可编辑正文，主动点“对比”才看句内增删 | “不保存”可回看且不进入后续模型输入 |
 
 ## 何时用别的组件
