@@ -1,11 +1,13 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -59,5 +61,29 @@ func TestNoCredentialIsWrittenDown(t *testing.T) {
 		t.Errorf("a credential is on disk:\n%s", text)
 	} else if !strings.Contains(text, "入口在 /ops，找 lin@example.com") || !strings.Contains(text, "令牌是 [REDACTED]") {
 		t.Errorf("more than the credential is gone:\n%s", text)
+	}
+}
+
+// Nobody has to open the trash for it to be cleared.
+func TestTheTrashIsClearedOnItsOwn(t *testing.T) {
+	r := newNoteRig(t)
+	idx := r.h.gateway.sag2()
+	path, err := idx.Forget(t.Context(), r.add("旧地址", "三号楼").ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-25 * time.Hour)
+	if err = os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	r.h.StartBackground(ctx)
+	waitForCondition(t, 5*time.Second, func() bool {
+		_, err := os.Stat(path)
+		return os.IsNotExist(err)
+	}, "clear the trash")
+	if _, err = idx.Generation(t.Context()); err != nil { // waits for the sweep to end
+		t.Error(err)
 	}
 }
