@@ -9,7 +9,7 @@ import { TopicName } from "@/components/topics/TopicName";
 import "./reading.css";
 
 /** Alex 的一条回复，写完的和正在写的是同一个样子，换过去不动。 */
-export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = "", children, below }: {
+export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = "", children, below, foot }: {
   at?: string;
   /** 气泡上面那一行：哪件事、答的哪句。 */
   over?: ReactNode;
@@ -26,7 +26,17 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
   alone?: boolean;
   children?: ReactNode;
   below?: ReactNode;
+  /** 给了就在最下面排成一行：先是这几样，时间、引用、复制接在后面。 */
+  foot?: ReactNode;
 }) {
+  const acts = !alone && (at || onQuote || copy !== undefined || tools) ? (
+    <div className="companion-msg-side-meta is-companion"><div className="companion-msg-side-row">
+      {at && <span className="companion-msg-hover-time">{at}</span>}
+      {onQuote && <Tool icon="reply" label={t`引用这条回答`} onClick={onQuote} />}
+      {copy !== undefined && <Copy text={copy} />}
+      {tools}
+    </div></div>
+  ) : null;
   return (
     <article className="companion-msg is-companion" data-companion-role="companion" aria-label={at ? t`Alex，${at}` : "Alex"}>
       <div className="companion-msg-companion-col">
@@ -37,17 +47,13 @@ export function Reply({ at, over, activity, copy, onQuote, tools, alone, of = ""
             {!alone && (
               <div className="companion-msg-row is-companion">
                 <div className="companion-msg-bubble" data-intent="answer"><Grows of={of} className="companion-msg-body prose-a">{children}</Grows></div>
-                {(at || onQuote || copy !== undefined || tools) && <div className="companion-msg-side-meta is-companion"><div className="companion-msg-side-row">
-                  {at && <span className="companion-msg-hover-time">{at}</span>}
-                  {onQuote && <Tool icon="reply" label={t`引用这条回答`} onClick={onQuote} />}
-                  {copy !== undefined && <Copy text={copy} />}
-                  {tools}
-                </div></div>}
+                {foot === undefined && acts}
               </div>
             )}
           </div>
         )}
         {below}
+        {foot !== undefined && (foot || acts) && <div className="hm-foot">{foot}{acts}</div>}
       </div>
     </article>
   );

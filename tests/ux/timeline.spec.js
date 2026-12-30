@@ -422,7 +422,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       expect(await top("[data-away]")).toBeGreaterThanOrEqual(await page.locator(".hm-banner").evaluate((el) => Math.round(el.getBoundingClientRect().bottom)));
     });
 
-    for (const [where, tall] of [["", 700], ["，那一行下面没几句、已经在最下面", 1200]])
+    for (const [where, tall] of [["", 640], ["，那一行下面没几句、已经在最下面", 1200]])
     test("停在那一行以后，上面才冒出一条提示、长出一截，那一行还露全" + where, async ({ page, request, hubHome }) => {
       await page.setViewportSize({ width, height: tall });
       await jobs(request);
