@@ -17,6 +17,7 @@ import { ProfileEditor } from "@/pages/ProfileEditor";
 import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { ResultsPage } from "@/pages/ResultsPage";
 import { TelemetryPage } from "@/pages/TelemetryPage";
 
 const queryClient = new QueryClient({
@@ -41,6 +42,8 @@ export function App() {
           <Route path="/repositories" component={RepositoriesPage} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />
+          <Route path="/results" component={ResultsPage} />
+          <Route path="/results/:resultId" component={ResultsPage} />
           <Route path="/missions" component={MissionsPage} />
           <Route path="/missions/:missionId" component={MissionsPage} />
           <Route path="/automations" component={AutomationsPage} />

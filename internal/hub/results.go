@@ -23,6 +23,7 @@ const (
 	resultOwner  = "owner"  // he has to say something first
 	resultDoing  = "doing"  // somebody is at it, or it is not live yet
 	resultFailed = "failed" // it did not go live, and nobody is at it
+	resultIdle   = "idle"   // he set it up, and nothing has come of it
 	resultDone   = "done"
 )
 
@@ -64,6 +65,9 @@ func resultStanding(r store.Result, lane map[domain.ThreadID]ProgressItem, at ma
 		return resultDoing, detail
 	case failed:
 		return resultFailed, ""
+	}
+	if len(r.Products) == 0 {
+		return resultIdle, ""
 	}
 	return resultDone, ""
 }

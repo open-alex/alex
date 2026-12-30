@@ -347,13 +347,13 @@ test("切换事项不会把未提交的目标或原因带入另一事项", async
   await field.fill("仅供第二项");
   await expect(field).toHaveValue("仅供第二项");
   await page.getByPlaceholder("修订原因").fill("第二项原因");
-  await page.getByText("切换事项").click();
+  await page.getByRole("link", { name: "推进记录" }).click();
   await page.getByRole("link", { name: /第一项/ }).click();
   await expect(page.getByRole("heading", { name: "第一项" })).toBeVisible();
   await button(page,"调整目标").click();
   await expect(field).toHaveValue("");
   await expect(page.getByPlaceholder("修订原因")).toHaveValue("");
-  await page.getByText("切换事项").click();
+  await page.getByRole("link", { name: "推进记录" }).click();
   await page.getByRole("link", { name: /第二项/ }).click();
   await expect(field).toHaveValue("仅供第二项");
   await expect(page.getByPlaceholder("修订原因")).toHaveValue("第二项原因");

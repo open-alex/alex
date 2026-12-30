@@ -14,6 +14,7 @@ import {
 } from "@/api/client";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { agreesTo, awaitsReturn, cleanFileBasename, humanizeToolRun, onlyCommits, statusLabelZh } from "./chatUtils";
+import { DiffTable, parseUnifiedDiff } from "./DiffLines";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { WrappableCodeBlock } from "./MarkdownMessage";
 import { formatBytes, MessageAttachments } from "./MediaAttachments";
@@ -23,92 +24,6 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Seg } from "@/components/look/Seg";
 import { nameInEffect } from "@/lib/permission";
-
-interface DiffLine {
-  kind: "hunk" | "add" | "del" | "ctx";
-  oldNo: string;
-  newNo: string;
-  sign: string;
-  text: string;
-}
-
-interface ParsedFileDiff {
-  path: string;
-  lines: DiffLine[];
-}
-
-function parseUnifiedDiff(raw: string): ParsedFileDiff[] {
-  if (!raw.trim()) return [];
-  const files: ParsedFileDiff[] = [];
-  let current: ParsedFileDiff | null = null;
-  let oldLn = 0;
-  let newLn = 0;
-
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith("diff --git ")) {
-      const match = line.match(/ b\/(.+)$/);
-      current = { path: match ? match[1] : line.slice(11), lines: [] };
-      files.push(current);
-      continue;
-    }
-    if (line.startsWith("+++ b/") && current) {
-      current.path = line.slice(6);
-      continue;
-    }
-    if (
-      line.startsWith("--- ") ||
-      line.startsWith("+++ ") ||
-      line.startsWith("index ") ||
-      line.startsWith("new file mode") ||
-      line.startsWith("deleted file mode")
-    ) {
-      continue;
-    }
-    if (line.startsWith("@@")) {
-      if (!current) {
-        current = { path: "diff", lines: [] };
-        files.push(current);
-      }
-      const m = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      if (m) {
-        oldLn = Number(m[1]);
-        newLn = Number(m[2]);
-      }
-      current.lines.push({ kind: "hunk", oldNo: "", newNo: "", sign: "", text: line });
-      continue;
-    }
-    if (!current) {
-      current = { path: "diff", lines: [] };
-      files.push(current);
-    }
-    if (line.startsWith("+")) {
-      current.lines.push({
-        kind: "add",
-        oldNo: "",
-        newNo: String(newLn++),
-        sign: "+",
-        text: line.slice(1),
-      });
-    } else if (line.startsWith("-")) {
-      current.lines.push({
-        kind: "del",
-        oldNo: String(oldLn++),
-        newNo: "",
-        sign: "-",
-        text: line.slice(1),
-      });
-    } else if (line.startsWith(" ")) {
-      current.lines.push({
-        kind: "ctx",
-        oldNo: String(oldLn++),
-        newNo: String(newLn++),
-        sign: " ",
-        text: line.slice(1),
-      });
-    }
-  }
-  return files;
-}
 
 export type PaneTab = "diff" | "sources" | "outputs";
 
@@ -443,7 +358,7 @@ export function WorktreeDrawer({
         {none ? <p className="hm-note hm-pad">{none}</p> : (
           <div className="hm-diff-body">
             {list}
-            <div className="hm-diff-text">{activeDiff ? <Text of={activeDiff} /> : <p className="hm-note">{t`这个文件改了什么没有列出来。`}</p>}</div>
+            <div className="hm-diff-text">{activeDiff ? <DiffTable of={activeDiff} /> : <p className="hm-note">{t`这个文件改了什么没有列出来。`}</p>}</div>
           </div>
         )}
       </div>
@@ -470,7 +385,7 @@ export function WorktreeDrawer({
               <>
                 <p className="hm-diff-at"><span className="hm-sub ell" title={against}>{branchLabel} {against}</span>{lines}</p>
                 {list}
-                {activeDiff && <Text of={activeDiff} />}
+                {activeDiff && <DiffTable of={activeDiff} />}
               </>
             )}
           </>
@@ -562,28 +477,6 @@ function FileRow({ file: f, on, onPick }: { file: { path: string; added: number;
       <span className="ell">{cleanFileBasename(f.path)}</span>
       <span className="diffn"><span className="p">+{f.added}</span><span className="m">-{f.removed}</span></span>
     </button>
-  );
-}
-
-function Text({ of }: { of: ParsedFileDiff }) {
-  return (
-    <section className="hm-diff-file" aria-label={of.path}>
-      <h3 className="ell" title={of.path}>{of.path}</h3>
-      <div className="alex-diff-scroll">
-        <table className="alex-diff-table">
-          <tbody>
-            {of.lines.map((ln, i) => ln.kind === "hunk" ? <tr key={i} className="alex-diff-line is-hunk"><td colSpan={4}>{ln.text}</td></tr> : (
-              <tr key={i} className={"alex-diff-line " + (ln.kind === "add" ? "is-add" : ln.kind === "del" ? "is-del" : "")}>
-                <td className="alex-diff-ln">{ln.oldNo}</td>
-                <td className="alex-diff-ln">{ln.newNo}</td>
-                <td className="alex-diff-sign">{ln.sign}</td>
-                <td className="alex-diff-code">{ln.text}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }
 

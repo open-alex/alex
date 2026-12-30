@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { Link } from "wouter";
 import { api, type Product } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
 import "./products.css";
@@ -41,6 +42,7 @@ function Row({ product: p }: { product: Product }) {
         {p.unchecked && !past(p) && <p>{t`没验证：${p.unchecked}`}</p>}
         <div className="made-more">
           {count > 0 && <span>{t`${count} 个文件`} <span className="diffn"><span className="p">+{added}</span><span className="m">-{removed}</span></span></span>}
+          {p.result_id && <Link href={"/results/" + p.result_id}>{t`看这件事项`}</Link>}
           {p.commit && <code title={p.commit}>{p.commit.slice(0, 9)}</code>}
           {p.url && <a href={p.url} target="_blank" rel="noreferrer">{t`打开`}<Icon name="arrowR" /></a>}
           {p.asset_id && !picture(p) && <a href={api.assetDownloadUrl(p.asset_id)}>{t`下载`}</a>}

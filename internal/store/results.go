@@ -14,15 +14,16 @@ import (
 // conversation can bring about several, and one can take several conversations. A mission
 // is something else: how Alex goes on with a conversation by itself.
 type Result struct {
-	ID      string          `json:"id"`
-	Title   string          `json:"title"`
-	Summary string          `json:"summary,omitempty"` // what is achieved, in a sentence
-	Said    string          `json:"said,omitempty"`    // his own words that it began with, not a bare "go on"
-	Thread  domain.ThreadID `json:"thread_id"`         // the conversation that it began in
-	Closed  string          `json:"closed,omitempty"`  // by his word: ResultDone or ResultDropped
-	Project string          `json:"project_id,omitempty"`
-	At      time.Time       `json:"at"`
-	Changed time.Time       `json:"changed_at"`
+	ID      string           `json:"id"`
+	Title   string           `json:"title"`
+	Summary string           `json:"summary,omitempty"`    // what is achieved, in a sentence
+	Said    string           `json:"said,omitempty"`       // his own words that it began with, not a bare "go on"
+	Thread  domain.ThreadID  `json:"thread_id"`            // the conversation that it began in
+	Mission domain.MissionID `json:"mission_id,omitempty"` // that he set up for it, if he did
+	Closed  string           `json:"closed,omitempty"`     // by his word: ResultDone or ResultDropped
+	Project string           `json:"project_id,omitempty"`
+	At      time.Time        `json:"at"`
+	Changed time.Time        `json:"changed_at"`
 
 	Threads  []ResultThread `json:"threads"`
 	Products []Product      `json:"products"`
@@ -53,7 +54,7 @@ func (s *Store) migrateResults(ctx context.Context) error {
 	_, err := s.writer.ExecContext(ctx, `
  CREATE TABLE IF NOT EXISTS results(
    id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL, message_id TEXT NOT NULL DEFAULT '',
-   closed TEXT NOT NULL DEFAULT '', guessed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, changed_at TEXT NOT NULL
+   mission_id TEXT NOT NULL DEFAULT '', closed TEXT NOT NULL DEFAULT '', guessed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, changed_at TEXT NOT NULL
  );
  CREATE INDEX IF NOT EXISTS idx_results_thread ON results(thread_id);
  CREATE INDEX IF NOT EXISTS idx_products_result ON products(result_id);
@@ -95,6 +96,18 @@ func (s *Store) ResultFor(ctx context.Context, named NamedResult, tid domain.Thr
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
+	if id == "" && named.ID == "" { // what he set up himself, and nothing came of yet, is what this is for. It keeps his name
+		err = tx.QueryRowContext(ctx, `SELECT r.id FROM results r JOIN threads t ON t.mission_id=r.mission_id WHERE t.id=? AND r.mission_id<>'' AND r.closed='' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id)`, tid).Scan(&id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if id != "" {
+			named.Title = ""
+			if _, err = tx.ExecContext(ctx, `UPDATE results SET thread_id=? WHERE id=? AND thread_id=''`, tid, id); err != nil {
+				return "", err
+			}
+		}
+	}
 	if id == "" {
 		id = domain.NewID("res")
 		title, guessed := named.Title, named.Title == ""
@@ -112,6 +125,13 @@ func (s *Store) ResultFor(ctx context.Context, named NamedResult, tid domain.Thr
 	return id, tx.Commit()
 }
 
+// SetUpResult is for a goal that he has written down himself, before anybody is at it.
+func (s *Store) SetUpResult(ctx context.Context, m domain.Mission, tid domain.ThreadID, now time.Time) error {
+	at := dueTime(now)
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO results(id,title,thread_id,mission_id,created_at,changed_at) VALUES(?,?,?,?,?,?)`, domain.NewID("res"), m.Title, tid, m.ID, at, at)
+	return err
+}
+
 // ChangeResult is his word on a result: another name, or that he is done with it.
 func (s *Store) ChangeResult(ctx context.Context, id string, title, closed *string, now time.Time) error {
 	res, err := s.writer.ExecContext(ctx, `UPDATE results SET title=coalesce(?2,title),guessed=guessed*(?2 IS NULL),closed=coalesce(?3,closed),changed_at=CASE WHEN ?3 IS NULL THEN changed_at ELSE ?4 END WHERE id=?1`, id, title, closed, dueTime(now))
@@ -126,10 +146,10 @@ func (s *Store) ChangeResult(ctx context.Context, id string, title, closed *stri
 
 // Results lists them, the latest first, or only one. What others brought about is not his.
 func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.closed,coalesce(t.project_id,''),r.created_at,r.changed_at,
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,coalesce(t.project_id,''),r.created_at,r.changed_at,
   coalesce((SELECT content FROM messages m WHERE m.thread_id=r.thread_id AND m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0 AND m.content<>'' AND coalesce(m.external_msg_id,'') NOT LIKE 'pick\_%' ESCAPE '\'
     AND m.rowid<=coalesce((SELECT rowid FROM messages WHERE id=r.message_id),(SELECT min(rowid) FROM messages WHERE thread_id=r.thread_id AND sender_type='user')) ORDER BY length(m.content)<8,m.rowid DESC LIMIT 1),'')
- FROM results r JOIN threads t ON t.id=r.thread_id WHERE (?1='' OR r.id=?1) AND `+hisOwn+` ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500`, id)
+ FROM results r LEFT JOIN threads t ON t.id=r.thread_id WHERE (?1='' OR r.id=?1) AND (r.thread_id='' OR `+hisOwn+`) ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +159,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 	for rows.Next() {
 		var r Result
 		var begun, changed string
-		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Closed, &r.Project, &begun, &changed, &r.Said); err != nil {
+		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Project, &begun, &changed, &r.Said); err != nil {
 			return nil, err
 		}
 		r.At, r.Changed, r.Said, r.Threads, r.Products = parseTime(begun), parseTime(changed), publicMessageText(r.Said), []ResultThread{}, []Product{}
@@ -159,6 +179,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 		}
 	}
 	names, err := s.reader.QueryContext(ctx, `SELECT r.id,t.id,t.title FROM results r JOIN threads t ON t.id=r.thread_id WHERE ?1='' OR r.id=?1
+ UNION SELECT r.id,t.id,t.title FROM results r JOIN threads t ON t.mission_id=r.mission_id WHERE r.mission_id<>'' AND (?1='' OR r.id=?1)
  UNION SELECT p.result_id,t.id,t.title FROM products p JOIN threads t ON t.id=p.thread_id WHERE p.result_id<>'' AND (?1='' OR p.result_id=?1) ORDER BY 2`, id)
 	if err != nil {
 		return nil, err

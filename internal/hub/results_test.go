@@ -145,3 +145,29 @@ func TestAGuessedResultGivesWay(t *testing.T) {
 		t.Fatalf("%+v %v", list, err)
 	}
 }
+
+// What he writes down himself is there before anybody is at it, and keeps its name when
+// something comes of it.
+func TestWhatHeSetsUpIsAResult(t *testing.T) {
+	h, mac := newerDesk(t)
+	mac.answer = func(protocol.WireMessage) any { return nil }
+	look := func() resultView {
+		t.Helper()
+		list, err := resultViews(t.Context(), h, "")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%+v %v", list, err)
+		}
+		return list[0]
+	}
+	mid := newGoal(t, h, "整理交接说明", viaLocal)
+	if r := look(); r.Title != "整理交接说明" || r.State != resultIdle || r.Mission != mid || len(r.Threads) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	res := chat(t, h, "先列一版", map[string]string{"harness": "cc", "cwd": "/work/site", "mission_id": string(mid)})
+	if _, refused := calls(t, h, mac.dispatched(1), protocol.ProductTool, map[string]any{"result": map[string]any{"title": "别的名字", "summary": "列好了"}, "products": []map[string]any{{"kind": "finding", "title": "提纲", "note": "分四节"}}}); refused != "" {
+		t.Fatal(refused)
+	}
+	if r := look(); r.Title != "整理交接说明" || r.Summary != "列好了" || len(r.Products) != 1 || len(r.Threads) != 1 || r.Threads[0].ID != res.ThreadID || r.State != resultDoing {
+		t.Fatalf("%+v", r)
+	}
+}

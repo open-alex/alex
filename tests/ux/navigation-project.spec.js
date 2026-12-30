@@ -28,7 +28,7 @@ for (const width of [1440, 390, 320]) {
           await capture(page, "projects-empty");
         } else if (name === "事项") {
           await page.getByRole("navigation", { name: "事项视图" }).getByRole("link", { name: /全部事项/ }).click();
-          await expect(page).toHaveURL("/missions");
+          await expect(page).toHaveURL("/results");
           await expect(button(page, "新建事项")).toBeVisible();
           await fits(page.locator("main"));
         } else if (name === "设备") {
