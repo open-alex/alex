@@ -2034,6 +2034,11 @@ msgstr "仍是私密，只有你查得到"
 msgid "仍有内容待核对"
 msgstr "仍有内容待核对"
 
+#. placeholder {0}: named(s.source)
+#: src/pages/OutsidePage.tsx
+msgid "从 {device} 上的 {0} 导入，只能看，不能在这里接着聊。不含中间的步骤和图片。"
+msgstr "从 {device} 上的 {0} 导入，只能看，不能在这里接着聊。不含中间的步骤和图片。"
+
 #. placeholder {0}: thread.title
 #: src/components/topics/TopicMenu.tsx
 msgid "从《{0}》开出来的对话跟着一起过去。"
@@ -2077,6 +2082,10 @@ msgstr "从现在开始计算。期间如果条件满足，会自动继续。"
 #: src/pages/SkillCard.tsx
 msgid "从目录或在线设备选择"
 msgstr "从目录或在线设备选择"
+
+#: src/pages/ProjectSessions.tsx
+msgid "从设备上导入的，点开看内容、改归类，不能在这里接着聊。"
+msgstr "从设备上导入的，点开看内容、改归类，不能在这里接着聊。"
 
 #: src/components/home/SaidRow.tsx
 msgid "从这里拿出来，在新对话里马上开始；这边照常做"
@@ -2427,8 +2436,8 @@ msgid "你的飞书账号（OpenID）"
 msgstr "你的飞书账号（OpenID）"
 
 #: src/components/nodes/DeviceSessions.tsx
-msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
-msgstr "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
+msgid "你直接在这台设备的编程工具里聊的。扫描后逐条导入双方说过的话，点开就能看，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
+msgstr "你直接在这台设备的编程工具里聊的。扫描后逐条导入双方说过的话，点开就能看，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
@@ -3398,6 +3407,7 @@ msgid "再发还照原来选的；要换执行器或权限，先点「放回输�
 msgstr "再发还照原来选的；要换执行器或权限，先点「放回输入框」"
 
 #: src/components/chat/Talk.tsx
+#: src/pages/OutsidePage.tsx
 msgid "再往前看"
 msgstr "再往前看"
 
@@ -3996,6 +4006,7 @@ msgid "加载中…"
 msgstr "加载中…"
 
 #: src/pages/ChatPage.tsx
+#: src/pages/OutsidePage.tsx
 msgid "加载对话…"
 msgstr "加载对话…"
 
@@ -5150,8 +5161,8 @@ msgid "在「渠道」页连接和管理飞书。"
 msgstr "在「渠道」页连接和管理飞书。"
 
 #: src/components/shell/useOutside.ts
-msgid "在别的工具里聊的，正文留在原设备"
-msgstr "在别的工具里聊的，正文留在原设备"
+msgid "在别的工具里聊的，只能看"
+msgstr "在别的工具里聊的，只能看"
 
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
@@ -5427,6 +5438,7 @@ msgstr "复制路径"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
+#: src/pages/OutsidePage.tsx
 msgid "复制这句话"
 msgstr "复制这句话"
 
@@ -5705,6 +5717,7 @@ msgstr "对比度"
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/pages/ChatPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "对话"
@@ -9953,6 +9966,10 @@ msgstr "正在丢…"
 msgid "正在交出去"
 msgstr "正在交出去"
 
+#: src/pages/OutsidePage.tsx
+msgid "正在从设备上导入…"
+msgstr "正在从设备上导入…"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "正在使用"
@@ -10266,9 +10283,10 @@ msgstr "正在运行"
 msgid "正在连接"
 msgstr "正在连接"
 
-#: src/pages/ProjectSessions.tsx
-msgid "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
-msgstr "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
+#. placeholder {0}: page.imported
+#: src/components/nodes/DeviceSessions.tsx
+msgid "正文已导入 {0} / {all}"
+msgstr "正文已导入 {0} / {all}"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -14291,11 +14309,6 @@ msgstr "这条对话的文件放在："
 #: src/components/chat/Asks.tsx
 msgid "这条对话里的提问"
 msgstr "这条对话里的提问"
-
-#. placeholder {0}: named(source)
-#: src/pages/OutsidePage.tsx
-msgid "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
-msgstr "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
 
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx

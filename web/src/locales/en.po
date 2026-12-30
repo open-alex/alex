@@ -2034,6 +2034,11 @@ msgstr "Still private; only you can find it"
 msgid "仍有内容待核对"
 msgstr "Some items still need checking"
 
+#. placeholder {0}: named(s.source)
+#: src/pages/OutsidePage.tsx
+msgid "从 {device} 上的 {0} 导入，只能看，不能在这里接着聊。不含中间的步骤和图片。"
+msgstr "Imported from {0} on {device}. You can read it here but not continue it. Steps in between and pictures are left out."
+
 #. placeholder {0}: thread.title
 #: src/components/topics/TopicMenu.tsx
 msgid "从《{0}》开出来的对话跟着一起过去。"
@@ -2077,6 +2082,10 @@ msgstr "Counted from now. If the condition is met in the meantime, it continues 
 #: src/pages/SkillCard.tsx
 msgid "从目录或在线设备选择"
 msgstr "Choose from a directory or an online device"
+
+#: src/pages/ProjectSessions.tsx
+msgid "从设备上导入的，点开看内容、改归类，不能在这里接着聊。"
+msgstr "Imported from your devices. Open one to read it or file it elsewhere. You cannot continue here."
 
 #: src/components/home/SaidRow.tsx
 msgid "从这里拿出来，在新对话里马上开始；这边照常做"
@@ -2427,8 +2436,8 @@ msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
 
 #: src/components/nodes/DeviceSessions.tsx
-msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
-msgstr "What you said directly in the coding tools of this device. Only the source, ID, title and times are registered here, and the address of the repository where there is one, to sort them into projects. The text stays on the device, and you cannot continue here."
+msgid "你直接在这台设备的编程工具里聊的。扫描后逐条导入双方说过的话，点开就能看，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
+msgstr "What you said directly in the coding tools of this device. After a scan, what both sides said is imported one by one, so you can open and read it here, but not continue it. The address of the repository is registered where there is one, to sort them into projects."
 
 #: src/pages/ChannelsPage.tsx
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
@@ -3398,6 +3407,7 @@ msgid "再发还照原来选的；要换执行器或权限，先点「放回输�
 msgstr "Sending again uses what was chosen then. To change the executor or permission, press “Back to the box” first"
 
 #: src/components/chat/Talk.tsx
+#: src/pages/OutsidePage.tsx
 msgid "再往前看"
 msgstr "Show earlier messages"
 
@@ -3996,6 +4006,7 @@ msgid "加载中…"
 msgstr "Loading…"
 
 #: src/pages/ChatPage.tsx
+#: src/pages/OutsidePage.tsx
 msgid "加载对话…"
 msgstr "Loading chat…"
 
@@ -5150,8 +5161,8 @@ msgid "在「渠道」页连接和管理飞书。"
 msgstr "Connect and manage Feishu on the Channels page."
 
 #: src/components/shell/useOutside.ts
-msgid "在别的工具里聊的，正文留在原设备"
-msgstr "Said in another tool. The text stays on its device"
+msgid "在别的工具里聊的，只能看"
+msgstr "Said in another tool. Read only"
 
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
@@ -5427,6 +5438,7 @@ msgstr "Copy path"
 
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
+#: src/pages/OutsidePage.tsx
 msgid "复制这句话"
 msgstr "Copy these words"
 
@@ -5705,6 +5717,7 @@ msgstr "Contrast"
 #: src/components/shell/Tree.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/pages/ChatPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/OverviewPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "对话"
@@ -9953,6 +9966,10 @@ msgstr "Discarding…"
 msgid "正在交出去"
 msgstr "Handing it over"
 
+#: src/pages/OutsidePage.tsx
+msgid "正在从设备上导入…"
+msgstr "Importing from the device…"
+
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
 msgstr "In use"
@@ -10266,9 +10283,10 @@ msgstr "Running"
 msgid "正在连接"
 msgstr "Connecting"
 
-#: src/pages/ProjectSessions.tsx
-msgid "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
-msgstr "The text stays on the device, and you cannot continue here. Open one to file it elsewhere."
+#. placeholder {0}: page.imported
+#: src/components/nodes/DeviceSessions.tsx
+msgid "正文已导入 {0} / {all}"
+msgstr "Text imported: {0} / {all}"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -14291,11 +14309,6 @@ msgstr "Files of this conversation are kept in:"
 #: src/components/chat/Asks.tsx
 msgid "这条对话里的提问"
 msgstr "Questions in this conversation"
-
-#. placeholder {0}: named(source)
-#: src/pages/OutsidePage.tsx
-msgid "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
-msgstr "You had this one in {0} on {device}. The text stays on that device, so you can neither read nor continue it here."
 
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx

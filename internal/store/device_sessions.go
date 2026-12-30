@@ -23,6 +23,9 @@ type RegisteredSession struct {
 	Project string        `json:"project_id,omitempty"`
 	By      string        `json:"project_by,omitempty"` // the owner, or SuggestedProject
 	Filed   time.Time     `json:"filed_at,omitzero"`    // when the owner put it there
+	// Imported tells that what was said, as of Updated, is here. Note is what is missing, or why.
+	Imported bool   `json:"imported,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // SessionInProject names a registered session and a project, which may be none.
@@ -41,12 +44,13 @@ type DeviceSessionQuery struct {
 }
 
 // DeviceSessionPage is a part of what is registered. Total counts what fits the
-// question, Sources and Suggested everything of the device.
+// question, Sources, Suggested and Imported everything of the device.
 type DeviceSessionPage struct {
 	Sessions  []RegisteredSession      `json:"sessions"`
 	Sources   []protocol.SessionSource `json:"sources"`
 	Total     int                      `json:"total"`
 	Suggested int                      `json:"suggested"`
+	Imported  int                      `json:"imported"`
 	Scanned   time.Time                `json:"scanned,omitzero"`
 }
 
@@ -60,6 +64,11 @@ func (s *Store) migrateDeviceSessions(ctx context.Context) error {
  CREATE TABLE IF NOT EXISTS device_session_scans(
    node_id TEXT NOT NULL, source TEXT NOT NULL, problem TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
    PRIMARY KEY(node_id, source)
+ );
+ CREATE TABLE IF NOT EXISTS device_session_words(
+   node_id TEXT NOT NULL, source TEXT NOT NULL, session_id TEXT NOT NULL, n INTEGER NOT NULL,
+   mine INTEGER NOT NULL, at TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+   PRIMARY KEY(node_id, source, session_id, n)
  );`)
 	if err != nil {
 		return fmt.Errorf("create device sessions: %w", err)
@@ -69,13 +78,19 @@ func (s *Store) migrateDeviceSessions(ctx context.Context) error {
 			return err
 		}
 	}
+	// The updated_at of what was imported, which is none at first.
+	if err = s.ensureColumn(ctx, "device_sessions", "words_of", `ALTER TABLE device_sessions ADD COLUMN words_of TEXT NOT NULL DEFAULT '-';
+ ALTER TABLE device_sessions ADD COLUMN words_note TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	// What he had filed before this was noted counts as filed now.
 	return s.ensureColumn(ctx, "device_sessions", "filed_at", `ALTER TABLE device_sessions ADD COLUMN filed_at TEXT NOT NULL DEFAULT '';
  UPDATE device_sessions SET filed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE project_by='owner' AND project_id<>''`)
 }
 
 // SaveDeviceSessions registers what a scan found. What a tool no longer has goes,
-// unless its records could not be read in full, and what stays keeps its project. A
+// unless its records could not be read in full or what was said in it is here. What
+// stays keeps its project, and what could not be imported gets another try. A
 // conversation of Alex's own is here already and is not registered twice.
 func (s *Store) SaveDeviceSessions(ctx context.Context, node domain.NodeID, found protocol.DeviceSessions, at time.Time) error {
 	return s.inOneGo(ctx, func(tx *sql.Tx) error {
@@ -95,7 +110,8 @@ func (s *Store) SaveDeviceSessions(ctx context.Context, node domain.NodeID, foun
 				if err != nil {
 					return err
 				}
-				if _, err = tx.ExecContext(ctx, `DELETE FROM device_sessions WHERE node_id=? AND source=? AND session_id NOT IN (SELECT value FROM json_each(?))`, node, source.Source, string(left)); err != nil {
+				if _, err = tx.ExecContext(ctx, `DELETE FROM device_sessions WHERE node_id=? AND source=? AND session_id NOT IN (SELECT value FROM json_each(?))
+ AND NOT EXISTS(SELECT 1 FROM device_session_words w WHERE w.node_id=device_sessions.node_id AND w.source=device_sessions.source AND w.session_id=device_sessions.session_id)`, node, source.Source, string(left)); err != nil {
 					return err
 				}
 			}
@@ -103,7 +119,12 @@ func (s *Store) SaveDeviceSessions(ctx context.Context, node domain.NodeID, foun
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM device_sessions WHERE node_id=? AND session_id IN (SELECT cli_session_ref FROM sessions WHERE cli_session_ref<>'')`, node)
+		for _, table := range []string{"device_sessions", "device_session_words"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE node_id=? AND session_id IN (SELECT cli_session_ref FROM sessions WHERE cli_session_ref<>'')`, node); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE device_sessions SET words_of='-' WHERE node_id=? AND words_note<>''`, node)
 		return err
 	})
 }
@@ -150,7 +171,7 @@ func (s *Store) DeviceSessions(ctx context.Context, q DeviceSessionQuery) (page 
 	if err = s.reader.QueryRowContext(ctx, `SELECT count(*)`+fits, args...).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT node_id,source,session_id,title,started_at,updated_at,repo,repo_id,project_id,project_by,filed_at`+fits+` ORDER BY updated_at DESC,session_id LIMIT ?6`, append(args, q.Limit)...)
+	rows, err := s.reader.QueryContext(ctx, `SELECT node_id,source,session_id,title,started_at,updated_at,repo,repo_id,project_id,project_by,filed_at,words_of=updated_at,words_note`+fits+` ORDER BY updated_at DESC,session_id LIMIT ?6`, append(args, q.Limit)...)
 	if err != nil {
 		return page, err
 	}
@@ -158,7 +179,7 @@ func (s *Store) DeviceSessions(ctx context.Context, q DeviceSessionQuery) (page 
 	for rows.Next() {
 		var one RegisteredSession
 		var started, updated, filed string
-		if err = rows.Scan(&one.Node, &one.Source, &one.ID, &one.Title, &started, &updated, &one.Repo, &one.RepoID, &one.Project, &one.By, &filed); err != nil {
+		if err = rows.Scan(&one.Node, &one.Source, &one.ID, &one.Title, &started, &updated, &one.Repo, &one.RepoID, &one.Project, &one.By, &filed, &one.Imported, &one.Note); err != nil {
 			return page, err
 		}
 		one.Started, one.Updated, one.Filed = parseTime(started), parseTime(updated), parseTime(filed)
@@ -168,7 +189,7 @@ func (s *Store) DeviceSessions(ctx context.Context, q DeviceSessionQuery) (page 
 }
 
 func (s *Store) scansOf(ctx context.Context, node domain.NodeID, page *DeviceSessionPage) error {
-	if err := s.reader.QueryRowContext(ctx, `SELECT count(*) FROM device_sessions WHERE node_id=? AND project_by='suggested'`, node).Scan(&page.Suggested); err != nil {
+	if err := s.reader.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE project_by='suggested'),count(*) FILTER (WHERE words_of=updated_at) FROM device_sessions WHERE node_id=?`, node).Scan(&page.Suggested, &page.Imported); err != nil {
 		return err
 	}
 	scans, err := s.reader.QueryContext(ctx, `SELECT source,problem,at,(SELECT count(*) FROM device_sessions d WHERE d.node_id=s.node_id AND d.source=s.source) AS n

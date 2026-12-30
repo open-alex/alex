@@ -707,6 +707,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, d.hisLogins(ctx))
 	case protocol.MethodDeviceSessions:
 		go answer(ctx, d, c, msg, d.deviceSessions(ctx))
+	case protocol.MethodSessionWords:
+		go answer(ctx, d, c, msg, sessionWords(ctx))
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

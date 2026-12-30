@@ -112,7 +112,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			DefaultAction: ActionAllow,
 			Description: "The owner's conversations in the coding tools of his devices that did not go through Alex: Claude Code, Codex, Antigravity, Cursor, OpenCode. " +
 				"Use scan with device when he wants those of a device scanned or registered in Alex (扫描一下那台上的会话，注册到 alex). It can be repeated and registers nothing twice. Without scan it lists what is registered. " +
-				"To sort them into his projects, give suggest with device; he confirms on the page. Only source, id, title, times and the address of the repository are here. The words stay on the device, and they cannot be gone on with from Alex.",
+				"To sort them into his projects, give suggest with device; he confirms on the page. You get source, id, title, times and the address of the repository. What was said is imported after a scan and he reads it on the page of the conversation. They cannot be gone on with from Alex.",
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"device": map[string]any{"type": "string", "description": "Name of the device. Needed to scan."},
 				"scan":   map[string]any{"type": "boolean"},

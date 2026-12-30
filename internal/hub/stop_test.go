@@ -28,7 +28,8 @@ import (
 // stopDevice speaks the device side of the wire, so a test decides what the
 // device answers, when it drops off and which turns it still runs.
 type stopDevice struct {
-	sessions protocol.DeviceSessions // in the coding tools there, without Alex
+	sessions protocol.DeviceSessions                                          // in the coding tools there, without Alex
+	words    func(protocol.SessionWordsParams) (protocol.SessionWords, error) // set before it is asked
 
 	t       *testing.T
 	h       *Hub
@@ -287,6 +288,14 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			d.mu.Lock()
 			reply.Result, _ = json.Marshal(d.sessions)
 			d.mu.Unlock()
+		case msg.Method == protocol.MethodSessionWords && d.words != nil:
+			var p protocol.SessionWordsParams
+			_ = json.Unmarshal(msg.Params, &p)
+			if out, err := d.words(p); err != nil {
+				reply.Error = &protocol.WireError{Code: -32002, Message: err.Error()}
+			} else {
+				reply.Result, _ = json.Marshal(out)
+			}
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:
