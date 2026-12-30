@@ -22,7 +22,7 @@ func newShelf(t *testing.T) *shelf {
 	t.Helper()
 	s := &shelf{T: t, root: t.TempDir()}
 	s.open("cache.db")
-	t.Cleanup(func() { _ = s.Index.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -243,5 +243,120 @@ func TestForgettingTakesTheOldVersions(t *testing.T) {
 				t.Error("not purged", left)
 			}
 		})
+	}
+}
+
+// catchUp says whether conversations have to leave something behind.
+func (s *shelf) catchUp(want bool) bool {
+	s.Helper()
+	was, err := s.ForgottenAt(s.Context())
+	if err != nil {
+		s.Fatal(err)
+	}
+	before, err := s.Generation(s.Context())
+	if err != nil {
+		s.Fatal(err)
+	}
+	changed, err := s.CatchUp(s.Context())
+	if err != nil || changed != want {
+		s.Fatalf("rebuilt: %t, want %t: %v", changed, want, err)
+	}
+	if after, err := s.Generation(s.Context()); err != nil || (after != before) != want {
+		s.Fatalf("conversations start over: %t, want %t: %v", after != before, want, err)
+	}
+	is, err := s.ForgottenAt(s.Context())
+	if err != nil {
+		s.Fatal(err)
+	}
+	return is.After(was)
+}
+
+func (s *shelf) finds(query string) (ids []string) {
+	s.Helper()
+	res, err := s.Search(s.Context(), SearchRequest{AgentID: "a", Query: query, MaxVisibilityRank: domain.VisibilityPrivate})
+	if err != nil {
+		s.Fatal(err)
+	}
+	for _, hit := range res.Hits {
+		ids = append(ids, hit.DocID)
+	}
+	return ids
+}
+
+// The files count. An index that is lost or behind catches up when the Hub starts,
+// and one that agrees with them is left alone.
+func TestTheIndexCatchesUpWithTheFiles(t *testing.T) {
+	s := newShelf(t)
+	s.catchUp(false) // nothing there yet
+	s.write("mem_at", `C:\"新"地址`, "alpha\r\n靠窗")
+	s.write("mem_at", `C:\"新"地址`, "bravo")
+	s.write("mem_from", "值班", "先看 [[mem_at]]")
+	until := time.Now().Add(time.Hour).Format(time.RFC3339)
+	d, err := s.ReadDoc(t.Context(), "mem_from", domain.VisibilityPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err = s.Revise(t.Context(), "a", d.ID, revision(d), "先看 [[mem_at]] foxtrot", &until); err != nil {
+		t.Fatal(err)
+	}
+	s.write("mem_gone", "例会", "周一")
+	s.forget("mem_gone")
+	s.catchUp(false) // what was written here is what is in the files
+
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.open("lost.db")
+	if ids := s.finds("bravo"); len(ids) != 0 {
+		t.Fatal(ids)
+	}
+	if s.catchUp(true) {
+		t.Error("nothing was forgotten")
+	}
+	if ids := s.finds("bravo"); len(ids) != 1 || ids[0] != "mem_at" {
+		t.Errorf("found %v", ids)
+	}
+	if old := s.said("mem_at"); !slices.Equal(old, []string{"alpha\n靠窗"}) {
+		t.Errorf("earlier versions: %q", old)
+	}
+	s.catchUp(false)
+
+	// By hand: one file changed, one added with nothing said about it, one with a date nobody can read, one deleted.
+	at := filepath.Join(s.KnowledgeDir(), "agents/a/memories/mem_at.md")
+	raw, err := os.ReadFile(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range map[string]string{
+		at: strings.Replace(string(raw), "bravo", "charlie", 1),
+		filepath.Join(s.KnowledgeDir(), "agents/a/docs/plain.md"): "# 食堂\n\ndelta",
+		filepath.Join(s.KnowledgeDir(), "agents/a/docs/dated.md"): "---\nvalid_until: 明年\n---\n\necho",
+	} {
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.Remove(filepath.Join(s.KnowledgeDir(), d.Path)); err != nil {
+		t.Fatal(err)
+	}
+	if !s.catchUp(true) {
+		t.Error("conversations go on with what is no longer there")
+	}
+	for word, want := range map[string]string{"charlie": "mem_at", "bravo": "", "delta": "plain", "echo": "", "foxtrot": ""} {
+		if got := strings.Join(s.finds(word), " "); got != want {
+			t.Errorf("%s: found %q, want %q", word, got, want)
+		}
+	}
+	time.Sleep(1100 * time.Millisecond) // a file that does not say when it was written gives the same answer later
+	s.catchUp(false)
+	plain, err := s.ReadDoc(t.Context(), "plain", domain.VisibilityPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Correct(t.Context(), "a", "plain", revision(plain), "三楼"); err != nil {
+		t.Error("it cannot be put right on the page", err)
 	}
 }

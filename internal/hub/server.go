@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -220,6 +221,11 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 			if idx, sErr := sag2.Open(ctx, dbPath, kbDir); sErr == nil {
 				idx.SetRewriter(sag2.LocalRewrite)
 				idx.SetScorer(sag2.LocalEvidenceScore)
+				if changed, err := idx.CatchUp(ctx); err != nil {
+					log.Printf("alex hub: the knowledge index may be behind its files: %v", err)
+				} else if changed {
+					log.Print("alex hub: rebuilt the knowledge index from its files")
+				}
 				h.gateway.SetSAG2(idx)
 			} else {
 				h.mu.Lock()

@@ -304,11 +304,29 @@ func clampMaxVisibility(maxRank int) int {
 func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 	idx.mutate.Lock()
 	defer idx.mutate.Unlock()
-	if err := os.MkdirAll(idx.knowledgeDir, 0o700); err != nil {
-		return 0, err
+	n, _, err := idx.rebuild(ctx, true)
+	return n, err
+}
+
+// CatchUp rebuilds an index that does not say what the files do, because it was lost
+// or somebody edited them. One that agrees stays as it is, for conversations start
+// over with a new one, see Generation.
+func (idx *Index) CatchUp(ctx context.Context) (changed bool, err error) {
+	idx.mutate.Lock()
+	defer idx.mutate.Unlock()
+	if err = idx.ready(); err != nil {
+		return false, err
 	}
-	var docs []Document
-	err := filepath.WalkDir(idx.knowledgeDir, func(path string, d fs.DirEntry, wErr error) error {
+	_, changed, err = idx.rebuild(ctx, false)
+	return changed, err
+}
+
+func (idx *Index) rebuild(ctx context.Context, always bool) (n int, changed bool, err error) {
+	if err := os.MkdirAll(idx.knowledgeDir, 0o700); err != nil {
+		return 0, false, err
+	}
+	docs := map[string]Document{} // of two files with one ID the later one counts
+	err = filepath.WalkDir(idx.knowledgeDir, func(path string, d fs.DirEntry, wErr error) error {
 		if wErr != nil {
 			return wErr
 		}
@@ -329,20 +347,36 @@ func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 		rel, _ := filepath.Rel(idx.knowledgeDir, path)
 		fallbackID := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		fallbackAgent := inferAgentFromRel(rel)
-		doc := ParseMarkdown(string(raw), fallbackID, fallbackAgent)
+		info, rErr := d.Info()
+		if rErr != nil {
+			return rErr
+		}
+		doc := parseMarkdown(string(raw), fallbackID, fallbackAgent, stamp(info))
 		doc.Path = filepath.ToSlash(rel)
-		docs = append(docs, doc)
+		docs[doc.ID] = doc
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	tx, err := idx.writer.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	before, err := indexed(ctx, tx)
+	if err != nil {
+		return 0, false, err
+	}
+	var gone bool
+	var forgotten string
+	if err = tx.QueryRowContext(ctx, "SELECT revision FROM sag2_generation WHERE id=2").Scan(&forgotten); err != nil {
+		return 0, false, err
+	}
+	if gone, err = saysLess(ctx, tx, docs); err != nil {
+		return 0, false, err
+	}
 	for _, stmt := range []string{
 		`DELETE FROM sag2_chunks_fts`,
 		`DELETE FROM sag2_chunks`,
@@ -351,22 +385,87 @@ func (idx *Index) Rebuild(ctx context.Context) (int, error) {
 		`DELETE FROM sag2_expiry`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 	for _, doc := range docs {
-		if err := indexDocTx(ctx, tx, doc); err != nil {
-			return 0, err
+		if err := addDocTx(ctx, tx, doc); err != nil {
+			return 0, false, err
+		}
+	}
+	after, err := indexed(ctx, tx)
+	if err != nil {
+		return 0, false, err
+	}
+	if changed = before != after; !changed && !always {
+		return len(docs), false, nil
+	}
+	if !gone && !always { // clearing the tables counted as forgetting
+		if _, err = tx.ExecContext(ctx, "UPDATE sag2_generation SET revision=? WHERE id=2", forgotten); err != nil {
+			return 0, false, err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO sag2_generation VALUES (1,hex(randomblob(16)))"); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return len(docs), nil
+	return len(docs), changed, nil
 }
+
+// saysLess reports whether something that the index has is no longer in the files.
+// Whoever still knows it must not pass it on, see ForgottenAt.
+func saysLess(ctx context.Context, tx *sql.Tx, docs map[string]Document) (gone bool, err error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id,title,body_hash FROM sag2_docs")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, title, body string
+		if err = rows.Scan(&id, &title, &body); err != nil {
+			return false, err
+		}
+		doc, there := docs[id]
+		gone = gone || !there || doc.Title != title || hashOf(doc.Body) != body
+	}
+	return gone, rows.Err()
+}
+
+// indexed is a digest of all that the index says. Links to what is not there say nothing.
+func indexed(ctx context.Context, tx *sql.Tx) (string, error) {
+	sum := sha256.New()
+	for _, query := range []string{
+		`SELECT json_array(id,agent_id,path,title,kind,visibility_rank,trust_origin,status,superseded_by,source_ref,updated_at,body_hash) FROM sag2_docs ORDER BY id`,
+		`SELECT json_array(id,doc_id,agent_id,heading,content,tokens,visibility_rank,status) FROM sag2_chunks ORDER BY id`,
+		`SELECT chunk_id FROM sag2_chunks_fts ORDER BY chunk_id`,
+		`SELECT json_array(l.agent_id,src_doc_id,rel,dst_doc_id,l.visibility_rank) FROM sag2_links l JOIN sag2_docs d ON d.id=dst_doc_id ORDER BY src_doc_id,rel,dst_doc_id`,
+		`SELECT json_array(doc_id,until_unix) FROM sag2_expiry ORDER BY doc_id`,
+	} {
+		if err := func() error {
+			rows, err := tx.QueryContext(ctx, query)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var row string
+				if err = rows.Scan(&row); err != nil {
+					return err
+				}
+				sum.Write([]byte(row + "\n"))
+			}
+			return rows.Err()
+		}(); err != nil {
+			return "", err
+		}
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// stamp is when a file was written, for one that does not say so itself.
+func stamp(info fs.FileInfo) string { return info.ModTime().UTC().Format(time.RFC3339Nano) }
 
 func inferAgentFromRel(rel string) string {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
@@ -379,7 +478,28 @@ func inferAgentFromRel(rel string) string {
 	return "shared"
 }
 
+func hashOf(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
 func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
+	for _, stmt := range []string{
+		`DELETE FROM sag2_expiry WHERE doc_id=?`,
+		`DELETE FROM sag2_chunks_fts WHERE doc_id=?`,
+		`DELETE FROM sag2_chunks WHERE doc_id=?`,
+		`DELETE FROM sag2_links WHERE src_doc_id=?`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, doc.ID); err != nil {
+			return err
+		}
+	}
+	return addDocTx(ctx, tx, doc)
+}
+
+// addDocTx is for a document of which the index has no chunks, links or expiry.
+// Looking for them reads every chunk there is.
+func addDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	doc.VisibilityRank = domain.NormalizeVisibilityRank(doc.VisibilityRank)
 	if doc.Status == "" {
 		doc.Status = "active"
@@ -387,8 +507,7 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	if doc.AgentID == "" {
 		doc.AgentID = "shared"
 	}
-	sum := sha256.Sum256([]byte(doc.Body))
-	bodyHash := hex.EncodeToString(sum[:])
+	bodyHash := hashOf(doc.Body)
 
 	_, err := tx.ExecContext(ctx,
 		`INSERT OR REPLACE INTO sag2_docs(id, agent_id, path, title, kind, visibility_rank, trust_origin, status, superseded_by, source_ref, updated_at, body_hash)
@@ -399,29 +518,15 @@ func indexDocTx(ctx context.Context, tx *sql.Tx, doc Document) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sag2_expiry WHERE doc_id=?", doc.ID); err != nil {
-		return err
-	}
 	if doc.ValidUntil != "" {
-		until, e := time.Parse(time.RFC3339, doc.ValidUntil)
-		if e != nil {
-			return say.Errorf("知识有效期格式错误")
+		var ends int64 // somebody typed a date that nobody can read, so it does not hold, see ReadDoc
+		if until, e := time.Parse(time.RFC3339, doc.ValidUntil); e == nil {
+			ends = until.Unix()
 		}
-		if _, e = tx.ExecContext(ctx, "INSERT INTO sag2_expiry VALUES(?,?)", doc.ID, until.Unix()); e != nil {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO sag2_expiry VALUES(?,?)", doc.ID, ends); e != nil {
 			return e
 		}
 	}
-	// Clear prior chunks & links for doc.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks_fts WHERE doc_id = ?`, doc.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_chunks WHERE doc_id = ?`, doc.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sag2_links WHERE src_doc_id = ?`, doc.ID); err != nil {
-		return err
-	}
-
 	chunks := ChunkMarkdown(doc.Body, DefaultChunkMinRunes, DefaultChunkMaxRunes)
 	if len(chunks) == 0 && strings.TrimSpace(doc.Title) != "" {
 		chunks = []Chunk{{Heading: doc.Title, Content: doc.Title}}
@@ -924,7 +1029,7 @@ func (idx *Index) ReadDoc(ctx context.Context, docID string, maxVisibilityRank i
 		return Document{}, fmt.Errorf("knowledge source unavailable")
 	}
 
-	parsed := ParseMarkdown(string(raw), doc.ID, doc.AgentID)
+	parsed := parseMarkdown(string(raw), doc.ID, doc.AgentID, doc.UpdatedAt)
 	if parsed.ID != doc.ID || parsed.AgentID != doc.AgentID || parsed.VisibilityRank > maxVis {
 		return Document{}, fmt.Errorf("document metadata changed, rebuild the knowledge index")
 	}

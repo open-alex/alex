@@ -115,7 +115,7 @@ $ALEX_HOME/                                      # 默认 ~/.alex
 | `hub/db/alex.db`、`hub/vault/`、`hub/config.toml` | 核心真源（含纯 DB `Mission`） | **是** | 经快照或 `v0.4` Litestream 恢复，执行 `alex hub restore` 后全局暂停 `Trigger`、未发 `Outbox` 标为 `needs_review` 等 Owner 确认后重发 |
 | `hub/identity/`、`hub/knowledge/` | 逻辑与文本真源 | **是** | 必须从快照或远端 Git 恢复 |
 | `hub/skills/`、`hub/plugins/`、`hub/blobs/` | 技能/插件包/资产 | **是** | 必须从快照或远端增量备份恢复 |
-| `hub/cache/sag2.db` | 纯派生索引 | **否** | 启动或调用 `alex kb rebuild` 毫秒级从 `hub/knowledge/` 原子重建 |
+| `hub/cache/sag2.db` | 纯派生索引 | **否** | Hub 启动时和 `hub/knowledge/` 对账，索引丢失或文件被手改就原子重建，一致则不动。运行中手改的文件到下次启动才生效，也可以调用 `alex kb rebuild` |
 | `hub/runtime/`、`hub/logs/` | 临时运行态 | **否** | 自动重建 |
 | `node/` 全部目录 | 数据面节点 | **否** | 重装 Node + 重新配对；已中断 `Session` 历史记录已存 `Hub` |
 

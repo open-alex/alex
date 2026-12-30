@@ -61,6 +61,10 @@ var wikiLinkRe = regexp.MustCompile(`\[\[([^\]|\r\n]+)(?:\|[^\]]+)?\]\]`)
 // ParseMarkdown splits optional YAML frontmatter from Markdown body and extracts
 // deterministic metadata plus [[wikilink]] references.
 func ParseMarkdown(raw string, fallbackID, fallbackAgent string) Document {
+	return parseMarkdown(raw, fallbackID, fallbackAgent, time.Now().UTC().Format(time.RFC3339))
+}
+
+func parseMarkdown(raw, fallbackID, fallbackAgent, fallbackUpdated string) Document {
 	doc := Document{
 		ID:             fallbackID,
 		AgentID:        fallbackAgent,
@@ -100,7 +104,7 @@ func ParseMarkdown(raw string, fallbackID, fallbackAgent string) Document {
 		doc.Title = doc.ID
 	}
 	if doc.UpdatedAt == "" {
-		doc.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		doc.UpdatedAt = fallbackUpdated
 	}
 	// Extract deterministic [[wikilink]] and source_ref edges from body.
 	extractDeterministicLinks(&doc)

@@ -150,11 +150,11 @@ func (idx *Index) persistReplacement(source string, previous, next Document) err
 	fields := []string{"---"}
 	for _, line := range strings.Split(front, "\n") {
 		k, _, _ := strings.Cut(line, ":")
-		if k != "id" && k != "agent_id" && k != "status" && k != "superseded_by" {
+		if !slices.Contains([]string{"id", "agent_id", "status", "superseded_by", "updated_at"}, k) {
 			fields = append(fields, line)
 		}
 	}
-	fields = append(fields, "id: "+previous.ID, "agent_id: "+previous.AgentID, "status: superseded", "superseded_by: "+next.ID, "---", body)
+	fields = append(fields, "id: "+previous.ID, "agent_id: "+previous.AgentID, "updated_at: "+previous.UpdatedAt, "status: superseded", "superseded_by: "+next.ID, "---", body)
 	change := replacement{previous.Path, strings.Join(fields, "\n"), next.Path, RenderMarkdown(next)}
 	data, err := json.Marshal(change)
 	if err != nil {
@@ -350,7 +350,7 @@ func (idx *Index) trashed(agent, id string, now time.Time) (Document, time.Time,
 	if err != nil {
 		return empty, zero, err
 	}
-	d := ParseMarkdown(string(raw), id, "shared")
+	d := parseMarkdown(string(raw), id, "shared", stamp(st))
 	if !owned(d, agent) || d.ID != id || d.Status != "active" {
 		return empty, zero, invalid
 	}
