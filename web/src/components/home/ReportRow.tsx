@@ -24,12 +24,14 @@ import { useWhole } from "./useTimeline";
 import "./report-row.css";
 
 const icons = { done: "check", failed: "x", owner: "shield", asked: "branch" } as const;
-/** 他点开了全文的那几张，点进对话再回来还开着。 */
-const opened = new Set<string>();
+/** 他点开、收起过的那几张，点进对话再回来还是那样。 */
+const opened = new Map<string, boolean>();
 
 /** 交出去的一件事有了结果，来汇报一声：哪件、做没做完、用了多久、改了几个文件、一两句结论、要他定的。全文点开才有。 */
-export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote }: {
+export const ReportRow = memo(function ReportRow({ row, latest = false, onAsked, onGoOn, onQuote }: {
   row: TimelineRow;
+  /** 主会话最新的一条，先摊开着。 */
+  latest?: boolean;
   onAsked: (id: string) => boolean;
   onGoOn: (thread: string) => void;
   onQuote: (it: Quoted) => void;
@@ -39,7 +41,7 @@ export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote
   const turn = row.turn ?? row.id, failed = row.kind === "failed", asked = row.to?.[0];
   const inThread = `/c/${thread.id}?reply=${encodeURIComponent(row.id)}`;
   useSeen(thread.id, false, 0, row.unread_reply ? row.id : undefined);
-  const [open, setOpen] = useState(opened.has(row.id));
+  const [open, setOpen] = useState(opened.get(row.id) ?? latest);
   const whole = useWhole(failed ? (row.wrote ?? row.id) : row.id, open);
   const full = open ? whole.data : undefined;
   const more = failed ? !!row.wrote : !!row.more;
@@ -47,8 +49,7 @@ export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote
   const sum = (of: "added" | "removed") => files.reduce((n, f) => n + (f[of] ?? 0), 0);
   const added = sum("added"), removed = sum("removed");
   const toggle = () => {
-    if (open) opened.delete(row.id);
-    else opened.add(row.id);
+    opened.set(row.id, !open);
     setOpen(!open);
   };
   const trace = useDeskTrace(thread.id);

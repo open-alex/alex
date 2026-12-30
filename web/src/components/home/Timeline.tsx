@@ -121,6 +121,8 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
   }, []);
 
   const none = !!blank && !!query.data && !rows.length;
+  // 主会话最新的那条回复直接摊开全文：总台页就是他看它的地方。
+  const answered = [...rows].reverse().find((r) => r.thread.desk && r.kind === "answer")?.id;
   return (
     <Stream
       place={place}
@@ -146,7 +148,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         const before = rows[i - 1], after = rows[i + 1], said = kind === "said", told = kind === "news" || kind === "receipt" || kind === "result";
         const { came, fresh } = known.current!.get(id)!;
         // 当场答他的，一来就是全的，不用再点一下。动手做的只写结论。
-        const watched = left.opened.get(turn) ?? (came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
+        const watched = left.opened.get(turn) ?? (id === answered || came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
         /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
         const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
         const goes = (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
@@ -159,7 +161,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
             {said
               ? <SaidRow row={row} latest={latest.get(thread.id) === id} answered={!!after && after.kind !== "said" && after.turn === row.turn} onPutBack={onPutBack} onQuote={onQuote} onAsked={toAsked} />
               : kind === "result" ? <ResultRow row={row} />
-              : row.report ? <ReportRow row={row} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
+              : row.report ? <ReportRow row={row} latest={id === answered} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
               : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
                   follows={follows && (row.to?.length ?? 0) <= 1} />}
           </div>,

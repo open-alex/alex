@@ -272,7 +272,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
               ))}
               {!shown.length && !pins.length && !elsewhere && (failed
                 ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p>
-                : <p className="companion-host-empty" role="status" data-empty-run={emptyRun || undefined}>
+                : <p className="companion-host-empty" data-empty-run={emptyRun || undefined}>
                     {ready ? none : t`加载中…`}
                     {emptyRun && <button type="button" className="hm-rest hm-show-all" onClick={() => pick("all")}>{t`查看全部对话`}</button>}
                   </p>)}

@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { mine, answers, place } from "./home.js";
-import { seek } from "./sidebar.js";
+import { seek, showAll } from "./sidebar.js";
 
 // 总台主会话：在设置里打开，关闭分类器时首页没点名的话都进同一条，派出去的会回来，没处理的看得到。
 const box = (page) => page.locator("main textarea:visible");
@@ -143,6 +143,7 @@ test.describe("主会话只有首页一个入口", () => {
       await expect(page.locator('[data-tid="home"]')).toHaveAttribute("aria-selected", "true");
       await expect(page.locator('[data-tid="' + id + '"]')).toHaveCount(0);
       const row = (id) => page.locator('#hm-threads [data-thread="' + id + '"]');
+      await showAll(page);
       await expect(row(other)).toBeVisible();
       await expect(row(id)).toHaveCount(0);
       await expect(mine(page, original)).toHaveCount(0);
@@ -173,6 +174,7 @@ test.describe("主会话只有首页一个入口", () => {
       await expect(link).toHaveAttribute("href", "/c/" + id);
       await link.click();
       await expect(page).toHaveURL(new RegExp("/c/" + id + "$"));
+      await showAll(page);
       await expect(row(id)).toBeVisible();
       await page.goto("/");
       await expect(mine(page, original)).toBeVisible();
@@ -184,12 +186,13 @@ test.describe("主会话只有首页一个入口", () => {
     await switchOn(page);
     await page.goto("/");
     const { thread } = await say(page, "看看这几步 [FAKE:STREAM] " + settle("done"));
-    const task = page.locator("[data-doing] [data-task-card]");
-    await expect(task.getByRole("button", { name: "停下" })).toBeVisible();
-    await task.getByRole("link").click();
+    // 正在做的这一轮和对话页一样摊开在首页上，不是只有一行进展。
+    const doing = page.locator("[data-doing]");
+    await expect(doing.getByRole("button", { name: "停下" })).toBeVisible();
+    await expect(doing.locator("[data-steps]")).toContainText("git status");
+    await expect(doing.locator("[data-task-card]")).toHaveCount(0);
+    await capture(page, "desk-doing");
     const trace = page.locator("[data-worktree-drawer]");
-    await expect(trace.locator("[data-steps]")).toBeVisible();
-    await button(trace, "关闭右侧面板").click();
     await answers(page, "检查完成").locator("[data-f=proc]").click({ timeout: 14000 });
     await expect(trace.locator("[data-steps]")).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
@@ -204,6 +207,12 @@ test.describe("主会话只有首页一个入口", () => {
     const response = page.waitForResponse(/\/api\/v1\/chat\/send$/);
     await button(page, "发送").click();
     expect((await (await response).json()).thread_id).toBe(thread);
+    // 最新一条回复不用点就是全文，刷新回来也是。
+    const long = "说长一点" + "，这是主会话写的一段话".repeat(60) + "，结尾记号";
+    await say(page, long); // 带工具暗号的那句只回工具结果，这里要它照着回长话
+    await expect(answers(page, "结尾记号")).toBeVisible({ timeout: 20_000 });
+    await page.reload();
+    await expect(answers(page, "结尾记号")).toBeVisible();
     const read = () => page.evaluate(async (id) => (await fetch("/api/v1/threads/" + id, { headers: { "X-Alex-Web": "1" } })).json(), thread);
     await expect.poll(async () => (await read()).permission_mode).toBe("default");
     await expect.poll(async () => (await read()).thread.Status).toBe("completed");
