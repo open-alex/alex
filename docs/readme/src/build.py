@@ -1,0 +1,44 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["fonttools==4.69.1", "brotli>=1.1", "uharfbuzz==0.57.0"]
+# ///
+"""Draws the animated pictures of the README. Run: uv run docs/readme/src/build.py [name ...]"""
+
+import sys
+import xml.dom.minidom
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from devices import devices  # noqa: E402
+from hero import hero  # noqa: E402
+from models import models  # noqa: E402
+from plan import plan  # noqa: E402
+from route import route  # noqa: E402
+from kit import DARK, LIGHT  # noqa: E402
+from loop import loop  # noqa: E402
+
+SCENES = {"hero": hero, "route": route, "devices": devices, "models": models, "loop": loop, "plan": plan}
+OUT = Path(__file__).resolve().parents[1]
+
+
+def write(name: str, text: str, seams: list[str]) -> None:
+    xml.dom.minidom.parseString(text)  # a browser shows nothing of a file that is not well formed
+    (OUT / name).write_text(text)
+    print(f"{name:26} {len(text) / 1024:4.0f} KB")
+    for seam in seams:
+        print("  the loop does not close:", seam)
+
+
+def main(names: list[str]) -> None:
+    for name in names or SCENES:
+        for lang in ("en", "zh"):
+            for theme in (LIGHT, DARK):
+                scene = SCENES[name](theme, lang)
+                write(f"{name}.{lang}.{theme['name']}.svg", scene.render(), scene.seams)
+            light, dark = (SCENES[name](theme, lang, phone=True) for theme in (LIGHT, DARK))
+            write(f"{name}-phone.{lang}.svg", light.both(dark), light.seams + dark.seams)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,46 +1,153 @@
-# Alex 3
+<h1 align="center">
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/hero-phone.zh.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero.zh.dark.svg">
+  <img alt="Alex。一句话交代，检查过再交付。动画：一句话选出对话、设备和模型，汇成一次执行，检查通过后提交。" src="docs/readme/hero.zh.light.svg" width="100%">
+</picture>
+</h1>
 
-[English](README.md) · [部署](docs/deploy.md) · [备份与恢复](docs/backup.md) · [发布新版本](docs/release.md) · [开发说明](CONTRIBUTING.md)
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="docs/guide.zh-CN.md">使用说明</a> ·
+  <a href="docs/deploy.md">部署</a> ·
+  <a href="SECURITY.md">安全</a>
+</p>
 
-Alex 是自托管的个人工作中枢。Hub 保存对话、项目、事项和交付记录，已配对的 Node 在各自的工作目录运行工具。你可以在一台电脑交代任务，在另一台设备检查结果。
+Alex 是自托管的个人工作中枢，让 Claude Code、Codex 和 Antigravity 在你自己的几台机器上替你干活。你在网页、手机或飞书里说一句话，Alex 找到它属于哪条对话，选好设备和模型，动手，检查，然后告诉你结果。没有云端服务，记录、代码和登录都在你的机器上。
 
-Alex 采用 [Apache License 2.0](LICENSE)。第三方素材按各自的许可使用，见 [NOTICE](NOTICE)。其中 `web/src/components/affect/agent-inbox.tsx`、`web/src/components/affect/agent-tree.tsx`、`web/src/components/affect/approval-card.tsx` 和 `web/src/components/affect/model-picker.tsx` 属于 affectUI Pro，不在 Apache 许可范围内。你可以随 Alex 运行和修改它们，单独用到别处需要自己购买 [affectUI Pro 许可](https://www.affectui.com/license)。
+## 说一句，就到对的那条对话
 
-## 本机体验
+不用先选项目、目录或对话，直接说。Alex 分三步判断这句话该去哪：
 
-准备 Go 1.27.4、Node.js 24 或更新版本、npm、Git、Make 和 Bash。在仓库根目录执行下列命令，用临时目录和模拟执行器体验，不调用真实模型。
+1. **先看你指明了什么。** 引用、对话编号、按钮，或者正开着的对话，直接送到，不调用模型。
+2. **再听意思。** 小模型只在现有对话和几个固定动作里挑一个，答不出选项以外的东西。代码里没有关键词表。
+3. **没听准就问。** 把握不到一半，就摆出按钮让你点。插进正在跑的对话要七成把握，停掉任务要九成五。
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/route-phone.zh.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/route.zh.dark.svg">
+  <img alt="动画：五句话从网页、手机和飞书进来。一句带引用，直接送到；三句按意思分到对应的对话；最后一句没听准，摆出两个按钮让本人选。" src="docs/readme/route.zh.light.svg" width="100%">
+</picture>
+
+<sub>自建的 8B 分类器实测：20 道内置试题全对，中位 0.31 秒；日常 32 句中位 0.84 秒，七成在 1 秒内（2026 年 12 月）。分类器默认关闭，在「模型」页接上。关着的时候，没指明去处的话接着你一天内最后说过的那条，没有就新开。</sub>
+
+## 几台机器，当一台用
+
+给设备贴上标签，比如 `display=yes`、`gpu=a100`、`net=corp`。活带着条件来，Alex 逐条筛，从剩下的设备里挑占用比例最低的一台。你也可以直接说「用带屏幕的那台跑」。
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/devices-phone.zh.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/devices.zh.dark.svg">
+  <img alt="动画：三件活依次到来，按在线、标签和目录、执行器、占用比例四个条件筛设备。不符合的变暗并写明缺什么，剩下里占用比例最低的一台接活。" src="docs/readme/devices.zh.light.svg" width="100%">
+</picture>
+
+- **几件一起做，按硬件算。** 每 2 核加 4 GiB 内存算一个位置，也可以手动改。定时任务这类后台活会给你留出一个位置。
+- **等批准不占位置。** 一件活停下来等你点头时，后面的先跑。
+- **同一个仓库不打架。** 两条对话同时改一个 Git 仓库，后来的自动进单独的工作副本，合不合由你定。
+- **做不了就早说。** 没有合适的设备，开工前就告诉你缺哪个标签、哪个目录，还是哪个执行器没登录。
+
+## 按活选模型，断了有人接
+
+每类活有自己的档位，档位里排好先后。前一个限流或额度用完，后一个接手。
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/models-phone.zh.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/models.zh.dark.svg">
+  <img alt="动画：四类活对应四个档位。日常主力里的 Codex 做完第五步时额度用完，写出交接单，Claude Code 拿着它从第六步接着做，直到检查通过。" src="docs/readme/models.zh.light.svg" width="100%">
+</picture>
+
+| 档位 | 适合 | 出厂顺序 |
+| --- | --- | --- |
+| 最强推理 | 架构设计、疑难排查 | Codex 高 → Claude Code 极高 |
+| 日常主力 | 写代码、改问题。新对话默认用它 | Codex 中 → Claude Code 中 |
+| 独立把关 | 换一家模型来复核 | Claude Code 高 → Codex 高 |
+| 便宜快速 | 定时任务和起标题默认用它 | Codex 低 → Claude Code 低 |
+
+档位在输入框里选，也可以直接说「让 Codex 来做」。每一档的执行器、模型、思考强度和可用设备都能改。
+
+- **交接单照记录写，不让模型总结。** 里面是最初的要求、最近几轮对话、改过的文件、做过的步骤和附件。
+- **说不清的不硬接。** 停下的那一刻还有一步不知道做没做成，就先请你核对，不换人重做。
+- **没人能接就等。** 执行器报了恢复时间，Alex 到点自己接着做，「完全放开」的一轮除外。
+
+## 回复了不算，查过才算
+
+模型说「改好了」，不等于改好了。给项目登记检查命令以后，设备在每轮改动后独立跑一遍：没过，带着失败输出回去改；过了才提交，并留下回执。
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/loop-phone.zh.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/loop.zh.dark.svg">
+  <img alt="动画：交代一件事，第一轮检查没过，带着失败输出回去改，第二轮通过后提交，睡着等 CI，通过后醒来给出回执。" src="docs/readme/loop.zh.light.svg" width="100%">
+</picture>
+
+- **等待不花 token。** 等 CI、等提交、等时间，或者等另一件事做完，都由 Alex 记下条件，条件到了再叫醒原来的会话。
+- **回执由 Hub 按记录写。** 做了什么、哪一步没做成、在等什么，都有出处。
+- **只有你能定的事才来找你。** 批准、二选一、确认做完，在网页、手机或飞书任一处点了，别处一起收起。
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/app-phone.zh.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/app.zh.dark.webp">
+  <img alt="Alex 的总台：左边是按项目分组的对话，中间是时间线，右边是等你决定的事和正在做的事。" src="docs/readme/app.zh.light.webp" width="100%">
+</picture>
+
+<sub>真实界面，数据是虚构的。</sub>
+
+## 结构
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/plan-phone.zh.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/plan.zh.dark.svg">
+  <img alt="动画：网页、手机、飞书和命令行把话交给 Hub。Hub 管分流、调度、交付、把关和记录，自己不执行。每台设备上的 Node 主动连到 Hub，在本机运行 Claude Code、Codex 和 Antigravity。" src="docs/readme/plan.zh.light.svg" width="100%">
+</picture>
+
+一个二进制文件，两种角色。**Hub** 管判断和记录，**Node** 在每台设备上管执行。只有一台电脑时，两者一起启动。
+
+| 坚持什么 | 所以 |
+| --- | --- |
+| 控制和执行分开 | Hub 不跑任何任务。设备主动连出，不开端口。断网时先记在本地，连上以后按顺序补齐 |
+| 用原生执行器，不自造智能体 | 直接运行官方命令行，用你自己的登录和订阅。Claude Code 和 Codex 的对话，随时能用 `alex node resume` 回到终端接着干 |
+| 事实先筛，模型后选 | 在线、标签和权限由代码判断，模型只在合法的选项里挑 |
+| 拿不准就问 | 每个判断都带着把握，弄错的代价越大，门槛越高 |
+| 结果看证据 | 做没做完，看退出码、提交和版本号，不看模型怎么说 |
+| 记录比进程可靠 | 目标和等待条件都在数据库里，重启、换设备、换模型都接得上 |
+| 权限只收不放 | 保险库里的密钥加密保存，不进执行器的环境变量。别人的话引出的活，借不到你的权限 |
+
+## 快速开始
+
+需要 Go 1.27.4、Node.js 24 或更新版本、npm、Git、Make 和 Bash，支持 macOS 和 Linux。先用临时目录和模拟执行器试一遍，不调用真实模型：
 
 ```sh
+git clone https://github.com/open-alex/alex.git && cd alex
 npm --prefix web ci
 make build
-./bin/alex version
 export ALEX_HOME="$(mktemp -d)"
 ./bin/alex hub init
 ./bin/alex hub serve --addr 127.0.0.1:19740 --local-harnesses fake
 ```
 
-打开[本机示例](http://127.0.0.1:19740/)。常规使用的默认数据目录是 `~/.alex`，默认端口是 `9740`。可用 `ALEX_HOME` 指定目录，用 `ALEX_HUB` 设置命令行访问的地址。
+打开 <http://127.0.0.1:19740>。
 
-| 需要做的事 | 入口 |
+正式使用时换一个终端，不设 `ALEX_HOME`。数据放在 `~/.alex`，本机装好并登录过的 Claude Code、Codex 和 Antigravity 会自动识别：
+
+```sh
+./bin/alex hub init
+./bin/alex hub serve
+```
+
+打开 <http://127.0.0.1:9740>。要加一台设备，在「设备」页点「配对设备」，把给出的命令拿到那台机器上运行，再给它贴上标签。
+
+## 接下来看什么
+
+| 想做什么 | 看这里 |
 | --- | --- |
-| 了解谁在做、谁在等 | 总台或事项 → 进度概览。只需本人决定的工作进入「等你」，可自动推进的工作继续运行 |
-| 追查任务结果 | 任务面板 → 本次结果 → 查看原回复。不用先展开长文。按回复编号定位，手机同时收起面板。表格原文被截断或停在半截时，保留已收到的行，并标明不能导出完整表格 |
-| 看过程或追查原话 | 对话中可展开工具调用。多人核查时，在“分工与汇总”点“查看子会话”，可以核对该分支的指令、步骤和回复。打开“子会话详情”查看执行器、设备、会话编号和其他分支，点“回到汇总”返回原答复 |
-| 查反复出现的错误 | 设置 → 可观测 → 自检。「近 14 天的失败」按设备、执行器和错误类别统计前三项。点「查看最近一次」回到原对话。点「整理为事项」可预览目标和验收条件，保存后由你决定何时下发。重复保存会关联同一份记录，原对话留在原处。巡检提醒点「知道了」收起 30 天，也可提前恢复 |
-| 看哪件事花了多少钱 | 设置 → 可观测。按事项、对话、执行器或设备查看用量。明确报零与未报金额分别显示。部分记录有金额时只加总已报部分，预算也只计算已上报的费用。CSV 中 `cost_usd` 留空表示未报，`cost_reports` 是有金额的记录数 |
-| 核对是否交付 | 事项 → 全部事项。按标题、编号和状态查找。目标修订、验收标准、最近回复与独立交付证据分开显示 |
-| 接入设备 | 节点。用一次性配对码登记，在设备上控制运行工具和目录的范围 |
-| 个人档案 | 第一次打开时 Alex 先打招呼，聊几句；也可以随时在设置 → 个人档案 → 重新认识一下。经你同意，每台设备开一条对话，看你最近和 Codex、Claude Code 说过的话，密码、密钥和联系方式先遮住，读的模型由 Alex 当时选中。草稿按整篇编辑，可以展开依据。点保存才写入，最近 5 个旧版本可退回。点“不保存”后仍可从认识记录回看当时的草稿。共用范围独立设置 |
-| 项目关联多个仓库 | 项目 → 新建项目或编辑项目。按名称、远端或设备筛选，勾选多个仓库，指定主仓和项目内别名。仅发现的仓库可作资料引用，不会产生工作目录。解除关联不删除仓库 |
-| 识别相关仓库 | 在项目表单中填写项目说明或勾选已知仓库，选择「识别相关仓库」查看名称和依赖依据。选择「让 Agent 归纳」后可指定 Codex 或 Claude Code。默认由 Hub 复核并自动追加有明确依据的资料关联，同名或不确定项留待确认。可关闭自动关联只查看建议。自动关联永远不添加执行目录。草稿有效期为 24 小时，清单变更后需重新生成 |
-| 汇总多设备仓库 | 仓库 → 扫描设备。按项目或设备查看仓库，点开后查看分支、工作树和目录权限。可批量关联到同一项目，更新清单不改变归属 |
-| 导入本地仓库 | 仓库 → 按目录导入项目。在节点授权范围内选择目录，每个选中的仓库各建一个项目，也可打开每小时自动导入 |
-| 查阅资料 | 知识库 → 目录。搜索标题、正文和来源，打开页面查看 Markdown、关联记录和版本历史。待核实及回收区单独管理 |
-| 对话快捷键 | ⌘⇧P 或 ⌘K 打开命令菜单，⌘⌥A 前往下一条待处理的对话。Windows 和 Linux 用 Ctrl 和 Alt 代替 ⌘ 和 ⌥。主对话空输入框按 ↑ 可编辑本页手动发送且已送达的上一句，刷新或重新登录后失效 |
-| 外观 | 设置 → 外观。主题默认跟随系统，也可以固定浅色或深色。对话正文的字号、代码和命令输出的字号分开调，同一浏览器的同站标签页同步生效 |
-| 扫描 MCP 和 Hooks | 在设置中选择 MCP 服务或 Hooks 与插件，选择设备扫描。扫描不自动授权。按来源和状态筛选，MCP 先检查并授权工具，Hook 先试运行。原生命令仅提示存在，不执行。内置能力由系统按需加载 |
-| 设置飞书 | 渠道。按应用配置机器人 |
+| 每个页面怎么用 | [使用说明](docs/guide.zh-CN.md) |
+| 用域名访问、接入更多设备 | [部署](docs/deploy.md) |
+| 备份、换电脑 | [备份与恢复](docs/backup.md) |
+| 换新版本 | [发布](docs/release.md) |
+| 对外开放之前 | [安全](SECURITY.md) |
+| 为什么这样设计 | [设计理念与核心概念](docs/design/philosophy-and-concepts.md) |
+| 参与开发 | [开发说明](CONTRIBUTING.md) |
 
-对外提供服务前先读 [SECURITY.md](SECURITY.md)。正式入口需要 HTTPS 和本人认证。允许旁观的演练站会开放读取，仅用于受控的私有网络。
+## 许可
 
-完整回归用 `make regression`。验收口径见[回归说明](tests/scenarios/README.md)和[执行计划](docs/design/execution-plan.md)。
+Alex 采用 [Apache License 2.0](LICENSE)。第三方素材按各自的许可使用，见 [NOTICE](NOTICE)。其中 `web/src/components/affect/agent-inbox.tsx`、`web/src/components/affect/agent-tree.tsx`、`web/src/components/affect/approval-card.tsx` 和 `web/src/components/affect/model-picker.tsx` 属于 affectUI Pro，不在 Apache 许可范围内。你可以随 Alex 运行和修改它们，单独用到别处需要自己购买 [affectUI Pro 许可](https://www.affectui.com/license)。

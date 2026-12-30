@@ -23,7 +23,7 @@ Protect the entire `$ALEX_HOME` tree on each host. Hub transcripts, artifacts, B
 
 If a device or credential is exposed, isolate the affected host, revoke the relevant Node credential, access token or session, and rotate any exposed provider secrets. Review recent runs and external tool activity before reconnecting. Revocation cannot recall data already copied to another machine or service.
 
-## Alex 3 deployment modes
+## Deployment modes
 
 The default listener is loopback. Explicit non-loopback listeners without an owner origin permit read-only spectators. Restrict such listeners to an isolated network. For the private HTTPS site use `--owner-origin` with exact reverse proxy addresses in `--trusted-proxy`. A proxy can attest to HTTPS transport only. Direct traffic and forged forwarding headers do not establish an identity.
 
