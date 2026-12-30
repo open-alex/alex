@@ -40,6 +40,7 @@ type decider struct {
 	order string              // whether a sentence is an order to stop, asked beside the choice
 	seen  []string            // what it was shown for that
 	look  string              // whether a sentence wants to see the progress or the product changed, asked before a progress card
+	act   string              // whether a sentence only asks how the tasks stand or wants something done about them, asked after look
 	back  []map[string]string // the conversations from further back it was asked about
 }
 
@@ -95,7 +96,7 @@ func newDecider(t *testing.T) *decider {
 					d.runs = append(d.runs, q.State)
 				case "earlier":
 					d.back = append(d.back, one.Criteria)
-				case "where", "look_or_change", decide.Split: // comes at the same time as the one below, with nothing but the sentence
+				case "where", "look_or_change", "look_or_act", decide.Split: // comes at the same time as the one below, with nothing but the sentence
 				default:
 					d.seen = append(d.seen, q.State)
 				}
@@ -123,6 +124,9 @@ func newDecider(t *testing.T) *decider {
 				}
 				if d.look != "" && name == "look_or_change" {
 					choice, sure = d.look, 0.99
+				}
+				if d.act != "" && name == "look_or_act" {
+					choice, sure = d.act, 0.99
 				}
 				answers[name] = map[string]any{"choice": choice, "confidence": sure, "probabilities": map[string]float64{choice: sure}}
 			}

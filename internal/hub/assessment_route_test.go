@@ -203,6 +203,39 @@ func TestAWishForACountIsWorkInOwnerDM(t *testing.T) {
 	}
 }
 
+// An order to deal with what is stuck says how it stands first. Answered with a
+// progress card, nobody would begin.
+func TestAnOrderToDealWithTheTasksIsWorkInOwnerDM(t *testing.T) {
+	const order = "现在几个发布都有问题，你统筹协调一下"
+	for act, want := range map[string]string{"act": decide.New, "look": decide.Overall} {
+		t.Run("answer "+act, func(t *testing.T) {
+			t.Parallel()
+			h, mac, mock, _ := ownerPhone(t)
+			d := sorted(t, h)
+			d.says(decide.Overall, "", .975)
+			d.mu.Lock()
+			d.look, d.act = "look", act
+			d.mu.Unlock()
+			const id = "om_order"
+			res := tellFeishu(t, h, id, order)
+			route, err := h.store.RouteFor(t.Context(), id)
+			if err != nil || route.Choice != want || route.Waiting != "" || res.Asking != nil {
+				t.Fatalf("got %s (%s), want %s: %v", route.Choice, res.RouteAction, want, err)
+			}
+			if shown := strings.Contains(mock.under(id), "没有在等你的"); shown != (want == decide.Overall) {
+				t.Fatalf("progress shown: %t", shown)
+			}
+			if want == decide.Overall {
+				mac.noMore(0)
+				return
+			}
+			if cmd := mac.dispatched(1); !strings.HasPrefix(cmd.UserPrompt, order) || cmd.ThreadID != res.ThreadID {
+				t.Fatalf("the order was not handed on: %+v", cmd)
+			}
+		})
+	}
+}
+
 const (
 	assessmentTask   = "整理测试手册"
 	unrelatedProject = "无关的对账服务"

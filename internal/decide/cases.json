@@ -661,6 +661,37 @@
    {"world": "两件同一类", "say": "把这句翻成英文：明天放假", "want": ["none"]}
   ]
  },
+ "look_or_act": {
+  "about": "上一题没说是要改产品时接着问：look 是只要告诉他情况，act 是要去处理这些事，前半句说情况只是缘由。",
+  "cases": [
+   {"say": "几个上线都卡住了，你去处理一下", "want": ["act"]},
+   {"say": "现在几个发布都有问题，你统筹协调一下", "want": ["act"]},
+   {"say": "这几个任务都失败了，帮我看看怎么回事然后修掉", "want": ["act"]},
+   {"say": "排队的几个发布冲突了，你来解决", "want": ["act"]},
+   {"say": "在跑的太多了，帮我排个优先级重新安排", "want": ["act"]},
+   {"say": "把卡住的那几件推进一下", "want": ["act"]},
+   {"say": "有几件一直没动静，你去催一下", "want": ["act"]},
+   {"say": "现在好几个任务互相抢资源，你协调下", "want": ["act"]},
+   {"say": "These releases are all failing, please coordinate and get them out", "want": ["act"]},
+   {"say": "等着的那几件别干等了，能并行的先并行起来", "want": ["act"]},
+   {"say": "查查为什么这么多任务都停着", "want": ["act"]},
+   {"say": "好几条都在改同一个文件，安排一下先后", "want": ["act"]},
+   {"say": "没过检查的那几个你跟一下，直到都上去", "want": ["act"]},
+   {"say": "现在几个发布怎么样了，有问题的列给我", "want": ["look"]},
+   {"say": "有哪些任务出问题了", "want": ["look"]},
+   {"say": "现在整体什么情况", "want": ["look"]},
+   {"say": "几件在跑，几件卡住了", "want": ["look"]},
+   {"say": "统筹说一下现在各项进展", "want": ["look"]},
+   {"say": "你现在在忙什么", "want": ["look"]},
+   {"say": "发布都到哪一步了", "want": ["look"]},
+   {"say": "还有哪些没做完，给我看看", "want": ["look"]},
+   {"say": "那几个失败的后来都好了吗", "want": ["look"]},
+   {"say": "今天排队的都上去了没", "want": ["look"]},
+   {"say": "把在等我的列一下", "want": ["look"]},
+   {"say": "帮我看下现在有几件在跑", "want": ["look"]},
+   {"say": "which tasks are stuck right now", "want": ["look"]}
+  ]
+ },
  "look_or_change": {
   "about": "归类说是问整体进度之后再问的一题：look 是现在就要看，change 是要产品以后显示得不一样，想知道几件在跑只是理由。",
   "cases": [
