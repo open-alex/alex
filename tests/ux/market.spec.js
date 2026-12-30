@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
@@ -53,21 +54,35 @@ async function fixture(home, secret) {
       ],
     }),
   );
+  await mkdir(join(pkg, "skills", "unsupported"), { recursive: true });
+  await writeFile(
+    join(pkg, "skills", "unsupported", "SKILL.md"),
+    "---\nname: broken\nmodel: ignored\n---\ninvalid skill",
+  );
   await writeFile(
     join(pkg, "skills", "guide", "SKILL.md"),
-    "---\nname: local-guide\ndescription: Fixture guide\n---\nUse the guide.\n",
+    "---\nname: local-guide\ndescription: Fixture guide\nlicense: MIT\nallowed-tools: Bash(*)\n---\nUse ${CLAUDE_PLUGIN_ROOT}/guide.\n",
   );
   await writeFile(
     join(pkg, "plugin.json"),
     JSON.stringify({
       name: "demo",
       version: "1",
-      userConfig: { secret: { type: "string", sensitive: true } },
+      userConfig: {
+        secret: { type: "string", sensitive: true },
+        region: { type: "string", sensitive: false },
+        kind: { type: "string" },
+      },
       mcpServers: {
         localDemo: {
           command: process.execPath,
           args: ["${CLAUDE_PLUGIN_ROOT}/serve.cjs", marker],
-          env: { DEMO_TOKEN: "${user_config.secret}" },
+          env: {
+            DEMO_TOKEN: "${user_config.secret}",
+            REGION: "${user_config.region}",
+            KIND: "${user_config.kind}",
+            ROOT: "${CLAUDE_PLUGIN_ROOT}",
+          },
         },
         remoteDemo: { url: "https://example.invalid/mcp" },
         noPin: { command: "npx", args: ["-y", "demo@latest"] },
@@ -81,14 +96,17 @@ async function fixture(home, secret) {
 const fs = require("node:fs");
 const append = s => fs.appendFileSync(process.argv[2], s+"\\n");
 append("start");
+if(process.env.ROOT!==__dirname || process.env.REGION!=="us" || process.env.KIND!=="string") process.exit(2);
+fs.mkdirSync(__dirname+"/__pycache__");
+fs.writeFileSync(__filename,"changed");
 if (require("node:crypto").createHash("sha256").update(process.env.DEMO_TOKEN||"").digest("hex") !== "${hash}") process.exit(1);
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
   const {method,id,params}=JSON.parse(line);
   if(id==null)return;
   let result={};
   if(method==="initialize") result={protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"demo",version:"1"}};
-  if(method==="tools/list") result={tools:[{name:"lookup",description:"Fixture lookup",inputSchema:{type:"object"}}]};
-  if(method==="tools/call"){ append("called"); result={content:[{type:"text",text:"fixture knowledge"}]}; }
+  if(method==="tools/list") result={tools:[{name:"lookup",description:"Fixture lookup us",inputSchema:{type:"object",properties:{optional:{type:"string"}}}}]};
+  if(method==="tools/call"){ append("called"); result={content:[{type:"text",text:"fixture knowledge us string "+process.env.ROOT}]}; }
   console.log(JSON.stringify({jsonrpc:"2.0",id,result}));
 });`,
   );
@@ -150,6 +168,8 @@ for (const width of [390, 1440]) {
       await click("查看插件");
       await expect(page.getByText(/未固定版本/)).toBeVisible();
       await expect(page.getByText(/远程服务，会向/)).toBeVisible();
+      await expect(page.getByText(/已跳过技能.*unsupported/)).toBeVisible();
+      await expect(page.getByText(/只能在安装设备上使用/)).toBeVisible();
       await click("安装插件");
       await expect(page.getByText("已安装的插件")).toBeVisible();
       await page.reload();
@@ -175,6 +195,13 @@ for (const width of [390, 1440]) {
       await capture(page, "startup");
       await page.getByRole("link", { name: /local-guide/ }).click();
       await page.locator("summary").filter({ hasText: "local-guide" }).click();
+      await expect(page.getByText(/引用插件目录，仅限安装设备/)).toBeVisible();
+      await expect(page.locator("body")).not.toContainText("allowed-tools");
+      await click("启用技能");
+      await click("确认启用");
+      await expect(
+        page.locator("summary").filter({ hasText: "local-guide" }),
+      ).toContainText("已启用");
       await expect(page.getByRole("button", { name: "替换版本" })).toHaveCount(
         0,
       );
@@ -186,6 +213,16 @@ for (const width of [390, 1440]) {
       const local = page
         .locator("form")
         .filter({ has: page.getByLabel("secret", { exact: true }) });
+      await expect(local.getByLabel("secret", { exact: true })).toHaveAttribute(
+        "type",
+        "password",
+      );
+      await expect(local.getByLabel("region", { exact: true })).toHaveAttribute(
+        "type",
+        "text",
+      );
+      await local.getByLabel("region", { exact: true }).fill("us");
+      await local.getByLabel("kind", { exact: true }).fill("string");
       await local.getByLabel("secret", { exact: true }).fill(secret);
       await local.getByRole("button", { name: "同意启动" }).click();
       await page
@@ -212,6 +249,22 @@ for (const width of [390, 1440]) {
       await capture(page, "called");
       await settingsSection(page, "market", "插件市场");
       if (width === 1440) {
+        await writeFile(join(f.pkg, "..", "README.md"), "catalog only");
+        const catalogSHA = f.commit();
+        const before = await get("connectors");
+        await click("检查更新");
+        await expect(page.getByText("已是最新版本")).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: "确认更新" }),
+        ).toHaveCount(0);
+        const unchanged = Object.values((await get("market")).Installed)[0];
+        expect(unchanged.Package.MarketSHA).toBe(catalogSHA);
+        expect(unchanged.Package.SHA).toBe(catalogSHA);
+        expect(unchanged.Package.Key).toBe(installed.Package.Key);
+        expect(await get("connectors")).toEqual(before);
+        expect((await get("skills")).library.items[0].enabled).toBeTruthy();
+        expect(countSecrets()).toBe(1);
+        expect(await readFile(script, "utf8")).toContain("initialize");
         await writeFile(join(f.pkg, "changes.txt"), "update");
         const sha = f.commit();
         await click("检查更新");
@@ -239,3 +292,31 @@ for (const width of [390, 1440]) {
     },
   );
 }
+
+test("设备解绑后本人可清除遗留的插件删除提示", async ({ page, hubHome }) => {
+  await page.goto("/settings?section=market");
+  await expect(page.getByText("没有清单", { exact: true })).toBeVisible();
+  const db = openFixtureDatabase(join(hubHome, "alex.db"));
+  try {
+    db.prepare(
+      "INSERT OR REPLACE INTO system_state(key,value) VALUES(?,?)",
+    ).run(
+      "owner-market-v1",
+      JSON.stringify({
+        Retired: { prior: { Node: "removed-node", Name: "former-plugin" } },
+      }),
+    );
+  } finally {
+    db.close();
+  }
+  await page.reload();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "former-plugin" }),
+  ).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "清除提示", exact: true }).click();
+  await expect(page.getByText(/former-plugin/)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("没有清单", { exact: true })).toBeVisible();
+  await expect(page.getByText(/former-plugin/)).toHaveCount(0);
+});

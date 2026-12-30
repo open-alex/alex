@@ -14,6 +14,7 @@ type Service = {
   Unsupported: boolean;
   Endpoint: { command: string; args: string[] | null; url: string };
   RootEnv: Record<string, string> | null;
+  Sensitive: Record<string, boolean> | null;
   Variables: Record<string, string> | null;
 };
 type Installation = {
@@ -21,6 +22,8 @@ type Installation = {
   Node: string;
   Entry: string;
   Skills: string[] | null;
+  LocalSkills: string[] | null;
+  SkillIssues: Record<string, string> | null;
   Package: {
     Key: string;
     SHA: string;
@@ -122,6 +125,22 @@ function Summary({ item }: { item: Installation }) {
           {t`技能`} · {item.Skills.join(", ")}
         </Link>
       )}
+      {!!item.LocalSkills?.length && (
+        <p>
+          {t`以下技能引用插件目录，只能在安装设备上使用`} ·{" "}
+          {item.LocalSkills.join(", ")}
+        </p>
+      )}
+      {Object.entries(item.SkillIssues ?? {}).map(([name, reason]) => (
+        <p key={name}>
+          {t`已跳过技能`} · {name} ·{" "}
+          {reason === "files"
+            ? t`文件无法读取、编码无效或超出大小限制`
+            : reason === "conflict"
+              ? t`技能重名或技能库已满`
+              : t`技能格式不支持、资源无效或包含敏感信息`}
+        </p>
+      ))}
       {!!p.Skipped?.length && (
         <p>
           {t`未加载`} · {p.Skipped.join(", ")}
@@ -293,6 +312,21 @@ export function MarketCard() {
                 disabled={busy}
                 onClick={() => act("cleanup", "", { Entry: id })}
               >{t`重试`}</Button>
+              {devices.data && !nodes.some((n) => n.id === item.Node) && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        t`设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？`,
+                      )
+                    )
+                      void act("dismiss", "", { Entry: id });
+                  }}
+                >{t`清除提示`}</Button>
+              )}
             </div>
           </div>
         ))}
@@ -471,7 +505,7 @@ export function MarketCard() {
                         }}
                       >
                         {!!s.Endpoint.command && (
-                          <p>{t`检查时会以设备用户身份运行此命令。配置值由 Hub 加密保存，仅传给该进程。`}</p>
+                          <p>{t`检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。`}</p>
                         )}
                         {[...new Set(Object.values(s.Variables ?? {}))].map(
                           (k) => (
@@ -480,7 +514,15 @@ export function MarketCard() {
                               <input
                                 className="ws-input w-full"
                                 name={k}
-                                type="password"
+                                type={
+                                  !s.Sensitive ||
+                                  Object.entries(s.Variables ?? {}).some(
+                                    ([env, input]) =>
+                                      input === k && s.Sensitive?.[env],
+                                  )
+                                    ? "password"
+                                    : "text"
+                                }
                                 autoComplete="new-password"
                                 required
                               />

@@ -13,12 +13,14 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/plugin"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
+const rootToken = "${CLAUDE_PLUGIN_ROOT}"
 const Method = "node.market"
 const RunMethod = "node.market.run"
 const Official = "https://github.com/open-alex/alex-ext"
@@ -32,6 +34,8 @@ type Result struct {
 	Entries          []Entry
 	Package          Package
 	Skills           []map[string]string
+	SkillPaths       []string
+	InvalidSkills    []string
 }
 type Package struct {
 	Key, MarketSHA, SHA, Name, Version, Digest, Review string
@@ -134,15 +138,36 @@ func Device(ctx context.Context, home string, q Query) Result {
 	if err != nil || !clean(m.Name+m.Version) {
 		return fail("invalid")
 	}
-	key := domain.ComputeHash(q.Key, root.SHA, snap.SHA)
-	dest := filepath.Join(dir, key)
-	p := Package{Key: key, MarketSHA: root.SHA, SHA: snap.SHA, Name: m.Name, Version: m.Version}
+	// Only newly fetched files are sealed. Verification must never change
+	// the retained copy or repair a file that did not match.
+	if err := filepath.WalkDir(snap.Dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return os.Chmod(path, info.Mode().Perm()&^0222)
+	}); err != nil {
+		return fail("storage")
+	}
+	p := Package{MarketSHA: root.SHA, SHA: snap.SHA, Name: m.Name, Version: m.Version}
 	p.Files, p.Digest, err = fingerprint(snap.Dir)
 	if err != nil {
 		return fail("invalid")
 	}
+	// Two commits can select exactly the same plugin. Include effective
+	// manifest inputs supplied by the catalog even if absent from the tree.
+	definitions := map[string]json.RawMessage{}
+	for name, s := range m.MCPServers {
+		definitions[name] = s.Raw
+	}
+	inputs, _ := json.Marshal([]any{definitions, m.UserConfig, m.Skills})
+	p.Key = domain.ComputeHash(q.Key, p.Digest, string(inputs))
+	dest := filepath.Join(dir, p.Key)
 	p.Services, p.Skipped = services(m, dest)
-	out.Skills, err = readSkills(snap.Dir, m.Skills, dest)
+	err = out.readSkills(snap.Dir, m.Skills, dest)
 	if err != nil {
 		return fail("skills")
 	}
@@ -163,40 +188,57 @@ func Device(ctx context.Context, home string, q Query) Result {
 	return out
 }
 
-func readSkills(dir string, files []string, dest string) ([]map[string]string, error) {
-	var sets []map[string]string
+func (out *Result) readSkills(dir string, files []string, dest string) error {
 	remaining := protocol.MaxBundleBytes
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = root.Close() }()
 	for _, f := range files {
 		if filepath.Base(f) != "SKILL.md" {
 			continue
 		}
-		prefix := strings.TrimSuffix(f, "SKILL.md")
-		set := map[string]string{}
-		for _, path := range files {
-			name, ok := strings.CutPrefix(path, prefix)
-			if !ok || name != "SKILL.md" && !protocol.ValidSkillFile(name) {
-				continue
-			}
-			st, err := root.Stat(path)
-			if err != nil || st.Size() > int64(remaining) {
-				return nil, fs.ErrInvalid
-			}
-			b, err := root.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			set[name] = strings.ReplaceAll(string(b), "${CLAUDE_PLUGIN_ROOT}", dest)
-			remaining -= len(set[name])
-			if remaining < 0 {
-				return nil, fs.ErrInvalid
-			}
+		set, size, err := readSkill(root, files, strings.TrimSuffix(f, "SKILL.md"), dest, remaining)
+		if err != nil {
+			out.InvalidSkills = append(out.InvalidSkills, f)
+			continue
 		}
-		sets = append(sets, set)
+		out.Skills = append(out.Skills, set)
+		out.SkillPaths = append(out.SkillPaths, f)
+		remaining -= size
 	}
-	return sets, nil
+	return nil
+}
+
+func readSkill(root *os.Root, files []string, prefix, dest string, remaining int) (map[string]string, int, error) {
+	set := map[string]string{}
+	size := 0
+	for _, path := range files {
+		name, ok := strings.CutPrefix(path, prefix)
+		if !ok || name != "SKILL.md" && !protocol.ValidSkillFile(name) {
+			continue
+		}
+		st, err := root.Stat(path)
+		if err != nil || st.Size() > int64(remaining-size) || name == "SKILL.md" && st.Size() > 36000 {
+			return nil, 0, fs.ErrInvalid
+		}
+		b, err := root.ReadFile(path)
+		if err != nil || !utf8.Valid(b) {
+			return nil, 0, fs.ErrInvalid
+		}
+		text := strings.ReplaceAll(string(b), rootToken, dest)
+		size += len(text)
+		if size > remaining {
+			return nil, 0, fs.ErrInvalid
+		}
+		set[name] = text
+	}
+	md := set["SKILL.md"]
+	delete(set, "SKILL.md")
+	if _, err := protocol.CheckSkillFiles(set); err != nil {
+		return nil, 0, err
+	}
+	set["SKILL.md"] = md
+	return set, size, nil
 }

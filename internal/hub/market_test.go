@@ -200,15 +200,81 @@ func TestPluginVault(t *testing.T) {
 		t.Fatal("invalid vault data")
 	}
 	q := connector.Request{Ref: ref}
-	list := connector.RunEndpoint(ctx, ep, q, env)
+	list := connector.RunEndpoint(ctx, ep, q, &connector.Runtime{Secrets: env})
 	if len(list.Tools) != 1 {
 		t.Fatal("missing peer tool", list.Error)
 	}
 	q.Tool, q.Digest = "echo", list.Tools[0].Digest
-	if r := connector.RunEndpoint(ctx, ep, q, env); r.Text != "" || !strings.Contains(r.Error, "敏感信息") {
+	if r := connector.RunEndpoint(ctx, ep, q, &connector.Runtime{Secrets: env}); r.Text != "" || !strings.Contains(r.Error, "敏感信息") {
 		t.Fatal("echo was not blocked")
 	}
 	if _, err = h.changeConnection(ctx, connectionAction{Action: "remove", Name: "probe", Revision: c.Revision}); err != nil || h.vault.HasSecret(ctx, name) {
 		t.Fatal("orphaned credential")
+	}
+}
+
+func TestPluginSkillIsolation(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	p := installation{Node: "one", Package: market.Package{Key: "fixture"}}
+	input := market.Result{
+		SkillPaths: []string{"bad", "local", "portable"},
+		Skills: []map[string]string{
+			{"SKILL.md": "---\nname: bad\nmodel: unwanted\ndescription: bad\n---\nNo"},
+			{"SKILL.md": "---\nname: local\nlicense: MIT\nallowed-tools: [Bash, Read]\ndescription: local skill\n---\nUse /node/plugins/fixture/bin"},
+			{"SKILL.md": "---\nname: portable\ndescription: on both devices\n---\nPortable"},
+		},
+	}
+	skills := p.collectSkills(input)
+	if len(skills) != 2 || p.SkillIssues["bad"] == "" || len(p.LocalSkills) != 1 || p.LocalSkills[0] != "local" {
+		t.Fatal("bad skill affected siblings", p)
+	}
+	if strings.Contains(skills[0].Markdown(), "allowed-tools") || strings.Contains(skills[0].Markdown(), "Bash") {
+		t.Fatal("tool permission in skill")
+	}
+	for i := range skills {
+		skills[i].Enabled = true
+	}
+	b, _ := json.Marshal(skillLibrary{Items: skills})
+	if err := h.store.SetSystemState(ctx, libraryKey, string(b)); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []domain.NodeID{"one", "two"} {
+		got, e := h.selectSkills(ctx, id, domain.HarnessFake, domain.PermPlan, "", true)
+		if e != nil {
+			t.Fatal(e)
+		}
+		group := groupPrefixOn(ctx, h, domain.Profile{Skills: []string{"local", "portable"}}, false, id)
+		for _, text := range []string{got.text, group} {
+			if !strings.Contains(text, "Portable") || strings.Contains(text, "/node/plugins/fixture/bin") != (id == "one") || strings.Contains(text, "allowed-tools") {
+				t.Fatalf("wrong skills on %s", id)
+			}
+		}
+	}
+}
+
+func TestDismissUnpairedPlugin(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	v := marketView{marketState: marketState{Retired: map[string]retiredPlugin{"old": {Node: "paired", Name: "demo"}}}}
+	if err := h.store.UpsertNode(ctx, domain.Node{ID: "paired", Name: "offline", Status: domain.NodeOffline}); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.save(ctx, h, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/settings/market"
+	a := marketAction{Revision: v.Revision, Action: "dismiss", Entry: "old"}
+	if w := webCall(t, h, "POST", path, a, nil); w.Code != 409 {
+		t.Fatal("paired device dismissal")
+	}
+	if err := h.store.DeleteNode(ctx, "paired"); err != nil {
+		t.Fatal(err)
+	}
+	if w := webCall(t, h, "POST", path, a, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := webCall(t, h, "GET", path, nil, nil); strings.Contains(w.Body.String(), "old") || w.Code != 200 {
+		t.Fatal("dismissal not persisted")
 	}
 }

@@ -2303,6 +2303,10 @@ msgstr "Single-use token · if the new device hasn’t refreshed PATH, use <0>~/
 msgid "令牌只能用一次，兑换后自动失效"
 msgstr "Single-use token; it expires once redeemed"
 
+#: src/pages/MarketCard.tsx
+msgid "以下技能引用插件目录，只能在安装设备上使用"
+msgstr "These skills reference the plugin directory and only work on the device where the plugin is installed"
+
 #: src/pages/ProfileExtras.tsx
 msgid "以前的版本"
 msgstr "Earlier versions"
@@ -7135,6 +7139,10 @@ msgstr "Timed out"
 msgid "已跑完"
 msgstr "Finished"
 
+#: src/pages/MarketCard.tsx
+msgid "已跳过技能"
+msgstr "Skipped skill"
+
 #: src/components/chat/threadActivity.ts
 msgid "已转交终端"
 msgstr "Handed to terminal"
@@ -7378,6 +7386,10 @@ msgstr "Quote an answer"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "引用与执行记录"
 msgstr "References and run records"
+
+#: src/pages/SkillCard.tsx
+msgid "引用插件目录，仅限安装设备"
+msgstr "Uses the plugin directory on this device only"
 
 #: src/components/chat/Composer.tsx
 msgid "引用的那句在这条里"
@@ -8406,6 +8418,14 @@ msgstr "Skill source text"
 #: src/pages/SkillCard.tsx
 msgid "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
 msgstr "Skill library version {0}. Below each device is when the skills were put in place. It does not mean a model used them."
+
+#: src/pages/MarketCard.tsx
+msgid "技能格式不支持、资源无效或包含敏感信息"
+msgstr "Unsupported skill format, invalid resources or sensitive information"
+
+#: src/pages/MarketCard.tsx
+msgid "技能重名或技能库已满"
+msgstr "Duplicate skill name or skill library full"
 
 #. placeholder {0}: node.Name
 #: src/components/nodes/NodeRestart.tsx
@@ -9442,6 +9462,10 @@ msgstr "File"
 #: src/pages/SkillCard.tsx
 msgid "文件太大，请只选择技能说明。"
 msgstr "File too large. Choose only the skill instructions."
+
+#: src/pages/MarketCard.tsx
+msgid "文件无法读取、编码无效或超出大小限制"
+msgstr "Cannot read the file, invalid encoding or size limit exceeded"
 
 #. placeholder {0}: formatBytes(got.file.size)
 #: src/components/preview/FilePreview.tsx
@@ -10702,8 +10726,8 @@ msgid "检查哪个目录"
 msgstr "Directory to check"
 
 #: src/pages/MarketCard.tsx
-msgid "检查时会以设备用户身份运行此命令。配置值由 Hub 加密保存，仅传给该进程。"
-msgstr "Inspection runs this command as the device user. The Hub encrypts settings and sends them only to this process."
+msgid "检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。"
+msgstr "Inspection runs this command as the device user. The Hub encrypts sensitive settings and sends them only to this process."
 
 #: src/pages/MarketCard.tsx
 msgid "检查更新"
@@ -12035,6 +12059,10 @@ msgstr "Clear filters"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
 msgstr "Clear the repository list and stop scheduled updates? Existing projects and local repositories are not affected."
+
+#: src/pages/MarketCard.tsx
+msgid "清除提示"
+msgstr "Dismiss"
 
 #: src/components/chat/Composer.tsx
 #: src/components/look/Menu.tsx
@@ -14074,6 +14102,10 @@ msgstr "Connected. Both the version and commit match the Hub."
 #: src/pages/ProgressPage.tsx
 msgid "设备已登记的检查名"
 msgstr "Check name registered on the device"
+
+#: src/pages/MarketCard.tsx
+msgid "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
+msgstr "This device is unpaired. Dismissing this notice leaves the files on the device for manual removal. Continue?"
 
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"

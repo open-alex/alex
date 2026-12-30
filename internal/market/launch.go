@@ -29,12 +29,14 @@ type Service struct {
 	Ref                           connector.Ref
 	Variables                     map[string]string
 	RootEnv                       map[string]string
+	Sensitive                     map[string]bool
 	Unpinned, Remote, Unsupported bool
 }
 type Launch struct {
 	Key, Digest string
 	Endpoint    connector.Endpoint
 	Environment map[string]string
+	Values      map[string]string
 	Request     connector.Request
 }
 
@@ -43,19 +45,58 @@ func Run(ctx context.Context, home string, l Launch) connector.Result {
 	if !keyPattern.MatchString(l.Key) || !filepath.IsAbs(home) {
 		return bad
 	}
-	_, digest, err := fingerprint(filepath.Join(folder(home), l.Key))
+	installed := filepath.Join(folder(home), l.Key)
+	work, err := os.MkdirTemp(folder(home), ".run-")
+	if err != nil {
+		return connector.Result{Error: say.T("临时工作区不可用")}
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+	// Copy and hash the same bytes. Never run from the retained tree.
+	_, digest, err := copyAndFingerprint(installed, work)
 	if err != nil || digest != l.Digest {
 		return bad
 	}
-	if l.Environment == nil {
-		l.Environment = map[string]string{}
+	for _, arg := range append(slices.Clone(l.Endpoint.Args), l.Endpoint.Command) {
+		if !safeRootPath(arg, installed) {
+			return bad
+		}
 	}
-	return connector.RunEndpoint(ctx, l.Endpoint, l.Request, l.Environment)
+	values := maps.Clone(l.Values)
+	if values == nil {
+		values = map[string]string{}
+	}
+	for k, v := range values {
+		if v == installed {
+			values[k] = work
+		}
+	}
+	return connector.RunEndpoint(ctx, l.Endpoint, l.Request, &connector.Runtime{Installed: installed, Work: work, Values: values, Secrets: l.Environment})
 }
+
+// Only accept a root token as a whole path or flag value. Do not clean
+// away parent components: a symlink can change how the OS resolves them.
+func safeRootPath(arg, root string) bool {
+	prefix, tail, ok := strings.Cut(arg, root)
+	if !ok {
+		return true
+	}
+	if prefix != "" && !strings.HasSuffix(prefix, "=") {
+		return false
+	}
+	if tail == "" {
+		return true
+	}
+	if !strings.HasPrefix(tail, "/") || strings.Contains(tail, root) || strings.ContainsAny(tail, "\\\x00") {
+		return false
+	}
+	return !slices.Contains(strings.Split(tail, "/"), "..")
+}
+
+func fingerprint(dir string) (map[string]string, string, error) { return copyAndFingerprint(dir, "") }
 
 // Hash names, modes, link targets and regular file bytes, including files
 // added by the last invocation. Never follow links or read special files.
-func fingerprint(dir string) (map[string]string, string, error) {
+func copyAndFingerprint(dir, work string) (map[string]string, string, error) {
 	files := map[string]string{}
 	remaining := int64(plugin.MaxBytes)
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -77,6 +118,12 @@ func fingerprint(dir string) (map[string]string, string, error) {
 		if err != nil || !clean(name) || !utf8.ValidString(name) {
 			return fs.ErrInvalid
 		}
+		dest := filepath.Join(work, name)
+		if work != "" {
+			if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+				return err
+			}
+		}
 		h := sha256.New()
 		switch {
 		case st.Mode().IsRegular():
@@ -84,8 +131,17 @@ func fingerprint(dir string) (map[string]string, string, error) {
 			if err != nil {
 				return err
 			}
-			n, err := io.Copy(h, io.LimitReader(f, st.Size()+1))
-			_ = f.Close()
+			defer func() { _ = f.Close() }()
+			var w io.Writer = h
+			if work != "" {
+				copy, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, st.Mode().Perm()|0200)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = copy.Close() }()
+				w = io.MultiWriter(h, copy)
+			}
+			n, err := io.Copy(w, io.LimitReader(f, st.Size()+1))
 			if err != nil || n != st.Size() {
 				return fs.ErrInvalid
 			}
@@ -93,6 +149,14 @@ func fingerprint(dir string) (map[string]string, string, error) {
 			target, err := os.Readlink(path)
 			if err != nil {
 				return err
+			}
+			if work != "" {
+				if !filepath.IsLocal(target) || slices.Contains(strings.Split(target, "/"), "..") {
+					return fs.ErrInvalid
+				}
+				if err := os.Symlink(target, dest); err != nil {
+					return err
+				}
 			}
 			_, _ = io.WriteString(h, target)
 		default:
@@ -129,6 +193,7 @@ func services(m plugin.Manifest, dir string) ([]Service, []string) {
 			s.Endpoint = connector.Endpoint{}
 			s.Variables = nil
 			s.RootEnv = nil
+			s.Sensitive = nil
 		}
 		list = append(list, s)
 	}
@@ -145,8 +210,11 @@ func (s *Service) prepare(server plugin.Server, m plugin.Manifest, dir string) b
 	if dec.Decode(&cfg) != nil || cfg.Bearer != "" {
 		return false
 	}
-	replace := func(raw string) string { return strings.ReplaceAll(raw, "${CLAUDE_PLUGIN_ROOT}", dir) }
+	replace := func(raw string) string { return strings.ReplaceAll(raw, rootToken, dir) }
 	e := cfg.Endpoint
+	if !safeRootPath(e.Command, rootToken) {
+		return false
+	}
 	e.Command = replace(e.Command)
 	if e.Command != "" && !filepath.IsAbs(e.Command) {
 		if strings.Contains(e.Command, "/") {
@@ -157,23 +225,26 @@ func (s *Service) prepare(server plugin.Server, m plugin.Manifest, dir string) b
 		}
 	}
 	for i, arg := range e.Args {
+		if !safeRootPath(arg, rootToken) {
+			return false
+		}
 		e.Args[i] = replace(arg)
 		if strings.Contains(e.Args[i], "${") || !clean(e.Args[i]) {
 			return false
 		}
 	}
 	s.Variables = map[string]string{}
+	s.Sensitive = map[string]bool{}
 	for _, key := range e.Env {
 		s.Variables[key] = key
+		s.Sensitive[key] = m.UserConfig[key].Sensitive
 	}
 	s.RootEnv = map[string]string{}
 	for key, value := range cfg.EnvMap {
-		if value == "${CLAUDE_PLUGIN_ROOT}" {
+		if value == rootToken {
 			s.RootEnv[key] = dir
 			continue
 		}
-		// Prompt for all referenced values, including non-sensitive fields.
-		// A missing sensitivity flag must never cause plaintext persistence.
 		parts := placeholder.FindStringSubmatch(value)
 		if parts == nil {
 			return false
@@ -184,6 +255,7 @@ func (s *Service) prepare(server plugin.Server, m plugin.Manifest, dir string) b
 			}
 		}
 		s.Variables[key] = parts[2]
+		s.Sensitive[key] = m.UserConfig[parts[2]].Sensitive
 	}
 	e.Env = slices.Sorted(maps.Keys(s.Variables))
 	for key := range s.RootEnv {

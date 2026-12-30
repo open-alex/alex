@@ -1660,7 +1660,7 @@ export interface InstructionHistory {
 export interface SkillSource {source: string;skill: string;revision:string}
 export interface SkillPreview {skill?:ManagedSkill;markdown?:string;digest?:string;sources?:SkillSource[]}
 export interface ManagedSkill {
-  plugin?:string;
+  plugin?:string; local_node?:string;
   can_read_as_text?:boolean; read_as_text?:boolean;
   files?:Record<string,string>;history?:ManagedSkill[];
   name:string; description:string; content:string; revision:number; enabled:boolean;

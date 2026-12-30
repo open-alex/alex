@@ -124,6 +124,7 @@ export function SkillCard() {
                   {item.enabled ? t`已启用` : t`未启用`}
                 </summary>
                 <p>{item.description}</p>
+                {item.local_node && <p className={muted}>{t`引用插件目录，仅限安装设备`} · {data.nodes.find(n=>n.id===item.local_node)?.name||item.local_node}</p>}
                 <p className={muted}>
                   {t`${Object.keys(item.files ?? {}).length} 个资源文件`}</p>
                 {item.enabled && !!Object.keys(item.files ?? {}).length && (

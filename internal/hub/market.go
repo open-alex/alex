@@ -26,10 +26,12 @@ type marketSite struct {
 	Access   map[domain.NodeID]string
 }
 type installation struct {
-	URL, Entry string
-	Node       domain.NodeID
-	Package    market.Package
-	Skills     []string
+	URL, Entry  string
+	Node        domain.NodeID
+	Package     market.Package
+	Skills      []string
+	LocalSkills []string
+	SkillIssues map[string]string
 }
 type retiredPlugin struct {
 	Node domain.NodeID
@@ -57,10 +59,11 @@ type marketView struct {
 type pluginBinding struct {
 	Key, Digest, Scope string
 	Endpoint           connector.Endpoint
+	Values             map[string]string `json:",omitempty"`
 }
 
 func (p *pluginBinding) run(ctx context.Context, h *Hub, node domain.NodeID, q connector.Request) connector.Result {
-	l := market.Launch{Key: p.Key, Digest: p.Digest, Endpoint: p.Endpoint, Request: q}
+	l := market.Launch{Key: p.Key, Digest: p.Digest, Endpoint: p.Endpoint, Request: q, Values: p.Values}
 	if p.Scope != "" {
 		missing := connector.Result{Error: say.T("缺少凭据引用")}
 		if h.vault == nil {
@@ -152,6 +155,17 @@ func (v *marketView) change(ctx context.Context, h *Hub, a marketAction) error {
 	if a.Revision != v.Revision {
 		return stale
 	}
+	if a.Action == "dismiss" {
+		p, ok := v.Retired[a.Entry]
+		if !ok {
+			return stale
+		}
+		if _, err := h.store.GetNode(ctx, p.Node); !errors.Is(err, sql.ErrNoRows) {
+			return stale
+		}
+		delete(v.Retired, a.Entry)
+		return v.save(ctx, h, nil, nil, nil, nil)
+	}
 	if a.Action == "cleanup" {
 		return v.cleanup(ctx, h, a.Entry)
 	}
@@ -234,20 +248,21 @@ func (v *marketView) manage(ctx context.Context, h *Hub, a marketAction) error {
 			}
 		}
 		next.Package = out.Package
-		if a.Action == "install" && old.Package.Key == next.Package.Key {
-			return stale
-		}
-		for _, files := range out.Skills {
-			sk, err := inspectSkill(files)
-			if err != nil {
-				if a.Action == "install" {
-					remove(next.Package.Key)
-				}
-				return err
+		if exists && old.Package.Key == next.Package.Key {
+			// No retirement, library rewrite or connector revision bump. Only
+			// advance a checked HEAD, never roll back on browsing an old catalog.
+			if a.Action == "install" {
+				return stale
 			}
-			next.Skills = append(next.Skills, sk.Name)
-			skills = append(skills, skillItem{Skill: sk, Plugin: next.Package.Key, Revision: 1})
+			v.Preview = &old
+			if a.MarketSHA == "" && (old.Package.MarketSHA != next.Package.MarketSHA || old.Package.SHA != next.Package.SHA) {
+				old.Package.MarketSHA, old.Package.SHA = next.Package.MarketSHA, next.Package.SHA
+				v.Installed[id] = old
+				return v.save(ctx, h, nil, nil, nil, nil)
+			}
+			return nil
 		}
+		skills = next.collectSkills(out)
 		if a.Action == "preview" {
 			v.Preview = &next
 			return nil
@@ -308,10 +323,14 @@ func (v *marketView) replace(ctx context.Context, h *Hub, id string, old, next i
 		}
 		delete(v.Installed, id)
 	}
+	next.Skills = nil
+	next.LocalSkills = nil
 	for _, item := range skills {
-		if slices.ContainsFunc(lib.Items, func(s skillItem) bool { return s.Name == item.Name }) {
-			return say.Errorf("技能已存在，请改名或明确替换")
+		if len(lib.Items) >= 100 || slices.ContainsFunc(lib.Items, func(s skillItem) bool { return s.Name == item.Name }) {
+			next.SkillIssues[item.Name] = "conflict"
+			continue
 		}
+		next.recordSkill(item)
 		lib.Items = append(lib.Items, item)
 	}
 	if next.Package.Key != "" {
@@ -346,18 +365,24 @@ func (v *marketView) consent(ctx context.Context, h *Hub, p installation, a mark
 		}
 		binding := &pluginBinding{Key: p.Package.Key, Digest: p.Package.Digest, Endpoint: s.Endpoint}
 		secrets := map[string]string{}
-		if len(s.Variables)+len(s.RootEnv) > 0 {
-			env := map[string]string{}
-			for name, dir := range s.RootEnv {
-				env[name] = dir
+		binding.Values = map[string]string{}
+		for name, dir := range s.RootEnv {
+			binding.Values[name] = dir
+		}
+		env := map[string]string{}
+
+		for name, key := range s.Variables {
+			val := a.Values[key]
+			if val == "" || strings.ContainsRune(val, 0) {
+				return say.Errorf("缺少凭据引用")
 			}
-			for name, key := range s.Variables {
-				val := a.Values[key]
-				if val == "" || strings.ContainsRune(val, 0) {
-					return say.Errorf("缺少凭据引用")
-				}
+			if s.Sensitive == nil || s.Sensitive[name] {
 				env[name] = val
+			} else {
+				binding.Values[name] = val
 			}
+		}
+		if len(env) > 0 {
 			b, _ := json.Marshal(env)
 			binding.Scope = domain.ComputeHash(p.Package.Key, s.Name)
 			secrets[binding.Scope] = string(b)
@@ -389,4 +414,37 @@ func (v *marketView) save(ctx context.Context, h *Hub, lib *skillLibrary, c *con
 		return say.Errorf("容量超限或保存失败")
 	}
 	return h.store.SavePluginSettings(ctx, h.vault, states, values, drop)
+}
+
+func (p *installation) recordSkill(item skillItem) {
+	p.Skills = append(p.Skills, item.Name)
+	if item.LocalNode != "" {
+		p.LocalSkills = append(p.LocalSkills, item.Name)
+	}
+}
+
+func (p *installation) collectSkills(out market.Result) []skillItem {
+	p.SkillIssues = map[string]string{}
+	for _, name := range out.InvalidSkills {
+		p.SkillIssues[name] = "files"
+	}
+	var skills []skillItem
+	for i, files := range out.Skills {
+		path := "SKILL.md"
+		if i < len(out.SkillPaths) {
+			path = out.SkillPaths[i]
+		}
+		sk, err := inspectSkill(files)
+		if err != nil {
+			p.SkillIssues[path] = "invalid"
+			continue
+		}
+		item := skillItem{Skill: sk, Plugin: p.Package.Key, Revision: 1}
+		if item.referencesRoot() {
+			item.LocalNode = p.Node
+		}
+		p.recordSkill(item)
+		skills = append(skills, item)
+	}
+	return skills
 }

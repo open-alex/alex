@@ -2303,6 +2303,10 @@ msgstr "令牌只能用一次 · 若新设备尚未刷新 PATH，可用 <0>~/.lo
 msgid "令牌只能用一次，兑换后自动失效"
 msgstr "令牌只能用一次，兑换后自动失效"
 
+#: src/pages/MarketCard.tsx
+msgid "以下技能引用插件目录，只能在安装设备上使用"
+msgstr "以下技能引用插件目录，只能在安装设备上使用"
+
 #: src/pages/ProfileExtras.tsx
 msgid "以前的版本"
 msgstr "以前的版本"
@@ -7135,6 +7139,10 @@ msgstr "已超时"
 msgid "已跑完"
 msgstr "已跑完"
 
+#: src/pages/MarketCard.tsx
+msgid "已跳过技能"
+msgstr "已跳过技能"
+
 #: src/components/chat/threadActivity.ts
 msgid "已转交终端"
 msgstr "已转交终端"
@@ -7378,6 +7386,10 @@ msgstr "引用一条回答"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "引用与执行记录"
 msgstr "引用与执行记录"
+
+#: src/pages/SkillCard.tsx
+msgid "引用插件目录，仅限安装设备"
+msgstr "引用插件目录，仅限安装设备"
 
 #: src/components/chat/Composer.tsx
 msgid "引用的那句在这条里"
@@ -8406,6 +8418,14 @@ msgstr "技能原文"
 #: src/pages/SkillCard.tsx
 msgid "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
 msgstr "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
+
+#: src/pages/MarketCard.tsx
+msgid "技能格式不支持、资源无效或包含敏感信息"
+msgstr "技能格式不支持、资源无效或包含敏感信息"
+
+#: src/pages/MarketCard.tsx
+msgid "技能重名或技能库已满"
+msgstr "技能重名或技能库已满"
 
 #. placeholder {0}: node.Name
 #: src/components/nodes/NodeRestart.tsx
@@ -9442,6 +9462,10 @@ msgstr "文件"
 #: src/pages/SkillCard.tsx
 msgid "文件太大，请只选择技能说明。"
 msgstr "文件太大，请只选择技能说明。"
+
+#: src/pages/MarketCard.tsx
+msgid "文件无法读取、编码无效或超出大小限制"
+msgstr "文件无法读取、编码无效或超出大小限制"
 
 #. placeholder {0}: formatBytes(got.file.size)
 #: src/components/preview/FilePreview.tsx
@@ -10702,8 +10726,8 @@ msgid "检查哪个目录"
 msgstr "检查哪个目录"
 
 #: src/pages/MarketCard.tsx
-msgid "检查时会以设备用户身份运行此命令。配置值由 Hub 加密保存，仅传给该进程。"
-msgstr "检查时会以设备用户身份运行此命令。配置值由 Hub 加密保存，仅传给该进程。"
+msgid "检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。"
+msgstr "检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。"
 
 #: src/pages/MarketCard.tsx
 msgid "检查更新"
@@ -12035,6 +12059,10 @@ msgstr "清空筛选"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
 msgstr "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
+
+#: src/pages/MarketCard.tsx
+msgid "清除提示"
+msgstr "清除提示"
 
 #: src/components/chat/Composer.tsx
 #: src/components/look/Menu.tsx
@@ -14074,6 +14102,10 @@ msgstr "设备已在线，版本与提交号均和 Alex 一致。"
 #: src/pages/ProgressPage.tsx
 msgid "设备已登记的检查名"
 msgstr "设备已登记的检查名"
+
+#: src/pages/MarketCard.tsx
+msgid "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
+msgstr "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
 
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"

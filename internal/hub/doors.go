@@ -85,7 +85,7 @@ var doors = map[string]door{
 	"POST /api/v1/settings/extensions":           {who: onlyTheOwner},
 	"POST /api/v1/settings/discovery":            {who: onlyTheOwner},
 	"POST /api/v1/settings/market":               {who: ownerSettingsPage, say: settingsAreHis},
-	"POST /api/v1/settings/connectors":           {who: onlyTheOwner},
+	"POST /api/v1/settings/connectors":           {who: ownerSettingsPage, say: settingsAreHis},
 	"POST /api/v1/settings/skills":               {who: onlyTheOwner},
 	"POST /api/v1/settings/skills/preview":       {who: onlyTheOwner},
 	"POST /api/v1/settings/meet":                 {who: onlyTheOwner}, // his click on a card, see decideMeeting
