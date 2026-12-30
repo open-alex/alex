@@ -13,6 +13,9 @@ type DeviceSession struct {
 	Title   string    `json:"title"`
 	Started time.Time `json:"started,omitzero"`
 	Updated time.Time `json:"updated,omitzero"`
+	Dir     string    `json:"-"`                 // stays on the device
+	Repo    string    `json:"repo,omitempty"`    // address of the repository it was in, without credentials
+	RepoID  string    `json:"repo_id,omitempty"` // the same as in the list of repositories
 }
 
 // SessionSource tells how reading one tool went. Without a Problem the list has

@@ -70,12 +70,8 @@ func (h *Hub) repoState(ctx context.Context) (repositoryState, error) {
 	}
 	return s, e
 }
-func repoID(parts ...string) string { return domain.ComputeHash(parts...)[:24] }
 func repoIdentity(n domain.NodeID, c protocol.RepositoryIdentity) string {
-	if c.Remote != "" {
-		return repoID("origin", c.Remote)
-	}
-	return repoID("local", string(n), c.Main)
+	return c.ID(n)
 }
 func (s repositoryState) groups() []repoGroup {
 	found := map[string]int{}

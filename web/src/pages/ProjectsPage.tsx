@@ -3,6 +3,7 @@ import { MergeProject } from "@/components/MergeProject";
 import { DeleteProject } from "./DeleteProject";
 import { ProjectCheck } from "./ProjectCheck";
 import { FilingDot, ProjectFiling } from "./ProjectFiling";
+import { ProjectSessions } from "./ProjectSessions";
 import { ProjectForm } from "./ProjectForm";
 import { ProjectWhere } from "./ProjectWhere";
 import { clockTime, missionDisplay, useWorkStatus, waitTime } from "@/lib/workStatus";
@@ -272,6 +273,7 @@ export function ProjectsPage() {
                     ))}
                   </CardContent>
                 </Card>
+                <ProjectSessions key={"sessions " + p.id} project={p.id} />
                 <ProjectWhere project={p} edit={() => setDialog("edit")} make={() => setDialog("directory")} />
                 <ProjectCheck project={p} />
               </div>

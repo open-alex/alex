@@ -53,7 +53,7 @@ func (s *Store) MergeProject(ctx context.Context, from, into string) error {
 			node_id=iif(cwd='' AND ?4<>'',?3,node_id),cwd=iif(cwd='',?4,cwd) WHERE project_id=?1`, from, into, string(at.NodeID), at.Path); err != nil {
 			return err
 		}
-		for _, table := range []string{"threads", "triggers"} {
+		for _, table := range []string{"threads", "triggers", "device_sessions"} {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET project_id=? WHERE project_id=?`, into, from); err != nil {
 				return err
 			}

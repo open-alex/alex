@@ -80,7 +80,7 @@ func TestSessionsOfADeviceAreRegisteredOnce(t *testing.T) {
 	if err := h.store.DeleteNode(t.Context(), domain.NodeID("nod_mac")); err != nil {
 		t.Fatal(err)
 	}
-	if left, err := h.store.DeviceSessions(t.Context(), "nod_mac", "", "", 10); err != nil || left.Total != 0 || len(left.Sources) != 0 {
+	if left, err := h.store.DeviceSessions(t.Context(), store.DeviceSessionQuery{Node: "nod_mac", Limit: 10}); err != nil || left.Total != 0 || len(left.Sources) != 0 {
 		t.Fatalf("%+v %v", left, err)
 	}
 }
@@ -102,5 +102,73 @@ func TestAssistantRegistersSessionsWhenAsked(t *testing.T) {
 	out, refused := calls(t, h, cmd, deviceSessionsTool, map[string]any{"device": "MAC", "scan": true})
 	if raw, _ := json.Marshal(out); refused != "" || !strings.Contains(string(raw), "慢查询") || !strings.Contains(string(raw), "/nodes/nod_mac") {
 		t.Fatalf("%s %s", refused, raw)
+	}
+}
+
+// A repository tells the project only where it is in one alone. For the rest the
+// assistant may suggest, and nothing is in a project before the owner says so.
+func TestSessionsGoIntoProjectsWhenHeAgrees(t *testing.T) {
+	h, mac := ownerDesk(t)
+	folder := func(remote string) []store.ProjectFolder {
+		id := protocol.RepositoryIdentity{Remote: remote}.ID("")
+		return []store.ProjectFolder{{NodeID: "nod_mac", Path: "/w/" + remote, VCS: "git", GitRoot: "/w/" + remote, RepositoryID: id, Remote: remote}}
+	}
+	ids := map[string]string{}
+	for name, remote := range map[string]string{"Shop": "example.org/me/shop", "Work": "example.org/me/work", "Oncall": "example.org/me/work"} {
+		id, err := h.store.LinkRepositoryFolders(t.Context(), "", name, folder(remote))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	one := func(id, remote string) protocol.DeviceSession {
+		return protocol.DeviceSession{Source: "codex", ID: id, Title: "说 " + id, Repo: remote, RepoID: protocol.RepositoryIdentity{Remote: remote}.ID("")}
+	}
+	mac.outside(protocol.DeviceSessions{
+		Sessions: []protocol.DeviceSession{one("a", "example.org/me/shop"), one("b", "example.org/me/work"), one("c", "example.org/me/work"), {Source: "codex", ID: "d", Title: "hi"}},
+		Sources:  []protocol.SessionSource{{Source: "codex", Count: 4}},
+	})
+	const page = "/api/v1/nodes/nod_mac/sessions"
+	registered(t, h, "POST", page, 200)
+	if got := registered(t, h, "GET", page+"?suggested=1", 200); got.Total != 1 || got.Suggested != 1 || got.Sessions[0].ID != "a" || got.Sessions[0].Project != ids["Shop"] {
+		t.Fatalf("%+v", got)
+	}
+	chat(t, h, "把这些会话归到项目里", map[string]string{"harness": "cc"})
+	cmd := mac.dispatched(1)
+	suggest := func(id, project string) map[string]any {
+		return map[string]any{"device": "mac", "suggest": []map[string]string{{"source": "codex", "id": id, "project_id": project}}}
+	}
+	if out, refused := calls(t, h, cmd, deviceSessionsTool, suggest("b", ids["Oncall"])); refused != "" || out["suggested"] != 1.0 {
+		t.Fatal(out, refused)
+	}
+	if out, _ := calls(t, h, cmd, deviceSessionsTool, suggest("c", "prj_nowhere")); out["suggested"] != 0.0 {
+		t.Fatal(out)
+	}
+	in := func(name string) int {
+		return registered(t, h, "GET", "/api/v1/projects/"+ids[name]+"/sessions", 200).Total
+	}
+	if in("Shop")+in("Oncall") != 0 {
+		t.Fatal("he has not agreed yet")
+	}
+	file := func(id, project string) {
+		t.Helper()
+		if w := webCall(t, h, "POST", page+"/filing", map[string]any{"sessions": []map[string]string{{"source": "codex", "id": id, "project_id": project}}}, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	file("a", ids["Shop"])
+	file("b", "") // not that one, and no other
+	registered(t, h, "POST", page, 200)
+	if out, _ := calls(t, h, cmd, deviceSessionsTool, suggest("b", ids["Oncall"])); out["suggested"] != 0.0 {
+		t.Fatal("his choice was changed")
+	}
+	if got := registered(t, h, "GET", page, 200); got.Suggested != 0 || got.Total != 4 || in("Shop") != 1 {
+		t.Fatalf("%+v", got)
+	}
+	if err := h.store.DeleteProject(t.Context(), ids["Shop"]); err != nil {
+		t.Fatal(err)
+	}
+	if got := registered(t, h, "GET", page+"?q=a", 200); got.Sessions[0].Project != "" || got.Sessions[0].By != "" {
+		t.Fatalf("%+v", got)
 	}
 }

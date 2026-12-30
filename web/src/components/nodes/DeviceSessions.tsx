@@ -5,13 +5,14 @@ import { useState } from "react";
 import { api, type NodeInfo } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
+import { Select } from "@/components/affect/select-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Issue } from "@/components/MissionActions";
 import { formatRelativeTime } from "@/components/models/modelUtils";
 
 const step = 20;
-const named = (source: string) => ({ cursor: "Cursor", opencode: "OpenCode" })[source] ?? HARNESS_DISPLAY[source]?.label ?? source;
+export const named = (source: string) => ({ cursor: "Cursor", opencode: "OpenCode" })[source] ?? HARNESS_DISPLAY[source]?.label ?? source;
 
 /** 设备页上：本人直接在这台设备的编程工具里聊的会话，只有目录，没有正文。 */
 export function DeviceSessions({ node }: { node: NodeInfo }) {
@@ -19,9 +20,11 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
   const online = node.Status === "online";
   const [source, setSource] = useState("");
   const [limit, setLimit] = useState(step);
+  const [reviewing, setReviewing] = useState(false);
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const list = useQuery({
-    queryKey: ["deviceSessions", node.ID, source, limit],
-    queryFn: () => api.deviceSessions(node.ID, source, limit),
+    queryKey: ["deviceSessions", node.ID, reviewing ? "suggested" : source, limit],
+    queryFn: () => (reviewing ? api.deviceSessions(node.ID, "", 1000, true) : api.deviceSessions(node.ID, source, limit, false)),
     placeholderData: keepPreviousData,
   });
   const scan = useMutation({
@@ -32,6 +35,16 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
       return qc.invalidateQueries({ queryKey: ["deviceSessions", node.ID] });
     },
   });
+  const file = useMutation({
+    mutationFn: (sessions: { source: string; id: string; project_id: string }[]) => api.fileDeviceSessions(node.ID, sessions),
+    onSuccess: (_, sessions) => {
+      if (sessions.length > 1) setReviewing(false);
+      void qc.invalidateQueries({ queryKey: ["projectSessions"] });
+      return qc.invalidateQueries({ queryKey: ["deviceSessions", node.ID] });
+    },
+  });
+  const known = projects.data ?? [];
+  const options = [{ value: "", label: t`没归项目` }, ...known.map((p) => ({ value: p.id, label: p.name }))];
   const page = list.data;
   const sources = (page?.sources ?? []).filter((s) => s.count > 0);
   const all = sources.reduce((n, s) => n + s.count, 0);
@@ -41,7 +54,7 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
     <Card as="section" aria-label={t`其他工具里的会话`}>
       <CardHeader
         title={t`其他工具里的会话`}
-        description={t`你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。`}
+        description={t`你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。`}
         action={
           <Button
             size="sm"
@@ -57,11 +70,22 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
       />
       <CardContent>
         <div className="flex flex-col gap-3 text-[12.5px]">
-          <Issue error={scan.error || list.error} />
+          <Issue error={scan.error || list.error || file.error || projects.error} />
+          {(reviewing || !!page?.suggested) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--sunken)] px-3 py-2">
+              <span>{reviewing ? t`核对这 ${page?.suggested ?? 0} 条建议，不对的先在右边改掉，再确认。` : t`有 ${page?.suggested ?? 0} 条归类建议，确认后才归进项目。`}</span>
+              <span className="flex gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setReviewing(!reviewing)}>{reviewing ? t`先不确认` : t`核对建议`}</Button>
+                {reviewing && !!page?.sessions.length && !list.isPlaceholderData && (
+                  <Button size="sm" loading={file.isPending} onClick={() => file.mutate(page.sessions.map((s) => ({ source: s.source, id: s.id, project_id: s.project_id ?? "" })))}>{t`确认这 ${page.sessions.length} 条`}</Button>
+                )}
+              </span>
+            </div>
+          )}
           {unread.map((s) => (
             <div key={s.source} className="text-[var(--attention-fg)]">{t`${named(s.source)}：${s.problem ?? ""}`}</div>
           ))}
-          {sources.length > 1 && (
+          {sources.length > 1 && !reviewing && (
             <div className="max-w-full overflow-x-auto">
               <SegmentedControl
                 size="sm"
@@ -76,24 +100,30 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
               />
             </div>
           )}
-          {page && !page.sessions.length ? (
+          {page && !page.sessions.length && !reviewing ? (
             <div className="text-[var(--ink-3)]">
               {page.scanned ? t`扫描过了，没有发现会话。` : online ? t`还没有扫描过。` : t`还没有扫描过，设备连上后再扫描。`}
             </div>
           ) : (
             <ul className="divide-y divide-[var(--hairline)]">
               {page?.sessions.map((s) => (
-                <li key={s.source + s.id} data-device-session={s.id} className="flex items-center gap-2.5 py-2.5 first:pt-0 last:pb-0">
+                <li key={s.source + s.id} data-device-session={s.id} className="flex flex-wrap items-center gap-2.5 py-2.5 first:pt-0 last:pb-0 sm:flex-nowrap">
                   <ExecutorLogo executor={s.source} size="sm" variant="glyph" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-[var(--ink)]" title={s.title}>{s.title || t`没有标题`}</div>
                     <div className="mt-0.5 flex min-w-0 gap-1.5 text-[11px] text-[var(--ink-3)]">
                       <span className="shrink-0">{named(s.source)}</span>
                       <span>·</span>
+                      {s.repo && <><span className="max-w-[60%] truncate" title={s.repo}>{s.repo.split("/").slice(-2).join("/")}</span><span>·</span></>}
                       <span className="truncate font-mono" title={s.id}>{s.id}</span>
                     </div>
                   </div>
                   <span className="shrink-0 text-[11px] text-[var(--ink-3)]" title={s.updated && new Date(s.updated).toLocaleString()}>{formatRelativeTime(s.updated)}</span>
+                  <div className="flex w-full items-center justify-end gap-2 sm:w-[230px] sm:shrink-0">
+                    {s.project_by === "suggested" && <span className="shrink-0 text-[11px] text-[var(--attention-fg)]">{t`建议`}</span>}
+                    <Select size="sm" className="w-[180px]" align="end" options={options} value={known.some((p) => p.id === s.project_id) ? s.project_id! : ""} disabled={!projects.data || file.isPending}
+                      aria-label={t`「${s.title}」归到哪个项目`} onChange={(project_id) => file.mutate([{ source: s.source, id: s.id, project_id }])} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -101,7 +131,7 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
           {(rest > 0 || page?.scanned) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-3)]">
               <span>{page?.scanned && t`${formatRelativeTime(page.scanned)}扫描`}</span>
-              {rest > 0 && limit < 1000 && <Button size="sm" variant="secondary" loading={list.isFetching} onClick={() => setLimit(Math.min(limit + 100, 1000))}>{t`还有 ${rest} 条，再看一些`}</Button>}
+              {rest > 0 && !reviewing && limit < 1000 && <Button size="sm" variant="secondary" loading={list.isFetching} onClick={() => setLimit(Math.min(limit + 100, 1000))}>{t`还有 ${rest} 条，再看一些`}</Button>}
             </div>
           )}
         </div>
