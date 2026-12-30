@@ -10303,6 +10303,10 @@ msgstr "Nothing found. Try another word."
 msgid "没有找到这条消息"
 msgstr "Could not find this message"
 
+#: src/components/chat/Talk.tsx
+msgid "没有指定模型，用这台设备的默认模型"
+msgstr "No model chosen, so this device uses its default"
+
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有提交号，看不出和 Alex 是不是同一版"
 msgstr "No commit hash, so it can’t be compared with Alex"
@@ -14563,6 +14567,7 @@ msgid "默认档位的候选已移除，请恢复或更换候选。"
 msgstr "Restore or replace the removed candidates in the default tier."
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/Talk.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/pages/NodeDetailPage.tsx
