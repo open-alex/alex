@@ -1628,6 +1628,7 @@ msgstr "不回了"
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 
+#: src/components/chat/ProjectGuess.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不归项目"
 msgstr "不归项目"
@@ -3355,6 +3356,10 @@ msgstr "其他机器无法连接 <0>{0}</0>。"
 #: src/pages/SettingsPage.tsx
 msgid "其他设置"
 msgstr "其他设置"
+
+#: src/components/chat/ProjectGuess.tsx
+msgid "其他项目…"
+msgstr "其他项目…"
 
 #: src/pages/ProfileEditor.tsx
 msgid "内容变了，重新勾一次"
@@ -6864,6 +6869,10 @@ msgstr "归到一起"
 #: src/pages/OutsidePage.tsx
 msgid "归到哪个项目"
 msgstr "归到哪个项目"
+
+#: src/components/chat/ProjectGuess.tsx
+msgid "归到哪个项目？"
+msgstr "归到哪个项目？"
 
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"

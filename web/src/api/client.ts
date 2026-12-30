@@ -1755,6 +1755,8 @@ export const api = {
       unread_reply?: string;
       topic?: Topic;
       no_matter?: boolean;
+      /** 没归成项目时最像的几个，最像的在前。归了或说了不归，就没有。 */
+      project_guesses?: { id: string; name: string }[];
       messages: MessageInfo[] | null;
       /** By message ID. */
       stops?: Record<string, Stopping>;

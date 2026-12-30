@@ -1,25 +1,32 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
 const (
-	mostProjects  = 20 // to choose from in one question
-	recentTitles  = 6  // of each that say what it is about
-	recentThreads = 40 // looked at again once there is another project, see fileRecent
+	mostProjects  = 20   // to choose from in one question
+	likeTitles    = 6    // of each that are most like the conversation in question
+	filedTitles   = 1000 // of all that he put in a project, to choose those from
+	guesses       = 3
+	guessKey      = "project-guess:" // and the conversation
+	recentThreads = 40               // looked at again once there is another project, see fileRecent
 )
 
 // considerProject lists a conversation in the project that it is about, if that is
@@ -67,7 +74,7 @@ func lookForProject(ctx context.Context, h *Hub, id domain.ThreadID) (found proj
 	if !ok {
 		return found
 	}
-	hints, err := projectHints(ctx, h, projects, id)
+	hints, err := projectHints(ctx, h, projects, id, now)
 	if err != nil {
 		return found
 	}
@@ -79,7 +86,11 @@ func lookForProject(ctx context.Context, h *Hub, id domain.ThreadID) (found proj
 		return found
 	}
 	v, ok := inPassing(ctx, h, decide.WhichProject(now, hints), onThisDevice, addressPatience)
-	if found.mute = !ok; !ok || v.Sure < decide.SureOfProject {
+	if found.mute = !ok; !ok {
+		return found
+	}
+	if v.Sure < decide.SureOfProject || !strings.HasPrefix(v.Choice, "P") {
+		keepGuesses(ctx, h, id, likeliest(projects, v.Answer))
 		return found
 	}
 	for i, p := range projects {
@@ -149,7 +160,14 @@ func projectWords(text string) string {
 	return bothEnds(strings.Join(strings.Fields(store.RedactAndBoundPreview(text, 1200)), " "), 200)
 }
 
-func projectHints(ctx context.Context, h *Hub, projects []store.Project, but domain.ThreadID) ([]decide.ProjectHint, error) {
+// projectHints shows of each project what the owner put there himself, here or on a device,
+// and of that what is most like this conversation. So each that he files tells more about the
+// next. What was only guessed is no evidence for the next guess.
+func projectHints(ctx context.Context, h *Hub, projects []store.Project, but domain.ThreadID, now decide.Matter) ([]decide.ProjectHint, error) {
+	known, err := h.store.TitlesInProjects(ctx, filedTitles)
+	if err != nil {
+		return nil, err
+	}
 	page, err := h.store.ListThreadPage(ctx, store.ThreadFilter{Limit: 200})
 	if err != nil {
 		return nil, err
@@ -162,11 +180,18 @@ func projectHints(ctx context.Context, h *Hub, projects []store.Project, but dom
 	if err != nil {
 		return nil, err
 	}
+	for _, th := range page.Threads { // by its goal or its directory
+		p := in[th.ID]
+		if p != nil && p.By == "" && !slices.ContainsFunc(known, func(one store.TitleInProject) bool { return one.Thread == th.ID }) {
+			known = append(known, store.TitleInProject{Thread: th.ID, Project: p.ID, Title: th.Title})
+		}
+	}
+	known = slices.DeleteFunc(known, func(one store.TitleInProject) bool { return one.Thread != "" && one.Thread == but })
 	titles := map[string][]string{}
-	for _, th := range page.Threads {
-		// What was only guessed is no evidence for the next guess.
-		if p := in[th.ID]; p != nil && p.By == "" && th.ID != but && len(titles[p.ID]) < recentTitles {
-			titles[p.ID] = append(titles[p.ID], forClassifier(cleanThreadTitle(th.Title), 0))
+	for _, one := range mostLike(known, now) {
+		title := forClassifier(cleanThreadTitle(one.Title), 0)
+		if title != "" && len(titles[one.Project]) < likeTitles && !slices.Contains(titles[one.Project], title) {
+			titles[one.Project] = append(titles[one.Project], title)
 		}
 	}
 	out := make([]decide.ProjectHint, 0, len(projects))
@@ -174,6 +199,111 @@ func projectHints(ctx context.Context, h *Hub, projects []store.Project, but dom
 		out = append(out, decide.ProjectHint{Name: forClassifier(p.Name, 0), About: projectWords(p.Description), Recent: titles[p.ID]})
 	}
 	return out, nil
+}
+
+// mostLike puts those first that share the rarest words with it. The others keep their order.
+func mostLike(known []store.TitleInProject, now decide.Matter) []store.TitleInProject {
+	wordsOf := func(text string) map[string]bool {
+		words := map[string]bool{}
+		for _, w := range sag2.Tokenize(text) {
+			if utf8.RuneCountInString(w) > 1 {
+				words[w] = true
+			}
+		}
+		return words
+	}
+	type scored struct {
+		store.TitleInProject
+		words map[string]bool
+		score float64
+	}
+	all, in := make([]scored, 0, len(known)), map[string]int{}
+	for _, one := range known {
+		words := wordsOf(one.Title)
+		for w := range words {
+			in[w]++
+		}
+		all = append(all, scored{one, words, 0})
+	}
+	said := wordsOf(now.Title + " " + now.First + " " + now.Answer)
+	for i := range all {
+		for w := range all[i].words {
+			if said[w] {
+				all[i].score += math.Log(1 + float64(len(all))/float64(in[w]))
+			}
+		}
+	}
+	slices.SortStableFunc(all, func(a, b scored) int { return cmp.Compare(b.score, a.score) })
+	out := make([]store.TitleInProject, 0, len(all))
+	for _, one := range all {
+		out = append(out, one.TitleInProject)
+	}
+	return out
+}
+
+// likeliest has the few projects to offer when it is not sure enough. Even if it finds that
+// there is none, or cannot tell, the right one is nearly always among the first three.
+func likeliest(projects []store.Project, a decide.Answer) []string {
+	type likely struct {
+		id   string
+		odds float64
+	}
+	var all []likely
+	for i, p := range projects {
+		option := fmt.Sprintf("P%d", i+1)
+		odds := a.Odds[option]
+		if odds == 0 && a.Choice == option {
+			odds = a.Sure
+		}
+		if odds > 0 {
+			all = append(all, likely{p.ID, odds})
+		}
+	}
+	slices.SortStableFunc(all, func(a, b likely) int { return cmp.Compare(b.odds, a.odds) })
+	ids := []string{}
+	for _, one := range all[:min(len(all), guesses)] {
+		ids = append(ids, one.id)
+	}
+	return ids
+}
+
+func keepGuesses(ctx context.Context, h *Hub, id domain.ThreadID, projects []string) {
+	raw, err := json.Marshal(projects)
+	if err == nil && h.store.SetSystemState(ctx, guessKey+string(id), string(raw)) == nil {
+		h.bus.Publish("thread.filed", map[string]any{"thread_id": id})
+	}
+}
+
+// guessesFor has the projects to offer for a conversation that is in none, unless he said
+// that it is to stay in none.
+func guessesFor(ctx context.Context, h *Hub, th domain.Thread, sess *domain.Session) []whichProject {
+	id, latest := th.ID, map[domain.ThreadID]domain.Session{}
+	if sess != nil {
+		latest[id] = *sess
+	}
+	if in, err := projectsOf(ctx, h, []domain.Thread{th}, latest); err != nil || in[id] != nil {
+		return nil
+	}
+	filed, err := h.store.FiledThreads(ctx, []domain.ThreadID{id})
+	if err != nil || filed[id].By == store.ByOwner.By {
+		return nil
+	}
+	raw, err := h.store.GetSystemState(ctx, guessKey+string(id))
+	var ids []string
+	if err != nil || json.Unmarshal([]byte(raw), &ids) != nil {
+		return nil
+	}
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []whichProject
+	for _, one := range ids {
+		if i := slices.IndexFunc(projects, func(p store.Project) bool { return p.ID == one }); i >= 0 {
+			out = append(out, whichProject{ID: one, Name: projects[i].Name})
+		}
+	}
+	return out
 }
 
 const mostFiledBack = 500

@@ -115,8 +115,8 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   );
 }
 
-/** 挑一个项目列在下面。左栏里拖过去也是同一件事。 */
-function Filing({ thread, now, ...frame }: Frame & { thread: { id: string; title: string }; now?: ThreadInfo["project"] }) {
+/** 挑一个项目列在下面。左栏里拖过去也是同一件事，对话顶上打开的也是它。 */
+export function Filing({ thread, now, ...frame }: Frame & { thread: { id: string; title: string }; now?: ThreadInfo["project"] }) {
   const qc = useQueryClient();
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const file = useMutation({ mutationFn: (to?: Project) => fileIn(qc, thread, to), onSuccess: frame.onClose });

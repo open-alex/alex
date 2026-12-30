@@ -1628,6 +1628,7 @@ msgstr "Not answered"
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
 
+#: src/components/chat/ProjectGuess.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不归项目"
 msgstr "No project"
@@ -3355,6 +3356,10 @@ msgstr "Other machines cannot reach <0>{0}</0>."
 #: src/pages/SettingsPage.tsx
 msgid "其他设置"
 msgstr "Other settings"
+
+#: src/components/chat/ProjectGuess.tsx
+msgid "其他项目…"
+msgstr "Other projects…"
 
 #: src/pages/ProfileEditor.tsx
 msgid "内容变了，重新勾一次"
@@ -6864,6 +6869,10 @@ msgstr "Group together"
 #: src/pages/OutsidePage.tsx
 msgid "归到哪个项目"
 msgstr "Project it belongs to"
+
+#: src/components/chat/ProjectGuess.tsx
+msgid "归到哪个项目？"
+msgstr "Which project is this for?"
 
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"

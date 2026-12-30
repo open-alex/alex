@@ -260,6 +260,11 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				if origin.topic != nil {
 					payload["topic"] = origin.topic
 				}
+				if payload["no_matter"] == nil && payload["read_only"] == nil {
+					if some := guessesFor(r.Context(), h, th, latestSess); len(some) > 0 {
+						payload["project_guesses"] = some
+					}
+				}
 			}
 			if latestSess != nil {
 				shown := *latestSess
