@@ -65,7 +65,7 @@ func deskOutcome(it ProgressItem) string {
 // A single confirmed outstanding commit takes precedence over unverified
 // commits. A separate file or finding cannot vouch for any of them.
 func deskProducts(r store.Result) (state, detail string) {
-	var found, pending, staged, unknown, excluded, reply bool
+	var found, shipped, pending, staged, unknown, excluded, reply bool
 	for _, p := range r.Products {
 		if p.State == store.ProductReplaced || p.State == "dropped" {
 			continue
@@ -83,6 +83,8 @@ func deskProducts(r store.Result) (state, detail string) {
 				excluded = true
 			} else if !p.Known || p.State != releaseLive {
 				unknown = true
+			} else {
+				shipped = true
 			}
 		case p.State == "draft" || p.Asset == "" && p.Kind != "finding" && !(p.Known && p.State == "in_effect"):
 			reply = true
@@ -97,6 +99,9 @@ func deskProducts(r store.Result) (state, detail string) {
 		return undelivered, say.T("只部署到了演练环境")
 	case unknown:
 		return unverified, say.T("已提交，尚未核实上线")
+	// A draft of notes beside code that is live does not take that back.
+	case shipped:
+		return delivered, ""
 	case reply:
 		return "replied", ""
 	case found:

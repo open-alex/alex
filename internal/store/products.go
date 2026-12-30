@@ -267,7 +267,7 @@ func (s *Store) ReleaseCandidates(ctx context.Context, board, tip string) ([]Pro
 
 // RecordInRelease never overwrites a later direct receipt or a replacement
 // made while the device was looking. The product keeps its own commit.
-func (s *Store) RecordInRelease(ctx context.Context, p Product, board, tip, version string, included bool, now time.Time) (bool, error) {
+func (s *Store) RecordInRelease(ctx context.Context, p Product, board, tip, version string, included bool) (bool, error) {
 	if !included {
 		res, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO product_release_misses
  (product_id,commit_id,node_id,repository,board,tip) SELECT id,commit_id,node_id,repository,?,? FROM products
@@ -278,23 +278,14 @@ func (s *Store) RecordInRelease(ctx context.Context, p Product, board, tip, vers
 		n, err := res.RowsAffected()
 		return n > 0, err
 	}
-	tx, err := s.writer.BeginTx(ctx, nil)
+	// Finding out that a commit went out with a batch changes nothing about the
+	// matter, so neither time moves: it would put old matters on top as new.
+	res, err := s.writer.ExecContext(ctx, `UPDATE products SET state='live',known=1,version=?,reason=''
+ WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND state='committed'`,
+		version, p.ID, p.Commit, p.Node, p.Repo)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	var id string
-	err = tx.QueryRowContext(ctx, `UPDATE products SET state='live',known=1,version=?,reason='',changed_at=?
- WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND state='committed' RETURNING result_id`,
-		version, dueTime(now), p.ID, p.Commit, p.Node, p.Repo).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE results SET changed_at=? WHERE id=?`, dueTime(now), id); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

@@ -77,6 +77,8 @@ func TestDeskProgressProof(t *testing.T) {
 		want     string
 	}{
 		{[]store.Product{live}, delivered},
+		{[]store.Product{live, {Kind: "page", State: "draft"}}, delivered},
+		{[]store.Product{{Kind: "page", State: "draft"}}, "replied"},
 		{[]store.Product{code(releaseLive, false)}, unverified},
 		{[]store.Product{live, code(store.ProductCommitted, true)}, unverified},
 		{[]store.Product{live, code(store.ProductReplaced, true)}, delivered},

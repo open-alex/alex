@@ -112,7 +112,7 @@ func checkBatch(ctx context.Context, h *Hub, board publishingBoard, origins map[
 		if !ok || !strings.EqualFold(now.repository, board.repository) || current.Commit != live.Commit {
 			return nil
 		}
-		changed, err := h.store.RecordInRelease(ctx, p, board.name, live.Commit, current.Version, *answer.Ready, h.now())
+		changed, err := h.store.RecordInRelease(ctx, p, board.name, live.Commit, current.Version, *answer.Ready)
 		if err != nil {
 			return err
 		}
