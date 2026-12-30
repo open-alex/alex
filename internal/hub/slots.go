@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -127,6 +128,27 @@ func (m *SlotManager) beginSwitch(node domain.NodeID, conn *nodeConn) bool {
 	}
 	d.retiring = conn
 	return true
+}
+
+// fence is beginSwitch for a device whose turns are to be cut off. What runs keeps its
+// place, and nothing else starts.
+func (m *SlotManager) fence(node domain.NodeID, conn *nodeConn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if conn == nil || d.retiring != nil {
+		return false
+	}
+	d.retiring = conn
+	return true
+}
+
+// holds lists the sessions that have a place there, or gave it back for an approval.
+func (m *SlotManager) holds(node domain.NodeID) []domain.SessionID {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	return append(slices.Collect(maps.Keys(d.active)), slices.Collect(maps.Keys(d.waitingApproval))...)
 }
 
 // An explicit refusal leaves the old program usable. A late refusal from

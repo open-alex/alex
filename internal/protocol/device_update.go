@@ -16,4 +16,8 @@ type DeviceUpdate struct {
 	Offset     int64                  `json:"offset"`
 	Block      []byte                 `json:"block,omitempty"`
 	Cancel     bool                   `json:"cancel,omitempty"`
+	// Interrupt says that the owner agreed to cut off the turns that run there. It is only
+	// sent to a device that registered with UpdateInterrupts. Any other work
+	// still refuses it, with CodeInUse.
+	Interrupt bool `json:"interrupt,omitempty"`
 }

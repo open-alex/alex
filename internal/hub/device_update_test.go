@@ -169,7 +169,7 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 			h.nodes.mu.Unlock()
 			reply := make(chan error, 1)
 			go func() {
-				reply <- h.pushProgram(ctx, mac.id, first, domain.BootstrapTarget{Version: "3.0.2", Commit: strings.Repeat("b", 40), GOOS: "linux", GOARCH: "arm64", SizeBytes: 3}, from, strings.NewReader("abc"))
+				reply <- h.pushProgram(ctx, mac.id, first, domain.BootstrapTarget{Version: "3.0.2", Commit: strings.Repeat("b", 40), GOOS: "linux", GOARCH: "arm64", SizeBytes: 3}, from, strings.NewReader("abc"), nil)
 			}()
 			var id string
 			select {

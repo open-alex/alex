@@ -483,7 +483,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 	case "up":
 		fs := flag.NewFlagSet("node up", flag.ContinueOnError)
-		allowUpdate := fs.Bool("allow-update", false, "let the owner update this standalone node over WSS while idle (stored pairing only)")
+		allowUpdate := fs.Bool("allow-update", false, "let the owner update this standalone node over WSS (stored pairing only); running turns are cut off only if the owner confirms it")
 		nodeIDFlag := fs.String("node-id", "", "stable node ID (defaults to --name)")
 		nameFlag := fs.String("name", "", "human-readable node name")
 		hubURLFlag := fs.String("hub-url", "", "Hub base URL (e.g. http://100.64.0.10:9740)")

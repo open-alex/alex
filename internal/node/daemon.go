@@ -418,11 +418,12 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
-		InHub:           d.cfg.InHub,
-		ProgramPlatform: runtime.GOOS + "/" + runtime.GOARCH,
-		UpdatePlatform:  d.updatePlatform(version.Current()),
-		Resources:       resources(),
-		ManagedVersion:  protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
+		InHub:            d.cfg.InHub,
+		ProgramPlatform:  runtime.GOOS + "/" + runtime.GOARCH,
+		UpdatePlatform:   d.updatePlatform(version.Current()),
+		UpdateInterrupts: d.updatePlatform(version.Current()) != "",
+		Resources:        resources(),
+		ManagedVersion:   protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
 		WorkdirProbe:     true,
