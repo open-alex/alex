@@ -2314,10 +2314,6 @@ msgstr "代码备好了"
 msgid "代码字体"
 msgstr "代码字体"
 
-#: src/pages/ProjectSpares.tsx
-msgid "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
-msgstr "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
-
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "代码改动"
@@ -16238,6 +16234,10 @@ msgstr "选一件"
 #: src/components/topics/TopicNotes.tsx
 msgid "选一句你说过的话，记住当时为什么这样定。"
 msgstr "选一句你说过的话，记住当时为什么这样定。"
+
+#: src/pages/ProjectSpares.tsx
+msgid "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
+msgstr "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
 
 #. placeholder {0}: o.name
 #: src/components/OwnerList.tsx
