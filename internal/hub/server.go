@@ -720,6 +720,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var spare *spareWork
 	if s := among[node.ID].spare; s != nil {
 		if spare, err = s.open(ctx, h, node.ID, req.ThreadID); err != nil {
+			// A continuation must never silently start on another branch or directory.
+			if req.ThreadID != "" || len(among) == 1 {
+				return SendResult{}, err
+			}
 			// It is not ready any more, so the next choice is made without it.
 			req.spareFailed = say.T("%s 上没能准备好「%s」的代码，改在别的设备上做", node.Name, s.Name)
 			if e := s.failed(ctx, h, node.ID, err); e != nil {
@@ -727,7 +731,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			}
 			return h.startTurn(ctx, req)
 		}
-		among[node.ID] = spot{dir: spare.Dir}
+		among[node.ID] = spot{dir: spare.Dir + among[node.ID].dir}
 	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)
 	if cwd == "" && priorSess != nil {
@@ -1071,6 +1075,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	if spare != nil {
 		spare.Thread = th.ID
+		spare.Pending = spare.Handoff != ""
 		if err := spare.save(ctx, h); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err

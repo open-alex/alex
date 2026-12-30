@@ -15,14 +15,15 @@ import (
 // spareDesk is a project whose repository is on mac only, and a second device that
 // may work on it too. steps are what the devices were asked for.
 type spareDesk struct {
-	h        *Hub
-	mac, far *stopDevice
-	id       string
-	mu       sync.Mutex
-	steps    []string
-	commits  int
-	dirty    int
-	broken   bool
+	h          *Hub
+	mac, far   *stopDevice
+	id         string
+	mu         sync.Mutex
+	steps      []string
+	commits    int
+	dirty      int
+	broken     bool
+	syncResult *protocol.SpareRepoResult
 }
 
 func (d *spareDesk) did() string {
@@ -59,6 +60,11 @@ func newSpareDesk(t *testing.T) *spareDesk {
 				dev.dirs = append(dev.dirs, dir)
 				dev.mu.Unlock()
 				return protocol.SpareRepoResult{Head: head, Branch: "alex/" + q.Key, Dir: dir}
+			case protocol.SpareSync:
+				if d.syncResult != nil {
+					return *d.syncResult
+				}
+				return protocol.SpareRepoResult{Head: head, Problem: "无法确认是私有仓库"}
 			case protocol.SparePack:
 				if d.commits == 0 {
 					return protocol.SpareRepoResult{Head: head, Dirty: d.dirty}
@@ -220,5 +226,146 @@ func TestBusyProcessorsCount(t *testing.T) {
 	a, b := domain.Node{ActiveSlots: 1, SlotCap: 9, Load: 3.7}, domain.Node{ActiveSlots: 2, SlotCap: 5, Load: 0.1}
 	if compareNodeLoad(a, b) <= 0 {
 		t.Error("a device whose processors are taken is preferred for its free turns")
+	}
+}
+
+func TestSpareOfflineHandoff(t *testing.T) {
+	d := newSpareDesk(t)
+	ctx := t.Context()
+	handoff := strings.Repeat("b", 40)
+	var wrong bool
+	var requests []protocol.SpareRepoRequest
+	dest := newStopDevice(t, d.h, "studio", func(dev *stopDevice, _ *domain.Node) {
+		dev.git, dev.version = true, "3.0.9"
+		dev.answer = func(msg protocol.WireMessage) any {
+			if msg.Method != protocol.MethodSpareRepo {
+				return nil
+			}
+			var q protocol.SpareRepoRequest
+			_ = json.Unmarshal(msg.Params, &q)
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			requests = append(requests, q)
+			dir := "/studio/" + q.Key + "/todo"
+			dev.mu.Lock()
+			dev.dirs = append(dev.dirs, dir)
+			dev.mu.Unlock()
+			head := handoff
+			if wrong {
+				head = q.Base
+			}
+			return protocol.SpareRepoResult{Dir: dir, Head: head, Branch: q.Branch}
+		}
+	})
+	if err := saveSpares(ctx, d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id, dest.id}}); err != nil {
+		t.Fatal(err)
+	}
+	// No refresh and no cached head on either spare.
+	d.mac.drop()
+	waitForCondition(t, 5*time.Second, func() bool { return !d.h.nodes.IsOnline(d.mac.id) }, "home still online")
+	chat(t, d.h, "开工", map[string]string{"project_id": d.id, "node": "macbook-pro"})
+	cmd := d.far.dispatched(1)
+	d.mu.Lock()
+	d.syncResult = &protocol.SpareRepoResult{Head: handoff, Verified: handoff}
+	d.mu.Unlock()
+	d.far.answers(cmd, "提交了")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return strings.Contains(openThread(t, d.h, cmd.ThreadID).said(), "bbbbbbbbb · 已同步")
+	}, "no sync receipt")
+	w, ok := spareWorkAt(ctx, d.h, d.far.id, cmd.CWD)
+	if !ok || w.Handoff != handoff || w.Owed || w.Sent != "" || d.did() != "far:update far:open far:sync" {
+		t.Fatalf("%+v %s", w, d.did())
+	}
+	d.far.drop()
+	waitForCondition(t, 5*time.Second, func() bool { return !d.h.nodes.IsOnline(d.far.id) }, "previous worker still online")
+	if note, err := bringAlong(ctx, d.h, domain.Session{ThreadID: cmd.ThreadID, NodeID: d.far.id}); err != nil || !strings.Contains(note, "已同步") {
+		t.Fatalf("settled handoff contacted offline worker: %q %v", note, err)
+	}
+	d.mu.Lock()
+	wrong = true
+	d.mu.Unlock()
+	if why := refusedAt(t, d.h, map[string]any{"prompt": "换设备", "thread_id": cmd.ThreadID, "node": "studio", "harness": "fake"}); !strings.Contains(why, "交接提交") {
+		t.Fatal(why)
+	}
+	dest.none(t)
+	d.mu.Lock()
+	wrong = false
+	d.mu.Unlock()
+	chat(t, d.h, "继续", map[string]string{"thread_id": string(cmd.ThreadID)})
+	next := dest.dispatched(1)
+	now, ok := spareWorkAt(ctx, d.h, dest.id, next.CWD)
+	if !ok || now.Base != w.Base || now.Handoff != w.Handoff || now.Key != w.Key || now.Branch != w.Branch || !strings.HasPrefix(next.CWD, "/studio/") {
+		t.Fatalf("%+v %s", now, next.CWD)
+	}
+	if d.mac.count(protocol.MethodSpareRepo) != 0 || d.did() != "far:update far:open far:sync" {
+		t.Fatal(d.did())
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(requests) != 2 {
+		t.Fatalf("%+v", requests)
+	}
+	for _, q := range requests {
+		if q.Step != protocol.SpareResume || q.Dir != "" || q.Remote != w.Remote || q.Have != handoff || q.Branch != w.Branch {
+			t.Fatalf("%+v", q)
+		}
+	}
+}
+
+func TestSpareUnverifiedKeepsFallback(t *testing.T) {
+	for _, problem := range []string{"推送失败", ""} {
+		d := newSpareDesk(t)
+		d.allow(t)
+		chat(t, d.h, "开工", map[string]string{"project_id": d.id, "node": "macbook-pro"})
+		cmd := d.far.dispatched(1)
+		d.mu.Lock()
+		d.commits = 1
+		d.syncResult = &protocol.SpareRepoResult{Head: strings.Repeat("b", 40), Verified: strings.Repeat("c", 40), Problem: problem}
+		d.mu.Unlock()
+		d.far.answers(cmd, "改好了")
+		waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(openThread(t, d.h, cmd.ThreadID).said(), "1 个提交送回了") }, "missing fallback")
+		w, ok := spareWorkAt(t.Context(), d.h, d.far.id, cmd.CWD)
+		if !ok || w.Handoff != "" || w.Problem == "" || w.Sent != strings.Repeat("b", 40) || !strings.Contains(d.did(), "far:sync far:pack far:read mac:write mac:take") {
+			t.Fatalf("%+v %s", w, d.did())
+		}
+	}
+}
+
+func TestSpareToolMovesSharedBranch(t *testing.T) {
+	d := newSpareDesk(t)
+	ctx := t.Context()
+	dest := newStopDevice(t, d.h, "studio", func(dev *stopDevice, _ *domain.Node) {
+		dev.git, dev.version = true, "3.0.9"
+		dev.dirs = []string{"/studio/todo"}
+		dev.answer = func(msg protocol.WireMessage) any {
+			if msg.Method != protocol.MethodSpareRepo {
+				return nil
+			}
+			var q protocol.SpareRepoRequest
+			_ = json.Unmarshal(msg.Params, &q)
+			if q.Step != protocol.SpareResume || q.Have != strings.Repeat("b", 40) {
+				t.Errorf("unexpected handoff: %+v", q)
+			}
+			return protocol.SpareRepoResult{Dir: dev.dirs[0], Head: q.Have, Branch: q.Branch}
+		}
+	})
+	if err := saveSpares(ctx, d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id, dest.id}}); err != nil {
+		t.Fatal(err)
+	}
+	chat(t, d.h, "处理待办", map[string]string{"node": "macbook-pro"})
+	cmd := d.far.dispatched(1)
+	if _, why := calls(t, d.h, cmd, goToRepositoryTool, map[string]any{"name": "todo"}); why != "" {
+		t.Fatal(why)
+	}
+	d.mu.Lock()
+	d.syncResult = &protocol.SpareRepoResult{Head: strings.Repeat("b", 40), Verified: strings.Repeat("b", 40)}
+	d.mu.Unlock()
+	if _, why := calls(t, d.h, cmd, goToRepositoryTool, map[string]any{"name": "todo", "device": "studio"}); why != "" {
+		t.Fatal(why)
+	}
+	d.far.answers(cmd, "换设备")
+	next := dest.dispatched(1)
+	if next.CWD != "/studio/todo" || dest.count(protocol.MethodSpareRepo) != 1 || d.did() != "far:update far:open far:sync" {
+		t.Fatalf("%s %s", next.CWD, d.did())
 	}
 }

@@ -129,6 +129,20 @@ func whereTo(ctx context.Context, h *Hub, sess domain.Session, name, device stri
 			return nil, "", why, say.Errorf("你就在 %s 上，直接做，不用换", only.Name)
 		}
 		why = func(to string) string { return say.T("要用的文件在 %s 上，换过去接着做", to) }
+		// A named, approved spare does not need an entry in the device's
+		// repository inventory. Prepare it only after the current turn syncs.
+		if s, ok := spareCalled(ctx, h, func(s spareRepo) bool {
+			if s.Remote == "" || !slices.Contains(s.Nodes, only.ID) {
+				return false
+			}
+			if name == "" {
+				w, found := spareWorkAt(ctx, h, sess.NodeID, sess.CWD)
+				return found && w.matches(s)
+			}
+			return slices.ContainsFunc(s.called, func(c string) bool { return strings.EqualFold(c, name) })
+		}); ok {
+			return []repoLocation{{Node: only.ID, Name: only.Name, RepositoryIdentity: protocol.RepositoryIdentity{Remote: s.Remote}}}, s.Name, why, nil
+		}
 		if name == "" {
 			was, err := whereItWas(ctx, h, sess, only)
 			return []repoLocation{was}, cmp.Or(given(was.Path), only.Name), why, err
@@ -251,6 +265,13 @@ func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocati
 	for _, c := range at {
 		if _, ok := among[c.Node]; !ok {
 			s := spot{dir: c.Path}
+			if c.Path == "" && c.Remote != "" {
+				repo, ok := spareCalled(ctx, h, func(r spareRepo) bool { return r.Remote == c.Remote && slices.Contains(r.Nodes, c.Node) })
+				if !ok {
+					return going{}, say.Errorf("这台设备未获准接手仓库")
+				}
+				s.spare = &repo
+			}
 			if c.DiscoveryOnly { // it has to ask before it works in there
 				s.dir = "."
 			}
@@ -278,8 +299,18 @@ func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocati
 		runs.Model, runs.Effort = sess.Model, sess.Effort
 	}
 	if s := among[node.ID].spare; s != nil && err == nil {
+		// A verified handoff opens on dispatch, after the old turn ends.
+		// Opening it now as well would fetch twice and race turn finalization.
+		if len(spareWorks(ctx, h, func(w spareWork) bool {
+			return w.Thread == sess.ThreadID && w.Repository == s.ID && w.Node == sess.NodeID && w.Handoff != ""
+		})) > 0 {
+			return going{Node: node.Name, ModelCandidate: runs}, nil
+		}
 		w, e := s.open(ctx, h, node.ID, sess.ThreadID)
 		if e != nil {
+			if !spares {
+				return going{}, e
+			}
 			if e = s.failed(ctx, h, node.ID, e); e != nil {
 				return going{}, e
 			}

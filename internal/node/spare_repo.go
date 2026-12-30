@@ -23,7 +23,7 @@ import (
 
 var (
 	spareWord   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
-	spareCommit = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+	spareCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 	packRef     = regexp.MustCompile(`^refs/alex/pack/[A-Za-z0-9_-]+$`)
 	spareRemote = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)+$`)
 )
@@ -65,7 +65,7 @@ func (d *Daemon) serveSpareRepo(ctx context.Context, c *websocket.Conn, msg prot
 		reply.Error = wireError(-32602, say.Errorf("目录请求格式错误"))
 	} else {
 		limit := time.Minute
-		if q.Step == protocol.SpareUpdate || q.Step == protocol.SpareTake {
+		if q.Step == protocol.SpareUpdate || q.Step == protocol.SpareTake || q.Step == protocol.SpareResume || q.Step == protocol.SpareSync {
 			limit = 10 * time.Minute // the first time it is all of the repository
 		}
 		ctx, cancel := context.WithTimeout(ctx, limit)
@@ -88,10 +88,20 @@ func (d *Daemon) spareRepo(ctx context.Context, q protocol.SpareRepoRequest) (pr
 		}
 	}
 	if q.Remote != "" && !spareRemote.MatchString(q.Remote) || q.Branch != "" && (!branchName.MatchString(q.Branch) || q.Branch[0] == '-') ||
-		q.Have != "" && !spareCommit.MatchString(q.Have) || q.Ref != "" && !packRef.MatchString(q.Ref) {
+		q.Base != "" && !spareCommit.MatchString(q.Base) || q.Have != "" && !spareCommit.MatchString(q.Have) || q.Ref != "" && !packRef.MatchString(q.Ref) {
 		return none, bad
 	}
 	switch q.Step {
+	case protocol.SpareResume, protocol.SpareSync:
+		if q.Key == "" || q.Name == "" || q.Base == "" || q.Branch != "alex/"+q.Key || q.Remote == "" ||
+			q.ID != (protocol.RepositoryIdentity{Remote: q.Remote}).ID("") || q.Token != "" {
+			return none, bad
+		}
+		defer d.spares.hold(q.ID)()
+		if q.Step == protocol.SpareResume {
+			return d.resumeSpare(ctx, q)
+		}
+		return d.syncSpare(ctx, q)
 	case protocol.SpareUpdate, protocol.SpareOpen:
 		if q.ID == "" {
 			return none, bad
@@ -149,6 +159,9 @@ func (d *Daemon) updateSpare(ctx context.Context, q protocol.SpareRepoRequest) (
 		}
 	}
 	if q.Remote != "" {
+		if !d.mayAskRemote() {
+			return res, say.Errorf("这台设备不允许访问共享远端")
+		}
 		for key, value := range map[string]string{"remote.origin.url": "https://" + q.Remote + ".git", "remote.origin.fetch": "+refs/heads/*:refs/remotes/origin/*"} {
 			if _, err = spareGit(ctx, mirror, "config", key, value); err != nil {
 				return res, err
@@ -193,11 +206,15 @@ func (d *Daemon) openSpare(ctx context.Context, q protocol.SpareRepoRequest) (re
 	}
 	mirror := filepath.Join(d.spareRoot(), q.ID+".git")
 	res.Dir, res.Branch = filepath.Join(d.spareRoot(), q.Key, q.Name), "alex/"+q.Key
+	start := "refs/remotes/origin/" + q.Branch
+	if q.Have != "" {
+		start = q.Have
+	}
 	if !isDir(res.Dir) {
 		if err = os.MkdirAll(filepath.Dir(res.Dir), 0o700); err != nil {
 			return res, err
 		}
-		if _, err = spareGit(ctx, mirror, "worktree", "add", "--quiet", "--no-track", "-b", res.Branch, res.Dir, "refs/remotes/origin/"+q.Branch); err != nil {
+		if _, err = spareGit(ctx, mirror, "worktree", "add", "--quiet", "--no-track", "-b", res.Branch, res.Dir, start); err != nil {
 			return res, err
 		}
 	}

@@ -174,9 +174,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = h.store.AttachLaterToolRuns(ctx, commandID(meta.ID, meta.Command))
 	}
 	h.releaseWorkdir(sess.ID)
-	if list := spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == sess.ThreadID && w.Node == sess.NodeID }); len(list) > 0 {
-		go commitsHome(context.WithoutCancel(ctx), h, sess.ID, list) // its device answers only once this event is dealt with
-	}
 	h.mu.Lock()
 	savedPrompt := h.turnPrompt[sess.ID]
 	delete(h.turnPrompt, sess.ID)
@@ -199,6 +196,11 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	// Keep an unfinished copy request until this failure is durable. A
 	// replay after a restart must not take it for an ordinary quota pause.
 	takenOver := !broke.copyPending && goesElsewhere(ctx, h, ev, th, sess, commandID(meta.ID, meta.Command), savedPrompt)
+	// An explicit move has already synchronized before requesting the switch.
+	// Let it bind the new device before starting any asynchronous RPC to the old one.
+	if list := spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == sess.ThreadID && w.Node == sess.NodeID }); len(list) > 0 {
+		go commitsHome(context.WithoutCancel(ctx), h, sess.ID, list) // its device answers only once this event is dealt with
+	}
 	var alone string
 	if open {
 		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt, commandID(meta.ID, meta.Command)); !takenOver {
