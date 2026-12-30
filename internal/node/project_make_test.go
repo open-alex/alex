@@ -20,9 +20,7 @@ func TestMakesAProjectDirectory(t *testing.T) {
 		}
 	}
 	raw, _ := json.Marshal([]string{root})
-	if err := os.WriteFile(filepath.Join(top, "node", "project-roots.json"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(top, "node", "project-roots.json"), raw)
 	t.Setenv("HOME", root)
 	d := &Daemon{cfg: DaemonConfig{NodeDir: filepath.Join(top, "node")}}
 	ask := func(q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {

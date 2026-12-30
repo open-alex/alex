@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,13 @@ import (
 )
 
 var openEmptyStore = storetest.NewOpener(Open)
+
+func execFixture(t *testing.T, ctx context.Context, db messageWriter, query string, args ...any) {
+	t.Helper()
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func openTestStore(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -195,14 +203,19 @@ func TestVaultEncryptionAndBackupRestoreSafeLanding(t *testing.T) {
 	}
 }
 
+// Run migrations again on a newly opened database to check idempotence.
+func migratedStore(t *testing.T, ctx context.Context) *Store {
+	t.Helper()
+	s, _ := testStoreUsing(t, Open)
+	if err := s.migrate(ctx); err != nil {
+		t.Fatalf("idempotent migrate: %v", err)
+	}
+	return s
+}
+
 func TestV2MigrationRecallAndTriggerCRUD(t *testing.T) {
 	ctx := context.Background()
-	s, _ := testStoreUsing(t, Open)
-
-	// Re-running migrate must be idempotent.
-	if err := s.migrate(ctx); err != nil {
-		t.Fatalf("idempotent migrate failed: %v", err)
-	}
+	s := migratedStore(t, ctx)
 	ver, _ := s.GetSystemState(ctx, "schema_version")
 	if ver != "6" {
 		t.Fatalf("want schema_version=6, got %q", ver)
@@ -227,6 +240,15 @@ func TestV2MigrationRecallAndTriggerCRUD(t *testing.T) {
 	}
 	if gotS.Tier != "workhorse" || gotS.HandoffFromSessionID != "ses_prev" || gotS.Status != domain.SessionDetachedExternal {
 		t.Fatalf("unexpected v2 session fields: %+v", gotS)
+	}
+
+	byNode, err := s.ListSessionsByNode(ctx, sess.NodeID, 0)
+	if err != nil || len(byNode) != 1 || !reflect.DeepEqual(byNode[0], gotS) {
+		t.Fatalf("list by node disagrees with session: %+v %v", byNode, err)
+	}
+	byStatus, err := s.ListSessionsByStatus(ctx, sess.Status)
+	if err != nil || !reflect.DeepEqual(byStatus, byNode) {
+		t.Fatalf("list by status disagrees with node: %+v %v", byStatus, err)
 	}
 
 	// External message dedup + recall clears content & hides it from search.
@@ -290,12 +312,7 @@ func TestV2MigrationRecallAndTriggerCRUD(t *testing.T) {
 
 func TestV4MigrationTrustDomainIsolationAndVisibility(t *testing.T) {
 	ctx := context.Background()
-	s, _ := testStoreUsing(t, Open)
-
-	// Re-running v4 migration is idempotent.
-	if err := s.migrate(ctx); err != nil {
-		t.Fatalf("idempotent migrate v4: %v", err)
-	}
+	s := migratedStore(t, ctx)
 	chat, err := s.UpsertChat(ctx, domain.Chat{Channel: "feishu", ExternalChatID: "oc_ext_1", AgentID: "agt_1", PersonaID: "per_ext"})
 	if err != nil {
 		t.Fatal(err)
@@ -352,12 +369,7 @@ func TestV4MigrationTrustDomainIsolationAndVisibility(t *testing.T) {
 
 func TestV5ToolRunsConsumedGrantsAndResolvedAt(t *testing.T) {
 	ctx := context.Background()
-	s, _ := testStoreUsing(t, Open)
-
-	// Re-running v5 migration must be idempotent.
-	if err := s.migrate(ctx); err != nil {
-		t.Fatalf("idempotent migrate v5: %v", err)
-	}
+	s := migratedStore(t, ctx)
 
 	// ToolRun upsert/merge + secret redaction + attach to message.
 	now := time.Now().UTC()
@@ -444,10 +456,7 @@ func TestV5ToolRunsConsumedGrantsAndResolvedAt(t *testing.T) {
 
 func TestV6MessageAttachmentsRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	s, _ := testStoreUsing(t, Open)
-	if err := s.migrate(ctx); err != nil {
-		t.Fatalf("idempotent migrate v6: %v", err)
-	}
+	s := migratedStore(t, ctx)
 	atts := []domain.MessageAttachment{
 		{ID: "ast_1", Name: "shot.png", ContentType: "image/png", SizeBytes: 1234, URL: "/api/v1/assets/ast_1"},
 		{ID: "ast_2", Name: "clip.mp4", ContentType: "video/mp4", SizeBytes: 5678, URL: "/api/v1/assets/ast_2"},
@@ -563,9 +572,7 @@ func TestAnUnusedTableGoesUnlessItHoldsSomething(t *testing.T) {
 		if err := st.writer.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='owner_bindings'`).Scan(&left); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.writer.ExecContext(ctx, change); err != nil {
-			t.Fatal(err)
-		}
+		execFixture(t, ctx, st.writer, change)
 		return left
 	}
 	const table = `CREATE TABLE owner_bindings (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL);`

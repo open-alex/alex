@@ -70,11 +70,11 @@ func TestAlexGetsANameAndAFace(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, target := range map[string]FeishuReplyTarget{"阿力": {ChatType: "p2p"}, "": {ChatType: "group"}} {
-		if got := nameOnCard(t.Context(), h, target); got != want {
+		if got := nameOnCard(h, target); got != want {
 			t.Errorf("%s: %q", target.ChatType, got)
 		}
 	}
-	if got := nameOnCard(t.Context(), h, FeishuReplyTarget{ChatType: "p2p", Restricted: true}); got != "" {
+	if got := nameOnCard(h, FeishuReplyTarget{ChatType: "p2p", Restricted: true}); got != "" {
 		t.Errorf("shown to somebody else: %q", got)
 	}
 }

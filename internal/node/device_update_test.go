@@ -53,12 +53,7 @@ func TestDeviceUpdateProgram(t *testing.T) {
 		"cmd/alex/main.go": "package main\nfunc main(){}\n",
 	} {
 		path := filepath.Join(home, file)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeTreeFile(t, path, text)
 	}
 	old := version.Info{Version: "3.0.9", Commit: strings.Repeat("a", 40)}
 	next := version.Info{Version: "3.0.10", Commit: strings.Repeat("b", 40)}
@@ -118,9 +113,7 @@ func TestDeviceUpdateProgram(t *testing.T) {
 			t.Fatalf("replaced on %s", fail)
 		}
 	}
-	if err := os.WriteFile(exe+".previous", []byte("not a backup"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, exe+".previous", []byte("not a backup"))
 	if err := transfer(target, after); err == nil {
 		t.Fatal("overwrote unrelated backup")
 	}
@@ -157,9 +150,7 @@ func TestDeviceUpdateRejectsUntrustedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "alex")
-	if err := os.WriteFile(path, []byte("program"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, path, []byte("program"))
 	check := func(name string, ok bool) {
 		t.Helper()
 		f, err := version.OpenProgram(name)

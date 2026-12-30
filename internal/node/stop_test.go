@@ -242,9 +242,7 @@ func TestDeviceProgramTakesTheCheckAlong(t *testing.T) {
 import ("os/exec"; "testing")
 func TestSlow(t *testing.T) { _ = exec.Command("sh", "-c", ` + "`" + onAndOn + "echo x >>\"" + out + "\"; sleep 0.05; done`" + `).Run() }
 `
-	if err := os.WriteFile(filepath.Join(repo, "slow_test.go"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(repo, "slow_test.go"), []byte(body))
 	ctx, leave := context.WithCancel(t.Context())
 	defer leave()
 	_, commit, err := SnapshotTurnRef(ctx, repo, "agent", 0)

@@ -13,22 +13,10 @@ import (
 // On a device with a grant each session has a home of its own, and an executor finds
 // no other there. It gets a copy: the one it is of may go on.
 func TestAForkFindsTheRecordOfTheOtherSession(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	t.Setenv("HOME", filepath.Join(root, "personal"))
 	for _, n := range natives {
 		t.Setenv(n.variable, "")
-	}
-	put := func(path, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
 	}
 	dir := filepath.Join(root, "node")
 	journal, err := OpenJournal(t.Context(), filepath.Join(dir, "journal.db"))
@@ -62,7 +50,7 @@ func TestAForkFindsTheRecordOfTheOtherSession(t *testing.T) {
 		if d.bringFork(t.Context(), p) == nil {
 			t.Fatalf("%s: there is no record yet", kind)
 		}
-		put(filepath.Join(state(sid), file), "说过的话")
+		writeTreeFile(t, filepath.Join(state(sid), file), "说过的话")
 		if err := d.bringFork(t.Context(), p); err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}

@@ -92,7 +92,7 @@ func buildFeishuASTMultiCards(rc feishuReplyCardContext, rawMD string) []map[str
 			expanded = append(expanded, sec)
 			continue
 		}
-		subParts, _ := splitFeishuOversizedSectionAST(sec, splitFeishuSectionTargetBytes, true)
+		subParts := splitFeishuOversizedSectionAST(sec, splitFeishuSectionTargetBytes)
 		expanded = append(expanded, subParts...)
 	}
 
@@ -201,7 +201,7 @@ func packFeishuSectionsIntoCardsAST(rc feishuReplyCardContext, sections []feishu
 			if len(cur) == 0 {
 				if len(sections[cursor].Content) > 3072 {
 					targetBytes := max(2048, len(sections[cursor].Content)*2/3)
-					subChunks, _ := splitFeishuOversizedSectionAST(sections[cursor], targetBytes, true)
+					subChunks := splitFeishuOversizedSectionAST(sections[cursor], targetBytes)
 					if len(subChunks) > 1 {
 						rest := append([]feishuPlannedSection(nil), subChunks...)
 						rest = append(rest, sections[cursor+1:]...)

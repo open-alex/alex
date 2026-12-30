@@ -18,14 +18,11 @@ import (
 
 func testCheckRepo(t *testing.T) (*Daemon, string) {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	path := func(rel string) string { return filepath.Join(root, rel) }
 	repo := path("work/repo")
 	for _, dir := range []string{repo, path("scratch"), path("acceptance"), path("node")} {
-		if err = os.MkdirAll(dir, 0700); err != nil {
+		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -181,9 +178,7 @@ func TestRepairReceivesFirstDiagnostic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "check.log")
 	for _, fail := range []string{"internal/domain/types.go:244:1: File is not properly formatted (gofmt)", "--- FAIL: TestCondition (0.00s)\n    wait_test.go:12: missing receipt", "✘  9 stream.spec.js:126:1 › 中断后保留公开进度\n    Error: expected earlier tools"} {
 		data := strings.Repeat("running gates\n", 600) + fail + "\n" + strings.Repeat("\n  ✓  99 workspace.spec.js:352 (1.1s)\n", 600) + "94 passed\nmake: *** [regression] Error 1"
-		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, path, []byte(data))
 		got := boundedCheckLog(path)
 		if !strings.Contains(strings.Join(strings.Fields(got), " "), strings.Join(strings.Fields(fail), " ")) || len(got) > 1800 {
 			t.Fatalf("lost %q in %q", fail, got)
@@ -211,9 +206,7 @@ Gate receipt /tmp/gates.json missing [] failed [] skipped ['TestScenariosLive']
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "check.log")
 			log := passed + tc.output + "\n" + strings.Repeat("  ✓ other test\n", 600) + "make: *** [regression] Error 1"
-			if err := os.WriteFile(path, []byte(log), 0600); err != nil {
-				t.Fatal(err)
-			}
+			writeBytes(t, path, []byte(log))
 			got := boundedCheckLog(path)
 			if !strings.Contains(got, tc.want) || strings.Contains(got, "e2e_test.go:439") || len(got) > 1750 {
 				t.Fatalf("wrong repair evidence %q", got)

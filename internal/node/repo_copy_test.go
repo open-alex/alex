@@ -14,20 +14,12 @@ import (
 )
 
 func TestRepoCopy(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	repo, dest, trap := filepath.Join(root, "repo"), filepath.Join(root, "room", "copy"), filepath.Join(root, "ran")
 	put := func(name, text string) {
 		t.Helper()
 		file := filepath.Join(repo, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeTreeFile(t, file, text)
 	}
 	git := func(args ...string) string {
 		t.Helper()
@@ -190,10 +182,7 @@ func TestRepoCopyThatFails(t *testing.T) {
 
 // Where a repository is does not say where its files are.
 func TestRepoCopyStaysWithin(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	granted, node := filepath.Join(root, "可以看"), filepath.Join(root, "node")
 	git := func(args ...string) {
 		t.Helper()
@@ -201,30 +190,20 @@ func TestRepoCopyStaysWithin(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	write := func(name, text string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	app, private, whole := filepath.Join(granted, "app"), filepath.Join(root, "private"), filepath.Join(granted, "whole")
 	for _, repo := range []string{app, private, whole} {
-		write(filepath.Join(repo, "part/file.txt"), filepath.Base(repo))
+		writeTreeFile(t, filepath.Join(repo, "part/file.txt"), filepath.Base(repo))
 		git("init", "--quiet", repo)
 		git("-C", repo, "add", "-A")
 		git("-C", repo, "commit", "--quiet", "-m", "one")
 	}
-	link := func(target, name string) string {
+	link := func(target, name string) {
 		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(target, name); err != nil {
 			t.Fatal(err)
 		}
-		return name
 	}
 	in := func(name string) string { return filepath.Join(granted, name) }
 	git("clone", "--quiet", "--shared", app, in("lent"))
@@ -235,7 +214,7 @@ func TestRepoCopyStaysWithin(t *testing.T) {
 	git("-C", private, "worktree", "add", "--quiet", "--detach", in("tree of another"))
 	git("-C", private, "worktree", "add", "--quiet", "--detach", filepath.Join(node, "worktrees/ses_2"))
 	git("-C", app, "worktree", "add", "--quiet", "--detach", filepath.Join(root, "tree outside"))
-	write(in("leads away/.git"), "gitdir: "+filepath.Join(private, ".git")+"\n")
+	writeTreeFile(t, in("leads away/.git"), "gitdir: "+filepath.Join(private, ".git")+"\n")
 	link(filepath.Join(private, ".git"), in("linked away/.git"))
 	git("init", "--quiet", in("other tree"))
 	git("-C", in("other tree"), "config", "core.worktree", private)
@@ -245,9 +224,9 @@ func TestRepoCopyStaysWithin(t *testing.T) {
 			t.Fatal(err)
 		}
 		link(filepath.Join(files, ".git/objects"), filepath.Join(repo, ".git/objects"))
-		write(filepath.Join(repo, ".git/HEAD"), revision(t, files)+"\n")
+		writeTreeFile(t, filepath.Join(repo, ".git/HEAD"), revision(t, files)+"\n")
 	}
-	write(in("only files/.git"), "gitdir: "+filepath.Join(root, "outside/.git")+"\n")
+	writeTreeFile(t, in("only files/.git"), "gitdir: "+filepath.Join(root, "outside/.git")+"\n")
 	link(app, filepath.Join(root, "by another name"))
 
 	for _, c := range []struct {

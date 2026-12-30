@@ -35,17 +35,13 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, path, content)
 	}
 	if err := os.Symlink(filepath.Join(other, "私事.txt"), filepath.Join(work, "link.txt")); err != nil {
 		t.Fatal(err)
 	}
 	roots, _ := json.Marshal([]string{opened})
-	if err := os.WriteFile(filepath.Join(d.cfg.NodeDir, "project-roots.json"), roots, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(d.cfg.NodeDir, "project-roots.json"), roots)
 	if err := d.journal.recordDirs(t.Context(), "ses_a", []string{work, "/"}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +97,7 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 	if err := os.MkdirAll(tree, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tree, "报告.md"), []byte("好了"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(tree, "报告.md"), []byte("好了"))
 	for sid, dir := range map[string]string{"n": d.cfg.NodeDir, "t": tree} {
 		if err := d.journal.recordDirs(t.Context(), domain.SessionID("ses_"+sid), []string{dir}); err != nil {
 			t.Fatal(err)
@@ -114,9 +108,7 @@ func TestTheOwnerGetsAFileFromWhereTheTurnWorked(t *testing.T) {
 			t.Errorf("%v: %q", c, why)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(tree, ".env"), []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(tree, ".env"), []byte("secret"))
 	if res, why := get("t", "报告.md", 0); why != "" || string(res.Data) != "好了" {
 		t.Error("from a worktree:", why)
 	}
@@ -136,17 +128,10 @@ func TestADirectoryMayLieBelowAHiddenOne(t *testing.T) {
 	site := filepath.Join(t.TempDir(), ".site")
 	work, opened := filepath.Join(site, "work"), filepath.Join(site, "opened")
 	for _, path := range []string{filepath.Join(work, "手册.html"), filepath.Join(work, ".env"), filepath.Join(work, "a", ".git", "config"), filepath.Join(opened, "单子.txt"), filepath.Join(opened, ".env"), filepath.Join(site, "node.key")} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeTreeFile(t, path, "x")
 	}
 	roots, _ := json.Marshal([]string{opened})
-	if err := os.WriteFile(filepath.Join(d.cfg.NodeDir, "project-roots.json"), roots, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(d.cfg.NodeDir, "project-roots.json"), roots)
 	if err := d.journal.recordDirs(t.Context(), "ses_a", []string{work}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,12 +154,7 @@ func TestAlexsOwnDataStaysOnTheDevice(t *testing.T) {
 	d.cfg.NodeDir = filepath.Join(home, "AlexData", "nodes", "local")
 	for _, name := range []string{"ok.txt", "AlexData/alex.db", "AlexData/secrets/master.key", "AlexData/nodes/local/token", "AlexData/nodes/local/worktrees/ses_b/b.txt"} {
 		path := filepath.Join(home, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeTreeFile(t, path, "secret")
 	}
 	rootLink := filepath.Join(home, "all")
 	if err := os.Symlink("/", rootLink); err != nil {
@@ -216,9 +196,7 @@ func TestOnlyFilesThatCanBeReadThroughAreHandedOut(t *testing.T) {
 		}
 		_ = f.Close()
 	}
-	if err := os.WriteFile(filepath.Join(other, "s"), []byte("outside"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(other, "s"), []byte("outside"))
 	if err := d.journal.recordDirs(t.Context(), "ses_a", []string{work}); err != nil {
 		t.Fatal(err)
 	}
@@ -270,12 +248,7 @@ func TestAFileOfACopyThatIsGoneIsWhereItWasPut(t *testing.T) {
 	base := t.TempDir()
 	repo, kept := filepath.Join(base, "店"), filepath.Join(base, "copies/ses_a")
 	for path, content := range map[string]string{filepath.Join(repo, "web/图.png"): "图", filepath.Join(repo, ".env"): "secret", filepath.Join(base, "secret"): "secret", filepath.Join(kept, "web/图.png"): "图，还在副本里"} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeTreeFile(t, path, content)
 	}
 	real, err := filepath.EvalSymlinks(kept)
 	if err != nil {

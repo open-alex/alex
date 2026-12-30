@@ -33,10 +33,7 @@ func (w *town) git(dir string, args ...string) string {
 
 func newTown(t *testing.T) *town {
 	t.Helper()
-	at, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	at := realTemp(t)
 	w := &town{T: t, at: at, hosted: filepath.Join(at, "hosted"), work: filepath.Join(at, "work"), wt: filepath.Join(at, "wt", "one"), bare: filepath.Join(at, "origin.git")}
 	for _, dir := range []string{w.hosted, w.work, filepath.Join(at, "node")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -164,9 +161,7 @@ func TestACommitThatCannotArriveIsRefused(t *testing.T) {
 
 	// The owner opened only some directories.
 	list, _ := json.Marshal([]string{w.hosted})
-	if err := os.WriteFile(filepath.Join(w.d.cfg.NodeDir, "project-roots.json"), list, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(w.d.cfg.NodeDir, "project-roots.json"), list)
 	refused(t, "超出该设备允许的目录范围", origin, w.wt)
 	if _, err := w.d.projectProbe(t.Context(), protocol.ProjectProbe{Kind: "git", Repository: w.work, Commit: w.sha1, Branch: origin}); err == nil {
 		t.Fatal("looked where it may not")
@@ -228,9 +223,7 @@ func TestCommitInPublishedBatch(t *testing.T) {
 	if _, err := ask(strings.Repeat("f", 40), remote); err == nil {
 		t.Fatal("missing batch counted as a miss")
 	}
-	if err := os.WriteFile(filepath.Join(w.work, ".git", "shallow"), []byte(batch+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(w.work, ".git", "shallow"), []byte(batch+"\n"))
 	if _, err := ask(batch, remote); err == nil {
 		t.Fatal("shallow history counted as a miss")
 	}

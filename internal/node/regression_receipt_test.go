@@ -44,9 +44,7 @@ func TestHostedRegressionReadsFullReceipts(t *testing.T) {
 				"gates.json": tc.goReport, "local/flows.json": tc.ui, "candidate.json": tc.eval, "lint.log": "0 issues.\n", "eval.log": "Eval Compare: PASS\n",
 				"alex": binary, "build.log": fmt.Sprintf("alex 3.0.1 (protocol=1, commit=%s)\n%x  bin/alex\n", commit, sha256.Sum256([]byte(binary))),
 			} {
-				if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
-					t.Fatal(err)
-				}
+				writeBytes(t, filepath.Join(root, name), []byte(data))
 			}
 			digest, err := verifyGates(checkout, commit, dest)
 			got, readErr := os.ReadFile(filepath.Join(dest, "alex"))

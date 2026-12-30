@@ -508,10 +508,7 @@ func TestPutBackWithinWhatTheDeviceIsFor(t *testing.T) {
 	t.Parallel()
 	r, _, _ := newCopyRig(t)
 	r.turn("echo x > new.txt", auto)
-	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	elsewhere := realTemp(t)
 	before, own := look(t, r.repo), look(t, r.own())
 	r.d.grant = &protocol.WorkspaceGrant{Work: elsewhere, Checkout: elsewhere, Scratch: elsewhere}
 	const outside = "超出该设备允许的目录范围"

@@ -174,9 +174,7 @@ func TestWhatHeWasShownStaysOnTheDevice(t *testing.T) {
 	}
 	drew, talked := turn("drew"), turn("talked")
 	chart := filepath.Join(drew, "图.png")
-	if err := os.WriteFile(chart, []byte("png"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, chart, []byte("png"))
 	long := time.Now().Add(-2 * unusedAfter)
 	for _, dir := range []string{drew, talked} {
 		if err := os.Chtimes(dir, long, long); err != nil {

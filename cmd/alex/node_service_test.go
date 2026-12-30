@@ -223,7 +223,7 @@ func TestADeviceIsInstalledAsAService(t *testing.T) {
 			if d.must(""); !allows() || d.pid() != second {
 				t.Error("the owner's choice was forgotten")
 			}
-			if out := printed(t, func() error { return nodeStatus(t.Context(), d.cfg, nil) }); !strings.Contains(out, "连着总台") {
+			if out := printed(t, func() error { return nodeStatus(d.cfg, nil) }); !strings.Contains(out, "连着总台") {
 				t.Errorf("status: %s", out)
 			}
 
@@ -239,7 +239,7 @@ func TestADeviceIsInstalledAsAService(t *testing.T) {
 				}
 			}
 			d.until("the device to go", func() bool { return !d.connected("studio") })
-			if err := nodeStatus(t.Context(), d.cfg, nil); !errors.Is(err, errSilentExit) {
+			if err := nodeStatus(d.cfg, nil); !errors.Is(err, errSilentExit) {
 				t.Errorf("status of a device that is gone: %v", err)
 			}
 			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(d.cfg.Home), "*", "*", "*", "*alex*")); len(left) > 0 {

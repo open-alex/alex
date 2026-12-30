@@ -65,7 +65,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const place = usePlace(older, keep);
-  const { pane, flow, more, below, resting, toEnd, toLine } = place;
+  const { pane, more, below, resting, toEnd, toLine } = place;
   const spoke = useRef(0);
   useImperativeHandle(handle, () => ({
     toEnd: () => {

@@ -29,9 +29,7 @@ func TestHistoryIsHandedOutOnlyWhileTheHubAgrees(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, append(row, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, file, append(row, '\n'))
 	work := t.TempDir()
 	d, hub := connectStandIn(t, t.Context(), ":", func(d *Daemon) {
 		d.cfg.Adapters[domain.HarnessFake] = adapter.NewFakeAdapter(playing(t, "shim"))

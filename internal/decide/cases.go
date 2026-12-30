@@ -75,10 +75,6 @@ var casesJSON []byte
 
 func Cases() []Case { return readCases(casesJSON) }
 
-// HaltCases are sentences said to work under way. In the end Alex either stops
-// it or passes the sentence on, so there is nothing in between to ask about.
-func HaltCases() []Case { return readHalts(casesJSON) }
-
 // PassingCases also name another executor, for the same work or for something else.
 func PassingCases() []Case {
 	var set struct {

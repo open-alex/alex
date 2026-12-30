@@ -499,8 +499,8 @@ func rewriteApart(ctx context.Context, h *Hub, j *groupJob, prompt string) (stri
 
 // groupPrefix is all that an executor is told about its task. It holds nothing
 // of the owner and nothing of where it runs.
-func groupPrefix(ctx context.Context, h *Hub, p domain.Profile, repos bool) string {
-	return groupPrefixOn(ctx, h, p, repos, "")
+func groupPrefix(ctx context.Context, h *Hub, p domain.Profile) string {
+	return groupPrefixOn(ctx, h, p, false, "")
 }
 func groupPrefixOn(ctx context.Context, h *Hub, p domain.Profile, repos bool, node domain.NodeID) string {
 	var b strings.Builder

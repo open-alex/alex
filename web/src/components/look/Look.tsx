@@ -5,7 +5,7 @@ import { Icon } from "@/components/look/Icon";
 import { useDark } from "@/lib/appearance";
 import { useMedia } from "@/lib/useMedia";
 
-/** 和 styles/look 里两份样式的分界是同一个宽度。 */
+/** 和 styles/look/responsive.css 里手机样式的分界是同一个宽度。 */
 export const PHONE = "(max-width: 767.98px)";
 export const usePhone = () => useMedia(PHONE);
 

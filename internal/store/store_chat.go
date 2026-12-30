@@ -277,13 +277,16 @@ func (s *Store) GetThread(ctx context.Context, id domain.ThreadID) (domain.Threa
 	return readThread(ctx, s.reader, id)
 }
 
+type rowScanner interface{ Scan(...any) error }
+
 func readThread(ctx context.Context, db reviewReader, id domain.ThreadID) (domain.Thread, error) {
+	return scanThread(db.QueryRowContext(ctx, `SELECT `+threadColumns+` FROM threads WHERE id=?`, string(id)))
+}
+
+func scanThread(row rowScanner) (domain.Thread, error) {
 	var th domain.Thread
 	var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
-	err := db.QueryRowContext(ctx,
-		`SELECT id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, unread
-		 FROM threads WHERE id=?`, string(id),
-	).Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt, &th.Unread)
+	err := row.Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt, &th.Unread)
 	if err != nil {
 		return th, err
 	}
@@ -369,22 +372,10 @@ func (s *Store) queryThreads(ctx context.Context, query string, args ...any) ([]
 	defer func() { _ = rows.Close() }()
 	var out []domain.Thread
 	for rows.Next() {
-		var th domain.Thread
-		var tid, cid, aid, pid, mid, nid, wid, ss, cAt, uAt string
-		if err := rows.Scan(&tid, &cid, &aid, &pid, &mid, &nid, &wid, &th.Title, &th.Status, &ss, &th.QueueRank, &cAt, &uAt, &th.Unread); err != nil {
+		th, err := scanThread(rows)
+		if err != nil {
 			return nil, err
 		}
-		th.Title = publicMessageText(th.Title)
-		th.ID = domain.ThreadID(tid)
-		th.ChatID = domain.ChatID(cid)
-		th.AgentID = domain.AgentID(aid)
-		th.PersonaID = domain.PersonaID(pid)
-		th.MissionID = domain.MissionID(mid)
-		th.TargetNodeID = domain.NodeID(nid)
-		th.WorkdirID = domain.WorkdirID(wid)
-		th.SlotState = domain.SlotState(ss)
-		th.CreatedAt = parseTime(cAt)
-		th.UpdatedAt = parseTime(uAt)
 		out = append(out, th)
 	}
 	return out, rows.Err()
@@ -495,7 +486,7 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session) (domain.
 	scopesBytes, _ := json.Marshal(sess.ScopeRoots)
 	ledgerBytes, _ := json.Marshal(sess.Ledger)
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO sessions(id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at)
+		`INSERT INTO sessions(`+sessionColumns+`)
 		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(sess.ID), string(sess.ThreadID), string(sess.NodeID), string(sess.Harness), sess.Model, sess.Effort,
 		sess.Tier, string(sess.HandoffFromSessionID),
@@ -566,13 +557,16 @@ func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Ses
 	return readSession(ctx, s.reader, id)
 }
 
+const sessionColumns = `id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at`
+
 func readSession(ctx context.Context, db reviewReader, id domain.SessionID) (domain.Session, error) {
+	return scanSession(db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE id=?`, string(id)))
+}
+
+func scanSession(row rowScanner) (domain.Session, error) {
 	var sess domain.Session
 	var sid, tid, nid, hk, hf, pm, scopesJSON, st, ledgerJSON, cAt, uAt string
-	err := db.QueryRowContext(ctx,
-		`SELECT id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at
-		 FROM sessions WHERE id=?`, string(id),
-	).Scan(&sid, &tid, &nid, &hk, &sess.Model, &sess.Effort, &sess.Tier, &hf, &pm, &sess.CWD, &sess.WorktreePath,
+	err := row.Scan(&sid, &tid, &nid, &hk, &sess.Model, &sess.Effort, &sess.Tier, &hf, &pm, &sess.CWD, &sess.WorktreePath,
 		&scopesJSON, &st, &sess.CLISessionRef, &sess.CLIResumeCmd, &sess.PrefixHash, &sess.ToolsHash, &ledgerJSON, &cAt, &uAt)
 	if err != nil {
 		return sess, err
@@ -598,8 +592,7 @@ func (s *Store) ListSessionsByNode(ctx context.Context, nodeID domain.NodeID, li
 		limit = 20
 	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id, thread_id, node_id, harness, model, effort, tier, handoff_from_session_id, permission_mode, cwd, worktree_path, scope_roots_json, status, cli_session_ref, cli_resume_cmd, prefix_hash, tools_hash, ledger_json, created_at, updated_at
-		 FROM sessions WHERE node_id=? ORDER BY rtrim(created_at,'Z') DESC, rowid DESC LIMIT ?`, string(nodeID), limit,
+		`SELECT `+sessionColumns+` FROM sessions WHERE node_id=? ORDER BY rtrim(created_at,'Z') DESC, rowid DESC LIMIT ?`, string(nodeID), limit,
 	)
 	if err != nil {
 		return nil, err
@@ -607,25 +600,10 @@ func (s *Store) ListSessionsByNode(ctx context.Context, nodeID domain.NodeID, li
 	defer func() { _ = rows.Close() }()
 	out := make([]domain.Session, 0)
 	for rows.Next() {
-		var sess domain.Session
-		var sid, tid, nid, hk, hf, pm, scopesJSON, st, ledgerJSON, cAt, uAt string
-		if err := rows.Scan(&sid, &tid, &nid, &hk, &sess.Model, &sess.Effort, &sess.Tier, &hf, &pm, &sess.CWD, &sess.WorktreePath,
-			&scopesJSON, &st, &sess.CLISessionRef, &sess.CLIResumeCmd, &sess.PrefixHash, &sess.ToolsHash, &ledgerJSON, &cAt, &uAt); err != nil {
+		sess, err := scanSession(rows)
+		if err != nil {
 			return nil, err
 		}
-		sess.ID = domain.SessionID(sid)
-		sess.ThreadID = domain.ThreadID(tid)
-		sess.NodeID = domain.NodeID(nid)
-		sess.Harness = domain.HarnessKind(hk)
-		sess.HandoffFromSessionID = domain.SessionID(hf)
-		sess.PermissionMode = domain.NormalizePermissionMode(domain.PermissionMode(pm))
-		sess.Status = domain.SessionStatus(st)
-		_ = json.Unmarshal([]byte(scopesJSON), &sess.ScopeRoots)
-		_ = json.Unmarshal([]byte(ledgerJSON), &sess.Ledger)
-		sess.Ledger.ActiveTask = publicMessageText(sess.Ledger.ActiveTask)
-		sess.Ledger.Objective = publicMessageText(sess.Ledger.Objective)
-		sess.CreatedAt = parseTime(cAt)
-		sess.UpdatedAt = parseTime(uAt)
 		out = append(out, sess)
 	}
 	return out, rows.Err()
@@ -724,15 +702,26 @@ func publicMessageText(s string) string {
 	}
 	return s
 }
+
 func (s *Store) GetMessageByExternalID(ctx context.Context, externalMsgID string) (domain.Message, error) {
-	var m domain.Message
-	var mid, cid, tid, sid, attJSON, cAt string
-	var trInt, recInt int
-	err := s.reader.QueryRowContext(ctx,
+	return scanMessage(s.reader.QueryRowContext(ctx,
 		`SELECT id, chat_id, thread_id, session_id, sender_type, sender_id, direction, content, COALESCE(attachments_json, '[]'), external_msg_id, recalled, truncated, transcript_ref, token_estimate, created_at
 		 FROM messages WHERE external_msg_id=? LIMIT 1`,
 		externalMsgID,
-	).Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt)
+	), nil, nil)
+}
+
+// Only the history window includes the extra display and pagination fields.
+// Both paths must hide recalled text and private connector context.
+func scanMessage(row rowScanner, older, newer *bool) (domain.Message, error) {
+	var m domain.Message
+	var mid, cid, tid, sid, attJSON, cAt string
+	var trInt, recInt int
+	fields := []any{&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt}
+	if older != nil {
+		fields = append(fields, &m.Unfinished, &m.HasCompaction, older, newer)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return m, err
 	}
@@ -822,27 +811,9 @@ func messageWindow(ctx context.Context, db instructionReader, threadID domain.Th
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var m domain.Message
-		var mid, cid, tid, sid, attJSON, cAt string
-		var trInt, recInt int
-		if err := rows.Scan(&mid, &cid, &tid, &sid, &m.SenderType, &m.SenderID, &m.Direction, &m.Content, &attJSON, &m.ExternalMsgID, &recInt, &trInt, &m.TranscriptRef, &m.TokenEstimate, &cAt, &m.Unfinished, &m.HasCompaction, &older, &newer); err != nil {
+		m, err := scanMessage(rows, &older, &newer)
+		if err != nil {
 			return nil, false, false, err
-		}
-		m.ID = domain.MessageID(mid)
-		m.ChatID = domain.ChatID(cid)
-		m.ThreadID = domain.ThreadID(tid)
-		m.SessionID = domain.SessionID(sid)
-		if attJSON != "" && attJSON != "[]" {
-			_ = json.Unmarshal([]byte(attJSON), &m.Attachments)
-		}
-		m.Recalled = recInt != 0
-		m.Truncated = trInt != 0
-		if m.Recalled {
-			m.Content = ""
-		}
-		m.CreatedAt = parseTime(cAt)
-		if m.SenderType == "user" && (m.SenderID == "feishu" || m.SenderID == "handoff") {
-			m.Content = publicMessageText(m.Content)
 		}
 		out = append(out, m)
 	}

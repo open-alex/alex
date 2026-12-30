@@ -42,20 +42,6 @@ func NormalizeClaudeEffort(effort string) string {
 	}
 }
 
-// NormalizeAgyEffort maps canonical/Codex effort levels onto `agy` CLI's supported values.
-func NormalizeAgyEffort(effort string) string {
-	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "", "default":
-		return ""
-	case "ultra", "persistent":
-		return "max"
-	case "none", "low", "medium", "high", "xhigh", "max":
-		return strings.ToLower(strings.TrimSpace(effort))
-	default:
-		return strings.ToLower(strings.TrimSpace(effort))
-	}
-}
-
 // ProbeHarnessCatalog discovers models and reasoning effort levels supported by a harness on this Node.
 // Never reads or returns API keys, tokens, or secret env vars. A CLI that does
 // not answer is reported with Stuck for its source.

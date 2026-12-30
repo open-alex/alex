@@ -34,9 +34,7 @@ func spareDevices(t *testing.T) (home, far *Daemon, repo string, git func(dir st
 
 func write(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, path, []byte(text))
 }
 
 func (d *Daemon) spareStep(t *testing.T, q protocol.SpareRepoRequest) protocol.SpareRepoResult {

@@ -182,7 +182,7 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 	}
 	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), t.reply.id, map[string]any{"kept": nil})
 	if err != nil {
-		res = t.reply.fail(ctx, t.cfg, t.ev, res, err)
+		res = t.reply.fail(ctx, t.ev, res, err)
 	} else {
 		t.reply.answer(ctx, t.cfg, res)
 	}

@@ -203,8 +203,7 @@ func (g gitDir) uncommit(ctx context.Context, head, start string) error {
 		names.WriteString(c.Path + "\x00")
 	}
 	g.flags = append(slices.Clip(g.flags), "--literal-pathspecs")
-	_, err = g.ask(ctx, names.String(), "restore", "--source="+start, "--worktree", "--ignore-skip-worktree-bits", "--pathspec-from-file=-", "--pathspec-file-nul")
-	return err
+	return g.ask(ctx, names.String(), "restore", "--source="+start, "--worktree", "--ignore-skip-worktree-bits", "--pathspec-from-file=-", "--pathspec-file-nul")
 }
 
 // What the snapshot of a copy says of itself. One of an older version has none, until

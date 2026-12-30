@@ -121,7 +121,7 @@ func (rec WorktreeRecord) shows(ctx context.Context, s *standing, dir string) (s
 	stuck = slices.DeleteFunc(stuck, func(name string) bool { // not one Git is told to ignore: it may be a key
 		return !slices.ContainsFunc(files, func(c Change) bool { return c.Path == name })
 	})
-	_, err = g.ask(ctx, names.String(), "checkout-index", "-z", "--stdin", "--prefix="+filepath.Join(dir, "now")+"/")
+	err = g.ask(ctx, names.String(), "checkout-index", "-z", "--stdin", "--prefix="+filepath.Join(dir, "now")+"/")
 	files = slices.DeleteFunc(files, s.same)
 	// He may take his side back before the device records the result, including
 	// when a slow Git command leaves it to the next look at the copy.

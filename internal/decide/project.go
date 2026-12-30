@@ -1,10 +1,6 @@
 package decide
 
-import (
-	_ "embed"
-	"encoding/json"
-	"fmt"
-)
+import "fmt"
 
 // ProjectHint is all that is told of a project: what the owner wrote about it and
 // what some conversations in it are called.
@@ -40,17 +36,6 @@ type ProjectCase struct {
 	Current  Matter        `json:"current"`
 	Projects []ProjectHint `json:"projects"`
 	Want     string        `json:"want"`
-}
-
-//go:embed project_cases.json
-var projectCases []byte
-
-func ProjectCases() []ProjectCase {
-	var all []ProjectCase
-	if err := json.Unmarshal(projectCases, &all); err != nil {
-		panic(err)
-	}
-	return all
 }
 
 // SureOfProject keeps out every wrong project in the built-in cases, where the surest

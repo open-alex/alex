@@ -86,8 +86,8 @@ func enter(ctx context.Context, dirs ...string) (string, func(), error) {
 }
 
 // changesBegin remembers what the checkout looked like before a turn.
-func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string, theirs ...Change) error {
-	return d.beginWithPreview(ctx, sid, root, "", theirs...)
+func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root string) error {
+	return d.beginWithPreview(ctx, sid, root, "")
 }
 
 func (d *Daemon) beginWithPreview(ctx context.Context, sid domain.SessionID, root, preview string, theirs ...Change) error {

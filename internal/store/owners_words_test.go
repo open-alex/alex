@@ -35,9 +35,7 @@ func TestOwnersWords(t *testing.T) {
 		}
 		at[m.text] = got.ID
 	}
-	if _, err := s.writer.ExecContext(ctx, `UPDATE messages SET recalled=1 WHERE content='说错了'`); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.writer, `UPDATE messages SET recalled=1 WHERE content='说错了'`)
 	after := func(in map[domain.ThreadID]string) map[domain.ThreadID]domain.MessageID {
 		out := map[domain.ThreadID]domain.MessageID{}
 		for tid, text := range in {

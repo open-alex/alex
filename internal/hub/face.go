@@ -93,7 +93,7 @@ func plainPicture(raw []byte) (string, error) {
 }
 
 // nameOnCard is what the owner calls Alex, for cards in his own private chat.
-func nameOnCard(ctx context.Context, h *Hub, target FeishuReplyTarget) string {
+func nameOnCard(h *Hub, target FeishuReplyTarget) string {
 	if target.Restricted || target.ChatType != "p2p" {
 		return ""
 	}

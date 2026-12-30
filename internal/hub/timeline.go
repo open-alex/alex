@@ -426,7 +426,7 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		if len(p.steps) > 0 && p.steps[0].notice != nil {
 			step := p.steps[0]
 			if l := step.notice; strings.HasPrefix(l.Key, deskWake) {
-				state, note := howItStands(b, talk, step)
+				state, note := howItStands(b, step)
 				// A wake is bookkeeping. Keep a live anchor for stop and
 				// approval controls, then leave only the actual report.
 				if state == "running" || state == "owner" || state == "queued" {
@@ -438,10 +438,10 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		return
 	}
 	asked, own := p.steps[:1], p.steps[1:]
-	state, note := howItStands(b, talk, asked[0])
+	state, note := howItStands(b, asked[0])
 	if state == "failed" && len(own) > 0 { // Alex makes up for it
 		asked, own = p.steps, nil
-		state, note = howItStands(b, talk, asked[len(asked)-1])
+		state, note = howItStands(b, asked[len(asked)-1])
 	}
 	for _, l := range p.said {
 		// The original queue row links to this child. Keep the child answer
@@ -463,7 +463,7 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 	goesOn := false
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
-		state, _ := howItStands(b, talk, step)
+		state, _ := howItStands(b, step)
 		row := &timelineRow{Kind: "answer", Turn: steps[0].input, step: step, said: said}
 		if len(said) > 0 { // unless there is a message for it
 			row.line = said[len(said)-1]
@@ -508,7 +508,7 @@ func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLi
 // endOf marks an end that left no message of its own: a failure, or a stop.
 const endOf = ":end"
 
-func howItStands(b *timeline, talk *store.Talk, step *talkStep) (state, note string) {
+func howItStands(b *timeline, step *talkStep) (state, note string) {
 	if step.turn == nil {
 		if step.broke != nil {
 			return "failed", ""

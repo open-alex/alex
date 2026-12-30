@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -52,9 +51,7 @@ func TestTurnOfAProgramThatHangsAtItsStart(t *testing.T) {
 	d.mu.Lock()
 	cli := adapter.Binary(d.cfg.Adapters[domain.HarnessCC])
 	d.mu.Unlock()
-	if err := os.WriteFile(cli+".well", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, cli+".well", nil)
 	hub.toldState("ready")
 	hub.say("cmd_again")
 	if _, said := hub.event(protocol.EventAssistantMessage); said["text"] != "做完了" {

@@ -77,9 +77,7 @@ func newInternet(t *testing.T, s *stand, answer func(r *http.Request, method str
 		t.Fatal(err)
 	}
 	n := &internet{ca: filepath.Join(t.TempDir(), "ca.pem")}
-	if err := os.WriteFile(n.ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca}), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, n.ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca}))
 	hosts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.mu.Lock()
 		n.asked = append(n.asked, r.Host+r.URL.Path)
@@ -179,9 +177,7 @@ func TestNativeSubscriptionClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{"settings.json": "{}", ".credentials.json": string(login)} {
-		if err := os.WriteFile(filepath.Join(l.claude, name), []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(l.claude, name), []byte(text))
 	}
 	shim := (&asked{}).server(t, filepath.Join(l.root, "s.sock"))
 	mail := func() bool {
@@ -208,9 +204,7 @@ func TestNativeSubscriptionClaude(t *testing.T) {
 	}
 	t.Run("signed in as he is", func(t *testing.T) {
 		b, env := l.enter(t, domain.HarnessCC, "by hand", nil, []string{"alex_kb_read"}, append(os.Environ(), "ANTHROPIC_API_KEY=x"))
-		if err := os.WriteFile(filepath.Join(b.Config, ".credentials.json"), login, 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(b.Config, ".credentials.json"), login)
 		env = append(slices.DeleteFunc(env, func(pair string) bool { return strings.HasPrefix(pair, "ANTHROPIC_") }), "NODE_EXTRA_CA_CERTS="+n.ca)
 		for _, strict := range []bool{true, false} {
 			var without []string
@@ -246,9 +240,7 @@ func TestNativeWhoIsSignedInClaude(t *testing.T) {
 	}
 	write := func(at, text string) {
 		t.Helper()
-		if err := os.WriteFile(at, []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, at, []byte(text))
 	}
 	if err := os.Remove(filepath.Join(l.claude, ".credentials.json")); err != nil {
 		t.Fatal(err)
@@ -306,9 +298,7 @@ func TestNativeSubscriptionCodex(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{"auth.json": string(login), "config.toml": "[features]\nenable_request_compression = false\n"} {
-		if err := os.WriteFile(filepath.Join(l.codex, name), []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(l.codex, name), []byte(text))
 	}
 	calls := []toolCall{
 		{"what it can call", "exec", `text(ALL_TOOLS.map(t => t.name).sort().join(","))`, "image_gen__imagegen,",

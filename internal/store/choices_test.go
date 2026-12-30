@@ -75,9 +75,7 @@ func TestAConversationHasOneOpenChoice(t *testing.T) {
 		t.Fatal(m.state(first.ID), m.state(next.ID), m.state(other.ID))
 	}
 	// If the answer to the first cannot be said by now, the second one stands.
-	if _, err := m.writer.ExecContext(t.Context(), `UPDATE owner_choices SET state='picked', request='x' WHERE id=?`, first.ID); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, t.Context(), m.writer, `UPDATE owner_choices SET state='picked', request='x' WHERE id=?`, first.ID)
 	if err := m.ReopenChoice(t.Context(), first.ID); err != nil || m.state(first.ID) != ChoicePicked || m.state(next.ID) != ChoiceOpen {
 		t.Fatal(err, m.state(first.ID))
 	}

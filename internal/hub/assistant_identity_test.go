@@ -34,7 +34,7 @@ func TestIdentitySeparateFromPersonalInstructions(t *testing.T) {
 	}
 	first := send("identity-one", "输出简要核对结果")
 	has(t, first.PrefixBlock, private, public)
-	group := groupPrefix(t.Context(), h, domain.Profile{Name: "答疑"}, false)
+	group := groupPrefix(t.Context(), h, domain.Profile{Name: "答疑"})
 	if !strings.Contains(group, public) || strings.Contains(group, private) {
 		t.Fatal("the room must see only the assistant description")
 	}
@@ -42,7 +42,7 @@ func TestIdentitySeparateFromPersonalInstructions(t *testing.T) {
 		t.Fatal("disable failed")
 	}
 	next := send("identity-two", "继续")
-	if first.SessionID == next.SessionID || !strings.Contains(next.PrefixBlock, private) || strings.Contains(next.PrefixBlock, public) || strings.Contains(groupPrefix(t.Context(), h, domain.Profile{}, false), public) {
+	if first.SessionID == next.SessionID || !strings.Contains(next.PrefixBlock, private) || strings.Contains(next.PrefixBlock, public) || strings.Contains(groupPrefix(t.Context(), h, domain.Profile{}), public) {
 		t.Fatal("the disabled description is still in use")
 	}
 }
@@ -69,7 +69,7 @@ func TestAssistantIdentitySwitchAndRestore(t *testing.T) {
 	putTestProfile(t, h.cfg.HomeDir, binding, "称呼：雁秋。")
 	before := send("default", "核对译文")
 	has(t, before.PrefixBlock, "You are Alex, a persistent multi-device engineering chief of staff.", "工程参谋。")
-	beforeGroup := groupPrefix(t.Context(), h, domain.Profile{}, false)
+	beforeGroup := groupPrefix(t.Context(), h, domain.Profile{})
 	publishDescription(t, h, 0, true)
 	first := send("enabled", "核对译文")
 	checkDescription(t, first.PrefixBlock)
@@ -80,19 +80,19 @@ func TestAssistantIdentitySwitchAndRestore(t *testing.T) {
 		t.Error("shared identity mixed with private turn data")
 	}
 	has(t, first.LedgerBlock, "雁秋")
-	group := groupPrefix(t.Context(), h, domain.Profile{}, false)
+	group := groupPrefix(t.Context(), h, domain.Profile{})
 	has(t, group, testDescription, "只能查，不能改", "不谈任何人的私事")
 	if strings.Contains(group, "雁秋") || strings.Contains(group, "你是「小助手」") {
 		t.Error("the group must not inherit the owner or a second name")
 	}
-	has(t, groupPrefix(t.Context(), h, domain.Profile{Name: "译文答疑", Style: "短句"}, false), "译文答疑", "短句", testDescription)
+	has(t, groupPrefix(t.Context(), h, domain.Profile{Name: "译文答疑", Style: "短句"}), "译文答疑", "短句", testDescription)
 	if again := send("resumed", "继续"); again.SessionID != first.SessionID || again.ResumeRef == "" || again.PrefixBlock != first.PrefixBlock {
 		t.Error("unchanged identity should resume the same session")
 	}
 	// The editor restores an older revision by publishing its content again.
 	publishDescription(t, h, 1, false)
 	off := send("disabled", "继续")
-	if off.ResumeRef != "" || off.SessionID == first.SessionID || off.PrefixBlock != before.PrefixBlock || off.PrefixHash != before.PrefixHash || groupPrefix(t.Context(), h, domain.Profile{}, false) != beforeGroup {
+	if off.ResumeRef != "" || off.SessionID == first.SessionID || off.PrefixBlock != before.PrefixBlock || off.PrefixHash != before.PrefixHash || groupPrefix(t.Context(), h, domain.Profile{}) != beforeGroup {
 		t.Error("disabling must restore the exact built-in prompt and start clean")
 	}
 	publishDescription(t, h, 2, true)

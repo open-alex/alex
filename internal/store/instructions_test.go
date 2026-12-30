@@ -150,9 +150,7 @@ func TestATurnThatCannotLeaveIsTakenOverOnlyByATerminal(t *testing.T) {
 	if err := s.QueueDelivery(ctx, turn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Writer().ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','failed') WHERE id='cmd_test'`); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.Writer(), `UPDATE instructions SET item=json_set(item,'$.status','failed') WHERE id='cmd_test'`)
 	if err := s.ClaimDelivery(ctx, "cmd_test"); err == nil || errors.Is(err, ErrStopped) {
 		t.Fatalf("it had failed already: %v", err)
 	}

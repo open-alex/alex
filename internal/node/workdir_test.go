@@ -44,9 +44,7 @@ func TestScopedFSReadWriteAndSymlinkRejection(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(sibling) })
 	outsideDir := t.TempDir()
 	outsideFile := filepath.Join(outsideDir, "secret.txt")
-	if err := os.WriteFile(outsideFile, []byte("TOP_SECRET"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, outsideFile, []byte("TOP_SECRET"))
 
 	// Normal write + read inside scope.
 	inScope := filepath.Join(scope, "sub", "note.txt")
@@ -92,13 +90,12 @@ func TestScopedFSReadWriteAndSymlinkRejection(t *testing.T) {
 func TestWorktreeDiffMergeAndClean(t *testing.T) {
 	ctx := context.Background()
 	repo := t.TempDir()
-	runGit := func(dir string, args ...string) string {
+	runGit := func(dir string, args ...string) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, string(out))
 		}
-		return string(out)
 	}
 	runGit(repo, "init")
 	runGit(repo, "config", "user.email", "test@alex.local")
@@ -283,9 +280,7 @@ func TestDeviceSaysWhetherADirectoryIsThere(t *testing.T) {
 	_, h := connectStandIn(t, t.Context(), "exit 0")
 	here := t.TempDir()
 	file := filepath.Join(here, "notes.md")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, file, []byte("x"))
 	for dir, want := range map[string]bool{here: true, file: false, filepath.Join(here, "gone"): false} {
 		var got struct {
 			Exists *bool `json:"exists"`
@@ -357,9 +352,7 @@ func TestLookingAtARepositoryDoesNotLockIt(t *testing.T) {
 		}
 	}
 	file, index := filepath.Join(dir, "a"), filepath.Join(dir, ".git", "index")
-	if err := os.WriteFile(file, []byte("a"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, file, []byte("a"))
 	if _, err := gitRun(t.Context(), dir, "add", "a"); err != nil {
 		t.Fatal(err)
 	}

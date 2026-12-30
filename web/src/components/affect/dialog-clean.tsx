@@ -781,8 +781,3 @@ dialog.ui-dlgc:not([open]) { display: none; }
   .ui-dlgc { --ui-dlgc-solid-hover: color-mix(in srgb, var(--ui-dlgc-solid) 91%, transparent); }
 }
 `;
-
-/* Steve: Base UI drives Steve's dialogs (components/ui/dialog.tsx, alert-dialog.tsx – their compound parts and the
- * menus and selects that open from inside them need it); they take this file's look. In the components layer, so a
- * call site's Tailwind classes still win, as before. */
-export const dialogCss = `@layer theme, base, components, utilities;\n@layer components {\n${css}\n}`;

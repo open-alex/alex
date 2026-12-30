@@ -496,22 +496,27 @@ func (s *Store) ListNodes(ctx context.Context) ([]domain.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ids []domain.NodeID
+	return loadByID(ctx, rows, s.GetNode)
+}
+
+// Release the ID query before loading each record, even on a single connection.
+func loadByID[ID ~string, T any](ctx context.Context, rows *sql.Rows, get func(context.Context, ID) (T, error)) ([]T, error) {
+	var ids []ID
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		ids = append(ids, domain.NodeID(id))
+		ids = append(ids, ID(id))
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]domain.Node, 0, len(ids))
+	out := make([]T, 0, len(ids))
 	for _, id := range ids {
-		n, err := s.GetNode(ctx, id)
+		n, err := get(ctx, id)
 		if err != nil {
 			return nil, err
 		}

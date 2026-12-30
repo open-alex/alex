@@ -427,38 +427,6 @@ export function parseDiffStats(text?: string): { added: number; removed: number 
   return null;
 }
 
-/** Generates a natural Codex-style Chinese group summary like "编辑了文件运行了命令". */
-export function summarizeTurnActions(steps: ToolRunSummary[]): string {
-  if (steps.length === 0) return "";
-  let hasEdit = false;
-  let hasCmd = false;
-  let hasRead = false;
-  let hasSearch = false;
-  let hasOther = false;
-
-  for (const s of steps) {
-    const h = humanizeToolRun(s);
-    if (h.isFileEdit) hasEdit = true;
-    else if (h.isCommand) hasCmd = true;
-    else if (h.category === "file") hasRead = true;
-    else if (h.category === "search" || h.category === "knowledge" || h.category === "history") hasSearch = true;
-    else hasOther = true;
-  }
-
-  const phrases: string[] = [];
-  if (hasEdit) phrases.push(t`编辑了文件`);
-  if (hasCmd) phrases.push(t`运行了命令`);
-  if (!hasEdit && hasRead) phrases.push(t`读取了文件`);
-  if (hasSearch && phrases.length < 2) phrases.push(t`检索了上下文`);
-  if (phrases.length === 0 && hasOther) phrases.push(t`执行了 ${steps.length} 次操作`);
-  return phrases.join("");
-}
-
-/** Legacy helper kept humanized (never leaks MCP or alex_ prefixes). */
-export function toolVerbLabel(kind?: string, name?: string): string {
-  return humanizeToolRun({ kind, tool: name }).displayName;
-}
-
 export function statusLabelZh(status?: string): string {
   switch (status) {
     case "running":

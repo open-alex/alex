@@ -113,6 +113,21 @@ func directoryError(err error) error {
 	}
 }
 
+func openProjectDir(base *os.Root, rel string) (*os.File, error) {
+	info, err := base.Stat(rel)
+	if err != nil {
+		return nil, directoryError(err)
+	}
+	if !info.IsDir() {
+		return nil, say.Errorf("所选路径不是目录")
+	}
+	dir, err := base.Open(rel)
+	if err != nil {
+		return nil, directoryError(err)
+	}
+	return dir, nil
+}
+
 // Read only one level. Keep directory names out of the node journal.
 func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {
 	var out protocol.ProjectDirResult
@@ -161,16 +176,9 @@ func browseProjectDir(ctx context.Context, nodeDir string, q protocol.ProjectDir
 	if err != nil {
 		return out, directoryError(err)
 	}
-	info, err := base.Stat(rel)
+	dir, err := openProjectDir(base, rel)
 	if err != nil {
-		return out, directoryError(err)
-	}
-	if !info.IsDir() {
-		return out, say.Errorf("所选路径不是目录")
-	}
-	dir, err := base.Open(rel)
-	if err != nil {
-		return out, directoryError(err)
+		return out, err
 	}
 	defer func() { _ = dir.Close() }()
 	out.Path = path

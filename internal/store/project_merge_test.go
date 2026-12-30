@@ -142,7 +142,7 @@ func TestAMergeDoesNotMoveNewWork(t *testing.T) {
 	if err != nil || len(all) != 1 || all[0].Name != "空的" {
 		t.Fatalf("%+v %v", all, err)
 	}
-	if at, _ := all[0].mainFolder(); at.Path != "/notes" || len(all[0].Folders) != 2 {
+	if at := all[0].mainFolder(); at.Path != "/notes" || len(all[0].Folders) != 2 {
 		t.Fatalf("%+v", all[0])
 	}
 }

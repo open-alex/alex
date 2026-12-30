@@ -42,7 +42,7 @@ func overOnCard(ctx context.Context, h *Hub, w limitWait, state FeishuTurnState,
 			if utf8.RuneCountInString(half) > feishuMaxCardMarkdownRunes { // as it was shown there
 				half, _ = truncateFeishuMarkdown(half, 900, say.T("…（完整内容见下方接力卡片）"))
 			}
-			snap := FeishuTurnCardSnapshot{ThreadID: r.target.ThreadID, Reply: string(row.ID), Title: nameOnCard(ctx, h, r.target), State: state,
+			snap := FeishuTurnCardSnapshot{ThreadID: r.target.ThreadID, Reply: string(row.ID), Title: nameOnCard(h, r.target), State: state,
 				Markdown: underSaid(half, words), Elapsed: w.At.Sub(row.CreatedAt), Restricted: r.target.Restricted}
 			if !snap.Restricted && r.target.WebBaseURL != "" {
 				snap.WebURL = strings.TrimRight(r.target.WebBaseURL, "/") + "/c/" + snap.ThreadID

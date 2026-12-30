@@ -14,26 +14,14 @@ import (
 )
 
 func TestFindTakeover(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	personal, home, work := filepath.Join(root, "personal"), filepath.Join(root, "alex"), filepath.Join(root, "work")
 	t.Setenv("HOME", personal)
 	for _, n := range natives {
 		t.Setenv(n.variable, "")
 	}
-	put := func(path, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put(filepath.Join(work, "file"), "")
-	put(filepath.Join(home, "nodes", "a-file"), "")
+	writeTreeFile(t, filepath.Join(work, "file"), "")
+	writeTreeFile(t, filepath.Join(home, "nodes", "a-file"), "")
 	open := func(device string) *Journal {
 		t.Helper()
 		j, err := OpenJournal(t.Context(), filepath.Join(home, "nodes", device, "journal.db"))
@@ -44,8 +32,8 @@ func TestFindTakeover(t *testing.T) {
 		return j
 	}
 	open("another")
-	put(filepath.Join(home, "nodes", "broken", "journal.db"), "no database")
-	put(filepath.Join(home, "nodes", "locked", "journal.db"), "")
+	writeTreeFile(t, filepath.Join(home, "nodes", "broken", "journal.db"), "no database")
+	writeTreeFile(t, filepath.Join(home, "nodes", "locked", "journal.db"), "")
 	if err := os.Chmod(filepath.Join(home, "nodes", "locked", "journal.db"), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +76,7 @@ func TestFindTakeover(t *testing.T) {
 			record(sid, "session.environment", fmt.Sprintf(`{"digest":%q,"harness":%q}`, p.SkillDigest, kind))
 		}
 		if body != "" {
-			put(filepath.Join(state, natives[kind].records, "2026", "rollout-1-ref-"+sid+".jsonl"), body)
+			writeTreeFile(t, filepath.Join(state, natives[kind].records, "2026", "rollout-1-ref-"+sid+".jsonl"), body)
 		}
 		took(sid, "cmd-"+sid)
 		record(sid, protocol.EventSessionStarted, fmt.Sprintf(`{"cli_session_ref":"ref-%s"}`, sid))

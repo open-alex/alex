@@ -119,9 +119,7 @@ func TestSearchFindsAConversationByItsName(t *testing.T) {
 		}
 	}
 	// Taking the first thing back leaves the name to the next.
-	if _, err := s.writer.ExecContext(t.Context(), `UPDATE messages SET recalled=1 WHERE id=?`, string(first.ID)); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, t.Context(), s.writer, `UPDATE messages SET recalled=1 WHERE id=?`, string(first.ID))
 	if hits, err := s.SearchMessages(t.Context(), "白屏", 10, ""); err != nil || len(hits) != 1 || hits[0].Content != "再看看日志" {
 		t.Errorf("%+v %v", hits, err)
 	}
