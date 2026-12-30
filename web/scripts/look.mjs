@@ -3,9 +3,9 @@
 //   node scripts/look.mjs <path to the prototype's index.html>
 //
 // The prototype is one page with every style sheet inside, taken from Ramulus (Apache-2.0, see NOTICE). This keeps the
-// rules whose classes the prototype uses, holds them inside `.look`, and writes one file for wide windows and one for
-// phones: the two put the same sheets in a different order, so one file could not serve both. Do not edit what it
-// writes. What the prototype does not have goes in ours.css.
+// rules whose classes the prototype uses and holds them inside `.look`. The two layouts order the sheets differently.
+// Only share rules that can stay in order in both. Do not edit the output. What the prototype lacks goes in ours.css.
+import { responsive } from "./look-media.mjs";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import postcss from "postcss";
@@ -188,28 +188,27 @@ const plain = `:where(.look, .look *)::before,:where(.look, .look *)::after{box-
 :where(.look) :where(svg,img){vertical-align:baseline}
 :where(.look) :where(ul){list-style-type:disc}
 :where(.look) :where(ol){list-style-type:decimal}`;
-const wide = { d: "(min-width: 768px)", m: "(max-width: 767.98px)" };
 const stamp = createHash("sha256").update(source).digest("hex").slice(0, 12);
 mkdirSync(out, { recursive: true });
-for (const [which, file] of [["d", "wide.css"], ["m", "phone.css"]]) {
+const props = [];
+function layout(which) {
   const css = cut(which);
-  const props = [];
   css.walkAtRules("property", (p) => { props.push(p.toString()); p.remove(); });
-  const body = css.nodes.map((n) => n.toString().replace(/\s*\n\s*/g, " ")).join("\n");
-  writeFileSync(new URL(file, out), `/* Written by scripts/look.mjs from prototype ${stamp}. Do not edit.
- * Styles from Ramulus, Copyright Ramulus contributors, Apache License 2.0, modified. See NOTICE and LICENSES/Apache-2.0.txt. */
-${props.join("\n")}
+  const rules = css.nodes.map((n) => n.toString().replace(/\s*\n\s*/g, " "));
+  return [...plain.split("\n"), ...rules];
+}
+const body = responsive(layout("d"), layout("m"));
+// @property is global. For duplicate registrations the last one wins.
+const registrations = [...new Set(props.reverse())].reverse();
+writeFileSync(new URL("responsive.css", out), `/* Written by scripts/look.mjs from prototype ${stamp}. Do not edit.
+ * Styles from Ramulus (formerly wide.css and phone.css), Copyright Ramulus contributors, Apache License 2.0, modified. See NOTICE and LICENSES/Apache-2.0.txt. */
+${registrations.join("\n")}
 @layer look {
-@media ${wide[which]} {
-${plain}
 ${body}
 }
-}
 `);
-  let rules = 0;
-  css.walkRules(() => { rules++; });
-  console.log(file, rules, "rules", Math.round(body.length / 1024) + " KB");
-}
+
+console.log("responsive.css", Math.round(body.length / 1024) + " KB");
 
 const shapes = Object.entries(data.icons).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, drawn]) => `  ${name}: ${JSON.stringify(drawn)},`);
 writeFileSync(new URL("../src/components/look/shapes.ts", import.meta.url), `/* Written by scripts/look.mjs from prototype ${stamp}. Do not edit.
