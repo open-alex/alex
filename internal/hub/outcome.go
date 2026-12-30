@@ -39,6 +39,7 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 			if err != nil {
 				return err
 			}
+			it.changed = came.Changed
 			if !it.Verified { // or the checks say more than the answer
 				it.Outcome = conclusion(came.Text)
 			}

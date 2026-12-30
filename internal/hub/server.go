@@ -86,6 +86,7 @@ type Hub struct {
 	outboxWorker         *OutboxWorker
 	groups               groupDesk
 	missionMu            sync.Mutex
+	releaseChecks        chan struct{}
 	projectReview        chan struct{}
 	projectChecks        chan domain.MissionID
 	missionInFlight      map[domain.SessionID]missionFlightRef
@@ -132,6 +133,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		artifactCache:       make(map[string]cachedArtifact),
 		missionInFlight:     make(map[domain.SessionID]missionFlightRef),
 		projectChecks:       make(chan domain.MissionID, 64),
+		releaseChecks:       make(chan struct{}, 1),
 		projectReview:       make(chan struct{}, 1),
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),

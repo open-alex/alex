@@ -1113,7 +1113,19 @@ export interface OwnerChoice {
   at: string;
 }
 
+export interface DeskMatter {
+  id: string;
+  title: string;
+  state: "owner" | "doing" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
+  detail?: string;
+  thread_id?: string;
+  mission_id?: string;
+  result_id?: string;
+  since: string;
+}
+
 export interface ProgressItem {
+  matter?: string;
   wait_id?: string;
   mission_id?: string;
   thread_id?: string;
@@ -1243,6 +1255,7 @@ export interface PublishingItem {
 }
 
 export interface ProgressSnapshot {
+  desk?: DeskMatter[];
   conditions?: WaitInfo[];
   replied?: ProgressItem[];
   idle?: ProgressItem[];

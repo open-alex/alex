@@ -48,8 +48,8 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "availability.updated": ["availability", "tiers"],
   "config.updated": ["desk", "threads", "timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
-  "publishing.updated": ["publishing"],
-  "results.updated": ["results", "result"],
+  "publishing.updated": ["publishing", "progress"],
+  "results.updated": ["results", "result", "progress"],
 };
 
 const STREAM_EVENTS = new Set(["ready", "send.waiting", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);

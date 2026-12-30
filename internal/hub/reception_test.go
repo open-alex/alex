@@ -101,6 +101,9 @@ func TestSeatPassesWordsOn(t *testing.T) {
 	}
 	r.ends(b, "交过去了。")
 	r.ends(more, "目录补好了。")
+	if rows := deskRows(t, r.h); len(rows) != 1 || rows[0].Thread != old {
+		t.Fatalf("handing over added another matter: %+v", rows)
+	}
 	got := reads(timelineOf(t, r.h, "").Rows)
 	if strings.Count(got, "："+words) != 1 || strings.Contains(got, "交过去了") || !strings.Contains(got, "目录补好了") {
 		t.Fatal(got)
@@ -138,6 +141,9 @@ func TestSeatPassesNewWorkToAnother(t *testing.T) {
 	r.ends(b, "换一条办。")
 	r.settles(c, "done", "", eventAbout(t, c, words))
 	r.ends(c, "请假条写好了。")
+	if rows := deskRows(t, r.h); len(rows) != 2 {
+		t.Fatalf("handing over hid the original matter: %+v", rows)
+	}
 	got := reads(timelineOf(t, r.h, "").Rows)
 	if strings.Count(got, "："+words) != 1 || strings.Contains(got, "换一条办") || !strings.Contains(got, "请假条写好了") {
 		t.Fatal(got)

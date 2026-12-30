@@ -432,6 +432,11 @@ msgstr "{0} 组待核实"
 msgid "{0} 轮"
 msgstr "{0} 轮"
 
+#. placeholder {0}: buttons.length
+#: src/components/home/DeskList.tsx
+msgid "{0} 项操作"
+msgstr "{0} 项操作"
+
 #. placeholder {0}: g.name
 #. placeholder {1}: talks.length
 #: src/components/shell/Tree.tsx
@@ -2363,11 +2368,16 @@ msgstr "任务名称"
 msgid "任务失败或暂停"
 msgstr "任务失败或暂停"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/pages/OverviewPage.tsx
 msgid "任务清单"
 msgstr "任务清单"
+
+#: src/components/home/Side.tsx
+msgid "任务清单 · {count}"
+msgstr "任务清单 · {count}"
 
 #: src/pages/health/model.ts
 msgid "任务状态未知"
@@ -2377,6 +2387,7 @@ msgstr "任务状态未知"
 msgid "任务结束 · 记录"
 msgstr "任务结束 · 记录"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "任务范围"
 msgstr "任务范围"
@@ -3344,6 +3355,7 @@ msgstr "全部 {all}"
 msgid "全部事项"
 msgstr "全部事项"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "全部任务"
 msgstr "全部任务"
@@ -4371,6 +4383,7 @@ msgid "加已有的"
 msgstr "加已有的"
 
 #: src/components/chat/Composer.tsx
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/MissionReply.tsx
 #: src/components/shell/Tree.tsx
@@ -5667,6 +5680,10 @@ msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「�
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "在「渠道」页连接和管理飞书。"
 
+#: src/components/home/DeskList.tsx
+msgid "在做"
+msgstr "在做"
+
 #: src/components/shell/useOutside.ts
 msgid "在别的工具里聊的，只能看"
 msgstr "在别的工具里聊的，只能看"
@@ -6027,6 +6044,7 @@ msgid "天"
 msgstr "天"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/DeskList.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/health/HealthPage.tsx
@@ -6036,7 +6054,9 @@ msgstr "天"
 msgid "失败"
 msgstr "失败"
 
+#. placeholder {0}: failed.length
 #. placeholder {0}: totals.failed_runs
+#: src/components/home/AwayLine.tsx
 #: src/components/telemetry/UsageKpis.tsx
 msgid "失败 {0}"
 msgstr "失败 {0}"
@@ -6570,6 +6590,10 @@ msgstr "已上线，还在等它进 {branch}"
 msgid "已中断"
 msgstr "已中断"
 
+#: src/components/home/DeskList.tsx
+msgid "已交付"
+msgstr "已交付"
+
 #: src/components/OwnerList.tsx
 msgid "已交代放回"
 msgstr "已交代放回"
@@ -6781,6 +6805,7 @@ msgid "已启用本机话题分类器，保存时会核对先前的前提。只�
 msgstr "已启用本机话题分类器，保存时会核对先前的前提。只提示，不自动修改。"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/home/DeskList.tsx
 #: src/components/shell/twigs.ts
 msgid "已回复"
 msgstr "已回复"
@@ -7772,10 +7797,12 @@ msgstr "当前版本 {0} · {1}"
 msgid "当前筛选下没有设备"
 msgstr "当前筛选下没有设备"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "当前话题"
 msgstr "当前话题"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "当前话题暂无任务"
 msgstr "当前话题暂无任务"
@@ -7825,6 +7852,7 @@ msgstr "待导入"
 msgid "待导入 {available}"
 msgstr "待导入 {available}"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
@@ -8203,6 +8231,7 @@ msgstr "打开「对我生效」"
 msgid "打开事项"
 msgstr "打开事项"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "打开事项页"
 msgstr "打开事项页"
@@ -10348,6 +10377,10 @@ msgstr "服务检查"
 msgid "服务没有提供说明"
 msgstr "服务没有提供说明"
 
+#: src/components/home/DeskList.tsx
+msgid "未交付"
+msgstr "未交付"
+
 #: src/pages/repositoryTree.ts
 #: src/pages/RepositoryTreeView.tsx
 msgid "未关联项目"
@@ -10452,6 +10485,10 @@ msgstr "未构建"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "未校验"
 msgstr "未校验"
+
+#: src/components/home/DeskList.tsx
+msgid "未核实上线"
+msgstr "未核实上线"
 
 #: src/components/DeliveryChecklist.tsx
 msgid "未满足"
@@ -10717,9 +10754,10 @@ msgstr "查看仓库清单"
 msgid "查看任务：{0}"
 msgstr "查看任务：{0}"
 
+#. placeholder {0}: all.length
 #. placeholder {0}: idle.length
 #. placeholder {0}: made.length
-#. placeholder {0}: rows.length
+#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/pages/ProgressPage.tsx
@@ -12065,6 +12103,7 @@ msgstr "没有能按行看的改动"
 msgid "没有能用的执行器。"
 msgstr "没有能用的执行器。"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 msgid "没有要你定的"
 msgstr "没有要你定的"
@@ -12240,10 +12279,6 @@ msgstr "沿用现在的档案"
 #: src/components/home/HomeNotices.tsx
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "活是在设备上做的，先到设备页接入一台。"
-
-#: src/pages/DeskCard.tsx
-msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
-msgstr "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
 
 #: src/pages/ModelsPage.tsx
 msgid "派发时跳过已移除的候选。"
@@ -13430,6 +13465,7 @@ msgid "等什么"
 msgstr "等什么"
 
 #: src/components/home/Desk.tsx
+#: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -13449,11 +13485,6 @@ msgctxt "筛选"
 msgid "等你"
 msgstr "等你"
 
-#. placeholder {0}: own.length
-#: src/components/shell/twigs.ts
-msgid "等你 {0}"
-msgstr "等你 {0}"
-
 #. placeholder {0}: waits.length
 #: src/components/home/Side.tsx
 msgid "等你 {0} 件"
@@ -13464,6 +13495,7 @@ msgid "等你 {owner} 件"
 msgstr "等你 {owner} 件"
 
 #: src/components/shell/Tree.tsx
+#: src/components/shell/twigs.ts
 msgid "等你 {waits}"
 msgstr "等你 {waits}"
 
@@ -16992,6 +17024,10 @@ msgstr "默认 {0}"
 #: src/pages/KnowledgePage.tsx
 msgid "默认仅本人可见，请勿填写凭据。"
 msgstr "默认仅本人可见，请勿填写凭据。"
+
+#: src/pages/DeskCard.tsx
+msgid "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
+msgstr "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
 
 #: src/pages/ProjectPlaces.tsx
 msgid "默认在 {name} 里做"

@@ -313,6 +313,7 @@ func watchPublishing(ctx context.Context, h *Hub) {
 		}
 		return seen
 	}
+	go watchBatches(ctx, h)
 	was := look()
 	followReleases(ctx, h) // it may have moved on while Alex was not running
 	tick := time.NewTicker(publishingLook)
