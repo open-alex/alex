@@ -54,6 +54,8 @@ func Index(ctx context.Context) protocol.DeviceSessions {
 		switch {
 		case ctx.Err() != nil:
 			row.Problem = say.T("记录太多，没有在时限内看完")
+		case err != nil && say.Ours(err):
+			row.Problem = err.Error()
 		case err != nil:
 			row.Problem = say.T("有的记录读不出来")
 		case len(list) > maxIndexed:
@@ -221,13 +223,19 @@ func typedAt(ctx context.Context, f file) ([]protocol.DeviceSession, error) {
 // antigravityApp lists what was said in the window of Antigravity. The list there
 // has those of the command line as well, with their source.
 func antigravityApp(ctx context.Context) (out []protocol.DeviceSession, err error) {
-	path := under("", ".gemini", filepath.Join("antigravity", "conversation_summaries.db"))
-	err = query(ctx, path, `SELECT conversation_id,title,CAST(last_modified_time AS TEXT) FROM conversation_summaries
- WHERE title<>'' AND nesting_depth=0 AND parent_conversation_id='' AND source<>'CORTEX_TRAJECTORY_SOURCE_CLI'`, func(scan func(...any) error) error {
+	root := under("", ".gemini", "antigravity")
+	listed := map[string]bool{}
+	err = query(ctx, filepath.Join(root, "conversation_summaries.db"), `SELECT conversation_id,COALESCE(NULLIF(title,''),preview),CAST(last_modified_time AS TEXT),
+ nesting_depth=0 AND parent_conversation_id='' AND source<>'CORTEX_TRAJECTORY_SOURCE_CLI' FROM conversation_summaries`, func(scan func(...any) error) error {
 		var s protocol.DeviceSession
 		var at string
-		if err := scan(&s.ID, &s.Title, &at); err != nil {
+		var his bool
+		if err := scan(&s.ID, &s.Title, &at, &his); err != nil {
 			return err
+		}
+		listed[s.ID] = true
+		if !his || s.Title == "" {
+			return nil
 		}
 		if t, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", at); err == nil && t.Year() > 1970 {
 			s.Updated = t
@@ -235,6 +243,20 @@ func antigravityApp(ctx context.Context) (out []protocol.DeviceSession, err erro
 		out = append(out, s)
 		return nil
 	})
+	if err != nil {
+		return out, err
+	}
+	// The files themselves do not tell in plain text who led them.
+	unknown := map[string]bool{}
+	files, _ := os.ReadDir(filepath.Join(root, "conversations"))
+	for _, f := range files {
+		if id, kind, _ := strings.Cut(f.Name(), "."); (kind == "db" || kind == "pb") && !listed[id] {
+			unknown[id] = true
+		}
+	}
+	if len(unknown) > 0 {
+		err = say.Errorf("窗口版有 %d 段对话不在它自己的目录里，看不出标题，没有登记", len(unknown))
+	}
 	return out, err
 }
 

@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,14 +63,22 @@ func TestIndexOfWhatHeLedHimself(t *testing.T) {
 	write(t, filepath.Join(dir, ".codex", "archived_sessions", "f.jsonl"), meta("x6", nil), asked("m6", "归档了的", "user", noon))
 	write(t, filepath.Join(dir, ".codex", "session_index.jsonl"), map[string]any{"id": "x2", "thread_name": "旧名"}, map[string]any{"id": "x2", "thread_name": "慢查询排查"})
 
+	// A screenshot is written into the same row as his words. What a tool gave back is not his.
+	first, err := json.Marshal(meta("x7", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(codex, "g.jsonl"), string(first)+"\n"+`{"timestamp":"2026-12-20T12:00:00Z","type":"response_item","payload":{"type":"message","id":"m7","role":"user","content":[{"type":"input_image","image_url":"`+
+		strings.Repeat("A", 3*maxRow)+`"},{"type":"input_text","text":"看这张图"}]}}`+"\n") // in the order in which Codex writes it
+
 	line := func(id, text string) map[string]any {
 		return map[string]any{"display": text, "timestamp": noon.UnixMilli(), "workspace": "/work", "conversationId": id}
 	}
 	write(t, filepath.Join(dir, ".gemini", "antigravity-cli", "history.jsonl"), line("g1", "画一张图"), line("g1", "再大一点"), line("", "哪一段不知道"))
-	const summaries = `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER)`
-	database(t, filepath.Join(dir, ".gemini", "antigravity-cli", "conversation_summaries.db"), summaries, `INSERT INTO conversation_summaries VALUES('g1','Draw a chart','','','',0),('g2','a program','','','',0)`)
+	const summaries = `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER,preview TEXT DEFAULT '')`
+	database(t, filepath.Join(dir, ".gemini", "antigravity-cli", "conversation_summaries.db"), summaries, `INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,source,parent_conversation_id,nesting_depth) VALUES('g1','Draw a chart','','','',0),('g2','a program','','','',0)`)
 	database(t, filepath.Join(dir, ".gemini", "antigravity", "conversation_summaries.db"), summaries,
-		`INSERT INTO conversation_summaries VALUES('w1','Window talk','2026-12-20 12:00:00.5+00:00','','',0),('g2','a program','2026-12-20 12:00:00+00:00','CORTEX_TRAJECTORY_SOURCE_CLI','',0),('w2','helper','2026-12-20 12:00:00+00:00','','w1',1)`)
+		`INSERT INTO conversation_summaries(conversation_id,title,last_modified_time,source,parent_conversation_id,nesting_depth) VALUES('w1','Window talk','2026-12-20 12:00:00.5+00:00','','',0),('g2','a program','2026-12-20 12:00:00+00:00','CORTEX_TRAJECTORY_SOURCE_CLI','',0),('w2','helper','2026-12-20 12:00:00+00:00','','w1',1)`)
 
 	transcripts := filepath.Join(dir, ".cursor", "projects", "work-app", "agent-transcripts")
 	said := func(text string) map[string]any {
@@ -83,7 +92,7 @@ func TestIndexOfWhatHeLedHimself(t *testing.T) {
 
 	found := Index(t.Context())
 	got := indexed(t, found)
-	for id, title := range map[string]string{"cc/c1": "结算页", "cc/c2": "修一下结算页", "codex/x2": "慢查询排查", "agy/g1": "Draw a chart", "agy/w1": "Window talk", "opencode/ses_A": "Try it"} {
+	for id, title := range map[string]string{"cc/c1": "结算页", "cc/c2": "修一下结算页", "codex/x2": "慢查询排查", "codex/x7": "看这张图", "agy/g1": "Draw a chart", "agy/w1": "Window talk", "opencode/ses_A": "Try it"} {
 		if s, ok := got[id]; !ok || s.Title != title || s.Updated.IsZero() {
 			t.Errorf("%s: %+v", id, s)
 		}
@@ -94,11 +103,32 @@ func TestIndexOfWhatHeLedHimself(t *testing.T) {
 	if s := got["cursor/k1"]; len([]rune(s.Title)) != maxTitle || !strings.HasPrefix(s.Title, "很长的一句") {
 		t.Errorf("%+v", s)
 	}
-	if len(got) != 8 {
+	if len(got) != 9 {
 		t.Errorf("somebody else's are among them: %v", got)
 	}
 	for _, s := range found.Sources {
 		if s.Problem != "" {
+			t.Errorf("%+v", s)
+		}
+	}
+}
+
+// The app of Antigravity may have conversations that its own list lacks.
+func TestIndexTellsOfConversationsWithoutATitle(t *testing.T) {
+	home(t)
+	t.Setenv("XDG_DATA_HOME", "")
+	app := filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity")
+	put(t, filepath.Join(app, "conversations", "w1.db"), "")
+	put(t, filepath.Join(app, "conversations", "w1.db-wal"), "")
+	put(t, filepath.Join(app, "conversations", "w2.db"), "")
+	database(t, filepath.Join(app, "conversation_summaries.db"), `CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,preview TEXT,last_modified_time DATETIME,source TEXT,parent_conversation_id TEXT,nesting_depth INTEGER)`,
+		`INSERT INTO conversation_summaries VALUES('w1','','没有起名的','2026-12-20 12:00:00+00:00','','',0)`)
+	found := Index(t.Context())
+	if len(found.Sessions) != 1 || found.Sessions[0].Title != "没有起名的" {
+		t.Errorf("%+v", found.Sessions)
+	}
+	for _, s := range found.Sources {
+		if strings.Contains(s.Problem, "1 段") != (s.Source == "agy") {
 			t.Errorf("%+v", s)
 		}
 	}

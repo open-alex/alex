@@ -2577,5 +2577,6 @@
   "设备报来的会话清单无效，没有登记": "The device sent an invalid list of sessions. Nothing was registered",
   "扫描要写明是哪台设备": "Say which device to scan",
   "登记设备上的会话": "Register sessions of a device",
-  "这台设备正在扫描，请稍等": "This device is being scanned. Please wait"
+  "这台设备正在扫描，请稍等": "This device is being scanned. Please wait",
+  "窗口版有 %d 段对话不在它自己的目录里，看不出标题，没有登记": "%d conversations of the app are missing from its own list, so they have no title and were not registered"
 }

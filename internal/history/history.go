@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	maxRow  = 1 << 20 // a longer row is a tool result or a pasted file
-	maxKept = 4000    // bytes of one sentence; Around has the rest
+	maxRow  = 1 << 20  // a longer row is a tool result or a pasted file
+	maxShot = 32 << 20 // unless it is his own, with pictures in it
+	maxKept = 4000     // bytes of one sentence; Around has the rest
 	maxSaid = 20000
 	alike   = 30 // characters with which several conversations begin
 	several = 3
@@ -290,12 +291,16 @@ func rows(ctx context.Context, f file, all bool, each func(int, record) bool) er
 		row, err := rd.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
 			long = append(long[:0], row...)
+			most := maxRow
+			if (bytes.Contains(long, []byte(`"role":"user"`)) || bytes.Contains(long, []byte(`"user_message"`))) && !bytes.Contains(long, []byte(`"tool_use_id"`)) {
+				most = maxShot
+			}
 			for errors.Is(err, bufio.ErrBufferFull) {
-				if row, err = rd.ReadSlice('\n'); len(long) <= maxRow {
+				if row, err = rd.ReadSlice('\n'); len(long) <= most {
 					long = append(long, row...)
 				}
 			}
-			if row = long; len(long) > maxRow {
+			if row = long; len(long) > most {
 				row = nil
 			}
 		}
