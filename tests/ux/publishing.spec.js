@@ -7,47 +7,38 @@ import { asks } from "./tools.js";
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const reason = ["定向检查没过", ...Array.from({ length: 12 }, (_, i) => `home.spec.js:${i + 1} 等不到右栏`), "最后一行"].join("\n");
 
-/** 真的登记一个等待：等一处提交合进某个分支。 */
-async function waitsFor(request, hubHome, branch, title) {
+/** 发版工具写自己的那一份：先写临时文件再改名。 */
+const publish = async (hubHome, items, board = "site", repository = "") => {
+  const dir = join(hubHome, "publishing");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, board + ".tmp"), JSON.stringify({ repository, items }));
+  await rename(join(dir, board + ".tmp"), join(dir, board + ".json"));
+};
+/** 真的登记一个等待：等一处提交的发布结果，给了分支就等它进分支。 */
+async function waitsFor(request, hubHome, title, branch) {
   const repo = join(hubHome, "repo");
   await mkdir(repo, { recursive: true });
   const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.org", ...args]).toString().trim();
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "start");
-  if (branch !== "main") git("branch", branch);
   git("checkout", "-q", "-b", "work");
   git("commit", "-q", "--allow-empty", "-m", "右栏加一块");
   const commit = git("rev-parse", "HEAD");
-  const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: asks(title, "wait", { until: "commit", commit, branch: "refs/heads/" + branch, directory: repo, then: "核对线上版本" }) } });
+  if (!branch) await publish(hubHome, [{ commit, title: "右栏加一块", state: "queued", at: at(3) }]);
+  const until = branch ? { until: "commit", branch: "refs/heads/" + branch, directory: repo } : { until: "release" };
+  const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: asks(title, "wait", { ...until, commit, then: "核对线上版本" }) } });
   expect(sent.ok(), await sent.text()).toBeTruthy();
   await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).conditions?.some((w) => w.commit === commit && w.state === "waiting")).toBe(true);
-  return commit;
+  return { commit, thread_id: (await sent.json()).thread_id };
 }
-const publish = async (hubHome, items) => {
-  await writeFile(join(hubHome, "publishing.tmp"), JSON.stringify({ updated: at(0), items }));
-  await rename(join(hubHome, "publishing.tmp"), join(hubHome, "publishing.json"));
-};
 
 for (const width of [1440, 390]) test.describe(width + "px", () => {
   test.use({ entry: "domain", viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
   test("发布：排队、检查、没过、已上线看得见，点在等的那条进对话，变了自己更新", async ({ page, request, hubHome }) => {
     const phone = width < 768;
-    const write = async (items) => {
-      await writeFile(join(hubHome, "publishing.tmp"), JSON.stringify({ updated: at(0), items }));
-      await rename(join(hubHome, "publishing.tmp"), join(hubHome, "publishing.json"));
-    };
-    const repo = join(hubHome, "repo");
-    await mkdir(repo);
-    const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.org", ...args]).toString().trim();
-    git("init", "-q", "-b", "main");
-    git("commit", "-q", "--allow-empty", "-m", "start");
-    git("checkout", "-q", "-b", "work");
-    git("commit", "-q", "--allow-empty", "-m", "右栏加一块");
-    const commit = git("rev-parse", "HEAD");
-    const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: asks("等它合进主干再核对", "wait", { until: "commit", commit, branch: "refs/heads/main", directory: repo, then: "核对线上版本" }) } });
-    expect(sent.ok(), await sent.text()).toBeTruthy();
-    const { thread_id } = await sent.json();
-    await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).conditions?.some((w) => w.commit === commit && w.state === "waiting")).toBe(true);
+    const write = (items) => publish(hubHome, items);
+    const { commit, thread_id } = await waitsFor(request, hubHome, "上线以后再核对");
+    await rm(join(hubHome, "publishing"), { recursive: true });
 
     const block = page.locator("[data-publishing]:visible");
     await page.goto("/");
@@ -74,6 +65,7 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await expect(row("后申请的")).toContainText("排第 2，等前面 1 项检查完");
     await expect(row("右栏加一块")).toContainText("排第 1，");
     await expect(row("正在检查的")).toContainText("检查中");
+    await expect(block.locator(".companion-panel-card-title"), "写明是谁的发布").toHaveText("发布 · site");
     await expect(row("写了别的状态")).toContainText("状态不明");
     const why = row("检查没过的").locator("p");
     await expect(why).toHaveText(reason);
@@ -110,12 +102,12 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
 
     await page.goto("/");
-    await rm(join(hubHome, "publishing.json"));
+    await rm(join(hubHome, "publishing", "site.json"));
     await expect(block).toHaveCount(0);
   });
 
   test("事项页：等上线的写明排第几、在检查、没过为什么、已上线，点得到总台的发布", async ({ page, request, hubHome }) => {
-    const commit = await waitsFor(request, hubHome, "release/preview", "右栏加一块，上线后核对");
+    const { commit } = await waitsFor(request, hubHome, "右栏加一块，上线后核对");
     const others = [
       { commit: "b".repeat(40), title: "正在检查的", state: "checking", at: at(5) },
       ...Array.from({ length: 3 }, (_, i) => ({ commit: String(i + 1).repeat(40), title: "上线过的 " + i, state: "live", at: at(60 + i), version: "v1." + i })),
@@ -167,11 +159,48 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
   });
 
   test("事项页：不走发布的写明等哪个分支、谁来合", async ({ page, request, hubHome }) => {
-    await waitsFor(request, hubHome, "main", "右栏加一块，合进去后核对");
+    await waitsFor(request, hubHome, "右栏加一块，合进去后核对", "main");
     await page.goto("/progress");
     const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
     await expect(card.locator("> .ws-item-now p")).toHaveText("改好了，等它进 main，由你或别的任务合入");
     await expect(card.getByRole("link", { name: "看发布" })).toHaveCount(0);
     await capture(page, "stage-branch");
+  });
+
+  test("两个项目各写各的：各排各的队，写明是谁的，项目页只列自己的", async ({ page, request, hubHome }) => {
+    const headers = { "X-Alex-Web": "1" };
+    const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes;
+    const shop = join(hubHome, "shop");
+    execFileSync("git", ["init", "-q", shop]);
+    execFileSync("git", ["-C", shop, "remote", "add", "origin", "https://example.org/me/shop.git"]);
+    await request.post("/api/v1/projects/map", { headers, data: { Action: "scan", Nodes: [node.ID] } });
+    expect((await request.post("/api/v1/projects", { headers, data: { name: "小店", description: "", mission_ids: [], folders: [{ node_id: node.ID, path: shop }] } })).ok()).toBe(true);
+    const [{ id }] = await (await request.get("/api/v1/projects", { headers })).json();
+    await publish(hubHome, [
+      { commit: "a".repeat(40), title: "修结算页", state: "queued", at: at(1) },
+      { commit: "b".repeat(40), title: "换首页图", state: "failed", reason: "用例红了", at: at(9) },
+    ], "shop-tool", "example.org/me/shop");
+    await publish(hubHome, [
+      { commit: "c".repeat(40), title: "加夜班表", state: "queued", at: at(2) },
+      { commit: "d".repeat(40), title: "改排班", state: "checking", at: at(3) },
+    ], "rota");
+
+    await page.goto("/");
+    if (width < 768) await page.getByRole("button", { name: /发布 4 项/ }).click();
+    const block = page.locator("[data-publishing]:visible");
+    const row = (text) => block.locator("[data-release]").filter({ hasText: text });
+    await expect(row("修结算页")).toContainText("小店 · 排队中 · 排第 1");
+    await expect(row("修结算页"), "别的项目在检查，不耽误它").not.toContainText("等前面");
+    await expect(row("加夜班表")).toContainText("rota · 排队中 · 排第 1，等前面 1 项检查完");
+    await row("修结算页").scrollIntoViewIfNeeded();
+    await capture(page, "two-boards");
+
+    await page.goto("/projects/" + id);
+    const mine = page.locator("[data-project-releases]");
+    await expect(mine.locator("[data-release]")).toHaveCount(2);
+    await expect(mine).toContainText("用例红了");
+    await mine.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "project");
   });
 });

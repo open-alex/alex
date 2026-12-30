@@ -3402,7 +3402,9 @@ msgstr "Look further back"
 msgid "再次确认"
 msgstr "Confirm again"
 
+#. placeholder {0}: mine.length - first
 #. placeholder {0}: sessions.length - first
+#: src/pages/ProjectReleases.tsx
 #: src/pages/ProjectSessions.tsx
 msgid "再看 {0} 条"
 msgstr "Show {0} more"
@@ -4229,6 +4231,7 @@ msgid "发到飞书私聊"
 msgstr "My Feishu chat"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/ProjectReleases.tsx
 msgid "发布"
 msgstr "Releases"
 
@@ -5210,10 +5213,6 @@ msgstr "Waiting for {target}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "在等你选"
 msgstr "Waiting for you to choose"
-
-#: src/components/WaitContext.tsx
-msgid "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
-msgstr "Waiting for you or another task to merge it into {branch}. Alex only checks whether it is there"
 
 #: src/components/chat/useAtWork.ts
 msgid "在等模型回应，{silence} 没有动静"
@@ -7382,6 +7381,7 @@ msgid "打开原对话"
 msgstr "Open the original conversation"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/ProjectReleases.tsx
 msgid "打开在等它的对话"
 msgstr "Open the chat waiting for this"
 

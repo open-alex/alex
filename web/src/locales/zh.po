@@ -3402,7 +3402,9 @@ msgstr "再找更早的"
 msgid "再次确认"
 msgstr "再次确认"
 
+#. placeholder {0}: mine.length - first
 #. placeholder {0}: sessions.length - first
+#: src/pages/ProjectReleases.tsx
 #: src/pages/ProjectSessions.tsx
 msgid "再看 {0} 条"
 msgstr "再看 {0} 条"
@@ -4229,6 +4231,7 @@ msgid "发到飞书私聊"
 msgstr "发到飞书私聊"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/ProjectReleases.tsx
 msgid "发布"
 msgstr "发布"
 
@@ -5210,10 +5213,6 @@ msgstr "在等{target}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "在等你选"
 msgstr "在等你选"
-
-#: src/components/WaitContext.tsx
-msgid "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
-msgstr "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
 
 #: src/components/chat/useAtWork.ts
 msgid "在等模型回应，{silence} 没有动静"
@@ -7382,6 +7381,7 @@ msgid "打开原对话"
 msgstr "打开原对话"
 
 #: src/components/home/Publishing.tsx
+#: src/pages/ProjectReleases.tsx
 msgid "打开在等它的对话"
 msgstr "打开在等它的对话"
 

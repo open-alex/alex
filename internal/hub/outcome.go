@@ -7,8 +7,8 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// Whether a change goes live is known from the wait for its commit to get into the
-// branch that does, see releases. Without one nobody has said so.
+// Whether a change goes live is known from what the tool that releases it says of the commit
+// that was waited for, see releaseOf. Without that nobody has said so.
 const (
 	liveNow    = "live"
 	liveQueued = "queued"
@@ -22,7 +22,7 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 	var released []WaitInfo
 	goLive := map[string]bool{} // the projects whose changes do
 	for _, w := range p.Conditions {
-		if w.Kind == "git" && releases(w.Branch) {
+		if w.published != "" {
 			released = append(released, w)
 			goLive[w.Project] = w.Project != ""
 		}
@@ -47,9 +47,12 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 					continue
 				}
 				switch {
-				case w.State == "waiting":
+				case (w.State == "waiting" || w.State == "met") && w.published != releaseLive && w.published != releaseFailed && w.published != releaseHeld:
 					it.Live, it.LiveAt = liveQueued, nil
-				case it.Live == liveQueued || w.State != "met" || w.Last == nil || it.LiveAt != nil && !it.LiveAt.Before(*w.Last):
+				case it.Live == liveQueued || w.State != "met":
+				case w.published != releaseLive:
+					it.Live = cmp.Or(it.Live, liveNone)
+				case w.Last == nil || it.LiveAt != nil && !it.LiveAt.Before(*w.Last):
 				case came.Changed.After(*w.Last): // there is more to it by now
 					it.Live = cmp.Or(it.Live, liveNone)
 				default:

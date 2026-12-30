@@ -87,26 +87,24 @@ func TestLegacyWaitDisplaysItsSubjectAndActualOutcome(t *testing.T) {
 	}
 }
 
-// Of a commit on its way into the branch that goes live he reads that, and neither
-// the branch nor what the last look at it found.
+// Of a commit whose release is waited for he reads that, whatever a branch is called, and not what the last look at it found.
 func TestWaitForReleaseSaysSo(t *testing.T) {
-	for ref, want := range map[string]string{
-		"refs/remotes/origin/release/preview": "改好了，排队上线",
-		"refs/heads/production":               "改好了，排队上线",
-		"refs/remotes/origin/main":            "改好了，等它进 origin/main，由你或别的任务合入",
-		"refs/heads/fix/release-notes":        "改好了，等它进 fix/release-notes，由你或别的任务合入",
+	for spec, want := range map[string]string{
+		`{"kind":"release","commit":"abc1234","board":"site","subject":"换图标"}`:             "改好了，排队上线",
+		`{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/main"}`:            "改好了，等它进 origin/main，由你或别的任务合入",
+		`{"kind":"git","commit":"abc1234","branch":"refs/remotes/origin/release/preview"}`: "改好了，等它进 origin/release/preview，由你或别的任务合入",
 	} {
 		h, _, mid, now := controlPair(t)
-		tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: "核对线上版本", LastError: "本地尚未看到指定提交", Enabled: true, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"` + ref + `"}`, NextRunAt: now.Add(time.Minute)}
+		tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: "核对线上版本", LastError: "本地尚未看到指定提交", Enabled: true, ScheduleExpr: spec, NextRunAt: now.Add(time.Minute)}
 		if _, err := h.store.ChangeControl(t.Context(), mid, store.ControlChange{Now: *now, State: store.MissionControl{Revision: 1, Phase: "waiting"}, Wait: &tr}); err != nil {
 			t.Fatal(err)
 		}
 		p, err := h.progress(t.Context())
 		if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != want || p.Conditions[0].Plain != want || p.Conditions[0].Release != strings.HasSuffix(want, "排队上线") || (p.Conditions[0].Short == "排队上线") != strings.HasSuffix(want, "排队上线") {
-			t.Errorf("%s: %+v %v", ref, p.Waiting, err)
+			t.Errorf("%s: %+v %v", spec, p.Waiting, err)
 		}
 		if text := p.summaryText(nil); !strings.Contains(text, want) || strings.Contains(text, "目标代码变更") || strings.Contains(text, "本地尚未") {
-			t.Errorf("%s: %s", ref, text)
+			t.Errorf("%s: %s", spec, text)
 		}
 	}
 }

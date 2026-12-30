@@ -12,3 +12,4 @@
 .ax-released > summary > .num { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
 .ax-released[open] > summary > .i { transform: rotate(90deg); }
 @media (max-width: 767.98px) { .ax-released > summary { min-height: 42px; } }
+.ax-release-whose { font-weight: 400; color: var(--secondary); }

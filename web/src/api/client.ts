@@ -1140,7 +1140,7 @@ export interface WaitInfo {
   action: string;
   commit?: string;
   branch?: string;
-  /** 进了这个分支就上线。 */
+  /** 等的是发布结果。 */
   release?: boolean;
   state: "waiting" | "met" | "paused" | "cancelled" | "intervened" | "inactive";
   last_at?: string;
@@ -1159,6 +1159,11 @@ export interface PublishingItem {
   version?: string;
   /** 正等着这个提交的对话。 */
   thread_id?: string;
+  /** 各个发版工具各排各的队。 */
+  board: string;
+  /** 是谁的发布，给人看的名字。 */
+  project: string;
+  project_ids?: string[];
 }
 
 export interface ProgressSnapshot {
