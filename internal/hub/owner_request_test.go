@@ -554,9 +554,10 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 		id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal).ThreadID
 		cmd := nextDispatch(t, cmds)
 		asks(t, h, cmd, project)
-		// Codex hears this in the turn that is already running.
+		// Said while the turn is running, it waits in line and begins a turn of its own.
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再开一个叫白鲸", "thread_id": string(id)}, viaLocal)
-		out := asks(t, h, cmd, map[string]any{"action": "create_project", "name": "白鲸"})
+		finishWith(t, h, cmd, map[string]any{})
+		out := asks(t, h, nextDispatch(t, cmds), map[string]any{"action": "create_project", "name": "白鲸"})
 		if out["repeated"] == true || !strings.Contains(ownerTrace(t, h), "项目 白鲸") {
 			t.Fatalf("%v", out)
 		}
