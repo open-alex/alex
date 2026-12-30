@@ -1,7 +1,11 @@
 import { t } from "@lingui/core/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, X } from "lucide-react";
-import type { Project } from "@/api/client";
+import { api, type Filing, type Project } from "@/api/client";
+import { Issue } from "@/components/MissionActions";
+import { TextField } from "@/components/affect/text-field-clean";
 import { Button } from "@/components/affect/button-clean";
 import { closeFiling, filedNews, useFilingNow } from "@/components/shell/filed";
 
@@ -36,4 +40,41 @@ export function ProjectFiling({ project, projects }: { project: Project; project
 export function FilingDot({ project }: { project: string }) {
   const f = useFilingNow();
   return f?.running && f.for.includes(project) ? <span className="ax-filing-spin" role="img" aria-label={t`正在归最近的对话`} /> : null;
+}
+
+export function ProjectSuggestion() {
+  const suggestion = useFilingNow()?.suggestion;
+  return suggestion ? <Suggestion key={suggestion.key} suggestion={suggestion} /> : null;
+}
+
+function Suggestion({ suggestion }: { suggestion: NonNullable<Filing["suggestion"]> }) {
+  const qc = useQueryClient();
+  const [, navigate] = useLocation();
+  const [name, setName] = useState(suggestion.titles[0]);
+  const answer = useMutation({
+    mutationFn: (create: boolean) => api.answerProjectSuggestion(suggestion.key, create ? name.trim() : undefined),
+    onSuccess: ({ id }) => {
+      if (id) navigate("/projects/" + id);
+    },
+    onSettled: () => Promise.all(["filing", "projects", "threads", "thread"].map((key) => qc.invalidateQueries({ queryKey: [key] }))),
+  });
+  return (
+    <section aria-label={t`建议新建项目`} className="mb-5 rounded-xl bg-[var(--fill)] p-4 text-[13px]">
+      <h2 className="mb-1 font-semibold">{t`建议新建项目`}</h2>
+      <p className="text-[var(--ink-2)]">{t`这两条对话可能属于同一个项目。创建后只归类对话，工作目录不变。`}</p>
+      <ul className="my-2 list-disc pl-5">
+        {suggestion.threads.map((id, i) => (
+          <li key={id}><Link className="text-[var(--working-fg)] hover:underline" href={"/c/" + id}>{suggestion.titles[i]}</Link></li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-0 flex-[1_1_220px]">
+          <TextField label={t`项目名称`} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <Button disabled={!name.trim() || answer.isPending} onClick={() => answer.mutate(true)}>{t`创建并归入`}</Button>
+        <Button variant="ghost" disabled={answer.isPending} onClick={() => answer.mutate(false)}>{t`忽略建议`}</Button>
+      </div>
+      <Issue error={answer.error} />
+    </section>
+  );
 }

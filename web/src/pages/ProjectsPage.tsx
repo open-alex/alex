@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { MergeProject } from "@/components/MergeProject";
 import { DeleteProject } from "./DeleteProject";
 import { ProjectCheck } from "./ProjectCheck";
-import { FilingDot, ProjectFiling } from "./ProjectFiling";
+import { FilingDot, ProjectFiling, ProjectSuggestion } from "./ProjectFiling";
 import { ProjectReleases } from "./ProjectReleases";
 import { ProjectSessions } from "./ProjectSessions";
 import { ProjectForm } from "./ProjectForm";
@@ -154,6 +154,7 @@ export function ProjectsPage() {
         >{t`新建项目`}</Button>
       </PageHead>
       <div className="ax-projects mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
+        <ProjectSuggestion />
         <Issue error={draft.error || (projects.data ? projects.error : null)} />
         {draftId && inventory.error && <Issue error={inventory.error} />}
         {proposal?.project_id && projects.data && !p && (

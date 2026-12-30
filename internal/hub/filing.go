@@ -109,6 +109,7 @@ func goOnFiling(ctx context.Context, h *Hub) {
 }
 
 func fileRecent(ctx context.Context, h *Hub) {
+	defer requestSuggestions(h)
 	note := func(change func(*filing)) {
 		h.filings.mu.Lock()
 		defer h.filings.mu.Unlock()
@@ -176,11 +177,20 @@ func (f *filing) add(moved []store.MovedIn) {
 
 // inNoProject has the recent conversations that may be put in one without the owner.
 func inNoProject(ctx context.Context, h *Hub) ([]domain.ThreadID, error) {
-	page, err := h.store.ListThreadPage(ctx, store.ThreadFilter{Limit: recentThreads})
+	ids, _, err := unfiledPage(ctx, h, "")
+	return ids, err
+}
+
+func unfiledPage(ctx context.Context, h *Hub, before string) ([]domain.ThreadID, string, error) {
+	page, err := h.store.ListThreadPage(ctx, store.ThreadFilter{Limit: recentThreads, Before: before, Unfiled: true})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	list := page.Threads[:min(len(page.Threads), recentThreads)]
+	ids, err := eligibleThreads(ctx, h, page.Threads)
+	return ids, page.Next, err
+}
+
+func eligibleThreads(ctx context.Context, h *Hub, list []domain.Thread) ([]domain.ThreadID, error) {
 	latest, err := h.store.LatestSessions(ctx, list)
 	if err != nil {
 		return nil, err
@@ -197,9 +207,10 @@ func inNoProject(ctx context.Context, h *Hub) ([]domain.ThreadID, error) {
 	if err != nil {
 		return nil, err
 	}
+	desk := readDesk(ctx, h).Thread
 	var out []domain.ThreadID
 	for _, th := range list {
-		if in[th.ID] == nil && filed[th.ID].By == "" && !none[th.ID] && h.localProfileAllowed(ctx, th) {
+		if th.ID != desk && in[th.ID] == nil && filed[th.ID].By == "" && !none[th.ID] && h.localProfileAllowed(ctx, th) {
 			out = append(out, th.ID)
 		}
 	}
@@ -238,14 +249,28 @@ func serveFiling(h *Hub, w http.ResponseWriter, r *http.Request) {
 		if !f.Running && h.now().Sub(f.Ended) > filingNews {
 			f = filing{For: []string{}, Moved: []store.MovedIn{}}
 		}
-		writeJSON(w, http.StatusOK, f)
+		writeJSON(w, http.StatusOK, struct {
+			filing
+			Suggestion *projectSuggestion `json:"suggestion,omitempty"`
+		}{f, currentSuggestion(ctx, h)})
 	case http.MethodPost:
 		var said struct {
-			Project string            `json:"project"`
-			Back    []domain.ThreadID `json:"back"`
+			Suggestion string            `json:"suggestion"`
+			Name       *string           `json:"name"`
+			Project    string            `json:"project"`
+			Back       []domain.ThreadID `json:"back"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&said) != nil {
 			http.Error(w, say.T("没有说撤回哪几条"), http.StatusBadRequest)
+			return
+		}
+		if said.Suggestion != "" {
+			id, err := answerSuggestion(ctx, h, said.Suggestion, said.Name)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"id": id})
 			return
 		}
 		back, err := takeBackFiling(ctx, h, said.Project, said.Back)

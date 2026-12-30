@@ -21,6 +21,7 @@ type ThreadFilter struct {
 	Words             string          // these, in the title as they are, or all of them in one message
 	Node              domain.NodeID
 	Archived          bool
+	Unfiled           bool   // skip explicit choices, including an owner choice of no project
 	Groups            string // GroupsToo or GroupsOnly
 	Before            string // the Next of the page before
 	Limit             int
@@ -59,6 +60,9 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	if f.Archived {
 		where = ` WHERE archived_at<>''`
 	}
+	if f.Unfiled {
+		where += " AND project_by=''"
+	}
 	if f.Exclude != "" && strings.TrimSpace(f.Words) == "" {
 		where += " AND id<>?"
 		args = append(args, f.Exclude)
@@ -96,6 +100,9 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	}
 	if f.KeepPinned {
 		keep += ` OR pinned_at<>''`
+	}
+	if f.Unfiled {
+		keep = "" // the background scan uses strict pages
 	}
 	if f.Before != "" {
 		at, row, _ := strings.Cut(f.Before, "~")

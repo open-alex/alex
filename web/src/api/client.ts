@@ -812,6 +812,7 @@ export interface ThreadInfo {
 export interface WasFiled { id: string; project: string; by: string }
 /** 有了新项目以后，把最近没归项目的对话看一遍：看到第几条，归了哪些。for 是因为哪几个项目看的，看完他点掉或撤回了就不在里面。 */
 export interface Filing {
+  suggestion?: { key: string; threads: string[]; titles: string[] };
   for: string[];
   running: boolean;
   seen: number;
@@ -2102,6 +2103,7 @@ export const api = {
   /** 把 from 整个并进 into，from 就没有了。 */
   mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
+  answerProjectSuggestion: (suggestion: string, name?: string) => reqJSON<{ id: string }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ suggestion, name }) }),
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),

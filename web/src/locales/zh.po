@@ -3947,6 +3947,10 @@ msgstr "创建中…"
 msgid "创建事项"
 msgstr "创建事项"
 
+#: src/pages/ProjectFiling.tsx
+msgid "创建并归入"
+msgstr "创建并归入"
+
 #: src/pages/ProjectsPage.tsx
 msgid "创建第一个项目"
 msgstr "创建第一个项目"
@@ -7215,6 +7219,10 @@ msgstr "建议所对应的项目已不存在。"
 msgid "建议把同一件事的对话归到一起"
 msgstr "建议把同一件事的对话归到一起"
 
+#: src/pages/ProjectFiling.tsx
+msgid "建议新建项目"
+msgstr "建议新建项目"
+
 #: src/components/chat/TalkTop.tsx
 #: src/components/shell/PaneTools.tsx
 msgid "开一条旁支"
@@ -7618,6 +7626,10 @@ msgstr "忘记这条记录？"
 #: src/components/shell/Tree.tsx
 msgid "快速筛选"
 msgstr "快速筛选"
+
+#: src/pages/ProjectFiling.tsx
+msgid "忽略建议"
+msgstr "忽略建议"
 
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
@@ -14915,6 +14927,10 @@ msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git �
 msgid "这一问不回了"
 msgstr "这一问不回了"
 
+#: src/pages/ProjectFiling.tsx
+msgid "这两条对话可能属于同一个项目。创建后只归类对话，工作目录不变。"
+msgstr "这两条对话可能属于同一个项目。创建后只归类对话，工作目录不变。"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
 msgstr "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make build-releases</0> 重新生成，再点「刷新令牌」就会换成新的。"
@@ -15939,6 +15955,7 @@ msgstr "项目事项"
 msgid "项目列表没读到，重新读取"
 msgstr "项目列表没读到，重新读取"
 
+#: src/pages/ProjectFiling.tsx
 #: src/pages/ProjectForm.tsx
 msgid "项目名称"
 msgstr "项目名称"
