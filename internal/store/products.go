@@ -85,7 +85,9 @@ func (s *Store) migrateProducts(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create products: %w", err)
 	}
-	return nil
+	// Old negatives only ruled out ancestry. They cannot exclude a port.
+	return s.ensureColumn(ctx, "product_release_misses", "patch_checked",
+		`ALTER TABLE product_release_misses ADD COLUMN patch_checked INTEGER NOT NULL DEFAULT 0`)
 }
 
 const productFields = `id,thread_id,mission_id,session_id,message_id,kind,title,note,commit_id,url,path,node_id,repository,files_json,file_count,added,removed,asset_id,content_type,state,known,version,reason,checked,unchecked,created_at,changed_at,result_id,before_asset`
@@ -214,12 +216,15 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 	var results []string
 	for _, r := range list { // the latest word on a commit comes first
 		r.Commit = strings.ToLower(r.Commit)
-		if len(r.Commit) < 7 || seen[r.Commit] {
+		// A failed attempt cannot undo evidence that the same change shipped.
+		live, recorded := seen[r.Commit]
+		if len(r.Commit) < 7 || recorded && (live || r.State != "live") {
 			continue
 		}
-		seen[r.Commit] = true
+		seen[r.Commit] = r.State == "live"
 		rows, err := s.writer.QueryContext(ctx, `UPDATE products SET state=?1,known=1,version=?2,reason=?3,changed_at=?4
- WHERE commit_id<>'' AND length(commit_id)>=7 AND (?5 LIKE commit_id||'%' OR commit_id LIKE ?5||'%') AND state NOT IN ('replaced','dropped') AND (state<>?1 OR version<>?2 OR reason<>?3) RETURNING thread_id,result_id`,
+ WHERE commit_id<>'' AND length(commit_id)>=7 AND (?5 LIKE commit_id||'%' OR commit_id LIKE ?5||'%') AND state NOT IN ('replaced','dropped')
+ AND (state<>'live' OR ?1='live') AND (state<>?1 OR version<>?2 OR reason<>?3) RETURNING thread_id,result_id`,
 			r.State, r.Version, r.Reason, dueTime(now), r.Commit)
 		if err != nil {
 			return moved, err
@@ -243,13 +248,15 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 	return moved, err
 }
 
+const releaseCandidate = `state IN ('committed','failed','held')`
+
 // ReleaseCandidates omits only conclusive misses for this exact published
 // commit. An RPC failure, or a different version, must allow another look.
 func (s *Store) ReleaseCandidates(ctx context.Context, board, tip string) ([]Product, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,commit_id,node_id,repository FROM products p
- WHERE state='committed' AND commit_id<>'' AND node_id<>'' AND repository<>''
+ WHERE `+releaseCandidate+` AND commit_id<>'' AND node_id<>'' AND repository<>''
  AND NOT EXISTS (SELECT 1 FROM product_release_misses m WHERE m.product_id=p.id AND m.commit_id=p.commit_id
- AND m.node_id=p.node_id AND m.repository=p.repository AND m.board=? AND m.tip=?) ORDER BY p.rowid DESC`, board, tip)
+ AND m.node_id=p.node_id AND m.repository=p.repository AND m.board=? AND m.tip=? AND m.patch_checked=1) ORDER BY p.rowid DESC`, board, tip)
 	if err != nil {
 		return nil, err
 	}
@@ -269,9 +276,10 @@ func (s *Store) ReleaseCandidates(ctx context.Context, board, tip string) ([]Pro
 // made while the device was looking. The product keeps its own commit.
 func (s *Store) RecordInRelease(ctx context.Context, p Product, board, tip, version string, included bool) (bool, error) {
 	if !included {
-		res, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO product_release_misses
- (product_id,commit_id,node_id,repository,board,tip) SELECT id,commit_id,node_id,repository,?,? FROM products
- WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND state='committed'`, board, tip, p.ID, p.Commit, p.Node, p.Repo)
+		res, err := s.writer.ExecContext(ctx, `INSERT INTO product_release_misses
+ (product_id,commit_id,node_id,repository,board,tip,patch_checked) SELECT id,commit_id,node_id,repository,?,?,1 FROM products
+ WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND `+releaseCandidate+`
+ ON CONFLICT DO UPDATE SET patch_checked=1 WHERE patch_checked=0`, board, tip, p.ID, p.Commit, p.Node, p.Repo)
 		if err != nil {
 			return false, err
 		}
@@ -281,7 +289,7 @@ func (s *Store) RecordInRelease(ctx context.Context, p Product, board, tip, vers
 	// Finding out that a commit went out with a batch changes nothing about the
 	// matter, so neither time moves: it would put old matters on top as new.
 	res, err := s.writer.ExecContext(ctx, `UPDATE products SET state='live',known=1,version=?,reason=''
- WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND state='committed'`,
+ WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND `+releaseCandidate,
 		version, p.ID, p.Commit, p.Node, p.Repo)
 	if err != nil {
 		return false, err

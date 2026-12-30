@@ -231,3 +231,47 @@ func TestCommitInPublishedBatch(t *testing.T) {
 		t.Fatal("a local ancestry check contacted a remote")
 	}
 }
+
+func TestPublishedBatchPatch(t *testing.T) {
+	w := newTown(t)
+	change := func(dir, file, body string) string {
+		t.Helper()
+		writeBytes(t, filepath.Join(dir, file), []byte(body+"\n"))
+		w.git(dir, "add", file)
+		w.git(dir, "commit", "-qm", "same title")
+		return w.git(dir, "rev-parse", "HEAD")
+	}
+	parent := change(w.wt, "a", "first")
+	original := change(w.wt, "b", "second")
+	other := change(w.work, "b", "sec ond")
+	w.git(w.work, "cherry-pick", parent)
+	partial := w.git(w.work, "rev-parse", "HEAD")
+	w.git(w.work, "revert", "--no-edit", other)
+	w.git(w.work, "cherry-pick", original)
+	tip := w.git(w.work, "rev-parse", "HEAD")
+	ask := func(commit, batch string) (protocol.ProbeResult, error) {
+		return w.d.projectProbe(t.Context(), protocol.ProjectProbe{Kind: "git", Repository: w.work, Commit: commit, Branch: batch})
+	}
+	for _, tc := range []struct {
+		name, commit, batch string
+		want                bool
+	}{
+		{"same patch", original[:9], tip, true},
+		{"whitespace changes contents", original, other, false},
+		{"only parent shipped", original, partial, false},
+		{"unrelated empty commits", w.sha1, tip, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ask(tc.commit, tc.batch); err != nil || got.Ready != tc.want || !got.PatchChecked {
+				t.Fatalf("probe: %+v %v", got, err)
+			}
+		})
+	}
+	writeBytes(t, filepath.Join(w.work, ".git", "shallow"), []byte(partial+"\n"))
+	if got, err := ask(original, tip); err == nil || got.Ready {
+		t.Fatalf("incomplete history: %+v %v", got, err)
+	}
+	if len(w.d.origins) != 0 {
+		t.Fatal("patch comparison contacted a remote")
+	}
+}

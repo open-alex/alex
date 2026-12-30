@@ -237,6 +237,9 @@ func followReleases(ctx context.Context, h *Hub) {
 	var list []store.Release
 	for _, b := range readBoards(h.cfg.HomeDir) {
 		for _, it := range b.items {
+			for _, id := range it.includes {
+				list = append(list, store.Release{Commit: id, State: releaseLive, Version: it.Version})
+			}
 			if it.State != "unknown" {
 				list = append(list, store.Release{Commit: it.Commit, State: it.State, Version: it.Version, Reason: it.Reason})
 			}
