@@ -80,6 +80,9 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 			if err != nil {
 				return nil, err
 			}
+			if at, e := spareContinuation(ctx, h, req, last); at != nil || e != nil {
+				return at, e
+			}
 			return goesOn(ctx, h, req, last)
 		}
 	}
@@ -167,7 +170,7 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 // links both to the same repository or both were found to have a copy of it.
 func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string, to domain.NodeID) (string, error) {
 	if w, ok := spareWorkAt(ctx, h, from, dir); ok {
-		if to != w.Home {
+		if to != w.Home || w.Handoff != "" {
 			return "", nil
 		}
 		return w.HomeDir + strings.TrimPrefix(dir, w.Dir), nil

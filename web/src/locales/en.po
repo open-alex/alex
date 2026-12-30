@@ -2314,10 +2314,6 @@ msgstr "Code is ready"
 msgid "代码字体"
 msgstr "Code font"
 
-#: src/pages/ProjectSpares.tsx
-msgid "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
-msgstr "When the device with the code is busy, conversations go to the selected devices. Each has a directory of its own, and its commits are brought back."
-
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "代码改动"
@@ -16238,6 +16234,10 @@ msgstr "Pick one"
 #: src/components/topics/TopicNotes.tsx
 msgid "选一句你说过的话，记住当时为什么这样定。"
 msgstr "Choose a message and record why you made the decision."
+
+#: src/pages/ProjectSpares.tsx
+msgid "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
+msgstr "Selected devices can fetch code from the shared remote. Alex automatically syncs task branches for verified private repositories with write access. Otherwise, the conversation shows where the commits are kept."
 
 #. placeholder {0}: o.name
 #: src/components/OwnerList.tsx

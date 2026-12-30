@@ -20,7 +20,7 @@ export function ProjectSpares({ project }: { project: Project }) {
     <Card>
       <CardHeader
         title={t`哪些设备能接`}
-        description={t`代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。`}
+        description={t`选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。`}
       />
       <CardContent>
         {spares.data ? <SparesForm key={project.id + spares.data.branch + spares.data.devices.map((d) => d.id + d.on)} project={project} saved={spares.data} /> : <Reading of={spares} />}
