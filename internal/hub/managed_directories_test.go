@@ -191,9 +191,17 @@ fi
 	s.arrive()
 	diff(false)
 	copyDiff(false)
-	if w := webCall(t, h, http.MethodPost, "/api/v1/chat/send", map[string]any{"thread_id": changed.ThreadID, "prompt": "继续", "harness": "cc"}, viaDomain); w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "限定了目录") {
+	if w := webCall(t, h, http.MethodPost, "/api/v1/chat/send", map[string]any{"thread_id": changed.ThreadID, "prompt": "继续", "harness": "cc", "permission_mode": "bypass"}, viaDomain); w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "限定了目录") {
 		t.Fatalf("revoked grant: %d %s", w.Code, w.Body)
 	}
+	// The inherited tier narrows, but the actual node still refuses the
+	// old working directory outside the grant.
+	next := speak(t, h, "/api/v1/chat/send", map[string]string{"thread_id": string(changed.ThreadID), "prompt": "继续", "harness": "cc"}, viaDomain)
+	v := s.ends(next.ThreadID, domain.SessionFailed, domain.SessionCompleted)
+	if v.Session.Status != domain.SessionFailed || v.Session.PermissionMode != domain.PermAuto || !strings.Contains(v.said(), "这个目录不在这台设备限定的范围里") {
+		t.Fatalf("revoked directory: %s %s %s", v.Session.Status, v.Session.PermissionMode, v.said())
+	}
+	wantDirectoryNotice(t, h, changed.ThreadID)
 }
 
 // A saved capability can still be from a previous registration while

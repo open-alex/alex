@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // What another conversation passes on goes into the session that is there. It is
@@ -163,19 +164,19 @@ func TestWordsThatJoinHisTurnCount(t *testing.T) {
 	waitForCondition(t, 5*time.Second, func() bool { return hops() == 0 }, "his own words to count from the start")
 }
 
-// A second hop has no proof of the owner's word. The sender must hear the
-// refusal even while the destination is busy. Only the owner can release it.
-func TestCarriedWordsNeedTheOwnerForAuto(t *testing.T) {
+// A second hop has no proof of the owner's word. It cannot steer a running
+// full-access turn, even when the device accepts full access for the owner.
+func TestCarriedWordsWaitForAuto(t *testing.T) {
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
 	letHimIn(t, h)
-	desk := newStopDevice(t, h, "desk", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
-	desk.can(domain.HarnessCC, "full_access", true)
+	desk := newStopDevice(t, h, "desk", runs(domain.HarnessCodex), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
+	desk.can(domain.HarnessCodex, "full_access", true)
 	free := newStopDevice(t, h, "free")
 	send := func(text, node, harness string) {
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "node": node, "harness": harness, "permission_mode": "bypass"}, viaDomain)
 	}
-	send("改页面", "desk", "cc")
+	send("改页面", "desk", "codex")
 	target := desk.dispatched(1)
 	desk.begins(target)
 	send("核对接口", "free", "fake")
@@ -193,17 +194,47 @@ func TestCarriedWordsNeedTheOwnerForAuto(t *testing.T) {
 	relay := free.dispatched(3)
 	free.begins(relay)
 	const words = "接口改名了"
-	if out, why := pass(relay, target, words); !strings.Contains(why, "没有带过去") || !strings.Contains(why, "完全放开") {
-		t.Errorf("sender got %v, %q", out, why)
+	if out, why := pass(relay, target, words); why != "" || out["steered"] != false {
+		t.Fatalf("sender got %v, %q", out, why)
 	}
+	desk.noMore(1)
 	desk.answers(target, "好")
+	got := desk.dispatched(2)
+	if got.PermissionMode != domain.PermAuto || got.By != "" || got.UserPrompt != words || got.SkillDigest == "" {
+		t.Fatalf("second hop ran as %q in %s: %q", got.By, got.PermissionMode, got.UserPrompt)
+	}
+	desk.done(got)
+	settled(t, h, target.ThreadID)
+	wantTier(t, h, target.ThreadID, "bypass")
+	wantDirectoryNotice(t, h, target.ThreadID)
+	if rows := waitingIn(t, h, target.ThreadID); len(rows) != 0 {
+		t.Fatalf("left waiting: %+v", rows)
+	}
+}
+
+// Old refusals still require one deliberate click per message.
+func TestPreviouslyRefusedCarriedWordsStayUnsent(t *testing.T) {
+	h := newTestHub(t)
+	letHimIn(t, h)
+	desk := newStopDevice(t, h, "desk", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
+	desk.can(domain.HarnessCC, "full_access", true)
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "改页面", "node": "desk", "harness": "cc", "permission_mode": "bypass"}, viaDomain)
+	target := desk.dispatched(1)
+	const words = "接口改名了"
+	for _, text := range []string{words, "还有一处"} {
+		req := SendRequest{ThreadID: target.ThreadID, Channel: sessionSend, controlNotice: "别的对话带来的话", Prompt: text, modelPrompt: text,
+			by: speaker{Name: "model", Hops: 2}, ownerBinding: webOwner, placed: true, PermissionMode: domain.PermBypass}
+		f := store.Followup{ID: domain.NewID("flw"), ThreadID: target.ThreadID, Message: domain.MessageID(domain.NewID("msg")),
+			Text: text, At: h.now(), Status: store.FollowupUnsent, Why: carriedRefusal, Request: pack(req)}
+		if err := h.store.AddFollowup(t.Context(), f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	desk.done(target)
 	settled(t, h, target.ThreadID)
 	rows := waitingIn(t, h, target.ThreadID)
-	if len(rows) != 1 || rows[0].Status != "unsent" || !strings.Contains(rows[0].Note, "别的对话") {
-		t.Fatalf("not told why: %+v", rows)
-	}
-	if _, why := pass(relay, target, "还有一处"); !strings.Contains(why, "没有带过去") {
-		t.Fatalf("idle destination: %q", why)
+	if len(rows) != 2 || rows[0].Status != "unsent" || !strings.Contains(rows[0].Note, "别的对话") {
+		t.Fatalf("old refusals: %+v", rows)
 	}
 	if got := pageUnsent(t, h, target.ThreadID); len(got) != 2 || !got[0].Auto || got[0].ID != rows[0].ID || got[0].Note != rows[0].Note {
 		t.Fatalf("wrong carried action: %+v", got)
@@ -259,14 +290,18 @@ func TestCarriedWordsFromAConditionWake(t *testing.T) {
 	if wake.PermissionMode != domain.PermBypass {
 		t.Fatalf("wake in %s", wake.PermissionMode)
 	}
-	k.does(wake, "待本人确认", func() {
+	k.does(wake, "已转告", func() {
 		out, why := calls(t, k.h, wake, "alex_session_send", map[string]any{"session_id": target.SessionID, "message": "接口改名了"})
-		if !strings.Contains(why, "没有带过去") {
+		if why != "" {
 			t.Fatalf("condition wake got %v, %q", out, why)
 		}
 	})
-	if rows := waitingIn(t, k.h, target.ThreadID); len(rows) != 1 || rows[0].Status != "unsent" {
-		t.Fatalf("wake left %+v", rows)
+	got := desk.dispatched(2)
+	if got.PermissionMode != domain.PermAuto || got.By != "" || got.UserPrompt != "接口改名了" {
+		t.Fatalf("condition wake ran as %q in %s: %q", got.By, got.PermissionMode, got.UserPrompt)
 	}
-	desk.noMore(1)
+	desk.done(got)
+	settled(t, k.h, target.ThreadID)
+	wantTier(t, k.h, target.ThreadID, "bypass")
+	wantDirectoryNotice(t, k.h, target.ThreadID)
 }

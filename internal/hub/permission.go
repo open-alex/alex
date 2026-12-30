@@ -324,6 +324,9 @@ func ranIn(ctx context.Context, h *Hub, message domain.MessageID) domain.Permiss
 // the one the page shows next to the input box. Alex's own looks are no news, nor
 // are its steps in getting to know him or a turn that somebody else goes on with.
 func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) string {
+	if req.directoryAuto && req.PermissionMode == domain.PermAuto {
+		return say.T("这台设备限定了目录，按「自动」执行")
+	}
 	there := tierOf(ctx, h, SendRequest{ThreadID: id})
 	if req.missionItemID != "" && req.PermissionMode == domain.PermPlan && req.reading == nil || req.onlyTool != "" || req.switchedFrom != "" || req.PermissionMode == there {
 		return ""
@@ -337,6 +340,10 @@ func ownTier(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID) s
 // noteOwnTier says so in the conversation, below the sentence. One that did not get
 // through goes out again, and then only the last of these lines holds.
 func noteOwnTier(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, sess domain.Session, said domain.MessageID) (string, error) {
+	if req.taken != nil && req.taken.directoryAuto && req.PermissionMode == domain.PermAuto {
+		// A successor continuing in Auto keeps the original sentence's receipt.
+		return "", nil
+	}
 	id, text := said+"-tier", ownTier(ctx, h, req, th.ID)
 	if err := h.store.DropMessage(ctx, id); err != nil || text == "" {
 		return "", err

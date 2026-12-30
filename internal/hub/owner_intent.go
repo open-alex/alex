@@ -73,6 +73,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	}
 	h.identifyWebRequest(r, &req)
 	req.program = req.ownerBinding != webOwner
+	req.by.PickedFull = domain.NormalizePermissionMode(req.PermissionMode) == domain.PermBypass
 	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
 	}

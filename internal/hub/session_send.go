@@ -97,25 +97,6 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 
 var carriedRefusal = say.Later("这句话是别的对话带来的，在这台限定了目录的设备上不能按「完全放开」执行")
 
-// Check before either steering or queuing. Store the refusal directly as unsent:
-// a concurrent drain or restart must never see it as ready to run.
-func checkCarried(ctx context.Context, h *Hub, req SendRequest, to domain.Session) error {
-	if req.Channel != sessionSend || req.controlNotice == "" || req.PermissionMode != domain.PermBypass {
-		return nil
-	}
-	node, err := h.store.GetNode(ctx, to.NodeID)
-	if err != nil || h.acceptsFull(node, to.Harness, vouched(whoSays(ctx, h, req), false)) {
-		return err
-	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: req.ThreadID, Message: domain.MessageID(domain.NewID("msg")),
-		Text: req.Prompt, At: h.now(), Status: store.FollowupUnsent, Why: carriedRefusal, Request: pack(req)}
-	if err := h.store.AddFollowup(ctx, f); err != nil {
-		return err
-	}
-	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
-	return say.Errorf("没有带过去：%s。已留在目标对话里，只有本人点「按自动发」才会执行", say.T(carriedRefusal))
-}
-
 // Older Hubs stored the localized device refusal with its name. Check the
 // original internal request too: a channel supplied over HTTP is not enough.
 func carriedAuto(f store.Followup) bool {

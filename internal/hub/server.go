@@ -322,7 +322,8 @@ type turnInput struct {
 	ownerBinding   string
 	saidAt, text   string
 	picked         domain.PermissionMode // what was said brought it along
-	placed, small  bool                  // see SendRequest
+	directoryAuto  bool
+	placed, small  bool // see SendRequest
 	modelPrompt    string
 	controlNotice  string
 	onlyTool       string
@@ -348,6 +349,7 @@ type SendRequest struct {
 	begun                store.Origin // of a conversation this begins, when the request itself does not tell
 	title                string       // for a conversation this begins, when its first sentence says little about it
 	program              bool         // it came over HTTP, and not from the owner's page
+	directoryAuto        bool         // a directory grant narrowed this turn alone
 	placed               bool         // it was not said in the conversation itself, but Alex or the owner put it there. Its tier is its own
 	small                bool         // small talk or a look back, which are no work in a project
 	chose                bool         // the owner picked it from what a model offered him, see pickChoice
@@ -456,6 +458,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	rtCfg := h.GetRuntimeConfig(ctx)
 	picked := req.PermissionMode
 	req.PermissionMode = tierOf(ctx, h, req)
+	if req.directoryAuto { // rebuilding a turn that had already been narrowed
+		req.PermissionMode = lesser(req.PermissionMode, domain.PermAuto)
+	}
+	implicitFull := req.PermissionMode == domain.PermBypass && req.by.mayNarrowFull(picked, req.placed)
 	among, err := placeTurn(ctx, h, &req)
 	if err != nil {
 		return SendResult{}, err
@@ -595,6 +601,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		stay.PermissionMode = req.PermissionMode
 		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
+		if implicitFull && errors.As(err, new(refusal)) {
+			// A tier can rule out the only device before we see its live grant.
+			stay.PermissionMode = domain.PermAuto
+			node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
+		}
 		if err != nil {
 			return SendResult{}, err
 		}
@@ -714,7 +725,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	if req.PermissionMode == domain.PermBypass && !h.acceptsFull(node, harness, vouched(whoSays(ctx, h, req), req.settles)) {
-		return SendResult{}, fullAccessRefusal(node)
+		if !implicitFull {
+			return SendResult{}, fullAccessRefusal(node)
+		}
+		req.PermissionMode, req.directoryAuto = domain.PermAuto, true
 	}
 	if err := cmp.Or(notThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
 		return SendResult{}, err
@@ -929,7 +943,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			heard, answered := noteOwnerWord(ctx, h, req, th, domain.Message{ID: req.message, SenderType: "user"}, owner, said)
 			req.modelPrompt += heard + answered
 		}
-		return addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
+		res, err := addToTurn(ctx, h, req, chat.ID, *priorSess, ownerData)
+		if err == nil && req.directoryAuto {
+			// The device has already accepted the steer. A receipt failure must
+			// not put these words back in the queue.
+			res.Notice, _ = noteOwnTier(ctx, h, req, th, *priorSess, req.message)
+		}
+		return res, err
 	}
 	if ownerData.Shared && priorSess != nil && !clean {
 		ownerData.Revised = revisedSince(ctx, h, ag.ID, priorSess.CreatedAt)
@@ -1193,7 +1213,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		h.missionInFlight[sess.ID] = missionFlightRef{MissionID: th.MissionID, ItemID: req.missionItemID}
 	}
 	h.turnPrompt[sess.ID] = turnInput{nodes: slices.Clone(req.Nodes), missionItemID: req.missionItemID, ownerEntry: req.ownerEntry, coordinator: req.coordinator,
-		recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
+		recognition: req.Recognition, extensionOwner: extensionOwner && req.controlNotice == "", contextStamp: stamp, labels: maps.Clone(req.Labels), text: req.Prompt, modelPrompt: dispatch.UserPrompt, controlNotice: req.controlNotice, onlyTool: req.onlyTool, by: req.by, ownerBinding: req.ownerBinding, saidAt: said, asked: asked, picked: picked, directoryAuto: req.directoryAuto, placed: req.placed, small: req.small, unopened: dispatch.ResumeRef != ""}
 	h.mu.Unlock()
 	noteBegun(ctx, h, sess, req, words)
 	if req.ThreadID == "" && said != "" && ownWords(ctx, h, req) && req.firing == nil {

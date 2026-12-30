@@ -225,8 +225,13 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	if len(acts) > 0 {
 		near = spots{sess.NodeID: {dir: sess.CWD}}
 	}
+	by := vouched(whoSays(ctx, h, SendRequest{by: input.by, ownerBinding: input.ownerBinding}), false)
 	unfit := func(c domain.ModelCandidate, n domain.Node) string {
-		return cannotTakeOver(c.Harness, n, sess.PermissionMode)
+		mode := sess.PermissionMode
+		if mode == domain.PermBypass && input.by.mayNarrowFull(input.picked, input.placed) && !h.acceptsFull(n, c.Harness, by) {
+			mode = domain.PermAuto
+		}
+		return cannotTakeOver(c.Harness, n, mode)
 	}
 	node, cand, err = find(near, func(c domain.ModelCandidate, n domain.Node) bool { return unfit(c, n) == "" })
 	if err == nil {
@@ -247,7 +252,7 @@ func cannotTakeOver(kind domain.HarnessKind, n domain.Node, mode domain.Permissi
 	if mode == domain.PermBypass && !takesFull(n, kind) {
 		return say.T("%s 限定了目录，不能用「完全放开」", n.Name)
 	}
-	if kind == domain.HarnessAgy && mode != domain.PermBypass && offersFull(n, kind) {
+	if kind == domain.HarnessAgy && mode != domain.PermBypass && limited(n) {
 		return say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。")
 	}
 	if mode == domain.PermPlan || mode == domain.PermBypass {

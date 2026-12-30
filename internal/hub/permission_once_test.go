@@ -243,18 +243,22 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 			// The one that sorts first is limited, so that nothing but the tier speaks for the other.
 			kept := newStopDevice(t, h, "a", runs(domain.HarnessCC), func(d *stopDevice, n *domain.Node) { n.Name, d.grant, d.rights = "限定的", true, true })
 			kept.can(domain.HarnessCC, "edits", "/work")
-			for _, pick := range []string{"", "bypass"} {
-				if code, body := send(t, h, pick); code == 200 || !strings.Contains(body, refused) {
-					t.Fatalf("%q: %d %s, want %s", pick, code, body, refused)
-				}
+			if code, body := send(t, h, "bypass"); code == 200 || !strings.Contains(body, refused) {
+				t.Fatalf("explicit full access: %d %s, want %s", code, body, refused)
 			}
 			if n := threadCount(t, h); n != 0 {
 				t.Errorf("%d conversations for nothing", n)
 			}
-			if code, body := send(t, h, "auto"); code != 200 {
-				t.Fatalf("%d %s", code, body)
+			for i, pick := range []string{"", "auto"} {
+				if code, body := send(t, h, pick); code != 200 || strings.Contains(body, directoryNotice) != (pick == "") {
+					t.Fatalf("%q: %d %s", pick, code, body)
+				}
+				got := kept.dispatched(i + 1)
+				if got.PermissionMode != domain.PermAuto {
+					t.Fatalf("%q ran with %s", pick, got.PermissionMode)
+				}
+				kept.done(got)
 			}
-			kept.done(kept.dispatched(1))
 			free := newStopDevice(t, h, "b", runs(domain.HarnessCC))
 			for i := range 2 {
 				if code, body := send(t, h, "bypass"); code != 200 {
@@ -264,14 +268,14 @@ func TestFullAccessPassesOverALimitedDevice(t *testing.T) {
 					t.Fatalf("in %s", cmd.PermissionMode)
 				}
 			}
-			kept.noMore(1)
+			kept.noMore(2)
 			// The owner has said on that device that it may.
 			free.away()
 			kept.can(domain.HarnessCC, "full_access", true)
 			if code, body := send(t, h, "bypass"); code != 200 {
 				t.Fatalf("%d %s", code, body)
 			}
-			if cmd := kept.dispatched(2); cmd.PermissionMode != domain.PermBypass || cmd.SkillDigest != "" {
+			if cmd := kept.dispatched(3); cmd.PermissionMode != domain.PermBypass || cmd.SkillDigest != "" {
 				t.Fatalf("in %s, in a home of its own: %q", cmd.PermissionMode, cmd.SkillDigest)
 			}
 		})
@@ -307,7 +311,7 @@ func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
 	for _, c := range []struct {
 		tier domain.PermissionMode
 		may  bool
-	}{{domain.PermBypass, false}, {domain.PermBypass, true}, {domain.PermAuto, false}} {
+	}{{domain.PermBypass, false}, {domain.PermBypass, true}, {domain.PermAuto, false}, {"", false}} {
 		tier := c.tier
 		t.Run(fmt.Sprintf("%s, may %t", tier, c.may), func(t *testing.T) {
 			h := newTestHub(t)
@@ -321,6 +325,13 @@ func TestALimitedDeviceDoesNotTakeOverInFullAccess(t *testing.T) {
 			res := chat(t, h, lostWords, map[string]string{"harness": "", "tier": "workhorse", "permission_mode": string(tier)})
 			first := mac.dispatched(1)
 			mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+			if tier == "" {
+				if took := kept.dispatched(1); first.PermissionMode != domain.PermBypass || took.PermissionMode != domain.PermAuto {
+					t.Fatalf("inherited %s, took over in %s", first.PermissionMode, took.PermissionMode)
+				}
+				wantDirectoryNotice(t, h, res.ThreadID)
+				return
+			}
 			if tier != domain.PermBypass || c.may {
 				if took := kept.dispatched(1); took.PermissionMode != tier {
 					t.Fatalf("in %s", took.PermissionMode)
