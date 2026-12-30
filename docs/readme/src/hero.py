@@ -31,7 +31,7 @@ def name(S: Scene, mid: float, y: float, tile: float, size: float, tag_y: float,
     wide = S.wide("Alex", size, 700, track=-0.035)
     left = mid - (tile * 1.31 + wide) / 2
     S.add(S.tile(left + tile / 2, y, tile), S.text(left + tile * 1.31, y + size * 0.355, "Alex", size, 700, track=-0.035))
-    S.add(S.text(mid, tag_y, S.say("一句话交代，检查过再交付。", "One sentence in. Checked work out."), tag, 500, S.c["ink2"], "middle"))
+    S.add(S.text(mid, tag_y, S.say("一句话交代，不用守着。", "Say it once. Stop babysitting."), tag, 500, S.c["ink2"], "middle"))
 
 
 def bar(S: Scene, said: list[dict], colors: list[str], x: float, y: float, w: float, h: float, size: float, pad: float) -> None:
@@ -87,8 +87,8 @@ def run_bar(S: Scene, said: list[dict], runs: list[dict], begins: list[float], c
 
 def hero(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "Alex：一句话交代，检查过再交付。一句话点亮三处选择，对话、设备和模型，三条线汇到同一次执行，检查通过后提交。",
-        "en": "Alex. One sentence in, checked work out. One sentence lights up three choices, the chat, the device and the model. They meet in one run, which is checked and then committed.",
+        "zh": "Alex：一句话交代，不用守着。一句话点亮三处选择，对话、设备和模型，三条线汇到同一次执行，检查通过后提交。",
+        "en": "Alex. Say it once and stop babysitting. One sentence lights up three choices, the chat, the device and the model. They meet in one run, which is checked and then committed.",
     }[lang]
     S = Scene(PHONE, 566, 18.4, theme, lang, 7.9, says) if phone else Scene(960, 642, 16, theme, lang, 7.3, says)
     said, columns, runs = script(S, phone)

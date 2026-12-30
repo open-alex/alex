@@ -14,10 +14,10 @@ OPENED, SHUT = SPENT + 0.35, SECOND + 0.15
 def script(S: Scene) -> list[dict]:
     say = S.say
     return [
-        dict(icon="brain", work=say("拆分结算模块", "Split up billing"), name=say("最强推理", "Strongest"), use=say("架构设计、疑难排查", "design, hard bugs"), chain=[("codex", 3), ("claude", 4)]),
-        dict(icon="chat", work=say("登录后偶尔白屏", "Blank login page"), name=say("日常主力", "Everyday"), use=say("写代码、改问题", "code, fixes, tests"), chain=[("codex", 2), ("claude", 2)]),
-        dict(icon="eye", work=say("复核这次改动", "Review this change"), name=say("独立把关", "Second opinion"), use=say("换一家模型来看", "a different maker's eyes"), chain=[("claude", 3), ("codex", 3)]),
-        dict(icon="clock", work=say("每晚巡检", "Nightly check-up"), name=say("便宜快速", "Quick and cheap"), use=say("定时任务、起标题", "schedules, titles"), chain=[("codex", 1), ("claude", 1)]),
+        dict(icon="brain", work=say("拆分结算模块", "Split up billing"), name=say("最强推理", "Strongest"), use=say("架构设计、疑难排查", "design, hard bugs")),
+        dict(icon="chat", work=say("登录后偶尔白屏", "Blank login page"), name=say("日常主力", "Everyday"), use=say("写代码、改问题", "code, fixes, tests")),
+        dict(icon="eye", work=say("复核这次改动", "Review this change"), name=say("独立把关", "Second opinion"), use=say("换一家模型来看", "a different maker's eyes")),
+        dict(icon="clock", work=say("每晚巡检", "Nightly check-up"), name=say("便宜快速", "Quick and cheap"), use=say("定时任务、起标题", "schedules, titles")),
     ]
 
 
@@ -26,25 +26,11 @@ def hues(S: Scene) -> tuple[str, str]:
 
 
 def tier(S: Scene, i: int, one: dict, x: float, y: float, w: float, h: float, lit: float) -> list[float]:
-    """A tier with its models in order. Returns where the lines to the two models leave."""
-    c, main, leave = S.c, i == 1, []
-    S.add(S.card(x, y, w, h, 16), S.lit(x, y, w, h, 16, c["violet"], lit - 0.03, GONE if main else 3.4))
-    body = S.text(x + 20, y + 32, one["name"], 15.5, 600) + S.text(x + 20, y + 54, one["use"], 13, 500, c["ink2"])
-    cx, ly = x + 33, y + h - 35
-    for k, (brand, effort) in enumerate(one["chain"]):
-        if k:
-            body += S.icon("right", cx - 4, ly, 14, c["ink3"], 1.8)
-            cx += 29
-        leave.append(cx + 14)
-        if main:
-            a, b = (lit + 0.1, 5.75) if k == 0 else (7.0, GONE)
-            body += S.g(S.rect(cx - 17, ly - 17, 62, 34, 10, hues(S)[k], alpha=0.2 if c["name"] == "dark" else 0.13), opacity=S.seen(a, b, 0.2, 0.3))
-        # how hard it thinks, as four bars
-        part = S.brand(brand, cx, ly, 21) + "".join(S.rect(cx + 17 + q * 5.5, ly + 7 - (5 + q * 3), 3.5, 5 + q * 3, 1.2, c["ink2"] if q < effort else c["line"]) for q in range(4))
-        body += S.g(part, opacity=S.hidden(5.8, GONE, low=0.35)) if main and k == 0 else part
-        cx += 62
-    S.add(body)
-    return leave
+    """A tier: its name and what it is for. Returns where the lines to the two runners leave."""
+    c = S.c
+    S.add(S.card(x, y, w, h, 16), S.lit(x, y, w, h, 16, c["violet"], lit - 0.03, GONE if i == 1 else 3.4))
+    S.add(S.text(x + 20, y + 32, one["name"], 15.5, 600) + S.text(x + 20, y + 55, one["use"], 13, 500, c["ink2"]))
+    return [x + w / 2 - 36, x + w / 2 + 36]
 
 
 def names(S: Scene) -> list[str]:
@@ -88,17 +74,17 @@ def handover(S: Scene, w: float, h: float, columns: int, at: tuple[float, float]
 
 def models(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "模型接力：每类活有自己的档位，档位里排好先后。Codex 做到第 5 步额度用完，交接单带着原话、改过的文件和做过的步骤交给 Claude Code，从第 6 步接着做完并通过检查。",
-        "en": "Model relay. Each kind of work has a tier with models in order. Codex runs out of quota after step five. A handover note with the request, the changed files and the finished steps goes to Claude Code, which goes on from step six until the checks pass.",
+        "zh": "模型接力：每类活有自己的档位。比如 Codex 做到第 5 步额度用完，交接单带着原话、改过的文件和做过的步骤交给 Claude Code，从第 6 步接着做完并通过检查。",
+        "en": "Model relay. Each kind of work has its own tier. Say Codex runs out of quota after step five. A handover note with the request, the changed files and the finished steps goes to Claude Code, which goes on from step six until the checks pass.",
     }[lang]
-    S = Scene(PHONE, 688, 15, theme, lang, 7.05, says) if phone else Scene(960, 516, 15, theme, lang, 7.05, says)
+    S = Scene(PHONE, 604, 15, theme, lang, 7.05, says) if phone else Scene(960, 462, 15, theme, lang, 7.05, says)
     return (tall if phone else broad)(S, script(S))
 
 
 def broad(S: Scene, tiers: list[dict]) -> Scene:
     c, violet, (first, second) = S.c, S.c["violet"], hues(S)
-    S.add(S.dots(12, 10, 948, 512, 24, reach=(500, 290)), S.glow("mid", 400, 330, 420, 220, violet, c["glow"] * 0.75))
-    cw, gap, wy, wh, ty, th, ry, rh = 222, 24, 10, 42, 96, 130, 280, 222
+    S.add(S.dots(12, 10, 948, 458, 24, reach=(500, 260)), S.glow("mid", 400, 276, 420, 200, violet, c["glow"] * 0.75))
+    cw, gap, wy, wh, ty, th, ry, rh = 222, 24, 10, 42, 96, 76, 226, 222
     S.add(S.card(0, ry, 960, rh, 20))
     leave = []
     for i, one in enumerate(tiers):
@@ -133,8 +119,8 @@ def broad(S: Scene, tiers: list[dict]) -> Scene:
 
 def tall(S: Scene, tiers: list[dict]) -> Scene:
     c, violet, (first, second) = S.c, S.c["violet"], hues(S)
-    S.add(S.glow("mid", S.w / 2, 380, 220, 280, violet, c["glow"] * 0.75))
-    cw, gap, th, ry, rh = 183, 14, 118, 290, 388
+    S.add(S.glow("mid", S.w / 2, 300, 220, 260, violet, c["glow"] * 0.75))
+    cw, gap, th, ry, rh = 183, 14, 76, 206, 388
     leave = [tier(S, i, one, (i % 2) * (cw + gap), 6 + (i // 2) * (th + gap), cw, th, 0.7 + i * 0.12) for i, one in enumerate(tiers)]
     S.add(S.card(0, ry, S.w, rh, 20))
     # the wire runs between the lower two tiers

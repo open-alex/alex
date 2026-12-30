@@ -31,7 +31,7 @@ def script(S: Scene) -> list[dict]:
 
 
 def doors(S: Scene) -> list[tuple[str, str]]:
-    return [("web", S.say("网页", "Web")), ("phone", S.say("手机", "Phone")), ("feishu", S.say("飞书", "Feishu"))]
+    return [("web", S.say("网页", "Web")), ("laptop", S.say("客户端", "Client")), ("chat", "IM")]
 
 
 def lanes(S: Scene) -> list[tuple[str, str, str]]:
@@ -41,7 +41,7 @@ def lanes(S: Scene) -> list[tuple[str, str, str]]:
 
 def door(S: Scene, which: tuple[str, str], x: float, y: float) -> str:
     icon, label = which
-    return (S.brand("feishu", x + 28, y, 20) if icon == "feishu" else S.icon(icon, x + 28, y, 17)) + S.text(x + 46, y + 5, label, 14, 500, S.c["ink2"])
+    return S.icon(icon, x + 28, y, 17) + S.text(x + 46, y + 5, label, 14, 500, S.c["ink2"])
 
 
 def sentence(S: Scene, one: dict, x: float, y: float, until: float) -> str:
@@ -119,8 +119,8 @@ def steps(S: Scene, talk: list[dict], x: float, w: float, ys: list[float], h: fl
 
 def route(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "分流：网页、手机和飞书说的话先看有没有指明去处，再按意思在现有对话里选，没听准就用按钮问一句，然后送进对应的对话。",
-        "en": "Routing. What you say on the web, the phone or in Feishu goes to the chat you pointed at, or else to the one it means. When Alex is not sure it asks with buttons.",
+        "zh": "分流：网页、客户端和 IM 说的话先看有没有指明去处，再按意思在现有对话里选，没听准就用按钮问一句，然后送进对应的对话。",
+        "en": "Routing. What you say on the web, in a client or over IM goes to the chat you pointed at, or else to the one it means. When Alex is not sure it asks with buttons.",
     }[lang]
     S = Scene(PHONE, 654, LONG, theme, lang, 11.6, says) if phone else Scene(960, 430, LONG, theme, lang, 11.1, says)
     return (tall if phone else broad)(S, script(S))

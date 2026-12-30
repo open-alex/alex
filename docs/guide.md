@@ -19,6 +19,7 @@ Find the page for what you want to do. For the first start see [Quickstart](../R
 ## Projects and repositories
 
 - **Projects** can link multiple repositories, select a primary repository, and keep separate aliases for the same repository in different projects. The editor suggests candidates using names and dependency manifests. The owner’s web assistant can prepare a review link. In a dedicated recognition run the Hub independently checks exact anchors and direct manifest dependencies before adding metadata-only links. Ambiguous matches require confirmation. Saving the project verifies executable folders again. A metadata-only reference never grants access to the checkout.
+- **Automatic checks** are set on a project page: one command line that must pass before changes are committed. The device has to list the directory in `workspace-grant.json`, and the chat has to run in auto or ask mode. A turn with full access is not checked until you answer “check and commit”.
 - **Repositories** groups Git checkouts by normalized origin. Browse by project or device, then open a repository to see its projects, branches, worktrees and directory permissions. Use **Scan devices** to refresh the inventory or schedule hourly updates. A scan by itself leaves projects unchanged.
 - **Import projects by directory** in Repositories creates a project for each selected checkout under a paired node’s authorized roots. Hourly import of newly discovered checkouts is optional.
 

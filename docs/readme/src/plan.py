@@ -8,7 +8,7 @@ TO = (0, 1, 2, 0)
 
 def script(S: Scene) -> tuple[list, list, list]:
     say = S.say
-    doors = [("web", say("网页", "Web")), ("phone", say("手机", "Phone")), ("feishu", say("飞书", "Feishu")), ("terminal", say("命令行", "Terminal"))]
+    doors = [("web", say("网页", "Web")), ("laptop", say("客户端", "Client")), ("chat", "IM"), ("terminal", say("命令行", "Terminal"))]
     does = [("pointer", say("分流", "Routing"), say("这句话属于哪条对话", "which chat a sentence is for")), ("server", say("调度", "Scheduling"), say("标签、占用和执行器", "labels, load, executors")),
             ("shield", say("交付", "Delivery"), say("检查、提交和回执", "checks, commits, receipts")), ("lock", say("把关", "Permission"), say("审批、密钥和权限", "approvals, secrets, limits")),
             ("data", say("记录", "Record"), say("SQLite 和 Markdown", "SQLite and Markdown"))]
@@ -20,8 +20,8 @@ def script(S: Scene) -> tuple[list, list, list]:
 
 def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
     says = {
-        "zh": "结构：网页、手机、飞书和命令行连到 Hub。Hub 只管判断、调度和记录，不执行任何东西。每台设备上的 Node 主动连出到 Hub，在本机运行 Claude Code、Codex 和 Antigravity。",
-        "en": "Structure. Web, phone, Feishu and the terminal talk to the Hub, which decides, schedules and records but runs nothing. The Node on each device dials out to the Hub and runs Claude Code, Codex and Antigravity locally.",
+        "zh": "结构：网页、客户端、IM 和命令行连到 Hub。Hub 只管判断、调度和记录，不执行任何东西。每台设备上的 Node 主动连出到 Hub，在本机运行 Claude Code、Codex 和 Antigravity。",
+        "en": "Structure. Web, clients, IM and the terminal talk to the Hub, which decides, schedules and records but runs nothing. The Node on each device dials out to the Hub and runs Claude Code, Codex and Antigravity locally.",
     }[lang]
     S = Scene(PHONE, 566, 12, theme, lang, 6.0, says) if phone else Scene(960, 430, 12, theme, lang, 6.0, says)
     doors, does, nodes = script(S)
@@ -57,7 +57,7 @@ def plan(theme: dict, lang: str, phone: bool = False) -> Scene:
     for i, ((icon, name), (x, y)) in enumerate(zip(doors, door)):
         S.add(S.card(x, y, dw, dh, 16), S.lit(x, y, dw, dh, 16, blue, max(0.02, 0.1 + i * BEAT), 0.7 + i * BEAT))
         ix, iy = (x + dw / 2, y + 29) if phone else (x + 36, y + dh / 2)
-        S.add(S.brand("feishu", ix, iy, 24) if icon == "feishu" else S.icon(icon, ix, iy, 21, c["ink"], 1.6), S.text(x + dw / 2, y + 62, name, 14, 600, anchor="middle") if phone else S.text(x + 64, y + dh / 2 + 5.4, name, 15.5, 600))
+        S.add(S.icon(icon, ix, iy, 21, c["ink"], 1.6), S.text(x + dw / 2, y + 62, name, 14, 600, anchor="middle") if phone else S.text(x + 64, y + dh / 2 + 5.4, name, 15.5, 600))
 
     S.add(S.card(hx, hy, hw, hh, 22, c["raised"]))
     for i in range(4):
