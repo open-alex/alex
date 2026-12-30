@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { capture, expect, test } from "./fixture.js";
 
@@ -133,5 +133,55 @@ for (const width of [390, 1440]) {
     await expect(one.getByLabel("归到哪个项目")).toContainText("小店");
     await page.reload();
     await expect(one.getByLabel("归到哪个项目")).toContainText("小店");
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(width + "px 刚归好的老会话在左栏里先露着，自己收起来的项目不动", async ({ page, request, hubHome }) => {
+    const day = 864e5, headers = { "X-Alex-Web": "1" };
+    const [node] = (await (await request.get("/api/v1/nodes")).json()).nodes;
+    for (let i = 0; i < 14; i++) {
+      const id = "old-" + String(i).padStart(2, "0"), at = new Date(Date.now() - (30 + i) * day);
+      await codex(hubHome, id, "老会话 " + id);
+      await utimes(join(hubHome, ".codex", "sessions", "2026", "12", "20", `rollout-${id}.jsonl`), at, at);
+    }
+    expect((await request.post("/api/v1/projects", { headers, data: { name: "旧事", description: "", mission_ids: [], folders: [] } })).ok()).toBe(true);
+    const [{ id: project }] = await (await request.get("/api/v1/projects", { headers })).json();
+    expect((await request.post(`/api/v1/nodes/${node.ID}/sessions`, { headers })).ok()).toBe(true);
+    const file = async (ids) => expect((await request.post(`/api/v1/nodes/${node.ID}/sessions/filing`, { headers, data: { sessions: ids.map((id) => ({ source: "codex", id, project_id: project })) } })).ok()).toBe(true);
+    await file(Array.from({ length: 13 }, (_, i) => "old-" + String(i).padStart(2, "0")));
+
+    // 归了一天以上的照旧收着。
+    let later = false;
+    await page.route(/\/api\/v1\/device-sessions$/, async (r) => {
+      const json = await (await r.fetch()).json();
+      if (later) for (const s of json.sessions) if (s.filed_at && s.id !== "old-12") s.filed_at = new Date(Date.now() - 2 * day).toISOString();
+      await r.fulfill({ json });
+    });
+    await page.setViewportSize({ width, height: 900 });
+    const open = async () => {
+      await page.goto("/nodes");
+      if (width < 700) await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "对话" }).click();
+      return page.getByRole("tree", { name: "对话" });
+    };
+    let tree = await open();
+    const head = () => tree.getByRole("treeitem", { name: /^旧事/ });
+    const inside = () => tree.locator(`[data-outside]:not([inert] *)`).filter({ hasNotText: "old-13" });
+    await expect(head(), "都是一个月前聊的，刚归好就展开").toHaveAttribute("aria-expanded", "true");
+    await expect(inside()).toHaveCount(13);
+    await capture(page, "filed-" + width);
+
+    later = true;
+    tree = await open();
+    await expect(head(), "还有一条是刚归的").toHaveAttribute("aria-expanded", "true");
+    await expect(tree.getByText("老会话 old-12"), "最早的那条也露着").toBeVisible();
+    if (width > 700) await expect(inside(), "其余的先列 8 条").toHaveCount(9);
+
+    await head().click();
+    await expect(head()).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => JSON.stringify(await (await request.get("/api/v1/settings/layout", { headers })).json())).toContain(project);
+    await file(["old-13"]);
+    tree = await open();
+    await expect(head(), "他自己收起来的不动").toHaveAttribute("aria-expanded", "false");
   });
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -160,6 +161,11 @@ func TestSessionsGoIntoProjectsWhenHeAgrees(t *testing.T) {
 		}
 	}
 	file("a", ids["Shop"])
+	when := func() time.Time { return registered(t, h, "GET", page+"?q=a", 200).Sessions[0].Filed }
+	filed := when()
+	if file("a", ids["Shop"]); filed.IsZero() || !when().Equal(filed) {
+		t.Fatalf("filed at %v, then again at %v", filed, when())
+	}
 	file("b", "") // not that one, and no other
 	registered(t, h, "POST", page, 200)
 	if out, _ := calls(t, h, cmd, deviceSessionsTool, suggest("b", ids["Oncall"])); out["suggested"] != 0.0 {

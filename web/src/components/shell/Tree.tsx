@@ -17,7 +17,7 @@ import { MergeProject } from "@/components/MergeProject";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
 import { keep } from "./tabs";
-import { active, grouped, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { active, grouped, justFiled, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useArrivals, useFilingNow } from "./filed";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
@@ -32,7 +32,7 @@ const FILTERS: [Filter, string][] = [["all", t`全部`], ["wait", t({ message: "
 const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`没有在做的`, done: t`还没有做完的` };
 const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"], ["time", t`按时间`, "clock"], ["folder", t`按目录`, "code"]];
 const GROUP_ICON: Partial<Record<By, IconName>> = { device: "monitor", time: "clock", folder: "code" };
-/** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的不算在里面。 */
+/** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的、刚归好的不算在里面。 */
 const FIRST = 8;
 /** 两天没有动静的项目先收着。 */
 const QUIET = 2 * 864e5;
@@ -97,7 +97,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const spread = filter !== "all" || narrowed || !!quick;
   // 刚建的项目正往里归，那一组就算还空着也列出来，写着看到第几条。
   const now = useFilingNow(), filing = by === "project" && canPin && !spread && now?.running ? now : undefined;
-  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
+  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || justFiled(x) || Date.now() - x.at < QUIET));
   const twigOpen = (twig: Twig) => spread || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
   /** 先记下来的先丢：接口只收这么多。 */
   const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
@@ -451,7 +451,7 @@ const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<
 const liftOf = ({ id, group, project, outside }: Talk, name: string) => (group || outside ? {} : { "data-lift": id, "data-lift-from": project?.id ?? "", "data-lift-name": name });
 function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk, onPin }: Branches) {
   const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
-  const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some(active));
+  const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some((x) => active(x) || justFiled(x)));
   const hidden = all.length - list.length, at = list.findIndex(has);
   const row = (talk: Talk) => rowOf(talk, { by, current, colorOf, asking, onAsk, onPin });
   return (

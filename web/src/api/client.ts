@@ -1612,6 +1612,8 @@ export interface RegisteredSession {
   project_id?: string;
   /** suggested 只是建议，本人确认了才算 */
   project_by?: string;
+  /** 本人什么时候归的 */
+  filed_at?: string;
 }
 export interface DeviceSessionPage {
   sessions: RegisteredSession[];
