@@ -1,0 +1,315 @@
+import { t } from "@lingui/core/macro";
+
+export type Value = number | null | undefined;
+export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Latency: Value[] };
+export type Device = {
+  ID: string;
+  Name: string;
+  Version: string;
+  Hub: boolean;
+  Online: boolean;
+  Seen: number;
+  Active: number;
+  Queued: number;
+  Waiting: number;
+  Unfinished: Value;
+  Drops: number;
+  Behind: boolean;
+  Incompatible: boolean;
+  Lag: Value;
+  Resources: {
+    load?: number;
+    memory?: number;
+    disk?: number;
+    free?: number;
+    cores?: number;
+    ram?: number;
+    capacity?: number;
+  } | null;
+  Work: { Thread: string; Title: string; Usage: { cpu: number; rss: number } | null }[] | null;
+  Executors: { Name: string; State: string }[] | null;
+};
+export type Report = {
+  At: number;
+  Started: number;
+  History: Point[];
+  HistoryGap: boolean;
+  Devices: Device[] | null;
+  HubVersion: string;
+  DB: boolean;
+  RSS: Value;
+  Size: Value;
+  Backup: Value;
+  Feishu: {
+    Enabled: boolean;
+    Connected: boolean | null;
+    Checked: boolean;
+    Mode: string;
+    Since: number;
+    Missing: string[] | null;
+  } | null;
+  Messages: {
+    Sent: number;
+    Failed: number;
+    Pending: number;
+    Review: number;
+    Canceled: number;
+    Failures: Record<number, number>;
+    FailedAt: number[] | null;
+    Oldest: number;
+    ByMinute: Record<number, number>;
+  } | null;
+  Schedules: { Name: string; State: string; Failures: number; Skipped: number; Last: number }[] | null;
+};
+export const missing = t`未采集`;
+export const time = (sec: number) => new Date(sec * 1000).toTimeString().slice(0, 5);
+export const stamp = (sec: Value) =>
+  sec
+    ? new Date(sec * 1000).toLocaleString(undefined, {
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      })
+    : missing;
+export const pct = (n: Value) => (n == null ? "—" : n.toFixed(1) + "%");
+export const load = (n: Value) => (n == null ? "—" : n.toFixed(2) + "×");
+export const ms = (n: Value) => (n == null ? "—" : (n < 1 ? n.toFixed(3) : +n.toFixed(1)) + " ms");
+export const size = (b: Value) =>
+  b == null ? missing : b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(1) + " MB";
+export const peak = (a: Value[]) => {
+  const v = a.filter((x): x is number => x != null);
+  return v.length ? Math.max(...v) : null;
+};
+export const limits = [500, 500, 100, 200];
+export const names = [t`请求 p95`, t`推送 p95`, t`写入等待 p95`, t`点按 p75`];
+export const spans = [15, 60, 360, 1440];
+export const spanNames = [t`15 分钟`, t`1 小时`, t`6 小时`, t`24 小时`];
+export type Fact = [string, string | number];
+export type Check = {
+  title: string;
+  value: string;
+  level: number;
+  impact: string;
+  facts: Fact[];
+  device?: Device;
+  metric?: number;
+  trace?: number;
+};
+
+// A transition needs two consecutive observations. An already-high first
+// reading, or a return from offline, cannot establish the crossing time.
+function crossed(history: Point[], read: (p: Point) => Value, limit: number) {
+  for (let i = history.length - 1; i > 0; i--) {
+    const a = history[i - 1],
+      b = history[i],
+      x = read(a),
+      y = read(b);
+    if (a.Minute + 1 !== b.Minute || x == null || y == null || y <= limit) return;
+    if (x <= limit) return b.Minute;
+  }
+}
+export function deviceChecks(r: Report, d: Device) {
+  const list: Check[] = [];
+  function add(title: string, impact: string, level = 1, trace?: number) {
+    list.push({ title: d.Name + " · " + title, level, impact, trace, device: d, value: "", facts: [] });
+  }
+  const v = d.Resources;
+  if (d.Incompatible) add(t`协议不兼容`, t`更新到兼容版本后才能连接`, 2);
+  else if (!d.Online)
+    add(
+      t`设备离线`,
+      d.Unfinished
+        ? t`还有未完成的任务` + " · " + d.Unfinished
+        : d.Unfinished == null
+          ? t`任务状态未知`
+          : t`最后联系` + " " + stamp(d.Seen),
+      d.Unfinished ? 2 : r.At - d.Seen >= 900 ? 1 : 0,
+    );
+  if (d.Drops > 3) add(t`频繁断线`, t`近 24 小时断开` + " " + d.Drops);
+  if (d.Lag != null && d.Lag > 86400) add(t`版本落后`, t`与 Hub 版本相差超过一天`);
+  if (v?.load != null && v.load > 1.25)
+    add(
+      t`负载过高`,
+      load(v.load) + " > 1.25× · " + t`任务可能变慢`,
+      1,
+      crossed(r.History, (p) => p.Load?.[d.ID], 1.25),
+    );
+  if (v?.memory != null && v.memory > 90) add(t`内存紧张`, pct(v.memory) + " > 90% · " + t`任务可能变慢`);
+  if ((v?.free != null && v.free < 5e9) || (v?.disk != null && v.disk > 90))
+    add(t`磁盘空间不足`, size(v?.free) + " · " + t`可能无法写入工作目录`, v?.free != null && v.free < 5e9 ? 2 : 1);
+  if (d.Online && [v?.load, v?.memory, v?.disk, v?.free].some((x) => x == null))
+    add(t`缺少资源读数`, t`等待设备上报`, -1);
+  if (d.Online && d.Executors?.some((a) => a.State !== "healthy")) add(t`执行器受限`, t`请查看执行器状态`, 0);
+  return list;
+}
+const states: Record<string, string> = {
+  healthy: t`可用`,
+  offline: t`离线`,
+  needs_auth: t`未登录`,
+  unavailable: t`不可用`,
+  degraded: t`探测异常`,
+  rate_limited: t`冷却中`,
+  quota: t`额度用完`,
+  half_open: t`等待重试`,
+  done: t`成功`,
+  failed: t`失败`,
+  overdue: t`已逾期`,
+  missed: t`已错过`,
+  stopped: t`已停止`,
+  refused: t`未执行`,
+  in_flight: t`执行中`,
+  interrupted: t`中断`,
+  needs_review: t`待核对`,
+};
+export const stateText = (key: string) => states[key] ?? missing;
+export function checks(r: Report) {
+  const { Feishu: f, Messages: m, Schedules: jobs, Devices: devices } = r;
+  const alerts: Check[] = [],
+    services: Check[] = [];
+  function service(title: string, value: string, level: number, impact: string, facts: Fact[], notify = true) {
+    const c = { title, value, level, impact, facts };
+    services.push(c);
+    if (level > 0 && notify) alerts.push(c);
+  }
+  const db = r.DB ? t`读写通过` : t`读写失败`;
+  service(
+    "Alex Hub",
+    r.DB ? size(r.RSS) : db,
+    !r.DB ? 2 : (r.RSS ?? 0) > 2e9 ? 1 : r.RSS == null || r.Size == null ? -1 : 0,
+    !r.DB ? t`状态可能无法保存` : t`进程内存超过 2 GB 时预警`,
+    [
+      [t`版本`, r.HubVersion],
+      [t`最近启动`, stamp(r.Started)],
+      [t`进程内存`, size(r.RSS)],
+      [t`数据库大小`, size(r.Size)],
+      [t`数据库探测`, db],
+    ],
+  );
+  const lacks = f?.Missing ?? [];
+  service(
+    t`飞书连接`,
+    !f || (f.Enabled && f.Connected == null)
+      ? missing
+      : !f.Enabled
+        ? t`未启用`
+        : !f.Connected
+          ? t`未连接`
+          : lacks.length
+            ? t`缺少配置` + " · " + lacks.length
+            : !f.Checked
+              ? t`权限未知`
+              : t`已连接`,
+    !f?.Enabled || f.Connected == null ? -1 : !f.Connected ? (r.At - f.Since > 300 ? 2 : 1) : lacks.length ? 1 : f.Checked ? 0 : -1,
+    !f?.Connected ? t`消息可能无法收发` : t`缺少权限或事件订阅时，部分消息可能收不到`,
+    [
+      [t`连接方式`, f?.Mode ?? missing],
+      [t`连接`, f?.Connected == null ? missing : f.Connected ? t`已连接` : t`未连接`],
+      [t`缺少权限或事件`, !f?.Checked ? missing : lacks.join(" · ") || t`无`],
+    ],
+  );
+  const rate = m && m.Sent + m.Failed ? (m.Sent * 100) / (m.Sent + m.Failed) : null;
+  service(
+    t`消息投递`,
+    !m
+      ? missing
+      : m.Failed
+        ? t`失败` + " " + m.Failed
+        : m.Review
+          ? t`待核对` + " " + m.Review
+          : m.Pending
+            ? t`待发送` + " " + m.Pending
+            : rate == null
+              ? t`无记录`
+              : t`无积压`,
+    !m ? -1 : m.Failed ? 2 : m.Review || (m.Pending && r.At - m.Oldest > 300) ? 1 : rate == null ? -1 : 0,
+    m?.Failed ? t`重试已耗尽，消息未送达` : t`待发送超过五分钟或恢复后需核对`,
+    [
+      [t`已送达`, m?.Sent ?? missing],
+      [t`失败`, m?.Failed ?? missing],
+      [t`待发送`, m?.Pending ?? missing],
+      [t`待核对`, m?.Review ?? missing],
+      [t`已取消`, m?.Canceled ?? missing],
+      ...(m?.FailedAt ?? []).map((at): Fact => [t`未送达`, stamp(at)]),
+      [t`送达率仅计最终成功与失败`, pct(rate)],
+    ],
+  );
+  const failed =
+    jobs?.filter(
+      (j) =>
+        j.Failures ||
+        j.Skipped ||
+        ["failed", "refused", "missed", "overdue", "interrupted", "needs_review", "stopped"].includes(j.State),
+    ) ?? [];
+  service(
+    t`定时任务`,
+    !jobs
+      ? missing
+      : !jobs.length
+        ? t`无任务`
+        : failed.length
+          ? t`异常` + " " + failed.length
+          : jobs.filter((j) => j.State === "done").length + "/" + jobs.length + " " + t`成功`,
+    failed.some((j) => j.Failures >= 3)
+      ? 2
+      : failed.length
+        ? 1
+        : jobs?.length && jobs.every((j) => j.State === "done")
+          ? 0
+          : -1,
+    t`检查失败、错过或逾期的任务`,
+    (jobs ?? []).map((j) => [
+      j.Name,
+      [
+        stateText(j.State),
+        j.Failures ? t`连续失败` + " " + j.Failures : "",
+        j.Skipped ? t`跳过` + " " + j.Skipped : "",
+        j.Last ? stamp(j.Last) : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ]),
+  );
+  const all = devices?.flatMap((d) => d.Executors ?? []) ?? [],
+    good = all.filter((x) => x.State === "healthy").length;
+  const complete =
+    devices?.every((d) => d.Executors != null && (!d.Online || d.Executors.length > 0)) &&
+    !all.some((x) => x.State === "unknown");
+  const exec = all.length && complete ? good + " / " + all.length : missing;
+  service(
+    t`执行器`,
+    exec,
+    !complete || !all.length ? -1 : good === 0 ? 2 : good < all.length ? 1 : 0,
+    t`可接任务的执行器减少`,
+    (devices ?? []).map((d) => [
+      d.Name,
+      d.Executors?.map((a) => a.Name + " · " + stateText(a.State)).join(" / ") || missing,
+    ]),
+    all.some((a) => a.State !== "healthy" && a.State !== "offline"),
+  );
+  service(
+    t`数据备份`,
+    r.Backup ? new Date(r.Backup * 1000).toLocaleDateString() : missing,
+    !r.Backup ? -1 : r.At - r.Backup > 604800 ? 2 : r.At - r.Backup > 86400 ? 1 : 0,
+    t`同盘快照无法防止整盘损坏`,
+    [[t`最近上线前快照`, stamp(r.Backup)]],
+  );
+  for (const d of devices ?? []) alerts.push(...deviceChecks(r, d).filter((x) => x.level > 0));
+  const latest = r.History.at(-1)!;
+  limits.forEach((bound, i) => {
+    const v = latest.Latency[i];
+    if (v != null && v > bound)
+      alerts.push({
+        title: names[i],
+        value: ms(v),
+        impact: ms(v) + " > " + ms(bound) + " · " + t`响应变慢`,
+        level: 1,
+        metric: i,
+        trace: crossed(r.History, (p) => p.Latency[i], bound),
+        facts: [],
+      });
+  });
+  return { alerts: alerts.sort((a, b) => b.level - a.level), services, exec, rate };
+}

@@ -1164,3 +1164,12 @@ func codexStatus(failure any) int64 {
 	}
 	return -1
 }
+
+func (c *CodexAdapter) SessionPID(sid domain.SessionID) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s := c.sessions[sid]; s != nil && s.cmd != nil && s.cmd.Process != nil {
+		return s.cmd.Process.Pid
+	}
+	return 0
+}

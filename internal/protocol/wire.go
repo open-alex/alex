@@ -175,6 +175,8 @@ type WorkdirInfo struct {
 func (w WorkdirInfo) Missing() bool { return w.Exists != nil && !*w.Exists }
 
 type NodeRegisterParams struct {
+	Sample           *ResourceSample      `json:"sample,omitempty"`
+	BuildDate        string               `json:"build_date,omitempty"`
 	InHub            bool                 `json:"in_hub,omitempty"`
 	ProgramPlatform  string               `json:"program_platform,omitempty"`  // OS/architecture of the process, independent of editable labels
 	UpdatePlatform   string               `json:"update_platform,omitempty"`   // only an opted-in standalone process reports its real target
@@ -215,7 +217,24 @@ type NodeRegisterResult struct {
 	LastHubAckedSeq int64         `json:"last_hub_acked_seq"`
 }
 
+// Samples are optional for older nodes and for unavailable OS counters.
+type ResourceSample struct {
+	Cores    int                                `json:"cores,omitempty"`
+	RAM      uint64                             `json:"ram,omitempty"`
+	Capacity uint64                             `json:"capacity,omitempty"`
+	Load     *float64                           `json:"load,omitempty"` // five-minute average per logical CPU, independent of scheduling
+	Memory   *float64                           `json:"memory,omitempty"`
+	Disk     *float64                           `json:"disk,omitempty"`
+	Free     *uint64                            `json:"free,omitempty"`
+	Work     map[domain.SessionID]ProcessSample `json:"work,omitempty"`
+}
+type ProcessSample struct {
+	CPU float64 `json:"cpu"`
+	RSS uint64  `json:"rss"`
+}
+
 type NodeHeartbeatParams struct {
+	Resources        *ResourceSample    `json:"resources,omitempty"`
 	NodeID           domain.NodeID      `json:"node_id"`
 	LastNodeEventSeq int64              `json:"last_node_event_seq"`
 	ActiveSessions   int                `json:"active_sessions"`

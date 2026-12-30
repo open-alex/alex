@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -53,6 +54,7 @@ func newProcesses() *processes { return &processes{eventStream: newEventStream()
 
 // process is one running CLI and everything it starts.
 type process struct {
+	pid     atomic.Int64
 	over    chan struct{} // closed once it and all it started are gone
 	stop    context.CancelFunc
 	stopped func() bool // told to end, but maybe still running
@@ -121,6 +123,24 @@ func StopWithTree(ctx context.Context, cmd *exec.Cmd) {
 		new(family).end(context.WithoutCancel(ctx), cmd.Process.Pid, stopSteps[1:], func() bool { return true })
 		return nil
 	}
+}
+
+func (r *process) launch(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	r.pid.Store(int64(cmd.Process.Pid))
+	return nil
+}
+
+// SessionPID stays local. The heartbeat carries only aggregate resource counters.
+func (t *turns) SessionPID(sid domain.SessionID) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r := t.active[sid]; r != nil {
+		return int(r.pid.Load())
+	}
+	return 0
 }
 
 // turns runs the CLIs that start one process per turn.

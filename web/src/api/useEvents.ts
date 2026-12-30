@@ -1,7 +1,8 @@
+import { monitorPage } from "./pageTiming";
 import { useEffect } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { ThreadPage } from "./client";
-import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
+import { checkLogin, loginExpired, onLoggedIn, useOwnerPage } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "node.updated": ["desk", "nodes", "node", "status", "tiers", "threads", "thread"],
@@ -78,8 +79,10 @@ const QUIET_MS = 35_000;
  * 断线后自己重连：浏览器收到 502 会永久关掉连接，所以不靠它自带的重连。
  */
 export function useHubEvents(): void {
+  const owner = useOwnerPage();
   const qc = useQueryClient();
   useEffect(() => {
+    const timing = owner ? monitorPage() : undefined;
     let es: EventSource | undefined;
     let timer = 0; // 连着时等太久没动静，断开后等下一次重连
     let round = 0; // 核对登录要等一会儿，期间又重连过的旧一轮作废
@@ -142,6 +145,7 @@ export function useHubEvents(): void {
     const onEvent = (event: Event) => {
       if (suspended) return;
       const name = event.type;
+      if (name !== "ready" && name !== "ping") timing?.receive((event as MessageEvent).lastEventId);
       heard();
       if (name === "ready") {
         if (missed) void readAgain();
@@ -273,6 +277,7 @@ export function useHubEvents(): void {
     reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
     const forget = onLoggedIn(reconnect);
     return () => {
+      timing?.stop();
       suspend();
       forget();
       window.removeEventListener("beforeunload", leaving);
@@ -283,5 +288,5 @@ export function useHubEvents(): void {
       window.removeEventListener("offline", offline);
       reconnectIfCut = () => {};
     };
-  }, [qc]);
+  }, [qc, owner]);
 }
