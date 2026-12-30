@@ -24,6 +24,8 @@ type spots map[domain.NodeID]spot
 type spot struct {
 	dir  string
 	info *protocol.WorkdirInfo // what the device found there, if it was asked
+
+	spare *spareRepo // it gets a directory of this repository there first
 }
 
 func (s spots) has(id domain.NodeID) bool {
@@ -128,7 +130,7 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 	// Alex commits what it does in a hosted project, and only on that device.
 	k := slices.IndexFunc(hosted, func(p store.HostedProject) bool { return p.ID == id && may.has(p.NodeID) })
 	if k < 0 || req.home == nil {
-		return inProject(ctx, h, may, id)
+		return inProject(ctx, h, may, id, req.MissionID == "" && req.firing == nil)
 	}
 	req.home.project, req.home.named = hosted[k], true
 	return req.home.inHosted(ctx, h, may)
@@ -164,6 +166,12 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 // sameRepository finds a directory of one device on another one, if a project
 // links both to the same repository or both were found to have a copy of it.
 func sameRepository(ctx context.Context, h *Hub, from domain.NodeID, dir string, to domain.NodeID) (string, error) {
+	if w, ok := spareWorkAt(ctx, h, from, dir); ok {
+		if to != w.Home {
+			return "", nil
+		}
+		return w.HomeDir + strings.TrimPrefix(dir, w.Dir), nil
+	}
 	projects, err := h.store.ListProjects(ctx)
 	for _, p := range projects {
 		for _, f := range p.Folders {
@@ -214,7 +222,7 @@ func look(ctx context.Context, h *Hub, at spots) (found spots, failed error) {
 				failed = cmp.Or(failed, err)
 				return
 			}
-			found[id] = spot{s.dir, &info}
+			found[id] = spot{dir: s.dir, info: &info}
 		})
 	}
 	all.Wait()
@@ -281,8 +289,9 @@ func noSuchDir(without, away []string, dir string) error {
 
 // inProject limits work to the devices that hold a project. If one of its
 // repositories is the main one, that counts, and otherwise the first that is
-// within reach. A project without directories may be worked on anywhere.
-func inProject(ctx context.Context, h *Hub, may spots, id string) (spots, error) {
+// within reach. A project without directories may be worked on anywhere. With
+// spares, the devices count too that the owner lets have a directory of their own.
+func inProject(ctx context.Context, h *Hub, may spots, id string, spares bool) (spots, error) {
 	projects, err := h.store.ListProjects(ctx)
 	if err != nil {
 		return nil, err
@@ -326,6 +335,15 @@ func inProject(ctx context.Context, h *Hub, may spots, id string) (spots, error)
 			first, at[f.NodeID] = f.RepositoryID, spot{dir: f.Path}
 		case f.RepositoryID == first && at[f.NodeID].dir == "":
 			at[f.NodeID] = spot{dir: f.Path}
+		}
+	}
+	if spares {
+		if s, ok := spareOf(ctx, h, p); ok && (first == "" || first == s.ID) {
+			for _, n := range s.ready(ctx, h) {
+				if _, has := at[n]; !has && may.has(n) {
+					at[n] = spot{spare: &s}
+				}
+			}
 		}
 	}
 	switch {
@@ -412,7 +430,8 @@ func spelledOut(dir string, info protocol.WorkdirInfo) string {
 
 // defaultNode is the device the owner picked for work that names none. Work it
 // cannot do or has no room for goes to whichever can, unless it is tied to a
-// directory that nobody knows to be anywhere else.
+// directory that nobody knows to be anywhere else. Half in use, it also leaves
+// the work to one that has much less to do.
 func defaultNode(ctx context.Context, h *Hub, cwd string, runs domain.HarnessKind, among spots) domain.NodeID {
 	id := nodeNamed(ctx, h, h.GetRuntimeConfig(ctx).DefaultNode)
 	if id == "" || !among.has(id) {
@@ -424,6 +443,16 @@ func defaultNode(ctx context.Context, h *Hub, cwd string, runs domain.HarnessKin
 	}
 	n, err := h.store.GetNode(ctx, id)
 	if err != nil || !h.nodes.IsOnline(id) || runs != "" && !IsHarnessReady(n, runs) || !h.slots.spare(id) {
+		return ""
+	}
+	nodes, err := h.nodes.byLoad(ctx)
+	k := slices.IndexFunc(nodes, func(n domain.Node) bool { return n.ID == id })
+	if err != nil || k < 0 || pressure(nodes[k]) < 0.5 {
+		return id
+	}
+	if slices.ContainsFunc(nodes, func(n domain.Node) bool {
+		return n.ID != id && among.has(n.ID) && h.nodes.IsOnline(n.ID) && (runs == "" || IsHarnessReady(n, runs)) && pressure(n) <= pressure(nodes[k])/2
+	}) {
 		return ""
 	}
 	return id

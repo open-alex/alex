@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -97,11 +98,18 @@ func chooseDefaultHarness(harnesses []domain.NodeHarness) domain.HarnessKind {
 // A negative load means keep the conversation on its current executor.
 func compareNodeLoad(a, b domain.Node) int {
 	if a.ActiveSlots >= 0 && b.ActiveSlots >= 0 {
-		if order := cmp.Compare(a.ActiveSlots*cmp.Or(b.SlotCap, turnsPerDevice), b.ActiveSlots*cmp.Or(a.SlotCap, turnsPerDevice)); order != 0 {
+		if order := cmp.Compare(pressure(a), pressure(b)); order != 0 {
 			return order
 		}
 	}
 	return cmp.Compare(a.ActiveSlots, b.ActiveSlots)
+}
+
+// pressure is how much of a device is in use: of its turns or of its processors,
+// whichever is more. Turns say little about builds and tests that run in them.
+// What processors do when nothing runs is no reason to prefer another device.
+func pressure(n domain.Node) float64 {
+	return max(float64(n.ActiveSlots)/float64(cmp.Or(n.SlotCap, turnsPerDevice)), math.Floor(n.Load*5)/5)
 }
 
 // SelectNodeForTask chooses an online Node matching all hard constraints.

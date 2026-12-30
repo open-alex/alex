@@ -1005,6 +1005,14 @@ export interface Project {
 }
 
 /** Go names the project in capitals, the rest as it is sent back. */
+/** 除了代码所在的那台，还有哪些设备能接这个项目的活。 */
+export type ProjectSpares = {
+  able: boolean;
+  name: string;
+  home: string;
+  branch: string;
+  devices: { id: string; name: string; online: boolean; on: boolean; ready: boolean; problem?: string }[];
+};
 export interface ProjectPolicy {
   ID: string;
   node_id: string;
@@ -1938,6 +1946,9 @@ export const api = {
   projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),
   saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
     reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
+  projectSpares: (id: string) => reqJSON<ProjectSpares>("/api/v1/projects/spares?project=" + encodeURIComponent(id), { headers: webHeaders, cache: "no-store" }),
+  saveProjectSpares: (project_id: string, nodes: string[], branch: string) =>
+    reqJSON<ProjectSpares>("/api/v1/projects/spares", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, nodes, branch }) }),
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
   deleteProject: (id: string) => reqJSON<{ id: string }>("/api/v1/projects?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
   filing: () => reqJSON<Filing>("/api/v1/projects/filing", { headers: webHeaders, cache: "no-store" }),

@@ -216,6 +216,7 @@ type NodeHeartbeatParams struct {
 	LastNodeEventSeq int64              `json:"last_node_event_seq"`
 	ActiveSessions   int                `json:"active_sessions"`
 	ActiveSessionIDs []domain.SessionID `json:"active_session_ids,omitempty"`
+	Load             float64            `json:"load,omitempty"` // of its processors over the last minute, 1 is all of them
 }
 
 // AttachmentRef carries asset metadata from Hub to Node for staging before a turn starts.

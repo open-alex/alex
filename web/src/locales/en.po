@@ -952,6 +952,12 @@ msgstr "{0}: {text}"
 msgid "「{0}」不再列在这里"
 msgstr "“{0}” is no longer listed here"
 
+#. placeholder {0}: saved.name
+#. placeholder {1}: saved.home
+#: src/pages/ProjectSpares.tsx
+msgid "「{0}」在 {1} 上。选中的设备会留一份代码。"
+msgstr "“{0}” is on {1}. The selected devices keep a copy of the code."
+
 #. placeholder {0}: regResult?.display_name || t`Alex 助理`
 #: src/pages/ChannelsPage.tsx
 msgid "「{0}」已创建并接入"
@@ -1624,6 +1630,10 @@ msgstr "Do not answer"
 msgid "不回了"
 msgstr "Not answered"
 
+#: src/pages/ProjectSpares.tsx
+msgid "不在线"
+msgstr "Offline"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
@@ -2062,6 +2072,10 @@ msgstr "Gathered from what you said"
 msgid "从原话添加"
 msgstr "Add from a message"
 
+#: src/pages/ProjectSpares.tsx
+msgid "从哪个分支开始"
+msgstr "Branch to start from"
+
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "Link from a chat"
@@ -2097,6 +2111,10 @@ msgstr "Repository groups"
 msgid "仓库别名 {0}"
 msgstr "Repository alias {0}"
 
+#: src/pages/ProjectSpares.tsx
+msgid "仓库的默认分支"
+msgstr "The repository's default branch"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "代理环境自动沿用 HTTPS_PROXY / NO_PROXY；内网自签证书可通过 CURL_CA_BUNDLE 注入。"
 msgstr "Proxy settings follow HTTPS_PROXY / NO_PROXY automatically. For a self-signed certificate on your network, set CURL_CA_BUNDLE."
@@ -2105,9 +2123,17 @@ msgstr "Proxy settings follow HTTPS_PROXY / NO_PROXY automatically. For a self-s
 msgid "代码和命令输出"
 msgstr "Code and command output"
 
+#: src/pages/ProjectSpares.tsx
+msgid "代码备好了"
+msgstr "Code is ready"
+
 #: src/pages/SkinEditor.tsx
 msgid "代码字体"
 msgstr "Code font"
+
+#: src/pages/ProjectSpares.tsx
+msgid "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
+msgstr "When the device with the code is busy, conversations go to the selected devices. Each has a directory of its own, and its commits are brought back."
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WorktreeDrawer.tsx
@@ -2582,6 +2608,7 @@ msgstr "Quick and cheap"
 #: src/components/TriggerDrawer.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/ProjectSpares.tsx
 msgid "保存"
 msgstr "Save"
 
@@ -5017,6 +5044,10 @@ msgstr "Not quite what was chosen"
 #: src/components/TriggerDrawer.tsx
 msgid "哪一天"
 msgstr "Date"
+
+#: src/pages/ProjectSpares.tsx
+msgid "哪些设备能接"
+msgstr "Devices that can take work"
 
 #: src/lib/schedule.ts
 msgid "四"
@@ -10035,6 +10066,10 @@ msgstr "Writing the draft. It will appear here."
 msgid "正在写草稿。"
 msgstr "Writing the draft."
 
+#: src/pages/ProjectSpares.tsx
+msgid "正在准备代码…"
+msgstr "Getting the code ready…"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/MissionsPage.tsx
 msgid "正在加载…"
@@ -12637,6 +12672,11 @@ msgstr "Capability labels"
 msgid "能力管理"
 msgstr "Capability management"
 
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "能接活，但代码没更新成：{0}"
+msgstr "Can take work, but the code was not updated: {0}"
+
 #: src/pages/ProfileEditor.tsx
 msgid "能用什么"
 msgstr "What it may use"
@@ -13739,6 +13779,11 @@ msgstr "Back to devices"
 #: src/pages/NodeDetailPage.tsx
 msgid "还不知道做到哪了"
 msgstr "Not known how far it got"
+
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "还不能接：{0}"
+msgstr "Cannot take work yet: {0}"
 
 #: src/components/chat/useAtWork.ts
 msgid "还在想，{silence} 没有新内容"

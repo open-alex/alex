@@ -80,6 +80,9 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if turn.Entry == "" || !h.localProfileAllowed(ctx, th) {
 		return nil, errNotOwner
 	}
+	if out, err := spareHere(ctx, h, sess, th, name, device); out != nil || err != nil {
+		return out, err
+	}
 	at, name, why, err := whereTo(ctx, h, sess, name, device)
 	if err != nil {
 		return nil, err
@@ -87,7 +90,11 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if th.MissionID != "" {
 		return nil, say.Errorf("「%s」在 %s 上，不过这个对话在做一件事项，不能换设备。告诉本人到那台设备上另开一个对话", name, deviceNames(at))
 	}
-	to, err := whoGoesOn(ctx, h, sess, at)
+	brought, err := bringAlong(ctx, h, sess)
+	if err != nil {
+		return nil, err
+	}
+	to, err := whoGoesOn(ctx, h, sess, at, device == "")
 	if err != nil {
 		return nil, say.Errorf("「%s」在 %s 上，但是换不过去：%s 如实告诉本人", name, deviceNames(at), failureReason(ctx, h, err))
 	}
@@ -97,7 +104,7 @@ func goToRepository(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	case err != nil:
 		return nil, err
 	}
-	to.Command, to.Why = turn.Command, why(to.Node)
+	to.Command, to.Why, to.Check = turn.Command, why(to.Node), brought
 	if err = to.keep(ctx, h, sess.ID); err == nil {
 		err = h.store.FinishOwnerRequest(ctx, turn.Message, goToRepositoryTool, store.OwnerRequest{Receipt: to.Why})
 	}
@@ -239,7 +246,7 @@ func theOneElsewhere(h *Hub, sess domain.Session, name string, repos []repoCalle
 }
 
 // whoGoesOn picks one of the devices, with the same executor if it can.
-func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocation) (going, error) {
+func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocation, spares bool) (going, error) {
 	among, copies := spots{}, map[domain.NodeID]repoLocation{}
 	for _, c := range at {
 		if _, ok := among[c.Node]; !ok {
@@ -248,6 +255,15 @@ func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocati
 				s.dir = "."
 			}
 			among[c.Node], copies[c.Node] = s, c
+		}
+	}
+	if spares && len(at) > 0 && !at[0].DiscoveryOnly {
+		if s, ok := spareCalled(ctx, h, func(s spareRepo) bool { return s.ID == at[0].ID(at[0].Node) }); ok {
+			for _, n := range s.ready(ctx, h) {
+				if !among.has(n) {
+					among[n] = spot{spare: &s}
+				}
+			}
 		}
 	}
 	h.mu.Lock()
@@ -260,6 +276,16 @@ func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocati
 	}
 	if runs.Harness == sess.Harness {
 		runs.Model, runs.Effort = sess.Model, sess.Effort
+	}
+	if s := among[node.ID].spare; s != nil && err == nil {
+		w, e := s.open(ctx, h, node.ID, sess.ThreadID)
+		if e != nil {
+			if e = s.failed(ctx, h, node.ID, e); e != nil {
+				return going{}, e
+			}
+			return whoGoesOn(ctx, h, sess, at, false)
+		}
+		among[node.ID] = spot{dir: w.Dir}
 	}
 	to := going{Node: node.Name, Dir: among[node.ID].dir, ModelCandidate: runs}
 	if c := copies[node.ID]; c.DiscoveryOnly {
