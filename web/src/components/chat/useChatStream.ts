@@ -5,7 +5,7 @@ import type { api, ToolRunSummary } from "@/api/client";
 import { subscribeToStream } from "@/api/useEvents";
 
 type Detail = Awaited<ReturnType<typeof api.threadDetail>>;
-type Paragraph = { id: string; revision: number; text: string; input?: string };
+type Paragraph = { id: string; at?: string; revision: number; text: string; input?: string };
 type Stream = {
   session?: string;
   paragraph?: Paragraph;
@@ -27,6 +27,7 @@ const empty = (): Stream => ({ tools: {} });
 function snapshot(detail?: Detail): Paragraph {
   return {
     id: detail?.live_draft_id ?? "",
+    at: detail?.live_draft_at,
     revision: detail?.live_draft_revision ?? 0,
     text: detail?.live_draft ?? "",
     input: detail?.live_draft_id ? detail.messages?.filter((m) => m.SenderType === "user").at(-1)?.ID : undefined,
@@ -65,10 +66,13 @@ function savedReply(live: Stream, detail: Detail | undefined, saved: Paragraph) 
   if (part.input) {
     const at = messages.findIndex((m) => m.ID === part.input);
     if (at < 0) return false; // this stream is ahead of the page
-    for (let i = at + 1; i < messages.length; i++) {
-      const m = messages[i]!;
-      if (m.SenderType === "user") break;
-      if (matches(m)) return true;
+    // A question asked while this answer was being written stands between it and
+    // its own question, so go by the record of which question a reply answers.
+    let later = false;
+    for (const m of messages.slice(at + 1)) {
+      const of = detail?.reply_inputs?.[m.ID];
+      if ((of ? of === part.input : !later) && matches(m)) return true;
+      later ||= m.SenderType === "user";
     }
     return false;
   }
@@ -191,6 +195,7 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
         stream.paragraph = {
           id,
           revision,
+          at: prior.at,
           text: prior.text + String(p.text ?? ""),
           input: String(p.input_message_id ?? "") || prior.input || (saved.id === id ? saved.input : undefined),
         };
@@ -264,5 +269,5 @@ export function useChatStream(thread: string | undefined, detail: Detail | undef
     note: active.note ?? known?.text ?? detail?.asking_again ?? "",
     heard: Math.max(active.heard ?? 0, known ? Date.parse(known.at) : 0),
   };
-  return { liveDraft: p.text, liveTools, activity: now };
+  return { draftId: p.id, draftAt: p.id === saved.id ? saved.at ?? p.at : p.at, liveDraft: p.text, liveTools, activity: now };
 }

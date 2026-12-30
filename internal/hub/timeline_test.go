@@ -140,6 +140,17 @@ func TestTimelineHasEveryEntry(t *testing.T) {
 	}
 }
 
+func insertWaiting(t *testing.T, h *Hub, tid domain.ThreadID) {
+	t.Helper()
+	waiting, err := h.store.Followups(t.Context(), tid)
+	if err != nil || len(waiting) != 1 {
+		t.Fatalf("expected one queued message, got %d (%v)", len(waiting), err)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/followups/"+waiting[0].ID+"/now", nil, viaDomain); w.Code != 200 {
+		t.Fatalf("insert: %d %s", w.Code, w.Body)
+	}
+}
+
 // A turn has one result, however many sentences it heard and whichever entries
 // they came from.
 func TestTimelineShowsWhatOneAnswerIsFor(t *testing.T) {
@@ -149,7 +160,9 @@ func TestTimelineShowsWhatOneAnswerIsFor(t *testing.T) {
 	cmd := air.dispatched(1)
 	air.works(cmd, "cli-1")
 	sayInFeishu(t, h, "", "再加一节")
+	insertWaiting(t, h, res.ThreadID)
 	sayOnWeb(viaDomain)(t, h, res.ThreadID, "写短一点")
+	insertWaiting(t, h, res.ThreadID)
 	said := []string{"网页：整理手册 [running]", "飞书：再加一节 [running]", "域名：写短一点 [running]"}
 	wantTimeline(t, h, said...)
 	air.answers(cmd, "加好了，也短了")
@@ -181,9 +194,9 @@ func TestTimelineShowsWhatHasNotGoneOut(t *testing.T) {
 	}
 	mac.answers(first, "手册分三章")
 	mac.answers(mac.dispatched(2), "加好了")
-	now := wantTimeline(t, h, "网页：整理手册 [done]", "答：手册分三章 ← 整理手册", "飞书：再加一节 [done]", "答：加好了 ← 再加一节")
-	if now[2].ID != rows[1].ID {
-		t.Errorf("it was %s and is %s", rows[1].ID, now[2].ID)
+	now := wantTimeline(t, h, "网页：整理手册 [done]", "飞书：再加一节 [done]", "答：手册分三章 ← 整理手册", "答：加好了 ← 再加一节")
+	if now[1].ID != rows[1].ID || !now[1].At.Equal(rows[1].At) {
+		t.Errorf("queued message moved from %+v to %+v", rows[1], now[1])
 	}
 }
 
@@ -211,8 +224,8 @@ func TestTimelineSaysWhichSentenceThePageSent(t *testing.T) {
 	mac.answers(first, "手册分三章")
 	mac.answers(mac.dispatched(2), "短了")
 	mac.answers(mac.dispatched(3), "加好了")
-	rows = wantTimeline(t, h, "网页：整理手册 [done]", "答：手册分三章 ← 整理手册", "域名：写短一点 [done]", "答：短了 ← 写短一点", "飞书：再加一节 [done]", "答：加好了 ← 再加一节")
-	if got := numbers(rows); !slices.Equal(got, []string{"said-1", "", "said-2", "", "", ""}) {
+	rows = wantTimeline(t, h, "网页：整理手册 [done]", "域名：写短一点 [done]", "飞书：再加一节 [done]", "答：手册分三章 ← 整理手册", "答：短了 ← 写短一点", "答：加好了 ← 再加一节")
+	if got := numbers(rows); !slices.Equal(got, []string{"said-1", "said-2", "", "", "", ""}) {
 		t.Errorf("once they are done: %q", got)
 	}
 }
@@ -345,8 +358,8 @@ func TestTimelineShortensALongAnswer(t *testing.T) {
 	mac.answers(second, "四月都对")
 	mac.answers(mac.dispatched(3), "短了")
 	waitForCondition(t, 3*time.Second, func() bool { rows = timelineOf(t, h, "").Rows; return len(rows) == 6 && rows[5].Text == "短了" }, "both answers")
-	if rows[3].Steps != 2 || rows[5].Steps != 0 || len(wholeOf(t, h, rows[3].ID).ToolRuns) != 2 || len(wholeOf(t, h, rows[5].ID).ToolRuns) != 0 {
-		t.Fatalf("%d and %d steps", rows[3].Steps, rows[5].Steps)
+	if rows[3].Text != "写短一点" || rows[4].Steps != 2 || rows[5].Steps != 0 || len(wholeOf(t, h, rows[4].ID).ToolRuns) != 2 || len(wholeOf(t, h, rows[5].ID).ToolRuns) != 0 {
+		t.Fatalf("%d and %d steps", rows[4].Steps, rows[5].Steps)
 	}
 	if w := webCall(t, h, "GET", "/api/v1/timeline/msg_nowhere", nil, viaDomain); w.Code != http.StatusNotFound {
 		t.Errorf("%d %s", w.Code, w.Body)
@@ -561,8 +574,8 @@ func TestTimelineShowsAStop(t *testing.T) {
 			mac.killed(cmd)
 			h = rebootHub(t, h, mac, other.SessionID)
 			from := map[string]string{"本机": "网页", "域名": "域名", "飞书": "飞书"}[name]
-			rows := wantTimeline(t, h, "网页：整理手册 [stopped]", "网页：核对账单 [running]", from+"：别做了 [done]", "答："+told+" ← 别做了", "答：先写了第一章， ← 整理手册")
-			if !rows[4].Half || rows[3].Half || string(rows[3].Turn) != rows[2].ID || rows[0].Note != "" {
+			rows := wantTimeline(t, h, "网页：整理手册 [stopped]", "答：先写了第一章， ← 整理手册", "网页：核对账单 [running]", from+"：别做了 [done]", "答："+told+" ← 别做了")
+			if !rows[1].Half || rows[4].Half || string(rows[4].Turn) != rows[3].ID || rows[0].Note != "" {
 				t.Errorf("%+v", rows[3])
 			}
 		})
@@ -738,5 +751,102 @@ func TestTimelineShowsAWakeBesideTheAnswers(t *testing.T) {
 		"网页：年糕几岁算老 [done]", "答：十岁以后 ← 年糕几岁算老", "答：该给年糕喂药了 ← ")
 	if rows[5].Turn == rows[3].Turn {
 		t.Fatalf("%+v", rows[5])
+	}
+}
+
+func TestTimelineKeepsQueuedInputAcrossPagesAndRestart(t *testing.T) {
+	h, mac := ownerDesk(t)
+	a := sayOnWeb(viaDomain)(t, h, "", "跨设备核对提交")
+	first := mac.dispatched(1)
+	mac.works(first, "cli-1")
+	mac.says(first, "part1", "核对当前分支。")
+	mac.looksAt(first, "status")
+	sayOnWeb(viaDomain)(t, h, a.ThreadID, "会话怎么归类")
+	b := timelineOf(t, h, "").Rows[1]
+	if b.State != "queued" || b.Words == "" {
+		t.Fatalf("not queued: %+v", b)
+	}
+	mac.looksAt(first, "log")
+	mac.answers(first, "两边提交一致。")
+	mac.answers(mac.dispatched(2), "按项目归类。")
+	wantTimeline(t, h, "域名：跨设备核对提交 [done]", "域名：会话怎么归类 [done]", "答：两边提交一致。 ← 跨设备核对提交", "答：按项目归类。 ← 会话怎么归类")
+	check := func() {
+		var all []*timelineRow
+		for cursor := ""; ; {
+			page := timelineOf(t, h, "?limit=1&before="+cursor)
+			if len(page.Rows) != 1 || len(all) >= 4 {
+				t.Fatalf("bad cursor %q: %+v", cursor, page)
+			}
+			all = append([]*timelineRow{page.Rows[0]}, all...)
+			if cursor = page.Before; cursor == "" {
+				break
+			}
+		}
+		if len(all) != 4 || all[1].ID != b.ID || !all[1].At.Equal(b.At) || all[2].Turn != domain.MessageID(all[0].ID) || all[3].Turn != domain.MessageID(b.ID) {
+			t.Fatalf("moved or misattributed: %s", reads(all))
+		}
+		trace := wholeOf(t, h, all[2].ID).ToolRuns
+		if len(trace) != 2 || trace[0].ProgressBefore != "核对当前分支。" || trace[0].Target != "status" || trace[1].Target != "log" {
+			t.Fatalf("wrong steps: %+v", trace)
+		}
+		thread, err := h.store.ThreadSnapshot(t.Context(), a.ThreadID, 100, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, row := range all {
+			if m := thread.Window.Messages[i]; string(m.ID) != row.ID || !m.CreatedAt.Equal(row.At) || row.Kind == "answer" && thread.Window.ReplyInputs[m.ID] != row.Turn {
+				t.Fatalf("row %d: %+v, %+v", i, m, row)
+			}
+		}
+	}
+	check()
+	h = rebootHub(t, h, mac)
+	check()
+}
+
+func TestTimelineSplitsStreamingTextAtQueueArrival(t *testing.T) {
+	for _, tool := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tool=%t", tool), func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			a := sayOnWeb(viaDomain)(t, h, "", "核对进展")
+			first := mac.dispatched(1)
+			mac.works(first, "cli-1")
+			mac.says(first, "one", "甲🧪")
+			sayOnWeb(viaDomain)(t, h, a.ThreadID, "第二件")
+			b := domain.MessageID(timelineOf(t, h, "").Rows[1].ID)
+			mac.says(first, "one", "乙")
+			sayOnWeb(viaDomain)(t, h, a.ThreadID, "第三件")
+			c := domain.MessageID(timelineOf(t, h, "").Rows[2].ID)
+			mac.says(first, "one", "丙")
+			draft, err := h.store.OpenDraft(t.Context(), a.ThreadID, first.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := h.store.DraftCuts(t.Context(), a.ThreadID)
+			if err != nil || view[b].Letters != 2 || view[c].Letters != 3 || view[b].Part != draft.ID || view[c].Part != draft.ID {
+				t.Fatalf("active cuts %+v %v", view, err)
+			}
+			text := "甲🧪乙丙"
+			if tool {
+				mac.looksAt(first, "inspect")
+				text = "检查好了"
+			}
+			mac.answers(first, text)
+			mac.answers(mac.dispatched(2), "第二件好了")
+			mac.answers(mac.dispatched(3), "第三件好了")
+			waitForCondition(t, 3*time.Second, func() bool { return len(timelineOf(t, h, "").Rows) == 6 }, "all replies")
+			h = rebootHub(t, h, mac)
+			whole := wholeOf(t, h, timelineOf(t, h, "").Rows[3].ID)
+			target := string(whole.ID)
+			if tool {
+				if len(whole.ToolRuns) != 1 || whole.ToolRuns[0].ProgressBefore != "甲🧪乙丙" {
+					t.Fatalf("progress: %+v", whole.ToolRuns)
+				}
+				target = whole.ToolRuns[0].ID
+			}
+			if whole.Text != text || whole.Cuts[b].Part != target || whole.Cuts[c].Part != target || whole.Cuts[b].Letters != 2 || whole.Cuts[c].Letters != 3 {
+				t.Fatalf("settled: %+v", whole)
+			}
+		})
 	}
 }

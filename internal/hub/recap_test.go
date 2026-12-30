@@ -328,8 +328,10 @@ func TestASentenceTakenBackMidTurnLeavesTheAnswer(t *testing.T) {
 		bill := chat(t, h, "核对八月的账单", map[string]string{"harness": "codex"})
 		cmd := mac.dispatched(1)
 		mac.works(cmd, "cli-bill")
-		if res := atHome(t, h, "给物业写封信", nil); !res.Steered || res.ThreadID != bill.ThreadID {
-			t.Fatalf("%+v", res)
+		held := atHome(t, h, "给物业写封信", nil)
+		mustSteer(t, h, held)
+		if held.ThreadID != bill.ThreadID {
+			t.Fatalf("%+v", held)
 		}
 		if code, _, body := move(t, h, routeOf(t, h, bill.ThreadID, "给物业写封信"), ""); code != 200 {
 			t.Fatal(code, body)
@@ -371,9 +373,7 @@ func TestASentenceTakenBackMidTurnLeavesTheAnswer(t *testing.T) {
 		report := tellFeishu(t, h, "om_a", "查一下体检报告里的指标")
 		cmd := mac.dispatched(1)
 		mac.works(cmd, "cli-a")
-		if res := tellFeishu(t, h, "om_b", "顺便查下天气"); !res.Steered {
-			t.Fatalf("%+v", res)
-		}
+		mustSteer(t, h, tellFeishu(t, h, "om_b", "顺便查下天气"))
 		if _, err := h.HandleFeishuRecall(t.Context(), "om_b"); err != nil {
 			t.Fatal(err)
 		}

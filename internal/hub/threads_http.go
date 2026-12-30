@@ -223,6 +223,8 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"live_draft":          draft.Text,
 				"live_draft_id":       draft.ID,
 				"live_draft_revision": draft.Revision,
+				"current_input":       window.CurrentInput,
+				"reply_inputs":        window.ReplyInputs,
 				"stop_note":           stopNote(r.Context(), h, tid),
 				"where":               placeOf(r.Context(), h, th),
 				"work_dir":            workDirOf(r.Context(), h, latestSess),
@@ -231,6 +233,12 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"copies":              copiesOf(r.Context(), h, tid),
 				"hears_now":           latestSess != nil && hearsNow(r.Context(), h, *latestSess),
 				"permission_mode":     conversationTier(r.Context(), h, th),
+			}
+			if len(window.Cuts) != 0 {
+				payload["cuts"] = window.Cuts
+			}
+			if !draft.Began.IsZero() {
+				payload["live_draft_at"] = draft.Began
 			}
 			if err := notOfAGroup(r.Context(), h.store, tid); errors.Is(err, errOfAGroup) {
 				payload["read_only"] = err.Error()

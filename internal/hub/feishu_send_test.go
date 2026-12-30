@@ -816,8 +816,10 @@ func TestTheExecutorKnowsItFromWordsInBetweenToo(t *testing.T) {
 		s, _ := h.store.GetSession(t.Context(), cmd.SessionID)
 		return s.Status == domain.SessionRunning
 	}, "the turn to run")
-	if res := tellFeishu(t, h, "om_a", "整理好发我"); res.ThreadID != first.ThreadID || !res.Steered {
-		t.Fatalf("%+v", res)
+	held := tellFeishu(t, h, "om_a", "整理好发我")
+	mustSteer(t, h, held)
+	if held.ThreadID != first.ThreadID {
+		t.Fatalf("%+v", held)
 	}
 	var told protocol.SteerTurnParams
 	if mac.wait(protocol.MethodSteerTurn, 1, &told); !strings.Contains(told.Prompt, "![名字](路径)") {

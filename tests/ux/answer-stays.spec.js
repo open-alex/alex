@@ -215,6 +215,7 @@ test("它当场听到你插的话，先答一句，前后的字都不倒退，�
   await say(page, "看看项目 [FAKE:STREAM]");
   await expect(page.locator("[data-trace-disclosure]").first()).toContainText("正在运行");
   await say(page, "顺便看看测试");
+  await button(page.locator("[data-waiting]"), "插话").click();
   await expect(page.getByText("检查完成，可以继续。")).toBeVisible({ timeout: 15000 });
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   await page.waitForTimeout(600);
@@ -278,14 +279,15 @@ test.describe("两轮的回答开头一样", () => {
     await expect(page.locator("[data-waiting]")).toHaveCount(1);
     await expect(copies(page)).toHaveCount(1, { timeout: 15_000 });
     await expect(page.locator("[data-user-message]")).toHaveCount(2);
-    const answers = page.locator("[data-turn-answer]");
-    await expect(answers.first()).toContainText("第40句");
-    await expect(answers.nth(1)).toContainText("第8句");
-    await expect(answers.nth(1)).not.toContainText("第9句");
+    // 第二句说出时第一段回答正写到一半，它按时间分在前后两处；两轮拼起来一句不多、一句不少。
+    const sentences = (n) => Array.from({ length: n }, (_, i) => `第${i + 1}句说到这里。`).join("");
+    const said = () => page.locator("[data-turn-answer]").allTextContents().then((all) => all.join("").replace(/\s/g, ""));
+    await expect.poll(said).toBe(sentences(40) + sentences(8));
     await capture(page, "before-stream-catches-up");
     await page.evaluate(() => window.deliverAnswer());
     await expect(copies(page)).toHaveCount(2, { timeout: 15_000 });
     await page.waitForTimeout(600);
+    expect(await said()).toBe(sentences(40) + sentences(8));
     expect(shrunk(await frames(page))).toEqual([]);
   });
 });

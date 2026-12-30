@@ -59,12 +59,6 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	}
 	// Once recorded the answer must go out, even if the browser has hung up.
 	ctx = context.WithoutCancel(ctx)
-	refusal := !approved && via != "timeout"
-	if refusal && ctx.Value(holding{}) == nil {
-		var release func()
-		ctx, release = hold(ctx, h, target.ThreadID)
-		defer release()
-	}
 	h.decisions.mu.Lock()
 	defer h.decisions.mu.Unlock()
 	if errors.Is(stoppedBefore(ctx, h, target.SessionID), store.ErrStopped) {
@@ -79,14 +73,8 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	if err != nil {
 		return "", err
 	}
-	if refusal && ctx.Value(holding{}) == target.ThreadID {
-		h.decisions.mu.Unlock() // the executor takes its time, and a stop has to get past it
-		takeAlong(ctx, h, target)
-		h.decisions.mu.Lock()
-		if errors.Is(stoppedBefore(ctx, h, target.SessionID), store.ErrStopped) {
-			return "", store.ErrApprovalStopped
-		}
-	}
+	// A decision resolves only this approval. Unrelated queued words keep
+	// their place even on denial. Explicit changes of mind use changedMind.
 	if deliverDecision(ctx, h, target) {
 		saved = ""
 	} else {

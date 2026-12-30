@@ -245,7 +245,7 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 	t.Run("插话", func(t *testing.T) {
 		h, mac, tid, cmd := setup(t)
 		mac.says(cmd, "item-1", "东吴在此建都，前")
-		tell(t, h, tid, "只讲明朝", nil)
+		mustSteer(t, h, tell(t, h, tid, "只讲明朝", nil))
 		mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "东吴在此建都，前", "goes_on": true, "unfinished": true}))
 		mac.says(cmd, "item-2", "明初定都南京。")
 		wantWords(t, h, tid, "我：讲讲南京", "半截：东吴在此建都，前", "我：只讲明朝", "正在说：明初定都南京。")
@@ -261,7 +261,7 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 			mac.answers(cmd, "明初定都南京。")
 		}
 		mac.mu.Unlock()
-		tell(t, h, tid, "只讲明朝", nil)
+		mustSteer(t, h, tell(t, h, tid, "只讲明朝", nil))
 		wantWords(t, h, tid, "我：讲讲南京", "半截：东吴在此建都，前", "我：只讲明朝", "答：明初定都南京。")
 	})
 	t.Run("答完一段，第二段写到一半没额度了", func(t *testing.T) {
@@ -535,7 +535,7 @@ func TestTheExecutorIsShownWhatItHadWritten(t *testing.T) {
 		mac := newStopDevice(t, h, "mac")
 		res := chat(t, h, asked, nil)
 		mac.says(mac.dispatched(1), "1", half)
-		tell(t, h, res.ThreadID, "明天星期几", nil)
+		mustSteer(t, h, tell(t, h, res.ThreadID, "明天星期几", nil))
 		var p protocol.SteerTurnParams
 		if mac.wait(protocol.MethodSteerTurn, 1, &p); !strings.HasPrefix(p.Prompt, "明天星期几\n\n") || strings.Count(p.Prompt, half) != 1 {
 			t.Fatalf("told %q", p.Prompt)

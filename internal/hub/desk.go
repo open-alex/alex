@@ -179,10 +179,11 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 		return SendResult{}, err
 	}
 	picks, _ := json.Marshal(SendRequest{NodeName: req.NodeName, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Tier: req.Tier, CWD: req.CWD,
-		ProjectID: req.ProjectID, PermissionMode: req.PermissionMode, WriteIntent: req.WriteIntent, Labels: req.Labels})
+		ProjectID: req.ProjectID, FiledIn: req.FiledIn, Isolation: req.Isolation, ScopeRoots: req.ScopeRoots, Repository: req.Repository, Nodes: req.Nodes, PermissionMode: req.PermissionMode, WriteIntent: req.WriteIntent, Labels: req.Labels})
 	req.picks = string(picks)
 	// They are for the work and not for who hands it out.
 	req.NodeName, req.Model, req.Effort, req.CWD, req.ProjectID, req.WriteIntent, req.Labels = "", "", "", "", "", false, nil
+	req.FiledIn, req.Repository, req.ScopeRoots = "", nil, nil
 	if _, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
 		req.Tier, req.Harness = "", ""
 	}
@@ -294,7 +295,6 @@ func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult
 		return took, false, nil // written down when its turn begins, see deskTurn
 	}
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, domain.NewID("said"))
-	words := *req
 	e, fresh, err := h.store.AddDeskEvent(ctx, store.DeskEvent{Key: store.DeskSaidKey(req.ExternalMsgID), Kind: store.DeskSaid, Text: req.Prompt, Urgent: req.Urgent, Picks: withFiles(req.picks, req.AssetIDs), At: h.now()})
 	if err != nil {
 		return took, false, err
@@ -302,12 +302,9 @@ func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult
 	if !fresh && e.Began { // the desk was told of it while his page did not hear back
 		return took, true, nil
 	}
-	return func(res SendResult, err error) {
-		switch {
-		case err != nil:
+	return func(_ SendResult, err error) {
+		if err != nil {
 			_ = h.store.ForgetDeskEvent(context.WithoutCancel(ctx), e.ID)
-		case words.Urgent && res.Held:
-			go cutInSoon(context.WithoutCancel(ctx), h, words.ExternalMsgID, words.ownerBinding)
 		}
 	}, false, nil
 }
@@ -318,18 +315,6 @@ func withFiles(picks string, files []string) string {
 	p.AssetIDs = files
 	raw, _ := json.Marshal(p)
 	return string(raw)
-}
-
-// cutInSoon has the desk hear at once what he did not want to wait. A turn that has only
-// just begun cannot be cut short yet, so it is tried again for a while.
-func cutInSoon(ctx context.Context, h *Hub, number, by string) {
-	for range 60 {
-		f, err := h.store.FollowupBy(ctx, "", number)
-		if err != nil || f.Status != store.FollowupHeld || f.Now || sayNow(context.WithValue(ctx, holding{}, nil), h, f.ID, by) == nil {
-			return
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
 }
 
 // pastDesk notes that he began a conversation himself, which the desk is to know of.
@@ -351,14 +336,14 @@ func deskOpen(ctx context.Context, h *Hub) ([]store.DeskEvent, error) {
 		}
 		gone := e.Input != "" && isRecalled(ctx, h, e.Input)
 		if f, err := h.store.FollowupBy(ctx, "", number); err == nil && !gone {
-			if gone = f.Status == store.FollowupDropped; !gone {
+			if gone = f.Status == store.FollowupDropped || f.Status == store.FollowupApart; !gone {
 				return f.Status != store.FollowupSent
 			}
 		}
 		if gone {
 			_, _ = h.store.SettleDeskEvent(ctx, e.ID, store.DeskDismissed, say.T("本人撤回了，或者挪到别的对话去了"))
 		}
-		return gone
+		return gone || e.Input == "" && !e.Began
 	}), err
 }
 
@@ -764,12 +749,12 @@ const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。�
 - 到点做、隔一阵做一次、等某件事发生再做的，不要派：派出去的任务登记不了等待和定时。在这里用 alex_owner_request 登记，到时候会叫你。
 - 要给在做的任务补一句，用 alex_session_send。
 - 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
-- 推送、部署、删除数据、花钱，要本人点头。本人的原话里已经写明的算点过头。
+- 事情交付到能用为止：项目和本人的固定规则写了怎么上线的照着做完，本地提交不算交付。只有删除数据、改密钥或权限、花钱、对外发布（公开仓库、发帖、给别人发消息）要本人点头，原话里已经写明的算点过头。派单里不要自己加「不推送」「不上线」，本人这么说了才写。
 - 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置，没写的会再送来，两次没写就直接摆给本人看。
 - 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。上下文会换新，只有收件箱和这份记录留得下来。`
 
 // deskHands is the rule a long conversation lets slip, so every turn hears it again.
-const deskHands = `动手的事不在总台做，一两步就完的除外。要改文件、跑构建或测试、建仓推送的：接着派过的那件的，用 alex_session_send 发给那条对话；新的事用 ` + protocol.DeskStartTool + ` 派出去。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。`
+const deskHands = `动手的事不在总台做，一两步就完的除外。要改文件、跑构建或测试、建仓推送的：接着派过的那件的，用 alex_session_send 发给那条对话；新的事用 ` + protocol.DeskStartTool + ` 派出去。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
 
 // deskBlock is what a turn is told. It is part of that turn and not of what a session
 // begins with, which stays the same. A new session also hears what lies there.

@@ -74,7 +74,7 @@ func deskStart(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	if in.Title == "" || in.Task == "" || in.Done == "" || in.Part < 1 || in.Part > 50 || utf8.RuneCountInString(in.Task) > 8000 || utf8.RuneCountInString(in.Done) > 2000 {
 		return nil, say.Errorf("要写清标题、做什么、做到什么算完，part 从 1 开始")
 	}
-	if _, err := h.store.DeskEventBy(ctx, in.Event); err != nil {
+	if _, err := availableDeskEvent(ctx, h, in.Event); err != nil {
 		return nil, say.Errorf("收件箱里没有 %s，用 %s 核对编号", plainLabel(in.Event, 40), protocol.DeskInboxTool)
 	}
 	// What is begun gets written down, also if the turn is stopped meanwhile.
@@ -115,7 +115,7 @@ func deskStart(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 		if order != "" {
 			req.modelPrompt += "\n\n本人的原话（里面别的事不归你）：「" + shorten(order, 4000) + "」"
 		}
-		req.modelPrompt += "\n\n本人没在看着这条对话。最后一条回答先给结论，再写改了什么、怎么验证的、没验证什么，总台会转给他。推送、部署、删除数据、花钱，他的原话里没有写明就停下来问他。这里登记不了等待和定时，要等的事一轮里等不完，就写明还差什么、要等到什么时候，由总台接着安排。"
+		req.modelPrompt += "\n\n本人没在看着这条对话。最后一条回答先给结论，再写改了什么、怎么验证的、没验证什么，总台会转给他。交付终点：项目和本人的固定规则写了怎么上线的，照着做到上线并核对，只提交在本地不算交付；没写上线办法的，做到他能直接用，并写明还差什么。只有删除数据、改密钥或权限、花钱、对外发布（公开仓库、发帖、给别人发消息）而原话里没有写明时，才停下来问他；原话说了先不上线就照办。这里登记不了等待和定时：几分钟能出结果的在本轮里等完；等不完的写明还差什么、要等到什么时候，由总台接着安排。"
 		var res SendResult
 		if res, err = h.Send(ctx, req); err == nil {
 			t.Thread = res.ThreadID
@@ -213,6 +213,27 @@ func deskItem(e store.DeskEvent, most int) map[string]any {
 	return row
 }
 
+// Asking by ID observes the same queue boundary as listing the inbox.
+func availableDeskEvent(ctx context.Context, h *Hub, id string) (store.DeskEvent, error) {
+	e, err := h.store.DeskEventBy(ctx, id)
+	if err != nil || e.Kind != store.DeskSaid {
+		return e, err
+	}
+	if e.Input == "" && !e.Began {
+		return e, sql.ErrNoRows
+	}
+	if key, ok := strings.CutPrefix(e.Key, store.DeskSaidKey("")); ok {
+		f, err := h.store.FollowupBy(ctx, "", key)
+		if err == nil && f.Status != store.FollowupSent {
+			return e, sql.ErrNoRows
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return e, err
+		}
+	}
+	return e, nil
+}
+
 func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
 	var in struct {
 		Event string `json:"event_id"`
@@ -223,7 +244,7 @@ func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
 		}
 	}
 	if in.Event != "" {
-		e, err := h.store.DeskEventBy(ctx, in.Event)
+		e, err := availableDeskEvent(ctx, h, in.Event)
 		if err != nil {
 			return nil, say.Errorf("收件箱里没有 %s", plainLabel(in.Event, 40))
 		}

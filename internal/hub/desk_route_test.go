@@ -108,6 +108,9 @@ func TestDeskMixedEntriesInOneTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	sayInFeishu(t, h, "", "飞书补充的")
+	if err := sayNow(t.Context(), h, waitingIn(t, h, res.ThreadID)[0].ID, webOwner); err != nil {
+		t.Fatal(err)
+	}
 	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "对话页补充的", "from_chat_page": true}, viaDomain)
 	if w.Code != 200 {
 		t.Fatal(w.Body)

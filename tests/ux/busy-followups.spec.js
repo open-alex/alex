@@ -1,0 +1,251 @@
+import { test, expect, capture } from "./fixture.js";
+import { pair, connect } from "./device.js";
+import { settled } from "./home.js";
+import { decider, useDecider } from "./decider.js";
+
+test.describe.configure({ mode: "parallel" });
+test.use({ entry: "domain", here: false, sealed: true });
+const button = (root, name) => root.getByRole("button", { name, exact: true });
+const question = "跨节点的 Git 提交怎么核对？";
+const extra = "对话可以按项目归类吗？";
+const earlier = "我先核对当前分支。";
+const later = "两个节点的提交一致。";
+const before = "git status";
+const after = "git log";
+
+// Use the device protocol so we can put two otherwise adjacent commands on opposite sides of a send.
+async function begin(page, request, site, desk, width, home = desk) {
+  const steers = [], active = [];
+  const device = await connect(site.hub, "laptop", await pair(request, "laptop"), {
+    desk: true, active_session_ids: active,
+    answers: { "hub.steer_turn": (v) => { steers.push(v.prompt); return {}; } },
+  });
+  const say = async (text) => {
+    const box = page.locator("main textarea:visible");
+    await box.fill(text);
+    await button(page, home ? "发送" : "发送消息").click();
+    await expect(box).toHaveValue("");
+    await settled(page);
+  };
+  const start = async () => {
+    const cmd = await device.turn();
+    active.push(cmd.session_id);
+    device.report(cmd, "session.started", { cli_session_ref: "native-" + cmd.session_id });
+    return cmd;
+  };
+  const end = async (cmd, text) => {
+    if (cmd.desk) {
+      const ids = [cmd.ledger_block, ...steers].flatMap((block) => block.match(/evt_\w+/g) ?? []);
+      const items = [...new Set(ids)].map((event_id) => ({ event_id, as: "done" }));
+      expect(items.length).toBeGreaterThan(0);
+      const receipt = await device.call("node.mcp_proxy", {
+        session_id: cmd.session_id, tool_name: "alex_desk_settle", arguments: { items },
+      });
+      expect(receipt).toMatchObject({ allowed: true, result: { items } });
+      for (const item of receipt.result.items) expect(item.error).toBeUndefined();
+    }
+    active.splice(active.indexOf(cmd.session_id), 1);
+    device.report(cmd, "assistant.message", { text });
+    device.report(cmd, "session.completed", {});
+  };
+  await page.setViewportSize({ width, height: 844 });
+  if (desk) {
+    await page.goto("/settings?section=desk");
+    const on = page.getByRole("switch", { name: "总台主会话" });
+    await on.click();
+    await expect(on).toBeChecked();
+    await expect(on).toBeEnabled();
+  }
+  await page.goto(home ? "/" : "/c");
+  await say(question);
+  const first = await start();
+  expect(!!first.desk).toBe(desk);
+  const report = (type, payload) => device.report(first, type, payload);
+  const tool = (id, target) => {
+    const step = { id, kind: "command", tool: "shell", target };
+    report("tool.started", { ...step, status: "running" });
+    report("tool.completed", { ...step, status: "ok" });
+  };
+  report("assistant.delta", { text: earlier });
+  tool("t1", before);
+  if (home && !desk) await expect(page.locator("[data-task-card]")).toContainText("1 步");
+  else await expect(page.locator("main [data-steps]").first()).toContainText(before);
+  return { device, first, say, start, end, tool, report, steers };
+}
+
+// Check visible words, their order, and their multiplicity in the feed, excluding sidebar copies.
+async function inOrder(page, words) {
+  await expect.poll(() => page.locator("main [data-user-message], main [data-steps], main [data-turn-answer]").evaluateAll((rows, words) => {
+    const text = rows.filter(r => !r.parentElement.closest("[data-steps]")).map(r => r.innerText).join("\n");
+    return text.match(new RegExp(words.join("|"), "g")) ?? [];
+  }, words)).toEqual(words);
+}
+
+for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (const desk of [true, false]) {
+  const scenario = draft ? "同一段文字跨新消息分开显示" : "插入新问题后，之前的进展和工具保留在原处";
+  test((desk ? "总台" : "对话") + width + "px " + scenario, async ({ page, request, site }) => {
+    const { device, first, say, start, end, tool, report, steers } = await begin(page, request, site, desk, width);
+    try {
+      const left = draft ? ["当前分支是 release。"] : [];
+      const right = draft ? ["现在核对提交。"] : [];
+      if (draft) {
+        report("assistant.delta", { text: left[0] });
+        await inOrder(page, [question, earlier, before, ...left]);
+      }
+      await say(extra);
+      const waiting = page.locator("main [data-waiting]");
+      await expect(waiting).toContainText("等它做完就发");
+      for (const name of ["插话", "另开对话", "撤回"]) await expect(button(waiting, name)).toBeVisible();
+      await inOrder(page, [question, earlier, before, ...left, extra]);
+      // Reconnect the event stream after the next tool has run offscreen.
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+      if (draft) report("assistant.delta", { text: right[0] });
+      tool("t2", after);
+      report("assistant.delta", { text: later });
+      const reconnect = page.waitForResponse("**/api/v1/events");
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      expect((await reconnect).ok()).toBe(true);
+      const sequence = [question, earlier, before, ...left, extra, ...right, after, later];
+      await inOrder(page, sequence);
+      await expect(page.locator("main [data-in-reply-to]").last()).toContainText(question);
+      await capture(page, "after");
+      const toggle = page.locator("main [data-trace-disclosure] [data-f=proc]").first();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator("main [data-user-message]")).toHaveText([question, extra]);
+      await expect(waiting).toHaveCount(1);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await inOrder(page, sequence);
+      await page.reload();
+      await inOrder(page, sequence);
+      await expect(waiting).toHaveCount(1);
+      expect(steers).toEqual([]);
+      await end(first, later);
+      const next = await start();
+      expect(next.thread_id).toBe(first.thread_id);
+      expect(next.user_prompt).toContain(extra);
+      const reply = "可以手动归类。";
+      await end(next, reply);
+      await expect(waiting).toHaveCount(0);
+      await expect(page.locator("main")).toContainText(reply);
+      await page.reload();
+      await expect(page.locator("main")).toContainText(reply);
+      const closed = page.locator('main [data-trace-disclosure] [data-f=proc][aria-expanded=false]');
+      for (const toggle of (await closed.all()).reverse()) await toggle.click();
+      await inOrder(page, [...sequence, reply]);
+      expect(steers).toEqual([]);
+      if (!desk) await expect(page.locator("main [data-in-reply-to]").last()).toContainText(extra);
+      await capture(page, "completed");
+
+      // Arrival and delivery order differ. A one-row cursor must not miss the queued
+      // question, or show either response twice, even when crossing that boundary.
+      const pages = [], seen = new Set();
+      let cursor = "";
+      do {
+        expect(seen.has(cursor)).toBe(false);
+        seen.add(cursor);
+        const res = await request.get("/api/v1/timeline?limit=1&before=" + cursor);
+        expect(res.ok()).toBe(true);
+        const data = await res.json();
+        pages.unshift(...data.rows);
+        cursor = data.before;
+      } while (cursor);
+      expect(pages.filter((row) => row.kind === "said" || row.kind === "answer").map((row) => row.text))
+        .toEqual([question, extra, later, reply]);
+    } finally { device.leave(); }
+  });
+}
+
+for (const desk of [true, false]) {
+  test((desk ? "总台" : "对话") + " 排队中只把手动选择的那句插话，另一句可以撤回", async ({ page, request, site }) => {
+    const { device, first, say, end, steers } = await begin(page, request, site, desk, desk ? 1440 : 390);
+    try {
+      const correction = "先说两个节点的分支名";
+      await say(extra);
+      await say(correction);
+      const queue = page.locator("main [data-waiting]");
+      await expect(queue).toHaveCount(2);
+      expect(steers).toEqual([]);
+      await button(queue.last(), "插话").click();
+      await expect(queue).toHaveCount(1);
+      expect(steers).toEqual([expect.stringContaining(correction)]);
+      expect(steers[0]).not.toContain(extra);
+      await button(queue, "撤回").click();
+      await expect(queue).toHaveCount(0);
+      await expect(page.locator("main textarea:visible")).toHaveValue(extra);
+      await end(first, "两个节点都在 release 分支。");
+      await expect(page.locator("main")).toContainText("两个节点都在 release 分支。");
+      await page.reload();
+      await expect(page.locator("main [data-user-message]")).toHaveText([question, correction]);
+      await expect(queue).toHaveCount(0);
+      expect(steers).toHaveLength(1);
+      await capture(page, "manual");
+    } finally { device.leave(); }
+  });
+
+  test((desk ? "总台" : "对话") + " 只有高置信且资源独立时自动另开，链接刷新后可打开", async ({ page, request, site }) => {
+    const { device, first, say, start, end, steers } = await begin(page, request, site, desk, desk ? 390 : 1440);
+    const service = await decider();
+    try {
+      const separate = "用一句话解释什么是闰年";
+      const related = "顺便查当前分支";
+      const unsure = "还有一个问题";
+      const asked = [];
+      service.followup = (name, { new_message }) => {
+        asked.push([new_message, name]);
+        if (name === "followup_relation") return ["independent", new_message === unsure ? 0.51 : 0.99];
+        return [new_message === related ? "unknown" : "text_only", 0.99];
+      };
+      await useDecider(request, service);
+      for (const text of [related, unsure, separate]) await say(text);
+      const link = page.locator("main a[data-moved-to]");
+      await expect(link).toContainText("已另开");
+      const other = await start();
+      expect(other.user_prompt).toContain(separate);
+      expect(other.user_prompt).not.toContain(question);
+      expect(other.permission_mode).toBe("plan");
+      expect(other.thread_id).not.toBe(first.thread_id);
+      expect(other.desk).toBeFalsy();
+      await end(other, "闰年有三百六十六天。");
+      expect(asked).toContainEqual([related, "followup_resources"]);
+      expect(asked).toContainEqual([unsure, "followup_relation"]);
+      expect(asked).toContainEqual([separate, "followup_resources"]);
+      await page.reload();
+      await expect(page.locator("main [data-waiting]")).toHaveCount(2);
+      await expect(link).toHaveAttribute("href", "/c/" + other.thread_id);
+      await expect(link).toHaveAttribute("title", /0\.99.*0\.99/);
+      await expect(page.locator("main [data-user-message]").filter({ hasText: separate })).toHaveCount(1);
+      await capture(page, "auto");
+      await link.click();
+      await expect(page).toHaveURL("/c/" + other.thread_id);
+      await expect(page.locator("main [data-user-message]")).toHaveText([separate]);
+      await expect(page.locator("main")).toContainText("闰年有三百六十六天。");
+      await end(first, later);
+      for (const text of [related, unsure]) {
+        const next = await start();
+        expect(next.thread_id).toBe(first.thread_id);
+        expect(next.user_prompt).toContain(text);
+        await end(next, "收到。");
+      }
+      expect(steers).toEqual([]);
+    } finally { service.close(); device.leave(); }
+  });
+}
+
+
+test("未启用总台的首页也把同一对话的工具按消息分开", async ({ page, request, site }) => {
+  const { device, say, report, tool, steers } = await begin(page, request, site, false, 1440, true);
+  try {
+    await say(extra);
+    await expect(page.locator("main [data-waiting]")).toHaveCount(1);
+    tool("t2", after);
+    report("assistant.delta", { text: later });
+    const order = [question, earlier, before, extra, after, later];
+    await inOrder(page, order);
+    await page.reload();
+    await inOrder(page, order);
+    expect(steers).toEqual([]);
+    await capture(page, "ordinary-home");
+  } finally { device.leave(); }
+});

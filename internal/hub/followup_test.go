@@ -97,16 +97,18 @@ func TestWordsWaitForAnExecutorThatCannotHear(t *testing.T) {
 			mac.noMore(1)
 			mac.done(first)
 			next := mac.dispatched(2)
-			if next.SessionID != first.SessionID || next.ResumeRef == "" || next.UserPrompt != "顺便把标题改短\n\n再加一个日期" {
+			if next.SessionID != first.SessionID || next.ResumeRef == "" || next.UserPrompt != "顺便把标题改短" {
 				t.Fatalf("went on in %s (%q) with %q", next.SessionID, next.ResumeRef, next.UserPrompt)
 			}
-			wantWaiting(t, h, res.ThreadID, "", "")
-			said := openThread(t, h, res.ThreadID).said()
-			if want := "user: 整理值班手册\nassistant: 做完了：整理值班手册\nuser: 顺便把标题改短\nuser: 再加一个日期"; said != want {
-				t.Fatalf("the conversation reads\n%s", said)
-			}
+			wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "再加一个日期")
 			mac.done(next)
-			mac.noMore(2)
+			third := mac.dispatched(3)
+			if third.UserPrompt != "再加一个日期" || third.SessionID != first.SessionID {
+				t.Fatalf("third turn: %+v", third)
+			}
+			wantWaiting(t, h, res.ThreadID, "", "")
+			mac.done(third)
+			mac.noMore(3)
 		})
 	}
 }
@@ -144,7 +146,7 @@ func TestWordsWaitWhateverTheTurnIsAt(t *testing.T) {
 			t.Fatalf("the turn is %s", s)
 		}
 		// The page and the answer to a chat message say the same.
-		const note = "它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它"
+		const note = "它在等你批准，请先点那张批准卡片，这句随后送到"
 		if said := tell(t, h, res.ThreadID, "顺便把标题改短", nil).StatusText; said != note {
 			t.Fatalf("answered %q", said)
 		}
@@ -266,8 +268,8 @@ func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
 		t.Fatalf("went out with %+v", next.Attachments)
 	}
 	msgs := openThread(t, h, res.ThreadID).Messages
-	if last := msgs[len(msgs)-1]; len(last.Attachments) != 1 {
-		t.Fatalf("shown as %+v", last)
+	if len(msgs) != 3 || msgs[1].Content != "标题照这张图来" || len(msgs[1].Attachments) != 1 || msgs[1].Attachments[0].ID != asset.ID || msgs[2].SenderType != "assistant" {
+		t.Fatalf("attachment must stay with the queued question before the first reply: %+v", msgs)
 	}
 }
 
@@ -304,8 +306,8 @@ func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
 	mac.mu.Lock()
 	mac.deaf = &protocol.WireError{Code: -32003, Message: "codex active turn not found"}
 	mac.mu.Unlock()
-	if more := tell(t, h, res.ThreadID, "顺便把标题改短", nil); more.Steered {
-		t.Fatalf("%+v", more)
+	if err := steerHeld(t, h, tell(t, h, res.ThreadID, "顺便把标题改短", nil)); err == nil {
+		t.Fatal("no refusal")
 	}
 	wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
 	mac.done(first)
@@ -313,7 +315,7 @@ func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
 		t.Fatalf("%q", next.UserPrompt)
 	}
 	mac.noMore(2)
-	if n := strings.Count(openThread(t, h, res.ThreadID).said(), "顺便把标题改短\n") + strings.Count(openThread(t, h, res.ThreadID).said(), "user: 顺便把标题改短"); n != 1 {
+	if n := strings.Count(openThread(t, h, res.ThreadID).said(), "user: 顺便把标题改短"); n != 1 {
 		t.Fatalf("said %d times\n%s", n, openThread(t, h, res.ThreadID).said())
 	}
 }
@@ -396,9 +398,11 @@ func TestWordsTakenInAtTheLimitAreNotLost(t *testing.T) {
 				}
 			}
 			step("trn_1", c.before)
-			answer := make(chan string, 1)
+			tell(t, h, res.ThreadID, "顺便把标题改短", nil)
+			id := waitingIn(t, h, res.ThreadID)[0].ID
+			answer := make(chan int, 1)
 			go func() {
-				answer <- webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "顺便把标题改短"}, viaLocal).Body.String()
+				answer <- webCall(t, h, "POST", "/api/v1/followups/"+id+"/now", nil, viaLocal).Code
 			}()
 			var words protocol.SteerTurnParams
 			mac.wait(protocol.MethodSteerTurn, 1, &words)
@@ -410,8 +414,8 @@ func TestWordsTakenInAtTheLimitAreNotLost(t *testing.T) {
 			}
 			close(slow)
 			out := <-answer
-			if strings.Contains(out, `"steered":true`) != c.sent || !c.sent && !c.held && !strings.Contains(out, "没有送到") {
-				t.Errorf("the page is told: %s", out)
+			if (out == 200) != c.sent {
+				t.Errorf("the page is told: %d", out)
 			}
 			said := strings.Contains(openThread(t, h, res.ThreadID).said(), "user: 顺便把标题改短")
 			if said != c.sent {
@@ -500,9 +504,7 @@ func TestWordsTheRunningTurnTakesInAreNotDoneAgain(t *testing.T) {
 	mac := newStopDevice(t, h, "mac")
 	res := chat(t, h, "整理值班手册", nil)
 	first := mac.dispatched(1)
-	if more := tell(t, h, res.ThreadID, "顺便把标题改短", nil); !more.Steered {
-		t.Fatalf("%+v", more)
-	}
+	mustSteer(t, h, tell(t, h, res.ThreadID, "顺便把标题改短", nil))
 	var p protocol.SteerTurnParams
 	if mac.wait(protocol.MethodSteerTurn, 1, &p); p.SessionID != first.SessionID || p.Prompt != "顺便把标题改短" {
 		t.Fatalf("%+v", p)
@@ -802,7 +804,7 @@ func TestWaitingWordsOutlastARestart(t *testing.T) {
 		chat(t, h, "另一件事", nil)
 		mac.done(first)
 		other := mac.dispatched(2)
-		waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, h, res.ThreadID)) == 0 }, "their turn to be queued")
+		waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, h, res.ThreadID)) == 1 }, "their turn to be queued")
 		mac.drop()
 		h = restarted(t, h)
 		oneAtATime(t, h)
@@ -810,12 +812,16 @@ func TestWaitingWordsOutlastARestart(t *testing.T) {
 		mac.connect(other.SessionID)
 		mac.done(other)
 		waitForCondition(t, 3*time.Second, func() bool { flushAll(t, h); return mac.count(protocol.MethodDispatchCommand) == 3 }, "the words to go out")
-		if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短\n\n再加一个日期" {
+		if next := mac.dispatched(3); next.UserPrompt != "顺便把标题改短" {
 			t.Fatalf("%q", next.UserPrompt)
 		}
 		mac.done(mac.dispatched(3))
+		if last := mac.dispatched(4); last.UserPrompt != "再加一个日期" {
+			t.Fatal(last.UserPrompt)
+		}
+		mac.done(mac.dispatched(4))
 		flushAll(t, h)
-		mac.noMore(3)
+		mac.noMore(4)
 		if said := openThread(t, h, res.ThreadID).said(); strings.Count(said, "user: 顺便把标题改短") != 1 {
 			t.Fatalf("%s", said)
 		}
@@ -832,9 +838,7 @@ func TestWordsWithoutAnAnswerAreAskedAbout(t *testing.T) {
 	mac.mu.Lock()
 	mac.mute = true
 	mac.mu.Unlock()
-	if more := tell(t, h, res.ThreadID, "顺便把标题改短", nil); more.Steered {
-		t.Fatalf("%+v", more)
-	}
+	mustSteer(t, h, tell(t, h, res.ThreadID, "顺便把标题改短", nil))
 	wantWaiting(t, h, res.ThreadID, "sending", "", "顺便把标题改短")
 	mac.mu.Lock()
 	mac.mute = false

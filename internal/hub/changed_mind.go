@@ -66,10 +66,6 @@ func hearsNow(ctx context.Context, h *Hub, sess domain.Session) bool {
 	if heldToOne(h, sess.ID) {
 		return false
 	}
-	if sess.Status == domain.SessionRunning && hearsMidTurn(sess.Harness) {
-		_, only, _ := onlyLookedBack(ctx, h, sess.ThreadID)
-		return !only // what comes out of that begins in another place
-	}
 	c := readClassifier(ctx, h)
 	return len(stepsAsked(ctx, h, sess.ID)) > 0 && c.On && slices.ContainsFunc(c.Candidates, func(c ClassifierCandidate) bool { return c.Endpoint != "" && c.mayStop() })
 }

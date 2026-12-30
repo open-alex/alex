@@ -312,7 +312,7 @@ export function ChatPage() {
       !detailQ.data.thread.group && !detailQ.data.came_from));
   // Do not walk past an inaccessible or withdrawn request to an older one.
   const recent = useMemo(() => msgs.filter(m => m.SenderType === "user").at(-1), [msgs]);
-  const previous = directChat && activeId && !lost.all.length && !detailQ.data?.followups?.length && recent &&
+  const previous = directChat && activeId && !lost.all.length && !detailQ.data?.followups?.some((w) => w.status !== "apart") && recent &&
     recent.ThreadID === activeId && recent.SenderID === "web" && recent.Direction === "inbound" &&
     !recent.Recalled && !recent.Truncated && !recent.Unfinished && !recent.Attachments?.length &&
     typedHere(recent.ThreadID, recent.ExternalMsgID)
@@ -445,7 +445,7 @@ export function ChatPage() {
   }, [newTalk, setErrMsg]);
 
   // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
-  const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.length) send(t`继续`); } });
+  const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.some((w) => w.status !== "apart")) send(t`继续`); } });
 
   /** 右栏是同一份「现在」。别的事说「继续」，就在它那条里说，人不离开这儿。 */
   const work = useWork(useGoOn(), activeId);
@@ -679,9 +679,7 @@ export function ChatPage() {
                                 ? detailQ.data?.hears_now
                                   ? { full: t`它在等你批准，改了主意就直接说…`, compact: t`可直接改口` }
                                   : { full: t`它在等你批准，现在说的要等你点过以后才送到…`, compact: t`审批后送达` }
-                                : detailQ.data?.hears_now
-                                  ? { full: t`接着说，它马上就能听到…`, compact: t`立即送达` }
-                                  : { full: t`接着说，等它做完这一轮就交给它…`, compact: t`下轮送达` }
+                                : { full: t`接着说，默认排队，可手动插话…`, compact: t`默认排队` }
                               : activeId
                                 ? { full: t`接着说《${headerTitle}》`, compact: t`接着说…` }
                                 : forkAt && (here.side || aside) ? { full: t`另外问一句，不打断原来那条…`, compact: t`另外问一句…` }

@@ -67,7 +67,7 @@ async function sizes(page, settings, id, compact, full) {
       await expect(hint).toBeInViewport();
       await expect(page.locator("[data-composer-add]")).toBeVisible();
       await expect(page.locator(".companion-composer").getByRole("button", { name: "停止执行", exact: true })).toBeVisible();
-      if (id === "now") await expect(page.locator("[data-perm-trigger]")).toBeVisible();
+      if (id === "default") await expect(page.locator("[data-perm-trigger]")).toBeVisible();
       await expect.poll(() => hint.evaluate(layout), { message: compact + " " + width + "px " + scale + "%" }).toEqual([]);
       await capture(page, id + "-" + width + "-" + scale);
     }
@@ -81,7 +81,7 @@ async function sizes(page, settings, id, compact, full) {
 
 test.describe("默认权限", () => {
   test.use({ here: false });
-  test("手机进行中补充会立即送达，放大字号后权限、停止、输入法选字都能用", async ({ page, request, site, context }) => {
+  test("手机进行中补充会默认排队，放大字号后权限、停止、输入法选字都能用", async ({ page, request, site, context }) => {
     const device = await laptop(request, site);
     try {
       await page.goto("/c");
@@ -94,7 +94,7 @@ test.describe("默认权限", () => {
       await expect(page.locator("[data-perm-trigger]")).toContainText("完全放开");
       const settings = await context.newPage();
       await settings.goto("/settings?section=appearance");
-      await sizes(page, settings, "now", "立即送达", "接着说，它马上就能听到…");
+      await sizes(page, settings, "default", "默认排队", "接着说，默认排队，可手动插话…");
       await box(page).fill("补充一条");
       expect(await box(page).evaluate(el => [{ isComposing: true }, { keyCode: 229 }].every(flags =>
         el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true, ...flags }))))).toBe(true);
@@ -121,7 +121,7 @@ test.describe("默认权限", () => {
 
 test.describe("已有自动权限", () => {
   test.use({ initialPermission: "auto", claude });
-  test("手机区分下轮送达、审批后送达和可直接改口", async ({ page, request, hubHome, context }) => {
+  test("手机区分默认排队、审批后送达和可直接改口", async ({ page, request, hubHome, context }) => {
     test.setTimeout(60000);
     const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } });
     expect(tier.ok(), await tier.text()).toBeTruthy();
@@ -133,7 +133,7 @@ test.describe("已有自动权限", () => {
     await send(page, "几步一起 " + Buffer.from(JSON.stringify(steps)).toString("base64"));
     // 过程展开时命令只写在上面那一行，收着时写在状态行，看得见就行。
     await expect(page.locator("main").getByText("ls 手册").first()).toBeVisible();
-    await sizes(page, settings, "next", "下轮送达", "接着说，等它做完这一轮就交给它…");
+    await sizes(page, settings, "next", "默认排队", "接着说，默认排队，可手动插话…");
     await send(page, "再整理项目说明");
     await expect(page.locator("[data-waiting]")).toHaveCount(1);
     await writeFile(until, "");

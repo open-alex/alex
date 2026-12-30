@@ -84,7 +84,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(box(page)).toHaveAttribute("placeholder", /等你批准.*点过以后才送到/);
       await say(page, "顺便说说今天的安排");
       const waiting = page.locator("[data-waiting]");
-      await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
+      await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到");
       await expect(yes(page)).toBeInViewport({ ratio: 1 });
       await capture(page, "words-wait");
       await yes(page).click();
@@ -264,11 +264,11 @@ for (const entry of ["local", "domain"]) {
   });
 }
 
-for (const [harness, words, hint] of [["cc", "写一段再打标记 [LONG] [WAIT] touch ", "接着说，等它做完这一轮就交给它…"], ["fake", "看看项目 [FAKE:STREAM] ", "接着说，它马上就能听到…"]])
+for (const [harness, words] of [["cc", "写一段再打标记 [LONG] [WAIT] touch "], ["fake", "看看项目 [FAKE:STREAM] "]])
   test(`正在做的时候再说一句会怎样，输入框里先写明：${harness}`, async ({ page, hubHome }) => {
     await open(page, harness);
     await say(page, words + join(hubHome, "hint"));
-    await expect(box(page)).toHaveAttribute("placeholder", hint);
+    await expect(box(page)).toHaveAttribute("placeholder", "接着说，默认排队，可手动插话…");
   });
 
 for (const [entry, width] of [["local", 1440], ["domain", 390]]) {

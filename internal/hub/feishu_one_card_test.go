@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"runtime/debug"
@@ -24,10 +25,19 @@ type refusedDesk struct {
 	thread domain.ThreadID
 }
 
-func newRefusedDesk(t *testing.T, shows, busy bool) *refusedDesk {
+func newRefusedDesk(t *testing.T, shows, busy bool, harnesses ...string) *refusedDesk {
 	t.Helper()
 	h, mac, mock, _ := ownerPhone(t)
 	showProcess(t, h, shows)
+	if len(harnesses) > 0 {
+		var candidates []map[string]string
+		for _, harness := range harnesses {
+			candidates = append(candidates, map[string]string{"harness": harness})
+		}
+		if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": candidates, "is_default": true}, nil); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+	}
 	// Said anywhere but in Feishu, a sentence would have to begin a new session.
 	if w := webCall(t, h, "PUT", "/api/v1/settings/instructions", map[string]any{"revision": 0, "markdown": "回答尽量短", "on": true}, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -64,7 +74,9 @@ func (d *refusedDesk) withoutClaude() (back func()) {
 	return func() { runs(all) }
 }
 
-func (d *refusedDesk) says(id, text string) { tellFeishu(d.T, d.h, id, text+" #"+string(d.thread)) }
+func (d *refusedDesk) says(id, text string) SendResult {
+	return tellFeishu(d.T, d.h, id, text+" #"+string(d.thread))
+}
 
 func (d *refusedDesk) row(id string) domain.OutboxID {
 	d.Helper()
@@ -201,24 +213,27 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 			d.reads("om_b", "DONE", "标题改短了")
 			return 2
 		},
-		"two that go out together": func(d *refusedDesk) int {
+		"two that go out one by one": func(d *refusedDesk) int {
 			d.turnedAway()
 			d.says("om_c", "再加一章")
 			d.mac.dispatched(3)
 			waitForCondition(d.T, 3*time.Second, func() bool { return len(waitingIn(d.T, d.h, d.thread)) == 2 }, "both to wait")
-			d.busy(false)
-			flushAll(d.T, d.h)
-			both := d.mac.taken(2)
-			if !strings.HasPrefix(both.UserPrompt, "把标题改短") || !strings.Contains(both.UserPrompt, "再加一章") {
-				d.Fatalf("wrong fixture: %q", both.UserPrompt)
+			first := d.free(2)
+			if !strings.HasPrefix(first.UserPrompt, "把标题改短") || strings.Contains(first.UserPrompt, "再加一章") {
+				d.Fatalf("wrong first message: %q", first.UserPrompt)
 			}
-			d.mac.answers(both, "都改好了")
-			d.reads("om_c", "DONE", "都改好了")
-			d.reads("om_b", "", "")
-			if under := d.mock.under("om_b"); strings.Contains(under, "都改好了") {
-				d.Errorf("answered twice:\n%s", under)
+			d.mac.answers(first, "标题改短了")
+			second := d.mac.taken(3)
+			if !strings.HasPrefix(second.UserPrompt, "再加一章") {
+				d.Fatalf("wrong second message: %q", second.UserPrompt)
 			}
-			return 2
+			d.mac.answers(second, "加好了")
+			d.reads("om_b", "DONE", "标题改短了")
+			d.reads("om_c", "DONE", "加好了")
+			if strings.Contains(d.mock.under("om_b"), "加好了") || strings.Contains(d.mock.under("om_c"), "标题改短了") {
+				d.Error("answered under the wrong message")
+			}
+			return 3
 		},
 		"deleted on the page": func(d *refusedDesk) int {
 			d.turnedAway()
@@ -248,19 +263,25 @@ func TestAFeishuSentenceKeepsItsCardUntilItIsAnswered(t *testing.T) {
 	}
 }
 
-// A sentence merged into the next one may go out alone after all. Its row was
-// closed by then.
-func TestASentenceOnceMergedIsAnsweredWhenItGoesOutAlone(t *testing.T) {
+// Deleting the later sentence leaves the earlier one on its own card.
+func TestASentenceIsAnsweredWhenTheNextIsDeleted(t *testing.T) {
 	d := newRefusedDesk(t, true, false)
 	d.turnedAway()
 	d.says("om_c", "再加一章")
 	d.mac.dispatched(3)
-	d.reads("om_b", "", "结果回在后一句下面")
+	d.waits("om_b")
 	waitForCondition(t, 3*time.Second, func() bool { return len(waitingIn(t, d.h, d.thread)) == 2 }, "both to wait")
 	if w := webCall(t, d.h, "DELETE", "/api/v1/followups/"+waitingIn(t, d.h, d.thread)[1].ID, nil, nil); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	d.reads("om_c", "", "已经在网页上删掉")
+	waitForCondition(t, 3*time.Second, func() bool {
+		row, err := d.h.store.OutboxByKey(t.Context(), "feishu-reply-om_c")
+		var shown OutboxPayload
+		if err != nil || json.Unmarshal([]byte(row.PayloadJSON), &shown) != nil {
+			return false
+		}
+		return strings.Contains(strings.Join(d.mock.rewritten()[shown.Card], ""), "已经在网页上删掉")
+	}, "the waiting card to show that it was deleted")
 	d.busy(false)
 	flushAll(t, d.h)
 	d.mac.answers(d.mac.taken(2), "标题改短了")
@@ -310,10 +331,11 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 		over := overtaken(d)
 		d.says("om_c", "再加一章")
 		d.mac.answers(d.mac.taken(2), "标题改短了")
-		d.reads("om_c", "DONE", "标题改短了")
-		d.reads("om_b", "", "结果回在后一句下面")
-		if under := d.mock.under("om_b"); !over.Load() || strings.Contains(under, "标题改短了") {
-			t.Fatalf("answered under the earlier one too:\n%s", under)
+		d.reads("om_b", "DONE", "标题改短了")
+		d.mac.answers(d.mac.taken(3), "加好了")
+		d.reads("om_c", "DONE", "加好了")
+		if under := d.mock.under("om_c"); !over.Load() || strings.Contains(under, "标题改短了") {
+			t.Fatalf("answered under the later one too:\n%s", under)
 		}
 	})
 }

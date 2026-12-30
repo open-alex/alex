@@ -21,7 +21,7 @@ import (
 // down here, but worked out again if it comes to that.
 func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.MissionID, input domain.Message, req SendRequest, picked domain.PermissionMode, external bool) error {
 	id := turn.Dispatch.CommandID
-	d := store.Delivery{Source: "chat", ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.firing.Holds(), Firing: req.firing, From: req.switchedFrom,
+	d := store.Delivery{Source: "chat", Transfer: req.transfer, ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.firing.Holds(), Firing: req.firing, From: req.switchedFrom,
 
 		Item: store.MissionMailboxItem{ID: id, CommandID: id, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: byOthers(ctx, h, req), Proved: whoSays(ctx, h, req).Proved}}
 	d.Item.FromChatPage = req.FromChatPage && req.ownerBinding == webOwner && req.Channel == "web" && !external && !d.Item.Others &&

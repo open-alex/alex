@@ -152,6 +152,7 @@ type Delivery struct {
 	Reversible   bool
 	PriorID      string
 	CoalesceKey  string
+	Transfer     *FollowupTransfer
 	Followups    []string         // the waiting words this turn is made of
 	Firing       *Firing          // of the scheduled task that begins it
 	From         domain.SessionID // whose turn it goes on with
@@ -215,6 +216,25 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) error {
 	}
 	if err = d.Firing.save(ctx, tx); err != nil {
 		return err
+	}
+	if x := d.Transfer; x != nil {
+		// The old queue and the child delivery change hands together, before
+		// either a device or restart recovery can observe the new command.
+		res, err := tx.ExecContext(ctx, `UPDATE instructions SET
+ item=json_set(item,'$.status','apart','$.moved_to',?,'$.decision',?,'$.turn',?),updated_at=?
+ WHERE source='followup' AND id=? AND status=? AND status IN ('held','unsent')
+ AND json_extract(item,'$.thread_id')<>?
+ AND (?='' OR EXISTS(SELECT 1 FROM instructions parent WHERE parent.id=?
+ AND parent.status='in_flight' AND parent.delivery IN ('sent','queued')
+ AND json_extract(parent.item,'$.thread_id')=json_extract(instructions.item,'$.thread_id')
+ AND json_extract(parent.item,'$.stop_requested_at') IS NULL))`,
+			it.ThreadID, x.Reason, it.ID, nowRFC3339(), x.ID, x.From, it.ThreadID, x.Parent, x.Parent)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return cmp.Or(err, ErrStaleControl)
+		}
 	}
 	for _, id := range d.Followups { // with the turn itself, so that they go out once
 		res, err := tx.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.status','sent','$.turn',?),updated_at=? WHERE id=? AND source='followup' AND status='held'`, it.ID, nowRFC3339(), id)
@@ -600,25 +620,35 @@ func (s *Store) ContinueDelivery(ctx context.Context, d Delivery, nextID string,
 	return tx.Commit()
 }
 
+// FollowupTransfer is an internal claim, never read from the client.
+// Automatic transfers are valid only while the observed parent is live.
+type FollowupTransfer struct {
+	ID, From, Parent, Reason string
+}
+
 // Followup is what was said in a conversation while a turn was still going on.
 // It lies among the turns, but has no session and none of their states, so
 // nothing that counts, stops or recovers turns takes it for one.
 type Followup struct {
-	ID       string           `json:"id"`
-	ThreadID domain.ThreadID  `json:"thread_id"`
-	Key      string           `json:"request_id,omitempty"` // what its sender calls it
-	Text     string           `json:"instruction"`
-	Status   string           `json:"status"`
-	Why      string           `json:"error,omitempty"` // why it was not sent
-	At       time.Time        `json:"enqueued_at"`
-	Message  domain.MessageID `json:"message"`            // what it is called once it stands in the conversation
-	Turn     string           `json:"turn,omitempty"`     // the instruction it became part of
-	Past     string           `json:"past,omitempty"`     // the turn whose bad end does not hold it back
-	Narrower bool             `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
-	Again    string           `json:"again,omitempty"`    // the turn that has these very words already, only with more rights
-	Instead  bool             `json:"instead,omitempty"`  // of a step that waits for approval, which is given up for this
-	Now      bool             `json:"now,omitempty"`      // the owner did not want it to wait, and Past is being stopped to hear it
-	Request  string           `json:"-"`                  // all it takes to send it
+	Withdrawn bool                  `json:"withdrawn,omitempty"`
+	MovedTo   domain.ThreadID       `json:"moved_to,omitempty"`
+	Decision  string                `json:"decision,omitempty"`
+	Ceiling   domain.PermissionMode `json:"ceiling,omitempty"`
+	ID        string                `json:"id"`
+	ThreadID  domain.ThreadID       `json:"thread_id"`
+	Key       string                `json:"request_id,omitempty"` // what its sender calls it
+	Text      string                `json:"instruction"`
+	Status    string                `json:"status"`
+	Why       string                `json:"error,omitempty"` // why it was not sent
+	At        time.Time             `json:"enqueued_at"`
+	Message   domain.MessageID      `json:"message"`            // what it is called once it stands in the conversation
+	Turn      string                `json:"turn,omitempty"`     // the instruction it became part of
+	Past      string                `json:"past,omitempty"`     // the turn whose bad end does not hold it back
+	Narrower  bool                  `json:"narrower,omitempty"` // Past is being stopped because this takes rights away
+	Again     string                `json:"again,omitempty"`    // the turn that has these very words already, only with more rights
+	Instead   bool                  `json:"instead,omitempty"`  // of a step that waits for approval, which is given up for this
+	Now       bool                  `json:"now,omitempty"`      // the owner did not want it to wait, and Past is being stopped to hear it
+	Request   string                `json:"-"`                  // all it takes to send it
 }
 
 const (
@@ -627,6 +657,7 @@ const (
 	FollowupUnsent  = "unsent"  // the turn ended badly, so only its author sends it
 	FollowupSent    = "sent"
 	FollowupDropped = "dropped"
+	FollowupApart   = "apart"
 )
 
 func (s *Store) AddFollowup(ctx context.Context, f Followup) error {
@@ -702,6 +733,13 @@ func (s *Store) KeepInstead(ctx context.Context, turn string, f Followup) (bool,
 func (s *Store) Followups(ctx context.Context, tid domain.ThreadID) ([]Followup, error) {
 	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND status IN ('held','sending','unsent') ORDER BY rowid`, tid)
 	slices.SortStableFunc(list, func(a, b Followup) int { return a.At.Compare(b.At) }) // one that comes back keeps its place
+	return list, err
+}
+
+// VisibleFollowups includes permanent links, which must never enter the scheduler.
+func (s *Store) VisibleFollowups(ctx context.Context, tid domain.ThreadID) ([]Followup, error) {
+	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND status IN ('held','sending','unsent','apart') ORDER BY rowid`, tid)
+	slices.SortStableFunc(list, func(a, b Followup) int { return a.At.Compare(b.At) })
 	return list, err
 }
 

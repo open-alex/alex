@@ -1606,10 +1606,6 @@ msgstr "下次需要远程升级时，先在那台设备上运行 alex node inst
 msgid "下移"
 msgstr "下移"
 
-#: src/pages/ChatPage.tsx
-msgid "下轮送达"
-msgstr "下轮送达"
-
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -1776,10 +1772,6 @@ msgstr "不符合原意？去事项页取消等待"
 #: src/components/Meet.tsx
 msgid "不等了，先写草稿"
 msgstr "不等了，先写草稿"
-
-#: src/components/home/SaidRow.tsx
-msgid "不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停"
-msgstr "不等这一轮做完：先停下手头这一步办这句，再接着做原来的；能边做边听的不用停"
 
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
@@ -3199,10 +3191,6 @@ msgstr "先到「仓库」页扫描设备"
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "先到这里"
-
-#: src/components/chat/Composer.tsx
-msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
-msgstr "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
@@ -5404,6 +5392,10 @@ msgstr "回到群里"
 msgid "回到这句话"
 msgstr "回到这句话"
 
+#: src/components/chat/RunPart.tsx
+msgid "回复「{short}」"
+msgstr "回复「{short}」"
+
 #: src/components/home/Steps.tsx
 msgid "回报"
 msgstr "回报"
@@ -6249,6 +6241,14 @@ msgstr "尚未配对设备"
 msgid "尚未配对设备，请先在「设备」页面配对设备。"
 msgstr "尚未配对设备，请先在「设备」页面配对设备。"
 
+#: src/components/home/SaidRow.tsx
+msgid "尝试把这句送入当前轮，不支持时继续排队"
+msgstr "尝试把这句送入当前轮，不支持时继续排队"
+
+#: src/components/chat/Composer.tsx
+msgid "尝试插话，不支持时继续排队，不会停下当前轮"
+msgstr "尝试插话，不支持时继续排队，不会停下当前轮"
+
 #: src/components/models/modelUtils.ts
 msgid "就绪"
 msgstr "就绪"
@@ -6539,6 +6539,10 @@ msgstr "已取消升级，设备仍是原来的版本"
 #: src/pages/ChannelsPage.tsx
 msgid "已取消或拒绝创建"
 msgstr "已取消或拒绝创建"
+
+#: src/components/home/SaidRow.tsx
+msgid "已另开"
+msgstr "已另开"
 
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
@@ -8676,12 +8680,8 @@ msgid "接着说，不用等这些做完…"
 msgstr "接着说，不用等这些做完…"
 
 #: src/pages/ChatPage.tsx
-msgid "接着说，它马上就能听到…"
-msgstr "接着说，它马上就能听到…"
-
-#: src/pages/ChatPage.tsx
-msgid "接着说，等它做完这一轮就交给它…"
-msgstr "接着说，等它做完这一轮就交给它…"
+msgid "接着说，默认排队，可手动插话…"
+msgstr "接着说，默认排队，可手动插话…"
 
 #: src/pages/ChatPage.tsx
 msgid "接着说…"
@@ -8769,8 +8769,9 @@ msgid "提醒你什么"
 msgstr "提醒你什么"
 
 #: src/components/chat/Composer.tsx
-msgid "插队"
-msgstr "插队"
+#: src/components/home/SaidRow.tsx
+msgid "插话"
+msgstr "插话"
 
 #: src/components/shell/Frame.tsx
 msgid "搜一件事，或者说过的话"
@@ -8878,6 +8879,7 @@ msgstr "搜索知识库"
 msgid "搜索飞书消息"
 msgstr "搜索飞书消息"
 
+#: src/components/home/SaidRow.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
 #: src/components/topics/TopicMenu.tsx
@@ -12046,10 +12048,6 @@ msgstr "现在在做：{said}"
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 
-#: src/components/home/SaidRow.tsx
-msgid "现在就说"
-msgstr "现在就说"
-
 #: src/pages/AutomationsPage.tsx
 msgid "现在提醒一次"
 msgstr "现在提醒一次"
@@ -12762,10 +12760,6 @@ msgstr "立即检查"
 #: src/components/telemetry/Patrol.tsx
 msgid "立即巡检"
 msgstr "立即巡检"
-
-#: src/pages/ChatPage.tsx
-msgid "立即送达"
-msgstr "立即送达"
 
 #: src/pages/ChannelsPage.tsx
 msgid "立即重连"
@@ -16216,6 +16210,10 @@ msgstr "默认工作区"
 #: src/pages/ChannelsPage.tsx
 msgid "默认执行档位"
 msgstr "默认执行档位"
+
+#: src/pages/ChatPage.tsx
+msgid "默认排队"
+msgstr "默认排队"
 
 #. placeholder {0}: defaultTier.name
 #. placeholder {1}: harnessDisplayName(defaultTier.candidates[0]?.harness)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -149,6 +150,9 @@ func (s *Store) StartStep(ctx context.Context, run domain.ToolRun) (domain.ToolR
 			}
 		}
 		if run.ProgressBefore = d.Text; d.ID != "" {
+			if _, err = tx.ExecContext(ctx, `UPDATE draft_cuts SET part=? WHERE part=?`, run.ID, d.ID); err != nil {
+				return run, err
+			}
 			if err = dropDraft(ctx, tx, run.ThreadID, d); err != nil {
 				return run, err
 			}
@@ -173,6 +177,11 @@ func (s *Store) SettleDraft(ctx context.Context, m domain.Message, d Draft, rest
 	defer func() { _ = tx.Rollback() }()
 	if m, err = appendMessage(ctx, tx, m); err != nil {
 		return m, "", err
+	}
+	if d.ID != "" && strings.HasPrefix(m.Content, strings.TrimSpace(d.Text)) {
+		if _, err = tx.ExecContext(ctx, `UPDATE draft_cuts SET part=? WHERE part=?`, m.ID, d.ID); err != nil {
+			return m, "", err
+		}
 	}
 	if !m.Unfinished {
 		const told = ` FROM messages WHERE thread_id=?1 AND session_id=?2 AND unfinished=1 AND instr(?3,content)>0

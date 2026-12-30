@@ -339,17 +339,6 @@ func (t *feishuLiveTurn) saidBefore(m *feishuLiveManager) {
 	m.reactions.keep(t.target.OriginMessageID, t.outboxID, feishuMark(t.ctx, m.hub, t.outboxID))
 }
 
-// letGo keeps the card of a message from taking what a session says from here on.
-func (m *feishuLiveManager) letGo(row domain.OutboxID) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if t := m.unfinished(func(t *feishuLiveTurn) bool { return row != "" && t.outboxID == row }); t != nil {
-		t.mu.Lock()
-		t.sessionID = ""
-		t.mu.Unlock()
-	}
-}
-
 // showAgain goes on with the card of a sentence that is sent once more, maybe to
 // another session. With a second card this one would stay open, and take the next
 // answer of its session.

@@ -99,22 +99,22 @@ for (const width of [390, 1440]) {
 }
 
 for (const width of [390, 1440]) {
-  test(width + "px 等着的那句点现在就说，先停下手头这一步办它", async ({ page, hubHome }) => {
+  test(width + "px 不支持插话时说明原因，不停掉原工作，仍按顺序发", async ({ page, hubHome }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
     await busy(page, hubHome);
     await say(page, "先别动标题");
     await expect(button(waiting(page), "另开对话")).toBeVisible();
     await capture(page, "cut-in");
-    await button(waiting(page), "现在就说").click();
-    await expect.poll(() => turns(hubHome).length).toBe(2);
-    await expect(waiting(page)).toHaveCount(0);
-    await expect(said(page, "先别动标题")).toHaveCount(1);
-    await expect(notice(page)).toHaveText("已停下手头这一步，先办你刚说的这句。");
-    expect(turns(hubHome)[1].prompt).toContain("没做完的接着做完");
+    await button(waiting(page), "插话").click();
+    await expect(page.getByRole("alert")).toContainText("当前轮不支持插话，这句仍会按原顺序发");
+    await expect(waiting(page)).toContainText("等它做完就发");
+    await expect(notice(page)).toHaveCount(0);
+    expect(turns(hubHome)).toHaveLength(1);
     await finish(hubHome);
-    await expect(page.getByText(/办好了/)).toBeVisible();
-    expect(turns(hubHome)).toHaveLength(2);
+    await expect(page.getByText("办好了：先别动标题")).toBeVisible();
+    await expect(waiting(page)).toHaveCount(0);
+    expect(turns(hubHome).map((t) => t.words)).toEqual(["整理值班手册", "先别动标题"]);
   });
 
   test(width + "px 总台那句排在别的事后面，点另开对话就单独开始，原来的照常做", async ({ page, hubHome }) => {
@@ -132,12 +132,17 @@ for (const width of [390, 1440]) {
     await expect.poll(() => turns(hubHome).length).toBe(2);
     await expect(row).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
-    const to = page.locator("[data-goes-to] a").last();
+    const to = page.locator("main a[data-moved-to]");
+    await expect(to).toContainText("已另开");
+    const child = await to.getAttribute("href");
     await expect(to).not.toHaveAttribute("href", new RegExp(first));
     await finish(hubHome);
     await page.goto(first);
     await expect(page.getByText("办好了：整理值班手册")).toBeVisible();
-    await expect(said(page, "查一下明天的天气")).toHaveCount(0);
+    await expect(to).toHaveAttribute("href", child);
+    await to.click();
+    await expect(page).toHaveURL(child);
+    await expect(said(page, "查一下明天的天气")).toHaveCount(1);
     expect(turns(hubHome)).toHaveLength(2);
   });
 }
@@ -151,7 +156,7 @@ test("等着的时候删掉就不会再做，附件跟着自己那句话走", as
   await say(page, "按附件改");
   await expect(waiting(page)).toHaveCount(2);
   await expect(waiting(page).last().getByLabel("下载 notes.txt")).toBeVisible();
-  await button(waiting(page).first(), "删除").click();
+  await button(waiting(page).first(), "撤回").click();
   await expect(waiting(page)).toHaveCount(1);
   await finish(hubHome);
   await expect(page.getByText("办好了：", { exact: false }).last()).toBeVisible();
@@ -177,7 +182,7 @@ test("改成询问再说一句，先停下在做的，再按询问接着", async
   await capture(page, "asks-first");
 });
 
-test("换权限后回执丢失，刷新时紧接着发的两句按同一档合并，原话都到达且只执行一次", async ({ page, hubHome }) => {
+test("换权限后回执丢失，刷新时紧接着发的两句按同一档排队，分别执行一次", async ({ page, hubHome }) => {
   // Widening leaves the first turn running. This gives us a deterministic
   // queue while the owner reloads and continues before the receipt arrives.
   await page.goto("/settings?section=permission");
@@ -214,9 +219,7 @@ test("换权限后回执丢失，刷新时紧接着发的两句按同一档合�
   await finish(hubHome);
   await expect(page.getByText("办好了：" + second)).toBeVisible();
   const runs = turns(hubHome);
-  expect(runs).toHaveLength(2);
-  expect(runs[1].mode).toBe("auto");
-  expect(runs[1].prompt.trim()).toMatch(/先补上交接日期\s+然后列出联系人$/);
+  expect(runs.map((r) => [r.words, r.mode])).toEqual([["整理值班手册", "default"], [first, "auto"], [second, "auto"]]);
   await page.reload();
   for (const text of [first, second]) await expect(said(page, text)).toHaveCount(1);
   await expect(await mode(page)).toHaveText("自动");

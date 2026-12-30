@@ -96,7 +96,17 @@
 .look .ax-now-what[role=status] { white-space: normal; }
 .look .ax-now .hm-clock { font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
 @media (max-width: 767.98px) { .look [data-look=prose] .ax-process > .ax-worked { min-height: 38px; } }
-@media (max-width: 767.98px) { .look .ax-now { gap: 6px; font-size: calc(13px * var(--ax-scale)); } }
+@media (max-width: 767.98px) {
+  .look .ax-now { gap: 6px; font-size: calc(13px * var(--ax-scale)); }
+  /* 手机上一行放不下：执行器、模型和设备另起一行，不把上面那句挤掉，也不一字一行地竖排。 */
+  .look .ax-now:has(> .ax-trace-source) { display: grid; grid-template-columns: auto minmax(0, auto) auto 1fr; row-gap: 2px; }
+  .look .ax-now > .act-ico { grid-area: 1 / 1; }
+  .look .ax-now > .ax-now-what { grid-area: 1 / 2; }
+  .look .ax-now > .hm-clock { grid-area: 1 / 3; }
+  .look .ax-now > .ax-trace-source + .ax-now-acts { grid-area: 1 / 4; justify-self: end; }
+  .look [data-look=prose] .ax-now.hm-runhead > .ax-trace-source { grid-area: 2 / 2 / auto / -1; justify-content: flex-start; margin: 0; }
+  .look [data-look=prose] .ax-now.hm-runhead > .ax-trace-source .ax-trace-details { text-align: start; }
+}
 /* 还没有步骤时，谁在做写在这一行，挨着「停下」。放不下就折行，不挤走「停下」。 */
 .look [data-look=prose] .ax-now > .ax-trace-source { flex: 0 1 auto; }
 .look .ax-now > .ax-trace-source + .ax-now-acts { margin-inline-start: 0; }

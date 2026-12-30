@@ -34,7 +34,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   test.describe(() => {
     test.use({ entry });
 
-    test(`打开总台主会话，几句话进同一条，派出去的事回来报，插队只认那个按钮 ${entry} ${width}`, async ({ page }) => {
+    test(`打开总台主会话，几句话进同一条，派出去的事回来报，插话只认那个按钮 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await switchOn(page);
       await capture(page, "switch");
@@ -55,7 +55,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.goto("/");
       if (width < 768) {
         await page.locator("[data-composer-add]").click();
-        await page.getByRole("menuitemradio", { name: /^插队/ }).or(page.getByRole("menuitem", { name: /^插队/ })).first().click();
+        await page.getByRole("menuitemradio", { name: /^插话/ }).or(page.getByRole("menuitem", { name: /^插话/ })).first().click();
       } else {
         const ground = () => page.locator("[data-cut-in]").evaluate((el) => getComputedStyle(el).backgroundColor);
         const before = await ground();

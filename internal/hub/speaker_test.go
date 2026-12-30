@@ -138,7 +138,7 @@ func TestEverySentenceIsSigned(t *testing.T) {
 			}
 		}
 	}
-	t.Run("一起发出去的几句", func(t *testing.T) {
+	t.Run("按顺序发出去的几句", func(t *testing.T) {
 		h, cmds := ownerSite(t)
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "整理值班手册", "harness": "codex"}, viaLocal)
 		first := nextDispatch(t, cmds)
@@ -148,8 +148,12 @@ func TestEverySentenceIsSigned(t *testing.T) {
 			}
 		}
 		finishReply(t, h, first)
-		if cmd := nextDispatch(t, cmds); cmd.UserPrompt != "看看标题\n\n看看目录" {
-			t.Fatalf("%q", cmd.UserPrompt)
+		for _, words := range []string{"看看标题", "看看目录"} {
+			cmd := nextDispatch(t, cmds)
+			if cmd.UserPrompt != words {
+				t.Fatalf("%q", cmd.UserPrompt)
+			}
+			finishReply(t, h, cmd)
 		}
 		want(t, h, first.ThreadID, map[string]string{"整理值班手册": theOwner, "看看标题": "cli", "看看目录": "cli"})
 	})

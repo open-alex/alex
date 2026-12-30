@@ -524,7 +524,7 @@ func TestWhatHeSaidBeforeTheChangeCounts(t *testing.T) {
 		s.checks("passed")
 		return s
 	}
-	t.Run("连着打的两句合成一轮", func(t *testing.T) {
+	t.Run("连着打的两句分轮执行", func(t *testing.T) {
 		s := fresh(t)
 		tid := atHome(t, s.h, "登录页现在有哪些按钮", nil).ThreadID
 		s.settle()
@@ -533,8 +533,12 @@ func TestWhatHeSaidBeforeTheChangeCounts(t *testing.T) {
 		s.says(tid, "颜色也换成绿的", nil)
 		s.ends(first, "done")
 		turn := s.running()
-		if turn == nil || !strings.Contains(turn.cmd.UserPrompt, showFirst) || !strings.Contains(turn.cmd.UserPrompt, "颜色也换成绿的") {
-			t.Fatalf("应当两句一起做：%+v", turn)
+		if turn == nil || turn.cmd.UserPrompt != showFirst {
+			t.Fatalf("第一句有误：%+v", turn)
+		}
+		s.ends(turn, "done")
+		if turn = s.running(); turn == nil || turn.cmd.UserPrompt != "颜色也换成绿的" {
+			t.Fatalf("第二句有误：%+v", turn)
 		}
 		s.edit("login.go", "2")
 		s.ends(turn, "done")

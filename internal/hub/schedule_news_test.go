@@ -339,9 +339,7 @@ func TestWordsAnsweredTogetherAreToldOnce(t *testing.T) {
 	r := started(t)
 	res := r.say("", "把测试跑一遍，跑完告诉我")
 	r.asks(res, map[string]any{"action": "tell_when_done"})
-	if more := r.say(res.ThreadID, "也看看格式，好了告诉我"); !more.Steered {
-		t.Fatalf("%+v", more)
-	}
+	mustSteer(t, r.h, r.say(res.ThreadID, "也看看格式，好了告诉我"))
 	r.asks(res, map[string]any{"action": "tell_when_done"})
 	r.answers(res, "都通过，格式也对。")
 	for range 3 {
@@ -356,9 +354,7 @@ func TestDoneThoughHeSetATaskMeanwhile(t *testing.T) {
 	r := started(t)
 	res := r.say("", "把测试跑一遍，跑完告诉我")
 	r.asks(res, map[string]any{"action": "tell_when_done"})
-	if more := r.say(res.ThreadID, "以后每天早上八点也跑一遍"); !more.Steered {
-		t.Fatalf("%+v", more)
-	}
+	mustSteer(t, r.h, r.say(res.ThreadID, "以后每天早上八点也跑一遍"))
 	r.asks(res, map[string]any{"action": "schedule", "what": "do", "cron": "0 8 * * *", "name": "跑测试", "then": "跑测试"})
 	r.answers(res, "都通过，以后每天八点跑。")
 	r.later(3, time.Minute)

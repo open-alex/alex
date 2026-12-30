@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
-	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -15,32 +15,34 @@ import (
 // A sentence that Alex put behind a running turn does not have to wait there. The
 // owner can have it heard now, or have it begin a conversation of its own.
 
-// cutIn tells an executor why its last turn ended early. What it was asked for before
-// still stands.
-const cutIn = "\n\n[Alex 的记录] 本人要你先听上面这句，所以上一轮中途停下了。这不是取消：先办这句，再把上一轮没做完的接着做完，除非这句改了原来的要求。停下时正在跑的那一步可能只做了一半，接着做之前先看一眼。上一轮要是已经做完，只办这句。"
+var noCutIn = say.Later("当前轮不支持插话，这句仍会按原顺序发")
 
-// canCutIn tells whether a waiting sentence can be heard before the turn is over. A turn
-// whose executor has not said yet what its session is called would lose what it was asked.
+// Offer the action even while a device starts or lacks steer. A tap then
+// explains why the request stays in the queue; it can never imply stop.
 func canCutIn(ctx context.Context, h *Hub, f store.Followup, last domain.Session, turns []store.Delivery) bool {
 	req := unpack(f)
-	if f.Status != store.FollowupHeld || f.Now || f.Narrower || req.firing != nil || req.controlNotice != "" || len(turns) == 0 || !h.verifiedOwner(ctx, req.ownerBinding) {
+	if f.Status != store.FollowupHeld || !ordinary(f, req) || len(turns) == 0 || !h.verifiedOwner(ctx, req.ownerBinding) {
 		return false
 	}
 	cur := turns[len(turns)-1].Item
-	return cur.SessionID == last.ID && last.CLISessionRef != "" && cur.StopAt == nil && !cutOff(h, cur) &&
-		(last.Status == domain.SessionRunning || last.Status == domain.SessionWaitingApproval) && awaits(ctx, h, f) == ""
+	return cur.SessionID == last.ID && cur.StopAt == nil
 }
 
 // canBeginApart tells whether a waiting sentence can go to a new conversation. What was
 // said in a group stays there.
 func canBeginApart(ctx context.Context, h *Hub, f store.Followup, th domain.Thread) bool {
 	req := unpack(f)
-	return (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) && f.Again == "" && req.firing == nil && req.controlNotice == "" &&
+	return (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) && ordinary(f, req) &&
 		h.verifiedOwner(ctx, req.ownerBinding) && h.localProfileAllowed(ctx, th)
 }
 
-// sayNow has the running turn hear a sentence that waits. An executor that takes words in
-// while it works gets them. Any other is stopped and goes on with them in its session.
+func ordinary(f store.Followup, req SendRequest) bool {
+	return f.Again == "" && !f.Narrower && !f.Instead && !f.Now && req.firing == nil && req.controlNotice == "" &&
+		req.onlyTool == "" && !req.chose && req.asked == "" && req.missionItemID == "" && !req.coordinator && !req.settles &&
+		!req.boundedWork && req.by.Name != itself && !req.by.Helps && req.Recognition == nil && req.Replaces == ""
+}
+
+// sayNow only attempts a steer. Never convert refusal into interruption.
 func sayNow(ctx context.Context, h *Hub, id, by string) error {
 	if !h.verifiedOwner(ctx, by) {
 		return refusal(say.T("只有本人能改"))
@@ -61,56 +63,47 @@ func sayNow(ctx context.Context, h *Hub, id, by string) error {
 	if err = cmp.Or(err, e, e2); err != nil {
 		return err
 	}
-	switch {
-	case f.Status != store.FollowupHeld:
+	if f.Status != store.FollowupHeld {
 		return errFollowupGone
-	case f.Now:
-		return nil // tapped twice
-	case !canCutIn(ctx, h, f, last, turns):
-		return refusal(say.T("现在插不进去，它会照原来的顺序发"))
 	}
-	cur, req := turns[len(turns)-1].Item, unpack(f)
-	if last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last) {
-		into := f
-		into.Turn = cur.ID
-		adding := req
-		adding.adding = &into
-		if res, err := h.startTurn(ctx, adding); err == nil {
-			answerLater(ctx, h, req, res)
-			return nil
-		}
-		if f, err = h.store.FollowupBy(ctx, id, ""); err != nil || f.Status != store.FollowupHeld {
-			return err // the device has it, or is asked again whether it does
-		}
+	if !canCutIn(ctx, h, f, last, turns) {
+		return refusal(say.T(noCutIn))
 	}
-	waiting, err := h.store.Followups(ctx, f.ThreadID)
+	// A manual choice supersedes any pending classification, even on refusal.
+	f.Decision = "手动插话"
+	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); !ok || err != nil {
+		return cmp.Or(err, error(errFollowupGone))
+	}
+	cur, req := turns[len(turns)-1].Item, due(ctx, h, f)
+	if last.Status != domain.SessionRunning || cutOff(h, cur) || !hearsMidTurn(last.Harness) || len(req.AssetIDs) != 0 ||
+		req.ForceNewSession || heldToOne(h, last.ID) || !joins(ctx, h, req, last) || f.Ceiling != "" && narrower(f.Ceiling, last.PermissionMode) {
+		return refusal(say.T(noCutIn))
+	}
+	f.Turn = cur.ID
+	req.adding = &f
+	if res, err := h.startTurn(ctx, req); err == nil {
+		if req.feishuRoute != nil {
+			if row := replyRow(ctx, h, req); row != "" && !h.feishuLive.holds(row) {
+				noLonger(ctx, h, f, say.T("已插话"))
+			}
+		}
+		answerLater(ctx, h, req, res)
+		return nil
+	}
+	f, err = h.store.FollowupBy(ctx, id, "")
 	if err != nil {
 		return err
 	}
-	freeBehind(ctx, h, cur) // that stop is no reason to hold back the others
-	was := f
-	req.modelPrompt = cmp.Or(req.modelPrompt, req.Prompt) + cutIn
-	f.Now, f.Past, f.Request = true, cur.ID, pack(req)
-	if ok, err := h.store.MoveFollowup(ctx, f, store.FollowupHeld); err != nil || !ok {
-		return cmp.Or(err, error(errFollowupGone))
+	switch f.Status {
+	case store.FollowupSent, store.FollowupSending:
+		return nil // An uncertain delivery is reconciled with its original command ID.
+	case store.FollowupUnsent:
+		return refusal(followupNote(ctx, h, f, turns))
 	}
-	if _, err = h.InterruptThread(ctx, f.ThreadID, "now"); err != nil {
-		for _, w := range waiting {
-			if w.ID == was.ID {
-				w = was
-			}
-			if w.Status == store.FollowupHeld {
-				_, _ = h.store.MoveFollowup(ctx, w, store.FollowupHeld)
-			}
-		}
-		return err
-	}
-	sendHeld(ctx, h, f.ThreadID) // it may be over at once
-	return nil
+	return refusal(say.T(noCutIn))
 }
 
-// beginApart takes a sentence that waits to a new conversation. The turn it waited for
-// goes on as if it had not been said there.
+// beginApart and the automatic decision serialize with sendHeld, sayNow and drop.
 func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
 		return SendResult{}, refusal(say.T("只有本人能改"))
@@ -122,11 +115,30 @@ func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendRe
 	if err != nil {
 		return SendResult{}, err
 	}
-	held, release := hold(ctx, h, f.ThreadID) // so that it does not go out here meanwhile
+	ctx, release := hold(context.WithoutCancel(ctx), h, f.ThreadID)
 	defer release()
 	f, err = h.store.FollowupBy(ctx, id, "")
-	th, e := h.store.GetThread(ctx, f.ThreadID)
-	if err = cmp.Or(err, e); err != nil {
+	if err != nil {
+		return SendResult{}, err
+	}
+	return transferFollowup(ctx, h, f, who, "", "手动另开")
+}
+
+// Work choices are stored separately at the desk. They belong to the child,
+// not to the executor that accepted the message at the desk.
+func workChoices(said SendRequest) (SendRequest, error) {
+	if said.picks == "" {
+		return said, nil
+	}
+	var work SendRequest
+	err := json.Unmarshal([]byte(said.picks), &work)
+	return work, err
+}
+
+// The caller holds the original conversation. Only queueTurn can commit a move.
+func transferFollowup(ctx context.Context, h *Hub, f store.Followup, who SendRequest, parent, reason string) (SendResult, error) {
+	th, err := h.store.GetThread(ctx, f.ThreadID)
+	if err != nil {
 		return SendResult{}, err
 	}
 	if !canBeginApart(ctx, h, f, th) {
@@ -136,39 +148,60 @@ func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendRe
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SendResult{}, err
 	}
-	before, err := cameBefore(ctx, h, domain.Message{ThreadID: f.ThreadID})
+	said := due(ctx, h, f)
+	work, err := workChoices(said)
 	if err != nil {
 		return SendResult{}, err
 	}
-	said := unpack(f)
-	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
-	next.Message = next.ID
-	_ = mentionedWith(ctx, h, next.ID, f.Key) // the words already have it, a later move needs it
-	req := SendRequest{Channel: "web", Prompt: f.Text, modelPrompt: cmp.Or(said.modelPrompt, said.Prompt) + before, AssetIDs: said.AssetIDs, ExternalMsgID: next.Message,
-		NodeName: said.NodeName, Harness: said.Harness, Model: said.Model, Effort: said.Effort, CWD: said.CWD, Tier: cmp.Or(said.Tier, was.Tier),
-		by: who.by, ownerBinding: who.ownerBinding, moved: true}
-	// No more than it would have had here, which is what the page showed him, nor than the settings allow.
-	stays := said
-	stays.ThreadID = f.ThreadID
-	stays.PermissionMode = turnTier(ctx, h, stays, f.At)
-	req.PermissionMode = lesser(tierOf(ctx, h, stays), tierOf(ctx, h, req))
+	req := SendRequest{Channel: "web", Prompt: f.Text, modelPrompt: cmp.Or(said.modelPrompt, said.Prompt), AssetIDs: said.AssetIDs,
+		ExternalMsgID: "apart:" + f.ID, FromChatPage: said.FromChatPage, NodeName: work.NodeName, Nodes: work.Nodes, Harness: work.Harness,
+		Model: work.Model, Effort: work.Effort, CWD: work.CWD, Tier: cmp.Or(work.Tier, was.Tier), ProjectID: work.ProjectID,
+		FiledIn: work.FiledIn, Repository: work.Repository, Isolation: work.Isolation, ScopeRoots: work.ScopeRoots, Labels: work.Labels, WriteIntent: work.WriteIntent,
+		by: who.by, ownerBinding: who.ownerBinding, moved: true, transfer: &store.FollowupTransfer{ID: f.ID, From: f.Status, Parent: parent, Reason: reason}}
+	if iso, e := h.store.GetSystemState(ctx, "isolation:"+string(f.ThreadID)); e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return SendResult{}, e
+	} else if iso == domain.IsolationL1 {
+		req.Isolation = iso
+	}
+	req.PermissionMode = least(f.Ceiling, tierOf(ctx, h, said), tierOf(ctx, h, req))
+	// A delegated desk request cannot inherit rights its desk does not have.
+	if said.picks != "" {
+		req.PermissionMode = least(req.PermissionMode, was.PermissionMode)
+	}
 	req.PermissionMode = turnTier(ctx, h, req, f.At)
-	next.Permission = req.PermissionMode
-	if err = inDefaultProject(ctx, h, &req); err != nil {
+	if parent != "" {
+		// A self-contained answer has neither project work nor a reason to write.
+		req.small, req.PermissionMode = true, domain.PermPlan
+	} else {
+		before, err := cameBefore(ctx, h, domain.Message{ThreadID: f.ThreadID})
+		if err != nil {
+			return SendResult{}, err
+		}
+		req.modelPrompt += before
+	}
+	_ = mentionedWith(ctx, h, req.ExternalMsgID, f.Key)
+	if err := mayBeginIn(ctx, h, &req); err != nil {
 		return SendResult{}, err
 	}
-	// First where it belongs. If that fails, it waits here as before.
-	res, err := h.Send(ctx, req)
-	if err != nil {
-		return res, err
+	if err := widens(ctx, h, req); err != nil {
+		return SendResult{}, err
 	}
-	err = dropHere(held, h, id, say.T("这句在网页上另开了一条对话，结果在那边。"), say.T("你把这句话放到了新对话里"))
-	next.ThreadID = res.ThreadID
-	err = errors.Join(err, h.store.SaveRoute(ctx, next))
-	if log, e := h.store.RouteFor(ctx, f.Key); e == nil && f.Key != "" {
-		log.MovedTo = res.ThreadID
-		err = errors.Join(err, h.store.SaveRoute(ctx, log))
+	res, err := start(ctx, h, req)
+	if err != nil {
+		// QueueDelivery may have committed before a device connection failed.
+		// Only the child owns recovery in that case.
+		moved, readErr := h.store.FollowupBy(ctx, f.ID, "")
+		if readErr != nil || moved.Status != store.FollowupApart {
+			return res, err
+		}
+		res.ThreadID = moved.MovedTo
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
+	if said.feishuRoute != nil {
+		told := say.T("这句在网页上另开了一条对话，结果在那边。")
+		endWait(ctx, h, said, told, FeishuTurnStateUnsent)
+		noLonger(ctx, h, f, told)
 	}
 	res.RouteAction = "moved"
-	return res, err
+	return res, nil
 }

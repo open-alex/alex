@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,7 +103,9 @@ func TestFeishuAnswersAnAddedWordOnce(t *testing.T) {
 				cmd := mac.dispatched(1)
 				mac.works(cmd, "cli-1")
 				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the first message to be taken up")
-				if b := tellFeishu(t, h, "om_b", "顺便把日期补全"); b.ThreadID != a.ThreadID || !b.Steered {
+				b := tellFeishu(t, h, "om_b", "顺便把日期补全")
+				mustSteer(t, h, b)
+				if b.ThreadID != a.ThreadID {
 					t.Fatalf("wrong fixture: %+v", b)
 				}
 				waitForCondition(t, 3*time.Second, func() bool { return mock.mark("om_a") == "" && mock.mark("om_b") == "OnIt" }, "the mark to move on")
@@ -142,9 +145,7 @@ func TestFeishuAddedWordThatFailsIsToldOnce(t *testing.T) {
 	r := started(t)
 	res := r.dm("om_a", "整理这周的账单")
 	r.device(res, protocol.EventSessionStarted, map[string]any{"cli_session_ref": "cli-1"})
-	if next := r.dm("om_b", "顺便核对发票"); !next.Steered {
-		t.Fatalf("wrong fixture: %+v", next)
-	}
+	mustSteer(t, r.h, r.dm("om_b", "顺便核对发票"))
 	r.fail(res, domain.ErrAPI5xx, "503")
 	waitForCondition(t, 3*time.Second, func() bool { return r.mock.mark("om_b") == "ERROR" && r.mock.mark("om_a") == "" }, "the failure under the later message")
 	r.settled("om_b", "") // the mark changes a moment before the row does
@@ -347,12 +348,18 @@ func TestFeishuCardOfAnAddedWordFindsWhoeverTookOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := h.startFromFeishu(ctx, cfg, ev, reply)
-	if err != nil || !res.Steered {
-		t.Fatalf("%+v %v", res, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
-	second := mac.dispatched(2)
+	// The owner taps "now" after seeing the waiting status. Delay opening
+	// the live card until the next executor has taken the turn over.
 	reply.answer(ctx, cfg, res)
+	h.SetFeishuClient(slowCards{h.getFeishuClient(ctx).(*OpenLarkFeishuClient), new(atomic.Bool), func() {
+		mac.event(first.SessionID, protocol.EventSessionError, ending(first, map[string]any{"error_class": domain.ErrRateLimit, "message": "429"}))
+		mac.dispatched(2)
+	}})
+	mustSteer(t, h, res)
+	second := mac.dispatched(2)
 	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(mock.under("om_a"), "结果回在后一句下面") }, "the first message to hand on")
 	mac.event(second.SessionID, protocol.EventAssistantMessage, ending(second, map[string]any{"text": "手册分三章"}))
 	mac.event(second.SessionID, protocol.EventSessionCompleted, ending(second, map[string]any{}))
