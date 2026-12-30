@@ -67,3 +67,25 @@ func (v connections) invoke(ctx context.Context, h *Hub, c connection, t *connec
 	}
 	return r
 }
+
+// Record only what was sent to the tool, never the pin, receipt or result.
+// Decode first so escaped strings get the same masking as plain ones. Refused
+// calls have untrusted names too, and have not necessarily passed validation.
+func externalAudit(raw json.RawMessage) (target, input string) {
+	var call struct {
+		Service, Tool string
+		Arguments     any
+	}
+	if json.Unmarshal(raw, &call) != nil {
+		return "", ""
+	}
+	target = protocol.MaskText(scrub(call.Service+"/"+call.Tool), 512)
+	if call.Arguments == nil {
+		return target, "{}"
+	}
+	args, err := json.Marshal(call.Arguments)
+	if err != nil {
+		return target, ""
+	}
+	return target, protocol.MaskText(scrub(string(args)), 4096)
+}

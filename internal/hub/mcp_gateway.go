@@ -141,23 +141,30 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	}
 
 	recordRun := func(status, outPreview string) {
-		if g.store == nil {
+		if g.store == nil || (req.ExtensionCatalog && req.ToolName == "alex_extension_list") {
 			return
 		}
 		done := time.Now().UTC()
-		target := ""
-		var argMap map[string]any
-		if json.Unmarshal(req.Arguments, &argMap) == nil {
-			for _, k := range []string{"path", "doc_id", "session_id", "name", "query", "chat_id"} {
-				if v, ok := argMap[k].(string); ok && v != "" {
-					target = v
-					break
+		var target, input string
+		switch {
+		case req.ToolName == "alex_extension_call":
+			target, input = externalAudit(req.Arguments)
+			outPreview = ""
+		case isProjectTool(req.ToolName), strings.HasPrefix(req.ToolName, "alex_extension_"),
+			req.ToolName == "alex_kb_search", req.ToolName == "alex_kb_read",
+			req.ToolName == "alex_im_history", req.ToolName == "alex_im_search", req.ToolName == protocol.MeetTool:
+			outPreview = ""
+		default:
+			input = string(req.Arguments)
+			var argMap map[string]any
+			if json.Unmarshal(req.Arguments, &argMap) == nil {
+				for _, k := range []string{"path", "doc_id", "session_id", "name", "query", "chat_id"} {
+					if v, ok := argMap[k].(string); ok && v != "" {
+						target = v
+						break
+					}
 				}
 			}
-		}
-		input := string(req.Arguments)
-		if isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_") || req.ToolName == "alex_kb_search" || req.ToolName == "alex_kb_read" || req.ToolName == "alex_im_history" || req.ToolName == "alex_im_search" || req.ToolName == protocol.MeetTool {
-			target, input, outPreview = "", "", ""
 		}
 		run := domain.ToolRun{
 			SessionID:     sess.ID,

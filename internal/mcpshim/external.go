@@ -17,7 +17,7 @@ import (
 // ServeExternal only translates names and arguments. The Hub supplies the
 // session's filtered catalog and checks the pin again for every invocation.
 func ServeExternal(ctx context.Context, r io.Reader, w io.Writer, sock string, sid domain.SessionID) error {
-	resp, err := callUDS(sock, protocol.MCPProxyRequest{SessionID: sid, ToolName: "alex_extension_list", Arguments: json.RawMessage("{}")})
+	resp, err := callUDS(sock, protocol.MCPProxyRequest{SessionID: sid, ExtensionCatalog: true, ToolName: "alex_extension_list", Arguments: json.RawMessage("{}")})
 	if err != nil {
 		return err
 	}

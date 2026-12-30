@@ -347,10 +347,11 @@ type NodeFSWriteResult struct {
 }
 
 type MCPProxyRequest struct {
-	SessionID domain.SessionID `json:"session_id"`
-	NodeID    domain.NodeID    `json:"node_id"`
-	ToolName  string           `json:"tool_name"`
-	Arguments json.RawMessage  `json:"arguments"`
+	ExtensionCatalog bool             `json:"extension_catalog,omitempty"` // alex_ext bootstrap only, outside model arguments
+	SessionID        domain.SessionID `json:"session_id"`
+	NodeID           domain.NodeID    `json:"node_id"`
+	ToolName         string           `json:"tool_name"`
+	Arguments        json.RawMessage  `json:"arguments"`
 }
 
 type MCPProxyResponse struct {

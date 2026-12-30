@@ -18,8 +18,8 @@ func TestHumanizeToolRegisteredInternalTools(t *testing.T) {
 		}
 		for _, variant := range []string{tool.Name, "mcp__alex__" + tool.Name, "alex/" + tool.Name, "alex:" + tool.Name} {
 			lbl := HumanizeTool(variant)
-			if !lbl.IsInternal {
-				t.Errorf("HumanizeTool(%q).IsInternal = false, want true", variant)
+			if internal := tool.Name != "alex_extension_call"; lbl.IsInternal != internal {
+				t.Errorf("HumanizeTool(%q).IsInternal = %v, want %v", variant, lbl.IsInternal, internal)
 			}
 			if lbl.DisplayName == "" {
 				t.Errorf("HumanizeTool(%q).DisplayName is empty", variant)

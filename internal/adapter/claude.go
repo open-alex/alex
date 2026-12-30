@@ -215,9 +215,6 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	if len(req.CleanEnv) > 0 {
 		cmd.Env = req.CleanEnv
 	}
-	if req.ExtRevision != 0 {
-		cmd.Env = append(cmd.Environ(), "ENABLE_TOOL_SEARCH=true")
-	}
 	// Crucial OD-1 fix: pass explicit /dev/null stdin so `-p` never hangs waiting for TTY EOF.
 	// Profile materials must never appear in process arguments.
 	if req.OneShot {

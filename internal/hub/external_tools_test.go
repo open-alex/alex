@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -135,6 +136,13 @@ func TestExternalToolsThroughGateway(t *testing.T) {
 			t.Fatal(info)
 		}
 	}
+	if n := rows(t, h, "SELECT count(*) FROM tool_runs WHERE tool='alex_extension_list'"); n != 0 {
+		t.Fatalf("startup wrote %d catalog steps", n)
+	}
+	explicit := h.gateway.Handle(ctx, protocol.MCPProxyRequest{SessionID: f.cmd.SessionID, NodeID: "nod_test", ToolName: "alex_extension_list", Arguments: json.RawMessage(`{"extension_catalog":true}`)})
+	if !explicit.Allowed {
+		t.Fatal(explicit.Reason)
+	}
 	use := func(name, number string) string {
 		return run(`{"id":3,"method":"tools/call","params":{"name":"express__` + name + `","arguments":{"number":"` + number + `"}}}`)
 	}
@@ -189,8 +197,40 @@ func TestExternalToolsThroughGateway(t *testing.T) {
 	if err != nil || current.Items["express"].tool("track_parcel").Description != nil {
 		t.Fatal("stale definition can be granted again", err)
 	}
-	if rows(t, h, "SELECT count(*) FROM tool_runs WHERE tool='alex_extension_call' AND status='ok' AND input_preview='' AND output_preview=''") < 3 {
-		t.Fatal("missing redacted audit")
+	runs, err := h.store.ListToolRunsBySession(ctx, f.cmd.SessionID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lists int
+	counts := map[string]int{}
+	for _, r := range toolRunsShown(runs) {
+		switch r.Tool {
+		case "alex_extension_list":
+			lists++
+			if !r.IsInternal || r.OutputPreview != "" || r.InputPreview != "" {
+				t.Fatal("unexpected list preview", r)
+			}
+		case "alex_extension_call":
+			if r.IsInternal || r.OutputPreview != "" || r.Output != "" || r.DisplayName == "" {
+				t.Fatal("unexpected call step", r)
+			}
+			counts[r.Target+" "+r.Status+" "+r.InputPreview]++
+		}
+	}
+	if lists != 1 {
+		t.Fatalf("got %d list steps, want only the explicit list call", lists)
+	}
+	want := map[string]int{
+		`express/track_parcel ok {"number":"ABC"}`:             2,
+		`express/track_parcel refused {"number":"[REDACTED]"}`: 1,
+		`express/track_parcel refused {"number":"ABC"}`:        1,
+		`express/track_parcel error {"number":"ABC"}`:          1,
+		`express/redirect_parcel pending {"number":"ABC"}`:     3,
+		`express/redirect_parcel pending {"number":"XYZ"}`:     1,
+		`express/redirect_parcel ok {"number":"ABC"}`:          1,
+	}
+	if !maps.Equal(counts, want) {
+		t.Fatalf("wrong external audit: %v", counts)
 	}
 }
 
@@ -206,5 +246,33 @@ func TestOldConnectionNeedsReview(t *testing.T) {
 	}
 	if _, err := h.changeConnection(ctx, connectionAction{Action: "grant", Name: "docs", Tool: "read", Digest: "old", Revision: 2}); err == nil {
 		t.Fatal("granted without inspection")
+	}
+}
+
+func TestExternalAuditOnRefusal(t *testing.T) {
+	f := parcels(t)
+	events, stop := f.h.bus.Subscribe()
+	defer stop()
+	args, _ := json.Marshal(connectorArgs{Service: "express", Tool: "track_parcel", Digest: "stale", Direct: true,
+		Arguments: map[string]any{"nested": map[string]string{"password": "not-for-the-log"}, "query": strings.Repeat("字", 2200) + "unseen"}})
+	res := f.h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: f.cmd.SessionID, NodeID: "nod_test", ToolName: "alex_extension_call", Arguments: args, ExtensionCatalog: true})
+	if res.Allowed || res.NeedsAsk {
+		t.Fatal("ran refused tool")
+	}
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type != protocol.EventToolCompleted {
+				continue
+			}
+			p := ev.Payload.(map[string]any)
+			r := p["tool_run"].(domain.ToolRun)
+			if p["is_internal"] != false || r.Status != "refused" || r.Target != "express/track_parcel" || r.OutputPreview != "" || len(r.InputPreview) > 4120 || !strings.Contains(r.InputPreview, "[REDACTED]") || !strings.HasSuffix(r.InputPreview, "...[clipped]") || strings.Contains(r.InputPreview, "not-for-the-log") || strings.Contains(r.InputPreview, "unseen") {
+				t.Fatal("unsafe or hidden audit step")
+			}
+			return
+		default:
+			t.Fatal("missing external call event")
+		}
 	}
 }

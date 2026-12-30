@@ -84,5 +84,22 @@ for (const width of [390, 1440]) {
     await click("移除连接");
     await expect(row).toHaveCount(0);
     await checkReview(page, hubHome, click);
+
+    // A refused call is a normal step too. Its argument preview survives a reload.
+    await page.goto("/c");
+    const call = { Service: "express", Tool: "track", Digest: "stale", RequestID: "once", Arguments: { number: "AX2207" } };
+    await page.locator("main textarea:visible").fill(`查快递 [FAKE:TOOL:alex_extension_call:${JSON.stringify(call)}]`);
+    await click("发送消息");
+    const process = page.locator("[data-trace-disclosure]");
+    await expect(process).toContainText("不允许");
+    await page.reload();
+    const head = process.locator("[data-f=proc]");
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await head.click();
+    const step = process.locator("[data-trace-tool]").filter({ hasText: "express/track" });
+    await expect(step).toContainText("不允许");
+    await step.click();
+    await expect(process.locator("pre.tool-in")).toHaveText(JSON.stringify(call.Arguments));
+    await capture(page, "external-call");
   });
 }

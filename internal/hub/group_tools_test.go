@@ -147,17 +147,41 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 	if err := json.Unmarshal([]byte(list), &offered); err != nil || len(offered["board"]) != 1 || offered["board"][0].Name != "status" {
 		t.Fatalf("it sees %s", list)
 	}
-	call := func(name, digest string) string {
-		raw, _ := json.Marshal(connectorArgs{RequestID: "r-" + name, Service: "board", Tool: name, Digest: digest})
-		return use("alex_extension_call", string(raw))
-	}
-	if got := call("status", offered["board"][0].Digest); !strings.Contains(got, "第二批 40%") || ran.Load() != 1 {
-		t.Errorf("the one he picked says %s", got)
-	}
 	c := v.Items["board"]
-	for _, name := range []string{"salaries", "restart", "restricted"} {
-		if got := call(name, v.pin(c, c.tool(name))); !strings.HasPrefix(got, "refused: ") || ran.Load() != 1 {
-			t.Errorf("%s says %s", name, got)
+	for i, direct := range []bool{false, true} {
+		call := func(name, digest string) string {
+			a := connectorArgs{Direct: direct, Service: "board", Tool: name, Digest: digest, Arguments: map[string]any{"batch": 2}}
+			if !direct {
+				a.RequestID = "r-" + name
+			}
+			raw, _ := json.Marshal(a)
+			return use("alex_extension_call", string(raw))
+		}
+		if got := call("status", offered["board"][0].Digest); !strings.Contains(got, "第二批 40%") || ran.Load() != int32(i+1) {
+			t.Errorf("the one he picked says %s", got)
+		}
+		for _, name := range []string{"salaries", "restart", "restricted"} {
+			if got := call(name, v.pin(c, c.tool(name))); !strings.HasPrefix(got, "refused: ") || ran.Load() != int32(i+1) {
+				t.Errorf("%s says %s", name, got)
+			}
+		}
+	}
+	runs, err := h.store.ListToolRunsBySession(ctx, q.Turn.SessionID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, r := range toolRunsShown(runs) {
+		if r.Tool == "alex_extension_call" {
+			if r.IsInternal || r.InputPreview != `{"batch":2}` || r.OutputPreview != "" {
+				t.Errorf("group audit: %+v", r)
+			}
+			counts[r.Target+" "+r.Status]++
+		}
+	}
+	for _, what := range []string{"board/status ok", "board/salaries refused", "board/restart refused", "board/restricted refused"} {
+		if counts[what] != 2 {
+			t.Errorf("group audit for %s: %v", what, counts)
 		}
 	}
 	for tool, args := range map[string]string{

@@ -18,6 +18,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -146,13 +147,16 @@ func Run(parent context.Context, dir string, q Request) Result {
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
 	secrets := []string{}
-	safe := func(s string) bool {
+	containsSecret := func(s string) bool {
 		for _, v := range secrets {
 			if strings.Contains(s, v) {
-				return false
+				return true
 			}
 		}
-		return store.RedactAndBoundPreview(s, len(s)) == s
+		return false
+	}
+	safe := func(s string) bool {
+		return !containsSecret(s) && store.RedactAndBoundPreview(s, len(s)) == s
 	}
 	var tr mcp.Transport
 	if ref.Kind == "http" {
@@ -204,10 +208,12 @@ func Run(parent context.Context, dir string, q Request) Result {
 		seen[t.Name] = true
 		schema, _ := json.Marshal(t.InputSchema)
 		// Pin the entire definition, including the suffix beyond the review preview.
-		desc := []rune(t.Description)
+		// Mask patterns before clipping so a credential straddling the limit
+		// cannot leak a prefix. Actual device secrets always fail inspection.
+		desc := []rune(protocol.Scrub(t.Description))
 		preview := string(desc[:min(1000, len(desc))])
 		total += len(schema) + len(preview)
-		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) || !safe(t.Description) || !safe(preview) {
+		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) || containsSecret(t.Description) {
 			return fail(say.T("工具描述超限或包含敏感信息"))
 		}
 		tool := Tool{Name: t.Name, Digest: hash(t), Description: &preview, Schema: schema, ReadOnly: t.Annotations != nil && t.Annotations.ReadOnlyHint}

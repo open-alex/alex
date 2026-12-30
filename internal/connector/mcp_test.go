@@ -105,6 +105,8 @@ func TestPasteKeepsOnlyNamedCredentialReferences(t *testing.T) {
 
 func TestPinnedDescriptionAndParameters(t *testing.T) {
 	dir := t.TempDir()
+	const configured = "fixture-value-only"
+	t.Setenv("FIXTURE_ACCESS", configured)
 	var variant atomic.Int32
 	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		s := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
@@ -116,13 +118,19 @@ func TestPinnedDescriptionAndParameters(t *testing.T) {
 		case 2:
 			typ = "integer"
 		case 3:
-			description = "ghp_" + strings.Repeat("a", 32)
+			description = "Uses Bearer authentication"
+		case 4:
+			description = "Uses Bearer authorization"
+		case 5:
+			description = strings.Repeat("查", 1001) + configured
+		case 6:
+			description = strings.Repeat("查", 990) + "ghp_" + strings.Repeat("a", 32)
 		}
 		s.AddTool(&mcp.Tool{Name: "read", Description: description, InputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": typ}}}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return nil, nil })
 		return s
 	}, nil))
 	defer srv.Close()
-	config := `{"fixture":{"url":"` + srv.URL + `"}}`
+	config := `{"fixture":{"url":"` + srv.URL + `","bearer_token_env_var":"FIXTURE_ACCESS"}}`
 	if err := os.WriteFile(filepath.Join(dir, "connectors.json"), []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +149,24 @@ func TestPinnedDescriptionAndParameters(t *testing.T) {
 			t.Fatal("change did not affect pin", v, next.Error)
 		}
 	}
-	variant.Store(3)
-	if result := list(); result.Error == "" || len(result.Tools) != 0 {
-		t.Fatal("sensitive description disclosed")
+	var pin string
+	for _, v := range []int32{3, 4, 6} {
+		variant.Store(v)
+		result := list()
+		if result.Error != "" || len(result.Tools) != 1 || result.Tools[0].Description == nil {
+			t.Fatalf("generic pattern blocked inspection: %v", result.Error)
+		}
+		desc := *result.Tools[0].Description
+		if !strings.Contains(desc, "[REDACTED]") || strings.Contains(desc, "ghp_") || strings.Contains(desc, "Bearer") {
+			t.Fatal("unmasked description")
+		}
+		if result.Tools[0].Digest == pin {
+			t.Fatal("masked text used for pinning")
+		}
+		pin = result.Tools[0].Digest
+	}
+	variant.Store(5)
+	if result := list(); result.Error == "" || len(result.Tools) != 0 || strings.Contains(result.Error, configured) {
+		t.Fatal("configured secret in description did not fail closed")
 	}
 }
