@@ -87,7 +87,10 @@ export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote
             {failed && <Failure row={row} onGoOn={onGoOn} />}
             {row.choice && <Ways of={row.choice} />}
             {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
-            <div className="hm-foot">
+          </>
+        }
+        foot={
+          <>
               {more && (
                 <button type="button" className="companion-msg-foot-btn is-trace" data-f="full" aria-expanded={open} onClick={toggle}>
                   {open && whole.isLoading ? <Spin /> : <Icon name="down" className="xs" />}<span>{open ? t`收起` : failed ? t`看断之前写的` : t`看全文`}</span>
@@ -100,7 +103,6 @@ export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote
                   <Icon name="reply" className="xs" /><span className="ell">{t`你说的：${asked.text}`}</span>
                 </button>
               )}
-            </div>
           </>
         }
       >

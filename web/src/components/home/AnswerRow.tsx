@@ -91,8 +91,12 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
           {row.topic_advice && <TopicAdvice thread={thread.id} advice={row.topic_advice} />}
           {failed && <Failure row={row} onGoOn={onGoOn} />}
           {row.choice && <Ways of={row.choice} />}
-          {(more || hasTrace || row.half || !!row.files?.length) && (
-            <div className="hm-foot">
+          {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
+        </>
+      }
+      foot={
+        (more || hasTrace || row.half || !!row.files?.length) ? (
+            <>
               {more && (
                 <button type="button" className="companion-msg-foot-btn is-trace" data-f="full" aria-expanded={open} onClick={toggle}>
                   {open && reading ? <Spin /> : <Icon name="down" className="xs" />}<span>{open ? t`收起` : failed ? t`看断之前写的` : t`看全文`}</span>
@@ -105,10 +109,8 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
               )}
               {row.files && <Changed files={row.files} onOpen={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)} />}
               {row.half && <span data-unfinished className="hm-sub">{t`停在半截`}</span>}
-            </div>
-          )}
-          {whole.isError && !whole.data && open && <p role="alert" className="hm-note">{t`没读到`} <button type="button" className="btn xs" onClick={() => void whole.refetch()}>{t`重试`}</button></p>}
-        </>
+            </>
+        ) : null
       }
     >
       <WrittenAt value={row.at}>
