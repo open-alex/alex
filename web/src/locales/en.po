@@ -15982,3 +15982,47 @@ msgstr "Default monospace"
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "Default device"
+
+#. placeholder {0}: saved.name
+#. placeholder {1}: saved.home
+#: src/pages/ProjectSpares.tsx
+msgid "「{0}」在 {1} 上。选中的设备会留一份代码。"
+msgstr "“{0}” is on {1}. The selected devices keep a copy of the code."
+
+#: src/pages/ProjectSpares.tsx
+msgid "不在线"
+msgstr "Offline"
+
+#: src/pages/ProjectSpares.tsx
+msgid "从哪个分支开始"
+msgstr "Branch to start from"
+
+#: src/pages/ProjectSpares.tsx
+msgid "仓库的默认分支"
+msgstr "The repository's default branch"
+
+#: src/pages/ProjectSpares.tsx
+msgid "代码备好了"
+msgstr "Code is ready"
+
+#: src/pages/ProjectSpares.tsx
+msgid "代码所在的设备忙时，对话分到选中的设备上做。每条对话有自己的目录，提交会送回来。"
+msgstr "When the device with the code is busy, conversations go to the selected devices. Each has a directory of its own, and its commits are brought back."
+
+#: src/pages/ProjectSpares.tsx
+msgid "哪些设备能接"
+msgstr "Devices that can take work"
+
+#: src/pages/ProjectSpares.tsx
+msgid "正在准备代码…"
+msgstr "Getting the code ready…"
+
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "能接活，但代码没更新成：{0}"
+msgstr "Can take work, but the code was not updated: {0}"
+
+#. placeholder {0}: d.problem
+#: src/pages/ProjectSpares.tsx
+msgid "还不能接：{0}"
+msgstr "Cannot take work yet: {0}"

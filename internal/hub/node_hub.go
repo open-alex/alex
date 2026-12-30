@@ -30,6 +30,7 @@ type nodeConn struct {
 	outdated        bool // reportedActive is from before the trouble; the next report brings a new one
 	reportedActive  []domain.SessionID
 	registered      bool
+	load            float64 // of its processors, see protocol.NodeHeartbeatParams
 	managedVersion  int
 	managedCodex    bool
 	fullAccess      map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
@@ -541,7 +542,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 			return
 		}
 		nh.mu.Lock()
-		nc.reportedActive = hp.ActiveSessionIDs
+		nc.reportedActive, nc.load = hp.ActiveSessionIDs, hp.Load
 		nh.mu.Unlock()
 		_ = nh.store.SetNodeStatus(ctx, nodeID, domain.NodeOnline)
 		if nc.replayThrough == 0 {
@@ -587,6 +588,13 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 // byLoad lists the devices with what each has running or waiting to run.
 func (nh *NodeHub) byLoad(ctx context.Context) ([]domain.Node, error) {
 	nodes, err := nh.store.ListNodes(ctx)
+	nh.mu.RLock()
+	for i := range nodes {
+		if c := nh.conns[nodes[i].ID]; c != nil {
+			nodes[i].Load = c.load
+		}
+	}
+	nh.mu.RUnlock()
 	for i := range nodes {
 		s := nh.slots.Status(nodes[i].ID)
 		nodes[i].ActiveSlots, nodes[i].SlotCap = s.Active+s.Queued, s.SlotCap

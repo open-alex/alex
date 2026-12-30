@@ -174,6 +174,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = h.store.AttachLaterToolRuns(ctx, commandID(meta.ID, meta.Command))
 	}
 	h.releaseWorkdir(sess.ID)
+	if list := spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == sess.ThreadID && w.Node == sess.NodeID }); len(list) > 0 {
+		go commitsHome(context.WithoutCancel(ctx), h, sess.ID, list) // its device answers only once this event is dealt with
+	}
 	h.mu.Lock()
 	savedPrompt := h.turnPrompt[sess.ID]
 	delete(h.turnPrompt, sess.ID)

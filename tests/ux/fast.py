@@ -49,6 +49,7 @@ FEATURE_FLOWS = {
     r"/meet(?:[_./-]|portrait)": {"meet", "work-flow"},
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
+    r"/(?:spare_repo(?:_test)?[.]go|projectspares[.]tsx)": {"project-spares"},
     r"/(?:hub/(?:reconcile|delivery|kept_answer|chat_progress)|store/(?:store_tool_runs|store_chat))(?:_test)?[.]go": {"away"},
     r"/approvals?-?(?:card|content|request|answer)[.]tsx?$": {"approval-card", "claude-approval"},
     r"/terminal/|/terminal[.]go|/node_terminal[.]go|/hub/detach[.]go|/chat/(?:webterminal|takeover|talktop)[.]tsx": {"web-terminal", "takeover"},

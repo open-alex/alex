@@ -6,6 +6,7 @@ import { FilingDot, ProjectFiling } from "./ProjectFiling";
 import { ProjectReleases } from "./ProjectReleases";
 import { ProjectSessions } from "./ProjectSessions";
 import { ProjectForm } from "./ProjectForm";
+import { ProjectSpares } from "./ProjectSpares";
 import { ProjectWhere } from "./ProjectWhere";
 import { clockTime, missionDisplay, useWorkStatus, waitTime } from "@/lib/workStatus";
 import { useProjectTalk } from "@/components/shell/useProjectTalk";
@@ -275,6 +276,7 @@ export function ProjectsPage() {
                 <ProjectReleases key={"releases " + p.id} project={p.id} />
                 <ProjectSessions key={"sessions " + p.id} project={p.id} />
                 <ProjectWhere project={p} edit={() => setDialog("edit")} make={() => setDialog("directory")} />
+                <ProjectSpares project={p} />
                 <ProjectCheck project={p} />
               </div>
             ) : (

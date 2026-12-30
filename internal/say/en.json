@@ -2684,5 +2684,16 @@
   "记下做出了什么": "Record what was made",
   "请在本人网页查看事项": "Look at this on your own page",
   "没有这一件事项：%s": "There is no such item: %s",
-  "这件没有可以看的代码改动": "There are no code changes to look at here"
+  "这件没有可以看的代码改动": "There are no code changes to look at here",
+  "%s 上没能准备好「%s」的代码，改在别的设备上做": "On %s, the code of “%s” could not be made ready, so this runs on another device",
+  "提交还没送回 %s：%s。Alex 会接着试": "The commits are not back on %s yet: %s. Alex keeps trying",
+  "%d 个提交送回了 %s，在分支 %s 上": "%d commits are back on %s, on branch %s",
+  "还有 %d 个文件没有提交，只在 %s 上": "%d files are not committed and are only on %s",
+  "「%s」的提交没能送回 %s，先不换设备：%s": "The commits of “%s” could not be brought back to %s, so the device stays the same for now: %s",
+  "%s 里还有 %d 个文件没有提交，换设备带不过去。先提交，或者丢掉不要的，再换": "%s still has %d files that are not committed, and they cannot move to another device. Commit them, or discard what is not needed, then switch",
+  "这个项目还没有能用的 Git 仓库": "This project has no Git repository to use yet",
+  "没有这台设备，请刷新页面": "There is no such device. Refresh the page",
+  "这个仓库没有远端": "This repository has no remote",
+  "远端没有默认分支，请写明从哪个分支开始": "The remote has no default branch. Say which branch to start from",
+  "请写明从哪个分支开始": "Say which branch to start from"
 }

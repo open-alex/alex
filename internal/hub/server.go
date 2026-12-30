@@ -377,6 +377,7 @@ type SendRequest struct {
 	AgentName            string                `json:"agent,omitempty"`
 	PersonaName          string                `json:"persona,omitempty"`
 	WriteIntent          bool                  `json:"write_intent,omitempty"`
+	spareFailed          string                // why it is not done on the device that was chosen first
 	copyInfo             *protocol.WorkdirInfo // same-device handoff after a work_in_copy call
 	AutoRoute            bool                  `json:"auto_route,omitempty"`
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
@@ -700,6 +701,18 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	if err := cmp.Or(notThere(node, harness, req.PermissionMode), runsFor(ctx, h, req, th.MissionID)); err != nil {
 		return SendResult{}, err
+	}
+	var spare *spareWork
+	if s := among[node.ID].spare; s != nil {
+		if spare, err = s.open(ctx, h, node.ID, req.ThreadID); err != nil {
+			// It is not ready any more, so the next choice is made without it.
+			req.spareFailed = say.T("%s 上没能准备好「%s」的代码，改在别的设备上做", node.Name, s.Name)
+			if e := s.failed(ctx, h, node.ID, err); e != nil {
+				return SendResult{}, e
+			}
+			return h.startTurn(ctx, req)
+		}
+		among[node.ID] = spot{dir: spare.Dir}
 	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)
 	if cwd == "" && priorSess != nil {
@@ -1040,6 +1053,16 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err = cmp.Or(err, e); err != nil {
 		h.releaseWorkdir(sess.ID)
 		return SendResult{}, err
+	}
+	if spare != nil {
+		spare.Thread = th.ID
+		if err := spare.save(ctx, h); err != nil {
+			h.releaseWorkdir(sess.ID)
+			return SendResult{}, err
+		}
+	}
+	if req.spareFailed != "" {
+		saySpare(ctx, h, th.ID, sess.ID, req.spareFailed)
 	}
 	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript, but for what it was saying when it
@@ -1799,6 +1822,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/projects/draft", h.projectDraftHandler)
 	mux.HandleFunc("/api/v1/projects/filing", filingHandler(h))
 	mux.HandleFunc("/api/v1/projects/merge", mergeProjects(h))
+	mux.HandleFunc("/api/v1/projects/spares", projectSpares(h))
 	mux.HandleFunc("/api/v1/projects/map", h.repositoryMapHandler)
 	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)
