@@ -817,6 +817,8 @@ export interface PageLayout {
   tree?: { by: "project" | "device" | "state" | "time" | "folder"; shut: Record<string, boolean> };
   /** 项目的颜色，按项目的编号记 */
   colors?: Record<string, DotColor>;
+  /** 项目照他排的先后，写的是编号。不在里面的是新的 */
+  projects?: string[];
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */
@@ -1871,6 +1873,8 @@ export const api = {
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
   deleteProject: (id: string) => reqJSON<{ id: string }>("/api/v1/projects?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
   filing: () => reqJSON<Filing>("/api/v1/projects/filing", { headers: webHeaders, cache: "no-store" }),
+  /** 把 from 整个并进 into，from 就没有了。 */
+  mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>

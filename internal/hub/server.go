@@ -1718,6 +1718,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/projects", h.projectsHandler)
 	mux.HandleFunc("/api/v1/projects/draft", h.projectDraftHandler)
 	mux.HandleFunc("/api/v1/projects/filing", filingHandler(h))
+	mux.HandleFunc("/api/v1/projects/merge", mergeProjects(h))
 	mux.HandleFunc("/api/v1/projects/map", h.repositoryMapHandler)
 	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)

@@ -13,6 +13,7 @@ import { useOnly } from "@/components/topics/only";
 import { TopicMenu } from "@/components/topics/TopicMenu";
 import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
+import { MergeProject } from "@/components/MergeProject";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
 import { keep } from "./tabs";
@@ -21,6 +22,7 @@ import { useArrivals, useFilingNow } from "./filed";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
+import { inHisOrder, useProjectOrder } from "./useProjectOrder";
 import { usePin } from "./usePin";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
 
@@ -99,12 +101,14 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const box = useRef<HTMLDivElement>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data ?? [];
   const { drag, onPointerDown } = useFiling(box, projects, by === "project" && canPin);
-  const listed = groups.map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
+  const canOrder = by === "project" && canPin;
+  const listed = (canOrder ? inHisOrder(groups, layout.projects) : groups).map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
   // 平时不列空的项目；拖着的时候都要放得进去，排在没归项目的上面。
   const empty = drag ? [...projects, { id: "", name: t`没归项目` }].filter((p) => !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
   const awaited = filing && !drag ? projects.filter((p) => filing.for.includes(p.id) && !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
   const shown = [...awaited, ...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
   const pins = pinned.filter(fits);
+  const place = useProjectOrder(box, canOrder ? shown.flatMap(({ g }) => g.id || []) : []);
   useArrivals(box, by === "project" && canPin && !spread && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
   const count = (f: Filter) => (f === "wait" ? (narrowed ? waiting(talks) : owner) : talks.filter((x) => passes(x, f)).length);
   const elsewhere = filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
@@ -113,6 +117,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const [roving, setRoving] = useState("");
   const [hue, setHue] = useState({ open: false, id: "", name: "" });
   const dot = useRef<HTMLElement>(null);
+  const [merging, setMerging] = useState({ open: false, id: "", name: "" });
   const recolor = (id: string, name: string, from: HTMLElement) => {
     dot.current = from;
     setHue({ open: true, id, name });
@@ -225,7 +230,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
         {words && failed && <p role="alert" className="companion-host-empty">{t`说过的话现在搜不了，只按标题找了`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`重试`}</button></p>}
         <div className="hm-tree-list">
           <Slides of={order} ms={320} fresh find={() => rows().map((el) => [el.dataset.node!, el] as const)}>
-            <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onFocus={(e) => {
+            <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} data-reordering={!!place.drag || undefined} onPointerDown={(e) => { onPointerDown(e); place.onPointerDown(e); }} onKeyDown={onKeyDown} onFocus={(e) => {
               const { node } = (e.target as HTMLElement).dataset;
               if (node) setRoving(node);
             }}>
@@ -235,8 +240,8 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
                   {pins.map((talk) => <Leaf key={talk.id} depth={1} {...rowOf(talk, { current, colorOf, onAsk, onPin, asking: asked.open ? asked.node : undefined })} />)}
                 </div>
               )}
-              {shown.map(({ g, talks: list }) => (
-                <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
+              {shown.map(({ g, talks: list }, i) => (
+                <Bunch key={g.key} g={g} place={canOrder && g.id ? { id: g.id, held: place.drag?.id === g.id, line: place.drag?.to === i ? "before" : place.drag?.to === i + 1 && !shown[i + 1]?.g.id ? "after" : undefined } : undefined} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
                   <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
@@ -272,14 +277,25 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
         // 那个按钮跟着就收走了，停不住焦点。
         dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
       }} />
-      <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」的颜色`}>
+      <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」`}>
+        {canOrder && ([[t`上移`, "up", place.nudge(hue.id, -1)], [t`下移`, "down", place.nudge(hue.id, 1)]] as const).map(([name, icon, go]) => <Item key={icon} icon={icon} name={name} disabled={!go} onPick={() => {
+          setHue({ ...hue, open: false });
+          go?.();
+        }} />)}
+        {projects.length > 1 && <Item icon="branch" name={t`合并到别的项目…`} onPick={() => {
+          setHue({ ...hue, open: false });
+          setMerging({ open: true, id: hue.id, name: hue.name });
+        }} />}
+        <Line />
+        <Head>{t`颜色`}</Head>
         {COLORS.map(([color, name]) => <Item key={color} icon={<span className="hm-pd" data-c={color} aria-hidden="true" />} name={name} on={colorOf(hue.id) === color} onPick={() => {
           setHue({ ...hue, open: false });
           paint(hue.id, color);
-          const drop = dot.current?.querySelector(".hm-pd");
+          const drop = dot.current?.closest("[data-node]")?.querySelector(".hm-pd");
           if (drop) play(drop, [{ transform: "scale(1)" }, { transform: "scale(1.4)" }, { transform: "scale(1)" }], { duration: 280 });
         }} />)}
       </Menu>
+      <MergeProject project={merging} open={merging.open} onOpenChange={(open) => setMerging({ ...merging, open })} />
     </>
   );
 }
@@ -357,18 +373,19 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 const Chevron = ({ open, name }: { open: boolean; name: string }) => <button type="button" className="row-chev" data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
-function Bunch({ g, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
+function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; /** 能拖着排的：正拖着的是不是它，要落在它的哪一边 */ place?: { id: string; held: boolean; line?: "before" | "after" }; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
   const waits = waiting(g.talks);
   const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
   const hue = (e: MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    onRecolor(g.id, g.name, row.current!.querySelector(".hm-pd-b")!);
+    const from = e.currentTarget as HTMLElement;
+    onRecolor(g.id, g.name, from.matches("button") ? from : row.current!.querySelector(".hm-pd-b")!);
   };
   const colorName = COLORS.find(([c]) => c === color)?.[1] ?? "";
   return (
-    <div className="sb-ws-group" data-drop={drop && g.id} data-over={drop === "over" || undefined}>
-      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={filing ? t`${g.name}，${talks.length} 条对话，正在归最近的对话` : waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
+    <div className="sb-ws-group" data-drop={drop && g.id} data-over={drop === "over" || undefined} data-place={place?.id} data-dragging={place?.held || undefined} data-line-at={place?.line}>
+      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={filing ? t`${g.name}，${talks.length} 条对话，正在归最近的对话` : waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin], [data-more]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
         {open && guide("stem", 2, holds)}
         <span className="row-pill">
           <span className="ws-two"><span className="l1">
@@ -379,7 +396,7 @@ function Bunch({ g, talks, by, open, holds, drop, filing, color, onTurn, onRecol
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
           {filing && <span className="hm-filing num" title={t`正在看最近的对话，看过 ${filing.seen}/${filing.of} 条`}><Spin />{filing.seen}/{filing.of}</span>}
           {!(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
-          {onBegin && <span className="hov"><span className="hov-in"><button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button></span></span>}
+          {(dotted || onBegin) && <span className="hov"><span className="hov-in">{dotted && <button type="button" className="ibtn" data-more aria-haspopup="menu" aria-label={t`「${g.name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={hue}><Icon name="more" /></button>}{onBegin && <button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button>}</span></span>}
           <Chevron open={open} name={g.name} />
         </span>
       </div>
