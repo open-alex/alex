@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -299,6 +300,10 @@ func TestDeletingAProjectKeepsWhatIsInIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	setUp, _, err := h.store.CreateLinkedMission(t.Context(), domain.Mission{Title: "Kite · 启动", AgentID: th.AgentID}, say.T(projectSetupGoal), nil, nil, "owner", kite, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: th.AgentID, Name: "每日巡检", Kind: "cron", ScheduleExpr: "0 9 * * *", ProjectID: kite, Enabled: true})
 	if err != nil {
 		t.Fatal(err)
@@ -332,6 +337,12 @@ func TestDeletingAProjectKeepsWhatIsInIt(t *testing.T) {
 	}
 	if at, err := h.store.MissionWorkspace(t.Context(), goal.ID, 1); err != nil || at.ProjectID != "" || at.Node != mac.id || at.CWD != hostedRepo {
 		t.Errorf("the goal is done at %+v, %v", at, err)
+	}
+	if got := missionStatus(t, h, setUp.ID); got != domain.MissionArchived {
+		t.Errorf("what came with the project is left behind, %s", got)
+	}
+	if got := missionStatus(t, h, goal.ID); got != domain.MissionActive {
+		t.Errorf("the goal went with the project, %s", got)
 	}
 	mac.answers(turn, "改短了。")
 	if sess, err := h.store.GetLatestSessionByThread(t.Context(), id); err != nil || sess.ID != turn.SessionID {

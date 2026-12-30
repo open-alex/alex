@@ -1899,8 +1899,8 @@ msgid "事项详情"
 msgstr "事项详情"
 
 #: src/pages/DeleteProject.tsx
-msgid "事项都留着，不再属于哪个项目。"
-msgstr "事项都留着，不再属于哪个项目。"
+msgid "事项都留着，不再属于哪个项目。建项目时自动带的「启动」事项没用过的话，一起删掉。"
+msgstr "事项都留着，不再属于哪个项目。建项目时自动带的「启动」事项没用过的话，一起删掉。"
 
 #: src/lib/schedule.ts
 msgid "二"
@@ -3751,6 +3751,14 @@ msgstr "删除 {0}"
 #: src/pages/ProfileEditor.tsx
 msgid "删除「{0}」？"
 msgstr "删除「{0}」？"
+
+#: src/components/DeleteMission.tsx
+msgid "删除事项"
+msgstr "删除事项"
+
+#: src/components/DeleteMission.tsx
+msgid "删除事项：{title}"
+msgstr "删除事项：{title}"
 
 #: src/components/models/TierSheet.tsx
 msgid "删除候选"
@@ -6084,6 +6092,10 @@ msgstr "已创建定时任务"
 msgid "已删掉「{0}」"
 msgstr "已删掉「{0}」"
 
+#: src/components/DeleteMission.tsx
+msgid "已删除「{title}」"
+msgstr "已删除「{title}」"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "已到复核日期，请核对当前偏好"
 msgstr "已到复核日期，请核对当前偏好"
@@ -7234,6 +7246,10 @@ msgid "恢复 {name}"
 msgstr "恢复 {name}"
 
 #: src/pages/MissionsPage.tsx
+msgid "恢复事项"
+msgstr "恢复事项"
+
+#: src/pages/MissionsPage.tsx
 msgid "恢复并执行"
 msgstr "恢复并执行"
 
@@ -8326,6 +8342,7 @@ msgstr "撤回自动归类"
 msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
+#: src/components/DeleteMission.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"

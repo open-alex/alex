@@ -30,12 +30,13 @@ import {
   FolderKanban,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearch } from "wouter";
+import { Link, useLocation, useParams, useSearch } from "wouter";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { latestFirst, useMissionPages } from "@/lib/useMissionPages";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { Continuation } from "@/components/Continuation";
 import { api, type MissionDetail } from "@/api/client";
+import { DeleteMission } from "@/components/DeleteMission";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useDraftById } from "@/lib/useDraftById";
 import { Badge } from "@/components/affect/badge-clean";
@@ -65,6 +66,7 @@ const line = "flex flex-wrap items-center justify-between gap-2";
 const DRY = 3;
 
 export function MissionsPage() {
+  const [, navigate] = useLocation();
   const { missionId } = useParams<{ missionId?: string }>();
   const params = new URLSearchParams(useSearch());
   const [search, setSearch] = useState(params.get("q") ?? "");
@@ -105,6 +107,8 @@ export function MissionsPage() {
   });
   const visible = entries.filter(
     ({ m, title, label, summary }) =>
+      // 删掉的不在清单里，要找回时筛「已归档」。
+      (filter ? true : m.Status !== "archived") &&
       (!filter ||
         label === filter ||
         (filter === "active" && [t`正在做`, t`等条件`].includes(label))) &&
@@ -160,6 +164,7 @@ export function MissionsPage() {
           {[
             ...new Set([
               ...entries.map((r) => r.label),
+              stateName("archived"),
               ...(filter && filter !== "active" ? [filter] : []),
             ]),
           ].map((x) => (
@@ -350,6 +355,7 @@ export function MissionsPage() {
                   draft={draft}
                   setDraft={setDraft}
                   edit={() => setEditing(!editing)}
+                  left={() => navigate(listUrl)}
                 />
                 <Card>
                   <CardHeader
@@ -471,11 +477,14 @@ function Work({
   draft,
   setDraft,
   edit,
+  left,
 }: {
   data: MissionDetail;
   draft: string;
   setDraft: (s: string) => void;
   edit: () => void;
+  /** 删掉以后回到清单。 */
+  left: () => void;
 }) {
   const { mission: m, workspace: w, threads } = data;
   const refresh = useRefreshWork();
@@ -597,9 +606,12 @@ function Work({
             {uncertain ? t`待核对` : label}
           </span>
         </div>
-        {!closed && (
-          <Button variant="secondary" size="sm" onClick={edit}>{t`调整目标`}</Button>
-        )}
+        <span className="flex items-center gap-1">
+          {m.Status !== "archived" && progress?.can_answer && <DeleteMission id={m.ID} title={title} onDone={left} />}
+          {!closed && (
+            <Button variant="secondary" size="sm" onClick={edit}>{t`调整目标`}</Button>
+          )}
+        </span>
       </div>
       <div className="mb-2">
         <h2 className="mb-2 break-words text-[21px] font-semibold tracking-tight">
@@ -800,6 +812,13 @@ function Work({
                         </Trans></div>
                       </details>
                     </div>
+                  )}
+                  {m.Status === "archived" && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => change.mutate({ action: "restore" })}
+                      loading={change.isPending}
+                    >{t`恢复事项`}</Button>
                   )}
                   {m.Status === "completed" && (
                     <Button

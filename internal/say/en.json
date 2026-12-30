@@ -2631,5 +2631,9 @@
   "暂时读不到这个项目的发布记录": "The release record of this project cannot be read right now",
   "发布记录里已经没有这个提交，等不到结果了": "This commit is no longer in the release record, so no result will come",
   "请写明提交号，至少 7 位": "Give the commit, at least 7 characters",
-  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait"
+  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait",
+  "它还在等一个条件，先取消等待再删除": "It is still waiting for a condition. Cancel the wait before you delete it",
+  "%s。等有了结果再删除": "%s. Delete it once there is a result",
+  "它还在执行，先停下再删除": "It is still running. Stop it before you delete it",
+  "有对话正在执行或等待审批，先停下再删除": "A conversation is still running or waiting for approval. Stop it before you delete this"
 }

@@ -39,7 +39,7 @@ export function DeleteProject({ project }: { project: Project }) {
       >
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 text-[13px] leading-relaxed text-[var(--ink-2)]">
           <li>{t`对话都留着，回到「没归项目」。正在跑的接着跑。`}</li>
-          <li>{t`事项都留着，不再属于哪个项目。`}</li>
+          <li>{t`事项都留着，不再属于哪个项目。建项目时自动带的「启动」事项没用过的话，一起删掉。`}</li>
           <li>{t`目录和里面的文件不动。`}</li>
           {checked && <li>{t`这个项目的自动检查会停，还没提交的改动留在目录里。`}</li>}
           <li>{t`项目说明和关联了哪些仓库、目录不保留，要用得重新建。`}</li>
