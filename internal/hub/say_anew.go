@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -158,6 +159,39 @@ func goesBackTo(ctx context.Context, h *Hub, tid domain.ThreadID, now domain.Mes
 		sess, err = h.store.GetSession(ctx, id)
 	}
 	return sess, err == nil, err
+}
+
+// cutBefore has the new session know what was said before that sentence, word for
+// word, if the executor can cut the session off there. Else a note has to do.
+func cutBefore(ctx context.Context, h *Hub, m handoff, revision string) (*protocol.Fork, error) {
+	from := m.from
+	if from.Harness != m.to.Harness || from.NodeID != m.to.NodeID {
+		return nil, nil
+	}
+	// It knows his profile for good, and this turn may not.
+	if known, err := knownSessions(ctx, h, m); err != nil || !known[from.ID] {
+		return nil, err
+	}
+	if forget, err := mustForget(ctx, h, from, revision); err != nil || forget {
+		return nil, err
+	}
+	// Only an answer ends a turn. After one that broke off, or in the middle of one,
+	// there is nowhere to cut.
+	var last domain.MessageID
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT iif(sender_type='assistant' AND unfinished=0,id,'') FROM messages
+ WHERE thread_id=? AND id<>? AND replaced_by='' AND recalled=0 AND sender_type IN ('user','assistant') ORDER BY rowid DESC LIMIT 1`, m.thread.ID, m.said).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && last == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	fork, at, err := forkAfter(ctx, h, last)
+	if err != nil || fork == nil || at.ID != from.ID {
+		return nil, err
+	}
+	fork.Note, err = handoffNote(ctx, h, m)
+	return fork, err
 }
 
 // notUndone tells the next turn that what is gone from the conversation may

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 func (s *resumeSite) anew(tid domain.ThreadID, old domain.MessageID, text string) (int, SendResult) {
@@ -146,5 +147,58 @@ func TestNothingIsLostIfItCannotBeSaidAnew(t *testing.T) {
 	}
 	if said(after) != said(before) || after.Thread.Title != before.Thread.Title || len(after.Messages) != len(before.Messages) {
 		t.Fatalf("%q %s, want %q %s", after.Thread.Title, said(after), before.Thread.Title, said(before))
+	}
+}
+
+// Where the executor can cut its session off, it keeps what was said before that word
+// for word. After a turn that broke off there is no such place, and a note has to do.
+func TestASentenceSaidAnewCutsTheSessionOff(t *testing.T) {
+	h, mac := ownerDesk(t)
+	inSettings(t, h, "auto")
+	h.nodes.mu.Lock()
+	h.nodes.conns[mac.id].forks = true
+	h.nodes.mu.Unlock()
+	var tid domain.ThreadID
+	n := 0
+	say := func(text, turn string) domain.SessionID {
+		t.Helper()
+		tid = sayOnWeb(viaLocal)(t, h, tid, text).ThreadID
+		n++
+		cmd := mac.dispatched(n)
+		mac.works(cmd, "native")
+		mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "好", "turn": turn}))
+		mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+		settled(t, h, tid)
+		return cmd.SessionID
+	}
+	anew := func(old, text string) protocol.DispatchCommandParams {
+		t.Helper()
+		var id domain.MessageID
+		for _, m := range openThread(t, h, tid).Messages {
+			if m.SenderType == "user" && m.Content == old {
+				id = m.ID
+			}
+		}
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(tid), "replaces": string(id)}, viaLocal)
+		n++
+		return mac.dispatched(n)
+	}
+	sid := say("端口用八千零八十", "turn-1")
+	say("域名用红狐", "turn-2")
+	say("再加上蓝鲸", "turn-3")
+	cmd := anew("域名用红狐", "域名用白鹭")
+	if cmd.Fork == nil || cmd.Fork.Session != sid || cmd.Fork.Ref != "native" || cmd.Fork.At != "turn-1" || cmd.ResumeRef != "" || cmd.SessionID == sid {
+		t.Fatalf("%+v", cmd)
+	}
+	if !strings.Contains(cmd.Fork.Note, "八千零八十") || strings.Contains(cmd.Fork.Note+cmd.LedgerBlock, "红狐") || strings.Contains(cmd.LedgerBlock, "交接单") {
+		t.Errorf("told %s\n%s", cmd.Fork.Note, cmd.LedgerBlock)
+	}
+	mac.works(cmd, "native-2")
+	mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": "好", "turn": ""}))
+	mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
+	settled(t, h, tid)
+	say("再写说明", "turn-5")
+	if cmd = anew("再写说明", "不写了"); cmd.Fork != nil || !strings.Contains(cmd.LedgerBlock, "白鹭") {
+		t.Errorf("no cut is known there: %+v %s", cmd.Fork, cmd.LedgerBlock)
 	}
 }

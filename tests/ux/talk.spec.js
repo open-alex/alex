@@ -169,6 +169,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
     });
 
     test("说过的一句在原处改了重发：它和后面的都换掉，取消就什么都不变", async ({ page, request, site }) => {
+      test.slow(); // 前后五轮
       const device = await laptop(request, site);
       const answers = async (text) => (await device.turn()).ends("ack: " + text);
       const { thread_id } = await post(request, "chat/send", { prompt: "端口用 8080", harness: "fake" });

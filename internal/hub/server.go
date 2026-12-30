@@ -972,7 +972,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 
 	var note, notice string
 	var before []protocol.AttachmentRef
-	if priorSess != nil && sess.CLISessionRef == "" {
+	var fork *protocol.Fork
+	if req.Replaces != "" && priorSess != nil && !clean {
+		fork, err = cutBefore(ctx, h, handoff{thread: th, from: backTo, to: sess, said: words[0].ID, allowed: true, shared: ownerData.Shared, private: privateContext}, knowledgeRevision)
+	}
+	if err == nil && fork == nil && priorSess != nil && sess.CLISessionRef == "" {
 		from, why := *priorSess, fresh
 		if req.Replaces != "" {
 			if from = backTo; clean {
@@ -1052,6 +1056,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
+		Fork:           fork,
 		EarlierSession: earlierHere(ctx, h, sess),
 		Follows:        place.from,
 		Copy:           place.dir,
