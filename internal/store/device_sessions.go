@@ -84,8 +84,16 @@ func (s *Store) migrateDeviceSessions(ctx context.Context) error {
 		return err
 	}
 	// What he had filed before this was noted counts as filed now.
-	return s.ensureColumn(ctx, "device_sessions", "filed_at", `ALTER TABLE device_sessions ADD COLUMN filed_at TEXT NOT NULL DEFAULT '';
- UPDATE device_sessions SET filed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE project_by='owner' AND project_id<>''`)
+	if err = s.ensureColumn(ctx, "device_sessions", "filed_at", `ALTER TABLE device_sessions ADD COLUMN filed_at TEXT NOT NULL DEFAULT '';
+ UPDATE device_sessions SET filed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE project_by='owner' AND project_id<>''`); err != nil {
+		return err
+	}
+	// What was imported before thoughts and tool notices were left out is read once
+	// more. What is here stays until the device answers with something to replace it.
+	_, err = s.writer.ExecContext(ctx, `
+ UPDATE device_sessions SET words_of='-' WHERE NOT EXISTS(SELECT 1 FROM system_state WHERE key='device_words_reread');
+ INSERT OR IGNORE INTO system_state(key,value) VALUES('device_words_reread','1')`)
+	return err
 }
 
 // SaveDeviceSessions registers what a scan found. What a tool no longer has goes,

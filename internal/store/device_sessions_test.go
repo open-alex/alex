@@ -56,3 +56,49 @@ func TestFiledBeforeTheTimeWasNoted(t *testing.T) {
 	}
 	_ = s.Close()
 }
+
+// Better reading of the records reaches what is here already, once, and nothing is
+// lost while the device has not answered.
+func TestImportedWordsAreReadOnceMore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "alex.db")
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err = s.UpsertNode(t.Context(), domain.Node{ID: "mac", Name: "mac"}); err != nil {
+		t.Fatal(err)
+	}
+	one := protocol.DeviceSession{Source: "cursor", ID: "his", Updated: time.Now().UTC().Truncate(time.Second)}
+	if err = s.SaveDeviceSessions(t.Context(), "mac", protocol.DeviceSessions{Sessions: []protocol.DeviceSession{one}, Sources: []protocol.SessionSource{{Source: "cursor"}}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveSessionWords(t.Context(), "mac", one, []protocol.SpokenLine{{Mine: true, Text: "as before"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.writer.Exec(`DELETE FROM system_state WHERE key='device_words_reread'`); err != nil {
+		t.Fatal(err)
+	}
+	reopen := func(want int) {
+		t.Helper()
+		if err = s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if s, err = Open(t.Context(), path); err != nil {
+			t.Fatal(err)
+		}
+		left, err := s.WordsToImport(t.Context(), "mac")
+		if err != nil || len(left) != want {
+			t.Fatalf("to read: %v %v, want %d", left, err, want)
+		}
+		lines, err := s.SessionWords(t.Context(), "mac", "cursor", "his", 0, 10)
+		if err != nil || len(lines) != 1 {
+			t.Fatalf("lines: %v %v", lines, err)
+		}
+	}
+	reopen(1)
+	if err = s.SaveSessionWords(t.Context(), "mac", one, []protocol.SpokenLine{{Mine: true, Text: "read anew"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	reopen(0)
+}
