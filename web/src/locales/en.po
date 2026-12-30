@@ -445,6 +445,8 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}, {1} chats, sorting recent chats"
 
 #. placeholder {0}: own.filing.now.name
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}, filed by Alex"
@@ -3335,6 +3337,10 @@ msgstr "One place is kept for what you say yourself"
 msgid "其他"
 msgstr "Other"
 
+#: src/components/chat/ProjectGuess.tsx
+msgid "其他…"
+msgstr "Other…"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
 msgstr "Other subtasks"
@@ -3356,10 +3362,6 @@ msgstr "Other machines cannot reach <0>{0}</0>."
 #: src/pages/SettingsPage.tsx
 msgid "其他设置"
 msgstr "Other settings"
-
-#: src/components/chat/ProjectGuess.tsx
-msgid "其他项目…"
-msgstr "Other projects…"
 
 #: src/pages/ProfileEditor.tsx
 msgid "内容变了，重新勾一次"
@@ -5307,6 +5309,11 @@ msgstr "Run this in a terminal on that device. It switches to the Hub's version,
 msgid "在那台设备的终端里运行："
 msgstr "Run this in a terminal on that device:"
 
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
+msgid "在项目「{0}」里，改归别的"
+msgstr "In project “{0}”, move elsewhere"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在项目中对话"
 msgstr "New project chat"
@@ -6887,10 +6894,12 @@ msgstr "Which topic is it about"
 msgid "归到哪件事…"
 msgstr "Move to a topic…"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目"
 msgstr "Move to project"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "Move to project…"

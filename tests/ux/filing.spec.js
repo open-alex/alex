@@ -165,7 +165,7 @@ for (const width of [390, 1440])
       await page.locator("main textarea:visible").fill(said);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       const row = page.getByRole("group", { name: "归到哪个项目？" });
-      await expect(row.getByRole("button")).toHaveText(["账本", "花园", "风筝", "其他项目…", "不归项目"]);
+      await expect(row.getByRole("button")).toHaveText(["账本", "花园", "风筝", "其他…", "不归项目"]);
       await desk.answer(said, "都对得上。");
       await expect(page.locator("main").getByText("都对得上。").first()).toBeVisible();
       expect((await listed(request, said)).project, "只是建议").toBe("");
@@ -179,7 +179,7 @@ for (const width of [390, 1440])
       await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
       await expect(row).toBeVisible();
 
-      await row.getByRole("button", { name: "其他项目…" }).click();
+      await row.getByRole("button", { name: "其他…" }).click();
       await page.getByRole("menu", { name: "归到项目" }).getByRole("menuitemradio", { name: "菜谱" }).click();
       await expect.poll(async () => (await listed(request, said)).project).toBe("菜谱");
       await page.locator(".toast").getByRole("button", { name: "撤回" }).last().click();
@@ -193,4 +193,49 @@ for (const width of [390, 1440])
     } finally {
       classifier.close();
     }
+  });
+
+for (const width of [390, 1440])
+  test(width + "px 对话顶上就能归到项目，写着在哪个里面，刷新还在，撤得回", async ({ page, request, desk }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const phone = width === 390;
+    for (const name of ["风筝", "账本"]) expect((await request.post("/api/v1/projects", { headers: web, data: { name, folders: [] } })).ok()).toBe(true);
+    const title = "看一下今天的告警", id = await desk.send(title, "看过了，都恢复了。");
+    await page.goto("/c/" + id);
+    await expect(page.locator("main").getByText("看过了，都恢复了。").first()).toBeVisible();
+    const bar = page.locator(".hm-bar .hm-filed");
+    const more = page.getByRole("menu", { name: "更多" });
+    const open = async () => {
+      if (phone) {
+        await page.locator(".hm-mtop").getByRole("button", { name: "更多", exact: true }).click();
+        await more.getByRole("menuitem", { name: /^归到项目…/ }).click();
+      } else await bar.click();
+    };
+    const shows = async (name) => {
+      if (!phone) return expect(bar).toHaveText(name || "归到项目");
+      await page.locator(".hm-mtop").getByRole("button", { name: "更多", exact: true }).click();
+      await expect(more.getByRole("menuitem", { name: /^归到项目…/ })).toHaveText("归到项目…" + name);
+      await page.keyboard.press("Escape");
+      await expect(more).toHaveCount(0);
+    };
+    await shows("");
+    await open();
+    const menu = page.getByRole("menu", { name: "归到项目" });
+    await still(page);
+    await capture(page, "from-the-top");
+    await menu.getByRole("menuitemradio", { name: "风筝" }).click();
+    await expect.poll(async () => (await listed(request, title)).project).toBe("风筝");
+    await expect(page.locator(".toast")).toContainText("归到「风筝」了");
+    await shows("风筝");
+    await still(page);
+    await capture(page, "filed-from-the-top");
+    await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
+    await expect.poll(async () => (await listed(request, title)).project).toBe("");
+    await shows("");
+    await open();
+    await menu.getByRole("menuitemradio", { name: "账本" }).click();
+    await expect.poll(async () => (await listed(request, title)).project).toBe("账本");
+    await page.reload();
+    await shows("账本");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });

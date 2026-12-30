@@ -276,14 +276,7 @@ func keepGuesses(ctx context.Context, h *Hub, id domain.ThreadID, projects []str
 
 // guessesFor has the projects to offer for a conversation that is in none, unless he said
 // that it is to stay in none.
-func guessesFor(ctx context.Context, h *Hub, th domain.Thread, sess *domain.Session) []whichProject {
-	id, latest := th.ID, map[domain.ThreadID]domain.Session{}
-	if sess != nil {
-		latest[id] = *sess
-	}
-	if in, err := projectsOf(ctx, h, []domain.Thread{th}, latest); err != nil || in[id] != nil {
-		return nil
-	}
+func guessesFor(ctx context.Context, h *Hub, id domain.ThreadID) []whichProject {
 	filed, err := h.store.FiledThreads(ctx, []domain.ThreadID{id})
 	if err != nil || filed[id].By == store.ByOwner.By {
 		return nil

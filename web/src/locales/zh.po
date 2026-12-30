@@ -445,6 +445,8 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}，{1} 条对话，正在归最近的对话"
 
 #. placeholder {0}: own.filing.now.name
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}，Alex 归的"
@@ -3335,6 +3337,10 @@ msgstr "其中 1 个位置留给你刚说的话"
 msgid "其他"
 msgstr "其他"
 
+#: src/components/chat/ProjectGuess.tsx
+msgid "其他…"
+msgstr "其他…"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
 msgstr "其他子会话"
@@ -3356,10 +3362,6 @@ msgstr "其他机器无法连接 <0>{0}</0>。"
 #: src/pages/SettingsPage.tsx
 msgid "其他设置"
 msgstr "其他设置"
-
-#: src/components/chat/ProjectGuess.tsx
-msgid "其他项目…"
-msgstr "其他项目…"
 
 #: src/pages/ProfileEditor.tsx
 msgid "内容变了，重新勾一次"
@@ -5307,6 +5309,11 @@ msgstr "在那台设备的终端运行这一行：换成总台这一版，装成
 msgid "在那台设备的终端里运行："
 msgstr "在那台设备的终端里运行："
 
+#. placeholder {0}: project.name
+#: src/components/chat/TalkTop.tsx
+msgid "在项目「{0}」里，改归别的"
+msgstr "在项目「{0}」里，改归别的"
+
 #: src/pages/ProjectsPage.tsx
 msgid "在项目中对话"
 msgstr "在项目中对话"
@@ -6887,10 +6894,12 @@ msgstr "归到哪件事"
 msgid "归到哪件事…"
 msgstr "归到哪件事…"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目"
 msgstr "归到项目"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "归到项目…"
