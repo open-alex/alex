@@ -210,7 +210,7 @@ test.describe("主会话只有首页一个入口", () => {
     await button(page, "新开主会话").click();
     await button(page, "归档并新开").click();
     await expect.poll(async () => (await deskOf(page)).thread_id).not.toBe(thread);
-    await expect(mine(page, "看看这几步")).toHaveCount(0);
+    await expect(mine(page, "看看这几步")).toBeVisible(); // 换了主会话，说过的话还在首页
     const next = (await deskOf(page)).thread_id;
     expect(next).toBeTruthy();
     expect((await say(page, "从头开始 [FAKE:APPROVAL]")).thread).toBe(next);

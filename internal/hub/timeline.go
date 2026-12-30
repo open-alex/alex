@@ -362,7 +362,7 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 			// may have heard sentences from several different entry points.
 			aside = nil
 			for _, p := range parts {
-				p.said = slices.DeleteFunc(p.said, func(l store.TalkLine) bool { return talk.ChatPage[l.ID] || l.AtDesk || l.By == "cli" })
+				p.said = slices.DeleteFunc(p.said, func(l store.TalkLine) bool { return !l.AtDesk && (talk.ChatPage[l.ID] || l.By == "cli") })
 			}
 		}
 		for _, p := range parts {
@@ -431,7 +431,8 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", At: l.At, Turn: asked[0].input, State: state, Note: note, line: l}, talk)
 	}
 	b.ends(talk, asked, p.said)
-	if !b.desk.On || talk.ID == b.desk.Thread {
+	// What an earlier main conversation reported stays with what was said to it.
+	if !b.desk.On || talk.ID == b.desk.Thread || slices.ContainsFunc(p.said, func(l store.TalkLine) bool { return l.AtDesk }) {
 		b.ends(talk, own, nil)
 	}
 }
