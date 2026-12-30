@@ -19,6 +19,18 @@ flowchart TD
 - 在对话正文展开“分工与汇总”，点每个分支的“查看子会话”。点子会话标题可以核对执行器、设备、会话编号和当前有权访问的其他分支。只有能确认本条消息对应当前执行会话时才显示该会话的元数据。回到汇总定位到同一轮实际回复，尚未汇总时可回到原问题。已有的流程图弹窗用于放大查看和停止分工。
 - 入口和数据分别见 [FlowDialog](../../web/src/components/chat/FlowDialog.tsx)、[Agent Tree](../../web/src/components/affect/agent-tree.tsx)、[Hub 分工与汇总](../../internal/hub/parallel.go)。[端到端检查](../../tests/ux/work-flow.spec.js)覆盖等待、汇总中、部分完成、停止、回看和重启。
 
+## 已经接入的审批卡
+
+[Approval Card](https://www.affectui.com/components/approval-card) 用在总台右栏、总台正在做的那一行、事项页和会话里，四处是同一个 [ApprovalRequest](../../web/src/components/approvals/ApprovalRequest.tsx)，外观在 [approval-card.tsx](../../web/src/components/affect/approval-card.tsx)。
+
+- 去掉了原组件的倒计时、到时自动拒绝、Esc 和 ⌘↵ 快捷键、“始终允许”、编辑按钮和风险等级。Hub 没有给这些数据，或者会替本人作决定。标签只写 Hub 给出的步骤类型和要留意的地方。
+- 卡只有一层框，没有灰色托盘。设备和等了多久写在标题下面，按钮在卡内底部。右栏和事项页的清单里卡不画框，几件之间用一条线隔开。
+- 有效期只写到几点。到点以后批准按钮关掉，作废仍由 Hub 处理。
+- 请求没读到、内容没收全、已过期、正在处理、已经处理过，都不能批准。折着的内容是完整的，可以直接批准。
+- 同一请求在一处按下，同一页面的另一处也锁上。在别的设备上处理过的，清单重读后收走。没办成就把按钮还回来，原因写在清单上面。
+- 原组件办完会收成一行。这里保留原来的高度，结果写在按钮的位置，避免下一条顶到手指下面。批准在左、拒绝在右，和以前一样。
+- 覆盖见 [owner-rows](../../tests/ux/owner-rows.spec.js)、[claude-approval](../../tests/ux/claude-approval.spec.js) 和 [approval-card](../../tests/ux/approval-card.spec.js)。
+
 ## 已经接入的模型选择
 
 [Model Picker](https://www.affectui.com/components/model-picker) 用在首页和对话的输入区，见 [model-picker.tsx](../../web/src/components/affect/model-picker.tsx)，由 [Composer](../../web/src/components/chat/Composer.tsx) 提供清单和当前选择。
@@ -30,7 +42,7 @@ flowchart TD
 
 ## 其余候选
 
-下面是选型建议。Alex 已有部分对应能力，表中列的是值得借鉴的具体交互。除模型选择已接入，其余 Pro 组件尚未安装。
+下面是选型建议。Alex 已有部分对应能力，表中列的是值得借鉴的具体交互。除审批卡和模型选择已接入，其余 Pro 组件尚未安装。
 
 | 用户要解决的问题 | 参考 | 放在哪里 | 怎么验 |
 | --- | --- | --- | --- |
@@ -39,7 +51,7 @@ flowchart TD
 | 刚补充的要求有没有听到 | [Agent Steering](https://www.affectui.com/components/agent-steering) | 就在补充的原话下方显示送达、本轮采纳或下一轮处理 | 在慢回执、断线和停止时不能把未送达写成已生效 |
 | 回答断了一次还能读吗 | [Response Stream](https://www.affectui.com/components/response-stream) | 会话正文保留原位置，底部承接重试、继续和结束状态 | 旧事件不能清掉新一轮；上一段不能重复出现 |
 | 哪个分支失败、凭什么这么说 | [Run Inspector](https://www.affectui.com/blocks/run-inspector) | 点分支就地看失败步骤和一条依据，保留跳转原回复 | 查看详情后回到同一条汇总，不另设横向图或日志页 |
-| 这一次具体要批准什么 | [Approval Card](https://www.affectui.com/components/approval-card) | 总台和会话复用同一请求，只在确实需要本人决定时出现 | 已完整接收后可折叠批准；内容未收全或过期时不可批准 |
+| 这一次具体要批准什么 | [Approval Card](https://www.affectui.com/components/approval-card) | 已接入。总台和会话复用同一请求，只在确实需要本人决定时出现 | 已完整接收后可折叠批准；内容未收全或过期时不可批准 |
 | 现在能用哪个模型 | [Model Picker](https://www.affectui.com/components/model-picker) | 已接入。输入区按可用执行器选型号，再展示它支持的思考强度 | 移除、切换设备和重启后仍按同一清单校验，未知成本留空 |
 | 新画像和原来有什么不同 | [Inline Diff](https://www.affectui.com/components/inline-diff) | 整篇画像保留可编辑正文，主动点“对比”才看句内增删 | “不保存”可回看且不进入后续模型输入 |
 

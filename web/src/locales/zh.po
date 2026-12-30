@@ -5462,8 +5462,7 @@ msgstr "定时任务和事项的自动推进都在等，你自己发的照常处
 msgid "定时任务没能开始"
 msgstr "定时任务没能开始"
 
-#: src/components/home/Side.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "审批"
 msgstr "审批"
 
@@ -5671,7 +5670,6 @@ msgid "就绪 · {0} 模型"
 msgstr "就绪 · {0} 模型"
 
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/home/Need.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/TopologyStage.tsx
 msgid "展开"
@@ -6095,16 +6093,13 @@ msgstr "已打开：跑「{0}」，通过后提交到 {1}。"
 msgid "已执行 {total} 次工具"
 msgstr "已执行 {total} 次工具"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
 msgstr "已批准"
 
-#. placeholder {0}: item.title
-#: src/components/OwnerList.tsx
-msgid "已批准「{0}」"
-msgstr "已批准「{0}」"
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "已批准「{name}」"
+msgstr "已批准「{name}」"
 
 #. placeholder {0}: files.length
 #: src/components/chat/WorktreeDrawer.tsx
@@ -6116,16 +6111,13 @@ msgstr "已把 {0} 个文件改回这一轮之前：{names}"
 msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
 msgstr "已把 {0} 个文件改回这一轮之前：{names} 等"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "已拒绝"
 msgstr "已拒绝"
 
-#. placeholder {0}: item.title
-#: src/components/OwnerList.tsx
-msgid "已拒绝「{0}」"
-msgstr "已拒绝「{0}」"
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "已拒绝「{name}」"
+msgstr "已拒绝「{name}」"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "已换行"
@@ -6313,7 +6305,7 @@ msgstr "已移除"
 msgid "已移除 {count} 项"
 msgstr "已移除 {count} 项"
 
-#. placeholder {0}: elapsed(CreatedAt, Date.now())
+#. placeholder {0}: elapsed(a.CreatedAt, Date.now())
 #: src/components/home/Need.tsx
 msgid "已等 {0}"
 msgstr "已等 {0}"
@@ -6432,6 +6424,10 @@ msgstr "已转交终端"
 #: src/pages/KnowledgePage.tsx
 msgid "已过期"
 msgstr "已过期"
+
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "已过期，不能再批准"
+msgstr "已过期，不能再批准"
 
 #: src/components/home/Steps.tsx
 msgid "已运行"
@@ -7084,7 +7080,6 @@ msgid "所在项目"
 msgstr "所在项目"
 
 #. placeholder {0}: item.title
-#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "所属对话：{0}"
 msgstr "所属对话：{0}"
@@ -7442,9 +7437,7 @@ msgstr "扫码建好新的以后，现在这个就断开，正在答的也停掉
 msgid "扫码建机器人"
 msgstr "扫码建机器人"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "批准"
 msgstr "批准"
 
@@ -7545,9 +7538,7 @@ msgstr "护栏正常"
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "报的是 {0} 恢复，之后没再报"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
-#: src/components/OwnerList.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "拒绝"
 msgstr "拒绝"
 
@@ -8144,7 +8135,6 @@ msgstr "收回"
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Failed.tsx
-#: src/components/home/Need.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
@@ -9331,8 +9321,7 @@ msgstr "查看原始状态 JSON（高级）"
 msgid "查看原始诊断"
 msgstr "查看原始诊断"
 
-#: src/components/approvals/ThreadApprovals.tsx
-#: src/components/home/Need.tsx
+#: src/components/approvals/ApprovalRequest.tsx
 msgid "查看原始请求数据"
 msgstr "查看原始请求数据"
 
@@ -10660,6 +10649,7 @@ msgstr "添加附件"
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "添加附件（支持拖拽与粘贴截图）"
 
+#: src/components/approvals/ApprovalRequest.tsx
 #: src/components/home/Need.tsx
 #: src/components/home/Ways.tsx
 #: src/components/OwnerList.tsx
@@ -11651,10 +11641,9 @@ msgstr "等你批准"
 msgid "等你批准，点开看"
 msgstr "等你批准，点开看"
 
-#. placeholder {0}: Shown.title
-#: src/components/home/Need.tsx
-msgid "等你批准：{0}"
-msgstr "等你批准：{0}"
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "等你批准：{words}"
+msgstr "等你批准：{words}"
 
 #: src/components/home/AwayLine.tsx
 msgid "等你的都处理了"
@@ -11722,7 +11711,6 @@ msgstr "等待你在{0}中确认创建"
 msgid "等待回应"
 msgstr "等待回应"
 
-#: src/components/approvals/ThreadApprovals.tsx
 #: src/lib/workStatus.ts
 msgid "等待审批"
 msgstr "等待审批"
@@ -13248,7 +13236,6 @@ msgstr "还有 {0} 处"
 
 #. placeholder {0}: part.hidden
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/home/Need.tsx
 msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 
@@ -13265,7 +13252,6 @@ msgid "还有 {hidden} 条"
 msgstr "还有 {hidden} 条"
 
 #: src/components/approvals/ApprovalContent.tsx
-#: src/components/home/Need.tsx
 msgid "还有 {left} 行没显示"
 msgstr "还有 {left} 行没显示"
 
@@ -13429,6 +13415,10 @@ msgstr "这一档的候选都已移除，请换一档或手选执行器和模型
 #: src/pages/ModelsPage.tsx
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 msgstr "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
+
+#: src/components/approvals/ApprovalRequest.tsx
+msgid "这一步已经处理过了"
+msgstr "这一步已经处理过了"
 
 #. placeholder {0}: startTime(since)
 #. placeholder {1}: startTime(started)
