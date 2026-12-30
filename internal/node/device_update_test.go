@@ -34,6 +34,13 @@ func TestDeviceUpdateTrust(t *testing.T) {
 	}
 }
 
+func TestRejectedUpdateSaysWhyNotWhere(t *testing.T) {
+	_, err := os.CreateTemp(filepath.Join(t.TempDir(), "gone"), "x")
+	if got := rejectedUpdate(err).Error(); got != protocol.UpdateRejected+": no such file or directory" {
+		t.Fatal(got)
+	}
+}
+
 func TestDeviceUpdateProgram(t *testing.T) {
 	home := t.TempDir()
 	for file, text := range map[string]string{

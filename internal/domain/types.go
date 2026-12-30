@@ -266,7 +266,8 @@ type Node struct {
 	Commit          string
 	AuthTokenHash   string `json:"-"` // credential verifier; never serialized to API/CLI output
 	Status          NodeStatus
-	Refused         *Refusal `json:",omitempty"` // not stored
+	Refused         *Refusal     `json:",omitempty"` // not stored
+	Upgrade         *NodeUpgrade `json:",omitempty"` // likewise
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
 	Harnesses       []NodeHarness
@@ -278,6 +279,36 @@ type Node struct {
 	StartedAt       time.Time     `json:",omitzero"` // when the program there was, as it said when it came last; not stored here
 	BootedAt        time.Time     `json:",omitzero"` // when the computer was, likewise
 	CreatedAt       time.Time
+}
+
+// How an upgrade started from the page is going. Cancelled means that the device
+// still has the program it had.
+const (
+	UpgradeRunning   = "running"
+	UpgradeDone      = "done"
+	UpgradeFailed    = "failed"
+	UpgradeTimeout   = "timeout"
+	UpgradeCancelled = "cancelled"
+)
+
+// The steps in their order. Checking and replacing are one: the device does both
+// on a single frame, and nothing can come between them.
+const (
+	UpgradeDownload  = "download"
+	UpgradeInstall   = "install"
+	UpgradeRestart   = "restart"
+	UpgradeReconnect = "reconnect"
+)
+
+type NodeUpgrade struct {
+	State         string `json:"state"`
+	Step          string `json:"step"`
+	Reason        string `json:"reason,omitempty"` // a word the page has a sentence for
+	Detail        string `json:"detail,omitempty"` // what the device said when it refused
+	Version       string `json:"version"`          // the one it is to get
+	Sent          int64  `json:"sent"`
+	Size          int64  `json:"size"`
+	ElapsedMillis int64  `json:"elapsed_ms"` // by the Hub's clock, up to the end if it has ended
 }
 
 type ModelOption struct {

@@ -7,6 +7,10 @@ import "github.com/open-alex/alex/internal/domain"
 // block commits a completely received and independently verified program.
 const MethodDeviceUpdate = "hub.update_program"
 
+// UpdateRejected begins what a device says that does not take a program. The
+// cause follows it. Devices from before that say nothing more.
+const UpdateRejected = "device rejected the update"
+
 const UpdateBlockSize = 1 << 20
 const MaxProgramSize = 256 << 20
 
