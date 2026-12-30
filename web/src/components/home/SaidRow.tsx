@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { memo } from "react";
+import { createContext, memo, useContext } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type TimelineRow } from "@/api/client";
+import { api, type TimelineRow, type WaitingWords } from "@/api/client";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { extractDeltaBlock } from "@/components/chat/chatUtils";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
@@ -101,15 +101,25 @@ export function Moved({ to, why }: { to: string; why?: string }) {
   return <div className="hm-go"><Link href={`/c/${to}`} data-moved-to={to} className="hm-to" title={why}><span className="ell">{t`已另开`}</span><Icon name="chev" className="xs" /></Link></div>;
 }
 
+/** 清单只有开头。首页删除时先取回原话和附件，成功后和时间线一样放回输入框。 */
+export const RestoreWords = createContext<((words: WaitingWords) => void) | null>(null);
+
 /** 还没交给执行器的一句：正在等，或者没有送到。等着的可以插话，也可以拿出来另开一条。 */
-export function Kept({ id, at, note, why, now, apart, auto, onDropped, onApart = () => {} }: {
-  id: string; at: "held" | "sending" | "unsent"; note: string; why?: string; now?: boolean; apart?: boolean; auto?: boolean; onDropped: () => void; onApart?: (thread: string) => void;
+export function Kept({ id, thread, at, note, why, now, apart, auto, onDropped, onApart = () => {} }: {
+  id: string; thread?: string; at: "held" | "sending" | "unsent"; note: string; why?: string; now?: boolean; apart?: boolean; auto?: boolean; onDropped?: () => void; onApart?: (thread: string) => void;
 }) {
   const qc = useQueryClient();
   const unsent = at === "unsent";
+  const restore = useContext(RestoreWords);
+  const drop = async (words: string) => {
+    const original = thread && restore && (await api.threadDetail(thread)).followups?.find((w) => w.id === words);
+    await api.dropWords(words);
+    if (original) restore(original);
+    onDropped?.();
+  };
   const change = useMutation({
     mutationFn: (act: (id: string) => Promise<unknown>) => act(id),
-    onSettled: () => Promise.all(["thread", "threads", "timeline"].map((key) => qc.invalidateQueries({ queryKey: [key] }))), // 被拒就是页面上的已经过时
+    onSettled: () => Promise.all(["thread", "threads", "timeline", "progress"].map((key) => qc.invalidateQueries({ queryKey: [key] }))), // 被拒就是页面上的已经过时
   });
   return (
     <>
@@ -119,7 +129,7 @@ export function Kept({ id, at, note, why, now, apart, auto, onDropped, onApart =
           {unsent && <button type="button" className="btn xs" disabled={change.isPending} onClick={() => change.mutate((words) => api.resendWords(words, auto))}>{auto ? t`按自动发` : t`重发`}</button>}
           {now && <button type="button" className="btn xs" disabled={change.isPending} title={t`尝试把这句送入当前轮，不支持时继续排队`} onClick={() => change.mutate(api.sayNow)}>{t`插话`}</button>}
           {apart && <button type="button" className="btn xs" disabled={change.isPending} title={t`从这里拿出来，在新对话里马上开始；这边照常做`} onClick={() => change.mutate((words) => api.sayApart(words).then((res) => onApart(res.thread_id)))}>{t`另开对话`}</button>}
-          {at !== "sending" && <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate((words) => api.dropWords(words).then(onDropped))}>{unsent ? t`删除` : t`撤回`}</button>}
+          {at !== "sending" && <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate(drop)}>{unsent ? t`删除` : t`撤回`}</button>}
         </span>
       </div>
       {change.isError && <p role="alert" className="hm-note hm-bad">{change.error.message}</p>}

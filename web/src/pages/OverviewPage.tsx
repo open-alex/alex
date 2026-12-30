@@ -11,6 +11,7 @@ import { Composer, type Citable, type Recent } from "@/components/chat/Composer"
 import { useHomeNotices } from "@/components/home/HomeNotices";
 import { DeskControls, DeskProcess, DeskTrace, useDeskDetail } from "@/components/home/DeskControls";
 import { useDesk } from "@/components/home/Desk";
+import { RestoreWords } from "@/components/home/SaidRow";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
 import { useReleases } from "@/components/home/Publishing";
@@ -172,7 +173,7 @@ export function OverviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noOnlineNodes]);
   /** 他说过的回到输入框里，接在已经写着的下面。 */
-  const putBack = useCallback((row: TimelineRow) => {
+  const putBack = useCallback((row: Pick<TimelineRow, "id" | "text" | "attachments" | "more">) => {
     const fill = (text: string) => setText((typed) => [typed.trimEnd(), text].filter(Boolean).join("\n"));
     if (row.more) void api.timelineRow(row.id).then((whole) => fill(whole.text), () => fill(row.text));
     else fill(row.text);
@@ -213,7 +214,7 @@ export function OverviewPage() {
   // 和桌面右上角一样，设备都在线、还没读到，就不写。
   const devices = cut ? t`连不上` : st && st.nodes_online < st.nodes_total ? t`${st.nodes_online}/${st.nodes_total} 台在线` : "";
   return (
-    <>
+    <RestoreWords.Provider value={putBack}>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
       <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.decisions.length} open={panel} onOpened={() => setPanel(false)}>
@@ -268,7 +269,7 @@ export function OverviewPage() {
         {main && trace !== null && <DeskProcess key={main + trace} id={main} reply={trace} first={active?.turn ?? active?.id ?? ""} close={() => setTrace(null)} />}
         </DeskTrace.Provider>
       </Look>
-    </>
+    </RestoreWords.Provider>
   );
 }
 

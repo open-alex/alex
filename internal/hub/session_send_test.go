@@ -205,6 +205,9 @@ func TestCarriedWordsNeedTheOwnerForAuto(t *testing.T) {
 	if _, why := pass(relay, target, "还有一处"); !strings.Contains(why, "没有带过去") {
 		t.Fatalf("idle destination: %q", why)
 	}
+	if got := pageUnsent(t, h, target.ThreadID); len(got) != 2 || !got[0].Auto || got[0].ID != rows[0].ID || got[0].Note != rows[0].Note {
+		t.Fatalf("wrong carried action: %+v", got)
+	}
 	path := "/api/v1/followups/" + rows[0].ID + "/resend"
 	for _, suffix := range []string{"", "?mode=auto"} {
 		if w := webCall(t, h, "POST", path+suffix, nil, notThePage); w.Code == 200 {

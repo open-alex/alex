@@ -17,3 +17,8 @@
 .ui-ai [data-said] .ui-ai__state { opacity: .45; }
 .hm-in-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-caption); }
 .hm-in-links > .hm-to { margin: 0; }
+.hm-unsent-card { padding: 10px 14px; }
+.hm-unsent { display: grid; min-width: 0; width: 100%; gap: 8px; font-size: var(--text-nav); overflow-wrap: anywhere; }
+.hm-unsent > a { width: fit-content; min-width: 0; }
+.hm-unsent > a svg { flex: none; }
+.look .hm-unsent [data-unsent] .companion-outbox-recovery { max-width: 100%; margin-top: 4px; }

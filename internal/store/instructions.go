@@ -630,6 +630,8 @@ type FollowupTransfer struct {
 // It lies among the turns, but has no session and none of their states, so
 // nothing that counts, stops or recovers turns takes it for one.
 type Followup struct {
+	OwnerStopped bool `json:"owner_stopped,omitempty"` // left unsent at the owner's request
+
 	Withdrawn bool                  `json:"withdrawn,omitempty"`
 	MovedTo   domain.ThreadID       `json:"moved_to,omitempty"`
 	Decision  string                `json:"decision,omitempty"`
@@ -734,6 +736,13 @@ func (s *Store) Followups(ctx context.Context, tid domain.ThreadID) ([]Followup,
 	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND status IN ('held','sending','unsent') ORDER BY rowid`, tid)
 	slices.SortStableFunc(list, func(a, b Followup) int { return a.At.Compare(b.At) }) // one that comes back keeps its place
 	return list, err
+}
+
+// UnsentFollowups is a read-only list, independent of the scheduler and of
+// how recently the conversation had a turn. Old records without a stop
+// marker still need a decision.
+func (s *Store) UnsentFollowups(ctx context.Context) ([]Followup, error) {
+	return s.followups(ctx, `mission_id='' AND status='unsent' AND coalesce(json_extract(item,'$.owner_stopped'),0)=0 ORDER BY rowid`)
 }
 
 // VisibleFollowups includes permanent links, which must never enter the scheduler.

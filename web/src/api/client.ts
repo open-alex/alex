@@ -1125,6 +1125,8 @@ export interface DeskMatter {
 }
 
 export interface ProgressItem {
+  /** Unsent messages for this thread, even if the desk names the whole topic. */
+  unsent?: { title: string; words: WaitingWords[] };
   matter?: string;
   wait_id?: string;
   mission_id?: string;

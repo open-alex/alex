@@ -566,7 +566,9 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 			w, waits, _ := limitWaitIn(ctx, h, tid)
 			after := waits && !w.Over && !slices.ContainsFunc(held, w.overtakenBy) // they come after that
 			why := badEnd(last, domain.SessionStatus(status))
+			stopped := last.Item.StopAt != nil && status != string(domain.SessionDetachedExternal)
 			if slices.ContainsFunc(held, func(f store.Followup) bool { return f.Narrower && f.Past == last.Item.ID }) {
+				stopped = false
 				why = say.Later("你收窄了权限，上一轮先停下了")
 			}
 			held = slices.DeleteFunc(held, func(f store.Followup) bool {
@@ -576,6 +578,7 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 					return false
 				}
 				if !after {
+					f.OwnerStopped = stopped
 					giveBack(ctx, h, f, why)
 				}
 				return true
@@ -1095,6 +1098,7 @@ func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 		case unpack(f).firing != nil && begins.ID == f.ID:
 			_, _ = dropKept(ctx, h, f, say.T("你让它停了")) // it comes round again
 		case refused && f.Message != it.InputID:
+			f.OwnerStopped = true
 			giveBack(ctx, h, f, say.Later("你停止了上一轮"))
 		default:
 			// First, or its card finds no turn and says that it failed.
@@ -1103,7 +1107,7 @@ func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 			}
 			endWait(ctx, h, unpack(f), stopped, FeishuTurnStateCanceled) // a restart may have left no card to say so
 			noLonger(ctx, h, f, say.T("已停止，这句不会再发。"))
-			f.Status, f.Why = store.FollowupUnsent, say.Later("你让它停了")
+			f.Status, f.Why, f.OwnerStopped = store.FollowupUnsent, say.Later("你让它停了"), true
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
 		}
 	}
@@ -1560,6 +1564,7 @@ func resendAs(ctx context.Context, h *Hub, id, by string, auto bool) error {
 			return errHisWords
 		}
 		f.Status, f.Why, f.Past, f.Narrower = store.FollowupHeld, "", "", false
+		f.OwnerStopped = false
 		if req := unpack(*f); auto {
 			// Keep the sender and hops. This click permits just this turn.
 			req.PermissionMode, req.by.Proved = domain.PermAuto, false

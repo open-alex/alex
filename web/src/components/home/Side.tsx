@@ -15,7 +15,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
 import { OwnerNotice } from "@/components/OwnerNotice";
-import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
+import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, Unsent, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
@@ -179,7 +179,7 @@ function InboxRow({ own, now, card, failed, title, text, brief, word, meta, to =
   const mission = item.mission_id && `/missions/${item.mission_id}`;
   const opens = to.startsWith("/c/") ? t`打开对话` : to === "/automations" ? t`打开自动化` : t`打开`;
   return (
-    <AgentInboxCard data-progress-card {...rowProps(own)} {...rest} {...card} title={title} description={text} brief={brief} meta={meta} notice={notice}
+    <AgentInboxCard data-progress-card {...rowProps(own)} {...rest} {...card} title={title} description={text} brief={brief} meta={meta} notice={item.unsent ? <>{notice}<Unsent item={item} /></> : notice}
       status={failed ? "failed" : "waiting"} word={word} time={<Waited item={item} now={now} />}>
       {children && <div className="hm-sw-more">{children}</div>}
       {acts.length > 0 && <Acts own={own} acts={acts} />}
@@ -260,6 +260,11 @@ export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria
       <DeliveryChecklist checks={item.evidence} />
       <CriteriaStatus item={item} compact={compactCriteria} onReview={onReview} canAnswer={data.can_answer} />
     </>
+  );
+  if (card && item.phase === "unsent") return (
+    <article data-progress-card {...rowProps(own)} className="ui-ai__card hm-unsent-card">
+      <Unsent item={item} />
+    </article>
   );
   if (card) return (
     <InboxRow own={own} now={now} card={card} failed={failed} title={item.title} text={stuck ? whyAsked(stuck) : item.detail} word={word} meta={item.trigger_id && t`定时任务`} notice={unheard} acts={acts}>
