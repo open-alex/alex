@@ -47,7 +47,7 @@ func overOnCard(ctx context.Context, h *Hub, w limitWait, state FeishuTurnState,
 			if !snap.Restricted && r.target.WebBaseURL != "" {
 				snap.WebURL = strings.TrimRight(r.target.WebBaseURL, "/") + "/c/" + snap.ThreadID
 			}
-			if sess, err := h.store.GetSession(ctx, it.SessionID); err == nil && !p.Shown.Brief {
+			if sess, err := h.store.GetSession(ctx, it.SessionID); err == nil {
 				snap.NodeName, snap.Harness, snap.Model = nodeLabel(ctx, h, sess.NodeID), string(sess.Harness), sess.Model
 			}
 			err = rich.ReopenTurnCard(r.target, p.Shown.Card, p.Shown.Message, h.now().Sub(row.CreatedAt)).

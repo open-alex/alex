@@ -109,10 +109,7 @@ func (m *feishuLiveManager) endRecalled(ctx context.Context, message string) {
 	text := say.T("这句已经撤回，不会再发。")
 	told := correct(ctx, m.hub, row, text)
 	if t := m.cardOf(row.ID); t != nil {
-		t.mu.Lock()
-		shows := t.hasCard()
-		t.mu.Unlock()
-		if told = told || shows; shows {
+		if told = told || t.showProcess; t.showProcess {
 			t.end(text, FeishuTurnStateUnsent)
 		} else {
 			t.end("", FeishuTurnStateCanceled)

@@ -128,15 +128,13 @@ func TestFeishuRetryTappedTwiceIsOne(t *testing.T) {
 // "/stop" stands in the conversation as the last thing the owner said. "重试" on the
 // card that was stopped sent that to the executor.
 func TestFeishuRetryAfterAStopSendsTheWork(t *testing.T) {
-	d := newRefusedDesk(t, false, true) // held up until the small card may come soon
-	d.h.feishuLive.slow = 200 * time.Millisecond
-	d.begins()
-	cmd := d.free(1)
+	d := newRefusedDesk(t, true, false).begins()
+	cmd := d.mac.taken(1)
 	d.mac.works(cmd, "cli-1")
 	d.says("om_b", "整理交接手册")
 	d.mac.answers(cmd, "好了")
 	next := d.mac.taken(2)
-	waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, d.h, "om_b") }, "the small card")
+	waitForCondition(t, 5*time.Second, func() bool { return keepsCard(t, d.h, "om_b") }, "the card")
 	go func() { d.mac.stopped(1); d.mac.killed(next) }()
 	tellFeishu(t, d.h, "om_s", "/stop")
 	d.reads("om_b", "", "重试")

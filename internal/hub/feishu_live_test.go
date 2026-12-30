@@ -757,39 +757,76 @@ func TestFeishuLiveCardKitFallbackAndImageFallback(t *testing.T) {
 	}
 }
 
-func TestFeishuLiveQuietModeShowProcessFalse(t *testing.T) {
-	ctx := context.Background()
-	mock := newMockFeishuOpenAPI(t)
-	h, _ := setupFeishuLiveHub(t, mock, false)
-	defer h.StopFeishu(ctx)
-
-	res, err := h.HandleFeishuInbound(ctx, FeishuInboundEvent{
-		MessageID: "om_origin_quiet",
-		ChatID:    "oc_chat_q",
-		ChatType:  "p2p",
-		SenderID:  "ou_owner",
-		MsgType:   "text",
-		Text:      "安静模式",
-	})
-	if err != nil {
-		t.Fatalf("HandleFeishuInbound: %v", err)
+// With the process switched off, the mark on the message is all there is while the
+// work goes on, however long that takes. Then one message says how it ended, and
+// nothing of the way there. What the owner has to do himself still comes at once.
+func TestFeishuQuietModeSaysOnlyHowItEnded(t *testing.T) {
+	const answer = "最慢的是 internal/hub。"
+	for name, tc := range map[string]struct {
+		end        func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams)
+		says, mark string
+	}{
+		"做完": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.answers(cmd, answer)
+		}, answer, "DONE"},
+		"没做完": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.fails(cmd, domain.ErrProtocol, "它自己停了")
+		}, "没做完", "ERROR"},
+		"写了一半没做完": {func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mac.says(cmd, "2", "最慢的是")
+			mac.fails(cmd, domain.ErrProtocol, "它自己停了")
+		}, "最慢的是", "ERROR"},
+		"在网页上停下": {func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
+			mustStop(t, h, cmd.ThreadID, "正在停止")
+			mac.killed(cmd)
+		}, "已停止。", ""},
+	} {
+		for _, restart := range []bool{false, true} {
+			t.Run(name+map[bool]string{true: "，中间重启过"}[restart], func(t *testing.T) {
+				h, mac, mock, _ := ownerPhone(t)
+				showProcess(t, h, false)
+				h.feishuLive.tick = 20 * time.Millisecond
+				tellFeishu(t, h, "om_a", "查一下哪个包的测试最慢")
+				cmd := mac.dispatched(1)
+				waitForCondition(t, 5*time.Second, func() bool { return keepsMark(t, h, "om_a") }, "the mark")
+				mac.event(cmd.SessionID, protocol.EventActivityNote, ending(cmd, map[string]any{"kind": "thinking", "text": "先比较用时"}))
+				mac.says(cmd, "1", "我先跑一遍。")
+				mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": "toolu_1", "kind": "command", "tool": "Bash", "target": "go test ./..."}))
+				if restart {
+					h = rebootHub(t, h, mac, cmd.SessionID)
+					h.StartOutboxWorker(t.Context())
+					t.Cleanup(h.StopOutboxWorker)
+				}
+				h.SetClock(func() time.Time { return time.Now().Add(2 * time.Minute) })
+				mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_1", "payload": `{"tool":"Bash","args":{"command":"make"}}`})
+				waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "Alarm" && cardsUnder(mock, "om_a") == 1 }, "the request")
+				if _, err := h.resolveApprovalWithSource(t.Context(), "apr_1", true, "owner", "web", "", false); err != nil {
+					t.Fatal(err)
+				}
+				waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == "OnIt" }, "the work to go on")
+				mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": "toolu_1", "kind": "command", "tool": "Bash", "target": "go test ./...", "status": "ok"}))
+				time.Sleep(200 * time.Millisecond) // several looks at the turn
+				if n := cardsUnder(mock, "om_a"); n != 1 || mock.countPathContains("/cardkit/v1/cards", http.MethodPost) != 0 {
+					t.Fatalf("%d cards while it works:\n%s", n, mock.under("om_a"))
+				}
+				tc.end(t, h, mac, cmd)
+				waitForCondition(t, 5*time.Second, func() bool { return mock.mark("om_a") == tc.mark && cardsUnder(mock, "om_a") > 1 }, "the end")
+				cards, _ := mock.repliesTo("om_a")
+				if len(cards) != 2 || mock.countPathContains("/cardkit/v1/cards", http.MethodPost) != 0 {
+					t.Fatalf("%d cards:\n%s", len(cards), mock.under("om_a"))
+				}
+				said := cardWords(cards[1])
+				if !strings.Contains(said, tc.says) {
+					t.Errorf("no %q in\n%s", tc.says, said)
+				}
+				for _, way := range []string{"先比较用时", "我先跑一遍", "go test", "边做边说", "运行命令", "Claude"} {
+					if strings.Contains(said, way) {
+						t.Errorf("shows the process, %q:\n%s", way, said)
+					}
+				}
+			})
+		}
 	}
-
-	waitForCondition(t, 3*time.Second, func() bool {
-		return mock.countPathContains("/reactions", http.MethodPost) >= 1
-	}, "OnIt reaction in quiet mode")
-
-	// No TurnCard should be created while running.
-	if mock.countPathContains("/cardkit/v1/cards", http.MethodPost) != 0 || mock.countPathContains("/reply", http.MethodPost) != 0 {
-		t.Fatal("quiet mode must not open a TurnCard while running")
-	}
-
-	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"安静回复结果"}`)})
-	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{}`)})
-
-	waitForCondition(t, 3*time.Second, func() bool {
-		return mock.countPathContains("/om_origin_quiet/reply", http.MethodPost) == 1
-	}, "final static reply card in quiet mode")
 }
 
 func TestFeishuLiveChainAnchorRetry429AndPermGuard(t *testing.T) {
@@ -1320,6 +1357,9 @@ func TestFeishuSlashCommandsProcessToggle(t *testing.T) {
 
 	// 1. /process (status = off)
 	sendSlash("om_sl_1", "/process")
+	if got := mock.under("om_sl_1"); !strings.Contains(got, "做完只发结论") {
+		t.Fatalf("/process says %s", got)
+	}
 	// 2. /process on (with mention prefix)
 	sendSlash("om_sl_2", "@_user_1 /process on")
 	if !h.GetFeishuConfig(ctx).ShowProcessEnabled() {
