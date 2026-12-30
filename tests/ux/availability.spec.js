@@ -1,7 +1,7 @@
 import { connect, pair } from "./device.js";
 import { captureProof } from "./demo-device.js";
 import { test, expect, settingsSection, visit } from "./fixture.js";
-import { mode, models, option, runBy } from "./home.js";
+import { mode, models, option, runBy, tiers } from "./home.js";
 
 test.use({ entry: "domain", here: false, sealed: true });
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -75,7 +75,7 @@ for (const width of [390, 1440]) {
       // Pick only a model while the executor is automatic. After Codex
       // disappears, this ID cannot be sent to the remaining Claude candidate.
       await draft.goto("/c");
-      await (await models(draft)).getByRole("radio", { name: /^gpt-5\.4(?!-)/ }).click();
+      await (await models(draft)).getByRole("option", { name: /^gpt-5\.4(?!-)/ }).click();
       await input(draft).fill("请核对本周日程");
       await page.goto("/");
       await visit(page, "模型");
@@ -87,15 +87,14 @@ for (const width of [390, 1440]) {
       await expect(blocked).toBeVisible();
       await expect(button(draft, "发送消息")).toBeDisabled();
       await expect(input(draft)).toHaveValue("请核对本周日程");
-      await option(draft, "档位");
-      await draft.getByRole("group", { name: "档位" }).getByRole("menuitemradio", { name: /^日常主力/ }).click();
+      await (await tiers(draft)).getByRole("menuitemradio", { name: /^日常主力/ }).click();
       await expect(blocked).toHaveCount(0);
       const automatic = await device.say(draft, "请核对本周日程", { harness: "cc", model: "claude-sonnet-4-6" });
       expect([automatic.tier, automatic.harness, automatic.model]).toEqual(["workhorse", undefined, undefined]);
       await edit("恢复", "Codex");
       await draft.goto("/c");
       await runBy(draft, { by: "Codex" });
-      await (await models(draft)).getByRole("radio", { name: /^gpt-5\.4(?!-)/ }).click();
+      await (await models(draft)).getByRole("option", { name: /^gpt-5\.4(?!-)/ }).click();
       await input(draft).fill("请核对这周的值班表");
       // Hold the first tab's write until another tab has saved its change.
       // Both started from an empty list. Neither may undo what the other did.
@@ -161,12 +160,12 @@ for (const width of [390, 1440]) {
       await expect(group.getByRole("menuitemradio", { name: /Claude/ })).toHaveCount(0);
       await draft.keyboard.press("Escape");
       const list = await models(draft);
-      await expect(list.getByRole("radio", { name: /^gpt-5\.4(?!-)/ })).toHaveCount(0);
+      await expect(list.getByRole("option", { name: /^gpt-5\.4(?!-)/ })).toHaveCount(0);
       await list.getByLabel("搜索模型").fill(" GPT-5.4 ");
       await list.getByLabel("搜索模型").press("Enter");
       await expect(list.getByText(/这个模型已移除/)).toBeVisible();
-      await expect(list.getByRole("radio", { name: /使用自定义/ })).toHaveCount(0);
-      await list.getByRole("radio", { name: /^gpt-5\.4-mini/ }).click();
+      await expect(list.getByRole("option", { name: /使用自定义/ })).toHaveCount(0);
+      await list.getByRole("option", { name: /^gpt-5\.4-mini/ }).click();
       await expect(button(draft, "发送消息")).toBeEnabled();
       await device.say(draft, "请核对这周的值班表", { harness: "codex", model: "gpt-5.4-mini" });
       await edit("恢复", "Claude Code");
@@ -180,7 +179,7 @@ for (const width of [390, 1440]) {
       // A custom ID is also a deliberate choice of this executor.
       await page.goto("/c");
       const picker = await models(page);
-      await expect(picker.getByRole("radio", { name: /^gpt-5\.4-mini/ })).toBeVisible();
+      await expect(picker.getByRole("option", { name: /^gpt-5\.4-mini/ })).toBeVisible();
       await picker.getByLabel("搜索模型").fill("gpt-5.3-codex");
       await picker.getByLabel("搜索模型").press("Enter");
       const pair = { harness: "codex", model: "gpt-5.3-codex" };
@@ -199,12 +198,12 @@ for (const width of [390, 1440]) {
       await expect(blocked).toBeVisible();
       await expect(button(draft, "发送消息")).toBeDisabled();
       const pi = await models(draft);
-      await expect(pi.getByRole("radio", { name: /默认|pi-default|qwen3-8b/ })).toHaveCount(0);
+      await expect(pi.getByRole("option", { name: /默认|pi-default|qwen3-8b/ })).toHaveCount(0);
       await pi.getByLabel("搜索模型").fill("PI-DEFAULT");
       await pi.getByLabel("搜索模型").press("Enter");
-      await expect(pi.getByRole("radio", { name: /使用自定义/ })).toHaveCount(0);
+      await expect(pi.getByRole("option", { name: /使用自定义/ })).toHaveCount(0);
       await pi.getByLabel("搜索模型").fill("");
-      await pi.getByRole("radio", { name: "qwen3-14b" }).click();
+      await pi.getByRole("option", { name: "qwen3-14b" }).click();
       await expect(blocked).toHaveCount(0);
       await expect(button(draft, "发送消息")).toBeEnabled();
     } finally {

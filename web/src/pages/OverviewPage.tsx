@@ -11,6 +11,7 @@ import { Composer, type Citable, type Recent } from "@/components/chat/Composer"
 import { useHomeNotices } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
+import { useReleases } from "@/components/home/Publishing";
 import { Side, Strip, useWork } from "@/components/home/Side";
 import { tint } from "@/components/home/Stream";
 import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
@@ -167,6 +168,7 @@ export function OverviewPage() {
     members: !line.query.isPlaceholderData ? line.newest?.task_scope : undefined,
     loading: line.query.isPending || line.query.isPlaceholderData,
   } : null);
+  const releases = useReleases();
   const toOwner = () => { work.pick(null); setPanel(true); };
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 
@@ -184,7 +186,7 @@ export function OverviewPage() {
     <>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
-      <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick("list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
@@ -225,7 +227,7 @@ export function OverviewPage() {
             offer={offer}
             onOfferDone={() => setOffer(null)}
             placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            above={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+            above={phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}
           />
         </section>
       </Look>

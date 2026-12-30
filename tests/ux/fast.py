@@ -84,6 +84,7 @@ AREAS = {
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
     r"availability|/tiers[.]go|modelspage|useRunner|runtime_config|/node_hub[.]go": {"availability"},
+    r"/model-picker[.]tsx|/(?:chat/composer|chat/userunner|lib/choice)[.]tsx?": {"model-picker", "availability"},
     r"permission|availability|runtime_config|/adapter/(?:codex|claude)[.]go": {"feishu-day"},
     r"permission|followup|/lib/composer\.": {"followup"},
     r"worktree|copy|copies": {"copy"},

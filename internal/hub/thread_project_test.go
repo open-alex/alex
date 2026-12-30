@@ -339,6 +339,42 @@ func TestDeletingAProjectKeepsWhatIsInIt(t *testing.T) {
 	}
 }
 
+// What is at work goes on where it was, and is listed in the other project at once.
+func TestAProjectIsMergedWhileItIsAtWork(t *testing.T) {
+	h, mac := ownerDesk(t)
+	ids := map[string]string{}
+	for name, folders := range map[string][]store.ProjectFolder{"Drill": {{NodeID: mac.id, Path: hostedRepo, VCS: "git"}}, "Alex": nil} {
+		id, err := h.store.SaveProject(t.Context(), store.Project{Name: name, Folders: folders})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	id := chat(t, h, "标签太长", withCC(nil)).ThreadID
+	turn := mac.dispatched(1)
+	if w := webCall(t, h, "PUT", "/api/v1/threads/"+string(id)+"/project", map[string]any{"project": ids["Drill"]}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	merge := func(want int, from, into string, edit func(*http.Request)) {
+		t.Helper()
+		if w := webCall(t, h, "POST", "/api/v1/projects/merge", map[string]any{"from": from, "into": into}, edit); w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	merge(401, ids["Drill"], ids["Alex"], func(r *http.Request) { r.Header.Del("X-Alex-Web"); r.RemoteAddr = "192.0.2.2:5000" })
+	merge(400, ids["Drill"], "", viaDomain)
+	merge(409, ids["Drill"], ids["Drill"], viaDomain)
+	merge(200, ids["Drill"], ids["Alex"], viaDomain)
+	merge(404, ids["Drill"], ids["Alex"], viaDomain)
+	if got := listedIn(t, h, id); got != "Alex:" {
+		t.Errorf("it is in %q", got)
+	}
+	mac.answers(turn, "改短了。")
+	if sess, err := h.store.GetLatestSessionByThread(t.Context(), id); err != nil || sess.ID != turn.SessionID {
+		t.Errorf("another session: %+v, %v", sess, err)
+	}
+}
+
 // Those about one matter go together, and taking it back puts each where it was, not all
 // in one place.
 func TestFilingAMatterCanBeTakenBack(t *testing.T) {

@@ -946,7 +946,9 @@ msgstr "《{0}》归到「{1}」了，同一件事的 {many} 条一起"
 msgid "《{0}》整件并过去，以后用选中那件的名字。"
 msgstr "《{0}》整件并过去，以后用选中那件的名字。"
 
+#. placeholder {0}: hue.name
 #. placeholder {0}: p.name
+#: src/components/shell/Tree.tsx
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
 msgstr "「{0}」"
@@ -966,10 +968,26 @@ msgstr "「{0}」不再列在这里"
 msgid "「{0}」已创建并接入"
 msgstr "「{0}」已创建并接入"
 
-#. placeholder {0}: hue.name
+#. placeholder {0}: project.name
+#. placeholder {1}: to.name
+#: src/components/MergeProject.tsx
+msgid "「{0}」并进「{1}」了"
+msgstr "「{0}」并进「{1}」了"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
+msgstr "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
+
+#. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
-msgid "「{0}」的颜色"
-msgstr "「{0}」的颜色"
+msgid "「{0}」的更多操作"
+msgstr "「{0}」的更多操作"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "「{0}」的自动检查会停，还没提交的改动留在目录里。"
+msgstr "「{0}」的自动检查会停，还没提交的改动留在目录里。"
 
 #: src/components/shell/Tree.tsx
 msgid "「{name}」的更多操作"
@@ -1429,6 +1447,7 @@ msgstr "上次连上时，程序是 {at} 启动的"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Tree.tsx
 msgid "上移"
 msgstr "上移"
 
@@ -1487,6 +1506,7 @@ msgstr "下次需要远程升级时，在独立节点的 node up 启动参数中
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
+#: src/components/shell/Tree.tsx
 msgid "下移"
 msgstr "下移"
 
@@ -2944,6 +2964,10 @@ msgstr "先点下面的「启动监听」。"
 msgid "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
 msgstr "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
 
+#: src/components/MergeProject.tsx
+msgid "先选合并到哪个项目"
+msgstr "先选合并到哪个项目"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "免打扰时区"
 msgstr "免打扰时区"
@@ -3121,6 +3145,10 @@ msgstr "关联已有事项"
 #: src/pages/MissionsPage.tsx
 msgid "关联已有对话"
 msgstr "关联已有对话"
+
+#: src/components/MergeProject.tsx
+msgid "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
+msgstr "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
 
 #: src/pages/MissionsPage.tsx
 msgid "关联项目"
@@ -3339,6 +3367,10 @@ msgstr "最近 24 小时暂无用量记录。"
 #: src/components/shell/twigs.ts
 msgid "最近 7 天"
 msgstr "最近 7 天"
+
+#: src/components/home/Publishing.tsx
+msgid "最近上线"
+msgstr "最近上线"
 
 #. placeholder {0}: last.reply_message_id && last.status === "done" ? t`有结果` : stateName(last.status)
 #: src/pages/MissionsPage.tsx
@@ -4082,6 +4114,14 @@ msgstr "发到群里的话"
 msgid "发到飞书私聊"
 msgstr "发到飞书私聊"
 
+#: src/components/home/Publishing.tsx
+msgid "发布"
+msgstr "发布"
+
+#: src/components/home/Side.tsx
+msgid "发布 {going} 项"
+msgstr "发布 {going} 项"
+
 #: src/pages/InstructionCard.tsx
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 msgstr "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
@@ -4132,6 +4172,7 @@ msgstr "取回了《{0}》"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MeetPortrait.tsx
+#: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -4504,6 +4545,27 @@ msgstr "各设备安装与熔断状态"
 #: src/pages/SettingsPage.tsx
 msgid "各项目的约定"
 msgstr "各项目的约定"
+
+#: src/components/MergeProject.tsx
+msgid "合并"
+msgstr "合并"
+
+#: src/components/MergeProject.tsx
+msgid "合并到"
+msgstr "合并到"
+
+#: src/pages/ProjectsPage.tsx
+msgid "合并到…"
+msgstr "合并到…"
+
+#: src/components/shell/Tree.tsx
+msgid "合并到别的项目…"
+msgstr "合并到别的项目…"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "合并项目「{0}」"
+msgstr "合并项目「{0}」"
 
 #. placeholder {0}: res.topic?.title ?? ""
 #: src/components/topics/TopicMenu.tsx
@@ -5459,6 +5521,10 @@ msgstr "对话加载失败，请检查链接或重试。"
 msgid "对话名字"
 msgstr "对话名字"
 
+#: src/components/MergeProject.tsx
+msgid "对话和事项都过去，正在跑的接着跑。"
+msgstr "对话和事项都过去，正在跑的接着跑。"
+
 #: src/pages/AppearanceCard.tsx
 msgid "对话正文"
 msgstr "对话正文"
@@ -5678,6 +5744,7 @@ msgstr "左侧栏"
 msgid "左侧栏 (⌘B)"
 msgstr "左侧栏 (⌘B)"
 
+#: src/components/home/Publishing.tsx
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "已上线"
@@ -6847,7 +6914,7 @@ msgstr "思维导图"
 msgid "思考中"
 msgstr "思考中"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "思考强度"
 msgstr "思考强度"
 
@@ -7075,6 +7142,10 @@ msgstr "打开代码改动标签页"
 msgid "打开原对话"
 msgstr "打开原对话"
 
+#: src/components/home/Publishing.tsx
+msgid "打开在等它的对话"
+msgstr "打开在等它的对话"
+
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
 msgstr "打开完整搜索目录"
@@ -7136,6 +7207,10 @@ msgstr "打开飞书搜索机器人发一句「你好」，它只回答你本人
 #: src/pages/PermissionCard.tsx
 msgid "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
+
+#: src/components/home/Publishing.tsx
+msgid "扣住了"
+msgstr "扣住了"
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
@@ -7644,11 +7719,20 @@ msgstr "换颜色"
 msgid "授权此工具"
 msgstr "授权此工具"
 
+#: src/components/home/Publishing.tsx
+msgid "排第 {nth}"
+msgstr "排第 {nth}"
+
+#: src/components/home/Publishing.tsx
+msgid "排第 {nth}，等前面 {checking} 项检查完"
+msgstr "排第 {nth}，等前面 {checking} 项检查完"
+
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "排队上线"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/home/Publishing.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 msgid "排队中"
@@ -7873,7 +7957,7 @@ msgstr "搜索探测到的模型或输入自定义模型 ID…"
 msgid "搜索本人原话"
 msgstr "搜索本人原话"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型"
 msgstr "搜索模型"
 
@@ -7881,7 +7965,7 @@ msgstr "搜索模型"
 msgid "搜索模型 ID、名称或说明…"
 msgstr "搜索模型 ID、名称或说明…"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型或输入自定义 ID…"
 msgstr "搜索模型或输入自定义 ID…"
 
@@ -8015,6 +8099,7 @@ msgstr "收回"
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Failed.tsx
+#: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
 #: src/components/models/TierSheet.tsx
@@ -8739,6 +8824,10 @@ msgstr "有人私聊机器人，它没有回答"
 msgid "有人问：「{0}」"
 msgstr "有人问：「{0}」"
 
+#: src/components/home/Publishing.tsx
+msgid "有对话在等"
+msgstr "有对话在等"
+
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
 msgstr "有改动没保存"
@@ -9400,6 +9489,10 @@ msgstr "档位名称"
 msgid "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 msgstr "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 
+#: src/components/home/Publishing.tsx
+msgid "检查中"
+msgstr "检查中"
+
 #: src/pages/MissionsPage.tsx
 msgid "检查原对话 ↗"
 msgstr "检查原对话 ↗"
@@ -9449,7 +9542,7 @@ msgstr "检索知识库"
 msgid "概览"
 msgstr "概览"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
@@ -9487,6 +9580,10 @@ msgstr "模型只选了 Codex，它在群里看不到仓库。要看仓库，再
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型名"
 msgstr "模型名"
+
+#: src/components/chat/Composer.tsx
+msgid "模型和思考强度"
+msgstr "模型和思考强度"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型地址"
@@ -10153,6 +10250,10 @@ msgstr "没有可添加的本人原话。"
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "没有可见子目录，可选择当前目录。"
 
+#: src/components/affect/model-picker.tsx
+msgid "没有可选的模型"
+msgstr "没有可选的模型"
+
 #: src/components/home/Side.tsx
 #: src/components/shell/Tree.tsx
 msgid "没有在做的"
@@ -10371,6 +10472,10 @@ msgstr "没读到群列表：{0}"
 #: src/pages/AutomationsPage.tsx
 msgid "没跑成：{0}"
 msgstr "没跑成：{0}"
+
+#: src/components/home/Publishing.tsx
+msgid "没过"
+msgstr "没过"
 
 #: src/components/shell/twigs.ts
 msgid "没连上"
@@ -10659,6 +10764,10 @@ msgstr "版本过旧"
 #: src/pages/NodesPage.tsx
 msgid "状态"
 msgstr "状态"
+
+#: src/components/home/Publishing.tsx
+msgid "状态不明"
+msgstr "状态不明"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "状态图"
@@ -10988,6 +11097,7 @@ msgid "看了 {0} 句，共 {1} 句"
 msgstr "看了 {0} 句，共 {1} 句"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 msgid "看全文"
 msgstr "看全文"
@@ -13751,6 +13861,10 @@ msgstr "适用端 · {0}"
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 
+#: src/components/MergeProject.tsx
+msgid "选一个项目"
+msgstr "选一个项目"
+
 #: src/components/RouteQuestions.tsx
 msgid "选一件"
 msgstr "选一件"
@@ -13940,6 +14054,11 @@ msgstr "配置已变更，发送后将开启新会话并继承工作状态"
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
 msgstr "配色预设"
+
+#. placeholder {0}: project.name
+#: src/components/MergeProject.tsx
+msgid "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
+msgstr "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
 
 #: src/components/home/SaidRow.tsx
 msgid "重发"
@@ -14225,6 +14344,10 @@ msgstr "预览助理身份变更"
 msgid "预览变更"
 msgstr "预览变更"
 
+#: src/components/shell/Tree.tsx
+msgid "颜色"
+msgstr "颜色"
+
 #: src/pages/SkinEditor.tsx
 msgid "颜色请填六位十六进制值，例如 #0285FF。"
 msgstr "颜色请填六位十六进制值，例如 #0285FF。"
@@ -14398,10 +14521,6 @@ msgstr "黄色"
 #: src/pages/ModelsPage.tsx
 msgid "默认"
 msgstr "默认"
-
-#: src/components/chat/Composer.tsx
-msgid "默认 ({defaultModel})"
-msgstr "默认 ({defaultModel})"
 
 #: src/components/chat/Composer.tsx
 msgid "默认 ({usual})"

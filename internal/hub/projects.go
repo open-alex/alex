@@ -151,6 +151,40 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+// mergeProjects puts one project into another one. What runs keeps its session, see DeleteProject.
+func mergeProjects(h *Hub) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !h.ownerWorkspace(r) {
+			http.Error(w, say.T("请在本人网页打开项目"), http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var in struct{ From, Into string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil || in.From == "" || in.Into == "" {
+			http.Error(w, say.T("请选另一个项目"), http.StatusBadRequest)
+			return
+		}
+		h.missionMu.Lock()
+		err := h.store.MergeProject(r.Context(), in.From, in.Into)
+		h.missionMu.Unlock()
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, say.T("这个项目已经不在了，请刷新页面"), http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		projectGone(r.Context(), h, in.From)
+		h.bus.Publish("project.deleted", map[string]string{"id": in.From, "into": in.Into})
+		writeJSON(w, http.StatusOK, map[string]string{"id": in.Into})
+	}
+}
+
 func (h *Hub) changeMission(w http.ResponseWriter, r *http.Request, mid domain.MissionID) {
 	if !h.ownerWorkspace(r) {
 		http.Error(w, say.T("请在本人网页管理事项"), http.StatusForbidden)

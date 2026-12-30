@@ -106,10 +106,11 @@ SOFTWARE.
 affectUI (https://www.affectui.com)
 The *-clean.tsx files in web/src/components/affect are MIT licensed,
 Copyright (c) 2026 Florian Höller (adfects). Each file links to the full text.
-web/src/components/affect/agent-tree.tsx and web/src/components/affect/approval-card.tsx
-are part of affectUI Pro. They are licensed under https://www.affectui.com/license,
-not under the license of this project. Do not copy them out of this project.
-Using them elsewhere needs a license of your own.
+web/src/components/affect/agent-tree.tsx,
+web/src/components/affect/approval-card.tsx and
+web/src/components/affect/model-picker.tsx are part of affectUI Pro. They are licensed
+under https://www.affectui.com/license, not under the license of this project.
+Do not copy them out of this project. Using them elsewhere needs a license of your own.
 
 Ramulus (https://github.com/ramulus-ai/ramulus, commit 861ba8f, and its public demo page)
 The styles in web/src/styles/look/wide.css and phone.css, and the page structure

@@ -20,6 +20,11 @@
   width: 100%;
   justify-content: center;
 }
+/* On the home timeline nothing but space parts one matter from the next. An
+   answer stays close to the words it answers; whatever else comes stands off.
+   A margin, not padding: scrolling to a line goes by the edge of its box. */
+.look [data-look=prose] [data-timeline] .companion-vrow + .companion-vrow:not([data-follows]) { margin-top: 24px; }
+.look [data-look=prose] [data-timeline] :is(.is-date, .hm-away) + .companion-vrow:not([data-follows]) { margin-top: 0; }
 .look [data-look=prose] .companion-msg-row.is-companion {
   display: flex;
   align-items: stretch;

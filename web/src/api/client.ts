@@ -817,6 +817,8 @@ export interface PageLayout {
   tree?: { by: "project" | "device" | "state" | "time" | "folder"; shut: Record<string, boolean> };
   /** 项目的颜色，按项目的编号记 */
   colors?: Record<string, DotColor>;
+  /** 项目照他排的先后，写的是编号。不在里面的是新的 */
+  projects?: string[];
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */
@@ -1131,6 +1133,18 @@ export interface WaitInfo {
   next_at?: string;
   count: number;
   note?: string;
+}
+
+/** 发版工具写的一项改动。unknown 是 Alex 不认识的状态。 */
+export interface PublishingItem {
+  commit?: string;
+  title: string;
+  state: "queued" | "checking" | "live" | "failed" | "held" | "unknown";
+  reason?: string;
+  at?: string;
+  version?: string;
+  /** 正等着这个提交的对话。 */
+  thread_id?: string;
 }
 
 export interface ProgressSnapshot {
@@ -1836,6 +1850,8 @@ export const api = {
     }),
   changeHandover: (threadId: string, body: { action: "drop" | "take"; mission_id?: string; thread_id?: string; days?: number }) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/handover`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  /** 新的在前。没有发版工具写过就是空的。 */
+  publishing: () => reqJSON<{ items: PublishingItem[] }>("/api/v1/publishing", { headers: webHeaders, cache: "no-store" }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
@@ -1871,6 +1887,8 @@ export const api = {
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
   deleteProject: (id: string) => reqJSON<{ id: string }>("/api/v1/projects?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
   filing: () => reqJSON<Filing>("/api/v1/projects/filing", { headers: webHeaders, cache: "no-store" }),
+  /** 把 from 整个并进 into，from 就没有了。 */
+  mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
