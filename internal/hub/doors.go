@@ -215,6 +215,7 @@ var toolDoors = map[string]door{
 	ownerRequestTool:         {who: onlyTheOwner}, // ownerRequest looks for his very sentence
 	protocol.DeskStartTool:   {who: onlyTheOwner}, // deskStart looks whose turn it is, and only his desk has it
 	protocol.DeskStopTool:    {who: onlyTheOwner}, // it only asks him, see deskStop
+	protocol.DeskPassTool:    {who: onlyTheOwner}, // deskPass sends on his own words and nothing else
 	"alex_mission_revise":    {who: whoseItIs, about: "goal", say: notYourGoal},
 	"alex_task_update":       {who: whoseItIs, about: "task", say: notYourGoal},
 	"alex_session_send":      {who: whoeverSpeaks}, // goes on in the name of the turn it is called in, see aModel

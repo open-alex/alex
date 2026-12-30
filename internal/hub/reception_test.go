@@ -1,0 +1,145 @@
+package hub
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+// A desk that is busy leaves its seat to another and goes on as it was, with its tools.
+func TestSeatIsLeftByTheBusy(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.says("整理甲项目的手册", nil)
+	old := r.desk
+	a := r.turn(1)
+	r.mac.begins(a)
+	mine := eventAbout(t, a, "整理甲项目的手册")
+	listed := func(id domain.ThreadID) bool {
+		w := webCall(t, r.h, "GET", "/api/v1/threads", nil, viaLocal)
+		return w.Code == 200 && strings.Contains(w.Body.String(), string(id))
+	}
+	if !listed(old) {
+		t.Fatal("what the desk is doing is not in the list")
+	}
+
+	next := r.says("用一句话解释日食", nil)
+	if next.ThreadID == old || next.Held || readDesk(t.Context(), r.h).Thread != next.ThreadID {
+		t.Fatalf("not heard by a new one: %+v", next)
+	}
+	b := r.work(next.ThreadID, 1)
+	if !b.Desk || strings.Contains(b.LedgerBlock, mine) {
+		t.Fatalf("desk %v:\n%s", b.Desk, b.LedgerBlock)
+	}
+	r.told(b, "你是本人的总台", "整理甲项目的手册", string(old), "在做", "上一位接待")
+	if th, _ := r.h.store.GetThread(t.Context(), old); th.Title != "整理甲项目的手册" {
+		t.Fatalf("it is still called %q", th.Title)
+	}
+	// What the one that left was asked stays in its own hands, also when it is over.
+	r.settles(b, "done", "", eventAbout(t, b, "日食"))
+	r.ends(b, "月亮挡住了太阳。")
+	time.Sleep(400 * time.Millisecond)
+	tendDesk(t.Context(), r.h)
+	if got := len(r.turns(next.ThreadID)); got != 1 {
+		t.Fatalf("the new one was woken for what another does: %d turns", got)
+	}
+	r.settles(a, "done", "", mine)
+	r.ends(a, "手册整理好了。")
+	tell(t, r.h, old, "再补一页目录", nil)
+	if again := r.work(old, 2); !again.Desk {
+		t.Fatal("its tools changed, so its session would begin again")
+	}
+}
+
+func TestSeatIsLeftWhenLongUnused(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.says("记一下周五交材料", nil)
+	first := r.desk
+	a := r.turn(1)
+	r.settles(a, "done", "", eventAbout(t, a, "周五"))
+	r.ends(a, "记下了。")
+
+	later := func(by time.Duration) { r.h.SetClock(func() time.Time { return time.Now().Add(by) }) }
+	later(seatStale - time.Minute)
+	if res := r.says("改成周四", nil); res.ThreadID != first {
+		t.Fatalf("still warm: %+v", res)
+	}
+	b := r.turn(2)
+	r.settles(b, "done", "", eventAbout(t, b, "改成周四"))
+	r.ends(b, "改好了。")
+	later(seatStale + time.Minute)
+	res := r.says("明天天气怎么样", nil)
+	if res.ThreadID == first {
+		t.Fatal("cold, and still asked")
+	}
+	r.told(r.work(res.ThreadID, 1), "别的对话手上的事", "上一位接待", "改好了")
+}
+
+// What adds to another matter goes there word for word and stands there only.
+func TestSeatPassesWordsOn(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	r.says("整理甲项目的手册", nil)
+	old := r.desk
+	a := r.turn(1)
+	r.settles(a, "done", "", eventAbout(t, a, "整理甲项目的手册"))
+	r.ends(a, "手册整理好了。")
+	r.h.SetClock(func() time.Time { return time.Now().Add(seatStale + time.Minute) })
+
+	const words = "手册里再补一页目录"
+	res := r.says(words, nil)
+	b := r.work(res.ThreadID, 1)
+	out, why := r.uses(b, protocol.DeskPassTool, map[string]any{"thread_id": old})
+	if why != "" || out["thread_id"] != string(old) {
+		t.Fatal(why, out)
+	}
+	more := r.work(old, 2)
+	if !more.Desk || !strings.Contains(more.UserPrompt, words) {
+		t.Fatalf("%+v", more)
+	}
+	r.ends(b, "交过去了。")
+	r.ends(more, "目录补好了。")
+	got := reads(timelineOf(t, r.h, "").Rows)
+	if strings.Count(got, "："+words) != 1 || strings.Contains(got, "交过去了") || !strings.Contains(got, "目录补好了") {
+		t.Fatal(got)
+	}
+	// A second try does not send it twice.
+	if _, why := r.uses(b, protocol.DeskPassTool, map[string]any{"thread_id": old}); why == "" || len(r.turns(old)) != 2 {
+		t.Fatal(why, len(r.turns(old)))
+	}
+}
+
+func TestSeatPassesNewWorkToAnother(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	r.says("整理甲项目的手册，先问我要哪一版", nil)
+	old := r.desk
+	a := r.turn(1)
+	r.settles(a, "done", "", eventAbout(t, a, "整理甲项目"))
+	r.ends(a, "要哪一版？")
+
+	const words = "帮我写个请假条"
+	if res := r.says(words, nil); res.ThreadID != old {
+		t.Fatalf("%+v", res)
+	}
+	b := r.turn(2)
+	out, why := r.uses(b, protocol.DeskPassTool, map[string]any{})
+	to, _ := out["thread_id"].(string)
+	if why != "" || to == "" || to == string(old) || readDesk(t.Context(), r.h).Thread != domain.ThreadID(to) {
+		t.Fatal(why, out)
+	}
+	c := r.work(domain.ThreadID(to), 1)
+	if !c.Desk || !strings.Contains(c.UserPrompt, words) {
+		t.Fatalf("%+v", c)
+	}
+	r.told(c, "你是本人的总台", words)
+	r.ends(b, "换一条办。")
+	r.settles(c, "done", "", eventAbout(t, c, words))
+	r.ends(c, "请假条写好了。")
+	got := reads(timelineOf(t, r.h, "").Rows)
+	if strings.Count(got, "："+words) != 1 || strings.Contains(got, "换一条办") || !strings.Contains(got, "请假条写好了") {
+		t.Fatal(got)
+	}
+}

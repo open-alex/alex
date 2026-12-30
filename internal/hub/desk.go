@@ -19,7 +19,7 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// The front desk is one lasting conversation of the owner's. It handles home page messages
+// The owner's conversations take turns at the front desk. It handles home page messages
 // that have neither an explicit destination nor a confident continuation. It hands work out
 // to conversations of their own and hears how that went. Whatever reaches it lies in an inbox until it is settled,
 // see store.DeskEvent, and goes to the model as any other words do: a turn is told at its
@@ -81,6 +81,11 @@ func deskThread(ctx context.Context, h *Hub) (domain.ThreadID, error) {
 		if err == nil && !away {
 			return d.Thread, nil
 		}
+		if err == nil {
+			if err := leftSeat(ctx, h, d.Thread); err != nil {
+				return "", err
+			}
+		}
 	}
 	th, err := openConversation(ctx, h, "web", say.T("总台"), store.ByOwner)
 	if err != nil {
@@ -125,14 +130,20 @@ func deskFor(ctx context.Context, h *Hub, req SendRequest) (domain.ThreadID, boo
 		return "", false
 	}
 	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if err == nil && seatTaken(ctx, h, req, tid, last) {
+		if leaveSeat(ctx, h, tid) != nil {
+			return "", false
+		}
+		if tid, err = deskThread(ctx, h); err != nil {
+			return "", false
+		}
+		_, err = h.store.GetLatestSessionByThread(ctx, tid)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		first := SendRequest{ThreadID: tid, Tier: req.Tier, Harness: req.Harness, ownerBinding: req.ownerBinding, by: req.by}
 		return tid, deskRuns(ctx, h, &first, on)
 	}
-	if err != nil || last.Status == domain.SessionDetachedExternal || awaits(ctx, h, store.Followup{ThreadID: tid, Request: pack(SendRequest{ThreadID: tid, ownerBinding: req.ownerBinding, by: req.by})}) != "" {
-		return "", false
-	}
-	return tid, true
+	return tid, err == nil
 }
 
 // deskRuns picks who sits at the desk: the strongest there is, and rather one that hears
@@ -159,6 +170,13 @@ func deskRuns(ctx context.Context, h *Hub, req *SendRequest, on []domain.NodeID)
 // toDesk shares one classification budget between stopping, continuing a
 // conversation and handing the whole sentence to the desk.
 func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, tid domain.ThreadID) (SendResult, error) {
+	for i := range places { // one that has just left the seat has a name of its own now
+		if places[i].ID != tid && places[i].Title == say.T("总台") {
+			if th, err := h.store.GetThread(ctx, places[i].ID); err == nil {
+				places[i].Thread = th
+			}
+		}
+	}
 	if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
 		log.By, log.Choice, log.Sure = v.by.label(), verb, v.Sure
 		log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
@@ -350,7 +368,11 @@ func deskOpen(ctx context.Context, h *Hub) ([]store.DeskEvent, error) {
 // deskTurn tells a turn that is about to leave for its device what is open, and keeps
 // that it did. Whatever begins a turn there is in the inbox by then.
 func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.DispatchCommandParams) {
-	if p.OnlyTool != "" || !isDesk(ctx, h, p.ThreadID) {
+	if p.OnlyTool != "" {
+		return
+	}
+	if !isDesk(ctx, h, p.ThreadID) {
+		p.Desk = satThere(ctx, h, p.ThreadID) && h.nodes.hasDesk(node) // its tools stay as they were
 		return
 	}
 	defer meetTurn(h, "desk-turn")()
@@ -361,6 +383,7 @@ func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.Dispa
 	if err != nil {
 		return
 	}
+	open = slices.DeleteFunc(open, inOtherHands(p.CommandID))
 	ids := func(list []store.DeskEvent) (ids []string) {
 		for _, e := range list {
 			ids = append(ids, e.ID)
@@ -375,7 +398,14 @@ func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.Dispa
 	if cmp.Or(h.store.CarryDeskEvents(ctx, p.CommandID, ids(open), false), h.store.CarryDeskEvents(ctx, p.CommandID, ids(off), true)) != nil {
 		return
 	}
-	p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n" + deskBlock(ctx, h, append(open, off...), with, len(off) > 0, p.ResumeRef == ""))
+	anew := p.ResumeRef == ""
+	p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n" + deskBlock(ctx, h, append(open, off...), with, len(off) > 0, anew) + matters(ctx, h, p.ThreadID, anew))
+}
+
+// inOtherHands picks what a turn that is still under way has been told of, which is for
+// it to deal with: one that has left the seat goes on with what it was asked there.
+func inOtherHands(turn string) func(store.DeskEvent) bool {
+	return func(e store.DeskEvent) bool { return e.State == store.DeskOpen && e.Turn != "" && e.Turn != turn }
 }
 
 // deskWords are the messages a turn is made of. What is not in the inbox yet is put there:
@@ -654,7 +684,7 @@ func tendDesk(ctx context.Context, h *Hub) {
 		deskTurnsOver(held, h, d.Thread)
 	}()
 	open, err := deskOpen(held, h)
-	open = slices.DeleteFunc(open, func(e store.DeskEvent) bool { return e.Quiet() })
+	open = slices.DeleteFunc(slices.DeleteFunc(open, inOtherHands("")), func(e store.DeskEvent) bool { return e.Quiet() })
 	words := deskNotice(open)
 	if err != nil || len(open) == 0 {
 		if open = deskPutOff(held, h); err != nil || len(open) == 0 {
@@ -741,20 +771,20 @@ func deskNotice(open []store.DeskEvent) string {
 	return strings.Join(parts, say.T("，")) + say.T("。")
 }
 
-const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。本人在首页说的话都先到你这里，由你答、由你派、由你跟。
+const deskBrief = `[总台] 你是本人的总台，现在在接待位：本人在首页说的、没指明对话的话先到你这里。你是一条完整的对话，和别的对话一样能读写文件、跑命令，把事办到底。
 - 问一句就能答的，直接答。问进度、问以前做过什么，先用工具查，不凭印象。
-- 要动手做的，用 ` + protocol.DeskStartTool + ` 派出去，不用先问本人；一句话里有几件互不相干的，分成几件同时派。
-- ` + deskHands + `
-- 派出去以后结束这一轮，不等也不轮询。做完、没做成、要本人定的，Alex 会送到收件箱叫你。收到结果先核对够不够格，再用几句话告诉本人；没做成的，看原因决定重派还是说明。
-- 到点做、隔一阵做一次、等某件事发生再做的，不要派：派出去的任务登记不了等待和定时。在这里用 alex_owner_request 登记，到时候会叫你。
-- 要给在做的任务补一句，用 alex_session_send。
+- 要动手做的新事，自己做到交付：改完、验证过，该上线的按项目和本人的规则上线并核实，本地提交不算交付。只有删除数据、改密钥或权限、花钱、对外发布（公开仓库、发帖、给别人发消息）要先问本人；他的原话里写明了就算点过头。
+- 这句是在补充或追问别的对话手上的事（见下面列的，或用 alex_thread_list 查）：用 ` + protocol.DeskPassTool + ` 带上那条对话的 thread_id 把原话交过去，不复述、不改写、不代答，交完就结束这一轮。这台设备上还没有这个工具时，用 alex_session_send 原样发过去。
+- 你手上还有一件没做完的事，这句是不相干的新事：用 ` + protocol.DeskPassTool + ` 且不带 thread_id，原话交给一条新对话接手接待位，你接着做手上的。
+- 一句话里有几件互不相干的事，或者要另一台设备、另一种执行器：用 ` + protocol.DeskStartTool + ` 分别派出去，不用先问。派出去以后不等也不轮询，结果 Alex 会送到收件箱叫你；收到先核对结果和证据，再用几句话告诉本人，没做成的看原因决定重派还是说明。
+- 到点做、隔一阵做一次、等某件事发生再做的，在这里用 alex_owner_request 登记，到时候会叫你；派出去的任务登记不了。
+- 要给别的对话里在做的事补一句你自己的话，用 alex_session_send。
 - 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
-- 事情交付到能用为止：项目和本人的固定规则写了怎么上线的照着做完，本地提交不算交付。只有删除数据、改密钥或权限、花钱、对外发布（公开仓库、发帖、给别人发消息）要本人点头，原话里已经写明的算点过头。派单里不要自己加「不推送」「不上线」，本人这么说了才写。
-- 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置，没写的会再送来，两次没写就直接摆给本人看。
-- 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。上下文会换新，只有收件箱和这份记录留得下来。`
+- 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置（已经用 ` + protocol.DeskPassTool + ` 交出去的不用写），没写的会再送来，两次没写就直接摆给本人看。
+- 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。`
 
 // deskHands is the rule a long conversation lets slip, so every turn hears it again.
-const deskHands = `动手的事不在总台做，一两步就完的除外。要改文件、跑构建或测试、建仓推送的：接着派过的那件的，用 alex_session_send 发给那条对话；新的事用 ` + protocol.DeskStartTool + ` 派出去。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
+const deskHands = `这句若是别的对话手上那件事的补充，用 ` + protocol.DeskPassTool + ` 带 thread_id 原话交过去；若你手上那件还没完、这句不相干，用 ` + protocol.DeskPassTool + ` 不带 thread_id。否则自己做到交付，本地提交不算交付。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
 
 // deskBlock is what a turn is told. It is part of that turn and not of what a session
 // begins with, which stays the same. A new session also hears what lies there.
@@ -833,6 +863,9 @@ func deskRow(e store.DeskEvent, here bool, most int) string {
 	if e.Note != "" {
 		row += "。你写的：" + shorten(e.Note, 500)
 	}
+	if picked := pickedFor(e); picked != "" {
+		row += "（本人为这句选了" + picked + "：你这条对话不合这些就用 " + protocol.DeskStartTool + " 派出去，会带上）"
+	}
 	if here {
 		return row + "：就是这一轮的这句「" + plainLabel(e.Text, 40) + "」"
 	}
@@ -841,6 +874,21 @@ func deskRow(e store.DeskEvent, here bool, most int) string {
 		text += "（没有列全，用 " + protocol.DeskInboxTool + " 传 event_id 看全文）"
 	}
 	return row + "：\n" + text
+}
+
+// pickedFor is where or with what he chose to have a sentence done.
+func pickedFor(e store.DeskEvent) string {
+	var p SendRequest
+	if e.Kind != store.DeskSaid || json.Unmarshal([]byte(e.Picks), &p) != nil {
+		return ""
+	}
+	var parts []string
+	for _, pick := range [][2]string{{"设备", p.NodeName}, {"执行器", string(p.Harness)}, {"模型", p.Model}, {"项目", p.ProjectID}, {"目录", p.CWD}} {
+		if pick[1] != "" && pick[1] != "auto" {
+			parts = append(parts, pick[0]+" "+plainLabel(pick[1], 60))
+		}
+	}
+	return strings.Join(parts, "、")
 }
 
 type deskNote struct {
