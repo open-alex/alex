@@ -34,7 +34,7 @@ export const copyCommand = (command: string) =>
   });
 
 const Way = ({ icon, name, sub, ...rest }: { icon: IconName; name: string; sub: ReactNode; disabled: boolean; onClick: () => void }) => (
-  <button type="button" className="hm-way" aria-label={name} {...rest}><Icon name={icon} /><span><b>{name}</b><small>{sub}</small></span></button>
+  <button type="button" className="hm-take-way" aria-label={name} {...rest}><Icon name={icon} /><span><b>{name}</b><small>{sub}</small></span></button>
 );
 
 /** 转到终端之前先问一声，选定之前什么都不停。命令自己会告诉 Hub 的，空闲时只给命令，跑了才算转过去。 */
@@ -77,7 +77,7 @@ export function TakeOver({ thread, open, onClose }: { thread: { id: string }; op
       title={t`在终端里继续`}
       description={!detail.data ? t`正在看这条对话现在怎么样。` : busy ? t`这一轮还在跑。选之前什么都不会停。` : t`这条对话在「${node}」上。选之前什么都不会变。`}
     >
-      <div className="hm-ways">
+      <div className="hm-take-ways">
         <Way icon="term" name={t`在这里接管`} disabled={no || !!closed || !tells} onClick={() => act.mutate(() => here("term"))}
           sub={closed || (!tells ? t`这个执行器的对话还不能在网页终端里接着做。` : busy ? t`停下这一轮，在网页里打开原来的会话。没做完的不会自动接着做，退出后交还给 Alex。` : t`在网页里打开原来的会话，Alex 先不往里写。退出后交还给 Alex。`)} />
         <Way icon="monitor" name={t`只开命令行`} disabled={no || !!closed} onClick={() => act.mutate(() => here("shell"))}

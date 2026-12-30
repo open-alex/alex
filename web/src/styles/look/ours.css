@@ -584,10 +584,10 @@
 .look[data-kb-open=true] .app[data-tier=mobile] .hm-term { padding-bottom: var(--hm-kb, 0px); }
 
 /* What to do with a conversation in a terminal: each way with what comes of it. */
-.hm-ways { display: flex; flex-direction: column; gap: 8px; }
-.hm-way { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 12px; text-align: left; transition: background .15s, border-color .15s; }
-.hm-way:not(:disabled):hover { border-color: color-mix(in srgb, var(--accent, #0a84ff) 50%, var(--hairline)); background: color-mix(in srgb, var(--text) 4%, transparent); }
-.hm-way:disabled { opacity: .5; }
-.hm-way > :first-child { flex: none; margin-top: 2px; }
-.hm-way b { display: block; font-size: 14px; font-weight: 600; }
-.hm-way small { display: block; margin-top: 2px; color: var(--secondary); font-size: 13px; line-height: 1.5; }
+.hm-take-ways { display: flex; flex-direction: column; gap: 8px; }
+.hm-take-way { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 12px; text-align: left; transition: background .15s, border-color .15s; }
+.hm-take-way:not(:disabled):hover { border-color: color-mix(in srgb, var(--accent, #0a84ff) 50%, var(--hairline)); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.hm-take-way:disabled { opacity: .5; }
+.hm-take-way > :first-child { flex: none; margin-top: 2px; }
+.hm-take-way b { display: block; font-size: 14px; font-weight: 600; }
+.hm-take-way small { display: block; margin-top: 2px; color: var(--secondary); font-size: 13px; line-height: 1.5; }
