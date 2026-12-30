@@ -1,6 +1,10 @@
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { capture, expect, test, visit } from "./fixture.js";
+import { once } from "node:events";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { capture, expect, settledPanel, test, visit } from "./fixture.js";
 
 test.use({ entry: "domain", trace: "off" }); // pairing credentials are only for this temporary Hub
 const platform = (process.platform === "darwin" ? "darwin" : "linux") + "/" + (process.arch === "arm64" ? "arm64" : "amd64");
@@ -66,6 +70,10 @@ for (const width of [390,1440]) {
         await expect(dialog.getByText(/make build-releases/)).toBeVisible();
         return;
       }
+      const line=dialog.locator("[data-one-line]");
+      await expect(line,"升不了的设备给一行命令").toContainText("ALEX_UPDATE_NODE='"+device.node.ID+"'");
+      await expect(line).toContainText("/api/v1/nodes/pair/install.sh");
+      await dialog.getByText("手动更新", { exact: true }).click();
       const [download]=await Promise.all([page.waitForEvent("download"),dialog.getByRole("button",{name:/下载/}).first().click()]);
       expect(download.suggestedFilename()).toBe("alex-"+os+"-"+arch);
       const bytes=await readFile(await download.path());
@@ -251,7 +259,10 @@ test("没报平台的旧设备按自己的标签只列同平台的安装包，�
     close.push(await attach(site, same, labelled(platform), () => {}));
     dialog = await open("samebox");
     await expect(dialog.getByText(`按它自己的标签是 ${names[platform]}`)).toBeVisible();
+    await expect(dialog.locator("[data-one-line]"), "页面升不了的旧设备先给一行命令").toContainText(`ALEX_UPDATE_NODE='${same.node.ID}'`);
+    await capture(page, "one-line");
     if (release) {
+      await dialog.getByText("手动更新", { exact: true }).click();
       const downloads = dialog.getByRole("button", { name: /^下载/ });
       await expect(downloads).toHaveCount(1);
       await expect(downloads).toContainText(names[platform]);
@@ -269,4 +280,173 @@ test("没报平台的旧设备按自己的标签只列同平台的安装包，�
   } finally {
     for (const end of close) end();
   }
+});
+
+/** 上一版的设备程序：同一份程序，里面写的版本和提交号换成旧的。 */
+async function earlier(alex, to) {
+  const was = "3.0." + String(alex.version.split(".")[2] - 1).padStart(alex.version.split(".")[2].length, "0");
+  let bytes = (await readFile(process.env.UX_BIN)).toString("latin1");
+  for (const [now, then] of [[alex.commit, old.commit], [alex.version, was]]) {
+    expect(then.length, "长度不变才能就地换").toBe(now.length);
+    bytes = bytes.replaceAll(now, then);
+  }
+  await writeFile(to, Buffer.from(bytes, "latin1"), { mode: 0o700 });
+  if (process.platform === "darwin") execFileSync("codesign", ["--force", "--sign", "-", to], { stdio: "ignore" });
+}
+
+test.describe("设备忙时升级", () => {
+  test.use({ here: false, initialPermission: "bypass" });
+
+  test("确认打断后换版重启，同一条对话自己接着做完，等批准的重新问本人", async ({ page, request, site, hubHome }) => {
+    test.setTimeout(120_000);
+    const alex = (await (await request.get("/api/v1/status")).json()).version;
+    if (!/^[0-9a-f]{40}$/.test(alex.commit)) return; // 有未提交改动的构建不用于升级
+    const { token, node } = await (await request.post("/api/v1/nodes/pair", { data: { name: "studio" } })).json();
+    const home = join(await realpath(hubHome), "studio"), dir = join(home, "nodes", node.ID), exe = join(home, "alex");
+    await mkdir(dir, { recursive: true });
+    for (const [name, text] of Object.entries({ token, node_id: node.ID, node_name: "studio", hub_url: site.hub })) await writeFile(join(dir, name), text, { mode: 0o600 });
+    await earlier(alex, exe);
+    const device = spawn(exe, ["node", "up", "--node-id", node.ID, "--name", "studio", "--harnesses", "fake", "--allow-update"],
+      { cwd: home, env: { PATH: process.env.PATH, HOME: home, ALEX_HOME: home, TMPDIR: tmpdir() } });
+    let log = "";
+    device.stderr.on("data", (part) => { log += part; });
+    try {
+      await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).nodes_online, { message: "旧版设备连上" }).toBe(1);
+      const thread = async (id) => (await request.get("/api/v1/threads/" + id)).json();
+      await page.goto("/c");
+      await page.locator("main textarea:visible").fill("跑完基准测试 [FAKE:CUT]");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      const bench = new URL(page.url()).pathname.split("/").at(-1);
+      const asks = (await (await request.post("/api/v1/chat/send", { data: { prompt: "发一版 [FAKE:APPROVAL]", harness: "fake", permission_mode: "default" } })).json()).thread_id;
+      await expect.poll(async () => (await thread(asks)).session.Status).toBe("waiting_approval");
+      const pending = async () => (await (await request.get("/api/v1/approvals")).json()).approvals.filter((a) => a.ThreadID === asks && a.Status === "pending").map((a) => a.ID);
+      const [first] = await pending();
+      const before = (await thread(bench)).session;
+
+      await visit(page, "设备");
+      await page.getByRole("button", { name: "升级 studio 上的 Alex" }).click();
+      const dialog = page.getByRole("dialog", { name: "升级设备上的 Alex" });
+      await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
+      const now = dialog.getByRole("button", { name: "现在升级（打断后自动接着做）" });
+      await now.click();
+      const confirm = page.getByRole("alertdialog");
+      await expect(confirm).toContainText("有 2 件在跑");
+      await expect(confirm.locator('[data-cut-turn="goes-on"]')).toHaveCount(2);
+      await expect(confirm).toContainText("正在执行 make bench");
+      await expect(confirm).toContainText("不会当成同意");
+      await settledPanel(confirm);
+      await capture(page, "interrupt-confirm");
+      await confirm.getByRole("button", { name: "先不升级" }).click();
+      await expect(confirm).toHaveCount(0);
+      expect((await thread(bench)).session.Status, "没确认就什么都不动").toBe("running");
+
+      await now.click();
+      await confirm.getByRole("button", { name: "打断并升级" }).click();
+      await expect(dialog, "和空闲时升级一样，进度写在设备那里").toHaveCount(0);
+      const row = page.locator('[data-node-upgrade="studio"]:visible');
+      await expect(row).toContainText("已升级到 " + alex.version, { timeout: 60_000 });
+      await capture(page, "interrupt-done");
+      expect(sha(await readFile(exe)), "设备上换成了总台这一版").toBe(sha(await readFile(process.env.UX_BIN)));
+
+      await page.goto("/c/" + bench);
+      const main = page.locator("main");
+      await expect(main).toContainText("核对过了，接着做完了。");
+      await expect(main).toContainText("设备重启过，已接着做。");
+      const after = (await thread(bench)).session;
+      expect([after.ID, after.CLISessionRef, after.Status]).toEqual([before.ID, before.CLISessionRef, "completed"]);
+      await capture(page, "goes-on");
+
+      await expect.poll(async () => (await pending()).length, { message: "重新问一次" }).toBe(1);
+      expect((await pending())[0], "是新的一次，旧的没有变成同意").not.toBe(first);
+      expect((await thread(asks)).session.Status).toBe("waiting_approval");
+      await page.goto("/c/" + asks);
+      await page.locator("[data-approval-card]").getByRole("button", { name: "批准", exact: true }).click();
+      await expect.poll(async () => (await thread(asks)).session.Status).toBe("completed");
+    } finally {
+      if (device.exitCode === null && device.signalCode === null) {
+        const gone = once(device, "exit");
+        device.kill("SIGTERM");
+        await gone;
+      }
+      await test.info().attach("device.log", { body: log, contentType: "text/plain" });
+    }
+  });
+
+  test("忙时升级用同一套进度，开始换程序前能取消，有停不得的活时不打断，旧程序写明要先空闲升一次", async ({ page, request, site }) => {
+    test.setTimeout(60_000);
+    const alex = (await (await request.get("/api/v1/status")).json()).version;
+    if (!/^[0-9a-f]{40}$/.test(alex.commit)) return; // 有未提交改动的构建不用于升级
+    const box = await (await request.post("/api/v1/nodes/pair", { data: { name: "studio" } })).json();
+    const parts = [], close = [];
+    const later = () => { let open; const until = new Promise((r) => { open = r; }); return { until, open }; };
+    let answer = () => {};
+    const onPart = (part) => { parts.push(part); return part.cancel ? undefined : answer(part); };
+    const works = { ...old, active_session_ids: ["ses_working"] };
+    await page.setViewportSize({ width: 390, height: 844 });
+    try {
+      close.push(await attach(site, box, works, onPart));
+      await page.goto("/");
+      await visit(page, "设备");
+      await page.getByRole("button", { name: "升级 studio 上的 Alex" }).click();
+      const dialog = page.getByRole("dialog", { name: "升级设备上的 Alex" });
+      const now = dialog.getByRole("button", { name: "现在升级（打断后自动接着做）" });
+      await expect(dialog.locator('[data-interrupt="old"]')).toContainText("要先等它空闲升这一次");
+      await expect(dialog.getByText("手动更新", { exact: true })).toBeVisible();
+      await expect(now).toHaveCount(0);
+      await capture(page, "interrupt-old");
+      expect(parts, "旧程序不认的，不发过去").toEqual([]);
+
+      answer = () => ({ code: -32005, message: "node does something that cannot be cut off" });
+      close.push(await attach(site, box, { ...works, update_interrupts: true }, onPart));
+      await dialog.getByRole("button", { name: "重新核对" }).click();
+      await now.click();
+      const confirm = page.getByRole("alertdialog");
+      await expect(confirm).toContainText("不会自动接着做（1）");
+      await settledPanel(confirm);
+      expect(await confirm.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "interrupt-stays");
+      await confirm.getByRole("button", { name: "打断并升级" }).click();
+      await expect(dialog).toHaveCount(0);
+      const row = page.locator('[data-node-upgrade="studio"]:visible');
+      await expect(row).toHaveAttribute("data-state", "failed");
+      await expect(row).toContainText("设备正在做停不得的事");
+      await capture(page, "interrupt-refused");
+      expect(parts.filter((part) => !part.cancel).map((part) => [part.offset, part.interrupt])).toEqual([[0, true]]);
+
+      // 传到一半取消：设备没收到换程序的那一帧，任务照常。
+      const again = async () => {
+        parts.length = 0;
+        await page.getByRole("button", { name: "升级 studio 上的 Alex" }).click();
+        await now.click();
+        await confirm.getByRole("button", { name: "打断并升级" }).click();
+        await expect(dialog).toHaveCount(0);
+      };
+      const block = later();
+      answer = (part) => (part.offset > 0 ? block.until : undefined);
+      await again();
+      await expect(row).toContainText("正在下载");
+      await expect(row).toContainText("在跑的任务照常做，开始换程序时才打断");
+      await capture(page, "interrupt-download");
+      await page.getByRole("button", { name: "取消 studio 的升级" }).click();
+      await expect(row).toContainText("已取消升级，设备仍是原来的版本");
+      expect(parts.at(-1).cancel).toBe(true);
+      expect(parts.filter((part) => !part.cancel && !part.block), "没有换程序的那一帧").toEqual([]);
+      block.open();
+
+      // 到了换程序那一步：没有取消，写明任务这时打断。
+      const commit = later();
+      answer = (part) => (part.block ? undefined : commit.until);
+      await again();
+      await expect(row).toContainText("正在校验并安装", { timeout: 20_000 });
+      await expect(row).toContainText("在跑的任务这时打断");
+      await expect(page.getByRole("button", { name: "取消 studio 的升级" })).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      await capture(page, "interrupt-install");
+      commit.open();
+      await expect(row).toContainText("正在等设备重启后重新连上");
+    } finally {
+      for (const end of close) end();
+    }
+  });
 });

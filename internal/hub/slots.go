@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -41,6 +42,7 @@ const turnsPerDevice, maxTurnsPerDevice = 4, 20
 
 type deviceSlots struct {
 	retiring        *nodeConn // reserve the final program switch until the next registration
+	downloading     bool      // of retiring: he can still cancel, so what has begun goes on as ever
 	resources       domain.NodeResources
 	active          map[domain.SessionID]struct{}
 	waitingApproval map[domain.SessionID]struct{}
@@ -129,6 +131,39 @@ func (m *SlotManager) beginSwitch(node domain.NodeID, conn *nodeConn) bool {
 	return true
 }
 
+// fence comes before seal on a device whose turns are to be cut off. What runs goes on,
+// also after an approval, and nothing else starts.
+func (m *SlotManager) fence(node domain.NodeID, conn *nodeConn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if conn == nil || d.retiring != nil {
+		return false
+	}
+	d.retiring, d.downloading = conn, true
+	return true
+}
+
+// seal is beginSwitch for such a device: from here on nothing goes to the old program.
+func (m *SlotManager) seal(node domain.NodeID, conn *nodeConn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	if conn == nil || d.retiring != conn {
+		return false
+	}
+	d.downloading = false
+	return true
+}
+
+// holds lists the sessions that have a place there, or gave it back for an approval.
+func (m *SlotManager) holds(node domain.NodeID) []domain.SessionID {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.on(node)
+	return append(slices.Collect(maps.Keys(d.active)), slices.Collect(maps.Keys(d.waitingApproval))...)
+}
+
 // An explicit refusal leaves the old program usable. A late refusal from
 // a previous connection cannot unfreeze a subsequent installation.
 func (m *SlotManager) cancelSwitch(node domain.NodeID, conn *nodeConn) bool {
@@ -138,7 +173,7 @@ func (m *SlotManager) cancelSwitch(node domain.NodeID, conn *nodeConn) bool {
 	if d.retiring != conn || conn == nil {
 		return false
 	}
-	d.retiring = nil
+	d.retiring, d.downloading = nil, false
 	return true
 }
 
@@ -147,14 +182,15 @@ func (m *SlotManager) registered(node domain.NodeID, conn *nodeConn) {
 	defer m.mu.Unlock()
 	d := m.on(node)
 	if d.retiring != conn {
-		d.retiring = nil
+		d.retiring, d.downloading = nil, false
 	}
 }
 
 func (m *SlotManager) hasRoom(node domain.NodeID, background bool) bool {
-	if m.on(node).retiring != nil {
-		return false
-	}
+	return m.on(node).retiring == nil && m.below(node, background)
+}
+
+func (m *SlotManager) below(node domain.NodeID, background bool) bool {
 	room := m.capOf(node)
 	if background {
 		room = max(1, room-1)
@@ -218,7 +254,7 @@ func (m *SlotManager) ResumeAfterApproval(turn QueuedTurn) (queued bool) {
 		return slices.ContainsFunc(d.queue, func(q QueuedTurn) bool { return q.Approval != nil && q.SessionID == turn.SessionID })
 	}
 	delete(d.waitingApproval, turn.SessionID)
-	if m.hasRoom(turn.NodeID, turn.Background) {
+	if m.hasRoom(turn.NodeID, turn.Background) || d.downloading && m.below(turn.NodeID, turn.Background) {
 		d.active[turn.SessionID] = struct{}{}
 		return false
 	}

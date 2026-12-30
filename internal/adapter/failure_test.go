@@ -178,6 +178,7 @@ func TestClaudeFailuresGoByTheirCode(t *testing.T) {
 		{"模型不可用", []string{said("model_not_found", "null", "There's an issue with the selected model"), ended("404", "There's an issue with the selected model")}, domain.ErrModel, "selected model"},
 		{"服务出错", []string{said("server_error", "null", "API Error: Overloaded"), ended("529", "API Error: Overloaded")}, domain.ErrAPI5xx, "Overloaded"},
 		{"只有状态码", []string{ended("503", "API Error: Service Unavailable")}, domain.ErrAPI5xx, "Unavailable"},
+		{"请求太大", []string{ended("413", "API Error: 413 request_too_large")}, domain.ErrTooLarge, "request_too_large"},
 		{"模型拒绝回答", []string{`{"type":"system","subtype":"model_refusal_no_fallback","content":"declined"}`, ended("null", "API Error: safeguards flagged this message")}, domain.ErrPolicyBlocked, "safeguards"},
 		{"没见过的错误码", []string{said("moon_phase", "null", "Something new"), ended("418", "Something new")}, domain.ErrProtocol, "Something new (moon_phase 418)"},
 		{"话里有 authors", []string{ended("null", "Could not read authors.txt")}, domain.ErrProtocol, "Could not read authors.txt"},
@@ -210,6 +211,7 @@ func TestCodexFailuresGoByTheirCode(t *testing.T) {
 		{"模型不可用", "The model does not exist", `"modelNotFound"`, domain.ErrModel, "does not exist"},
 		{"服务过载", "Selected model is at capacity", `"serverOverloaded"`, domain.ErrAPI5xx, "capacity"},
 		{"服务端 502", "bad gateway", `{"responseStreamDisconnected":{"httpStatusCode":502}}`, domain.ErrAPI5xx, "bad gateway"},
+		{"请求太大", "unexpected status 413 Payload Too Large", `{"responseStreamConnectionFailed":{"httpStatusCode":413}}`, domain.ErrTooLarge, "413"},
 		{"内容被拦下", "flagged", `"cyberPolicy"`, domain.ErrPolicyBlocked, "flagged"},
 		{"断了线，没有状态码", "stream disconnected", `{"responseStreamDisconnected":{"httpStatusCode":null}}`, domain.ErrProtocol, "stream disconnected (responseStreamDisconnected)"},
 		{"没见过的错误码", "Something new", `"moonPhase"`, domain.ErrProtocol, "Something new (moonPhase)"},
@@ -308,5 +310,31 @@ func TestCodexTellsThatAHelperWorks(t *testing.T) {
 	item["tool"] = "wait"
 	if ev := codexItemEvent("ses_1", item, true); ev != nil {
 		t.Fatalf("%+v", ev)
+	}
+}
+
+// Codex would ask again for hours with what was refused for its size. The turn ends
+// at the first refusal, also when Codex only says that it was interrupted.
+func TestCodexDoesNotAskAgainWithTooMuch(t *testing.T) {
+	const begun = `{"id":2,"result":{"thread":{"id":"thr"}}}` + "\n" + `{"method":"turn/started","params":{"turn":{"id":"tu"}}}`
+	const refused = `{"method":"error","params":{"error":{"message":"unexpected status 413","codexErrorInfo":{"responseStreamConnectionFailed":{"httpStatusCode":413}}},"willRetry":true}}`
+	for name, lines := range map[string][]string{
+		"interrupted": {begun, refused, refused, `{"method":"turn/completed","params":{"turn":{"id":"tu","status":"interrupted"}}}`},
+		"gone":        {begun, refused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			events, ends := turnEvents(t, domain.HarnessCodex, lines...), 0
+			for _, ev := range events {
+				if ev.Kind == "activity" {
+					t.Errorf("it is asked again: %+v", ev)
+				}
+				if ev.Kind == "error" {
+					ends++
+				}
+			}
+			if end := events[len(events)-1]; ends != 1 || end.ErrorClass != domain.ErrTooLarge || !strings.Contains(end.ErrorMessage, "413") {
+				t.Errorf("%d ends, the last is %+v", ends, end)
+			}
+		})
 	}
 }

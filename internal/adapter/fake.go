@@ -47,6 +47,7 @@ type fakeSessionState struct {
 //   - [FAKE:NOTE]           -> repeats what the Hub handed over along with this prompt
 //   - [FAKE:OVERSIZE]       -> emits >4000-token output (tests bounded report truncation)
 //   - [FAKE:SLOW]           -> waits for Steer or Interrupt or short timeout, after the tools if it is said behind them
+//   - [FAKE:CUT]            -> runs a command that does not end before its device program does, and is done once it goes on
 //   - [FAKE:SLOW DRAFT]     -> takes some seconds once it is asked for a draft of the profile
 //   - [FAKE:ECHO_ENV]       -> returns CleanEnv keys back as output (tests Zero ENV secret isolation)
 //   - [FAKE:PICK:<option>:<sure>] -> answers a one-shot question with that option
@@ -188,6 +189,17 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 			ev.ResetsAt = time.Now().Unix() + int64(wait)
 		}
 		f.emit(ev)
+		return
+	}
+	if strings.Contains(p, "[FAKE:CUT]") {
+		if strings.Contains(p, "程序重启过") {
+			f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: "核对过了，接着做完了。会话 " + req.ResumeRef})
+			f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
+			return
+		}
+		f.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "tool_started", ToolKind: "command", ToolCallID: domain.NewID("trn"), ToolName: "shell", ToolInput: "make bench", ToolTarget: "make bench", ToolStatus: "running"})
+		<-ctx.Done()
+		f.fail(req.SessionID, domain.ErrProtocol, "interrupted")
 		return
 	}
 	if strings.Contains(p, "[FAKE:503]") {

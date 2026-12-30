@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -614,13 +615,7 @@ func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
 // repository to choose from.
 func projectAt(ctx context.Context, h *Hub, node domain.NodeID, dir string) (id string, leads bool, err error) {
 	projects, err := h.store.ListProjects(ctx)
-	var all []store.HostedProject
-	for _, p := range projects {
-		for _, f := range p.Folders {
-			all = append(all, store.HostedProject{ID: p.ID, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
-		}
-	}
-	at, found := store.MatchProject(all, node, []string{dir})
+	at, found := store.MatchProject(dirsOf(ctx, h, projects), node, []string{dir})
 	if !found {
 		return "", false, err
 	}
@@ -824,12 +819,12 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		title := cmp.Or(titleFrom(c.turn.Text), titleFrom(goal)) // the conversation is called that too, see progress
 		if named, err := c.h.store.NamedAfter(ctx, c.th.ID, c.turn.Message); err != nil {
 			return none, err
-		} else if named { // it has its own name for those words by now
+		} else if named || c.turn.Picked { // it has its own name for those words by now, or they only name a way to go on
 			th, err := c.h.store.GetThread(ctx, c.th.ID)
 			if err != nil {
 				return none, err
 			}
-			title = th.Title
+			title = cmp.Or(th.Title, title)
 		}
 		author := theOwner
 		if q.forWork() && goal == q.Instruction && len(milestones) == 0 { // it only has to wait for its turn, and ends like what he asks for right away
@@ -1102,7 +1097,14 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 	if name == "" {
 		name = say.T("新项目 %s", h.now().Local().Format("01-02 15:04:05"))
 	}
-	project, err := h.store.SaveProject(ctx, store.Project{Name: name})
+	at, err := c.projectDir(ctx, name)
+	if err != nil {
+		return none, err
+	}
+	project, err := saveWithNewDir(ctx, h, store.Project{Name: name}, at)
+	if _, ok := errors.AsType[occupiedError](err); ok {
+		return none, say.Errorf("项目没有建：%w（%s）。问本人是用它还是换个名字，要用它就把 directory 写成这个路径再调一次", err, at.Path)
+	}
 	if err != nil {
 		return none, err
 	}
@@ -1119,7 +1121,34 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 		return none, err
 	}
 	h.bus.Publish("project.updated", map[string]any{"id": project})
-	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: say.T("已创建项目 [%s](/projects/%s)，%s", name, project, linked)}, nil
+	receipt := say.T("已创建项目 [%s](/projects/%s)，%s", name, project, linked)
+	if at != nil {
+		receipt += say.T("目录在 %s 的 %s。", nameOfDevice(ctx, h, at.NodeID), at.Path)
+	}
+	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: receipt}, nil
+}
+
+// projectDir is the directory a new project gets on the device of this conversation:
+// "new" for one of its name in the usual place, or the one he named, which may be there.
+func (c *ownerCall) projectDir(ctx context.Context, name string) (*newDir, error) {
+	dir := strings.TrimSpace(c.q.Directory)
+	if dir == "" {
+		return nil, nil
+	}
+	at := &newDir{NodeID: c.sess.NodeID, Path: dir, Reuse: true}
+	if dir != "new" {
+		return at, nil
+	}
+	top, err := c.h.nodes.projectDir(ctx, at.NodeID, protocol.ProjectDirRequest{})
+	if err != nil {
+		return nil, err
+	}
+	if top.NewIn == "" {
+		return nil, say.Errorf("这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台")
+	}
+	name = strings.TrimLeft(strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(name), ". ")
+	at.Path, at.Reuse = filepath.Join(top.NewIn, cmp.Or(name, "project")), false
+	return at, nil
 }
 
 // missionReport answers how work stands, from the records alone: one mission, or

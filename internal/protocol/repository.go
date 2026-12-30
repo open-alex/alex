@@ -1,5 +1,7 @@
 package protocol
 
+import "github.com/open-alex/alex/internal/domain"
+
 const MethodRepoScan = "hub.repository_scan"
 
 type RepoScanRequest struct {
@@ -25,6 +27,15 @@ type RepositoryIdentity struct {
 	Path, Main, Remote, Branch string
 	Tools                      []string
 	Sessions                   int
+}
+
+// ID is the same for every copy of a repository. One without an address is known on
+// its device only.
+func (r RepositoryIdentity) ID(node domain.NodeID) string {
+	if r.Remote != "" {
+		return domain.ComputeHash("origin", r.Remote)[:24]
+	}
+	return domain.ComputeHash("local", string(node), r.Main)[:24]
 }
 
 // SessionDirs asks for the directories in which the owner talked to his coding

@@ -167,6 +167,7 @@ const (
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
 	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model
+	ErrTooLarge      ErrorClass = "request_too_large" // what the conversation holds is more than the model is sent at once. Asking again does not help
 	ErrProtocol      ErrorClass = "protocol_error"
 	ErrNotRun        ErrorClass = "not_run"    // the executor's program never got to run
 	ErrNoWorkdir     ErrorClass = "no_workdir" // the directory it was to work in is not there
@@ -268,6 +269,9 @@ type Node struct {
 	Status          NodeStatus
 	Refused         *Refusal     `json:",omitempty"` // not stored
 	Upgrade         *NodeUpgrade `json:",omitempty"` // likewise
+	InHub           bool         `json:",omitempty"` // runs inside the Hub's process; this and the next two while it is connected
+	Restarts        bool         `json:",omitempty"` // its program can be restarted from the page
+	Service         string       `json:",omitempty"` // what keeps its program running, see protocol.ServiceNone
 	LastSeenAt      time.Time
 	LastHubEventSeq int64
 	Harnesses       []NodeHarness
@@ -308,7 +312,9 @@ type NodeUpgrade struct {
 	Version       string `json:"version"`          // the one it is to get
 	Sent          int64  `json:"sent"`
 	Size          int64  `json:"size"`
-	ElapsedMillis int64  `json:"elapsed_ms"` // by the Hub's clock, up to the end if it has ended
+	Restart       bool   `json:"restart,omitempty"`    // the same program is only started again
+	Interrupts    bool   `json:"interrupts,omitempty"` // he agreed to have the turns there cut off by it
+	ElapsedMillis int64  `json:"elapsed_ms"`           // by the Hub's clock, up to the end if it has ended
 }
 
 type ModelOption struct {

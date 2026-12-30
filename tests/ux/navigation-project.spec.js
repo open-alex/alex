@@ -52,10 +52,11 @@ for (const width of [1440, 390, 320]) {
       await visit(page, "项目");
       await button(page, "新建项目").click();
       await page.getByLabel("项目名称").fill(name);
-      await button(page, "添加目录").click();
-      await page.getByLabel("设备 1", { exact: true }).selectOption({ label: "local" });
-      await page.getByLabel("目录 1", { exact: true }).fill(path);
-      await button(page, "保存项目").click();
+      await page.getByRole("radio", { name: "用已有的", exact: true }).click();
+      await page.getByLabel("搜仓库或粘贴路径").fill(path);
+      await page.getByLabel("搜仓库或粘贴路径").press("Enter");
+      await button(page, "用这个目录").click();
+      await button(page, "创建项目").click();
       await expect(page).toHaveURL(/\/projects\/prj_/);
       const projectURL = page.url();
       await capture(page, "project");

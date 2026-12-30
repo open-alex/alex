@@ -32,7 +32,8 @@ import (
 )
 
 type DaemonConfig struct {
-	AllowUpdate     bool // Explicit, local opt-in of a standalone node up process.
+	AllowUpdate     bool   // Explicit, local opt-in of a standalone node up process.
+	Service         string // what keeps this process running, see protocol.ServiceNone
 	NodeID          string
 	OtherIDs        []string // tried in turn when the Hub refuses the device under NodeID
 	NodeName        string
@@ -44,6 +45,7 @@ type DaemonConfig struct {
 	Adapters        map[domain.HarnessKind]protocol.HarnessAdapter
 	RefreshAdapters func(ctx context.Context) (map[domain.HarnessKind]protocol.HarnessAdapter, []domain.NodeHarness)
 	SignedIn        func(nodeID string) // hears the ID under which the Hub let the device in
+	SignedOut       func(why error)     // hears that it is not connected, or not any more
 	Clock           Clock
 	WatchdogIdle    time.Duration // how long a CLI may say nothing after it was started
 	ShimSocketSeed  string
@@ -55,9 +57,11 @@ type DaemonConfig struct {
 // and drives registered HarnessAdapters.
 type Daemon struct {
 	grant          *protocol.WorkspaceGrant
+	made           sync.Map   // directories made for a project since the start, by path
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
+	indexing       sync.Mutex // one look through the records of the coding tools at a time
 	rootsMu        sync.Mutex // held while project-roots.json is changed
 	jobs           nodeJobs
 	update         programTransfer // current WS reader only
@@ -306,8 +310,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 		started := time.Now()
 		err := d.connectOnce(ctx)
-		if errors.Is(err, ErrProgramUpdated) {
+		if errors.Is(err, ErrProgramUpdated) || errors.Is(err, ErrRestart) {
 			return err
+		}
+		if d.cfg.SignedOut != nil && ctx.Err() == nil {
+			d.cfg.SignedOut(err)
 		}
 		var delay time.Duration
 		if errors.Is(err, ErrProtocolMismatch) {
@@ -421,17 +428,21 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	d.eventMu.Unlock()
 	regID := domain.NewID("reg")
 	regParams, _ := json.Marshal(protocol.NodeRegisterParams{
-		InHub:           d.cfg.InHub,
-		ProgramPlatform: runtime.GOOS + "/" + runtime.GOARCH,
-		UpdatePlatform:  d.updatePlatform(version.Current()),
-		Resources:       resources(),
-		ManagedVersion:  protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
+		InHub:            d.cfg.InHub,
+		ProgramPlatform:  runtime.GOOS + "/" + runtime.GOARCH,
+		UpdatePlatform:   d.updatePlatform(version.Current()),
+		UpdateInterrupts: d.updatePlatform(version.Current()) != "",
+		Restarts:         !d.cfg.InHub,
+		Service:          d.cfg.Service,
+		Resources:        resources(),
+		ManagedVersion:   protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
 		WorkdirProbe:     true,
 		TurnRights:       true,
 		Outsiders:        true,
 		ProjectDirs:      true,
+		MakesDirs:        true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
 		Commit:           version.Commit,
@@ -570,6 +581,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	switch msg.Method {
 	case protocol.MethodDeviceUpdate:
 		return d.receiveProgram(ctx, c, msg)
+	case protocol.MethodRestart:
+		return d.receiveRestart(ctx, c, msg)
 	case protocol.MethodDispatchCommand:
 		var p protocol.DispatchCommandParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -689,6 +702,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, d.leaveOutsider)
 	case protocol.MethodHisLogins:
 		go answer(ctx, d, c, msg, d.hisLogins(ctx))
+	case protocol.MethodDeviceSessions:
+		go answer(ctx, d, c, msg, d.deviceSessions(ctx))
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

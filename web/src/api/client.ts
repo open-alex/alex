@@ -672,12 +672,16 @@ export interface NodeUpgradeRun {
   state: "running" | "done" | "failed" | "timeout" | "cancelled";
   /** 校验和安装是设备收到最后一帧后一口气做完的，中间插不进别的，所以算一步。 */
   step: "download" | "install" | "restart" | "reconnect";
-  reason?: "busy" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
+  reason?: "busy" | "jobs" | "changed" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
   /** 设备拒绝时自己给的原因。 */
   detail?: string;
   version: string;
   sent: number;
   size: number;
+  /** 只是重启，不换程序。 */
+  restart?: boolean;
+  /** 本人确认过会打断在跑的任务。开始换程序时才打断。 */
+  interrupts?: boolean;
   elapsed_ms: number;
 }
 
@@ -692,6 +696,12 @@ export interface NodeInfo {
   Refused?: { Why: string; Stranger: boolean };
   /** 从设备页发起的上一次升级走到哪了。Hub 重启后不留。 */
   Upgrade?: NodeUpgradeRun;
+  /** 随总台一起跑的那台。这一项和下面两项只在连着时有。 */
+  InHub?: boolean;
+  /** 认得从网页发起的重启。 */
+  Restarts?: boolean;
+  /** 它自己说由什么管着：none 是前台跑的，关掉终端就停。旧程序不说。 */
+  Service?: "systemd" | "launchd" | "guard" | "none";
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;
@@ -974,8 +984,10 @@ export interface DirectoryListing {
   branch?: string;
   /** 本人能不能在网页上放开、收回这台设备的全部目录。 */
   may_open?: boolean;
-  /** 不管这里放开多少，「完全放开」以外的对话只能在设备限定的目录里做。 */
+  /** 不管这里放开多少，「完全放开」以外的对话不能在这个目录里做。 */
   limited?: boolean;
+  /** 新项目的目录默认放在哪。旧版本的设备不会建，也就不说。 */
+  new_in?: string;
 }
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
@@ -1128,6 +1140,8 @@ export interface WaitInfo {
   action: string;
   commit?: string;
   branch?: string;
+  /** 进了这个分支就上线。 */
+  release?: boolean;
   state: "waiting" | "met" | "paused" | "cancelled" | "intervened" | "inactive";
   last_at?: string;
   next_at?: string;
@@ -1587,6 +1601,25 @@ export interface MemoryEntry {
   content: string;
 }
 
+export interface RegisteredSession {
+  node_id: string;
+  source: string;
+  id: string;
+  title: string;
+  started?: string;
+  updated?: string;
+  repo?: string;
+  project_id?: string;
+  /** suggested 只是建议，本人确认了才算 */
+  project_by?: string;
+}
+export interface DeviceSessionPage {
+  sessions: RegisteredSession[];
+  sources: { source: string; count: number; problem?: string }[];
+  total: number;
+  suggested: number;
+  scanned?: string;
+}
 export const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
 
 export type DiscoveryEntry={ID:string;Name:string;Source:string;File:string;Kind:string;Reason:string};
@@ -1645,6 +1678,15 @@ export const api = {
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),
   nodeDetail: (id: string) =>
     reqJSON<NodeDetailResponse>(`/api/v1/nodes/${encodeURIComponent(id)}`),
+  outsideSessions: () => reqJSON<DeviceSessionPage>("/api/v1/device-sessions", { headers: webHeaders, cache: "no-store" }),
+  projectSessions: (id: string) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/projects/${encodeURIComponent(id)}/sessions`, { headers: webHeaders, cache: "no-store" }),
+  fileDeviceSessions: (id: string, sessions: { source: string; id: string; project_id: string }[]) =>
+    reqJSON<{ filed: number }>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions/filing`, { method: "POST", headers: webHeaders, body: JSON.stringify({ sessions }) }),
+  deviceSessions: (id: string, source: string, limit: number, suggested: boolean) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions?${new URLSearchParams({ source, limit: String(limit), ...(suggested && { suggested: "1" }) })}`, { headers: webHeaders, cache: "no-store" }),
+  scanDeviceSessions: (id: string) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions`, { method: "POST", headers: webHeaders }),
   pairNode: (name: string, labels?: Record<string, string>) =>
     reqJSON<PairNodeResponse>("/api/v1/nodes/pair", {
       method: "POST",
@@ -1891,7 +1933,7 @@ export const api = {
   mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
-  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
+  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>

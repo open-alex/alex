@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -201,4 +202,19 @@ func takeoverCommand(nodeDir string, sid domain.SessionID) string {
 		command = "ALEX_HOME=" + short(home) + " " + command
 	}
 	return command
+}
+
+// Working counts the sessions whose turn a device took since then and has not ended yet.
+// What it took before was cut off when the program before it ended. Checks of projects count too.
+func Working(ctx context.Context, nodeDir string, since time.Time) (n int, err error) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(nodeDir, "journal.db")+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = db.Close() }()
+	err = db.QueryRowContext(ctx, `SELECT count(DISTINCT c.session_id)+(SELECT count(*) FROM inbound_commands WHERE kind=?5 AND status='accepted') FROM inbound_commands c WHERE c.kind=?1 AND julianday(c.received_at)>=julianday(?2)
+ AND c.rowid=(SELECT max(rowid) FROM inbound_commands WHERE session_id=c.session_id AND kind=?1)
+ AND c.command_id NOT IN (SELECT COALESCE(json_extract(payload_json,'$.command_id'),'') FROM outbound_events WHERE session_id=c.session_id AND event_type IN (?3,?4))`,
+		protocol.MethodDispatchCommand, since.UTC().Format(time.RFC3339), protocol.EventSessionCompleted, protocol.EventSessionError, protocol.MethodProjectJob).Scan(&n)
+	return n, err
 }

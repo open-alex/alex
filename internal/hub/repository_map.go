@@ -70,12 +70,8 @@ func (h *Hub) repoState(ctx context.Context) (repositoryState, error) {
 	}
 	return s, e
 }
-func repoID(parts ...string) string { return domain.ComputeHash(parts...)[:24] }
 func repoIdentity(n domain.NodeID, c protocol.RepositoryIdentity) string {
-	if c.Remote != "" {
-		return repoID("origin", c.Remote)
-	}
-	return repoID("local", string(n), c.Main)
+	return c.ID(n)
 }
 func (s repositoryState) groups() []repoGroup {
 	found := map[string]int{}
@@ -185,10 +181,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 			return "", say.Errorf("仅发现的仓库需要设备项目目录授权才能关联")
 		}
 		found++
-		for _, c := range g.Locations {
-			if c.DiscoveryOnly {
-				continue
-			}
+		for _, c := range onePerDevice(g.Locations) {
 			need[c.Node] = append(need[c.Node], c)
 		}
 	}

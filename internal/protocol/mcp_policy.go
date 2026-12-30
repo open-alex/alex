@@ -107,6 +107,24 @@ func RegisteredMCPTools() []ToolPolicy {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			Name:          "alex_device_sessions",
+			Tier:          TierRead,
+			DefaultAction: ActionAllow,
+			Description: "The owner's conversations in the coding tools of his devices that did not go through Alex: Claude Code, Codex, Antigravity, Cursor, OpenCode. " +
+				"Use scan with device when he wants those of a device scanned or registered in Alex (扫描一下那台上的会话，注册到 alex). It can be repeated and registers nothing twice. Without scan it lists what is registered. " +
+				"To sort them into his projects, give suggest with device; he confirms on the page. Only source, id, title, times and the address of the repository are here. The words stay on the device, and they cannot be gone on with from Alex.",
+			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"device": map[string]any{"type": "string", "description": "Name of the device. Needed to scan."},
+				"scan":   map[string]any{"type": "boolean"},
+				"source": map[string]any{"type": "string", "enum": []string{"cc", "codex", "agy", "cursor", "opencode"}},
+				"query":  map[string]any{"type": "string", "description": "Words of the title, or a whole id."},
+				"suggest": map[string]any{"type": "array", "description": "Only when he wants them sorted. An empty project_id takes a suggestion back.", "items": map[string]any{
+					"type": "object", "additionalProperties": false, "required": []string{"source", "id", "project_id"},
+					"properties": map[string]any{"source": map[string]any{"type": "string"}, "id": map[string]any{"type": "string"}, "project_id": map[string]any{"type": "string"}},
+				}},
+			}},
+		},
+		{
 			Name:               "alex_kb_forget",
 			Tier:               TierWrite,
 			DefaultAction:      ActionAsk,
@@ -491,7 +509,7 @@ func ownerRequestTool() ToolPolicy {
 				"at":          str("Or a moment, RFC 3339. For a schedule the clock time where the owner is: 2026-12-25T09:00."),
 				"commit":      str("For until=commit. It has to be made already."),
 				"branch":      str("Branch the commit has to reach: origin/main for the one on the remote."),
-				"directory":   str("For until=commit: absolute path of the checkout or worktree the commit was made in. Always give it if you worked anywhere but in the directory of this conversation."),
+				"directory":   str("For create_project: where its files go on this device. \"new\" makes a directory of its name in the usual place, which is what he wants unless he only means to sort conversations; or the absolute path he named. Otherwise leave it out. For until=commit: absolute path of the checkout or worktree the commit was made in. Always give it if you worked anywhere but in the directory of this conversation."),
 				"mission_id":  str("Mission to wait for, or to go on with. For take_over, cancel_wait and drop: the piece of the list he names, by the number in its link."),
 				"thread_id":   str("For until=conversation, from alex_thread_list."),
 				"confirmed":   map[string]any{"type": "boolean", "description": "He wants to look at that one and confirm it himself first (等我确认以后, 等我看过). Only for a mission or a conversation that has one."},

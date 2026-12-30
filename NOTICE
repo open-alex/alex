@@ -129,6 +129,10 @@ LICENSES/Apache-2.0.txt. Changed for Alex: cut down to the rules in use, held
 inside one element of the page, animations renamed, parts of the layout, colours
 and controls redrawn. Alex uses none of the Ramulus names, logos or artwork.
 
+simple-icons (https://github.com/simple-icons/simple-icons, 16.42.0)
+The paths in web/src/components/brand/assets/cursor.svg and opencode.svg are CC0-1.0.
+The marks themselves belong to Cursor and OpenCode.
+
 Theme palettes
 Color values in web/src/lib/skin-presets.ts are taken from the published palettes
 of these projects. Alex uses the background, text and accent colors only, derives

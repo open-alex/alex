@@ -8,7 +8,6 @@ import {
   hubUrlFor,
   isLoopbackUrl,
   isPlainHttpUrl,
-  pairCommand,
   pairProgress,
   pairTarget,
   type PairProgress,
@@ -22,8 +21,6 @@ export interface PendingPair {
   hubUrl: string;
   pairingToken: string;
   bootstrapToken?: string;
-  command: string;
-  postInstallCommand: string;
   expiresAt: number;
   loopback: boolean;
   plainHttp: boolean;
@@ -120,14 +117,6 @@ export function usePairing(dialogOpen: boolean): PairingState {
               hubUrl,
               pairingToken: res.pairing_token,
               bootstrapToken,
-              command: pairCommand({ folder, name: clean, hubUrl, token: res.pairing_token, binary: "alex" }),
-              postInstallCommand: pairCommand({
-                folder,
-                name: clean,
-                hubUrl,
-                token: res.pairing_token,
-                binary: "~/.local/bin/alex",
-              }),
               expiresAt: Date.parse(res.expires_at) || Date.now() + PAIRING_TTL_SECONDS * 1000,
               loopback: isLoopbackUrl(hubUrl),
               plainHttp: isPlainHttpUrl(hubUrl),
@@ -159,20 +148,6 @@ export function usePairing(dialogOpen: boolean): PairingState {
           hubUrl: clean,
           loopback: isLoopbackUrl(clean),
           plainHttp: isPlainHttpUrl(clean),
-          command: pairCommand({
-            folder: prev.folder,
-            name: prev.name,
-            hubUrl: clean,
-            token: prev.pairingToken,
-            binary: "alex",
-          }),
-          postInstallCommand: pairCommand({
-            folder: prev.folder,
-            name: prev.name,
-            hubUrl: clean,
-            token: prev.pairingToken,
-            binary: "~/.local/bin/alex",
-          }),
         };
       });
       if (persist && !isLoopbackUrl(clean)) {

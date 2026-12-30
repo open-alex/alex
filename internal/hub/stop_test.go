@@ -28,6 +28,8 @@ import (
 // stopDevice speaks the device side of the wire, so a test decides what the
 // device answers, when it drops off and which turns it still runs.
 type stopDevice struct {
+	sessions protocol.DeviceSessions // in the coding tools there, without Alex
+
 	t       *testing.T
 	h       *Hub
 	id      domain.NodeID
@@ -59,7 +61,8 @@ type stopDevice struct {
 	login string // what his executors there are signed in with
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
-	version, commit string // an older device program does not say
+	version, commit string    // an older device program does not say
+	started         time.Time // it can be restarted from the page, and this is when it was started
 	resources       domain.NodeResources
 
 	mu   sync.Mutex
@@ -138,6 +141,8 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ManagedCodex: d.grant, ManagedVersion: managed, Resources: d.resources,
 		Version:         build,
+		Restarts:        !d.started.IsZero(),
+		StartedAt:       d.started,
 		Commit:          d.commit,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,
@@ -278,6 +283,10 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			continue
 		case msg.Method == protocol.MethodRepositoryMap && d.repos != nil:
 			reply.Result, _ = json.Marshal(protocol.RepositoryInventory{Copies: d.repos})
+		case msg.Method == protocol.MethodDeviceSessions:
+			d.mu.Lock()
+			reply.Result, _ = json.Marshal(d.sessions)
+			d.mu.Unlock()
 		case msg.Method != protocol.MethodInterruptTurn:
 			reply = protocol.WireMessage{ID: msg.ID, Error: &protocol.WireError{Code: -32601, Message: "not here"}}
 		case d.ignores:
@@ -287,6 +296,16 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 		}
 		d.send(reply, nil)
 	}
+}
+
+// outside is what the owner has in the coding tools there without Alex.
+func (d *stopDevice) outside(list protocol.DeviceSessions) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sessions = list
+	d.h.nodes.mu.Lock()
+	defer d.h.nodes.mu.Unlock()
+	d.h.nodes.conns[d.id].managedVersion = 2 // it is new enough to be asked
 }
 
 // laterOn is what a device says that answers something in its own time.

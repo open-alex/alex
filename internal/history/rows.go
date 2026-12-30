@@ -14,6 +14,13 @@ import (
 // once as an attachment, or waits for the next turn as "queued".
 func claudeRow(row []byte, all bool) (record, bool) {
 	has := func(s string) bool { return bytes.Contains(row, []byte(s)) }
+	if has(`"type":"ai-title"`) || has(`"type":"custom-title"`) {
+		var m struct{ Type, SessionID, AITitle, CustomTitle string }
+		if json.Unmarshal(row, &m) == nil && strings.HasSuffix(m.Type, "-title") {
+			title := cmp.Or(m.CustomTitle, m.AITitle)
+			return record{talk: m.SessionID, title: title, named: m.CustomTitle != ""}, title != ""
+		}
+	}
 	user := has(`"type":"user"`)
 	if !user && !has(`"type":"queued_command"`) && (!all || !has(`"type":"assistant"`)) {
 		return record{}, false

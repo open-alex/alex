@@ -345,9 +345,17 @@ func runHubCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: alex node <pair|up|ls|rm|resume>")
+		return fmt.Errorf("usage: alex node <install|status|uninstall|pair|up|ls|rm|resume>")
 	}
 	switch args[0] {
+	case "install":
+		return installNode(ctx, cfg, args[1:])
+	case "uninstall":
+		return uninstallNode(ctx, cfg, args[1:])
+	case "status":
+		return nodeStatus(ctx, cfg, args[1:])
+	case "guard":
+		return guardNode(ctx, cfg, args[1:])
 	case "pair":
 		fs := flag.NewFlagSet("node pair", flag.ContinueOnError)
 		name := fs.String("name", "", "node name (e.g. host-a)")
@@ -483,7 +491,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 	case "up":
 		fs := flag.NewFlagSet("node up", flag.ContinueOnError)
-		allowUpdate := fs.Bool("allow-update", false, "let the owner update this standalone node over WSS while idle (stored pairing only)")
+		allowUpdate := fs.Bool("allow-update", false, "let the owner update this standalone node over WSS (stored pairing only); running turns are cut off only if the owner confirms it")
 		nodeIDFlag := fs.String("node-id", "", "stable node ID (defaults to --name)")
 		nameFlag := fs.String("name", "", "human-readable node name")
 		hubURLFlag := fs.String("hub-url", "", "Hub base URL (e.g. http://100.64.0.10:9740)")
@@ -495,85 +503,20 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		hn, _ := os.Hostname()
-		nodeID := strings.TrimSpace(*nodeIDFlag)
-		nodeName := strings.TrimSpace(*nameFlag)
-		tok := strings.TrimSpace(*tokFlag)
 		pairTok := cmp.Or(strings.TrimSpace(*pairTokFlag), strings.TrimSpace(os.Getenv("ALEX_PAIR_TOKEN")))
-		if *allowUpdate && (tok != "" || pairTok != "") {
+		if *allowUpdate && (strings.TrimSpace(*tokFlag) != "" || pairTok != "") {
 			return fmt.Errorf("--allow-update requires stored credentials; start again without --token or --pair-token")
 		}
-		// Without a name it is the one called like this computer, unless only another
-		// has run here. New credentials say nothing about whose folder they go into.
-		if nodeName == "" && (tok != "" || pairTok != "" || readLine(filepath.Join(cfg.Home, "nodes", hn), "token") != "") {
-			nodeID = cmp.Or(nodeID, hn)
-		}
-		if nodeID == "" {
-			var fits []string
-			for _, id := range startedBefore(cfg.Home) {
-				if nodeName == "" || nodeName == cmp.Or(readLine(filepath.Join(cfg.Home, "nodes", id), "node_name"), id) {
-					fits = append(fits, id)
-				}
-			}
-			if len(fits) == 1 {
-				nodeID = fits[0]
-			} else if nodeName == "" && len(fits) > 1 {
-				return say.Errorf("这里有几台设备的凭据：%s。加上 --node-id 指明启动哪一台", strings.Join(fits, say.T("、")))
-			}
-		}
-		nodeID = cmp.Or(nodeID, nodeName, hn)
-		if nodeID == "" {
-			return fmt.Errorf("--node-id or --name required")
-		}
-		nodeDir := filepath.Join(cfg.Home, "nodes", nodeID)
-		var otherIDs []string
-		if tok == "" && pairTok == "" {
-			nodeID, otherIDs = knownToHub(nodeDir)
-		}
-		nodeName = cmp.Or(nodeName, nodeID)
-
-		hubWS := strings.TrimSpace(*hubWSFlag)
-		asked := cmp.Or(strings.TrimRight(strings.TrimSpace(*hubURLFlag), "/"), wsToHTTPBase(hubWS))
-		hubBaseURL := cmp.Or(asked, strings.TrimRight(readLine(nodeDir, "hub_url"), "/"), strings.TrimRight(cfg.HubURL, "/"))
-		if hubWS == "" {
-			hubWS = httpToWSBase(hubBaseURL) + "/ws/node"
-		}
-
-		files := map[string]string{}
-		if asked != "" {
-			files["hub_url"] = asked
-		}
-		switch {
-		case tok != "":
-			files["hub_url"], files["node_name"], files["node_id"] = hubBaseURL, nodeName, nodeID
-		case pairTok != "":
-			exch, err := exchangePairingTokenHTTP(ctx, hubBaseURL, pairTok, nodeID, nodeName)
-			if err != nil {
-				return fmt.Errorf("pair exchange failed: %w", err)
-			}
-			tok = exch.NodeToken
-			nodeID, nodeName = cmp.Or(exch.NodeID, nodeID), cmp.Or(exch.NodeName, nodeName)
-			files["hub_url"], files["node_name"], files["node_id"] = hubBaseURL, nodeName, nodeID
-			node.Log.Printf("%q paired (id=%s)", nodeName, nodeID)
-		default:
-			if strings.TrimSpace(*nameFlag) == "" {
-				nodeName = cmp.Or(readLine(nodeDir, "node_name"), nodeName)
-			}
-			if tok = readLine(nodeDir, "token"); tok == "" {
-				var err error
-				if tok, err = replaceLostToken(ctx, cfg, hubBaseURL, nodeName, nodeDir); tok == "" {
-					if _, known := os.Stat(nodeDir); known == nil && err == nil && !answers(ctx, hubBaseURL) {
-						return say.Errorf("这里没有「%s」的凭据，要向 Hub 补，但 %s 没有回应。先启动 Hub，再运行这条命令", nodeName, hubBaseURL)
-					}
-					return errors.Join(say.Errorf("这里没有「%s」的凭据，启动不了。在网页「设备」页点「配对设备」填同一个名字，再到这里运行给出的命令", nodeName), err)
-				}
-				nodeID, otherIDs = knownToHub(nodeDir)
-			}
-		}
-		files["token"] = tok
-		if err := keepLogin(nodeDir, files); err != nil {
+		login, err := signInAs(ctx, cfg, loginFlags{nodeID: *nodeIDFlag, name: *nameFlag, hubURL: *hubURLFlag, hubWS: *hubWSFlag, token: *tokFlag, pairToken: pairTok})
+		if err != nil {
 			return err
 		}
+		nodeDir, nodeName, hubWS := login.dir, login.name, login.hubWS
+		state, err := holdDevice(nodeDir)
+		if err != nil {
+			return err
+		}
+		defer state.release()
 
 		exe, _ := os.Executable()
 		hsNames := detectLocalHarnesses(*harnesses)
@@ -586,7 +529,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 			"os":   runtime.GOOS,
 			"arch": runtime.GOARCH,
 		}
-		if hn != "" {
+		if hn, _ := os.Hostname(); hn != "" {
 			labels["host"] = hn
 		}
 		for k, v := range parseKVLabels(*labelsFlag) {
@@ -598,12 +541,13 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 		d, err := node.NewDaemon(sigCtx, node.DaemonConfig{
 			AllowUpdate: *allowUpdate,
-			NodeID:      nodeID,
-			OtherIDs:    otherIDs,
+			Service:     keptRunningBy(),
+			NodeID:      login.id,
+			OtherIDs:    login.others,
 			NodeName:    nodeName,
 			NodeDir:     nodeDir,
 			HubWSURL:    hubWS,
-			BearerToken: tok,
+			BearerToken: login.token,
 			Labels:      labels,
 			Harnesses:   nhs,
 			Adapters:    adapters,
@@ -614,19 +558,26 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 				if err := keepLogin(nodeDir, map[string]string{"node_id": id}); err != nil {
 					node.Log.Printf("%q cannot keep its ID: %v", nodeName, err)
 				}
+				state.note(true, nil)
 			},
+			SignedOut: func(why error) { state.note(false, why) },
 		})
 		if err != nil {
 			return err
 		}
 		closeNode := sync.OnceFunc(func() { _ = d.Close(context.WithoutCancel(ctx)) })
 		defer closeNode()
-		node.Log.Printf("%q starting (id=%s uds=per-session hub=%s harnesses=%s)", nodeName, nodeID, hubWS, strings.Join(hsNames, ","))
+		node.Log.Printf("%q starting (id=%s uds=per-session hub=%s harnesses=%s)", nodeName, login.id, hubWS, strings.Join(hsNames, ","))
 		err = d.Run(sigCtx)
 		if errors.Is(err, node.ErrProgramUpdated) {
 			stop()
 			closeNode()
 			return node.RestartUpdated(exe)
+		}
+		if errors.Is(err, node.ErrRestart) {
+			stop()
+			closeNode()
+			return node.Restart(exe, filepath.Base(nodeDir), os.Args, os.Environ())
 		}
 		if errors.Is(err, context.Canceled) {
 			return nil

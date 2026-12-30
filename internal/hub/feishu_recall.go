@@ -51,7 +51,7 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 		return errors.Join(waitErr, h.store.Unsay(ctx, th.ID, words, first, th.Title))
 	}
 	var next string
-	_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0 AND content<>'' AND lower(trim(content))<>'/stop' ORDER BY rowid LIMIT 1`, th.ID).Scan(&next)
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT content FROM messages WHERE thread_id=? AND sender_type='user' AND sender_id<>'handoff' AND recalled=0 AND content<>'' AND lower(trim(content))<>'/stop' AND external_msg_id NOT LIKE 'pick\_%' ESCAPE '\' ORDER BY rowid LIMIT 1`, th.ID).Scan(&next)
 	if next = titleFrom(next); next == "" {
 		next = say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04"))
 		err = h.store.SetSystemState(ctx, unnamed(th.ID), next)
@@ -66,7 +66,7 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 func nameAgain(ctx context.Context, h *Hub, req SendRequest) error {
 	was, err := h.store.GetSystemState(ctx, unnamed(req.ThreadID))
 	next := titleFrom(cmp.Or(req.title, req.Prompt))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (was == "" || next == "" || req.controlNotice != "") {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (was == "" || next == "" || req.controlNotice != "" || req.chose) {
 		return nil
 	}
 	th, e := h.store.GetThread(ctx, req.ThreadID)

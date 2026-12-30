@@ -34,6 +34,7 @@ type nodeConn struct {
 	managedCodex    bool
 	fullAccess      map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
 	projectDirs     bool
+	makesDirs       bool
 	workdirProbe    bool // protected by NodeHub.mu
 	turnRights      bool
 	outsiders       bool
@@ -43,7 +44,11 @@ type nodeConn struct {
 	commit          string
 	updatePlatform  string
 	programPlatform string
+	interrupts      bool // it can be upgraded while turns run, see protocol.DeviceUpdate.Interrupt
 	inHub           bool
+	restarts        bool      // see protocol.MethodRestart
+	service         string    // see protocol.ServiceNone
+	started         time.Time // when its program was, by its own clock
 	transferring    bool
 	nodeID          domain.NodeID
 	key             string // hash of the credentials it was let in with
@@ -265,12 +270,14 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.turnRights = p.TurnRights
 	nc.noteFullAccess(p.Harnesses)
 	nc.projectDirs = p.ProjectDirs
+	nc.makesDirs = p.MakesDirs
 	nc.outsiders = p.Outsiders
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
-	nc.inHub, nc.programPlatform = p.InHub, p.ProgramPlatform
+	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
+	nc.restarts, nc.service, nc.started = p.Restarts, p.Service, p.StartedAt
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
 	delete(nh.refused, nodeID)
@@ -322,6 +329,15 @@ func (nh *NodeHub) conn(nodeID domain.NodeID) *nodeConn {
 	nh.mu.RLock()
 	defer nh.mu.RUnlock()
 	return nh.conns[nodeID]
+}
+
+// describe adds what a device said of its program on this connection.
+func (nh *NodeHub) describe(n *domain.Node) {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	if c := nh.conns[n.ID]; c != nil {
+		n.InHub, n.Restarts, n.Service = c.inHub, c.restarts, c.service
+	}
 }
 
 func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {
@@ -909,11 +925,15 @@ func (nh *NodeHub) lookedAt(ctx context.Context, id domain.NodeID, dir string) p
 // notOpenedError is about a directory that the owner can open on that device.
 type notOpenedError struct{ error }
 
+// occupiedError is about a directory that was to be made and has something in it.
+type occupiedError struct{ error }
+
 func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.ProjectDirRequest) (protocol.ProjectDirResult, error) {
 	var res protocol.ProjectDirResult
 	nh.mu.RLock()
 	nc := nh.conns[id]
 	supported := nc != nil && nc.projectDirs
+	makes := nc != nil && nc.makesDirs
 	nh.mu.RUnlock()
 	if nc == nil {
 		return res, say.Errorf("设备离线，请重新连接后再试")
@@ -921,10 +941,16 @@ func (nh *NodeHub) projectDir(ctx context.Context, id domain.NodeID, q protocol.
 	if !supported {
 		return res, say.Errorf("设备版本不支持浏览目录，请更新该设备")
 	}
+	if q.Make && !makes {
+		return res, say.Errorf("这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台")
+	}
 	raw, err := nh.callRPC(ctx, id, protocol.MethodProjectDir, q, 6*time.Second)
 	if err != nil {
 		if refused, ok := errors.AsType[*protocol.WireError](err); ok && refused.Code == protocol.CodeNotOpened {
 			return res, notOpenedError{errors.New(refused.Message)}
+		}
+		if refused, ok := errors.AsType[*protocol.WireError](err); ok && refused.Code == protocol.CodeOccupied {
+			return res, occupiedError{errors.New(refused.Message)}
 		}
 		if _, reason, ok := strings.Cut(err.Error(), "): "); ok {
 			return res, fmt.Errorf("%s", reason)

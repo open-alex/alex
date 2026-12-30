@@ -467,7 +467,7 @@ func ofItsOwn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		if err != nil {
 			return "", err
 		}
-		if back || th.MissionID != "" || named { // the conversation goes by something else
+		if !turn.Picked && (back || th.MissionID != "" || named) { // the conversation goes by something else, and what he picked names no work
 			said = cmp.Or(turn.Text, about)
 		}
 	}

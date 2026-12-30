@@ -152,5 +152,6 @@
   "workdir.spec.js": 5,
   "workspace-views.spec.js": 1,
   "workspace.spec.js": 22,
-  "your-turn.spec.js": 21
+  "your-turn.spec.js": 21,
+  "device-sessions.spec.js": 5
 }

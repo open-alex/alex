@@ -66,6 +66,8 @@ codex)
 				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}'
 				until [ -e limit ]; do sleep 0.05; done
 				echo '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"sub","status":"failed","error":{"message":"You have hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}}' ;;
+			413)
+				echo '{"method":"error","params":{"error":{"message":"413 upstream","codexErrorInfo":{"responseStreamConnectionFailed":{"httpStatusCode":413}}},"willRetry":true}}' ;;
 			fine)
 				echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"'$(answer)'"}}}'
 				echo '{"method":"turn/completed","params":{"turn":{"id":"tu","status":"completed"}}}' ;;
@@ -432,6 +434,31 @@ func TestLostConversationIsGivenUpAfterTwoTries(t *testing.T) {
 	t.Run("飞书", func(t *testing.T) {
 		t.Parallel()
 		check(newResumeSite(t, "飞书", domain.HarnessCC), "claude")
+	})
+}
+
+// A conversation that got too large would be refused again whole. "Continue" has to
+// begin a new one, and the owner is told why.
+func TestTooLargeConversationIsLeftAtOnce(t *testing.T) {
+	forEachExecutor(t, func(s *resumeSite, name string) {
+		if name != "codex" && name != "claude" {
+			s.Skip("it has no status of its own for that")
+		}
+		first, old := s.settled()
+		s.mood("413")
+		s.goesOn(first, domain.SessionFailed)
+		if said := openThread(s.T, s.hub.Load(), first.ThreadID).said(); !strings.Contains(said, "request_too_large") {
+			s.Fatalf("it ended with %s", said)
+		}
+		s.mood("fine")
+		next := s.say(first.ThreadID, "继续")
+		s.ends(first.ThreadID, domain.SessionCompleted)
+		if next.SessionID == first.SessionID || next.Harness != first.Harness || !strings.HasPrefix(next.Notice, "已换新会话，原因是原会话太大，模型收不下") {
+			s.Fatalf("it went on in %+v", next)
+		}
+		if got := s.turns(); got[len(got)-1] == old {
+			s.Fatalf("sentences went to %v", got)
+		}
 	})
 }
 

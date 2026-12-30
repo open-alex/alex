@@ -396,6 +396,11 @@ func (s *Store) DeleteNode(ctx context.Context, nodeID domain.NodeID) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM node_harnesses WHERE node_id=?`, string(nodeID)); err != nil {
 		return err
 	}
+	for _, table := range []string{"device_sessions", "device_session_scans"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE node_id=?`, string(nodeID)); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM system_state WHERE key IN (?,?)`, nodeProgramKey+string(nodeID), nodeSinceKey+string(nodeID)); err != nil {
 		return err
 	}

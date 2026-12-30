@@ -21,10 +21,6 @@ msgstr " · asks you if still no progress by {0}"
 msgid " · {count} 模型"
 msgstr " · {count, plural, one {{count} model} other {{count} models}}"
 
-#: src/pages/ProjectsPage.tsx
-msgid " · 仅资料关联，未授权执行"
-msgstr " · reference link only, not authorized to run"
-
 #: src/pages/RepositoryScanDialog.tsx
 msgid " · 扫描未覆盖全部目录"
 msgstr " · the scan did not cover every directory"
@@ -72,6 +68,8 @@ msgstr ". Passed"
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
+#: src/pages/NodeDirectories.tsx
+#: src/pages/ProjectPlaces.tsx
 msgid "、"
 msgstr ", "
 
@@ -91,7 +89,7 @@ msgstr " (no limit)"
 msgid "（有改动）"
 msgstr " (modified)"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/DeviceSelect.tsx
 msgid "（离线）"
 msgstr "(offline)"
 
@@ -126,11 +124,6 @@ msgstr "{0} · {count} authorized"
 msgid "{0} · 上次扫描 {1}"
 msgstr "{0} · last scanned {1}"
 
-#. placeholder {0}: r.alias
-#: src/pages/ProjectRepositories.tsx
-msgid "{0} · 已关联，当前清单不可见"
-msgstr "{0} · linked, not visible in the current list"
-
 #. placeholder {0}: waitTime(w.last_at)
 #. placeholder {1}: w.count
 #: src/components/WaitContext.tsx
@@ -153,11 +146,6 @@ msgstr "{0} · {1} calls used · {2} waiting"
 #: src/pages/KnowledgePatrol.tsx
 msgid "{0} · 查看来源"
 msgstr "{0} · View source"
-
-#. placeholder {0}: [...new Set(valid.map((l) => l.Name))].join("、")
-#: src/pages/ProjectRepositories.tsx
-msgid "{0} · 查看目录和分支"
-msgstr "{0} · view directories and branches"
 
 #. placeholder {0}: ask.by
 #. placeholder {1}: ask.group
@@ -191,11 +179,6 @@ msgstr "{0, plural, one {{0} repository} other {{0} repositories}}"
 #: src/pages/RepositoriesPage.tsx
 msgid "{0} 个仓库 · {total} 个工作目录"
 msgstr "{0, plural, one {{0} repository} other {{0} repositories}} · {total, plural, one {{total} working directory} other {{total} working directories}}"
-
-#. placeholder {0}: valid.length
-#: src/pages/ProjectRepositories.tsx
-msgid "{0} 个可用目录"
-msgstr "{0, plural, one {{0} usable directory} other {{0} usable directories}}"
 
 #. placeholder {0}: delivery.open_tasks
 #: src/pages/MissionsPage.tsx
@@ -477,6 +460,12 @@ msgstr "{0}, filed by Alex"
 msgid "{0}: {1} tokens, {2} 条记录"
 msgstr "{0}: {1, plural, one {{1} token} other {{1} tokens}}, {2, plural, one {{2} record} other {{2} records}}"
 
+#. placeholder {0}: named(s.source)
+#. placeholder {1}: s.problem ?? ""
+#: src/components/nodes/DeviceSessions.tsx
+msgid "{0}：{1}"
+msgstr "{0}: {1}"
+
 #. placeholder {0}: node.Name
 #: src/components/models/modelUtils.ts
 msgid "{0}：{text}"
@@ -520,15 +509,15 @@ msgstr "{0}/{1} devices online"
 msgid "{0}% · {1} 条"
 msgstr "{0}% · {1, plural, one {{1} record} other {{1} records}}"
 
-#. placeholder {0}: project ? t`仅向现有项目追加资料关联。` : t`核实后将按当前名称新建项目。`
-#: src/pages/ProjectRepositories.tsx
-msgid "{0}以确认的仓库或唯一匹配为起点，核对直接依赖。不新增执行目录，不保存其他未提交的表单变更。"
-msgstr "{0} Starts from the confirmed repository or the only match and checks direct dependencies. It adds no run directories and does not save other unsaved form changes."
-
 #. placeholder {0}: mcp ? t`一次查找已配置的连接。同名且配置相同的服务合并显示。` : t`一次查找已配置的 Hook。相同事件和脚本合并显示。`
 #: src/pages/CapabilityList.tsx
 msgid "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
 msgstr "{0}Returns only the name, source and whether it can be imported. It does not connect to services or run scripts."
+
+#. placeholder {0}: formatRelativeTime(page.scanned)
+#: src/components/nodes/DeviceSessions.tsx
+msgid "{0}扫描"
+msgstr "Scanned {0}"
 
 #. placeholder {0}: formatRelativeTime(p.updated_at)
 #: src/pages/ProfilesPage.tsx
@@ -974,6 +963,11 @@ msgstr "“{0}” was created and connected"
 msgid "「{0}」并进「{1}」了"
 msgstr "“{0}” is now part of “{1}”"
 
+#. placeholder {0}: s.title
+#: src/components/nodes/DeviceSessions.tsx
+msgid "「{0}」归到哪个项目"
+msgstr "Project of “{0}”"
+
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "「{0}」的名称、说明和颜色不保留。合并以后不能一键拆开。"
@@ -1183,6 +1177,10 @@ msgstr "Alex"
 msgid "Alex 自己的版本是 {0}。"
 msgstr "Alex’s own version is {0}."
 
+#: src/pages/ProjectForm.tsx
+msgid "Alex 靠它把相关的对话归进来。"
+msgstr "Alex uses it to sort related conversations in here."
+
 #: src/pages/ChannelsPage.tsx
 msgid "Alex 飞书机器人"
 msgstr "Alex Feishu bot"
@@ -1356,6 +1354,10 @@ msgstr "Find all configured connections at once. Services with the same name and
 msgid "一行一个"
 msgstr "One per line"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "一行更新"
+msgstr "One-line update"
+
 #: src/pages/ChannelsPage.tsx
 msgid "一键扫码接入"
 msgstr "Connect by scanning a code"
@@ -1500,8 +1502,8 @@ msgid "下次检查 {0}"
 msgstr "Next check {0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "下次需要远程升级时，在独立节点的 node up 启动参数中加 --allow-update，使用已保存的配对和 WSS 连接。"
-msgstr "To allow remote updates, add --allow-update to the standalone node up command and use a saved pairing over WSS."
+msgid "下次需要远程升级时，先在那台设备上运行 alex node install --allow-update，总台地址要是 HTTPS。"
+msgstr "To upgrade it from here next time, first run alex node install --allow-update on that device. The Hub address has to be HTTPS."
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -1544,6 +1546,10 @@ msgstr "Download verification failed. Try again."
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "下载进度"
 msgstr "Download progress"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "不会自动接着做（{stays}）"
+msgstr "Will not go on by themselves ({stays})"
 
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
@@ -1753,8 +1759,6 @@ msgstr "Interrupted {0}"
 msgid "临时对话和独立事项无需选择项目。"
 msgstr "Temporary chats and standalone missions do not need a project."
 
-#: src/pages/ProjectRepositories.tsx
-#: src/pages/ProjectsPage.tsx
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
 msgstr "Main"
@@ -1964,10 +1968,6 @@ msgstr "Found only"
 msgid "仅发现，未授权执行"
 msgstr "Found only, not authorized to run"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "仅向现有项目追加资料关联。"
-msgstr "Only adds reference links to the existing project."
-
 #: src/pages/KnowledgePatrol.tsx
 msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
 msgstr "Privately save the goal, revision notes and a verified final reply excerpt for your tasks completed after you turn this on. Turning it off keeps existing archives."
@@ -2001,13 +2001,10 @@ msgstr "Only a classifier on this computer compares titles, first messages and c
 msgid "仅资料关联"
 msgstr "Reference link only"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "仅资料关联 · 添加已授权工作目录"
-msgstr "Reference link only · add an authorized working directory"
-
-#: src/pages/ProjectRepositories.tsx
-msgid "仅资料关联，不可执行"
-msgstr "Reference link only, cannot run"
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
+msgid "仅资料关联，还不能在那里做"
+msgstr "Reference only, no work can be done there yet"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/home/Stream.tsx
@@ -2082,6 +2079,7 @@ msgid "从这里拿出来，在新对话里马上开始；这边照常做"
 msgstr "Take this out and start it in a new conversation. The work here goes on"
 
 #: src/components/shell/pages.ts
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "仓库"
 msgstr "Repositories"
@@ -2090,8 +2088,8 @@ msgstr "Repositories"
 msgid "仓库分组"
 msgstr "Repository groups"
 
-#. placeholder {0}: g.Name
-#: src/pages/ProjectRepositories.tsx
+#. placeholder {0}: g?.Name ?? r.name ?? name
+#: src/pages/ProjectPlaces.tsx
 msgid "仓库别名 {0}"
 msgstr "Repository alias {0}"
 
@@ -2115,6 +2113,14 @@ msgstr "Code changes"
 #: src/pages/ProfileEditor.tsx
 msgid "代码细节"
 msgstr "Code details"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "令牌只能用一次 · 若新设备尚未刷新 PATH，可用 <0>~/.local/bin/alex</0> 替代 <1>alex</1>"
+msgstr "Single-use token · if the new device hasn’t refreshed PATH, use <0>~/.local/bin/alex</0> instead of <1>alex</1>"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "令牌只能用一次，兑换后自动失效"
+msgstr "Single-use token; it expires once redeemed"
 
 #: src/pages/ProfileExtras.tsx
 msgid "以前的版本"
@@ -2189,9 +2195,17 @@ msgstr "Changes things"
 msgid "会没了：{l}"
 msgstr "Goes away: {l}"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "会装成后台服务，关掉终端也照常运行，确认连上总台后才报成功。在同一台设备上可以重复运行。"
+msgstr "Installs a background service that keeps running after you close the terminal, and reports success only once it is connected to the Hub. You can run it again on the same device."
+
 #: src/components/chat/MentionList.tsx
 msgid "会话"
 msgstr "Conversations"
+
+#: src/pages/OutsidePage.tsx
+msgid "会话 ID"
+msgstr "Session ID"
 
 #: src/pages/ExtensionCard.tsx
 msgid "会话启动 · 可拦截"
@@ -2408,6 +2422,10 @@ msgstr "Your account cannot use the default model of {name}. Nothing was done th
 msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。"
+msgstr "What you said directly in the coding tools of this device. Only the source, ID, title and times are registered here, and the address of the repository where there is one, to sort them into projects. The text stays on the device, and you cannot continue here."
+
 #: src/pages/ChannelsPage.tsx
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
 msgstr "You confirmed, but Feishu has not granted these yet: {left}. Look again in a while, and add them in the Feishu developer console if they are still missing."
@@ -2503,9 +2521,9 @@ msgstr "For example, main or origin/main"
 msgid "例如 npm ci && npm test"
 msgstr "For example npm ci && npm test"
 
-#: src/pages/ProjectsPage.tsx
-msgid "例如，Alex"
-msgstr "For example, Alex"
+#: src/pages/ProjectForm.tsx
+msgid "例如，个人学习"
+msgstr "For example, Learning"
 
 #: src/pages/InstructionCard.tsx
 msgid "例如，使用中文。交付时列出验证证据和未完成项。"
@@ -2667,7 +2685,7 @@ msgstr "Save settings"
 msgid "保存连接草稿"
 msgstr "Save connection draft"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectForm.tsx
 msgid "保存项目"
 msgstr "Save project"
 
@@ -2825,6 +2843,10 @@ msgstr "Stop"
 msgid "停下：{0}"
 msgstr "Stop: {0}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
+msgstr "Stopping the node cuts off running tasks as well. Better do this while it is idle."
+
 #: src/components/chat/HandoverCard.tsx
 msgid "停下这一件，其余照旧"
 msgstr "Stop this one, the rest goes on"
@@ -2894,17 +2916,42 @@ msgstr "Turn off extension"
 msgid "停用配置"
 msgstr "Turn off configuration"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "允不允许远程升级，沿用它原来的设置。"
+msgstr "Whether remote upgrades are allowed stays as it was."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "允许从总台远程升级"
+msgstr "Allow remote upgrades from the Hub"
+
 #: src/pages/SkillCard.tsx
 msgid "允许随说明发送只读文本"
 msgstr "Include read-only text with the instructions"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "先不升级"
+msgstr "Not now"
+
+#: src/pages/ProjectForm.tsx
+msgid "先不定"
+msgstr "Decide later"
+
 #: src/components/ProjectDirectoryBrowser.tsx
+#: src/pages/NodeDirectories.tsx
 msgid "先不放开"
 msgstr "Not now"
 
 #: src/components/Meet.tsx
 msgid "先不用"
 msgstr "Set aside"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "先不确认"
+msgstr "Not now"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "先不重启"
+msgstr "Not now"
 
 #: src/pages/ChatPage.tsx
 msgid "先交还给 Alex"
@@ -2921,6 +2968,10 @@ msgstr "Held back and not sent yet"
 #: src/components/topics/TopicMenu.tsx
 msgid "先列最近的 {FIRST} 件，别的在上面搜"
 msgstr "The {FIRST} latest are listed. Search above for the rest."
+
+#: src/pages/ProjectRecognition.tsx
+msgid "先到「仓库」页扫描设备"
+msgstr "Scan a device on the Repositories page first"
 
 #: src/components/Meet.tsx
 msgid "先到这里"
@@ -3003,6 +3054,10 @@ msgstr "All"
 msgid "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
 msgstr "All {0, plural, one {{0} tier} other {{0} tiers}} have their first choice ready · {readyHarnessCount} kinds of executor online"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "全部 {all}"
+msgstr "All {all}"
+
 #: src/pages/WorkHeader.tsx
 #: src/shell/CommandPalette.tsx
 msgid "全部事项"
@@ -3040,6 +3095,10 @@ msgstr "All sources"
 #: src/pages/MissionsPage.tsx
 msgid "全部状态"
 msgstr "All statuses"
+
+#: src/pages/NodeDirectories.tsx
+msgid "全部目录"
+msgstr "All directories"
 
 #: src/components/shell/Tree.tsx
 #: src/pages/CapabilityList.tsx
@@ -3121,15 +3180,9 @@ msgstr "Related · {0}"
 msgid "关联事项"
 msgstr "Link to mission"
 
-#. placeholder {0}: p.repositories.length
-#. placeholder {0}: selected.length
-#: src/pages/ProjectRepositories.tsx
-#: src/pages/ProjectsPage.tsx
-msgid "关联仓库 · {0}"
-msgstr "Linked repositories · {0}"
-
 #. placeholder {0}: r.reason
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
 msgid "关联依据 · {0}"
 msgstr "Linked because · {0}"
 
@@ -3162,6 +3215,7 @@ msgstr "Linked project"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/shell/Nav.tsx
@@ -3171,6 +3225,7 @@ msgstr "Linked project"
 #: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/ProfilePicks.tsx
+#: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryImport.tsx
 #: src/pages/SkillCard.tsx
 #: src/pages/SkinEditor.tsx
@@ -3263,6 +3318,11 @@ msgstr "Other"
 msgid "其他子会话"
 msgstr "Other subtasks"
 
+#: src/components/nodes/DeviceSessions.tsx
+#: src/pages/ProjectSessions.tsx
+msgid "其他工具里的会话"
+msgstr "Sessions in other tools"
+
 #: src/components/telemetry/Patrol.tsx
 msgid "其他已保存的排查"
 msgstr "Other saved investigations"
@@ -3305,6 +3365,10 @@ msgstr "Internal"
 msgid "内部操作"
 msgstr "Internal action"
 
+#: src/pages/ProjectForm.tsx
+msgid "再加一个"
+msgstr "Add another"
+
 #: src/components/home/Sending.tsx
 msgid "再发一次"
 msgstr "Send again"
@@ -3325,6 +3389,11 @@ msgstr "Look further back"
 #: src/pages/KnowledgePatrol.tsx
 msgid "再次确认"
 msgstr "Confirm again"
+
+#. placeholder {0}: sessions.length - first
+#: src/pages/ProjectSessions.tsx
+msgid "再看 {0} 条"
+msgstr "Show {0} more"
 
 #: src/components/OwnerList.tsx
 msgid "再等多久"
@@ -3351,6 +3420,10 @@ msgstr "Latest answer"
 #: src/components/home/Timeline.tsx
 msgid "最早的一句"
 msgstr "The very first message"
+
+#: src/pages/OutsidePage.tsx
+msgid "最近"
+msgstr "Latest"
 
 #: src/components/Meet.tsx
 msgid "最近 {n} 天"
@@ -3412,9 +3485,17 @@ msgstr "Max"
 msgid "最高 (max)"
 msgstr "Max (max)"
 
+#: src/pages/NewDirectory.tsx
+msgid "写上项目名称，目录就跟着它叫"
+msgstr "Name the project and the directory takes that name"
+
 #: src/pages/MissionsPage.tsx
 msgid "写下目标，关联已有对话或发起新对话。每次执行的结果都能回到这里，最后由你验收。"
 msgstr "Write down the goal, then link an existing chat or start a new one. The result of each run comes back here, and you do the final acceptance."
+
+#: src/pages/NewDirectory.tsx
+msgid "写代码时选"
+msgstr "for code"
 
 #: src/components/chat/chatUtils.ts
 msgid "写入文件"
@@ -3598,6 +3679,10 @@ msgstr "Create your first project"
 msgid "创建第一篇知识页面"
 msgstr "Create the first knowledge page"
 
+#: src/pages/ProjectForm.tsx
+msgid "创建项目"
+msgstr "Create project"
+
 #: src/components/MissionActions.tsx
 msgid "初始目标描述"
 msgstr "Initial goal description"
@@ -3696,6 +3781,10 @@ msgstr "Alias · {0}"
 msgid "到 {0} 接着做"
 msgstr "Goes on at {0}"
 
+#: src/pages/ProjectPlaces.tsx
+msgid "到「仓库」页扫描设备 ↗"
+msgstr "Scan a device on the Repositories page ↗"
+
 #: src/components/Continuation.tsx
 msgid "到原对话答复"
 msgstr "Reply in the original conversation"
@@ -3750,6 +3839,10 @@ msgstr "Will remind you: {0}"
 #: src/components/WaitContext.tsx
 msgid "到点自动继续"
 msgstr "Continues automatically on schedule"
+
+#: src/pages/ProjectPlaces.tsx
+msgid "到设备上找目录"
+msgstr "Browse a device"
 
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/topics/TopicNotes.tsx
@@ -3864,6 +3957,10 @@ msgstr "Add to editor"
 msgid "加入项目"
 msgstr "Add to project"
 
+#: src/pages/ProjectForm.tsx
+msgid "加已有的"
+msgstr "Add existing"
+
 #: src/components/chat/Composer.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/MissionReply.tsx
@@ -3871,6 +3968,7 @@ msgstr "Add to project"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "加载中…"
 msgstr "Loading…"
@@ -3906,6 +4004,10 @@ msgstr "Assistant description"
 #: src/pages/SettingsPage.tsx
 msgid "助理风格"
 msgstr "Assistant style"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。"
+msgstr "With this on, once you confirm on the web page, the Hub can replace the alex program on that device with its own version and restart it. In effect the Hub decides which program runs there, so only tick it if you trust this Hub. Otherwise you have to upgrade by hand on that device."
 
 #. placeholder {0}: ls.db_path
 #: src/components/telemetry/OpsCards.tsx
@@ -4126,6 +4228,14 @@ msgstr "{going} releasing"
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 msgstr "Takes effect from the next turn. The executor of every conversation starts a new session and loses its earlier context. Only the original request, the changed files and the last few turns are carried over. The conversation itself is kept."
 
+#: src/lib/stage.ts
+msgid "发布扣住了"
+msgstr "Release held back"
+
+#: src/lib/stage.ts
+msgid "发布扣住了：{why}"
+msgstr "Release held back: {why}"
+
 #: src/pages/InstructionCard.tsx
 msgid "发布新版本"
 msgstr "Publish new version"
@@ -4195,7 +4305,8 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/ProfileBot.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProgressPage.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectForm.tsx
+#: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/SkillCard.tsx
 #: src/shell/RemoteAccess.tsx
@@ -4252,6 +4363,10 @@ msgstr "Managed Claude and Pi will receive the full text of these resources, up 
 msgid "另一个事项做完"
 msgstr "Another mission is done"
 
+#: src/pages/ProjectRecognition.tsx
+msgid "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
+msgstr "A separate read-only conversation does the search. The description, repository details and dependency hints go to the current model service and may use up quota."
+
 #: src/components/home/SaidRow.tsx
 msgid "另开对话"
 msgstr "New conversation"
@@ -4270,11 +4385,23 @@ msgstr "{0} more moved into other projects"
 msgid "另有 {extraCount} 台设备未在图内展开"
 msgstr "Devices not shown in the diagram: {extraCount}"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "另有 {queued} 件在排队，升级完照常开始。"
+msgstr "Also in the queue: {queued}. They start as usual after the upgrade."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "另有 {queued} 件在排队，重启完照常开始。"
+msgstr "{queued} more are queued and start as usual after the restart."
+
 #. placeholder {0}: formatTurnDuration(waited)
 #: src/components/chat/Process.tsx
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "plus {0} waiting for you"
+
+#: src/pages/ProjectRecognition.tsx
+msgid "只作资料关联，不会让对话进那些目录做事。拿不准的留给你确认。"
+msgstr "They are linked for reference only; no conversation works in those directories. Unclear ones are left for you to confirm."
 
 #: src/components/telemetry/Patrol.tsx
 msgid "只保存排查目标和验收条件。由你在事项中选择何时下发。"
@@ -4317,9 +4444,9 @@ msgstr "This only changes where it is listed, not its directory or session."
 msgid "只影响这个浏览器，手机和电脑可以不一样。"
 msgstr "Only for this browser. Your phone and your computer can differ."
 
-#: src/pages/ProjectRepositories.tsx
-msgid "只扫描了部分目录"
-msgstr "Only some directories were scanned"
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "只想在终端里临时跑一下？"
+msgstr "Just want to run it in a terminal for now?"
 
 #: src/pages/SkillCard.tsx
 msgid "只按文件读取。要允许发送只读文本，请撤销后重新启用。"
@@ -4352,6 +4479,10 @@ msgstr "Only a local model that passes the topic test can group automatically. O
 #: src/pages/ProfileEditor.tsx
 msgid "只查"
 msgstr "Only reads"
+
+#: src/pages/ProjectForm.tsx
+msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目页点「建目录」。"
+msgstr "Only for sorting conversations and missions. Each conversation keeps its own files, out of sight of the others. To keep them together, choose “Make a directory” on the project page."
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
@@ -4400,17 +4531,9 @@ msgstr "Only what you have allowed already. In groups only those marked as read-
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
 
-#: src/components/ProjectDirectoryBrowser.tsx
-msgid "只能选这台设备放开的目录"
-msgstr "Only directories opened on this device can be chosen"
-
 #: src/lib/permission.ts
 msgid "只读"
 msgstr "Read-only"
-
-#: src/pages/ProjectRepositories.tsx
-msgid "只读扫描所选设备的已授权目录，更新共用清单。保留现有定时和会话设置，一次性发现的记录不续用。"
-msgstr "Read-only scan of the authorized directories on the chosen devices; updates the shared list. Existing schedules and session settings are kept; records from one-off discovery are not carried forward."
 
 #: src/pages/MissionsPage.tsx
 msgid "只调整归属，不会启动任务或发送消息。"
@@ -4424,9 +4547,9 @@ msgstr "Once"
 msgid "只需目标设备已安装 git 与 Go 1.27+，无需 Node.js："
 msgstr "The target device only needs git and Go 1.27+ installed; Node.js isn’t needed:"
 
-#: src/pages/ProjectsPage.tsx
-msgid "可一次关联多个仓库，也可保留独立的文档目录。"
-msgstr "You can link several repositories at once, and keep a separate documents directory."
+#: src/pages/ProjectPlaces.tsx
+msgid "叫法和目录"
+msgstr "Name and directories"
 
 #: src/pages/OverviewPage.tsx
 msgid "可以先写，连上再发"
@@ -4519,6 +4642,7 @@ msgid "可观测与用量"
 msgstr "Usage & health"
 
 #: src/components/MissionActions.tsx
+#: src/pages/ProjectForm.tsx
 msgid "可选"
 msgstr "Optional"
 
@@ -4529,6 +4653,10 @@ msgstr "Pick AGENTS.md, CLAUDE.md or paste a passage. The file is read only in y
 #: src/components/telemetry/OpsCards.tsx
 msgid "可选：装上 litestream 并填好备份位置就能一直同步。"
 msgstr "Optional: install litestream and set where to back up to for continuous backup."
+
+#: src/pages/NodeDirectories.tsx
+msgid "可选目录"
+msgstr "Directories to choose from"
 
 #: src/pages/PermissionCard.tsx
 msgid "各执行器会怎么做"
@@ -4584,10 +4712,6 @@ msgstr "Topics with at least 2 failed requests."
 msgid "同一话题下至少 3 次请求，重复回执只计一次。"
 msgstr "Topics with at least 3 requests. Duplicate receipts count only once."
 
-#: src/pages/ProjectRepositories.tsx
-msgid "同一远端的副本归为一个仓库。主仓用于标明项目入口，不会自动开启托管或扩大执行权限。解除关联保留本地文件。"
-msgstr "Copies of the same remote are grouped as one repository. The main repository marks the project’s entry point; it does not turn on hosting or widen execution permissions. Unlinking keeps the local files."
-
 #: src/pages/Groups.tsx
 msgid "同事拉进去的"
 msgstr "added by a colleague"
@@ -4612,6 +4736,10 @@ msgstr "At most"
 #: src/components/nodes/NodeCapacity.tsx
 msgid "同时最多做几件"
 msgstr "How many tasks at once"
+
+#: src/pages/NewDirectory.tsx
+msgid "同时初始化 Git"
+msgstr "Initialise Git too"
 
 #: src/components/topics/TopicMenu.tsx
 #: src/pages/ProfileEditor.tsx
@@ -4762,14 +4890,6 @@ msgstr "command"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "命令 {0} 通过{failedToo}"
 msgstr "Commands: {0} passed{failedToo}"
-
-#: src/components/nodes/PairNodeDialog.tsx
-msgid "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/.local/bin/alex</0> 替代 <1>alex</1>"
-msgstr "Single-use command · if the new device hasn’t refreshed PATH, use <0>~/.local/bin/alex</0> instead of <1>alex</1>"
-
-#: src/components/nodes/PairNodeDialog.tsx
-msgid "命令仅可使用一次，兑换后自动失效"
-msgstr "Single-use command; it expires once redeemed"
 
 #: src/components/home/Steps.tsx
 msgid "命令已在 {took} 内运行完成"
@@ -4997,9 +5117,9 @@ msgstr "Under “Permission management → Bulk import/export”, paste the JSON
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "Connect and manage Feishu on the Channels page."
 
-#: src/pages/ProjectsPage.tsx
-msgid "在事项中发起新对话时可指定这些目录。"
-msgstr "These directories can be chosen when you start a new chat from a mission."
+#: src/components/shell/useOutside.ts
+msgid "在别的工具里聊的，正文留在原设备"
+msgstr "Said in another tool. The text stays on its device"
 
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
@@ -5017,6 +5137,10 @@ msgstr "Run in the original chat"
 msgid "在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。"
 msgstr "Review the draft, edits and sources in the original conversation. Unused drafts stay out of future conversations."
 
+#: src/lib/stage.ts
+msgid "在发布里，状态不明"
+msgstr "In the release list, state unknown"
+
 #: src/pages/Groups.tsx
 msgid "在哪些群里回答"
 msgstr "Groups it answers in"
@@ -5025,6 +5149,11 @@ msgstr "Groups it answers in"
 msgid "在哪台设备上"
 msgstr "On which device"
 
+#: src/pages/ProjectForm.tsx
+#: src/pages/ProjectWhere.tsx
+msgid "在哪里做"
+msgstr "Where to work"
+
 #: src/components/shell/Tree.tsx
 msgid "在对话里找"
 msgstr "Find in chats"
@@ -5032,10 +5161,6 @@ msgstr "Find in chats"
 #: src/pages/AutomationsPage.tsx
 msgid "在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。"
 msgstr "Just say it in a conversation, for example “remind me at 9 tomorrow morning to hand in the weekly report”, or add one here."
-
-#: src/pages/ProjectsPage.tsx
-msgid "在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。"
-msgstr "Reads folder names on the chosen device. The path is checked before saving; no files are copied and no permissions change."
 
 #: src/pages/ChannelsPage.tsx
 msgid "在手机上派活、审批、看进展。不需要公网域名，也不用内网穿透。"
@@ -5052,10 +5177,6 @@ msgstr "Carrying on"
 #: src/pages/CapabilityList.tsx
 msgid "在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。"
 msgstr "Loaded on demand in sessions that support Alex tools. Permissions come from the current session and tool approvals."
-
-#: src/pages/ProjectRepositories.tsx
-msgid "在新对话中进行只读分析。会将项目描述、仓库元数据和依赖线索交给当前模型服务，可能消耗订阅额度。"
-msgstr "Runs a read-only analysis in a new chat. The project description, repository metadata and dependency hints go to the current model provider, which may use subscription quota."
 
 #: src/shell/CommandPalette.tsx
 msgid "在更多里"
@@ -5078,6 +5199,10 @@ msgstr "Waiting for {target}"
 msgid "在等你选"
 msgstr "Waiting for you to choose"
 
+#: src/components/WaitContext.tsx
+msgid "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
+msgstr "Waiting for you or another task to merge it into {branch}. Alex only checks whether it is there"
+
 #: src/components/chat/useAtWork.ts
 msgid "在等模型回应，{silence} 没有动静"
 msgstr "Waiting for the model, nothing for {silence}"
@@ -5092,7 +5217,6 @@ msgstr "Waiting for the model to go on, nothing for {silence}"
 #: src/pages/ConnectorCard.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
-#: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
 msgid "在线"
@@ -5102,6 +5226,10 @@ msgstr "Online"
 msgid "在线设备"
 msgstr "Online devices"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "在终端里前台运行，关掉终端就断开。"
+msgstr "Runs in a terminal and disconnects when that is closed."
+
 #: src/pages/ProfileEditor.tsx
 msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
 msgstr "Used for answers in groups. Pick none and Alex chooses; pick some and only those are used."
@@ -5110,6 +5238,18 @@ msgstr "Used for answers in groups. Pick none and Alex chooses; pick some and on
 msgid "在要接入的设备上运行命令，它会以独立可吊销凭证连接到 Alex。"
 msgstr "Run the command on the device you want to add. It connects to Alex with its own revocable credentials."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在跑的任务照常做，开始换程序时才打断。现在取消，任务不受影响。"
+msgstr "Running tasks carry on until the program is replaced. If you cancel now, they are not affected."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在跑的任务这时打断，能接着做的等设备连上后自动接着做。"
+msgstr "Running tasks are interrupted at this point. Those that can resume do so by themselves once the device is back."
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "在这个终端里前台运行，关掉终端就断开。适合临时试一下，之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。"
+msgstr "Runs in this terminal and disconnects when you close it. Good for a quick try. You can turn it into a background service at any time by running alex node install there, without pairing again."
+
 #: src/components/chat/TalkTop.tsx
 msgid "在这里说的都归这件"
 msgstr "What you say here belongs to this matter"
@@ -5117,6 +5257,14 @@ msgstr "What you say here belongs to this matter"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "在那台设备上停止原来的 Alex 节点，在下载目录运行下面的命令。它会校验安装包，只替换 ~/.local/bin/alex。自定义安装目录请先核对路径。"
 msgstr "Stop the Alex node on that device and run the following command in the download folder. It verifies the file and only replaces ~/.local/bin/alex. Check the path first if you use a custom location."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备的终端运行这一行：换成总台这一版，装成后台服务。原来的配对保留，30 分钟内有效。"
+msgstr "Run this in a terminal on that device. It switches to the Hub's version and installs it as a background service. The pairing is kept. Valid for 30 minutes."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "在那台设备的终端运行这一行：换成总台这一版，装成后台服务并开启远程升级。原来的配对保留，30 分钟内有效。"
+msgstr "Run this in a terminal on that device. It switches to the Hub's version, installs it as a background service and turns on remote upgrades. The pairing is kept. Valid for 30 minutes."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在那台设备的终端里运行："
@@ -5209,6 +5357,7 @@ msgstr "Copy"
 msgid "复制主题"
 msgstr "Copy theme"
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "复制命令"
 msgstr "Copy command"
@@ -5329,6 +5478,10 @@ msgstr "Save and test topics"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "Save and try"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。"
+msgstr "It stops the process in the terminal and takes over with the same credentials, so there is no need to pair again. If tasks are running it does not interrupt them, but tells you first."
 
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
@@ -5716,10 +5869,6 @@ msgstr "Make the input taller"
 msgid "工作日"
 msgstr "Weekdays"
 
-#: src/pages/ProjectsPage.tsx
-msgid "工作目录"
-msgstr "Working directory"
-
 #: src/pages/ProfileEditor.tsx
 msgctxt "几个"
 msgid "工具"
@@ -5749,6 +5898,14 @@ msgstr "Sidebar (⌘B)"
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "Live"
+
+#: src/lib/stage.ts
+msgid "已上线，Alex 查到后接着做"
+msgstr "Live. Alex goes on once it sees that"
+
+#: src/lib/stage.ts
+msgid "已上线，还在等它进 {branch}"
+msgstr "Live, still waiting for it to get into {branch}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -5974,6 +6131,7 @@ msgstr "Ran in {took}"
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/pages/SkinEditor.tsx
@@ -6325,6 +6483,10 @@ msgstr "No longer there"
 msgid "已经不能用了"
 msgstr "No longer available"
 
+#: src/pages/ProjectRecognition.tsx
+msgid "已经开始，去看这条对话"
+msgstr "It has started. See the conversation"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "已经开始换程序，不能再取消。"
 msgstr "The program is being replaced, so this can no longer be cancelled."
@@ -6336,6 +6498,10 @@ msgstr "A device called “{name}” is already online. Choose another name"
 #: src/pages/ProfileEditor.tsx
 msgid "已经有的对话还在。"
 msgstr "Conversations you already have stay."
+
+#: src/pages/ProjectForm.tsx
+msgid "已经有这个目录，里面有内容。直接用它不会改动里面的东西，也可以换个名字。"
+msgstr "This directory exists and has something in it. Using it changes nothing inside; or pick another name."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
@@ -6449,6 +6615,10 @@ msgstr "Sent back to the original conversation for changes."
 msgid "已选 {0} 个仓库"
 msgstr "{0, plural, one {{0} repository} other {{0} repositories}} selected"
 
+#: src/pages/ProjectPlaces.tsx
+msgid "已选的地方"
+msgstr "Chosen places"
+
 #: src/components/nodes/PendingPairLine.tsx
 msgid "已配对 · 连接中"
 msgstr "Paired · connecting"
@@ -6516,9 +6686,30 @@ msgstr "Postpone 7 days"
 msgid "建机器人的二维码"
 msgstr "Code for making the bot"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectWhere.tsx
+msgid "建目录"
+msgstr "Make a directory"
+
+#: src/pages/ProjectForm.tsx
+msgid "建目录并保存"
+msgstr "Make directory and save"
+
+#: src/pages/ProjectForm.tsx
+msgid "建目录并创建项目"
+msgstr "Make directory and create project"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "建议"
+msgstr "Suggested"
+
+#: src/pages/ProjectForm.tsx
 msgid "建议对应的仓库清单已变化，请重新识别。"
 msgstr "The repository list this suggestion was based on has changed. Identify again."
+
+#. placeholder {0}: suggested.name
+#: src/pages/OutsidePage.tsx
+msgid "建议归到「{0}」，点这里确认"
+msgstr "Suggested: “{0}”. Click to confirm"
 
 #: src/pages/ProjectsPage.tsx
 msgid "建议所对应的项目已不存在。"
@@ -6537,6 +6728,7 @@ msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期�
 msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
 
 #: src/components/Meet.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileExtras.tsx
 msgid "开始"
 msgstr "Start"
@@ -6553,6 +6745,10 @@ msgstr "Start run"
 #: src/pages/RepositoryImport.tsx
 msgid "开始扫描"
 msgstr "Start scan"
+
+#: src/pages/ProjectRecognition.tsx
+msgid "开始找"
+msgstr "Start searching"
 
 #. placeholder {0}: res.trigger.name
 #: src/pages/AutomationsPage.tsx
@@ -6622,6 +6818,10 @@ msgstr "Grouped under “{title}”"
 msgid "归到一起"
 msgstr "Group together"
 
+#: src/pages/OutsidePage.tsx
+msgid "归到哪个项目"
+msgstr "Project it belongs to"
+
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
 msgstr "Where it goes"
@@ -6659,7 +6859,7 @@ msgstr "Archived \"{0}\""
 msgid "归档新完成事项"
 msgstr "Archive newly finished missions"
 
-#: src/pages/ProjectRepositories.tsx
+#: src/pages/ProjectRecognition.tsx
 msgid "归纳执行器"
 msgstr "Summarizing executor"
 
@@ -6757,6 +6957,10 @@ msgstr "This repository is not in the current list."
 #: src/pages/RepositoryTreeView.tsx
 msgid "当前清单未扫描到该仓库，已保存的关联仍然保留。"
 msgstr "The current list did not find this repository. Saved links are kept."
+
+#: src/pages/ProjectPlaces.tsx
+msgid "当前清单里没有"
+msgstr "not in the current list"
 
 #. placeholder {0}: source(row)
 #. placeholder {1}: new Date(row.updated).toLocaleString(locale)
@@ -6947,8 +7151,16 @@ msgid "总台和新对话都有未发内容，请先处理一份草稿。"
 msgstr "Home and New chat both have drafts. Finish one first."
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "总台够不着它了。请到那台设备上运行 alex node status 看情况，再用 alex node install 让它起来。它一连上，这里会自动更新。"
+msgstr "The Hub cannot reach it any more. On that device, run alex node status to see how it is, then alex node install to bring it up. This page updates as soon as it connects."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "总台没能把程序传过去。"
 msgstr "The Hub could not send the program."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "总台没能把重启指令送到。"
+msgstr "The Hub could not deliver the restart order."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台版本"
@@ -7004,6 +7216,10 @@ msgstr "Reset text sizes"
 #: src/components/telemetry/UsageChart.tsx
 msgid "悬停柱条查看详情"
 msgstr "Hover over a bar for details"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "情况刚刚变了，没有重启，也没有打断任何任务。请看过现在的情况再来一次。"
+msgstr "Things have just changed. It was not restarted and nothing was interrupted. Look at how things are now and try again."
 
 #: src/pages/ChatPage.tsx
 msgid "想推进什么任务？"
@@ -7099,6 +7315,10 @@ msgstr "Scan with your phone or use the desktop button. This page moves on by it
 #: src/pages/Groups.tsx
 msgid "打开"
 msgstr "Open"
+
+#: src/pages/ProjectPlaces.tsx
+msgid "打开 {path}"
+msgstr "Open {path}"
 
 #: src/pages/ChannelsPage.tsx
 msgid "打开 Lark 控制台"
@@ -7205,6 +7425,22 @@ msgstr "Open the Feishu developer platform"
 #: src/pages/ChannelsPage.tsx
 msgid "打开飞书搜索机器人发一句「你好」，它只回答你本人。拉进群后默认不回答：先在群里 <0>@机器人</0> 一次，再到渠道管理里打开那个群。"
 msgstr "Open Feishu, search for the bot and say “Hello”. It answers only you. After you add it to a group it stays silent by default: <0>@mention the bot</0> in the group once, then turn that group on in channel management."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断在跑的任务，现在升级？"
+msgstr "Interrupt running tasks and upgrade now?"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断在跑的任务，现在重启节点？"
+msgstr "Interrupt running tasks and restart the node now?"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断并升级"
+msgstr "Interrupt and upgrade"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断并重启"
+msgstr "Interrupt and restart"
 
 #: src/pages/PermissionCard.tsx
 msgid "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
@@ -7345,10 +7581,13 @@ msgstr "Scan authorized directories"
 msgid "扫描已授权目录下五层以内的 Git 工作目录。每个仓库创建一个项目，不下载代码或开启托管。"
 msgstr "Scans Git working directories up to five levels deep under the authorized directories. Each repository becomes one project; no code is downloaded and hosting is not turned on."
 
-#: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 msgid "扫描并更新清单"
 msgstr "Scan and update list"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "扫描并登记"
+msgstr "Scan and register"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "扫描成功后生效，仅更新仓库信息。"
@@ -7367,7 +7606,6 @@ msgid "扫描范围"
 msgstr "Scan scope"
 
 #: src/pages/CapabilityList.tsx
-#: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/RepositoryImport.tsx
 #: src/pages/RepositoryScanDialog.tsx
@@ -7381,6 +7619,10 @@ msgstr "Scans Git repositories on the devices; copies of the same remote are mer
 #: src/pages/RepositoriesPage.tsx
 msgid "扫描设置"
 msgstr "Scan settings"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "扫描过了，没有发现会话。"
+msgstr "Scanned. No sessions were found."
 
 #: src/pages/ChannelsPage.tsx
 msgid "扫码 / 一键创建（推荐）"
@@ -7421,11 +7663,6 @@ msgstr "This project was not found. Choose another."
 #: src/pages/NodeDetailPage.tsx
 msgid "找不到设备 {nodeId}"
 msgstr "Device {nodeId} not found"
-
-#. placeholder {0}: candidates.length
-#: src/pages/ProjectRepositories.tsx
-msgid "找到 {0} 个候选，请核对依据"
-msgstr "Found {0, plural, one {{0} candidate} other {{0} candidates}}. Check the evidence"
 
 #: src/components/chat/Talk.tsx
 msgid "找到的这条"
@@ -7469,6 +7706,11 @@ msgstr "Skill source text"
 #: src/pages/SkillCard.tsx
 msgid "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
 msgstr "Skill library version {0}. Below each device is when the skills were put in place. It does not mean a model used them."
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeRestart.tsx
+msgid "把 {0} 装成后台服务"
+msgstr "Install {0} as a background service"
 
 #: src/pages/MissionsPage.tsx
 msgid "把一次讨论变成可跟进的事项"
@@ -7545,10 +7787,6 @@ msgstr "Continue picks it up from there."
 msgid "按下面 3 步在开放平台配好后，填写凭证并测试连接。"
 msgstr "Follow the 3 steps on the developer platform, then enter the credentials and test the connection."
 
-#: src/pages/ProjectRepositories.tsx
-msgid "按仓库、远端或设备筛选"
-msgstr "Filter by repository, remote or device"
-
 #: src/components/shell/Nav.tsx
 msgid "按住左边的点拖动。前 {BAR} 个放在底栏，其余在「更多」。电脑和手机用同一份顺序。"
 msgstr "Drag by the dots on the left. The first {BAR} are on the bar, the rest under More. Your computer and phone share one order."
@@ -7596,6 +7834,10 @@ msgstr "{rangeLabel} · input and output tokens by executor; input includes cach
 #: src/components/shell/Tree.tsx
 msgid "按时间"
 msgstr "By time"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "按来源筛选"
+msgstr "Filter by source"
 
 #: src/components/home/MoveMenu.tsx
 #: src/components/shell/Tree.tsx
@@ -7684,6 +7926,10 @@ msgstr "Use another bot"
 msgid "换一个机器人？"
 msgstr "Use another bot?"
 
+#: src/pages/NewDirectory.tsx
+msgid "换个位置"
+msgstr "Change location"
+
 #: src/components/chat/Composer.tsx
 msgid "换了以后，前面的要点和附件会带过去"
 msgstr "What was said and attached so far goes along with the switch"
@@ -7732,6 +7978,11 @@ msgstr "No. {nth} in line, after {checking} being checked"
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "Going live soon"
+
+#. placeholder {0}: placeOf(it, going)
+#: src/lib/stage.ts
+msgid "排队上线，{0}"
+msgstr "Waiting to go live, {0}"
 
 #: src/components/chat/threadActivity.ts
 #: src/components/home/Publishing.tsx
@@ -7894,6 +8145,14 @@ msgstr "Search work, or what was said"
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "Find a task, a page, or something you said"
 
+#: src/pages/ProjectPlaces.tsx
+msgid "搜仓库，或粘贴目录路径"
+msgstr "Search repositories or paste a path"
+
+#: src/pages/ProjectPlaces.tsx
+msgid "搜仓库或粘贴路径"
+msgstr "Search repositories or paste a path"
+
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
@@ -7934,10 +8193,6 @@ msgstr "Search code"
 #: src/components/models/TierSheet.tsx
 msgid "搜索候选 #{0} 的模型"
 msgstr "Search models for candidate #{0}"
-
-#: src/pages/ProjectRepositories.tsx
-msgid "搜索关联仓库"
-msgstr "Search linked repositories"
 
 #: src/pages/CapabilityList.tsx
 msgid "搜索名称或设备"
@@ -8092,7 +8347,7 @@ msgstr "Supports tool mounting"
 msgid "支持的推理强度 (Effort)"
 msgstr "Supported effort levels (Effort)"
 
-#: src/components/ProjectDirectoryBrowser.tsx
+#: src/pages/NodeDirectories.tsx
 msgid "收回"
 msgstr "Undo"
 
@@ -8109,7 +8364,6 @@ msgstr "Undo"
 #: src/components/nodes/TopologyStage.tsx
 #: src/pages/ConnectorCard.tsx
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
 msgid "收起"
 msgstr "Collapse"
 
@@ -8136,10 +8390,6 @@ msgstr "Hide reply"
 #: src/components/models/ExecSheet.tsx
 msgid "收起多余模型"
 msgstr "Show fewer models"
-
-#: src/pages/ProjectRepositories.tsx
-msgid "收起扫描"
-msgstr "Collapse scan"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MarkdownMessage.tsx
@@ -8174,6 +8424,10 @@ msgstr "Move under More"
 msgctxt "调整菜单里的分隔"
 msgid "收进更多"
 msgstr "Under More"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "改为装成后台服务（推荐）"
+msgstr "Install a background service instead (recommended)"
 
 #. placeholder {0}: files.length
 #: src/components/home/ReportRow.tsx
@@ -8253,9 +8507,17 @@ msgstr "Changed in a copy of {cwd}, not put back yet"
 msgid "改在一份副本里，还没放回你的目录"
 msgstr "Changed in a copy, not in your directory yet"
 
+#: src/lib/stage.ts
+msgid "改好了，等着上线，发布里没有它的记录"
+msgstr "Ready and waiting to go live. The release list has no record of it"
+
 #: src/pages/AppearanceCard.tsx
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
 msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login` checks first."
+
+#: src/pages/ProjectPlaces.tsx
+msgid "改成能在那里做"
+msgstr "Allow work there"
 
 #: src/pages/PermissionCard.tsx
 msgid "改文件、删文件、跑命令、联网、推送代码，都不再问你，也不再检查。"
@@ -8310,6 +8572,10 @@ msgstr "Put back"
 msgid "放回输入框"
 msgstr "Back to the box"
 
+#: src/pages/NewDirectory.tsx
+msgid "放在这里"
+msgstr "Put it here"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "放大"
 msgstr "Enlarge"
@@ -8323,12 +8589,18 @@ msgid "放完副本就删掉。"
 msgstr "The copy is then deleted."
 
 #: src/components/ProjectDirectoryBrowser.tsx
+#: src/pages/NodeDirectories.tsx
 msgid "放开全部目录"
 msgstr "Open all directories"
 
+#. placeholder {0}: node.Name
+#: src/pages/NodeDirectories.tsx
+msgid "放开后，你可以在网页上浏览、选择 {0} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。"
+msgstr "You can then browse and choose any directory on {0} from the page, and take that back at any time. Which files a conversation may change still depends on its own permission."
+
 #: src/components/ProjectDirectoryBrowser.tsx
-msgid "放开后，你可以在网页上浏览、选择 {name} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。"
-msgstr "You can then browse and choose any directory on {name} from this page, and undo this at any time. Which files a chat may change still depends on its own permissions."
+msgid "放开后，你可以在网页上浏览、选择 {name} 上的任何目录，随时能在设备页收回。对话能改哪里的文件，仍由它自己的权限决定。"
+msgstr "You can then browse and choose any directory on {name} from the page, and take that back on the device page at any time. Which files a conversation may change still depends on its own permission."
 
 #: src/pages/ProfileEditor.tsx
 msgid "放弃"
@@ -8449,10 +8721,15 @@ msgstr "New scheduled task"
 msgid "新建对话"
 msgstr "New chat"
 
+#: src/pages/ProjectForm.tsx
+msgid "新建目录"
+msgstr "New directory"
+
 #: src/pages/KnowledgePage.tsx
 msgid "新建页面"
 msgstr "New page"
 
+#: src/pages/ProjectForm.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/pages/RepositoriesPage.tsx
 msgid "新建项目"
@@ -8784,6 +9061,11 @@ msgstr "{0} waiting for your approval"
 msgid "有 {0} 条 Alex 想设为可对外，等你确认。"
 msgstr "Alex would like to make {0} public and waits for you."
 
+#. placeholder {0}: page?.suggested ?? 0
+#: src/components/nodes/DeviceSessions.tsx
+msgid "有 {0} 条归类建议，确认后才归进项目。"
+msgstr "{0} have a suggested project. They are filed once you confirm."
+
 #. placeholder {0}: data.missing_sources
 #: src/pages/KnowledgePatrol.tsx
 msgid "有 {0} 条记录缺少来源。"
@@ -8800,6 +9082,10 @@ msgstr "{fresh} new, scroll to the latest"
 #: src/components/home/HomeNotices.tsx
 msgid "有 {paused} 个定时任务等你恢复"
 msgstr "{paused} scheduled tasks wait for you to resume them"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "有 {running} 件在跑。正在执行的命令会中断，回来后先核对有没有生效，没生效的再重做。"
+msgstr "Tasks running: {running}. Commands in progress are cut off. Afterwards each task first checks whether they took effect, and repeats those that did not."
 
 #: src/components/RouteQuestions.tsx
 msgid "有一句没听准：「{said}」"
@@ -8863,6 +9149,10 @@ msgstr "Tells you only if there is news"
 #: src/components/shell/twigs.ts
 msgid "有新结果"
 msgstr "New result"
+
+#: src/pages/ProjectRecognition.tsx
+msgid "有明确依据的直接关联"
+msgstr "Link those with clear evidence right away"
 
 #: src/pages/SettingsPage.tsx
 msgid "有未保存的更改"
@@ -8996,10 +9286,6 @@ msgstr "Not met"
 msgid "未知"
 msgstr "Unknown"
 
-#: src/pages/ProjectsPage.tsx
-msgid "未知设备"
-msgstr "Unknown device"
-
 #: src/lib/permission.ts
 msgid "未确认"
 msgstr "Unconfirmed"
@@ -9075,13 +9361,14 @@ msgstr "Artifacts from this session"
 msgid "本地 Git 仓库"
 msgstr "Local Git repository"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
 #: src/pages/RepositoryTreeView.tsx
 msgid "本地仓库"
 msgstr "Local repository"
 
-#. placeholder {0}: g.Locations[0].Name
-#: src/pages/ProjectRepositories.tsx
+#. placeholder {0}: g.Locations[0]?.Name
+#: src/pages/ProjectPlaces.tsx
 msgid "本地仓库 · {0}"
 msgstr "Local repository · {0}"
 
@@ -9098,10 +9385,6 @@ msgstr "Local model · {0} · {1}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "本机模型一般不用填"
 msgstr "Usually not needed for a local model"
-
-#: src/pages/ProjectRepositories.tsx
-msgid "本次只生成建议。修改项目说明后，请先保存再自动关联。"
-msgstr "This only produces suggestions. If you edit the project description, save it before linking automatically."
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "本次只读识别其他会话仓库"
@@ -9221,10 +9504,6 @@ msgstr "View mission status"
 msgid "查看仓库清单"
 msgstr "View repository list"
 
-#: src/pages/ProjectsPage.tsx
-msgid "查看仓库详情"
-msgstr "View repository details"
-
 #. placeholder {0}: it.title
 #: src/components/home/TaskPane.tsx
 msgid "查看任务：{0}"
@@ -9330,10 +9609,6 @@ msgstr "View chat list"
 #: src/components/chat/chatUtils.ts
 msgid "查看工作区"
 msgstr "View workspace"
-
-#: src/pages/ProjectRepositories.tsx
-msgid "查看归纳会话 ↗"
-msgstr "View summarizing session ↗"
 
 #: src/pages/MissionsPage.tsx
 msgid "查看当前指令"
@@ -9443,10 +9718,6 @@ msgstr "Title"
 msgid "校验并安装"
 msgstr "Verify and install"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "核实后将按当前名称新建项目。"
-msgstr "Once verified, a project is created under the current name."
-
 #: src/pages/KnowledgePatrol.tsx
 msgid "核对「{name}」"
 msgstr "Check “{name}”"
@@ -9454,6 +9725,15 @@ msgstr "Check “{name}”"
 #: src/pages/TransitionCard.tsx
 msgid "核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。"
 msgstr "Check what is authorized. This preview does not change your personal CLI, login, projects or automations."
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "核对建议"
+msgstr "Review"
+
+#. placeholder {0}: page?.suggested ?? 0
+#: src/components/nodes/DeviceSessions.tsx
+msgid "核对这 {0} 条建议，不对的先在右边改掉，再确认。"
+msgstr "Check these {0} suggestions. Correct the wrong ones on the right, then confirm."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "根目录 /"
@@ -9764,9 +10044,9 @@ msgstr "Working"
 msgid "正在归最近的对话"
 msgstr "Sorting recent chats"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "正在扫描…"
-msgstr "Scanning…"
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在执行 {step}"
+msgstr "Running {step}"
 
 #: src/components/chat/MentionList.tsx
 msgid "正在找…"
@@ -9805,6 +10085,10 @@ msgstr "Verifying and installing"
 msgid "正在核对…"
 msgstr "Checking…"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "正在核对设备…"
+msgstr "Checking the device…"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在核对设备和可用安装包…"
 msgstr "Checking the device and available packages…"
@@ -9812,6 +10096,10 @@ msgstr "Checking the device and available packages…"
 #: src/pages/RepositoryImport.tsx
 msgid "正在核对设备目录…"
 msgstr "Checking the device’s directories…"
+
+#: src/lib/stage.ts
+msgid "正在检查，过了就上线"
+msgstr "Being checked, goes live if it passes"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "正在用模拟对话测试话题归类"
@@ -9847,6 +10135,10 @@ msgstr "Looking at recent chats, {0}/{1} seen"
 msgid "正在看放到哪"
 msgstr "Finding where it belongs"
 
+#: src/pages/NewDirectory.tsx
+msgid "正在看放在哪里合适…"
+msgstr "Finding a place for it…"
+
 #: src/pages/ChatPage.tsx
 msgid "正在看这条消息前后的对话"
 msgstr "Showing the chat around this message"
@@ -9854,6 +10146,15 @@ msgstr "Showing the chat around this message"
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "Waiting for"
+
+#. placeholder {0}: turn.asks
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等你批准「{0}」。这次请求会作废，不会当成同意，接着做到这一步会重新问你。"
+msgstr "Waiting for you to approve “{0}”. This request lapses and does not count as a yes. You are asked again when the task gets back to this step."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等节点重新连上"
+msgstr "Waiting for the node to reconnect"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等设备重启后重新连上"
@@ -9867,6 +10168,10 @@ msgstr "What is being answered stops at once, and mentions get no answer until y
 msgid "正在自动轮询"
 msgstr "Polling automatically"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在让节点退出"
+msgstr "Asking the node to exit"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "正在试 20 句"
 msgstr "Trying 20 sentences"
@@ -9875,6 +10180,7 @@ msgstr "Trying 20 sentences"
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/Patrol.tsx
 #: src/components/telemetry/QuotaCard.tsx
+#: src/pages/NodeDirectories.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "正在读取…"
@@ -9903,6 +10209,10 @@ msgstr "Running"
 #: src/pages/ProfilesPage.tsx
 msgid "正在连接"
 msgstr "Connecting"
+
+#: src/pages/ProjectSessions.tsx
+msgid "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
+msgstr "The text stays on the device, and you cannot continue here. Open one to file it elsewhere."
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -10116,8 +10426,10 @@ msgstr "Your Feishu account is not set, so the bot ignores everyone"
 msgid "没填模型"
 msgstr "No model set"
 
+#: src/components/nodes/DeviceSessions.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
+#: src/pages/OutsidePage.tsx
 msgid "没归项目"
 msgstr "No project"
 
@@ -10155,6 +10467,10 @@ msgid "没收到设备的最终确认，不确定新程序装上没有。"
 msgstr "The device never confirmed the last step, so the new program may not be installed."
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "没收到设备的最终确认，等它连上后核对。"
+msgstr "The device did not send its final confirmation. This is checked once it reconnects."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "没收到设备的最终确认，等它连上后核对版本。"
 msgstr "The device did not confirm the last step. Its version will be checked once it reconnects."
 
@@ -10187,6 +10503,10 @@ msgstr "No other chats need your attention"
 #: src/components/home/AnswerRow.tsx
 msgid "没有写明原因"
 msgstr "no reason was given"
+
+#: src/pages/ProjectPlaces.tsx
+msgid "没有别的仓库了。"
+msgstr "No other repositories."
 
 #: src/components/topics/TopicMenu.tsx
 msgid "没有别的对话了"
@@ -10249,8 +10569,8 @@ msgid "没有可添加的本人原话。"
 msgstr "No matching messages to add."
 
 #: src/components/ProjectDirectoryBrowser.tsx
-msgid "没有可见子目录，可选择当前目录。"
-msgstr "No visible subdirectories. You can choose the current directory."
+msgid "没有可见的子目录。"
+msgstr "No visible subdirectories."
 
 #: src/components/affect/model-picker.tsx
 msgid "没有可选的模型"
@@ -10260,6 +10580,10 @@ msgstr "No models to pick from"
 #: src/components/shell/Tree.tsx
 msgid "没有在做的"
 msgstr "Nothing in progress"
+
+#: src/pages/NewDirectory.tsx
+msgid "没有在线的设备，现在建不了目录。可以先选「先不定」，等设备连上再建。"
+msgstr "No device is online, so no directory can be made now. Choose “Decide later” and make it once a device is back."
 
 #: src/components/shell/Tree.tsx
 msgid "没有失败的对话"
@@ -10337,6 +10661,17 @@ msgstr "No new progress · decide how much longer to wait, or step in"
 msgid "没有未读对话"
 msgstr "No unread conversations"
 
+#: src/components/nodes/DeviceSessions.tsx
+#: src/components/shell/useOutside.ts
+#: src/pages/OutsidePage.tsx
+#: src/pages/ProjectSessions.tsx
+msgid "没有标题"
+msgstr "No title"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没有标题的对话"
+msgstr "Untitled conversation"
+
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "No independent check recorded"
@@ -10344,6 +10679,14 @@ msgstr "No independent check recorded"
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "No independent check on record. You looked at it and marked it done."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没有登记在跑的任务，设备刚做完手上的。"
+msgstr "No running task is on record. The device has just finished what it was doing."
+
+#: src/pages/OutsidePage.tsx
+msgid "没有登记这条会话，可能已经在原设备上删掉了。"
+msgstr "This session is not registered. It may have been deleted on its device."
 
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
@@ -10388,9 +10731,9 @@ msgstr "Nothing to change"
 msgid "没有要放回去的改动"
 msgstr "nothing to put back"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "没有足够依据，请指定一个已知仓库再识别。"
-msgstr "Not enough evidence. Name a known repository and identify again."
+#: src/pages/OutsidePage.tsx
+msgid "没有记录"
+msgstr "Not recorded"
 
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "没有达到 3 次的话题。"
@@ -10439,6 +10782,10 @@ msgstr "Could not cancel. The device is already replacing the program."
 msgid "没能取消，请再试一次。"
 msgstr "Could not cancel. Please try again."
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "没能重启，请再试一次。"
+msgstr "Could not restart it. Please try again."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
 msgstr "Couldn’t tell what was quoted"
@@ -10447,6 +10794,10 @@ msgstr "Couldn’t tell what was quoted"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没试成：{0}"
 msgstr "Trial failed: {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没说原因"
+msgstr "no reason given"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "没说是哪件"
@@ -10482,6 +10833,14 @@ msgstr "Did not run: {0}"
 #: src/components/home/Publishing.tsx
 msgid "没过"
 msgstr "Did not pass"
+
+#: src/lib/stage.ts
+msgid "没过检查，没有上线"
+msgstr "Failed the checks, not live"
+
+#: src/lib/stage.ts
+msgid "没过检查：{why}"
+msgstr "Failed the checks: {why}"
 
 #: src/components/shell/twigs.ts
 msgid "没连上"
@@ -10563,17 +10922,9 @@ msgstr "Connection test passed"
 msgid "浏览器未能保存外观设置。"
 msgstr "Your browser could not save these appearance settings."
 
-#: src/pages/ProjectsPage.tsx
-msgid "浏览目录"
-msgstr "Browse directories"
-
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "浏览设备目录"
 msgstr "Browse device directories"
-
-#: src/pages/ProjectsPage.tsx
-msgid "浏览选择，或粘贴绝对路径、~/ 路径"
-msgstr "Browse, or paste an absolute path or ~/ path"
 
 #: src/pages/ChannelsPage.tsx
 msgid "消息展示模式"
@@ -10598,6 +10949,7 @@ msgstr "dark"
 msgid "深色主题"
 msgstr "Dark theme"
 
+#: src/pages/ProjectPlaces.tsx
 #: src/pages/SettingsPage.tsx
 msgid "添加"
 msgstr "Add"
@@ -10606,9 +10958,9 @@ msgstr "Add"
 msgid "添加备用"
 msgstr "Add fallback"
 
-#: src/pages/ProjectsPage.tsx
-msgid "添加目录"
-msgstr "Add directory"
+#: src/pages/ProjectWhere.tsx
+msgid "添加或调整"
+msgstr "Add or change"
 
 #: src/components/chat/Composer.tsx
 msgid "添加附件"
@@ -10812,6 +11164,10 @@ msgstr "Independent checks passed: {0} / {1}"
 msgid "现在"
 msgstr "Now"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "现在升级（打断后自动接着做）"
+msgstr "Upgrade now (tasks resume afterwards)"
+
 #: src/pages/Groups.tsx
 msgid "现在哪个群都不回答：{problem}"
 msgstr "No group is answered at the moment: {problem}"
@@ -10835,6 +11191,10 @@ msgstr "Remind me now"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在没有能放回去的"
 msgstr "Nothing can be put back right now"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。"
+msgstr "The Hub address is plain HTTP now, so this has no effect. Use an HTTPS address."
 
 #. placeholder {0}: left.length
 #: src/components/Meet.tsx
@@ -10865,6 +11225,10 @@ msgstr "Run now"
 #: src/pages/ProfileEditor.tsx
 msgid "现在这版"
 msgstr "Current"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "现在重启（打断后自动接着做）"
+msgstr "Restart now (interrupted tasks go on)"
 
 #: src/components/home/HomeNotices.tsx
 msgid "现在重连"
@@ -10906,6 +11270,11 @@ msgstr "Restart the original service or use the same startup method. No new pair
 msgid "用名字的头一个字"
 msgstr "First letter of the name"
 
+#: src/pages/ProjectForm.tsx
+#: src/pages/ProjectWhere.tsx
+msgid "用已有的"
+msgstr "Use existing"
+
 #. placeholder {0}: lasted(row.took_ms)
 #. placeholder {0}: spent(run.elapsed_ms)
 #: src/components/home/ReportRow.tsx
@@ -10924,6 +11293,10 @@ msgstr "Start from the checklist template"
 #: src/pages/ProfileEditor.tsx
 msgid "用谁来跑"
 msgstr "What runs it"
+
+#: src/pages/ProjectPlaces.tsx
+msgid "用这个目录"
+msgstr "Use this directory"
 
 #: src/components/models/TierSheet.tsx
 msgid "用途说明"
@@ -11016,6 +11389,10 @@ msgstr "Is the sign-in page done?"
 msgid "登记等待"
 msgstr "Register wait"
 
+#: src/components/chat/chatUtils.ts
+msgid "登记设备上的会话"
+msgstr "Register sessions of a device"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "监听中"
 msgstr "Listening"
@@ -11034,14 +11411,13 @@ msgctxt "模型"
 msgid "目录"
 msgstr "Catalog"
 
-#. placeholder {0}: i + 1
-#: src/pages/ProjectsPage.tsx
-msgid "目录 {0}"
-msgstr "Directory {0}"
-
 #: src/pages/KnowledgePage.tsx
 msgid "目录中暂无页面"
 msgstr "No pages in this folder"
+
+#: src/pages/NewDirectory.tsx
+msgid "目录名"
+msgstr "Directory name"
 
 #: src/pages/DeleteProject.tsx
 msgid "目录和里面的文件不动。"
@@ -11088,6 +11464,10 @@ msgstr "Ask a question, paste a screenshot or drop in a file to start. Pick a di
 msgid "直接改在你的目录里"
 msgstr "Changed right in your directory"
 
+#: src/pages/ProjectForm.tsx
+msgid "直接用它"
+msgstr "Use it as it is"
+
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "Related chats"
@@ -11119,6 +11499,14 @@ msgstr "See all progress"
 #: src/components/home/Failed.tsx
 msgid "看原因"
 msgstr "See why"
+
+#: src/components/OwnerList.tsx
+msgid "看发布"
+msgstr "See release"
+
+#: src/components/WaitContext.tsx
+msgid "看发布过程"
+msgstr "See how the release is going"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "看哪些改动"
@@ -11233,6 +11621,18 @@ msgstr "Got it"
 msgid "确认丢掉"
 msgstr "Discard"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认之后情况又变了，没有升级，也没有打断任何任务。请看过现在的情况再确认一次。"
+msgstr "Things changed after you confirmed. Nothing was upgraded or interrupted. Look at the current state and confirm again."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认之后情况又变了，没有换程序，也没有打断任何任务。请看过现在的情况再确认一次。"
+msgstr "Things changed after you confirmed. The program was not replaced, and no task was interrupted. Look at the current state and confirm again."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认之后情况又变了，没有重启，也没有打断任何任务。请看过现在的情况再确认一次。"
+msgstr "Things changed after you confirmed. It was not restarted and nothing was interrupted. Look at how things are now and confirm again."
+
 #: src/components/OwnerList.tsx
 msgid "确认做完"
 msgstr "Mark as done"
@@ -11267,10 +11667,6 @@ msgstr "Update and restart"
 #: src/pages/AutomationsPage.tsx
 msgid "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
 msgstr "Make sure the old computer no longer runs them, then resume them one by one, so nothing is done twice."
-
-#: src/pages/ProjectRepositories.tsx
-msgid "确认发起分析"
-msgstr "Confirm and start analysis"
 
 #: src/components/OwnerAsk.tsx
 msgid "确认取消等待"
@@ -11315,6 +11711,7 @@ msgid "确认放回去"
 msgstr "Put back"
 
 #: src/components/ProjectDirectoryBrowser.tsx
+#: src/pages/NodeDirectories.tsx
 msgid "确认放开"
 msgstr "Open them"
 
@@ -11344,6 +11741,15 @@ msgstr "Confirm removal"
 msgid "确认解绑"
 msgstr "Confirm unbind"
 
+#. placeholder {0}: page.sessions.length
+#: src/components/nodes/DeviceSessions.tsx
+msgid "确认这 {0} 条"
+msgstr "Confirm these {0}"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "确认重启"
+msgstr "Restart"
+
 #: src/pages/ChannelsPage.tsx
 msgid "确认链接已过期"
 msgstr "The confirm link has expired"
@@ -11363,17 +11769,12 @@ msgstr "Sample"
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
-#: src/pages/ProjectRepositories.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
 #: src/pages/SkillCard.tsx
 #: src/pages/TransitionCard.tsx
 msgid "离线"
 msgstr "Offline"
-
-#: src/pages/ProjectsPage.tsx
-msgid "离线设备"
-msgstr "Offline devices"
 
 #: src/pages/KnowledgePage.tsx
 msgid "私密"
@@ -11398,6 +11799,7 @@ msgstr "Remove from my profile"
 
 #: src/components/models/AvailabilityPanel.tsx
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/ProjectPlaces.tsx
 msgid "移除"
 msgstr "Remove"
 
@@ -11408,6 +11810,7 @@ msgid "移除 {0}"
 msgstr "Remove {0}"
 
 #: src/components/models/AvailabilityPanel.tsx
+#: src/pages/ProjectPlaces.tsx
 msgid "移除 {name}"
 msgstr "Remove {name}"
 
@@ -11419,10 +11822,10 @@ msgstr "Removed items will receive no new tasks on any device. History and tier 
 msgid "移除后将清除 Hub 上的设备记录与熔断状态。"
 msgstr "Removing it clears the device and its failure record from the Hub."
 
-#. placeholder {0}: i + 1
-#: src/pages/ProjectsPage.tsx
-msgid "移除目录关联 {0}"
-msgstr "Remove directory link {0}"
+#. placeholder {0}: f.path
+#: src/pages/ProjectPlaces.tsx
+msgid "移除目录 {0}"
+msgstr "Remove directory {0}"
 
 #: src/components/MeetPortrait.tsx
 msgid "移除这次回看的草稿、修改和依据。个人档案、已保存版本和原对话不变。清除后不能恢复。"
@@ -11772,10 +12175,6 @@ msgstr "Filter project work items"
 msgid "简洁结果卡片"
 msgstr "Short result card"
 
-#: src/pages/ProjectsPage.tsx
-msgid "简述项目用途（可选）"
-msgstr "Describe what the project is for (optional)"
-
 #: src/pages/SettingsPage.tsx
 msgid "管理"
 msgstr "Manage"
@@ -12034,6 +12433,7 @@ msgstr "Edit device capability labels"
 msgid "编辑配置"
 msgstr "Edit settings"
 
+#: src/pages/ProjectForm.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "编辑项目"
 msgstr "Edit project"
@@ -12050,6 +12450,10 @@ msgstr "Web"
 #: src/pages/LanguageCard.tsx
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "The page, notices and Feishu cards use this language. The language you use with Alex is not affected."
+
+#: src/pages/NodeDirectories.tsx
+msgid "网页上可以选哪些目录"
+msgstr "Directories you can choose on the page"
 
 #: src/components/shell/Tree.tsx
 #: src/components/topics/TopicMenu.tsx
@@ -12170,10 +12574,6 @@ msgstr "Auto · {auto}"
 msgid "自动任务停着：{0}"
 msgstr "Automatic work is on hold: {0}"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "自动关联有明确依据的仓库，歧义项待确认"
-msgstr "Link repositories with clear evidence automatically; ambiguous ones wait for confirmation"
-
 #: src/components/shell/pages.ts
 msgid "自动化"
 msgstr "Automations"
@@ -12263,6 +12663,18 @@ msgstr "Its own"
 msgid "自检"
 msgstr "Self-check"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "节点会干净退出，再自己换一个新进程起来，通常几秒内重新连上。配对、设置和版本都不变。"
+msgstr "The node exits cleanly and starts itself anew, and usually reconnects within seconds. Pairing, settings and version stay the same."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "节点已重启"
+msgstr "Node restarted"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "节点没有重启"
+msgstr "The node was not restarted"
+
 #: src/components/telemetry/UsageByWork.tsx
 msgid "花在哪件事"
 msgstr "Usage by mission and chat"
@@ -12342,6 +12754,10 @@ msgstr "Stopped"
 msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
 msgstr "Installed, but it hangs when started, so it gets no work. Once it is fixed on this device it is used again in about a minute."
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "装成后台服务"
+msgstr "Install as a background service"
+
 #: src/components/Meet.tsx
 msgid "要不要看以前的对话，等你点一下。"
 msgstr "May I read your past conversations? Waiting for your answer."
@@ -12366,10 +12782,6 @@ msgstr "What it answers"
 msgid "解绑"
 msgstr "Unbind"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "解除关联"
-msgstr "Unlink"
-
 #: src/components/nodes/NodeCapacity.tsx
 msgid "计算依据"
 msgstr "How this is calculated"
@@ -12378,9 +12790,10 @@ msgstr "How this is calculated"
 msgid "认识记录"
 msgstr "Profile sessions"
 
-#: src/pages/ProjectRepositories.tsx
-msgid "让 Agent 归纳"
-msgstr "Let an agent summarize"
+#: src/pages/ProjectRecognition.tsx
+#: src/pages/ProjectWhere.tsx
+msgid "让 Agent 找相关仓库"
+msgstr "Let an agent find related repositories"
 
 #: src/components/OwnerList.tsx
 msgid "记下了，那边能接的时候自动送过去"
@@ -12404,6 +12817,10 @@ msgstr "Memory"
 msgid "记忆已保存"
 msgstr "Memory saved"
 
+#: src/pages/ProjectPlaces.tsx
+msgid "设为默认"
+msgstr "Make default"
+
 #: src/components/models/TierSheet.tsx
 msgid "设为默认档位"
 msgstr "Make default tier"
@@ -12414,12 +12831,15 @@ msgstr "Make default tier"
 #: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/ModelsPage.tsx
+#: src/pages/NewDirectory.tsx
 #: src/pages/NodesPage.tsx
+#: src/pages/ProjectPlaces.tsx
 msgid "设备"
 msgstr "Device"
 
 #: src/components/shell/pages.ts
 #: src/pages/NodeDetailPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgctxt "导航"
 msgid "设备"
@@ -12432,9 +12852,7 @@ msgid "设备 · {0}/{1} 能用带资源文件的技能"
 msgstr "Devices · {0}/{1} can use skills with resource files"
 
 #. placeholder {0}: copy.node_name
-#. placeholder {0}: i + 1
 #: src/components/chat/CopyNotice.tsx
-#: src/pages/ProjectsPage.tsx
 msgid "设备 {0}"
 msgstr "Device {0}"
 
@@ -12469,7 +12887,8 @@ msgid "设备上的程序文件或所在目录是链接，或者别的用户也�
 msgstr "The program file on the device or its folder is a link, or other users can write to it."
 
 #: src/pages/MissionsPage.tsx
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
 msgid "设备不可用"
 msgstr "Device unavailable"
 
@@ -12510,6 +12929,18 @@ msgstr "This device did not report its resources. Alex uses the default limit."
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
 msgstr "Device offline. You can download the program now and check the version once Alex restarts."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有换程序，在跑的任务也没有打断。等它做完再试。"
+msgstr "The device is doing something that cannot be cut off: a project check or commit, undoing changes, or answering someone else. The program was not replaced, and no running task was interrupted. Try again once that is done."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有重启，在跑的任务也没有打断。等它做完再试。"
+msgstr "The device is doing something that must not be cut off (a project check or commit, undoing changes, or answering for someone else). It was not restarted and no task was interrupted. Try again once that is done."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有在限定时间内回应。"
+msgstr "The device did not answer in time."
+
 #. placeholder {0}: platformName(hint)
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台，按它自己的标签是 {0}，下面只列这个平台的安装包。"
@@ -12518,6 +12949,11 @@ msgstr "The device did not report its platform. Its own labels say {0}, so only 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。"
 msgstr "No platform reported. Run uname -sm on the device and choose the matching package."
+
+#. placeholder {0}: detail || t`没说原因`
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有接受：{0}"
+msgstr "The device refused: {0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有接受新程序，没说原因。"
@@ -12549,9 +12985,17 @@ msgstr "The device’s disk is full."
 msgid "设备离线"
 msgstr "Device offline"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "设备离线，总台够不着它，没法从这里重启。请到那台设备上运行下面的命令：在跑就核对连接，没在跑就让它起来，还会装成后台服务，不用重新配对。"
+msgstr "The device is offline. The Hub cannot reach it, so it cannot be restarted from here. Run the command below on that device: it checks the connection if the node is running, starts it if not, and installs it as a background service, without pairing again."
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "设备离线，请切换设备或等待重新连接。"
 msgstr "Device is offline. Switch devices or wait for it to reconnect."
+
+#: src/pages/NodeDirectories.tsx
+msgid "设备离线，连上后再看"
+msgstr "The device is offline. Look again once it is back"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "设备能力标签"
@@ -12565,6 +13009,10 @@ msgstr "All devices are disconnected, waiting for them to come back"
 msgid "设备重新连上了，但报的不是新版，可能是新程序启动不了，已换回旧程序。"
 msgstr "The device reconnected, but not with the new version. The new program may have failed to start and been rolled back."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备重新连上了，但还是原来那个进程，没有重启。"
+msgstr "The device reconnected, but it is still the same process. It was not restarted."
+
 #: src/components/shell/pages.ts
 msgid "设置"
 msgstr "Settings"
@@ -12573,16 +13021,11 @@ msgstr "Settings"
 msgid "设置分类"
 msgstr "Settings categories"
 
-#: src/pages/ProjectsPage.tsx
-msgid "设置工作目录"
-msgstr "Set working directory"
-
 #: src/shell/RemoteAccess.tsx
 msgid "访问令牌"
 msgstr "Access token"
 
 #: src/components/chat/chatUtils.ts
-#: src/pages/ProjectRepositories.tsx
 msgid "识别相关仓库"
 msgstr "Identify related repositories"
 
@@ -12704,6 +13147,7 @@ msgstr "Check that the Alex service is running on the device. If it cannot start
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "Re-run the check that failed last time in this mission’s original workspace, and report the result and evidence. Do not commit or deploy."
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "请在本人网页操作。"
 msgstr "Use the owner’s web page."
@@ -12732,7 +13176,7 @@ msgstr "Copy theme manually"
 msgid "请手选模型"
 msgstr "Select a model"
 
-#: src/pages/ProjectRepositories.tsx
+#: src/pages/ProjectRecognition.tsx
 msgid "请换一个执行器"
 msgstr "Choose another executor"
 
@@ -12768,8 +13212,8 @@ msgstr "Make sure “Receive events through a persistent connection” is on in 
 msgid "请等待渠道配置加载完成"
 msgstr "Wait for the channel settings to finish loading"
 
-#. placeholder {0}: name.trim()
-#: src/pages/ProjectRepositories.tsx
+#. placeholder {0}: project.name
+#: src/pages/ProjectRecognition.tsx
 msgid "请识别项目「{0}」的相关仓库并归纳依据。"
 msgstr "Identify the repositories related to project “{0}” and summarize the evidence."
 
@@ -13190,6 +13634,11 @@ msgstr "Still thinking, nothing new for {silence}"
 msgid "还是用{0}"
 msgstr "Keep {0}"
 
+#. placeholder {0}: found.length - FIRST
+#: src/pages/ProjectPlaces.tsx
+msgid "还有 {0} 个，输入名字找"
+msgstr "{0} more. Type a name to find them"
+
 #. placeholder {0}: troubles.length - 1
 #: src/components/home/HomeNotices.tsx
 msgid "还有 {0} 处"
@@ -13219,6 +13668,10 @@ msgstr "{left} more lines not shown"
 #: src/components/home/TaskOutcome.tsx
 msgid "还有 {left} 项待核对"
 msgstr "{left} items to review"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还有 {rest} 条，再看一些"
+msgstr "{rest} more. Show some"
 
 #: src/components/Continuation.tsx
 msgid "还有内容要核对，继续下一轮"
@@ -13256,9 +13709,10 @@ msgstr "No missions yet. Link existing ones directly, and their original chats s
 msgid "还没有仓库，先到<0>仓库</0>页找一遍。"
 msgstr "No repositories yet. Look for them on the <0>Repositories</0> page first."
 
-#: src/pages/ProjectRepositories.tsx
-msgid "还没有仓库清单。可先扫描设备，也可以只创建项目。"
-msgstr "No repository list yet. Scan a device first, or just create the project."
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectRecognition.tsx
+msgid "还没有仓库清单。"
+msgstr "No repository list yet."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没有候选。可以填自己的本地模型、Jev，或者用 Claude、Codex 里的模型。"
@@ -13288,6 +13742,14 @@ msgstr "No scheduled tasks yet"
 msgid "还没有对话"
 msgstr "No chats yet"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还没有扫描过，设备连上后再扫描。"
+msgstr "Not scanned yet. Scan it once the device is back."
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还没有扫描过。"
+msgstr "Not scanned yet."
+
 #: src/pages/ProfileEditor.tsx
 msgid "还没有技能，先到<0>设置</0>里添。"
 msgstr "No skills yet. Add some in <0>Settings</0> first."
@@ -13295,6 +13757,10 @@ msgstr "No skills yet. Add some in <0>Settings</0> first."
 #: src/components/home/HomeNotices.tsx
 msgid "还没有接入设备"
 msgstr "No device connected yet"
+
+#: src/pages/NodeDirectories.tsx
+msgid "还没有放开目录"
+msgstr "No directories opened yet"
 
 #: src/pages/ProfilesPage.tsx
 msgid "还没有机器人"
@@ -13307,6 +13773,10 @@ msgstr "No checks yet."
 #: src/components/models/modelUtils.ts
 msgid "还没有登录。在这台设备上登录后，直接发一句就行。"
 msgstr "Not signed in yet. Sign in on this device, then just send a message."
+
+#: src/pages/ProjectWhere.tsx
+msgid "还没有目录。每条对话的文件各放各的，建一个就能放在一起。"
+msgstr "No directory yet. Each conversation keeps its own files; make one to keep them together."
 
 #: src/components/chat/Composer.tsx
 msgid "还没有能引用的"
@@ -13343,6 +13813,10 @@ msgstr "It has not been in a group yet."
 #: src/components/topics/TopicMenu.tsx
 msgid "还没有项目"
 msgstr "No projects yet"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "还没来得及重启，设备就断开了。"
+msgstr "The device disconnected before it could be restarted."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没检查过"
@@ -13440,6 +13914,10 @@ msgstr "This bot was made earlier and lacks {0} permissions that a new one gets.
 msgid "这个模型已移除，请换一个或到模型页恢复。"
 msgstr "This model has been removed. Choose another or restore it under Models."
 
+#: src/components/ProjectDirectoryBrowser.tsx
+msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
+msgstr "This directory is outside what the device allows conversations. To work here, a conversation needs full access."
+
 #: src/components/home/TaskPane.tsx
 msgid "这个话题没有等你的事"
 msgstr "Nothing in this topic is waiting for you"
@@ -13447,6 +13925,10 @@ msgstr "Nothing in this topic is waiting for you"
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
 msgstr "This identity can only view. Sign in with one that can make changes."
+
+#: src/pages/ProjectForm.tsx
+msgid "这个项目做什么"
+msgstr "What is this project for"
 
 #: src/pages/ProjectCheck.tsx
 msgid "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
@@ -13481,6 +13963,11 @@ msgstr "This profile is gone."
 msgid "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
 msgstr "This profile was just changed somewhere else. Discard your changes to see the latest, then try again."
 
+#: src/components/nodes/NodeRestart.tsx
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这几件要先处理，现在不能打断："
+msgstr "Settle these first. They cannot be interrupted now:"
+
 #: src/components/shell/filed.ts
 msgid "这几条你后来都挪过了，没有动"
 msgstr "You have moved these since, so nothing was changed"
@@ -13507,32 +13994,68 @@ msgid "这台设备"
 msgstr "This device"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。"
-msgstr "Alex on this device is too old to take remote upgrades, so there is no “Confirm upgrade and restart” here. Replace it by hand once and add --allow-update to its node up arguments. After that you can upgrade it from here in one click."
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。"
+msgstr "Alex on this device is too old for remote upgrades, so there is no “Update and restart” button here."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。"
+msgstr "Alex on this device is too old for remote upgrades, so there is no “Update and restart” here. Upgrade it by hand once, then run alex node install --allow-update there. After that you can upgrade it from here with one click."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备上的 Alex 太旧，不认重启指令。要先升级它，升级本身也会重启。"
+msgstr "Alex on this device is too old to understand a restart order. Upgrade it first. The upgrade itself restarts it, too."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备上的 Alex 是在终端里前台跑的，关掉终端就断开，重启电脑也不会自己起来。在那台设备上另开一个终端运行："
+msgstr "Alex on this device runs in a terminal. It disconnects when that is closed and does not start by itself after a reboot. Open another terminal on that device and run:"
+
+#: src/pages/NewDirectory.tsx
+msgid "这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台。"
+msgstr "Alex on this device is too old to make directories. Update it on the device page, or pick another device."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备上的 Alex 还不会在忙的时候升级。要先等它空闲升这一次，以后忙着也能在这里升。"
+msgstr "Alex on this device cannot be upgraded while it is busy yet. Upgrade it once while it is idle. After that you can upgrade it from here at any time."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备上的 Antigravity 只能用于「完全放开」。"
 msgstr "Antigravity on this device is only available in Full access mode."
 
+#: src/pages/NewDirectory.tsx
+msgid "这台设备不在线，换一台，或者先选「先不定」。"
+msgstr "This device is offline. Pick another one, or choose “Decide later”."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备与总台共用程序，请随总台一起更新。"
 msgstr "This device shares the Hub’s program. Update it with the Hub."
 
-#: src/components/ProjectDirectoryBrowser.tsx
-msgid "这台设备已放开全部目录"
-msgstr "All directories on this device are open"
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备刚有了任务，没有重启。看过现在的情况再来一次。"
+msgstr "This device has just been given a task and was not restarted. Look at how things are now and try again."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备和总台是同一个进程，要重启就重启总台。"
+msgstr "This device runs in the same process as the Hub. To restart it, restart the Hub."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
 msgstr "This device has work to do, so the program was not replaced. Update it once it is idle."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备正在升级或重启，进度写在它的版本下面。"
+msgstr "This device is being upgraded or restarted. The progress is shown below its version."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "Remote updates are off, or version order is unclear. Update manually on this device to keep the existing pairing."
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。"
-msgstr "Remote upgrades are off on this device, so there is no “Confirm upgrade and restart” here. Add --allow-update to its node up arguments and restart it. After that you can upgrade it from here in one click."
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
+msgstr "Remote upgrades are off on this device, so there is no “Update and restart” here. Run alex node install --allow-update there to upgrade it from here with one click later. If you set up a service of your own, add --allow-update to its node up arguments and restart it."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
+msgstr "Remote upgrades are off on this device, so there is no “Update and restart” button here. If you set up the service yourself, add --allow-update to its node up arguments and restart it."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
@@ -13543,8 +14066,20 @@ msgid "这台设备要更新"
 msgstr "This device needs an update"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备还在干活。可以等它空闲，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "This device is at work. Wait until it is idle, or upgrade now: running tasks are interrupted and go on in the same session after the restart."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "This device is still working. Wait until it is idle, or restart it now: running tasks are interrupted and go on in their own sessions afterwards."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备还有任务、排队或审批，等它空闲后再升级。"
 msgstr "Wait until the device has no running or queued tasks or pending approvals."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备还有任务、排队或审批，等它空闲后再重启。"
+msgstr "This device still has tasks, queued work or approvals. Restart it once it is idle."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？"
@@ -13553,10 +14088,6 @@ msgstr "Alex isn’t installed on this device yet?"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
-
-#: src/components/ProjectDirectoryBrowser.tsx
-msgid "这台设备限定了对话能用的目录。在限定以外的目录里做事，对话的权限要选「完全放开」。"
-msgstr "This device limits which directories chats may use. To work outside them, set the chat to Full access."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
@@ -13597,9 +14128,9 @@ msgstr "This diagram can’t be drawn: {0}"
 msgid "这张图这次没有画出来，刷新页面会再试。"
 msgstr "This diagram wasn’t drawn this time. Reload the page to try again."
 
-#: src/pages/ProjectRepositories.tsx
-msgid "这是助理的关联建议。请核对依据、主仓和工作目录，保存后才生效。"
-msgstr "These are the assistant’s suggested links. Check the evidence, main repository and working directories; they take effect only after you save."
+#: src/pages/ProjectForm.tsx
+msgid "这是助理的关联建议。请核对依据和默认的那个，保存后才生效。"
+msgstr "This is what the assistant suggests. Check the reasons and the default; nothing takes effect until you save."
 
 #: src/pages/FeishuAccess.tsx
 msgid "这是我"
@@ -13654,6 +14185,11 @@ msgstr "Files of this conversation are kept in:"
 #: src/components/chat/Asks.tsx
 msgid "这条对话里的提问"
 msgstr "Questions in this conversation"
+
+#. placeholder {0}: named(source)
+#: src/pages/OutsidePage.tsx
+msgid "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
+msgstr "You had this one in {0} on {device}. The text stays on that device, so you can neither read nor continue it here."
 
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx
@@ -13803,6 +14339,10 @@ msgstr "Turns in a row without usage"
 msgid "连通性探测"
 msgstr "Connectivity check"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "退出"
+msgstr "Exit"
+
 #: src/shell/RemoteAccess.tsx
 msgid "退出失败，请重试。"
 msgstr "Sign-out failed. Try again."
@@ -13881,10 +14421,6 @@ msgstr "Pick one"
 msgid "选一句你说过的话，记住当时为什么这样定。"
 msgstr "Choose a message and record why you made the decision."
 
-#: src/pages/ProjectRepositories.tsx
-msgid "选中建议仓库"
-msgstr "Select suggested repositories"
-
 #. placeholder {0}: o.name
 #: src/components/OwnerList.tsx
 msgid "选了「{0}」"
@@ -13938,7 +14474,7 @@ msgstr "Choose an authorized device"
 msgid "选择已有事项"
 msgstr "Choose an existing mission"
 
-#: src/components/ProjectDirectoryBrowser.tsx
+#: src/pages/RepositoryImport.tsx
 msgid "选择当前目录"
 msgstr "Choose this directory"
 
@@ -13981,10 +14517,6 @@ msgstr "Choose an idle chat"
 #: src/pages/RepositoryImport.tsx
 msgid "选择范围"
 msgstr "Choose scope"
-
-#: src/pages/ProjectsPage.tsx
-msgid "选择设备"
-msgstr "Choose a device"
 
 #: src/components/home/TaskPane.tsx
 msgid "逐项验收"
@@ -14076,6 +14608,19 @@ msgstr "Send again"
 msgid "重启"
 msgstr "Restart"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeRestart.tsx
+msgid "重启 {0} 的节点"
+msgstr "Restart the node on {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重启后自动接着做（{goes}）"
+msgstr "Go on by themselves after the restart ({goes})"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "重启节点"
+msgstr "Restart node"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "重建核对通过"
 msgstr "Rebuild check passed"
@@ -14109,10 +14654,15 @@ msgstr "Get a new code"
 msgid "重新打开事项"
 msgstr "Reopen mission"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "重新扫描"
+msgstr "Scan again"
+
 #: src/pages/ChannelsPage.tsx
 msgid "重新扫码接入"
 msgstr "Scan again to reconnect"
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "重新核对"
 msgstr "Check again"
@@ -14274,6 +14824,11 @@ msgstr "The page was reloaded before the upload finished. Please add it again"
 msgid "项目"
 msgstr "Projects"
 
+#: src/pages/OutsidePage.tsx
+msgctxt "会话归在哪里"
+msgid "项目"
+msgstr "Project"
+
 #: src/components/TriggerDrawer.tsx
 msgctxt "表单"
 msgid "项目"
@@ -14300,7 +14855,7 @@ msgstr "Project missions"
 msgid "项目列表没读到，重新读取"
 msgstr "Retry loading projects"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectForm.tsx
 msgid "项目名称"
 msgstr "Project name"
 
@@ -14308,7 +14863,7 @@ msgstr "Project name"
 msgid "项目检查通过"
 msgstr "Project check passes"
 
-#: src/pages/ProjectsPage.tsx
+#: src/pages/ProjectForm.tsx
 msgid "项目说明"
 msgstr "Project description"
 
@@ -14542,6 +15097,15 @@ msgstr "Default {0}"
 #: src/pages/KnowledgePage.tsx
 msgid "默认仅本人可见，请勿填写凭据。"
 msgstr "Visible only to you by default. Don’t enter credentials."
+
+#: src/pages/ProjectPlaces.tsx
+msgid "默认在 {name} 里做"
+msgstr "Work in {name} by default"
+
+#: src/pages/ProjectPlaces.tsx
+#: src/pages/ProjectWhere.tsx
+msgid "默认在这里做"
+msgstr "Default"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "默认工作区"

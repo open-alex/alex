@@ -661,6 +661,37 @@
    {"world": "两件同一类", "say": "把这句翻成英文：明天放假", "want": ["none"]}
   ]
  },
+ "look_or_change": {
+  "about": "归类说是问整体进度之后再问的一题：look 是现在就要看，change 是要产品以后显示得不一样，想知道几件在跑只是理由。",
+  "cases": [
+   {"say": "左边那两类对话旁边标个数吧，这样我一眼能看到几件在跑、几件等我点头", "want": ["change"]},
+   {"say": "侧栏里在跑的和等我点头的各给个数，我扫一眼就有底了", "want": ["change"]},
+   {"say": "首页顶上放个计数，好让我随时知道有几件在做、几件卡着", "want": ["change"]},
+   {"say": "等我批的那一栏要是能带个数量就好了，现在看不出来有几件", "want": ["change"]},
+   {"say": "我想在手机上也能看到现在有哪些任务在跑", "want": ["change"]},
+   {"say": "任务列表应该按状态分组，让我知道哪些在跑哪些做完了", "want": ["change"]},
+   {"say": "每天早上九点给我推一份还有哪些事没做完的清单", "want": ["change"]},
+   {"say": "进度清单太长了，只要在跑的和等我的", "want": ["change"]},
+   {"say": "进度这里显示得不对，明明有两件在跑", "want": ["change"]},
+   {"say": "进度回复里要把等我批的排在前头", "want": ["change"]},
+   {"say": "这个列表太乱，我分不清哪些做完了哪些还在跑", "want": ["change"]},
+   {"say": "能不能做个看板，看所有任务到哪一步了", "want": ["change"]},
+   {"say": "Add a badge showing how many tasks are running and how many need my approval", "want": ["change"]},
+   {"say": "等我批的有几件，在跑的有几件，分开说", "want": ["look"]},
+   {"say": "最好给我个数，现在几件在跑几件在等我", "want": ["look"]},
+   {"say": "需要我处理的有哪些，标上数量给我看", "want": ["look"]},
+   {"say": "我想了解下整体进度，最好带上数字", "want": ["look"]},
+   {"say": "任务清单给我看看，标出哪些在等我", "want": ["look"]},
+   {"say": "想知道现在还有多少没弄完", "want": ["look"]},
+   {"say": "再刷新一下我看看", "want": ["look"]},
+   {"say": "更新一下进度", "want": ["look"]},
+   {"say": "再给我列一遍，这回按状态分开", "want": ["look"]},
+   {"say": "给我看看进度卡", "want": ["look"]},
+   {"say": "最好说说现在哪几件卡住了", "want": ["look"]},
+   {"say": "进度？", "want": ["look"]},
+   {"say": "what's running right now and what needs my approval", "want": ["look"]}
+  ]
+ },
  "itself": {
   "about": "只看一句话：它自己有没有说清该去哪。apart 是明说要另开一条对话，rest 是把没做完的全都交出来接着做，none 是都没说。",
   "cases": [

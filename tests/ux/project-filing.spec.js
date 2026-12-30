@@ -43,7 +43,8 @@ async function create(page, name) {
   await page.goto("/projects");
   await button(page, "新建项目").or(button(page, "创建第一个项目")).first().click();
   await page.getByLabel("项目名称", { exact: true }).fill(name);
-  await button(page, "保存项目").click();
+  await page.getByRole("radio", { name: "先不定", exact: true }).click();
+  await button(page, "创建项目").click();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 

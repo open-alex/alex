@@ -11,6 +11,7 @@ import { ModelsPage } from "@/pages/ModelsPage";
 import { NodeDetailPage } from "@/pages/NodeDetailPage";
 import { NodesPage } from "@/pages/NodesPage";
 import { ProgressPage } from "@/pages/ProgressPage";
+import { OutsidePage } from "@/pages/OutsidePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { ProfileEditor } from "@/pages/ProfileEditor";
 import { ProfilesPage } from "@/pages/ProfilesPage";
@@ -48,6 +49,7 @@ export function App() {
           <Route path="/profiles/:profileId" component={ProfileEditor} />
           <Route path="/nodes" component={NodesPage} />
           <Route path="/nodes/:nodeId" component={NodeDetailPage} />
+          <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
           <Route path="/models" component={ModelsPage} />
           <Route path="/knowledge" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />

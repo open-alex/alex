@@ -28,6 +28,8 @@ type Props = {
   name: string;
   initial: string;
   online: boolean;
+  /** 选中当前目录的那个按钮怎么说。 */
+  pick: string;
   onSelect: (path: string, vcs: string) => void;
   onClose: () => void;
 };
@@ -36,6 +38,7 @@ export function ProjectDirectoryBrowser({
   name,
   initial,
   online,
+  pick,
   onSelect,
   onClose,
 }: Props) {
@@ -67,16 +70,10 @@ export function ProjectDirectoryBrowser({
   /** 设备没放开这个目录，而本人可以放开。 */
   const notOpened = (e: unknown) => e instanceof HubError && e.status === 422;
   const [asking, setAsking] = useState(false);
-  const everything = !!data?.roots.includes("/");
   const opening = useMutation({
-    mutationFn: (open: boolean) =>
-      api.openDirectories(nodeID, open ? path : "", open).catch((e) => {
-        // 收回以后一个目录都不剩，也是收回了。
-        if (open || !notOpened(e)) throw e;
-      }),
-    onSuccess: (_, open) => {
+    mutationFn: () => api.openDirectories(nodeID, path, true),
+    onSuccess: () => {
       setAsking(false);
-      if (!open) go("");
       void list.refetch();
     },
   });
@@ -208,7 +205,7 @@ export function ProjectDirectoryBrowser({
               <p className={small + " p-2"}>
                 {filter
                   ? t`没有匹配的子目录`
-                  : t`没有可见子目录，可选择当前目录。`}
+                  : t`没有可见的子目录。`}
               </p>
             )}
           </div>
@@ -233,34 +230,19 @@ export function ProjectDirectoryBrowser({
               size="sm"
               disabled={!data || list.isFetching}
               onClick={() => data && onSelect(data.path, data.vcs)}
-            >{t`选择当前目录`}</Button>
+            >{pick}</Button>
           </div>
-          {data?.may_open && !asking && (
-            <div className="flex items-center justify-between gap-2">
-              <span className={small}>
-                {everything ? t`这台设备已放开全部目录` : t`只能选这台设备放开的目录`}
-              </span>
-              <button
-                type="button"
-                className={tool}
-                disabled={opening.isPending}
-                onClick={() => (everything ? opening.mutate(false) : setAsking(true))}
-              >
-                {everything ? t`收回` : t`放开全部目录`}
-              </button>
-            </div>
-          )}
-          {everything && data?.limited && (
-            <p className={small}>{t`这台设备限定了对话能用的目录。在限定以外的目录里做事，对话的权限要选「完全放开」。`}</p>
+          {data?.limited && (
+            <p className={small}>{t`这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。`}</p>
           )}
         </>
       )}
       {online && asking && (
         <div role="group" aria-label={t`确认放开全部目录`} className="space-y-2 rounded-lg bg-[var(--surface)] p-2">
-          <p className="text-[12px]">{t`放开后，你可以在网页上浏览、选择 ${name} 上的任何目录，随时能收回。对话能改哪里的文件，仍由它自己的权限决定。`}</p>
+          <p className="text-[12px]">{t`放开后，你可以在网页上浏览、选择 ${name} 上的任何目录，随时能在设备页收回。对话能改哪里的文件，仍由它自己的权限决定。`}</p>
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="secondary" disabled={opening.isPending} onClick={() => setAsking(false)}>{t`先不放开`}</Button>
-            <Button size="sm" disabled={opening.isPending} onClick={() => opening.mutate(true)}>{t`确认放开`}</Button>
+            <Button size="sm" disabled={opening.isPending} onClick={() => opening.mutate()}>{t`确认放开`}</Button>
           </div>
         </div>
       )}

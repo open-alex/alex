@@ -131,7 +131,8 @@ Usage:
 Commands:
   version                          Show 3-part SemVer and protocol version
   hub init|serve|backup|restore    Initialize, run, backup, or restore Hub DB & AES Vault
-  node pair|up|ls                  Pair compute nodes, run Node daemon, or list nodes
+  node install|status|uninstall    Keep this device connected in the background (systemd, launchd or its own guard)
+  node pair|up|ls                  Pair compute nodes, run Node daemon in this terminal, or list nodes
   node resume <session>            Go on with a session of this device in a terminal
   doctor [--hub-url URL]           Check config, git, UDS dir, CLIs, Hub reachability & protocol
   worktree ls|diff|merge|clean     Inspect, diff, merge, or clean isolated session worktrees
