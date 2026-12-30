@@ -3,10 +3,10 @@ package protocol
 import "time"
 
 // MethodDeviceSessions asks which conversations the owner has had in the coding
-// tools of a device by themselves. What was said in them stays there.
+// tools of a device by themselves.
 const MethodDeviceSessions = "hub.device_sessions"
 
-// DeviceSession is all that leaves the device of one conversation.
+// DeviceSession is one of them, without what was said in it.
 type DeviceSession struct {
 	Source  string    `json:"source"` // cc, codex, agy, cursor or opencode
 	ID      string    `json:"id"`
@@ -29,4 +29,28 @@ type SessionSource struct {
 type DeviceSessions struct {
 	Sessions []DeviceSession `json:"sessions"`
 	Sources  []SessionSource `json:"sources"`
+}
+
+// MethodSessionWords asks what was said in one of them.
+const MethodSessionWords = "hub.device_session_words"
+
+type SessionWordsParams struct {
+	Source string `json:"source"`
+	ID     string `json:"id"`
+	From   int    `json:"from"` // how many lines the Hub has already
+}
+
+// SpokenLine is one thing that the owner or the tool said. Keys are masked on the
+// device. Not every tool notes the time.
+type SpokenLine struct {
+	Mine bool      `json:"mine,omitempty"`
+	At   time.Time `json:"at,omitzero"`
+	Text string    `json:"text"`
+}
+
+// SessionWords is a part of a conversation, as much as fits into an answer.
+type SessionWords struct {
+	Lines []SpokenLine `json:"lines"`
+	More  bool         `json:"more,omitempty"`
+	Note  string       `json:"note,omitempty"` // what the tool did not keep
 }

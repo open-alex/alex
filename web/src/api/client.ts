@@ -1638,12 +1638,23 @@ export interface RegisteredSession {
   project_by?: string;
   /** 本人什么时候归的 */
   filed_at?: string;
+  /** 说过的话导入了，note 是缺了什么、为什么没有 */
+  imported?: boolean;
+  note?: string;
+}
+/** 导入的一句话。有的工具不记时间。 */
+export interface ImportedLine {
+  n: number;
+  mine?: boolean;
+  at?: string;
+  text: string;
 }
 export interface DeviceSessionPage {
   sessions: RegisteredSession[];
   sources: { source: string; count: number; problem?: string }[];
   total: number;
   suggested: number;
+  imported: number;
   scanned?: string;
 }
 export const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
@@ -1705,6 +1716,8 @@ export const api = {
   nodeDetail: (id: string) =>
     reqJSON<NodeDetailResponse>(`/api/v1/nodes/${encodeURIComponent(id)}`),
   outsideSessions: () => reqJSON<DeviceSessionPage>("/api/v1/device-sessions", { headers: webHeaders, cache: "no-store" }),
+  sessionWords: (node: string, source: string, id: string, before: number) =>
+    reqJSON<{ lines: ImportedLine[]; problem?: string }>(`/api/v1/nodes/${[node, "sessions", source, id].map(encodeURIComponent).join("/")}?before=${before}`, { headers: webHeaders, cache: "no-store" }),
   projectSessions: (id: string) =>
     reqJSON<DeviceSessionPage>(`/api/v1/projects/${encodeURIComponent(id)}/sessions`, { headers: webHeaders, cache: "no-store" }),
   fileDeviceSessions: (id: string, sessions: { source: string; id: string; project_id: string }[]) =>

@@ -267,9 +267,12 @@ func antigravityApp(ctx context.Context) (out []protocol.DeviceSession, err erro
 	return out, err
 }
 
+func opencodeFile() string {
+	return under("XDG_DATA_HOME", filepath.Join(".local", "share"), filepath.Join("opencode", "opencode.db"))
+}
+
 func opencode(ctx context.Context) (out []protocol.DeviceSession, err error) {
-	path := under("XDG_DATA_HOME", filepath.Join(".local", "share"), filepath.Join("opencode", "opencode.db"))
-	err = query(ctx, path, `SELECT id,title,time_created,time_updated,directory FROM session WHERE COALESCE(parent_id,'')='' AND time_archived IS NULL`, func(scan func(...any) error) error {
+	err = query(ctx, opencodeFile(), `SELECT id,title,time_created,time_updated,directory FROM session WHERE COALESCE(parent_id,'')='' AND time_archived IS NULL`, func(scan func(...any) error) error {
 		var s protocol.DeviceSession
 		var started, updated int64 // milliseconds
 		if err := scan(&s.ID, &s.Title, &started, &updated, &s.Dir); err != nil {
@@ -382,13 +385,7 @@ func cursorAsked(ctx context.Context, path string) (string, error) {
 		if json.Unmarshal(lines.Bytes(), &row) != nil || row.Role != "user" {
 			continue
 		}
-		text := words(row.Message.Content)
-		if _, asked, ok := strings.Cut(text, "<user_query>"); ok {
-			text, _, _ = strings.Cut(asked, "</user_query>")
-		} else if wrapped(text) {
-			continue
-		}
-		if text = strings.TrimSpace(text); text != "" {
+		if text := tagged(words(row.Message.Content), "user_query"); text != "" {
 			return text, nil
 		}
 	}
@@ -397,7 +394,7 @@ func cursorAsked(ctx context.Context, path string) (string, error) {
 
 // query reads another program's database and never writes to it. A device without
 // it has nothing to tell.
-func query(ctx context.Context, path, text string, each func(scan func(...any) error) error) error {
+func query(ctx context.Context, path, text string, each func(scan func(...any) error) error, args ...any) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -408,7 +405,7 @@ func query(ctx context.Context, path, text string, each func(scan func(...any) e
 		if err != nil {
 			return nil, nil, err
 		}
-		found, err := db.QueryContext(ctx, text)
+		found, err := db.QueryContext(ctx, text, args...)
 		if err != nil {
 			_ = db.Close()
 		}

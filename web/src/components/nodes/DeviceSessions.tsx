@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { api, type NodeInfo } from "@/api/client";
+import { api, type DeviceSessionPage, type NodeInfo } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { Select } from "@/components/affect/select-clean";
@@ -14,9 +14,10 @@ import { outsideAt } from "@/components/shell/useOutside";
 import { formatRelativeTime } from "@/components/models/modelUtils";
 
 const step = 20;
+const counted = (page: DeviceSessionPage) => page.sources.reduce((n, s) => n + s.count, 0);
 export const named = (source: string) => HARNESS_DISPLAY[source]?.label ?? source;
 
-/** 设备页上：本人直接在这台设备的编程工具里聊的会话，只有目录，没有正文。 */
+/** 设备页上：本人直接在这台设备的编程工具里聊的会话。说过的话扫描后逐条导入，点开看。 */
 export function DeviceSessions({ node }: { node: NodeInfo }) {
   const qc = useQueryClient();
   const online = node.Status === "online";
@@ -28,6 +29,8 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
     queryKey: ["deviceSessions", node.ID, reviewing ? "suggested" : source, limit],
     queryFn: () => (reviewing ? api.deviceSessions(node.ID, "", 1000, true) : api.deviceSessions(node.ID, source, limit, false)),
     placeholderData: keepPreviousData,
+    // 正文在后面一条条导入，看着它走完。
+    refetchInterval: ({ state: { data } }) => (online && data && data.imported < counted(data) ? 3000 : false),
   });
   const scan = useMutation({
     mutationFn: () => api.scanDeviceSessions(node.ID),
@@ -55,14 +58,14 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
     if (settled) setReviewing(false);
   }, [settled]);
   const sources = (page?.sources ?? []).filter((s) => s.count > 0);
-  const all = sources.reduce((n, s) => n + s.count, 0);
+  const all = page ? counted(page) : 0;
   const unread = (page?.sources ?? []).filter((s) => s.problem);
   const rest = (page?.total ?? 0) - (page?.sessions.length ?? 0);
   return (
     <Card as="section" aria-label={t`其他工具里的会话`}>
       <CardHeader
         title={t`其他工具里的会话`}
-        description={t`你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。`}
+        description={t`你直接在这台设备的编程工具里聊的。扫描后逐条导入双方说过的话，点开就能看，不能在这里接着聊。能看出仓库的也登记仓库地址，方便归到项目。`}
         action={
           <Button
             size="sm"
@@ -138,7 +141,7 @@ export function DeviceSessions({ node }: { node: NodeInfo }) {
           )}
           {(rest > 0 || page?.scanned) && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-3)]">
-              <span>{page?.scanned && t`${formatRelativeTime(page.scanned)}扫描`}</span>
+              <span>{page?.scanned && t`${formatRelativeTime(page.scanned)}扫描`}{!!page && page.imported < all && <> · {t`正文已导入 ${page.imported} / ${all}`}</>}</span>
               {rest > 0 && !reviewing && limit < 1000 && <Button size="sm" variant="secondary" loading={list.isFetching} onClick={() => setLimit(Math.min(limit + 100, 1000))}>{t`还有 ${rest} 条，再看一些`}</Button>}
             </div>
           )}

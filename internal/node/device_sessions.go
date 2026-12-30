@@ -10,8 +10,8 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// deviceSessions lists the conversations in the coding tools of this device. What
-// was said in them stays here, and so does the path of the directory.
+// deviceSessions lists the conversations in the coding tools of this device. The
+// path of the directory stays here.
 func (d *Daemon) deviceSessions(ctx context.Context) func(struct{}) (any, error) {
 	return func(struct{}) (any, error) {
 		if !d.indexing.TryLock() {
@@ -23,6 +23,30 @@ func (d *Daemon) deviceSessions(ctx context.Context) func(struct{}) (any, error)
 		found := history.Index(ctx)
 		inRepositories(ctx, domain.NodeID(d.cfg.NodeID), found.Sessions)
 		return found, nil
+	}
+}
+
+const wordsAtOnce = 1 << 20 // bytes of text; quoted in JSON it can become six times as long
+
+// sessionWords tells what was said in one of them.
+func sessionWords(ctx context.Context) func(protocol.SessionWordsParams) (any, error) {
+	return func(p protocol.SessionWordsParams) (any, error) {
+		ctx, stop := context.WithTimeout(ctx, 50*time.Second)
+		defer stop()
+		said, note, err := history.Words(ctx, p.Source, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		out := protocol.SessionWords{Lines: []protocol.SpokenLine{}, Note: note}
+		size := 0
+		for _, line := range said[min(max(0, p.From), len(said)):] {
+			if size += len(line.Text); size > wordsAtOnce && len(out.Lines) > 0 {
+				out.More = true
+				break
+			}
+			out.Lines = append(out.Lines, line)
+		}
+		return out, nil
 	}
 }
 

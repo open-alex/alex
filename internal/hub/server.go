@@ -55,6 +55,7 @@ type Hub struct {
 	classifier classifierState
 	filings    filings
 	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
+	importing  sync.Map // devices whose conversations are being fetched, see importWords
 	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
 	store      *store.Store
@@ -140,6 +141,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		if online {
 			h.circuit.Reconnected(nodeID)
 			h.upgradeOf(nodeID) // it counts as back even if no page is open
+			go importWords(context.WithoutCancel(ctx), h, nodeID)
 		} else {
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
@@ -1561,6 +1563,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/nodes/{device}/sessions", deviceSessions(h))
 	mux.HandleFunc("POST /api/v1/nodes/{device}/sessions", deviceSessions(h))
 	mux.HandleFunc("POST /api/v1/nodes/{device}/sessions/filing", fileDeviceSessions(h))
+	mux.HandleFunc("GET /api/v1/nodes/{device}/sessions/{source}/{session}", sessionWords(h))
 	mux.HandleFunc("GET /api/v1/projects/{project}/sessions", allSessions(h))
 	mux.HandleFunc("GET /api/v1/device-sessions", allSessions(h))
 	mux.HandleFunc("/api/v1/nodes/pair/tokens", h.handleCreatePairToken)
