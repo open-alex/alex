@@ -12,6 +12,25 @@ async function snapshot(response, width, name) {
   return report;
 }
 
+for (const width of [390, 1440]) {
+  test(width + "px 四条告警在卡片内完整显示", async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.route("**/api/v1/health", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.History.at(-1).Latency = [900, 900, 900, 900];
+      await route.fulfill({ response, json });
+    });
+    await page.goto("/health");
+    const card = page.locator(".hv-alarms");
+    await expect(card.locator(".hv-alert").nth(3)).toBeVisible();
+    await card.scrollIntoViewIfNeeded();
+    await capture(page, "alarms");
+    expect(await card.locator(".hv-alert").last().evaluate(el =>
+      el.getBoundingClientRect().bottom - el.closest(".hv-alarms").getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  });
+}
+
 for (const width of [1280, 390]) {
   test("从设置查看运行状况，缺数不补零 · " + width, async ({ page }) => {
     test.setTimeout(40000);

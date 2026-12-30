@@ -322,12 +322,8 @@
   display: grid;
   place-items: center;
 }
-.hv-alarms > div {
-  overflow: auto;
-  max-height: 201px;
-}
 .hv .hv-alert {
-  padding: 15px 14px;
+  padding: 10px 14px;
   width: 100%;
   align-items: flex-start;
   gap: 10px;

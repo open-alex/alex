@@ -19,6 +19,28 @@ async function says(page, text) {
 const wide = (page) => page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth);
 
 for (const width of [1440, 390]) {
+  test(width + "px 交接清单的条目用足整行，日期不断开", async ({ page, request }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const title = "检查本周所有交接记录的更新情况，截止 2026-12-31，确认附件齐全";
+    // 早期交接清单只有登记的条目，没有一次执行。
+    const sent = await request.post("/api/v1/chat/send", { data: { prompt: "列出待办事项", harness: "fake" } });
+    const { thread_id } = await sent.json();
+    await page.route("**/api/v1/threads/" + thread_id, async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.handover = { state: "list", items: [{ mission_id: "manual", title, to: "/missions/manual", state: "idle", label: "待开始" }] };
+      await route.fulfill({ response, json });
+    });
+    await page.goto("/c/" + thread_id);
+    const list = page.locator('[data-handover="list"]');
+    const row = list.getByRole("listitem").filter({ hasText: title });
+    const link = row.getByRole("link");
+    await expect(link).toBeInViewport();
+    await capture(page, "handover-list");
+    expect((await link.boundingBox()).width).toBeGreaterThanOrEqual((await row.boundingBox()).width - 1);
+    expect(await link.getByText("2026-12-31", { exact: true }).evaluate(el => el.getClientRects().length)).toBe(1);
+  });
+
   test(width + "px 说一句都做掉：看到名单，一件件做下去，中途叫停，留下一份回执，重启后还是这些", async ({ page, request, site }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 900 });

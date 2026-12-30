@@ -4,6 +4,12 @@ import { Link } from "wouter";
 import { api, type Handover, type HandoverRow } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
 
+// Keep a date together even when it falls at the end of a line.
+function withDates(text: string) {
+  return text.split(/(\d{4}[-/]\d{1,2}[-/]\d{1,2})/).map((part, i) =>
+    i % 2 ? <span className="whitespace-nowrap" key={i}>{part}</span> : part);
+}
+
 const dots: Record<string, string> = { doing: "run", confirm: "wait", answered: "wait", owner: "wait", ask: "wait", failed: "bad", unknown: "bad" };
 
 /** Everything the owner handed over, how it stands by now, and the way to stop it. Once it is
@@ -64,8 +70,8 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
                 {rows.map((row) => (
                   <li key={row.mission_id || row.thread_id}>
                     <span className="companion-orow-copy">
-                      <Link href={row.to} className="hm-to hm-soft">{row.title}</Link>
-                      {row.note && <span className="hm-sub">{row.note}</span>}
+                      <Link href={row.to} className="hm-to hm-soft">{withDates(row.title)}</Link>
+                      {row.note && <span className="hm-sub">{withDates(row.note)}</span>}
                     </span>
                     {going && ["doing", "queued"].includes(row.state) && (
                       <button type="button" className="btn xs ghost" disabled={change.isPending} aria-label={t`不做「${row.title}」`} title={row.state === "doing" ? t`停下这一件，其余照旧` : t`这一件不做了，其余照旧`}

@@ -205,12 +205,27 @@ for (const width of [390, 1440]) {
     await rm(path);
     expect((await request.post(`/api/v1/nodes/${node.ID}/sessions`, { headers })).ok()).toBe(true);
 
-    await page.setViewportSize({ width, height: 900 });
+    // 窄窗先折起设备名，放宽后面包屑要能重新量到可用的宽度。
+    const computer = "文档工作室的 MacBook Pro";
+    await page.route("**/api/v1/nodes", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { nodes: [{ ...node, Name: computer }] } });
+    });
+    await page.setViewportSize({ width: width === 1440 ? 280 : width, height: 844 });
     await page.goto(`/nodes/${node.ID}/sessions/codex/long`);
     const talk = page.locator('[data-outside-talk="long"]');
     await expect(talk.getByText("第 150 答"), "停在最后一句").toBeInViewport();
     await expect(talk.locator("table").last()).toBeVisible();
     await expect(talk.locator("[data-user-message]")).toHaveCount(100);
+    const head = page.locator("main .page-head");
+    if (width === 1440) {
+      await page.setViewportSize({ width, height: 900 });
+      const device = head.getByRole("button", { name: computer, exact: true }).locator("[data-label]");
+      await expect(device).toBeInViewport();
+      expect(await device.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await expect(head.getByText("第 1 问", { exact: true }), "翻到末尾仍能认出是哪段会话").toBeInViewport();
+    await expect(talk.getByText("第 150 答")).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await capture(page, "transcript-" + width);
     await talk.getByRole("region", { name: "对话记录" }).evaluate((el) => (el.scrollTop = 0));

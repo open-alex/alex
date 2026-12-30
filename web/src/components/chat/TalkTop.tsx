@@ -53,7 +53,7 @@ interface Props {
 /** 改了几行，没数出来就只写名字。 */
 const Lines = ({ of }: { of: { added: number; removed: number } | null }) => of && <span className="diffn"><span className="p">+{of.added}</span><span className="m">−{of.removed}</span></span>;
 
-/** 这条对话在哪儿、归哪件事、改了什么，和对它能做的。桌面是对话上面的一条，手机是浮着的顶栏。 */
+/** 这条对话在哪儿、归哪件事、改了什么，和对它能做的。桌面是对话上面的一条，手机在正文上方。 */
 export function TalkTop(props: Props) {
   const phone = usePhone();
   const mission = useThreadMission(props.thread);
@@ -85,7 +85,7 @@ export function TalkTop(props: Props) {
       {thread && (mission.href
         ? <Link href={mission.href} className={named ? "ibtn sm" : "btn xs ghost hm-mission"} aria-label={t`查看关联事项`} title={mission.title}><Icon name="target" className="xs" />{!named && <span className="ell">{mission.title}</span>}</Link>
         : <button type="button" className="btn xs ghost" aria-label={t`关联事项`} title={t`关联事项`} onClick={mission.open}><Icon name="target" className="xs" /><span className="hm-lbl">{t`关联事项`}</span></button>)}
-      {files && <button ref={folder} type="button" className="btn xs ghost hm-mission hm-filed" aria-haspopup="menu" aria-expanded={filing} aria-label={project ? t`在项目「${project.name}」里，改归别的` : t`归到项目`} title={project ? project.by === "alex" ? t`${project.name}，Alex 归的` : project.name : t`归到项目`} onClick={() => setFiling(!filing)}><Icon name="folder" className="xs" /><span className="ell">{project?.name ?? t`归到项目`}</span></button>}
+      {files && <button ref={folder} type="button" className="btn xs ghost hm-mission hm-filed" data-filed={!!project || undefined} aria-haspopup="menu" aria-expanded={filing} aria-label={project ? t`在项目「${project.name}」里，改归别的` : t`归到项目`} title={project ? project.by === "alex" ? t`${project.name}，Alex 归的` : project.name : t`归到项目`} onClick={() => setFiling(!filing)}><Icon name="folder" className="xs" /><span className="ell">{project?.name ?? t`归到项目`}</span></button>}
       {props.onFlow && <button type="button" className="btn xs ghost" aria-label={t`查看流程图`} aria-haspopup="dialog" onClick={props.onFlow}><Icon name="branch" className="xs" /><span className="hm-lbl">{t`流程图`}</span></button>}
       {props.onTask && <button type="button" className="ibtn sm" aria-label={t`任务详情`} title={t`任务详情`} onClick={props.onTask}><Icon name="list" /></button>}
       {thread && <button ref={button} type="button" className={place ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{place && <span className="ell">{place}</span>}</button>}

@@ -386,13 +386,17 @@
   .look .hm-bar > .hm-sp { flex: 1 1 0; }
   .look .hm-bar > :is(.hm-on, .hm-mission, .hm-toks) { flex: 0 1 auto; min-width: 0; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
-  .look a.hm-mission, .look .hm-filed { max-width: 200px; }
+  .look .hm-bar > .hm-mission { max-width: 200px; min-width: 84px; }
   .look .hm-guess { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; font-size: var(--text-caption); }
   .look .hm-guess .btn { max-width: 180px; min-width: 0; }
   /* What the conversation is called comes first and takes the room that is left. When that is not enough it is the one to give way: all of it is there to point at, and two letters of a device say nothing. The others only do so when the name is down to a few letters. */
   .look .hm-bar > .hm-name { flex: 0 1000 auto; min-width: 5em; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
   .look .hm-bar > .hm-on { min-width: 84px; max-width: max(132px, 22%); }
-  .look .hm-bar > .hm-mission { min-width: 84px; }
+  /* The filing action and the usage figures need complete words. Longer names can still shrink. */
+  .look .hm-bar > .hm-filed:not([data-filed]) { flex-shrink: 0; }
+  @container pane (min-width: 1000px) {
+    .look .hm-bar > .hm-toks { flex-shrink: 0; }
+  }
   /* A phone cannot point at a name to read all of it: it gets the width between the buttons, and a second line. */
   .look .mob-top.hm-mtop .mob-conv-nav + .mob-title-btn { width: auto; }
   .look .mob-top.hm-mtop .mob-title-copy > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
@@ -422,9 +426,12 @@
   .look .hm-facts > dt { color: var(--secondary); }
   .look .hm-facts > dd { margin: 0; }
 
-  /* On a phone the bar floats, and the two views stand under it. */
-  .look .companion-talk-stage[data-phone-talk][data-view=thread]:not([data-has-banner]) .companion-stream-scroll { --talk-mask: linear-gradient(to bottom, transparent 0, transparent 48px, rgb(0 0 0/.5) 60px, #000 72px, #000 calc(100% - 26px), transparent 100%); }
-  .look .companion-talk-stage[data-phone-talk][data-has-views] .hm-date { top: 8px; }
+  /* The thread title can take two lines. Keep it above the scrollport at its natural height,
+     including when tabs or a banner follow it. The home timeline still has a floating bar. */
+  .look .companion-talk-stage[data-phone-talk][data-view=thread] { padding-top: 0; --talk-clearance: 8px; }
+  .look .companion-talk-stage[data-phone-talk][data-view=thread] > .hm-mtop { position: relative; }
+  .look .app[data-companion-talk] .companion-talk-stage[data-phone-talk][data-view=thread] .companion-stream-scroll { --talk-mask: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 26px), transparent); }
+  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-date { top: 8px; }
   .look .hm-bar.is-phone { justify-content: center; border: 0; }
 
   /* What a line says when nobody is speaking can run to several rows, and then it is read from the left. */
@@ -466,7 +473,7 @@
   .look .hm-hand ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
   .look .hm-hand li { display: flex; align-items: flex-start; gap: 8px; }
   .look .hm-hand li > .companion-orow-copy { flex: 1; }
-  .look .hm-hand li .hm-to { color: var(--text); white-space: normal; }
+  .look .hm-hand li .hm-to { max-width: none; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
   .look .hm-hand section > .hm-acts { margin-top: 8px; }
 
   /* Getting to know each other goes on here: what to look at, what was noted down. */

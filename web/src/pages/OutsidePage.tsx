@@ -34,10 +34,11 @@ export function OutsidePage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="page-head">
-        <Breadcrumb separator="chevron" items={[
+        <Breadcrumb className="flex-1" separator="chevron" items={[
           { label: t({ message: "设备", context: "导航" }), onClick: () => navigate("/nodes") },
           { label: device, onClick: () => navigate("/nodes/" + encodeURIComponent(nodeId)) },
           { label: named(source) },
+          ...(s ? [{ label: s.title || s.id }] : []),
         ]} />
       </header>
       {s ? <Transcript key={s.node_id + s.source + s.id} s={s} device={device} /> : (
