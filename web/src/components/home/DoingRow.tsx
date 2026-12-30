@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo } from "react";
+import { useLocation } from "wouter";
+import { RunPart } from "@/components/chat/RunPart";
 import { api, type TimelineRow } from "@/api/client";
 import { Answer, Who } from "@/components/chat/Answer";
 import { WrittenAt } from "@/components/chat/DeviceFile";
@@ -37,6 +39,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   row: TimelineRow; onOwner: () => void; live: Live; rest?: Pick<Live, "wrote" | "tail" | "liveDraft">;
 }) {
   const qc = useQueryClient();
+  const [, navigate] = useLocation();
   const thread = row.thread.id;
   const turn = row.turn ?? row.id;
   const { detail, readAt, wrote, tail, liveDraft, activity, held, pending, atWork, since } = live;
@@ -79,9 +82,10 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
           source={session?.Harness ? <div className="ax-trace-source"><Who harness={session.Harness} label={harnessDisplayName(session.Harness)} /><RunsWith session={session} nodes={nodes ?? []} /></div> : undefined}
           onStop={atWork ? () => stop.mutate() : undefined} onOpenDiff={() => main("")} />
       </> : <>
-        {direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
+        {rest !== live ? <RunPart turn={turn} steps={rest.tail} text={rest.liveDraft} session={session?.ID ?? ""} onOpenDiff={() => navigate(`/c/${thread}`)} />
+          : direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
         {(atWork || steps > 0) && (
-          <TaskCard thread={thread} title={row.thread.title} now={now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
+          <TaskCard thread={thread} title={row.thread.title} now={rest !== live && !stopNote && !waits && !held ? step : now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
             since={atWork && !held && took ? since ?? row.at : undefined} stopping={!!stopNote} onStop={atWork ? () => stop.mutate() : undefined} />
         )}
       </>}

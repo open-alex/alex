@@ -154,7 +154,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         const watched = left.opened.get(turn) ?? (id === answered || came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
         /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
         const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
-        const goes = !thread.desk && (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+        const goes = !thread.desk && turn !== desk.running?.turn && (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
         return [
           desk.before.get(id),
           <Day key={"day " + id} at={row.at} before={before?.at} />,
@@ -170,15 +170,15 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
                   follows={follows && (row.to?.length ?? 0) <= 1} />}
           </div>,
           said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow" data-follows=""><Stopped row={row} onGoOn={onGoOn} /></div>,
+          desk.running && id === newestId && desk.live && (
+            <div key={"doing " + desk.running.turn} data-line={"doing " + desk.running.turn} data-part={desk.running.turn} data-writing="" data-run-part="tail" data-turn={desk.running.turn} data-doing={desk.running.turn} data-doing-thread={desk.running.thread.id} data-follows="" className="companion-vrow hm-run">
+              {desk.running.id !== newestId && <InReplyTo text={desk.running.text} />}
+              <DoingTurn row={desk.running} live={desk.live} rest={desk.rest} onOwner={onOwner} />
+            </div>
+          ),
           goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} data-follows="" className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
         ];
       })}
-      {desk.running && desk.live && (
-        <div key={"doing " + desk.running.turn} data-line={"doing " + desk.running.turn} data-part={desk.running.turn} data-writing="" data-run-part="tail" data-turn={desk.running.turn} data-doing={desk.running.turn} data-doing-thread={desk.running.thread.id} data-follows="" className="companion-vrow hm-run">
-          {desk.running.id !== newestId && <InReplyTo text={desk.running.text} />}
-          <DoingTurn row={desk.running} live={desk.live} rest={desk.rest} onOwner={onOwner} />
-        </div>
-      )}
       {children}
     </Stream>
   );

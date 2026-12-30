@@ -174,7 +174,10 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const current = msgs.find((m) => m.ID === detail.current_input);
   const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.SenderType === "pending";
   const latest = msgs.filter(laterQuestion).at(-1);
-  const source = current && current !== latest ? current.Content : undefined;
+  const crossesAnswer = (input: MessageInfo, end: number) => msgs.slice(msgs.indexOf(input) + 1, end).some(
+    (m) => laterQuestion(m) || m.SenderType === "assistant" && detail.reply_inputs?.[m.ID] && detail.reply_inputs[m.ID] !== input.ID,
+  );
+  const source = current && (current !== latest || crossesAnswer(current, msgs.length)) ? current.Content : undefined;
   const draftEnd = draft && draft === live.liveDraft && live.draftAt && msgs.find((m) => compareTime(live.draftAt, m.CreatedAt) < 0);
   const asked = (detail.approvals ?? []).filter((a) => a.Status === "pending");
   const where = detail.where, held = where && where.state !== "running" ? where.text : "";
@@ -344,7 +347,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     // 过程摊没摊开按他那句记着。中途又回了几段的，只有第一段接着用。
     const upon = detail.reply_inputs?.[m.ID] ?? turn;
     const question = msgs.find((q) => q.ID === upon);
-    const interrupted = question && msgs.slice(0, i).filter(laterQuestion).at(-1) !== question;
+    const interrupted = question && crossesAnswer(question, i);
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
@@ -404,7 +407,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt ?? (older ? undefined : detail.branch?.messages.at(-1)?.CreatedAt)} />
-            <RunPart turn={owner} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID) ?? (draftEnd === m ? draft : "")}
+            <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID) ?? (draftEnd === m ? draft : "")}
               source={owner !== earlier?.ID ? msgs.find((q) => q.ID === owner)?.Content : undefined} onOpenDiff={onOpenDiff} />
             <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && (detail.reply_inputs?.[m.ID] || turn)) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}

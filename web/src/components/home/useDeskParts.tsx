@@ -1,17 +1,24 @@
 import { useQueries } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import type { ReactNode } from "react";
 import { api, type DraftCuts, type TimelineRow, type TimelineWhole, type ToolRunSummary } from "@/api/client";
-import { compareTime, cutWords, separateRuns } from "@/components/chat/LiveExecutionTimeline";
+import { compareTime, cutWords, separateRuns, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { RunPart } from "@/components/chat/RunPart";
 import { useDeskTrace } from "./DeskControls";
 import { left } from "./left";
 import { useLiveTurn } from "./useLiveTurn";
 
-/** Only the main conversation has an inline live process on the home page.
- * Its original question stays the anchor even when a later question is
+/** The original question stays the anchor even when a later question is
  * heard mid-turn, and the live controls only appear once at the end. */
 export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
-  const running = rows.find((r) => r.thread.desk && r.turn && !settled.has(r.turn) && (r.state === "running" || r.state === "owner"));
+  const [, navigate] = useLocation();
+  const active = (r: TimelineRow) => r.turn && !settled.has(r.turn) && (r.state === "running" || r.state === "owner");
+  // Without the desk the home page has compact task cards. Keep those
+  // controls mounted, but split an interrupted conversation's public work.
+  const crosses = (r: TimelineRow, start: number, end: number) =>
+    rows.slice(start + 1, end).some((m) => m.kind === "said" && m.thread.id === r.thread.id);
+  const running = rows.find((r) => r.thread.desk && active(r)) ??
+    rows.find((r, i) => active(r) && crosses(r, i, rows.length));
   const live = useLiveTurn(running?.thread.id ?? "", running?.id ?? "");
   const show = useDeskTrace(rows.find((r) => r.thread.desk)?.thread.id ?? "");
   const before = new Map<string, ReactNode[]>();
@@ -22,8 +29,11 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   });
   // Keep the common case lazy. Only fetch a finished process for which
   // another line intervenes between the question and its result.
-  const crossed = rows.filter((r, i) => r.thread.desk && r.turn && (r.kind === "answer" || r.kind === "failed") &&
-    i > (first.get(r.turn) ?? i) + 1);
+  const crossed = rows.filter((r, i) => {
+    if (!r.turn || (r.kind !== "answer" && r.kind !== "failed")) return false;
+    const start = first.get(r.turn) ?? i;
+    return i > start + 1 && (r.thread.desk || crosses(r, start, i));
+  });
   const history = useQueries({ queries: crossed.map((row) => {
     const id = row.wrote ?? row.id;
     return { queryKey: ["timelineRow", id], queryFn: ({ signal }: { signal: AbortSignal }) => api.timelineRow(id, signal), staleTime: 60_000 };
@@ -44,8 +54,8 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
       const text = [...answers.map((a) => a.text), cut.before.get(marker.id) ?? (draftEnd === marker ? draft : "")].filter(Boolean).join("\n\n");
       if (!chunk.length && !text) continue;
       const nodes = before.get(marker.id) ?? [];
-      nodes.push(<RunPart key={turn + marker.id} turn={turn} steps={chunk} text={text} session={session}
-        source={i ? rows[start]?.text : undefined} onOpenDiff={() => show?.("")} />);
+      nodes.push(<RunPart key={turn + marker.id} turn={turn} boundary={marker.id} steps={chunk} text={text} session={session}
+        source={i ? rows[start]?.text : undefined} onOpenDiff={() => show && rows[start]?.thread.desk ? show("") : navigate(`/c/${rows[start]!.thread.id}`)} />);
       before.set(marker.id, nodes);
     }
     return { tail, draft: draftEnd ? "" : draft ?? "", last: markers.at(-1) };
@@ -54,7 +64,7 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   crossed.forEach((row, index) => {
     const whole = history[index]?.data ?? left.shown.get(row.turn!);
     if (!whole) return;
-    const result = put(row.turn!, rows.indexOf(row) + 1, whole.tool_runs ?? [], whole.before, whole.session_id ?? "", whole.cuts, whole.id, whole.text);
+    const result = put(row.turn!, rows.indexOf(row) + 1, whole.tool_runs ?? [], whole.before, whole.session_id ?? "", whole.cuts, whole.id, turnParts(whole.tool_runs ?? [], whole.text, false).final);
     split.set(row.id, result.draft);
   });
 

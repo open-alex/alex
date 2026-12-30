@@ -268,8 +268,8 @@ func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
 		t.Fatalf("went out with %+v", next.Attachments)
 	}
 	msgs := openThread(t, h, res.ThreadID).Messages
-	if last := msgs[len(msgs)-1]; len(last.Attachments) != 1 {
-		t.Fatalf("shown as %+v", last)
+	if len(msgs) != 3 || msgs[1].Content != "标题照这张图来" || len(msgs[1].Attachments) != 1 || msgs[1].Attachments[0].ID != asset.ID || msgs[2].SenderType != "assistant" {
+		t.Fatalf("attachment must stay with the queued question before the first reply: %+v", msgs)
 	}
 }
 

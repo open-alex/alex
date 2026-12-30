@@ -11,11 +11,11 @@ export function InReplyTo({ text }: { text: string }) {
 
 /** A piece of work on either side of another message. The disclosure is
  * keyed by the first tool, independently of which message now follows it. */
-export function RunPart({ turn, steps, text = "", session, source, onOpenDiff }: {
-  turn: string; steps: ToolRunSummary[]; text?: string; session: string; source?: string; onOpenDiff: (path?: string) => void;
+export function RunPart({ turn, boundary, steps, text = "", session, source, onOpenDiff }: {
+  turn: string; boundary?: string; steps: ToolRunSummary[]; text?: string; session: string; source?: string; onOpenDiff: (path?: string) => void;
 }) {
   if (!hasProcess(steps) && !text) return null;
-  const id = "part " + (steps[0]?.id ?? turn);
+  const id = "part " + turn + " " + (steps[0]?.id ?? boundary ?? "tail");
   return (
     <div className="companion-vrow" data-run-part={id} data-line={id} data-turn={turn} data-part={turn} data-follows="">
       {source && <InReplyTo text={source} />}

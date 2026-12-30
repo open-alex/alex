@@ -296,7 +296,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(answers(page)).toContainText("四章都写好了。");
       await expect(answers(page)).not.toContainText("第一章理好了。");
       await button(answers(page), "看全文").click();
-      await expect(answers(page)).toContainText(/先看看现在有什么。[^]*第一章理好了。[^]*按新的要求接着写。四章都写好了。/);
+      await expect(pane(page)).toContainText(/先看看现在有什么。[^]*第一章理好了。[^]*改成四章[^]*按新的要求接着写。四章都写好了。/);
+      await expect(answers(page)).not.toContainText("第一章理好了。");
+      await expect(pane(page).getByText("第一章理好了。", { exact: true })).toHaveCount(1);
       await capture(page, "whole");
       device.leave();
     });

@@ -98,7 +98,7 @@ export const Stopped = ({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: st
 );
 
 export function Moved({ to, why }: { to: string; why?: string }) {
-  return <div className="hm-go"><Link href={`/c/${to}`} data-moved-to={to} className="hm-to" title={why}>{t`已另开`} <Icon name="chev" className="xs" /></Link></div>;
+  return <div className="hm-go"><Link href={`/c/${to}`} data-moved-to={to} className="hm-to" title={why}><span className="ell">{t`已另开`}</span><Icon name="chev" className="xs" /></Link></div>;
 }
 
 /** 还没交给执行器的一句：正在等，或者没有送到。等着的可以插话，也可以拿出来另开一条。 */

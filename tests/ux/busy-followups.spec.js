@@ -14,7 +14,7 @@ const before = "git status";
 const after = "git log";
 
 // Use the device protocol so we can put two otherwise adjacent commands on opposite sides of a send.
-async function begin(page, request, site, desk, width) {
+async function begin(page, request, site, desk, width, home = desk) {
   const steers = [], active = [];
   const device = await connect(site.hub, "laptop", await pair(request, "laptop"), {
     desk: true, active_session_ids: active,
@@ -23,7 +23,7 @@ async function begin(page, request, site, desk, width) {
   const say = async (text) => {
     const box = page.locator("main textarea:visible");
     await box.fill(text);
-    await button(page, desk ? "发送" : "发送消息").click();
+    await button(page, home ? "发送" : "发送消息").click();
     await expect(box).toHaveValue("");
     await settled(page);
   };
@@ -56,7 +56,7 @@ async function begin(page, request, site, desk, width) {
     await expect(on).toBeChecked();
     await expect(on).toBeEnabled();
   }
-  await page.goto(desk ? "/" : "/c");
+  await page.goto(home ? "/" : "/c");
   await say(question);
   const first = await start();
   expect(!!first.desk).toBe(desk);
@@ -68,7 +68,8 @@ async function begin(page, request, site, desk, width) {
   };
   report("assistant.delta", { text: earlier });
   tool("t1", before);
-  await expect(page.locator("main [data-steps]").first()).toContainText(before);
+  if (home && !desk) await expect(page.locator("[data-task-card]")).toContainText("1 步");
+  else await expect(page.locator("main [data-steps]").first()).toContainText(before);
   return { device, first, say, start, end, tool, report, steers };
 }
 
@@ -134,6 +135,7 @@ for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (c
       for (const toggle of (await closed.all()).reverse()) await toggle.click();
       await inOrder(page, [...sequence, reply]);
       expect(steers).toEqual([]);
+      if (!desk) await expect(page.locator("main [data-in-reply-to]").last()).toContainText(extra);
       await capture(page, "completed");
 
       // Arrival and delivery order differ. A one-row cursor must not miss the queued
@@ -230,3 +232,20 @@ for (const desk of [true, false]) {
     } finally { service.close(); device.leave(); }
   });
 }
+
+
+test("未启用总台的首页也把同一对话的工具按消息分开", async ({ page, request, site }) => {
+  const { device, say, report, tool, steers } = await begin(page, request, site, false, 1440, true);
+  try {
+    await say(extra);
+    await expect(page.locator("main [data-waiting]")).toHaveCount(1);
+    tool("t2", after);
+    report("assistant.delta", { text: later });
+    const order = [question, earlier, before, extra, after, later];
+    await inOrder(page, order);
+    await page.reload();
+    await inOrder(page, order);
+    expect(steers).toEqual([]);
+    await capture(page, "ordinary-home");
+  } finally { device.leave(); }
+});
