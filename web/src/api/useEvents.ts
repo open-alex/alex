@@ -38,6 +38,8 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "mission.updated": ["timeline", "missions", "mission", "projects", "threads", "thread", "status"],
   "mission.mailbox.dispatched": ["missions","mission","threads"],
   "project.updated": ["projects"],
+  "project.filing": ["filing"],
+  "project.deleted": ["projects", "projectPolicies", "filing", "missions", "mission", "threads", "thread"],
   "trigger.updated": ["timeline", "triggers", "status"],
   "trigger.fired": ["triggers", "status"],
   "trigger.coalesced": ["triggers", "status"],

@@ -18,6 +18,7 @@ import { Nav } from "./Nav";
 import { HOME, pageAt, threadAt } from "./pages";
 import { SignOut } from "./SignOut";
 import { TabStrip } from "./TabStrip";
+import { useFilingNews } from "./filed";
 import { Toasts } from "./Toast";
 import { Tree } from "./Tree";
 import { useTalks } from "./useTalks";
@@ -34,6 +35,7 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
   onSlots: { right: (el: HTMLElement | null) => void; bar: (el: HTMLElement | null) => void };
 }) {
   const [pathname, navigate] = useLocation();
+  useFilingNews();
   const alex = useAlex();
   const list = useTalks();
   const top = useRef<HTMLElement>(null), frame = useRef<HTMLDivElement>(null);

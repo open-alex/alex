@@ -55,6 +55,7 @@ msgstr "---\n"
 "Check the acceptance records first."
 
 #: src/components/home/AwayLine.tsx
+#: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
 msgid "，"
 msgstr ", "
@@ -362,6 +363,11 @@ msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
 msgid "{0} 条对话"
 msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
 
+#. placeholder {0}: f.mute
+#: src/components/shell/filed.ts
+msgid "{0} 条没判断出来，留在原处"
+msgstr "{0} could not be told and stay where they were"
+
 #. placeholder {0}: s.unsure
 #: src/components/MeetPortrait.tsx
 msgid "{0} 条看不出是不是你写的，没有看"
@@ -448,6 +454,12 @@ msgstr "{0}, {1, plural, one {{1} chat} other {{1} chats}}"
 #: src/components/shell/Tree.tsx
 msgid "{0}，{1} 条对话，{waits} 件等你"
 msgstr "{0}, {1} conversations, {waits} waiting for you"
+
+#. placeholder {0}: g.name
+#. placeholder {1}: talks.length
+#: src/components/shell/Tree.tsx
+msgid "{0}，{1} 条对话，正在归最近的对话"
+msgstr "{0}, {1} chats, sorting recent chats"
 
 #. placeholder {0}: own.filing.now.name
 #: src/components/topics/TopicMenu.tsx
@@ -938,6 +950,11 @@ msgstr "All of “{0}” goes there and takes that name."
 #: src/pages/ProfilesPage.tsx
 msgid "「{0}」"
 msgstr "“{0}”"
+
+#. placeholder {0}: one.name
+#: src/components/shell/filed.ts
+msgid "「{0}」{text}"
+msgstr "{0}: {text}"
 
 #. placeholder {0}: item.title
 #: src/components/OwnerList.tsx
@@ -1852,6 +1869,10 @@ msgstr "Goals awaiting my confirmation"
 #: src/components/OwnerList.tsx
 msgid "事项详情"
 msgstr "Mission details"
+
+#: src/pages/DeleteProject.tsx
+msgid "事项都留着，不再属于哪个项目。"
+msgstr "Its missions stay, in no project."
 
 #: src/lib/schedule.ts
 msgid "二"
@@ -3332,6 +3353,10 @@ msgstr "Recently used"
 msgid "最近的判断"
 msgstr "Recent decisions"
 
+#: src/components/shell/filed.ts
+msgid "最近的对话都已经有着落，没有要归进来的"
+msgstr "No recent chat is without a project. Nothing to move in"
+
 #: src/pages/ProjectsPage.tsx
 msgid "最近的项目对话"
 msgstr "Recent project chats"
@@ -3568,6 +3593,10 @@ msgstr "Nothing is really deleted: {0, plural, one {the # file that is removed o
 msgid "删掉和改掉的 {aside_files} 个文件没有真的删除，撤销前的样子留在设备上的 {aside}（{0}），按原来的路径放着，要拿回来就从那里复制"
 msgstr "Nothing was really deleted: {aside_files, plural, one {the # file that was removed or changed is} other {the # files that were removed or changed are}} kept as before the undo in {aside} on the device ({0}), under the same paths. Copy from there to get them back"
 
+#: src/pages/DeleteProject.tsx
+msgid "删掉的只是这个归类，里面的东西都不删。"
+msgstr "Only the grouping goes. Nothing in it is deleted."
+
 #: src/components/home/SaidRow.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "删除"
@@ -3607,6 +3636,15 @@ msgstr "Delete device {0}"
 #: src/pages/ProfileEditor.tsx
 msgid "删除这份 profile"
 msgstr "Delete this profile"
+
+#: src/pages/DeleteProject.tsx
+msgid "删除项目"
+msgstr "Delete project"
+
+#. placeholder {0}: project.name
+#: src/pages/DeleteProject.tsx
+msgid "删除项目「{0}」？"
+msgstr "Delete project “{0}”?"
 
 #: src/pages/TelemetryPage.tsx
 msgid "别人"
@@ -4106,6 +4144,7 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/DeleteProject.tsx
 #: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
 #: src/pages/InstructionCard.tsx
@@ -4175,6 +4214,16 @@ msgstr "Another mission is done"
 #: src/components/home/SaidRow.tsx
 msgid "另开对话"
 msgstr "New conversation"
+
+#. placeholder {0}: away.length
+#: src/components/shell/filed.ts
+msgid "另有 {0} 条归到了「{home}」"
+msgstr "{0} more moved into “{home}”"
+
+#. placeholder {0}: away.length
+#: src/components/shell/filed.ts
+msgid "另有 {0} 条归到了别的项目"
+msgstr "{0} more moved into other projects"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "另有 {extraCount} 台设备未在图内展开"
@@ -5419,6 +5468,10 @@ msgstr "Conversation text"
 msgid "对话记录"
 msgstr "Conversation"
 
+#: src/pages/DeleteProject.tsx
+msgid "对话都留着，回到「没归项目」。正在跑的接着跑。"
+msgstr "Its chats stay, back under “No project”. Those running go on."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "对话附件与媒体"
 msgstr "Chat attachments and media"
@@ -6545,6 +6598,11 @@ msgstr "Archive newly finished missions"
 #: src/pages/ProjectRepositories.tsx
 msgid "归纳执行器"
 msgstr "Summarizing executor"
+
+#. placeholder {0}: here.length
+#: src/components/shell/filed.ts
+msgid "归进来 {0} 条"
+msgstr "Moved in: {0}"
 
 #: src/components/models/TierSheet.tsx
 msgid "当前"
@@ -7848,15 +7906,21 @@ msgstr "Search the knowledge base"
 msgid "搜索飞书消息"
 msgstr "Search Feishu messages"
 
+#: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
 #: src/components/topics/TopicMenu.tsx
 #: src/components/topics/useRegroup.ts
+#: src/pages/ProjectFiling.tsx
 msgid "撤回"
 msgstr "Undo"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "撤回上一次"
 msgstr "Undo the last change"
+
+#: src/components/shell/filed.ts
+msgid "撤回了 {n} 条，以后不再自动归它们"
+msgstr "Taken back: {n}. They will not be sorted automatically again"
 
 #: src/components/shell/useFiling.ts
 #: src/components/topics/useRegroup.ts
@@ -9608,6 +9672,10 @@ msgstr "Starting"
 msgid "正在工作"
 msgstr "Working"
 
+#: src/pages/ProjectFiling.tsx
+msgid "正在归最近的对话"
+msgstr "Sorting recent chats"
+
 #: src/pages/ProjectRepositories.tsx
 msgid "正在扫描…"
 msgstr "Scanning…"
@@ -9676,6 +9744,16 @@ msgstr "Reading your past conversations"
 #: src/components/Meet.tsx
 msgid "正在看你以前的对话，看完写草稿。"
 msgstr "Reading your past conversations, then writing the draft."
+
+#: src/pages/ProjectFiling.tsx
+msgid "正在看最近的对话，和这个项目有关的归进来"
+msgstr "Looking at recent chats and moving in those about this project"
+
+#. placeholder {0}: filing.seen
+#. placeholder {1}: filing.of
+#: src/components/shell/Tree.tsx
+msgid "正在看最近的对话，看过 {0}/{1} 条"
+msgstr "Looking at recent chats, {0}/{1} seen"
 
 #: src/pages/OverviewPage.tsx
 msgid "正在看放到哪"
@@ -10860,6 +10938,10 @@ msgstr "Directory {0}"
 msgid "目录中暂无页面"
 msgstr "No pages in this folder"
 
+#: src/pages/DeleteProject.tsx
+msgid "目录和里面的文件不动。"
+msgstr "Folders and their files are left alone."
+
 #: src/pages/SkillCard.tsx
 msgid "目录超过文件或容量限制"
 msgstr "Directory exceeds the file or size limit"
@@ -10989,13 +11071,34 @@ msgstr "Show details"
 msgid "看结果"
 msgstr "See result"
 
+#. placeholder {0}: f.seen
+#. placeholder {1}: f.of
+#: src/pages/ProjectFiling.tsx
+msgid "看过 {0}/{1} 条"
+msgstr "{0}/{1} seen"
+
+#. placeholder {0}: f.seen
+#. placeholder {1}: f.of
+#: src/pages/ProjectFiling.tsx
+msgid "看过 {0}/{1} 条，归进来 {here} 条"
+msgstr "{0}/{1} seen, {here} moved in"
+
 #: src/components/OwnerAsk.tsx
 msgid "看过以后再按一次，这句就交给现在这一版。"
 msgstr "Once you have read this, press again to pass your message on."
 
+#. placeholder {0}: f.of
+#: src/components/shell/filed.ts
+msgid "看过最近没归项目的 {0} 条，没有要归进来的"
+msgstr "Looked at {0} recent chats without a project. None belong here"
+
 #: src/components/Meet.tsx
 msgid "看过哪些设备"
 msgstr "Devices read"
+
+#: src/pages/ProjectFiling.tsx
+msgid "看过的对话"
+msgstr "Chats seen"
 
 #: src/pages/KnowledgePage.tsx
 msgid "知识内容"
@@ -11016,6 +11119,7 @@ msgstr "Knowledge index"
 
 #: src/components/telemetry/Patrol.tsx
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/ProjectFiling.tsx
 msgid "知道了"
 msgstr "Got it"
 
@@ -13240,6 +13344,10 @@ msgstr "This identity can only view. Sign in with one that can make changes."
 msgid "这个项目用 Alex 自己的完整回归检查，在设备上登记，不在这里改。"
 msgstr "This project is checked by the full regression of Alex itself. That is registered on the device and not changed here."
 
+#: src/pages/DeleteProject.tsx
+msgid "这个项目的自动检查会停，还没提交的改动留在目录里。"
+msgstr "Its automatic checks stop. Changes not yet committed stay in the folder."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这些不放，你的文件不动，副本也先留着："
 msgstr "These are not put back. Your files stay as they are, and so does the copy:"
@@ -13264,6 +13372,10 @@ msgstr "This profile is gone."
 #: src/pages/ProfileEditor.tsx
 msgid "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
 msgstr "This profile was just changed somewhere else. Discard your changes to see the latest, then try again."
+
+#: src/components/shell/filed.ts
+msgid "这几条你后来都挪过了，没有动"
+msgstr "You have moved these since, so nothing was changed"
 
 #. placeholder {0}: filled ? t`它答了你，这条提示就会消失。` : t`这里会换成新的。`
 #: src/pages/FeishuAccess.tsx
@@ -14054,6 +14166,11 @@ msgstr "Project"
 msgid "项目 {project}"
 msgstr "Project {project}"
 
+#. placeholder {0}: project.name
+#: src/pages/DeleteProject.tsx
+msgid "项目「{0}」删掉了，里面的对话和事项都还在"
+msgstr "Project “{0}” was deleted. Its chats and missions are still there"
+
 #: src/components/shell/TabStrip.tsx
 msgid "项目「{name}」，{n} 个标签"
 msgstr "Project “{name}”, {n} tabs"
@@ -14077,6 +14194,10 @@ msgstr "Project check passes"
 #: src/pages/ProjectsPage.tsx
 msgid "项目说明"
 msgstr "Project description"
+
+#: src/pages/DeleteProject.tsx
+msgid "项目说明和关联了哪些仓库、目录不保留，要用得重新建。"
+msgstr "The description and the linked repositories and folders are not kept."
 
 #: src/components/telemetry/UsageKpis.tsx
 msgid "预估费用"

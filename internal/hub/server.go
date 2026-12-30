@@ -52,6 +52,7 @@ type Config struct {
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
 	classifier classifierState
+	filings    filings
 	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
 	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
@@ -1716,6 +1717,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	mux.HandleFunc("/api/v1/projects", h.projectsHandler)
 	mux.HandleFunc("/api/v1/projects/draft", h.projectDraftHandler)
+	mux.HandleFunc("/api/v1/projects/filing", filingHandler(h))
 	mux.HandleFunc("/api/v1/projects/map", h.repositoryMapHandler)
 	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)

@@ -1106,7 +1106,7 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 	if err != nil {
 		return none, err
 	}
-	defer func() { go considerRecent(context.WithoutCancel(ctx), h) }()
+	defer startFiling(ctx, h, project)
 	first := domain.Mission{Title: say.T("%s · 启动", name), AgentID: c.th.AgentID}
 	linked := say.T("它有自己的事项，这条对话仍留在原来的事项里。")
 	if c.th.MissionID == "" {

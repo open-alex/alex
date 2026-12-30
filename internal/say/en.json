@@ -2489,5 +2489,10 @@
   "改好了，排队上线": "The change is ready and waits to go live",
   "改好了，等着合入": "The change is ready and waits to be merged",
   "改好的这一版上线": "this change going live",
-  "等合入": "To be merged"
+  "等合入": "To be merged",
+  "还有定时任务在这个项目里跑：%s。先到「自动化」里换个项目或停用，再删": "Scheduled tasks still run in this project: %s. Give them another project or turn them off under Automations first, then delete it",
+  "这个项目已经不在了，请刷新页面": "This project is gone. Refresh the page",
+  "项目只有本人能删，请在网页的项目页里删": "Only the owner can delete a project, on the Projects page",
+  "没有说撤回哪几条": "It was not said which chats to take back",
+  "还在看最近的对话，看完再撤": "The recent chats are still being looked at. Take it back once that is done"
 }

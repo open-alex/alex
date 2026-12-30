@@ -7,7 +7,8 @@ const OUT = "cubic-bezier(.22,1,.36,1)";
 export const play = (el: Element, frames: Keyframe[], options: KeyframeAnimationOptions) =>
   reducedMotion() ? undefined : el.animate(frames, { easing: OUT, ...options });
 
-const SLIDE = "slide";
+/** 滑着的那个动画叫这个 */
+export const SLIDE = "slide";
 type Found = Iterable<readonly [string, HTMLElement]>;
 
 interface Props {
