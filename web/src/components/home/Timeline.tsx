@@ -147,11 +147,13 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         const { came, fresh } = known.current!.get(id)!;
         // 当场答他的，一来就是全的，不用再点一下。动手做的只写结论。
         const watched = left.opened.get(turn) ?? (came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
+        /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
+        const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
         const goes = said && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
         return [
           <Day key={"day " + id} at={row.at} before={before?.at} />,
           id === awayAt && <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>,
-          <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined}
+          <div key={id} data-line={id} data-part={said ? undefined : turn} className="companion-vrow" data-fresh={fresh || undefined} data-follows={follows && turn !== id ? "" : undefined}
             data-mine={said ? id : undefined} data-state={said ? row.state : undefined}
             data-answer={said || told ? undefined : id} data-kind={said ? undefined : kind} data-alex-news={kind === "news" ? "" : undefined} data-owner-receipt={kind === "receipt" ? "" : undefined}>
             {said
@@ -159,10 +161,10 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
               : kind === "result" ? <ResultRow row={row} />
               : row.report ? <ReportRow row={row} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
               : <AnswerRow row={row} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
-                  follows={id !== awayAt && (row.to?.length ?? 0) <= 1 && before?.kind === "said" && before.turn === row.turn} />}
+                  follows={follows && (row.to?.length ?? 0) <= 1} />}
           </div>,
-          said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow"><Stopped row={row} onGoOn={onGoOn} /></div>,
-          goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
+          said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow" data-follows=""><Stopped row={row} onGoOn={onGoOn} /></div>,
+          goes && <div key={"doing " + turn} data-line={"doing " + turn} data-part={turn} data-writing="" data-doing={turn} data-doing-thread={thread.id} data-follows="" className="companion-vrow hm-run"><DoingRow row={row} first={first.get(turn) ?? id} onOwner={onOwner} /></div>,
         ];
       })}
       {children}
