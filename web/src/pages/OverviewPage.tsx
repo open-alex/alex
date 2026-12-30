@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { api, type RouteQuestion, type TimelineRow } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { initialPermission } from "@/lib/permission";
@@ -168,7 +168,18 @@ export function OverviewPage() {
     members: !line.query.isPlaceholderData ? line.newest?.task_scope : undefined,
     loading: line.query.isPending || line.query.isPlaceholderData,
   } : null);
-  const releases = useReleases();
+  const [sought, setSought] = useState(false);
+  const releases = { ...useReleases(), sought, onSeen: () => setSought(false) };
+  const asked = new URLSearchParams(useSearch()).get("show") === "releases";
+  useEffect(() => {
+    if (!asked || !releases.read) return;
+    navigate(HOME, { replace: true });
+    if (!releases.items.length) return;
+    work.pick(null);
+    setPanel(true);
+    setSought(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, releases.read]);
   const toOwner = () => { work.pick(null); setPanel(true); };
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 

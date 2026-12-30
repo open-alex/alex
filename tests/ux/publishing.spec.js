@@ -7,6 +7,27 @@ import { asks } from "./tools.js";
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const reason = ["定向检查没过", ...Array.from({ length: 12 }, (_, i) => `home.spec.js:${i + 1} 等不到右栏`), "最后一行"].join("\n");
 
+/** 真的登记一个等待：等一处提交合进某个分支。 */
+async function waitsFor(request, hubHome, branch, title) {
+  const repo = join(hubHome, "repo");
+  await mkdir(repo, { recursive: true });
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.org", ...args]).toString().trim();
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  if (branch !== "main") git("branch", branch);
+  git("checkout", "-q", "-b", "work");
+  git("commit", "-q", "--allow-empty", "-m", "右栏加一块");
+  const commit = git("rev-parse", "HEAD");
+  const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: asks(title, "wait", { until: "commit", commit, branch: "refs/heads/" + branch, directory: repo, then: "核对线上版本" }) } });
+  expect(sent.ok(), await sent.text()).toBeTruthy();
+  await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).conditions?.some((w) => w.commit === commit && w.state === "waiting")).toBe(true);
+  return commit;
+}
+const publish = async (hubHome, items) => {
+  await writeFile(join(hubHome, "publishing.tmp"), JSON.stringify({ updated: at(0), items }));
+  await rename(join(hubHome, "publishing.tmp"), join(hubHome, "publishing.json"));
+};
+
 for (const width of [1440, 390]) test.describe(width + "px", () => {
   test.use({ entry: "domain", viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
   test("发布：排队、检查、没过、已上线看得见，点在等的那条进对话，变了自己更新", async ({ page, request, hubHome }) => {
@@ -91,5 +112,66 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await page.goto("/");
     await rm(join(hubHome, "publishing.json"));
     await expect(block).toHaveCount(0);
+  });
+
+  test("事项页：等上线的写明排第几、在检查、没过为什么、已上线，点得到总台的发布", async ({ page, request, hubHome }) => {
+    const commit = await waitsFor(request, hubHome, "release/preview", "右栏加一块，上线后核对");
+    const others = [
+      { commit: "b".repeat(40), title: "正在检查的", state: "checking", at: at(5) },
+      ...Array.from({ length: 3 }, (_, i) => ({ commit: String(i + 1).repeat(40), title: "上线过的 " + i, state: "live", at: at(60 + i), version: "v1." + i })),
+    ];
+    const mine = (more) => publish(hubHome, [{ commit, title: "右栏加一块", at: at(3), ...more }, ...others]);
+    const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
+    const now = card.locator("> .ws-item-now p"), see = card.locator("> .ws-item-now").getByRole("link", { name: "看发布", exact: true });
+    const block = page.locator("[data-publishing]:visible");
+
+    await publish(hubHome, others);
+    await page.goto("/progress");
+    await expect(now, "发布里没有它就不说它在排队").toHaveText("改好了，等着上线，发布里没有它的记录");
+    await expect(see).toHaveCount(0);
+    await mine({ state: "queued" });
+    await expect(now).toHaveText("排队上线，排第 1，等前面 1 项检查完");
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await expect(see).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      expect(await now.evaluate((el) => el.scrollHeight - el.clientHeight + Math.max(0, el.scrollWidth - el.clientWidth)), "这一句看得全").toBeLessThanOrEqual(1);
+      await capture(page, "stage-" + colorScheme);
+    }
+    await mine({ state: "checking" });
+    await expect(now).toHaveText("正在检查，过了就上线");
+    await mine({ state: "failed", reason });
+    await expect(now).toHaveText("没过检查：定向检查没过");
+    await card.getByRole("button", { name: "详情" }).click();
+    await expect(card.locator("[data-stage-why]")).toContainText("home.spec.js:1 等不到右栏");
+    await capture(page, "stage-failed");
+
+    await see.click();
+    await expect(page).toHaveURL("/");
+    await expect(block.locator("[data-release=failed]")).toBeInViewport();
+    await expect(block.locator("[data-release=failed]")).toContainText("右栏加一块");
+    await capture(page, "stage-release");
+    if (width === 390) await page.keyboard.press("Escape");
+
+    // 总台的任务清单用同一份。
+    await page.getByRole("button", { name: "任务清单", exact: true }).first().click();
+    const line = page.locator("[data-task-group=doing] .ax-task-row").first();
+    await expect(line).toContainText("没过检查：定向检查没过");
+    await line.getByRole("button").first().click();
+    await page.locator("[data-task-view=detail]").getByRole("link", { name: "看发布过程" }).click();
+    await expect(block.locator("[data-release=failed]"), "从任务详情也到得了").toBeInViewport();
+
+    await mine({ state: "live", version: "v2" });
+    await page.goto("/progress");
+    await expect(now).toHaveText("已上线，Alex 查到后接着做");
+  });
+
+  test("事项页：不走发布的写明等哪个分支、谁来合", async ({ page, request, hubHome }) => {
+    await waitsFor(request, hubHome, "main", "右栏加一块，合进去后核对");
+    await page.goto("/progress");
+    const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
+    await expect(card.locator("> .ws-item-now p")).toHaveText("改好了，等它进 main，由你或别的任务合入");
+    await expect(card.getByRole("link", { name: "看发布" })).toHaveCount(0);
+    await capture(page, "stage-branch");
   });
 });

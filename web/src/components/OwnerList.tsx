@@ -18,6 +18,8 @@ import { Issue, small, useRefreshWork } from "@/components/MissionActions";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { WaitContext } from "@/components/WaitContext";
+import { RELEASES } from "@/components/home/Publishing";
+import { useStage } from "@/lib/stage";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
@@ -421,7 +423,8 @@ export function ProgressCard({
   const wait = condition?.state === "waiting" && item.phase === "waiting" ? condition : null;
   const originalTitle = !!item.title && wait?.origin?.text === item.title;
   const phase = his && ownerPhase(item);
-  const said = stateLine(item, condition);
+  const stage = useStage(wait?.broke ? null : wait);
+  const said = stage?.line ?? stateLine(item, condition);
   const line = his && wait ? [whyAsked(wait), wait.broke ? wait.note : said, wait.broke && wait.way].filter(Boolean).join(" · ") : said;
   const to = item.path || (item.thread_id ? "/c/" + item.thread_id : item.mission_id ? "/missions/" + item.mission_id : "");
   const opens = to.startsWith("/c/") ? t`打开对话` : to.startsWith("/missions/") ? t`打开事项` : t`打开自动化`;
@@ -443,6 +446,7 @@ export function ProgressCard({
         {phase && !item.detail.includes(phase) && <Badge size="sm" tone={brokeOff(item) ? "danger" : "warning"}>{phase}</Badge>}
         <p title={line}>{item.trigger_id && <>{t`定时任务`} · </>}{project && <>{project} · </>}{line}</p>
         <Live item={item} />
+        {stage?.there && <Link className={linkClass} href={RELEASES}>{t`看发布`}</Link>}
         {lane === "waiting" && !item.limit && answers(item, canAnswer) && (
           <button type="button" className={linkClass} onClick={() => ask(item, "cancel-wait")}>{askTitle("cancel-wait", item)}</button>
         )}

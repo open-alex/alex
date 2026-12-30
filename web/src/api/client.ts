@@ -1128,6 +1128,8 @@ export interface WaitInfo {
   action: string;
   commit?: string;
   branch?: string;
+  /** 进了这个分支就上线。 */
+  release?: boolean;
   state: "waiting" | "met" | "paused" | "cancelled" | "intervened" | "inactive";
   last_at?: string;
   next_at?: string;

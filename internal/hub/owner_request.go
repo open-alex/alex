@@ -824,12 +824,12 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		title := cmp.Or(titleFrom(c.turn.Text), titleFrom(goal)) // the conversation is called that too, see progress
 		if named, err := c.h.store.NamedAfter(ctx, c.th.ID, c.turn.Message); err != nil {
 			return none, err
-		} else if named { // it has its own name for those words by now
+		} else if named || c.turn.Picked { // it has its own name for those words by now, or they only name a way to go on
 			th, err := c.h.store.GetThread(ctx, c.th.ID)
 			if err != nil {
 				return none, err
 			}
-			title = th.Title
+			title = cmp.Or(th.Title, title)
 		}
 		author := theOwner
 		if q.forWork() && goal == q.Instruction && len(milestones) == 0 { // it only has to wait for its turn, and ends like what he asks for right away

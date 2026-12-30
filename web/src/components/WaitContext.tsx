@@ -2,6 +2,8 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "wouter";
 import { type WaitInfo } from "@/api/client";
+import { RELEASES } from "@/components/home/Publishing";
+import { useStage } from "@/lib/stage";
 import { useWorkStatus, waitTime } from "@/lib/workStatus";
 
 const names = {
@@ -53,6 +55,7 @@ export function WaitContext({
   full?: boolean;
   originalShown?: boolean;
 }) {
+  const stage = useStage(w), branch = w.branch ?? "";
   const active = w.state === "waiting",
     met = w.state === "met";
   const work = w.kind === "thread" || w.kind === "mission";
@@ -96,8 +99,11 @@ export function WaitContext({
       )}
       {!originalShown && <Original wait={w} collapsed={compact && !!w.origin?.receipt_id} />}
       <div>
-        {active && w.plain ? w.plain : active && work ? <Trans>在等{target}</Trans> : <>{active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}</>}
+        {active && w.plain ? stage?.line ?? w.plain : active && work ? <Trans>在等{target}</Trans> : <>{active ? t`正在等` : met ? t`已等到` : t`原条件`}　{target}</>}
       </div>
+      {stage?.reason && <p data-stage-why className="line-clamp-4 whitespace-pre-wrap text-[var(--ink-2)]">{stage.reason}</p>}
+      {stage?.there && <Link className={linkClass} href={RELEASES}>{t`看发布过程`}</Link>}
+      {active && w.release && !stage?.there && <div className="text-[var(--ink-2)]">{t`在等它进 ${branch}，由你或别的任务合入。Alex 只查进没进`}</div>}
       {w.action && (
         <div className="text-[var(--ink-2)]">
           {active ? t`满足后` : met ? t`后续工作` : t`原计划`}　{w.action}

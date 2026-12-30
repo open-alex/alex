@@ -33,6 +33,7 @@ type WaitInfo struct {
 	Action    string           `json:"action"`
 	Commit    string           `json:"commit,omitempty"`
 	Branch    string           `json:"branch,omitempty"`
+	Release   bool             `json:"release,omitempty"` // what gets into that branch goes live
 	Count     int              `json:"count"`
 	Last      *time.Time       `json:"last_at,omitempty"`
 	Next      *time.Time       `json:"next_at,omitempty"`
@@ -88,12 +89,13 @@ func releases(ref string) bool {
 	})
 }
 
-// onItsWay is what the owner reads of a commit that is not in its branch yet.
+// onItsWay is what the owner reads of a commit that is not in its branch yet. Alex only
+// looks whether it is there, and does not merge it.
 func onItsWay(ref string) (plain, short string) {
 	if releases(ref) {
 		return say.T("改好了，排队上线"), say.T("排队上线")
 	}
-	return say.T("改好了，等着合入"), say.T("等合入")
+	return say.T("改好了，等它进 %s，由你或别的任务合入", branchLabel(ref)), say.T("等合入")
 }
 
 // waitAction says what a wait belongs to and what happens once it is met. A
@@ -276,7 +278,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		x.Target = q.target(target)
 	case "git":
 		x.Commit = q.Commit
-		x.Branch = branchLabel(q.Branch)
+		x.Branch, x.Release = branchLabel(q.Branch), releases(q.Branch)
 		subject := strings.TrimSpace(q.Subject)
 		if subject == "" {
 			subject, _ = h.store.GetSystemState(ctx, waitSubjectKey(x.ID))
@@ -288,7 +290,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 			x.Title = shorten(x.Action, 40) + " · " + plainLabel(subject, 48)
 		}
 		if x.Title == "" || strings.Contains(x.Title, q.Commit) && q.Commit != "" {
-			x.Title, _ = onItsWay(q.Branch)
+			x.Title = plainLabel(subject, 90)
 		}
 		x.Target = say.T("「%s」进入 %s", plainLabel(subject, 95), x.Branch)
 	case "check":
