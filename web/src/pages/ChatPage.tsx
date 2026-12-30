@@ -435,6 +435,8 @@ export function ChatPage() {
               title={headerTitle}
               thread={detailQ.data?.thread}
               topic={detailQ.data?.topic}
+              project={detailQ.data?.project}
+              canFile={!!detailQ.data && !detailQ.data.read_only && !detailQ.data.thread.group}
               noMatter={detailQ.data?.no_matter}
               harness={historicalBranch ? original?.harness ?? branchSession?.Harness : sess?.Harness}
               node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}

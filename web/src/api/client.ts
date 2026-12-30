@@ -1749,6 +1749,7 @@ export const api = {
       thread: ThreadInfo;
       unread_reply?: string;
       topic?: Topic;
+      project?: ThreadInfo["project"];
       no_matter?: boolean;
       messages: MessageInfo[] | null;
       /** By message ID. */

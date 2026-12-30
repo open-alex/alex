@@ -383,7 +383,7 @@
   .look .hm-bar > .hm-sp { flex: 1 1 0; }
   .look .hm-bar > :is(.hm-on, .hm-mission, .hm-toks) { flex: 0 1 auto; min-width: 0; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
-  .look a.hm-mission { max-width: 200px; }
+  .look a.hm-mission, .look .hm-filed { max-width: 200px; }
   /* What the conversation is called comes first and takes the room that is left. When that is not enough it is the one to give way: all of it is there to point at, and two letters of a device say nothing. The others only do so when the name is down to a few letters. */
   .look .hm-bar > .hm-name { flex: 0 1000 auto; min-width: 5em; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
   .look .hm-bar > .hm-on { min-width: 84px; max-width: max(132px, 22%); }

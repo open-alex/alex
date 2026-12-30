@@ -148,3 +148,48 @@ test("按住一条拖进空项目，刷新还在；拖到别处和 Esc 都不算
   await expect(page.locator(".toast")).toContainText("没有归成：磁盘满了");
   expect(await where(b)).toBe("");
 });
+
+for (const width of [390, 1440])
+  test(width + "px 对话顶上就能归到项目，写着在哪个里面，刷新还在，撤得回", async ({ page, request, desk }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const phone = width === 390;
+    for (const name of ["风筝", "账本"]) expect((await request.post("/api/v1/projects", { headers: web, data: { name, folders: [] } })).ok()).toBe(true);
+    const title = "看一下今天的告警", id = await desk.send(title, "看过了，都恢复了。");
+    await page.goto("/c/" + id);
+    await expect(page.locator("main").getByText("看过了，都恢复了。").first()).toBeVisible();
+    const bar = page.locator(".hm-bar .hm-filed");
+    const more = page.getByRole("menu", { name: "更多" });
+    const open = async () => {
+      if (phone) {
+        await page.locator(".hm-mtop").getByRole("button", { name: "更多", exact: true }).click();
+        await more.getByRole("menuitem", { name: /^归到项目…/ }).click();
+      } else await bar.click();
+    };
+    const shows = async (name) => {
+      if (!phone) return expect(bar).toHaveText(name || "归到项目");
+      await page.locator(".hm-mtop").getByRole("button", { name: "更多", exact: true }).click();
+      await expect(more.getByRole("menuitem", { name: /^归到项目…/ })).toHaveText("归到项目…" + name);
+      await page.keyboard.press("Escape");
+      await expect(more).toHaveCount(0);
+    };
+    await shows("");
+    await open();
+    const menu = page.getByRole("menu", { name: "归到项目" });
+    await still(page);
+    await capture(page, "from-the-top");
+    await menu.getByRole("menuitemradio", { name: "风筝" }).click();
+    await expect.poll(async () => (await listed(request, title)).project).toBe("风筝");
+    await expect(page.locator(".toast")).toContainText("归到「风筝」了");
+    await shows("风筝");
+    await still(page);
+    await capture(page, "filed-from-the-top");
+    await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
+    await expect.poll(async () => (await listed(request, title)).project).toBe("");
+    await shows("");
+    await open();
+    await menu.getByRole("menuitemradio", { name: "账本" }).click();
+    await expect.poll(async () => (await listed(request, title)).project).toBe("账本");
+    await page.reload();
+    await shows("账本");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
