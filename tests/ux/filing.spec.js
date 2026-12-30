@@ -50,6 +50,7 @@ for (const width of [390, 1440])
 
       await openTree(page);
       const row = talk(page, new RegExp("^" + sure));
+      await still(page); // 刚有一条新的，各行还在滑，指到的会变成别的行
       await act(page, row, /^归到项目…/);
       const menu = page.getByRole("menu", { name: "归到项目" });
       await expect(menu.getByText(/Alex 按内容归到了「风筝」/)).toBeVisible();
