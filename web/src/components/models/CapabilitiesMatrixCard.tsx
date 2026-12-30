@@ -17,6 +17,7 @@ const EFFORT_ROWS: Array<{ key: string; label: string }> = [
   { key: "high", label: t`高 (high)` },
   { key: "xhigh", label: t`极高 (xhigh)` },
   { key: "max", label: t`最高 (max)` },
+  { key: "ultra", label: t`超高 (ultra)` },
 ];
 
 function harnessTitle(h: HarnessCapabilityMatrix): string {
