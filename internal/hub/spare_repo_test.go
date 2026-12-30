@@ -431,8 +431,13 @@ func TestSpareSameDeviceNoFetchOrRepeatedReceipt(t *testing.T) {
 	d.syncResult = &protocol.SpareRepoResult{Head: w.Base, Dirty: 1}
 	d.mu.Unlock()
 	commitsHome(ctx, d.h, cmd.SessionID, []spareWork{w})
-	if said := openThread(t, d.h, cmd.ThreadID).said(); strings.Contains(said, w.Branch) || strings.Contains(said, "没有提交") {
-		t.Fatal(said)
+	if said := openThread(t, d.h, cmd.ThreadID).said(); strings.Contains(said, w.Branch) || strings.Count(said, "没有提交") != 1 {
+		t.Fatal("uncommitted files alone are told once, without a receipt:", said)
+	}
+	w, _ = spareWorkAt(ctx, d.h, d.far.id, cmd.CWD)
+	commitsHome(ctx, d.h, cmd.SessionID, []spareWork{w})
+	if said := openThread(t, d.h, cmd.ThreadID).said(); strings.Count(said, "没有提交") != 1 {
+		t.Fatal("the same files were told again:", said)
 	}
 	head := strings.Repeat("b", 40)
 	d.mu.Lock()

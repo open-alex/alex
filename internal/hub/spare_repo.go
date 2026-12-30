@@ -397,8 +397,18 @@ func (w *spareWork) bringHome(ctx context.Context, h *Hub) (int, error) {
 
 func commitsHome(ctx context.Context, h *Hub, sid domain.SessionID, list []spareWork) {
 	for _, w := range list {
+		was := w.Dirty
 		commits, changed, err := w.finishSpare(ctx, h)
+		// Files left uncommitted are told on their own, once per count: they are
+		// on no branch, whether or not this turn also committed something.
+		left := ""
+		if w.Dirty > 0 && sid != "" && (changed || w.Dirty != was) {
+			left = say.T("还有 %d 个文件没有提交，只在 %s 上", w.Dirty, nameOfDevice(ctx, h, w.Node))
+		}
 		if !changed {
+			if left != "" {
+				saySpare(ctx, h, w.Thread, sid, left)
+			}
 			continue
 		}
 		home := nameOfDevice(ctx, h, w.Home)
@@ -409,8 +419,8 @@ func commitsHome(ctx context.Context, h *Hub, sid domain.SessionID, list []spare
 		case commits > 0:
 			said = append(said, say.T("%d 个提交送回了 %s，在分支 %s 上", commits, home, w.SentAs))
 		}
-		if w.Dirty > 0 && sid != "" {
-			said = append(said, say.T("还有 %d 个文件没有提交，只在 %s 上", w.Dirty, nameOfDevice(ctx, h, w.Node)))
+		if left != "" {
+			said = append(said, left)
 		}
 		saySpare(ctx, h, w.Thread, sid, strings.Join(said, say.T("。")))
 	}
