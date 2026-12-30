@@ -3,12 +3,14 @@ import { decider, useDecider } from "./decider.js";
 import { mine, answers, place } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
 
-// 总台主会话：在设置里打开，关闭分类器时首页没点名的话都进同一条，派出去的会回来，没处理的看得到。
+// 空闲时总台接着听下一句，派出去的会回来，没处理的看得到。忙时换接待的场景见 busy-followups。
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const tool = (name, args) => `[FAKE:TOOL:alex_desk_${name}:${JSON.stringify(args)}]`;
 const settle = (as, note) => tool("settle", { items: [{ event_id: "$EVENT", as, note }] });
 const deskOf = async (page) => page.evaluate(async () => (await fetch("/api/v1/desk", { headers: { "X-Alex-Web": "1" } })).json());
+const detail = (page, id) => page.evaluate(async (id) => (await fetch("/api/v1/threads/" + id, { headers: { "X-Alex-Web": "1" } })).json(), id);
+const idle = (page, id) => expect.poll(async () => (await detail(page, id)).thread.Status).toBe("completed");
 
 async function say(page, words) {
   await box(page).fill(words);
@@ -135,6 +137,7 @@ test.describe("主会话只有首页一个入口", () => {
       const id = start.thread;
       expect(id).toBeTruthy();
       expect(id).toBe((await deskOf(page)).thread_id);
+      await idle(page, id); // 忙时主会话也会出现在列表中。
       await expect(button(page, "新开主会话")).toBeVisible();
       expect((await request.put("/api/v1/threads/" + id + "/pin")).ok()).toBeTruthy();
       await page.evaluate((id) => localStorage.setItem("alex-tabs", JSON.stringify([{ key: id, path: "/c/" + id }])), id);
@@ -163,7 +166,9 @@ test.describe("主会话只有首页一个入口", () => {
       await expect(answers(page, "ack: " + follow)).toBeVisible();
       service.split = ({ new_message }) => new_message === several ? ["B1", 0.99] : ["whole", 1];
       expect((await say(page, several)).thread).toBe(id);
+      await idle(page, id);
       expect((await say(page, "拿不准的续话")).thread).toBe(id);
+      await idle(page, id);
       await expect(page.locator("[data-route-question]")).toHaveCount(0);
       expect((await request.put("/api/v1/classifier", { data: { on: false, candidates: [] } })).ok()).toBeTruthy();
       expect((await say(page, follow)).thread).toBe(id);
@@ -207,15 +212,15 @@ test.describe("主会话只有首页一个入口", () => {
     const response = page.waitForResponse(/\/api\/v1\/chat\/send$/);
     await button(page, "发送").click();
     expect((await (await response).json()).thread_id).toBe(thread);
+    await idle(page, thread);
     // 最新一条回复不用点就是全文，刷新回来也是。
     const long = "说长一点" + "，这是主会话写的一段话".repeat(60) + "，结尾记号";
     await say(page, long); // 带工具暗号的那句只回工具结果，这里要它照着回长话
     await expect(answers(page, "结尾记号")).toBeVisible({ timeout: 20_000 });
     await page.reload();
     await expect(answers(page, "结尾记号")).toBeVisible();
-    const read = () => page.evaluate(async (id) => (await fetch("/api/v1/threads/" + id, { headers: { "X-Alex-Web": "1" } })).json(), thread);
-    await expect.poll(async () => (await read()).permission_mode).toBe("default");
-    await expect.poll(async () => (await read()).thread.Status).toBe("completed");
+    await expect.poll(async () => (await detail(page, thread)).permission_mode).toBe("default");
+    await idle(page, thread);
     await button(page, "新开主会话").click();
     await button(page, "归档并新开").click();
     await expect.poll(async () => (await deskOf(page)).thread_id).not.toBe(thread);
