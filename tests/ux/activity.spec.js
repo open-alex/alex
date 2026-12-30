@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { arrange, inGroup, openTree, seek, talk } from "./sidebar.js";
+import { showAll, arrange, inGroup, openTree, seek, talk } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
@@ -56,6 +56,7 @@ for (const width of [1440, 390])
       });
       await page.goto("/c/" + completed.thread_id);
       await openTree(page);
+      await showAll(page);
       await arrange(page, "按状态");
       const waits = inGroup(page, "s:run").getByRole("treeitem", { name: /核对手机分页/ });
       await expect(waits.locator("[data-thread-state]")).toHaveText("等条件");
@@ -211,6 +212,7 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
     db.close();
   }
   await page.goto("/c");
+  await showAll(page);
   await arrange(page, "按状态");
   await expect(inGroup(page, "s:run").locator(`[data-thread="${id}"]`)).toBeVisible();
   await expect(inGroup(page, "s:failed")).toContainText("第 0 个核对");
@@ -323,6 +325,7 @@ test.describe("域名入口", () => {
     await post(request, baseURL, `sessions/${cut.session_id}/handback`, {});
     await expect.poll(() => status(cut.thread_id)).toBe("interrupted");
     await page.goto("/c/" + answered.thread_id);
+    await showAll(page);
     await arrange(page, "按状态");
     const row = (id) => inGroup(page, "s:done").locator(`[data-thread="${id}"]`);
     await expect(row(answered.thread_id)).toHaveAttribute("title", /已回复/);

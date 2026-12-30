@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
 import { answers, enter } from "./home.js";
-import { openTree, talk } from "./sidebar.js";
+import { showAll, openTree, talk } from "./sidebar.js";
 
 // The owner says when he wants something, and hears of it when it is time.
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -86,6 +86,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await capture(page, "unread");
       await page.goto("/c");
       await openTree(page);
+      await showAll(page);
       const fresh = talk(page, /有新结果$/);
       await expect(fresh).toHaveCount(1);
       await expect(fresh.locator(".hm-newdot"), "有新结果的不标，只在筛选里数").toHaveCount(0);

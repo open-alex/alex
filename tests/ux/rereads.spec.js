@@ -1,3 +1,4 @@
+import { showAll } from "./sidebar.js";
 import { test, expect } from "./fixture.js";
 import { laptop } from "./device.js";
 
@@ -14,6 +15,7 @@ test("变得再密，左栏的对话也是读完一次隔两秒再读，最后�
   page.on("request", (r) => /\/api\/v1\/threads\?.*limit=200/.test(r.url()) && reads.push(Date.now()));
   await send(request, "先有一件");
   await page.goto("/");
+  await showAll(page);
   await expect(line(page, "先有一件")).toBeVisible();
 
   reads.length = 0;
@@ -57,6 +59,7 @@ test("清单读完、实时更新还没接上的那一小段里做完的，接�
   held = new Promise((done) => (letIn = done));
   reads.length = 0;
   await page.reload();
+  await showAll(page);
   await expect(line(page, "要做一会儿的事")).toBeVisible();
   letIn();
   await page.waitForTimeout(2500);
@@ -88,6 +91,7 @@ test.describe("域名入口", () => {
       const receipt = page.waitForResponse("**/api/v1/progress");
       await page.goto("/");
       await receipt;
+      await showAll(page);
       await expect(page.locator(`[data-doing-thread="${id}"]`)).toContainText("正在核对第二份。");
       const row = page.locator(`#hm-threads [data-thread="${id}"]`);
       await expect(row).toHaveClass(/is-running/);
@@ -134,6 +138,7 @@ test.describe("离开与恢复", () => {
     await expect.poll(opened).toBe(true);
     await expect(box).toHaveValue("留在原对话的内容");
     await send(request, "取消离开后核对任务");
+    await showAll(page);
     await expect(line(page, "取消离开后核对任务")).toBeVisible();
 
     // A real navigation can start loading its response before pagehide.
@@ -146,6 +151,7 @@ test.describe("离开与恢复", () => {
     await page.reload();
     expect(await page.evaluate(() => sessionStorage.getItem("test-closed-before-hide"))).toBe("true");
     await expect.poll(opened).toBe(true);
+    await showAll(page);
     await expect(line(page, "取消离开后核对任务")).toBeVisible();
   });
 });

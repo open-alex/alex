@@ -1,3 +1,4 @@
+import { showAll } from "./sidebar.js";
 import { test, expect, capture } from "./fixture.js";
 import { laptop } from "./device.js";
 
@@ -97,6 +98,7 @@ test("首页首次读完到实时连接就绪之间，另一入口完成的任�
     const timeline = page.waitForResponse("**/api/v1/timeline?*");
     const progress = page.waitForResponse("**/api/v1/progress");
     await page.goto("/");
+    await showAll(page);
     await Promise.all([timeline, progress]);
     const send = await request.post("/api/v1/chat/send", { data: { prompt: "确认清单", harness: "fake" } });
     expect(send.ok()).toBeTruthy();

@@ -1,8 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { laptop } from "./device.js";
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-import { frames, NOW, openTree, projects, sample, still, thread, threads } from "./sidebar.js";
+import { showAll, frames, NOW, seek, openTree, projects, sample, still, thread, threads } from "./sidebar.js";
 
 // 左栏下面那棵树：项目，一件事，再是对话。数据是约定好的一批，归在哪个项目、哪件事由服务端定，这里只看怎么摆、怎么点。
 const tree = (page) => page.getByRole("tree", { name: "对话" });
@@ -20,6 +21,7 @@ async function start(page, how) {
   await page.clock.install({ time: new Date(NOW) });
   const kept = await sample(page, how);
   await page.goto("/");
+  await showAll(page);
   await expect(project(page, "家里")).toBeVisible();
   return kept;
 }
@@ -90,6 +92,7 @@ test("收起来的项目写着有几件等你，收放换一次打开还记得",
   await expect(node(page, "t:thr_mail").locator("[data-s=running]")).toHaveCount(0);
   await capture(page, "fold");
   await page.reload();
+  await showAll(page);
   await expect(project(page, "家里")).toBeVisible();
   const again = await seen(page);
   expect(again).not.toMatch(/搬家清单|写三封回信草稿/);
@@ -126,6 +129,7 @@ test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex �
   await expect(page.getByRole("menuitemradio")).toHaveCount(0);
   const now = await Promise.all(projects.map((p) => hue(page, p.name)));
   await page.reload();
+  await showAll(page);
   await expect(project(page, "家里")).toBeVisible();
   expect(await Promise.all(projects.map((p) => hue(page, p.name)))).toEqual(now);
 });
@@ -192,6 +196,7 @@ test("项目拖着排先后，松手才存，Esc 和拖到外面不算；选单�
   await capture(page, "menu");
   await page.keyboard.press("Escape");
   await page.reload();
+  await showAll(page);
   await expect.poll(order).toEqual([second, first, ...was.slice(2)]);
 
   // 清单比屏幕长，拖到上沿它自己往上滚。
@@ -215,7 +220,7 @@ test("点一条就打开，连着它的线加深；整棵树键盘只占一站",
   await expect(project(page, "家里").locator(":scope > .guide.stem[data-path]")).toHaveCount(1);
   await capture(page, "current");
   await page.getByRole("tab", { name: "总台" }).click();
-  await filter(page, "已完成").focus();
+  await filter(page, "全部").focus();
   await page.keyboard.press("Tab");
   await expect(page.locator("#hm-threads [role=treeitem]:focus"), "Tab 一次进树").toHaveCount(1);
   await page.keyboard.press("Home");
@@ -265,6 +270,7 @@ for (const judges of [false, true])
       await expect.poll(() => said("问一下明早的天气")).toBe(2);
 
       await page.goto("/settings");
+      await showAll(page);
       await project(page, "家里").hover();
       await page.getByRole("button", { name: "在「家里」里新建对话" }).click();
       await expect(page).toHaveURL(site.url + "/c");
@@ -293,6 +299,7 @@ test.describe("手机", () => {
     expect((await request.post("/api/v1/chat/send", { data: { prompt: "量一下阳台", harness: "fake", cwd: folder } })).ok()).toBeTruthy();
     await page.goto("/progress");
     await openTree(page);
+    await showAll(page);
     const group = project(page, "家里"), was = await group.getAttribute("aria-expanded");
     await page.getByRole("button", { name: "在「家里」里新建对话" }).tap();
     await expect(page).toHaveURL(/\/c$/);
@@ -309,6 +316,7 @@ test("按设备分组时，行尾的项目名放不下就写省略号，不会�
   const long = { id: "prj_03", name: "阅读小站和它的旧文章" };
   await sample(page, { layout: { tree: { by: "device" } }, rows: threads.map((th) => (th.project?.id === long.id ? { ...th, project: long, Title: th.Title + "，按年份和作者重新排一遍" } : th)) });
   await page.goto("/");
+  await showAll(page);
   const names = page.locator("#hm-threads .lbl .s:has(.hm-pd) .ell");
   await expect(names.first()).toBeVisible();
   await still(page);
@@ -348,6 +356,7 @@ for (const down of ["没有回音", "代理回 502"])
     off = false;
     await expect.poll(() => [kept.layout.tree?.by, String(kept.layout.menu?.open)], { timeout: 15_000 }).toEqual(["device", now]);
     await page.reload();
+    await showAll(page);
     await expect.poll(() => seen(page)).toMatch(/^书房主机/);
     await expect(more).toHaveAttribute("aria-expanded", now);
   });
@@ -382,6 +391,7 @@ for (const calm of [false, true])
     await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
     await sample(page);
     await page.goto("/");
+    await showAll(page);
     await expect(project(page, "家里")).toBeVisible();
     await still(page);
     const turn = (rate) => frames(page, "#hm-threads [data-node='p:prj_01']", "y", () => project(page, "家里").click(), rate);
@@ -397,3 +407,151 @@ for (const calm of [false, true])
       expect(fell, "一路往下").toEqual([...fell].sort((a, b) => a - b));
     }
   });
+
+test.describe("对话状态与项目顺序", () => {
+  test.use({ entry: "domain" });
+  const ids = (page) => tree(page).locator("[data-thread]").evaluateAll(rows => rows.map(row => row.dataset.thread));
+  const selected = (page, name) => expect(filter(page, name)).toHaveAttribute("aria-pressed", "true");
+
+  for (const width of [1440, 390]) test(width + "px 默认进行中可折叠，筛选互斥，等你数事项，搜索能找到历史", async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.install({ time: new Date(NOW) });
+    const rows = [...threads,
+      thread("pinned", "跟踪迁移", "codex", "家里", 0, "08:20", { Status: "running", pinned_at: NOW }),
+      thread("queue", "整理记录", "codex", "工作", 0, "08:30", { Status: "queued" }),
+      thread("hold", "复查上线", "codex", "工作", 0, "08:35", { MissionID: "m" }),
+      thread("bad", "重新核对", "codex", "工作", 0, "08:40", { Status: "failed" }),
+    ];
+    await sample(page, { rows, waiting: [{ thread_id: "thr_hold", detail: "等条件" }], owner: [
+      { phase: "failed", thread_id: "thr_bad", detail: "执行失败" },
+      { phase: "approval", thread_id: "thr_read", approval_id: "apr_2", detail: "等你批准" },
+      { phase: "approval", title: "另一件事", detail: "等你批准" },
+    ] });
+    await page.goto("/");
+    await openTree(page);
+    await expect(page.locator(".sb-seg button")).toHaveText(["进行中4", "等你5", "已完成", "全部"]);
+    await selected(page, "进行中");
+    await expect(node(page, "thr_hold")).toContainText("等条件");
+    await expect(node(page, "thr_queue")).toContainText("排队中");
+    await expect(node(page, "thr_mail3")).toContainText("进行中");
+    await expect(tree(page).locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_pinned");
+    const run = await ids(page);
+    if (width > 768) {
+      await still(page);
+      const from = await node(page, "thr_queue").boundingBox();
+      await page.mouse.move(from.x + 60, from.y + 12);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 65, from.y + 26, { steps: 4 });
+      await expect(page.locator('[data-drop="prj_04"]'), "筛掉的项目也能接住拖来的对话").toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      await expect.poll(() => ids(page)).toEqual(run);
+    }
+    await project(page, "工作").click();
+    await expect(node(page, "thr_hold")).toHaveCount(0);
+    await project(page, "工作").click();
+    await expect(node(page, "thr_hold")).toBeVisible();
+    await page.getByRole("button", { name: "全部收起", exact: true }).click();
+    await expect.poll(() => ids(page)).toEqual(["thr_pinned"]);
+    await page.getByRole("button", { name: "全部展开", exact: true }).click();
+    await expect.poll(() => ids(page)).toEqual(run);
+    await seek(page, "周报模板");
+    await expect(node(page, "thr_week")).toBeVisible();
+    await seek(page, "");
+    await selected(page, "进行中");
+    await filter(page, "等你").click();
+    await expect(node(page, "thr_read")).toContainText("等你 2");
+    await expect(node(page, "thr_bad")).toContainText("失败");
+    await expect(node(page, "thr_photo")).toContainText("没做完");
+    await expect(page.locator(".hm-tree-list")).toContainText("还有 1 件在「事项」里");
+    const wait = await ids(page);
+    await filter(page, "已完成").click();
+    const done = await ids(page);
+    expect([...run, ...wait, ...done].sort()).toEqual(rows.map(t => t.ID).sort());
+    await showAll(page);
+    await expect.poll(() => ids(page)).toHaveLength(rows.length);
+    if (width < 768) {
+      await page.keyboard.press("Escape");
+      await expect(tree(page)).toHaveCount(0);
+      await openTree(page);
+      await selected(page, "全部");
+    }
+    await page.reload();
+    await openTree(page);
+    await selected(page, "进行中");
+    await expect.poll(() => ids(page)).toEqual(run);
+  });
+
+  test("同一项目按更新时间排，精度到纳秒，同刻稳定，事项内外和设备会话一起排", async ({ page }) => {
+    await page.clock.install({ time: new Date(NOW) });
+    const topic = { id: "thr_a", title: "一周回顾", n: 2 };
+    const row = (id, clock, extra) => thread(id, id, "codex", "工作", 0, clock, extra);
+    const same = "2026-12-23T08:00:00.123456781";
+    const rows = [row("b", "08:00", { UpdatedAt: same }), row("a", "07:00", { topic }),
+      row("c", "08:00", { UpdatedAt: same }), row("z", "08:00", { UpdatedAt: same.slice(0, -1) + "2" }),
+      row("d", "08:45", { topic }), row("e", "08:50"),
+      row("pin2", "08:55", { pinned_at: "2026-12-23T07:11:00" }), row("pin1", "08:10", { pinned_at: "2026-12-23T07:10:00" }),
+      thread("other", "另一组", "cc", "家里", 0, "07:30"), thread("none", "未分类", "cc", "", 0, "09:10")];
+    const kept = await sample(page, { rows, layout: { projects: ["prj_02", "prj_01"], tree: { by: "project", shut: { "t:thr_a": false } } } });
+    await page.goto("/");
+    await showAll(page);
+    const order = ["pin1", "pin2", "other", "e", "d", "a", "z", "b", "c", "none"].map(id => "thr_" + id);
+    await expect.poll(() => ids(page)).toEqual(order);
+    kept.rows = [...rows].reverse();
+    await page.route("**/api/v1/device-sessions", r => r.fulfill({ json: { sessions: [
+      { id: "ext", source: "codex", node_id: "nod_1", project_id: "prj_01", title: "设备记录", updated: "2026-12-23T08:46:00" },
+    ] } }));
+    await page.reload();
+    await showAll(page);
+    await expect(tree(page).locator("[data-outside]")).toHaveCount(1);
+    await expect.poll(() => ids(page)).toEqual(order);
+    await expect(tree(page).locator("[data-place=prj_01] .row.agent .lbl .t")).toHaveText(["e", "设备记录", "一周回顾", "d", "a", "z", "b", "c"]);
+  });
+
+  test.describe("实时回读", () => {
+    test.use({ here: false });
+    test("旧对话再执行后上移，结束时留在原对话，空列表能回全部", async ({ page, site, request }) => {
+      const device = await laptop(request, site);
+      try {
+        const result = await request.post("/api/v1/projects", { data: { name: "工作", folders: [] } });
+        const { id } = await result.json();
+        const send = async (prompt, thread_id) => {
+          const res = await request.post("/api/v1/chat/send", { data: { prompt, thread_id, harness: "fake", filed_in: thread_id ? undefined : id } });
+          expect(res.ok(), await res.text()).toBe(true);
+          return (await res.json()).thread_id;
+        };
+        const reply = async (title) => {
+          const tid = await send(title);
+          (await device.turn()).ends("核对完毕");
+          await expect.poll(async () => (await (await request.get("/api/v1/threads/" + tid)).json()).thread.Status).toBe("completed");
+          return tid;
+        };
+        const old = await reply("核对项目"), recent = await reply("准备周报");
+        await page.goto("/");
+        await selected(page, "进行中");
+        const show = page.getByRole("button", { name: "查看全部对话" });
+        await expect(tree(page)).toContainText("暂无进行中的对话");
+        await capture(page, "no-active");
+        await show.click();
+        await expect(project(page, "工作")).toBeVisible();
+        await expect.poll(() => ids(page)).toEqual([recent, old]);
+        expect(await send("再核对一次", old)).toBe(old);
+        const turn = await device.turn();
+        await expect(node(page, old)).toHaveClass(/is-running/);
+        await expect.poll(() => ids(page)).toEqual([old, recent]);
+        await selected(page, "全部");
+        await filter(page, "进行中").click();
+        await node(page, old).click();
+        await expect(page).toHaveURL("/c/" + old);
+        turn.ends("第二次核对完毕");
+        await expect(page.locator("main")).toContainText("第二次核对完毕");
+        await expect(show).toBeVisible();
+        await selected(page, "进行中");
+        await expect(page).toHaveURL("/c/" + old);
+        await show.click();
+        await expect(node(page, old)).toHaveAttribute("aria-current", "true");
+        await expect.poll(() => ids(page)).toEqual([old, recent]);
+      } finally { device.leave(); }
+    });
+  });
+});

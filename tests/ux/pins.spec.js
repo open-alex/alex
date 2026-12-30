@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { act, frames, openTree, seek, still } from "./sidebar.js";
+import { showAll, act, frames, openTree, seek, still } from "./sidebar.js";
 
 // 置顶只挪位置：存在 Alex 那里，换一台设备也在；归在哪个项目、什么时候说过的话都不变。两个月、三百条对话，从域名进。
 test.use({ entry: "domain", volume: true });
@@ -23,6 +23,7 @@ for (const theme of ["light", "dark"])
 
     test("悬停出图钉，点了到最上面，再点回原处；两个月前那条换一台设备也在", async ({ page, browser, storageState, hubHome }) => {
       await page.goto("/");
+      await showAll(page);
       await expect(total(page)).toHaveText("300");
       await expect(pins(page), "没有置顶的就没有这一区").toHaveCount(0);
       const was = kept(hubHome, 299), { title } = was;
@@ -51,10 +52,12 @@ for (const theme of ["light", "dark"])
       await capture(page, "pinned");
 
       await page.reload();
+      await showAll(page);
       await expect.poll(() => pinned(page)).toEqual(["2", "299"]);
       const phone = await (await browser.newContext({ baseURL: new URL(page.url()).origin, storageState, ignoreHTTPSErrors: true, colorScheme: theme, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
       await phone.goto("/");
       await openTree(phone);
+      await showAll(phone);
       await expect.poll(() => pinned(phone)).toEqual(["2", "299"]);
       await still(phone);
       await capture(phone, "phone");
@@ -74,6 +77,7 @@ for (const theme of ["light", "dark"])
 
 test("没存成就放回原处，并且说一声；键盘置顶后焦点跟着那一行走", async ({ page }) => {
   await page.goto("/");
+  await showAll(page);
   await expect(row(page, 2)).toBeVisible();
   await page.route("**/threads/*/pin", (r) => r.fulfill({ status: 500, contentType: "text/plain", body: "磁盘满了" }));
   await row(page, 2).hover();
@@ -93,6 +97,7 @@ test("没存成就放回原处，并且说一声；键盘置顶后焦点跟着�
 
 test("置顶那一下是滑过去的，不是跳过去的", async ({ page }) => {
   await page.goto("/");
+  await showAll(page);
   await expect(row(page, 5)).toBeVisible();
   await still(page);
   await row(page, 5).hover();

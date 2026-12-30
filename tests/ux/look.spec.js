@@ -1,6 +1,6 @@
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { NOW, sample } from "./sidebar.js";
+import { showAll, NOW, sample } from "./sidebar.js";
 
 // 首页的样子以定稿的原型为准。这里守着几处量得出来的：换了样式文件、升了 Tailwind、哪个组件又写回自己的字号，这里先红。
 // 数是从原型上量的，改样子先改原型，再改这里。
@@ -274,6 +274,7 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
       });
       await page.route("**/api/v1/channels/feishu/status", (r) => r.fulfill({ json: { configured: true, running: false, mode: "ws" } }));
       await page.goto("/");
+      await showAll(page);
       await expect(page.locator("#hm-threads .row.agent").first()).toBeVisible();
       await page.waitForTimeout(600); // 等进场的动效走完
       await measures(page, column);

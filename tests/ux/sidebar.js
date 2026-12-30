@@ -107,3 +107,8 @@ export async function act(page, row, name) {
   await row.locator("[data-ask]").click();
   await page.getByRole("menuitem", { name }).click();
 }
+
+/** 需要操作历史对话的用例，和本人一样先点「全部」。 */
+export async function showAll(page) {
+  await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
+}

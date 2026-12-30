@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { showAll } from "./sidebar.js";
 import { capture, expect, test } from "./fixture.js";
 
 // 走域名入口，由真的设备程序去读一个临时用户目录里的记录。
@@ -107,6 +108,7 @@ for (const width of [390, 1440]) {
     const row = (title) => tree.getByRole("treeitem", { name: new RegExp("^" + title) });
     const only = (name) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: new RegExp("^" + name) });
     await expect(page.locator("[data-thread-total]")).toHaveText("3");
+    await only("全部").click();
     await expect(row("小店")).toBeVisible();
     await expect(row("没归项目")).toBeVisible();
     await only("进行中").click();
@@ -165,6 +167,7 @@ for (const width of [390, 1440]) {
     const open = async () => {
       await page.goto("/nodes");
       if (width < 700) await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "对话" }).click();
+      await showAll(page);
       return page.getByRole("tree", { name: "对话" });
     };
     let tree = await open();

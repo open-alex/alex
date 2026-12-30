@@ -1,7 +1,7 @@
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect } from "./fixture.js";
 import { decider } from "./decider.js";
-import { act, openTree, still, talk, tree } from "./sidebar.js";
+import { showAll, act, openTree, still, talk, tree } from "./sidebar.js";
 
 // 说的是哪个项目就列在哪个项目下面，不等做完；归错了撤得回，本人改过的不再动。从域名进。
 test.use({ entry: "domain", here: false });
@@ -49,6 +49,7 @@ for (const width of [390, 1440])
       expect((await listed(request, unsure)).project, "没把握的不动").toBe("");
 
       await openTree(page);
+      await showAll(page);
       const row = talk(page, new RegExp("^" + sure));
       await still(page); // 刚有一条新的，各行还在滑，指到的会变成别的行
       await act(page, row, /^归到项目…/);
@@ -88,6 +89,7 @@ test("按住一条拖进空项目，刷新还在；拖到别处和 Esc 都不算
   const a = await desk.send("整理说明书", "整理好了。"), b = await desk.send("说明书加一页", "加了。"), c = await desk.send("另一件事", "好。");
   expect((await request.put(`/api/v1/threads/${a}/project`, { headers: web, data: { project: (await (await request.get("/api/v1/projects", { headers: web })).json()).find((p) => p.name === "账本").id } })).ok()).toBe(true);
   await page.goto("/");
+  await showAll(page);
   await expect(rowOf(c)).toBeVisible();
   await expect(drop("风筝"), "平时不列空的项目").toHaveCount(0);
   const url = page.url();
@@ -127,12 +129,14 @@ test("按住一条拖进空项目，刷新还在；拖到别处和 Esc 都不算
   await expect(page.locator(".toast")).toContainText("归到「风筝」了");
   expect(page.url(), "没有点开它").toBe(url);
   await page.reload();
+  await showAll(page);
   await expect(drop("风筝")).toBeVisible();
   await capture(page, "dropped");
 
   // 一条在账本，一条没归项目，归成一件以后一起拖，撤回各回各处。
   expect((await request.put(`/api/v1/threads/${b}/topic`, { headers: web, data: { with: a } })).ok()).toBe(true);
   await page.reload();
+  await showAll(page);
   await lift(rowOf(b).first());
   await over("风筝");
   await page.mouse.up();

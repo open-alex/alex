@@ -22,7 +22,10 @@ export interface Talk {
   unread: boolean;
   /** 未核对的中断也会亮起提示，但只有明确的失败才进失败筛选。 */
   failed: boolean;
+  /** 已读的普通回复只显示回复符号和更新时间。 */
+  replied?: boolean;
   at: number;
+  subMs: number;
   harness?: string;
   project?: ThreadInfo["project"];
   /** 归在哪个事项下，没有是空的 */
@@ -65,37 +68,45 @@ export const deviceOf = ({ latest_session: at }: ThreadInfo) => (at?.node_name |
 const folderOf = ({ latest_session: at }: ThreadInfo) => at?.cwd?.trim().replace(/^\.$/, "") ?? "";
 const groupOf = ({ group }: ThreadInfo) => group && [group.name ? t`群「${group.name}」` : t`群里`, group.by].filter(Boolean).join(" · ");
 
+/** Hub 给的是 RFC3339Nano，Date.parse 只保留到毫秒。 */
+export function updated(stamp: string) {
+  const at = Date.parse(stamp);
+  const fraction = /\.(\d+)/.exec(stamp)?.[1] ?? "";
+  return { at: at || 0, subMs: Number.isFinite(at) ? Number(fraction.slice(3, 9).padEnd(6, "0")) : 0 };
+}
+
 /** work 是进度，还没读到时没有。 */
 export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): Talk {
   const own = forOwner(work).filter((item) => item.thread_id === th.ID);
   const mark = markOf(act, work && own.some(brokeOff));
   const attention = owed({ mark, waits: own.length });
+  const replied = !attention && !mark && !act.complete && !th.Unread && th.Status === "completed";
   const status = attention === "failed" ? STATES.failed
     : own.length > 1 ? t`等你 ${own.length}`
-    : attention === "wait" ? (own.some((item) => item.approval_id) || th.Status === "waiting_approval" ? t`等你批准` : STATES.wait)
+    : attention === "wait" ? (own.some((item) => item.approval_id) || th.Status === "waiting_approval" ? t({ message: "等你批准", context: "对话状态" }) : STATES.wait)
     : mark === "running" ? STATES.run
-    : mark === "held" ? (act.state === "waiting" ? act.brief || t`等条件` : act.held === "offline" ? t`没连上` : t`排队中`)
+    : mark === "held" ? (act.state === "waiting" ? act.brief || t({ message: "等条件", context: "对话状态" }) : act.held === "offline" ? t`没连上` : t`排队中`)
     : act.complete ? STATES.done : th.Unread ? STATES.fresh
     : th.Status === "completed" ? t`已回复` : act.note;
   return {
     id: th.ID, title: act.title, mark, note: act.note, waits: own.length, status,
-    failed: work ? own.some((item) => item.phase === "failed") : th.Status === "failed",
-    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, mission: th.MissionID, topic: th.topic, no_matter: th.no_matter,
+    failed: work ? own.some((item) => item.phase === "failed") : th.Status === "failed", replied,
+    unread: !!th.Unread, ...updated(th.UpdatedAt), harness: th.latest_session?.harness, project: th.project, mission: th.MissionID, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
     pinned: Date.parse(th.pinned_at ?? "") || 0,
   };
 }
 
 /** 停在半路的也要他来看，和等他的算在一起，和总台右边一样。 */
-export const passes = ({ mark, waits }: Talk, filter: Filter) =>
-  filter === "all" || filter === (waits || mark === "wait" || mark === "failed" ? "wait" : mark ? "run" : "done");
+export const passes = (talk: Talk, filter: Filter) =>
+  filter === "all" || filter === (owed(talk) ? "wait" : talk.mark ? "run" : "done");
 
 /** 这些对话里一共有几件等他。 */
 export const waiting = (talks: Talk[]) => talks.reduce((n, talk) => n + talk.waits, 0);
 
-export const STATES = { wait: t`等你`, failed: t`没做完`, run: t`进行中`, fresh: t`有新结果`, done: t`已完成` };
+export const STATES = { wait: t({ message: "等你", context: "筛选" }), failed: t`没做完`, run: t`进行中`, fresh: t`有新结果`, done: t`已完成` };
 type State = keyof typeof STATES;
-const stateOf = ({ mark, unread }: Talk): State => (mark === "wait" || mark === "failed" ? mark : mark ? "run" : unread ? "fresh" : "done");
+const stateOf = (talk: Talk): State => owed(talk) || (talk.mark ? "run" : talk.unread ? "fresh" : "done");
 
 /** 最近的分到今天、昨天、最近 7 天，再早的分到各月。 */
 function dayOf(at: number): [id: string, name: string] {
@@ -121,6 +132,12 @@ export function grouped(talks: Talk[], by: By, seen: string[]): Group[] {
     const key = `${KEYS[by]}:${id}`;
     if (!groups.has(key)) groups.set(key, { key, id, name, talks: [] });
     groups.get(key)!.talks.push(talk);
+  }
+  // 只排项目里的普通对话。先排再合并事项，整枝的位置和子行都按最近更新决定。
+  if (by === "project") {
+    for (const g of groups.values()) {
+      if (g.id) g.talks.sort((a, b) => b.at - a.at || b.subMs - a.subMs || a.id.localeCompare(b.id));
+    }
   }
   if (by === "state") return (Object.keys(STATES) as State[]).flatMap((id) => groups.get("s:" + id) ?? []);
   if (by === "time") return [...groups.values()];
@@ -149,10 +166,10 @@ export const together = (talks: Talk[]): Mark => (["wait", "failed", "running", 
  * 左栏只给本人需要处理的状态加醒目标记；普通状态用文字，不计入「等你」。
  * 这和「等你」筛选、右栏、事项里的那个数是同一件事。
  */
-export const owed = ({ mark, waits }: Pick<Talk, "mark" | "waits">): Mark => (mark === "failed" ? "failed" : mark === "wait" || waits > 0 ? "wait" : "");
+export const owed = ({ mark, waits }: Pick<Talk, "mark" | "waits">): "wait" | "failed" | "" => (mark === "failed" ? "failed" : mark === "wait" || waits > 0 ? "wait" : "");
 /** 一枝里要本人处理的那个样子，等他的比停在半路的要紧。 */
 export const owedTogether = (talks: Talk[]): Mark => (["wait", "failed"] as const).find((m) => talks.some((x) => owed(x) === m)) ?? "";
-export const active = (talk: Talk) => !!talk.mark || talk.unread;
+export const active = (talk: Talk) => !!talk.mark || !!talk.waits || talk.unread;
 /** 刚归好的，聊得再早也先露着，让他看得到归成了。 */
 const JUST = 864e5;
 export const justFiled = ({ filed }: Talk) => !!filed && Date.now() - filed < JUST;

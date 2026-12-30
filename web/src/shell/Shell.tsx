@@ -9,6 +9,8 @@ import { FilePreview } from "@/components/preview/FilePreview";
 import { usePreviews, closePreview } from "@/components/preview/opened";
 import { Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
+import { TreeFilter } from "@/components/shell/Tree";
+import type { Filter } from "@/components/shell/twigs";
 import { Phone } from "@/components/shell/Phone";
 import { threadAt } from "@/components/shell/pages";
 import { toast } from "@/components/shell/Toast";
@@ -28,6 +30,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const ownerCount = forOwner(progress.data).length;
   const [pathname, navigate] = useLocation();
   const phone = usePhone();
+  const treeFilter = useState<Filter>("run");
   const [left, turnLeft] = useSeat("left", "900px");
   const [seated, sit] = useState(false);
   // 右边开着文件时，「现在」那一栏先让开。
@@ -129,6 +132,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const room = { "--sh-l": left ? "304px" : "0px", "--sh-r": right ? "304px" : "0px" } as CSSProperties;
   return (
     <Seats value={seats}>
+    <TreeFilter value={treeFilter}>
     <div data-lost={lost || undefined} style={room} className="relative flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
       {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} />}
       {/* 页面不在外壳那层样式里面，照外壳留出来的那一块摆着。手机上它就是整个窗口。 */}
@@ -148,6 +152,7 @@ export function Shell({ children }: { children: ReactNode }) {
         dark={dark}
       />
     </div>
+    </TreeFilter>
     </Seats>
   );
 }

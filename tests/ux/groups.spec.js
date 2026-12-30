@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { group } from "./groups.js";
 import { enter, mine, openBar } from "./home.js";
-import { arrange, openTree, seek, tree } from "./sidebar.js";
+import { showAll, arrange, openTree, seek, tree } from "./sidebar.js";
 
 const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
 const fits = async (page) =>
@@ -147,6 +147,7 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
     await expect(page.locator("main")).toContainText("网关迁到新机器");
 
     await page.goto("/c");
+    await showAll(page);
     const rows = tree(page).locator("[data-thread]");
     await expect(rows).toHaveCount(1);
     await expect(page.locator("[data-thread-total]")).toHaveText("1");
@@ -166,6 +167,7 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
     await page.setViewportSize({ width: 1440, height: 900 });
     // 平时的列表里也搜得到，写着是哪个群。
     await page.reload();
+    await showAll(page);
     await expect(rows).toHaveCount(1);
     await seek(page, "同事问题7");
     await expect(rows).toHaveCount(1);

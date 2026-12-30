@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, searchBox, settledPanel } from "./fixture.js";
 import { letGo, models, more, runBy } from "./home.js";
-import { act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
+import { showAll, act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -27,6 +27,7 @@ async function chat(page, text) {
 
 test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({ page }) => {
   await page.goto("/c");
+  await showAll(page);
   await chat(page, "周报摘要");
   await button(page, "新建对话").click();
   await chat(page, "架构评审");
@@ -54,6 +55,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
 
 test("切换已有会话时文字与待发送附件均不能串到另一对话", async ({ page }) => {
   await page.goto("/c");
+  await showAll(page);
   await chat(page, "第一组");
   await button(page, "新建对话").click();
   await chat(page, "第二组");
@@ -373,6 +375,7 @@ test("首次详情仍在返回时任务完成，无需刷新就能看到唯一�
     return (await detail.json()).session.Status;
   }).toBe("waiting_approval");
   await Promise.all([page.waitForResponse("**/api/v1/events"), page.goto("/c")]);
+  await showAll(page);
 
   // Keep the real pre-completion snapshot in flight while the event stream
   // reports the answer. A refresh that reuses this GET will never see it.
@@ -521,6 +524,7 @@ test("回复、对话编号复制与对话操作新建，剪贴板只写测试�
     }),
   );
   await page.goto("/c");
+  await showAll(page);
   await chat(page, "整理计划");
   await page.locator("[data-turn-answer]").hover();
   await button(page, "复制回复内容").click();

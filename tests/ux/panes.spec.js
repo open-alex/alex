@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { sample, still, talk } from "./sidebar.js";
+import { showAll, sample, still, talk } from "./sidebar.js";
 
 // 对话页分屏：拖标签、拖左栏的一行、右键，都能把另一条放到旁边。地址是有焦点的那一格。
 const strip = (page) => page.getByRole("tablist", { name: "打开着的" });
@@ -21,6 +21,7 @@ async function begin(page) {
         { ID: "msg_a" + id, ThreadID: "thr_" + id, SessionID: "ses_" + id, SenderType: "assistant", SenderID: "codex", Direction: "outbound", Content: `答${name}`, CreatedAt: at }] } });
   });
   await page.goto("/");
+  await showAll(page);
   await open(page, "搬家清单");
   await expect(pane(page, "move")).toContainText("答搬家清单");
 }
@@ -64,6 +65,7 @@ test.describe("域名入口", () => {
     await still(page);
     await capture(page, "two");
     await page.reload();
+    await showAll(page);
     await expect(panes(page)).toHaveCount(2);
     await expect(on(page)).toHaveAttribute("data-pane-key", "thr_water");
     // 去看别的一条是单独看，点回来分屏还在。
