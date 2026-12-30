@@ -361,7 +361,9 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 	}
 	if verb, id := decide.Target(choice); choice != "" {
 		tid := domain.ThreadID(id)
-		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, &req, tid) {
+		if verb == decide.Say && deferBusyCheck(ctx, h, &req, tid, nil) {
+			// Already addressed. Save it before asking the classifier.
+		} else if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, &req, tid) {
 			choice, why = decide.Stop+"_"+id, say.T("按意思判断")
 		} else {
 			hearPlace(ctx, h, &req, tid)
@@ -579,7 +581,10 @@ func carryOut(ctx context.Context, h *Hub, req SendRequest, log store.Route, pla
 			action = "status_reply"
 		}
 		res = offerOther(ctx, h, req, res)
-		if res.RouteAction = action; res.Held {
+		if res.RouteAction != "stopped" {
+			res.RouteAction = action
+		}
+		if res.Held {
 			res.RouteAction = "held"
 		}
 	default:

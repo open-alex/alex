@@ -17,6 +17,7 @@ func (d *stopDevice) cutIn(cmd protocol.DispatchCommandParams, wrote string, say
 	d.t.Helper()
 	d.says(cmd, "at "+wrote, wrote)
 	say()
+	insertWaiting(d.t, d.h, cmd.ThreadID)
 	d.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": wrote, "goes_on": true, "unfinished": true}))
 }
 

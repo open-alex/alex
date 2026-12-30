@@ -74,7 +74,7 @@ func deskStart(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	if in.Title == "" || in.Task == "" || in.Done == "" || in.Part < 1 || in.Part > 50 || utf8.RuneCountInString(in.Task) > 8000 || utf8.RuneCountInString(in.Done) > 2000 {
 		return nil, say.Errorf("要写清标题、做什么、做到什么算完，part 从 1 开始")
 	}
-	if _, err := h.store.DeskEventBy(ctx, in.Event); err != nil {
+	if _, err := availableDeskEvent(ctx, h, in.Event); err != nil {
 		return nil, say.Errorf("收件箱里没有 %s，用 %s 核对编号", plainLabel(in.Event, 40), protocol.DeskInboxTool)
 	}
 	// What is begun gets written down, also if the turn is stopped meanwhile.
@@ -213,6 +213,27 @@ func deskItem(e store.DeskEvent, most int) map[string]any {
 	return row
 }
 
+// Asking by ID observes the same queue boundary as listing the inbox.
+func availableDeskEvent(ctx context.Context, h *Hub, id string) (store.DeskEvent, error) {
+	e, err := h.store.DeskEventBy(ctx, id)
+	if err != nil || e.Kind != store.DeskSaid {
+		return e, err
+	}
+	if e.Input == "" && !e.Began {
+		return e, sql.ErrNoRows
+	}
+	if key, ok := strings.CutPrefix(e.Key, store.DeskSaidKey("")); ok {
+		f, err := h.store.FollowupBy(ctx, "", key)
+		if err == nil && f.Status != store.FollowupSent {
+			return e, sql.ErrNoRows
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return e, err
+		}
+	}
+	return e, nil
+}
+
 func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
 	var in struct {
 		Event string `json:"event_id"`
@@ -223,7 +244,7 @@ func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
 		}
 	}
 	if in.Event != "" {
-		e, err := h.store.DeskEventBy(ctx, in.Event)
+		e, err := availableDeskEvent(ctx, h, in.Event)
 		if err != nil {
 			return nil, say.Errorf("收件箱里没有 %s", plainLabel(in.Event, 40))
 		}

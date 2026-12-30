@@ -188,15 +188,16 @@ func TestWhatComesAlongAfterTheQuota(t *testing.T) {
 // Several sentences may be one turn, and then they are all not done.
 func TestAllThatATurnWasMadeOfComesAlong(t *testing.T) {
 	d := newQuotaDesk(t)
-	d.res = mustSend(t, d.h, map[string]any{"prompt": "整理值班手册", "harness": "cc", "node": "mac"})
+	d.res = mustSend(t, d.h, map[string]any{"prompt": "整理值班手册", "harness": "codex", "node": "mac"})
 	cmd := d.runs(1)
-	tell(t, d.h, d.res.ThreadID, "标题改短", nil) // Claude hears nothing while it works
-	tell(t, d.h, d.res.ThreadID, "目录重排", nil)
+	tell(t, d.h, d.res.ThreadID, "标题改短", nil)
+	held := tell(t, d.h, d.res.ThreadID, "目录重排", nil)
 	d.mac.done(cmd)
 	cmd = d.runs(2)
-	if cmd.UserPrompt != "标题改短\n\n目录重排" {
+	if cmd.UserPrompt != "标题改短" {
 		t.Fatalf("it is asked %q", cmd.UserPrompt)
 	}
+	mustSteer(t, d.h, held)
 	d.hits(cmd, 2*time.Hour)
 	d.later(3 * time.Hour)
 	asked := d.runs(3).UserPrompt

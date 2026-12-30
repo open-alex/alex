@@ -279,7 +279,8 @@ func TestFeishuRecallTakesOneOfTwoOutOfTheQueue(t *testing.T) {
 	if busy.ThreadID != other.ThreadID {
 		t.Fatalf("wrong fixture: %q went first", busy.UserPrompt)
 	}
-	waitForCondition(t, 5*time.Second, func() bool { return d.mock.mark("om_c") == "OneSecond" }, "both to queue")
+	waitForCondition(t, 5*time.Second, func() bool { return d.mock.mark("om_b") == "OneSecond" }, "the first message to queue")
+	d.reads("om_c", "DONE", "等它做完就发")
 	if _, err := d.h.HandleFeishuRecall(t.Context(), "om_b"); err != nil {
 		t.Fatal(err)
 	}
@@ -363,13 +364,14 @@ func TestFeishuRecallTakesThePictureOffItsSentence(t *testing.T) {
 // It is one of several in a turn that goes on. What the others mean without it, Alex
 // cannot tell: it stops nothing and says so.
 func TestFeishuRecallOfAPartStopsNothing(t *testing.T) {
-	d := newRefusedDesk(t, true, false).begins()
+	d := newRefusedDesk(t, true, false, "fake").begins()
 	first := d.mac.taken(1)
 	d.says("om_b", "把标题改短")
-	d.says("om_c", "再加一章")
+	held := d.says("om_c", "再加一章")
 	d.mac.answers(first, "手册分三章")
 	both := d.mac.taken(2)
 	d.mac.works(both, "cli-1")
+	mustSteer(t, d.h, held)
 	if _, err := d.h.HandleFeishuRecall(t.Context(), "om_b"); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +387,10 @@ func TestFeishuRecallOfAPartStopsNothing(t *testing.T) {
 // again, whichever was taken back last.
 func TestFeishuStopsATurnWhoseWordsAreAllRecalled(t *testing.T) {
 	begin := map[string]func(t *testing.T, h *Hub, mac *stopDevice, mock *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams{
-		"两句合成一轮": func(t *testing.T, h *Hub, mac *stopDevice, _ *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams {
+		"先排队后插话": func(t *testing.T, h *Hub, mac *stopDevice, _ *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams {
+			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
 			conn.says(t, "om_a", "整理值班手册")
 			first := mac.taken(1)
 			mac.works(first, "cli-1")
@@ -394,7 +399,13 @@ func TestFeishuStopsATurnWhoseWordsAreAllRecalled(t *testing.T) {
 				waitForCondition(t, 5*time.Second, func() bool { return len(waitingIn(t, h, first.ThreadID)) == i+1 }, "it to wait")
 			}
 			mac.answers(first, "手册分三章")
-			return mac.taken(2)
+			second := mac.taken(2)
+			mac.works(second, "cli-1")
+			waitForCondition(t, 5*time.Second, func() bool { return len(waitingIn(t, h, first.ThreadID)) == 1 }, "the first sentence to start")
+			if err := sayNow(t.Context(), h, waitingIn(t, h, first.ThreadID)[0].ID, webOwner); err != nil {
+				t.Fatal(err)
+			}
+			return second
 		},
 		"后一句补进前一句": func(t *testing.T, h *Hub, mac *stopDevice, _ *mockFeishuOpenAPI, conn *feishuWire) protocol.DispatchCommandParams {
 			if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}, "is_default": true}, nil); w.Code != 200 {
@@ -408,6 +419,10 @@ func TestFeishuStopsATurnWhoseWordsAreAllRecalled(t *testing.T) {
 				return err == nil && sess.Status == domain.SessionRunning
 			}, "it to run")
 			conn.says(t, "om_2", "写好发给全员")
+			waitForCondition(t, 5*time.Second, func() bool { return len(waitingIn(t, h, first.ThreadID)) == 1 }, "it to wait")
+			if err := sayNow(t.Context(), h, waitingIn(t, h, first.ThreadID)[0].ID, webOwner); err != nil {
+				t.Fatal(err)
+			}
 			waitForCondition(t, 5*time.Second, func() bool {
 				f, err := h.store.FollowupBy(t.Context(), "", "om_2")
 				return err == nil && f.Status == store.FollowupSent
@@ -499,11 +514,7 @@ func TestFeishuTakesBackThatASentenceWaits(t *testing.T) {
 			}
 		}, "这句已经撤回，不会再发。"},
 		"在网页上删掉": {func(d *refusedDesk) { d.followup("DELETE", "") }, "这句已经在网页上删掉，不会再发。"},
-		"并进后一句": {func(d *refusedDesk) {
-			d.says("om_c", "再加一章")
-			d.mac.answers(d.mac.taken(1), "手册分三章")
-			d.mac.taken(2)
-		}, feishuMerged},
+		"在网页上另开": {func(d *refusedDesk) { d.followup("POST", "/apart") }, "这句在网页上另开了一条对话，结果在那边。"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newRefusedDesk(t, false, false).begins()

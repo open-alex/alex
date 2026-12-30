@@ -279,6 +279,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       });
       const lost = () => page.evaluate(() => [...new Set(window.lost)]);
       await say(page, "改成四章");
+      await button(page.locator("[data-waiting]"), "插话").click();
       await expect(mine(page)).toContainText("改成四章");
       await expect(page.locator("[data-mine]")).toHaveCount(2);
       job.pauses("先看看现在有什么。第一章理好了。");
@@ -613,6 +614,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         step();
       });
       await say(page, "改成四章");
+      await button(page.locator("[data-waiting]"), "插话").click();
       await page.waitForTimeout(3500);
       expect(await page.evaluate(() => window.lost)).toEqual([]);
       device.leave();

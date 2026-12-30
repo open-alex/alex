@@ -108,6 +108,9 @@ func TestDeskMixedEntriesInOneTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	sayInFeishu(t, h, "", "飞书补充的")
+	if err := sayNow(t.Context(), h, waitingIn(t, h, res.ThreadID)[0].ID, webOwner); err != nil {
+		t.Fatal(err)
+	}
 	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": res.ThreadID, "prompt": "对话页补充的", "from_chat_page": true}, viaDomain)
 	if w.Code != 200 {
 		t.Fatal(w.Body)
@@ -130,7 +133,7 @@ func TestDeskShortcutBusyAndStop(t *testing.T) {
 		t.Fatalf("unsure: %+v", first)
 	}
 	d.says(decide.Say, title, .7)
-	if res := r.says("补上签字人", nil); res.ThreadID != job.ThreadID || res.Asking != nil {
+	if res := r.says("补上签字人", nil); res.ThreadID != r.desk || !res.Held || res.Asking != nil {
 		t.Fatalf("busy: %+v", res)
 	}
 	d.says(decide.Stop, title, .99)

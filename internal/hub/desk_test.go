@@ -261,40 +261,23 @@ func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	r.quiet(2)
 }
 
-// Said with "cut in" to an executor that hears nothing while it works, a sentence stops
-// the turn, is dealt with first, and what was under way comes back after it.
+// Even an explicit request for steer never implicitly authorizes a stop.
 func TestCuttingInAtTheDesk(t *testing.T) {
 	r := newDeskRig(t, domain.HarnessCC)
 	r.says("把上周的会议纪要逐条整理好", nil)
 	first := r.turn(1)
 	r.mac.begins(first)
-	old := eventAbout(t, first, "会议纪要")
-	if _, why := r.uses(first, protocol.DeskNoteTool, map[string]any{"text": "整理到第三条"}); why != "" {
-		t.Fatal(why)
+	got := r.says("先告诉我明天几点出发", map[string]any{"urgent": true})
+	if !got.Held || got.StatusText != noCutIn || r.mac.count(protocol.MethodInterruptTurn) != 0 {
+		t.Fatalf("urgent: %+v", got)
 	}
-	other := r.starts(first, old, 1, "查参会名单")
-	r.says("先告诉我明天几点出发", map[string]any{"urgent": true})
-	if p := r.mac.stopped(1); p.SessionID != first.SessionID {
-		t.Fatalf("stopped %s", p.SessionID)
-	}
-	r.mac.killed(first)
+	r.settles(first, "done", "", eventAbout(t, first, "会议纪要"))
+	r.ends(first, "纪要整理好了")
 	next := r.turn(2)
-	r.told(next, "插队，最先办", "整理到第三条", "送来过")
-	urgent := eventAbout(t, next, "插队")
-	if row := strings.Index(next.LedgerBlock, urgent); row > strings.Index(next.LedgerBlock, old) || urgent == old {
-		t.Fatalf("not the first:\n%s", next.LedgerBlock)
+	r.told(next, "先告诉我明天几点出发")
+	if r.mac.count(protocol.MethodInterruptTurn) != 0 || r.mac.count(protocol.MethodSteerTurn) != 0 {
+		t.Fatal("a turn was interrupted")
 	}
-	r.settles(next, "done", "", urgent)
-	r.ends(next, "八点出发")
-	last := r.turn(3)
-	r.told(last, old, "整理到第三条")
-	r.settles(last, "done", "", old)
-	r.ends(last, "纪要整理好了")
-	if got := r.mac.count(protocol.MethodInterruptTurn); got != 1 {
-		t.Fatalf("%d turns were stopped", got)
-	}
-	r.ends(r.work(other, 1), "名单在这里")
-	r.told(r.turn(4), "名单在这里")
 }
 
 // An executor that hears what is said while it works is not stopped for it.

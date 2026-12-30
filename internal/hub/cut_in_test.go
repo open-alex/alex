@@ -15,47 +15,31 @@ func (d *stopDevice) begins(cmd protocol.DispatchCommandParams) {
 	d.event(cmd.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": cmd.CommandID, "cli_session_ref": "cli-" + string(cmd.SessionID)})
 }
 
-// Claude hears nothing while it works. What cannot wait stops the turn, and goes on in
-// the same session with it, before whatever else waits.
-func TestWordsThatCannotWaitStopTheTurn(t *testing.T) {
+func TestUnsupportedSteerKeepsTheOriginalOrder(t *testing.T) {
 	h := newTestHub(t)
 	mac := newStopDevice(t, h, "mac")
 	res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	first := mac.dispatched(1)
-	tell(t, h, res.ThreadID, "再加一个日期", map[string]any{"effort": "high"})
-	tell(t, h, res.ThreadID, "先别动标题", nil)
-	now := func(id string) int { return webCall(t, h, "POST", "/api/v1/followups/"+id+"/now", nil, nil).Code }
-	list := waitingIn(t, h, res.ThreadID)
-	if now(list[1].ID) == 200 {
-		t.Fatal("stopped a turn that cannot be gone on with yet")
-	}
 	mac.begins(first)
-	if code := now(list[1].ID); code != 200 {
-		t.Fatalf("now: %d", code)
+	tell(t, h, res.ThreadID, "再加一个日期", nil)
+	tell(t, h, res.ThreadID, "先别动标题", nil)
+	list := waitingIn(t, h, res.ThreadID)
+	for range 2 {
+		w := webCall(t, h, "POST", "/api/v1/followups/"+list[1].ID+"/now", nil, nil)
+		if w.Code != 409 || !strings.Contains(w.Body.String(), noCutIn) {
+			t.Fatalf("unsupported: %d %s", w.Code, w.Body)
+		}
 	}
-	if p := mac.stopped(1); p.SessionID != first.SessionID {
-		t.Fatalf("stopped %s", p.SessionID)
+	if mac.count(protocol.MethodInterruptTurn) != 0 || mac.count(protocol.MethodSteerTurn) != 0 {
+		t.Fatal("unsupported click changed the running turn")
 	}
-	if got := waitingIn(t, h, res.ThreadID)[1].Note; !strings.Contains(got, "正在停下手头这一步") {
-		t.Fatalf("it says %q", got)
-	}
-	if code := now(list[1].ID); code != 200 {
-		t.Fatalf("tapped twice: %d", code)
-	}
-	mac.noMore(1)
-	mac.killed(first)
-	next := mac.dispatched(2)
-	if next.SessionID != first.SessionID || next.ResumeRef == "" || !strings.HasPrefix(next.UserPrompt, "先别动标题") || !strings.Contains(next.UserPrompt, "没做完的接着做完") {
-		t.Fatalf("went on in %s (%q) with %q", next.SessionID, next.ResumeRef, next.UserPrompt)
-	}
-	wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "再加一个日期")
-	said := openThread(t, h, res.ThreadID).said()
-	if !strings.Contains(said, "已停下手头这一步") || !strings.Contains(said, "user: 先别动标题") || strings.Contains(said, "Alex 的记录") {
-		t.Fatalf("the conversation reads\n%s", said)
-	}
-	mac.done(next)
-	if last := mac.dispatched(3); last.UserPrompt != "再加一个日期" {
-		t.Fatalf("then came %q", last.UserPrompt)
+	mac.done(first)
+	for i, text := range []string{"再加一个日期", "先别动标题"} {
+		got := mac.dispatched(i + 2)
+		if got.UserPrompt != text {
+			t.Fatal(got.UserPrompt)
+		}
+		mac.done(got)
 	}
 }
 
@@ -100,7 +84,7 @@ func TestWaitingWordsBeginAConversationOfTheirOwn(t *testing.T) {
 	if mac.count(protocol.MethodInterruptTurn) != 0 {
 		t.Fatal("the running turn was touched")
 	}
-	wantWaiting(t, h, res.ThreadID, "", "")
+	wantWaiting(t, h, res.ThreadID, "apart", "已另开", "查一下明天的天气")
 	if said := openThread(t, h, out.ThreadID).said(); said != "user: 查一下明天的天气" {
 		t.Fatalf("the new one reads\n%s", said)
 	}

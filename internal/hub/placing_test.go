@@ -96,8 +96,10 @@ func TestSentenceReachesTheTurnThatRuns(t *testing.T) {
 	a := chat(t, h, "整理值班手册", nil)
 	mac.dispatched(1)
 	d.says(decide.Say, "整理值班手册", 0.95)
-	if res := atHome(t, h, "再加一节交接", nil); res.ThreadID != a.ThreadID || !res.Steered {
-		t.Fatalf("%+v", res)
+	held := atHome(t, h, "再加一节交接", nil)
+	mustSteer(t, h, held)
+	if held.ThreadID != a.ThreadID {
+		t.Fatalf("%+v", held)
 	}
 	if n := mac.count(protocol.MethodDispatchCommand); n != 1 {
 		t.Fatalf("%d turns run in one conversation", n)
@@ -496,8 +498,9 @@ func TestAnswersStayUnderTheirMessages(t *testing.T) {
 	first.Go(func() { a = tellFeishu(t, h, "om_a", "整理值班手册") })
 	<-setting
 	b := tellFeishu(t, h, "om_b", "顺便把日期补全")
+	mustSteer(t, h, b)
 	first.Wait()
-	if a.ThreadID == "" || b.ThreadID != a.ThreadID || !b.Steered {
+	if a.ThreadID == "" || b.ThreadID != a.ThreadID {
 		t.Fatalf("wrong fixture: %+v then %+v", a, b)
 	}
 	for i, turn := range []struct{ id, answer string }{{"om_b", "手册分三章"}, {"om_c", "第二章是值班表"}, {"om_d", "第三章是交接"}} {

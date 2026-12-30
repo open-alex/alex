@@ -232,7 +232,7 @@ func startsOfTurns() []startOfTurn {
 				tell(w.T, w.h, id, words, picks(picked))
 				return w.next()
 			}},
-		{"the conversation's page while a turn runs", there, []string{"keepWords", "sendTogether"}, anyTier,
+		{"the conversation's page while a turn runs", there, []string{"keepWords", "sendWaitingWord"}, anyTier,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				cmd := w.runs(id)
 				stops := w.mac.count(protocol.MethodInterruptTurn)
@@ -264,11 +264,10 @@ func startsOfTurns() []startOfTurn {
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				stops := w.mac.count(protocol.MethodInterruptTurn)
 				back := w.waits(id, words, picked)
-				if got := webCall(w.T, w.h, "POST", "/api/v1/followups/"+back+"/now", nil, nil); got.Code != 200 {
+				if got := webCall(w.T, w.h, "POST", "/api/v1/followups/"+back+"/now", nil, nil); got.Code != 409 || w.mac.count(protocol.MethodInterruptTurn) != stops {
 					w.Fatalf("%d %s", got.Code, got.Body)
 				}
-				w.mac.stopped(stops + 1)
-				w.mac.killed(w.mac.dispatched(w.seen))
+				w.mac.done(w.mac.dispatched(w.seen))
 				return w.next()
 			}},
 		{"the device was too busy at first", there, nil, anyTier,
@@ -668,7 +667,7 @@ func startsOfTurns() []startOfTurn {
 				}
 				return again
 			}},
-		{"what waits there, in a conversation of its own", later, []string{"beginApart"}, waitsForTurn,
+		{"what waits there, in a conversation of its own", later, []string{"transferFollowup"}, waitsForTurn,
 			func(w *tierDesk, id domain.ThreadID, _, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
 				back := w.waits(id, words, picked)
 				runs := w.mac.dispatched(w.seen)
@@ -967,7 +966,7 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 func TestEveryStartOfATurnHasARow(t *testing.T) {
 	begins := map[string]bool{
 		"Send": true, "IntakeSend": true, "start": true, "startTurn": true, "sendInto": true,
-		"carryOut": true, "sendQueued": true, "sendPromoted": true, "sendTogether": true, "keepWords": true,
+		"carryOut": true, "sendQueued": true, "sendPromoted": true, "sendWaitingWord": true, "keepWords": true,
 		// A queued handoff keeps the original receipt but may send a new
 		// command ID. Both paths issue a real device command.
 		"SendDispatch": true, "sendDispatch": true,
@@ -980,17 +979,16 @@ func TestEveryStartOfATurnHasARow(t *testing.T) {
 		"readForward":         "TestFeishuForwardIsQuotedNotAnInstruction",
 		"routeHandlers":       "the taps on a question and on a wrong place, in pickRoute and moveRoute",
 		"routeFromCard":       "the taps in Feishu, in pickRoute",
-		"sendHeld":            "words that waited, in sendTogether",
+		"sendHeld":            "words that waited, in sendWaitingWord",
 		"sayNarrower":         "",
 		"startLess":           "TestWhatHasNotBegunGoesByWhatIsAllowedByThen",
-		"takeAlong":           "TestOtherWordsStillWait: a turn that runs takes the words in, with what it has",
 		"continueInterrupted": "",
 		"toDesk":              "TestDeskKeepsToTheTiers",
 		"tendDesk":            "TestDeskKeepsToTheTiers",
 		"deskStart":           "TestDeskKeepsToTheTiers",
 		"dispatch":            "TestAgentPlansParallelWork: only read-only child and synthesis commands",
 		"startReading":        "TestTheStepsOfAMeetingReadAndNobodyJudgesThem",
-		"start":               "every row whose words go to a device, through Send, sendInto or sendTogether",
+		"start":               "every row whose words go to a device, through Send, sendInto or sendWaitingWord",
 	}
 	rows := map[string]bool{}
 	for _, way := range startsOfTurns() {

@@ -53,6 +53,7 @@ type timelineRoute struct {
 }
 
 type saidShort struct {
+	At         time.Time        `json:"at,omitzero"`
 	Incomplete bool             `json:"incomplete,omitempty"`
 	ID         domain.MessageID `json:"id"`
 	Text       string           `json:"text"`
@@ -88,16 +89,19 @@ type timelineRow struct {
 	Turn        domain.MessageID           `json:"turn,omitempty"`
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
 
-	From  *saidFrom      `json:"from,omitempty"`
-	Sent  string         `json:"external_msg_id,omitempty"` // what the page he said it on calls it
-	State string         `json:"state,omitempty"`           // unsent, queued, running, owner, done, failed or stopped
-	Note  string         `json:"note,omitempty"`
-	Words string         `json:"words,omitempty"` // the number of what has not gone out
-	Now   bool           `json:"now,omitempty"`   // see followupView
-	Apart bool           `json:"apart,omitempty"`
-	Auto  bool           `json:"auto,omitempty"`
-	Route *timelineRoute `json:"route,omitempty"`
-	Quote *quotedLine    `json:"quote,omitempty"`
+	From     *saidFrom       `json:"from,omitempty"`
+	Sent     string          `json:"external_msg_id,omitempty"` // what the page he said it on calls it
+	State    string          `json:"state,omitempty"`           // unsent, queued, running, owner, done, failed or stopped
+	Note     string          `json:"note,omitempty"`
+	Words    string          `json:"words,omitempty"` // the number of what has not gone out
+	Now      bool            `json:"now,omitempty"`   // see followupView
+	Apart    bool            `json:"apart,omitempty"`
+	MovedTo  domain.ThreadID `json:"moved_to,omitempty"`
+	Decision string          `json:"decision,omitempty"`
+	Sending  bool            `json:"sending,omitempty"`
+	Auto     bool            `json:"auto,omitempty"`
+	Route    *timelineRoute  `json:"route,omitempty"`
+	Quote    *quotedLine     `json:"quote,omitempty"`
 
 	Session    domain.SessionID `json:"session_id,omitempty"`
 	To         []saidShort      `json:"to,omitempty"`
@@ -428,6 +432,11 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		state, note = howItStands(b, talk, asked[len(asked)-1])
 	}
 	for _, l := range p.said {
+		// The original queue row links to this child. Keep the child answer
+		// and its attribution, but never echo the transferred input.
+		if l.Transferred {
+			continue
+		}
 		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", At: l.At, Turn: asked[0].input, State: state, Note: note, line: l}, talk)
 	}
 	b.ends(talk, asked, p.said)
@@ -538,6 +547,9 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []d
 		for i, s := range spots {
 			here := b.rows[s.ThreadID][s.ID]
 			for k := len(here) - 1; k >= 0; k-- {
+				if here[k].Kind == "said" {
+					here[k].At = s.At // time received, independent of when the turn began
+				}
 				rows = append(rows, here[k])
 			}
 			if from, since = s.Row, s.At; len(rows) < limit {
@@ -559,6 +571,9 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []d
 	}
 	waiting, err := b.waiting(ctx, since, until, only)
 	for _, w := range waiting {
+		if slices.ContainsFunc(rows, func(r *timelineRow) bool { return r.ID == w.ID }) {
+			continue // the delivery and the queue read overlapped
+		}
 		k := len(rows)
 		for k > 0 && rows[k-1].At.After(w.At) {
 			k--
@@ -798,7 +813,7 @@ func (b *timeline) botsOf(ctx context.Context, keys []string) (map[string]string
 
 // waiting lists what the owner said in a stretch of time and has not gone out yet.
 func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []domain.ThreadID) (out []*timelineRow, err error) {
-	threads, err := b.h.store.WaitingThreads(ctx, store.FollowupUnsent)
+	threads, err := b.h.store.WaitingThreads(ctx, store.FollowupUnsent, store.FollowupApart)
 	if err == nil {
 		err = b.sort(ctx, threads)
 	}
@@ -813,7 +828,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 		if err != nil || !b.h.localProfileAllowed(ctx, th) {
 			continue
 		}
-		list, err := b.h.store.Followups(ctx, tid)
+		list, err := b.h.store.VisibleFollowups(ctx, tid)
 		if err != nil {
 			return nil, err
 		}
@@ -831,9 +846,11 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 				continue
 			}
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
-				State: "queued", Note: v.Note, Words: f.ID, Now: v.Now, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
+				State: "queued", Note: v.Note, Words: f.ID, MovedTo: v.MovedTo, Decision: v.Decision, Sending: f.Status == store.FollowupSending, Now: v.Now, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
 			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
 				r.State = "unsent"
+			} else if f.Status == store.FollowupApart {
+				r.State = "apart"
 			}
 			if by.feishuRoute != nil {
 				bots, err := b.botsOf(ctx, []string{f.Key})
@@ -1034,15 +1051,16 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 var errNotOnTimeline = errors.New("not on the timeline")
 
 type timelineWholeView struct {
-	Incomplete bool             `json:"incomplete"` // the last message, separate from truncation in earlier parts
-	ID         domain.MessageID `json:"id"`
-	Session    domain.SessionID `json:"session_id,omitempty"`
-	Before     []saidShort      `json:"before,omitempty"` // what the same turn had answered until then
-	Text       string           `json:"text"`
-	Truncated  bool             `json:"truncated"`
-	ToolRuns   []ToolRunSummary `json:"tool_runs"`
-	Ran        *turnRan         `json:"ran,omitempty"`
-	Usage      *turnUsed        `json:"usage,omitempty"`
+	Cuts       map[domain.MessageID]store.DraftCut `json:"cuts,omitempty"`
+	Incomplete bool                                `json:"incomplete"` // the last message, separate from truncation in earlier parts
+	ID         domain.MessageID                    `json:"id"`
+	Session    domain.SessionID                    `json:"session_id,omitempty"`
+	Before     []saidShort                         `json:"before,omitempty"` // what the same turn had answered until then
+	Text       string                              `json:"text"`
+	Truncated  bool                                `json:"truncated"`
+	ToolRuns   []ToolRunSummary                    `json:"tool_runs"`
+	Ran        *turnRan                            `json:"ran,omitempty"`
+	Usage      *turnUsed                           `json:"usage,omitempty"`
 }
 
 // turnRan is what a turn ran with: the last one, if several executors had it.
@@ -1118,7 +1136,7 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 		view.Session, view.Text, view.Truncated = m.SessionID, whole[0].Content, whole[0].Truncated
 		view.Incomplete = whole[0].Truncated || whole[0].Unfinished
 		for _, m := range whole[1:] {
-			view.Before, view.Truncated = append(view.Before, saidShort{ID: m.ID, Text: m.Content, Incomplete: m.Truncated || m.Unfinished}), view.Truncated || m.Truncated
+			view.Before, view.Truncated = append(view.Before, saidShort{ID: m.ID, At: m.CreatedAt, Text: m.Content, Incomplete: m.Truncated || m.Unfinished}), view.Truncated || m.Truncated
 		}
 	}
 	if row.step == nil || row.step.turn == nil {
@@ -1130,6 +1148,9 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 	}
 	h.restorePublicProgress(ctx, runs)
 	view.ToolRuns = toolRunsShown(runs)
+	if view.Cuts, err = h.store.DraftCuts(ctx, m.ThreadID); err != nil {
+		return view, err
+	}
 	view.Ran, view.Usage, err = ranWith(ctx, h, m.ThreadID, row.step.turn)
 	return view, err
 }

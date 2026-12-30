@@ -193,7 +193,7 @@ func TestWordsInBetweenDoNotTearATable(t *testing.T) {
 	cmd := mac.dispatched(1)
 	mac.works(cmd, "cli-1")
 	mac.says(cmd, "1", swim+weekly+weeks(1, 2)+"| 第 3")
-	tell(t, h, res.ThreadID, "明天星期几", nil)
+	mustSteer(t, h, tell(t, h, res.ThreadID, "明天星期几", nil))
 	var p protocol.SteerTurnParams
 	if mac.wait(protocol.MethodSteerTurn, 1, &p); !strings.HasSuffix(p.Prompt, "断在这里：\n"+weekly+weeks(1, 2)+"| 第 3") {
 		t.Fatalf("told %q", p.Prompt)

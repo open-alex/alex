@@ -159,7 +159,9 @@ func deskRuns(ctx context.Context, h *Hub, req *SendRequest, on []domain.NodeID)
 // toDesk shares one classification budget between stopping, continuing a
 // conversation and handing the whole sentence to the desk.
 func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, tid domain.ThreadID) (SendResult, error) {
-	if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
+	if deferBusyCheck(ctx, h, &req, tid, places) {
+		// Keep the original destination while the desk is working.
+	} else if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
 		log.By, log.Choice, log.Sure = v.by.label(), verb, v.Sure
 		log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 		if target.ID != "" {
@@ -179,10 +181,11 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 		return SendResult{}, err
 	}
 	picks, _ := json.Marshal(SendRequest{NodeName: req.NodeName, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Tier: req.Tier, CWD: req.CWD,
-		ProjectID: req.ProjectID, PermissionMode: req.PermissionMode, WriteIntent: req.WriteIntent, Labels: req.Labels})
+		ProjectID: req.ProjectID, FiledIn: req.FiledIn, Isolation: req.Isolation, ScopeRoots: req.ScopeRoots, Repository: req.Repository, Nodes: req.Nodes, PermissionMode: req.PermissionMode, WriteIntent: req.WriteIntent, Labels: req.Labels})
 	req.picks = string(picks)
 	// They are for the work and not for who hands it out.
 	req.NodeName, req.Model, req.Effort, req.CWD, req.ProjectID, req.WriteIntent, req.Labels = "", "", "", "", "", false, nil
+	req.FiledIn, req.Repository, req.ScopeRoots = "", nil, nil
 	if _, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
 		req.Tier, req.Harness = "", ""
 	}
@@ -192,6 +195,9 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 
 func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place) (place, string, verdict) {
 	c := readClassifier(ctx, h)
+	if req.review != nil {
+		c.Candidates = slices.DeleteFunc(c.Candidates, func(v ClassifierCandidate) bool { return v.Endpoint == "" || !v.mayStop() })
+	}
 	if !c.On || len(c.Candidates) == 0 || len(req.AssetIDs) > 0 || h.classifier.rests(placeKey, h.now()) {
 		return place{}, "", verdict{}
 	}
@@ -294,7 +300,6 @@ func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult
 		return took, false, nil // written down when its turn begins, see deskTurn
 	}
 	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, domain.NewID("said"))
-	words := *req
 	e, fresh, err := h.store.AddDeskEvent(ctx, store.DeskEvent{Key: store.DeskSaidKey(req.ExternalMsgID), Kind: store.DeskSaid, Text: req.Prompt, Urgent: req.Urgent, Picks: withFiles(req.picks, req.AssetIDs), At: h.now()})
 	if err != nil {
 		return took, false, err
@@ -302,12 +307,9 @@ func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult
 	if !fresh && e.Began { // the desk was told of it while his page did not hear back
 		return took, true, nil
 	}
-	return func(res SendResult, err error) {
-		switch {
-		case err != nil:
+	return func(_ SendResult, err error) {
+		if err != nil {
 			_ = h.store.ForgetDeskEvent(context.WithoutCancel(ctx), e.ID)
-		case words.Urgent && res.Held:
-			go cutInSoon(context.WithoutCancel(ctx), h, words.ExternalMsgID, words.ownerBinding)
 		}
 	}, false, nil
 }
@@ -318,18 +320,6 @@ func withFiles(picks string, files []string) string {
 	p.AssetIDs = files
 	raw, _ := json.Marshal(p)
 	return string(raw)
-}
-
-// cutInSoon has the desk hear at once what he did not want to wait. A turn that has only
-// just begun cannot be cut short yet, so it is tried again for a while.
-func cutInSoon(ctx context.Context, h *Hub, number, by string) {
-	for range 60 {
-		f, err := h.store.FollowupBy(ctx, "", number)
-		if err != nil || f.Status != store.FollowupHeld || f.Now || sayNow(context.WithValue(ctx, holding{}, nil), h, f.ID, by) == nil {
-			return
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
 }
 
 // pastDesk notes that he began a conversation himself, which the desk is to know of.
@@ -351,14 +341,14 @@ func deskOpen(ctx context.Context, h *Hub) ([]store.DeskEvent, error) {
 		}
 		gone := e.Input != "" && isRecalled(ctx, h, e.Input)
 		if f, err := h.store.FollowupBy(ctx, "", number); err == nil && !gone {
-			if gone = f.Status == store.FollowupDropped; !gone {
+			if gone = f.Status == store.FollowupDropped || f.Status == store.FollowupApart; !gone {
 				return f.Status != store.FollowupSent
 			}
 		}
 		if gone {
 			_, _ = h.store.SettleDeskEvent(ctx, e.ID, store.DeskDismissed, say.T("本人撤回了，或者挪到别的对话去了"))
 		}
-		return gone
+		return gone || e.Input == "" && !e.Began
 	}), err
 }
 

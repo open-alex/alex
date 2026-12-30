@@ -319,10 +319,12 @@ type turnInput struct {
 }
 
 type SendRequest struct {
-	afterQuota           []quotaPart         // already done for the same request before waiting
-	FromChatPage         bool                `json:"from_chat_page,omitempty"` // UI origin only; never grants access
-	Recognition          *projectRecognition `json:"project_recognition,omitempty"`
-	saidAt               string              // where the owner said what is now handed to another executor
+	review               *busyReview             // deferred control checks on a busy page
+	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
+	afterQuota           []quotaPart             // already done for the same request before waiting
+	FromChatPage         bool                    `json:"from_chat_page,omitempty"` // UI origin only; never grants access
+	Recognition          *projectRecognition     `json:"project_recognition,omitempty"`
+	saidAt               string                  // where the owner said what is now handed to another executor
 	controlNotice        string
 	boundedWork          bool
 	onlyTool             string // the turn has this tool and no other

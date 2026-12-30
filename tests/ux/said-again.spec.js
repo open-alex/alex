@@ -76,7 +76,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const waiting = waits(page);
       await expect(waiting).toContainText("顺便把日志也发我");
       await box(page).fill("另外");
-      await button(waiting, "删除").click();
+      await button(waiting, "撤回").click();
       await expect(waiting).toHaveCount(0);
       await expect(box(page)).toHaveValue("另外\n顺便把日志也发我");
       await expect(page.locator("main").getByText("notes.txt")).toBeVisible();

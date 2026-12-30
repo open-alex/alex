@@ -21,9 +21,8 @@ import (
 )
 
 // A conversation does one thing at a time. What is said while a turn is queued,
-// running or waiting for an approval is kept first. Then the running turn takes
-// it in, if it can, or it becomes the next turn. Nothing is handed over that is
-// not kept, so a restart, a refusal or a lost connection does not lose it.
+// running or waiting for an approval is kept first, one request per turn.
+// A manual steer and an independent transfer claim the same durable record.
 
 // keptWords is what a request leaves out when it is stored, and the request.
 type keptWords struct {
@@ -60,21 +59,6 @@ func unpack(f store.Followup) SendRequest {
 	req.picks = k.Picks
 	req.followup, req.message = f.ID, f.Message
 	return req
-}
-
-// alike tells whether two sentences can be one turn: only the words, the files
-// and which message they came in differ.
-func alike(a, b SendRequest) bool {
-	bare := func(r SendRequest) string {
-		r.Prompt, r.modelPrompt, r.AssetIDs, r.ExternalMsgID, r.asked = "", "", nil, "", ""
-		if r.feishuRoute != nil {
-			route := *r.feishuRoute
-			route.ReplyTo = ""
-			r.feishuRoute = &route
-		}
-		return pack(r)
-	}
-	return bare(a) == bare(b)
 }
 
 type (
@@ -140,14 +124,27 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		}
 		return res, err
 	}
-	took, done, err := atDesk(ctx, h, &req)
+	held, release := hold(ctx, h, req.ThreadID)
+	took, done, err := atDesk(held, h, &req)
 	if done || err != nil {
+		release()
 		return SendResult{ThreadID: req.ThreadID}, err
 	}
-	held, release := hold(ctx, h, req.ThreadID)
-	defer release()
 	res, err := sendInto(held, h, req)
 	took(res, err)
+	release()
+	if err == nil && res.Held && req.review != nil && req.review.started {
+		// A fast stop can still answer on the same request. Neither the lock
+		// nor FIFO waits for the classifier; slow controls update the page.
+		select {
+		case answer := <-req.review.reply:
+			if answer.ThreadID != "" {
+				return answer, nil
+			}
+		case <-time.After(80 * time.Millisecond):
+		case <-ctx.Done():
+		}
+	}
 	return res, err
 }
 
@@ -258,7 +255,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	tier := tierOf(ctx, h, req) // as things stand. What it goes out with is decided then
 	res := SendResult{ChatID: th.ChatID, ThreadID: th.ID, Held: true}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: th.ID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld,
-		At: h.now(), Message: cmp.Or(req.message, domain.MessageID(domain.NewID("msg"))), Again: req.again, Request: pack(asBefore(ctx, h, req, last))}
+		At: h.now(), Ceiling: tier, Message: cmp.Or(req.message, domain.MessageID(domain.NewID("msg"))), Again: req.again, Request: pack(asBefore(ctx, h, req, last))}
 	var cur store.MissionMailboxItem
 	if len(turns) > 0 {
 		cur = turns[len(turns)-1].Item
@@ -294,7 +291,13 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		}
 	}
 	f.Instead = changedMind(ctx, h, req, f, last)
-	if f.Instead || len(waiting) == 0 && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning && hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession && req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last) {
+	// Only an explicit urgent selection or a trusted control can bypass FIFO.
+	urgent := req.Urgent && req.ownerBinding == webOwner && isDesk(ctx, h, th.ID) && ordinary(f, req)
+	control := len(waiting) == 0 && (req.Channel == sessionSend && req.by.Helps || req.chose)
+	canJoin := (urgent || control) && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning &&
+		hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession &&
+		req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last)
+	if f.Instead || canJoin {
 		f.Turn = cur.ID
 		req.adding, req.followup, req.message = &f, f.ID, f.Message
 		if into, err := h.startTurn(ctx, req); err == nil {
@@ -311,6 +314,9 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	}
 	turns, _, _ = underWay(ctx, h, th.ID)
 	res.StatusText = followupNote(ctx, h, f, turns)
+	if f.Status == store.FollowupHeld && !f.Instead && cur.ID != "" && !req.Urgent {
+		considerFollowup(ctx, h, req, th, last, cur, waiting, f)
+	}
 	return res, nil
 }
 
@@ -598,20 +604,20 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 		return 1
 	})
 	for len(held) > 0 {
-		req, n := due(ctx, h, held[0]), 1
-		for n < len(held) && alike(req, due(ctx, h, held[n])) {
-			n++
-		}
+		req := due(ctx, h, held[0])
 		if awaits(ctx, h, held[0]) == "" {
 			if release, ok := itsTurn(ctx, h, held[0]); ok {
-				res, ids, err := sendTogether(ctx, h, held[:n], req.PermissionMode)
+				res, ids, err := sendWaitingWord(ctx, h, held[0], req)
 				if release(); err != nil {
 					return sendHeld(ctx, h, tid, append(tried, held[0].ID)...)
 				}
 				return res, ids
 			}
 		}
-		held = held[n:]
+		if ordinary(held[0], req) {
+			break // Never let an available device reorder two ordinary requests.
+		}
+		held = held[1:]
 	}
 	return SendResult{}, nil
 }
@@ -639,23 +645,10 @@ func onlyWaited(ctx context.Context, h *Hub, last store.Delivery, status string)
 	return latest.Resolver == voidWaited && !latest.CreatedAt.Before(last.Item.EnqueuedAt)
 }
 
-// sendTogether makes one turn of what was said one after the other.
-func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domain.PermissionMode) (SendResult, []string, error) {
-	var req SendRequest
-	var ids, words, prompts []string
-	var assets []string
-	for _, f := range list {
-		req = unpack(f)
-		ids, words, prompts, assets = append(ids, f.ID), append(words, req.Prompt), append(prompts, req.modelPrompt), append(assets, req.AssetIDs...)
-	}
-	req.together, req.PermissionMode = list, tier
-	req.Prompt, req.modelPrompt, req.AssetIDs = strings.Join(words, "\n\n"), strings.Join(prompts, "\n\n"), assets
-	// Cards are open already if the device turned these away before. The last one
-	// gets the answer.
-	card, before := h.feishuLive.cardOf(replyRow(ctx, h, req)), list[:len(list)-1]
-	for _, f := range before {
-		h.feishuLive.letGo(replyRow(ctx, h, unpack(f)))
-	}
+// Each ordinary followup owns its own delivery and reply, even with identical settings.
+func sendWaitingWord(ctx context.Context, h *Hub, f store.Followup, req SendRequest) (SendResult, []string, error) {
+	req.together = []store.Followup{f}
+	card := h.feishuLive.cardOf(replyRow(ctx, h, req))
 	var res SendResult
 	err := inDefaultProject(ctx, h, &req) // the look back that it waited for is over
 	if err == nil {
@@ -667,27 +660,21 @@ func sendTogether(ctx context.Context, h *Hub, list []store.Followup, tier domai
 	case err != nil:
 		why := failureReason(ctx, h, err)
 		if req.firing != nil {
-			why = whyNot(domain.Trigger{ID: req.firing.Trigger, LastError: list[0].Why}, err)
+			why = whyNot(domain.Trigger{ID: req.firing.Trigger, LastError: f.Why}, err)
 		}
-		for _, f := range list {
-			giveBack(ctx, h, f, why)
-		}
+		giveBack(ctx, h, f, why)
 		return res, nil, err
 	default:
 		res.RouteAction = "append_warm"
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": req.ThreadID})
-	for _, f := range before {
-		endWait(ctx, h, unpack(f), say.T(feishuMerged), FeishuTurnStateMerged)
-		noLonger(ctx, h, f, say.T(feishuMerged))
-	}
 	if card != nil && res.RouteAction != "status_reply" {
 		joinTurn(ctx, h, card.outboxID, res)
 		h.feishuLive.showAgain(ctx, card, res)
 	} else {
 		answerLater(ctx, h, req, res)
 	}
-	return res, ids, nil
+	return res, []string{f.ID}, nil
 }
 
 // giveBack leaves it to whoever said it whether it is sent after all.
@@ -811,6 +798,12 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 
 // followupNote says how a sentence stands that has not gone out.
 func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.Delivery) string {
+	if f.Status == store.FollowupHeld && unpack(f).Urgent {
+		return say.T(noCutIn)
+	}
+	if f.Status == store.FollowupApart {
+		return say.T("已另开")
+	}
 	if f.Status == store.FollowupUnsent {
 		if carriedAuto(f) {
 			f.Why = carriedRefusal
@@ -849,49 +842,9 @@ func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.D
 		return words
 	}
 	if len(stepsAsked(ctx, h, cur.SessionID)) > 0 {
-		if sess, err := h.store.GetSession(ctx, cur.SessionID); err == nil && goesAlong(f, sess) {
-			return say.T("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它")
-		}
 		return say.T("它在等你批准，请先点那张批准卡片，这句随后送到")
 	}
 	return say.T("等它做完就发")
-}
-
-// goesAlong tells whether a waiting sentence can reach the executor together with
-// a refusal. Claude hears that much, although it reads nothing else at work.
-func goesAlong(f store.Followup, sess domain.Session) bool {
-	req := unpack(f)
-	return (hearsMidTurn(sess.Harness) || sess.Harness == domain.HarnessCC) && f.Status == store.FollowupHeld && f.Past == "" && !f.Narrower &&
-		len(req.AssetIDs) == 0 && !req.ForceNewSession && !req.WriteIntent && req.Channel != "trigger" && (req.Harness == "" || req.Harness == sess.Harness)
-}
-
-// takeAlong hands what the owner said while a step waited for him to the executor,
-// before it hears that he turned the step down: it is why. What the executor does
-// not take in is the next turn, as ever. The caller holds the conversation.
-func takeAlong(ctx context.Context, h *Hub, a domain.Approval) {
-	sess, err := h.store.GetSession(ctx, a.SessionID)
-	turns, _, e := underWay(ctx, h, a.ThreadID)
-	list, e2 := h.store.Followups(ctx, a.ThreadID)
-	if cmp.Or(err, e, e2) != nil || isToolAsk(a.ID) || sess.Status != domain.SessionWaitingApproval || len(turns) == 0 {
-		return
-	}
-	cur := turns[len(turns)-1].Item
-	for _, f := range list {
-		if f.Status == store.FollowupUnsent {
-			continue
-		}
-		if cur.SessionID != sess.ID || cur.StopAt != nil || cutOff(h, cur) || !goesAlong(f, sess) {
-			return
-		}
-		f.Turn = cur.ID
-		req := unpack(f)
-		req.adding = &f
-		res, err := h.startTurn(ctx, req)
-		if err != nil {
-			return
-		}
-		answerLater(ctx, h, req, res)
-	}
 }
 
 // goOn sends what waited for a turn that has ended.
@@ -1295,6 +1248,12 @@ func saidBefore(ctx context.Context, h *Hub, req *SendRequest) (SendResult, bool
 		return (req.ThreadID == "" || req.ThreadID == tid) && (text == req.Prompt || text == bounded)
 	}
 	f, err := h.store.FollowupBy(ctx, "", req.ExternalMsgID)
+	if err == nil && same(f.ThreadID, f.Text) && f.Status == store.FollowupDropped && f.Withdrawn {
+		return SendResult{ThreadID: f.ThreadID, RouteAction: "dropped"}, true, nil
+	}
+	if err == nil && same(f.ThreadID, f.Text) && f.Status == store.FollowupApart {
+		return SendResult{ThreadID: f.ThreadID, RouteAction: "moved", StatusText: say.T("已另开")}, true, nil
+	}
 	if err == nil && same(f.ThreadID, f.Text) && f.Status != store.FollowupDropped {
 		if res, done, err := sayNarrower(ctx, h, *req, f.ThreadID, f.Message); done || err != nil {
 			return res, done, err
@@ -1517,6 +1476,9 @@ func attachments(ctx context.Context, h *Hub, ids []string) (shown []domain.Mess
 
 // followupView is a waiting sentence as the page shows it under the conversation.
 type followupView struct {
+	Message     domain.MessageID           `json:"message_id,omitempty"`
+	MovedTo     domain.ThreadID            `json:"moved_to,omitempty"`
+	Decision    string                     `json:"decision,omitempty"`
 	ID          string                     `json:"id"`
 	Text        string                     `json:"text"`
 	Status      string                     `json:"status"`
@@ -1529,7 +1491,7 @@ type followupView struct {
 }
 
 func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupView {
-	list, _ := h.store.Followups(ctx, tid)
+	list, _ := h.store.VisibleFollowups(ctx, tid)
 	views := []followupView{}
 	if len(list) == 0 {
 		return views
@@ -1543,7 +1505,7 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 		}
 		files, _, _ := attachments(ctx, h, unpack(f).AssetIDs)
 		views = append(views, followupView{
-			ID: f.ID, Text: f.Text, Status: f.Status, Note: followupNote(ctx, h, f, turns), Attachments: files, At: f.At,
+			Message: f.Message, MovedTo: f.MovedTo, Decision: f.Decision, ID: f.ID, Text: f.Text, Status: f.Status, Note: followupNote(ctx, h, f, turns), Attachments: files, At: f.At,
 			Now: canCutIn(ctx, h, f, last, turns), Auto: carriedAuto(f), Apart: canBeginApart(ctx, h, f, th),
 		})
 	}
@@ -1656,7 +1618,7 @@ func dropHere(ctx context.Context, h *Hub, id, told, why string) error {
 		noLonger(ctx, h, f, told)
 	}
 	if err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) error {
-		f.Status = store.FollowupDropped
+		f.Status, f.Withdrawn = store.FollowupDropped, true
 		return nil
 	}); err == nil {
 		goneBefore(ctx, h, f)

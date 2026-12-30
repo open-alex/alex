@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { ToolRunSummary } from "@/api/client";
+import type { DraftCuts, ToolRunSummary } from "@/api/client";
 
 export function isFailedStatus(status?: string): boolean {
   const s = (status ?? "").toLowerCase();
@@ -86,4 +86,55 @@ export function turnParts(steps: ToolRunSummary[], answer: string | undefined, w
     }
   }
   return { groups, final };
+}
+
+// A message is a hard boundary even after a tool has been attached to a
+// later answer. Keep the original tool ID so a replay updates the same step.
+export function separateRuns(steps: ToolRunSummary[], markers: { id: string; at: string }[]) {
+  const before = new Map<string, ToolRunSummary[]>(), tail: ToolRunSummary[] = [];
+  const ordered = [...steps].sort((a, b) => compareTime(a.started_at, b.started_at));
+  for (const step of ordered) {
+    const next = step.started_at && markers.find((m) => compareTime(step.started_at, m.at) < 0);
+    if (!next) tail.push(step);
+    else {
+      const part = before.get(next.id) ?? [];
+      part.push(step);
+      before.set(next.id, part);
+    }
+  }
+  return { before, tail };
+}
+
+// Date.parse rounds to milliseconds, but two events can arrive in the same ms.
+export function compareTime(a?: string, b?: string) {
+  if (!a || !b) return 0;
+  const ms = Date.parse(a) - Date.parse(b);
+  if (ms !== 0) return ms;
+  const ns = (s: string) => Number((s.match(/\.(\d+)/)?.[1] ?? "").padEnd(9, "0"));
+  return ns(a) - ns(b);
+}
+
+// The same public paragraph can span more than one send. Slice by code
+// points (SQLite length), never UTF-16 offsets, and never duplicate the text.
+export function cutWords(cuts: DraftCuts | undefined, markers: string[]) {
+  const before = new Map<string, string>();
+  const remaining = (part: string | undefined, text: string) => {
+    if (!part || !cuts || !text) return text;
+    let start = 0, chars: string[] | undefined;
+    for (const id of markers) {
+      const cut = cuts[id];
+      if (!cut || cut.part !== part) continue;
+      chars ??= Array.from(text);
+      const words = chars.slice(start, cut.letters).join("");
+      if (words) before.set(id, words);
+      start = cut.letters;
+    }
+    return chars ? chars.slice(start).join("") : text;
+  };
+  const step = (s: ToolRunSummary) => {
+    if (!s.progress_before) return s;
+    const rest = remaining(s.id, s.progress_before);
+    return rest === s.progress_before ? s : { ...s, progress_before: rest };
+  };
+  return { before, remaining, step };
 }

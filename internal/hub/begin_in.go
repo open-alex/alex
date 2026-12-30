@@ -14,7 +14,9 @@ import (
 // mayBeginIn is for a conversation that he begins in a project. One that goes on stays
 // where it is listed.
 func mayBeginIn(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.ThreadID != "" {
+	// A continuation never files its current thread. Keep an explicit filing
+	// choice for a possible new conversation opened from the queue.
+	if req.ThreadID != "" && req.program {
 		req.FiledIn = ""
 	}
 	if req.FiledIn == "" {

@@ -54,9 +54,9 @@ function asks(entry, width) {
   });
 }
 
-// What was typed while it asked is the reason, and it is heard with the answer.
-function reasons(entry, width) {
-  test(`等批准时补的话，点拒绝就一起带给它，不再另发一次 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+// A refusal answers only the approval. Unrelated messages still take their own turns.
+function followups(entry, width) {
+  test(`等批准时补的话，点拒绝只回答审批，补的话另起一轮 ${entry} ${width}`, async ({ page, request, hubHome }) => {
     await page.setViewportSize({ width, height: 880 });
     const file = join(hubHome, "old");
     const thread = await ask(page, request, "打个标记 touch " + file);
@@ -66,15 +66,16 @@ function reasons(entry, width) {
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const waiting = waits(page);
     await expect(waiting).toContainText("说明文件不用动，那段改回去");
-    await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到。点「拒绝」会一起带给它");
+    await expect(waiting.getByRole("status")).toHaveText("它在等你批准，请先点那张批准卡片，这句随后送到");
     await capture(page, "words-wait");
     await card.getByRole("button", { name: "拒绝" }).click();
-    await expect(page.getByText("听到了：说明文件不用动，那段改回去").first()).toBeVisible();
+    await expect(page.getByText("办好了")).toBeVisible();
     await expect(waiting).toHaveCount(0);
     await expect(page.locator("[data-user-message]").filter({ hasText: "说明文件不用动，那段改回去" })).toHaveCount(1);
-    await capture(page, "words-went-along");
+    await capture(page, "words-next-turn");
     await expect.poll(async () => (await read(request, "threads/" + thread)).session.Status).toBe("completed");
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(1); // no turn of their own
+    await expect(page.locator("[data-turn-answer]")).toHaveText([/^没有执行：本人没有同意/, "办好了"]);
+    await expect(page.locator("[data-turn-answer]").first()).not.toContainText("说明文件不用动，那段改回去");
     expect(existsSync(file)).toBe(false);
   });
 }
@@ -148,13 +149,13 @@ function reads(entry, width) {
 for (const width of [390, 1440]) {
   asks("本机", width);
   reads("本机", width);
-  reasons("本机", width);
+  followups("本机", width);
 }
 test.describe(() => {
   test.use({ entry: "domain" });
   asks("域名", 390);
   reads("域名", 390);
-  reasons("域名", 390);
+  followups("域名", 390);
 });
 
 test("还没点就按停止，任务结束，旧的询问作废，再点批准说清楚，什么都没留下", async ({ page, context, request, hubHome }) => {

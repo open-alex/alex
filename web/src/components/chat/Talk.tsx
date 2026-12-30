@@ -8,14 +8,15 @@ import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Answer, Who, type Executor } from "@/components/chat/Answer";
 import { Asks, plain } from "@/components/chat/Asks";
 import { BrokenOff } from "@/components/chat/BrokenOff";
-import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisplayText } from "@/components/chat/chatUtils";
+import { extractDeltaBlock, harnessShortFromSender, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
 import { BeforeBranch } from "@/components/chat/Branch";
 import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
 import { EditSaid } from "@/components/chat/EditSaid";
 import { HandoverCard } from "@/components/chat/HandoverCard";
-import { isRunningStatus, turnParts } from "@/components/chat/LiveExecutionTimeline";
+import { InReplyTo, RunPart } from "./RunPart";
+import { compareTime, cutWords, isRunningStatus, separateRuns, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isModelRefused, ModelRefused } from "@/components/chat/ModelRefused";
@@ -33,7 +34,7 @@ import { Needs } from "@/components/home/Need";
 import { NoNeed } from "@/components/home/NoNeed";
 import { Ran } from "@/components/home/Ran";
 import { Reply, Trig } from "@/components/home/Reply";
-import { From, hourOf, Kept } from "@/components/home/SaidRow";
+import { From, hourOf, Kept, Moved } from "@/components/home/SaidRow";
 import { Day, Stream } from "@/components/home/Stream";
 import { usePlace } from "@/components/home/usePlace";
 import { useTimeline } from "@/components/home/useTimeline";
@@ -105,7 +106,20 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
   const { thread, session: sess, older_messages: older, newer_messages: past } = detail;
-  const id = thread.ID, msgs = useMemo(() => detail.messages ?? [], [detail.messages]);
+  const id = thread.ID;
+  const { msgs, waiting } = useMemo(() => {
+    const msgs = [...(detail.messages ?? [])];
+    const first = msgs[0]?.CreatedAt, last = msgs.at(-1)?.CreatedAt;
+    const waiting = new Map<string, NonNullable<ThreadDetail["followups"]>[number]>();
+    for (const w of detail.followups ?? []) {
+      const ID = w.message_id || w.id;
+      if (msgs.some((m) => m.ID === ID) || (older && compareTime(w.at, first) < 0) || (past && compareTime(w.at, last) > 0)) continue;
+      waiting.set(ID, w);
+      msgs.push({ ID, ThreadID: id, SessionID: "", SenderType: "pending", SenderID: "", Direction: "inbound", Content: w.text, Truncated: false,
+        TranscriptRef: "", TokenEstimate: 0, Attachments: w.attachments, CreatedAt: w.at });
+    }
+    return { msgs: msgs.sort((a, b) => compareTime(a.CreatedAt, b.CreatedAt)), waiting };
+  }, [id, detail.messages, detail.followups, older, past]);
   // Keep the join next to the actual rich answer. Until it exists (or
   // when reading a page with just the question), attach to its source.
   const [openFlows, setOpenFlows] = useState<Record<string, boolean>>({});
@@ -133,19 +147,35 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const { pane, toEnd, toLine, look } = place;
   useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
 
-  const { byMessage, loose } = useMemo(() => {
-    const byMessage = new Map<string, ToolRunSummary[]>();
+  const { byMessage, loose, cut, bodies, draft } = useMemo(() => {
+    const cut = cutWords(detail.cuts, msgs.map((m) => m.ID));
+    const bodies = new Map<string, string>();
+    const draft = cut.remaining(live.draftId, live.liveDraft);
+    const original = new Map<string, ToolRunSummary[]>(), byMessage = new Map<string, ToolRunSummary[]>();
+    const markers = msgs.map((m) => ({ id: m.ID, at: m.CreatedAt }));
+    const loose = separateRuns(runs.filter((r) => !r.message_id).map(cut.step), markers);
     for (const run of runs) {
       if (!run.message_id) continue;
-      const steps = byMessage.get(run.message_id);
-      if (steps) steps.push(run);
-      else byMessage.set(run.message_id, [run]);
+      const steps = original.get(run.message_id) ?? [];
+      steps.push(run);
+      original.set(run.message_id, steps);
     }
-    return { byMessage, loose: placeLooseRuns(runs.filter((r) => !r.message_id), msgs, older) };
-  }, [runs, msgs, older]);
-
-  // The page stops before the latest message, so what is going on now has no place at its end.
-  const waiting = past ? [] : (detail.followups ?? []);
+    for (const [reply, steps] of original) {
+      const index = markers.findIndex((m) => m.id === reply);
+      const split = separateRuns(steps.map(cut.step), markers.slice(0, Math.max(0, index)));
+      byMessage.set(reply, split.tail);
+      for (const [before, part] of split.before) loose.before.set(before, [...(loose.before.get(before) ?? []), ...part]);
+    }
+    for (const m of msgs) if (m.SenderType === "assistant") {
+      bodies.set(m.ID, cut.remaining(m.ID, turnParts(original.get(m.ID) ?? [], m.Content, false).final));
+    }
+    return { byMessage, loose, cut, bodies, draft };
+  }, [runs, msgs, detail.cuts, live.draftId, live.liveDraft]);
+  const current = msgs.find((m) => m.ID === detail.current_input);
+  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.SenderType === "pending";
+  const latest = msgs.filter(laterQuestion).at(-1);
+  const source = current && current !== latest ? current.Content : undefined;
+  const draftEnd = draft && draft === live.liveDraft && live.draftAt && msgs.find((m) => compareTime(live.draftAt, m.CreatedAt) < 0);
   const asked = (detail.approvals ?? []).filter((a) => a.Status === "pending");
   const where = detail.where, held = where && where.state !== "running" ? where.text : "";
   const running = sess?.Status === "running" || thread.Status === "running";
@@ -211,10 +241,11 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     const next = msgs.findIndex((it, j) => j > i && it.SenderType === "user");
     const said = plain(extractDeltaBlock(m.Content).clean) || (m.Attachments ?? []).map((f) => f.name).join("，");
     return [{ id: m.ID, text: said.slice(0, 200), answer: () => {
-      const last = msgs.slice(i + 1, next < 0 ? undefined : next).filter((it) => it.SenderType === "assistant" && it.Content).at(-1);
+      const last = msgs.find((it) => detail.reply_inputs?.[it.ID] === m.ID && it.Content) ??
+        msgs.slice(i + 1, next < 0 ? undefined : next).filter((it) => it.SenderType === "assistant" && !detail.reply_inputs?.[it.ID] && it.Content).at(-1);
       return last ? plain(turnParts(byMessage.get(last.ID) ?? [], last.Content, false).final || last.Content).slice(0, 300) : "";
     } }];
-  }), [msgs, byMessage]);
+  }), [msgs, byMessage, detail.reply_inputs]);
 
   // 看着它做的那几轮。写完换成回答时先是摊开的样子，再收起来。
   const watched = useRef(new Set<string>()).current;
@@ -230,6 +261,15 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
+    const w = waiting.get(m.ID);
+    if (w) return (
+      <SaidBubble text={w.text} files={w.attachments} at={at} pending={w.status === "apart" ? undefined : w.status === "unsent" ? "rejected" : "queued_offline"}>
+        {w.status === "apart" ? w.moved_to && <Moved to={w.moved_to} why={w.decision} /> :
+          <Kept id={w.id} at={w.status} note={w.note} why={w.decision} now={w.now} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
+            onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />}
+        <div className="hm-go"><time dateTime={w.at}>{at}</time></div>
+      </SaidBubble>
+    );
     if (m.SenderType === "user") {
       turn = m.ID;
       const { clean } = extractDeltaBlock(m.Content), line = lineOf.get(m.ID), quote = line?.quote, route = detail.routes?.[m.ID];
@@ -302,12 +342,16 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     const harness = harnessShortFromSender(m.SenderID, sess?.Harness), changed = harness !== who;
     who = harness;
     // 过程摊没摊开按他那句记着。中途又回了几段的，只有第一段接着用。
-    const upon = turn;
+    const upon = detail.reply_inputs?.[m.ID] ?? turn;
+    const question = msgs.find((q) => q.ID === upon);
+    const interrupted = question && msgs.slice(0, i).filter(laterQuestion).at(-1) !== question;
     turn = "";
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
-      <WrittenAt value={m.CreatedAt}><Answer id={m.ID} turn={upon || undefined} at={at} ended={m.CreatedAt} reading={place.reading}
-        fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
+      <WrittenAt value={m.CreatedAt}>
+        {interrupted && <InReplyTo text={question.Content} />}
+        <Answer id={m.ID} turn={upon || undefined} at={at} ended={m.CreatedAt} reading={place.reading}
+        fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={bodies.get(m.ID) ?? m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? named(harness, m.SenderID || m.SenderType) : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onBranch={onBranch && m.SessionID && !m.Unfinished && endsTurn(i) ? () => onBranch(m.ID) : undefined}
@@ -346,7 +390,11 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         if (m.SenderID === "handoff") return null;
         const task = runFor(taskRuns, m);
         const report = task && !words.length ? taskReport(task, m) : undefined;
-        const before = loose.before.get(m.ID);
+        const before = loose.before.get(m.ID) ?? [];
+        const part = detail.cuts?.[m.ID]?.part;
+        const replyId = before[0]?.message_id ?? (part && (runs.find((s) => s.id === part)?.message_id ?? part));
+        const owner = detail.reply_inputs?.[replyId ?? ""] || detail.current_input || turn;
+        const earlier = msgs.slice(0, i).filter(laterQuestion).at(-1);
         // 最新一问的分工，还在做的、没做完的摊开着；全做完了就收成一行，结论在它上面。
         const diagrams = placements.get(m.ID)?.map(flow =>
           <InlineFlow key={flow.id} flow={flow}
@@ -356,8 +404,9 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           <Fragment key={m.ID}>
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt ?? (older ? undefined : detail.branch?.messages.at(-1)?.CreatedAt)} />
-            {before && <div data-line={"before " + m.ID} className="companion-vrow"><Answer id={"before " + m.ID} text="" steps={before} active={going(before)} reading={place.reading} session={m.SessionID} onOpenDiff={onOpenDiff} /></div>}
-            <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && turn) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
+            <RunPart turn={owner} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID) ?? (draftEnd === m ? draft : "")}
+              source={owner !== earlier?.ID ? msgs.find((q) => q.ID === owner)?.Content : undefined} onOpenDiff={onOpenDiff} />
+            <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && (detail.reply_inputs?.[m.ID] || turn)) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
               {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
               {row(m, i, report)}
@@ -379,9 +428,10 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         </div>
       )}
       {!past && (atWork || live.liveDraft || loose.tail.length > 0 || stuck) && (
-        <div data-line="doing" data-part={turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
-          <Doing turn={turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} source={sess?.Harness ? <div className="ax-trace-source"><Who {...named(sess.Harness)} /><RunsWith session={sess} nodes={nodes} /></div> : undefined} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
-            steps={loose.tail} live={live} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
+        <div data-line="doing" data-run-part="tail" data-turn={detail.current_input || turn} data-part={detail.current_input || turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
+          {source && <InReplyTo text={source} />}
+          <Doing turn={detail.current_input || turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} source={sess?.Harness ? <div className="ax-trace-source"><Who {...named(sess.Harness)} /><RunsWith session={sess} nodes={nodes} /></div> : undefined} since={current?.CreatedAt ?? thread.UpdatedAt}
+            steps={loose.tail} live={{ ...live, liveDraft: draftEnd ? "" : draft }} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
         </div>
       )}
       {!past && detail.handover && (
@@ -391,14 +441,6 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       {!past && <Matter key={id} id={thread.MissionID} thread={id} onReview={onReview} />}
       {toPick && <div data-line="choice" className="companion-vrow"><Ways key={toPick.id} of={toPick} /></div>}
       {!past && <div data-line="asks" className="companion-vrow hm-asks"><Needs key={"approvals " + id} approvals={asked} readAt={readAt} nodeName={nodeName} raw /></div>}
-      {waiting.map((w) => (
-        <div key={w.id} data-line={w.id} className="companion-vrow">
-          <SaidBubble text={w.text} files={w.attachments} pending={w.status === "unsent" ? "rejected" : "queued_offline"}>
-            <Kept id={w.id} at={w.status} note={w.note} now={w.now} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
-              onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />
-          </SaidBubble>
-        </div>
-      ))}
       {children}
     </Stream>
   );

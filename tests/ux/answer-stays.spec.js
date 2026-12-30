@@ -215,6 +215,7 @@ test("它当场听到你插的话，先答一句，前后的字都不倒退，�
   await say(page, "看看项目 [FAKE:STREAM]");
   await expect(page.locator("[data-trace-disclosure]").first()).toContainText("正在运行");
   await say(page, "顺便看看测试");
+  await button(page.locator("[data-waiting]"), "插话").click();
   await expect(page.getByText("检查完成，可以继续。")).toBeVisible({ timeout: 15000 });
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   await page.waitForTimeout(600);

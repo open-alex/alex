@@ -102,13 +102,15 @@ func TestWhatIsSetIsNotGuessed(t *testing.T) {
 	d.mu.Lock()
 	d.wards = nil
 	d.mu.Unlock()
-	if res := chat(t, h, "提一下 mbp 的充电器", map[string]string{"thread_id": string(run.ThreadID), "node": "mac"}); !res.Steered {
-		t.Fatalf("%+v", res)
-	}
+	mustSteer(t, h, chat(t, h, "提一下 mbp 的充电器", map[string]string{"thread_id": string(run.ThreadID), "node": "mac"}))
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.wards) != 0 {
-		t.Fatal("asked about words that go to a running turn anyway")
+	// Asynchronous filing of the previous conversation can also ask about
+	// projects. Only the device/repository/project naming questions have "unsaid".
+	for _, options := range d.wards {
+		if _, naming := options["unsaid"]; naming {
+			t.Fatalf("asked where to run a manual steer: %v", options)
+		}
 	}
 }
 

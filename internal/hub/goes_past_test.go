@@ -961,7 +961,7 @@ func TestHisSessionIsToldUntilItHears(t *testing.T) {
 }
 
 // Of many questions only the last ones are passed on, and it is said how many are
-// not. Two that went out as one turn both count.
+// not. Two that waited behind his turn both count.
 func TestHowMuchOfTheirsHeIsNotTold(t *testing.T) {
 	h, cmds := ownerSite(t)
 	addTestCollaborator(t, h)
@@ -995,12 +995,14 @@ func TestHowMuchOfTheirsHeIsNotTold(t *testing.T) {
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": tid}, via)
 	}
 	answers(t, h, busy, "改了")
-	if both := nextDispatch(t, cmds); both.UserPrompt != "第九问\n\n第十问" {
-		t.Fatalf("%q", both.UserPrompt)
-	} else {
-		answers(t, h, both, "一起答")
+	for _, n := range []string{"九", "十"} {
+		cmd := nextDispatch(t, cmds)
+		if cmd.UserPrompt != "第"+n+"问" {
+			t.Fatalf("%q", cmd.UserPrompt)
+		}
+		answers(t, h, cmd, "第"+n+"答")
 	}
-	next(true, `{"别人":"第九问"}`, `{"别人":"第十问","助手":"一起答"}`)
+	next(true, `{"别人":"第九问","助手":"第九答"}`, `{"别人":"第十问","助手":"第十答"}`)
 }
 
 // A goal asks its owner something. What others still have to say there is no answer

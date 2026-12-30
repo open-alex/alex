@@ -27,6 +27,7 @@ import { useWhole } from "./useTimeline";
 
 interface Props {
   row: TimelineRow;
+  separated?: string;
   /** 上面紧挨着的就是它答的那一句，不用再说一遍答的是哪句。 */
   follows: boolean;
   /** 刚才一直看着它写出来，写完不收起。 */
@@ -49,7 +50,7 @@ function useOpened(turn: string, watched = false) {
 const quotable = (row: TimelineRow) => (row.kind === "failed" ? row.wrote : row.id.endsWith(":end") ? undefined : row.id);
 
 /** 一轮的结果、回执，和 Alex 自己来说的。 */
-export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAsked, onGoOn, onQuote }: Props) {
+export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watched, onAsked, onGoOn, onQuote }: Props) {
   const [, navigate] = useLocation();
   const { kind, thread } = row;
   useSeen(thread.id, false, 0, row.unread_reply ? row.id : undefined);
@@ -116,9 +117,9 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       }
     >
       <WrittenAt value={row.at}>
-        {full ? <Words whole={{ ...full, session_id: full.session_id ?? row.session_id }} /> : (
+        {full ? <Words whole={{ ...full, ...(separated !== undefined && { before: [], tool_runs: [], text: separated }), session_id: full.session_id ?? row.session_id }} /> : (
           <TurnOf value={row.session_id ?? ""}>
-            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={row.text} answer={!row.more} tableSource={row.half || row.incomplete ? "incomplete" : row.more ? "preview" : undefined} /></div>
+            <div className="md hm-c" data-turn-answer><MarkdownMessage evidence={kind === "receipt"} content={separated !== undefined && !row.more ? separated : row.text} answer={!row.more} tableSource={row.half || row.incomplete ? "incomplete" : row.more ? "preview" : undefined} /></div>
           </TurnOf>
         )}
       </WrittenAt>

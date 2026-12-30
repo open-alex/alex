@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/node"
@@ -226,7 +227,7 @@ func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 			Pictures:       r.Pictures,
 		}
 		if !r.StartedAt.IsZero() {
-			s.StartedAt = r.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+			s.StartedAt = r.StartedAt.UTC().Format(time.RFC3339Nano)
 		}
 		if r.CompletedAt != nil && !r.CompletedAt.IsZero() {
 			s.CompletedAt = r.CompletedAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
