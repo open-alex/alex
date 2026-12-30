@@ -165,6 +165,12 @@ func (s *Store) MarkRepeated(ctx context.Context, id domain.MessageID) error {
 	return s.SetSystemState(ctx, repeatedKey+string(id), "1")
 }
 
+// Repeated tells whether a sentence is shown elsewhere than where it stands.
+func (s *Store) Repeated(ctx context.Context, id domain.MessageID) bool {
+	v, err := s.GetSystemState(ctx, repeatedKey+string(id))
+	return err == nil && v != ""
+}
+
 // Talks reads the conversations a page of the timeline touches. A run of a schedule
 // is only one of them if the owner said something there.
 func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]*Talk, error) {

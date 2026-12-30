@@ -203,4 +203,21 @@ func TestProjectSharedRepositories(t *testing.T) {
 	if e != nil || len(projects[0].Repositories) != 1 || len(projects[1].Repositories) != 2 {
 		t.Fatal("unlink changed shared project")
 	}
+	old := projects[0]
+	edit := Project{ID: old.ID, Revision: old.Revision, Name: "Atlas 2", Description: "changed",
+		Folders: []ProjectFolder{{Path: "/ignored"}}, Repositories: []RepositoryLink{{ID: "ignored"}}}
+	if _, e = s.EditProject(ctx, Project{ID: old.ID, Name: "without revision"}); e == nil {
+		t.Fatal("accepted edit without revision")
+	}
+	if _, e = s.EditProject(ctx, edit); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.EditProject(ctx, edit); e == nil {
+		t.Fatal("stale edit")
+	}
+	projects, e = s.ListProjects(ctx)
+	old.Name, old.Description = edit.Name, edit.Description
+	if e != nil || projects[0].Revision != old.RevisionID() {
+		t.Fatalf("name edit changed associations: %+v %v", projects, e)
+	}
 }

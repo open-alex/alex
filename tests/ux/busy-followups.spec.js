@@ -20,7 +20,9 @@ async function begin(page, request, site, desk, width, home = desk) {
     desk: true, active_session_ids: active,
     answers: { "hub.steer_turn": (v) => { steers.push(v.prompt); return {}; } },
   });
-  const say = async (text) => {
+  const say = async (text, pinDesk = desk && home && active.length > 0) => {
+    // 总台忙着时首页的话默认交给新接待；要排进正在做的这条，就指定「主会话」。
+    if (pinDesk) await button(page, "主会话").click();
     const box = page.locator("main textarea:visible");
     await box.fill(text);
     await button(page, home ? "发送" : "发送消息").click();
@@ -72,6 +74,30 @@ async function begin(page, request, site, desk, width, home = desk) {
   else await expect(page.locator("main [data-steps]").first()).toContainText(before);
   return { device, first, say, start, end, tool, report, steers };
 }
+
+test("总台忙时，首页没指定去向的新问题由下一条对话接待，原来的继续做", async ({ page, request, site }) => {
+  const { device, first, say, start, end, steers } = await begin(page, request, site, true, 1440);
+  try {
+    await say(extra, false);
+    const next = await start();
+    expect(next.desk).toBe(true);
+    expect(next.thread_id).not.toBe(first.thread_id);
+    expect(next.user_prompt).toContain(extra);
+    expect(next.ledger_block).toContain(first.thread_id);
+    await expect(page.locator("main [data-waiting]")).toHaveCount(0);
+    const reply = "可以按项目归类。";
+    await end(next, reply);
+    await expect(page.locator("main")).toContainText(reply);
+    await end(first, later);
+    await expect(page.locator("main")).toContainText(later);
+    await page.reload();
+    await expect(page.locator("main [data-user-message]")).toHaveText([question, extra]);
+    await expect(page.locator("main")).toContainText(reply);
+    await expect(page.locator("main")).toContainText(later);
+    expect(steers).toEqual([]);
+    await capture(page, "rotation");
+  } finally { device.leave(); }
+});
 
 // Check visible words, their order, and their multiplicity in the feed, excluding sidebar copies.
 async function inOrder(page, words) {

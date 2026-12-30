@@ -11,6 +11,7 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
+import { DeviceTabs } from "./DeviceTabs";
 import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type Project, type RepoSelection } from "@/api/client";
@@ -44,7 +45,7 @@ export function RepositoriesPage() {
   });
   const [, navigate] = useLocation();
   const repoId = new URLSearchParams(useSearch()).get("repo");
-  const [view, setView] = useState<View>("project");
+  const [view, setView] = useState<View>("all");
   const [filter, setFilter] = useState("");
   const [panel, show] = useState<"scan" | "import" | "link" | null>(null);
   const [editor, edit] = useState<{
@@ -82,15 +83,8 @@ export function RepositoriesPage() {
     select(next);
   };
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <PageHead path="/repositories">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<Plus size={15} />}
-          disabled={!ready}
-          onClick={() => form()}
-        >{t`新建项目`}</Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHead path="/nodes">
         <Button
           size="sm"
           icon={<ScanLine size={15} />}
@@ -98,7 +92,8 @@ export function RepositoriesPage() {
           onClick={() => show("scan")}
         >{t`扫描设备`}</Button>
       </PageHead>
-      <div className="mx-auto max-w-[960px] px-5 py-7 max-md:px-3 max-md:py-4">
+      <div className="page-body mx-auto w-full max-w-[1168px]">
+        <div className="mb-5"><DeviceTabs active="/repositories" /></div>
         {reads.some(isUnread) ? (
           <Unread of={reads} />
         ) : (
@@ -152,7 +147,7 @@ export function RepositoriesPage() {
                   role="group"
                   aria-label={t`仓库分组`}
                 >
-                  {(["project", "device"] as const).map((v) => (
+                  {(["all", "device", "project"] as const).map((v) => (
                     <button
                       key={v}
                       aria-pressed={v === view}
@@ -164,7 +159,7 @@ export function RepositoriesPage() {
                           : "text-[var(--ink-2)]")
                       }
                     >
-                      {v === "project" ? t`按项目` : t`按设备`}
+                      {v === "all" ? t`全部` : v === "project" ? t`按项目` : t`按设备`}
                     </button>
                   ))}
                 </div>

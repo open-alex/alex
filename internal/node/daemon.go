@@ -463,6 +463,8 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		ActiveSessionIDs: activeAtRegister,
 		StartedAt:        programStarted,
 		BootedAt:         bootedAt(),
+		Sample:           d.sample(ctx, activeAtRegister),
+		BuildDate:        version.BuildDate,
 	})
 	if err := d.writeWire(ctx, c, protocol.WireMessage{
 		ID:     regID,
@@ -492,6 +494,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 				seq, _ := d.journal.LastSeq(hbCtx)
 				activeIDs := d.snapshotActiveSessions()
 				hp, _ := json.Marshal(protocol.NodeHeartbeatParams{
+					Resources:        d.sample(hbCtx, activeIDs),
 					NodeID:           nid,
 					LastNodeEventSeq: seq,
 					ActiveSessions:   len(activeIDs),
