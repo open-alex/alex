@@ -40,6 +40,7 @@ type nodeConn struct {
 	outsiders       bool
 	boundedWork     bool
 	oneTool         bool
+	forks           bool
 	version         string
 	commit          string
 	updatePlatform  string
@@ -274,6 +275,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.outsiders = p.Outsiders
 	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
+	nc.forks = p.Forks
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
@@ -609,6 +611,15 @@ func (nh *NodeHub) oneTool(id domain.NodeID) bool {
 	defer nh.mu.RUnlock()
 	c := nh.conns[id]
 	return c != nil && c.oneTool
+}
+
+// forks tells whether a device can begin a session as a fork of another. An older
+// one would begin it with nothing, and not say so.
+func (nh *NodeHub) forks(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.forks
 }
 
 // noteFullAccess runs under NodeHub.mu. Older managed programs neither

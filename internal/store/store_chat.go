@@ -77,12 +77,15 @@ func createThread(ctx context.Context, db topicWriter, th domain.Thread, from Or
 		return th, err
 	}
 	_, err = db.ExecContext(ctx,
-		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from, topic_id, topic_by)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO threads(id, chat_id, agent_id, persona_id, mission_id, target_node_id, workdir_id, title, status, slot_state, queue_rank, created_at, updated_at, begun_by, came_from, forked_at, topic_id, topic_by)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		string(th.ID), string(th.ChatID), string(th.AgentID), string(th.PersonaID), string(th.MissionID),
 		string(th.TargetNodeID), string(th.WorkdirID), th.Title, th.Status, string(th.SlotState), th.QueueRank,
-		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From, topic, by,
+		th.CreatedAt.UTC().Format(time.RFC3339Nano), th.UpdatedAt.UTC().Format(time.RFC3339Nano), from.By, from.From, from.At, topic, by,
 	)
+	if err == nil && from.At != "" { // he had filed the one, so it goes for the other
+		_, err = db.ExecContext(ctx, `UPDATE threads SET (project_id,project_by)=(SELECT project_id,project_by FROM threads WHERE id=?) WHERE id=?`, from.From, th.ID)
+	}
 	return th, err
 }
 

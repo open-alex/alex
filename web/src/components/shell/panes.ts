@@ -182,6 +182,9 @@ export function splitHere(path: string, edge: Edge, side?: string) {
   return true;
 }
 
+/** 不分屏，单独打开。 */
+export const openAlone = (path: string) => go(path);
+
 /** 收掉一格，它那块地方让给挨着的。对话还在，标签也还在。 */
 export function closePane(id: string) {
   const found = view();

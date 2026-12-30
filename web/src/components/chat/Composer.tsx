@@ -59,7 +59,7 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     /** Read the visible text of the last confirmed, manually sent request. */
     previous?: () => string;
     stop?: { settling: boolean; onStop: () => void };
-    /** 这里能用 /side。 */
+    /** 这里能用 /side，写了就会叫它。 */
     onSide?: () => void;
   };
   citable: Citable[];

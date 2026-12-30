@@ -203,6 +203,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
       <div key={tab.key} className="tab" role="tab" data-tid={tab.key === HOME ? "home" : tab.key} data-key={tab.key} aria-selected={tab.key === current} tabIndex={tab.key === current ? 0 : -1} title={more ? `${name}\n${more}` : name} aria-label={name} aria-description={more || undefined}
         aria-keyshortcuts={tab.key === HOME ? undefined : "Alt+ArrowLeft Alt+ArrowRight Delete"} aria-haspopup="menu"
         data-glance={tab.glance ? "" : undefined} data-sign={sign || undefined} data-group={group?.id} data-folded={away ? "" : undefined} aria-hidden={away || undefined} style={group && tint(colorOf(group.id))}
+        data-mate={(mates.includes(tab.key) && tab.key !== current) || undefined}
         onPointerDown={(e) => {
           if (e.button === 0 && asked.open) ask({ ...asked, open: false });
           // 按下就选中，接着拖就是排。手指要等抬起来，不然滑一下标签栏就换了页。

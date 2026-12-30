@@ -1285,7 +1285,20 @@ export interface TaskInfo {
   TranscriptRef: string;
 }
 
+/** 分支和原对话共有的那一段。 */
+export interface BranchView {
+  from: { id: string; title: string };
+  /** 从哪条回答分出来的。 */
+  message: string;
+  messages: MessageInfo[];
+  older_messages?: boolean;
+}
+
 export interface SendChatPayload {
+  /** 新对话从这条回答接着说。 */
+  fork?: string;
+  /** 分出来只为另外问一句，不接着做那边的事。 */
+  side?: boolean;
   from_chat_page?: boolean;
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
@@ -1784,6 +1797,8 @@ export const api = {
       flows?: WorkFlow[];
       /** The conversation this one was opened from. */
       came_from?: { id: string; title: string };
+      /** What was said before it was branched off there. */
+      branch?: BranchView;
       stop_note?: string;
       /** Where the turn that has not ended is, as in ProgressItem. */
       where?: { state: string; text: string; last?: { at: string; kind?: string; text?: string } } | null;
@@ -1795,6 +1810,9 @@ export const api = {
       copies?: CopyInfo[] | null;
       session_usage?: SessionUsageSummary | null;
     }>(`/api/v1/threads/${encodeURIComponent(id)}${reply ? "?reply="+encodeURIComponent(reply) : ""}`, { headers: webHeaders, cache: "no-store", signal }),
+  /** 从一条回答分出新对话之前要看的：前面的内容，和它接着用什么做。 */
+  branch: (answer: string, signal?: AbortSignal) =>
+    reqJSON<{ branch: BranchView; session: SessionInfo; work_dir?: string; permission_mode: PermissionMode }>(`/api/v1/branches/${encodeURIComponent(answer)}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
   sayNow: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/now`, { method: "POST", headers: webHeaders }),
   sayApart: (id: string) => reqJSON<SendChatResult>(`/api/v1/followups/${encodeURIComponent(id)}/apart`, { method: "POST", headers: webHeaders }),

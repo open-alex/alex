@@ -338,6 +338,8 @@ type SendRequest struct {
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
 	Quote                domain.MessageID      `json:"quote,omitempty"`    // what the owner quotes on the page, see quoteOnPage
+	Fork                 domain.MessageID      `json:"fork,omitempty"`     // the answer that a new conversation goes on from, see branchOff
+	Side                 bool                  `json:"side,omitempty"`     // the fork is for asking something aside, see branching.begin
 	Mentions             []mention             `json:"mentions,omitempty"` // what he picked by "@" or "#", see mentionsOnPage
 	quoted               *quote                // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
@@ -457,6 +459,13 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 				return SendResult{}, err
 			}
 			fresh = cmp.Or(fresh, gone)
+		}
+	}
+
+	var branch *branching // a conversation that begins where another one was
+	if priorSess == nil {
+		if branch, err = branchFor(ctx, h, req); err != nil {
+			return SendResult{}, err
 		}
 	}
 
@@ -639,6 +648,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		tierUsed = priorSess.Tier // the others there can still take over, though it goes on in a new session
 	}
 
+	if tierUsed == "" && branch != nil && harness == branch.from.Harness && model == branch.from.Model && effort == branch.from.Effort {
+		tierUsed = branch.from.Tier
+	}
+
 	var th domain.Thread
 	if req.ThreadID != "" {
 		th, err = h.store.GetThread(ctx, req.ThreadID)
@@ -770,6 +783,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if priorSess != nil && fresh == "" && priorSess.PrefixHash != "" {
 		as = begins.was(*priorSess, per)
 	}
+	if branch != nil {
+		branch.began = begins.was(branch.from, per)
+		as = max(branch.began, 0)
+	}
 	ag.SystemPrompt = begins.texts[max(as, 0)]
 	if as < 0 {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
@@ -788,6 +805,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		if forget {
 			fresh, clean = say.T("你改过记忆或个人档案，旧会话里可能还留着删掉的内容"), true
+		}
+	}
+	if branch != nil {
+		if branch.clean, err = mustForget(ctx, h, branch.from, knowledgeRevision); err != nil {
+			return SendResult{}, err
 		}
 	}
 	if extensionOwner && (priorSess == nil || fresh != "") && req.adding == nil {
@@ -826,7 +848,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			ownerData.Sends = entry == entryFeishu || (tr.Report == domain.ReportBack || tr.Report == entryFeishu) && noticesOn(h.GetFeishuConfig(ctx))
 		}
 	}
-	if owner && priorSess == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
+	if owner && priorSess == nil && branch == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
 		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))
 	}
 	// A native session retains its earlier model inputs. A turn without
@@ -968,7 +990,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 
 	var note, notice string
 	var before []protocol.AttachmentRef
-	if priorSess != nil && sess.CLISessionRef == "" {
+	var fork *protocol.Fork
+	if branch != nil {
+		fork, note, before, err = branch.begin(ctx, h, handoff{thread: th, to: sess, with: req.AssetIDs, allowed: owner, shared: ownerData.Shared, private: privateContext}, topicStamp, chatNetwork)
+	} else if priorSess != nil && sess.CLISessionRef == "" {
 		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: *priorSess, to: sess, said: words[0].ID, with: req.AssetIDs, why: fresh, clean: clean, taken: req.quotaNote(),
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, shared: ownerData.Shared, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
@@ -1037,7 +1062,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
-		EarlierSession: earlierHere(ctx, h, sess),
+		Fork:           fork,
+		EarlierSession: cmp.Or(earlierHere(ctx, h, sess), branch.filesIn(sess)),
 		Follows:        place.from,
 		Copy:           place.dir,
 		CopyGoesBack:   goesBack(ctx, h, th.ID, inputMsg.ID),

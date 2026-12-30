@@ -83,6 +83,7 @@ func groupsOf(ctx context.Context, h *Hub, list []domain.Thread) (map[domain.Thr
 }
 
 func threadHandlers(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/branches/{message}", branchPage(h))
 	mux.HandleFunc("/api/v1/threads", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
@@ -256,6 +257,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				origin := cameFrom(r.Context(), h, begun, topics, onHisPage(h, r))[tid]
 				if origin.from != nil {
 					payload["came_from"] = origin.from
+				}
+				if before := beforeBranch(r.Context(), h, begun[tid].At); before != nil && onHisPage(h, r) {
+					payload["branch"] = before
 				}
 				if origin.topic != nil {
 					payload["topic"] = origin.topic

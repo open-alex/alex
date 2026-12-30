@@ -793,6 +793,7 @@
   "单独处理这批附件": "Handle this batch of attachments separately",
   "历史版本总量超过 16 MiB，请导出后整理": "The earlier versions exceed 16 MiB together. Export and tidy them",
   "原会话太大，模型收不下": "the original session was too large for the model",
+  "原会话没有打开，改用记录接着做。": "The original session could not be opened. Going on from the record instead.",
   "原会话连着两次打不开": "the original session failed to open twice in a row",
   "原会话里有你的个人档案，这一轮不能用": "the original session holds your profile, which this turn may not use",
   "原因：%s\n下一步：%s": "Reason: %s\nNext: %s",
@@ -2621,5 +2622,10 @@
   "暂时读不到这个项目的发布记录": "The release record of this project cannot be read right now",
   "发布记录里已经没有这个提交，等不到结果了": "This commit is no longer in the release record, so no result will come",
   "请写明提交号，至少 7 位": "Give the commit, at least 7 characters",
-  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait"
+  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait",
+  "这条回答不能分支到新对话": "This reply can't be branched into a new conversation",
+  "你改过记忆或个人档案，原对话里可能还留着删掉的内容，前面的内容没有带过来。": "You changed your memories or profile since, and the original may still hold what you removed. Nothing said earlier was brought over.",
+  "那一轮没有留下可以接上的位置": "that turn left no point to pick up from",
+  "前面的内容按记录带过来：最初的要求、改过的文件和最近几轮对话。没有原样接上，原因是%s。": "What was said earlier came over as a record: the first request, the files changed and the last few rounds. It could not be picked up as it was, because %s.",
+  "原会话在那之后压缩过": "the original session has been compacted since"
 }

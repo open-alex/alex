@@ -10,7 +10,7 @@ export function useNewTalk() {
   const [at, navigate] = useLocation();
   return useCallback(() => {
     setApart();
-    if (at !== "/c") navigate("/c");
+    if (at !== "/c" || new URLSearchParams(window.location.search).has("from")) navigate("/c");
     requestAnimationFrame(write);
   }, [at, navigate]);
 }

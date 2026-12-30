@@ -55,6 +55,12 @@ export const noDevice = (qc: QueryClient) => qc.getQueryData<HubStatus>(["status
 
 /** 还没开出对话的那一页，用的输入框。 */
 export const NEW = "new";
+/** 从某条回答分出来、还没说第一句的那一页，也有自己的输入框。 */
+const BRANCH = "branch:";
+export const branchBox = (answer: string) => BRANCH + answer;
+export const branchOfBox = (id: string) => (id.startsWith(BRANCH) ? id.slice(BRANCH.length) : "");
+/** 这个输入框还没有自己的对话，说了第一句才开出来。 */
+export const unopened = (id: string) => id === NEW || !!branchOfBox(id);
 
 /**
  * 发出去、还没有着落的一句，连同它的附件和当时选好的项。一按发送它就不在输入框里了，框里的都是后面写的；
@@ -284,22 +290,22 @@ function lose(number: string, why: string) {
  * 新对话开出来了，后面排着的、写的字、附件和选好的项都是接着它说的，整个跟过去；没再动过的项，这条对话已经在用了。
  * 点过“新建对话”的，跟过去的只有和它一起说、已经排着的那几句，框里的是另一件事；没送到的还列在原来那一页，人就在那里看着。
  */
-function follow({ apart, picked }: Sent, to: string) {
+function follow({ apart, picked }: Sent, to: string, from: string) {
   if (!apart) {
-    writeDraft(to, [readDraft(to), readDraft(NEW)].filter(Boolean).join("\n"));
-    writeDraft(NEW, "");
-    writeFiles(to, [...readFiles(to), ...readFiles(NEW)]);
-    writeFiles(NEW, []);
-    writeChoice(to, joined(readChoice(to), readChoice(NEW)));
-    writeChoice(NEW, {});
+    writeDraft(to, [readDraft(to), readDraft(from)].filter(Boolean).join("\n"));
+    writeDraft(from, "");
+    writeFiles(to, [...readFiles(to), ...readFiles(from)]);
+    writeFiles(from, []);
+    writeChoice(to, joined(readChoice(to), readChoice(from)));
+    writeChoice(from, {});
   }
-  const all = readSent(NEW).map((it) => (it.apart === apart ? { ...it, to, picked: changed(picked, it.picked ?? {}) } : it));
+  const all = readSent(from).map((it) => (it.apart === apart ? { ...it, to, picked: changed(picked, it.picked ?? {}) } : it));
   const goes = all.filter((it) => it.apart === apart && (!apart || isGoing(it)));
   writeSent(to, [...readSent(to), ...goes.map((it) => ({ ...it, apart: undefined, to: undefined }))]);
-  writeSent(NEW, all.filter((it) => !goes.includes(it)));
-  const last = line.get(apart ?? NEW);
+  writeSent(from, all.filter((it) => !goes.includes(it)));
+  const last = line.get(apart ?? from);
   if (last) line.set(to, last);
-  line.delete(apart ?? NEW);
+  line.delete(apart ?? from);
 }
 
 /** 点了“新建对话”。还没有着落的那几句归它们自己那条，之后说的另开一条。框里的字不动。 */
@@ -405,7 +411,7 @@ export async function send(id: string, it: Sent, { away, post, arrived, typedInC
     drop(number);
     release(got.it.files);
     if (!got.it.apart) writeChoice(got.id, changed(got.it.picked, readChoice(got.id)));
-    if (got.id === NEW && res.thread_id) follow(got.it, res.thread_id);
+    if (unopened(got.id) && res.thread_id) follow(got.it, res.thread_id, got.id);
     if (res.thread_id) receipts?.set(res.thread_id, number);
     arrived(res, got.id, got.it);
   } catch (e) {

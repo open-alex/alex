@@ -2059,6 +2059,11 @@ msgstr "从《{0}》里拿出来了"
 msgid "从「{0}」开出来的"
 msgstr "从「{0}」开出来的"
 
+#. placeholder {0}: of.from.title
+#: src/components/chat/Branch.tsx
+msgid "从「{0}」的这里分出来"
+msgstr "从「{0}」的这里分出来"
+
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
 msgstr "从你说过的话里归纳的"
@@ -2090,6 +2095,14 @@ msgstr "从目录或在线设备选择"
 #: src/components/home/SaidRow.tsx
 msgid "从这里拿出来，在新对话里马上开始；这边照常做"
 msgstr "从这里拿出来，在新对话里马上开始；这边照常做"
+
+#: src/pages/ChatPage.tsx
+msgid "从这里接着说，原对话不受影响…"
+msgstr "从这里接着说，原对话不受影响…"
+
+#: src/pages/ChatPage.tsx
+msgid "从这里接着说…"
+msgstr "从这里接着说…"
 
 #: src/components/shell/pages.ts
 #: src/pages/OutsidePage.tsx
@@ -3627,6 +3640,10 @@ msgstr "分开做吗？{0}"
 msgid "分支 {0}"
 msgstr "分支 {0}"
 
+#: src/components/home/Reply.tsx
+msgid "分支到新对话"
+msgstr "分支到新对话"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
 msgstr "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
@@ -4415,6 +4432,14 @@ msgstr "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最
 #: src/pages/ProgressPage.tsx
 msgid "另一个事项做完"
 msgstr "另一个事项做完"
+
+#: src/pages/ChatPage.tsx
+msgid "另外问一句，不打断原来那条…"
+msgstr "另外问一句，不打断原来那条…"
+
+#: src/pages/ChatPage.tsx
+msgid "另外问一句…"
+msgstr "另外问一句…"
 
 #: src/pages/ProjectRecognition.tsx
 msgid "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
@@ -8773,6 +8798,10 @@ msgstr "文档"
 msgid "断开并删除"
 msgstr "断开并删除"
 
+#: src/pages/ChatPage.tsx
+msgid "新分支"
+msgstr "新分支"
+
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "新原话"
 msgstr "新原话"
@@ -9154,6 +9183,10 @@ msgstr "更新扩展"
 #: src/components/shell/Tree.tsx
 msgid "更早的 {rest} 条"
 msgstr "更早的 {rest} 条"
+
+#: src/components/chat/Branch.tsx
+msgid "更早的在原对话里看"
+msgstr "更早的在原对话里看"
 
 #: src/pages/MissionsPage.tsx
 msgid "更早的没读到"
@@ -12657,6 +12690,10 @@ msgstr "群里的"
 msgid "群里的同事问到时，Alex 可以拿这一条回答。"
 msgstr "群里的同事问到时，Alex 可以拿这一条回答。"
 
+#: src/pages/ChatPage.tsx
+msgid "群里的对话不能开旁支"
+msgstr "群里的对话不能开旁支"
+
 #: src/components/shell/Tree.tsx
 msgid "群里还没有人问过"
 msgstr "群里还没有人问过"
@@ -14361,6 +14398,10 @@ msgstr "这条对话现在只读，不改文件。选一档之后才会动手。
 msgid "这条对话的文件放在："
 msgstr "这条对话的文件放在："
 
+#: src/pages/ChatPage.tsx
+msgid "这条对话还没有完整的回答，等它答完再开旁支"
+msgstr "这条对话还没有完整的回答，等它答完再开旁支"
+
 #: src/components/chat/Asks.tsx
 msgid "这条对话里的提问"
 msgstr "这条对话里的提问"
@@ -14402,6 +14443,10 @@ msgstr "这段时间没有可统计的本人请求。"
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
 msgstr "这里会换成新的。"
+
+#: src/pages/ChatPage.tsx
+msgid "这里放不下两格了，旁支单独打开"
+msgstr "这里放不下两格了，旁支单独打开"
 
 #: src/pages/WorkHeader.tsx
 msgid "进度概览"

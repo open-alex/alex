@@ -33,7 +33,7 @@ export function Files({ files, mine }: { files?: MessageAttachment[] | null; min
   );
 }
 
-export function Tool({ icon, label, onClick }: { icon: "copy" | "edit" | "reply" | "check"; label: string; onClick: () => void }) {
+export function Tool({ icon, label, onClick }: { icon: "copy" | "edit" | "reply" | "check" | "branch"; label: string; onClick: () => void }) {
   return <button type="button" className="companion-msg-icon-btn" aria-label={label} title={label} onClick={onClick}><Icon name={icon} className="xs" /></button>;
 }
 export function Copy({ text, label = t`复制回复内容` }: { text: string; label?: string }) {

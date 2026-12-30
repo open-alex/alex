@@ -14,6 +14,9 @@ import (
 type Origin struct {
 	By   string          `json:"by,omitempty"`
 	From domain.ThreadID `json:"from,omitempty"`
+	// At is the answer in From up to which this conversation knows what was said
+	// there. Without it the two only have their subject in common.
+	At domain.MessageID `json:"at,omitempty"`
 }
 
 var (
@@ -31,7 +34,7 @@ func (s *Store) Origins(ctx context.Context, ids []domain.ThreadID) (map[domain.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT id, begun_by, came_from FROM threads WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
+	rows, err := s.reader.QueryContext(ctx, `SELECT id, begun_by, came_from, forked_at FROM threads WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +43,7 @@ func (s *Store) Origins(ctx context.Context, ids []domain.ThreadID) (map[domain.
 	for rows.Next() {
 		var id domain.ThreadID
 		var o Origin
-		if err := rows.Scan(&id, &o.By, &o.From); err != nil {
+		if err := rows.Scan(&id, &o.By, &o.From, &o.At); err != nil {
 			return nil, err
 		}
 		list[id] = o

@@ -438,6 +438,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		ManagedVersion:   protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
+		Forks:            true,
 		WorkdirProbe:     true,
 		TurnRights:       true,
 		Outsiders:        true,
@@ -1144,6 +1145,13 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
+	if p.Fork != nil {
+		if err := d.bringFork(ctx, p); err != nil {
+			Log.Printf("%q begins %s with a note, not as a fork of %s: %v", d.cfg.NodeName, p.SessionID, p.Fork.Session, err)
+			p.LedgerBlock, p.Fork = p.Fork.Afresh(p.LedgerBlock), nil
+			d.handleAdapterEvent(ctx, protocol.AdapterEvent{SessionID: p.SessionID, Kind: "activity", ToolKind: protocol.ActivityNotice, Text: say.T("原会话没有打开，改用记录接着做。")})
+		}
+	}
 	if p.SkillDigest != "" && box == d {
 		names := []string{}
 		for _, s := range p.Skills {
@@ -1172,6 +1180,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		CWD:            cwd,
 		ScopeRoots:     scopes,
 		ResumeRef:      p.ResumeRef,
+		Fork:           p.Fork,
 		PrefixBlock:    p.PrefixBlock,
 		LedgerBlock:    p.LedgerBlock,
 		UserPrompt:     p.UserPrompt,
@@ -1308,7 +1317,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
 			ev.LastAnswer = 0
 		}
-		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer}
+		said := map[string]any{"text": ev.Text, "last_answer": ev.LastAnswer, "turn": ev.Turn}
 		if ev.GoesOn {
 			said["goes_on"], said["unfinished"] = true, ev.Unfinished
 		}
