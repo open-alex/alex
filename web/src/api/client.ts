@@ -1393,10 +1393,23 @@ export interface SendChatPayload {
   write_intent?: boolean;
   auto_route?: boolean;
   force_new_session?: boolean;
+  /** 总台先办这句，手上的先停一停。 */
+  urgent?: boolean;
   /** 打 @ 或 # 选中的会话、项目和设备。只说明指的是哪个，不换地方做。 */
   mentions?: { kind: "thread" | "project" | "device"; id: string; name: string }[];
   /** 这句话自己的编号。同一个编号再来，就是同一句话。 */
   external_msg_id?: string;
+}
+
+/** 总台主会话，和它收件箱里还没了结的。 */
+export interface FrontDesk {
+  on: boolean;
+  thread_id?: string;
+  /** 有能坐总台的设备连着。 */
+  ready: boolean;
+  items: { id: string; state: "unhandled" | "waiting" | "todo"; line: string; note?: string; thread_id?: string }[];
+  /** 派出去还在做的有几件。 */
+  at_work: number;
 }
 
 /** 说了但还没交出去的一句话。held 会自己发，unsent 等本人决定。 */
@@ -1936,6 +1949,9 @@ export const api = {
   /** 按编号问一句话送到没有。没送到是 404；还在问归哪条时，thread_id 是空的。 */
   whereSaid: (number: string) => reqJSON<{ thread_id: string }>("/api/v1/chat/said/" + number, soon()),
   intakeSend: (body: SendChatPayload) => say("/api/v1/intake/send", body),
+  desk: () => reqJSON<FrontDesk>("/api/v1/desk", { headers: webHeaders }),
+  switchDesk: (on: boolean) => reqJSON<FrontDesk>("/api/v1/desk", { method: "PUT", headers: webHeaders, body: JSON.stringify({ on }) }),
+  dismissDesk: (id: string) => reqJSON<{ status: string }>(`/api/v1/desk/events/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
   updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates" | "topic_mode"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),

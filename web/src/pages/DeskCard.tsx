@@ -1,0 +1,33 @@
+import { t } from "@lingui/core/macro";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { api } from "@/api/client";
+import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
+import { Switch } from "@/components/affect/switch-clean";
+
+/** 总台主会话的开关。 */
+export function DeskCard() {
+  const qc = useQueryClient();
+  const desk = useQuery({ queryKey: ["desk"], queryFn: api.desk });
+  const save = useMutation({ mutationFn: api.switchDesk, onSuccess: () => qc.invalidateQueries({ queryKey: ["desk"] }) });
+  const on = save.isPending ? save.variables : !!desk.data?.on;
+  const error = save.error ?? desk.error;
+  return (
+    <Card>
+      <CardHeader title={t`总台`} description={t`首页说的话由谁接。只管网页，飞书照旧。`} />
+      <CardContent className="flex flex-col gap-3">
+        <Switch placement="end" label={t`总台主会话（试用）`} aria-label={t`总台主会话`} checked={on} disabled={!desk.data || save.isPending}
+          description={t`打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。`}
+          onChange={(e) => save.mutate(e.target.checked)} />
+        {desk.data?.on && !desk.data.ready && <p role="status" className="m-0 text-[12px] text-[var(--attention-fg)]">{t`现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。`}</p>}
+        {desk.data?.thread_id && <Link href={`/c/${desk.data.thread_id}`} className="text-[12.5px]">{t`打开这条对话`}</Link>}
+        {error && <p role="alert" className="m-0 text-[12px] text-[var(--danger-fg)]">{error.message}</p>}
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
+          <li>{t`派任务不会先问你。推送、部署、删除、花钱仍要你点头。`}</li>
+          <li>{t`它用「最强推理」那一档，每次有任务结束都会多用一轮额度。`}</li>
+          <li>{t`想自己另开一条，在输入框的「归到哪件」里选「新开一件」。`}</li>
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}

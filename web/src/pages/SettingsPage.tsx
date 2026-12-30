@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import {
   Blocks,
+  ConciergeBell,
   Plug,
   Workflow,
   ScrollText,
@@ -33,6 +34,7 @@ import {
   UserRound,
   Languages,
 } from "lucide-react";
+import { DeskCard } from "./DeskCard";
 import { LanguageCard } from "./LanguageCard";
 import { PermissionCard } from "./PermissionCard";
 import { SkillCard } from "./SkillCard";
@@ -287,6 +289,7 @@ const sections = [
   ["scope", t`使用范围`, ShieldCheck],
   ["appearance", t`外观`, Type],
   ["permission", t`权限`, Shield],
+  ["desk", t`总台`, ConciergeBell],
   ["instructions", t`全局指令`, ScrollText],
   ["skills", t`技能`, Blocks],
   ["mcp", t`MCP 服务`, Plug],
@@ -380,6 +383,7 @@ export function SettingsPage() {
                   />
                 </div>
                 {current === "permission" && <PermissionCard />}
+                {current === "desk" && <DeskCard />}
                 {current === "instructions" && <InstructionCard />}
                 {current === "skills" && <SkillCard />}
                 {current === "mcp" && <ConnectorCard />}

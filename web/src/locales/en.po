@@ -16044,3 +16044,80 @@ msgstr "Can take work, but the code was not updated: {0}"
 #: src/pages/ProjectSpares.tsx
 msgid "还不能接：{0}"
 msgstr "Cannot take work yet: {0}"
+
+#: src/components/home/Desk.tsx
+msgid "不用办了"
+msgstr "No need"
+
+#: src/components/chat/Composer.tsx
+msgid "交给总台"
+msgstr "To the front desk"
+
+#: src/components/chat/Composer.tsx
+msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
+msgstr "Do this first: the front desk puts aside what it is at and goes on with it afterwards. Work already handed out goes on"
+
+#: src/pages/DeskCard.tsx
+msgid "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
+msgstr "It uses the strongest tier, and each piece of work that ends costs one more turn of quota."
+
+#: src/components/home/Desk.tsx
+msgid "总台：{words}"
+msgstr "Front desk: {words}"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话"
+msgstr "Front desk conversation"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话（试用）"
+msgstr "Front desk conversation (trial)"
+
+#: src/pages/DeskCard.tsx
+msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
+msgstr "To begin a conversation of your own, pick the new one under where it belongs in the composer."
+
+#: src/pages/DeskCard.tsx
+msgid "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+msgstr "When on, whatever you say on the home page without naming a conversation goes to one lasting conversation. It answers, or hands work to new conversations, and tells you when that is done, has failed or needs you."
+
+#: src/pages/DeskCard.tsx
+msgid "打开这条对话"
+msgstr "Open this conversation"
+
+#: src/components/chat/Composer.tsx
+msgid "插队"
+msgstr "Cut in"
+
+#: src/components/home/Desk.tsx
+msgid "放着"
+msgstr "Put off"
+
+#: src/components/home/Desk.tsx
+msgid "放着 {later} 件"
+msgstr "{later} put off"
+
+#: src/components/home/Desk.tsx
+#: src/components/home/Reply.tsx
+msgid "没处理"
+msgstr "Not dealt with"
+
+#: src/components/home/Desk.tsx
+msgid "没处理 {lying} 件"
+msgstr "{lying} not dealt with"
+
+#: src/pages/DeskCard.tsx
+msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
+msgstr "It hands out work without asking you first. Pushing, deploying, deleting and spending money still take your word."
+
+#: src/pages/DeskCard.tsx
+msgid "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+msgstr "No device can run the front desk right now, so what you say goes the way it did before. It takes effect once a device is connected and up to date."
+
+#: src/components/chat/Composer.tsx
+msgid "由它答，或者派出去再跟到底"
+msgstr "It answers, or hands the work out and follows it through"
+
+#: src/pages/DeskCard.tsx
+msgid "首页说的话由谁接。只管网页，飞书照旧。"
+msgstr "Who takes what you say on the home page. Only for the web page; Feishu stays as it is."

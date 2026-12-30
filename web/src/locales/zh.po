@@ -16044,3 +16044,80 @@ msgstr "能接活，但代码没更新成：{0}"
 #: src/pages/ProjectSpares.tsx
 msgid "还不能接：{0}"
 msgstr "还不能接：{0}"
+
+#: src/components/home/Desk.tsx
+msgid "不用办了"
+msgstr "不用办了"
+
+#: src/components/chat/Composer.tsx
+msgid "交给总台"
+msgstr "交给总台"
+
+#: src/components/chat/Composer.tsx
+msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
+msgstr "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
+
+#: src/pages/DeskCard.tsx
+msgid "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
+msgstr "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
+
+#: src/components/home/Desk.tsx
+msgid "总台：{words}"
+msgstr "总台：{words}"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话"
+msgstr "总台主会话"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话（试用）"
+msgstr "总台主会话（试用）"
+
+#: src/pages/DeskCard.tsx
+msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
+msgstr "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
+
+#: src/pages/DeskCard.tsx
+msgid "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+msgstr "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+
+#: src/pages/DeskCard.tsx
+msgid "打开这条对话"
+msgstr "打开这条对话"
+
+#: src/components/chat/Composer.tsx
+msgid "插队"
+msgstr "插队"
+
+#: src/components/home/Desk.tsx
+msgid "放着"
+msgstr "放着"
+
+#: src/components/home/Desk.tsx
+msgid "放着 {later} 件"
+msgstr "放着 {later} 件"
+
+#: src/components/home/Desk.tsx
+#: src/components/home/Reply.tsx
+msgid "没处理"
+msgstr "没处理"
+
+#: src/components/home/Desk.tsx
+msgid "没处理 {lying} 件"
+msgstr "没处理 {lying} 件"
+
+#: src/pages/DeskCard.tsx
+msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
+msgstr "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
+
+#: src/pages/DeskCard.tsx
+msgid "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+msgstr "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+
+#: src/components/chat/Composer.tsx
+msgid "由它答，或者派出去再跟到底"
+msgstr "由它答，或者派出去再跟到底"
+
+#: src/pages/DeskCard.tsx
+msgid "首页说的话由谁接。只管网页，飞书照旧。"
+msgstr "首页说的话由谁接。只管网页，飞书照旧。"

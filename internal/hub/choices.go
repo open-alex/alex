@@ -139,7 +139,7 @@ func readChoice(raw json.RawMessage) (c store.Choice, err error) {
 		return c, fmt.Errorf("nothing was asked: the question takes 1 to %d letters", longestQuestion)
 	}
 	for i, o := range q.Options {
-		o.Name, o.Result = line(o.Name), line(o.Result)
+		o = store.ChoiceOption{Name: line(o.Name), Result: line(o.Result)} // and nothing else a model may have put there
 		switch {
 		case o.Name == "" || utf8.RuneCountInString(o.Name) > longestOption:
 			return c, fmt.Errorf("nothing was asked: the name of an option takes 1 to %d letters", longestOption)
@@ -266,6 +266,9 @@ func pickedSentence(ctx context.Context, h *Hub, c store.Choice, option int, by 
 func sayPicked(ctx context.Context, h *Hub, c store.Choice) (SendResult, error) {
 	ctx = context.WithoutCancel(ctx)
 	req := unpack(store.Followup{Request: c.Request})
+	if stops := c.Options[c.Picked].Stops; stops != "" { // once more after a restart, which finds nothing left to stop
+		req.modelPrompt = req.Prompt + "\n\n[Alex 的记录] 你请本人确认停哪件，他点的是「" + c.Options[c.Picked].Name + "」，Alex 已经照办：" + stopPicked(ctx, h, stops, c.At) + "不用再停一次，也不要重派。用一句话告诉他结果，把这句和他之前让停的那句都销账。"
+	}
 	res, err := h.Send(ctx, req)
 	if err != nil {
 		if e := h.store.ReopenChoice(ctx, c.ID); e != nil {

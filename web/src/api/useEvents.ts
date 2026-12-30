@@ -4,7 +4,7 @@ import type { ThreadPage } from "./client";
 import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
-  "node.updated": ["nodes", "node", "status", "tiers", "threads", "thread"],
+  "node.updated": ["desk", "nodes", "node", "status", "tiers", "threads", "thread"],
   "feishu.updated": ["feishu", "feishuStatus", "status", "threads", "profiles"],
   "feishu.status": ["feishu", "feishuStatus", "status", "threads", "profiles"],
   "profile.updated": ["profiles"],
@@ -14,7 +14,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "thread.pinned": ["threads"],
   "thread.filed": ["threads", "thread"],
   "topic-notes.updated": ["topic-notes"],
-  "thread.updated": ["topic-notes", "timeline", "threads", "thread", "status", "triggers"],
+  "thread.updated": ["desk", "topic-notes", "timeline", "threads", "thread", "status", "triggers"],
   "session.started": ["timeline", "threads", "thread", "status", "triggers", "meet"],
   "session.completed": ["timeline", "threads", "thread", "status", "triggers"],
   "session.error": ["timeline", "threads", "thread", "status", "triggers"],
@@ -45,7 +45,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "trigger.coalesced": ["triggers", "status"],
   "tiers.updated": ["timeline", "tiers", "classifier", "config", "status"],
   "availability.updated": ["availability", "tiers"],
-  "config.updated": ["timeline", "tiers", "classifier", "config", "status"],
+  "config.updated": ["desk", "timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
   "publishing.updated": ["publishing"],
   "results.updated": ["results", "result"],

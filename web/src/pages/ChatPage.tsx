@@ -19,6 +19,7 @@ import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { useSeen } from "@/components/chat/useSeen";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
+import { DeskLine, useDesk } from "@/components/home/Desk";
 import { Failed } from "@/components/home/Failed";
 import { Banner } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
@@ -82,6 +83,8 @@ export function ChatPage() {
   const talk = useRef<TalkHandle>(null);
   const phone = usePhone();
   const newTalk = useNewTalk();
+  const desk = useDesk();
+  const atDesk = !!desk?.on && !!threadId && desk.thread_id === threadId;
 
   const files = useAttachments(draftId);
   const { over, handlers } = useDrop(files.add);
@@ -260,6 +263,7 @@ export function ChatPage() {
       permission_mode: mine.permission,
       quote: mine.quote?.id,
       write_intent: (!opened && mine.inCopy) || undefined,
+      urgent: (atDesk && mine.urgent) || undefined,
       force_new_session: (!opened && forceNewOnDetached) || undefined,
     };
   };
@@ -411,7 +415,7 @@ export function ChatPage() {
       },
     });
     // 引用和点名只管这一句，已经跟着它走了；没送到会一起回来。
-    if (!what) choose({ quote: undefined, mentions: undefined });
+    if (!what) choose({ quote: undefined, mentions: undefined, urgent: false });
   };
 
   /** 说过的一句改了重发。总台把它和后面的换掉，从它前面接着做。 */
@@ -650,6 +654,7 @@ export function ChatPage() {
                     onSend={() => send()}
                     sendLabel={t`发送消息`}
                     talk={{ session: sess ?? begins?.session ?? null, node: begins ? nodes.find((n) => n.ID === begins.session.NodeID)?.Name ?? begins.session.NodeID : sessNodeName, workDir: detailQ.data?.work_dir ?? begins?.work_dir, inCopy, shut, previous, onSide: canSide ? () => void startSide(false) : undefined, stop: canStop ? { settling: !!stopNote, onStop: () => interruptMut.mutate(activeId!) } : undefined }}
+                    cutsIn={atDesk}
                     citable={citable}
                     over={over}
                     away={noOnlineNodes && !canStop}
@@ -687,6 +692,7 @@ export function ChatPage() {
                       <>
                         {detailQ.data?.thread && !!detailQ.data.project_guesses?.length && <ProjectGuess key={activeId} thread={{ id: detailQ.data.thread.ID, title: headerTitle }} guesses={detailQ.data.project_guesses} />}
                         {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+                        {atDesk && <DeskLine desk={desk} />}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
                         {sess && detailQ.data?.copies?.map((copy) => (

@@ -347,6 +347,11 @@ func (h *Hub) IntakeSend(ctx context.Context, req SendRequest) (SendResult, erro
 		q.text = quoteForModel(ctx, h, q.Message)
 		req.modelPrompt, log.Quoted = cmp.Or(req.modelPrompt, req.Prompt)+q.text, q.Message
 	}
+	if choice == "" {
+		if tid, ok := deskFor(ctx, h, req); ok {
+			return toDesk(ctx, h, req, log, places, tid)
+		}
+	}
 	if verb, id := decide.Target(choice); choice != "" {
 		tid := domain.ThreadID(id)
 		if verb == decide.Say && slices.ContainsFunc(places, func(p place) bool { return p.ID == tid && p.running }) && saysStop(ctx, h, &req, tid) {

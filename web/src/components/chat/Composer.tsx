@@ -45,6 +45,8 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     goesOn?: Recent;
     /** 正只看着一件事，接着的是它。 */
     only?: boolean;
+    /** 没点名去哪条的，都交给总台主会话。 */
+    desk?: boolean;
     recent: Recent[];
   };
   /** 点开的一条对话，从哪儿接着说。还没说过话的也给，里面是空的。 */
@@ -63,6 +65,8 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     /** 这里能用 /side，写了就会叫它。 */
     onSide?: () => void;
   };
+  /** 这句是说给总台的，可以插队。 */
+  cutsIn?: boolean;
   citable: Citable[];
   /** 正有文件拖在上面。 */
   over: boolean;
@@ -75,7 +79,7 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
 }
 
 /** 输入框，首页和点开的对话是同一个。桌面一排按钮，手机没在写就收成一行，别的选项在加号里。这句话发去哪儿、怎么发，由页面定。 */
-export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, citable, over, away, offer, onOfferDone, above, problem }: Props) {
+export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permission, into: home, talk, cutsIn = false, citable, over, away, offer, onOfferDone, above, problem }: Props) {
   const phone = usePhone();
   const { session, shut = false, stop } = talk ?? {};
   const c = useComposer({ id, permission, session, sessionNode: talk?.node, problem });
@@ -143,8 +147,11 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
 
   /** 归到哪件：他点名的，引用的那句所在的，没选就由 Alex 判断或者接着刚才那条。 */
   const into = choice.into?.title;
-  const auto = home?.judges ? t`自动归类` : home?.goesOn ? t`接着《${home.goesOn.title}》` : t`新开一件`;
+  const auto = home?.desk && !home.only ? t`交给总台` : home?.judges ? t`自动归类` : home?.goesOn ? t`接着《${home.goesOn.title}》` : t`新开一件`;
   const dest = into ? t`接着《${into}》` : choice.direct ? t`新开一件` : quote ? t`接着《${quote.thread.title}》` : auto;
+  // 点了名去别的对话的，不归总台管，也就没有插队。
+  const urgent = cutsIn && !choice.into && !choice.direct && !quote;
+  const urgentTitle = t`先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响`;
   // 没有自己的目录的对话，存着的是一个点。
   const cwd = c.cwd === "." ? "" : c.cwd;
   const inCopy = !!talk?.inCopy && choice.cwd === undefined;
@@ -203,6 +210,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     ...(filed || choice.cwd ? [["proj", t`项目 ${project}`, unfile] as const] : []),
     ...(choice.inCopy ? [["copy", t`在副本里改`, { inCopy: false }] as const] : []),
     ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : home?.only && !quote ? [["dest", dest] as const] : []),
+    ...(urgent && choice.urgent ? [["urgent", t`插队`, { urgent: false }] as const] : []),
     ...(override.harness ? [["exec", harnessDisplayName(override.harness), { harness: "", model: "", effort: "" }] as const] : []),
     ...(override.node ? [["dev", override.node, { node: "" }] as const] : []),
     ...(choice.tier ? [["tier", activeTier?.name ?? "", { tier: "" }] as const] : []),
@@ -296,6 +304,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                     {permChip}
                     {chip("proj", <Icon name="folder" />, t`项目`, project, { title: filed ? [t`新对话归到「${filed.name}」`, cwd].filter(Boolean).join(" · ") : inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
                     {home && chip("dest", <Icon name="branch" />, t`归到哪件`, dest, { "data-auto-route-toggle": "" })}
+                    {urgent && <button type="button" className="chip" data-cut-in aria-pressed={!!choice.urgent} title={urgentTitle} onClick={() => choose({ urgent: !choice.urgent })}><Icon name="bolt" /><span className="lbl-opt">{t`插队`}</span></button>}
                   </>
                 )}
             </div>
@@ -365,10 +374,11 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     if (kind === "dest" && home)
       return (
         <Menu key={kind} {...frame} title={t`归到哪件`}>
-          {home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
+          {home.desk && !home.only ? <Item icon="sparkles" name={t`交给总台`} sub={t`由它答，或者派出去再跟到底`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
+            : home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
             : home.goesOn && <Item icon="sparkles" name={t`接着《${home.goesOn.title}》`} sub={home.only ? t`你在这件事里最后说的是这条` : t`你一天内最后说的是这条`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />}
           {quote && <Item icon="reply" name={t`接着《${quote.thread.title}》`} sub={t`引用的那句在这条里`} on={!into && !choice.direct} onPick={() => pick({ into: undefined, direct: false })} />}
-          <Item icon="plus" name={t`新开一件`} on={!into && (!!choice.direct || (!home.judges && !home.goesOn && !quote))} onPick={() => pick({ into: undefined, direct: true })} />
+          <Item icon="plus" name={t`新开一件`} on={!into && (!!choice.direct || (!home.desk && !home.judges && !home.goesOn && !quote))} onPick={() => pick({ into: undefined, direct: true })} />
           {home.recent.length > 0 && <Line />}
           {home.recent.map((r) => <Item key={r.id} icon={faceOf(r.id)} name={t`接着《${r.title}》`} on={choice.into?.id === r.id} onPick={() => pick({ into: { id: r.id, title: r.title }, direct: false })} />)}
         </Menu>
@@ -437,6 +447,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <Line />
         <Item icon="folder" name={t`项目`} value={project} onPick={() => go("proj")} />
         {home && <Item icon="branch" name={t`归到哪件`} value={dest} onPick={() => go("dest")} />}
+        {urgent && <Item icon="bolt" name={t`插队`} sub={urgentTitle} on={!!choice.urgent} onPick={() => pick({ urgent: !choice.urgent })} />}
         <Item icon="monitor" name={t`执行器和设备`} value={doer} onPick={() => go("exec")} />
         <Item icon="target" name={t`档位`} value={activeTier?.name} onPick={() => go("tier")} />
         <Item icon="suites" name={t`模型和思考强度`} value={[now ? model : override.model || t`默认`, override.effort && effortShort(override.effort)].filter(Boolean).join(" · ")} onPick={() => go("model")} />

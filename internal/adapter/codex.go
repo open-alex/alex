@@ -157,6 +157,8 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 	shim := []string{c.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
 	if req.OnlyTool != "" {
 		shim = append(shim, "--only", req.OnlyTool)
+	} else if req.Desk {
+		shim = append(shim, "--desk")
 	}
 	var binary string
 	var args []string

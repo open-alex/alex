@@ -134,6 +134,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	}
 	p.UserPrompt += revisedInLine(ctx, h, p)
 	p.LedgerBlock = tellBeside(ctx, h, node, p)
+	deskTurn(ctx, h, node, &p)
 	p.CommandID = wire
 	if err := h.nodes.sendDispatch(ctx, node, original, p); err != nil {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), original, p.SessionID, "needs_review")
@@ -469,6 +470,7 @@ func afterRestart(ctx context.Context, h *Hub, d store.Delivery, th domain.Threa
 	p.Copy = sess.WorktreePath
 	p.CopyGoesBack = goesBack(ctx, h, th.ID, d.Item.InputID)
 	p.OnlyTool = singleTool(ctx, h, th.ID, sess.ID)
+	p.Desk = p.OnlyTool == "" && isDesk(ctx, h, th.ID) && h.nodes.hasDesk(sess.NodeID)
 	p.OnlyTool, p.HistoryDays = readersLimit(ctx, h, p)
 	if free {
 		if p.UserPrompt, err = fromWhereItWas(ctx, h, d.Item); err != nil {

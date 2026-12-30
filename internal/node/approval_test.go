@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 		fs := flag.NewFlagSet("mcp-shim", flag.ContinueOnError)
 		sock, sid, ask := fs.String("socket", "", ""), fs.String("session", "", ""), fs.Bool("ask", false, "")
 		if err = fs.Parse(os.Args[2:]); err == nil {
-			err = mcpshim.ServeStdio(context.Background(), os.Stdin, os.Stdout, *sock, domain.SessionID(*sid), *ask)
+			err = mcpshim.ServeStdio(context.Background(), os.Stdin, os.Stdout, *sock, domain.SessionID(*sid), *ask, false)
 		}
 	}
 	if err != nil {

@@ -446,6 +446,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		OneTool:          true,
 		Terminal:         d.terminalAccess(),
 		Terminals:        d.liveTerminals(),
+		Desk:             true,
 		WorkdirProbe:     true,
 		TurnRights:       true,
 		Outsiders:        true,
@@ -1190,7 +1191,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			return
 		}
 	}
-	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, OnlyTool: p.OnlyTool, Copy: inCopy,
+	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{Grant: grant, OnlyTool: p.OnlyTool, Desk: p.Desk, Copy: inCopy,
 		ChatNetwork:    d.chatNetwork(p),
 		SessionID:      p.SessionID,
 		Harness:        p.Harness,

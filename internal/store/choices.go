@@ -36,6 +36,10 @@ type Choice struct {
 type ChoiceOption struct {
 	Name   string `json:"name"`
 	Result string `json:"result"`
+
+	// Stops lists what the Hub stops when he picks this one, as conversation:turn. No
+	// model can set it, see readChoice.
+	Stops string `json:"stops,omitempty"`
 }
 
 type ChoiceState string

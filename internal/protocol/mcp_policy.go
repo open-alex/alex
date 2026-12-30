@@ -389,7 +389,7 @@ func RegisteredMCPTools() []ToolPolicy {
 // DefaultToolPolicies maps tool name -> ToolPolicy.
 func DefaultToolPolicies() map[string]ToolPolicy {
 	out := make(map[string]ToolPolicy)
-	for _, t := range slices.Concat(RegisteredMCPTools(), HistoryTools(), formerTools()) {
+	for _, t := range slices.Concat(RegisteredMCPTools(), HistoryTools(), DeskTools(), formerTools()) {
 		out[t.Name] = t
 	}
 	return out

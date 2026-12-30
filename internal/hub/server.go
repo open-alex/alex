@@ -381,6 +381,8 @@ type SendRequest struct {
 	copyInfo             *protocol.WorkdirInfo // same-device handoff after a work_in_copy call
 	AutoRoute            bool                  `json:"auto_route,omitempty"`
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
+	Urgent               bool                  `json:"urgent,omitempty"` // the front desk is to hear it at once, see atDesk
+	picks                string                // what the owner chose for the work that the desk hands out
 	ExternalMsgID        string                `json:"external_msg_id,omitempty"`
 	executorSwitchReason string                // set when Alex hands a turn to another executor by itself
 	switchedFrom         domain.SessionID      // whose turn that was
@@ -1782,6 +1784,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	routeHandlers(h, mux)
 	followupHandlers(h, mux)
+	deskRoutes(h, mux)
 	fileHandlers(h, mux)
 
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {

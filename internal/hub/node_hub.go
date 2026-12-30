@@ -43,6 +43,7 @@ type nodeConn struct {
 	boundedWork     bool
 	oneTool         bool
 	terminal        string // see protocol.TerminalsOpen
+	desk            bool
 	version         string
 	commit          string
 	updatePlatform  string
@@ -282,6 +283,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.oneTool = p.OneTool
 	nc.terminal = p.Terminal
 	nh.terminals.registered(nodeID, p.Terminals)
+	nc.desk = p.Desk
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
@@ -638,6 +640,14 @@ func (nh *NodeHub) oneTool(id domain.NodeID) bool {
 	defer nh.mu.RUnlock()
 	c := nh.conns[id]
 	return c != nil && c.oneTool
+}
+
+// hasDesk tells whether a device can give a turn the tools of the front desk.
+func (nh *NodeHub) hasDesk(id domain.NodeID) bool {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	c := nh.conns[id]
+	return c != nil && c.registered && c.desk
 }
 
 // noteFullAccess runs under NodeHub.mu. Older managed programs neither

@@ -55,7 +55,7 @@ type fakeSessionState struct {
 //   - [FAKE:SAY:<text>]     -> answers with that text and nothing else
 //   - [FAKE:MCP:<tool>:<j>] -> calls UDS mcp-shim socket directly if present (or ShimBinPath subprocess)
 //   - [FAKE:TOOL:<tool>:<j>] -> calls the tools like a model that understood the words before them, one after
-//     the other, and answers in words: with a report, that it is done, or why it was refused
+//     the other, $EVENT being the first one its inbox lists, and answers in words: with a report, that it is done, or why it was refused
 type FakeAdapter struct {
 	ShimBinPath string
 
@@ -71,6 +71,7 @@ var (
 	fakeQuota = regexp.MustCompile(`\[FAKE:QUOTA:(\w+):(\d+):(\d+)\]`)
 	fakePick  = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
 	fakeTitle = regexp.MustCompile(`\[FAKE:TITLE:([^\]]+)\]`)
+	fakeEvent = regexp.MustCompile(`evt_\w+`)
 	fakeSay   = regexp.MustCompile(`\[FAKE:SAY:([^\]]+)\]`)
 )
 
@@ -350,6 +351,8 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 // useTools acts on every tool the prompt names and puts what came back into words.
 func (f *FakeAdapter) useTools(ctx context.Context, req protocol.AdapterStartRequest, prompt string) string {
 	var said []string
+	// Nobody who writes a test knows the number something will have in the inbox of the desk.
+	prompt = strings.ReplaceAll(prompt, "$EVENT", fakeEvent.FindString(req.LedgerBlock))
 	for _, call := range strings.Split(prompt, "[FAKE:TOOL:")[1:] {
 		tool, rest, _ := strings.Cut(call, ":")
 		var args json.RawMessage

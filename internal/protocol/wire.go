@@ -196,6 +196,7 @@ type NodeRegisterParams struct {
 	Terminal         string               `json:"terminal,omitempty"`     // TerminalsOpen or TerminalsClosed
 	Terminals        []TerminalInfo       `json:"terminals,omitempty"`    // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`     // keeps to DispatchCommandParams.OnlyTool
+	Desk             bool                 `json:"desk,omitempty"`         // knows DispatchCommandParams.Desk
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -273,6 +274,7 @@ type DispatchCommandParams struct {
 	PrefixHash     string                `json:"prefix_hash"`
 	OnlyTool       string                `json:"only_tool,omitempty"`    // this turn has no other tool, not even files or commands
 	HistoryDays    int                   `json:"history_days,omitempty"` // how far back HistoryTool may look
+	Desk           bool                  `json:"desk,omitempty"`         // this turn also has DeskTools
 }
 
 type SteerTurnParams struct {

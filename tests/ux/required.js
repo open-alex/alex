@@ -59,6 +59,7 @@ export default class RequiredFlows {
       "conversation.spec.js": 14,
       "composer.spec.js": 37,
       "composer-hints.spec.js": 2,
+      "front-desk.spec.js": 6,
       "permission-receipt.spec.js": 2,
       "reconnect.spec.js": 41,
       "stream.spec.js": 13,
