@@ -618,6 +618,29 @@ func TestPutBackOnceMore(t *testing.T) {
 	}
 }
 
+// The path has gone back before, but a newer version exists only in
+// the copy's index. Removing it from disk must not discard that version.
+func TestPutBackProtectsRestagedFile(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn("echo first > staged; git add staged", auto)
+	if res, refused := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{Keep: true}); refused != "" || !slices.Equal(res.Files, []string{"staged"}) {
+		t.Fatalf("%+v %s", res, refused)
+	}
+	r.turn("echo second > staged; git add staged; rm staged", resumed)
+	diff, err := r.ask()
+	if err != nil || !slices.Equal(diff.Clash, []string{"staged"}) || diff.Goes != 0 {
+		t.Fatalf("overlooked a new staged version: %+v %v", diff, err)
+	}
+	if _, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{}); !strings.Contains(refused, "staged") {
+		t.Fatalf("would discard a new staged version: %q", refused)
+	}
+	r.wantText("staged", "first\n")
+	if r.inCopy("git show :staged") != "second\n" {
+		t.Fatal("lost the staged version")
+	}
+}
+
 // Once it is undone he has not got it, however he goes on. The copy has all of it, and
 // nobody tells the executor otherwise.
 func TestPutBackOnceMoreAfterAnUndo(t *testing.T) {

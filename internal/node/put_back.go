@@ -220,8 +220,12 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	}
 	staged := map[string]bool{}
 	for _, state := range states {
-		if len(state) > 3 && strings.Contains("AMT", state[:1]) && state[1] != ' ' {
-			staged[state[3:]] = true
+		if len(state) <= 3 || !strings.Contains("AMT", state[:1]) || state[1] == ' ' {
+			continue
+		}
+		name := state[3:]
+		if !s.returnedStage(ctx, copied, name) {
+			staged[name] = true
 		}
 	}
 	before := s.base
@@ -254,6 +258,21 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		s.pieces = append(s.pieces, &piece{Change: Change{Path: name}, why: renamed})
 	}
 	return s, over, s.fit(ctx)
+}
+
+// A put-back leaves the copy's index alone. Even after a later deletion
+// the index can still have exactly the version already returned. Check the
+// snapshots of this path, not just its name or Git's two status letters.
+func (s *standing) returnedStage(ctx context.Context, copied gitDir, name string) bool {
+	if s.given == s.start {
+		return false
+	}
+	blob, err := copied.run(ctx, "rev-parse", "--verify", ":0:"+name)
+	if err != nil || blob == "" {
+		return false
+	}
+	objects, err := copied.run(ctx, "--literal-pathspecs", "rev-list", "--objects", "--no-object-names", "--full-history", s.given, "^"+s.start, "--", name)
+	return err == nil && slices.Contains(strings.Fields(objects), blob)
 }
 
 // further adds the files the owner has got something of before and the conversation has

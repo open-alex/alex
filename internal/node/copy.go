@@ -369,7 +369,9 @@ func (rec WorktreeRecord) takesBack(ctx context.Context, files []undoFile) (some
 	if err != nil {
 		return true, err
 	}
-	return true, rec.gives(ctx, b, repo, tree, "")
+	// Keep earlier returns reachable: an old staged version may still be
+	// in the copy even after its deletion was put back.
+	return true, rec.gives(ctx, b, repo, tree, b.before)
 }
 
 // with is a tree in which some files are as one side of the changes has them.
