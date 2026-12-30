@@ -180,6 +180,13 @@ def watched(batch):
     return files
 
 
+def own_tag(source):
+    """A tag of our own that a file asks for. A plain `go test` leaves the file out, so a name
+    from it never runs and would count as failed every time."""
+    found = re.search(r"(?m)^//go:build (\w+)[ \t]*$", source)
+    return found[1] if found and found[1] not in ("unix", "linux", "darwin", "windows", "race") else ""
+
+
 def plan(paths):
     files, packages = set(), {}
     names = runpy.run_path(str(HERE / "go-names.py"))
@@ -234,8 +241,12 @@ def plan(paths):
                 focus.update(("TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"))
                 packages.setdefault("./internal/archtest", set()).add("TestHubDoesNotGrow")
             if tests.is_file():
-                body = names["ASIDE"].sub(" ", tests.read_text())
-                focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
+                text = tests.read_text()
+                if tag := own_tag(text):
+                    print(f"没有跑 {tests.relative_to(ROOT)}：它要编译标签 {tag}")
+                else:
+                    body = names["ASIDE"].sub(" ", text)
+                    focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
         if path.startswith(("tests/checks/", ".github/workflows/")) or path.endswith((".py", ".sh", "required.js", "Makefile")):
             packages["./tests/checks"] = set()
         if path.startswith(("web/", "internal/")):
