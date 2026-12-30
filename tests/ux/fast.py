@@ -48,6 +48,7 @@ FEATURE_FLOWS = {
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
     r"/(?:hub/(?:reconcile|delivery|kept_answer|chat_progress)|store/(?:store_tool_runs|store_chat))(?:_test)?[.]go": {"away"},
+    r"/approvals?-?(?:card|content|request|answer)[.]tsx?$": {"approval-card", "claude-approval"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }

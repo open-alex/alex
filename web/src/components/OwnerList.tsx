@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { language } from "@/i18n";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, MessagesSquare, MoveUpRight, Stamp, X } from "lucide-react";
+import { Check, ChevronRight, MessagesSquare, MoveUpRight, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
@@ -11,7 +11,7 @@ import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
 import { IconButton } from "@/components/affect/icon-button-clean";
-import { ApprovalContent, ApprovalFlags, canApprove, approvalDeadline } from "@/components/approvals/ApprovalContent";
+import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Issue, small, useRefreshWork } from "@/components/MissionActions";
@@ -87,6 +87,8 @@ export function useToApprove(owner: OwnerRows) {
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: asked }).data;
   return {
     info: (item: ProgressItem) => seen.current.get(item.approval_id!),
+    // 见过，待批的清单里又没有了：别处批过，或者作废了。
+    gone: (item: ProgressItem) => seen.current.has(item.approval_id!) && !approvals.data?.some((a) => a.ID === item.approval_id),
     unread: isUnread(approvals) && <Unread of={approvals} />,
     nodeName: (id: string) => nodes?.find((n) => n.ID === id)?.Name ?? id,
   };
@@ -94,7 +96,7 @@ export function useToApprove(owner: OwnerRows) {
 
 /** 进度页和对话页共用，首页的在 home/Side。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
 export function OwnerList({ owner, data, now, className, onGoOn }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
-  const { info, unread, nodeName } = useToApprove(owner);
+  const { info, gone, unread, nodeName } = useToApprove(owner);
 
   return (
     <Rows rows={owner} className={className}>
@@ -103,10 +105,10 @@ export function OwnerList({ owner, data, now, className, onGoOn }: { owner: Owne
         return item.approval_id ? (
           <ApprovalRow
             key={key}
-            item={item}
             now={now}
             own={own}
             info={info(item)}
+            gone={gone(item)}
             unread={unread}
             nodeName={nodeName}
           />
@@ -209,66 +211,30 @@ const buttons = (own: RowProps<ProgressItem>, acts: OwnerAct[]) => acts.map(({ l
   <Button key={label} {...act(own, said)} variant={primary ? "primary" : "secondary"} disabled={off} onClick={run}>{label}</Button>
 ));
 
-/** 批准和拒绝。 */
-export function approvalActs(item: ProgressItem, own: RowProps<ProgressItem>, info: ApprovalInfo | undefined): OwnerAct[] {
-  const say = (approved: boolean, said: string, receipt: string) => () =>
-    own.run(own.row, said, () => api.resolveApproval(item.approval_id!, approved).then(({ saved }) => saved || receipt));
-  return [
-    { label: t`批准`, said: t`已批准`, primary: true, off: !info || !canApprove(info.Shown), run: say(true, t`已批准`, t`已批准「${item.title}」`) },
-    { label: t`拒绝`, said: t`已拒绝`, off: !info, run: say(false, t`已拒绝`, t`已拒绝「${item.title}」`) },
-  ];
-}
-
-function ApprovalRow({
-  item,
-  info,
-  unread,
-  now,
-  nodeName,
-  own,
-}: {
-  own: RowProps<ProgressItem>;
-  item: ProgressItem;
-  info?: ApprovalInfo;
-  unread: ReactNode;
-  now: number;
-  nodeName: (id: string) => string;
-}) {
-  const title = info?.Shown.title ?? item.detail;
+/** 等他批准的一步，首页右栏和事项页共用。 */
+export function ApprovalRow({ own, now, info, gone, unread, nodeName }: { own: RowProps<ProgressItem>; now: number } & Omit<ReturnType<typeof useToApprove>, "info" | "gone"> & { info?: ApprovalInfo; gone: boolean }) {
+  const { item } = own.row;
   return (
-    <article data-progress-card data-approval-row {...rowProps(own)} className={row}>
-      <div className="flex min-w-0 flex-[1_1_335px] flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge size="sm" tone="warning" icon={<Stamp strokeWidth={1.75} />}>
-            {info?.Shown.kind ?? t`审批`}
-          </Badge>
-          {info && <ApprovalFlags shown={info.Shown} />}
-          {item.thread_id ? (
-            <Link href={`/c/${item.thread_id}`} className="min-w-0 text-[13px] font-medium text-[var(--ink)] no-underline [overflow-wrap:anywhere] hover:underline">
-              {title}
-            </Link>
-          ) : (
-            <span className="min-w-0 text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{title}</span>
-          )}
-          {info?.NodeID && <Badge size="sm">{nodeName(info.NodeID)}</Badge>}
-        </div>
-        {info ? <ApprovalContent shown={info.Shown} fold={76} /> : unread}
-        <div className="flex flex-wrap gap-x-3 text-[11.5px] text-[var(--ink-3)]">
-          <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>
-          {info && <span data-approval-deadline>{approvalDeadline(info)}</span>}
-          {item.notice && <OwnerNotice notice={item.notice} />}
-        </div>
-        <Holds item={item} />
-        {item.thread_id && (
-          <div className="truncate text-[11.5px] text-[var(--ink-3)]" title={item.title}>
-            {t`所属对话：${item.title}`}
-          </div>
-        )}
-      </div>
-      <Choices own={own}>
-        {buttons(own, approvalActs(item, own, info))}
-      </Choices>
-    </article>
+    <ApprovalRequest
+      {...rowProps(own)}
+      data-progress-card
+      data-approval-row
+      own={own}
+      id={item.approval_id!}
+      info={info}
+      gone={gone}
+      readAt={now}
+      fallback={item.detail}
+      title={(words) => (item.thread_id ? <Link href={`/c/${item.thread_id}`} title={t`打开对话`}>{words}</Link> : words)}
+      from={item.thread_id && t`所属对话：${item.title}`}
+      meta={<>{info?.NodeID && `${nodeName(info.NodeID)} · `}<span data-waited title={waitTime(item.since)}>{waited(item, now)}</span></>}
+      name={item.title}
+      fold={76}
+      unread={unread}
+    >
+      {item.notice && <div className={small}><OwnerNotice notice={item.notice} /></div>}
+      <Holds item={item} />
+    </ApprovalRequest>
   );
 }
 

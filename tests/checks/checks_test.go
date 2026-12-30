@@ -759,6 +759,8 @@ for path, required in {
     "web/src/components/chat/flow-dialog.css": {"work-flow"},
     "web/src/components/affect/agent-tree.tsx": {"work-flow"},
     "web/src/components/affect/agent-fleet.tsx": {"work-flow"},
+    "web/src/components/affect/approval-card.tsx": {"approval-card", "claude-approval"},
+    "web/src/components/approvals/ApprovalRequest.tsx": {"approval-card", "claude-approval"},
     "internal/hub/parallel.go": {"work-flow"},
     "web/src/components/MeetPortrait.tsx": {"meet"},
     "web/src/components/meet-portrait.css": {"meet"},

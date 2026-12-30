@@ -2,21 +2,17 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import type { ApprovalInfo, ApprovalShown } from "@/api/client";
-import { Badge } from "@/components/affect/badge-clean";
 import { waitTime } from "@/lib/workStatus";
-
-/** 绕开沙箱、后台运行这类要单独留意的。 */
-export function ApprovalFlags({ shown }: { shown: ApprovalShown }) {
-  return shown.flags?.map((flag) => <Badge key={flag} size="sm" tone="warning">{flag}</Badge>);
-}
 
 // A folded preview is complete. A field the device truncated is not.
 export const canApprove = (shown: ApprovalShown) => !shown.parts?.some((part) => part.hidden);
 
-const LINE = 18;
+/** 字号放大以后一行就不是 18 像素了。 */
+const hiddenLines = (p: HTMLElement) =>
+  p.scrollHeight > p.clientHeight + 1 ? Math.max(1, Math.round((p.scrollHeight - p.clientHeight) / parseFloat(getComputedStyle(p).lineHeight))) : 0;
 
 /** 每段折到一样高，展开就是全部。看不看全由他，折着也能批准。 */
-export function useFolded() {
+function useFolded() {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [left, setLeft] = useState<number>();
@@ -24,7 +20,7 @@ export function useFolded() {
     const el = box.current;
     if (!el) return;
     const observer = new ResizeObserver(() =>
-      setLeft([...el.querySelectorAll("pre")].reduce((n, p) => n + (p.scrollHeight > p.clientHeight + 1 ? Math.max(1, Math.round((p.scrollHeight - p.clientHeight) / LINE)) : 0), 0)));
+      setLeft([...el.querySelectorAll("pre")].reduce((n, p) => n + hiddenLines(p), 0)));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -35,7 +31,7 @@ export function useFolded() {
 export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: number }) {
   const { box, open, setOpen, left } = useFolded();
   return (
-    <div ref={box} data-approval-content className="flex min-w-0 flex-col gap-1.5 text-[11.5px] text-[var(--ink-3)]">
+    <div ref={box} data-approval-content className="flex min-w-0 flex-col gap-1.5 text-[length:calc(12px*var(--type-scale-text,1))] text-[var(--ink-2)]">
       {shown.parts?.map((part) => {
         const boxed = part.form === "bash" || part.form === "code";
         return (
@@ -43,7 +39,7 @@ export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: n
             {part.label && <span className="shrink-0">{part.label}</span>}
             <pre
               style={{ maxHeight: open ? undefined : fold }}
-              className={"m-0 min-w-0 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] text-[12px] leading-[18px] text-[var(--ink)] " +
+              className={"m-0 min-w-0 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] text-[length:calc(12px*var(--type-scale-code,1))] leading-[1.5] text-[var(--ink)] " +
                 (part.form === "text" ? "font-sans" : "font-mono") +
                 (boxed ? " rounded-md border border-[var(--hairline)] bg-[var(--sunken)] px-2.5 py-1" : "")}
             >
@@ -57,14 +53,14 @@ export function ApprovalContent({ shown, fold }: { shown: ApprovalShown; fold: n
         );
       })}
       {(!!left || open) && (
-        <div className="flex gap-2 text-[12px]">
+        <div className="flex gap-2">
           {!!left && <span className="text-[var(--attention-fg)]">{t`还有 ${left} 行没显示`}</span>}
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-[var(--ink-2)] underline underline-offset-2 hover:text-[var(--ink)]">
             {open ? t`收起` : t`展开`}
           </button>
         </div>
       )}
-      {shown.dir && <div className="[overflow-wrap:anywhere]">{shown.dir}</div>}
+      {shown.dir && <div className="break-all">{shown.dir}</div>}
       {shown.says && <div className="[overflow-wrap:anywhere]">{shown.says}</div>}
     </div>
   );

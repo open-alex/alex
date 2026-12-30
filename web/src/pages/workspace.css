@@ -66,7 +66,7 @@
   font-weight: 600;
   margin-bottom: 8px;
 }
-.ws-lane article,
+.ws-lane article:where(:not(.ui-ap)),
 .ws-row {
   display: flex;
   align-items: center;
@@ -74,12 +74,12 @@
   border-bottom: 1px solid var(--hairline);
   font-size: 13px;
 }
-.ws-lane article {
+.ws-lane article:where(:not(.ui-ap)) {
   flex-wrap: wrap;
   padding: 16px 2px;
 }
 /* What waits for him has a frame. The colour stays on the mark in its heading and its badges. */
-.ws-lane[data-progress-group="owner"] article {
+.ws-lane[data-progress-group="owner"] article:where(:not(.ui-ap)) {
   padding: 12px 16px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -88,6 +88,10 @@
 }
 .ws-lane article > * {
   min-width: 0;
+}
+/* The approval card brings its own frame. */
+.ws-lane .ui-ap {
+  margin: 8px 0;
 }
 /* One thing takes two lines: what it is and when, then how it stands. The rest is behind "详情". */
 .ws-lane article.ws-item {
@@ -208,12 +212,12 @@
   padding: 4px 1px;
   color: var(--ink-2);
 }
-.ws-lane article h3 {
+.ws-lane article:where(:not(.ui-ap)) h3 {
   font-size: 15px;
   font-weight: 590;
   line-height: 1.5;
 }
-.ws-lane article p {
+.ws-lane article:where(:not(.ui-ap)) p {
   line-height: 1.75;
   color: var(--ink-2);
   margin-top: 4px;
@@ -354,7 +358,7 @@
     flex: 1;
     padding: 9px 4px;
   }
-  .ws-lane[data-progress-group="owner"] article {
+  .ws-lane[data-progress-group="owner"] article:where(:not(.ui-ap)) {
     padding: 12px 14px;
   }
   /* Nothing here can be pointed at to read the rest of a name, so it gets a second line. */

@@ -3,17 +3,16 @@ import { Trans } from "@lingui/react/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type OwnerChoice, type ProgressItem, type ProgressSnapshot } from "@/api/client";
-import { approvalDeadline } from "@/components/approvals/ApprovalContent";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { CriteriaStatus, TaskPane, type TaskTopic, type TaskView } from "./TaskPane";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
-import { Acts, Asked } from "@/components/home/Need";
+import { Acts } from "@/components/home/Need";
 import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
 import { OwnerNotice } from "@/components/OwnerNotice";
-import { approvalActs, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
+import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
@@ -75,7 +74,7 @@ export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setRe
 
 export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) {
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
-  const { info, unread, nodeName } = useToApprove(owner);
+  const { info, gone, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
@@ -88,7 +87,7 @@ export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) 
       </button>
       <Card name={t`等你`} bar="owner" dot="wait" count={waits.length} attention all={data.owner.length ? "owner" : "outcome_unknown"} data-owner-card>
         <Rows rows={owner}>
-          {(own) => own.row.item.approval_id ? <ApprovalRow key={own.row.key} own={own} now={now} info={info(own.row.item)} unread={unread} nodeName={nodeName} />
+          {(own) => own.row.item.approval_id ? <ApprovalRow key={own.row.key} own={own} now={now} info={info(own.row.item)} gone={gone(own.row.item)} unread={unread} nodeName={nodeName} />
             : own.row.item.group_ask ? <GroupAskRow key={own.row.key} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
             : own.row.item.choice ? <ChoiceRow key={own.row.key} own={own} now={now} choice={own.row.item.choice} />
             : <WorkRow key={own.row.key} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
@@ -137,21 +136,6 @@ function Row({ own, icon, tone, title, sub, to, from, acts, children, ...rest }:
       {children && <div className="hm-sw-more">{children}</div>}
       {acts.length > 0 ? <Acts own={own} acts={acts} tail={from} /> : from && <div className="hm-sw-acts">{from}</div>}
     </article>
-  );
-}
-
-function ApprovalRow({ own, now, info, unread, nodeName }: { own: RowProps<ProgressItem>; now: number; info: ReturnType<ReturnType<typeof useToApprove>["info"]>; unread: ReactNode; nodeName: (id: string) => string }) {
-  const { item } = own.row;
-  return (
-    <Row own={own} icon="shield" tone="attention" title={info?.Shown.title ?? item.detail} to={pathOf(item)} data-approval-row acts={approvalActs(item, own, info)}
-      sub={<>{info?.Shown.kind ?? t`审批`}{info?.NodeID && ` · ${nodeName(info.NodeID)}`} · <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span></>}
-      from={<span className="hm-sub" title={t`所属对话：${item.title}`}>{item.title}</span>}>
-      {info?.Shown.flags && <span className="approval-eyebrow">{info.Shown.flags.map((flag) => <span key={flag} className="approval-risk-badge">{flag}</span>)}</span>}
-      {info ? <Asked shown={info.Shown} fold={76} /> : unread}
-      {info && <span data-approval-deadline className="hm-sub">{approvalDeadline(info)}</span>}
-      {item.notice && <span className="hm-sub"><OwnerNotice notice={item.notice} /></span>}
-      <Holds item={item} />
-    </Row>
   );
 }
 

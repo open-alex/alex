@@ -126,6 +126,7 @@ export default class RequiredFlows {
       "owner-words.spec.js": 18,
       "handover.spec.js": 8,
       "approval-away.spec.js": 5,
+      "approval-card.spec.js": 7,
       "claude-approval.spec.js": 13,
       "next-executor.spec.js": 14,
       "permission.spec.js": 33,
