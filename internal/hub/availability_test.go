@@ -240,6 +240,9 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	if !later.Queued {
 		t.Fatal("second turn did not wait")
 	}
+	// Both conversations are named as they begin, which is before the change.
+	// Whatever is asked from then on would be excluded work.
+	waitForCondition(t, 5*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == 2 }, "both conversations to be named")
 	tierHas(t, h, "fast", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"})
 	changeAvailability(t, h, availability{Harnesses: []string{"cc"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}})
 	// The catalog now reports a safe default. It cannot vouch for the
@@ -279,7 +282,7 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	if _, err := inOutsideRoom(ctx, h, mac.id, protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: "cc"}}); !errors.As(err, new(refusal)) {
 		t.Fatalf("late group reply: %v", err)
 	}
-	if mac.count(protocol.MethodSteerTurn) != 0 || mac.count(protocol.MethodAskOnce) != 0 || mac.count(protocol.MethodAnswerOutsider) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
+	if mac.count(protocol.MethodSteerTurn) != 0 || mac.count(protocol.MethodAskOnce) != 2 || mac.count(protocol.MethodAnswerOutsider) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
 		t.Fatal("the device received excluded work")
 	}
 }
