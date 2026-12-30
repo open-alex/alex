@@ -46,6 +46,9 @@ type nodeConn struct {
 	programPlatform string
 	interrupts      bool // it can be upgraded while turns run, see protocol.DeviceUpdate.Interrupt
 	inHub           bool
+	restarts        bool      // see protocol.MethodRestart
+	service         string    // see protocol.ServiceNone
+	started         time.Time // when its program was, by its own clock
 	transferring    bool
 	nodeID          domain.NodeID
 	key             string // hash of the credentials it was let in with
@@ -274,6 +277,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.version = p.Version
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
+	nc.restarts, nc.service, nc.started = p.Restarts, p.Service, p.StartedAt
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
 	delete(nh.refused, nodeID)
@@ -325,6 +329,15 @@ func (nh *NodeHub) conn(nodeID domain.NodeID) *nodeConn {
 	nh.mu.RLock()
 	defer nh.mu.RUnlock()
 	return nh.conns[nodeID]
+}
+
+// describe adds what a device said of its program on this connection.
+func (nh *NodeHub) describe(n *domain.Node) {
+	nh.mu.RLock()
+	defer nh.mu.RUnlock()
+	if c := nh.conns[n.ID]; c != nil {
+		n.InHub, n.Restarts, n.Service = c.inHub, c.restarts, c.service
+	}
 }
 
 func (nh *NodeHub) IsOnline(nodeID domain.NodeID) bool {

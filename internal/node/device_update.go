@@ -116,12 +116,10 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 		err = errors.New("updates disabled")
 	case q.Cancel:
 		d.update.discard()
-	case q.Interrupt && d.jobs.others() > 0:
-		err = errJobsRunning
-	case d.closed || !q.Interrupt && (len(d.access) > 0 || len(d.activeCommands) > 0 || d.jobs.active.Load() > 0):
-		err = errBusyUpdating
 	default:
-		err = d.update.receive(exe, q, version.Current())
+		if err = d.mayEnd(q.Interrupt); err == nil {
+			err = d.update.receive(exe, q, version.Current())
+		}
 	}
 	replaced := err == nil && !q.Cancel && len(q.Block) == 0
 	if replaced {
@@ -130,11 +128,8 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 	d.mu.Unlock()
 	if err != nil {
 		d.update.discard()
-		if errors.Is(err, errJobsRunning) {
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeInUse, err)})
-		}
-		if errors.Is(err, errBusyUpdating) {
-			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeBusy, err)})
+		if code := whyNotEnd(err); code != 0 {
+			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(code, err)})
 		}
 		return d.report(ctx, c, msg.ID, rejectedUpdate(err))
 	}

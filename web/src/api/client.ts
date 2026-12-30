@@ -678,6 +678,8 @@ export interface NodeUpgradeRun {
   version: string;
   sent: number;
   size: number;
+  /** 只是重启，不换程序。 */
+  restart?: boolean;
   /** 本人确认过会打断在跑的任务。开始换程序时才打断。 */
   interrupts?: boolean;
   elapsed_ms: number;
@@ -694,6 +696,12 @@ export interface NodeInfo {
   Refused?: { Why: string; Stranger: boolean };
   /** 从设备页发起的上一次升级走到哪了。Hub 重启后不留。 */
   Upgrade?: NodeUpgradeRun;
+  /** 随总台一起跑的那台。这一项和下面两项只在连着时有。 */
+  InHub?: boolean;
+  /** 认得从网页发起的重启。 */
+  Restarts?: boolean;
+  /** 它自己说由什么管着：none 是前台跑的，关掉终端就停。旧程序不说。 */
+  Service?: "systemd" | "launchd" | "guard" | "none";
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;

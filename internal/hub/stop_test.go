@@ -59,7 +59,8 @@ type stopDevice struct {
 	login string // what his executors there are signed in with
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
-	version, commit string // an older device program does not say
+	version, commit string    // an older device program does not say
+	started         time.Time // it can be restarted from the page, and this is when it was started
 	resources       domain.NodeResources
 
 	mu   sync.Mutex
@@ -138,6 +139,8 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ManagedCodex: d.grant, ManagedVersion: managed, Resources: d.resources,
 		Version:         build,
+		Restarts:        !d.started.IsZero(),
+		StartedAt:       d.started,
 		Commit:          d.commit,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,

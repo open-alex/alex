@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { language, locale } from "@/i18n";
 import type { NodeInfo, VersionInfo } from "@/api/client";
+import { NodeRestart } from "./NodeRestart";
 import { NodeUpgrade } from "./NodeUpgrade";
 import { Badge } from "@/components/affect/badge-clean";
 
@@ -72,6 +73,7 @@ export function NodeVersion({ node, alex, className = "" }: { node: NodeInfo; al
       </div>
       <NodeStarted node={node} className={className} />
       <NodeUpgrade node={node} current={!!alex && node.Version === alex.version && node.Commit === alex.commit && node.Status === "online"} />
+      <NodeRestart node={node} />
     </>
   );
 }

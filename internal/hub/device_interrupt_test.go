@@ -235,7 +235,7 @@ func TestWhatAnUpgradeWouldCutOff(t *testing.T) {
 		{name: "the executor may decide otherwise", tier: "auto", then: func(_ *testing.T, _ *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.opens(cmd)
 			asksToPush(mac, cmd)
-		}, blocks: "先批准或拒绝再升级", goesOn: true},
+		}, blocks: "先批准或拒绝再来", goesOn: true},
 		{name: "it asks him something", tier: "bypass", then: func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.opens(cmd)
 			sess, err := h.store.GetSession(t.Context(), cmd.SessionID)

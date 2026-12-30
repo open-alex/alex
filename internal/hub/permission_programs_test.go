@@ -170,6 +170,14 @@ func programCalls() []programCall {
 			}
 			return code, body
 		})},
+		{"POST /api/v1/nodes/{device}/restart", "device restart with work waiting", true, false, frees(func(w *tierDesk, _ protocol.DispatchCommandParams) (int, string) {
+			before := w.h.slots.Status(w.mac.id)
+			code, body := w.calls("POST", "/api/v1/nodes/"+string(w.mac.id)+"/restart", restartRequest{Action: "restart"})
+			if code != 403 || w.mac.count(protocol.MethodRestart) != 0 || w.h.slots.Status(w.mac.id) != before {
+				w.Fatalf("device restart from a program: %d %s, slots %+v", code, body, w.h.slots.Status(w.mac.id))
+			}
+			return code, body
+		})},
 		{"/api/v1/settings/meet", "gets to know the owner", true, false, func(w *tierDesk, _ domain.ThreadID, _, _ string) (int, string) {
 			return w.calls("POST", "/api/v1/settings/meet", map[string]any{"action": "begin"})
 		}},

@@ -88,6 +88,7 @@ export default class RequiredFlows {
       "current-chat.spec.js": 2,
       "node-version.spec.js": 4,
       "node-upgrade.spec.js": 7,
+      "node-restart.spec.js": 4,
       "moved.spec.js": 3,
       "packages.spec.js": 2,
       "takeover.spec.js": 8,

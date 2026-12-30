@@ -26,11 +26,13 @@ import {
   detectBrowserPlatform,
   formatBytes,
   formatCountdown,
+  pairCommand,
   sourceInstallCommand,
   targetPlatformKey,
   pairTarget,
   type BootstrapPlatformKey,
 } from "./pairing";
+import { AllowUpdate } from "./NodeRestart";
 import type { PairingState, PendingPair } from "./usePairing";
 
 type InstallMode = "already_installed" | "install_then_pair";
@@ -182,6 +184,31 @@ function NetworkNotice({
   );
 }
 
+/** 配对后怎么跑：默认装成后台服务，前台跑是次选。 */
+function RunChoices({ pending, foreground, allowUpdate, setForeground, setAllowUpdate }: {
+  pending: PendingPair;
+  foreground: boolean;
+  allowUpdate: boolean;
+  setForeground: (on: boolean) => void;
+  setAllowUpdate: (on: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2" data-pair-run={foreground ? "foreground" : "service"}>
+      {foreground ? (
+        <div className="text-[12px] text-[var(--ink-2)]">{t`在这个终端里前台运行，关掉终端就断开。适合临时试一下，之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。`}</div>
+      ) : (
+        <>
+          <div className="text-[12px] text-[var(--ink-2)]">{t`会装成后台服务，关掉终端也照常运行，确认连上总台后才报成功。在同一台设备上可以重复运行。`}</div>
+          <AllowUpdate checked={allowUpdate} onChange={setAllowUpdate} plainHttp={pending.plainHttp} />
+        </>
+      )}
+      <button type="button" onClick={() => setForeground(!foreground)} className="self-start text-[11.5px] text-[var(--working-fg)] hover:underline">
+        {foreground ? t`改为装成后台服务（推荐）` : t`只想在终端里临时跑一下？`}
+      </button>
+    </div>
+  );
+}
+
 function WaitingRow({
   pending,
   creating,
@@ -328,12 +355,17 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
   const [installMode, setInstallMode] = useState<InstallMode>("already_installed");
   const [platform, setPlatform] = useState<BootstrapPlatformKey>(() => detectBrowserPlatform());
 
+  const [allowUpdate, setAllowUpdate] = useState(true);
+  const [foreground, setForeground] = useState(false);
+
   const { pending, progress } = pairing;
 
   // Pick detected platform whenever a fresh pairing token is created.
   useEffect(() => {
     if (!pending) return;
     setInstallMode("already_installed");
+    setAllowUpdate(true);
+    setForeground(false);
     setPlatform(chooseInitialPlatform(pending.availableTargets, detectBrowserPlatform()));
   }, [pending?.pairingToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -362,6 +394,11 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
     ? buildHint(selectedTarget.version, selectedTarget.commit, { version: pending?.hubVersion ?? "", commit: pending?.hubCommit ?? "dev" })
     : "";
   const availableList = pending?.availableTargets.map((t) => targetPlatformKey(t)).join("、") ?? "";
+
+  const command = (binary: "alex" | "~/.local/bin/alex") => pending
+    ? pairCommand({ folder: pending.folder, name: pending.name, hubUrl: pending.hubUrl, token: pending.pairingToken, binary, foreground, allowUpdate })
+    : "";
+  const choices = pending && <RunChoices pending={pending} foreground={foreground} allowUpdate={allowUpdate} setForeground={setForeground} setAllowUpdate={setAllowUpdate} />;
 
   let title = t`配对设备`;
   let description: string | undefined = t`在要接入的设备上运行命令，它会以独立可吊销凭证连接到 Alex。`;
@@ -532,9 +569,10 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
               {installMode === "already_installed" ? (
                 <>
                   <div className="text-[12.5px] text-[var(--ink-2)]">{t`在那台设备的终端里运行：`}</div>
-                  <CodeBlock code={pending.command} language="bash" wrap labels={CODE_LABELS} />
+                  <CodeBlock code={command("alex")} language="bash" wrap labels={CODE_LABELS} />
+                  {choices}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                    <span className="text-[var(--ink-3)]">{t`命令仅可使用一次，兑换后自动失效`}</span>
+                    <span className="text-[var(--ink-3)]">{t`令牌只能用一次，兑换后自动失效`}</span>
                     <button
                       type="button"
                       onClick={() => setInstallMode("install_then_pair")}
@@ -570,6 +608,9 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
                         code={bootstrapInstallCommand({
                           bootstrapToken: pending.bootstrapToken,
                           hubUrl: pending.hubUrl,
+                          folder: pending.folder,
+                          name: pending.name,
+                          allowUpdate,
                         })}
                         language="bash"
                         wrap
@@ -585,6 +626,9 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
                             code={bootstrapAuditCommand({
                               bootstrapToken: pending.bootstrapToken,
                               hubUrl: pending.hubUrl,
+                              folder: pending.folder,
+                              name: pending.name,
+                              allowUpdate,
                             })}
                             language="bash"
                             wrap
@@ -619,7 +663,8 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
                       </span>
                       <span className="font-mono text-[11px] text-[var(--ink-3)]">{t`一次性令牌`}</span>
                     </div>
-                    <CodeBlock code={pending.postInstallCommand} language="bash" wrap labels={CODE_LABELS} />
+                    <CodeBlock code={command("~/.local/bin/alex")} language="bash" wrap labels={CODE_LABELS} />
+                    {choices}
                     <div className="text-[11.5px] text-[var(--ink-3)]"><Trans>
                       使用 <code className="font-mono">~/.local/bin/alex</code> 直接启动，避免新终端尚未刷新 PATH 报错。配对完成后引导令牌与配对码同时失效。
                     </Trans></div>
@@ -630,9 +675,10 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
           ) : (
             <>
               <div className="text-[12.5px] text-[var(--ink-2)]">{t`在那台设备的终端里运行：`}</div>
-              <CodeBlock code={pending.command} language="bash" wrap labels={CODE_LABELS} />
+              <CodeBlock code={command("alex")} language="bash" wrap labels={CODE_LABELS} />
+              {choices}
               <div className="text-[11.5px] text-[var(--ink-3)]"><Trans>
-                命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <code className="font-mono">~/.local/bin/alex</code> 替代 <code className="font-mono">alex</code>
+                令牌只能用一次 · 若新设备尚未刷新 PATH，可用 <code className="font-mono">~/.local/bin/alex</code> 替代 <code className="font-mono">alex</code>
               </Trans></div>
               <details className="border-t border-[var(--hairline)] pt-2.5 text-[12px]">
                 <summary className="cursor-pointer font-medium text-[var(--ink-2)] select-none">{t`这台设备还没安装 Alex？`}</summary>

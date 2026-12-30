@@ -1482,8 +1482,8 @@ msgid "下次检查 {0}"
 msgstr "Next check {0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "下次需要远程升级时，在独立节点的 node up 启动参数中加 --allow-update，使用已保存的配对和 WSS 连接。"
-msgstr "To allow remote updates, add --allow-update to the standalone node up command and use a saved pairing over WSS."
+msgid "下次需要远程升级时，先在那台设备上运行 alex node install --allow-update，总台地址要是 HTTPS。"
+msgstr "To upgrade it from here next time, first run alex node install --allow-update on that device. The Hub address has to be HTTPS."
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -2093,6 +2093,14 @@ msgstr "Code changes"
 msgid "代码细节"
 msgstr "Code details"
 
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "令牌只能用一次 · 若新设备尚未刷新 PATH，可用 <0>~/.local/bin/alex</0> 替代 <1>alex</1>"
+msgstr "Single-use token · if the new device hasn’t refreshed PATH, use <0>~/.local/bin/alex</0> instead of <1>alex</1>"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "令牌只能用一次，兑换后自动失效"
+msgstr "Single-use token; it expires once redeemed"
+
 #: src/pages/ProfileExtras.tsx
 msgid "以前的版本"
 msgstr "Earlier versions"
@@ -2165,6 +2173,10 @@ msgstr "Changes things"
 #: src/pages/ProfileExtras.tsx
 msgid "会没了：{l}"
 msgstr "Goes away: {l}"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "会装成后台服务，关掉终端也照常运行，确认连上总台后才报成功。在同一台设备上可以重复运行。"
+msgstr "Installs a background service that keeps running after you close the terminal, and reports success only once it is connected to the Hub. You can run it again on the same device."
 
 #: src/components/chat/MentionList.tsx
 msgid "会话"
@@ -2875,6 +2887,14 @@ msgstr "Turn off extension"
 msgid "停用配置"
 msgstr "Turn off configuration"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "允不允许远程升级，沿用它原来的设置。"
+msgstr "Whether remote upgrades are allowed stays as it was."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "允许从总台远程升级"
+msgstr "Allow remote upgrades from the Hub"
+
 #: src/pages/SkillCard.tsx
 msgid "允许随说明发送只读文本"
 msgstr "Include read-only text with the instructions"
@@ -2895,6 +2915,10 @@ msgstr "Not now"
 #: src/components/Meet.tsx
 msgid "先不用"
 msgstr "Set aside"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "先不重启"
+msgstr "Not now"
 
 #: src/pages/ChatPage.tsx
 msgid "先交还给 Alex"
@@ -3154,6 +3178,7 @@ msgstr "Linked project"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/shell/Nav.tsx
@@ -3928,6 +3953,10 @@ msgstr "Assistant description"
 msgid "助理风格"
 msgstr "Assistant style"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。"
+msgstr "With this on, once you confirm on the web page, the Hub can replace the alex program on that device with its own version and restart it. In effect the Hub decides which program runs there, so only tick it if you trust this Hub. Otherwise you have to upgrade by hand on that device."
+
 #. placeholder {0}: ls.db_path
 #: src/components/telemetry/OpsCards.tsx
 msgid "包含：{0}"
@@ -4308,6 +4337,10 @@ msgstr "Devices not shown in the diagram: {extraCount}"
 msgid "另有 {queued} 件在排队，升级完照常开始。"
 msgstr "Also in the queue: {queued}. They start as usual after the upgrade."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "另有 {queued} 件在排队，重启完照常开始。"
+msgstr "{queued} more are queued and start as usual after the restart."
+
 #. placeholder {0}: formatTurnDuration(waited)
 #: src/components/chat/Process.tsx
 #: src/components/home/Steps.tsx
@@ -4358,6 +4391,10 @@ msgstr "This only changes where it is listed, not its directory or session."
 #: src/pages/AppearanceCard.tsx
 msgid "只影响这个浏览器，手机和电脑可以不一样。"
 msgstr "Only for this browser. Your phone and your computer can differ."
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "只想在终端里临时跑一下？"
+msgstr "Just want to run it in a terminal for now?"
 
 #: src/pages/SkillCard.tsx
 msgid "只按文件读取。要允许发送只读文本，请撤销后重新启用。"
@@ -4802,14 +4839,6 @@ msgstr "command"
 msgid "命令 {0} 通过{failedToo}"
 msgstr "Commands: {0} passed{failedToo}"
 
-#: src/components/nodes/PairNodeDialog.tsx
-msgid "命令仅可使用一次 · 若新设备尚未刷新 PATH，可用 <0>~/.local/bin/alex</0> 替代 <1>alex</1>"
-msgstr "Single-use command · if the new device hasn’t refreshed PATH, use <0>~/.local/bin/alex</0> instead of <1>alex</1>"
-
-#: src/components/nodes/PairNodeDialog.tsx
-msgid "命令仅可使用一次，兑换后自动失效"
-msgstr "Single-use command; it expires once redeemed"
-
 #: src/components/home/Steps.tsx
 msgid "命令已在 {took} 内运行完成"
 msgstr "Command finished in {took}"
@@ -5141,6 +5170,10 @@ msgstr "Online"
 msgid "在线设备"
 msgstr "Online devices"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "在终端里前台运行，关掉终端就断开。"
+msgstr "Runs in a terminal and disconnects when that is closed."
+
 #: src/pages/ProfileEditor.tsx
 msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
 msgstr "Used for answers in groups. Pick none and Alex chooses; pick some and only those are used."
@@ -5156,6 +5189,10 @@ msgstr "Running tasks carry on until the program is replaced. If you cancel now,
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "在跑的任务这时打断，能接着做的等设备连上后自动接着做。"
 msgstr "Running tasks are interrupted at this point. Those that can resume do so by themselves once the device is back."
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "在这个终端里前台运行，关掉终端就断开。适合临时试一下，之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。"
+msgstr "Runs in this terminal and disconnects when you close it. Good for a quick try. You can turn it into a background service at any time by running alex node install there, without pairing again."
 
 #: src/components/chat/TalkTop.tsx
 msgid "在这里说的都归这件"
@@ -5256,6 +5293,7 @@ msgstr "Copy"
 msgid "复制主题"
 msgstr "Copy theme"
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "复制命令"
 msgstr "Copy command"
@@ -5376,6 +5414,10 @@ msgstr "Save and test topics"
 #: src/components/models/ClassifierPanel.tsx
 msgid "存下并试一下"
 msgstr "Save and try"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。"
+msgstr "It stops the process in the terminal and takes over with the same credentials, so there is no need to pair again. If tasks are running it does not interrupt them, but tells you first."
 
 #: src/components/OwnerAsk.tsx
 msgid "它会接着做。还有话就等它再问你，或者到对话里说。"
@@ -6025,6 +6067,7 @@ msgstr "Ran in {took}"
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/pages/SkinEditor.tsx
@@ -7030,8 +7073,16 @@ msgid "总台和新对话都有未发内容，请先处理一份草稿。"
 msgstr "Home and New chat both have drafts. Finish one first."
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "总台够不着它了。请到那台设备上运行 alex node status 看情况，再用 alex node install 让它起来。它一连上，这里会自动更新。"
+msgstr "The Hub cannot reach it any more. On that device, run alex node status to see how it is, then alex node install to bring it up. This page updates as soon as it connects."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "总台没能把程序传过去。"
 msgstr "The Hub could not send the program."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "总台没能把重启指令送到。"
+msgstr "The Hub could not deliver the restart order."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台版本"
@@ -7087,6 +7138,10 @@ msgstr "Reset text sizes"
 #: src/components/telemetry/UsageChart.tsx
 msgid "悬停柱条查看详情"
 msgstr "Hover over a bar for details"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "情况刚刚变了，没有重启，也没有打断任何任务。请看过现在的情况再来一次。"
+msgstr "Things have just changed. It was not restarted and nothing was interrupted. Look at how things are now and try again."
 
 #: src/pages/ChatPage.tsx
 msgid "想推进什么任务？"
@@ -7298,8 +7353,16 @@ msgid "打断在跑的任务，现在升级？"
 msgstr "Interrupt running tasks and upgrade now?"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "打断在跑的任务，现在重启节点？"
+msgstr "Interrupt running tasks and restart the node now?"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "打断并升级"
 msgstr "Interrupt and upgrade"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "打断并重启"
+msgstr "Interrupt and restart"
 
 #: src/pages/PermissionCard.tsx
 msgid "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
@@ -7557,6 +7620,11 @@ msgstr "Skill source text"
 #: src/pages/SkillCard.tsx
 msgid "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
 msgstr "Skill library version {0}. Below each device is when the skills were put in place. It does not mean a model used them."
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeRestart.tsx
+msgid "把 {0} 装成后台服务"
+msgstr "Install {0} as a background service"
 
 #: src/pages/MissionsPage.tsx
 msgid "把一次讨论变成可跟进的事项"
@@ -8266,6 +8334,10 @@ msgstr "Move under More"
 msgctxt "调整菜单里的分隔"
 msgid "收进更多"
 msgstr "Under More"
+
+#: src/components/nodes/PairNodeDialog.tsx
+msgid "改为装成后台服务（推荐）"
+msgstr "Install a background service instead (recommended)"
 
 #. placeholder {0}: files.length
 #: src/components/home/ReportRow.tsx
@@ -9909,6 +9981,10 @@ msgstr "Verifying and installing"
 msgid "正在核对…"
 msgstr "Checking…"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "正在核对设备…"
+msgstr "Checking the device…"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在核对设备和可用安装包…"
 msgstr "Checking the device and available packages…"
@@ -9973,6 +10049,10 @@ msgid "正在等你批准「{0}」。这次请求会作废，不会当成同意�
 msgstr "Waiting for you to approve “{0}”. This request lapses and does not count as a yes. You are asked again when the task gets back to this step."
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等节点重新连上"
+msgstr "Waiting for the node to reconnect"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "正在等设备重启后重新连上"
 msgstr "Waiting for the device to restart and reconnect"
 
@@ -9983,6 +10063,10 @@ msgstr "What is being answered stops at once, and mentions get no answer until y
 #: src/pages/ChannelsPage.tsx
 msgid "正在自动轮询"
 msgstr "Polling automatically"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在让节点退出"
+msgstr "Asking the node to exit"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "正在试 20 句"
@@ -10271,6 +10355,10 @@ msgstr "No answer came back. See whether it still waits for approval"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没收到设备的最终确认，不确定新程序装上没有。"
 msgstr "The device never confirmed the last step, so the new program may not be installed."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没收到设备的最终确认，等它连上后核对。"
+msgstr "The device did not send its final confirmation. This is checked once it reconnects."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没收到设备的最终确认，等它连上后核对版本。"
@@ -10569,6 +10657,10 @@ msgstr "Could not cancel. The device is already replacing the program."
 msgid "没能取消，请再试一次。"
 msgstr "Could not cancel. Please try again."
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "没能重启，请再试一次。"
+msgstr "Could not restart it. Please try again."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
 msgstr "Couldn’t tell what was quoted"
@@ -10577,6 +10669,10 @@ msgstr "Couldn’t tell what was quoted"
 #: src/components/models/ClassifierPanel.tsx
 msgid "没试成：{0}"
 msgstr "Trial failed: {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没说原因"
+msgstr "no reason given"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "没说是哪件"
@@ -10971,6 +11067,10 @@ msgstr "Remind me now"
 msgid "现在没有能放回去的"
 msgstr "Nothing can be put back right now"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。"
+msgstr "The Hub address is plain HTTP now, so this has no effect. Use an HTTPS address."
+
 #. placeholder {0}: left.length
 #: src/components/Meet.tsx
 msgid "现在的档案里还有 {0} 条，保存后照旧保留"
@@ -11000,6 +11100,10 @@ msgstr "Run now"
 #: src/pages/ProfileEditor.tsx
 msgid "现在这版"
 msgstr "Current"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "现在重启（打断后自动接着做）"
+msgstr "Restart now (interrupted tasks go on)"
 
 #: src/components/home/HomeNotices.tsx
 msgid "现在重连"
@@ -11396,6 +11500,10 @@ msgstr "Things changed after you confirmed. Nothing was upgraded or interrupted.
 msgid "确认之后情况又变了，没有换程序，也没有打断任何任务。请看过现在的情况再确认一次。"
 msgstr "Things changed after you confirmed. The program was not replaced, and no task was interrupted. Look at the current state and confirm again."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "确认之后情况又变了，没有重启，也没有打断任何任务。请看过现在的情况再确认一次。"
+msgstr "Things changed after you confirmed. It was not restarted and nothing was interrupted. Look at how things are now and confirm again."
+
 #: src/components/OwnerList.tsx
 msgid "确认做完"
 msgstr "Mark as done"
@@ -11503,6 +11611,10 @@ msgstr "Confirm removal"
 #: src/pages/ChannelsPage.tsx
 msgid "确认解绑"
 msgstr "Confirm unbind"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "确认重启"
+msgstr "Restart"
 
 #: src/pages/ChannelsPage.tsx
 msgid "确认链接已过期"
@@ -12417,6 +12529,18 @@ msgstr "Its own"
 msgid "自检"
 msgstr "Self-check"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "节点会干净退出，再自己换一个新进程起来，通常几秒内重新连上。配对、设置和版本都不变。"
+msgstr "The node exits cleanly and starts itself anew, and usually reconnects within seconds. Pairing, settings and version stay the same."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "节点已重启"
+msgstr "Node restarted"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "节点没有重启"
+msgstr "The node was not restarted"
+
 #: src/components/telemetry/UsageByWork.tsx
 msgid "花在哪件事"
 msgstr "Usage by mission and chat"
@@ -12495,6 +12619,10 @@ msgstr "Stopped"
 #: src/components/models/modelUtils.ts
 msgid "装了，但启动后没有反应，先不派任务给它。在这台设备上修好后，一分钟左右自动变回可用。"
 msgstr "Installed, but it hangs when started, so it gets no work. Once it is fixed on this device it is used again in about a minute."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "装成后台服务"
+msgstr "Install as a background service"
 
 #: src/components/Meet.tsx
 msgid "要不要看以前的对话，等你点一下。"
@@ -12670,6 +12798,14 @@ msgstr "Device offline. You can download the program now and check the version o
 msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有换程序，在跑的任务也没有打断。等它做完再试。"
 msgstr "The device is doing something that cannot be cut off: a project check or commit, undoing changes, or answering someone else. The program was not replaced, and no running task was interrupted. Try again once that is done."
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备正在做停不得的事（项目检查或提交、撤回改动，或者替别人回答），没有重启，在跑的任务也没有打断。等它做完再试。"
+msgstr "The device is doing something that must not be cut off (a project check or commit, undoing changes, or answering for someone else). It was not restarted and no task was interrupted. Try again once that is done."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有在限定时间内回应。"
+msgstr "The device did not answer in time."
+
 #. placeholder {0}: platformName(hint)
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台，按它自己的标签是 {0}，下面只列这个平台的安装包。"
@@ -12678,6 +12814,11 @@ msgstr "The device did not report its platform. Its own labels say {0}, so only 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有报告平台。先在那台电脑运行 uname -sm，再选对应的安装包。"
 msgstr "No platform reported. Run uname -sm on the device and choose the matching package."
+
+#. placeholder {0}: detail || t`没说原因`
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有接受：{0}"
+msgstr "The device refused: {0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备没有接受新程序，没说原因。"
@@ -12709,6 +12850,10 @@ msgstr "The device’s disk is full."
 msgid "设备离线"
 msgstr "Device offline"
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "设备离线，总台够不着它，没法从这里重启。请到那台设备上运行下面的命令：在跑就核对连接，没在跑就让它起来，还会装成后台服务，不用重新配对。"
+msgstr "The device is offline. The Hub cannot reach it, so it cannot be restarted from here. Run the command below on that device: it checks the connection if the node is running, starts it if not, and installs it as a background service, without pairing again."
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "设备离线，请切换设备或等待重新连接。"
 msgstr "Device is offline. Switch devices or wait for it to reconnect."
@@ -12728,6 +12873,10 @@ msgstr "All devices are disconnected, waiting for them to come back"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备重新连上了，但报的不是新版，可能是新程序启动不了，已换回旧程序。"
 msgstr "The device reconnected, but not with the new version. The new program may have failed to start and been rolled back."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备重新连上了，但还是原来那个进程，没有重启。"
+msgstr "The device reconnected, but it is still the same process. It was not restarted."
 
 #: src/components/shell/pages.ts
 msgid "设置"
@@ -12863,6 +13012,7 @@ msgstr "Check that the Alex service is running on the device. If it cannot start
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "Re-run the check that failed last time in this mission’s original workspace, and report the result and evidence. Do not commit or deploy."
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "请在本人网页操作。"
 msgstr "Use the owner’s web page."
@@ -13517,6 +13667,10 @@ msgstr "It has not been in a group yet."
 msgid "还没有项目"
 msgstr "No projects yet"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "还没来得及重启，设备就断开了。"
+msgstr "The device disconnected before it could be restarted."
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没检查过"
 msgstr "Not checked yet"
@@ -13662,6 +13816,7 @@ msgstr "This profile is gone."
 msgid "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
 msgstr "This profile was just changed somewhere else. Discard your changes to see the latest, then try again."
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这几件要先处理，现在不能打断："
 msgstr "Settle these first. They cannot be interrupted now:"
@@ -13692,8 +13847,16 @@ msgid "这台设备"
 msgstr "This device"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。"
-msgstr "Alex on this device is too old to take remote upgrades, so there is no “Confirm upgrade and restart” here. Replace it by hand once and add --allow-update to its node up arguments. After that you can upgrade it from here in one click."
+msgid "这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，再在那里运行 alex node install --allow-update，以后就能在这里一键升级。"
+msgstr "Alex on this device is too old for remote upgrades, so there is no “Upgrade and restart” here. Upgrade it by hand once, then run alex node install --allow-update there. After that you can upgrade it from here with one click."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备上的 Alex 太旧，不认重启指令。要先升级它，升级本身也会重启。"
+msgstr "Alex on this device is too old to understand a restart order. Upgrade it first. The upgrade itself restarts it, too."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备上的 Alex 是在终端里前台跑的，关掉终端就断开，重启电脑也不会自己起来。在那台设备上另开一个终端运行："
+msgstr "Alex on this device runs in a terminal. It disconnects when that is closed and does not start by itself after a reboot. Open another terminal on that device and run:"
 
 #: src/pages/NewDirectory.tsx
 msgid "这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台。"
@@ -13716,16 +13879,28 @@ msgid "这台设备与总台共用程序，请随总台一起更新。"
 msgstr "This device shares the Hub’s program. Update it with the Hub."
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备刚有了任务，没有重启。看过现在的情况再来一次。"
+msgstr "This device has just been given a task and was not restarted. Look at how things are now and try again."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备和总台是同一个进程，要重启就重启总台。"
+msgstr "This device runs in the same process as the Hub. To restart it, restart the Hub."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
 msgstr "This device has work to do, so the program was not replaced. Update it once it is idle."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备正在升级或重启，进度写在它的版本下面。"
+msgstr "This device is being upgraded or restarted. The progress is shown below its version."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "Remote updates are off, or version order is unclear. Update manually on this device to keep the existing pairing."
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。"
-msgstr "Remote upgrades are off on this device, so there is no “Confirm upgrade and restart” here. Add --allow-update to its node up arguments and restart it. After that you can upgrade it from here in one click."
+msgid "这台设备没有开远程升级，所以这里没有「确认升级并重启」。在那里运行 alex node install --allow-update，以后就能在这里一键升级。自己配了服务的，把 --allow-update 加进服务里 node up 的参数再重启它。"
+msgstr "Remote upgrades are off on this device, so there is no “Upgrade and restart” here. Run alex node install --allow-update there to upgrade it from here with one click later. If you set up a service of your own, add --allow-update to its node up arguments and restart it."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备的 Alex 版本较旧，它在这里不能中途问你，要批准的步骤会跳过。"
@@ -13739,9 +13914,17 @@ msgstr "This device needs an update"
 msgid "这台设备还在干活。可以等它空闲，也可以现在就升级：打断在跑的，重启后在原会话里自动接着做。"
 msgstr "This device is at work. Wait until it is idle, or upgrade now: running tasks are interrupted and go on in the same session after the restart."
 
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。"
+msgstr "This device is still working. Wait until it is idle, or restart it now: running tasks are interrupted and go on in their own sessions afterwards."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备还有任务、排队或审批，等它空闲后再升级。"
 msgstr "Wait until the device has no running or queued tasks or pending approvals."
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "这台设备还有任务、排队或审批，等它空闲后再重启。"
+msgstr "This device still has tasks, queued work or approvals. Restart it once it is idle."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这台设备还没安装 Alex？"
@@ -13995,6 +14178,10 @@ msgstr "Turns in a row without usage"
 #: src/components/chat/chatUtils.ts
 msgid "连通性探测"
 msgstr "Connectivity check"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "退出"
+msgstr "Exit"
 
 #: src/shell/RemoteAccess.tsx
 msgid "退出失败，请重试。"
@@ -14261,9 +14448,18 @@ msgstr "Send again"
 msgid "重启"
 msgstr "Restart"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeRestart.tsx
+msgid "重启 {0} 的节点"
+msgstr "Restart the node on {0}"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "重启后自动接着做（{goes}）"
 msgstr "Go on by themselves after the restart ({goes})"
+
+#: src/components/nodes/NodeRestart.tsx
+msgid "重启节点"
+msgstr "Restart node"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "重建核对通过"
@@ -14302,6 +14498,7 @@ msgstr "Reopen mission"
 msgid "重新扫码接入"
 msgstr "Scan again to reconnect"
 
+#: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "重新核对"
 msgstr "Check again"
