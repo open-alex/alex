@@ -540,10 +540,12 @@ func TestTheSameWordsUntilItIsDone(t *testing.T) {
 		s.saysOfHalf("breaks")
 		s.checks("passed")
 		tid, turn := s.takesOn("日志在哪")
-		s.says(tid, twoColumns, nil)
-		s.says(tid, "按钮再大一点", nil)
+		// Each waits for its own turn; the second is one with the first only if he has it heard.
+		s.says(tid, twoColumns, map[string]any{"harness": "fake"})
+		held, _ := s.says(tid, "按钮再大一点", nil)
 		s.ends(turn, "done")
 		turn = s.running()
+		mustSteer(t, s.h, held)
 		for _, half := range []string{"半", "大半"} {
 			s.edit("login.go", half)
 			s.ends(turn, "failed")

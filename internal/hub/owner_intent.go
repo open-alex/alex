@@ -101,7 +101,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
 		}
-		if !route && !deferBusyCheck(r.Context(), h, &req, req.ThreadID, nil) {
+		if !route {
 			if saysStop(r.Context(), h, &req, req.ThreadID) {
 				res, err := stopNamed(r.Context(), h, req, req.ThreadID, nil)
 				return offerOther(r.Context(), h, req, res), err

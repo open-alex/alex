@@ -470,7 +470,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await say(page, "整理值班手册");
       (await device.turn()).ends(lines(60).join("\n\n"));
       await expect(answers(page)).toContainText("第 60 条已经理好。");
-      talked(hubHome, 60);
+      talked(hubHome, 60, { after: true }); // 长回答在最上面，离最下面远
       await page.reload();
       const long = page.locator("[data-answer]").filter({ hasText: "第 1 条已经理好。" });
       await expect(mine(page)).toContainText("问第 60 件事");

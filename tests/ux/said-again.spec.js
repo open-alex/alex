@@ -1,9 +1,9 @@
 import { test, expect, capture } from "./fixture.js";
 import { tools, waits } from "./home.js";
 
-// What the owner has said can be taken up again: copied, said once more in other
-// words, or taken back while it still waits.
-const box = (page) => page.locator("main textarea:visible");
+// What the owner has said can be taken up again: copied, changed where it stands,
+// or taken back while it still waits.
+const box = (page) => page.locator("main textarea.composer-editor:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 /** 已经在对话里的那句。还在交出去、没送到的不算。 */
 const said = (page, text) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)").filter({ hasText: text });
@@ -15,18 +15,32 @@ const say = async (page, text) => {
   await button(page, "发送消息").click();
 };
 const notes = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") };
+const field = (page) => page.getByLabel("改这句话");
+/** 在原处改成另一句发出去，回来这次带了几份附件。 */
+const anew = async (page, was, text) => {
+  await tools(page, own(page, was));
+  await button(own(page, was), "改了重发").click();
+  await field(page).fill(text);
+  const sent = page.waitForRequest("**/api/v1/chat/send");
+  await button(page.locator("[data-edit-said]"), "发送").click();
+  const carried = (await sent).postDataJSON().asset_ids;
+  await expect(answer(page, text)).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  await expect(page.locator("[data-user-message]")).toHaveText([text]);
+  await expect(page.locator("[data-message-attachments]")).toHaveCount(1);
+  return carried;
+};
 
 for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   test.describe(() => {
     test.use({ entry, permissions: ["clipboard-read", "clipboard-write"] });
 
-    test(`自己说过的话能复制，能改了重发，原来那句不动 ${entry} ${width}`, async ({ page }) => {
+    test(`自己说过的话能复制，能在原处改了重发，换掉原来那句 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");
       await page.locator("input[type=file]").setInputFiles(notes);
       await say(page, "把周报标题改短");
       await expect(answer(page, "把周报标题改短")).toBeVisible();
-      const first = said(page, "把周报标题改短");
       await tools(page, own(page, "把周报标题改短"));
       const again = button(own(page, "把周报标题改短"), "改了重发");
       await expect(again).toBeInViewport({ ratio: 1 });
@@ -35,35 +49,24 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("把周报标题改短");
 
       await again.click();
-      await expect(box(page)).toHaveValue("把周报标题改短");
-      await expect(box(page)).toBeFocused();
-      await expect(page.locator("main").getByText("notes.txt")).toHaveCount(2);
-      await capture(page, "back-in-the-box");
-      await say(page, "把周报标题改长");
-      await expect(answer(page, "把周报标题改长")).toBeVisible();
-      await expect(first).toHaveCount(1);
-      await expect(said(page, "把周报标题改长")).toHaveCount(1);
-      await expect(page.locator("[data-message-attachments]")).toHaveCount(2);
-      await expect(page.locator("[data-user-message]")).toHaveText(["把周报标题改短", "把周报标题改长"]);
+      await expect(field(page), "就在原处改").toHaveValue("把周报标题改短");
+      await expect(field(page)).toBeFocused();
+      await expect(box(page), "输入框不动").toHaveValue("");
+      await expect(page.locator("main").getByText("notes.txt")).toHaveCount(1);
+      await capture(page, "editing");
+      await button(page.locator("[data-edit-said]"), "取消").click();
+      await expect(said(page, "把周报标题改短")).toHaveCount(1);
+      expect(await anew(page, "把周报标题改短", "把周报标题改长")).toHaveLength(1);
     });
 
-    test(`同一句点两次改了重发，附件只带一份 ${entry} ${width}`, async ({ page }) => {
+    test(`同一句接连改两回，附件还是只带一份 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");
       await page.locator("input[type=file]").setInputFiles(notes);
       await say(page, "把周报标题改短");
       await expect(answer(page, "把周报标题改短")).toBeVisible();
-      await tools(page, own(page, "把周报标题改短"));
-      const again = button(own(page, "把周报标题改短"), "改了重发");
-      await again.click();
-      await expect(box(page)).toHaveValue("把周报标题改短");
-      await again.click();
-      await expect(box(page)).toHaveValue("把周报标题改短\n把周报标题改短");
-      // 一份在说过的那句里，一份在输入框上。
-      await expect(page.locator("main").getByText("notes.txt")).toHaveCount(2);
-      const sent = page.waitForRequest("**/api/v1/chat/send");
-      await say(page, "把周报标题改长");
-      expect((await sent).postDataJSON().asset_ids).toHaveLength(1);
+      expect(await anew(page, "把周报标题改短", "把周报标题改长")).toHaveLength(1);
+      expect(await anew(page, "把周报标题改长", "把周报标题改清楚")).toHaveLength(1);
     });
 
     test(`删掉还没送到的一句，字和附件回到输入框，正在写的不丢 ${entry} ${width}`, async ({ page }) => {
@@ -102,7 +105,7 @@ test("手机上不用悬停，点一下自己那句话就有复制和改了重�
     expect(height, "手指点得准").toBeGreaterThanOrEqual(30);
     await capture(page, "phone");
     await again.tap();
-    await expect(box(page)).toHaveValue("把周报标题改短");
+    await expect(field(page)).toHaveValue("把周报标题改短");
   } finally {
     await phone.close();
   }

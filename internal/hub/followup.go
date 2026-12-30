@@ -133,18 +133,6 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	res, err := sendInto(held, h, req)
 	took(res, err)
 	release()
-	if err == nil && res.Held && req.review != nil && req.review.started {
-		// A fast stop can still answer on the same request. Neither the lock
-		// nor FIFO waits for the classifier; slow controls update the page.
-		select {
-		case answer := <-req.review.reply:
-			if answer.ThreadID != "" {
-				return answer, nil
-			}
-		case <-time.After(80 * time.Millisecond):
-		case <-ctx.Done():
-		}
-	}
 	return res, err
 }
 

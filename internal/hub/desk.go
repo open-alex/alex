@@ -159,9 +159,7 @@ func deskRuns(ctx context.Context, h *Hub, req *SendRequest, on []domain.NodeID)
 // toDesk shares one classification budget between stopping, continuing a
 // conversation and handing the whole sentence to the desk.
 func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, tid domain.ThreadID) (SendResult, error) {
-	if deferBusyCheck(ctx, h, &req, tid, places) {
-		// Keep the original destination while the desk is working.
-	} else if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
+	if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
 		log.By, log.Choice, log.Sure = v.by.label(), verb, v.Sure
 		log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 		if target.ID != "" {
@@ -195,9 +193,6 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 
 func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place) (place, string, verdict) {
 	c := readClassifier(ctx, h)
-	if req.review != nil {
-		c.Candidates = slices.DeleteFunc(c.Candidates, func(v ClassifierCandidate) bool { return v.Endpoint == "" || !v.mayStop() })
-	}
 	if !c.On || len(c.Candidates) == 0 || len(req.AssetIDs) > 0 || h.classifier.rests(placeKey, h.now()) {
 		return place{}, "", verdict{}
 	}
@@ -754,12 +749,12 @@ const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。�
 - 到点做、隔一阵做一次、等某件事发生再做的，不要派：派出去的任务登记不了等待和定时。在这里用 alex_owner_request 登记，到时候会叫你。
 - 要给在做的任务补一句，用 alex_session_send。
 - 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
-- 推送、部署、删除数据、花钱，要本人点头。本人的原话里已经写明的算点过头。
+- 事情交付到能用为止：项目和本人的固定规则写了怎么上线的照着做完，本地提交不算交付。只有删除数据、改密钥或权限、花钱、对外发布（公开仓库、发帖、给别人发消息）要本人点头，原话里已经写明的算点过头。派单里不要自己加「不推送」「不上线」，本人这么说了才写。
 - 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置，没写的会再送来，两次没写就直接摆给本人看。
 - 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。上下文会换新，只有收件箱和这份记录留得下来。`
 
 // deskHands is the rule a long conversation lets slip, so every turn hears it again.
-const deskHands = `动手的事不在总台做，一两步就完的除外。要改文件、跑构建或测试、建仓推送的：接着派过的那件的，用 alex_session_send 发给那条对话；新的事用 ` + protocol.DeskStartTool + ` 派出去。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。`
+const deskHands = `动手的事不在总台做，一两步就完的除外。要改文件、跑构建或测试、建仓推送的：接着派过的那件的，用 alex_session_send 发给那条对话；新的事用 ` + protocol.DeskStartTool + ` 派出去。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。派单里不自己加「不推送」「不上线」，本人这么说了才写。`
 
 // deskBlock is what a turn is told. It is part of that turn and not of what a session
 // begins with, which stays the same. A new session also hears what lies there.

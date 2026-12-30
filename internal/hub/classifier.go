@@ -402,33 +402,27 @@ func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadI
 // nothing more. In the same breath it asks who is to do it if not, or from now on.
 // Without a sure answer in time the sentence goes to that work like any other.
 func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) bool {
-	stop, named := haltIntent(ctx, h, req, tid)
-	return stop && (!named || !passedOn(ctx, h, *req, tid))
-}
-
-// haltIntent never stops work. A deferred check must revalidate ownership first.
-func haltIntent(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) (stop, named bool) {
 	if !ownWords(ctx, h, *req) || len(req.AssetIDs) > 0 {
-		return false, false
+		return false
 	}
 	live, err := h.store.LiveTurns(ctx, tid)
 	again, e := goesOnByItself(ctx, h, tid)
 	th, e2 := h.store.GetThread(ctx, tid)
 	if cmp.Or(err, e, e2) != nil || len(live)+len(again) == 0 {
-		return false, false
+		return false
 	}
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
 	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
 	q.Also = whoToName(ctx, h, *req, tid)
 	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
-	named = goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
+	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
 	if !ok || v.Choice != decide.Stop {
-		return false, named
+		return false
 	}
 	if named {
-		return decide.PassesOn(v.Answer), true
+		return decide.PassesOn(v.Answer) && !passedOn(ctx, h, *req, tid)
 	}
-	return decide.Settled(v.Answer, true), false
+	return decide.Settled(v.Answer, true)
 }
 
 // inPassing asks something that a sentence can do without.

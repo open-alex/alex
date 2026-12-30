@@ -319,7 +319,6 @@ type turnInput struct {
 }
 
 type SendRequest struct {
-	review               *busyReview             // deferred control checks on a busy page
 	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
 	afterQuota           []quotaPart             // already done for the same request before waiting
 	FromChatPage         bool                    `json:"from_chat_page,omitempty"` // UI origin only; never grants access

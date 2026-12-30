@@ -66,10 +66,13 @@ function savedReply(live: Stream, detail: Detail | undefined, saved: Paragraph) 
   if (part.input) {
     const at = messages.findIndex((m) => m.ID === part.input);
     if (at < 0) return false; // this stream is ahead of the page
-    for (let i = at + 1; i < messages.length; i++) {
-      const m = messages[i]!;
-      if (m.SenderType === "user") break;
-      if (matches(m)) return true;
+    // A question asked while this answer was being written stands between it and
+    // its own question, so go by the record of which question a reply answers.
+    let later = false;
+    for (const m of messages.slice(at + 1)) {
+      const of = detail?.reply_inputs?.[m.ID];
+      if ((of ? of === part.input : !later) && matches(m)) return true;
+      later ||= m.SenderType === "user";
     }
     return false;
   }

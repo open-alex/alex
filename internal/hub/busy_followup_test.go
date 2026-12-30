@@ -150,7 +150,7 @@ func TestBusyCompetingClaims(t *testing.T) {
 				case "now":
 					_ = sayNow(ctx, h, f.ID, webOwner)
 				case "end":
-					mac.done(a)
+					mac.done(a) //nolint:contextcheck // the device reports on its own connection
 				}
 			})
 			race.Wait()
@@ -203,7 +203,9 @@ func TestBusyClassifierHangsOutsideQueue(t *testing.T) {
 			begin := time.Now()
 			res := send(independentWords, "queued")
 			f, err := r.h.store.FollowupBy(t.Context(), "", "queued")
-			if !res.Held || time.Since(begin) > time.Second || err != nil || f.Status != store.FollowupHeld {
+			// Stop words and where it belongs are still asked before it is kept,
+			// for placePatience at most. Only the look at independence is deferred.
+			if !res.Held || time.Since(begin) > placePatience+time.Second || err != nil || f.Status != store.FollowupHeld {
 				t.Fatalf("not durably queued after %s: %+v %v", time.Since(begin), res, err)
 			}
 			if desk {

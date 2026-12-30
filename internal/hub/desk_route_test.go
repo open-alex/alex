@@ -133,7 +133,7 @@ func TestDeskShortcutBusyAndStop(t *testing.T) {
 		t.Fatalf("unsure: %+v", first)
 	}
 	d.says(decide.Say, title, .7)
-	if res := r.says("补上签字人", nil); res.ThreadID != r.desk || !res.Held || res.Asking != nil {
+	if res := r.says("补上签字人", nil); res.ThreadID != job.ThreadID || res.Asking != nil {
 		t.Fatalf("busy: %+v", res)
 	}
 	d.says(decide.Stop, title, .99)
