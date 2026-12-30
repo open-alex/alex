@@ -356,6 +356,7 @@ type SendRequest struct {
 	NodeName             string                `json:"node,omitempty"`
 	Nodes                []domain.NodeID       `json:"nodes,omitempty"`      // any of these will do
 	ProjectID            string                `json:"project_id,omitempty"` // for a new conversation
+	FiledIn              string                `json:"filed_in,omitempty"`   // the project a new conversation is listed in. It says nothing about where the work is done
 	Repository           *namedRepository      `json:"repository,omitempty"` // the work is in it, see placeTurn
 	Tier                 string                `json:"tier,omitempty"`
 	Harness              domain.HarnessKind    `json:"harness,omitempty"`
@@ -702,6 +703,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, err
 		}
 		defer dropUnsaid(ctx, h, th.ID, &failed)
+		if err = fileBegun(ctx, h, req, th.ID); err != nil {
+			return SendResult{}, err
+		}
 	}
 	if req.WriteIntent && req.missionItemID == "" {
 		if err := h.store.SetSystemState(ctx, choseCopies+string(th.ID), "1"); err != nil {

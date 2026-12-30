@@ -142,7 +142,7 @@ export function OverviewPage() {
         mentions: toSend(it.text, picked.mentions),
       };
       const { into, direct } = picked;
-      return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, force_new_session: direct, external_msg_id }));
+      return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, filed_in: picked.filed?.id, force_new_session: direct, external_msg_id }));
     });
     // 这一句已带上目的对话和权限。先清掉完全放开，免得回执到来前下一句带到别处。
     if (!again) choose({ quote: undefined, mentions: undefined, into: undefined, direct: false, permission: was.permission === "bypass" ? undefined : was.permission });

@@ -246,7 +246,10 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
                 </div>
               )}
               {shown.map(({ g, talks: list }, i) => (
-                <Bunch key={g.key} g={g} place={canOrder && g.id ? { id: g.id, held: place.drag?.id === g.id, line: place.drag?.to === i ? "before" : place.drag?.to === i + 1 && !shown[i + 1]?.g.id ? "after" : undefined } : undefined} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
+                <Bunch key={g.key} g={g} place={canOrder && g.id ? { id: g.id, held: place.drag?.id === g.id, line: place.drag?.to === i ? "before" : place.drag?.to === i + 1 && !shown[i + 1]?.g.id ? "after" : undefined } : undefined} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id ? () => {
+                  onNew?.();
+                  begin(g.id);
+                } : undefined}>
                   <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
@@ -283,6 +286,12 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
         dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
       }} />
       <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」`}>
+        <Item icon="plus" name={t`新建对话`} onPick={() => {
+          setHue({ ...hue, open: false });
+          onNew?.();
+          begin(hue.id);
+        }} />
+        <Line />
         {canOrder && ([[t`上移`, "up", place.nudge(hue.id, -1)], [t`下移`, "down", place.nudge(hue.id, 1)]] as const).map(([name, icon, go]) => <Item key={icon} icon={icon} name={name} disabled={!go} onPick={() => {
           setHue({ ...hue, open: false });
           go?.();
@@ -401,7 +410,7 @@ function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, 
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
           {filing && <span className="hm-filing num" title={t`正在看最近的对话，看过 ${filing.seen}/${filing.of} 条`}><Spin />{filing.seen}/{filing.of}</span>}
           {!(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
-          {(dotted || onBegin) && <span className="hov"><span className="hov-in">{dotted && <button type="button" className="ibtn" data-more aria-haspopup="menu" aria-label={t`「${g.name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={hue}><Icon name="more" /></button>}{onBegin && <button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button>}</span></span>}
+          {(dotted || onBegin) && <span className="hov"><span className="hov-in">{dotted && <button type="button" className="ibtn" data-more aria-haspopup="menu" aria-label={t`「${g.name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={hue}><Icon name="more" /></button>}{onBegin && <button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里新建对话`} title={t`在「${g.name}」里新建对话`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button>}</span></span>}
           <Chevron open={open} name={g.name} />
         </span>
       </div>

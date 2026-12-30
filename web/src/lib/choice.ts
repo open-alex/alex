@@ -25,6 +25,8 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
   cwdNode?: string;
+  /** 从哪个项目里新开的，开出来就列在它下面。 */
+  filed?: { id: string; name: string };
   /** 在副本里改，看过再放回去。 */
   inCopy?: boolean;
   /** 首页：不让 Alex 判断这句归哪件事，直接新开一条。 */

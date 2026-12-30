@@ -266,19 +266,19 @@ for (const judges of [false, true])
 
       await page.goto("/settings");
       await project(page, "家里").hover();
-      await page.getByRole("button", { name: "在「家里」里说一件事" }).click();
-      await expect(page).toHaveURL(site.url + "/");
+      await page.getByRole("button", { name: "在「家里」里新建对话" }).click();
+      await expect(page).toHaveURL(site.url + "/c");
       await expect(page.locator("main textarea")).toBeFocused();
-      const into = page.locator(".composer [data-auto-route-toggle]");
-      await expect(page.locator(".composer")).toContainText("balcony");
-      await expect(into).toContainText("新开一件");
+      await expect(page.locator(".composer [data-workdir-trigger]")).toContainText("家里 · balcony");
       await capture(page, "begin");
 
-      await say("把阳台的灯换成感应的");
+      await page.locator("main textarea").fill("把阳台的灯换成感应的");
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/c\/thr_/);
       await expect.poll(threads).toEqual([["把阳台的灯换成感应的", "家里"], waters, asks].sort());
       expect(await said("问一下明早的天气"), "刚才那条里没有多出话来").toBe(2);
-      await expect(into, "只管那一句").not.toContainText("新开一件");
-      await expect(page.locator(".composer"), "项目也是").not.toContainText("balcony");
+      await page.goto("/c");
+      await expect(page.locator(".composer"), "只管那一句").not.toContainText("家里");
       await service?.close?.();
     });
   });
@@ -294,11 +294,10 @@ test.describe("手机", () => {
     await page.goto("/progress");
     await openTree(page);
     const group = project(page, "家里"), was = await group.getAttribute("aria-expanded");
-    await page.getByRole("button", { name: "在「家里」里说一件事" }).tap();
-    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole("button", { name: "在「家里」里新建对话" }).tap();
+    await expect(page).toHaveURL(/\/c$/);
     await expect(page.locator(".rsheet")).toHaveCount(0);
-    await expect(page.locator("[data-chosen=dest]")).toContainText("新开一件");
-    await expect(page.locator("[data-chosen=proj]")).toContainText("balcony");
+    await expect(page.locator("[data-chosen=proj]")).toContainText("家里 · balcony");
     await page.locator("main textarea:visible").blur(); // 正要写的时候，底栏收着
     await openTree(page);
     await expect(group, "点的是加号，那一组不跟着收放").toHaveAttribute("aria-expanded", was);

@@ -1292,6 +1292,8 @@ export interface SendChatPayload {
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
   mission_id?: string;
+  /** 新开的这条列在哪个项目下面。在哪个目录里做另外说。 */
+  filed_in?: string;
   tier?: string;
   node?: string;
   harness?: string;
