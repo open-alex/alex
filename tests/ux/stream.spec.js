@@ -4,8 +4,11 @@ import { test, expect, capture } from "./fixture.js";
 import { openNow, talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
+/** 对话里写着的。右栏「正在做的」也写执行器最近说的一句，不算在里面。 */
+const talked = (page) => page.getByRole("region", { name: "对话记录" });
+const said = (page, text) => talked(page).getByText(text, { exact: true });
 /** 还在写的第一句。机器忙的时候，页面打开时后半句也到了。 */
-const begun = (page) => page.getByText(/^我先检查(项目目录。)?$/);
+const begun = (page) => talked(page).getByText(/^我先检查(项目目录。)?$/);
 const start = async (page, script = "STREAM") => {
   await page.goto("/c");
   await page.locator("textarea:visible").fill(`请检查项目 [FAKE:${script}]`);
@@ -422,7 +425,7 @@ test.describe(() => {
       const next = await send("再核对运输时间");
       expect(next.session_id).toBe(first.session_id);
       device.report(next, "assistant.delta", { text: "正在核对运输记录。" });
-      await expect(page.getByText("正在核对运输记录。", { exact: true })).toBeVisible();
+      await expect(said(page, "正在核对运输记录。")).toBeVisible();
       const checked = page.waitForRequest("**/api/v1/threads/" + next.thread_id);
       await page.evaluate(() => window.repeatEnd());
       const snapshot = await (await checked).response();
@@ -430,7 +433,7 @@ test.describe(() => {
       await expect(stop).toBeVisible();
       await expect(row).toHaveClass(/is-running/);
       await expect(panel.locator('[data-bar="doing"]')).toBeVisible();
-      await expect(page.getByText("正在核对运输记录。", { exact: true })).toBeVisible();
+      await expect(said(page, "正在核对运输记录。")).toBeVisible();
       device.report(next, "session.error", { error_class: "protocol_error", message: "interrupted" });
       await expect(stop).toHaveCount(0);
       await expect(row).not.toHaveClass(/is-running/);
@@ -470,7 +473,7 @@ test.describe(() => {
     await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).live_draft).toContain("第 3 段。");
     await page.waitForTimeout(300);
     release();
-    for (const i of [1, 2, 3]) await expect(page.getByText("第 " + i + " 段。", { exact: true })).toBeVisible();
+    for (const i of [1, 2, 3]) await expect(said(page, "第 " + i + " 段。")).toBeVisible();
     laptop.leave();
   });
 
@@ -492,7 +495,7 @@ test.describe(() => {
         let n = 0;
         const write = async (count) => {
           for (let i = 0; i < count; i++) laptop.report(turn, "assistant.delta", { text: "第 " + ++n + " 段，接着往下写。\n\n" });
-          await expect(page.getByText("第 " + n + " 段，接着往下写。", { exact: true })).toBeAttached();
+          await expect(said(page, "第 " + n + " 段，接着往下写。")).toBeAttached();
         };
         await write(8);
         const open = page.getByRole("button", { name: "改到别的对话", exact: true });
@@ -508,7 +511,7 @@ test.describe(() => {
         await page.keyboard.press("Escape");
         await expect(menu).toHaveCount(0);
         await write(1);
-        await expect(page.getByText("第 " + n + " 段，接着往下写。", { exact: true })).toBeInViewport({ ratio: 1 });
+        await expect(said(page, "第 " + n + " 段，接着往下写。")).toBeInViewport({ ratio: 1 });
         laptop.leave();
       });
     });
