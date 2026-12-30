@@ -216,19 +216,19 @@ func joinFeishuUnitsText(units []feishuMarkdownUnit) string {
 	return b.String()
 }
 
-func splitFeishuMarkdownASTChunks(md string, maxChunkBytes int, allowIntraBlockFallback bool) (chunks []string, hasOversizedAtomic bool) {
+func splitFeishuMarkdownASTChunks(md string, maxChunkBytes int) []string {
 	normalized := normalizeFeishuMarkdownNewlines(md)
 	if normalized == "" {
-		return nil, false
+		return nil
 	}
 	if maxChunkBytes <= 0 || len(normalized) <= maxChunkBytes {
-		return []string{normalized}, false
+		return []string{normalized}
 	}
 
 	blocks := parseFeishuMarkdownBlocks(normalized)
 	units := groupFeishuCohesiveUnits(blocks)
 	if len(units) == 0 {
-		return []string{normalized}, false
+		return []string{normalized}
 	}
 
 	var (
@@ -246,12 +246,6 @@ func splitFeishuMarkdownASTChunks(md string, maxChunkBytes int, allowIntraBlockF
 	for _, unit := range units {
 		if len(unit.Text) > maxChunkBytes {
 			flush()
-			if !allowIntraBlockFallback {
-				hasOversizedAtomic = true
-				out = append(out, unit.Text)
-				continue
-			}
-			hasOversizedAtomic = true
 			out = append(out, splitFeishuOversizedUnitWithRepair(unit, maxChunkBytes)...)
 			continue
 		}
@@ -263,7 +257,7 @@ func splitFeishuMarkdownASTChunks(md string, maxChunkBytes int, allowIntraBlockF
 		cur = append(cur, unit)
 	}
 	flush()
-	return out, hasOversizedAtomic
+	return out
 }
 
 func splitFeishuOversizedUnitWithRepair(unit feishuMarkdownUnit, maxChunkBytes int) []string {

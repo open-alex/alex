@@ -614,15 +614,15 @@ func stripFeishuInlineMarkdown(s string) string {
 	return strings.TrimSpace(s)
 }
 
-func splitFeishuOversizedSectionAST(sec feishuPlannedSection, maxChunkBytes int, allowIntraBlockFallback bool) (parts []feishuPlannedSection, hasOversizedAtomic bool) {
+func splitFeishuOversizedSectionAST(sec feishuPlannedSection, maxChunkBytes int) []feishuPlannedSection {
 	if maxChunkBytes <= 0 || len(sec.Content) <= maxChunkBytes {
-		return []feishuPlannedSection{sec}, false
+		return []feishuPlannedSection{sec}
 	}
-	rawChunks, oversized := splitFeishuMarkdownASTChunks(sec.Content, maxChunkBytes, allowIntraBlockFallback)
+	rawChunks := splitFeishuMarkdownASTChunks(sec.Content, maxChunkBytes)
 	if len(rawChunks) == 0 {
-		return []feishuPlannedSection{sec}, oversized
+		return []feishuPlannedSection{sec}
 	}
-	parts = make([]feishuPlannedSection, 0, len(rawChunks))
+	parts := make([]feishuPlannedSection, 0, len(rawChunks))
 	for idx, raw := range rawChunks {
 		part := sec
 		part.Content = raw
@@ -637,7 +637,7 @@ func splitFeishuOversizedSectionAST(sec feishuPlannedSection, maxChunkBytes int,
 		}
 		parts = append(parts, part)
 	}
-	return parts, oversized
+	return parts
 }
 
 func feishuSafeUTF8ByteCut(s string, maxBytes int) int {

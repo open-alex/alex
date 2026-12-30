@@ -483,7 +483,7 @@ func (g gitDir) also(ctx context.Context, files []string) error {
 		}
 	}
 	if more.Len() > 0 {
-		_, err = g.ask(ctx, more.String(), "update-index", "--add", "--replace", "-z", "--index-info")
+		err = g.ask(ctx, more.String(), "update-index", "--add", "--replace", "-z", "--index-info")
 	}
 	return err
 }

@@ -231,16 +231,15 @@ func absent(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
-// ask has Git answer what it reads from its input.
-func (g gitDir) ask(ctx context.Context, input string, args ...string) (string, error) {
+// ask runs Git with a list of paths or index entries on stdin.
+func (g gitDir) ask(ctx context.Context, input string, args ...string) error {
 	cmd := g.command(ctx, args...)
 	var stderr bytes.Buffer
 	cmd.Stdin, cmd.Stderr = strings.NewReader(input), &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		err = failed(args[0], err, stderr.Bytes())
+	if err := cmd.Run(); err != nil {
+		return failed(args[0], err, stderr.Bytes())
 	}
-	return string(out), err
+	return nil
 }
 
 // asSeen stands for all there is in a directory, and in what is its own of the

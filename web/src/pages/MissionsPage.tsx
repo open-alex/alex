@@ -50,7 +50,6 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import {
-  NewMission,
   Issue,
   stack,
   small,

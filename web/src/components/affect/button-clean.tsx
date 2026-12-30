@@ -493,6 +493,3 @@ const css = /* css */ `
 
 /* Steve: in Tailwind's components layer, so a call site's utility classes (h-auto, w-full, text-*) still win */
 const layered = `@layer theme, base, components, utilities;\n@layer components {\n${css}\n}`;
-
-/* Steve: the same styles for a Button that renders as another element (ui/button.tsx, render prop) */
-export { layered as buttonCleanCss };

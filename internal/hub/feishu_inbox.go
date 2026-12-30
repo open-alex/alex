@@ -148,7 +148,7 @@ func (r *feishuReply) said(ctx context.Context, more bool) error {
 }
 
 // fail answers a message that started nothing.
-func (r *feishuReply) fail(ctx context.Context, cfg domain.FeishuConfig, ev FeishuInboundEvent, res SendResult, cause error) SendResult {
+func (r *feishuReply) fail(ctx context.Context, ev FeishuInboundEvent, res SendResult, cause error) SendResult {
 	feishuLog("消息 %s 没有处理成功: %v", ev.MessageID, cause)
 	if res.StatusText == "" {
 		res.StatusText = say.T("没发出去：%s", failureReason(ctx, r.h, cause))

@@ -234,11 +234,6 @@ type OpenLarkFeishuClient struct {
 	appSecret       string
 }
 
-// NewOpenLarkFeishuClient constructs an OpenLark REST client without any lark-cli dependency.
-func NewOpenLarkFeishuClient(brand, appID, appSecret string) *OpenLarkFeishuClient {
-	return NewOpenLarkFeishuClientWithBaseURL(brand, appID, appSecret, "")
-}
-
 // NewOpenLarkFeishuClientWithBaseURL constructs an OpenLark client targeting an explicit OpenAPI base URL (e.g. httptest).
 func NewOpenLarkFeishuClientWithBaseURL(brand, appID, appSecret, openBaseURL string) *OpenLarkFeishuClient {
 	b := normalizeFeishuBrand(brand)

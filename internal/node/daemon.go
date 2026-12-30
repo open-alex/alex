@@ -92,8 +92,7 @@ type Daemon struct {
 	pendingMCP map[string]chan protocol.MCPProxyResponse
 	terminals  map[string]*keptTerminal
 	outsiders  map[domain.ThreadID]*outsiderTurn // the last one of each conversation
-	lastRegErr error
-	onUndo     func(step string, i int) error // a test stops an undo half way
+	onUndo     func(step string, i int) error    // a test stops an undo half way
 }
 
 func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
@@ -193,12 +192,6 @@ func (d *Daemon) checkFileAccess(sid domain.SessionID, path string, roots []stri
 		return fmt.Errorf("plan mode forbids file writes")
 	}
 	return IntersectScopeRoots(path, roots, a.roots)
-}
-
-func (d *Daemon) LastRegisterError() error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.lastRegErr
 }
 
 func (d *Daemon) Close(ctx context.Context) error {
@@ -555,9 +548,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			} else {
 				regErr = fmt.Errorf("node register rejected (code=%d): %s", msg.Error.Code, msg.Error.Message)
 			}
-			d.mu.Lock()
-			d.lastRegErr = regErr
-			d.mu.Unlock()
 			if !errors.Is(regErr, ErrProtocolMismatch) {
 				Log.Printf("%q was refused: %v", d.cfg.NodeName, regErr)
 			}
@@ -583,7 +573,6 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			d.mu.Lock()
 			d.nodeID = regRes.NodeID
 			d.cfg.NodeID, d.cfg.OtherIDs = string(regRes.NodeID), nil
-			d.lastRegErr = nil
 			d.mu.Unlock()
 			if d.cfg.SignedIn != nil {
 				d.cfg.SignedIn(string(regRes.NodeID))

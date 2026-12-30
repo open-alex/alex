@@ -407,7 +407,7 @@ func uninstallNode(ctx context.Context, cfg appConfig, args []string) error {
 	return nil
 }
 
-func nodeStatus(ctx context.Context, cfg appConfig, args []string) error {
+func nodeStatus(cfg appConfig, args []string) error {
 	fs, nodeID, name := serviceFlags("node status")
 	if err := fs.Parse(args); err != nil {
 		return err

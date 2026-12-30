@@ -6,7 +6,7 @@ import type { ComponentPropsWithRef, ElementType, ReactNode } from "react";
 /*
  * Card – a single self-contained file, clean style.
  * The white card every screen is built from: a 0.5px hairline and a soft drop, a header with title, quiet line and an
- * action, the content and a footer. It can be a whole click target (a link or button in its title covers the card)
+ * action, the content. It can be a whole click target (a link or button in its title covers the card)
  * and show that it is selected with a gray fill.
  * The styles are injected below, so no extra files are needed.
  */
@@ -80,13 +80,6 @@ export function CardContent({ className, ...rest }: CardContentProps) {
   return <div className={["ui-crdc__body", className].filter(Boolean).join(" ")} {...rest} />;
 }
 
-export type CardFooterProps = ComponentPropsWithRef<"div">;
-
-/** A row at the bottom: a status or meta on the start, buttons on the end (give the first button margin-inline-start: auto) */
-export function CardFooter({ className, ...rest }: CardFooterProps) {
-  return <div className={["ui-crdc__foot", className].filter(Boolean).join(" ")} {...rest} />;
-}
-
 /* ---------- Styles ---------- */
 
 const css = /* css */ `
@@ -142,9 +135,8 @@ const css = /* css */ `
 /* The action sits on the title's line, centred on it – a 28px button reaches 4px above and below */
 .ui-crdc__action { display: flex; flex: none; align-items: center; gap: 4px; height: 20px; }
 
-/* ----- Content and footer ----- */
+/* ----- Content ----- */
 .ui-crdc__body { min-width: 0; overflow-wrap: anywhere; }
-.ui-crdc__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: 28px; font-size: calc(12px * var(--type-scale, 1)); line-height: 16px; color: var(--ui-crdc-muted); }
 
 /* ----- Interactive: the whole card is a click target ----- */
 .ui-crdc[data-interactive] { cursor: pointer; }

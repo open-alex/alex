@@ -48,7 +48,7 @@ func (s *Store) MergeProject(ctx context.Context, from, into string) error {
 		if err := writeLinks(ctx, tx, p); err != nil {
 			return err
 		}
-		at, _ := old.mainFolder()
+		at := old.mainFolder()
 		if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET project_id=?2,
 			node_id=iif(cwd='' AND ?4<>'',?3,node_id),cwd=iif(cwd='',?4,cwd) WHERE project_id=?1`, from, into, string(at.NodeID), at.Path); err != nil {
 			return err
@@ -80,16 +80,16 @@ func (f ProjectFolder) same(g ProjectFolder) bool { return f.NodeID == g.NodeID 
 
 // mainFolder is where work for the project is done if nobody says where: in its main
 // repository, or else in the first directory.
-func (p Project) mainFolder() (ProjectFolder, bool) {
+func (p Project) mainFolder() ProjectFolder {
 	for _, r := range p.Repositories {
 		if i := slices.IndexFunc(p.Folders, func(f ProjectFolder) bool { return f.RepositoryID == r.ID }); r.Primary && i >= 0 {
-			return p.Folders[i], true
+			return p.Folders[i]
 		}
 	}
 	if len(p.Folders) == 0 {
-		return ProjectFolder{}, false
+		return ProjectFolder{}
 	}
-	return p.Folders[0], true
+	return p.Folders[0]
 }
 
 // take adds the directories and repositories of another project behind its own. What both

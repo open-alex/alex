@@ -353,7 +353,7 @@ func runNodeCmd(ctx context.Context, cfg appConfig, args []string) error {
 	case "uninstall":
 		return uninstallNode(ctx, cfg, args[1:])
 	case "status":
-		return nodeStatus(ctx, cfg, args[1:])
+		return nodeStatus(cfg, args[1:])
 	case "terminal": // started by the device program, never by hand
 		return keepTerminal(ctx, args[1:])
 	case "guard":

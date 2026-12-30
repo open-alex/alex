@@ -4,7 +4,7 @@ import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ImagePlus } from "lucide-react";
 import { Link } from "wouter";
-import { api, type PersonalSettings } from "@/api/client";
+import { type PersonalSettings } from "@/api/client";
 import { meetApi, useAlex, useMeeting, useMeetingHistory } from "@/api/meet";
 import { AlexFace, DRAWN } from "@/components/AlexFace";
 import { Button } from "@/components/affect/button-clean";

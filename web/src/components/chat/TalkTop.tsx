@@ -57,7 +57,7 @@ const Lines = ({ of }: { of: { added: number; removed: number } | null }) => of 
 export function TalkTop(props: Props) {
   const phone = usePhone();
   const mission = useThreadMission(props.thread);
-  const { title, thread, topic, project, canFile, noMatter, harness, node, usage, diff, view, terms, end, onView, waits, onNew, onSources, onTerminal } = props;
+  const { title, thread, topic, project, canFile, noMatter, node, usage, diff, view, terms, end, onView, waits, onNew, onSources, onTerminal } = props;
   const views = (diff?.shown || terms.length > 0) && (
     <div role="tablist" aria-label={t`主区视图标签`} data-main-tabbar className="hm-tabs">
       <button type="button" role="tab" aria-selected={view === "chat"} onClick={() => onView("chat")}><span className="ell">{t`对话`}</span>{view !== "chat" && waits && <span className="hm-warn">{t`等你批准`}</span>}</button>
