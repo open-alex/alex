@@ -4,8 +4,6 @@
 
 Alex is a self-hosted workspace for conversations, projects and goals. The Hub stores the work history. Paired Nodes run local tools. Independent checks and delivery receipts show whether a change has reached its destination.
 
-**License.** Alex is licensed under the [Apache License 2.0](LICENSE). Third-party materials keep their own terms, listed in [NOTICE](NOTICE). Four files, `web/src/components/affect/agent-inbox.tsx`, `web/src/components/affect/agent-tree.tsx`, `web/src/components/affect/approval-card.tsx` and `web/src/components/affect/model-picker.tsx`, are part of affectUI Pro and are not covered by the Apache license. You may run and modify Alex with them, but using any of these files in anything else needs your own [affectUI Pro license](https://www.affectui.com/license).
-
 ## Local quickstart
 
 Use Go 1.27.4, Node.js 24 or later, npm, Git, Make and Bash. In the repository root, run the following commands in a shell where you can leave the server running.
@@ -43,3 +41,5 @@ Open [the local demo](http://127.0.0.1:19740/). This example uses an isolated ho
 Read [Security](SECURITY.md) before exposing a listener. An explicitly configured private HTTPS origin requires the owner's login. The staging spectator mode permits unauthenticated remote reads, so use it only in an isolated trusted network.
 
 Run `make regression` for the full isolated test suite. See [the regression guide](tests/scenarios/README.md) and [the v3 plan](docs/design/execution-plan.md).
+
+<p align="center"><sub><a href="LICENSE">Apache-2.0</a> · <a href="NOTICE">Third-party notices</a></sub></p>
