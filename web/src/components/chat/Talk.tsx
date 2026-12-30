@@ -418,7 +418,7 @@ function Went({ route, thread, onMoved }: { route: RouteRecord; thread: string; 
 }
 
 /** 正在做的这一轮用什么模型、在哪台设备上。没有指定模型的，写那台设备报来的默认模型。 */
-function RunsWith({ session, nodes }: { session: SessionInfo; nodes: NodeInfo[] }) {
+export function RunsWith({ session, nodes }: { session: SessionInfo; nodes: NodeInfo[] }) {
   const { Harness: harness, Model, Effort, NodeID } = session;
   const usual = Model || !NodeID ? undefined : resolveCatalog(nodes, NodeID, harness);
   const model = Model || usual?.default_model || t`默认模型`, node = nodes.find((n) => n.ID === NodeID)?.Name ?? NodeID;
@@ -426,7 +426,7 @@ function RunsWith({ session, nodes }: { session: SessionInfo; nodes: NodeInfo[] 
 }
 
 /** 正在跑的这一轮：做过的一行行摊开着，后面是正写的字，最下面是现在在做什么、多久了，能停下。 */
-function Doing({ turn, watched, session, source, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+export function Doing({ turn, watched, session, source, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
   turn: string;
   watched: Set<string>;
   session: string;
@@ -434,7 +434,7 @@ function Doing({ turn, watched, session, source, since, steps, live, atWork, hel
   source?: ReactNode;
   since: string;
   steps: ToolRunSummary[];
-  live: Props["live"];
+  live: Pick<Props["live"], "liveDraft" | "activity">;
   atWork: boolean;
   /** 没有在动，在等什么。 */
   held: string;

@@ -2,20 +2,26 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo } from "react";
 import { api, type TimelineRow } from "@/api/client";
+import { Answer, Who } from "@/components/chat/Answer";
+import { WrittenAt } from "@/components/chat/DeviceFile";
+import { Doing, RunsWith } from "@/components/chat/Talk";
 import { useAtWork } from "@/components/chat/useAtWork";
 import { Needs } from "@/components/home/Need";
 import { Reply } from "@/components/home/Reply";
 import { TaskCard } from "@/components/home/TaskCard";
 import { Words } from "@/components/home/Words";
+import { harnessDisplayName } from "@/components/models/modelUtils";
+import { useDeskTrace } from "./DeskControls";
 import { left } from "./left";
 import { lastSaid, longWork } from "./longWork";
 import { useLiveTurn } from "./useLiveTurn";
 
 /** 动手前的一两句开场白不算回答。写成了几段还没用过工具，才是在当场答他。 */
 const OPENING = 120;
+const seen = new Set<string>();
 const answering = (text: string) => text.trim().length > OPENING || /\S\n\s*\n\s*\S/.test(text);
 
-/** 他说的那句还在做：一张卡写到哪了，要他批的排在下面。当场答他的，字还是一边写一边看得到。做完就换成回答，还在原来的位置。 */
+/** 主会话正在做的这一轮和对话页一样摊开。别的对话：他说的那句还在做，一张卡写到哪了，要他批的排在下面。当场答他的，字还是一边写一边看得到。做完就换成回答，还在原来的位置。 */
 export function DoingRow({ row, first, onOwner }: {
   row: TimelineRow;
   /** 这一轮开头的那句话。 */
@@ -27,6 +33,8 @@ export function DoingRow({ row, first, onOwner }: {
   const thread = row.thread.id;
   const turn = row.turn ?? row.id;
   const { detail, readAt, wrote, tail, liveDraft, activity, held, pending, atWork, since } = useLiveTurn(thread, first);
+  /** 总台页就是主会话，这里是看它正在做什么的地方。 */
+  const main = useDeskTrace(thread);
   const whole = useMemo(() => {
     const parts = wrote.map(({ message }) => ({ id: message.ID, text: message.Content }));
     if (tail.length || liveDraft) parts.push({ id: "", text: liveDraft });
@@ -37,27 +45,39 @@ export function DoingRow({ row, first, onOwner }: {
   const direct = !steps && answering([...whole.before.map((part) => part.text), whole.text].join("\n\n"));
   // 看着它写完的回答不收起来，换过去之前先用这里写着的。
   useLayoutEffect(() => {
-    if (!direct) return void left.opened.delete(turn);
+    if (!direct && !main) return void left.opened.delete(turn);
     left.opened.set(turn, true);
     left.shown.set(turn, whole);
-  }, [turn, whole, direct]);
+  }, [turn, whole, direct, main]);
   const stop = useMutation({
     mutationFn: () => api.interruptThread(thread),
     onSettled: () => ["thread", "timeline", "progress"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),
   });
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: pending.length > 0 }).data;
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: !!main || pending.length > 0 }).data;
   const stopNote = stop.isPending ? t`正在停止。` : detail?.stop_note;
   const { doing: step, took, still } = useAtWork({ since: since ?? row.at, steps: tail, answer: liveDraft, activity });
   const doing = longWork(whole, { since: since ?? row.at, heard: activity.heard, still, doing: (!still && !direct && lastSaid(whole)) || step });
   const waits = pending.length > 0 || row.state === "owner";
   const now = stopNote || (waits ? t`等你批准` : held || (atWork ? doing : lastSaid(whole) || t`做完了`));
+  const session = detail?.session;
   return (
     <>
-      {direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
-      {(atWork || steps > 0) && (
-        <TaskCard thread={thread} title={row.thread.title} now={now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
-          since={atWork && !held && took ? since ?? row.at : undefined} stopping={!!stopNote} onStop={atWork ? () => stop.mutate() : undefined} />
-      )}
+      {main ? <>
+        {wrote.map(({ message, steps }) => (
+          <WrittenAt key={message.ID} value={message.CreatedAt}>
+            <Answer id={message.ID} ended={message.CreatedAt} text={message.Content} steps={steps} active={atWork} going session={message.SessionID} onOpenDiff={() => main("")} />
+          </WrittenAt>
+        ))}
+        <Doing turn={turn} watched={seen} session={session?.ID ?? ""} since={since ?? row.at} steps={tail} live={{ liveDraft, activity }} atWork={atWork} held={held} asking={waits} stopNote={stopNote}
+          source={session?.Harness ? <div className="ax-trace-source"><Who harness={session.Harness} label={harnessDisplayName(session.Harness)} /><RunsWith session={session} nodes={nodes ?? []} /></div> : undefined}
+          onStop={atWork ? () => stop.mutate() : undefined} onOpenDiff={() => main("")} />
+      </> : <>
+        {direct && <Reply><Words whole={whole} live={atWork} /></Reply>}
+        {(atWork || steps > 0) && (
+          <TaskCard thread={thread} title={row.thread.title} now={now} steps={steps} state={waits ? "wait" : held ? "held" : atWork ? "run" : "done"}
+            since={atWork && !held && took ? since ?? row.at : undefined} stopping={!!stopNote} onStop={atWork ? () => stop.mutate() : undefined} />
+        )}
+      </>}
       <Needs approvals={pending} readAt={readAt} nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? ""} />
       {waits && !pending.length && detail && <button type="button" data-asks className="btn sm" onClick={onOwner}>{t`等你批准，点开看`}</button>}
       {stop.isError && <p role="alert" className="hm-note hm-bad">{stop.error.message}</p>}
