@@ -13,6 +13,11 @@ export function useDesk() {
   return useQuery({ queryKey: ["desk"], queryFn: api.desk, enabled: owner }).data;
 }
 
+export function useDeskId() {
+  const desk = useDesk();
+  return desk?.on ? desk.thread_id : undefined;
+}
+
 /** 总台没处理、在等他、放着的几件，点开是清单。都了结了就什么都不显示。 */
 export function DeskLine({ desk }: { desk?: FrontDesk }) {
   const qc = useQueryClient();

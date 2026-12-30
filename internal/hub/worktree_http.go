@@ -18,23 +18,24 @@ import (
 
 // ToolRunSummary matches the Web ADE ToolRunSummaryBar REST contract.
 type ToolRunSummary struct {
-	SessionID      string `json:"session_id,omitempty"`
-	ProgressBefore string `json:"progress_before,omitempty"`
-	ID             string `json:"id"`
-	MessageID      string `json:"message_id,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	Tool           string `json:"tool"`
-	DisplayName    string `json:"display_name,omitempty"`
-	IsInternal     bool   `json:"is_internal,omitempty"`
-	Target         string `json:"target,omitempty"`
-	Path           string `json:"path,omitempty"`
-	InputPreview   string `json:"input_preview,omitempty"`
-	OutputPreview  string `json:"output_preview,omitempty"`
-	Status         string `json:"status"` // "running" | "ok" | "error" | "denied" | "pending"
-	DurationMS     int64  `json:"duration_ms,omitempty"`
-	Output         string `json:"output,omitempty"`
-	StartedAt      string `json:"started_at,omitempty"`
-	CompletedAt    string `json:"completed_at,omitempty"`
+	Scope          domain.StepScope `json:"scope,omitzero"`
+	SessionID      string           `json:"session_id,omitempty"`
+	ProgressBefore string           `json:"progress_before,omitempty"`
+	ID             string           `json:"id"`
+	MessageID      string           `json:"message_id,omitempty"`
+	Kind           string           `json:"kind,omitempty"`
+	Tool           string           `json:"tool"`
+	DisplayName    string           `json:"display_name,omitempty"`
+	IsInternal     bool             `json:"is_internal,omitempty"`
+	Target         string           `json:"target,omitempty"`
+	Path           string           `json:"path,omitempty"`
+	InputPreview   string           `json:"input_preview,omitempty"`
+	OutputPreview  string           `json:"output_preview,omitempty"`
+	Status         string           `json:"status"` // "running" | "ok" | "error" | "denied" | "pending"
+	DurationMS     int64            `json:"duration_ms,omitempty"`
+	Output         string           `json:"output,omitempty"`
+	StartedAt      string           `json:"started_at,omitempty"`
+	CompletedAt    string           `json:"completed_at,omitempty"`
 
 	Pictures []domain.Picture `json:"pictures,omitempty"`
 }
@@ -206,6 +207,7 @@ func toolRunsShown(list []domain.ToolRun) []ToolRunSummary {
 		r = bareStep(r)
 		lbl := protocol.HumanizeTool(r.Tool)
 		s := ToolRunSummary{
+			Scope:          r.Scope,
 			SessionID:      string(r.SessionID),
 			ProgressBefore: r.ProgressBefore,
 			ID:             r.ID,

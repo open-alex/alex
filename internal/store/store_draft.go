@@ -136,7 +136,7 @@ func (s *Store) StartStep(ctx context.Context, run domain.ToolRun) (domain.ToolR
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tool_runs WHERE id=?)`, run.ID).Scan(&known); err != nil {
 		return run, err
 	}
-	if !known && run.Kind != "thinking" {
+	if !known && run.Kind != "thinking" && (run.Scope.Agent == "" || run.Scope.Agent == run.ID && run.Scope.Parent == "") {
 		d, err := openDraft(ctx, tx, run.ThreadID, run.SessionID)
 		if err != nil {
 			return run, err

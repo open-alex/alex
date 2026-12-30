@@ -257,25 +257,7 @@ func pointed(req SendRequest, places []place) (choice, why string) {
 // the ones that few conversations have say most about which one is meant. That
 // only looks them up, and a classifier says whether one of them is meant.
 func takesUpAgain(ctx context.Context, h *Hub, req SendRequest, words string, near []place) (place, float64, bool) {
-	all, err := reachable(ctx, h, &req, 200)
-	if err != nil {
-		return place{}, 0, false
-	}
-	var ids []domain.ThreadID
-	all = slices.DeleteFunc(all, func(p place) bool {
-		return p.shared || p.aside || slices.ContainsFunc(near, func(n place) bool { return n.ID == p.ID })
-	})
-	for _, p := range all {
-		ids = append(ids, p.ID)
-	}
-	texts, err := h.store.ThreadTexts(ctx, ids)
-	if err != nil || len(texts) == 0 {
-		return place{}, 0, false
-	}
-	score := relevance(texts, words)
-	all = slices.DeleteFunc(all, func(p place) bool { return score[p.ID] == 0 })
-	slices.SortStableFunc(all, func(a, b place) int { return cmp.Compare(score[b.ID], score[a.ID]) })
-	all = all[:min(len(all), 4)]
+	all := earlierPlaces(ctx, h, req, words, near)
 	if len(all) == 0 {
 		return place{}, 0, false
 	}
@@ -287,6 +269,31 @@ func takesUpAgain(ctx context.Context, h *Hub, req SendRequest, words string, ne
 		return place{}, 0, false
 	}
 	return all[k], v.Sure, true
+}
+
+// earlierPlaces only ranks candidates. The desk asks about them alongside
+// the main classification instead of starting another round afterwards.
+func earlierPlaces(ctx context.Context, h *Hub, req SendRequest, words string, near []place) []place {
+	all, err := reachable(ctx, h, &req, 200)
+	if err != nil {
+		return nil
+	}
+	var ids []domain.ThreadID
+	all = slices.DeleteFunc(all, func(p place) bool {
+		return p.shared || p.aside || slices.ContainsFunc(near, func(n place) bool { return n.ID == p.ID })
+	})
+	for _, p := range all {
+		ids = append(ids, p.ID)
+	}
+	texts, err := h.store.ThreadTexts(ctx, ids)
+	if err != nil || len(texts) == 0 {
+		return nil
+	}
+	score := relevance(texts, words)
+	all = slices.DeleteFunc(all, func(p place) bool { return score[p.ID] == 0 })
+	slices.SortStableFunc(all, func(a, b place) int { return cmp.Compare(score[b.ID], score[a.ID]) })
+	all = all[:min(len(all), 4)]
+	return all
 }
 
 // relevance only orders candidates. A classifier must still decide whether any match.

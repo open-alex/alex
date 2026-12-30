@@ -1,6 +1,9 @@
 import { test, expect, capture } from "./fixture.js";
+import { decider, useDecider } from "./decider.js";
+import { mine, answers, place } from "./home.js";
+import { seek } from "./sidebar.js";
 
-// 总台主会话：在设置里打开，首页没点名的话都进同一条，派出去的会回来，没处理的看得到。
+// 总台主会话：在设置里打开，关闭分类器时首页没点名的话都进同一条，派出去的会回来，没处理的看得到。
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const tool = (name, args) => `[FAKE:TOOL:alex_desk_${name}:${JSON.stringify(args)}]`;
@@ -110,3 +113,110 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     });
   });
 }
+
+test.describe("主会话只有首页一个入口", () => {
+  test.use({ entry: "domain" });
+
+  test("置顶和旧标签并回首页，续话直达还能换，新事和关闭分类器时交给总台", async ({ page, request }) => {
+    test.setTimeout(45_000);
+    const original = "整理值班手册", follow = "接着补上交接人的联系方式";
+    const several = "给手册补上交接人，另查明天去展览的路线";
+    const service = await decider({ [several]: ["say", original], [follow]: ["say", original], "拿不准的续话": ["say", original, 0.35] });
+    try {
+      await page.goto("/c");
+      await box(page).fill(original);
+      await button(page, "发送消息").click();
+      await expect(page.getByText("ack: " + original).first()).toBeVisible();
+      const other = new URL(page.url()).pathname.split("/").pop();
+      await switchOn(page);
+      await useDecider(request, service);
+      await page.goto("/");
+      const start = await say(page, "查一件新事 " + settle("done"));
+      const id = start.thread;
+      expect(id).toBeTruthy();
+      expect(id).toBe((await deskOf(page)).thread_id);
+      await expect(button(page, "新开主会话")).toBeVisible();
+      expect((await request.put("/api/v1/threads/" + id + "/pin")).ok()).toBeTruthy();
+      await page.evaluate((id) => localStorage.setItem("alex-tabs", JSON.stringify([{ key: id, path: "/c/" + id }])), id);
+      await page.goto("/c/" + id + "?reply=older");
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator('[data-tid="home"]')).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator('[data-tid="' + id + '"]')).toHaveCount(0);
+      const row = (id) => page.locator('#hm-threads [data-thread="' + id + '"]');
+      await expect(row(other)).toBeVisible();
+      await expect(row(id)).toHaveCount(0);
+      await expect(mine(page, original)).toHaveCount(0);
+      await expect(answers(page, original)).toHaveCount(0);
+      await seek(page, "查一件新事");
+      await expect(row(id)).toBeVisible();
+      await row(id).click();
+      await expect(page).toHaveURL(/\/$/);
+      await page.goto("/");
+      expect((await say(page, follow)).thread).toBe(other);
+      await expect(place(page, follow)).toHaveText(original);
+      await expect(answers(page, "ack: " + follow)).toBeVisible();
+      await capture(page, "direct");
+      await button(mine(page, follow), "换").click();
+      await button(page.getByRole("dialog", { name: "这句话该去哪儿" }), "新开一条").click();
+      await expect(place(page, follow)).not.toHaveAttribute("href", new RegExp(other));
+      await expect(answers(page, "ack: " + follow)).toBeVisible();
+      service.split = ({ new_message }) => new_message === several ? ["B1", 0.99] : ["whole", 1];
+      expect((await say(page, several)).thread).toBe(id);
+      expect((await say(page, "拿不准的续话")).thread).toBe(id);
+      await expect(page.locator("[data-route-question]")).toHaveCount(0);
+      expect((await request.put("/api/v1/classifier", { data: { on: false, candidates: [] } })).ok()).toBeTruthy();
+      expect((await say(page, follow)).thread).toBe(id);
+      await page.goto("/settings?section=desk");
+      const link = page.getByRole("link", { name: "打开这条对话" });
+      await expect(link).toHaveAttribute("href", "/");
+      await page.getByRole("switch", { name: "总台主会话" }).click();
+      await expect(link).toHaveAttribute("href", "/c/" + id);
+      await link.click();
+      await expect(page).toHaveURL(new RegExp("/c/" + id + "$"));
+      await expect(row(id)).toBeVisible();
+      await page.goto("/");
+      await expect(mine(page, original)).toBeVisible();
+      await expect(answers(page, "ack: " + original)).toBeVisible();
+    } finally { service.close(); }
+  });
+
+  test("在首页看完整过程，指定主会话后换权限，再归档新开", async ({ page }) => {
+    await switchOn(page);
+    await page.goto("/");
+    const { thread } = await say(page, "看看这几步 [FAKE:STREAM] " + settle("done"));
+    const task = page.locator("[data-doing] [data-task-card]");
+    await expect(task.getByRole("button", { name: "停下" })).toBeVisible();
+    await task.getByRole("link").click();
+    const trace = page.locator("[data-worktree-drawer]");
+    await expect(trace.locator("[data-steps]")).toBeVisible();
+    await button(trace, "关闭右侧面板").click();
+    await answers(page, "检查完成").locator("[data-f=proc]").click({ timeout: 14000 });
+    await expect(trace.locator("[data-steps]")).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(trace.locator("[data-steps]")).toContainText("git status");
+    await expect(trace.locator("[data-steps]")).toContainText("go test ./...");
+    await capture(page, "desk-process");
+    await button(trace, "关闭右侧面板").click();
+    await button(page, "主会话").click();
+    await page.locator("[data-perm-trigger]:visible").click();
+    await page.locator('[data-perm-option="default"]').click();
+    await box(page).fill("只看一下 " + settle("done"));
+    const response = page.waitForResponse(/\/api\/v1\/chat\/send$/);
+    await button(page, "发送").click();
+    expect((await (await response).json()).thread_id).toBe(thread);
+    const read = () => page.evaluate(async (id) => (await fetch("/api/v1/threads/" + id, { headers: { "X-Alex-Web": "1" } })).json(), thread);
+    await expect.poll(async () => (await read()).permission_mode).toBe("default");
+    await expect.poll(async () => (await read()).thread.Status).toBe("completed");
+    await button(page, "新开主会话").click();
+    await button(page, "归档并新开").click();
+    await expect.poll(async () => (await deskOf(page)).thread_id).not.toBe(thread);
+    await expect(mine(page, "看看这几步")).toBeVisible(); // 换了主会话，说过的话还在首页
+    const next = (await deskOf(page)).thread_id;
+    expect(next).toBeTruthy();
+    expect((await say(page, "从头开始 [FAKE:APPROVAL]")).thread).toBe(next);
+    const approval = page.locator("[data-doing] [data-approval-card]");
+    await expect(approval).toContainText("git push origin main");
+    await button(approval, "拒绝").click();
+    await expect(answers(page, "Action denied by operator")).toBeVisible();
+  });
+});

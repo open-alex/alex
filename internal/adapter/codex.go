@@ -452,7 +452,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	quotas, told := codexQuotas{}, ""
 	var writeErr error
 	var end []protocol.AdapterEvent
-	edits := map[string]any{}            // what each running step is about to write
+	edits := map[string]any{} // what each running step is about to write
+	tree := newBranches(req.SessionID, func(ev protocol.AdapterEvent) {
+		if !terminal { // a helper may still talk after its turn is over
+			c.emit(ev)
+		}
+	})
 	helpers := map[string]bool{}         // by thread, those at work
 	var answered []protocol.AdapterEvent // what ends a turn once its helpers are done as well
 	var lost string                      // why a helper did not get through, if it was told
@@ -626,7 +631,11 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		// and use shows, their turns and words are not those of the conversation.
 		thread, _ := params["threadId"].(string)
 		helper := thread != "" && thread != cs.threadID
+		if item, ok := params["item"].(map[string]any); ok && (method == "item/started" || method == "item/completed") && tree.codexActivity(thread, cs.threadID, item, method == "item/started") {
+			continue
+		}
 		if helper {
+			tree.codexTurn(thread, method, params)
 			switch method {
 			case "turn/started":
 				helpers[thread] = true
@@ -677,6 +686,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					edits[id] = item["changes"]
 				}
 				if ev := codexItemEvent(req.SessionID, item, true); ev != nil {
+					ev.Scope = tree.owners[thread]
 					c.emit(*ev)
 				}
 			}
@@ -732,6 +742,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 						c.emit(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "compacted"})
 					}
 				} else if ev := codexItemEvent(req.SessionID, item, false); ev != nil {
+					ev.Scope = tree.owners[thread]
 					refusals.end(ev)
 					c.emit(*ev)
 				}
@@ -1076,7 +1087,7 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 	case "subAgentActivity":
 		// Newer versions tell of a helper like this, again without what it does.
 		ev.ToolKind = "agent"
-		ev.ToolName = map[any]string{"completed": "helper_done", "interrupted": "helper_stopped"}[item["kind"]]
+		ev.ToolName = map[any]string{"completed": "helper_done", "interrupted": "helper_stopped", "interacted": "helper_input"}[item["kind"]]
 		if ev.ToolName == "" {
 			ev.ToolName = "helper_agent"
 		}

@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS consumed_grants (
 	if err := s.ensureColumn(ctx, "tool_runs", "progress_before", `ALTER TABLE tool_runs ADD COLUMN progress_before TEXT`); err != nil {
 		return err
 	}
+	if err := s.ensureColumn(ctx, "tool_runs", "scope", `ALTER TABLE tool_runs ADD COLUMN scope TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	if err := s.ensureColumn(ctx, "tool_runs", "pictures", `ALTER TABLE tool_runs ADD COLUMN pictures TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
@@ -101,12 +104,17 @@ func upsertToolRun(ctx context.Context, db interface {
 		b, _ := json.Marshal(tr.Pictures)
 		pictures = string(b)
 	}
+	scope := ""
+	if tr.Scope != (domain.StepScope{}) {
+		b, _ := json.Marshal(protocol.MaskScope(tr.Scope))
+		scope = string(b)
+	}
 	var started string
 	err := db.QueryRowContext(ctx,
 		`INSERT INTO tool_runs(
 			id, session_id, thread_id, message_id, kind, tool, target,
-			input_preview, output_preview, status, duration_ms, started_at, completed_at, progress_before, pictures
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			input_preview, output_preview, status, duration_ms, started_at, completed_at, progress_before, pictures, scope
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			message_id = CASE WHEN excluded.message_id != '' THEN excluded.message_id ELSE tool_runs.message_id END,
 			kind = CASE WHEN ? THEN excluded.kind ELSE tool_runs.kind END,
@@ -114,18 +122,22 @@ func upsertToolRun(ctx context.Context, db interface {
 			target = CASE WHEN excluded.target != '' THEN excluded.target ELSE tool_runs.target END,
 			input_preview = CASE WHEN excluded.input_preview != '' THEN excluded.input_preview ELSE tool_runs.input_preview END,
 			output_preview = CASE WHEN excluded.output_preview != '' THEN excluded.output_preview ELSE tool_runs.output_preview END,
+			scope = CASE WHEN excluded.scope != '' THEN excluded.scope ELSE tool_runs.scope END,
 			pictures = CASE WHEN excluded.pictures != '' THEN excluded.pictures ELSE tool_runs.pictures END,
 			status = excluded.status,
 			duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE tool_runs.duration_ms END,
 			completed_at = CASE WHEN excluded.completed_at != '' THEN excluded.completed_at ELSE tool_runs.completed_at END
 			WHERE tool_runs.session_id = excluded.session_id AND tool_runs.thread_id = excluded.thread_id
-			RETURNING kind,tool,target,started_at`,
+			RETURNING kind,tool,target,started_at,scope`,
 		tr.ID, string(tr.SessionID), string(tr.ThreadID), string(tr.MessageID),
 		tr.Kind, tr.Tool, tr.Target, tr.InputPreview, tr.OutputPreview,
-		tr.Status, tr.DurationMS, tr.StartedAt.UTC().Format(time.RFC3339Nano), completedStr, tr.ProgressBefore, pictures, hasKind,
-	).Scan(&tr.Kind, &tr.Tool, &tr.Target, &started)
+		tr.Status, tr.DurationMS, tr.StartedAt.UTC().Format(time.RFC3339Nano), completedStr, tr.ProgressBefore, pictures, scope, hasKind,
+	).Scan(&tr.Kind, &tr.Tool, &tr.Target, &started, &scope)
 	if err == nil {
 		tr.StartedAt = parseTime(started)
+		if scope != "" {
+			_ = json.Unmarshal([]byte(scope), &tr.Scope)
+		}
 	}
 	return tr, err
 }
@@ -167,7 +179,7 @@ func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.Sess
 	}
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
 		 FROM tool_runs WHERE session_id=? ORDER BY rtrim(started_at,'Z'),rowid LIMIT ?`,
 		string(sessionID), limit,
 	)
@@ -182,7 +194,7 @@ func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.Sess
 func (s *Store) OpenToolRuns(ctx context.Context, sessionID domain.SessionID) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
 		 FROM tool_runs WHERE session_id=? AND status IN ('running','pending','started')`, sessionID)
 	if err != nil {
 		return nil, err
@@ -203,7 +215,7 @@ func (s *Store) TurnBegan(ctx context.Context, turn MissionMailboxItem) (time.Ti
 func (s *Store) StepsSince(ctx context.Context, threadID domain.ThreadID, from time.Time) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, '', status, duration_ms, started_at, completed_at,'',progress_before IS NULL,pictures
+		        input_preview, '', status, duration_ms, started_at, completed_at,'',progress_before IS NULL,pictures,scope
 		 FROM tool_runs WHERE thread_id=? AND rtrim(started_at,'Z')>=rtrim(?,'Z') ORDER BY rtrim(started_at,'Z'),rowid`,
 		threadID, from.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -220,7 +232,7 @@ func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.Thread
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
 		        input_preview, output_preview, status, duration_ms, started_at, completed_at,
-		        COALESCE(progress_before,''),progress_before IS NULL,pictures
+		        COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
 		 FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?1
 		       AND message_id NOT IN (SELECT id FROM messages WHERE thread_id=?1 AND replaced_by<>'')
 		       ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?)
@@ -349,7 +361,7 @@ func windowRuns(ctx context.Context, db instructionReader, threadID domain.Threa
  WHERE ?4 AND thread_id=?1 AND message_id='' AND started_at>=substr(?5,1,19) AND rtrim(started_at,'Z')>=rtrim(?5,'Z')
 )
 SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,
- COALESCE(progress_before,''),progress_before IS NULL,pictures
+ COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
  FROM tool_runs WHERE rowid IN (
  SELECT rid FROM candidates ORDER BY chosen DESC,rtrim(started,'Z') DESC,rid DESC LIMIT 200)
  ORDER BY rtrim(started_at,'Z'),rowid`, threadID, string(ids), target, !w.Newer, since)
@@ -375,7 +387,7 @@ func (s *Store) LastStep(ctx context.Context, id domain.SessionID) (mark int64, 
 func (s *Store) ActsAfter(ctx context.Context, id domain.SessionID, mark int64) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures,scope
 		 FROM tool_runs WHERE session_id=? AND rowid>? AND NOT `+onlyLooks+` ORDER BY rowid`, id, mark)
 	if err != nil {
 		return nil, err
@@ -392,12 +404,15 @@ func scanToolRuns(rows interface {
 	var out []domain.ToolRun
 	for rows.Next() {
 		var tr domain.ToolRun
-		var sid, tid, mid, sAt, cAt, pictures string
+		var sid, tid, mid, sAt, cAt, pictures, scope string
 		if err := rows.Scan(
 			&tr.ID, &sid, &tid, &mid, &tr.Kind, &tr.Tool, &tr.Target,
-			&tr.InputPreview, &tr.OutputPreview, &tr.Status, &tr.DurationMS, &sAt, &cAt, &tr.ProgressBefore, &tr.LegacyProgress, &pictures,
+			&tr.InputPreview, &tr.OutputPreview, &tr.Status, &tr.DurationMS, &sAt, &cAt, &tr.ProgressBefore, &tr.LegacyProgress, &pictures, &scope,
 		); err != nil {
 			return nil, err
+		}
+		if scope != "" {
+			_ = json.Unmarshal([]byte(scope), &tr.Scope)
 		}
 		if pictures != "" {
 			_ = json.Unmarshal([]byte(pictures), &tr.Pictures)

@@ -614,6 +614,10 @@ msgstr "{count, plural, one {{count} model} other {{count} models}} (cached)"
 msgid "{count} 次"
 msgstr "{count, plural, one {# request} other {# requests}}"
 
+#: src/components/home/Steps.tsx
+msgid "{count} 步"
+msgstr "{count, plural, one {# step} other {# steps}}"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "{cpu} 核 CPU"
 msgstr "{cpu} CPU cores"
@@ -1543,6 +1547,10 @@ msgstr "Next chat needing attention"
 msgid "下一件"
 msgstr "Next"
 
+#: src/components/home/DeskControls.tsx
+msgid "下一句只发给主会话，可在下方换执行器、模型和权限"
+msgstr "The next message goes only to the main conversation. Choose its executor, model and permissions below."
+
 #. placeholder {0}: m.Ledger.next_action
 #: src/pages/MissionsPage.tsx
 msgid "下一步　{0}"
@@ -1855,6 +1863,10 @@ msgstr "Medium"
 msgid "中 (medium)"
 msgstr "Medium (medium)"
 
+#: src/components/home/Steps.tsx
+msgid "中断"
+msgstr "Interrupted"
+
 #. placeholder {0}: totals.interrupted_runs
 #: src/components/telemetry/UsageKpis.tsx
 msgid "中断 {0}"
@@ -1867,6 +1879,10 @@ msgstr "Temporary chats and standalone missions do not need a project."
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
 msgstr "Main"
+
+#: src/components/home/DeskControls.tsx
+msgid "主会话"
+msgstr "Main conversation"
 
 #: src/pages/SkillCard.tsx
 msgid "主助理 · 默认人格。群聊不可用。"
@@ -3439,6 +3455,7 @@ msgstr "Linked project"
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/TakeOver.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/home/DeskControls.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/nodes/NodeRestart.tsx
@@ -4261,6 +4278,7 @@ msgstr "Loading devices…"
 msgid "动手之前先问你"
 msgstr "Asks you before it acts"
 
+#: src/components/home/Steps.tsx
 #: src/shell/CommandPalette.tsx
 msgid "助手"
 msgstr "Assistant"
@@ -4569,6 +4587,7 @@ msgstr "Brought \"{0}\" back"
 
 #: src/components/chat/EditSaid.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/home/DeskControls.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
@@ -4760,6 +4779,10 @@ msgstr "Files only. To allow read-only text, revoke access and enable again."
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只撤最后一轮。副本里更早几轮的改动不动。"
 msgstr "Only the last turn is undone. Changes from earlier turns stay in the copy."
+
+#: src/pages/OverviewPage.tsx
+msgid "只改主会话，发出下一句时生效"
+msgstr "Only affects the main conversation, starting with your next message"
 
 #: src/pages/ProfileEditor.tsx
 msgid "只改这一份 profile，算一次新的改动，现在这版还能再退回来。"
@@ -5085,6 +5108,10 @@ msgstr "Name conflict"
 msgid "名称和别名"
 msgstr "Name and other names"
 
+#: src/components/home/Steps.tsx
+msgid "后台运行"
+msgstr "Running in background"
+
 #: src/components/models/modelUtils.ts
 msgid "后天"
 msgstr "Day after tomorrow"
@@ -5366,6 +5393,10 @@ msgstr "Answer in the group"
 #: src/components/home/ReportRow.tsx
 msgid "回到这句话"
 msgstr "Back to this message"
+
+#: src/components/home/Steps.tsx
+msgid "回报"
+msgstr "Report"
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
@@ -5724,6 +5755,7 @@ msgstr "Fallback #{n}"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
+#: src/components/home/Steps.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "复制"
@@ -5821,6 +5853,7 @@ msgid "天"
 msgstr "days"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -5903,10 +5936,6 @@ msgstr "It is working again, so this cannot be passed on yet. Wait until it asks
 msgid "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
 msgstr "It decides by these two whether to answer, and introduces itself to a group with this one."
 
-#: src/pages/DeskCard.tsx
-msgid "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
-msgstr "It uses the strongest tier, and each piece of work that ends costs one more turn of quota."
-
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "Once it answers you, this notice goes away."
@@ -5922,6 +5951,10 @@ msgstr "It can touch everything you can touch on that device, not only the curre
 #: src/pages/FeishuAccess.tsx
 msgid "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
 msgstr "It can’t tell which account is yours, so direct messages, commands and card buttons get no response, even from you."
+
+#: src/pages/DeskCard.tsx
+msgid "它默认用「最强推理」那一档，在首页点「主会话」可更换执行器、模型和权限。每次有任务结束都会多用一轮额度。"
+msgstr "The default is the strongest reasoning tier. Select Main conversation on the home page to change the executor, model or permissions. Each finished task uses one more turn of quota."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "安装 Alex（{platform} 备选方式）"
@@ -5948,6 +5981,7 @@ msgstr "Full access"
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 msgstr "Full Access lets executors run commands and read or write files your account can access. Remove executors or models you do not trust under Models."
 
+#: src/components/home/Steps.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
 msgstr "Done"
@@ -7314,6 +7348,14 @@ msgstr "Archive"
 msgid "归档了《{0}》"
 msgstr "Archived \"{0}\""
 
+#: src/components/home/DeskControls.tsx
+msgid "归档并新开"
+msgstr "Archive and start new"
+
+#: src/components/home/DeskControls.tsx
+msgid "归档当前主会话？收件箱会保留。"
+msgstr "Archive the current main conversation? Your inbox will be kept."
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "归档新完成事项"
 msgstr "Archive newly finished missions"
@@ -7637,6 +7679,10 @@ msgstr "Home and New chat both have drafts. Finish one first."
 msgid "总台够不着它了。请到那台设备上运行 alex node status 看情况，再用 alex node install 让它起来。它一连上，这里会自动更新。"
 msgstr "The Hub cannot reach it any more. On that device, run alex node status to see how it is, then alex node install to bring it up. This page updates as soon as it connects."
 
+#: src/components/home/AnswerRow.tsx
+msgid "总台汇报"
+msgstr "Front desk update"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台没能把程序传过去。"
 msgstr "The Hub could not send the program."
@@ -7687,6 +7733,10 @@ msgstr "Resume using"
 #: src/components/home/HomeNotices.tsx
 msgid "恢复自动任务"
 msgstr "Resume automatic work"
+
+#: src/components/home/DeskControls.tsx
+msgid "恢复自动分配"
+msgstr "Resume automatic routing"
 
 #: src/components/telemetry/BudgetCard.tsx
 msgid "恢复自动派发"
@@ -7863,8 +7913,8 @@ msgid "打开原对话"
 msgstr "Open the original conversation"
 
 #: src/pages/DeskCard.tsx
-msgid "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
-msgstr "When on, whatever you say on the home page without naming a conversation goes to one lasting conversation. It answers, or hands work to new conversations, and tells you when that is done, has failed or needs you."
+msgid "打开后，首页就是主会话。分类器认准的续话直达原对话，其他没点名的话交给总台。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+msgstr "When enabled, the home page is your main conversation. Clear follow-ups go straight to the original conversation. The front desk handles everything else without an explicit destination. It answers or delegates to new conversations and reports back when work is done, fails or needs you."
 
 #. placeholder {0}: p.title
 #: src/components/Products.tsx
@@ -8002,6 +8052,14 @@ msgstr "Executor (Harness)"
 #: src/components/chat/Composer.tsx
 msgid "执行器和设备"
 msgstr "Executor and device"
+
+#: src/components/home/Steps.tsx
+msgid "执行器未提供更多详情"
+msgstr "No further details from the executor"
+
+#: src/components/home/Steps.tsx
+msgid "执行器未提供消息正文"
+msgstr "The executor did not provide the message text"
 
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
@@ -8315,6 +8373,10 @@ msgstr "Continuous backup"
 #: src/pages/SkinEditor.tsx
 msgid "指向可点击的按钮或链接时显示手形。"
 msgstr "Use a hand cursor when hovering over buttons and links."
+
+#: src/components/home/DeskControls.tsx
+msgid "指定主会话，再为它选执行器、模型和权限"
+msgstr "Select the main conversation to change its executor, model and permissions"
 
 #: src/components/chat/BrokenOff.tsx
 msgid "按「继续」就接着做。"
@@ -9383,6 +9445,10 @@ msgstr "Start something new"
 msgid "新开一条"
 msgstr "Start a new one"
 
+#: src/components/home/DeskControls.tsx
+msgid "新开主会话"
+msgstr "New main conversation"
+
 #: src/components/chat/Composer.tsx
 msgid "新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。改文件、跑命令、联网都不再问你，也不再检查。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "New conversations and ones you select remember this setting. An automatic match uses it for this turn only. File changes, commands and network access run without approval or checks across the entire device. For managed projects, request checks and a commit explicitly."
@@ -10153,6 +10219,11 @@ msgstr "Find a tab"
 msgid "查看 {0} 个资源文件"
 msgstr "View {0, plural, one {{0} resource file} other {{0} resource files}}"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/home/TaskCard.tsx
+msgid "查看主会话过程"
+msgstr "View main conversation activity"
+
 #: src/components/MissionActions.tsx
 #: src/components/telemetry/Patrol.tsx
 #: src/components/WaitContext.tsx
@@ -10908,6 +10979,10 @@ msgstr "Reading channel status…"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "正在读取目录…"
 msgstr "Reading directory…"
+
+#: src/components/home/DeskControls.tsx
+msgid "正在读取过程…"
+msgstr "Loading activity…"
 
 #: src/pages/ProgressPage.tsx
 msgid "正在读取进度…"
@@ -11912,6 +11987,7 @@ msgid "状态图"
 msgstr "State diagram"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 msgid "状态未知"
 msgstr "Unknown status"
 
@@ -13621,6 +13697,10 @@ msgstr "Add permissions"
 msgid "补权限的二维码"
 msgstr "QR code to add permissions"
 
+#: src/components/home/Steps.tsx
+msgid "补话"
+msgstr "Follow-up"
+
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
 msgstr "Table contents"
@@ -13668,6 +13748,10 @@ msgstr "Unbind"
 #: src/components/nodes/NodeCapacity.tsx
 msgid "计算依据"
 msgstr "How this is calculated"
+
+#: src/components/chat/Composer.tsx
+msgid "认准的续话直达原对话，其他交给总台"
+msgstr "Clear follow-ups go to the original conversation. The rest goes to the front desk."
 
 #: src/components/MeetPortrait.tsx
 msgid "认识记录"
@@ -15208,6 +15292,7 @@ msgid "进行与等待"
 msgstr "In progress and waiting"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
