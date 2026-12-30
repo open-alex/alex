@@ -44,14 +44,20 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var in struct {
 			store.Project
-			RepoIDs     []string `json:"repository_ids"`
-			MapRevision int      `json:"map_revision"`
-			Make        *newDir  `json:"make"`
+			Edit        *store.Project `json:"edit"`
+			RepoIDs     []string       `json:"repository_ids"`
+			MapRevision int            `json:"map_revision"`
+			Make        *newDir        `json:"make"`
 		}
-		p := &in.Project
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in) != nil {
 			http.Error(w, say.T("请检查项目内容"), http.StatusBadRequest)
 			return
+		}
+		// Keep the edit nested so an older Hub cannot mistake it for a full
+		// project with an empty list of folders.
+		p := &in.Project
+		if in.Edit != nil {
+			p = in.Edit
 		}
 		// Metadata-only links carry no directory grant. Only accept identities from
 		// the current owner inventory or an unchanged reference on this project.
@@ -73,6 +79,23 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+		}
+		saved := func(id string) {
+			h.bus.Publish("project.updated", map[string]string{"id": id})
+			if toSort {
+				startFiling(r.Context(), h, id)
+			}
+			writeJSON(w, 200, map[string]string{"id": id})
+		}
+		// A name or description change never contacts a device or replaces its bindings.
+		if in.Edit != nil {
+			id, err := h.store.EditProject(r.Context(), *p)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			saved(id)
+			return
 		}
 		if len(in.RepoIDs) > 0 {
 			h.scanMu.Lock()
@@ -126,11 +149,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), browseStatus(err))
 			return
 		}
-		h.bus.Publish("project.updated", map[string]string{"id": id})
-		if toSort {
-			startFiling(r.Context(), h, id)
-		}
-		writeJSON(w, 200, map[string]string{"id": id})
+		saved(id)
 	case http.MethodDelete:
 		id := r.URL.Query().Get("id")
 		h.missionMu.Lock()

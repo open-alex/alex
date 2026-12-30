@@ -1113,7 +1113,19 @@ export interface OwnerChoice {
   at: string;
 }
 
+export interface DeskMatter {
+  id: string;
+  title: string;
+  state: "owner" | "doing" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
+  detail?: string;
+  thread_id?: string;
+  mission_id?: string;
+  result_id?: string;
+  since: string;
+}
+
 export interface ProgressItem {
+  matter?: string;
   wait_id?: string;
   mission_id?: string;
   thread_id?: string;
@@ -1243,6 +1255,7 @@ export interface PublishingItem {
 }
 
 export interface ProgressSnapshot {
+  desk?: DeskMatter[];
   conditions?: WaitInfo[];
   replied?: ProgressItem[];
   idle?: ProgressItem[];
@@ -1660,6 +1673,7 @@ export interface InstructionHistory {
 export interface SkillSource {source: string;skill: string;revision:string}
 export interface SkillPreview {skill?:ManagedSkill;markdown?:string;digest?:string;sources?:SkillSource[]}
 export interface ManagedSkill {
+  plugin?:string; local_node?:string;
   can_read_as_text?:boolean; read_as_text?:boolean;
   files?:Record<string,string>;history?:ManagedSkill[];
   name:string; description:string; content:string; revision:number; enabled:boolean;
@@ -1671,7 +1685,7 @@ export interface ExtensionState {
 }
 export interface Connections {
  Revision:number; History:string[]|null;
- Items: Record<string,{Origin:string;ScanID:string;Paused:boolean;Ref:{Name:string;Kind:string;Pin:string};Node:string;
+ Items: Record<string,{Plugin?:{Key:string};Origin:string;ScanID:string;Paused:boolean;Ref:{Name:string;Kind:string;Pin:string};Node:string;
  Tools:{Name:string;Digest:string;Description:string|null;Schema:unknown;ReadOnly:boolean}[]|null;
  Allowed:Record<string,boolean>; Reads:Record<string,boolean>; Sources:Record<string,{Revision:string}>}>;
 }
@@ -2105,6 +2119,8 @@ export const api = {
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   answerProjectSuggestion: (suggestion: string, name?: string) => reqJSON<{ id: string }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ suggestion, name }) }),
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
+  editProject: (p: Pick<Project, "id" | "revision" | "name" | "description">) =>
+    reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify({ edit: p }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),

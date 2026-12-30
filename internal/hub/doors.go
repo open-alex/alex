@@ -61,6 +61,7 @@ var (
 
 // The {…} in a path names what the door is about, in the words of may.
 var doors = map[string]door{
+	"POST /api/v1/health/timing": {who: onlyTheOwner},
 	// what the owner told Alex about himself, his projects and his work
 	"POST /api/v1/projects":                      {who: onlyTheOwner},
 	"DELETE /api/v1/projects":                    {who: ownerSettingsPage, say: say.Later("项目只有本人能删，请在网页的项目页里删")},
@@ -84,7 +85,8 @@ var doors = map[string]door{
 	"PUT /api/v1/settings/knowledge/patrol":      {who: onlyTheOwner},
 	"POST /api/v1/settings/extensions":           {who: onlyTheOwner},
 	"POST /api/v1/settings/discovery":            {who: onlyTheOwner},
-	"POST /api/v1/settings/connectors":           {who: onlyTheOwner},
+	"POST /api/v1/settings/market":               {who: ownerSettingsPage, say: settingsAreHis},
+	"POST /api/v1/settings/connectors":           {who: ownerSettingsPage, say: settingsAreHis},
 	"POST /api/v1/settings/skills":               {who: onlyTheOwner},
 	"POST /api/v1/settings/skills/preview":       {who: onlyTheOwner},
 	"POST /api/v1/settings/meet":                 {who: onlyTheOwner}, // his click on a card, see decideMeeting
@@ -214,6 +216,7 @@ var toolDoors = map[string]door{
 	ownerRequestTool:         {who: onlyTheOwner}, // ownerRequest looks for his very sentence
 	protocol.DeskStartTool:   {who: onlyTheOwner}, // deskStart looks whose turn it is, and only his desk has it
 	protocol.DeskStopTool:    {who: onlyTheOwner}, // it only asks him, see deskStop
+	protocol.DeskPassTool:    {who: onlyTheOwner}, // deskPass sends on his own words and nothing else
 	"alex_mission_revise":    {who: whoseItIs, about: "goal", say: notYourGoal},
 	"alex_task_update":       {who: whoseItIs, about: "task", say: notYourGoal},
 	"alex_session_send":      {who: whoeverSpeaks}, // goes on in the name of the turn it is called in, see aModel

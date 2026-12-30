@@ -36,6 +36,7 @@ test("代码只在一台设备上：勾选另一台，它备好代码接活，�
     }, { node_id: local.ID, path: repo });
     await page.goto("/projects/" + made.id);
     await expect(page.getByText("哪些设备能接")).toBeVisible();
+    await expect(page.getByText(/私有仓库且有写权限/)).toBeVisible();
     await page.getByRole("checkbox", { name: "studio" }).check();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("代码备好了")).toBeVisible({ timeout: 30_000 });
@@ -67,6 +68,10 @@ test("代码只在一台设备上：勾选另一台，它备好代码接活，�
     await expect(page.getByText(/还有 1 个文件没有提交，只在 studio 上/)).toBeVisible();
     expect((await session()).CWD).toBe(work);
     const branch = run(work, "rev-parse", "--abbrev-ref", "HEAD");
+    const sha = run(work, "rev-parse", "HEAD").slice(0, 9);
+    await expect(page.getByText(`ledger · ${branch} · ${sha}`, { exact: false })).toContainText("没有登记共享远端");
+    // The first turn only opened the directory. Only the second changed HEAD.
+    await expect(page.getByText(/ledger · alex\//)).toHaveCount(1);
     expect(run(repo, "show", branch + ":a.txt")).toBe("two");
     // 他自己的目录原样没动。
     expect(run(repo, "status", "--porcelain")).toBe("?? mine.txt");

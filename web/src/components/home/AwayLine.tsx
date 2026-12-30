@@ -17,6 +17,16 @@ export function useAwayWords(away?: TimelineAway) {
   if (!away) return { words: "", items: [] };
   const came = (at: string) => Date.parse(at) > Date.parse(away.from) && Date.parse(at) <= Date.parse(away.to);
   const open = data && forOwner(data).filter((item) => came(item.since));
+  if (data?.desk) {
+    const recent = data.desk.filter((item) => came(item.since));
+    const waits = recent.filter((item) => item.state === "owner").length;
+    const failed = recent.filter((item) => item.state === "failed");
+    const counts = [away.done > 0 && t`做完 ${away.done} 件`, waits > 0 && t`等你 ${waits} 件`, failed.length > 0 && t`失败 ${failed.length}`].filter(Boolean).join(t`，`) || t`等你的都处理了`;
+    return {
+      words: t`你离开的 ${elapsed(away.from, Date.parse(away.to))}：${counts}`,
+      items: away.items.filter(({ thread, state }) => state === "done" || recent.some((item) => item.state === state && (thread.mission_id ? item.mission_id === thread.mission_id : item.thread_id === thread.id))),
+    };
+  }
   const began = away.owner + away.failed, waits = open?.length ?? began, broken = open?.filter(brokeOff).length ?? away.failed;
   const waiting = !waits ? began > 0 && t`等你的都处理了` : !broken ? t`等你 ${waits} 件` : waits === 1 ? t`等你 1 件，没做完` : t`等你 ${waits} 件，其中 ${broken} 件没做完`;
   const counts = [away.done > 0 && t`做完 ${away.done} 件`, waiting].filter(Boolean).join(t`，`);

@@ -17,6 +17,8 @@ export interface Talk {
   note: string;
   /** 这条对话里有几件等他，一次要批两样就是 2 */
   waits: number;
+  /** 只在总台把无须决策的失败从等你筛选中分开。 */
+  passive?: boolean;
   /** A word or two at the end of the row; the whole sentence is the note. Different from the badge for action required. */
   status: string;
   unread: boolean;
@@ -77,20 +79,23 @@ export function updated(stamp: string) {
 
 /** work 是进度，还没读到时没有。 */
 export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): Talk {
-  const own = forOwner(work).filter((item) => item.thread_id === th.ID);
-  const mark = markOf(act, work && own.some(brokeOff));
-  const attention = owed({ mark, waits: own.length });
+  const all = forOwner(work).filter((item) => item.thread_id === th.ID);
+  const desk = work?.desk;
+  const own = desk ? all.filter((item) => desk.some((m) => m.id === item.matter && m.state === "owner")) : all;
+  const mark = desk && !own.length && act.state === "owner" ? "failed" : markOf(act, work && all.some(brokeOff));
+  const waits = desk ? new Set(own.map((it) => it.matter)).size : own.length;
+  const attention = owed({ mark, waits });
   const replied = !attention && !mark && !act.complete && !th.Unread && th.Status === "completed";
   const status = attention === "failed" ? STATES.failed
-    : own.length > 1 ? t`等你 ${own.length}`
+    : waits > 1 ? t`等你 ${waits}`
     : attention === "wait" ? (own.some((item) => item.approval_id) || th.Status === "waiting_approval" ? t({ message: "等你批准", context: "对话状态" }) : STATES.wait)
     : mark === "running" ? STATES.run
     : mark === "held" ? (act.state === "waiting" ? act.brief || t({ message: "等条件", context: "对话状态" }) : act.held === "offline" ? t`没连上` : t`排队中`)
     : act.complete ? STATES.done : th.Unread ? STATES.fresh
     : th.Status === "completed" ? t`已回复` : act.note;
   return {
-    id: th.ID, title: act.title, mark, note: act.note, waits: own.length, status,
-    failed: work ? own.some((item) => item.phase === "failed") : th.Status === "failed", replied,
+    id: th.ID, title: act.title, mark, note: act.note, waits, status, passive: !!desk && !waits && mark === "failed",
+    failed: work ? all.some((item) => item.phase === "failed") : th.Status === "failed", replied,
     unread: !!th.Unread, ...updated(th.UpdatedAt), harness: th.latest_session?.harness, project: th.project, mission: th.MissionID, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
     pinned: Date.parse(th.pinned_at ?? "") || 0,
@@ -99,7 +104,7 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
 
 /** 停在半路的也要他来看，和等他的算在一起，和总台右边一样。 */
 export const passes = (talk: Talk, filter: Filter) =>
-  filter === "all" || filter === (owed(talk) ? "wait" : talk.mark ? "run" : "done");
+  filter === "all" || !talk.passive && filter === (owed(talk) ? "wait" : talk.mark ? "run" : "done");
 
 /** 这些对话里一共有几件等他。 */
 export const waiting = (talks: Talk[]) => talks.reduce((n, talk) => n + talk.waits, 0);

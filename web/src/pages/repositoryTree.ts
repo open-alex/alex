@@ -3,8 +3,9 @@ import type { NodeInfo, Project, RepositoryMapData } from "@/api/client";
 
 type Repo = NonNullable<RepositoryMapData["Groups"]>[number];
 export type Repository = Repo & { projects: Project[] };
-export type View = "project" | "device";
+export type View = "all" | "project" | "device";
 export type Group = {
+  flat?: boolean;
   id: string;
   label: string;
   project?: Project;
@@ -45,7 +46,8 @@ export function repositoryTree(
   const byId = new Map<string, Group>();
   const loose: Group = {
     id: "loose",
-    label: view === "project" ? t`未关联项目` : t`暂无可用设备`,
+    flat: view === "all",
+    label: view === "all" ? "" : view === "project" ? t`未关联项目` : t`暂无可用设备`,
     repos: [],
   };
   if (view === "project") {
@@ -56,7 +58,7 @@ export function repositoryTree(
         project,
         repos: [],
       });
-  } else {
+  } else if (view === "device") {
     for (const device of nodes)
       byId.set(device.ID, {
         id: device.ID,
@@ -67,7 +69,7 @@ export function repositoryTree(
   }
   for (const repo of repos) {
     const ids =
-      view === "project"
+      view === "all" ? [] : view === "project"
         ? repo.projects.map((p) => p.id)
         : new Set(repo.Locations.map((l) => l.Node));
     const parents = Array.from(ids)

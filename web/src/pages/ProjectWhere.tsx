@@ -32,7 +32,7 @@ export function ProjectWhere({ project, edit, make }: { project: Project; edit: 
       <CardHeader title={t`在哪里做`} action={
         <div className="ax-project-acts">
           <Button size="sm" variant="ghost" onClick={() => ask(true)}>{t`让 Agent 找相关仓库`}</Button>
-          {!none && <Button size="sm" variant="secondary" onClick={edit}>{t`添加或调整`}</Button>}
+          {!none && <Button size="sm" variant="secondary" onClick={edit}>{t`调整`}</Button>}
         </div>
       } />
       <CardContent>
@@ -40,21 +40,29 @@ export function ProjectWhere({ project, edit, make }: { project: Project; edit: 
           <div className="flex flex-wrap items-center gap-2">
             <p className={small + " min-w-[220px] flex-1"}>{t`还没有目录。每条对话的文件各放各的，建一个就能放在一起。`}</p>
             <Button size="sm" onClick={make}>{t`建目录`}</Button>
-            <Button size="sm" variant="secondary" onClick={edit}>{t`用已有的`}</Button>
+            <Button size="sm" variant="secondary" onClick={edit}>{t`选一个`}</Button>
           </div>
         )}
-        {repos.map((r) => (
-          <div key={r.id} className={row}>
-            <GitBranch size={15} className="mt-0.5 shrink-0 text-[var(--ink-3)]" />
-            <div className="min-w-0 flex-1">
-              <Link className="break-all font-medium hover:underline" href={"/repositories?repo=" + encodeURIComponent(r.id)}>{r.alias || r.name}</Link>
-              {several && r.id === leads && tag}
-              <div className={small + " break-all"}>{r.remote || t`本地仓库`}{r.metadata_only && " · " + t`仅资料关联，还不能在那里做`}</div>
-              {r.reason && <div className={small}>{t`关联依据 · ${r.reason}`}</div>}
-              {project.folders.filter((f) => f.repository_id === r.id).map((f) => dir(f))}
+        {repos.map((r) => {
+          const paths = project.folders.filter((f) => f.repository_id === r.id);
+          const devices = [...new Set(paths.map((f) => device(f.node_id)))];
+          return (
+            <div key={r.id} className={row}>
+              <GitBranch size={15} className="mt-0.5 shrink-0 text-[var(--ink-3)]" />
+              <details className="min-w-0 flex-1" open={!several}>
+                <summary className="cursor-pointer break-all">
+                  <span className="font-medium">{r.alias || r.name}</span>
+                  {several && r.id === leads && tag}
+                  <span className={small + " ml-2"}>{r.metadata_only ? t`仅资料关联，还不能在那里做` : devices.join(t`、`)}</span>
+                </summary>
+                <div className={small + " mt-1 break-all"}>{r.remote || t`本地仓库`}</div>
+                {r.reason && <div className={small}>{t`关联依据 · ${r.reason}`}</div>}
+                {paths.map((f) => dir(f))}
+              </details>
+              <Link className="shrink-0 text-[var(--working-fg)] hover:underline" href={"/repositories?repo=" + encodeURIComponent(r.id)}>{t`看仓库`}</Link>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {loose.map((f) => (
           <div key={f.node_id + f.path} className={row}>
             <Folder size={15} className="mt-0.5 shrink-0 text-[var(--ink-3)]" />

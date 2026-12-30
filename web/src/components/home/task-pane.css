@@ -128,3 +128,9 @@
 @media (max-width:767.98px) {
   .look :is(.ax-task-scope button, .ax-task-waiting) { min-height:44px; }
 }
+
+[data-task-group=delivered] .ax-task-label i { background:var(--status-success,var(--success-fg)); }
+[data-task-group=failed] .ax-task-label i { background:var(--danger-fg); }
+[data-task-group=undelivered] .ax-task-label i { background:var(--status-attention,var(--attention-fg)); }
+[data-desk-matter] + [data-desk-matter] { border-top:1px solid var(--task-hair); }
+[data-desk-matter] summary { cursor:pointer; padding-block:8px; }

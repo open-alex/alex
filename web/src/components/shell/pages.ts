@@ -23,13 +23,14 @@ export const PAGES: Page[] = [
   { path: "/c", name: t`对话`, icon: "chat" },
   { path: "/projects", name: t`项目`, icon: "folder" },
   { path: "/automations", name: t`自动化`, icon: "calendarClock" },
-  { path: "/repositories", name: t`仓库`, icon: "branch" },
+  { path: "/repositories", name: t`仓库`, icon: "branch", under: "/nodes" },
   { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
   { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
   { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
   { path: "/profiles", name: t({ message: "Profile", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
   { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
+  { path: "/health", name: t`运行状况`, icon: "monitor", under: SETTINGS },
   { path: "/telemetry", name: t`可观测`, icon: "target", under: SETTINGS },
 ];
 

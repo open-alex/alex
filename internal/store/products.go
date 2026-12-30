@@ -15,6 +15,7 @@ import (
 
 // Product is something that a conversation has made and the owner can look at.
 type Product struct {
+	Excluded  bool                `json:"-"` // the current live batch was checked and did not contain this commit
 	ID        string              `json:"id"`
 	Thread    domain.ThreadID     `json:"thread_id"`
 	Mission   domain.MissionID    `json:"mission_id,omitempty"`
@@ -64,6 +65,11 @@ func (s *Store) migrateProducts(ctx context.Context) error {
    state TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0, version TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
    checked TEXT NOT NULL DEFAULT '', unchecked TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, changed_at TEXT NOT NULL,
    UNIQUE(thread_id, place)
+ );
+ CREATE TABLE IF NOT EXISTS product_release_misses(
+   product_id TEXT NOT NULL, commit_id TEXT NOT NULL, node_id TEXT NOT NULL, repository TEXT NOT NULL,
+   board TEXT NOT NULL, tip TEXT NOT NULL,
+   PRIMARY KEY(product_id,commit_id,node_id,repository,board,tip)
  );
  CREATE INDEX IF NOT EXISTS idx_products_commit ON products(commit_id) WHERE commit_id<>'';
  INSERT OR IGNORE INTO products(id,thread_id,mission_id,place,kind,title,commit_id,node_id,repository,state,known,created_at,changed_at)
@@ -235,4 +241,51 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 		_, err = s.writer.ExecContext(ctx, `UPDATE results SET changed_at=?1 WHERE id IN (SELECT value FROM json_each(?2))`, dueTime(now), string(raw))
 	}
 	return moved, err
+}
+
+// ReleaseCandidates omits only conclusive misses for this exact published
+// commit. An RPC failure, or a different version, must allow another look.
+func (s *Store) ReleaseCandidates(ctx context.Context, board, tip string) ([]Product, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,thread_id,commit_id,node_id,repository FROM products p
+ WHERE state='committed' AND commit_id<>'' AND node_id<>'' AND repository<>''
+ AND NOT EXISTS (SELECT 1 FROM product_release_misses m WHERE m.product_id=p.id AND m.commit_id=p.commit_id
+ AND m.node_id=p.node_id AND m.repository=p.repository AND m.board=? AND m.tip=?) ORDER BY p.rowid DESC`, board, tip)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var list []Product
+	for rows.Next() {
+		var p Product
+		if err := rows.Scan(&p.ID, &p.Thread, &p.Commit, &p.Node, &p.Repo); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	return list, rows.Err()
+}
+
+// RecordInRelease never overwrites a later direct receipt or a replacement
+// made while the device was looking. The product keeps its own commit.
+func (s *Store) RecordInRelease(ctx context.Context, p Product, board, tip, version string, included bool) (bool, error) {
+	if !included {
+		res, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO product_release_misses
+ (product_id,commit_id,node_id,repository,board,tip) SELECT id,commit_id,node_id,repository,?,? FROM products
+ WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND state='committed'`, board, tip, p.ID, p.Commit, p.Node, p.Repo)
+		if err != nil {
+			return false, err
+		}
+		n, err := res.RowsAffected()
+		return n > 0, err
+	}
+	// Finding out that a commit went out with a batch changes nothing about the
+	// matter, so neither time moves: it would put old matters on top as new.
+	res, err := s.writer.ExecContext(ctx, `UPDATE products SET state='live',known=1,version=?,reason=''
+ WHERE id=? AND commit_id=? AND node_id=? AND repository=? AND state='committed'`,
+		version, p.ID, p.Commit, p.Node, p.Repo)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

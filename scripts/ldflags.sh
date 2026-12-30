@@ -15,4 +15,4 @@ base=$(sed -n 's/^.*Version *= "\([0-9]*\.[0-9]*\)\.0"$/\1/p' internal/version/v
 # Building the web page regenerates the tracked dist, which does not make a build differ from its commit.
 changed=$(git status --porcelain --untracked-files=normal -- . ':!internal/webui/dist')
 package=github.com/open-alex/alex/internal/version
-echo "-X $package.Version=$base.$(git rev-list --count HEAD) -X $package.Commit=$commit${changed:+-dirty}"
+echo "-X $package.BuildDate=$(git show -s --format=%cI HEAD) -X $package.Version=$base.$(git rev-list --count HEAD) -X $package.Commit=$commit${changed:+-dirty}"

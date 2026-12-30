@@ -246,6 +246,10 @@ func followReleases(ctx context.Context, h *Hub) {
 	if err != nil {
 		deviceLog.Printf("products: how far commits are is not known: %v", err)
 	}
+	select {
+	case h.releaseChecks <- struct{}{}:
+	default: // the pending scan reads all current boards and products
+	}
 	if len(moved) > 0 {
 		h.bus.Publish("results.updated", map[string]any{})
 	}

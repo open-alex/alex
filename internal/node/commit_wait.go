@@ -176,6 +176,49 @@ func (d *Daemon) canArrive(ctx context.Context, repo, ref string) error {
 
 // commitIn tells whether a commit is in a branch, there or on the remote.
 func (d *Daemon) commitIn(ctx context.Context, repo string, q protocol.ProjectProbe) (out protocol.ProbeResult, err error) {
+	// A published batch is an immutable commit, never a moving branch.
+	// Stay local, under the usual projectProbe grant. Only exit 1 with
+	// complete history proves exclusion. Old devices reject a SHA as a ref.
+	if commitID.MatchString(q.Branch) && commitID.MatchString(q.Commit) {
+		if q.Name != "" {
+			url, err := gitRun(ctx, repo, "remote", "get-url", "origin")
+			if err != nil || !strings.EqualFold(remoteIdentity(url), q.Name) {
+				return out, errors.New("release repository does not match")
+			}
+		}
+		git := func(args ...string) (string, error) {
+			return gitRun(ctx, repo, append([]string{"--no-lazy-fetch", "--no-replace-objects"}, args...)...)
+		}
+		resolve := func(id string) (string, error) {
+			full, err := git("rev-parse", "--verify", id+"^{commit}")
+			full = strings.TrimSpace(full)
+			if err != nil || !strings.HasPrefix(full, strings.ToLower(id)) {
+				return "", errors.New("commit unavailable")
+			}
+			return full, nil
+		}
+		commit, err := resolve(q.Commit)
+		if err != nil {
+			return out, err
+		}
+		tip, err := resolve(q.Branch)
+		if err != nil {
+			return out, err
+		}
+		_, err = git("merge-base", "--is-ancestor", commit, tip)
+		if err == nil {
+			out.Ready = true
+			return out, nil
+		}
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+			return out, err
+		}
+		shallow, err := git("rev-parse", "--is-shallow-repository")
+		if err != nil || strings.TrimSpace(shallow) != "false" {
+			return out, errors.New("incomplete commit history")
+		}
+		return out, nil
+	}
 	if err := validWait(ctx, q.Commit, q.Branch); err != nil {
 		return out, err
 	}

@@ -19,6 +19,7 @@ type Manifest struct {
 	File, Name, Version, Description string
 	Skills, DevAlex, Skipped         []string
 	MCPServers                       map[string]Server
+	UserConfig                       map[string]struct{ Sensitive bool }
 }
 
 // Only these six fields participate in Claude's strict conflict rule.
@@ -86,6 +87,15 @@ func ReadPluginWithEntry(dir string, entry Entry) (Manifest, error) {
 					return Manifest{}, fmt.Errorf("plugin %q has conflicting manifests: marketplace entry declares %s with strict=false", m.Name, key)
 				}
 			}
+		}
+	}
+	config := doc["userConfig"]
+	if m.File == "" {
+		config = entry.Components["userConfig"]
+	}
+	if config != nil {
+		if err := json.Unmarshal(config, &m.UserConfig); err != nil {
+			return Manifest{}, err
 		}
 	}
 	for _, key := range skippedComponents {

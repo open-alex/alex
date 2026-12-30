@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -39,6 +40,22 @@ for (const width of [390, 1440]) {
     const { thread_id } = await res.json();
     const results = async () => (await (await request.get("/api/v1/results")).json()).results;
     await expect.poll(async () => (await results()).map((r) => r.state).join()).toBe("done,done");
+
+    // 同一对话的两个明确产物分别列出。只有本地提交时，不能把结果页的 done 当成上线。
+    expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+    await page.goto("/");
+    await openBar(page);
+    const matters = page.locator("[data-desk-matter]");
+    const code = matters.filter({ hasText: "结算按钮不再错开" });
+    await expect(matters).toHaveCount(2);
+    await expect(code).toHaveAttribute("data-state", "unverified");
+    const unknown = page.locator("[data-task-group=unverified]");
+    await expect(unknown.locator("summary")).toContainText("未核实上线");
+    await expect(code).toBeHidden();
+    await unknown.locator("summary").click();
+    await expect(code).toContainText("已提交");
+    await expect(code).toBeInViewport();
+    await capture(page, "desk-commit-" + width);
 
     // 概览里直接看得到东西；全部事项也是它。
     await page.goto("/progress");
@@ -77,6 +94,12 @@ for (const width of [390, 1440]) {
     await expect(main.locator(".res-now")).toContainText("已上线", { timeout: 10_000 });
     await expect(main.getByRole("tabpanel")).toContainText("上线 3.1.4");
 
+    await page.goto("/");
+    await openBar(page);
+    await expect(code).toHaveAttribute("data-state", "delivered");
+    await code.getByRole("link").click();
+    await expect(main).toBeVisible();
+
     // 要改的送回做它的那条对话。
     await main.getByRole("button", { name: "还要改" }).click();
     await main.getByRole("textbox", { name: "哪里要改" }).fill("再往右 2px");
@@ -97,3 +120,40 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test("合批发布只算线上版本实际包含的提交，首页和结果页一致", async ({ page, request, hubHome, repo }) => {
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://example.org/team/site.git");
+  const save = (title) => {
+    git("commit", "-qm", title, "--allow-empty");
+    return git("rev-parse", "HEAD");
+  };
+  const previous = save("previous");
+  git("switch", "-qc", "work");
+  const change = save("change");
+  git("switch", "-q", "main");
+  save("another change");
+  git("merge", "-q", "--no-ff", "-m", "batch", "work");
+  const batch = git("rev-parse", "HEAD");
+  expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+  const material = { result: { title: "打印页" }, products: [{ kind: "code", title: "打印布局", note: "修复分页", commit: change }] };
+  expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: "修复分页 [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]" } })).ok()).toBeTruthy();
+  await page.goto("/");
+  await openBar(page);
+  const row = page.locator("[data-desk-matter]").filter({ hasText: "打印页" });
+  await expect(row).toHaveAttribute("data-state", "unverified");
+  const publish = async (commit, version) => {
+    await mkdir(join(hubHome, "publishing"), { recursive: true });
+    await writeFile(join(hubHome, "publishing", "print.json"), JSON.stringify({ repository: "example.org/team/site", items: [{ commit, state: "live", version }] }));
+  };
+  await publish(previous, "1.0");
+  await expect(row).toHaveAttribute("data-state", "undelivered", { timeout: 10000 });
+  await expect(row).toContainText("线上版本尚未包含这个提交");
+  await publish(batch, "2.0");
+  await expect(row).toHaveAttribute("data-state", "delivered", { timeout: 10000 });
+  await capture(page, "batch-delivered");
+  await row.getByRole("link").click();
+  await expect(page.locator("[data-result-page] .res-now")).toContainText("已上线");
+  await expect(page.getByRole("tabpanel")).toContainText("上线 2.0");
+});

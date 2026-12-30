@@ -352,12 +352,20 @@ func TestDeskHandsOutAgainWhatFailed(t *testing.T) {
 	next := r.turn(2)
 	r.told(next, "派出的任务没做成", "没做完")
 	failed := eventAbout(t, next, "没做成")
-	if again := r.starts(next, failed, 1, "写手册"); again == task || !strings.Contains(r.work(again, 1).UserPrompt, "本人的原话（里面别的事不归你）：「写手册」") {
+	again := r.starts(next, failed, 1, "写手册")
+	if again == task || !strings.Contains(r.work(again, 1).UserPrompt, "本人的原话（里面别的事不归你）：「写手册」") {
 		t.Fatalf("handed out again as %s: %s", again, r.work(again, 1).UserPrompt)
 	}
 	r.settles(next, "done", "", failed)
 	r.ends(next, "手册那条断了，重派了一次")
 	r.quiet(2) // the first event is put off, but there is work under way for it
+	if got := deskRows(t, r.h); len(got) != 1 || got[0].State != resultDoing || got[0].Thread != again {
+		t.Fatalf("retry: %+v", got)
+	}
+	r.ends(r.work(again, 1), "手册好了")
+	if got := deskRows(t, r.h); len(got) != 1 || got[0].State != "replied" {
+		t.Fatalf("stale failure after retry: %+v", got)
+	}
 }
 
 // What the model says nothing about is brought up once more, and then the owner sees it.

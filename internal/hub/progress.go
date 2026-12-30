@@ -17,6 +17,7 @@ import (
 
 // One read model for the Web, the owner DM and instantaneous status answers.
 type ProgressItem struct {
+	Matter     string              `json:"matter,omitempty"` // joins the actions on the owner's desk
 	Mission    domain.MissionID    `json:"mission_id,omitempty"`
 	WaitID     domain.TriggerID    `json:"wait_id,omitempty"`
 	Thread     domain.ThreadID     `json:"thread_id,omitempty"`
@@ -59,9 +60,14 @@ type ProgressItem struct {
 	Live    string     `json:"live,omitempty"`    // live, queued, or none if nothing says that its change is
 	LiveAt  *time.Time `json:"live_at,omitempty"`
 
-	Copy domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
-	bare string           // the detail without a word of that
-	told string           // the detail, as long as it is only what it was told to do
+	Copy        domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
+	stopTarget  domain.ThreadID  // single task named in a stop choice
+	changed     time.Time        // most recent recorded edit
+	staged      bool             // verified in the rehearsal environment only
+	integrated  bool             // committed without a production receipt
+	uncommitted bool             // the checkout may have no file list on older devices
+	bare        string           // the detail without a word of that
+	told        string           // the detail, as long as it is only what it was told to do
 }
 
 func (it ProgressItem) choiceID() string {
@@ -72,6 +78,7 @@ func (it ProgressItem) choiceID() string {
 }
 
 type Progress struct {
+	Desk        []deskMatter   `json:"desk,omitzero"`
 	Conditions  []WaitInfo     `json:"conditions"`
 	Replied     []ProgressItem `json:"replied"`
 	Idle        []ProgressItem `json:"idle"`
@@ -205,7 +212,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			waiting[c.Thread] = true
 			needs[c.Mission] = c.Mission != ""
 		}
-		p.Owner = append(p.Owner, ProgressItem{Mission: c.Mission, Thread: c.Thread, Title: cmp.Or(cleanThreadTitle(c.Title), say.T("等你选")), Phase: phaseChoice, Detail: say.T("要你选一个做法：%s", c.Question), Since: c.At, Choice: viewChoice(c)})
+		p.Owner = append(p.Owner, ProgressItem{Mission: c.Mission, Thread: c.Thread, Title: cmp.Or(cleanThreadTitle(c.Title), say.T("等你选")), Phase: phaseChoice, Detail: say.T("要你选一个做法：%s", c.Question), Since: c.At, Choice: viewChoice(c), stopTarget: stopTarget(c)})
 	}
 	for _, m := range missions {
 		if m.Status == domain.MissionArchived || needs[m.ID] {
@@ -224,6 +231,11 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 				r.Detail = f.completionDetail()
 				r.Evidence = f.checks
 				r.Verified = f.verified
+				r.uncommitted = f.control.Uncommitted.Open()
+				if f.control.VerifiedJob() {
+					r.staged = f.control.Job.Finish == "staging"
+					r.integrated = f.control.Job.Finish == "commit"
+				}
 				r.Thread = f.control.Thread
 			}
 			p.Done = append(p.Done, r)
@@ -550,6 +562,7 @@ func showUncommitted(ctx context.Context, h *Hub, c store.MissionControl, r *Pro
 	if !u.Open() {
 		return
 	}
+	r.uncommitted = true
 	r.Files = u.Files
 	if c.Held() {
 		r.Recheck = say.T(recheckWord(c))
@@ -652,6 +665,12 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := showOutcomes(r.Context(), h, &p); err != nil {
 			http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
 			return
+		}
+		if d := readDesk(r.Context(), h); d.On {
+			if err := showDesk(r.Context(), h, d, &p); err != nil {
+				http.Error(w, say.T("总台进度读取失败"), http.StatusInternalServerError)
+				return
+			}
 		}
 		if len(p.Conditions) > 0 {
 			origins, err := h.store.WaitOrigins(r.Context(), "")

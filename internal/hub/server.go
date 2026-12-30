@@ -52,6 +52,7 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
+	health     healthMonitor
 	classifier classifierState
 	filings    filings
 	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
@@ -85,6 +86,7 @@ type Hub struct {
 	outboxWorker         *OutboxWorker
 	groups               groupDesk
 	missionMu            sync.Mutex
+	releaseChecks        chan struct{}
 	projectReview        chan struct{}
 	projectChecks        chan domain.MissionID
 	missionInFlight      map[domain.SessionID]missionFlightRef
@@ -113,6 +115,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		cfg.DefaultAgent = "alex"
 	}
 	h := &Hub{
+		health:              healthMonitor{changed: make(chan struct{}, 1)},
 		startedAt:           time.Now(),
 		store:               st,
 		vault:               vault,
@@ -130,6 +133,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		artifactCache:       make(map[string]cachedArtifact),
 		missionInFlight:     make(map[domain.SessionID]missionFlightRef),
 		projectChecks:       make(chan domain.MissionID, 64),
+		releaseChecks:       make(chan struct{}, 1),
 		projectReview:       make(chan struct{}, 1),
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
@@ -145,8 +149,15 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			h.upgradeOf(nodeID) // it counts as back even if no page is open
 			go importWords(context.WithoutCancel(ctx), h, nodeID)
 		} else {
+			h.health.disconnected(nodeID, h.now())
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
+		}
+		// Do not let the snapshot taken before local registration stand for
+		// the first ten seconds. Never block reconciliation on sampling.
+		select {
+		case h.health.changed <- struct{}{}:
+		default:
 		}
 		h.bus.Publish("node.updated", map[string]any{
 			"node_id": nodeID,
@@ -711,6 +722,9 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var spare *spareWork
 	if s := among[node.ID].spare; s != nil {
 		if spare, err = s.open(ctx, h, node.ID, req.ThreadID); err != nil {
+			if _, pinned := errors.AsType[spareHandoffError](err); pinned {
+				return SendResult{}, err
+			}
 			// It is not ready any more, so the next choice is made without it.
 			req.spareFailed = say.T("%s 上没能准备好「%s」的代码，改在别的设备上做", node.Name, s.Name)
 			if e := s.failed(ctx, h, node.ID, err); e != nil {
@@ -718,7 +732,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			}
 			return h.startTurn(ctx, req)
 		}
-		among[node.ID] = spot{dir: spare.Dir}
+		among[node.ID] = spot{dir: spare.Dir + among[node.ID].dir}
 	}
 	cwd := cmp.Or(among[node.ID].dir, req.CWD)
 	if cwd == "" && priorSess != nil {
@@ -1062,6 +1076,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	if spare != nil {
 		spare.Thread = th.ID
+		spare.Pending = spare.Handoff != ""
 		if err := spare.save(ctx, h); err != nil {
 			h.releaseWorkdir(sess.ID)
 			return SendResult{}, err
@@ -1497,6 +1512,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 func routes(h *Hub) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
+	healthRoutes(h, mux)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
@@ -1510,6 +1526,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/discovery", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/market", marketHandler(h))
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
@@ -2168,6 +2185,10 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if r = r.WithContext(context.WithValue(r.Context(), asked{}, whoSends(h, r))); atTheDoor(h, w, r) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.URL.Path != "/api/v1/events" && !strings.HasPrefix(r.URL.Path, "/api/v1/health") {
+				start := time.Now()
+				defer func() { h.health.observe(requestTime, time.Since(start)) }()
+			}
 			next.ServeHTTP(w, r)
 		}
 	})

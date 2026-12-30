@@ -19,7 +19,7 @@ import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { useSeen } from "@/components/chat/useSeen";
 import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
-import { DeskLine, useDesk } from "@/components/home/Desk";
+import { useDesk } from "@/components/home/Desk";
 import { Failed } from "@/components/home/Failed";
 import { Banner } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
@@ -690,7 +690,6 @@ export function ChatPage() {
                       <>
                         {detailQ.data?.thread && !!detailQ.data.project_guesses?.length && <ProjectGuess key={activeId} thread={{ id: detailQ.data.thread.ID, title: headerTitle }} guesses={detailQ.data.project_guesses} />}
                         {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
-                        {atDesk && <DeskLine desk={desk} />}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
                         {sess && detailQ.data?.copies?.map((copy) => (

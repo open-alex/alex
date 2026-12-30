@@ -204,3 +204,37 @@ func TestASlowRemoteHoldsNobodyUp(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// A batch is pinned to its own commit even after the release branch moves.
+func TestCommitInPublishedBatch(t *testing.T) {
+	w := newTown(t)
+	base := w.git(w.work, "rev-parse", "HEAD")
+	w.git(w.work, "merge", "-q", "--no-ff", "-m", "batch", "one")
+	batch := w.git(w.work, "rev-parse", "HEAD")
+	w.git(w.work, "remote", "set-url", "origin", "https://example.org/team/site.git")
+	ask := func(tip, remote string) (protocol.ProbeResult, error) {
+		return w.d.projectProbe(t.Context(), protocol.ProjectProbe{Kind: "git", Repository: w.work, Commit: w.sha1[:9], Branch: tip, Name: remote})
+	}
+	const remote = "example.org/team/site"
+	if got, err := ask(batch, remote); err != nil || !got.Ready {
+		t.Fatalf("contained: %+v %v", got, err)
+	}
+	if got, err := ask(base, remote); err != nil || got.Ready || got.Detail != "" {
+		t.Fatalf("not in earlier version: %+v %v", got, err)
+	}
+	if _, err := ask(batch, "example.org/other/site"); err == nil {
+		t.Fatal("wrong repository accepted")
+	}
+	if _, err := ask(strings.Repeat("f", 40), remote); err == nil {
+		t.Fatal("missing batch counted as a miss")
+	}
+	if err := os.WriteFile(filepath.Join(w.work, ".git", "shallow"), []byte(batch+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(batch, remote); err == nil {
+		t.Fatal("shallow history counted as a miss")
+	}
+	if len(w.d.origins) > 0 {
+		t.Fatal("a local ancestry check contacted a remote")
+	}
+}

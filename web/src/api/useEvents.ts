@@ -1,7 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { ThreadPage } from "./client";
-import { checkLogin, loginExpired, onLoggedIn } from "./webAccess";
+import { monitorPage } from "./pageTiming";
+import { checkLogin, loginExpired, onLoggedIn, useOwnerPage } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "node.updated": ["desk", "nodes", "node", "status", "tiers", "threads", "thread"],
@@ -47,8 +48,8 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "availability.updated": ["availability", "tiers"],
   "config.updated": ["desk", "threads", "timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
-  "publishing.updated": ["publishing"],
-  "results.updated": ["results", "result"],
+  "publishing.updated": ["publishing", "progress"],
+  "results.updated": ["results", "result", "progress"],
 };
 
 const STREAM_EVENTS = new Set(["ready", "send.waiting", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);
@@ -78,7 +79,20 @@ const QUIET_MS = 35_000;
  * 断线后自己重连：浏览器收到 502 会永久关掉连接，所以不靠它自带的重连。
  */
 export function useHubEvents(): void {
+  const owner = useOwnerPage();
   const qc = useQueryClient();
+  // 登录过期只停采样。重建订阅会绕过重连前的登录检查，再发一次已过期的请求。
+  const timing = useRef<ReturnType<typeof monitorPage> | undefined>(undefined);
+  useEffect(() => {
+    if (!owner) return;
+    const monitor = monitorPage();
+    timing.current = monitor;
+    return () => {
+      timing.current = undefined;
+      monitor.stop();
+    };
+  }, [owner]);
+
   useEffect(() => {
     let es: EventSource | undefined;
     let timer = 0; // 连着时等太久没动静，断开后等下一次重连
@@ -142,6 +156,7 @@ export function useHubEvents(): void {
     const onEvent = (event: Event) => {
       if (suspended) return;
       const name = event.type;
+      if (name !== "ready" && name !== "ping") timing.current?.receive((event as MessageEvent).lastEventId);
       heard();
       if (name === "ready") {
         if (missed) void readAgain();

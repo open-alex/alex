@@ -170,3 +170,29 @@ func TestPinnedDescriptionAndParameters(t *testing.T) {
 		t.Fatal("configured secret in description did not fail closed")
 	}
 }
+
+func TestToolSchemaDecodedSecrets(t *testing.T) {
+	const secret = "fixture&<value>\""
+	t.Setenv("TEST_AUTH", secret)
+	for _, key := range []bool{false, true} {
+		schema := map[string]any{"type": "object", "examples": []any{map[string]any{"text": secret}}}
+		if key {
+			schema = map[string]any{"type": "object", "properties": map[string]any{secret: map[string]any{"type": "string"}}}
+		}
+		srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+			s := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+			s.AddTool(&mcp.Tool{Name: "read", InputSchema: schema}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return nil, nil })
+			return s
+		}, nil))
+		ep := Endpoint{URL: srv.URL, Bearer: "TEST_AUTH"}
+		ref, err := ep.ref("demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := RunEndpoint(t.Context(), ep, Request{Ref: ref}, nil)
+		srv.Close()
+		if len(result.Tools) != 0 || !strings.Contains(result.Error, "敏感信息") {
+			t.Errorf("credential not rejected in decoded schema (key=%v)", key)
+		}
+	}
+}

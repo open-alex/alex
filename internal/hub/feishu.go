@@ -412,6 +412,8 @@ type FeishuRuntimeStatus struct {
 }
 
 type feishuManager struct {
+	healthConnected, healthChecked bool
+
 	bots          map[string]*botConnection
 	syncBots      func() // nil while the main bot is not connected
 	botSync       sync.Mutex
@@ -593,6 +595,8 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	connChanged := secretChanged || prev.Mode != cfg.Mode || prev.Brand != cfg.Brand || prev.AppID != cfg.AppID || prev.BaseURL != cfg.BaseURL
 	if startNow || connChanged {
 		h.feishuMgr.mu.Lock()
+		h.feishuMgr.healthConnected, h.feishuMgr.healthChecked = false, false
+		h.feishuMgr.lacks = nil
 		h.feishuMgr.activeClient = nil
 		h.feishuMgr.mu.Unlock()
 	}
@@ -735,6 +739,8 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 		h.feishuMgr.running = true
 		h.feishuMgr.lastError = ""
 		h.feishuMgr.startedAt = h.now().Format(time.RFC3339)
+		h.feishuMgr.healthConnected, h.feishuMgr.healthChecked = false, false
+		h.feishuMgr.lacks = nil
 		h.feishuMgr.activeClient = activeCli
 		h.feishuMgr.mu.Unlock()
 		if h.gateway != nil {
