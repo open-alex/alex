@@ -2847,6 +2847,10 @@ msgstr "Stop"
 msgid "停下：{0}"
 msgstr "Stop: {0}"
 
+#: src/components/chat/TakeOver.tsx
+msgid "停下并转到终端"
+msgstr "Stop and move to a terminal"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
 msgstr "Stopping the node cuts off running tasks as well. Better do this while it is idle."
@@ -2854,6 +2858,10 @@ msgstr "Stopping the node cuts off running tasks as well. Better do this while i
 #: src/components/chat/HandoverCard.tsx
 msgid "停下这一件，其余照旧"
 msgstr "Stop this one, the rest goes on"
+
+#: src/components/chat/TakeOver.tsx
+msgid "停下这一轮，转到终端？"
+msgstr "Stop this turn and move to a terminal?"
 
 #: src/components/chat/Talk.tsx
 msgid "停下重试"
@@ -4295,6 +4303,7 @@ msgstr "Bring back"
 msgid "取回了《{0}》"
 msgstr "Brought \"{0}\" back"
 
+#: src/components/chat/TakeOver.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
@@ -4906,6 +4915,10 @@ msgstr "command"
 msgid "命令 {0} 通过{failedToo}"
 msgstr "Commands: {0} passed{failedToo}"
 
+#: src/components/chat/TakeOver.tsx
+msgid "命令复制好了"
+msgstr "Command copied"
+
 #: src/components/home/Steps.tsx
 msgid "命令已在 {took} 内运行完成"
 msgstr "Command finished in {took}"
@@ -5124,6 +5137,10 @@ msgstr "Run it in a terminal on “{0}”. It returns to the original directory 
 msgid "在「{0}」里说一件事"
 msgstr "Ask for something in “{0}”"
 
+#: src/components/chat/TakeOver.tsx
+msgid "在「{node}」的终端里运行这条命令，会回到原来的目录接上这段对话。运行之前，这里照常能用。"
+msgstr "Run this command in a terminal on {node}. It returns to the original directory and picks up this conversation. Until you run it, everything here works as usual."
+
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "Under “Permission management → Bulk import/export”, paste the JSON below. Under “Events and callbacks”, choose <0>Receive events through a persistent connection</0> (no Webhook URL needed), subscribe to <1>im.message.receive_v1</1> and <2>im.message.recalled_v1</2>, then <3>create a version and publish</3>."
@@ -5240,6 +5257,10 @@ msgstr "Online devices"
 #: src/components/nodes/NodeRestart.tsx
 msgid "在终端里前台运行，关掉终端就断开。"
 msgstr "Runs in a terminal and disconnects when that is closed."
+
+#: src/components/chat/TakeOver.tsx
+msgid "在终端里继续"
+msgstr "Continue in a terminal"
 
 #: src/pages/ProfileEditor.tsx
 msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
@@ -5368,8 +5389,10 @@ msgstr "Copy"
 msgid "复制主题"
 msgstr "Copy theme"
 
+#: src/components/chat/TakeOver.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
+#: src/pages/ChatPage.tsx
 msgid "复制命令"
 msgstr "Copy command"
 
@@ -7984,6 +8007,10 @@ msgstr "Change colour"
 msgid "授权此工具"
 msgstr "Authorize this tool"
 
+#: src/components/chat/TakeOver.tsx
+msgid "排着的 {waiting} 句话先留着，交还给 Alex 后再发。"
+msgstr "Messages waiting: {waiting}. They are kept and sent once you hand the conversation back to Alex."
+
 #: src/components/home/Publishing.tsx
 msgid "排第 {nth}"
 msgstr "No. {nth} in line"
@@ -10156,6 +10183,10 @@ msgstr "Finding where it belongs"
 msgid "正在看放在哪里合适…"
 msgstr "Finding a place for it…"
 
+#: src/components/chat/TakeOver.tsx
+msgid "正在看这条对话现在怎么样。"
+msgstr "Checking the state of this conversation."
+
 #: src/pages/ChatPage.tsx
 msgid "正在看这条消息前后的对话"
 msgstr "Showing the chat around this message"
@@ -10944,6 +10975,10 @@ msgstr "Test connection"
 #: src/pages/ChannelsPage.tsx
 msgid "测试连接通过"
 msgstr "Connection test passed"
+
+#: src/components/chat/TakeOver.tsx
+msgid "浏览器不让复制，请选中命令自己复制"
+msgstr "The browser does not allow copying. Select the command and copy it yourself"
 
 #: src/pages/SkinEditor.tsx
 msgid "浏览器未能保存外观设置。"
@@ -12293,10 +12328,13 @@ msgstr "Total usage and cache hits"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/TalkTop.tsx
-#: src/components/topics/TopicMenu.tsx
 #: src/lib/workStatus.ts
 msgid "终端接管"
 msgstr "Terminal takeover"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "终端接管…"
+msgstr "Terminal takeover…"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "终端接管命令"
@@ -12792,6 +12830,10 @@ msgstr "May I read your past conversations? Waiting for your answer."
 #: src/components/Meet.tsx
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "May I read your past conversations with coding tools?"
+
+#: src/components/chat/TakeOver.tsx
+msgid "要回来说，点「交还给 Alex」。"
+msgstr "To return here, press \"Hand back to Alex\"."
 
 #: src/pages/ChannelsPage.tsx
 msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
@@ -13471,6 +13513,18 @@ msgstr "The identity or token is invalid. Check them and try again."
 msgid "转为新事项"
 msgstr "Turn into new mission"
 
+#: src/components/chat/TakeOver.tsx
+msgid "转到终端"
+msgstr "Move to a terminal"
+
+#: src/components/chat/TakeOver.tsx
+msgid "转到终端？"
+msgstr "Move to a terminal?"
+
+#: src/components/chat/TakeOver.tsx
+msgid "转过去以后，Alex 不再往这条对话里写。"
+msgstr "After that, Alex no longer writes to this conversation."
+
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
 msgstr "Extra info and technical details"
@@ -13539,6 +13593,10 @@ msgstr "{0, plural, one {{0} step} other {{0} steps}}"
 #: src/pages/NodeDetailPage.tsx
 msgid "运行中"
 msgstr "Running"
+
+#: src/components/chat/TakeOver.tsx
+msgid "运行之后，Alex 不再往里写，直到你在这里点「交还给 Alex」。"
+msgstr "Once you run it, Alex stops writing until you press \"Hand back to Alex\" here."
 
 #: src/components/chat/chatUtils.ts
 msgid "运行了命令"
@@ -13849,6 +13907,10 @@ msgstr "The device disconnected before it could be restarted."
 msgid "还没检查过"
 msgstr "Not checked yet"
 
+#: src/components/chat/TakeOver.tsx
+msgid "还没看到这条对话现在怎么样，稍等再试"
+msgstr "The state of this conversation has not loaded yet. Try again in a moment"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
@@ -13903,6 +13965,10 @@ msgstr "This turn was cut off"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
 msgstr "The changes of this turn had been committed. That commit is still there, and what was put back is not committed yet"
+
+#: src/components/chat/TakeOver.tsx
+msgid "这一轮还在跑。转过去要先停下它，没做完的不会自动接着做。"
+msgstr "This turn is still running. Moving stops it, and what is unfinished does not resume by itself."
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"

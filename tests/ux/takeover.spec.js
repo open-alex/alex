@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
-import { fillLocalSlots, more, waits } from "./home.js";
+import { fillLocalSlots, more, toTerminal, waits } from "./home.js";
 
 const id = "0b7a51c6-6f0e-4d7b-9d0c-1f2e3d4c5b6a";
 
@@ -84,11 +84,20 @@ function terminal(command, hubHome) {
 for (const width of [390, 1440]) {
   test(width + "px 复制终端接管命令，在一个新终端里就能接上原来的对话", async ({ page, request, hubHome }) => {
     await page.setViewportSize({ width, height: 900 });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await written(page, request, hubHome);
     await more(page, "终端接管");
-    await expect(page.getByText("这条对话在终端里继续", { exact: true })).toBeVisible();
+    const ask = page.getByRole("alertdialog", { name: "在终端里继续" });
+    await expect(ask).toContainText("node resume");
+    await capture(page, "ask-idle");
+    await ask.getByRole("button", { name: "复制命令" }).click();
+    await expect(ask).toBeHidden();
+    // 只拿了命令，对话没有停。
+    await expect(page.locator("[data-in-terminal]")).toHaveCount(0);
+    await expect(page.locator("main textarea:visible")).toBeEnabled();
 
     const command = await commandOnPage(page);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
     await expect(page.getByText("会回到原来的目录接上这段对话")).toBeVisible();
     await capture(page, "command");
 
@@ -152,6 +161,13 @@ for (const width of [390, 1440]) {
     const writes = async () => (await readFile(join(hubHome, "work", "writes"), "utf8").catch(() => "")).length;
     await expect.poll(writes).toBeGreaterThan(0);
     await more(page, "终端接管");
+    const ask = page.getByRole("alertdialog", { name: "停下这一轮，转到终端？" });
+    await capture(page, "ask-busy");
+    await ask.getByRole("button", { name: "取消" }).click();
+    await expect(ask).toBeHidden();
+    const sofar = await writes();
+    await expect.poll(writes).toBeGreaterThan(sofar + 3); // 取消了，它接着写
+    await toTerminal(page);
 
     const card = page.locator("[data-in-terminal]");
     await expect(card.getByRole("status")).toHaveText("正在停止。停下以后，这里给出终端命令。");
@@ -181,7 +197,7 @@ base("还没轮到的那句话在终端接管时留着，交还给 Alex 后接�
   const queued = await sent.json();
   expect(queued).toMatchObject({ queued: true, queue_pos: 1 });
   await page.goto("/c/" + queued.thread_id);
-  await more(page, "终端接管");
+  await toTerminal(page);
 
   const words = waits(page, "排在后面的事");
   await expect(words.getByRole("status")).toHaveText("对话转到终端里了，交还给 Alex 后就发");
