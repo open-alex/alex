@@ -173,6 +173,7 @@ export default class RequiredFlows {
       "pins.spec.js": 4,
       "filing.spec.js": 3,
       "project-filing.spec.js": 5,
+      "project-talk.spec.js": 2,
       "quote.spec.js": 12,
       "reading.spec.js": 2,
       "rereads.spec.js": 4,

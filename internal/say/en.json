@@ -2589,6 +2589,7 @@
   "%d 件事做完了，%d 件在等你": "%d pieces of work are done, %d wait for you",
   "对话归在哪个项目，只有本人能改": "Only the owner can change which project a conversation is in",
   "没有说归到哪个项目": "No project was given",
+  "选的项目已经不在了，请换一个": "The chosen project is gone. Please choose another",
   "排队上线": "Going live soon",
   "改好了，排队上线": "The change is ready and waits to go live",
   "改好了，等它进 %s，由你或别的任务合入": "Ready. It waits for you or another task to merge it into %s",

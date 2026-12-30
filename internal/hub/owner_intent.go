@@ -76,6 +76,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 	if err := h.authorizeRecognition(r, &req); err != nil {
 		return SendResult{}, err
 	}
+	if err := mayBeginIn(r.Context(), h, &req); err != nil {
+		return SendResult{}, err
+	}
 	if req.ExternalMsgID != "" {
 		ctx, release := once(r.Context(), h, req.ExternalMsgID)
 		defer release()
@@ -146,7 +149,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	// full-access choice still leaves the working directory to the owner.
 	tier := tierOf(ctx, h, *req)
 	explicitFull := tier == domain.PermBypass && (req.PermissionMode != "" && !req.placed || h.GetRuntimeConfig(ctx).DefaultPermission != "")
-	if explicitFull || tier == domain.PermPlan || req.CWD != "" && req.CWD != "." || req.ProjectID != "" {
+	if explicitFull || tier == domain.PermPlan || req.CWD != "" && req.CWD != "." || req.ProjectID != "" || req.FiledIn != "" {
 		return nil
 	}
 	if req.MissionID != "" {
@@ -230,6 +233,9 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 			return out, e
 		}
 		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: titleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
+		if err == nil {
+			err = fileBegun(ctx, h, req, th.ID)
+		}
 	} else {
 		th, err = h.store.GetThread(ctx, req.ThreadID)
 	}

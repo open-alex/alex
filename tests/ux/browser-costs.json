@@ -95,6 +95,7 @@
   "progress.spec.js": 41,
   "project-check.spec.js": 5,
   "project-repositories.spec.js": 2,
+  "project-talk.spec.js": 5,
   "projects.spec.js": 5,
   "queue-status.spec.js": 2,
   "quiet.spec.js": 13,

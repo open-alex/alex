@@ -132,7 +132,11 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   // 没有自己的目录的对话，存着的是一个点。
   const cwd = c.cwd === "." ? "" : c.cwd;
   const inCopy = !!talk?.inCopy && choice.cwd === undefined;
-  const project = !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
+  const dir = !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
+  /** 从项目里新开的，还没说话。说了就在那个项目里了，不用再写。 */
+  const filed = session || choice.into ? undefined : choice.filed;
+  const project = !filed ? dir : !cwd || dir.toLowerCase() === filed.name.toLowerCase() ? filed.name : `${filed.name} · ${dir}`;
+  const unfile = { filed: undefined, cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false };
   const doer = [(override.harness || now) && harnessDisplayName(effectiveHarness), override.node || now?.node].filter(Boolean).join(" · ") || t`自动`;
   const model = now ? (effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认模型`) : override.model || activeTier?.name;
   /** 选的就是它现在用着的，等于没选。 */
@@ -180,7 +184,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
 
   /** 手机上选过的，写成一片一片，点叉就恢复。 */
   const chosen: (readonly [string, string, Choose?])[] = !phone ? [] : [
-    ...(choice.cwd ? [["proj", t`项目 ${project}`, { cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false }] as const] : []),
+    ...(filed || choice.cwd ? [["proj", t`项目 ${project}`, unfile] as const] : []),
     ...(choice.inCopy ? [["copy", t`在副本里改`, { inCopy: false }] as const] : []),
     ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : home?.only && !quote ? [["dest", dest] as const] : []),
     ...(override.harness ? [["exec", harnessDisplayName(override.harness), { harness: "", model: "", effort: "" }] as const] : []),
@@ -266,7 +270,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                     <button type="button" className="chip icon" aria-label={t`添加附件`} title={t`添加附件（支持拖拽与粘贴截图）`} disabled={shut} onClick={() => picker.current?.click()}><Icon name="plus" /></button>
                     <button type="button" className="chip icon mention-toggle" aria-haspopup="menu" aria-expanded={menu.open && menu.kind === "cite"} aria-label={t`引用`} title={t`引用一条回答`} onClick={press("cite")}><Icon name="at" /></button>
                     {permChip}
-                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
+                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: filed ? [t`新对话归到「${filed.name}」`, cwd].filter(Boolean).join(" · ") : inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
                     {home && chip("dest", <Icon name="branch" />, t`归到哪件`, dest, { "data-auto-route-toggle": "" })}
                   </>
                 )}
@@ -329,7 +333,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         </Menu>
       );
     if (kind === "proj")
-      return <Project key={kind} frame={frame} cwd={cwd} device={talk?.node || override.node} settled={!!session} workDir={cwd ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy} onCopy={(inCopy) => choose({ inCopy })} onPick={(dir, on) => pick(session ? { cwd: dir === cwd && choice.cwd === undefined ? undefined : dir } : {
+      return <Project key={kind} frame={frame} cwd={cwd} device={talk?.node || override.node} settled={!!session} workDir={cwd ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy} filed={filed?.name} onUnfile={() => pick(unfile)} onCopy={(inCopy) => choose({ inCopy })} onPick={(dir, on) => pick(session ? { cwd: dir === cwd && choice.cwd === undefined ? undefined : dir } : {
         cwd: dir,
         // 目录带着它的设备，去掉目录时一起去掉。
         ...(on ? { node: on, cwdNode: on } : !dir && override.node === choice.cwdNode && { node: "", cwdNode: "" }),
@@ -436,7 +440,7 @@ function Seek({ value, onChange, label, placeholder, onEnter }: { value: string;
 }
 
 /** 在哪个目录里做。能选用过的和已知的仓库，也能写一个。 */
-function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy, onPick }: {
+function Project({ frame, cwd, device, settled, workDir, copied, inCopy, filed, onUnfile, onCopy, onPick }: {
   frame: Frame;
   cwd: string;
   device: string;
@@ -447,6 +451,9 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy,
   /** 这条对话正改在它的副本里。 */
   copied: boolean;
   inCopy: boolean;
+  /** 新开的这条会列在哪个项目下面。 */
+  filed?: string;
+  onUnfile: () => void;
   onCopy: (on: boolean) => void;
   onPick: (dir: string, device?: string) => void;
 }) {
@@ -457,6 +464,7 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy,
     <Menu {...frame} title={t`项目`} role="dialog" wide>
       <div data-workdir-popover>
         <Note>{workDir ? <span data-work-dir>{t`这条对话的文件放在：`}<span className="hm-path">{workDir}</span></span> : t`不绑定也可直接对话、查状态或做摘要。`}</Note>
+        {filed && <><Item icon="folder" name={t`新对话归到「${filed}」`} sub={t`点一下就不归`} on onPick={onUnfile} /><Line /></>}
         <Seek value={typed} onChange={setTyped} label={t`自定义 Workdir 路径`} placeholder={t`输入绝对或 ~/ 路径，回车确认…`} onEnter={() => onPick(typed.trim())} />
         <Item icon="x" name={t`不绑定目录`} on={!cwd} onPick={() => onPick("")} />
         {cwd && !dirs.some(isPicked) && <Item icon="folder" name={lastOf(cwd)} sub={cwd} on onPick={frame.onClose} />}

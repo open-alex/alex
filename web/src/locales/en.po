@@ -979,6 +979,11 @@ msgid "「{0}」的更多操作"
 msgstr "More for “{0}”"
 
 #. placeholder {0}: project.name
+#: src/components/shell/useProjectTalk.ts
+msgid "「{0}」的目录现在都连不上，这条先不带目录。"
+msgstr "No folder of “{0}” can be reached right now, so this conversation starts without one."
+
+#. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
 msgid "「{0}」的自动检查会停，还没提交的改动留在目录里。"
 msgstr "Automatic checks for “{0}” stop. Uncommitted changes stay in the directory."
@@ -5135,8 +5140,8 @@ msgstr "Run it in a terminal on “{0}”. It returns to the original directory 
 
 #. placeholder {0}: g.name
 #: src/components/shell/Tree.tsx
-msgid "在「{0}」里说一件事"
-msgstr "Ask for something in “{0}”"
+msgid "在「{0}」里新建对话"
+msgstr "New conversation in “{0}”"
 
 #: src/components/chat/TakeOver.tsx
 msgid "在「{node}」的终端里运行这条命令，会回到原来的目录接上这段对话。运行之前，这里照常能用。"
@@ -8750,6 +8755,15 @@ msgstr "New chat · default tier"
 msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
 msgstr "New chats and CLI commands that name no tier use the default tier and its fallback chain."
 
+#. placeholder {0}: filed.name
+#: src/components/chat/Composer.tsx
+msgid "新对话归到「{0}」"
+msgstr "New conversation goes to “{0}”"
+
+#: src/components/chat/Composer.tsx
+msgid "新对话归到「{filed}」"
+msgstr "New conversation goes to “{filed}”"
+
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilesPage.tsx
@@ -11141,6 +11155,10 @@ msgstr "Confirming completion accepts every item."
 #: src/components/telemetry/Patrol.tsx
 msgid "点「立即巡检」看一遍，结果列在这里。"
 msgstr "Choose “Check now” to look, and what it finds is listed here."
+
+#: src/components/chat/Composer.tsx
+msgid "点一下就不归"
+msgstr "Click to take it out"
 
 #: src/pages/ModelsPage.tsx
 msgid "点任意一格看设备状态和模型。需要在所有设备上移除或恢复，请展开上方的管理选项。"

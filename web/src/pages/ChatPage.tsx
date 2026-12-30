@@ -240,6 +240,7 @@ export function ChatPage() {
             effort: over.effort || undefined,
           }),
       cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
+      filed_in: id === NEW ? mine.filed?.id : undefined,
       permission_mode: mine.permission,
       quote: mine.quote?.id,
       write_intent: (!opened && mine.inCopy) || undefined,

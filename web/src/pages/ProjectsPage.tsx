@@ -197,11 +197,9 @@ export function ProjectsPage() {
                 <div className="ax-project-head">
                   <h2>{p.name}</h2>
                   <div>
-                    {p.folders.length > 0 && (
-                      <Button size="sm" icon={<Plus size={14} />} disabled={!begin.can(p.id)} onClick={() => begin.go(p.id)}>
-                        {t`在项目中对话`}
-                      </Button>
-                    )}
+                    <Button size="sm" icon={<Plus size={14} />} onClick={() => begin(p.id)}>
+                      {t`在项目中对话`}
+                    </Button>
                     <Button size="sm" variant="secondary" onClick={() => setDialog("edit")}>{t`编辑项目`}</Button>
                     {list.length > 1 && <Button size="sm" variant="ghost" onClick={() => setDialog("merge")}>{t`合并到…`}</Button>}
                     <DeleteProject key={p.id} project={p} />
@@ -209,7 +207,7 @@ export function ProjectsPage() {
                   {p.description && <p>{p.description}</p>}
                 </div>
                 <ProjectFiling project={p} projects={list} />
-                {isUnread(nodes) ? <Unread of={nodes} /> : nodes.data && p.folders.length > 0 && !begin.can(p.id) && (
+                {isUnread(nodes) ? <Unread of={nodes} /> : nodes.data && p.folders.length > 0 && !p.folders.some((f) => nodes.data.some((n) => n.ID === f.node_id && n.Status === "online")) && (
                   <p className={small}>{t`当前没有可用的项目目录。`} <Link className="text-[var(--working-fg)] hover:underline" href="/nodes">{t`查看设备`}</Link></p>
                 )}
                 <Card>
