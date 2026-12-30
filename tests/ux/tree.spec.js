@@ -37,7 +37,7 @@ for (const theme of ["light", "dark"])
       expect((await seen(page)).split(" ").sort(), "放久了的项目收着，在做的那件自己展开").toEqual(OPEN.split(" ").sort());
       await expect(tree(page).locator("[data-topic]"), "只有一条的没有这一层").toHaveCount(1);
       await expect(filter(page, "等你")).toHaveText("等你2");
-      await expect(filter(page, "进行中"), "只有要本人处理的写数，在做的不写").toHaveText("进行中");
+      await expect(filter(page, "进行中"), "在做的也写数").toHaveText("进行中1");
       await expect(node(page, "thr_read")).toContainText("等你");
       await expect(node(page, "thr_photo")).toContainText("没做完");
       await expect(node(page, "thr_read").locator("[data-s=waiting]"), "等他的标在小图标上").toBeVisible();
@@ -374,7 +374,7 @@ test("批准以后等你跟着少一件，做完的跟着换位置", async ({ pa
   kept.rows = [{ ...threads.find((t) => t.ID === "thr_move"), UpdatedAt: new Date(NOW).toISOString(), Unread: true }, ...threads.filter((t) => t.ID !== "thr_move")];
   await page.route(/\/api\/v1\/progress$/, (r) => r.fulfill({ json: { summary: "", can_answer: true, waiting: [], done: [], idle: [], replied: [], conditions: [], owner: [], interrupted: [], doing: [] } }));
   await page.clock.fastForward(30_000);
-  await expect(filter(page, "等你")).toHaveText("等你");
+  await expect(filter(page, "等你")).toHaveText("等你0");
   await expect.poll(async () => (await top("thr_move")) < (await top("thr_photo"))).toBe(true);
 });
 
