@@ -52,12 +52,18 @@ func resultStanding(r store.Result, lane map[domain.ThreadID]ProgressItem, at ma
 		busy, detail = true, it.Detail
 	}
 	failed := false
+	var last time.Time // when the latest code was made: what did not go live before that has been seen to
+	for _, p := range r.Products {
+		if p.Kind == "code" && p.At.After(last) && p.State != store.ProductReplaced && p.State != "dropped" {
+			last = p.At
+		}
+	}
 	for _, p := range r.Products {
 		switch p.State {
 		case "queued", "checking":
 			busy = true
 		case releaseFailed, releaseHeld:
-			failed = true
+			failed = failed || !p.At.Before(last)
 		}
 	}
 	switch {

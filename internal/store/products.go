@@ -130,6 +130,12 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 			return err
 		}
 	}
+	// The same thing in another commit is another try at it. What went live stays.
+	if p.Commit != "" {
+		if _, err = tx.ExecContext(ctx, `UPDATE products SET state='replaced',changed_at=? WHERE thread_id=? AND kind='code' AND title=? AND place<>? AND state NOT IN ('live','dropped')`, at, p.Thread, p.Title, p.place()); err != nil {
+			return err
+		}
+	}
 	// One that nobody named is of no use once what was made belongs to another.
 	if _, err = tx.ExecContext(ctx, `DELETE FROM results WHERE guessed=1 AND thread_id=? AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=results.id)`, p.Thread); err != nil {
 		return err

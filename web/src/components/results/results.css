@@ -55,7 +55,7 @@ span.res-step { color: var(--ink-3); opacity: 0.4; }
 .res-tile { display: flex; flex: 1 1 0; gap: 10px; min-width: 164px; max-width: 300px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 12px; text-align: left; color: var(--ink-2); }
 .res-tile > svg { flex: none; margin-top: 3px; }
 .res-tile > span { min-width: 0; }
-.res-tile b { display: block; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--ink); }
+.res-tile b { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--ink); }
 .res-tile:hover { background: var(--fill); }
 .res-tile[aria-selected="true"] { border-color: var(--ink-2); background: var(--fill); }
 .res-tile[data-past] { opacity: 0.6; }

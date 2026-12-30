@@ -21,6 +21,7 @@ function left(r: WorkResult) {
   const out: string[] = [];
   if (r.state === "owner" && r.detail) out.push(r.detail);
   for (const p of r.products.filter((p) => !past(p))) {
+    if ((p.state === "failed" || p.state === "held") && r.state !== "failed") continue; // 后面那次已经接着处理了
     if (["queued", "checking", "failed", "held", "draft"].includes(p.state)) out.push(`${p.title}：${productState(p).text}`);
     else if (p.state === "committed" && r.products.some((o) => o.version)) out.push(t`${p.title}：已提交，没有上线记录`);
   }
@@ -91,7 +92,7 @@ function Detail({ result: r }: { result: WorkResult }) {
             {list.map((p) => {
               const { Icon } = kindOf(p), its = productState(p);
               return (
-                <button key={p.id} type="button" role="tab" className="res-tile" aria-selected={p === at} tabIndex={p === at ? 0 : -1} data-product={p.id} data-past={past(p) || undefined} onClick={() => setPicked(p.id)}>
+                <button key={p.id} type="button" role="tab" title={p.title} className="res-tile" aria-selected={p === at} tabIndex={p === at ? 0 : -1} data-product={p.id} data-past={past(p) || undefined} onClick={() => setPicked(p.id)}>
                   <Icon size={16} aria-hidden /><span><b>{p.title}</b><span className="res-state" data-tone={its.tone} title={p.known ? t`Alex 查到的` : t`执行器说的`}>{its.text}</span></span>
                 </button>
               );

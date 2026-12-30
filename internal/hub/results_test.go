@@ -171,3 +171,42 @@ func TestWhatHeSetsUpIsAResult(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// What did not go live is tried again with another commit. The second try is what counts.
+func TestALaterTryCounts(t *testing.T) {
+	const one, two = "32f450b17006bc467928f0f24762baffcd38b4b2", "51c0538b3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	h, mac := newerDesk(t)
+	h.cfg.HomeDir = t.TempDir()
+	mac.answer = func(msg protocol.WireMessage) any {
+		var q protocol.CommitAsk
+		if _ = json.Unmarshal(msg.Params, &q); msg.Method != protocol.MethodCommitFacts {
+			return nil
+		}
+		if strings.HasPrefix(one, q.Commit) {
+			return protocol.CommitFacts{Repository: "/work/site", Commit: one, Count: 1}
+		}
+		return protocol.CommitFacts{Repository: "/work/site", Commit: two, Count: 1}
+	}
+	chat(t, h, "改左栏", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	cmd := mac.dispatched(1)
+	try := func(commit, title, state string) string {
+		t.Helper()
+		if _, refused := calls(t, h, cmd, protocol.ProductTool, map[string]any{"result": map[string]any{"title": "左栏", "summary": "x"}, "products": []map[string]any{{"kind": "code", "title": title, "note": "x", "commit": commit[:9]}}}); refused != "" {
+			t.Fatal(refused)
+		}
+		writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "x", "state": state})
+		followReleases(t.Context(), h)
+		list, err := h.store.Results(t.Context(), "")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%+v %v", list, err)
+		}
+		is, _ := resultStanding(list[0], nil, nil)
+		return is
+	}
+	if is := try(one, "左栏", "failed"); is != resultFailed {
+		t.Fatalf("the first try: %s", is)
+	}
+	if is := try(two, "左栏，补一行登记", "live"); is != resultDone {
+		t.Fatalf("the second one: %s", is)
+	}
+}
