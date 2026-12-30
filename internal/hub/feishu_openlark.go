@@ -652,9 +652,8 @@ func (c *OpenLarkFeishuClient) lacks(ctx context.Context, app string) ([]string,
 }
 
 func (c *OpenLarkFeishuClient) SearchMessages(_ context.Context, _ string, _ int) ([]FeishuMessage, string, error) {
-	// Feishu OpenAPI tenant bots do not expose global cross-chat search without user OAuth;
-	// return an honest coverage marker so the agent can rely on live chat context instead.
-	return nil, "live_search_requires_chat_id", nil
+	// A tenant bot cannot search across chats without user OAuth.
+	return nil, "unavailable", errSearchNeedsChat
 }
 
 func (c *OpenLarkFeishuClient) ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error {

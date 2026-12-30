@@ -88,7 +88,7 @@ func RegisteredMCPTools() []ToolPolicy {
 				"type":     "object",
 				"required": []string{"query"},
 				"properties": map[string]any{
-					"chat_id": map[string]any{"type": "string", "description": "Search up to 50 recent messages in this chat. External sessions are limited to their own chat."},
+					"chat_id": map[string]any{"type": "string", "description": "Search up to 50 recent messages in this chat. Most connections cannot search across chats and need it: searched=false means that nothing was searched, not that nothing was found. External sessions are limited to their own chat."},
 					"query":   map[string]any{"type": "string"},
 					"limit":   map[string]any{"type": "integer"},
 				},

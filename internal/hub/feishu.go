@@ -110,6 +110,18 @@ func (ev *FeishuInboundEvent) settleMention(bot string) {
 	ev.Text = withNames(ev.Text, names)
 }
 
+// errSearchNeedsChat is what a connection says that cannot search across chats.
+var errSearchNeedsChat = errors.New("search needs a chat_id")
+
+// notSearched tells the model so. As an error it would look like a missing permission,
+// as an empty result like nothing found.
+func notSearched() map[string]any {
+	return map[string]any{
+		"searched": false,
+		"note":     "没有搜。当前的飞书连接没有跨会话搜索能力，不能据此说没找到，也不是缺权限，不用申请。带上 chat_id 再调用一次，会搜那个会话最近 50 条消息。不知道是哪个会话就问本人，请他给出会话 ID（oc_ 开头）。",
+	}
+}
+
 // FeishuClient abstracts live IM API calls (never cached into Hub SQLite).
 type FeishuClient interface {
 	GetMessage(ctx context.Context, msgID string) (FeishuMessage, error)
