@@ -143,3 +143,63 @@ func TestSeatPassesNewWorkToAnother(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Words handed on begin with no more than he allows the conversation they go to,
+// whatever the desk itself works with.
+func TestPassingWordsOnKeepsToTheTiers(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		theirs, picked, later, wants domain.PermissionMode
+		toNew                        bool
+	}{
+		{name: "the other conversation allows less", theirs: domain.PermDefault, wants: domain.PermDefault},
+		{name: "a wider pick at the desk does not widen it", theirs: domain.PermDefault, picked: domain.PermAuto, wants: domain.PermDefault},
+		{name: "a narrower pick at the desk holds", picked: domain.PermDefault, wants: domain.PermDefault},
+		{name: "he allows less by then", later: domain.PermDefault, wants: domain.PermDefault},
+		{name: "a narrower pick holds for new work", picked: domain.PermDefault, wants: domain.PermDefault, toNew: true},
+		{name: "nothing narrows it", wants: domain.PermAuto},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDeskRig(t, domain.HarnessCodex)
+			r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			inSettings(t, r.h, string(domain.PermAuto))
+			r.says("整理甲项目的手册", nil)
+			old := r.desk
+			a := r.turn(1)
+			r.settles(a, "done", "", eventAbout(t, a, "整理甲项目的手册"))
+			r.ends(a, "手册整理好了。")
+			r.h.SetClock(func() time.Time { return time.Now().Add(seatStale + time.Minute) })
+
+			more := map[string]any{}
+			if tc.picked != "" {
+				more["permission_mode"] = tc.picked
+			}
+			res := r.says("手册里再补一页目录", more)
+			b := r.work(res.ThreadID, 1)
+			if tc.theirs != "" {
+				if err := r.h.store.SetSystemState(t.Context(), tierKey(old), string(tc.theirs)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.later != "" {
+				inSettings(t, r.h, string(tc.later))
+			}
+			args := map[string]any{"thread_id": old}
+			if tc.toNew {
+				args = map[string]any{}
+			}
+			out, why := r.uses(b, protocol.DeskPassTool, args)
+			if why != "" {
+				t.Fatal(why)
+			}
+			to, _ := out["thread_id"].(string)
+			n := 1
+			if !tc.toNew {
+				n = 2
+			}
+			if got := r.work(domain.ThreadID(to), n).PermissionMode; got != tc.wants {
+				t.Fatalf("it works with %s, not %s", got, tc.wants)
+			}
+		})
+	}
+}

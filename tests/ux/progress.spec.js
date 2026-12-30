@@ -1039,8 +1039,8 @@ for (const width of [1440, 390])
       await box(page).fill("再列个清单");
       await button(page, "发送").click();
       await expect(mine(page)).toContainText("再列个清单");
-      await expect(answers(page), "两句一起交过去的，一个回答").toContainText("答这 2 句：顺便写个说明；再列个清单");
-      await expect(answers(page)).toContainText(/ack: 顺便写个说明\s*再列个清单/);
+      await expect(answers(page, "ack: 顺便写个说明"), "排着的两句各起一轮，先说的先答").toBeVisible();
+      await expect(answers(page)).toContainText("ack: 再列个清单");
       await page.waitForTimeout(1000);
       await expect(mine(page)).toHaveAttribute("data-state", "done");
       for (const words of ["顺便写个说明", "再列个清单"]) expect(await said(request, words)).toBe(1);

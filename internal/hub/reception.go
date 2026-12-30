@@ -231,7 +231,7 @@ func deskPass(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	if to == th.ID {
 		return nil, say.Errorf("就是这条对话，直接办")
 	}
-	req, _ := deskOrder(ctx, h, []string{e.ID})
+	req, spoken := deskOrder(ctx, h, []string{e.ID})
 	req.ThreadID, req.ExternalMsgID = to, number
 	req.by = speaker{Name: theOwner, Proved: by.Proved}
 	req.ownerBinding, req.saidAt = whoseConversation(ctx, h, th.ID)
@@ -242,6 +242,14 @@ func deskPass(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	}
 	req.NodeName, req.Model, req.Effort, req.CWD, req.ProjectID, req.WriteIntent, req.Labels = "", "", "", "", "", false, nil
 	req.FiledIn, req.Repository, req.ScopeRoots, req.Isolation = "", nil, nil, ""
+	// Passing words on never widens what may be done with them: no more than the
+	// desk works with, than he allows by now, and than the conversation has.
+	_, began := h.store.GetLatestSessionByThread(ctx, to)
+	req.placed = true
+	req.PermissionMode = lesser(sess.PermissionMode, turnTier(ctx, h, req, spoken))
+	if began == nil {
+		req.PermissionMode = lesser(req.PermissionMode, tierOf(ctx, h, SendRequest{ThreadID: to}))
+	}
 	res, err := h.Send(ctx, req)
 	if err != nil {
 		return nil, err
