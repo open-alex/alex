@@ -300,6 +300,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.pumpAdapterEvents(ctx, ad)
 	}
 	go d.watchStarts(ctx)
+	go d.dropOldPictures(ctx)
 
 	protoDelay := time.Duration(0)
 	connDelay := defaultReconnectDelay
@@ -1280,7 +1281,11 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		if status == "" {
 			status = "ok"
 		}
+		d.mu.Lock()
+		cwd := d.access[ev.SessionID].dir
+		d.mu.Unlock()
 		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolCompleted, map[string]any{
+			"pictures":       d.keepPictures(ev.SessionID, cwd, ev.Pictures),
 			"id":             ev.ToolCallID,
 			"kind":           ev.ToolKind,
 			"tool":           ev.ToolName,

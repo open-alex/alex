@@ -597,6 +597,13 @@ type ToolRun struct {
 	DurationMS     int64      `json:"duration_ms,omitempty"`
 	StartedAt      time.Time  `json:"started_at"`
 	CompletedAt    *time.Time `json:"completed_at,omitempty"`
+	Pictures       []Picture  `json:"pictures,omitempty"` // what it looked at, kept on the device
+}
+
+// Picture is one that a step looked at, as it was then. The device keeps it.
+type Picture struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"` // of the file, if it was one
 }
 
 type Trigger struct {

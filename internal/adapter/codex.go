@@ -473,7 +473,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		finish(end)
 	}
 	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sc.Buffer(make([]byte, 0, 64*1024), maxLine)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -991,6 +991,13 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 			ev.ToolInput = string(b)
 		}
 		if res, exists := item["result"]; exists {
+			if m, _ := res.(map[string]any); m != nil {
+				if content, ok := m["content"].([]any); ok {
+					said := maps.Clone(m)
+					said["content"], ev.Pictures = apartPictures(content)
+					res = said
+				}
+			}
 			b, _ := json.Marshal(res)
 			ev.ToolOutput = string(b)
 		}
@@ -1029,10 +1036,21 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 			b, _ := json.Marshal(args)
 			ev.ToolInput = string(b)
 		}
+		if content, ok := item["contentItems"].([]any); ok {
+			_, ev.Pictures = apartPictures(content)
+		}
 		if made, says := item["success"].(bool); !started && status == "ok" && !says {
 			ev.ToolStatus = unclear
 		} else if says && !made {
 			ev.ToolStatus = "error"
+		}
+		return ev
+	case "imageView":
+		ev.ToolKind = "file"
+		ev.ToolName = "view_image"
+		ev.ToolTarget, _ = item["path"].(string)
+		if !started && ev.ToolTarget != "" {
+			ev.Pictures = []protocol.Picture{{Path: ev.ToolTarget}}
 		}
 		return ev
 	case "webSearch":

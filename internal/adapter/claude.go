@@ -217,7 +217,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	}
 
 	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sc.Buffer(make([]byte, 0, 64*1024), maxLine)
 	var lastText string
 	var streamedText strings.Builder
 	tools := map[string]string{}
@@ -427,7 +427,14 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						if !isErr && tasks.goesOn(id, name, raw["tool_use_result"]) {
 							continue
 						}
-						status, outStr := "ok", extractToolResultContent(m["content"])
+						content := m["content"]
+						var pictures []protocol.Picture
+						if parts, ok := content.([]any); ok {
+							if content, pictures = apartPictures(parts); len(pictures) > 0 && len(content.([]any)) == 0 {
+								content = ""
+							}
+						}
+						status, outStr := "ok", extractToolResultContent(content)
 						if isErr {
 							status, outStr = c.failedStep(id, outStr)
 						}
@@ -443,6 +450,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							ToolCallID: id,
 							ToolOutput: outStr,
 							ToolStatus: status,
+							Pictures:   pictures,
 						})
 					}
 				}

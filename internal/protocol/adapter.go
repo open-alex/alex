@@ -100,7 +100,8 @@ type AdapterEvent struct {
 	ToolTarget     string
 	ToolInput      string
 	ToolOutput     string
-	ToolStatus     string // "running", "ok", "error", "denied" by the owner, "blocked" by the program itself in the auto tier, "outcome_unknown"
+	Pictures       []Picture // what the step looked at
+	ToolStatus     string    // "running", "ok", "error", "denied" by the owner, "blocked" by the program itself in the auto tier, "outcome_unknown"
 	DurationMS     int64
 	ApprovalID     domain.ApprovalID
 	ApprovalKind   domain.ApprovalKind

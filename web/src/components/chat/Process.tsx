@@ -5,6 +5,7 @@ import type { ToolRunSummary } from "@/api/client";
 import { computeTurnDurationMs, computeWaitedMs, formatTurnDuration, humanizeToolRun } from "@/components/chat/chatUtils";
 import { TurnOf } from "@/components/chat/DeviceFile";
 import { cutOffLabel, isAskingStatus, isBlockedStatus, isDeniedStatus, isFailedStatus, isGivenUp, isInterruptedStatus, isRefusedStatus, isRunningStatus } from "@/components/chat/LiveExecutionTimeline";
+import { picturesOf, StepPictures } from "@/components/chat/StepPictures";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { left } from "@/components/home/left";
 import { lasted } from "@/components/home/Ran";
@@ -13,10 +14,11 @@ import { Fold } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import "./process.css";
 
-type Sort = "command" | "file_edit" | "look" | "tool";
+type Sort = "picture" | "command" | "file_edit" | "look" | "tool";
 type Item = { id: string } & ({ note: string } | { thinks: string } | { sort: Sort; alone: boolean; steps: ToolRunSummary[] });
 
 function sortOf(step: ToolRunSummary): Sort {
+  if (step.kind === "file" && (step.tool === "view_image" || step.pictures?.length)) return "picture";
   const { category } = humanizeToolRun(step);
   if (category === "command" || category === "file_edit") return category;
   return category === "file" || category === "search" || category === "knowledge" || category === "history" ? "look" : "tool";
@@ -49,6 +51,7 @@ function laidOut(steps: ToolRunSummary[], newest?: ToolRunSummary): Item[] {
 
 function groupName(sort: Sort, steps: ToolRunSummary[]) {
   const n = steps.length;
+  if (sort === "picture") return t`已查看 ${picturesOf(steps).length || n} 张图片`;
   if (sort === "command") return t`已运行 ${n} 条命令`;
   if (sort === "look") return t`已查阅 ${n} 项`;
   if (sort === "tool") return t`已调用 ${n} 次工具`;
@@ -60,7 +63,7 @@ function groupName(sort: Sort, steps: ToolRunSummary[]) {
 const groups = new Map<string, boolean>();
 
 function Group({ id, sort, steps, onOpenDiff }: { id: string; sort: Sort; steps: ToolRunSummary[]; onOpenDiff: (path?: string) => void }) {
-  const [open, setOpen] = useState(groups.get(id));
+  const [open, setOpen] = useState(groups.get(id) ?? (sort === "picture" || undefined));
   // 正看着输出的一步并进来，这一行就摊开着。
   if (open === undefined && steps.some((step) => step.id && left.unfolded.has(step.id))) setOpen(true);
   const nonzero = steps.filter((step) => isFailedStatus(step.status)).length;
@@ -70,14 +73,15 @@ function Group({ id, sort, steps, onOpenDiff }: { id: string; sort: Sort; steps:
         groups.set(id, !open);
         setOpen(!open);
       }}>
-        <span className="act-ico">{sort === "command" ? <SquareTerminal size={16} strokeWidth={1.6} aria-hidden="true" /> : <Icon name={sort === "look" ? "search" : icons[sort] ?? "suites"} className="" />}</span>
+        <span className="act-ico">{sort === "command" ? <SquareTerminal size={16} strokeWidth={1.6} aria-hidden="true" /> : <Icon name={sort === "picture" ? "image" : sort === "look" ? "search" : icons[sort] ?? "suites"} className="" />}</span>
         <span className="act-title">{groupName(sort, steps)} </span>
         {nonzero > 0 && <span className="hm-res">{t`${nonzero} 条退出码非 0`}</span>}
         <Icon name="chev" className="xs chv" />
       </button>
       <Fold open={!!open} part="group">
-        <div className="ax-kids">{steps.map((step, i) => <Step key={step.id ?? i} step={step} active={false} tidy onOpenDiff={onOpenDiff} />)}</div>
+        <div className="ax-kids">{sort === "picture" && steps.every((step) => step.pictures?.length) ? <StepPictures steps={steps} /> : steps.map((step, i) => <Step key={step.id ?? i} step={step} active={false} tidy onOpenDiff={onOpenDiff} />)}</div>
       </Fold>
+      {!open && sort !== "picture" && <StepPictures steps={steps} />}
     </div>
   );
 }
@@ -165,7 +169,7 @@ export function Process({ steps, active, atWork = false, unsure, writing, ended,
             {laidOut(steps, atWork && !writing ? did.at(-1) : undefined).map((it) =>
               "note" in it ? <div key={it.id} className="md" data-turn-progress><MarkdownMessage content={it.note} tableSource={incomplete ? "incomplete" : undefined} /></div>
                 : "thinks" in it ? <Thought key={it.id} text={it.thinks} />
-                : it.steps.length > 1 ? <Group key={it.id} id={it.id} sort={it.sort} steps={it.steps} onOpenDiff={onOpenDiff} />
+                : it.steps.length > 1 || (it.sort === "picture" && !matters(it.steps[0]!) && it.steps[0]!.pictures?.length) ? <Group key={it.id} id={it.id} sort={it.sort} steps={it.steps} onOpenDiff={onOpenDiff} />
                 : <Step key={it.id} step={it.steps[0]!} active={active} unsure={unsure} tidy hush={!open} onOpenDiff={onOpenDiff} />)}
             {!atWork && waited >= 1000 && <div className="hm-env"><Icon name="hourglass" className="xs" /><span>{t`另等你批准 ${formatTurnDuration(waited)}`}</span></div>}
             {after}
