@@ -1708,6 +1708,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	terminalRoutes(h, mux)
 	triggerRoutes(h, mux)
+	publishingRoutes(h, mux)
 	feishuRoutes(h, mux)
 	profileRoutes(h, mux)
 	groupRoutes(h, mux)

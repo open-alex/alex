@@ -3368,6 +3368,10 @@ msgstr "No usage recorded in the last 24 hours."
 msgid "最近 7 天"
 msgstr "Last 7 days"
 
+#: src/components/home/Publishing.tsx
+msgid "最近上线"
+msgstr "Recently live"
+
 #. placeholder {0}: last.reply_message_id && last.status === "done" ? t`有结果` : stateName(last.status)
 #: src/pages/MissionsPage.tsx
 msgid "最近执行 · {0}"
@@ -4109,6 +4113,14 @@ msgstr "What to post"
 #: src/components/TriggerDrawer.tsx
 msgid "发到飞书私聊"
 msgstr "My Feishu chat"
+
+#: src/components/home/Publishing.tsx
+msgid "发布"
+msgstr "Releases"
+
+#: src/components/home/Side.tsx
+msgid "发布 {going} 项"
+msgstr "{going} releasing"
 
 #: src/pages/InstructionCard.tsx
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
@@ -5734,6 +5746,7 @@ msgstr "Sidebar"
 msgid "左侧栏 (⌘B)"
 msgstr "Sidebar (⌘B)"
 
+#: src/components/home/Publishing.tsx
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "Live"
@@ -7134,6 +7147,10 @@ msgstr "Open the code changes tab"
 msgid "打开原对话"
 msgstr "Open the original conversation"
 
+#: src/components/home/Publishing.tsx
+msgid "打开在等它的对话"
+msgstr "Open the chat waiting for this"
+
 #: src/components/models/ExecSheet.tsx
 msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
@@ -7195,6 +7212,10 @@ msgstr "Open Feishu, search for the bot and say “Hello”. It answers only you
 #: src/pages/PermissionCard.tsx
 msgid "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "Hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
+
+#: src/components/home/Publishing.tsx
+msgid "扣住了"
+msgstr "On hold"
 
 #: src/components/chat/threadActivity.ts
 #: src/lib/workStatus.ts
@@ -7707,11 +7728,20 @@ msgstr "Change colour"
 msgid "授权此工具"
 msgstr "Authorize this tool"
 
+#: src/components/home/Publishing.tsx
+msgid "排第 {nth}"
+msgstr "No. {nth} in line"
+
+#: src/components/home/Publishing.tsx
+msgid "排第 {nth}，等前面 {checking} 项检查完"
+msgstr "No. {nth} in line, after {checking} being checked"
+
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "Going live soon"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/home/Publishing.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 msgid "排队中"
@@ -8079,6 +8109,7 @@ msgstr "Undo"
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Failed.tsx
 #: src/components/home/Need.tsx
+#: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
 #: src/components/models/TierSheet.tsx
@@ -8803,6 +8834,10 @@ msgstr "Someone sent the bot a direct message and it didn’t answer"
 msgid "有人问：「{0}」"
 msgstr "Somebody asks: “{0}”"
 
+#: src/components/home/Publishing.tsx
+msgid "有对话在等"
+msgstr "A chat is waiting"
+
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
 msgstr "Unsaved changes"
@@ -9464,6 +9499,10 @@ msgstr "Tier name"
 #: src/pages/KnowledgePatrol.tsx
 msgid "检查 {0} 条 · 变化 {1} 条 · 新归档 {2} 条 · 冲突 {3} 组"
 msgstr "Checked {0} · changed {1} · newly archived {2} · conflicts {3}"
+
+#: src/components/home/Publishing.tsx
+msgid "检查中"
+msgstr "Checking"
 
 #: src/pages/MissionsPage.tsx
 msgid "检查原对话 ↗"
@@ -10437,6 +10476,10 @@ msgstr "Could not read the group list: {0}"
 msgid "没跑成：{0}"
 msgstr "Did not run: {0}"
 
+#: src/components/home/Publishing.tsx
+msgid "没过"
+msgstr "Did not pass"
+
 #: src/components/shell/twigs.ts
 msgid "没连上"
 msgstr "Not connected"
@@ -10723,6 +10766,10 @@ msgstr "Update needed"
 #: src/pages/NodesPage.tsx
 msgid "状态"
 msgstr "Status"
+
+#: src/components/home/Publishing.tsx
+msgid "状态不明"
+msgstr "Status unknown"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "状态图"
@@ -11052,6 +11099,7 @@ msgid "看了 {0} 句，共 {1} 句"
 msgstr "{0} of {1} sentences read"
 
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 msgid "看全文"
 msgstr "Read all"

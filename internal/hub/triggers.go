@@ -209,6 +209,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	go (&ownerNotices{hub: h}).run(ctx)
 	go settleAway(ctx, h)
 	go watchHandover(ctx, h)
+	go watchPublishing(ctx, h)
 	goOnFiling(ctx, h)
 	go func() { // a device that does not answer holds this up, so it runs apart
 		for tick := time.NewTicker(10 * time.Second); ; {

@@ -1135,6 +1135,18 @@ export interface WaitInfo {
   note?: string;
 }
 
+/** 发版工具写的一项改动。unknown 是 Alex 不认识的状态。 */
+export interface PublishingItem {
+  commit?: string;
+  title: string;
+  state: "queued" | "checking" | "live" | "failed" | "held" | "unknown";
+  reason?: string;
+  at?: string;
+  version?: string;
+  /** 正等着这个提交的对话。 */
+  thread_id?: string;
+}
+
 export interface ProgressSnapshot {
   conditions?: WaitInfo[];
   replied?: ProgressItem[];
@@ -1838,6 +1850,8 @@ export const api = {
     }),
   changeHandover: (threadId: string, body: { action: "drop" | "take"; mission_id?: string; thread_id?: string; days?: number }) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/handover`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  /** 新的在前。没有发版工具写过就是空的。 */
+  publishing: () => reqJSON<{ items: PublishingItem[] }>("/api/v1/publishing", { headers: webHeaders, cache: "no-store" }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>

@@ -35,7 +35,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "meet.updated": ["meet", "look", "personalSettings", "thread"],
   "look.updated": ["look"],
   "layout.updated": ["layout"],
-  "mission.updated": ["timeline", "missions", "mission", "projects", "threads", "thread", "status"],
+  "mission.updated": ["timeline", "missions", "mission", "projects", "threads", "thread", "status", "publishing"],
   "mission.mailbox.dispatched": ["missions","mission","threads"],
   "project.updated": ["projects"],
   "project.filing": ["filing"],
@@ -47,6 +47,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "availability.updated": ["availability", "tiers"],
   "config.updated": ["timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
+  "publishing.updated": ["publishing"],
 };
 
 const STREAM_EVENTS = new Set(["ready", "send.waiting", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);
@@ -154,7 +155,7 @@ export function useHubEvents(): void {
           const current = revision !== undefined && lists.length > 0 && lists.every(([, q]) => q?.pages[0]?.revision === revision);
           // 群列表首读会在后台补齐群名，更新可能早于订阅。沿用同一次补读，
           // 无人查看群列表时不发请求。
-          for (const key of ["progress", "groups", ...EVENT_QUERY_KEYS["session.completed"]!]) {
+          for (const key of ["progress", "groups", "publishing", ...EVENT_QUERY_KEYS["session.completed"]!]) {
             if (key !== "threads" || !current) scheduleKey(key);
           }
         }
