@@ -1321,6 +1321,10 @@ msgstr "Files go back one by one and nothing is committed for you. If a file of 
 msgid "一个月内"
 msgstr "Last month"
 
+#: src/pages/AutomationsPage.tsx
+msgid "一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。"
+msgstr "None of them will start. When you resume, each goes back to being on or off as it was, and times that passed meanwhile are not made up for. A run that has already started finishes as usual."
+
 #: src/pages/ProfilesPage.tsx
 msgid "一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
 msgstr "A profile says what a bot answers, how it talks, and which tools and material it may use. Make as many as you like."
@@ -3083,9 +3087,17 @@ msgstr "Close all"
 msgid "全部展开"
 msgstr "Expand all"
 
+#: src/pages/AutomationsPage.tsx
+msgid "全部恢复"
+msgstr "Resume all"
+
 #: src/components/shell/Tree.tsx
 msgid "全部收起"
 msgstr "Collapse all"
+
+#: src/pages/AutomationsPage.tsx
+msgid "全部暂停"
+msgstr "Pause all"
 
 #: src/pages/CapabilityList.tsx
 msgid "全部来源"
@@ -5598,6 +5610,11 @@ msgstr "Scheduled"
 #: src/pages/TelemetryPage.tsx
 msgid "定时任务"
 msgstr "Scheduled tasks"
+
+#: src/components/home/HomeNotices.tsx
+#: src/pages/AutomationsPage.tsx
+msgid "定时任务全部暂停着"
+msgstr "All scheduled tasks are paused"
 
 #: src/components/BudgetNotice.tsx
 #: src/components/home/HomeNotices.tsx
@@ -10773,6 +10790,16 @@ msgstr "No reply yet, so it may not have arrived. Pressing again sends the same 
 #: src/components/OwnerList.tsx
 msgid "没答上"
 msgstr "Not answered"
+
+#. placeholder {0}: e.message
+#: src/pages/AutomationsPage.tsx
+msgid "没能全部恢复：{0}"
+msgstr "Could not resume all: {0}"
+
+#. placeholder {0}: e.message
+#: src/pages/AutomationsPage.tsx
+msgid "没能全部暂停：{0}"
+msgstr "Could not pause all: {0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没能取消，设备已经开始换程序。"

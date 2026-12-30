@@ -1846,6 +1846,9 @@ export const api = {
   /** 照这个时间，下一次是什么时候。由 Hub 算，页面不另算一遍。 */
   nextRun: (kind: string, expr: string) =>
     reqJSON<{ next_run_at: string }>(`/api/v1/triggers/next?${new URLSearchParams({ kind, expr })}`).then((r) => r.next_run_at),
+  triggersPaused: () => reqJSON<{ paused: boolean }>("/api/v1/triggers/paused").then((r) => r.paused),
+  pauseTriggers: (paused: boolean) =>
+    reqJSON<{ paused: boolean }>("/api/v1/triggers/paused", { method: "PUT", body: JSON.stringify({ paused }) }),
   createTrigger: (body: Partial<TriggerInfo>) =>
     reqJSON<TriggerInfo>("/api/v1/triggers", { method: "POST", body: JSON.stringify(body) }),
   updateTrigger: (id: string, body: Partial<TriggerInfo>) =>
