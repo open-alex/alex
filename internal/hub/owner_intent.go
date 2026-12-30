@@ -103,7 +103,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 				res, err := stopNamed(r.Context(), h, req, req.ThreadID, nil)
 				return offerOther(r.Context(), h, req, res), err
 			}
-			hearPlace(r.Context(), h, &req, req.ThreadID)
+			if req.Recognition == nil { // that names a project to look up, not a place to work
+				hearPlace(r.Context(), h, &req, req.ThreadID)
+			}
 		}
 	}
 	fromOutside(r.Context(), h, &req)
