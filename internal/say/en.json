@@ -1440,6 +1440,7 @@
   "时间要写成 2026-12-24 或 2026-12-24 15:00，现在是 %q": "Write the time as 2026-12-24 or 2026-12-24 15:00, not %q",
   "明天": "tomorrow",
   "暂存区正被别的 git 操作占用，还没有提交": "Another git command is using the staging area, so nothing was committed",
+  "暂存区里还有一份不同的内容，请先在副本里处理": "a different version is staged. Resolve it in the copy first",
   "暂存区里有还没解决的冲突，或者读不出来。解决以后再检查": "The staging area has unresolved conflicts or cannot be read. Check again once that is sorted out",
   "暂存区里的 %s 和这次改动放不到一起，还没有提交": "%s in the staging area is in the way of this change, so nothing was committed",
   "暂时无法核对前置事项的交付记录": "The delivery record of the prerequisite mission cannot be checked for now",

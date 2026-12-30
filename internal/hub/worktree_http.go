@@ -46,6 +46,7 @@ type ThreadExtras struct {
 
 type worktreeDiffResp struct {
 	Branch       string                  `json:"branch"`
+	SavedBranch  string                  `json:"saved_branch,omitempty"`
 	BaseRef      string                  `json:"base_ref"`
 	DirtyCount   int                     `json:"dirty_count"`
 	AheadCount   int                     `json:"ahead_count"`
@@ -259,6 +260,7 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 	}
 	writeJSON(w, http.StatusOK, worktreeDiffResp{
 		Branch:       diff.Branch,
+		SavedBranch:  diff.SavedBranch,
 		BaseRef:      diff.BaseRef,
 		DirtyCount:   len(files),
 		AheadCount:   diff.AheadCommits,

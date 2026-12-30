@@ -233,7 +233,9 @@ export function WorktreeDrawer({
   const pending = awaitsReturn(diff);
   const commits = onlyCommits(diff);
   const theirs = diff?.repo_root || session?.CWD || "";
-  const branchLabel = inCopy ? t`副本` : diff?.branch || t`更改`;
+  const saved = inCopy && diff.saved_branch;
+  const branchLabel = saved || (inCopy ? t`副本` : diff?.branch || t`更改`);
+  const committed = saved && !pending && !diff.losses?.length;
   const against = !shown ? "" : scope === "turn" ? t`和这一轮之前比` : inCopy ? (pending && !commits ? t`还没放回 ${theirs}` : t`没有要放回去的改动`) : shown.whole ? t`和这条对话动手之前比` : t`和这次动手之前比`;
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
@@ -279,11 +281,12 @@ export function WorktreeDrawer({
         busy={cleanMut.isPending}
         onAct={() => cleanMut.mutate()}
         onCancel={cancel}
-        choice={{ label: t`没放回去的改动也不要了`, on: forceClean, set: setForceClean }}
+        choice={committed ? undefined : { label: t`没放回去的改动也不要了`, on: forceClean, set: setForceClean }}
       >
-        <div><Trans>
+        {saved && <div>{t`提交仍保留在分支 ${saved} 上。`}</div>}
+        {committed ? <div><Trans>只删掉副本 <code>{diff.worktree_path}</code>，你的目录不动。</Trans></div> : <div><Trans>
           会删掉 <code>{diff?.worktree_path}</code>，你的目录不动。里面还有没放回去的改动时不会删，除非勾上下面这一项。
-        </Trans></div>
+        </Trans></div>}
         {!!diff?.losses?.length && <Names label={t`这些只在副本里，会一起丢掉：`} names={diff.losses} />}
         {goesWithIt}
       </Confirm>
@@ -331,7 +334,7 @@ export function WorktreeDrawer({
   const lines = <span className="diffn"><span className="p">+{totalAdded}</span><span className="m">-{totalRemoved}</span></span>;
   /** 还没有改动可列的时候，说一句为什么。 */
   const none = !session ? t`暂无关联会话。` : !bound ? t`这个对话没有绑定目录。` : shownQ.isLoading ? <><Spin /> {t`正在加载改动…`}</>
-    : shownQ.isError ? <><b>{t`现在看不到改动`}</b><br />{shownQ.error.message}</> : files.length === 0 && !activeDiff ? t`没有改动文件。` : undefined;
+    : shownQ.isError ? <><b>{t`现在看不到改动`}</b><br />{shownQ.error.message}</> : files.length === 0 && !activeDiff ? (scope === "all" && committed ? t`改动已提交到分支 ${saved}` : t`没有改动文件。`) : undefined;
   const list = (
     <div className="hm-flist">
       {files.map((f, i) => <FileRow key={f.path} file={f} on={i === selectedFileIdx} onPick={() => setSelectedFileIdx(i)} />)}

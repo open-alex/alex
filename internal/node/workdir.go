@@ -61,6 +61,7 @@ type WorktreeDiff struct {
 	WorktreePath string             `json:"worktree_path"`
 	RepoRoot     string             `json:"repo_root"`
 	Branch       string             `json:"branch,omitempty"`
+	SavedBranch  string             `json:"saved_branch,omitempty"` // the copy's HEAD is safe on this local branch
 	BaseRef      string             `json:"base_ref,omitempty"`
 	Diff         string             `json:"diff"`
 	Files        []WorktreeFileStat `json:"files,omitempty"`
@@ -462,10 +463,10 @@ func DiffWorktree(ctx context.Context, rec WorktreeRecord) (WorktreeDiff, error)
 		return WorktreeDiff{}, err
 	}
 	defer done()
-	out.BaseRef = s.start
+	out.BaseRef, out.SavedBranch = s.base, s.savedBranch
 	left, unsure := s.remains(ctx)
 	out.left, out.unsure = &left, unsure
-	out.AheadCommits, err = rec.committed(ctx, s.start)
+	out.AheadCommits, err = rec.committed(ctx, s.base)
 	return out, errors.Join(err, s.showCopy(ctx, &out))
 }
 

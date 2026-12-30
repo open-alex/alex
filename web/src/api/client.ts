@@ -539,6 +539,8 @@ export interface WorktreeDiffFile {
 
 export interface WorktreeDiffResponse {
   branch: string;
+  /** A local branch that retains the copy's commits after disposal. */
+  saved_branch?: string;
   base_ref: string;
   dirty_count: number;
   ahead_count: number;

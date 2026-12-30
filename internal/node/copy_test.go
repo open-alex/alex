@@ -232,6 +232,89 @@ func TestCopyKeepsTheEndsOfLines(t *testing.T) {
 	r.wantText("new.txt", "x\r\n")
 }
 
+func TestCopyOnRepositoryBranch(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"drop", "put back", "loose files"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			r, git, _ := newCopyRig(t)
+			git("checkout", "-qb", "release/test")
+			put(t, r.repo, "earlier", "already on release\n")
+			git("add", "earlier")
+			git("commit", "-qm", "earlier")
+			git("checkout", "-q", "-")
+			before := git("status", "--porcelain")
+			r.turn("git switch -q release/test && echo done > 账单.md && git -c user.name=t -c user.email=t@t commit -qm done 账单.md", auto)
+			if git("show", "release/test:账单.md") != "done" {
+				t.Fatal("the copy did not commit on the branch")
+			}
+			if mode == "loose files" {
+				sh(t, r.own(), "echo staged > staged; git add staged; echo loose > loose")
+				diff := r.wantFiles("added loose +1 -0", "added staged +1 -0")
+				if diff.AheadCommits != 0 || diff.Goes != 2 || strings.Contains(diff.Diff, "earlier") {
+					t.Fatalf("offers branch contents: %+v", diff)
+				}
+				if _, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{}); !strings.Contains(refused, "loose") || !isDir(r.own()) {
+					t.Fatalf("lost uncommitted work: %q", refused)
+				}
+				if res := r.wantBack("loose", "staged"); !res.Cleaned || res.Commits != 0 {
+					t.Fatalf("unexpected result: %+v", res)
+				}
+				r.wantText("loose", "loose\n")
+				r.wantText("staged", "staged\n")
+			} else if mode == "put back" {
+				if res := r.wantBack(); !res.Cleaned || res.Commits != 0 {
+					t.Fatalf("unexpected result: %+v", res)
+				}
+			} else {
+				diff := r.wantFiles()
+				if diff.Branch != "release/test" || diff.SavedBranch != "release/test" || diff.AheadCommits != 0 || diff.Dirty || diff.Goes != 0 || len(diff.Clash)+len(diff.Losses) != 0 {
+					t.Fatalf("offers branch contents: %+v", diff)
+				}
+				if res, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{}); refused != "" || !res.Cleaned {
+					t.Fatalf("cannot discard: %+v %q", res, refused)
+				}
+			}
+			if got := git("status", "--porcelain", "--", ".", ":(exclude)loose", ":(exclude)staged"); got != before || git("show", "release/test:账单.md") != "done" {
+				t.Fatalf("changed the owner's directory or branch: %s", got)
+			}
+		})
+	}
+}
+
+func TestCopyKeepsFilesOnlyInTheIndex(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn(identity+"git switch -qc topic && git commit -qm topic --allow-empty && echo only > staged && git add staged && rm staged", auto)
+	if _, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{}); !strings.Contains(refused, "staged") {
+		t.Fatalf("would discard staged content: %q", refused)
+	}
+	if res, _ := r.calls(protocol.MethodPutBack, protocol.TurnUndoRequest{}); res.Cleaned || r.inCopy("git show :staged") != "only\n" {
+		t.Fatalf("lost staged content: %+v", res)
+	}
+}
+
+func TestDetachedCopyAboveAnotherBranch(t *testing.T) {
+	t.Parallel()
+	r, git := newChangesRig(t)
+	git("checkout", "-qb", "release/test")
+	put(t, r.repo, "earlier", "on the branch\n")
+	git("add", "earlier")
+	git("commit", "-qm", "earlier")
+	git("checkout", "-q", "-")
+	r.turn(identity+"git switch -q --detach release/test && echo new > private && git add private && git commit -qm private", auto)
+	diff := r.wantFiles("added private +1 -0")
+	if diff.AheadCommits != 1 || !strings.Contains(strings.Join(diff.Losses, " "), "1 个提交") {
+		t.Fatalf("lost a private commit: %+v", diff)
+	}
+	if _, refused := r.calls(protocol.MethodDropCopy, protocol.TurnUndoRequest{}); !strings.Contains(refused, "1 个提交") {
+		t.Fatalf("discarded a private commit: %q", refused)
+	}
+	if res := r.wantBack("private"); !res.Cleaned || res.Commits != 1 || git("show", keptRef+"ses:private") != "new" {
+		t.Fatalf("did not keep the commit: %+v", res)
+	}
+}
+
 func TestCommitsInACopy(t *testing.T) {
 	t.Parallel()
 	const commit = "echo 口径二 > 账单.md; git -c user.name=t -c user.email=t@t commit -qm 'new terms' 账单.md; echo x > new.txt"
