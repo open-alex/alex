@@ -37,6 +37,16 @@ type Project struct {
 }
 
 func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
+	return s.saveProject(ctx, p, nil)
+}
+
+// CreateProjectFor files exactly the conversations the owner saw. If either has
+// moved since, the whole operation, including creation, rolls back.
+func (s *Store) CreateProjectFor(ctx context.Context, name string, ids []domain.ThreadID) (string, error) {
+	return s.saveProject(ctx, Project{Name: name}, ids)
+}
+
+func (s *Store) saveProject(ctx context.Context, p Project, ids []domain.ThreadID) (string, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || len(p.Name) > 240 || len(p.Folders) > 50 {
 		return "", say.Errorf("请填写项目名称，每个项目最多关联 50 个目录")
@@ -128,6 +138,15 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 	}
 	if err = writeLinks(ctx, tx, p); err != nil {
 		return "", err
+	}
+	for _, id := range ids {
+		res, err := tx.ExecContext(ctx, `UPDATE threads SET project_id=?,project_by=? WHERE id=? AND project_by='' AND archived_at=''`, p.ID, ByOwner.By, id)
+		if err != nil {
+			return "", err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return "", say.Errorf("对话归属已变化，请刷新后再试")
+		}
 	}
 	return p.ID, tx.Commit()
 }

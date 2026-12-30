@@ -102,7 +102,8 @@ func deskStart(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	req.ownerBinding, req.saidAt = whoseConversation(ctx, h, th.ID)
 	req.begun, req.title = store.ByOwner, in.Title // not from the desk: all that it ever handed out would count as one matter
 	req.ProjectID, req.NodeName = cmp.Or(in.Project, req.ProjectID), cmp.Or(in.Device, req.NodeName)
-	order := req.Prompt // his own words
+	req.FiledIn = req.ProjectID // only the explicit dispatch, before routing or defaults
+	order := req.Prompt         // his own words
 	req.Prompt = in.Task
 	// He may allow less by now than when he said it.
 	req.placed = true

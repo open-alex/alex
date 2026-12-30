@@ -238,3 +238,70 @@ for (const width of [390, 1440])
     await talk(page, new RegExp("^" + about[1])).click();
     await expect(page.locator("main").getByText("颜色改浅了。").first()).toBeVisible();
   });
+
+for (const width of [390, 1440])
+  test(width + "px 建议新建项目只在确认后归入，忽略或创建后刷新都不再提示", async ({ page, request, desk }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const service = await decider();
+    service.newProject = ({ current, others }) => [
+      about.includes(current.first) && about.includes(others[0].first) ? others[0].id : "none", 0.99,
+    ];
+    try {
+      const set = await request.put("/api/v1/classifier", { headers: web, data: { on: true, candidates: [{ endpoint: service.url, model: "local" }] } });
+      expect(set.ok()).toBe(true);
+      for (const text of about) await desk.send(text, "好了。");
+      await page.goto("/projects");
+      const card = page.getByRole("region", { name: "建议新建项目" });
+      for (const text of about) await expect(card.getByRole("link", { name: text })).toBeVisible();
+      expect(await listed(request)).toEqual({ [about[0]]: "", [about[1]]: "" });
+      const projects = async () => (await request.get("/api/v1/projects", { headers: web })).json();
+      expect(await projects()).toHaveLength(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+      await capture(page, "project-suggestion");
+      if (width === 390) {
+        await button(card, "忽略建议").click();
+        await expect(card).toHaveCount(0);
+        await page.reload();
+        await expect(button(page, "创建第一个项目")).toBeVisible();
+        expect(await projects()).toHaveLength(0);
+      } else {
+        await card.getByLabel("项目名称", { exact: true }).fill("风筝");
+        await button(card, "创建并归入").click();
+        await expect(page.getByRole("heading", { name: "风筝", exact: true })).toBeVisible();
+        await page.reload();
+        await expect(page.getByRole("heading", { name: "风筝", exact: true })).toBeVisible();
+        expect(await projects()).toHaveLength(1);
+        expect(await listed(request)).toEqual({ [about[0]]: "风筝", [about[1]]: "风筝" });
+      }
+      await expect(card).toHaveCount(0);
+    } finally {
+      service.close();
+    }
+  });
+
+test("已有项目不合适才建议新建，手动移走后旧建议失效", async ({ request, desk }) => {
+  const existing = await request.post("/api/v1/projects", { headers: web, data: { name: "账本", folders: [] } });
+  const { id } = await existing.json();
+  const service = await decider();
+  service.project = ({ current }) => current.first === other ? ["uncertain", 0.99] : ["none", 0.99];
+  service.newProject = () => ["T1", 0.99];
+  const suggestion = async () => (await (await request.get("/api/v1/projects/filing", { headers: web })).json()).suggestion;
+  try {
+    const set = await request.put("/api/v1/classifier", { headers: web, data: { on: true, candidates: [{ endpoint: service.url, model: "local" }] } });
+    expect(set.ok()).toBe(true);
+    await desk.send(other, "好了。");
+    const first = await desk.send(about[0], "好了。");
+    const second = await desk.send(about[1], "好了。");
+    await expect.poll(async () => (await suggestion())?.threads.sort()).toEqual([first, second].sort());
+    const { key } = await suggestion();
+    const move = await request.put("/api/v1/threads/" + first + "/project", { headers: web, data: { project: id } });
+    expect(move.ok()).toBe(true);
+    expect(await suggestion()).toBeUndefined();
+    const stale = await request.post("/api/v1/projects/filing", { headers: web, data: { suggestion: key, name: "风筝" } });
+    expect(stale.status()).toBe(409);
+    expect(await (await request.get("/api/v1/projects", { headers: web })).json()).toHaveLength(1);
+    expect(await listed(request)).toEqual({ [about[0]]: "账本", [about[1]]: "", [other]: "" });
+  } finally {
+    service.close();
+  }
+});

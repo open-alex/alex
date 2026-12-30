@@ -193,3 +193,58 @@ func (s *Store) AskForProject(ctx context.Context, id domain.ThreadID, upto, pro
 	n, err := res.RowsAffected()
 	return n == 1, err
 }
+
+// RetryProject releases only this unanswered question, never a newer one.
+func (s *Store) RetryProject(ctx context.Context, id domain.ThreadID, upto, among string) {
+	_, _ = s.writer.ExecContext(ctx, `UPDATE system_state SET value=json_set(value,'$.upto','','$.times',json_extract(value,'$.times')-1)
+		WHERE key=? AND json_extract(value,'$.upto')=? AND json_extract(value,'$.among')=?`, projectAsked+string(id), upto, among)
+}
+
+// NoteNoProject distinguishes a confident "none" from uncertainty or silence.
+func (s *Store) NoteNoProject(ctx context.Context, id domain.ThreadID, upto, among string) bool {
+	res, err := s.writer.ExecContext(ctx, `UPDATE system_state SET value=json_set(value,'$.none',1)
+		WHERE key=? AND json_extract(value,'$.upto')=? AND json_extract(value,'$.among')=?`, projectAsked+string(id), upto, among)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
+}
+
+func (s *Store) FoundNoProject(ctx context.Context, id domain.ThreadID, upto, among string) bool {
+	var none int
+	err := s.reader.QueryRowContext(ctx, `SELECT json_extract(value,'$.none') FROM system_state
+		WHERE key=? AND json_extract(value,'$.upto')=? AND json_extract(value,'$.among')=?`, projectAsked+string(id), upto, among).Scan(&none)
+	return err == nil && none == 1
+}
+
+// FileDispatched applies an explicit project to the new thread alone, without
+// allowing a program to refile the rest of its topic.
+func (s *Store) FileDispatched(ctx context.Context, id domain.ThreadID, project string) error {
+	res, err := s.writer.ExecContext(ctx, `UPDATE threads SET project_id=?1,project_by=?2 WHERE id=?3
+		AND EXISTS(SELECT 1 FROM projects WHERE id=?1)`, project, ByOwner.By, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return errors.Join(err, sql.ErrNoRows)
+	}
+	return nil
+}
+
+// ProjectMessages reads just the first request and latest answer even in long
+// threads. Prefer the owner's words to a dispatch, and skip operational notices.
+func (s *Store) ProjectMessages(ctx context.Context, id domain.ThreadID) (first, answer domain.Message, err error) {
+	err = s.reader.QueryRowContext(ctx, `WITH eligible AS NOT MATERIALIZED (
+		SELECT rowid AS n,id,sender_type,sender_id,content FROM messages
+		WHERE thread_id=? AND recalled=0 AND replaced_by='' AND sender_id<>'handoff' AND content<>''
+	), request AS (
+		SELECT id,content FROM eligible WHERE sender_type='user' OR (sender_type='system' AND sender_id='hub-control')
+		ORDER BY sender_type='user' DESC,n LIMIT 1
+	), reply AS (
+		SELECT id,content FROM eligible WHERE sender_type='assistant' ORDER BY n DESC LIMIT 1
+	)
+	SELECT request.id,request.content,coalesce(reply.id,''),coalesce(reply.content,'') FROM request LEFT JOIN reply ON true`, id).
+		Scan(&first.ID, &first.Content, &answer.ID, &answer.Content)
+	return first, answer, err
+}
