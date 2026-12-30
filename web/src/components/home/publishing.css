@@ -1,0 +1,14 @@
+.ax-release .companion-orow-copy { overflow-wrap: anywhere; }
+.ax-release .companion-orow-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.ax-release .hm-sw-main > .i { flex: none; align-self: center; color: var(--secondary); }
+.look .ax-release + .ax-release { border-top-color: var(--hairline); }
+.ax-release-why { width: 100%; padding-left: 9px; border-left: 2px solid var(--border); color: var(--secondary); }
+.ax-release-why[data-cut] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.ax-released > summary {
+  display: flex; align-items: center; gap: 7px; padding: 4px 8px;
+  font-size: 12px; font-weight: 550; color: var(--secondary); cursor: pointer; list-style: none;
+}
+.ax-released > summary::-webkit-details-marker { display: none; }
+.ax-released > summary > .num { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ax-released[open] > summary > .i { transform: rotate(90deg); }
+@media (max-width: 767.98px) { .ax-released > summary { min-height: 42px; } }

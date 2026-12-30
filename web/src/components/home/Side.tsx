@@ -9,6 +9,7 @@ import { CriteriaStatus, TaskPane, type TaskTopic, type TaskView } from "./TaskP
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts, Asked } from "@/components/home/Need";
+import { Publishing, type Releases } from "@/components/home/Publishing";
 import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
@@ -73,12 +74,13 @@ export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setRe
   return receipt && <div ref={note} tabIndex={-1} role="status" className="hm-note">{receipt}</div>;
 }
 
-export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) {
+export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () => void; /** 只有总台写 */ releases?: Releases }) {
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
+    {releases && typeof work.view === "string" && <Publishing of={releases} />}
   </div>;
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
   return (
@@ -108,6 +110,7 @@ export function Side({ work, onFollow }: { work: Work; onFollow?: () => void }) 
           {idle.length > SHORT && <Link href="/progress?show=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
         </details>
       )}
+      {releases && <Publishing of={releases} />}
     </div>
   );
 }
@@ -258,13 +261,13 @@ function ParkedRow({ item }: { item: ProgressItem }) {
 }
 
 /** 手机没有右栏：输入框上面一条写几件，点开是同一份清单。 */
-export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpen: (open: boolean) => void }) {
+export function Strip({ work, open, onOpen, releases }: { work: Work; open: boolean; onOpen: (open: boolean) => void; releases?: Releases }) {
   const { waits, doing, owner, runs } = work;
   const button = useRef<HTMLButtonElement>(null);
-  const count = waits.length + doing.length;
+  const count = waits.length + doing.length, going = releases?.going.length ?? 0;
   const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
-  const over = open && !work.view && !count && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
+  const over = open && !work.view && !count && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
   const close = useRef(onOpen);
   close.current = onOpen;
   useEffect(() => {
@@ -274,28 +277,29 @@ export function Strip({ work, open, onOpen }: { work: Work; open: boolean; onOpe
   }, [over, told]);
   return (
     <>
-      {count > 0 && (
+      {count + going > 0 && (
         <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (work.topic) work.pick(null); onOpen(true); }}>
           {waits.length > 0 && <span className="hm-strip-w" data-bar="owner"><span className="companion-panel-dot" data-s="wait" />{t`等你 ${waits.length} 件`}</span>}
           {doing.length > 0 && <span className="hm-strip-r" data-bar="doing"><Spin />{t`正在做 ${doing.length} 件`}</span>}
+          {going > 0 && <span data-releases-going><span className="companion-panel-dot" data-s={releases!.stuck ? "wait" : "run"} />{t`发布 ${going} 项`}</span>}
           <span className="hm-strip-go"><Icon name="up" className="xs" /></span>
         </button>
       )}
       <Sheet open={open} onClose={() => onOpen(false)} anchor={button} title={t`现在`}>
         {/* A reply can be in this very thread. Navigating to its anchor keeps the page mounted. */}
-        {work.view ? <Side work={work} onFollow={() => onOpen(false)} /> : <Capped work={work}><Side work={work} /></Capped>}
+        {work.view ? <Side work={work} releases={releases} onFollow={() => onOpen(false)} /> : <Capped work={work} releases={releases}><Side work={work} releases={releases} /></Capped>}
       </Sheet>
     </>
   );
 }
 
 /** 抽屉停在底部，长高就把每一条往上顶。摊开以后来了新的、刚按过哪一条，都先不长高，正要按的那一条还在原处。新来的点了才让它长。 */
-function Capped({ work, children }: { work: Work; children: ReactNode }) {
+function Capped({ work, releases, children }: { work: Work; releases?: Releases; children: ReactNode }) {
   const { waits, doing, owner, runs } = work;
   const box = useRef<HTMLDivElement>(null);
   const [cap, setCap] = useState<number>();
   const tall = useRef(0);
-  const ids = [...waits.map(ownerKey), ...doing.map((i) => "doing " + runKey(i))];
+  const ids = [...waits.map(ownerKey), ...doing.map((i) => "doing " + runKey(i)), ...(releases?.going ?? []).map((i) => "release " + (i.commit ?? i.title))];
   const known = useRef(ids);
   const came = ids.filter((id) => !known.current.includes(id)).length;
   const pressed = [owner, runs].some((list) => !!list.receipt || !!list.problem || list.rows.some((r) => r.doing || r.said));
