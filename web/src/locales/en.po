@@ -4444,6 +4444,11 @@ msgstr "Lists only uncategorized missions. Linking does not run anything."
 msgid "只列未结事项，包括你让 Alex 先记下的事。"
 msgstr "Open missions, including those you asked Alex to save for later."
 
+#. placeholder {0}: diff.worktree_path
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "只删掉副本 <0>{0}</0>，你的目录不动。"
+msgstr "Only the copy at <0>{0}</0> will be deleted. Your directory will stay as it is."
+
 #. placeholder {0}: new Date(until).toLocaleString(locale)
 #: src/components/Continuation.tsx
 msgid "只在 {0} 前安排下一轮。停止后，已写入的文件会保留。"
@@ -8168,6 +8173,10 @@ msgstr "Describe a task…"
 msgid "提交 {0} ·"
 msgstr "Commit {0} ·"
 
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "提交仍保留在分支 {saved} 上。"
+msgstr "The commits will remain on branch {saved}."
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "提交图"
 msgstr "Commit graph"
@@ -8527,6 +8536,11 @@ msgstr "Change name (optional)"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改动太多，这里只列出一部分。"
 msgstr "Too many changes. Only some are listed here."
+
+#: src/components/chat/CopyNotice.tsx
+#: src/components/chat/WorktreeDrawer.tsx
+msgid "改动已提交到分支 {saved}"
+msgstr "Changes committed to branch {saved}"
 
 #: src/pages/ProfileEditor.tsx
 msgid "改动记录"

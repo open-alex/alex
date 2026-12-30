@@ -40,6 +40,9 @@ func (p *piece) goes() bool { return !p.in && p.why == "" }
 // off this one look, so that they are the same.
 type standing struct {
 	beginning
+	base        string // the initial snapshot, or the commit already held by a repository branch
+	savedBranch string // a local branch that holds the copy's HEAD
+
 	has     map[string]entry // what the owner has got of the copy before, as it was there then
 	own     gitDir           // the copy, with its files in the index; nothing of it is left in the repository
 	root    string           // the owner's directory
@@ -53,7 +56,10 @@ type standing struct {
 	modes   map[string]fs.FileMode
 }
 
-const together = "together"
+const (
+	together  = "together"
+	indexOnly = "index-only"
+)
 
 // reasons a file does not go, besides those of an undo.
 var reasons = map[string]string{
@@ -64,6 +70,7 @@ var reasons = map[string]string{
 	unreadable: say.Later("你那边的这个文件读不出来"),
 	submodule:  say.Later("它属于目录里的另一个仓库，要在那个仓库里提交并推送"),
 	renamed:    say.Later("名字在两边的写法不一样（大小写或重音符号），请自己改"),
+	indexOnly:  say.Later("暂存区里还有一份不同的内容，请先在副本里处理"),
 	together:   say.Later("它要和 %s 一起放，那一个放不了"),
 }
 
@@ -78,6 +85,70 @@ func (p *piece) reason() string {
 // conversation can put together with its own.
 func (p *piece) stuck() bool { return p.why == changed || p.why == gone || p.why == occupied }
 
+// A copy starts detached. Once it switches branches, bringing back the whole
+// difference from its initial snapshot would also bring the branch's history.
+// A detached commit on top of that branch still belongs to the copy.
+func (s *standing) comparisonBase(ctx context.Context, g gitDir) error {
+	s.base = s.start
+	original := s.start
+	if s.kind != olderCopy {
+		original += "^"
+	}
+	refs, err := g.run(ctx, "rev-parse", "HEAD", original, "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(refs, "\n")
+	if len(parts) != 3 {
+		return fmt.Errorf("cannot determine copy HEAD")
+	}
+	head, start, name := parts[0], parts[1], parts[2]
+	if head == start {
+		return nil
+	}
+	if branch, ok := strings.CutPrefix(name, "refs/heads/"); ok {
+		s.base, s.savedBranch = head, branch
+		return nil
+	}
+	// Follow the first parent past private commits. Stop at the original
+	// snapshot's history too, even if its branch has since been moved.
+	n, err := g.run(ctx, "rev-list", "--first-parent", "--count", head, "--not", s.start, "--branches")
+	if err != nil {
+		return err
+	}
+	base, err := g.run(ctx, "rev-list", "--first-parent", "--skip="+n, "-1", head)
+	if err != nil || base == "" || base == start {
+		return err
+	}
+	branch, err := g.run(ctx, "for-each-ref", "--contains="+base, "--count=1", "--format=%(refname:lstrip=2)", "refs/heads/")
+	if err == nil && branch != "" {
+		s.base = base
+		if base == head {
+			s.savedBranch = branch
+		}
+	}
+	return err
+}
+
+// Preserve the owner's edits carried through checkout where the branch
+// started with the same file. Else the branch version is the merge base.
+func (s *standing) inherited(ctx context.Context, work []Change) ([]Change, error) {
+	initial, err := s.own.changed(ctx, s.start+"^", s.start)
+	if err != nil {
+		return nil, err
+	}
+	edits := make(map[string]Change, len(initial))
+	for _, c := range initial {
+		edits[c.Path] = c
+	}
+	for i, c := range work {
+		if old, ok := edits[c.Path]; ok && c.Was == old.Was {
+			work[i].Was = old.Is
+		}
+	}
+	return slices.DeleteFunc(work, func(c Change) bool { return c.Was == c.Is }), nil
+}
+
 func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(), err error) {
 	s := &standing{root: rec.RepoRoot, has: map[string]entry{}, names: spelling{}, modes: map[string]fs.FileMode{}}
 	copied := gitDir{root: rec.WorktreePath}
@@ -89,6 +160,9 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		}
 	}
 	if s.beginning, err = rec.beginning(ctx); err != nil {
+		return nil, nil, err
+	}
+	if err = s.comparisonBase(ctx, copied); err != nil {
 		return nil, nil, err
 	}
 	index, err := copied.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
@@ -113,16 +187,21 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 			return nil, nil, err
 		}
 	}
-	here, err := s.own.since(ctx, s.start, s.given, known)
+	here, err := s.own.since(ctx, s.base, s.given, known)
 	if err != nil {
 		return nil, nil, err
 	}
 	s.tree, s.inside = here.tree, here.inside
-	work, err := s.own.changed(ctx, s.start, here.tree)
+	work, err := s.own.changed(ctx, s.base, here.tree)
 	if err != nil {
 		return nil, nil, err
 	}
-	if s.moved, err = s.own.moves(ctx, s.start, here.tree); err != nil {
+	if s.base != s.start && s.kind != olderCopy {
+		if work, err = s.inherited(ctx, work); err != nil {
+			return nil, nil, err
+		}
+	}
+	if s.moved, err = s.own.moves(ctx, s.base, here.tree); err != nil {
 		return nil, nil, err
 	}
 	if s.given != s.start {
@@ -133,8 +212,20 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	if s.ignored, err = s.own.ignored(ctx); err != nil {
 		return nil, nil, err
 	}
-	before := s.start
-	if s.kind != olderCopy {
+	// The temporary index now describes the disk. A different version
+	// staged in the real index can be the only remaining copy of a file.
+	states, err := copied.list(ctx, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=no", "--ignore-submodules=all")
+	if err != nil {
+		return nil, nil, err
+	}
+	staged := map[string]bool{}
+	for _, state := range states {
+		if len(state) > 3 && strings.Contains("AMT", state[:1]) && state[1] != ' ' {
+			staged[state[3:]] = true
+		}
+	}
+	before := s.base
+	if s.base == s.start && s.kind != olderCopy {
 		before += "^"
 	}
 	for _, c := range work {
@@ -144,13 +235,20 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 			}
 		}
 		p := &piece{Change: c}
-		if here.recased[c.Path] {
+		if staged[c.Path] {
+			p.why = indexOnly
+			delete(staged, c.Path)
+		} else if here.recased[c.Path] {
 			p.why = renamed
 		} else if err = s.compare(ctx, p); err != nil {
 			return nil, nil, err
 		}
 		delete(here.recased, c.Path)
 		s.pieces = append(s.pieces, p)
+	}
+	for _, name := range slices.Sorted(maps.Keys(staged)) {
+		s.pieces = append(s.pieces, &piece{Change: Change{Path: name}, why: indexOnly})
+		delete(here.recased, name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(here.recased)) { // and nothing else has changed
 		s.pieces = append(s.pieces, &piece{Change: Change{Path: name}, why: renamed})
@@ -167,6 +265,11 @@ func (s *standing) further(ctx context.Context, work []Change) ([]Change, error)
 	}
 	for _, c := range got {
 		s.has[c.Path] = c.Is
+	}
+	if s.base != s.start {
+		// A file absent from work is already as the branch has it. A
+		// previous partial return must not turn it into a new change.
+		return work, nil
 	}
 	more := maps.Clone(s.has)
 	for _, c := range work {

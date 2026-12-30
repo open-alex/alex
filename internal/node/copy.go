@@ -20,8 +20,7 @@ import (
 )
 
 // copyRef keeps what the owner's directory held when a conversation got a copy
-// of it, uncommitted edits included. All that differs from it since is the work
-// of the conversation. keptRef keeps commits that only a copy had.
+// of it, uncommitted edits included. keptRef keeps commits that only a copy had.
 const (
 	copyRef = "refs/alex/copies/"
 	keptRef = "refs/alex/kept/"
@@ -95,7 +94,7 @@ type later struct {
 // begins to change there may not go back.
 func (rec WorktreeRecord) newer(ctx context.Context, s *standing) (_ *later, err error) {
 	look := lookAt(ctx, rec.RepoRoot)
-	if s.kind != exactCopy || look.Exact == "" || s.given != s.start || len(s.inside) > 0 || slices.ContainsFunc(s.pieces, func(p *piece) bool { return !p.in }) {
+	if s.base != s.start || s.kind != exactCopy || look.Exact == "" || s.given != s.start || len(s.inside) > 0 || slices.ContainsFunc(s.pieces, func(p *piece) bool { return !p.in }) {
 		return nil, nil
 	}
 	if n, err := rec.committed(ctx, s.start); err != nil || n > 0 {
@@ -425,8 +424,8 @@ func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
 	out.Goes, out.Both, out.Less, out.Merged = len(all), both, less, s.merged()
 	out.Key = s.key()
 	out.Ignored, out.IgnoredKey = s.ignored, s.own.keyOf(s.ignored)
-	from, err := s.start, error(nil)
-	if s.given != s.start {
+	from, err := s.base, error(nil)
+	if s.given != s.start || s.base != s.start {
 		from, err = s.own.with(ctx, from, work, was)
 	}
 	if err != nil {

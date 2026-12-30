@@ -141,8 +141,17 @@ func (s *standing) remains(ctx context.Context) (remains, error) {
 		if err != nil {
 			return r, err
 		}
+		onlyHere := make(map[string]bool, len(loose))
+		for _, c := range loose {
+			onlyHere[c.Path] = true
+		}
+		for _, p := range s.pieces {
+			if p.why == indexOnly {
+				onlyHere[p.Path] = true
+			}
+		}
 		r.files = slices.DeleteFunc(r.files, func(name string) bool { // a commit that stays has it
-			return !slices.Contains(s.inside, name) && !slices.ContainsFunc(loose, func(c Change) bool { return c.Path == name })
+			return !slices.Contains(s.inside, name) && !onlyHere[name]
 		})
 	}
 	return r, nil
@@ -292,7 +301,7 @@ func MergeWorktree(ctx context.Context, rec WorktreeRecord, keep bool, seen stri
 	if err := s.agree(seen, keep); err != nil {
 		return res, err
 	}
-	commits, err := rec.committed(ctx, s.start)
+	commits, err := rec.committed(ctx, s.base)
 	if err != nil {
 		return res, err
 	}
