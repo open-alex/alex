@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch } from "wouter";
+import { Panes } from "@/components/shell/PaneStage";
 import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
 import { ChannelsPage } from "@/pages/ChannelsPage";
@@ -36,8 +37,7 @@ export function App() {
         <Switch>
           <Route path="/" component={OverviewPage} />
           <Route path="/progress" component={ProgressPage} />
-          <Route path="/c" component={ChatPage} />
-          <Route path="/c/:threadId" component={ChatPage} />
+          <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
           <Route path="/repositories" component={RepositoriesPage} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />

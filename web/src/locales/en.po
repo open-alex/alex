@@ -1551,6 +1551,11 @@ msgstr "Download verification failed. Try again."
 msgid "下载进度"
 msgstr "Download progress"
 
+#: src/components/shell/PaneTools.tsx
+#: src/components/shell/SplitItems.tsx
+msgid "下边开一条新对话"
+msgstr "New conversation below"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "不会自动接着做（{stays}）"
 msgstr "Will not go on by themselves ({stays})"
@@ -2061,6 +2066,10 @@ msgstr "Gathered from what you said"
 #: src/components/topics/TopicNotes.tsx
 msgid "从原话添加"
 msgstr "Add from a message"
+
+#: src/components/chat/TalkTop.tsx
+msgid "从另一条对话分出来问的，关掉就收起来"
+msgstr "Asked aside from another conversation. Closing it puts it away"
 
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
@@ -3174,9 +3183,17 @@ msgstr "Closed {0} tabs"
 msgid "关掉这 {open} 个群？"
 msgstr "Close these {open} groups?"
 
+#: src/components/shell/PaneTools.tsx
+msgid "关掉这一格"
+msgstr "Close this pane"
+
 #: src/pages/Groups.tsx
 msgid "关掉这个群"
 msgstr "Close this group"
+
+#: src/components/shell/PaneTools.tsx
+msgid "关掉这条旁支"
+msgstr "Close this side conversation"
 
 #: src/pages/Groups.tsx
 msgid "关着"
@@ -3571,6 +3588,18 @@ msgstr "Time"
 #: src/pages/SkillCard.tsx
 msgid "出现不支持的目录"
 msgstr "Unsupported directory found"
+
+#: src/components/shell/SplitItems.tsx
+msgid "分到下边"
+msgstr "Split below"
+
+#: src/components/shell/SplitItems.tsx
+msgid "分到右边"
+msgstr "Split to the right"
+
+#: src/components/shell/PaneTools.tsx
+msgid "分屏"
+msgstr "Split"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "分工与汇总"
@@ -4682,6 +4711,11 @@ msgstr "Optional: install litestream and set where to back up to for continuous 
 msgid "可选目录"
 msgstr "Directories to choose from"
 
+#: src/components/shell/PaneTools.tsx
+#: src/components/shell/SplitItems.tsx
+msgid "右边开一条新对话"
+msgstr "New conversation to the right"
+
 #: src/pages/PermissionCard.tsx
 msgid "各执行器会怎么做"
 msgstr "What each executor does"
@@ -4906,6 +4940,7 @@ msgstr "Weekend"
 msgid "周末另设"
 msgstr "Use separate weekend hours"
 
+#: src/components/chat/Composer.tsx
 #: src/components/home/Steps.tsx
 msgid "命令"
 msgstr "command"
@@ -6690,6 +6725,18 @@ msgstr "Accepted and completed"
 msgid "希望完成什么？"
 msgstr "What do you want done?"
 
+#: src/components/chat/TalkTop.tsx
+msgid "带着前面的内容另外问，不打断这条"
+msgstr "Ask something else with what was said so far, without interrupting this one"
+
+#: src/components/shell/PaneTools.tsx
+msgid "带着前面的内容另外问，不打断这条。也可以打 /side"
+msgstr "Ask something else with what was said so far, without interrupting this one. Or type /side"
+
+#: src/components/chat/Composer.tsx
+msgid "带着前面的内容另外问一句，不打断这条"
+msgstr "Ask one more thing with what was said so far, without interrupting this one"
+
 #: src/pages/SettingsPage.tsx
 msgid "常用工具"
 msgstr "Frequent tools"
@@ -6761,6 +6808,11 @@ msgstr "The project this suggestion was for no longer exists."
 #: src/components/models/ClassifierPanel.tsx
 msgid "建议把同一件事的对话归到一起"
 msgstr "Suggest grouping conversations about the same task"
+
+#: src/components/chat/TalkTop.tsx
+#: src/components/shell/PaneTools.tsx
+msgid "开一条旁支"
+msgstr "Start a side conversation"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "开启分类器"
@@ -7802,6 +7854,14 @@ msgstr "Deny"
 msgid "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 {BAR} 个。"
 msgstr "Drag to reorder. What you switch off goes under More. You can also drag in the sidebar itself. The bar on your phone holds the first {BAR}."
 
+#: src/components/shell/PaneStage.tsx
+msgid "拖动调整大小"
+msgstr "Drag to resize"
+
+#: src/components/shell/PaneStage.tsx
+msgid "拖动调整大小，双击对半分"
+msgstr "Drag to resize, double-click for equal halves"
+
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "拿不准"
@@ -8832,6 +8892,18 @@ msgstr "New device name"
 #: src/pages/ProfileEditor.tsx
 msgid "新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。"
 msgstr "What you pick counts as “Changes things” at first and is not used in groups. If it only reads, mark it “Only reads” after picking."
+
+#: src/components/chat/TalkTop.tsx
+msgid "旁支"
+msgstr "Side"
+
+#: src/components/shell/PaneTools.tsx
+msgid "旁支收起来了，在「已归档」里"
+msgstr "Side conversation put away, find it under Archived"
+
+#: src/components/shell/PaneTools.tsx
+msgid "旁支还在做，先留在标签里"
+msgstr "The side conversation is still working, so its tab stays"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "旅程图"
@@ -11416,6 +11488,7 @@ msgstr "Profile review"
 msgid "界面字体"
 msgstr "UI font"
 
+#: src/components/shell/PaneTools.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "留下"
 msgstr "Stay"

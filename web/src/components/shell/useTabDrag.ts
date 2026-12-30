@@ -16,16 +16,28 @@ function units(root: HTMLElement, held: HTMLElement): HTMLElement[][] {
   }, []);
 }
 
-/** 标签横着拖着排，和 Chrome 一样：跟着指针走，别的当场让开，松手才存，Esc 放回去。总台不动，也没有谁能排到它前面。手指按着是滚动，不拖。onDrop 收到的是往右挪了几格。 */
-export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: string, by: number) => void) {
-  const latest = useRef(onDrop);
+/** 往下拖出标签栏这么远，就不是在排了 */
+const OUT = 14;
+
+/** 拖出标签栏以后：out 是刚出来，step 是到了哪儿，end 是松手了，回 true 就是有地方放下。 */
+interface Away {
+  name: (key: string) => string | undefined;
+  out: (key: string) => void;
+  step: (key: string, x: number, y: number) => void;
+  end: (key: string, keep: boolean) => boolean;
+}
+
+/** 标签横着拖着排，和 Chrome 一样：跟着指针走，别的当场让开，松手才存，Esc 放回去。往下拖出标签栏，就是要放到正文里去，见 away。总台不动，也没有谁能排到它前面。手指按着是滚动，不拖。onDrop 收到的是往右挪了几格。 */
+export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: string, by: number) => void, away: Away) {
+  const latest = useRef(onDrop), out = useRef(away);
   latest.current = onDrop;
+  out.current = away;
   const stop = useRef<() => void>(undefined);
   useEffect(() => () => stop.current?.(), []);
 
   return (e: Press<HTMLElement>, key: string) => {
-    const root = strip.current!, tab = e.currentTarget, from = e.clientX;
-    let x = from, frame = 0, to = -1, begun: { all: HTMLElement[][]; at: number; lefts: number[]; wides: number[]; scroll: number } | undefined;
+    const root = strip.current!, tab = e.currentTarget, from = e.clientX, name = tab.matches(".tab") ? out.current.name(key) : undefined;
+    let x = from, y = e.clientY, ghost: HTMLElement | undefined, frame = 0, to = -1, begun: { all: HTMLElement[][]; at: number; lefts: number[]; wides: number[]; scroll: number } | undefined;
 
     const begin = () => {
       const all = units(root, tab), at = all.findIndex((unit) => unit.includes(tab));
@@ -35,8 +47,35 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
       for (const el of all[at]!) el.dataset.lifted = "";
       frame = requestAnimationFrame(step);
     };
+    /** 又回到标签栏里，或者松手了 */
+    const back = (keep = false) => {
+      if (!ghost) return false;
+      ghost.remove();
+      ghost = undefined;
+      delete document.documentElement.dataset.carrying;
+      return out.current.end(key, keep);
+    };
     const step = () => {
       const { all, at, lefts, wides, scroll } = begun!, wide = wides[at]!, seen = root.getBoundingClientRect(), home = root.querySelector<HTMLElement>("[data-tid=home]")!.offsetWidth;
+      if (name !== undefined && y > seen.bottom + OUT) {
+        if (!ghost) {
+          ghost = document.createElement("div");
+          ghost.className = "hm-lifted";
+          ghost.textContent = name;
+          ghost.setAttribute("aria-hidden", "true");
+          root.closest(".look")!.append(ghost);
+          document.documentElement.dataset.carrying = "";
+          window.getSelection()?.removeAllRanges();
+          for (const el of all.flat()) el.style.transform = "";
+          out.current.out(key);
+        }
+        to = at;
+        ghost.style.transform = `translate(${x + 12}px, ${y + 8}px)`;
+        out.current.step(key, x, y);
+        frame = requestAnimationFrame(step);
+        return;
+      }
+      if (ghost) back();
       if (x < seen.left + home + NEAR) root.scrollLeft -= 8;
       else if (x > seen.right - NEAR) root.scrollLeft += 8;
       const by = Math.max(lefts[0]! - lefts[at]!, Math.min(x - from + root.scrollLeft - scroll, lefts.at(-1)! + wides.at(-1)! - lefts[at]! - wide));
@@ -52,8 +91,8 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
       frame = requestAnimationFrame(step);
     };
     const move = (e: PointerEvent) => {
-      x = e.clientX;
-      if (!begun && Math.abs(x - from) >= 5) begin();
+      ({ clientX: x, clientY: y } = e);
+      if (!begun && (Math.abs(x - from) >= 5 || (name !== undefined && y > root.getBoundingClientRect().bottom + OUT))) begin();
     };
     const quit = () => {
       stop.current = undefined;
@@ -70,14 +109,15 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
       }
     };
     const end = (keep: boolean) => {
-      const was = tab.getBoundingClientRect().left, held = begun;
+      const was = tab.getBoundingClientRect().left, held = begun, left = !!ghost;
+      back(keep);
       quit();
       if (!held) return;
       // 松手的那一下不算点了它。
       const quiet = (e: MouseEvent) => e.stopPropagation();
       window.addEventListener("click", quiet, { capture: true, once: true });
       window.setTimeout(() => window.removeEventListener("click", quiet, true));
-      if (keep && to >= 0) {
+      if (keep && !left && to >= 0) {
         // 该让开的已经让开了，不再滑一遍。
         root.dataset.dropped = "";
         flushSync(() => latest.current(key, to - held.at));
@@ -98,6 +138,9 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", no);
     window.addEventListener("keydown", esc, true);
-    stop.current = quit;
+    stop.current = () => {
+      back();
+      quit();
+    };
   };
 }

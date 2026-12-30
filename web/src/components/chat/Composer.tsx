@@ -8,6 +8,7 @@ import { formatBytes } from "@/components/chat/MediaAttachments";
 import { useComposer, type Box } from "@/components/chat/useComposer";
 import { MENTION_LIST, mentionIcon, MentionList, mentionRow } from "@/components/chat/MentionList";
 import { useDirs } from "@/components/chat/useDirs";
+import { typingAside } from "@/lib/aside";
 import { useMention } from "@/components/chat/useMention";
 import { useRunner } from "@/components/chat/useRunner";
 import { Spin } from "@/components/look/Fold";
@@ -58,6 +59,8 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     /** Read the visible text of the last confirmed, manually sent request. */
     previous?: () => string;
     stop?: { settling: boolean; onStop: () => void };
+    /** 这里能用 /side。 */
+    onSide?: () => void;
   };
   citable: Citable[];
   /** 正有文件拖在上面。 */
@@ -100,7 +103,19 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const editor = useRef<HTMLTextAreaElement>(null);
   const quote = choice.quote;
   const mention = useMention({ editor, text, setText, choice, choose, nodes, here: session?.ThreadID });
-  const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => mention.onKeyDown(e) || sendOnEnter(submit, restore)(e);
+  /** 打了斜杠，还没打完。回车、Tab 补全，接着写要问的。 */
+  const command = !!talk?.onSide && typingAside(text);
+  const complete = () => {
+    setText("/side ");
+    editor.current?.focus();
+  };
+  const commandKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!command || e.nativeEvent.isComposing || e.shiftKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
+    e.preventDefault();
+    complete();
+    return true;
+  };
+  const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => mention.onKeyDown(e) || commandKeys(e) || sendOnEnter(submit, restore)(e);
   const previous = talk?.previous;
   const restore = previous && !shut && mode && mode !== "plan" && actual?.mode !== "plan" &&
     !over && !quote && !files.items.length && !text && !menu.open ? () => setText(previous()) : undefined;
@@ -242,6 +257,14 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={perm === "full" || undefined} style={{ position: "relative" }}>
           {phone && <span className="composer-surface" aria-hidden="true" />}
           {mention.at && <MentionList of={mention} />}
+          {command && (
+            <div role="listbox" aria-label={t`命令`} className="pop hm-menu wide" data-side="top" data-align="start" data-command-list style={{ position: "absolute", left: 0, bottom: "calc(100% + 8px)", zIndex: 5 }} onMouseDown={(e) => e.preventDefault()}>
+              <button type="button" role="option" aria-selected tabIndex={-1} className="mi opt" onClick={complete}>
+                <span className="mi-icon-slot"><Icon name="branch" /></span>
+                <span className="ot"><b className="ell">/side</b><small className="ell">{t`带着前面的内容另外问一句，不打断这条`}</small></span>
+              </button>
+            </div>
+          )}
           <div className="composer-editor-wrap">
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}
               placeholder={hint} aria-label={typeof placeholder === "string" ? undefined : hint}

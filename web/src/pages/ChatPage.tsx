@@ -2,7 +2,6 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useLocation, useParams, useSearch } from "wouter";
-import { useHistoryState } from "wouter/use-browser-location";
 import { api, type CopyInfo, type MessageInfo, type PermissionMode } from "@/api/client";
 import { useOwnerPage } from "@/api/webAccess";
 import { extractDeltaBlock, withDecisions } from "@/components/chat/chatUtils";
@@ -28,6 +27,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
 import { OwnerAsk } from "@/components/OwnerAsk";
+import { useHere, useStillAt } from "@/components/shell/PaneStage";
 import { keep } from "@/components/shell/tabs";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
@@ -46,6 +46,7 @@ export function ChatPage() {
   const { threadId } = useParams<{ threadId?: string }>();
   const [, navigate] = useLocation();
   const qc = useQueryClient();
+  const here = useHere(), still = useStillAt();
 
   const [paneOpen, setPaneOpen] = useState(false);
   const [paneTab, setPaneTab] = useState<PaneTab>("diff");
@@ -206,7 +207,7 @@ export function ChatPage() {
     void qc.invalidateQueries({ queryKey: ["threads"] });
     void qc.invalidateQueries({ queryKey: ["status"] });
     void qc.invalidateQueries({ queryKey: ["timeline"] });
-    if (apart || window.location.pathname !== (id === NEW ? "/c" : `/c/${id}`)) return;
+    if (apart || still.current.split("?")[0] !== (id === NEW ? "/c" : `/c/${id}`)) return;
     setErrMsg(null);
     setForceNewOnDetached(false);
     if (picked?.permission) {
@@ -262,7 +263,7 @@ export function ChatPage() {
       : detailQ.data?.stop_note;
   const msgs = detailQ.data?.messages ?? [];
   const reading = !!replyID && msgs.some((m) => m.ID === replyID);
-  const jump = useHistoryState<{ words?: string[]; offer?: Offer | null; older?: boolean } | null>();
+  const jump = here.state as { words?: string[]; offer?: Offer | null; older?: boolean } | null;
   useEffect(() => setMainTab("chat"), [replyID, jump]);
   const live = useChatStream(activeId, detailQ.data, detailQ.dataUpdatedAt);
   const past = detailQ.data?.newer_messages;
@@ -400,10 +401,10 @@ export function ChatPage() {
 
   /** 对话里已经有了的那句，外面就不再留一份：对话常常比发送的回音先读到。 */
   const heard = new Set(msgs.map((m) => m.ExternalMsgID));
-  const here = landed.filter(({ it, thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at && !heard.has(it.number));
+  const waiting = landed.filter(({ it, thread, at }) => thread === activeId && detailQ.dataUpdatedAt <= at && !heard.has(it.number));
   const saying = (
     <>
-      {here.map(({ it }) => <Landed key={it.number} it={it} />)}
+      {waiting.map(({ it }) => <Landed key={it.number} it={it} />)}
       <Sending lost={lost.others.filter((it) => !isGoing(it) || !heard.has(it.number))} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
     </>
   );
@@ -519,7 +520,7 @@ export function ChatPage() {
                     {saying}
                   </Talk>
                 ) : (
-                  <Bare handle={talk} none={!lost.others.length && !here.length}>
+                  <Bare handle={talk} none={!lost.others.length && !waiting.length}>
                     {!activeId ? !lost.others.length && (
                       <div className="hm-blank" data-blank>
                         <div className="companion-empty-chat">
@@ -531,7 +532,7 @@ export function ChatPage() {
                       </div>
                     ) : detailQ.isError ? (
                       <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <button type="button" className="btn xs" onClick={() => void detailQ.refetch()}>{t`重试`}</button></p></div>
-                    ) : !here.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
+                    ) : !waiting.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
                     {saying}
                   </Bare>
                 )}

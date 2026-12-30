@@ -9,6 +9,7 @@ import { Icon } from "@/components/look/Icon";
 import { usePhone } from "@/components/look/Look";
 import { Item, Line, Menu } from "@/components/look/Menu";
 import { useThreadMission } from "@/components/MissionActions";
+import { usePaneTools } from "@/components/shell/PaneTools";
 import { TopicMenu } from "@/components/topics/TopicMenu";
 import { formatTokens, harnessDisplayName } from "@/components/models/modelUtils";
 
@@ -36,6 +37,8 @@ interface Props {
   onFlow?: () => void;
   /** 转到终端，现在不能转的没有。 */
   onTerminal?: () => void;
+  /** 开一条旁支，还没有回答过的没有。 */
+  onSide?: () => void;
 }
 
 /** 改了几行，没数出来就只写名字。 */
@@ -52,6 +55,7 @@ export function TalkTop(props: Props) {
       <button type="button" role="tab" aria-selected={view === "diff"} data-tab-diff onClick={() => onView("diff")}><span className="ell">{t`代码改动`}</span><Lines of={diff.totals} /></button>
     </div>
   );
+  const pane = usePaneTools(props.onSide);
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = thread && <TopicMenu open={asking} onClose={() => setAsking(false)} anchor={button} thread={{ id: thread.ID, title, no_matter: noMatter }} topic={topic} own={{}} />;
@@ -60,13 +64,14 @@ export function TalkTop(props: Props) {
   const named = mission.title?.trim() === title.trim(), place = topic?.title.trim() === title.trim() ? "" : topic?.title;
   if (phone) return <PhoneTop {...props} mission={mission} views={views} button={button} about={about} onAbout={() => setAsking(true)}>{menu}</PhoneTop>;
   return (
-    <div className="hm-bar">
+    <div className="hm-bar" onContextMenu={(e) => (e.target as Element).closest(".hm-menu, dialog, [role=dialog]") || pane.onContextMenu(e)}>
       <h1 className="hm-name ell" title={title}>{title}</h1>
+      {pane.side && <span className="hm-aside" title={t`从另一条对话分出来问的，关掉就收起来`}>{t`旁支`}</span>}
       {node && <span className="hm-on" title={node}><Icon name="monitor" className="xs" /><span className="ell">{node}</span></span>}
       {thread && (mission.href
         ? <Link href={mission.href} className={named ? "ibtn sm" : "btn xs ghost hm-mission"} aria-label={t`查看关联事项`} title={mission.title}><Icon name="target" className="xs" />{!named && <span className="ell">{mission.title}</span>}</Link>
-        : <button type="button" className="btn xs ghost" onClick={mission.open}><Icon name="target" className="xs" />{t`关联事项`}</button>)}
-      {props.onFlow && <button type="button" className="btn xs ghost" aria-label={t`查看流程图`} aria-haspopup="dialog" onClick={props.onFlow}><Icon name="branch" className="xs" />{t`流程图`}</button>}
+        : <button type="button" className="btn xs ghost" aria-label={t`关联事项`} title={t`关联事项`} onClick={mission.open}><Icon name="target" className="xs" /><span className="hm-lbl">{t`关联事项`}</span></button>)}
+      {props.onFlow && <button type="button" className="btn xs ghost" aria-label={t`查看流程图`} aria-haspopup="dialog" onClick={props.onFlow}><Icon name="branch" className="xs" /><span className="hm-lbl">{t`流程图`}</span></button>}
       {props.onTask && <button type="button" className="ibtn sm" aria-label={t`任务详情`} title={t`任务详情`} onClick={props.onTask}><Icon name="list" /></button>}
       {thread && <button ref={button} type="button" className={place ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{place && <span className="ell">{place}</span>}</button>}
       <span className="hm-sp" />
@@ -76,9 +81,10 @@ export function TalkTop(props: Props) {
         : <button type="button" className="btn xs ghost" aria-label={t`打开代码改动标签`} title={t`打开代码改动标签页`} onClick={diff.onOpen}>{t`代码改动`}<Lines of={diff.totals} /></button>)}
       <span className="hm-sp" />
       <ContextUsageRing usage={usage} />
-      {onTerminal && <button type="button" className="btn xs ghost" aria-haspopup="dialog" onClick={onTerminal}><Icon name="term" className="xs" />{t`终端接管`}</button>}
+      {onTerminal && <button type="button" className="btn xs ghost" aria-haspopup="dialog" aria-label={t`终端接管`} title={t`终端接管`} onClick={onTerminal}><Icon name="term" className="xs" /><span className="hm-lbl">{t`终端接管`}</span></button>}
       {onNew && <button type="button" className="ibtn sm" aria-label={t`新建对话`} title={t`新建对话`} onClick={onNew}><Icon name="plus" /></button>}
       <button type="button" className="ibtn sm" aria-label={t`辅助信息与工程详情`} title={t`辅助信息与工程详情`} onClick={onSources}><Icon name="spec" /></button>
+      {pane.tools}
       {mission.dialog}
       {menu}
     </div>
@@ -86,7 +92,7 @@ export function TalkTop(props: Props) {
 }
 
 /** 手机的顶栏。左边回总台，右边新开一条，其余在「更多」里。别的对话在底栏的「对话」里。 */
-function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, onNew, onSources, onTerminal, onTask, onFlow, mission, views, button, about, onAbout, children }: Props & { mission: ReturnType<typeof useThreadMission>; views: ReactNode; button: RefObject<HTMLButtonElement | null>; about: string; onAbout: () => void; children: ReactNode }) {
+function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, onNew, onSources, onTerminal, onTask, onFlow, onSide, mission, views, button, about, onAbout, children }: Props & { mission: ReturnType<typeof useThreadMission>; views: ReactNode; button: RefObject<HTMLButtonElement | null>; about: string; onAbout: () => void; children: ReactNode }) {
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(false);
   const then = (go: () => void) => () => {
@@ -113,6 +119,7 @@ function PhoneTop({ title, thread, topic, noMatter, harness, node, usage, diff, 
           <Item icon="target" name={mission.href ? t`查看关联事项` : t`关联事项`} sub={mission.href && mission.title} onPick={then(() => (mission.href ? navigate(mission.href) : mission.open()))} />
           <Item icon={noMatter ? "edit" : "suites"} name={topic ? topic.title : noMatter ? about : t`归到哪件事…`} sub={topic && t`${topic.n} 条对话`} aria-label={about} onPick={then(onAbout)} />
           <Item icon="spec" name={t`辅助信息与工程详情`} onPick={then(onSources)} />
+          {onSide && <Item icon="branch" name={t`开一条旁支`} sub={t`带着前面的内容另外问，不打断这条`} onPick={then(onSide)} />}
           {onTerminal && <Item icon="term" name={t`终端接管`} aria-haspopup="dialog" onPick={then(onTerminal)} />}
           {!!usage?.turns && (
             <>

@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { api } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { AlexFace } from "@/components/AlexFace";
@@ -9,6 +9,8 @@ import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
 import { useDots } from "./dots";
+import { SplitItems } from "./SplitItems";
+import { aimAt, dropAim, matesAt, usePanes } from "./panes";
 import { Badge, Mark, type Sign } from "./Mark";
 import { Slides } from "./motion";
 import { HOME, pageAt, pageOf } from "./pages";
@@ -29,7 +31,8 @@ const FOLDING = 260;
 export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]; listed: boolean; /** 有几件在等他，左栏收着的时候写在打开它的按钮上 */ owner: number; left: RefObject<HTMLButtonElement | null>; onLeft: () => void }) {
   const { tabs, current, folded, fold, close, undo, learn, move } = useTabs(talks);
   const { colorOf } = useDots();
-  const [, navigate] = useLocation();
+  const [pathname, navigate] = useLocation(), search = useSearch();
+  const mates = matesAt(usePanes().groups, pathname + (search && "?" + search)).map((key) => (key.startsWith(FRESH) ? FRESH : key));
   const alex = useAlex();
   const newTalk = useNewTalk();
   const strip = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
@@ -94,7 +97,31 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
     const talk = talkOf.get(tab.key), sign = talk ? signOf(talk) : "";
     return sign === "fresh" && tab.key === current ? "" : sign;
   };
-  const drag = useTabDrag(strip, move);
+  /** 按下标签之前看着的 */
+  const before = useRef({ key: HOME, path: HOME });
+  const pathOf = (key: string) => tabs.find((tab) => tab.key === key)!.path;
+  const drag = useTabDrag(strip, move, {
+    // 能分着看的只有对话。
+    name: (key) => {
+      const tab = tabs.find((it) => it.key === key);
+      return !tab || key === PAGE ? undefined : named(tab);
+    },
+    // 按下的那一刻就换过去了；要和原来看着的那条放在一起，先换回去。
+    out: (key) => before.current.key !== key && navigate(before.current.path, { replace: true }),
+    step: (key, x, y) => aimAt(x, y, key),
+    end: (key, held) => {
+      if (held) {
+        keep(key);
+        keep(before.current.key);
+      }
+      return dropAim(pathOf(key), held);
+    },
+  });
+  /** 分着看的都留下，不让给下一条。 */
+  const keepBoth = (key: string) => {
+    keep(key);
+    keep(current);
+  };
   // 用鼠标连着关几个时先不变宽，下一个叉就在手底下；指针离开标签栏再放开。关的是最后一个，就不用等。
   const loose = () => {
     strip.current!.style.removeProperty("--tab-w");
@@ -181,6 +208,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
           // 按下就选中，接着拖就是排。手指要等抬起来，不然滑一下标签栏就换了页。
           if (e.button || e.ctrlKey || e.pointerType === "touch" || (e.target as Element).closest(".x")) return;
           go(tab);
+          before.current = { key: current, path: pathname + (search && "?" + search) };
           if (tab.key !== HOME) drag(e, tab.key);
         }}
         onClick={() => go(tab)} onDoubleClick={(e) => !(e.target as Element).closest(".x") && keep(tab.key)} onMouseDown={(e) => e.button === 1 && e.preventDefault()} onAuxClick={(e) => e.button === 1 && tab.key !== HOME && shut(tab.key)}
@@ -233,6 +261,10 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
       </Slides>
       <button type="button" className="ibtn hm-tab-btn" data-act="new-tab" aria-label={t`新标签`} title={t`新标签`} onClick={newTalk}><Icon name="plus" /></button>
       <Menu key={asked.key} open={asked.open} onClose={() => ask({ ...asked, open: false })} anchor={from} title={t`标签`}>
+        {asked.key !== HOME && asked.key !== PAGE && nth >= 0 && <SplitItems id={asked.key} path={asked.key === current ? "/c" : tabs[nth]!.path} onPick={() => {
+          if (asked.key !== current) keepBoth(asked.key);
+          done();
+        }} />}
         {choice(t`关闭`, tabs.slice(nth, nth + 1), "x")}
         {choice(t`关闭其他`, tabs.filter((tab) => tab.key !== asked.key))}
         {choice(t`关闭左侧全部`, tabs.slice(0, Math.max(0, nth)))}
