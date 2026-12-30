@@ -24,7 +24,7 @@ func DeskTools() []ToolPolicy {
 	tools := []ToolPolicy{
 		{
 			Name: DeskStartTool, Tier: TierWrite,
-			Description: "Hand one piece of work to a new conversation. Do not ask the owner first, and hand out several at once if they do not depend on each other. It runs by itself, and Alex tells you here when it is done, has failed or asks him something: end your turn, never wait or poll. " +
+			Description: "Hand one piece of work to a new conversation. Do not ask the owner first, and hand out several at once if they do not depend on each other. Whatever is due at a time, repeats or waits for something stays here, with alex_owner_request: a conversation you begin cannot register that. It runs by itself, and Alex tells you here when it is done, has failed or asks him something: end your turn, never wait or poll. " +
 				"The same event_id and part never begin twice, so after an interruption call it again with the same numbers. To have failed work done once more, use the event that told you of the failure.",
 			InputSchema: object([]string{"event_id", "part", "title", "task", "done_when"}, map[string]any{
 				"event_id":   str("The event this is for."),

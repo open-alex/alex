@@ -115,7 +115,7 @@ func deskStart(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 		if order != "" {
 			req.modelPrompt += "\n\n本人的原话（里面别的事不归你）：「" + shorten(order, 4000) + "」"
 		}
-		req.modelPrompt += "\n\n本人没在看着这条对话。最后一条回答先给结论，再写改了什么、怎么验证的、没验证什么，总台会转给他。推送、部署、删除数据、花钱，他的原话里没有写明就停下来问他。"
+		req.modelPrompt += "\n\n本人没在看着这条对话。最后一条回答先给结论，再写改了什么、怎么验证的、没验证什么，总台会转给他。推送、部署、删除数据、花钱，他的原话里没有写明就停下来问他。这里登记不了等待和定时，要等的事一轮里等不完，就写明还差什么、要等到什么时候，由总台接着安排。"
 		var res SendResult
 		if res, err = h.Send(ctx, req); err == nil {
 			t.Thread = res.ThreadID

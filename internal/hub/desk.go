@@ -354,7 +354,7 @@ func intoDesk(ctx context.Context, h *Hub, f store.Followup) (words, id string) 
 	if err != nil {
 		return "", ""
 	}
-	words = "\n\n[总台收件箱] 上面这句是 " + e.ID + "，同样要用 " + protocol.DeskSettleTool + " 写处置。"
+	words = "\n\n[总台收件箱] 上面这句是 " + e.ID + "，同样要用 " + protocol.DeskSettleTool + " 写处置，它的结果也要写进最后一条回答。"
 	if e.Urgent {
 		words += "本人点了插队：先用 " + protocol.DeskNoteTool + " 记下手上做到哪，再办这句，办完由你决定接着做哪件。"
 	}
@@ -473,7 +473,12 @@ var anyDigits = regexp.MustCompile(`\d+`)
 func deskNews(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	due, _ := h.store.DeskNewsIn(ctx, tid)
 	for _, m := range due {
-		_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "news:" + string(m.ID), Kind: store.DeskDue, Title: plainLabel(m.Content, 60), Text: "Alex 已经把下面这段显示给本人了：\n" + m.Content, At: h.now()})
+		kind := store.DeskDue
+		id, _, _ := strings.Cut(strings.TrimPrefix(string(m.ID), "news-"), ":")
+		if tr, err := h.store.GetTrigger(ctx, domain.TriggerID(id)); err == nil && tr.Action == domain.Remind {
+			kind = store.DeskTold // what is wrong with a schedule goes by another number, see missID
+		}
+		_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "news:" + string(m.ID), Kind: kind, Title: plainLabel(m.Content, 60), Text: "Alex 已经把下面这段显示给本人了：\n" + m.Content, At: h.now()})
 	}
 	tasks, _ := h.store.DeskTasksAtWork(ctx)
 	for _, t := range tasks {
@@ -665,6 +670,7 @@ const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。�
 - 问一句就能答的，直接答。问进度、问以前做过什么，先用工具查，不凭印象。
 - 要动手做的，用 ` + protocol.DeskStartTool + ` 派出去，不用先问本人；一句话里有几件互不相干的，分成几件同时派。小到一两步就完的才自己做。
 - 派出去以后结束这一轮，不等也不轮询。做完、没做成、要本人定的，Alex 会送到收件箱叫你。收到结果先核对够不够格，再用几句话告诉本人；没做成的，看原因决定重派还是说明。
+- 到点做、隔一阵做一次、等某件事发生再做的，不要派：派出去的任务登记不了等待和定时。在这里用 alex_owner_request 登记，到时候会叫你。
 - 要给在做的任务补一句，用 alex_session_send。
 - 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
 - 推送、部署、删除数据、花钱，要本人点头。本人的原话里已经写明的算点过头。
@@ -719,6 +725,9 @@ func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domai
 			}
 		}
 	}
+	if len(open) > 1 { // what is said on the way is not kept
+		b.WriteString("\n本人过后只看得到你的最后一条回答，中途说的不留。把这一轮每一件的结果都写进最后一条，中途说过的也再写上。")
+	}
 	if note := readDeskNote(ctx, h); note.Text != "" && (anew || again) {
 		b.WriteString("\n你 " + note.At.Local().Format("01-02 15:04") + " 记的做到哪：\n" + note.Text)
 	}
@@ -728,7 +737,7 @@ func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domai
 // deskRow is one event for the model. here says that its words are what the turn is asked.
 func deskRow(e store.DeskEvent, here bool, most int) string {
 	what := map[store.DeskKind]string{store.DeskSaid: "本人说的", store.DeskDone: "派出的任务做完了", store.DeskFailed: "派出的任务没做成", store.DeskAsks: "派出的任务在等本人",
-		store.DeskDue: "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置", store.DeskHalted: "本人让这件停下了，知道就行，不用写处置，也不要重派"}[e.Kind]
+		store.DeskDue: "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置", store.DeskTold: "提醒到点了，Alex 已经告诉本人，知道就行，不用写处置，也不要再说一遍", store.DeskHalted: "本人让这件停下了，知道就行，不用写处置，也不要重派"}[e.Kind]
 	row := "- " + e.ID + " " + what
 	if e.Urgent {
 		row = "- " + e.ID + "【插队，最先办】" + what

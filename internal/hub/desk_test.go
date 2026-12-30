@@ -217,7 +217,7 @@ func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	r.settles(first, "done", "", said)
 	r.ends(first, "派了")
 	next := r.turn(2)
-	r.told(next, "这一轮有 2 件", "手册好了", "账单好了")
+	r.told(next, "这一轮有 2 件", "手册好了", "账单好了", "每一件的结果都写进最后一条")
 	r.settles(next, "done", "", eventAbout(t, next, "手册好了"), eventAbout(t, next, "账单好了"))
 	r.ends(next, "都好了")
 	r.quiet(2)
@@ -461,7 +461,25 @@ func TestDeskHearsThatATimeHasCome(t *testing.T) {
 		t.Fatal(err)
 	}
 	tendDesk(t.Context(), r.h)
-	r.told(r.turn(3), "早报", "一切正常")
+	last := r.turn(3)
+	r.told(last, "早报", "一切正常")
+	r.settles(last, "done", "", eventAbout(t, last, "早报"))
+	r.ends(last, "早报没有要办的")
+	r.quiet(3)
+
+	// A reminder he has read already takes no turn of the model.
+	r.says("一分钟后提醒我喝水", nil)
+	cmd := r.turn(4)
+	r.mac.begins(cmd)
+	asks(t, r.h, cmd, map[string]any{"action": "schedule", "what": "remind", "seconds": 60, "then": "喝水"})
+	r.settles(cmd, "done", "", eventAbout(t, cmd, "提醒我喝水"))
+	r.ends(cmd, "好的。")
+	r.h.SetClock(func() time.Time { return time.Now().Add(3 * time.Minute) })
+	r.h.TickTriggers(t.Context())
+	waitForCondition(t, 5*time.Second, func() bool { return strings.Contains(openThread(t, r.h, r.desk).said(), "提醒你：喝水") }, "the reminder")
+	r.quiet(4)
+	r.says("刚才提醒了吗", nil)
+	r.told(r.turn(5), "提醒到点了", "不要再说一遍")
 }
 
 // Work that stops for him is told of once for each question. After he has stopped the desk
