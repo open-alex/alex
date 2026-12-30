@@ -2079,6 +2079,7 @@ msgid "从这里拿出来，在新对话里马上开始；这边照常做"
 msgstr "从这里拿出来，在新对话里马上开始；这边照常做"
 
 #: src/components/shell/pages.ts
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "仓库"
 msgstr "仓库"
@@ -2201,6 +2202,10 @@ msgstr "会装成后台服务，关掉终端也照常运行，确认连上总台
 #: src/components/chat/MentionList.tsx
 msgid "会话"
 msgstr "会话"
+
+#: src/pages/OutsidePage.tsx
+msgid "会话 ID"
+msgstr "会话 ID"
 
 #: src/pages/ExtensionCard.tsx
 msgid "会话启动 · 可拦截"
@@ -3416,6 +3421,10 @@ msgstr "最新的回答"
 msgid "最早的一句"
 msgstr "最早的一句"
 
+#: src/pages/OutsidePage.tsx
+msgid "最近"
+msgstr "最近"
+
 #: src/components/Meet.tsx
 msgid "最近 {n} 天"
 msgstr "最近 {n} 天"
@@ -3959,6 +3968,7 @@ msgstr "加已有的"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "加载中…"
 msgstr "加载中…"
@@ -5106,6 +5116,10 @@ msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「�
 #: src/pages/AutomationsPage.tsx
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "在「渠道」页连接和管理飞书。"
+
+#: src/components/shell/useOutside.ts
+msgid "在别的工具里聊的，正文留在原设备"
+msgstr "在别的工具里聊的，正文留在原设备"
 
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
@@ -6692,6 +6706,11 @@ msgstr "建议"
 msgid "建议对应的仓库清单已变化，请重新识别。"
 msgstr "建议对应的仓库清单已变化，请重新识别。"
 
+#. placeholder {0}: suggested.name
+#: src/pages/OutsidePage.tsx
+msgid "建议归到「{0}」，点这里确认"
+msgstr "建议归到「{0}」，点这里确认"
+
 #: src/pages/ProjectsPage.tsx
 msgid "建议所对应的项目已不存在。"
 msgstr "建议所对应的项目已不存在。"
@@ -6709,6 +6728,7 @@ msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期�
 msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 
 #: src/components/Meet.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileExtras.tsx
 msgid "开始"
 msgstr "开始"
@@ -6797,6 +6817,10 @@ msgstr "归到《{title}》了"
 #: src/components/topics/TopicAdvice.tsx
 msgid "归到一起"
 msgstr "归到一起"
+
+#: src/pages/OutsidePage.tsx
+msgid "归到哪个项目"
+msgstr "归到哪个项目"
 
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
@@ -10187,8 +10211,8 @@ msgid "正在连接"
 msgstr "正在连接"
 
 #: src/pages/ProjectSessions.tsx
-msgid "正文留在原设备，不能在这里接着聊。要改归类，点开到设备页改。"
-msgstr "正文留在原设备，不能在这里接着聊。要改归类，点开到设备页改。"
+msgid "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
+msgstr "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -10405,6 +10429,7 @@ msgstr "没填模型"
 #: src/components/nodes/DeviceSessions.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
+#: src/pages/OutsidePage.tsx
 msgid "没归项目"
 msgstr "没归项目"
 
@@ -10637,6 +10662,8 @@ msgid "没有未读对话"
 msgstr "没有未读对话"
 
 #: src/components/nodes/DeviceSessions.tsx
+#: src/components/shell/useOutside.ts
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProjectSessions.tsx
 msgid "没有标题"
 msgstr "没有标题"
@@ -10656,6 +10683,10 @@ msgstr "没有独立检查记录，是你看过以后点的完成。"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没有登记在跑的任务，设备刚做完手上的。"
 msgstr "没有登记在跑的任务，设备刚做完手上的。"
+
+#: src/pages/OutsidePage.tsx
+msgid "没有登记这条会话，可能已经在原设备上删掉了。"
+msgstr "没有登记这条会话，可能已经在原设备上删掉了。"
 
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
@@ -10699,6 +10730,10 @@ msgstr "没有要改的"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有要放回去的改动"
 msgstr "没有要放回去的改动"
+
+#: src/pages/OutsidePage.tsx
+msgid "没有记录"
+msgstr "没有记录"
 
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "没有达到 3 次的话题。"
@@ -12804,6 +12839,7 @@ msgstr "设备"
 
 #: src/components/shell/pages.ts
 #: src/pages/NodeDetailPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgctxt "导航"
 msgid "设备"
@@ -14150,6 +14186,11 @@ msgstr "这条对话的文件放在："
 msgid "这条对话里的提问"
 msgstr "这条对话里的提问"
 
+#. placeholder {0}: named(source)
+#: src/pages/OutsidePage.tsx
+msgid "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
+msgstr "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
+
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx
 msgid "这次 {0} 启动。"
@@ -14780,6 +14821,11 @@ msgstr "页面刷新时还没传完，请重新添加"
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
 #: src/shell/CommandPalette.tsx
+msgid "项目"
+msgstr "项目"
+
+#: src/pages/OutsidePage.tsx
+msgctxt "会话归在哪里"
 msgid "项目"
 msgstr "项目"
 

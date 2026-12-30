@@ -38,6 +38,8 @@ export interface Talk {
   handover: boolean;
   /** 什么时候置顶的，没有置顶是 0 */
   pinned: number;
+  /** 不经过 Alex、在别的编程工具里聊的，写的是它自己那一页的地址。置顶、归到一件事、归档都没有 */
+  outside?: string;
 }
 /** 树上的一枝：一条对话，或者一件事里的好几条。 */
 export type Twig = { key: string; talks: [Talk]; topic?: undefined } | { key: string; talks: Talk[]; topic: Topic };
