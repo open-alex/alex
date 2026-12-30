@@ -460,6 +460,12 @@ msgstr "{0}，Alex 归的"
 msgid "{0}: {1} tokens, {2} 条记录"
 msgstr "{0}: {1} tokens, {2} 条记录"
 
+#. placeholder {0}: named(s.source)
+#. placeholder {1}: s.problem ?? ""
+#: src/components/nodes/DeviceSessions.tsx
+msgid "{0}：{1}"
+msgstr "{0}：{1}"
+
 #. placeholder {0}: node.Name
 #: src/components/models/modelUtils.ts
 msgid "{0}：{text}"
@@ -507,6 +513,11 @@ msgstr "{0}% · {1} 条"
 #: src/pages/CapabilityList.tsx
 msgid "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
 msgstr "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
+
+#. placeholder {0}: formatRelativeTime(page.scanned)
+#: src/components/nodes/DeviceSessions.tsx
+msgid "{0}扫描"
+msgstr "{0}扫描"
 
 #. placeholder {0}: formatRelativeTime(p.updated_at)
 #: src/pages/ProfilesPage.tsx
@@ -2397,6 +2408,10 @@ msgstr "你的账号用不了 {name} 的默认模型，这一轮没有做。"
 msgid "你的飞书账号（OpenID）"
 msgstr "你的飞书账号（OpenID）"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。"
+msgstr "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
 msgstr "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
@@ -3021,6 +3036,10 @@ msgstr "全部"
 msgid "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
 msgstr "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "全部 {all}"
+msgstr "全部 {all}"
+
 #: src/pages/WorkHeader.tsx
 #: src/shell/CommandPalette.tsx
 msgid "全部事项"
@@ -3280,6 +3299,10 @@ msgstr "其他"
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
 msgstr "其他子会话"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "其他工具里的会话"
+msgstr "其他工具里的会话"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "其他已保存的排查"
@@ -7507,6 +7530,10 @@ msgstr "扫描已授权目录下五层以内的 Git 工作目录。每个仓库�
 msgid "扫描并更新清单"
 msgstr "扫描并更新清单"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "扫描并登记"
+msgstr "扫描并登记"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "扫描成功后生效，仅更新仓库信息。"
 msgstr "扫描成功后生效，仅更新仓库信息。"
@@ -7537,6 +7564,10 @@ msgstr "扫描设备上的 Git 仓库，同一远端的副本会合并显示。"
 #: src/pages/RepositoriesPage.tsx
 msgid "扫描设置"
 msgstr "扫描设置"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "扫描过了，没有发现会话。"
+msgstr "扫描过了，没有发现会话。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "扫码 / 一键创建（推荐）"
@@ -7748,6 +7779,10 @@ msgstr "按执行器堆叠展示（{rangeLabel}）：总输入与输出 Token，
 #: src/components/shell/Tree.tsx
 msgid "按时间"
 msgstr "按时间"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "按来源筛选"
+msgstr "按来源筛选"
 
 #: src/components/home/MoveMenu.tsx
 #: src/components/shell/Tree.tsx
@@ -10551,6 +10586,10 @@ msgstr "没有新进展 · 请决定再等多久或直接干预"
 msgid "没有未读对话"
 msgstr "没有未读对话"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "没有标题"
+msgstr "没有标题"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没有标题的对话"
 msgstr "没有标题的对话"
@@ -11263,6 +11302,10 @@ msgstr "登录页改好了吗？"
 #: src/pages/ProgressPage.tsx
 msgid "登记等待"
 msgstr "登记等待"
+
+#: src/components/chat/chatUtils.ts
+msgid "登记设备上的会话"
+msgstr "登记设备上的会话"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "监听中"
@@ -13534,6 +13577,10 @@ msgstr "还有 {left} 行没显示"
 msgid "还有 {left} 项待核对"
 msgstr "还有 {left} 项待核对"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还有 {rest} 条，再看一些"
+msgstr "还有 {rest} 条，再看一些"
+
 #: src/components/Continuation.tsx
 msgid "还有内容要核对，继续下一轮"
 msgstr "还有内容要核对，继续下一轮"
@@ -13602,6 +13649,14 @@ msgstr "还没有定时任务"
 #: src/components/shell/Tree.tsx
 msgid "还没有对话"
 msgstr "还没有对话"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还没有扫描过，设备连上后再扫描。"
+msgstr "还没有扫描过，设备连上后再扫描。"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还没有扫描过。"
+msgstr "还没有扫描过。"
 
 #: src/pages/ProfileEditor.tsx
 msgid "还没有技能，先到<0>设置</0>里添。"
@@ -14493,6 +14548,10 @@ msgstr "重新取二维码"
 #: src/pages/MissionsPage.tsx
 msgid "重新打开事项"
 msgstr "重新打开事项"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "重新扫描"
+msgstr "重新扫描"
 
 #: src/pages/ChannelsPage.tsx
 msgid "重新扫码接入"

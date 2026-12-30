@@ -28,6 +28,7 @@ var internalToolLabels = map[string]ToolLabel{
 	"alex_history_recent":    {DisplayName: say.Later("查看近期对话"), Category: "history", IsInternal: true},
 	"alex_history_search":    {DisplayName: say.Later("检索对话历史"), Category: "history", IsInternal: true},
 	"alex_device_list":       {DisplayName: say.Later("查看设备"), Category: "history", IsInternal: true},
+	"alex_device_sessions":   {DisplayName: say.Later("登记设备上的会话"), Category: "history", IsInternal: true},
 	"alex_thread_list":       {DisplayName: say.Later("查看对话列表"), Category: "history", IsInternal: true},
 	"alex_thread_search":     {DisplayName: say.Later("检索历史消息"), Category: "history", IsInternal: true},
 	"alex_extension_list":    {DisplayName: say.Later("查看授权工具"), Category: "tool", IsInternal: true},

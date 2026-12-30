@@ -188,6 +188,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   alex_mission_revise: { displayName: t`修订事项记录`, category: "mission", isInternal: true },
   alex_mission_instruct: { displayName: t`下发事项指令`, category: "mission", isInternal: true },
   alex_task_update: { displayName: t`更新任务进展`, category: "mission", isInternal: true },
+  alex_device_sessions: { displayName: t`登记设备上的会话`, category: "history", isInternal: true },
   alex_device_list: { displayName: t`查看设备`, category: "tool", isInternal: true },
   alex_ping: { displayName: t`连通性探测`, category: "tool", isInternal: true },
   // Native CLI tools

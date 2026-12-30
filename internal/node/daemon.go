@@ -61,6 +61,7 @@ type Daemon struct {
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
+	indexing       sync.Mutex // one look through the records of the coding tools at a time
 	rootsMu        sync.Mutex // held while project-roots.json is changed
 	jobs           nodeJobs
 	update         programTransfer // current WS reader only
@@ -701,6 +702,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, d.leaveOutsider)
 	case protocol.MethodHisLogins:
 		go answer(ctx, d, c, msg, d.hisLogins(ctx))
+	case protocol.MethodDeviceSessions:
+		go answer(ctx, d, c, msg, d.deviceSessions(ctx))
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

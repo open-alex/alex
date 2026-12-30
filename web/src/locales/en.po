@@ -460,6 +460,12 @@ msgstr "{0}, filed by Alex"
 msgid "{0}: {1} tokens, {2} 条记录"
 msgstr "{0}: {1, plural, one {{1} token} other {{1} tokens}}, {2, plural, one {{2} record} other {{2} records}}"
 
+#. placeholder {0}: named(s.source)
+#. placeholder {1}: s.problem ?? ""
+#: src/components/nodes/DeviceSessions.tsx
+msgid "{0}：{1}"
+msgstr "{0}: {1}"
+
 #. placeholder {0}: node.Name
 #: src/components/models/modelUtils.ts
 msgid "{0}：{text}"
@@ -507,6 +513,11 @@ msgstr "{0}% · {1, plural, one {{1} record} other {{1} records}}"
 #: src/pages/CapabilityList.tsx
 msgid "{0}只返回名称、来源和可导入状态。不会连接服务或执行脚本。"
 msgstr "{0}Returns only the name, source and whether it can be imported. It does not connect to services or run scripts."
+
+#. placeholder {0}: formatRelativeTime(page.scanned)
+#: src/components/nodes/DeviceSessions.tsx
+msgid "{0}扫描"
+msgstr "Scanned {0}"
 
 #. placeholder {0}: formatRelativeTime(p.updated_at)
 #: src/pages/ProfilesPage.tsx
@@ -2397,6 +2408,10 @@ msgstr "Your account cannot use the default model of {name}. Nothing was done th
 msgid "你的飞书账号（OpenID）"
 msgstr "Your Feishu account (OpenID)"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "你直接在这台设备的编程工具里聊的。这里只登记来源、编号、标题和时间，正文留在设备上，不能在这里接着聊。"
+msgstr "What you said directly in the coding tools of this device. Only the source, ID, title and times are registered here. The text stays on the device, and you cannot continue here."
+
 #: src/pages/ChannelsPage.tsx
 msgid "你确认了，但飞书还没给这些：{left}。过一会儿再看，还缺就到飞书开发者后台加。"
 msgstr "You confirmed, but Feishu has not granted these yet: {left}. Look again in a while, and add them in the Feishu developer console if they are still missing."
@@ -3021,6 +3036,10 @@ msgstr "All"
 msgid "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
 msgstr "All {0, plural, one {{0} tier} other {{0} tiers}} have their first choice ready · {readyHarnessCount} kinds of executor online"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "全部 {all}"
+msgstr "All {all}"
+
 #: src/pages/WorkHeader.tsx
 #: src/shell/CommandPalette.tsx
 msgid "全部事项"
@@ -3280,6 +3299,10 @@ msgstr "Other"
 #: src/components/chat/FlowDialog.tsx
 msgid "其他子会话"
 msgstr "Other subtasks"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "其他工具里的会话"
+msgstr "Sessions in other tools"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "其他已保存的排查"
@@ -7507,6 +7530,10 @@ msgstr "Scans Git working directories up to five levels deep under the authorize
 msgid "扫描并更新清单"
 msgstr "Scan and update list"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "扫描并登记"
+msgstr "Scan and register"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "扫描成功后生效，仅更新仓库信息。"
 msgstr "Takes effect after a successful scan; only updates repository info."
@@ -7537,6 +7564,10 @@ msgstr "Scans Git repositories on the devices; copies of the same remote are mer
 #: src/pages/RepositoriesPage.tsx
 msgid "扫描设置"
 msgstr "Scan settings"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "扫描过了，没有发现会话。"
+msgstr "Scanned. No sessions were found."
 
 #: src/pages/ChannelsPage.tsx
 msgid "扫码 / 一键创建（推荐）"
@@ -7748,6 +7779,10 @@ msgstr "{rangeLabel} · input and output tokens by executor; input includes cach
 #: src/components/shell/Tree.tsx
 msgid "按时间"
 msgstr "By time"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "按来源筛选"
+msgstr "Filter by source"
 
 #: src/components/home/MoveMenu.tsx
 #: src/components/shell/Tree.tsx
@@ -10551,6 +10586,10 @@ msgstr "No new progress · decide how much longer to wait, or step in"
 msgid "没有未读对话"
 msgstr "No unread conversations"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "没有标题"
+msgstr "No title"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没有标题的对话"
 msgstr "Untitled conversation"
@@ -11263,6 +11302,10 @@ msgstr "Is the sign-in page done?"
 #: src/pages/ProgressPage.tsx
 msgid "登记等待"
 msgstr "Register wait"
+
+#: src/components/chat/chatUtils.ts
+msgid "登记设备上的会话"
+msgstr "Register sessions of a device"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "监听中"
@@ -13534,6 +13577,10 @@ msgstr "{left} more lines not shown"
 msgid "还有 {left} 项待核对"
 msgstr "{left} items to review"
 
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还有 {rest} 条，再看一些"
+msgstr "{rest} more. Show some"
+
 #: src/components/Continuation.tsx
 msgid "还有内容要核对，继续下一轮"
 msgstr "Some items still need checking. Continue to the next round."
@@ -13602,6 +13649,14 @@ msgstr "No scheduled tasks yet"
 #: src/components/shell/Tree.tsx
 msgid "还没有对话"
 msgstr "No chats yet"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还没有扫描过，设备连上后再扫描。"
+msgstr "Not scanned yet. Scan it once the device is back."
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "还没有扫描过。"
+msgstr "Not scanned yet."
 
 #: src/pages/ProfileEditor.tsx
 msgid "还没有技能，先到<0>设置</0>里添。"
@@ -14493,6 +14548,10 @@ msgstr "Get a new code"
 #: src/pages/MissionsPage.tsx
 msgid "重新打开事项"
 msgstr "Reopen mission"
+
+#: src/components/nodes/DeviceSessions.tsx
+msgid "重新扫描"
+msgstr "Scan again"
 
 #: src/pages/ChannelsPage.tsx
 msgid "重新扫码接入"

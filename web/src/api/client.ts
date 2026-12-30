@@ -1601,6 +1601,12 @@ export interface MemoryEntry {
   content: string;
 }
 
+export interface DeviceSessionPage {
+  sessions: { source: string; id: string; title: string; started?: string; updated?: string }[];
+  sources: { source: string; count: number; problem?: string }[];
+  total: number;
+  scanned?: string;
+}
 export const webHeaders = { "Content-Type": "application/json", "X-Alex-Web": "1" };
 
 export type DiscoveryEntry={ID:string;Name:string;Source:string;File:string;Kind:string;Reason:string};
@@ -1659,6 +1665,10 @@ export const api = {
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),
   nodeDetail: (id: string) =>
     reqJSON<NodeDetailResponse>(`/api/v1/nodes/${encodeURIComponent(id)}`),
+  deviceSessions: (id: string, source: string, limit: number) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions?${new URLSearchParams({ source, limit: String(limit) })}`, { headers: webHeaders, cache: "no-store" }),
+  scanDeviceSessions: (id: string) =>
+    reqJSON<DeviceSessionPage>(`/api/v1/nodes/${encodeURIComponent(id)}/sessions`, { method: "POST", headers: webHeaders }),
   pairNode: (name: string, labels?: Record<string, string>) =>
     reqJSON<PairNodeResponse>("/api/v1/nodes/pair", {
       method: "POST",
