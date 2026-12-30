@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/open-alex/alex/internal/browser"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -93,6 +94,7 @@ func (d *Daemon) dropOldPictures(ctx context.Context) {
 				_ = os.Remove(filepath.Dir(path)) // stays as long as anything is in it
 			}
 		}
+		browser.DropOld(d.cfg.NodeDir)
 		select {
 		case <-ctx.Done():
 			return

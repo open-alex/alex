@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/open-alex/alex/internal/browser"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -186,6 +187,14 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", shim[0]),
 			"-c", fmt.Sprintf("mcp_servers.alex.args=%s", string(argsJSON)),
 		)
+		if command := browserCommand(c.ShimBinPath, req); command != nil {
+			rest, _ := json.Marshal(command[1:])
+			args = append(args,
+				"-c", fmt.Sprintf("mcp_servers.%s.command=%q", browserServer, command[0]),
+				"-c", fmt.Sprintf("mcp_servers.%s.args=%s", browserServer, rest),
+				"-c", fmt.Sprintf("mcp_servers.%s.startup_timeout_sec=%d", browserServer, int(browser.StartWithin.Seconds())),
+			)
+		}
 	}
 
 	ctx, run, err := c.begin(ctx)
@@ -263,6 +272,11 @@ func (c *CodexAdapter) offersAlex(req protocol.AdapterStartRequest) bool {
 }
 
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
+	if browserCommand(c.ShimBinPath, req) != nil {
+		// Codex's own look the same to it, and it would try them first. They belong to the
+		// window of its app, which is not there.
+		req.PrefixBlock = strings.TrimSpace(req.PrefixBlock + "\n\nFor web pages use the tools of " + browserServer + ". No other browser can be reached from here. Other computer tools are for native apps only.")
+	}
 	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
@@ -985,6 +999,9 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 			ev.ToolTarget = srv + "/" + tool
 		} else {
 			ev.ToolTarget = tool
+		}
+		if srv == browserServer {
+			browserStep(ev, tool, item["arguments"])
 		}
 		if args, exists := item["arguments"]; exists {
 			b, _ := json.Marshal(args)

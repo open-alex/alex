@@ -71,6 +71,7 @@ type AdapterStartRequest struct {
 	UserPrompt     string
 	Attachments    []StagedAttachment
 	MCPSocketPath  string
+	BrowserDir     string // where the device keeps browsers for turns, "" if this one gets none
 	CleanEnv       []string
 }
 

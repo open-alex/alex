@@ -1175,6 +1175,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		UserPrompt:     p.UserPrompt,
 		Attachments:    stagedAttachments,
 		MCPSocketPath:  socket.Path(),
+		BrowserDir:     d.browserFor(p, grant),
 		CleanEnv:       cleanEnv,
 	})
 	if err != nil {
