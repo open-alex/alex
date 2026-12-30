@@ -29,6 +29,8 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   inCopy?: boolean;
   /** 首页：不让 Alex 判断这句归哪件事，直接新开一条。 */
   direct?: boolean;
+  /** 交给总台的这句先办，手上的先停一停。只有他自己点了才算。 */
+  urgent?: boolean;
   /** 首页：这句接着哪条对话说，他点了名的。 */
   into?: { id: string; title: string };
   /** 首页：引用了哪一句，who 是谁在哪件事里说的。 */

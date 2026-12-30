@@ -231,6 +231,9 @@
     padding-bottom: max(10px, calc(var(--composer-tab-clearance) - var(--hm-kb, 0px)));
   }
 
+  /* This sentence goes before what the front desk is at. */
+  .look .chip[data-cut-in][aria-pressed=true] { background: var(--selection); color: var(--selection-text); }
+
   /* Why something cannot be done, and what went wrong. */
   .look .hm-bad { color: var(--status-error); }
   .look .hm-warn { color: var(--status-attention); }

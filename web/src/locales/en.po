@@ -51,6 +51,7 @@ msgstr "---\n"
 "Check the acceptance records first."
 
 #: src/components/home/AwayLine.tsx
+#: src/components/home/Desk.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
 msgid "，"
@@ -1650,6 +1651,10 @@ msgstr "Not part of this"
 msgid "不用了"
 msgstr "No need"
 
+#: src/components/home/Desk.tsx
+msgid "不用办了"
+msgstr "No need"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不用手动复制密钥，绑定你本人的飞书账号"
 msgstr "No copying secrets by hand, bound to your own Feishu account"
@@ -1935,6 +1940,10 @@ msgstr "Handoff list · latest progress"
 #: src/components/OwnerAsk.tsx
 msgid "交给原事项"
 msgstr "Hand to the original mission"
+
+#: src/components/chat/Composer.tsx
+msgid "交给总台"
+msgstr "To the front desk"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "交谈中"
@@ -2988,6 +2997,10 @@ msgstr "Scan a device on the Repositories page first"
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "Stop here"
+
+#: src/components/chat/Composer.tsx
+msgid "先办这句：总台手上的先停一停，办完再接着做。已经派出去的不受影响"
+msgstr "Do this first: the front desk puts aside what it is at and goes on with it afterwards. Work already handed out goes on"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
@@ -5553,6 +5566,10 @@ msgstr "It is working again, so this cannot be passed on yet. Wait until it asks
 msgid "它照这两栏判断该不该回答。进群时用这一栏介绍自己。"
 msgstr "It decides by these two whether to answer, and introduces itself to a group with this one."
 
+#: src/pages/DeskCard.tsx
+msgid "它用「最强推理」那一档，每次有任务结束都会多用一轮额度。"
+msgstr "It uses the strongest tier, and each piece of work that ends costs one more turn of quota."
+
 #: src/pages/FeishuAccess.tsx
 msgid "它答了你，这条提示就会消失。"
 msgstr "Once it answers you, this notice goes away."
@@ -7181,13 +7198,27 @@ msgid "性格"
 msgstr "Character"
 
 #: src/components/shell/pages.ts
+#: src/pages/DeskCard.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/SettingsPage.tsx
 msgid "总台"
 msgstr "Home"
+
+#: src/components/home/Desk.tsx
+msgid "总台：{words}"
+msgstr "Front desk: {words}"
 
 #: src/components/shell/Nav.tsx
 msgid "总台一直留在菜单里"
 msgstr "Home always stays in the menu"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话"
+msgstr "Front desk conversation"
+
+#: src/pages/DeskCard.tsx
+msgid "总台主会话（试用）"
+msgstr "Front desk conversation (trial)"
 
 #: src/components/shell/useProjectTalk.ts
 msgid "总台和新对话都有未发内容，请先处理一份草稿。"
@@ -7267,6 +7298,10 @@ msgstr "Things have just changed. It was not restarted and nothing was interrupt
 #: src/pages/ChatPage.tsx
 msgid "想推进什么任务？"
 msgstr "What do you want to get done?"
+
+#: src/pages/DeskCard.tsx
+msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
+msgstr "To begin a conversation of your own, pick the new one under where it belongs in the composer."
 
 #: src/components/home/Steps.tsx
 msgid "成功"
@@ -7407,6 +7442,10 @@ msgstr "Open the code changes tab"
 msgid "打开原对话"
 msgstr "Open the original conversation"
 
+#: src/pages/DeskCard.tsx
+msgid "打开后，首页没点名去哪条的话都进同一条长期对话。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
+msgstr "When on, whatever you say on the home page without naming a conversation goes to one lasting conversation. It answers, or hands work to new conversations, and tells you when that is done, has failed or needs you."
+
 #: src/components/home/Publishing.tsx
 #: src/pages/ProjectReleases.tsx
 msgid "打开在等它的对话"
@@ -7456,6 +7495,10 @@ msgstr "Open a web page"
 #: src/components/OwnerList.tsx
 msgid "打开自动化"
 msgstr "Open automations"
+
+#: src/pages/DeskCard.tsx
+msgid "打开这条对话"
+msgstr "Open this conversation"
 
 #. placeholder {0}: project.name
 #: src/shell/CommandPalette.tsx
@@ -8185,6 +8228,10 @@ msgstr "Prompt"
 msgid "提醒你什么"
 msgstr "What to remind you of"
 
+#: src/components/chat/Composer.tsx
+msgid "插队"
+msgstr "Cut in"
+
 #: src/components/shell/Frame.tsx
 msgid "搜一件事，或者说过的话"
 msgstr "Search work, or what was said"
@@ -8657,6 +8704,14 @@ msgstr "Discard"
 #: src/pages/InstructionCard.tsx
 msgid "放弃修改"
 msgstr "Discard changes"
+
+#: src/components/home/Desk.tsx
+msgid "放着"
+msgstr "Put off"
+
+#: src/components/home/Desk.tsx
+msgid "放着 {later} 件"
+msgstr "{later} put off"
 
 #: src/pages/KnowledgePage.tsx
 msgid "放进我的画像"
@@ -10482,6 +10537,15 @@ msgstr "Your Feishu account is not set, so the bot ignores everyone"
 msgid "没填模型"
 msgstr "No model set"
 
+#: src/components/home/Desk.tsx
+#: src/components/home/Reply.tsx
+msgid "没处理"
+msgstr "Not dealt with"
+
+#: src/components/home/Desk.tsx
+msgid "没处理 {lying} 件"
+msgstr "{lying} not dealt with"
+
 #: src/components/nodes/DeviceSessions.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
@@ -10935,6 +10999,10 @@ msgstr "Kept from your current profile"
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "Work is done on devices. Connect one on the Devices page first."
 
+#: src/pages/DeskCard.tsx
+msgid "派任务不会先问你。推送、部署、删除、花钱仍要你点头。"
+msgstr "It hands out work without asking you first. Pushing, deploying, deleting and spending money still take your word."
+
 #: src/pages/ModelsPage.tsx
 msgid "派发时跳过已移除的候选。"
 msgstr "Removed candidates are skipped when dispatching."
@@ -11263,6 +11331,10 @@ msgstr "Say it now"
 msgid "现在提醒一次"
 msgstr "Remind me now"
 
+#: src/pages/DeskCard.tsx
+msgid "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+msgstr "No device can run the front desk right now, so what you say goes the way it did before. It takes effect once a device is connected and up to date."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "现在没有能放回去的"
 msgstr "Nothing can be put back right now"
@@ -11394,6 +11466,10 @@ msgstr "Could not load the usage report."
 #: src/pages/ModelsPage.tsx
 msgid "用量记录"
 msgstr "Usage records"
+
+#: src/components/chat/Composer.tsx
+msgid "由它答，或者派出去再跟到底"
+msgstr "It answers, or hands the work out and follows it through"
 
 #: src/components/chat/Composer.tsx
 msgid "由档位里排好的顺序决定"
@@ -12017,6 +12093,7 @@ msgstr "Waiting {0}"
 msgid "等什么"
 msgstr "What to wait for"
 
+#: src/components/home/Desk.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -12053,6 +12130,7 @@ msgid "等你 {waits}"
 msgstr "{waits} for you"
 
 #: src/components/home/AwayLine.tsx
+#: src/components/home/Desk.tsx
 msgid "等你 {waits} 件"
 msgstr "{waits} waiting for you"
 
@@ -15124,6 +15202,10 @@ msgstr "Feishu default tier"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "饼图"
 msgstr "Pie chart"
+
+#: src/pages/DeskCard.tsx
+msgid "首页说的话由谁接。只管网页，飞书照旧。"
+msgstr "Who takes what you say on the home page. Only for the web page; Feishu stays as it is."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "驳回候选"
