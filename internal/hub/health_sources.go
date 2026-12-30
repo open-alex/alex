@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 	hostproc "github.com/shirou/gopsutil/v4/process"
 )
@@ -66,7 +67,7 @@ type scheduleHealth struct {
 	Last              int64
 }
 
-func (h *Hub) sampleDevices(ctx context.Context, now time.Time, r *healthReport, p *healthPoint) {
+func sampleDevices(ctx context.Context, h *Hub, now time.Time, r *healthReport, p *healthPoint) {
 	r.HubVersion = version.Version
 	r.Started = h.startedAt.Unix()
 	nodes, err := h.store.ListNodes(ctx)
@@ -171,7 +172,7 @@ func (h *Hub) sampleDevices(ctx context.Context, now time.Time, r *healthReport,
 	}
 }
 
-func (h *Hub) sampleServices(ctx context.Context, now time.Time, r *healthReport) {
+func sampleServices(ctx context.Context, h *Hub, now time.Time, r *healthReport) {
 	if proc, e := hostproc.NewProcessWithContext(ctx, int32(os.Getpid())); e == nil {
 		if info, e := proc.MemoryInfoWithContext(ctx); e == nil {
 			r.RSS = &info.RSS
@@ -214,12 +215,12 @@ func (h *Hub) sampleServices(ctx context.Context, now time.Time, r *healthReport
 		}
 		r.Feishu = f
 	}
-	r.Messages = h.messageHealth(ctx, now)
-	h.sampleSchedules(ctx, now, r)
+	r.Messages = sampleMessages(ctx, h.store, now)
+	sampleSchedules(ctx, h.store, now, r)
 }
 
-func (h *Hub) sampleSchedules(ctx context.Context, now time.Time, r *healthReport) {
-	if list, e := h.store.ListTriggers(ctx); e == nil {
+func sampleSchedules(ctx context.Context, st *store.Store, now time.Time, r *healthReport) {
+	if list, e := st.ListTriggers(ctx); e == nil {
 		r.Schedules = []scheduleHealth{}
 		for _, tr := range list {
 			if tr.Kind == "event" || (!tr.Enabled && tr.State.Fault == nil && tr.LastError == "" && (tr.Kind != "once" || tr.RunCount == 0)) {
@@ -229,7 +230,7 @@ func (h *Hub) sampleSchedules(ctx context.Context, now time.Time, r *healthRepor
 			if tr.LastRunAt != nil {
 				s.Last = tr.LastRunAt.Unix()
 			}
-			if runs, e := h.store.TriggerRuns(ctx, tr.ID); e == nil {
+			if runs, e := st.TriggerRuns(ctx, tr.ID); e == nil {
 				for _, run := range runs {
 					if run.Trial {
 						continue
@@ -263,11 +264,11 @@ func (h *Hub) sampleSchedules(ctx context.Context, now time.Time, r *healthRepor
 	}
 }
 
-func (h *Hub) messageHealth(ctx context.Context, now time.Time) *messageHealth {
+func sampleMessages(ctx context.Context, st *store.Store, now time.Time) *messageHealth {
 	m := &messageHealth{ByMinute: map[int64]int{}, Failures: map[int64]int{}}
 	// The denominator is terminal outcomes only. Count the distribution by
 	// completion time, independently of how often the dashboard is refreshed.
-	rows, err := h.store.Reader().QueryContext(ctx, `SELECT status,count(*),min(unixepoch(created_at)),
+	rows, err := st.Reader().QueryContext(ctx, `SELECT status,count(*),min(unixepoch(created_at)),
  CASE WHEN status IN ('sent','failed') AND unixepoch(updated_at)>=? THEN unixepoch(updated_at)/60 ELSE 0 END AS minute
  FROM outbox WHERE channel='feishu' AND status IN ('sent','failed','pending','needs_review','canceled','cancelled') GROUP BY status,minute`, now.Add(-24*time.Hour).Unix())
 	if err != nil {
@@ -305,7 +306,7 @@ func (h *Hub) messageHealth(ctx context.Context, now time.Time) *messageHealth {
 		return nil
 	}
 	if m.Failed > 0 {
-		failed, e := h.store.Reader().QueryContext(ctx, `SELECT unixepoch(updated_at) FROM outbox WHERE channel='feishu' AND status='failed' ORDER BY updated_at DESC LIMIT 10`)
+		failed, e := st.Reader().QueryContext(ctx, `SELECT unixepoch(updated_at) FROM outbox WHERE channel='feishu' AND status='failed' ORDER BY updated_at DESC LIMIT 10`)
 		if e == nil {
 			defer failed.Close()
 			for failed.Next() {

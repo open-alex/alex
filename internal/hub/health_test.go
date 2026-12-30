@@ -24,7 +24,7 @@ func TestHealthOwnerAndTiming(t *testing.T) {
 		if w := webCall(t, h, "POST", "/api/v1/health/timing", body, via); w.Code != 200 {
 			t.Fatalf("timing %d: %s", w.Code, w.Body)
 		}
-		h.collectHealth(ctx, now)
+		collectHealth(ctx, h, now)
 		var r healthReport
 		w := webCall(t, h, "GET", "/api/v1/health", nil, via)
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || !r.DB || len(r.History) != 1 {
@@ -59,25 +59,25 @@ func TestHealthSampling(t *testing.T) {
 	}
 	nc := &nodeConn{nodeID: id, registered: true}
 	h.nodes.conns[id] = nc
-	h.collectHealth(ctx, start)
+	collectHealth(ctx, h, start)
 	if d := h.health.latest.Devices[0]; !d.Online || d.Resources != nil {
 		t.Fatal("older device", d)
 	}
 	load := 1.6
 	nc.sample = &protocol.ResourceSample{Load: &load}
 	nc.sampled = start.Add(time.Minute)
-	h.collectHealth(ctx, nc.sampled)
+	collectHealth(ctx, h, nc.sampled)
 	if h.health.latest.History[1].Load[id] != load {
 		t.Fatal("missing heartbeat")
 	}
-	h.collectHealth(ctx, start.Add(3*time.Minute))
+	collectHealth(ctx, h, start.Add(3*time.Minute))
 	if h.health.latest.Devices[0].Resources != nil {
 		t.Fatal("expired reading reused")
 	}
 	delete(h.nodes.conns, id)
 	h.health.disconnected(id, start.Add(4*time.Minute))
-	h.collectHealth(ctx, start.Add(4*time.Minute))
-	h.collectHealth(ctx, start.Add(4*time.Minute+time.Second))
+	collectHealth(ctx, h, start.Add(4*time.Minute))
+	collectHealth(ctx, h, start.Add(4*time.Minute+time.Second))
 	r := h.health.latest
 	if len(r.History) != 4 || len(r.History[3].Load) != 0 || r.Devices[0].Drops != 1 || r.Devices[0].Online || r.Devices[0].Resources != nil {
 		t.Fatalf("gap or stale device: %+v", r)
@@ -86,7 +86,7 @@ func TestHealthSampling(t *testing.T) {
 	if e != nil || len(kept) != 4 {
 		t.Fatal("minute history", len(kept), e)
 	}
-	h.collectHealth(ctx, start.Add(25*time.Hour))
+	collectHealth(ctx, h, start.Add(25*time.Hour))
 	if r = h.health.latest; len(r.History) != 1 || r.Devices[0].Drops != 0 {
 		t.Fatal("retention")
 	}
@@ -109,7 +109,7 @@ func TestHealthOutcomesAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &healthReport{}
-	h.sampleServices(ctx, now, r)
+	sampleServices(ctx, h, now, r)
 	if r.Backup != nil || r.Messages == nil || r.Messages.Sent != 1 || r.Messages.Failed != 1 || r.Messages.Pending != 1 || r.Messages.Review != 1 || r.Messages.Canceled != 1 || r.Messages.ByMinute[now.Unix()/60] != 2 || len(r.Messages.FailedAt) != 1 || len(r.Schedules) != 1 || r.Schedules[0].Failures != 3 {
 		t.Fatalf("service state: %+v %+v", r, r.Messages)
 	}
@@ -121,14 +121,14 @@ func TestHealthOutcomesAndBackup(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, ".last-release-snapshot"), []byte(snapshot), 0600); err != nil {
 		t.Fatal(err)
 	}
-	h.sampleServices(ctx, now, r)
+	sampleServices(ctx, h, now, r)
 	if r.Backup == nil {
 		t.Fatal("missing snapshot")
 	}
 	if _, err = h.store.Writer().Exec("CREATE TRIGGER broken BEFORE INSERT ON system_state BEGIN SELECT RAISE(ABORT,'write failed'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if h.persistPoint(ctx, healthPoint{Minute: 1}) {
+	if persistPoint(ctx, h.store, healthPoint{Minute: 1}) {
 		t.Fatal("reported success on write error")
 	}
 }
@@ -160,7 +160,7 @@ func TestHealthRegistrationAndHeartbeat(t *testing.T) {
 			return err == nil && len(nodes) == 1 && nodes[0].Load == one
 		}, "scheduler's one-minute load")
 		var point healthPoint
-		h.sampleDevices(ctx, h.now(), &healthReport{}, &point)
+		sampleDevices(ctx, h, h.now(), &healthReport{}, &point)
 		return point
 	}
 	if p := beat(0.2, &protocol.ResourceSample{Load: &five}); p.Load[node.id] != five {
@@ -175,7 +175,7 @@ func TestHealthMainBotConnection(t *testing.T) {
 	p := newProfilePage(t, nil)
 	read := func() *channelHealth {
 		r := &healthReport{}
-		p.h.sampleServices(t.Context(), time.Now(), r)
+		sampleServices(t.Context(), p.h, time.Now(), r)
 		return r.Feishu
 	}
 	waitForCondition(t, 4*time.Second, func() bool {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const (
@@ -104,43 +105,45 @@ func (m *healthMonitor) timings(p *healthPoint) {
 	}
 }
 
-func (h *Hub) timingHTTP(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Push, Click []float64 }
-	if !h.ownerWorkspace(r) || r.Header.Get("X-Alex-Web") != "1" {
-		w.WriteHeader(403)
-		return
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&b) != nil || len(b.Push)+len(b.Click) > 256 {
-		w.WriteHeader(400)
-		return
-	}
-	for kind, samples := range map[int][]float64{pushTime: b.Push, clickTime: b.Click} {
-		for _, ms := range samples {
-			if ms >= 0 && ms <= 60000 {
-				h.health.observe(kind, time.Duration(ms*1e6))
+func healthRoutes(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/health/timing", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Push, Click []float64 }
+		if !h.ownerWorkspace(r) || r.Header.Get("X-Alex-Web") != "1" {
+			w.WriteHeader(403)
+			return
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&b) != nil || len(b.Push)+len(b.Click) > 256 {
+			w.WriteHeader(400)
+			return
+		}
+		for kind, samples := range map[int][]float64{pushTime: b.Push, clickTime: b.Click} {
+			for _, ms := range samples {
+				if ms >= 0 && ms <= 60000 {
+					h.health.observe(kind, time.Duration(ms*1e6))
+				}
 			}
 		}
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, time.Now().UnixMilli())
-}
-func (h *Hub) healthHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.ownerWorkspace(r) {
-		w.WriteHeader(403)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	h.health.mu.Lock()
-	report := h.health.latest
-	h.health.mu.Unlock()
-	if report == nil {
-		w.WriteHeader(503)
-		return
-	}
-	writeJSON(w, 200, report)
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, time.Now().UnixMilli())
+	})
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		if !h.ownerWorkspace(r) {
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		h.health.mu.Lock()
+		report := h.health.latest
+		h.health.mu.Unlock()
+		if report == nil {
+			w.WriteHeader(503)
+			return
+		}
+		writeJSON(w, 200, report)
+	})
 }
 
-func (h *Hub) watchHealth(ctx context.Context) {
+func watchHealth(ctx context.Context, h *Hub) {
 	h.store.ObserveWriteWait(func(d time.Duration) { h.health.observe(writeWaitTime, d) })
 	m := &h.health
 	m.past = map[int64]healthPoint{}
@@ -165,7 +168,7 @@ func (h *Hub) watchHealth(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	for {
-		h.collectHealth(ctx, h.now())
+		collectHealth(ctx, h, h.now())
 		select {
 		case <-ctx.Done():
 			return
@@ -187,23 +190,24 @@ func (h *Hub) watchHealth(ctx context.Context) {
 
 // The rolling set of 1440 keys doubles as a read-after-write database probe.
 // Re-reading an open minute replaces its partial summary instead of adding it.
-func (h *Hub) persistPoint(ctx context.Context, p healthPoint) bool {
+func persistPoint(ctx context.Context, st *store.Store, p healthPoint) bool {
 	key := fmt.Sprintf("%s%04d", minutePrefix, p.Minute%minutesPerDay)
 	raw, err := json.Marshal(p)
-	if err != nil || h.store.SetSystemState(ctx, key, string(raw)) != nil {
+	if err != nil || st.SetSystemState(ctx, key, string(raw)) != nil {
 		return false
 	}
-	got, err := h.store.GetSystemState(ctx, key)
+	got, err := st.GetSystemState(ctx, key)
 	return err == nil && got == string(raw)
 }
-func (h *Hub) collectHealth(parent context.Context, now time.Time) {
+
+func collectHealth(parent context.Context, h *Hub, now time.Time) {
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
 	m := &h.health
 	minute := now.Unix() / 60
 	r := &healthReport{At: now.Unix(), HistoryGap: m.gap}
 	p := healthPoint{Minute: minute}
-	h.sampleDevices(ctx, now, r, &p)
+	sampleDevices(ctx, h, now, r, &p)
 	m.timings(&p)
 	if old, ok := m.past[minute]; ok {
 		// Preserve measurements made before a restart until this process
@@ -223,12 +227,12 @@ func (h *Hub) collectHealth(parent context.Context, now time.Time) {
 	if last, ok := m.past[minute-1]; ok && m.latest != nil && m.latest.At/60 == minute-1 {
 		m.timings(&last)
 		m.past[minute-1] = last
-		if !h.persistPoint(ctx, last) {
+		if !persistPoint(ctx, h.store, last) {
 			r.HistoryGap = true
 		}
 	}
 	m.past[minute] = p
-	r.DB = h.persistPoint(ctx, p)
+	r.DB = persistPoint(ctx, h.store, p)
 	for k := range m.past {
 		if k <= minute-minutesPerDay || k > minute {
 			delete(m.past, k)
@@ -242,7 +246,7 @@ func (h *Hub) collectHealth(parent context.Context, now time.Time) {
 			}
 		}
 	}
-	h.sampleServices(ctx, now, r)
+	sampleServices(ctx, h, now, r)
 	m.mu.Lock()
 	m.latest = r
 	m.mu.Unlock()
