@@ -308,7 +308,7 @@ func TestEveryToolHasADoor(t *testing.T) {
 	tools := protocol.DefaultToolPolicies()
 	for name, tool := range tools {
 		if _, listed := toolDoors[name]; !listed && tool.Tier != protocol.TierRead {
-			t.Errorf("%s writes and has no line in toolDoors in doors.go. Say who may use it: whoever changes something of the owner's with it must be him", name)
+			t.Errorf("%s writes and has no door. Set Who in its builtin declaration: whoever changes something of the owner's with it must be him", name)
 		}
 	}
 	for name, d := range toolDoors {

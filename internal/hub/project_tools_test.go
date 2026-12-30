@@ -47,7 +47,11 @@ func TestProjectAgentProposal(t *testing.T) {
 		b, _ := json.Marshal(args)
 		return h.gateway.Handle(ctx, protocol.MCPProxyRequest{SessionID: sess.ID, NodeID: sess.NodeID, ToolName: tool, Arguments: b})
 	}
-	for _, name := range projectTools {
+	for _, tool := range protocol.Builtins() {
+		if !tool.Project {
+			continue
+		}
+		name := tool.Name
 		if call(name, map[string]any{}).Allowed {
 			t.Fatal("unbound session allowed", name)
 		}

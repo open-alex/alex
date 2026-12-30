@@ -18,7 +18,7 @@ import (
 // goToRepositoryTool is how an executor goes on where the repository is that the
 // owner talks about, once it finds that this device does not have it. Which one
 // he means is for the executor to tell, which device has it is on record.
-const goToRepositoryTool = "alex_go_to_repository"
+const goToRepositoryTool = protocol.GoToRepositoryTool
 
 // going is where a turn goes on after it has ended here.
 type going struct {

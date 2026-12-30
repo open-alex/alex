@@ -140,6 +140,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		}
 	}
 
+	binding, _ := protocol.LookupBuiltin(req.ToolName)
 	recordRun := func(status, outPreview string) {
 		if g.store == nil || (req.ExtensionCatalog && req.ToolName == "alex_extension_list") {
 			return
@@ -147,10 +148,10 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		done := time.Now().UTC()
 		var target, input string
 		switch {
-		case req.ToolName == "alex_extension_call":
+		case binding.ExtensionCall:
 			target, input = externalAudit(req.Arguments)
 			outPreview = ""
-		case isProjectTool(req.ToolName), strings.HasPrefix(req.ToolName, "alex_extension_"),
+		case binding.Project, strings.HasPrefix(req.ToolName, "alex_extension_"),
 			req.ToolName == "alex_kb_search", req.ToolName == "alex_kb_read",
 			req.ToolName == "alex_im_history", req.ToolName == "alex_im_search", req.ToolName == protocol.MeetTool:
 			outPreview = ""
@@ -197,10 +198,10 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		return protocol.MCPProxyResponse{Allowed: true, Result: raw}
 	}
 	var extension protocol.ToolAction
-	if req.ToolName == "alex_extension_call" {
+	if binding.ExtensionCall {
 		extension = extensionPolicy(ctx, g.hub, req.Arguments)
 	}
-	asksHim := req.ToolName == protocol.ChoiceTool || req.ToolName == protocol.FormerAskTool // which a turn that only reads may do
+	asksHim := binding.Plan == protocol.PlanQuestion // which a turn that only reads may do
 	decision := protocol.EvaluateToolPolicyWithContext(
 		req.ToolName,
 		req.Arguments,
@@ -208,7 +209,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
 			ExtensionRead:    extension == protocol.ActionAllow,
-			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (req.ToolName != ownerRequestTool || !mayAsk(ctx, g.hub, sess)),
+			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (binding.Plan != protocol.PlanOwnerRequest || !mayAsk(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},
@@ -219,7 +220,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 	if lost && decision.Action == protocol.ActionDeny {
 		decision.Reason = say.T(accountChanged)
 	}
-	if (isProjectTool(req.ToolName) || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(ctx, sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
+	if (binding.Project || strings.HasPrefix(req.ToolName, "alex_extension_")) && (!g.hub.extensionOwner(ctx, sess) || len(req.Arguments) > 32768 || store.RedactAndBoundPreview(string(req.Arguments), 32768) != string(req.Arguments)) {
 		decision.Action = protocol.ActionDeny
 		decision.Reason = say.T("只有本人的主助理能用，也不能传入凭据")
 	}
@@ -365,590 +366,635 @@ func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
 }
 
 func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain.Thread, trustDomain string, tool string, argsJSON json.RawMessage) (any, error) {
-	if isProjectTool(tool) {
-		if g.hub == nil || trustDomain != domain.TrustDomainOwner {
-			return nil, say.Errorf("仅限本人主助理")
-		}
-		return g.hub.projectTool(ctx, sess, tool, argsJSON)
-	}
-	if isDeskTool(tool) {
-		return deskTool(ctx, g.hub, sess, th, tool, argsJSON)
-	}
-	switch tool {
-	case ownerRequestTool:
-		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
-	case goToRepositoryTool:
-		return goToRepository(ctx, g.hub, sess, th, argsJSON)
-	case protocol.MeetTool:
-		return meetCards(ctx, g.hub, th.ID, argsJSON)
-	case protocol.HistoryTool:
-		return historyAsked(ctx, g.hub, th, argsJSON)
-	case "alex_extension_list", "alex_extension_call":
-		return g.hub.extension(ctx, sess, tool == "alex_extension_list", argsJSON)
-	case "alex_ping":
-		return map[string]any{"pong": "PONG_ALEX", "session_id": sess.ID, "node_id": sess.NodeID}, nil
-
-	case "alex_worktree_info":
-		return map[string]any{
-			"cwd":           sess.CWD,
-			"worktree_path": sess.WorktreePath,
-			"scope_roots":   sess.ScopeRoots,
-			"prefix_hash":   sess.PrefixHash,
-		}, nil
-
-	case "alex_mission_status":
-		var args struct {
-			MissionID domain.MissionID `json:"mission_id"`
-			All       bool             `json:"all"`
-		}
-		_ = json.Unmarshal(argsJSON, &args)
-		return missionReport(ctx, g.hub, th, args.MissionID, args.All)
-
-	case "alex_mission_revise":
-		var args struct {
-			MissionID domain.MissionID `json:"mission_id"`
-			Goal      string           `json:"goal"`
-			Reason    string           `json:"reason"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		mid := args.MissionID
-		if mid == "" {
-			mid = th.MissionID
-		}
-		m, rev, note, err := reword(ctx, g, sess, th, mid, args.Goal, args.Reason)
-		if err != nil {
-			return nil, err
-		}
-		out := map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo, "revision_id": rev.ID}
-		if note != "" {
-			out["note"] = note
-		}
-		return out, nil
-
-	case "alex_task_update":
-		var args struct {
-			TaskID        domain.TaskID     `json:"task_id"`
-			Status        domain.TaskStatus `json:"status"`
-			ReportSummary string            `json:"report_summary"`
-			TranscriptRef string            `json:"transcript_ref"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		if err := g.store.UpdateTaskReport(ctx, args.TaskID, args.Status, args.ReportSummary, args.TranscriptRef); err != nil {
-			return nil, err
-		}
-		return map[string]any{"task_id": args.TaskID, "status": args.Status}, nil
-
-	case "alex_thread_list":
-		var args listArgs
-		if len(argsJSON) > 0 {
-			if err := json.Unmarshal(argsJSON, &args); err != nil {
-				return nil, err
-			}
-		}
-		out, err := threadList(ctx, g.hub, th, args)
-		if err != nil {
-			return nil, err
-		}
-		turnsBeside(ctx, g.hub, sess, th).mark(ctx, g.hub, out, 40)
-		return out, nil
-
-	case "alex_device_list":
-		return deviceList(ctx, g.hub, sess)
-
-	case deviceSessionsTool:
-		return deviceSessionsFor(ctx, g.hub, sess, argsJSON)
-
-	case "alex_thread_search":
-		var args struct {
-			Query string `json:"query"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		out, err := threadSearch(ctx, g.store, args.Query, th.ID)
-		if err != nil {
-			return nil, err
-		}
-		turnsBeside(ctx, g.hub, sess, th).mark(ctx, g.hub, out, 40)
-		return out, nil
-
-	case protocol.ChoiceTool, protocol.FormerAskTool:
-		return askChoice(ctx, g.hub, sess, th, argsJSON)
-
-	case protocol.ProductTool:
-		return recordProducts(ctx, g.hub, sess, th, argsJSON)
-
-	case "alex_secret_list":
-		if g.vault == nil {
-			return map[string]any{"secrets": []any{}}, nil
-		}
-		metas, err := g.vault.ListSecrets(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"secrets": metas}, nil
-
-	case "alex_secret_use":
-		var args struct {
-			Name    string `json:"name"`
-			Purpose string `json:"purpose,omitempty"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		name := strings.TrimSpace(args.Name)
-		if name == "" {
-			return nil, fmt.Errorf("secret name required")
-		}
-		if g.vault == nil {
-			return nil, fmt.Errorf("vault not configured")
-		}
-		secretVal, scope, err := g.vault.GetSecret(ctx, name)
-		if err != nil {
-			return nil, fmt.Errorf("secret %q unavailable", name)
-		}
-		// Never expose secret plaintext, substrings, length, or reversible digests in output/logs.
-		_ = secretVal
-		handleID := domain.NewID("sec")
-		return map[string]any{
-			"name":      name,
-			"scope":     scope,
-			"verified":  true,
-			"handle_id": handleID,
-			"redacted":  true,
-			"note":      "secret resolved inside Hub vault; plaintext never returned to prompt or logs",
-		}, nil
-
-	case "alex_session_send":
-		if domain.IsExternalTrustDomain(trustDomain) {
-			return nil, fmt.Errorf("alex_session_send disabled in external trust_domain %q", trustDomain)
-		}
-		var args struct {
-			SessionID domain.SessionID `json:"session_id"`
-			ThreadID  domain.ThreadID  `json:"thread_id"`
-			Message   string           `json:"message"`
-			Prompt    string           `json:"prompt"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		targetID := domain.SessionID(strings.TrimSpace(string(args.SessionID)))
-		msg := strings.TrimSpace(args.Message)
-		if msg == "" {
-			msg = strings.TrimSpace(args.Prompt)
-		}
-		if msg == "" {
-			return nil, fmt.Errorf("message required")
-		}
-		if tid := domain.ThreadID(strings.TrimSpace(string(args.ThreadID))); tid != "" {
-			last, err := g.store.GetLatestSessionByThread(ctx, tid)
-			if err != nil || !onlyHis(ctx, g.hub, tid) {
-				return nil, say.Errorf("没有带过去：没有这条对话，或者那里不只本人能看到。thread_id 用 %s 查", recapTool)
-			}
-			targetID = last.ID
-		}
-		if targetID == "" {
-			return nil, fmt.Errorf("thread_id required")
-		}
-		fn := g.sender()
-		if fn == nil {
-			return nil, fmt.Errorf("session_send handler not configured")
-		}
-		return fn(ctx, sess, targetID, msg)
-
-	case "alex_kb_write":
-		if domain.IsExternalTrustDomain(trustDomain) {
-			return nil, fmt.Errorf("alex_kb_write disabled in external trust_domain %q", trustDomain)
-		}
-		var args struct {
-			ID             string         `json:"id"`
-			Title          string         `json:"title"`
-			Content        string         `json:"content"`
-			Kind           string         `json:"kind"`
-			VisibilityRank *int           `json:"visibility_rank"`
-			SourceRef      string         `json:"source_ref"`
-			Links          []sag2.DocLink `json:"links"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(args.Title) == "" || strings.TrimSpace(args.Content) == "" {
-			return nil, fmt.Errorf("title and content required")
-		}
-		vis := domain.VisibilityPrivate
-		if args.VisibilityRank != nil {
-			vis = domain.NormalizeVisibilityRank(*args.VisibilityRank)
-		}
-		// Others find what is marked for them, in every group. A model asks for the
-		// mark, only the owner gives it, also for new text in place of one that has it.
-		trust := trustOf(ctx, g.hub, sess)
-		asks := vis == domain.VisibilityExternalSafe && trust == domain.TrustDomainOwner
-		if vis == domain.VisibilityExternalSafe {
-			vis = domain.VisibilityPrivate
-		}
-		if idx := g.sag2(); idx != nil {
-			doc, supersededID, err := idx.WriteDoc(ctx, sag2.Document{
-				AsksPublic:     asks,
-				ID:             args.ID,
-				AgentID:        string(th.AgentID),
-				Title:          args.Title,
-				Body:           args.Content,
-				Kind:           args.Kind,
-				VisibilityRank: vis,
-				TrustOrigin:    trust,
-				SourceRef:      args.SourceRef,
-				Links:          args.Links,
-			}, 0.72)
-			if err != nil {
-				return nil, err
-			}
-			out := map[string]any{
-				"id":              doc.ID,
-				"path":            doc.Path,
-				"visibility_rank": doc.VisibilityRank,
-				"title":           doc.Title,
-				"superseded_id":   supersededID,
-			}
-			var notes []string
-			if protocol.Scrub(args.Title) != args.Title || protocol.Scrub(args.Content) != args.Content {
-				notes = append(notes, "Credentials were left out and read [REDACTED] now. Tell him so, and that they belong into the vault.")
-			}
-			if asks {
-				notes = append(notes, "Saved as private. Whether others may read it waits for the owner's answer on the knowledge page. Tell him so.")
-			}
-			if len(notes) > 0 {
-				out["note"] = strings.Join(notes, " ")
-			}
-			return out, nil
-		}
-		saved, err := g.store.UpsertKnowledgeItem(ctx, domain.KnowledgeItem{
-			ID:             args.ID,
-			AgentID:        th.AgentID,
-			Title:          protocol.Scrub(args.Title),
-			Content:        protocol.Scrub(args.Content),
-			VisibilityRank: vis,
-			TrustOrigin:    trust,
-			SourceRef:      protocol.Scrub(args.SourceRef),
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"id":              saved.ID,
-			"visibility_rank": saved.VisibilityRank,
-			"title":           saved.Title,
-		}, nil
-
-	case "alex_kb_search":
-		var args struct {
-			Query             string `json:"query"`
-			Limit             int    `json:"limit"`
-			MaxVisibilityRank *int   `json:"max_visibility_rank"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		maxAllowed := domain.VisibilityPrivate
-		if domain.IsExternalTrustDomain(trustDomain) {
-			maxAllowed = domain.VisibilityExternalSafe
-		}
-		effectiveMax := maxAllowed
-		if args.MaxVisibilityRank != nil {
-			reqMax := *args.MaxVisibilityRank
-			if reqMax < domain.VisibilityExternalSafe || reqMax > domain.VisibilityPrivate {
-				effectiveMax = domain.VisibilityExternalSafe
-			} else if reqMax < maxAllowed {
-				effectiveMax = reqMax
-			}
-		}
-		var sources []map[string]string
-		if effectiveMax == domain.VisibilityPrivate {
-			sources = g.hub.externalSources(ctx, sess, args.Query)
-		}
-		if idx := g.sag2(); idx != nil {
-			sr, err := idx.Search(ctx, sag2.SearchRequest{
-				AgentID:           string(th.AgentID),
-				Query:             args.Query,
-				MaxVisibilityRank: effectiveMax,
-				IncludeArchive:    effectiveMax == domain.VisibilityPrivate && g.maySearchArchive(ctx, sess, th, trustDomain),
-				ArchiveAllowed:    func(source string) bool { return g.hub.visibleArchive(ctx, th.AgentID, source) },
-				Limit:             args.Limit,
-				MaxHops:           2,
-			})
-			if err != nil {
-				return nil, err
-			}
-			for i, hit := range sr.Hits {
-				if hit.Kind == "archive" {
-					sr.Hits[i].Title = say.T("已完结 · %s", hit.Title)
-				}
-			}
-			return map[string]any{
-				"trust_domain":        trustDomain,
-				"max_visibility_rank": effectiveMax,
-				"degrade_level":       sr.DegradeLevel,
-				"rewritten_terms":     sr.RewrittenTerms,
-				"degrade_fallback":    sr.DegradeFallback,
-				"related_paths":       sr.RelatedPaths,
-				"items":               sr.Hits, "external_sources": sources,
-			}, nil
-		}
-		items, err := g.store.SearchKnowledgeItems(ctx, th.AgentID, args.Query, effectiveMax, args.Limit)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"trust_domain":        trustDomain,
-			"max_visibility_rank": effectiveMax,
-			"items":               items, "external_sources": sources,
-		}, nil
-
-	case "alex_kb_read":
-		var args struct {
-			DocID string `json:"doc_id"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		docID := strings.TrimSpace(args.DocID)
-		if docID == "" {
-			return nil, fmt.Errorf("doc_id required")
-		}
-		maxAllowed := domain.VisibilityPrivate
-		if domain.IsExternalTrustDomain(trustDomain) {
-			maxAllowed = domain.VisibilityExternalSafe
-		}
-		if idx := g.sag2(); idx != nil {
-			doc, err := idx.ReadDoc(ctx, docID, maxAllowed)
-			if err != nil {
-				return nil, err
-			}
-			if doc.Kind == "archive" && (!g.maySearchArchive(ctx, sess, th, trustDomain) || !g.hub.visibleArchive(ctx, th.AgentID, doc.SourceRef)) {
-				return nil, fmt.Errorf("document unavailable")
-			}
-			if doc.Status != "active" || (doc.AgentID != "shared" && doc.AgentID != string(th.AgentID)) {
-				return nil, fmt.Errorf("document unavailable")
-			}
-			return doc, nil
-		}
-		item, err := g.store.GetKnowledgeItem(ctx, docID, maxAllowed)
-		if err != nil {
-			return nil, err
-		}
-		if item.AgentID != "shared" && item.AgentID != th.AgentID {
-			return nil, fmt.Errorf("document unavailable")
-		}
-		return item, nil
-
-	case "alex_kb_links":
-		var args struct {
-			DocID   string `json:"doc_id"`
-			MaxHops int    `json:"max_hops"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		docID := strings.TrimSpace(args.DocID)
-		if docID == "" {
-			return nil, fmt.Errorf("doc_id required")
-		}
-		maxAllowed := domain.VisibilityPrivate
-		if domain.IsExternalTrustDomain(trustDomain) {
-			maxAllowed = domain.VisibilityExternalSafe
-		}
-		idx := g.sag2()
-		if idx == nil {
-			return nil, fmt.Errorf("sag2 index not configured")
-		}
-		edges, err := idx.LinksForAgent(ctx, string(th.AgentID), docID, args.MaxHops, maxAllowed)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"doc_id": docID, "max_visibility_rank": maxAllowed, "links": edges}, nil
-
-	case "alex_kb_forget":
-		if domain.IsExternalTrustDomain(trustDomain) {
-			return nil, fmt.Errorf("alex_kb_forget disabled in external trust_domain %q", trustDomain)
-		}
-		var args struct {
-			DocID string `json:"doc_id"`
-			Purge bool   `json:"purge"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		docID := strings.TrimSpace(args.DocID)
-		if docID == "" {
-			return nil, fmt.Errorf("doc_id required")
-		}
-		idx := g.sag2()
-		if idx == nil {
-			return nil, fmt.Errorf("sag2 index not configured")
-		}
-		doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
-		if err != nil || doc.AgentID != string(th.AgentID) || doc.Kind == "archive" && !g.maySearchArchive(ctx, sess, th, trustDomain) {
-			return nil, fmt.Errorf("document unavailable")
-		}
-		out := map[string]any{"doc_id": docID}
-		if args.Purge {
-			if out["purged"], err = idx.Purge(ctx, docID); err != nil {
-				return nil, err
-			}
-		} else {
-			if out["trashed_to"], err = idx.Forget(ctx, docID); err != nil {
-				return nil, err
-			}
-			out["recovery_window_hours"] = 24
-		}
-		// What he said before under the same title counts again.
-		left, err := idx.ListOwnerMemories(ctx, doc.AgentID)
-		if i := slices.IndexFunc(left, func(m sag2.MemoryEntry) bool {
-			return strings.EqualFold(strings.TrimSpace(m.Title), strings.TrimSpace(doc.Title))
-		}); err == nil && doc.Kind == "memory" && i >= 0 {
-			out["counts_now"] = left[i]
-			out["note"] = "同一个标题下还有 counts_now 这一条，现在以它为准。把它的内容告诉本人，由他决定要不要也忘掉"
-		}
-		return out, nil
-
-	case "alex_im_history", "alex_im_search":
-		var args struct {
-			ChatID string `json:"chat_id"`
-			Query  string `json:"query"`
-			Limit  int    `json:"limit"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		search := tool == "alex_im_search"
-		query := strings.ToLower(strings.TrimSpace(args.Query))
-		if search && query == "" {
-			return nil, fmt.Errorf("query required")
-		}
-		args.ChatID = strings.TrimSpace(args.ChatID)
-		if domain.IsExternalTrustDomain(trustDomain) {
-			own := strings.TrimPrefix(strings.TrimPrefix(trustDomain, "ext:"), "dm:")
-			if strings.HasPrefix(own, "bot:") {
-				return nil, fmt.Errorf("secondary bot history unavailable")
-			}
-			if own == "" || (args.ChatID != "" && args.ChatID != own) {
-				return nil, fmt.Errorf("outside session chat")
-			}
-			args.ChatID = own
-		}
-		fc := g.feishu()
-		if fc == nil {
-			return nil, fmt.Errorf("feishu connector not configured")
-		}
-		if args.Limit <= 0 {
-			args.Limit = 10
-		}
-		args.Limit = min(50, args.Limit)
-		var msgs []FeishuMessage
-		var cov string
-		var err error
-		source := "feishu:" + args.ChatID
-		if args.ChatID != "" {
-			window := args.Limit
-			if search {
-				window = 50
-			}
-			msgs, cov, err = fc.ListRecentMessages(ctx, args.ChatID, window)
-			if search {
-				cov = "recent:50:" + cov
-			}
-		} else if search {
-			msgs, cov, err = fc.SearchMessages(ctx, args.Query, args.Limit)
-			if errors.Is(err, errSearchNeedsChat) {
-				return notSearched(), nil
-			}
-			source = "feishu:search"
-		} else {
-			return nil, fmt.Errorf("chat_id required")
-		}
-		if err != nil {
-			return nil, err
-		}
-		var sb strings.Builder
-		count := 0
-		for _, m := range msgs {
-			if args.ChatID != "" && m.ChatID != "" && m.ChatID != args.ChatID {
-				continue
-			}
-			if m.Content == "" || m.Content == feishuPlaceholderCardText || (search && args.ChatID != "" && !strings.Contains(strings.ToLower(m.Content), query)) {
-				continue
-			}
-			fmt.Fprintf(&sb, "[%s by %s]: %s\n", m.MessageID, m.SenderID, m.Content)
-			count++
-			if count >= args.Limit {
-				break
-			}
-		}
-		wrapped, nonce := WrapExternalData(source, cov, strings.TrimSpace(sb.String()))
-		return map[string]any{"trust_origin": "external", "coverage": cov, "nonce": nonce, "count": count, "wrapped_content": wrapped}, nil
-
-	case "alex_read_file_scoped":
-		var args struct {
-			Path string `json:"path"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		if !protocol.IsWithinScopeRoots(args.Path, sess.ScopeRoots) {
-			return nil, fmt.Errorf("path %q outside session scope_roots", args.Path)
-		}
-		nfs := g.fsClient()
-		if nfs == nil {
-			return nil, fmt.Errorf("node filesystem RPC not configured")
-		}
-		res, err := nfs.ReadFile(ctx, sess.NodeID, protocol.NodeFSReadParams{
-			SessionID:  sess.ID,
-			Path:       args.Path,
-			ScopeRoots: sess.ScopeRoots,
-			MaxBytes:   4096,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"path":      res.Path,
-			"content":   res.Content,
-			"truncated": res.Truncated,
-		}, nil
-
-	case "alex_write_file_scoped":
-		var args struct {
-			Path    string `json:"path"`
-			Content string `json:"content"`
-		}
-		if err := json.Unmarshal(argsJSON, &args); err != nil {
-			return nil, err
-		}
-		if !protocol.IsWithinScopeRoots(args.Path, sess.ScopeRoots) {
-			return nil, fmt.Errorf("path %q outside session scope_roots", args.Path)
-		}
-		nfs := g.fsClient()
-		if nfs == nil {
-			return nil, fmt.Errorf("node filesystem RPC not configured")
-		}
-		res, err := nfs.WriteFile(ctx, sess.NodeID, protocol.NodeFSWriteParams{
-			SessionID:  sess.ID,
-			Path:       args.Path,
-			Content:    args.Content,
-			ScopeRoots: sess.ScopeRoots,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"path":          res.Path,
-			"bytes_written": res.BytesWritten,
-		}, nil
-
-	default:
+	binding, ok := protocol.LookupBuiltin(tool)
+	if !ok || binding.Run == nil {
 		return nil, fmt.Errorf("unhandled tool %q (len=%d)", strings.TrimSpace(tool), len(argsJSON))
 	}
+	if binding.Offer == protocol.DeskOnly {
+		h := g.hub
+		if h == nil || !isDesk(ctx, h, th.ID) && !satThere(ctx, h, th.ID) || !h.localProfileAllowed(ctx, th) {
+			return nil, say.Errorf("只有坐过总台的对话能用这个工具")
+		}
+	}
+	return binding.Run(&builtinCall{g: g, sess: sess, th: th, trustDomain: trustDomain, tool: tool, args: argsJSON}, ctx)
+}
+
+type builtinCall struct {
+	g                 *MCPGateway
+	sess              domain.Session
+	th                domain.Thread
+	trustDomain, tool string
+	args              json.RawMessage
+}
+
+func (c *builtinCall) Project(ctx context.Context) (any, error) {
+	if c.g.hub == nil || c.trustDomain != domain.TrustDomainOwner {
+		return nil, say.Errorf("仅限本人主助理")
+	}
+	return c.g.hub.projectTool(ctx, c.sess, c.tool, c.args)
+}
+
+func (c *builtinCall) OwnerRequest(ctx context.Context) (any, error) {
+	return ownerRequest(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) GoToRepository(ctx context.Context) (any, error) {
+	return goToRepository(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) Meet(ctx context.Context) (any, error) {
+	return meetCards(ctx, c.g.hub, c.th.ID, c.args)
+}
+
+func (c *builtinCall) History(ctx context.Context) (any, error) {
+	return historyAsked(ctx, c.g.hub, c.th, c.args)
+}
+
+func (c *builtinCall) Extension(ctx context.Context) (any, error) {
+	return c.g.hub.extension(ctx, c.sess, c.tool == "alex_extension_list", c.args)
+}
+
+func (c *builtinCall) Ping(ctx context.Context) (any, error) {
+	return map[string]any{"pong": "PONG_ALEX", "session_id": c.sess.ID, "node_id": c.sess.NodeID}, nil
+}
+
+func (c *builtinCall) WorktreeInfo(ctx context.Context) (any, error) {
+	return map[string]any{
+		"cwd":           c.sess.CWD,
+		"worktree_path": c.sess.WorktreePath,
+		"scope_roots":   c.sess.ScopeRoots,
+		"prefix_hash":   c.sess.PrefixHash,
+	}, nil
+}
+
+func (c *builtinCall) MissionStatus(ctx context.Context) (any, error) {
+	var args struct {
+		MissionID domain.MissionID `json:"mission_id"`
+		All       bool             `json:"all"`
+	}
+	_ = json.Unmarshal(c.args, &args)
+	return missionReport(ctx, c.g.hub, c.th, args.MissionID, args.All)
+}
+
+func (c *builtinCall) MissionRevise(ctx context.Context) (any, error) {
+	var args struct {
+		MissionID domain.MissionID `json:"mission_id"`
+		Goal      string           `json:"goal"`
+		Reason    string           `json:"reason"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	mid := args.MissionID
+	if mid == "" {
+		mid = c.th.MissionID
+	}
+	m, rev, note, err := reword(ctx, c.g, c.sess, c.th, mid, args.Goal, args.Reason)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"mission_id": m.ID, "revision_no": rev.RevisionNo, "revision_id": rev.ID}
+	if note != "" {
+		out["note"] = note
+	}
+	return out, nil
+}
+
+func (c *builtinCall) TaskUpdate(ctx context.Context) (any, error) {
+	var args struct {
+		TaskID        domain.TaskID     `json:"task_id"`
+		Status        domain.TaskStatus `json:"status"`
+		ReportSummary string            `json:"report_summary"`
+		TranscriptRef string            `json:"transcript_ref"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	if err := c.g.store.UpdateTaskReport(ctx, args.TaskID, args.Status, args.ReportSummary, args.TranscriptRef); err != nil {
+		return nil, err
+	}
+	return map[string]any{"task_id": args.TaskID, "status": args.Status}, nil
+}
+
+func (c *builtinCall) ThreadList(ctx context.Context) (any, error) {
+	var args listArgs
+	if len(c.args) > 0 {
+		if err := json.Unmarshal(c.args, &args); err != nil {
+			return nil, err
+		}
+	}
+	out, err := threadList(ctx, c.g.hub, c.th, args)
+	if err != nil {
+		return nil, err
+	}
+	turnsBeside(ctx, c.g.hub, c.sess, c.th).mark(ctx, c.g.hub, out, 40)
+	return out, nil
+}
+
+func (c *builtinCall) DeviceList(ctx context.Context) (any, error) {
+	return deviceList(ctx, c.g.hub, c.sess)
+}
+
+func (c *builtinCall) DeviceSessions(ctx context.Context) (any, error) {
+	return deviceSessionsFor(ctx, c.g.hub, c.sess, c.args)
+}
+
+func (c *builtinCall) ThreadSearch(ctx context.Context) (any, error) {
+	var args struct {
+		Query string `json:"query"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	out, err := threadSearch(ctx, c.g.store, args.Query, c.th.ID)
+	if err != nil {
+		return nil, err
+	}
+	turnsBeside(ctx, c.g.hub, c.sess, c.th).mark(ctx, c.g.hub, out, 40)
+	return out, nil
+}
+
+func (c *builtinCall) AskChoice(ctx context.Context) (any, error) {
+	return askChoice(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) Product(ctx context.Context) (any, error) {
+	return recordProducts(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
+func (c *builtinCall) SecretList(ctx context.Context) (any, error) {
+	if c.g.vault == nil {
+		return map[string]any{"secrets": []any{}}, nil
+	}
+	metas, err := c.g.vault.ListSecrets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"secrets": metas}, nil
+}
+
+func (c *builtinCall) SecretUse(ctx context.Context) (any, error) {
+	var args struct {
+		Name    string `json:"name"`
+		Purpose string `json:"purpose,omitempty"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(args.Name)
+	if name == "" {
+		return nil, fmt.Errorf("secret name required")
+	}
+	if c.g.vault == nil {
+		return nil, fmt.Errorf("vault not configured")
+	}
+	secretVal, scope, err := c.g.vault.GetSecret(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("secret %q unavailable", name)
+	}
+	// Never expose secret plaintext, substrings, length, or reversible digests in output/logs.
+	_ = secretVal
+	handleID := domain.NewID("sec")
+	return map[string]any{
+		"name":      name,
+		"scope":     scope,
+		"verified":  true,
+		"handle_id": handleID,
+		"redacted":  true,
+		"note":      "secret resolved inside Hub vault; plaintext never returned to prompt or logs",
+	}, nil
+}
+
+func (c *builtinCall) SessionSend(ctx context.Context) (any, error) {
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		return nil, fmt.Errorf("alex_session_send disabled in external trust_domain %q", c.trustDomain)
+	}
+	var args struct {
+		SessionID domain.SessionID `json:"session_id"`
+		ThreadID  domain.ThreadID  `json:"thread_id"`
+		Message   string           `json:"message"`
+		Prompt    string           `json:"prompt"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	targetID := domain.SessionID(strings.TrimSpace(string(args.SessionID)))
+	msg := strings.TrimSpace(args.Message)
+	if msg == "" {
+		msg = strings.TrimSpace(args.Prompt)
+	}
+	if msg == "" {
+		return nil, fmt.Errorf("message required")
+	}
+	if tid := domain.ThreadID(strings.TrimSpace(string(args.ThreadID))); tid != "" {
+		last, err := c.g.store.GetLatestSessionByThread(ctx, tid)
+		if err != nil || !onlyHis(ctx, c.g.hub, tid) {
+			return nil, say.Errorf("没有带过去：没有这条对话，或者那里不只本人能看到。thread_id 用 %s 查", recapTool)
+		}
+		targetID = last.ID
+	}
+	if targetID == "" {
+		return nil, fmt.Errorf("thread_id required")
+	}
+	fn := c.g.sender()
+	if fn == nil {
+		return nil, fmt.Errorf("session_send handler not configured")
+	}
+	return fn(ctx, c.sess, targetID, msg)
+}
+
+func (c *builtinCall) KBWrite(ctx context.Context) (any, error) {
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		return nil, fmt.Errorf("alex_kb_write disabled in external trust_domain %q", c.trustDomain)
+	}
+	var args struct {
+		ID             string         `json:"id"`
+		Title          string         `json:"title"`
+		Content        string         `json:"content"`
+		Kind           string         `json:"kind"`
+		VisibilityRank *int           `json:"visibility_rank"`
+		SourceRef      string         `json:"source_ref"`
+		Links          []sag2.DocLink `json:"links"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(args.Title) == "" || strings.TrimSpace(args.Content) == "" {
+		return nil, fmt.Errorf("title and content required")
+	}
+	vis := domain.VisibilityPrivate
+	if args.VisibilityRank != nil {
+		vis = domain.NormalizeVisibilityRank(*args.VisibilityRank)
+	}
+	// Others find what is marked for them, in every group. A model asks for the
+	// mark, only the owner gives it, also for new text in place of one that has it.
+	trust := trustOf(ctx, c.g.hub, c.sess)
+	asks := vis == domain.VisibilityExternalSafe && trust == domain.TrustDomainOwner
+	if vis == domain.VisibilityExternalSafe {
+		vis = domain.VisibilityPrivate
+	}
+	if idx := c.g.sag2(); idx != nil {
+		doc, supersededID, err := idx.WriteDoc(ctx, sag2.Document{
+			AsksPublic:     asks,
+			ID:             args.ID,
+			AgentID:        string(c.th.AgentID),
+			Title:          args.Title,
+			Body:           args.Content,
+			Kind:           args.Kind,
+			VisibilityRank: vis,
+			TrustOrigin:    trust,
+			SourceRef:      args.SourceRef,
+			Links:          args.Links,
+		}, 0.72)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{
+			"id":              doc.ID,
+			"path":            doc.Path,
+			"visibility_rank": doc.VisibilityRank,
+			"title":           doc.Title,
+			"superseded_id":   supersededID,
+		}
+		var notes []string
+		if protocol.Scrub(args.Title) != args.Title || protocol.Scrub(args.Content) != args.Content {
+			notes = append(notes, "Credentials were left out and read [REDACTED] now. Tell him so, and that they belong into the vault.")
+		}
+		if asks {
+			notes = append(notes, "Saved as private. Whether others may read it waits for the owner's answer on the knowledge page. Tell him so.")
+		}
+		if len(notes) > 0 {
+			out["note"] = strings.Join(notes, " ")
+		}
+		return out, nil
+	}
+	saved, err := c.g.store.UpsertKnowledgeItem(ctx, domain.KnowledgeItem{
+		ID:             args.ID,
+		AgentID:        c.th.AgentID,
+		Title:          protocol.Scrub(args.Title),
+		Content:        protocol.Scrub(args.Content),
+		VisibilityRank: vis,
+		TrustOrigin:    trust,
+		SourceRef:      protocol.Scrub(args.SourceRef),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"id":              saved.ID,
+		"visibility_rank": saved.VisibilityRank,
+		"title":           saved.Title,
+	}, nil
+}
+
+func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
+	var args struct {
+		Query             string `json:"query"`
+		Limit             int    `json:"limit"`
+		MaxVisibilityRank *int   `json:"max_visibility_rank"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	maxAllowed := domain.VisibilityPrivate
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		maxAllowed = domain.VisibilityExternalSafe
+	}
+	effectiveMax := maxAllowed
+	if args.MaxVisibilityRank != nil {
+		reqMax := *args.MaxVisibilityRank
+		if reqMax < domain.VisibilityExternalSafe || reqMax > domain.VisibilityPrivate {
+			effectiveMax = domain.VisibilityExternalSafe
+		} else if reqMax < maxAllowed {
+			effectiveMax = reqMax
+		}
+	}
+	var sources []map[string]string
+	if effectiveMax == domain.VisibilityPrivate {
+		sources = c.g.hub.externalSources(ctx, c.sess, args.Query)
+	}
+	if idx := c.g.sag2(); idx != nil {
+		sr, err := idx.Search(ctx, sag2.SearchRequest{
+			AgentID:           string(c.th.AgentID),
+			Query:             args.Query,
+			MaxVisibilityRank: effectiveMax,
+			IncludeArchive:    effectiveMax == domain.VisibilityPrivate && c.g.maySearchArchive(ctx, c.sess, c.th, c.trustDomain),
+			ArchiveAllowed:    func(source string) bool { return c.g.hub.visibleArchive(ctx, c.th.AgentID, source) },
+			Limit:             args.Limit,
+			MaxHops:           2,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for i, hit := range sr.Hits {
+			if hit.Kind == "archive" {
+				sr.Hits[i].Title = say.T("已完结 · %s", hit.Title)
+			}
+		}
+		return map[string]any{
+			"trust_domain":        c.trustDomain,
+			"max_visibility_rank": effectiveMax,
+			"degrade_level":       sr.DegradeLevel,
+			"rewritten_terms":     sr.RewrittenTerms,
+			"degrade_fallback":    sr.DegradeFallback,
+			"related_paths":       sr.RelatedPaths,
+			"items":               sr.Hits, "external_sources": sources,
+		}, nil
+	}
+	items, err := c.g.store.SearchKnowledgeItems(ctx, c.th.AgentID, args.Query, effectiveMax, args.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"trust_domain":        c.trustDomain,
+		"max_visibility_rank": effectiveMax,
+		"items":               items, "external_sources": sources,
+	}, nil
+}
+
+func (c *builtinCall) KBRead(ctx context.Context) (any, error) {
+	var args struct {
+		DocID string `json:"doc_id"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	docID := strings.TrimSpace(args.DocID)
+	if docID == "" {
+		return nil, fmt.Errorf("doc_id required")
+	}
+	maxAllowed := domain.VisibilityPrivate
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		maxAllowed = domain.VisibilityExternalSafe
+	}
+	if idx := c.g.sag2(); idx != nil {
+		doc, err := idx.ReadDoc(ctx, docID, maxAllowed)
+		if err != nil {
+			return nil, err
+		}
+		if doc.Kind == "archive" && (!c.g.maySearchArchive(ctx, c.sess, c.th, c.trustDomain) || !c.g.hub.visibleArchive(ctx, c.th.AgentID, doc.SourceRef)) {
+			return nil, fmt.Errorf("document unavailable")
+		}
+		if doc.Status != "active" || (doc.AgentID != "shared" && doc.AgentID != string(c.th.AgentID)) {
+			return nil, fmt.Errorf("document unavailable")
+		}
+		return doc, nil
+	}
+	item, err := c.g.store.GetKnowledgeItem(ctx, docID, maxAllowed)
+	if err != nil {
+		return nil, err
+	}
+	if item.AgentID != "shared" && item.AgentID != c.th.AgentID {
+		return nil, fmt.Errorf("document unavailable")
+	}
+	return item, nil
+}
+
+func (c *builtinCall) KBLinks(ctx context.Context) (any, error) {
+	var args struct {
+		DocID   string `json:"doc_id"`
+		MaxHops int    `json:"max_hops"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	docID := strings.TrimSpace(args.DocID)
+	if docID == "" {
+		return nil, fmt.Errorf("doc_id required")
+	}
+	maxAllowed := domain.VisibilityPrivate
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		maxAllowed = domain.VisibilityExternalSafe
+	}
+	idx := c.g.sag2()
+	if idx == nil {
+		return nil, fmt.Errorf("sag2 index not configured")
+	}
+	edges, err := idx.LinksForAgent(ctx, string(c.th.AgentID), docID, args.MaxHops, maxAllowed)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"doc_id": docID, "max_visibility_rank": maxAllowed, "links": edges}, nil
+}
+
+func (c *builtinCall) KBForget(ctx context.Context) (any, error) {
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		return nil, fmt.Errorf("alex_kb_forget disabled in external trust_domain %q", c.trustDomain)
+	}
+	var args struct {
+		DocID string `json:"doc_id"`
+		Purge bool   `json:"purge"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	docID := strings.TrimSpace(args.DocID)
+	if docID == "" {
+		return nil, fmt.Errorf("doc_id required")
+	}
+	idx := c.g.sag2()
+	if idx == nil {
+		return nil, fmt.Errorf("sag2 index not configured")
+	}
+	doc, err := idx.ReadDoc(ctx, docID, domain.VisibilityPrivate)
+	if err != nil || doc.AgentID != string(c.th.AgentID) || doc.Kind == "archive" && !c.g.maySearchArchive(ctx, c.sess, c.th, c.trustDomain) {
+		return nil, fmt.Errorf("document unavailable")
+	}
+	out := map[string]any{"doc_id": docID}
+	if args.Purge {
+		if out["purged"], err = idx.Purge(ctx, docID); err != nil {
+			return nil, err
+		}
+	} else {
+		if out["trashed_to"], err = idx.Forget(ctx, docID); err != nil {
+			return nil, err
+		}
+		out["recovery_window_hours"] = 24
+	}
+	// What he said before under the same title counts again.
+	left, err := idx.ListOwnerMemories(ctx, doc.AgentID)
+	if i := slices.IndexFunc(left, func(m sag2.MemoryEntry) bool {
+		return strings.EqualFold(strings.TrimSpace(m.Title), strings.TrimSpace(doc.Title))
+	}); err == nil && doc.Kind == "memory" && i >= 0 {
+		out["counts_now"] = left[i]
+		out["note"] = "同一个标题下还有 counts_now 这一条，现在以它为准。把它的内容告诉本人，由他决定要不要也忘掉"
+	}
+	return out, nil
+}
+
+func (c *builtinCall) IM(ctx context.Context) (any, error) {
+	var args struct {
+		ChatID string `json:"chat_id"`
+		Query  string `json:"query"`
+		Limit  int    `json:"limit"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	search := c.tool == "alex_im_search"
+	query := strings.ToLower(strings.TrimSpace(args.Query))
+	if search && query == "" {
+		return nil, fmt.Errorf("query required")
+	}
+	args.ChatID = strings.TrimSpace(args.ChatID)
+	if domain.IsExternalTrustDomain(c.trustDomain) {
+		own := strings.TrimPrefix(strings.TrimPrefix(c.trustDomain, "ext:"), "dm:")
+		if strings.HasPrefix(own, "bot:") {
+			return nil, fmt.Errorf("secondary bot history unavailable")
+		}
+		if own == "" || (args.ChatID != "" && args.ChatID != own) {
+			return nil, fmt.Errorf("outside session chat")
+		}
+		args.ChatID = own
+	}
+	fc := c.g.feishu()
+	if fc == nil {
+		return nil, fmt.Errorf("feishu connector not configured")
+	}
+	if args.Limit <= 0 {
+		args.Limit = 10
+	}
+	args.Limit = min(50, args.Limit)
+	var msgs []FeishuMessage
+	var cov string
+	var err error
+	source := "feishu:" + args.ChatID
+	if args.ChatID != "" {
+		window := args.Limit
+		if search {
+			window = 50
+		}
+		msgs, cov, err = fc.ListRecentMessages(ctx, args.ChatID, window)
+		if search {
+			cov = "recent:50:" + cov
+		}
+	} else if search {
+		msgs, cov, err = fc.SearchMessages(ctx, args.Query, args.Limit)
+		if errors.Is(err, errSearchNeedsChat) {
+			return notSearched(), nil
+		}
+		source = "feishu:search"
+	} else {
+		return nil, fmt.Errorf("chat_id required")
+	}
+	if err != nil {
+		return nil, err
+	}
+	var sb strings.Builder
+	count := 0
+	for _, m := range msgs {
+		if args.ChatID != "" && m.ChatID != "" && m.ChatID != args.ChatID {
+			continue
+		}
+		if m.Content == "" || m.Content == feishuPlaceholderCardText || (search && args.ChatID != "" && !strings.Contains(strings.ToLower(m.Content), query)) {
+			continue
+		}
+		fmt.Fprintf(&sb, "[%s by %s]: %s\n", m.MessageID, m.SenderID, m.Content)
+		count++
+		if count >= args.Limit {
+			break
+		}
+	}
+	wrapped, nonce := WrapExternalData(source, cov, strings.TrimSpace(sb.String()))
+	return map[string]any{"trust_origin": "external", "coverage": cov, "nonce": nonce, "count": count, "wrapped_content": wrapped}, nil
+}
+
+func (c *builtinCall) ReadFileScoped(ctx context.Context) (any, error) {
+	var args struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	if !protocol.IsWithinScopeRoots(args.Path, c.sess.ScopeRoots) {
+		return nil, fmt.Errorf("path %q outside session scope_roots", args.Path)
+	}
+	nfs := c.g.fsClient()
+	if nfs == nil {
+		return nil, fmt.Errorf("node filesystem RPC not configured")
+	}
+	res, err := nfs.ReadFile(ctx, c.sess.NodeID, protocol.NodeFSReadParams{
+		SessionID:  c.sess.ID,
+		Path:       args.Path,
+		ScopeRoots: c.sess.ScopeRoots,
+		MaxBytes:   4096,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"path":      res.Path,
+		"content":   res.Content,
+		"truncated": res.Truncated,
+	}, nil
+}
+
+func (c *builtinCall) WriteFileScoped(ctx context.Context) (any, error) {
+	var args struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(c.args, &args); err != nil {
+		return nil, err
+	}
+	if !protocol.IsWithinScopeRoots(args.Path, c.sess.ScopeRoots) {
+		return nil, fmt.Errorf("path %q outside session scope_roots", args.Path)
+	}
+	nfs := c.g.fsClient()
+	if nfs == nil {
+		return nil, fmt.Errorf("node filesystem RPC not configured")
+	}
+	res, err := nfs.WriteFile(ctx, c.sess.NodeID, protocol.NodeFSWriteParams{
+		SessionID:  c.sess.ID,
+		Path:       args.Path,
+		Content:    args.Content,
+		ScopeRoots: c.sess.ScopeRoots,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"path":          res.Path,
+		"bytes_written": res.BytesWritten,
+	}, nil
 }

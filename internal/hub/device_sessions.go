@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	deviceSessionsTool = "alex_device_sessions"
+	deviceSessionsTool = protocol.DeviceSessionsTool
 	manySessions       = 25_000 // all tools of a device together
 )
 

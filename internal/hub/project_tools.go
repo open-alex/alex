@@ -34,9 +34,6 @@ type projectBrief struct {
 	Repositories          []store.RepositoryLink
 }
 
-var projectTools = []string{"alex_scan_repositories", "alex_list_projects", "alex_list_repositories", "alex_get_project_meta", "alex_suggest_project_repositories", "alex_prepare_project"}
-
-func isProjectTool(tool string) bool { return slices.Contains(projectTools, tool) }
 func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool string, args json.RawMessage) (any, error) {
 	if !h.extensionOwner(ctx, session) {
 		return nil, say.Errorf("只有本人的主助理能用")

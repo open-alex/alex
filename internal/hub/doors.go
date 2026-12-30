@@ -17,10 +17,8 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// Everything that changes something is listed here with who may do it: each HTTP
-// request that writes, and each tool a model can write with. What is not on the
-// list does not work. A new entry needs a line, and the one question to answer is
-// whose the thing is that it changes. A GET is here only if it changes something.
+// Write routes say who may change a thing. Tools declare the same in
+// protocol.Builtin. A GET is here only if it changes something.
 
 type door struct {
 	who   who
@@ -210,25 +208,26 @@ var doors = map[string]door{
 	"/mcp/":                            {who: anybody, why: "as /mcp"},
 }
 
-// These are for models. Reading tools are not on the list. In a turn that only
-// reads, none of these is offered.
-var toolDoors = map[string]door{
-	ownerRequestTool:         {who: onlyTheOwner}, // ownerRequest looks for his very sentence
-	protocol.DeskStartTool:   {who: onlyTheOwner}, // deskStart looks whose turn it is, and only his desk has it
-	protocol.DeskStopTool:    {who: onlyTheOwner}, // it only asks him, see deskStop
-	protocol.DeskPassTool:    {who: onlyTheOwner}, // deskPass sends on his own words and nothing else
-	"alex_mission_revise":    {who: whoseItIs, about: "goal", say: notYourGoal},
-	"alex_task_update":       {who: whoseItIs, about: "task", say: notYourGoal},
-	"alex_session_send":      {who: whoeverSpeaks}, // goes on in the name of the turn it is called in, see aModel
-	"alex_kb_write":          {who: anybody, why: "what others have it write down is kept apart from what the owner said, see trustOf"},
-	"alex_kb_forget":         {who: anybody, why: "asks for approval every time"},
-	"alex_secret_use":        {who: anybody, why: "asks for approval every time"},
-	"alex_extension_call":    {who: anybody, why: "owner-reviewed reads only in picked groups, writes require owner approval"},
-	"alex_write_file_scoped": {who: anybody, why: "only below the directories of its own conversation, and asks for approval every time"},
-	protocol.ChoiceTool:      {who: onlyTheOwner}, // askChoice looks whose turn it is
-	protocol.FormerAskTool:   {who: onlyTheOwner}, // the same
-	protocol.ProductTool:     {who: onlyTheOwner}, // recordProducts looks whose turn it is
-}
+// Reading is covered by the policy. For writes the handler checks owner-only
+// actions, while letsTool checks the named goal or task before dispatch.
+var toolDoors = func() map[string]door {
+	out := make(map[string]door)
+	for _, tool := range protocol.Builtins() {
+		switch tool.Who {
+		case protocol.ToolOwner:
+			out[tool.Name] = door{who: onlyTheOwner}
+		case protocol.GoalOwner:
+			out[tool.Name] = door{who: whoseItIs, about: "goal", say: notYourGoal}
+		case protocol.TaskOwner:
+			out[tool.Name] = door{who: whoseItIs, about: "task", say: notYourGoal}
+		case protocol.ToolSpeaker:
+			out[tool.Name] = door{who: whoeverSpeaks}
+		case protocol.ToolAnyone:
+			out[tool.Name] = door{who: anybody, why: tool.Why}
+		}
+	}
+	return out
+}()
 
 // thing is something of somebody's, by what a path calls it.
 type thing struct{ kind, id string }
@@ -434,7 +433,7 @@ func notTaken(err error) int {
 
 // letsTool refuses a tool in a turn that works for somebody who may not do that.
 func letsTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, tool string, args json.RawMessage) error {
-	if protocol.DefaultToolPolicies()[tool].Tier == protocol.TierRead {
+	if b, ok := protocol.LookupBuiltin(tool); ok && b.Tier == protocol.TierRead {
 		return nil
 	}
 	d, listed := toolDoors[tool]
