@@ -26,6 +26,9 @@ async function begin(page) {
   await expect(pane(page, "move")).toContainText("答搬家清单");
 }
 async function drag(page, from, x, y, drop = true) {
+  // 刚打开的标签还在长宽、并组；量早了，按下去的是挪过来的组名。
+  await still(page);
+  await from.hover();
   const at = await from.boundingBox();
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await page.mouse.down();

@@ -177,6 +177,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   await oldReply.scrollIntoViewIfNeeded();
   await capture(page, "history-markdown");
   await page.goto("/c/" + thread);
+  await showAll(page);
   await arrange(page, "按状态");
   const row = inGroup(page, "s:done").locator(`[data-thread="${thread}"]`);
   await expect(row).toHaveAttribute("title", /已回复/);
