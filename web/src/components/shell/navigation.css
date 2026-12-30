@@ -121,3 +121,11 @@
   outline-offset: -2px;
 }
 .look.sh-frame .topbar [data-remote-access] svg { flex: none; }
+
+/* 已读的普通回复让出文字给更新时间，待本人处理的仍有图标和短说明。 */
+.look .hm-replied { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.look .hm-replied svg { opacity: .8; }
+.look .hm-tree .hm-show-all { display: block; margin: 5px auto 0; padding: 5px 10px; color: var(--link); }
+.look .hm-tree .hm-show-all:hover { text-decoration: underline; }
+.look .hm-tree [data-empty-run] { padding-block: 18px; text-align: center; color: var(--secondary); }
+.look .hm-tree .sb-seg button .num { flex: none; font-variant-numeric: tabular-nums; }

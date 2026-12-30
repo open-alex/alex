@@ -27,6 +27,7 @@ for (const theme of ["light", "dark"])
       await capture(page, "home");
 
       await tab(page, "对话").click();
+      await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
       await expect(drawer(page).getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ })).toHaveText("等你2");
       await expect(drawer(page).getByRole("treeitem", { level: 1 }).locator(".n")).toHaveText(["阅读小站", "家里", "工作", "账本", "没归项目"]);
       await still(page);

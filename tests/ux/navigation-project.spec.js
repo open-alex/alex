@@ -129,6 +129,8 @@ for (const width of [1440, 320]) {
     await capture(page, "failed-only");
     await failures.click();
     await expect(failures).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".sb-seg [data-v=run]")).toHaveAttribute("aria-pressed", "true");
+    await page.locator(".sb-seg [data-v=all]").click();
     await expect(tree(page)).toContainText("每周书单");
   });
 

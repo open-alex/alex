@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { enter, folders } from "./home.js";
-import { talk } from "./sidebar.js";
+import { showAll, talk } from "./sidebar.js";
 
 // 有量的那个库里有三台在线的设备。哪台做的，看对话里写的设备，再向它要目录核对。
 test.use({ volume: true });
@@ -136,6 +136,7 @@ test.describe("域名入口，仓库只在书房台式机上", () => {
     const { messages } = await (await request.get("/api/v1/threads/" + now.ThreadID)).json();
     const said = messages.find((m) => m.SenderType === "user").ExternalMsgID;
     expect((await request.post("/api/v1/channels/feishu/recall", { data: { message_id: said } })).ok()).toBeTruthy();
+    await showAll(page);
     await expect(talk(page, /^已撤回 · \d\d:\d\d/).first()).toBeVisible();
     await expect(page.getByText("该飞书消息已撤回 · 正文已隐藏")).toHaveCount(1);
     await expect(page.getByText(text, { exact: true })).toHaveCount(0);

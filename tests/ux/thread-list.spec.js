@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, expect, capture, bar, searchBox } from "./fixture.js";
-import { act, arrange, inGroup, openTree, seek, still } from "./sidebar.js";
+import { showAll, act, arrange, inGroup, openTree, seek, still } from "./sidebar.js";
 
 // Two months of conversations, the way the owner opens them: signed in, through the domain.
 test.use({ entry: "domain", volume: true });
@@ -37,6 +37,7 @@ for (const width of [390, 1066, 1440])
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/c");
     await openTree(page);
+    await showAll(page);
     await expect(total(page)).toHaveText("300");
     await capture(page, "list-" + width);
     await toTheEnd(page);
@@ -78,7 +79,7 @@ it("搜标题和按设备筛选在全部对话里找，不只在已经取到的�
 });
 
 for (const width of [390, 1440])
-  it(width + "px 从首页点两次能打开昨晚的一条", async ({ page, titles }) => {
+  it(width + "px 从首页切到全部能打开昨晚的一条", async ({ page, titles }) => {
     await page.setViewportSize({ width, height: 900 });
     // A slow way there. What home has read already is on the list at once.
     let arrive;
@@ -88,7 +89,8 @@ for (const width of [390, 1440])
     await expect(page.locator('main a[href^="/c/"]').first()).toBeVisible();
     // On the phone the list is a drawer over the page. On the desktop it stands in the side column, and what is more than a few is folded.
     if (width === 390) await bar(page).getByRole("button", { name: "对话", exact: true }).click();
-    else await page.locator('#hm-threads [data-node$="+"]').first().click();
+    await showAll(page);
+    if (width !== 390) await page.locator('#hm-threads [data-node$="+"]').first().click();
     await expect(row(page, titles(16))).toBeVisible();
     await expect(page.locator("[data-thread-more]")).toHaveCount(0);
     arrive();
@@ -105,6 +107,7 @@ for (const width of [390, 1440])
 
 it("分组的箭头和实际一致；按时间看分到昨天、最近 7 天和各月", async ({ page }) => {
   await page.goto("/c");
+  await showAll(page);
   await arrange(page, "按状态");
   await toTheEnd(page);
   const ended = inGroup(page, "s:done"), head = page.locator('[data-node="s:done"]');
@@ -128,6 +131,7 @@ it("分组的箭头和实际一致；按时间看分到昨天、最近 7 天和�
 
 it("改名后刷新仍在，搜索用新名字能找到；归档后数字减一，取回后恢复", async ({ page, titles }) => {
   await page.goto("/c");
+  await showAll(page);
   await expect(total(page)).toHaveText("300");
   const old = titles(5), name = "青石板路线图";
   await act(page, row(page, old), "改名…");
@@ -139,6 +143,7 @@ it("改名后刷新仍在，搜索用新名字能找到；归档后数字减一�
   await field.press("Enter");
   await expect(row(page, name)).toBeVisible();
   await page.reload();
+  await showAll(page);
   await expect(row(page, name)).toBeVisible();
   await expect(row(page, old)).toHaveCount(0);
   await page.keyboard.press("Control+k");
@@ -174,6 +179,7 @@ it("改名后刷新仍在，搜索用新名字能找到；归档后数字减一�
 
 it("还在做的和等批准的不能归档，说明原因", async ({ page, request, titles }) => {
   await page.goto("/c");
+  await showAll(page);
   const refuse = async (title, why) => {
     await act(page, row(page, title), "归档");
     await expect(page.getByRole("menu").getByRole("alert")).toContainText(why);
@@ -196,6 +202,7 @@ it("归类只听服务端的：没做完的在「等你」，处理过的在「�
     await route.fulfill({ response: res, json: body });
   });
   await page.goto("/c");
+  await showAll(page);
   await arrange(page, "按状态");
   await toTheEnd(page);
   const at = (state, i) => inGroup(page, "s:" + state).locator(`[data-thread="thr_volume_${i}"]`);

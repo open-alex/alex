@@ -9681,6 +9681,10 @@ msgstr "No idle chats that aren’t linked yet"
 msgid "暂无记录"
 msgstr "No records"
 
+#: src/components/shell/Tree.tsx
+msgid "暂无进行中的对话"
+msgstr "No conversations in progress"
+
 #: src/api/webAccess.ts
 msgid "暂时无法核对身份，请稍后重试。"
 msgstr "Can’t verify your identity right now. Try again in a moment."
@@ -10259,6 +10263,10 @@ msgstr "See all · {count}"
 #: src/pages/ProjectsPage.tsx
 msgid "查看全部 · {n}"
 msgstr "Show all · {n}"
+
+#: src/components/shell/Tree.tsx
+msgid "查看全部对话"
+msgstr "View all conversations"
 
 #: src/components/chat/TalkTop.tsx
 msgid "查看关联事项"
@@ -11385,7 +11393,6 @@ msgid "没有可选的模型"
 msgstr "No models to pick from"
 
 #: src/components/home/Side.tsx
-#: src/components/shell/Tree.tsx
 msgid "没有在做的"
 msgstr "Nothing in progress"
 
@@ -11667,7 +11674,7 @@ msgstr "Failed the checks: {why}"
 
 #: src/components/shell/twigs.ts
 msgid "没连上"
-msgstr "Not connected"
+msgstr "Offline"
 
 #: src/components/Unheard.tsx
 #: src/lib/useGoOn.ts
@@ -12829,7 +12836,6 @@ msgstr "What to wait for"
 #: src/components/home/TaskPane.tsx
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
-#: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -12839,6 +12845,7 @@ msgid "等你"
 msgstr "Waiting for you"
 
 #: src/components/shell/Tree.tsx
+#: src/components/shell/twigs.ts
 msgctxt "筛选"
 msgid "等你"
 msgstr "For you"
@@ -12885,9 +12892,13 @@ msgstr "Waiting for you and in progress"
 #: src/components/home/DoingRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/Steps.tsx
-#: src/components/shell/twigs.ts
 msgid "等你批准"
 msgstr "Waiting for you"
+
+#: src/components/shell/twigs.ts
+msgctxt "对话状态"
+msgid "等你批准"
+msgstr "Approval"
 
 #: src/components/home/DoingRow.tsx
 msgid "等你批准，点开看"
@@ -13000,12 +13011,16 @@ msgid "等本轮执行结果"
 msgstr "Waiting for the result"
 
 #: src/components/shell/pages.ts
-#: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "Waiting for a condition"
+
+#: src/components/shell/twigs.ts
+msgctxt "对话状态"
+msgid "等条件"
+msgstr "Waiting"
 
 #: src/pages/ProgressPage.tsx
 msgid "等条件再开始"
@@ -13017,7 +13032,7 @@ msgstr "waiting to start"
 
 #: src/components/chat/threadActivity.ts
 msgid "等额度"
-msgstr "Waiting for quota"
+msgstr "Quota wait"
 
 #: src/components/home/Reply.tsx
 msgid "答：{words}"

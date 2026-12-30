@@ -1,7 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { mine, reach, settled, tools, within } from "./home.js";
-import { frames, NOW, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
+import { showAll, frames, NOW, openTree, sample, still, thread, threads, tree } from "./sidebar.js";
 
 // 几条对话是一件事：从哪条开出来的就跟着哪条，本人也能归到一起、拿出来、合成一件。归不归由后端记，这里走真的接口。
 const node = (page, id) => page.locator(`#hm-threads [data-node="${id}"]`);
@@ -67,6 +67,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await capture(page, "line");
 
       await openTree(page);
+      await showAll(page);
       await expect(topics(page)).toHaveCount(1);
       if ((await node(page, "t:" + id.a).getAttribute("aria-expanded")) === "false") await node(page, "t:" + id.a).click();
       await expect.poll(() => seen(page)).toBe(TOGETHER);
@@ -118,6 +119,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       if (small(page)) await expect(page.locator("[data-chosen=dest]"), "接着哪条是只看它的时候才定的").toHaveCount(0);
 
       await openTree(page);
+      await showAll(page);
       await ask(page, small(page) ? id.d : "t:" + id.a);
       if (small(page)) {
         await expect(page.getByRole("menuitem", { name: "只看这件事" }), "只有一条的，没有这件事").toHaveCount(0);
@@ -165,6 +167,7 @@ for (const width of [1440, 390])
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(main.getByRole("heading", { level: 1 })).toContainText("核对大家的电话");
       await openTree(page);
+      await showAll(page);
       await expect(node(page, id.b)).toContainText("核对大家的电话");
     });
   });
@@ -231,6 +234,7 @@ test("从气泡旁边归到一件事里，能搜；上一次改的在选单里�
   test.setTimeout(60_000); // 要等提示自己走掉
   const id = await family(request, hubHome, site);
   await page.goto("/");
+  await showAll(page);
   await settled(page);
   const row = mine(page, "写这周的周报"), tool = row.getByRole("button", { name: "这条对话归到哪件事" });
   await reach(page, row, tool);
@@ -354,6 +358,7 @@ for (const width of [1440, 390])
       await expect(mine(page, "写这周的周报").locator(tool)).toHaveCount(1);
       await expect(mine(page, "现在在做什么").locator(tool)).toHaveCount(0);
       if (small(page)) await openTree(page);
+      await showAll(page);
       await expect(node(page, asked), "列表里有它").toBeVisible();
       await ask(page, asked);
       await expect(page.getByRole("menuitem", { name: /^改名/ })).toBeVisible();
@@ -371,6 +376,7 @@ test("挑哪件事的时候先列八件，写明别的要搜", async ({ page }) 
   await page.clock.install({ time: new Date(NOW) }); // 放久了的那一组是收着的
   await sample(page, { rows: Array.from({ length: 12 }, (_, i) => thread("n" + i, `第 ${i + 1} 件事`, "codex", "家里", -i, "10:00")) });
   await page.goto("/");
+  await showAll(page);
   await expect(tree(page).getByRole("treeitem").nth(1)).toBeVisible();
   const row = tree(page).locator("[data-thread]").first();
   await ask(page, await row.getAttribute("data-thread"));
@@ -386,6 +392,7 @@ test("挑哪件事的时候先列八件，写明别的要搜", async ({ page }) 
 test("归不过去的时候写明为什么，选单不关", async ({ page, request, hubHome, site }) => {
   const id = await family(request, hubHome, site);
   await page.goto("/");
+  await showAll(page);
   await settled(page);
   await ask(page, id.d);
   await pick(page, /^归到哪件事/);
@@ -399,6 +406,7 @@ test("归不过去的时候写明为什么，选单不关", async ({ page, reque
 test("键盘也能归：Shift+F10 打开这一行的选单，关上以后上下键接着走", async ({ page, request, hubHome, site }) => {
   const id = await family(request, hubHome, site);
   await page.goto("/");
+  await showAll(page);
   await settled(page);
   await expect(node(page, id.d)).toBeVisible();
   await node(page, id.d).focus();
@@ -443,6 +451,7 @@ for (const calm of [false, true])
       // 下面还有好几屏可看，换过去以后那一行才留得住：滚到头了，谁也停不在半空。
       await say(request, { thread_id: id.c, prompt: ["还缺这些："].concat(Array.from({ length: 14 }, (_, i) => `${i + 1} 号值班电话`)).join("\n\n") });
       await page.goto("/");
+      await showAll(page);
       await settled(page);
       await expect(node(page, "t:" + id.a)).toBeVisible();
       if ((await node(page, "t:" + id.a).getAttribute("aria-expanded")) === "false") await node(page, "t:" + id.a).click();

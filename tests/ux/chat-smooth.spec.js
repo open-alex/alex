@@ -1,3 +1,4 @@
+import { showAll } from "./sidebar.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
@@ -124,6 +125,7 @@ for (const width of [1440, 390]) {
     try {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
+      if (width === 1440) await showAll(page);
       await page.locator("main textarea:visible").fill("逐组核对清单");
       await page.getByRole("button", { name: "发送", exact: true }).click();
       const turn = await device.turn();

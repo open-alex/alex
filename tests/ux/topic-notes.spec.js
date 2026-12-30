@@ -1,6 +1,6 @@
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect, settledPanel } from "./fixture.js";
-import { openTree, tree } from "./sidebar.js";
+import { showAll, openTree, tree } from "./sidebar.js";
 import { decider } from "./decider.js";
 
 test.use({ entry: "domain", here: false });
@@ -15,6 +15,7 @@ for (const width of [1440, 390]) {
     const show = async () => {
       await page.goto("/");
       await openTree(page);
+      await showAll(page);
       const row = tree(page).locator('[data-thread="' + id + '"]');
       await expect(row).toBeVisible();
       await settledPanel(tree(page));
@@ -71,6 +72,7 @@ test("新原话让旧前提存疑，保留两条决定，只向本人提示", as
     const set = await request.put("/api/v1/classifier", { data: { on: true, topic_mode: "suggest", candidates: [{ endpoint: model.url, model: "local-topics" }] } });
     expect(set.ok()).toBeTruthy();
     await page.goto("/");
+    await showAll(page);
     const row = tree(page).locator('[data-thread="' + id + '"]');
     await expect(row).toBeVisible();
     await settledPanel(tree(page));

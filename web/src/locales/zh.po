@@ -9681,6 +9681,10 @@ msgstr "暂无空闲且未关联的对话"
 msgid "暂无记录"
 msgstr "暂无记录"
 
+#: src/components/shell/Tree.tsx
+msgid "暂无进行中的对话"
+msgstr "暂无进行中的对话"
+
 #: src/api/webAccess.ts
 msgid "暂时无法核对身份，请稍后重试。"
 msgstr "暂时无法核对身份，请稍后重试。"
@@ -10259,6 +10263,10 @@ msgstr "查看全部 · {count}"
 #: src/pages/ProjectsPage.tsx
 msgid "查看全部 · {n}"
 msgstr "查看全部 · {n}"
+
+#: src/components/shell/Tree.tsx
+msgid "查看全部对话"
+msgstr "查看全部对话"
 
 #: src/components/chat/TalkTop.tsx
 msgid "查看关联事项"
@@ -11385,7 +11393,6 @@ msgid "没有可选的模型"
 msgstr "没有可选的模型"
 
 #: src/components/home/Side.tsx
-#: src/components/shell/Tree.tsx
 msgid "没有在做的"
 msgstr "没有在做的"
 
@@ -12829,7 +12836,6 @@ msgstr "等什么"
 #: src/components/home/TaskPane.tsx
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
-#: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -12839,6 +12845,7 @@ msgid "等你"
 msgstr "等你"
 
 #: src/components/shell/Tree.tsx
+#: src/components/shell/twigs.ts
 msgctxt "筛选"
 msgid "等你"
 msgstr "等你"
@@ -12885,7 +12892,11 @@ msgstr "等你和正在做"
 #: src/components/home/DoingRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/Steps.tsx
+msgid "等你批准"
+msgstr "等你批准"
+
 #: src/components/shell/twigs.ts
+msgctxt "对话状态"
 msgid "等你批准"
 msgstr "等你批准"
 
@@ -13000,10 +13011,14 @@ msgid "等本轮执行结果"
 msgstr "等本轮执行结果"
 
 #: src/components/shell/pages.ts
-#: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProjectsPage.tsx
+msgid "等条件"
+msgstr "等条件"
+
+#: src/components/shell/twigs.ts
+msgctxt "对话状态"
 msgid "等条件"
 msgstr "等条件"
 

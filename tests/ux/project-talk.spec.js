@@ -42,6 +42,7 @@ for (const width of [1440, 390])
     await begun(oncall, "昨晚的告警");
     await page.goto("/progress");
     await openTree(page);
+    await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
     const row = tree(page).getByRole("treeitem", { name: /^值班，/ });
     await row.click({ button: "right" });
     await capture(page, "project-menu");

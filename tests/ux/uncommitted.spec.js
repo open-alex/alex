@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
-import { openNow, talk } from "./sidebar.js";
+import { showAll, openNow, talk } from "./sidebar.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -540,6 +540,7 @@ test.describe("从域名", () => {
     await expect(card).toContainText('看不清项目目录里有哪些改动，原因是「open("secret"): Permission denied」', { timeout: 120_000 });
     await bothWidths(page, "blind", card, () => expect(card).toContainText("处理好以后会自动接着看，在那之前不检查，也不提交。"));
     await page.reload();
+    await showAll(page);
     const told = page.getByText("看不清项目目录里有哪些改动");
     await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(2); // on the card, and once in the conversation
     await expect(page.locator('#hm-threads [data-thread][title*="看不清项目目录里有哪些改动"]')).toHaveCount(1); // the list tells it when he points at the row
@@ -636,6 +637,7 @@ test.describe("从域名", () => {
     });
     // What Alex opened for it goes by the name of the conversation.
     await expect(card.locator(".companion-orow-title")).toHaveText("得数不对");
+    await showAll(page);
     await expect(talk(page, /^得数不对/).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
     expect(repo.head()).toBe(before);

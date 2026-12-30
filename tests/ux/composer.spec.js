@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test, expect, capture, inMenu } from "./fixture.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { enter, mine, reach } from "./home.js";
-import { talk } from "./sidebar.js";
+import { showAll, talk } from "./sidebar.js";
 
 // 首页和对话页的输入框是同一套规则，同一组动作各走一遍。
 const boxes = [
@@ -765,6 +765,7 @@ test("断网时按了发送再换到别的对话，恢复网络后不会把那�
   };
   // 两条都打开过，断网时才都能写。
   await page.goto("/c");
+  await showAll(page);
   await open("第二组");
   await open("第一组");
   await page.route(SEND, (r) => r.abort("internetdisconnected"));

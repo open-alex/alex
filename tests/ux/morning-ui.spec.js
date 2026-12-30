@@ -1,5 +1,5 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openNow, openTree, sample, thread, threads } from "./sidebar.js";
+import { showAll, openNow, openTree, sample, thread, threads } from "./sidebar.js";
 
 // 四条界面意见：左栏只给待本人处理的状态加醒目标记，对话页的右栏平时收着；结论在前、做完的分工收成一行；
 // 三个分支以上用紧凑的列表，图放进详情；输入框固定在底部，只换作用。
@@ -29,6 +29,7 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
       { thread_id: "thr_ship", mission_id: "mis_ship", state: "waiting", kind: "git", target: "「目标代码变更」进入 origin/release/preview", plain: "改好了，排队上线", short: "排队上线" }] });
     await page.goto("/");
     await openTree(page);
+    await showAll(page);
     await expect(tree(page)).toBeVisible();
     // 样例里：阅读小站等本人批准，照片备份停在半路，写三封回信草稿在做，每周书单有新结果。
     await expect(node(page, "thr_read").locator("[data-s=waiting]")).toBeVisible();
@@ -39,7 +40,8 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     const state = (key) => node(page, key).locator("[data-thread-state]");
     await expect(state("thr_read")).toHaveText("等你批准");
     await expect(state("thr_mail3")).toHaveText("进行中");
-    await expect(state("thr_move")).toHaveText("已回复");
+    await expect(node(page, "thr_move")).toHaveAccessibleName(/已回复/);
+    await expect(state("thr_move").locator(".hm-replied")).toBeVisible();
     await expect(state("thr_list")).toHaveText("有新结果");
     await expect(state("thr_queued")).toHaveText("排队中");
     await expect(state("thr_wait"), "行尾只写一两个词，在等什么悬停看").toHaveText("等条件");

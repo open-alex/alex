@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { Archive } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Archive, Reply } from "lucide-react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { api } from "@/api/client";
 import { Spin, useStays } from "@/components/look/Fold";
@@ -28,8 +28,8 @@ import { usePin } from "./usePin";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
 
 /** 四个并排，英文里要用短的。 */
-const FILTERS: [Filter, string][] = [["all", t`全部`], ["wait", t({ message: "等你", context: "筛选" })], ["run", t({ message: "进行中", context: "筛选" })], ["done", t({ message: "已完成", context: "筛选" })]];
-const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`没有在做的`, done: t`还没有做完的` };
+const FILTERS: [Filter, string][] = [["run", t({ message: "进行中", context: "筛选" })], ["wait", t({ message: "等你", context: "筛选" })], ["done", t({ message: "已完成", context: "筛选" })], ["all", t`全部`]];
+const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`暂无进行中的对话`, done: t`还没有做完的` };
 const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"], ["time", t`按时间`, "clock"], ["folder", t`按目录`, "code"]];
 const GROUP_ICON: Partial<Record<By, IconName>> = { device: "monitor", time: "clock", folder: "code" };
 /** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的、刚归好的不算在里面。 */
@@ -38,6 +38,9 @@ const FIRST = 8;
 const QUIET = 2 * 864e5;
 /** 收起来的动画走完要这么久。 */
 const FOLDING = 260;
+
+/** 一页共用一次选择，手机抽屉重开和切换宽窄时保留，新页面从进行中开始。 */
+export const TreeFilter = createContext<[Filter, (next: Filter) => void] | null>(null);
 
 interface TreeProps {
   list: Talks;
@@ -72,8 +75,16 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const { layout, save } = useLayout();
   const { colorOf, paint } = useDots();
   const by: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
-  const [filter, setFilter] = useState<Filter>("all");
+  const [pageFilter, setPageFilter] = useContext(TreeFilter)!;
+  // 搜索、归档和设备范围可以找回历史对话，退出后接着看原来选的状态。
+  const [within, setWithin] = useState<Filter>("all");
+  const filter = narrowed ? within : pageFilter;
   const [quick, setQuick] = useState<"unread" | "failed" | "">("");
+  const pick = (next: Filter) => {
+    setQuick("");
+    if (narrowed) setWithin(next);
+    else setPageFilter(next);
+  };
   const unreadCount = talks.filter((item) => item.unread).length;
   const failedCount = talks.filter((item) => item.failed).length;
   const seen = useRef<Record<By, string[]>>({ project: [], device: [], state: [], time: [], folder: [] });
@@ -89,14 +100,16 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const isOpen = (key: string, usual: () => boolean) => {
     const chosen = shut?.[key];
     if (chosen !== undefined) return !chosen;
+    if (filter !== "all") return true;
     if (!stayed.current.has(key) && usual()) stayed.current.add(key);
     return stayed.current.has(key);
   };
   const isCurrent = (talk: Talk) => talk.id === current;
-  /** 正在找、在筛，对得上的都摊开着，这时候不能收。 */
-  const spread = filter !== "all" || narrowed || !!quick;
+  // 搜索和快捷筛选临时摊开，不覆盖本人保存的收放。四个常用状态都能正常收放。
+  const spread = narrowed || !!quick;
+  const wholeProject = by === "project" && filter === "all" && !spread;
   // 刚建的项目正往里归，那一组就算还空着也列出来，写着看到第几条。
-  const now = useFilingNow(), filing = by === "project" && canPin && !spread && now?.running ? now : undefined;
+  const now = useFilingNow(), filing = wholeProject && canPin && now?.running ? now : undefined;
   const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || justFiled(x) || Date.now() - x.at < QUIET));
   const twigOpen = (twig: Twig) => spread || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
   /** 先记下来的先丢：接口只收这么多。 */
@@ -114,9 +127,10 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const shown = [...awaited, ...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
   const pins = pinned.filter(fits);
   const place = useProjectOrder(box, canOrder ? shown.flatMap(({ g }) => g.id || []) : []);
-  useArrivals(box, by === "project" && canPin && !spread && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
-  const count = (f: Filter) => (f === "wait" ? (narrowed ? waiting(talks) : owner) : talks.filter((x) => passes(x, f)).length);
-  const elsewhere = filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
+  useArrivals(box, wholeProject && canPin && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
+  const count = (f: Filter) => f === "wait" ? (narrowed ? waiting(talks) : owner)
+    : f === "run" ? talks.filter((x) => passes(x, f)).length : undefined;
+  const elsewhere = !quick && filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
   const allShut = !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
 
   const [roving, setRoving] = useState("");
@@ -188,8 +202,10 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const order = pins.map((x) => x.id).join() + " " + shown.map(({ g, talks: list }) => g.key + ">" + list.map((x) => x.id + (x.topic?.id ?? "")).join()).join(" ") + filter + by + more.join();
   const see = (change: Partial<typeof narrow>) => {
     setSorting(false);
+    setWithin("all");
     setNarrow({ ...narrow, ...change });
   };
+  const emptyRun = ready && !quick && !narrowed && filter === "run";
   const none = quick === "failed" ? t`没有失败的对话` : quick === "unread" ? t`没有未读对话` : words || narrow.node ? t`没有匹配的对话` : narrow.place === "archived" ? t`没有归档的对话` : narrow.place ? t`群里还没有人问过` : EMPTY[filter];
   return (
     <>
@@ -200,12 +216,12 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
             <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
               {(unreadCount > 0 || quick === "unread") && (
                 <button type="button" aria-pressed={quick === "unread"} onClick={() => {
-                  setFilter("all"); setQuick(quick === "unread" ? "" : "unread");
+                  setQuick(quick === "unread" ? "" : "unread");
                 }}>{t`未读`} <span>{unreadCount}</span></button>
               )}
               {(failedCount > 0 || quick === "failed") && (
                 <button type="button" aria-pressed={quick === "failed"} onClick={() => {
-                  setFilter("all"); setQuick(quick === "failed" ? "" : "failed");
+                  setQuick(quick === "failed" ? "" : "failed");
                 }}>{t`失败`} <span>{failedCount}</span></button>
               )}
             </div>
@@ -216,16 +232,16 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
           }}><Icon name="plus" /></button>
           <button ref={finder} type="button" className="ibtn" aria-expanded={finding} aria-label={t`在对话里找`} title={t`在对话里找`} onClick={() => {
             setFinding(!finding);
-            setNarrow({ ...narrow, words: "" });
+            see({ words: "" });
           }}><Icon name="search" /></button>
           <button type="button" className="ibtn sb-fold-tree" data-folded={allShut} disabled={spread || !shown.length} aria-label={allShut ? t`全部展开` : t`全部收起`} title={allShut ? t`全部展开` : t`全部收起`} onClick={() => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut])))}><Icon name="collapseAll" /></button>
           <button ref={sort} type="button" className="ibtn sb-sort-btn" aria-haspopup="menu" aria-expanded={sorting} aria-label={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} title={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} onClick={() => setSorting(!sorting)}><Icon name="sort" /></button>
         </div>
-        {finding && <Find words={narrow.words} onType={(words) => setNarrow({ ...narrow, words })} onClose={() => {
+        {finding && <Find words={narrow.words} onType={(words) => words.trim() ? setNarrow({ ...narrow, words }) : see({ words })} onClose={() => {
           setFinding(false);
           finder.current!.focus();
         }} />}
-        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={ready ? count : undefined} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
+        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={ready ? count : undefined} onPick={pick} /></div>
         {(narrow.node || narrow.place) && (
           <div className="hm-narrow">
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
@@ -250,11 +266,16 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
                   onNew?.();
                   begin(g.id);
                 } : undefined}>
-                  <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+                  <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={wholeProject} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
               ))}
-              {!shown.length && !pins.length && !elsewhere && (failed ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p> : <p className="companion-host-empty">{ready ? none : t`加载中…`}</p>)}
+              {!shown.length && !pins.length && !elsewhere && (failed
+                ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p>
+                : <p className="companion-host-empty" role="status" data-empty-run={emptyRun || undefined}>
+                    {ready ? none : t`加载中…`}
+                    {emptyRun && <button type="button" className="hm-rest hm-show-all" onClick={() => pick("all")}>{t`查看全部对话`}</button>}
+                  </p>)}
             </div>
           </Slides>
           {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length || pins.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
@@ -335,7 +356,7 @@ const Only = ({ name, icon, onDrop }: { name: string; icon: IconName; onDrop: ()
 );
 
 /** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。等你和进行中写着有几件，没有也写 0；清单还没读到时先不写。 */
-function Filters({ filter, count, onPick }: { filter?: Filter; count?: (f: Filter) => number; onPick: (f: Filter) => void }) {
+function Filters({ filter, count, onPick }: { filter?: Filter; count?: (f: Filter) => number | undefined; onPick: (f: Filter) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<CSSProperties>();
   const [moves, setMoves] = useState(false);
@@ -357,9 +378,15 @@ function Filters({ filter, count, onPick }: { filter?: Filter; count?: (f: Filte
   return (
     <div ref={box} className="seg lite sb-seg" role="group" aria-label={t`按状态筛选`} data-thumb-ready={!!at} data-animated={moves}>
       <span className="sb-seg-thumb" aria-hidden="true" data-ready={!!at} style={at} />
-      {FILTERS.map(([f, name]) => (
-        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num" data-none={count?.(f) === 0 || undefined}>{f === "wait" || f === "run" ? count?.(f) : ""}</span></button>
-      ))}
+      {FILTERS.map(([f, name]) => {
+        const n = count?.(f);
+        return (
+          <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}>
+            <span className="sb-seg-lbl">{name}</span>
+            {n !== undefined && <span className="num" data-none={n === 0 || undefined}>{n}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -388,7 +415,7 @@ const Chevron = ({ open, name }: { open: boolean; name: string }) => <button typ
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
 function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; /** 能拖着排的：正拖着的是不是它，要落在它的哪一边 */ place?: { id: string; held: boolean; line?: "before" | "after" }; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
-  const waits = waiting(g.talks);
+  const waits = waiting(talks);
   const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
   const hue = (e: MouseEvent) => {
     e.stopPropagation();
@@ -446,10 +473,17 @@ interface Branches {
 const Ask = ({ name, open, onClick, children }: { name: string; open: boolean; onClick: (e: MouseEvent<HTMLElement>) => void; children?: ReactNode }) => (
   <span className="hov"><span className="hov-in">{children}<button type="button" className="ibtn" data-ask aria-haspopup="menu" aria-expanded={open} aria-label={t`「${name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={onClick}><Icon name="more" /></button></span></span>
 );
-/** 平时写时间，指到这一行就让给那个按钮。 */
-const When = ({ children, at, status }: { children: ReactNode; at?: number; status?: Talk["mark"] }) => (
-  <span className="row-meta-slot"><span className="row-meta-in"><span className="hm-when num" data-thread-state={status} title={at === undefined ? undefined : `${children} · ${when(at)}`}>{children}</span></span></span>
-);
+/** 已读回复只露时间，完整状态仍在悬停说明和读屏名称里。 */
+function When({ children, at, status, replied }: { children: string; at?: number; status?: Talk["mark"]; replied?: boolean }) {
+  const time = at === undefined ? undefined : when(at);
+  return (
+    <span className="row-meta-slot"><span className="row-meta-in">
+      <span className="hm-when num" data-thread-state={status} title={time && `${children} · ${time}`}>
+        {replied ? <span className="hm-replied"><Reply size={12} aria-hidden="true" />{time}</span> : children}
+      </span>
+    </span></span>
+  );
+}
 /** 一条对话在清单里要写的那些。by 是按什么分的，按项目分时上面已经写着项目了。 */
 const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<Branches, "current" | "colorOf" | "asking" | "onAsk" | "onPin"> & { by?: By }) => ({
   talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking,
@@ -509,15 +543,16 @@ const label = (name: string, status: string, unread: boolean, more = "") => [nam
 /** 一条对话。整行是一个链接，中键能另开一页。置顶的在第一层，上面没有东西连下来，也就没有 path。 */
 function Leaf({ talk, depth, last = false, path, beside, current, where, color, asking, onAsk, onPin }: { talk: Talk; depth: 1 | 2 | 3; last?: boolean; path?: Path; beside?: boolean; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void; onPin?: () => void }) {
   const { id, title, mark, unread, outside } = talk, flag = owed(talk), pin = talk.pinned ? t`取消置顶` : t`置顶`;
+  const status = flag === "failed" && talk.failed ? t`失败` : talk.status;
   return (
     <div className="sb-agent-node" data-depth={depth}>
-      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} {...(outside ? { "data-outside": outside } : { "data-thread": id })} aria-level={depth} aria-current={current || undefined} aria-label={label(title, talk.status, unread)} title={`${title}\n${[talk.note, talk.device, when(talk.at)].filter(Boolean).join(" · ")}`} {...liftOf(talk, title)} onContextMenu={outside ? undefined : onAsk}>
+      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} {...(outside ? { "data-outside": outside } : { "data-thread": id })} aria-level={depth} aria-current={current || undefined} aria-label={label(title, status, unread)} title={`${title}\n${[talk.note, talk.device, when(talk.at)].filter(Boolean).join(" · ")}`} {...liftOf(talk, title)} onContextMenu={outside ? undefined : onAsk}>
         {beside !== undefined && guide("", 2, beside)}
         {path && <Elbow g={depth} last={last} path={path} />}
         <span className="row-pill">
           <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={flag} /></span>
           <span className="lbl"><span className="t">{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
-          <When at={talk.at} status={flag || mark}>{talk.status}</When>
+          <When at={talk.at} status={flag || mark} replied={talk.replied}>{status}</When>
           {!outside && <Ask name={title} open={asking} onClick={onAsk}>
             {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
           </Ask>}

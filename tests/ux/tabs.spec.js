@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { frames, NOW, sample, still, thread, threads } from "./sidebar.js";
+import { showAll, frames, NOW, sample, still, thread, threads } from "./sidebar.js";
 
 // 顶上的标签：总台固定在最前，每条打开的对话一格，新对话一格，菜单里的页共用一格。选中的是哪个只看地址。用起来和 Chrome 的一样。
 const strip = (page) => page.getByRole("tablist", { name: "打开着的" });
@@ -33,6 +33,7 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]])
       await page.clock.install({ time: new Date(NOW) });
       await sample(page, { rows: [...many, ...threads], layout: { tree: { by: "device", shut: {} } } });
       await page.goto("/");
+      await showAll(page);
       await expect(tabs(page)).toHaveCount(1);
       await expect(tab(page, "总台").getByRole("button"), "总台关不掉").toHaveCount(0);
       const place = await tab(page, "总台").boundingBox();
@@ -75,12 +76,14 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]])
 test("菜单里的页共用一格，换页时换名字，回来还停在那一页", async ({ page, site }) => {
   await sample(page);
   await page.goto("/progress");
+  await showAll(page);
   await expect.poll(() => names(page)).toEqual(["总台", "事项"]);
   await nav(page, "项目").click();
   await expect.poll(() => names(page)).toEqual(["总台", "项目"]);
   await open(page, "搬家清单");
   await expect.poll(() => names(page)).toEqual(["总台", "项目", "搬家清单"]);
   await page.goto("/settings?section=models");
+  await showAll(page);
   await expect(chosen(page)).toHaveAttribute("title", "设置");
   await tab(page, "搬家清单").click();
   await expect(page).toHaveURL(/\/c\/thr_move$/);
@@ -106,6 +109,7 @@ test("先变窄再横着滚，四个字的名字不截断", async ({ page }) => 
   await page.clock.install({ time: new Date(NOW) });
   await sample(page);
   await page.goto("/");
+  await showAll(page);
   const width = async (name) => (await tab(page, name).boundingBox()).width;
   await open(page, "搬家清单");
   await still(page);
@@ -122,6 +126,7 @@ test("先变窄再横着滚，四个字的名字不截断", async ({ page }) => 
 test("选中的标签填了底色、整栏高都点得到，左栏收起后正文到窗口左边", async ({ page }) => {
   await sample(page);
   await page.goto("/");
+  await showAll(page);
   await open(page, "搬家清单");
   await still(page);
   const join = () => page.evaluate(() => {
@@ -145,6 +150,7 @@ test("选中的标签填了底色、整栏高都点得到，左栏收起后正�
 test("一样宽、叉一直在，加号挨着最后一个，开的新对话自己占一格", async ({ page }) => {
   await sample(page);
   await page.goto("/settings");
+  await showAll(page);
   await open(page, "搬家清单");
   await open(page, "阳台浇水提醒");
   await page.mouse.move(700, 600);
@@ -172,6 +178,7 @@ test("一样宽、叉一直在，加号挨着最后一个，开的新对话自�
 test("拖着排，别的当场让开，排到哪儿刷新后还在；Esc 放回去，总台前面排不进去", async ({ page }) => {
   await sample(page);
   await page.goto("/");
+  await showAll(page);
   for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await open(page, name);
   await still(page);
   const middle = async (name) => { const b = await tab(page, name).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
@@ -209,6 +216,7 @@ test("连着关几个，下一个叉就在手底下，指针离开才变宽", as
   await page.clock.install({ time: new Date(NOW) });
   await sample(page);
   await page.goto("/");
+  await showAll(page);
   for (const name of ["搬家清单", "阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册"]) await open(page, name);
   await tab(page, "搬家清单").click();
   // 选中的那格还在变宽、旁边的还在滑过来时，量到的位置和点下去的地方都不算数。
@@ -230,6 +238,7 @@ test("连着关几个，下一个叉就在手底下，指针离开才变宽", as
 test("箭头里看全名、按名字找、回车就到", async ({ page }) => {
   await sample(page);
   await page.goto("/");
+  await showAll(page);
   for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await open(page, name);
   await page.getByRole("button", { name: "查找标签" }).click();
   const box = page.getByRole("dialog", { name: "打开着的" });
@@ -246,6 +255,7 @@ test("箭头里看全名、按名字找、回车就到", async ({ page }) => {
 test("左栏点一下只占一格临时的，下一次点击替换它；双击、拖过、在里面说了话就留下来", async ({ page }) => {
   await sample(page, { layout: { tree: { by: "device", shut: {} } } });
   await page.goto("/");
+  await showAll(page);
   const italic = (name) => tab(page, name).locator(".tt").evaluate((el) => getComputedStyle(el).fontStyle);
   await row(page, "搬家清单").click();
   await expect.poll(() => names(page)).toEqual(["总台", "搬家清单"]);
@@ -270,6 +280,7 @@ test("左栏点一下只占一格临时的，下一次点击替换它；双击�
   await row(page, "旧账本导入").click();
   await expect.poll(() => names(page), "留下的不动，临时的换掉").toEqual(["总台", "周报模板", "旧账本导入"]);
   await page.reload();
+  await showAll(page);
   await expect.poll(() => italic("旧账本导入"), "刷新后还是临时的").toBe("italic");
   const box = await tab(page, "旧账本导入").boundingBox(), y = box.y + box.height / 2;
   await page.mouse.move(box.x + 60, y);
@@ -286,6 +297,7 @@ test("左栏点一下只占一格临时的，下一次点击替换它；双击�
 
 test("临时的那一格，在里面说了话就留下来", async ({ page }) => {
   await page.goto("/c");
+  await showAll(page);
   const composer = page.locator("main textarea:visible");
   await composer.fill("记一下周末要买的东西");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -307,6 +319,7 @@ test.describe("右键", () => {
     await page.clock.install({ time: new Date(NOW) });
     await sample(page, { layout: { tree: { by: "device", shut: {} } } });
     await page.goto("/");
+    await showAll(page);
     const five = ["周报模板", "旧账本导入", "每周书单", "写三封回信草稿", "搬家清单"], all = ["总台", ...five];
     for (const name of five) await open(page, name);
     await expect.poll(() => names(page)).toEqual(all);
@@ -345,6 +358,7 @@ for (const colorScheme of ["light", "dark"])
     await page.emulateMedia({ colorScheme });
     await sample(page, { layout: { tree: { by: "device", shut: {} } } });
     await page.goto("/");
+    await showAll(page);
     await open(page, "搬家清单");
     await open(page, "周报模板");
     await expect(group(page, "家里"), "只有一个不成组").toHaveCount(0);
@@ -368,6 +382,7 @@ for (const colorScheme of ["light", "dark"])
     await page.mouse.move(700, 600);
     await capture(page, "folded-" + colorScheme);
     await page.reload();
+    await showAll(page);
     await expect(group(page, "家里"), "刷新后还收着").toHaveAttribute("aria-expanded", "false");
     await row(page, "阳台浇水提醒").click();
     await expect(chosen(page), "收着的组里，正看着的露出来").toHaveAttribute("title", "阳台浇水提醒");

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { seek, talk } from "./sidebar.js";
+import { showAll, seek, talk } from "./sidebar.js";
 
 test.use({ entry: "domain" });
 
@@ -12,6 +12,7 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   const cheap = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } });
   expect(cheap.ok()).toBeTruthy();
   await page.goto("/c");
+  await showAll(page);
   await draft(page).fill("这啥意思 [FAKE:TITLE:报税退回的原因]");
   await button(page, "发送消息").click();
   await expect(page.getByText(/ack: 这啥意思/)).toBeVisible();
@@ -23,6 +24,7 @@ test("第一轮答完，对话列表里写的是哪件事，不是照抄第一�
   await button(page, "发送消息").click();
   await expect(page.getByText(/ack: 那怎么改/)).toBeVisible();
   await page.reload();
+  await showAll(page);
   await expect(named).toBeVisible();
   // 名字换了，按自己说过的原话也还找得到它。
   await button(page, "新建对话").click();
@@ -101,6 +103,7 @@ test("先打招呼、隔一句才说正事的对话，也用正事当标题", as
   const cheap = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } });
   expect(cheap.ok()).toBeTruthy();
   await page.goto("/c");
+  await showAll(page);
   const say = async (words) => {
     await draft(page).fill(words);
     await button(page, "发送消息").click();
@@ -113,6 +116,7 @@ test("先打招呼、隔一句才说正事的对话，也用正事当标题", as
   await expect(named).toBeVisible();
   await expect(talk(page, /^在吗/)).toHaveCount(0);
   await page.reload();
+  await showAll(page);
   await expect(named).toBeVisible();
   await capture(page, "named-later");
 });
@@ -123,6 +127,7 @@ test("撤回第一句以后，标题不是那句话，也不是用它起的名�
   await say("密码是 778899 存一下 [FAKE:ECHO_ENV] [FAKE:TITLE:保存密码]", "web_pw");
   await say("另一件事");
   await page.goto("/c");
+  await showAll(page);
   const link = (name) => talk(page, name);
   await expect(link(/^保存密码/)).toBeVisible();
   await seek(page, "778899");
@@ -133,6 +138,7 @@ test("撤回第一句以后，标题不是那句话，也不是用它起的名�
   await button(page, "清除搜索").click();
   await expect(link(/^已撤回 · \d\d:\d\d/)).toBeVisible();
   await page.reload();
+  await showAll(page);
   await expect(link(/^已撤回 · \d\d:\d\d/)).toBeVisible();
   await expect(link(/保存密码|778899/)).toHaveCount(0);
   await capture(page, "taken-back");

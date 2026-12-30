@@ -45,7 +45,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
       const [choice, confidence] = service.topic?.(JSON.parse(state), questions.topic) ?? ["uncertain", 0.99];
       return res.end(JSON.stringify({ answers: { topic: { choice, confidence } } }));
     }
-    if (questions.project) {
+    if (questions.project && said === undefined) { // 归类问的；派发时点名项目用同一个题名，带着新说的那句
       const [choice, confidence, probabilities] = (await service.project?.(JSON.parse(state))) ?? ["none", 0.99];
       return res.end(JSON.stringify({ answers: { project: { choice, confidence, probabilities } } }));
     }

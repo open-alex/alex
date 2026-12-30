@@ -1,7 +1,7 @@
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect } from "./fixture.js";
 import { decider } from "./decider.js";
-import { inGroup, openTree, still, talk } from "./sidebar.js";
+import { showAll, inGroup, openTree, still, talk } from "./sidebar.js";
 
 // 建了项目，最近的对话正往里归：看得出在归、看到第几条，归完说一句，能撤回。项目删得掉，里面的都还在。从域名进。
 test.use({ entry: "domain", here: false });
@@ -67,12 +67,14 @@ for (const width of [390, 1440])
       await expect(strip).toContainText("看过 0/3 条");
       await expect(strip.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "3");
       if (width > 768) {
+        await showAll(page);
         // 还没有一条归进来，左栏里已经有这个项目，写着看到第几条。
         await expect(page.getByRole("treeitem", { name: /^风筝，0 条对话，正在归最近的对话/ })).toContainText("0/3");
       }
       await judge.next();
       await expect(strip).toContainText("看过 1/3 条");
       await page.reload();
+      if (width > 768) await showAll(page);
       await expect(strip, "刷新了还是看到第一条").toContainText("看过 1/3 条");
       await capture(page, "filing");
       // 只把动画放慢，才截得到走到半路的样子。
@@ -122,6 +124,7 @@ test("在别的页面时归完说一声，也能撤回；关了动效就直接�
     await page.emulateMedia({ reducedMotion: "reduce" });
     await create(page, "风筝");
     await expect(page.locator(".ax-filing")).toContainText("看过 0/3 条");
+    await showAll(page);
     await page.getByRole("link", { name: "自动化", exact: true }).first().click();
     await page.evaluate(() => {
       window.moved = 0;
@@ -171,6 +174,7 @@ for (const width of [390, 1440])
     const { missions } = await (await request.get("/api/v1/missions", { headers: web })).json();
     expect(missions.map((m) => m.Title)).toContain("改风筝的标签");
     await openTree(page);
+    await showAll(page);
     await expect(inGroup(page, "p:").getByRole("treeitem", { name: new RegExp(about.join("|")) })).toHaveCount(2);
     await capture(page, "deleted");
 
@@ -199,6 +203,7 @@ for (const width of [390, 1440])
     // 从左栏点开。手机上是点那个圆点。
     await page.goto("/");
     await openTree(page);
+    await showAll(page);
     await inGroup(page, "p:" + ids["风筝"]).getByRole("button", { name: /^换「风筝」的颜色/ }).click();
     await page.getByRole("menuitem", { name: "合并到别的项目…" }).click();
     const ask = page.getByRole("alertdialog", { name: "合并项目「风筝」" });
@@ -225,6 +230,7 @@ for (const width of [390, 1440])
     expect(await names()).toEqual(all.filter((name) => name !== "风筝"));
     expect(new Set(Object.values(await listed(request)))).toEqual(new Set(["手工"]));
     await openTree(page);
+    await showAll(page);
     await expect(inGroup(page, "p:" + ids["手工"]).getByRole("treeitem", { name: new RegExp(about.join("|")) })).toHaveCount(2);
     await capture(page, "merged");
 
