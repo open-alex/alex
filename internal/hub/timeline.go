@@ -94,6 +94,7 @@ type timelineRow struct {
 	Words string         `json:"words,omitempty"` // the number of what has not gone out
 	Now   bool           `json:"now,omitempty"`   // see followupView
 	Apart bool           `json:"apart,omitempty"`
+	Auto  bool           `json:"auto,omitempty"`
 	Route *timelineRoute `json:"route,omitempty"`
 	Quote *quotedLine    `json:"quote,omitempty"`
 
@@ -796,7 +797,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 				continue
 			}
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
-				State: "queued", Note: v.Note, Words: f.ID, Now: v.Now, Apart: v.Apart, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
+				State: "queued", Note: v.Note, Words: f.ID, Now: v.Now, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
 			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
 				r.State = "unsent"
 			}

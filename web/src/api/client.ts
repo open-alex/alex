@@ -1411,6 +1411,7 @@ export interface WaitingWords {
   now?: boolean;
   /** 能拿出来另开一条对话。 */
   apart?: boolean;
+  auto?: boolean;
 }
 
 export interface SendChatResult {
@@ -1497,6 +1498,7 @@ export interface TimelineRow {
   words?: string;
   now?: boolean;
   apart?: boolean;
+  auto?: boolean;
   route?: RouteRecord & { why: string; movable: boolean };
   /** 他引用的那一句。 */
   quote?: { id: string; kind: "said" | "answer"; thread: TimelineRow["thread"]; text: string };
@@ -1911,7 +1913,7 @@ export const api = {
   /** 从一条回答分出新对话之前要看的：前面的内容，和它接着用什么做。 */
   branch: (answer: string, signal?: AbortSignal) =>
     reqJSON<{ branch: BranchView; session: SessionInfo; work_dir?: string; permission_mode: PermissionMode }>(`/api/v1/branches/${encodeURIComponent(answer)}`, { headers: webHeaders, cache: "no-store", signal }),
-  resendWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend`, { method: "POST", headers: webHeaders }),
+  resendWords: (id: string, auto?: boolean) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend${auto ? "?mode=auto" : ""}`, { method: "POST", headers: webHeaders }),
   sayNow: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/now`, { method: "POST", headers: webHeaders }),
   sayApart: (id: string) => reqJSON<SendChatResult>(`/api/v1/followups/${encodeURIComponent(id)}/apart`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),

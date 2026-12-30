@@ -162,3 +162,108 @@ func TestWordsThatJoinHisTurnCount(t *testing.T) {
 	tell(t, h, turns[1].ThreadID, "照它说的改", nil)
 	waitForCondition(t, 5*time.Second, func() bool { return hops() == 0 }, "his own words to count from the start")
 }
+
+// A second hop has no proof of the owner's word. The sender must hear the
+// refusal even while the destination is busy. Only the owner can release it.
+func TestCarriedWordsNeedTheOwnerForAuto(t *testing.T) {
+	h := newTestHub(t)
+	h.cfg.HomeDir = t.TempDir()
+	letHimIn(t, h)
+	desk := newStopDevice(t, h, "desk", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
+	desk.can(domain.HarnessCC, "full_access", true)
+	free := newStopDevice(t, h, "free")
+	send := func(text, node, harness string) {
+		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "node": node, "harness": harness, "permission_mode": "bypass"}, viaDomain)
+	}
+	send("改页面", "desk", "cc")
+	target := desk.dispatched(1)
+	desk.begins(target)
+	send("核对接口", "free", "fake")
+	first := free.dispatched(1)
+	free.done(first)
+	send("查文档", "free", "fake")
+	other := free.dispatched(2)
+	free.begins(other)
+	pass := func(from, to protocol.DispatchCommandParams, words string) (map[string]any, string) {
+		return calls(t, h, from, "alex_session_send", map[string]any{"thread_id": to.ThreadID, "message": words})
+	}
+	if _, why := pass(other, first, "看看这两处"); why != "" {
+		t.Fatal(why)
+	}
+	relay := free.dispatched(3)
+	free.begins(relay)
+	const words = "接口改名了"
+	if out, why := pass(relay, target, words); !strings.Contains(why, "没有带过去") || !strings.Contains(why, "完全放开") {
+		t.Errorf("sender got %v, %q", out, why)
+	}
+	desk.answers(target, "好")
+	settled(t, h, target.ThreadID)
+	rows := waitingIn(t, h, target.ThreadID)
+	if len(rows) != 1 || rows[0].Status != "unsent" || !strings.Contains(rows[0].Note, "别的对话") {
+		t.Fatalf("not told why: %+v", rows)
+	}
+	if _, why := pass(relay, target, "还有一处"); !strings.Contains(why, "没有带过去") {
+		t.Fatalf("idle destination: %q", why)
+	}
+	path := "/api/v1/followups/" + rows[0].ID + "/resend"
+	for _, suffix := range []string{"", "?mode=auto"} {
+		if w := webCall(t, h, "POST", path+suffix, nil, notThePage); w.Code == 200 {
+			t.Fatal("a program released the message")
+		}
+	}
+	if w := webCall(t, h, "POST", path, nil, viaDomain); w.Code == 200 {
+		t.Fatalf("ordinary resend was accepted, rows after retry: %+v", waitingIn(t, h, target.ThreadID))
+	}
+	desk.noMore(1)
+	if w := webCall(t, h, "POST", path+"?mode=auto", nil, viaDomain); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	got := desk.dispatched(2)
+	if got.PermissionMode != domain.PermAuto || got.By != "" || got.UserPrompt != words || got.ThreadID != target.ThreadID {
+		t.Fatalf("wrong turn: %+v", got)
+	}
+	if w := webCall(t, h, "POST", path+"?mode=auto", nil, viaDomain); w.Code == 200 {
+		t.Fatal("sent twice")
+	}
+	desk.done(got)
+	settled(t, h, target.ThreadID)
+	wantTier(t, h, target.ThreadID, "bypass")
+	if page := openThread(t, h, target.ThreadID); !strings.Contains(page.said(), "这一轮按「自动」执行，这条对话仍是「完全放开」。") {
+		t.Fatal(page.said())
+	}
+	if left := waitingIn(t, h, target.ThreadID); len(left) != 1 || left[0].Status != "unsent" || !strings.Contains(left[0].Text, "还有一处") {
+		t.Fatalf("one click released the other message: %+v", left)
+	}
+	desk.noMore(2)
+}
+
+// The coordinator wakes when the other conversation finishes. Its access to
+// the destination profile is not proof that the owner asked it to speak now.
+func TestCarriedWordsFromAConditionWake(t *testing.T) {
+	k := newTimer(t)
+	desk := newStopDevice(t, k.h, "desk", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) { d.grant, d.rights = true, true })
+	desk.can(domain.HarnessCC, "full_access", true)
+	speak(t, k.h, "/api/v1/chat/send", map[string]string{"prompt": "核对接口", "node": "desk", "harness": "cc", "permission_mode": "bypass"}, viaDomain)
+	target := desk.dispatched(1)
+	desk.begins(target)
+	first := k.send("等核对接口做完再告诉它结果", map[string]any{"permission_mode": "bypass"}, viaDomain)
+	k.does(first, "好", func() {
+		asks(t, k.h, first, map[string]any{"action": "wait", "until": "conversation", "thread_id": target.ThreadID, "then": "告诉它结果"})
+	})
+	desk.answers(target, "核对好了")
+	settled(t, k.h, target.ThreadID)
+	wake := k.due()
+	if wake.PermissionMode != domain.PermBypass {
+		t.Fatalf("wake in %s", wake.PermissionMode)
+	}
+	k.does(wake, "待本人确认", func() {
+		out, why := calls(t, k.h, wake, "alex_session_send", map[string]any{"session_id": target.SessionID, "message": "接口改名了"})
+		if !strings.Contains(why, "没有带过去") {
+			t.Fatalf("condition wake got %v, %q", out, why)
+		}
+	})
+	if rows := waitingIn(t, k.h, target.ThreadID); len(rows) != 1 || rows[0].Status != "unsent" {
+		t.Fatalf("wake left %+v", rows)
+	}
+	desk.noMore(1)
+}
