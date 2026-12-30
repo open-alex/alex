@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 test.use({ entry: "domain", here: false, sealed: true });
 
@@ -212,13 +213,22 @@ test("旧的带话被目录限制拦下，本人按自动发只改这一轮", as
     await expect(row.getByRole("status")).toContainText("别的对话");
     await expect(row.getByRole("button", { name: "重发", exact: true })).toHaveCount(0);
     await capture(page, "carried-unsent");
-    await row.getByRole("button", { name: "按自动发", exact: true }).click();
+    await expect(row.getByRole("button", { name: "按自动发", exact: true })).toBeVisible();
+    await page.goto("/");
+    await openBar(page);
+    const decision = page.locator("[data-owner-card] [data-unsent]");
+    await expect(decision).toContainText(model_prompt);
+    await expect(decision).toContainText("别的对话");
+    await expect(decision.getByRole("button", { name: "重发", exact: true })).toHaveCount(0);
+    await decision.getByRole("button", { name: "按自动发", exact: true }).click();
     const next = await desk.turn();
     expect(next).toMatchObject({ thread_id, permission_mode: "auto", user_prompt: model_prompt });
     expect(next.by).toBeFalsy();
     desk.report(next, "session.started", { permission_mode: "auto" });
     desk.report(next, "assistant.message", { text: "已补上" });
     desk.report(next, "session.completed", {});
+    await expect(decision).toHaveCount(0);
+    await page.goto("/c/" + thread_id);
     await expect(page.locator("[data-turn-answer]").last()).toContainText("已补上");
     await page.reload();
     await expect(row).toHaveCount(0);

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,4 +93,49 @@ func TestDeskProgressProof(t *testing.T) {
 			t.Errorf("products %+v: %s", test.products, got)
 		}
 	}
+}
+
+func TestDeskProgressUnsentSharesApproval(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	ctx := t.Context()
+	if err := switchDesk(ctx, h, true); err != nil {
+		t.Fatal(err)
+	}
+	tid := chat(t, h, "检查清单", nil).ThreadID
+	cmd := mac.dispatched(1)
+	mac.begins(cmd)
+	mac.event(cmd.SessionID, protocol.EventApprovalRequested, map[string]any{"approval_id": "apr_list", "kind": "tool_perm", "payload": `{"kind":"command","command":"git push"}`})
+	// Deliberately identical notes. Only the recorded decision matters.
+	for _, id := range []string{"old", "stopped"} {
+		f := store.Followup{ID: id, ThreadID: tid, Message: domain.MessageID("msg_" + id), Text: "补上最后一项", At: h.now().Add(-48 * time.Hour),
+			Status: store.FollowupUnsent, OwnerStopped: id == "stopped", Why: "你让它停了", Request: pack(SendRequest{ThreadID: tid, ownerBinding: webOwner})}
+		if err := h.store.AddFollowup(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() Progress {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/progress", nil, viaLocal)
+		var p Progress
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Desk) != 1 || p.Desk[0].State != resultOwner ||
+			len(p.Owner) != 1 || p.Owner[0].Matter != p.Desk[0].ID || p.Owner[0].Approval != "apr_list" {
+			t.Fatalf("expected one approval: %d %s", w.Code, w.Body)
+		}
+		return p
+	}
+	if u := read().Owner[0].Unsent; u == nil || len(u.Words) != 1 || u.Words[0].ID != "old" {
+		t.Fatalf("wrong messages on approval: %+v", u)
+	}
+	w := webCall(t, h, "GET", "/api/v1/progress", nil, notThePage)
+	if strings.Contains(w.Body.String(), "补上最后一项") || strings.Contains(w.Body.String(), `"unsent"`) {
+		t.Fatal("unsent message outside the owner's workspace")
+	}
+	if err := drop(ctx, h, "old", webOwner); err != nil {
+		t.Fatal(err)
+	}
+	if read().Owner[0].Unsent != nil {
+		t.Fatal("deleted message still on the approval")
+	}
+	mac.noMore(1)
 }

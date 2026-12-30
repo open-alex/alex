@@ -199,6 +199,9 @@ func TestStopsAPageSentenceThatIsStillToBegin(t *testing.T) {
 	if list := waitingIn(t, d.h, d.thread); len(list) != 1 || list[0].Note != "没有送到：你让它停了。" {
 		t.Fatalf("%+v", list)
 	}
+	if got := pageUnsent(t, d.h, d.thread); len(got) != 0 {
+		t.Fatalf("stopped before dispatch: %+v", got)
+	}
 	d.followup("POST", "/resend")
 	d.mac.answers(d.mac.taken(2), "改短了")
 	d.goesOnAfter(2)

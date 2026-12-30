@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { mine, answers, place, openBar } from "./home.js";
@@ -77,6 +79,49 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(urgent.thread).toBe(first.thread);
       // 只管这一句。
       expect((await say(page, "再问一句 " + settle("done"))).body.urgent).toBeUndefined();
+    });
+
+    test(`没发出去的话在等你里合到同一件，逐句删除或重发 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+      await page.setViewportSize({ width, height: 860 });
+      await switchOn(page);
+      const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: "整理交接手册" } });
+      const { thread_id } = await sent.json();
+      await idle(page, thread_id);
+      // 老记录没有停止标记。两句都要留下，不能按对话只取最后一句。
+      const db = openFixtureDatabase(join(hubHome, "alex.db"));
+      try {
+        const add = db.prepare("INSERT INTO instructions(id,source,item,queue_json,updated_at) VALUES(?,'followup',?,?,?)");
+        for (const [i, prompt] of ["删掉这一句", "补上目录和日期"].entries()) {
+          const at = new Date().toISOString();
+          const item = { id: "flw_" + i, message: "msg_" + i, thread_id, status: "unsent", enqueued_at: at,
+            instruction: prompt, error: "不确定设备有没有收到" };
+          const kept = { request: { thread_id, channel: "web", harness: "fake", prompt }, owner: "web-owner" };
+          add.run(item.id, JSON.stringify(item), JSON.stringify(kept), at);
+        }
+      } finally { db.close(); }
+      await page.goto("/");
+      await openBar(page);
+      const matter = page.locator("[data-owner-card] [data-desk-matter]");
+      await expect(matter).toHaveCount(1);
+      await expect(page.locator("[data-desk-matter]")).toHaveCount(1);
+      await expect(matter).toContainText("整理交接手册");
+      await expect(matter.locator(`a[href="/c/${thread_id}"]`).first()).toBeVisible();
+      const words = matter.locator("[data-unsent]");
+      await expect(words).toHaveCount(2);
+      await expect(words.first()).toContainText("不确定设备有没有收到");
+      await expect(words.last()).toContainText("补上目录和日期");
+      await expect(button(words.first(), "删除")).toBeInViewport();
+      await expect(button(words.last(), "重发")).toBeInViewport();
+      await capture(page, "unsent-on-desk");
+      await button(words.filter({ hasText: "删掉这一句" }), "删除").click();
+      await expect(words).toHaveCount(1);
+      await expect(page.locator("main textarea").first()).toHaveValue("删掉这一句");
+      await expect(words).toContainText("补上目录和日期");
+      await button(words, "重发").click();
+      await expect(matter).toHaveCount(0);
+      await page.goto("/c/" + thread_id);
+      await expect(page.locator("[data-turn-answer]").filter({ hasText: "ack: 补上目录和日期" })).toBeVisible();
+      await expect(page.locator("[data-turn-answer]").filter({ hasText: "ack: 删掉这一句" })).toHaveCount(0);
     });
 
     test(`内部处置不上首页，只有明确的问题等你选 ${entry} ${width}`, async ({ page, request }) => {

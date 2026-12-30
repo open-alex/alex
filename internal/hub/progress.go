@@ -17,6 +17,7 @@ import (
 
 // One read model for the Web, the owner DM and instantaneous status answers.
 type ProgressItem struct {
+	Unsent     *unsentWords        `json:"unsent,omitempty"`
 	Matter     string              `json:"matter,omitempty"` // joins the actions on the owner's desk
 	Mission    domain.MissionID    `json:"mission_id,omitempty"`
 	WaitID     domain.TriggerID    `json:"wait_id,omitempty"`
@@ -663,6 +664,10 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
 		p = withHandover(r.Context(), h, p)
 		if err := showOutcomes(r.Context(), h, &p); err != nil {
+			http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
+			return
+		}
+		if err := showUnsent(r.Context(), h, &p); err != nil {
 			http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
 			return
 		}

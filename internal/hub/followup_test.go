@@ -517,6 +517,25 @@ func TestWordsTheRunningTurnTakesInAreNotDoneAgain(t *testing.T) {
 	}
 }
 
+func pageUnsent(t *testing.T, h *Hub, tid domain.ThreadID) []followupView {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/progress", nil, viaLocal)
+	var p Progress
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || !p.CanAnswer {
+		t.Fatalf("read progress: %d %s", w.Code, w.Body)
+	}
+	var list []followupView
+	for _, it := range p.Owner {
+		if it.Thread == tid && it.Unsent != nil {
+			if list != nil || it.Unsent.Title == "" {
+				t.Fatalf("duplicate or unnamed destination: %+v", p.Owner)
+			}
+			list = it.Unsent.Words
+		}
+	}
+	return list
+}
+
 // After a stop, a failure or a lost device nothing goes out by itself. The
 // sentence says so, and the owner sends it or drops it.
 func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
@@ -551,6 +570,14 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 				return len(list) == 2 && list[1].Status == "unsent"
 			}, "the words to be given back")
 			list := wantWaiting(t, h, res.ThreadID, "unsent", "没有送到", "顺便把标题改短", "再加一个日期")
+			got := pageUnsent(t, h, res.ThreadID)
+			if strings.HasPrefix(name, "stopped") {
+				if len(got) != 0 {
+					t.Fatalf("owner stopped it: %+v", got)
+				}
+			} else if len(got) != 2 || got[0].ID != list[0].ID || got[1].Text != list[1].Text || got[1].Note != list[1].Note || got[1].Auto {
+				t.Fatalf("wrong decisions: %+v", got)
+			}
 			mac.noMore(1)
 			if w := webCall(t, h, "DELETE", "/api/v1/followups/"+list[0].ID, nil, nil); w.Code != 200 {
 				t.Fatalf("drop: %d %s", w.Code, w.Body)
@@ -562,6 +589,9 @@ func TestWordsAreNotSentAfterATurnThatEndedBadly(t *testing.T) {
 				t.Fatalf("%q", next.UserPrompt)
 			}
 			wantWaiting(t, h, res.ThreadID, "", "")
+			if left := pageUnsent(t, h, res.ThreadID); len(left) != 0 {
+				t.Fatalf("still waiting after drop and resend: %+v", left)
+			}
 			mac.noMore(2)
 		})
 	}

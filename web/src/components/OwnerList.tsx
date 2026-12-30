@@ -6,6 +6,7 @@ import { Check, ChevronRight, MessagesSquare, MoveUpRight, X } from "lucide-reac
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
+import { Kept } from "@/components/home/SaidRow";
 import { CriteriaStatus } from "@/components/home/TaskPane";
 import { agreesTo, looksFirst } from "@/components/chat/chatUtils";
 import { Badge } from "@/components/affect/badge-clean";
@@ -96,6 +97,23 @@ export function useToApprove(owner: OwnerRows) {
     unread: isUnread(approvals) && <Unread of={approvals} />,
     nodeName: (id: string) => nodes?.find((n) => n.ID === id)?.Name ?? id,
   };
+}
+
+/** 同一条对话里的话逐句处理，始终链接到原对话。 */
+export function Unsent({ item }: { item: ProgressItem }) {
+  if (!item.unsent) return null;
+  const { words } = item.unsent;
+  return (
+    <div className="hm-unsent">
+      <Link href={`/c/${item.thread_id}`} className={linkClass}>{t`所属对话：${item.unsent.title}`}<MoveUpRight size={12} /></Link>
+      {words.map((w) => (
+        <div key={w.id} data-unsent={w.id}>
+          <div>{w.text}</div>
+          <Kept id={w.id} thread={item.thread_id} at="unsent" note={w.note} auto={w.auto} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** 进度页和对话页共用，首页的在 home/Side。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
@@ -234,6 +252,7 @@ export function ApprovalRow({ own, now, info, gone, unread, nodeName, bare }: { 
       fold={76}
       unread={unread}
     >
+      {!bare && <Unsent item={item} />}
       {item.notice && <div className={small}><OwnerNotice notice={item.notice} /></div>}
       <Holds item={item} />
     </ApprovalRequest>
@@ -322,6 +341,7 @@ function ChoiceRow({ item, choice: c, now, own }: { item: ProgressItem; choice: 
         <h3 className="text-[14px] font-semibold leading-snug whitespace-pre-wrap [overflow-wrap:anywhere]">{c.question}</h3>
         <Link href={`/c/${c.thread_id}`} className={linkClass + " self-start"}>{t`所属对话：${item.title}`}<MoveUpRight size={12} /></Link>
       </div>
+      <Unsent item={item} />
       <Choices own={own}>
         <ul className="m-0 flex w-full list-none flex-col gap-2 p-0">
           {choiceActs(c, item.title, own).map(({ label, said, result, recommended, run }) => (
@@ -464,6 +484,7 @@ export function ProgressCard({
           <IconButton size="sm" className="ml-auto" label={t`不管它了`} onClick={() => settle(lost)} icon={<X className="size-3.5" strokeWidth={1.75} />} />
         </div>
       )}
+      <Unsent item={item} />
       {lane === "owner" && <CriteriaStatus compact item={item} canAnswer={canAnswer} />}
       {lane === "owner" && <Uncommitted files={item.files} />}
       {own && acts.length > 0 && <Choices own={own}>{buttons(own, acts)}</Choices>}
