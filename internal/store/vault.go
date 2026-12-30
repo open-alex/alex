@@ -76,6 +76,10 @@ func NewVault(store *Store, masterKey []byte) (*Vault, error) {
 }
 
 func (v *Vault) SetSecret(ctx context.Context, name, scope, plaintext string) error {
+	return v.setSecret(ctx, v.store.writer, name, scope, plaintext)
+}
+
+func (v *Vault) setSecret(ctx context.Context, w messageWriter, name, scope, plaintext string) error {
 	block, err := aes.NewCipher(v.masterKey)
 	if err != nil {
 		return err
@@ -90,13 +94,42 @@ func (v *Vault) SetSecret(ctx context.Context, name, scope, plaintext string) er
 	}
 	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), []byte(name+"|"+scope))
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = v.store.writer.ExecContext(ctx,
+	_, err = w.ExecContext(ctx,
 		`INSERT INTO vault_secrets(name, scope, ciphertext, nonce, updated_at)
 		 VALUES(?, ?, ?, ?, ?)
 		 ON CONFLICT(name) DO UPDATE SET scope=excluded.scope, ciphertext=excluded.ciphertext, nonce=excluded.nonce, updated_at=excluded.updated_at`,
 		name, scope, ciphertext, nonce, now,
 	)
 	return err
+}
+
+// SavePluginSettings commits the library, connector grants and their Vault
+// entries together. Only plugin-scoped credentials can be changed here.
+func (s *Store) SavePluginSettings(ctx context.Context, v *Vault, states, values map[string]string, drop []string) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for key, value := range states {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value); err != nil {
+			return err
+		}
+	}
+	for _, scope := range drop {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM vault_secrets WHERE scope=?`, "plugin:"+scope); err != nil {
+			return err
+		}
+	}
+	for scope, value := range values {
+		if v == nil || v.store != s {
+			return fmt.Errorf("vault unavailable")
+		}
+		if err = v.setSecret(ctx, tx, "plugin:"+scope, "plugin:"+scope, value); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (v *Vault) GetSecret(ctx context.Context, name string) (string, string, error) {

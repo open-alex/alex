@@ -8,6 +8,8 @@ import (
 	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -516,4 +518,32 @@ func thingsOf(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParams, 
 		out[kind] = string(id)
 	}
 	return out
+}
+
+func TestPluginSettingsRequireOwnerPage(t *testing.T) {
+	h, _ := ownerSite(t)
+	for _, path := range []string{"/api/v1/settings/market", "/api/v1/settings/connectors"} {
+		for name, via := range everybody {
+			want := name == "本人网页" || name == "本人域名"
+			if throughTheDoor(h, "POST", path, via) != want {
+				t.Errorf("%s: %s", path, name)
+			}
+		}
+	}
+}
+
+func TestConnectorDoorRefusesExecutor(t *testing.T) {
+	h, _ := ownerSite(t)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self)
+	cmd.Args = []string{"alex", "node", "up"}
+	cmd.Env = append(os.Environ(), "ALEX_TEST_CALLS="+srv.URL, "ALEX_TEST_ORIGIN="+srv.URL, "ALEX_TEST_PROGRAM="+self, "ALEX_TEST_PATH=/api/v1/settings/connectors", `ALEX_TEST_BODY={"Action":"grant"}`)
+	if out, e := cmd.CombinedOutput(); e != nil || !strings.HasPrefix(string(out), "403 ") {
+		t.Fatalf("executor: %s %v", out, e)
+	}
 }

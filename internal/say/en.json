@@ -1,4 +1,11 @@
 {
+  "请输入不含凭据的有效 Git 地址，市场不能重复且最多 32 个": "Enter a valid Git address without credentials. Up to 32 distinct marketplaces are allowed.",
+  "请先卸载此市场的插件": "Uninstall this marketplace’s plugins first.",
+  "设备无法保存插件文件": "The device could not save the plugin files.",
+  "插件清单、来源或技能文件无效": "Invalid plugin manifest, source or skill files.",
+  "设备拉取失败，请检查仓库地址、提交和设备上的 Git 凭据": "Fetch failed. Check the repository, commit and Git credentials on the device.",
+  "请在插件市场更新或卸载此技能": "Update or uninstall this skill in the plugin marketplace.",
+  "插件文件已变化，请卸载后重新安装": "Plugin files have changed. Uninstall and reinstall the plugin.",
   "\n\n<font color='grey'>…（内容较长，完整结果请点击下方查看详情）</font>": "\n\n<font color='grey'>… (long text; tap below for the full result)</font>",
   "\n\n[查看原对话](/c/%s)": "\n\n[See the original chat](/c/%s)",
   "\n\n[查看项目](/projects/%s)": "\n\n[View project](/projects/%s)",

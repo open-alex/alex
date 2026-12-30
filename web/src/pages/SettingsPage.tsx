@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import {
   Blocks,
+  Store,
   ConciergeBell,
   Plug,
   Workflow,
@@ -19,6 +20,7 @@ import { AlexLook, MeetAgain, ProfileExtras } from "./ProfileExtras";
 import { TransitionCard } from "./TransitionCard";
 import { AppearanceCard } from "./AppearanceCard";
 import { ExtensionCard } from "./ExtensionCard";
+import { MarketCard } from "./MarketCard";
 import { ConnectorCard } from "./ConnectorCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -292,6 +294,7 @@ const sections = [
   ["desk", t`总台`, ConciergeBell],
   ["instructions", t`全局指令`, ScrollText],
   ["skills", t`技能`, Blocks],
+  ["market", t`插件市场`, Store],
   ["mcp", t`MCP 服务`, Plug],
   ["hooks", t`Hooks 与插件`, Workflow],
   ["migration", t`迁移核对`, Package],
@@ -386,6 +389,7 @@ export function SettingsPage() {
                 {current === "desk" && <DeskCard />}
                 {current === "instructions" && <InstructionCard />}
                 {current === "skills" && <SkillCard />}
+                {current === "market" && <MarketCard />}
                 {current === "mcp" && <ConnectorCard />}
                 {current === "hooks" && <ExtensionCard />}
                 {current === "migration" && <TransitionCard />}

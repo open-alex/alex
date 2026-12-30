@@ -143,6 +143,7 @@ export function ConnectorCard() {
               return {
                 name: n,
                 source: c.Origin,
+                plugin: !!c.Plugin,
                 id: c.ScanID,
                 location,
                 enabled: !c.Paused && count > 0,

@@ -1762,6 +1762,10 @@ msgstr "不指定"
 msgid "不支持"
 msgstr "不支持"
 
+#: src/pages/MarketCard.tsx
+msgid "不支持此启动配置，请检查地址、参数和环境变量引用"
+msgstr "不支持此启动配置，请检查地址、参数和环境变量引用"
+
 #: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
@@ -2331,6 +2335,10 @@ msgstr "令牌只能用一次 · 若新设备尚未刷新 PATH，可用 <0>~/.lo
 msgid "令牌只能用一次，兑换后自动失效"
 msgstr "令牌只能用一次，兑换后自动失效"
 
+#: src/pages/MarketCard.tsx
+msgid "以下技能引用插件目录，只能在安装设备上使用"
+msgstr "以下技能引用插件目录，只能在安装设备上使用"
+
 #: src/pages/ProfileExtras.tsx
 msgid "以前的版本"
 msgstr "以前的版本"
@@ -2722,6 +2730,10 @@ msgstr "使用中"
 msgid "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
 msgstr "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
 
+#: src/pages/MarketCard.tsx
+msgid "使用所选设备的 Git 凭据读取市场。安装只保存文件，技能默认关闭。"
+msgstr "使用所选设备的 Git 凭据读取市场。安装只保存文件，技能默认关闭。"
+
 #: src/pages/SkinEditor.tsx
 msgid "使用手形光标"
 msgstr "使用手形光标"
@@ -2953,6 +2965,10 @@ msgstr "保留的段落"
 msgid "修复向导"
 msgstr "修复向导"
 
+#: src/pages/MarketCard.tsx
+msgid "修改"
+msgstr "修改"
+
 #: src/pages/SettingsPage.tsx
 msgid "修改称呼"
 msgstr "修改称呼"
@@ -3166,6 +3182,10 @@ msgstr "停用"
 #: src/pages/ProfileBot.tsx
 msgid "停用后它断开，不再回话，正在答的也停掉。内容都留着。"
 msgstr "停用后它断开，不再回话，正在答的也停掉。内容都留着。"
+
+#: src/pages/MarketCard.tsx
+msgid "停用市场"
+msgstr "停用市场"
 
 #: src/pages/ExtensionCard.tsx
 msgid "停用扩展"
@@ -4086,6 +4106,7 @@ msgid "删掉的只是这个归类，里面的东西都不删。"
 msgstr "删掉的只是这个归类，里面的东西都不删。"
 
 #: src/components/home/SaidRow.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "删除"
 msgstr "删除"
@@ -4119,6 +4140,10 @@ msgstr "删除候选 #{n}"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "删除失败：{errMsg}"
 msgstr "删除失败：{errMsg}"
+
+#: src/pages/MarketCard.tsx
+msgid "删除市场"
+msgstr "删除市场"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "删除设备"
@@ -4268,6 +4293,10 @@ msgstr "前一句没送到，先停在这里"
 #: src/components/results/ResultRow.tsx
 msgid "前后对比"
 msgstr "前后对比"
+
+#: src/pages/MarketCard.tsx
+msgid "前往 MCP 服务检查并授权工具"
+msgstr "前往 MCP 服务检查并授权工具"
 
 #: src/pages/ChannelsPage.tsx
 msgid "前往手动/高级配置"
@@ -4452,6 +4481,14 @@ msgstr "即将失效"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "即将失效（剩余 {left}）"
 msgstr "即将失效（剩余 {left}）"
+
+#: src/pages/MarketCard.tsx
+msgid "卸载并删除插件文件、技能、连接和凭据？"
+msgstr "卸载并删除插件文件、技能、连接和凭据？"
+
+#: src/pages/MarketCard.tsx
+msgid "卸载插件"
+msgstr "卸载插件"
 
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
@@ -5084,6 +5121,14 @@ msgstr "可观测"
 msgid "可观测与用量"
 msgstr "可观测与用量"
 
+#: src/pages/MarketCard.tsx
+msgid "可访问"
+msgstr "可访问"
+
+#: src/pages/MarketCard.tsx
+msgid "可访问，没有清单"
+msgstr "可访问，没有清单"
+
 #: src/components/MissionActions.tsx
 #: src/pages/ProjectForm.tsx
 msgid "可选"
@@ -5177,9 +5222,17 @@ msgstr "同名 {n} 条"
 msgid "同名的另外几条"
 msgstr "同名的另外几条"
 
+#: src/pages/MarketCard.tsx
+msgid "同意启动"
+msgstr "同意启动"
+
 #: src/pages/KnowledgePage.tsx
 msgid "同意对外"
 msgstr "同意对外"
+
+#: src/pages/MarketCard.tsx
+msgid "同意连接"
+msgstr "同意连接"
 
 #: src/components/nodes/NodeCapacity.tsx
 msgid "同时最多"
@@ -5304,6 +5357,10 @@ msgstr "启用"
 #: src/pages/InstructionCard.tsx
 msgid "启用助理身份（含群聊）"
 msgstr "启用助理身份（含群聊）"
+
+#: src/pages/MarketCard.tsx
+msgid "启用市场"
+msgstr "启用市场"
 
 #: src/pages/ExtensionCard.tsx
 msgid "启用扩展"
@@ -5716,6 +5773,7 @@ msgstr "在等模型接着写，{silence} 没有动静"
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/RepositoryScanDialog.tsx
@@ -6094,6 +6152,18 @@ msgstr "安装位置"
 msgid "安装并试运行"
 msgstr "安装并试运行"
 
+#: src/pages/MarketCard.tsx
+msgid "安装插件"
+msgstr "安装插件"
+
+#: src/pages/MarketCard.tsx
+msgid "安装设备"
+msgstr "安装设备"
+
+#: src/pages/MarketCard.tsx
+msgid "安装预览"
+msgstr "安装预览"
+
 #: src/components/chat/Composer.tsx
 #: src/lib/permission.ts
 msgid "完全放开"
@@ -6131,6 +6201,10 @@ msgstr "完整模型目录"
 #: src/components/chat/TableReader.tsx
 msgid "完整表格"
 msgstr "完整表格"
+
+#: src/pages/MarketCard.tsx
+msgid "官方市场"
+msgstr "官方市场"
 
 #: src/pages/health/HealthPage.tsx
 msgid "定位"
@@ -6766,6 +6840,10 @@ msgstr "已安排检查"
 msgid "已安装 Alex"
 msgstr "已安装 Alex"
 
+#: src/pages/MarketCard.tsx
+msgid "已安装的插件"
+msgstr "已安装的插件"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/FlowDialog.tsx
 #: src/components/shell/twigs.ts
@@ -6953,6 +7031,10 @@ msgstr "已放进我的画像，本人对话会带上它。"
 #: src/pages/KnowledgePage.tsx
 msgid "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
 msgstr "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
+
+#: src/pages/MarketCard.tsx
+msgid "已是最新版本"
+msgstr "已是最新版本"
 
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
@@ -7200,6 +7282,10 @@ msgstr "已超时"
 msgid "已跑完"
 msgstr "已跑完"
 
+#: src/pages/MarketCard.tsx
+msgid "已跳过技能"
+msgstr "已跳过技能"
+
 #: src/components/chat/threadActivity.ts
 msgid "已转交终端"
 msgstr "已转交终端"
@@ -7290,6 +7376,18 @@ msgstr "已驳回，原记忆保留"
 #: src/components/MissionReview.tsx
 msgid "已验收并完成"
 msgstr "已验收并完成"
+
+#: src/pages/MarketCard.tsx
+msgid "市场 Git 地址"
+msgstr "市场 Git 地址"
+
+#: src/pages/MarketCard.tsx
+msgid "市场提交"
+msgstr "市场提交"
+
+#: src/pages/MarketCard.tsx
+msgid "市场清单无效"
+msgstr "市场清单无效"
 
 #: src/components/MissionActions.tsx
 msgid "希望完成什么？"
@@ -7457,6 +7555,10 @@ msgstr "引用一条回答"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "引用与执行记录"
 msgstr "引用与执行记录"
+
+#: src/pages/SkillCard.tsx
+msgid "引用插件目录，仅限安装设备"
+msgstr "引用插件目录，仅限安装设备"
 
 #: src/components/chat/Composer.tsx
 msgid "引用的那句在这条里"
@@ -8488,6 +8590,7 @@ msgstr "技术细节"
 msgid "技术细节与安全"
 msgstr "技术细节与安全"
 
+#: src/pages/MarketCard.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/SettingsPage.tsx
 msgid "技能"
@@ -8506,6 +8609,14 @@ msgstr "技能原文"
 #: src/pages/SkillCard.tsx
 msgid "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
 msgstr "技能库版本 {0}。设备下面写的是技能放好的时间，不代表模型用过。"
+
+#: src/pages/MarketCard.tsx
+msgid "技能格式不支持、资源无效或包含敏感信息"
+msgstr "技能格式不支持、资源无效或包含敏感信息"
+
+#: src/pages/MarketCard.tsx
+msgid "技能重名或技能库已满"
+msgstr "技能重名或技能库已满"
 
 #. placeholder {0}: node.Name
 #: src/components/nodes/NodeRestart.tsx
@@ -8549,6 +8660,10 @@ msgstr "护栏正常"
 #: src/components/telemetry/QuotaCard.tsx
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "报的是 {0} 恢复，之后没再报"
+
+#: src/pages/MarketCard.tsx
+msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
+msgstr "拉取失败，请检查地址、网络和设备的 Git 凭据"
 
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "拒绝"
@@ -8983,6 +9098,21 @@ msgstr "提示词"
 #: src/components/TriggerDrawer.tsx
 msgid "提醒你什么"
 msgstr "提醒你什么"
+
+#: src/pages/CapabilityList.tsx
+#: src/pages/MarketCard.tsx
+#: src/pages/SettingsPage.tsx
+#: src/pages/SkillCard.tsx
+msgid "插件市场"
+msgstr "插件市场"
+
+#: src/pages/MarketCard.tsx
+msgid "插件提交"
+msgstr "插件提交"
+
+#: src/pages/MarketCard.tsx
+msgid "插件文件没有变化"
+msgstr "插件文件没有变化"
 
 #: src/components/chat/Composer.tsx
 #: src/components/home/SaidRow.tsx
@@ -9550,6 +9680,10 @@ msgstr "文件"
 msgid "文件太大，请只选择技能说明。"
 msgstr "文件太大，请只选择技能说明。"
 
+#: src/pages/MarketCard.tsx
+msgid "文件无法读取、编码无效或超出大小限制"
+msgstr "文件无法读取、编码无效或超出大小限制"
+
 #. placeholder {0}: formatBytes(got.file.size)
 #: src/components/preview/FilePreview.tsx
 msgid "文件有 {0}，这里只显示开头 2 MB。完整的请下载。"
@@ -9601,6 +9735,10 @@ msgstr "新原话"
 #: src/components/models/TierSheet.tsx
 msgid "新发起对话未指定档位时默认使用此配置。"
 msgstr "新发起对话未指定档位时默认使用此配置。"
+
+#: src/pages/MarketCard.tsx
+msgid "新增"
+msgstr "新增"
 
 #: src/pages/PermissionCard.tsx
 msgid "新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。"
@@ -9907,6 +10045,10 @@ msgstr "显示隐藏目录"
 msgid "普通目录"
 msgstr "普通目录"
 
+#: src/pages/MarketCard.tsx
+msgid "暂不支持此来源类型"
+msgstr "暂不支持此来源类型"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "暂无关联会话。"
 msgstr "暂无关联会话。"
@@ -10018,6 +10160,10 @@ msgstr "更新到兼容版本后才能连接"
 msgid "更新后的个人画像"
 msgstr "更新后的个人画像"
 
+#: src/pages/MarketCard.tsx
+msgid "更新后须重新启用技能、同意启动并授权工具。"
+msgstr "更新后须重新启用技能、同意启动并授权工具。"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "更新所选设备的仓库清单，不会创建项目或修改权限。"
 msgstr "更新所选设备的仓库清单，不会创建项目或修改权限。"
@@ -10025,6 +10171,10 @@ msgstr "更新所选设备的仓库清单，不会创建项目或修改权限。
 #: src/pages/ExtensionCard.tsx
 msgid "更新扩展"
 msgstr "更新扩展"
+
+#: src/pages/MarketCard.tsx
+msgid "更新预览"
+msgstr "更新预览"
 
 #: src/components/shell/Tree.tsx
 msgid "更早的 {rest} 条"
@@ -10207,6 +10357,10 @@ msgstr "服务没有提供说明"
 msgid "未关联项目"
 msgstr "未关联项目"
 
+#: src/pages/MarketCard.tsx
+msgid "未加载"
+msgstr "未加载"
+
 #: src/components/MissionReview.tsx
 msgid "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
 msgstr "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
@@ -10248,6 +10402,10 @@ msgstr "未命名事项"
 #: src/shell/CommandPalette.tsx
 msgid "未命名对话"
 msgstr "未命名对话"
+
+#: src/pages/MarketCard.tsx
+msgid "未固定版本，启动时可能下载并运行新代码"
+msgstr "未固定版本，启动时可能下载并运行新代码"
 
 #: src/pages/SettingsPage.tsx
 msgid "未填写"
@@ -10501,6 +10659,10 @@ msgstr "条件满足后只唤醒一次。需要调整时，请打开对应事项
 msgid "来源"
 msgstr "来源"
 
+#: src/pages/MarketCard.tsx
+msgid "来源地址或路径无效，或包含凭据"
+msgstr "来源地址或路径无效，或包含凭据"
+
 #: src/components/models/modelUtils.ts
 msgid "极高"
 msgstr "极高"
@@ -10678,6 +10840,10 @@ msgstr "查看当前指令"
 msgid "查看授权工具"
 msgstr "查看授权工具"
 
+#: src/pages/MarketCard.tsx
+msgid "查看插件"
+msgstr "查看插件"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "查看新原话"
 msgstr "查看新原话"
@@ -10854,6 +11020,14 @@ msgstr "检查哪个目录"
 #: src/pages/health/model.ts
 msgid "检查失败、错过或逾期的任务"
 msgstr "检查失败、错过或逾期的任务"
+
+#: src/pages/MarketCard.tsx
+msgid "检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。"
+msgstr "检查时会以设备用户身份运行此命令。敏感配置由 Hub 加密保存，仅传给该进程。"
+
+#: src/pages/MarketCard.tsx
+msgid "检查更新"
+msgstr "检查更新"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "检查未完成"
@@ -11120,6 +11294,10 @@ msgstr "正在取更早的"
 #: src/components/chat/threadActivity.ts
 msgid "正在启动"
 msgstr "正在启动"
+
+#: src/pages/MarketCard.tsx
+msgid "正在处理…"
+msgstr "正在处理…"
 
 #: src/components/chat/Process.tsx
 msgid "正在工作"
@@ -11840,6 +12018,10 @@ msgstr "没有标题"
 msgid "没有标题的对话"
 msgstr "没有标题的对话"
 
+#: src/pages/MarketCard.tsx
+msgid "没有清单"
+msgstr "没有清单"
+
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "没有独立检查记录"
@@ -12133,6 +12315,10 @@ msgstr "浏览器不让复制，请选中命令自己复制"
 msgid "浏览器未能保存外观设置。"
 msgstr "浏览器未能保存外观设置。"
 
+#: src/pages/MarketCard.tsx
+msgid "浏览市场"
+msgstr "浏览市场"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "浏览设备目录"
 msgstr "浏览设备目录"
@@ -12181,6 +12367,10 @@ msgstr "添加"
 msgid "添加备用"
 msgstr "添加备用"
 
+#: src/pages/MarketCard.tsx
+msgid "添加市场"
+msgstr "添加市场"
+
 #: src/components/chat/Composer.tsx
 msgid "添加附件"
 msgstr "添加附件"
@@ -12188,6 +12378,10 @@ msgstr "添加附件"
 #: src/components/chat/Composer.tsx
 msgid "添加附件（支持拖拽与粘贴截图）"
 msgstr "添加附件（支持拖拽与粘贴截图）"
+
+#: src/pages/MarketCard.tsx
+msgid "清单中没有插件"
+msgstr "清单中没有插件"
 
 #: src/components/approvals/ApprovalRequest.tsx
 #: src/components/home/Need.tsx
@@ -12213,6 +12407,10 @@ msgstr "清空筛选"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
 msgstr "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
+
+#: src/pages/MarketCard.tsx
+msgid "清除提示"
+msgstr "清除提示"
 
 #: src/components/chat/Composer.tsx
 #: src/components/look/Menu.tsx
@@ -12983,6 +13181,10 @@ msgstr "确认放开全部目录"
 msgid "确认断开并删除在线设备「{0}」？"
 msgstr "确认断开并删除在线设备「{0}」？"
 
+#: src/pages/MarketCard.tsx
+msgid "确认更新"
+msgstr "确认更新"
+
 #: src/components/MeetPortrait.tsx
 msgid "确认清除"
 msgstr "确认清除"
@@ -13039,6 +13241,7 @@ msgstr "视频"
 #: src/pages/ConnectorCard.tsx
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
+#: src/pages/MarketCard.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
@@ -14317,13 +14520,25 @@ msgstr "设备已在线，版本与提交号均和 Alex 一致。"
 msgid "设备已登记的检查名"
 msgstr "设备已登记的检查名"
 
+#: src/pages/MarketCard.tsx
+msgid "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
+msgstr "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
+
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"
 msgstr "设备插件 · 文本处理"
 
+#: src/pages/MarketCard.tsx
+msgid "设备无法写入插件目录"
+msgstr "设备无法写入插件目录"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "设备未上报硬件信息，沿用默认上限。"
 msgstr "设备未上报硬件信息，沿用默认上限。"
+
+#: src/pages/MarketCard.tsx
+msgid "设备未能删除插件文件，请检查设备后重试"
+msgstr "设备未能删除插件文件，请检查设备后重试"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。"
@@ -14401,6 +14616,10 @@ msgstr "设备离线，请切换设备或等待重新连接。"
 #: src/pages/NodeDirectories.tsx
 msgid "设备离线，连上后再看"
 msgstr "设备离线，连上后再看"
+
+#: src/pages/MarketCard.tsx
+msgid "设备离线、版本不兼容或连接超时"
+msgstr "设备离线、版本不兼容或连接超时"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "设备能力标签"
@@ -15829,6 +16048,10 @@ msgctxt "筛选"
 msgid "进行中"
 msgstr "进行中"
 
+#: src/pages/MarketCard.tsx
+msgid "远程服务，会向该地址发送请求"
+msgstr "远程服务，会向该地址发送请求"
+
 #: src/shell/RemoteAccess.tsx
 msgid "远端只读 · 登录后可发消息和处理审批"
 msgstr "远端只读 · 登录后可发消息和处理审批"
@@ -16332,6 +16555,7 @@ msgstr "重置"
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
 #: src/pages/health/HealthPage.tsx
+#: src/pages/MarketCard.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
 #: src/pages/SettingsPage.tsx

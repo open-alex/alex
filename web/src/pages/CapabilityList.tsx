@@ -14,6 +14,7 @@ import { Dialog } from "@/components/affect/dialog-clean";
 import { Switch } from "@/components/affect/switch-clean";
 
 type Managed = {
+  plugin?: boolean;
   name: string;
   source: string;
   location: string;
@@ -32,7 +33,7 @@ type Props = {
   pick: (node: string, id: string) => void;
 };
 type Found = DiscoveryEntry & { node: string; location: string };
-const sources = { builtin: t`内置`, scan: t`扫描发现`, manual: t`手动导入` };
+const sources = { market: t`插件市场`, builtin: t`内置`, scan: t`扫描发现`, manual: t`手动导入` };
 function Origin({
   type,
   where,
@@ -123,7 +124,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
   const showBuiltin = match("builtin", "system", builtin.join(" "));
   const installed = rows.filter((r) =>
     match(
-      r.source ? "scan" : "manual",
+      r.plugin ? "market" : r.source ? "scan" : "manual",
       r.enabled ? "on" : r.disabled ? "draft" : "off",
       [r.name, r.location, r.source].join(" "),
     ),
@@ -178,7 +179,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
           onChange={(e) => setOrigin(e.target.value)}
         >
           <option value="">{t`全部来源`}</option>
-          {Object.entries(sources).map(([key, label]) => (
+          {Object.entries(sources).filter(([key]) => mcp || key !== "market").map(([key, label]) => (
             <option key={key} value={key}>
               {label}
             </option>
@@ -237,7 +238,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
                 </div>
               </div>
               <Origin
-                type={r.source ? "scan" : "manual"}
+                type={r.plugin ? "market" : r.source ? "scan" : "manual"}
                 where={[r.location, r.source].filter(Boolean).join(" · ")}
               />
               <span className="cap-state" data-on={r.enabled}>
@@ -254,7 +255,7 @@ export function CapabilityList({ kind, rows, pending, pick }: Props) {
             </summary>
             <div className="cap-body">
               <p className="pt-2 text-[12px] text-[var(--ink-2)]">
-                {r.source ? t`已从扫描结果导入` : t`已手动导入`}
+                {r.plugin ? t`插件市场` : r.source ? t`已从扫描结果导入` : t`已手动导入`}
               </p>
               {r.detail}
             </div>
