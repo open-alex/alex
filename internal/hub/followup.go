@@ -281,7 +281,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	f.Instead = changedMind(ctx, h, req, f, last)
 	// Only an explicit urgent selection or a trusted control can bypass FIFO.
 	urgent := req.Urgent && req.ownerBinding == webOwner && isDesk(ctx, h, th.ID) && ordinary(f, req)
-	control := len(waiting) == 0 && (req.Channel == sessionSend && req.by.Helps || req.chose)
+	control := len(waiting) == 0 && (req.Channel == sessionSend && req.by.Helps || req.chose || req.answers)
 	canJoin := (urgent || control) && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning &&
 		hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession &&
 		req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last)
@@ -302,7 +302,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 	}
 	turns, _, _ = underWay(ctx, h, th.ID)
 	res.StatusText = followupNote(ctx, h, f, turns)
-	if f.Status == store.FollowupHeld && !f.Instead && cur.ID != "" && !req.Urgent {
+	if f.Status == store.FollowupHeld && !f.Instead && cur.ID != "" && !req.Urgent && !req.answers {
 		considerFollowup(ctx, h, req, th, last, cur, waiting, f)
 	}
 	return res, nil

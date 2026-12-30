@@ -320,6 +320,7 @@ type turnInput struct {
 
 type SendRequest struct {
 	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
+	answers              bool                    // his answer to what Alex asked about the work under way
 	afterQuota           []quotaPart             // already done for the same request before waiting
 	FromChatPage         bool                    `json:"from_chat_page,omitempty"` // UI origin only; never grants access
 	Recognition          *projectRecognition     `json:"project_recognition,omitempty"`

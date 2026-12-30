@@ -684,7 +684,7 @@ func (h *Hub) answerControl(ctx context.Context, mid domain.MissionID, q ownerAn
 	}
 	th, err := h.store.GetThread(ctx, c.Thread)
 	if err == nil && th.MissionID == mid && h.localProfileAllowed(ctx, th) {
-		req := SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner, Proved: q.proved}, ownerBinding: webOwner}
+		req := SendRequest{ThreadID: th.ID, Channel: "web", Prompt: q.Instruction, ExternalMsgID: number, by: speaker{Name: theOwner, Proved: q.proved}, ownerBinding: webOwner, answers: true}
 		if res, kept, err := keepNextStep(ctx, h, c, req); kept || err != nil {
 			return whereItWent(res), err
 		}

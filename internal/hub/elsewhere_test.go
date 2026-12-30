@@ -506,8 +506,14 @@ func TestADeviceMayComeBackFirst(t *testing.T) {
 	}()
 	time.Sleep(300 * time.Millisecond)
 	mac.connect()
-	if a, b := <-told, <-told; a.NodeName != "mac" || b.NodeName != "mac" || a.Notice+b.Notice != "" {
+	// The first goes on in the latest conversation, so the second waits there for its turn.
+	a, b := <-told, <-told
+	if a.NodeName != "mac" || a.ThreadID != th || !b.Held || b.ThreadID != th || a.Notice+b.Notice != "" {
 		t.Fatalf("%+v\n%+v", a, b)
+	}
+	finishReply(t, h, mac.dispatched(2))
+	if next := mac.dispatched(3); next.ThreadID != th || next.UserPrompt != "再短一点" {
+		t.Fatalf("%+v", next)
 	}
 	mbp.none(t)
 }
