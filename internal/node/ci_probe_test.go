@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // fakeGH puts a gh in PATH that answers with the files of a directory and notes how it was
@@ -23,7 +24,7 @@ cat "$here/err" >&2 2>/dev/null
 cat "$here/answer"
 [ ! -s "$here/err" ]
 `
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o700); err != nil {
+	if err := testprog.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
