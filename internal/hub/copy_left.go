@@ -16,11 +16,12 @@ import (
 // owner's directory yet. Only he can say what becomes of them. The device is asked once
 // a turn is over, so that whoever lists what waits for him need not ask.
 type leftCopy struct {
-	Session domain.SessionID `json:"session_id"`      // has the copy
-	Turn    string           `json:"turn"`            // the last one that changed something there, to put it away by
-	First   string           `json:"first,omitempty"` // the first one, of what he has not put away
-	At      time.Time        `json:"at"`
-	Files   []string         `json:"files"`
+	Session  domain.SessionID `json:"session_id"`      // has the copy
+	Turn     string           `json:"turn"`            // the last one that changed something there, to put it away by
+	First    string           `json:"first,omitempty"` // the first one, of what he has not put away
+	At       time.Time        `json:"at"`
+	Files    []string         `json:"files"`
+	ReadOnly bool             `json:"read_only,omitempty"`
 }
 
 const (
@@ -79,7 +80,7 @@ func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, w
 		if len(names) == 0 {
 			continue
 		}
-		now := leftCopy{Session: sess.ID, Turn: turn, First: turn, At: h.now().UTC(), Files: names}
+		now := leftCopy{Session: sess.ID, Turn: turn, First: turn, At: h.now().UTC(), Files: names, ReadOnly: in.ReadOnly}
 		if had.Turn != "" && (!wrote || !hasSeen(ctx, h, had.Turn)) {
 			now.First = had.First
 		}
@@ -120,8 +121,8 @@ func lookedInCopy(ctx context.Context, h *Hub, sess domain.Session, in node.Work
 	switch names := notInHisDirectory(in); {
 	case len(names) == 0:
 		dropCopyNote(ctx, h, sess.ThreadID, raw)
-	case !slices.Equal(names, had.Files):
-		had.Files = names
+	case !slices.Equal(names, had.Files) || had.ReadOnly != in.ReadOnly:
+		had.Files, had.ReadOnly = names, in.ReadOnly
 		had.keep(ctx, h, sess.ThreadID)
 	}
 }
@@ -154,6 +155,9 @@ func showCopies(ctx context.Context, h *Hub, p *Progress) error {
 			continue // it is not there any more, or goes on by itself
 		}
 		where := say.T("改动在副本里，还没放回你的目录（%s）", namesOf(left.Files))
+		if left.ReadOnly {
+			where += " · " + say.T("这台设备只能查看改动，放回要在设备上做")
+		}
 		there := false
 		for _, lane := range [][]ProgressItem{p.Owner, p.Interrupted, p.Idle} {
 			for i := range lane {
@@ -178,7 +182,10 @@ func showCopies(ctx context.Context, h *Hub, p *Progress) error {
 			p.Done = slices.Delete(p.Done, i, i+1)
 		}
 		it.bare, it.Phase, it.Since, it.Message, it.Copy = it.Detail, phaseCopy, left.At, left.Turn, left.Session
-		it.Detail = where + say.T("。要的话说一声「放回去」。")
+		it.Detail, it.CopyReadOnly = where, left.ReadOnly
+		if !left.ReadOnly {
+			it.Detail += say.T("。要的话说一声「放回去」。")
+		}
 		p.Owner = append(p.Owner, it)
 	}
 	return nil

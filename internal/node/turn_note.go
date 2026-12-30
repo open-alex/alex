@@ -379,6 +379,16 @@ func encoded(n turnNote) ([]byte, error) {
 	return b.Bytes(), err
 }
 
+// A turn with no changes leaves began intact and clears the running key.
+func (j *Journal) previewedCopy(ctx context.Context, sid domain.SessionID, root string) bool {
+	var began []byte
+	if err := j.db.QueryRowContext(ctx, `SELECT began FROM turn_notes WHERE session_id=?`, string(sid)).Scan(&began); err != nil {
+		return false
+	}
+	var n struct{ Of, PreviewRepo string }
+	return gob.NewDecoder(bytes.NewReader(began)).Decode(&n) == nil && n.Of != "" && n.PreviewRepo == root
+}
+
 // note finds what goes with a snapshot. An older program has left nothing.
 func (j *Journal) note(ctx context.Context, sid domain.SessionID, of string) (turnNote, error) {
 	var began, ended []byte

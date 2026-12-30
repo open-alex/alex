@@ -61,14 +61,15 @@ type ProgressItem struct {
 	Live    string     `json:"live,omitempty"`    // live, queued, or none if nothing says that its change is
 	LiveAt  *time.Time `json:"live_at,omitempty"`
 
-	Copy        domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
-	stopTarget  domain.ThreadID  // single task named in a stop choice
-	changed     time.Time        // most recent recorded edit
-	staged      bool             // verified in the rehearsal environment only
-	integrated  bool             // committed without a production receipt
-	uncommitted bool             // the checkout may have no file list on older devices
-	bare        string           // the detail without a word of that
-	told        string           // the detail, as long as it is only what it was told to do
+	Copy         domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
+	CopyReadOnly bool             `json:"copy_read_only,omitempty"`
+	stopTarget   domain.ThreadID  // single task named in a stop choice
+	changed      time.Time        // most recent recorded edit
+	staged       bool             // verified in the rehearsal environment only
+	integrated   bool             // committed without a production receipt
+	uncommitted  bool             // the checkout may have no file list on older devices
+	bare         string           // the detail without a word of that
+	told         string           // the detail, as long as it is only what it was told to do
 }
 
 func (it ProgressItem) choiceID() string {

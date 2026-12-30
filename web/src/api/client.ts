@@ -552,6 +552,7 @@ export interface WorktreeDiffResponse {
   repo_root: string;
   /** The work is in a copy, and these changes are not in the owner's directory yet. */
   isolated?: boolean;
+  read_only?: boolean;
   /** Of all the turns. A device that has only kept the last one shows that. */
   whole?: boolean;
   /** Others worked in the same directory meanwhile. */
@@ -1174,6 +1175,7 @@ export interface ProgressItem {
   checking?: boolean;
   /** The session with a copy whose changes are not in his directory. With phase "copy" that is all it waits for. */
   copy?: string;
+  copy_read_only?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
   notice?: { text: string; at?: string; failed?: boolean };
   /** A question from a group that is up to the owner. */
