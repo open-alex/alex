@@ -383,7 +383,7 @@ func (d *Daemon) signIn(ctx context.Context) (*websocket.Conn, error) {
 		if id != "" {
 			hdr.Set("X-Alex-Node-ID", id)
 		}
-		c, resp, err := websocket.Dial(ctx, d.cfg.HubWSURL, &websocket.DialOptions{HTTPHeader: hdr})
+		c, resp, err := websocket.Dial(ctx, d.cfg.HubWSURL, &websocket.DialOptions{HTTPHeader: hdr, CompressionMode: websocket.CompressionNoContextTakeover})
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}

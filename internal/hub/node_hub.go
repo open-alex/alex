@@ -77,9 +77,15 @@ func (nc *nodeConn) sendLocked(ctx context.Context, msg protocol.WireMessage) er
 		return err
 	}
 	// A context cancelled during a write makes the library close the connection.
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTime(len(b)))
 	defer cancel()
 	return nc.conn.Write(wctx, websocket.MessageText, b)
+}
+
+// writeTime is how long a frame may take to leave: 10 seconds, and on a slow link one
+// more for every 8 KiB of it.
+func writeTime(size int) time.Duration {
+	return min(10*time.Second+time.Duration(size>>13)*time.Second, 90*time.Second)
 }
 
 type EventHandler func(ctx context.Context, ev protocol.NodeEventParams) error
@@ -220,6 +226,8 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: false,
+		// Halves what a new program takes on the way. A device that does not ask for it gets none.
+		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
 	if err != nil {
 		return
