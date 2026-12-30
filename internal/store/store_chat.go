@@ -793,7 +793,7 @@ func messageWindow(ctx context.Context, db instructionReader, threadID domain.Th
 		limit = 100
 	}
 	rows, err := db.QueryContext(ctx,
-		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND NOT (sender_type='user' AND sender_id='handoff')),
+		`WITH t AS (SELECT rowid AS rid,row_number() OVER (ORDER BY rowid) AS n,count(*) OVER () AS total FROM messages WHERE thread_id=? AND replaced_by='' AND NOT (sender_type='user' AND sender_id='handoff')),
  w AS (SELECT * FROM t ORDER BY abs(n-COALESCE((SELECT n FROM t WHERE rid=(SELECT rowid FROM messages WHERE id=?)),total)) LIMIT ?)
  SELECT id,chat_id,thread_id,session_id,sender_type,sender_id,direction,content,COALESCE(attachments_json,'[]'),external_msg_id,recalled,truncated,transcript_ref,token_estimate,created_at,unfinished,
   (SELECT min(n)>1 FROM w),(SELECT max(n)<total FROM w)

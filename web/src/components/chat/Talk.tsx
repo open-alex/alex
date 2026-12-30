@@ -12,6 +12,7 @@ import { extractDeltaBlock, harnessShortFromSender, placeLooseRuns, sanitizeDisp
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
 import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
+import { EditSaid } from "@/components/chat/EditSaid";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { isRunningStatus, turnParts } from "@/components/chat/LiveExecutionTimeline";
 import { Matter } from "@/components/chat/Matter";
@@ -77,6 +78,8 @@ interface Props {
   onNew: () => void;
   /** 一句话放回输入框。 */
   onFill: (words: Pick<MessageInfo, "Content" | "Attachments">) => void;
+  /** 说过的一句改了重发，它和后面的都换掉。现在改不了的时候没有。 */
+  onAnew?: (old: MessageInfo, text: string, number: string) => Promise<void>;
   /** 停下的那一轮问的几句，都放回输入框。 */
   onPutBack: (stopped: MessageInfo) => void;
   onTake: (harness?: string) => void;
@@ -94,7 +97,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onPutBack, onTake, onQuote, onOpenDiff, onGraph, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onAnew, onPutBack, onTake, onQuote, onOpenDiff, onGraph, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -214,6 +217,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const watched = useRef(new Set<string>()).current;
   const named = (harness: string, sender = ""): Executor => ({ harness, label: HARNESS_DISPLAY[harness]?.label || sender });
   let who = "", turn = "";
+  const [editing, setEditing] = useState("");
   const row = (m: MessageInfo, i: number, report?: ReturnType<typeof taskReport>) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
@@ -222,13 +226,17 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       turn = m.ID;
       const { clean } = extractDeltaBlock(m.Content), line = lineOf.get(m.ID), quote = line?.quote, route = detail.routes?.[m.ID];
       const from = line?.from ?? (m.SenderID === "feishu" ? { entry: "feishu" as const } : undefined);
+      // 目标和定时任务自己说的不是本人的话，只存了一半的改了会丢字。
+      const edits = onAnew && !m.Truncated && !route?.moved_to && ["web", "feishu", "cli"].includes(m.SenderID);
+      if (edits && editing === m.ID)
+        return <EditSaid said={m} busy={canStop} onSend={(text, number) => onAnew(m, text, number)} onClose={() => setEditing("")} />;
       return (
         <SaidBubble text={m.Content} files={m.Attachments} at={at} found={hit}
           quote={quote && { who: quote.kind === "said" ? t`你说的` : quote.thread.title, text: quote.text }} onQuote={quote && (() => quotedFrom(quote))}
           tools={clean && (
             <>
               <Tool icon="reply" label={t`引用这句`} onClick={() => onQuote({ id: m.ID, who: t`你说的`, text: clean.slice(0, 80), thread: { id, title: thread.Title } })} />
-              <Tool icon="edit" label={t`改了重发`} onClick={() => onFill(m)} />
+              {edits && <Tool icon="edit" label={t`改了重发`} onClick={() => setEditing(m.ID)} />}
               <Copy text={clean} label={t`复制这句话`} />
             </>
           )}>

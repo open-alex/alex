@@ -2619,5 +2619,9 @@
   "暂时读不到这个项目的发布记录": "The release record of this project cannot be read right now",
   "发布记录里已经没有这个提交，等不到结果了": "This commit is no longer in the release record, so no result will come",
   "请写明提交号，至少 7 位": "Give the commit, at least 7 characters",
-  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait"
+  "没有登记：发布记录里没有这个提交。先把它交给项目的发版工具，排上了再等": "Not set up: this commit is not in the release record. Hand it to the project's release tool first, then wait",
+  "上一轮还没停下，这句没有改。等它停下再发一次": "The last turn has not stopped yet, so nothing was changed. Send it again once it has",
+  "这句改不了：它已经被改过、撤回或挪走了。刷新后再看": "This message cannot be edited: it was already edited, recalled or moved. Refresh and look again",
+  "前面的一句改了重发，这句不会再发。": "An earlier message was edited and resent, so this one will not go out.",
+  "你改了前面的一句重发": "you edited and resent an earlier message"
 }
