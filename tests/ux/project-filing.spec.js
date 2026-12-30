@@ -1,0 +1,179 @@
+import { test, captureTopicPage as capture } from "./topic-device.js";
+import { expect } from "./fixture.js";
+import { decider } from "./decider.js";
+import { inGroup, openTree, still, talk } from "./sidebar.js";
+
+// 建了项目，最近的对话正往里归：看得出在归、看到第几条，归完说一句，能撤回。项目删得掉，里面的都还在。从域名进。
+test.use({ entry: "domain", here: false });
+
+const web = { "X-Alex-Web": "1" };
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const listed = async (request) => {
+  const { threads } = await (await request.get("/api/v1/threads?limit=200", { headers: web })).json();
+  return Object.fromEntries(threads.map((th) => [th.Title, th.project?.name ?? ""]));
+};
+const about = ["风筝的标签太长", "风筝的颜色太深"], other = "今天吃什么";
+
+/** 三条没归项目的对话，和一个放行一次才答一条的判断服务。 */
+async function ready(request, desk) {
+  for (const said of [...about, other]) await desk.send(said, "好了。");
+  const service = await decider(), waiting = [];
+  let free = false;
+  service.project = async ({ current, projects }) => {
+    if (!free) await new Promise((go) => waiting.push(go));
+    const at = projects.find((p) => p.name === "风筝");
+    return at && current.first.includes("风筝") ? [at.id, 0.99] : ["none", 0.99];
+  };
+  const set = await request.put("/api/v1/classifier", { headers: web, data: { on: true, candidates: [{ endpoint: service.url, model: "local" }] } });
+  expect(set.ok(), await set.text()).toBe(true);
+  const rest = () => {
+    free = true;
+    for (const go of waiting.splice(0)) go();
+  };
+  return {
+    next: async () => {
+      await expect.poll(() => waiting.length).toBeGreaterThan(0);
+      waiting.shift()();
+    },
+    rest,
+    close: () => { rest(); service.close(); },
+  };
+}
+async function create(page, name) {
+  await page.goto("/projects");
+  await button(page, "新建项目").or(button(page, "创建第一个项目")).first().click();
+  await page.getByLabel("项目名称", { exact: true }).fill(name);
+  await button(page, "保存项目").click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+}
+
+for (const width of [390, 1440])
+  test(width + "px 新建项目后看得出正在归、看到第几条，对话移进来，归完说几条，刷新还在，撤得回", async ({ page, request, desk }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const judge = await ready(request, desk);
+    // 从「没归项目」走进来的那几行，途中每一帧在哪儿、有没有被裁掉。
+    await page.addInitScript(() => {
+      window.way = [];
+      const look = () => {
+        for (const el of document.querySelectorAll("#hm-threads [data-moving]")) window.way.push([el.dataset.node, Math.round(el.getBoundingClientRect().top), getComputedStyle(el.closest(".sb-collapse-inner")).overflow]);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    try {
+      await create(page, "风筝");
+      const strip = page.locator(".ax-filing");
+      await expect(strip).toContainText("看过 0/3 条");
+      await expect(strip.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "3");
+      if (width > 768) {
+        // 还没有一条归进来，左栏里已经有这个项目，写着看到第几条。
+        await expect(page.getByRole("treeitem", { name: /^风筝，0 条对话，正在归最近的对话/ })).toContainText("0/3");
+      }
+      await judge.next();
+      await expect(strip).toContainText("看过 1/3 条");
+      await page.reload();
+      await expect(strip, "刷新了还是看到第一条").toContainText("看过 1/3 条");
+      await capture(page, "filing");
+      // 只把动画放慢，才截得到走到半路的样子。
+      const clock = await page.context().newCDPSession(page);
+      await clock.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
+      judge.rest();
+      if (width > 768) {
+        await expect(page.locator("#hm-threads [data-moving]").first()).toBeVisible();
+        await page.waitForTimeout(700);
+        await capture(page, "moving");
+      }
+      await clock.send("Animation.setPlaybackRate", { playbackRate: 1 });
+      await expect(strip).toContainText("归进来 2 条");
+      await expect(strip.getByRole("progressbar")).toHaveCount(0);
+      expect(await listed(request)).toEqual({ [about[0]]: "风筝", [about[1]]: "风筝", [other]: "" });
+      if (width > 768) {
+        const row = inGroup(page, "p:" + page.url().split("/").pop()).getByRole("treeitem", { name: new RegExp(about.join("|")) });
+        await expect(row).toHaveCount(2);
+        await still(page);
+        const way = await page.evaluate(() => window.way);
+        expect(new Set(way.map(([, top]) => top)).size, "路上有中间的位置，不是一下跳过去").toBeGreaterThan(3);
+        expect(new Set(way.map(([, , overflow]) => overflow)), "路上没有被裁掉").toEqual(new Set(["visible"]));
+        await expect(page.locator("#hm-threads [data-moving]")).toHaveCount(0);
+      }
+      await page.reload();
+      await expect(strip, "刷新了结果还在").toContainText("归进来 2 条");
+      await capture(page, "filed");
+      await strip.getByRole("button", { name: "撤回" }).click();
+      await expect(page.locator(".toast")).toContainText("撤回了 2 条");
+      await expect(strip).toHaveCount(0);
+      expect(new Set(Object.values(await listed(request)))).toEqual(new Set([""]));
+
+      // 又建一个：撤回过的不再动，没有要归进来的也说一声。
+      await create(page, "账本");
+      await expect(strip).toContainText("没有要归进来的");
+      await strip.getByRole("button", { name: "知道了" }).click();
+      await expect(strip).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    } finally {
+      judge.close();
+    }
+  });
+
+test("在别的页面时归完说一声，也能撤回；关了动效就直接到位", async ({ page, request, desk }) => {
+  const judge = await ready(request, desk);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await create(page, "风筝");
+    await expect(page.locator(".ax-filing")).toContainText("看过 0/3 条");
+    await page.getByRole("link", { name: "自动化", exact: true }).first().click();
+    await page.evaluate(() => {
+      window.moved = 0;
+      new MutationObserver((all) => { window.moved += all.length; }).observe(document.querySelector("#hm-threads"), { subtree: true, attributeFilter: ["data-moving"] });
+    });
+    judge.rest();
+    const toast = page.locator(".toast");
+    await expect(toast).toContainText("「风筝」归进来 2 条");
+    await toast.getByRole("button", { name: "撤回" }).click();
+    await expect(toast).toContainText("撤回了 2 条");
+    expect(new Set(Object.values(await listed(request)))).toEqual(new Set([""]));
+    expect(await page.evaluate(() => window.moved)).toBe(0);
+  } finally {
+    judge.close();
+  }
+});
+
+for (const width of [390, 1440])
+  test(width + "px 删项目先说清留下什么，删完对话回到没归项目，正在跑的接着跑", async ({ page, request, desk }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const { id: project } = await (await request.post("/api/v1/projects", { headers: web, data: { name: "风筝", folders: [] } })).json();
+    const done = await desk.send(about[0], "好了。");
+    const sent = await request.post("/api/v1/chat/send", { data: { prompt: about[1], harness: "cc" } });
+    const { thread_id: running } = await sent.json();
+    for (const id of [done, running]) expect((await request.put(`/api/v1/threads/${id}/project`, { headers: web, data: { project } })).ok()).toBe(true);
+    const mission = await request.post("/api/v1/missions", { headers: web, data: { title: "改风筝的标签", goal: "标签改短", project_id: project } });
+    expect(mission.ok(), await mission.text()).toBe(true);
+
+    await page.goto("/projects/" + project);
+    await expect(page.getByRole("link", { name: /改风筝的标签/ })).toBeVisible();
+    await button(page, "删除项目").click();
+    const ask = page.getByRole("alertdialog", { name: "删除项目「风筝」？" });
+    await expect(ask).toContainText("回到「没归项目」");
+    await expect(ask).toContainText("目录和里面的文件不动");
+    await ask.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    await capture(page, "delete");
+    await ask.getByRole("button", { name: "取消" }).click();
+    await expect(ask).toHaveCount(0);
+    expect((await (await request.get("/api/v1/projects", { headers: web })).json()).length, "取消就不删").toBe(1);
+
+    await button(page, "删除项目").click();
+    await ask.getByRole("button", { name: "删除项目" }).click();
+    await expect(page.locator(".toast")).toContainText("项目「风筝」删掉了");
+    await expect(page).toHaveURL(/\/projects$/);
+    await expect(page.getByText("把相关工作放进一个项目")).toBeVisible();
+    expect(new Set(Object.values(await listed(request)))).toEqual(new Set([""]));
+    const { missions } = await (await request.get("/api/v1/missions", { headers: web })).json();
+    expect(missions.map((m) => m.Title)).toContain("改风筝的标签");
+    await openTree(page);
+    await expect(inGroup(page, "p:").getByRole("treeitem", { name: new RegExp(about.join("|")) })).toHaveCount(2);
+    await capture(page, "deleted");
+
+    await desk.answer(about[1], "颜色改浅了。", running);
+    await talk(page, new RegExp("^" + about[1])).click();
+    await expect(page.locator("main").getByText("颜色改浅了。").first()).toBeVisible();
+  });

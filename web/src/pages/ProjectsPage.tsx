@@ -1,5 +1,7 @@
 import { t } from "@lingui/core/macro";
+import { DeleteProject } from "./DeleteProject";
 import { ProjectCheck } from "./ProjectCheck";
+import { FilingDot, ProjectFiling } from "./ProjectFiling";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { clockTime, missionDisplay, useWorkStatus, waitTime } from "@/lib/workStatus";
 import { useProjectTalk } from "@/components/shell/useProjectTalk";
@@ -439,6 +441,7 @@ export function ProjectsPage() {
                     aria-current={p?.id === x.id ? "page" : undefined}
                   >
                     <span className="truncate">{x.name}</span>
+                    <FilingDot project={x.id} />
                     <span>{x.mission_ids.length || ""}</span>
                   </Link>
                 ))}
@@ -455,9 +458,11 @@ export function ProjectsPage() {
                       </Button>
                     )}
                     <Button size="sm" variant="secondary" onClick={() => setDialog("edit")}>{t`编辑项目`}</Button>
+                    <DeleteProject key={p.id} project={p} />
                   </div>
                   {p.description && <p>{p.description}</p>}
                 </div>
+                <ProjectFiling project={p} projects={list} />
                 {isUnread(nodes) ? <Unread of={nodes} /> : nodes.data && p.folders.length > 0 && !begin.can(p.id) && (
                   <p className={small}>{t`当前没有可用的项目目录。`} <Link className="text-[var(--working-fg)] hover:underline" href="/nodes">{t`查看设备`}</Link></p>
                 )}

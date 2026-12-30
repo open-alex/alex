@@ -51,6 +51,14 @@
   pointer-events: none;
 }
 .look .sb-ws-group[data-over] { border-radius: 8px; background: color-mix(in oklab, var(--brand-accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand-accent) 55%, transparent); }
+/* 建了项目，最近的对话正往里归：转着的小圈和看到第几条。归进来的那一行托起来走过去，路上不被两头的框裁掉。 */
+.look .hm-filing { flex: none; display: inline-flex; align-items: center; gap: 5px; margin-right: 4px; color: var(--ink-3); font-size: 11px; }
+.look .hm-filing .companion-orow-spin { width: 9px; height: 9px; border-width: 1.5px; }
+.look .hm-tree .sb-ws-group:has([data-moving]) { z-index: 4; }
+.look .hm-tree .sb-collapse-inner:has([data-moving]) { overflow: visible; }
+.look .hm-tree .row[data-moving] { z-index: 4; }
+.look .hm-tree .row[data-moving] > :is(.guide, .elbow) { opacity: 0; }
+.look .hm-tree .row[data-moving] > .row-pill { border-radius: 8px; background-color: var(--raised); box-shadow: 0 0 0 1px var(--hairline), 0 8px 20px -10px rgb(0 0 0 / .3); }
 .look.sh-pal .pal-list [cmdk-item] .grow { min-width: 0; }
 .look.sh-pal .pal-list [cmdk-item] > .r { min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 767px) {

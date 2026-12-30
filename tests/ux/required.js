@@ -169,6 +169,7 @@ export default class RequiredFlows {
       "phone.spec.js": 12,
       "pins.spec.js": 4,
       "filing.spec.js": 3,
+      "project-filing.spec.js": 5,
       "quote.spec.js": 12,
       "reading.spec.js": 2,
       "rereads.spec.js": 4,

@@ -780,6 +780,18 @@ export interface ThreadInfo {
 
 /** 改归属之前在哪个项目、谁归的。 */
 export interface WasFiled { id: string; project: string; by: string }
+/** 有了新项目以后，把最近没归项目的对话看一遍：看到第几条，归了哪些。for 是因为哪几个项目看的，看完他点掉或撤回了就不在里面。 */
+export interface Filing {
+  for: string[];
+  running: boolean;
+  seen: number;
+  of: number;
+  /** 判断服务没答上来的有几条 */
+  mute: number;
+  /** to 是归进了哪个项目，其余是原来在哪 */
+  moved: (WasFiled & { to: string })[];
+  ended?: string;
+}
 
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
 /** 左栏他摆成什么样，换一个浏览器也一样。没摆过的不在里面。 */
@@ -1840,6 +1852,10 @@ export const api = {
   saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
     reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
+  deleteProject: (id: string) => reqJSON<{ id: string }>("/api/v1/projects?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
+  filing: () => reqJSON<Filing>("/api/v1/projects/filing", { headers: webHeaders, cache: "no-store" }),
+  /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
+  closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),

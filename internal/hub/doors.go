@@ -62,6 +62,8 @@ var (
 var doors = map[string]door{
 	// what the owner told Alex about himself, his projects and his work
 	"POST /api/v1/projects":                      {who: onlyTheOwner},
+	"DELETE /api/v1/projects":                    {who: ownerSettingsPage, say: say.Later("项目只有本人能删，请在网页的项目页里删")},
+	"POST /api/v1/projects/filing":               {who: onlyTheOwner, say: filingIsHis},
 	"POST /api/v1/projects/map":                  {who: onlyTheOwner},
 	"POST /api/v1/projects/repositories":         {who: onlyTheOwner},
 	"POST /api/v1/projects/browse":               {who: onlyTheOwner},

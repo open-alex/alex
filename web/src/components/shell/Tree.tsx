@@ -4,7 +4,7 @@ import { Archive } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api } from "@/api/client";
-import { useStays } from "@/components/look/Fold";
+import { Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Head, Item, Line, Menu } from "@/components/look/Menu";
 import { useProjectTalk } from "./useProjectTalk";
@@ -17,6 +17,7 @@ import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
 import { keep } from "./tabs";
 import { active, grouped, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { useArrivals, useFilingNow } from "./filed";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
@@ -87,7 +88,9 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const isCurrent = (talk: Talk) => talk.id === current;
   /** 正在找、在筛，对得上的都摊开着，这时候不能收。 */
   const spread = filter !== "all" || narrowed || !!quick;
-  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
+  // 刚建的项目正往里归，那一组就算还空着也列出来，写着看到第几条。
+  const now = useFilingNow(), filing = by === "project" && canPin && !spread && now?.running ? now : undefined;
+  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
   const twigOpen = (twig: Twig) => spread || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
   /** 先记下来的先丢：接口只收这么多。 */
   const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
@@ -99,8 +102,10 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const listed = groups.map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
   // 平时不列空的项目；拖着的时候都要放得进去，排在没归项目的上面。
   const empty = drag ? [...projects, { id: "", name: t`没归项目` }].filter((p) => !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
-  const shown = [...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
+  const awaited = filing && !drag ? projects.filter((p) => filing.for.includes(p.id) && !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
+  const shown = [...awaited, ...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
   const pins = pinned.filter(fits);
+  useArrivals(box, by === "project" && canPin && !spread && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
   const count = (f: Filter) => (f === "wait" ? (narrowed ? waiting(talks) : owner) : talks.filter((x) => passes(x, f)).length);
   const elsewhere = filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
   const allShut = !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
@@ -231,7 +236,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
                 </div>
               )}
               {shown.map(({ g, talks: list }) => (
-                <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
+                <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
                   <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
@@ -352,7 +357,7 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 const Chevron = ({ open, name }: { open: boolean; name: string }) => <button type="button" className="row-chev" data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
-function Bunch({ g, talks, by, open, holds, drop, color, onTurn, onRecolor, onBegin, children }: { g: Group; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
+function Bunch({ g, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
   const waits = waiting(g.talks);
   const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
   const hue = (e: MouseEvent) => {
@@ -363,7 +368,7 @@ function Bunch({ g, talks, by, open, holds, drop, color, onTurn, onRecolor, onBe
   const colorName = COLORS.find(([c]) => c === color)?.[1] ?? "";
   return (
     <div className="sb-ws-group" data-drop={drop && g.id} data-over={drop === "over" || undefined}>
-      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
+      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={filing ? t`${g.name}，${talks.length} 条对话，正在归最近的对话` : waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
         {open && guide("stem", 2, holds)}
         <span className="row-pill">
           <span className="ws-two"><span className="l1">
@@ -372,7 +377,8 @@ function Bunch({ g, talks, by, open, holds, drop, color, onTurn, onRecolor, onBe
             <span className="n">{g.name}</span>
           </span></span>
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
-          <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>
+          {filing && <span className="hm-filing num" title={t`正在看最近的对话，看过 ${filing.seen}/${filing.of} 条`}><Spin />{filing.seen}/{filing.of}</span>}
+          {!(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
           {onBegin && <span className="hov"><span className="hov-in"><button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button></span></span>}
           <Chevron open={open} name={g.name} />
         </span>

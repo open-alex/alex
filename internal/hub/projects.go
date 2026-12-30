@@ -1,7 +1,7 @@
 package hub
 
 import (
-	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -52,6 +52,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 		// Metadata-only links carry no directory grant. Only accept identities from
 		// the current owner inventory or an unchanged reference on this project.
 		allowed := map[string]store.RepositoryLink{}
+		toSort := true // it is new, or called or described otherwise than before
 		if p.ID != "" {
 			projects, err := h.store.ListProjects(r.Context())
 			if err != nil {
@@ -60,6 +61,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, prior := range projects {
 				if prior.ID == p.ID {
+					toSort = strings.TrimSpace(p.Name) != prior.Name || p.Description != prior.Description
 					for _, v := range prior.Repositories {
 						if v.MetadataOnly {
 							allowed[v.ID] = v
@@ -125,7 +127,25 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.bus.Publish("project.updated", map[string]string{"id": id})
-		go considerRecent(context.WithoutCancel(r.Context()), h)
+		if toSort {
+			startFiling(r.Context(), h, id)
+		}
+		writeJSON(w, 200, map[string]string{"id": id})
+	case http.MethodDelete:
+		id := r.URL.Query().Get("id")
+		h.missionMu.Lock()
+		err := h.store.DeleteProject(r.Context(), id)
+		h.missionMu.Unlock()
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, say.T("这个项目已经不在了，请刷新页面"), http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		projectGone(r.Context(), h, id)
+		h.bus.Publish("project.deleted", map[string]string{"id": id})
 		writeJSON(w, 200, map[string]string{"id": id})
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

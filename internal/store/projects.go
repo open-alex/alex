@@ -131,6 +131,42 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 	}
 	return p.ID, tx.Commit()
 }
+
+// DeleteProject takes away a project, and nothing that was in it. Its conversations are in
+// none again, and may be put in another one. A goal goes on for itself, in the directory of
+// the project if there was only one to choose. What runs keeps its session. A scheduled task
+// would have nowhere to run, so the owner first says where. sql.ErrNoRows says that there is
+// no such project.
+func (s *Store) DeleteProject(ctx context.Context, id string) error {
+	return s.inOneGo(ctx, func(tx *sql.Tx) error {
+		var raw, tasks string
+		var folders []ProjectFolder
+		if err := tx.QueryRowContext(ctx, `SELECT folders_json,(SELECT coalesce(group_concat('「'||name||'」',''),'') FROM triggers WHERE project_id=projects.id AND enabled=1)
+			FROM projects WHERE id=?`, id).Scan(&raw, &tasks); err != nil {
+			return err
+		}
+		if tasks != "" {
+			return say.Errorf("还有定时任务在这个项目里跑：%s。先到「自动化」里换个项目或停用，再删", tasks)
+		}
+		if err := json.Unmarshal([]byte(raw), &folders); err != nil {
+			return err
+		}
+		var only ProjectFolder
+		if len(folders) == 1 {
+			only = folders[0]
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE mission_workspace SET project_id=NULL,by_default=0,
+			node_id=iif(cwd='' AND by_default=0 AND ?3<>'',?2,node_id),cwd=iif(cwd='' AND by_default=0,?3,cwd) WHERE project_id=?1`, id, string(only.NodeID), only.Path); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE threads SET project_id='',project_by='' WHERE project_id=?`, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id=?`, id)
+		return err
+	})
+}
+
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

@@ -19,7 +19,7 @@ import (
 const (
 	mostProjects  = 20 // to choose from in one question
 	recentTitles  = 6  // of each that say what it is about
-	recentThreads = 40 // looked at again once there is another project
+	recentThreads = 40 // looked at again once there is another project, see fileRecent
 )
 
 // considerProject lists a conversation in the project that it is about, if that is
@@ -29,64 +29,91 @@ const (
 //
 // Only a classifier on this device is asked, as for topics.
 func considerProject(ctx context.Context, h *Hub, id domain.ThreadID) string {
+	return lookForProject(ctx, h, id).name
+}
+
+// projectFound is what came of it.
+type projectFound struct {
+	name  string          // of the project it is in
+	moved []store.MovedIn // if that was found out just now, with the others about the same matter
+	mute  bool            // the classifier said nothing
+}
+
+func lookForProject(ctx context.Context, h *Hub, id domain.ThreadID) (found projectFound) {
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil {
-		return ""
+		return found
 	}
 	latest, err := h.store.LatestSessions(ctx, []domain.Thread{th})
 	if err != nil {
-		return ""
+		return found
 	}
 	in, err := projectsOf(ctx, h, []domain.Thread{th}, latest)
 	if err != nil {
-		return ""
+		return found
 	}
 	if in[id] != nil {
-		return in[id].Name
+		return projectFound{name: in[id].Name}
 	}
 	none, err := h.store.OfNoMatter(ctx, []domain.ThreadID{id})
 	if err != nil || none[id] || !h.localProfileAllowed(ctx, th) {
-		return ""
+		return found
 	}
-	projects, err := h.store.ListProjects(ctx)
-	if err != nil || len(projects) == 0 || len(projects) > mostProjects {
-		return ""
-	}
-	c := readClassifier(ctx, h)
-	here := func(one ClassifierCandidate) bool { return one.Reach == "here" }
-	if !c.On || !containsCandidate(c.Candidates, here) {
-		return ""
+	projects := toChooseFrom(ctx, h)
+	if len(projects) == 0 {
+		return found
 	}
 	now, upto, ok := projectMaterial(ctx, h, th)
 	if !ok {
-		return ""
+		return found
 	}
 	hints, err := projectHints(ctx, h, projects, id)
 	if err != nil {
-		return ""
+		return found
 	}
 	var among strings.Builder
 	for _, p := range projects {
 		fmt.Fprintln(&among, p.ID, p.Name, p.Description)
 	}
 	if ok, err = h.store.AskForProject(ctx, id, upto, domain.ComputeHash(among.String())); err != nil || !ok {
-		return ""
+		return found
 	}
-	v, ok := inPassing(ctx, h, decide.WhichProject(now, hints), here, addressPatience)
-	if !ok || v.Sure < decide.SureOfProject {
-		return ""
+	v, ok := inPassing(ctx, h, decide.WhichProject(now, hints), onThisDevice, addressPatience)
+	if found.mute = !ok; !ok || v.Sure < decide.SureOfProject {
+		return found
 	}
 	for i, p := range projects {
 		if v.Choice != fmt.Sprintf("P%d", i+1) {
 			continue
 		}
-		if _, err := h.store.FileInProject(ctx, id, store.Filed{Project: p.ID, By: store.FiledByAlex}); err != nil {
-			return ""
+		was, err := h.store.FileInProject(ctx, id, store.Filed{Project: p.ID, By: store.FiledByAlex})
+		if err != nil {
+			return found
+		}
+		for _, one := range was {
+			found.moved = append(found.moved, store.MovedIn{WasFiled: one, To: p.ID})
 		}
 		h.bus.Publish("thread.filed", map[string]any{"thread_id": id})
-		return p.Name
+		found.name = p.Name
+		return found
 	}
-	return ""
+	return found
+}
+
+func onThisDevice(one ClassifierCandidate) bool { return one.Reach == "here" }
+
+// toChooseFrom has the projects that a conversation can be put in without the owner, or none
+// if nobody here can tell what it is about.
+func toChooseFrom(ctx context.Context, h *Hub) []store.Project {
+	c := readClassifier(ctx, h)
+	if !c.On || !containsCandidate(c.Candidates, onThisDevice) {
+		return nil
+	}
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil || len(projects) > mostProjects {
+		return nil
+	}
+	return projects
 }
 
 func containsCandidate(all []ClassifierCandidate, is func(ClassifierCandidate) bool) bool {
@@ -147,18 +174,6 @@ func projectHints(ctx context.Context, h *Hub, projects []store.Project, but dom
 		out = append(out, decide.ProjectHint{Name: forClassifier(p.Name, 0), About: projectWords(p.Description), Recent: titles[p.ID]})
 	}
 	return out, nil
-}
-
-// considerRecent looks once more at what is in no project after there is another one, or
-// one is called or described otherwise.
-func considerRecent(ctx context.Context, h *Hub) {
-	page, err := h.store.ListThreadPage(ctx, store.ThreadFilter{Limit: recentThreads})
-	if err != nil {
-		return
-	}
-	for _, th := range page.Threads[:min(len(page.Threads), recentThreads)] {
-		considerProject(ctx, h, th.ID)
-	}
 }
 
 const mostFiledBack = 500

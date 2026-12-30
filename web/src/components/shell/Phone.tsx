@@ -8,6 +8,7 @@ import { openPalette } from "@/shell/CommandPalette";
 import { NavSheet } from "./Nav";
 import { arranged, BAR, cut, pageAt, pageOf, same, threadAt, usual } from "./pages";
 import { SignOut } from "./SignOut";
+import { useFilingNews } from "./filed";
 import { Toasts } from "./Toast";
 import { Tree } from "./Tree";
 import { useLayout } from "./useLayout";
@@ -19,6 +20,7 @@ type Open = "" | "talks" | "more" | "set";
 /** 手机的外壳：浮在页面上的底栏，和从它上面拉出来的抽屉。放哪几页和左栏的菜单是同一份名单。 */
 export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   const [pathname, navigate] = useLocation();
+  useFilingNews();
   const { layout, save } = useLayout();
   const kept = arranged(layout.menu), [order, rest] = cut(kept);
   const bar = order.slice(0, BAR), more = [...order.slice(BAR), ...rest];

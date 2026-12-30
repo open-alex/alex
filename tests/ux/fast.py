@@ -57,6 +57,7 @@ AREAS = {
     r"task-?pane|/(?:hub|store)/topic[._]|/timeline\.go|/overviewpage\.tsx": {"topic-tasks"},
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},
     r"topicmenu|thread_(?:project|title)|decide/project|/hub/layout[.]go|/shell/(?:tree|twigs|usefiling)[.]": {"filing", "names"},
+    r"thread_project|/hub/(?:filing|projects)[.]go|/store/projects[.]go|/shell/(?:tree|filed)[.]|/pages/(?:projectfiling|deleteproject)[.]": {"project-filing"},
     r"daily|telemetrypage": {"daily"},
     r"knowledge|archive_(?:reply|results)|sag2/(?:store|governance)": {"archive-results", "knowledge"},
     r"/split[._]|routequestion|styles/look/ours\.css": {"split", "split-routes"},
