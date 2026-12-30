@@ -154,7 +154,7 @@ for (const width of [390, 1440]) {
 
       // 传到一半：看得到第几步、传了多少、用了多久，刷新后接着看。
       const block = later();
-      answer = (kind, frame) => (frame.offset > 0 ? block.until : undefined);
+      answer = (kind, frame) => (frame.offset >= 1 << 20 ? block.until : undefined); // 传满 1 MB 再扣住
       await start();
       await expect(row).toContainText("正在下载");
       await step("下载");
