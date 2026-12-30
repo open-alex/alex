@@ -235,18 +235,15 @@ func (d *Daemon) lookupTurn(ctx context.Context, sid domain.SessionID, preview *
 	_, running = d.activeCommands[sid]
 	_, busy := d.activeCommands[domain.SessionID(own.SessionID)]
 	d.mu.Unlock()
+	owner := sid
 	if own.WorktreePath != "" && own.SessionID != string(sid) {
-		// The request may name a session that never reached this device.
-		// Neither its turn nor its preview grant belongs to this copy.
 		if busy {
 			return c, own, true, inUseError{say.Errorf("这条对话还在做，先停下它")}
 		}
-		if d.grant != nil {
-			err = d.mayShow(own.RepoRoot)
-		}
-		return c, own, running, err
+		// Only the device's record of this copy can authorize its preview.
+		owner = domain.SessionID(own.SessionID)
 	}
-	c, err = d.journal.changes(ctx, sid)
+	c, err = d.journal.changes(ctx, owner)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return c, own, running, err
 	}
@@ -261,11 +258,33 @@ func (d *Daemon) lookupTurn(ctx context.Context, sid domain.SessionID, preview *
 	// does not keep the owner from the work that was done for him there.
 	if own.WorktreePath == "" || d.grant != nil {
 		if err := d.mayShow(where); err != nil {
-			if preview == nil || !d.canPreview(ctx, sid, c, where) {
+			if preview == nil {
 				return c, own, running, err
 			}
+			if own.WorktreePath == "" && c.before == "" && c.running == "" {
+				// Undo can leave earlier turns in the whole conversation.
+				w, e := d.journal.whole(ctx, sid)
+				if e != nil {
+					return c, own, running, e
+				}
+				if w.root != c.root || w.before == "" {
+					return turnChanges{}, own, running, nil
+				}
+			}
+			if !d.canPreview(ctx, owner, c, where, own.WorktreePath) {
+				return c, own, running, err
+			}
+			preview.ReadOnly = true
 			preview.UndoNote = say.T("这个仓库只允许查看改动，不能从这里撤销")
 		}
+	}
+	if owner != sid {
+		// The caller may see the copy, never its holder's turn or undo plan.
+		return turnChanges{}, own, running, nil
+	}
+	if preview != nil && preview.ReadOnly {
+		// Read a leftover running snapshot live, without finalizing it on disk.
+		return c, own, running, nil
 	}
 	if !running && c.running != "" { // the device lost power, or the turn left too much to look through
 		if err := d.changesEnd(ctx, sid, true); err != nil {
@@ -288,7 +307,7 @@ func (d *Daemon) readTurnChanges(ctx context.Context, sid domain.SessionID, of, 
 	if err != nil {
 		return out, err
 	}
-	if !running && c.before != "" && out.UndoNote == "" {
+	if !running && c.before != "" && !out.ReadOnly {
 		n, err := d.journal.note(ctx, sid, c.after)
 		if err != nil {
 			return out, err
@@ -302,10 +321,15 @@ func (d *Daemon) readTurnChanges(ctx context.Context, sid domain.SessionID, of, 
 		}()
 	}
 	if own.WorktreePath != "" && of != protocol.LastTurn {
-		if out, err = DiffWorktree(ctx, own); err == nil {
-			err = out.AddLosses(ctx)
+		diff, err := DiffWorktree(ctx, own)
+		if err == nil {
+			err = diff.AddLosses(ctx)
 		}
-		return out, err
+		if out.ReadOnly {
+			diff.ReadOnly = true
+			diff.UndoNote = say.T("这台设备只能查看改动，放回要在设备上做")
+		}
+		return diff, err
 	}
 	if out.SessionID, out.Whole = string(sid), of == protocol.AllTurns; c.root == "" {
 		return out, nil
@@ -343,13 +367,22 @@ func (d *Daemon) readTurnChanges(ctx context.Context, sid domain.SessionID, of, 
 // A full-access turn can work elsewhere while another repository is
 // managed. A readback requires its own local record, the current grant and
 // an explicitly browsable directory. A Hub-supplied path is never enough.
-func (d *Daemon) canPreview(ctx context.Context, sid domain.SessionID, c turnChanges, root string) bool {
+func (d *Daemon) canPreview(ctx context.Context, sid domain.SessionID, c turnChanges, root, copyPath string) bool {
 	if d.grant == nil || !d.grant.FullAccess || root == "" {
 		return false
 	}
-	n, err := d.journal.note(ctx, sid, cmp.Or(c.running, c.after))
-	if err != nil || n.PreviewRepo != root {
-		return false
+	if copyPath != "" {
+		// The copy is compared live. Even a turn that left no snapshot pair
+		// has a local start note tied to this checkout.
+		if c.root != copyPath || !d.journal.previewedCopy(ctx, sid, root) {
+			return false
+		}
+	}
+	if key := cmp.Or(c.running, c.after); key != "" || copyPath == "" {
+		n, err := d.journal.note(ctx, sid, key)
+		if err != nil || n.PreviewRepo != root {
+			return false
+		}
 	}
 	path, err := filepath.EvalSymlinks(root)
 	if err != nil || path != root {

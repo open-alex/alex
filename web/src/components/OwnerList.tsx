@@ -371,6 +371,7 @@ const answers = (item: ProgressItem, canAnswer: boolean) => canAnswer && item.mi
 /** 副本里的改动放回你的目录。放之前的样子要是得先看过，就不在清单上放。 */
 async function putBack(session: string) {
   const diff = await api.worktreeDiff(session);
+  if (diff.read_only) throw new Error(diff.undo_note);
   if (looksFirst(diff)) throw new Error(t`这次要先看过再放：打开这条对话，在上面点「放回去」`);
   return (await api.worktreeMerge(session, false, agreesTo(diff))).message;
 }
@@ -397,7 +398,7 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
     onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { await onGoOn(item); return ""; }) },
-    copied && { label: t`放回去`, said: t`已交代放回`, primary: true, run: () => own.run(own.row, t`已交代放回`, () => putBack(item.copy!)) },
+    copied && !item.copy_read_only && { label: t`放回去`, said: t`已交代放回`, primary: true, run: () => own.run(own.row, t`已交代放回`, () => putBack(item.copy!)) },
     (brokeOff(item) || copied) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
   ];
   return all.filter((a): a is OwnerAct => !!a);

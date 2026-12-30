@@ -73,6 +73,7 @@ type WorktreeDiff struct {
 	AheadCommits int                `json:"ahead_commits"`
 	Isolated     bool               `json:"isolated,omitempty"`  // the session has a directory of its own
 	Clipped      bool               `json:"clipped,omitempty"`   // there is more than is listed here
+	ReadOnly     bool               `json:"read_only,omitempty"` // the workspace grant allows preview only
 	CanUndo      bool               `json:"can_undo,omitempty"`  // the last turn's changes can be taken out again
 	UndoNote     string             `json:"undo_note,omitempty"` // or why not
 	Whole        bool               `json:"whole,omitempty"`     // of all the turns, not only of the last one

@@ -39,7 +39,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   if (now && !working && !copy.waits && !pending && !saved && !unseen && !counting) return null;
 
   const commits = onlyCommits(diff) && diff!.ahead_count;
-  const title = working ? t`正在一份副本里做，做完再放回你的目录` : saved ? t`改动已提交到分支 ${saved}` : copy.waits ? t`等你目录里的另一条对话做完，就自动放回去` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
+  const title = working && !diff?.read_only ? t`正在一份副本里做，做完再放回你的目录` : saved ? t`改动已提交到分支 ${saved}` : copy.waits && !diff?.read_only ? t`等你目录里的另一条对话做完，就自动放回去` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
     ? pending || unseen ? t`改在一份副本里，还没放回你的目录` : t`这条对话在一份副本里做`
     : nothing ? t`之前用的那份副本还在，没有要放回去的改动` : t`之前改在另一份副本里，还没放回你的目录`;
   const some = clash.slice(0, 2);
@@ -55,15 +55,16 @@ export function CopyNotice({ copy, now, busy, onLook }: {
         </span>
         {some.map((name) => <span key={name} className="hm-sub hm-warn">{diff?.why?.[name] ? t`${name} 放不回去：${diff.why[name]}` : t`${name} 放不回去`}</span>)}
         {clash.length > some.length && <span className="hm-sub hm-warn">{t`一共有 ${clash.length} 个文件放不回去`}</span>}
+        {diff?.read_only && <span className="hm-sub hm-warn">{diff.undo_note}</span>}
         {unseen && <span className="hm-sub hm-warn">{t`现在看不到改动：${error.message}`}</span>}
         {putBack.isError && <span role="alert" className="hm-sub hm-bad">{t`没有放回去：${putBack.error.message}`}</span>}
       </div>
       {diff && (
         <span className="hm-acts">
           <button type="button" className="btn sm ghost" onClick={() => onLook(null)}>{t`看改动`}</button>
-          {pending
+          {!diff.read_only && (pending
             ? <button type="button" className="btn sm primary" disabled={busy || putBack.isPending} title={busy ? t`等它做完再放回去` : undefined} onClick={() => (looksFirst(diff) ? onLook("merge") : putBack.mutate())}>{putBack.isPending && <Spin />}{t`放回去`}</button>
-            : <button type="button" className="btn sm" disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</button>}
+            : <button type="button" className="btn sm" disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</button>)}
         </span>
       )}
     </div>

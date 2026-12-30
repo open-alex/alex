@@ -58,6 +58,7 @@ type worktreeDiffResp struct {
 	RepoRoot     string                  `json:"repo_root"`
 	Isolated     bool                    `json:"isolated"`
 	Clipped      bool                    `json:"clipped"`
+	ReadOnly     bool                    `json:"read_only,omitempty"`
 	CanUndo      bool                    `json:"can_undo"`
 	UndoNote     string                  `json:"undo_note,omitempty"`
 	Ignored      []string                `json:"ignored,omitempty"`
@@ -273,6 +274,7 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		RepoRoot:     diff.RepoRoot,
 		Isolated:     diff.Isolated,
 		Clipped:      diff.Clipped,
+		ReadOnly:     diff.ReadOnly,
 		CanUndo:      diff.CanUndo,
 		UndoNote:     diff.UndoNote,
 		Ignored:      diff.Ignored,

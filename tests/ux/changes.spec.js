@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
-import { more } from "./home.js";
+import { more, openBar } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -91,3 +91,41 @@ for (const width of [390, 1440]) {
     far.device.leave();
   });
 }
+
+test("设备只允许查看副本时，对话和首页都不提供放回操作", async ({ page, request, site }) => {
+  const note = "这台设备只能查看改动，放回要在设备上做";
+  const copy = {
+    isolated: true, read_only: true, undo_note: note,
+    worktree_path: "/copies/ledger", repo_root: "/work/ledger",
+    files: [{ path: "bill.txt", added: 1, removed: 0, status: "added" }],
+    diff: "diff --git a/bill.txt b/bill.txt\n--- /dev/null\n+++ b/bill.txt\n@@ -0,0 +1 @@\n+对账完成\n",
+  };
+  const device = await connect(site.hub, "studio", await pair(request, "studio"), {
+    answers: { "hub.turn_changes": () => copy },
+  });
+  try {
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "对账", harness: "fake", node: "studio", cwd: copy.repo_root } })).json();
+    const turn = await device.turn();
+    device.report(turn, "session.started", { worktree_path: copy.worktree_path });
+    device.report(turn, "assistant.message", { text: "对完了" });
+    device.report(turn, "session.completed", {});
+    await page.goto("/c/" + thread_id);
+    const notice = page.locator("[data-copy-notice]");
+    const writes = page.getByRole("button", { name: /放回去|丢掉副本|撤销上轮/ });
+    await expect(notice).toContainText(note);
+    await expect(writes).toHaveCount(0);
+    await notice.getByRole("button", { name: "看改动" }).click();
+    const panel = page.locator("[data-diff-tab-panel]");
+    await expect(panel).toContainText(note);
+    await expect(panel.locator(".alex-diff-table")).toContainText("对账完成");
+    await expect(writes).toHaveCount(0);
+    await capture(page, "read-only-copy");
+    await page.goto("/");
+    await openBar(page);
+    const row = page.locator("[data-owner-card] [data-progress-card]").filter({ hasText: "bill.txt" });
+    await expect(row).toContainText(note);
+    await expect(row.getByRole("button", { name: "放回去" })).toHaveCount(0);
+  } finally {
+    device.leave();
+  }
+});

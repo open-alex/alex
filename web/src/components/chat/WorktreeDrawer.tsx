@@ -249,7 +249,7 @@ export function WorktreeDrawer({
   const nothingFits = clash.length > 0 && (diff?.goes ?? (diff?.files.length ?? 0) - clash.length) === 0;
   const copyGoes = clash.length === 0;
   const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着副本一起删掉：`} names={diff.ignored} />;
-  const confirmation =
+  const confirmation = diff?.read_only ? null :
     confirmAction === "merge" ? (
       <Confirm
         tone={less.length > 0 ? "danger" : "working"}
@@ -316,7 +316,7 @@ export function WorktreeDrawer({
     }} />
   );
   const moving = mergeMut.isPending || cleanMut.isPending; // until the list is up to date again
-  const copyActions = inCopy && session && (
+  const copyActions = inCopy && !diff.read_only && session && (
     <>
       <button type="button" className="btn sm danger" disabled={busy || moving} onClick={() => {
         setForceClean(false);
@@ -328,7 +328,7 @@ export function WorktreeDrawer({
       }}><Icon name="check" className="xs" />{t`放回去`}</button>}
     </>
   );
-  const undoButton = diff?.can_undo && session && (
+  const undoButton = diff?.can_undo && !diff.read_only && session && (
     <button type="button" className="btn sm" disabled={planMut.isPending || confirmAction === "undo"} onClick={() => planMut.mutate()}><Icon name="undo" className="xs" />{t`撤销上轮`}</button>
   );
   const lines = <span className="diffn"><span className="p">+{totalAdded}</span><span className="m">-{totalRemoved}</span></span>;
