@@ -220,7 +220,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
           setFinding(false);
           finder.current!.focus();
         }} />}
-        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={count} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
+        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={ready ? count : undefined} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
         {(narrow.node || narrow.place) && (
           <div className="hm-narrow">
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
@@ -320,8 +320,8 @@ const Only = ({ name, icon, onDrop }: { name: string; icon: IconName; onDrop: ()
   <button type="button" className="btn xs" aria-label={t`不再只看「${name}」`} title={t`不再只看「${name}」`} onClick={onDrop}><Icon name={icon} className="xs" /><span className="ell">{name}</span><Icon name="x" className="xs" /></button>
 );
 
-/** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。 */
-function Filters({ filter, count, onPick }: { filter?: Filter; count: (f: Filter) => number; onPick: (f: Filter) => void }) {
+/** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。等你和进行中写着有几件，没有也写 0；清单还没读到时先不写。 */
+function Filters({ filter, count, onPick }: { filter?: Filter; count?: (f: Filter) => number; onPick: (f: Filter) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<CSSProperties>();
   const [moves, setMoves] = useState(false);
@@ -344,7 +344,7 @@ function Filters({ filter, count, onPick }: { filter?: Filter; count: (f: Filter
     <div ref={box} className="seg lite sb-seg" role="group" aria-label={t`按状态筛选`} data-thumb-ready={!!at} data-animated={moves}>
       <span className="sb-seg-thumb" aria-hidden="true" data-ready={!!at} style={at} />
       {FILTERS.map(([f, name]) => (
-        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num">{f === "wait" && count(f) ? count(f) : ""}</span></button>
+        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num" data-none={count?.(f) === 0 || undefined}>{f === "wait" || f === "run" ? count?.(f) : ""}</span></button>
       ))}
     </div>
   );

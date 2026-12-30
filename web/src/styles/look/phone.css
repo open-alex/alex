@@ -1863,7 +1863,8 @@
 :where(.look) .sbb>.sb-proj-head{padding-top:8px}
 :where(.look) .sbb>.sb-group-mode{padding:0 0 6px}
 :where(.look) .sb .sb-seg button .num:empty{display:none}
-:where(.look) .sb .sb-seg button[data-v=wait] .num{opacity:1;color:var(--status-attention);font-weight:650}
+:where(.look) .hm-sb-sheet .sb-seg button[data-v=run] .num:not([data-none]),:where(.look) .sb .sb-seg button[data-v=run] .num:not([data-none]){opacity:1;color:var(--text);font-weight:600}
+:where(.look) .sb .sb-seg button[data-v=wait] .num:not([data-none]){opacity:1;color:var(--status-attention);font-weight:650}
 :where(.look) #hm-threads .row{cursor:pointer}
 :where(.look) #hm-threads .lbl .s{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-micro);color:var(--secondary)}
 :where(.look) #hm-threads .row.agent .row-chev{width:20px;margin:0 -4px 0 -6px}
@@ -1877,7 +1878,7 @@
 :where(.look) .hm-sb-sheet .sb-seg{position:relative;width:100%}
 :where(.look) .hm-sb-sheet .sb-seg button{height:34px;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px}
 :where(.look) .hm-sb-sheet .num:empty{display:none}
-:where(.look) .hm-sb-sheet [data-v=wait] .num{color:var(--status-attention);font-weight:650}
+:where(.look) .hm-sb-sheet [data-v=wait] .num:not([data-none]){color:var(--status-attention);font-weight:650}
 :where(.look) .hm-sb-sheet .row{--row-sidebar:44px}
 :where(.look) .hm-sb-sheet #hm-threads .row.agent :is(.row-chev,.hm-nochev){width:26px;min-width:0;margin:0 -6px 0 -4px}
 :where(.look) .hm-sb-sheet .sbb{overflow:visible;padding:0 6px 10px}
