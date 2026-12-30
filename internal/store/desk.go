@@ -381,3 +381,89 @@ func (s *Store) DeskNewsIn(ctx context.Context, tid domain.ThreadID) (out []doma
 	}
 	return out, rows.Err()
 }
+
+// DeskOrigins links a retry to the task that caused it. A request split into
+// several parts creates separate tasks, even if they have identical titles.
+// For the seats, keep the owner's own work, skipping words passed elsewhere
+// and requests represented by their dispatched parts.
+func (s *Store) DeskOrigins(ctx context.Context, seats []domain.ThreadID) (map[domain.ThreadID]domain.ThreadID, map[domain.ThreadID]string, error) {
+	parents := map[domain.ThreadID]domain.ThreadID{}
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.thread_id,e.thread_id FROM desk_tasks t JOIN desk_events e ON e.id=t.event_id
+ WHERE e.kind IN ('failed','done','asks') AND e.thread_id<>'' AND t.thread_id<>''
+ AND NOT EXISTS(SELECT 1 FROM desk_tasks other WHERE other.event_id=t.event_id AND other.part<>t.part AND other.thread_id<>'')`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var child, parent domain.ThreadID
+		if err := rows.Scan(&child, &parent); err != nil {
+			return nil, nil, err
+		}
+		parents[child] = parent
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	raw, err := json.Marshal(seats)
+	if err != nil {
+		return nil, nil, err
+	}
+	words := map[domain.ThreadID]string{}
+	said, err := s.reader.QueryContext(ctx, `SELECT value,coalesce((SELECT substr(m.content,1,160) FROM messages m
+ JOIN desk_events e ON e.key='said:'||m.external_msg_id
+ WHERE m.thread_id=seat.value AND m.sender_type='user' AND m.recalled=0
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id)
+ AND NOT EXISTS(SELECT 1 FROM desk_tasks d WHERE d.event_id=e.id AND d.thread_id<>'')
+ ORDER BY m.rowid DESC LIMIT 1),'') FROM json_each(?) seat`, string(raw))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = said.Close() }()
+	for said.Next() {
+		var id domain.ThreadID
+		var text string
+		if err := said.Scan(&id, &text); err != nil {
+			return nil, nil, err
+		}
+		words[id] = publicMessageText(text)
+	}
+	return parents, words, said.Err()
+}
+
+// DeskResults reads only delivery fields, without fetching message bodies,
+// diffs or file lists on every progress refresh. Select whole results before
+// joining their products so that a missing receipt can never be cut off.
+func (s *Store) DeskResults(ctx context.Context) ([]Result, error) {
+	rows, err := s.reader.QueryContext(ctx, `WITH recent AS (
+ SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.changed_at,r.rowid AS n
+ FROM results r LEFT JOIN threads t ON t.id=r.thread_id
+ WHERE r.closed<>'dropped' AND (r.thread_id='' OR `+hisOwn+`)
+ AND EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND state NOT IN ('dropped','replaced'))
+ ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500)
+ SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.changed_at,
+ p.thread_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,p.changed_at
+ FROM recent r JOIN products p ON p.result_id=r.id WHERE p.state NOT IN ('replaced','dropped')
+ ORDER BY r.changed_at DESC,r.n DESC,p.rowid DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var list []Result
+	for rows.Next() {
+		var r Result
+		var p Product
+		var changed, at string
+		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &changed, &p.Thread, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &at); err != nil {
+			return nil, err
+		}
+		if len(list) == 0 || list[len(list)-1].ID != r.ID {
+			r.Changed = parseTime(changed)
+			list = append(list, r)
+		}
+		p.Changed = parseTime(at)
+		last := &list[len(list)-1]
+		last.Products = append(last.Products, p)
+	}
+	return list, rows.Err()
+}

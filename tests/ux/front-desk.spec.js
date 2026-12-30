@@ -1,9 +1,9 @@
 import { test, expect, capture } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
-import { mine, answers, place } from "./home.js";
+import { mine, answers, place, openBar } from "./home.js";
 import { seek, showAll } from "./sidebar.js";
 
-// 空闲时总台接着听下一句，派出去的会回来，没处理的看得到。忙时换接待的场景见 busy-followups。
+// 空闲时总台接着听下一句，派出去的会回来，内部处置留在收件箱。忙时换接待的场景见 busy-followups。
 const box = (page) => page.locator("main textarea:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const tool = (name, args) => `[FAKE:TOOL:alex_desk_${name}:${JSON.stringify(args)}]`;
@@ -49,9 +49,13 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // 两件各开一条，标题在对话清单里。
       const titles = () => page.evaluate(async () => (await (await fetch("/api/v1/threads")).json()).threads.map((t) => t.Title));
       await expect.poll(titles, { timeout: 20_000 }).toEqual(expect.arrayContaining(["写值班手册", "对三月账单"]));
-      // 做完的回到总台：Alex 叫它起来，写着是为什么。
+      // 派出两件，接待位的转述和唤醒不再多算一件。
       await page.goto("/c/" + first.thread);
-      await expect(page.getByText("派出的事做完了 2 件。", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await openBar(page);
+      const rows = page.locator("[data-desk-matter]");
+      await expect(rows).toHaveCount(2);
+      for (const title of ["写值班手册", "对三月账单"]) await expect(rows.filter({ hasText: title })).toHaveCount(1);
+      await expect(page.locator("[data-timeline]")).not.toContainText("派出的事做完了 2 件。");
       await capture(page, "reports");
 
       await page.goto("/");
@@ -74,22 +78,45 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect((await say(page, "再问一句 " + settle("done"))).body.urgent).toBeUndefined();
     });
 
-    test(`总台没处理的那件，本人在首页看得到，也能说不用办了 ${entry} ${width}`, async ({ page }) => {
+    test(`内部处置不上首页，只有明确的问题等你选 ${entry} ${width}`, async ({ page, request }) => {
       await page.setViewportSize({ width, height: 860 });
       await switchOn(page);
       await page.goto("/");
       await say(page, "查一下发票抬头");
-      const line = page.locator("[data-desk-line]");
-      const count = line.getByRole("button", { name: "总台：没处理 1 件" });
-      await expect(count).toBeVisible({ timeout: 30_000 });
-      await count.click();
-      await expect(line.locator("[data-desk-item=unhandled]")).toContainText("你说的「查一下发票抬头」");
-      await expect(line.locator("[data-desk-item=unhandled]")).toBeInViewport({ ratio: 1 });
-      await capture(page, "lying");
-      await line.getByRole("button", { name: "不用办了" }).click();
-      await expect(line).toHaveCount(0);
-      await page.goto("/c/" + (await deskOf(page)).thread_id);
-      await expect(page.getByText("这几件我没处理，还在收件箱里")).toBeVisible();
+      await expect.poll(async () => (await deskOf(page)).items.map((it) => it.state), { timeout: 15000 }).toContain("unhandled");
+      expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: "核对报表 [FAKE:FAIL:protocol_error:0:unexpected frame]" } })).ok()).toBeTruthy();
+      await page.reload();
+      await openBar(page);
+      await expect(page.locator("[data-desk-matter][data-state=failed]")).toContainText("核对报表");
+      await expect(page.locator("[data-desk-line], [data-desk-item], [data-desk-matter][data-state=owner]")).toHaveCount(0);
+      await expect(page.locator("[data-timeline]")).not.toContainText("还在收件箱里");
+      await expect(page.locator("[data-owner-card]")).toContainText("没有要你定的");
+      if (width < 768) await page.keyboard.press("Escape");
+      const question = "导出哪种格式？";
+      const options = [{ name: "表格", result: "可以再编辑" }, { name: "图片", result: "只能查看" }];
+      await say(page, "发票导出 [FAKE:TOOL:alex_ask_owner:" + JSON.stringify({ question, options, recommended: "表格" }) + "] " + settle("waiting", "内部处置记录"));
+      await expect(page.locator("section[data-choice]")).toBeVisible();
+      await openBar(page);
+      const choice = page.locator("[data-owner-card] [data-desk-matter]");
+      await expect(choice).toHaveCount(1);
+      await expect(choice).toContainText(question);
+      await expect(choice).toContainText("只能查看");
+      const pick = choice.getByRole("button", { name: /^表格/ });
+      await expect(pick).toContainText("可以再编辑");
+      await expect(pick).toContainText("推荐");
+      await expect(pick).toBeInViewport();
+      await expect(page.locator("[data-work-panel]")).not.toContainText("内部处置记录");
+      await expect(pick).toBeEnabled();
+      await capture(page, "desk-choice");
+      await pick.click();
+      await expect(page.locator("[data-desk-matter][data-state=owner]")).toHaveCount(0);
+      await expect(mine(page, "选了「表格」")).toBeVisible();
+      await page.goto("/settings?section=desk");
+      const inbox = page.locator("[data-desk-inbox]");
+      await inbox.getByRole("button", { name: /^总台/ }).click();
+      const unhandled = inbox.locator("[data-desk-item=unhandled]").filter({ hasText: "查一下发票抬头" });
+      await unhandled.getByRole("button", { name: "不用办了" }).click();
+      await expect(unhandled).toHaveCount(0);
     });
 
     test(`口头让停一件，点了按钮才停，只停那一件 ${entry} ${width}`, async ({ page }) => {
@@ -108,7 +135,15 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const ask = page.getByRole("region", { name: "等你选：要停掉《对三月账单》吗？点了才停。" }).first();
       await expect(ask).toBeVisible({ timeout: 20_000 });
       expect(await status("对三月账单")).toBe("running");
+      await openBar(page);
+      await expect(page.locator("[data-desk-matter]")).toHaveCount(2);
+      const deciding = page.locator("[data-desk-matter][data-state=owner]");
+      await expect(deciding).toContainText("对三月账单");
+      await expect(deciding.getByRole("button", { name: /^停掉《对三月账单》/ })).toBeVisible();
+      await expect(deciding.locator(".hm-sr-stop")).toHaveCount(0);
+      await expect(page.locator("[data-desk-matter][data-state=doing]")).toContainText("写值班手册");
       await capture(page, "confirm-stop");
+      if (width < 768) await page.keyboard.press("Escape");
       await ask.getByRole("button", { name: /^停掉《对三月账单》/ }).click();
       await expect.poll(() => status("对三月账单")).toBe("interrupted");
       expect(await status("写值班手册")).toBe("running");

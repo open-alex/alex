@@ -2769,5 +2769,11 @@
   "那一轮已经结束，没有停别的。": " had ended that turn already; nothing else was stopped.",
   "没停成：%s": " could not be stopped: %s",
   "请你确认停哪件": "Ask you which to stop",
-  "原话转交": "Pass on your words"
+  "原话转交": "Pass on your words",
+  "发布未通过": "Release failed",
+  "尚未核实上线": "Release not yet verified",
+  "已提交，尚未核实上线": "Committed, release not yet verified",
+  "总台进度读取失败": "Could not load front desk progress",
+  "有新的改动，尚未核实上线": "New changes, release not yet verified",
+  "正在跟进": "Following up"
 }

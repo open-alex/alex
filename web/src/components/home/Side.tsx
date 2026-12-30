@@ -19,6 +19,7 @@ import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds,
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { DeskList } from "./DeskList";
 import "./inbox.css";
 
 const SHORT = 5;
@@ -42,16 +43,24 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
   const titleOf = useWorkTitle();
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
   const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
-  const owner = useOwnerRows(named(waits.slice(0, SHORT)), now);
+  const matters = topic !== undefined ? data?.desk : undefined;
+  const asking = matters?.filter((it) => it.state === "owner");
+  const decisions = asking ?? waits;
+  const active = matters?.filter((it) => it.state === "doing") ?? doing;
+  const titles = new Map(matters?.map((m) => [m.id, m.title]));
+  const actions = matters ? named([...waits, ...doing].filter((it) => it.matter)).map((it) =>
+    ({ ...it, title: titles.get(it.matter!) || it.title })) : named(waits.slice(0, SHORT));
+  const owner = useOwnerRows(actions, now);
   // 只有一件在等就直接摊开，一下就能批。记下来，后面又来几件它也不收回去；他自己收起的不再摊开。
-  const only = waits.length === 1 && owner.rows.length === 1 ? owner.rows[0]!.key : "";
+  const pending = asking ? owner.rows.filter((r) => r.item.matter === asking[0]?.id && !doing.some((it) => ownerKey(it) === r.key)) : owner.rows;
+  const only = decisions.length === 1 && pending.length === 1 ? pending[0]!.key : "";
   useEffect(() => {
     if (only) setOpened((was) => (was.has(only) ? was : new Map(was).set(only, true)));
   }, [only]);
   return {
-    data, now, waits, doing, idle, onGoOn, view, pick, unfold, owner,
+    data, now, waits, doing, idle, onGoOn, view, pick, unfold, owner, matters, decisions, active,
     isOpen: (key: string) => opened.get(key) ?? key === only, topic: topic ?? undefined,
-    runs: useKeptRows(named(doing.slice(0, SHORT)), runKey, now),
+    runs: useKeptRows(matters ? [] : named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
   };
 }
@@ -93,12 +102,27 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, gone, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
-  if (work.view) return <div className="hm-side" data-work-panel data-now>
+  if (work.view && !(work.matters && typeof work.view === "string")) return <div className="hm-side" data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
     {releases && typeof work.view === "string" && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
   </div>;
   const card = (key: string): CardState => ({ open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
+  const action = (own: RowProps<ProgressItem>) => own.row.item.approval_id ? <InboxApproval key={own.row.key} card={card(own.row.key)} own={own} now={now} info={info(own.row.item)} gone={gone(own.row.item)} unread={unread} nodeName={nodeName} />
+    : own.row.item.group_ask ? <GroupAskRow key={own.row.key} card={card(own.row.key)} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
+    : own.row.item.choice ? <ChoiceRow key={own.row.key} card={card(own.row.key)} own={own} now={now} choice={own.row.item.choice} />
+    : <WorkRow key={own.row.key} card={card(own.row.key)} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />;
+  const matters = work.matters;
+  if (matters) {
+    const running = new Set(doing.map(ownerKey));
+    return <div className="hm-side" data-work-panel data-now>
+      <Rows rows={owner} arrange={(actions) => <DeskList work={work} items={matters} actions={actions} />}>
+        {(own) => running.has(own.row.key) ? <RunRow key={own.row.key} own={own} /> : action(own)}
+      </Rows>
+      <Receipt of={owner} />
+      {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
+    </div>;
+  }
   return (
     <div className="hm-side" data-work-panel data-now>
       <button type="button" className="ax-task-switch" onClick={() => work.pick("list")}>
@@ -106,10 +130,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
       </button>
       <AgentInbox title={t`等你`} count={waits.length} data-owner-card>
         <Rows rows={owner} className="ui-ai__cards">
-          {(own) => own.row.item.approval_id ? <InboxApproval key={own.row.key} card={card(own.row.key)} own={own} now={now} info={info(own.row.item)} gone={gone(own.row.item)} unread={unread} nodeName={nodeName} />
-            : own.row.item.group_ask ? <GroupAskRow key={own.row.key} card={card(own.row.key)} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
-            : own.row.item.choice ? <ChoiceRow key={own.row.key} card={card(own.row.key)} own={own} now={now} choice={own.row.item.choice} />
-            : <WorkRow key={own.row.key} card={card(own.row.key)} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />}
+          {action}
         </Rows>
         {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
         <All count={waits.length} show={data.owner.length ? "owner" : "outcome_unknown"} />
@@ -311,9 +332,9 @@ function ParkedRow({ item, canDelete }: { item: ProgressItem; canDelete: boolean
 
 /** 手机没有右栏：输入框上面一条写几件，点开是同一份清单。 */
 export function Strip({ work, open, onOpen, releases }: { work: Work; open: boolean; onOpen: (open: boolean) => void; releases?: Releases }) {
-  const { waits, doing, owner, runs } = work;
+  const { decisions: waits, active: doing, owner, runs, matters } = work;
   const button = useRef<HTMLButtonElement>(null);
-  const count = waits.length + doing.length, going = releases?.going.length ?? 0;
+  const count = matters?.length ?? waits.length + doing.length, going = releases?.going.length ?? 0;
   const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
   const over = open && !work.view && !count && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
@@ -327,9 +348,10 @@ export function Strip({ work, open, onOpen, releases }: { work: Work; open: bool
   return (
     <>
       {count + going > 0 && (
-        <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (work.topic) work.pick(null); onOpen(true); }}>
+        <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (work.topic || matters) work.pick(null); onOpen(true); }}>
           {waits.length > 0 && <span className="hm-strip-w" data-bar="owner"><span className="companion-panel-dot" data-s="wait" />{t`等你 ${waits.length} 件`}</span>}
           {doing.length > 0 && <span className="hm-strip-r" data-bar="doing"><Spin />{t`正在做 ${doing.length} 件`}</span>}
+          {matters && !waits.length && !doing.length && <span>{t`任务清单 · ${count}`}</span>}
           {going > 0 && <span data-releases-going><span className="companion-panel-dot" data-s={releases!.stuck ? "wait" : "run"} />{t`发布 ${going} 项`}</span>}
           <span className="hm-strip-go"><Icon name="up" className="xs" /></span>
         </button>
@@ -344,11 +366,11 @@ export function Strip({ work, open, onOpen, releases }: { work: Work; open: bool
 
 /** 抽屉停在底部，长高就把每一条往上顶。摊开以后来了新的、刚按过哪一条，都先不长高，正要按的那一条还在原处。新来的点了才让它长。 */
 function Capped({ work, releases, children }: { work: Work; releases?: Releases; children: ReactNode }) {
-  const { waits, doing, owner, runs } = work;
+  const { owner, runs, matters } = work;
   const box = useRef<HTMLDivElement>(null);
   const [cap, setCap] = useState<number>();
   const tall = useRef(0);
-  const ids = [...waits.map(ownerKey), ...doing.map((i) => "doing " + runKey(i)), ...(releases?.going ?? []).map((i) => "release " + (i.commit ?? i.title))];
+  const ids = [...(matters?.map((m) => m.id) ?? [...work.waits.map(ownerKey), ...work.doing.map((i) => "doing " + runKey(i))]), ...(releases?.going ?? []).map((i) => "release " + (i.commit ?? i.title))];
   const known = useRef(ids);
   const came = ids.filter((id) => !known.current.includes(id)).length;
   const pressed = [owner, runs].some((list) => !!list.receipt || !!list.problem || list.rows.some((r) => r.doing || r.said));

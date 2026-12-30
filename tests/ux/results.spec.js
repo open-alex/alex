@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
+import { openBar } from "./home.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -40,6 +41,18 @@ for (const width of [390, 1440]) {
     const results = async () => (await (await request.get("/api/v1/results")).json()).results;
     await expect.poll(async () => (await results()).map((r) => r.state).join()).toBe("done,done");
 
+    // 同一对话的两个明确产物分别列出。只有本地提交时，不能把结果页的 done 当成上线。
+    expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+    await page.goto("/");
+    await openBar(page);
+    const matters = page.locator("[data-desk-matter]");
+    const code = matters.filter({ hasText: "结算按钮不再错开" });
+    await expect(matters).toHaveCount(2);
+    await expect(code).toHaveAttribute("data-state", "undelivered");
+    await expect(code).toContainText("已提交");
+    await expect(code).toBeInViewport();
+    await capture(page, "desk-commit-" + width);
+
     // 概览里直接看得到东西；全部事项也是它。
     await page.goto("/progress");
     const row = (title) => page.locator("[data-result]").filter({ hasText: title });
@@ -76,6 +89,12 @@ for (const width of [390, 1440]) {
     await board("live", { version: "3.1.4" });
     await expect(main.locator(".res-now")).toContainText("已上线", { timeout: 10_000 });
     await expect(main.getByRole("tabpanel")).toContainText("上线 3.1.4");
+
+    await page.goto("/");
+    await openBar(page);
+    await expect(code).toHaveAttribute("data-state", "delivered");
+    await code.getByRole("link").click();
+    await expect(main).toBeVisible();
 
     // 要改的送回做它的那条对话。
     await main.getByRole("button", { name: "还要改" }).click();

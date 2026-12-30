@@ -373,6 +373,9 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 			b.lay(talk, p)
 		}
 		for _, l := range aside {
+			if strings.HasPrefix(string(l.ID), store.DeskLeftPrefix) {
+				continue
+			}
 			kind := "receipt"
 			switch l.By {
 			case store.ResultSender:
@@ -419,7 +422,11 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 			step := p.steps[0]
 			if l := step.notice; strings.HasPrefix(l.Key, deskWake) {
 				state, note := howItStands(b, talk, step)
-				b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l}, talk)
+				// A wake is bookkeeping. Keep a live anchor for stop and
+				// approval controls, then leave only the actual report.
+				if state == "running" || state == "owner" || state == "queued" {
+					b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l}, talk)
+				}
 			}
 			b.ends(talk, p.steps, nil)
 		}
@@ -615,6 +622,12 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 	for _, r := range rows {
 		text := texts[r.line.ID]
 		switch r.Kind {
+		case "news":
+			if strings.HasPrefix(r.line.Key, deskWake) {
+				r.Text = say.T("正在跟进")
+			} else {
+				fits(r, text)
+			}
 		case "said":
 			r.Text, r.More = firstLetters(text.Content, saidShown)
 			r.More, r.Attachments = r.More || text.Truncated, text.Attachments

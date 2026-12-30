@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { DeskInbox } from "@/components/home/Desk";
 import { api } from "@/api/client";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { Switch } from "@/components/affect/switch-clean";
@@ -9,7 +10,7 @@ import { Switch } from "@/components/affect/switch-clean";
 export function DeskCard() {
   const qc = useQueryClient();
   const desk = useQuery({ queryKey: ["desk"], queryFn: api.desk });
-  const save = useMutation({ mutationFn: api.switchDesk, onSuccess: () => Promise.all(["desk", "threads", "timeline"].map((key) => qc.invalidateQueries({ queryKey: [key] }))) });
+  const save = useMutation({ mutationFn: api.switchDesk, onSuccess: () => Promise.all(["desk", "threads", "timeline", "progress"].map((key) => qc.invalidateQueries({ queryKey: [key] }))) });
   const on = save.isPending ? save.variables : !!desk.data?.on;
   const error = save.error ?? desk.error;
   return (
@@ -21,6 +22,7 @@ export function DeskCard() {
           onChange={(e) => save.mutate(e.target.checked)} />
         {desk.data?.on && !desk.data.ready && <p role="status" className="m-0 text-[12px] text-[var(--attention-fg)]">{t`现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。`}</p>}
         {desk.data?.thread_id && <Link href={desk.data.on ? "/" : `/c/${desk.data.thread_id}`} className="text-[12.5px]">{t`打开这条对话`}</Link>}
+        <DeskInbox desk={desk.data} />
         {error && <p role="alert" className="m-0 text-[12px] text-[var(--danger-fg)]">{error.message}</p>}
         <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
           <li>{t`派任务不会先问你。推送、部署、删除、花钱仍要你点头。`}</li>

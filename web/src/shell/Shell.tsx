@@ -17,7 +17,7 @@ import { dropPanes } from "@/components/shell/panes";
 import { HOME, threadAt } from "@/components/shell/pages";
 import { toast } from "@/components/shell/Toast";
 import { setTheme, useDark } from "@/lib/appearance";
-import { forOwner } from "@/lib/workStatus";
+import { decisions } from "@/lib/workStatus";
 import { RemoteAccess } from "./RemoteAccess";
 import { CommandPalette, paletteOpens } from "./CommandPalette";
 
@@ -29,7 +29,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
   const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
-  const ownerCount = forOwner(progress.data).length;
+  const ownerCount = decisions(progress.data).length;
   const [pathname, navigate] = useLocation();
   const desk = useDeskId();
   const atDesk = !!desk && threadAt(pathname) === desk;
@@ -69,7 +69,7 @@ export function Shell({ children }: { children: ReactNode }) {
         toast(t`暂时读不到待处理对话`, { bad: true });
         return;
       }
-      const ids = [...new Set(forOwner(response.data).flatMap(row => row.thread_id ? [row.thread_id] : []))];
+      const ids = [...new Set(decisions(response.data).flatMap(row => row.thread_id ? [row.thread_id] : []))];
       const current = pathname === HOME ? desk : threadAt(pathname);
       const index = current ? ids.indexOf(current) : -1;
       const target = ids[index + 1] ?? ids[0];
