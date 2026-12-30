@@ -826,6 +826,8 @@ test("别的对话同时在这个目录里做事，代码改动里写明可能�
   await page.locator("[data-tab-diff]").click();
   await expect(panelOf(page)).toContainText("这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。");
   await capture(page, "shared");
+  // 打开面板会再读一次改动，等正在改写的响应交回页面再关闭上下文。
+  await page.unrouteAll({ behavior: "wait" });
 });
 
 for (const width of [390, 1440])

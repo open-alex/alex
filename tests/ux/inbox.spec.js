@@ -1,7 +1,6 @@
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { openBar } from "./home.js";
+import { publish } from "./publishing.js";
 
 // 总台右栏的「等你」：每件收成一张卡，摊开才有内容和按钮。
 const headers = { "X-Alex-Web": "1" };
@@ -21,7 +20,7 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
         expect(res.ok(), await res.text()).toBeTruthy();
         await expect.poll(owner).toBe(n);
       };
-      await writeFile(join(hubHome, "publishing.json"), JSON.stringify({ updated: new Date().toISOString(), items: [{ commit: "a".repeat(40), title: "右栏换一种列法", state: "queued", at: new Date().toISOString() }] }));
+      await publish(hubHome, [{ commit: "a".repeat(40), title: "右栏换一种列法", state: "queued", at: new Date().toISOString() }]);
       await say("甲：推送发布分支 [FAKE:APPROVAL]", 1);
       await say("乙：再推一次 [FAKE:APPROVAL]", 2);
       await say(`丙：做导出 [FAKE:TOOL:alex_ask_owner:${JSON.stringify(CHOICE)}]`, 3);

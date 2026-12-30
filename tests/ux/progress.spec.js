@@ -1042,8 +1042,14 @@ for (const width of [1440, 390])
       await expect(answers(page, "ack: 顺便写个说明"), "排着的两句各起一轮，先说的先答").toBeVisible();
       await expect(answers(page)).toContainText("ack: 再列个清单");
       await page.waitForTimeout(1000);
-      await expect(mine(page)).toHaveAttribute("data-state", "done");
-      for (const words of ["顺便写个说明", "再列个清单"]) expect(await said(request, words)).toBe(1);
+      // 回音丢了或来晚了都不改变入队顺序，每句各有一个回答。
+      const replies = page.locator("[data-answer]").filter({ hasText: /ack: (顺便写个说明|再列个清单)/ });
+      await expect(replies.locator("[data-answers]")).toHaveText(["答：顺便写个说明", "答：再列个清单"]);
+      await expect(replies).toHaveCount(2);
+      for (const words of ["顺便写个说明", "再列个清单"]) {
+        await expect(mine(page, words)).toHaveAttribute("data-state", "done");
+        expect(await said(request, words)).toBe(1);
+      }
     });
 
     test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {

@@ -109,8 +109,8 @@ test.describe("域名入口", () => {
     await page.goto("/");
     await expect(badge(page)).toHaveText("4");
     await expect(filter(page)).toHaveText("等你4");
-    await expect(page.locator('#hm-threads [data-node="thr_read"]'), "一条对话里有两件要批").toContainText("等你 2");
     await filter(page).click();
+    await expect(page.locator('#hm-threads [data-node="thr_read"]'), "一条对话里有两件要批").toContainText("等你 2");
     await expect(page.locator("#hm-threads [data-thread]")).toHaveCount(2);
     const rest = page.locator(".sbb").getByRole("link", { name: "还有 1 件在「事项」里" });
     await capture(page, "elsewhere");

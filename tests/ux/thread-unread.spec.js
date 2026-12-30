@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { openTree } from "./sidebar.js";
+import { showAll } from "./sidebar.js";
 
 test.use({ entry: "domain" });
 
@@ -10,13 +10,15 @@ for (const home of [false, true]) {
     const text = "核对明日值班表 [FAKE:SLOW]";
     try {
       await desk.goto(site.hub + "/c");
+      await showAll(desk);
       await page.goto("/c");
       await page.locator("main textarea:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page).toHaveURL(/\/c\/thr_/);
       const path = new URL(page.url()).pathname, id = path.split("/").pop();
       await page.goto("/projects");
-      await openTree(page);
+      // 回复后对话会离开默认的「进行中」，两端都要能看到同一行。
+      await showAll(page);
       const row = (surface) => surface.locator('[data-thread="' + id + '"]');
       // 有新结果用文字表示，不另加高亮圆点；「未读」筛选仍然可用。
       const fresh = (surface) => surface.locator('[data-thread="' + id + '"][aria-label*="有新结果"]');
@@ -30,6 +32,7 @@ for (const home of [false, true]) {
       expect((await (await request.get("/api/v1/status")).json()).unread_threads ?? 0).toBe(0);
       await capture(page, "unread");
       await page.reload();
+      await showAll(page);
       await expect(fresh(page)).toBeVisible();
       if (home) {
         await page.goto("/");
@@ -41,8 +44,11 @@ for (const home of [false, true]) {
         await expect(page.getByText("ack: " + text)).toBeVisible();
       }
       await expect(fresh(desk)).toHaveCount(0);
+      await showAll(page);
+      await expect(row(page)).toBeVisible();
       await expect(fresh(page)).toHaveCount(0);
       await desk.reload();
+      await showAll(desk);
       await expect(row(desk)).toBeVisible();
       await expect(fresh(desk)).toHaveCount(0);
       await capture(page, "seen");
@@ -76,6 +82,8 @@ test("隐藏的会话页不算看过，回到前台才确认且只回写一次",
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect.poll(mark).toBe("");
+  await showAll(page);
+  await expect(page.locator('[data-thread="' + id + '"]')).toBeVisible();
   await expect(page.locator('[data-thread="' + id + '"][aria-label*="有新结果"]')).toHaveCount(0);
   expect(seen).toHaveLength(1);
 });

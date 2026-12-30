@@ -353,7 +353,9 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         step();
       });
       const moved = () => page.evaluate(() => { cancelAnimationFrame(window.watched.next); return window.watched.off; });
-      // 一直往上翻到第一句，中间要接好几页。
+      // 补写的历史按时间排在刚发的手册前面，最后一对问答记在补写当下。
+      const history = Array.from({ length: 200 }, (_, i) => `问第 ${i + 1} 件事`);
+      const questions = page.locator("[data-mine] [data-user-message]");
       let pages = 0;
       page.on("response", (r) => { if (/\/timeline\?.*before=\w/.test(r.url())) pages++; });
       await pane(page).hover();
@@ -367,10 +369,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
           expect(await moved()).toBeLessThanOrEqual(1);
           await page.mouse.wheel(0, -600);
         }
-        await expect(page.locator("[data-mine] [data-user-message]").first()).toHaveText("整理值班手册", { timeout: 100 });
+        await expect(questions.first()).toHaveText(history[0], { timeout: 100 });
       }).toPass({ timeout: 60_000, intervals: [30] });
       expect(pages).toBeGreaterThan(4);
-      await expect(page.locator("[data-mine]")).toHaveCount(201);
+      await expect(questions).toHaveText([...history.slice(0, -1), "整理值班手册", history.at(-1)]);
 
       await page.mouse.wheel(0, 900);
       await page.waitForTimeout(300);
@@ -615,18 +617,20 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       } finally { service.close(); }
     });
 
-    test("排着的一句能删，没发出去的能重发；改了重发是放回输入框", async ({ page, request }) => {
+    test("排着的一句能撤回，原文回到输入框；已发的能改了重发", async ({ page }) => {
       await page.goto("/");
       await say(page, "推送发布分支 [FAKE:APPROVAL]");
       await expect(page.locator("[data-doing] [data-approval-card]")).toBeVisible();
       await say(page, "顺便写个说明");
       await expect(mine(page)).toHaveAttribute("data-state", "queued");
       await capture(page, "queued");
-      await button(mine(page), "删除").click();
+      await button(mine(page, "顺便写个说明"), "撤回").click();
       await expect(page.locator("[data-mine]")).toHaveCount(1);
       await expect(page.locator("main [data-user-message]")).toHaveCount(1);
-      await expect(box(page), "删掉的字回到框里，和对话页一样").toHaveValue("顺便写个说明");
+      await expect(box(page), "撤回的字回到框里，和对话页一样").toHaveValue("顺便写个说明");
       await box(page).fill("");
+      await page.reload();
+      await expect(page.locator("[data-mine] [data-user-message]")).toHaveText(["推送发布分支 [FAKE:APPROVAL]"]);
       await reach(page, mine(page), button(mine(page), "改了重发"));
       await expect(box(page)).toHaveValue("推送发布分支 [FAKE:APPROVAL]");
     });

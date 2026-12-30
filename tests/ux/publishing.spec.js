@@ -1,19 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { publish } from "./publishing.js";
 import { asks } from "./tools.js";
 
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const reason = ["定向检查没过", ...Array.from({ length: 12 }, (_, i) => `home.spec.js:${i + 1} 等不到右栏`), "最后一行"].join("\n");
 
-/** 发版工具写自己的那一份：先写临时文件再改名。 */
-const publish = async (hubHome, items, board = "site", repository = "") => {
-  const dir = join(hubHome, "publishing");
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, board + ".tmp"), JSON.stringify({ repository, items }));
-  await rename(join(dir, board + ".tmp"), join(dir, board + ".json"));
-};
 /** 真的登记一个等待：等一处提交的发布结果，给了分支就等它进分支。 */
 async function waitsFor(request, hubHome, title, branch) {
   const repo = join(hubHome, "repo");
