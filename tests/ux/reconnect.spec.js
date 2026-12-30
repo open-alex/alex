@@ -246,6 +246,8 @@ for (const width of [390, 1440]) {
     expect(site.asked.length, "过期后不再重连").toBe(tries);
     expect(site.asked.filter((r) => r.path === LIVE)).toEqual([]);
 
+    // 只看原标签页。恢复登录后，它也要恢复运行状况采样。
+    const resumed = page.waitForResponse("**/api/v1/health/timing");
     const other = await context.newPage();
     await other.goto(site.origin + "/projects");
     await login(other, site);
@@ -255,6 +257,7 @@ for (const width of [390, 1440]) {
     await show(page, "visible");
     await expect(bar).toHaveCount(0);
     await waitLive(site);
+    expect((await resumed).ok()).toBe(true);
     await site.say(thread, "登录后从电脑说的");
     await expect(answer(page, "登录后从电脑说的")).toBeVisible();
     expect(await page.evaluate(() => window.untouched)).toBe(true);

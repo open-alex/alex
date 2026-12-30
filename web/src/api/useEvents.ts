@@ -1,7 +1,7 @@
-import { monitorPage } from "./pageTiming";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { ThreadPage } from "./client";
+import { monitorPage } from "./pageTiming";
 import { checkLogin, loginExpired, onLoggedIn, useOwnerPage } from "./webAccess";
 
 const EVENT_QUERY_KEYS: Record<string, string[]> = {
@@ -81,8 +81,19 @@ const QUIET_MS = 35_000;
 export function useHubEvents(): void {
   const owner = useOwnerPage();
   const qc = useQueryClient();
+  // 登录过期只停采样。重建订阅会绕过重连前的登录检查，再发一次已过期的请求。
+  const timing = useRef<ReturnType<typeof monitorPage> | undefined>(undefined);
   useEffect(() => {
-    const timing = owner ? monitorPage() : undefined;
+    if (!owner) return;
+    const monitor = monitorPage();
+    timing.current = monitor;
+    return () => {
+      timing.current = undefined;
+      monitor.stop();
+    };
+  }, [owner]);
+
+  useEffect(() => {
     let es: EventSource | undefined;
     let timer = 0; // 连着时等太久没动静，断开后等下一次重连
     let round = 0; // 核对登录要等一会儿，期间又重连过的旧一轮作废
@@ -145,7 +156,7 @@ export function useHubEvents(): void {
     const onEvent = (event: Event) => {
       if (suspended) return;
       const name = event.type;
-      if (name !== "ready" && name !== "ping") timing?.receive((event as MessageEvent).lastEventId);
+      if (name !== "ready" && name !== "ping") timing.current?.receive((event as MessageEvent).lastEventId);
       heard();
       if (name === "ready") {
         if (missed) void readAgain();
@@ -277,7 +288,6 @@ export function useHubEvents(): void {
     reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
     const forget = onLoggedIn(reconnect);
     return () => {
-      timing?.stop();
       suspend();
       forget();
       window.removeEventListener("beforeunload", leaving);
@@ -288,5 +298,5 @@ export function useHubEvents(): void {
       window.removeEventListener("offline", offline);
       reconnectIfCut = () => {};
     };
-  }, [qc, owner]);
+  }, [qc]);
 }
