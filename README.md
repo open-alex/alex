@@ -14,32 +14,55 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
-Alex is a self-hosted home for the coding agents you already use: Claude Code, Codex and Antigravity, working on your own machines. Say one sentence on the web, in a client or over IM. Sorting, queueing, handing over, checking and following up are its job. There is no Alex cloud: records, code and logins stay on your machines.
+Alex is a self-hosted home for the coding agents you already use: Claude Code, Codex and Antigravity, working on your own machines. Say one sentence on the web, in a client or over IM. Sorting, queueing, handing over, remembering, checking and following up are its job. There is no Alex cloud: records, code and logins stay on your machines.
 
 ## What is different from a typical ADE
 
 A typical ADE puts its effort into running many agents at once: a worktree per task, while watching them, nudging them and verifying them is mostly left to you. Alex puts its effort at the other end: **you should not have to babysit.**
 
+- **[One way of choosing](#one-way-of-choosing)**: what can be settled, code settles; what has to be understood, a small model picks from the options; the costlier a mistake, the surer it has to be.
 - **[No sorting](#no-sorting)**: no project to pick and no session to open. A sentence finds its chat and its device.
 - **[No babysitting](#no-babysitting)**: another model takes over when one stops, evidence says whether work is done, and you are only asked what only you can decide.
 - **[No overstepping](#no-overstepping)**: when the meaning is unclear it asks, and neither programs nor other people can widen your permissions.
-- **[It gets to know you](#it-gets-to-know-you)**: what it learns about you comes with your own words as evidence, and nothing is saved unless you save it.
+- **[A knowledge base](#a-knowledge-base-that-gets-to-know-you)**: what is kept is files you can see, and what matters comes along with your next job. What it learns about you comes with your own words as evidence.
+
+## One way of choosing
+
+Alex has to judge all the time: which chat a sentence belongs to, what to stop, whether to change the executor, which device, whether an answer may go into a group. It does all of it the same way:
+
+1. **What can be settled, code settles.** A quote, a chat id, a button or the open chat go straight there. Devices that are offline, lack the directory or the executor are struck out first.
+2. **What has to be understood, a small model picks.** It sees no tools, writes nothing for you and can only choose among what it was offered. There are no keyword lists in the code.
+3. **The cost of a mistake sets the bar.** Not sure enough, and Alex asks or leaves things as they are.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/select-phone.en.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/select.en.dark.svg">
+  <img alt="Animation: three sentences arrive. Code strikes out an archived chat, offline devices and finished work, and a small model scores what is left. A reply needs even odds, a device 85%, stopping work 95%. The last one reaches 58%, so nothing is stopped and Alex shows buttons." src="docs/readme/select.en.light.svg" width="100%">
+</picture>
+
+| The question | How sure | If not |
+| --- | --- | --- |
+| Which chat is this for | better than even | buttons to choose from |
+| Talking into work that is running | 70% | buttons |
+| What to stop | 95% | buttons |
+| Another executor for this | 95% | no change, and if it looks likely it asks |
+| Which device or project you named | 85% | as if you named none: facts and load decide |
+| Whether a step waiting for approval is off | 70% | it keeps waiting for you |
+| Whether an answer may go into a group | 93% on every check | it is not sent |
+
+This small model is called the classifier. Connect a local Ollama or llama.cpp, an OpenAI-compatible address, or a model from Claude or Codex. It takes a built-in test first, and one that stops the wrong thing is never asked about stopping.
+
+<sub>Measured with a self-hosted 8B classifier: 20 of 20 built-in test sentences right at a median of 0.31 s, and a median of 0.84 s over 32 everyday sentences, seven in ten under a second (December 2026). The classifier is off until you connect one on the Models page. Without it, a sentence that points nowhere goes on with the chat you last spoke in within a day, or starts a new one.</sub>
 
 ## No sorting
 
-There is no project, directory or chat to pick first. Alex settles where a sentence goes in three steps:
-
-1. **What you pointed at.** A quote, a chat id, a button or the chat you have open goes straight there, without a model call.
-2. **What you mean.** A small model picks one of your chats or a few fixed actions. It cannot answer with anything that was not on offer. There are no keyword lists in the code.
-3. **Not sure? It asks.** Below even odds you get buttons. Talking into work that is running takes 70%, stopping it takes 95%.
+There is no project, directory or chat to pick first. What you point at goes straight there. The rest goes to the chat you mean, or starts a new one, and when Alex is not sure it asks with buttons.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/readme/route-phone.en.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/route.en.dark.svg">
   <img alt="Animation: five sentences come in from the web, a client and IM. One quotes a message and goes straight there. Three go where they are meant to. For the last one Alex is not sure and shows two buttons." src="docs/readme/route.en.light.svg" width="100%">
 </picture>
-
-<sub>Measured with a self-hosted 8B classifier: 20 of 20 built-in test sentences right at a median of 0.31 s, and a median of 0.84 s over 32 everyday sentences, seven in ten under a second (December 2026). The classifier is off until you connect one on the Models page. Without it, a sentence that points nowhere goes on with the chat you last spoke in within a day, or starts a new one.</sub>
 
 - **It knows what "that one" means.** A new chat starts with the last few things you said elsewhere within a day, and how each of them stands.
 - **One Alex behind every door.** What you say on the web, in a client or over IM lands on one timeline. Come back after a while and you first see what got done, what did not and what waits for you.
@@ -124,11 +147,38 @@ A model saying "fixed" does not make it fixed. Once a project has a check comman
 - **Other people's words cannot borrow your rights.** What cannot be proven to be yours can read a hosted project, not change it.
 - **Group chats get a room of their own.** Questions from a group are answered in an isolated setting that reads only the knowledge you ticked and the committed code. A local classifier checks each answer before it is sent, and without one nothing is answered. Asking in the group does not raise your own rights either.
 
-## It gets to know you
+## A knowledge base that gets to know you
 
-- **With evidence.** If you agree, Alex reads on each device what you recently said to your coding tools, masks secrets and contact details first, and drafts a profile. You can open the evidence, edit the draft, and it is written only when you save. Old versions can be restored.
-- **Memory is files you can see.** Markdown with history that you can search, edit and make it forget.
+Say "remember that …", or let an executor write something down while it works. Either way it becomes a versioned Markdown file that you can search, edit and make Alex forget.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/readme/know-phone.en.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/know.en.dark.svg">
+  <img alt="Animation: a knowledge base of memories and documents. Two matching memories go to the executor with what you say. The executor then finds the release runbook and follows its links two hops to the rollback steps and the on-call list. Asked to remember something, the matching entry gets a second version and the old one is kept." src="docs/readme/know.en.light.svg" width="100%">
+</picture>
+
+- **It comes along.** With what you say, Alex hands the executor the most relevant memories, three at most, together with your profile. Only your own, unexpired ones; where you corrected one later, the correction counts.
+- **The executor can dig.** It searches and reads the entries, and follows `[[links]]` between documents two hops out.
+- **It works without a model.** Full-text search that handles Chinese, plus links, on your machine. No model call, no network, no vector database.
+- **Sources stay apart.** Every entry says where it came from. What others had it write down is marked as external and cannot overwrite what you said.
+- **It can forget.** A forgotten entry is no longer used, with 24 hours to undo. You can purge it from the bin. The original chat and existing backups are not touched.
+- **Others read only what you allow.** A bot in a group reads the entries you ticked for it.
+
+Two more things are about you:
+
+- **A profile with evidence.** If you agree, Alex reads on each device what you recently said to your coding tools, masks secrets and contact details first, and drafts a profile. You can open the evidence, edit the draft, and it is written only when you save. Old versions can be restored.
 - **Decisions keep your words.** Save something you said as a decision, with the premise it rests on. With the local topic classifier on, you are pointed back to it when a new message no longer fits the premise.
+
+## Also
+
+| | |
+| --- | --- |
+| Goals and schedules | Work that takes days is kept as a goal with steps and acceptance criteria. Schedules start jobs on time |
+| Skills | Import them from a device and switch them on. Versions are kept, access can be withdrawn |
+| MCP and hooks | Scanned on each device. A scan grants nothing |
+| Projects across repositories | One project, several repositories, with the related ones found from their dependencies |
+| Looking back | Executors can search your earlier chats, so you do not repeat yourself |
+| Usage | Cost by goal, chat, executor and device |
 
 ## How it is built
 

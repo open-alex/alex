@@ -12,13 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from devices import devices  # noqa: E402
 from hero import hero  # noqa: E402
+from know import know  # noqa: E402
 from models import models  # noqa: E402
 from plan import plan  # noqa: E402
 from route import route  # noqa: E402
 from kit import DARK, LIGHT  # noqa: E402
 from loop import loop  # noqa: E402
+from choose import select  # noqa: E402
 
-SCENES = {"hero": hero, "route": route, "devices": devices, "models": models, "loop": loop, "plan": plan}
+SCENES = {"hero": hero, "select": select, "know": know, "route": route, "devices": devices, "models": models, "loop": loop, "plan": plan}
 OUT = Path(__file__).resolve().parents[1]
 
 
