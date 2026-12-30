@@ -706,7 +706,7 @@ func (c *ownerCall) moment() (time.Time, error) {
 	return now.Add(time.Duration(c.q.Seconds) * time.Second), nil
 }
 
-func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted bool) (waitRequest, error) {
+func (c *ownerCall) condition(ctx context.Context, p store.HostedProject) (waitRequest, error) {
 	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved,
 		InCopy: c.q.InCopy || choseCopy(ctx, c.h, c.th.ID), Entry: c.turn.Entry}
 	if q.Instruction == "" {
@@ -739,7 +739,13 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 			return q, say.Errorf("没有登记：%w。提交在别的目录里做的话，用 directory 写明那个目录", err)
 		}
 	case "ci":
-		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
+		if q.Kind, q.Check = "check", cmp.Or(p.CIProbe, protocol.CheckCI); q.Check != protocol.CheckCI {
+			break
+		}
+		q.Commit = c.q.Commit
+		if err := findCI(ctx, c.h, &q, c.sess, p); err != nil {
+			return q, say.Errorf("没有登记：%w", err)
+		}
 	case "mission", "conversation":
 		q.Kind, q.Mission, q.Early, q.Released = "mission", c.q.Mission, !c.q.Confirmed, c.q.Released
 		if c.q.Thread != "" && (q.Mission == "" || c.q.Until == "conversation") {
@@ -775,9 +781,6 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 	default:
 		return q, say.Errorf("until 只能是 time、commit、ci、mission 或 conversation")
 	}
-	if !hosted && q.Kind == "check" {
-		return q, say.Errorf("这条对话没有关联能检查 CI 的项目，登记不了这种等待。可以改等一段时间")
-	}
 	return q, nil
 }
 
@@ -799,7 +802,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 	if err != nil {
 		return none, err
 	}
-	q, err := c.condition(ctx, project, hosted)
+	q, err := c.condition(ctx, project)
 	if err != nil {
 		return none, err
 	}

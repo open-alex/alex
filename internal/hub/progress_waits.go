@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -297,8 +298,8 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 		switch q.Check {
 		case "regression":
 			x.Target = say.T("当前提交的本机完整回归通过")
-		case "ci":
-			x.Target = say.T("项目的 CI 检查通过")
+		case protocol.CheckCI:
+			x.Target = ciWords(q)
 		default:
 			x.Target = say.T("检查「%s」通过", plainLabel(q.Check, 64))
 		}
