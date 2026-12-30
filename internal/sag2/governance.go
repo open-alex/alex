@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -199,7 +200,7 @@ func (idx *Index) PurgeForgotten(ctx context.Context, agent, id, version string)
 	if err != nil {
 		return err
 	}
-	if len(report.RemovedFiles) != 1 {
+	if !slices.Contains(report.RemovedFiles, filepath.Join(idx.knowledgeDir, ".trash", id+".md")) {
 		return say.Errorf("未能核实清理结果")
 	}
 	return nil

@@ -1186,8 +1186,8 @@ msgid "Alex 飞书机器人"
 msgstr "Alex 飞书机器人"
 
 #: src/pages/KnowledgePage.tsx
-msgid "Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。"
-msgstr "Alex 马上不再用它，下一轮也不带着旧内容。原对话记录保留，24 小时内可以撤销。"
+msgid "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
+msgstr "Alex 马上不再用它，下一轮也不带着旧内容。旧版本一起忘记。原对话记录保留，24 小时内可以撤销，之后自动清掉。"
 
 #: src/components/home/Reply.tsx
 msgid "Alex，{at}"
@@ -1605,8 +1605,8 @@ msgid "不发了"
 msgstr "不发了"
 
 #: src/pages/KnowledgePage.tsx
-msgid "不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。"
-msgstr "不可撤销。只清理回收区里的这个版本，之后也搜不到。原对话、其他版本和已有备份里可能还有。"
+msgid "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
+msgstr "不可撤销。这一条和它的旧版本都会清掉，之后也搜不到。原对话和已有备份里可能还有。"
 
 #: src/components/models/modelUtils.ts
 msgid "不可用"
@@ -6398,8 +6398,8 @@ msgid "已检查 {0} 条"
 msgstr "已检查 {0} 条"
 
 #: src/pages/KnowledgePage.tsx
-msgid "已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。"
-msgstr "已清理回收区里的这一条，也搜不到了。原对话、其他版本和已有备份没有动。"
+msgid "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
+msgstr "已清理回收区里的这一条和它的旧版本，也搜不到了。原对话和已有备份没有动。"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "已清除清单，现有项目保持不变。"

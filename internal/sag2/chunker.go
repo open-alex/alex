@@ -235,6 +235,11 @@ func parseFrontmatter(doc *Document, fm string) {
 
 func unquoteYAML(s string) string {
 	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, `"`) { // as RenderMarkdown writes a title
+		if plain, err := strconv.Unquote(s); err == nil {
+			return plain
+		}
+	}
 	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
 		return s[1 : len(s)-1]
 	}

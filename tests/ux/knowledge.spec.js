@@ -171,6 +171,34 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 
 test.describe("从域名进来", () => {
   test.use({ entry: "domain" });
+  test("Alex 改写同一条两次，两个旧版本都能翻到，忘记和清理时一起带走", async ({ page }) => {
+    const all = async () => (await page.request.get("/api/v1/settings/knowledge", { headers: { "X-Alex-Web": "1" } })).json();
+    const texts = ["机房在三号楼", "机房在五号楼", "机房在七号楼"];
+    for (const content of texts) {
+      await page.goto("/c");
+      await page.locator("main textarea:visible").fill(notes("把机房位置记下来", { id: "doc_room", title: "机房位置", content }));
+      await button(page, "发送消息").click();
+      await expect.poll(async () => (await all()).find((d) => d.id === "doc_room")?.content).toBe(content);
+    }
+    await page.goto("/");
+    await visit(page, "知识库");
+    const article = page.locator("[data-wiki-article]");
+    await expect(article.locator(".wiki-body")).toHaveText(texts[2]);
+    await expect(article).toContainText("版本 3");
+    await article.getByText("查看来源与变更历史").click();
+    await expect(article.locator("details p.whitespace-pre-wrap")).toHaveText([texts[1], texts[0]]);
+    await capture(page, "written-over");
+    await button(page, "忘记").click();
+    await button(page, "确认忘记").click();
+    await expect(button(page, "撤销忘记")).toBeVisible();
+    expect((await all()).map((d) => d.status)).toEqual(["forgotten"]);
+    await button(page, "彻底清理").click();
+    await page.getByLabel("输入「彻底清理」确认").fill("彻底清理");
+    await button(page, "确认彻底清理").click();
+    await expect(page.getByRole("status")).toContainText("旧版本");
+    expect(await all()).toEqual([]);
+  });
+
   test("同名记了两条，对话里用最新的一条；忘记它以后用回上一条", async ({ page }) => {
     const write = async (text) => {
       await button(page, "新建页面").click();

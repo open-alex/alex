@@ -248,7 +248,7 @@ func TestRecoverInterruptedCorrection(t *testing.T) {
 	next.ID = "new"
 	next.Path = docPath(next)
 	next.Body = "周一"
-	if err = idx.persistReplacement(d, next); err != nil {
+	if err = idx.persistReplacement(d.Path, d, next); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = idx.OwnerMemories(ctx, "a", "会议"); err == nil {

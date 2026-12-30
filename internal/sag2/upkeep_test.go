@@ -1,8 +1,11 @@
 package sag2
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,5 +95,153 @@ func TestForgottenIsGoneAfterADay(t *testing.T) {
 	}
 	if err := ValidateRestore(s.KnowledgeDir(), snapshot); err == nil {
 		t.Error("a backup brings it back")
+	}
+}
+
+// said is what the page shows of a document's earlier versions, the latest first.
+func (s *shelf) said(id string) (old []string) {
+	s.Helper()
+	all, err := s.Inventory(s.Context(), "a")
+	if err != nil {
+		s.Fatal(err)
+	}
+	for _, d := range all {
+		if d.Status == "superseded" && d.ReplacedBy == id {
+			old = append(old, d.Content)
+		}
+	}
+	return old
+}
+
+// onDisk lists the files that still have a text, those in the trash included.
+func (s *shelf) onDisk(text string) (files []string) {
+	s.Helper()
+	if err := filepath.WalkDir(s.KnowledgeDir(), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if strings.Contains(string(raw), text) {
+			files = append(files, path)
+		}
+		return err
+	}); err != nil {
+		s.Fatal(err)
+	}
+	return files
+}
+
+// Writing over a document keeps its ID, so what links to it still does, and keeps
+// what it said before.
+func TestWritingOverKeepsTheOldText(t *testing.T) {
+	s := newShelf(t)
+	s.write("mem_from", "值班", "先看 [[mem_at]]")
+	s.write("mem_at", `"新"地址`, "在三号楼")
+	s.write("mem_at", `"新"地址`, "在五号楼")
+	s.write("mem_at", `"新"地址`, "在五号楼") // says nothing new
+	s.write("mem_at", `"新"地址`, "在七号楼")
+	check := func() {
+		t.Helper()
+		if d, err := s.ReadDoc(t.Context(), "mem_at", domain.VisibilityPrivate); err != nil || d.Body != "在七号楼" || d.Title != `"新"地址` || d.Status != "active" {
+			t.Errorf("%+v %v", d, err)
+		}
+		if old := s.said("mem_at"); !slices.Equal(old, []string{"在五号楼", "在三号楼"}) {
+			t.Errorf("earlier versions: %q", old)
+		}
+		if links, err := s.Links(t.Context(), "mem_from", 1, domain.VisibilityPrivate); err != nil || len(links) != 1 || links[0].DstDocID != "mem_at" {
+			t.Errorf("the link is broken: %v %v", links, err)
+		}
+		if hits, err := s.OwnerMemories(t.Context(), "a", "在几号楼"); err != nil || !slices.Equal(hits, []string{"在七号楼"}) {
+			t.Errorf("an old version still counts: %q %v", hits, err)
+		}
+	}
+	check()
+	if _, err := s.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+// A crash between the two files leaves neither text behind.
+func TestWritingOverSurvivesACrash(t *testing.T) {
+	s := newShelf(t)
+	old := s.write("mem_at", "地址", "在三号楼")
+	next, kept := old, old
+	next.Body, kept.ID = "在五号楼", "mem_kept"
+	kept.Path = docPath(kept)
+	if err := s.persistReplacement(old.Path, kept, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.open("cache.db")
+	if d, err := s.ReadDoc(t.Context(), "mem_at", domain.VisibilityPrivate); err != nil || d.Body != "在五号楼" {
+		t.Errorf("%+v %v", d, err)
+	}
+	if got := s.said("mem_at"); !slices.Equal(got, []string{"在三号楼"}) {
+		t.Errorf("earlier versions: %q", got)
+	}
+}
+
+// Whoever forgets a document means what it said before as well, whether it was
+// written over or put right.
+func TestForgettingTakesTheOldVersions(t *testing.T) {
+	for name, revise := range map[string]func(*shelf) string{
+		"written over": func(s *shelf) string { return s.write("mem_at", "地址", "在五号楼").ID },
+		"put right": func(s *shelf) string {
+			d, err := s.ReadDoc(s.Context(), "mem_at", domain.VisibilityPrivate)
+			if err != nil {
+				s.Fatal(err)
+			}
+			if d, err = s.Correct(s.Context(), "a", d.ID, revision(d), "在五号楼"); err != nil {
+				s.Fatal(err)
+			}
+			return d.ID
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newShelf(t)
+			s.write("mem_other", "例会", "周一")
+			s.write("mem_at", "地址", "在三号楼")
+			id := revise(s)
+			s.forget(id)
+			if all, err := s.Inventory(t.Context(), "a"); err != nil || len(all) != 2 || all[1].ID != id || all[1].Status != "forgotten" {
+				t.Fatalf("one of them is to be in the trash: %+v %v", all, err)
+			}
+			for _, path := range s.onDisk("号楼") {
+				if filepath.Base(filepath.Dir(path)) != ".trash" {
+					t.Error("not forgotten", path)
+				}
+			}
+			if err := s.Restore(t.Context(), "a", id); err != nil {
+				t.Fatal(err)
+			}
+			if old := s.said(id); !slices.Equal(old, []string{"在三号楼"}) {
+				t.Errorf("taken back without what it said before: %q", old)
+			}
+			s.forget(id)
+			d, _, err := s.trashed("a", id, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.PurgeForgotten(t.Context(), "a", id, revision(d)); err != nil {
+				t.Fatal(err)
+			}
+			if left := s.onDisk("号楼"); len(left) != 0 {
+				t.Error("not purged", left)
+			}
+			if left := s.onDisk("周一"); len(left) != 1 {
+				t.Error("something else is gone")
+			}
+			// And at once, without the trash in between.
+			s.write("mem_at", "地址", "在三号楼")
+			if _, err = s.Purge(t.Context(), revise(s)); err != nil {
+				t.Fatal(err)
+			}
+			if left := s.onDisk("号楼"); len(left) != 0 {
+				t.Error("not purged", left)
+			}
+		})
 	}
 }
