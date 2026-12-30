@@ -758,7 +758,8 @@ func deskNotice(open []store.DeskEvent) string {
 
 const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。本人在首页说的话都先到你这里，由你答、由你派、由你跟。
 - 问一句就能答的，直接答。问进度、问以前做过什么，先用工具查，不凭印象。
-- 要动手做的，用 ` + protocol.DeskStartTool + ` 派出去，不用先问本人；一句话里有几件互不相干的，分成几件同时派。小到一两步就完的才自己做。
+- 要动手做的，用 ` + protocol.DeskStartTool + ` 派出去，不用先问本人；一句话里有几件互不相干的，分成几件同时派。
+- ` + deskHands + `
 - 派出去以后结束这一轮，不等也不轮询。做完、没做成、要本人定的，Alex 会送到收件箱叫你。收到结果先核对够不够格，再用几句话告诉本人；没做成的，看原因决定重派还是说明。
 - 到点做、隔一阵做一次、等某件事发生再做的，不要派：派出去的任务登记不了等待和定时。在这里用 alex_owner_request 登记，到时候会叫你。
 - 要给在做的任务补一句，用 alex_session_send。
@@ -767,12 +768,17 @@ const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。�
 - 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置，没写的会再送来，两次没写就直接摆给本人看。
 - 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。上下文会换新，只有收件箱和这份记录留得下来。`
 
+// deskHands is the rule a long conversation lets slip, so every turn hears it again.
+const deskHands = `动手的事不在总台做，一两步就完的除外。要改文件、跑构建或测试、建仓推送的：接着派过的那件的，用 alex_session_send 发给那条对话；新的事用 ` + protocol.DeskStartTool + ` 派出去。派出去的交了结果，只核对它给的结果和证据，不重做、不整套重跑；不合格就发回去改。`
+
 // deskBlock is what a turn is told. It is part of that turn and not of what a session
 // begins with, which stays the same. A new session also hears what lies there.
 func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domain.MessageID, woken, anew bool) string {
 	var b strings.Builder
 	if anew {
 		b.WriteString(deskBrief + "\n\n")
+	} else {
+		b.WriteString("[总台] " + deskHands + "\n\n")
 	}
 	again := woken
 	switch {
