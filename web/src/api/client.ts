@@ -1678,6 +1678,7 @@ export const api = {
   nodes: () => reqJSON<{ nodes: NodeInfo[] | null }>("/api/v1/nodes").then((r) => r.nodes ?? []),
   nodeDetail: (id: string) =>
     reqJSON<NodeDetailResponse>(`/api/v1/nodes/${encodeURIComponent(id)}`),
+  outsideSessions: () => reqJSON<DeviceSessionPage>("/api/v1/device-sessions", { headers: webHeaders, cache: "no-store" }),
   projectSessions: (id: string) =>
     reqJSON<DeviceSessionPage>(`/api/v1/projects/${encodeURIComponent(id)}/sessions`, { headers: webHeaders, cache: "no-store" }),
   fileDeviceSessions: (id: string, sessions: { source: string; id: string; project_id: string }[]) =>

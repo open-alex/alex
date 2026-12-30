@@ -2,10 +2,12 @@ import { MessageSquare, Terminal, type LucideIcon } from "lucide-react";
 import antigravityUrl from "./assets/antigravity.svg";
 import claudeUrl from "./assets/claude.svg";
 import codexUrl from "./assets/codex.svg";
+import cursorUrl from "./assets/cursor.svg";
 import feishuUrl from "./assets/feishu.svg";
 import geminiUrl from "./assets/gemini.svg";
+import opencodeUrl from "./assets/opencode.svg";
 
-export type ExecutorBrandId = "claude" | "codex" | "antigravity" | "gemini";
+export type ExecutorBrandId = "claude" | "codex" | "antigravity" | "gemini" | "cursor" | "opencode";
 export type ChannelBrandId = "feishu";
 export type LogoSize = "xs" | "sm" | "md" | "lg";
 
@@ -14,6 +16,8 @@ const EXECUTOR_LOGO_URL: Record<ExecutorBrandId, string> = {
   codex: codexUrl,
   antigravity: antigravityUrl,
   gemini: geminiUrl,
+  cursor: cursorUrl,
+  opencode: opencodeUrl,
 };
 
 const CHANNEL_LOGO_URL: Record<ChannelBrandId, string> = {
@@ -26,6 +30,8 @@ export const HARNESS_DISPLAY: Record<string, { label: string; colorVar: string; 
   codex: { label: "Codex", colorVar: "var(--brand-codex)", hex: "#6d5efc" },
   agy: { label: "Antigravity", colorVar: "var(--brand-agy)", hex: "#0e9f8e" },
   antigravity: { label: "Antigravity", colorVar: "var(--brand-agy)", hex: "#0e9f8e" },
+  cursor: { label: "Cursor", colorVar: "var(--ink-2)", hex: "#26251e" },
+  opencode: { label: "OpenCode", colorVar: "var(--ink-2)", hex: "#211e1e" },
   pi: { label: "Pi", colorVar: "var(--ink-3)", hex: "#6b7280" },
 };
 
@@ -34,7 +40,7 @@ export function resolveExecutorBrand(harness?: string): ExecutorBrandId | undefi
   if (key === "cc" || key === "claude" || key === "claude-code") return "claude";
   if (key === "codex" || key === "openai") return "codex";
   if (key === "agy" || key === "antigravity") return "antigravity";
-  if (key === "gemini") return "gemini";
+  if (key === "gemini" || key === "cursor" || key === "opencode") return key;
   return undefined;
 }
 

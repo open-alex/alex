@@ -83,10 +83,12 @@ for (const width of [390, 1440]) {
     await page.getByRole("option", { name: "值班" }).click();
     await expect(card.locator("[data-device-session]")).toHaveCount(1);
     await card.getByRole("button", { name: "确认这 1 条" }).click();
-    await expect(card).not.toContainText("归类建议");
-    await expect(card.locator("[data-device-session]").first()).toBeVisible();
+    await expect(card.getByRole("button", { name: /^(确认这|核对建议)/ }), "确认完就收起来，也没有剩下的").toHaveCount(0);
+    await expect(card.locator("[data-device-session]")).toHaveCount(3);
+    const again = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/sessions"));
     await card.getByRole("button", { name: "重新扫描" }).click();
-    await expect(card).not.toContainText("归类建议");
+    expect((await again).ok()).toBe(true);
+    await expect(card.getByRole("button", { name: "核对建议" })).toHaveCount(0);
 
     for (const [name, title] of [["小店", "修结算页"], ["值班", "看一下报警"]]) {
       const { id } = (await (await request.get("/api/v1/projects", { headers })).json()).find((p) => p.name === name);
@@ -96,5 +98,40 @@ for (const width of [390, 1440]) {
       await expect(listed).toContainText(title);
     }
     await capture(page, "project-" + width);
+
+    // 左栏里和 Alex 的对话排在一起，点开是它自己的一页。
+    const list = async () => {
+      if (width < 700) await page.getByRole("navigation", { name: "页面" }).getByRole("button", { name: "对话" }).click();
+      return page.getByRole("tree", { name: "对话" });
+    };
+    let tree = await list();
+    const row = (title) => tree.getByRole("treeitem", { name: new RegExp("^" + title) });
+    const only = (name) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: new RegExp("^" + name) });
+    await expect(page.locator("[data-thread-total]")).toHaveText("3");
+    await expect(row("小店")).toBeVisible();
+    await expect(row("没归项目")).toBeVisible();
+    await only("进行中").click();
+    await expect(tree.locator("[data-outside]")).toHaveCount(0);
+    await only("已完成").click();
+    await expect(tree.locator("[data-outside]")).toHaveCount(3);
+    await expect(row("修结算页").locator("img")).toBeVisible();
+    await expect(row("修结算页").locator("[data-ask], [data-pin]"), "不是 Alex 的对话，没有置顶和归到一件事").toHaveCount(0);
+    await capture(page, "list-" + width);
+    await page.getByRole("button", { name: "在对话里找" }).click();
+    await page.keyboard.type("报警");
+    await expect(tree.locator("[data-outside]")).toHaveCount(1);
+    await row("看一下报警").click();
+    await expect(page).toHaveURL(/\/nodes\/[^/]+\/sessions\/codex\/alarm$/);
+    const one = page.getByRole("region", { name: "看一下报警" });
+    await expect(one).toContainText("不能在这里看，也不能接着聊");
+    await expect(one).toContainText("alarm");
+    await expect(one).toContainText("example.org/me/shop");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "one-" + width);
+    await one.getByLabel("归到哪个项目").click();
+    await page.getByRole("option", { name: "小店" }).click();
+    await expect(one.getByLabel("归到哪个项目")).toContainText("小店");
+    await page.reload();
+    await expect(one.getByLabel("归到哪个项目")).toContainText("小店");
   });
 }

@@ -142,15 +142,16 @@ func deviceSessions(h *Hub) http.HandlerFunc {
 	}
 }
 
-// projectSessions lists those of every device that are in a project.
-func projectSessions(h *Hub) http.HandlerFunc {
+// allSessions lists those of every device, or the ones in a project. The page puts the
+// first among the conversations with Alex.
+func allSessions(h *Hub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !h.ownerWorkspace(r) || !h.ownerBrowserRequest(r) {
 			http.Error(w, say.T("仅限本人查看"), http.StatusForbidden)
 			return
 		}
-		page, err := registeredSessions(r.Context(), h, store.DeviceSessionQuery{Project: r.PathValue("project"), Limit: 1000})
+		page, err := registeredSessions(r.Context(), h, store.DeviceSessionQuery{Project: r.PathValue("project"), Limit: 2000})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

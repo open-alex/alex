@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Archive } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { api } from "@/api/client";
 import { Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
@@ -23,6 +23,7 @@ import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
 import { inHisOrder, useProjectOrder } from "./useProjectOrder";
+import { useOutside } from "./useOutside";
 import { usePin } from "./usePin";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
 
@@ -51,7 +52,8 @@ interface TreeProps {
 }
 
 /** 左栏的对话：项目，一件事，再是对话。只有一条的那件事直接就是那条对话。 */
-export function Tree({ list: whole, owner, current, onNew, first = FIRST }: TreeProps) {
+export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST }: TreeProps) {
+  const [pathname] = useLocation(), current = thread ?? pathname;
   const [narrow, setNarrow] = useState(WHOLE);
   const [finding, setFinding] = useState(false);
   const finder = useRef<HTMLButtonElement>(null);
@@ -61,7 +63,10 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const before = useRef(whole);
   const list = !narrowed ? whole : found.ready || found.failed || found.talks.length ? found : before.current;
   useEffect(() => void (before.current = list));
-  const { talks, rest, busy, failed, ready } = list;
+  const { rest, busy, failed, ready } = list;
+  // Alex 的对话读到了再一起放，不然先出来的那些会把组的先后定下来。
+  const outside = useOutside(narrow);
+  const talks = useMemo(() => (ready && outside.length ? [...list.talks, ...outside].sort((a, b) => b.at - a.at) : list.talks), [ready, list.talks, outside]);
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const newTalk = useNewTalk();
   const { layout, save } = useLayout();
@@ -190,7 +195,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
     <>
       <div className="sbb hm-tree" data-tree="rails">
         <div className="sh sb-proj-head">
-          <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total}</span>}</span>
+          <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total + outside.length}</span>}</span>
           {(!!quick || unreadCount > 0 || failedCount > 0) && (
             <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
               {(unreadCount > 0 || quick === "unread") && (
@@ -443,7 +448,7 @@ const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<
   onPin: onPin && (() => onPin(talk.id, !talk.pinned)),
 });
 /** 能拖进项目的一行。群里的不归项目。 */
-const liftOf = ({ id, group, project }: Talk, name: string) => (group ? {} : { "data-lift": id, "data-lift-from": project?.id ?? "", "data-lift-name": name });
+const liftOf = ({ id, group, project, outside }: Talk, name: string) => (group || outside ? {} : { "data-lift": id, "data-lift-from": project?.id ?? "", "data-lift-name": name });
 function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk, onPin }: Branches) {
   const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
   const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some(active));
@@ -494,22 +499,23 @@ const label = (name: string, status: string, unread: boolean, more = "") => [nam
 
 /** 一条对话。整行是一个链接，中键能另开一页。置顶的在第一层，上面没有东西连下来，也就没有 path。 */
 function Leaf({ talk, depth, last = false, path, beside, current, where, color, asking, onAsk, onPin }: { talk: Talk; depth: 1 | 2 | 3; last?: boolean; path?: Path; beside?: boolean; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void; onPin?: () => void }) {
-  const { id, title, mark, unread } = talk, flag = owed(talk), pin = talk.pinned ? t`取消置顶` : t`置顶`;
+  const { id, title, mark, unread, outside } = talk, flag = owed(talk), pin = talk.pinned ? t`取消置顶` : t`置顶`;
   return (
     <div className="sb-agent-node" data-depth={depth}>
-      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} data-thread={id} aria-level={depth} aria-current={current || undefined} aria-label={label(title, talk.status, unread)} title={`${title}\n${[talk.note, talk.device, when(talk.at)].filter(Boolean).join(" · ")}`} {...liftOf(talk, title)} onContextMenu={onAsk}>
+      <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} {...(outside ? { "data-outside": outside } : { "data-thread": id })} aria-level={depth} aria-current={current || undefined} aria-label={label(title, talk.status, unread)} title={`${title}\n${[talk.note, talk.device, when(talk.at)].filter(Boolean).join(" · ")}`} {...liftOf(talk, title)} onContextMenu={outside ? undefined : onAsk}>
         {beside !== undefined && guide("", 2, beside)}
         {path && <Elbow g={depth} last={last} path={path} />}
         <span className="row-pill">
           <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={flag} /></span>
           <span className="lbl"><span className="t">{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
           <When at={talk.at} status={flag || mark}>{talk.status}</When>
-          <Ask name={title} open={asking} onClick={onAsk}>
+          {!outside && <Ask name={title} open={asking} onClick={onAsk}>
             {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
-          </Ask>
+          </Ask>}
           {depth < 3 && <span className="hm-nochev" />}
           {/* 点一下是看一眼，标签下次就让给别的；双击留下来。第二下不再多记一步，后退一次就回得去。 */}
-          <Link href={`/c/${id}`} state={{ glance: true }} replace={current} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} onDoubleClick={() => keep(id)} />
+          {outside ? <Link href={outside} replace={current} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
+            : <Link href={`/c/${id}`} state={{ glance: true }} replace={current} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} onDoubleClick={() => keep(id)} />}
         </span>
       </div>
     </div>

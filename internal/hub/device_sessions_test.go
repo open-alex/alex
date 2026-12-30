@@ -147,6 +147,9 @@ func TestSessionsGoIntoProjectsWhenHeAgrees(t *testing.T) {
 	in := func(name string) int {
 		return registered(t, h, "GET", "/api/v1/projects/"+ids[name]+"/sessions", 200).Total
 	}
+	if got := registered(t, h, "GET", "/api/v1/device-sessions", 200); got.Total != 4 || got.Sessions[0].Node != "nod_mac" {
+		t.Fatalf("%+v", got)
+	}
 	if in("Shop")+in("Oncall") != 0 {
 		t.Fatal("he has not agreed yet")
 	}

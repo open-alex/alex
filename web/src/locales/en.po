@@ -2079,6 +2079,7 @@ msgid "从这里拿出来，在新对话里马上开始；这边照常做"
 msgstr "Take this out and start it in a new conversation. The work here goes on"
 
 #: src/components/shell/pages.ts
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "仓库"
 msgstr "Repositories"
@@ -2201,6 +2202,10 @@ msgstr "Installs a background service that keeps running after you close the ter
 #: src/components/chat/MentionList.tsx
 msgid "会话"
 msgstr "Conversations"
+
+#: src/pages/OutsidePage.tsx
+msgid "会话 ID"
+msgstr "Session ID"
 
 #: src/pages/ExtensionCard.tsx
 msgid "会话启动 · 可拦截"
@@ -3416,6 +3421,10 @@ msgstr "Latest answer"
 msgid "最早的一句"
 msgstr "The very first message"
 
+#: src/pages/OutsidePage.tsx
+msgid "最近"
+msgstr "Latest"
+
 #: src/components/Meet.tsx
 msgid "最近 {n} 天"
 msgstr "Last {n} days"
@@ -3959,6 +3968,7 @@ msgstr "Add existing"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "加载中…"
 msgstr "Loading…"
@@ -5106,6 +5116,10 @@ msgstr "Under “Permission management → Bulk import/export”, paste the JSON
 #: src/pages/AutomationsPage.tsx
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "Connect and manage Feishu on the Channels page."
+
+#: src/components/shell/useOutside.ts
+msgid "在别的工具里聊的，正文留在原设备"
+msgstr "Said in another tool. The text stays on its device"
 
 #: src/components/chat/Composer.tsx
 msgid "在副本里改"
@@ -6692,6 +6706,11 @@ msgstr "Suggested"
 msgid "建议对应的仓库清单已变化，请重新识别。"
 msgstr "The repository list this suggestion was based on has changed. Identify again."
 
+#. placeholder {0}: suggested.name
+#: src/pages/OutsidePage.tsx
+msgid "建议归到「{0}」，点这里确认"
+msgstr "Suggested: “{0}”. Click to confirm"
+
 #: src/pages/ProjectsPage.tsx
 msgid "建议所对应的项目已不存在。"
 msgstr "The project this suggestion was for no longer exists."
@@ -6709,6 +6728,7 @@ msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期�
 msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
 
 #: src/components/Meet.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileExtras.tsx
 msgid "开始"
 msgstr "Start"
@@ -6797,6 +6817,10 @@ msgstr "Grouped under “{title}”"
 #: src/components/topics/TopicAdvice.tsx
 msgid "归到一起"
 msgstr "Group together"
+
+#: src/pages/OutsidePage.tsx
+msgid "归到哪个项目"
+msgstr "Project it belongs to"
 
 #: src/components/chat/Composer.tsx
 msgid "归到哪件"
@@ -10187,8 +10211,8 @@ msgid "正在连接"
 msgstr "Connecting"
 
 #: src/pages/ProjectSessions.tsx
-msgid "正文留在原设备，不能在这里接着聊。要改归类，点开到设备页改。"
-msgstr "The text stays on the device, and you cannot continue here. To file one elsewhere, open its device."
+msgid "正文留在原设备，不能在这里接着聊。要改归类，点开来改。"
+msgstr "The text stays on the device, and you cannot continue here. Open one to file it elsewhere."
 
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
@@ -10405,6 +10429,7 @@ msgstr "No model set"
 #: src/components/nodes/DeviceSessions.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/shell/twigs.ts
+#: src/pages/OutsidePage.tsx
 msgid "没归项目"
 msgstr "No project"
 
@@ -10637,6 +10662,8 @@ msgid "没有未读对话"
 msgstr "No unread conversations"
 
 #: src/components/nodes/DeviceSessions.tsx
+#: src/components/shell/useOutside.ts
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProjectSessions.tsx
 msgid "没有标题"
 msgstr "No title"
@@ -10656,6 +10683,10 @@ msgstr "No independent check on record. You looked at it and marked it done."
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没有登记在跑的任务，设备刚做完手上的。"
 msgstr "No running task is on record. The device has just finished what it was doing."
+
+#: src/pages/OutsidePage.tsx
+msgid "没有登记这条会话，可能已经在原设备上删掉了。"
+msgstr "This session is not registered. It may have been deleted on its device."
 
 #: src/components/MissionReview.tsx
 msgid "没有确认送达，请先查看执行记录。"
@@ -10699,6 +10730,10 @@ msgstr "Nothing to change"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有要放回去的改动"
 msgstr "nothing to put back"
+
+#: src/pages/OutsidePage.tsx
+msgid "没有记录"
+msgstr "Not recorded"
 
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "没有达到 3 次的话题。"
@@ -12804,6 +12839,7 @@ msgstr "Device"
 
 #: src/components/shell/pages.ts
 #: src/pages/NodeDetailPage.tsx
+#: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
 msgctxt "导航"
 msgid "设备"
@@ -14150,6 +14186,11 @@ msgstr "Files of this conversation are kept in:"
 msgid "这条对话里的提问"
 msgstr "Questions in this conversation"
 
+#. placeholder {0}: named(source)
+#: src/pages/OutsidePage.tsx
+msgid "这条是在 {device} 上的 {0} 里聊的。正文留在那台设备上，不能在这里看，也不能接着聊。"
+msgstr "You had this one in {0} on {device}. The text stays on that device, so you can neither read nor continue it here."
+
 #. placeholder {0}: startTime(started)
 #: src/pages/NodesPage.tsx
 msgid "这次 {0} 启动。"
@@ -14782,6 +14823,11 @@ msgstr "The page was reloaded before the upload finished. Please add it again"
 #: src/shell/CommandPalette.tsx
 msgid "项目"
 msgstr "Projects"
+
+#: src/pages/OutsidePage.tsx
+msgctxt "会话归在哪里"
+msgid "项目"
+msgstr "Project"
 
 #: src/components/TriggerDrawer.tsx
 msgctxt "表单"
