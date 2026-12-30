@@ -173,7 +173,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const [yesInSight, setYesInSight] = useState(true);
   const firstAsked = past ? undefined : asked[0]?.ID;
   useEffect(() => {
-    const yes = pane.current?.querySelector("[data-approval-card] .btn.primary");
+    const yes = pane.current?.querySelector("[data-approval-card] [data-approve]");
     if (!firstAsked || !yes) return setYesInSight(true);
     const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: pane.current, threshold: 0.9 });
     seen.observe(yes);
@@ -311,7 +311,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       jump={need ? { on: true, name: need, caption: need, lit: true, mark: "approval", go: () => {
         if (past) navigate(`/c/${id}`);
         else {
-          const yes = pane.current?.querySelector<HTMLElement>(".hm-asks [data-approval-card] .btn.primary");
+          const yes = pane.current?.querySelector<HTMLElement>(".hm-asks [data-approval-card] [data-approve]");
           if (yes) place.reveal(yes);
         }
       } } : undefined}>
