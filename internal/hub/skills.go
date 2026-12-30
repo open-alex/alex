@@ -22,7 +22,9 @@ import (
 const libraryKey = "managed-skills-v1"
 
 type skillItem struct {
-	CanRead bool `json:"can_read_as_text,omitempty"` // response only
+	Plugin    string        `json:"plugin,omitempty"`
+	LocalNode domain.NodeID `json:"local_node,omitempty"`
+	CanRead   bool          `json:"can_read_as_text,omitempty"` // response only
 	// Older authorizations covered native files only. Only a fresh approval
 	// may pass their contents to a text-only model as part of its input.
 	ReadAsText bool `json:"read_as_text,omitempty"`
@@ -31,6 +33,26 @@ type skillItem struct {
 	History  []protocol.Skill `json:"history,omitempty"`
 	Enabled  bool             `json:"enabled"`
 }
+
+func (s skillItem) referencesRoot() bool {
+	if s.Plugin == "" {
+		return false
+	}
+	root := "/node/plugins/" + s.Plugin
+	if strings.Contains(s.Description, root) || strings.Contains(s.Content, root) {
+		return true
+	}
+	for _, text := range s.Files {
+		if strings.Contains(text, root) {
+			return true
+		}
+	}
+	return false
+}
+func (s skillItem) enabledOn(node domain.NodeID) bool {
+	return s.Enabled && (s.LocalNode == "" || s.LocalNode == node)
+}
+
 type skillLibrary struct {
 	Revision int         `json:"revision"`
 	Items    []skillItem `json:"items"`
@@ -46,6 +68,28 @@ func (h *Hub) skillLibrary(ctx context.Context) (skillLibrary, error) {
 		return v, err
 	}
 	err = json.Unmarshal([]byte(raw), &v)
+	// Old installations expanded the path without recording its device.
+	var installed map[string]domain.NodeID
+	for i, item := range v.Items {
+		if item.LocalNode != "" || !item.referencesRoot() {
+			continue
+		}
+		if installed == nil {
+			installed = map[string]domain.NodeID{}
+			var markets marketState
+			data, e := h.store.GetSystemState(ctx, marketKey)
+			if e == nil && json.Unmarshal([]byte(data), &markets) == nil {
+				for _, p := range markets.Installed {
+					installed[p.Package.Key] = p.Node
+				}
+			}
+		}
+		if id := installed[item.Plugin]; id != "" {
+			v.Items[i].LocalNode = id
+		} else {
+			v.Items[i].Enabled = false
+		}
+	}
 	return v, err
 }
 func (v skillLibrary) active() []protocol.Skill {
@@ -64,6 +108,9 @@ func parseSkill(raw string) (protocol.Skill, error) {
 	var info struct {
 		Name        string `yaml:"name"`
 		Description string `yaml:"description"`
+		// The executor receives only the reconstructed name, description and body.
+		License      string    `yaml:"license"`
+		AllowedTools yaml.Node `yaml:"allowed-tools"`
 	}
 	decoder := yaml.NewDecoder(strings.NewReader(metadata))
 	decoder.KnownFields(true)
@@ -128,6 +175,10 @@ func (h *Hub) skillSettings(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				found = true
+				if s.Plugin != "" && in.Action != "enable" && in.Action != "disable" {
+					http.Error(w, say.T("请在插件市场更新或卸载此技能"), http.StatusConflict)
+					return
+				}
 				switch in.Action {
 				case "enable", "disable":
 					v.Items[i].Enabled = in.Action == "enable"
@@ -241,7 +292,7 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 	var needFiles, tooLong []string
 	size := 0
 	for _, item := range skills {
-		if !item.Enabled {
+		if !item.enabledOn(n) {
 			continue
 		}
 		s := item.Skill

@@ -344,7 +344,7 @@ func groupHash(ctx context.Context, h *Hub, j *groupJob, a answerer) (string, er
 	if err != nil {
 		return "", err
 	}
-	parts := []string{groupPrefix(ctx, h, j.profile, len(a.repos) > 0), docs}
+	parts := []string{groupPrefixOn(ctx, h, j.profile, len(a.repos) > 0, a.node.ID), docs}
 	if v, err := h.connections(ctx); err == nil {
 		for _, t := range j.profile.Tools {
 			if v.picked(t) != nil {
@@ -395,7 +395,7 @@ func askRoom(ctx context.Context, h *Hub, j *groupJob, a answerer, sess domain.S
 		Asked: protocol.Asked{By: protocol.ByOutsider, Repos: a.repos, Tools: groupTools(ctx, h, j.profile)},
 		Turn: protocol.DispatchCommandParams{
 			CommandID: fmt.Sprint(j.ask.ID, "-", try), SessionID: sess.ID, ThreadID: j.ask.ThreadID, Harness: sess.Harness, Model: sess.Model, Effort: sess.Effort,
-			PermissionMode: domain.PermPlan, ResumeRef: sess.CLISessionRef, PrefixBlock: groupPrefix(ctx, h, j.profile, len(a.repos) > 0),
+			PermissionMode: domain.PermPlan, ResumeRef: sess.CLISessionRef, PrefixBlock: groupPrefixOn(ctx, h, j.profile, len(a.repos) > 0, a.node.ID),
 			LedgerBlock: saidAround(ctx, h, j), UserPrompt: outsiderPrompt(j.ask),
 		},
 		Before: before, Limit: askLimit,
@@ -500,6 +500,9 @@ func rewriteApart(ctx context.Context, h *Hub, j *groupJob, prompt string) (stri
 // groupPrefix is all that an executor is told about its task. It holds nothing
 // of the owner and nothing of where it runs.
 func groupPrefix(ctx context.Context, h *Hub, p domain.Profile, repos bool) string {
+	return groupPrefixOn(ctx, h, p, repos, "")
+}
+func groupPrefixOn(ctx context.Context, h *Hub, p domain.Profile, repos bool, node domain.NodeID) string {
 	var b strings.Builder
 	part := func(head, text string) {
 		if text = strings.TrimSpace(text); text != "" {
@@ -551,7 +554,7 @@ func groupPrefix(ctx context.Context, h *Hub, p domain.Profile, repos bool) stri
 	}
 	if library, err := h.skillLibrary(ctx); err == nil {
 		for _, s := range library.Items {
-			if slices.Contains(p.Skills, s.Name) && s.Enabled {
+			if slices.Contains(p.Skills, s.Name) && s.enabledOn(node) {
 				part("[做法："+s.Name+"]", s.Description+"\n"+s.Content)
 			}
 		}

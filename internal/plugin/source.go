@@ -43,6 +43,8 @@ func relative(name string) (string, error) {
 	return p, nil
 }
 
+func ValidURL(raw string) bool { return (GitSource{URL: raw}).validate() == nil }
+
 func (s GitSource) validate() error {
 	if s.Subdir != "" {
 		if _, err := relative(s.Subdir); err != nil {

@@ -21,7 +21,7 @@ import (
 
 // A project is on one device, its home. The owner names others that may work on it
 // too. Alex keeps the main repository ready there, gives each conversation a
-// directory and a branch of its own, and brings the commits home after every turn.
+// directory and a branch of its own, and records verified remote handoffs.
 const (
 	spareKey      = "spare-repositories" // by project
 	spareStateKey = "spare-state:"       // by project and device
@@ -59,6 +59,13 @@ type spareWork struct {
 	Branch     string          `json:"branch"`
 	From       string          `json:"from"`
 	Base       string          `json:"base"`
+	Project    string          `json:"project,omitempty"`
+	Remote     string          `json:"remote,omitempty"`
+	Head       string          `json:"head,omitempty"`
+	Handoff    string          `json:"handoff,omitempty"` // last independently verified task ref
+	Pending    bool            `json:"pending,omitempty"` // a newer turn may have changed the local HEAD
+	Dirty      int             `json:"dirty,omitempty"`
+	Problem    string          `json:"problem,omitempty"`
 	Home       domain.NodeID   `json:"home"`
 	HomeDir    string          `json:"home_dir"`
 	Thread     domain.ThreadID `json:"thread,omitempty"`
@@ -157,7 +164,8 @@ func (s spareRepo) failed(ctx context.Context, h *Hub, n domain.NodeID, err erro
 // ready are the devices where a directory can be had at once.
 func (s spareRepo) ready(ctx context.Context, h *Hub) (list []domain.NodeID) {
 	for _, n := range s.Nodes {
-		if n != s.Home && h.nodes.IsOnline(n) && s.state(ctx, h, n).Head != "" {
+		st := s.state(ctx, h, n)
+		if n != s.Home && h.nodes.IsOnline(n) && (st.Head != "" || s.Remote != "" && st.Problem == "") {
 			list = append(list, n)
 		}
 	}
@@ -190,17 +198,32 @@ func carry(ctx context.Context, h *Hub, from, to domain.NodeID, token string, si
 	return nil
 }
 
-// update gets the newest state of the branch to a device: from the remote, and from
-// the home if the device cannot reach that or there is none.
+// Background preparation can use a pack from home when the remote is unreachable.
 func (s spareRepo) update(ctx context.Context, h *Hub, n domain.NodeID) (spareState, error) {
-	was := s.state(ctx, h, n)
-	q := protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: s.Branch}
+	return s.prepare(ctx, h, n, s.state(ctx, h, n), false)
+}
+
+// Opening a new task only waits briefly. Prefer a prepared head to waiting
+// for home, but allow a cold device to take a pack within the same budget.
+func (s spareRepo) prepare(ctx context.Context, h *Hub, n domain.NodeID, was spareState, quick bool) (spareState, error) {
+	if quick {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+	}
+	q := protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: s.Branch, Quick: quick}
+	if quick {
+		q.Branch = cmp.Or(was.Branch, s.Branch)
+	}
 	var got protocol.SpareRepoResult
 	err := error(say.Errorf("这个仓库没有远端"))
 	if s.Remote != "" {
 		got, err = spareCall(ctx, h, n, q, 10*time.Minute)
 	}
-	if err != nil && !errors.Is(err, errOldDevice) && !errors.Is(err, errNodeOffline) && h.nodes.IsOnline(s.Home) {
+	if err != nil && quick && was.Head != "" {
+		return was, nil
+	}
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errOldDevice) && !errors.Is(err, errNodeOffline) && h.nodes.IsOnline(s.Home) {
 		tip, e := spareCall(ctx, h, s.Home, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: s.Dir, Branch: s.Branch, Tip: true, Have: was.Head}, time.Minute)
 		switch {
 		case e != nil:
@@ -217,30 +240,52 @@ func (s spareRepo) update(ctx context.Context, h *Hub, n domain.NodeID) (spareSt
 	if err != nil {
 		return was, err
 	}
-	return spareState{Head: got.Head, Branch: got.Branch}, nil
+	st := spareState{Head: got.Head, Branch: got.Branch}
+	if quick && (st.Head != was.Head || st.Branch != was.Branch) {
+		return st, s.keepState(ctx, h, n, st)
+	}
+	return st, nil
 }
 
 // open gives a conversation the directory it has there, or a new one.
 func (s spareRepo) open(ctx context.Context, h *Hub, n domain.NodeID, tid domain.ThreadID) (*spareWork, error) {
 	if tid != "" {
-		if had := spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == tid && w.Node == n && w.Repository == s.ID }); len(had) > 0 {
-			return &had[0], nil
+		had := spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == tid && w.Repository == s.ID })
+		if len(had) > 0 {
+			w := had[0]
+			if w.Node == n {
+				return &w, nil
+			}
+			if w.Handoff != "" {
+				next, err := s.resume(ctx, h, n, w)
+				if err != nil {
+					return nil, spareHandoffError{err}
+				}
+				return next, nil
+			}
+			if w.Remote != "" {
+				return nil, say.Errorf("「%s」还没有可核验的交接提交，请在 %s 继续", w.Name, nameOfDevice(ctx, h, w.Node))
+			}
 		}
 	}
 	st := s.state(ctx, h, n)
-	// It is at most some minutes old. Newer is better, but nobody waits long for it.
-	if s.Remote != "" {
-		if got, err := spareCall(ctx, h, n, protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: st.Branch}, 8*time.Second); err == nil {
-			st.Head, st.Branch = got.Head, got.Branch
+	if s.Remote != "" || st.Head == "" {
+		var err error
+		st, err = s.prepare(ctx, h, n, st, true)
+		if err != nil {
+			return nil, err
 		}
 	}
 	id := domain.NewID("w")
 	key := strings.ToLower(id[len(id)-10:])
-	got, err := spareCall(ctx, h, n, protocol.SpareRepoRequest{Step: protocol.SpareOpen, ID: s.ID, Name: s.Name, Branch: st.Branch, Key: key}, 45*time.Second)
+	got, err := spareCall(ctx, h, n, protocol.SpareRepoRequest{Step: protocol.SpareOpen, ID: s.ID, Name: s.Name, Branch: st.Branch, Key: key, Have: st.Head}, 45*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	w := &spareWork{Key: key, Repository: s.ID, Name: s.Name, Node: n, Dir: got.Dir, Branch: got.Branch, From: st.Branch, Base: got.Head, Home: s.Home, HomeDir: s.Dir, Thread: tid, At: h.now()}
+	if got.Head == "" || got.Head != st.Head || got.Dir == "" || got.Branch != "alex/"+key {
+		return nil, say.Errorf("任务目录与远端基线不一致")
+	}
+	w := &spareWork{Key: key, Project: s.Project, Remote: s.Remote, Head: got.Head, Repository: s.ID, Name: s.Name, Node: n, Dir: got.Dir, Branch: got.Branch, From: st.Branch, Base: got.Head, Home: s.Home, HomeDir: s.Dir, Thread: tid, At: h.now()}
 	return w, w.save(ctx, h)
 }
 
@@ -277,6 +322,9 @@ func (w spareWork) note(ctx context.Context, h *Hub) string {
 	if w.Key == "" {
 		return ""
 	}
+	if w.Remote != "" {
+		return "[任务仓库] " + w.Dir + " 是「" + w.Name + "」给这条对话单独准备的目录，分支 " + w.Branch + "，基线 " + shortSpare(w.Base) + "，当前提交 " + shortSpare(w.Head) + "。请提交到当前分支，不要自行推送。Alex 只为确认有写权限的私有仓库自动同步任务分支。未提交的文件只在本机。"
+	}
 	home := nameOfDevice(ctx, h, w.Home)
 	return "[仓库副本] " + w.Dir + " 是「" + w.Name + "」给这条对话单独准备的目录，分支 " + w.Branch + "，从 " + w.From + " 的 " + w.Base[:min(9, len(w.Base))] + " 开始。原仓库在 " + home + " 的 " + w.HomeDir +
 		"。改动提交到当前分支就行，不用推送：每一轮结束时 Alex 把提交送回 " + home + " 的同名分支。没提交的改动不会送回去，所以做完一定要提交。" +
@@ -292,21 +340,44 @@ func saySpare(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.Sessi
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
 }
 
-// bringHome gives the home what was committed since the last time.
-func (w *spareWork) bringHome(ctx context.Context, h *Hub) (commits, dirty int, err error) {
+// finishSpare serializes turn completion, retries and explicit moves.
+func (w *spareWork) finishSpare(ctx context.Context, h *Hub) (commits int, changed bool, err error) {
 	_, release := once(ctx, h, spareWorkKey+w.Key)
 	defer release()
 	raw, err := h.store.GetSystemState(ctx, spareWorkKey+w.Key)
 	if err != nil {
-		return 0, 0, err
+		return 0, false, err
 	}
 	if raw == "" { // it has been cleaned up
-		return 0, 0, nil
+		return 0, false, nil
 	}
-	if err = json.Unmarshal([]byte(raw), w); err != nil {
-		return 0, 0, err
+	var current spareWork
+	if err = json.Unmarshal([]byte(raw), &current); err != nil {
+		return 0, false, err
 	}
+	if current.Node != w.Node || current.Dir != w.Dir {
+		return 0, false, nil
+	}
+	*w = current
 	w.At = h.now()
+	w.Pending = false
+	if w.Remote == "" {
+		w.Problem = say.T("没有登记共享远端")
+	}
+	if w.Remote != "" && (w.sync(ctx, h) || w.Handoff != "" && w.Head == w.Handoff) {
+		w.Owed = false
+	} else {
+		commits, err = w.bringHome(ctx, h)
+	}
+	// Compare with the record read under the lock, not the caller's possibly
+	// stale snapshot. Pending is transient and a baseline is not a new commit.
+	changed = w.Head != cmp.Or(current.Head, current.Base) || w.Handoff != current.Handoff ||
+		w.Sent != current.Sent || w.SentAs != current.SentAs || w.Owed != current.Owed ||
+		w.Head != w.Base && (w.Problem == "") != (current.Problem == "")
+	return commits, changed, errors.Join(err, w.save(ctx, h))
+}
+
+func (w *spareWork) bringHome(ctx context.Context, h *Hub) (int, error) {
 	pack, err := spareCall(ctx, h, w.Node, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: w.Dir, Have: w.Sent}, time.Minute)
 	if err == nil && pack.Commits > 0 {
 		if err = carry(ctx, h, w.Node, w.Home, pack.Token, pack.Size); err == nil {
@@ -317,28 +388,41 @@ func (w *spareWork) bringHome(ctx context.Context, h *Hub) (commits, dirty int, 
 			}
 		}
 	}
+	if pack.Head != "" {
+		w.Head, w.Dirty = pack.Head, pack.Dirty
+	}
 	w.Owed = err != nil
-	return pack.Commits, pack.Dirty, errors.Join(err, w.save(ctx, h))
+	return pack.Commits, err
 }
 
 func commitsHome(ctx context.Context, h *Hub, sid domain.SessionID, list []spareWork) {
 	for _, w := range list {
-		owed := w.Owed
-		commits, dirty, err := w.bringHome(ctx, h)
+		was := w.Dirty
+		commits, changed, err := w.finishSpare(ctx, h)
+		// Files left uncommitted are told on their own, once per count: they are
+		// on no branch, whether or not this turn also committed something.
+		left := ""
+		if w.Dirty > 0 && sid != "" && (changed || w.Dirty != was) {
+			left = say.T("还有 %d 个文件没有提交，只在 %s 上", w.Dirty, nameOfDevice(ctx, h, w.Node))
+		}
+		if !changed {
+			if left != "" {
+				saySpare(ctx, h, w.Thread, sid, left)
+			}
+			continue
+		}
 		home := nameOfDevice(ctx, h, w.Home)
-		var said []string
+		said := []string{w.receipt(ctx, h)}
 		switch {
-		case err != nil && !owed:
+		case err != nil:
 			said = append(said, say.T("提交还没送回 %s：%s。Alex 会接着试", home, failureReason(ctx, h, err)))
-		case err == nil && commits > 0:
+		case commits > 0:
 			said = append(said, say.T("%d 个提交送回了 %s，在分支 %s 上", commits, home, w.SentAs))
 		}
-		if err == nil && dirty > 0 && sid != "" {
-			said = append(said, say.T("还有 %d 个文件没有提交，只在 %s 上", dirty, nameOfDevice(ctx, h, w.Node)))
+		if left != "" {
+			said = append(said, left)
 		}
-		if len(said) > 0 {
-			saySpare(ctx, h, w.Thread, sid, strings.Join(said, say.T("。")))
-		}
+		saySpare(ctx, h, w.Thread, sid, strings.Join(said, say.T("。")))
 	}
 }
 
@@ -347,14 +431,22 @@ func commitsHome(ctx context.Context, h *Hub, sid domain.SessionID, list []spare
 func bringAlong(ctx context.Context, h *Hub, sess domain.Session) (string, error) {
 	var told []string
 	for _, w := range spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == sess.ThreadID && w.Node == sess.NodeID }) {
-		_, dirty, err := w.bringHome(ctx, h)
-		if err != nil {
-			return "", say.Errorf("「%s」的提交没能送回 %s，先不换设备：%s", w.Name, nameOfDevice(ctx, h, w.Home), failureReason(ctx, h, err))
+		// No source RPC for a settled handoff. A new turn marks it pending
+		// before the executor can make further changes.
+		if !w.synced() {
+			if _, _, err := w.finishSpare(ctx, h); err != nil {
+				return "", say.Errorf("「%s」的提交没能送回 %s，先不换设备：%s", w.Name, nameOfDevice(ctx, h, w.Home), failureReason(ctx, h, err))
+			}
 		}
-		if dirty > 0 {
-			return "", say.Errorf("%s 里还有 %d 个文件没有提交，换设备带不过去。先提交，或者丢掉不要的，再换", w.Dir, dirty)
+		if w.Dirty > 0 {
+			return "", say.Errorf("%s 里还有 %d 个文件没有提交，换设备带不过去。先提交，或者丢掉不要的，再换", w.Dir, w.Dirty)
 		}
-		if w.Sent != "" {
+		if w.Handoff != "" && !w.synced() {
+			return "", say.Errorf("「%s」没有可用的交接提交，请在 %s 继续。%s", w.Name, nameOfDevice(ctx, h, w.Node), w.Problem)
+		}
+		if w.synced() {
+			told = append(told, "[任务分支] "+w.receipt(ctx, h))
+		} else if w.Sent != "" {
 			told = append(told, "[带回的提交] 这条对话在 "+nameOfDevice(ctx, h, w.Node)+" 上做的「"+w.Name+"」，提交已经在 "+nameOfDevice(ctx, h, w.Home)+" 的仓库 "+w.HomeDir+" 里，分支 "+w.SentAs+"，提交 "+w.Sent+"。它没有检出：需要时用 git worktree 另开一个目录，不要动仓库目录里现有的文件。")
 		}
 	}
@@ -370,12 +462,26 @@ func spareHere(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	s, ok := spareCalled(ctx, h, func(s spareRepo) bool {
 		return slices.ContainsFunc(s.called, func(own string) bool { return strings.EqualFold(own, name) })
 	})
-	if !ok || !slices.Contains(s.ready(ctx, h), sess.NodeID) {
+	if !ok || !slices.Contains(s.Nodes, sess.NodeID) {
+		return nil, nil
+	}
+	if !slices.Contains(s.ready(ctx, h), sess.NodeID) && len(spareWorks(ctx, h, func(w spareWork) bool {
+		return w.Thread == sess.ThreadID && w.Repository == s.ID && (w.Node == sess.NodeID || w.Handoff != "")
+	})) == 0 {
 		return nil, nil
 	}
 	w, err := s.open(ctx, h, sess.NodeID, sess.ThreadID)
 	if err != nil {
-		return nil, s.failed(ctx, h, sess.NodeID, err) // then it goes where the repository is
+		if _, pinned := errors.AsType[spareHandoffError](err); pinned {
+			return nil, err
+		}
+		return nil, s.failed(ctx, h, sess.NodeID, err)
+	}
+	if w.synced() {
+		w.Pending = true
+		if err := w.save(ctx, h); err != nil {
+			return nil, err
+		}
 	}
 	return map[string]string{"dir": w.Dir, "branch": w.Branch, "note": "不用换设备，代码已经备好，就在这一轮里到这个目录接着做。" + w.note(ctx, h)}, nil
 }
@@ -409,7 +515,7 @@ func (s spareRepo) refresh(ctx context.Context, h *Hub) {
 		st, err := s.update(ctx, h, n)
 		if err != nil {
 			log.Printf("spare repository %s on %s: %v", s.Name, n, err)
-			st.Problem = failureReason(ctx, h, err) // what is there is still good to begin from
+			st.Problem = failureReason(ctx, h, err)
 		}
 		_ = s.keepState(ctx, h, n, st)
 	}
@@ -421,7 +527,7 @@ func tend(ctx context.Context, h *Hub, w spareWork) {
 		commitsHome(ctx, h, "", []spareWork{w})
 		return
 	}
-	if w.Owed || h.now().Sub(w.At) < spareKept {
+	if w.Handoff != "" || w.Owed || h.now().Sub(w.At) < spareKept {
 		return
 	}
 	if sess, err := h.store.GetLatestSessionByThread(ctx, w.Thread); err == nil && !atRest(h, sess) {
