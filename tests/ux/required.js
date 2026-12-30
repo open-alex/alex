@@ -182,7 +182,7 @@ export default class RequiredFlows {
       "tabs.spec.js": 8,
       "panes.spec.js": 4,
       "aside.spec.js": 3,
-      "talk.spec.js": 46,
+      "talk.spec.js": 47,
       "timeline-place.spec.js": 44,
       "timeline-work.spec.js": 2,
       "timeline.spec.js": 68,

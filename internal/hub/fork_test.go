@@ -194,3 +194,41 @@ func TestASideQuestionDoesNotTakeOverTheWork(t *testing.T) {
 		t.Fatalf("a branch goes on with the work: %s", cmd.LedgerBlock)
 	}
 }
+
+// He may rewrite what he said in either of the two. The other one keeps what it had.
+func TestABranchAndWordsSaidAnew(t *testing.T) {
+	d := newBranchDesk(t)
+	from, one, first := d.says(map[string]any{"prompt": "暗号是红狐", "harness": "cc"}, "记住了红狐")
+	to, _, _ := d.says(map[string]any{"prompt": "分支里第一句", "fork": first}, "分支答了")
+	words := func(tid domain.ThreadID, text string) domain.MessageID {
+		t.Helper()
+		list, err := d.h.store.ListMessages(t.Context(), tid, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range list {
+			if m.SenderType == "user" && m.Content == text {
+				return m.ID
+			}
+		}
+		t.Fatalf("no %q in %+v", text, list)
+		return ""
+	}
+
+	_, again, _ := d.says(map[string]any{"prompt": "改过的第一句", "thread_id": to.ThreadID, "replaces": words(to.ThreadID, "分支里第一句")}, "重新答了")
+	if again.Fork == nil || again.Fork.Session != one.SessionID || again.Fork.At != "after 记住了红狐" || strings.Contains(again.Fork.Note, "分支里第一句") {
+		t.Fatalf("it does not begin where it was branched off: %+v\n%s", again.Fork, again.LedgerBlock)
+	}
+
+	d.says(map[string]any{"prompt": "暗号是白鹿", "thread_id": from.ThreadID, "replaces": words(from.ThreadID, "暗号是红狐")}, "记住了白鹿")
+	if got := spokenIn(d.page("/api/v1/threads/" + string(to.ThreadID))); !strings.Contains(got, "记住了红狐") || strings.Contains(got, "记住了白鹿") {
+		t.Fatalf("%s", got)
+	}
+	_, other, _ := d.says(map[string]any{"prompt": "换人接着", "thread_id": to.ThreadID, "harness": "codex", "node": "mac"}, "接着了")
+	if got := other.LedgerBlock; !strings.Contains(got, "记住了红狐") || strings.Contains(got, "记住了白鹿") || strings.Contains(got, "分支里第一句") {
+		t.Fatalf("%s", got)
+	}
+	if w := webCall(t, d.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "再分", "fork": first}, viaDomain); w.Code == 200 {
+		t.Fatalf("branched off at an answer that does not count any more: %s", w.Body)
+	}
+}

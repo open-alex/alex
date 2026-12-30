@@ -4330,8 +4330,13 @@ msgid "发起审批请求"
 msgstr "发起审批请求"
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/EditSaid.tsx
 msgid "发送"
 msgstr "发送"
+
+#: src/components/chat/EditSaid.tsx
+msgid "发送会先停下正在做的。这句之后的对话作废，改过的文件不还原。"
+msgstr "发送会先停下正在做的。这句之后的对话作废，改过的文件不还原。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "发送测试消息"
@@ -4350,6 +4355,7 @@ msgstr "取回"
 msgid "取回了《{0}》"
 msgstr "取回了《{0}》"
 
+#: src/components/chat/EditSaid.tsx
 #: src/components/chat/TakeOver.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MeetPortrait.tsx
@@ -8586,6 +8592,7 @@ msgstr "改了 300 个以上文件"
 msgid "改了再发"
 msgstr "改了再发"
 
+#: src/components/chat/EditSaid.tsx
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
 msgid "改了重发"
@@ -8688,6 +8695,10 @@ msgstr "改过或去掉的 {0} 条"
 #: src/components/Meet.tsx
 msgid "改这一条：{0}"
 msgstr "改这一条：{0}"
+
+#: src/components/chat/EditSaid.tsx
+msgid "改这句话"
+msgstr "改这句话"
 
 #: src/components/chat/HandoverCard.tsx
 msgid "放了很久的这些，还做不做"
@@ -14204,6 +14215,10 @@ msgstr "这几件要先处理，现在不能打断："
 #: src/components/shell/filed.ts
 msgid "这几条你后来都挪过了，没有动"
 msgstr "这几条你后来都挪过了，没有动"
+
+#: src/components/chat/EditSaid.tsx
+msgid "这句之后的对话作废，改过的文件不还原。"
+msgstr "这句之后的对话作废，改过的文件不还原。"
 
 #. placeholder {0}: filled ? t`它答了你，这条提示就会消失。` : t`这里会换成新的。`
 #: src/pages/FeishuAccess.tsx

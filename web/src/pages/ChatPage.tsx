@@ -395,6 +395,17 @@ export function ChatPage() {
     if (!what) choose({ quote: undefined, mentions: undefined });
   };
 
+  /** 说过的一句改了重发。总台把它和后面的换掉，从它前面接着做。 */
+  const sayAnew = async (old: MessageInfo, text: string, number: string) => {
+    if (!activeId) return;
+    await api.sendChat({ ...await payload(activeId, { ...choice, quote: undefined, mentions: undefined }), prompt: text, replaces: old.ID,
+      asset_ids: old.Attachments?.map((a) => a.id), external_msg_id: number, from_chat_page: true });
+    for (const key of ["threads", "status", "timeline"]) void qc.invalidateQueries({ queryKey: [key] });
+    await qc.invalidateQueries({ queryKey: ["thread", activeId] });
+    if (replyID) navigate(`/c/${activeId}`);
+    else requestAnimationFrame(() => talk.current?.toEnd());
+  };
+
   const handleOpenDiff = useCallback((path?: string) => {
     setPaneFilePath(path);
     setPaneConfirm(null);
@@ -546,6 +557,7 @@ export function ChatPage() {
                     onGoOn={sending || composerBlockedByDetach ? undefined : () => send(t`继续`)}
                     onNew={handleNewChat}
                     onFill={fillIn}
+                    onAnew={owner && !isDetached && !detailQ.data.read_only && !detailQ.data.thread.group ? sayAnew : undefined}
                     onPutBack={putBack}
                     onTake={(harness) => choose(harness ? { harness, model: "", effort: "" } : { model: "default", effort: "default" })}
                     onQuote={quote}
