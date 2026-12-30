@@ -221,6 +221,7 @@ func (h *Hub) EnsureDefaults(ctx context.Context) (domain.Agent, domain.Persona,
 			if idx, sErr := sag2.Open(ctx, dbPath, kbDir); sErr == nil {
 				idx.SetRewriter(sag2.LocalRewrite)
 				idx.SetScorer(sag2.LocalEvidenceScore)
+				idx.SetJudge(judgeEvidence(h))
 				if changed, err := idx.CatchUp(ctx); err != nil {
 					log.Printf("alex hub: the knowledge index may be behind its files: %v", err)
 				} else if changed {

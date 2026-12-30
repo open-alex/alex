@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -840,6 +841,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 			}
 		} else if search {
 			msgs, cov, err = fc.SearchMessages(ctx, args.Query, args.Limit)
+			if errors.Is(err, errSearchNeedsChat) {
+				return notSearched(), nil
+			}
 			source = "feishu:search"
 		} else {
 			return nil, fmt.Errorf("chat_id required")
