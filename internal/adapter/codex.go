@@ -453,7 +453,11 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	var writeErr error
 	var end []protocol.AdapterEvent
 	edits := map[string]any{} // what each running step is about to write
-	tree := newBranches(req.SessionID, c.emit)
+	tree := newBranches(req.SessionID, func(ev protocol.AdapterEvent) {
+		if !terminal { // a helper may still talk after its turn is over
+			c.emit(ev)
+		}
+	})
 	helpers := map[string]bool{}         // by thread, those at work
 	var answered []protocol.AdapterEvent // what ends a turn once its helpers are done as well
 	var lost string                      // why a helper did not get through, if it was told
