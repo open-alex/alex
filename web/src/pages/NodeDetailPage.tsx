@@ -8,6 +8,7 @@ import { api, type HarnessUsage } from "@/api/client";
 import { Badge } from "@/components/affect/badge-clean";
 import { Breadcrumb } from "@/components/affect/breadcrumb-clean";
 import { Button } from "@/components/affect/button-clean";
+import { NodeDirectories } from "./NodeDirectories";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -455,6 +456,7 @@ export function NodeDetailPage() {
               <CardHeader title={t`技术细节与安全`} description={t`脱敏诊断信息与设备生命周期控制`} />
               <CardContent>
                 <div className="flex flex-col gap-4">
+                  <NodeDirectories node={node} />
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[12.5px]">
                     <div>
                       <div className="font-medium">{t`能力标签`}</div>

@@ -31,16 +31,12 @@ func (s *Store) MergeProject(ctx context.Context, from, into string) error {
 		if tasks != "" {
 			return say.Errorf("还有定时任务在「%s」里跑：%s。先到「自动化」里换个项目或停用，再合并", old.Name, tasks)
 		}
-		was, had := p.mainFolder()
 		p.take(old)
 		if len(p.Folders) > 50 {
 			return say.Errorf("合并后超过 50 个工作目录，先移除一些再合并")
 		}
 		if err := p.GroupRepositories(); err != nil {
 			return err
-		}
-		if now, _ := p.mainFolder(); had && !now.same(was) {
-			return say.Errorf("合并后「%s」的新任务会改在「%s」的目录里做。请反过来，把「%s」合并到「%s」", p.Name, old.Name, p.Name, old.Name)
 		}
 		raw, err := json.Marshal(p.Folders)
 		if err != nil {

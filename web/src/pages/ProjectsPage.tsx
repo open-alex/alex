@@ -3,7 +3,8 @@ import { MergeProject } from "@/components/MergeProject";
 import { DeleteProject } from "./DeleteProject";
 import { ProjectCheck } from "./ProjectCheck";
 import { FilingDot, ProjectFiling } from "./ProjectFiling";
-import { ProjectRepositories } from "./ProjectRepositories";
+import { ProjectForm } from "./ProjectForm";
+import { ProjectWhere } from "./ProjectWhere";
 import { clockTime, missionDisplay, useWorkStatus, waitTime } from "@/lib/workStatus";
 import { useProjectTalk } from "@/components/shell/useProjectTalk";
 import "./project-nav.css";
@@ -12,30 +13,20 @@ import { when } from "@/components/shell/twigs";
 import { useTalks } from "@/components/shell/useTalks";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { Live } from "@/components/OwnerList";
-import {
-  ProjectDirectoryBrowser,
-  directoryKind,
-} from "@/components/ProjectDirectoryBrowser";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useParams, useSearch } from "wouter";
 import {
   FolderKanban,
-  FolderOpen,
   Plus,
-  Trash2,
 } from "lucide-react";
 import { isUnread, Unread } from "@/components/Unread";
 import {
   api,
-  type Project,
-  type ProjectDraft,
-  type RepoSelection,
 } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardHeader, CardContent } from "@/components/affect/card-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
-import { TextField } from "@/components/affect/text-field-clean";
 import {
   NewMission,
   Issue,
@@ -44,255 +35,6 @@ import {
   field,
   useRefreshWork,
 } from "@/components/MissionActions";
-
-export function ProjectForm({
-  initial,
-  value,
-  proposal,
-  onClose,
-}: {
-  initial?: RepoSelection[];
-  value?: Project;
-  proposal?: ProjectDraft;
-  onClose: () => void;
-}) {
-  const [, navigate] = useLocation();
-  const [name, setName] = useState(value?.name || proposal?.name || "");
-  const [description, setDescription] = useState(
-    value?.description || proposal?.description || "",
-  );
-  const [browse, setBrowse] = useState<number | null>(null);
-  const [folders, setFolders] = useState(value?.folders ?? []);
-  const inventory = useQuery({
-    queryKey: ["repositoryMap"],
-    queryFn: api.repositoryMap,
-    retry: false,
-    gcTime: 0,
-  });
-  const [selected, setSelected] = useState<RepoSelection[]>(() => {
-    const existing = value?.repositories ?? [];
-    if (!proposal) return initial ? [...existing, ...initial] : existing;
-    const out = existing.slice();
-    for (const id of proposal.repository_ids) {
-      if (out.some((r) => r.id === id)) continue;
-      const g = inventory.data?.Groups?.find((g) => g.ID === id);
-      out.push({
-        id,
-        alias: g?.Name ?? "",
-        primary: false,
-        reason: proposal.reasons[id],
-      });
-    }
-    return out.map((r) => ({
-      ...r,
-      primary: proposal.primary_id ? r.id === proposal.primary_id : r.primary,
-    }));
-  });
-  const existing = value?.repositories ?? [];
-  const syncSelection = (next: RepoSelection[]) => {
-    setSelected(next);
-    setFolders((old) =>
-      old.filter(
-        (f) => !f.repository_id || next.some((r) => r.id === f.repository_id),
-      ),
-    );
-    setBrowse(null);
-  };
-  const changeFolder = (
-    i: number,
-    replacement?: Project["folders"][number],
-  ) => {
-    const id = folders[i].repository_id;
-    const next = replacement
-      ? folders.map((f, j) => (i === j ? replacement : f))
-      : folders.filter((_, j) => j !== i);
-    if (id && !next.some((f) => f.repository_id === id))
-      setSelected((old) => old.filter((r) => r.id !== id));
-    setFolders(next);
-  };
-  const added = selected.filter(
-    (r) =>
-      !existing.some(
-        (v) => v.id === r.id && (!v.metadata_only || r.metadata_only),
-      ),
-  );
-  const changed =
-    !!proposal && inventory.data?.State.Revision !== proposal.revision;
-
-  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
-  const refresh = useRefreshWork();
-  const save = useMutation({
-    mutationFn: () =>
-      api.saveProject({
-        id: value?.id || "",
-        name: name.trim(),
-        description: description.trim(),
-        revision: value?.revision,
-        repositories: selected,
-        map_revision: inventory.data?.State.Revision,
-        repository_ids: added.map((r) => r.id),
-        folders,
-      }),
-    onSuccess: async (res) => {
-      await refresh();
-      onClose();
-      navigate("/projects/" + res.id);
-    },
-  });
-  return (
-    <Dialog
-      open
-      onOpenChange={(v) => {
-        if (!v) onClose();
-      }}
-      title={value ? t`编辑项目` : t`新建项目`}
-      description={t`可一次关联多个仓库，也可保留独立的文档目录。`}
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{t`取消`}</Button>
-          <Button
-            disabled={
-              changed ||
-              !name.trim() ||
-              (added.length > 0 && !inventory.data) ||
-              folders.some((f) => !f.path.trim() || !f.node_id)
-            }
-            loading={save.isPending}
-            onClick={() => save.mutate()}
-          >{t`保存项目`}</Button>
-        </div>
-      }
-    >
-      <div className={stack}>
-        <TextField
-          label={t`项目名称`}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t`例如，Alex`}
-        />
-        <TextField
-          label={t`项目说明`}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder={t`简述项目用途（可选）`}
-        />
-        <ProjectRepositories
-          name={name}
-          description={description}
-          selected={selected}
-          update={syncSelection}
-          project={value}
-          proposal={proposal}
-        />
-        {changed && <p role="alert">{t`建议对应的仓库清单已变化，请重新识别。`}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <b>{t`工作目录`}</b>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Plus size={14} />}
-            disabled={!nodes.data?.length}
-            onClick={() => {
-              save.reset();
-              setBrowse(folders.length);
-              const node =
-                nodes.data?.find((n) => n.Status === "online") ??
-                nodes.data?.[0];
-              setFolders([...folders, { node_id: node?.ID || "", path: "" }]);
-            }}
-          >{t`添加目录`}</Button>
-        </div>
-        {folders.map((f, i) => {
-          const node = nodes.data?.find((n) => n.ID === f.node_id);
-          const update = (value: Project["folders"][number]) => {
-            save.reset();
-            changeFolder(i, value);
-          };
-          return (
-            <div
-              key={i}
-              className="min-w-0 space-y-2 border-t border-[var(--hairline)] pt-2"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <select
-                  aria-label={t`设备 ${i + 1}`}
-                  className={field + " flex-1"}
-                  value={f.node_id}
-                  onChange={(e) => {
-                    update({ node_id: e.target.value, path: "" });
-                    setBrowse(e.target.value ? i : null);
-                  }}
-                >
-                  <option value="">{t`选择设备`}</option>
-                  {nodes.data?.map((n) => (
-                    <option key={n.ID} value={n.ID}>
-                      {n.Name}
-                      {n.Status === "online" ? "" : t`（离线）`}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<FolderOpen size={14} />}
-                  disabled={!f.node_id}
-                  onClick={() => setBrowse(browse === i ? null : i)}
-                >
-                  {browse === i ? t`收起` : t`浏览目录`}
-                </Button>
-                <button
-                  className="rounded-md p-1.5 hover:bg-[var(--fill)]"
-                  aria-label={t`移除目录关联 ${i + 1}`}
-                  onClick={() => {
-                    save.reset();
-                    setBrowse(null);
-                    changeFolder(i);
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-              <input
-                className={field}
-                aria-label={t`目录 ${i + 1}`}
-                placeholder={t`浏览选择，或粘贴绝对路径、~/ 路径`}
-                title={f.path}
-                value={f.path}
-                onChange={(e) => {
-                  setBrowse(null);
-                  update({ node_id: f.node_id, path: e.target.value });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && f.node_id) {
-                    e.preventDefault();
-                    setBrowse(i);
-                  }
-                }}
-              />
-              {f.vcs && <span className={small}>{directoryKind(f.vcs)}</span>}
-              {browse === i && f.node_id && (
-                <ProjectDirectoryBrowser
-                  key={f.node_id}
-                  nodeID={f.node_id}
-                  name={node?.Name || t`未知设备`}
-                  online={node?.Status === "online"}
-                  initial={f.path.trim()}
-                  onSelect={(path, vcs) => {
-                    update({ node_id: f.node_id, path, vcs });
-                    setBrowse(null);
-                  }}
-                  onClose={() => setBrowse(null)}
-                />
-              )}
-            </div>
-          );
-        })}
-        <span className={small}>{t`在所选设备上读取文件夹名称。保存前会检查路径，不复制文件或修改权限。`}</span>
-        <Issue error={save.error || nodes.error} />
-      </div>
-    </Dialog>
-  );
-}
 
 /** 一个项目里先各列这么多条，其余的点了再列。 */
 const FIRST = 8;
@@ -317,7 +59,7 @@ export function ProjectsPage() {
 
   const { projectId } = useParams<{ projectId?: string }>();
   const [dialog, setDialog] = useState<
-    "create" | "edit" | "merge" | "mission" | "link" | null
+    "create" | "edit" | "directory" | "merge" | "mission" | "link" | null
   >(null);
   const [mid, setMid] = useState("");
   const [filter, setFilter] = useState("all");
@@ -468,43 +210,6 @@ export function ProjectsPage() {
                 {isUnread(nodes) ? <Unread of={nodes} /> : nodes.data && p.folders.length > 0 && !begin.can(p.id) && (
                   <p className={small}>{t`当前没有可用的项目目录。`} <Link className="text-[var(--working-fg)] hover:underline" href="/nodes">{t`查看设备`}</Link></p>
                 )}
-                {!!p.repositories?.length && (
-                  <section className="rounded-xl border border-[var(--hairline)] p-4">
-                    <h3 className="mb-2 font-semibold">{t`关联仓库 · ${p.repositories.length}`}
-                    </h3>
-                    {p.repositories.map((r) => (
-                      <details
-                        key={r.id}
-                        className="border-t border-[var(--hairline)] py-2 text-[13px]"
-                      >
-                        <summary className="cursor-pointer break-all">
-                          <strong>{r.alias || r.name}</strong>
-                          {r.primary && (
-                            <span className="ml-2 text-[var(--working-fg)]">{t`主仓`}</span>
-                          )}{" "}
-                          · {r.remote || t`本地仓库`}
-                          {r.metadata_only && t` · 仅资料关联，未授权执行`}
-                        </summary>
-                        <Link href={"/repositories?repo=" + encodeURIComponent(r.id)} className="inline-block py-2 text-[var(--working-fg)]">{t`查看仓库详情`}</Link>
-                        {r.reason && (
-                          <p className="py-2">{t`关联依据 · ${r.reason}`}</p>
-                        )}
-                        {p.folders
-                          .filter((f) => f.repository_id === r.id)
-                          .map((f) => (
-                            <div
-                              key={f.node_id + f.path}
-                              className={small + " break-all"}
-                            >
-                              {nodes.data?.find((n) => n.ID === f.node_id)
-                                ?.Name ?? t`离线设备`}{" "}
-                              · {f.path}
-                            </div>
-                          ))}
-                      </details>
-                    ))}
-                  </section>
-                )}
                 <Card>
                   <CardHeader title={t`项目事项`} action={<div className="ax-project-acts">
                     {mine.length > 0 && <select className="ax-project-filter" aria-label={t`筛选项目事项`} value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -567,38 +272,7 @@ export function ProjectsPage() {
                     ))}
                   </CardContent>
                 </Card>
-                <Card>
-                  <CardHeader
-                    title={t`工作目录`}
-                    description={t`在事项中发起新对话时可指定这些目录。`}
-                  />
-                  <CardContent>
-                    {p.folders.map((f) => (
-                      <div
-                        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2"
-                        key={f.node_id + f.path}
-                      >
-                        <FolderOpen className="shrink-0" size={16} />
-                        <span>
-                          {nodes.data?.find((n) => n.ID === f.node_id)?.Name ||
-                            t`设备不可用`}
-                        </span>
-                        <code className="col-span-2 col-start-2 row-start-2 min-w-0 break-all">
-                          {f.path}
-                        </code>
-                        <span className={small + " shrink-0"}>
-                          {directoryKind(f.vcs)}
-                        </span>
-                      </div>
-                    ))}
-                    {!p.folders.length && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => setDialog("edit")}
-                      >{t`设置工作目录`}</Button>
-                    )}
-                  </CardContent>
-                </Card>
+                <ProjectWhere project={p} edit={() => setDialog("edit")} make={() => setDialog("directory")} />
                 <ProjectCheck project={p} />
               </div>
             ) : (
@@ -607,9 +281,10 @@ export function ProjectsPage() {
           </div>
         )}
       </div>
-      {(dialog === "create" || dialog === "edit") && (
+      {(dialog === "create" || dialog === "edit" || dialog === "directory") && (
         <ProjectForm
-          value={dialog === "edit" ? p : undefined}
+          value={dialog === "create" ? undefined : p}
+          where={dialog === "directory" ? "new" : undefined}
           proposal={proposal}
           onClose={() => {
             setDialog(null);

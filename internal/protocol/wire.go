@@ -125,6 +125,9 @@ const CodeStays = -32006
 // the owner may open it, see ProjectDirRequest.Everything.
 const CodeNotOpened = -32007
 
+// CodeOccupied answers for a directory that was to be made and is there with something in it.
+const CodeOccupied = -32008
+
 type ProjectDirRequest struct {
 	Path        string `json:"path"`
 	InspectOnly bool   `json:"inspect_only,omitempty"`
@@ -132,6 +135,11 @@ type ProjectDirRequest struct {
 	Filter      string `json:"filter,omitempty"`
 	Offset      int    `json:"offset,omitempty"`
 	Everything  *bool  `json:"everything,omitempty"` // the owner opens all directories of the device first, or takes that back
+
+	Make  bool `json:"make,omitempty"`  // make the directory if it is not there. One with something in it is refused, see CodeOccupied
+	Reuse bool `json:"reuse,omitempty"` // with Make: the owner knows that there is something in it
+	Git   bool `json:"git,omitempty"`   // with Make: a new directory becomes a Git repository
+	Undo  bool `json:"undo,omitempty"`  // remove what was just made there, if nobody has put anything in it
 }
 type ProjectDirEntry struct {
 	Name string `json:"name"`
@@ -150,7 +158,9 @@ type ProjectDirResult struct {
 	Entries  []ProjectDirEntry   `json:"entries"`
 	Total    int                 `json:"total"`
 	MayOpen  bool                `json:"may_open,omitempty"` // the owner can open and close all directories from his page
-	Limited  bool                `json:"limited,omitempty"`  // turns below full access are held to some directories, whatever is open here
+	Limited  bool                `json:"limited,omitempty"`  // turns below full access cannot work in this directory, whatever is open here
+	NewIn    string              `json:"new_in,omitempty"`   // where a new project's directory goes unless he says otherwise. A device that makes none gives none
+	Made     bool                `json:"made,omitempty"`     // Make had to make it
 }
 
 type WorkdirInfo struct {
@@ -174,6 +184,7 @@ type NodeRegisterParams struct {
 	ManagedVersion   int                  `json:"managed_version,omitempty"`
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
+	MakesDirs        bool                 `json:"makes_dirs,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
 	Outsiders        bool                 `json:"outsiders,omitempty"`    // knows MethodAnswerOutsider
 	TurnRights       bool                 `json:"turn_rights,omitempty"`  // a turn may do less, or more again, than the one before it in its session

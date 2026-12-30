@@ -150,6 +150,7 @@ export function RepositoryImport({
             name={node.Name}
             initial={root}
             online={node.Status === "online"}
+            pick={t`选择当前目录`}
             onSelect={(path) => clear(path)}
             onClose={() => setBrowse(false)}
           />

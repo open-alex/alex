@@ -491,7 +491,7 @@ func ownerRequestTool() ToolPolicy {
 				"at":          str("Or a moment, RFC 3339. For a schedule the clock time where the owner is: 2026-12-25T09:00."),
 				"commit":      str("For until=commit. It has to be made already."),
 				"branch":      str("Branch the commit has to reach: origin/main for the one on the remote."),
-				"directory":   str("For until=commit: absolute path of the checkout or worktree the commit was made in. Always give it if you worked anywhere but in the directory of this conversation."),
+				"directory":   str("For create_project: where its files go on this device. \"new\" makes a directory of its name in the usual place, which is what he wants unless he only means to sort conversations; or the absolute path he named. Otherwise leave it out. For until=commit: absolute path of the checkout or worktree the commit was made in. Always give it if you worked anywhere but in the directory of this conversation."),
 				"mission_id":  str("Mission to wait for, or to go on with. For take_over, cancel_wait and drop: the piece of the list he names, by the number in its link."),
 				"thread_id":   str("For until=conversation, from alex_thread_list."),
 				"confirmed":   map[string]any{"type": "boolean", "description": "He wants to look at that one and confirm it himself first (等我确认以后, 等我看过). Only for a mission or a conversation that has one."},

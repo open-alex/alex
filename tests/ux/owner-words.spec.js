@@ -143,11 +143,12 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/槽位|^ack:/)).toHaveCount(0);
     await capture(page, "progress");
 
-    await ask(asks("新建项目，名为支付改造", "create_project", { name: "支付改造" }));
-    await expect(page.getByText(/已创建项目/)).toBeVisible();
+    await ask(asks("新建项目，名为支付改造", "create_project", { name: "支付改造", directory: "new" }));
+    await expect(page.getByText(/已创建项目/)).toContainText("目录在 local 的");
     await capture(page, "project");
     await page.getByRole("link", { name: "支付改造", exact: true }).last().click();
     await expect(page.getByRole("heading", { name: "支付改造" })).toBeVisible();
+    await expect(page.locator("main code").getByText(/\/Alex\/支付改造$/)).toBeVisible();
 
     await ask(asks("等一小时后再继续整理日志", "wait", { until: "time", seconds: 3600, then: "继续整理日志" }));
     await expect(page.getByText(/\d\d:\d\d 接着做：继续整理日志/)).toBeVisible();

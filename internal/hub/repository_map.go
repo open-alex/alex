@@ -185,10 +185,7 @@ func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapReq
 			return "", say.Errorf("仅发现的仓库需要设备项目目录授权才能关联")
 		}
 		found++
-		for _, c := range g.Locations {
-			if c.DiscoveryOnly {
-				continue
-			}
+		for _, c := range onePerDevice(g.Locations) {
 			need[c.Node] = append(need[c.Node], c)
 		}
 	}

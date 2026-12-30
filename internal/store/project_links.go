@@ -110,7 +110,8 @@ func (p *Project) GroupRepositories() error {
 		return say.Errorf("每个项目最多关联 50 个仓库")
 	}
 	sort.SliceStable(p.Repositories, func(i, j int) bool { return p.Repositories[i].ID < p.Repositories[j].ID })
-	if len(p.Repositories) == 1 && primary == "" {
+	// A directory he put before it is where work is done instead.
+	if len(p.Repositories) == 1 && primary == "" && (len(p.Folders) == 0 || p.Folders[0].RepositoryID == p.Repositories[0].ID) {
 		p.Repositories[0].Primary = true
 	}
 	return nil

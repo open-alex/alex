@@ -252,7 +252,20 @@ func (d *Daemon) projectDir(ctx context.Context, q protocol.ProjectDirRequest) (
 			return protocol.ProjectDirResult{}, err
 		}
 	}
-	return browseProjectDir(ctx, d.cfg.NodeDir, q)
+	made := false
+	switch {
+	case q.Undo:
+		return protocol.ProjectDirResult{Path: q.Path}, d.unmakeProjectDir(q.Path)
+	case q.Make:
+		var err error
+		if q.Path, made, err = d.makeProjectDir(ctx, q); err != nil {
+			return protocol.ProjectDirResult{}, err
+		}
+		q.InspectOnly = true
+	}
+	res, err := browseProjectDir(ctx, d.cfg.NodeDir, q)
+	res.Made = made
+	return res, err
 }
 
 func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
@@ -268,9 +281,14 @@ func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg pro
 		if (errors.Is(err, errNotOpened) || errors.Is(err, errNoRoots)) && d.mayOpen() {
 			code = protocol.CodeNotOpened
 		}
+		if errors.Is(err, errOccupied) {
+			code = protocol.CodeOccupied
+		}
 		reply.Error = wireError(code, err)
 	} else {
-		res.MayOpen, res.Limited = d.mayOpen(), d.grant != nil
+		res.MayOpen = d.mayOpen()
+		res.Limited = d.grant != nil && withinProjectRoot([]string{realPath(d.grant.Work)}, res.Path) == ""
+		res.NewIn = d.newProjectsIn(res.Roots)
 		if g := d.grant; g != nil && q.InspectOnly && res.Path == g.Checkout {
 			res.Check, res.Branch = g.Verification, g.TargetBranch
 		}
