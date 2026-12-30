@@ -66,6 +66,13 @@ export async function laptop(request, site, { answers: more, ...program } = {}) 
       return {
         uses: (id, target) => device.report(it, "tool.started", { id, kind: "command", tool: "shell", target, status: "running" }),
         used: (id, target, output_preview) => device.report(it, "tool.completed", { id, kind: "command", tool: "shell", target, output_preview, status: "ok" }),
+        /** 看了设备上的一张图。 */
+        looks: (id, target, pictures) => {
+          device.report(it, "tool.started", { id, kind: "file", tool: "view_image", target, status: "running" });
+          device.report(it, "tool.completed", { id, kind: "file", tool: "view_image", target, status: "ok", pictures });
+        },
+        /** 用了一个工具，带回几张图。 */
+        shows: (id, target, pictures) => device.report(it, "tool.completed", { id, kind: "mcp", tool: target.split("/").at(-1), target, status: "ok", pictures }),
         /** 它自己写出来的一段想法，有的执行器会给。text 空着就是只有个记号。 */
         thinks: (id, text) => {
           device.report(it, "tool.started", { id, kind: "thinking", tool: "reasoning", status: "running" });

@@ -1300,6 +1300,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			OutputPreview string `json:"output_preview"`
 			Status        string `json:"status"`
 			DurationMS    int64  `json:"duration_ms"`
+
+			Pictures []domain.Picture `json:"pictures"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		if p.ID == "" {
@@ -1318,6 +1320,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			OutputPreview: p.OutputPreview,
 			Status:        p.Status,
 			DurationMS:    p.DurationMS,
+			Pictures:      p.Pictures,
 			CompletedAt:   &doneAt,
 		})
 		if err != nil {

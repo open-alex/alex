@@ -40,6 +40,7 @@ const over = (live: ToolRunSummary, known?: ToolRunSummary): ToolRunSummary => (
   input_preview: live.input_preview || known?.input_preview,
   target: live.target || known?.target,
   output_preview: live.output_preview || known?.output_preview,
+  pictures: live.pictures ?? known?.pictures,
   started_at: known?.started_at || live.started_at,
   progress_before: live.progress_before || known?.progress_before,
 });
