@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
+	"time"
 
 	_ "modernc.org/sqlite"
 
@@ -15,7 +17,7 @@ import (
 // Store wraps a single-writer / multi-reader SQLite WAL connection pool for Hub state.
 type Store struct {
 	path   string
-	writer *sql.DB
+	writer *measuredWriter
 	reader *sql.DB
 }
 
@@ -44,7 +46,7 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 	reader.SetMaxOpenConns(4)
 	reader.SetMaxIdleConns(4)
 
-	s := &Store{path: dbPath, writer: writer, reader: reader}
+	s := &Store{path: dbPath, writer: &measuredWriter{DB: writer}, reader: reader}
 	if err := s.migrate(ctx); err != nil {
 		_ = s.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
@@ -66,7 +68,7 @@ func OpenReadOnly(ctx context.Context, dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	return &Store{path: dbPath, writer: db, reader: db}, nil
+	return &Store{path: dbPath, writer: &measuredWriter{DB: db}, reader: db}, nil
 }
 
 func (s *Store) Close() error {
@@ -85,10 +87,31 @@ func (s *Store) Close() error {
 }
 
 // Writer exposes the single-writer *sql.DB (primarily for controlled transactions/tests).
-func (s *Store) Writer() *sql.DB { return s.writer }
+func (s *Store) Writer() *sql.DB { return s.writer.DB }
 
 // Reader exposes the concurrent reader pool.
 func (s *Store) Reader() *sql.DB { return s.reader }
 
 // Path returns the filesystem path of the SQLite database.
 func (s *Store) Path() string { return s.path }
+
+// _txlock=immediate makes BeginTx wait for both the sole writer connection
+// and the SQLite write lock. Do not include time executing the transaction.
+type measuredWriter struct {
+	*sql.DB
+	observe atomic.Pointer[func(time.Duration)]
+}
+
+func (s *Store) ObserveWriteWait(fn func(time.Duration)) {
+	s.writer.observe.Store(&fn)
+}
+func (w *measuredWriter) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
+	fn := w.observe.Load()
+	if fn == nil {
+		return w.DB.BeginTx(ctx, opts)
+	}
+	start := time.Now()
+	tx, err := w.DB.BeginTx(ctx, opts)
+	(*fn)(time.Since(start))
+	return tx, err
+}

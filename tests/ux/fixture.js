@@ -271,10 +271,22 @@ export async function openMore(page) {
   await bar(page).getByRole("button", { name: "更多", exact: true }).click();
   return page.getByRole("menu", { name: "更多", exact: true });
 }
-/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，归在设置里的都从设置进。 */
+/** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
+export async function expectMenuChoices(panel) {
+  const names = ["总台", "事项", "对话", "项目", "自动化", "设备", "知识库", "设置"];
+  await expect(panel.getByRole("switch")).toHaveCount(names.length);
+  for (const name of names) {
+    await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
+  }
+}
+
+/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，仓库从设备进，归在设置里的从设置进。 */
 export async function visit(page, name) {
   const exact = { name, exact: true }, phone = page.viewportSize().width < 768;
-  if (["渠道", "Profile", "模型", "可观测"].includes(name)) {
+  if (name === "仓库") {
+    await visit(page, "设备");
+    await page.getByRole("navigation", { name: "设备视图" }).getByRole("link", exact).click();
+  } else if (["渠道", "Profile", "模型", "运行状况", "可观测"].includes(name)) {
     await visit(page, "设置");
     if (phone) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: name });
     else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();

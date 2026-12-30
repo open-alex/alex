@@ -2105,6 +2105,8 @@ export const api = {
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   answerProjectSuggestion: (suggestion: string, name?: string) => reqJSON<{ id: string }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ suggestion, name }) }),
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
+  editProject: (p: Pick<Project, "id" | "revision" | "name" | "description">) =>
+    reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify({ edit: p }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),

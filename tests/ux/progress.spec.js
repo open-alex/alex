@@ -5,7 +5,7 @@ import { asks } from "./tools.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { anew, answers, count, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
-import { arrange, inGroup, openTree } from "./sidebar.js";
+import { arrange, inGroup, openTree, showAll } from "./sidebar.js";
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
@@ -946,6 +946,7 @@ for (const width of [1440, 390])
       await expect(page.locator(".ws-state").filter({ hasText: "已中断" }).first()).toBeVisible();
       await page.goto("/c");
       await openTree(page);
+      await showAll(page);
       await arrange(page, "按状态");
       const group = inGroup(page, "s:failed");
       await expect(group.locator(".ws-count")).toHaveText("2");
@@ -1154,7 +1155,7 @@ test("手机底栏有事项，模型从更多里的设置进", async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(bar(page).locator("a, button")).toHaveText(["总台", "事项", "对话", "项目", "更多"]);
-  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["自动化", "仓库", "设备", "知识库", "设置", "搜索", "调整菜单"]);
+  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["自动化", "设备", "知识库", "设置", "搜索", "调整菜单"]);
   await capture(page, "more");
   await page.keyboard.press("Escape");
   await visit(page, "模型");

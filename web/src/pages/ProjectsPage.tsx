@@ -5,7 +5,7 @@ import { ProjectCheck } from "./ProjectCheck";
 import { FilingDot, ProjectFiling, ProjectSuggestion } from "./ProjectFiling";
 import { ProjectReleases } from "./ProjectReleases";
 import { ProjectSessions } from "./ProjectSessions";
-import { ProjectForm } from "./ProjectForm";
+import { EditProject, ProjectForm } from "./ProjectForm";
 import { ProjectSpares } from "./ProjectSpares";
 import { ProjectWhere } from "./ProjectWhere";
 import { clockTime, missionDisplay, useWorkStatus, waitTime } from "@/lib/workStatus";
@@ -62,7 +62,7 @@ export function ProjectsPage() {
 
   const { projectId } = useParams<{ projectId?: string }>();
   const [dialog, setDialog] = useState<
-    "create" | "edit" | "directory" | "merge" | "mission" | "link" | null
+    "create" | "edit" | "places" | "directory" | "merge" | "mission" | "link" | null
   >(null);
   const [mid, setMid] = useState("");
   const [filter, setFilter] = useState("all");
@@ -91,7 +91,7 @@ export function ProjectsPage() {
       projects.data &&
       (!proposal.project_id || p)
     )
-      setDialog(proposal.project_id ? "edit" : "create");
+      setDialog(proposal.project_id ? "places" : "create");
   }, [proposal, inventory.data, projects.data, p]);
 
   const progress = useWorkStatus().data;
@@ -146,7 +146,6 @@ export function ProjectsPage() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
       <PageHead path="/projects">
-        <Link href="/repositories" className="rounded-lg px-2.5 py-1 text-[13px] text-[var(--ink-2)] hover:bg-[var(--fill)]">{t`管理仓库`}</Link>
         <Button
           size="sm"
           icon={<Plus size={15} />}
@@ -270,13 +269,13 @@ export function ProjectsPage() {
                     ))}
                     {rest("talks", chats.length)}
                     {!chats.length && (talks.failed ? <p role="alert" className={small}>{t`没读到`} <button type="button" className="text-[var(--working-fg)] hover:underline" onClick={talks.onRetry}>{t`再读一次`}</button></p> : (
-                      <p className={small}>{talks.ready ? t`在项目目录里开始的对话会列在这里。` : t`加载中…`}</p>
+                      <p className={small}>{talks.ready ? t`还没有对话。没有目录也能直接开始。` : t`加载中…`}</p>
                     ))}
                   </CardContent>
                 </Card>
                 <ProjectReleases key={"releases " + p.id} project={p.id} />
                 <ProjectSessions key={"sessions " + p.id} project={p.id} />
-                <ProjectWhere project={p} edit={() => setDialog("edit")} make={() => setDialog("directory")} />
+                <ProjectWhere key={p.id} project={p} edit={() => setDialog("places")} make={() => setDialog("directory")} />
                 <ProjectSpares project={p} />
                 <ProjectCheck project={p} />
               </div>
@@ -286,8 +285,10 @@ export function ProjectsPage() {
           </div>
         )}
       </div>
-      {(dialog === "create" || dialog === "edit" || dialog === "directory") && (
+      {dialog === "edit" && p && <EditProject key={p.id} project={p} onClose={() => setDialog(null)} />}
+      {(dialog === "create" || (p && (dialog === "places" || dialog === "directory"))) && (
         <ProjectForm
+          key={draftId || p?.id}
           value={dialog === "create" ? undefined : p}
           where={dialog === "directory" ? "new" : undefined}
           proposal={proposal}

@@ -14,19 +14,71 @@ import { ChosenPlaces, PickPlaces, settled, type Places } from "./ProjectPlaces"
 
 export type Where = "new" | "have" | "none";
 
-/** 新建和编辑项目。只问三件事：叫什么、做什么、在哪里做。 */
-export function ProjectForm({ initial, value, proposal, where: first, onClose }: {
+function ProjectFields({ name, description, setName, setDescription }: {
+  name: string;
+  description: string;
+  setName: (name: string) => void;
+  setDescription: (description: string) => void;
+}) {
+  return (
+    <>
+      <TextField label={t`项目名称`} value={name} onChange={(e) => setName(e.target.value)} placeholder={t`例如，个人学习`} />
+      <TextField
+        label={t`项目说明`}
+        optional
+        labels={{ optional: t`可选` }}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        placeholder={t`这个项目做什么`}
+        hint={t`Alex 靠它把相关的对话归进来。`}
+      />
+    </>
+  );
+}
+
+export function EditProject({ project, onClose }: { project: Project; onClose: () => void }) {
+  const refresh = useRefreshWork();
+  const [, navigate] = useLocation();
+  const [{ id, revision }] = useState(project);
+  const [name, setName] = useState(project.name);
+  const [description, setDescription] = useState(project.description);
+  const save = useMutation({
+    mutationFn: () => api.editProject({ id, revision, name: name.trim(), description: description.trim() }),
+    onSuccess: async () => {
+      await refresh();
+      onClose();
+      navigate("/projects/" + id);
+    },
+  });
+  return (
+    <Dialog open title={t`编辑项目`} onOpenChange={(open) => { if (!open) onClose(); }}
+      footer={<div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>{t`取消`}</Button>
+        <Button disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>{t`保存项目`}</Button>
+      </div>}>
+      <div className="flex min-w-0 flex-col gap-4">
+        <ProjectFields name={name} description={description} setName={setName} setDescription={setDescription} />
+        <Issue error={save.error} />
+      </div>
+    </Dialog>
+  );
+}
+
+/** 新建项目时一起选地方。已有项目只调整关联。 */
+export function ProjectForm({ initial, value: original, proposal, where: first, onClose }: {
   initial?: RepoSelection[];
   value?: Project;
   proposal?: ProjectDraft;
   where?: Where;
   onClose: () => void;
 }) {
+  // 和选中的目录一起保留打开时的版本，后台刷新不能替旧草稿更新版本号。
+  const [value] = useState(original);
   const [, navigate] = useLocation();
   const refresh = useRefreshWork();
   const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0 });
   const [name, setName] = useState(value?.name || proposal?.name || "");
-  const [description, setDescription] = useState(value?.description || proposal?.description || "");
+  const [description, setDescription] = useState(value?.description ?? proposal?.description ?? "");
   const [where, setWhere] = useState<Where>(first ?? (value || initial || proposal ? "have" : "new"));
   const existing = value?.repositories ?? [];
   const [places, setPlaces] = useState<Places>(() => {
@@ -49,7 +101,7 @@ export function ProjectForm({ initial, value, proposal, where: first, onClose }:
       api.saveProject({
         id: value?.id || "",
         name: name.trim(),
-        description: description.trim(),
+        description: value ? value.description : description.trim(),
         revision: value?.revision,
         repositories: chosen.repos,
         folders: chosen.folders,
@@ -77,29 +129,21 @@ export function ProjectForm({ initial, value, proposal, where: first, onClose }:
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={value ? t`编辑项目` : t`新建项目`}
+      title={value ? t`在哪里做` : t`新建项目`}
+      description={value?.name}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>{t`取消`}</Button>
           <Button disabled={blank || waiting || occupied} loading={save.isPending} onClick={() => save.mutate(false)}>
-            {where === "new" ? (value ? t`建目录并保存` : t`建目录并创建项目`) : value ? t`保存项目` : t`创建项目`}
+            {where === "new" ? (value ? t`建目录并保存` : t`建目录并创建项目`) : value ? t`保存关联` : t`创建项目`}
           </Button>
         </div>
       }
     >
       <div className="flex min-w-0 flex-col gap-4">
-        <TextField label={t`项目名称`} value={name} onChange={(e) => put(setName)(e.target.value)} placeholder={t`例如，个人学习`} />
-        <TextField
-          label={t`项目说明`}
-          optional
-          labels={{ optional: t`可选` }}
-          value={description}
-          onChange={(e) => put(setDescription)(e.target.value)}
-          placeholder={t`这个项目做什么`}
-          hint={t`Alex 靠它把相关的对话归进来。`}
-        />
+        {!value && <ProjectFields name={name} description={description} setName={put(setName)} setDescription={put(setDescription)} />}
         <section className="flex min-w-0 flex-col gap-3" aria-label={t`在哪里做`}>
-          <b className="text-[13px]">{t`在哪里做`}</b>
+          {!value && <b className="text-[13px]">{t`在哪里做`}</b>}
           {proposal && <p className="rounded-lg bg-[var(--working-soft)] p-3 text-[13px]">{t`这是助理的关联建议。请核对依据和默认的那个，保存后才生效。`}</p>}
           {value && <ChosenPlaces places={places} update={put(setPlaces)} saved={value} />}
           <SegmentedControl

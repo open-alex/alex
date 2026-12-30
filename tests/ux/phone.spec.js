@@ -1,4 +1,4 @@
-import { test, expect, capture, bar, openMore, openSearch, searchBox, visit } from "./fixture.js";
+import { test, expect, expectMenuChoices, capture, bar, openMore, openSearch, searchBox, visit } from "./fixture.js";
 import { frames, NOW, sample, still } from "./sidebar.js";
 
 // 手机的外壳：底栏、从它拉出来的「对话」和「更多」。放哪几页、树长什么样，和电脑上的左栏是同一份。
@@ -10,7 +10,7 @@ const drawer = (page) => page.getByRole("dialog", { name: "对话", exact: true 
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单", exact: true });
 const talks = (page) => drawer(page).locator("[data-thread]");
 const count = (page) => page.locator("[data-owner-count]:visible");
-const PAGES = ["/", "/progress", "/missions", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/telemetry"];
+const PAGES = ["/", "/progress", "/missions", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/telemetry"];
 
 for (const theme of ["light", "dark"])
   test.describe("域名入口 " + theme, () => {
@@ -83,9 +83,9 @@ for (const theme of ["light", "dark"])
     });
   });
 
-test("收在设置里的四页，手机上进得去也回得来，旧地址照样打开", async ({ page }) => {
+test("收在设置里的页面，手机上进得去也回得来，旧地址照样打开", async ({ page }) => {
   await page.goto("/");
-  for (const [name, path] of [["渠道", "/channels"], ["Profile", "/profiles"], ["模型", "/models"], ["可观测", "/telemetry"]]) {
+  for (const [name, path] of [["渠道", "/channels"], ["Profile", "/profiles"], ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"]]) {
     await visit(page, name);
     await expect(page).toHaveURL(path);
     await expect(tab(page, "更多")).toHaveAttribute("aria-current", "page");
@@ -101,7 +101,7 @@ test("收在设置里的四页，手机上进得去也回得来，旧地址照�
 test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个顺序", async ({ page, request }) => {
   await page.goto("/");
   await (await openMore(page)).getByRole("menuitem", { name: "调整菜单" }).click();
-  await expect(panel(page).getByRole("switch")).toHaveCount(9);
+  await expectMenuChoices(panel(page));
   await still(page);
   await capture(page, "panel");
   await panel(page).getByRole("button", { name: "自动化 上移" }).click();

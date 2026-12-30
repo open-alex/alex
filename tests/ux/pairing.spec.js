@@ -126,6 +126,12 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
   }
   await page.reload();
   await page.getByRole("button", { name: "编辑项目" }).click();
+  await page.getByLabel("项目说明").fill("设备离线也能编辑");
+  await page.getByRole("button", { name: "保存项目" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("main").getByText("设备离线也能编辑")).toBeVisible();
+  await page.getByRole("button", { name: "调整", exact: true }).click();
   await page.getByRole("button", { name: "到设备上找目录" }).click();
   await page.getByLabel("设备", { exact: true }).selectOption({ label: "Quality Runner（离线）" });
   await expect(page.getByRole("alert")).toContainText("设备离线");
