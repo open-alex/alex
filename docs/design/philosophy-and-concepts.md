@@ -193,7 +193,7 @@ Session : Client  = 1 : n    # 多端实时同步同一 Session（含后台 Task
 - **定义**：注册到 `Hub` 的执行与资源守护进程，Day 0 即支持多节点配对接入（本地与远程开发机），提供算力、`Workdir`、`HarnessInstance`、活 `Session` 进程等资源。
 - **核心属性与本地防线**：
   - `node_id`、`owner_id`、独立可吊销 `NodeCredential`、`NodeState`（`offline | connecting | reconciling | online | draining`）、握手 `protocol_version`（不兼容则拒连，设备页写明更新哪一边）；
-  - 多维 `labels`（`os`、`arch`、`display:gui|headless`、`browser`、`net:corp|home|public|proxy`、`gpu`，`[v0.3]` 增加 `isolation: L0 | L1`）；
+  - 多维 `labels`（`os`、`arch`、`display:gui|headless`、`browser`、`net:corp|home|public|proxy`、`gpu`，`[v0.3]` 增加 `isolation: L0 | L1`）。`display`、`browser`（`yes`，Mac 自带的 Safari 不算）、`gpu`（`nvidia|amd|apple`）由设备每次连上时自己查，只看文件在不在，不启动程序；Owner 手写、改过或删掉的以他的为准；
   - **每会话 UDS MCP 宿主与零 CLI ENV 凭据**：为每个 `Session` 分配短路径 UDS，挂载 `alex mcp-shim` 消灭 CLI `ENV` Token；完整传输与安全边界见 [runtime-and-permissions.md](runtime-and-permissions.md)；
   - **幂等去重与原生沙箱尊重**：维护有限窗口 `node_event_seq` 与本地持久化 `inbound_commands` 去重表；不嵌套外层 OS 沙箱、不锁死 `~/.claude`/`~/.codex`，Git 探测禁用 hooks；
   - `[v0.3]` 插件物理落盘执行（`$ALEX_HOME/node/plugins/<name>@<sha>/`）、`NodePolicy` 白名单、本地 `Watchdog` 与 `ExecutionJournal`。

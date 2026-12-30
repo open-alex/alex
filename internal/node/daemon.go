@@ -448,6 +448,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Commit:           version.Commit,
 		NodeName:         d.cfg.NodeName,
 		Labels:           d.cfg.Labels,
+		Detected:         d.detected(),
 		Harnesses:        d.availableHarnesses(harnesses),
 		LastNodeEventSeq: lastSeq,
 		ActiveSessionIDs: activeAtRegister,
