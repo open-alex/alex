@@ -24,6 +24,7 @@ import { ExecSheet } from "@/components/models/ExecSheet";
 import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote, unrestrictedHere } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { upgrading } from "@/components/nodes/NodeUpgrade";
+import { DeviceSessions } from "@/components/nodes/DeviceSessions";
 import { NodeState, NodeVersion, startTime } from "@/components/nodes/NodeVersion";
 
 function labelsToText(labels: Record<string, string> | null): string {
@@ -450,6 +451,7 @@ export function NodeDetailPage() {
                   )}
                 </CardContent>
               </Card>
+              <DeviceSessions key={node.ID} node={node} />
             </>
           ) : (
             <Card>

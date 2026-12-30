@@ -635,6 +635,9 @@ END;`); err != nil {
 	if err := s.migrateGroups(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateDeviceSessions(ctx); err != nil {
+		return err
+	}
 	if err := s.migrateChoices(ctx); err != nil {
 		return err
 	}

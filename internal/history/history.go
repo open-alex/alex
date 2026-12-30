@@ -57,6 +57,8 @@ type record struct {
 	at                  time.Time
 	owner, unsure, skip bool // skip: nothing in this file was typed by a person
 	model               bool
+	title               string // the row does nothing but name the conversation
+	named               bool   // by the owner
 }
 
 type source struct {
@@ -255,6 +257,9 @@ func Dirs(ctx context.Context, since time.Time) map[string]int {
 			continue
 		}
 		_ = rows(ctx, f, false, func(_ int, r record) bool {
+			if r.title != "" {
+				return true
+			}
 			if !r.skip && r.dir != "" {
 				out[r.dir]++
 			}
@@ -301,7 +306,7 @@ func rows(ctx context.Context, f file, all bool, each func(int, record) bool) er
 				talk, dir = cmp.Or(talk, rec.talk), cmp.Or(rec.dir, dir)
 				rec.talk, rec.dir = cmp.Or(talk, f.path), dir
 			}
-			if (rec.skip || rec.text != "" || rec.unsure) && !each(n, rec) {
+			if (rec.skip || rec.text != "" || rec.unsure || rec.title != "") && !each(n, rec) {
 				return nil
 			}
 		}

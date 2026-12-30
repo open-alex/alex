@@ -440,6 +440,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 	case "alex_device_list":
 		return deviceList(ctx, g.hub, sess)
 
+	case deviceSessionsTool:
+		return deviceSessionsFor(ctx, g.hub, sess, argsJSON)
+
 	case "alex_thread_search":
 		var args struct {
 			Query string `json:"query"`

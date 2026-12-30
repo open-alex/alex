@@ -107,6 +107,20 @@ func RegisteredMCPTools() []ToolPolicy {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			Name:          "alex_device_sessions",
+			Tier:          TierRead,
+			DefaultAction: ActionAllow,
+			Description: "The owner's conversations in the coding tools of his devices that did not go through Alex: Claude Code, Codex, Antigravity, Cursor, OpenCode. " +
+				"Use scan with device when he wants those of a device scanned or registered in Alex (扫描一下那台上的会话，注册到 alex). It can be repeated and registers nothing twice. Without scan it lists what is registered. " +
+				"Only source, id, title and times are here. The words stay on the device, and they cannot be gone on with from Alex.",
+			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+				"device": map[string]any{"type": "string", "description": "Name of the device. Needed to scan."},
+				"scan":   map[string]any{"type": "boolean"},
+				"source": map[string]any{"type": "string", "enum": []string{"cc", "codex", "agy", "cursor", "opencode"}},
+				"query":  map[string]any{"type": "string", "description": "Words of the title, or a whole id."},
+			}},
+		},
+		{
 			Name:               "alex_kb_forget",
 			Tier:               TierWrite,
 			DefaultAction:      ActionAsk,
