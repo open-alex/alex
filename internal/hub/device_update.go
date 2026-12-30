@@ -1,12 +1,14 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -339,17 +341,32 @@ var (
 	errUpdateChanged = errors.New("what runs is not what he agreed to cut off")
 )
 
+// A device may be on a slow link, behind a proxy and a gateway. So the program goes in small
+// blocks, and what has to arrive in time is a block, not the whole program. A device takes
+// any block up to protocol.UpdateBlockSize, older programs too.
+const (
+	programBlock     = 256 << 10
+	programBlockWait = 90 * time.Second
+	programLimit     = time.Hour
+)
+
 // pushProgram replaces the program of an idle device, or of one whose turns he agreed to
 // cut off, see endProgram.
-func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader, run *upgradeRun, agreed map[string]bool) error {
+func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader, run *upgradeRun, agreed map[string]bool) (err error) {
 	req := protocol.DeviceUpdate{Target: meta, FromCommit: from, Interrupt: agreed != nil}
+	began := time.Now()
+	defer func() {
+		log.Printf("alex hub: program %s for node %q: %d of %d bytes in %s: %v", meta.Version, id, req.Offset, meta.SizeBytes, time.Since(began).Round(time.Second), err)
+	}()
 	return endProgram(ctx, h, id, c, run, agreed, lastOrder{
 		method: protocol.MethodDeviceUpdate,
+		wait:   programBlockWait,
+		limit:  programLimit,
 		fits: func() bool {
 			return (agreed == nil || c.interrupts) && c.updatePlatform == meta.GOOS+"/"+meta.GOARCH && c.commit == from
 		},
 		before: func(ctx context.Context, ask func(any) error) error {
-			buf := make([]byte, protocol.UpdateBlockSize)
+			buf := make([]byte, programBlock)
 			for req.Offset < meta.SizeBytes {
 				select {
 				case <-ctx.Done():
@@ -381,6 +398,8 @@ type lastOrder struct {
 	before func(ctx context.Context, ask func(any) error) error // what goes ahead of it, and can be cancelled
 	last   func() any
 	drop   any // takes back what went ahead
+	// How long one answer may take, and all of it. 12 seconds and 2 minutes if not said.
+	wait, limit time.Duration
 }
 
 // endProgram gives a device its last order. It has to be idle, unless he agreed to cut off the
@@ -397,7 +416,7 @@ func endProgram(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, run 
 	c.transferring = true
 	nh.mu.Unlock()
 	defer func() { nh.mu.Lock(); c.transferring = false; nh.mu.Unlock() }()
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(order.limit, 2*time.Minute))
 	defer cancel()
 	sent := false
 	if cuts {
@@ -433,7 +452,7 @@ func endProgram(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, run 
 		}
 	}
 	ask := func(what any) error {
-		reply, err := nh.callOn(ctx, id, c, order.method, what, 12*time.Second)
+		reply, err := nh.callOn(ctx, id, c, order.method, what, cmp.Or(order.wait, 12*time.Second))
 		if err != nil {
 			var refused *protocol.WireError
 			// A device that turns the program down answers with the same code, so

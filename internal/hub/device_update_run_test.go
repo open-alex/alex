@@ -36,6 +36,9 @@ func newUpgradeRig(t *testing.T, hold string) *upgradeRig {
 			}
 			var q protocol.DeviceUpdate
 			_ = json.Unmarshal(msg.Params, &q)
+			if len(q.Block) > programBlock {
+				t.Errorf("a block of %d bytes is too much for a slow link", len(q.Block))
+			}
 			kind := "block"
 			if q.Cancel {
 				kind = "cancel"
@@ -55,7 +58,7 @@ func newUpgradeRig(t *testing.T, hold string) *upgradeRig {
 
 func (r *upgradeRig) start() bool {
 	r.t.Helper()
-	size := int64(protocol.UpdateBlockSize + 5)
+	size := int64(programBlock + 5)
 	c := r.h.nodes.conn(r.mac.id)
 	r.h.nodes.mu.Lock()
 	c.updatePlatform = "linux/arm64"
@@ -126,7 +129,7 @@ func TestUpgradeCancelledBeforeReplacing(t *testing.T) {
 		t.Fatal("not started")
 	}
 	r.waits()
-	if got := r.shows(domain.UpgradeRunning, domain.UpgradeDownload, ""); got.Sent != protocol.UpdateBlockSize || got.Size != protocol.UpdateBlockSize+5 || got.Version != "3.0.2" {
+	if got := r.shows(domain.UpgradeRunning, domain.UpgradeDownload, ""); got.Sent != programBlock || got.Size != programBlock+5 || got.Version != "3.0.2" {
 		t.Fatalf("%+v", got)
 	}
 	if r.start() {
@@ -207,5 +210,16 @@ func TestUpgradeBrokenOffByTheDevice(t *testing.T) {
 	r.returns("3.0.2", upgradeNew) // updated by hand
 	if got := r.h.upgradeOf(r.mac.id); got != nil {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A block has to get through a link of a few dozen KB a second, as base64 in one frame.
+func TestAProgramBlockFitsASlowLink(t *testing.T) {
+	frame := programBlock*4/3 + 1024
+	if got := writeTime(frame); got < time.Duration(frame/(10<<10))*time.Second {
+		t.Fatalf("a block may only take %s to leave", got)
+	}
+	if writeTime(100) != 10*time.Second || writeTime(64<<20) != 90*time.Second {
+		t.Fatal("small frames keep 10 seconds, and none waits for ever")
 	}
 }
