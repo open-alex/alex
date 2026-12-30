@@ -11,7 +11,7 @@ import (
 func (m *matters) offers(title, question string) Choice {
 	m.t.Helper()
 	c, err := m.AskChoice(m.t.Context(), Choice{ID: domain.NewID("cho"), Thread: m.ids[title], Turn: "cmd_" + title, Question: question,
-		Options: []ChoiceOption{{"甲", "快"}, {"乙", "慢"}}, Recommended: -1, At: time.Now()})
+		Options: []ChoiceOption{{Name: "甲", Result: "快"}, {Name: "乙", Result: "慢"}}, Recommended: -1, At: time.Now()})
 	if err != nil {
 		m.t.Fatal(err)
 	}

@@ -24,6 +24,7 @@ const (
 	DeskFailed DeskKind = "failed" // or did not
 	DeskAsks   DeskKind = "asks"   // or waits for him
 	DeskDue    DeskKind = "due"    // something else that began a turn there: a time that has come, words of another conversation
+	DeskHalted DeskKind = "halted" // he stopped such work himself, which the desk only has to know
 	DeskBegan  DeskKind = "began"  // he began a conversation past the desk, which it only has to know
 )
 
@@ -67,6 +68,12 @@ type DeskEvent struct {
 // Open tells whether somebody still has to do something about it.
 func (e DeskEvent) Open() bool { return e.State != DeskSettled && e.State != DeskDismissed }
 
+// Quiet tells whether the desk only has to know of it: nobody is woken for it, and once
+// told it is settled.
+func (e DeskEvent) Quiet() bool {
+	return e.Kind == DeskBegan || e.Kind == DeskHalted
+}
+
 // DeskTask is a conversation the desk handed work to. Event and Part name the piece of
 // work, so that asking for it again finds the one that is there.
 type DeskTask struct {
@@ -78,8 +85,9 @@ type DeskTask struct {
 	Seen   string // the last turn there whose end is in the inbox
 	At     time.Time
 
-	Turn  string           // the latest one there
-	Input domain.MessageID // what began it
+	Turn   string           // the latest one there
+	Input  domain.MessageID // what began it
+	Halted bool             // he told it to stop
 }
 
 func (s *Store) migrateDesk(ctx context.Context) error {
@@ -242,7 +250,7 @@ func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskE
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, step := range []string{
-		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind='began'`,
+		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind IN ('began','halted')`,
 		`UPDATE desk_events SET heard=heard+(?2='done'),broke=broke+(?2='broke') WHERE turn=?1 AND state='open'`,
 		`UPDATE desk_events SET woken=woken-1 WHERE turn=?1 AND ?2 NOT IN ('done','broke') AND state='todo' AND woken>0`, // it was not given the time
 	} {
@@ -329,7 +337,7 @@ func (s *Store) DeskTaskIn(ctx context.Context, tid domain.ThreadID) (DeskTask, 
 }
 
 func (s *Store) deskTasks(ctx context.Context, where string, args ...any) ([]DeskTask, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT t.event_id,t.part,t.thread_id,t.title,t.goal,t.seen,t.created_at,coalesce(i.id,''),coalesce(json_extract(i.item,'$.input_message_id'),'')
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.event_id,t.part,t.thread_id,t.title,t.goal,t.seen,t.created_at,coalesce(i.id,''),coalesce(json_extract(i.item,'$.input_message_id'),''),json_extract(i.item,'$.stop_requested_at') IS NOT NULL
  FROM desk_tasks t LEFT JOIN instructions i ON i.rowid=(SELECT MAX(n.rowid) FROM sessions s JOIN instructions n ON n.session_id=s.id WHERE s.thread_id=t.thread_id AND n.delivery<>'')
  WHERE `+where, args...)
 	if err != nil {
@@ -340,7 +348,7 @@ func (s *Store) deskTasks(ctx context.Context, where string, args ...any) ([]Des
 	for rows.Next() {
 		var t DeskTask
 		var at string
-		if err = rows.Scan(&t.Event, &t.Part, &t.Thread, &t.Title, &t.Goal, &t.Seen, &at, &t.Turn, &t.Input); err != nil {
+		if err = rows.Scan(&t.Event, &t.Part, &t.Thread, &t.Title, &t.Goal, &t.Seen, &at, &t.Turn, &t.Input, &t.Halted); err != nil {
 			return nil, err
 		}
 		t.At = parseTime(at)

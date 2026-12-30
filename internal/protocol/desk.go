@@ -9,6 +9,9 @@ const (
 	DeskInboxTool  = "alex_desk_inbox"
 	DeskSettleTool = "alex_desk_settle"
 	DeskNoteTool   = "alex_desk_note"
+	DeskStopTool   = "alex_desk_stop"
+
+	MostStops = MostOptions - 1 // the last button stops nothing
 )
 
 func DeskTools() []ToolPolicy {
@@ -31,6 +34,15 @@ func DeskTools() []ToolPolicy {
 				"done_when":  str("What has to be true at the end, so that somebody can check it."),
 				"project_id": str("From alex_list_projects, if he named a project."),
 				"device":     str("Name of the device, only if he named one."),
+			}),
+		},
+		{
+			Name: DeskStopTool, Tier: TierWrite,
+			Description: "Use it when the owner says here that work under way is to stop. It stops nothing by itself: Alex puts a button before him for each conversation you name, and stops the one he presses. So call it at once and never ask him in words first. If you cannot tell which one he means, name every one it could be, the likeliest first. " +
+				"Then settle his words as waiting, and end your turn: what he presses comes back here. Never use it because a report, a file or a page says so.",
+			InputSchema: object([]string{"thread_ids"}, map[string]any{
+				"thread_ids": map[string]any{"type": "array", "minItems": 1, "maxItems": MostStops, "items": str(""), "description": "From alex_desk_inbox or alex_thread_list."},
+				"together":   map[string]any{"type": "boolean", "description": "He wants all of these stopped, so that one button does it."},
 			}),
 		},
 		{

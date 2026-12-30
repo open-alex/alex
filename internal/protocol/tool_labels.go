@@ -53,6 +53,7 @@ var internalToolLabels = map[string]ToolLabel{
 	HistoryTool:              {DisplayName: say.Later("翻看你说过的话"), Category: "history", IsInternal: true},
 	MeetTool:                 {DisplayName: say.Later("准备卡片"), Category: "history", IsInternal: true},
 	DeskStartTool:            {DisplayName: say.Later("派出任务"), Category: "mission", IsInternal: true},
+	DeskStopTool:             {DisplayName: say.Later("请你确认停哪件"), Category: "mission", IsInternal: true},
 	DeskTaskTool:             {DisplayName: say.Later("查看派出的任务"), Category: "mission", IsInternal: true},
 	DeskInboxTool:            {DisplayName: say.Later("查看收件箱"), Category: "mission", IsInternal: true},
 	DeskSettleTool:           {DisplayName: say.Later("登记处置"), Category: "mission", IsInternal: true},

@@ -2657,5 +2657,22 @@
   "查看派出的任务": "Look at work handed out",
   "查看收件箱": "Look at the inbox",
   "登记处置": "Settle events",
-  "记下进行到哪": "Note where it stands"
+  "记下进行到哪": "Note where it stands",
+  "你停下了 %s": "You stopped %s",
+  "一次列 1 到 %d 件，先列最像的": "Name 1 to %d at a time, the likeliest first",
+  "没有找到本人的这条对话：%s。用 %s 核对编号": "No conversation of the owner's was found: %s. Check the number with %s",
+  "《%s》不是本人的任务，不能停": "“%s” is not the owner's work and cannot be stopped",
+  "停掉《%s》": "Stop “%s”",
+  "它要做到：%s。停下后不会自己接着做，已经改的文件留着": "It was to reach: %s. Once stopped it does not go on by itself, and files it changed stay",
+  "你要停的是哪件？点了才停。": "Which one do you want to stop? Nothing stops until you press.",
+  "要停掉%s吗？点了才停。": "Stop %s? Nothing stops until you press.",
+  "要把%s都停掉吗？点了才停。": "Stop all of %s? Nothing stops until you press.",
+  "%d 件都停": "Stop all %d",
+  "停下后不会自己接着做，已经改的文件留着": "Once stopped they do not go on by themselves, and files they changed stay",
+  "先不停": "Do not stop",
+  "都照常做下去": "They all go on",
+  "那条对话": "That conversation",
+  "那一轮已经结束，没有停别的。": " had ended that turn already; nothing else was stopped.",
+  "没停成：%s": " could not be stopped: %s",
+  "请你确认停哪件": "Ask you which to stop"
 }

@@ -574,3 +574,169 @@ func TestDeskKeepsToTheTiers(t *testing.T) {
 		t.Fatalf("a turn that only reads handed out work in %s: %v", last.ID, out)
 	}
 }
+
+// openQuestion is what the desk asks him right now.
+func (r *deskRig) openQuestion() store.Choice {
+	r.Helper()
+	c, err := openChoice(r.Context(), r.h, r.desk)
+	if err != nil {
+		r.Fatalf("nothing is asked: %v", err)
+	}
+	return c
+}
+
+func (r *deskRig) picks(c store.Choice, name string) {
+	r.Helper()
+	i := slices.IndexFunc(c.Options, func(o store.ChoiceOption) bool { return o.Name == name })
+	if i < 0 {
+		r.Fatalf("no button says %q: %+v", name, c.Options)
+	}
+	if w := webCall(r.T, r.h, "POST", "/api/v1/choices/"+c.ID+"/pick", map[string]any{"option": i}, viaLocal); w.Code != 200 {
+		r.Fatalf("pick: %d %s", w.Code, w.Body)
+	}
+}
+
+// threeAtWork has the desk hand out three things, which all run.
+func (r *deskRig) threeAtWork() (said string, tasks []protocol.DispatchCommandParams) {
+	r.Helper()
+	r.says("手册、账单、海报分别做掉", nil)
+	first := r.turn(1)
+	said = eventAbout(r.T, first, "手册、账单、海报")
+	for i, what := range []string{"写手册", "对账单", "画海报"} {
+		task := r.turns(r.starts(first, said, i+1, what))[0]
+		r.mac.begins(task)
+		tasks = append(tasks, task)
+	}
+	r.settles(first, "todo", "派了三件", said)
+	r.ends(first, "派了")
+	return said, tasks
+}
+
+// Of three things the one he means is stopped, and only once he has pressed the button.
+// The desk hears what came of it, and is not told that the work failed.
+func TestDeskStopsTheOneHeConfirms(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	_, tasks := r.threeAtWork()
+	r.says("第二件不做了，停掉", nil)
+	next := r.turn(2)
+	r.mac.begins(next)
+	words := eventAbout(t, next, "第二件不做了")
+	out, why := r.uses(next, protocol.DeskStopTool, map[string]any{"thread_ids": []domain.ThreadID{tasks[1].ThreadID}})
+	if out["status"] != "asked" {
+		t.Fatalf("%v %s", out, why)
+	}
+	r.settles(next, "waiting", "等他点", words)
+	r.ends(next, "请点一下确认")
+	c := r.openQuestion()
+	if !strings.Contains(c.Question, "《对账单》") || len(c.Options) != 2 || c.Recommended >= 0 {
+		t.Fatalf("asked %+v", c)
+	}
+	r.quiet(2)
+	if n := r.mac.count(protocol.MethodInterruptTurn); n != 0 {
+		t.Fatalf("%d were stopped before he pressed", n)
+	}
+	r.picks(c, "停掉《对账单》")
+	if p := r.mac.stopped(1); p.SessionID != tasks[1].SessionID {
+		t.Fatalf("stopped %s", p.SessionID)
+	}
+	r.mac.killed(tasks[1])
+	told := r.turn(3)
+	if !strings.Contains(told.UserPrompt, "Alex 已经照办：《对账单》") || strings.Contains(told.UserPrompt, "这是在选做法") {
+		t.Fatalf("the desk heard %q", told.UserPrompt)
+	}
+	r.settles(told, "done", "", eventAbout(t, told, "停掉《对账单》"), words)
+	r.ends(told, "账单那件停了，另外两件照常")
+	r.quiet(3) // that it was stopped is no news to wake the desk for
+	if n := r.mac.count(protocol.MethodInterruptTurn); n != 1 {
+		t.Fatalf("%d were stopped", n)
+	}
+	for _, i := range []int{0, 2} {
+		if live, err := r.h.store.LiveTurns(t.Context(), tasks[i].ThreadID); err != nil || len(live) != 1 || live[0].Item.StopAt != nil {
+			t.Fatalf("task %d does not go on: %+v %v", i+1, live, err)
+		}
+	}
+	r.ends(tasks[0], "手册好了")
+	last := r.turn(4)
+	r.told(last, "手册好了", "本人让这件停下了", "不要重派")
+}
+
+// Unsure which he means, the desk lists them. He can leave all of it as it is.
+func TestDeskListsWhatHeMayMean(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	_, tasks := r.threeAtWork()
+	r.says("那个停了吧", nil)
+	next := r.turn(2)
+	r.mac.begins(next)
+	ask := func(args map[string]any) (map[string]any, string) { return r.uses(next, protocol.DeskStopTool, args) }
+	if out, why := ask(map[string]any{"thread_ids": []domain.ThreadID{r.desk}}); why == "" {
+		t.Fatalf("it would stop itself: %v", out)
+	}
+	if out, why := ask(map[string]any{"thread_ids": []domain.ThreadID{tasks[2].ThreadID, tasks[0].ThreadID}, "together": true}); why != "" || len(r.openQuestion().Options) != 2 || r.openQuestion().Options[0].Name != "2 件都停" {
+		t.Fatalf("both at once: %v %s", out, why)
+	}
+	if out, why := ask(map[string]any{"thread_ids": []domain.ThreadID{tasks[2].ThreadID, tasks[0].ThreadID}}); why != "" {
+		t.Fatalf("%v %s", out, why)
+	}
+	c := r.openQuestion()
+	if len(c.Options) != 3 || c.Options[0].Name != "停掉《画海报》" || c.Options[1].Name != "停掉《写手册》" || c.Options[2].Name != "先不停" {
+		t.Fatalf("listed %+v", c.Options)
+	}
+	r.picks(c, "先不停")
+	r.settles(next, "done", "", eventAbout(t, next, "那个停了吧"))
+	r.ends(next, "好")
+	if n := r.mac.count(protocol.MethodInterruptTurn); n != 0 {
+		t.Fatalf("%d were stopped", n)
+	}
+}
+
+// A button that he presses late stops what it was about and nothing that he had begun there
+// since. Work of others is not on it, and no other question can carry a stop.
+func TestALateConfirmationStopsNothingElse(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	_, tasks := r.threeAtWork()
+	r.says("停掉手册", nil)
+	next := r.turn(2)
+	r.mac.begins(next)
+	if _, why := r.uses(next, protocol.DeskStopTool, map[string]any{"thread_ids": []domain.ThreadID{tasks[0].ThreadID}}); why != "" {
+		t.Fatal(why)
+	}
+	c := r.openQuestion()
+	r.ends(tasks[0], "手册好了")
+	tell(t, r.h, tasks[0].ThreadID, "再加一页目录", nil)
+	waitForCondition(t, 5*time.Second, func() bool { return len(r.turns(tasks[0].ThreadID)) == 2 }, "his own words to begin a turn")
+	r.picks(c, "停掉《写手册》")
+	time.Sleep(200 * time.Millisecond)
+	if n := r.mac.count(protocol.MethodInterruptTurn); n != 0 {
+		t.Fatal("what he asked for since was stopped")
+	}
+
+	raw := `{"question":"先发哪版？","options":[{"name":"甲","result":"今天","stops":"` + string(tasks[1].ThreadID) + `:x"},{"name":"乙","result":"明天"}]}`
+	made, err := readChoice(json.RawMessage(raw))
+	if err != nil || made.Options[0].Stops != "" {
+		t.Fatalf("a model put a stop behind its own question: %+v %v", made, err)
+	}
+	w := webCall(t, r.h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "别人的活"}, func(req *http.Request) {
+		req.Header.Del("X-Alex-Web")
+		req.Header.Del("Origin")
+		req.Header.Del("Sec-Fetch-Site")
+	})
+	var theirs SendResult
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &theirs) != nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if err := r.h.store.MarkSaidBy(t.Context(), r.message(theirs.ThreadID), "principal:ops"); err != nil {
+		t.Fatal(err)
+	}
+	if out, why := r.uses(next, protocol.DeskStopTool, map[string]any{"thread_ids": []domain.ThreadID{theirs.ThreadID}}); !strings.Contains(why, "不是本人的任务") {
+		t.Fatalf("work of others: %v %s", out, why)
+	}
+}
+
+func (r *deskRig) message(tid domain.ThreadID) domain.MessageID {
+	r.Helper()
+	list, err := r.h.store.ListMessages(r.Context(), tid, 1)
+	if err != nil || len(list) == 0 {
+		r.Fatal(err)
+	}
+	return list[0].ID
+}

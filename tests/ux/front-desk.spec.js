@@ -86,5 +86,27 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.goto("/c/" + (await deskOf(page)).thread_id);
       await expect(page.getByText("这几件我没处理，还在收件箱里")).toBeVisible();
     });
+
+    test(`口头让停一件，点了按钮才停，只停那一件 ${entry} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 860 });
+      await switchOn(page);
+      await page.goto("/");
+      // 只让派出去的一直在做：方括号写成转义，总台那一轮自己认不出这个暗号。
+      const start = (part, title) => tool("start", { event_id: "$EVENT", part, title, task: title + " HOLD", done_when: title }).replace("HOLD", "\\u005bFAKE:STREAM:HOLD]");
+      await say(page, "这两件分别做 " + start(1, "写值班手册") + start(2, "对三月账单") + settle("done"));
+      const threads = () => page.evaluate(async () => (await (await fetch("/api/v1/threads")).json()).threads.map((t) => ({ id: t.ID, title: t.Title, status: t.Status })));
+      const status = async (title) => (await threads()).find((t) => t.title === title)?.status;
+      await expect.poll(() => status("对三月账单")).toBe("running");
+      const { id } = (await threads()).find((t) => t.title === "对三月账单");
+      // 话里写着对话编号就直达那条，这里要的是交给总台。
+      await say(page, "第二件停掉 " + tool("stop", { thread_ids: [id] }).replace("thr_", "\\u0074hr_") + settle("waiting", "等他点"));
+      const ask = page.getByRole("region", { name: "等你选：要停掉《对三月账单》吗？点了才停。" }).first();
+      await expect(ask).toBeVisible({ timeout: 20_000 });
+      expect(await status("对三月账单")).toBe("running");
+      await capture(page, "confirm-stop");
+      await ask.getByRole("button", { name: /^停掉《对三月账单》/ }).click();
+      await expect.poll(() => status("对三月账单")).toBe("interrupted");
+      expect(await status("写值班手册")).toBe("running");
+    });
   });
 }

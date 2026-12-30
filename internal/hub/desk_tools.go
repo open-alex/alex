@@ -20,7 +20,7 @@ import (
 )
 
 func isDeskTool(tool string) bool {
-	return slices.Contains([]string{protocol.DeskStartTool, protocol.DeskTaskTool, protocol.DeskInboxTool, protocol.DeskSettleTool, protocol.DeskNoteTool}, tool)
+	return slices.Contains([]string{protocol.DeskStartTool, protocol.DeskTaskTool, protocol.DeskInboxTool, protocol.DeskSettleTool, protocol.DeskNoteTool, protocol.DeskStopTool}, tool)
 }
 
 // deskTool runs a tool that only the front desk has.
@@ -31,6 +31,8 @@ func deskTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	switch tool {
 	case protocol.DeskStartTool:
 		return deskStart(ctx, h, sess, th, raw)
+	case protocol.DeskStopTool:
+		return deskStop(ctx, h, sess, th, raw)
 	case protocol.DeskTaskTool:
 		return deskTask(ctx, h, th, raw)
 	case protocol.DeskInboxTool:
@@ -304,7 +306,7 @@ func deskSettle(ctx context.Context, h *Hub, sess domain.Session, th domain.Thre
 	if turn, err := h.store.SpokenTurn(ctx, sess.ID); err == nil {
 		var left []string
 		for _, e := range deskIn(ctx, h, store.DeskOpen) {
-			if e.Turn == turn.Command && e.Kind != store.DeskBegan {
+			if e.Turn == turn.Command && !e.Quiet() {
 				left = append(left, e.ID)
 			}
 		}

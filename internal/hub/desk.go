@@ -289,19 +289,21 @@ func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.Dispa
 	if err != nil {
 		return
 	}
-	woken := false
-	if len(open) == 0 {
-		open, woken = deskPutOff(ctx, h), true
-		open = open[:min(len(open), 3)]
+	ids := func(list []store.DeskEvent) (ids []string) {
+		for _, e := range list {
+			ids = append(ids, e.ID)
+		}
+		return ids
 	}
-	var ids []string
-	for _, e := range open {
-		ids = append(ids, e.ID)
+	var off []store.DeskEvent
+	if !slices.ContainsFunc(open, func(e store.DeskEvent) bool { return !e.Quiet() }) {
+		off = deskPutOff(ctx, h)
+		off = off[:min(len(off), 3)]
 	}
-	if h.store.CarryDeskEvents(ctx, p.CommandID, ids, woken) != nil {
+	if cmp.Or(h.store.CarryDeskEvents(ctx, p.CommandID, ids(open), false), h.store.CarryDeskEvents(ctx, p.CommandID, ids(off), true)) != nil {
 		return
 	}
-	p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n" + deskBlock(ctx, h, open, with, woken, p.ResumeRef == ""))
+	p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n" + deskBlock(ctx, h, append(open, off...), with, len(off) > 0, p.ResumeRef == ""))
 }
 
 // deskWords are the messages a turn is made of. What is not in the inbox yet is put there:
@@ -418,6 +420,8 @@ func deskLine(e store.DeskEvent) string {
 		return say.T("%s 在等你", name)
 	case store.DeskBegan:
 		return say.T("你另开了 %s", name)
+	case store.DeskHalted:
+		return say.T("你停下了 %s", name)
 	}
 	return name
 }
@@ -488,6 +492,8 @@ func deskNews(ctx context.Context, h *Hub, tid domain.ThreadID) {
 		case w.done && !w.dropped:
 			e.Kind = store.DeskDone
 			e.Text, _ = lastAnswerIn(ctx, h, t.Thread)
+		case w.broke && t.Halted:
+			e.Kind = store.DeskHalted
 		case w.broke || w.gone || w.dropped:
 			e.Kind = store.DeskFailed
 		case w.goesOn && w.note != "":
@@ -568,7 +574,7 @@ func tendDesk(ctx context.Context, h *Hub) {
 		deskTurnsOver(held, h, d.Thread)
 	}()
 	open, err := deskOpen(held, h)
-	open = slices.DeleteFunc(open, func(e store.DeskEvent) bool { return e.Kind == store.DeskBegan })
+	open = slices.DeleteFunc(open, func(e store.DeskEvent) bool { return e.Quiet() })
 	words := deskNotice(open)
 	if err != nil || len(open) == 0 {
 		if open = deskPutOff(held, h); err != nil || len(open) == 0 {
@@ -660,6 +666,7 @@ const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。�
 - 要动手做的，用 ` + protocol.DeskStartTool + ` 派出去，不用先问本人；一句话里有几件互不相干的，分成几件同时派。小到一两步就完的才自己做。
 - 派出去以后结束这一轮，不等也不轮询。做完、没做成、要本人定的，Alex 会送到收件箱叫你。收到结果先核对够不够格，再用几句话告诉本人；没做成的，看原因决定重派还是说明。
 - 要给在做的任务补一句，用 alex_session_send。
+- 本人让停哪件，用 ` + protocol.DeskStopTool + ` 摆按钮请他点一下，拿不准是哪件就把候选都列上，不要用话问。他点了 Alex 才停。
 - 推送、部署、删除数据、花钱，要本人点头。本人的原话里已经写明的算点过头。
 - 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置，没写的会再送来，两次没写就直接摆给本人看。
 - 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。上下文会换新，只有收件箱和这份记录留得下来。`
@@ -721,7 +728,7 @@ func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domai
 // deskRow is one event for the model. here says that its words are what the turn is asked.
 func deskRow(e store.DeskEvent, here bool, most int) string {
 	what := map[store.DeskKind]string{store.DeskSaid: "本人说的", store.DeskDone: "派出的任务做完了", store.DeskFailed: "派出的任务没做成", store.DeskAsks: "派出的任务在等本人",
-		store.DeskDue: "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置"}[e.Kind]
+		store.DeskDue: "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置", store.DeskHalted: "本人让这件停下了，知道就行，不用写处置，也不要重派"}[e.Kind]
 	row := "- " + e.ID + " " + what
 	if e.Urgent {
 		row = "- " + e.ID + "【插队，最先办】" + what
