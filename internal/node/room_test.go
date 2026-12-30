@@ -73,9 +73,7 @@ func newLab(t *testing.T) lab {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(l.repo, "draft.txt"), []byte("MARK-DRAFT"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(l.repo, "draft.txt"), []byte("MARK-DRAFT"))
 	if err := os.Mkdir(filepath.Join(l.root, "tmp"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +84,10 @@ func newLab(t *testing.T) lab {
 	return l
 }
 
-func (l lab) enter(t *testing.T, harness domain.HarnessKind, thread string, repos, tools, base []string) (protocol.Boundary, []string) {
+func (l lab) enter(t *testing.T, harness domain.HarnessKind, thread string, repos, base []string) (protocol.Boundary, []string) {
 	t.Helper()
 	b, err := (&Daemon{}).boundaryFor(protocol.DispatchCommandParams{Harness: harness, ThreadID: domain.ThreadID(thread)},
-		protocol.Asked{By: protocol.ByOutsider, Repos: repos, Tools: tools}, false, nil)
+		protocol.Asked{By: protocol.ByOutsider, Repos: repos}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +143,7 @@ func TestRoom(t *testing.T) {
 			[]string{"codex/auth.json", "codex/config.toml"},
 			[]string{"CODEX_HOME", "HOME", "LANG", "LC_ALL", "PATH", "TMPDIR"}},
 	} {
-		b, env := l.enter(t, c.harness, "thr_1", c.repos, nil, base)
+		b, env := l.enter(t, c.harness, "thr_1", c.repos, base)
 		if got := roomFiles(t, b); !slices.Equal(got, c.during) {
 			t.Errorf("%s: the room has %v", c.harness, got)
 		}
@@ -174,9 +172,7 @@ func TestRoom(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(name, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			writeBytes(t, name, nil)
 		}
 		for range 2 {
 			if err := leaveRoom(b); err != nil {
@@ -190,10 +186,8 @@ func TestRoom(t *testing.T) {
 			t.Errorf("%s: cannot tell its own conversations", c.harness)
 		}
 		if c.login != "" {
-			if err := os.WriteFile(login, []byte("renewed"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			again, _ := l.enter(t, c.harness, "thr_1", c.repos, nil, base)
+			writeBytes(t, login, []byte("renewed"))
+			again, _ := l.enter(t, c.harness, "thr_1", c.repos, base)
 			if err := leaveRoom(again); err != nil {
 				t.Fatal(err)
 			}
@@ -201,7 +195,7 @@ func TestRoom(t *testing.T) {
 				t.Errorf("%s: the renewed login is %q %v", c.harness, text, err)
 			}
 		}
-		if other, _ := l.enter(t, c.harness, "thr_2", nil, nil, base); other.Home == b.Home || roomKnows(other, "abc-1") {
+		if other, _ := l.enter(t, c.harness, "thr_2", nil, base); other.Home == b.Home || roomKnows(other, "abc-1") {
 			t.Errorf("%s: two conversations share a room", c.harness)
 		}
 		if err := closeRoom(b); err != nil {
@@ -249,9 +243,7 @@ func TestRoomThatCannotBe(t *testing.T) {
 	if err := os.MkdirAll(guise, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(guise, ".git"), []byte("gitdir: "+filepath.Join(l.repo, ".git")+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(guise, ".git"), []byte("gitdir: "+filepath.Join(l.repo, ".git")+"\n"))
 	d.grant = &protocol.WorkspaceGrant{Work: granted, Scratch: filepath.Join(l.root, "scratch")}
 	if b, err = room("guise", guise); err == nil || len(roomFiles(t, b)) != 0 {
 		t.Errorf("a repository outside the grant was handed out: %v", err)
@@ -322,9 +314,7 @@ func TestClaudeLoginForOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 		if c.kept {
-			if err := os.WriteFile(filepath.Join(l.claude, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-TOKEN","refreshToken":"MARK-REFRESH","expiresAt":4102444800000}}`), 0600); err != nil {
-				t.Fatal(err)
-			}
+			writeBytes(t, filepath.Join(l.claude, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-TOKEN","refreshToken":"MARK-REFRESH","expiresAt":4102444800000}}`))
 		}
 		if c.settings == "" {
 			if err := os.Remove(settings); err != nil {
@@ -367,8 +357,8 @@ func TestSweepRooms(t *testing.T) {
 	if err := sweepRooms(time.Now()); err != nil {
 		t.Errorf("without any room: %v", err)
 	}
-	old, _ := l.enter(t, domain.HarnessCC, "old", []string{l.repo}, nil, nil) // cut off with its copy
-	fresh, _ := l.enter(t, domain.HarnessCC, "fresh", nil, nil, nil)
+	old, _ := l.enter(t, domain.HarnessCC, "old", []string{l.repo}, nil) // cut off with its copy
+	fresh, _ := l.enter(t, domain.HarnessCC, "fresh", nil, nil)
 	long := time.Now().Add(-48 * time.Hour)
 	if err := os.Chtimes(old.Home, long, long); err != nil {
 		t.Fatal(err)
@@ -382,11 +372,11 @@ func TestSweepRooms(t *testing.T) {
 	if _, err := os.Stat(fresh.Home); err != nil {
 		t.Error("the fresh room is gone")
 	}
-	again, _ := l.enter(t, domain.HarnessCC, "fresh", nil, nil, nil)
+	again, _ := l.enter(t, domain.HarnessCC, "fresh", nil, nil)
 	if err := os.Chtimes(again.Home, long, long); err != nil {
 		t.Fatal(err)
 	}
-	l.enter(t, domain.HarnessCC, "fresh", nil, nil, nil)
+	l.enter(t, domain.HarnessCC, "fresh", nil, nil)
 	if err := sweepRooms(time.Now().Add(-24 * time.Hour)); err != nil {
 		t.Fatal(err)
 	}

@@ -112,16 +112,9 @@ func (d *Daemon) makeProjectDir(ctx context.Context, q protocol.ProjectDirReques
 }
 
 func isEmpty(base *os.Root, rel string) (bool, error) {
-	info, err := base.Stat(rel)
+	dir, err := openProjectDir(base, rel)
 	if err != nil {
-		return false, directoryError(err)
-	}
-	if !info.IsDir() {
-		return false, say.Errorf("所选路径不是目录")
-	}
-	dir, err := base.Open(rel)
-	if err != nil {
-		return false, directoryError(err)
+		return false, err
 	}
 	defer func() { _ = dir.Close() }()
 	if _, err = dir.ReadDir(1); errors.Is(err, io.EOF) {

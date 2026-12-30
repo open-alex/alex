@@ -25,10 +25,7 @@ sh -c "${last##*RUN:}"
 
 func repository(t *testing.T) (dir string, git func(args ...string) string) {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir = realTemp(t)
 	git = func(args ...string) string {
 		t.Helper()
 		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput()
@@ -45,11 +42,24 @@ func repository(t *testing.T) (dir string, git func(args ...string) string) {
 	return dir, git
 }
 
-func put(t *testing.T, dir, name, text string) {
+func writeBytes(t *testing.T, path string, content []byte) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func writeTreeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBytes(t, path, []byte(text))
+}
+
+func put(t *testing.T, dir, name, text string) {
+	t.Helper()
+	writeBytes(t, filepath.Join(dir, name), []byte(text))
 }
 
 // soon waits for something that does not take long. Every look at a file is kept
@@ -360,9 +370,7 @@ func TestChangesStayWithinWhatTheDeviceAllows(t *testing.T) {
 		r.turn("echo x > new.txt")
 		r.wantFiles("added new.txt +1 -0")
 		roots := filepath.Join(r.d.cfg.NodeDir, "project-roots.json")
-		if err := os.WriteFile(roots, []byte(`["`+secret+`"]`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, roots, []byte(`["`+secret+`"]`))
 		if diff, refused := r.ask(); refused == nil || refused.Message != "超出该设备允许的目录范围" || !refused.Ours {
 			t.Fatalf("shows %+v %v", diff, refused)
 		}

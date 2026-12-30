@@ -744,9 +744,7 @@ func TestBadPriceCannotReduceSpending(t *testing.T) {
 	}
 	// The numeric ledger of a previous program may already contain a negative
 	// amount. Preserve that raw value, but never use it as a refund.
-	if _, err := s.writer.ExecContext(ctx, `INSERT INTO usage_events(id,session_id,thread_id,node_id,harness,model,cost_usd,created_at) VALUES('legacy-negative','old','th','node','pi','m',-0.2,?)`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.writer, `INSERT INTO usage_events(id,session_id,thread_id,node_id,harness,model,cost_usd,created_at) VALUES('legacy-negative','old','th','node','pi','m',-0.2,?)`, time.Now().UTC().Format(time.RFC3339Nano))
 	sum, err := s.GetTelemetrySummary(ctx)
 	if err != nil || sum.TotalCostUSD != 0.5 || sum.EventCount != 5 || sum.CostReports != 1 {
 		t.Fatalf("got %+v %v", sum, err)

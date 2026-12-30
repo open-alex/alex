@@ -13,7 +13,7 @@ import (
 
 func TestRepositoryIdentityWorktreeAndNativeUsage(t *testing.T) {
 	ctx := t.Context()
-	base, _ := filepath.EvalSymlinks(t.TempDir())
+	base := realTemp(t)
 	dir := filepath.Join(base, "authorized")
 	conf := t.TempDir()
 	home := filepath.Join(base, "user")

@@ -97,9 +97,7 @@ func TestPatrolFailuresOnlyFromPrivateDeviceReports(t *testing.T) {
 	}
 	archived := failureReport(t, s.Store, local, ByOwner, now)
 	write(archived)
-	if _, err := s.Writer().ExecContext(ctx, "UPDATE threads SET archived_at=? WHERE id=?", nowRFC3339(), archived.ThreadID); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.Writer(), "UPDATE threads SET archived_at=? WHERE id=?", nowRFC3339(), archived.ThreadID)
 	for _, kind := range []string{"unverified", "others", "recalled", "interrupted", "confirmed"} {
 		ask, err := s.AppendMessage(ctx, domain.Message{ChatID: m.ChatID, ThreadID: m.ThreadID, SessionID: m.SessionID, SenderType: "user", Direction: "inbound", Recalled: kind == "recalled", Content: "[error: timeout] copied"})
 		if err != nil {
@@ -132,9 +130,7 @@ func TestPatrolFailuresReadOnlyRecognizedLegacyHeaders(t *testing.T) {
 	s := newMatters(t)
 	now := time.Now().UTC()
 	m := failureReport(t, s.Store, s.chat("web", "old", "owner"), ByOwner, now)
-	if _, err := s.Writer().ExecContext(ctx, "UPDATE threads SET begun_by='' WHERE id=?", m.ThreadID); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.Writer(), "UPDATE threads SET begun_by='' WHERE id=?", m.ThreadID)
 	old := func(sender, content string) domain.MessageID {
 		t.Helper()
 		id := domain.MessageID(domain.NewID("msg"))

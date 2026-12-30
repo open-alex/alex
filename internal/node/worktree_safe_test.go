@@ -25,10 +25,7 @@ const identity = "export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NA
 
 func newOwnDir(t *testing.T, first string) ownDir {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := realTemp(t)
 	o := ownDir{t, WorktreeRecord{SessionID: "ses", RepoRoot: filepath.Join(dir, "repo"), WorktreePath: filepath.Join(dir, "own")}}
 	// The cleaning that Git starts behind a commit takes a worktree that is just being
 	// added for a broken one.

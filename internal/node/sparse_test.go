@@ -211,9 +211,7 @@ func TestPutBackPastALockLeftBehind(t *testing.T) {
 			o.repo("echo TOKEN=mine > .env; mkdir out; echo report > out/report; echo staged > s; git add s; mkdir -p .git/refs/alex/kept")
 			o.own("echo x > x; git add x; git commit -qm x; echo y > y; echo more >> .gitignore")
 			lock := filepath.Join(o.RepoRoot, c.lock)
-			if err := os.WriteFile(lock, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeBytes(t, lock, nil)
 			staged, _ := os.ReadFile(filepath.Join(o.RepoRoot, ".git/index"))
 			res, err := MergeWorktree(t.Context(), o.WorktreeRecord, false, "")
 			if slices.Sort(res.Files); err != nil || !slices.Equal(res.Files, []string{".gitignore", "x", "y"}) || res.Cleaned == c.way {

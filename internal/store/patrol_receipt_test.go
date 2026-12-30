@@ -67,15 +67,11 @@ func TestPatrolFailureCommandBinding(t *testing.T) {
 	put("unknown", "nonexistent", "nonexistent")
 	put("legacy", "", "")
 	want("legacy", "current", "late")
-	if _, err := s.Writer().ExecContext(ctx, "UPDATE messages SET recalled=1 WHERE id=?", first); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.Writer(), "UPDATE messages SET recalled=1 WHERE id=?", first)
 	want("legacy", "current")
 	// Losing the latest input must not fall back to an older verified one.
 	ask("missing", "", true)
-	if _, err := s.Writer().ExecContext(ctx, `UPDATE instructions SET item=json_remove(item,'$.input_message_id') WHERE id='missing'`); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.Writer(), `UPDATE instructions SET item=json_remove(item,'$.input_message_id') WHERE id='missing'`)
 	put("no-input", "missing", "missing")
 	put("legacy-no-input", "", "")
 	want("legacy", "current")

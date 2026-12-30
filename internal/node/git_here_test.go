@@ -24,9 +24,7 @@ func repoAt(t *testing.T, dir string, dirty ...string) string {
 		}
 	}
 	for _, name := range dirty {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(dir, name), []byte("x"))
 	}
 	return dir
 }

@@ -26,9 +26,7 @@ func TestNameThreadLooksAgainWhenItWrites(t *testing.T) {
 		"a long one is cut":                     {openedBy: "owner", called: "在吗…", goal: "在吗，在就把税单都退回来", want: "在吗…"},
 		"it is to wait for something":           {openedBy: "owner", called: "在吗", goal: "把税号改对", want: "报税退回的原因"},
 		"he gave it a title": {want: "今年的税", before: func(id domain.ThreadID) {
-			if _, err := s.writer.ExecContext(t.Context(), `UPDATE threads SET title='今年的税' WHERE id=?`, string(id)); err != nil {
-				t.Fatal(err)
-			}
+			execFixture(t, t.Context(), s.writer, `UPDATE threads SET title='今年的税' WHERE id=?`, string(id))
 		}},
 		"he took a sentence back": {want: "在吗", before: func(id domain.ThreadID) {
 			if _, err := s.RecallMessageByExternalID(t.Context(), "om_2_"+string(id)); err != nil {

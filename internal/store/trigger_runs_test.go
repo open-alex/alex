@@ -251,9 +251,7 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 	turn(old, says(old, "handoff"), "done", "msg_answer", nil, "")
 	turn(old, says(old, "owner"), "failed", "api_5xx", nil, "")
 	turn(old, says(old, "handoff"), "done", "msg_other", nil, "") // that was the owner's
-	if _, err := s.writer.ExecContext(ctx, `DELETE FROM system_state WHERE key='task_runs_marked'`); err != nil {
-		t.Fatal(err)
-	}
+	execFixture(t, ctx, s.writer, `DELETE FROM system_state WHERE key='task_runs_marked'`)
 	if err := s.migrateInstructions(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -276,9 +274,8 @@ func TestRunOfATaskIsOneWhoeverEndedIt(t *testing.T) {
 	}
 }
 
-// Words that wait become a turn and the other way round, any number of times a second.
-// Whoever looks finds them in one place or the other.
-func TestTriggerPastMissesNothingOnItsWay(t *testing.T) {
+func runningTrigger(t *testing.T) (*Store, domain.Chat, domain.Thread, domain.Session) {
+	t.Helper()
 	ctx := t.Context()
 	s, _ := openTestStore(t)
 	chat, err := s.UpsertChat(ctx, domain.Chat{Channel: "trigger", ExternalChatID: "trigger:trg_1"})
@@ -293,6 +290,14 @@ func TestTriggerPastMissesNothingOnItsWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return s, chat, th, ses
+}
+
+// Words that wait become a turn and the other way round, any number of times a second.
+// Whoever looks finds them in one place or the other.
+func TestTriggerPastMissesNothingOnItsWay(t *testing.T) {
+	ctx := t.Context()
+	s, chat, th, ses := runningTrigger(t)
 	words, err := s.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: th.ID, SenderType: "user", SenderID: "trigger", Direction: "inbound", Content: "巡检服务"})
 	if err != nil {
 		t.Fatal(err)
@@ -346,19 +351,7 @@ func TestPutAwayLeavesWhatIsOnRecord(t *testing.T) {
 	}{"lost": {stays: 0}, "on record": {recorded: true, stays: 1}, "taken over by another session": {recorded: true, moved: true, stays: 1}} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			s, _ := openTestStore(t)
-			chat, err := s.UpsertChat(ctx, domain.Chat{Channel: "trigger", ExternalChatID: "trigger:trg_1"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			th, err := s.CreateThread(ctx, domain.Thread{ChatID: chat.ID, Title: "巡检"}, ByOwner)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ses, err := s.CreateSession(ctx, domain.Session{ThreadID: th.ID, NodeID: "nod_test", Harness: domain.HarnessCC, Status: domain.SessionRunning})
-			if err != nil {
-				t.Fatal(err)
-			}
+			s, chat, th, ses := runningTrigger(t)
 			m, err := s.AppendMessage(ctx, domain.Message{ChatID: chat.ID, ThreadID: th.ID, SessionID: ses.ID, SenderType: "user", SenderID: "trigger", Direction: "inbound", Content: "巡检服务"})
 			if err != nil {
 				t.Fatal(err)
@@ -372,14 +365,10 @@ func TestPutAwayLeavesWhatIsOnRecord(t *testing.T) {
 				if err := s.QueueDelivery(ctx, Delivery{Source: "chat", Payload: "{}", Firing: &Firing{Trigger: tr.ID, Trial: true, Message: m.ID}, Item: MissionMailboxItem{ID: "cmd_1", InputID: m.ID, SessionID: ses.ID, NodeID: "nod_test", ThreadID: th.ID}}); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := s.writer.ExecContext(ctx, `UPDATE triggers SET state_json=?`, packState(tr.State)); err != nil { // as it was read before
-					t.Fatal(err)
-				}
+				execFixture(t, ctx, s.writer, `UPDATE triggers SET state_json=?`, packState(tr.State)) // as it was read before
 			}
 			if c.moved {
-				if _, err := s.writer.ExecContext(ctx, `UPDATE instructions SET item=json_set(item,'$.session_id','ses_other')`); err != nil {
-					t.Fatal(err)
-				}
+				execFixture(t, ctx, s.writer, `UPDATE instructions SET item=json_set(item,'$.session_id','ses_other')`)
 			}
 			if err := s.PutAway(ctx, tr.ID, left); err != nil {
 				t.Fatal(err)

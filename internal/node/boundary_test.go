@@ -65,10 +65,7 @@ func limits(t *testing.T, d *Daemon, b protocol.Boundary, err error) string {
 }
 
 func testGrants(t *testing.T) map[string]*protocol.WorkspaceGrant {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	g := protocol.WorkspaceGrant{Work: filepath.Join(root, "work"), Scratch: filepath.Join(root, "scratch"), ReadOnly: []string{filepath.Join(root, "shared")}}
 	hosted := g
 	hosted.Checkout, hosted.Verification = filepath.Join(g.Work, "app"), "go-test"
@@ -277,10 +274,7 @@ func TestOutsiderNeverGetsMore(t *testing.T) {
 func TestOutsiderLists(t *testing.T) {
 	cfg := DaemonConfig{NodeDir: t.TempDir()}
 	grants := testGrants(t)
-	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	elsewhere := realTemp(t)
 	link := filepath.Join(grants["hosted"].Work, "link")
 	if err := os.Symlink(elsewhere, link); err != nil {
 		t.Fatal(err)

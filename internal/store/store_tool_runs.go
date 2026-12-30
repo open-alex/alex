@@ -471,28 +471,7 @@ func (s *Store) ListSessionsByStatus(ctx context.Context, status domain.SessionS
 	if err != nil {
 		return nil, err
 	}
-	var ids []domain.SessionID
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		ids = append(ids, domain.SessionID(id))
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	out := make([]domain.Session, 0, len(ids))
-	for _, id := range ids {
-		sess, err := s.GetSession(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, sess)
-	}
-	return out, nil
+	return loadByID(ctx, rows, s.GetSession)
 }
 
 // FinalizeRunningToolRuns transitions any still-running tool runs for sessionID
@@ -511,59 +490,16 @@ func finalizeRunningToolRuns(ctx context.Context, reader instructionReader, writ
 	if completedAt.IsZero() {
 		completedAt = time.Now().UTC()
 	}
-	type pending struct {
-		id         string
-		startedAt  string
-		durationMS int64
-	}
 	rows, err := reader.QueryContext(ctx,
-		`SELECT id, started_at, duration_ms
+		`SELECT id, started_at, duration_ms, ?
 		 FROM tool_runs
 		 WHERE session_id = ? AND status IN ('running', 'pending', 'started')`,
-		string(sessionID),
+		finalStatus, string(sessionID),
 	)
 	if err != nil {
 		return 0, err
 	}
-	var list []pending
-	for rows.Next() {
-		var p pending
-		if err := rows.Scan(&p.id, &p.startedAt, &p.durationMS); err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		list = append(list, p)
-	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if len(list) == 0 {
-		return 0, nil
-	}
-	doneStr := completedAt.UTC().Format(time.RFC3339Nano)
-	var updated int64
-	for _, p := range list {
-		dur := p.durationMS
-		if dur <= 0 {
-			if t := parseTime(p.startedAt); !t.IsZero() {
-				if d := completedAt.Sub(t).Milliseconds(); d > 0 {
-					dur = d
-				}
-			}
-		}
-		res, err := writer.ExecContext(ctx,
-			`UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ? AND status IN ('running','pending','started')`,
-			finalStatus, doneStr, dur, p.id,
-		)
-		if err != nil {
-			return updated, err
-		}
-		if n, err := res.RowsAffected(); err == nil {
-			updated += n
-		}
-	}
-	return updated, nil
+	return finishToolRuns(ctx, writer, rows, completedAt, `UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ? AND status IN ('running','pending','started')`)
 }
 
 // FinalizeOrphanedToolRuns cleans up tool runs left in running/pending/started
@@ -572,26 +508,32 @@ func (s *Store) FinalizeOrphanedToolRuns(ctx context.Context, completedAt time.T
 	if completedAt.IsZero() {
 		completedAt = time.Now().UTC()
 	}
-	type pending struct {
-		id            string
-		startedAt     string
-		durationMS    int64
-		sessionStatus string
-	}
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT t.id, t.started_at, t.duration_ms, COALESCE(s.status, '')
+		`SELECT t.id, t.started_at, t.duration_ms, CASE WHEN s.status=? THEN 'ok' ELSE 'interrupted' END
 		 FROM tool_runs t
 		 LEFT JOIN sessions s ON s.id = t.session_id
 		 WHERE t.status IN ('running', 'pending', 'started')
-		   AND COALESCE(s.status, '') NOT IN ('starting', 'running', 'waiting_approval')`,
+		   AND COALESCE(s.status, '') NOT IN ('starting', 'running', 'waiting_approval')`, domain.SessionCompleted,
 	)
 	if err != nil {
 		return 0, err
 	}
+	return finishToolRuns(ctx, s.writer, rows, completedAt, `UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ?`)
+}
+
+// Read and close the whole result before writing. Only the per-session update
+// rechecks the running status, since it may race with a tool finishing.
+func finishToolRuns(ctx context.Context, writer messageWriter, rows *sql.Rows, completedAt time.Time, update string) (int64, error) {
+	type pending struct {
+		id          string
+		startedAt   string
+		durationMS  int64
+		finalStatus string
+	}
 	var list []pending
 	for rows.Next() {
 		var p pending
-		if err := rows.Scan(&p.id, &p.startedAt, &p.durationMS, &p.sessionStatus); err != nil {
+		if err := rows.Scan(&p.id, &p.startedAt, &p.durationMS, &p.finalStatus); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
@@ -607,10 +549,6 @@ func (s *Store) FinalizeOrphanedToolRuns(ctx context.Context, completedAt time.T
 	doneStr := completedAt.UTC().Format(time.RFC3339Nano)
 	var updated int64
 	for _, p := range list {
-		finalStatus := "interrupted"
-		if p.sessionStatus == string(domain.SessionCompleted) {
-			finalStatus = "ok"
-		}
 		dur := p.durationMS
 		if dur <= 0 {
 			if t := parseTime(p.startedAt); !t.IsZero() {
@@ -619,10 +557,7 @@ func (s *Store) FinalizeOrphanedToolRuns(ctx context.Context, completedAt time.T
 				}
 			}
 		}
-		res, err := s.writer.ExecContext(ctx,
-			`UPDATE tool_runs SET status = ?, completed_at = ?, duration_ms = ? WHERE id = ?`,
-			finalStatus, doneStr, dur, p.id,
-		)
+		res, err := writer.ExecContext(ctx, update, p.finalStatus, doneStr, dur, p.id)
 		if err != nil {
 			return updated, err
 		}

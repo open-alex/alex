@@ -268,9 +268,7 @@ func TestWhatBringsAConversationBack(t *testing.T) {
 	check("at first, ")
 	// The power went between the column and what watches over it.
 	for _, name := range []string{"threads_back_on_words", "threads_back_on_work", "threads_back_on_question"} {
-		if _, err := x.s.writer.ExecContext(t.Context(), "DROP TRIGGER IF EXISTS "+name); err != nil {
-			t.Fatal(err)
-		}
+		execFixture(t, t.Context(), x.s.writer, "DROP TRIGGER IF EXISTS "+name)
 	}
 	if err := x.s.Close(); err != nil {
 		t.Fatal(err)

@@ -14,10 +14,7 @@ import (
 )
 
 func TestRegisteredConditionProbe(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	git := func(args ...string) string {
 		b, e := exec.CommandContext(t.Context(), "git", SafeGitArgs(append([]string{"-C", root}, args...)...)...).CombinedOutput()
 		if e != nil {
@@ -91,9 +88,7 @@ func TestRegressionProbeNeedsMatchingVersionAndArtifact(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := filepath.Join(d.jobDir(id), "alex")
-		if err := os.WriteFile(path, []byte("checked"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, path, []byte("checked"))
 		hash, err := release.FileHash(path)
 		if err != nil {
 			t.Fatal(err)
@@ -112,13 +107,10 @@ func TestRegressionProbeNeedsMatchingVersionAndArtifact(t *testing.T) {
 }
 
 func TestStageGitProbeReadsActualTarget(t *testing.T) {
-	parent, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	parent := realTemp(t)
 	root := filepath.Join(parent, ".alex-staging")
 	repo := filepath.Join(root, "work", "repo")
-	if err = os.MkdirAll(repo, 0700); err != nil {
+	if err := os.MkdirAll(repo, 0700); err != nil {
 		t.Fatal(err)
 	}
 	bare := filepath.Join(root, "integration.git")

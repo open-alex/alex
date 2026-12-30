@@ -93,9 +93,7 @@ func TestDirectoriesNobodyUsedAreRemoved(t *testing.T) {
 	if err := os.Mkdir(his, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(made, "a.txt"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(made, "a.txt"), nil)
 	long := time.Now().Add(-2 * unusedAfter)
 	for _, dir := range []string{made, asked, busy, his} {
 		if err := os.Chtimes(dir, long, long); err != nil {

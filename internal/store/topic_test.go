@@ -461,9 +461,7 @@ func oldConversations(t *testing.T, older string) {
 			t.Fatalf("%d conversations, %d messages, %d moves", threads, messages, moves)
 		}
 		// The program before it knows of no topics when it opens one.
-		if _, err := s.Writer().ExecContext(ctx, `INSERT OR IGNORE INTO threads(id,chat_id,agent_id,title,mission_id,status,created_at,updated_at,came_from) VALUES('thr_8','web','agt','退租','mis_1','completed',`+at+`,`+at+`,''),('thr_9','web','agt','比价','','completed',`+at+`,`+at+`,'thr_1')`); err != nil {
-			t.Fatal(err)
-		}
+		execFixture(t, ctx, s.Writer(), `INSERT OR IGNORE INTO threads(id,chat_id,agent_id,title,mission_id,status,created_at,updated_at,came_from) VALUES('thr_8','web','agt','退租','mis_1','completed',`+at+`,`+at+`,''),('thr_9','web','agt','比价','','completed',`+at+`,`+at+`,'thr_1')`)
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}

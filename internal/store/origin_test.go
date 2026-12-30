@@ -43,9 +43,7 @@ func TestOlderConversationsStayOpenAndUnguessed(t *testing.T) {
 		ids[channel] = th.ID
 	}
 	for _, col := range []string{"begun_by", "came_from"} {
-		if _, err := s.writer.ExecContext(ctx, "ALTER TABLE threads DROP COLUMN "+col); err != nil {
-			t.Fatal(err)
-		}
+		execFixture(t, ctx, s.writer, "ALTER TABLE threads DROP COLUMN "+col)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)

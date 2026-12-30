@@ -14,10 +14,10 @@ import (
 
 func TestOwnerOpensAllDirectories(t *testing.T) {
 	ctx := t.Context()
-	home, _ := filepath.EvalSymlinks(t.TempDir())
+	home := realTemp(t)
 	t.Setenv("HOME", home)
-	mine, _ := filepath.EvalSymlinks(t.TempDir())
-	elsewhere, _ := filepath.EvalSymlinks(t.TempDir())
+	mine := realTemp(t)
+	elsewhere := realTemp(t)
 	conf := t.TempDir()
 	file := filepath.Join(conf, "project-roots.json")
 	listed := func() (roots []string) {
@@ -32,9 +32,7 @@ func TestOwnerOpensAllDirectories(t *testing.T) {
 		return roots
 	}
 	b, _ := json.Marshal([]string{mine})
-	if err := os.WriteFile(file, b, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, file, b)
 	yes, no := true, false
 	ask := func(d *Daemon, open *bool) error {
 		_, err := d.projectDir(ctx, protocol.ProjectDirRequest{Path: elsewhere, InspectOnly: true, Everything: open})
@@ -94,13 +92,11 @@ func TestOwnerOpensAllDirectories(t *testing.T) {
 // go looking for others.
 func TestInventoryOfAnOpenDevice(t *testing.T) {
 	ctx := t.Context()
-	home, _ := filepath.EvalSymlinks(t.TempDir())
+	home := realTemp(t)
 	t.Setenv("HOME", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	conf := t.TempDir()
-	if err := os.WriteFile(filepath.Join(conf, "project-roots.json"), []byte(`["/"]`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(conf, "project-roots.json"), []byte(`["/"]`))
 	used, unused, hidden := filepath.Join(home, "used"), filepath.Join(home, "unused"), filepath.Join(home, ".cache", "made")
 	sessions := filepath.Join(home, ".claude", "projects", "unit")
 	if err := os.MkdirAll(sessions, 0700); err != nil {
@@ -113,9 +109,7 @@ func TestInventoryOfAnOpenDevice(t *testing.T) {
 	}
 	for id, dir := range map[string]string{"12345678-aaaa-bbbb-cccc-123456789123": used, "12345678-aaaa-bbbb-cccc-123456789124": hidden} {
 		b, _ := json.Marshal(map[string]any{"type": "user", "sessionId": id, "cwd": dir, "timestamp": time.Now().UTC().Format(time.RFC3339), "entrypoint": "cli", "message": map[string]string{"role": "user", "content": "fake"}})
-		if err := os.WriteFile(filepath.Join(sessions, id+".jsonl"), b, 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(sessions, id+".jsonl"), b)
 	}
 	look := func() protocol.RepositoryInventory {
 		return repositoryMap(ctx, conf, []protocol.SessionDirs{{Days: 90}})

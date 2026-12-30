@@ -17,16 +17,13 @@ import (
 )
 
 func TestManagedCodexHome(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	host := filepath.Join(root, "personal")
 	cfg := filepath.Join(host, ".codex")
-	if err = os.MkdirAll(cfg, 0700); err != nil {
+	if err := os.MkdirAll(cfg, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(cfg, "config.toml"), []byte(`model="sample"
+	if err := os.WriteFile(filepath.Join(cfg, "config.toml"), []byte(`model="sample"
 model_provider="mock"
 service_tier="fast"
 [model_providers.mock]
@@ -69,12 +66,12 @@ enabled=true
 		}
 	}
 	p.Skills[0].Content = "altered"
-	if _, _, err = d.managedCodex(t.Context(), p, d.grant.Work, nil); err == nil {
+	if _, _, err := d.managedCodex(t.Context(), p, d.grant.Work, nil); err == nil {
 		t.Fatal("accepted modified skill")
 	}
 	p.Skills[0].Name = "../other"
 	p.SkillDigest = protocol.SkillDigest(p.Skills)
-	if _, _, err = d.managedCodex(t.Context(), p, d.grant.Work, nil); err == nil {
+	if _, _, err := d.managedCodex(t.Context(), p, d.grant.Work, nil); err == nil {
 		t.Fatal("invalid folder")
 	}
 }
@@ -101,9 +98,7 @@ func TestManagedCommitsAreTheOwners(t *testing.T) {
 	if _, g, err := d.managedCodex(t.Context(), p, d.grant.Work, nil); err != nil || g.GitConfig != "" {
 		t.Fatal("made up who he is", g, err)
 	}
-	if err := os.WriteFile(filepath.Join(host, ".gitconfig"), []byte("[user]\n\tname = \"林 \\\"小\\\" 满\"\n\temail = lin@example.com\n[alias]\n\tx = !false\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(host, ".gitconfig"), []byte("[user]\n\tname = \"林 \\\"小\\\" 满\"\n\temail = lin@example.com\n[alias]\n\tx = !false\n"))
 	for _, want := range []string{`林 "小" 满 <lin@example.com> `, `林 "小" 满 <work@example.com> `} {
 		_, g, err := d.managedCodex(t.Context(), p, d.grant.Work, nil)
 		if err != nil {

@@ -113,6 +113,34 @@ func commitAt(ctx context.Context, repo, id string) (commit, subject string, err
 	return commit, boundNodeField(strings.TrimSpace(subject), 384), nil
 }
 
+// locateCommit checks each allowed repository once, in the order the directories
+// were supplied. A wait and a request for the diff must choose the same one.
+func (d *Daemon) locateCommit(ctx context.Context, dirs []string, id string) (repo, commit, subject string, err error) {
+	var looked []string
+	var why error
+	for _, dir := range dirs {
+		repo := repositoryOf(ctx, dir)
+		if repo == "" || slices.Contains(looked, repo) {
+			continue
+		}
+		if err := d.mayLookIn(repo); err != nil {
+			why = cmp.Or(why, say.Errorf("%s：%w", repo, err))
+			continue
+		}
+		looked = append(looked, repo)
+		if commit, subject, err := commitAt(ctx, repo, id); err == nil {
+			return repo, commit, subject, nil
+		}
+	}
+	if ctx.Err() != nil {
+		return "", "", "", say.Errorf("设备没来得及找到这个提交")
+	}
+	if len(looked) > 0 {
+		return "", "", "", say.Errorf("%s 里没有提交 %s", strings.Join(looked, say.T("、")), id)
+	}
+	return "", "", "", cmp.Or(why, say.Errorf("%s 不在 Git 仓库里", strings.Join(dirs[:min(3, len(dirs))], say.T("、"))))
+}
+
 // findCommit finds the repository to look at among the directories somebody worked in:
 // the first that has the commit. It refuses what would be waited for in vain.
 func (d *Daemon) findCommit(ctx context.Context) func(protocol.CommitQuery) (any, error) {
@@ -122,34 +150,14 @@ func (d *Daemon) findCommit(ctx context.Context) func(protocol.CommitQuery) (any
 		if err := validWait(ctx, q.Commit, q.Branch); err != nil {
 			return nil, err
 		}
-		var looked []string
-		var why error
-		for _, dir := range q.Dirs {
-			repo := repositoryOf(ctx, dir)
-			if repo == "" || slices.Contains(looked, repo) {
-				continue
-			}
-			if err := d.mayLookIn(repo); err != nil {
-				why = cmp.Or(why, say.Errorf("%s：%w", repo, err))
-				continue
-			}
-			looked = append(looked, repo)
-			_, subject, err := commitAt(ctx, repo, q.Commit)
-			if err != nil {
-				continue
-			}
-			if err := d.canArrive(ctx, repo, q.Branch); err != nil {
-				return nil, err
-			}
-			return protocol.CommitPlace{Repository: repo, Subject: subject}, nil
+		repo, _, subject, err := d.locateCommit(ctx, q.Dirs, q.Commit)
+		if err != nil {
+			return nil, err
 		}
-		if ctx.Err() != nil {
-			return nil, say.Errorf("设备没来得及找到这个提交")
+		if err := d.canArrive(ctx, repo, q.Branch); err != nil {
+			return nil, err
 		}
-		if len(looked) > 0 {
-			return nil, say.Errorf("%s 里没有提交 %s", strings.Join(looked, say.T("、")), q.Commit)
-		}
-		return nil, cmp.Or(why, say.Errorf("%s 不在 Git 仓库里", strings.Join(q.Dirs[:min(3, len(q.Dirs))], say.T("、"))))
+		return protocol.CommitPlace{Repository: repo, Subject: subject}, nil
 	}
 }
 

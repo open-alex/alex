@@ -19,15 +19,13 @@ import (
 func TestRepositoryScanScope(t *testing.T) {
 	ctx := t.Context()
 	node := t.TempDir()
-	root, _ := filepath.EvalSymlinks(t.TempDir())
+	root := realTemp(t)
 	outside := t.TempDir()
 	if _, err := scanRepositories(ctx, node, ""); err == nil {
 		t.Fatal("missing grant")
 	}
 	b, _ := json.Marshal([]string{root})
-	if err := os.WriteFile(filepath.Join(node, "project-roots.json"), b, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(node, "project-roots.json"), b)
 	for _, path := range []string{outside, filepath.Join(root, ".hidden"), filepath.Join(root, "src", "repo"), filepath.Join(root, "vendor", "third")} {
 		if err := exec.CommandContext(ctx, "git", "init", "-q", path).Run(); err != nil {
 			t.Fatal(err)
@@ -82,11 +80,9 @@ func TestTimedOutLookupAnswersAndKeepsDeviceOnline(t *testing.T) {
 	defer func() { _ = c.CloseNow() }()
 
 	node := t.TempDir()
-	root, _ := filepath.EvalSymlinks(t.TempDir())
+	root := realTemp(t)
 	b, _ := json.Marshal([]string{root})
-	if err := os.WriteFile(filepath.Join(node, "project-roots.json"), b, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(node, "project-roots.json"), b)
 	d := &Daemon{cfg: DaemonConfig{NodeDir: node}, dirSlots: make(chan struct{}, 1)}
 	late, stop := context.WithDeadline(ctx, time.Now())
 	defer stop()

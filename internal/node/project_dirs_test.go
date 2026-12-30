@@ -13,10 +13,7 @@ import (
 
 func TestProjectDirectoryPolicy(t *testing.T) {
 	nodeDir := t.TempDir()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	t.Setenv("HOME", root)
 	ctx := t.Context()
 	browse := func(path string) (protocol.ProjectDirResult, error) {
@@ -26,9 +23,7 @@ func TestProjectDirectoryPolicy(t *testing.T) {
 		t.Fatal("no policy should deny")
 	}
 	raw, _ := json.Marshal([]string{root})
-	if err := os.WriteFile(filepath.Join(nodeDir, "project-roots.json"), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(nodeDir, "project-roots.json"), raw)
 	for _, name := range []string{"前端 空格", ".hidden", "svn/.svn", "app/sub"} {
 		if err := os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
@@ -37,9 +32,7 @@ func TestProjectDirectoryPolicy(t *testing.T) {
 	if err := exec.CommandContext(ctx, "git", "init", "-q", filepath.Join(root, "app")).Run(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("not browsable"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(root, "note.txt"), []byte("not browsable"))
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "outside")); err != nil {
 		t.Fatal(err)
 	}

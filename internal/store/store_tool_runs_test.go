@@ -174,3 +174,34 @@ func TestAgentScopeSurvivesCompletionAndStop(t *testing.T) {
 		t.Fatal(view.ToolRuns)
 	}
 }
+
+func TestFinalizeToolRunsBySessionAndAfterRestart(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx, start := t.Context(), time.Now().UTC()
+	for id, state := range map[domain.SessionID]domain.SessionStatus{"done": domain.SessionCompleted, "live": domain.SessionRunning} {
+		if _, err := s.CreateSession(ctx, domain.Session{ID: id, Status: state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, status := range map[domain.SessionID]string{"done": "started", "live": "running", "gone": "pending"} {
+		if _, err := s.UpsertToolRun(ctx, domain.ToolRun{SessionID: id, StartedAt: start, Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := start.Add(25 * time.Millisecond)
+	if n, err := s.FinalizeOrphanedToolRuns(ctx, end); err != nil || n != 2 {
+		t.Fatalf("orphans: %d %v", n, err)
+	}
+	if n, err := s.FinalizeRunningToolRuns(ctx, "live", "stopped", end); err != nil || n != 1 {
+		t.Fatalf("live: %d %v", n, err)
+	}
+	if n, err := s.FinalizeRunningToolRuns(ctx, "live", "", end); err != nil || n != 0 {
+		t.Fatalf("settled twice: %d %v", n, err)
+	}
+	for id, status := range map[domain.SessionID]string{"done": "ok", "live": "stopped", "gone": "interrupted"} {
+		runs, err := s.ListToolRunsBySession(ctx, id, 0)
+		if err != nil || len(runs) != 1 || runs[0].Status != status || runs[0].DurationMS != 25 || runs[0].CompletedAt == nil || !runs[0].CompletedAt.Equal(end) {
+			t.Errorf("%s: %+v %v", id, runs, err)
+		}
+	}
+}

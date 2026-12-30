@@ -12,10 +12,7 @@ import (
 )
 
 func TestWorkspaceGrant(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	dir := func(s string) string {
 		p := filepath.Join(root, s)
 		if e := os.Mkdir(p, 0700); e != nil {
@@ -28,9 +25,7 @@ func TestWorkspaceGrant(t *testing.T) {
 		t.Fatalf("without opt-in: %v %v", g, e)
 	}
 	write := func(b []byte) {
-		if err := os.WriteFile(filepath.Join(nodeDir, "workspace-grant.json"), b, 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(nodeDir, "workspace-grant.json"), b)
 	}
 	for _, bad := range []string{"", "null", "{}", `{"work_root":"/","scratch_root":"/"}`, `{"unknown":true}`, `{}{}`} {
 		write([]byte(bad))
@@ -65,20 +60,17 @@ func TestWorkspaceGrant(t *testing.T) {
 }
 
 func TestWorkspaceApprovals(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := realTemp(t)
 	g := &protocol.WorkspaceGrant{Work: filepath.Join(root, "work"), Scratch: filepath.Join(root, "tmp")}
 	for _, p := range []string{g.Work, g.Scratch, filepath.Join(root, "work-other")} {
-		if err = os.Mkdir(p, 0700); err != nil {
+		if err := os.Mkdir(p, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err = os.WriteFile(filepath.Join(p, "report"), []byte("test"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(p, "report"), []byte("test"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err = os.Symlink(filepath.Join(root, "work-other"), filepath.Join(g.Work, "link")); err != nil {
+	if err := os.Symlink(filepath.Join(root, "work-other"), filepath.Join(g.Work, "link")); err != nil {
 		t.Fatal(err)
 	}
 	event := func(command string, extra map[string]any) protocol.AdapterEvent {
@@ -199,9 +191,7 @@ func TestDeviceTellsThatClaudeAnswersNobodyElse(t *testing.T) {
 	for key, alone := range map[string]any{"": true, "sk-stand-in": nil, "in a file": nil} {
 		if key == "in a file" {
 			key = ""
-			if err := os.WriteFile(filepath.Join(own, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-KEY"}}`), 0600); err != nil {
-				t.Fatal(err)
-			}
+			writeBytes(t, filepath.Join(own, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-KEY"}}`))
 		} else if err := os.RemoveAll(filepath.Join(own, ".credentials.json")); err != nil {
 			t.Fatal(err)
 		}
@@ -225,10 +215,7 @@ func TestDeviceTellsWhichTierTheProgramWorksIn(t *testing.T) {
 }
 
 func TestLimitedDeviceSaysWhyItTurnsAJobDown(t *testing.T) {
-	work, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	work := realTemp(t)
 	g := &protocol.WorkspaceGrant{Work: work}
 	for want, got := range map[string]error{
 		"这台设备限定了目录，不能用「完全放开」。换成「询问」或「自动」，或者换一台设备": noFullAccess(g, domain.PermBypass),

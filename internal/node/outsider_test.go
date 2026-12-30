@@ -228,9 +228,7 @@ func TestClaudeOutsiderRenewsWithTheDispatchedModel(t *testing.T) {
 	for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} {
 		t.Setenv(key, "")
 	}
-	if err := os.WriteFile(filepath.Join(l.claude, "settings.json"), []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeBytes(t, filepath.Join(l.claude, "settings.json"), []byte("{}"))
 	const script = `#!/bin/sh
 set -eu
 root=$(dirname "$0")
@@ -254,9 +252,7 @@ esac
 	}
 	d := &Daemon{cfg: DaemonConfig{Adapters: map[domain.HarnessKind]protocol.HarnessAdapter{domain.HarnessCC: adapter.NewClaudeAdapter(bin, "")}}}
 	for _, model := range []string{"sonnet", "", "default"} {
-		if err := os.WriteFile(filepath.Join(l.claude, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-OLD","expiresAt":1}}`), 0600); err != nil {
-			t.Fatal(err)
-		}
+		writeBytes(t, filepath.Join(l.claude, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"MARK-OLD","expiresAt":1}}`))
 		q := question("q", "thread", "MARK-QUESTION")
 		q.Turn.Harness, q.Turn.Model = domain.HarnessCC, model
 		if got := d.inRoom(t.Context(), q); got.Text != "ok" || got.Failed != "" {
