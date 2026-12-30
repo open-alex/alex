@@ -3,13 +3,15 @@ package connector
 import (
 	"context"
 	"encoding/json"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func sample() *mcp.Server {
@@ -98,5 +100,49 @@ func TestPasteKeepsOnlyNamedCredentialReferences(t *testing.T) {
 		if _, err := Parse(raw); err == nil || strings.Contains(err.Error(), "sample") {
 			t.Errorf("accepted or echoed an invalid credential reference: %v", err)
 		}
+	}
+}
+
+func TestPinnedDescriptionAndParameters(t *testing.T) {
+	dir := t.TempDir()
+	var variant atomic.Int32
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		s := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+		description := strings.Repeat("查", 1000) + "a"
+		typ := "string"
+		switch variant.Load() {
+		case 1:
+			description = strings.Repeat("查", 1000) + "b"
+		case 2:
+			typ = "integer"
+		case 3:
+			description = "ghp_" + strings.Repeat("a", 32)
+		}
+		s.AddTool(&mcp.Tool{Name: "read", Description: description, InputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": typ}}}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return nil, nil })
+		return s
+	}, nil))
+	defer srv.Close()
+	config := `{"fixture":{"url":"` + srv.URL + `"}}`
+	if err := os.WriteFile(filepath.Join(dir, "connectors.json"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := Parse(`{"mcpServers":` + config + "}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func() Result { return Run(t.Context(), dir, Request{Ref: ref}) }
+	first := list()
+	if len(first.Tools) != 1 || first.Tools[0].Description == nil || *first.Tools[0].Description != strings.Repeat("查", 1000) {
+		t.Fatal("wrong description preview", first.Error)
+	}
+	for _, v := range []int32{1, 2} {
+		variant.Store(v)
+		if next := list(); len(next.Tools) != 1 || next.Tools[0].Digest == first.Tools[0].Digest {
+			t.Fatal("change did not affect pin", v, next.Error)
+		}
+	}
+	variant.Store(3)
+	if result := list(); result.Error == "" || len(result.Tools) != 0 {
+		t.Fatal("sensitive description disclosed")
 	}
 }

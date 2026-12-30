@@ -26,6 +26,7 @@ type connection struct {
 	Node           domain.NodeID
 	Tools          []connector.Tool
 	Allowed        map[string]bool
+	Reads          map[string]bool // owner decision, independent of MCP annotations
 	Sources        map[string]sourceSnapshot
 }
 type sourceSnapshot struct {
@@ -38,9 +39,11 @@ type connections struct {
 	History  []string
 }
 type connectionAction struct {
-	Action, Config, Name, Tool, Pick string
-	Revision                         int
-	Node                             domain.NodeID
+	Action, Config, Name, Tool, Pick, Digest string
+	ReadOnly                                 bool
+	definitionChanged                        bool
+	Revision                                 int
+	Node                                     domain.NodeID
 }
 
 func (h *Hub) connections(ctx context.Context) (connections, error) {
@@ -53,6 +56,15 @@ func (h *Hub) connections(ctx context.Context) (connections, error) {
 		return v, e
 	}
 	e = json.Unmarshal([]byte(raw), &v)
+	// Old grants predate the review of descriptions. A fresh inspection and
+	// explicit grant are required, even when the remote digest still matches.
+	for name, c := range v.Items {
+		if c.Reads == nil {
+			c.Allowed = map[string]bool{}
+			c.Reads = map[string]bool{}
+			v.Items[name] = c
+		}
+	}
 	return v, e
 }
 func (h *Hub) runConnector(ctx context.Context, node domain.NodeID, q connector.Request) connector.Result {
@@ -111,7 +123,7 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		if a.Node == "" && ref.Kind != "http" {
 			return v, say.Errorf("stdio 必须选择设备")
 		}
-		c = connection{Origin: origin, ScanID: a.Pick, Ref: ref, Node: a.Node, Allowed: map[string]bool{}, Sources: map[string]sourceSnapshot{}}
+		c = connection{Origin: origin, ScanID: a.Pick, Ref: ref, Node: a.Node, Allowed: map[string]bool{}, Reads: map[string]bool{}, Sources: map[string]sourceSnapshot{}}
 	case "pause", "resume":
 		if a.Tool != "" || len(c.Allowed) == 0 {
 			return v, stale
@@ -129,8 +141,9 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		next.Tools = result.Tools
 		for name := range c.Allowed {
 			before, after := c.tool(name), next.tool(name)
-			if before == nil || after == nil || before.Digest != after.Digest {
+			if before == nil || after == nil || after.Description == nil || before.Digest != after.Digest {
 				delete(next.Allowed, name)
+				delete(next.Reads, name)
 				delete(next.Sources, name)
 			}
 		}
@@ -141,15 +154,24 @@ func (h *Hub) changeConnection(ctx context.Context, a connectionAction) (connect
 		}
 		switch a.Action {
 		case "grant":
+			if t.Description == nil || a.Digest != t.Digest || c.Allowed[a.Tool] {
+				return v, stale
+			}
 			c.Allowed[a.Tool] = true
+			c.Reads[a.Tool] = a.ReadOnly
+			delete(c.Sources, a.Tool)
 		case "revoke":
+			if a.definitionChanged {
+				t.Description = nil // require a fresh inspection before another grant
+			}
 			delete(c.Allowed, a.Tool)
+			delete(c.Reads, a.Tool)
 			delete(c.Sources, a.Tool)
 		default:
-			if c.Paused || !c.Allowed[a.Tool] || !t.ReadOnly {
-				return v, say.Errorf("仅支持已授权且声明只读的无参知识工具")
+			if c.Paused || !c.Allowed[a.Tool] || !c.Reads[a.Tool] {
+				return v, say.Errorf("仅支持你标为只读的无参知识工具")
 			}
-			r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest})
+			r := v.invoke(ctx, h, c, t, nil)
 			if r.Error != "" {
 				return v, errors.New(r.Error)
 			}
@@ -279,6 +301,7 @@ func (h *Hub) externalSources(ctx context.Context, s domain.Session, query strin
 type connectorArgs struct {
 	Service, Tool, Digest, RequestID string
 	Arguments                        map[string]any
+	Direct                           bool `json:",omitempty"`
 }
 
 func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw json.RawMessage) (any, error) {
@@ -299,6 +322,7 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 		for name, c := range v.Items {
 			for _, t := range c.Tools {
 				if !c.Paused && c.Allowed[t.Name] {
+					t.ReadOnly = c.Reads[t.Name]
 					t.Digest = v.pin(c, &t)
 					out[name] = append(out[name], t)
 				}
@@ -312,13 +336,13 @@ func (h *Hub) extension(ctx context.Context, s domain.Session, list bool, raw js
 		return out, nil
 	}
 	var a connectorArgs
-	if json.Unmarshal(raw, &a) != nil || a.RequestID == "" || len(a.RequestID) > 96 {
+	if json.Unmarshal(raw, &a) != nil || !a.validID() {
 		return nil, denied
 	}
 	if name, ok := strings.CutPrefix(a.Service, "plugin:"); ok {
 		item := ex.Items[name]
 		input, hasText := a.Arguments["text"].(string)
-		if !item.Enabled || item.Spec.Event != "Plugin" || a.Tool != "run" || pluginPin(item, ex.Revision) != a.Digest || !hasText || len(a.Arguments) != 1 || len(input) > 8192 {
+		if a.Direct || !item.Enabled || item.Spec.Event != "Plugin" || a.Tool != "run" || pluginPin(item, ex.Revision) != a.Digest || !hasText || len(a.Arguments) != 1 || len(input) > 8192 {
 			return nil, denied
 		}
 		key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
@@ -345,14 +369,19 @@ func (v connections) pin(c connection, t *connector.Tool) string {
 func (h *Hub) callConnection(ctx context.Context, s domain.Session, v connections, a connectorArgs) (any, error) {
 	c := v.Items[a.Service]
 	t := c.tool(a.Tool)
-	if a.RequestID == "" || len(a.RequestID) > 96 || c.Paused || t == nil || !c.Allowed[a.Tool] || a.Digest != v.pin(c, t) {
+	if !a.validID() || !v.authorized(a) {
 		return nil, say.Errorf("连接未授权、参数不符或版本已变化")
+	}
+	// Native calls have no caller-supplied id. Match approvals on the exact
+	// pinned envelope first, then issue a distinct receipt per execution.
+	if a.Direct {
+		a.RequestID = domain.NewID("ext")
 	}
 	key := "connector-run:" + domain.ComputeHash(string(s.ID), a.RequestID)
 	if !h.store.ClaimAction(ctx, key) {
 		return nil, say.Errorf("请求已提交，请核对原回执，未重复执行")
 	}
-	r := h.runConnector(ctx, c.Node, connector.Request{Ref: c.Ref, Tool: t.Name, Digest: t.Digest, Args: a.Arguments})
+	r := v.invoke(ctx, h, c, t, a.Arguments)
 	if r.Error != "" {
 		return nil, errors.New(r.Error)
 	}

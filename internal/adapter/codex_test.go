@@ -447,19 +447,25 @@ func TestCodexShowsAlexToolsFromTheStart(t *testing.T) {
 	const full, quiet = `"mcp_servers.alex.omit_tools_from":["deferred"]`, `"tools.experimental_request_user_input.enabled":false`
 	for _, tc := range []struct {
 		method, resume, shim string
+		ext                  int
 	}{
-		{"thread/start", "", "alex"},
-		{"thread/resume", "native", "alex"},
-		{"thread/start", "", ""}, // Codex refuses a server it cannot start
+		{"thread/start", "", "alex", 0},
+		{"thread/start", "", "alex", 1},
+		{"thread/resume", "native", "alex", 1},
+		{"thread/start", "", "", 0}, // Codex refuses a server it cannot start
 	} {
 		heard := filepath.Join(t.TempDir(), "heard")
-		a := NewCodexAdapter(script(t, `while read -r line; do
-case "$line" in *'"`+tc.method+`"'*) printf '%s' "$line" > "`+heard+`"; exit ;; esac; done`), tc.shim)
-		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "ses", CWD: t.TempDir(), UserPrompt: "一分钟后叫我", ResumeRef: tc.resume, MCPSocketPath: "mcp.sock", CleanEnv: os.Environ()}); err != nil {
+		a := NewCodexAdapter(script(t, `echo "$@" > "`+heard+`"
+while read -r line; do
+case "$line" in *'"`+tc.method+`"'*) printf '%s' "$line" >> "`+heard+`"; exit ;; esac; done`), tc.shim)
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{ExtRevision: tc.ext, SessionID: "ses", CWD: t.TempDir(), UserPrompt: "一分钟后叫我", ResumeRef: tc.resume, MCPSocketPath: "mcp.sock", CleanEnv: os.Environ()}); err != nil {
 			t.Fatal(err)
 		}
 		turnEnd(t, a)
 		got, err := os.ReadFile(heard)
+		if strings.Contains(string(got), "mcp_servers.alex_ext.command") != (tc.ext > 0) || strings.Contains(string(got), "--ext") != (tc.ext > 0) || strings.Contains(string(got), "alex_ext.omit_tools_from") {
+			t.Errorf("wrong external tools: %s", got)
+		}
 		if err != nil || strings.Contains(string(got), full) != (tc.shim != "") || !strings.Contains(string(got), quiet) {
 			t.Errorf("%s with %q: %s %v", tc.method, tc.shim, got, err)
 		}

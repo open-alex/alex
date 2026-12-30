@@ -1262,6 +1262,10 @@ msgstr "Alex, {at}"
 msgid "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也不会交给执行器。"
 msgstr "The App Secret is stored encrypted on the computer Alex runs on. It is never shown again and never handed to a harness."
 
+#: src/pages/ConnectorCard.tsx
+msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。"
+msgstr "Claude Code and Codex can find authorized tools on demand. agy and Pi do not support this yet. Group chats can only use read-only tools you also select in their profile."
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "Claude 或 Codex"
 msgstr "Claude or Codex"
@@ -2372,6 +2376,14 @@ msgstr "It keeps its records, and the credentials it had before stop working"
 msgid "会改"
 msgstr "Changes things"
 
+#: src/pages/ConnectorCard.tsx
+msgid "会改东西"
+msgstr "Can make changes"
+
+#: src/pages/ProfileEditor.tsx
+msgid "会改东西，群里不能用"
+msgstr "Can make changes, unavailable in groups"
+
 #: src/pages/ProfileExtras.tsx
 msgid "会没了：{l}"
 msgstr "Goes away: {l}"
@@ -2623,10 +2635,6 @@ msgstr "While you were away for {0}: {counts}"
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 msgstr "Your own Alex is not listed here. Set what it calls you and how it talks to you in <0>Settings</0>, and connect its Feishu bot under <1>Channels</1>."
-
-#: src/pages/ConnectorCard.tsx
-msgid "你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。"
-msgstr "Your main assistant can use these in your own conversations, on the web page and in Feishu direct messages. After importing, authorize each tool. Every call also needs your approval on the web page."
 
 #: src/pages/ExtensionCard.tsx
 msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
@@ -4800,6 +4808,10 @@ msgstr "Applies only to this new conversation until you change it."
 msgid "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
 msgstr "Up to eight active notes are used in your conversations on this topic. Recalled messages are excluded."
 
+#: src/pages/ProfileEditor.tsx
+msgid "只有在 MCP 设置里授权为「只读」、在这里选为「只查」的工具，群里才能用。"
+msgstr "Groups can only use tools marked read-only in MCP settings and set to lookup only here."
+
 #: src/components/chat/TakeOver.tsx
 msgid "只有本人能在网页里打开终端。"
 msgstr "Only the owner can open a terminal on this page."
@@ -4855,15 +4867,13 @@ msgstr "Show only this topic"
 msgid "只移除记录，保留原话。"
 msgstr "Remove just the note and keep your message."
 
-#: src/pages/ProfileEditor.tsx
-msgid "只能从你已经允许的里面选。在群里只用得上标成只查的。"
-msgstr "Only what you have allowed already. In groups only those marked as read-only are used."
-
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
 
 #: src/lib/permission.ts
+#: src/pages/ConnectorCard.tsx
+#: src/pages/ProfileEditor.tsx
 msgid "只读"
 msgstr "Read-only"
 
@@ -9916,9 +9926,9 @@ msgstr "Blocked"
 msgid "服务改过它，去掉再选一次"
 msgstr "The service changed it. Remove it and pick it again"
 
-#: src/pages/ProfileEditor.tsx
-msgid "服务自己说只查"
-msgstr "The service says it only reads"
+#: src/pages/ConnectorCard.tsx
+msgid "服务没有提供说明"
+msgstr "The service provided no description."
 
 #: src/pages/repositoryTree.ts
 #: src/pages/RepositoryTreeView.tsx
@@ -14159,6 +14169,10 @@ msgstr "Look at the attachment and give me your analysis."
 msgid "请核对当前实例与登记身份。"
 msgstr "Check the current instance and the registered identity."
 
+#: src/pages/ConnectorCard.tsx
+msgid "请核对每个工具的说明和参数。授权后，模型能看到参数和最多 1000 字的说明。你标为只读的工具直接运行，会改东西的每次都要你在网页批准。服务自己的声明仅供参考。"
+msgstr "Review each tool’s description and parameters. Once authorized, the model sees the parameters and up to 1,000 characters of the description. Tools you mark read-only run immediately. Tools that can make changes require your approval on the web every time. The service’s own label is only a hint."
+
 #: src/pages/ChannelsPage.tsx
 msgid "请检查网络，或查看 Alex 的日志。"
 msgstr "Check the network, or look at Alex's log."
@@ -14219,6 +14233,10 @@ msgstr "Choose dark text on a light background with at least 4.5:1 contrast."
 #: src/components/chat/MarkdownMessage.tsx
 msgid "请选择路径复制"
 msgstr "Select a path to copy"
+
+#: src/pages/ConnectorCard.tsx
+msgid "请重新检查工具，核对说明和参数后再授权。若仍看不到说明，请更新执行端。"
+msgstr "Inspect the tools again and review their descriptions and parameters before authorizing. If descriptions are still unavailable, update the device software."
 
 #: src/lib/attachments.ts
 msgid "读不到内容。文件夹请先压缩成一个文件"
@@ -14316,6 +14334,10 @@ msgstr "Call and sync knowledge"
 #: src/components/chat/chatUtils.ts
 msgid "调用授权工具"
 msgstr "Use authorized tool"
+
+#: src/pages/ConnectorCard.tsx
+msgid "调用权限"
+msgstr "Call permission"
 
 #: src/pages/ChannelsPage.tsx
 msgid "账号区域"

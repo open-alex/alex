@@ -41,6 +41,10 @@ type rpcError struct {
 //   - Serves deterministic sorted RegisteredMCPTools on "tools/list", or with ask
 //     only the one that asks the owner, or only those named, or with desk also DeskTools.
 func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask, desk bool, only ...string) error {
+	return serve(ctx, r, w, sockPath, sessionID, ask, desk, nil, only...)
+}
+
+func serve(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask, desk bool, ext *external, only ...string) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var wmu sync.Mutex
@@ -64,6 +68,18 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 	} else if desk {
 		tools = append(tools, protocol.DeskTools()...)
 		slices.SortFunc(tools, func(a, b protocol.ToolPolicy) int { return cmp.Compare(a.Name, b.Name) })
+	}
+	var offered any = tools
+	init := map[string]any{
+		"protocolVersion": "2024-11-05",
+		"capabilities":    map[string]any{"tools": map[string]any{}},
+		"serverInfo":      map[string]any{"name": "alex-mcp-shim", "version": version.Version},
+	}
+	invoke := callTool
+	if ext != nil {
+		offered, invoke = ext.tools, ext.invoke
+		init["serverInfo"] = map[string]any{"name": "alex_ext", "version": version.Version}
+		init["instructions"] = ext.instructions
 	}
 	for sc.Scan() {
 		if ctx.Err() != nil {
@@ -89,19 +105,15 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 			}
 		case "initialize":
 			if err := writeResp(rpcResponse{
-				ID: req.ID,
-				Result: map[string]any{
-					"protocolVersion": "2024-11-05",
-					"capabilities":    map[string]any{"tools": map[string]any{}},
-					"serverInfo":      map[string]any{"name": "alex-mcp-shim", "version": version.Version},
-				},
+				ID:     req.ID,
+				Result: init,
 			}); err != nil {
 				return err
 			}
 		case "tools/list":
 			if err := writeResp(rpcResponse{
 				ID:     req.ID,
-				Result: map[string]any{"tools": tools},
+				Result: map[string]any{"tools": offered},
 			}); err != nil {
 				return err
 			}
@@ -115,7 +127,7 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 				continue
 			}
 			call := func() {
-				_ = writeResp(rpcResponse{ID: req.ID, Result: callTool(sockPath, protocol.MCPProxyRequest{
+				_ = writeResp(rpcResponse{ID: req.ID, Result: invoke(sockPath, protocol.MCPProxyRequest{
 					SessionID: sessionID,
 					ToolName:  params.Name,
 					Arguments: params.Arguments,

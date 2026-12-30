@@ -43,7 +43,11 @@ func TestConnectionScopeAndRevisions(t *testing.T) {
 	act := func(action, tool string) {
 		t.Helper()
 		var e error
-		v, e = h.changeConnection(ctx, connectionAction{Revision: v.Revision, Config: `{"mcpServers":` + config + "}", Name: "fixture", Tool: tool, Action: action})
+		digest := ""
+		if action == "grant" {
+			digest = v.Items["fixture"].tool(tool).Digest
+		}
+		v, e = h.changeConnection(ctx, connectionAction{Revision: v.Revision, Config: `{"mcpServers":` + config + "}", Name: "fixture", Tool: tool, Action: action, Digest: digest, ReadOnly: true})
 		if e != nil {
 			t.Fatal(action, e)
 		}

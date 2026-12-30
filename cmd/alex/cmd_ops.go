@@ -465,6 +465,7 @@ func runMCPShimCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("mcp-shim", flag.ContinueOnError)
 	sock := fs.String("socket", "", "Node UDS socket path")
 	sid := fs.String("session", "", "session id")
+	ext := fs.Bool("ext", false, "offer reviewed external tools on demand")
 	ask := fs.Bool("ask", false, "offer only the tool that asks the owner")
 	only := fs.String("only", "", "offer only this tool")
 	desk := fs.Bool("desk", false, "also offer the tools of the front desk")
@@ -473,6 +474,9 @@ func runMCPShimCmd(ctx context.Context, args []string) error {
 	}
 	if *sock == "" || *sid == "" {
 		return fmt.Errorf("--socket and --session required")
+	}
+	if *ext {
+		return mcpshim.ServeExternal(ctx, os.Stdin, os.Stdout, *sock, domain.SessionID(*sid))
 	}
 	var named []string
 	if *only != "" {

@@ -189,6 +189,10 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		recordRun("ok", string(raw))
 		return protocol.MCPProxyResponse{Allowed: true, Result: raw}
 	}
+	var extension protocol.ToolAction
+	if req.ToolName == "alex_extension_call" {
+		extension = extensionPolicy(ctx, g.hub, req.Arguments)
+	}
 	asksHim := req.ToolName == protocol.ChoiceTool || req.ToolName == protocol.FormerAskTool // which a turn that only reads may do
 	decision := protocol.EvaluateToolPolicyWithContext(
 		req.ToolName,
@@ -196,11 +200,15 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		allow,
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
+			ExtensionRead:    extension == protocol.ActionAllow,
 			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (req.ToolName != ownerRequestTool || !mayAsk(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},
 	)
+	if extension == protocol.ActionDeny {
+		decision = protocol.PolicyDecision{Action: protocol.ActionDeny, Reason: say.T("连接未授权、参数不符或版本已变化")}
+	}
 	if lost && decision.Action == protocol.ActionDeny {
 		decision.Reason = say.T(accountChanged)
 	}
@@ -320,7 +328,7 @@ func (g *MCPGateway) consumeApprovedGrant(ctx context.Context, sessionID domain.
 func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
 	if toolName == "alex_extension_call" {
 		var a, b connectorArgs
-		if json.Unmarshal(grantedRaw, &a) != nil || json.Unmarshal(reqRaw, &b) != nil || a.RequestID == "" {
+		if json.Unmarshal(grantedRaw, &a) != nil || json.Unmarshal(reqRaw, &b) != nil || !a.validID() {
 			return false
 		}
 		var ga, gb bytes.Buffer

@@ -1131,6 +1131,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
+		ExtRevision:    externalRevision(ctx, h, harness, extensionOwner && req.controlNotice == "" && req.onlyTool == ""),
 		OnlyTool:       req.onlyTool,
 		BoundedWork:    req.boundedWork,
 	}

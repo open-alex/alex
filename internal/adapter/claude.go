@@ -15,6 +15,11 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
+// The Hub records these calls without leaking arguments into adapter events.
+func viaHub(name string) bool {
+	return strings.HasPrefix(name, "mcp__alex__") || strings.HasPrefix(name, "mcp__alex_ext__")
+}
+
 // ClaudeAdapter runs the official `claude` binary in structured stream-json mode
 // (verified on Claude Code 2.1.346 in OD-1).
 type ClaudeAdapter struct {
@@ -142,6 +147,11 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 
 	if hasShim && req.Outsider == nil {
 		servers := map[string]any{"alex": map[string]any{"command": shim[0], "args": shim[1:]}}
+		allowed := "mcp__alex__*"
+		if req.ExtRevision != 0 {
+			servers["alex_ext"] = map[string]any{"command": shim[0], "args": append(slices.Clone(shim[1:]), "--ext")}
+			allowed += ",mcp__alex_ext__*"
+		}
 		if command := browserCommand(c.ShimBinPath, req); command != nil {
 			servers[browserServer] = map[string]any{"command": command[0], "args": command[1:]}
 		}
@@ -160,7 +170,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 					if !apart {
 						args = append(args, "--strict-mcp-config")
 					}
-					args = append(args, "--mcp-config", f.Name(), "--allowedTools", "mcp__alex__*")
+					args = append(args, "--mcp-config", f.Name(), "--allowedTools", allowed)
 					if asks {
 						// With someone to ask, Claude also gets tools that ask by showing
 						// choices or a plan. There is nowhere to show those.
@@ -204,6 +214,9 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	cmd.Dir = req.CWD
 	if len(req.CleanEnv) > 0 {
 		cmd.Env = req.CleanEnv
+	}
+	if req.ExtRevision != 0 {
+		cmd.Env = append(cmd.Environ(), "ENABLE_TOOL_SEARCH=true")
 	}
 	// Crucial OD-1 fix: pass explicit /dev/null stdin so `-p` never hangs waiting for TTY EOF.
 	// Profile materials must never appear in process arguments.
@@ -297,7 +310,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						id, _ := cb["id"].(string)
 						name, _ := cb["name"].(string)
 						tools[id] = name
-						if strings.HasPrefix(name, "mcp__alex__") {
+						if viaHub(name) {
 							continue
 						}
 						tree.start(protocol.AdapterEvent{
@@ -346,7 +359,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 				}
 			case "init":
 				if req.Outsider != nil {
-					if err := claudeExceeds(*req.Outsider, raw); err != nil {
+					if err := claudeExceeds(*req.Outsider, raw, req.ExtRevision != 0); err != nil {
 						tooMuch(err)
 						return
 					}
@@ -412,7 +425,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 							id, _ := m["id"].(string)
 							name, _ := m["name"].(string)
 							tools[id] = name
-							if strings.HasPrefix(name, "mcp__alex__") {
+							if viaHub(name) {
 								continue
 							}
 							behind.asks(id, m["input"])
@@ -448,7 +461,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 						id, _ := m["tool_use_id"].(string)
 						name := tools[id]
 						delete(tools, id)
-						if strings.HasPrefix(name, "mcp__alex__") {
+						if viaHub(name) {
 							continue
 						}
 						isErr, _ := m["is_error"].(bool)

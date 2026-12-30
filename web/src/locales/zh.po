@@ -1262,6 +1262,10 @@ msgstr "Alex，{at}"
 msgid "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也不会交给执行器。"
 msgstr "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也不会交给执行器。"
 
+#: src/pages/ConnectorCard.tsx
+msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。"
+msgstr "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "Claude 或 Codex"
 msgstr "Claude 或 Codex"
@@ -2372,6 +2376,14 @@ msgstr "会接着用它原来的记录，以前给它的凭据作废"
 msgid "会改"
 msgstr "会改"
 
+#: src/pages/ConnectorCard.tsx
+msgid "会改东西"
+msgstr "会改东西"
+
+#: src/pages/ProfileEditor.tsx
+msgid "会改东西，群里不能用"
+msgstr "会改东西，群里不能用"
+
 #: src/pages/ProfileExtras.tsx
 msgid "会没了：{l}"
 msgstr "会没了：{l}"
@@ -2623,10 +2635,6 @@ msgstr "你离开的 {0}：{counts}"
 #: src/pages/ProfilesPage.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
 msgstr "你自己的 Alex 不在这里：称呼和沟通偏好在<0>设置</0>里写，它的飞书机器人在<1>渠道</1>里连。"
-
-#: src/pages/ConnectorCard.tsx
-msgid "你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。"
-msgstr "你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。"
 
 #: src/pages/ExtensionCard.tsx
 msgid "你自己的对话里生效，网页和飞书私聊都算。独立进程限时 2 秒。仅处理指定文本，不能联网、读写文件或代替审批。"
@@ -4800,6 +4808,10 @@ msgstr "只改这条新对话，直到你换回来"
 msgid "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
 msgstr "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
 
+#: src/pages/ProfileEditor.tsx
+msgid "只有在 MCP 设置里授权为「只读」、在这里选为「只查」的工具，群里才能用。"
+msgstr "只有在 MCP 设置里授权为「只读」、在这里选为「只查」的工具，群里才能用。"
+
 #: src/components/chat/TakeOver.tsx
 msgid "只有本人能在网页里打开终端。"
 msgstr "只有本人能在网页里打开终端。"
@@ -4855,15 +4867,13 @@ msgstr "只看这件事"
 msgid "只移除记录，保留原话。"
 msgstr "只移除记录，保留原话。"
 
-#: src/pages/ProfileEditor.tsx
-msgid "只能从你已经允许的里面选。在群里只用得上标成只查的。"
-msgstr "只能从你已经允许的里面选。在群里只用得上标成只查的。"
-
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
 msgstr "只能用纯文字的技能"
 
 #: src/lib/permission.ts
+#: src/pages/ConnectorCard.tsx
+#: src/pages/ProfileEditor.tsx
 msgid "只读"
 msgstr "只读"
 
@@ -9916,9 +9926,9 @@ msgstr "有阻塞"
 msgid "服务改过它，去掉再选一次"
 msgstr "服务改过它，去掉再选一次"
 
-#: src/pages/ProfileEditor.tsx
-msgid "服务自己说只查"
-msgstr "服务自己说只查"
+#: src/pages/ConnectorCard.tsx
+msgid "服务没有提供说明"
+msgstr "服务没有提供说明"
 
 #: src/pages/repositoryTree.ts
 #: src/pages/RepositoryTreeView.tsx
@@ -14159,6 +14169,10 @@ msgstr "请查看附件内容并给出分析。"
 msgid "请核对当前实例与登记身份。"
 msgstr "请核对当前实例与登记身份。"
 
+#: src/pages/ConnectorCard.tsx
+msgid "请核对每个工具的说明和参数。授权后，模型能看到参数和最多 1000 字的说明。你标为只读的工具直接运行，会改东西的每次都要你在网页批准。服务自己的声明仅供参考。"
+msgstr "请核对每个工具的说明和参数。授权后，模型能看到参数和最多 1000 字的说明。你标为只读的工具直接运行，会改东西的每次都要你在网页批准。服务自己的声明仅供参考。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "请检查网络，或查看 Alex 的日志。"
 msgstr "请检查网络，或查看 Alex 的日志。"
@@ -14219,6 +14233,10 @@ msgstr "请选择深字浅底，文字对比度至少为 4.5∶1。"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "请选择路径复制"
 msgstr "请选择路径复制"
+
+#: src/pages/ConnectorCard.tsx
+msgid "请重新检查工具，核对说明和参数后再授权。若仍看不到说明，请更新执行端。"
+msgstr "请重新检查工具，核对说明和参数后再授权。若仍看不到说明，请更新执行端。"
 
 #: src/lib/attachments.ts
 msgid "读不到内容。文件夹请先压缩成一个文件"
@@ -14316,6 +14334,10 @@ msgstr "调用并同步知识"
 #: src/components/chat/chatUtils.ts
 msgid "调用授权工具"
 msgstr "调用授权工具"
+
+#: src/pages/ConnectorCard.tsx
+msgid "调用权限"
+msgstr "调用权限"
 
 #: src/pages/ChannelsPage.tsx
 msgid "账号区域"

@@ -85,7 +85,7 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 	var ran atomic.Int32
 	server := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		s := mcp.NewServer(&mcp.Implementation{Name: "board", Version: "1"}, nil)
-		for _, name := range []string{"status", "salaries", "restart"} {
+		for _, name := range []string{"status", "salaries", "restart", "restricted"} {
 			s.AddTool(&mcp.Tool{Name: name, Description: name, InputSchema: map[string]any{"type": "object"}, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: name != "restart"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				ran.Add(1)
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "第二批 40%"}}}, nil
@@ -99,9 +99,13 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v connections
-	for _, act := range [][2]string{{"import"}, {"inspect"}, {"grant", "status"}, {"grant", "salaries"}, {"grant", "restart"}} {
+	for _, act := range [][2]string{{"import"}, {"inspect"}, {"grant", "status"}, {"grant", "salaries"}, {"grant", "restart"}, {"grant", "restricted"}} {
 		var err error
-		if v, err = h.changeConnection(ctx, connectionAction{Revision: v.Revision, Config: `{"mcpServers":` + config + "}", Name: "board", Action: act[0], Tool: act[1]}); err != nil {
+		digest := ""
+		if act[0] == "grant" {
+			digest = v.Items["board"].tool(act[1]).Digest
+		}
+		if v, err = h.changeConnection(ctx, connectionAction{Digest: digest, ReadOnly: act[1] != "restart", Revision: v.Revision, Config: `{"mcpServers":` + config + "}", Name: "board", Action: act[0], Tool: act[1]}); err != nil {
 			t.Fatal(act, err)
 		}
 	}
@@ -111,7 +115,7 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 	}
 	g.profileWith(func(c *domain.ProfileContent) {
 		c.Docs = []domain.ProfileItem{g.doc(picked)}
-		c.Tools = []domain.ProfileTool{tool("status", false), tool("restart", true)}
+		c.Tools = []domain.ProfileTool{tool("status", false), tool("restart", false), tool("restricted", true)}
 	})
 	g.ask(saying{text: "发布到哪了"})
 	q := soon(t, begun)
@@ -151,7 +155,7 @@ func TestAGroupReachesOnlyWhatIsPicked(t *testing.T) {
 		t.Errorf("the one he picked says %s", got)
 	}
 	c := v.Items["board"]
-	for _, name := range []string{"salaries", "restart"} {
+	for _, name := range []string{"salaries", "restart", "restricted"} {
 		if got := call(name, v.pin(c, c.tool(name))); !strings.HasPrefix(got, "refused: ") || ran.Load() != 1 {
 			t.Errorf("%s says %s", name, got)
 		}

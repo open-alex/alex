@@ -158,8 +158,15 @@ func (d *Daemon) inRoom(ctx context.Context, q protocol.OutsiderParams) (out pro
 		}
 		defer func() { _ = socket.Close() }()
 	}
+	// groupTools only grants the pair when the profile has an active read.
+	// Each answer starts a fresh process, so no revision tracking is needed.
+	external := 0
+	if b.MayCall("alex_extension_list") && b.MayCall("alex_extension_call") {
+		external = 1
+	}
 	err = ad.StartOrResume(ctx, protocol.AdapterStartRequest{
-		Outsider: &b, SessionID: p.SessionID, Harness: p.Harness, Model: p.Model, Effort: p.Effort, PermissionMode: domain.PermPlan, CWD: b.Work,
+		ExtRevision: external,
+		Outsider:    &b, SessionID: p.SessionID, Harness: p.Harness, Model: p.Model, Effort: p.Effort, PermissionMode: domain.PermPlan, CWD: b.Work,
 		ResumeRef: p.ResumeRef, PrefixBlock: p.PrefixBlock, LedgerBlock: p.LedgerBlock, UserPrompt: p.UserPrompt, MCPSocketPath: socket.Path(), CleanEnv: env,
 	})
 	if err != nil {

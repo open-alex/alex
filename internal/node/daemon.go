@@ -1206,6 +1206,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		LedgerBlock:    p.LedgerBlock,
 		UserPrompt:     p.UserPrompt,
 		Attachments:    stagedAttachments,
+		ExtRevision:    p.ExtRevision,
 		MCPSocketPath:  socket.Path(),
 		BrowserDir:     d.browserFor(p, grant),
 		CleanEnv:       cleanEnv,

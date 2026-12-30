@@ -410,6 +410,7 @@ type PolicyDecision struct {
 
 // ToolPolicyContext supplies DB-derived trust domain and chat-level ceiling context.
 type ToolPolicyContext struct {
+	ExtensionRead    bool // resolved against the pinned owner grant by the Hub
 	ReadOnly         bool
 	TrustDomain      string   // "owner" | "ext:<chat_id>"
 	ChatPersonaAllow []string // optional strict upper bound for external chats
@@ -429,6 +430,9 @@ func EvaluateToolPolicyWithContext(toolName string, argsJSON json.RawMessage, pe
 	pol, ok := DefaultToolPolicies()[toolName]
 	if !ok {
 		return PolicyDecision{Action: ActionDeny, Reason: "unknown MCP tool rejected by default-deny policy"}
+	}
+	if toolName == "alex_extension_call" && pctx.ExtensionRead {
+		pol.Tier, pol.DefaultAction = TierRead, ActionAllow
 	}
 	isExternal := strings.HasPrefix(strings.TrimSpace(pctx.TrustDomain), "ext:")
 	if isExternal {

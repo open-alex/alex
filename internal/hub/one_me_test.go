@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -215,6 +216,14 @@ func TestHisToolsInFeishu(t *testing.T) {
 	for _, where := range []string{"本机", "飞书"} {
 		t.Run(where, func(t *testing.T) {
 			h, cmds := ownerSite(t)
+			desc := "post news"
+			c := connection{Allowed: map[string]bool{"news": true}, Reads: map[string]bool{"news": false}, Tools: []connector.Tool{{Name: "news", Description: &desc, Digest: "v1"}}}
+			v := connections{Revision: 1, Items: map[string]connection{"fixture": c}}
+			state, _ := json.Marshal(v)
+			if err := h.store.SetSystemState(t.Context(), connectionsKey, string(state)); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(connectorArgs{RequestID: "r1", Service: "fixture", Tool: "news", Digest: v.pin(c, c.tool("news"))})
 			ownerEntries[where](t, h, "", "看看日历里有什么")
 			cmd := nextDispatch(t, cmds)
 			for _, tool := range []string{"alex_extension_list", "alex_list_repositories"} {
@@ -222,7 +231,7 @@ func TestHisToolsInFeishu(t *testing.T) {
 					t.Errorf("%s: %s", tool, refused)
 				}
 			}
-			res := h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: cmd.SessionID, NodeID: "nod_test", ToolName: "alex_extension_call", Arguments: json.RawMessage(`{"request_id":"r1","service":"fixture","tool":"news"}`)})
+			res := h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{SessionID: cmd.SessionID, NodeID: "nod_test", ToolName: "alex_extension_call", Arguments: raw})
 			if res.Allowed || !res.NeedsAsk {
 				t.Fatalf("it ran without him: %+v", res)
 			}

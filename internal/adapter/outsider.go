@@ -24,6 +24,9 @@ import (
 // shim starts the server with Alex's tools.
 func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim []string) ([]string, func(), error) {
 	req.Grant, req.PermissionMode = b.Grant, domain.PermPlan // else it is told what the owner can do about it
+	if req.ExtRevision != 0 {
+		b.Tools = append(slices.Clone(b.Tools), "ToolSearch")
+	}
 	args, cleanup, err := claudeWorkspaceContext(req)
 	if err != nil {
 		return nil, nil, err
@@ -47,7 +50,12 @@ func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim 
 			hidden = append(hidden, "mcp__alex__"+tool.Name)
 		}
 	}
-	servers, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"alex": map[string]any{"command": shim[0], "args": shim[1:]}}})
+	config := map[string]any{"alex": map[string]any{"command": shim[0], "args": shim[1:]}}
+	if req.ExtRevision != 0 {
+		config["alex_ext"] = map[string]any{"command": shim[0], "args": append(slices.Clone(shim[1:]), "--ext")}
+		allowed = append(allowed, "mcp__alex_ext__*", "ToolSearch")
+	}
+	servers, err := json.Marshal(map[string]any{"mcpServers": config})
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -80,7 +88,7 @@ func ClaudeOutsider(req protocol.AdapterStartRequest, b protocol.Boundary, shim 
 // claudeExceeds holds what Claude reports at its start against what it was to
 // get. A switch that another version takes otherwise shows here, before anything
 // of its answer gets out. What it does not report counts as too much.
-func claudeExceeds(b protocol.Boundary, init map[string]any) error {
+func claudeExceeds(b protocol.Boundary, init map[string]any, ext bool) error {
 	var more, untold []string
 	list := func(key string) (names []string) {
 		items, told := init[key].([]any)
@@ -91,7 +99,7 @@ func claudeExceeds(b protocol.Boundary, init map[string]any) error {
 			name, _ := item.(string)
 			if object, ok := item.(map[string]any); ok {
 				name = fmt.Sprint(object["name"])
-				if key == "plugins" && object["path"] == "builtin" || key == "mcp_servers" && name == "alex" && object["status"] != "failed" {
+				if key == "plugins" && object["path"] == "builtin" || key == "mcp_servers" && (name == "alex" || ext && name == "alex_ext") && object["status"] != "failed" {
 					continue
 				}
 			}
@@ -100,6 +108,9 @@ func claudeExceeds(b protocol.Boundary, init map[string]any) error {
 		return names
 	}
 	for _, tool := range list("tools") {
+		if ext && (tool == "ToolSearch" || strings.HasPrefix(tool, "mcp__alex_ext__")) {
+			continue
+		}
 		name, ours := strings.CutPrefix(tool, "mcp__alex__")
 		if !slices.Contains(b.Tools, tool) && (!ours || !b.MayCall(name)) {
 			more = append(more, tool)

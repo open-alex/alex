@@ -507,7 +507,7 @@
   "仅接受单一 Alex 插件清单，或含一个 starlark 类型检查的 Claude Hook。禁止自动导入命令": "Only a single Alex plugin manifest is accepted, or a Claude hook with one check of type starlark. Commands are never imported automatically",
   "仅支持 UTF-8 文本资源": "Only UTF-8 text files are supported",
   "仅支持受限 Starlark 文本表达式和已映射事件": "Only restricted Starlark text expressions and mapped events are supported",
-  "仅支持已授权且声明只读的无参知识工具": "Only authorized knowledge tools that are declared read-only and take no parameters are supported",
+  "仅支持你标为只读的无参知识工具": "Only knowledge tools you marked read-only that take no arguments are supported",
   "仅支持已确认的本机模型，每天最多 5 次": "Only the confirmed model on this machine is supported, at most 5 times a day",
   "仅针对以上条目的补充说明": "Additional notes for these items only",
   "仅限本人主助理": "Only your main assistant may do this",

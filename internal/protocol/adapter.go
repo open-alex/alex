@@ -72,6 +72,7 @@ type AdapterStartRequest struct {
 	LedgerBlock    string
 	UserPrompt     string
 	Attachments    []StagedAttachment
+	ExtRevision    int
 	MCPSocketPath  string
 	BrowserDir     string // where the device keeps browsers for turns, "" if this one gets none
 	CleanEnv       []string

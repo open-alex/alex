@@ -40,6 +40,7 @@ type Endpoint struct {
 type Ref struct{ Name, Kind, Pin string }
 type Tool struct {
 	Name, Digest string
+	Description  *string // nil on older devices that did not report descriptions
 	Schema       json.RawMessage
 	ReadOnly     bool
 }
@@ -51,6 +52,7 @@ type Request struct {
 type Result struct {
 	Tools       []Tool
 	Text, Error string
+	Changed     bool
 }
 
 func hash(v any) string { b, _ := json.Marshal(v); return domain.ComputeHash(string(b)) }
@@ -201,11 +203,14 @@ func Run(parent context.Context, dir string, q Request) Result {
 		}
 		seen[t.Name] = true
 		schema, _ := json.Marshal(t.InputSchema)
-		total += len(schema)
-		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) {
+		// Pin the entire definition, including the suffix beyond the review preview.
+		desc := []rune(t.Description)
+		preview := string(desc[:min(1000, len(desc))])
+		total += len(schema) + len(preview)
+		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) || !safe(t.Description) || !safe(preview) {
 			return fail(say.T("工具描述超限或包含敏感信息"))
 		}
-		tool := Tool{t.Name, hash(t), schema, t.Annotations != nil && t.Annotations.ReadOnlyHint}
+		tool := Tool{Name: t.Name, Digest: hash(t), Description: &preview, Schema: schema, ReadOnly: t.Annotations != nil && t.Annotations.ReadOnlyHint}
 		out.Tools = append(out.Tools, tool)
 		if t.Name == q.Tool && tool.Digest == q.Digest {
 			match = &tool
@@ -215,7 +220,7 @@ func Run(parent context.Context, dir string, q Request) Result {
 		return out
 	}
 	if match == nil {
-		return fail(say.T("工具清单已变化，请重新检查并授权"))
+		return Result{Changed: true, Error: say.T("工具清单已变化，请重新检查并授权")}
 	}
 	var schema jsonschema.Schema
 	if json.Unmarshal(match.Schema, &schema) != nil {
