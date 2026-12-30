@@ -28,7 +28,7 @@ func notThere(node domain.Node, harness domain.HarnessKind, mode domain.Permissi
 	switch {
 	case mode == domain.PermBypass && !takesFull(node, harness):
 		return fullAccessRefusal(node)
-	case harness == domain.HarnessAgy && mode != domain.PermBypass && offersFull(node, harness):
+	case harness == domain.HarnessAgy && mode != domain.PermBypass && limited(node):
 		return refusal(say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"))
 	case mode != domain.PermDefault:
 	case harness == domain.HarnessAgy:
@@ -52,7 +52,7 @@ func onToOneThatAsks(ctx context.Context, h *Hub, req *SendRequest, last *domain
 	if notThere(previous, last.Harness, req.PermissionMode) == nil {
 		return ""
 	}
-	limitedAgy := offersFull(previous, last.Harness)
+	limitedAgy := limited(previous)
 	if tier == "" {
 		req.Tier, req.Harness, req.Model, req.Effort = cmp.Or(last.Tier, "default"), "", "", ""
 	}

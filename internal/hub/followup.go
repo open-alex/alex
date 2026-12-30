@@ -26,24 +26,25 @@ import (
 
 // keptWords is what a request leaves out when it is stored, and the request.
 type keptWords struct {
-	Request     SendRequest    `json:"request"`
-	ModelPrompt string         `json:"model_prompt,omitempty"`
-	Feishu      *OutboxPayload `json:"feishu,omitempty"`
-	Owner       string         `json:"owner,omitempty"`
-	By          speaker        `json:"by"`
-	Placed      bool           `json:"placed,omitempty"`
-	Small       bool           `json:"small,omitempty"`
-	Firing      *store.Firing  `json:"firing,omitempty"`
-	Said        string         `json:"said,omitempty"`
-	Notice      string         `json:"notice,omitempty"`
-	OnlyTool    string         `json:"only_tool,omitempty"`
-	Chose       bool           `json:"chose,omitempty"`
-	Asked       string         `json:"asked,omitempty"`
-	Picks       string         `json:"picks,omitempty"`
+	Request       SendRequest    `json:"request"`
+	ModelPrompt   string         `json:"model_prompt,omitempty"`
+	Feishu        *OutboxPayload `json:"feishu,omitempty"`
+	Owner         string         `json:"owner,omitempty"`
+	By            speaker        `json:"by"`
+	Placed        bool           `json:"placed,omitempty"`
+	Small         bool           `json:"small,omitempty"`
+	Firing        *store.Firing  `json:"firing,omitempty"`
+	Said          string         `json:"said,omitempty"`
+	Notice        string         `json:"notice,omitempty"`
+	OnlyTool      string         `json:"only_tool,omitempty"`
+	Chose         bool           `json:"chose,omitempty"`
+	Asked         string         `json:"asked,omitempty"`
+	Picks         string         `json:"picks,omitempty"`
+	DirectoryAuto bool           `json:"directory_auto,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks, req.directoryAuto})
 	return string(raw)
 }
 
@@ -56,7 +57,7 @@ func unpack(f store.Followup) SendRequest {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
 	req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked = k.Said, k.Notice, k.OnlyTool, k.Chose, k.Asked
-	req.picks = k.Picks
+	req.picks, req.directoryAuto = k.Picks, k.DirectoryAuto
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -163,9 +164,6 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	if err = cmp.Or(err, inATerminal(ctx, h, req, own)); err != nil {
 		return SendResult{}, err
 	}
-	if err := checkCarried(ctx, h, req, own); err != nil {
-		return SendResult{}, err
-	}
 	if res, done, err := answerAsked(ctx, h, &req, last, busy); done || err != nil {
 		return res, err
 	}
@@ -176,6 +174,20 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 		return start(ctx, h, req)
 	case req.missionItemID != "":
 		return SendResult{}, say.Errorf("关联对话仍在执行")
+	}
+	// Cap relayed words before saving them. A later grant or a change of
+	// device must not let them join a wider turn when the queue drains.
+	if req.placed && req.PermissionMode == domain.PermBypass && !req.by.PickedFull {
+		node, err := h.store.GetNode(ctx, own.NodeID)
+		if err != nil {
+			return SendResult{}, err
+		}
+		if !h.acceptsFull(node, own.Harness, vouched(whoSays(ctx, h, req), req.settles)) {
+			if err := notThere(node, own.Harness, domain.PermAuto); err != nil {
+				return SendResult{}, err
+			}
+			req.PermissionMode, req.directoryAuto = domain.PermAuto, true
+		}
 	}
 	return keepWords(ctx, h, req, last, turns, busy, waiting)
 }
@@ -1157,7 +1169,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem, past s
 	m := msgs[i]
 	// Without a tier of its own it goes by the conversation, whose tier may change until it goes out.
 	req := SendRequest{Channel: m.SenderID, ThreadID: it.ThreadID, NodeName: string(sess.NodeID), Tier: sess.Tier, Harness: sess.Harness, Model: cmp.Or(sess.Model, "default"),
-		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: turn.picked, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
+		Effort: cmp.Or(sess.Effort, "default"), PermissionMode: turn.picked, directoryAuto: turn.directoryAuto, CWD: sess.CWD, Labels: turn.labels, Prompt: turn.text, ExternalMsgID: m.ExternalMsgID,
 		modelPrompt: turn.modelPrompt, by: turn.by, ownerBinding: turn.ownerBinding, placed: turn.placed, small: turn.small, saidAt: turn.saidAt, controlNotice: turn.controlNotice, onlyTool: turn.onlyTool}
 	if !slices.Equal(sess.ScopeRoots, []string{sess.CWD}) {
 		req.ScopeRoots = sess.ScopeRoots

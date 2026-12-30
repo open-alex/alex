@@ -27,6 +27,10 @@ type speaker struct {
 	// because a model can run it.
 	Proved bool `json:"proved,omitempty"`
 
+	// PickedFull follows the original page submission through routing and
+	// queuing. A model or the desk passing it on is a new speaker.
+	PickedFull bool `json:"picked_full,omitempty"`
+
 	// Hops is how many models have passed on what this comes from, one conversation to
 	// the next. What the owner says himself is at none, see carryWords.
 	Hops int `json:"hops,omitempty"`
@@ -38,6 +42,12 @@ const (
 	theOwner = "owner"
 	itself   = "alex" // a step that Alex takes for a goal of the owner's, and a schedule of his
 )
+
+// A page pick stays explicit even if routing placed the sentence elsewhere.
+// An explicit request without proof or an internal placement still fails closed.
+func (by speaker) mayNarrowFull(picked domain.PermissionMode, placed bool) bool {
+	return !by.PickedFull && (picked == "" || placed || by.Proved)
+}
 
 // whoSays is who says a sentence now. If a Feishu account proved that it was the
 // owner, the account may not be his any more.
