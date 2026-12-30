@@ -1,3 +1,4 @@
+import { useDeskTrace } from "./DeskControls";
 import { t } from "@lingui/core/macro";
 import { WaitReceipt } from "@/components/WaitContext";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -65,8 +66,9 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
   const hasTrace = !!row.steps || !!row.has_summary;
   const traceLabel = !row.steps ? t`思考摘要` : row.took_ms && !row.has_summary ? t`过程 ${lasted(row.took_ms)}` : t`过程 ${row.steps} 步`;
   const at = hourOf(row.at), quoted = quotable(row);
-  /** 怎么做的在那条对话里看，过去就摊开着。 */
+  const trace = useDeskTrace(thread.id);
   const toTrace = () => {
+    if (trace) return trace(row.wrote ?? row.id);
     left.steps.set(turn, "all");
     navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`);
   };
@@ -80,7 +82,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
       tools={<TopicTool thread={thread} />}
       over={told ? (
         <div className="companion-msg-overline hm-over">
-          <Trig news={kind === "news"} id={row.id} />
+          {trace && row.turn === row.id ? <span className="hm-trig">{t`总台汇报`}</span> : <Trig news={kind === "news"} id={row.id} />}
           <button type="button" className="hm-to hm-soft" title={t`打开《${thread.title}》`} onClick={() => navigate(`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`)}><span className="ell">{thread.title}</span></button>
           <TopicName of={thread} />
         </div>
@@ -103,7 +105,7 @@ export const AnswerRow = memo(function AnswerRow({ row, follows, watched, onAske
                 </button>
               )}
               {hasTrace && (
-                <button type="button" className="companion-msg-foot-btn" data-f="proc" title={t`到对话里看过程`} onClick={toTrace}>
+                <button type="button" className="companion-msg-foot-btn" data-f="proc" title={trace ? t`查看主会话过程` : t`到对话里看过程`} onClick={toTrace}>
                   {traceLabel}<Icon name="chev" className="xs" />
                 </button>
               )}

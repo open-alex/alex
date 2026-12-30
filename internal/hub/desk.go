@@ -19,9 +19,9 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// The front desk is one lasting conversation of the owner's. What he says on the home
-// page without pointing anywhere goes there. It hands work out to conversations of their
-// own and hears how that went. Whatever reaches it lies in an inbox until it is settled,
+// The front desk is one lasting conversation of the owner's. It handles home page messages
+// that have neither an explicit destination nor a confident continuation. It hands work out
+// to conversations of their own and hears how that went. Whatever reaches it lies in an inbox until it is settled,
 // see store.DeskEvent, and goes to the model as any other words do: a turn is told at its
 // start what is open, and is woken for it if nobody says anything.
 
@@ -91,7 +91,11 @@ func deskThread(ctx context.Context, h *Hub) (domain.ThreadID, error) {
 		return "", err
 	}
 	d.Thread = th.ID
-	return th.ID, writeDesk(ctx, h, d)
+	if err := writeDesk(ctx, h, d); err != nil {
+		return "", err
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+	return th.ID, nil
 }
 
 // deskDevices are those online whose program can give a turn the tools of the desk.
@@ -152,12 +156,27 @@ func deskRuns(ctx context.Context, h *Hub, req *SendRequest, on []domain.NodeID)
 	return false
 }
 
-// toDesk takes a sentence there. That he wants something stopped is not for a model to
-// think about: it goes the short way if a classifier is sure of it at once.
+// toDesk shares one classification budget between stopping, continuing a
+// conversation and handing the whole sentence to the desk.
 func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, tid domain.ThreadID) (SendResult, error) {
-	if stop, sure, by := stopsWork(ctx, h, req, places); stop != "" {
-		log.By, log.Choice, log.Sure = by, stop, sure
-		return carryOut(ctx, h, req, log, places, say.T("按意思判断"))
+	if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
+		log.By, log.Choice, log.Sure = v.by.label(), verb, v.Sure
+		log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
+		if target.ID != "" {
+			log.Choice += "_" + string(target.ID)
+			if !slices.ContainsFunc(places, func(p place) bool { return p.ID == target.ID }) {
+				places = append(places, target)
+			}
+		}
+		res, err := carryOut(ctx, h, req, log, places, say.T("按意思判断"))
+		if err == nil && verb == decide.Say && res.ThreadID == target.ID {
+			_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "routed:" + log.Message, Kind: store.DeskRouted,
+				Thread: target.ID, Title: cleanThreadTitle(target.Title), Text: shorten(req.Prompt, 600), At: log.At})
+		}
+		return res, err
+	}
+	if err := ctx.Err(); err != nil {
+		return SendResult{}, err
 	}
 	picks, _ := json.Marshal(SendRequest{NodeName: req.NodeName, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Tier: req.Tier, CWD: req.CWD,
 		ProjectID: req.ProjectID, PermissionMode: req.PermissionMode, WriteIntent: req.WriteIntent, Labels: req.Labels})
@@ -171,23 +190,85 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 	return carryOut(ctx, h, req, log, places, say.T("交给总台"))
 }
 
-func stopsWork(ctx context.Context, h *Hub, req SendRequest, places []place) (choice string, sure float64, by string) {
-	near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
-	if len(req.AssetIDs) > 0 || !slices.ContainsFunc(near, func(p place) bool { return p.running }) {
-		return "", 0, ""
+func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place) (place, string, verdict) {
+	c := readClassifier(ctx, h)
+	if !c.On || len(c.Candidates) == 0 || len(req.AssetIDs) > 0 || h.classifier.rests(placeKey, h.now()) {
+		return place{}, "", verdict{}
 	}
-	said, just := talks(ctx, h, near)
-	v, ok := inPassing(ctx, h, decide.Route(said, just, bothEnds(req.Prompt, 200)), ClassifierCandidate.mayStop, placePatience)
+	within, cancel := context.WithTimeout(ctx, placePatience)
+	defer cancel()
+	near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
+	// Preserve the old stop path's preference for a tested endpoint when
+	// something is running. Other candidates may only continue a conversation.
+	if slices.ContainsFunc(near, func(p place) bool { return p.running }) {
+		eligible := func(c ClassifierCandidate) bool { return c.Endpoint != "" && c.mayStop() }
+		slices.SortStableFunc(c.Candidates, func(a, b ClassifierCandidate) int {
+			if eligible(a) == eligible(b) {
+				return 0
+			}
+			if eligible(a) {
+				return -1
+			}
+			return 1
+		})
+	}
+	said, just := talks(within, h, near)
+	words := bothEnds(req.Prompt, 200)
+	q := decide.DeskRoute(said, just, words)
+	cuts := decide.Boundaries(req.Prompt)
+	if len(cuts) > 0 {
+		q.Also = append(q.Also, decide.Divide(q, req.Prompt, cuts))
+	}
+	var older []place
+	var earlier []decide.Talk
+	if len(places) > len(near) {
+		older = earlierPlaces(within, h, req, words, near)
+		if len(older) > 0 {
+			earlier, _ = talks(within, h, older)
+			q.Also = append(q.Also, decide.Earlier(earlier, words))
+		}
+	}
+	v, err := choose(within, h, c, q)
+	if h.classifier.tooLate(within.Err() != nil && ctx.Err() == nil) {
+		h.classifier.rest(placeKey, h.now())
+	}
+	if err != nil || within.Err() != nil {
+		return place{}, "", verdict{}
+	}
 	verb, talk := decide.Target(v.Choice)
 	k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
-	switch {
-	case !ok || verb != decide.Stop && verb != decide.StopAll || !decide.Settled(v.Answer, true):
-	case verb == decide.StopAll:
-		return verb, v.Sure, v.by.label()
-	case k >= 0 && near[k].running:
-		return verb + "_" + string(near[k].ID), v.Sure, v.by.label()
+	if verb == decide.Stop || verb == decide.StopAll {
+		if v.by.Endpoint != "" && v.by.mayStop() && decide.Settled(v.Answer, true) {
+			if verb == decide.StopAll {
+				return place{}, verb, v
+			}
+			if k >= 0 && near[k].running {
+				return near[k], verb, v
+			}
+		}
+		return place{}, "", verdict{}
 	}
-	return "", 0, ""
+	if len(decide.Parts(req.Prompt, cuts, v.Also[decide.Split])) > 0 {
+		return place{}, "", verdict{}
+	}
+	settled := decide.Settled(v.Answer, k >= 0 && near[k].running)
+	var target place
+	if verb == decide.Say && k >= 0 && settled {
+		target = near[k]
+	} else if verb == decide.New && !decide.SaysNew(v.Answer) || verb == decide.Chat || verb == decide.Which || verb == decide.Say && !settled {
+		old := v.Also["earlier"]
+		action, id := decide.Target(old.Choice)
+		i := slices.IndexFunc(earlier, func(t decide.Talk) bool { return t.ID == id })
+		if action == decide.Say && i >= 0 && old.Sure >= decide.SureEnough {
+			target, v.Answer = older[i], old
+		}
+	}
+	if target.ID != "" && !target.aside && !isDesk(ctx, h, target.ID) {
+		if away, err := h.store.Archived(ctx, target.ID); err == nil && !away {
+			return target, decide.Say, v
+		}
+	}
+	return place{}, "", verdict{}
 }
 
 // atDesk writes down what is said there before anybody hears it. took has to hear how
@@ -201,7 +282,13 @@ func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult
 		return took, false, refusal(say.T("总台只听本人的。要说的事请新开一条对话"))
 	}
 	if _, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); errors.Is(err, sql.ErrNoRows) {
-		deskRuns(ctx, h, req, deskDevices(ctx, h))
+		// A manual selection in the main conversation applies to the desk
+		// itself. Automatic intake keeps its picks for delegated work.
+		if req.picks == "" && (req.Harness != "" || req.Model != "" || req.Tier != "") {
+			req.Nodes = deskDevices(ctx, h)
+		} else {
+			deskRuns(ctx, h, req, deskDevices(ctx, h))
+		}
 	}
 	if !ownWords(ctx, h, *req) {
 		return took, false, nil // written down when its turn begins, see deskTurn
@@ -418,6 +505,8 @@ func deskLine(e store.DeskEvent) string {
 		return say.T("%s 没做成", name)
 	case store.DeskAsks:
 		return say.T("%s 在等你", name)
+	case store.DeskRouted:
+		return say.T("你接着说了 %s", name)
 	case store.DeskBegan:
 		return say.T("你另开了 %s", name)
 	case store.DeskHalted:
@@ -738,7 +827,8 @@ func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domai
 // deskRow is one event for the model. here says that its words are what the turn is asked.
 func deskRow(e store.DeskEvent, here bool, most int) string {
 	what := map[store.DeskKind]string{store.DeskSaid: "本人说的", store.DeskDone: "派出的任务做完了", store.DeskFailed: "派出的任务没做成", store.DeskAsks: "派出的任务在等本人",
-		store.DeskDue: "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置", store.DeskTold: "提醒到点了，Alex 已经告诉本人，知道就行，不用写处置，也不要再说一遍", store.DeskHalted: "本人让这件停下了，知道就行，不用写处置，也不要重派"}[e.Kind]
+		store.DeskRouted: "本人从首页直接接着这条对话说了，知道就行，不用写处置，也不要重派",
+		store.DeskDue:    "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置", store.DeskTold: "提醒到点了，Alex 已经告诉本人，知道就行，不用写处置，也不要再说一遍", store.DeskHalted: "本人让这件停下了，知道就行，不用写处置，也不要重派"}[e.Kind]
 	row := "- " + e.ID + " " + what
 	if e.Urgent {
 		row = "- " + e.ID + "【插队，最先办】" + what

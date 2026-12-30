@@ -134,6 +134,9 @@ func noteSpeaker(ctx context.Context, h *Hub, req SendRequest, id domain.Message
 	_ = h.store.MarkSaidBy(ctx, id, by.Name)
 	_ = h.store.MarkHops(ctx, id, by.Hops)
 	_ = h.store.MarkAnswer(ctx, id, req.asked)
+	if req.FromChatPage && req.ownerBinding == webOwner && req.Channel == "web" {
+		_ = h.store.MarkFromChatPage(ctx, id)
+	}
 	if req.by.Away && req.feishuRoute == nil {
 		_ = h.store.MarkFromDomain(ctx, id)
 	}

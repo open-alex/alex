@@ -10,7 +10,9 @@ import { usePreviews, closePreview } from "@/components/preview/opened";
 import { Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
 import { Phone } from "@/components/shell/Phone";
-import { threadAt } from "@/components/shell/pages";
+import { useDeskId } from "@/components/home/Desk";
+import { dropPanes } from "@/components/shell/panes";
+import { HOME, threadAt } from "@/components/shell/pages";
 import { toast } from "@/components/shell/Toast";
 import { setTheme, useDark } from "@/lib/appearance";
 import { forOwner } from "@/lib/workStatus";
@@ -27,6 +29,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
   const ownerCount = forOwner(progress.data).length;
   const [pathname, navigate] = useLocation();
+  const desk = useDeskId();
+  const atDesk = !!desk && threadAt(pathname) === desk;
+  useEffect(() => {
+    if (desk) dropPanes([desk]);
+    if (atDesk) navigate(HOME, { replace: true });
+  }, [desk, atDesk, navigate]);
   const phone = usePhone();
   const [left, turnLeft] = useSeat("left", "900px");
   const [seated, sit] = useState(false);
@@ -59,20 +67,20 @@ export function Shell({ children }: { children: ReactNode }) {
         return;
       }
       const ids = [...new Set(forOwner(response.data).flatMap(row => row.thread_id ? [row.thread_id] : []))];
-      const current = threadAt(pathname);
+      const current = pathname === HOME ? desk : threadAt(pathname);
       const index = current ? ids.indexOf(current) : -1;
       const target = ids[index + 1] ?? ids[0];
       if (!target || target === current) {
         toast(t`没有其他等你处理的对话`);
         return;
       }
-      navigate("/c/" + encodeURIComponent(target));
+      navigate(target === desk ? HOME : "/c/" + encodeURIComponent(target));
     } catch {
       if (stillHere()) toast(t`暂时读不到待处理对话`, { bad: true });
     } finally {
       if (pending.current === request) pending.current = null;
     }
-  }, [navigate, pathname, refetch]);
+  }, [navigate, pathname, refetch, desk]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -134,7 +142,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* 页面不在外壳那层样式里面，照外壳留出来的那一块摆着。手机上它就是整个窗口。 */}
       <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")}>
         <RemoteAccess toolbar={slots.bar} trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
-        <div className="fp-room"><div className="fp-beside">{children}</div><FilePreview /></div>
+        <div className="fp-room"><div className="fp-beside">{!atDesk && children}</div><FilePreview /></div>
       </main>
 
       {phone && <Phone owner={ownerCount} />}

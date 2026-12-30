@@ -1497,7 +1497,7 @@ export interface TimelineRow {
   more?: boolean;
   /** 那份回答所在的会话，取它提到的文件用。 */
   session_id?: string;
-  thread: { id: string; title: string; mission_id?: string; topic?: Topic; no_matter?: boolean };
+  thread: { id: string; title: string; mission_id?: string; topic?: Topic; no_matter?: boolean; desk?: boolean };
   /** 那一轮的编号，只用来把他的话和结果对上。跑的途中补的话也是同一个。 */
   turn?: string;
   attachments?: MessageAttachment[];

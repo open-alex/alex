@@ -45,7 +45,7 @@ interface Props extends Pick<Box, "id" | "permission" | "problem"> {
     goesOn?: Recent;
     /** 正只看着一件事，接着的是它。 */
     only?: boolean;
-    /** 没点名去哪条的，都交给总台主会话。 */
+    /** 认准的续话直达，其余交给总台。 */
     desk?: boolean;
     recent: Recent[];
   };
@@ -374,7 +374,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     if (kind === "dest" && home)
       return (
         <Menu key={kind} {...frame} title={t`归到哪件`}>
-          {home.desk && !home.only ? <Item icon="sparkles" name={t`交给总台`} sub={t`由它答，或者派出去再跟到底`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
+          {home.desk && !home.only ? <Item icon="sparkles" name={t`交给总台`} sub={home.judges ? t`认准的续话直达原对话，其他交给总台` : t`由它答，或者派出去再跟到底`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
             : home.judges ? <Item icon="sparkles" name={t`自动归类`} sub={t`接着哪件，还是新开，由 Alex 判断`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />
             : home.goesOn && <Item icon="sparkles" name={t`接着《${home.goesOn.title}》`} sub={home.only ? t`你在这件事里最后说的是这条` : t`你一天内最后说的是这条`} on={!into && !choice.direct && !quote} onPick={() => pick({ into: undefined, direct: false, quote: undefined })} />}
           {quote && <Item icon="reply" name={t`接着《${quote.thread.title}》`} sub={t`引用的那句在这条里`} on={!into && !choice.direct} onPick={() => pick({ into: undefined, direct: false })} />}

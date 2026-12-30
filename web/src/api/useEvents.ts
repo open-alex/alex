@@ -23,7 +23,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "session.reconciled": ["timeline", "threads", "thread", "status", "triggers"],
 
   "assistant.message": ["timeline", "threads", "thread", "status"],
-  "intake.routed": ["timeline", "threads", "thread", "status", "classifier", "routeQuestions"],
+  "intake.routed": ["desk", "timeline", "threads", "thread", "status", "classifier", "routeQuestions"],
   "intake.asked": ["timeline", "classifier", "routeQuestions"],
   "message.recalled": ["mission", "topic-notes", "timeline", "threads", "thread", "status"],
   "approval.requested": ["timeline", "approvals", "thread", "threads", "status"],
@@ -45,7 +45,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "trigger.coalesced": ["triggers", "status"],
   "tiers.updated": ["timeline", "tiers", "classifier", "config", "status"],
   "availability.updated": ["availability", "tiers"],
-  "config.updated": ["desk", "timeline", "tiers", "classifier", "config", "status"],
+  "config.updated": ["desk", "threads", "timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
   "publishing.updated": ["publishing"],
   "results.updated": ["results", "result"],

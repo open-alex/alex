@@ -28,7 +28,7 @@ const shownKinds = `(m.sender_type='user' AND m.sender_id<>'handoff' OR m.sender
 // SpotsBefore goes back from one message to the ones that came before it, the latest
 // first, in all conversations or only in some. Zero stands for the end. Those of other
 // people are left out.
-func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []domain.ThreadID) ([]Spot, error) {
+func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []domain.ThreadID, desk domain.ThreadID) ([]Spot, error) {
 	if row == 0 {
 		row = math.MaxInt64
 	}
@@ -37,7 +37,7 @@ func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []do
 		return nil, err
 	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,m.created_at FROM messages m CROSS JOIN threads t ON t.id=m.thread_id CROSS JOIN chats c ON c.id=t.chat_id
- WHERE m.rowid<?1 AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND `+shownKinds+` AND c.trust_domain NOT LIKE 'ext:%' ORDER BY m.rowid DESC LIMIT ?3`, row, string(list), limit)
+ WHERE m.rowid<?1 AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND (`+shownKinds+` OR m.thread_id=?4 AND m.sender_id='hub-control') AND c.trust_domain NOT LIKE 'ext:%' ORDER BY m.rowid DESC LIMIT ?3`, row, string(list), limit, desk)
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +58,11 @@ func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []do
 // Talk is a conversation as the timeline goes through it.
 type Talk struct {
 	domain.Thread
-	Lines []TalkLine
-	Turns []TalkTurn
+	// Known conversation-page inputs, including followups heard mid-turn.
+	// Missing provenance on older messages leaves them on the home page.
+	ChatPage map[domain.MessageID]bool
+	Lines    []TalkLine
+	Turns    []TalkTurn
 }
 
 // TalkLine is a message without its text.
@@ -73,6 +76,7 @@ type TalkLine struct {
 	Gone     bool   // taken back, taken elsewhere by the owner, or shown in another conversation
 	Word     string // the entry, if the owner is proved to have said it
 	Who      string // said it, see noteSpeaker
+	AtDesk   bool   // said to a main conversation, which may since have been archived
 	Domain   bool   // on the page he opens from outside
 	Told     string // what Alex answered that is no message of the conversation
 }
@@ -89,6 +93,14 @@ type TalkTurn struct {
 	Ended    time.Time          // unless it still goes on
 	Files    []byte             // what it changed, see NoteFiles
 	Heard    []domain.MessageID // what else it was told
+}
+
+// Some messages (such as a stop and its receipt) have no instruction
+// carrying FromChatPage. Record their origin independently of the turn.
+const fromChatPageKey = "from-chat-page:"
+
+func (s *Store) MarkFromChatPage(ctx context.Context, id domain.MessageID) error {
+	return s.SetSystemState(ctx, fromChatPageKey+string(id), "1")
 }
 
 const fromDomainKey = "from-domain:"
@@ -134,7 +146,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 	out := make(map[domain.ThreadID]*Talk, len(threads))
 	ids = ids[:0:0]
 	for _, th := range threads {
-		out[th.ID], ids = &Talk{Thread: th}, append(ids, th.ID)
+		out[th.ID], ids = &Talk{Thread: th, ChatPage: map[domain.MessageID]bool{}}, append(ids, th.ID)
 	}
 	if list, err = json.Marshal(ids); err != nil || len(ids) == 0 {
 		return out, err
@@ -145,6 +157,8 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='owner-word:'||m.id),'') ELSE '' END,
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='said-by:'||m.id),'') ELSE '' END,
  m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromDomainKey+`'||m.id),
+ m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromChatPageKey+`'||m.id),
+ m.sender_type='user' AND m.external_msg_id<>'' AND EXISTS(SELECT 1 FROM desk_events WHERE key='said:'||m.external_msg_id),
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='`+toldKey+`'||m.id),'') ELSE '' END
  FROM messages m WHERE m.thread_id IN (SELECT value FROM json_each(?)) AND (`+shownKinds+` OR m.sender_id='hub-control') ORDER BY m.rowid`, string(list))
 	if err != nil {
@@ -153,13 +167,17 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var l TalkLine
+		var chatPage bool
 		var at string
-		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &l.Told); err != nil {
+		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &chatPage, &l.AtDesk, &l.Told); err != nil {
 			return nil, err
 		}
 		l.At = parseTime(at)
 		l.Word, _, _ = strings.Cut(l.Word, " ") // his account goes with it
 		talk := out[l.ThreadID]
+		if chatPage {
+			talk.ChatPage[l.ID] = true
+		}
 		talk.Lines = append(talk.Lines, l)
 	}
 	if err = rows.Err(); err != nil {
@@ -169,7 +187,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 }
 
 func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.ThreadID]*Talk) error {
-	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),coalesce(json_extract(i.item,'$.last_answer'),0),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files
+	rows, err := s.reader.QueryContext(ctx, `SELECT i.id,i.session_id,s.thread_id,coalesce(json_extract(i.item,'$.input_message_id'),''),coalesce(json_extract(i.item,'$.reply_message_id'),''),coalesce(json_extract(i.item,'$.last_answer'),0),i.delivery,i.updated_at,coalesce(json_extract(i.item,'$.started_at'),''),i.files,coalesce(json_extract(i.item,'$.from_chat_page'),0)
  FROM sessions s JOIN instructions i ON i.session_id=s.id WHERE s.thread_id IN (SELECT value FROM json_each(?)) ORDER BY i.rowid`, list)
 	if err != nil {
 		return err
@@ -180,13 +198,17 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 		var t TalkTurn
 		var tid domain.ThreadID
 		var began, ended string
-		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Last, &t.Delivery, &ended, &began, &t.Files); err != nil {
+		var chatPage bool
+		if err = rows.Scan(&t.ID, &t.Session, &tid, &t.Input, &t.Reply, &t.Last, &t.Delivery, &ended, &began, &t.Files, &chatPage); err != nil {
 			return err
 		}
 		if t.Ended = parseTime(ended); began != "" {
 			t.Began = parseTime(began)
 		}
 		talk := out[tid]
+		if chatPage {
+			talk.ChatPage[t.Input] = true
+		}
 		talk.Turns = append(talk.Turns, t)
 	}
 	if err = rows.Err(); err != nil {
@@ -197,7 +219,7 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 			at[talk.Turns[i].ID] = &talk.Turns[i]
 		}
 	}
-	heard, err := s.reader.QueryContext(ctx, `SELECT json_extract(item,'$.turn'),json_extract(item,'$.message') FROM instructions
+	heard, err := s.reader.QueryContext(ctx, `SELECT json_extract(item,'$.turn'),json_extract(item,'$.message'),json_extract(item,'$.thread_id'),CASE WHEN json_valid(queue_json) THEN coalesce(json_extract(queue_json,'$.request.from_chat_page'),0) ELSE 0 END FROM instructions
  WHERE mission_id='' AND source='followup' AND status='sent' AND json_extract(item,'$.thread_id') IN (SELECT value FROM json_each(?)) ORDER BY rowid`, list)
 	if err != nil {
 		return err
@@ -206,8 +228,13 @@ func (s *Store) talkTurns(ctx context.Context, list string, out map[domain.Threa
 	for heard.Next() {
 		var turn string
 		var msg domain.MessageID
-		if err = heard.Scan(&turn, &msg); err != nil {
+		var tid domain.ThreadID
+		var chatPage bool
+		if err = heard.Scan(&turn, &msg, &tid, &chatPage); err != nil {
 			return err
+		}
+		if chatPage && out[tid] != nil {
+			out[tid].ChatPage[msg] = true
 		}
 		if t := at[turn]; t != nil && t.Input != msg {
 			t.Heard = append(t.Heard, msg)

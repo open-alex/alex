@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useDeskId } from "@/components/home/Desk";
 import { useLocation, useSearch } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import { dropPanes, isPaned, onFilled } from "./panes";
@@ -111,9 +112,10 @@ export function useTabs(talks: Talk[]) {
   const [opened, setOpened] = useState(kept);
   const [shut, setShut] = useState(() => read<string>(localStorage, SHUT, (id) => typeof id === "string"));
   const [closed, setClosed] = useState(() => read<Closed>(sessionStorage, CLOSED, (it) => Array.isArray(it?.before) && Array.isArray(it.gone)));
-  const at = tabAt(pathname, search);
+  const desk = useDeskId();
+  const at = desk && threadAt(pathname) === desk ? undefined : tabAt(pathname, search);
   const last = useRef(at?.key);
-  const tabs = gather(filled(arrange(opened, at, last.current, glance, talks), talks));
+  const tabs = gather(filled(arrange(opened.filter((tab) => tab.key !== desk), at, last.current, glance, talks), talks));
   const saved = JSON.stringify(tabs);
   useEffect(() => {
     localStorage.setItem(KEPT, saved);
@@ -149,7 +151,7 @@ export function useTabs(talks: Talk[]) {
   const fold = (id: string) => setShut(folded.includes(id) ? folded.filter((it) => it !== id) : [...folded, id]);
 
   // 关掉以后又自己打开了的，不用再放回来。
-  const undoable = closed.filter(({ gone }) => gone.some((key) => !has(tabs, key)));
+  const undoable = closed.filter(({ gone }) => gone.some((key) => key !== desk && !has(tabs, key)));
   const remember = (next: Closed[]) => {
     sessionStorage.setItem(CLOSED, JSON.stringify(next));
     setClosed(next);
