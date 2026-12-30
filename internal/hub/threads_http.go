@@ -98,8 +98,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		// Sample before reading. A change during the read must count as missed, too.
 		revision := h.bus.revision.Load()
 		owner := h.ownerWorkspace(r)
+		// The home page is where the desk is talked to. While it works it is also listed, as
+		// whatever is under way.
 		var exclude domain.ThreadID
-		if d := readDesk(r.Context(), h); d.On {
+		if d := readDesk(r.Context(), h); d.On && h.AtRest(r.Context(), d.Thread) {
 			exclude = d.Thread
 		}
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{

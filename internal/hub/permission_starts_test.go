@@ -986,6 +986,7 @@ func TestEveryStartOfATurnHasARow(t *testing.T) {
 		"toDesk":              "TestDeskKeepsToTheTiers",
 		"tendDesk":            "TestDeskKeepsToTheTiers",
 		"deskStart":           "TestDeskKeepsToTheTiers",
+		"deskPass":            "TestPassingWordsOnKeepsToTheTiers",
 		"dispatch":            "TestAgentPlansParallelWork: only read-only child and synthesis commands",
 		"startReading":        "TestTheStepsOfAMeetingReadAndNobodyJudgesThem",
 		"start":               "every row whose words go to a device, through Send, sendInto or sendWaitingWord",

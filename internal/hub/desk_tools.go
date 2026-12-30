@@ -20,15 +20,17 @@ import (
 )
 
 func isDeskTool(tool string) bool {
-	return slices.Contains([]string{protocol.DeskStartTool, protocol.DeskTaskTool, protocol.DeskInboxTool, protocol.DeskSettleTool, protocol.DeskNoteTool, protocol.DeskStopTool}, tool)
+	return slices.Contains([]string{protocol.DeskStartTool, protocol.DeskTaskTool, protocol.DeskInboxTool, protocol.DeskSettleTool, protocol.DeskNoteTool, protocol.DeskStopTool, protocol.DeskPassTool}, tool)
 }
 
-// deskTool runs a tool that only the front desk has.
+// deskTool runs a tool that only the front desk has, and those that sat there.
 func deskTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, tool string, raw json.RawMessage) (any, error) {
-	if h == nil || !isDesk(ctx, h, th.ID) || !h.localProfileAllowed(ctx, th) {
-		return nil, say.Errorf("只有总台那条对话能用这个工具")
+	if h == nil || !isDesk(ctx, h, th.ID) && !satThere(ctx, h, th.ID) || !h.localProfileAllowed(ctx, th) {
+		return nil, say.Errorf("只有坐过总台的对话能用这个工具")
 	}
 	switch tool {
+	case protocol.DeskPassTool:
+		return deskPass(ctx, h, sess, th, raw)
 	case protocol.DeskStartTool:
 		return deskStart(ctx, h, sess, th, raw)
 	case protocol.DeskStopTool:
@@ -36,13 +38,16 @@ func deskTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 	case protocol.DeskTaskTool:
 		return deskTask(ctx, h, th, raw)
 	case protocol.DeskInboxTool:
-		return deskInbox(ctx, h, raw)
+		return deskInbox(ctx, h, sess, raw)
 	case protocol.DeskSettleTool:
 		return deskSettle(ctx, h, sess, th, raw)
 	}
 	var in struct{ Text string }
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
+	}
+	if !isDesk(ctx, h, th.ID) { // there is one note, and it is for whoever sits there
+		return map[string]any{"kept": false, "note": "这条对话已经不在接待位，自己的上下文一直在，不用记。"}, nil
 	}
 	if utf8.RuneCountInString(in.Text) > 2000 {
 		return nil, say.Errorf("最多 2000 字，只留做到哪和下一步")
@@ -235,7 +240,7 @@ func availableDeskEvent(ctx context.Context, h *Hub, id string) (store.DeskEvent
 	return e, nil
 }
 
-func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
+func deskInbox(ctx context.Context, h *Hub, sess domain.Session, raw json.RawMessage) (any, error) {
 	var in struct {
 		Event string `json:"event_id"`
 	}
@@ -252,6 +257,7 @@ func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
 		return deskItem(e, 20000), nil
 	}
 	out := map[string]any{}
+	turn, _ := h.store.SpokenTurn(ctx, sess.ID)
 	open, err := deskOpen(ctx, h)
 	if err != nil {
 		return nil, err
@@ -259,7 +265,11 @@ func deskInbox(ctx context.Context, h *Hub, raw json.RawMessage) (any, error) {
 	for name, list := range map[string][]store.DeskEvent{"open": open, "todo": deskIn(ctx, h, store.DeskTodo), "waiting_for_him": deskIn(ctx, h, store.DeskWaiting), "unhandled": deskIn(ctx, h, store.DeskUnhandled)} {
 		rows := []map[string]any{}
 		for _, e := range list[:min(len(list), 40)] {
-			rows = append(rows, deskItem(e, 300))
+			row := deskItem(e, 300)
+			if e.State == store.DeskOpen && e.Turn != "" && e.Turn != turn.Command {
+				row["handled_elsewhere"] = true // another conversation has it in hand
+			}
+			rows = append(rows, row)
 		}
 		out[name] = rows
 		if left := len(list) - 40; left > 0 {

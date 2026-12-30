@@ -28,9 +28,11 @@ func TestBusyAutomaticTransfer(t *testing.T) {
 		t.Run(map[bool]string{true: "desk", false: "chat"}[desk], func(t *testing.T) {
 			r := newDeskRig(t, domain.HarnessCodex)
 			h := r.h
+			// What is said on the home page to a busy desk goes to another seat, so it
+			// waits there only when it is said into that conversation.
 			send := func(words, key string) SendResult {
 				body := map[string]any{"external_msg_id": key, "harness": "codex"}
-				if desk {
+				if desk && key == "first" {
 					return r.says(words, body)
 				}
 				return tell(t, h, r.desk, words, body)
@@ -184,7 +186,7 @@ func TestBusyClassifierHangsOutsideQueue(t *testing.T) {
 			r := newDeskRig(t, domain.HarnessCodex)
 			send := func(words, key string) SendResult {
 				body := map[string]any{"external_msg_id": key, "harness": "codex"}
-				if desk {
+				if desk && key == "first" {
 					return r.says(words, body)
 				}
 				return tell(t, r.h, r.desk, words, body)
@@ -245,7 +247,7 @@ func TestBusyManualTransferKeepsPicks(t *testing.T) {
 	r.mac.begins(a)
 	d := sorted(t, h)
 	d.busyAnswer(independentWords, "独立且自足", "只需文字回答", .99)
-	r.says(independentWords, map[string]any{"filed_in": id, "asset_ids": []string{asset.ID}, "external_msg_id": "manual", "permission_mode": "plan"})
+	tell(t, h, r.desk, independentWords, map[string]any{"filed_in": id, "asset_ids": []string{asset.ID}, "external_msg_id": "manual", "permission_mode": "plan"})
 	f := decidedWord(t, h, "manual")
 	if f.Status != store.FollowupHeld || !strings.Contains(f.Decision, "资源") {
 		t.Fatal(f)

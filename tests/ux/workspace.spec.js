@@ -290,6 +290,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     事项: "/progress",
     项目: "/projects",
     仓库: "/repositories",
+    运行状况: "/health",
     可观测: "/telemetry",
     知识库: "/knowledge",
     设置: "/settings",
