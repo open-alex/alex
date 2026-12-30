@@ -101,6 +101,7 @@ var doors = map[string]door{
 	"POST /api/v1/groups/asks/{ask}/retry":       {who: onlyTheOwner, say: groupsAreHis},
 	"PUT /api/v1/groups/networks":                {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/switch":                 {who: onlyTheOwner, say: groupsAreHis},
+	"POST /api/v1/groups/unasked":                {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/close-all":              {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/progress/seen":                 {who: onlyTheOwner},
 	"POST /api/v1/timeline/seen":                 {who: onlyTheOwner},

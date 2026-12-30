@@ -1020,8 +1020,8 @@ msgid "@ 它就回答"
 msgstr "Answers when mentioned"
 
 #: src/pages/Groups.tsx
-msgid "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
-msgstr "It answers only when mentioned, and looks things up without changing any. Every answer is checked on this machine first. What is not sure stays out of the group and goes to <0>Waiting for you</0>. The main bot says nothing in groups by default. Once somebody has mentioned it, the group is listed here for you to open."
+msgid "@ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgstr "It answers only when mentioned, and looks things up without changing any. To have it answer without a mention too, switch that on below for each group. Every answer is checked on this machine first. What is not sure stays out of the group and goes to <0>Waiting for you</0>. The main bot says nothing in groups by default. Once somebody has mentioned it, the group is listed here for you to open."
 
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
@@ -5479,6 +5479,10 @@ msgstr "Save and test topics"
 msgid "存下并试一下"
 msgstr "Save and try"
 
+#: src/pages/Groups.tsx
+msgid "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
+msgstr "If it never speaks up, the app most likely does not receive messages without a mention: on the Feishu open platform, grant this app the permission to get all messages in groups (im:message.group_msg), then publish a version."
+
 #: src/components/nodes/NodeRestart.tsx
 msgid "它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。"
 msgstr "It stops the process in the terminal and takes over with the same credentials, so there is no need to pair again. If tasks are running it does not interrupt them, but tells you first."
@@ -9103,6 +9107,10 @@ msgstr "With two or more devices, or any project, what you say inside a chat goe
 msgid "有人只 @ 了它，没写别的"
 msgstr "Somebody only mentioned it"
 
+#: src/pages/Groups.tsx
+msgid "有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。"
+msgstr "It speaks up only when a question that is its business has gone 3 minutes without an answer. If somebody has answered, or you have said something in the group, it stays out."
+
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
 msgstr "Someone sent the bot a direct message and it didn’t answer"
@@ -10474,6 +10482,7 @@ msgstr "The device did not send its final confirmation. This is checked once it 
 msgid "没收到设备的最终确认，等它连上后核对版本。"
 msgstr "The device did not confirm the last step. Its version will be checked once it reconnects."
 
+#. placeholder {0}: join.error.message
 #. placeholder {0}: turn.error.message
 #: src/pages/Groups.tsx
 msgid "没改成：{0}"
@@ -10482,6 +10491,10 @@ msgstr "Not changed: {0}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没放回去的改动也不要了"
 msgstr "Drop the changes that were not put back, too"
+
+#: src/pages/Groups.tsx
+msgid "没有 @ 也答"
+msgstr "Answer without a mention"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有上报程序启动时间"

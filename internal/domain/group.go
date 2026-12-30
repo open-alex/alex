@@ -16,6 +16,7 @@ type Group struct {
 	JoinedAt  time.Time
 	GreetedAt time.Time
 	ClosedAt  time.Time // by the owner, who may open it again
+	Unasked   bool      // the owner lets it answer there without a mention, see hearUnasked
 	LeftAt    time.Time
 }
 
@@ -32,6 +33,8 @@ const (
 	AskWithdrawn AskState = "withdrawn" // by whoever asked
 	AskStopped   AskState = "stopped"   // the bot is out of the group, or was silenced there
 	AskSettled   AskState = "settled"   // the owner wants no answer
+	AskHeard     AskState = "heard"     // said to nobody in particular, others may answer it first
+	AskPassed    AskState = "passed"    // it was none, or not for the bot, or somebody else saw to it
 )
 
 // GroupAsk is one question from a group. Topic is the message or the Feishu
@@ -47,6 +50,7 @@ type GroupAsk struct {
 	QuotedID  string
 	Asker     string
 	Question  string
+	Unasked   bool // nobody mentioned the bot
 
 	ThreadID  ThreadID
 	SessionID SessionID // who works on it, or worked on it last

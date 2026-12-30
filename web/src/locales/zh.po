@@ -1020,8 +1020,8 @@ msgid "@ 它就回答"
 msgstr "@ 它就回答"
 
 #: src/pages/Groups.tsx
-msgid "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
-msgstr "@ 它才回答，只查不改。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgid "@ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
+msgstr "@ 它才回答，只查不改；要它没有 @ 也答，在下面按群打开。发之前先在本机检查，没有把握的不进群，放到<0>等你</0>里。主机器人默认不在群里说话，有人 @ 过它，那个群就会列在这里，由你打开。"
 
 #. placeholder {0}: m.CurrentRevisionNo
 #: src/pages/MissionsPage.tsx
@@ -5479,6 +5479,10 @@ msgstr "存下并测试话题"
 msgid "存下并试一下"
 msgstr "存下并试一下"
 
+#: src/pages/Groups.tsx
+msgid "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
+msgstr "它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。"
+
 #: src/components/nodes/NodeRestart.tsx
 msgid "它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。"
 msgstr "它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。"
@@ -9103,6 +9107,10 @@ msgstr "有两台以上设备，或者有项目时，你在对话里说的话也
 msgid "有人只 @ 了它，没写别的"
 msgstr "有人只 @ 了它，没写别的"
 
+#: src/pages/Groups.tsx
+msgid "有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。"
+msgstr "有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。"
+
 #: src/pages/FeishuAccess.tsx
 msgid "有人私聊机器人，它没有回答"
 msgstr "有人私聊机器人，它没有回答"
@@ -10474,6 +10482,7 @@ msgstr "没收到设备的最终确认，等它连上后核对。"
 msgid "没收到设备的最终确认，等它连上后核对版本。"
 msgstr "没收到设备的最终确认，等它连上后核对版本。"
 
+#. placeholder {0}: join.error.message
 #. placeholder {0}: turn.error.message
 #: src/pages/Groups.tsx
 msgid "没改成：{0}"
@@ -10482,6 +10491,10 @@ msgstr "没改成：{0}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没放回去的改动也不要了"
 msgstr "没放回去的改动也不要了"
+
+#: src/pages/Groups.tsx
+msgid "没有 @ 也答"
+msgstr "没有 @ 也答"
 
 #: src/components/nodes/NodeVersion.tsx
 msgid "没有上报程序启动时间"

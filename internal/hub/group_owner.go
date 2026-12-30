@@ -62,6 +62,9 @@ func asksOnPage(ctx context.Context, h *Hub) (list []ProgressItem, err error) {
 			Title: say.T("「%s」在群里有一问等你看", v.By), Detail: say.T("它没有把握，草稿没有发出去")}
 		if a.State == domain.AskFailed {
 			it.Title, it.Detail = say.T("「%s」在群里有一问没答上", v.By), say.T("群里只听到现在答不了")
+			if a.Unasked {
+				it.Detail = say.T("没有人 @ 它，它没有在群里说话")
+			}
 		}
 		list = append(list, it)
 	}
@@ -243,6 +246,20 @@ func groupRoutes(h *Hub, mux *http.ServeMux) {
 			return nil, err
 		}
 		if err := switchGroups(r.Context(), h, in.Open, func(g groupView) bool { return g.Profile == in.Profile && g.Chat == in.Chat }); err != nil {
+			return nil, err
+		}
+		return viewGroups(r.Context(), h)
+	})
+	handle("POST /api/v1/groups/unasked", func(r *http.Request) (any, error) {
+		var in struct {
+			Profile string `json:"profile_id"`
+			Chat    string `json:"chat_id"`
+			On      bool   `json:"on"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			return nil, err
+		}
+		if err := switchUnasked(r.Context(), h, in.Profile, in.Chat, in.On); err != nil {
 			return nil, err
 		}
 		return viewGroups(r.Context(), h)
