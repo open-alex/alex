@@ -219,7 +219,7 @@ func (d *Daemon) managedCodex(ctx context.Context, p protocol.DispatchCommandPar
 	clean := make([]string, 0, len(env))
 	for _, pair := range env {
 		key, _, _ := strings.Cut(pair, "=")
-		if key == "HOME" || strings.HasPrefix(key, "XDG_") || strings.HasPrefix(key, "CODEX_") || strings.HasPrefix(key, "CLAUDE_") {
+		if key == "HOME" || strings.HasPrefix(key, "XDG_") || strings.HasPrefix(key, "CODEX_") || strings.HasPrefix(key, "CLAUDE_") || slices.Contains(buildDirs, key) {
 			continue
 		}
 		clean = append(clean, pair)
@@ -272,7 +272,7 @@ func (d *Daemon) managedText(p *protocol.DispatchCommandParams, env []string) ([
 	var clean []string
 	for _, pair := range env {
 		k, _, _ := strings.Cut(pair, "=")
-		if k == "HOME" || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "CODEX_") || strings.HasPrefix(k, "CLAUDE_") || k == "PI_CODING_AGENT_DIR" {
+		if k == "HOME" || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "CODEX_") || strings.HasPrefix(k, "CLAUDE_") || k == "PI_CODING_AGENT_DIR" || slices.Contains(buildDirs, k) {
 			continue
 		}
 		clean = append(clean, pair)

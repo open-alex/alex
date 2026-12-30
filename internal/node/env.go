@@ -35,7 +35,25 @@ var allowedExact = map[string]bool{
 	"no_proxy":      true,
 	"SSL_CERT_FILE": true,
 	"SSL_CERT_DIR":  true,
+	"TZ":            true,
+
+	"GOPATH":           true,
+	"GOMODCACHE":       true,
+	"GOCACHE":          true,
+	"CARGO_HOME":       true,
+	"RUSTUP_HOME":      true,
+	"npm_config_cache": true,
+	"PIP_CACHE_DIR":    true,
+	"UV_CACHE_DIR":     true,
 }
+
+// buildDirs are where the owner's own tools keep what they have fetched and built.
+// An executor under a grant has a home of its own and may not write to these.
+var buildDirs = []string{"GOPATH", "GOMODCACHE", "GOCACHE", "CARGO_HOME", "RUSTUP_HOME", "npm_config_cache", "PIP_CACHE_DIR", "UV_CACHE_DIR"}
+
+// alwaysSet keeps a command from waiting for a password that nobody can type, and
+// from colouring what a model reads.
+var alwaysSet = []string{"GIT_TERMINAL_PROMPT=0", "NO_COLOR=1"}
 
 var allowedPrefixes = []string{
 	"LC_",
@@ -77,7 +95,7 @@ func BuildCleanEnv(baseEnv []string, extra map[string]string) []string {
 // command by itself, that has to reach the Hub this work came from. Left to its
 // default, the command would talk to whichever Alex listens on this machine.
 func (d *Daemon) executorEnv(baseEnv []string) []string {
-	env := BuildCleanEnv(baseEnv, nil)
+	env := append(BuildCleanEnv(baseEnv, nil), alwaysSet...)
 	u, err := url.Parse(d.cfg.HubWSURL)
 	if err != nil || u.Host == "" {
 		return env

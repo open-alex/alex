@@ -92,6 +92,7 @@
    - **强剥离宿主机高敏变量**：启动 CLI 必剥离 `ALEX_HUB_*`、`ALEX_NODE_KEY`、`ALEX_VAULT_*`、`SSH_AUTH_SOCK`、`DOCKER_HOST`、`KUBECONFIG`、`GH_TOKEN`、`GITHUB_TOKEN` 以及 `AWS_*`/`GCP_*`/`AZURE_*` 与非当前执行器相关的云厂商 API Key。
 2. **受控继承与精简注入**：
    - 仅按需继承 `PATH`、`LANG/LC_ALL`、`TZ`、构建缓存（`GOPATH/GOMODCACHE/CARGO_HOME` 等）与节点网络代理；强制注入 `GIT_TERMINAL_PROMPT=0`、`NO_COLOR=1`；
+   - 现在的名单在 `internal/node/env.go`。受管设备另有自己的 HOME，构建缓存目录不带过去；
    - Alex 仅注入无凭据非敏感定位符：`ALEX_SESSION_ID`、`ALEX_ASSET_DIR`。
 3. **Node 宿主每会话短路径 UDS 通道（替代 ENV Token）**：
    - Node 为每个 `Session` 独占创建短路径 Unix Domain Socket：**`/tmp/alex-<uid>/<8位hash>.sock`**（权限 `0600`；放短路径以避开 macOS `sun_path` 104 字节上限），并通过标准 MCP 配置注入 **`alex mcp-shim`**（纯 stdio 代理）；
