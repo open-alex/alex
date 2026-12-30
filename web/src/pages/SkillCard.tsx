@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
@@ -123,6 +124,7 @@ export function SkillCard() {
                   {item.enabled ? t`已启用` : t`未启用`}
                 </summary>
                 <p>{item.description}</p>
+                {item.local_node && <p className={muted}>{t`引用插件目录，仅限安装设备`} · {data.nodes.find(n=>n.id===item.local_node)?.name||item.local_node}</p>}
                 <p className={muted}>
                   {t`${Object.keys(item.files ?? {}).length} 个资源文件`}</p>
                 {item.enabled && !!Object.keys(item.files ?? {}).length && (
@@ -140,11 +142,15 @@ export function SkillCard() {
                   >
                     {item.enabled ? t`撤销授权` : t`启用技能`}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => begin("replace", item)}
-                  >{t`替换版本`}</Button>
+                  {item.plugin ? (
+                    <Link className="underline" href="/settings?section=market">{t`插件市场`}</Link>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => begin("replace", item)}
+                    >{t`替换版本`}</Button>
+                  )}
                   {!!item.history?.length && (
                     <Button
                       size="sm"

@@ -3,15 +3,17 @@
 package connector
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +28,13 @@ import (
 )
 
 const Method = "node.connector"
+
+// Leave time at each hop for a final receipt, especially after writes.
+const (
+	executionTimeout = 12 * time.Second
+	RPCTimeout       = executionTimeout + 3*time.Second
+	ProxyTimeout     = RPCTimeout + 5*time.Second
+)
 
 var valid = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
 var envName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -139,12 +148,39 @@ func Run(parent context.Context, dir string, q Request) Result {
 	if dir == "" || err != nil || json.Unmarshal(data, &grants) != nil {
 		return fail(say.T("执行端尚未配置 connectors.json 授权"))
 	}
-	ep := grants[q.Ref.Name]
+	return RunEndpoint(parent, grants[q.Ref.Name], q, nil)
+}
+
+// Walk JSON tokens so escapes in property names and nested values cannot
+// hide a credential. A serialized search also matches JSON punctuation.
+func safeSchema(raw []byte, safe func(string) bool) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	for {
+		token, err := dec.Token()
+		if err != nil {
+			return err == io.EOF && len(raw) > 0
+		}
+		if s, ok := token.(string); ok && !safe(s) {
+			return false
+		}
+	}
+}
+
+// Runtime is supplied only for plugins. Never fall back to host variables
+// for missing plugin inputs. The pin covers the reviewed, stable paths.
+type Runtime struct {
+	Installed, Work string
+	Values, Secrets map[string]string
+}
+
+func RunEndpoint(parent context.Context, ep Endpoint, q Request, runtime *Runtime) Result {
+	fail := func(s string) Result { return Result{Error: s} }
 	ref, err := ep.ref(q.Ref.Name)
 	if err != nil || ref != q.Ref {
 		return fail(say.T("连接与本机授权不符"))
 	}
-	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
+	ctx, cancel := context.WithTimeout(parent, executionTimeout)
 	defer cancel()
 	secrets := []string{}
 	containsSecret := func(s string) bool {
@@ -162,13 +198,16 @@ func Run(parent context.Context, dir string, q Request) Result {
 	if ref.Kind == "http" {
 		token := ""
 		if ep.Bearer != "" {
+			if runtime != nil {
+				return fail(say.T("缺少凭据引用"))
+			}
 			token = os.Getenv(ep.Bearer)
 			if token == "" {
 				return fail(say.T("缺少凭据引用"))
 			}
 			secrets = append(secrets, token)
 		}
-		tr = &mcp.StreamableClientTransport{Endpoint: ep.URL, HTTPClient: &http.Client{Timeout: 12 * time.Second, Transport: authTransport(token), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: 1 << 20}
+		tr = &mcp.StreamableClientTransport{Endpoint: ep.URL, HTTPClient: &http.Client{Timeout: executionTimeout, Transport: authTransport(token), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: 1 << 20}
 	} else {
 		if !filepath.IsAbs(ep.Command) {
 			return fail(say.T("请使用已授权程序的绝对路径"))
@@ -178,16 +217,39 @@ func Run(parent context.Context, dir string, q Request) Result {
 			return fail(say.T("临时工作区不可用"))
 		}
 		defer func() { _ = os.RemoveAll(tmp) }()
+		if runtime != nil && runtime.Installed != "" {
+			rebase := func(s string) string { return strings.ReplaceAll(s, runtime.Installed, runtime.Work) }
+			ep.Command = rebase(ep.Command)
+			ep.Args = slices.Clone(ep.Args)
+			for i, arg := range ep.Args {
+				ep.Args[i] = rebase(arg)
+			}
+		}
 		cmd := exec.CommandContext(ctx, ep.Command, ep.Args...)
 		cmd.Dir = tmp
-		cmd.Env = []string{"HOME=" + tmp, "PATH=/usr/bin:/bin", "TMPDIR=" + tmp}
+		search := "/usr/bin:/bin"
+		if runtime != nil {
+			search = filepath.Dir(ep.Command) + ":" + search
+		}
+		cmd.Env = []string{"HOME=" + tmp, "PATH=" + search, "TMPDIR=" + tmp}
 		for _, key := range ep.Env {
-			v := os.Getenv(key)
+			var v string
+			sensitive := true
+			if runtime == nil {
+				v = os.Getenv(key)
+			} else {
+				v, sensitive = runtime.Secrets[key]
+				if !sensitive {
+					v = runtime.Values[key]
+				}
+			}
 			if v == "" {
 				return fail(say.T("缺少凭据引用"))
 			}
 			cmd.Env = append(cmd.Env, key+"="+v)
-			secrets = append(secrets, v)
+			if sensitive {
+				secrets = append(secrets, v)
+			}
 		}
 		tr = &mcp.CommandTransport{Command: cmd}
 	}
@@ -213,7 +275,7 @@ func Run(parent context.Context, dir string, q Request) Result {
 		desc := []rune(protocol.Scrub(t.Description))
 		preview := string(desc[:min(1000, len(desc))])
 		total += len(schema) + len(preview)
-		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) || containsSecret(t.Description) {
+		if total > 128<<10 || !safeSchema(schema, safe) || !safe(t.Name) || containsSecret(t.Description) {
 			return fail(say.T("工具描述超限或包含敏感信息"))
 		}
 		tool := Tool{Name: t.Name, Digest: hash(t), Description: &preview, Schema: schema, ReadOnly: t.Annotations != nil && t.Annotations.ReadOnlyHint}

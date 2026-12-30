@@ -1660,6 +1660,7 @@ export interface InstructionHistory {
 export interface SkillSource {source: string;skill: string;revision:string}
 export interface SkillPreview {skill?:ManagedSkill;markdown?:string;digest?:string;sources?:SkillSource[]}
 export interface ManagedSkill {
+  plugin?:string; local_node?:string;
   can_read_as_text?:boolean; read_as_text?:boolean;
   files?:Record<string,string>;history?:ManagedSkill[];
   name:string; description:string; content:string; revision:number; enabled:boolean;
@@ -1671,7 +1672,7 @@ export interface ExtensionState {
 }
 export interface Connections {
  Revision:number; History:string[]|null;
- Items: Record<string,{Origin:string;ScanID:string;Paused:boolean;Ref:{Name:string;Kind:string;Pin:string};Node:string;
+ Items: Record<string,{Plugin?:{Key:string};Origin:string;ScanID:string;Paused:boolean;Ref:{Name:string;Kind:string;Pin:string};Node:string;
  Tools:{Name:string;Digest:string;Description:string|null;Schema:unknown;ReadOnly:boolean}[]|null;
  Allowed:Record<string,boolean>; Reads:Record<string,boolean>; Sources:Record<string,{Revision:string}>}>;
 }

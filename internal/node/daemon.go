@@ -25,6 +25,7 @@ import (
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
+	"github.com/open-alex/alex/internal/market"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
@@ -681,6 +682,10 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 			}
 			_ = d.writeWire(ctx, c, reply)
 		}()
+	case market.Method:
+		go answer(ctx, d, c, msg, func(q market.Query) (any, error) { return market.Device(ctx, d.alexHome(), q), nil })
+	case market.RunMethod:
+		go answer(ctx, d, c, msg, func(q market.Launch) (any, error) { return market.Run(ctx, d.alexHome(), q), nil })
 	case connector.Method:
 		go func() {
 			var q connector.Request
@@ -1515,7 +1520,7 @@ func (d *Daemon) askHub(ctx context.Context, req protocol.MCPProxyRequest) proto
 	select {
 	case resp := <-ch:
 		return resp
-	case <-time.After(10 * time.Second):
+	case <-time.After(connector.ProxyTimeout):
 		d.mu.Lock()
 		delete(d.pendingMCP, id)
 		d.mu.Unlock()

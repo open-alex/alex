@@ -1524,6 +1524,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/extensions", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/discovery", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/connectors", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/market", marketHandler(h))
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
