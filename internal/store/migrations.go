@@ -643,6 +643,12 @@ END;`); err != nil {
 	if err := s.migrateChoices(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateProducts(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateResults(ctx); err != nil {
+		return err
+	}
 	if err := s.settleTopics(ctx); err != nil {
 		return fmt.Errorf("sort conversations by topic: %w", err)
 	}

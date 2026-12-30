@@ -1,0 +1,99 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test as base, expect, capture } from "./fixture.js";
+
+const test = base.extend({
+  // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
+  repo: async ({}, use) => {
+    const at = await realpath(await mkdtemp(join(tmpdir(), "alex-ux-shop-")));
+    await use(at);
+    await rm(at, { recursive: true, force: true });
+  },
+  roots: async ({ repo }, use) => use([repo]),
+});
+test.use({ entry: "domain" });
+
+for (const width of [390, 1440]) {
+  test(width + "px 一条对话做出两件事项：先看到做出了什么，图比前后，代码看差异，要改的送回原对话", async ({ page, request, hubHome, repo }) => {
+    const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
+    git("init", "-q");
+    await writeFile(join(repo, "cart.css"), ".pay { margin-left: 8px; }\n");
+    git("add", ".");
+    git("commit", "-qm", "begin");
+    await writeFile(join(repo, "cart.css"), ".pay { margin-left: 0; }\n");
+    git("commit", "-qam", "align");
+    const commit = git("rev-parse", "HEAD");
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.screenshot({ path: join(repo, "before.png") });
+    await page.goto("/progress");
+    await page.screenshot({ path: join(repo, "after.png") });
+    const tool = (result, products) => `[FAKE:TOOL:alex_product:${JSON.stringify({ result, products })}]`;
+    const res = await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: "结算按钮错开了，顺便查一下为什么会错开 " +
+      tool({ title: "结算按钮不再错开", summary: "手机和桌面都对齐了" }, [
+        { kind: "code", title: "对齐按钮", note: "去掉多出来的边距", commit: commit.slice(0, 9), checked: "两种宽度都看过", unchecked: "真手机" },
+        { kind: "picture", title: "结算页", note: "只截了按钮那一块", path: join(repo, "after.png"), before_path: join(repo, "before.png") },
+      ]) + tool({ title: "查清为什么会错开", summary: "两处样式打架" }, [{ kind: "finding", title: "原因", note: "全局样式给按钮加了 8px 边距" }]) } });
+    const { thread_id } = await res.json();
+    const results = async () => (await (await request.get("/api/v1/results")).json()).results;
+    await expect.poll(async () => (await results()).map((r) => r.state).join()).toBe("done,done");
+
+    // 概览里直接看得到东西；全部事项也是它。
+    await page.goto("/progress");
+    const row = (title) => page.locator("[data-result]").filter({ hasText: title });
+    await expect(row("结算按钮不再错开")).toContainText("前后对比");
+    await expect.poll(() => row("结算按钮不再错开").locator("img").evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+    await capture(page, "results-overview-" + width);
+    await page.getByRole("navigation", { name: "事项视图" }).getByRole("link", { name: /全部事项/ }).click();
+    await expect(page.locator("[data-result]")).toHaveCount(2);
+    await page.getByRole("searchbox", { name: "搜索事项" }).fill(commit.slice(0, 16));
+    await expect(page.locator("[data-result]")).toHaveCount(1);
+    await page.getByRole("searchbox", { name: "搜索事项" }).fill("");
+    await row("结算按钮不再错开").click();
+
+    const main = page.locator("[data-result-page]");
+    await expect(main.getByRole("heading", { name: "结算按钮不再错开" })).toBeVisible();
+    await expect(main).toContainText("结算按钮错开了，顺便查一下为什么会错开");
+    await expect(main).toContainText("两种宽度都看过");
+    await expect(main).toContainText("没验证：真手机");
+    await main.getByRole("tab", { name: /结算页/ }).click();
+    await expect(main.getByRole("tabpanel").locator("img")).toHaveCount(2);
+    await expect.poll(() => main.getByRole("tabpanel").locator("img").evaluateAll((all) => all.every((el) => el.naturalWidth > 0))).toBe(true);
+    await capture(page, "results-picture-" + width);
+    await main.getByRole("tab", { name: /对齐按钮/ }).click();
+    await main.getByRole("button", { name: /cart\.css/ }).click();
+    await expect(main.getByRole("tabpanel")).toContainText("margin-left: 0;");
+    await expect(main.getByRole("tabpanel")).toContainText("margin-left: 8px;");
+    await capture(page, "results-code-" + width);
+
+    // 发布工具写了什么，页面自己跟上。
+    const board = async (state, more) => { await mkdir(join(hubHome, "publishing"), { recursive: true }); await writeFile(join(hubHome, "publishing", "shop.json"), JSON.stringify({ items: [{ commit, title: "align", state, ...more }] })); };
+    await board("queued");
+    await expect(main.locator(".res-now")).toContainText("排队上线", { timeout: 10_000 });
+    await expect(main).toContainText("对齐按钮：排队上线");
+    await board("live", { version: "3.1.4" });
+    await expect(main.locator(".res-now")).toContainText("已上线", { timeout: 10_000 });
+    await expect(main.getByRole("tabpanel")).toContainText("上线 3.1.4");
+
+    // 要改的送回做它的那条对话。
+    await main.getByRole("button", { name: "还要改" }).click();
+    await main.getByRole("textbox", { name: "哪里要改" }).fill("再往右 2px");
+    await main.getByRole("button", { name: "发送" }).click();
+    await expect(main).toContainText("已送到原来的对话");
+    await expect.poll(async () => JSON.stringify((await (await request.get("/api/v1/threads/" + thread_id)).json()).messages)).toContain("里的「对齐按钮」要改：再往右 2px");
+
+    // 改名，再去同一条对话的另一件，不要它了。
+    await main.getByRole("button", { name: "改名" }).click();
+    await page.getByRole("textbox", { name: "事项名称" }).fill("结算按钮对齐了");
+    await page.getByRole("button", { name: "保存" }).click();
+    await expect(main.getByRole("heading", { name: "结算按钮对齐了" })).toBeVisible();
+    await main.getByRole("link", { name: "查清为什么会错开" }).click();
+    await expect(main).toContainText("全局样式给按钮加了 8px 边距");
+    await main.getByRole("button", { name: "不要了" }).click();
+    await expect(main.getByRole("button", { name: "重新打开" })).toBeVisible();
+    await expect.poll(async () => (await results()).length).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+}

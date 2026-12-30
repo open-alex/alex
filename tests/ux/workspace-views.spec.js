@@ -18,10 +18,13 @@ for (const width of [390, 1440])
       ).toHaveAttribute("aria-current", "page", { timeout: 3000 });
       await expect(page.getByText("飞书摘要")).toHaveCount(0);
       await capture(page, "work-overview");
+      // 自己新建的，还没开始也在全部事项里；怎么推进的另有一份记录。
       await page
         .getByRole("link", { name: /全部事项/ })
         .first()
         .click();
+      await expect(page.locator('[data-result-group="idle"] [data-result]')).toHaveCount(3);
+      await page.getByRole("link", { name: "自动推进和等待的记录" }).click();
       await page.getByRole("searchbox", { name: "搜索事项" }).fill("发布");
       const result = page.locator("[data-mission-row]");
       await expect(result).toHaveCount(1);
@@ -33,10 +36,7 @@ for (const width of [390, 1440])
         page.getByRole("heading", { name: "核对发布版本" }),
       ).toBeVisible();
       await capture(page, "work-detail");
-      await page
-        .getByRole("link", { name: /全部事项/ })
-        .first()
-        .click();
+      await page.getByRole("link", { name: "推进记录" }).click();
       await expect(
         page.getByRole("searchbox", { name: "搜索事项" }),
       ).toHaveValue("发布");

@@ -127,6 +127,7 @@ var doors = map[string]door{
 	"POST /api/v1/missions/{goal}/workspace":     {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/threads":       {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/review/{item}": {who: onlyTheOwner},
+	"POST /api/v1/results/{result}":              {who: onlyTheOwner},
 	"POST /api/v1/triggers":                      {who: theOwnersHand, say: schedulesAreHis},
 	"PATCH /api/v1/triggers/{schedule}":          {who: theOwnersHand, say: schedulesAreHis},
 	"PUT /api/v1/triggers/{schedule}":            {who: theOwnersHand, say: schedulesAreHis},
@@ -218,6 +219,7 @@ var toolDoors = map[string]door{
 	"alex_write_file_scoped": {who: anybody, why: "only below the directories of its own conversation, and asks for approval every time"},
 	protocol.ChoiceTool:      {who: onlyTheOwner}, // askChoice looks whose turn it is
 	protocol.FormerAskTool:   {who: onlyTheOwner}, // the same
+	protocol.ProductTool:     {who: onlyTheOwner}, // recordProducts looks whose turn it is
 }
 
 // thing is something of somebody's, by what a path calls it.

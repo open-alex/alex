@@ -14,7 +14,7 @@ import (
 var addedLater = []string{
 	protocol.MethodTerminalOpen, protocol.MethodLeaveSession,
 	protocol.MethodSkillSource, protocol.MethodRepoScan, protocol.MethodRepositoryMap, capability.Method,
-	protocol.MethodAskOnce, protocol.MethodAnswerOutsider, protocol.MethodLeaveOutsider, protocol.MethodHisLogins, protocol.MethodTurnChanges, protocol.MethodTurnFile, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy, protocol.MethodFindCommit, protocol.MethodFindCI, protocol.MethodDeviceSessions,
+	protocol.MethodAskOnce, protocol.MethodAnswerOutsider, protocol.MethodLeaveOutsider, protocol.MethodHisLogins, protocol.MethodTurnChanges, protocol.MethodTurnFile, protocol.MethodTurnUndo, protocol.MethodPutBack, protocol.MethodDropCopy, protocol.MethodFindCommit, protocol.MethodFindCI, protocol.MethodDeviceSessions, protocol.MethodCommitFacts,
 }
 
 // Shown to the owner as it is.

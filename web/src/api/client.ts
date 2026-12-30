@@ -1026,6 +1026,68 @@ export interface DeliveryCheck {
   binary_hash?: string;
 }
 
+/** Something a conversation has made. */
+export interface Product {
+  id: string;
+  thread_id: string;
+  mission_id?: string;
+  /** Of his, which it was made for. */
+  message_id?: string;
+  kind: "code" | "page" | "picture" | "media" | "file" | "change" | "finding" | (string & {});
+  title: string;
+  note?: string;
+  commit?: string;
+  url?: string;
+  path?: string;
+  node_id?: string;
+  repository?: string;
+  files?: { path: string; added?: number; removed?: number }[];
+  file_count?: number;
+  added?: number;
+  removed?: number;
+  /** The copy of the file that Alex keeps. */
+  asset_id?: string;
+  /** Of a picture, the same view before the change. */
+  before_asset_id?: string;
+  result_id?: string;
+  content_type?: string;
+  state: string;
+  /** Alex found the state out. Otherwise the executor said so. */
+  known: boolean;
+  version?: string;
+  reason?: string;
+  checked?: string;
+  unchecked?: string;
+  at: string;
+  changed_at: string;
+}
+
+/** One thing he wanted and can check off, with what was made for it. */
+export interface WorkResult {
+  id: string;
+  title: string;
+  summary?: string;
+  /** His own words that it began with. */
+  said?: string;
+  thread_id: string;
+  /** That he set up for it himself. */
+  mission_id?: string;
+  /** His word on it: done, or dropped. */
+  closed?: string;
+  project_id?: string;
+  at: string;
+  changed_at: string;
+  threads: { id: string; title: string }[];
+  products: Product[];
+  state: "owner" | "doing" | "failed" | "idle" | "done" | (string & {});
+  /** What it waits for, or what its conversation is at. */
+  detail?: string;
+  /** Other results of the same conversations. Only on its own page. */
+  beside?: { id: string; title: string }[];
+}
+
+export interface CommitFacts { files?: { path: string; added?: number; removed?: number }[]; count: number; added: number; removed: number; diff?: string }
+
 /** A question with a few ways to go on, asked by the model. What he picks is said in the conversation as a sentence of his. It approves nothing. */
 export interface OwnerChoice {
   id: string;
@@ -1806,6 +1868,8 @@ export const api = {
       approvals: ApprovalInfo[] | null;
       /** All that was ever asked here, the first one first. */
       choices?: OwnerChoice[];
+      /** What it has made, the latest first. */
+      products?: Product[];
       /** What the executor says while the model does not answer and is asked again. */
       asking_again?: string;
       /** Why nothing can be said here, for a conversation with a group. */
@@ -1952,6 +2016,12 @@ export const api = {
   publishing: () => reqJSON<{ items: PublishingItem[] }>("/api/v1/publishing", { headers: webHeaders, cache: "no-store" }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
+  results: () => reqJSON<{ results: WorkResult[] }>("/api/v1/results", { headers: webHeaders, cache: "no-store" }).then((r) => r.results),
+  result: (id: string) => reqJSON<WorkResult>(`/api/v1/results/${encodeURIComponent(id)}`, { headers: webHeaders, cache: "no-store" }),
+  changeResult: (id: string, change: { title?: string; closed?: "" | "done" | "dropped" }) =>
+    reqJSON<unknown>(`/api/v1/results/${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders, body: JSON.stringify(change), ...soon() }),
+  productDiff: (id: string, file: string) => reqJSON<CommitFacts>(`/api/v1/products/${encodeURIComponent(id)}/diff?file=${encodeURIComponent(file)}`, { headers: webHeaders }),
+  productFiles: (id: string) => reqJSON<CommitFacts>(`/api/v1/products/${encodeURIComponent(id)}/files`, { headers: webHeaders }),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
     reqJSON<{mission_id:string;receipt:string}>(`/api/v1/missions/${encodeURIComponent(id)}/${action}`, {
       method:"POST",headers:webHeaders,body:JSON.stringify(body),

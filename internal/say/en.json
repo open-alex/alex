@@ -2191,7 +2191,6 @@
   "读不到移除清单，暂时不能选择执行器。请在模型页重新保存": "Cannot read the list of removed executors and models. Save the list again on the Models page before selecting an executor.",
   "读取": "Read",
   "读取文件": "Read file",
-  "查看图片": "View image",
   "读取知识失败，请核对索引与原文": "Could not read the knowledge base. Check the index and the source files",
   "读取知识文档": "Read knowledge document",
   "读取自动扫描设置失败": "The settings for automatic scans could not be read",
@@ -2672,5 +2671,18 @@
   "你改过记忆或个人档案，原对话里可能还留着删掉的内容，前面的内容没有带过来。": "You changed your memories or profile since, and the original may still hold what you removed. Nothing said earlier was brought over.",
   "那一轮没有留下可以接上的位置": "that turn left no point to pick up from",
   "前面的内容按记录带过来：最初的要求、改过的文件和最近几轮对话。没有原样接上，原因是%s。": "What was said earlier came over as a record: the first request, the files changed and the last few rounds. It could not be picked up as it was, because %s.",
-  "原会话在那之后压缩过": "the original session has been compacted since"
+  "原会话在那之后压缩过": "the original session has been compacted since",
+  "这一轮不是在做本人的事，不能记到他名下": "This turn is not work for the owner, so nothing can be recorded for them",
+  "没有记下：%s": "Nothing was recorded: %s",
+  "标题要有，最多 %d 个字": "It needs a title of at most %d characters",
+  "要写清和以前比变了什么，最多 %d 个字": "Say what is different from before, in at most %d characters",
+  "代码要写明提交，还没提交的先不记": "Name the commit for code. What is not committed is not recorded yet",
+  "网页和文档要写明网址": "Give the address of a page or document",
+  "要写明文件或网址": "Name the file or the address",
+  "网址要以 http 或 https 开头，不能带凭据": "The address has to begin with http or https and must not carry credentials",
+  "提交要写它的编号": "Give the ID of the commit",
+  "记下做出了什么": "Record what was made",
+  "请在本人网页查看事项": "Look at this on your own page",
+  "没有这一件事项：%s": "There is no such item: %s",
+  "这件没有可以看的代码改动": "There are no code changes to look at here"
 }

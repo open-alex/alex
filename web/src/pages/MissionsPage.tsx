@@ -3,6 +3,9 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Subtasks } from "@/components/Subtasks";
 import { MissionReview } from "@/components/MissionReview";
+import { ResultDetail } from "@/components/results/ResultDetail";
+import { ResultRow } from "@/components/results/ResultRow";
+import { useResults } from "./ResultsPage";
 import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { instructionSummary, isRepair, workCode } from "@/lib/workStatus";
 import { Search } from "lucide-react";
@@ -22,14 +25,14 @@ import { MissionWait } from "./ProgressPage";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
-  Plus,
+  ChevronLeft,
   Target,
   Play,
   MessagesSquare,
   History,
   FolderKanban,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearch } from "wouter";
 import { isUnread, Reading, Unread } from "@/components/Unread";
 import { latestFirst, useMissionPages } from "@/lib/useMissionPages";
@@ -137,6 +140,7 @@ export function MissionsPage() {
   });
   const missionList = (
     <div>
+      <h2 className="res-note">{t`推进记录`} · <span data-mission-total>{list.total}</span></h2>
       <div className="ws-form">
         <label className="relative min-w-0 flex-1">
           <Search
@@ -261,10 +265,10 @@ export function MissionsPage() {
   });
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
+      <WorkHeader view="detail" />
       <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="workspace">
-        <PhoneViews view={id ? "detail" : "list"} listUrl={listUrl} />
+        <PhoneViews view="detail" />
         {isUnread(list) ? (
           <Unread of={list} />
         ) : list.isLoading ? (
@@ -285,19 +289,7 @@ export function MissionsPage() {
           missionList
         ) : (
           <div className="ws-detail">
-            <div className="ws-trail">
-              <code className="ws-code">{workCode(id)}</code>
-              <details key={id} style={{ width: "auto", flex: 1 }}>
-                <summary>{t`切换事项`}</summary>
-                <div className="max-h-56 overflow-y-auto py-2">
-                  {entries.map(({ m, title }) => (
-                    <Link className={row} key={m.ID} href={"/missions/" + m.ID}>
-                      {title}
-                    </Link>
-                  ))}
-                </div>
-              </details>
-            </div>
+            <nav className="res-bar" aria-label={t`事项`}><Link href={listUrl}><ChevronLeft size={16} aria-hidden />{t`推进记录`}</Link><code className="ws-code">{workCode(id)}</code></nav>
             {isUnread(detail) ? (
               <div role="alert">{t`事项加载失败，请检查链接或选择其他事项。`}{missionList}
                 <Button size="sm" onClick={() => void detail.refetch()}>{t`重试`}</Button>
@@ -349,6 +341,7 @@ export function MissionsPage() {
                     </CardContent>
                   </Card>
                 )}
+                <Made threads={detail.data.threads} open={editing || attention(detail.data)}>
                 <Work
                   key={id}
                   data={detail.data}
@@ -397,6 +390,7 @@ export function MissionsPage() {
                     <RawState data={detail.data} />
                   </CardContent>
                 </Card>
+                </Made>
               </div>
             )}
           </div>
@@ -404,6 +398,21 @@ export function MissionsPage() {
       </div>
       </div>
     </div>
+  );
+}
+
+/** 有要核对的、没过检查的、停在半路的，或者他列了验收条件的，推进的那一块就摊开。 */
+const attention = ({ mailbox, mission, revisions }: MissionDetail) => mission.Status === "active" && (!!revisions?.at(-1)?.Milestones?.length || !!mission.Ledger.last_error || !!mailbox?.some((it) => it.status === "needs_review") || isRepair(mailbox?.at(-1)));
+
+/** 这里的对话做出了东西，就先看东西；目标、等待和验收收在下面。 */
+function Made({ threads, open, children }: { threads: MissionDetail["threads"]; open: boolean; children: ReactNode }) {
+  const made = useResults().data?.filter((r) => r.products.length > 0 && r.threads.some((x) => threads.some((th) => th.ID === x.id))) ?? [];
+  if (!made.length) return <>{children}</>;
+  return (
+    <>
+      {made.length === 1 ? <ResultDetail id={made[0]!.id} /> : <section aria-label={t`做出来的事项`}>{made.map((r) => <ResultRow key={r.id} result={r} />)}</section>}
+      <details className="ws-foot" open={open || undefined}><summary>{t`怎么推进的：目标、等待和验收`}</summary><div className={stack + " pt-3"}>{children}</div></details>
+    </>
   );
 }
 

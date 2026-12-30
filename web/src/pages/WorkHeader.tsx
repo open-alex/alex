@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Activity, ListChecks, Plus } from "lucide-react";
 import { Link } from "wouter";
@@ -6,13 +7,13 @@ import { NewMission } from "@/components/MissionActions";
 import { usePhone } from "@/components/look/Look";
 import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
-import { useMissionPages } from "@/lib/useMissionPages";
+import { api } from "@/api/client";
 import "./workspace.css";
 
 type View = "overview" | "list" | "detail";
 /** 桌面和标题在同一行，手机上在页面最上面占满宽，好按。 */
-function Views({ view, listUrl }: { view: View; listUrl: string }) {
-  const { total } = useMissionPages();
+function Views({ view }: { view: View }) {
+  const total = useQuery({ queryKey: ["results"], queryFn: api.results }).data?.length;
   return (
     <nav aria-label={t`事项视图`} className="ws-views">
       <Link
@@ -21,30 +22,28 @@ function Views({ view, listUrl }: { view: View; listUrl: string }) {
       >
         <Activity size={15} />{t`进度概览`}</Link>
       <Link
-        href={listUrl}
+        href="/results"
         aria-current={view === "list" ? "page" : undefined}
       >
-        <ListChecks size={15} />{t`全部事项`}{" "}<span aria-hidden data-mission-total>{total}</span>
+        <ListChecks size={15} />{t`全部事项`}{" "}<span aria-hidden data-result-total>{total}</span>
       </Link>
     </nav>
   );
 }
-export const PhoneViews = ({ view, listUrl = "/missions" }: { view: View; listUrl?: string }) => usePhone() && <Views view={view} listUrl={listUrl} />;
+export const PhoneViews = ({ view }: { view: View }) => usePhone() && <Views view={view} />;
 
 export function WorkHeader({
   view,
   children,
-  listUrl = "/missions",
 }: {
   view: View;
   children?: ReactNode;
-  listUrl?: string;
 }) {
   const [create, setCreate] = useState(false);
   const phone = usePhone();
   return (
     <>
-      <PageHead path="/progress" note={!phone && <Views view={view} listUrl={listUrl} />}>
+      <PageHead path="/progress" note={!phone && <Views view={view} />}>
         {children}
         <Button
           variant="secondary"

@@ -694,6 +694,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go d.serveProbe(ctx, c, msg)
 	case protocol.MethodFindCommit:
 		go answer(ctx, d, c, msg, d.findCommit(ctx))
+	case protocol.MethodCommitFacts:
+		go answer(ctx, d, c, msg, d.commitFacts(ctx))
 	case protocol.MethodFindCI:
 		go answer(ctx, d, c, msg, d.findCI(ctx))
 	case protocol.MethodTurnFile:

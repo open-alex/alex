@@ -44,7 +44,7 @@ export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
 /** 这个地址是哪一页。没有这一页的都打开总台，和路由一致。 */
 export function pageAt(pathname: string): Page {
   const root = "/" + (pathname.split("/")[1] ?? "");
-  return PAGES.find((p) => p.path === (root === "/missions" ? "/progress" : root)) ?? pageOf(HOME);
+  return PAGES.find((p) => p.path === (["/missions", "/results"].includes(root) ? "/progress" : root)) ?? pageOf(HOME);
 }
 
 /** 对话的地址里写着是哪一条。 */

@@ -57,6 +57,7 @@ FEATURE_FLOWS = {
 }
 AREAS = {
     **FEATURE_FLOWS,
+    r"/(?:products?|results?)(?:page|row|detail|view|_test)?[.](?:go|tsx|css)|/commit_facts|/publishing[.]go": {"products", "results"},
     r"/(?:devicesessions|outsidepage|projectsessions)[.]tsx|/useoutside[.]ts|/device_sessions(?:_test)?[.]go|/history/": {"device-sessions"},
     r"/nodes/(?:noderestart|pairing|pairnodedialog)|device_restart|/node_(?:service|keeper|login)": {"node-restart", "pairing"},
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},

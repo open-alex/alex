@@ -373,7 +373,7 @@ func RegisteredMCPTools() []ToolPolicy {
 			},
 		},
 	}
-	tools = append(append(tools, repositoryTools()...), meetTool(), choiceTool())
+	tools = append(append(tools, repositoryTools()...), meetTool(), choiceTool(), productTool())
 	for i := range tools {
 		// In its plan mode Claude refuses a tool that does not say this, before the
 		// Hub is asked. In such a turn the Hub lets a request of the owner's do no

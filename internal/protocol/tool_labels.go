@@ -45,6 +45,7 @@ var internalToolLabels = map[string]ToolLabel{
 	"alex_secret_use":        {DisplayName: say.Later("调用受控凭据"), Category: "security", IsInternal: true},
 	FormerAskTool:            {DisplayName: say.Later("发起审批请求"), Category: "security", IsInternal: true},
 	ChoiceTool:               {DisplayName: say.Later("请你选一个做法"), Category: "mission", IsInternal: true},
+	ProductTool:              {DisplayName: say.Later("记下做出了什么"), Category: "mission", IsInternal: true},
 	"alex_mission_status":    {DisplayName: say.Later("查看事项状态"), Category: "mission", IsInternal: true},
 	"alex_owner_request":     {DisplayName: say.Later("按你的要求登记"), Category: "mission", IsInternal: true},
 	"alex_mission_revise":    {DisplayName: say.Later("修订事项记录"), Category: "mission", IsInternal: true},
