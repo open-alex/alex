@@ -1,0 +1,29 @@
+{"id":2,"result":{"thread":{"id":"thr-replay-1"}}}
+{"method":"turn/started","params":{"threadId":"thr-replay-1","turn":{"id":"turn-replay-1","status":"inProgress","durationMs":null}}}
+{"method":"item/started","params":{"threadId":"thr-replay-1","item":{"id":"step-1","type":"subAgentActivity","kind":"started","agentPath":"/root/red","agentThreadId":"thr-replay-2"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-1","item":{"id":"step-1","type":"subAgentActivity","kind":"started","agentPath":"/root/red","agentThreadId":"thr-replay-2"}}}
+{"method":"turn/started","params":{"threadId":"thr-replay-2","turn":{"id":"turn-replay-2","status":"inProgress","durationMs":null}}}
+{"method":"item/started","params":{"threadId":"thr-replay-2","item":{"id":"step-2","type":"commandExecution","status":"inProgress","exitCode":null,"durationMs":null,"aggregatedOutput":null,"command":"printf red"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-2","item":{"id":"step-2","type":"commandExecution","status":"completed","exitCode":0,"durationMs":0,"aggregatedOutput":"red","command":"printf red"}}}
+{"method":"item/started","params":{"threadId":"thr-replay-1","item":{"id":"step-3","type":"subAgentActivity","kind":"started","agentPath":"/root/blue","agentThreadId":"thr-replay-3"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-1","item":{"id":"step-3","type":"subAgentActivity","kind":"started","agentPath":"/root/blue","agentThreadId":"thr-replay-3"}}}
+{"method":"turn/started","params":{"threadId":"thr-replay-3","turn":{"id":"turn-replay-3","status":"inProgress","durationMs":null}}}
+{"method":"item/started","params":{"threadId":"thr-replay-2","item":{"id":"step-4","type":"subAgentActivity","kind":"interacted","agentPath":"/root","agentThreadId":"thr-replay-1"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-2","item":{"id":"step-4","type":"subAgentActivity","kind":"interacted","agentPath":"/root","agentThreadId":"thr-replay-1"}}}
+{"method":"item/started","params":{"threadId":"thr-replay-1","item":{"id":"step-5","type":"subAgentActivity","kind":"interacted","agentPath":"/root/red","agentThreadId":"thr-replay-2"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-1","item":{"id":"step-5","type":"subAgentActivity","kind":"interacted","agentPath":"/root/red","agentThreadId":"thr-replay-2"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-3","item":{"id":"step-6","type":"agentMessage","phase":"commentary","text":"执行 `printf blue`。"}}}
+{"method":"item/started","params":{"threadId":"thr-replay-3","item":{"id":"step-7","type":"commandExecution","status":"inProgress","exitCode":null,"durationMs":null,"aggregatedOutput":null,"command":"printf blue"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-3","item":{"id":"step-7","type":"commandExecution","status":"completed","exitCode":0,"durationMs":0,"aggregatedOutput":"blue","command":"printf blue"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-2","item":{"id":"step-8","type":"agentMessage","phase":"final_answer","text":"red"}}}
+{"method":"item/started","params":{"threadId":"thr-replay-1","item":{"id":"step-9","type":"subAgentActivity","kind":"completed","agentPath":"/root/red","agentThreadId":"thr-replay-2"}}}
+{"method":"turn/completed","params":{"threadId":"thr-replay-2","turn":{"id":"turn-replay-2","status":"completed","durationMs":12851}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-1","item":{"id":"step-9","type":"subAgentActivity","kind":"completed","agentPath":"/root/red","agentThreadId":"thr-replay-2"}}}
+{"method":"item/started","params":{"threadId":"thr-replay-3","item":{"id":"step-10","type":"subAgentActivity","kind":"interacted","agentPath":"/root","agentThreadId":"thr-replay-1"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-3","item":{"id":"step-10","type":"subAgentActivity","kind":"interacted","agentPath":"/root","agentThreadId":"thr-replay-1"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-3","item":{"id":"step-11","type":"agentMessage","phase":"final_answer","text":"blue"}}}
+{"method":"item/started","params":{"threadId":"thr-replay-1","item":{"id":"step-12","type":"subAgentActivity","kind":"completed","agentPath":"/root/blue","agentThreadId":"thr-replay-3"}}}
+{"method":"turn/completed","params":{"threadId":"thr-replay-3","turn":{"id":"turn-replay-3","status":"completed","durationMs":11606}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-1","item":{"id":"step-12","type":"subAgentActivity","kind":"completed","agentPath":"/root/blue","agentThreadId":"thr-replay-3"}}}
+{"method":"item/completed","params":{"threadId":"thr-replay-1","item":{"id":"step-13","type":"agentMessage","phase":"final_answer","text":"done"}}}
+{"method":"turn/completed","params":{"threadId":"thr-replay-1","turn":{"id":"turn-replay-1","status":"completed","durationMs":26699}}}

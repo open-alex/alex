@@ -145,3 +145,32 @@ func TestThreadWindowDuringSettlement(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentScopeSurvivesCompletionAndStop(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := t.Context()
+	scope := domain.StepScope{Agent: "child", Parent: "group", Name: "red", Task: "check Bearer abcdefghijklmnop"}
+	for _, id := range []string{"child", "command", "legacy"} {
+		run := domain.ToolRun{ID: id, SessionID: "ses", ThreadID: "thr", Tool: "shell"}
+		if id != "legacy" {
+			run.Scope = scope
+		}
+		if _, err := s.StartStep(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step, err := s.UpsertToolRun(ctx, domain.ToolRun{ID: "command", SessionID: "ses", ThreadID: "thr", Status: "ok"})
+	if err != nil || step.Scope.Task != "check [REDACTED]" {
+		t.Fatalf("%+v %v", step, err)
+	}
+	if n, err := s.FinalizeRunningToolRuns(ctx, "ses", "interrupted", time.Now()); err != nil || n != 2 {
+		t.Fatalf("%d %v", n, err)
+	}
+	view, err := s.ThreadWindow(ctx, "thr", 10, "")
+	if err != nil || len(view.ToolRuns) != 3 {
+		t.Fatalf("%+v %v", view, err)
+	}
+	if view.ToolRuns[0].Scope != step.Scope || view.ToolRuns[0].Status != "interrupted" || view.ToolRuns[1].Status != "ok" || view.ToolRuns[2].Scope != (domain.StepScope{}) {
+		t.Fatal(view.ToolRuns)
+	}
+}

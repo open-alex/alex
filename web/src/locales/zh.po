@@ -614,6 +614,10 @@ msgstr "{count} 模型（缓存）"
 msgid "{count} 次"
 msgstr "{count} 次"
 
+#: src/components/home/Steps.tsx
+msgid "{count} 步"
+msgstr "{count} 步"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "{cpu} 核 CPU"
 msgstr "{cpu} 核 CPU"
@@ -1854,6 +1858,10 @@ msgstr "中"
 #: src/components/models/modelUtils.ts
 msgid "中 (medium)"
 msgstr "中 (medium)"
+
+#: src/components/home/Steps.tsx
+msgid "中断"
+msgstr "中断"
 
 #. placeholder {0}: totals.interrupted_runs
 #: src/components/telemetry/UsageKpis.tsx
@@ -4261,6 +4269,7 @@ msgstr "加载设备列表…"
 msgid "动手之前先问你"
 msgstr "动手之前先问你"
 
+#: src/components/home/Steps.tsx
 #: src/shell/CommandPalette.tsx
 msgid "助手"
 msgstr "助手"
@@ -5085,6 +5094,10 @@ msgstr "名称冲突"
 msgid "名称和别名"
 msgstr "名称和别名"
 
+#: src/components/home/Steps.tsx
+msgid "后台运行"
+msgstr "后台运行"
+
 #: src/components/models/modelUtils.ts
 msgid "后天"
 msgstr "后天"
@@ -5366,6 +5379,10 @@ msgstr "回到群里"
 #: src/components/home/ReportRow.tsx
 msgid "回到这句话"
 msgstr "回到这句话"
+
+#: src/components/home/Steps.tsx
+msgid "回报"
+msgstr "回报"
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
@@ -5724,6 +5741,7 @@ msgstr "备用 #{n}"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/ToolRunSummaryBar.tsx
+#: src/components/home/Steps.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "复制"
@@ -5821,6 +5839,7 @@ msgid "天"
 msgstr "天"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -5948,6 +5967,7 @@ msgstr "完全放开"
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 msgstr "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 
+#: src/components/home/Steps.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
 msgstr "完成"
@@ -8002,6 +8022,14 @@ msgstr "执行器 (Harness)"
 #: src/components/chat/Composer.tsx
 msgid "执行器和设备"
 msgstr "执行器和设备"
+
+#: src/components/home/Steps.tsx
+msgid "执行器未提供更多详情"
+msgstr "执行器未提供更多详情"
+
+#: src/components/home/Steps.tsx
+msgid "执行器未提供消息正文"
+msgstr "执行器未提供消息正文"
 
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
@@ -11905,6 +11933,7 @@ msgid "状态图"
 msgstr "状态图"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 msgid "状态未知"
 msgstr "状态未知"
 
@@ -13606,6 +13635,10 @@ msgstr "补权限"
 msgid "补权限的二维码"
 msgstr "补权限的二维码"
 
+#: src/components/home/Steps.tsx
+msgid "补话"
+msgstr "补话"
+
 #: src/components/chat/TableReader.tsx
 msgid "表格内容"
 msgstr "表格内容"
@@ -15193,6 +15226,7 @@ msgid "进行与等待"
 msgstr "进行与等待"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/home/Steps.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts

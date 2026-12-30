@@ -9,13 +9,14 @@ import { picturesOf, StepPictures } from "@/components/chat/StepPictures";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { left } from "@/components/home/left";
 import { lasted } from "@/components/home/Ran";
-import { Blocked, icons, Step, thought } from "@/components/home/Steps";
+import { stepTree, type Branch } from "@/components/home/stepTree";
+import { AgentGroup, Background, Blocked, icons, Step, thought } from "@/components/home/Steps";
 import { Fold } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import "./process.css";
 
 type Sort = "picture" | "command" | "file_edit" | "look" | "tool";
-type Item = { id: string } & ({ note: string } | { thinks: string } | { sort: Sort; alone: boolean; steps: ToolRunSummary[] });
+type Item = { id: string } & ({ branch: Branch } | { note: string } | { thinks: string } | { sort: Sort; alone: boolean; steps: ToolRunSummary[] });
 
 function sortOf(step: ToolRunSummary): Sort {
   if (step.kind === "file" && (step.tool === "view_image" || step.pictures?.length)) return "picture";
@@ -33,7 +34,8 @@ const matters = (step: ToolRunSummary) =>
 /** 说明和操作按先后交替排，挨着的同一类操作并成一行。newest 是正做到的那一步，下一步来了才并进去，行数不来回跳。 */
 function laidOut(steps: ToolRunSummary[], newest?: ToolRunSummary): Item[] {
   const items: Item[] = [];
-  steps.forEach((step, i) => {
+  const { roots, groups } = stepTree(steps);
+  roots.forEach((step, i) => {
     const id = step.id ?? String(i);
     if (step.kind === "thinking") {
       const thinks = thought(step).trim();
@@ -42,6 +44,8 @@ function laidOut(steps: ToolRunSummary[], newest?: ToolRunSummary): Item[] {
     }
     const note = step.progress_before?.trim();
     if (note) items.push({ id: "note " + id, note });
+    const branch = groups.get(step);
+    if (branch) { items.push({ id, branch }); return; }
     const sort = sortOf(step), alone = step === newest || matters(step), last = items.at(-1);
     if (!alone && last && "steps" in last && !last.alone && last.sort === sort) last.steps.push(step);
     else items.push({ id, sort, alone, steps: [step] });
@@ -166,8 +170,10 @@ export function Process({ steps, active, atWork = false, unsure, writing, ended,
       <Fold open={open} part="proc" itself={itself} className="hm-proc">
         <TurnOf value={session}>
           <div className="ax-flow companion-msg-body prose-a" data-steps>
+            {active && !unsure && <Background steps={steps} />}
             {laidOut(steps, atWork && !writing ? did.at(-1) : undefined).map((it) =>
               "note" in it ? <div key={it.id} className="md" data-turn-progress><MarkdownMessage content={it.note} tableSource={incomplete ? "incomplete" : undefined} /></div>
+                : "branch" in it ? <AgentGroup key={it.id} branch={it.branch} active={active} unsure={unsure} tidy onOpenDiff={onOpenDiff} />
                 : "thinks" in it ? <Thought key={it.id} text={it.thinks} />
                 : it.steps.length > 1 || (it.sort === "picture" && !matters(it.steps[0]!) && it.steps[0]!.pictures?.length) ? <Group key={it.id} id={it.id} sort={it.sort} steps={it.steps} onOpenDiff={onOpenDiff} />
                 : <Step key={it.id} step={it.steps[0]!} active={active} unsure={unsure} tidy hush={!open} onOpenDiff={onOpenDiff} />)}

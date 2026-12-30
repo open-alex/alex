@@ -1340,12 +1340,13 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 
 	case protocol.EventToolStarted:
 		var p struct {
-			ID           string `json:"id"`
-			Kind         string `json:"kind"`
-			Tool         string `json:"tool"`
-			Target       string `json:"target"`
-			InputPreview string `json:"input_preview"`
-			Status       string `json:"status"`
+			Scope        domain.StepScope `json:"scope"`
+			ID           string           `json:"id"`
+			Kind         string           `json:"kind"`
+			Tool         string           `json:"tool"`
+			Target       string           `json:"target"`
+			InputPreview string           `json:"input_preview"`
+			Status       string           `json:"status"`
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		if p.ID == "" {
@@ -1355,6 +1356,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			p.Status = "running"
 		}
 		tr, err := h.store.StartStep(ctx, domain.ToolRun{
+			Scope:        p.Scope,
 			ID:           p.ID,
 			SessionID:    sess.ID,
 			ThreadID:     th.ID,
@@ -1379,14 +1381,15 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 
 	case protocol.EventToolCompleted:
 		var p struct {
-			ID            string `json:"id"`
-			Kind          string `json:"kind"`
-			Tool          string `json:"tool"`
-			Target        string `json:"target"`
-			InputPreview  string `json:"input_preview"`
-			OutputPreview string `json:"output_preview"`
-			Status        string `json:"status"`
-			DurationMS    int64  `json:"duration_ms"`
+			Scope         domain.StepScope `json:"scope"`
+			ID            string           `json:"id"`
+			Kind          string           `json:"kind"`
+			Tool          string           `json:"tool"`
+			Target        string           `json:"target"`
+			InputPreview  string           `json:"input_preview"`
+			OutputPreview string           `json:"output_preview"`
+			Status        string           `json:"status"`
+			DurationMS    int64            `json:"duration_ms"`
 
 			Pictures []domain.Picture `json:"pictures"`
 		}
@@ -1397,6 +1400,7 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		p.Status = stepEnded(ctx, h, sess.ID, p.Status)
 		doneAt := h.now()
 		tr, err := h.store.UpsertToolRun(ctx, domain.ToolRun{
+			Scope:         p.Scope,
 			ID:            p.ID,
 			SessionID:     sess.ID,
 			ThreadID:      th.ID,

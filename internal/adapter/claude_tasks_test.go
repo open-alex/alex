@@ -99,7 +99,7 @@ func TestClaudeStepInTheBackgroundIsNotDone(t *testing.T) {
 func TestCodexHidesNoStep(t *testing.T) {
 	for _, tc := range []struct{ name, began, ended, want string }{
 		{"助手的动静", ``, `{"type":"subAgentActivity","id":"one","kind":"completed","agentThreadId":"t2","agentPath":"/root/deploy","model":null,"reasoningEffort":null}`, "agent ok"},
-		{"助手还在做", ``, `{"type":"subAgentActivity","id":"one","kind":"started","agentThreadId":"t2","agentPath":"/root/deploy","model":null,"reasoningEffort":null}`, "agent ok"},
+		{"助手还在做", ``, `{"type":"subAgentActivity","id":"one","kind":"started","agentThreadId":"t2","agentPath":"/root/deploy","model":null,"reasoningEffort":null}`, "agent running"},
 		{"宿主工具做成了", `{"type":"dynamicToolCall","id":"one","tool":"deploy","arguments":{"to":"prod"},"status":"inProgress","success":null}`, `{"type":"dynamicToolCall","id":"one","tool":"deploy","arguments":{"to":"prod"},"status":"completed","success":true}`, "mcp ok"},
 		{"宿主工具没做成", ``, `{"type":"dynamicToolCall","id":"one","tool":"deploy","arguments":{},"status":"completed","success":false}`, "mcp error"},
 		{"宿主工具没说做没做成", ``, `{"type":"dynamicToolCall","id":"one","tool":"deploy","arguments":{},"status":"completed","success":null}`, "mcp outcome_unknown"},
