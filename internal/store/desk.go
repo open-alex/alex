@@ -1,0 +1,350 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+)
+
+// The inbox of the front desk. Whatever reaches that conversation is written down here
+// before a model hears of it, and stays until the model has said what became of it. The
+// words themselves go through instructions like any others: this only says what is not
+// settled, so that a broken turn, a new session or a restart loses nothing.
+
+type DeskKind string
+
+const (
+	DeskSaid   DeskKind = "said"   // the owner's words
+	DeskDone   DeskKind = "done"   // work it handed out has come to an end
+	DeskFailed DeskKind = "failed" // or did not
+	DeskAsks   DeskKind = "asks"   // or waits for him
+	DeskDue    DeskKind = "due"    // something else that began a turn there: a time that has come, words of another conversation
+	DeskBegan  DeskKind = "began"  // he began a conversation past the desk, which it only has to know
+)
+
+type DeskState string
+
+const (
+	DeskOpen      DeskState = "open"      // nobody has said yet what becomes of it
+	DeskTodo      DeskState = "todo"      // to be gone on with, Note says where it stands
+	DeskWaiting   DeskState = "waiting"   // for the owner
+	DeskUnhandled DeskState = "unhandled" // the model was asked twice and said nothing, so he is told
+	DeskSettled   DeskState = "settled"
+	DeskDismissed DeskState = "dismissed" // nothing to do, Note says why
+)
+
+const (
+	deskAsked = 2 // turns that ended well without a word on an event, before the owner hears of it
+	deskBroke = 3 // turns that broke with it
+	deskWakes = 2 // times Alex wakes the desk for something put off that then gets no further
+)
+
+type DeskEvent struct {
+	ID     string           `json:"id"`
+	Key    string           `json:"-"` // what it comes from, so that it is written down once
+	Kind   DeskKind         `json:"kind"`
+	Thread domain.ThreadID  `json:"thread_id,omitempty"` // which work it is about
+	Title  string           `json:"title,omitempty"`
+	Text   string           `json:"text"`
+	Urgent bool             `json:"urgent,omitempty"`
+	Picks  string           `json:"-"` // device, model and files that came with the words
+	State  DeskState        `json:"state"`
+	Note   string           `json:"note,omitempty"`
+	Turn   string           `json:"-"` // which is at it, as in instructions.id
+	Heard  int              `json:"-"` // turns that ended well without a word on it
+	Broke  int              `json:"-"`
+	Woken  int              `json:"-"`
+	Began  bool             `json:"-"` // it has been in a turn before
+	At     time.Time        `json:"at"`
+	Input  domain.MessageID `json:"-"` // the owner's words, once they stand in the conversation
+}
+
+// Open tells whether somebody still has to do something about it.
+func (e DeskEvent) Open() bool { return e.State != DeskSettled && e.State != DeskDismissed }
+
+// DeskTask is a conversation the desk handed work to. Event and Part name the piece of
+// work, so that asking for it again finds the one that is there.
+type DeskTask struct {
+	Event  string
+	Part   int
+	Thread domain.ThreadID
+	Title  string
+	Goal   string
+	Seen   string // the last turn there whose end is in the inbox
+	At     time.Time
+
+	Turn  string           // the latest one there
+	Input domain.MessageID // what began it
+}
+
+func (s *Store) migrateDesk(ctx context.Context) error {
+	if _, err := s.writer.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS desk_events(
+   id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, thread_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+   text TEXT NOT NULL, urgent INTEGER NOT NULL DEFAULT 0, picks TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '',
+   turn TEXT NOT NULL DEFAULT '', began INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0, broke INTEGER NOT NULL DEFAULT 0, woken INTEGER NOT NULL DEFAULT 0,
+   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_desk_events_state ON desk_events(state);
+ CREATE TABLE IF NOT EXISTS desk_tasks(
+   event_id TEXT NOT NULL, part INTEGER NOT NULL, thread_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, goal TEXT NOT NULL,
+   seen TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY(event_id,part)
+ );
+ CREATE INDEX IF NOT EXISTS idx_desk_tasks_thread ON desk_tasks(thread_id);`); err != nil {
+		return fmt.Errorf("create the inbox of the desk: %w", err)
+	}
+	return nil
+}
+
+const deskColumns = `id,key,kind,thread_id,title,text,urgent,picks,state,note,turn,began,heard,broke,woken,created_at,
+ coalesce((SELECT m.id FROM messages m WHERE desk_events.kind='said' AND m.external_msg_id=substr(desk_events.key,6) AND m.external_msg_id<>'' LIMIT 1),'')`
+
+// DeskSaidKey is the key of the owner's words, by the number their sender gave them.
+func DeskSaidKey(number string) string { return "said:" + number }
+
+// AddDeskEvent writes something down, once. fresh is false if it was there already, and
+// what is returned is how it stands.
+func (s *Store) AddDeskEvent(ctx context.Context, e DeskEvent) (_ DeskEvent, fresh bool, err error) {
+	if e.Key == "" || e.Kind == "" {
+		return e, false, errors.New("a desk event needs a key and a kind")
+	}
+	if e.ID == "" {
+		e.ID = domain.NewID("evt")
+	}
+	if e.At.IsZero() {
+		e.At = time.Now()
+	}
+	at := e.At.UTC().Format(time.RFC3339Nano)
+	res, err := s.writer.ExecContext(ctx, `INSERT INTO desk_events(id,key,kind,thread_id,title,text,urgent,picks,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO NOTHING`,
+		e.ID, e.Key, e.Kind, e.Thread, e.Title, e.Text, e.Urgent, e.Picks, at, at)
+	if err != nil {
+		return e, false, err
+	}
+	n, _ := res.RowsAffected()
+	list, err := s.deskEvents(ctx, `key=?`, e.Key)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return e, false, err
+	}
+	return list[0], n == 1, nil
+}
+
+// ForgetDeskEvent takes back what never got to the desk, because whoever said it was told so.
+func (s *Store) ForgetDeskEvent(ctx context.Context, id string) error {
+	_, err := s.writer.ExecContext(ctx, `DELETE FROM desk_events WHERE id=? AND state='open' AND began=0`, id)
+	return err
+}
+
+func (s *Store) DeskEventBy(ctx context.Context, id string) (DeskEvent, error) {
+	list, err := s.deskEvents(ctx, `id=?`, id)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return DeskEvent{}, err
+	}
+	return list[0], nil
+}
+
+// DeskEvents lists what is in these states: first what he does not want to wait, then in
+// the order it came.
+func (s *Store) DeskEvents(ctx context.Context, states ...DeskState) ([]DeskEvent, error) {
+	in, _ := json.Marshal(states)
+	return s.deskEvents(ctx, `state IN (SELECT value FROM json_each(?)) ORDER BY urgent DESC, rowid`, string(in))
+}
+
+func (s *Store) deskEvents(ctx context.Context, where string, args ...any) ([]DeskEvent, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+deskColumns+` FROM desk_events WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []DeskEvent
+	for rows.Next() {
+		var e DeskEvent
+		var at string
+		if err = rows.Scan(&e.ID, &e.Key, &e.Kind, &e.Thread, &e.Title, &e.Text, &e.Urgent, &e.Picks, &e.State, &e.Note, &e.Turn, &e.Began, &e.Heard, &e.Broke, &e.Woken, &at, &e.Input); err != nil {
+			return nil, err
+		}
+		e.At = parseTime(at)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// CarryDeskEvents notes which turn hears of these. woken counts for what was put off and
+// is brought up again by Alex.
+func (s *Store) CarryDeskEvents(ctx context.Context, turn string, ids []string, woken bool) error {
+	in, _ := json.Marshal(ids)
+	_, err := s.writer.ExecContext(ctx, `UPDATE desk_events SET turn=?1,began=1,woken=woken+?2,updated_at=?3 WHERE id IN (SELECT value FROM json_each(?4)) AND state IN ('open','todo')`, turn, woken, nowRFC3339(), string(in))
+	return err
+}
+
+// SettleDeskEvent keeps what became of one. What the owner heard was left lying can still
+// be settled. moved is false if that had been done before.
+func (s *Store) SettleDeskEvent(ctx context.Context, id string, to DeskState, note string) (moved bool, err error) {
+	// One that Alex keeps waking the desk for does not begin anew because it is put off again.
+	res, err := s.writer.ExecContext(ctx, `UPDATE desk_events SET state=?1,note=?2,turn=CASE WHEN ?1='todo' THEN turn ELSE '' END,updated_at=?3
+ WHERE id=?4 AND state NOT IN ('settled','dismissed')`, to, note, nowRFC3339(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// DeskGotOn is for something that was put off and has got further since.
+func (s *Store) DeskGotOn(ctx context.Context, id string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE desk_events SET woken=0,updated_at=? WHERE id=?`, nowRFC3339(), id)
+	return err
+}
+
+// DeskTurnsOver lists the turns that events are with and that have ended, and how: well,
+// stopped by the owner, at a limit that is waited for, or broken. A turn another one goes on with has not ended, and
+// what was in it goes over to that one.
+func (s *Store) DeskTurnsOver(ctx context.Context) (over map[string]string, err error) {
+	if _, err = s.writer.ExecContext(ctx, `UPDATE desk_events SET turn=(SELECT n.id FROM instructions n WHERE n.prior_id=desk_events.turn)
+ WHERE turn<>'' AND EXISTS(SELECT 1 FROM instructions n WHERE n.prior_id=desk_events.turn)`); err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT DISTINCT e.turn, CASE WHEN i.id IS NULL THEN 'gone' WHEN i.status='done' THEN 'done' WHEN s.status='paused_quota' THEN 'limited'
+  WHEN json_extract(i.item,'$.stop_requested_at') IS NOT NULL OR i.status='interrupted' THEN 'stopped' ELSE 'broke' END
+ FROM desk_events e LEFT JOIN instructions i ON i.id=e.turn LEFT JOIN sessions s ON s.id=i.session_id
+ WHERE e.turn<>'' AND (i.id IS NULL OR i.status<>'in_flight' OR i.delivery='needs_review' OR s.status IN ('failed','outcome_unknown') AND i.delivery='sent')`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	over = map[string]string{}
+	for rows.Next() {
+		var turn, how string
+		if err = rows.Scan(&turn, &how); err != nil {
+			return nil, err
+		}
+		over[turn] = how
+	}
+	return over, rows.Err()
+}
+
+// EndDeskTurn lets go of what a turn was told and did not settle. It returns what nobody
+// will bring up again by itself: the owner is to hear of it.
+func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskEvent, err error) {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, step := range []string{
+		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind='began'`,
+		`UPDATE desk_events SET heard=heard+(?2='done'),broke=broke+(?2='broke') WHERE turn=?1 AND state='open'`,
+		`UPDATE desk_events SET woken=woken-1 WHERE turn=?1 AND ?2 NOT IN ('done','broke') AND state='todo' AND woken>0`, // it was not given the time
+	} {
+		if _, err = tx.ExecContext(ctx, step, turn, how); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `UPDATE desk_events SET state=CASE state WHEN 'open' THEN 'unhandled' ELSE 'waiting' END,turn='',updated_at=?
+ WHERE turn=? AND (state='open' AND (heard>=? OR broke>=?) OR state='todo' AND woken>=?) RETURNING id`, nowRFC3339(), turn, deskAsked, deskBroke, deskWakes)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE desk_events SET turn='' WHERE turn=?`, turn); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	in, _ := json.Marshal(ids)
+	return s.deskEvents(ctx, `id IN (SELECT value FROM json_each(?)) ORDER BY rowid`, string(in))
+}
+
+// ClaimDeskTask keeps which work is about to be handed out. fresh is false if it was
+// asked for before, and Thread tells whether that got anywhere.
+func (s *Store) ClaimDeskTask(ctx context.Context, t DeskTask) (_ DeskTask, fresh bool, err error) {
+	res, err := s.writer.ExecContext(ctx, `INSERT INTO desk_tasks(event_id,part,title,goal,created_at) VALUES(?,?,?,?,?) ON CONFLICT(event_id,part) DO NOTHING`,
+		t.Event, t.Part, t.Title, t.Goal, nowRFC3339())
+	if err != nil {
+		return t, false, err
+	}
+	n, _ := res.RowsAffected()
+	list, err := s.deskTasks(ctx, `t.event_id=? AND t.part=?`, t.Event, t.Part)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return t, false, err
+	}
+	return list[0], n == 1, nil
+}
+
+// PlaceDeskTask keeps where it is being done. Without a conversation it is given up.
+func (s *Store) PlaceDeskTask(ctx context.Context, t DeskTask) error {
+	if t.Thread == "" {
+		_, err := s.writer.ExecContext(ctx, `DELETE FROM desk_tasks WHERE event_id=? AND part=? AND thread_id=''`, t.Event, t.Part)
+		return err
+	}
+	_, err := s.writer.ExecContext(ctx, `UPDATE desk_tasks SET thread_id=? WHERE event_id=? AND part=?`, t.Thread, t.Event, t.Part)
+	return err
+}
+
+// SeeDeskTask keeps that the end of a turn there needs no more looking at.
+func (s *Store) SeeDeskTask(ctx context.Context, tid domain.ThreadID, turn string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE desk_tasks SET seen=? WHERE thread_id=?`, turn, tid)
+	return err
+}
+
+// DeskTasksAtWork lists those whose latest turn is not known to have ended.
+func (s *Store) DeskTasksAtWork(ctx context.Context) ([]DeskTask, error) {
+	return s.deskTasks(ctx, `t.thread_id<>'' AND i.id<>t.seen AND EXISTS(SELECT 1 FROM threads WHERE id=t.thread_id) ORDER BY t.rowid`)
+}
+
+func (s *Store) DeskTaskIn(ctx context.Context, tid domain.ThreadID) (DeskTask, error) {
+	list, err := s.deskTasks(ctx, `t.thread_id=?`, tid)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return DeskTask{}, err
+	}
+	return list[0], nil
+}
+
+func (s *Store) deskTasks(ctx context.Context, where string, args ...any) ([]DeskTask, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.event_id,t.part,t.thread_id,t.title,t.goal,t.seen,t.created_at,coalesce(i.id,''),coalesce(json_extract(i.item,'$.input_message_id'),'')
+ FROM desk_tasks t LEFT JOIN instructions i ON i.rowid=(SELECT MAX(n.rowid) FROM sessions s JOIN instructions n ON n.session_id=s.id WHERE s.thread_id=t.thread_id AND n.delivery<>'')
+ WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []DeskTask
+	for rows.Next() {
+		var t DeskTask
+		var at string
+		if err = rows.Scan(&t.Event, &t.Part, &t.Thread, &t.Title, &t.Goal, &t.Seen, &at, &t.Turn, &t.Input); err != nil {
+			return nil, err
+		}
+		t.At = parseTime(at)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

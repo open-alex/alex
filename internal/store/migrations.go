@@ -641,6 +641,9 @@ END;`); err != nil {
 	if err := s.migrateChoices(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateDesk(ctx); err != nil {
+		return err
+	}
 	if err := s.settleTopics(ctx); err != nil {
 		return fmt.Errorf("sort conversations by topic: %w", err)
 	}
