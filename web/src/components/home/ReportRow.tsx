@@ -1,3 +1,4 @@
+import { useDeskTrace } from "./DeskControls";
 import { t } from "@lingui/core/macro";
 import { memo, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -50,8 +51,9 @@ export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote
     else opened.add(row.id);
     setOpen(!open);
   };
-  /** 怎么做的在那条对话里看，过去就摊开着。 */
+  const trace = useDeskTrace(thread.id);
   const toSteps = () => {
+    if (trace) return trace(row.wrote ?? row.id);
     left.steps.set(turn, "all");
     navigate(inThread);
   };
@@ -97,7 +99,7 @@ export const ReportRow = memo(function ReportRow({ row, onAsked, onGoOn, onQuote
                 </button>
               )}
               {!!row.steps && <button type="button" className="companion-msg-foot-btn" data-f="proc" onClick={toSteps}>{t`过程 ${row.steps} 步`}<Icon name="chev" className="xs" /></button>}
-              <Link href={inThread} className="companion-msg-foot-btn" data-f="thread">{t`打开对话`}<Icon name="chev" className="xs" /></Link>
+              {!trace && <Link href={inThread} className="companion-msg-foot-btn" data-f="thread">{t`打开对话`}<Icon name="chev" className="xs" /></Link>}
               {asked && (
                 <button type="button" data-answers className="companion-msg-foot-btn hm-report-asked" title={t`回到这句话`} onClick={() => onAsked(asked.id) || navigate(`/c/${thread.id}?reply=${encodeURIComponent(asked.id)}`)}>
                   <Icon name="reply" className="xs" /><span className="ell">{t`你说的：${asked.text}`}</span>

@@ -98,8 +98,13 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		// Sample before reading. A change during the read must count as missed, too.
 		revision := h.bus.revision.Load()
 		owner := h.ownerWorkspace(r)
+		var exclude domain.ThreadID
+		if d := readDesk(r.Context(), h); d.On {
+			exclude = d.Thread
+		}
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
-			Words: words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
+			Exclude: exclude,
+			Words:   words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
 			Before: q.Get("before"), Limit: min(limit, 200), KeepUnreadReplies: owner, KeepPinned: owner && q.Get("pinned") == "1",
 		})
 		if errors.Is(err, store.ErrNoSuchPlace) {
@@ -399,6 +404,9 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 	}
 	if err == nil {
 		err = h.store.ChangeThread(r.Context(), id, title, change.Archived)
+		if err == nil && change.Archived != nil && *change.Archived && isDesk(r.Context(), h, id) {
+			_, err = deskThread(context.WithoutCancel(r.Context()), h)
+		}
 	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows): // it began to work just now

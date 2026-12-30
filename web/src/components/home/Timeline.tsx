@@ -25,7 +25,7 @@ function pairUp(rows: TimelineRow[]) {
   for (const { id, kind, turn, thread } of rows) {
     if (kind === "said") latest.set(thread.id, id);
     if (!turn) continue;
-    if (kind === "said") {
+    if (kind === "said" || kind === "news" && id === turn) {
       if (!first.has(turn)) first.set(turn, id);
       last.set(turn, id);
     } else settled.add(turn);
@@ -149,7 +149,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
         const watched = left.opened.get(turn) ?? (came && !!row.more && !row.steps && !!row.to?.some((s) => s.id === lastSaid));
         /** 接着上面那句话的：它的回答，或者他补的一句。别的都是另一件，隔开一截。 */
         const follows = id !== awayAt && before?.kind === "said" && before.turn === row.turn;
-        const goes = said && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
+        const goes = (said || kind === "news" && row.turn === id) && (row.state === "running" || row.state === "owner") && !settled.has(turn) && (last.get(turn) ?? id) === id;
         return [
           <Day key={"day " + id} at={row.at} before={before?.at} />,
           id === awayAt && <div key="away" data-line="away" data-away className="companion-vrow hm-away"><AwayLine away={away!} /></div>,

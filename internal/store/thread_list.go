@@ -15,9 +15,10 @@ import (
 // starts at the latest one and leaves out what the owner put away, and what
 // others asked in groups.
 type ThreadFilter struct {
-	KeepUnreadReplies bool   // only for the owner looking at the conversation list
-	KeepPinned        bool   // the same: what he pinned is on the first page however old it is, and if it is of a group
-	Words             string // these, in the title as they are, or all of them in one message
+	Exclude           domain.ThreadID // the active desk already occupies the home page
+	KeepUnreadReplies bool            // only for the owner looking at the conversation list
+	KeepPinned        bool            // the same: what he pinned is on the first page however old it is, and if it is of a group
+	Words             string          // these, in the title as they are, or all of them in one message
 	Node              domain.NodeID
 	Archived          bool
 	Groups            string // GroupsToo or GroupsOnly
@@ -57,6 +58,10 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	where, args := ` WHERE archived_at=''`, []any{}
 	if f.Archived {
 		where = ` WHERE archived_at<>''`
+	}
+	if f.Exclude != "" && strings.TrimSpace(f.Words) == "" {
+		where += " AND id<>?"
+		args = append(args, f.Exclude)
 	}
 	switch f.Groups {
 	case GroupsToo:

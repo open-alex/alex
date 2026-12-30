@@ -49,12 +49,23 @@ func Route(talks []Talk, just Just, message string) Question {
 	return route(talks, just, "", message)
 }
 
+// DeskRoute keeps the stop checks but needs no second opinion about
+// progress. Both a question and a request for work go to the desk.
+func DeskRoute(talks []Talk, just Just, message string) Question {
+	q := Route(talks, just, message)
+	state := q.State.(heard)
+	state.desk = true
+	q.State = state
+	return q
+}
+
 type heard struct {
 	Talks   []Talk `json:"conversations"`
 	Open    string `json:"open_conversation"`
 	Before  any    `json:"just_before"`
 	Message string `json:"new_message"`
 	stopped bool   // see Just
+	desk    bool   // the desk itself answers progress questions
 }
 
 type before struct {
@@ -64,7 +75,7 @@ type before struct {
 }
 
 func route(talks []Talk, just Just, open, message string) Question {
-	said := heard{talks, cmp.Or(open, "none (home page)"), "nothing in the last hour", message, just.Stopped}
+	said := heard{talks, cmp.Or(open, "none (home page)"), "nothing in the last hour", message, just.Stopped, false}
 	switch just.In {
 	case Overall:
 		said.Before = before{just.User, "(showed its overall progress: what runs, what waits for the user, what ended lately)", "none"}
@@ -341,7 +352,7 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 	}
 	told := a.Also[order].Choice == Stop && a.Also[order].Sure >= SureToStop
 	if !ok || said.stopped || len(again.Options) == 0 || !told && (sum < SureToStop || !stopping) {
-		if ok && a.Choice == Overall && Settled(a, false) {
+		if ok && !said.desk && a.Choice == Overall && Settled(a, false) {
 			for _, q := range []Question{LookOrChange(said.Message), LookOrAct(said.Message)} {
 				b, err := put(ctx, q)
 				a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output

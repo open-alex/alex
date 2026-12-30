@@ -9,6 +9,7 @@ import { AlexFace } from "@/components/AlexFace";
 import { useDrop } from "@/components/chat/DropFiles";
 import { Composer, type Citable, type Recent } from "@/components/chat/Composer";
 import { useHomeNotices } from "@/components/home/HomeNotices";
+import { DeskControls, DeskProcess, DeskTrace, useDeskDetail } from "@/components/home/DeskControls";
 import { DeskLine, useDesk } from "@/components/home/Desk";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
@@ -29,7 +30,7 @@ import { useOnly } from "@/components/topics/only";
 import { NoLines, TopicBar, useMatter } from "@/components/topics/TopicBar";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
-import { overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
+import { goOn as resume, runsOn, overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
 import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { openPalette } from "@/shell/CommandPalette";
@@ -55,7 +56,7 @@ function inSight() {
   }).map((el) => [el.dataset.line!, el] as const);
 }
 
-/** 首页就是一条对话：他在哪儿说的都在这一条线上，回答也在。 */
+/** 开启主会话时，首页还保留从这里直达别处和飞书私聊的往来。 */
 export function OverviewPage() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
@@ -68,6 +69,15 @@ export function OverviewPage() {
   const line = useTimeline(only);
   const matter = useMatter(only, line.rows, line.of === only);
   const desk = useDesk();
+  // The first turn can arrive before the desk query has its new ID.
+  const main = desk?.on ? desk.thread_id ?? line.rows.find((r) => r.thread.desk)?.thread.id : undefined;
+  const selected = !!main && choice.into?.id === main;
+  const detail = useDeskDetail(main);
+  const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, enabled: !!main }).data ?? [];
+  const [trace, setTrace] = useState<string | null>(null);
+  useEffect(() => setTrace(null), [main]);
+  const process = useMemo(() => main ? { id: main, show: setTrace } : null, [main]);
+  const active = line.rows.find((r) => r.thread.id === main && (r.state === "running" || r.state === "owner"));
   const flow = useRef<TimelineHandle>(null);
   /** 送到了、线上还没读到的那几句，先照样子留着，读到了再换下来，中间不空一下。 */
   const [landed, setLanded] = useState<{ it: Sent; at: number }[]>([]);
@@ -101,7 +111,7 @@ export function OverviewPage() {
       qc.setQueryData<RouteQuestion[]>(["routeQuestions"], (was = []) => [asked, ...was.filter((q) => q.id !== asked.id)]);
     } else if (res.thread_id) setLanded((all) => [...all, { it, at: Date.now() }]);
     setOffer(res.offer_harness ? { harness: res.offer_harness, said: contents(it).prompt } : null);
-    for (const key of ["timeline", "routeQuestions", "threads", "progress", "status"]) void qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["desk", "timeline", "routeQuestions", "threads", "progress", "status"]) void qc.invalidateQueries({ queryKey: [key] });
   };
   useLeftOver("home", (res, id, it) => arrived(res, id, it, true));
   const read = !!line.query.data && !line.query.isPlaceholderData;
@@ -130,13 +140,19 @@ export function OverviewPage() {
     const it = !again && latest && !was.into && !was.direct && !was.quote ? { ...taken, picked: { ...was, into: latest } } : taken;
     say(it, async (_, { picked = {} }) => {
       const over = overrideOf(picked);
+      const current = main && picked.into?.id === main && !picked.tier ? detail?.session : null;
       const payload = {
         ...contents(it),
-        tier: await tierToSend(qc, tierOf(picked, tiersQ.data?.tiers ?? [])),
-        node: over.node || undefined,
-        harness: over.harness || undefined,
-        model: over.model || undefined,
-        effort: over.effort || undefined,
+        ...(current ? {
+          ...resume(runsOn(current, nodes), over, nodes, tiersQ.data?.tiers.find((t) => t.id === tierOf(picked, tiersQ.data.tiers))),
+          ...(over.harness && !over.node && { node: undefined }),
+        } : {
+          tier: await tierToSend(qc, tierOf(picked, tiersQ.data?.tiers ?? [])),
+          node: over.node || undefined,
+          harness: over.harness || undefined,
+          model: over.model || undefined,
+          effort: over.effort || undefined,
+        }),
         permission_mode: picked.permission,
         cwd: picked.cwd?.trim() || undefined,
         write_intent: picked.inCopy,
@@ -201,6 +217,7 @@ export function OverviewPage() {
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
       <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
+        <DeskTrace.Provider value={process}>
         <section className="companion-talk-stage" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick("list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
@@ -233,7 +250,8 @@ export function OverviewPage() {
           <Composer
             id="home"
             onSend={send}
-            permission={{ usual: st && (st.runtime_config?.default_permission ?? initialPermission), scope: t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档` }}
+            talk={selected ? { session: detail?.session, node: nodes.find((n) => n.ID === detail?.session?.NodeID)?.Name, workDir: detail?.work_dir, shut: !detail } : undefined}
+            permission={selected ? { usual: detail?.permission_mode, actual: detail?.permission_actual, same: true, scope: t`只改主会话，发出下一句时生效` } : { usual: st && (st.runtime_config?.default_permission ?? initialPermission), scope: t`新开或手动选中的对话会记住这一档，自动归到旧对话时只管这一句。自动接到旧对话时，沿用两者中更严格的一档` }}
             into={{ desk: desk?.on && desk.ready, judges: !latest && !!classifierQ.data?.on, goesOn: latest ?? line.newest?.goes_on, only: !!latest, recent: recent.filter((r) => r.id !== latest?.id) }}
             cutsIn={desk?.on && desk.ready && !latest}
             citable={citable}
@@ -242,9 +260,13 @@ export function OverviewPage() {
             offer={offer}
             onOfferDone={() => setOffer(null)}
             placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            above={<>{phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}<DeskLine desk={desk} /></>}
+            above={<>{phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}<DeskLine desk={desk} />
+              {main && !only && <DeskControls key={main} id={main} selected={selected} select={(on) => choose({ into: on ? { id: main, title: t`总台` } : undefined, direct: false, quote: undefined })} />}
+            </>}
           />
         </section>
+        {main && trace !== null && <DeskProcess key={main + trace} id={main} reply={trace} first={active?.turn ?? active?.id ?? ""} close={() => setTrace(null)} />}
+        </DeskTrace.Provider>
       </Look>
     </>
   );

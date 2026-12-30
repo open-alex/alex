@@ -26,6 +26,7 @@ const (
 	DeskDue    DeskKind = "due"    // something else that began a turn there: a time that has come, words of another conversation
 	DeskHalted DeskKind = "halted" // he stopped such work himself, which the desk only has to know
 	DeskTold   DeskKind = "told"   // Alex reminded him of something, and that is all there was to do
+	DeskRouted DeskKind = "routed" // the owner continued work directly from home
 	DeskBegan  DeskKind = "began"  // he began a conversation past the desk, which it only has to know
 )
 
@@ -72,7 +73,7 @@ func (e DeskEvent) Open() bool { return e.State != DeskSettled && e.State != Des
 // Quiet tells whether the desk only has to know of it: nobody is woken for it, and once
 // told it is settled.
 func (e DeskEvent) Quiet() bool {
-	return e.Kind == DeskBegan || e.Kind == DeskHalted || e.Kind == DeskTold
+	return e.Kind == DeskRouted || e.Kind == DeskBegan || e.Kind == DeskHalted || e.Kind == DeskTold
 }
 
 // DeskTask is a conversation the desk handed work to. Event and Part name the piece of
@@ -251,7 +252,7 @@ func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskE
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, step := range []string{
-		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind IN ('began','halted','told')`,
+		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind IN ('began','halted','told','routed')`,
 		`UPDATE desk_events SET heard=heard+(?2='done'),broke=broke+(?2='broke') WHERE turn=?1 AND state='open'`,
 		`UPDATE desk_events SET woken=woken-1 WHERE turn=?1 AND ?2 NOT IN ('done','broke') AND state='todo' AND woken>0`, // it was not given the time
 	} {

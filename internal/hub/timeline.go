@@ -31,6 +31,7 @@ const (
 )
 
 type timelineThread struct {
+	Desk    bool             `json:"desk,omitempty"`
 	ID      domain.ThreadID  `json:"id"`
 	Title   string           `json:"title"`
 	Mission domain.MissionID `json:"mission_id,omitempty"`
@@ -140,6 +141,7 @@ type talkPart struct {
 
 // talkStep is one sentence that made an executor, or Alex itself, answer.
 type talkStep struct {
+	notice *store.TalkLine // the desk can begin a turn by itself, even before the owner speaks
 	input  domain.MessageID
 	from   time.Time         // when it could begin
 	told   string            // see store.MarkTold
@@ -172,7 +174,7 @@ func (s *talkStep) before(said []store.TalkLine) (ids []domain.MessageID) {
 
 // partsOf reads a conversation as such parts, and returns the receipts and news
 // that stand between them.
-func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
+func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.TalkLine) {
 	turns, wrote, heard := map[domain.MessageID][]*store.TalkTurn{}, map[domain.MessageID]domain.MessageID{}, map[domain.MessageID]domain.MessageID{}
 	by := map[domain.MessageID][]domain.SessionID{}
 	for i, t := range talk.Turns {
@@ -206,13 +208,16 @@ func partsOf(talk *store.Talk) (parts []*talkPart, aside []store.TalkLine) {
 			step := at[input]
 			if step == nil {
 				step = &talkStep{input: input, from: l.At, told: l.Told, turns: turns[input]}
+				if desk && !l.Gone && (l.By == "hub-control" || l.Who == itself) {
+					step.notice = &talk.Lines[i]
+				}
 				if n := len(step.turns); n > 0 {
 					step.turn = step.turns[n-1]
 				}
 				if ended.After(l.At) { // he said it while another turn went on
 					step.from = ended
 				}
-				if own := !his && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
+				if own := !desk && !his && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
 					cur = &talkPart{}
 					parts = append(parts, cur)
 				}
@@ -265,6 +270,7 @@ type livePlace struct{ state, note string }
 
 // timeline puts together one page of it.
 type timeline struct {
+	desk     frontDesk
 	h        *Hub
 	talks    map[domain.ThreadID]*store.Talk
 	rows     map[domain.ThreadID]map[domain.MessageID][]*timelineRow // by the message they stand at
@@ -278,7 +284,7 @@ type timeline struct {
 }
 
 func newTimeline(ctx context.Context, h *Hub) (*timeline, error) {
-	b := &timeline{h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
+	b := &timeline{desk: readDesk(ctx, h), h: h, talks: map[domain.ThreadID]*store.Talk{}, rows: map[domain.ThreadID]map[domain.MessageID][]*timelineRow{},
 		live: map[string]livePlace{}, open: map[domain.MessageID]bool{}, routes: map[domain.ThreadID]map[domain.MessageID]store.Route{}, topics: map[domain.ThreadID]*store.Topic{}, noMatter: map[domain.ThreadID]bool{}, asked: map[string]*choiceView{}}
 	live, err := h.store.LiveTurns(ctx, "")
 	again, e := yetToBegin(ctx, h, "")
@@ -349,7 +355,16 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 			continue
 		}
 		b.talks[id] = talk
-		parts, aside := partsOf(talk)
+		main := b.desk.On && id == b.desk.Thread
+		parts, aside := partsOf(talk, main)
+		if b.desk.On && !main {
+			// Filter before pagination, and before pairing answers. One turn
+			// may have heard sentences from several different entry points.
+			aside = nil
+			for _, p := range parts {
+				p.said = slices.DeleteFunc(p.said, func(l store.TalkLine) bool { return talk.ChatPage[l.ID] || l.AtDesk || l.By == "cli" })
+			}
+		}
 		for _, p := range parts {
 			b.lay(talk, p)
 		}
@@ -384,7 +399,8 @@ func (b *timeline) sort(ctx context.Context, ids []domain.ThreadID) error {
 }
 
 func (b *timeline) thread(th domain.Thread) timelineThread {
-	return timelineThread{th.ID, cleanThreadTitle(th.Title), th.MissionID, b.topics[th.ID], b.noMatter[th.ID]}
+	return timelineThread{ID: th.ID, Title: cleanThreadTitle(th.Title), Mission: th.MissionID, Topic: b.topics[th.ID],
+		NoMatter: b.noMatter[th.ID], Desk: b.desk.On && th.ID == b.desk.Thread}
 }
 
 func (b *timeline) put(at domain.MessageID, row *timelineRow, talk *store.Talk) {
@@ -395,6 +411,14 @@ func (b *timeline) put(at domain.MessageID, row *timelineRow, talk *store.Talk) 
 // lay turns a part into rows. What he took back is gone with its answer.
 func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 	if len(p.said) == 0 {
+		if len(p.steps) > 0 && p.steps[0].notice != nil {
+			step := p.steps[0]
+			if l := step.notice; strings.HasPrefix(l.Key, deskWake) {
+				state, note := howItStands(b, talk, step)
+				b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l}, talk)
+			}
+			b.ends(talk, p.steps, nil)
+		}
 		return
 	}
 	asked, own := p.steps[:1], p.steps[1:]
@@ -407,7 +431,9 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", At: l.At, Turn: asked[0].input, State: state, Note: note, line: l}, talk)
 	}
 	b.ends(talk, asked, p.said)
-	b.ends(talk, own, nil)
+	if !b.desk.On || talk.ID == b.desk.Thread {
+		b.ends(talk, own, nil)
+	}
 }
 
 // ends lays the latest result there is of some steps.
@@ -488,6 +514,10 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []d
 	if err != nil {
 		return nil, 0, err
 	}
+	var desk domain.ThreadID
+	if b.desk.On {
+		desk = b.desk.Thread
+	}
 	from, until := before, time.Time{}
 	if before > 0 {
 		if until, err = h.store.TimeOfRow(ctx, before); err != nil {
@@ -496,7 +526,7 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []d
 	}
 	var since time.Time
 	for batch := limit * 3; len(rows) < limit; batch = min(batch*2, 5000) {
-		spots, err := h.store.SpotsBefore(ctx, from, batch, only)
+		spots, err := h.store.SpotsBefore(ctx, from, batch, only, desk)
 		if err == nil {
 			err = b.learn(ctx, spots)
 		}
@@ -793,6 +823,9 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 		for _, f := range list {
 			v, shown := views[f.ID]
 			by := unpack(f)
+			if b.desk.On && tid != b.desk.Thread && (by.FromChatPage || by.Channel == "cli" || by.controlNotice != "") {
+				continue
+			}
 			if !shown || by.by.Name != theOwner && by.ownerBinding == "" || f.At.Before(since) || !until.IsZero() && !f.At.Before(until) {
 				continue
 			}
