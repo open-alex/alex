@@ -70,6 +70,7 @@ export async function decider(hears = {}, trialAnswer = tried, places = {}, earl
       return res.end(JSON.stringify({ answers: { act: orders(0.98) } }));
     }
     if (questions.where) return res.end(JSON.stringify({ answers: { where: { choice: "none", confidence: 0.98, probabilities: { none: 0.98 } } } })); // 这句话自己没说要另开，和“归哪”同时问
+    if (questions.look_or_change) return res.end(JSON.stringify({ answers: { look_or_change: { choice: service.lookOrChange?.(said) ?? "look", confidence: 0.98 } } })); // 判成问进度之后再问：现在要看，还是要改产品的显示
     if (questions.instead) {
       minds.push({ said, state });
       const [word, , sure = 0.98] = hears[said] ?? [], choice = word === "instead" ? word : "stays";

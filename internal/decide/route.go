@@ -153,6 +153,32 @@ func ReviewOverall(a Answer) bool {
 	return a.Choice == Overall && a.Sure < SureEnough && Settled(a, false)
 }
 
+// What a sentence that sounds like a look at the progress can come to.
+const (
+	look   = "look"
+	change = "change"
+)
+
+// LookOrChange asks whether a sentence wants to be shown how the tasks stand, or
+// wants the product that shows them to be different. "Put a count there, so that
+// I know how many run" names all that a progress card has, and both Route and
+// ReplyKind take it for one with a certainty of 0.99. The wording is measured with
+// the sentences under "look_or_change" in cases.json: change one only together
+// with the other.
+func LookOrChange(message string) Question {
+	return Question{
+		Name: "look_or_change",
+		Ask:  "Is new_message a question about the tasks, or feedback on the product that shows them?",
+		State: struct {
+			Message string `json:"new_message"`
+		}{message},
+		Options: []Option{
+			{look, "a question: the user asks to be told or shown now how the tasks stand, how many run or wait, or to refresh that"},
+			{change, "feedback or a feature request: what some part of the product (page, sidebar, group, list, card, title, icon, notification) should show, contain or look like, or what is wrong with it. Also when the reason given is to know how many tasks run or wait"},
+		},
+	}
+}
+
 // ReplyKind separates the requested answer from the routing inventory. Device
 // names, conversation titles and other questions are deliberately absent.
 func ReplyKind(message string) Question {
@@ -262,6 +288,9 @@ func SaysNew(a Answer) bool {
 // program. Then only the running work is shown and on offer. What is still
 // unsure after that is asked of the owner, as before, and so is what two certain
 // answers disagree on, and a stop that the question beside it takes for none.
+//
+// It also asks twice before a progress card, however sure the model is of that:
+// see LookOrChange. Without a sure answer to it the card stays.
 func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
 	a, err := put(ctx, q)
 	verb, _ := Target(a.Choice)
@@ -291,6 +320,13 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 	}
 	told := a.Also[order].Choice == Stop && a.Also[order].Sure >= SureToStop
 	if !ok || said.stopped || len(again.Options) == 0 || !told && (sum < SureToStop || !stopping) {
+		if ok && a.Choice == Overall && Settled(a, false) {
+			b, err := put(ctx, LookOrChange(said.Message))
+			a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output
+			if err == nil && b.Choice == change && b.Sure >= SureEnough {
+				a.Choice, a.Sure, a.Odds = New, b.Sure, nil
+			}
+		}
 		return a, nil
 	}
 	said.Talks = slices.DeleteFunc(slices.Clone(said.Talks), func(t Talk) bool { return !t.Running })
