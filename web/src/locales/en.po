@@ -6851,7 +6851,7 @@ msgstr "Mind map"
 msgid "思考中"
 msgstr "Thinking"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "思考强度"
 msgstr "Reasoning effort"
 
@@ -7882,7 +7882,7 @@ msgstr "Search detected models or enter a custom model ID…"
 msgid "搜索本人原话"
 msgstr "Search your messages"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型"
 msgstr "Search models"
 
@@ -7890,7 +7890,7 @@ msgstr "Search models"
 msgid "搜索模型 ID、名称或说明…"
 msgstr "Search model ID, name or description…"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型或输入自定义 ID…"
 msgstr "Search models or enter a custom ID…"
 
@@ -9460,7 +9460,7 @@ msgstr "Search knowledge base"
 msgid "概览"
 msgstr "Overview"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
@@ -9498,6 +9498,10 @@ msgstr "Only Codex is picked, which cannot see repositories in groups. Pick a Cl
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型名"
 msgstr "Model name"
+
+#: src/components/chat/Composer.tsx
+msgid "模型和思考强度"
+msgstr "Model and reasoning effort"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型地址"
@@ -10163,6 +10167,10 @@ msgstr "No matching messages to add."
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "No visible subdirectories. You can choose the current directory."
+
+#: src/components/affect/model-picker.tsx
+msgid "没有可选的模型"
+msgstr "No models to pick from"
 
 #: src/components/home/Side.tsx
 #: src/components/shell/Tree.tsx
@@ -14408,10 +14416,6 @@ msgstr "Yellow"
 #: src/pages/ModelsPage.tsx
 msgid "默认"
 msgstr "Default"
-
-#: src/components/chat/Composer.tsx
-msgid "默认 ({defaultModel})"
-msgstr "Default ({defaultModel})"
 
 #: src/components/chat/Composer.tsx
 msgid "默认 ({usual})"
