@@ -25,7 +25,9 @@ for (const width of [390, 1440]) {
         page.getByRole("button", { name, exact: true }).click();
       await expect(page.getByText("跨设备仓库")).toHaveCount(0);
       await expect(page.getByLabel("搜索仓库")).toHaveCount(0);
-      await page.getByRole("link", { name: "管理仓库" }).click();
+      await expect(page.getByRole("link", { name: "管理仓库" })).toHaveCount(0);
+      await visit(page, "仓库");
+      await expect(page.locator("main").getByRole("button", { name: "新建项目" })).toHaveCount(0);
       await expect(page).toHaveURL("/repositories");
       await click("扫描设备");
       await click("扫描并更新清单");
@@ -33,9 +35,12 @@ for (const width of [390, 1440]) {
       const a = page
         .locator("article")
         .filter({ hasText: "github.com/acme/ui" });
-      await expect(a).toContainText("2 个目录");
+      await a.locator("summary").click();
+      await expect(a.getByText(/github.com\/acme\/ui/)).toBeVisible();
+      await expect(a.locator("code")).toHaveCount(2);
+      await a.locator("summary").click();
       await expect(page.getByText("参考原生会话工作目录")).toHaveCount(0);
-      await expect(a).not.toContainText(hubHome);
+      await expect(a.locator("code").first()).toBeHidden();
       await expect(page.getByRole("checkbox")).toHaveCount(0);
       await capture(page, "map");
       await a.getByRole("button").click();
@@ -71,7 +76,14 @@ for (const width of [390, 1440]) {
       ).json();
       expect(list).toHaveLength(1);
       expect(list[0].folders, "同一个仓库在一台设备上只取一份").toHaveLength(2);
-      await page.getByRole("link", { name: "管理仓库" }).click();
+      await page.getByRole("link", { name: "看仓库" }).first().click();
+      await expect(sheet.getByRole("link", { name: "研发工作" })).toBeVisible();
+      await click("关闭详情");
+      await expect(a.getByRole("link", { name: "研发工作" })).toBeVisible();
+      await a.getByRole("link", { name: "研发工作" }).click();
+      await expect(page).toHaveURL("/projects/" + list[0].id);
+      await visit(page, "仓库");
+      await click("按项目");
       await page.getByRole("button", { name: /研发工作.*2 个仓库/ }).click();
       await expect(
         page.locator("article").filter({ hasText: "主仓" }),
@@ -264,7 +276,15 @@ for (const width of [390, 1440]) {
       if (width !== 390) await wear(page, "深色");
       await visit(page, "仓库");
       await expect(page).toHaveURL("/repositories");
-      const button = (name) => page.getByRole("button", { name });
+      const button = (name) => page.locator("main").getByRole("button", { name });
+      const common = page.locator("article").filter({ hasText: "design-system" });
+      await expect(common).toHaveCount(1);
+      await expect(common.getByRole("link")).toHaveCount(2);
+      await common.locator("summary").click();
+      await expect(common.getByText(/多个工作树/)).toBeVisible();
+      await settledPanel(page.locator("main"));
+      await capture(page, "repository-list");
+      await button("按项目").click();
       await button(/商家工作台.*2 个仓库/).click();
       await button(/数据服务.*3 个仓库/).click();
       const shared = page

@@ -2091,6 +2091,8 @@ export const api = {
   mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
+  editProject: (p: Pick<Project, "id" | "revision" | "name" | "description">) =>
+    reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify({ edit: p }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),

@@ -37,6 +37,19 @@ type Project struct {
 }
 
 func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
+	return s.saveProject(ctx, p, false)
+}
+
+// EditProject changes only the name and description. It also works when a
+// device is offline. Never accept folder or repository changes on this path.
+func (s *Store) EditProject(ctx context.Context, p Project) (string, error) {
+	if p.ID == "" || p.Revision == "" {
+		return "", say.Errorf("无法核对原项目")
+	}
+	return s.saveProject(ctx, Project{ID: p.ID, Revision: p.Revision, Name: p.Name, Description: p.Description}, true)
+}
+
+func (s *Store) saveProject(ctx context.Context, p Project, editOnly bool) (string, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || len(p.Name) > 240 || len(p.Folders) > 50 {
 		return "", say.Errorf("请填写项目名称，每个项目最多关联 50 个目录")
@@ -81,6 +94,15 @@ func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
 		}
 		if p.Revision != "" && p.Revision != old.RevisionID() {
 			return "", say.Errorf("项目已在其他位置更新，请刷新后重试")
+		}
+		if editOnly {
+			if _, err := tx.ExecContext(ctx, "UPDATE projects SET name=?,description=? WHERE id=?", p.Name, p.Description, p.ID); err != nil {
+				if strings.Contains(err.Error(), "UNIQUE") {
+					return "", say.Errorf("项目名称已存在")
+				}
+				return "", err
+			}
+			return p.ID, tx.Commit()
 		}
 		if policy != "" {
 			var hosted ProjectPolicy

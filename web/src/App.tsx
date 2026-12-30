@@ -19,6 +19,7 @@ import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { ResultsPage } from "@/pages/ResultsPage";
+import { HealthPage } from "@/pages/health/HealthPage";
 import { TelemetryPage } from "@/pages/TelemetryPage";
 
 const queryClient = new QueryClient({
@@ -56,6 +57,7 @@ export function App() {
           <Route path="/models" component={ModelsPage} />
           <Route path="/knowledge" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
+          <Route path="/health" component={HealthPage} />
           <Route path="/telemetry" component={TelemetryPage} />
           <Route component={OverviewPage} />
         </Switch>

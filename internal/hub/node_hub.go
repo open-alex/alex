@@ -25,6 +25,9 @@ import (
 )
 
 type nodeConn struct {
+	sample          *protocol.ResourceSample
+	sampled         time.Time
+	built           string
 	replayThrough   int64 // read loop only, as are the next two
 	stuck           stuck
 	outdated        bool // reportedActive is from before the trouble; the next report brings a new one
@@ -296,6 +299,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
 	nc.restarts, nc.service, nc.started = p.Restarts, p.Service, p.StartedAt
+	nc.sample, nc.sampled, nc.built = p.Sample, since, p.BuildDate
 	nc.registered = true
 	nc.reportedActive = p.ActiveSessionIDs
 	delete(nh.refused, nodeID)
@@ -551,8 +555,10 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 		if json.Unmarshal(msg.Params, &hp) != nil {
 			return
 		}
+		sampled := nh.clock()
 		nh.mu.Lock()
 		nc.reportedActive, nc.load = hp.ActiveSessionIDs, hp.Load
+		nc.sample, nc.sampled = hp.Resources, sampled
 		nh.mu.Unlock()
 		_ = nh.store.SetNodeStatus(ctx, nodeID, domain.NodeOnline)
 		if nc.replayThrough == 0 {

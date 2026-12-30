@@ -52,6 +52,7 @@ type Config struct {
 // Hub coordinates routing, slot scheduling, sessions, approvals, mission revisions,
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
+	health     healthMonitor
 	classifier classifierState
 	filings    filings
 	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
@@ -112,6 +113,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		cfg.DefaultAgent = "alex"
 	}
 	h := &Hub{
+		health:              healthMonitor{changed: make(chan struct{}, 1)},
 		startedAt:           time.Now(),
 		store:               st,
 		vault:               vault,
@@ -143,8 +145,15 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			h.upgradeOf(nodeID) // it counts as back even if no page is open
 			go importWords(context.WithoutCancel(ctx), h, nodeID)
 		} else {
+			h.health.disconnected(nodeID, h.now())
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
+		}
+		// Do not let the snapshot taken before local registration stand for
+		// the first ten seconds. Never block reconciliation on sampling.
+		select {
+		case h.health.changed <- struct{}{}:
+		default:
 		}
 		h.bus.Publish("node.updated", map[string]any{
 			"node_id": nodeID,
@@ -1490,6 +1499,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 func routes(h *Hub) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
+	mux.HandleFunc("GET /api/v1/health", h.healthHTTP)
+	mux.HandleFunc("POST /api/v1/health/timing", h.timingHTTP)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
 	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
@@ -2161,6 +2172,10 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if r = r.WithContext(context.WithValue(r.Context(), asked{}, whoSends(h, r))); atTheDoor(h, w, r) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.URL.Path != "/api/v1/events" && !strings.HasPrefix(r.URL.Path, "/api/v1/health") {
+				start := time.Now()
+				defer func() { h.health.observe(requestTime, time.Since(start)) }()
+			}
 			next.ServeHTTP(w, r)
 		}
 	})

@@ -202,6 +202,7 @@ func computeInitialNextRun(kind, expr string, now time.Time) (time.Time, error) 
 // StartBackground runs the Trigger ticker loop until ctx is canceled.
 func (h *Hub) StartBackground(ctx context.Context) {
 	noteOwnBuild(ctx, h)
+	go h.watchHealth(ctx)
 	if err := rescheduleCron(ctx, h); err != nil {
 		fmt.Fprintf(os.Stderr, "alex triggers: could not move saved schedules to local time: %v\n", err)
 	}

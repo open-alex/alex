@@ -32,6 +32,42 @@ function Online({ node }: { node?: NodeInfo }) {
   );
 }
 
+function RepositoryRow({ repo, selected, select, open }: {
+  repo: Repository;
+  selected: boolean;
+  select?: () => void;
+  open: () => void;
+}) {
+  const locations = repo.Locations;
+  const devices = [...new Set(locations.map((l) => l.Name))];
+  return (
+    <article className="flex items-start gap-3 px-4 py-3 text-[13px]">
+      {select && <input type="checkbox" className="mt-1" aria-label={t`选择 ${repo.Name}`}
+        disabled={!locations.length} checked={selected} onChange={select} />}
+      <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(150px,30%)]">
+        <details className="min-w-0">
+          <summary className="cursor-pointer [overflow-wrap:anywhere]">
+            <strong>{repo.Name}</strong>
+            <span className="ml-2 text-[var(--ink-2)]">{devices.join("、") || t`未扫描到`}</span>
+            {locations.length > 0 && locations.every((l) => l.DiscoveryOnly) && <span className="ml-2">{t`仅发现`}</span>}
+          </summary>
+          <div className={small + " mt-2 space-y-1 break-all"}>
+            <p>{repo.Remote || t`没有远端`}{locations.some((l) => l.Main && l.Path !== l.Main) && t` · 多个工作树`}</p>
+            {locations.map((l) => <p key={l.Node + l.Path}>{l.Name} <code>{l.Path}</code> {l.DiscoveryOnly && <span className="inline-block">{t`仅发现，未授权执行`}</span>}</p>)}
+          </div>
+        </details>
+        <div className={small + " [overflow-wrap:anywhere]"}>
+          {repo.projects.length ? t`用在 ` : t`没有项目在用`}
+          {repo.projects.map((p, i) => (
+            <span key={p.id}>{i > 0 && "、"}<Link className="text-[var(--working-fg)] hover:underline" href={"/projects/" + p.id}>{p.name}</Link></span>
+          ))}
+        </div>
+      </div>
+      <button className="shrink-0 text-[var(--working-fg)] hover:underline" onClick={open}>{t`详情`}</button>
+    </article>
+  );
+}
+
 export function RepositoryGroup({
   group,
   expanded,
@@ -49,6 +85,14 @@ export function RepositoryGroup({
 }) {
   const { project, device, repos } = group;
   const [shown, toggle] = useState(expanded);
+  if (group.flat) return (
+    <section className="min-w-0 divide-y divide-[var(--hairline)]">
+      {repos.map((repo) => (
+        <RepositoryRow key={repo.ID} repo={repo} selected={selected.has(repo.ID)}
+          select={select && (() => select(repo.ID))} open={() => open(repo.ID)} />
+      ))}
+    </section>
+  );
   const Icon = project ? Layers : device ? Monitor : Folder;
   const count = new Set(repos.flatMap((r) => r.Locations.map((l) => l.Node)))
     .size;
