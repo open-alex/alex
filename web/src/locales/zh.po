@@ -6918,7 +6918,7 @@ msgstr "思维导图"
 msgid "思考中"
 msgstr "思考中"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "思考强度"
 msgstr "思考强度"
 
@@ -7966,7 +7966,7 @@ msgstr "搜索探测到的模型或输入自定义模型 ID…"
 msgid "搜索本人原话"
 msgstr "搜索本人原话"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型"
 msgstr "搜索模型"
 
@@ -7974,7 +7974,7 @@ msgstr "搜索模型"
 msgid "搜索模型 ID、名称或说明…"
 msgstr "搜索模型 ID、名称或说明…"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 msgid "搜索模型或输入自定义 ID…"
 msgstr "搜索模型或输入自定义 ID…"
 
@@ -9553,7 +9553,7 @@ msgstr "检索知识库"
 msgid "概览"
 msgstr "概览"
 
-#: src/components/chat/Composer.tsx
+#: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
@@ -9591,6 +9591,10 @@ msgstr "模型只选了 Codex，它在群里看不到仓库。要看仓库，再
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型名"
 msgstr "模型名"
+
+#: src/components/chat/Composer.tsx
+msgid "模型和思考强度"
+msgstr "模型和思考强度"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "模型地址"
@@ -10256,6 +10260,10 @@ msgstr "没有可添加的本人原话。"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有可见子目录，可选择当前目录。"
 msgstr "没有可见子目录，可选择当前目录。"
+
+#: src/components/affect/model-picker.tsx
+msgid "没有可选的模型"
+msgstr "没有可选的模型"
 
 #: src/components/home/Side.tsx
 #: src/components/shell/Tree.tsx
@@ -14523,10 +14531,6 @@ msgstr "黄色"
 #: src/pages/ModelsPage.tsx
 msgid "默认"
 msgstr "默认"
-
-#: src/components/chat/Composer.tsx
-msgid "默认 ({defaultModel})"
-msgstr "默认 ({defaultModel})"
 
 #: src/components/chat/Composer.tsx
 msgid "默认 ({usual})"

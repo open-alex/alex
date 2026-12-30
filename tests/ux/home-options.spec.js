@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { option, unfold } from "./home.js";
+import { models, option, runBy, tiers, unfold } from "./home.js";
 
 // 首页输入框旁边的每一样都要真的能点，选了什么，这一句就带着什么走。
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -21,12 +21,6 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
   test.describe(entry + " " + width, () => {
     test.use({ entry, viewport: { width, height: 844 }, hasTouch: width === 390 });
     const phone = width === 390;
-    /** 模型在桌面上收在档位那张单子里，手机上自己一行。 */
-    const models = async (page) => {
-      if (phone) return option(page, "模型");
-      await option(page, "档位");
-      await page.getByRole("menuitem", { name: /^模型/ }).click();
-    };
 
     test("档位、执行器、设备、模型、思考强度、项目、附件、权限都选得到，都跟着这一句发出去，发完回到原样", async ({ page, request, site, hubHome }) => {
       const device = await laptop(request, site);
@@ -35,15 +29,14 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.goto("/");
       await box(page).fill("把清单整理成一张表");
 
-      await option(page, "档位");
-      await one(page, /^便宜快速/).click();
+      await (await tiers(page)).getByRole("menuitemradio", { name: /^便宜快速/ }).click();
       await option(page, "执行器");
       await one(page, /^Fake/).click();
       await option(page, "执行器");
       await one(page, "laptop").click();
 
       await models(page);
-      const seek = page.getByLabel("搜索模型"), model = (name) => page.getByRole("dialog", { name: "模型" }).getByRole("radio", { name });
+      const seek = page.getByLabel("搜索模型"), model = (name) => page.getByRole("dialog", { name: "模型" }).getByRole("option", { name });
       await seek.fill("small");
       await expect(model(/^fake-big/)).toHaveCount(0);
       await expect(model(/^fake-small/)).toBeVisible();
@@ -51,8 +44,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(model("使用自定义: my-own-model")).toBeVisible();
       await capture(page, "models");
       await seek.press("Enter");
-      await option(page, "档位");
-      await page.getByRole("group", { name: "思考强度" }).getByRole("menuitemradio", { name: /^高/ }).click();
+      await runBy(page, { effort: "高" });
 
       await option(page, "项目");
       await page.getByLabel("自定义 Workdir 路径").fill(dir);
