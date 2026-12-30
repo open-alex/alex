@@ -177,3 +177,57 @@ for (const width of [390, 1440])
     await talk(page, new RegExp("^" + about[1])).click();
     await expect(page.locator("main").getByText("颜色改浅了。").first()).toBeVisible();
   });
+
+for (const width of [390, 1440])
+  test(width + "px 合并项目先说清什么过去、什么不留，对话和事项都到另一个项目里，正在跑的接着跑", async ({ page, request, desk }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const post = async (path, data) => {
+      const res = await request.post("/api/v1/" + path, { headers: web, data });
+      expect(res.ok(), await res.text()).toBe(true);
+      return res.json();
+    };
+    const ids = {};
+    for (const name of ["风筝", "手工", "菜谱"]) ids[name] = (await post("projects", { name, folders: [] })).id;
+    const done = await desk.send(about[0], "好了。");
+    const { thread_id: running } = await post("chat/send", { prompt: about[1], harness: "cc" });
+    for (const id of [done, running]) expect((await request.put(`/api/v1/threads/${id}/project`, { headers: web, data: { project: ids["风筝"] } })).ok()).toBe(true);
+    await post("missions", { title: "改风筝的标签", goal: "标签改短", project_id: ids["风筝"] });
+    const names = async () => (await (await request.get("/api/v1/projects", { headers: web })).json()).map((p) => p.name).sort();
+    const all = await names();
+
+    // 从左栏点开。手机上是点那个圆点。
+    await page.goto("/");
+    await openTree(page);
+    await inGroup(page, "p:" + ids["风筝"]).getByRole("button", { name: /^换「风筝」的颜色/ }).click();
+    await page.getByRole("menuitem", { name: "合并到别的项目…" }).click();
+    const ask = page.getByRole("alertdialog", { name: "合并项目「风筝」" });
+    await expect(ask).toContainText("不能一键拆开");
+    await ask.getByRole("button", { name: "合并", exact: true }).click();
+    await expect(ask).toContainText("先选合并到哪个项目");
+    await ask.getByRole("button", { name: "取消" }).click();
+    await expect(ask).toHaveCount(0);
+    expect(await names(), "取消就不动").toEqual(all);
+
+    // 项目页上也有，并完就到那个项目里。
+    await page.goto("/projects/" + ids["风筝"]);
+    await button(page, "合并到…").click();
+    await ask.getByRole("combobox").click();
+    await page.getByRole("option", { name: "手工" }).click();
+    await ask.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    await capture(page, "merge");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await ask.getByRole("button", { name: "合并", exact: true }).click();
+    await expect(page.locator(".toast")).toContainText("「风筝」并进「手工」了");
+    await expect(page).toHaveURL(new RegExp("/projects/" + ids["手工"] + "$"));
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /改风筝的标签/ })).toBeVisible();
+    expect(await names()).toEqual(all.filter((name) => name !== "风筝"));
+    expect(new Set(Object.values(await listed(request)))).toEqual(new Set(["手工"]));
+    await openTree(page);
+    await expect(inGroup(page, "p:" + ids["手工"]).getByRole("treeitem", { name: new RegExp(about.join("|")) })).toHaveCount(2);
+    await capture(page, "merged");
+
+    await desk.answer(about[1], "颜色改浅了。", running);
+    await talk(page, new RegExp("^" + about[1])).click();
+    await expect(page.locator("main").getByText("颜色改浅了。").first()).toBeVisible();
+  });

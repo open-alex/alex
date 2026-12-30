@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type PointerEvent as Press, type RefObject } from "react";
 import { api, type Project, type ThreadPage, type WasFiled } from "@/api/client";
+import { carry } from "./carry";
 import { toast } from "./Toast";
 
 /** 列在哪个项目下面，当场就挪。同一件事的几条一起走，不然它会在两个地方。 */
@@ -36,11 +37,6 @@ export async function fileIn(qc: QueryClient, thread: { id: string; title: strin
   }
 }
 
-/** 离上下边多近，清单自己往那边滚 */
-const NEAR = 36;
-/** 挪了这么远才算拖，不然是点 */
-const SLOP = 6;
-
 /**
  * 把一条对话、一件事拖进项目。光标旁边跟着它的名字，经过的那个项目亮起来，松手才存，Esc 和拖到别处都不算。
  * 能拖的行上写 data-lift，是对话的编号；能放的写 data-drop，是项目的编号，空的是不归项目。
@@ -55,79 +51,27 @@ export function useFiling(box: RefObject<HTMLElement | null>, projects: Project[
   useEffect(() => () => stop.current?.(), []);
 
   const onPointerDown = (e: Press) => {
-    const target = e.target as Element, row = target.closest<HTMLElement>("[data-lift]");
-    if (!on || !row || e.button || e.ctrlKey || e.pointerType === "touch" || target.closest("button")) return;
-    const { lift: id = "", liftFrom: from = "" } = row.dataset, title = row.dataset.liftName!;
-    const look = row.closest<HTMLElement>(".look")!, pane = row.closest<HTMLElement>(".sbb")!, start = { x: e.clientX, y: e.clientY };
-    let x = start.x, y = start.y, frame = 0, ghost: HTMLElement | undefined, over: string | undefined;
-
-    const step = () => {
-      const seen = pane.getBoundingClientRect(), inside = x >= seen.left && x <= seen.right;
-      if (inside && y < seen.top + NEAR) pane.scrollTop -= 8;
-      else if (inside && y > seen.bottom - NEAR) pane.scrollTop += 8;
-      ghost!.style.transform = `translate(${x + 12}px, ${y + 8}px)`;
-      const at = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]"), next = at && box.current?.contains(at) ? at.dataset.drop : undefined;
-      if (next !== over) {
-        over = next;
-        setDrag({ from, over });
-      }
-      frame = requestAnimationFrame(step);
-    };
-    const move = (e: PointerEvent) => {
-      ({ clientX: x, clientY: y } = e);
-      if (ghost || Math.hypot(x - start.x, y - start.y) < SLOP) return;
-      ghost = document.createElement("div");
-      ghost.className = "hm-lifted";
-      ghost.textContent = title;
-      ghost.setAttribute("aria-hidden", "true");
-      look.append(ghost);
-      look.dataset.sorting = "";
-      window.getSelection()?.removeAllRanges();
-      row.closest<HTMLElement>(".sb-agent-node")!.dataset.dragging = "true";
-      setDrag({ from });
-      step();
-    };
-    const quit = () => {
-      stop.current = undefined;
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", no);
-      window.removeEventListener("blur", no);
-      window.removeEventListener("keydown", esc, true);
-      cancelAnimationFrame(frame);
-      ghost?.remove();
-      delete look.dataset.sorting;
-      for (const el of look.querySelectorAll<HTMLElement>(".sb-agent-node[data-dragging]")) delete el.dataset.dragging;
-    };
-    const end = (keep: boolean) => {
-      quit();
-      if (!ghost) return;
-      setDrag(undefined);
-      if (keep && over !== undefined && over !== from) {
+    const row = (e.target as Element).closest<HTMLElement>("[data-lift]");
+    if (!on || !row) return;
+    const { lift: id = "", liftFrom: from = "" } = row.dataset, title = row.dataset.liftName!, node = row.closest<HTMLElement>(".sb-agent-node")!;
+    let over: string | undefined;
+    stop.current = carry(e, row, title, {
+      onStart: () => {
+        node.dataset.dragging = "true";
+        setDrag({ from });
+      },
+      onStep: (x, y) => {
+        const at = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]"), next = at && box.current?.contains(at) ? at.dataset.drop : undefined;
+        if (next !== over) setDrag({ from, over: (over = next) });
+      },
+      onEnd: (keep) => {
+        delete node.dataset.dragging;
+        setDrag(undefined);
+        if (!keep || over === undefined || over === from) return;
         const project = latest.current.find((p) => p.id === over);
         if (project || !over) void fileIn(qc, { id, title }, project).catch((e: Error) => toast(t`没有归成：${e.message}`, { bad: true }));
-      }
-      // 松手会跟着一下点击，那不是要打开这条对话。
-      const eat = (e: Event) => {
-        e.stopPropagation();
-        e.preventDefault();
-      };
-      window.addEventListener("click", eat, { capture: true, once: true });
-      window.setTimeout(() => window.removeEventListener("click", eat, true));
-    };
-    const up = () => end(true), no = () => end(false);
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !ghost) return;
-      e.preventDefault();
-      e.stopPropagation();
-      end(false);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", no);
-    window.addEventListener("blur", no);
-    window.addEventListener("keydown", esc, true);
-    stop.current = quit;
+      },
+    });
   };
   return { drag, onPointerDown };
 }
