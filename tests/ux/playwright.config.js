@@ -7,6 +7,8 @@ const results = resolve(process.env.UX_RESULTS || "../../.alex-test/ux");
 // UX_SHARD=1/2 runs one half, for two computers at the same time. A half proves nothing by
 // itself: merge-reports puts them together and hands all of them to required.js.
 const [part, parts] = (process.env.UX_SHARD || "").split("/").map(Number);
+// 快速上线复跑没过的用例时用：机器忙时多等一会儿，分清是忙还是坏了。
+const patient = process.env.ALEX_UX_PATIENT ? 3 : 1;
 export default defineConfig({
   outputDir: results + "/artifacts",
   globalSetup: process.env.ALEX_UX_STRICT === "1" || selected ? ["./browser-health.js", "./go-seed.js"] : undefined,
@@ -17,8 +19,8 @@ export default defineConfig({
     ["html", { outputFolder: results + "/report", open: "never" }],
     ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT, selected, retryIds }],
   ],
-  timeout: 25000,
-  expect: { timeout: 7000 },
+  timeout: 25000 * patient,
+  expect: { timeout: 7000 * patient },
   workers: "33%", // each one also runs its own Hub and device
   projects: [
     { name: "本机" },

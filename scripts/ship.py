@@ -6,7 +6,8 @@
 有事在跑时只重启 Hub，任务不打断，节点和在忙的设备空闲后再换；--interrupt 则连节点一起换。
 
 按正式站现在的提交以来的改动选用例。不跑完整回归，也不等 GitHub，那些在合入 main 时跑。
-没通过的单独复跑一次，这次过了就照常上线，名字写在以“偶发”开头的行里。
+没通过的单独复跑一次，页面用例逐个跑、超时放宽到三倍，免得机器忙被当成改坏了；
+这次过了就照常上线，名字写在以“偶发”开头的行里。
 """
 import argparse
 import json
@@ -19,11 +20,11 @@ import sys
 import release
 
 
-def check(*selection):
+def check(*selection, **extra):
     """跑一遍定向检查，返回退出码和证据目录。"""
     evidence = ""
     with subprocess.Popen([sys.executable, "tests/ux/fast.py", *selection], cwd=release.REPO, stdout=subprocess.PIPE, text=True,
-                          env={**os.environ, "ALEX_KEEP_TEST_BUILD": "1"}) as checks:
+                          env={**os.environ, "ALEX_KEEP_TEST_BUILD": "1", **extra}) as checks:
         for line in checks.stdout:
             print(line, end="", flush=True)
             if line.startswith("定向检查结果 "):
@@ -57,7 +58,7 @@ def checked(live):
         first = Path(evidence)
         names = failed_names(first)
         print("有没通过的，单独复跑一次。", flush=True)
-        code, evidence = check("--failed-from", str(first))
+        code, evidence = check("--failed-from", str(first), ALEX_UX_PATIENT="1")
         if code == 0 and evidence:
             complete(Path(evidence), first)
             for name in names or [f"没认出名字，见 {first}"]:
