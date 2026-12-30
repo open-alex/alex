@@ -536,6 +536,7 @@ CREATE INDEX idx_threads_topic ON threads(topic_id)`},
 		{"threads", "topic_by", `ALTER TABLE threads ADD COLUMN topic_by TEXT NOT NULL DEFAULT ''`},
 		{"threads", "pinned_at", `ALTER TABLE threads ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''`},
 		{"threads", "project_id", `ALTER TABLE threads ADD COLUMN project_id TEXT NOT NULL DEFAULT ''`},
+		{"threads", "forked_at", `ALTER TABLE threads ADD COLUMN forked_at TEXT NOT NULL DEFAULT ''`}, // see Origin
 		{"threads", "project_by", `ALTER TABLE threads ADD COLUMN project_by TEXT NOT NULL DEFAULT ''`},
 		// Nobody chose the project of such a goal, see CreateMissionAt. Of the older ones it
 		// is those put off in a conversation that had been in no directory by then.

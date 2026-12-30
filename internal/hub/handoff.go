@@ -24,6 +24,7 @@ type handoff struct {
 	thread  domain.Thread
 	from    domain.Session // where the conversation was until now
 	to      domain.Session
+	upto    domain.MessageID // the last answer it may hear of, if "to" begins another conversation from there
 	said    domain.MessageID // what the turn is asked to do, so it is no history
 	heard   domain.MessageID // the last sentence the session was handed itself
 	with    []string         // the files that come with it anyway
@@ -295,6 +296,13 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 	if !m.allowed { // whoever asks knows this turn only
 		rounds, runs = nil, nil
 	}
+	if m.upto != "" {
+		until, err := h.store.Words(ctx, []domain.MessageID{m.upto}, 1)
+		if err != nil {
+			return "", err
+		}
+		runs = slices.DeleteFunc(runs, func(r domain.ToolRun) bool { return r.StartedAt.After(until[m.upto].CreatedAt) })
+	}
 	var steps []noteStep
 	for _, run := range runs {
 		i := len(rounds) - 1
@@ -330,6 +338,9 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 	if !atRest(h, m.from) && !h.nodes.IsOnline(m.from.NodeID) {
 		body.Ended = "设备断开了，" + turnEnds[domain.SessionOutcomeUnknown]
 	}
+	if m.upto != "" { // how it went on there is not for this one
+		body.Ended = ""
+	}
 	body.Files = body.Files[max(0, len(body.Files)-noteFiles):]
 	recent := max(0, len(steps)-noteCommands)
 	for _, step := range steps[:recent] {
@@ -346,7 +357,9 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		body.Where = "之前在 " + body.Where + "，现在在 " + now
 	}
 	head := "[交接单] 这是同一个对话到目前为止的记录，由你接着做。"
-	if m.why != "" {
+	if m.upto != "" {
+		head = "[分支记录] 本人从另一条对话的这一处分出了现在这条。下面是那条对话到这一处为止的记录，之后那边说过什么这里不知道。"
+	} else if m.why != "" {
 		head += "换会话的原因是" + m.why + "。"
 	}
 	if m.taken != nil {
@@ -542,6 +555,9 @@ func knownSessions(ctx context.Context, h *Hub, m handoff) (map[domain.SessionID
 			clear(known)
 		}
 		known[id] = m.shared || !personal
+		if m.upto != "" && id == m.from.ID {
+			break
+		}
 	}
 	return known, rows.Err()
 }
@@ -579,7 +595,10 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 	if err != nil {
 		return nil, err
 	}
-	var rounds []noteRound
+	rounds, err := roundsBefore(ctx, h, m)
+	if err != nil {
+		return nil, err
+	}
 	last := map[domain.SessionID]int{} // the round each session was asked last
 	news := m.heard == ""
 	var sid, latest domain.SessionID
@@ -626,6 +645,9 @@ func knownRounds(ctx context.Context, h *Hub, m handoff, known map[domain.Sessio
 			}
 			latest, last[sid] = sid, len(rounds)
 			rounds = append(rounds, round)
+		}
+		if msg.ID == m.upto {
+			break
 		}
 	}
 	return rounds, nil

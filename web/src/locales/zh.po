@@ -2054,6 +2054,11 @@ msgstr "从《{0}》里拿出来了"
 msgid "从「{0}」开出来的"
 msgstr "从「{0}」开出来的"
 
+#. placeholder {0}: of.from.title
+#: src/components/chat/Branch.tsx
+msgid "从「{0}」的这里分出来"
+msgstr "从「{0}」的这里分出来"
+
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
 msgstr "从你说过的话里归纳的"
@@ -2081,6 +2086,14 @@ msgstr "从目录或在线设备选择"
 #: src/components/home/SaidRow.tsx
 msgid "从这里拿出来，在新对话里马上开始；这边照常做"
 msgstr "从这里拿出来，在新对话里马上开始；这边照常做"
+
+#: src/pages/ChatPage.tsx
+msgid "从这里接着说，原对话不受影响…"
+msgstr "从这里接着说，原对话不受影响…"
+
+#: src/pages/ChatPage.tsx
+msgid "从这里接着说…"
+msgstr "从这里接着说…"
 
 #: src/components/shell/pages.ts
 #: src/pages/OutsidePage.tsx
@@ -3589,6 +3602,10 @@ msgstr "分开做吗？{0}"
 #: src/components/chat/FlowDialog.tsx
 msgid "分支 {0}"
 msgstr "分支 {0}"
+
+#: src/components/home/Reply.tsx
+msgid "分支到新对话"
+msgstr "分支到新对话"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
@@ -8682,6 +8699,10 @@ msgstr "文档"
 msgid "断开并删除"
 msgstr "断开并删除"
 
+#: src/pages/ChatPage.tsx
+msgid "新分支"
+msgstr "新分支"
+
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "新原话"
 msgstr "新原话"
@@ -9051,6 +9072,10 @@ msgstr "更新扩展"
 #: src/components/shell/Tree.tsx
 msgid "更早的 {rest} 条"
 msgstr "更早的 {rest} 条"
+
+#: src/components/chat/Branch.tsx
+msgid "更早的在原对话里看"
+msgstr "更早的在原对话里看"
 
 #: src/pages/MissionsPage.tsx
 msgid "更早的没读到"
