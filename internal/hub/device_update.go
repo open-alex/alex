@@ -300,13 +300,57 @@ var (
 )
 
 // pushProgram replaces the program of an idle device, or of one whose turns he agreed to
-// cut off, see upgradeRequest.Interrupt. These run on until the device replaces its program,
-// which is after run.commit: as long as he can cancel, nothing has been cut off.
+// cut off, see endProgram.
 func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader, run *upgradeRun, agreed map[string]bool) error {
+	req := protocol.DeviceUpdate{Target: meta, FromCommit: from, Interrupt: agreed != nil}
+	return endProgram(ctx, h, id, c, run, agreed, lastOrder{
+		method: protocol.MethodDeviceUpdate,
+		fits: func() bool {
+			return (agreed == nil || c.interrupts) && c.updatePlatform == meta.GOOS+"/"+meta.GOARCH && c.commit == from
+		},
+		before: func(ctx context.Context, ask func(any) error) error {
+			buf := make([]byte, protocol.UpdateBlockSize)
+			for req.Offset < meta.SizeBytes {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				default:
+				}
+				req.Block = buf[:min(int64(len(buf)), meta.SizeBytes-req.Offset)]
+				if _, err := io.ReadFull(src, req.Block); err != nil {
+					return err
+				}
+				if err := ask(req); err != nil {
+					return err
+				}
+				req.Offset += int64(len(req.Block))
+				run.sent(req.Offset)
+			}
+			req.Block = nil
+			return nil
+		},
+		last: func() any { return req }, // the final block commits the program
+		drop: protocol.DeviceUpdate{Cancel: true},
+	})
+}
+
+// lastOrder is the one after which a device program ends and comes back on another socket.
+type lastOrder struct {
+	method string
+	fits   func() bool                                          // under NodeHub.mu: this connection can take it
+	before func(ctx context.Context, ask func(any) error) error // what goes ahead of it, and can be cancelled
+	last   func() any
+	drop   any // takes back what went ahead
+}
+
+// endProgram gives a device its last order. It has to be idle, unless he agreed to cut off the
+// turns that run there. These run on until that order, which is after run.commit: as long as
+// he can cancel, nothing has been cut off.
+func endProgram(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, run *upgradeRun, agreed map[string]bool, order lastOrder) error {
 	nh := h.nodes
 	cuts := agreed != nil
 	nh.mu.Lock()
-	if c == nil || nh.conns[id] != c || c.inHub || c.transferring || !cuts && len(c.reportedActive) > 0 || cuts && !c.interrupts || c.updatePlatform != meta.GOOS+"/"+meta.GOARCH || c.commit != from {
+	if c == nil || nh.conns[id] != c || c.inHub || c.transferring || !cuts && len(c.reportedActive) > 0 || !order.fits() {
 		nh.mu.Unlock()
 		return errUpdateBusy
 	}
@@ -348,9 +392,8 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 			return err
 		}
 	}
-	req := protocol.DeviceUpdate{Target: meta, FromCommit: from, Interrupt: cuts}
-	transfer := func() error {
-		reply, err := nh.callOn(ctx, id, c, protocol.MethodDeviceUpdate, req, 12*time.Second)
+	ask := func(what any) error {
+		reply, err := nh.callOn(ctx, id, c, order.method, what, 12*time.Second)
 		if err != nil {
 			var refused *protocol.WireError
 			// A device that turns the program down answers with the same code, so
@@ -372,30 +415,18 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 		}
 		return nil
 	}
-	defer func() {
-		if sent {
-			return
-		}
-		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer stop()
-		_, _ = nh.callOn(clean, id, c, protocol.MethodDeviceUpdate, protocol.DeviceUpdate{Cancel: true}, time.Second)
-	}()
-	buf := make([]byte, protocol.UpdateBlockSize)
-	for req.Offset < meta.SizeBytes {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		req.Block = buf[:min(int64(len(buf)), meta.SizeBytes-req.Offset)]
-		if _, err := io.ReadFull(src, req.Block); err != nil {
+	if order.before != nil {
+		defer func() {
+			if sent {
+				return
+			}
+			clean, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer stop()
+			_, _ = nh.callOn(clean, id, c, order.method, order.drop, time.Second)
+		}()
+		if err := order.before(ctx, ask); err != nil {
 			return err
 		}
-		if err := transfer(); err != nil {
-			return err
-		}
-		req.Offset += int64(len(req.Block))
-		run.sent(req.Offset)
 	}
 	if err := stands(); err != nil {
 		return err
@@ -406,12 +437,11 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 	if cuts && !h.slots.seal(id, c) || !cuts && !h.slots.beginSwitch(id, c) {
 		return errUpdateBusy
 	}
-	// The final block commits the program. No later turn may reach this
-	// socket until we know it explicitly refused the switch. Lost replies
-	// require a new registration, even if the old program is still running.
-	req.Block = nil
+	// No later turn may reach this socket until we know it explicitly refused the
+	// switch. Lost replies require a new registration, even if the old program is
+	// still running.
 	sent = true
-	err := transfer()
+	err := ask(order.last())
 	var refused *protocol.WireError
 	switch {
 	case errors.Is(err, errUpdateBusy), errors.Is(err, errUpdateJobs), errors.As(err, &refused), errors.Is(err, errOldDevice), errors.Is(err, errNodeOffline):
@@ -419,7 +449,7 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 			startQueued(context.WithoutCancel(ctx), h, id)
 		}
 	default:
-		// Close only the socket to which the last block went. This also
+		// Close only the socket to which the last order went. This also
 		// forces reconciliation if we lost the confirmation at the boundary.
 		_ = c.conn.CloseNow()
 		if err != nil {

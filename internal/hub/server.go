@@ -1488,6 +1488,7 @@ func routes(h *Hub) *http.ServeMux {
 	})
 
 	mux.HandleFunc("POST /api/v1/nodes/{device}/upgrade", h.deviceUpgrade)
+	mux.HandleFunc("POST /api/v1/nodes/{device}/restart", deviceRestart(h))
 	mux.HandleFunc("/api/v1/nodes/pair/tokens", h.handleCreatePairToken)
 	mux.HandleFunc("/api/v1/nodes/pair/exchange", h.handlePairExchange)
 	mux.HandleFunc("/api/v1/nodes/pair/install.sh", h.handleGetPairingInstallScript)

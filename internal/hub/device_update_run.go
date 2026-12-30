@@ -20,12 +20,13 @@ const (
 	upgradeNews = 10 * time.Minute
 )
 
-// upgradeRun is one upgrade the owner started from the page. It belongs to the Hub
+// upgradeRun is one upgrade, or one restart, the owner started from the page. It belongs to the Hub
 // and not to the request, so that a reloaded page finds it again. It is not stored:
 // a Hub that restarts breaks off the transfer, and the device keeps its program.
 type upgradeRun struct {
 	old    *nodeConn // whoever registers on another socket has restarted or reconnected
 	target domain.BootstrapTarget
+	since  time.Time // when the program to be restarted was started, by the clock of the device
 	cancel context.CancelFunc
 	tell   func()        // the pages, never under mu
 	done   chan struct{} // closed once nothing more is sent to the device
@@ -142,13 +143,20 @@ func (r *upgradeRun) finish(err error, connected bool, now time.Time) {
 
 // startUpgrade returns at once. What becomes of it is on the device from then on.
 func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, program io.ReadCloser, agreed map[string]bool) bool {
+	run := &upgradeRun{old: c, target: meta, view: domain.NodeUpgrade{Version: meta.Version, Size: meta.SizeBytes, Interrupts: agreed != nil}}
+	return run.begin(ctx, h, id, func(ctx context.Context) error {
+		defer func() { _ = program.Close() }()
+		return h.pushProgram(ctx, id, c, meta, from, program, run, agreed)
+	})
+}
+
+// begin does the work in the background, unless something else is under way there.
+func (run *upgradeRun) begin(ctx context.Context, h *Hub, id domain.NodeID, work func(context.Context) error) bool {
 	h.upgradeOf(id) // the one before may have ended with nobody looking
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	run := &upgradeRun{
-		old: c, target: meta, cancel: cancel, started: h.now(), done: make(chan struct{}),
-		tell: func() { h.bus.Publish("node.updated", map[string]any{"node_id": id}) },
-		view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload, Version: meta.Version, Size: meta.SizeBytes, Interrupts: agreed != nil},
-	}
+	run.cancel, run.started, run.done = cancel, h.now(), make(chan struct{})
+	run.tell = func() { h.bus.Publish("node.updated", map[string]any{"node_id": id}) }
+	run.view.State, run.view.Step = domain.UpgradeRunning, domain.UpgradeDownload
 	if !h.upgrades.begin(id, run) {
 		cancel()
 		return false
@@ -156,9 +164,8 @@ func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, m
 	run.tell()
 	go func() {
 		defer cancel()
-		defer func() { _ = program.Close() }()
-		err := h.pushProgram(ctx, id, c, meta, from, program, run, agreed)
-		run.finish(err, h.nodes.conn(id) == c, h.now())
+		err := work(ctx)
+		run.finish(err, h.nodes.conn(id) == run.old, h.now())
 		close(run.done)
 		run.tell()
 	}()
@@ -179,7 +186,8 @@ func (h *Hub) cancelUpgrade(ctx context.Context, id domain.NodeID) bool {
 }
 
 // upgradeOf is how far the last upgrade of a device has come. Only a program that
-// registers anew with the promised build ends it well.
+// registers anew with the promised build ends it well, or for a restart one that was
+// started since.
 func (h *Hub) upgradeOf(id domain.NodeID) *domain.NodeUpgrade {
 	r := h.upgrades.of(id)
 	if r == nil {
@@ -191,6 +199,9 @@ func (h *Hub) upgradeOf(id domain.NodeID) *domain.NodeUpgrade {
 	h.nodes.mu.RLock()
 	if c := h.nodes.conns[id]; c != nil && c.registered && c != r.old {
 		back, updated, since = true, c.version == r.target.Version && c.commit == r.target.Commit, c.since
+		if r.view.Restart { // never changes
+			updated = c.started.After(r.since)
+		}
 	}
 	h.nodes.mu.RUnlock()
 

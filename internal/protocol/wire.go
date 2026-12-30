@@ -179,6 +179,8 @@ type NodeRegisterParams struct {
 	ProgramPlatform  string               `json:"program_platform,omitempty"`  // OS/architecture of the process, independent of editable labels
 	UpdatePlatform   string               `json:"update_platform,omitempty"`   // only an opted-in standalone process reports its real target
 	UpdateInterrupts bool                 `json:"update_interrupts,omitempty"` // knows DeviceUpdate.Interrupt
+	Restarts         bool                 `json:"restarts,omitempty"`          // knows MethodRestart
+	Service          string               `json:"service,omitempty"`           // what starts the program again, see ServiceNone
 	Resources        domain.NodeResources `json:"resources,omitzero"`
 	Version          string               `json:"version,omitempty"`
 	Commit           string               `json:"commit,omitempty"`

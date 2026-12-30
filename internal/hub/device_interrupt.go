@@ -12,7 +12,7 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// interruption is what an upgrade of a device that is at work would cut off. The owner
+// interruption is what an upgrade or a restart of a device that is at work would cut off. The owner
 // sees it before he agrees, and it is looked at anew before the program is replaced.
 type interruption struct {
 	Offer  bool      `json:"offer"`         // he can have it now
@@ -29,7 +29,7 @@ type cutTurn struct {
 	GoesOn bool            `json:"goes_on"`
 	Why    string          `json:"why,omitempty"`    // it does not go on by itself
 	Asks   string          `json:"asks,omitempty"`   // it waits for his approval, and will ask for it again
-	Blocks string          `json:"blocks,omitempty"` // no upgrade before that is settled
+	Blocks string          `json:"blocks,omitempty"` // neither an upgrade nor a restart before that is settled
 }
 
 func (i interruption) blocked() bool {
@@ -130,7 +130,7 @@ func cutBy(ctx context.Context, h *Hub, d store.Delivery, choices []store.Choice
 	if slices.ContainsFunc(choices, func(c store.Choice) bool {
 		return c.Session == sess.ID && (c.Turn == d.Item.ID || c.Message == d.Item.InputID)
 	}) {
-		turn.Blocks = say.T("正在问你一件事，这一轮还没收尾。等它停下来，或者先答了再升级")
+		turn.Blocks = say.T("正在问你一件事，这一轮还没收尾。等它停下来，或者先答了再来")
 	}
 	asked, err := h.store.SessionApprovals(ctx, sess.ID)
 	if err != nil {
@@ -145,7 +145,7 @@ func cutBy(ctx context.Context, h *Hub, d store.Delivery, choices []store.Choice
 		// Only this tier has the device ask him every time. In any other the executor
 		// may decide otherwise when it gets there again.
 		if domain.NormalizePermissionMode(sess.PermissionMode) != domain.PermDefault {
-			turn.Blocks = say.T("正在等你批准「%s」。这一轮不是「询问」档，重启后执行器可能不再问你就放行，先批准或拒绝再升级", step)
+			turn.Blocks = say.T("正在等你批准「%s」。这一轮不是「询问」档，重启后执行器可能不再问你就放行，先批准或拒绝再来", step)
 			break
 		}
 		turn.Asks = step

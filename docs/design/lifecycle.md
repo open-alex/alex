@@ -280,9 +280,9 @@ sequenceDiagram
 ## 阶段 6 · 添加远程节点（Add Node） `[v0.1]`
 
 ### 用户操作
-1. 在 ADE（或 Hub CLI）确认 `Hub` 处于受保护的 HTTPS/WSS 入口（走用户自己的 Tailscale 或反向代理 Caddy/Nginx，不内置 TLS；**非 `127.0.0.1` 严禁明文 HTTP 暴露配对端点**），点击「添加节点」生成带一次性配对码的接入命令（例如 `alex node join --hub https://... --token ...`）。
+1. 在 ADE（或 Hub CLI）确认 `Hub` 处于受保护的 HTTPS/WSS 入口（走用户自己的 Tailscale 或反向代理 Caddy/Nginx，不内置 TLS；**非 `127.0.0.1` 严禁明文 HTTP 暴露配对端点**），点击「添加节点」生成带一次性配对码的接入命令（例如 `ALEX_PAIR_TOKEN=… alex node install --name … --hub-url https://…`）。
 2. 登录到第二台机器（如 Linux 开发机或 GPU 主机），安装 `alex` 并执行配对命令。
-3. 在新节点确认本地允许暴露的目录白名单与安全天花板，并可选配置开机自启（systemd / launchd）。
+3. 在新节点确认本地允许暴露的目录白名单与安全天花板。网页给的 `alex node install` 会装成后台服务（systemd 用户单元 / LaunchAgent / 自带守护进程），确认连上才报成功，见[部署](../deploy.md)。
 4. 回到 ADE 确认新节点上线，查看自动探测出的执行器、模型与目录，按需授权给 `Agent`。
 
 ### 系统触发流转

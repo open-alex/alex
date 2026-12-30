@@ -66,29 +66,51 @@ export function pairCommand(input: {
   hubUrl: string;
   token: string;
   binary?: "alex" | "~/.local/bin/alex";
+  /** 前台跑，关掉终端就停。默认装成后台服务。 */
+  foreground?: boolean;
+  /** 允许总台远程换程序。前台配对的那一次带不了它。 */
+  allowUpdate?: boolean;
 }): string {
-  const bin = input.binary ?? "alex";
+  // 令牌放在环境变量里：写成参数的话，那台机器上别的用户用 ps 看得到。
   return [
-    `${bin} node up \\`,
+    `ALEX_PAIR_TOKEN=${shellQuote(input.token)} \\`,
+    `  ${input.binary ?? "alex"} node ${input.foreground ? "up" : "install"} \\`,
     `  --node-id ${shellQuote(input.folder)} \\`,
     `  --name ${shellQuote(input.name)} \\`,
-    `  --hub-url ${shellQuote(input.hubUrl)} \\`,
-    `  --pair-token ${shellQuote(input.token)}`,
+    `  --hub-url ${shellQuote(input.hubUrl)}${input.allowUpdate && !input.foreground ? " \\" : ""}`,
+    ...(input.allowUpdate && !input.foreground ? ["  --allow-update"] : []),
   ].join("\n");
 }
 
-export function bootstrapInstallCommand(input: { bootstrapToken: string; hubUrl: string }): string {
+/** 已经接入过的设备：用它自己的凭据装成服务，在跑的前台进程会被接管，不用令牌。 */
+export function serviceCommand(nodeId: string, allowUpdate = false): string {
+  return `alex node install --node-id ${shellQuote(nodeId)}${allowUpdate ? " --allow-update" : ""}`;
+}
+
+/** 脚本装完按这几个变量打印下一步的命令。里面没有令牌。 */
+type InstallStep = { bootstrapToken: string; hubUrl: string; folder: string; name: string; allowUpdate: boolean };
+
+function nextStep(input: InstallStep): string[] {
+  return [
+    `ALEX_NODE_ID=${shellQuote(input.folder)}`,
+    `ALEX_NODE_NAME=${shellQuote(input.name)}`,
+    ...(input.allowUpdate ? ["ALEX_NODE_ALLOW_UPDATE=1"] : []),
+  ];
+}
+
+export function bootstrapInstallCommand(input: InstallStep): string {
   return [
     "(",
     `  export ALEX_BOOTSTRAP_TOKEN=${shellQuote(input.bootstrapToken)}`,
     `  export ALEX_HUB_URL=${shellQuote(input.hubUrl)}`,
+    ...nextStep(input).map((line) => `  export ${line}`),
     '  curl -fsSL -H "Authorization: Bearer $ALEX_BOOTSTRAP_TOKEN" \\',
     '    "$ALEX_HUB_URL/api/v1/nodes/pair/install.sh" | sh',
     ")",
   ].join("\n");
 }
 
-export function bootstrapAuditCommand(input: { bootstrapToken: string; hubUrl: string }): string {
+export function bootstrapAuditCommand(input: InstallStep): string {
   const cleanHub = input.hubUrl.replace(/\/+$/, "");
   return [
     t`# 1. 先下载脚本到本地审查（脚本本身不含任何密钥）`,
@@ -99,6 +121,7 @@ export function bootstrapAuditCommand(input: { bootstrapToken: string; hubUrl: s
     t`# 2. 确认无误后再执行（仅透传只读引导令牌）`,
     `ALEX_BOOTSTRAP_TOKEN=${shellQuote(input.bootstrapToken)} \\`,
     `ALEX_HUB_URL=${shellQuote(cleanHub)} \\`,
+    ...nextStep(input).map((line) => `${line} \\`),
     "  sh /tmp/alex-install.sh && rm -f /tmp/alex-install.sh",
   ].join("\n");
 }

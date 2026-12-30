@@ -149,9 +149,14 @@ func TestPairingTokenLifecycleAndAtomicInvalidation(t *testing.T) {
 		"ALEX_BOOTSTRAP_TOKEN="+tokResp.BootstrapToken,
 		"ALEX_HUB_URL="+ts.URL,
 		"ALEX_INSTALL_DIR="+installDir,
+		"ALEX_NODE_ID=mac-mini", "ALEX_NODE_NAME=Lin's $Mac", "ALEX_NODE_ALLOW_UPDATE=1",
 	)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("install.sh execution failed: %v\n%s", err, string(out))
+	}
+	if next := "'" + installDir + `/alex' node install --node-id 'mac-mini' --name 'Lin'\''s $Mac' --hub-url '` + ts.URL + "' --allow-update\n"; !strings.Contains(string(out), next) {
+		t.Errorf("it does not give the next command, %s in\n%s", next, out)
 	}
 	installedPath := filepath.Join(installDir, "alex")
 	if got, err := os.ReadFile(installedPath); err != nil || string(got) != mockBin {

@@ -3,6 +3,7 @@ package node
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -246,6 +247,12 @@ func TestDeviceUpdateCutsOffTurnsOnly(t *testing.T) {
 		}
 		if msg := <-replies; msg.Error == nil || msg.Error.Message != tc.want || d.closed {
 			t.Errorf("%s: %+v", tc.name, msg.Error)
+		}
+		// A restart from the page has to get past the same gate.
+		params, _ = json.Marshal(protocol.DeviceRestart{Interrupt: tc.interrupt})
+		ends, may := d.receiveRestart(t.Context(), c, protocol.WireMessage{ID: "two", Params: params}), tc.interrupt && !tc.checks
+		if msg := <-replies; may != errors.Is(ends, ErrRestart) || may != (msg.Error == nil) || d.closed != may || !may && msg.Error.Message != tc.want {
+			t.Errorf("restart, %s: %v, and the Hub hears %+v", tc.name, ends, msg.Error)
 		}
 		close(over)
 		d.jobs.Wait()
