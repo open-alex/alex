@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS consumed_grants (
 	if err := s.ensureColumn(ctx, "tool_runs", "progress_before", `ALTER TABLE tool_runs ADD COLUMN progress_before TEXT`); err != nil {
 		return err
 	}
+	if err := s.ensureColumn(ctx, "tool_runs", "pictures", `ALTER TABLE tool_runs ADD COLUMN pictures TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	_, err := s.writer.ExecContext(ctx,
 		`INSERT OR REPLACE INTO system_state(key, value) VALUES ('schema_version', '5')`,
 	)
@@ -93,12 +96,17 @@ func upsertToolRun(ctx context.Context, db interface {
 	if tr.CompletedAt != nil && !tr.CompletedAt.IsZero() {
 		completedStr = tr.CompletedAt.UTC().Format(time.RFC3339Nano)
 	}
+	pictures := ""
+	if len(tr.Pictures) > 0 {
+		b, _ := json.Marshal(tr.Pictures)
+		pictures = string(b)
+	}
 	var started string
 	err := db.QueryRowContext(ctx,
 		`INSERT INTO tool_runs(
 			id, session_id, thread_id, message_id, kind, tool, target,
-			input_preview, output_preview, status, duration_ms, started_at, completed_at, progress_before
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			input_preview, output_preview, status, duration_ms, started_at, completed_at, progress_before, pictures
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			message_id = CASE WHEN excluded.message_id != '' THEN excluded.message_id ELSE tool_runs.message_id END,
 			kind = CASE WHEN ? THEN excluded.kind ELSE tool_runs.kind END,
@@ -106,6 +114,7 @@ func upsertToolRun(ctx context.Context, db interface {
 			target = CASE WHEN excluded.target != '' THEN excluded.target ELSE tool_runs.target END,
 			input_preview = CASE WHEN excluded.input_preview != '' THEN excluded.input_preview ELSE tool_runs.input_preview END,
 			output_preview = CASE WHEN excluded.output_preview != '' THEN excluded.output_preview ELSE tool_runs.output_preview END,
+			pictures = CASE WHEN excluded.pictures != '' THEN excluded.pictures ELSE tool_runs.pictures END,
 			status = excluded.status,
 			duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE tool_runs.duration_ms END,
 			completed_at = CASE WHEN excluded.completed_at != '' THEN excluded.completed_at ELSE tool_runs.completed_at END
@@ -113,7 +122,7 @@ func upsertToolRun(ctx context.Context, db interface {
 			RETURNING kind,tool,target,started_at`,
 		tr.ID, string(tr.SessionID), string(tr.ThreadID), string(tr.MessageID),
 		tr.Kind, tr.Tool, tr.Target, tr.InputPreview, tr.OutputPreview,
-		tr.Status, tr.DurationMS, tr.StartedAt.UTC().Format(time.RFC3339Nano), completedStr, tr.ProgressBefore, hasKind,
+		tr.Status, tr.DurationMS, tr.StartedAt.UTC().Format(time.RFC3339Nano), completedStr, tr.ProgressBefore, pictures, hasKind,
 	).Scan(&tr.Kind, &tr.Tool, &tr.Target, &started)
 	if err == nil {
 		tr.StartedAt = parseTime(started)
@@ -158,7 +167,7 @@ func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.Sess
 	}
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
 		 FROM tool_runs WHERE session_id=? ORDER BY rtrim(started_at,'Z'),rowid LIMIT ?`,
 		string(sessionID), limit,
 	)
@@ -173,7 +182,7 @@ func (s *Store) ListToolRunsBySession(ctx context.Context, sessionID domain.Sess
 func (s *Store) OpenToolRuns(ctx context.Context, sessionID domain.SessionID) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
 		 FROM tool_runs WHERE session_id=? AND status IN ('running','pending','started')`, sessionID)
 	if err != nil {
 		return nil, err
@@ -194,7 +203,7 @@ func (s *Store) TurnBegan(ctx context.Context, turn MissionMailboxItem) (time.Ti
 func (s *Store) StepsSince(ctx context.Context, threadID domain.ThreadID, from time.Time) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, '', status, duration_ms, started_at, completed_at,'',progress_before IS NULL
+		        input_preview, '', status, duration_ms, started_at, completed_at,'',progress_before IS NULL,pictures
 		 FROM tool_runs WHERE thread_id=? AND rtrim(started_at,'Z')>=rtrim(?,'Z') ORDER BY rtrim(started_at,'Z'),rowid`,
 		threadID, from.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -211,7 +220,7 @@ func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.Thread
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
 		        input_preview, output_preview, status, duration_ms, started_at, completed_at,
-		        COALESCE(progress_before,''),progress_before IS NULL
+		        COALESCE(progress_before,''),progress_before IS NULL,pictures
 		 FROM (SELECT rowid AS ordinal,* FROM tool_runs WHERE thread_id=?1
 		       AND message_id NOT IN (SELECT id FROM messages WHERE thread_id=?1 AND replaced_by<>'')
 		       ORDER BY rtrim(started_at,'Z') DESC,rowid DESC LIMIT ?)
@@ -340,7 +349,7 @@ func windowRuns(ctx context.Context, db instructionReader, threadID domain.Threa
  WHERE ?4 AND thread_id=?1 AND message_id='' AND started_at>=substr(?5,1,19) AND rtrim(started_at,'Z')>=rtrim(?5,'Z')
 )
 SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_preview,status,duration_ms,started_at,completed_at,
- COALESCE(progress_before,''),progress_before IS NULL
+ COALESCE(progress_before,''),progress_before IS NULL,pictures
  FROM tool_runs WHERE rowid IN (
  SELECT rid FROM candidates ORDER BY chosen DESC,rtrim(started,'Z') DESC,rid DESC LIMIT 200)
  ORDER BY rtrim(started_at,'Z'),rowid`, threadID, string(ids), target, !w.Newer, since)
@@ -353,7 +362,7 @@ SELECT id,session_id,thread_id,message_id,kind,tool,target,input_preview,output_
 
 // onlyLooks picks the steps that leave everything as it was, by the kind of tool
 // the executor named. One that is not in here may have done anything.
-const onlyLooks = `(kind='thinking' OR kind='file' AND tool IN ('Read','Glob')
+const onlyLooks = `(kind='thinking' OR kind='file' AND tool IN ('Read','Glob','view_image')
  OR kind='search' AND tool IN ('Grep','WebSearch','WebFetch','web_search','grep_search','search_web'))`
 
 // LastStep marks how far the record of a session's steps goes.
@@ -366,7 +375,7 @@ func (s *Store) LastStep(ctx context.Context, id domain.SessionID) (mark int64, 
 func (s *Store) ActsAfter(ctx context.Context, id domain.SessionID, mark int64) ([]domain.ToolRun, error) {
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
-		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL
+		        input_preview, output_preview, status, duration_ms, started_at, completed_at,COALESCE(progress_before,''),progress_before IS NULL,pictures
 		 FROM tool_runs WHERE session_id=? AND rowid>? AND NOT `+onlyLooks+` ORDER BY rowid`, id, mark)
 	if err != nil {
 		return nil, err
@@ -383,12 +392,15 @@ func scanToolRuns(rows interface {
 	var out []domain.ToolRun
 	for rows.Next() {
 		var tr domain.ToolRun
-		var sid, tid, mid, sAt, cAt string
+		var sid, tid, mid, sAt, cAt, pictures string
 		if err := rows.Scan(
 			&tr.ID, &sid, &tid, &mid, &tr.Kind, &tr.Tool, &tr.Target,
-			&tr.InputPreview, &tr.OutputPreview, &tr.Status, &tr.DurationMS, &sAt, &cAt, &tr.ProgressBefore, &tr.LegacyProgress,
+			&tr.InputPreview, &tr.OutputPreview, &tr.Status, &tr.DurationMS, &sAt, &cAt, &tr.ProgressBefore, &tr.LegacyProgress, &pictures,
 		); err != nil {
 			return nil, err
+		}
+		if pictures != "" {
+			_ = json.Unmarshal([]byte(pictures), &tr.Pictures)
 		}
 		tr.SessionID = domain.SessionID(sid)
 		tr.ThreadID = domain.ThreadID(tid)

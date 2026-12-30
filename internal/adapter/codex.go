@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/open-alex/alex/internal/browser"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -186,6 +187,14 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 			"-c", fmt.Sprintf("mcp_servers.alex.command=%q", shim[0]),
 			"-c", fmt.Sprintf("mcp_servers.alex.args=%s", string(argsJSON)),
 		)
+		if command := browserCommand(c.ShimBinPath, req); command != nil {
+			rest, _ := json.Marshal(command[1:])
+			args = append(args,
+				"-c", fmt.Sprintf("mcp_servers.%s.command=%q", browserServer, command[0]),
+				"-c", fmt.Sprintf("mcp_servers.%s.args=%s", browserServer, rest),
+				"-c", fmt.Sprintf("mcp_servers.%s.startup_timeout_sec=%d", browserServer, int(browser.StartWithin.Seconds())),
+			)
+		}
 	}
 
 	ctx, run, err := c.begin(ctx)
@@ -263,6 +272,11 @@ func (c *CodexAdapter) offersAlex(req protocol.AdapterStartRequest) bool {
 }
 
 func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartRequest) error {
+	if browserCommand(c.ShimBinPath, req) != nil {
+		// Codex's own look the same to it, and it would try them first. They belong to the
+		// window of its app, which is not there.
+		req.PrefixBlock = strings.TrimSpace(req.PrefixBlock + "\n\nFor web pages use the tools of " + browserServer + ". No other browser can be reached from here. Other computer tools are for native apps only.")
+	}
 	if err := cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
@@ -484,7 +498,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		finish(end)
 	}
 	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sc.Buffer(make([]byte, 0, 64*1024), maxLine)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -1003,11 +1017,21 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 		} else {
 			ev.ToolTarget = tool
 		}
+		if srv == browserServer {
+			browserStep(ev, tool, item["arguments"])
+		}
 		if args, exists := item["arguments"]; exists {
 			b, _ := json.Marshal(args)
 			ev.ToolInput = string(b)
 		}
 		if res, exists := item["result"]; exists {
+			if m, _ := res.(map[string]any); m != nil {
+				if content, ok := m["content"].([]any); ok {
+					said := maps.Clone(m)
+					said["content"], ev.Pictures = apartPictures(content)
+					res = said
+				}
+			}
 			b, _ := json.Marshal(res)
 			ev.ToolOutput = string(b)
 		}
@@ -1046,10 +1070,21 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 			b, _ := json.Marshal(args)
 			ev.ToolInput = string(b)
 		}
+		if content, ok := item["contentItems"].([]any); ok {
+			_, ev.Pictures = apartPictures(content)
+		}
 		if made, says := item["success"].(bool); !started && status == "ok" && !says {
 			ev.ToolStatus = unclear
 		} else if says && !made {
 			ev.ToolStatus = "error"
+		}
+		return ev
+	case "imageView":
+		ev.ToolKind = "file"
+		ev.ToolName = "view_image"
+		ev.ToolTarget, _ = item["path"].(string)
+		if !started && ev.ToolTarget != "" {
+			ev.Pictures = []protocol.Picture{{Path: ev.ToolTarget}}
 		}
 		return ev
 	case "webSearch":

@@ -441,6 +441,8 @@ export interface ToolRunSummary {
   path?: string;
   input_preview?: string;
   output_preview?: string;
+  /** 这一步看过的图，留在那台设备上。 */
+  pictures?: { id: string; name?: string }[];
   output?: string;
   summary?: string;
   tool_count?: number;

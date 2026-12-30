@@ -33,7 +33,7 @@ type gitSeen struct {
 
 // edits takes note of a file that an executor changes.
 func (g *gitSeen) edits(ev protocol.AdapterEvent) {
-	if ev.ToolKind != "file" || slices.Contains([]string{"Read", "Glob", "Grep", "LS"}, ev.ToolName) {
+	if ev.ToolKind != "file" || slices.Contains([]string{"Read", "Glob", "Grep", "LS", "view_image"}, ev.ToolName) {
 		return
 	}
 	g.mu.Lock()

@@ -65,6 +65,8 @@ var nativeToolLabels = map[string]ToolLabel{
 	"notebookedit":     {DisplayName: say.Later("编辑 Notebook"), Category: "file"},
 	"write":            {DisplayName: say.Later("写入文件"), Category: "file"},
 	"read":             {DisplayName: say.Later("读取文件"), Category: "file"},
+	"browser_navigate": {DisplayName: say.Later("打开网页"), Category: "tool"},
+	"view_image":       {DisplayName: say.Later("查看图片"), Category: "file"},
 	"read_file":        {DisplayName: say.Later("读取文件"), Category: "file"},
 	"write_file":       {DisplayName: say.Later("写入文件"), Category: "file"},
 	"edit_file":        {DisplayName: say.Later("编辑文件"), Category: "file"},
@@ -106,6 +108,12 @@ func HumanizeTool(rawTool string) ToolLabel {
 	}
 	if strings.HasPrefix(low, "alex_") {
 		return ToolLabel{DisplayName: say.T("内部操作"), Category: "tool", IsInternal: true}
+	}
+	if strings.HasPrefix(low, "browser_") {
+		if strings.HasSuffix(low, "screenshot") {
+			return ToolLabel{DisplayName: say.T("网页截图"), Category: "tool"}
+		}
+		return ToolLabel{DisplayName: say.T("操作浏览器"), Category: "tool"}
 	}
 	if t == "" {
 		return ToolLabel{DisplayName: say.T("执行工具"), Category: "tool"}
