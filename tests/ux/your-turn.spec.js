@@ -268,7 +268,7 @@ for (const [harness, words] of [["cc", "写一段再打标记 [LONG] [WAIT] touc
   test(`正在做的时候再说一句会怎样，输入框里先写明：${harness}`, async ({ page, hubHome }) => {
     await open(page, harness);
     await say(page, words + join(hubHome, "hint"));
-    await expect(box(page)).toHaveAttribute("placeholder", "接着说，默认排队，可手动插话…");
+    await expect(box(page)).toHaveAttribute("placeholder", harness === "cc" ? "接着说，默认排队，发送后可选择停下当前轮…" : "接着说，默认排队，可手动插话…");
   });
 
 for (const [entry, width] of [["local", 1440], ["domain", 390]]) {

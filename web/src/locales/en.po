@@ -3117,6 +3117,10 @@ msgstr "Stop"
 msgid "停下：{0}"
 msgstr "Stop: {0}"
 
+#: src/components/home/SaidRow.tsx
+msgid "停下当前这轮，接着做这句"
+msgstr "Stop this turn and send this message next"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
 msgstr "Stopping the node cuts off running tasks as well. Better do this while it is idle."
@@ -6646,6 +6650,10 @@ msgstr "Saved. It runs once you turn it on"
 msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "Saved, not in use yet. Once on, the web page and Feishu direct messages both use your name, preferences and related memories."
 
+#: src/components/home/SaidRow.tsx
+msgid "已做的改动会保留，停下后先发这句"
+msgstr "Keep changes already made and send this message first once the turn stops"
+
 #: src/components/home/Side.tsx
 msgid "已停下"
 msgstr "Stopped"
@@ -9048,6 +9056,10 @@ msgstr "Continue in chat"
 #: src/pages/ChatPage.tsx
 msgid "接着说，不用等这些做完…"
 msgstr "Go on, no need to wait for these…"
+
+#: src/pages/ChatPage.tsx
+msgid "接着说，默认排队，发送后可选择停下当前轮…"
+msgstr "Messages queue by default. After sending, you can stop this turn…"
 
 #: src/pages/ChatPage.tsx
 msgid "接着说，默认排队，可手动插话…"

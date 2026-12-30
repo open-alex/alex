@@ -303,11 +303,15 @@ func TestWordsTheDeviceRefusesAreDoneNext(t *testing.T) {
 	mac := newStopDevice(t, h, "mac")
 	res := chat(t, h, "整理值班手册", nil)
 	first := mac.dispatched(1)
+	mac.begins(first)
 	mac.mu.Lock()
 	mac.deaf = &protocol.WireError{Code: -32003, Message: "codex active turn not found"}
 	mac.mu.Unlock()
 	if err := steerHeld(t, h, tell(t, h, res.ThreadID, "顺便把标题改短", nil)); err == nil {
 		t.Fatal("no refusal")
+	}
+	if mac.count(protocol.MethodSteerTurn) != 1 || mac.count(protocol.MethodInterruptTurn) != 0 {
+		t.Fatal("rejected steer must never interrupt the turn")
 	}
 	wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "顺便把标题改短")
 	mac.done(first)

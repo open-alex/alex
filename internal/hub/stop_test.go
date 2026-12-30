@@ -28,6 +28,8 @@ import (
 // stopDevice speaks the device side of the wire, so a test decides what the
 // device answers, when it drops off and which turns it still runs.
 type stopDevice struct {
+	projectDirs bool // supports inspect-only project directory checks
+
 	sessions protocol.DeviceSessions                                          // in the coding tools there, without Alex
 	words    func(protocol.SessionWordsParams) (protocol.SessionWords, error) // set before it is asked
 
@@ -145,7 +147,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		Restarts:        !d.started.IsZero(),
 		StartedAt:       d.started,
 		Commit:          d.commit,
-		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, Desk: !d.old, TurnRights: d.rights,
+		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, ProjectDirs: d.projectDirs, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, Desk: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,
 	})
 	<-ready

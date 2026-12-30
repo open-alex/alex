@@ -63,7 +63,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
         </>
       )}>
       {row.moved_to && <Moved to={row.moved_to} why={row.decision} />}
-      {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : row.sending ? "sending" : "held"} note={row.note ?? ""} why={row.decision} now={row.now} apart={row.apart} auto={row.auto} onDropped={() => onPutBack(row)} />}
+      {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : row.sending ? "sending" : "held"} note={row.note ?? ""} why={row.decision} now={row.now} stopNext={row.stop_next} apart={row.apart} auto={row.auto} onDropped={() => onPutBack(row)} />}
       <div className={"hm-go" + (answered && Date.now() - Date.parse(row.at) > FRESH ? " is-quiet" : "")}>
         <From from={row.from} />
         <time dateTime={row.at}>{at}</time>
@@ -105,8 +105,8 @@ export function Moved({ to, why }: { to: string; why?: string }) {
 export const RestoreWords = createContext<((words: WaitingWords) => void) | null>(null);
 
 /** 还没交给执行器的一句：正在等，或者没有送到。等着的可以插话，也可以拿出来另开一条。 */
-export function Kept({ id, thread, at, note, why, now, apart, auto, onDropped, onApart = () => {} }: {
-  id: string; thread?: string; at: "held" | "sending" | "unsent"; note: string; why?: string; now?: boolean; apart?: boolean; auto?: boolean; onDropped?: () => void; onApart?: (thread: string) => void;
+export function Kept({ id, thread, at, note, why, now, stopNext, apart, auto, onDropped, onApart = () => {} }: {
+  id: string; thread?: string; at: "held" | "sending" | "unsent"; note: string; why?: string; now?: boolean; stopNext?: string; apart?: boolean; auto?: boolean; onDropped?: () => void; onApart?: (thread: string) => void;
 }) {
   const qc = useQueryClient();
   const unsent = at === "unsent";
@@ -127,6 +127,7 @@ export function Kept({ id, thread, at, note, why, now, apart, auto, onDropped, o
         <span className="companion-outbox-recovery-copy"><Icon name={unsent ? "x" : "clock"} className="xs" /><span role="status" title={why}>{note}</span></span>
         <span className="companion-outbox-recovery-acts">
           {unsent && <button type="button" className="btn xs" disabled={change.isPending} onClick={() => change.mutate((words) => api.resendWords(words, auto))}>{auto ? t`按自动发` : t`重发`}</button>}
+          {stopNext && <button type="button" className="btn xs" disabled={change.isPending} title={t`已做的改动会保留，停下后先发这句`} onClick={() => change.mutate((words) => api.stopNext(words, stopNext))}>{t`停下当前这轮，接着做这句`}</button>}
           {now && <button type="button" className="btn xs" disabled={change.isPending} title={t`尝试把这句送入当前轮，不支持时继续排队`} onClick={() => change.mutate(api.sayNow)}>{t`插话`}</button>}
           {apart && <button type="button" className="btn xs" disabled={change.isPending} title={t`从这里拿出来，在新对话里马上开始；这边照常做`} onClick={() => change.mutate((words) => api.sayApart(words).then((res) => onApart(res.thread_id)))}>{t`另开对话`}</button>}
           {at !== "sending" && <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate(drop)}>{unsent ? t`删除` : t`撤回`}</button>}

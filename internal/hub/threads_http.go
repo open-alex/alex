@@ -213,6 +213,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
 			draft := window.Draft
+			followups := followupsIn(r.Context(), h, tid)
 			payload := map[string]any{
 				"thread":              th,
 				"messages":            msgs,
@@ -231,7 +232,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 				"where":               placeOf(r.Context(), h, th),
 				"work_dir":            workDirOf(r.Context(), h, latestSess),
 				"routes":              routesIn(r.Context(), h, tid),
-				"followups":           followupsIn(r.Context(), h, tid),
+				"followups":           followups,
 				"copies":              copiesOf(r.Context(), h, tid),
 				"hears_now":           latestSess != nil && hearsNow(r.Context(), h, *latestSess),
 				"permission_mode":     conversationTier(r.Context(), h, th),
@@ -251,6 +252,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if onHisPage(h, r) {
+					apartResults(r.Context(), h, followups)
 					if flows := flowsFor(r.Context(), h, th, msgs, newer); len(flows) > 0 {
 						payload["flows"] = flows
 					}

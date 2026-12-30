@@ -24,6 +24,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 	d := store.Delivery{Source: "chat", Transfer: req.transfer, ProjectID: req.observedProject.ID, ExclusiveKey: turn.ExclusiveKey, CoalesceKey: req.firing.Holds(), Firing: req.firing, From: req.switchedFrom,
 
 		Item: store.MissionMailboxItem{ID: id, CommandID: id, ThreadID: turn.ThreadID, SessionID: turn.SessionID, NodeID: turn.NodeID, InputID: input.ID, MissionID: mid, Others: byOthers(ctx, h, req), Proved: whoSays(ctx, h, req).Proved}}
+	d.Item.AutoApart = req.automaticApart()
 	d.Item.FromChatPage = req.FromChatPage && req.ownerBinding == webOwner && req.Channel == "web" && !external && !d.Item.Others &&
 		req.missionItemID == "" && req.firing == nil && req.controlNotice == "" && req.Recognition == nil && req.onlyTool == ""
 	for _, f := range req.together {

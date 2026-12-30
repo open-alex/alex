@@ -25,7 +25,8 @@ func Followup(current string, earlier []string, incoming string) Question {
 			Ask: scene + "完整满足新消息需要接触哪些资源？只读也算接触。不能从没有点名资源推断无需资源。",
 			Options: []Option{
 				{"shared", "与前面任务可能共用工作区、仓库、目录、文件、设备、环境、部署目标、工单、会话或其他资源。"},
-				{"external", "需要任何工具、附件、实时或私有信息、外部操作或读写资源，哪怕目标明确不同。"},
+				{"repository_read", "仅查询一个明确指定的本地仓库，读取该仓库内已有内容即可完整回答，无需写入、执行项目代码、联网、查工单、访问部署环境或其他仓库。"},
+				{"external", "需要写入、执行项目代码、使用附件、联网、查实时信息、操作工单或部署环境，或者涉及其他外部资源，哪怕目标明确不同。"},
 				{"unknown", "不能确定所需信息或资源范围。"},
 				{"text_only", "只需文字回答，仅凭新消息正文和一般知识就能完整作答，无需接触任何资源，也无需执行操作。"},
 			},
@@ -35,27 +36,42 @@ func Followup(current string, earlier []string, incoming string) Question {
 
 const followupResources = "followup_resources"
 
-// CanRunApart applies the existing threshold for opening a conversation to
+// A repository answer requires a separate, authoritative scope check in Hub.
+type FollowupKind string
+
+const (
+	KeepQueued     FollowupKind = ""
+	TextOnly       FollowupKind = "text_only"
+	RepositoryRead FollowupKind = "repository_read"
+)
+
+// ClassifyFollowup applies the existing threshold for opening a conversation to
 // each answer. A missing answer or a probability for the opposite choice
 // cannot supply evidence for either condition.
-func CanRunApart(a Answer) (bool, string) {
+func ClassifyFollowup(a Answer) (FollowupKind, string) {
 	r := a.Also[followupResources]
 	for _, result := range []Answer{a, r} {
 		if result.Choice == "" || !(result.Sure > 0 && result.Sure <= 1) {
-			return false, "独立性或资源判断缺少有效置信度"
+			return KeepQueued, "独立性或资源判断缺少有效置信度"
 		}
 		// A service can return only the selected option. It cannot
 		// simultaneously be sure of a mutually exclusive choice.
 		for choice, probability := range result.Odds {
 			if probability < 0 || choice != result.Choice && probability+result.Sure > 1.000001 {
-				return false, "分类器返回的概率互相矛盾"
+				return KeepQueued, "分类器返回的概率互相矛盾"
 			}
 		}
 	}
 	labels := map[string]string{
 		"independent": "独立自足", "dependent": "依赖上文", "control": "控制或答复", "uncertain": "意图不明",
-		"text_only": "无需资源", "shared": "可能争用资源", "external": "需要外部资源", "unknown": "资源不明",
+		"repository_read": "单仓只读查询", "text_only": "无需资源", "shared": "可能争用资源", "external": "需要外部资源", "unknown": "资源不明",
 	}
 	why := fmt.Sprintf("%s %g，%s %g，门槛均为 %g", labels[a.Choice], a.Sure, labels[r.Choice], r.Sure, SureOfWhere)
-	return a.Choice == "independent" && r.Choice == "text_only" && a.Sure >= SureOfWhere && r.Sure >= SureOfWhere, why
+	if a.Choice == "independent" && a.Sure >= SureOfWhere && r.Sure >= SureOfWhere {
+		switch kind := FollowupKind(r.Choice); kind {
+		case TextOnly, RepositoryRead:
+			return kind, why
+		}
+	}
+	return KeepQueued, why
 }

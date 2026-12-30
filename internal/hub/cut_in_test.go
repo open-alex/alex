@@ -53,6 +53,9 @@ func TestWordsThatCannotWaitAreHeard(t *testing.T) {
 	tell(t, h, res.ThreadID, "想仔细一点", map[string]any{"effort": "high"})
 	tell(t, h, res.ThreadID, "先别动标题", nil)
 	list := wantWaiting(t, h, res.ThreadID, "held", "等它做完就发", "想仔细一点", "先别动标题")
+	if w := webCall(t, h, "POST", "/api/v1/followups/"+list[1].ID+"/stop-next/"+first.CommandID, nil, nil); w.Code != 409 {
+		t.Fatalf("steerable turn accepted a stop: %d", w.Code)
+	}
 	if w := webCall(t, h, "POST", "/api/v1/followups/"+list[1].ID+"/now", nil, nil); w.Code != 200 {
 		t.Fatalf("now: %d %s", w.Code, w.Body)
 	}
@@ -96,4 +99,58 @@ func TestWaitingWordsBeginAConversationOfTheirOwn(t *testing.T) {
 	}
 	mac.done(first)
 	mac.noMore(2)
+}
+
+func TestClaudeStopNext(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		t.Run(map[bool]string{false: "accepted", true: "refused"}[refused], func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac", runs(domain.HarnessCC), func(d *stopDevice, _ *domain.Node) {
+				if refused {
+					d.refuse = "still running"
+				}
+			})
+			res := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
+			a := mac.dispatched(1)
+			tell(t, h, res.ThreadID, "补日期", nil)
+			tell(t, h, res.ThreadID, "先别动标题", nil)
+			list := followupsIn(t.Context(), h, res.ThreadID)
+			path := "/api/v1/followups/" + list[1].ID + "/stop-next/"
+			stop := func(id string) int { return webCall(t, h, "POST", path+id, nil, nil).Code }
+			if list[1].Now || list[1].StopNext != "" || stop(a.CommandID) == 200 {
+				t.Fatal("no resume ref")
+			}
+			mac.begins(a)
+			list = followupsIn(t.Context(), h, res.ThreadID)
+			if list[1].Now || list[1].StopNext != a.CommandID || stop("old") == 200 || webCall(t, h, "POST", path+a.CommandID, nil, notThePage).Code != 403 || mac.count(protocol.MethodInterruptTurn) != 0 {
+				t.Fatal(list)
+			}
+			if code := stop(a.CommandID); (code == 200) == refused {
+				t.Fatal(code)
+			}
+			if p := mac.stopped(1); p.SessionID != a.SessionID || p.Reason != "now" {
+				t.Fatal(p)
+			}
+			mac.noMore(1)
+			want, next := "先别动标题", "补日期"
+			if refused {
+				mac.done(a)
+				want, next = next, want
+			} else {
+				if stop(a.CommandID) == 200 || mac.count(protocol.MethodInterruptTurn) != 1 {
+					t.Fatal("duplicate stop")
+				}
+				mac.killed(a)
+			}
+			b := mac.dispatched(2)
+			if b.UserPrompt != want || b.SessionID != a.SessionID || b.ResumeRef == "" {
+				t.Fatal(b)
+			}
+			mac.done(b)
+			if c := mac.dispatched(3); c.UserPrompt != next {
+				t.Fatal(c)
+			}
+			mac.noMore(3)
+		})
+	}
 }

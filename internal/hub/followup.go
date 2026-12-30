@@ -630,6 +630,9 @@ func sendHeld(ctx context.Context, h *Hub, tid domain.ThreadID, tried ...string)
 func due(ctx context.Context, h *Hub, f store.Followup) SendRequest {
 	req := unpack(f)
 	req.PermissionMode = turnTier(ctx, h, req, f.At)
+	if f.AutoApart {
+		req.PermissionMode = domain.PermPlan
+	}
 	return req
 }
 
@@ -801,7 +804,7 @@ func awaits(ctx context.Context, h *Hub, f store.Followup) string {
 
 // followupNote says how a sentence stands that has not gone out.
 func followupNote(ctx context.Context, h *Hub, f store.Followup, turns []store.Delivery) string {
-	if f.Status == store.FollowupHeld && unpack(f).Urgent {
+	if f.Status == store.FollowupHeld && !f.Now && unpack(f).Urgent {
 		return say.T(noCutIn)
 	}
 	if f.Status == store.FollowupApart {
@@ -1006,7 +1009,7 @@ func begunWith(ctx context.Context, h *Hub, it store.MissionMailboxItem, req *Se
 	}
 	again := *req
 	again.ThreadID = it.ThreadID // it may have begun the conversation
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: it.EnqueuedAt, Message: it.InputID, Past: it.ID, Request: pack(asBefore(ctx, h, again, sess))}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, Status: store.FollowupHeld, At: it.EnqueuedAt, Message: it.InputID, Past: it.ID, AutoApart: it.AutoApart, Request: pack(asBefore(ctx, h, again, sess))}
 	return []store.Followup{f}, h.store.AddFollowup(ctx, f)
 }
 
@@ -1180,7 +1183,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem, past s
 	if err = answersInFeishu(ctx, h, &req, m); err != nil {
 		return store.Followup{}, err
 	}
-	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Past: past, Request: pack(req)}
+	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Past: past, AutoApart: it.AutoApart, Request: pack(req)}
 	_, _ = h.store.PatchOutbox(ctx, replyRow(ctx, h, req), OutboxPayload{Shown: feishuShown{Turn: m.ID}}) // not the copy, which is gone for good
 	return f, h.store.AddFollowup(ctx, f)
 }
@@ -1480,6 +1483,7 @@ func attachments(ctx context.Context, h *Hub, ids []string) (shown []domain.Mess
 
 // followupView is a waiting sentence as the page shows it under the conversation.
 type followupView struct {
+	Result      string                     `json:"result,omitempty"`
 	Message     domain.MessageID           `json:"message_id,omitempty"`
 	MovedTo     domain.ThreadID            `json:"moved_to,omitempty"`
 	Decision    string                     `json:"decision,omitempty"`
@@ -1489,6 +1493,7 @@ type followupView struct {
 	Note        string                     `json:"note"`
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
 	At          time.Time                  `json:"at"`
+	StopNext    string                     `json:"stop_next,omitempty"`
 	Now         bool                       `json:"now,omitempty"` // it can be heard before the turn is over, see sayNow
 	Auto        bool                       `json:"auto,omitempty"`
 	Apart       bool                       `json:"apart,omitempty"` // it can begin a conversation of its own, see beginApart
@@ -1510,7 +1515,8 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 		files, _, _ := attachments(ctx, h, unpack(f).AssetIDs)
 		views = append(views, followupView{
 			Message: f.Message, MovedTo: f.MovedTo, Decision: f.Decision, ID: f.ID, Text: f.Text, Status: f.Status, Note: followupNote(ctx, h, f, turns), Attachments: files, At: f.At,
-			Now: canCutIn(ctx, h, f, last, turns), Auto: carriedAuto(f), Apart: canBeginApart(ctx, h, f, th),
+			Now: hearsMidTurn(last.Harness) && canCutIn(ctx, h, f, last, turns), StopNext: stopNextTurn(ctx, h, f, last, turns),
+			Auto: carriedAuto(f), Apart: canBeginApart(ctx, h, f, th),
 		})
 	}
 	return views
@@ -1698,6 +1704,11 @@ func followupHandlers(h *Hub, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("POST /api/v1/followups/{id}/now", answer(sayNow))
+	mux.HandleFunc("POST /api/v1/followups/{id}/stop-next/{turn}", func(w http.ResponseWriter, r *http.Request) {
+		answer(func(ctx context.Context, h *Hub, id, by string) error {
+			return cutIn(ctx, h, id, by, r.PathValue("turn"))
+		})(w, r)
+	})
 	mux.HandleFunc("POST /api/v1/followups/{id}/apart", func(w http.ResponseWriter, r *http.Request) {
 		var who SendRequest
 		h.identifyWebRequest(r, &who)

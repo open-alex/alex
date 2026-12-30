@@ -150,7 +150,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const auto = home?.desk && !home.only ? t`交给总台` : home?.judges ? t`自动归类` : home?.goesOn ? t`接着《${home.goesOn.title}》` : t`新开一件`;
   const dest = into ? t`接着《${into}》` : choice.direct ? t`新开一件` : quote ? t`接着《${quote.thread.title}》` : auto;
   // 点了名去别的对话的，不归总台管，也就没有插队。
-  const urgent = cutsIn && !choice.into && !choice.direct && !quote;
+  const urgent = cutsIn && session?.Harness !== "cc" && !choice.into && !choice.direct && !quote;
   const urgentTitle = t`尝试插话，不支持时继续排队，不会停下当前轮`;
   // 没有自己的目录的对话，存着的是一个点。
   const cwd = c.cwd === "." ? "" : c.cwd;

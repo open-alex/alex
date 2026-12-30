@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -28,6 +29,9 @@ func TestBusyAutomaticTransfer(t *testing.T) {
 		t.Run(map[bool]string{true: "desk", false: "chat"}[desk], func(t *testing.T) {
 			r := newDeskRig(t, domain.HarnessCodex)
 			h := r.h
+			r.mac.drop()
+			r.mac.rights = true
+			r.mac.connect()
 			// What is said on the home page to a busy desk goes to another seat, so it
 			// waits there only when it is said into that conversation.
 			send := func(words, key string) SendResult {
@@ -67,6 +71,11 @@ func TestBusyAutomaticTransfer(t *testing.T) {
 				r.settles(a, "done", "", eventAbout(t, a, "核对甲项目"))
 			}
 			r.mac.done(child)
+			views := followupsIn(t.Context(), h, first.ThreadID)
+			apartResults(t.Context(), h, views)
+			if len(views) != 1 || views[0].Result != "做完了："+independentWords {
+				t.Fatalf("missing child answer: %+v", views)
+			}
 			r.mac.done(a)
 			if got := send(independentWords, "second"); got.RouteAction != "moved" {
 				t.Fatal(got)
@@ -142,7 +151,9 @@ func TestBusyCompetingClaims(t *testing.T) {
 				t.Fatal(f.Decision)
 			}
 			var race sync.WaitGroup
-			race.Go(func() { finishDecision(h, f, a.CommandID, true, "合成的竞争结果") })
+			race.Go(func() {
+				finishDecision(h, f, a.CommandID, followupPlan{kind: decide.TextOnly}, "合成的竞争结果")
+			})
 			race.Go(func() {
 				switch action {
 				case "apart":
@@ -172,7 +183,7 @@ func TestBusyCompetingClaims(t *testing.T) {
 			} else if n != 1 || final.Status != store.FollowupSent && final.Status != store.FollowupApart {
 				t.Fatalf("executions=%d status=%s", n, final.Status)
 			}
-			finishDecision(h, f, a.CommandID, true, "过期的结果")
+			finishDecision(h, f, a.CommandID, followupPlan{kind: decide.TextOnly}, "过期的结果")
 			if mac.count(protocol.MethodSteerTurn)+mac.count(protocol.MethodDispatchCommand)-1 != n {
 				t.Fatal("late duplicate")
 			}

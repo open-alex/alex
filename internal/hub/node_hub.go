@@ -901,6 +901,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	extended := managed && nc.managedVersion >= 2
 	bounded := ok && nc.boundedWork
 	full := managed && nc.fullAccess[p.Harness]
+	canRead := nc.canReadApart(p.Harness, p.SkillDigest != "")
 	textResources := managed && nc.managedVersion >= protocol.ManagedTextResources
 	nh.mu.RUnlock()
 	if !ok {
@@ -911,6 +912,15 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	}
 	// Use the precise connection about to receive the command. It can
 	// have replaced the one the Hub selected before a queue wait.
+	if isDispatch && (p.PermissionMode != domain.PermPlan || !canRead) {
+		var automatic bool
+		if err := nh.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM instructions WHERE id=? AND json_extract(item,'$.auto_apart')=1)`, id).Scan(&automatic); err != nil {
+			return err
+		}
+		if automatic {
+			return errApartRights
+		}
+	}
 	if isDispatch && managed && p.PermissionMode == domain.PermBypass && !full {
 		return errOldDevice
 	}

@@ -1436,6 +1436,7 @@ export interface WaitingWords {
   text: string;
   status: "held" | "sending" | "unsent" | "apart";
   moved_to?: string;
+  result?: string;
   message_id?: string;
   decision?: string;
   note: string;
@@ -1443,6 +1444,7 @@ export interface WaitingWords {
   at: string;
   /** 不用等这一轮做完，现在就能让它听到。 */
   now?: boolean;
+  stop_next?: string;
   /** 能拿出来另开一条对话。 */
   apart?: boolean;
   auto?: boolean;
@@ -1538,6 +1540,7 @@ export interface TimelineRow {
   /** 还没进对话时的编号，重发、删掉用它。 */
   words?: string;
   now?: boolean;
+  stop_next?: string;
   apart?: boolean;
   auto?: boolean;
   route?: RouteRecord & { why: string; movable: boolean };
@@ -1960,6 +1963,7 @@ export const api = {
   branch: (answer: string, signal?: AbortSignal) =>
     reqJSON<{ branch: BranchView; session: SessionInfo; work_dir?: string; permission_mode: PermissionMode }>(`/api/v1/branches/${encodeURIComponent(answer)}`, { headers: webHeaders, cache: "no-store", signal }),
   resendWords: (id: string, auto?: boolean) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/resend${auto ? "?mode=auto" : ""}`, { method: "POST", headers: webHeaders }),
+  stopNext: (id: string, turn: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/stop-next/${encodeURIComponent(turn)}`, { method: "POST", headers: webHeaders }),
   sayNow: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}/now`, { method: "POST", headers: webHeaders }),
   sayApart: (id: string) => reqJSON<SendChatResult>(`/api/v1/followups/${encodeURIComponent(id)}/apart`, { method: "POST", headers: webHeaders }),
   dropWords: (id: string) => reqJSON<unknown>(`/api/v1/followups/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
