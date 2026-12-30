@@ -11,6 +11,7 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
+import { copyCommand, TakeOver } from "@/components/chat/TakeOver";
 import { TalkTop } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
@@ -65,6 +66,7 @@ export function ChatPage() {
   const [landed, setLanded] = useState<{ it: Sent; thread: string; at: number }[]>([]);
   const [panel, setPanel] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
   /** 从分工那几行点开流程图时，要看的是哪一件。 */
   const [flowPick, setFlowPick] = useState<string>();
   const talk = useRef<TalkHandle>(null);
@@ -147,6 +149,7 @@ export function ChatPage() {
     setDiffTabOpen(false);
     setDiffTabDismissed(false);
     setFlowOpen(false);
+    setTakingOver(false);
     setFlowPick(undefined);
     setErrMsg(null);
   }, [activeId]);
@@ -180,20 +183,6 @@ export function ChatPage() {
     const said = asked.slice(0, answered < 0 ? undefined : answered).reverse().filter((m) => !m.Recalled);
     fillIn({ Content: said.map((m) => m.Content).join("\n"), Attachments: said.flatMap((m) => m.Attachments ?? []) });
   };
-
-  const detachMut = useMutation({
-    mutationFn: (targetThreadId: string) =>
-      api.detachThread(targetThreadId, "owner took over CLI from Web ADE"),
-    onMutate: () => setErrMsg(null),
-    onSuccess: (_res, targetThreadId) => {
-      if (targetThreadId === activeId) {
-        void qc.invalidateQueries({ queryKey: ["thread", activeId] });
-      }
-      void qc.invalidateQueries({ queryKey: ["threads"] });
-      void qc.invalidateQueries({ queryKey: ["status"] });
-    },
-    onError: (e: Error) => setErrMsg(e),
-  });
 
   const handBackMut = useMutation({
     mutationFn: api.handBack,
@@ -458,8 +447,7 @@ export function ChatPage() {
                 setPaneConfirm(null);
                 setPaneOpen((v) => !v);
               }}
-              onTerminal={!historicalBranch && sess && !isDetached ? () => detachMut.mutate(activeId!) : undefined}
-              moving={detachMut.isPending}
+              onTerminal={!historicalBranch && sess && !isDetached ? () => setTakingOver(true) : undefined}
             />
 
             {mainTab === "diff" && diffTabOpen ? (
@@ -519,6 +507,7 @@ export function ChatPage() {
                         <Failed muted icon="term" data-in-terminal="" title={t`这条对话在终端里继续`} next={t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
                           acts={
                             <>
+                              {!stopping && sess?.CLIResumeCmd && <button type="button" className="btn sm" onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</button>}
                               <button type="button" className="btn sm primary" disabled={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{handBackMut.isPending && <Spin />}{t`交还给 Alex`}</button>
                               <button type="button" className="btn sm" onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</button>
                             </>
@@ -615,6 +604,7 @@ export function ChatPage() {
           {activeId && !!detailQ.data?.flows?.length && (
             <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} pick={flowPick} open={flowOpen} onOpenChange={(next) => { setFlowOpen(next); if (!next) setFlowPick(undefined); }} />
           )}
+          {activeId && <TakeOver thread={{ id: activeId }} open={takingOver} onClose={() => setTakingOver(false)} />}
           {/* 挨在右边的一栏，窄的时候盖住整页。 */}
           <WorktreeDrawer
             open={paneOpen}

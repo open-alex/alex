@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, Bookmark } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useLocation } from "wouter";
 import { api, type Project, type Regrouped, type ThreadInfo, type Topic } from "@/api/client";
+import { TakeOver } from "@/components/chat/TakeOver";
 import { useThreadList } from "@/components/chat/useThreadPages";
 import { lookFrom } from "@/components/home/left";
 import { Spin } from "@/components/look/Fold";
@@ -47,7 +48,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   const only = useOnly();
   const canKeep = useWorkStatus(false).data?.can_answer && !thread?.no_matter && !own?.archived;
   const noteSource = thread?.id ?? topic?.id;
-  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title" | "notes" | "project">("");
+  const [step, setStep] = useState<"" | "file" | "merge" | "name" | "title" | "notes" | "project" | "term">("");
   const regroup = useRegroup((at) => {
     onClose();
     onDone?.(at);
@@ -65,6 +66,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
 
   if (open && step === "notes" && canKeep && noteSource)
     return <TopicNotes key={noteSource} thread={noteSource} title={topic?.title ?? thread?.title ?? ""} close={onClose} />;
+  if (step === "term" && thread) return <TakeOver thread={thread} open={open} onClose={onClose} />;
   if (step === "name" && topic) return <Rename key={step} {...frame} title={t`给这件事改名`} label={t`名字`} id={topic.id} was={topic.title} />;
   if (step === "title" && thread) return <Rename key={step} {...frame} title={t`给这条对话改名`} label={t`对话名字`} id={thread.id} was={thread.title} />;
   if (step === "project" && thread && own?.filing) return <Filing key={step} {...frame} thread={thread} now={own.filing.now} />;
@@ -88,11 +90,7 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
       }} />}
       {thread && own?.archived !== undefined && <Item icon={own.archived ? <ArchiveRestore className="i sm" aria-hidden="true" /> : <Archive className="i sm" aria-hidden="true" />} name={own.archived ? t`取回` : t`归档`} disabled={busy} onPick={() => change.mutate(() => putAway(qc, thread, !own.archived))} />}
       {thread && own && <Item icon="copy" name={t`复制对话 ID`} onPick={() => change.mutate(() => navigator.clipboard.writeText(thread.id).then(() => toast(t`已复制 ID`)))} />}
-      {thread && own?.handover && <Item icon="term" name={t`终端接管`} disabled={busy} onPick={() => change.mutate(async () => {
-        await api.detachThread(thread.id, "owner took over CLI from Web ADE");
-        for (const key of ["threads", "thread", "status"]) void qc.invalidateQueries({ queryKey: [key] });
-        navigate("/c/" + thread.id);
-      })} />}
+      {thread && own?.handover && <Item icon="term" name={t`终端接管…`} disabled={busy} onPick={() => setStep("term")} />}
       {thread && own?.filing && <Item icon="folder" name={t`归到项目…`} sub={own.filing.now && (own.filing.now.by === "alex" ? t`${own.filing.now.name}，Alex 归的` : own.filing.now.name)} disabled={busy} onPick={() => setStep("project")} />}
       {thread && !thread.no_matter && own && <Line />}
       {thread && !thread.no_matter && <Item icon="suites" name={t`归到哪件事…`} disabled={busy} onPick={() => setStep("file")} />}
