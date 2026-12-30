@@ -226,7 +226,7 @@ type ownerRequestArgs struct {
 	Released    bool               `json:"released"`
 	Then        string             `json:"then"`
 	AnswerOnly  bool               `json:"answer_only"`
-	InCopy      bool               `json:"in_copy"`
+	InCopy      *bool              `json:"in_copy"`
 	Times       int                `json:"times"`
 	Everything  bool               `json:"everything"`
 
@@ -248,6 +248,8 @@ type ownerCall struct {
 	nth  int                   // which time this is of something repeated
 	tier domain.PermissionMode // what a turn may do that is put off again, if not as much as this one
 	goOn string                // nothing had to be registered, and what the model does instead
+
+	waitNote string // renewal rules for the registered wait
 }
 
 var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
@@ -276,16 +278,30 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, err
 	}
 	claim := c.claim()
-	turn, due, again := ownWake(ctx, h, c.turn)
-	if again = again && c.turn.Entry == "" && c.q.Action == "wait" && c.q.Until == "time"; again {
+	again := c.turn.Entry == ""
+	if again {
+		turn, due, ok := ownWake(ctx, h, c.turn)
+		if !ok || c.q.Action != "wait" || formerAccounts(ctx, h, turn) {
+			return nil, errNotOwner
+		}
 		c.turn, claim = turn, "wait."+turn.Command
-		act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renew(ctx, due) }
-	}
-	if c.turn.Entry != "" { // it may read only this once, and what he sets up is not for this once
+		switch {
+		case due.Kind == "time" && c.q.Until == "time":
+			c.sess.PermissionMode = asLeft(ctx, h, sess)
+			act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renew(ctx, due) }
+		case due.releaseWait():
+			if err := c.checkReleaseRenewal(ctx, due); err != nil {
+				return nil, err
+			}
+			act = func(ctx context.Context) (store.OwnerRequest, error) { return c.renewRelease(ctx, due) }
+		default:
+			return nil, errNotOwner
+		}
+	} else {
 		c.sess.PermissionMode = asLeft(ctx, h, sess)
-	}
-	if c.turn.Entry == "" || formerAccounts(ctx, h, c.turn) || !again && c.sess.PermissionMode == domain.PermPlan {
-		return nil, errNotOwner
+		if formerAccounts(ctx, h, c.turn) || c.sess.PermissionMode == domain.PermPlan {
+			return nil, errNotOwner
+		}
 	}
 	if act == nil {
 		return schedules(ctx, h)
@@ -329,17 +345,21 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		}
 		return ownerRequestResult{OwnerRequest: done, Note: c.goOn}, err
 	}
-	if !again && done.Wait != "" && done.Receipt != "" {
+	repeatTime := again && c.q.Until == "time"
+	if !repeatTime && done.Wait != "" && done.Receipt != "" {
 		done.ReceiptID = domain.MessageID(domain.NewID("msg"))
 	}
 	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, claim, done); err != nil {
 		return nil, err
 	}
-	if again { // he has been told when he asked
+	if repeatTime { // only a time reminder repeats the same instructions
 		return ownerRequestResult{OwnerRequest: done, Note: "下一次已经登记好，不用跟本人说。"}, nil
 	}
 	if err = tellOwner(ctx, h, sess, th, done); err != nil {
 		return nil, err
+	}
+	if again {
+		return ownerRequestResult{OwnerRequest: done, Note: "同一批上线的下一项已登记，Alex 已向本人显示回执。请报告本次结果，然后结束这一轮。" + c.waitNote}, nil
 	}
 	if c.q.Action == "parallel" {
 		return ownerRequestResult{OwnerRequest: done, Note: "已登记核查。简短说明分工后就结束当前轮次，释放槽位。不要等待或轮询。各分支返回后 Alex 将自动回到这条对话，请届时综合回答。"}, nil
@@ -351,7 +371,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	if done.Wait != "" {
 		note += "登记的只有这一件，到时候由 Alex 叫你。他这句话里别的事照常做完，然后结束这一轮，不要在这里等。"
 	}
-	return ownerRequestResult{OwnerRequest: done, Note: note + whatFollows(c.q.Action)}, nil
+	return ownerRequestResult{OwnerRequest: done, Note: note + c.waitNote + whatFollows(c.q.Action)}, nil
 }
 
 // onceItIsOver tells the model what Alex does when the turn has ended.
@@ -387,6 +407,8 @@ func (c *ownerCall) repeated(ctx context.Context, done store.OwnerRequest) owner
 	if done.Wait != "" {
 		if control, err := c.h.store.Control(ctx, done.Mission); err != nil || control.WaitID != done.Wait {
 			out.Note += "当时登记的等待已经结束、取消或改过，用 alex_mission_status 看现状。"
+		} else if q, err := waitSpec(ctx, c.h, done.Wait); err == nil && q.releaseWait() {
+			out.Note = "这一轮已登记过等待，没有再登记。请核对回执中的提交。" + q.releaseRenewalNote()
 		} else {
 			out.Note = "这句话已经登记过一件在等的事。要是这是第二件，它没有登记上：" + oneWait
 		}
@@ -708,7 +730,7 @@ func (c *ownerCall) moment() (time.Time, error) {
 
 func (c *ownerCall) condition(ctx context.Context, p store.HostedProject) (waitRequest, error) {
 	q := waitRequest{Instruction: strings.TrimSpace(c.q.Then), AnswerOnly: c.q.AnswerOnly, Thread: c.th.ID, Permission: cmp.Or(c.tier, c.sess.PermissionMode), Proved: c.turn.Proved,
-		InCopy: c.q.InCopy || choseCopy(ctx, c.h, c.th.ID), Entry: c.turn.Entry}
+		InCopy: c.q.InCopy != nil && *c.q.InCopy || choseCopy(ctx, c.h, c.th.ID), Entry: c.turn.Entry}
 	if q.Instruction == "" {
 		return q, say.Errorf("请用 then 写明条件满足后要做的事，要能单独看懂")
 	}
@@ -723,16 +745,9 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject) (waitR
 			q.Deadline = at
 		}
 	case "commit":
-		q.Kind, q.Commit, q.Branch = "git", c.q.Commit, c.q.Branch
-		branch := cmp.Or(strings.TrimPrefix(strings.TrimPrefix(q.Branch, "origin"), "/"), p.Branch)
-		switch {
-		case strings.HasPrefix(q.Branch, "refs/"):
-		case q.Branch == "origin" || strings.HasPrefix(q.Branch, "origin/"):
-			q.Branch = "refs/remotes/origin/" + branch
-		default:
-			q.Branch = "refs/heads/" + branch
-		}
-		if branch == "" {
+		q.Kind, q.Commit = "git", c.q.Commit
+		q.Branch = commitBranch(c.q.Branch, p.Branch)
+		if q.Branch == "" {
 			return q, say.Errorf("请用 branch 写明提交要进哪个分支")
 		}
 		if err := findCommit(ctx, c.h, &q, c.sess, c.q.Directory, p); err != nil {
@@ -874,6 +889,7 @@ func (c *ownerCall) waitsFor(q waitRequest) string {
 }
 
 func (c *ownerCall) waiting(ctx context.Context, receipt string, q waitRequest) (store.OwnerRequest, error) {
+	c.waitNote = q.releaseRenewalNote()
 	control, err := c.h.store.Control(ctx, c.th.MissionID)
 	if err != nil {
 		return store.OwnerRequest{}, err
