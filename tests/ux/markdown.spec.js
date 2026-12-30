@@ -121,6 +121,34 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
   });
 }
 
+test("手机附件换行时逗号和句号紧跟最后一个操作", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/c");
+  await page.locator("main textarea:visible").fill("请查收[文件](sandbox:/tmp/weekly-handover-report.pdf)，核对[附件](sandbox:/tmp/monthly-handover-report.pdf)。");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  const answer = page.locator("[data-turn-answer]").last();
+  const files = answer.locator("[data-checkout-file]");
+  await expect(files).toHaveCount(2);
+  await capture(page, "file-punctuation");
+  for (const [i, mark] of ["，", "。"].entries()) {
+    const copy = files.nth(i).getByRole("button", { name: "复制路径" });
+    expect(await copy.evaluate((button, mark) => {
+      const walker = document.createTreeWalker(button.closest("p"), NodeFilter.SHOW_TEXT);
+      walker.currentNode = button;
+      for (let node; (node = walker.nextNode());) {
+        const at = node.data.indexOf(mark);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const rect = range.getBoundingClientRect(), box = button.getBoundingClientRect();
+        return rect.top < box.bottom && rect.bottom > box.top;
+      }
+      return false;
+    }, mark), mark + " 和复制路径在同一行").toBe(true);
+  }
+});
+
 const code = `改了这一处：
 
 \`\`\`diff

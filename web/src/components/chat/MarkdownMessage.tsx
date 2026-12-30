@@ -206,7 +206,7 @@ function leadsTo(target = "", picture = false, folder = ""): { file?: string; pa
 
 // Files in model output are on the device of that turn, which hands them out
 // itself. Never resolve these paths on the server.
-function ResultLink({ href: target, children, title, file, handed }: ComponentPropsWithoutRef<"a"> & { file?: string; handed?: boolean }) {
+function ResultLink({ href: target, children, title, file, handed, "data-after-file": after }: ComponentPropsWithoutRef<"a"> & { file?: string; handed?: boolean; "data-after-file"?: string }) {
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
   const [revealed, reveal] = useState<string>();
   const folder = use(Folder), turn = use(TurnOf);
@@ -260,18 +260,20 @@ function ResultLink({ href: target, children, title, file, handed }: ComponentPr
           )}
         </span>{" "}
         <DeviceFile path={path} />
-        <button
-          type="button"
-          className="whitespace-nowrap text-[12px] text-[var(--working-fg)] hover:underline"
-          onClick={copyPath}
-          aria-live="polite"
-        >
-          {copy === "copied"
-            ? t`已复制路径`
-            : copy === "manual"
-              ? t`请选择路径复制`
-              : t`复制路径`}
-        </button>
+        <span className="whitespace-nowrap">
+          <button
+            type="button"
+            className="whitespace-nowrap text-[12px] text-[var(--working-fg)] hover:underline"
+            onClick={copyPath}
+            aria-live="polite"
+          >
+            {copy === "copied"
+              ? t`已复制路径`
+              : copy === "manual"
+                ? t`请选择路径复制`
+                : t`复制路径`}
+          </button>{after}
+        </span>
       </span>
     </span>
   );
@@ -338,6 +340,7 @@ const liveComponents: Components = {
 
 type Node = {
   type: string;
+  url?: string;
   value?: string;
   children?: Node[];
   position?: { start: { offset?: number }; end: { offset?: number } };
@@ -352,6 +355,16 @@ function remarkMeant() {
       if (n.type === "html")
         return n.value!.split(/<br\s*\/?>/i).flatMap((value, i) => [...(i ? [{ type: "break" }] : []), ...(value ? [{ type: "html", value }] : [])]);
       n.children = n.children?.flatMap(meant);
+      // An inline flex box can break away from Chinese punctuation. Keep the mark
+      // with the last action even when a long file name pushes it onto a new line.
+      if (n.type === "paragraph") n.children?.forEach((link, i, siblings) => {
+        const next = siblings[i + 1];
+        if (link.type !== "link" || next?.type !== "text" || !leadsTo(link.url).file) return;
+        const after = next.value?.match(/^[，。！？、；：]+/)?.[0];
+        if (!after) return;
+        link.data = { ...link.data, hProperties: { "data-after-file": after } };
+        next.value = next.value!.slice(after.length);
+      });
       const mark = n.type === "strong" ? 2 : n.type === "emphasis" ? 1 : 0;
       if (!mark || !n.position) return [n];
       const [from, to] = [n.position.start.offset!, n.position.end.offset!];

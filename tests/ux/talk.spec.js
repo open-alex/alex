@@ -275,9 +275,10 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
     });
 
     test("最上面先写这条对话的标题，放得下就写全，放不下的悬停看得到；关联的事项同名就只留图标", async ({ page, request, site }) => {
+      if (width === 1440) await page.setViewportSize({ width, height: 900 });
       const device = await laptop(request, site);
       const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册", harness: "fake" });
-      (await device.turn()).ends("手册分三章。");
+      (await device.turn()).ends(lines(40).join("\n"));
       const title = "提交之后等检查跑完接着做，把手册补齐";
       const named = async (to) => expect((await request.patch("/api/v1/threads/" + thread_id, { headers, data: { title: to } })).ok()).toBeTruthy();
       await named(title);
@@ -305,16 +306,36 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       }
       const long = title + "，" + "再把每一节的负责人和交接时间都核对一遍，".repeat(8);
       await named(long);
+      // 同时有事项、话题和用量，顶栏仍要留得下项目操作和用量数字。
+      await page.route("**/api/v1/threads/" + thread_id, async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.topic = { id: "handoff", title: "核对值班手册的交接进度和近期更新记录，提醒下一位同事继续核对", n: 3 };
+        json.session_usage = { turns: 1, total_tokens: 91203, cache_hit_rate: 0.96, cost_usd: 0.12, context_window: 1000000, latest_input_tokens: 100000, context_ratio: 0.1 };
+        await route.fulfill({ response, json });
+      });
       await page.reload();
       await expect(name).toContainText(title);
       expect(await cut()).toBe(true);
-      if (!phone) {
+      await expect(page.locator("[data-turn-answer]")).toContainText("第 40 条已经理好。");
+      await capture(page, "title-long");
+      if (phone) {
+        await expect.poll(() => pane(page).evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        const subtitle = await page.locator(".hm-mtop .mob-title-subrow").boundingBox();
+        expect((await pane(page).boundingBox()).y, "滚动的正文从副标题下方开始").toBeGreaterThanOrEqual(subtitle.y + subtitle.height);
+      } else {
         await expect(name).toHaveAttribute("title", (await name.textContent()));
         await expect(page.getByRole("link", { name: "查看关联事项" }), "名字不同就写出来").toContainText("提交之后");
+        await expect(page.locator(".hm-bar .hm-toks")).toContainText("缓存 96%");
+        expect(await page.locator(".hm-bar").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        for (const label of [".hm-filed .ell", ".hm-toks .ell"]) {
+          const text = page.locator(".hm-bar " + label);
+          await expect(text).toBeVisible();
+          expect.soft(await text.evaluate(el => el.scrollWidth - el.clientWidth), label + " 写全").toBeLessThanOrEqual(1);
+        }
         expect(await page.locator(".hm-on > .ell").evaluate((el) => el.scrollWidth - el.clientWidth), "让的是标题，设备名写全").toBeLessThanOrEqual(0);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-      await capture(page, "title-long");
       device.leave();
     });
 

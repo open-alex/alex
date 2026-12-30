@@ -406,7 +406,13 @@
   .ws-row-meta > * {
     min-width: 0 !important;
   }
+  [data-mission-row] .ws-row-meta {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
   .ws-row-meta .ws-code {
+    flex: none;
+    white-space: nowrap;
     margin-left: auto;
   }
   .ws-input {
