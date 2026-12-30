@@ -987,6 +987,18 @@ msgstr "「{0}」的自动检查会停，还没提交的改动留在目录里。
 msgid "「{name}」的更多操作"
 msgstr "「{name}」的更多操作"
 
+#: src/components/chat/TakeOver.tsx
+msgid "「{node}」上的 Alex 版本太旧，更新后才能在网页里打开。"
+msgstr "「{node}」上的 Alex 版本太旧，更新后才能在网页里打开。"
+
+#: src/components/chat/TakeOver.tsx
+msgid "「{node}」现在不在线，连上后才能在网页里打开。"
+msgstr "「{node}」现在不在线，连上后才能在网页里打开。"
+
+#: src/components/chat/TakeOver.tsx
+msgid "「{node}」限定了工作目录，没有开放网页终端。"
+msgstr "「{node}」限定了工作目录，没有开放网页终端。"
+
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "「{there}」刚才已经交到了，没有再说一遍。"
@@ -1122,6 +1134,10 @@ msgstr "Alex · 仅 Hook"
 #: src/pages/ConnectorCard.tsx
 msgid "Alex · 仅 HTTP"
 msgstr "Alex · 仅 HTTP"
+
+#: src/components/chat/TakeOver.tsx
+msgid "Alex 不再往里写，直到你点「交还给 Alex」。"
+msgstr "Alex 不再往里写，直到你点「交还给 Alex」。"
 
 #: src/components/telemetry/UsageByWork.tsx
 msgid "Alex 判断与归类"
@@ -2847,10 +2863,6 @@ msgstr "停下"
 msgid "停下：{0}"
 msgstr "停下：{0}"
 
-#: src/components/chat/TakeOver.tsx
-msgid "停下并转到终端"
-msgstr "停下并转到终端"
-
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "停下节点一样会打断在跑的任务，最好等空闲时再换。"
 msgstr "停下节点一样会打断在跑的任务，最好等空闲时再换。"
@@ -2860,8 +2872,12 @@ msgid "停下这一件，其余照旧"
 msgstr "停下这一件，其余照旧"
 
 #: src/components/chat/TakeOver.tsx
-msgid "停下这一轮，转到终端？"
-msgstr "停下这一轮，转到终端？"
+msgid "停下这一轮，停好后给出命令。要回来说，点「交还给 Alex」。"
+msgstr "停下这一轮，停好后给出命令。要回来说，点「交还给 Alex」。"
+
+#: src/components/chat/TakeOver.tsx
+msgid "停下这一轮，在网页里打开原来的会话。没做完的不会自动接着做，退出后交还给 Alex。"
+msgstr "停下这一轮，在网页里打开原来的会话。没做完的不会自动接着做，退出后交还给 Alex。"
 
 #: src/components/chat/Talk.tsx
 msgid "停下重试"
@@ -3026,6 +3042,10 @@ msgstr "先点下面的「启动监听」。"
 #: src/components/Meet.tsx
 msgid "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
 msgstr "先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。"
+
+#: src/pages/ChatPage.tsx
+msgid "先退出别处终端里的程序，两边同时写会乱"
+msgstr "先退出别处终端里的程序，两边同时写会乱"
 
 #: src/components/MergeProject.tsx
 msgid "先选合并到哪个项目"
@@ -3233,6 +3253,7 @@ msgstr "关联项目"
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
+#: src/components/chat/TakeOver.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
@@ -4304,7 +4325,6 @@ msgstr "取回"
 msgid "取回了《{0}》"
 msgstr "取回了《{0}》"
 
-#: src/components/chat/TakeOver.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
@@ -4461,6 +4481,10 @@ msgstr "只在支持的私有上下文请求中按需加载，不会读取个人
 msgid "只在网页看"
 msgstr "只在网页看"
 
+#: src/components/chat/TakeOver.tsx
+msgid "只开命令行"
+msgstr "只开命令行"
+
 #: src/components/topics/TopicMenu.tsx
 msgid "只影响列在哪里，不换目录和会话。"
 msgstr "只影响列在哪里，不换目录和会话。"
@@ -4496,6 +4520,10 @@ msgstr "只改这条新对话，直到你换回来"
 #: src/components/topics/TopicNotes.tsx
 msgid "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
 msgstr "只有同一话题的本人对话会参考生效中的记录，最多 8 条。原话撤回后不再沿用。"
+
+#: src/components/chat/TakeOver.tsx
+msgid "只有本人能在网页里打开终端。"
+msgstr "只有本人能在网页里打开终端。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
@@ -4934,6 +4962,8 @@ msgstr "命令成功 {0} 次"
 msgid "命令未成功 {0} 次"
 msgstr "命令未成功 {0} 次"
 
+#: src/components/chat/TalkTop.tsx
+#: src/components/chat/WebTerminal.tsx
 #: src/components/nodes/TopologyStage.tsx
 msgid "命令行"
 msgstr "命令行"
@@ -5035,6 +5065,7 @@ msgstr "回到最新"
 msgid "回到列表"
 msgstr "回到列表"
 
+#: src/components/chat/WebTerminal.tsx
 #: src/pages/MissionsPage.tsx
 msgid "回到对话"
 msgstr "回到对话"
@@ -5139,8 +5170,8 @@ msgid "在「{0}」里说一件事"
 msgstr "在「{0}」里说一件事"
 
 #: src/components/chat/TakeOver.tsx
-msgid "在「{node}」的终端里运行这条命令，会回到原来的目录接上这段对话。运行之前，这里照常能用。"
-msgstr "在「{node}」的终端里运行这条命令，会回到原来的目录接上这段对话。运行之前，这里照常能用。"
+msgid "在「{node}」的终端里运行。运行之前，这里照常能用。"
+msgstr "在「{node}」的终端里运行。运行之前，这里照常能用。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
@@ -5173,6 +5204,10 @@ msgstr "在原对话回看当时的草稿、修改和依据。未采用的草稿
 #: src/lib/stage.ts
 msgid "在发布里，状态不明"
 msgstr "在发布里，状态不明"
+
+#: src/components/chat/TakeOver.tsx
+msgid "在同一个目录里跑命令，对话照常进行。别和 Alex 同时改一个文件。"
+msgstr "在同一个目录里跑命令，对话照常进行。别和 Alex 同时改一个文件。"
 
 #: src/pages/Groups.tsx
 msgid "在哪些群里回答"
@@ -5263,6 +5298,10 @@ msgstr "在终端里前台运行，关掉终端就断开。"
 msgid "在终端里继续"
 msgstr "在终端里继续"
 
+#: src/components/chat/TakeOver.tsx
+msgid "在网页里打开原来的会话，Alex 先不往里写。退出后交还给 Alex。"
+msgstr "在网页里打开原来的会话，Alex 先不往里写。退出后交还给 Alex。"
+
 #: src/pages/ProfileEditor.tsx
 msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
 msgstr "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
@@ -5282,6 +5321,14 @@ msgstr "在跑的任务这时打断，能接着做的等设备连上后自动接
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在这个终端里前台运行，关掉终端就断开。适合临时试一下，之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。"
 msgstr "在这个终端里前台运行，关掉终端就断开。适合临时试一下，之后随时可以在那里运行 alex node install 转成后台服务，不用重新配对。"
+
+#: src/pages/ChatPage.tsx
+msgid "在这里打开"
+msgstr "在这里打开"
+
+#: src/components/chat/TakeOver.tsx
+msgid "在这里接管"
+msgstr "在这里接管"
 
 #: src/components/chat/TalkTop.tsx
 msgid "在这里说的都归这件"
@@ -7459,6 +7506,10 @@ msgstr "打开当时的对话"
 msgid "打开着的"
 msgstr "打开着的"
 
+#: src/pages/ChatPage.tsx
+msgid "打开终端"
+msgstr "打开终端"
+
 #: src/components/chat/chatUtils.ts
 msgid "打开网页"
 msgstr "打开网页"
@@ -7818,6 +7869,10 @@ msgstr "拖动排顺序，关掉的收进「更多」。在左栏里直接拖也
 msgid "拿不准"
 msgstr "拿不准"
 
+#: src/components/chat/WebTerminal.tsx
+msgid "拿回来"
+msgstr "拿回来"
+
 #: src/components/models/modelUtils.ts
 msgid "持久"
 msgstr "持久"
@@ -8023,8 +8078,8 @@ msgid "授权此工具"
 msgstr "授权此工具"
 
 #: src/components/chat/TakeOver.tsx
-msgid "排着的 {waiting} 句话先留着，交还给 Alex 后再发。"
-msgstr "排着的 {waiting} 句话先留着，交还给 Alex 后再发。"
+msgid "排着的 {waiting} 句话：接管后先留着，交还给 Alex 后再发。"
+msgstr "排着的 {waiting} 句话：接管后先留着，交还给 Alex 后再发。"
 
 #: src/components/home/Publishing.tsx
 msgid "排第 {nth}"
@@ -10014,6 +10069,10 @@ msgstr "正在做 {slotActive}/{slotCap}"
 msgid "正在做的不会停。话可以先写，连上再发。"
 msgstr "正在做的不会停。话可以先写，连上再发。"
 
+#: src/components/chat/WebTerminal.tsx
+msgid "正在停下这一轮，停好就打开"
+msgstr "正在停下这一轮，停好就打开"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "正在停止…"
 msgstr "正在停止…"
@@ -10112,6 +10171,10 @@ msgstr "正在工作"
 #: src/pages/ProjectFiling.tsx
 msgid "正在归最近的对话"
 msgstr "正在归最近的对话"
+
+#: src/components/chat/WebTerminal.tsx
+msgid "正在打开终端"
+msgstr "正在打开终端"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在执行 {step}"
@@ -11947,6 +12010,11 @@ msgstr "程序旁边的 alex.previous 不是 Alex 的旧程序，没有覆盖它
 msgid "程序没有在限定时间内传完，设备的网络太慢或没有回应。"
 msgstr "程序没有在限定时间内传完，设备的网络太慢或没有回应。"
 
+#. placeholder {0}: now.code
+#: src/components/chat/WebTerminal.tsx
+msgid "程序退出了，返回 {0}"
+msgstr "程序退出了，返回 {0}"
+
 #: src/pages/InstructionCard.tsx
 msgid "空指令"
 msgstr "空指令"
@@ -12356,6 +12424,19 @@ msgstr "累计 Token"
 msgid "累计使用与缓存命中"
 msgstr "累计使用与缓存命中"
 
+#: src/components/chat/TalkTop.tsx
+#: src/components/chat/WebTerminal.tsx
+msgid "终端"
+msgstr "终端"
+
+#: src/components/chat/WebTerminal.tsx
+msgid "终端已断开，不知道里面做到了哪一步"
+msgstr "终端已断开，不知道里面做到了哪一步"
+
+#: src/components/chat/WebTerminal.tsx
+msgid "终端按键"
+msgstr "终端按键"
+
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/TalkTop.tsx
 #: src/lib/workStatus.ts
@@ -12371,12 +12452,24 @@ msgid "终端接管命令"
 msgstr "终端接管命令"
 
 #: src/pages/ChatPage.tsx
+msgid "终端里的程序退出了，对话交还给 Alex 了"
+msgstr "终端里的程序退出了，对话交还给 Alex 了"
+
+#: src/pages/ChatPage.tsx
 msgid "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
 msgstr "终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。"
+
+#: src/pages/ChatPage.tsx
+msgid "终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。"
+msgstr "终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "经验"
 msgstr "经验"
+
+#: src/pages/ChatPage.tsx
+msgid "结束命令行"
+msgstr "结束命令行"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "结束时只提醒仍需处理的事。免打扰不会批准操作，也不会替你做选择。"
@@ -12860,10 +12953,6 @@ msgstr "要不要看以前的对话，等你点一下。"
 #: src/components/Meet.tsx
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "要不要让我看看你以前和编程工具的对话？"
-
-#: src/components/chat/TakeOver.tsx
-msgid "要回来说，点「交还给 Alex」。"
-msgstr "要回来说，点「交还给 Alex」。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
@@ -13544,16 +13633,8 @@ msgid "转为新事项"
 msgstr "转为新事项"
 
 #: src/components/chat/TakeOver.tsx
-msgid "转到终端"
-msgstr "转到终端"
-
-#: src/components/chat/TakeOver.tsx
-msgid "转到终端？"
-msgstr "转到终端？"
-
-#: src/components/chat/TakeOver.tsx
-msgid "转过去以后，Alex 不再往这条对话里写。"
-msgstr "转过去以后，Alex 不再往这条对话里写。"
+msgid "转到自己的终端"
+msgstr "转到自己的终端"
 
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
@@ -13623,10 +13704,6 @@ msgstr "过程 {0} 步"
 #: src/pages/NodeDetailPage.tsx
 msgid "运行中"
 msgstr "运行中"
-
-#: src/components/chat/TakeOver.tsx
-msgid "运行之后，Alex 不再往里写，直到你在这里点「交还给 Alex」。"
-msgstr "运行之后，Alex 不再往里写，直到你在这里点「交还给 Alex」。"
 
 #: src/components/chat/chatUtils.ts
 msgid "运行了命令"
@@ -13937,10 +14014,6 @@ msgstr "还没来得及重启，设备就断开了。"
 msgid "还没检查过"
 msgstr "还没检查过"
 
-#: src/components/chat/TakeOver.tsx
-msgid "还没看到这条对话现在怎么样，稍等再试"
-msgstr "还没看到这条对话现在怎么样，稍等再试"
-
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
@@ -13997,8 +14070,8 @@ msgid "这一轮的改动已经提交过，那次提交还在，改回来的内�
 msgstr "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
 
 #: src/components/chat/TakeOver.tsx
-msgid "这一轮还在跑。转过去要先停下它，没做完的不会自动接着做。"
-msgstr "这一轮还在跑。转过去要先停下它，没做完的不会自动接着做。"
+msgid "这一轮还在跑。选之前什么都不会停。"
+msgstr "这一轮还在跑。选之前什么都不会停。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
@@ -14015,6 +14088,10 @@ msgstr "这个安装包{packageHint}。在 Alex 那台电脑上运行 <0>make bu
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个对话没有绑定目录。"
 msgstr "这个对话没有绑定目录。"
+
+#: src/components/chat/TakeOver.tsx
+msgid "这个执行器的对话还不能在网页终端里接着做。"
+msgstr "这个执行器的对话还不能在网页终端里接着做。"
 
 #: src/pages/SkillCard.tsx
 msgid "这个技能带着资源文件，{cannot} 上用不了。派到那里的对话照常进行，只是不带它。"
@@ -14040,6 +14117,10 @@ msgstr "这个模型已移除，请换一个或到模型页恢复。"
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
 msgstr "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
+
+#: src/components/chat/WebTerminal.tsx
+msgid "这个终端已在别处打开"
+msgstr "这个终端已在别处打开"
 
 #: src/components/home/TaskPane.tsx
 msgid "这个话题没有等你的事"
@@ -14272,6 +14353,10 @@ msgstr "这是草稿。每条都能直接改，不像你的就去掉，点「依
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 
+#: src/components/chat/TakeOver.tsx
+msgid "这条对话在「{node}」上。选之前什么都不会变。"
+msgstr "这条对话在「{node}」上。选之前什么都不会变。"
+
 #: src/components/chat/CopyNotice.tsx
 msgid "这条对话在一份副本里做"
 msgstr "这条对话在一份副本里做"
@@ -14441,6 +14526,10 @@ msgstr "连接异常"
 #: src/pages/ConnectorCard.tsx
 msgid "连接操作记录"
 msgstr "连接操作记录"
+
+#: src/components/chat/WebTerminal.tsx
+msgid "连接断了，正在接回。终端里的程序还在跑"
+msgstr "连接断了，正在接回。终端里的程序还在跑"
 
 #: src/pages/ChannelsPage.tsx
 msgid "连接消息渠道"
@@ -14824,6 +14913,7 @@ msgstr "重绑"
 msgid "重置"
 msgstr "重置"
 
+#: src/components/chat/WebTerminal.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/TaskPane.tsx

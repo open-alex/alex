@@ -6,13 +6,14 @@ import type { SessionUsageSummary, ThreadInfo, Topic } from "@/api/client";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { ContextUsageRing } from "@/components/chat/ContextUsageRing";
 import { Icon } from "@/components/look/Icon";
+import type { TerminalView } from "@/components/chat/TakeOver";
 import { usePhone } from "@/components/look/Look";
 import { Item, Line, Menu } from "@/components/look/Menu";
 import { useThreadMission } from "@/components/MissionActions";
 import { TopicMenu } from "@/components/topics/TopicMenu";
 import { formatTokens, harnessDisplayName } from "@/components/models/modelUtils";
 
-type View = "chat" | "diff";
+export type View = "chat" | "diff" | TerminalView;
 
 interface Props {
   title: string;
@@ -27,6 +28,10 @@ interface Props {
   /** 有代码改动可看。shown 是那一格开着，关掉以后留一个能再打开的。 */
   diff?: { shown: boolean; totals: { added: number; removed: number } | null; onOpen: () => void; onClose: () => void };
   view: View;
+  /** 开着的终端，各是一个标签。 */
+  terms: TerminalView[];
+  /** 正在看的那个终端怎么结束。 */
+  end?: { name: string; busy: boolean; onEnd: () => void };
   onView: (to: View) => void;
   /** 看着改动的时候，对话里在等他批准。 */
   waits: boolean;
@@ -45,20 +50,22 @@ const Lines = ({ of }: { of: { added: number; removed: number } | null }) => of 
 export function TalkTop(props: Props) {
   const phone = usePhone();
   const mission = useThreadMission(props.thread);
-  const { title, thread, topic, noMatter, harness, node, usage, diff, view, onView, waits, onNew, onSources, onTerminal } = props;
-  const views = diff?.shown && (
+  const { title, thread, topic, noMatter, harness, node, usage, diff, view, terms, end, onView, waits, onNew, onSources, onTerminal } = props;
+  const views = (diff?.shown || terms.length > 0) && (
     <div role="tablist" aria-label={t`主区视图标签`} data-main-tabbar className="hm-tabs">
-      <button type="button" role="tab" aria-selected={view === "chat"} onClick={() => onView("chat")}><span className="ell">{t`对话`}</span>{view === "diff" && waits && <span className="hm-warn">{t`等你批准`}</span>}</button>
-      <button type="button" role="tab" aria-selected={view === "diff"} data-tab-diff onClick={() => onView("diff")}><span className="ell">{t`代码改动`}</span><Lines of={diff.totals} /></button>
+      <button type="button" role="tab" aria-selected={view === "chat"} onClick={() => onView("chat")}><span className="ell">{t`对话`}</span>{view !== "chat" && waits && <span className="hm-warn">{t`等你批准`}</span>}</button>
+      {diff?.shown && <button type="button" role="tab" aria-selected={view === "diff"} data-tab-diff onClick={() => onView("diff")}><span className="ell">{t`代码改动`}</span><Lines of={diff.totals} /></button>}
+      {terms.map((kind) => <button key={kind} type="button" role="tab" aria-selected={view === kind} onClick={() => onView(kind)}><span className="ell">{kind === "term" ? t`终端` : t`命令行`}</span></button>)}
     </div>
   );
+  const ends = end && <button type="button" className="btn xs" disabled={end.busy} onClick={end.onEnd}>{end.name}</button>;
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = thread && <TopicMenu open={asking} onClose={() => setAsking(false)} anchor={button} thread={{ id: thread.ID, title, no_matter: noMatter }} topic={topic} own={{}} />;
   const about = topic ? t`和它是一件事的：《${topic.title}》，${topic.n} 条` : noMatter ? t`改名、复制 ID` : t`这条对话归到哪件事`;
   /** 事项、归在一起的那件事和这条对话同名的，左边已经写着了，只留图标。 */
   const named = mission.title?.trim() === title.trim(), place = topic?.title.trim() === title.trim() ? "" : topic?.title;
-  if (phone) return <PhoneTop {...props} mission={mission} views={views} button={button} about={about} onAbout={() => setAsking(true)}>{menu}</PhoneTop>;
+  if (phone) return <PhoneTop {...props} mission={mission} views={views && <>{views}<span className="hm-sp" />{ends}</>} button={button} about={about} onAbout={() => setAsking(true)}>{menu}</PhoneTop>;
   return (
     <div className="hm-bar">
       <h1 className="hm-name ell" title={title}>{title}</h1>
@@ -71,6 +78,7 @@ export function TalkTop(props: Props) {
       {thread && <button ref={button} type="button" className={place ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{place && <span className="ell">{place}</span>}</button>}
       <span className="hm-sp" />
       {views}
+      {ends}
       {diff && (diff.shown
         ? <button type="button" className="ibtn sm" aria-label={t`关闭代码改动标签`} title={t`关闭代码改动标签`} onClick={diff.onClose}><Icon name="x" className="xs" /></button>
         : <button type="button" className="btn xs ghost" aria-label={t`打开代码改动标签`} title={t`打开代码改动标签页`} onClick={diff.onOpen}>{t`代码改动`}<Lines of={diff.totals} /></button>)}

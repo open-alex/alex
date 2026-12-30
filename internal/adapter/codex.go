@@ -836,6 +836,24 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 }
 
 // Steer returns once Codex has said whether it takes the words in.
+// Leave ends the app-server that waits for the next words of a conversation: Codex lets
+// a single program write to a thread, and now that is the owner's own.
+func (c *CodexAdapter) Leave(ctx context.Context, sessionID domain.SessionID) error {
+	c.mu.Lock()
+	cs := c.sessions[sessionID]
+	c.mu.Unlock()
+	if cs == nil {
+		return nil
+	}
+	cs.run.stop()
+	select {
+	case <-cs.run.over:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (c *CodexAdapter) Steer(ctx context.Context, sessionID domain.SessionID, prompt string) error {
 	id, answer := c.seq.Add(1), make(chan error, 1)
 	c.mu.Lock()

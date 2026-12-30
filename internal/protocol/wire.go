@@ -192,6 +192,8 @@ type NodeRegisterParams struct {
 	Outsiders        bool                 `json:"outsiders,omitempty"`    // knows MethodAnswerOutsider
 	TurnRights       bool                 `json:"turn_rights,omitempty"`  // a turn may do less, or more again, than the one before it in its session
 	BoundedWork      bool                 `json:"bounded_work,omitempty"` // enforces the restricted workspace for autonomous rounds
+	Terminal         string               `json:"terminal,omitempty"`     // TerminalsOpen or TerminalsClosed
+	Terminals        []TerminalInfo       `json:"terminals,omitempty"`    // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`     // keeps to DispatchCommandParams.OnlyTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`

@@ -1231,6 +1231,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			return err
 		}
 		return h.store.SetSystemState(ctx, "node-environment:"+string(sess.NodeID), string(receipt))
+	case protocol.EventTerminalEnded:
+		terminalOver(ctx, h, ev, th, sess)
+		return nil
 	case protocol.EventSessionStarted:
 		if err := takeOpening(ctx, h, ev, sess, meta); err != nil {
 			return err
@@ -1722,6 +1725,7 @@ func routes(h *Hub) *http.ServeMux {
 	})
 
 	terminalRoutes(h, mux)
+	webTerminalRoutes(h, mux)
 	triggerRoutes(h, mux)
 	publishingRoutes(h, mux)
 	feishuRoutes(h, mux)

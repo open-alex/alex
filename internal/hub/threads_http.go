@@ -264,10 +264,15 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if latestSess != nil {
 				shown := *latestSess
 				shown.PermissionMode = asLeft(r.Context(), h, shown)
+				his := shown.ID
 				if own, err := goesOnIn(r.Context(), h, SendRequest{by: speaker{Name: theOwner}}, shown); err == nil {
+					his = own.ID
 					shown.CLIResumeCmd = own.CLIResumeCmd // whoever takes the conversation over goes on where the owner was
 				}
 				payload["session"] = shown
+				if onHisPage(h, r) {
+					payload["terminal"] = map[string]any{"access": h.nodes.terminalAccess(shown.NodeID), "open": h.nodes.terminals.of(shown.NodeID, his)}
+				}
 				payload["tool_runs"] = h.windowTools(r.Context(), *latestSess, window)
 				payload["permission_actual"] = tierInEffect(r.Context(), h, *latestSess)
 				if usageSummary, uErr := h.store.GetThreadUsageSummary(r.Context(), tid, latestSess.ID); uErr == nil {

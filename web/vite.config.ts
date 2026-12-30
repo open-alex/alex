@@ -9,7 +9,11 @@ const hub = process.env.ALEX_HUB ?? "http://127.0.0.1:9740";
 export default defineConfig({
   plugins: [react({ babel: { plugins: ["@lingui/babel-plugin-lingui-macro"] } }), lingui({ failOnMissing: true, failOnCompileError: true }), tailwindcss()],
   resolve: {
-    alias: [{ find: "@", replacement: resolve(import.meta.dirname, "./src") }],
+    alias: [
+      { find: "@", replacement: resolve(import.meta.dirname, "./src") },
+      // The module build of 6.0.0 breaks when it is minified again: it stops drawing once a program asks which modes there are.
+      { find: /^@xterm\/xterm$/, replacement: resolve(import.meta.dirname, "./node_modules/@xterm/xterm/lib/xterm.js") },
+    ],
   },
   server: {
     port: 5178,
