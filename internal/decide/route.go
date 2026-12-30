@@ -106,7 +106,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 	if len(stops) == 1 {
 		stops[0].Means += ". Nothing else runs, so an order to stop, pause or drop it that names nothing means this one. Not when the user asks whether or why it stopped"
 		if just.Stopped {
-			stops[0].Means += ". As " + just.In + " is stopped already, to drop another one too means this one"
+			stops[0].Means += ". As " + just.In + " is stopped already, to drop another one too means this one. Not when the user says that only " + just.In + " was to stop"
 		}
 	} else if len(stops) > 1 {
 		stops = append(stops,
@@ -125,7 +125,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		also = append(also, isOrder(talks, just, said))
 	}
 	small := "small talk, or a general question about the assistant or unrelated to current work and just_before"
-	stands := "a current list of tasks across conversations: running, blocked or waiting for the user. Not UI feedback, continuation or a specific task or project"
+	stands := "a current list of tasks across conversations: running, blocked or waiting for the user, or what the assistant is busy with. Not UI feedback, continuation or a specific task or project"
 	switch just.In {
 	case Overall:
 		small += "; or merely that the user has seen the overall progress"
@@ -261,11 +261,17 @@ func SaysNew(a Answer) bool {
 // conversations of the same name, or between the running work and some other
 // program. Then only the running work is shown and on offer. What is still
 // unsure after that is asked of the owner, as before, and so is what two certain
-// answers disagree on.
+// answers disagree on, and a stop that the question beside it takes for none.
 func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
 	a, err := put(ctx, q)
 	verb, _ := Target(a.Choice)
 	stopping := verb == Stop || verb == StopAll || verb == Unclear
+	if err == nil && verb == Stop && noOrder(q, a) {
+		if Settled(a, false) {
+			a.Choice = Unclear
+		}
+		return a, nil // asking again would leave out what it may be about instead
+	}
 	if err != nil || stopping && Settled(a, false) {
 		return a, err
 	}
@@ -308,6 +314,25 @@ func (a Answer) oddsOf(choice string) float64 {
 		return a.Sure
 	}
 	return a.Odds[choice]
+}
+
+// noOrder tells whether the question beside the choice found no order to stop.
+// While a single task runs both ask the same, so a stop needs them to agree:
+// "cancel" right after something else was finished is about that. With several,
+// to stop one is to stop only a part, which is no order there. Right after a
+// stop, "that one too" is not told well from a comment on it.
+func noOrder(q Question, a Answer) bool {
+	said, ok := q.State.(heard)
+	if !ok || said.stopped || a.Also[order].Choice != none {
+		return false
+	}
+	running := 0
+	for _, t := range said.Talks {
+		if t.Running {
+			running++
+		}
+	}
+	return running == 1
 }
 
 // Halt asks only whether a sentence is an order to stop. That is all there is
