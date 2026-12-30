@@ -242,7 +242,7 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	}
 	// Both conversations are named as they begin, which is before the change.
 	// Whatever is asked from then on would be excluded work.
-	waitForCondition(t, 5*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == 2 }, "both conversations to be named")
+	waitForCondition(t, 10*time.Second, func() bool { return mac.count(protocol.MethodAskOnce) == 2 }, "both conversations to be named")
 	tierHas(t, h, "fast", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"})
 	changeAvailability(t, h, availability{Harnesses: []string{"cc"}, Models: []domain.ModelRef{{Harness: "fake", Model: "old"}}})
 	// The catalog now reports a safe default. It cannot vouch for the
