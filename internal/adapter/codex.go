@@ -274,7 +274,10 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 	}); err != nil {
 		return err
 	}
+	return c.beginThread(cs, req)
+}
 
+func (c *CodexAdapter) beginThread(cs *codexSession, req protocol.AdapterStartRequest) error {
 	params := map[string]any{}
 	for _, arg := range TranslatePermission(domain.HarnessCodex, req.PermissionMode).NativeArgs {
 		key, value, _ := strings.Cut(arg, "=")
@@ -316,10 +319,18 @@ func (c *CodexAdapter) openThread(cs *codexSession, req protocol.AdapterStartReq
 		params["model"] = req.Model
 	}
 	params["config"] = c.threadConfig(req)
+	method := "thread/start"
+	if req.Fork != nil {
+		method = "thread/fork"
+		params["threadId"], params["excludeTurns"] = req.Fork.Ref, true
+		if req.Fork.At != "" {
+			params["lastTurnId"] = req.Fork.At
+		}
+	}
 	return cs.sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      c.seq.Add(1),
-		"method":  "thread/start",
+		"method":  method,
 		"params":  params,
 	})
 }
@@ -485,7 +496,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 		method, _ := msg["method"].(string)
 
-		// Handle response to thread/start or thread/resume.
+		// Handle response to thread/start, thread/resume or thread/fork.
 		if method == "" {
 			rpcErr, refused := msg["error"].(map[string]any)
 			c.mu.Lock()
@@ -507,6 +518,12 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 					cs.requested, terminal = 0, false
 				}
 				c.mu.Unlock()
+				if req.Fork != nil && !stopping && !opened {
+					c.emit(notForked(&req))
+					if writeErr = c.beginThread(cs, req); writeErr == nil {
+						continue
+					}
+				}
 				if !stopping {
 					fail(domain.ErrProtocol, fmt.Sprint(rpcErr["message"]))
 				}
@@ -761,7 +778,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 				fail(domain.ErrProtocol, "Codex returned no assistant response")
 				continue
 			}
-			finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt},
+			finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt, Turn: turnID},
 				protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 		case "error":
 			detail, _ := params["error"].(map[string]any)
