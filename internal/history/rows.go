@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/open-alex/alex/internal/protocol"
 )
 
 // Who wrote a row is taken from its fields. What the text says decides nothing.
@@ -102,7 +105,7 @@ func codexRow(row []byte, all bool) (record, bool) {
 		r.text = request(strings.TrimSpace(p.Message))
 		r.owner = !wrapped(r.text)
 		return r, true
-	case m.Type != "response_item" || p.Type != "message":
+	case m.Type != "response_item" || p.Type != "message" || p.Role != "user" && p.Role != "assistant":
 		return record{}, false
 	}
 	r.id, r.model = p.ID, p.Role != "user"
@@ -153,19 +156,73 @@ func wrapped(text string) bool {
 		strings.HasPrefix(text, "# AGENTS.md instructions") || strings.HasPrefix(text, "Side conversation boundary.")
 }
 
+// Cursor may mark a whole message or just one of its text blocks as a thought.
+type speechKind struct {
+	Type, Channel                      string
+	IsThinking, IsReasoning, Synthetic bool
+	Thinking                           json.RawMessage // a flag or the separate reasoning content
+}
+
+func (k speechKind) hidden() bool {
+	return k.IsThinking || k.IsReasoning || k.Synthetic || string(k.Thinking) == "true" ||
+		k.Channel == "analysis" || k.Type == "thinking" || k.Type == "reasoning"
+}
+
+type cursorRow struct {
+	speechKind
+	Role    string
+	Message struct {
+		speechKind
+		Content json.RawMessage
+	}
+}
+
+func (r cursorRow) text() string {
+	if r.hidden() || r.Message.hidden() {
+		return ""
+	}
+	text := words(r.Message.Content)
+	if r.Role == "user" {
+		return tagged(text, "user_query")
+	}
+	return text
+}
+
 // words are the text parts of a message. Pictures and tool results are left out.
 func words(content json.RawMessage) string {
 	var text string
 	if json.Unmarshal(content, &text) == nil {
 		return strings.TrimSpace(text)
 	}
-	var blocks []struct{ Type, Text string }
+	var blocks []struct {
+		speechKind
+		Text string
+	}
 	_ = json.Unmarshal(content, &blocks)
 	var parts []string
 	for _, b := range blocks {
-		if b.Type == "text" {
+		if b.Type == "text" && !b.hidden() {
 			parts = append(parts, b.Text)
 		}
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n"))
+}
+
+// Match the entire notification. People also quote these markers in questions.
+var (
+	backgroundDone = regexp.MustCompile(`^\[BACKGROUND TASK COMPLETED\] Task "[^\n]*" finished in [0-9.hms ]+\. Use background_output with task_id="bg_[\w-]+" to get results\.$`)
+	browserDone    = regexp.MustCompile(`^::browser-complete\{(?:[ \t]*\w+="(?:[^"\\\r\n]|\\.)*"[ \t]*)+\}$`)
+)
+
+func spokenText(text string) string {
+	text = strings.TrimSpace(protocol.Scrub(text))
+	if text == "[REDACTED]" || browserDone.MatchString(text) || backgroundDone.MatchString(text) {
+		return ""
+	}
+	if inner, ok := strings.CutPrefix(text, "<system-reminder>"); ok {
+		if _, rest, closed := strings.Cut(inner, "</system-reminder>"); closed && rest == "" {
+			return ""
+		}
+	}
+	return text
 }

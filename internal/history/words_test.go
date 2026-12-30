@@ -89,3 +89,88 @@ func TestWordsOfEveryTool(t *testing.T) {
 		}
 	}
 }
+
+func TestCursorKeepsOnlySpokenText(t *testing.T) {
+	home(t)
+	t.Setenv("XDG_DATA_HOME", "")
+	path := filepath.Join(os.Getenv("HOME"), ".cursor", "projects", "work", "agent-transcripts", "k.jsonl")
+	put(t, path, `{"role":"user","message":{"content":"<user_query>[REDACTED]</user_query>"}}
+{"role":"user","message":{"content":"<user_query>请解释这段英文</user_query>"}}
+{"role":"assistant","isThinking":true,"message":{"content":[{"type":"text","text":"推理一"}]}}
+{"role":"assistant","message":{"type":"thinking","content":"推理二"}}
+{"role":"assistant","message":{"channel":"analysis","content":"思路"}}
+{"role":"assistant","message":{"content":[{"type":"text","thinking":true,"text":"思路"}]}}
+{"role":"assistant","message":{"content":[{"type":"thinking","text":"推理三"},{"type":"text","isThinking":true,"text":"推理四"},{"type":"text","text":"**Evaluating options**\nI need to check."}]}}
+`)
+	if s := indexed(t, Index(t.Context()))["cursor/k"]; s.Title != "请解释这段英文" {
+		t.Errorf("title = %q", s.Title)
+	}
+	lines, _, err := Words(t.Context(), "cursor", "k")
+	if err != nil || spoken(lines) != "我：请解释这段英文|它：**Evaluating options**\nI need to check." {
+		t.Errorf("%q, %v", spoken(lines), err)
+	}
+}
+
+func TestMachineMessagesAndDefaultTitle(t *testing.T) {
+	_, codex := home(t)
+	t.Setenv("XDG_DATA_HOME", "")
+	write(t, filepath.Join(codex, "rollout-x.jsonl"), meta("x", nil),
+		asked("a", "[REDACTED]", "user", noon), asked("b", "sk-abcdefghijklmnop1234", "user", noon),
+		asked("c", "解释一下 [REDACTED]", "user", noon),
+		map[string]any{"type": "response_item", "payload": map[string]any{"role": "assistant", "type": "message", "content": []any{map[string]any{"type": "output_text", "text": `::browser-complete{title="Checked the page"}`}}}},
+		asked("d", `::browser-complete{title="Checked"} 这是什么意思？`, "user", noon),
+		asked("e", "[BACKGROUND TASK COMPLETED]\n这句提示为什么出现？", "user", noon))
+	write(t, filepath.Join(os.Getenv("HOME"), ".codex", "session_index.jsonl"),
+		map[string]any{"id": "x", "thread_name": "New session - 2026-12-20T12:00:00Z"})
+	const notice = "[BACKGROUND TASK COMPLETED] Task \"Read docs\" finished in 5s. Use background_output with task_id=\"bg_123\" to get results."
+	database(t, opencodeFile(),
+		`CREATE TABLE session(id TEXT,parent_id TEXT,title TEXT,time_created INTEGER,time_updated INTEGER,time_archived INTEGER,directory TEXT)`,
+		`CREATE TABLE message(id TEXT,session_id TEXT,time_created INTEGER,data TEXT)`,
+		`CREATE TABLE part(id TEXT,message_id TEXT,data TEXT)`,
+		`INSERT INTO session VALUES ('one',NULL,'New session - 2026-12-20T12:00:00.000Z',1,2,NULL,''), ('two',NULL,'New session - planning',1,2,NULL,'')`,
+		`INSERT INTO message VALUES ('u','one',1,'{"role":"user"}'),('a','one',2,'{"role":"assistant"}')`,
+		`INSERT INTO part VALUES ('1','u','{"type":"text","synthetic":true,"text":"文件"}'),('2','u',json_object('type','text','text','`+notice+`')),
+		 ('2b','u','{"type":"text","ignored":true,"text":"忽略"}'),('3','u','{"type":"text","text":"<system-reminder>通知</system-reminder>"}'),('4','u','{"type":"text","text":"检查目录"}'),
+		 ('5','a','{"type":"text","text":"[REDACTED]"}'),('6','a','{"type":"text","text":"检查完成"}')`)
+	got := indexed(t, Index(t.Context()))
+	for id, title := range map[string]string{"opencode/one": "检查目录", "opencode/two": "New session - planning", "codex/x": "解释一下 [REDACTED]"} {
+		if got[id].Title != title {
+			t.Errorf("%s title = %q", id, got[id].Title)
+		}
+	}
+	for of, want := range map[string]string{
+		"opencode/one": "我：检查目录|它：检查完成",
+		"codex/x":      "我：解释一下 [REDACTED]|我：::browser-complete{title=\"Checked\"} 这是什么意思？|我：[BACKGROUND TASK COMPLETED]\n这句提示为什么出现？",
+	} {
+		source, id, _ := strings.Cut(of, "/")
+		lines, _, err := Words(t.Context(), source, id)
+		if err != nil || spoken(lines) != want {
+			t.Errorf("%s: %q, %v", of, spoken(lines), err)
+		}
+	}
+}
+
+func TestCodexRecordMovedOrEmpty(t *testing.T) {
+	_, codex := home(t)
+	t.Setenv("XDG_DATA_HOME", "")
+	archive := filepath.Join(os.Getenv("HOME"), ".codex", "archived_sessions")
+	write(t, filepath.Join(archive, "rollout-arch.jsonl"), meta("arch", nil), asked("a", "归档前", "user", noon))
+	write(t, filepath.Join(archive, "old.jsonl"), meta("other", nil), asked("b", "旧文件名", "user", noon))
+	write(t, filepath.Join(codex, "rollout-empty.jsonl"), meta("empty", nil), asked("c", "工具", "harness", noon))
+	write(t, filepath.Join(codex, "rollout-skip.jsonl"), meta("skip", map[string]any{"thread_source": "subagent"}), asked("d", "子任务", "user", noon))
+	if got := Index(t.Context()); len(got.Sessions) != 0 {
+		t.Errorf("unexpected listing: %+v", got)
+	}
+	for id, want := range map[string]string{"arch": "我：归档前", "other": "我：旧文件名"} {
+		lines, _, err := Words(t.Context(), "codex", id)
+		if err != nil || spoken(lines) != want {
+			t.Errorf("%s: %q, %v", id, spoken(lines), err)
+		}
+	}
+	for id, why := range map[string]string{"empty": "没有可导入的对话正文", "skip": "程序发起", "gone": "找不到"} {
+		lines, _, err := Words(t.Context(), "codex", id)
+		if len(lines) != 0 || err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %q, %v", id, spoken(lines), err)
+		}
+	}
+}

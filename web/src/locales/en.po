@@ -5583,6 +5583,10 @@ msgstr "Back to summary"
 msgid "回到群里"
 msgstr "Answer in the group"
 
+#: src/pages/OutsidePage.tsx
+msgid "回到设备页"
+msgstr "Back to device"
+
 #: src/components/home/Bubble.tsx
 #: src/components/home/Reply.tsx
 #: src/components/home/ReportRow.tsx
@@ -14823,6 +14827,11 @@ msgstr "Review the current result on the work item page"
 msgid "请到那台设备上看 Alex 服务是否在运行，启动不了就用同目录的 alex.previous 恢复。它一连上，这里会自动核对版本。"
 msgstr "Check that the Alex service is running on the device. If it cannot start, restore alex.previous from the same folder. Its version is checked here as soon as it reconnects."
 
+#. placeholder {0}: named(s.source)
+#: src/pages/OutsidePage.tsx
+msgid "请在 {device} 上打开 {0}，用上面的会话 ID 查找原记录。确认会话存在且未归档后，回到设备页重新扫描。"
+msgstr "Open {0} on {device} and look for the original record using the session ID above. Make sure the session exists and is unarchived, then go back to the device page and scan again."
+
 #: src/pages/MissionsPage.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "Re-run the check that failed last time in this mission’s original workspace, and report the result and evidence. Do not commit or deploy."
@@ -16043,6 +16052,10 @@ msgstr "This kind of file cannot be shown here. Download it to open it."
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
 msgstr "this will be replaced with the new one."
+
+#: src/pages/OutsidePage.tsx
+msgid "这里只剩登记信息，没有对话正文。"
+msgstr "Only the session details remain. No conversation text is available."
 
 #: src/pages/ChatPage.tsx
 msgid "这里放不下两格了，旁支单独打开"

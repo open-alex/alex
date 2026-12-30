@@ -87,6 +87,16 @@ func heading(text string) string {
 	return text
 }
 
+// A name that just gives the creation time tells less than the first question.
+func defaultTitle(title string) bool {
+	stamp, ok := strings.CutPrefix(title, "New session - ")
+	if !ok {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339, stamp)
+	return err == nil
+}
+
 // recorded goes through the files that Read knows too.
 func recorded(ctx context.Context) (byKind [][]protocol.DeviceSession, errs []error) {
 	list, _ := files(time.Time{})
@@ -151,6 +161,9 @@ func ledIn(ctx context.Context, f file, names map[string]string) ([]protocol.Dev
 			}
 			return true
 		case !his && (r.owner || r.unsure):
+			if spokenText(cut(r.text, maxKept)) == "" {
+				return true
+			}
 			s.Dir = r.dir
 			his, s.ID, first, s.Started = true, r.talk, strings.Clone(cut(r.text, maxKept)), r.at
 		}
@@ -163,6 +176,9 @@ func ledIn(ctx context.Context, f file, names map[string]string) ([]protocol.Dev
 		s.ID = strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
 	}
 	s.Title = cmp.Or(title, names[s.ID], first)
+	if !named && defaultTitle(s.Title) {
+		s.Title = first
+	}
 	return []protocol.DeviceSession{s}, nil
 }
 
@@ -197,6 +213,9 @@ func typedAt(ctx context.Context, f file) ([]protocol.DeviceSession, error) {
 		}
 		i, ok := at[r.talk]
 		if !ok {
+			if spokenText(cut(r.text, maxKept)) == "" {
+				return true
+			}
 			i = len(out)
 			at[r.talk] = i
 			out = append(out, protocol.DeviceSession{ID: r.talk, Title: r.text, Started: r.at, Dir: r.dir})
@@ -213,7 +232,7 @@ func typedAt(ctx context.Context, f file) ([]protocol.DeviceSession, error) {
 		if err := scan(&id, &title); err != nil {
 			return err
 		}
-		if i, ok := at[id]; ok {
+		if i, ok := at[id]; ok && !defaultTitle(title) {
 			out[i].Title = title
 		}
 		return nil
@@ -279,6 +298,10 @@ func opencode(ctx context.Context) (out []protocol.DeviceSession, err error) {
 			return err
 		}
 		s.Started, s.Updated = time.UnixMilli(started), time.UnixMilli(updated)
+		if defaultTitle(s.Title) {
+			// Keep the original if the message tables are unavailable or empty.
+			_ = opencodeWords(ctx, s.ID, true, func(_ bool, _ time.Time, text string) { s.Title = text })
+		}
 		out = append(out, s)
 		return nil
 	})
@@ -378,14 +401,11 @@ func cursorAsked(ctx context.Context, path string) (string, error) {
 		if !bytes.Contains(lines.Bytes(), []byte(`"user"`)) {
 			continue
 		}
-		var row struct {
-			Role    string
-			Message struct{ Content json.RawMessage }
-		}
+		var row cursorRow
 		if json.Unmarshal(lines.Bytes(), &row) != nil || row.Role != "user" {
 			continue
 		}
-		if text := tagged(words(row.Message.Content), "user_query"); text != "" {
+		if text := spokenText(row.text()); text != "" {
 			return text, nil
 		}
 	}

@@ -5583,6 +5583,10 @@ msgstr "回到汇总"
 msgid "回到群里"
 msgstr "回到群里"
 
+#: src/pages/OutsidePage.tsx
+msgid "回到设备页"
+msgstr "回到设备页"
+
 #: src/components/home/Bubble.tsx
 #: src/components/home/Reply.tsx
 #: src/components/home/ReportRow.tsx
@@ -14823,6 +14827,11 @@ msgstr "请到事项页核对当前结果"
 msgid "请到那台设备上看 Alex 服务是否在运行，启动不了就用同目录的 alex.previous 恢复。它一连上，这里会自动核对版本。"
 msgstr "请到那台设备上看 Alex 服务是否在运行，启动不了就用同目录的 alex.previous 恢复。它一连上，这里会自动核对版本。"
 
+#. placeholder {0}: named(s.source)
+#: src/pages/OutsidePage.tsx
+msgid "请在 {device} 上打开 {0}，用上面的会话 ID 查找原记录。确认会话存在且未归档后，回到设备页重新扫描。"
+msgstr "请在 {device} 上打开 {0}，用上面的会话 ID 查找原记录。确认会话存在且未归档后，回到设备页重新扫描。"
+
 #: src/pages/MissionsPage.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
 msgstr "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
@@ -16043,6 +16052,10 @@ msgstr "这种文件不能在这里看，请下载下来打开。"
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
 msgstr "这里会换成新的。"
+
+#: src/pages/OutsidePage.tsx
+msgid "这里只剩登记信息，没有对话正文。"
+msgstr "这里只剩登记信息，没有对话正文。"
 
 #: src/pages/ChatPage.tsx
 msgid "这里放不下两格了，旁支单独打开"

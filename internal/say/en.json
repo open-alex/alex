@@ -2659,6 +2659,8 @@
   "（这段太长，只导入了开头）": "(Too long. Only the beginning was imported.)",
   "不认识这个来源": "Unknown source",
   "记录读不出来": "The record cannot be read",
+  "找到了记录，但没有可导入的对话正文": "The record was found, but it contains no conversation text that can be imported",
+  "这段记录由程序发起，未作为个人对话导入": "A program started this session, so it was excluded from personal conversations",
   "设备上找不到这段记录了": "The record is no longer on the device",
   "Antigravity 没有给这条会话留下能读的文字记录": "Antigravity left no readable record of this conversation",
   "Antigravity 只留下了你说的话，没有它的回答": "Antigravity only kept what you said, not its answers",

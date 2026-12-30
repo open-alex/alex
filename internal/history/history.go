@@ -96,36 +96,43 @@ type file struct {
 // helpers of a conversation have folders of their own below it.
 func files(since time.Time) (list []file, unread int) {
 	for i, s := range sources {
-		root := s.dir()
-		if real, err := filepath.EvalSymlinks(root); err == nil {
-			root = real
-		}
-		if s.one {
-			if info, err := os.Stat(root); err == nil && info.Mode().IsRegular() && !info.ModTime().Before(since) {
-				list = append(list, file{root, i, info.ModTime()})
-			}
-			continue
-		}
-		_ = filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
-			rel, _ := filepath.Rel(root, path)
-			switch {
-			case err != nil && !errors.Is(err, fs.ErrNotExist):
-				unread++
-				return fs.SkipDir
-			case err != nil:
-				return fs.SkipDir
-			case e.IsDir() && !s.deep && strings.Count(rel, string(filepath.Separator)) > 0:
-				return fs.SkipDir
-			case e.IsDir() || filepath.Ext(path) != ".jsonl" || !e.Type().IsRegular():
-				return nil
-			}
-			if info, err := e.Info(); err == nil && !info.ModTime().Before(since) {
-				list = append(list, file{path, i, info.ModTime()})
-			}
-			return nil
-		})
+		found, missed := filesUnder(i, s.dir(), since)
+		list = append(list, found...)
+		unread += missed
 	}
 	slices.SortFunc(list, func(a, b file) int { return b.changed.Compare(a.changed) })
+	return list, unread
+}
+
+func filesUnder(i int, root string, since time.Time) (list []file, unread int) {
+	s := sources[i]
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	if s.one {
+		if info, err := os.Stat(root); err == nil && info.Mode().IsRegular() && !info.ModTime().Before(since) {
+			list = append(list, file{root, i, info.ModTime()})
+		}
+		return list, unread
+	}
+	_ = filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+		rel, _ := filepath.Rel(root, path)
+		switch {
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			unread++
+			return fs.SkipDir
+		case err != nil:
+			return fs.SkipDir
+		case e.IsDir() && !s.deep && strings.Count(rel, string(filepath.Separator)) > 0:
+			return fs.SkipDir
+		case e.IsDir() || filepath.Ext(path) != ".jsonl" || !e.Type().IsRegular():
+			return nil
+		}
+		if info, err := e.Info(); err == nil && !info.ModTime().Before(since) {
+			list = append(list, file{path, i, info.ModTime()})
+		}
+		return nil
+	})
 	return list, unread
 }
 

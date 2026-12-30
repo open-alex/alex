@@ -30,7 +30,7 @@ func Words(ctx context.Context, source, id string) (said []protocol.SpokenLine, 
 		return nil, "", say.Errorf("会话编号无效")
 	}
 	add := func(mine bool, at time.Time, text string) {
-		if text = strings.TrimSpace(protocol.Scrub(text)); text == "" {
+		if text = spokenText(text); text == "" {
 			return
 		}
 		if len(text) > domain.MaxMessageBytes {
@@ -46,7 +46,7 @@ func Words(ctx context.Context, source, id string) (said []protocol.SpokenLine, 
 	case "cursor":
 		err = cursorWords(ctx, id, add)
 	case "opencode":
-		err = opencodeWords(ctx, id, add)
+		err = opencodeWords(ctx, id, false, add)
 	default:
 		return nil, "", say.Errorf("不认识这个来源")
 	}
@@ -57,6 +57,8 @@ func Words(ctx context.Context, source, id string) (said []protocol.SpokenLine, 
 		return nil, "", say.Errorf("记录读不出来")
 	case err != nil:
 		return nil, "", err
+	case len(said) == 0 && source == "codex":
+		return nil, "", say.Errorf("找到了记录，但没有可导入的对话正文")
 	case len(said) == 0:
 		return nil, "", say.Errorf("设备上找不到这段记录了")
 	}
@@ -68,27 +70,50 @@ type speech func(mine bool, at time.Time, text string)
 // recordedWords reads Claude Code and Codex. A conversation that was resumed may
 // have several files, and one has its beginning again.
 func recordedWords(ctx context.Context, source int, id string, add speech) error {
-	list, _ := files(time.Time{})
-	list = slices.DeleteFunc(list, func(f file) bool { return f.source != source })
-	mine := slices.DeleteFunc(slices.Clone(list), func(f file) bool {
-		name := strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
-		return name != id && !strings.HasSuffix(name, "-"+id)
-	})
-	if len(mine) == 0 && kinds[source] == "codex" { // the name of the file need not tell
-		for _, f := range list {
-			if ctx.Err() == nil && codexBegins(f.path) == id {
+	list, unread := filesUnder(source, sources[source].dir(), time.Time{})
+	var mine []file
+	byName := func(files []file) {
+		for _, f := range files {
+			name := strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
+			if name == id || strings.HasSuffix(name, "-"+id) {
 				mine = append(mine, f)
 			}
 		}
 	}
+	byName(list)
+	if len(mine) == 0 && kinds[source] == "codex" {
+		// A registered conversation may have moved since the scan. Do not
+		// include archived conversations in Index or the owner's history.
+		archive, missed := filesUnder(source, under("CODEX_HOME", ".codex", "archived_sessions"), time.Time{})
+		unread += missed
+		byName(archive)
+		if len(mine) == 0 { // the name of the file need not tell
+			for _, f := range append(list, archive...) {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if codexBegins(f.path) == id {
+					mine = append(mine, f)
+				}
+			}
+		}
+	}
+	if len(mine) == 0 {
+		if unread > 0 {
+			return say.Errorf("有的记录读不出来")
+		}
+		return say.Errorf("设备上找不到这段记录了")
+	}
 	slices.SortFunc(mine, func(a, b file) int { return cmp.Compare(a.path, b.path) }) // Codex names them by time
 	seen := map[string]bool{}
 	var last record
+	skipped := 0
 	for _, f := range mine {
 		err := rows(ctx, f, true, func(_ int, r record) bool {
 			his := r.owner || r.unsure
 			switch {
 			case r.skip:
+				skipped++
 				return false
 			case r.title != "", !his && !r.model, r.id != "" && seen[r.id]:
 				return true
@@ -105,6 +130,9 @@ func recordedWords(ctx context.Context, source int, id string, add speech) error
 		if err != nil {
 			return err
 		}
+	}
+	if skipped == len(mine) {
+		return say.Errorf("这段记录由程序发起，未作为个人对话导入")
 	}
 	return nil
 }
@@ -200,30 +228,31 @@ func cursorWords(ctx context.Context, id string, add speech) error {
 		if len(paths) == 0 {
 			continue
 		}
-		type row struct {
-			Role    string
-			Message struct{ Content json.RawMessage }
-		}
-		return lines(ctx, paths[0], func(r row) {
-			switch text := words(r.Message.Content); r.Role {
-			case "user":
-				add(true, time.Time{}, tagged(text, "user_query"))
-			case "assistant":
-				add(false, time.Time{}, text)
+		return lines(ctx, paths[0], func(r cursorRow) {
+			if r.Role == "user" || r.Role == "assistant" {
+				add(r.Role == "user", time.Time{}, r.text())
 			}
 		})
 	}
 	return nil
 }
 
-func opencodeWords(ctx context.Context, id string, add speech) error {
+func opencodeWords(ctx context.Context, id string, firstUser bool, add speech) error {
 	return query(ctx, opencodeFile(), `SELECT json_extract(m.data,'$.role')='user',m.time_created,json_extract(p.data,'$.text') FROM part p JOIN message m ON m.id=p.message_id
- WHERE m.session_id=? AND json_extract(p.data,'$.type')='text' AND COALESCE(json_extract(p.data,'$.synthetic'),0)=0 AND json_extract(p.data,'$.text')<>'' ORDER BY m.time_created,m.id,p.id`, func(scan func(...any) error) error {
+ WHERE m.session_id=? AND json_extract(m.data,'$.role') IN ('user','assistant') AND json_extract(p.data,'$.type')='text'
+ AND COALESCE(json_extract(p.data,'$.ignored'),0)=0 AND COALESCE(json_extract(p.data,'$.synthetic'),0)=0 AND json_extract(p.data,'$.text')<>'' ORDER BY m.time_created,m.id,p.id`, func(scan func(...any) error) error {
 		var his bool
 		var at int64 // milliseconds
 		var text string
 		if err := scan(&his, &at, &text); err != nil {
 			return err
+		}
+		if firstUser {
+			if !his || spokenText(text) == "" {
+				return nil
+			}
+			add(true, time.UnixMilli(at), text)
+			return io.EOF
 		}
 		add(his, time.UnixMilli(at), text)
 		return nil
