@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpCircle, CheckCircle2, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { ArrowUpCircle, Check, CheckCircle2, RefreshCw, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { BootstrapTarget, NodeInfo } from "@/api/client";
+import type { BootstrapTarget, NodeInfo, NodeUpgradeRun } from "@/api/client";
 import { hubRequest, useOwnerPage } from "@/api/webAccess";
+import { language } from "@/i18n";
 import { Button } from "@/components/affect/button-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
@@ -35,7 +36,7 @@ function explain({ state, hint }: Pick<Plan, "state" | "hint">) {
     case "busy": return t`这台设备还有任务、排队或审批，等它空闲后再升级。`;
     case "local": return t`这台设备与总台共用程序，请随总台一起更新。`;
     case "offline": return t`设备未连接。可以先下载程序，重启设备上的 Alex 后再核对版本。`;
-    case "installing": return t`正在传送新版程序，请等待设备重新连接。`;
+    case "installing": return t`正在升级，进度写在这台设备的版本下面。`;
     case "ready": return t`升级会短暂断开这台设备。原配对和设置保留，旧程序会在原处备份为 .previous。`;
     case "unknown": return hint
       ? t`设备没有报告平台，按它自己的标签是 ${platformName(hint)}，下面只列这个平台的安装包。`
@@ -83,41 +84,37 @@ async function send(id: string, action: string, from = "", sha256 = "") {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, from, sha256 }),
-    signal: AbortSignal.timeout(action === "install" ? 130_000 : 60_000),
+    signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
     const reason = await response.json().catch(() => ({}));
     if (reason.state === "busy") throw new Error(explain({ state: "busy" }));
-    if (reason.state === "uncertain") throw new Error(t`未收到设备的最终确认。请重新读取版本，确认后再试。`);
     if (response.status === 403) throw new Error(t`请在本人网页操作。`);
+    if (action === "cancel") throw new Error(response.status === 409 ? t`没能取消，设备已经开始换程序。` : t`没能取消，请再试一次。`);
     throw new Error(t`未能完成升级。请重新核对版本和设备状态，或使用下方的手动更新方式。`);
   }
   return response;
 }
 
+const reread = (qc: QueryClient, id: string) => Promise.all([
+  qc.invalidateQueries({ queryKey: ["nodes"] }),
+  qc.invalidateQueries({ queryKey: ["node", id] }),
+]);
+
 function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
   const qc = useQueryClient();
   const [selected, setSelected] = useState("");
-  const [waiting, setWaiting] = useState(false);
-  const [timedOut, setTimedOut] = useState(false);
   const plan = useQuery({
     queryKey: ["node-upgrade", node.ID],
     queryFn: async () => (await send(node.ID, "plan")).json() as Promise<Plan>,
     retry: false,
     gcTime: 0,
-    refetchInterval: waiting ? 2000 : false,
   });
   const data = plan.data;
   const install = useMutation({
-    mutationFn: async ({ item, from }: { item: BootstrapTarget; from: string }) => {
-      const result = await send(node.ID, "install", from, item.sha256);
-      if ((await result.json()).state !== "restart") throw new Error(t`设备没有确认收到更新，请重新读取版本。`);
-    },
-    onSuccess: () => {
-      setWaiting(true);
-      setTimedOut(false);
-      void plan.refetch();
-    },
+    mutationFn: ({ item, from }: { item: BootstrapTarget; from: string }) => send(node.ID, "install", from, item.sha256),
+    // 往下走到哪一步写在设备那一行，不占着这个窗口。
+    onSuccess: async () => { await reread(qc, node.ID); close(); },
     onError: () => { void plan.refetch(); },
   });
   const download = useMutation({
@@ -132,23 +129,11 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
       window.setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     },
   });
-  useEffect(() => {
-    if (!waiting) return;
-    const id = window.setTimeout(() => { setWaiting(false); setTimedOut(true); }, 60_000);
-    return () => window.clearTimeout(id);
-  }, [waiting]);
-  useEffect(() => {
-    if (data?.state === "current") {
-      setWaiting(false);
-      setTimedOut(false);
-      void qc.invalidateQueries({ queryKey: ["node", node.ID] });
-      void qc.invalidateQueries({ queryKey: ["nodes"] });
-    }
-  }, [data?.state, node.ID, qc]);
+  useEffect(() => { if (data?.state === "current") void reread(qc, node.ID); }, [data?.state, node.ID, qc]);
   useEffect(() => { void plan.refetch(); }, [node.Status, node.Version, node.Commit]); // refresh on registration
-  const ready = data?.state === "ready" && !waiting;
+  const ready = data?.state === "ready";
   const item = data?.packages.find((p) => p.sha256 === selected) ?? (data?.platform ? data.packages[0] : undefined);
-  const showManual = data && !["current", "newer", "local", "installing", "busy"].includes(data.state) && !waiting;
+  const showManual = data && !["current", "newer", "local", "installing", "busy"].includes(data.state);
   const error = plan.error || install.error || download.error;
   const busy = install.isPending || download.isPending;
   return (
@@ -158,7 +143,7 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
       footer={<div className="flex flex-wrap items-center justify-end gap-2">
         <Button disabled={busy} variant="ghost" size="sm" onClick={close}>{t`关闭`}</Button>
         {data?.state !== "current" && <Button variant="secondary" size="sm" icon={<RefreshCw />} disabled={busy} loading={plan.isFetching} onClick={() => {
-          install.reset(); download.reset(); setTimedOut(false); void plan.refetch();
+          install.reset(); download.reset(); void plan.refetch();
         }}>{t`重新核对`}</Button>}
         {ready && item && <Button size="sm" loading={install.isPending} disabled={busy || plan.isFetching || !!plan.error}
           onClick={() => install.mutate({item, from: data.commit})}>{t`确认升级并重启`}</Button>}
@@ -172,9 +157,8 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
           </div>
           <div role="status" className="flex items-start gap-2">
             {data.state === "current" && <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-[var(--success)]" />}
-            {waiting ? t`新版已送达，等待设备重新连接并报告版本…` : explain(data)}
+            {explain(data)}
           </div>
-          {timedOut && <div role="alert">{t`一分钟内没有收到新版的连接，请检查设备上的 Alex 服务。`}</div>}
           {showManual && <>
             {data.remote === "old" && <p data-remote="old">{t`这台设备上的 Alex 太旧，不认远程升级，所以这里没有「确认升级并重启」。手动换一次新版，并在 node up 的启动参数里加 --allow-update，以后就能在这里一键升级。`}</p>}
             {data.remote === "off" && <p data-remote="off">{t`这台设备没有开远程升级，所以这里没有「确认升级并重启」。在它的 node up 启动参数里加 --allow-update 并重启，以后就能在这里一键升级。`}</p>}
@@ -182,7 +166,7 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
               {data.hint && <p data-no-package={data.hint}>{t`总台还没有 ${platformName(data.hint)} 的安装包。`}</p>}
               <p>{t`可在与总台相同的提交上运行 make build-releases，将匹配的程序放入总台的 releases 目录，再重新核对。`}</p>
             </> : (
-              <details open={!ready || !!error || timedOut}>
+              <details open={!ready || !!error}>
                 <summary className="cursor-pointer font-medium text-[var(--ink)]">{t`手动更新`}</summary>
                 <div className="mt-2 flex flex-col gap-2">
                   {data.packages.map((pkg) => <Button key={pkg.sha256} variant="secondary" size="sm" disabled={busy}
@@ -206,15 +190,109 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
   );
 }
 
+export const upgrading = (node: NodeInfo) => node.Upgrade?.state === "running";
+
+function spent(ms: number) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds < 60 ? t`${seconds} 秒` : t`${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+/** 设备自己说的原因。认不出来的照原样给，旧程序不说。 */
+function refusal(detail = "") {
+  if (!detail) return t`设备没有接受新程序，没说原因。`;
+  if (/no space|quota/.test(detail)) return t`设备的磁盘满了。`;
+  if (/permission denied|not permitted|read-only/.test(detail)) return t`设备上的 Alex 没有权限改写自己的程序文件。`;
+  if (/digest|wrong program|update offset|invalid release/.test(detail)) return t`新程序没有通过设备的校验。`;
+  if (/program changed/.test(detail)) return t`设备上的程序文件刚被别的方式换过。`;
+  if (/program location|untrusted program/.test(detail)) return t`设备上的程序文件或所在目录是链接，或者别的用户也能改写。`;
+  if (/backup/.test(detail)) return t`程序旁边的 alex.previous 不是 Alex 的旧程序，没有覆盖它。`;
+  return t`设备没有接受新程序：${detail}`;
+}
+
+function whyFailed({ reason, detail }: NodeUpgradeRun) {
+  switch (reason) {
+    case "busy": return t`这台设备有任务要做，没有换程序。等它空闲后再升级。`;
+    case "refused": return refusal(detail);
+    case "offline": return t`传到一半，设备断开了。`;
+    case "slow": return t`程序没有在限定时间内传完，设备的网络太慢或没有回应。`;
+    case "old": return t`设备重新连上了，但报的不是新版，可能是新程序启动不了，已换回旧程序。`;
+    default: return t`总台没能把程序传过去。`;
+  }
+}
+
+function headline(run: NodeUpgradeRun) {
+  switch (run.state) {
+    case "done": return t`已升级到 ${run.version}`;
+    case "cancelled": return t`已取消升级，设备仍是原来的版本`;
+    case "failed": return t`升级失败，设备仍是原来的版本`;
+    case "timeout": return t`一分钟内没等到设备重新连上`;
+  }
+  switch (run.step) {
+    case "download": return t`正在下载`;
+    case "install": return t`正在校验并安装`;
+    default: return t`正在等设备重启后重新连上`;
+  }
+}
+
+function note(run: NodeUpgradeRun) {
+  const unsure = run.reason === "unconfirmed";
+  const say = (...parts: (string | false)[]) => parts.filter(Boolean).join(language === "en" ? " " : "");
+  if (run.state === "failed") return whyFailed(run);
+  if (run.state === "timeout") return say(unsure ? t`没收到设备的最终确认，不确定新程序装上没有。` : t`新程序已经装好，但不确定有没有启动起来。`,
+    t`请到那台设备上看 Alex 服务是否在运行，启动不了就用同目录的 alex.previous 恢复。它一连上，这里会自动核对版本。`);
+  if (run.state !== "running" || run.step === "download") return "";
+  return say(unsure && t`没收到设备的最终确认，等它连上后核对版本。`, t`已经开始换程序，不能再取消。`);
+}
+
+function UpgradeProgress({ node, run, owner }: { node: NodeInfo; run: NodeUpgradeRun; owner: boolean }) {
+  const qc = useQueryClient();
+  const cancel = useMutation({ mutationFn: () => send(node.ID, "cancel"), onSettled: () => reread(qc, node.ID) });
+  const running = run.state === "running";
+  const broken = run.state === "failed" || run.state === "timeout";
+  const steps = [["download", t`下载`], ["install", t`校验并安装`], ["restart", t`重启`], ["reconnect", t`重新连上`]] as const;
+  const at = steps.findIndex(([key]) => key === run.step);
+  // 走过去了但没核实到的不打勾：设备没确认就不知道装上没有，没连回来就不知道重启了没有。
+  const unsure = (key: string) => key === "install" ? run.reason === "unconfirmed" || run.reason === "old" : key === "restart" && run.state === "timeout";
+  const passed = (key: string, i: number) => i < at && !unsure(key);
+  const words = note(run);
+  return (
+    <div data-node-upgrade={node.Name} data-state={run.state} className="flex max-w-[320px] flex-col gap-1 py-1 text-[12px] leading-snug text-[var(--ink-2)]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span role={broken ? "alert" : "status"} className={`font-medium ${broken ? "text-[var(--danger-fg)]" : "text-[var(--ink)]"}`}>{headline(run)}</span>
+        <span className="tabular-nums text-[var(--ink-3)]" data-upgrade-time>{running ? t`已用 ${spent(run.elapsed_ms)}` : t`用时 ${spent(run.elapsed_ms)}`}</span>
+      </div>
+      {running && run.step === "download" && <div className="flex items-center gap-2">
+        <progress aria-label={t`下载进度`} max={run.size} value={run.sent}
+          className="h-1 min-w-0 flex-1 overflow-hidden rounded-full accent-[var(--accent)] [&::-webkit-progress-bar]:bg-[var(--fill)] [&::-webkit-progress-value]:bg-[var(--accent)]" />
+        <span className="whitespace-nowrap text-[11px] tabular-nums text-[var(--ink-3)]">{formatBytes(run.sent)} / {formatBytes(run.size)}</span>
+      </div>}
+      {run.state !== "cancelled" && run.state !== "done" && <ol className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
+        {steps.map(([key, name], i) => <li key={key} aria-current={i === at ? "step" : undefined} data-passed={passed(key, i) || undefined}
+          className={`inline-flex items-center gap-1 whitespace-nowrap ${passed(key, i) ? "text-[var(--success-fg)]" : i !== at ? "text-[var(--ink-3)]" : broken ? "text-[var(--danger-fg)]" : "font-medium text-[var(--accent)]"}`}>
+          {passed(key, i) ? <Check size={11} /> : i === at && broken ? <X size={11} /> : <span className={`size-1.5 rounded-full bg-current ${i !== at ? "opacity-40" : ""}`} />}
+          {name}
+        </li>)}
+      </ol>}
+      {words && <p className="whitespace-normal text-[11.5px]" data-upgrade-note>{words}</p>}
+      {running && cancel.error && <p role="alert" className="text-[var(--danger-fg)]">{cancel.error.message}</p>}
+      {owner && running && run.step === "download" && <div><Button variant="secondary" size="sm" loading={cancel.isPending} disabled={cancel.isPending}
+        aria-label={t`取消 ${node.Name} 的升级`} onClick={() => cancel.mutate()}>{t`取消升级`}</Button></div>}
+    </div>
+  );
+}
+
 export function NodeUpgrade({ node, current }: { node: NodeInfo; current: boolean }) {
   const [open, setOpen] = useState(false);
   const owner = useOwnerPage();
-  if (!owner || (!open && current)) return null;
+  const run = node.Upgrade;
+  const offer = owner && !current && !upgrading(node);
+  if (!run && !offer && !open) return null;
   return <div className="mt-0.5" onClick={(e) => e.stopPropagation()}>
-    <button type="button" className="inline-flex min-h-7 items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
+    {run && <UpgradeProgress node={node} run={run} owner={owner} />}
+    {offer && <button type="button" className="inline-flex min-h-7 items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
       aria-label={t`升级 ${node.Name} 上的 Alex`} onClick={() => setOpen(true)}>
       <ArrowUpCircle size={14} />{t`升级方式`}
-    </button>
+    </button>}
     {open && <UpgradeDialog node={node} close={() => setOpen(false)} />}
   </div>;
 }

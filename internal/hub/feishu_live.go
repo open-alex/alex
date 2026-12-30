@@ -49,20 +49,19 @@ type feishuLiveTurn struct {
 	opts     FeishuTurnCardOptions
 	cardSess FeishuTurnCardSession
 
-	openingCard bool
-	openDone    chan struct{}
-	dirty       bool
-	immediate   bool
-	moved       bool // somebody else has just taken it over, and may be done already
-	finished    bool
-	finalText   string
-	draft       string           // the paragraph being written
-	revision    int              // how far of it is there
-	said        domain.MessageID // the last message in finalText
-	receipts    []string         // what Alex did on request in this turn
-	delivered   bool
-	stopSaid    bool // the owner reads elsewhere that it was stopped
-	again       int  // how often its message was to be answered once more by then
+	openDone  chan struct{}
+	dirty     bool
+	immediate bool
+	moved     bool // somebody else has just taken it over, and may be done already
+	finished  bool
+	finalText string
+	draft     string           // the paragraph being written
+	revision  int              // how far of it is there
+	said      domain.MessageID // the last message in finalText
+	receipts  []string         // what Alex did on request in this turn
+	delivered bool
+	stopSaid  bool // the owner reads elsewhere that it was stopped
+	again     int  // how often its message was to be answered once more by then
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -96,7 +95,6 @@ type feishuLiveManager struct {
 	taken     map[string]*feishuTaken // messages nothing has come of yet, see feishu_line.go
 	last      map[string]*feishuTaken // the latest one of each private chat
 	patience  time.Duration
-	slow      time.Duration   // after this long, a turn says what it is at
 	working   *sync.WaitGroup // on what is in taken
 	wg        *sync.WaitGroup // everything else Stop waits for, both added to under mu
 }
@@ -116,7 +114,6 @@ func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 		taken:     map[string]*feishuTaken{},
 		last:      map[string]*feishuTaken{},
 		patience:  feishuPatience,
-		slow:      feishuSlow,
 		working:   new(sync.WaitGroup),
 		wg:        new(sync.WaitGroup),
 	}
@@ -314,12 +311,6 @@ func (t *feishuLiveTurn) over() bool {
 	return t.finished
 }
 
-// hasCard tells whether something is there, or about to be, that has to say how it
-// ended. The caller holds the lock.
-func (t *feishuLiveTurn) hasCard() bool {
-	return t.showProcess || t.cardSess != nil || t.openingCard
-}
-
 // cardOf finds what still shows for the message a row answers.
 func (m *feishuLiveManager) cardOf(row domain.OutboxID) *feishuLiveTurn {
 	m.mu.Lock()
@@ -461,6 +452,9 @@ func (t *feishuLiveTurn) hearSoFar(h *Hub, turn domain.MessageID) {
 		said[n-1].Unfinished = said[n-1].Unfinished && said[n-1].SessionID != t.sessionID
 	}
 	t.finalText = wholeAnswer(said)
+	if t.snap.Markdown = t.finalText; !t.showProcess {
+		return
+	}
 	saying, _ := h.store.OpenDraft(t.ctx, t.threadID, t.sessionID)
 	t.draft, t.revision, t.snap.Markdown = saying.ID, saying.Revision, strings.TrimSpace(t.finalText+"\n\n"+saying.Text)
 }
@@ -500,7 +494,7 @@ func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, sna
 	defer done()
 	sess, err := t.client.OpenTurnCard(ctx, t.target, snap, opts)
 	if err == nil && sess != nil {
-		keepCard(ctx, m.hub, t.outboxID, sess, !t.showProcess)
+		keepCard(ctx, m.hub, t.outboxID, sess)
 	}
 	return sess, err
 }
@@ -521,7 +515,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	// 2. Open streaming TurnCard if show_process is enabled.
 	if t.showProcess {
 		t.mu.Lock()
-		t.openingCard = true
 		initSnap := cloneTurnSnapshot(t.snap)
 		initSnap.Elapsed = m.hub.now().Sub(t.startedAt)
 		initOpts := t.opts
@@ -534,7 +527,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		}
 
 		t.mu.Lock()
-		t.openingCard = false
 		if openErr == nil && sess != nil {
 			t.cardSess = sess
 			if sess.MessageID() != "" {
@@ -565,7 +557,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	} else {
 		close(t.openDone)
 	}
-	slow := m.whenSlow(t)
 
 	var debounce *time.Timer
 	var debounceCh <-chan time.Time
@@ -596,9 +587,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		}
 		snap := cloneTurnSnapshot(t.snap)
 		snap.Elapsed = m.hub.now().Sub(t.startedAt)
-		if !t.showProcess {
-			snap = briefly(snap)
-		}
 		opts := t.opts
 		sess := t.cardSess
 		t.dirty = false
@@ -648,8 +636,6 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 		case <-ticker.C:
 			m.showPlace(t)
 			flush()
-		case <-slow:
-			slow = m.openBrief(t)
 		}
 	}
 }
@@ -716,7 +702,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	sess := t.cardSess
 	target := t.target
 	outboxID := t.outboxID
-	showProcess, again := t.showProcess, t.again
+	again := t.again
 	t.delivered = true
 	t.mu.Unlock()
 
@@ -742,14 +728,6 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		defer cancel()
 	}
 	links := FeishuCardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: t.client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures}
-
-	if !showProcess && sess != nil {
-		snap = briefly(snap)
-		if answersAnew(snap) {
-			_ = sess.Update(bgCtx, answeredBelow(snap), opts)
-			sess = nil
-		}
-	}
 
 	var deliveryErr error
 	anew, kept, last := true, "", ""
@@ -784,7 +762,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 			anew, deliveryErr = false, sess.Update(bgCtx, snap, opts)
 		}
 	} else if snap.State != FeishuTurnStateMerged && (snap.State != FeishuTurnStateCanceled || finalText != "") { // without a card there is nothing to close
-		// No card, or one that only said what went on: deliver via static Schema 2.0 reply card(s).
+		// The process is not shown, or its card could not be opened: deliver via static Schema 2.0 reply card(s).
 		if finalText == "" && snap.State == FeishuTurnStateFailed {
 			finalText = snap.ErrorMessage
 		}
@@ -860,12 +838,13 @@ func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
 
 // OnAssistantDelta appends streaming text to an active Feishu live turn (debounced 350ms).
 // The page calls the same words one paragraph, so they share the draft ID.
+// Without the process only an answer counts, which comes as a message, also half of one.
 func (m *feishuLiveManager) OnAssistantDelta(sessionID domain.SessionID, draft string, revision int, delta string) {
 	if delta == "" {
 		return
 	}
 	t := m.running(sessionID)
-	if t == nil {
+	if t == nil || !t.showProcess {
 		return
 	}
 	t.mu.Lock()
@@ -914,9 +893,6 @@ func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.Se
 	t.snap.Phase, t.snap.Retrying = say.T("正在%s…", lbl.DisplayName), ""
 	if lbl.DisplayName == tr.Tool {
 		t.snap.Phase = say.T("正在使用工具 %s…", tr.Tool)
-	}
-	if !t.showProcess {
-		t.snap.Phase = say.T("%s（第 %d 步）", t.snap.Phase, len(t.snap.Tools))
 	}
 	t.mu.Unlock()
 	t.wake(true)
@@ -1071,7 +1047,7 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
 			words = closeMarkdownFences(text) + "\n\n> " + words
-		} else if t.stopSaid && !t.hasCard() {
+		} else if t.stopSaid && !t.showProcess {
 			words = ""
 		}
 		t.finalText = words

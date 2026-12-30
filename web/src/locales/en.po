@@ -245,6 +245,12 @@ msgstr "Shared by {0, plural, one {{0} project} other {{0} projects}}"
 msgid "{0} 仍无进展就问你"
 msgstr "Asks you if still no progress by {0}"
 
+#. placeholder {0}: Math.floor(seconds / 60)
+#. placeholder {1}: seconds % 60
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "{0} 分 {1} 秒"
+msgstr "{0} min {1} s"
+
 #. placeholder {0}: c.wait_minutes
 #: src/pages/ProfileEditor.tsx
 msgid "{0} 分钟"
@@ -862,6 +868,7 @@ msgstr "{score}; asks you before it stops a task"
 msgid "{sec} 秒"
 msgstr "{sec} s"
 
+#: src/components/nodes/NodeUpgrade.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "{seconds} 秒"
 msgstr "{seconds, plural, one {# second} other {# seconds}}"
@@ -1308,8 +1315,8 @@ msgid "一共有 {0} 个文件放不回去"
 msgstr "{0} files cannot be put back in all"
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "一分钟内没有收到新版的连接，请检查设备上的 Alex 服务。"
-msgstr "The device has not reconnected with the new version after one minute. Check its Alex service."
+msgid "一分钟内没等到设备重新连上"
+msgstr "The device did not reconnect within a minute"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "一批任务的处理结果"
@@ -1489,6 +1496,7 @@ msgstr "Send next turn"
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "下载"
 msgstr "Download"
 
@@ -1512,6 +1520,10 @@ msgstr "Download original"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "下载未通过校验，请重试。"
 msgstr "Download verification failed. Try again."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "下载进度"
+msgstr "Download progress"
 
 #: src/pages/AutomationsPage.tsx
 msgid "不会自动运行"
@@ -2182,6 +2194,10 @@ msgstr "Upload"
 #: src/pages/ProfileExtras.tsx
 msgid "传一张图片当头像"
 msgstr "Upload a picture"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "传到一半，设备断开了。"
+msgstr "The device disconnected during the transfer."
 
 #: src/lib/usageCost.ts
 msgid "估 {amount}"
@@ -3874,6 +3890,10 @@ msgid "升级会短暂断开这台设备。原配对和设置保留，旧程序�
 msgstr "This device will disconnect briefly. Your pairing and settings stay in place. A backup of the old program will have the .previous suffix."
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "升级失败，设备仍是原来的版本"
+msgstr "Update failed. The device keeps its version"
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "升级方式"
 msgstr "Update options"
 
@@ -4134,6 +4154,15 @@ msgstr "Brought \"{0}\" back"
 #: src/shell/RemoteAccess.tsx
 msgid "取消"
 msgstr "Cancel"
+
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "取消 {0} 的升级"
+msgstr "Cancel the update of {0}"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "取消升级"
+msgstr "Cancel update"
 
 #: src/components/OwnerAsk.tsx
 msgid "取消后不会在条件满足时自动开始，已有工作和记录会保留。"
@@ -5793,6 +5822,11 @@ msgstr "Refreshed the catalogs of {ok}/{total} online devices"
 msgid "已加密保存，留空就不改"
 msgstr "Stored encrypted. Leave empty to keep it"
 
+#. placeholder {0}: run.version
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "已升级到 {0}"
+msgstr "Updated to {0}"
+
 #. placeholder {0}: ask.group
 #: src/components/OwnerList.tsx
 msgid "已发到「{0}」"
@@ -5810,6 +5844,10 @@ msgstr "Sent · "
 #: src/components/WaitContext.tsx
 msgid "已取消"
 msgstr "Canceled"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "已取消升级，设备仍是原来的版本"
+msgstr "Update cancelled. The device keeps its version"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已取消或拒绝创建"
@@ -6147,6 +6185,11 @@ msgstr "Cleared the list. Existing projects are unchanged."
 msgid "已满足"
 msgstr "Met"
 
+#. placeholder {0}: spent(run.elapsed_ms)
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "已用 {0}"
+msgstr "{0} so far"
+
 #. placeholder {0}: formatTokens(usage.latest_input_tokens)
 #. placeholder {1}: formatTokens(usage.context_window)
 #: src/components/chat/ContextUsageRing.tsx
@@ -6214,6 +6257,10 @@ msgstr "No longer there"
 #: src/pages/ProfileEditor.tsx
 msgid "已经不能用了"
 msgstr "No longer available"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "已经开始换程序，不能再取消。"
+msgstr "The program is being replaced, so this can no longer be cancelled."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "已经有一台叫「{name}」的设备在线，换个名字"
@@ -6827,6 +6874,10 @@ msgstr "Home always stays in the menu"
 #: src/components/shell/useProjectTalk.ts
 msgid "总台和新对话都有未发内容，请先处理一份草稿。"
 msgstr "Home and New chat both have drafts. Finish one first."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "总台没能把程序传过去。"
+msgstr "The Hub could not send the program."
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台版本"
@@ -8348,10 +8399,6 @@ msgstr "New and manually selected conversations remember this permission. When r
 msgid "新标签"
 msgstr "New tab"
 
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "新版已送达，等待设备重新连接并报告版本…"
-msgstr "Update delivered. Waiting for the device to reconnect and report its version…"
-
 #. placeholder {0}: state(review,assistant)
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
@@ -8360,6 +8407,14 @@ msgstr "New version · {0}"
 #: src/pages/MissionsPage.tsx
 msgid "新目标"
 msgstr "New goal"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "新程序已经装好，但不确定有没有启动起来。"
+msgstr "The new program is installed, but it may not have started."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "新程序没有通过设备的校验。"
+msgstr "The new program did not pass the device’s checks."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "新设备名称"
@@ -8836,10 +8891,6 @@ msgstr "This CLI wasn’t detected"
 #: src/pages/ChannelsPage.tsx
 msgid "未接入"
 msgstr "Not connected"
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "未收到设备的最终确认。请重新读取版本，确认后再试。"
-msgstr "The device has not confirmed installation. Check its version before trying again."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "未构建"
@@ -9462,6 +9513,10 @@ msgstr "Orange"
 msgid "正在一份副本里做，做完再放回你的目录"
 msgstr "Working in a copy; put it back into your directory once it is done"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在下载"
+msgstr "Downloading"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在丢…"
 msgstr "Discarding…"
@@ -9470,10 +9525,6 @@ msgstr "Discarding…"
 #: src/pages/OverviewPage.tsx
 msgid "正在交出去"
 msgstr "Handing it over"
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "正在传送新版程序，请等待设备重新连接。"
-msgstr "Sending the update. Please wait for the device to reconnect."
 
 #: src/pages/KnowledgePage.tsx
 msgid "正在使用"
@@ -9590,6 +9641,10 @@ msgstr "Loading projects…"
 msgid "正在加载预算配置…"
 msgstr "Loading budget settings…"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在升级，进度写在这台设备的版本下面。"
+msgstr "Updating. Progress is shown below this device’s version."
+
 #: src/components/chat/DeviceFile.tsx
 msgid "正在取…"
 msgstr "Fetching…"
@@ -9642,6 +9697,10 @@ msgstr "Putting back…"
 #: src/components/telemetry/OpsCards.tsx
 msgid "正在查看备份状态…"
 msgstr "Checking backup status…"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在校验并安装"
+msgstr "Verifying and installing"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "正在核对…"
@@ -9696,6 +9755,10 @@ msgstr "Showing the chat around this message"
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "Waiting for"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "正在等设备重启后重新连上"
+msgstr "Waiting for the device to restart and reconnect"
 
 #: src/pages/Groups.tsx
 msgid "正在答的马上停下，之后 @ 它也不回，要一个一个再打开。以后新拉它进去的群不受影响。"
@@ -9988,6 +10051,14 @@ msgstr "No answer came back. The list below is what counts"
 msgid "没收到回音，请看它还在不在等批准"
 msgstr "No answer came back. See whether it still waits for approval"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没收到设备的最终确认，不确定新程序装上没有。"
+msgstr "The device never confirmed the last step, so the new program may not be installed."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没收到设备的最终确认，等它连上后核对版本。"
+msgstr "The device did not confirm the last step. Its version will be checked once it reconnects."
+
 #. placeholder {0}: turn.error.message
 #: src/pages/Groups.tsx
 msgid "没改成：{0}"
@@ -10248,6 +10319,14 @@ msgstr "No reply yet, so it may not have arrived. Pressing again sends the same 
 #: src/components/OwnerList.tsx
 msgid "没答上"
 msgstr "Not answered"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没能取消，设备已经开始换程序。"
+msgstr "Could not cancel. The device is already replacing the program."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "没能取消，请再试一次。"
+msgstr "Could not cancel. Please try again."
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "没认出引用的是哪件"
@@ -10699,7 +10778,9 @@ msgid "用名字的头一个字"
 msgstr "First letter of the name"
 
 #. placeholder {0}: lasted(row.took_ms)
+#. placeholder {0}: spent(run.elapsed_ms)
 #: src/components/home/ReportRow.tsx
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "用时 {0}"
 msgstr "Took {0}"
 
@@ -11227,6 +11308,14 @@ msgstr "Program running since {at}"
 #: src/components/OwnerList.tsx
 msgid "程序内部的细节"
 msgstr "details of the code"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "程序旁边的 alex.previous 不是 Alex 的旧程序，没有覆盖它。"
+msgstr "The alex.previous file next to the program is not an earlier Alex, so it was not overwritten."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "程序没有在限定时间内传完，设备的网络太慢或没有回应。"
+msgstr "The program was not sent in time. The device’s network is too slow, or it did not respond."
 
 #: src/pages/InstructionCard.tsx
 msgid "空指令"
@@ -12229,8 +12318,20 @@ msgid "设备：{effectiveNode} · 执行器：{0}"
 msgstr "Device: {effectiveNode} · executor: {0}"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "设备上的 Alex 没有权限改写自己的程序文件。"
+msgstr "Alex on the device is not allowed to replace its own program file."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "设备上的版本更新，请先更新总台。"
 msgstr "The device has a newer version. Update the Hub first."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备上的程序文件刚被别的方式换过。"
+msgstr "The program file on the device was just replaced in some other way."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备上的程序文件或所在目录是链接，或者别的用户也能改写。"
+msgstr "The program file on the device or its folder is a link, or other users can write to it."
 
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -12284,8 +12385,12 @@ msgid "设备没有报告平台。先在那台电脑运行 uname -sm，再选对
 msgstr "No platform reported. Run uname -sm on the device and choose the matching package."
 
 #: src/components/nodes/NodeUpgrade.tsx
-msgid "设备没有确认收到更新，请重新读取版本。"
-msgstr "The device did not acknowledge the update. Check its version again."
+msgid "设备没有接受新程序，没说原因。"
+msgstr "The device did not accept the new program and gave no reason."
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备没有接受新程序：{detail}"
+msgstr "The device did not accept the new program: {detail}"
 
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -12299,6 +12404,10 @@ msgstr "No device connected. Sent once one is back, keep this page open"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备版本"
 msgstr "Device version"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备的磁盘满了。"
+msgstr "The device’s disk is full."
 
 #: src/pages/CapabilityList.tsx
 #: src/pages/ModelsPage.tsx
@@ -12316,6 +12425,10 @@ msgstr "Device capability labels"
 #: src/components/home/HomeNotices.tsx
 msgid "设备都断开了，正在等它们回来"
 msgstr "All devices are disconnected, waiting for them to come back"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "设备重新连上了，但报的不是新版，可能是新程序启动不了，已换回旧程序。"
+msgstr "The device reconnected, but not with the new version. The new program may have failed to start and been rolled back."
 
 #: src/components/shell/pages.ts
 msgid "设置"
@@ -12447,6 +12560,10 @@ msgstr "Run a trial first"
 #: src/components/MissionReview.tsx
 msgid "请到事项页核对当前结果"
 msgstr "Review the current result on the work item page"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "请到那台设备上看 Alex 服务是否在运行，启动不了就用同目录的 alex.previous 恢复。它一连上，这里会自动核对版本。"
+msgstr "Check that the Alex service is running on the device. If it cannot start, restore alex.previous from the same folder. Its version is checked here as soon as it reconnects."
 
 #: src/pages/MissionsPage.tsx
 msgid "请在当前事项的原工作区复验上一次未通过的检查，回报结果和证据。不要提交或部署。"
@@ -13268,6 +13385,10 @@ msgid "这台设备已放开全部目录"
 msgstr "All directories on this device are open"
 
 #: src/components/nodes/NodeUpgrade.tsx
+msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
+msgstr "This device has work to do, so the program was not replaced. Update it once it is idle."
+
+#: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备没有启用远程升级，或无法确认版本先后。请在设备上手动更新，保留原配对。"
 msgstr "Remote updates are off, or version order is unclear. Update manually on this device to keep the existing pairing."
 
@@ -13804,6 +13925,10 @@ msgstr "Color preset"
 msgid "重发"
 msgstr "Send again"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重启"
+msgstr "Restart"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "重建核对通过"
 msgstr "Rebuild check passed"
@@ -13862,6 +13987,10 @@ msgstr "Sign in again"
 #: src/pages/ProfileExtras.tsx
 msgid "重新认识一下"
 msgstr "Get to know each other again"
+
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "重新连上"
+msgstr "Reconnect"
 
 #: src/pages/ProfileBot.tsx
 msgid "重新连接"

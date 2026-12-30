@@ -1106,7 +1106,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 			if cfg.ShowProcessEnabled() {
 				replyMD = say.T("当前过程显示状态：**开启（显示思考与工具过程）**\n使用 `/process on` 或 `/process off` 切换。")
 			} else {
-				replyMD = say.T("当前过程显示状态：**关闭（只回结果，做得久时先说一声在做什么）**\n使用 `/process on` 或 `/process off` 切换。")
+				replyMD = say.T("当前过程显示状态：**关闭（做的时候只用表情示意，做完只发结论）**\n使用 `/process on` 或 `/process off` 切换。")
 			}
 		case "on", "true", "1", "yes", "开", "开启":
 			on := true

@@ -45,7 +45,6 @@ const (
 	FeishuTurnStateCanceled  FeishuTurnState = "canceled"
 	FeishuTurnStateMerged    FeishuTurnState = "merged" // a later message gets the answer
 	FeishuTurnStateUnsent    FeishuTurnState = "unsent" // no turn began, so there is none to try again
-	FeishuTurnStateBelow     FeishuTurnState = "below"  // the answer is a message of its own
 	FeishuTurnStateResting   FeishuTurnState = "limit"  // it goes on by itself when its quota is back
 	FeishuTurnStateWentOn    FeishuTurnState = "went"   // it has done so, in a card of its own
 	FeishuTurnStateGivenUp   FeishuTurnState = "given"  // or it will not
@@ -1661,8 +1660,6 @@ func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotCol
 		return say.T("已停止"), "grey", "grey"
 	case FeishuTurnStateMerged:
 		return say.T("并到后一句"), "grey", "grey"
-	case FeishuTurnStateBelow:
-		return say.T("有结果了"), "grey", "grey"
 	case FeishuTurnStateResting:
 		return say.T("等额度恢复"), "grey", "grey"
 	case FeishuTurnStateWentOn:
