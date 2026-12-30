@@ -259,7 +259,10 @@ test("没报平台的旧设备按自己的标签只列同平台的安装包，�
     close.push(await attach(site, same, labelled(platform), () => {}));
     dialog = await open("samebox");
     await expect(dialog.getByText(`按它自己的标签是 ${names[platform]}`)).toBeVisible();
+    await expect(dialog.locator("[data-one-line]"), "页面升不了的旧设备先给一行命令").toContainText(`ALEX_UPDATE_NODE='${same.node.ID}'`);
+    await capture(page, "one-line");
     if (release) {
+      await dialog.getByText("手动更新", { exact: true }).click();
       const downloads = dialog.getByRole("button", { name: /^下载/ });
       await expect(downloads).toHaveCount(1);
       await expect(downloads).toContainText(names[platform]);

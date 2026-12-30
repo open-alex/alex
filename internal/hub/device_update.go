@@ -234,7 +234,7 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Action == "command" {
-		h.writeUpdateToken(ctx, w, n, plan)
+		writeUpdateToken(ctx, h, w, n, plan)
 		return
 	}
 	if req.Action != "install" && req.Action != "download" {
@@ -303,7 +303,7 @@ const updateTokenTTL = 30 * time.Minute
 // writeUpdateToken gives the owner a token for the one line that he runs on a device which
 // cannot be upgraded from here. It fetches the program and nothing else: the pairing token
 // that goes on record with it is never told to anyone.
-func (h *Hub) writeUpdateToken(ctx context.Context, w http.ResponseWriter, n domain.Node, plan upgradePlan) {
+func writeUpdateToken(ctx context.Context, h *Hub, w http.ResponseWriter, n domain.Node, plan upgradePlan) {
 	switch plan.State {
 	case "current", "newer", "local", "installing":
 		writeJSON(w, http.StatusConflict, plan)

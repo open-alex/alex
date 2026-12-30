@@ -53,7 +53,7 @@ func TestDeviceUpgradeCommandTokenOnlyFetches(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := httptest.NewRecorder()
-	h.writeUpdateToken(ctx, got, n, upgradePlan{State: "manual"})
+	writeUpdateToken(ctx, h, got, n, upgradePlan{State: "manual"})
 	var said map[string]string
 	if err := json.Unmarshal(got.Body.Bytes(), &said); err != nil || got.Code != http.StatusCreated {
 		t.Fatalf("%d %s", got.Code, got.Body)
@@ -68,7 +68,7 @@ func TestDeviceUpgradeCommandTokenOnlyFetches(t *testing.T) {
 		t.Fatalf("a token that pairs was told: %s", got.Body)
 	}
 	current := httptest.NewRecorder()
-	h.writeUpdateToken(ctx, current, n, upgradePlan{State: "current"})
+	writeUpdateToken(ctx, h, current, n, upgradePlan{State: "current"})
 	if current.Code != http.StatusConflict {
 		t.Fatalf("a device that is up to date got one: %d", current.Code)
 	}
