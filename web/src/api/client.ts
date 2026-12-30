@@ -1257,6 +1257,8 @@ export interface SendChatPayload {
   write_intent?: boolean;
   auto_route?: boolean;
   force_new_session?: boolean;
+  /** 打 @ 或 # 选中的会话、项目和设备。只说明指的是哪个，不换地方做。 */
+  mentions?: { kind: "thread" | "project" | "device"; id: string; name: string }[];
   /** 这句话自己的编号。同一个编号再来，就是同一句话。 */
   external_msg_id?: string;
 }

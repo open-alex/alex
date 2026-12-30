@@ -330,7 +330,8 @@ type SendRequest struct {
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
-	Quote                domain.MessageID      `json:"quote,omitempty"` // what the owner quotes on the page, see quoteOnPage
+	Quote                domain.MessageID      `json:"quote,omitempty"`    // what the owner quotes on the page, see quoteOnPage
+	Mentions             []mention             `json:"mentions,omitempty"` // what he picked by "@" or "#", see mentionsOnPage
 	quoted               *quote                // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
 	freshFiles           bool                  // a separate private upload, or a question after a failed batch

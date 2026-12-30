@@ -143,6 +143,7 @@ func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendRe
 	said := unpack(f)
 	next := store.Route{ID: domain.NewID("rte"), At: h.now(), Channel: "web", By: byOwner, Choice: decide.New, Sure: 1}
 	next.Message = next.ID
+	_ = mentionedWith(ctx, h, next.ID, f.Key) // the words already have it, a later move needs it
 	req := SendRequest{Channel: "web", Prompt: f.Text, modelPrompt: cmp.Or(said.modelPrompt, said.Prompt) + before, AssetIDs: said.AssetIDs, ExternalMsgID: next.Message,
 		NodeName: said.NodeName, Harness: said.Harness, Model: said.Model, Effort: said.Effort, CWD: said.CWD, Tier: cmp.Or(said.Tier, was.Tier),
 		by: who.by, ownerBinding: who.ownerBinding, moved: true}

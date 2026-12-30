@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import type { ModelTier, NodeInfo, PermissionMode, SessionInfo } from "@/api/client";
 import { effortsForSelection, resolveCatalog } from "@/components/models/modelUtils";
+import type { Mention } from "./mention";
 import { CHOICE, lasting, readChoice, useTextDraft, writeChoice } from "./composer";
 
 /** 不照档位来的那几项，空着就是照档位。 */
@@ -32,6 +33,8 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   into?: { id: string; title: string };
   /** 首页：引用了哪一句，who 是谁在哪件事里说的。 */
   quote?: Quoted;
+  /** 打 @ 或 # 从列表里选中的。字里还留着它的名字才算数，见 mention.ts。 */
+  mentions?: Mention[];
 }
 
 /** 引用的一句。id 交给 Alex，原文由它自己取；其余的只给人看。 */

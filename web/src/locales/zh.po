@@ -2148,6 +2148,10 @@ msgstr "会改"
 msgid "会没了：{l}"
 msgstr "会没了：{l}"
 
+#: src/components/chat/MentionList.tsx
+msgid "会话"
+msgstr "会话"
+
 #: src/pages/ExtensionCard.tsx
 msgid "会话启动 · 可拦截"
 msgstr "会话启动 · 可拦截"
@@ -3985,7 +3989,9 @@ msgstr "去打开"
 msgid "去扫码"
 msgstr "去扫码"
 
+#. placeholder {0}: m.name
 #. placeholder {0}: nameOf(one)
+#: src/components/chat/Composer.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "去掉 {0}"
 msgstr "去掉 {0}"
@@ -4969,6 +4975,7 @@ msgstr "在等模型回应，{silence} 没有动静"
 msgid "在等模型接着写，{silence} 没有动静"
 msgstr "在等模型接着写，{silence} 没有动静"
 
+#: src/components/chat/MentionList.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
@@ -9605,6 +9612,10 @@ msgstr "正在工作"
 msgid "正在扫描…"
 msgstr "正在扫描…"
 
+#: src/components/chat/MentionList.tsx
+msgid "正在找…"
+msgstr "正在找…"
+
 #: src/pages/ProfileExtras.tsx
 msgid "正在换…"
 msgstr "正在换…"
@@ -10109,6 +10120,10 @@ msgstr "没有待核实的记录"
 msgid "没有打开。"
 msgstr "没有打开。"
 
+#: src/components/chat/MentionList.tsx
+msgid "没有找到"
+msgstr "没有找到"
+
 #: src/shell/CommandPalette.tsx
 msgid "没有找到。换个词试试。"
 msgstr "没有找到。换个词试试。"
@@ -10524,6 +10539,15 @@ msgstr "点击卡片查看熔断状态与完整模型目录。"
 msgid "点击右上角「配对设备」生成 token 与接入命令。"
 msgstr "点击右上角「配对设备」生成 token 与接入命令。"
 
+#: src/components/chat/MentionList.tsx
+msgid "点名会话"
+msgstr "点名会话"
+
+#: src/components/chat/Composer.tsx
+#: src/components/chat/MentionList.tsx
+msgid "点名会话、项目或设备"
+msgstr "点名会话、项目或设备"
+
 #: src/components/OwnerList.tsx
 msgid "照「{name}」接着做「{title}」"
 msgstr "照「{name}」接着做「{title}」"
@@ -10865,6 +10889,10 @@ msgstr "直接动手，有风险的一步会先检查"
 msgid "直接干预"
 msgstr "直接干预"
 
+#: src/components/chat/Composer.tsx
+msgid "直接打 @ 也行，打 # 只找会话"
+msgstr "直接打 @ 也行，打 # 只找会话"
+
 #: src/pages/ChatPage.tsx
 msgid "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。"
 msgstr "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。"
@@ -11115,6 +11143,7 @@ msgid "示例"
 msgstr "示例"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/chat/MentionList.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
@@ -12171,6 +12200,7 @@ msgid "设为默认档位"
 msgstr "设为默认档位"
 
 #: src/components/chat/FlowDialog.tsx
+#: src/components/chat/MentionList.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
@@ -14008,6 +14038,7 @@ msgid "页面刷新时还没传完，请重新添加"
 msgstr "页面刷新时还没传完，请重新添加"
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/MentionList.tsx
 #: src/components/shell/pages.ts
 #: src/pages/AutomationsPage.tsx
 #: src/shell/CommandPalette.tsx
