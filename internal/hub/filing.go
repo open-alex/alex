@@ -218,7 +218,11 @@ func projectGone(ctx context.Context, h *Hub, id string) {
 
 // filingHandler tells how far it is and what came of it. The owner is done with what it says
 // about one project, or about all of them, and can have some taken back with that.
-func (h *Hub) filingHandler(w http.ResponseWriter, r *http.Request) {
+func filingHandler(h *Hub) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { serveFiling(h, w, r) }
+}
+
+func serveFiling(h *Hub, w http.ResponseWriter, r *http.Request) {
 	if !h.ownerWorkspace(r) {
 		http.Error(w, say.T("请在本人网页打开项目"), http.StatusForbidden)
 		return
@@ -244,7 +248,7 @@ func (h *Hub) filingHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("没有说撤回哪几条"), http.StatusBadRequest)
 			return
 		}
-		back, err := h.takeBackFiling(ctx, said.Project, said.Back)
+		back, err := takeBackFiling(ctx, h, said.Project, said.Back)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -255,7 +259,7 @@ func (h *Hub) filingHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Hub) takeBackFiling(ctx context.Context, project string, ids []domain.ThreadID) (back int, err error) {
+func takeBackFiling(ctx context.Context, h *Hub, project string, ids []domain.ThreadID) (back int, err error) {
 	h.filings.mu.Lock()
 	defer h.filings.mu.Unlock()
 	f, err := filingOf(ctx, h)
