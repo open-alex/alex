@@ -68,6 +68,9 @@ func (d *Daemon) serveSpareRepo(ctx context.Context, c *websocket.Conn, msg prot
 		if q.Step == protocol.SpareUpdate || q.Step == protocol.SpareTake || q.Step == protocol.SpareResume || q.Step == protocol.SpareSync {
 			limit = 10 * time.Minute // the first time it is all of the repository
 		}
+		if q.Step == protocol.SpareUpdate && q.Quick {
+			limit = 8 * time.Second // release the repository lock for the cached open
+		}
 		ctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		if res, err := d.spareRepo(ctx, q); err != nil {
@@ -159,7 +162,7 @@ func (d *Daemon) updateSpare(ctx context.Context, q protocol.SpareRepoRequest) (
 		}
 	}
 	if q.Remote != "" {
-		if !d.mayAskRemote() {
+		if q.Token == "" && !d.mayAskRemote() {
 			return res, say.Errorf("这台设备不允许访问共享远端")
 		}
 		for key, value := range map[string]string{"remote.origin.url": "https://" + q.Remote + ".git", "remote.origin.fetch": "+refs/heads/*:refs/remotes/origin/*"} {

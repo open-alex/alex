@@ -308,7 +308,7 @@ func whoGoesOn(ctx context.Context, h *Hub, sess domain.Session, at []repoLocati
 		}
 		w, e := s.open(ctx, h, node.ID, sess.ThreadID)
 		if e != nil {
-			if !spares {
+			if _, pinned := errors.AsType[spareHandoffError](e); pinned || !spares {
 				return going{}, e
 			}
 			if e = s.failed(ctx, h, node.ID, e); e != nil {

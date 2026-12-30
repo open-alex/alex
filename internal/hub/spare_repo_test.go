@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -15,15 +16,16 @@ import (
 // spareDesk is a project whose repository is on mac only, and a second device that
 // may work on it too. steps are what the devices were asked for.
 type spareDesk struct {
-	h          *Hub
-	mac, far   *stopDevice
-	id         string
-	mu         sync.Mutex
-	steps      []string
-	commits    int
-	dirty      int
-	broken     bool
-	syncResult *protocol.SpareRepoResult
+	h           *Hub
+	mac, far    *stopDevice
+	id          string
+	mu          sync.Mutex
+	steps       []string
+	commits     int
+	dirty       int
+	broken      bool
+	unreachable bool
+	syncResult  *protocol.SpareRepoResult
 }
 
 func (d *spareDesk) did() string {
@@ -50,6 +52,9 @@ func newSpareDesk(t *testing.T) *spareDesk {
 			head := strings.Repeat("a", 40)
 			switch q.Step {
 			case protocol.SpareUpdate:
+				if d.unreachable && q.Token == "" {
+					return &protocol.WireError{Code: -32003, Message: "remote unavailable"}
+				}
 				return protocol.SpareRepoResult{Head: head, Branch: "main"}
 			case protocol.SpareOpen:
 				if d.broken {
@@ -66,6 +71,9 @@ func newSpareDesk(t *testing.T) *spareDesk {
 				}
 				return protocol.SpareRepoResult{Head: head, Problem: "无法确认是私有仓库"}
 			case protocol.SparePack:
+				if q.Tip {
+					return protocol.SpareRepoResult{Head: head, Branch: "main", Commits: 1, Token: "base", Ref: "refs/alex/pack/base", Size: 3}
+				}
 				if d.commits == 0 {
 					return protocol.SpareRepoResult{Head: head, Dirty: d.dirty}
 				}
@@ -368,4 +376,150 @@ func TestSpareToolMovesSharedBranch(t *testing.T) {
 	if next.CWD != "/studio/todo" || dest.count(protocol.MethodSpareRepo) != 1 || d.did() != "far:update far:open far:sync" {
 		t.Fatalf("%s %s", next.CWD, d.did())
 	}
+}
+
+func TestSpareRemoteFailureStillStartsNewWork(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		name := "pack"
+		if cached {
+			name = "cached head"
+		}
+		t.Run(name, func(t *testing.T) {
+			d := newSpareDesk(t)
+			ctx := t.Context()
+			d.mu.Lock()
+			d.unreachable = !cached
+			d.mu.Unlock()
+			s := d.allow(t)
+			if cached {
+				d.mac.drop()
+				waitForCondition(t, 5*time.Second, func() bool { return !d.h.nodes.IsOnline(d.mac.id) }, "home still online")
+				d.mu.Lock()
+				d.unreachable = true
+				d.mu.Unlock()
+				s.refresh(ctx, d.h)
+				if st := s.state(ctx, d.h, d.far.id); st.Problem == "" || st.Head != strings.Repeat("a", 40) {
+					t.Fatalf("failed refresh discarded the prepared head: %+v", st)
+				}
+			} else if d.did() != "far:update mac:pack mac:read far:write far:update" {
+				t.Fatal(d.did())
+			}
+			before := d.did()
+			chat(t, d.h, "开工", map[string]string{"project_id": d.id, "node": "macbook-pro"})
+			cmd := d.far.dispatched(1)
+			w, ok := spareWorkAt(ctx, d.h, d.far.id, cmd.CWD)
+			if !ok || w.Base != strings.Repeat("a", 40) || d.did() != before+" far:update far:open" {
+				t.Fatalf("%+v %s", w, d.did())
+			}
+		})
+	}
+}
+
+func TestSpareSameDeviceNoFetchOrRepeatedReceipt(t *testing.T) {
+	d := newSpareDesk(t)
+	ctx := t.Context()
+	d.allow(t)
+	chat(t, d.h, "开工", map[string]string{"project_id": d.id, "node": "macbook-pro"})
+	cmd := d.far.dispatched(1)
+	w, ok := spareWorkAt(ctx, d.h, d.far.id, cmd.CWD)
+	if !ok {
+		t.Fatal(cmd.CWD)
+	}
+	// Complete a no-op check synchronously so absence of a receipt cannot
+	// pass merely because the background worker hasn't started.
+	d.mu.Lock()
+	d.syncResult = &protocol.SpareRepoResult{Head: w.Base, Dirty: 1}
+	d.mu.Unlock()
+	commitsHome(ctx, d.h, cmd.SessionID, []spareWork{w})
+	if said := openThread(t, d.h, cmd.ThreadID).said(); strings.Contains(said, w.Branch) || strings.Contains(said, "没有提交") {
+		t.Fatal(said)
+	}
+	head := strings.Repeat("b", 40)
+	d.mu.Lock()
+	d.syncResult = &protocol.SpareRepoResult{Head: head, Verified: head}
+	d.mu.Unlock()
+	d.far.answers(cmd, "提交了")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return strings.Contains(openThread(t, d.h, cmd.ThreadID).said(), "bbbbbbbbb · 已同步")
+	}, "no sync receipt")
+	d.mu.Lock()
+	d.unreachable = true
+	d.syncResult = &protocol.SpareRepoResult{Head: head}
+	d.mu.Unlock()
+	before := d.did()
+	chat(t, d.h, "只看一下", map[string]string{"thread_id": string(cmd.ThreadID)})
+	next := d.far.dispatched(2)
+	if next.CWD != cmd.CWD || d.did() != before {
+		t.Fatalf("fetched on same device: %s %s", next.CWD, d.did())
+	}
+	commitsHome(ctx, d.h, next.SessionID, []spareWork{w})
+	if said := openThread(t, d.h, cmd.ThreadID).said(); strings.Count(said, w.Branch) != 1 {
+		t.Fatal(said)
+	}
+}
+
+func TestSpareFailedHandoffNeverUsesOnlineHome(t *testing.T) {
+	d := newSpareDesk(t)
+	ctx := t.Context()
+	s := d.allow(t)
+	chat(t, d.h, "开工", map[string]string{"project_id": d.id, "node": "macbook-pro"})
+	cmd := d.far.dispatched(1)
+	head := strings.Repeat("b", 40)
+	d.mu.Lock()
+	d.syncResult = &protocol.SpareRepoResult{Head: head, Verified: head}
+	d.mu.Unlock()
+	d.far.answers(cmd, "提交了")
+	waitForCondition(t, 5*time.Second, func() bool {
+		return strings.Contains(openThread(t, d.h, cmd.ThreadID).said(), "bbbbbbbbb · 已同步")
+	}, "no sync receipt")
+	// Home is online and its original checkout exists. It answers resume
+	// without the expected HEAD. Do not retry there as an ordinary turn.
+	if why := refusedAt(t, d.h, map[string]any{"prompt": "换到原设备", "thread_id": cmd.ThreadID, "node": "mac", "harness": "fake"}); !strings.Contains(why, "交接提交") {
+		t.Fatal(why)
+	}
+	d.mac.none(t)
+	if !strings.HasSuffix(d.did(), "far:sync mac:resume") {
+		t.Fatal(d.did())
+	}
+	// The executor's repository tool has the same stop condition.
+	other := newStopDevice(t, d.h, "studio", func(dev *stopDevice, _ *domain.Node) { dev.version = "3.0.9" })
+	if err := saveSpares(ctx, d.h, d.id, spareChoice{Nodes: []domain.NodeID{d.far.id, other.id}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := spareHere(ctx, d.h, domain.Session{ThreadID: cmd.ThreadID, NodeID: other.id}, domain.Thread{}, "todo", "")
+	if _, pinned := errors.AsType[spareHandoffError](err); !pinned || s.state(ctx, d.h, other.id).Problem != "" {
+		t.Fatalf("failed handoff treated as ordinary failure: %v", err)
+	}
+}
+
+func TestSpareToolFallsBackForOrdinaryOpenFailure(t *testing.T) {
+	d := newSpareDesk(t)
+	s := d.allow(t)
+	d.mu.Lock()
+	d.broken = true
+	d.mu.Unlock()
+	chat(t, d.h, "找代码", map[string]string{"node": "macbook-pro"})
+	cmd := d.far.dispatched(1)
+	if _, why := calls(t, d.h, cmd, goToRepositoryTool, map[string]any{"name": "todo"}); why != "" {
+		t.Fatal(why)
+	}
+	d.far.answers(cmd, "换设备")
+	if next := d.mac.dispatched(1); next.CWD != "/work/near" || s.state(t.Context(), d.h, d.far.id).Problem == "" {
+		t.Fatalf("did not fall back: %s %s", next.CWD, d.did())
+	}
+}
+
+func TestSpareOrdinaryMoveCanRetryAtHome(t *testing.T) {
+	d := newSpareDesk(t)
+	d.allow(t)
+	first := chat(t, d.h, "先在这里做", map[string]string{"project_id": d.id, "node": "mac"})
+	d.mac.rest(1)
+	d.mu.Lock()
+	d.broken = true
+	d.mu.Unlock()
+	chat(t, d.h, "换一台做", map[string]string{"thread_id": string(first.ThreadID), "node": "macbook-pro"})
+	if next := d.mac.dispatched(2); next.CWD != "/work/near" || strings.Count(d.did(), "far:open") != 1 {
+		t.Fatalf("ordinary move was not retried at home: %s %s", next.CWD, d.did())
+	}
+	d.far.none(t)
 }

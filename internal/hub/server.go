@@ -720,8 +720,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var spare *spareWork
 	if s := among[node.ID].spare; s != nil {
 		if spare, err = s.open(ctx, h, node.ID, req.ThreadID); err != nil {
-			// A continuation must never silently start on another branch or directory.
-			if req.ThreadID != "" || len(among) == 1 {
+			if _, pinned := errors.AsType[spareHandoffError](err); pinned {
 				return SendResult{}, err
 			}
 			// It is not ready any more, so the next choice is made without it.

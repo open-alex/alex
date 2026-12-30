@@ -198,16 +198,32 @@ func carry(ctx context.Context, h *Hub, from, to domain.NodeID, token string, si
 	return nil
 }
 
-// A registered remote is authoritative. Only local-only projects use a pack.
+// Background preparation can use a pack from home when the remote is unreachable.
 func (s spareRepo) update(ctx context.Context, h *Hub, n domain.NodeID) (spareState, error) {
-	was := s.state(ctx, h, n)
-	q := protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: s.Branch}
+	return s.prepare(ctx, h, n, s.state(ctx, h, n), false)
+}
+
+// Opening a new task only waits briefly. Prefer a prepared head to waiting
+// for home, but allow a cold device to take a pack within the same budget.
+func (s spareRepo) prepare(ctx context.Context, h *Hub, n domain.NodeID, was spareState, quick bool) (spareState, error) {
+	if quick {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+	}
+	q := protocol.SpareRepoRequest{Step: protocol.SpareUpdate, ID: s.ID, Remote: s.Remote, Branch: s.Branch, Quick: quick}
+	if quick {
+		q.Branch = cmp.Or(was.Branch, s.Branch)
+	}
 	var got protocol.SpareRepoResult
 	err := error(say.Errorf("这个仓库没有远端"))
 	if s.Remote != "" {
 		got, err = spareCall(ctx, h, n, q, 10*time.Minute)
 	}
-	if s.Remote == "" && h.nodes.IsOnline(s.Home) {
+	if err != nil && quick && was.Head != "" {
+		return was, nil
+	}
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errOldDevice) && !errors.Is(err, errNodeOffline) && h.nodes.IsOnline(s.Home) {
 		tip, e := spareCall(ctx, h, s.Home, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: s.Dir, Branch: s.Branch, Tip: true, Have: was.Head}, time.Minute)
 		switch {
 		case e != nil:
@@ -224,7 +240,11 @@ func (s spareRepo) update(ctx context.Context, h *Hub, n domain.NodeID) (spareSt
 	if err != nil {
 		return was, err
 	}
-	return spareState{Head: got.Head, Branch: got.Branch}, nil
+	st := spareState{Head: got.Head, Branch: got.Branch}
+	if quick && (st.Head != was.Head || st.Branch != was.Branch) {
+		return st, s.keepState(ctx, h, n, st)
+	}
+	return st, nil
 }
 
 // open gives a conversation the directory it has there, or a new one.
@@ -233,11 +253,15 @@ func (s spareRepo) open(ctx context.Context, h *Hub, n domain.NodeID, tid domain
 		had := spareWorks(ctx, h, func(w spareWork) bool { return w.Thread == tid && w.Repository == s.ID })
 		if len(had) > 0 {
 			w := had[0]
-			if w.Handoff != "" && (w.synced() || n != w.Node) {
-				return s.resume(ctx, h, n, w)
-			}
 			if w.Node == n {
 				return &w, nil
+			}
+			if w.Handoff != "" {
+				next, err := s.resume(ctx, h, n, w)
+				if err != nil {
+					return nil, spareHandoffError{err}
+				}
+				return next, nil
 			}
 			if w.Remote != "" {
 				return nil, say.Errorf("「%s」还没有可核验的交接提交，请在 %s 继续", w.Name, nameOfDevice(ctx, h, w.Node))
@@ -247,11 +271,8 @@ func (s spareRepo) open(ctx context.Context, h *Hub, n domain.NodeID, tid domain
 	st := s.state(ctx, h, n)
 	if s.Remote != "" || st.Head == "" {
 		var err error
-		st, err = s.update(ctx, h, n)
+		st, err = s.prepare(ctx, h, n, st, true)
 		if err != nil {
-			return nil, err
-		}
-		if err = s.keepState(ctx, h, n, st); err != nil {
 			return nil, err
 		}
 	}
@@ -320,38 +341,43 @@ func saySpare(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.Sessi
 }
 
 // finishSpare serializes turn completion, retries and explicit moves.
-func (w *spareWork) finishSpare(ctx context.Context, h *Hub) (commits, dirty int, err error) {
+func (w *spareWork) finishSpare(ctx context.Context, h *Hub) (commits int, changed bool, err error) {
 	_, release := once(ctx, h, spareWorkKey+w.Key)
 	defer release()
 	raw, err := h.store.GetSystemState(ctx, spareWorkKey+w.Key)
 	if err != nil {
-		return 0, 0, err
+		return 0, false, err
 	}
 	if raw == "" { // it has been cleaned up
-		return 0, 0, nil
+		return 0, false, nil
 	}
 	var current spareWork
 	if err = json.Unmarshal([]byte(raw), &current); err != nil {
-		return 0, 0, err
+		return 0, false, err
 	}
 	if current.Node != w.Node || current.Dir != w.Dir {
-		return 0, 0, nil
+		return 0, false, nil
 	}
 	*w = current
 	w.At = h.now()
 	w.Pending = false
-	if w.Remote != "" {
-		if w.sync(ctx, h) || w.Handoff != "" && w.Head == w.Handoff {
-			w.Owed = false
-			return 0, w.Dirty, w.save(ctx, h)
-		}
-	} else {
+	if w.Remote == "" {
 		w.Problem = say.T("没有登记共享远端")
 	}
-	return w.bringHome(ctx, h)
+	if w.Remote != "" && (w.sync(ctx, h) || w.Handoff != "" && w.Head == w.Handoff) {
+		w.Owed = false
+	} else {
+		commits, err = w.bringHome(ctx, h)
+	}
+	// Compare with the record read under the lock, not the caller's possibly
+	// stale snapshot. Pending is transient and a baseline is not a new commit.
+	changed = w.Head != cmp.Or(current.Head, current.Base) || w.Handoff != current.Handoff ||
+		w.Sent != current.Sent || w.SentAs != current.SentAs || w.Owed != current.Owed ||
+		w.Head != w.Base && (w.Problem == "") != (current.Problem == "")
+	return commits, changed, errors.Join(err, w.save(ctx, h))
 }
 
-func (w *spareWork) bringHome(ctx context.Context, h *Hub) (commits, dirty int, err error) {
+func (w *spareWork) bringHome(ctx context.Context, h *Hub) (int, error) {
 	pack, err := spareCall(ctx, h, w.Node, protocol.SpareRepoRequest{Step: protocol.SparePack, Dir: w.Dir, Have: w.Sent}, time.Minute)
 	if err == nil && pack.Commits > 0 {
 		if err = carry(ctx, h, w.Node, w.Home, pack.Token, pack.Size); err == nil {
@@ -366,30 +392,27 @@ func (w *spareWork) bringHome(ctx context.Context, h *Hub) (commits, dirty int, 
 		w.Head, w.Dirty = pack.Head, pack.Dirty
 	}
 	w.Owed = err != nil
-	return pack.Commits, pack.Dirty, errors.Join(err, w.save(ctx, h))
+	return pack.Commits, err
 }
 
 func commitsHome(ctx context.Context, h *Hub, sid domain.SessionID, list []spareWork) {
 	for _, w := range list {
-		owed := w.Owed
-		commits, dirty, err := w.finishSpare(ctx, h)
-		home := nameOfDevice(ctx, h, w.Home)
-		var said []string
-		if sid != "" || commits > 0 || owed && w.synced() {
-			said = append(said, w.receipt(ctx, h))
+		commits, changed, err := w.finishSpare(ctx, h)
+		if !changed {
+			continue
 		}
+		home := nameOfDevice(ctx, h, w.Home)
+		said := []string{w.receipt(ctx, h)}
 		switch {
-		case err != nil && !owed:
+		case err != nil:
 			said = append(said, say.T("提交还没送回 %s：%s。Alex 会接着试", home, failureReason(ctx, h, err)))
-		case err == nil && commits > 0:
+		case commits > 0:
 			said = append(said, say.T("%d 个提交送回了 %s，在分支 %s 上", commits, home, w.SentAs))
 		}
-		if dirty > 0 && sid != "" {
-			said = append(said, say.T("还有 %d 个文件没有提交，只在 %s 上", dirty, nameOfDevice(ctx, h, w.Node)))
+		if w.Dirty > 0 && sid != "" {
+			said = append(said, say.T("还有 %d 个文件没有提交，只在 %s 上", w.Dirty, nameOfDevice(ctx, h, w.Node)))
 		}
-		if len(said) > 0 {
-			saySpare(ctx, h, w.Thread, sid, strings.Join(said, say.T("。")))
-		}
+		saySpare(ctx, h, w.Thread, sid, strings.Join(said, say.T("。")))
 	}
 }
 
@@ -429,12 +452,20 @@ func spareHere(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 	s, ok := spareCalled(ctx, h, func(s spareRepo) bool {
 		return slices.ContainsFunc(s.called, func(own string) bool { return strings.EqualFold(own, name) })
 	})
-	if !ok || !slices.Contains(s.ready(ctx, h), sess.NodeID) {
+	if !ok || !slices.Contains(s.Nodes, sess.NodeID) {
+		return nil, nil
+	}
+	if !slices.Contains(s.ready(ctx, h), sess.NodeID) && len(spareWorks(ctx, h, func(w spareWork) bool {
+		return w.Thread == sess.ThreadID && w.Repository == s.ID && (w.Node == sess.NodeID || w.Handoff != "")
+	})) == 0 {
 		return nil, nil
 	}
 	w, err := s.open(ctx, h, sess.NodeID, sess.ThreadID)
 	if err != nil {
-		return nil, err
+		if _, pinned := errors.AsType[spareHandoffError](err); pinned {
+			return nil, err
+		}
+		return nil, s.failed(ctx, h, sess.NodeID, err)
 	}
 	if w.synced() {
 		w.Pending = true
@@ -475,9 +506,6 @@ func (s spareRepo) refresh(ctx context.Context, h *Hub) {
 		if err != nil {
 			log.Printf("spare repository %s on %s: %v", s.Name, n, err)
 			st.Problem = failureReason(ctx, h, err)
-			if s.Remote != "" {
-				st.Head = ""
-			}
 		}
 		_ = s.keepState(ctx, h, n, st)
 	}

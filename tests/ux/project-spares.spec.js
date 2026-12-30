@@ -70,6 +70,8 @@ test("代码只在一台设备上：勾选另一台，它备好代码接活，�
     const branch = run(work, "rev-parse", "--abbrev-ref", "HEAD");
     const sha = run(work, "rev-parse", "HEAD").slice(0, 9);
     await expect(page.getByText(`ledger · ${branch} · ${sha}`, { exact: false })).toContainText("没有登记共享远端");
+    // The first turn only opened the directory. Only the second changed HEAD.
+    await expect(page.getByText(/ledger · alex\//)).toHaveCount(1);
     expect(run(repo, "show", branch + ":a.txt")).toBe("two");
     // 他自己的目录原样没动。
     expect(run(repo, "status", "--porcelain")).toBe("?? mine.txt");

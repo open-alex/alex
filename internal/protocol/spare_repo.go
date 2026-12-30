@@ -28,9 +28,10 @@ type SpareRepoRequest struct {
 	Branch string `json:"branch,omitempty"` // empty for the usual one of the remote
 	Key    string `json:"key,omitempty"`
 	Dir    string `json:"dir,omitempty"`
-	Base   string `json:"base,omitempty"` // first commit of this task
-	Tip    bool   `json:"tip,omitempty"`  // with pack: what Branch is at and not what is checked out
-	Have   string `json:"have,omitempty"` // a commit the other side has; with close: the one that has been brought away
+	Base   string `json:"base,omitempty"`  // first commit of this task
+	Quick  bool   `json:"quick,omitempty"` // bound a new task’s refresh on the device too
+	Tip    bool   `json:"tip,omitempty"`   // with pack: what Branch is at and not what is checked out
+	Have   string `json:"have,omitempty"`  // a commit the other side has; with close: the one that has been brought away
 	Token  string `json:"token,omitempty"`
 	Ref    string `json:"ref,omitempty"` // what the commit is called in the pack
 	Offset int64  `json:"offset,omitempty"`

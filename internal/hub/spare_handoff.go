@@ -14,6 +14,11 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
+// A failed handoff must never retry in the original checkout.
+type spareHandoffError struct{ error }
+
+func (e spareHandoffError) Unwrap() error { return e.error }
+
 func shortSpare(sha string) string { return sha[:min(9, len(sha))] }
 
 func (w spareWork) synced() bool {
@@ -124,6 +129,10 @@ func spareContinuation(ctx context.Context, h *Hub, req *SendRequest, last domai
 			if s, ok := spareCalled(ctx, h, func(s spareRepo) bool {
 				return s.Home == last.NodeID && s.Dir == last.CWD && s.Remote != "" && slices.Contains(s.Nodes, to)
 			}); ok {
+				if req.spareFailed != "" {
+					req.NodeName = ""
+					return inProject(ctx, h, anyOf(req.Nodes), s.Project, true)
+				}
 				return spots{to: {spare: &s}}, nil
 			}
 		}
