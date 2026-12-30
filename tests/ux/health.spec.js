@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, visit, capture } from "./fixture.js";
+import { test, expect, visit, capture, settledPanel } from "./fixture.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -47,6 +47,10 @@ for (const width of [1280, 390]) {
     await expect(row).toContainText(Math.round(device.Resources.memory) + "%");
     await expect(row).toContainText(Math.round(device.Resources.disk) + "%");
     await capture(page, "live-" + width);
+    if (width < 768) {
+      await row.scrollIntoViewIfNeeded();
+      await capture(page, "resources-" + width);
+    }
     const alarm = await board.locator(".hv-alarms").boundingBox();
     const load = await board.locator(".hv-load").boundingBox();
     const delay = await board.locator(".hv-delay").boundingBox();
@@ -69,6 +73,7 @@ for (const width of [1280, 390]) {
     await page.keyboard.press("Escape");
     await board.locator(".hv-row").first().click();
     await expect(page.getByRole("dialog")).toContainText("工作盘剩余");
+    await settledPanel(page.getByRole("dialog"));
     await capture(page, "device-" + width);
     await page.keyboard.press("Escape");
     if (width < 768) await board.getByRole("combobox", { name: "排序" }).selectOption("2");
@@ -85,6 +90,8 @@ for (const width of [1280, 390]) {
     await expect(page).toHaveURL("/telemetry");
     await expect(page.locator("main h1")).toHaveText("可观测与用量");
     await expect(board).toHaveCount(0);
+    await expect(page.getByText("输入缓存命中率", { exact: true })).toBeVisible();
+    await capture(page, "telemetry-" + width);
   });
 }
 
@@ -120,9 +127,12 @@ for (const width of [1280, 390]) {
     await board.locator(".hv-alert").filter({ hasText: "推送 p95" }).click();
     await expect(dialog).toContainText("没有可确认的越线时刻");
     await expect(dialog.locator(".hv-trace")).toHaveCount(0);
+    await settledPanel(dialog);
+    await capture(page, "missing-" + width);
     await page.keyboard.press("Escape");
     await board.locator(".hv-alert").filter({ hasText: "点按 p75" }).click();
     await expect(dialog).toContainText("越线时刻");
+    await settledPanel(dialog);
     await capture(page, "alert-" + width);
     await dialog.locator(".hv-trace").click();
     await expect(dialog).toHaveCount(0);
@@ -133,5 +143,9 @@ for (const width of [1280, 390]) {
     await expect(board.locator(".hv-delay .hv-legend")).toContainText("420 ms");
     await expect(board.locator(".hv-rule")).toHaveCount(2);
     await capture(page, "trace-" + width);
+    if (width < 768) {
+      await board.locator(".hv-delay").scrollIntoViewIfNeeded();
+      await capture(page, "trace-delay-" + width);
+    }
   });
 }

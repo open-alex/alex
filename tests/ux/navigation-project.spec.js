@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect, capture, visit, openSearch, bar } from "./fixture.js";
+import { test, expect, capture, settledPanel, visit, openSearch, bar, openMore } from "./fixture.js";
 import { openTree, sample, tree, thread, threads } from "./sidebar.js";
 
 test.use({ entry: "domain" });
@@ -13,15 +13,22 @@ for (const width of [1440, 390, 320]) {
 
     test("桌面菜单与手机底栏能到达每个页面，包含更多和设置下的入口", async ({ page }) => {
       test.setTimeout(70_000);
+      const status = page.waitForResponse("**/api/v1/status");
       await page.goto("/");
+      const response = await status;
+      expect(response.ok()).toBe(true);
+      const { version } = await response.json();
+      expect(new URL(page.url()).protocol).toBe("https:");
+      const routes = [];
       for (const [name, path] of [
         ["事项", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
         ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
         ["设置", "/settings"], ["渠道", "/channels"], ["Profile", "/profiles"],
-        ["模型", "/models"], ["可观测", "/telemetry"], ["总台", "/"],
+        ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"], ["总台", "/"],
       ]) {
         await visit(page, name);
         await expect(page, name).toHaveURL(path);
+        routes.push({ name, url: page.url() });
         if (name === "项目") {
           await expect(button(page, "创建第一个项目")).toBeVisible();
           await fits(page.locator("main"));
@@ -36,17 +43,49 @@ for (const width of [1440, 390, 320]) {
           await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
           await expect(button(page.locator("main"), "扫描设备")).toBeVisible();
           await expect(bar(page).locator('a[href="/repositories"]')).toHaveCount(0);
+          if (width < 768) {
+            const more = await openMore(page);
+            await expect(more.getByRole("menuitem", { name: "设备", exact: true })).toHaveAttribute("aria-current", "page");
+            await expect(more.getByRole("menuitem", { name: /^(仓库|运行状况|可观测)$/ })).toHaveCount(0);
+            await settledPanel(more, { parentDialog: true });
+            await capture(page, "more-on-device");
+            await page.keyboard.press("Escape");
+            await expect(more).toHaveCount(0);
+          }
+          await capture(page, "device-repositories");
+          await page.reload();
+          await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
           await views.getByRole("link", { name: "设备" }).click();
           await expect(page).toHaveURL("/nodes");
         } else if (name === "设备") {
           await page.locator("main").getByText("local", { exact: true }).filter({ visible: true }).first().click();
           await expect(page).toHaveURL(/\/nodes\/nod_/);
+        } else if (name === "设置") {
+          const settings = width < 768 ? page.getByRole("combobox", { name: "设置分类" }) : page.getByRole("navigation", { name: "设置分类" });
+          for (const [label, url] of [["运行状况", "/health"], ["可观测", "/telemetry"]]) {
+            if (width < 768) await expect(settings.locator(`option[value="${url}"]`)).toHaveText(label);
+            else await expect(settings.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", url);
+          }
+          await capture(page, "settings-entries");
+        } else if (name === "运行状况" || name === "可观测") {
+          const title = name === "运行状况" ? name : "可观测与用量";
+          await expect(page.locator("main h1")).toHaveText(title);
+          await expect(bar(page).locator('a[href="/health"], a[href="/telemetry"]')).toHaveCount(0);
+          await page.reload();
+          await expect(page).toHaveURL(path);
+          await expect(page.locator("main h1")).toHaveText(title);
+          await fits(page.locator("main"));
+          await page.locator("main .page-head").getByRole("link", { name: "设置", exact: true }).click();
+          await expect(page).toHaveURL("/settings");
         } else if (name === "Profile") {
           await button(page.locator("main"), "新建").first().click();
           await expect(page).toHaveURL("/profiles/new");
         }
         await fits(bar(page));
       }
+      await test.info().attach("navigation-" + width + ".json", {
+        body: JSON.stringify({ width, version, routes }, null, 2), contentType: "application/json",
+      });
     });
 
     test("项目页直接开对话，实际执行目录、项目归属和草稿都对得上", async ({ page, request, hubHome }) => {
@@ -66,6 +105,15 @@ for (const width of [1440, 390, 320]) {
       await button(page, "创建项目").click();
       await expect(page).toHaveURL(/\/projects\/prj_/);
       const projectURL = page.url();
+      await expect(page.locator("main").getByText("在哪里做", { exact: true })).toBeVisible();
+      await button(page, "调整").click();
+      const places = page.getByRole("dialog", { name: "在哪里做" });
+      await expect(places).toContainText("ledger");
+      await expect(places.getByLabel("项目名称")).toHaveCount(0);
+      await settledPanel(places);
+      await capture(page, "where-to-work");
+      await page.keyboard.press("Escape");
+      await expect(places).toHaveCount(0);
       await capture(page, "project");
       await button(page.locator("main"), "在项目中对话").click({ timeout: 3500 });
       await expect(page).toHaveURL("/c");

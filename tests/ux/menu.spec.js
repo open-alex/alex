@@ -1,5 +1,5 @@
 import { laptop } from "./device.js";
-import { test, expect, capture, corner, openAccount, searchBox, signOut } from "./fixture.js";
+import { test, expect, expectMenuChoices, capture, corner, openAccount, searchBox, signOut } from "./fixture.js";
 import { frames, sample, still } from "./sidebar.js";
 
 // 左栏上面的菜单：拖着排、收进「更多」、调整面板。排好的存在 Alex 那里，换一个浏览器也是这样。
@@ -61,7 +61,7 @@ test.describe("域名入口", () => {
     } finally { await other.close(); }
 
     const search = searchBox(page);
-    for (const [word, to] of [["仓库", "/repositories"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["可观测", "/telemetry"], ["渠道", "/channels"]]) {
+    for (const [word, to] of [["仓库", "/repositories"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["运行状况", "/health"], ["可观测", "/telemetry"], ["渠道", "/channels"]]) {
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill(word);
       await page.locator("[cmdk-group]").filter({ has: page.getByText("页面", { exact: true }) }).getByRole("option", { name: word }).click();
@@ -196,7 +196,7 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await capture(page, "row-menu");
   await page.getByRole("menuitem", { name: "调整菜单" }).click();
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page).getByRole("switch")).toHaveCount(9);
+  await expectMenuChoices(panel(page));
   await expect(panel(page).getByRole("switch", { name: "总台 留在菜单里" })).toBeDisabled();
   const shows = (name) => panel(page).getByRole("button", { name }).evaluate((el) => Number(getComputedStyle(el).opacity));
   await page.mouse.move(5, 5);
@@ -232,12 +232,13 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
 });
 
 test("全都留在菜单里就没有更多；正看着的页在更多里它自己打开；等你的事露在更多上", async ({ page }) => {
-  const all = ["/", "/progress", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings"];
+  const all = ["/", "/progress", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/health", "/telemetry"];
   const { layout } = await sample(page, { layout: { menu: { order: all, more: [], open: false } } });
   await page.goto("/");
   await expect(line(page, "设置")).toBeVisible();
   await expect(more(page)).toBeHidden();
   await expect(nav(page).locator('a[href="/repositories"]')).toHaveCount(0);
+  await expect(nav(page).locator('a[href="/health"], a[href="/telemetry"]')).toHaveCount(0);
   const [x, y] = await middle(page, line(page, "设置"));
   await page.mouse.move(x, y);
   await page.mouse.down();

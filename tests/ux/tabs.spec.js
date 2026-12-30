@@ -396,7 +396,7 @@ test.describe("手机", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("390px 没有标签栏，各页都没有横向滚动", async ({ page }) => {
     await sample(page);
-    for (const path of ["/", "/progress", "/c", "/c/thr_move", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/telemetry"]) {
+    for (const path of ["/", "/progress", "/c", "/c/thr_move", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/telemetry"]) {
       await page.goto(path);
       await expect(page.locator("main")).toBeVisible();
       await expect(strip(page)).toHaveCount(0);
@@ -410,7 +410,7 @@ test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
   const pages = [["/progress", "事项", "事项", "事项"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化与渠道"], ["/repositories", "设备", "仓库", "设备"],
-    ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "Profile", "Profile"], ["/models", "设置", "模型", "模型与执行器"], ["/telemetry", "设置", "可观测", "可观测与用量"]];
+    ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "Profile", "Profile"], ["/models", "设置", "模型", "模型与执行器"], ["/health", "设置", "运行状况", "运行状况"], ["/telemetry", "设置", "可观测", "可观测与用量"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的、标签上写的对得上", async ({ page }) => {
       test.setTimeout(60_000);

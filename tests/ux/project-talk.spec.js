@@ -36,6 +36,7 @@ for (const width of [1440, 390])
     await expect(page).toHaveURL(/\/c$/);
     await expect(composer).toBeFocused();
     await expect(page.locator("main .dock")).toContainText("缓存管控");
+    await capture(page, "no-folder-chat");
     await say("看看容量");
     await expect.poll(() => listed(request)).toMatchObject({ 看看容量: "缓存管控" });
 
@@ -95,7 +96,13 @@ test("新对话有草稿时，无目录项目从总台发出，重启后仍归�
   await expect(input).toHaveValue("留在新对话的草稿");
 });
 
-test("两个项目共用 Git 仓库，解除关联或清掉目录都不改变对话归属", async ({ page, request, hubHome }) => {
+for (const width of [1440, 390])
+  test(width + "px 两个项目共用 Git 仓库，解除关联或清掉目录都不改变对话归属", async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await checkSharedRepository(page, request, hubHome);
+  });
+
+async function checkSharedRepository(page, request, hubHome) {
   const path = join(hubHome, "shared");
   execFileSync("git", ["init", "-q", path]);
   const main = page.locator("main");
@@ -132,6 +139,18 @@ test("两个项目共用 Git 仓库，解除关联或清掉目录都不改变对
   await expect(chat.link).toBeVisible();
   await settledPanel(main);
   await capture(page, "shared-project");
+  await main.getByRole("link", { name: "看仓库" }).click();
+  await expect(page).toHaveURL(/\/repositories\?repo=.+/);
+  await page.reload();
+  const detail = page.getByRole("dialog");
+  await expect(detail.getByRole("link", { name: "日常项目" })).toHaveAttribute("href", "/projects/" + first);
+  const back = detail.getByRole("link", { name: "值班项目" });
+  await expect(back).toHaveAttribute("href", "/projects/" + second);
+  await settledPanel(detail);
+  await capture(page, "shared-repository");
+  await back.click();
+  await expect(page).toHaveURL("/projects/" + second);
+  await expect(chat.link).toBeVisible();
   await button("调整").click();
   await button("移除 shared").click();
   await button("保存关联").click();
@@ -143,11 +162,14 @@ test("两个项目共用 Git 仓库，解除关联或清掉目录都不改变对
   await expect(main.getByText(/还没有对话/)).toBeVisible();
   await expect(chat.link).toHaveCount(0);
   await button("在项目中对话").click();
-  await main.locator("[data-workdir-trigger]").click();
+  if (page.viewportSize().width < 768) {
+    await main.locator("[data-composer-add]").click();
+    await page.getByRole("menuitem", { name: /^项目/ }).click();
+  } else await main.locator("[data-workdir-trigger]").click();
   await page.getByRole("radio", { name: "不绑定目录" }).click();
   await expect(main.locator(".dock")).toContainText("日常项目");
   const note = await send("独立整理笔记", first);
   expect(note.session.CWD).toBe(".");
   await page.goto("/projects/" + first);
   await expect(note.link).toBeVisible();
-});
+}

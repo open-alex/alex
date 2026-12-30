@@ -547,7 +547,7 @@ test("各页读不到时都写没读到，不写成没有，重试能读回来",
   const nothing = /暂无|还没有|尚未|当前没有|没有未完结|没有需要|未接入|未开启|找不到|把一次讨论|把相关工作|没有匹配|没有可用|没有人|\b0\/0\b|0 启用|0 触发器|boom/;
   const api = (url) => url.pathname.startsWith("/api/v1/") && ![LIVE, ACCESS].includes(url.pathname);
   const wrong = [];
-  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/repositories", "/channels", "/knowledge", "/telemetry", "/automations", "/profiles"]) {
+  for (const path of ["/", "/progress", "/missions", "/projects", "/nodes", "/models", "/repositories", "/channels", "/knowledge", "/health", "/telemetry", "/automations", "/profiles"]) {
     await page.route(api, (r) => r.fulfill({ status: 500, body: "boom" }));
     await page.goto(site.origin + path);
     const retry = page.locator("main").getByRole("button", { name: "重试" });
