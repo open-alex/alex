@@ -35,7 +35,7 @@ func (r noteRig) tool(name string, args map[string]any) map[string]any {
 // a credential must not get there. How to reach somebody is no credential.
 func TestNoCredentialIsWrittenDown(t *testing.T) {
 	r := newNoteRig(t)
-	const key, word = "sk-abcdefghijklmnopqrstuvwx", "Tr0ub4dor&3"
+	const key, word = "sk-" + "abcdefghijklmnopqrstuvwx", "Tr0ub4dor&3"
 	said := r.tool("alex_kb_write", map[string]any{"kind": "doc", "title": "网关 " + key, "content": "入口在 /ops，找 lin@example.com。密码：" + word, "source_ref": "https://example.com/doc?key=" + word})
 	if note, _ := said["note"].(string); !strings.Contains(note, "[REDACTED]") {
 		t.Errorf("the model does not hear that something was left out: %v", said)

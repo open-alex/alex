@@ -86,7 +86,7 @@ func TestSAG2PipelineLinksVisibilityDegradationAndGovernance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(prv, append(raw, "sk-abcdefghijklmnopqrstuvwx\n"...), 0o600); err != nil {
+	if err = os.WriteFile(prv, append(raw, "sk-"+"abcdefghijklmnopqrstuvwx\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
