@@ -61,6 +61,7 @@ var (
 
 // The {…} in a path names what the door is about, in the words of may.
 var doors = map[string]door{
+	"POST /api/v1/health/timing": {who: onlyTheOwner},
 	// what the owner told Alex about himself, his projects and his work
 	"POST /api/v1/projects":                      {who: onlyTheOwner},
 	"DELETE /api/v1/projects":                    {who: ownerSettingsPage, say: say.Later("项目只有本人能删，请在网页的项目页里删")},

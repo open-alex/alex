@@ -1870,6 +1870,15 @@ func (h *Hub) runBotWS(ctx context.Context, cfg domain.FeishuConfig, appSecret s
 	}
 	if bot != nil {
 		opts = append(opts, bot.watch(h)...)
+	} else {
+		mark := func(up bool) {
+			h.feishuMgr.mu.Lock()
+			defer h.feishuMgr.mu.Unlock()
+			if h.feishuMgr.activeClient == activeCli {
+				h.feishuMgr.healthConnected = up
+			}
+		}
+		opts = append(opts, ws.WithOnReady(func() { mark(true) }), ws.WithOnReconnected(func() { mark(true) }), ws.WithOnReconnecting(func() { mark(false) }))
 	}
 	wsClient := ws.NewClient(strings.TrimSpace(cfg.AppID), strings.TrimSpace(appSecret), opts...)
 	if bot == nil {
@@ -1892,7 +1901,10 @@ func noteLacks(ctx context.Context, h *Hub, c *OpenLarkFeishuClient, app string)
 		feishuLog("没查到主机器人缺不缺权限: %v", err)
 	}
 	h.feishuMgr.mu.Lock()
-	h.feishuMgr.lacks = lacks
+	if h.feishuMgr.activeClient == c {
+		h.feishuMgr.healthChecked = err == nil && lacks != nil
+		h.feishuMgr.lacks = lacks
+	}
 	h.feishuMgr.mu.Unlock()
 	h.bus.Publish("feishu.status", h.FeishuStatus(ctx))
 	return lacks

@@ -602,6 +602,12 @@ def check(site, evidence, last, keep, interrupt, without_linux, quick, keep_task
             if not quick:
                 on_github(evidence, commit)  # 试装期间，检查可能已经挂了
             os.replace(trial / "before.zip", folder / "before.zip")
+            # The Hub can verify the snapshot still exists without reading the site configuration.
+            with contextlib.suppress(OSError):
+                with tempfile.NamedTemporaryFile(mode="w", dir=site.home, delete=False) as target:
+                    target.write(str(folder / "before.zip"))
+                    marker = Path(target.name)
+                marker.replace(site.home / ".last-release-snapshot")
         passed = True
     except Exception as error:
         record["reason"] = str(error)

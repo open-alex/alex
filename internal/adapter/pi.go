@@ -154,7 +154,7 @@ func (p *PiAdapter) execTurn(ctx context.Context, r *process, req protocol.Adapt
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
-	if err := cmd.Start(); err != nil {
+	if err := r.launch(cmd); err != nil {
 		p.emitError(req.SessionID, domain.ErrNotRun, redactSecret(fmt.Sprintf("start pi: %v", err), secretToRedact))
 		return
 	}

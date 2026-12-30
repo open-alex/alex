@@ -221,7 +221,7 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 
-	if err := cmd.Start(); err != nil {
+	if err := r.launch(cmd); err != nil {
 		c.emitError(req.SessionID, domain.ErrNotRun, fmt.Sprintf("start claude: %v", err))
 		return
 	}

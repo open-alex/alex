@@ -10,6 +10,7 @@ import (
 )
 
 type SSEEvent struct {
+	sent    time.Time
 	Type    string `json:"type"`
 	Payload any    `json:"payload,omitempty"`
 }
@@ -63,7 +64,7 @@ func (b *EventBus) Publish(evType string, payload any) {
 		return
 	}
 	b.revision.Add(1)
-	ev := SSEEvent{Type: evType, Payload: payload}
+	ev := SSEEvent{Type: evType, Payload: payload, sent: time.Now()}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for ch := range b.subs {
@@ -111,7 +112,7 @@ func (b *EventBus) ServeSSE(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				raw = []byte("{}")
 			}
-			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, raw)
+			_, _ = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.sent.UnixMilli(), ev.Type, raw)
 			flusher.Flush()
 		}
 	}
