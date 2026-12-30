@@ -55,6 +55,7 @@ type DaemonConfig struct {
 // and drives registered HarnessAdapters.
 type Daemon struct {
 	grant          *protocol.WorkspaceGrant
+	made           sync.Map   // directories made for a project since the start, by path
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
 	dirSlots       chan struct{}
@@ -73,6 +74,9 @@ type Daemon struct {
 
 	git  gitSeen
 	told told
+
+	originsMu sync.Mutex
+	origins   map[string]*originLook // the last one at each branch of a remote
 
 	mu         sync.Mutex
 	runCtx     context.Context
@@ -430,6 +434,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		TurnRights:       true,
 		Outsiders:        true,
 		ProjectDirs:      true,
+		MakesDirs:        true,
 		ProtocolVersion:  version.ProtocolVersion,
 		Version:          version.Version,
 		Commit:           version.Commit,
@@ -669,6 +674,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		d.finishes(func() { d.serveJob(ctx, c, msg) })
 	case protocol.MethodProjectProbe:
 		go d.serveProbe(ctx, c, msg)
+	case protocol.MethodFindCommit:
+		go answer(ctx, d, c, msg, d.findCommit(ctx))
 	case protocol.MethodTurnFile:
 		go d.serveTurnFile(ctx, c, msg)
 	case protocol.MethodNodeFSRead:

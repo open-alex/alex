@@ -413,6 +413,11 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
   const phone = await page.context().newPage();
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.goto("/c");
+  await phone.locator("main textarea:visible").fill("对照资料确定日期");
+  await control(phone, "button", "发送消息").click();
+  await expect(phone.locator("[data-turn-answer]")).toContainText("ack: 对照资料确定日期");
+  await phone.locator("main textarea:visible").blur();
+  const said = phone.locator("[data-user-message]");
   const tab = phone.locator(".mob-bnav [aria-current=page]");
   await expect(tab).toBeVisible();
   const readings = {};
@@ -421,7 +426,7 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
     const list = preset(page, mode);
     await expect(list).toBeVisible();
     expect((await list.locator("option").evaluateAll((all) => all.map((o) => o.value))).sort()).toEqual([...ids, "alex"].sort());
-    for (const id of ids) {
+    for (const id of ["alex", ...ids]) {
       await list.selectOption(id);
       await expect(page.locator("html")).toHaveAttribute("data-skin", id);
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
@@ -449,13 +454,29 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
         return all;
       });
       readings[mode + " " + id] = read;
-      for (const [pair, contrast] of Object.entries(read)) expect.soft(contrast, `${mode} ${id} ${pair}`).toBeGreaterThanOrEqual(4.5);
+      // Alex 用的是原型自己的配色，最浅的字在次级底色上不到 4.5，这里不查。
+      if (id !== "alex") for (const [pair, contrast] of Object.entries(read)) expect.soft(contrast, `${mode} ${id} ${pair}`).toBeGreaterThanOrEqual(4.5);
       const current = await contrastAt(page.locator(".settings-layout nav a[aria-current=page]"));
       expect.soft(current.contrast, `${mode} ${id} 当前分类`).toBeGreaterThanOrEqual(4.5);
       await expect(phone.locator("html")).toHaveAttribute("data-skin", id);
       await tab.evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
       read["手机当前页"] = +(await contrastAt(tab)).contrast.toFixed(2);
       expect.soft(read["手机当前页"], `${mode} ${id} 手机当前页`).toBeGreaterThanOrEqual(4.5);
+      read["本人消息"] = +(await contrastAt(said)).contrast.toFixed(2);
+      expect.soft(read["本人消息"], `${mode} ${id} 本人消息`).toBeGreaterThanOrEqual(4.5);
+      // 底色只由背景往前景调，三个通道走了同样远，就没有掺进强调色。
+      read["本人消息底色偏差"] = await said.evaluate((el) => {
+        const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true }), css = getComputedStyle(document.documentElement);
+        const rgb = (...layers) => {
+          for (const color of layers) { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); }
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+        };
+        const from = rgb(css.getPropertyValue("--skin-bg")), to = rgb(css.getPropertyValue("--skin-fg")), at = rgb(css.getPropertyValue("--skin-bg"), getComputedStyle(el).backgroundColor);
+        const gone = at.map((v, i) => v - from[i]), all = to.map((v, i) => v - from[i]);
+        const weight = gone.reduce((sum, v, i) => sum + v * all[i], 0) / all.reduce((sum, v) => sum + v * v, 0);
+        return Math.max(...gone.map((v, i) => Math.abs(v - weight * all[i])));
+      });
+      expect.soft(read["本人消息底色偏差"], `${mode} ${id} 本人消息的底是中性的`).toBeLessThanOrEqual(2);
     }
   }
   await test.info().attach("theme-contrast.json", { contentType: "application/json", body: JSON.stringify(readings, null, 1) });

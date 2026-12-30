@@ -235,6 +235,35 @@ func TestOrderToStopIsJudgedByWhatWasSaidLast(t *testing.T) {
 	}
 }
 
+// "Cancel" right after something else was finished must not end the one task that
+// runs, however sure the choice alone is.
+func TestAStopThatIsNoOrderIsAsked(t *testing.T) {
+	done, runs, more := Talk{ID: "T1", Title: "写周报"}, Talk{ID: "T2", Title: "备份", Running: true}, Talk{ID: "T3", Title: "翻译", Running: true}
+	for name, c := range map[string]struct {
+		talks  []Talk
+		just   Just
+		beside string
+		sure   float64
+		want   string
+	}{
+		"旁问说不是叫停":     {[]Talk{done, runs}, Just{In: "T1"}, none, .98, Unclear},
+		"主判断本来就没准":    {[]Talk{done, runs}, Just{In: "T1"}, none, .8, "stop_T2"},
+		"两边都说是叫停":     {[]Talk{done, runs}, Just{In: "T1"}, Stop, .98, "stop_T2"},
+		"旁问没答上":       {[]Talk{done, runs}, Just{In: "T1"}, "", .98, "stop_T2"},
+		"几件在跑，只停其中一件": {[]Talk{done, runs, more}, Just{In: "T1"}, none, .98, "stop_T2"},
+		"刚停过一件，这件也停":  {[]Talk{done, runs}, Just{In: "T1", Stopped: true}, none, .98, "stop_T2"},
+	} {
+		asked := 0
+		a, err := Ask(t.Context(), Route(c.talks, c.just, "取消"), func(context.Context, Question) (Answer, error) {
+			asked++
+			return Answer{Choice: "stop_T2", Sure: c.sure, Also: map[string]Answer{order: {Choice: c.beside, Sure: .86}}}, nil
+		})
+		if err != nil || a.Choice != c.want || asked != 1 || Settled(a, true) != (c.want != Unclear && c.sure >= SureToStop) {
+			t.Errorf("%s: asked %d times, %s %.2f %v", name, asked, a.Choice, a.Sure, err)
+		}
+	}
+}
+
 // Which of two running tasks is to stop gets asked once more, and only then.
 func TestAskAgainWhichToStop(t *testing.T) {
 	two := Route([]Talk{{ID: "T1", Title: "迁移", Running: true}, {ID: "T2", Title: "迁移"}, {ID: "T3", Title: "报表", Running: true}}, Just{}, "停一下迁移那件")

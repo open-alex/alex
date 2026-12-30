@@ -116,9 +116,9 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await expect(page.locator("[data-perm-trigger]")).toHaveText("自动");
   await runBy(page, { on: "local", by: "Fake" });
   const list = await models(page);
-  await list.getByRole("textbox", { name: "搜索模型" }).fill("FAST");
-  await expect(list.getByRole("radio", { name: /^fake/ })).toHaveCount(1);
-  await list.getByRole("radio", { name: "fake-fast", exact: true }).click();
+  await list.getByRole("combobox", { name: "搜索模型" }).fill("FAST");
+  await expect(list.getByRole("option", { name: /^fake/ })).toHaveCount(1);
+  await list.getByRole("option", { name: "fake-fast", exact: true }).click();
   await chat(page, "查看模型");
   const id = page.url().split("/").pop();
   const res = await (await request.get("/api/v1/threads/" + id)).json();
@@ -175,6 +175,8 @@ async function readingOnPhone(page, label) {
 }
 
 test("很长的原话整段留在对话里，折起后能展开看全，搜索能跳到中间那句", async ({ page, request }) => {
+  // 七百行的原话单独跑也要十几秒，机器忙时超过默认的 25 秒。
+  test.slow();
   await page.goto("/c");
   const lines = Array.from({ length: 700 }, (_, i) => "第 " + (i + 1) + " 条要求，按清单逐项核对后再往下做。");
   lines[350] = "中间的暗号是青石板，请记住。";

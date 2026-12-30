@@ -47,7 +47,6 @@ type upgradePlan struct {
 	Packages []domain.BootstrapTarget `json:"packages"`
 	// Interrupt is there while the device is at work.
 	Interrupt *interruption `json:"interrupt,omitempty"`
-	Jobs      bool          `json:"jobs,omitempty"` // the device refused: it does something that cannot be cut off
 }
 
 // A launch directory can be inside a project. Do not trust its bin/releases
@@ -219,9 +218,17 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid update request", http.StatusBadRequest)
 		return
 	}
+	stopped := true
+	if req.Action == "cancel" {
+		stopped = h.cancelUpgrade(ctx, n.ID)
+	}
 	targets := h.upgradePrograms()
 	plan, conn := h.planUpgrade(ctx, n, targets, version.Current())
-	if req.Action == "plan" {
+	if !stopped { // nothing under way, or the device is already replacing its program
+		writeJSON(w, http.StatusConflict, plan)
+		return
+	}
+	if req.Action == "plan" || req.Action == "cancel" {
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
@@ -245,7 +252,12 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "release unavailable", http.StatusConflict)
 			return
 		}
-		defer func() { _ = f.Close() }()
+		handed := false
+		defer func() {
+			if !handed {
+				_ = f.Close()
+			}
+		}()
 		sum := sha256.New()
 		size, err := io.Copy(sum, io.LimitReader(f, protocol.MaxProgramSize+1))
 		if err != nil || size != item.SizeBytes || hex.EncodeToString(sum.Sum(nil)) != item.SHA256 {
@@ -267,23 +279,14 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 		if plan.State == "ready" {
 			req.Interrupt = nil // it has become idle, and is to be so until the end
 		}
-		if err = h.pushProgram(ctx, n.ID, conn, item, plan.Commit, f, req.Interrupt); err != nil {
-			plan.State = "failed"
-			if errors.Is(err, errUpdateJobs) {
-				plan.State, plan.Jobs = "busy", true
-			}
-			if errors.Is(err, errUpdateBusy) {
-				plan.State = "busy"
-			}
-			if errors.Is(err, errNoReply) {
-				plan.State = "uncertain"
-			}
+		// The page follows it on the device, see upgradeOf. Leaving or reloading
+		// the page does not break it off.
+		handed = h.startUpgrade(ctx, n.ID, conn, item, plan.Commit, f, req.Interrupt)
+		plan.State = "installing"
+		if !handed {
 			writeJSON(w, http.StatusConflict, plan)
 			return
 		}
-		// Receipt only confirms delivery. The browser must see the replacement
-		// register on the same device ID with the advertised version and commit.
-		plan.State = "restart"
 		writeJSON(w, http.StatusAccepted, plan)
 		return
 	}
@@ -291,13 +294,15 @@ func (h *Hub) deviceUpgrade(w http.ResponseWriter, r *http.Request) {
 }
 
 var (
-	errUpdateBusy = errors.New("device busy during update")
-	errUpdateJobs = errors.New("device does something that cannot be cut off")
+	errUpdateBusy    = errors.New("device busy during update")
+	errUpdateJobs    = errors.New("device does something that cannot be cut off")
+	errUpdateChanged = errors.New("what runs is not what he agreed to cut off")
 )
 
 // pushProgram replaces the program of an idle device, or of one whose turns he agreed to
-// cut off, see upgradeRequest.Interrupt.
-func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader, agreed map[string]bool) error {
+// cut off, see upgradeRequest.Interrupt. These run on until the device replaces its program,
+// which is after run.commit: as long as he can cancel, nothing has been cut off.
+func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, src io.Reader, run *upgradeRun, agreed map[string]bool) error {
 	nh := h.nodes
 	cuts := agreed != nil
 	nh.mu.Lock()
@@ -322,29 +327,39 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 			}
 		}()
 	}
-	stands := func() bool {
+	stands := func() error {
 		if !cuts {
-			return !h.upgradeBusy(ctx, id) && h.slots.beginSwitch(id, c)
+			if h.upgradeBusy(ctx, id) {
+				return errUpdateBusy
+			}
+			return nil
 		}
 		nh.mu.RLock()
 		reported := c.reportedActive
 		nh.mu.RUnlock()
 		now, err := interrupts(ctx, h, id, reported)
-		return err == nil && now.agreedTo(agreed)
+		if err == nil && !now.agreedTo(agreed) {
+			err = errUpdateChanged
+		}
+		return err
 	}
-	if cuts && !stands() {
-		return errUpdateBusy
+	if cuts {
+		if err := stands(); err != nil {
+			return err
+		}
 	}
 	req := protocol.DeviceUpdate{Target: meta, FromCommit: from, Interrupt: cuts}
 	transfer := func() error {
 		reply, err := nh.callOn(ctx, id, c, protocol.MethodDeviceUpdate, req, 12*time.Second)
 		if err != nil {
 			var refused *protocol.WireError
+			// A device that turns the program down answers with the same code, so
+			// only its words tell a full disk from a turn that is running.
 			switch {
 			case !errors.As(err, &refused):
 			case cuts && refused.Code == protocol.CodeInUse:
 				return errUpdateJobs
-			case !cuts && refused.Code == protocol.CodeBusy: // an older device says so of a program it does not take, too
+			case refused.Code == protocol.CodeBusy && !strings.HasPrefix(refused.Message, protocol.UpdateRejected):
 				return errUpdateBusy
 			}
 			return err
@@ -380,8 +395,15 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 			return err
 		}
 		req.Offset += int64(len(req.Block))
+		run.sent(req.Offset)
 	}
-	if !stands() {
+	if err := stands(); err != nil {
+		return err
+	}
+	if !run.commit() {
+		return context.Canceled
+	}
+	if cuts && !h.slots.seal(id, c) || !cuts && !h.slots.beginSwitch(id, c) {
 		return errUpdateBusy
 	}
 	// The final block commits the program. No later turn may reach this

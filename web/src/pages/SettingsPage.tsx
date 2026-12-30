@@ -310,25 +310,26 @@ export function SettingsPage() {
   const url = (id: string) =>
     id === "profile" ? "/settings" : "/settings?section=" + id;
   return (
-    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <PageHead path="/settings">
+        <select
+          className="ws-input md:hidden"
+          aria-label={t`设置分类`}
+          value={current}
+          onChange={(e) => go(e.target.value.startsWith("/") ? e.target.value : url(e.target.value))}
+        >
+          {sections.map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+          <optgroup label={t`接入与用量`}>
+            {inside.map(({ path, name }) => <option key={path} value={path}>{name}</option>)}
+          </optgroup>
+        </select>
+      </PageHead>
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="workspace settings-view" key="settings">
-        <PageHead path="/settings">
-          <select
-            className="ws-input md:hidden"
-            aria-label={t`设置分类`}
-            value={current}
-            onChange={(e) => go(e.target.value.startsWith("/") ? e.target.value : url(e.target.value))}
-          >
-            {sections.map(([id, title]) => (
-              <option key={id} value={id}>
-                {title}
-              </option>
-            ))}
-            <optgroup label={t`接入与用量`}>
-              {inside.map(({ path, name }) => <option key={path} value={path}>{name}</option>)}
-            </optgroup>
-          </select>
-        </PageHead>
         <div className="settings-layout">
           <nav aria-label={t`设置分类`} className="hidden md:block">
             <span className="settings-caption">{t`个人`}</span>
@@ -410,6 +411,7 @@ export function SettingsPage() {
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

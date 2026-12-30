@@ -97,6 +97,9 @@
 .look .ax-now .hm-clock { font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
 @media (max-width: 767.98px) { .look [data-look=prose] .ax-process > .ax-worked { min-height: 38px; } }
 @media (max-width: 767.98px) { .look .ax-now { gap: 6px; font-size: calc(13px * var(--ax-scale)); } }
+/* 还没有步骤时，谁在做写在这一行，挨着「停下」。放不下就折行，不挤走「停下」。 */
+.look [data-look=prose] .ax-now > .ax-trace-source { flex: 0 1 auto; }
+.look .ax-now > .ax-trace-source + .ax-now-acts { margin-inline-start: 0; }
 .look .ax-now-acts { display: flex; flex: none; gap: 6px; margin-inline-start: auto; }
 
 /* 左边的提问刻度，停上去的那一道和它旁边的几道伸长。 */

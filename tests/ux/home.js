@@ -88,26 +88,27 @@ export async function runBy(page, { on, by, effort }) {
     await option(page, "执行器");
     await page.getByRole("group", { name: group }).getByRole("menuitemradio", { name: new RegExp("^" + name) }).click();
   }
-  if (effort) await (await efforts(page)).getByRole("menuitemradio", { name: new RegExp("^" + effort) }).click();
+  if (effort) {
+    await (await efforts(page)).getByRole("radio", { name: new RegExp("^" + effort) }).click();
+    // 选强度不收起单子，可以接着换型号。
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "模型" })).toHaveCount(0);
+  }
 }
-/** 思考强度的几档，和档位在同一张单子里。 */
+/** 思考强度的几档，和型号在同一张单子里。 */
 export async function efforts(page) {
-  await tiers(page);
-  return page.getByRole("group", { name: "思考强度" });
+  return (await models(page)).getByRole("radiogroup", { name: "思考强度" });
 }
-/** 桌面上点开的对话写的是它现在用的模型，新开的写档位。 */
-async function tiers(page) {
-  const chip = page.locator("[data-tier-trigger]");
-  if (await chip.count()) return chip.click();
-  await option(page, "档位");
+/** 挑档位的那张单子。桌面从挑模型的单子里进去，手机上自己一行。 */
+export async function tiers(page) {
+  if (page.viewportSize().width < 768) await option(page, "档位");
+  else await (await models(page)).getByRole("button", { name: /^档位/ }).click();
+  return page.getByRole("group", { name: "档位" });
 }
-/** 挑模型的那张单子。 */
+/** 挑模型和思考强度的那张单子。 */
 export async function models(page) {
   if (page.viewportSize().width < 768) await option(page, "模型");
-  else {
-    await tiers(page);
-    await page.getByRole("menuitem", { name: /^模型/ }).click();
-  }
+  else await page.locator("[data-tier-trigger]").click();
   return page.getByRole("dialog", { name: "模型" });
 }
 /** 挑目录的那张单子。 */
@@ -194,11 +195,18 @@ export async function more(page, name) {
 export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
 export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
 export const tally = (words, n) => new RegExp(`^${words} ${n}( 件)?$`);
-/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。 */
-export async function openBar(page) {
+/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。等他的几张卡也摊开，cards 写 false 就不摊。 */
+export async function openBar(page, { cards = true } = {}) {
   await expect(async () => {
     const panel = page.locator("[data-work-panel]");
     if (!(await panel.isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
     await expect(panel).toBeInViewport({ timeout: 1000 });
   }).toPass();
+  if (cards) await unfoldCards(page);
+}
+/** 等他的每一件收成一张卡，点一下摊开，里面才有内容和按钮。后来的一件也是收着的。 */
+export async function unfoldCards(page) {
+  const shut = page.locator("[data-owner-card] .ui-ai__card-main[aria-expanded=false]");
+  while (await shut.count()) await shut.first().click();
+  await expect.poll(() => page.locator("[data-owner-card]").evaluateAll((all) => all.some((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === "running"))), { message: "都摊开了，不再动" }).toBe(false);
 }

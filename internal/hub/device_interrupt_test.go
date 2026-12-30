@@ -3,6 +3,8 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,7 +67,8 @@ func agreedOn(plan upgradePlan) map[string]bool {
 
 func cutNow(t *testing.T, h *Hub, mac *stopDevice, agreed map[string]bool) error {
 	t.Helper()
-	return h.pushProgram(t.Context(), mac.id, h.nodes.conn(mac.id), cutTo, strings.Repeat("a", 40), strings.NewReader("abc"), agreed)
+	return h.pushProgram(t.Context(), mac.id, h.nodes.conn(mac.id), cutTo, strings.Repeat("a", 40), strings.NewReader("abc"),
+		&upgradeRun{tell: func() {}, view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload}}, agreed)
 }
 
 // He agrees to cut off what runs. What comes in meanwhile waits, and the turn goes on in
@@ -91,7 +94,7 @@ func TestUpgradeCutsOffWhatHeAgreedTo(t *testing.T) {
 		t.Fatalf("he is shown %+v", plan.Interrupt)
 	}
 	for what, agreed := range map[string]map[string]bool{"nothing": {}, "another turn": {"cmd_other": true}} {
-		if err := cutNow(t, h, mac, agreed); !errors.Is(err, errUpdateBusy) || asked.Load() != 0 {
+		if err := cutNow(t, h, mac, agreed); !errors.Is(err, errUpdateChanged) || asked.Load() != 0 {
 			t.Fatalf("agreed to %s: %v, and the device was asked %d times", what, err, asked.Load())
 		}
 	}
@@ -153,7 +156,7 @@ func TestUpgradeThatDoesNotCutOff(t *testing.T) {
 			asksToPush(mac, cmd)
 			waitForCondition(t, 5*time.Second, func() bool { return cutsBlocked(t, h, mac) != "" }, "it to ask")
 			mac.takesBlock()
-			if err := <-done; !errors.Is(err, errUpdateBusy) {
+			if err := <-done; !errors.Is(err, errUpdateChanged) {
 				t.Fatalf("it asks for approval now: %v", err)
 			}
 			if next := mac.dispatched(2); next.ThreadID != waits.ThreadID {
@@ -279,4 +282,92 @@ func TestWhatAnUpgradeWouldCutOff(t *testing.T) {
 			}
 		})
 	}
+}
+
+// While the program is on its way he can cancel, and nothing has been cut off: the turn
+// runs, also past an approval, and only what is new waits. Once he cannot any more, the
+// turn is cut off along with the old program.
+func TestTurnsRunUntilTheUpgradeCannotBeCancelled(t *testing.T) {
+	r := newUpgradeRig(t, "block")
+	inSettings(t, r.h, "default")
+	allow := func() {
+		r.h.nodes.mu.Lock()
+		r.h.nodes.conns[r.mac.id].interrupts = true
+		r.h.nodes.mu.Unlock()
+	}
+	allow()
+	chat(t, r.h, "跑一遍数据", nil)
+	cmd := r.mac.dispatched(1)
+	r.mac.opens(cmd)
+	asksToPush(r.mac, cmd)
+	waitForCondition(t, 5*time.Second, func() bool { return r.h.slots.Status(r.mac.id).WaitingApproval == 1 }, "it to ask")
+	r.agreed = map[string]bool{cmd.CommandID: true}
+	if !r.start() {
+		t.Fatal("not started")
+	}
+	r.waits()
+	if got := r.shows(domain.UpgradeRunning, domain.UpgradeDownload, ""); !got.Interrupts {
+		t.Errorf("the page is not told that it cuts something off: %+v", got)
+	}
+	later := chat(t, r.h, "再看一眼", map[string]string{"node": "studio"})
+	if !later.Queued {
+		t.Error("a turn began while the program was on its way")
+	}
+	if err := r.h.ResolveApproval(t.Context(), "apr_1", true, "owner", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, 5*time.Second, func() bool { return r.mac.count(protocol.MethodResolveApproval) == 1 }, "his answer to reach the turn")
+	if code := r.cancel(); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	r.shows(domain.UpgradeCancelled, domain.UpgradeDownload, "")
+	next := r.mac.dispatched(2)
+	if sess, err := r.h.store.GetSession(t.Context(), cmd.SessionID); err != nil || sess.Status != domain.SessionRunning || next.ThreadID != later.ThreadID || !r.h.nodes.IsOnline(r.mac.id) || r.mac.count(protocol.MethodInterruptTurn) != 0 {
+		t.Fatalf("cancelling was felt: %+v, then came %+v, %v", sess.Status, next, err)
+	}
+	for len(r.frames) > 0 {
+		if <-r.frames == "commit" {
+			t.Fatal("the program was replaced")
+		}
+	}
+
+	r.mac.opens(next)
+	waitForCondition(t, 5*time.Second, func() bool {
+		cut, _ := interrupts(t.Context(), r.h, r.mac.id, nil)
+		return len(cut.Turns) == 2 && cut.Turns[0].GoesOn && cut.Turns[1].GoesOn
+	}, "both to run")
+	r.hold, r.agreed = "commit", map[string]bool{cmd.CommandID: true, next.CommandID: true}
+	if !r.start() {
+		t.Fatal("cannot start again")
+	}
+	id := r.waits()
+	r.shows(domain.UpgradeRunning, domain.UpgradeInstall, "")
+	if code := r.cancel(); code != http.StatusConflict {
+		t.Fatal("cancelled too late", code)
+	}
+	r.mac.send(protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}, nil)
+	r.shows(domain.UpgradeRunning, domain.UpgradeRestart, "")
+	waitForCondition(t, 5*time.Second, func() bool { return !r.h.nodes.IsOnline(r.mac.id) }, "the old program to be let go")
+	r.returns("3.0.2", upgradeNew)
+	r.shows(domain.UpgradeDone, domain.UpgradeReconnect, "")
+	prior := []string{r.mac.dispatched(3).PriorCommandID, r.mac.dispatched(4).PriorCommandID}
+	if !slices.Contains(prior, cmd.CommandID) || !slices.Contains(prior, next.CommandID) {
+		t.Fatalf("they do not go on: %v", prior)
+	}
+}
+
+// The page says why a program was not replaced although he agreed.
+func TestUpgradeSaysWhatWasInTheWay(t *testing.T) {
+	r := newUpgradeRig(t, "commit")
+	r.h.nodes.mu.Lock()
+	r.h.nodes.conns[r.mac.id].interrupts = true
+	r.h.nodes.mu.Unlock()
+	r.agreed = map[string]bool{}
+	r.start()
+	r.mac.send(protocol.WireMessage{ID: r.waits(), Error: &protocol.WireError{Code: protocol.CodeInUse}}, nil)
+	r.shows(domain.UpgradeFailed, domain.UpgradeInstall, "jobs")
+	chat(t, r.h, "跑一遍数据", nil)
+	r.mac.dispatched(1)
+	r.start()
+	r.shows(domain.UpgradeFailed, domain.UpgradeDownload, "changed")
 }

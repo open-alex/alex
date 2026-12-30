@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -217,6 +218,7 @@ type ownerRequestArgs struct {
 	At          string             `json:"at"`
 	Commit      string             `json:"commit"`
 	Branch      string             `json:"branch"`
+	Directory   string             `json:"directory"`
 	Mission     domain.MissionID   `json:"mission_id"`
 	Thread      domain.ThreadID    `json:"thread_id"`
 	Confirmed   bool               `json:"confirmed"`
@@ -613,13 +615,7 @@ func (c *ownerCall) later(ctx context.Context) (store.OwnerRequest, error) {
 // repository to choose from.
 func projectAt(ctx context.Context, h *Hub, node domain.NodeID, dir string) (id string, leads bool, err error) {
 	projects, err := h.store.ListProjects(ctx)
-	var all []store.HostedProject
-	for _, p := range projects {
-		for _, f := range p.Folders {
-			all = append(all, store.HostedProject{ID: p.ID, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
-		}
-	}
-	at, found := store.MatchProject(all, node, []string{dir})
+	at, found := store.MatchProject(dirsOf(ctx, h, projects), node, []string{dir})
 	if !found {
 		return "", false, err
 	}
@@ -736,6 +732,12 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 		default:
 			q.Branch = "refs/heads/" + branch
 		}
+		if branch == "" {
+			return q, say.Errorf("请用 branch 写明提交要进哪个分支")
+		}
+		if err := findCommit(ctx, c.h, &q, c.sess, c.q.Directory, p); err != nil {
+			return q, say.Errorf("没有登记：%w。提交在别的目录里做的话，用 directory 写明那个目录", err)
+		}
 	case "ci":
 		q.Kind, q.Check = "check", cmp.Or(p.CIProbe, "ci")
 	case "mission", "conversation":
@@ -773,8 +775,8 @@ func (c *ownerCall) condition(ctx context.Context, p store.HostedProject, hosted
 	default:
 		return q, say.Errorf("until 只能是 time、commit、ci、mission 或 conversation")
 	}
-	if !hosted && (q.Kind == "git" || q.Kind == "check") {
-		return q, say.Errorf("这条对话没有关联能检查提交和 CI 的项目，登记不了这种等待。可以改等一段时间")
+	if !hosted && q.Kind == "check" {
+		return q, say.Errorf("这条对话没有关联能检查 CI 的项目，登记不了这种等待。可以改等一段时间")
 	}
 	return q, nil
 }
@@ -1095,11 +1097,18 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 	if name == "" {
 		name = say.T("新项目 %s", h.now().Local().Format("01-02 15:04:05"))
 	}
-	project, err := h.store.SaveProject(ctx, store.Project{Name: name})
+	at, err := c.projectDir(ctx, name)
 	if err != nil {
 		return none, err
 	}
-	defer func() { go considerRecent(context.WithoutCancel(ctx), h) }()
+	project, err := saveWithNewDir(ctx, h, store.Project{Name: name}, at)
+	if _, ok := errors.AsType[occupiedError](err); ok {
+		return none, say.Errorf("项目没有建：%w（%s）。问本人是用它还是换个名字，要用它就把 directory 写成这个路径再调一次", err, at.Path)
+	}
+	if err != nil {
+		return none, err
+	}
+	defer startFiling(ctx, h, project)
 	first := domain.Mission{Title: say.T("%s · 启动", name), AgentID: c.th.AgentID}
 	linked := say.T("它有自己的事项，这条对话仍留在原来的事项里。")
 	if c.th.MissionID == "" {
@@ -1112,7 +1121,34 @@ func (c *ownerCall) createProject(ctx context.Context) (store.OwnerRequest, erro
 		return none, err
 	}
 	h.bus.Publish("project.updated", map[string]any{"id": project})
-	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: say.T("已创建项目 [%s](/projects/%s)，%s", name, project, linked)}, nil
+	receipt := say.T("已创建项目 [%s](/projects/%s)，%s", name, project, linked)
+	if at != nil {
+		receipt += say.T("目录在 %s 的 %s。", nameOfDevice(ctx, h, at.NodeID), at.Path)
+	}
+	return store.OwnerRequest{Mission: first.ID, Project: project, Receipt: receipt}, nil
+}
+
+// projectDir is the directory a new project gets on the device of this conversation:
+// "new" for one of its name in the usual place, or the one he named, which may be there.
+func (c *ownerCall) projectDir(ctx context.Context, name string) (*newDir, error) {
+	dir := strings.TrimSpace(c.q.Directory)
+	if dir == "" {
+		return nil, nil
+	}
+	at := &newDir{NodeID: c.sess.NodeID, Path: dir, Reuse: true}
+	if dir != "new" {
+		return at, nil
+	}
+	top, err := c.h.nodes.projectDir(ctx, at.NodeID, protocol.ProjectDirRequest{})
+	if err != nil {
+		return nil, err
+	}
+	if top.NewIn == "" {
+		return nil, say.Errorf("这台设备上的 Alex 版本太旧，还不会建目录。先到设备页更新它，或者换一台")
+	}
+	name = strings.TrimLeft(strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(name), ". ")
+	at.Path, at.Reuse = filepath.Join(top.NewIn, cmp.Or(name, "project")), false
+	return at, nil
 }
 
 // missionReport answers how work stands, from the records alone: one mission, or

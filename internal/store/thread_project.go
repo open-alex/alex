@@ -123,6 +123,35 @@ func (s *Store) FileBack(ctx context.Context, was []WasFiled) error {
 	})
 }
 
+// MovedIn is a conversation that was put in a project, and where it had been.
+type MovedIn struct {
+	WasFiled
+	To string `json:"to"`
+}
+
+// TakeBack takes back what Alex filed by itself, and returns how many it was. The owner has
+// seen it and said no, so what had been in no project is kept out of all from now on. What
+// has been put elsewhere since stays there.
+func (s *Store) TakeBack(ctx context.Context, moved []MovedIn) (n int, err error) {
+	err = s.inOneGo(ctx, func(tx *sql.Tx) error {
+		for _, one := range moved {
+			res, err := tx.ExecContext(ctx, `UPDATE threads SET project_id=coalesce((SELECT id FROM projects WHERE id=?1),''),
+				project_by=iif(EXISTS(SELECT 1 FROM projects WHERE id=?1),?2,?5) WHERE id=?3 AND project_id=?4 AND project_by=?6`,
+				one.Project, one.By, string(one.ID), one.To, ByOwner.By, FiledByAlex)
+			if err != nil {
+				return err
+			}
+			back, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			n += int(back)
+		}
+		return nil
+	})
+	return n, err
+}
+
 // AskForProject reports whether to ask what project a conversation is about, and counts
 // it. Upto is all that the question is made of, and none is asked twice. There are three
 // for each set of projects.

@@ -182,6 +182,28 @@ func (s *Store) OpenToolRuns(ctx context.Context, sessionID domain.SessionID) ([
 	return scanToolRuns(rows)
 }
 
+// TurnBegan is when the sentence was said that a turn carries out. Another executor
+// that takes the turn over goes on with the same one.
+func (s *Store) TurnBegan(ctx context.Context, turn MissionMailboxItem) (time.Time, error) {
+	var at string
+	err := s.reader.QueryRowContext(ctx, `SELECT created_at FROM messages WHERE id=?`, turn.InputID).Scan(&at)
+	return parseTime(at), err
+}
+
+// StepsSince lists what was done in a conversation from then on.
+func (s *Store) StepsSince(ctx context.Context, threadID domain.ThreadID, from time.Time) ([]domain.ToolRun, error) {
+	rows, err := s.reader.QueryContext(ctx,
+		`SELECT id, session_id, thread_id, message_id, kind, tool, target,
+		        input_preview, '', status, duration_ms, started_at, completed_at,'',progress_before IS NULL
+		 FROM tool_runs WHERE thread_id=? AND rtrim(started_at,'Z')>=rtrim(?,'Z') ORDER BY rtrim(started_at,'Z'),rowid`,
+		threadID, from.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	return scanToolRuns(rows)
+}
+
 func (s *Store) ListToolRunsByThread(ctx context.Context, threadID domain.ThreadID, limit int) ([]domain.ToolRun, error) {
 	if limit <= 0 {
 		limit = 200

@@ -25,6 +25,8 @@ export interface Talk {
   at: number;
   harness?: string;
   project?: ThreadInfo["project"];
+  /** 归在哪个事项下，没有是空的 */
+  mission: string;
   topic?: Topic;
   no_matter?: boolean;
   device: string;
@@ -74,7 +76,7 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
   return {
     id: th.ID, title: act.title, mark, note: act.note, waits: own.length, status,
     failed: work ? own.some((item) => item.phase === "failed") : th.Status === "failed",
-    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, topic: th.topic, no_matter: th.no_matter,
+    unread: !!th.Unread, at: Date.parse(th.UpdatedAt) || 0, harness: th.latest_session?.harness, project: th.project, mission: th.MissionID, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
     pinned: Date.parse(th.pinned_at ?? "") || 0,
   };

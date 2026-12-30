@@ -42,6 +42,9 @@ func splitClassifier(t *testing.T, h *Hub, choices map[string]partAnswer) {
 				a = partAnswer{"B1", 0.999}
 			case "where", "order":
 				a = partAnswer{"none", 1}
+				if v := choices[state.Text]; k == "order" && strings.HasPrefix(v.choice, decide.Stop) {
+					a.choice = decide.Stop // as a model that tells the part to stop does
+				}
 			}
 			answers[k] = map[string]any{"choice": a.choice, "confidence": a.sure}
 		}

@@ -27,6 +27,11 @@
   color: var(--ink-2);
   border-radius: 12px;
 }
+.settings-layout nav a {
+  padding-block: 5px;
+  margin-bottom: 1px;
+  border-radius: 9px;
+}
 .settings-layout nav a:nth-child(3) {
   margin-top: 20px;
 }
@@ -71,7 +76,7 @@
 .profile-field,
 .profile-link {
   border-top: 1px solid var(--hairline);
-  padding: 18px 0;
+  padding: 13px 0;
   margin: 0;
   border-radius: 0;
 }
@@ -140,6 +145,10 @@
 .profile-field textarea {
   margin-top: 8px;
   max-width: 72ch;
+}
+/* Nothing written yet takes no more room than it needs. */
+.profile-field textarea:placeholder-shown:not(:focus) {
+  margin-top: 0;
 }
 .profile-field strong {
   font-size: 15px;
@@ -527,7 +536,7 @@ details[open] > .cap-grid .cap-name svg {
 .settings-caption:first-child {
   padding-top: 10px;
 }
-.settings-view .page-head select {
+.page-head select {
   background-color: var(--fill);
   font-weight: 550;
 }

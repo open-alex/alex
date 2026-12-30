@@ -209,7 +209,6 @@ export function AutomationsPage() {
                 <CardHeader
                   title={t`定时任务`}
                   description={t`到点提醒你，或者自己去做。在对话里说一声就能定，也能取消。`}
-                  action={triggersQ.data && <Badge size="sm">{triggers.length}</Badge>}
                 />
                 <CardContent>
                   {triggersQ.isLoading ? (

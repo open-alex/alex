@@ -106,7 +106,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 	if len(stops) == 1 {
 		stops[0].Means += ". Nothing else runs, so an order to stop, pause or drop it that names nothing means this one. Not when the user asks whether or why it stopped"
 		if just.Stopped {
-			stops[0].Means += ". As " + just.In + " is stopped already, to drop another one too means this one"
+			stops[0].Means += ". As " + just.In + " is stopped already, to drop another one too means this one. Not when the user says that only " + just.In + " was to stop"
 		}
 	} else if len(stops) > 1 {
 		stops = append(stops,
@@ -125,7 +125,7 @@ func route(talks []Talk, just Just, open, message string) Question {
 		also = append(also, isOrder(talks, just, said))
 	}
 	small := "small talk, or a general question about the assistant or unrelated to current work and just_before"
-	stands := "a current list of tasks across conversations: running, blocked or waiting for the user. Not UI feedback, continuation or a specific task or project"
+	stands := "a current list of tasks across conversations: running, blocked or waiting for the user, or what the assistant is busy with. Not UI feedback, continuation or a specific task or project"
 	switch just.In {
 	case Overall:
 		small += "; or merely that the user has seen the overall progress"
@@ -151,6 +151,32 @@ func route(talks []Talk, just Just, open, message string) Question {
 // otherwise return a progress card. Settled can also combine overall + recap.
 func ReviewOverall(a Answer) bool {
 	return a.Choice == Overall && a.Sure < SureEnough && Settled(a, false)
+}
+
+// What a sentence that sounds like a look at the progress can come to.
+const (
+	look   = "look"
+	change = "change"
+)
+
+// LookOrChange asks whether a sentence wants to be shown how the tasks stand, or
+// wants the product that shows them to be different. "Put a count there, so that
+// I know how many run" names all that a progress card has, and both Route and
+// ReplyKind take it for one with a certainty of 0.99. The wording is measured with
+// the sentences under "look_or_change" in cases.json: change one only together
+// with the other.
+func LookOrChange(message string) Question {
+	return Question{
+		Name: "look_or_change",
+		Ask:  "Is new_message a question about the tasks, or feedback on the product that shows them?",
+		State: struct {
+			Message string `json:"new_message"`
+		}{message},
+		Options: []Option{
+			{look, "a question: the user asks to be told or shown now how the tasks stand, how many run or wait, or to refresh that"},
+			{change, "feedback or a feature request: what some part of the product (page, sidebar, group, list, card, title, icon, notification) should show, contain or look like, or what is wrong with it. Also when the reason given is to know how many tasks run or wait"},
+		},
+	}
 }
 
 // ReplyKind separates the requested answer from the routing inventory. Device
@@ -261,11 +287,20 @@ func SaysNew(a Answer) bool {
 // conversations of the same name, or between the running work and some other
 // program. Then only the running work is shown and on offer. What is still
 // unsure after that is asked of the owner, as before, and so is what two certain
-// answers disagree on.
+// answers disagree on, and a stop that the question beside it takes for none.
+//
+// It also asks twice before a progress card, however sure the model is of that:
+// see LookOrChange. Without a sure answer to it the card stays.
 func Ask(ctx context.Context, q Question, put func(context.Context, Question) (Answer, error)) (Answer, error) {
 	a, err := put(ctx, q)
 	verb, _ := Target(a.Choice)
 	stopping := verb == Stop || verb == StopAll || verb == Unclear
+	if err == nil && verb == Stop && noOrder(q, a) {
+		if Settled(a, false) {
+			a.Choice = Unclear
+		}
+		return a, nil // asking again would leave out what it may be about instead
+	}
 	if err != nil || stopping && Settled(a, false) {
 		return a, err
 	}
@@ -285,6 +320,13 @@ func Ask(ctx context.Context, q Question, put func(context.Context, Question) (A
 	}
 	told := a.Also[order].Choice == Stop && a.Also[order].Sure >= SureToStop
 	if !ok || said.stopped || len(again.Options) == 0 || !told && (sum < SureToStop || !stopping) {
+		if ok && a.Choice == Overall && Settled(a, false) {
+			b, err := put(ctx, LookOrChange(said.Message))
+			a.Input, a.Cached, a.Output = a.Input+b.Input, a.Cached+b.Cached, a.Output+b.Output
+			if err == nil && b.Choice == change && b.Sure >= SureEnough {
+				a.Choice, a.Sure, a.Odds = New, b.Sure, nil
+			}
+		}
 		return a, nil
 	}
 	said.Talks = slices.DeleteFunc(slices.Clone(said.Talks), func(t Talk) bool { return !t.Running })
@@ -308,6 +350,25 @@ func (a Answer) oddsOf(choice string) float64 {
 		return a.Sure
 	}
 	return a.Odds[choice]
+}
+
+// noOrder tells whether the question beside the choice found no order to stop.
+// While a single task runs both ask the same, so a stop needs them to agree:
+// "cancel" right after something else was finished is about that. With several,
+// to stop one is to stop only a part, which is no order there. Right after a
+// stop, "that one too" is not told well from a comment on it.
+func noOrder(q Question, a Answer) bool {
+	said, ok := q.State.(heard)
+	if !ok || said.stopped || a.Also[order].Choice != none {
+		return false
+	}
+	running := 0
+	for _, t := range said.Talks {
+		if t.Running {
+			running++
+		}
+	}
+	return running == 1
 }
 
 // Halt asks only whether a sentence is an order to stop. That is all there is

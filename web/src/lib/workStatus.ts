@@ -40,6 +40,9 @@ export const forOwner = (data?: ProgressSnapshot) => [...(data?.owner ?? []), ..
 /** 没做完的。做到一半断了、不知道结果的也是。 */
 export const brokeOff = (item: ProgressItem) => item.phase === "failed" || item.phase === "outcome_unknown";
 
+/** 断了的这一件，在它那条对话里说一声「继续」就行。归了事项的用「直接干预」接着说。 */
+export const goesOn = (item: ProgressItem) => brokeOff(item) && !!item.thread_id && !item.mission_id;
+
 /** 在等什么，写成一句。 */
 export const waitLine = (wait: WaitInfo) =>
   wait.plain || (wait.kind === "time" ? t`到 ${wait.target} 接着做` : t`在等${wait.target}`);
@@ -47,9 +50,13 @@ export const waitLine = (wait: WaitInfo) =>
 /** 一件事现在怎么样，只写一句。正在做的写执行器最近说的，没说过就只写正在做，从不写它在跑哪条命令。 */
 export function stateLine(item: ProgressItem, wait?: WaitInfo) {
   if (wait?.state === "waiting" && !wait.broke && item.phase === "waiting") return waitLine(wait);
+  if (item.outcome) return item.outcome;
   if (item.phase === "replied" && item.mission_id) return t`已回复，没有独立核对过`;
   return item.step || (item.phase === "running" ? "" : item.detail) || t`正在做`;
 }
+
+/** 做完的那处改动上线没有。没有登记过等上线的，只说没有记录，不说没上。 */
+export const liveWord = ({ live }: ProgressItem) => (live ? { live: t`已上线`, queued: t`排队上线`, none: t`没有上线记录` }[live] : "");
 
 export type WorkLane = "owner" | "interrupted" | "doing" | "waiting" | "done" | "replied" | "idle";
 export interface WorkRow {
@@ -95,24 +102,17 @@ export function waitForMission(data: ProgressSnapshot | undefined, id: string) {
   return records.find((w) => w.state === "waiting") ?? records[0];
 }
 
+/** 同时在几栏里的，排在前面的算。 */
+const LANES = { owner: t`等你`, waiting: t`等条件`, doing: t`正在做`, replied: t`有结果，可以看了`, idle: t`待开始`, interrupted: t`已中断` };
+type Lane = keyof typeof LANES;
+const laneOf = (id: string, status?: ProgressSnapshot) =>
+  (Object.keys(LANES) as Lane[]).find((lane) => status?.[lane]?.some((row) => row.mission_id === id));
+
 // Resolve the live lane before falling back to the lifecycle state.
 // A newly saved mission can be active without a single dispatch.
 export function missionLane(id: string, status?: ProgressSnapshot) {
-  const isIn = (key: "owner" | "waiting" | "doing" | "idle" | "replied" | "interrupted") =>
-    status?.[key]?.some((row) => row.mission_id === id);
-  return isIn("owner")
-    ? t`等你`
-    : isIn("waiting")
-      ? t`等条件`
-      : isIn("doing")
-        ? t`正在做`
-        : isIn("replied")
-          ? t`有结果，可以看了`
-          : isIn("idle")
-            ? t`待开始`
-            : isIn("interrupted")
-              ? t`已中断`
-              : undefined;
+  const lane = laneOf(id, status);
+  return lane && LANES[lane];
 }
 
 export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
@@ -121,8 +121,10 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
     wait?.title && m.CurrentRevisionNo === 1
       ? wait.title
       : originalInstruction(m.Title);
+  // state 是给样式认的，不随界面语言变；label 是写给人看的。
+  const state = laneOf(m.ID, status) ?? m.Status;
   const label = missionLane(m.ID, status) ?? stateName(m.Status);
-  return { title, label, wait };
+  return { title, label, state, wait };
 }
 
 /** 事项写它本来的目标，每一处都一样。 */

@@ -18,6 +18,7 @@ import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { NodeState, NodeVersion, buildLabel, startTime } from "@/components/nodes/NodeVersion";
+import { upgrading } from "@/components/nodes/NodeUpgrade";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
 import { TopologyStage } from "@/components/nodes/TopologyStage";
@@ -33,7 +34,7 @@ export function NodesPage() {
   const [refreshErr, setRefreshErr] = useState<string | null>(null);
 
   const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
-  const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
+  const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, refetchInterval: (q) => (q.state.data?.some(upgrading) ? 1000 : false) });
   const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
 
   const nodes = nodesQ.data ?? [];
@@ -205,11 +206,8 @@ export function NodesPage() {
                                     style={{ background: online ? (n.ActiveSlots ?? 0) > 0 ? "var(--working)" : "var(--success)" : "var(--ink-3)" }}
                                   />
                                   <div className="min-w-0">
-                                    <div className="font-medium text-[var(--ink)]">{n.Name}</div>
+                                    <div className="font-medium text-[var(--ink)]" title={n.ID}>{n.Name}</div>
                                     <NodeVersion node={n} alex={alex} className="max-w-[300px]" />
-                                    <div className="hidden max-w-[120px] truncate font-mono text-[10.5px] text-[var(--ink-3)]/70 xl:block" title={n.ID}>
-                                      {n.ID}
-                                    </div>
                                   </div>
                                 </div>
                               </td>

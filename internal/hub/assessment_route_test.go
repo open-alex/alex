@@ -170,6 +170,39 @@ func TestAssessmentRouteInOwnerDM(t *testing.T) {
 	}
 }
 
+// A wish for a count of what runs reads like a question about what runs. It is
+// work to be done, and no progress card may come back for it.
+func TestAWishForACountIsWorkInOwnerDM(t *testing.T) {
+	const wish = "左边那两类对话旁边标个数吧，这样我一眼能看到几件在跑、几件等我点头"
+	for look, want := range map[string]string{"change": decide.New, "look": decide.Overall, "": decide.Overall} {
+		t.Run("answer "+look, func(t *testing.T) {
+			t.Parallel()
+			h, mac, mock, _ := ownerPhone(t)
+			d := sorted(t, h)
+			d.says(decide.Overall, "", .995)
+			d.mu.Lock()
+			d.look = look
+			d.mu.Unlock()
+			const id = "om_wish"
+			res := tellFeishu(t, h, id, wish)
+			route, err := h.store.RouteFor(t.Context(), id)
+			if err != nil || route.Choice != want || route.Waiting != "" || res.Asking != nil {
+				t.Fatalf("got %s (%s), want %s: %v", route.Choice, res.RouteAction, want, err)
+			}
+			if shown := strings.Contains(mock.under(id), "没有在等你的"); shown != (want == decide.Overall) {
+				t.Fatalf("progress shown: %t", shown)
+			}
+			if want == decide.Overall {
+				mac.noMore(0)
+				return
+			}
+			if cmd := mac.dispatched(1); !strings.HasPrefix(cmd.UserPrompt, wish) || cmd.ThreadID != res.ThreadID {
+				t.Fatalf("the wish was not handed on: %+v", cmd)
+			}
+		})
+	}
+}
+
 const (
 	assessmentTask   = "整理测试手册"
 	unrelatedProject = "无关的对账服务"

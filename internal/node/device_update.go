@@ -136,13 +136,23 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 		if errors.Is(err, errBusyUpdating) {
 			return d.writeWire(ctx, c, protocol.WireMessage{ID: msg.ID, Error: wireError(protocol.CodeBusy, err)})
 		}
-		return d.report(ctx, c, msg.ID, errors.New("device rejected the update"))
+		return d.report(ctx, c, msg.ID, rejectedUpdate(err))
 	}
 	reply := d.report(ctx, c, msg.ID, nil)
 	if replaced {
 		return ErrProgramUpdated
 	}
 	return reply
+}
+
+// The owner reads the cause on the page. Where the program is on this device is
+// left out: an error of a file carries its path, its cause does not.
+func rejectedUpdate(err error) error {
+	var cause syscall.Errno
+	if errors.As(err, &cause) {
+		err = cause
+	}
+	return fmt.Errorf("%s: %w", protocol.UpdateRejected, err)
 }
 
 func (p *programTransfer) receive(exe string, q protocol.DeviceUpdate, from version.Info) error {

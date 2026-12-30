@@ -66,6 +66,38 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await expect(page).toHaveURL("/");
     });
 
+    test("一件事和下一件之间隔得开，回答还是挨着它答的那句", async ({ page, request, site, hubHome }) => {
+      const device = await laptop(request, site);
+      try {
+        await page.goto("/");
+        for (const [text, result] of [["核对发布清单", "清单核对完了，有两处要改。"], ["整理值班手册", "手册理好了，一共九节。"]]) {
+          await say(page, text);
+          (await device.turn()).ends(result);
+          await expect(answers(page, result)).toBeVisible();
+        }
+        /** 每一行和上一行，看得见的字之间空着多少。 */
+        const gaps = () => page.locator("[data-timeline] :is([data-mine], [data-answer])").evaluateAll((all) => {
+          const at = all.map((el) => el.firstElementChild.getBoundingClientRect());
+          return at.slice(1).map((it, i) => Math.round(it.top - at[i].bottom));
+        });
+        await settled(page);
+        // 新来的那行淡进来时还在动，停稳了再量。
+        await page.locator("[data-timeline]").evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+        const [first, between, second] = await gaps();
+        for (const near of [first, second]) expect(near, "一问一答挨着").toBeLessThanOrEqual(16);
+        expect(between, "换了一件").toBeGreaterThanOrEqual(36);
+        await capture(page, "asked-and-answered");
+        // 两件一起交出去的，结果一件接一件地来。
+        earlier(hubHome, MINUTE);
+        await page.reload();
+        await expect(rows(page)).toHaveCount(4);
+        await expect(page.locator("[data-answer] + [data-answer]")).toHaveCount(1);
+        expect((await gaps()).at(-1), "两件的结果").toBeGreaterThanOrEqual(36);
+        await fits(page);
+        await capture(page, "one-after-another");
+      } finally { device.leave(); }
+    });
+
     test("送到了的回音来得慢，线上先有了那句：从头到尾只看得到一份", async ({ page }) => {
       await page.route(/\/api\/v1\/(chat|intake)\/send$/, async (route) => {
         const response = await route.fetch();
@@ -422,7 +454,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       expect(await top("[data-away]")).toBeGreaterThanOrEqual(await page.locator(".hm-banner").evaluate((el) => Math.round(el.getBoundingClientRect().bottom)));
     });
 
-    for (const [where, tall] of [["", 700], ["，那一行下面没几句、已经在最下面", 1200]])
+    for (const [where, tall] of [["", 640], ["，那一行下面没几句、已经在最下面", 1200]])
     test("停在那一行以后，上面才冒出一条提示、长出一截，那一行还露全" + where, async ({ page, request, hubHome }) => {
       await page.setViewportSize({ width, height: tall });
       await jobs(request);

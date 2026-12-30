@@ -2,7 +2,7 @@
   width: 100%;
   max-width: 1020px;
   margin-inline: auto;
-  padding: 0 42px 84px;
+  padding: 18px 42px 84px;
   overflow-wrap: anywhere;
   font-size: 14px;
 }
@@ -40,11 +40,19 @@
   font-weight: 600;
   box-shadow: 0 1px 4px #0001;
 }
+/* Beside the title it is as tall as the buttons across from it. */
+.page-name > .ws-views {
+  flex: none;
+  margin: 0 0 0 6px;
+  padding: 2px;
+}
+.page-name > .ws-views a {
+  padding: 3px 11px;
+  font-size: 12.5px;
+}
 .ws-views span,
 .ws-code {
-  font:
-    12px ui-monospace,
-    monospace;
+  font: 12px var(--aui-font-mono);
   color: var(--ink-3);
 }
 .ws-lane {
@@ -58,26 +66,32 @@
   font-weight: 600;
   margin-bottom: 8px;
 }
-.ws-lane article,
+.ws-lane article:where(:not(.ui-ap)),
 .ws-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px 16px;
   border-bottom: 1px solid var(--hairline);
-  padding: 16px 2px;
   font-size: 13px;
 }
-.ws-lane[data-progress-group="owner"] article {
-  padding: 14px 18px;
-  background: color-mix(in srgb, var(--attention-fg) 5%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--attention-fg) 22%, var(--hairline));
-  border-radius: 16px;
-  margin: 10px 0;
+.ws-lane article:where(:not(.ui-ap)) {
+  flex-wrap: wrap;
+  padding: 16px 2px;
 }
-.ws-lane article > *,
-.ws-row > * {
+/* What waits for him has a frame. The colour stays on the mark in its heading and its badges. */
+.ws-lane[data-progress-group="owner"] article:where(:not(.ui-ap)) {
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin: 8px 0;
+}
+.ws-lane article > * {
   min-width: 0;
+}
+/* An approval has no frame. A line keeps it from the next one, the other rows have a frame. */
+.ws-lane .ui-ap + .ui-ap {
+  border-top: 1px solid var(--border);
 }
 /* One thing takes two lines: what it is and when, then how it stands. The rest is behind "详情". */
 .ws-lane article.ws-item {
@@ -119,6 +133,41 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* What came of it is one sentence, and all of it is there to read. */
+.ws-lane[data-progress-group="done"] .ws-item-now {
+  align-items: baseline;
+}
+.ws-lane[data-progress-group="done"] .ws-item-now p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+}
+.ws-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.ws-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--working-fg);
+}
+.ws-live[data-live="live"]::before {
+  background: var(--success-fg);
+}
+.ws-live[data-live="none"] {
+  color: var(--ink-3);
+}
+.ws-live[data-live="none"]::before {
+  background: none;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 .ws-item-fold {
   display: inline-flex;
@@ -163,24 +212,67 @@
   padding: 4px 1px;
   color: var(--ink-2);
 }
-.ws-lane article h3 {
+.ws-lane article:where(:not(.ui-ap)) h3 {
   font-size: 15px;
   font-weight: 590;
   line-height: 1.5;
 }
-.ws-lane article p,
-.ws-row p {
+.ws-lane article:where(:not(.ui-ap)) p {
   line-height: 1.75;
   color: var(--ink-2);
   margin-top: 4px;
 }
+/* All of them, one after another: the name and how it stands on the left, and on the right columns that line up from row to row. */
 .ws-row {
+  padding: 11px 0;
   color: var(--ink);
   text-decoration: none;
-  padding: 17px 9px;
 }
 .ws-row:hover {
   background: var(--fill);
+  box-shadow: -8px 0 var(--fill), 8px 0 var(--fill);
+}
+.ws-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.ws-row-main > * {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.ws-row-main strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.ws-row-main p {
+  margin: 2px 0 0;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.ws-row-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+}
+.ws-row-meta time {
+  min-width: 76px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ws-row-meta .ws-code {
+  min-width: 62px;
+  text-align: right;
+}
+.ws-row-meta .ws-state {
+  min-width: 58px;
+  padding: 0;
+  background: none;
 }
 .ws-form {
   display: flex;
@@ -256,7 +348,7 @@
 }
 @media (max-width: 767px) {
   .workspace {
-    padding: 0 16px 24px;
+    padding: 14px 16px 24px;
   }
   .ws-views {
     width: 100%;
@@ -266,8 +358,21 @@
     flex: 1;
     padding: 9px 4px;
   }
-  .ws-lane[data-progress-group="owner"] article {
+  .ws-lane[data-progress-group="owner"] article:where(:not(.ui-ap)) {
     padding: 12px 14px;
+  }
+  /* Nothing here can be pointed at to read the rest of a name, so it gets a second line. */
+  .ws-lane .ws-item-top {
+    align-items: baseline;
+  }
+  .ws-lane .ws-item-top h3 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+  .ws-lane .ws-item-now {
+    align-items: baseline;
   }
   /* The owner has to read these to decide, and there is nothing to point at them with. */
   .ws-lane[data-progress-group="owner"] .ws-item-now p {
@@ -280,11 +385,28 @@
     min-height: 32px;
   }
   .ws-row {
-    padding: 14px 0;
-    gap: 9px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-block: 12px;
   }
-  .ws-row time {
-    display: none;
+  /* With a mark in front, the mark stays beside the name. */
+  .ws-row:has(> :not(.ws-row-main):first-child) {
+    flex-flow: row wrap;
+    gap: 3px 10px;
+  }
+  .ws-row > :not(.ws-row-main):first-child ~ .ws-row-main {
+    flex: 1 1 calc(100% - 40px);
+  }
+  .ws-row > :not(.ws-row-main):first-child ~ .ws-row-meta {
+    flex-basis: 100%;
+    padding-inline-start: 24px;
+  }
+  .ws-row-meta > * {
+    min-width: 0 !important;
+  }
+  .ws-row-meta .ws-code {
+    margin-left: auto;
   }
   .ws-input {
     max-width: 100%;
@@ -318,18 +440,18 @@
   border-radius: 50%;
   flex: none;
 }
-.ws-state[data-status="等你"] {
+.ws-state[data-status="owner"] {
   color: var(--attention-fg);
   background: var(--attention-soft);
 }
-.ws-state[data-status="正在做"] {
+.ws-state[data-status="doing"] {
   color: var(--working-fg);
   background: var(--working-soft);
 }
-.ws-state[data-status="已完成"] {
+.ws-state[data-status="completed"] {
   color: var(--success-fg);
 }
-.ws-state[data-status="失败"] {
+.ws-state[data-status="failed"] {
   color: var(--danger-fg);
 }
 .ws-detail .ws-subnav {
@@ -341,22 +463,7 @@
 .ws-detail .ws-subnav + div div {
   scroll-margin-top: 58px;
 }
-@media (max-width: 767px) {
-  .ws-row time {
-    display: inline;
-    font-size: 11px;
-  }
-  .ws-row {
-    position: relative;
-    padding-bottom: 26px;
-  }
-  .ws-row time {
-    position: absolute;
-    bottom: 5px;
-    left: 1px;
-  }
-}
-.workspace select:not([multiple]) {
+:is(.workspace, .page-head) select:not([multiple]) {
   appearance: none;
   padding-right: 31px;
   background-image:
@@ -368,7 +475,7 @@
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
-.ws-state[data-status="待核对"] {
+.ws-state[data-status="needs_review"] {
   color: var(--attention-fg);
   background: var(--attention-soft);
 }

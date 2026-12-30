@@ -27,13 +27,16 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
 import { OwnerAsk } from "@/components/OwnerAsk";
+import { keep } from "@/components/shell/tabs";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
+import { toSend } from "@/lib/mention";
 import { contents, isGoing, NEW, noDevice, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
+import { useGoOn } from "@/lib/useGoOn";
 import { useWorkStatus } from "@/lib/workStatus";
 
 const CITABLE = 6;
@@ -354,6 +357,7 @@ export function ChatPage() {
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
     setErrMsg(null);
+    if (activeId) keep(activeId);
     // 他刚说的那句排在最后，不管正翻到哪儿都看得见。别的都不会把页面拉下去。
     requestAnimationFrame(() => talk.current?.toEnd());
     void handOver(draftId, it, {
@@ -363,11 +367,11 @@ export function ChatPage() {
       away: noOnlineNodes && !canStop ? () => noDevice(qc) : undefined,
       post: async (id, { picked = {} }) => {
         const how = await payload(id, picked);
-        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), external_msg_id, from_chat_page: true });
+        return (external_msg_id) => api.sendChat({ ...how, ...contents(it), mentions: toSend(it.text, picked.mentions), external_msg_id, from_chat_page: true });
       },
     });
-    // 引用只管这一句，已经跟着它走了；没送到会一起回来。
-    if (!what) choose({ quote: undefined });
+    // 引用和点名只管这一句，已经跟着它走了；没送到会一起回来。
+    if (!what) choose({ quote: undefined, mentions: undefined });
   };
 
   const handleOpenDiff = useCallback((path?: string) => {
@@ -389,14 +393,7 @@ export function ChatPage() {
   const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.length) send(t`继续`); } });
 
   /** 右栏是同一份「现在」。别的事说「继续」，就在它那条里说，人不离开这儿。 */
-  const goOnIn = useCallback((thread_id: string) => {
-    void handOver("home", { ...sentence(t`继续`), picked: {} }, {
-      arrived: () => ["thread", "threads", "timeline", "progress", "status"].forEach((key) => void qc.invalidateQueries({ queryKey: [key] })),
-      away: noOnlineNodes ? () => noDevice(qc) : undefined,
-      post: async (_, it) => (external_msg_id) => api.sendChat({ ...contents(it), thread_id, external_msg_id }),
-    });
-  }, [qc, noOnlineNodes]);
-  const work = useWork(goOnIn, activeId);
+  const work = useWork(useGoOn(), activeId);
   const openTask = missionID && !paneOpen ? () => {
     work.pick({ id: missionID, thread: activeId });
     setPanel(true);

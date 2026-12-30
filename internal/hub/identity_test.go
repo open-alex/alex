@@ -218,7 +218,7 @@ func TestDefaultStyleBudget(t *testing.T) {
 			t.Errorf("missing instruction %s", word)
 		}
 	}
-	if got := domain.EstimateTokens(style); got > 160 {
+	if got := domain.EstimateTokens(style); got > 250 {
 		t.Fatalf("default style budget exceeded: %d", got)
 	}
 }

@@ -226,6 +226,7 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
   const stopped = page.locator("[data-progress-state=outcome_unknown]");
   await expect(stopped.locator("article")).toBeInViewport();
   await expect(stopped).toContainText("不会自动重发");
+  await expect(stopped.getByRole("button", { name: "接着做", exact: true })).toHaveCount(0); // 这一条是直接写进库里的，没有说过话
   await expect(page.locator("[data-progress-lane=owner] article")).toHaveCount(
     0,
   );

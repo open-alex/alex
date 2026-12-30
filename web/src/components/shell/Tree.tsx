@@ -4,7 +4,7 @@ import { Archive } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api } from "@/api/client";
-import { useStays } from "@/components/look/Fold";
+import { Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Head, Item, Line, Menu } from "@/components/look/Menu";
 import { useProjectTalk } from "./useProjectTalk";
@@ -13,12 +13,16 @@ import { useOnly } from "@/components/topics/only";
 import { TopicMenu } from "@/components/topics/TopicMenu";
 import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
+import { MergeProject } from "@/components/MergeProject";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
+import { keep } from "./tabs";
 import { active, grouped, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { useArrivals, useFilingNow } from "./filed";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
+import { inHisOrder, useProjectOrder } from "./useProjectOrder";
 import { usePin } from "./usePin";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
 
@@ -86,7 +90,9 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const isCurrent = (talk: Talk) => talk.id === current;
   /** 正在找、在筛，对得上的都摊开着，这时候不能收。 */
   const spread = filter !== "all" || narrowed || !!quick;
-  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
+  // 刚建的项目正往里归，那一组就算还空着也列出来，写着看到第几条。
+  const now = useFilingNow(), filing = by === "project" && canPin && !spread && now?.running ? now : undefined;
+  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || Date.now() - x.at < QUIET));
   const twigOpen = (twig: Twig) => spread || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
   /** 先记下来的先丢：接口只收这么多。 */
   const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
@@ -95,11 +101,15 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const box = useRef<HTMLDivElement>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data ?? [];
   const { drag, onPointerDown } = useFiling(box, projects, by === "project" && canPin);
-  const listed = groups.map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
+  const canOrder = by === "project" && canPin;
+  const listed = (canOrder ? inHisOrder(groups, layout.projects) : groups).map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
   // 平时不列空的项目；拖着的时候都要放得进去，排在没归项目的上面。
   const empty = drag ? [...projects, { id: "", name: t`没归项目` }].filter((p) => !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
-  const shown = [...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
+  const awaited = filing && !drag ? projects.filter((p) => filing.for.includes(p.id) && !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
+  const shown = [...awaited, ...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
   const pins = pinned.filter(fits);
+  const place = useProjectOrder(box, canOrder ? shown.flatMap(({ g }) => g.id || []) : []);
+  useArrivals(box, by === "project" && canPin && !spread && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
   const count = (f: Filter) => (f === "wait" ? (narrowed ? waiting(talks) : owner) : talks.filter((x) => passes(x, f)).length);
   const elsewhere = filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
   const allShut = !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
@@ -107,6 +117,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
   const [roving, setRoving] = useState("");
   const [hue, setHue] = useState({ open: false, id: "", name: "" });
   const dot = useRef<HTMLElement>(null);
+  const [merging, setMerging] = useState({ open: false, id: "", name: "" });
   const recolor = (id: string, name: string, from: HTMLElement) => {
     dot.current = from;
     setHue({ open: true, id, name });
@@ -180,6 +191,20 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
       <div className="sbb hm-tree" data-tree="rails">
         <div className="sh sb-proj-head">
           <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total}</span>}</span>
+          {(!!quick || unreadCount > 0 || failedCount > 0) && (
+            <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
+              {(unreadCount > 0 || quick === "unread") && (
+                <button type="button" aria-pressed={quick === "unread"} onClick={() => {
+                  setFilter("all"); setQuick(quick === "unread" ? "" : "unread");
+                }}>{t`未读`} <span>{unreadCount}</span></button>
+              )}
+              {(failedCount > 0 || quick === "failed") && (
+                <button type="button" aria-pressed={quick === "failed"} onClick={() => {
+                  setFilter("all"); setQuick(quick === "failed" ? "" : "failed");
+                }}>{t`失败`} <span>{failedCount}</span></button>
+              )}
+            </div>
+          )}
           <button type="button" className="ibtn" aria-label={t`新建对话`} title={t`新建对话`} onClick={() => {
             onNew?.();
             newTalk();
@@ -195,21 +220,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
           setFinding(false);
           finder.current!.focus();
         }} />}
-        {(!!quick || unreadCount > 0 || failedCount > 0) && (
-          <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
-            {(unreadCount > 0 || quick === "unread") && (
-              <button type="button" aria-pressed={quick === "unread"} onClick={() => {
-                setFilter("all"); setQuick(quick === "unread" ? "" : "unread");
-              }}>{t`未读`} <span>{unreadCount}</span></button>
-            )}
-            {(failedCount > 0 || quick === "failed") && (
-              <button type="button" aria-pressed={quick === "failed"} onClick={() => {
-                setFilter("all"); setQuick(quick === "failed" ? "" : "failed");
-              }}>{t`失败`} <span>{failedCount}</span></button>
-            )}
-          </div>
-        )}
-        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={count} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
+        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={ready ? count : undefined} onPick={(next) => { setQuick(""); setFilter(next); }} /></div>
         {(narrow.node || narrow.place) && (
           <div className="hm-narrow">
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
@@ -219,7 +230,7 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
         {words && failed && <p role="alert" className="companion-host-empty">{t`说过的话现在搜不了，只按标题找了`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`重试`}</button></p>}
         <div className="hm-tree-list">
           <Slides of={order} ms={320} fresh find={() => rows().map((el) => [el.dataset.node!, el] as const)}>
-            <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onFocus={(e) => {
+            <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} data-reordering={!!place.drag || undefined} onPointerDown={(e) => { onPointerDown(e); place.onPointerDown(e); }} onKeyDown={onKeyDown} onFocus={(e) => {
               const { node } = (e.target as HTMLElement).dataset;
               if (node) setRoving(node);
             }}>
@@ -229,8 +240,8 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
                   {pins.map((talk) => <Leaf key={talk.id} depth={1} {...rowOf(talk, { current, colorOf, onAsk, onPin, asking: asked.open ? asked.node : undefined })} />)}
                 </div>
               )}
-              {shown.map(({ g, talks: list }) => (
-                <Bunch key={g.key} g={g} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
+              {shown.map(({ g, talks: list }, i) => (
+                <Bunch key={g.key} g={g} place={canOrder && g.id ? { id: g.id, held: place.drag?.id === g.id, line: place.drag?.to === i ? "before" : place.drag?.to === i + 1 && !shown[i + 1]?.g.id ? "after" : undefined } : undefined} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id && begin.can(g.id) ? () => begin.go(g.id) : undefined}>
                   <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={by === "project" && !spread} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
@@ -266,14 +277,25 @@ export function Tree({ list: whole, owner, current, onNew, first = FIRST }: Tree
         // 那个按钮跟着就收走了，停不住焦点。
         dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
       }} />
-      <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」的颜色`}>
+      <Menu open={hue.open} onClose={() => setHue({ ...hue, open: false })} anchor={dot} title={t`「${hue.name}」`}>
+        {canOrder && ([[t`上移`, "up", place.nudge(hue.id, -1)], [t`下移`, "down", place.nudge(hue.id, 1)]] as const).map(([name, icon, go]) => <Item key={icon} icon={icon} name={name} disabled={!go} onPick={() => {
+          setHue({ ...hue, open: false });
+          go?.();
+        }} />)}
+        {projects.length > 1 && <Item icon="branch" name={t`合并到别的项目…`} onPick={() => {
+          setHue({ ...hue, open: false });
+          setMerging({ open: true, id: hue.id, name: hue.name });
+        }} />}
+        <Line />
+        <Head>{t`颜色`}</Head>
         {COLORS.map(([color, name]) => <Item key={color} icon={<span className="hm-pd" data-c={color} aria-hidden="true" />} name={name} on={colorOf(hue.id) === color} onPick={() => {
           setHue({ ...hue, open: false });
           paint(hue.id, color);
-          const drop = dot.current?.querySelector(".hm-pd");
+          const drop = dot.current?.closest("[data-node]")?.querySelector(".hm-pd");
           if (drop) play(drop, [{ transform: "scale(1)" }, { transform: "scale(1.4)" }, { transform: "scale(1)" }], { duration: 280 });
         }} />)}
       </Menu>
+      <MergeProject project={merging} open={merging.open} onOpenChange={(open) => setMerging({ ...merging, open })} />
     </>
   );
 }
@@ -298,8 +320,8 @@ const Only = ({ name, icon, onDrop }: { name: string; icon: IconName; onDrop: ()
   <button type="button" className="btn xs" aria-label={t`不再只看「${name}」`} title={t`不再只看「${name}」`} onClick={onDrop}><Icon name={icon} className="xs" /><span className="ell">{name}</span><Icon name="x" className="xs" /></button>
 );
 
-/** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。 */
-function Filters({ filter, count, onPick }: { filter?: Filter; count: (f: Filter) => number; onPick: (f: Filter) => void }) {
+/** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。等你和进行中写着有几件，没有也写 0；清单还没读到时先不写。 */
+function Filters({ filter, count, onPick }: { filter?: Filter; count?: (f: Filter) => number; onPick: (f: Filter) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<CSSProperties>();
   const [moves, setMoves] = useState(false);
@@ -322,7 +344,7 @@ function Filters({ filter, count, onPick }: { filter?: Filter; count: (f: Filter
     <div ref={box} className="seg lite sb-seg" role="group" aria-label={t`按状态筛选`} data-thumb-ready={!!at} data-animated={moves}>
       <span className="sb-seg-thumb" aria-hidden="true" data-ready={!!at} style={at} />
       {FILTERS.map(([f, name]) => (
-        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num">{f === "wait" && count(f) ? count(f) : ""}</span></button>
+        <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}><span className="sb-seg-lbl">{name}</span><span className="num" data-none={count?.(f) === 0 || undefined}>{f === "wait" || f === "run" ? count?.(f) : ""}</span></button>
       ))}
     </div>
   );
@@ -351,18 +373,19 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 const Chevron = ({ open, name }: { open: boolean; name: string }) => <button type="button" className="row-chev" data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
-function Bunch({ g, talks, by, open, holds, drop, color, onTurn, onRecolor, onBegin, children }: { g: Group; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
+function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; /** 能拖着排的：正拖着的是不是它，要落在它的哪一边 */ place?: { id: string; held: boolean; line?: "before" | "after" }; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
   const waits = waiting(g.talks);
   const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
   const hue = (e: MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    onRecolor(g.id, g.name, row.current!.querySelector(".hm-pd-b")!);
+    const from = e.currentTarget as HTMLElement;
+    onRecolor(g.id, g.name, from.matches("button") ? from : row.current!.querySelector(".hm-pd-b")!);
   };
   const colorName = COLORS.find(([c]) => c === color)?.[1] ?? "";
   return (
-    <div className="sb-ws-group" data-drop={drop && g.id} data-over={drop === "over" || undefined}>
-      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
+    <div className="sb-ws-group" data-drop={drop && g.id} data-over={drop === "over" || undefined} data-place={place?.id} data-dragging={place?.held || undefined} data-line-at={place?.line}>
+      <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={filing ? t`${g.name}，${talks.length} 条对话，正在归最近的对话` : waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin], [data-more]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
         {open && guide("stem", 2, holds)}
         <span className="row-pill">
           <span className="ws-two"><span className="l1">
@@ -371,8 +394,9 @@ function Bunch({ g, talks, by, open, holds, drop, color, onTurn, onRecolor, onBe
             <span className="n">{g.name}</span>
           </span></span>
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
-          <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>
-          {onBegin && <span className="hov"><span className="hov-in"><button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button></span></span>}
+          {filing && <span className="hm-filing num" title={t`正在看最近的对话，看过 ${filing.seen}/${filing.of} 条`}><Spin />{filing.seen}/{filing.of}</span>}
+          {!(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
+          {(dotted || onBegin) && <span className="hov"><span className="hov-in">{dotted && <button type="button" className="ibtn" data-more aria-haspopup="menu" aria-label={t`「${g.name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={hue}><Icon name="more" /></button>}{onBegin && <button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里说一件事`} title={t`在「${g.name}」里说一件事`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button>}</span></span>}
           <Chevron open={open} name={g.name} />
         </span>
       </div>
@@ -484,7 +508,8 @@ function Leaf({ talk, depth, last = false, path, beside, current, where, color, 
             {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
           </Ask>
           {depth < 3 && <span className="hm-nochev" />}
-          <Link href={`/c/${id}`} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} />
+          {/* 点一下是看一眼，标签下次就让给别的；双击留下来。第二下不再多记一步，后退一次就回得去。 */}
+          <Link href={`/c/${id}`} state={{ glance: true }} replace={current} className="hm-open" tabIndex={-1} aria-hidden="true" draggable={false} onDoubleClick={() => keep(id)} />
         </span>
       </div>
     </div>

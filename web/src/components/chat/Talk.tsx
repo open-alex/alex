@@ -3,7 +3,7 @@ import { WaitReceipt } from "@/components/WaitContext";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type MessageInfo, type OwnerChoice, type RouteRecord, type ToolRunSummary } from "@/api/client";
+import { api, type MessageInfo, type NodeInfo, type OwnerChoice, type RouteRecord, type SessionInfo, type ToolRunSummary } from "@/api/client";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
 import { Answer, Who, type Executor } from "@/components/chat/Answer";
 import { Asks, plain } from "@/components/chat/Asks";
@@ -29,6 +29,7 @@ import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Needs } from "@/components/home/Need";
 import { NoNeed } from "@/components/home/NoNeed";
+import { Ran } from "@/components/home/Ran";
 import { Reply, Trig } from "@/components/home/Reply";
 import { From, hourOf, Kept } from "@/components/home/SaidRow";
 import { Day, Stream } from "@/components/home/Stream";
@@ -41,7 +42,7 @@ import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { MeetPanel } from "@/components/Meet";
 import { useAvailability } from "@/components/models/availability";
-import { workingHarnesses } from "@/components/models/modelUtils";
+import { resolveCatalog, workingHarnesses } from "@/components/models/modelUtils";
 import type { Quoted } from "@/lib/choice";
 import { routedBy } from "@/lib/routes";
 
@@ -172,7 +173,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const [yesInSight, setYesInSight] = useState(true);
   const firstAsked = past ? undefined : asked[0]?.ID;
   useEffect(() => {
-    const yes = pane.current?.querySelector("[data-approval-card] .btn.primary");
+    const yes = pane.current?.querySelector("[data-approval-card] [data-approve]");
     if (!firstAsked || !yes) return setYesInSight(true);
     const seen = new IntersectionObserver((all) => setYesInSight(all.at(-1)!.isIntersecting), { root: pane.current, threshold: 0.9 });
     seen.observe(yes);
@@ -310,7 +311,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       jump={need ? { on: true, name: need, caption: need, lit: true, mark: "approval", go: () => {
         if (past) navigate(`/c/${id}`);
         else {
-          const yes = pane.current?.querySelector<HTMLElement>(".hm-asks [data-approval-card] .btn.primary");
+          const yes = pane.current?.querySelector<HTMLElement>(".hm-asks [data-approval-card] [data-approve]");
           if (yes) place.reveal(yes);
         }
       } } : undefined}>
@@ -361,7 +362,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       )}
       {!past && (atWork || live.liveDraft || loose.tail.length > 0 || stuck) && (
         <div data-line="doing" data-part={turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
-          <Doing turn={turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} executor={sess?.Harness && sess.Harness !== who ? named(sess.Harness) : undefined} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
+          <Doing turn={turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} source={sess?.Harness ? <div className="ax-trace-source"><Who {...named(sess.Harness)} /><RunsWith session={sess} nodes={nodes} /></div> : undefined} since={msgs.filter((m) => m.SenderType === "user").at(-1)?.CreatedAt ?? thread.UpdatedAt}
             steps={loose.tail} live={live} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
         </div>
       )}
@@ -398,12 +399,21 @@ function Went({ route, thread, onMoved }: { route: RouteRecord; thread: string; 
   );
 }
 
+/** 正在做的这一轮用什么模型、在哪台设备上。没有指定模型的，写那台设备报来的默认模型。 */
+function RunsWith({ session, nodes }: { session: SessionInfo; nodes: NodeInfo[] }) {
+  const { Harness: harness, Model, Effort, NodeID } = session;
+  const usual = Model || !NodeID ? undefined : resolveCatalog(nodes, NodeID, harness);
+  const model = Model || usual?.default_model || t`默认模型`, node = nodes.find((n) => n.ID === NodeID)?.Name ?? NodeID;
+  return <Ran inline ran={{ harness, model, effort: Effort || usual?.default_effort, node }} title={Model ? undefined : t`没有指定模型，用这台设备的默认模型`} />;
+}
+
 /** 正在跑的这一轮：做过的一行行摊开着，后面是正写的字，最下面是现在在做什么、多久了，能停下。 */
-function Doing({ turn, watched, session, executor, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
+function Doing({ turn, watched, session, source, since, steps, live, atWork, held, asking, stopNote, onStop, onAgain, onOpenDiff }: {
   turn: string;
   watched: Set<string>;
   session: string;
-  executor?: Executor;
+  /** 谁、用什么模型、在哪台设备上做。每一轮都写，还没有步骤时写在最下面那一行。 */
+  source?: ReactNode;
   since: string;
   steps: ToolRunSummary[];
   live: Props["live"];
@@ -428,8 +438,7 @@ function Doing({ turn, watched, session, executor, since, steps, live, atWork, h
     <TurnOf value={session}>
       {(worked || writing) && (
         <Reply alone={!writing} activity={worked && (
-          <Process steps={steps} active={atWork} atWork={atWork} unsure={!!held && !asking} writing={writing} open={open} session={session} onOpen={pick} onOpenDiff={onOpenDiff}
-            source={executor && <div className="ax-trace-source"><Who {...executor} /></div>} />
+          <Process steps={steps} active={atWork} atWork={atWork} unsure={!!held && !asking} writing={writing} open={open} session={session} onOpen={pick} onOpenDiff={onOpenDiff} source={source} />
         )}>
           <Words whole={{ text: final, session_id: session }} live={atWork} />
         </Reply>
@@ -439,6 +448,7 @@ function Doing({ turn, watched, session, executor, since, steps, live, atWork, h
           <span className="act-ico">{asking ? <Icon name="shield" className="" /> : held ? <Icon name="hourglass" className="" /> : <Spin />}</span>
           <span className="ax-now-what" role={told ? "status" : undefined} data-live-activity-header={told ? undefined : ""} data-now>{told || (above ? "" : doing)}</span>
           {!held && took && <Clock since={since} className="hm-clock num" />}
+          {!worked && source}
           <span className="ax-now-acts">
             {still && onAgain && <button type="button" className="btn xs ghost" onClick={onAgain}>{t`停下重试`}</button>}
             {onStop && <button type="button" className="btn xs ghost hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></button>}

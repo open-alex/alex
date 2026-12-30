@@ -11,6 +11,7 @@ import { Composer, type Citable, type Recent } from "@/components/chat/Composer"
 import { useHomeNotices } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
+import { useReleases } from "@/components/home/Publishing";
 import { Side, Strip, useWork } from "@/components/home/Side";
 import { tint } from "@/components/home/Stream";
 import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
@@ -28,6 +29,7 @@ import { NoLines, TopicBar, useMatter } from "@/components/topics/TopicBar";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
 import { overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
+import { toSend } from "@/lib/mention";
 import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { openPalette } from "@/shell/CommandPalette";
 
@@ -137,12 +139,13 @@ export function OverviewPage() {
         cwd: picked.cwd?.trim() || undefined,
         write_intent: picked.inCopy,
         quote: picked.quote?.id,
+        mentions: toSend(it.text, picked.mentions),
       };
       const { into, direct } = picked;
       return (external_msg_id) => (into ? api.sendChat({ ...payload, thread_id: into.id, external_msg_id }) : api.intakeSend({ ...payload, force_new_session: direct, external_msg_id }));
     });
     // 这一句已带上目的对话和权限。先清掉完全放开，免得回执到来前下一句带到别处。
-    if (!again) choose({ quote: undefined, into: undefined, direct: false, permission: was.permission === "bypass" ? undefined : was.permission });
+    if (!again) choose({ quote: undefined, mentions: undefined, into: undefined, direct: false, permission: was.permission === "bypass" ? undefined : was.permission });
   };
   /** 断了的那件接着做，就是在它那条里说一声「继续」。框旁边选好的留给他自己的下一句。 */
   const goOn = useCallback((thread_id: string) => {
@@ -165,6 +168,7 @@ export function OverviewPage() {
     members: !line.query.isPlaceholderData ? line.newest?.task_scope : undefined,
     loading: line.query.isPending || line.query.isPlaceholderData,
   } : null);
+  const releases = useReleases();
   const toOwner = () => { work.pick(null); setPanel(true); };
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 
@@ -182,7 +186,7 @@ export function OverviewPage() {
     <>
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
-      <Look side={<Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <section className="companion-talk-stage" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick("list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
@@ -223,7 +227,7 @@ export function OverviewPage() {
             offer={offer}
             onOfferDone={() => setOffer(null)}
             placeholder={cut ? t`可以先写，连上再发` : noOnlineNodes ? t`设备没连上，话照样写，连上就发…` : phone ? t`跟 ${alex.name} 说` : t`说一件事，或者问问进度`}
-            above={phone && <Strip work={work} open={panel} onOpen={setPanel} />}
+            above={phone && <Strip work={work} releases={releases} open={panel} onOpen={setPanel} />}
           />
         </section>
       </Look>

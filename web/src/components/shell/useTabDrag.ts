@@ -5,8 +5,19 @@ import { play } from "./motion";
 /** 拖到两头多近的地方，标签栏自己往那边滚 */
 const NEAR = 28;
 
-/** 标签横着拖着排，和 Chrome 一样：跟着指针走，别的当场让开，松手才存，Esc 放回去。总台不动，也没有谁能排到它前面。手指按着是滚动，不拖。 */
-export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: string, to: number) => void) {
+/** 一起挪的那些：拖的是一组里的一个，就只在这一组里排；不然一整组连着它的名字是一块。 */
+function units(root: HTMLElement, held: HTMLElement): HTMLElement[][] {
+  const { group } = held.dataset, inside = !!group && held.matches(".tab");
+  if (inside) return [...root.querySelectorAll<HTMLElement>(`.tab[data-group="${CSS.escape(group)}"]:not([data-folded])`)].map((el) => [el]);
+  return [...root.querySelectorAll<HTMLElement>(".tab:not([data-tid=home]), .tab-group")].reduce<HTMLElement[][]>((all, el) => {
+    if (el.dataset.group && el.dataset.group === all.at(-1)?.[0]!.dataset.group) all.at(-1)!.push(el);
+    else all.push([el]);
+    return all;
+  }, []);
+}
+
+/** 标签横着拖着排，和 Chrome 一样：跟着指针走，别的当场让开，松手才存，Esc 放回去。总台不动，也没有谁能排到它前面。手指按着是滚动，不拖。onDrop 收到的是往右挪了几格。 */
+export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: string, by: number) => void) {
   const latest = useRef(onDrop);
   latest.current = onDrop;
   const stop = useRef<() => void>(undefined);
@@ -14,14 +25,14 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
 
   return (e: Press<HTMLElement>, key: string) => {
     const root = strip.current!, tab = e.currentTarget, from = e.clientX;
-    let x = from, frame = 0, to = -1, begun: { all: HTMLElement[]; at: number; lefts: number[]; wides: number[]; scroll: number } | undefined;
+    let x = from, frame = 0, to = -1, begun: { all: HTMLElement[][]; at: number; lefts: number[]; wides: number[]; scroll: number } | undefined;
 
     const begin = () => {
-      const all = [...root.querySelectorAll<HTMLElement>(".tab:not([data-tid=home])")], at = all.indexOf(tab);
+      const all = units(root, tab), at = all.findIndex((unit) => unit.includes(tab));
       if (at < 0) return stop.current?.();
-      begun = { all, at, lefts: all.map((el) => el.offsetLeft), wides: all.map((el) => el.offsetWidth), scroll: root.scrollLeft };
+      begun = { all, at, lefts: all.map((unit) => unit[0]!.offsetLeft), wides: all.map((unit) => unit.at(-1)!.offsetLeft + unit.at(-1)!.offsetWidth - unit[0]!.offsetLeft), scroll: root.scrollLeft };
       root.dataset.sorting = "";
-      tab.dataset.lifted = "";
+      for (const el of all[at]!) el.dataset.lifted = "";
       frame = requestAnimationFrame(step);
     };
     const step = () => {
@@ -32,11 +43,11 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
       // 边上过了别人的中线就换过去。
       const left = lefts[at]! + by, right = left + wide;
       to = at;
-      all.forEach((el, i) => {
-        if (i === at) return void (el.style.transform = `translateX(${by}px)`);
-        const middle = lefts[i]! + wides[i]! / 2, moves = i > at ? right > middle : left < middle;
+      all.forEach((unit, i) => {
+        const middle = lefts[i]! + wides[i]! / 2, moves = i !== at && (i > at ? right > middle : left < middle);
         if (moves) to += i > at ? 1 : -1;
-        el.style.transform = moves ? `translateX(${i > at ? -wide : wide}px)` : "";
+        const shift = i === at ? by : !moves ? 0 : i > at ? -wide : wide;
+        for (const el of unit) el.style.transform = shift || i === at ? `translateX(${shift}px)` : "";
       });
       frame = requestAnimationFrame(step);
     };
@@ -53,15 +64,27 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
       cancelAnimationFrame(frame);
       if (!begun) return;
       delete root.dataset.sorting;
-      delete tab.dataset.lifted;
-      for (const el of begun.all) el.style.transform = "";
+      for (const el of begun.all.flat()) {
+        delete el.dataset.lifted;
+        el.style.transform = "";
+      }
     };
     const end = (keep: boolean) => {
-      const was = tab.getBoundingClientRect().left, at = begun?.at;
+      const was = tab.getBoundingClientRect().left, held = begun;
       quit();
-      if (at === undefined) return;
-      if (keep && to >= 0 && to !== at) flushSync(() => latest.current(key, to));
-      play(tab, [{ transform: `translateX(${was - tab.getBoundingClientRect().left}px)` }, { transform: "none" }], { duration: 180 });
+      if (!held) return;
+      // 松手的那一下不算点了它。
+      const quiet = (e: MouseEvent) => e.stopPropagation();
+      window.addEventListener("click", quiet, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener("click", quiet, true));
+      if (keep && to >= 0) {
+        // 该让开的已经让开了，不再滑一遍。
+        root.dataset.dropped = "";
+        flushSync(() => latest.current(key, to - held.at));
+        delete root.dataset.dropped;
+      }
+      const by = was - tab.getBoundingClientRect().left;
+      for (const el of held.all[held.at]!) play(el, [{ transform: `translateX(${by}px)` }, { transform: "none" }], { duration: 180 });
     };
     const up = () => end(true), no = () => end(false);
     const esc = (e: KeyboardEvent) => {

@@ -23,6 +23,8 @@ type pageLayout struct {
 	Tree *treeLayout `json:"tree,omitempty"`
 	// The colour of a project's dot, by the project's id. One he has not picked is not here.
 	Colors map[string]string `json:"colors,omitempty"`
+	// The projects by their id, in his order. One that is not here is new and comes first.
+	Projects []string `json:"projects,omitempty"`
 }
 
 type menuLayout struct {
@@ -46,7 +48,7 @@ var (
 const maxLayoutBytes, maxLayoutItems = 64 << 10, 1000
 
 func (l pageLayout) sound() bool {
-	if l.Menu != nil && len(l.Menu.Order)+len(l.Menu.More) > maxLayoutItems || len(l.Colors) > maxLayoutItems {
+	if l.Menu != nil && len(l.Menu.Order)+len(l.Menu.More) > maxLayoutItems || len(l.Colors) > maxLayoutItems || len(l.Projects) > maxLayoutItems {
 		return false
 	}
 	if l.Tree != nil && (!slices.Contains(groupings, l.Tree.By) || len(l.Tree.Shut) > maxLayoutItems) {
@@ -98,6 +100,9 @@ func (h *Hub) layoutHandler(w http.ResponseWriter, r *http.Request) {
 		if to.Colors != nil {
 			now.Colors = to.Colors
 		}
+		if to.Projects != nil {
+			now.Projects = to.Projects
+		}
 		kept, err := json.Marshal(now)
 		if err == nil {
 			err = h.store.SetSystemState(ctx, layoutKey, string(kept))
@@ -136,14 +141,11 @@ func projectsOf(ctx context.Context, h *Hub, list []domain.Thread, latest map[do
 	if err != nil {
 		return nil, err
 	}
-	var folders []store.HostedProject
+	folders := dirsOf(ctx, h, projects)
 	names := map[string]string{}
 	byGoal := map[domain.MissionID]*whichProject{}
 	for _, p := range projects {
 		names[p.ID] = p.Name
-		for _, f := range p.Folders {
-			folders = append(folders, store.HostedProject{ID: p.ID, Name: p.Name, ProjectPolicy: store.ProjectPolicy{NodeID: f.NodeID, Repository: f.Path}})
-		}
 		for _, goal := range p.MissionIDs {
 			byGoal[goal] = &whichProject{ID: p.ID, Name: p.Name}
 		}

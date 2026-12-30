@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openBar } from "./home.js";
+import { openBar, unfoldCards } from "./home.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
 test.describe.configure({ mode: "parallel" });
@@ -206,6 +206,8 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       await expect(came).toHaveText("又来了 1 件");
       await came.click();
       await expect(came).toHaveCount(0);
+      await unfoldCards(page);
+      await rows(page).filter({ hasText: "甲" }).scrollIntoViewIfNeeded();
       await expect(button(rows(page).filter({ hasText: "甲" }), "批准")).toBeInViewport({ ratio: 1 });
     });
 
@@ -296,8 +298,11 @@ for (const [path, width] of [["/", 1440], ["/progress", 1440], ["/", 390], ["/pr
       await expect(dialog).toHaveCount(0);
       const thread = (await progress(request)).owner[0]?.thread_id ?? (await (await request.get("/api/v1/threads")).json()).threads[0].ID;
       await expect.poll(async () => JSON.stringify((await (await request.get("/api/v1/threads/" + thread)).json()).messages)).toContain("先别发，等我看过再说");
-      // 发出去了，下次打开是空的。
-      await button(row, "说下一步").click({ timeout: 15_000 });
+      // 发出去了，下次打开是空的。它换了一版，卡片又是收着的。
+      await expect(async () => {
+        if (path === "/") await unfoldCards(page);
+        await button(row, "说下一步").click({ timeout: 2000 });
+      }).toPass({ timeout: 15_000 });
       await expect(words).toHaveValue("");
     });
 
@@ -335,6 +340,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
       await expect(rows(page)).toHaveCount(4);
       // 批掉的那件后来做完了，会列到下面去；只留“等你”，页面才正好短一行。
       await page.addStyleTag({ content: path === "/" ? "[data-doing-card] {display:none}" : "[data-progress-group]:not([data-progress-group=owner]), [data-progress-state] {display:none}" });
+      if (path === "/") await settledPanel(page.locator("[data-owner-card]"));
       await bottom(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
       await expect(button(rows(page).last(), "批准")).toBeEnabled();
       await page.waitForTimeout(900);
@@ -561,7 +567,7 @@ for (const width of [1440, 390])
             while (!lane.previousElementSibling?.offsetHeight) lane = lane.parentElement;
             near = lane.previousElementSibling;
           }
-          near.style.paddingBottom = "60px";
+          near.style.minHeight = near.offsetHeight + 60 + "px"; // 页头是定高的，加内边距推不动
           setTimeout(() => done([...el.querySelectorAll("[data-choices] button")].map((b) => b.getAttribute("aria-disabled"))), 150);
         }), width === 390);
         expect(off).toEqual(["true", "true"]);
@@ -1058,10 +1064,15 @@ for (const width of [1440, 390])
         const rows = page.locator("[data-approval-row]");
         const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙丁]：/)[0][0]);
         await expect(button(rows.first(), "批准")).toBeEnabled();
+        const drawer = path === "/" && width === 390;
+        // 抽屉里放不下三张卡，先滚到底：少了下面一条，浏览器往回滚，上面的才会落下来。
+        if (drawer) await rows.first().evaluate((el) => { const pane = el.closest(".rsheet-body"); pane.scrollTop = pane.scrollHeight; });
         await page.waitForTimeout(900);
         const [first, second, third] = await names();
-        // 手机首页的清单停在底部，放得下的时候少了上面一条，别的都不动，少了下面一条才会落下来；别处是少了上面一条，下面的顶上来。
-        const [gone, next] = path === "/" && width === 390 ? [third, second] : [first, third];
+        const top = async () => (await button(rows.nth(1), "批准").boundingBox()).y;
+        const was = await top();
+        // 手机首页看的是下面少一条，别处是少了上面一条，下面的顶上来。
+        const [gone, next] = drawer ? [third, second] : [first, third];
         const see = (to) => page.evaluate((to) => {
           Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
           Object.defineProperty(document, "hidden", { configurable: true, get: () => to === "hidden" });
@@ -1079,6 +1090,7 @@ for (const width of [1440, 390])
         expect((await names())[1]).toBe(next);
         await page.waitForTimeout(1500);
         const left = await waiting(request);
+        if (drawer) expect(Math.abs((await top()) - was), "这一条在屏幕上挪了").toBeGreaterThan(20);
         // 他走开以后，这一条挪了地方。
         await button(rows.nth(1), "批准").scrollIntoViewIfNeeded();
         const spot = await centre(button(rows.nth(1), "批准"));

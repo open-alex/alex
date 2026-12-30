@@ -1,0 +1,220 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+)
+
+const (
+	// A new program that has not signed in by then is reported as missing. It
+	// still counts when it comes later.
+	upgradeReturn = time.Minute
+	// How long the page goes on telling of an upgrade that needs nothing more.
+	upgradeNews = 10 * time.Minute
+)
+
+// upgradeRun is one upgrade the owner started from the page. It belongs to the Hub
+// and not to the request, so that a reloaded page finds it again. It is not stored:
+// a Hub that restarts breaks off the transfer, and the device keeps its program.
+type upgradeRun struct {
+	old    *nodeConn // whoever registers on another socket has restarted or reconnected
+	target domain.BootstrapTarget
+	cancel context.CancelFunc
+	tell   func()        // the pages, never under mu
+	done   chan struct{} // closed once nothing more is sent to the device
+
+	mu        sync.Mutex
+	view      domain.NodeUpgrade
+	stopped   bool // by the owner
+	started   time.Time
+	restarted time.Time
+	ended     time.Time
+}
+
+type upgradeRuns struct {
+	mu sync.Mutex
+	on map[domain.NodeID]*upgradeRun
+}
+
+func (u *upgradeRuns) of(id domain.NodeID) *upgradeRun {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.on[id]
+}
+
+// begin refuses a second upgrade while one is still under way.
+func (u *upgradeRuns) begin(id domain.NodeID, run *upgradeRun) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if before := u.on[id]; before != nil && before.state() == domain.UpgradeRunning {
+		return false
+	}
+	if u.on == nil {
+		u.on = make(map[domain.NodeID]*upgradeRun)
+	}
+	u.on[id] = run
+	return true
+}
+
+func (r *upgradeRun) state() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.view.State
+}
+
+func (r *upgradeRun) sent(bytes int64) {
+	r.mu.Lock()
+	r.view.Sent = bytes
+	r.mu.Unlock()
+}
+
+// commit is the point of no return: either he has cancelled before it, or he no
+// longer can. The device replaces its program on the very next frame.
+func (r *upgradeRun) commit() bool {
+	r.mu.Lock()
+	ok := !r.stopped && r.view.State == domain.UpgradeRunning
+	if ok {
+		r.view.Step = domain.UpgradeInstall
+	}
+	r.mu.Unlock()
+	if ok {
+		r.tell()
+	}
+	return ok
+}
+
+func (r *upgradeRun) stop() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view.State != domain.UpgradeRunning || r.view.Step != domain.UpgradeDownload {
+		return false
+	}
+	r.stopped = true
+	r.cancel()
+	return true
+}
+
+// finish takes in how the transfer went. The device may have been back before.
+func (r *upgradeRun) finish(err error, connected bool, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view.State != domain.UpgradeRunning {
+		return
+	}
+	committed := r.view.Step != domain.UpgradeDownload
+	if err == nil || committed && errors.Is(err, errNoReply) {
+		r.view.Step, r.restarted = domain.UpgradeRestart, now
+		if err != nil {
+			r.view.Reason = "unconfirmed"
+		}
+		return
+	}
+	r.ended = now
+	if r.stopped {
+		r.view.State = domain.UpgradeCancelled
+		return
+	}
+	r.view.State, r.view.Reason = domain.UpgradeFailed, "failed"
+	var refused *protocol.WireError
+	switch {
+	case errors.Is(err, errUpdateBusy):
+		r.view.Reason = "busy"
+	case errors.Is(err, errUpdateJobs):
+		r.view.Reason = "jobs"
+	case errors.Is(err, errUpdateChanged):
+		r.view.Reason = "changed"
+	case errors.As(err, &refused):
+		r.view.Reason = "refused"
+		r.view.Detail = strings.TrimPrefix(strings.TrimPrefix(refused.Message, protocol.UpdateRejected), ": ")
+	case !connected:
+		r.view.Reason = "offline"
+	case errors.Is(err, errNoReply), errors.Is(err, context.DeadlineExceeded):
+		r.view.Reason = "slow"
+	}
+}
+
+// startUpgrade returns at once. What becomes of it is on the device from then on.
+func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, meta domain.BootstrapTarget, from string, program io.ReadCloser, agreed map[string]bool) bool {
+	h.upgradeOf(id) // the one before may have ended with nobody looking
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	run := &upgradeRun{
+		old: c, target: meta, cancel: cancel, started: h.now(), done: make(chan struct{}),
+		tell: func() { h.bus.Publish("node.updated", map[string]any{"node_id": id}) },
+		view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload, Version: meta.Version, Size: meta.SizeBytes, Interrupts: agreed != nil},
+	}
+	if !h.upgrades.begin(id, run) {
+		cancel()
+		return false
+	}
+	run.tell()
+	go func() {
+		defer cancel()
+		defer func() { _ = program.Close() }()
+		err := h.pushProgram(ctx, id, c, meta, from, program, run, agreed)
+		run.finish(err, h.nodes.conn(id) == c, h.now())
+		close(run.done)
+		run.tell()
+	}()
+	return true
+}
+
+// cancelUpgrade returns once the device was told to drop what it had received.
+func (h *Hub) cancelUpgrade(ctx context.Context, id domain.NodeID) bool {
+	run := h.upgrades.of(id)
+	if run == nil || !run.stop() {
+		return false
+	}
+	select {
+	case <-run.done:
+	case <-ctx.Done():
+	}
+	return true
+}
+
+// upgradeOf is how far the last upgrade of a device has come. Only a program that
+// registers anew with the promised build ends it well.
+func (h *Hub) upgradeOf(id domain.NodeID) *domain.NodeUpgrade {
+	r := h.upgrades.of(id)
+	if r == nil {
+		return nil
+	}
+	now := h.now()
+	var back, updated bool
+	var since time.Time
+	h.nodes.mu.RLock()
+	if c := h.nodes.conns[id]; c != nil && c.registered && c != r.old {
+		back, updated, since = true, c.version == r.target.Version && c.commit == r.target.Commit, c.since
+	}
+	h.nodes.mu.RUnlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	committed := r.view.Step != domain.UpgradeDownload
+	waiting := r.view.State == domain.UpgradeRunning || r.view.State == domain.UpgradeTimeout
+	switch {
+	case back && updated && !committed && r.view.State != domain.UpgradeRunning:
+		return nil // somebody updated it by hand since
+	case back && updated && committed && r.view.State != domain.UpgradeDone:
+		r.view.State, r.view.Step, r.ended = domain.UpgradeDone, domain.UpgradeReconnect, since
+		r.view.Reason, r.view.Detail = "", ""
+	case back && !updated && committed && waiting:
+		r.view.State, r.view.Step, r.view.Reason, r.ended = domain.UpgradeFailed, domain.UpgradeReconnect, "old", since
+	case r.view.State == domain.UpgradeRunning && r.view.Step == domain.UpgradeRestart && now.Sub(r.restarted) >= upgradeReturn:
+		r.view.State, r.view.Step, r.ended = domain.UpgradeTimeout, domain.UpgradeReconnect, r.restarted.Add(upgradeReturn)
+	}
+	out, until := r.view, r.ended
+	if out.State == domain.UpgradeRunning {
+		until = now
+	} else if (out.State == domain.UpgradeDone || out.State == domain.UpgradeCancelled) && now.Sub(r.ended) > upgradeNews {
+		return nil
+	}
+	out.ElapsedMillis = max(0, until.Sub(r.started).Milliseconds())
+	return &out
+}

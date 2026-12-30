@@ -37,7 +37,7 @@ for (const theme of ["light", "dark"])
       expect((await seen(page)).split(" ").sort(), "放久了的项目收着，在做的那件自己展开").toEqual(OPEN.split(" ").sort());
       await expect(tree(page).locator("[data-topic]"), "只有一条的没有这一层").toHaveCount(1);
       await expect(filter(page, "等你")).toHaveText("等你2");
-      await expect(filter(page, "进行中"), "只有要本人处理的写数，在做的不写").toHaveText("进行中");
+      await expect(filter(page, "进行中"), "在做的也写数").toHaveText("进行中1");
       await expect(node(page, "thr_read")).toContainText("等你");
       await expect(node(page, "thr_photo")).toContainText("没做完");
       await expect(node(page, "thr_read").locator("[data-s=waiting]"), "等他的标在小图标上").toBeVisible();
@@ -128,6 +128,83 @@ test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex �
   await page.reload();
   await expect(project(page, "家里")).toBeVisible();
   expect(await Promise.all(projects.map((p) => hue(page, p.name)))).toEqual(now);
+});
+
+test("项目拖着排先后，松手才存，Esc 和拖到外面不算；选单里也能上移下移；刷新还是这样，没归项目一直在最后", async ({ page }) => {
+  const kept = await start(page);
+  const order = () => page.locator("#hm-threads .row.ws .n").allTextContents();
+  const lift = async (name) => {
+    await still(page);
+    const at = await project(page, name).boundingBox();
+    await page.mouse.move(at.x + 60, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 64, at.y + at.height / 2 + 10, { steps: 3 });
+    await expect(page.locator(".hm-lifted")).toHaveText(name);
+  };
+  const above = async (name) => {
+    const at = await project(page, name).boundingBox();
+    await page.mouse.move(at.x + 70, at.y + 3, { steps: 6 });
+  };
+  const line = page.locator("#hm-threads [data-line-at]");
+  const was = await order(), names = was.slice(0, -1), [first, second] = names, last = names.at(-1);
+  expect(was.at(-1)).toBe("没归项目");
+  const before = await seen(page);
+
+  await lift(last);
+  await above(first);
+  await expect(line).toHaveCount(1);
+  expect(await line.evaluate((el) => el.getBoundingClientRect().top + parseFloat(getComputedStyle(el, "::before").top) - el.closest(".hm-tree-list").getBoundingClientRect().top), "那条线没有被清单的上沿裁掉").toBeGreaterThanOrEqual(0);
+  await capture(page, "ordering");
+  await above(second);
+  await capture(page, "ordering-between");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".hm-lifted")).toHaveCount(0);
+  await page.mouse.up();
+  await lift(last);
+  await above(first);
+  await page.mouse.move(900, 400, { steps: 6 });
+  await expect(line).toHaveCount(0);
+  await page.mouse.up();
+  expect(await order()).toEqual(was);
+  expect(kept.saved).toEqual([]);
+
+  await lift(last);
+  await above(first);
+  await page.mouse.up();
+  const dragged = [last, ...names.slice(0, -1), "没归项目"];
+  await expect.poll(order).toEqual(dragged);
+  expect((await seen(page)).length, "拖完不会把它收起或摊开").toBe(before.length);
+  expect(kept.saved).toEqual([{ projects: dragged.slice(0, -1).map((name) => projects.find((p) => p.name === name).id) }]);
+  // 拖到最后一个项目下面，也还在没归项目上面。
+  await lift(last);
+  await above("没归项目");
+  await expect(line).toHaveAttribute("data-line-at", "after");
+  await page.mouse.up();
+  await expect.poll(order).toEqual(was);
+
+  await project(page, second).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "上移" }).click();
+  await expect.poll(order).toEqual([second, first, ...was.slice(2)]);
+  await project(page, second).hover();
+  await project(page, second).getByRole("button", { name: `「${second}」的更多操作` }).click();
+  await expect(page.getByRole("menuitem", { name: "上移" })).toHaveAttribute("aria-disabled", "true");
+  await still(page);
+  await capture(page, "menu");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect.poll(order).toEqual([second, first, ...was.slice(2)]);
+
+  // 清单比屏幕长，拖到上沿它自己往上滚。
+  await page.setViewportSize({ width: 1440, height: 620 });
+  const list = page.locator(".hm-tree-list"), top = () => list.evaluate((el) => el.scrollTop);
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  expect(await top()).toBeGreaterThan(40);
+  await lift(last);
+  const edge = await list.boundingBox();
+  await page.mouse.move(edge.x + 80, edge.y + 6, { steps: 6 });
+  await expect.poll(top).toBe(0);
+  await page.mouse.up();
+  await expect.poll(order).toEqual([last, second, first, ...was.slice(2).filter((name) => name !== last)]);
 });
 
 test("点一条就打开，连着它的线加深；整棵树键盘只占一站", async ({ page }) => {
@@ -297,7 +374,7 @@ test("批准以后等你跟着少一件，做完的跟着换位置", async ({ pa
   kept.rows = [{ ...threads.find((t) => t.ID === "thr_move"), UpdatedAt: new Date(NOW).toISOString(), Unread: true }, ...threads.filter((t) => t.ID !== "thr_move")];
   await page.route(/\/api\/v1\/progress$/, (r) => r.fulfill({ json: { summary: "", can_answer: true, waiting: [], done: [], idle: [], replied: [], conditions: [], owner: [], interrupted: [], doing: [] } }));
   await page.clock.fastForward(30_000);
-  await expect(filter(page, "等你")).toHaveText("等你");
+  await expect(filter(page, "等你")).toHaveText("等你0");
   await expect.poll(async () => (await top("thr_move")) < (await top("thr_photo"))).toBe(true);
 });
 

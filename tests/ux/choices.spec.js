@@ -15,6 +15,33 @@ const card = (page) => page.locator("section[data-choice]");
 const over = (page) => page.locator("p[data-choice]");
 const way = (box, name) => box.getByRole("button", { name: new RegExp("^" + name) });
 const narrow = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+/** 只有卡片外面一层框，选项靠底色和卡片分开。 */
+async function oneFrame(page) {
+  const look = await card(page).evaluate((el) => {
+    const css = (n) => getComputedStyle(n), clear = "rgba(0, 0, 0, 0)";
+    return {
+      own: parseFloat(css(el).borderLeftWidth) > 0,
+      inside: [...el.querySelectorAll("*")].filter((n) => css(n).boxShadow !== "none" || (parseFloat(css(n).borderLeftWidth) > 0 && css(n).borderLeftColor !== clear)).map((n) => n.className),
+      flat: [...el.querySelectorAll(".hm-way")].filter((n) => [clear, css(el).backgroundColor].includes(css(n).backgroundColor)).length,
+    };
+  });
+  expect(look).toEqual({ own: true, inside: [], flat: 0 });
+}
+/** 用键盘走过每个选项和「先放着」，走到哪个都有一圈看得见的线。 */
+async function focusShows(page) {
+  const all = card(page).getByRole("button");
+  await expect(way(card(page), WAYS[0].name)).not.toHaveAttribute("aria-disabled");
+  await all.first().focus();
+  for (let i = 0; i < 4; i++) {
+    if (i) await page.keyboard.press("Tab");
+    else { await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab"); }
+    await expect(all.nth(i)).toBeFocused();
+    const ring = await all.nth(i).evaluate((el) => { const css = getComputedStyle(el); return [css.outlineStyle, parseFloat(css.outlineWidth)]; });
+    expect(ring).toEqual(["solid", 2]);
+    if (i === 1) await capture(page, "focus");
+  }
+  await page.evaluate(() => document.activeElement.blur());
+}
 /** 替身把听到的原样说出来，线上只露结论，全文另取。 */
 async function heard(request) {
   let text = "";
@@ -55,7 +82,9 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await expect(way(card(page), "先发一版").locator(".hm-tag")).toHaveText("推荐");
       await expect(count(page, "owner")).toContainText("1");
       await checkCardWidth(card(page), "line");
+      await oneFrame(page);
       await capture(page, "line");
+      await focusShows(page);
 
       await openBar(page);
       await expect(row(page)).toContainText(QUESTION);
@@ -84,6 +113,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await expect(page).toHaveURL(/\/c\/thr_/);
       await expect(card(page)).toHaveCount(1);
       await checkCardWidth(card(page), "talk");
+      await oneFrame(page);
       await capture(page, "talk");
       await way(card(page), "等做全").click();
       await expect(over(page)).toContainText("选了「等做全」");

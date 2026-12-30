@@ -20,6 +20,11 @@
   width: 100%;
   justify-content: center;
 }
+/* On the home timeline nothing but space parts one matter from the next. An
+   answer stays close to the words it answers; whatever else comes stands off.
+   A margin, not padding: scrolling to a line goes by the edge of its box. */
+.look [data-look=prose] [data-timeline] .companion-vrow + .companion-vrow:not([data-follows]) { margin-top: 24px; }
+.look [data-look=prose] [data-timeline] :is(.is-date, .hm-away) + .companion-vrow:not([data-follows]) { margin-top: 0; }
 .look [data-look=prose] .companion-msg-row.is-companion {
   display: flex;
   align-items: stretch;
@@ -64,6 +69,8 @@
 .look [data-look=prose] .is-companion .companion-msg-side-row { flex-wrap:wrap; }
 .look [data-look=prose] .hm-over { padding-left: 0; }
 .look [data-look=prose] .hm-foot { margin: 0; min-height: 23px; }
+.look [data-look=prose] .hm-foot > .companion-msg-side-meta.is-companion { align-self: center; }
+.look [data-look=prose] .hm-foot > .companion-msg-side-meta.is-companion:not(:first-child) { margin-inline-start: 8px; }
 .look [data-look=prose] .hm-c { font-weight: 400; }
 .look [data-look=prose] .hm-did { width: 100%; min-width: 0; }
 .look [data-look=prose] .hm-proc { width: 100%; max-width: 100%; }

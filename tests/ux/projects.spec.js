@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { more } from "./home.js";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -8,16 +8,21 @@ import { join } from "node:path";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const link = (page, name) => page.getByRole("link", { name });
 const field = (page, name) => page.getByLabel(name, { exact: true });
+const choose = (page, where) => page.getByRole("dialog").getByRole("radio", { name: where, exact: true }).click();
+/** 粘贴路径，打开看一眼，用它。 */
+async function useFolder(page, folder) {
+  await field(page, "搜仓库或粘贴路径").fill(folder);
+  await field(page, "搜仓库或粘贴路径").press("Enter");
+  await expect(page.locator("[data-current-path]")).toHaveText(folder);
+  await button(page, "用这个目录").click();
+}
 async function createProject(page, folder) {
   await link(page, /^项目$/).click();
   await button(page, "新建项目").click();
   await field(page, "项目名称").fill("工作台回归");
-  if (folder) {
-    await button(page, "添加目录").click();
-    await field(page, "设备 1").selectOption({ label: "local" });
-    await field(page, "目录 1").fill(folder);
-  }
-  await button(page, "保存项目").click();
+  await choose(page, folder ? "用已有的" : "先不定");
+  if (folder) await useFolder(page, folder);
+  await button(page, "创建项目").click();
   await expect(page.getByRole("heading", { name: "工作台回归" })).toBeVisible();
 }
 test("已有对话转为项目事项，执行、验收、刷新与回到原对话", async ({
@@ -88,7 +93,7 @@ test("项目指定目录启动对话，手机入口可追到原事项", async ({
     await page.goto("/");
     await createProject(page, dir);
     await page.reload();
-    await expect(page.getByText(dir, { exact: true })).toBeVisible();
+    await expect(page.locator("main code").getByText(dir, { exact: true })).toBeVisible();
     await button(page, "新建事项").click();
     await field(page, "事项标题").fill("目录关联");
     await field(page, "初始目标描述").fill("检查目录选择");
@@ -181,7 +186,8 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   await page.goto("/projects");
   await button(page, "新建项目").click();
   await field(page, "项目名称").fill("目录浏览测试");
-  await button(page, "添加目录").click();
+  await choose(page, "用已有的");
+  await button(page, "到设备上找目录").click();
   await button(page, "工作 区").click();
   await expect(button(page, "测试仓库")).toBeVisible();
   await expect(page.getByText("普通文件.txt")).toHaveCount(0);
@@ -196,28 +202,31 @@ test("浏览设备目录，过滤中文空格，识别仓库并在保存时复�
   await button(page, "测试仓库").click();
   await expect(page.locator("[data-current-path]")).toHaveText(repo);
   await capture(page, "pick-git");
-  await button(page, "选择当前目录").click();
-  await expect(field(page, "目录 1")).toHaveValue(repo);
-  await button(page, "保存项目").click();
+  await button(page, "用这个目录").click();
+  await expect(page.getByRole("list", { name: "已选的地方" })).toContainText(repo);
+  await button(page, "创建项目").click();
   await expect(
     page.getByRole("heading", { name: "目录浏览测试" }),
   ).toBeVisible();
   await page.reload();
-  await expect(page.getByText(repo, { exact: true })).toBeVisible();
-  await expect(page.getByText("Git 仓库", { exact: true })).toBeVisible();
+  await expect(page.locator("main code").getByText(repo, { exact: true })).toBeVisible();
   const headers = { "X-Alex-Web": "1" };
   const result = await request.get("/api/v1/projects", { headers });
   const saved = (await result.json())[0].folders[0];
   expect(saved.workdir_id).toBeTruthy();
   expect(saved.vcs).toBe("git");
   await button(page, "编辑项目").click();
-  await field(page, "目录 1").fill("~/工作 区/不存在");
-  await button(page, "保存项目").click();
-  await expect(page.getByRole("alert")).toContainText("目录不存在");
-  await field(page, "目录 1").fill("~/工作 区/普通文件.txt");
-  await button(page, "保存项目").click();
-  await expect(page.getByRole("alert")).toContainText("不是目录");
-  await field(page, "目录 1").fill("~/工作 区/测试仓库");
+  const path = field(page, "搜仓库或粘贴路径");
+  for (const [wrong, why] of [["~/工作 区/不存在", "目录不存在"], ["~/工作 区/普通文件.txt", "不是目录"]]) {
+    await path.fill(wrong);
+    await button(page, "打开 " + wrong).click();
+    await expect(page.getByRole("alert")).toContainText(why);
+  }
+  await path.fill("~/工作 区/测试仓库");
+  await path.press("Enter");
+  await expect(page.locator("[data-current-path]")).toHaveText(repo);
+  await button(page, "用这个目录").click();
+  await expect(page.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(1);
   await button(page, "保存项目").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(
@@ -247,9 +256,9 @@ test("目录没放开时当场放开全部，保存后能收回，命令和外�
     await page.goto("/projects");
     await button(page, "新建项目").click();
     await field(page, "项目名称").fill("目录之外");
-    await button(page, "添加目录").click();
-    await field(page, "目录 1").fill(outside);
-    await field(page, "目录 1").press("Enter");
+    await choose(page, "用已有的");
+    await field(page, "搜仓库或粘贴路径").fill(outside);
+    await field(page, "搜仓库或粘贴路径").press("Enter");
     const browser = page.getByRole("region", { name: "浏览设备目录" });
     await expect(browser.getByRole("alert")).toContainText("超出该设备允许的目录范围");
     await button(browser, "放开全部目录").click();
@@ -261,20 +270,23 @@ test("目录没放开时当场放开全部，保存后能收回，命令和外�
     await expect(browser.locator("[data-current-path]")).toHaveText(outside);
     await expect(browser.getByText("Git 仓库", { exact: true })).toBeVisible();
     expect(await listed()).toEqual([hubHome, "/"]);
-    await button(browser, "根目录 /").click();
-    await expect(browser.locator("[data-current-path]")).toHaveText("/");
-    await button(page, "关闭目录浏览").click();
-    await button(page, "保存项目").click();
+    await expect(button(browser, "收回")).toHaveCount(0);
+    await button(browser, "用这个目录").click();
+    await button(page, "创建项目").click();
     await expect(page.getByRole("heading", { name: "目录之外" })).toBeVisible();
     await page.reload();
-    await expect(page.getByText(outside, { exact: true })).toBeVisible();
+    await expect(page.locator("main code").getByText(outside, { exact: true })).toBeVisible();
 
     const saved = (await (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json())[0].folders[0];
     expect(saved.vcs).toBe("git");
-    await button(page, "编辑项目").click();
-    await button(page, "添加目录").click();
-    await button(browser, "收回").click();
-    await expect(browser.getByText("只能选这台设备放开的目录")).toBeVisible();
+    await page.goto("/nodes/" + saved.node_id);
+    await page.getByRole("tab", { name: "技术细节" }).click();
+    const open = page.getByRole("region", { name: "可选目录" });
+    await expect(open).toContainText("全部目录");
+    await capture(page, "device-directories");
+    await button(open, "收回").click();
+    await expect(open).toContainText(hubHome);
+    await expect(button(open, "放开全部目录")).toBeVisible();
     expect(await listed()).toEqual([hubHome]);
     const refused = await outsider.post("/api/v1/projects/browse", { data: { node_id: saved.node_id, everything: true } });
     expect(refused.status()).toBe(403);
@@ -302,10 +314,11 @@ test("手机上从第二页选择目录，保存前发现路径已失效", async
   await page.goto("/projects");
   await button(page, "新建项目").click();
   await field(page, "项目名称").fill("目录测试");
+  await choose(page, "用已有的");
   // Open and paginate before the search debounce would run. Mounting the
   // browser with an empty filter must never reset an already selected page.
   await page.clock.pauseAt(new Date(now + 60_000));
-  for (const [name, next] of [["添加目录", "长列表"], ["长列表", "下一页"], ["下一页", "demo-103"]]) {
+  for (const [name, next] of [["到设备上找目录", "长列表"], ["长列表", "下一页"], ["下一页", "demo-103"]]) {
     const reply = page.waitForResponse("**/api/v1/projects/browse");
     await button(page, name).click();
     await (await reply).finished();
@@ -321,7 +334,7 @@ test("手机上从第二页选择目录，保存前发现路径已失效", async
   await capture(page, "mobile-directory-second");
   await button(page, "上一页").click();
   await expect(button(page, "demo-000")).toBeVisible();
-  for (const label of ["上一页", "下一页", "选择当前目录"]) {
+  for (const label of ["上一页", "下一页", "用这个目录"]) {
     await expect(button(page, label)).toBeInViewport({ ratio: 1 });
   }
   await capture(page, "mobile-directory-first");
@@ -335,9 +348,120 @@ test("手机上从第二页选择目录，保存前发现路径已失效", async
     await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
   await capture(page, "mobile-directory");
-  await button(page, "选择当前目录").click();
+  await button(page, "用这个目录").click();
   await rm(join(dir, "demo-103"), { recursive: true });
-  await button(page, "保存项目").click();
+  await button(page, "创建项目").click();
   await expect(page.getByRole("alert")).toContainText("目录不存在");
   await expect(field(page, "项目名称")).toHaveValue("目录测试");
 });
+
+for (const width of [1440, 390])
+  test(width + "px 新建项目时一起建目录：跟着名字叫，在那里开对话；重名先问，没存成不留空目录", async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const all = async () => (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json();
+    const there = (path) => stat(path).then(() => true, () => false);
+    await page.goto("/projects");
+    await button(page, "新建项目").click();
+    const dialog = page.getByRole("dialog"), make = button(dialog, "建目录并创建项目");
+    await expect(make).toBeDisabled();
+    await field(page, "项目名称").fill("个人学习");
+    const path = join(hubHome, "Alex", "个人学习");
+    await expect(dialog.locator("[data-new-directory]")).toHaveText(path);
+    await expect(dialog.getByText("扫描设备")).toHaveCount(0);
+    await capture(page, "new-project");
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await there(path), "点创建之前不动磁盘").toBe(false);
+    await make.click();
+    await expect(page.getByRole("heading", { name: "个人学习", exact: true })).toBeVisible();
+    expect((await stat(path)).isDirectory()).toBe(true);
+    await expect(page.locator("main code").getByText(path, { exact: true })).toBeVisible();
+    await capture(page, "project-with-directory");
+    await button(page.locator("main"), "在项目中对话").click();
+    await expect(page.locator("main textarea:visible").first()).toBeFocused();
+    if (width === 1440) await expect(page.locator("main").getByRole("button", { name: /个人学习/ })).toBeVisible();
+
+    // 项目重名：没存成，也没留下目录。
+    await page.goto("/projects");
+    await button(page, "新建项目").click();
+    await field(page, "项目名称").fill("个人学习");
+    await field(page, "目录名").fill("另一个");
+    await make.click();
+    await expect(dialog.getByRole("alert")).toContainText("项目名称已存在");
+    expect(await there(join(hubHome, "Alex", "另一个"))).toBe(false);
+    // 目录重名：里面有东西，先问。
+    await writeFile(join(path, "书单.md"), "一本");
+    await field(page, "项目名称").fill("读书");
+    await field(page, "目录名").fill("个人学习");
+    await make.click();
+    await expect(dialog.getByRole("alert")).toContainText("里面有内容");
+    expect(await all()).toHaveLength(1);
+    await capture(page, "directory-occupied");
+    await button(dialog, "直接用它").click();
+    await expect(page.getByRole("heading", { name: "读书", exact: true })).toBeVisible();
+    expect(await readFile(join(path, "书单.md"), "utf8")).toBe("一本");
+
+  });
+
+for (const width of [1440, 390])
+  test(width + "px 先不定的项目，以后在项目页建目录，换个位置，带 Git", async ({ page, request, hubHome }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const dialog = page.getByRole("dialog");
+    const all = async () => (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json();
+    await page.goto("/projects");
+    await button(page, "新建项目").click();
+    await field(page, "项目名称").fill("小工具");
+    await choose(page, "先不定");
+    await capture(page, "no-directory");
+    await button(page, "创建项目").click();
+    await expect(page.getByRole("heading", { name: "小工具", exact: true })).toBeVisible();
+    await mkdir(join(hubHome, "代码"));
+    await capture(page, "project-without-directory");
+    await button(page.locator("main"), "建目录").click();
+    await button(dialog, "换个位置").click();
+    await button(dialog, "代码").click();
+    await expect(dialog.locator("[data-current-path]")).toHaveText(join(hubHome, "代码"));
+    await button(dialog, "放在这里").click();
+    const tool = join(hubHome, "代码", "小工具");
+    await expect(dialog.locator("[data-new-directory]")).toHaveText(tool);
+    await field(page, "同时初始化 Git写代码时选").check();
+    await button(dialog, "建目录并保存").click();
+    await expect(dialog).toHaveCount(0);
+    expect((await stat(join(tool, ".git"))).isDirectory()).toBe(true);
+    const saved = (await all()).find((p) => p.name === "小工具");
+    expect(saved.folders).toHaveLength(1);
+    expect(saved.folders[0]).toMatchObject({ path: tool, vcs: "git" });
+  });
+
+test("设备太旧不会建目录，说清楚，不让点", async ({ page }) => {
+  await page.route("**/api/v1/projects/browse", async (route) => {
+    const reply = await route.fetch(), body = await reply.json();
+    delete body.new_in;
+    await route.fulfill({ response: reply, json: body });
+  });
+  await page.goto("/projects");
+  await button(page, "新建项目").click();
+  await field(page, "项目名称").fill("个人学习");
+  await expect(page.getByText("版本太旧，还不会建目录")).toBeVisible();
+  await expect(button(page, "建目录并创建项目")).toBeDisabled();
+});
+
+for (const width of [1440, 390])
+  test(width + "px 归进项目的对话列在项目页，写着眼下怎么样；手机上项目排成一行，项目自己在第一屏", async ({ page, request }) => {
+    const headers = { "X-Alex-Web": "1" };
+    const made = async (name) => (await (await request.post("/api/v1/projects", { headers, data: { name, folders: [] } })).json()).id;
+    for (const name of ["照片", "花园", "阅读"]) await made(name);
+    const id = await made("值班");
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { headers, data: { prompt: "排一下下周的班", harness: "fake", force_new_session: true } })).json();
+    expect((await request.put(`/api/v1/threads/${thread_id}/project`, { headers, data: { project: id } })).ok()).toBe(true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/projects/" + id);
+    const row = page.locator(".ax-project-detail").getByRole("link", { name: /排一下下周的班/ });
+    await expect(row).toContainText(/有新结果|已回复/);
+    await expect(row).toHaveAttribute("href", "/c/" + thread_id);
+    const index = page.getByRole("navigation", { name: "全部项目" }), head = page.getByRole("heading", { name: "值班", exact: true });
+    await expect(index.getByRole("link", { name: "值班" })).toBeInViewport();
+    if (width === 390) expect((await index.boundingBox()).height, "只占一行").toBeLessThan(50);
+    expect((await head.boundingBox()).y).toBeLessThan(180);
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "project-talks");
+  });

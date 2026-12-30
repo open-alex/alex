@@ -3,18 +3,20 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Subtasks } from "@/components/Subtasks";
 import { MissionReview } from "@/components/MissionReview";
-import { WorkHeader } from "./WorkHeader";
+import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { instructionSummary, isRepair, workCode } from "@/lib/workStatus";
-import { ChevronRight, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { WaitContext } from "@/components/WaitContext";
 import {
   useWorkStatus,
   waitLine,
   waitTime,
+  clockTime,
   missionDisplay,
   isWakePrompt,
   originalInstruction,
 } from "@/lib/workStatus";
+import { Live } from "@/components/OwnerList";
 import { MissionReply } from "@/components/MissionReply";
 import { MissionWait } from "./ProgressPage";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -97,7 +99,8 @@ export function MissionsPage() {
       summary:
         display.wait?.state === "waiting"
           ? waitLine(display.wait)
-          : r?.detail || originalInstruction(m.Ledger?.objective || ""),
+          : r?.outcome || r?.step || r?.detail || originalInstruction(m.Ledger?.objective || ""),
+      item: r,
     };
   });
   const visible = entries.filter(
@@ -164,27 +167,25 @@ export function MissionsPage() {
           ))}
         </select>
       </div>
-      {visible.map(({ m, title, label, summary }) => (
+      {visible.map(({ m, title, label, state, summary, item }) => (
         <Link
           key={m.ID}
           data-mission-row
           href={"/missions/" + m.ID + (back.size ? "?" + back.toString() : "")}
           className="ws-row"
         >
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-x-3">
-              <code className="ws-code">{workCode(m.ID)}</code>
-              <strong className="text-[15px]">{title}</strong>
-            </div>
-            {summary && summary !== title && (
-              <p className="line-clamp-2">{summary}</p>
-            )}
+          <div className="ws-row-main">
+            <strong title={title}>{title}</strong>
+            {summary && summary !== title && <p title={summary}>{summary}</p>}
           </div>
-          <span className="ws-state" data-status={label}>
-            {label}
-          </span>
-          <time className={small}>{waitTime(m.UpdatedAt)}</time>
-          <ChevronRight size={15} />
+          <div className="ws-row-meta">
+            {item && <Live item={item} />}
+            <span className="ws-state" data-status={state}>
+              {label}
+            </span>
+            <time title={waitTime(m.UpdatedAt)}>{clockTime(m.UpdatedAt)}</time>
+            <code className="ws-code">{workCode(m.ID)}</code>
+          </div>
         </Link>
       ))}
       {older && (
@@ -254,9 +255,11 @@ export function MissionsPage() {
     },
   });
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="workspace">
-        <WorkHeader view={id ? "detail" : "list"} listUrl={listUrl} />
+        <PhoneViews view={id ? "detail" : "list"} listUrl={listUrl} />
         {isUnread(list) ? (
           <Unread of={list} />
         ) : list.isLoading ? (
@@ -393,6 +396,7 @@ export function MissionsPage() {
           </div>
         )}
       </div>
+      </div>
     </div>
   );
 }
@@ -489,7 +493,7 @@ function Work({
   const project = projects.data?.find((p) => p.id === w.project_id);
   const history = [...(data.mailbox || [])].reverse();
   const progress = useWorkStatus().data;
-  const { title, label, wait } = missionDisplay(m, progress);
+  const { title, label, state, wait } = missionDisplay(m, progress);
   const goal = originalInstruction(
     data.revisions?.at(-1)?.Goal || m.Ledger.objective || "",
   );
@@ -589,7 +593,7 @@ function Work({
             <span className={small}>{t`独立事项`}</span>
           )}
           <span className={small}>{t`/　第 ${m.CurrentRevisionNo} 版`}</span>
-          <span className="ws-state" data-status={uncertain ? t`待核对` : label}>
+          <span className="ws-state" data-status={uncertain ? "needs_review" : state}>
             {uncertain ? t`待核对` : label}
           </span>
         </div>

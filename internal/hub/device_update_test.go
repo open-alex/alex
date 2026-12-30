@@ -26,7 +26,7 @@ func TestDeviceUpgradeRequiresOwnerPage(t *testing.T) {
 		func(r *http.Request) { r.Header.Set("Origin", "https://someone.invalid") },
 		func(r *http.Request) { r.RemoteAddr = "192.0.2.12:4920" },
 	} {
-		for _, action := range []string{"plan", "download", "install"} {
+		for _, action := range []string{"plan", "download", "install", "cancel"} {
 			if got := webCall(t, h, "POST", path, upgradeRequest{Action: action}, edit); got.Code != http.StatusForbidden {
 				t.Fatalf("untrusted %s caller %d %s", action, got.Code, got.Body)
 			}
@@ -169,7 +169,8 @@ func TestDeviceUpgradeQueuesAcrossSwitch(t *testing.T) {
 			h.nodes.mu.Unlock()
 			reply := make(chan error, 1)
 			go func() {
-				reply <- h.pushProgram(ctx, mac.id, first, domain.BootstrapTarget{Version: "3.0.2", Commit: strings.Repeat("b", 40), GOOS: "linux", GOARCH: "arm64", SizeBytes: 3}, from, strings.NewReader("abc"), nil)
+				reply <- h.pushProgram(ctx, mac.id, first, domain.BootstrapTarget{Version: "3.0.2", Commit: strings.Repeat("b", 40), GOOS: "linux", GOARCH: "arm64", SizeBytes: 3}, from, strings.NewReader("abc"),
+					&upgradeRun{tell: func() {}, view: domain.NodeUpgrade{State: domain.UpgradeRunning, Step: domain.UpgradeDownload}}, nil)
 			}()
 			var id string
 			select {

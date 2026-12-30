@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -142,7 +143,11 @@ func lookAtDir(ctx context.Context) func(protocol.WorkdirInfo) (any, error) {
 			dir = canonical
 		}
 		info.Dir = dir
-		info.GitRoot, _ = ProbeGitRoot(ctx, dir)
+		if info.GitRoot, _ = ProbeGitRoot(ctx, dir); info.GitRoot != "" {
+			if shared, e := gitRun(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); e == nil {
+				info.Repository = strings.TrimSpace(shared)
+			}
+		}
 		there := isDir(dir)
 		info.Exists = &there
 		return info, nil

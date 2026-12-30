@@ -48,6 +48,7 @@ FEATURE_FLOWS = {
     r"/(?:hub/(?:rsi|patrol_(?:review|receipt|http)|turn_end)|store/patrol_(?:mission|failures|receipt))(?:_test)?[.]go|/telemetry/(?:opscards|patrol)[.]tsx|/lib/workstatus[.]ts": {"patrol"},
     r"/(?:elsewhere|device_return)(?:_test)?[.]go": {"no-device"},
     r"/(?:hub/(?:reconcile|delivery|kept_answer|chat_progress)|store/(?:store_tool_runs|store_chat))(?:_test)?[.]go": {"away"},
+    r"/approvals?-?(?:card|content|request|answer)[.]tsx?$": {"approval-card", "claude-approval"},
     r"nodeupgrade|nodeversion|device_update": {"node-upgrade", "node-version"},
     r"nodecapacity|node_resources|/resources_(?:linux|darwin)|/cgroup|/slots[._]|node_slots": {"slots", "stop", "takeover"},
 }
@@ -57,6 +58,7 @@ AREAS = {
     r"task-?pane|/(?:hub|store)/topic[._]|/timeline\.go|/overviewpage\.tsx": {"topic-tasks"},
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},
     r"topicmenu|thread_(?:project|title)|decide/project|/hub/layout[.]go|/shell/(?:tree|twigs|usefiling)[.]": {"filing", "names"},
+    r"thread_project|/hub/(?:filing|projects)[.]go|/store/projects[.]go|/shell/(?:tree|filed)[.]|/pages/(?:projectfiling|deleteproject)[.]": {"project-filing"},
     r"daily|telemetrypage": {"daily"},
     r"knowledge|archive_(?:reply|results)|sag2/(?:store|governance)": {"archive-results", "knowledge"},
     r"/split[._]|routequestion|styles/look/ours\.css": {"split", "split-routes"},
@@ -82,6 +84,7 @@ AREAS = {
     r"settings|personal|profile": {"settings"},
     r"approval|permission": {"permission"},
     r"availability|/tiers[.]go|modelspage|useRunner|runtime_config|/node_hub[.]go": {"availability"},
+    r"/model-picker[.]tsx|/(?:chat/composer|chat/userunner|lib/choice)[.]tsx?": {"model-picker", "availability"},
     r"permission|availability|runtime_config|/adapter/(?:codex|claude)[.]go": {"feishu-day"},
     r"permission|followup|/lib/composer\.": {"followup"},
     r"worktree|copy|copies": {"copy"},
@@ -584,7 +587,7 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
         if run([pw, "install", *deps, "--only-shell", "chromium"], log, ux, PLAYWRIGHT_SKIP_BROWSER_GC="1"):
             return 1
         match = "/(" + "|".join(re.escape(name) for name in specs) + ")$"
-        workers = 2 if os.environ.get("GITHUB_ACTIONS") == "true" else min(4, max(2, (os.cpu_count() or 2) // 4))
+        workers = 1 if os.environ.get("ALEX_UX_PATIENT") else 2 if os.environ.get("GITHUB_ACTIONS") == "true" else min(4, max(2, (os.cpu_count() or 2) // 4))
         args = [pw, "test", f"--workers={workers}", "--shuffle=alex-v1", match]
         env = {}
         if exact:

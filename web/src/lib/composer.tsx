@@ -139,7 +139,14 @@ export const writeChoice = (id: string, choice: Choice) => writeDraft(CHOICE + i
 
 /** 按下以后又动过的那几项。 */
 const changed = (was: Choice | undefined, now: Choice) =>
-  Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was?.[k as keyof Choice]))) as Choice;
+  // 点名跟着字走，发出去时就清了。还在的都是给后面写的那句的，和上一句点了同一个也要留着。
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => k === "mentions" || JSON.stringify(v) !== JSON.stringify(was?.[k as keyof Choice]))) as Choice;
+
+/** 两处写的字接到一起，选好的项以后一份为准，点名的两边都留。 */
+const joined = (a: Choice | undefined, b: Choice): Choice => {
+  const mentions = [...(a?.mentions ?? []), ...(b.mentions ?? [])];
+  return { ...a, ...b, ...(mentions.length && { mentions }) };
+};
 
 export function readSent(id: string): Sent[] {
   let all = sent.get(id);
@@ -239,13 +246,22 @@ export function drop(number: string) {
   if (id) writeSent(id, readSent(id).filter((s) => s.number !== number));
 }
 
+/** 没送到，而原因写在按下的那个地方，还能在那里再按：这一句就不留着，也不占着框。回来的是原因，送到了就没有。 */
+export function giveUp(number: string) {
+  const { id, it } = find(number) ?? {};
+  if (!id || !it) return;
+  drop(number);
+  if (it.at === "box" && readDraft(id) === it.text) writeDraft(id, "");
+  return it.why;
+}
+
 /** 本人要它回输入框，框里已经写着的接在它下面。没送到、原样回去的还是同一句。 */
 export function takeBack({ number }: Sent) {
   const { id, it } = find(number) ?? {};
   if (!id || !it) return;
   if (it.at === "lost" && isEmpty(id)) change(number, { at: "box" });
   else drop(number);
-  writeChoice(id, { ...it.picked, ...readChoice(id) });
+  writeChoice(id, joined(it.picked, readChoice(id)));
   writeDraft(id, [it.text, readDraft(id)].filter(Boolean).join("\n"));
   writeFiles(id, [...it.files, ...readFiles(id)]);
 }
@@ -257,7 +273,7 @@ function lose(number: string, why: string) {
   const empty = isEmpty(id) && !it.apart;
   if (empty) {
     writeSent(id, readSent(id).filter((s) => s.at !== "box"));
-    writeChoice(id, { ...it.picked, ...readChoice(id) });
+    writeChoice(id, joined(it.picked, readChoice(id)));
     writeDraft(id, it.text);
     writeFiles(id, it.files);
   }
@@ -274,7 +290,7 @@ function follow({ apart, picked }: Sent, to: string) {
     writeDraft(NEW, "");
     writeFiles(to, [...readFiles(to), ...readFiles(NEW)]);
     writeFiles(NEW, []);
-    writeChoice(to, { ...readChoice(to), ...readChoice(NEW) });
+    writeChoice(to, joined(readChoice(to), readChoice(NEW)));
     writeChoice(NEW, {});
   }
   const all = readSent(NEW).map((it) => (it.apart === apart ? { ...it, to, picked: changed(picked, it.picked ?? {}) } : it));
@@ -420,7 +436,7 @@ export const whyNot = ({ why = "", after }: Sent) => (after && !find(after) ? t`
 /** 框旁边现在选的，和它当时选的不一样。再发用不上现在选的，要先说一声。 */
 export const repicked = ({ number, picked }: Sent) => {
   const box = find(number)?.id;
-  return !!box && Object.keys(changed(picked, readChoice(box))).length > 0;
+  return !!box && Object.keys(changed(picked, readChoice(box))).some((k) => k !== "mentions");
 };
 
 /** 这个输入框里还有话在路上，或者排着。 */

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -141,7 +142,8 @@ func TestConversationIsListedInTheProjectItIsAbout(t *testing.T) {
 	put("", 200, viaDomain)
 	asked := judge.count()
 	considerProject(t.Context(), h, id)
-	considerRecent(t.Context(), h)
+	startFiling(t.Context(), h, kite)
+	filingEnds(t, h)
 	if got := listedIn(t, h, id); got != "" || judge.count() != asked {
 		t.Errorf("taken out by him, it is in %q again, asked %d more times", got, judge.count()-asked)
 	}
@@ -179,6 +181,198 @@ func TestWhatIsNotSureStaysInNoProject(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	soonIn(t, h, id, "Kite:alex")
+}
+
+func filingNow(t *testing.T, h *Hub) (f filing) {
+	t.Helper()
+	w := webCall(t, h, "GET", "/api/v1/projects/filing", nil, viaDomain)
+	if err := json.Unmarshal(w.Body.Bytes(), &f); w.Code != 200 || err != nil {
+		t.Fatal(w.Code, w.Body, err)
+	}
+	return f
+}
+
+func filingEnds(t *testing.T, h *Hub) filing {
+	t.Helper()
+	for range 300 {
+		if f := filingNow(t, h); !f.Running {
+			return f
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("it still looks at the recent conversations")
+	return filing{}
+}
+
+func newProject(t *testing.T, h *Hub, name string) string {
+	t.Helper()
+	w := webCall(t, h, "POST", "/api/v1/projects", map[string]any{"name": name, "folders": []any{}}, viaDomain)
+	var made struct{ ID string }
+	if err := json.Unmarshal(w.Body.Bytes(), &made); w.Code != 200 || err != nil {
+		t.Fatal(w.Code, w.Body, err)
+	}
+	return made.ID
+}
+
+// The page that shows a new project shows at once that the recent conversations are being
+// looked at, how many of how many, and in the end what came of it. What he takes back stays
+// out, also of the look after the next project, and what he has moved meanwhile stays there.
+func TestFilingSaysHowFarItIsAndCanBeTakenBack(t *testing.T) {
+	h, mac := ownerDesk(t)
+	var ids []domain.ThreadID
+	for i, said := range []string{"风筝的标签太长", "风筝的颜色太深", "今天吃什么"} {
+		ids = append(ids, chat(t, h, said, withCC(nil)).ThreadID)
+		mac.answers(mac.dispatched(i+1), "好了。")
+	}
+	judge := &projectJudge{sure: 0.99, word: "风筝", name: "Kite"}
+	judge.serve(t, h)
+	judge.mu.Lock() // the classifier takes its time
+	kite := newProject(t, h, "Kite")
+	if f := filingNow(t, h); !f.Running || !slices.Equal(f.For, []string{kite}) || len(f.Moved) != 0 {
+		t.Errorf("right after it was made: %+v", f)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/projects/filing", map[string]any{"project": kite}, viaDomain); w.Code != 409 {
+		t.Errorf("taken back halfway: %d %s", w.Code, w.Body)
+	}
+	judge.mu.Unlock()
+	f := filingEnds(t, h)
+	if f.Seen != 3 || f.Of != 3 || f.Mute != 0 || len(f.Moved) != 2 || f.Moved[0].To != kite {
+		t.Fatalf("in the end: %+v", f)
+	}
+	if w := webCall(t, h, "PUT", "/api/v1/threads/"+string(ids[1])+"/project", map[string]any{"project": kite}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	w := webCall(t, h, "POST", "/api/v1/projects/filing", map[string]any{"project": kite, "back": ids}, viaDomain)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"back":1`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if f = filingNow(t, h); len(f.For)+len(f.Moved) != 0 {
+		t.Errorf("it still says %+v", f)
+	}
+	redis := newProject(t, h, "Redis")
+	if f = filingEnds(t, h); !slices.Equal(f.For, []string{redis}) || f.Of != 1 || len(f.Moved) != 0 {
+		t.Errorf("nothing belongs to the next one: %+v", f)
+	}
+	if a, b := listedIn(t, h, ids[0]), listedIn(t, h, ids[1]); a != "" || b != "Kite:" {
+		t.Errorf("taken back, it is in %q. Put there by him, it is in %q", a, b)
+	}
+}
+
+// A restart in the middle does not leave the page waiting.
+func TestFilingGoesOnAfterARestart(t *testing.T) {
+	h, mac := ownerDesk(t)
+	id := chat(t, h, "风筝的标签太长", withCC(nil)).ThreadID
+	mac.answers(mac.dispatched(1), "好了。")
+	kite, err := h.store.SaveProject(t.Context(), store.Project{Name: "Kite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&projectJudge{sure: 0.99, word: "风筝", name: "Kite"}).serve(t, h)
+	if err = h.store.SetSystemState(t.Context(), filingKey, `{"for":["`+kite+`"],"running":true,"seen":0,"of":1}`); err != nil {
+		t.Fatal(err)
+	}
+	goOnFiling(t.Context(), h)
+	if f := filingEnds(t, h); len(f.Moved) != 1 || listedIn(t, h, id) != "Kite:alex" {
+		t.Errorf("after the restart: %+v", f)
+	}
+}
+
+// Without a project there is nothing less than before: the conversation that runs goes on
+// in its session, the goal is there with its directory, and only a scheduled task has to be
+// put elsewhere first.
+func TestDeletingAProjectKeepsWhatIsInIt(t *testing.T) {
+	h, mac := ownerDesk(t)
+	kite, err := h.store.SaveProject(t.Context(), store.Project{Name: "Kite", Folders: []store.ProjectFolder{{NodeID: mac.id, Path: hostedRepo, VCS: "git"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := chat(t, h, "标签太长", withCC(nil)).ThreadID
+	turn := mac.dispatched(1)
+	if w := webCall(t, h, "PUT", "/api/v1/threads/"+string(id)+"/project", map[string]any{"project": kite}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	th, err := h.store.GetThread(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal, _, err := h.store.CreateLinkedMission(t.Context(), domain.Mission{Title: "改标签", AgentID: th.AgentID}, "标签改短", nil, nil, "owner", kite, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.store.CreateTrigger(t.Context(), domain.Trigger{AgentID: th.AgentID, Name: "每日巡检", Kind: "cron", ScheduleExpr: "0 9 * * *", ProjectID: kite, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove := func(want int, edit func(*http.Request)) string {
+		t.Helper()
+		w := webCall(t, h, "DELETE", "/api/v1/projects?id="+kite, nil, edit)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	remove(401, func(r *http.Request) { r.Header.Del("X-Alex-Web"); r.RemoteAddr = "192.0.2.2:5000" })
+	if why := remove(409, viaDomain); !strings.Contains(why, "「每日巡检」") {
+		t.Error(why)
+	}
+	if got := listedIn(t, h, id); got != "Kite:" {
+		t.Errorf("not deleted, and it is in %q", got)
+	}
+	task.Enabled = false
+	if err = h.store.UpdateTrigger(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	remove(200, viaDomain)
+	remove(404, viaDomain)
+	if projects, err := h.store.ListProjects(t.Context()); err != nil || len(projects) != 0 {
+		t.Errorf("%v, %v", projects, err)
+	}
+	if got := listedIn(t, h, id); got != "" {
+		t.Errorf("it is in %q", got)
+	}
+	if at, err := h.store.MissionWorkspace(t.Context(), goal.ID, 1); err != nil || at.ProjectID != "" || at.Node != mac.id || at.CWD != hostedRepo {
+		t.Errorf("the goal is done at %+v, %v", at, err)
+	}
+	mac.answers(turn, "改短了。")
+	if sess, err := h.store.GetLatestSessionByThread(t.Context(), id); err != nil || sess.ID != turn.SessionID {
+		t.Errorf("another session: %+v, %v", sess, err)
+	}
+}
+
+// What is at work goes on where it was, and is listed in the other project at once.
+func TestAProjectIsMergedWhileItIsAtWork(t *testing.T) {
+	h, mac := ownerDesk(t)
+	ids := map[string]string{}
+	for name, folders := range map[string][]store.ProjectFolder{"Drill": {{NodeID: mac.id, Path: hostedRepo, VCS: "git"}}, "Alex": nil} {
+		id, err := h.store.SaveProject(t.Context(), store.Project{Name: name, Folders: folders})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	id := chat(t, h, "标签太长", withCC(nil)).ThreadID
+	turn := mac.dispatched(1)
+	if w := webCall(t, h, "PUT", "/api/v1/threads/"+string(id)+"/project", map[string]any{"project": ids["Drill"]}, viaDomain); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	merge := func(want int, from, into string, edit func(*http.Request)) {
+		t.Helper()
+		if w := webCall(t, h, "POST", "/api/v1/projects/merge", map[string]any{"from": from, "into": into}, edit); w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	merge(401, ids["Drill"], ids["Alex"], func(r *http.Request) { r.Header.Del("X-Alex-Web"); r.RemoteAddr = "192.0.2.2:5000" })
+	merge(400, ids["Drill"], "", viaDomain)
+	merge(409, ids["Drill"], ids["Drill"], viaDomain)
+	merge(200, ids["Drill"], ids["Alex"], viaDomain)
+	merge(404, ids["Drill"], ids["Alex"], viaDomain)
+	if got := listedIn(t, h, id); got != "Alex:" {
+		t.Errorf("it is in %q", got)
+	}
+	mac.answers(turn, "改短了。")
+	if sess, err := h.store.GetLatestSessionByThread(t.Context(), id); err != nil || sess.ID != turn.SessionID {
+		t.Errorf("another session: %+v, %v", sess, err)
+	}
 }
 
 // Those about one matter go together, and taking it back puts each where it was, not all

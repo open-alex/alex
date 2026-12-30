@@ -138,7 +138,7 @@ for (const width of [1440, 390]) {
       const panel = page.locator("[data-work-panel] [data-doing-card]");
       if (width === 1440) {
         await expect(task).toHaveClass(/is-running/);
-        await expect(running, "左栏只给要本人处理的写数，在做的不写").toHaveText("");
+        await expect(running, "左栏写着有几件在做").toHaveText("1");
         await expect(panel).toContainText("逐组核对清单");
       }
       await page.evaluate((words) => {
@@ -161,7 +161,7 @@ for (const width of [1440, 390]) {
         await expect(panel).toContainText("没有在做的");
         await expect(task, "总台答完后左栏不应再等整页刷新").toHaveAttribute("title", /已回复/, { timeout: 450 });
         await expect(task).not.toHaveClass(/is-running/);
-        await expect(running).toBeEmpty();
+        await expect(running, "做完了写 0").toHaveText("0");
       }
     } finally {
       device.leave();

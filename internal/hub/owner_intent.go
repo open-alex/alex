@@ -91,6 +91,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 		}
 		route = true // which goes by the quote, and by what he chose before that
 	}
+	if err := mentionsOnPage(r.Context(), h, &req); err != nil {
+		return SendResult{}, err
+	}
 	if h.verifiedOwner(r.Context(), req.ownerBinding) && req.missionItemID == "" && req.AgentName == "" && req.PersonaName == "" {
 		if result, handled, err := stopCommand(r.Context(), h, req); handled {
 			return result, err
@@ -100,7 +103,9 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 				res, err := stopNamed(r.Context(), h, req, req.ThreadID, nil)
 				return offerOther(r.Context(), h, req, res), err
 			}
-			hearPlace(r.Context(), h, &req, req.ThreadID)
+			if req.Recognition == nil { // that names a project to look up, not a place to work
+				hearPlace(r.Context(), h, &req, req.ThreadID)
+			}
 		}
 	}
 	fromOutside(r.Context(), h, &req)

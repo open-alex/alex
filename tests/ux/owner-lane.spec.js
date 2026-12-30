@@ -124,8 +124,12 @@ for (const width of [1440, 390])
       const row = homeCards(page).filter({ hasText: "同步账单" });
       await expect(button(row, "先放着")).toBeVisible();
       await capture(page, "go-on");
-      await button(row, "接着做").click();
-      await expect(mine(page)).toContainText("继续");
+      // 清单刚挪过时这个按钮按设计不认这一下，和本人一样再按一次。
+      await expect(async () => {
+        const go = button(row, "接着做");
+        if (await go.isVisible()) await go.click({ timeout: 1000 }).catch(() => {});
+        await expect(mine(page)).toContainText("继续", { timeout: 2000 });
+      }).toPass();
       await expect(place(page)).toContainText("同步账单");
       await settled(request, broke, "completed");
       await expect(count(page, "owner").filter({ hasText: /\d/ })).toHaveCount(0);
@@ -182,7 +186,7 @@ for (const width of [1440, 390])
           { thread_id: "thr_b", title: "详情不要放在总台", phase: "running", detail: "正在执行", step: "卡片已经收短，正在看手机上放不放得下", since: ago(38), unassigned: true },
         ],
         waiting: [wait("mis_ship", "顶部标签改成浏览器那样"), wait("mis_ship2", "顶部标签改成浏览器那样"), { ...wait("mis_other", "顶部标签改成浏览器那样"), project: "手机端" }],
-        done: [talk("d1", "提交之后等检查跑完接着做", 90), talk("d2", "提交之后等检查跑完接着做", 200)],
+        done: [talk("d1", "提交之后等检查跑完接着做", 90, { outcome: "检查都过了，标签可以批量关闭。", live: "live", live_at: ago(80) }), talk("d2", "提交之后等检查跑完接着做", 200)],
         replied: [
           talk("r1", "发布说明写完了", 60, { mission_id: "mis_r1", unassigned: false, detail: "「变更」进入 origin/main · 已唤醒并收到回复，未核实独立交付。" }),
           talk("r2", "上周的巡检记录", 5000, { mission_id: "mis_r2", unassigned: false }),
@@ -202,6 +206,8 @@ for (const width of [1440, 390])
         await expect(cards(page, "waiting").first()).toContainText("同名 2 条");
         await expect(page.locator("[data-progress-lane=done] > article"), "一天里回复过的也在刚完成").toHaveCount(2);
         await expect(cards(page, "done").first()).toContainText("已回复，没有独立核对过");
+        const came = page.locator("[data-progress-lane=done] > article").last().locator("> .ws-item-now");
+        await expect(came, "做完的写结论和上线没有，不写已回复").toHaveText("检查都过了，标签可以批量关闭。已上线详情");
         await expect(page.getByText("补一份巡检手册")).toBeHidden();
         await expect(page.getByText("上周的巡检记录")).toBeHidden();
         await plain(page.locator("[data-progress-board]"));
@@ -312,16 +318,38 @@ for (const width of [1440, 390])
       await expect(cards(page, "owner")).toContainText("没做完");
       await expect(button(cards(page, "owner"), "先放着")).toBeVisible();
     });
+
+    test(width + "px 事项页上没做完的，和总台一样能接着做：在它那条对话里说一声继续；没送到就写在这儿，按钮还给他", async ({ page, request }) => {
+      const thread = await send(request, "同步账单 [FAKE:503]");
+      const said = async () => (await (await request.get("/api/v1/threads/" + thread)).json()).messages.filter((m) => m.SenderType === "user").map((m) => m.Content);
+      await page.goto("/progress");
+      const card = cards(page, "owner").filter({ hasText: "同步账单" }), go = button(card, "接着做");
+      await expect(go).toBeVisible();
+      await fits(page);
+      await capture(page, "go-on");
+      await page.route("**/api/v1/chat/send", (r) => r.fulfill({ status: 503, contentType: "text/plain", body: "设备都不在线" }), { times: 1 });
+      await go.click();
+      await expect(page.locator("[data-progress-group=owner]").getByRole("alert")).toContainText("没送到：设备都不在线");
+      await expect(go).toBeEnabled();
+      expect(await said()).toHaveLength(1);
+      await go.click();
+      await expect.poll(said).toEqual([expect.stringContaining("同步账单"), "继续"]);
+      await expect(page).toHaveURL("/progress");
+      await expect(cards(page, "owner")).toHaveCount(0, { timeout: 15_000 });
+      await page.goto("/");
+      await expect(page.locator("main textarea:visible"), "没送到的那声继续不留在总台的框里").toHaveValue("");
+    });
   });
 
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
-  test("刚答完的普通对话在刚完成里，写已回复", async ({ page, request }) => {
+  test("刚答完的普通对话在刚完成里，写它答了什么", async ({ page, request }) => {
     await settled(request, await send(request, "珠峰有多高"), "completed");
     await page.goto("/progress");
     await expect(cards(page, "done")).toContainText("珠峰有多高");
-    await expect(cards(page, "done")).toContainText("已回复");
+    await expect(cards(page, "done")).toContainText(/fake turn=1/);
+    await expect(cards(page, "done")).not.toContainText(/已回复|上线/);
   });
 
   test("本人确认做完的那件进刚完成", async ({ page, request }) => {

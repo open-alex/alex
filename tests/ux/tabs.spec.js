@@ -8,6 +8,14 @@ const tab = (page, name) => strip(page).getByRole("tab", { name, exact: true });
 const names = (page) => strip(page).locator(".tt").allTextContents();
 const chosen = (page) => strip(page).getByRole("tab", { selected: true });
 const row = (page, name) => page.getByRole("tree", { name: "对话" }).locator("[data-thread]").filter({ hasText: name });
+/** 左栏里双击，开出来就留着；点一下只是看一眼，下一条会用它那一格。 */
+const open = (page, name) => row(page, name).dblclick();
+const group = (page, name) => strip(page).getByRole("button", { name: new RegExp(`^项目「${name}」`) });
+const pick = async (page, from, name) => {
+  await tab(page, from).click({ button: "right" });
+  await page.getByRole("menuitem", { name, exact: true }).click();
+  await expect(page.getByRole("menu", { name: "标签" })).toHaveCount(0);
+};
 const nav = (page, name) => page.getByRole("navigation", { name: "页面", exact: true }).getByRole("link", { name, exact: true });
 /** 选中的那一格整个露在外面，没有被总台、被右上角压着。 */
 const inSight = (page) => expect.poll(() => page.evaluate(() => {
@@ -31,7 +39,7 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]])
       const more = page.getByRole("treeitem", { name: /^还有 \d+ 条$/ });
       while (await more.count()) await more.first().click();
       for (let i = 0; i < 12; i++) {
-        await row(page, `第 ${i + 1} 件要紧的事`).filter({ hasText: new RegExp(`第 ${i + 1} 件`) }).click();
+        await row(page, `第 ${i + 1} 件要紧的事`).filter({ hasText: new RegExp(`第 ${i + 1} 件`) }).dblclick();
         await expect(chosen(page)).toHaveAttribute("title", `第 ${i + 1} 件要紧的事`);
         await inSight(page);
       }
@@ -70,7 +78,7 @@ test("菜单里的页共用一格，换页时换名字，回来还停在那一�
   await expect.poll(() => names(page)).toEqual(["总台", "事项"]);
   await nav(page, "项目").click();
   await expect.poll(() => names(page)).toEqual(["总台", "项目"]);
-  await row(page, "搬家清单").click();
+  await open(page, "搬家清单");
   await expect.poll(() => names(page)).toEqual(["总台", "项目", "搬家清单"]);
   await page.goto("/settings?section=models");
   await expect(chosen(page)).toHaveAttribute("title", "设置");
@@ -83,8 +91,8 @@ test("菜单里的页共用一格，换页时换名字，回来还停在那一�
   await tab(page, "搬家清单").getByRole("button").click();
   await expect(page, "都关完就是总台").toHaveURL(site.url + "/");
   // 键盘：左右换，Delete 关掉。
-  await row(page, "搬家清单").click();
-  await row(page, "阳台浇水提醒").click();
+  await open(page, "搬家清单");
+  await open(page, "阳台浇水提醒");
   await chosen(page).focus();
   await page.keyboard.press("ArrowLeft");
   await expect(tab(page, "搬家清单")).toBeFocused();
@@ -99,9 +107,10 @@ test("先变窄再横着滚，四个字的名字不截断", async ({ page }) => 
   await sample(page);
   await page.goto("/");
   const width = async (name) => (await tab(page, name).boundingBox()).width;
-  await row(page, "搬家清单").click();
+  await open(page, "搬家清单");
+  await still(page);
   const wide = await width("搬家清单");
-  for (const name of ["阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册", "每周书单"]) await row(page, name).click();
+  for (const name of ["阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册", "每周书单"]) await open(page, name);
   await still(page);
   await expect(tabs(page)).toHaveCount(8);
   expect(await width("搬家清单")).toBeLessThanOrEqual(wide);
@@ -113,7 +122,7 @@ test("先变窄再横着滚，四个字的名字不截断", async ({ page }) => 
 test("选中的标签填了底色、整栏高都点得到，左栏收起后正文到窗口左边", async ({ page }) => {
   await sample(page);
   await page.goto("/");
-  await row(page, "搬家清单").click();
+  await open(page, "搬家清单");
   await still(page);
   const join = () => page.evaluate(() => {
     const on = document.querySelector(".tab[aria-selected=true]"), main = document.querySelector("main");
@@ -136,8 +145,8 @@ test("选中的标签填了底色、整栏高都点得到，左栏收起后正�
 test("一样宽、叉一直在，加号挨着最后一个，开的新对话自己占一格", async ({ page }) => {
   await sample(page);
   await page.goto("/settings");
-  await row(page, "搬家清单").click();
-  await row(page, "阳台浇水提醒").click();
+  await open(page, "搬家清单");
+  await open(page, "阳台浇水提醒");
   await page.mouse.move(700, 600);
   await still(page);
   const boxes = await strip(page).locator(".tab:not([data-tid=home])").evaluateAll((all) => all.map((el) => [el.offsetWidth, getComputedStyle(el.querySelector(".x")).opacity > 0.5]));
@@ -156,14 +165,14 @@ test("一样宽、叉一直在，加号挨着最后一个，开的新对话自�
   expect(await names(page), "设置还在，不被顶掉").toEqual(["总台", "设置", "搬家清单", "阳台浇水提醒", "新对话"]);
   await tab(page, "搬家清单").click();
   await tab(page, "新对话").click();
-  await row(page, "照片备份").click();
+  await open(page, "照片备份");
   await expect.poll(() => names(page), "从新对话去了一条，就用那一格").toEqual(["总台", "设置", "搬家清单", "阳台浇水提醒", "照片备份"]);
 });
 
 test("拖着排，别的当场让开，排到哪儿刷新后还在；Esc 放回去，总台前面排不进去", async ({ page }) => {
   await sample(page);
   await page.goto("/");
-  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await row(page, name).click();
+  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await open(page, name);
   await still(page);
   const middle = async (name) => { const b = await tab(page, name).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   const [x, y] = await middle("照片备份"), [first] = await middle("搬家清单");
@@ -200,10 +209,16 @@ test("连着关几个，下一个叉就在手底下，指针离开才变宽", as
   await page.clock.install({ time: new Date(NOW) });
   await sample(page);
   await page.goto("/");
-  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册"]) await row(page, name).click();
+  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份", "菜谱整理", "周报模板", "值班手册"]) await open(page, name);
   await tab(page, "搬家清单").click();
-  const cross = await chosen(page).getByRole("button").boundingBox(), at = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  // 选中的那格还在变宽、旁边的还在滑过来时，量到的位置和点下去的地方都不算数。
+  const button = chosen(page).getByRole("button");
+  let seen = "";
+  await expect.poll(async () => { const was = seen; seen = JSON.stringify(await button.boundingBox()); return seen === was; }, { intervals: [120] }).toBe(true);
+  const cross = await button.boundingBox(), at = [cross.x + cross.width / 2, cross.y + cross.height / 2];
+  const under = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? "", at);
   for (const left of [6, 5, 4]) {
+    await expect.poll(async () => await under() === `关闭 ${(await chosen(page).getAttribute("title")).split("\n")[0]}`, "下一个叉就在手底下").toBe(true);
     await page.mouse.click(...at);
     await expect(tabs(page)).toHaveCount(left);
   }
@@ -215,7 +230,7 @@ test("连着关几个，下一个叉就在手底下，指针离开才变宽", as
 test("箭头里看全名、按名字找、回车就到", async ({ page }) => {
   await sample(page);
   await page.goto("/");
-  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await row(page, name).click();
+  for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await open(page, name);
   await page.getByRole("button", { name: "查找标签" }).click();
   const box = page.getByRole("dialog", { name: "打开着的" });
   await expect(box.getByRole("radio")).toHaveCount(4);
@@ -227,6 +242,155 @@ test("箭头里看全名、按名字找、回车就到", async ({ page }) => {
   await expect(box).toHaveCount(0);
   await expect(chosen(page)).toHaveAttribute("title", "阳台浇水提醒");
 });
+
+test("左栏点一下只占一格临时的，下一次点击替换它；双击、拖过、在里面说了话就留下来", async ({ page }) => {
+  await sample(page, { layout: { tree: { by: "device", shut: {} } } });
+  await page.goto("/");
+  const italic = (name) => tab(page, name).locator(".tt").evaluate((el) => getComputedStyle(el).fontStyle);
+  await row(page, "搬家清单").click();
+  await expect.poll(() => names(page)).toEqual(["总台", "搬家清单"]);
+  expect(await italic("搬家清单")).toBe("italic");
+  await still(page);
+  const widths = page.evaluate(() => new Promise((done) => {
+    const seen = new Set(), until = performance.now() + 900;
+    const look = () => {
+      seen.add(document.querySelector(".strip").lastElementChild.offsetWidth);
+      if (performance.now() < until) requestAnimationFrame(look);
+      else done([...seen]);
+    };
+    look();
+  }));
+  await row(page, "周报模板").click();
+  await expect.poll(() => names(page), "用同一格").toEqual(["总台", "周报模板"]);
+  expect(await widths, "换的时候那一格不缩不长").toEqual([220]);
+  await capture(page, "glance");
+  await tab(page, "周报模板").dblclick();
+  await expect.poll(() => italic("周报模板")).toBe("normal");
+  await row(page, "搬家清单").click();
+  await row(page, "旧账本导入").click();
+  await expect.poll(() => names(page), "留下的不动，临时的换掉").toEqual(["总台", "周报模板", "旧账本导入"]);
+  await page.reload();
+  await expect.poll(() => italic("旧账本导入"), "刷新后还是临时的").toBe("italic");
+  const box = await tab(page, "旧账本导入").boundingBox(), y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 60, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 200, y, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => names(page)).toEqual(["总台", "旧账本导入", "周报模板"]);
+  expect(await italic("旧账本导入"), "拖过就留下").toBe("normal");
+  await open(page, "搬家清单");
+  expect(await italic("搬家清单"), "左栏里双击也留下").toBe("normal");
+  await page.goBack();
+  await expect(chosen(page), "双击只多记一步").toHaveAttribute("title", "旧账本导入");
+});
+
+test("临时的那一格，在里面说了话就留下来", async ({ page }) => {
+  await page.goto("/c");
+  const composer = page.locator("main textarea:visible");
+  await composer.fill("记一下周末要买的东西");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(page).toHaveURL(/\/c\/thr_/);
+  const id = page.url().split("/").at(-1), at = strip(page).locator(`[data-key="${id}"]`);
+  await expect(at, "自己开的对话不是临时的").not.toHaveAttribute("data-glance");
+  await at.locator(".x").click();
+  await expect(tabs(page)).toHaveCount(1);
+  await page.locator(`#hm-threads [data-thread="${id}"]`).click();
+  await expect(at).toHaveAttribute("data-glance");
+  await composer.fill("再加一样牛奶");
+  await page.getByRole("button", { name: /^(发送消息|排队发送)/ }).first().click();
+  await expect(at).not.toHaveAttribute("data-glance");
+});
+
+test.describe("右键", () => {
+  test.use({ entry: "domain" });
+  test("关其他、左侧、右侧、做完且看过的，撤销按原来的位置放回去；总台关不掉", async ({ page }) => {
+    await page.clock.install({ time: new Date(NOW) });
+    await sample(page, { layout: { tree: { by: "device", shut: {} } } });
+    await page.goto("/");
+    const five = ["周报模板", "旧账本导入", "每周书单", "写三封回信草稿", "搬家清单"], all = ["总台", ...five];
+    for (const name of five) await open(page, name);
+    await expect.poll(() => names(page)).toEqual(all);
+    await tab(page, "每周书单").click({ button: "right" });
+    await expect(chosen(page), "右键不换页").toHaveAttribute("title", "搬家清单");
+    await still(page);
+    await capture(page, "menu");
+    await page.keyboard.press("Escape");
+    await pick(page, "每周书单", "关闭右侧全部");
+    await expect.poll(() => names(page)).toEqual(all.slice(0, 4));
+    await expect(chosen(page), "正看着的关了，落到最近的").toHaveAttribute("title", /^每周书单/);
+    await pick(page, "总台", "撤销关闭");
+    await expect.poll(() => names(page)).toEqual(all);
+    await expect(chosen(page), "回到当时看着的").toHaveAttribute("title", "搬家清单");
+    await pick(page, "每周书单", "关闭左侧全部");
+    await expect.poll(() => names(page)).toEqual(["总台", ...five.slice(2)]);
+    await page.reload();
+    await pick(page, "总台", "撤销关闭");
+    await expect.poll(() => names(page), "刷新后也撤得回").toEqual(all);
+    await pick(page, "旧账本导入", "关闭其他");
+    await expect.poll(() => names(page)).toEqual(["总台", "旧账本导入"]);
+    await expect(chosen(page)).toHaveAttribute("title", "旧账本导入");
+    await page.getByRole("button", { name: "撤销", exact: true }).click();
+    await expect.poll(() => names(page), "提示里也能撤").toEqual(all);
+    // 有新回复的、在跑的、正看着的都留着。
+    await pick(page, "周报模板", "关闭做完且看过的");
+    await expect.poll(() => names(page)).toEqual(["总台", "每周书单", "写三封回信草稿", "搬家清单"]);
+    await tab(page, "总台").click({ button: "right" });
+    for (const name of ["关闭", "关闭左侧全部"]) await expect(page.getByRole("menuitem", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+for (const colorScheme of ["light", "dark"])
+  test("同一个项目两个以上成一组，新开的排在组末尾，收起、刷新、整组拖都对 " + colorScheme, async ({ page }) => {
+    await page.clock.install({ time: new Date(NOW) });
+    await page.emulateMedia({ colorScheme });
+    await sample(page, { layout: { tree: { by: "device", shut: {} } } });
+    await page.goto("/");
+    await open(page, "搬家清单");
+    await open(page, "周报模板");
+    await expect(group(page, "家里"), "只有一个不成组").toHaveCount(0);
+    await open(page, "阳台浇水提醒");
+    await expect(group(page, "家里")).toHaveAttribute("aria-expanded", "true");
+    await open(page, "旧账本导入");
+    await open(page, "照片备份");
+    await open(page, "每周书单");
+    await expect.poll(() => names(page)).toEqual(["总台", "搬家清单", "阳台浇水提醒", "照片备份", "周报模板", "旧账本导入", "每周书单"]);
+    await open(page, "写三封回信草稿");
+    await tab(page, "周报模板").click();
+    await still(page);
+    for (const [name, sign] of [["照片备份", "failed"], ["每周书单", "fresh"], ["写三封回信草稿", "running"]]) await expect(tab(page, name)).toHaveAttribute("data-sign", sign);
+    await page.mouse.move(700, 600);
+    await capture(page, "groups-" + colorScheme);
+    const slid = await frames(page, `.tab[data-key="thr_week"]`, "x", () => group(page, "家里").click());
+    expect(slid.length, "收起来是滑过去的").toBeGreaterThan(4);
+    await still(page);
+    for (const name of ["搬家清单", "阳台浇水提醒", "照片备份"]) await expect(tab(page, name)).toHaveCount(0);
+    await expect(group(page, "家里")).toHaveText(/家里\s*3/);
+    await page.mouse.move(700, 600);
+    await capture(page, "folded-" + colorScheme);
+    await page.reload();
+    await expect(group(page, "家里"), "刷新后还收着").toHaveAttribute("aria-expanded", "false");
+    await row(page, "阳台浇水提醒").click();
+    await expect(chosen(page), "收着的组里，正看着的露出来").toHaveAttribute("title", "阳台浇水提醒");
+    await expect(tab(page, "搬家清单")).toHaveCount(0);
+    await tab(page, "周报模板").click();
+    await expect(tab(page, "阳台浇水提醒")).toHaveCount(0);
+    // 收着的整组拖到周报模板后面，松手不算点了它。
+    await still(page);
+    const from = await group(page, "家里").boundingBox(), to = await tab(page, "周报模板").boundingBox(), y = from.y + from.height / 2;
+    await page.mouse.move(from.x + 20, y);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width - 10, y, { steps: 12 });
+    await page.mouse.up();
+    await expect(group(page, "家里")).toHaveAttribute("aria-expanded", "false");
+    await group(page, "家里").click();
+    await expect.poll(() => names(page)).toEqual(["总台", "周报模板", "搬家清单", "阳台浇水提醒", "照片备份", "旧账本导入", "每周书单", "写三封回信草稿"]);
+    await expect(tab(page, "照片备份")).toBeVisible();
+    // 关到只剩一个，组就散了。
+    await still(page);
+    await tab(page, "搬家清单").click({ button: "middle" });
+    await tab(page, "阳台浇水提醒").click({ button: "middle" });
+    await expect(group(page, "家里")).toHaveCount(0);
+  });
 
 test.describe("手机", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

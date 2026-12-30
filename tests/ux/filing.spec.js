@@ -91,6 +91,8 @@ test("按住一条拖进空项目，刷新还在；拖到别处和 Esc 都不算
   await expect(drop("风筝"), "平时不列空的项目").toHaveCount(0);
   const url = page.url();
   const lift = async (row) => {
+    await expect(row).toBeVisible();
+    await still(page); // 上一次松手后各行还在滑回原位，这时量到的位置会按到别的行上
     const at = await row.boundingBox();
     await page.mouse.move(at.x + 70, at.y + at.height / 2);
     await page.mouse.down();

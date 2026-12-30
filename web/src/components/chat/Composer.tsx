@@ -1,11 +1,14 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { api, type SessionInfo } from "@/api/client";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { api, type ModelOption, type SessionInfo } from "@/api/client";
+import { ModelPicker, type PickerModel } from "@/components/affect/model-picker";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { formatBytes } from "@/components/chat/MediaAttachments";
 import { useComposer, type Box } from "@/components/chat/useComposer";
+import { MENTION_LIST, mentionIcon, MentionList, mentionRow } from "@/components/chat/MentionList";
 import { useDirs } from "@/components/chat/useDirs";
+import { useMention } from "@/components/chat/useMention";
 import { useRunner } from "@/components/chat/useRunner";
 import { Spin } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
@@ -96,6 +99,8 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const picker = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const quote = choice.quote;
+  const mention = useMention({ editor, text, setText, choice, choose, nodes, here: session?.ThreadID });
+  const sendKeys = (e: KeyboardEvent<HTMLTextAreaElement>) => mention.onKeyDown(e) || sendOnEnter(submit, restore)(e);
   const previous = talk?.previous;
   const restore = previous && !shut && mode && mode !== "plan" && actual?.mode !== "plan" &&
     !over && !quote && !files.items.length && !text && !menu.open ? () => setText(previous()) : undefined;
@@ -207,7 +212,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
               <button type="button" className="ibtn sm" aria-label={t`去掉引用`} onClick={() => choose({ quote: undefined })}><Icon name="x" className="xs" /></button>
             </div>
           )}
-          {files.items.length + chosen.length > 0 && (
+          {files.items.length + chosen.length + mention.there.length > 0 && (
             <div className="hm-files is-draft" data-pending-attachments={files.items.length ? "" : undefined}>
               {files.items.map((it) => {
                 const picture = it.previewUrl ?? (it.assetId && it.file.type.startsWith("image/") && it.file.type !== "image/svg+xml" ? api.assetInlineUrl(it.assetId) : "");
@@ -220,6 +225,13 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                   </span>
                 );
               })}
+              {mention.there.map((m) => (
+                <span key={m.name} className="hm-file" data-mentioned={m.kind}>
+                  <Icon name={mentionIcon[m.kind]} className="xs" />
+                  <span className="ell" title={m.name.slice(1)}>{m.name.slice(1)}</span>
+                  <button type="button" aria-label={t`去掉 ${m.name}`} onClick={() => mention.remove(m)}><Icon name="x" className="xs" /></button>
+                </span>
+              ))}
               {chosen.map(([key, name, back]) => (
                 <span key={key} className="hm-file" data-chosen={key}><span className="ell">{name}</span>{back && <button type="button" aria-label={t`${name}，恢复原样`} onClick={() => choose(back)}><Icon name="x" className="xs" /></button>}</span>
               ))}
@@ -229,12 +241,15 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         </div>
         <div className={"composer" + (phone ? " companion-composer" : "") + (over ? " is-drag" : "") + (tall ? " is-tall" : "")} data-compact={phone ? "auto" : "off"} data-expanded={expanded || undefined} data-perm={perm} data-has={!!text.trim()} data-bypass={perm === "full" || undefined} style={{ position: "relative" }}>
           {phone && <span className="composer-surface" aria-hidden="true" />}
+          {mention.at && <MentionList of={mention} />}
           <div className="composer-editor-wrap">
             <textarea ref={editor} rows={1} className="composer-editor" style={{ height }} value={text} disabled={shut}
               placeholder={hint} aria-label={typeof placeholder === "string" ? undefined : hint}
               spellCheck={false} enterKeyHint={phone ? "enter" : "send"} data-empty={!text.trim()}
               aria-keyshortcuts={restore ? "ArrowUp" : undefined}
-              onChange={(e) => setText(e.target.value)} onPaste={files.onPaste} onKeyDown={sendOnEnter(submit, restore)} onFocus={() => setFocused(true)} onBlur={() => window.setTimeout(() => setFocused(document.activeElement === editor.current), 90)} />
+              aria-autocomplete="list" aria-controls={mention.at ? MENTION_LIST : undefined} aria-activedescendant={mention.at && mention.found.length ? mentionRow(mention.now) : undefined}
+              onCompositionEnd={mention.onCompositionEnd} onSelect={mention.onSelect}
+              onChange={(e) => { setText(e.target.value); mention.onChange(e); }} onPaste={files.onPaste} onKeyDown={sendKeys} onFocus={() => setFocused(true)} onBlur={() => { mention.close(); window.setTimeout(() => setFocused(document.activeElement === editor.current), 90); }} />
             {compactHint && <span data-rest-hint="" aria-hidden="true">{compactHint}</span>}
             {talk && !phone && <button type="button" className="ibtn sm hm-tall" aria-label={tall ? t`收起输入框高度` : t`展开输入框高度`} title={tall ? t`收起输入框高度` : t`展开输入框高度`} onClick={() => setTall(!tall)}><Icon name={tall ? "down" : "up"} className="xs" /></button>}
           </div>
@@ -260,7 +275,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
               {phone ? permChip : (
                 <>
                   {chip("exec", <span className="amark">{override.harness || now ? <Logo of={effectiveHarness} /> : <Icon name="sparkles" />}</span>, t`执行器`, doer, { cls: "prof", "data-model-node-trigger": "", title: t`设备：${effectiveNode} · 执行器：${harnessDisplayName(effectiveHarness)}` })}
-                  <button type="button" className="chip model" aria-haspopup="menu" aria-expanded={menu.open && (menu.kind === "tier" || menu.kind === "model")} data-tier-trigger onClick={press("tier")}
+                  <button type="button" className="chip model" aria-haspopup="dialog" aria-expanded={menu.open && (menu.kind === "tier" || menu.kind === "model")} data-tier-trigger onClick={press("model")}
                     aria-label={now ? t`模型 ${effectiveModel || defaultModel}，思考 ${effortShort(effectiveEffort)}` : t`档位：${activeTier?.name ?? ""}，模型 ${effectiveModel || defaultModel}，思考 ${effortShort(effectiveEffort)}`} title={t`档位、模型和思考强度`}>
                     <span className="mn">{model}</span>
                     {effectiveEffort && <span className="ef" data-tier={shade(effectiveEffort)}><span className="ef-dot" /><span className="ef-txt">{effortShort(effectiveEffort)}</span></span>}
@@ -282,6 +297,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   function sheet() {
     const { kind, open } = menu;
     const frame = { open, onClose: close, anchor };
+    const pointItem = <Item icon="at" name={t`点名会话、项目或设备`} sub={t`直接打 @ 也行，打 # 只找会话`} disabled={shut} onPick={() => { close(); mention.begin(); }} />;
     // 点开的对话里没有「自动」可以选回去，要一个能都放开的。
     const again = session && (isOverridden || !!choice.tier) && <><Line /><Item icon="undo" name={t`重置`} sub={t`接着用这条对话现在的`} onPick={() => pick({ tier: "", ...EMPTY_OVERRIDE })} /></>;
     if (kind === "perm" && mode)
@@ -352,30 +368,32 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
           <div role="group" aria-label={t`档位`}>
             {usable.filter((tier) => tier.candidates.length > 0).map((tier) => <Item key={tier.id} icon="target" name={tier.is_default ? t`${tier.name} · 默认` : tier.name} sub={tier.description} on={!now && tier.id === activeTier?.id} onPick={() => pick({ tier: tier.id, harness: "", node: "", model: "", effort: "" })} />)}
           </div>
-          <Line />
-          <Item icon="suites" name={t`模型`} value={effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认 (${defaultModel})`} onPick={() => go("model")} />
-          <Head>{t`思考强度`}</Head>
-          <div role="group" aria-label={t`思考强度`}>
-            <Item icon="sparkles" name={t`默认`} on={now ? !effectiveEffort : !override.effort} onPick={() => pick({ effort: now ? unless("default", usually("effort")) : "" })} />
-            {efforts.map((e) => <Item key={e} icon={<span className="ef" data-tier={shade(e)}><span className="ef-dot" /></span>} name={effortShort(e)} on={(now ? effectiveEffort : override.effort) === e} onPick={() => pick({ effort: unless(e, usually("effort")) })} />)}
-          </div>
           {again}
         </Menu>
       );
     if (kind === "model")
-      return <Model key={kind} frame={frame} blocked={cannotPick} noDefault={noDefault} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
-        onPick={(to) => {
-          const id = now ? unless(to || "default", usually("model")) : to;
-          // A catalog ID belongs to its executor. A later fallback must not
-          // take this model with it. Choosing a tier clears the whole pair.
-          pick({
-            model: id && id !== "default" ? { id, harness: effectiveHarness } : id,
-            effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "",
-          });
-        }} />;
+      return (
+        <Model key={kind} frame={frame} blocked={cannotPick} noDefault={noDefault} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
+          source={[harnessDisplayName(effectiveHarness), effectiveNode !== "auto" && effectiveNode].filter(Boolean).join(" · ")}
+          efforts={efforts} effort={now ? effectiveEffort : override.effort} onEffort={(to) => choose({ effort: to ? unless(to, usually("effort")) : now ? unless("default", usually("effort")) : "" })}
+          onPick={(to) => {
+            const id = now ? unless(to || "default", usually("model")) : to;
+            // A catalog ID belongs to its executor. A later fallback must not
+            // take this model with it. Choosing a tier clears the whole pair.
+            pick({
+              model: id && id !== "default" ? { id, harness: effectiveHarness } : id,
+              effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "",
+            });
+          }}>
+          {!phone && <Item icon="target" name={t`档位`} value={activeTier?.name} onPick={() => go("tier")} />}
+          {again}
+        </Model>
+      );
     if (kind === "cite")
       return (
         <Menu key={kind} {...frame} title={t`引用`} wide>
+          {pointItem}
+          <Line />
           {citable.map(({ at, ...it }) => <Item key={it.id} icon={faceOf(it.thread.id)} name={it.text} sub={`${it.who} · ${ago(at)}`} onPick={() => pick({ quote: it })} />)}
           {!citable.length && <Note>{t`还没有能引用的`}</Note>}
         </Menu>
@@ -386,13 +404,14 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
           close();
           picker.current?.click();
         }} />
-        <Item icon="at" name={t`引用一条回答`} onPick={() => go("cite")} />
+        {pointItem}
+        <Item icon="reply" name={t`引用一条回答`} onPick={() => go("cite")} />
         <Line />
         <Item icon="folder" name={t`项目`} value={project} onPick={() => go("proj")} />
         {home && <Item icon="branch" name={t`归到哪件`} value={dest} onPick={() => go("dest")} />}
         <Item icon="monitor" name={t`执行器和设备`} value={doer} onPick={() => go("exec")} />
-        <Item icon="target" name={t`档位`} value={[activeTier?.name, override.effort && effortShort(override.effort)].filter(Boolean).join(" ")} onPick={() => go("tier")} />
-        <Item icon="suites" name={t`模型`} value={now ? model : override.model || t`默认`} onPick={() => go("model")} />
+        <Item icon="target" name={t`档位`} value={activeTier?.name} onPick={() => go("tier")} />
+        <Item icon="suites" name={t`模型和思考强度`} value={[now ? model : override.model || t`默认`, override.effort && effortShort(override.effort)].filter(Boolean).join(" · ")} onPick={() => go("model")} />
         <Item icon={permIcon} name={t`权限`} disabled={!mode} value={mode ? nameInEffect(mode, actual) : t`加载中…`} onPick={() => go("perm")} />
       </Menu>
     );
@@ -457,24 +476,44 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, onCopy,
   );
 }
 
-/** 一个执行器的模型：能搜，能填目录里没有的。上次被账号拒绝的排在最后，照样能再选。 */
-function Model({ frame, models, refused, usual, value, onPick, blocked, noDefault }: { blocked: (id: string) => boolean; noDefault: boolean; frame: Frame; models: { id: string; label: string; is_default?: boolean }[]; refused: string[]; usual: string; value: string; onPick: (model: string) => void }) {
+/** 一个执行器的模型和它支持的思考强度：能搜，能填目录里没有的。上次被账号拒绝的排在最后，照样能再选。成本和速度没有设备报过，不写。 */
+function Model({ frame, models, refused, usual, value, onPick, blocked, noDefault, source, efforts, effort, onEffort, children }: {
+  frame: Frame;
+  models: ModelOption[];
+  refused: string[];
+  usual: string;
+  value: string;
+  onPick: (model: string) => void;
+  blocked: (id: string) => boolean;
+  noDefault: boolean;
+  /** 这份清单是谁的。 */
+  source: string;
+  efforts: string[];
+  effort: string;
+  onEffort: (effort: string) => void;
+  children?: ReactNode;
+}) {
+  const phone = usePhone();
   const [search, setSearch] = useState("");
   const typed = search.trim();
   const shown = models.filter((m) => `${m.id} ${m.label}`.toLowerCase().includes(typed.toLowerCase())).sort((a, b) => Number(refused.includes(a.id)) - Number(refused.includes(b.id)));
   const own = [value, typed].filter((id, i, all) => id && !blocked(id) && all.indexOf(id) === i && !models.some((m) => m.id === id));
-  const failed = (id: string) => refused.includes(id) && t`上次用不了`;
+  const row = (id: string, name: string, description?: string): PickerModel => (refused.includes(id) ? { id, name, description: t`上次用不了`, warn: true } : { id, name, description });
+  const rows = [
+    ...(noDefault ? [] : [row("", t`默认 (${usual})`, t`由档位里排好的顺序决定`)]),
+    ...own.map((id) => row(id, value === id ? id : t`使用自定义: ${id}`)),
+    ...shown.map((m) => row(m.id, m.id, [m.is_default && t`默认`, m.description].filter(Boolean).join(" · "))),
+  ];
+  const wrong = !!typed && blocked(typed);
   return (
-    <Menu {...frame} title={t`模型`} role="dialog" wide>
-      <div data-model-picker>
-        <Seek value={search} onChange={setSearch} label={t`搜索模型`} placeholder={t`搜索模型或输入自定义 ID…`} onEnter={() => (typed || value) && !blocked(typed || value) && onPick(shown.length === 1 ? shown[0]!.id : typed || value)} />
-        <div role="radiogroup" aria-label={t`模型`}>
-          {!noDefault && <Item icon="target" name={t`默认 (${usual})`} sub={failed("") || t`由档位里排好的顺序决定`} on={!value} onPick={() => onPick("")} />}
-          {typed && blocked(typed) && <Note>{t`这个模型已移除，请换一个或到模型页恢复。`}</Note>}
-          {own.map((id) => <Item key={id} icon="edit" name={value === id ? id : t`使用自定义: ${id}`} sub={failed(id)} on={value === id} onPick={() => onPick(id)} />)}
-          {shown.map((m) => <Item key={m.id} icon="suites" name={m.id} sub={failed(m.id) || (m.is_default ? t`默认` : undefined)} on={value === m.id} onPick={() => onPick(m.id)} />)}
-        </div>
-      </div>
+    <Menu {...frame} title={t`模型和思考强度`} role="dialog" wide>
+      <ModelPicker models={rows} value={value} onPick={onPick} search={search} onSearch={setSearch}
+        suggested={wrong ? undefined : !typed ? value : shown.length === 1 ? shown[0]!.id : typed}
+        notice={wrong ? t`这个模型已移除，请换一个或到模型页恢复。` : undefined}
+        efforts={["", ...efforts].map((id) => ({ id, label: effortShort(id) }))} effort={effort} onEffort={onEffort}
+        source={source} typeFirst={!phone}>
+        {children}
+      </ModelPicker>
     </Menu>
   );
 }

@@ -63,7 +63,7 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     const owner = width < 768 ? page.locator(".mob-bnav [data-owner-count]").first() : page.locator('.hm-nav a[href="/progress"] [data-owner-count]');
     await expect(owner).toHaveText("2");
     await expect(page.locator("[data-unread][role=img]")).toHaveCount(0);
-    await expect(page.locator(".sb-seg [data-v=run] .num"), "在做的不写数").toHaveText("");
+    await expect(page.locator(".sb-seg [data-v=run] .num"), "在做的、排队的、等条件的都在这一类里，数和点开看到的一样").toHaveText("4");
     await expect(page.locator(".sb-seg [data-v=wait] .num")).toHaveText("2");
     await capture(page, "marks-" + width);
   });

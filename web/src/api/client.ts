@@ -668,6 +668,21 @@ export interface NodeHarness {
   } | null;
 }
 
+export interface NodeUpgradeRun {
+  state: "running" | "done" | "failed" | "timeout" | "cancelled";
+  /** 校验和安装是设备收到最后一帧后一口气做完的，中间插不进别的，所以算一步。 */
+  step: "download" | "install" | "restart" | "reconnect";
+  reason?: "busy" | "jobs" | "changed" | "refused" | "offline" | "slow" | "failed" | "old" | "unconfirmed";
+  /** 设备拒绝时自己给的原因。 */
+  detail?: string;
+  version: string;
+  sent: number;
+  size: number;
+  /** 本人确认过会打断在跑的任务。开始换程序时才打断。 */
+  interrupts?: boolean;
+  elapsed_ms: number;
+}
+
 export interface NodeInfo {
   ID: string;
   Name: string;
@@ -677,6 +692,8 @@ export interface NodeInfo {
   Status: string;
   /** Why a connection of this device was turned away. A stranger says nothing about the device itself. */
   Refused?: { Why: string; Stranger: boolean };
+  /** 从设备页发起的上一次升级走到哪了。Hub 重启后不留。 */
+  Upgrade?: NodeUpgradeRun;
   LastSeenAt: string;
   /** 那台设备上的 Alex 程序和电脑什么时候启动的，是它上次连上时报的。旧程序不报。 */
   StartedAt?: string;
@@ -780,6 +797,18 @@ export interface ThreadInfo {
 
 /** 改归属之前在哪个项目、谁归的。 */
 export interface WasFiled { id: string; project: string; by: string }
+/** 有了新项目以后，把最近没归项目的对话看一遍：看到第几条，归了哪些。for 是因为哪几个项目看的，看完他点掉或撤回了就不在里面。 */
+export interface Filing {
+  for: string[];
+  running: boolean;
+  seen: number;
+  of: number;
+  /** 判断服务没答上来的有几条 */
+  mute: number;
+  /** to 是归进了哪个项目，其余是原来在哪 */
+  moved: (WasFiled & { to: string })[];
+  ended?: string;
+}
 
 export type DotColor = "none" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray";
 /** 左栏他摆成什么样，换一个浏览器也一样。没摆过的不在里面。 */
@@ -790,6 +819,8 @@ export interface PageLayout {
   tree?: { by: "project" | "device" | "state" | "time" | "folder"; shut: Record<string, boolean> };
   /** 项目的颜色，按项目的编号记 */
   colors?: Record<string, DotColor>;
+  /** 项目照他排的先后，写的是编号。不在里面的是新的 */
+  projects?: string[];
 }
 
 /** What the list of conversations is narrowed to. q is looked for in titles only. */
@@ -945,8 +976,10 @@ export interface DirectoryListing {
   branch?: string;
   /** 本人能不能在网页上放开、收回这台设备的全部目录。 */
   may_open?: boolean;
-  /** 不管这里放开多少，「完全放开」以外的对话只能在设备限定的目录里做。 */
+  /** 不管这里放开多少，「完全放开」以外的对话不能在这个目录里做。 */
   limited?: boolean;
+  /** 新项目的目录默认放在哪。旧版本的设备不会建，也就不说。 */
+  new_in?: string;
 }
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
@@ -1029,6 +1062,11 @@ export interface ProgressItem {
   unassigned?: boolean;
   /** Done, and the receipts prove it. */
   verified?: boolean;
+  /** What came of something done, in a sentence. Only on the owner's page. */
+  outcome?: string;
+  /** Whether its change is live: "none" if nothing says so. Without it there is no such thing to say. */
+  live?: "live" | "queued" | "none";
+  live_at?: string;
   /** What it changed and has not committed. */
   files?: string[];
   /** The answer that has these files checked as they are, while they wait for the owner. */
@@ -1099,6 +1137,18 @@ export interface WaitInfo {
   next_at?: string;
   count: number;
   note?: string;
+}
+
+/** 发版工具写的一项改动。unknown 是 Alex 不认识的状态。 */
+export interface PublishingItem {
+  commit?: string;
+  title: string;
+  state: "queued" | "checking" | "live" | "failed" | "held" | "unknown";
+  reason?: string;
+  at?: string;
+  version?: string;
+  /** 正等着这个提交的对话。 */
+  thread_id?: string;
 }
 
 export interface ProgressSnapshot {
@@ -1237,6 +1287,8 @@ export interface SendChatPayload {
   write_intent?: boolean;
   auto_route?: boolean;
   force_new_session?: boolean;
+  /** 打 @ 或 # 选中的会话、项目和设备。只说明指的是哪个，不换地方做。 */
+  mentions?: { kind: "thread" | "project" | "device"; id: string; name: string }[];
   /** 这句话自己的编号。同一个编号再来，就是同一句话。 */
   external_msg_id?: string;
 }
@@ -1633,7 +1685,7 @@ export const api = {
   /** 本人看到了最下面这一行。 */
   timelineSeen: (id: string) =>
     reqJSON<unknown>("/api/v1/timeline/seen", { method: "POST", headers: webHeaders, body: JSON.stringify({ id }) }),
-  threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads").then((r) => r.threads ?? []),
+  threads: () => reqJSON<{ threads: ThreadInfo[] | null }>("/api/v1/threads", { headers: webHeaders }).then((r) => r.threads ?? []),
   threadPage: ({ q = "", node = "", archived, groups, pinned }: ThreadFilter, limit: number, before: string, signal?: AbortSignal) =>
     reqJSON<ThreadPage>(`/api/v1/threads?${new URLSearchParams({ limit: String(limit), before, q, node, archived: archived ? "1" : "", groups: groups ?? "", ...(pinned && { pinned: "1" }) })}`, { headers: webHeaders, signal }),
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
@@ -1802,6 +1854,8 @@ export const api = {
     }),
   changeHandover: (threadId: string, body: { action: "drop" | "take"; mission_id?: string; thread_id?: string; days?: number }) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/handover`, { method: "POST", headers: webHeaders, body: JSON.stringify(body) }),
+  /** 新的在前。没有发版工具写过就是空的。 */
+  publishing: () => reqJSON<{ items: PublishingItem[] }>("/api/v1/publishing", { headers: webHeaders, cache: "no-store" }),
   progress: () =>
     reqJSON<ProgressSnapshot>("/api/v1/progress", { headers: webHeaders, cache: "no-store" }).then((p) => ({ ...p, owner: inTurn(p.owner) })),
   controlMission: (id:string,action:"wait"|"answer"|"cancel-wait",body: Record<string, unknown>) =>
@@ -1835,7 +1889,13 @@ export const api = {
   saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
     reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
   projects: () => reqJSON<Project[]>("/api/v1/projects", { headers: webHeaders }),
-  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number}) =>
+  deleteProject: (id: string) => reqJSON<{ id: string }>("/api/v1/projects?id=" + encodeURIComponent(id), { method: "DELETE", headers: webHeaders }),
+  filing: () => reqJSON<Filing>("/api/v1/projects/filing", { headers: webHeaders, cache: "no-store" }),
+  /** 把 from 整个并进 into，from 就没有了。 */
+  mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
+  /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
+  closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
+  saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),
   missionDetail: (id: string) => reqJSON<MissionDetail>(`/api/v1/missions/${encodeURIComponent(id)}`, { headers: webHeaders }),
   createMission: (title: string, goal: string, milestones: string[]=[], project_id="", thread_id="") =>

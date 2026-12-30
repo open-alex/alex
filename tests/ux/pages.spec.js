@@ -9,11 +9,14 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
 
     test("每一页顶上是同一条，一样高、一样的字，收在设置里的能回设置", async ({ page }) => {
       test.setTimeout(60_000);
+      const marks = new Set(); // 最左边那个图标在哪儿
       for (const [path, name] of HEADS) {
         await page.goto(path);
         const head = page.locator("main .page-head"), title = head.getByRole("heading", { level: 1 });
         await expect(title, path).toHaveText(name);
         await expect(page.getByRole("heading", { level: 1 }), path + " 只有一个大标题").toHaveCount(1);
+        const mark = await head.locator("svg").first().boundingBox();
+        marks.add([mark.x, mark.y].map(Math.round).join());
         const { height } = await head.boundingBox();
         expect(height, path).toBe(width === 390 ? 52 : 48);
         expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(width === 390 ? "17px" : "15px");
@@ -21,6 +24,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path + " 横着多出来").toBeLessThanOrEqual(0);
         await capture(page, "page" + path.replace("/", "-"));
       }
+      expect([...marks], "换一页，标题不横着跳").toHaveLength(1);
     });
   });
 

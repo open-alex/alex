@@ -48,6 +48,7 @@ type stopDevice struct {
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
 	git     bool                // they are repositories
+	shared  string              // or worktrees of the one with this git directory
 	changed []string            // the copies on it with something that is not in his directory, if it can tell
 	leaves  bool                // it goes as soon as it has told of a directory
 	repos   []protocol.RepositoryIdentity
@@ -58,7 +59,7 @@ type stopDevice struct {
 	login string // what his executors there are signed in with
 	// what it says about its executors when it connects, and when asked again
 	state, stateNow string
-	version         string // an older device program does not say
+	version, commit string // an older device program does not say
 	resources       domain.NodeResources
 
 	mu   sync.Mutex
@@ -137,6 +138,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
 		ManagedCodex: d.grant, ManagedVersion: managed, Resources: d.resources,
 		Version:         build,
+		Commit:          d.commit,
 		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,
 	})
@@ -225,7 +227,7 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			if d.git {
 				root = asked.Dir
 			}
-			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t,"git_root":%q}`, asked.Dir, slices.Contains(d.dirs, asked.Dir), root))
+			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t,"git_root":%q,"repository":%q}`, asked.Dir, slices.Contains(d.dirs, asked.Dir), root, d.shared))
 			if d.leaves {
 				d.send(reply, nil)
 				_ = c.CloseNow()

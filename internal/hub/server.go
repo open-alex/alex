@@ -52,6 +52,7 @@ type Config struct {
 // MCPGateway enforcement, and WSS control plane for registered Nodes.
 type Hub struct {
 	classifier classifierState
+	filings    filings
 	lines      sync.Map // a lock for each conversation and each scheduled task, see hold and inLine
 	placing    sync.Map // sentences being placed right now, see holdRoute
 	scanMu     sync.Mutex
@@ -98,6 +99,7 @@ type Hub struct {
 	pairBootLimiter      *rateLimiter
 	artifactCache        map[string]cachedArtifact
 	decisions            decisions
+	upgrades             upgradeRuns
 }
 
 func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
@@ -136,6 +138,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	h.nodes.SetOnNodeChange(func(ctx context.Context, nodeID domain.NodeID, online bool) {
 		if online {
 			h.circuit.Reconnected(nodeID)
+			h.upgradeOf(nodeID) // it counts as back even if no page is open
 		} else {
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
@@ -328,7 +331,8 @@ type SendRequest struct {
 	moved                bool         // the owner took it out of another conversation, together with what came before it
 	observedProject      store.HostedProject
 	firing               *store.Firing         // of the scheduled task that says this
-	Quote                domain.MessageID      `json:"quote,omitempty"` // what the owner quotes on the page, see quoteOnPage
+	Quote                domain.MessageID      `json:"quote,omitempty"`    // what the owner quotes on the page, see quoteOnPage
+	Mentions             []mention             `json:"mentions,omitempty"` // what he picked by "@" or "#", see mentionsOnPage
 	quoted               *quote                // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
 	freshFiles           bool                  // a separate private upload, or a question after a failed batch
@@ -1704,6 +1708,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	terminalRoutes(h, mux)
 	triggerRoutes(h, mux)
+	publishingRoutes(h, mux)
 	feishuRoutes(h, mux)
 	profileRoutes(h, mux)
 	groupRoutes(h, mux)
@@ -1713,6 +1718,8 @@ func routes(h *Hub) *http.ServeMux {
 
 	mux.HandleFunc("/api/v1/projects", h.projectsHandler)
 	mux.HandleFunc("/api/v1/projects/draft", h.projectDraftHandler)
+	mux.HandleFunc("/api/v1/projects/filing", filingHandler(h))
+	mux.HandleFunc("/api/v1/projects/merge", mergeProjects(h))
 	mux.HandleFunc("/api/v1/projects/map", h.repositoryMapHandler)
 	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)
