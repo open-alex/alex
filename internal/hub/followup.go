@@ -40,10 +40,11 @@ type keptWords struct {
 	OnlyTool    string         `json:"only_tool,omitempty"`
 	Chose       bool           `json:"chose,omitempty"`
 	Asked       string         `json:"asked,omitempty"`
+	Picks       string         `json:"picks,omitempty"`
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked})
+	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks})
 	return string(raw)
 }
 
@@ -56,6 +57,7 @@ func unpack(f store.Followup) SendRequest {
 		req.firing.Saved = true // the task counted this run when it was kept
 	}
 	req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked = k.Said, k.Notice, k.OnlyTool, k.Chose, k.Asked
+	req.picks = k.Picks
 	req.followup, req.message = f.ID, f.Message
 	return req
 }
@@ -126,11 +128,21 @@ func (h *Hub) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 		if err := widens(ctx, h, req); err != nil {
 			return SendResult{}, err
 		}
-		return start(ctx, h, req)
+		res, err := start(ctx, h, req)
+		if err == nil {
+			pastDesk(ctx, h, req, res)
+		}
+		return res, err
 	}
-	ctx, release := hold(ctx, h, req.ThreadID)
+	took, done, err := atDesk(ctx, h, &req)
+	if done || err != nil {
+		return SendResult{ThreadID: req.ThreadID}, err
+	}
+	held, release := hold(ctx, h, req.ThreadID)
 	defer release()
-	return sendInto(ctx, h, req)
+	res, err := sendInto(held, h, req)
+	took(res, err)
+	return res, err
 }
 
 // sendInto is for a conversation that the caller holds.
@@ -412,6 +424,8 @@ func addToTurn(ctx context.Context, h *Hub, req SendRequest, chat domain.ChatID,
 // device says what became of it and does not take it in twice.
 func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.SessionID, node domain.NodeID, words string) store.Followup {
 	asked := time.Now().UTC() // the answer may be here before the device says that it took them in
+	desk, event := intoDesk(ctx, h, f)
+	words += desk
 	err := h.nodes.SendSteer(ctx, node, protocol.SteerTurnParams{CommandID: f.ID, SessionID: sid, Prompt: words})
 	var refused *protocol.WireError
 	switch {
@@ -422,6 +436,9 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 			return f // asked about again
 		}
 		f.Status = store.FollowupSent
+		if event != "" {
+			_ = h.store.CarryDeskEvents(ctx, f.Turn, []string{event}, false)
+		}
 		// Another executor that takes the turn over has to know them too.
 		h.mu.Lock()
 		turn := h.turnPrompt[sid]
@@ -935,10 +952,14 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 		go func() {
 			back.happen(after, h, th, ev.EventType == protocol.EventSessionCompleted)
 			lookAfter(after, h, th, turn, wrote)
+			tendDesk(after, h)
 		}()
 		return nil
 	}
-	go lookAfter(after, h, th, turn, wrote)
+	go func() {
+		lookAfter(after, h, th, turn, wrote)
+		tendDesk(after, h)
+	}()
 	goOn(ctx, h, th.ID, th.MissionID)
 	go watchMeeting(context.WithoutCancel(ctx), h)
 	go advanceParallel(context.WithoutCancel(ctx), h)

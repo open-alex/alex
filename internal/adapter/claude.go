@@ -77,6 +77,8 @@ func (c *ClaudeAdapter) execTurn(ctx context.Context, r *process, req protocol.A
 	shim := []string{c.ShimBinPath, "mcp-shim", "--socket", req.MCPSocketPath, "--session", string(req.SessionID)}
 	if req.OnlyTool != "" {
 		shim = append(shim, "--only", req.OnlyTool)
+	} else if req.Desk {
+		shim = append(shim, "--desk")
 	}
 	hasShim := c.ShimBinPath != "" && req.MCPSocketPath != ""
 	if req.Outsider != nil {

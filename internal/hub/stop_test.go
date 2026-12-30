@@ -144,7 +144,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		Restarts:        !d.started.IsZero(),
 		StartedAt:       d.started,
 		Commit:          d.commit,
-		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, TurnRights: d.rights,
+		ProtocolVersion: version.ProtocolVersion, NodeName: deviceName(d.id), LastNodeEventSeq: d.seq, ActiveSessionIDs: active, WorkdirProbe: d.looksUp != nil || d.dirs != nil, OneTool: !d.old, Desk: !d.old, TurnRights: d.rights,
 		Harnesses: harnesses, Outsiders: d.rooms != nil,
 	})
 	<-ready

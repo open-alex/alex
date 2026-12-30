@@ -222,6 +222,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 				putBackWaiting(ctx, h)
 				watchMeeting(ctx, h)
 				advanceParallel(ctx, h)
+				tendDesk(ctx, h)
 			}
 		}
 	}()

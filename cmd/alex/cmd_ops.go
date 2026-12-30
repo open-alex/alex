@@ -467,6 +467,7 @@ func runMCPShimCmd(ctx context.Context, args []string) error {
 	sid := fs.String("session", "", "session id")
 	ask := fs.Bool("ask", false, "offer only the tool that asks the owner")
 	only := fs.String("only", "", "offer only this tool")
+	desk := fs.Bool("desk", false, "also offer the tools of the front desk")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -477,7 +478,7 @@ func runMCPShimCmd(ctx context.Context, args []string) error {
 	if *only != "" {
 		named = append(named, *only)
 	}
-	return mcpshim.ServeStdio(ctx, os.Stdin, os.Stdout, *sock, domain.SessionID(*sid), *ask, named...)
+	return mcpshim.ServeStdio(ctx, os.Stdin, os.Stdout, *sock, domain.SessionID(*sid), *ask, *desk, named...)
 }
 
 func runConfigCmd(ctx context.Context, cfg appConfig, args []string) error {

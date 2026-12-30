@@ -1,0 +1,71 @@
+package protocol
+
+// The tools of the front desk: to hand work out, look at it and say what became of
+// whatever reached the desk. Only its own conversation has them, see
+// DispatchCommandParams.Desk. The Hub looks at each call once more.
+const (
+	DeskStartTool  = "alex_desk_start"
+	DeskTaskTool   = "alex_desk_task"
+	DeskInboxTool  = "alex_desk_inbox"
+	DeskSettleTool = "alex_desk_settle"
+	DeskNoteTool   = "alex_desk_note"
+)
+
+func DeskTools() []ToolPolicy {
+	str := func(description string) map[string]any {
+		return map[string]any{"type": "string", "description": description}
+	}
+	object := func(required []string, properties map[string]any) map[string]any {
+		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
+	}
+	tools := []ToolPolicy{
+		{
+			Name: DeskStartTool, Tier: TierWrite,
+			Description: "Hand one piece of work to a new conversation. Do not ask the owner first, and hand out several at once if they do not depend on each other. It runs by itself, and Alex tells you here when it is done, has failed or asks him something: end your turn, never wait or poll. " +
+				"The same event_id and part never begin twice, so after an interruption call it again with the same numbers. To have failed work done once more, use the event that told you of the failure.",
+			InputSchema: object([]string{"event_id", "part", "title", "task", "done_when"}, map[string]any{
+				"event_id":   str("The event this is for."),
+				"part":       map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Which piece of work of that event: 1 for the first."},
+				"title":      str("Up to 40 characters, what it is about."),
+				"task":       str("What to do, complete enough to be read alone. The owner's own words are added to it."),
+				"done_when":  str("What has to be true at the end, so that somebody can check it."),
+				"project_id": str("From alex_list_projects, if he named a project."),
+				"device":     str("Name of the device, only if he named one."),
+			}),
+		},
+		{
+			Name: DeskTaskTool, Tier: TierRead,
+			Description: "How one conversation stands: its last answer, the files it changed, and whether it waits for the owner. For what it did step by step, alex_thread_list with its thread_id.",
+			InputSchema: object([]string{"thread_id"}, map[string]any{"thread_id": str("")}),
+		},
+		{
+			Name: DeskInboxTool, Tier: TierRead,
+			Description: "Everything at the desk that is not settled: events, what was put off, what waits for the owner, and the work that is being done. With event_id, that one in full.",
+			InputSchema: object([]string{}, map[string]any{"event_id": str("")}),
+		},
+		{
+			// It only keeps the books of the desk, which a turn that only reads has to do too.
+			Name: DeskSettleTool, Tier: TierRead,
+			Description: "Say what became of events. Every one that Alex shows you needs this before your turn ends, or it comes back. " +
+				"done: it is dealt with, and he has read what he has to know. todo: you go on with it later, also while work you handed out for it still runs; note says where it stands. waiting: only he can take it further; note says what he has to do. dismissed: nothing to do; note says why.",
+			InputSchema: object([]string{"items"}, map[string]any{"items": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": object([]string{"event_id", "as"}, map[string]any{
+				"event_id": str(""),
+				"as":       map[string]any{"type": "string", "enum": []string{"done", "todo", "waiting", "dismissed"}},
+				"note":     str("Required unless it is done. Up to 500 characters."),
+			})}}),
+		},
+		{
+			Name: DeskNoteTool, Tier: TierRead,
+			Description: "Keep where you are in what you are doing here yourself, before you turn to something else or whenever a step is done. You read it again after an interruption or in a new session. It replaces the last one; empty clears it.",
+			InputSchema: object([]string{"text"}, map[string]any{"text": str("Up to 2000 characters: what is done, what is next.")}),
+		},
+	}
+	for i := range tools {
+		tools[i].DefaultAction = ActionAllow
+		tools[i].Meta = map[string]any{"anthropic/alwaysLoad": true}
+		if tools[i].Tier == TierRead {
+			tools[i].Annotations = map[string]any{"readOnlyHint": true}
+		}
+	}
+	return tools
+}

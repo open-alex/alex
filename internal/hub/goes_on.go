@@ -35,7 +35,11 @@ func whereHeWas(ctx context.Context, h *Hub, req SendRequest, spoke []domain.Thr
 	if err != nil {
 		return err
 	}
+	desk := readDesk(ctx, h).Thread // where a sentence goes that is for it, and no other, see deskFor
 	for _, id := range spoke {
+		if id == desk {
+			continue
+		}
 		k := slices.IndexFunc(places, func(p place) bool { return p.ID == id })
 		if k < 0 {
 			if s, err := h.store.GetLatestSessionByThread(ctx, id); err == nil && s.Status == domain.SessionDetachedExternal {

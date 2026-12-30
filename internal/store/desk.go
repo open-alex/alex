@@ -348,3 +348,26 @@ func (s *Store) deskTasks(ctx context.Context, where string, args ...any) ([]Des
 	}
 	return out, rows.Err()
 }
+
+// DeskLeftPrefix begins the number of what Alex says about the inbox itself, which is no
+// news to it.
+const DeskLeftPrefix = "desk-left-"
+
+// DeskNewsIn lists what Alex told the owner in the conversation of the desk when a time had
+// come, and the inbox does not have yet.
+func (s *Store) DeskNewsIn(ctx context.Context, tid domain.ThreadID) (out []domain.Message, err error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,content FROM messages m WHERE thread_id=? AND sender_type='system' AND sender_id=? AND recalled=0 AND id NOT GLOB ?||'*'
+ AND NOT EXISTS(SELECT 1 FROM desk_events WHERE key='news:'||m.id) ORDER BY rowid`, tid, NewsSender, DeskLeftPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var m domain.Message
+		if err = rows.Scan(&m.ID, &m.Content); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

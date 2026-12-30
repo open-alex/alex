@@ -1,0 +1,757 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/open-alex/alex/internal/decide"
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// The front desk is one lasting conversation of the owner's. What he says on the home
+// page without pointing anywhere goes there. It hands work out to conversations of their
+// own and hears how that went. Whatever reaches it lies in an inbox until it is settled,
+// see store.DeskEvent, and goes to the model as any other words do: a turn is told at its
+// start what is open, and is woken for it if nobody says anything.
+
+const (
+	deskKey     = "front-desk"
+	deskNoteKey = "front-desk-note"
+	deskWake    = "desk-wake:" // how the numbers of what Alex says there by itself begin
+
+	deskShown = 6                // events a turn is told of in full
+	deskLong  = 10 * time.Second // how long something waits at most for what comes with it
+)
+
+// deskPause is how close together things have to come to go into one turn.
+var deskPause = 2 * time.Second
+
+type frontDesk struct {
+	On     bool            `json:"on"`
+	Thread domain.ThreadID `json:"thread_id,omitempty"`
+}
+
+func readDesk(ctx context.Context, h *Hub) (d frontDesk) {
+	if raw, err := h.store.GetSystemState(ctx, deskKey); err != nil || json.Unmarshal([]byte(raw), &d) != nil {
+		return frontDesk{}
+	}
+	return d
+}
+
+// isDesk tells whether a conversation is the front desk and that is in use.
+func isDesk(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
+	d := readDesk(ctx, h)
+	return d.On && tid != "" && d.Thread == tid
+}
+
+func switchDesk(ctx context.Context, h *Hub, on bool) error {
+	defer meetTurn(h, deskKey)()
+	d := readDesk(ctx, h)
+	d.On = on
+	return writeDesk(ctx, h, d)
+}
+
+func writeDesk(ctx context.Context, h *Hub, d frontDesk) error {
+	raw, _ := json.Marshal(d)
+	return h.store.SetSystemState(ctx, deskKey, string(raw))
+}
+
+// deskThread is the conversation, begun if there is none or he has put it away. The inbox
+// does not belong to it, so nothing in there is lost with the old one.
+func deskThread(ctx context.Context, h *Hub) (domain.ThreadID, error) {
+	defer meetTurn(h, deskKey)()
+	d := readDesk(ctx, h)
+	if d.Thread != "" {
+		_, err := h.store.GetThread(ctx, d.Thread)
+		away, e := h.store.Archived(ctx, d.Thread)
+		if e != nil || err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", cmp.Or(err, e)
+		}
+		if err == nil && !away {
+			return d.Thread, nil
+		}
+	}
+	th, err := openConversation(ctx, h, "web", say.T("总台"), store.ByOwner)
+	if err != nil {
+		return "", err
+	}
+	// He gives no single sentence there a tier, so the first one has to find his own.
+	if err = h.store.SetSystemState(ctx, tierKey(th.ID), string(h.defaultTier(ctx))); err != nil {
+		return "", err
+	}
+	d.Thread = th.ID
+	return th.ID, writeDesk(ctx, h, d)
+}
+
+// deskDevices are those online whose program can give a turn the tools of the desk.
+func deskDevices(ctx context.Context, h *Hub) (ids []domain.NodeID) {
+	nodes, _ := h.store.ListNodes(ctx)
+	for _, n := range nodes {
+		if h.nodes.IsOnline(n.ID) && h.nodes.hasDesk(n.ID) {
+			ids = append(ids, n.ID)
+		}
+	}
+	return ids
+}
+
+// deskFor tells whether a sentence that points nowhere goes to the desk. Without a device
+// that can take it there it goes where it went before there was one.
+func deskFor(ctx context.Context, h *Hub, req SendRequest) (domain.ThreadID, bool) {
+	if !readDesk(ctx, h).On || req.ownerBinding != webOwner || cmp.Or(req.Channel, "web") != "web" || req.feishuRoute != nil || !ownWords(ctx, h, req) ||
+		req.quoted != nil || len(req.Mentions) > 0 || req.Recognition != nil || req.MissionID != "" || req.AgentName != "" || req.PersonaName != "" {
+		return "", false
+	}
+	on := deskDevices(ctx, h)
+	if len(on) == 0 {
+		return "", false
+	}
+	tid, err := deskThread(ctx, h)
+	if err != nil {
+		return "", false
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		first := SendRequest{ThreadID: tid, Tier: req.Tier, Harness: req.Harness, ownerBinding: req.ownerBinding, by: req.by}
+		return tid, deskRuns(ctx, h, &first, on)
+	}
+	if err != nil || last.Status == domain.SessionDetachedExternal || awaits(ctx, h, store.Followup{ThreadID: tid, Request: pack(SendRequest{ThreadID: tid, ownerBinding: req.ownerBinding, by: req.by})}) != "" {
+		return "", false
+	}
+	return tid, true
+}
+
+// deskRuns picks who sits at the desk: the strongest there is, and rather one that hears
+// what is said while it works. What came with the words is only the last resort.
+func deskRuns(ctx context.Context, h *Hub, req *SendRequest, on []domain.NodeID) bool {
+	among, tier := anyOf(on), tierOf(ctx, h, *req)
+	for _, by := range []struct {
+		tier string
+		runs domain.HarnessKind
+	}{{"frontier", domain.HarnessCodex}, {"frontier", ""}, {req.Tier, req.Harness}, {"", ""}} {
+		if by.runs != "" && by.tier == "frontier" && !slices.ContainsFunc(h.GetModelTiers(ctx), func(t domain.ModelTier) bool {
+			return t.ID == by.tier && slices.ContainsFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == by.runs })
+		}) {
+			continue // he has taken it out of that tier
+		}
+		if _, _, _, err := h.resolveTierCandidate(ctx, by.tier, "", by.runs, nil, domain.Session{PermissionMode: tier}, among); err == nil {
+			req.Tier, req.Harness, req.Nodes = by.tier, by.runs, on
+			return true
+		}
+	}
+	return false
+}
+
+// toDesk takes a sentence there. That he wants something stopped is not for a model to
+// think about: it goes the short way if a classifier is sure of it at once.
+func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, places []place, tid domain.ThreadID) (SendResult, error) {
+	if stop, sure, by := stopsWork(ctx, h, req, places); stop != "" {
+		log.By, log.Choice, log.Sure = by, stop, sure
+		return carryOut(ctx, h, req, log, places, say.T("按意思判断"))
+	}
+	picks, _ := json.Marshal(SendRequest{NodeName: req.NodeName, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Tier: req.Tier, CWD: req.CWD,
+		ProjectID: req.ProjectID, PermissionMode: req.PermissionMode, WriteIntent: req.WriteIntent, Labels: req.Labels})
+	req.picks = string(picks)
+	// They are for the work and not for who hands it out.
+	req.NodeName, req.Model, req.Effort, req.CWD, req.ProjectID, req.WriteIntent, req.Labels = "", "", "", "", "", false, nil
+	if _, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
+		req.Tier, req.Harness = "", ""
+	}
+	log.By, log.Choice, log.Sure = byRule, decide.Say+"_"+string(tid), 0
+	return carryOut(ctx, h, req, log, places, say.T("交给总台"))
+}
+
+func stopsWork(ctx context.Context, h *Hub, req SendRequest, places []place) (choice string, sure float64, by string) {
+	near := nearest(slices.DeleteFunc(slices.Clone(places), func(p place) bool { return p.shared || p.aside && !p.running }), 8)
+	if len(req.AssetIDs) > 0 || !slices.ContainsFunc(near, func(p place) bool { return p.running }) {
+		return "", 0, ""
+	}
+	said, just := talks(ctx, h, near)
+	v, ok := inPassing(ctx, h, decide.Route(said, just, bothEnds(req.Prompt, 200)), ClassifierCandidate.mayStop, placePatience)
+	verb, talk := decide.Target(v.Choice)
+	k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
+	switch {
+	case !ok || verb != decide.Stop && verb != decide.StopAll || !decide.Settled(v.Answer, true):
+	case verb == decide.StopAll:
+		return verb, v.Sure, v.by.label()
+	case k >= 0 && near[k].running:
+		return verb + "_" + string(near[k].ID), v.Sure, v.by.label()
+	}
+	return "", 0, ""
+}
+
+// atDesk writes down what is said there before anybody hears it. took has to hear how
+// that went. done means that it has been dealt with already.
+func atDesk(ctx context.Context, h *Hub, req *SendRequest) (took func(SendResult, error), done bool, err error) {
+	took = func(SendResult, error) {}
+	if !isDesk(ctx, h, req.ThreadID) {
+		return took, false, nil
+	}
+	if byOthers(ctx, h, *req) {
+		return took, false, refusal(say.T("总台只听本人的。要说的事请新开一条对话"))
+	}
+	if _, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID); errors.Is(err, sql.ErrNoRows) {
+		deskRuns(ctx, h, req, deskDevices(ctx, h))
+	}
+	if !ownWords(ctx, h, *req) {
+		return took, false, nil // written down when its turn begins, see deskTurn
+	}
+	req.ExternalMsgID = cmp.Or(req.ExternalMsgID, domain.NewID("said"))
+	words := *req
+	e, fresh, err := h.store.AddDeskEvent(ctx, store.DeskEvent{Key: store.DeskSaidKey(req.ExternalMsgID), Kind: store.DeskSaid, Text: req.Prompt, Urgent: req.Urgent, Picks: withFiles(req.picks, req.AssetIDs), At: h.now()})
+	if err != nil {
+		return took, false, err
+	}
+	if !fresh && e.Began { // the desk was told of it while his page did not hear back
+		return took, true, nil
+	}
+	return func(res SendResult, err error) {
+		switch {
+		case err != nil:
+			_ = h.store.ForgetDeskEvent(context.WithoutCancel(ctx), e.ID)
+		case words.Urgent && res.Held:
+			go cutInSoon(context.WithoutCancel(ctx), h, words.ExternalMsgID, words.ownerBinding)
+		}
+	}, false, nil
+}
+
+func withFiles(picks string, files []string) string {
+	var p SendRequest
+	_ = json.Unmarshal([]byte(picks), &p)
+	p.AssetIDs = files
+	raw, _ := json.Marshal(p)
+	return string(raw)
+}
+
+// cutInSoon has the desk hear at once what he did not want to wait. A turn that has only
+// just begun cannot be cut short yet, so it is tried again for a while.
+func cutInSoon(ctx context.Context, h *Hub, number, by string) {
+	for range 60 {
+		f, err := h.store.FollowupBy(ctx, "", number)
+		if err != nil || f.Status != store.FollowupHeld || f.Now || sayNow(context.WithValue(ctx, holding{}, nil), h, f.ID, by) == nil {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// pastDesk notes that he began a conversation himself, which the desk is to know of.
+func pastDesk(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
+	if !req.ForceNewSession || res.ThreadID == "" || req.feishuRoute != nil || !ownWords(ctx, h, req) || !readDesk(ctx, h).On {
+		return
+	}
+	_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "began:" + string(res.ThreadID), Kind: store.DeskBegan, Thread: res.ThreadID, Title: titleFrom(req.Prompt), Text: shorten(req.Prompt, 600), At: h.now()})
+}
+
+// deskOpen lists what a turn is to hear of. Words that still wait on the page go out by
+// themselves or when he says so, and what he took back needs nothing any more.
+func deskOpen(ctx context.Context, h *Hub) ([]store.DeskEvent, error) {
+	list, err := h.store.DeskEvents(ctx, store.DeskOpen)
+	return slices.DeleteFunc(list, func(e store.DeskEvent) bool {
+		number, said := strings.CutPrefix(e.Key, store.DeskSaidKey(""))
+		if !said {
+			return false
+		}
+		gone := e.Input != "" && isRecalled(ctx, h, e.Input)
+		if f, err := h.store.FollowupBy(ctx, "", number); err == nil && !gone {
+			if gone = f.Status == store.FollowupDropped; !gone {
+				return f.Status != store.FollowupSent
+			}
+		}
+		if gone {
+			_, _ = h.store.SettleDeskEvent(ctx, e.ID, store.DeskDismissed, say.T("本人撤回了，或者挪到别的对话去了"))
+		}
+		return gone
+	}), err
+}
+
+// deskTurn tells a turn that is about to leave for its device what is open, and keeps
+// that it did. Whatever begins a turn there is in the inbox by then.
+func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.DispatchCommandParams) {
+	if p.OnlyTool != "" || !isDesk(ctx, h, p.ThreadID) {
+		return
+	}
+	defer meetTurn(h, "desk-turn")()
+	p.Desk = h.nodes.hasDesk(node)
+	deskTurnsOver(ctx, h, p.ThreadID)
+	with := deskWords(ctx, h, *p)
+	open, err := deskOpen(ctx, h)
+	if err != nil {
+		return
+	}
+	woken := false
+	if len(open) == 0 {
+		open, woken = deskPutOff(ctx, h), true
+		open = open[:min(len(open), 3)]
+	}
+	var ids []string
+	for _, e := range open {
+		ids = append(ids, e.ID)
+	}
+	if h.store.CarryDeskEvents(ctx, p.CommandID, ids, woken) != nil {
+		return
+	}
+	p.LedgerBlock = strings.TrimSpace(p.LedgerBlock + "\n\n" + deskBlock(ctx, h, open, with, woken, p.ResumeRef == ""))
+}
+
+// deskWords are the messages a turn is made of. What is not in the inbox yet is put there:
+// a time that has come, or what another conversation passes on.
+func deskWords(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) (with []domain.MessageID) {
+	turns, err := h.store.LiveTurns(ctx, p.ThreadID)
+	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == p.CommandID })
+	if err != nil || i < 0 {
+		return nil
+	}
+	with = append(with, turns[i].Item.InputID)
+	said, _ := h.store.FollowupsOf(ctx, p.CommandID)
+	for _, f := range said {
+		with = append(with, f.Message)
+	}
+	words, _ := h.store.Words(ctx, with, 0)
+	for _, m := range words {
+		keepDue(ctx, h, m, p.UserPrompt)
+	}
+	return with
+}
+
+func keepDue(ctx context.Context, h *Hub, m domain.Message, words string) (e store.DeskEvent, err error) {
+	number, who := "", ""
+	_ = h.store.Reader().QueryRowContext(ctx, `SELECT external_msg_id,sender_id FROM messages WHERE id=?`, m.ID).Scan(&number, &who)
+	if strings.HasPrefix(number, deskWake) {
+		return e, nil
+	}
+	e = store.DeskEvent{Key: "turn:" + string(m.ID), Kind: store.DeskDue, Title: plainLabel(m.Content, 60), Text: shorten(cmp.Or(words, m.Content), 2000), At: h.now()}
+	if m.SenderType == "user" && who != sessionSend && number != "" {
+		e.Key, e.Kind, e.Title, e.Text = store.DeskSaidKey(number), store.DeskSaid, "", m.Content
+	}
+	e, _, err = h.store.AddDeskEvent(ctx, e)
+	return e, err
+}
+
+// intoDesk is what goes along with words that the running turn of the desk takes in.
+func intoDesk(ctx context.Context, h *Hub, f store.Followup) (words, id string) {
+	if !isDesk(ctx, h, f.ThreadID) {
+		return "", ""
+	}
+	req := unpack(f)
+	e := store.DeskEvent{Key: "turn:" + string(f.Message), Kind: store.DeskDue, Title: plainLabel(req.controlNotice, 60), Text: shorten(cmp.Or(req.modelPrompt, f.Text), 2000), At: h.now()}
+	if req.controlNotice == "" && f.Key != "" {
+		e = store.DeskEvent{Key: store.DeskSaidKey(f.Key), Kind: store.DeskSaid, Text: f.Text, Urgent: req.Urgent, Picks: withFiles(req.picks, req.AssetIDs), At: h.now()}
+	}
+	e, _, err := h.store.AddDeskEvent(ctx, e)
+	if err != nil {
+		return "", ""
+	}
+	words = "\n\n[总台收件箱] 上面这句是 " + e.ID + "，同样要用 " + protocol.DeskSettleTool + " 写处置。"
+	if e.Urgent {
+		words += "本人点了插队：先用 " + protocol.DeskNoteTool + " 记下手上做到哪，再办这句，办完由你决定接着做哪件。"
+	}
+	return words, e.ID
+}
+
+// deskTurnsOver lets go of what ended turns did not settle, and tells the owner what is
+// left lying.
+func deskTurnsOver(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	over, _ := h.store.DeskTurnsOver(ctx)
+	var lying, stuck []string
+	for turn, how := range over {
+		left, _ := h.store.EndDeskTurn(ctx, turn, how)
+		for _, e := range left {
+			line := "- " + deskLine(e)
+			if e.State == store.DeskWaiting {
+				stuck = append(stuck, line+cmp.Or(noteAfter(e.Note), ""))
+			} else {
+				lying = append(lying, line)
+			}
+		}
+	}
+	if len(lying) > 0 {
+		tellLeft(ctx, h, tid, say.T("这几件我没处理，还在收件箱里：")+"\n"+strings.Join(lying, "\n"))
+	}
+	if len(stuck) > 0 {
+		tellLeft(ctx, h, tid, say.T("这几件连着两次没有进展，先停在这里等你：")+"\n"+strings.Join(stuck, "\n"))
+	}
+}
+
+// tellLeft says so in the conversation, as news and not as something that was done.
+func tellLeft(ctx context.Context, h *Hub, tid domain.ThreadID, text string) {
+	th, err := h.store.GetThread(ctx, tid)
+	if err != nil {
+		return
+	}
+	_, _ = h.store.AppendMessage(ctx, domain.Message{ID: domain.MessageID(store.DeskLeftPrefix + domain.NewID("n")), ChatID: th.ChatID, ThreadID: tid,
+		SenderType: "system", SenderID: store.NewsSender, Direction: "internal", Content: text})
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+}
+
+func noteAfter(note string) string {
+	if note == "" {
+		return ""
+	}
+	return say.T("（%s）", plainLabel(note, 120))
+}
+
+// deskLine is one of them in the owner's words.
+func deskLine(e store.DeskEvent) string {
+	name := "[" + plainLabel(cmp.Or(e.Title, e.Text), 60) + "](/c/" + string(e.Thread) + ")"
+	if e.Thread == "" {
+		name = plainLabel(cmp.Or(e.Title, e.Text), 60)
+	}
+	switch e.Kind {
+	case store.DeskSaid:
+		return say.T("你说的「%s」", name)
+	case store.DeskDone:
+		return say.T("%s 做完了", name)
+	case store.DeskFailed:
+		return say.T("%s 没做成", name)
+	case store.DeskAsks:
+		return say.T("%s 在等你", name)
+	case store.DeskBegan:
+		return say.T("你另开了 %s", name)
+	}
+	return name
+}
+
+// workBehind names every event that work under way was handed out for, with those that led
+// to it: what failed and is being done once more is still for the first.
+func workBehind(ctx context.Context, h *Hub) map[string]bool {
+	at := map[string]bool{}
+	tasks, _ := h.store.DeskTasksAtWork(ctx)
+	for _, t := range tasks {
+		for _, id := range deskSources(ctx, h, t.Event) {
+			at[id] = true
+		}
+	}
+	return at
+}
+
+// deskSources is an event and what led to it, back to what he said.
+func deskSources(ctx context.Context, h *Hub, id string) (ids []string) {
+	for len(ids) < 50 && !slices.Contains(ids, id) {
+		ids = append(ids, id)
+		e, err := h.store.DeskEventBy(ctx, id)
+		if err != nil || e.Kind == store.DeskSaid || e.Thread == "" {
+			break
+		}
+		t, err := h.store.DeskTaskIn(ctx, e.Thread)
+		if err != nil {
+			break
+		}
+		id = t.Event
+	}
+	return ids
+}
+
+// deskPutOff lists what the desk wanted to go on with and nothing is under way for.
+func deskPutOff(ctx context.Context, h *Hub) []store.DeskEvent {
+	list, _ := h.store.DeskEvents(ctx, store.DeskTodo)
+	if len(list) == 0 {
+		return nil
+	}
+	at := workBehind(ctx, h)
+	return slices.DeleteFunc(list, func(e store.DeskEvent) bool { return at[e.ID] })
+}
+
+var anyDigits = regexp.MustCompile(`\d+`)
+
+// deskNews puts into the inbox what became of the work that was handed out. It goes by
+// what is on record, so it finds after a restart what it missed.
+func deskNews(ctx context.Context, h *Hub, tid domain.ThreadID) {
+	due, _ := h.store.DeskNewsIn(ctx, tid)
+	for _, m := range due {
+		_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "news:" + string(m.ID), Kind: store.DeskDue, Title: plainLabel(m.Content, 60), Text: "Alex 已经把下面这段显示给本人了：\n" + m.Content, At: h.now()})
+	}
+	tasks, _ := h.store.DeskTasksAtWork(ctx)
+	for _, t := range tasks {
+		if his, _ := h.store.OwnerWord(ctx, t.Input); his != "" { // he sees to it there himself
+			if h.AtRest(ctx, t.Thread) {
+				_ = h.store.SeeDeskTask(ctx, t.Thread, t.Turn)
+			}
+			continue
+		}
+		w, err := workOf(ctx, h, waitRequest{Kind: waitThread, After: t.Thread})
+		if err != nil {
+			continue
+		}
+		e := store.DeskEvent{Thread: t.Thread, Title: t.Title, At: h.now(), Text: cmp.Or(w.note, "已经停在这里，没有写明原因")}
+		switch {
+		case w.done && !w.dropped:
+			e.Kind = store.DeskDone
+			e.Text, _ = lastAnswerIn(ctx, h, t.Thread)
+		case w.broke || w.gone || w.dropped:
+			e.Kind = store.DeskFailed
+		case w.goesOn && w.note != "":
+			e.Kind = store.DeskAsks
+		default:
+			continue
+		}
+		e.Key = "task:" + t.Turn + ":" + string(e.Kind)
+		if e.Kind == store.DeskAsks {
+			e.Key += ":" + askedIn(ctx, h, t.Thread, w.note)
+		}
+		if _, _, err = h.store.AddDeskEvent(ctx, e); err == nil && e.Kind != store.DeskAsks {
+			_ = h.store.SeeDeskTask(ctx, t.Thread, t.Turn)
+		}
+	}
+}
+
+// askedIn tells one question of a turn from the next.
+func askedIn(ctx context.Context, h *Hub, tid domain.ThreadID, note string) string {
+	if sess, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil {
+		if steps := stepsAsked(ctx, h, sess.ID); len(steps) > 0 {
+			return string(steps[len(steps)-1].ID)
+		}
+	}
+	asked, _ := h.store.ChoicesIn(ctx, tid)
+	for _, c := range asked {
+		if c.State == store.ChoiceOpen {
+			return c.ID
+		}
+	}
+	return domain.ComputeHash(anyDigits.ReplaceAllString(note, ""))[:12] // the time in it may move
+}
+
+// lastAnswerIn is what the latest turn of a conversation said in the end.
+func lastAnswerIn(ctx context.Context, h *Hub, tid domain.ThreadID) (string, error) {
+	last, _, err := h.store.LastTurn(ctx, tid)
+	if err != nil {
+		return "", err
+	}
+	reply := last.Item.ReplyID
+	if reply == "" {
+		err = h.store.Reader().QueryRowContext(ctx, `SELECT id FROM messages WHERE thread_id=? AND session_id=? AND sender_type='assistant' AND recalled=0
+ AND rowid>(SELECT rowid FROM messages WHERE id=?) ORDER BY rowid DESC LIMIT 1`, tid, last.Item.SessionID, last.Item.InputID).Scan(&reply)
+		if err != nil {
+			return "", err
+		}
+	}
+	words, err := h.store.Words(ctx, []domain.MessageID{reply}, 0)
+	text := words[reply].Content
+	if n := last.Item.LastAnswer; n > 0 && n < len(text) {
+		text = text[len(text)-n:]
+	}
+	return strings.ToValidUTF8(text, ""), err
+}
+
+// tendDesk collects the news and has the desk begin a turn if there is something to do
+// and nobody has said anything.
+func tendDesk(ctx context.Context, h *Hub) {
+	d := readDesk(ctx, h)
+	if !d.On || d.Thread == "" {
+		return
+	}
+	if _, busy := h.placing.LoadOrStore(deskKey, true); busy {
+		return // it comes round again
+	}
+	defer h.placing.Delete(deskKey)
+	deskNews(ctx, h, d.Thread)
+	if away, err := h.store.Archived(ctx, d.Thread); err != nil || away || !h.AtRest(ctx, d.Thread) {
+		return
+	}
+	held, release := hold(ctx, h, d.Thread)
+	defer release()
+	if !h.AtRest(held, d.Thread) {
+		return
+	}
+	func() {
+		defer meetTurn(h, "desk-turn")()
+		deskTurnsOver(held, h, d.Thread)
+	}()
+	open, err := deskOpen(held, h)
+	open = slices.DeleteFunc(open, func(e store.DeskEvent) bool { return e.Kind == store.DeskBegan })
+	words := deskNotice(open)
+	if err != nil || len(open) == 0 {
+		if open = deskPutOff(held, h); err != nil || len(open) == 0 {
+			return
+		}
+		words = say.T("收件箱空了，接着做放着的 %d 件。", len(open))
+	} else {
+		oldest, newest := open[0].At, open[0].At
+		for _, e := range open {
+			if e.At.Before(oldest) {
+				oldest = e.At
+			}
+			if e.At.After(newest) {
+				newest = e.At
+			}
+		}
+		if now := h.now(); now.Sub(newest) < deskPause && now.Sub(oldest) < deskLong {
+			tendSoon(ctx, h, deskPause)
+			return
+		}
+	}
+	if !mayWakeDesk(held, h, d.Thread, open) {
+		return
+	}
+	req := SendRequest{by: speaker{Name: itself, Proved: true}, ThreadID: d.Thread, Channel: "web", ExternalMsgID: deskWake + domain.NewID("n"), Prompt: words, controlNotice: words,
+		modelPrompt: "[Alex 的记录] " + words + "不是本人刚说的话。照收件箱里列的办。"}
+	req.ownerBinding, req.saidAt = whoseConversation(held, h, d.Thread)
+	if _, err = h.store.GetLatestSessionByThread(held, d.Thread); errors.Is(err, sql.ErrNoRows) && !deskRuns(held, h, &req, deskDevices(held, h)) {
+		return
+	}
+	_, _ = sendInto(held, h, req)
+}
+
+// mayWakeDesk tells whether Alex may begin a turn there by itself. After he stopped one,
+// what was in it waits until he says something or something new comes.
+func mayWakeDesk(ctx context.Context, h *Hub, tid domain.ThreadID, open []store.DeskEvent) bool {
+	if waiting, err := h.store.Followups(ctx, tid); err != nil || slices.ContainsFunc(waiting, func(f store.Followup) bool { return f.Status != store.FollowupUnsent }) {
+		return false
+	}
+	if w, waits, err := limitWaitIn(ctx, h, tid); err != nil || waits && !w.Over {
+		return false
+	}
+	last, err := h.store.GetLatestSessionByThread(ctx, tid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return len(deskDevices(ctx, h)) > 0
+	}
+	if err != nil || last.Status == domain.SessionDetachedExternal || awaits(ctx, h, store.Followup{ThreadID: tid, Request: pack(SendRequest{ThreadID: tid, by: speaker{Name: itself}})}) != "" {
+		return false
+	}
+	turn, _, err := h.store.LastTurn(ctx, tid)
+	if err != nil {
+		return errors.Is(err, sql.ErrNoRows)
+	}
+	at := turn.Item.StopAt
+	return at == nil || slices.ContainsFunc(open, func(e store.DeskEvent) bool { return e.At.After(*at) })
+}
+
+// tendSoon looks after the desk in a moment, when what comes together has come.
+func tendSoon(ctx context.Context, h *Hub, in time.Duration) {
+	ctx = context.WithValue(context.WithoutCancel(ctx), holding{}, nil)
+	time.AfterFunc(in, func() { tendDesk(ctx, h) })
+}
+
+// deskNotice stands in the conversation where Alex begins a turn.
+func deskNotice(open []store.DeskEvent) string {
+	n := map[store.DeskKind]int{}
+	for _, e := range open {
+		if e.Began {
+			n[""]++
+		} else {
+			n[e.Kind]++
+		}
+	}
+	var parts []string
+	for _, p := range []struct {
+		of   store.DeskKind
+		text string
+	}{{store.DeskDone, say.T("派出的事做完了 %d 件", n[store.DeskDone])}, {store.DeskFailed, say.T("没做成 %d 件", n[store.DeskFailed])}, {store.DeskAsks, say.T("在等你的 %d 件", n[store.DeskAsks])},
+		{store.DeskSaid, say.T("你说的 %d 句", n[store.DeskSaid])}, {store.DeskDue, say.T("到点的 %d 件", n[store.DeskDue])}, {"", say.T("上次没处理完的 %d 件", n[""])}} {
+		if n[p.of] > 0 {
+			parts = append(parts, p.text)
+		}
+	}
+	return strings.Join(parts, say.T("，")) + say.T("。")
+}
+
+const deskBrief = `[总台] 你是本人的总台，这条对话一直开着。本人在首页说的话都先到你这里，由你答、由你派、由你跟。
+- 问一句就能答的，直接答。问进度、问以前做过什么，先用工具查，不凭印象。
+- 要动手做的，用 ` + protocol.DeskStartTool + ` 派出去，不用先问本人；一句话里有几件互不相干的，分成几件同时派。小到一两步就完的才自己做。
+- 派出去以后结束这一轮，不等也不轮询。做完、没做成、要本人定的，Alex 会送到收件箱叫你。收到结果先核对够不够格，再用几句话告诉本人；没做成的，看原因决定重派还是说明。
+- 要给在做的任务补一句，用 alex_session_send。
+- 推送、部署、删除数据、花钱，要本人点头。本人的原话里已经写明的算点过头。
+- 收件箱里每一件都要在这一轮结束前用 ` + protocol.DeskSettleTool + ` 写处置，没写的会再送来，两次没写就直接摆给本人看。
+- 手上的事做到一半要停，先用 ` + protocol.DeskNoteTool + ` 记下做到哪、下一步是什么。上下文会换新，只有收件箱和这份记录留得下来。`
+
+// deskBlock is what a turn is told. It is part of that turn and not of what a session
+// begins with, which stays the same. A new session also hears what lies there.
+func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domain.MessageID, woken, anew bool) string {
+	var b strings.Builder
+	if anew {
+		b.WriteString(deskBrief + "\n\n")
+	}
+	again := woken
+	switch {
+	case len(open) == 0:
+		b.WriteString("[总台收件箱] 没有要处置的。")
+	case woken:
+		b.WriteString("[总台收件箱] 空了。下面是你放着没做完的，现在接着做。做完或者做不下去都写处置；连着两次没有进展，Alex 就不再叫你，转给本人。")
+	default:
+		fmt.Fprintf(&b, "[总台收件箱] 这一轮有 %d 件，逐件用 %s 写处置：", len(open), protocol.DeskSettleTool)
+	}
+	for i, e := range open {
+		if i == deskShown {
+			fmt.Fprintf(&b, "\n还有 %d 件没有列出，用 %s 看。", len(open)-i, protocol.DeskInboxTool)
+			break
+		}
+		again = again || e.Began
+		b.WriteString("\n" + deskRow(e, slices.Contains(with, e.Input) && e.Input != "", 700))
+	}
+	rest := map[store.DeskState]string{store.DeskTodo: "放着待办", store.DeskWaiting: "在等本人", store.DeskUnhandled: "你没处理、本人已经看到"}
+	for _, state := range []store.DeskState{store.DeskTodo, store.DeskWaiting, store.DeskUnhandled} {
+		list, _ := h.store.DeskEvents(ctx, state)
+		if len(list) == 0 || woken && state == store.DeskTodo {
+			continue
+		}
+		fmt.Fprintf(&b, "\n%s的 %d 件", rest[state], len(list))
+		if anew {
+			b.WriteString("：")
+			for _, e := range list[:min(len(list), 8)] {
+				b.WriteString("\n" + deskRow(e, false, 200))
+			}
+		} else {
+			b.WriteString("。")
+		}
+	}
+	if tasks, _ := h.store.DeskTasksAtWork(ctx); len(tasks) > 0 {
+		fmt.Fprintf(&b, "\n派出去还在做的 %d 件", len(tasks))
+		if anew {
+			for _, t := range tasks[:min(len(tasks), 8)] {
+				b.WriteString("\n- " + plainLabel(t.Title, 60) + "（thread_id " + string(t.Thread) + "，为 " + t.Event + " 派的）")
+			}
+		}
+	}
+	if note := readDeskNote(ctx, h); note.Text != "" && (anew || again) {
+		b.WriteString("\n你 " + note.At.Local().Format("01-02 15:04") + " 记的做到哪：\n" + note.Text)
+	}
+	return b.String()
+}
+
+// deskRow is one event for the model. here says that its words are what the turn is asked.
+func deskRow(e store.DeskEvent, here bool, most int) string {
+	what := map[store.DeskKind]string{store.DeskSaid: "本人说的", store.DeskDone: "派出的任务做完了", store.DeskFailed: "派出的任务没做成", store.DeskAsks: "派出的任务在等本人",
+		store.DeskDue: "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置"}[e.Kind]
+	row := "- " + e.ID + " " + what
+	if e.Urgent {
+		row = "- " + e.ID + "【插队，最先办】" + what
+	}
+	if e.Thread != "" {
+		row += "《" + plainLabel(e.Title, 60) + "》（thread_id " + string(e.Thread) + "）"
+	}
+	if e.Began && e.State == store.DeskOpen {
+		row += "（送来过，上次没写处置或中途停了，先核对做到哪，别重做）"
+	}
+	if e.Note != "" {
+		row += "。你写的：" + shorten(e.Note, 500)
+	}
+	if here {
+		return row + "：就是这一轮的这句「" + plainLabel(e.Text, 40) + "」"
+	}
+	text := shorten(e.Text, most)
+	if text != strings.TrimSpace(e.Text) {
+		text += "（没有列全，用 " + protocol.DeskInboxTool + " 传 event_id 看全文）"
+	}
+	return row + "：\n" + text
+}
+
+type deskNote struct {
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+func readDeskNote(ctx context.Context, h *Hub) (n deskNote) {
+	raw, _ := h.store.GetSystemState(ctx, deskNoteKey)
+	_ = json.Unmarshal([]byte(raw), &n)
+	return n
+}

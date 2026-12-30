@@ -204,7 +204,7 @@ func (s *stand) compare(t *testing.T, today bool) {
 func TestNativeShim(t *testing.T) {
 	for i, arg := range os.Args {
 		if arg == "--socket" {
-			_ = mcpshim.ServeStdio(t.Context(), os.Stdin, os.Stdout, os.Args[i+1], "ses_1", false)
+			_ = mcpshim.ServeStdio(t.Context(), os.Stdin, os.Stdout, os.Args[i+1], "ses_1", false, false)
 			os.Exit(0)
 		}
 	}

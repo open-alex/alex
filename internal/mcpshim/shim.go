@@ -2,6 +2,7 @@ package mcpshim
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -38,8 +39,8 @@ type rpcError struct {
 // - Ignores JSON-RPC notifications without an "id" (e.g., notifications/initialized).
 // - Handles "server/discover" with {} result before "initialize".
 //   - Serves deterministic sorted RegisteredMCPTools on "tools/list", or with ask
-//     only the one that asks the owner, or only those named.
-func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask bool, only ...string) error {
+//     only the one that asks the owner, or only those named, or with desk also DeskTools.
+func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, sessionID domain.SessionID, ask, desk bool, only ...string) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var wmu sync.Mutex
@@ -60,6 +61,9 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, sockPath string, 
 		tools = protocol.AskOwnerTools()
 	} else if len(only) > 0 {
 		tools = slices.DeleteFunc(append(tools, protocol.HistoryTools()...), func(t protocol.ToolPolicy) bool { return !slices.Contains(only, t.Name) })
+	} else if desk {
+		tools = append(tools, protocol.DeskTools()...)
+		slices.SortFunc(tools, func(a, b protocol.ToolPolicy) int { return cmp.Compare(a.Name, b.Name) })
 	}
 	for sc.Scan() {
 		if ctx.Err() != nil {

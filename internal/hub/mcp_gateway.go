@@ -355,6 +355,9 @@ func (g *MCPGateway) execute(ctx context.Context, sess domain.Session, th domain
 		}
 		return g.hub.projectTool(ctx, sess, tool, argsJSON)
 	}
+	if isDeskTool(tool) {
+		return deskTool(ctx, g.hub, sess, th, tool, argsJSON)
+	}
 	switch tool {
 	case ownerRequestTool:
 		return ownerRequest(ctx, g.hub, sess, th, argsJSON)
