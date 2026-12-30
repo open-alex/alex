@@ -26,6 +26,8 @@ func statusClass(status int64) domain.ErrorClass {
 		return domain.ErrRateLimit
 	case status == 401:
 		return domain.ErrAuthInvalid
+	case status == 413:
+		return domain.ErrTooLarge
 	case status >= 500 && status < 600: // 529 is "overloaded"
 		return domain.ErrAPI5xx
 	}

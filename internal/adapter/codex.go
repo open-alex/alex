@@ -429,9 +429,13 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	helpers := map[string]bool{}         // by thread, those at work
 	var answered []protocol.AdapterEvent // what ends a turn once its helpers are done as well
 	var lost string                      // why a helper did not get through, if it was told
+	var gaveUp []protocol.AdapterEvent   // what ends a turn that is of no use to go on with, whatever Codex says of it
 	finish := func(events ...protocol.AdapterEvent) {
 		if terminal {
 			return
+		}
+		if gaveUp != nil {
+			events = gaveUp
 		}
 		c.mu.Lock()
 		stopping := cs.stopping
@@ -760,12 +764,20 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			finish(protocol.AdapterEvent{SessionID: req.SessionID, Kind: "message", Text: txt},
 				protocol.AdapterEvent{SessionID: req.SessionID, Kind: "completed"})
 		case "error":
+			detail, _ := params["error"].(map[string]any)
 			if retry, _ := params["willRetry"].(bool); retry {
+				// Codex asks again for hours, with the very same words that were too many.
+				if class, message := codexFailure(detail); class == domain.ErrTooLarge {
+					if gaveUp == nil {
+						gaveUp = []protocol.AdapterEvent{{SessionID: req.SessionID, Kind: "error", ErrorClass: class, ErrorMessage: message}}
+						_ = c.Interrupt(c.life, req.SessionID)
+					}
+					continue
+				}
 				retries++
 				c.emit(retrying(req.SessionID, retries, codexStatus(params["error"])))
 				continue
 			}
-			detail, _ := params["error"].(map[string]any)
 			broke(detail)
 		case "account/rateLimits/updated":
 			limits, _ := params["rateLimits"].(map[string]any)
@@ -790,6 +802,9 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 	c.mu.Lock()
 	if !terminal || cs.requested != 0 {
 		end = []protocol.AdapterEvent{{SessionID: req.SessionID, Kind: "error", ErrorClass: domain.ErrProtocol, ErrorMessage: reason}}
+		if gaveUp != nil {
+			end = gaveUp
+		}
 	}
 	if answered != nil {
 		end[0].ErrorMessage = say.T("回答写完了，它的助手还没做完就中断了")
