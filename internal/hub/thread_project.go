@@ -36,14 +36,20 @@ const (
 //
 // Only a classifier on this device is asked, as for topics.
 func considerProject(ctx context.Context, h *Hub, id domain.ThreadID) string {
-	return lookForProject(ctx, h, id).name
+	found := lookForProject(ctx, h, id)
+	recordAutomatic(ctx, h, found.moved)
+	if found.unmatched {
+		requestSuggestions(h)
+	}
+	return found.name
 }
 
 // projectFound is what came of it.
 type projectFound struct {
-	name  string          // of the project it is in
-	moved []store.MovedIn // if that was found out just now, with the others about the same matter
-	mute  bool            // the classifier said nothing
+	name      string // of the project it is in
+	unmatched bool
+	moved     []store.MovedIn // if that was found out just now, with the others about the same matter
+	mute      bool            // the classifier said nothing
 }
 
 func lookForProject(ctx context.Context, h *Hub, id domain.ThreadID) (found projectFound) {
@@ -63,31 +69,38 @@ func lookForProject(ctx context.Context, h *Hub, id domain.ThreadID) (found proj
 		return projectFound{name: in[id].Name}
 	}
 	none, err := h.store.OfNoMatter(ctx, []domain.ThreadID{id})
-	if err != nil || none[id] || !h.localProfileAllowed(ctx, th) {
+	if err != nil || none[id] || isDesk(ctx, h, id) || !h.localProfileAllowed(ctx, th) {
 		return found
 	}
 	projects := toChooseFrom(ctx, h)
-	if len(projects) == 0 {
+	if projects == nil {
 		return found
 	}
 	now, upto, ok := projectMaterial(ctx, h, th)
 	if !ok {
 		return found
 	}
+	if len(projects) == 0 {
+		found.unmatched = true
+		return found
+	}
+	among := projectSet(projects)
+	if ok, err = h.store.AskForProject(ctx, id, upto, among); err != nil || !ok {
+		return found
+	}
 	hints, err := projectHints(ctx, h, projects, id, now)
 	if err != nil {
+		h.store.RetryProject(ctx, id, upto, among)
 		return found
 	}
-	var among strings.Builder
-	for _, p := range projects {
-		fmt.Fprintln(&among, p.ID, p.Name, p.Description)
-	}
-	if ok, err = h.store.AskForProject(ctx, id, upto, domain.ComputeHash(among.String())); err != nil || !ok {
-		return found
-	}
+	projects, hints = closestProjects(projects, hints, now)
 	v, ok := inPassing(ctx, h, decide.WhichProject(now, hints), onThisDevice, addressPatience)
 	if found.mute = !ok; !ok {
+		h.store.RetryProject(context.WithoutCancel(ctx), id, upto, among)
 		return found
+	}
+	if v.Choice == "none" && v.Sure >= decide.SureOfProject {
+		found.unmatched = h.store.NoteNoProject(ctx, id, upto, among)
 	}
 	if v.Sure < decide.SureOfProject || !strings.HasPrefix(v.Choice, "P") {
 		keepGuesses(ctx, h, id, likeliest(projects, v.Answer))
@@ -121,10 +134,39 @@ func toChooseFrom(ctx context.Context, h *Hub) []store.Project {
 		return nil
 	}
 	projects, err := h.store.ListProjects(ctx)
-	if err != nil || len(projects) > mostProjects {
+	if err != nil {
 		return nil
 	}
 	return projects
+}
+
+func projectSet(projects []store.Project) string {
+	var among strings.Builder
+	for _, p := range projects {
+		fmt.Fprintln(&among, p.ID, p.Name, p.Description)
+	}
+	// Earlier decisions did not record whether the classifier ruled out all projects.
+	return domain.ComputeHash("with-none", among.String())
+}
+
+// Rank only to limit the question. The classifier still has to choose a project.
+func closestProjects(all []store.Project, hints []decide.ProjectHint, now decide.Matter) ([]store.Project, []decide.ProjectHint) {
+	if len(all) <= mostProjects {
+		return all, hints
+	}
+	byID := make(map[string]int, len(all))
+	var known []store.TitleInProject
+	for i, p := range all {
+		byID[p.ID] = i
+		known = append(known, store.TitleInProject{Project: p.ID, Title: strings.Join([]string{p.Name, p.Description, strings.Join(hints[i].Recent, " ")}, " ")})
+	}
+	var projects []store.Project
+	var chosen []decide.ProjectHint
+	for _, one := range mostLike(known, now)[:mostProjects] {
+		i := byID[one.Project]
+		projects, chosen = append(projects, all[i]), append(chosen, hints[i])
+	}
+	return projects, chosen
 }
 
 func containsCandidate(all []ClassifierCandidate, is func(ClassifierCandidate) bool) bool {
@@ -139,19 +181,13 @@ func containsCandidate(all []ClassifierCandidate, is func(ClassifierCandidate) b
 // projectMaterial is what he said first, and what the last answer comes to. Upto tells
 // one state of the conversation from another.
 func projectMaterial(ctx context.Context, h *Hub, th domain.Thread) (m decide.Matter, upto string, ok bool) {
-	msgs, err := h.store.ListMessages(ctx, th.ID, 100)
+	first, answer, err := h.store.ProjectMessages(ctx, th.ID)
 	if err != nil {
 		return m, "", false
 	}
-	for _, one := range msgs {
-		switch {
-		case one.Recalled || one.SenderID == "handoff":
-		case one.SenderType == "user" && m.First == "":
-			m.First, upto = projectWords(cleanThreadTitle(one.Content)), string(one.ID)
-		case one.SenderType == "assistant" && one.Content != "":
-			m.Answer, upto = projectWords(conclusion(one.Content)), string(one.ID)
-		}
-	}
+	m.First = projectWords(cleanThreadTitle(first.Content))
+	m.Answer = projectWords(conclusion(answer.Content))
+	upto = domain.ComputeHash(string(first.ID), string(answer.ID))
 	m.Title = forClassifier(cleanThreadTitle(th.Title), 0)
 	return m, upto, m.First != ""
 }

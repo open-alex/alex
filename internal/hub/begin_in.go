@@ -18,12 +18,17 @@ func mayBeginIn(ctx context.Context, h *Hub, req *SendRequest) error {
 	// choice for a possible new conversation opened from the queue.
 	if req.ThreadID != "" && req.program {
 		req.FiledIn = ""
+		return nil
+	}
+	if req.FiledIn != "" && req.program {
+		return say.Errorf("请在本人网页打开项目")
+	}
+	if req.FiledIn == "" {
+		// Capture an explicit project before routing can choose a work directory.
+		req.FiledIn = req.ProjectID
 	}
 	if req.FiledIn == "" {
 		return nil
-	}
-	if req.program {
-		return say.Errorf("请在本人网页打开项目")
 	}
 	projects, err := h.store.ListProjects(ctx)
 	if err == nil && !slices.ContainsFunc(projects, func(p store.Project) bool { return p.ID == req.FiledIn }) {
@@ -38,7 +43,14 @@ func fileBegun(ctx context.Context, h *Hub, req SendRequest, id domain.ThreadID)
 	if req.FiledIn == "" {
 		return nil
 	}
-	_, err := h.store.FileInProject(ctx, id, store.Filed{Project: req.FiledIn, By: store.ByOwner.By})
+	// A dispatch may start in an existing topic. Its project cannot move
+	// older conversations that the owner has already put elsewhere.
+	var err error
+	if req.program || req.firing != nil || req.controlNotice != "" {
+		err = h.store.FileDispatched(ctx, id, req.FiledIn)
+	} else {
+		_, err = h.store.FileInProject(ctx, id, store.Filed{Project: req.FiledIn, By: store.ByOwner.By})
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return say.Errorf("选的项目已经不在了，请换一个")
 	}

@@ -212,6 +212,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	go watchHandover(ctx, h)
 	go watchPublishing(ctx, h)
 	goOnFiling(ctx, h)
+	go watchUnfiled(ctx, h)
 	go func() { // a device that does not answer holds this up, so it runs apart
 		for tick := time.NewTicker(10 * time.Second); ; {
 			select {

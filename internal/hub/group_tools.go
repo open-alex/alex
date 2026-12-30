@@ -46,7 +46,7 @@ func groupShelf(ctx context.Context, h *Hub, agent domain.AgentID, p domain.Prof
 func (v connections) picked(t domain.ProfileTool) *connector.Tool {
 	c := v.Items[t.Service]
 	now := c.tool(t.Tool)
-	if t.Changes || now == nil || now.Digest != t.Digest || c.Paused || !c.Allowed[t.Tool] {
+	if t.Changes || now == nil || now.Digest != t.Digest || c.Paused || !c.Allowed[t.Tool] || !c.Reads[t.Tool] {
 		return nil
 	}
 	return now
@@ -119,6 +119,7 @@ func groupTool(ctx context.Context, h *Hub, sess domain.Session, th domain.Threa
 		for _, t := range j.profile.Tools {
 			if now := v.picked(t); now != nil {
 				offered := *now
+				offered.ReadOnly = true
 				offered.Digest = v.pin(v.Items[t.Service], now)
 				out[t.Service] = append(out[t.Service], offered)
 			}

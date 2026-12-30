@@ -18,6 +18,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
 	"github.com/open-alex/alex/internal/store"
@@ -40,6 +41,7 @@ type Endpoint struct {
 type Ref struct{ Name, Kind, Pin string }
 type Tool struct {
 	Name, Digest string
+	Description  *string // nil on older devices that did not report descriptions
 	Schema       json.RawMessage
 	ReadOnly     bool
 }
@@ -51,6 +53,7 @@ type Request struct {
 type Result struct {
 	Tools       []Tool
 	Text, Error string
+	Changed     bool
 }
 
 func hash(v any) string { b, _ := json.Marshal(v); return domain.ComputeHash(string(b)) }
@@ -144,13 +147,16 @@ func Run(parent context.Context, dir string, q Request) Result {
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
 	secrets := []string{}
-	safe := func(s string) bool {
+	containsSecret := func(s string) bool {
 		for _, v := range secrets {
 			if strings.Contains(s, v) {
-				return false
+				return true
 			}
 		}
-		return store.RedactAndBoundPreview(s, len(s)) == s
+		return false
+	}
+	safe := func(s string) bool {
+		return !containsSecret(s) && store.RedactAndBoundPreview(s, len(s)) == s
 	}
 	var tr mcp.Transport
 	if ref.Kind == "http" {
@@ -201,11 +207,16 @@ func Run(parent context.Context, dir string, q Request) Result {
 		}
 		seen[t.Name] = true
 		schema, _ := json.Marshal(t.InputSchema)
-		total += len(schema)
-		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) {
+		// Pin the entire definition, including the suffix beyond the review preview.
+		// Mask patterns before clipping so a credential straddling the limit
+		// cannot leak a prefix. Actual device secrets always fail inspection.
+		desc := []rune(protocol.Scrub(t.Description))
+		preview := string(desc[:min(1000, len(desc))])
+		total += len(schema) + len(preview)
+		if total > 128<<10 || !safe(string(schema)) || !safe(t.Name) || containsSecret(t.Description) {
 			return fail(say.T("工具描述超限或包含敏感信息"))
 		}
-		tool := Tool{t.Name, hash(t), schema, t.Annotations != nil && t.Annotations.ReadOnlyHint}
+		tool := Tool{Name: t.Name, Digest: hash(t), Description: &preview, Schema: schema, ReadOnly: t.Annotations != nil && t.Annotations.ReadOnlyHint}
 		out.Tools = append(out.Tools, tool)
 		if t.Name == q.Tool && tool.Digest == q.Digest {
 			match = &tool
@@ -215,7 +226,7 @@ func Run(parent context.Context, dir string, q Request) Result {
 		return out
 	}
 	if match == nil {
-		return fail(say.T("工具清单已变化，请重新检查并授权"))
+		return Result{Changed: true, Error: say.T("工具清单已变化，请重新检查并授权")}
 	}
 	var schema jsonschema.Schema
 	if json.Unmarshal(match.Schema, &schema) != nil {

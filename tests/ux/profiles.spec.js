@@ -23,7 +23,7 @@ async function alex(page) {
     const db = openFixtureDatabase(join(home, "alex.db"));
     const tool = (Name, Digest, ReadOnly) => ({ Name, Digest, ReadOnly });
     db.prepare("INSERT OR REPLACE INTO system_state(key,value) VALUES('owner-connectors-v1',?)").run(JSON.stringify({ Items: {
-      logs: { Origin: "http", Allowed: { search: true, tail: true }, Tools: [tool("search", "s1", true), tool("tail", tail, true), tool("drop", "d1", false)] },
+      logs: { Origin: "http", Allowed: { search: true, tail: true }, Reads: { search: true, tail: true }, Tools: [tool("search", "s1", true), tool("tail", tail, true), tool("drop", "d1", false)] },
     } }));
     db.close();
   };

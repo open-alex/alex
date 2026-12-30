@@ -250,6 +250,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	nothingLeft(ctx, h, th.ID, how)
 	if st == domain.SessionCompleted && h.verifiedOwner(ctx, savedPrompt.ownerBinding) { // what was opened for the change goes by the same name
 		go nameThread(context.WithoutCancel(ctx), h, th.ID)
+	} else if st == domain.SessionCompleted {
+		go considerProject(context.WithoutCancel(ctx), h, th.ID)
 	}
 	if err := h.finishDelivery(ctx, sess.ID, command, outcome, how == "done" && meta.ID == ""); err != nil {
 		return err

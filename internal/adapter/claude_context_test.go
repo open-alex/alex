@@ -83,3 +83,26 @@ func TestClaudeContextUnderAGrant(t *testing.T) {
 		t.Fatalf("%q %q %v", args, read, err)
 	}
 }
+
+func TestClaudeExternalToolsRespectSearchSetting(t *testing.T) {
+	for _, setting := range []string{"", "false"} {
+		dir := t.TempDir()
+		bin := script(t, `printf '%s' "${ENABLE_TOOL_SEARCH-unset}" >search
+echo '{"type":"result","result":"ok"}'`)
+		env := []string{"HOME=" + dir}
+		want := "unset"
+		if setting != "" {
+			env = append(env, "ENABLE_TOOL_SEARCH="+setting)
+			want = setting
+		}
+		a := NewClaudeAdapter(bin, "alex")
+		if err := a.StartOrResume(t.Context(), protocol.AdapterStartRequest{SessionID: "test", CWD: dir, MCPSocketPath: "mcp.sock", ExtRevision: 1, CleanEnv: env, UserPrompt: "test"}); err != nil {
+			t.Fatal(err)
+		}
+		turnEnd(t, a)
+		_ = a.Close(t.Context())
+		if got, err := os.ReadFile(filepath.Join(dir, "search")); err != nil || string(got) != want {
+			t.Fatalf("ENABLE_TOOL_SEARCH=%q, want %q: %v", got, want, err)
+		}
+	}
+}

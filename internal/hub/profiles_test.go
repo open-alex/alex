@@ -467,7 +467,7 @@ func TestAProfileBotTalksToItsOwnerAloneAndNeverInAGroup(t *testing.T) {
 func TestProfilePageTakesOnlyWhatThereIsToPick(t *testing.T) {
 	p := newProfilePage(t, nil)
 	h, ctx := p.h, t.Context()
-	services := connections{Items: map[string]connection{"logs": {Allowed: map[string]bool{"search": true}, Tools: []connector.Tool{{Name: "search", Digest: "d1"}, {Name: "drop", Digest: "d2"}}}}}
+	services := connections{Items: map[string]connection{"logs": {Allowed: map[string]bool{"search": true}, Reads: map[string]bool{"search": true}, Tools: []connector.Tool{{Name: "search", Digest: "d1"}, {Name: "drop", Digest: "d2"}}}}}
 	keep := func() {
 		raw, _ := json.Marshal(services)
 		if err := h.store.SetSystemState(ctx, connectionsKey, string(raw)); err != nil {
@@ -532,7 +532,7 @@ func TestProfilePageTakesOnlyWhatThereIsToPick(t *testing.T) {
 	}
 	// The service changed the tool since. The old choice stays readable and is not
 	// taken for a choice of the new one.
-	services.Items["logs"] = connection{Allowed: map[string]bool{"search": true}, Tools: []connector.Tool{{Name: "search", Digest: "d3"}}}
+	services.Items["logs"] = connection{Allowed: map[string]bool{"search": true}, Reads: map[string]bool{"search": true}, Tools: []connector.Tool{{Name: "search", Digest: "d3"}}}
 	keep()
 	if w := save(func(in *store.ProfileSave) { in.Solves = "也管对账" }); w.Code != 200 {
 		t.Errorf("a changed tool blocks the rest: %d %s", w.Code, w.Body)

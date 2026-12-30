@@ -102,7 +102,7 @@ function useChoices() {
       choices: services.data && Object.entries(services.data.Items).flatMap(([service, s]) =>
         (s.Tools ?? []).filter((x) => s.Allowed[x.Name]).map((x): Choice<ProfileTool> => {
           const value = { service, tool: x.Name, digest: x.Digest, changes: true };
-          return { key: toolKey(value), label: x.Name, group: service, note: join([s.Paused ? t`这个服务暂停着` : "", x.ReadOnly ? t`服务自己说只查` : ""].filter(Boolean)), value };
+          return { key: toolKey(value), label: x.Name, group: service, note: join([s.Paused ? t`这个服务暂停着` : "", s.Reads[x.Name] ? t`只读` : t`会改东西，群里不能用`].filter(Boolean)), value };
         })),
     },
     skills: { error: skills.error?.message, choices: skills.data?.library.items.map((s): Choice<string> => ({ key: s.name, label: s.name, note: s.description, value: s.name })) },
@@ -337,7 +337,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
                   {sourcesFrom && <p className={quiet}>{t`保存以后和「${sourcesFrom.name}」用同一份，改哪边两边都变。`}</p>}
                   {sourcesWith.length > 0 && <p className={quiet}>{t`和${quote(sourcesWith)}共用，这里一改，对方也变。`}</p>}
                   <Picks
-                    {...there.tools} title={t({ message: "工具", context: "几个" })} hint={t`只能从你已经允许的里面选。在群里只用得上标成只查的。`}
+                    {...there.tools} title={t({ message: "工具", context: "几个" })} hint={t`只有在 MCP 设置里授权为「只读」、在这里选为「只查」的工具，群里才能用。`}
                     note={t`新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。`}
                     picked={sources.tools} readOnly={!!sourcesFrom} keyOf={toolKey} nameOf={toolName}
                     nothing={<Trans>还没有允许过的工具，先到<Link href="/settings?section=mcp">设置</Link>里接上服务。</Trans>}

@@ -3,13 +3,15 @@ package connector
 import (
 	"context"
 	"encoding/json"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func sample() *mcp.Server {
@@ -98,5 +100,73 @@ func TestPasteKeepsOnlyNamedCredentialReferences(t *testing.T) {
 		if _, err := Parse(raw); err == nil || strings.Contains(err.Error(), "sample") {
 			t.Errorf("accepted or echoed an invalid credential reference: %v", err)
 		}
+	}
+}
+
+func TestPinnedDescriptionAndParameters(t *testing.T) {
+	dir := t.TempDir()
+	const configured = "fixture-value-only"
+	t.Setenv("FIXTURE_ACCESS", configured)
+	var variant atomic.Int32
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		s := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+		description := strings.Repeat("查", 1000) + "a"
+		typ := "string"
+		switch variant.Load() {
+		case 1:
+			description = strings.Repeat("查", 1000) + "b"
+		case 2:
+			typ = "integer"
+		case 3:
+			description = "Uses Bearer authentication"
+		case 4:
+			description = "Uses Bearer authorization"
+		case 5:
+			description = strings.Repeat("查", 1001) + configured
+		case 6:
+			description = strings.Repeat("查", 990) + "ghp_" + strings.Repeat("a", 32)
+		}
+		s.AddTool(&mcp.Tool{Name: "read", Description: description, InputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": typ}}}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) { return nil, nil })
+		return s
+	}, nil))
+	defer srv.Close()
+	config := `{"fixture":{"url":"` + srv.URL + `","bearer_token_env_var":"FIXTURE_ACCESS"}}`
+	if err := os.WriteFile(filepath.Join(dir, "connectors.json"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := Parse(`{"mcpServers":` + config + "}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func() Result { return Run(t.Context(), dir, Request{Ref: ref}) }
+	first := list()
+	if len(first.Tools) != 1 || first.Tools[0].Description == nil || *first.Tools[0].Description != strings.Repeat("查", 1000) {
+		t.Fatal("wrong description preview", first.Error)
+	}
+	for _, v := range []int32{1, 2} {
+		variant.Store(v)
+		if next := list(); len(next.Tools) != 1 || next.Tools[0].Digest == first.Tools[0].Digest {
+			t.Fatal("change did not affect pin", v, next.Error)
+		}
+	}
+	var pin string
+	for _, v := range []int32{3, 4, 6} {
+		variant.Store(v)
+		result := list()
+		if result.Error != "" || len(result.Tools) != 1 || result.Tools[0].Description == nil {
+			t.Fatalf("generic pattern blocked inspection: %v", result.Error)
+		}
+		desc := *result.Tools[0].Description
+		if !strings.Contains(desc, "[REDACTED]") || strings.Contains(desc, "ghp_") || strings.Contains(desc, "Bearer") {
+			t.Fatal("unmasked description")
+		}
+		if result.Tools[0].Digest == pin {
+			t.Fatal("masked text used for pinning")
+		}
+		pin = result.Tools[0].Digest
+	}
+	variant.Store(5)
+	if result := list(); result.Error == "" || len(result.Tools) != 0 || strings.Contains(result.Error, configured) {
+		t.Fatal("configured secret in description did not fail closed")
 	}
 }

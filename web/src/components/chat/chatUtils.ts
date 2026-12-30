@@ -170,7 +170,7 @@ const HUMAN_TOOL_MAP: Record<string, LocalToolMeta> = {
   alex_thread_list: { displayName: t`查看对话列表`, category: "history", isInternal: true },
   alex_thread_search: { displayName: t`检索历史消息`, category: "history", isInternal: true },
   alex_extension_list: { displayName: t`查看授权工具`, category: "tool", isInternal: true },
-  alex_extension_call: { displayName: t`调用授权工具`, category: "tool", isInternal: true },
+  alex_extension_call: { displayName: t`调用授权工具`, category: "tool" },
   alex_kb_search: { displayName: t`检索知识库`, category: "knowledge", isInternal: true },
   alex_kb_read: { displayName: t`读取知识文档`, category: "knowledge", isInternal: true },
   alex_kb_write: { displayName: t`写入知识库`, category: "knowledge", isInternal: true },
@@ -311,7 +311,9 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
   }
 
   const rawTarget = step.path || step.target || "";
-  const cleanedTarget = hasLeakedToolPrefix(rawTarget)
+  // An external service/tool pair is a user-selected name, even if it contains "alex_".
+  const external = lowName === "alex_extension_call";
+  const cleanedTarget = !external && hasLeakedToolPrefix(rawTarget)
     ? sanitizeDisplayText(rawTarget)
     : rawTarget.trim();
 
@@ -323,7 +325,7 @@ export function humanizeToolRun(step: ToolRunSummary): HumanizedTool {
 
   const isFileEdit = category === "file_edit";
   const isCommand = category === "command";
-  const isInternal = Boolean(step.is_internal || meta?.isInternal || hasLeakedToolPrefix(step.tool));
+  const isInternal = !external && Boolean(step.is_internal || meta?.isInternal || hasLeakedToolPrefix(step.tool));
   const shortTarget = isFileEdit ? cleanFileBasename(target) : target;
 
   return {

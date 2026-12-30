@@ -85,6 +85,7 @@ type Hub struct {
 	outboxWorker         *OutboxWorker
 	groups               groupDesk
 	missionMu            sync.Mutex
+	projectReview        chan struct{}
 	projectChecks        chan domain.MissionID
 	missionInFlight      map[domain.SessionID]missionFlightRef
 	recoveries           map[string]store.Delivery
@@ -129,6 +130,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		artifactCache:       make(map[string]cachedArtifact),
 		missionInFlight:     make(map[domain.SessionID]missionFlightRef),
 		projectChecks:       make(chan domain.MissionID, 64),
+		projectReview:       make(chan struct{}, 1),
 		recoveries:          map[string]store.Delivery{},
 		missionDispatching:  make(map[domain.MissionID]string),
 		budget:              &budgetManager{reported: map[domain.SessionID]bool{}},
@@ -1133,6 +1135,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		Attachments:    append(dispatchAttachments, before...),
 		ToolsHash:      snap.ToolsHash,
 		PrefixHash:     snap.PrefixHash,
+		ExtRevision:    externalRevision(ctx, h, harness, extensionOwner && req.controlNotice == "" && req.onlyTool == ""),
 		OnlyTool:       req.onlyTool,
 		BoundedWork:    req.boundedWork,
 	}
@@ -1180,6 +1183,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	noteBegun(ctx, h, sess, req, words)
 	if req.ThreadID == "" && said != "" && ownWords(ctx, h, req) && req.firing == nil {
 		go nameBegun(context.WithoutCancel(ctx), h, th.ID)
+	} else if req.ThreadID == "" && !external && req.FiledIn == "" {
+		go considerProject(context.WithoutCancel(ctx), h, th.ID)
 	}
 	res := SendResult{
 		ChatID:       chat.ID,

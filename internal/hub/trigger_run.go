@@ -296,6 +296,7 @@ func taskSays(tr domain.Trigger, run *store.Firing) SendRequest {
 		MissionID:      tr.MissionID,
 		NodeName:       tr.TargetNode,
 		ProjectID:      tr.ProjectID,
+		FiledIn:        tr.ProjectID,
 		Tier:           cmp.Or(tr.Tier, defaultTaskTier),
 		Prompt:         cmp.Or(strings.TrimSpace(tr.Prompt), tr.Name),
 	}

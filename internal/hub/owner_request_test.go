@@ -379,11 +379,13 @@ func TestNobodyElseCanUseTheOwnersRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, cmds := ownerSite(t)
 			cmd := tc.begin(t, h, cmds)
+			writeBoard(t, h, "site", "", map[string]any{"commit": "abc1234", "state": "queued"})
 			before := hubTrace(t, h)
-			// A wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
+			// A time wake may put the same thing off once more, see TestAWakeMayPutTheSameThingOffAgain.
 			requests := slices.DeleteFunc(everyRequest(h, t), func(args map[string]any) bool {
 				return tc.name == "条件满足后自己接着做" && args["until"] == "time"
 			})
+			requests = append(requests, releaseArgs("abc1234"), map[string]any{"action": "wait", "until": "commit", "branch": "main", "commit": "abc1234", "then": "核对 abc1234"})
 			for _, args := range requests {
 				out, refused := calls(t, h, cmd, "alex_owner_request", args)
 				if refused == "" {
@@ -552,9 +554,10 @@ func TestOneSentenceIsCarriedOutOnce(t *testing.T) {
 		id := speak(t, h, "/api/v1/intake/send", map[string]string{"prompt": "开个项目，就叫蓝鲸"}, viaLocal).ThreadID
 		cmd := nextDispatch(t, cmds)
 		asks(t, h, cmd, project)
-		// Codex hears this in the turn that is already running.
+		// Said while the turn is running, it waits in line and begins a turn of its own.
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "再开一个叫白鲸", "thread_id": string(id)}, viaLocal)
-		out := asks(t, h, cmd, map[string]any{"action": "create_project", "name": "白鲸"})
+		finishWith(t, h, cmd, map[string]any{})
+		out := asks(t, h, nextDispatch(t, cmds), map[string]any{"action": "create_project", "name": "白鲸"})
 		if out["repeated"] == true || !strings.Contains(ownerTrace(t, h), "项目 白鲸") {
 			t.Fatalf("%v", out)
 		}

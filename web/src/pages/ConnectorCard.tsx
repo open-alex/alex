@@ -66,7 +66,7 @@ export function ConnectorCard() {
     <Card>
       <CardHeader
         title={t`MCP 服务与知识源`}
-        description={t`你自己的对话里主助理能用，网页和飞书私聊都行。导入后逐项授权，每次调用还要你在网页上批准。`}
+        description={t`Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。`}
         action={
           <Button
             size="sm"
@@ -79,6 +79,7 @@ export function ConnectorCard() {
         }
       />
       <CardContent className="flex flex-col gap-3 text-[13px] break-words">
+        <p>{t`请核对每个工具的说明和参数。授权后，模型能看到参数和最多 1000 字的说明。你标为只读的工具直接运行，会改东西的每次都要你在网页批准。服务自己的声明仅供参考。`}</p>
         {open && (
           <>
             <p>{t`填服务名和地址，或粘贴单项 JSON、TOML 配置。密钥改用环境变量名。只保存名称、类型和配置摘要。`}</p>
@@ -191,41 +192,57 @@ export function ConnectorCard() {
                       >{t`移除连接`}</Button>
                     </div>
                     {c.Tools?.map((tool) => (
-                      <div key={tool.Name} className="mt-3">
+                      <div key={tool.Name + ":" + tool.Digest} className="mt-3">
                         <details>
                           <summary className="cursor-pointer break-all">
                             {tool.Name} · {tool.ReadOnly ? t`声明只读` : t`可能写入`} ·{" "}
                             {tool.Digest.slice(0, 8)}
+                            {c.Allowed[tool.Name] && (
+                              <strong> · {c.Reads[tool.Name] ? t`只读` : t`会改东西`}</strong>
+                            )}
                           </summary>
-                          <pre className="whitespace-pre-wrap break-all">
+                          <p className="my-2 whitespace-pre-wrap break-all">
+                            {tool.Description == null
+                              ? t`请重新检查工具，核对说明和参数后再授权。若仍看不到说明，请更新执行端。`
+                              : tool.Description || t`服务没有提供说明`}
+                          </p>
+                          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
                             {JSON.stringify(tool.Schema, null, 2)}
                           </pre>
-                        </details>
-                        <div className="flex gap-2 flex-wrap mt-1">
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={save.isPending}
-                            onClick={() =>
-                              act(
-                                c.Allowed[tool.Name] ? "revoke" : "grant",
-                                n,
-                                tool.Name,
-                              )
-                            }
-                          >
-                            {c.Allowed[tool.Name]
-                              ? t`撤权并清除知识`
-                              : t`授权此工具`}
-                          </Button>
-                          {c.Allowed[tool.Name] && tool.ReadOnly && (
-                            <Button
-                              size="sm"
-                              disabled={save.isPending || c.Paused}
-                              onClick={() => act("sync", n, tool.Name)}
-                            >{t`调用并同步知识`}</Button>
+                          {!c.Allowed[tool.Name] && tool.Description != null && (
+                            <form
+                              className="flex gap-2 flex-wrap items-center mt-2"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                save.mutate({
+                                  Action: "grant", Name: n, Tool: tool.Name,
+                                  Digest: tool.Digest, Revision: data.Revision,
+                                  ReadOnly: new FormData(event.currentTarget).get("mode") === "read",
+                                });
+                              }}
+                            >
+                              <label>{t`调用权限`}{" "}
+                                <select name="mode" defaultValue="write" disabled={save.isPending}>
+                                  <option value="write">{t`会改东西`}</option>
+                                  <option value="read">{t`只读`}</option>
+                                </select>
+                              </label>
+                              <Button type="submit" size="sm" disabled={save.isPending}>{t`授权此工具`}</Button>
+                            </form>
                           )}
-                        </div>
+                        </details>
+                        {c.Allowed[tool.Name] && (
+                          <div className="flex gap-2 flex-wrap mt-1">
+                            <Button size="sm" variant="secondary" disabled={save.isPending}
+                              onClick={() => act("revoke", n, tool.Name)}
+                            >{t`撤权并清除知识`}</Button>
+                            {c.Reads[tool.Name] && (
+                              <Button size="sm" disabled={save.isPending || c.Paused}
+                                onClick={() => act("sync", n, tool.Name)}
+                              >{t`调用并同步知识`}</Button>
+                            )}
+                          </div>
+                        )}
                         {c.Sources[tool.Name] && (
                           <p>{t`已同步修订 ${c.Sources[tool.Name].Revision.slice(0, 12)}`}
                           </p>

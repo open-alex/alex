@@ -812,6 +812,7 @@ export interface ThreadInfo {
 export interface WasFiled { id: string; project: string; by: string }
 /** 有了新项目以后，把最近没归项目的对话看一遍：看到第几条，归了哪些。for 是因为哪几个项目看的，看完他点掉或撤回了就不在里面。 */
 export interface Filing {
+  suggestion?: { key: string; threads: string[]; titles: string[] };
   for: string[];
   running: boolean;
   seen: number;
@@ -1671,8 +1672,8 @@ export interface ExtensionState {
 export interface Connections {
  Revision:number; History:string[]|null;
  Items: Record<string,{Origin:string;ScanID:string;Paused:boolean;Ref:{Name:string;Kind:string;Pin:string};Node:string;
- Tools:{Name:string;Digest:string;Schema:unknown;ReadOnly:boolean}[]|null;
- Allowed:Record<string,boolean>; Sources:Record<string,{Revision:string}>}>;
+ Tools:{Name:string;Digest:string;Description:string|null;Schema:unknown;ReadOnly:boolean}[]|null;
+ Allowed:Record<string,boolean>; Reads:Record<string,boolean>; Sources:Record<string,{Revision:string}>}>;
 }
 export interface ManagedLibrary {
   library:{revision:number;items:ManagedSkill[]};
@@ -1777,7 +1778,7 @@ export const api = {
   changeExtension: (input:Record<string,unknown>) =>
     reqJSON<ExtensionState>("/api/v1/settings/extensions",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   connectors: () => reqJSON<Connections>("/api/v1/settings/connectors",{headers:webHeaders,cache:"no-store"}),
-  changeConnector: (input:Record<string,string|number>) =>
+  changeConnector: (input:Record<string,string|number|boolean>) =>
     reqJSON<Connections>("/api/v1/settings/connectors",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   managedSkills: () => reqJSON<ManagedLibrary>("/api/v1/settings/skills",{headers:webHeaders,cache:"no-store"}),
   skillPreview: (input:{node?:string;query?:SkillSource;zip?:string;files?:Record<string,string>}) =>
@@ -2102,6 +2103,7 @@ export const api = {
   /** 把 from 整个并进 into，from 就没有了。 */
   mergeProject: (from: string, into: string) => reqJSON<{ id: string }>("/api/v1/projects/merge", { method: "POST", headers: webHeaders, body: JSON.stringify({ from, into }) }),
   /** 这个项目的那句结果看过了，不写项目就是全部；back 是一起撤回的那几条。 */
+  answerProjectSuggestion: (suggestion: string, name?: string) => reqJSON<{ id: string }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ suggestion, name }) }),
   closeFiling: (project: string, back: string[]) => reqJSON<{ back: number }>("/api/v1/projects/filing", { method: "POST", headers: webHeaders, body: JSON.stringify({ project, back }) }),
   saveProject: (p: Omit<Project,"mission_ids">&{repository_ids?:string[];map_revision?:number;make?:{node_id:string;path:string;git:boolean;reuse:boolean}}) =>
     reqJSON<{ id: string }>("/api/v1/projects", { method: "POST", headers: webHeaders, body: JSON.stringify(p) }),

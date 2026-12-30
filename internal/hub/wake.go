@@ -50,6 +50,9 @@ func addWaitOrigin(ctx context.Context, h *Hub, p *protocol.DispatchCommandParam
 	} else if o.Text != "" {
 		words, _ := json.Marshal(o.Text)
 		p.LedgerBlock += "\n[等待登记时的本人原话] " + string(words)
+		if q, err := waitSpec(ctx, h, wait); err == nil && q.releaseWait() && p.PermissionMode != domain.PermPlan {
+			p.UserPrompt += "\n" + q.releaseRenewalNote()
+		}
 		p.UserPrompt += "\n先对照登记的动作与本人当时的原话。若不一致，以本人原话为准。只继续本次等待对应的工作，不重复执行其他请求，不扩大授权。"
 	}
 }

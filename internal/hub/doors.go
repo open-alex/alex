@@ -220,7 +220,7 @@ var toolDoors = map[string]door{
 	"alex_kb_write":          {who: anybody, why: "what others have it write down is kept apart from what the owner said, see trustOf"},
 	"alex_kb_forget":         {who: anybody, why: "asks for approval every time"},
 	"alex_secret_use":        {who: anybody, why: "asks for approval every time"},
-	"alex_extension_call":    {who: anybody, why: "only in the owner's own conversation, and asks for approval every time"},
+	"alex_extension_call":    {who: anybody, why: "owner-reviewed reads only in picked groups, writes require owner approval"},
 	"alex_write_file_scoped": {who: anybody, why: "only below the directories of its own conversation, and asks for approval every time"},
 	protocol.ChoiceTool:      {who: onlyTheOwner}, // askChoice looks whose turn it is
 	protocol.FormerAskTool:   {who: onlyTheOwner}, // the same

@@ -68,7 +68,7 @@ func waitSpec(ctx context.Context, h *Hub, id domain.TriggerID) (q waitRequest, 
 		return q, err
 	}
 	err = json.Unmarshal([]byte(tr.ScheduleExpr), &q)
-	q.Instruction, q.id, q.name = tr.Prompt, tr.ID, tr.Name
+	q.Instruction, q.id, q.name, q.forMission = tr.Prompt, tr.ID, tr.Name, tr.MissionID
 	return q, err
 }
 
@@ -104,20 +104,20 @@ func dueText(now time.Time, q waitRequest, told bool) string {
 // Claude is in its plan mode when it may only read, and takes that to rule this out.
 const renewAllowed = "这不算改动，只读和计划模式下都允许"
 
-// ownWake finds the wait a turn was woken by, if the time was up and the owner
-// had asked for it himself. The turn then stands for the sentence he said.
+// ownWake links a renewable wake to the verified request behind it. The
+// caller must still check which action that particular wake may take.
 func ownWake(ctx context.Context, h *Hub, turn store.SpokenTurn) (store.SpokenTurn, waitRequest, bool) {
 	id, err := h.store.WaitBehind(ctx, turn.Command)
 	if err != nil || id == "" {
 		return turn, waitRequest{}, false
 	}
 	q, err := waitSpec(ctx, h, id)
-	if err != nil || q.Kind != "time" {
+	if err != nil || q.Kind != "time" && !q.releaseWait() {
 		return turn, q, false
 	}
 	var account string
 	turn.Message, turn.Entry, account, err = h.store.WaitAsked(ctx, id)
-	turn.Accounts = []string{account}
+	turn.Accounts = append(turn.Accounts, account)
 	return turn, q, err == nil && turn.Entry != ""
 }
 
@@ -129,8 +129,8 @@ func mayAsk(ctx context.Context, h *Hub, sess domain.Session) bool {
 	if err != nil {
 		return false
 	}
-	_, _, ok := ownWake(ctx, h, turn)
-	return ok || turn.Entry != "" && asLeft(ctx, h, sess) != domain.PermPlan
+	_, q, ok := ownWake(ctx, h, turn)
+	return ok && q.Kind == "time" || turn.Entry != "" && asLeft(ctx, h, sess) != domain.PermPlan
 }
 
 // renew puts the thing a wake was for off once more, for "every two minutes until

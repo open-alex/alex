@@ -279,6 +279,7 @@ type DispatchCommandParams struct {
 	Attachments    []AttachmentRef       `json:"attachments,omitempty"`
 	ToolsHash      string                `json:"tools_hash"`
 	PrefixHash     string                `json:"prefix_hash"`
+	ExtRevision    int                   `json:"external_revision,omitempty"`
 	OnlyTool       string                `json:"only_tool,omitempty"`    // this turn has no other tool, not even files or commands
 	HistoryDays    int                   `json:"history_days,omitempty"` // how far back HistoryTool may look
 	Desk           bool                  `json:"desk,omitempty"`         // this turn also has DeskTools
@@ -346,10 +347,11 @@ type NodeFSWriteResult struct {
 }
 
 type MCPProxyRequest struct {
-	SessionID domain.SessionID `json:"session_id"`
-	NodeID    domain.NodeID    `json:"node_id"`
-	ToolName  string           `json:"tool_name"`
-	Arguments json.RawMessage  `json:"arguments"`
+	ExtensionCatalog bool             `json:"extension_catalog,omitempty"` // alex_ext bootstrap only, outside model arguments
+	SessionID        domain.SessionID `json:"session_id"`
+	NodeID           domain.NodeID    `json:"node_id"`
+	ToolName         string           `json:"tool_name"`
+	Arguments        json.RawMessage  `json:"arguments"`
 }
 
 type MCPProxyResponse struct {

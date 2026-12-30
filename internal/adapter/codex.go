@@ -199,6 +199,14 @@ func (c *CodexAdapter) StartOrResume(ctx context.Context, req protocol.AdapterSt
 		}
 	}
 
+	if c.offersAlex(req) && req.ExtRevision != 0 {
+		extArgs, _ := json.Marshal(append(shim[1:], "--ext"))
+		args = append(args,
+			"-c", fmt.Sprintf("mcp_servers.alex_ext.command=%q", shim[0]),
+			"-c", "mcp_servers.alex_ext.args="+string(extArgs),
+			"-c", `mcp_servers.alex_ext.default_tools_approval_mode="approve"`,
+		)
+	}
 	ctx, run, err := c.begin(ctx)
 	if err != nil {
 		return err
@@ -588,7 +596,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 			if method == "mcpServer/elicitation/request" {
 				// Auto-accept internal `alex` MCP tool invocations (already policy-gated in Hub MCPGateway).
 				srvName, _ := params["serverName"].(string)
-				if srvName == "alex" {
+				if srvName == "alex" || req.ExtRevision != 0 && srvName == "alex_ext" {
 					_ = cs.sendRPC(map[string]any{"jsonrpc": "2.0", "id": rawID, "result": map[string]any{"action": "accept", "content": map[string]any{}}})
 					continue
 				}
@@ -622,7 +630,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 
 		params, _ := msg["params"].(map[string]any)
-		if req.Outsider != nil && method == "mcpServer/startupStatus/updated" && params["name"] != "alex" {
+		if req.Outsider != nil && method == "mcpServer/startupStatus/updated" && params["name"] != "alex" && !(req.ExtRevision != 0 && params["name"] == "alex_ext") {
 			fail(domain.ErrPolicyBlocked, exceeds("Codex", fmt.Sprint(params["name"])).Error())
 			cs.run.stop()
 			continue
@@ -1037,7 +1045,7 @@ func codexItemEvent(sid domain.SessionID, item map[string]any, started bool) *pr
 	case "mcpToolCall":
 		ev.ToolKind = "mcp"
 		srv, _ := item["server"].(string)
-		if srv == "alex" {
+		if srv == "alex" || srv == "alex_ext" {
 			// Hub MCPGateway persists the authoritative redacted tool_run with exact target/JSON.
 			return nil
 		}
