@@ -150,3 +150,47 @@ func TestACommitNobodyCanLookForIsNotWaitedFor(t *testing.T) {
 		})
 	}
 }
+
+// What he picked says how to go on, and not what it is about.
+func TestAGoalIsNotCalledByWhatHePicked(t *testing.T) {
+	const begun, picked = "梳理项目维度", "选了「可以」"
+	h, mac := newerDesk(t)
+	mac.answer = func(msg protocol.WireMessage) any {
+		if msg.Method == protocol.MethodFindCommit {
+			return protocol.CommitPlace{Repository: "/work/site", Subject: "the change"}
+		}
+		return nil
+	}
+	res := chat(t, h, begun, map[string]string{"harness": "cc", "cwd": "/work/site"})
+	putsQuestion(t, h, mac.dispatched(1), mac.id, ways("照方案做吗？", "可以", "做完上线", "先不动", "停在这里"))
+	mac.answers(mac.dispatched(1), "方案写好了。")
+	open := must(h.store.OpenChoices(t.Context(), res.ThreadID))
+	if len(open) != 1 {
+		t.Fatalf("%+v", open)
+	}
+	if w := webCall(t, h, "POST", "/api/v1/choices/"+open[0].ID+"/pick", map[string]any{"option": 0}, nil); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	cmd := mac.dispatched(2)
+	turn := must(h.store.SpokenTurn(t.Context(), cmd.SessionID))
+	if turn.Text != picked || !turn.Picked {
+		t.Fatalf("%+v", turn)
+	}
+	// A change that is made for no goal, once the conversation goes by something else.
+	th, sess := mustThread(t, h, res.ThreadID), must(h.store.GetSession(t.Context(), cmd.SessionID))
+	th.MissionID = "mis_before"
+	own, _, err := h.store.GetMission(t.Context(), must(ofItsOwn(t.Context(), h, th, sess, "", true)))
+	if err != nil || own.Title != begun {
+		t.Errorf("the change goes by %q %v", own.Title, err)
+	}
+
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "commit", "commit": "abc1234", "branch": "origin/main", "directory": "/work/site", "then": "核对线上版本"})
+	m, _, err := h.store.GetMission(t.Context(), mustThread(t, h, res.ThreadID).MissionID)
+	if err != nil || m.Title != begun {
+		t.Fatalf("the goal goes by %q %v", m.Title, err)
+	}
+	p := must(h.progress(t.Context()))
+	if len(p.Conditions) != 1 || p.Conditions[0].Title != begun {
+		t.Fatalf("%+v", p.Conditions)
+	}
+}

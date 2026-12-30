@@ -10,6 +10,7 @@ import { Icon } from "@/components/look/Icon";
 import { MissionReview } from "@/components/MissionReview";
 import { WaitContext } from "@/components/WaitContext";
 import { clockTime, elapsed, forOwner, liveWord, missionDisplay, stateLine, useWorkTitle, waitForMission, waitTime, workGroups, type WorkRow } from "@/lib/workStatus";
+import { useStage } from "@/lib/stage";
 import "./task-pane.css";
 
 type ListView = "list" | "all";
@@ -113,7 +114,9 @@ function TaskLine({ row: { item: it, lane, same, project }, now, conditions, onP
   row: WorkRow; now: number; conditions: Map<string, WaitInfo>; onPick: (it: ProgressItem) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const about = [project, liveWord(it), stateLine(it, conditions.get(it.wait_id ?? ""))].filter(Boolean).join(" · ");
+  const wait = conditions.get(it.wait_id ?? "");
+  const stage = useStage(it.phase === "waiting" && !wait?.broke ? wait : null);
+  const about = [project, liveWord(it), stage?.line ?? stateLine(it, wait)].filter(Boolean).join(" · ");
   const going = lane === "doing" && !["queued", "offline"].includes(it.phase);
   const inner = <>
     <span title={it.title}>{it.title}</span>

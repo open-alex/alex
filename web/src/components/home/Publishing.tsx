@@ -1,23 +1,27 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, type PublishingItem } from "@/api/client";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
+import { HOME } from "@/components/shell/pages";
 import { clockTime, waitTime } from "@/lib/workStatus";
 import "./publishing.css";
 
 /** 已上线的只列最近这几条。 */
 const LATELY = 3;
 const SHUT = "alex-released";
+/** 点到总台的「发布」：打开右栏或抽屉，滚到那一块。 */
+export const RELEASES = HOME + "?show=releases";
 
 /** 发版工具写下的那份，新的在前。没有就是空的，页面上什么都不多。 */
-export function useReleases() {
-  const items = useQuery({ queryKey: ["publishing"], queryFn: api.publishing }).data?.items ?? [];
+export function useReleases(enabled = true) {
+  const query = useQuery({ queryKey: ["publishing"], queryFn: api.publishing, enabled });
+  const items = query.data?.items ?? [];
   const going = items.filter((it) => it.state !== "live");
   return {
-    items, going,
+    items, going, read: !query.isPending,
     live: items.filter((it) => it.state === "live").slice(0, LATELY),
     stuck: going.some((it) => it.state === "failed" || it.state === "held"),
   };
@@ -25,19 +29,31 @@ export function useReleases() {
 export type Releases = ReturnType<typeof useReleases>;
 
 /** 先申请的先轮到，所以从最下面数起。 */
-function placeOf(it: PublishingItem, going: PublishingItem[]) {
+export function placeOf(it: PublishingItem, going: PublishingItem[]) {
   const line = going.filter((other) => other.state === "queued").reverse();
   const checking = going.filter((other) => other.state === "checking").length;
   const nth = line.indexOf(it) + 1;
   return checking ? t`排第 ${nth}，等前面 ${checking} 项检查完` : t`排第 ${nth}`;
 }
 
-export function Publishing({ of: { items, going, live, stuck } }: { of: Releases }) {
+export function Publishing({ of: { items, going, live, stuck }, sought, onSeen }: { of: Releases; /** 他点过来就是看这一块的 */ sought?: boolean; onSeen?: () => void }) {
+  const block = useRef<HTMLElement>(null);
+  const here = items.length > 0;
+  useEffect(() => {
+    if (!sought || !here) return;
+    // 抽屉和右栏刚打开还在动，等它站稳。
+    const id = window.setTimeout(() => {
+      block.current?.scrollIntoView({ block: "start" });
+      onSeen?.();
+    }, 360);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sought, here]);
   const [open, setOpen] = useState(() => localStorage.getItem(SHUT) !== "shut");
   if (!items.length) return null;
   const row = (it: PublishingItem, i: number) => <Release key={(it.commit ?? it.title) + i} it={it} place={it.state === "queued" ? placeOf(it, going) : ""} />;
   return (
-    <section className="companion-panel-card" aria-label={t`发布`} data-publishing>
+    <section ref={block} className="companion-panel-card" aria-label={t`发布`} data-publishing>
       <div className="companion-panel-card-head">
         <span className="companion-panel-card-title"><span className="companion-panel-dot" data-s={stuck ? "wait" : going.length ? "run" : ""} /><span>{t`发布`}</span></span>
         {" "}<span className="companion-sec-count num">{going.length || ""}</span>

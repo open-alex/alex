@@ -82,7 +82,7 @@ func TestLegacyWaitDisplaysItsSubjectAndActualOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := h.progress(ctx)
-	if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != "改好了，等着合入" || !strings.Contains(p.Conditions[0].Target, "修复登录过期提示") || strings.Contains(p.Conditions[0].Target, "refs/") {
+	if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != "改好了，等它进 origin/main，由你或别的任务合入" || !strings.Contains(p.Conditions[0].Target, "修复登录过期提示") || strings.Contains(p.Conditions[0].Target, "refs/") {
 		t.Fatalf("%+v %v", p.Waiting, err)
 	}
 }
@@ -93,8 +93,8 @@ func TestWaitForReleaseSaysSo(t *testing.T) {
 	for ref, want := range map[string]string{
 		"refs/remotes/origin/release/preview": "改好了，排队上线",
 		"refs/heads/production":               "改好了，排队上线",
-		"refs/remotes/origin/main":            "改好了，等着合入",
-		"refs/heads/fix/release-notes":        "改好了，等着合入",
+		"refs/remotes/origin/main":            "改好了，等它进 origin/main，由你或别的任务合入",
+		"refs/heads/fix/release-notes":        "改好了，等它进 fix/release-notes，由你或别的任务合入",
 	} {
 		h, _, mid, now := controlPair(t)
 		tr := domain.Trigger{ID: domain.TriggerID(domain.NewID("trg")), AgentID: "a", MissionID: mid, Kind: "condition", Prompt: "核对线上版本", LastError: "本地尚未看到指定提交", Enabled: true, ScheduleExpr: `{"kind":"git","commit":"abc1234","branch":"` + ref + `"}`, NextRunAt: now.Add(time.Minute)}
@@ -102,7 +102,7 @@ func TestWaitForReleaseSaysSo(t *testing.T) {
 			t.Fatal(err)
 		}
 		p, err := h.progress(t.Context())
-		if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != want || p.Conditions[0].Plain != want || (p.Conditions[0].Short == "排队上线") != strings.HasSuffix(want, "排队上线") {
+		if err != nil || len(p.Waiting) != 1 || p.Waiting[0].Detail != want || p.Conditions[0].Plain != want || p.Conditions[0].Release != strings.HasSuffix(want, "排队上线") || (p.Conditions[0].Short == "排队上线") != strings.HasSuffix(want, "排队上线") {
 			t.Errorf("%s: %+v %v", ref, p.Waiting, err)
 		}
 		if text := p.summaryText(nil); !strings.Contains(text, want) || strings.Contains(text, "目标代码变更") || strings.Contains(text, "本地尚未") {

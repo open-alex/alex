@@ -63,6 +63,7 @@ type SpokenTurn struct {
 	Scope     string
 	Message   domain.MessageID
 	Text      string
+	Picked    bool     // it is one of the ways a model offered him, see Saying
 	Entry     string   // where the owner said it; empty unless the owner began the turn and said its latest sentence
 	Accounts  []string // the Feishu accounts that proved it was him; one may not be his any more
 	Proved    bool     // see MissionMailboxItem
@@ -76,7 +77,7 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
 	var t SpokenTurn
 	var begun, latest string
 	err := s.reader.QueryRowContext(ctx, `SELECT i.id, i.project_id, coalesce(json_extract(i.item,'$.project_scope'),''),
-  coalesce(begun.value,''), coalesce(m.id,''), coalesce(m.content,''), coalesce(latest.value,''), coalesce(json_extract(i.item,'$.proved'),0)
+  coalesce(begun.value,''), coalesce(m.id,''), coalesce(m.content,''), coalesce(latest.value,''), coalesce(json_extract(i.item,'$.proved'),0),coalesce(m.external_msg_id LIKE 'pick\_%' ESCAPE '\',0)
  FROM instructions i
  LEFT JOIN system_state begun ON begun.key='owner-word:'||json_extract(i.item,'$.input_message_id')
  LEFT JOIN messages m ON m.recalled=0 AND m.rowid=(SELECT MAX(u.rowid) FROM messages u
@@ -84,7 +85,7 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
    AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.rowid AND json_extract(n.item,'$.input_message_id')=u.id))
  LEFT JOIN system_state latest ON latest.key='owner-word:'||m.id
  WHERE i.session_id=? AND i.delivery='sent' AND i.status='in_flight' ORDER BY i.rowid DESC LIMIT 1`, string(session)).
-		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest, &t.Proved)
+		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest, &t.Proved, &t.Picked)
 	if begun != "" {
 		t.Entry, _, _ = strings.Cut(latest, " ")
 	}

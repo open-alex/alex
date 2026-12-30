@@ -9,7 +9,7 @@ import { CriteriaStatus, TaskPane, type TaskTopic, type TaskView } from "./TaskP
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts } from "@/components/home/Need";
-import { Publishing, type Releases } from "@/components/home/Publishing";
+import { Publishing, type Releases as Released } from "@/components/home/Publishing";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
@@ -21,6 +21,8 @@ import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, wai
 import "./inbox.css";
 
 const SHORT = 5;
+/** sought：他从别处点过来，要看的就是「发布」。 */
+type Releases = Released & { sought?: boolean; onSeen?: () => void };
 const TOLD_MS = 8000;
 
 /** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
@@ -92,7 +94,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   if (!data) return null;
   if (work.view) return <div className="hm-side" data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
-    {releases && typeof work.view === "string" && <Publishing of={releases} />}
+    {releases && typeof work.view === "string" && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
   </div>;
   const card = (key: string): CardState => ({ open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
@@ -124,7 +126,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
           {idle.length > SHORT && <Link href="/progress?show=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
         </details>
       )}
-      {releases && <Publishing of={releases} />}
+      {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
     </div>
   );
 }

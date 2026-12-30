@@ -70,6 +70,14 @@ func (s *Store) migrateChoices(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create choices: %w", err)
 	}
+	// Earlier versions called a goal by what he had picked. It goes by its conversation.
+	if _, err = s.writer.ExecContext(ctx, `UPDATE missions SET title=picked.name FROM (
+  SELECT w.mission_id id, m.content said, t.title name FROM messages m JOIN threads t ON t.id=m.thread_id
+  JOIN mission_workspace w ON w.mission_id=t.mission_id OR iif(json_valid(w.control_json),json_extract(w.control_json,'$.thread_id'),'')=t.id
+  WHERE m.external_msg_id<>'' AND m.external_msg_id LIKE 'pick\_%' ESCAPE '\' AND m.sender_type='user' AND t.title NOT IN ('',m.content)
+ ) picked WHERE missions.id=picked.id AND missions.title=picked.said`); err != nil {
+		return fmt.Errorf("name goals that go by a picked option: %w", err)
+	}
 	return nil
 }
 

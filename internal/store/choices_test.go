@@ -112,3 +112,37 @@ func TestAChoiceEndsWithItsConversationOrGoal(t *testing.T) {
 		t.Fatalf("%+v %v", open, err)
 	}
 }
+
+// Earlier versions called a goal by what he had picked.
+func TestGoalsThatGoByAPickedOptionAreNamedAgain(t *testing.T) {
+	s, _ := openTestStore(t)
+	const picked = "选了「可以」"
+	titles := map[string]string{"pick_1": "梳理项目维度", "msg_1": picked} // the other one he typed himself
+	for ext, want := range titles {
+		th, err := s.CreateThread(t.Context(), domain.Thread{Title: "梳理项目维度", Status: "open", SlotState: domain.SlotIdle}, ByOwner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.AppendMessage(t.Context(), domain.Message{ThreadID: th.ID, SenderType: "user", SenderID: "owner", Direction: "inbound", Content: picked, ExternalMsgID: ext}); err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := s.CreateMission(t.Context(), domain.Mission{Title: picked}, "核对线上版本", nil, nil, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.writer.ExecContext(t.Context(), `UPDATE threads SET mission_id=? WHERE id=?`, string(m.ID), string(th.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.writer.ExecContext(t.Context(), `INSERT OR IGNORE INTO mission_workspace(mission_id) VALUES(?)`, string(m.ID)); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err = s.migrateChoices(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if m, _, err = s.GetMission(t.Context(), m.ID); err != nil || m.Title != want {
+			t.Errorf("%s: %q %v", ext, m.Title, err)
+		}
+	}
+}

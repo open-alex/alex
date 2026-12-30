@@ -4147,6 +4147,14 @@ msgstr "发布 {going} 项"
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 msgstr "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 
+#: src/lib/stage.ts
+msgid "发布扣住了"
+msgstr "发布扣住了"
+
+#: src/lib/stage.ts
+msgid "发布扣住了：{why}"
+msgstr "发布扣住了：{why}"
+
 #: src/pages/InstructionCard.tsx
 msgid "发布新版本"
 msgstr "发布新版本"
@@ -5044,6 +5052,10 @@ msgstr "在原对话中执行"
 msgid "在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。"
 msgstr "在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。"
 
+#: src/lib/stage.ts
+msgid "在发布里，状态不明"
+msgstr "在发布里，状态不明"
+
 #: src/pages/Groups.tsx
 msgid "在哪些群里回答"
 msgstr "在哪些群里回答"
@@ -5101,6 +5113,10 @@ msgstr "在等{target}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "在等你选"
 msgstr "在等你选"
+
+#: src/components/WaitContext.tsx
+msgid "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
+msgstr "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
 
 #: src/components/chat/useAtWork.ts
 msgid "在等模型回应，{silence} 没有动静"
@@ -5776,6 +5792,14 @@ msgstr "左侧栏 (⌘B)"
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "已上线"
+
+#: src/lib/stage.ts
+msgid "已上线，Alex 查到后接着做"
+msgstr "已上线，Alex 查到后接着做"
+
+#: src/lib/stage.ts
+msgid "已上线，还在等它进 {branch}"
+msgstr "已上线，还在等它进 {branch}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -7797,6 +7821,11 @@ msgstr "排第 {nth}，等前面 {checking} 项检查完"
 msgid "排队上线"
 msgstr "排队上线"
 
+#. placeholder {0}: placeOf(it, going)
+#: src/lib/stage.ts
+msgid "排队上线，{0}"
+msgstr "排队上线，{0}"
+
 #: src/components/chat/threadActivity.ts
 #: src/components/home/Publishing.tsx
 #: src/components/shell/twigs.ts
@@ -8315,6 +8344,10 @@ msgstr "改在 {cwd} 的副本里，还没放回去"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改在一份副本里，还没放回你的目录"
 msgstr "改在一份副本里，还没放回你的目录"
+
+#: src/lib/stage.ts
+msgid "改好了，等着上线，发布里没有它的记录"
+msgstr "改好了，等着上线，发布里没有它的记录"
 
 #: src/pages/AppearanceCard.tsx
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
@@ -9884,6 +9917,10 @@ msgstr "正在核对设备和可用安装包…"
 msgid "正在核对设备目录…"
 msgstr "正在核对设备目录…"
 
+#: src/lib/stage.ts
+msgid "正在检查，过了就上线"
+msgstr "正在检查，过了就上线"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "正在用模拟对话测试话题归类"
 msgstr "正在用模拟对话测试话题归类"
@@ -10576,6 +10613,14 @@ msgstr "没跑成：{0}"
 msgid "没过"
 msgstr "没过"
 
+#: src/lib/stage.ts
+msgid "没过检查，没有上线"
+msgstr "没过检查，没有上线"
+
+#: src/lib/stage.ts
+msgid "没过检查：{why}"
+msgstr "没过检查：{why}"
+
 #: src/components/shell/twigs.ts
 msgid "没连上"
 msgstr "没连上"
@@ -11221,6 +11266,14 @@ msgstr "看全部进度"
 #: src/components/home/Failed.tsx
 msgid "看原因"
 msgstr "看原因"
+
+#: src/components/OwnerList.tsx
+msgid "看发布"
+msgstr "看发布"
+
+#: src/components/WaitContext.tsx
+msgid "看发布过程"
+msgstr "看发布过程"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "看哪些改动"

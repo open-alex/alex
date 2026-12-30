@@ -4147,6 +4147,14 @@ msgstr "{going} releasing"
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 msgstr "Takes effect from the next turn. The executor of every conversation starts a new session and loses its earlier context. Only the original request, the changed files and the last few turns are carried over. The conversation itself is kept."
 
+#: src/lib/stage.ts
+msgid "发布扣住了"
+msgstr "Release held back"
+
+#: src/lib/stage.ts
+msgid "发布扣住了：{why}"
+msgstr "Release held back: {why}"
+
 #: src/pages/InstructionCard.tsx
 msgid "发布新版本"
 msgstr "Publish new version"
@@ -5044,6 +5052,10 @@ msgstr "Run in the original chat"
 msgid "在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。"
 msgstr "Review the draft, edits and sources in the original conversation. Unused drafts stay out of future conversations."
 
+#: src/lib/stage.ts
+msgid "在发布里，状态不明"
+msgstr "In the release list, state unknown"
+
 #: src/pages/Groups.tsx
 msgid "在哪些群里回答"
 msgstr "Groups it answers in"
@@ -5101,6 +5113,10 @@ msgstr "Waiting for {target}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "在等你选"
 msgstr "Waiting for you to choose"
+
+#: src/components/WaitContext.tsx
+msgid "在等它进 {branch}，由你或别的任务合入。Alex 只查进没进"
+msgstr "Waiting for you or another task to merge it into {branch}. Alex only checks whether it is there"
 
 #: src/components/chat/useAtWork.ts
 msgid "在等模型回应，{silence} 没有动静"
@@ -5776,6 +5792,14 @@ msgstr "Sidebar (⌘B)"
 #: src/lib/workStatus.ts
 msgid "已上线"
 msgstr "Live"
+
+#: src/lib/stage.ts
+msgid "已上线，Alex 查到后接着做"
+msgstr "Live. Alex goes on once it sees that"
+
+#: src/lib/stage.ts
+msgid "已上线，还在等它进 {branch}"
+msgstr "Live, still waiting for it to get into {branch}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/LiveExecutionTimeline.tsx
@@ -7797,6 +7821,11 @@ msgstr "No. {nth} in line, after {checking} being checked"
 msgid "排队上线"
 msgstr "Going live soon"
 
+#. placeholder {0}: placeOf(it, going)
+#: src/lib/stage.ts
+msgid "排队上线，{0}"
+msgstr "Waiting to go live, {0}"
+
 #: src/components/chat/threadActivity.ts
 #: src/components/home/Publishing.tsx
 #: src/components/shell/twigs.ts
@@ -8315,6 +8344,10 @@ msgstr "Changed in a copy of {cwd}, not put back yet"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "改在一份副本里，还没放回你的目录"
 msgstr "Changed in a copy, not in your directory yet"
+
+#: src/lib/stage.ts
+msgid "改好了，等着上线，发布里没有它的记录"
+msgstr "Ready and waiting to go live. The release list has no record of it"
 
 #: src/pages/AppearanceCard.tsx
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
@@ -9884,6 +9917,10 @@ msgstr "Checking the device and available packages…"
 msgid "正在核对设备目录…"
 msgstr "Checking the device’s directories…"
 
+#: src/lib/stage.ts
+msgid "正在检查，过了就上线"
+msgstr "Being checked, goes live if it passes"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "正在用模拟对话测试话题归类"
 msgstr "Testing topic grouping on sample conversations"
@@ -10576,6 +10613,14 @@ msgstr "Did not run: {0}"
 msgid "没过"
 msgstr "Did not pass"
 
+#: src/lib/stage.ts
+msgid "没过检查，没有上线"
+msgstr "Failed the checks, not live"
+
+#: src/lib/stage.ts
+msgid "没过检查：{why}"
+msgstr "Failed the checks: {why}"
+
 #: src/components/shell/twigs.ts
 msgid "没连上"
 msgstr "Not connected"
@@ -11221,6 +11266,14 @@ msgstr "See all progress"
 #: src/components/home/Failed.tsx
 msgid "看原因"
 msgstr "See why"
+
+#: src/components/OwnerList.tsx
+msgid "看发布"
+msgstr "See release"
+
+#: src/components/WaitContext.tsx
+msgid "看发布过程"
+msgstr "See how the release is going"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "看哪些改动"
