@@ -75,7 +75,7 @@ AREAS = {
     r"useevents|/groups\.tsx|group_owner|group_run|feishu_access": {"feishu-access"},
     r"clipboard|markdown|table|home/reading\.css": {"table-reader", "markdown"},
     # Images that cannot be rendered use the same file control as Markdown links.
-    r"devicefile|file-reference|filetypeicon|markdownmessage": {"pictures", "executors", "markdown"},
+    r"devicefile|file-reference|filetypeicon|markdownmessage|components/preview/|/turn_file[.]go": {"pictures", "executors", "markdown", "file-preview"},
     r"/(?:use)?composer\.|styles/look/ours\.css": {"composer", "mobile-composer"},
     r"chat/(?:answer|matter|tablereader)\.|home/reading\.css": {"reading"},
     r"home/reading\.css": {"conversation", "chat-smooth"},

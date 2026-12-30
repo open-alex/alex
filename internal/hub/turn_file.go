@@ -34,7 +34,7 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		begun, asked := false, h.now()
-		err = passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path")}, w, func(f protocol.TurnFileResult) error {
+		err = passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path"), OnPage: true}, w, func(f protocol.TurnFileResult) error {
 			begun = true
 			w.Header().Set("Content-Type", cmp.Or(pictureKind(f.Data), mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream"))
 			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
@@ -97,7 +97,7 @@ func whichFiles(h *Hub, w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	got, err := turnFile(r.Context(), h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Among: ask.Paths})
+	got, err := turnFile(r.Context(), h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Among: ask.Paths, OnPage: true})
 	if err != nil {
 		http.Error(w, whyNoFile(r.Context(), h, sess.NodeID, err), http.StatusConflict)
 		return

@@ -84,7 +84,8 @@ function compare(a: string, b: string) {
   return collator.compare(a, b);
 }
 
-function Reader({ headers, rows, live, close }: { headers: string[]; rows: string[][]; live: boolean; close: () => void }) {
+/** 没有 close 的是嵌在别处的，标题由那里写。 */
+export function Reader({ headers, rows, live, close }: { headers: string[]; rows: string[][]; live: boolean; close?: () => void }) {
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ column: number; descending: boolean }>();
   const [page, setPage] = useState(0);
@@ -114,12 +115,12 @@ function Reader({ headers, rows, live, close }: { headers: string[]; rows: strin
   };
   return (
     <div className="table-reader-panel">
-      <header>
+      {close && <header>
         <Table2 size={18} />
         <h2>{t`完整表格`}</h2>
         <span className="tr-total" aria-live="polite">{t`${count} / ${total} 行`}</span>
         <button type="button" aria-label={t`关闭`} onClick={close}><X size={18} /></button>
-      </header>
+      </header>}
       {live && <p className="tr-note">{t`显示打开时的内容。回答还在更新，重新打开可查看最新内容。`}</p>}
       <div className="tr-tools">
         <label>
@@ -157,7 +158,7 @@ function Reader({ headers, rows, live, close }: { headers: string[]; rows: strin
         {!count && <p role="status">{t`没有匹配的行`}</p>}
       </div>
       <footer>
-        <span role="status">{notice || t`复制和导出包含筛选后的所有行`}</span>
+        <span role="status">{notice || (close ? t`复制和导出包含筛选后的所有行` : t`${count} / ${total} 行`)}</span>
         {count > perPage && (
           <div>
             <button type="button" aria-label={t`上一页`} disabled={!page} onClick={() => go(page - 1)}><ChevronLeft size={16} /></button>

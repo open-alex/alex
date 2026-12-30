@@ -47,13 +47,12 @@ async function expandPath(answer, path) {
   const name = path.split("/").at(-1);
   const open = answer.getByRole("button", { name: "展开文件路径 " + name, exact: true });
   await expect(open).toHaveAttribute("aria-expanded", "false");
-  await expect(open.locator("code")).toHaveText(name);
+  await expect(answer.getByRole("button", { name: "预览 " + name, exact: true })).toHaveText(name);
   await expect(answer).not.toContainText(path);
   await open.click();
   const close = answer.getByRole("button", { name: "收起文件路径 " + name, exact: true });
   await expect(close).toHaveAttribute("aria-expanded", "true");
-  await expect(close.locator("code")).toBeVisible();
-  await expect(close.locator("code")).toHaveText(path);
+  await expect(close.locator("xpath=..").locator("code")).toHaveText(path);
 }
 
 for (const width of [1440, 390])

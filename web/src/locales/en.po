@@ -1523,6 +1523,7 @@ msgstr "Send next turn"
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/nodes/NodeUpgrade.tsx
+#: src/components/preview/FilePreview.tsx
 msgid "下载"
 msgstr "Download"
 
@@ -3257,6 +3258,11 @@ msgstr "Close"
 msgid "关闭 (none)"
 msgstr "Off (none)"
 
+#. placeholder {0}: f.name
+#: src/components/preview/FilePreview.tsx
+msgid "关闭 {0}"
+msgstr "Close {0}"
+
 #: src/components/shell/TabStrip.tsx
 msgid "关闭 {name}"
 msgstr "Close {name}"
@@ -3323,6 +3329,10 @@ msgstr "Close details"
 #: src/pages/NodesPage.tsx
 msgid "关闭通知"
 msgstr "Dismiss notice"
+
+#: src/components/preview/FilePreview.tsx
+msgid "关闭预览"
+msgstr "Close preview"
 
 #: src/components/nodes/NodeCapacity.tsx
 msgid "其中 1 个位置留给你刚说的话"
@@ -5390,6 +5400,10 @@ msgstr "Copy"
 msgid "复制主题"
 msgstr "Copy theme"
 
+#: src/components/preview/FilePreview.tsx
+msgid "复制内容"
+msgstr "Copy contents"
+
 #: src/components/chat/TakeOver.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -5423,6 +5437,7 @@ msgid "复制表格"
 msgstr "Copy table"
 
 #: src/components/chat/MarkdownMessage.tsx
+#: src/components/preview/FilePreview.tsx
 msgid "复制路径"
 msgstr "Copy path"
 
@@ -7155,6 +7170,10 @@ msgstr "Quick filters"
 msgid "怎么填："
 msgstr "How to fill it in:"
 
+#: src/components/preview/FilePreview.tsx
+msgid "怎么看"
+msgstr "View as"
+
 #: src/pages/ProfileEditor.tsx
 msgid "怎么说话"
 msgstr "How it talks"
@@ -7454,6 +7473,10 @@ msgstr "Open the developer console, create an app, and turn on “Bot” under �
 #: src/components/MeetPortrait.tsx
 msgid "打开当时的对话"
 msgstr "Open source conversation"
+
+#: src/components/preview/FilePreview.tsx
+msgid "打开的文件"
+msgstr "Open files"
 
 #: src/components/shell/TabStrip.tsx
 msgid "打开着的"
@@ -8694,6 +8717,11 @@ msgstr "Create mission"
 msgid "文件太大，请只选择技能说明。"
 msgstr "File too large. Choose only the skill instructions."
 
+#. placeholder {0}: formatBytes(got.file.size)
+#: src/components/preview/FilePreview.tsx
+msgid "文件有 {0}，这里只显示开头 2 MB。完整的请下载。"
+msgstr "The file is {0}. Only the first 2 MB are shown here. Download it for the rest."
+
 #: src/pages/SkillCard.tsx
 msgid "文件读取失败"
 msgstr "Could not read file"
@@ -8713,6 +8741,10 @@ msgstr "Every file is in {theirs} already"
 #: src/components/chat/CopyNotice.tsx
 msgid "文件都在你的目录里了，副本里还有 {commits} 个提交"
 msgstr "Every file is in your directory already; the copy still has {commits, plural, one {# commit} other {# commits}}"
+
+#: src/components/preview/FilePreview.tsx
+msgid "文件预览"
+msgstr "File preview"
 
 #: src/components/shell/pages.ts
 #: src/pages/KnowledgePage.tsx
@@ -10090,6 +10122,7 @@ msgstr "Updating. Progress is shown below this device’s version."
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/StepPictures.tsx
+#: src/components/preview/FilePreview.tsx
 msgid "正在取…"
 msgstr "Fetching…"
 
@@ -11113,6 +11146,10 @@ msgstr "Channels"
 msgid "渠道配置已保存，监听已启动。"
 msgstr "Channel settings saved and listening started."
 
+#: src/components/preview/FilePreview.tsx
+msgid "源码"
+msgstr "Source"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "源码安装（Go 1.27）"
 msgstr "Install from source (Go 1.27)"
@@ -11980,6 +12017,11 @@ msgstr "Reconnect now"
 msgid "第 {0} 列"
 msgstr "Column {0}"
 
+#. placeholder {0}: i + 1
+#: src/components/preview/Notebook.tsx
+msgid "第 {0} 格画出来的图"
+msgstr "Figure from cell {0}"
+
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx
 msgid "第 {0} 版"
@@ -11996,6 +12038,11 @@ msgstr "Version {0} · {1} · {2}"
 #: src/components/Continuation.tsx
 msgid "第 {0} 轮"
 msgstr "Round {0}"
+
+#. placeholder {0}: pdf.numPages
+#: src/components/preview/Pdf.tsx
+msgid "第 {n} 页，共 {0} 页"
+msgstr "Page {n} of {0}"
 
 #: src/components/RouteQuestions.tsx
 msgid "第 {number} 件的去向"
@@ -12697,6 +12744,10 @@ msgstr "Sorted by Alex"
 #: src/pages/RepositoryImport.tsx
 msgid "自动扫描范围 · {0}"
 msgstr "Automatic scan scope · {0}"
+
+#: src/components/preview/FilePreview.tsx
+msgid "自动换行"
+msgstr "Wrap lines"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "自动探测到的执行器："
@@ -13425,6 +13476,10 @@ msgstr "Change goal"
 msgid "调整菜单"
 msgstr "Arrange the menu"
 
+#: src/components/preview/FilePreview.tsx
+msgid "调整预览宽度"
+msgstr "Resize preview"
+
 #: src/pages/ModelsPage.tsx
 msgid "调整默认档位"
 msgstr "Change default tier"
@@ -13740,6 +13795,10 @@ msgstr "Back to devices"
 msgid "还不知道做到哪了"
 msgstr "Not known how far it got"
 
+#: src/components/preview/FilePreview.tsx
+msgid "还原"
+msgstr "Restore"
+
 #: src/components/chat/useAtWork.ts
 msgid "还在想，{silence} 没有新内容"
 msgstr "Still thinking, nothing new for {silence}"
@@ -14023,6 +14082,11 @@ msgstr "This skill comes with resource files and cannot be used on {cannot}. Con
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这个文件改了什么没有列出来。"
 msgstr "What changed in this file is not listed."
+
+#: src/components/preview/FilePreview.tsx
+#: src/components/preview/Shown.tsx
+msgid "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
+msgstr "This file cannot be shown. It may be damaged, or in a format the browser does not know. Download it to open it."
 
 #: src/pages/ProfileEditor.tsx
 msgid "这个服务暂停着"
@@ -14342,6 +14406,10 @@ msgstr "you said nothing in this period"
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "这段时间没有可统计的本人请求。"
 msgstr "No eligible requests from you during this period."
+
+#: src/components/preview/Shown.tsx
+msgid "这种文件不能在这里看，请下载下来打开。"
+msgstr "This kind of file cannot be shown here. Download it to open it."
 
 #: src/pages/FeishuAccess.tsx
 msgid "这里会换成新的。"
@@ -14769,6 +14837,10 @@ msgstr "Pick {0} again"
 msgid "重新勾了变过的资料"
 msgstr "picked changed documents again"
 
+#: src/components/preview/FilePreview.tsx
+msgid "重新取"
+msgstr "Fetch again"
+
 #: src/pages/FeishuScan.tsx
 msgid "重新取二维码"
 msgstr "Get a new code"
@@ -14843,6 +14915,10 @@ msgstr "Reset"
 #: src/pages/TelemetryPage.tsx
 msgid "重试"
 msgstr "Retry"
+
+#: src/components/preview/FilePreview.tsx
+msgid "铺满"
+msgstr "Fill the page"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "长任务做完了，你还没看过"
@@ -15006,7 +15082,9 @@ msgstr "Couldn’t load the budget."
 msgid "预算只累计已上报的费用。Codex 和 Antigravity 不报价格时，费用不会计入上限。达到上限会暂停自动任务，缺少用量时只提醒。"
 msgstr "Only reported costs count toward the budget. When Codex or Antigravity omits a price, it does not count toward the limit. Reaching the limit pauses automatic tasks. Missing usage only triggers a reminder."
 
+#: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MediaAttachments.tsx
+#: src/components/preview/FilePreview.tsx
 msgid "预览"
 msgstr "Preview"
 
@@ -15017,6 +15095,11 @@ msgstr "Preview"
 #: src/components/home/Bubble.tsx
 msgid "预览 {0}"
 msgstr "Preview {0}"
+
+#: src/components/chat/DeviceFile.tsx
+#: src/components/chat/MarkdownMessage.tsx
+msgid "预览 {name}"
+msgstr "Preview {name}"
 
 #: src/pages/InstructionCard.tsx
 msgid "预览全局指令变更"

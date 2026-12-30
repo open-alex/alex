@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
 import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
+import { FilePreview } from "@/components/preview/FilePreview";
+import { usePreviews, closePreview } from "@/components/preview/opened";
 import { Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
 import { Phone } from "@/components/shell/Phone";
@@ -27,10 +29,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const [pathname, navigate] = useLocation();
   const phone = usePhone();
   const [left, turnLeft] = useSeat("left", "900px");
-  const [right, sit] = useState(false);
+  const [seated, sit] = useState(false);
+  // 右边开着文件时，「现在」那一栏先让开。
+  const { page, open: previewing } = usePreviews();
+  const right = seated && !previewing;
   const [slots, setSlots] = useState<{ right: HTMLElement | null; bar: HTMLElement | null }>({ right: null, bar: null });
   const onSlots = useMemo(() => ({ right: (right: HTMLElement | null) => setSlots((was) => ({ ...was, right })), bar: (bar: HTMLElement | null) => setSlots((was) => ({ ...was, bar })) }), []);
-  const seats = useMemo(() => ({ ...slots, sit }), [slots]);
+  const seats = useMemo(() => ({ ...slots, sit, giveWay: previewing ? () => closePreview(page) : undefined }), [slots, previewing, page]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useEffect(() => paletteOpens(() => setPaletteOpen(true)), []);
   const dark = useDark();
@@ -121,15 +126,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const due = ownerCount || unread;
   useEffect(() => { document.title = due ? `(${due}) Alex` : "Alex"; }, [due]);
 
-  const seated = { "--sh-l": left ? "304px" : "0px", "--sh-r": right ? "304px" : "0px" } as CSSProperties;
+  const room = { "--sh-l": left ? "304px" : "0px", "--sh-r": right ? "304px" : "0px" } as CSSProperties;
   return (
     <Seats value={seats}>
-    <div data-lost={lost || undefined} style={seated} className="relative flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
+    <div data-lost={lost || undefined} style={room} className="relative flex h-dvh w-full overflow-hidden bg-[var(--canvas)] text-[var(--ink)]">
       {!phone && <Frame left={left} right={right} onLeft={turnLeft} owner={ownerCount} lost={lost} onSlots={onSlots} />}
       {/* 页面不在外壳那层样式里面，照外壳留出来的那一块摆着。手机上它就是整个窗口。 */}
       <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")}>
         <RemoteAccess toolbar={slots.bar} trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
-        {children}
+        <div className="fp-room"><div className="fp-beside">{children}</div><FilePreview /></div>
       </main>
 
       {phone && <Phone owner={ownerCount} />}
