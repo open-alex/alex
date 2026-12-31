@@ -12,6 +12,44 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
+// Topic notes and project knowledge share the same owner-only turn boundary.
+// Retain the evidence that went with the excerpts for session reuse checks.
+type turnEvidence struct {
+	topicStamp string
+	points     []store.LearnPoint
+}
+
+func turnKnowledge(ctx context.Context, h *Hub, req SendRequest, th domain.Thread, owner *ownerContext, privateTurn bool) (turnEvidence, error) {
+	var evidence turnEvidence
+	if !privateTurn || !owner.Shared || req.firing != nil || req.boundedWork || !h.localProfileAllowed(ctx, th) {
+		return evidence, nil
+	}
+	notes, stamp, err := topicExcerpts(ctx, h, th)
+	if err != nil {
+		return evidence, err
+	}
+	evidence.topicStamp = stamp
+	if req.adding != nil {
+		return evidence, nil
+	}
+	owner.Memories = append(owner.Memories, notes...)
+	if ownWords(ctx, h, req) {
+		evidence.points, err = relatedPoints(ctx, h, th, req.Prompt, true)
+		if err != nil {
+			return evidence, err
+		}
+		owner.Memories = append(owner.Memories, pointExcerpts(evidence.points)...)
+	}
+	return evidence, nil
+}
+
+func (e turnEvidence) pin(ctx context.Context, h *Hub, sid domain.SessionID) error {
+	if err := pinLearned(ctx, h, sid, e.points); err != nil {
+		return err
+	}
+	return pinTopicStamp(ctx, h, sid, e.topicStamp)
+}
+
 func availablePoints(ctx context.Context, h *Hub, th domain.Thread) ([]store.LearnPoint, error) {
 	if learningConfig(ctx, h).Hide || !sharesProfile(ctx, h, webOwner) {
 		return nil, nil
