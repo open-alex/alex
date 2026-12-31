@@ -54,9 +54,9 @@ func leftSeat(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 // the seat after this long, unless it has already handed the order off.
 var seatWorkAfter = time.Minute
 
-func watchSeat(h *Hub, tid domain.ThreadID, sid domain.SessionID, command string) {
+func watchSeat(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, command string) {
 	time.AfterFunc(seatWorkAfter, func() {
-		if err := leaveForWork(context.Background(), h, tid, sid, command, false); err != nil {
+		if err := leaveForWork(context.WithoutCancel(ctx), h, tid, sid, command, false); err != nil {
 			deviceLog.Printf("front desk: %v", err)
 		}
 	})

@@ -248,7 +248,8 @@ func TestCopyOnRepositoryBranch(t *testing.T) {
 			if git("show", "release/test:账单.md") != "done" {
 				t.Fatal("the copy did not commit on the branch")
 			}
-			if mode == "loose files" {
+			switch mode {
+			case "loose files":
 				sh(t, r.own(), "echo staged > staged; git add staged; echo loose > loose")
 				diff := r.wantFiles("added loose +1 -0", "added staged +1 -0")
 				if diff.AheadCommits != 0 || diff.Goes != 2 || strings.Contains(diff.Diff, "earlier") {
@@ -262,11 +263,11 @@ func TestCopyOnRepositoryBranch(t *testing.T) {
 				}
 				r.wantText("loose", "loose\n")
 				r.wantText("staged", "staged\n")
-			} else if mode == "put back" {
+			case "put back":
 				if res := r.wantBack(); !res.Cleaned || res.Commits != 0 {
 					t.Fatalf("unexpected result: %+v", res)
 				}
-			} else {
+			default:
 				diff := r.wantFiles()
 				if diff.Branch != "release/test" || diff.SavedBranch != "release/test" || diff.AheadCommits != 0 || diff.Dirty || diff.Goes != 0 || len(diff.Clash)+len(diff.Losses) != 0 {
 					t.Fatalf("offers branch contents: %+v", diff)

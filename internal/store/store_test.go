@@ -30,9 +30,13 @@ func openTestStore(t *testing.T) (*Store, string) {
 
 func testStoreUsing(t *testing.T, open func(context.Context, string) (*Store, error)) (*Store, string) {
 	t.Helper()
+	return testStoreContext(t.Context(), t, open)
+}
+func testStoreContext(ctx context.Context, t *testing.T, open func(context.Context, string) (*Store, error)) (*Store, string) {
+	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "alex.db")
-	s, err := open(context.Background(), dbPath)
+	s, err := open(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("Open store: %v", err)
 	}
@@ -206,7 +210,7 @@ func TestVaultEncryptionAndBackupRestoreSafeLanding(t *testing.T) {
 // Run migrations again on a newly opened database to check idempotence.
 func migratedStore(t *testing.T, ctx context.Context) *Store {
 	t.Helper()
-	s, _ := testStoreUsing(t, Open)
+	s, _ := testStoreContext(ctx, t, Open)
 	if err := s.migrate(ctx); err != nil {
 		t.Fatalf("idempotent migrate: %v", err)
 	}

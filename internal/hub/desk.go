@@ -382,7 +382,7 @@ func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.Dispa
 	with := deskWords(ctx, h, *p)
 	if len(with) != 0 {
 		if entry, _ := h.store.OwnerWord(ctx, with[0]); entry != "" {
-			watchSeat(h, p.ThreadID, p.SessionID, p.CommandID)
+			watchSeat(ctx, h, p.ThreadID, p.SessionID, p.CommandID)
 		}
 	}
 	open, err := deskOpen(ctx, h)
@@ -429,7 +429,9 @@ func deskWords(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) (w
 	}
 	words, _ := h.store.Words(ctx, with, 0)
 	for _, m := range words {
-		keepDue(ctx, h, m, p.UserPrompt)
+		if _, err := keepDue(ctx, h, m, p.UserPrompt); err != nil {
+			deviceLog.Printf("front desk: %v", err)
+		}
 	}
 	return with
 }

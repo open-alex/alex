@@ -72,7 +72,7 @@ func (s *Store) LastOwnerTimes(ctx context.Context, ids []domain.ThreadID) (map[
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := make(map[domain.ThreadID]string, len(ids))
 	for rows.Next() {
 		var id domain.ThreadID

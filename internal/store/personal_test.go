@@ -76,7 +76,7 @@ func TestPersonalArchiveReplayRevocationRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer restored.Close()
+	defer func() { _ = restored.Close() }()
 	v2, _ := NewVault(restored, key)
 	if sources, e := v2.PersonalSources(ctx); e != nil || len(sources) > 0 {
 		t.Fatal("restore unlocked stale source", e)

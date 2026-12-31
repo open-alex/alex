@@ -66,7 +66,7 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 	}
 	used = map[string]bool{}
 	for _, i := range file.Imports {
-		if path := i.Path.Value; strings.Contains(path, "oapi-sdk-go") && strings.Contains(path, "/service/") && filepath.Base(name) != "feishu_openlark.go" && !strings.HasSuffix(filepath.ToSlash(name), "/feishu/openlark.go") && !(userDM && path == `"github.com/larksuite/oapi-sdk-go/v3/service/im/v1"`) {
+		if path := i.Path.Value; strings.Contains(path, "oapi-sdk-go") && strings.Contains(path, "/service/") && filepath.Base(name) != "feishu_openlark.go" && !strings.HasSuffix(filepath.ToSlash(name), "/feishu/openlark.go") && (!userDM || path != `"github.com/larksuite/oapi-sdk-go/v3/service/im/v1"`) {
 			wrong = append(wrong, "imports "+path)
 		}
 	}

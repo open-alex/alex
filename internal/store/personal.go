@@ -98,7 +98,7 @@ func (v *Vault) PersonalSources(ctx context.Context) ([]PersonalSource, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	list := []PersonalSource{}
 	for rows.Next() {
 		var id string
@@ -137,7 +137,7 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	s.Version++
 	data, e := sealPersonal(a, "source", s)
 	if e != nil {
@@ -243,7 +243,7 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []PersonalRecord{}
 
 	for rows.Next() {
@@ -283,7 +283,7 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// A background sync may update the cursor while the model works. Check
 	// authorization again instead of pinning task completion to that cursor.
 	var blob []byte
