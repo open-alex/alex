@@ -23,21 +23,33 @@ func testLearningModel(t *testing.T, h *Hub) {
 			t.Error("invalid question")
 			return
 		}
-		key, choice := "knowledge", "requirement"
+		var sample struct {
+			Excerpt string
+			Report  bool
+		}
+		_ = json.Unmarshal([]byte(in.State), &sample)
+		key, choice := "knowledge", "rule"
 		switch {
 		case in.Questions["relation"] != nil:
-			key, choice = "relation", "replace0"
+			key, choice = "relation", "change"
+		case in.Questions["replacement"] != nil:
+			key, choice = "replacement", "replace"
 			if strings.Contains(in.State, "冲突") {
-				choice = "conflict0"
+				choice = "conflict"
 			}
 		case in.Questions["relevant"] != nil:
 			key, choice = "relevant", "none"
-		case strings.Contains(in.State, "以后回答"):
-			choice = "preference"
-		case strings.Contains(in.State, "临时"):
+		case in.Questions["rule_kind"] != nil:
+			key, choice = "rule_kind", "requirement"
+			if strings.Contains(sample.Excerpt, "以后回答") {
+				choice = "preference"
+			}
+		case in.Questions["knowledge_kind"] != nil:
+			key, choice = "knowledge_kind", "pitfall"
+		case strings.Contains(sample.Excerpt, "临时"):
 			choice = "skip"
-		case strings.Contains(in.State, "故障"):
-			choice = "pitfall"
+		case sample.Report:
+			choice = "knowledge"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{key: map[string]any{"choice": choice, "confidence": 0.98}}, "usage": map[string]int{"input_tokens": 25, "output_tokens": 1}})
 	}))
@@ -82,7 +94,7 @@ func TestLearnProjectRequirements(t *testing.T) {
 		return learningPage(t, h, nil)
 	}
 	v := run()
-	if len(v.Points) != 1 || v.Points[0].Text != words || v.Points[0].Project != "报账" || v.Done != 3 || v.Calls != 3 {
+	if len(v.Points) != 1 || v.Points[0].Text != words || v.Points[0].Project != "报账" || v.Points[0].Subject != "报账" || v.Done != 3 || v.Calls != 4 {
 		t.Fatalf("unexpected: %+v", v)
 	}
 	if got := run(); got.Calls != v.Calls {
@@ -189,11 +201,16 @@ func TestLearnHistoryAndBudget(t *testing.T) {
 		t.Fatal("paused", err)
 	}
 	configure(false)
+	if err = learnBatch(ctx, h); err != errLearningPaused || learningPage(t, h, nil).Calls != 1 {
+		t.Fatal("expected pause between questions", err)
+	}
+	// One more call buys the second question, not another copy of the first.
+	learningPage(t, h, map[string]any{"Action": "settings", "Config": learningSettings{Limit: 2}})
 	if err = learnBatch(ctx, h); err != nil {
 		t.Fatal(err)
 	}
 	page = learningPage(t, h, nil)
-	if len(page.Points) != 1 || page.Points[0].State != "review" || page.Calls != 1 {
+	if len(page.Points) != 1 || page.Points[0].State != "review" || page.Calls != 2 {
 		t.Fatalf("history: %+v", page)
 	}
 	p := page.Points[0]
@@ -236,11 +253,14 @@ func TestLearnPreferenceAndCheckedResult(t *testing.T) {
 		t.Fatalf("missing points %+v", v)
 	}
 	th, _ := h.store.GetThread(ctx, b)
-	if ps, e := availablePoints(ctx, h, th); e != nil || len(ps) != 1 || ps[0].Product == "" {
+	if ps, e := availablePoints(ctx, h, th); e != nil || len(ps) != 0 {
 		t.Fatalf("unexpected %+v %v", ps, e)
 	}
 	for _, p := range v.Points {
-		if p.ID == pref {
+		if p.State != "review" {
+			t.Fatalf("unexpected state %+v", p)
+		}
+		if p.ID == pref || p.Product != "" {
 			learningPage(t, h, map[string]string{"Action": "accept", "ID": p.ID, "Revision": p.Revision})
 		}
 	}

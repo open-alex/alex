@@ -183,7 +183,7 @@ func relatedPoints(ctx context.Context, h *Hub, th domain.Thread, query string, 
 		if p.Kind == "question" && semantic {
 			continue
 		}
-		if !semantic || scores[p.ID] >= 2 || strings.Contains(p.Text, strings.TrimSpace(query)) && len([]rune(strings.TrimSpace(query))) >= 2 {
+		if !semantic || scores[p.ID] >= 2 || strings.Contains(pointText(p), strings.TrimSpace(query)) && len([]rune(strings.TrimSpace(query))) >= 2 {
 			out = append(out, p)
 		}
 		if len(out) >= 8 {
@@ -203,7 +203,7 @@ func relatedPoints(ctx context.Context, h *Hub, th domain.Thread, query string, 
 		opts := []decide.Option{{ID: "none", Means: "无直接关联或不能确认"}}
 		for i, p := range ps[:min(8, len(ps))] {
 			if p.Kind != "question" && p.Kind != "preference" && p.Kind != "pending" {
-				opts = append(opts, decide.Option{ID: fmt.Sprint(i), Means: shorten(p.Text, 200)})
+				opts = append(opts, decide.Option{ID: fmt.Sprint(i), Means: shorten(pointText(p), 200)})
 			}
 		}
 		if len(opts) == 1 {
@@ -236,11 +236,12 @@ func pointExcerpts(ps []store.LearnPoint) []string {
 		if p.Product != "" {
 			label = "成果摘录，须核实"
 		}
-		if len([]rune(p.Text)) > budget {
+		text := pointText(p)
+		if len([]rune(text)) > budget {
 			continue
 		}
-		budget -= len([]rune(p.Text))
-		out = append(out, fmt.Sprintf("同范围参考（%s，%s，%s）%s", label, p.Kind, shorten(p.At, 10), p.Text))
+		budget -= len([]rune(text))
+		out = append(out, fmt.Sprintf("同范围参考（%s，%s，%s）%s", label, p.Kind, shorten(p.At, 10), text))
 	}
 	return out
 }
@@ -262,7 +263,7 @@ func (c *builtinCall) searchLearned(ctx context.Context, query string, limit int
 	}
 	var items []map[string]string
 	for _, p := range ps {
-		items = append(items, map[string]string{"kind": p.Kind, "text": p.Text, "source": "/c/" + p.Thread + "?reply=" + p.Message, "product": p.Product})
+		items = append(items, map[string]string{"kind": p.Kind, "subject": p.Subject, "text": p.Text, "source": "/c/" + p.Thread + "?reply=" + p.Message, "product": p.Product})
 	}
 	return items
 }
