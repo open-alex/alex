@@ -658,7 +658,7 @@ func (s *standing) fit(ctx context.Context) error {
 			}
 			if _, err := os.Lstat(filepath.Join(s.root, dir)); absent(err) {
 				made[dir] = true
-				if err := (*turnNote)(nil).mode(s.modes, s.own.root, dir+"/", 0o755); err != nil {
+				if _, err := (*turnNote)(nil).mode(s.modes, s.own.root, dir+"/", 0o755); err != nil {
 					return err
 				}
 			}

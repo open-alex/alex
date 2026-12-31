@@ -304,7 +304,7 @@ func (g gitDir) learns(ctx context.Context, start, message string) (tree string,
 // ruled tells whether the repository has rules for files that are in none of them, or
 // that this cannot be told. Git goes by those whatever else it is told.
 func (g gitDir) ruled(ctx context.Context) bool {
-	name, err := g.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
+	name, err := g.place(ctx, "info/attributes")
 	rules, _ := os.ReadFile(name)
 	return err != nil || len(bytes.TrimSpace(rules)) > 0
 }
@@ -313,14 +313,14 @@ func (g gitDir) ruled(ctx context.Context) bool {
 // the files on their way in and out. An old Git cannot.
 func lookAt(ctx context.Context, root string) turnNote {
 	g := gitDir{root: root}
-	empty, err := g.run(ctx, "hash-object", "-t", "tree", "/dev/null")
-	if err != nil {
+	ask := []string{"--attr-source=HEAD", "hash-object", "-t", "tree", "/dev/null"} // which looks at no attributes
+	if empty, err := g.run(ctx, ask...); err == nil {
+		return turnNote{Exact: empty}
+	}
+	if _, err := g.run(ctx, ask[1:]...); err != nil {
 		return turnNote{Why: whyUnknown}
 	}
-	if _, err := g.run(ctx, "--attr-source="+empty, "version"); err != nil {
-		return turnNote{Why: whyOldGit}
-	}
-	return turnNote{Exact: empty}
+	return turnNote{Why: whyOldGit}
 }
 
 // filters tells whether Git is told to pass any of the files through a filter.
