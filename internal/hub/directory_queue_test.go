@@ -23,11 +23,11 @@ func TestDirectoryQueueTwoResumedWriters(t *testing.T) {
 	r := newCopyRig(t)
 	r.git("add draft.txt; git commit -qm draft")
 	a, b := r.established("整理账单"), r.established("核对报表")
-	start := make(chan struct{})
+	writersReady := make(chan struct{})
 	results := make(chan SendResult, 2)
 	for _, old := range []SendResult{a, b} {
 		go func() {
-			<-start
+			<-writersReady
 			w := webCall(t, r.h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": old.ThreadID, "prompt": "再加一列"}, nil)
 			var res SendResult
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || res.SessionID != old.SessionID {
@@ -36,7 +36,7 @@ func TestDirectoryQueueTwoResumedWriters(t *testing.T) {
 			results <- res
 		}()
 	}
-	close(start)
+	close(writersReady)
 	first, second := <-results, <-results
 	if first.WorktreeMode == "auto" {
 		first, second = second, first
@@ -93,6 +93,9 @@ func TestDirectoryQueueLeaveDraftBehind(t *testing.T) {
 		t.Fatalf("no choice: %+v", wait)
 	}
 	path := "/api/v1/threads/" + string(old.ThreadID) + "/use-copy?command=" + wait.Command
+	if w := webCall(t, r.h, "POST", path, nil, notThePage); w.Code != 403 {
+		t.Fatalf("a program could move the queued turn: %d %s", w.Code, w.Body)
+	}
 	for _, code := range []int{200, 409} {
 		if w := webCall(t, r.h, "POST", path, nil, nil); w.Code != code {
 			t.Fatalf("%d %s", w.Code, w.Body)
