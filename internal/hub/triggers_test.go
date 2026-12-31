@@ -382,6 +382,8 @@ func TestAllSchedulesArePausedAtOnce(t *testing.T) {
 	schedule(t, h, "PATCH", "/"+string(off.ID), map[string]any{"enabled": false})
 
 	pause(true)
+	h = rebootHub(t, h, mac)
+	setTestNow(h, monday)
 	if w := webCall(t, h, "PUT", "/api/v1/triggers/paused", map[string]any{}, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("a request that says nothing: %d", w.Code)
 	}
