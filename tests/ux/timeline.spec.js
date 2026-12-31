@@ -236,11 +236,14 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(doing).toHaveCount(0);
       await expect(answers(page)).toContainText("第 1 条已经理好。");
       await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);
-      await expect(bar(page)).toHaveCount(0);
+      // 跑过命令又没登记收尾，手机上那一条留着，清单里写明没交代，而且只列一次。
+      if (width === 390) await expect(bar(page)).toHaveText("任务清单 · 1");
+      else await expect(bar(page)).toHaveCount(0);
       await capture(page, "answered");
       if (width === 390) {
         await button(page.locator(".hm-mtop"), "任务清单").click();
-        await expect(page.locator("[data-task-group=replied]")).toContainText("整理值班手册");
+        await expect(page.locator("[data-task-group=failed] [data-remainder=missing]")).toContainText(/整理值班手册.*没交代/);
+        await expect(page.locator("[data-task-group=replied]")).toHaveCount(0);
         await page.keyboard.press("Escape");
       }
       await page.reload();
