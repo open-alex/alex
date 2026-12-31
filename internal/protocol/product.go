@@ -58,6 +58,12 @@ func productTool() declaration {
 					"summary": text("What is achieved by now, in one sentence."),
 					"id":      text("From an earlier receipt, to go on with a result of another conversation or to give it another title."),
 				}},
+			"milestones": map[string]any{"type": "array", "description": "Only for the owner's numbered completion criteria. Report each one. If the receipt asks for missing entries, update this result in this turn.",
+				"items": map[string]any{"type": "object", "required": []string{"number"}, "additionalProperties": false, "properties": map[string]any{
+					"number":   map[string]any{"type": "integer", "minimum": 1, "description": "Criterion number, starting at 1."},
+					"evidence": text("Command and outcome, commit, URL or screenshot. Omit if unmet or unverified."),
+					"reason":   text("If unmet or unverified, say which and why instead of giving evidence."),
+				}}},
 			"products": map[string]any{"type": "array", "minItems": 1, "maxItems": MostProducts, "items": map[string]any{
 				"type": "object", "required": []string{"kind", "title", "note"}, "additionalProperties": false,
 				"properties": map[string]any{

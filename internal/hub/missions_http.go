@@ -302,6 +302,11 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				"consecutive_failures": failures,
 			}
 			if h.ownerWorkspace(r) {
+				if views, e := milestoneViews(r.Context(), h, []domain.MissionID{mid}); e != nil {
+					deviceLog.Printf("mission reports: %v", e)
+				} else if views[mid] != nil {
+					out["standards"] = views[mid]
+				}
 				if len(sessions) > 0 {
 					out["task_sessions"] = sessions
 				}

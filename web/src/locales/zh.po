@@ -80,6 +80,10 @@ msgstr "，截至 {0}"
 msgid "，等待 {0} 秒"
 msgstr "，等待 {0} 秒"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "，缺：{missing}"
+msgstr "，缺：{missing}"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -89,6 +93,10 @@ msgstr "，等待 {0} 秒"
 #: src/pages/ProjectWhere.tsx
 msgid "、"
 msgstr "、"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "；"
+msgstr "；"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "。"
@@ -2351,6 +2359,10 @@ msgstr "仍是私密，只有你查得到"
 #: src/components/Continuation.tsx
 msgid "仍有内容待核对"
 msgstr "仍有内容待核对"
+
+#: src/components/results/ResultDetail.tsx
+msgid "仍有完成标准缺少证据"
+msgstr "仍有完成标准缺少证据"
 
 #. placeholder {0}: named(s.source)
 #: src/pages/OutsidePage.tsx
@@ -7648,6 +7660,14 @@ msgstr "已标记完成，未核实独立交付"
 msgid "已核对"
 msgstr "已核对"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 · {commit} 已上线"
+msgstr "已核对 · {commit} 已上线"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 · {commit} 已进入 {branch}"
+msgstr "已核对 · {commit} 已进入 {branch}"
+
 #: src/components/home/TaskPane.tsx
 msgid "已核对 {n} / {total}"
 msgstr "已核对 {n} / {total}"
@@ -9062,6 +9082,10 @@ msgstr "执行器未提供消息正文"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "执行器概览"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "执行器自述 · {count}/{total} 条有证据"
+msgstr "执行器自述 · {count}/{total} 条有证据"
 
 #: src/components/Products.tsx
 #: src/components/results/ResultDetail.tsx
@@ -11312,6 +11336,10 @@ msgstr "未探测到此 CLI"
 #: src/pages/ChannelsPage.tsx
 msgid "未接入"
 msgstr "未接入"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "未提供证据"
+msgstr "未提供证据"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "未构建"
@@ -13890,6 +13918,7 @@ msgstr "目录超过文件或容量限制"
 msgid "目标"
 msgstr "目标"
 
+#: src/components/MilestoneEvidence.tsx
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "目标分支"
@@ -16738,6 +16767,11 @@ msgstr "还没检查过"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
+
+#. placeholder {0}: note.unchecked_note
+#: src/components/MilestoneEvidence.tsx
+msgid "还没验证：{0}"
+msgstr "还没验证：{0}"
 
 #: src/components/results/ResultDetail.tsx
 msgid "还要改"

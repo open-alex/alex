@@ -1092,8 +1092,21 @@ export interface Product {
   changed_at: string;
 }
 
+export interface MilestoneView {
+  count: number;
+  total: number;
+  missing?: string[];
+  items?: { number: number; text: string; evidence?: string; reason?: string }[];
+  verified?: { commit: string; branch?: string; live?: boolean; version?: string }[];
+}
+
+export interface ReviewNote {
+  standards?: MilestoneView;
+  unchecked_note?: string;
+}
+
 /** One thing he wanted and can check off, with what was made for it. */
-export interface WorkResult {
+export interface WorkResult extends ReviewNote {
   id: string;
   title: string;
   summary?: string;
@@ -1131,7 +1144,7 @@ export interface OwnerChoice {
   at: string;
 }
 
-export interface DeskMatter {
+export interface DeskMatter extends ReviewNote {
   remainder?: "pending" | "need_owner" | "missing" | "review";
   reply?: string;
   source?: string;
@@ -1154,7 +1167,7 @@ export interface DeskMatter {
   since: string;
 }
 
-export interface ProgressItem {
+export interface ProgressItem extends ReviewNote {
   recorded?: boolean;
   delay?: { kind: "silent" | "repeating" | "queued" | "offline"; text: string };
   /** Unsent messages for this thread, even if the desk names the whole topic. */
@@ -1320,6 +1333,7 @@ export interface RoundReceipt {
 }
 
 export interface MissionDetail {
+  standards?: MilestoneView;
   continuation?: {
     id: string;
     thread_id: string;

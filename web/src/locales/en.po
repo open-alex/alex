@@ -80,6 +80,10 @@ msgstr ", until {0}"
 msgid "，等待 {0} 秒"
 msgstr ", wait {0} seconds"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "，缺：{missing}"
+msgstr ". Missing evidence for {missing}"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -88,6 +92,10 @@ msgstr ", wait {0} seconds"
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/ProjectWhere.tsx
 msgid "、"
+msgstr ", "
+
+#: src/components/MilestoneEvidence.tsx
+msgid "；"
 msgstr ", "
 
 #: src/components/chat/WorktreeDrawer.tsx
@@ -2351,6 +2359,10 @@ msgstr "Still private; only you can find it"
 #: src/components/Continuation.tsx
 msgid "仍有内容待核对"
 msgstr "Some items still need checking"
+
+#: src/components/results/ResultDetail.tsx
+msgid "仍有完成标准缺少证据"
+msgstr "Evidence is still missing for some criteria"
 
 #. placeholder {0}: named(s.source)
 #: src/pages/OutsidePage.tsx
@@ -7648,6 +7660,14 @@ msgstr "Marked finished; independent delivery not verified"
 msgid "已核对"
 msgstr "Verified"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 · {commit} 已上线"
+msgstr "Verified · {commit} is live"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 · {commit} 已进入 {branch}"
+msgstr "Verified · {commit} is in {branch}"
+
 #: src/components/home/TaskPane.tsx
 msgid "已核对 {n} / {total}"
 msgstr "Reviewed {n} / {total}"
@@ -9062,6 +9082,10 @@ msgstr "The executor did not provide the message text"
 #: src/pages/ModelsPage.tsx
 msgid "执行器概览"
 msgstr "Executors"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "执行器自述 · {count}/{total} 条有证据"
+msgstr "Executor report · Evidence for {count}/{total} criteria"
 
 #: src/components/Products.tsx
 #: src/components/results/ResultDetail.tsx
@@ -11312,6 +11336,10 @@ msgstr "This CLI wasn’t detected"
 #: src/pages/ChannelsPage.tsx
 msgid "未接入"
 msgstr "Not connected"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "未提供证据"
+msgstr "No evidence provided"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "未构建"
@@ -13890,6 +13918,7 @@ msgstr "Directory exceeds the file or size limit"
 msgid "目标"
 msgstr "Goal"
 
+#: src/components/MilestoneEvidence.tsx
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "Target branch"
@@ -16738,6 +16767,11 @@ msgstr "Not checked yet"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
+
+#. placeholder {0}: note.unchecked_note
+#: src/components/MilestoneEvidence.tsx
+msgid "还没验证：{0}"
+msgstr "Not yet checked · {0}"
 
 #: src/components/results/ResultDetail.tsx
 msgid "还要改"
