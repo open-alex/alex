@@ -65,7 +65,7 @@ func learnAsk(ctx context.Context, h *Hub, c localClassifier, q decide.Question)
 	defer cancel()
 	a, err := askCandidate(ctx, h, ClassifierCandidate{Endpoint: c.Endpoint, ModelCandidate: domain.ModelCandidate{Model: c.Model}, HasKey: h.vault != nil && h.vault.HasSecret(ctx, keyName(c.Endpoint))}, q)
 	if a.Input+a.Output > 0 {
-		_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: "knowledge-learning", Model: c.Model, InputTokens: a.Input, OutputTokens: a.Output, CachedInputTokens: a.Cached})
+		_ = h.store.RecordUsage(context.WithoutCancel(ctx), domain.UsageEvent{SessionID: "knowledge-learning", Model: c.Model, InputTokens: a.Input, OutputTokens: a.Output, CachedInputTokens: a.Cached, PrefixReused: a.Cached > 0})
 	}
 	return a, err
 }

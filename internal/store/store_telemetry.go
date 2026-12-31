@@ -26,6 +26,11 @@ const turnUsage = `(SELECT rowid AS n,id,session_id,thread_id,mission_id,node_id
   IIF(cost_reported AND cost_usd>=0, cost_usd-was_cost, 0) AS cost_usd,cost_reported
 FROM usage_events)`
 
+// askedAlone are the questions Alex puts to a model outside of any conversation, kept
+// under what they were for. They cost what they cost, but none goes on from another, so
+// they say nothing about how well conversations use the cache.
+const askedAlone = `('classifier','thread-title','knowledge-learning','feishu-archive')`
+
 type CacheSample struct {
 	Records int64 `json:"records"`
 	Input   int64 `json:"input"`
@@ -203,8 +208,8 @@ func (s *Store) UsageByOrigin(ctx context.Context, rangeStr string, now time.Tim
 	// when this exact command in this session has no recorded mission.
 	rows, err := s.reader.QueryContext(ctx,
 		`SELECT e.node_id,e.harness,e.model,e.input_tokens,e.cached_input_tokens,e.cache_write_tokens,e.output_tokens,e.cost_usd,e.cost_reported,e.prefix_reused,e.created_at,e.restarted,
-     e.session_id<>'' AND e.n=(SELECT prev.rowid FROM usage_events prev
-       WHERE prev.session_id=e.session_id ORDER BY prev.rowid LIMIT 1),e.session_id<>'',
+     e.session_id<>'' AND e.session_id NOT IN `+askedAlone+` AND e.n=(SELECT prev.rowid FROM usage_events prev
+       WHERE prev.session_id=e.session_id ORDER BY prev.rowid LIMIT 1),e.session_id<>'' AND e.session_id NOT IN `+askedAlone+`,
      e.session_id,e.command_id,e.id,coalesce(t.id,''),coalesce(t.title,''),coalesce(m.id,''),coalesce(m.title,'')
      FROM `+turnUsage+` e LEFT JOIN threads t ON t.id=e.thread_id
      LEFT JOIN instructions i ON i.id=e.command_id AND i.session_id=e.session_id
@@ -546,6 +551,12 @@ type PrefixReuse struct {
 // GetPrefixReuse is for the status, which is asked for all the time.
 func (s *Store) GetPrefixReuse(ctx context.Context) (p PrefixReuse, err error) {
 	err = s.reader.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(AVG(prefix_reused),0) FROM usage_events`).Scan(&p.EventCount, &p.PrefixReuseRate)
+	return p, err
+}
+
+// TurnPrefixReuse is the same for the turns of conversations alone.
+func (s *Store) TurnPrefixReuse(ctx context.Context) (p PrefixReuse, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(AVG(prefix_reused),0) FROM usage_events WHERE session_id NOT IN `+askedAlone).Scan(&p.EventCount, &p.PrefixReuseRate)
 	return p, err
 }
 

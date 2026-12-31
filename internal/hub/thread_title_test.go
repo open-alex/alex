@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -535,6 +536,40 @@ func TestQuestionWithoutAReplyIsOnRecord(t *testing.T) {
 		if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT COALESCE(sum(input_tokens),0) FROM usage_events WHERE session_id=? AND model='small'`, string(purpose)).Scan(&spent); err != nil || spent < want || want == 0 && spent != 0 {
 			t.Errorf("%s: %d on record, %v", node, spent, err)
 		}
+	}
+}
+
+// Each question is a program of its own, so none is a running total of the one before,
+// whatever it was for. What it read from a cache is on record as well.
+func TestEveryQuestionCostsWhatItSaid(t *testing.T) {
+	h, old := ownerDesk(t)
+	old.drop()
+	cost := 0.02
+	newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) {
+		d.repos = []protocol.RepositoryIdentity{}
+		d.answer = func(msg protocol.WireMessage) any {
+			if msg.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			return protocol.AskOnceResult{Text: "好", Input: 20, Cached: 80, Output: 5, CostUSD: &cost}
+		}
+	})
+	c := ClassifierCandidate{ModelCandidate: domain.ModelCandidate{Harness: domain.HarnessCC, Model: "small"}}
+	for i, purpose := range []domain.SessionID{classifierKey, titleKey, "feishu-archive"} {
+		for range 2 {
+			if _, err := askExecutor(t.Context(), h, "nod_study", c, purpose, "税单怎么退回来了", 3*time.Second); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n := int64(i+1) * 2
+		sum, err := h.store.GetTelemetrySummary(t.Context())
+		if err != nil || sum.EventCount != n || math.Abs(sum.TotalCostUSD-float64(n)*cost) > 1e-9 || sum.PrefixReuseRate != 1 {
+			t.Errorf("%s: %+v, %v", purpose, sum, err)
+		}
+	}
+	rep, err := h.store.GetTelemetryUsage(t.Context(), "7d", h.now())
+	if err != nil || rep.Totals.Runs != 6 || rep.Totals.First.Records+rep.Totals.Subsequent.Records != 0 {
+		t.Errorf("none of them is a turn of a conversation: %+v, %v", rep.Totals, err)
 	}
 }
 
