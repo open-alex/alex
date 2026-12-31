@@ -114,6 +114,7 @@ msgstr "（无上限）"
 msgid "（有改动）"
 msgstr "（有改动）"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/DeviceSelect.tsx
 msgid "（离线）"
 msgstr "（离线）"
@@ -408,11 +409,6 @@ msgstr "{0} 条验收条件未勾选"
 msgid "{0} 查还是改"
 msgstr "{0} 查还是改"
 
-#. placeholder {0}: tiers.length
-#: src/pages/ModelsPage.tsx
-msgid "{0} 档位"
-msgstr "{0} 档位"
-
 #. placeholder {0}: cat?.supported_efforts?.length ?? 0
 #: src/pages/ModelsPage.tsx
 msgid "{0} 档强度"
@@ -618,10 +614,6 @@ msgstr "{beforeDir} 的副本"
 #: src/components/chat/Process.tsx
 msgid "{blocked} 次被拦下"
 msgstr "{blocked} 次被拦下"
-
-#: src/pages/ModelsPage.tsx
-msgid "{brokenCount} 个档位暂无可用候选，请检查执行器健康状态"
-msgstr "{brokenCount} 个档位暂无可用候选，请检查执行器健康状态"
 
 #: src/lib/routes.ts
 msgid "{by} 判断"
@@ -971,6 +963,10 @@ msgstr "{where} 上的 Claude 没有能用来回答别人的登录，存在系�
 #: src/components/topics/TopicMenu.tsx
 msgid "{words}，连同从它开出来的 {0} 条"
 msgstr "{words}，连同从它开出来的 {0} 条"
+
+#: src/components/models/modelUtils.ts
+msgid "{yes} 台报告支持，{unknown} 台待核实"
+msgstr "{yes} 台报告支持，{unknown} 台待核实"
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
@@ -1843,6 +1839,7 @@ msgstr "不归项目"
 msgid "不指定"
 msgstr "不指定"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/CapabilityList.tsx
 msgid "不支持"
 msgstr "不支持"
@@ -2039,12 +2036,14 @@ msgid "主选 #1"
 msgstr "主选 #1"
 
 #: src/components/models/modelUtils.ts
+#: src/pages/ModelsPage.tsx
 msgid "主选可用"
 msgstr "主选可用"
 
-#: src/pages/ModelsPage.tsx
-msgid "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
-msgstr "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
+#. placeholder {0}: describe(preview.candidate)
+#: src/components/models/ModelDefaults.tsx
+msgid "主选暂不可用，预计使用备用模型 {0}"
+msgstr "主选暂不可用，预计使用备用模型 {0}"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "主问题"
@@ -2934,6 +2933,10 @@ msgstr "使用 key=value 逗号分隔，路由与候选链可基于标签匹配�
 msgid "使用中"
 msgstr "使用中"
 
+#: src/pages/ModelsPage.tsx
+msgid "使用备用模型"
+msgstr "使用备用模型"
+
 #: src/shell/RemoteAccess.tsx
 msgid "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
 msgstr "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
@@ -3021,6 +3024,7 @@ msgid "便宜快速"
 msgstr "便宜快速"
 
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/results/ResultDetail.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -3054,6 +3058,10 @@ msgstr "保存以后，在这里扫码建机器人。"
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "保存以后和「{0}」用同一份，改哪边两边都变。"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "保存例外"
+msgstr "保存例外"
 
 #: src/pages/ProjectForm.tsx
 msgid "保存关联"
@@ -3158,6 +3166,10 @@ msgstr "保留 {0} 天"
 #: src/components/MissionActions.tsx
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 msgstr "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "保留原有选择和设备限制。分类器与独立审查使用各自的设置。"
+msgstr "保留原有选择和设备限制。分类器与独立审查使用各自的设置。"
 
 #: src/pages/MissionsPage.tsx
 msgid "保留原目标和约束。保存新版本后需要重新确认验收条件。"
@@ -3584,11 +3596,6 @@ msgstr "全选可导入仓库"
 #: src/pages/TelemetryPage.tsx
 msgid "全部"
 msgstr "全部"
-
-#. placeholder {0}: tiers.length
-#: src/pages/ModelsPage.tsx
-msgid "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
-msgstr "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "全部 {all}"
@@ -5116,6 +5123,7 @@ msgstr "取回"
 msgid "取回了《{0}》"
 msgstr "取回了《{0}》"
 
+#: src/components/chat/Composer.tsx
 #: src/components/chat/EditSaid.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/DeskActions.tsx
@@ -5124,6 +5132,7 @@ msgstr "取回了《{0}》"
 #: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
@@ -5206,6 +5215,10 @@ msgstr "取消置顶"
 #: src/components/shell/Tree.tsx
 msgid "取消置顶「{title}」"
 msgstr "取消置顶「{title}」"
+
+#: src/components/chat/Composer.tsx
+msgid "取消这次切换"
+msgstr "取消这次切换"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "取消选择"
@@ -5377,6 +5390,10 @@ msgstr "只是问答"
 #: src/pages/PersonalFeishu.tsx
 msgid "只显示已核实的部分结果。"
 msgstr "只显示已核实的部分结果。"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "只更改轻量任务。备用顺序和设备范围保持不变。"
+msgstr "只更改轻量任务。备用顺序和设备范围保持不变。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
@@ -6402,6 +6419,10 @@ msgstr "地址"
 msgid "场景委托"
 msgstr "场景委托"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "型号"
+msgstr "型号"
+
 #: src/components/home/SaidRow.tsx
 msgid "域名"
 msgstr "域名"
@@ -6461,6 +6482,10 @@ msgstr "备用 #{0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "备用 #{n}"
 msgstr "备用 #{n}"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "备用模型"
+msgstr "备用模型"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/Steps.tsx
@@ -7637,6 +7662,14 @@ msgstr "已暂停，继续时将恢复派发"
 msgid "已更新消息展示模式、带上几条消息和默认档位。"
 msgstr "已更新消息展示模式、带上几条消息和默认档位。"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "已更新轻量任务模型"
+msgstr "已更新轻量任务模型"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "已更新默认模型"
+msgstr "已更新默认模型"
+
 #: src/pages/ConversationKnowledge.tsx
 msgid "已替代"
 msgstr "已替代"
@@ -7879,6 +7912,11 @@ msgstr "已记录结果的会话 {0}"
 #: src/pages/KnowledgePage.tsx
 msgid "已设为可对外，群里问到时 Alex 可以用它"
 msgstr "已设为可对外，群里问到时 Alex 可以用它"
+
+#. placeholder {0}: main.candidates.length - 1
+#: src/components/models/ModelDefaults.tsx
+msgid "已设置 {0} 个"
+msgstr "已设置 {0} 个"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已识别 Bot："
@@ -8418,10 +8456,6 @@ msgstr "当前没有可用的项目目录。"
 msgid "当前没有在线设备"
 msgstr "当前没有在线设备"
 
-#: src/pages/ModelsPage.tsx
-msgid "当前没有在线设备，所有档位均不可派发"
-msgstr "当前没有在线设备，所有档位均不可派发"
-
 #: src/pages/RepositoriesPage.tsx
 msgid "当前清单中没有此仓库。"
 msgstr "当前清单中没有此仓库。"
@@ -8535,7 +8569,9 @@ msgstr "待本人核对的验收条件"
 msgid "待本人确认"
 msgstr "待本人确认"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/ModelsPage.tsx
 msgid "待核实"
 msgstr "待核实"
 
@@ -8646,6 +8682,7 @@ msgid "思考中"
 msgstr "思考中"
 
 #: src/components/affect/model-picker.tsx
+#: src/components/models/ModelDefaults.tsx
 msgid "思考强度"
 msgstr "思考强度"
 
@@ -8663,6 +8700,7 @@ msgstr "思考过程"
 msgid "性格"
 msgstr "性格"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/pages.ts
 #: src/pages/DeskCard.tsx
 #: src/pages/OverviewPage.tsx
@@ -9124,6 +9162,10 @@ msgstr "执行器自述 · {count}/{total} 条有证据"
 msgid "执行器说的"
 msgstr "执行器说的"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "执行器默认型号"
+msgstr "执行器默认型号"
+
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
 msgstr "执行对话"
@@ -9404,6 +9446,10 @@ msgstr "折叠/展开侧栏"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "护栏正常"
 msgstr "护栏正常"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "报告支持"
+msgstr "报告支持"
 
 #. placeholder {0}: clockTime(q.resets_at)
 #: src/components/telemetry/QuotaCard.tsx
@@ -10078,6 +10124,7 @@ msgid "撤权并清除知识"
 msgstr "撤权并清除知识"
 
 #: src/components/DeleteMission.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"
@@ -10583,9 +10630,9 @@ msgstr "新对话"
 msgid "新对话 · 默认档位"
 msgstr "新对话 · 默认档位"
 
-#: src/pages/ModelsPage.tsx
-msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
-msgstr "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
+#: src/components/models/ModelDefaults.tsx
+msgid "新对话和跟随默认的新任务会使用所选模型。已有对话和单独设置的用途保持不变。"
+msgstr "新对话和跟随默认的新任务会使用所选模型。已有对话和单独设置的用途保持不变。"
 
 #. placeholder {0}: filed.name
 #: src/components/chat/Composer.tsx
@@ -10820,13 +10867,8 @@ msgid "日"
 msgstr "日"
 
 #: src/pages/AutomationsPage.tsx
-#: src/pages/ChannelsPage.tsx
 msgid "日常主力"
 msgstr "日常主力"
-
-#: src/pages/ChannelsPage.tsx
-msgid "日常主力 (workhorse)"
-msgstr "日常主力 (workhorse)"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "日程"
@@ -10940,6 +10982,7 @@ msgid "暂无可恢复的记录"
 msgstr "暂无可恢复的记录"
 
 #: src/components/models/modelUtils.ts
+#: src/pages/ModelsPage.tsx
 msgid "暂无可用"
 msgstr "暂无可用"
 
@@ -10995,6 +11038,10 @@ msgstr "暂时无法读取运行状况"
 msgid "暂时没有可验证的同平台安装包。"
 msgstr "暂时没有可验证的同平台安装包。"
 
+#: src/components/chat/Composer.tsx
+msgid "暂时没有支持默认模型的在线设备"
+msgstr "暂时没有支持默认模型的在线设备"
+
 #: src/shell/Shell.tsx
 msgid "暂时读不到待处理对话"
 msgstr "暂时读不到待处理对话"
@@ -11017,6 +11064,19 @@ msgstr "更多"
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "更多操作"
 msgstr "更多操作"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "更换"
+msgstr "更换"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "更换轻量任务模型"
+msgstr "更换轻量任务模型"
+
+#: src/components/chat/Composer.tsx
+#: src/components/models/ModelDefaults.tsx
+msgid "更换默认模型"
+msgstr "更换默认模型"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "更改"
@@ -11494,6 +11554,10 @@ msgstr "本人录入"
 msgid "本人确认"
 msgstr "本人确认"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "本人私聊"
+msgstr "本人私聊"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
 msgstr "本会话产物汇总"
@@ -11648,6 +11712,10 @@ msgstr "松开就加进来，单个不超过 32 MB"
 msgid "查一件事"
 msgstr "查一件事"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "查找型号或执行器"
+msgstr "查找型号或执行器"
+
 #: src/components/models/AvailabilityPanel.tsx
 msgid "查找执行器或模型"
 msgstr "查找执行器或模型"
@@ -11697,6 +11765,10 @@ msgstr "查看仓库清单"
 #: src/components/home/TaskPane.tsx
 msgid "查看任务：{0}"
 msgstr "查看任务：{0}"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "查看例外"
+msgstr "查看例外"
 
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
@@ -11879,6 +11951,7 @@ msgstr "查看草稿"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/home/HomeNotices.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -12231,10 +12304,6 @@ msgstr "正在加载指令…"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在加载改动…"
 msgstr "正在加载改动…"
-
-#: src/pages/ModelsPage.tsx
-msgid "正在加载档位配置…"
-msgstr "正在加载档位配置…"
 
 #: src/pages/TelemetryPage.tsx
 msgid "正在加载用量报表…"
@@ -12906,6 +12975,10 @@ msgstr "没有匹配的事项。"
 #: src/pages/RepositoriesPage.tsx
 msgid "没有匹配的仓库"
 msgstr "没有匹配的仓库"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "没有匹配的型号。可在高级设置中输入自定义 ID。"
+msgstr "没有匹配的型号。可在高级设置中输入自定义 ID。"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有匹配的子目录"
@@ -14840,6 +14913,7 @@ msgstr "简洁结果卡片"
 msgid "算做完"
 msgstr "算做完"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/SettingsPage.tsx
 msgid "管理"
 msgstr "管理"
@@ -14851,6 +14925,10 @@ msgstr "管理关联"
 #: src/components/models/AvailabilityPanel.tsx
 msgid "管理可用的执行器和模型"
 msgstr "管理可用的执行器和模型"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "管理备用模型"
+msgstr "管理备用模型"
 
 #: src/pages/SkillCard.tsx
 msgid "管理技能"
@@ -15979,6 +16057,10 @@ msgstr "请先授权工具"
 msgid "请先试运行"
 msgstr "请先试运行"
 
+#: src/components/chat/Composer.tsx
+msgid "请先选择支持默认模型的设备"
+msgstr "请先选择支持默认模型的设备"
+
 #: src/components/MissionReview.tsx
 msgid "请到事项页核对当前结果"
 msgstr "请到事项页核对当前结果"
@@ -16223,10 +16305,6 @@ msgstr "调整菜单"
 msgid "调整预览宽度"
 msgstr "调整预览宽度"
 
-#: src/pages/ModelsPage.tsx
-msgid "调整默认档位"
-msgstr "调整默认档位"
-
 #: src/components/chat/chatUtils.ts
 msgid "调用受控凭据"
 msgstr "调用受控凭据"
@@ -16327,6 +16405,10 @@ msgstr "跟随 CLI 默认{0}"
 msgid "跟随总台电脑（{hubZone}）"
 msgstr "跟随总台电脑（{hubZone}）"
 
+#: src/components/models/TierSheet.tsx
+msgid "跟随执行器默认型号"
+msgstr "跟随执行器默认型号"
+
 #: src/components/shell/Frame.tsx
 #: src/pages/AppearanceCard.tsx
 #: src/pages/OverviewPage.tsx
@@ -16337,6 +16419,12 @@ msgstr "跟随系统"
 #: src/components/models/TierSheet.tsx
 msgid "跟随默认"
 msgstr "跟随默认"
+
+#: src/components/models/ModelDefaults.tsx
+#: src/components/models/TierSheet.tsx
+#: src/pages/ChannelsPage.tsx
+msgid "跟随默认模型"
+msgstr "跟随默认模型"
 
 #: src/components/chat/chatUtils.ts
 msgid "跨会话发送"
@@ -16369,6 +16457,10 @@ msgstr "转为新事项"
 #: src/components/chat/TakeOver.tsx
 msgid "转到自己的终端"
 msgstr "转到自己的终端"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "轻量任务"
+msgstr "轻量任务"
 
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
@@ -17182,6 +17274,10 @@ msgstr "这是草稿。每条都能直接改，不像你的就去掉，点「依
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 
+#: src/components/chat/Composer.tsx
+msgid "这条也切换"
+msgstr "这条也切换"
+
 #: src/components/chat/TakeOver.tsx
 msgid "这条对话在「{node}」上。选之前什么都不会变。"
 msgstr "这条对话在「{node}」上。选之前什么都不会变。"
@@ -17472,6 +17568,10 @@ msgstr "送达率仅计最终成功与失败"
 #: src/components/MissionActions.tsx
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 msgstr "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "适用于新对话和新任务"
+msgstr "适用于新对话和新任务"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "适用前提"
@@ -17956,6 +18056,10 @@ msgstr "限流暂停"
 msgid "随总台更新"
 msgstr "随总台更新"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "随设备默认"
+msgstr "随设备默认"
+
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
 msgstr "隔多久"
@@ -18331,6 +18435,10 @@ msgstr "高级：备份哪些文件"
 msgid "高级：接入模式"
 msgstr "高级：接入模式"
 
+#: src/pages/ModelsPage.tsx
+msgid "高级设置"
+msgstr "高级设置"
+
 #: src/components/shell/dots.ts
 msgid "黄色"
 msgstr "黄色"
@@ -18384,16 +18492,7 @@ msgstr "默认执行档位"
 msgid "默认排队"
 msgstr "默认排队"
 
-#. placeholder {0}: defaultTier.name
-#. placeholder {1}: harnessDisplayName(defaultTier.candidates[0]?.harness)
-#. placeholder {2}: resolveCandidateModelLabel(defaultTier.candidates[0] ?? { harness: "codex" }, nodes)
-#. placeholder {3}: effortShort(defaultTier.candidates[0]?.effort)
-#: src/pages/ModelsPage.tsx
-msgid "默认档位「{0}」优先走 {1} · {2} · {3}。"
-msgstr "默认档位「{0}」优先走 {1} · {2} · {3}。"
-
 #: src/pages/ChannelsPage.tsx
-#: src/pages/ModelsPage.tsx
 msgid "默认档位的候选已移除，请恢复或更换候选。"
 msgstr "默认档位的候选已移除，请恢复或更换候选。"
 
@@ -18401,14 +18500,17 @@ msgstr "默认档位的候选已移除，请恢复或更换候选。"
 #: src/components/chat/Talk.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "默认模型"
 msgstr "默认模型"
 
-#: src/pages/ModelsPage.tsx
-msgid "默认派发策略"
-msgstr "默认派发策略"
+#. placeholder {0}: primary.model || harnessDisplayName(primary.harness)
+#. placeholder {1}: session.Model || harnessDisplayName(session.Harness)
+#: src/components/chat/Composer.tsx
+msgid "默认模型已改为 {0}。这条仍用 {1}。切换会新开执行器会话，带上摘要。"
+msgstr "默认模型已改为 {0}。这条仍用 {1}。切换会新开执行器会话，带上摘要。"
 
 #: src/pages/SkinEditor.tsx
 msgid "默认等宽字体"

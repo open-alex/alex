@@ -84,7 +84,14 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 		picked = cmp.Or(picked, last.Tier)
 	}
 	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
-	for _, t := range h.GetModelTiers(ctx) {
+	tiers := h.GetModelTiers(ctx)
+	for _, t := range tiers {
+		// The daily primary can differ from the first entry of the saved
+		// tier. Use it only for a default reference, never an explicit tier.
+		if t.IsDefault && t.ID != picked && t.Daily != nil {
+			t = primaryTier(tiers)
+			t.ID = "default"
+		}
 		i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness })
 		switch here := t.ID == picked; {
 		case i < 0 && here && !t.IsDefault:
@@ -93,6 +100,9 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 			selected = t.ID
 			req.Model, req.Effort = t.Candidates[i].Model, t.Candidates[i].Effort
 		}
+	}
+	if selected == "" {
+		req.Model = sharedModels(tiers).ExecutorModels[req.Harness]
 	}
 	if readErr == nil && !req.PickedNode && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
 		req.NodeName = "" // the page repeats where the conversation is

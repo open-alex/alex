@@ -38,7 +38,7 @@ import { toast } from "@/components/shell/Toast";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { asideFrom, asideIn, beginAside, takeWords, useAside } from "@/lib/aside";
 import { useAttachments } from "@/lib/attachments";
-import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
+import { goOn, overrideOf, runsOn, tierOf, turnTiers, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
 import { branchBox, branchOfBox, contents, isGoing, NEW, unopened, noDevice, readDraft, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useSetTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
@@ -252,10 +252,11 @@ export function ChatPage() {
     return {
       thread_id: unopened(id) ? undefined : id,
       fork: from || undefined,
+      use_default: mine.useDefault || undefined,
       side: (!!from && !!(here.side || asideFrom(from))) || undefined,
       ...(now && !mine.tier
         // 单换执行器时由总台核对原设备。需要换机时先让本人选。
-        ? { ...goOn(runsOn(now, nodes), over, nodes, tiers.find((t) => t.id === now.Tier && t.candidates.some((c) => c.harness === over.harness)) ?? tiers.find((t) => t.id === tierOf(mine, tiers))), ...(over.harness && !over.node && { node: undefined }) }
+        ? { ...goOn(runsOn(now, nodes), over, nodes, turnTiers(mine, tiers, now).active), ...(over.harness && !over.node && { node: undefined }) }
         : {
             tier: await tierToSend(qc, tierOf(mine, tiers)),
             node: over.node || undefined,

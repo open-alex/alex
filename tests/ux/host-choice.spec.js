@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { runBy } from "./home.js";
+import { runBy, tiers } from "./home.js";
 
 test.use({ entry: "domain", initialPermission: "auto" });
 const headers = { "X-Alex-Web": "1" };
@@ -21,6 +21,44 @@ async function begin(page, request, cwd) {
 }
 
 for (const width of [1440, 390]) {
+  test(`换档位保留已选设备，再换执行器沿用该档的型号与强度 ${width}`, async ({ page, site, request }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const remote = await connect(site.hub, "laptop", await pair(request, "laptop"), {
+      harnesses: ["fake", "cc"].map(Harness => ({ Harness, Status: "ready" })),
+    });
+    try {
+      const configure = async (id, candidates) => {
+        const saved = await request.put("/api/v1/tiers/" + id, { headers, data: { candidates, is_default: id === "workhorse" } });
+        expect(saved.ok(), await saved.text()).toBeTruthy();
+      };
+      await configure("workhorse", [{ harness: "cc", model: "daily", effort: "low" }]);
+      await configure("frontier", [{ harness: "fake", model: "first" }, { harness: "cc", model: "second", effort: "high" }]);
+      const session = await begin(page, request);
+      const post = async (words) => {
+        await box(page).fill(words);
+        const sending = page.waitForRequest("**/api/v1/chat/send");
+        await send(page);
+        return (await sending).postDataJSON();
+      };
+      await runBy(page, { on: "laptop" });
+      await (await tiers(page)).getByRole("menuitemradio", { name: /^最强推理/ }).click();
+      expect(await post("换档")).toMatchObject({ node: "laptop", tier: "frontier", picked_node: true });
+      const first = await remote.turn();
+      expect(first).toMatchObject({ harness: "fake", model: "first" });
+      remote.report(first, "assistant.message", { text: "已换档" });
+      remote.report(first, "session.completed", {});
+      await expect(page.getByText("已换档", { exact: true })).toBeVisible();
+      await expect.poll(async () => (await session()).Tier).toBe("frontier");
+      await page.reload();
+      await runBy(page, { by: "Claude Code" });
+      await expect(page.locator("[data-will-move]")).toContainText("second");
+      expect(await post("换执行器")).toMatchObject({ harness: "cc", model: "second", effort: "high" });
+      const second = await remote.turn();
+      expect(second).toMatchObject({ thread_id: first.thread_id, harness: "cc", model: "second", effort: "high" });
+      remote.report(second, "session.completed", {});
+    } finally { remote.leave(); }
+  });
+
   test(`只换执行器，唯一设备也要确认，取消保留草稿，确认只发一次 ${width}`, async ({ page, site, request }) => {
     await page.setViewportSize({ width, height: 850 });
     const remote = await connect(site.hub, "laptop", await pair(request, "laptop"), { harnesses: [{ Harness: "cc", Status: "ready" }] });

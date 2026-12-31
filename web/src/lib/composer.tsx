@@ -47,7 +47,8 @@ export async function tierToSend(qc: QueryClient, chosen: string): Promise<strin
   };
   const tiers = await Promise.race([read(), pause(5000)]);
   late = true;
-  return (tiers?.find((t) => t.is_default) ?? tiers?.[0])?.id;
+  const main = tiers?.find((t) => t.is_default) ?? tiers?.[0];
+  return main?.daily ? "default" : main?.id;
 }
 
 /** 一台设备都没连上。总台这时不收新的活，也不替人留着，所以话先留在这一页，有设备连上再交出去。 */

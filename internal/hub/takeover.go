@@ -204,7 +204,7 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	}
 	permitted := anyOf(input.nodes)
 	find := func(among spots, fits func(domain.ModelCandidate, domain.Node) bool) (domain.Node, domain.ModelCandidate, error) {
-		n, c, _, err := h.resolveTierCandidateExcluding(ctx, sess.Tier, "", "", "", input.labels, func(c domain.ModelCandidate, n domain.Node) bool {
+		n, c, _, err := h.resolveTierCandidateExcluding(ctx, sess.Tier, "", "", modelPick{}, input.labels, func(c domain.ModelCandidate, n domain.Node) bool {
 			return permitted.has(n.ID) && !input.spent(c.Harness) && fits(c, n)
 		}, domain.Session{NodeID: sess.NodeID}, among)
 		return n, c, err

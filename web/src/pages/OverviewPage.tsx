@@ -33,7 +33,7 @@ import { useOnly } from "@/components/topics/only";
 import { NoLines, TopicBar, useMatter } from "@/components/topics/TopicBar";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
-import { goOn as resume, runsOn, overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
+import { goOn as resume, runsOn, overrideOf, tierOf, turnTiers, useChoice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
 import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useSetTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { openPalette } from "@/shell/CommandPalette";
@@ -147,7 +147,7 @@ export function OverviewPage() {
       const payload = {
         ...contents(it),
         ...(current ? {
-          ...resume(runsOn(current, nodes), over, nodes, tiersQ.data?.tiers.find((t) => t.id === tierOf(picked, tiersQ.data.tiers))),
+          ...resume(runsOn(current, nodes), over, nodes, turnTiers(picked, tiersQ.data?.tiers ?? [], current).active),
           ...(over.harness && !over.node && { node: undefined }),
         } : {
           tier: await tierToSend(qc, tierOf(picked, tiersQ.data?.tiers ?? [])),

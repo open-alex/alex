@@ -355,3 +355,31 @@ func TestTheNamedExecutorKeepsThePickedTier(t *testing.T) {
 		mac.done(cmd)
 	}
 }
+
+// An explicit tier and the daily primary can share a tier record while
+// referring to different models. Switching executors must respect that choice.
+func TestNamedExecutorRespectsDailyAndExplicitTier(t *testing.T) {
+	h, mac := ownerDesk(t)
+	tiers := savedModels(t.Context(), h)
+	for i := range tiers {
+		tier := &tiers[i]
+		tier.IsDefault = tier.ID == "frontier"
+		if tier.IsDefault {
+			tier.Candidates = []domain.ModelCandidate{{Harness: "pi", Model: "explicit"}, {Harness: "cc", Model: "start"}}
+			tier.Daily = &domain.ModelCandidate{Harness: "pi", Model: "daily"}
+		}
+	}
+	if _, err := persistModels(t.Context(), h, tiers, "frontier"); err != nil {
+		t.Fatal(err)
+	}
+	d := sorted(t, h)
+	for i, tc := range []struct{ tier, model string }{{"frontier", "explicit"}, {"default", "daily"}} {
+		first := tell(t, h, "", "在当前档位开始", map[string]any{"node": "mac", "tier": tc.tier, "harness": "cc"})
+		mac.rest(i*2 + 1)
+		d.names("让 Pi 接手", 1)
+		tell(t, h, first.ThreadID, "让 Pi 接手", nil)
+		if got := mac.rest(i*2 + 2); got.Harness != "pi" || got.Model != tc.model {
+			t.Fatalf("tier %s: got %s %s", tc.tier, got.Harness, got.Model)
+		}
+	}
+}

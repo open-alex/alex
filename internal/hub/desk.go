@@ -147,25 +147,15 @@ func deskFor(ctx context.Context, h *Hub, req SendRequest) (domain.ThreadID, boo
 	return tid, err == nil
 }
 
-// deskRuns picks who sits at the desk: the strongest there is, and rather one that hears
-// what is said while it works. What came with the words is only the last resort.
+// The desk has its own optional tier. The owner's per-message choices
+// still travel with the work it hands out.
 func deskRuns(ctx context.Context, h *Hub, req *SendRequest, on []domain.NodeID) bool {
-	among, tier := anyOf(on), tierOf(ctx, h, *req)
-	for _, by := range []struct {
-		tier string
-		runs domain.HarnessKind
-	}{{"frontier", domain.HarnessCodex}, {"frontier", ""}, {req.Tier, req.Harness}, {"", ""}} {
-		if by.runs != "" && by.tier == "frontier" && !slices.ContainsFunc(h.GetModelTiers(ctx), func(t domain.ModelTier) bool {
-			return t.ID == by.tier && slices.ContainsFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == by.runs })
-		}) {
-			continue // he has taken it out of that tier
-		}
-		if _, _, _, err := h.resolveTierCandidate(ctx, by.tier, "", by.runs, nil, domain.Session{PermissionMode: tier}, among); err == nil {
-			req.Tier, req.Harness, req.Nodes = by.tier, by.runs, on
-			return true
-		}
+	tier := cmp.Or(sharedModels(h.GetModelTiers(ctx)).DeskTier, "default")
+	if _, _, _, err := h.resolveTierCandidate(ctx, tier, "", "", nil, domain.Session{PermissionMode: tierOf(ctx, h, *req)}, anyOf(on)); err != nil {
+		return false
 	}
-	return false
+	req.Tier, req.Harness, req.Nodes = tier, "", on
+	return true
 }
 
 // toDesk shares one classification budget between stopping, continuing a

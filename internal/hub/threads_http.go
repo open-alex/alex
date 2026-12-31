@@ -217,6 +217,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			th, latestSess, window := view.Thread, view.Session, view.Window
 			th.Title = feishu.CleanThreadTitle(th.Title)
 			if latestSess != nil {
+				latestSess.FollowsDefault = followsDefault(r.Context(), h, latestSess.ID)
 				latestSess.PermissionMode = asLeft(r.Context(), h, *latestSess)
 			}
 			msgs, older, newer := window.Messages, window.Older, window.Newer

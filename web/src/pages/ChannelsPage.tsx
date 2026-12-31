@@ -113,7 +113,7 @@ export function ChannelsPage() {
   const [manualAppID, setManualAppID] = useState("");
   const [manualSecret, setManualSecret] = useState("");
   const [manualOwner, setManualOwner] = useState("");
-  const [manualTier, setManualTier] = useState("workhorse");
+  const [manualTier, setManualTier] = useState("default");
   const [manualWindow, setManualWindow] = useState("10");
   const [manualShowProcess, setManualShowProcess] = useState(false);
   const [manualMode, setManualMode] = useState<"ws" | "lark_cli" | "http">("ws");
@@ -123,7 +123,7 @@ export function ChannelsPage() {
 
   // Connected inline quick-settings state
   const [quickWindow, setQuickWindow] = useState("10");
-  const [quickTier, setQuickTier] = useState("workhorse");
+  const [quickTier, setQuickTier] = useState("default");
   const [quickShowProcess, setQuickShowProcess] = useState(false);
   const [quickDirty, setQuickDirty] = useState(false);
   const validWindow = (value: string) => Number.isSafeInteger(Number(value)) && Number(value) > 0;
@@ -134,7 +134,7 @@ export function ChannelsPage() {
   useEffect(() => {
     if (!savedCfg || quickDirty) return;
     setQuickWindow(String(savedCfg.context_window ?? 10));
-    setQuickTier(savedCfg.default_tier || "workhorse");
+    setQuickTier(savedCfg.default_tier || "default");
     setQuickShowProcess(savedCfg.show_process ?? false);
   }, [savedCfg, quickDirty]);
 
@@ -146,8 +146,8 @@ export function ChannelsPage() {
   const disabledTiers = useUnavailableTiers(tiersQ.data?.tiers ?? []);
   const tierOptions = useMemo(() => {
     const list = tiersQ.data?.tiers ?? [];
-    if (list.length === 0) return [{ value: "workhorse", label: language === "en" ? t`日常主力 (workhorse)` : t`日常主力` }];
-    return list.map((t) => ({ value: t.id, label: language === "en" ? `${t.name} (${t.id})` : t.name, disabled: disabledTiers.has(t.id) }));
+    const follow = { value: "default", label: t`跟随默认模型` };
+    return [follow, ...list.map((t) => ({ value: t.id, label: language === "en" ? `${t.name} (${t.id})` : t.name, disabled: disabledTiers.has(t.id) }))];
   }, [tiersQ.data, disabledTiers]);
 
   const scopesJSON = status?.scopes_json || JSON.stringify({ scopes: { tenant: RECOMMENDED_SCOPES, user: [] } }, null, 2);
@@ -159,7 +159,7 @@ export function ChannelsPage() {
     setManualAppID(savedCfg?.app_id || "");
     setManualSecret("");
     setManualOwner(savedCfg?.owner_open_id || "");
-    setManualTier(savedCfg?.default_tier || "workhorse");
+    setManualTier(savedCfg?.default_tier || "default");
     setManualWindow(String(savedCfg?.context_window ?? 10));
     setManualShowProcess(savedCfg?.show_process ?? false);
     setManualMode((savedCfg?.mode === "lark_cli" || savedCfg?.mode === "http") ? savedCfg.mode : "ws");
@@ -278,7 +278,7 @@ export function ChannelsPage() {
         owner_open_id: staleOwner ? "" : manualOwner.trim(),
         base_url: manualMode === "http" ? manualBaseURL.trim() : "",
         context_window: Number(manualWindow),
-        default_tier: manualTier || "workhorse",
+        default_tier: manualTier || "default",
         show_process: manualShowProcess,
         app_secret: manualSecret.trim() || undefined,
         start_now: true,
@@ -302,7 +302,7 @@ export function ChannelsPage() {
       return api.updateFeishuConfig({
         ...savedCfg,
         context_window: Number(quickWindow),
-        default_tier: quickTier || "workhorse",
+        default_tier: quickTier || "default",
         show_process: quickShowProcess,
       });
     },

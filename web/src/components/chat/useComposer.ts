@@ -4,7 +4,7 @@ import { useAvailability } from "@/components/models/availability";
 import { tiersIn, whoRuns } from "@/components/models/modelUtils";
 import { notSent } from "@/components/Unheard";
 import { useAttachments } from "@/lib/attachments";
-import { runsOn, tierOf, useChoice } from "@/lib/choice";
+import { runsOn, turnTiers, useChoice } from "@/lib/choice";
 import { useSent, useTextDraft } from "@/lib/composer";
 
 export interface Box {
@@ -37,7 +37,7 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const available = useAvailability(useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? []);
   const { nodes } = available;
   const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [];
-  const tierId = (!choice.tier && tiers.find((t) => t.id === session?.Tier && t.candidates.some((c) => c.harness === override.harness))?.id) || tierOf(choice, tiers);
+  const { tierId, effective } = turnTiers(choice, tiers, session);
 
   const picked = choice.permission ?? permission.sent;
   const mode = picked ?? permission.usual;
@@ -45,7 +45,7 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   // Where the owner wants to be asked, Antigravity hands over to somebody who does.
   const stays = !choice.tier && !(mode === "default" && session?.Harness === "agy") && session;
   const now = session && !choice.tier ? runsOn(session, nodes) : undefined;
-  const usable = tiersIn(mode, available.tiers(tiers));
+  const usable = tiersIn(mode, available.tiers(effective));
   const runs = whoRuns(nodes, usable, tierId, {
     mode,
     harness: override.harness || (stays && stays.Harness) || "",
@@ -58,5 +58,5 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const device = override.node || sessionNode;
   const written = text.trim().length > 0 || files.assetIds.length > 0;
   const wrong = problem ?? (lost.box && notSent(lost.box));
-  return { available, text, setText, files, choice, choose, override, lost, nodes, usable, tierId, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
+  return { tiers, available, text, setText, files, choice, choose, override, lost, nodes, usable, tierId, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };
 }

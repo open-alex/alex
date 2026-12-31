@@ -66,7 +66,7 @@ func hostFits(ctx context.Context, h *Hub, req SendRequest, id domain.NodeID) er
 		return err
 	}
 	if req.Tier != "" {
-		_, _, _, err = h.resolveTierModel(ctx, req.Tier, string(id), req.Harness, req.Model, req.Labels, domain.Session{PermissionMode: req.PermissionMode}, nil)
+		_, _, _, err = h.resolveTierModel(ctx, req.Tier, string(id), req.Harness, modelPick{req.Model, req.Effort}, req.Labels, domain.Session{PermissionMode: req.PermissionMode}, nil)
 		return err
 	}
 	a, err := h.nodes.availability(ctx)
