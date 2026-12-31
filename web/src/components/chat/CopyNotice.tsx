@@ -33,6 +33,8 @@ export function CopyNotice({ copy, now, busy, onLook }: {
     if (working) worked.current = Date.now();
   });
   if (diff && !diff.isolated) return null;
+  // 页面上放不回的设备，副本里没东西可交付时他什么也做不了，做到一半也不占一条。
+  if (diff?.read_only && !awaitsReturn(diff) && !diff.saved_branch) return null;
   // 只问了问题的，副本里没有什么要放的，不占一条。刚做完还没数出来的先留着，免得没了又回来。
   const unseen = !!error && !diff;
   const counting = worked.current > 0 && dataUpdatedAt <= worked.current;
