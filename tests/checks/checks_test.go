@@ -471,6 +471,7 @@ func TestRegressionFailsWithAnyOfItsParts(t *testing.T) {
 	repo := t.TempDir()
 	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
 	for name, body := range map[string]string{
+		"tests/ux/evidence.py":      read(t, "../ux/evidence.py"),
 		"tests/ux/offline-vars.txt": read(t, "../ux/offline-vars.txt"),
 		"tests/linux.sh":            "if [[ $LINUX == 3 ]]; then mkdir -p \"$1\"; echo '{\"result\":\"not_run\"}' >\"$1/result.json\"; fi\nexit $LINUX\n",
 		"tests/ux/build.sh":         "mkdir -p \"$1/bin\"\nprintf '#!/bin/bash\\nexit $EVAL\\n' >\"$1/bin/alex\"\nchmod +x \"$1/bin/alex\"\n",
@@ -843,7 +844,7 @@ for src in ("internal/node/outsider_native_test.go", "internal/adapter/workspace
 
 func TestOfflineEntryPoints(t *testing.T) {
 	repo, fake := t.TempDir(), t.TempDir()
-	for _, name := range []string{"fast.py", "go-tests.sh", "go-names.py", "offline-vars.txt"} {
+	for _, name := range []string{"fast.py", "evidence.py", "go-tests.sh", "go-names.py", "offline-vars.txt"} {
 		write(t, filepath.Join(repo, "tests/ux", name), read(t, "../ux", name))
 	}
 	// Let the selector discover a live-named Go test. Stand-ins stop before

@@ -104,7 +104,7 @@ assert expected == selected, (selected, expected)
 func TestWatchScope(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
-	for _, file := range []string{"fast.py", "go-names.py", "offline-vars.txt"} {
+	for _, file := range []string{"fast.py", "evidence.py", "go-names.py", "offline-vars.txt"} {
 		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
 	}
 	write(t, filepath.Join(repo, "tests/ux/build.sh"), "echo BUILD_PROBE; exit 2\n")

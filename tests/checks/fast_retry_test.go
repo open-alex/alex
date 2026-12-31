@@ -15,7 +15,7 @@ import (
 func TestFastRetry(t *testing.T) {
 	t.Parallel()
 	repo, fake := t.TempDir(), t.TempDir()
-	for _, file := range []string{"fast.py", "offline-vars.txt", "gates.py", "go-names.py"} {
+	for _, file := range []string{"fast.py", "evidence.py", "offline-vars.txt", "gates.py", "go-names.py"} {
 		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
 	}
 	for _, file := range []string{"docs/design/prototypes/managed.html", "internal/decide/cases.json",

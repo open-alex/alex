@@ -14,6 +14,7 @@ while IFS= read -r key; do unset "$key"; done < tests/ux/offline-vars.txt
 mkdir -p .alex-test
 out=$(mktemp -d "$PWD/.alex-test/regression-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "回归证据 $out"
+python3 tests/ux/evidence.py "$out"
 mkdir "$out/feishu"
 export ALEX_MOTION_EVIDENCE="$out/feishu"
 if [[ $mode == feishu ]]; then
