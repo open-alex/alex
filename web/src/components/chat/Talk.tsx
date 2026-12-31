@@ -345,7 +345,10 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       if (stop)
         return (
           <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
-            acts={stop.next && <button type="button" className="btn sm" onClick={() => onPutBack(m)}>{t`放回输入框`}</button>}>
+            acts={stop.next && <>
+              {stop.fresh_session && <button type="button" className="btn sm primary" disabled={!onGoOn} onClick={onGoOn}>{t`换新会话接着做`}</button>}
+              <button type="button" className="btn sm" onClick={() => onPutBack(m)}>{t`放回输入框`}</button>
+            </>}>
             {stop.open && <p>{stop.detail}</p>}
           </Failed>
         );

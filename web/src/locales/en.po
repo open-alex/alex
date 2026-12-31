@@ -9765,6 +9765,10 @@ msgstr "Back to the default model"
 msgid "换掉「{0}」"
 msgstr "Replaces \"{0}\""
 
+#: src/components/chat/Talk.tsx
+msgid "换新会话接着做"
+msgstr "Continue in a new session"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "换行"
 msgstr "Wrap"

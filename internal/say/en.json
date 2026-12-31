@@ -61,7 +61,7 @@
   "模型服务没有接受这次请求": "The model service rejected this request",
   "%s查看原因，调整输入或换个模型后重发": "%s and check the details, then edit the request or switch models and send again",
   "图片太大，模型收不下": "The image is too large for the model",
-  "%s缩小图片后重发。如果图片在历史消息里，请新开对话": "%s and resize the image before resending. If it is in the chat history, start a new chat",
+  "%s换新会话，带上摘要接着做，不带之前的图片。还需要图片时，请缩小后重发": "%s and continue in a new session with a summary and no previous images. If you still need the image, resize it and send it again",
   "请输入不含凭据的有效 Git 地址，市场不能重复且最多 32 个": "Enter a valid Git address without credentials. Up to 32 distinct marketplaces are allowed.",
   "请先卸载此市场的插件": "Uninstall this marketplace’s plugins first.",
   "设备无法保存插件文件": "The device could not save the plugin files.",

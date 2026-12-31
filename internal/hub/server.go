@@ -484,6 +484,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		fresh = say.T("你选了重新开始")
 	}
 	var priorSess *domain.Session
+	var skipImages bool
 	if req.ThreadID != "" {
 		if latest, lErr := h.store.GetLatestSessionByThread(ctx, req.ThreadID); lErr == nil {
 			if latest, err = goesOnIn(ctx, h, req, latest); err != nil {
@@ -498,6 +499,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 				return SendResult{}, err
 			}
 			fresh = cmp.Or(fresh, gone)
+			skipImages = say.Is(gone, "原会话太大，模型收不下")
 		}
 	}
 	// What a session has heard cannot be taken back from it.
@@ -1120,7 +1122,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 				from, why = *priorSess, "" // nothing came before, so nothing is missing
 			}
 		}
-		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: from, to: sess, said: words[0].ID, with: req.AssetIDs, why: why, clean: clean, taken: req.quotaNote(),
+		note, notice, before, err = handOver(ctx, h, handoff{thread: th, from: from, to: sess, said: words[0].ID, with: req.AssetIDs, why: why, clean: clean, skipImages: skipImages, taken: req.quotaNote(),
 			allowed: owner && th.AgentID == ag.ID && th.PersonaID == per.ID, shared: ownerData.Shared, private: privateContext, task: req.firing != nil})
 	} else if reuseExisting {
 		m := handoff{thread: th, to: sess, said: words[0].ID, shared: ownerData.Shared, private: privateContext}

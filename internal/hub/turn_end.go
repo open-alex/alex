@@ -103,8 +103,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		_ = json.Unmarshal(ev.Payload, &p)
 		// Do not reopen a native session which will send the rejected image again.
-		if p.ErrorClass == domain.ErrProtocol && imageLimit.MatchString(p.Message) {
-			p.ErrorClass = domain.ErrTooLarge
+		if rejectedImage(p.ErrorClass, p.Message) {
+			p.ErrorClass = domain.ErrImageTooLarge
 		}
 		p.ResetsAt = believable(p.ResetsAt, h.now())
 		p.Message = fitToShow(p.ErrorClass, p.Message) // an older device sends it as it is

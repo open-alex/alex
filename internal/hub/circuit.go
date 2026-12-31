@@ -60,7 +60,7 @@ func (cb *CircuitBreaker) RecordSuccess(nodeID domain.NodeID, harness domain.Har
 // neither is a model that the account does not have or a conversation that got too large.
 func (cb *CircuitBreaker) RecordFailure(nodeID domain.NodeID, harness domain.HarnessKind, errClass domain.ErrorClass, msg string) {
 	switch errClass {
-	case domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrPolicyBlocked, domain.ErrModel, domain.ErrTooLarge:
+	case domain.ErrNoWorkdir, domain.ErrNotReady, domain.ErrPolicyBlocked, domain.ErrModel, domain.ErrTooLarge, domain.ErrImageTooLarge:
 		return
 	}
 	now := cb.now()
