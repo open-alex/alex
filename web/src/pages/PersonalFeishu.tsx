@@ -4,7 +4,6 @@ import { useState } from "react";
 import { groupsApi } from "@/api/groups";
 import { reqJSON, webHeaders } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
-import { TextField } from "@/components/affect/text-field-clean";
 
 type Binding = {
   Name: string; Provider: string; Tenant: string; Account: string; Pin: string;
@@ -19,19 +18,19 @@ type Source = {
     Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;
     GapCount: number; GapFrom?: string; GapTo?: string;
   };
-  Rule: { Chat: string; Sender: string; Instruction: string; Executor: string; Harness: string };
+  Rules?: Delegation[]; Progress?: Record<string, Progress>;
 };
 type Entry = {
   Review?: string; NoteID?: string; Revision?: string;
   Transfer: { ID: string; By: string; Room: string; Chat: string; Summary: string; Until: number; Receipt: string };
-  Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
+  Thread?: string; Due?: number; RuleID?: string; Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
 };
 type Citation = {
   Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;
   Kind: string; Chat: string; Sender: string; Revision: string; At: number; Excerpt: string;
 };
-type View = { Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+type View = { Trial?: Trial; Profiles?: Device[]; Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
 type Input = { Action: string; [name: string]: unknown };
 function request(data: Input) {
   return reqJSON<View>("/api/v1/channels/feishu/personal", {
@@ -170,13 +169,134 @@ export function PersonalKnowledge() {
   </details>;
 }
 
-function Archive({ source: s, devices, refresh }: { source: Source; devices: Device[]; refresh: () => void }) {
+type Delegation = {
+  ID: string; Label: string; ProfileName: string; Model: string; Executor: string; Harness: string;
+  Chat: string; Sender: string; Thread: string; Anchor: string; Instruction: string;
+  DelaySeconds: number; Hourly: number; Until: number; Once: boolean;
+};
+type Progress = { Waiting: number; Running: number; Drafts: number; Review: number; Calls: number; Next: number; Last: number };
+type Trial = { Pin: string; At: number; Matches: number; Sample: number; Rule: Delegation };
+
+function Scope({ rule: r, devices }: { rule: Delegation; devices: Device[] }) {
+  const target = r.Anchor ? t`只跟进对消息 ${r.Anchor} 的直接回复` : r.Thread ? t`只跟进话题 ${r.Thread}` : t`该人在此会话的全部新消息`;
+  return <div className={small}>
+    <p>{r.Chat} · {r.Sender} · {target}</p>
+    <p>{r.ProfileName || t`个人拟稿助理`} · {devices.find(d => d.ID === r.Executor)?.Name || r.Executor} · {r.Harness} {r.Model}</p>
+    <p>{r.Once ? t`只处理一次` : r.Hourly ? t`每小时最多 ${r.Hourly} 次` : t`沿用原委托`}
+      {r.DelaySeconds > 0 && t`，等待 ${r.DelaySeconds} 秒`}{r.Until > 0 && t`，截至 ${date(r.Until)}`}</p>
+    <p>{r.Instruction}</p>
+  </div>;
+}
+
+function RuleLog({ source, rule }: { source: string; rule: string }) {
+  const [open, setOpen] = useState(false);
+  const rows = useQuery({
+    queryKey: ["personal-work", source, rule],
+    queryFn: () => request({ Action: "work", ID: source, RuleID: rule }),
+    enabled: open, retry: false, gcTime: 0, refetchInterval: open ? 15000 : false,
+  });
+  return <details className={small} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer text-[var(--ink-2)]">{t`处理记录`}</summary>
+    {open && rows.error && <p role="alert">{rows.error.message}</p>}
+    {open && !rows.error && rows.data?.Records?.length === 0 && <p>{t`还没有匹配的新消息。`}</p>}
+    {open && !rows.error && rows.data?.Records?.map(r => <section key={r.Key} className="mt-2 grid gap-1 border-t border-[var(--hairline)] pt-2">
+      <div>{date(r.At)} · {r.ID}</div>
+      <p className="whitespace-pre-wrap">{r.Text}</p>
+      {r.Draft && <p className="whitespace-pre-wrap text-[var(--ink)]">{t`私有草稿`} · {r.Draft}</p>}
+      {r.Task === "pending" && !!r.Due && <p>{t`最早处理时间 ${date(r.Due)}`}</p>}
+      {r.Task === "running" && <p>{t`正在拟稿`}</p>}
+      {r.Task === "review" && <p>{t`请本人核对`}</p>}
+      {r.Task === "unknown" && <p role="alert">{t`发送结果未知，请核对原群，不要重复发送。`}</p>}
+    </section>)}
+  </details>;
+}
+
+function Delegations({ source: s, devices, stop, busy }: {
+  source: Source; devices: Device[]; stop: (id: string) => void; busy: boolean;
+}) {
+  if (!s.Rules?.length) return null;
+  return <section className="grid gap-2" aria-label={t`场景委托`}>
+    {s.Rules.map(r => {
+      const p = s.Progress?.[r.ID];
+      const state = r.Until && r.Until <= Date.now() ? t`已到期` :
+        s.Gap || s.Problem || s.Resuming || s.Partial ? t`暂停处理` :
+        p?.Running ? t`正在拟稿` : r.Once && p?.Calls ? t`一次委托已使用` :
+        p?.Waiting ? t`等待处理` : t`等待新消息`;
+      return <article key={r.ID} className="grid min-w-0 gap-2 rounded-lg border border-[var(--hairline)] p-3">
+        <div className={line}>
+          <strong className="flex-1 text-sm [overflow-wrap:anywhere]">{r.Label || r.Sender}</strong>
+          <span className={small}>{state}</span>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => stop(r.ID)}>{t`接手并停止`}</Button>
+        </div>
+        <Scope rule={r} devices={devices} />
+        {p && <span className={small}>{t`已调用 ${p.Calls} 次，${p.Drafts} 条草稿，${p.Review} 条待核对`}{p.Next > 0 && t`，下次最早 ${date(p.Next)}`}</span>}
+        <RuleLog source={s.ID} rule={r.ID} />
+      </article>;
+    })}
+  </section>;
+}
+
+function DelegateForm({ s, seed, executor, harness, devices, profiles, close, refresh }: {
+  s: Source; seed: Entry; executor: string; harness: string; devices: Device[]; profiles: Device[];
+  close: () => void; refresh: () => void;
+}) {
+  const [label, setLabel] = useState("");
+  const [job, setJob] = useState("");
+  const [profile, setProfile] = useState("");
+  const [scope, setScope] = useState(seed.Thread ? "thread" : "chat");
+  const [once, setOnce] = useState(true);
+  const [hours, setHours] = useState("24");
+  const [limit, setLimit] = useState("3");
+  const [delay, setDelay] = useState("0");
+  const data = {
+    ID: s.ID, Key: seed.Key, Executor: executor, Harness: harness, Scope: scope, Hours: Number(hours),
+    Rule: { Label: label, Instruction: job, Profile: profile, Once: once, Hourly: once ? 1 : Number(limit), DelaySeconds: Number(delay) },
+  };
+  const trial = useMutation({ mutationFn: request, retry: false });
+  const enable = useMutation({ mutationFn: request, retry: false, onSuccess: () => { refresh(); close(); } });
+  const preview = JSON.stringify(trial.variables) === JSON.stringify({ Action: "preview-rule", ...data }) ? trial.data?.Trial : undefined;
+  return <div className="grid gap-2 rounded-lg border border-[var(--hairline)] p-3">
+    <strong className="text-sm">{t`新建场景委托`}</strong>
+    <label className={small}>{t`事项名称`} <input className={field} maxLength={50} value={label} onChange={e => setLabel(e.target.value)} /></label>
+    <label className={small}>{t`跟进范围`} <select className={field} value={scope} onChange={e => setScope(e.target.value)}>
+      <option value="chat">{t`这个人在本会话的新消息`}</option>
+      {seed.Thread && <option value="thread">{t`仅当前话题`}</option>}
+      <option value="reply">{t`仅直接回复这条消息`}</option>
+    </select></label>
+    <label className={small}>{t`执行档案`} <select className={field} value={profile} onChange={e => setProfile(e.target.value)}>
+      <option value="">{t`个人拟稿助理`}</option>
+      {profiles.map(p => <option key={p.ID} value={p.ID}>{p.Name}</option>)}
+    </select></label>
+    <p className={small}>{t`仅使用所选档案的职责和表达方式。只能生成私有草稿，不能调用工具、审批或发送。`}</p>
+    <textarea className={field} aria-label={t`拟稿要求`} placeholder={t`拟稿要求`} value={job} onChange={e => setJob(e.target.value)} />
+    <div className={line}>
+      <select aria-label={t`执行次数`} className={field} value={once ? "once" : "repeat"} onChange={e => setOnce(e.target.value === "once")}>
+        <option value="once">{t`只处理一次`}</option><option value="repeat">{t`持续跟进`}</option>
+      </select>
+      {!once && <label className={small}>{t`每小时上限`} <input className={field + " w-20"} type="number" min={1} max={20} value={limit} onChange={e => setLimit(e.target.value)} /></label>}
+      <label className={small}>{t`有效小时`} <input className={field + " w-20"} type="number" min={1} max={168} value={hours} onChange={e => setHours(e.target.value)} /></label>
+      <label className={small}>{t`等待秒数`} <input className={field + " w-20"} type="number" min={0} max={3600} value={delay} onChange={e => setDelay(e.target.value)} /></label>
+    </div>
+    {!executor && <span className={small}>{t`请先在上方选择执行设备。`}</span>}
+    <div className={line}>
+      <Button size="sm" variant="secondary" disabled={enable.isPending} onClick={close}>{t`取消`}</Button>
+      <Button size="sm" variant="secondary" disabled={!executor || !job.trim() || enable.isPending} loading={trial.isPending} onClick={() => trial.mutate({ Action: "preview-rule", ...data })}>{t`预演匹配`}</Button>
+    </div>
+    {(trial.error || enable.error) && <p role="alert" className={small}>{(trial.error || enable.error)?.message}</p>}
+    {preview && <div className="grid gap-2 border-t border-[var(--hairline)] pt-2">
+      <p className="text-sm">{t`最近 ${preview.Sample} 条里有 ${preview.Matches} 条符合范围。预演不调用模型，历史不会触发。`}</p>
+      <Scope rule={preview.Rule} devices={devices} />
+      <div><Button size="sm" loading={enable.isPending} onClick={() => enable.mutate({ Action: "rule", ...data, Pin: preview.Pin, PreviewAt: preview.At })}>{t`确认委托拟稿`}</Button></div>
+    </div>}
+  </div>;
+}
+
+function Archive({ source: s, devices, profiles, refresh }: { source: Source; devices: Device[]; profiles: Device[]; refresh: () => void }) {
   const [forget, setForget] = useState(false);
   const [text, setText] = useState("");
   const [executor, setExecutor] = useState("");
   const [harness, setHarness] = useState("codex");
   const [picked, setPicked] = useState("");
-  const [job, setJob] = useState("");
   const search = useMutation({ mutationFn: (Query: string) => request({ Action: "search", ID: s.ID, Query }) });
   const change = useMutation({
     mutationFn: (q: Input) => request({ ...q, ID: s.ID }),
@@ -214,10 +334,7 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
           <option value="codex">Codex</option><option value="cc">Claude Code</option>
         </select>
       </div>
-      {s.Rule.Chat && <div className={line}>
-        <span className={small}>{s.Rule.Chat} · {s.Rule.Sender} · {s.Rule.Harness} · {s.Rule.Instruction}</span>
-        <Button size="sm" disabled={busy} onClick={() => send("stop")}>{t`停止规则`}</Button>
-      </div>}
+      <Delegations source={s} devices={devices} stop={RuleID => send("stop", { RuleID })} busy={busy} />
     </div>}
     {s.Binding.Provider === "openlark" && s.Binding.HistoryDays > 0 && s.Enabled && !s.Resuming &&
       <OnlineSearch source={s} change={send} busy={busy} />}
@@ -240,12 +357,9 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
       {s.Agent && <Transfer entry={r} busy={busy} send={(op, args) => send(op, { ...args, Key: r.Key, Query: search.variables || "" })} />}
       {s.Agent && !r.Metadata && ["", "draft", "review"].includes(r.Task) && <div className={line}>
         <Button size="sm" variant="secondary" disabled={busy || !executor || !!r.NoteID} onClick={() => send("extract", { Executor: executor, Harness: harness, Key: r.Key, Query: search.variables || "" })}>{t`提炼这条记录`}</Button>
-        {r.Incoming && s.Enabled && !s.Resuming && !s.Problem && !s.Partial && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
+        {r.Incoming && s.Enabled && !s.Resuming && !s.Problem && !s.Partial && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
       </div>}
-      {picked === r.Key && s.Agent && !s.Rule.Chat && <div className={line}>
-        <TextField label={t`每次收到时让 Agent 做什么`} value={job} onChange={e => setJob(e.target.value)} />
-        <Button size="sm" disabled={busy || !job.trim() || !executor} onClick={() => send("rule", { Harness: harness, Executor: executor, Rule: { Instruction: job, Chat: r.Chat, Sender: r.Sender } })}>{t`开启自动拟稿`}</Button>
-      </div>}
+      {picked === r.Key && s.Agent && s.Enabled && !s.Gap && <DelegateForm s={s} seed={r} executor={executor} harness={harness} devices={devices} profiles={profiles} refresh={refresh} close={() => setPicked("")} />}
     </section>)}
   </article>;
 }
@@ -270,7 +384,7 @@ export function PersonalFeishu() {
     {open && <div className="mt-3 grid gap-3">
       <p className={small}>{t`个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。`}</p>
       {(list.error || connect.error) && <p role="alert" className={small}>{(list.error || connect.error)?.message}</p>}
-      {list.data?.Sources.map(s => <Archive key={s.ID} source={s} devices={devices} refresh={() => void list.refetch()} />)}
+      {list.data?.Sources.map(s => <Archive key={s.ID} source={s} devices={devices} profiles={list.data?.Profiles ?? []} refresh={() => void list.refetch()} />)}
       <div className={line}>
         <DevicePicker label={t`采集设备`} devices={devices} value={node} change={v => { setNode(v); setName(""); connect.reset(); }} />
         {sources.error ? (

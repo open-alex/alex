@@ -34,17 +34,14 @@ func (s *Store) migratePersonal(ctx context.Context) error {
  BEGIN DELETE FROM personal_terms WHERE source=old.source AND object=old.object; END;
  CREATE INDEX IF NOT EXISTS personal_recent ON personal_records(source,at DESC);
  CREATE INDEX IF NOT EXISTS personal_tasks ON personal_records(source,task,at);
- `+personalKnowledgeSQL)
+ `+personalKnowledgeSQL+personalWorkSQL)
 	return err
 }
 
-type PersonalRule struct {
-	Executor                  domain.NodeID
-	Harness                   domain.HarnessKind
-	Chat, Sender, Instruction string
-	Since                     int64
-}
 type PersonalSource struct {
+	RuleEpoch     string
+	Rules         []PersonalRule
+	Progress      map[string]RuleProgress `json:",omitempty"`
 	DeniedChats   map[string]bool
 	Online        bool
 	Coverage      larkarchive.Coverage
@@ -69,6 +66,8 @@ type PersonalTransfer struct {
 	Until                                                               int64
 }
 type PersonalRecord struct {
+	RuleID         string `json:",omitempty"`
+	Due            int64  `json:",omitempty"`
 	NoteID, Review string `json:",omitempty"`
 	Transfer       PersonalTransfer
 	larkarchive.Record
@@ -126,6 +125,7 @@ func (v *Vault) PersonalSources(ctx context.Context) ([]PersonalSource, error) {
 		if s.ID != id || s.Version != version {
 			return nil, errors.New("personal source version mismatch")
 		}
+		s.LoadRules()
 		list = append(list, s)
 	}
 	return list, rows.Err()
@@ -146,6 +146,8 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 		return e
 	}
 	defer func() { _ = tx.Rollback() }()
+	s.LoadRules()
+	s.Progress = nil
 	s.Version++
 	data, e := sealPersonal(a, "source", s)
 	if e != nil {
@@ -188,10 +190,8 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 			return e
 		}
 	}
-	if !s.Agent || !s.Enabled || s.Rule.Chat == "" || s.Gap {
-		if _, e = tx.ExecContext(ctx, "UPDATE personal_records SET task='' WHERE source=? AND task IN ('pending','running')", s.ID); e != nil {
-			return e
-		}
+	if e = stopPersonalWork(ctx, tx, s, now); e != nil {
+		return e
 	}
 	for _, r := range records {
 		if r.Kind == "message" && s.DeniedChats[r.Chat] && !r.Deleted {
@@ -215,19 +215,26 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 		if r.At < cutoff {
 			continue
 		}
-		d, e := sealPersonal(a, key, PersonalRecord{Record: r, Key: key})
+		entry := PersonalRecord{Record: r, Key: key}
+		task := ""
+		if rule, ok := s.Match(r, now); ok {
+			entry.RuleID = rule.ID
+			entry.Due = r.At + int64(rule.DelaySeconds)*1000
+			task = "pending"
+		}
+		d, e := sealPersonal(a, key, entry)
 		if e != nil {
 			return e
-		}
-		task := ""
-		rule := s.Rule
-		if s.Enabled && s.Agent && !s.Gap && r.Kind == "message" && r.Incoming && r.Live && !r.Metadata && rule.Chat != "" && rule.Chat == r.Chat && rule.Sender == r.Sender && r.Sender != "" && r.Sender != s.Binding.Account && r.At > rule.Since && r.At <= now.UnixMilli() && r.At >= now.Add(-5*time.Minute).UnixMilli() {
-			task = "pending"
 		}
 		// Only a new object can start a task. An edit invalidates an old draft.
 		ok, e = changed(tx.ExecContext(ctx, `INSERT INTO personal_records(source,object,at,data,task) VALUES(?,?,?,?,?)
   ON CONFLICT(source,object) DO UPDATE SET at=excluded.at,data=excluded.data,task=''
   WHERE personal_records.data IS NOT NULL AND excluded.at>personal_records.at`, s.ID, key, r.At, d, task))
+		if ok && e == nil && task == "pending" {
+			_, e = tx.ExecContext(ctx, `INSERT INTO personal_work(source,object,rule,due)
+ SELECT source,object,?,? FROM personal_records WHERE source=? AND object=? AND task='pending'
+ ON CONFLICT(source,object) DO NOTHING`, entry.RuleID, entry.Due, s.ID, key)
+		}
 		if ok && e == nil {
 			e = v.indexPersonal(ctx, tx, s.ID, key, PersonalRecord{Record: r})
 		}
@@ -241,12 +248,18 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 // Read directly from the encrypted account partition. Filter before returning
 // anything, even if the sweeper hasn't run since retention changed.
 func (v *Vault) PersonalSearch(ctx context.Context, s PersonalSource, query string, pending bool, now time.Time) ([]PersonalRecord, error) {
-	return v.searchPersonal(ctx, s, query, "", pending, now)
+	return v.searchPersonal(ctx, s, query, "", "", pending, now)
 }
 func (v *Vault) SearchPersonalChat(ctx context.Context, s PersonalSource, query, chat string, now time.Time) ([]PersonalRecord, error) {
-	return v.searchPersonal(ctx, s, query, chat, false, now)
+	return v.searchPersonal(ctx, s, query, chat, "", false, now)
 }
-func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, chat string, pending bool, now time.Time) ([]PersonalRecord, error) {
+func (v *Vault) PersonalWork(ctx context.Context, s PersonalSource, rule string, now time.Time) ([]PersonalRecord, error) {
+	if _, ok := s.RuleByID(rule); !ok {
+		return nil, ErrPersonalChanged
+	}
+	return v.searchPersonal(ctx, s, "", "", rule, false, now)
+}
+func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, chat, rule string, pending bool, now time.Time) ([]PersonalRecord, error) {
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
 		return nil, e
@@ -261,8 +274,20 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 		sqlText += " AND object IN (SELECT object FROM personal_terms WHERE source=? AND term IN (?, 'scan'))"
 		args = append(args, s.ID, terms[0])
 	}
+	if rule != "" {
+		sqlText += " AND object IN (SELECT object FROM personal_work WHERE source=? AND rule=?)"
+		args = append(args, s.ID, rule)
+	}
 	if pending {
-		sqlText += " AND task='pending' ORDER BY at LIMIT 1"
+		sqlText += ` AND task='pending' AND object IN (
+ SELECT object FROM (
+ SELECT w.object, row_number() OVER (PARTITION BY w.rule ORDER BY w.due,w.object) AS position
+ FROM personal_work w JOIN personal_records m ON w.source=m.source AND w.object=m.object
+ WHERE w.source=? AND w.due<=? AND m.task='pending' AND m.data IS NOT NULL
+ ) WHERE position=1
+ ) ORDER BY at,object LIMIT 32`
+		args = append(args, s.ID)
+		args = append(args, now.UnixMilli())
 	} else {
 		sqlText += " ORDER BY at DESC,object"
 	}
@@ -283,7 +308,7 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 		if e = openPersonal(a, key, d, &r); e != nil {
 			return nil, e
 		}
-		if chat != "" && chat != r.Chat || !s.Permits(r.Record) || !strings.Contains(strings.ToLower(r.Text+" "+r.Chat+" "+r.Sender+" "+r.Draft), query) {
+		if rule != "" && rule != r.RuleID || chat != "" && chat != r.Chat || !s.Permits(r.Record) || !strings.Contains(strings.ToLower(r.Text+" "+r.Chat+" "+r.Sender+" "+r.Draft), query) {
 			continue
 		}
 		r.Task, r.NoteID = task, note
@@ -299,6 +324,9 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 // Compare the revision and state under the writer lock before and after any
 // external computation. A revoked grant, an edit or recall discards the result.
 func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRecord, from, to string) error {
+	return v.PersonalTaskAt(ctx, s, r, from, to, time.Now())
+}
+func (v *Vault) PersonalTaskAt(ctx context.Context, s PersonalSource, r PersonalRecord, from, to string, now time.Time) error {
 	r.NoteID, r.Review = "", ""
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
@@ -323,6 +351,24 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 	if e = openPersonal(a, "source", blob, &current); e != nil {
 		return e
 	}
+	current.LoadRules()
+	if from == "pending" && to == "running" {
+		if e = reservePersonalWork(ctx, tx, current, r, now); e != nil {
+			return e
+		}
+	}
+	if from == "running" {
+		rule, found := current.RuleByID(r.RuleID)
+		if !found || !current.Enabled || current.Gap || current.Resuming || current.Epoch != s.Epoch || !rule.Active(now.UnixMilli()) || !rule.Matches(r.Record) {
+			if _, e = tx.ExecContext(ctx, "UPDATE personal_records SET task='review' WHERE source=? AND object=? AND task='running'", s.ID, r.Key); e != nil {
+				return e
+			}
+			if e = tx.Commit(); e != nil {
+				return e
+			}
+			return ErrPersonalChanged
+		}
+	}
 	if from == "staged" {
 		var saved PersonalRecord
 		if e = tx.QueryRowContext(ctx, "SELECT data FROM personal_records WHERE source=? AND object=?", s.ID, r.Key).Scan(&blob); e != nil {
@@ -330,6 +376,12 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 		}
 		if e = openPersonal(a, r.Key, blob, &saved); e != nil {
 			return e
+		}
+		if to == "unknown" && saved.RuleID != "" {
+			rule, ok := current.RuleByID(saved.RuleID)
+			if !ok || !rule.Active(now.UnixMilli()) {
+				return ErrPersonalChanged
+			}
 		}
 		if to == "unknown" && (saved.Transfer != r.Transfer || !current.Enabled || current.Gap || current.Problem != "" || current.Partial != "" || current.Resuming) {
 			return ErrPersonalChanged
