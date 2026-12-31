@@ -1563,7 +1563,9 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
-	mux.HandleFunc("/api/v1/settings/knowledge/learning", h.learningHandler)
+	mux.HandleFunc("/api/v1/settings/knowledge/learning", func(w http.ResponseWriter, r *http.Request) {
+		learningHandler(h, w, r)
+	})
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

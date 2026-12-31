@@ -21,7 +21,7 @@ type learningView struct {
 	Preview                                        *store.LearnPreview
 }
 
-func (h *Hub) learningHandler(w http.ResponseWriter, r *http.Request) {
+func learningHandler(h *Hub, w http.ResponseWriter, r *http.Request) {
 	if !opensSettings(h, w, r) {
 		return
 	}

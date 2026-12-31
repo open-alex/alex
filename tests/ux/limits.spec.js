@@ -8,7 +8,8 @@ import { asks } from "./tools.js";
 test.use({ initialPermission: "auto", entry: "domain" });
 
 const twoHours = "[FAKE:LIMIT:1:7200]";
-const waitsLine = /^额度用完了，约 (\d\d-\d\d )?\d\d:\d\d 恢复，到点自己接着做/;
+// Hub 的 clock 在跨日时加月日，跨年时还要写年份。
+const waitsLine = /^额度用完了，约 (?:(?:\d{4}-)?\d{2}-\d{2} )?\d{2}:\d{2} 恢复，到点自己接着做/;
 const stopped = (page) => page.locator("[data-stopped]").last();
 const noNeed = (page) => page.getByRole("button", { name: "不用了", exact: true });
 const goesOn = (page) => page.getByText("额度恢复了，接着做。", { exact: true });
@@ -196,7 +197,9 @@ test("推理服务说账号都用完、几点才有，也按那个时刻等", as
   back.setMilliseconds(0);
   const said = `503 no eligible upstream account is currently available; the earliest account is expected to be available at ${back.toISOString().replace(".000", "")}`;
   await hits(page, `整理值班手册 [FAKE:FAIL:api_5xx:0:${said}]`);
-  await expect(stopped(page)).toContainText(back.toTimeString().slice(0, 5) + " 恢复");
+  const day = [back.getFullYear(), back.getMonth() + 1, back.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+  const prefix = back.getFullYear() !== new Date().getFullYear() ? day + " " : "";
+  await expect(stopped(page)).toContainText(prefix + back.toTimeString().slice(0, 5) + " 恢复");
   await stopped(page).getByRole("button", { name: "看原因" }).click();
   await expect(stopped(page).getByText(said)).toBeVisible();
   await capture(page, "no-account");
