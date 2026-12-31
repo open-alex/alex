@@ -94,7 +94,7 @@ export function KnowledgePatrol({
               checked={!data.since.startsWith("0001-")}
               disabled={busy}
               onChange={(e) => action.mutate(e.target.checked)}
-              description={t`仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。`}
+              description={t`开启后办完的事，由给对话起名的模型写成一条能单独看懂的知识，私密保存。没有以后用得上的就不写。关闭后保留已有的。`}
             />
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <Button
@@ -103,6 +103,7 @@ export function KnowledgePatrol({
                 disabled={busy}
                 onClick={() => action.mutate(null)}
               >{t`立即检查`}</Button>
+              {data.waiting > 0 && <span>{t`${data.waiting} 件办完的事等着写`}</span>}
               <span>{t`模型用量 ${data.meter.input + data.meter.output} token`}</span>
             </div>
             <details className="mt-3 min-w-0 space-y-2">

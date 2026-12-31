@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -17,11 +18,7 @@ func (s *Store) migrateLearning(ctx context.Context) error {
  product TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'pending',
  retry INTEGER NOT NULL DEFAULT 0, cursor INTEGER NOT NULL DEFAULT 0,
  history INTEGER NOT NULL DEFAULT 0);
- CREATE TABLE IF NOT EXISTS learn_steps(
- source TEXT NOT NULL REFERENCES learn_sources(id) ON DELETE CASCADE,
- digest TEXT NOT NULL,choice TEXT NOT NULL,sure REAL NOT NULL,PRIMARY KEY(source,digest));
- CREATE TRIGGER IF NOT EXISTS learn_advance AFTER UPDATE OF cursor,state ON learn_sources
- BEGIN DELETE FROM learn_steps WHERE source=new.id; END;
+ DROP TRIGGER IF EXISTS learn_advance;
  CREATE INDEX IF NOT EXISTS learn_due ON learn_sources(state,retry);
  CREATE INDEX IF NOT EXISTS learn_message ON learn_sources(message_id);
  CREATE TABLE IF NOT EXISTS learn_points(
@@ -30,8 +27,8 @@ func (s *Store) migrateLearning(ctx context.Context) error {
  start INTEGER NOT NULL, size INTEGER NOT NULL,kind TEXT NOT NULL,
  state TEXT NOT NULL, revision TEXT NOT NULL, previous TEXT NOT NULL DEFAULT '',
  used TEXT NOT NULL DEFAULT '', correction TEXT NOT NULL DEFAULT '',local INTEGER NOT NULL DEFAULT 0, UNIQUE(source,start));
- CREATE TRIGGER IF NOT EXISTS learn_revision AFTER UPDATE OF revision ON learn_points
- BEGIN DELETE FROM learn_steps WHERE source=new.source; END;
+ DROP TRIGGER IF EXISTS learn_revision;
+ DROP TABLE IF EXISTS learn_steps; -- single questions about single sentences, no longer asked
  CREATE INDEX IF NOT EXISTS learn_scope ON learn_points(scope,state);
  CREATE TABLE IF NOT EXISTS learn_uses(session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
  point TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(session,point));
@@ -92,6 +89,9 @@ type LearnSource struct {
 	History                                                              bool
 }
 type LearnPoint struct {
+	Quote                                                                                                               string   // what was said, when Text has been written from it
+	Words                                                                                                               []string // others that it can be found by
+	Settled                                                                                                             bool     // he has decided on it, so it stays as it is
 	Subject                                                                                                             string
 	Original                                                                                                            string
 	Local                                                                                                               bool
@@ -137,20 +137,17 @@ func (s *Store) LearnInput(ctx context.Context, who LearnReader, id string) (Lea
 	return learnInput(ctx, s.reader, who, id)
 }
 
+// settled are points the owner has decided on. Before that was marked, a result was only
+// ever used once he had said so, and only he put anything aside.
+const settled = `(k.screened=2 OR k.correction<>'' OR k.local<>0 OR k.state='dismissed'
+ OR k.state='active' AND k.screened=1 AND k.said='' AND EXISTS(SELECT 1 FROM learn_sources o WHERE o.id=k.source AND o.product<>''))`
+
 func (s *Store) LearnPoints(ctx context.Context, who LearnReader, scope string, all bool) ([]LearnPoint, error) {
-	return s.learnPoints(ctx, who, scope, all, false)
-}
-func (s *Store) learnPoints(ctx context.Context, who LearnReader, scope string, all, unscreened bool) ([]LearnPoint, error) {
-	var filter, limit string
-	if unscreened {
-		filter = ` AND k.screened=0 AND k.state='active' AND q.product<>'' AND k.correction='' AND k.local=0`
-		limit = " LIMIT 4"
-	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT k.id,q.id,m.id,t.id,t.topic_id,k.scope,coalesce(proj.name,''),q.product,`+learnTime+`,t.title,
- substr(`+learnBody+`,k.start+1,k.size),k.kind,k.state,k.revision,k.previous,k.used,k.digest,k.correction,k.local,k.subject
+ substr(`+learnBody+`,k.start+1,k.size),k.kind,k.state,k.revision,k.previous,k.used,k.digest,k.correction,k.local,k.subject,k.said,k.words,`+settled+`
  `+learnFrom+` JOIN learn_points k ON k.source=q.id AND k.thread=t.id`+learnWhere+`
- AND k.scope=`+learnScope+` AND (?1='' OR k.scope=?1 OR k.kind='preference' AND k.state='active') AND (k.state='active' AND k.screened<>0 OR ?4)`+filter+`
- ORDER BY `+learnTime+` DESC,k.rowid DESC`+limit, scope, who.Agent, who.Binding, all)
+ AND k.scope=`+learnScope+` AND (?1='' OR k.scope=?1 OR k.kind='preference' AND k.state='active') AND (k.state='active' AND k.screened<>0 OR ?4)
+ ORDER BY `+learnTime+` DESC,k.rowid DESC`, scope, who.Agent, who.Binding, all)
 	if err != nil {
 		return nil, err
 	}
@@ -158,8 +155,8 @@ func (s *Store) learnPoints(ctx context.Context, who LearnReader, scope string, 
 	out := []LearnPoint{}
 	for rows.Next() {
 		var p LearnPoint
-		var digest string
-		if err := rows.Scan(&p.ID, &p.Source, &p.Message, &p.Thread, &p.Topic, &p.Scope, &p.Project, &p.Product, &p.At, &p.Title, &p.Text, &p.Kind, &p.State, &p.Revision, &p.Previous, &p.Used, &digest, &p.Original, &p.Local, &p.Subject); err != nil {
+		var digest, said, words string
+		if err := rows.Scan(&p.ID, &p.Source, &p.Message, &p.Thread, &p.Topic, &p.Scope, &p.Project, &p.Product, &p.At, &p.Title, &p.Text, &p.Kind, &p.State, &p.Revision, &p.Previous, &p.Used, &digest, &p.Original, &p.Local, &p.Subject, &said, &words, &p.Settled); err != nil {
 			return nil, err
 		}
 		if domain.ComputeHash(p.Text) == digest {
@@ -167,6 +164,12 @@ func (s *Store) learnPoints(ctx context.Context, who LearnReader, scope string, 
 			p.Project = RedactAndBoundPreview(p.Project, len(p.Project)+1)
 			if p.Subject == "" {
 				p.Subject = LearnSubject("", p.Project)
+			}
+			if said != "" {
+				p.Quote, p.Text = p.Text, said
+			}
+			if words != "" {
+				p.Words = strings.Split(words, "\n")
 			}
 			if p.Original != "" {
 				p.Original, p.Text = p.Text, p.Original
@@ -177,9 +180,10 @@ func (s *Store) learnPoints(ctx context.Context, who LearnReader, scope string, 
 	return out, rows.Err()
 }
 
-// Commit the evidence link, the supersession and the checkpoint together.
-// A classification cannot undo an intervening owner decision.
-func (s *Store) SaveLearnPoint(ctx context.Context, who LearnReader, in LearnSource, next int, p LearnPoint, prior LearnPoint) error {
+// SaveLearned puts down all that one source came to, and that it has been read. The
+// passages that were cut out of it before go, unless he has decided on them. A model
+// cannot undo what he has decided in the meantime.
+func (s *Store) SaveLearned(ctx context.Context, who LearnReader, in LearnSource, points []LearnPoint) error {
 	return s.inOneGo(ctx, func(tx *sql.Tx) error {
 		live, err := learnInput(ctx, tx, who, in.ID)
 		if err != nil {
@@ -188,50 +192,46 @@ func (s *Store) SaveLearnPoint(ctx context.Context, who LearnReader, in LearnSou
 		if live != in {
 			return ErrChangedSince
 		}
-		if p.Kind != "" {
-			if in.Product != "" && (p.State != "review" || (p.Kind != "concept" && p.Kind != "practice" && p.Kind != "pitfall")) {
+		// What only these had replaced or called into question holds again until the
+		// new ones say otherwise.
+		if _, err = tx.ExecContext(ctx, `UPDATE learn_points SET state='active',revision=?2||'_'||rowid WHERE state IN ('conflict','replaced')
+ AND id IN (SELECT k.previous FROM learn_points k WHERE k.source=?1 AND NOT `+settled+`)`, in.ID, domain.NewID("rev")); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM learn_points WHERE id IN (SELECT k.id FROM learn_points k WHERE k.source=? AND NOT `+settled+`)`, in.ID); err != nil {
+			return err
+		}
+		body := []rune(in.Body)
+		for _, p := range points {
+			if p.Text == "" || p.Subject == "" || p.Start < 0 || p.Size <= 0 || p.Start+p.Size > len(body) || in.Product != "" && p.State != "review" {
 				return ErrChangedSince
 			}
-			if p.Start < in.Cursor || p.Size <= 0 || p.Start+p.Size > next || next > len([]rune(in.Body)) || string([]rune(in.Body)[p.Start:p.Start+p.Size]) != p.Text {
-				return ErrChangedSince
-			}
-			if prior.ID != "" {
-				if prior.Scope != in.Scope {
-					return ErrChangedSince
-				}
+			if p.Previous != "" && p.State != "review" {
 				state := "replaced"
 				if p.State == "conflict" {
 					state = "conflict"
 				}
-				if p.State == "merged" || p.State == "review" {
-					state = "active"
+				res, e := tx.ExecContext(ctx, `UPDATE learn_points SET state=?,revision=? WHERE id=? AND state='active' AND scope=?`, state, domain.NewID("rev"), p.Previous, in.Scope)
+				if e != nil {
+					return e
 				}
-				if state != "active" {
-					res, e := tx.ExecContext(ctx, `UPDATE learn_points SET state=?,revision=? WHERE id=? AND revision=? AND state='active' AND scope=?`, state, domain.NewID("rev"), prior.ID, prior.Revision, in.Scope)
-					if e != nil {
-						return e
-					}
-					if n, _ := res.RowsAffected(); n != 1 {
-						return ErrChangedSince
-					}
+				if n, _ := res.RowsAffected(); n != 1 {
+					return ErrChangedSince
 				}
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO learn_points(id,source,scope,thread,digest,start,size,kind,state,revision,previous,subject) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, domain.NewID("point"), in.ID, in.Scope, in.Thread, domain.ComputeHash(p.Text), p.Start, p.Size, p.Kind, p.State, domain.NewID("rev"), prior.ID, in.Subject)
-			if err != nil {
+			// Where one of his decisions stands on the same passage, that is the entry.
+			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO learn_points(id,source,scope,thread,digest,start,size,kind,state,revision,previous,subject,said,words) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				domain.NewID("point"), in.ID, in.Scope, in.Thread, domain.ComputeHash(string(body[p.Start:p.Start+p.Size])), p.Start, p.Size, p.Kind, p.State, domain.NewID("rev"), p.Previous, p.Subject, p.Text, strings.Join(p.Words, "\n")); err != nil {
 				return err
 			}
 		}
-		state := "pending"
-		if next >= len([]rune(in.Body)) {
-			state = "done"
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE learn_sources SET cursor=?,state=?,retry=0 WHERE id=?`, next, state, in.ID)
+		_, err = tx.ExecContext(ctx, `UPDATE learn_sources SET cursor=?,state='done',retry=0 WHERE id=?`, len(body), in.ID)
 		return err
 	})
 }
 
 func (s *Store) CorrectLearnPoint(ctx context.Context, p LearnPoint, text string, local bool) error {
-	if p.State != "active" || text == "" || len([]rune(text)) > 600 || RedactAndBoundPreview(text, len(text)+1) != text || local && (p.Project == "" || p.Kind == "preference") {
+	if p.State != "active" || text == "" || len([]rune(text)) > 1200 || RedactAndBoundPreview(text, len(text)+1) != text || local && (p.Project == "" || p.Kind == "preference") {
 		return ErrChangedSince
 	}
 	if text == p.Original || p.Original == "" && text == p.Text {

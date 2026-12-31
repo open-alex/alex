@@ -5,11 +5,21 @@ test.use({ entry: "domain", here: false });
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 
 for (const width of [390, 1440]) {
-  test("本人验收后，知识库可按结果检索、回到原答复，忘记后重启不再出现 " + width, async ({ page, request, site }) => {
+  test("本人验收后写成能单独看懂的一条，按别名检索、回到原答复，忘记后重启不再出现 " + width, async ({ page, request, site }) => {
     test.setTimeout(60000);
     await page.setViewportSize({ width, height: 890 });
-    const device = await connect(site.hub, "review", await pair(request, "review"));
     const proof = "枫林合同第七版已核对，税率和金额均一致。";
+    // 第一稿照抄催办的话，读稿时看不懂，退回去重写。
+    const entry = { title: "枫林合同以第七版为准", text: "枫林合同第七版的税率和金额一致，付款按这一版。", words: ["maple"] };
+    const drafts = [];
+    const device = await connect(site.hub, "review", await pair(request, "review"), { answers: { "hub.ask_once": ({ prompt }) => {
+      if (prompt.includes('{"unclear":[')) return { text: JSON.stringify({ unclear: prompt.includes("按上面说的") ? ["按上面说的"] : [] }) };
+      if (!prompt.includes('{"notes":[')) return { text: JSON.stringify({ title: "" }) };
+      if (!prompt.includes("办完的事")) return { text: JSON.stringify({ notes: [] }) };
+      drafts.push(prompt);
+      return { text: JSON.stringify({ notes: [drafts.length === 1 ? { ...entry, text: "按上面说的付款。" } : entry] }) };
+    } } });
+    expect((await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake", model: "writer", allowed_node_ids: ["review"] }] } })).ok()).toBe(true);
     const patrol = "/api/v1/settings/knowledge/patrol";
     await page.goto("/");
     await visit(page, "知识库");
@@ -36,26 +46,29 @@ for (const width of [390, 1440]) {
       await page.getByRole("checkbox", { name: "核对金额", exact: true }).check();
       await button(page, "验收并完成").click();
       await expect(button(page, "重新打开事项")).toBeVisible();
+      const entries = async () => (await (await page.request.get("/api/v1/settings/knowledge", { headers: { "X-Alex-Web": "1" } })).json()).filter((d) => d.kind === "archive");
+      await expect.poll(async () => (await entries()).map((d) => [d.title, d.content]), { timeout: 30000 }).toEqual([[entry.title, entry.text]]);
+      expect(drafts).toHaveLength(2);
+      expect(drafts[0]).toContain(proof);
+      expect(drafts[1]).toContain("按上面说的");
       await page.goto("/knowledge");
-      await page.getByText("维护记录", { exact: true }).click();
-      const inspected = page.waitForResponse(r => r.url().endsWith(patrol) && r.request().method() === "POST");
-      await button(page, "立即检查").click();
-      expect((await (await inspected).json()).reports[0].archived).toBe(1);
-      await page.getByText("维护记录", { exact: true }).click();
       const findArchive = async () => {
         if (width === 390) await button(page, "目录").click();
+        const rows = page.locator(".tree-entry");
+        await page.getByLabel("搜索知识").fill("Maple 付款"); // 词不用连着，别名也行
+        await expect(rows).toHaveCount(1);
         await page.getByLabel("搜索知识").fill("枫林合同");
-        const entries = page.locator(".tree-entry");
-        await expect(entries.first()).toContainText("当前合同指引");
-        const found = entries.filter({ hasText: "合同复核" });
+        await expect(rows.first()).toContainText("当前合同指引");
+        const found = rows.filter({ hasText: entry.title });
         await expect(found).toContainText("已完结", { timeout: 4000 });
         await found.click();
       };
       await page.reload();
       await findArchive();
       const article = page.locator("[data-wiki-article]");
-      await expect(article).toContainText(proof);
-      await expect(article).toContainText("检查两版合同");
+      await expect(article).toContainText(entry.text);
+      await expect(article).toContainText("maple");
+      await expect(article).not.toContainText("检查两版合同");
       await expect(article).toContainText("已完结");
       await expect(article.getByRole("link", { name: "查看原事项" })).toHaveAttribute("href", "/missions/" + mid);
       const link = article.getByRole("link", { name: "查看原回复" });
@@ -68,7 +81,7 @@ for (const width of [390, 1440]) {
       await site.restart();
       await page.goto("/knowledge");
       await findArchive();
-      await expect(article).toContainText(proof);
+      await expect(article).toContainText(entry.text);
       await button(page, "忘记").click();
       await button(page, "确认忘记").click();
       await expect(button(page, "撤销忘记")).toBeVisible();
@@ -82,6 +95,6 @@ for (const width of [390, 1440]) {
     await page.getByLabel("搜索知识").fill("枫林合同");
     await expect(page.locator(".tree-entry")).toHaveCount(1);
     await expect(page.locator(".tree-entry")).toContainText("当前合同指引");
-    await expect(page.locator("main")).not.toContainText(proof);
+    await expect(page.locator("main")).not.toContainText(entry.title);
   });
 }

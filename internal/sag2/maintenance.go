@@ -272,11 +272,12 @@ type Entry struct {
 	Editable   bool      `json:"editable"`
 	Shared     bool      `json:"shared"`
 	AsksPublic bool      `json:"asks_public,omitempty"`
-	Digest     string    `json:"digest"` // of what it says
+	Digest     string    `json:"digest"`          // of what it says
+	Words      []string  `json:"words,omitempty"` // others that it can be found by
 }
 
 func entry(d Document, agent string) Entry {
-	return Entry{Digest: d.Digest(), ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared", AsksPublic: d.AsksPublic && answers(d, agent)}
+	return Entry{Words: slices.Concat(d.Aliases, d.Tags), Digest: d.Digest(), ValidUntil: d.ValidUntil, Links: d.Links, ID: d.ID, Title: d.Title, Kind: d.Kind, Content: d.Body, Source: d.SourceRef, Updated: d.UpdatedAt, Status: d.Status, Version: revision(d), ReplacedBy: d.SupersededBy, Visibility: d.VisibilityRank, Editable: owned(d, agent) && (d.Status == "active" || d.Status == "expired"), Shared: d.AgentID == "shared", AsksPublic: d.AsksPublic && answers(d, agent)}
 }
 
 // Inventory is for the direct local owner only. Trash exposes title and expiry

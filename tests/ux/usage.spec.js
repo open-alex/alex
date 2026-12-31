@@ -81,6 +81,8 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
     candidates: [{ harness: "cc", model: "title-test", allowed_node_ids: ["office"] }],
   } });
   expect(tier.ok(), await tier.text()).toBeTruthy();
+  // 提取知识也问这个模型，也算钱。这里只数标题那一次。
+  expect((await request.post("/api/v1/settings/knowledge/learning", { headers: { "X-Alex-Web": "1" }, data: { Action: "settings", Config: { Paused: true, Hide: false, Limit: 300 } } })).ok()).toBeTruthy();
   await page.goto("/telemetry");
   await expect(page.getByText(/Codex 和 Antigravity 不报价格/)).toBeVisible(); // so nobody counts on the limit there
   await button(page, "调整上限").click();

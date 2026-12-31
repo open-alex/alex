@@ -2,8 +2,6 @@ package hub
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -12,52 +10,45 @@ import (
 
 const learningPath = "/api/v1/settings/knowledge/learning"
 
-func testLearningModel(t *testing.T, h *Hub) {
+// learns answers for the model that reads his messages. What it is told to forget soon
+// (临时) is nothing to keep, and what takes back something known replaces it.
+func learns(t *testing.T, h *Hub) *scribe {
 	t.Helper()
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return newScribe(t, h, func(material string) []knowledgeNote {
 		var in struct {
-			State     string
-			Questions map[string]any
+			Said, Report string
+			Known        []knownPoint
 		}
-		if json.NewDecoder(r.Body).Decode(&in) != nil {
-			t.Error("invalid question")
-			return
+		if err := json.Unmarshal([]byte(material), &in); err != nil {
+			t.Error(err)
 		}
-		var sample struct {
-			Excerpt string
-			Report  bool
+		text := in.Said + in.Report
+		if strings.HasPrefix(text, "临时") {
+			return nil
 		}
-		_ = json.Unmarshal([]byte(in.State), &sample)
-		key, choice := "knowledge", "rule"
+		n := knowledgeNote{Kind: "requirement", Title: aboutIn(text), Text: "写明：" + text, Words: []string{"invoice"}, From: text}
 		switch {
-		case in.Questions["relation"] != nil:
-			key, choice = "relation", "change"
-		case in.Questions["replacement"] != nil:
-			key, choice = "replacement", "replace"
-			if strings.Contains(in.State, "冲突") {
-				choice = "conflict"
-			}
-		case in.Questions["relevant"] != nil:
-			key, choice = "relevant", "none"
-		case in.Questions["rule_kind"] != nil:
-			key, choice = "rule_kind", "requirement"
-			if strings.Contains(sample.Excerpt, "以后回答") {
-				choice = "preference"
-			}
-		case in.Questions["knowledge_kind"] != nil:
-			key, choice = "knowledge_kind", "pitfall"
-		case strings.Contains(sample.Excerpt, "临时"):
-			choice = "skip"
-		case sample.Report:
-			choice = "knowledge"
+		case in.Report != "":
+			n.Kind = "pitfall"
+		case strings.Contains(text, "以后回答"):
+			n.Kind = "preference"
+		case len(in.Known) > 0:
+			n.Over = in.Known[0].Number
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{key: map[string]any{"choice": choice, "confidence": 0.98}}, "usage": map[string]int{"input_tokens": 25, "output_tokens": 1}})
-	}))
-	t.Cleanup(stub.Close)
-	if err := writeClassifier(t.Context(), h, Classifier{On: true, Candidates: []ClassifierCandidate{{ModelCandidate: domain.ModelCandidate{Model: "fake"}, Endpoint: stub.URL + "/v1/systemone"}}}); err != nil {
-		t.Fatal(err)
-	}
+		return []knowledgeNote{n}
+	})
 }
+
+// aboutIn stands for a title that a model gives.
+func aboutIn(text string) string {
+	for _, about := range []string{"发票", "结算凭证", "回答", "故障"} {
+		if strings.Contains(text, about) {
+			return about + "的约定"
+		}
+	}
+	return "其他约定"
+}
+
 func learningPage(t *testing.T, h *Hub, change any) learningView {
 	t.Helper()
 	method := "GET"
@@ -85,7 +76,7 @@ func TestLearnProjectRequirements(t *testing.T) {
 	if _, err := h.store.CreateProjectFor(ctx, "其他", []domain.ThreadID{other}); err != nil {
 		t.Fatal(err)
 	}
-	testLearningModel(t, h)
+	learns(t, h)
 	run := func() learningView {
 		t.Helper()
 		if err := learnBatch(ctx, h); err != nil {
@@ -94,7 +85,7 @@ func TestLearnProjectRequirements(t *testing.T) {
 		return learningPage(t, h, nil)
 	}
 	v := run()
-	if len(v.Points) != 1 || v.Points[0].Text != words || v.Points[0].Project != "报账" || v.Points[0].Subject != "报账" || v.Done != 3 || v.Calls != 4 {
+	if len(v.Points) != 1 || v.Points[0].Text != "写明："+words || v.Points[0].Quote != words || v.Points[0].Project != "报账" || v.Points[0].Subject != "发票的约定" || v.Done != 3 || v.Calls != 4 || v.Model != "writer" {
 		t.Fatalf("unexpected: %+v", v)
 	}
 	if got := run(); got.Calls != v.Calls {
@@ -110,13 +101,13 @@ func TestLearnProjectRequirements(t *testing.T) {
 	if got := ask(4, other, "临时再看发票导出"); strings.Contains(got, words) {
 		t.Fatalf("wrong project: %s", got)
 	}
-	if got := ask(5, b, "临时核对发票导出"); !strings.Contains(got, words) {
+	if got := ask(5, b, "临时核对发票导出"); !strings.Contains(got, "发票的约定：写明："+words) {
 		t.Fatalf("missing: %s", got)
 	}
 	const correction = "发票导出改为图片，不再使用原格式"
 	ask(6, a, correction)
 	v = run()
-	if len(v.Points) != 2 || v.Points[0].Text != correction || v.Points[1].State != "replaced" {
+	if len(v.Points) != 2 || v.Points[0].Text != "写明："+correction || v.Points[1].State != "replaced" {
 		t.Fatalf("correction: %+v", v)
 	}
 	if got := ask(7, b, "临时查看发票导出"); strings.Contains(got, words) || !strings.Contains(got, correction) {
@@ -137,12 +128,18 @@ func TestLearnConflictAndIsolation(t *testing.T) {
 	h.cfg.HomeDir = t.TempDir()
 	ctx := t.Context()
 	a := opened(t, h, mac, 1, "发票需要纸质存档", "")
-	b := opened(t, h, mac, 2, "发票只留电子版（冲突）", a)
-	testLearningModel(t, h)
+	learns(t, h)
 	if err := learnBatch(ctx, h); err != nil {
 		t.Fatal(err)
 	}
+	// What he has put right himself, no model takes back.
 	v := learningPage(t, h, nil)
+	learningPage(t, h, map[string]any{"Action": "correct", "ID": v.Points[0].ID, "Revision": v.Points[0].Revision, "Text": "发票只留纸质版"})
+	b := opened(t, h, mac, 2, "发票只留电子版", a)
+	if err := learnBatch(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	v = learningPage(t, h, nil)
 	if len(v.Points) != 2 || v.Points[0].State != "conflict" || v.Points[1].State != "conflict" {
 		t.Fatalf("conflict: %+v", v)
 	}
@@ -179,7 +176,7 @@ func TestLearnHistoryAndBudget(t *testing.T) {
 	if _, err = h.store.Writer().ExecContext(ctx, "DELETE FROM learn_sources"); err != nil {
 		t.Fatal(err)
 	}
-	testLearningModel(t, h)
+	learns(t, h)
 	q := map[string]any{"Action": "history", "Project": pr, "Days": 7}
 	page := learningPage(t, h, q)
 	if page.Preview == nil || page.Preview.Count != 1 || page.Pending != 0 || page.Calls != 0 {
@@ -202,15 +199,17 @@ func TestLearnHistoryAndBudget(t *testing.T) {
 	}
 	configure(false)
 	if err = learnBatch(ctx, h); err != errLearningPaused || learningPage(t, h, nil).Calls != 1 {
-		t.Fatal("expected pause between questions", err)
+		t.Fatal("expected pause between draft and reading", err)
 	}
-	// One more call buys the second question, not another copy of the first.
-	learningPage(t, h, map[string]any{"Action": "settings", "Config": learningSettings{Limit: 2}})
+	if v := learningPage(t, h, nil); len(v.Points) != 0 || v.Pending != 1 {
+		t.Fatalf("kept what nobody has read: %+v", v)
+	}
+	learningPage(t, h, map[string]any{"Action": "settings", "Config": learningSettings{Limit: 3}})
 	if err = learnBatch(ctx, h); err != nil {
 		t.Fatal(err)
 	}
 	page = learningPage(t, h, nil)
-	if len(page.Points) != 1 || page.Points[0].State != "review" || page.Calls != 2 {
+	if len(page.Points) != 1 || page.Points[0].State != "review" || page.Calls != 3 {
 		t.Fatalf("history: %+v", page)
 	}
 	p := page.Points[0]
@@ -219,7 +218,7 @@ func TestLearnHistoryAndBudget(t *testing.T) {
 	if v := learningPage(t, h, q); v.Preview.Count != 0 {
 		t.Fatal("forgotten source offered again")
 	}
-	opened(t, h, mac, 2, "不应再次调用分类器", "")
+	opened(t, h, mac, 2, "不应再次调用模型", "")
 	if err = learnBatch(ctx, h); err != errLearningPaused {
 		t.Fatalf("exceeded budget: %v", err)
 	}
@@ -231,7 +230,7 @@ func TestLearnPreferenceAndCheckedResult(t *testing.T) {
 	ctx := t.Context()
 	a := opened(t, h, mac, 1, "以后回答先给结论", "")
 	b := opened(t, h, mac, 2, "临时查下故障", "")
-	testLearningModel(t, h)
+	learns(t, h)
 	if _, err := h.store.Writer().ExecContext(ctx, `INSERT INTO products(id,thread_id,message_id,place,kind,title,note,state,checked,created_at,changed_at)
  SELECT 'result',thread_id,id,'place','finding','回读','故障由磁盘空间不足引起','ready','临时检查','2026-12-31','2026-12-31' FROM messages WHERE thread_id=? AND sender_type='user'`, b); err != nil {
 		t.Fatal(err)
@@ -284,7 +283,7 @@ func TestLearnScopeCorrectionAndRevocation(t *testing.T) {
 	if _, err := h.store.CreateProjectFor(ctx, "单据", []domain.ThreadID{a, b}); err != nil {
 		t.Fatal(err)
 	}
-	testLearningModel(t, h)
+	learns(t, h)
 	th, _ := h.store.GetThread(ctx, b)
 	ps, err := relatedPoints(ctx, h, th, "查看结算凭证", true)
 	if err != nil || len(ps) != 1 || ps[0].Kind != "pending" {
@@ -302,7 +301,7 @@ func TestLearnScopeCorrectionAndRevocation(t *testing.T) {
 		t.Fatal("escaped topic", e)
 	}
 	from, _ := h.store.GetThread(ctx, a)
-	if ps, e := availablePoints(ctx, h, from); e != nil || len(ps) != 1 || ps[0].Text != v.Points[0].Text {
+	if ps, e := availablePoints(ctx, h, from); e != nil || len(ps) != 1 || ps[0].Text != "结算凭证导出为图片" {
 		t.Fatal("correction lost", e)
 	}
 	learningPage(t, h, map[string]any{"Action": "settings", "Config": learningSettings{Limit: 30, Hide: true}})

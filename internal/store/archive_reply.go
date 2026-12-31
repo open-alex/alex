@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -44,12 +45,17 @@ func (s *Store) ArchiveReply(ctx context.Context, agent domain.AgentID, mid doma
 	if !item.currentFor(rev, parseTime(created)) {
 		return MissionMailboxItem{}, nil
 	}
+	item.Result = RedactAndBoundPreview(item.Closing(content), 1200)
+	return item, nil
+}
+
+// Closing is the answer that a turn ended with, without what was said on the way.
+func (it MissionMailboxItem) Closing(content string) string {
 	content = strings.TrimSpace(content)
-	if n := item.LastAnswer; n > 0 && n < len(content) && content[len(content)-n-1] == '\n' {
+	if n := it.LastAnswer; n > 0 && n < len(content) && content[len(content)-n-1] == '\n' {
 		content = content[len(content)-n:]
 	}
-	item.Result = RedactAndBoundPreview(content, 1200)
-	return item, nil
+	return content
 }
 
 // Capture only identifiers at the transition. The archive must recheck the
@@ -73,5 +79,50 @@ func (s *Store) migrateCompletions(ctx context.Context) error {
  ORDER BY rowid DESC LIMIT 1),'') FROM missions m WHERE m.status='completed'
  AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='knowledge-completions-installed');
  INSERT OR IGNORE INTO system_state(key,value)VALUES('knowledge-completions-installed','1');`)
-	return err
+	if err != nil {
+		return err
+	}
+	// The note is the entry that a model has written, until it is filed. What was filed
+	// before that were copies of an order and an answer. They are written again.
+	return s.ensureColumn(ctx, "knowledge_completions", "note", `
+ ALTER TABLE knowledge_completions ADD COLUMN note TEXT NOT NULL DEFAULT '';
+ ALTER TABLE knowledge_completions ADD COLUMN retry INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE knowledge_completions ADD COLUMN copied INTEGER NOT NULL DEFAULT 0;
+ UPDATE knowledge_completions SET copied=1 WHERE EXISTS(SELECT 1 FROM system_state WHERE key='knowledge-archived:'||revision);`)
+}
+
+// ArchiveWords is what was said in some conversations up to an answer, or up to a time:
+// his own words, and the last answers.
+func (s *Store) ArchiveWords(ctx context.Context, owner string, threads []domain.ThreadID, reply domain.MessageID, until string) (said []Saying, answers []string, err error) {
+	in, _ := json.Marshal(threads)
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,m.sender_type,m.content FROM messages m JOIN json_each(?1) t ON t.value=m.thread_id
+ WHERE m.recalled=0 AND m.unfinished=0 AND m.truncated=0 AND m.replaced_by=''
+ AND CASE WHEN ?2<>'' THEN m.rowid<=(SELECT rowid FROM messages WHERE id=?2) ELSE rtrim(m.created_at,'Z')<=rtrim(?3,'Z') END
+ AND (m.sender_type='user' OR m.sender_type='assistant' AND m.sender_id NOT GLOB 'hub-*') ORDER BY m.rowid`, string(in), reply, until)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	before := map[domain.MessageID]bool{}
+	for rows.Next() {
+		var id domain.MessageID
+		var who, text string
+		if err = rows.Scan(&id, &who, &text); err != nil {
+			return nil, nil, err
+		}
+		if who == "user" {
+			before[id] = true
+		} else if strings.TrimSpace(text) != "" {
+			answers = append(answers, text)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	after := map[domain.ThreadID]domain.MessageID{}
+	for _, id := range threads {
+		after[id] = ""
+	}
+	said, err = s.OwnersWords(ctx, owner, after)
+	return slices.DeleteFunc(said, func(w Saying) bool { return !before[w.ID] }), answers, err
 }
