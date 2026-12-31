@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/coder/websocket"
@@ -24,22 +26,37 @@ const streamLimit = 96 << 20
 
 var prepareStream = make(chan struct{}, 1)
 
-func programBase(src io.Reader, q *protocol.DeviceUpdate) []byte {
+func programBase(home string, src io.Reader, q *protocol.DeviceUpdate) []byte {
 	f, ok := src.(*os.File)
-	if !ok {
+	if !ok || len(q.FromCommit) != 40 || !isSupportedBootstrapTarget(q.Target.GOOS, q.Target.GOARCH) {
 		return nil
 	}
-	previous, err := version.OpenProgram(f.Name() + ".previous")
+	if _, err := hex.DecodeString(q.FromCommit); err != nil {
+		return nil
+	}
+	// A version number can name two different builds. Look up the device's
+	// exact build, then allow the adjacent file left by older deployments.
+	if home != "" {
+		name := "alex-" + q.Target.GOOS + "-" + q.Target.GOARCH + ".base-" + q.FromCommit
+		if b := readProgramBase(filepath.Join(home, "releases", name), q); b != nil {
+			return b
+		}
+	}
+	return readProgramBase(f.Name()+".previous", q)
+}
+
+func readProgramBase(path string, q *protocol.DeviceUpdate) []byte {
+	previous, err := version.OpenProgram(path)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = previous.Close() }()
-	v := version.Of(previous)
-	if v.Commit != q.FromCommit || !version.MatchesRelease(previous, q.Target.GOOS, q.Target.GOARCH, v.Version, v.Commit) {
-		return nil
-	}
 	st, err := previous.Stat()
 	if err != nil || st.Size() > streamLimit || st.Size() <= 0 {
+		return nil
+	}
+	v := version.Of(previous)
+	if v.Commit != q.FromCommit || !version.MatchesRelease(previous, q.Target.GOOS, q.Target.GOARCH, v.Version, v.Commit) {
 		return nil
 	}
 	b := make([]byte, st.Size())
@@ -70,7 +87,7 @@ func encodeProgram(ctx context.Context, target, base []byte) ([]byte, string, er
 	return full, "", err
 }
 
-func (nh *NodeHub) streamProgram(ctx context.Context, c *nodeConn, q *protocol.DeviceUpdate, src io.Reader, run *upgradeRun) error {
+func (nh *NodeHub) streamProgram(ctx context.Context, c *nodeConn, q *protocol.DeviceUpdate, src io.Reader, run *upgradeRun, home string) error {
 	var target []byte
 	for attempt := 0; attempt < 2; attempt++ {
 		select {
@@ -87,7 +104,7 @@ func (nh *NodeHub) streamProgram(ctx context.Context, c *nodeConn, q *protocol.D
 				return err
 			}
 			if !run.fullOnly {
-				base = programBase(src, q)
+				base = programBase(home, src, q)
 			}
 		}
 		data, hash, err := encodeProgram(ctx, target, base)

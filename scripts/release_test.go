@@ -1544,6 +1544,9 @@ func TestReleasePutsProgramsOfOtherPlatformsWhereTheStationLooks(t *testing.T) {
 	if got := s.read("home/releases/alex-linux-amd64.previous"); got != "previous linux program" {
 		t.Errorf("retry lost delta base: %q", got)
 	}
+	if got := s.read("home/releases/alex-linux-amd64.base-" + built.next); got != "linux program of "+built.next {
+		t.Errorf("release not retained for a later upgrade: %q", got)
+	}
 	if got := s.read("home/releases/alex-linux-arm64"); got != "linux arm program of "+built.next {
 		t.Errorf("placed %q", got)
 	}
@@ -2067,6 +2070,65 @@ func TestReleaseKnowsWhoWasToldToStop(t *testing.T) {
 	s.eventually("the device had time to go", func() bool { _, err := os.Stat(filepath.Join(s.services, "go")); return err == nil })
 	time.Sleep(2 * time.Second)
 	s.expectLive(built.old)
+}
+
+func TestReleaseRetainsDeviceBasesAcrossVersions(t *testing.T) {
+	out, err := exec.Command("python3", "-B", "-c", `
+import os, release, tempfile
+from pathlib import Path
+from types import SimpleNamespace
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    site = SimpleNamespace(home=home, program=home/"alex", url="isolated")
+    folder = home/"releases"
+    folder.mkdir()
+    name = "alex-linux-amd64"
+    prefix = name + ".base-"
+    def key(i):
+        return f"{i:040x}"
+    def base(i):
+        return folder/(prefix + key(i))
+    def nodes(url, path):
+        assert url == "isolated" and path == "/api/v1/nodes"
+        return {"nodes": [{"Status":"offline","Commit":key(1)}, {"Status":"online","Commit":key(2)}]}
+    release.fetch = nodes
+    # Dirty entries and unrelated files are never part of the eviction set.
+    junk = folder/(prefix + "note")
+    junk.write_text("unrelated")
+    base(100).symlink_to(junk)
+    current = folder/name
+    latest = release.BASES_PER_PLATFORM + 6
+    for i in range(1, latest+1):
+        source = home/"candidate"
+        source.write_text(key(i))
+        release.place(source, current)
+        os.utime(current, (i, i))
+        release.remember_bases(site, [name], key(i))
+        assert base(i).samefile(current)
+    release.remember_bases(site, [name], key(latest))
+    assert base(1).read_text() == key(1) and base(2).read_text() == key(2)
+    assert not base(3).exists() and base(latest-1).exists()
+    assert sum(base(i).exists() for i in range(1,latest+1)) == release.BASES_PER_PLATFORM
+    assert base(100).is_symlink() and junk.read_text() == "unrelated"
+    def failed(*args, **kw):
+        raise OSError("unavailable")
+    unlink = Path.unlink
+    def locked(path, *args, **kw):
+        if path.name.startswith(prefix):
+            raise PermissionError("busy")
+        return unlink(path, *args, **kw)
+    Path.unlink = locked
+    release.remember_bases(site, [name], key(98))
+    Path.unlink = unlink
+    assert not base(98).exists() and base(1).read_text() == key(1)
+    release.fetch = failed
+    release.os.link = failed
+    release.remember_bases(site, [name], key(99))
+    assert not base(99).exists() and current.read_text() == key(latest)
+`).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 }
 
 func TestReleaseWaitsForADeviceUpgrade(t *testing.T) {

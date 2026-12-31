@@ -17,7 +17,12 @@ import (
 // shifted a section and changed many addresses inside it.
 func Encode(ctx context.Context, target, base []byte) ([]byte, error) {
 	var dst bytes.Buffer
-	enc, err := zstd.NewWriter(&dst, zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(8<<20), zstd.WithEncoderLevel(zstd.SpeedBetterCompression))
+	level := zstd.SpeedBetterCompression
+	if base != nil {
+		// Spend more CPU on the mostly sparse differences, not on a full retry.
+		level = zstd.SpeedBestCompression
+	}
+	enc, err := zstd.NewWriter(&dst, zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(8<<20), zstd.WithEncoderLevel(level))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +82,9 @@ func delta(ctx context.Context, w io.Writer, target, base []byte) error {
 		}
 		try(prior)
 		if best*13 < n*9/10 {
-			for j := 0; j+8 <= n && j < 256; j++ {
+			// Across several releases even the entire prefix may have changed.
+			// A match later in the same block can still align its unchanged tail.
+			for j := 0; j+8 <= n; j++ {
 				at := int(index[slot(b[j:])]) - 1
 				if at < j || at-j == off || binary.LittleEndian.Uint64(base[at:]) != binary.LittleEndian.Uint64(b[j:]) {
 					continue

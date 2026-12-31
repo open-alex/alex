@@ -369,7 +369,7 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 		},
 		before: func(ctx context.Context) error {
 			if stream {
-				return h.nodes.streamProgram(ctx, c, &req, src, run)
+				return h.nodes.streamProgram(ctx, c, &req, src, run, h.cfg.HomeDir)
 			}
 			return h.nodes.legacyProgram(ctx, c, &req, src, run)
 		},

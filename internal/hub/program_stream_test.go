@@ -78,30 +78,8 @@ func TestUpgradeBinaryReconnect(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test")
-	// Give the Hub an authentic previous release. The receiver will
-	// announce that its actual file differs and demand the full image.
-	if err := os.Mkdir(filepath.Join(dir, "cmd"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "cmd", "alex"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{"go.mod": "module github.com/open-alex/alex\n\ngo 1.23\n", "cmd/alex/main.go": "package main\nfunc main(){}\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	flags := "-X github.com/open-alex/alex/internal/version.Version=3.0.1 -X github.com/open-alex/alex/internal/version.Commit=" + upgradeOld
-	build := exec.CommandContext(ctx, "go", "build", "-ldflags", flags, "-o", path+".previous", "./cmd/alex")
-	build.Dir = dir
-	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	previous, err := os.ReadFile(path + ".previous")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The receiver will decline this adjacent base and demand a full image.
+	previous := buildStreamBase(t, ctx, path+".previous")
 	data = append(previous, data...)
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
@@ -183,5 +161,91 @@ func TestUpgradeStreamCannotResumeAfterSwitchOrNewKey(t *testing.T) {
 	r.view.Step = domain.UpgradeInstall
 	if r.reconnected(t.Context(), nh, "id", upgradeOld) != nil {
 		t.Fatal("already installing")
+	}
+}
+
+func buildStreamBase(t *testing.T, ctx context.Context, path string) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "cmd", "alex"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"go.mod": "module github.com/open-alex/alex\n\ngo 1.23\n", "cmd/alex/main.go": "package main\nfunc main(){}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	flags := "-X github.com/open-alex/alex/internal/version.Version=3.0.1 -X github.com/open-alex/alex/internal/version.Commit=" + upgradeOld
+	build := exec.CommandContext(ctx, "go", "build", "-ldflags", flags, "-o", path, "./cmd/alex")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return previous
+}
+
+func TestUpgradeCrossVersionBase(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "releases")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "alex-linux-amd64")
+	write := func(t *testing.T, name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, path, []byte("current"))
+	write(t, path+".previous", []byte("unrelated intermediate build"))
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	q := protocol.DeviceUpdate{FromCommit: upgradeOld, Target: domain.BootstrapTarget{GOOS: "linux", GOARCH: "amd64", Version: "3.0.9", Commit: upgradeNew}}
+	cache := path + ".base-" + upgradeOld
+	previous := buildStreamBase(t, t.Context(), cache)
+	if !bytes.Equal(programBase(home, f, &q), previous) {
+		t.Fatal("missed the device's build after intermediate releases")
+	}
+	for _, name := range []string{"wrong commit", "wrong arch", "symlink", "corrupt", "absent"} {
+		t.Run(name, func(t *testing.T) {
+			other := t.TempDir()
+			dir := filepath.Join(other, "releases")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			bad := q
+			file := filepath.Join(dir, filepath.Base(cache))
+			switch name {
+			case "wrong commit":
+				bad.FromCommit = strings.Repeat("c", 40)
+				write(t, filepath.Join(dir, "alex-linux-amd64.base-"+bad.FromCommit), previous)
+			case "wrong arch":
+				bad.Target.GOARCH = "arm64"
+				write(t, filepath.Join(dir, "alex-linux-arm64.base-"+upgradeOld), previous)
+			case "symlink":
+				if err := os.Symlink(cache, file); err != nil {
+					t.Fatal(err)
+				}
+			case "corrupt":
+				write(t, file, []byte("not a Go program"))
+			}
+			if programBase(other, f, &bad) != nil {
+				t.Fatal("unsafe base used")
+			}
+		})
+	}
+	write(t, cache, []byte("broken cache"))
+	write(t, path+".previous", previous)
+	if !bytes.Equal(programBase(home, f, &q), previous) {
+		t.Fatal("lost the previous release from before the cache existed")
 	}
 }
