@@ -1019,6 +1019,14 @@ func TestHowMuchOfTheirsHeIsNotTold(t *testing.T) {
 // of his: it goes on asking, and gets on by itself once it can.
 func TestTheirWordsAreNoAnswerOfHis(t *testing.T) {
 	h, mac, mbp := twoDesks(t, hasDirs(hostedRepo))
+	projects, err := h.store.ListProjects(t.Context())
+	if err != nil || len(projects) != 1 {
+		t.Fatal(projects, err)
+	}
+	projects[0].Folders = sameRepoAt(hostedRepo, mac.id, mbp.id) // or what they ask there would be refused, see worksThere
+	if _, err := h.store.SaveProject(t.Context(), projects[0]); err != nil {
+		t.Fatal(err)
+	}
 	res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "支付改造做完后部署到演练站"}, viaLocal)
 	cmd := mac.dispatched(1)
 	target := addMission(t, h, "支付改造")

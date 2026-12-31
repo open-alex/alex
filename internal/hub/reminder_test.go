@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -57,8 +58,14 @@ func TestReminderIsDoneOnceItIsSaid(t *testing.T) {
 		t.Fatalf("receipt %q", receipt)
 	}
 	mid := mustThread(t, k.h, k.tid).MissionID
-	if lane, it := k.board(mid); lane != "等条件" || it.Title != said || it.Detail != "等待09:02" {
+	// The list has room for the first clause of what he said. What he will be
+	// reminded of stands with the wait.
+	lane, it := k.board(mid)
+	if lane != "等条件" || it.Title != "先帮我想个猫的名字" || it.Detail != "等待09:02" {
 		t.Fatalf("%s %+v", lane, it)
+	}
+	if p, err := k.h.progress(t.Context()); err != nil || !slices.ContainsFunc(p.Conditions, func(w WaitInfo) bool { return w.ID == it.WaitID && w.Action == "给猫喂药" }) {
+		t.Fatalf("nothing says what it is for: %v %+v", err, p.Conditions)
 	}
 	wake := k.due()
 	k.wantIn(wake.UserPrompt, "到点了", "「给猫喂药」", "只读")

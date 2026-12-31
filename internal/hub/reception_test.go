@@ -97,6 +97,7 @@ func TestSeatPassesWordsOn(t *testing.T) {
 		t.Fatal(why, out)
 	}
 	checkReceptionStays(t, r, b)
+	asks(t, r.h, b, map[string]any{"action": "wrap"}) // it has edited a file, and says that nothing is left of that
 	more := r.work(old, 2)
 	if !more.Desk || !strings.Contains(more.UserPrompt, words) {
 		t.Fatalf("%+v", more)
@@ -140,6 +141,8 @@ func TestSeatPassesNewWorkToAnother(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	r.told(c, "你是本人的总台", words)
+	// Handing over is all it did, and leaves nothing to account for.
+	r.mac.event(b.SessionID, protocol.EventToolCompleted, ending(b, map[string]any{"id": domain.NewID("step"), "kind": "mcp", "tool": "mcp__alex__" + protocol.DeskPassTool, "status": "ok"}))
 	r.ends(b, "换一条办。")
 	r.settles(c, "done", "", eventAbout(t, c, words))
 	r.ends(c, "请假条写好了。")

@@ -443,8 +443,14 @@ func TestAfterTheGoalIsDone(t *testing.T) {
 	first := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
 	changed(t, h, cmd)
 	passes(t, h, first)
-	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(first)+"/workspace", map[string]any{"action": "complete", "checked": []int{}, "revision": 1}, nil); w.Code != http.StatusOK {
-		t.Fatal(w.Code, w.Body)
+	// He says so here. Had he pressed the button instead, what he says next would
+	// take the goal up again, see TestWordsAfterTheButtonTakeTheGoalUpAgain.
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页就到这里吧", "thread_id": string(id)}, viaLocal)
+	cmd = nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "confirm_done", "generation": controlOf(t, h, id).Generation})
+	finishReply(t, h, cmd)
+	if got := missionStatus(t, h, first); got != domain.MissionCompleted {
+		t.Fatalf("the goal is %s", got)
 	}
 	before := board(t, h).Done
 	say := func(prompt string) protocol.DispatchCommandParams {
@@ -492,6 +498,29 @@ func TestAfterTheGoalIsDone(t *testing.T) {
 	}
 	if _, it := placed(t, h, ofMission(third)); it.Phase != "checking" {
 		t.Errorf("its first change is not looked after: %+v", it)
+	}
+}
+
+// A goal he ticked off on a page is open again as soon as he says more in its
+// conversation. The change he asks for then is part of it, and he has the last word.
+func TestWordsAfterTheButtonTakeTheGoalUpAgain(t *testing.T) {
+	h, cmds := ownerSite(t)
+	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
+	cmd := nextDispatch(t, cmds)
+	goal := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+	changed(t, h, cmd)
+	passes(t, h, goal)
+	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(goal)+"/workspace", map[string]any{"action": "complete", "checked": []int{}, "revision": 1}, nil); w.Code != http.StatusOK || missionStatus(t, h, goal) != domain.MissionCompleted {
+		t.Fatal(w.Code, w.Body)
+	}
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "标题再改大一点", "thread_id": string(id)}, viaLocal)
+	finishWith(t, h, nextDispatch(t, cmds), map[string]any{"project_change": protocol.ProjectChange{Repository: hostedRepo, Branch: "main", Base: "b", Before: "c", After: "d"}})
+	if got := mustThread(t, h, id).MissionID; got != goal || missionStatus(t, h, goal) != domain.MissionActive {
+		t.Fatalf("the change went to %q, not to the goal %q", got, goal)
+	}
+	passes(t, h, goal)
+	if lanes, it := placed(t, h, ofMission(goal)); !slices.Equal(lanes, []string{"等你"}) || it.Phase != "confirm" {
+		t.Fatalf("%v %+v", lanes, it)
 	}
 }
 
