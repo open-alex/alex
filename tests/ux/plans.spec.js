@@ -70,8 +70,10 @@ for (const width of [1440, 390]) {
       const visitor = await guest.newPage();
       const urls = [];
       visitor.on("request", r => urls.push(r.url()));
+      const program = visitor.waitForResponse(/\/review\/assets\/.*\.js$/);
       expect(await guest.cookies()).toEqual([]);
       await visitor.goto(url);
+      expect((await program).headers()["cache-control"], "阅读页的程序只下一次").toContain("immutable");
       await expect(visitor.locator("article .figure img")).toBeVisible();
       await expect(visitor.getByRole("cell", { name: "0.1%" })).toBeVisible();
       expect(urls.some(s => s.includes("review_") || s.includes("/api/v1/assets"))).toBeFalsy();

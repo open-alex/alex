@@ -14,7 +14,8 @@ export function Pdf({ file, onFail }: { file: Blob; onFail: (e: unknown) => void
       lib.GlobalWorkerOptions.workerSrc = worker;
       const data = new Uint8Array(await file.arrayBuffer());
       if (gone) return;
-      const task = lib.getDocument({ data, cMapUrl: "/pdf/cmaps/", cMapPacked: true, standardFontDataUrl: "/pdf/standard_fonts/", wasmUrl: "/pdf/wasm/" });
+      const parts = `/assets/pdf-${lib.version}/`;
+      const task = lib.getDocument({ data, cMapUrl: parts + "cmaps/", cMapPacked: true, standardFontDataUrl: parts + "standard_fonts/", wasmUrl: parts + "wasm/" });
       end = () => task.destroy();
       const doc = await task.promise, first = (await doc.getPage(1)).getViewport({ scale: 1 });
       if (gone) return;

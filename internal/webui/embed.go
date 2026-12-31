@@ -26,10 +26,7 @@ func pages(built fs.FS) http.Handler {
 		p := path.Clean(r.URL.Path)
 		name := strings.TrimPrefix(p, "/")
 		if stat, err := fs.Stat(built, name); err == nil && !stat.IsDir() {
-			if strings.HasPrefix(name, "assets/") { // named by what is in it
-				w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-			}
-			http.ServeFileFS(w, r, built, name)
+			send(w, r, built, name)
 			return
 		}
 		// Never swallow API/WS/MCP/health paths as SPA fallback. Nor a part of the page: one that
@@ -40,6 +37,15 @@ func pages(built fs.FS) http.Handler {
 		}
 		serveIndex(w, built)
 	})
+}
+
+// send answers with one built file. What is under assets/ is named by what is in it and may be
+// kept.
+func send(w http.ResponseWriter, r *http.Request, built fs.FS, name string) {
+	if strings.HasPrefix(name, "assets/") {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
+	http.ServeFileFS(w, r, built, name)
 }
 
 func serveIndex(w http.ResponseWriter, fsys fs.FS) {
@@ -64,5 +70,5 @@ func Review(w http.ResponseWriter, r *http.Request, name string) {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFileFS(w, r, sub, name)
+	send(w, r, sub, name)
 }

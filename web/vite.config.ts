@@ -9,13 +9,15 @@ const hub = process.env.ALEX_HUB ?? "http://127.0.0.1:9740";
 
 // What a PDF asks for by name while it is drawn: the characters of Chinese, Japanese and Korean
 // fonts that it does not bring along, the fonts every reader has, and how scans are packed.
+// They change with the library only, so its version is in their name and a browser may keep them.
 const forPdf = (): Plugin => ({
   name: "for-pdf",
   apply: "build",
   generateBundle() {
+    const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, "node_modules/pdfjs-dist/package.json"), "utf8")) as { version: string };
     for (const dir of ["cmaps", "standard_fonts", "wasm"]) {
       const from = resolve(import.meta.dirname, "node_modules/pdfjs-dist", dir);
-      for (const name of readdirSync(from)) if (!/quickjs|fallback/.test(name)) this.emitFile({ type: "asset", fileName: `pdf/${dir}/${name}`, source: readFileSync(resolve(from, name)) });
+      for (const name of readdirSync(from)) if (!/quickjs|fallback/.test(name)) this.emitFile({ type: "asset", fileName: `assets/pdf-${version}/${dir}/${name}`, source: readFileSync(resolve(from, name)) });
     }
   },
 });
