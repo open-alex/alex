@@ -38,7 +38,7 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
       }
       const doing = page.locator("[data-progress-lane=doing] article");
       await page.goto("/");
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 5));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 5));
       await page.goto("/progress");
       await expect(doing).toHaveCount(5);
       await expect(doing.last()).toContainText("整理资料五");

@@ -43,7 +43,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(mine(page)).toContainText("生成压测报表");
       await expect(page.locator(`[data-doing-thread="${thread_id}"]`)).toContainText(lost);
       await capture(page, "home");
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
       await expect(page.locator("[data-doing-card] article")).toContainText(lost);
       await page.goto("/progress");

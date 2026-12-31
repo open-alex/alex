@@ -158,7 +158,7 @@ for (const width of [1440, 390])
         ],
       }));
       await page.goto("/");
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 2));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 2));
       await openBar(page);
       const recent = (text) => page.locator("[data-doing-card] article").filter({ hasText: text });
       await expect(recent("跑一遍全部测试")).toContainText(/单元测试过了，接着跑页面用例\s*12:\d\d/);
