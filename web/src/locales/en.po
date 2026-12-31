@@ -2015,6 +2015,10 @@ msgstr "Invalid theme. Check the mode, colors and fonts. Your existing theme is 
 msgid "之前用的副本没有文件差异"
 msgstr "No file differences in the previous copy"
 
+#: src/components/home/DeskNote.tsx
+msgid "之前的说法"
+msgstr "Previous wording"
+
 #: src/pages/PermissionCard.tsx
 msgid "之后的新对话都这样做，直到你换回来。"
 msgstr "All new conversations will work this way until you switch back."
@@ -2257,6 +2261,10 @@ msgstr "Only this bot"
 #: src/components/models/ClassifierPanel.tsx
 msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
 msgstr "Only a classifier on this computer compares titles, first messages and conclusions from up to 10 conversations in the same private channel. Grouping only affects the display."
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
+msgstr "A classifier on this computer reads the question and reply to group items by what needs your attention. It can miss decisions. It never marks work complete."
 
 #: src/pages/PersonalFeishu.tsx
 msgid "仅直接回复这条消息"
@@ -5232,6 +5240,10 @@ msgstr "Only for this conversation, from your next message on. If you allow more
 #: src/pages/ChatPage.tsx
 msgid "只改这条新对话，直到你换回来"
 msgstr "Applies only to this new conversation until you change it."
+
+#: src/lib/desk.ts
+msgid "只是问答"
+msgstr "Questions and answers"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "只显示已核实的部分结果。"
@@ -8281,6 +8293,8 @@ msgid "彻底清理回收区记录？"
 msgstr "Clear this trash record for good?"
 
 #: src/components/home/DeskList.tsx
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 msgid "待你看"
 msgstr "For review"
 
@@ -9191,6 +9205,10 @@ msgstr "Guard OK"
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "was to be back {0}, nothing said since"
 
+#: src/components/home/DeskActions.tsx
+msgid "拆开"
+msgstr "Split apart"
+
 #: src/pages/MarketCard.tsx
 msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
 msgstr "Fetch failed. Check the address, network and Git credentials on the device."
@@ -9271,6 +9289,10 @@ msgstr "Restore to the knowledge base with the same visibility."
 #: src/components/shell/TabStrip.tsx
 msgid "按名字找"
 msgstr "Find by name"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "按回复整理任务清单（试用）"
+msgstr "Group tasks by reply (experimental)"
 
 #: src/lib/routes.ts
 msgid "按固定规则"
@@ -12438,6 +12460,8 @@ msgstr "Could not save: {0}"
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
@@ -13180,6 +13204,7 @@ msgstr "Dismiss"
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/MissionsPage.tsx
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "清除搜索"

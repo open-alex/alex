@@ -404,6 +404,7 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		Archived  *bool            `json:"archived"`
 		Settle    string           `json:"settle"`
 		Remainder string           `json:"remainder_id"`
+		Version   string           `json:"remainder_version"`
 		Input     domain.MessageID `json:"input"`
 	}
 	if !isOwner(h, r) {
@@ -425,7 +426,7 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			return
 		}
 		if change.Remainder != "" {
-			err = h.store.SettleRemainder(r.Context(), id, change.Remainder, change.Settle)
+			err = h.store.SettleRemainder(r.Context(), id, change.Remainder, change.Settle, change.Version)
 		} else {
 			err = h.store.SettleThread(r.Context(), id, change.Input, change.Settle)
 		}

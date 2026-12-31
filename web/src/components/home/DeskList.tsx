@@ -7,6 +7,7 @@ import { AgentInbox } from "@/components/affect/agent-inbox";
 import { Icon } from "@/components/look/Icon";
 import { clockTime, goesOn, waitTime } from "@/lib/workStatus";
 import { deskDetail, deskNames } from "@/lib/desk";
+import { DeskNote } from "./DeskNote";
 import { useDeskActions } from "./DeskActions";
 import type { useWork } from "./Side";
 
@@ -33,6 +34,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
   });
 
   function row(it: DeskMatter) {
+    if (it.remainder || it.classified) return <DeskNote key={it.id} item={it} actions={settle} />;
     const buttons = controls.get(it.id);
     const path = it.result_id ? "/results/" + it.result_id : it.thread_id ? "/c/" + it.thread_id : "/progress";
     const detail = deskDetail(it);
@@ -73,7 +75,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
     if (!all.length && !extra) return state === "doing" ?
       <p key={state} className="companion-quiet-note ax-task-none" data-doing-card>{t`没有在做的`}</p> : null;
     return (
-      <details key={state} open={state !== "unverified"} data-task-group={state} className="ax-task-other" data-doing-card={state === "doing" || undefined}>
+      <details key={state} open={state !== "unverified" && state !== "answer_only"} data-task-group={state} className="ax-task-other" data-doing-card={state === "doing" || undefined}>
         <summary className="ax-task-label"><Icon name="chev" className="xs" />{name}<span>{all.length + extra}</span></summary>
         {visible.map(row)}{toggle}{nested}
       </details>
@@ -100,7 +102,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
         {live?.(item => {
           const it = item.matter && byId.get(item.matter);
           return it && settle.controls(it, goesOn(item));
-        }, shown.filter(it => it.state === "owner" && it.remainder).map(row)) ?? <>
+        }, shown.filter(it => it.state === "owner" && (it.remainder || it.classified)).map(row)) ?? <>
           {group("owner", names.owner, shown.filter(it => it.state === "owner"))}
           {group("doing", names.doing, shown.filter(it => it.state === "doing"))}
         </>}
@@ -108,6 +110,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
         {group("failed", t`没做完`, shown.filter(it => ["failed", "idle", "undelivered"].includes(it.state)))}
         {group("replied", t`待你看`, review, group("unverified", names.unverified, unverified), unverified.length)}
         {group("delivered", names.delivered, receipts)}
+        {group("answer_only", names.answer_only, shown.filter(it => it.state === "answer_only"))}
       </>}
     </div>
   );

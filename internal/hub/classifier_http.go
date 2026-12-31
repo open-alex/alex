@@ -19,6 +19,7 @@ import (
 )
 
 type classifierView struct {
+	DeskSort    bool            `json:"desk_sort,omitempty"`
 	TopicMode   string          `json:"topic_mode,omitempty"`
 	TopicPaused bool            `json:"topic_paused,omitempty"`
 	On          bool            `json:"on"`
@@ -38,7 +39,7 @@ type routeView struct {
 }
 
 func viewClassifier(ctx context.Context, h *Hub, c Classifier) classifierView {
-	v := classifierView{On: c.On, TopicMode: c.TopicMode, Candidates: []candidateView{}, Recent: []routeView{}}
+	v := classifierView{On: c.On, DeskSort: c.DeskSort, TopicMode: c.TopicMode, Candidates: []candidateView{}, Recent: []routeView{}}
 	if c.TopicMode == "auto" {
 		v.TopicPaused, _ = h.store.TopicPaused(ctx)
 	}
@@ -89,6 +90,7 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		unmuteGroups(r.Context(), h)
+		go reconcileWraps(context.WithoutCancel(r.Context()), h, "")
 		writeJSON(w, http.StatusOK, viewClassifier(r.Context(), h, saved))
 	})
 	mux.HandleFunc("POST /api/v1/classifier/{id}/try", func(w http.ResponseWriter, r *http.Request) {

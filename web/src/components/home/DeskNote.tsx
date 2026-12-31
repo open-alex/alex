@@ -1,0 +1,38 @@
+import { t } from "@lingui/core/macro";
+import { Link } from "wouter";
+import type { DeskMatter, ProgressSnapshot } from "@/api/client";
+import { useGoOn } from "@/lib/useGoOn";
+import { clockTime, waitTime } from "@/lib/workStatus";
+import { useDeskActions } from "./DeskActions";
+import "./desk-note.css";
+
+type Actions = ReturnType<typeof useDeskActions>;
+
+export function DeskNote({ item, actions }: { item: DeskMatter; actions: Actions }) {
+  const path = (reply?: string) => "/c/" + item.thread_id + (reply ? "?reply=" + encodeURIComponent(reply) : "");
+  return (
+    <div data-desk-matter={item.id} data-remainder={item.remainder} data-state={item.state} className="ax-task-row desk-note">
+      <Link className="ax-task-link" href={path(item.reply)}>
+        <span title={item.title}>{item.title}</span>
+        <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
+        {item.source && <small className="desk-source" title={item.source}>{item.source}</small>}
+        {item.quote && item.quote !== item.title && <q>{item.quote}</q>}
+        {!item.classified && item.detail && <small>{item.detail}</small>}
+      </Link>
+      {actions.controls(item)}
+      {!!item.history?.length && <details>
+        <summary>{t`之前的说法`} · {item.history.length}</summary>
+        {item.history.map(old => <Link key={old.id} href={path(old.reply)}>{old.title}</Link>)}
+        {actions.split(item)}
+      </details>}
+    </div>
+  );
+}
+
+export function DeskNotes({ data, items }: { data: ProgressSnapshot; items: DeskMatter[] }) {
+  const actions = useDeskActions({ data, onGoOn: useGoOn() }, items);
+  return <>
+    {actions.errors.map((error, i) => <p role="alert" key={i}>{error}</p>)}
+    {items.map(item => <DeskNote key={item.id} item={item} actions={actions} />)}
+  </>;
+}

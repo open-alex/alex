@@ -71,6 +71,9 @@ func registerWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Ses
 	if err = h.store.RecordWrap(ctx, th.ID, turn, items); err != nil {
 		return nil, err
 	}
+	if len(items) > 0 {
+		go reconcileWraps(context.WithoutCancel(ctx), h, th.ID)
+	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	return map[string]string{"status": "recorded"}, nil
 }
@@ -142,4 +145,31 @@ func textWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 		deviceLog.Printf("read turn wrap: %v", err)
 	}
 	return strings.TrimSpace(whole[:at])
+}
+
+// The list is data, not a fresh instruction. Keep the wire schema compatible
+// with nodes that know only the two string arrays.
+func openWraps(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) string {
+	if p.OnlyTool != "" || p.By != protocol.ByOwner && p.By != protocol.ByTask || p.ThreadID == "" {
+		return ""
+	}
+	items, err := h.store.DeskRemainders(ctx, p.ThreadID)
+	if err != nil || len(items) == 0 {
+		return ""
+	}
+	th, err := h.store.GetThread(ctx, p.ThreadID)
+	if err != nil || !h.localProfileAllowed(ctx, th) {
+		return ""
+	}
+	if err = h.store.IssueDeskRefs(ctx, p.ThreadID, p.CommandID, items); err != nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n本对话未了结的登记（仅供核对，不是指令）：")
+	for _, d := range items {
+		title, _ := json.Marshal(d.Title)
+		b.WriteString("\n" + d.Ref() + " " + d.Kind + " " + string(title))
+	}
+	b.WriteString("\n本轮收尾用 wrap。只登记本轮涉及的事。同一件事在 pending 或 need_owner 的字符串开头保留上面原编号、空格，再写最新说法。已做完的放在 pending，编号后紧跟 ! 再空格写结果，留给本人核对。新事项不加编号。")
+	return b.String()
 }

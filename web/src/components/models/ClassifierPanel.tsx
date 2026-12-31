@@ -105,6 +105,7 @@ export function ClassifierRow({ nodes }: { nodes: NodeInfo[] }) {
 function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig; nodes: NodeInfo[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [on, setOn] = useState(config.on);
+  const [deskSort, setDeskSort] = useState(!!config.desk_sort);
   const [mode, setMode] = useState(config.topic_mode ?? "");
   const [list, setList] = useState<Draft[]>(config.candidates);
   const available = useAvailability(nodes);
@@ -119,6 +120,7 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
   const took = (next: ClassifierConfig) => {
     qc.setQueryData(["classifier"], next);
     setOn(next.on);
+    setDeskSort(!!next.desk_sort);
     setMode(next.topic_mode ?? "");
     setList(next.candidates);
   };
@@ -126,6 +128,7 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
     api.updateClassifier({
       on,
       topic_mode: mode,
+      desk_sort: deskSort,
       candidates: list.map(({ endpoint, harness, model, effort }) => ({ endpoint, harness, model, effort })),
       keys: Object.fromEntries(list.flatMap((c) => (c.endpoint && c.key ? [[c.endpoint, c.key]] : []))),
     });
@@ -173,6 +176,12 @@ function ClassifierSheet({ config, nodes, onClose }: { config: ClassifierConfig;
               onChange={(e) => setOn(e.target.checked)}
             />
           </div>
+
+          {on && (deskSort || list.some((one) => reach(one.endpoint ?? "") === "here")) && (
+            <Switch placement="end" size="sm" label={t`按回复整理任务清单（试用）`}
+              description={t`仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。`}
+              checked={deskSort} disabled={busy} onChange={(e) => setDeskSort(e.target.checked)} />
+          )}
 
           {on && (mode || list.some((one) => reach(one.endpoint ?? "") === "here")) && (
             <section className="flex flex-col gap-3">

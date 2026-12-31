@@ -27,7 +27,8 @@ type DeskThread struct {
 	ID                          domain.ThreadID
 	Mission                     domain.MissionID
 	Title, Status               string
-	Input                       domain.MessageID
+	Input, Reply                domain.MessageID
+	Verdict                     string
 	InputRow                    int64
 	At, Asked                   time.Time
 	Answered, Settled, Recorded bool
@@ -44,8 +45,9 @@ func (s *Store) DeskThreads(ctx context.Context) ([]DeskThread, error) {
  EXISTS(SELECT 1 FROM system_state WHERE key='desk-answer:'||q.id)
  OR EXISTS(SELECT 1 FROM results r WHERE r.thread_id=t.id AND r.closed<>''
  AND (r.message_id=q.id OR EXISTS(SELECT 1 FROM products p WHERE p.result_id=r.id AND p.message_id=q.id))),
- EXISTS(SELECT 1 FROM desk_remainders d WHERE d.input=q.id AND d.thread_id=t.id)
+ EXISTS(SELECT 1 FROM desk_remainders d WHERE d.input=q.id AND d.thread_id=t.id),coalesce(v.choice,''),coalesce(v.reply,'')
  FROM threads t LEFT JOIN messages q ON q.rowid=(`+lastRequest+`)
+ LEFT JOIN desk_verdicts v ON v.input=q.id AND EXISTS(SELECT 1 FROM messages a WHERE a.id=v.reply AND a.thread_id=t.id AND a.recalled=0 AND a.replaced_by='')
  WHERE t.archived_at='' AND `+hisOwn+` AND (t.mission_id<>'' OR q.id IS NOT NULL AND
  (t.begun_by='owner' OR EXISTS(SELECT 1 FROM desk_tasks d WHERE d.thread_id=t.id) OR EXISTS(SELECT 1 FROM system_state WHERE key='owner-word:'||q.id))
  AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='history-thread:'||t.id))
@@ -58,7 +60,7 @@ func (s *Store) DeskThreads(ctx context.Context) ([]DeskThread, error) {
 	for rows.Next() {
 		var t DeskThread
 		var at, asked string
-		if err := rows.Scan(&t.ID, &t.Mission, &t.Title, &t.Status, &at, &t.Input, &t.InputRow, &asked, &t.Answered, &t.Settled, &t.Recorded); err != nil {
+		if err := rows.Scan(&t.ID, &t.Mission, &t.Title, &t.Status, &at, &t.Input, &t.InputRow, &asked, &t.Answered, &t.Settled, &t.Recorded, &t.Verdict, &t.Reply); err != nil {
 			return nil, err
 		}
 		t.At, t.Asked = parseTime(at), parseTime(asked)
