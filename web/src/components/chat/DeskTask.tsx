@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronDown, Send } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
 import type { MessageInfo } from "@/api/client";
+import { useDeskId } from "@/components/home/Desk";
 import { Fold } from "@/components/look/Fold";
 import { sanitizeDisplayText } from "./chatUtils";
 
@@ -39,8 +40,10 @@ export function DeskTask({ notice, title, source, reply, words }: {
   // A reference in the handover may be different from the dispatching conversation.
   const related = task.match(/(?:^|[\s(（「，：])\/c\/(thr_[0-9A-HJKMNP-TV-Z]{26})(?![\w/-])/u)?.[1];
   const origin = source || related;
+  // The active desk lives on the timeline. /c/:id redirects there without its query.
+  const desk = useDeskId();
   const link = (id: string, label: string, at?: string) => (
-    <Link className="flex items-center gap-0.5 hover:underline" href={`/c/${id}${at ? "?reply=" + encodeURIComponent(at) : ""}`}>
+    <Link className="flex items-center gap-0.5 hover:underline" href={(desk === id && at ? "/" : "/c/" + id) + (at ? "?reply=" + encodeURIComponent(at) : "")}>
       {label}<ArrowUpRight size={13} aria-hidden />
     </Link>
   );
