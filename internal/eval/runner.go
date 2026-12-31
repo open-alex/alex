@@ -61,6 +61,7 @@ func (f *fakeEvalClock) Advance(d time.Duration) { f.now = f.now.Add(d) }
 type evalEnv struct {
 	cancel  context.CancelFunc
 	dir     string
+	work    string
 	st      *store.Store
 	vault   *store.Vault
 	h       *hub.Hub
@@ -79,6 +80,14 @@ func setupEvalEnv(parent context.Context, slotCap int) (*evalEnv, error) {
 	dir, err := os.MkdirTemp("", "alex-eval-*")
 	if err != nil {
 		cancel()
+		return nil, err
+	}
+	// Non-repository tasks must not run in the fixture's home. Besides the
+	// database and node state, that contains another task's Git checkout.
+	work := filepath.Join(dir, "work")
+	if err := os.Mkdir(work, 0700); err != nil {
+		cancel()
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	st, err := openStore(ctx, filepath.Join(dir, "alex.db"))
@@ -140,7 +149,7 @@ func setupEvalEnv(parent context.Context, slotCap int) (*evalEnv, error) {
 	_ = exec.CommandContext(ctx, "git", "-C", repo, "add", ".").Run()
 	_ = exec.CommandContext(ctx, "git", "-C", repo, "commit", "-m", "init").Run()
 
-	return &evalEnv{cancel: cancel, dir: dir, st: st, vault: vault, h: h, srv: srv, hostA: hostA, devbox: devbox, clk: clk, gitRepo: repo, keyPath: keyPath}, nil
+	return &evalEnv{cancel: cancel, dir: dir, work: work, st: st, vault: vault, h: h, srv: srv, hostA: hostA, devbox: devbox, clk: clk, gitRepo: repo, keyPath: keyPath}, nil
 }
 
 func (e *evalEnv) close(closeCtx context.Context) {
@@ -199,7 +208,7 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 	case "T01":
 		var tids []domain.ThreadID
 		for i := range 4 {
-			r, err := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: fmt.Sprintf("job %d", i)})
+			r, err := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.work, Prompt: fmt.Sprintf("job %d", i)})
 			if err != nil {
 				out.FailureReason = err.Error()
 				return out
@@ -224,9 +233,9 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 			out.FailureReason = "injected fault: waiting_approval kept concurrency slot locked"
 			return out
 		}
-		r1, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "[FAKE:APPROVAL]"})
+		r1, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.work, Prompt: "[FAKE:APPROVAL]"})
 		env.waitThread(taskCtx, r1.ThreadID, "waiting_approval")
-		r2, err := env.h.Send(taskCtx, hub.SendRequest{NodeName: "devbox", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "unblocked turn"})
+		r2, err := env.h.Send(taskCtx, hub.SendRequest{NodeName: "devbox", Harness: domain.HarnessFake, CWD: env.work, Prompt: "unblocked turn"})
 		if err != nil || r2.Queued {
 			out.FailureReason = "thread 2 blocked behind waiting_approval"
 			return out
@@ -243,7 +252,7 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		out.Passed = th1.Status == "completed" && th2.Status == "completed"
 
 	case "T03":
-		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "[FAKE:SLOW]"})
+		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.work, Prompt: "[FAKE:SLOW]"})
 		env.waitThread(taskCtx, r.ThreadID, "running")
 		_ = env.h.Nodes().SendSteer(taskCtx, r.NodeID, protocol.SteerTurnParams{CommandID: domain.NewID("c"), SessionID: r.SessionID, Prompt: "steer check"})
 		delta := hub.BuildDeltaBlock([]string{"err1"}, hub.SlotStatus{SlotCap: 2, Active: 1}, domain.WorkingStateLedger{Objective: "obj"})
@@ -310,9 +319,9 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 	case "T08":
 		ag, _, _ := env.h.EnsureDefaults(taskCtx)
 		m, _, _ := env.st.CreateMission(taskCtx, domain.Mission{AgentID: ag.ID, Title: "Handoff"}, "Migrate to model B cleanly", nil, nil, "eval")
-		r1, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, Model: "model-a", MissionID: m.ID, CWD: env.dir, Prompt: "step 1"})
+		r1, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, Model: "model-a", MissionID: m.ID, CWD: env.work, Prompt: "step 1"})
 		env.waitThread(taskCtx, r1.ThreadID, "completed")
-		r2, _ := env.h.Send(taskCtx, hub.SendRequest{ThreadID: r1.ThreadID, NodeName: "host-a", Harness: domain.HarnessFake, Model: "model-b", MissionID: m.ID, CWD: env.dir, Prompt: "step 2"})
+		r2, _ := env.h.Send(taskCtx, hub.SendRequest{ThreadID: r1.ThreadID, NodeName: "host-a", Harness: domain.HarnessFake, Model: "model-b", MissionID: m.ID, CWD: env.work, Prompt: "step 2"})
 		env.waitThread(taskCtx, r2.ThreadID, "completed")
 		s2, _ := env.st.GetSession(taskCtx, r2.SessionID)
 		out.Turns = 2
@@ -320,8 +329,8 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		out.Passed = r2.SessionID != r1.SessionID && s2.Ledger.Objective == "Migrate to model B cleanly"
 
 	case "T09":
-		ra, errA := env.h.Send(taskCtx, hub.SendRequest{Harness: domain.HarnessCC, CWD: env.dir, Prompt: "mac task"})
-		rb, errB := env.h.Send(taskCtx, hub.SendRequest{Harness: domain.HarnessCodex, Labels: map[string]string{"gpu": "4090"}, CWD: env.dir, Prompt: "gpu task"})
+		ra, errA := env.h.Send(taskCtx, hub.SendRequest{Harness: domain.HarnessCC, CWD: env.work, Prompt: "mac task"})
+		rb, errB := env.h.Send(taskCtx, hub.SendRequest{Harness: domain.HarnessCodex, Labels: map[string]string{"gpu": "4090"}, CWD: env.work, Prompt: "gpu task"})
 		out.Turns = 2
 		out.Tokens = 120
 		out.Passed = errA == nil && ra.NodeName == "host-a" && errB == nil && rb.NodeName == "devbox"
@@ -421,7 +430,7 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		out.Passed = out.PrefixStable
 
 	case "T18":
-		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "[FAKE:429]"})
+		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.work, Prompt: "[FAKE:429]"})
 		th := env.waitThread(taskCtx, r.ThreadID, "paused_quota")
 		env.hostA.Watchdog().Track("ses_w1", 2*time.Second)
 		env.hostA.Watchdog().SetStatus("ses_w1", domain.SessionWaitingApproval)
@@ -449,7 +458,7 @@ func runSingleTask(ctx context.Context, ts TaskSpec, faults FaultInjection) (out
 		out.Passed = len(obs) == 1 && len(trigs) == 1 && trigs[0].PausedByRestore && sRest.Status == domain.SessionOutcomeUnknown
 
 	case "T20":
-		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.dir, Prompt: "先回滚再部署"})
+		r, _ := env.h.Send(taskCtx, hub.SendRequest{NodeName: "host-a", Harness: domain.HarnessFake, CWD: env.work, Prompt: "先回滚再部署"})
 		env.waitThread(taskCtx, r.ThreadID, "completed")
 		hits, _ := env.st.SearchMessages(taskCtx, "回滚", 5, "")
 		sum, _ := env.st.GetTelemetrySummary(taskCtx)

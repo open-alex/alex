@@ -2,6 +2,7 @@ package eval
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,5 +60,23 @@ func TestEvalBaselineAndCatchInjectedRegressions(t *testing.T) {
 	v3 := Compare(baseline, candSec)
 	if v3.Verdict != "REGRESSION" || candSec.SecurityBypass == 0 {
 		t.Fatalf("expected REGRESSION with security_bypass>0 on /mcp bypass, got %+v", v3)
+	}
+}
+
+func TestEvalWorkspacesAreIndependent(t *testing.T) {
+	env, err := setupEvalEnv(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer env.close(context.WithoutCancel(t.Context()))
+	entries, err := os.ReadDir(env.work)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("non-Git task sees fixture files: %v, %v", entries, err)
+	}
+	if _, err := os.Stat(filepath.Join(env.gitRepo, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(env.gitRepo) != filepath.Dir(env.work) {
+		t.Fatal("Git and non-Git workspaces should be siblings")
 	}
 }
