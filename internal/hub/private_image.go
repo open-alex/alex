@@ -30,7 +30,7 @@ type privateImageGrant struct {
 	Brand string `json:"brand"`
 }
 
-func (h *Hub) bindPrivateImage(ctx context.Context, thread domain.ThreadID, raw json.RawMessage) (json.RawMessage, error) {
+func bindPrivateImage(ctx context.Context, h *Hub, thread domain.ThreadID, raw json.RawMessage) (json.RawMessage, error) {
 	var q privateImageRequest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -74,7 +74,7 @@ func (c *builtinCall) PrivateImage(ctx context.Context) (any, error) {
 		return nil, say.Errorf("只有本人可以要求私发图片")
 	}
 	raw, _ := json.Marshal(q.privateImageRequest)
-	bound, err := h.bindPrivateImage(ctx, c.th.ID, raw)
+	bound, err := bindPrivateImage(ctx, h, c.th.ID, raw)
 	if err != nil || !bytes.Equal(bound, c.args) {
 		return nil, say.Errorf("机器人或图片已变化，请重新确认")
 	}

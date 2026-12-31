@@ -248,7 +248,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			return protocol.MCPProxyResponse{Reason: why}
 		}
 		// Approval names the immutable picture and the actual app, not just two mutable titles.
-		bound, err := g.hub.bindPrivateImage(ctx, th.ID, req.Arguments)
+		bound, err := bindPrivateImage(ctx, g.hub, th.ID, req.Arguments)
 		if err != nil {
 			recordRun("refused", err.Error())
 			return protocol.MCPProxyResponse{Reason: err.Error()}
