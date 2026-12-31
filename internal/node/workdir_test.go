@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -381,4 +382,37 @@ func TestLookingAtARepositoryDoesNotLockIt(t *testing.T) {
 	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
 		t.Errorf("wrote to the repository: %v", err)
 	}
+}
+
+func TestGitIsNotLookedUpEachTime(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS alone puts another program in its place")
+	}
+	real := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(real, nil, 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	was := appleGit
+	t.Cleanup(func() { appleGit = was })
+	appleGit = func() string { return real }
+	is := func(want string) {
+		t.Helper()
+		if got := gitCommand(t.Context(), "version").Path; got != want {
+			t.Errorf("runs %s, want %s", got, want)
+		}
+	}
+	t.Setenv("PATH", "/usr/bin")
+	is(real)
+	_ = os.Remove(real) // the developer tools have moved
+	is("/usr/bin/git")
+	if out, err := exec.CommandContext(t.Context(), "/usr/bin/xcrun", "-f", "git").Output(); err == nil {
+		appleGit = was
+		is(strings.TrimSpace(string(out)))
+	}
+	mine := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mine, "git"), nil, 0o700); err != nil { // #nosec G306 -- a program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", mine+":/usr/bin") // the owner has one of his own
+	is(filepath.Join(mine, "git"))
 }

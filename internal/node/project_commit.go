@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,7 +45,7 @@ func commitTree(ctx context.Context, q protocol.ProjectJob, tree, home string) (
 		who = [2]string{ownName, ownAddress}
 	}
 	title := cmp.Or(oneLine(q.Title), untitled)
-	child := exec.CommandContext(ctx, "git", SafeGitArgs("-C", q.Change.Repository, "commit-tree", tree, "-p", q.Change.Base, "-m", title, "-m", jobLine+q.ID)...)
+	child := gitCommand(ctx, SafeGitArgs("-C", q.Change.Repository, "commit-tree", tree, "-p", q.Change.Base, "-m", title, "-m", jobLine+q.ID)...)
 	child.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_AUTHOR_NAME=" + who[0], "GIT_AUTHOR_EMAIL=" + who[1], "GIT_COMMITTER_NAME=" + ownName, "GIT_COMMITTER_EMAIL=" + ownAddress}
 	b, err := child.Output()
 	return strings.TrimSpace(string(b)), err
