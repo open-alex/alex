@@ -121,7 +121,11 @@ it("分组的箭头和实际一致；按时间看分到昨天、最近 7 天和�
   await expect(ended.locator("[data-thread]").first()).toBeVisible();
   await arrange(page, "按时间");
   await toTheEnd(page);
-  const month = (days) => new Date(Date.now() - days * 86_400_000).toLocaleDateString("zh-CN", { month: "long" });
+  // A month of another year says which year.
+  const month = (days) => {
+    const day = new Date(Date.now() - days * 86_400_000);
+    return day.toLocaleDateString("zh-CN", { month: "long", year: day.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  };
   const heads = await page.locator('#hm-threads [data-node^="w:"]').evaluateAll((all) => all.map((el) => el.querySelector(".n").textContent + " " + el.querySelector(".ws-count").textContent));
   expect(heads.map((h) => h.replace(/ \d+$/, ""))).toEqual(expect.arrayContaining(["最近 7 天", month(30)]));
   expect(heads.some((h) => h.startsWith("更早"))).toBe(false);
