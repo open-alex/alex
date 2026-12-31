@@ -89,6 +89,7 @@ for (const width of [390,1440]) {
       close.push(await attach(site,device,{...old,active_session_ids:["busy"]},accept));
       await page.locator('[data-node-version="studio"]:visible').click();
       await expect(page).toHaveURL(/\/nodes\/nod_/);
+      await expect(action).toHaveText("升级");
       await action.click();
       await expect(dialog.getByText(/等它空闲后再升级/)).toBeVisible();
       await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
@@ -487,9 +488,11 @@ for (const width of [390, 1440]) {
       await visit(page, "设备");
       const open = page.getByRole("button", { name: "批量升级", exact: true });
       const single = page.getByRole("button", { name: "升级 studio 上的 Alex" });
-      await single.scrollIntoViewIfNeeded();
-      await capture(page, "device-upgrades");
       await expect(single).toHaveText("升级");
+      await open.scrollIntoViewIfNeeded();
+      await expect(open).toBeInViewport();
+      expect(await page.locator("main").evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "device-upgrades");
       await open.click();
       const dialog = page.getByRole("dialog", { name: "批量升级" });
       const box = (name) => dialog.getByRole("checkbox", { name, exact: true });
@@ -504,6 +507,11 @@ for (const width of [390, 1440]) {
       }
       await expect(box("studio")).toBeChecked();
       await expect(box("laptop")).toBeChecked();
+      await expect(submit(3)).toBeEnabled();
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(installs).toEqual([]);
+      await open.click();
       await expect(submit(3)).toBeEnabled();
       await box("全选").uncheck();
       await expect(submit(0)).toBeDisabled();

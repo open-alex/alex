@@ -72,6 +72,20 @@ export function NodesPage() {
   const since = statusQ.data?.version_since;
   const started = statusQ.data?.started_at;
 
+  const filters = (
+    <SegmentedControl
+      size="sm"
+      variant="tray"
+      value={filter}
+      onChange={(v) => setFilter(v as "all" | "online" | "offline")}
+      options={[
+        { value: "all", label: t`全部`, count: nodesQ.data?.length },
+        { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
+        { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
+      ]}
+    />
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHead path="/nodes" note={<Badge size="sm" tone={onlineCount > 0 ? "success" : "neutral"} dot>
@@ -128,46 +142,21 @@ export function NodesPage() {
           )}
 
           <Card>
-            <CardHeader
-              title={t`设备健康`}
-              description={
-                <>
-                  {alex && <span data-alex-version>{t`Alex 自己的版本是 ${buildLabel(alex.version, alex.commit)}。`}</span>}
-                  {started && <span data-alex-started>{since ? t`这一版 ${startTime(since)} 换上，这次 ${startTime(started)} 启动。` : t`这次 ${startTime(started)} 启动。`}</span>}{t`点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。`}</>
-              }
-              action={
-                <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-1">
+              <CardHeader
+                title={t`设备健康`}
+                action={<div className="flex items-center gap-2">
                   {alex && <NodeBatchUpgrade nodes={filtered} alex={alex} />}
-                  <div className="hidden sm:block">
-                    <SegmentedControl
-                      size="sm"
-                      variant="tray"
-                      value={filter}
-                      onChange={(v) => setFilter(v as "all" | "online" | "offline")}
-                      options={[
-                        { value: "all", label: t`全部`, count: nodesQ.data?.length },
-                        { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
-                        { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
-                      ]}
-                    />
-                  </div>
-                </div>
-              }
-            />
+                  <div className="hidden sm:block">{filters}</div>
+                </div>}
+              />
+              <p className="text-[13px] leading-5 text-[var(--ink-2)]">
+                {alex && <span data-alex-version>{t`Alex 自己的版本是 ${buildLabel(alex.version, alex.commit)}。`}</span>}
+                {started && <span data-alex-started>{since ? t`这一版 ${startTime(since)} 换上，这次 ${startTime(started)} 启动。` : t`这次 ${startTime(started)} 启动。`}</span>}{t`点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。`}
+              </p>
+            </div>
             <CardContent>
-              <div className="mb-3 sm:hidden">
-                <SegmentedControl
-                  size="sm"
-                  variant="tray"
-                  value={filter}
-                  onChange={(v) => setFilter(v as "all" | "online" | "offline")}
-                  options={[
-                    { value: "all", label: t`全部`, count: nodesQ.data?.length },
-                    { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
-                    { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
-                  ]}
-                />
-              </div>
+              <div className="mb-3 sm:hidden">{filters}</div>
               {isUnread(nodesQ) ? (
                 <Unread of={nodesQ} />
               ) : nodesQ.isLoading ? (
