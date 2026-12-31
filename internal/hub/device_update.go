@@ -358,33 +358,20 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 	defer func() {
 		log.Printf("alex hub: program %s for node %q: %d of %d bytes in %s: %v", meta.Version, id, req.Offset, meta.SizeBytes, time.Since(began).Round(time.Second), err)
 	}()
+	var stream bool
 	return endProgram(ctx, h, id, c, run, agreed, lastOrder{
 		method: protocol.MethodDeviceUpdate,
 		wait:   programBlockWait,
 		limit:  programLimit,
 		fits: func() bool {
+			stream = c.updateStream && meta.SizeBytes > 0 && meta.SizeBytes <= streamLimit
 			return (agreed == nil || c.interrupts) && c.updatePlatform == meta.GOOS+"/"+meta.GOARCH && c.commit == from
 		},
-		before: func(ctx context.Context, ask func(any) error) error {
-			buf := make([]byte, programBlock)
-			for req.Offset < meta.SizeBytes {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				default:
-				}
-				req.Block = buf[:min(int64(len(buf)), meta.SizeBytes-req.Offset)]
-				if _, err := io.ReadFull(src, req.Block); err != nil {
-					return err
-				}
-				if err := ask(req); err != nil {
-					return err
-				}
-				req.Offset += int64(len(req.Block))
-				run.sent(req.Offset)
+		before: func(ctx context.Context) error {
+			if stream {
+				return h.nodes.streamProgram(ctx, c, &req, src, run)
 			}
-			req.Block = nil
-			return nil
+			return h.nodes.legacyProgram(ctx, c, &req, src, run)
 		},
 		last: func() any { return req }, // the final block commits the program
 		drop: protocol.DeviceUpdate{Cancel: true},
@@ -394,8 +381,8 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 // lastOrder is the one after which a device program ends and comes back on another socket.
 type lastOrder struct {
 	method string
-	fits   func() bool                                          // under NodeHub.mu: this connection can take it
-	before func(ctx context.Context, ask func(any) error) error // what goes ahead of it, and can be cancelled
+	fits   func() bool                     // under NodeHub.mu: this connection can take it
+	before func(ctx context.Context) error // what goes ahead of it, and can be cancelled
 	last   func() any
 	drop   any // takes back what went ahead
 	// How long one answer may take, and all of it. 12 seconds and 2 minutes if not said.
@@ -453,26 +440,7 @@ func endProgram(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, run 
 	}
 	ask := func(what any) error {
 		reply, err := nh.callOn(ctx, id, c, order.method, what, cmp.Or(order.wait, 12*time.Second))
-		if err != nil {
-			var refused *protocol.WireError
-			// A device that turns the program down answers with the same code, so
-			// only its words tell a full disk from a turn that is running.
-			switch {
-			case !errors.As(err, &refused):
-			case cuts && refused.Code == protocol.CodeInUse:
-				return errUpdateJobs
-			case refused.Code == protocol.CodeBusy && !strings.HasPrefix(refused.Message, protocol.UpdateRejected):
-				return errUpdateBusy
-			}
-			return err
-		}
-		var ack struct {
-			OK bool `json:"ok"`
-		}
-		if json.Unmarshal(reply, &ack) != nil || !ack.OK {
-			return errNoReply
-		}
-		return nil
+		return updateReply(reply, err, cuts)
 	}
 	if order.before != nil {
 		defer func() {
@@ -483,7 +451,7 @@ func endProgram(ctx context.Context, h *Hub, id domain.NodeID, c *nodeConn, run 
 			defer stop()
 			_, _ = nh.callOn(clean, id, c, order.method, order.drop, time.Second)
 		}()
-		if err := order.before(ctx, ask); err != nil {
+		if err := order.before(ctx); err != nil {
 			return err
 		}
 	}

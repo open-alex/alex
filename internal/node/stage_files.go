@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // earlierFilesWait is how long a sentence waits for files that came with the
@@ -52,5 +53,18 @@ func (d *Daemon) stageFiles(ctx context.Context, p *protocol.DispatchCommandPara
 		p.LedgerBlock += "\n之前的附件 " + names + " 没有取到，这次没有给你。需要它时请用户重新发一次，不要去找。"
 		d.recordAndSend(ctx, p.SessionID, protocol.EventActivityNote, map[string]any{"kind": protocol.ActivityUnfetched, "text": names})
 	}
-	return staged, dir, nil
+	ready := staged[:0]
+	for _, a := range staged {
+		if ctx.Err() != nil {
+			return nil, dir, ctx.Err()
+		}
+		if !modelImage(&a) {
+			text := say.T("图片「%s」太大，缩小失败，本轮没有带上。需要时请缩小后重发。", a.Name)
+			p.LedgerBlock += "\n" + text
+			d.recordAndSend(ctx, p.SessionID, protocol.EventActivityNote, map[string]any{"kind": protocol.ActivityNotice, "text": text})
+			continue
+		}
+		ready = append(ready, a)
+	}
+	return ready, dir, nil
 }

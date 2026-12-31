@@ -99,11 +99,11 @@ func (h *Hub) projectTool(ctx context.Context, session domain.Session, tool stri
 		h.turnPrompt[session.ID] = turn
 	}
 	h.mu.Unlock()
-	status := "needs_owner_confirmation"
+	// Only the Hub knows which suggestions still need a decision after verification.
 	if ok && turn.recognition != nil && turn.recognition.Auto {
-		status = "awaiting_hub_verification"
+		return map[string]any{"status": "awaiting_hub_verification", "repository_count": len(in.Repos)}, nil
 	}
-	return map[string]any{"status": status, "review_url": h.pageFor(ctx, session.ID, "/projects?draft="+key), "repository_count": len(in.Repos)}, nil
+	return map[string]any{"status": "needs_owner_confirmation", "review_url": h.pageFor(ctx, session.ID, "/projects?draft="+key), "repository_count": len(in.Repos)}, nil
 }
 func (h *Hub) projectDraftHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

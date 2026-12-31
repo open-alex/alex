@@ -99,6 +99,7 @@ func (p *programTransfer) discard() {
 }
 
 func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) error {
+	d.stage.discard()
 	var q protocol.DeviceUpdate
 	exe, err := os.Executable()
 	if err != nil || msg.ID == "" || json.Unmarshal(msg.Params, &q) != nil {
@@ -150,12 +151,20 @@ func rejectedUpdate(err error) error {
 	return fmt.Errorf("%s: %w", protocol.UpdateRejected, err)
 }
 
-func (p *programTransfer) receive(exe string, q protocol.DeviceUpdate, from version.Info) error {
+func validateProgram(q protocol.DeviceUpdate, from version.Info) error {
 	target := q.Target
 	if !version.Release(from.Version, from.Commit) || !version.Release(target.Version, target.Commit) || q.FromCommit != from.Commit ||
 		!version.Advances(from.Version, target.Version) || target.Commit == from.Commit || target.GOOS != runtime.GOOS || target.GOARCH != runtime.GOARCH ||
 		len(target.SHA256) != 64 || target.SizeBytes <= 0 || target.SizeBytes > protocol.MaxProgramSize || len(q.Block) > protocol.UpdateBlockSize {
 		return errors.New("invalid release")
+	}
+	return nil
+}
+
+func (p *programTransfer) receive(exe string, q protocol.DeviceUpdate, from version.Info) error {
+	target := q.Target
+	if err := validateProgram(q, from); err != nil {
+		return err
 	}
 	if q.Offset == 0 && len(q.Block) > 0 {
 		p.discard()

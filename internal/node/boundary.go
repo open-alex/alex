@@ -55,6 +55,9 @@ func (d *Daemon) mayContinue(p protocol.DispatchCommandParams) bool {
 // own, the conversation is there too. Only full access also exempts the starting
 // directory, see checkTurnWorkspace.
 func (d *Daemon) limits(p protocol.DispatchCommandParams) *protocol.WorkspaceGrant {
+	if d.unheld(p, p.CWD, p.ScopeRoots) {
+		return nil
+	}
 	if p.BoundedWork || d.grant == nil || p.SkillDigest != "" || p.By != protocol.ByOwner && p.By != protocol.ByTask {
 		return d.grant
 	}

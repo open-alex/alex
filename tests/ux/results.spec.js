@@ -33,7 +33,7 @@ for (const width of [390, 1440]) {
     await page.screenshot({ path: join(repo, "after.png") });
     const tool = (result, products) => `[FAKE:TOOL:alex_product:${JSON.stringify({ result, products })}]`;
     const res = await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: "结算按钮错开了，顺便查一下为什么会错开 " +
-      tool({ title: "结算按钮不再错开", summary: "手机和桌面都对齐了" }, [
+      tool({ title: "结算按钮不再错开", summary: "手机和桌面都对齐了，还没上线" }, [
         { kind: "code", title: "对齐按钮", note: "去掉多出来的边距", commit: commit.slice(0, 9), checked: "两种宽度都看过", unchecked: "真手机" },
         { kind: "picture", title: "结算页", note: "只截了按钮那一块", path: join(repo, "after.png"), before_path: join(repo, "before.png") },
       ]) + tool({ title: "查清为什么会错开", summary: "两处样式打架" }, [{ kind: "finding", title: "原因", note: "全局样式给按钮加了 8px 边距" }]) } });
@@ -90,13 +90,35 @@ for (const width of [390, 1440]) {
     await board("queued");
     await expect(main.locator(".res-now")).toContainText("排队上线", { timeout: 10_000 });
     await expect(main).toContainText("对齐按钮：排队上线");
-    await board("live", { version: "3.1.4" });
+    await page.goto("/");
+    await openBar(page);
+    await expect(code).toHaveAttribute("data-state", "undelivered");
+    await page.getByRole("link", { name: "打开事项页" }).click();
+    const pending = page.locator("[data-progress-group=undelivered]");
+    await expect(pending).toContainText("结算按钮不再错开");
+    await expect(pending).toContainText("正在等待发布");
+    await expect(page.locator("[data-progress-board]")).not.toContainText("没有等你的事，也没有在做的");
+    await expect(page.locator("[data-progress-group=delivered]")).toContainText("查清为什么会错开");
+    await expect(row("结算按钮不再错开")).toHaveCount(1);
+    await capture(page, "progress-pending-" + width);
+    await row("结算按钮不再错开").click();
+    await board("live", { version: "3.1.4", at: new Date().toISOString() });
     await expect(main.locator(".res-now")).toContainText("已上线", { timeout: 10_000 });
     await expect(main.getByRole("tabpanel")).toContainText("上线 3.1.4");
 
     await page.goto("/");
     await openBar(page);
     await expect(code).toHaveAttribute("data-state", "delivered");
+    await expect(code).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
+    await capture(page, "desk-live-" + width);
+    await page.getByRole("link", { name: "打开事项页" }).click();
+    const delivered = page.locator("[data-progress-group=delivered]");
+    await expect(delivered).toContainText("结算按钮不再错开");
+    await expect(row("结算按钮不再错开")).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
+    await expect(row("查清为什么会错开")).not.toContainText("上线前的回复");
+    await capture(page, "progress-live-" + width);
+    await page.goto("/");
+    await openBar(page);
     await code.getByRole("link").click();
     await expect(main).toBeVisible();
 
@@ -154,6 +176,11 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   await publish(previous, "1.0", failed);
   await expect(row).toHaveAttribute("data-state", "failed", { timeout: 10000 });
   await expect(row).toContainText(failed.reason);
+  await page.getByRole("link", { name: "打开事项页" }).click();
+  await expect(page.locator("[data-progress-group=failed]")).toContainText(failed.reason);
+  await expect(page.locator("[data-progress-group=owner]")).toHaveCount(0);
+  await page.goto("/");
+  await openBar(page);
   await publish(batch, "2.0", failed);
   await expect(row).toHaveAttribute("data-state", "delivered", { timeout: 10000 });
   await capture(page, "batch-delivered");

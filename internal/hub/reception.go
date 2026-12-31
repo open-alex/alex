@@ -81,7 +81,7 @@ func nameSeat(ctx context.Context, h *Hub, tid domain.ThreadID) {
 		if m.SenderType != "user" || m.SenderID != "web" || h.store.Repeated(ctx, m.ID) {
 			continue // what was passed on is not what it holds
 		}
-		if title := feishu.TitleFrom(m.Content); title != "" {
+		if title := titleFrom(m.Content); title != "" {
 			_ = h.store.ChangeThread(ctx, tid, title, nil)
 			return
 		}

@@ -66,7 +66,7 @@ export function ConnectorCard() {
     <Card>
       <CardHeader
         title={t`MCP 服务与知识源`}
-        description={t`Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。`}
+        description={t`Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应机器人档案里另选的只读工具。`}
         action={
           <Button
             size="sm"

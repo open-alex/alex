@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -141,24 +142,10 @@ func (nc *nodeConn) canReadApart(kind domain.HarnessKind, isolated bool) bool {
 	return false
 }
 
-// The home timeline already shows the child's answer. On the conversation
-// page show the same receipt under the link, without adding a second message
-// to the transcript or picking up later replies from the child.
-func apartResults(ctx context.Context, h *Hub, views []followupView) {
-	for i, v := range views {
-		if v.Status != store.FollowupApart || v.MovedTo == "" {
-			continue
-		}
-		input, err := h.store.GetMessageByExternalID(ctx, "apart:"+v.ID)
-		if err != nil || input.ThreadID != v.MovedTo || input.Recalled {
-			continue
-		}
-		d, _, err := h.store.TurnFor(ctx, takenOverAs(ctx, h, input.ID))
-		if err != nil || !d.Item.AutoApart || d.Item.ThreadID != v.MovedTo || d.Item.Others || d.State != "done" {
-			continue
-		}
-		if child, err := h.store.GetThread(ctx, v.MovedTo); err == nil && h.localProfileAllowed(ctx, child) {
-			views[i].Result = h.store.MissionReply(ctx, d.Item)
-		}
+// Read the current title on the owner's page, including while the child runs.
+func apartTitle(ctx context.Context, h *Hub, id domain.ThreadID) string {
+	if child, err := h.store.GetThread(ctx, id); err == nil && h.localProfileAllowed(ctx, child) {
+		return feishu.CleanThreadTitle(child.Title)
 	}
+	return ""
 }

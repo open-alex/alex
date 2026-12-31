@@ -223,3 +223,45 @@ func TestAProgramBlockFitsASlowLink(t *testing.T) {
 		t.Fatal("small frames keep 10 seconds, and none waits for ever")
 	}
 }
+
+func TestUpgradeWindowCancelsWithOutstandingReceipts(t *testing.T) {
+	r := newUpgradeRig(t, "block")
+	c := r.h.nodes.conn(r.mac.id)
+	r.h.nodes.mu.Lock()
+	c.updatePlatform = "linux/arm64"
+	r.h.nodes.mu.Unlock()
+	size := int64(10 * programBlock)
+	if !r.h.startUpgrade(t.Context(), r.mac.id, c, domain.BootstrapTarget{Version: "3.0.2", Commit: upgradeNew, GOOS: "linux", GOARCH: "arm64", SizeBytes: size}, upgradeOld, io.NopCloser(strings.NewReader(strings.Repeat("x", int(size)))), nil) {
+		t.Fatal("start")
+	}
+	accept := func(id string) { r.mac.send(protocol.WireMessage{ID: id, Result: json.RawMessage(`{"ok":true}`)}, nil) }
+	for range 3 {
+		accept(r.waits())
+	}
+	ids := make([]string, programWindow)
+	for i := range ids {
+		ids[i] = r.waits()
+	}
+	accept(ids[3])
+	accept(ids[2])
+	if got := r.shows(domain.UpgradeRunning, domain.UpgradeDownload, ""); got.Sent != 4*programBlock {
+		t.Fatal(got)
+	}
+	if code := r.cancel(); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	r.shows(domain.UpgradeCancelled, domain.UpgradeDownload, "")
+	for range 8 {
+		if kind := <-r.frames; kind != "block" {
+			t.Fatal(kind)
+		}
+	}
+	if kind := <-r.frames; kind != "cancel" {
+		t.Fatal(kind)
+	}
+	r.h.nodes.mu.RLock()
+	defer r.h.nodes.mu.RUnlock()
+	if len(r.h.nodes.pendingRPC) != 0 || c.meter.bytes.Load() < size {
+		t.Fatal("leaked pending RPC or no frame accounting")
+	}
+}

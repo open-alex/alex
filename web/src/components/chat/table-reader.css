@@ -1,4 +1,8 @@
 .table-preview { min-width: 0; max-width: 100%; margin-block: 8px; }
+.table-preview-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  font: 12px/1.4 var(--aui-font); color: var(--ink-2);
+}
 .table-preview-open {
   display: flex; gap: 5px; align-items: center; margin-left: auto; padding: 4px 6px;
   color: var(--working-fg); font: 500 12px/1.4 var(--aui-font); border-radius: 6px; cursor: pointer;

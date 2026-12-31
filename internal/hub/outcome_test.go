@@ -41,7 +41,7 @@ func TestDoneSaysWhatCameOfIt(t *testing.T) {
 			if it.Thread != id {
 				continue
 			}
-			if it.Outcome != outcome || it.Live != live || (it.LiveAt != nil) != (live == liveNow) || it.Detail != "已回复" {
+			if it.OutcomeAt.IsZero() || it.Outcome != outcome || it.Live != live || (it.LiveAt != nil) != (live == liveNow) || it.Detail != "已回复" {
 				t.Fatalf("%q %q %v %q", it.Outcome, it.Live, it.LiveAt, it.Detail)
 			}
 			return
@@ -87,7 +87,7 @@ func TestDoneSaysWhatCameOfIt(t *testing.T) {
 	}
 
 	for _, it := range read(noOwner).Done {
-		if it.Outcome != "" || it.Live != "" {
+		if !it.OutcomeAt.IsZero() || it.Outcome != "" || it.Live != "" {
 			t.Fatalf("somebody else reads %+v", it)
 		}
 	}

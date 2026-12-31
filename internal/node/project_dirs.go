@@ -295,7 +295,7 @@ func (d *Daemon) serveProjectDir(ctx context.Context, c *websocket.Conn, msg pro
 		reply.Error = wireError(code, err)
 	} else {
 		res.MayOpen = d.mayOpen()
-		res.Limited = d.grant != nil && withinProjectRoot([]string{realPath(d.grant.Work)}, res.Path) == ""
+		res.Limited = d.grant != nil && withinProjectRoot([]string{realPath(d.grant.Work)}, res.Path) == "" && !d.inOpenRoots(res.Path)
 		res.NewIn = d.newProjectsIn(res.Roots)
 		if g := d.grant; g != nil && q.InspectOnly && res.Path == g.Checkout {
 			res.Check, res.Branch = g.Verification, g.TargetBranch

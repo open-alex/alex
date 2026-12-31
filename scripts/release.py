@@ -639,6 +639,27 @@ def check(site, evidence, last, keep, interrupt, without_linux, quick, keep_task
 # ---- 切换 ----
 
 
+def wait_for_upgrades(site):
+    """换 Hub 会切断传包。等当前升级结束，已经停掉的 Hub 仍按原流程恢复。"""
+    deadline = time.monotonic() + 3600  # 与 Hub 的 programLimit 一致
+    waiting = False
+    while True:
+        checkpoint()
+        try:
+            nodes = fetch(site.url, "/api/v1/nodes")["nodes"] or []
+        except NO_ANSWER:
+            require(not waiting, "设备升级途中失去联系，未切换 Hub")
+            return
+        running = [n["Name"] for n in nodes if (n.get("Upgrade") or {}).get("state") == "running"]
+        if not running:
+            return
+        if not waiting:
+            say("等设备升级结束再切换 Hub：" + "、".join(running))
+            waiting = True
+        require(time.monotonic() < deadline, "设备升级一小时仍没结束，未切换 Hub")
+        pause(2)
+
+
 def about_to_switch(site, folder, record):
     size = sum((site.home / name).stat().st_size for name in DATABASE if (site.home / name).exists())
     require(shutil.disk_usage(site.records).free > 3 * size + (1 << 30), "磁盘剩余空间不够再留一份数据库")
@@ -816,7 +837,15 @@ def stage_packages(site, evidence, commit):
     target = site.home / "releases"
     target.mkdir(mode=0o700, exist_ok=True)
     for path in placed:
-        place(path, target / path.name)
+        current = target / path.name
+        # 保留上一个平台包供差分，重试同一版不能冲掉它。做不到仍可发全量。
+        with contextlib.suppress(OSError):
+            if not current.is_symlink() and current.is_file() and digest(current) != digest(path):
+                with tempfile.TemporaryDirectory(dir=target) as folder:
+                    prior = Path(folder) / "previous"
+                    os.link(current, prior, follow_symlinks=False)
+                    os.replace(prior, target / (path.name + ".previous"))
+        place(path, current)
         os.chmod(target / path.name, 0o700)
     return [path.name for path in placed], refused, ""
 
@@ -860,6 +889,8 @@ def main():
             require(not unread, unread)
             checked = check(site, evidence, last, apply, args.interrupt, args.without_linux, args.quick, args.keep_tasks)
             if apply and checked:
+                if args.keep_tasks and not args.interrupt:
+                    wait_for_upgrades(site)
                 about_to_switch(site, *checked)
         except BaseException as error:
             with uninterrupted():

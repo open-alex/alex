@@ -1,3 +1,4 @@
+import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -142,8 +143,8 @@ export function ChannelsPage() {
   const disabledTiers = useUnavailableTiers(tiersQ.data?.tiers ?? []);
   const tierOptions = useMemo(() => {
     const list = tiersQ.data?.tiers ?? [];
-    if (list.length === 0) return [{ value: "workhorse", label: t`日常主力 (workhorse)` }];
-    return list.map((t) => ({ value: t.id, label: `${t.name} (${t.id})`, disabled: disabledTiers.has(t.id) }));
+    if (list.length === 0) return [{ value: "workhorse", label: language === "en" ? t`日常主力 (workhorse)` : t`日常主力` }];
+    return list.map((t) => ({ value: t.id, label: language === "en" ? `${t.name} (${t.id})` : t.name, disabled: disabledTiers.has(t.id) }));
   }, [tiersQ.data, disabledTiers]);
 
   const scopesJSON = status?.scopes_json || JSON.stringify({ scopes: { tenant: RECOMMENDED_SCOPES, user: [] } }, null, 2);
@@ -1145,7 +1146,7 @@ export function ChannelsPage() {
                       </div>
                     </div>
                     <span className="text-[11.5px] text-[var(--ink-3)]">{t`「发送测试消息」会私聊你一张卡片。`}</span>
-                    {moreBots && <span className="text-[11.5px] text-[var(--ink-3)]">{t`停止监听或解绑以后，所有 profile 的机器人也一起断开。`}</span>}
+                    {moreBots && <span className="text-[11.5px] text-[var(--ink-3)]">{t`停止监听或解绑以后，其他档案绑定的机器人也一起断开。`}</span>}
                   </div>
                 </CardContent>
               </Card>

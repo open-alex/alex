@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
+	"github.com/open-alex/alex/internal/say"
 )
 
 const (
@@ -19,6 +22,74 @@ const (
 	titleWords    = 3                // sentences of his that may go out for one
 	titleRoom     = 24               // columns; more is cut off in the list
 )
+
+// Named tasks, scheduled runs and the casual chat already have titles.
+func initialTitle(req SendRequest) string {
+	if req.title != "" {
+		return feishu.LegacyTitle(req.title)
+	}
+	return titleFrom(req.Prompt)
+}
+
+var (
+	leadingPath  = regexp.MustCompile(`^(?:[~.]?/|[a-zA-Z]:[\\/])[^\s，。；：]+\s*`)
+	briefOpening = regexp.MustCompile(`^[a-z]{1,2}[!?.,]*$`)
+)
+
+// Keep a recognizable clause while the naming model is busy or unavailable.
+// For a file on its own keep just its basename.
+func titleFrom(words string) string {
+	text := feishu.CleanThreadTitle(words)
+	if briefOpening.MatchString(text) {
+		return say.T("新对话")
+	}
+	file := ""
+	for {
+		prefix := leadingPath.FindString(text)
+		if prefix == "" {
+			break
+		}
+		file = path.Base(strings.ReplaceAll(strings.TrimSpace(prefix), `\`, "/"))
+		text = strings.TrimLeft(text[len(prefix):], "，。；：,;: ")
+	}
+	text = cmp.Or(text, file)
+	if titleWidth(text) <= titleRoom && file == "" {
+		return text
+	}
+	// A short complete phrase followed by a log or other pasted data still fits.
+	if before, after, ok := strings.Cut(text, " "); ok && strings.IndexAny(after, "[{<") == 0 {
+		if width := titleWidth(before); width >= 8 && width <= titleRoom {
+			return before
+		}
+	}
+	for i, r := range text {
+		if strings.ContainsRune("，。！？；,;!?", r) && titleWidth(text[:i]) >= 8 {
+			text = text[:i]
+			break
+		}
+	}
+	return fitTitle(text)
+}
+
+func fitTitle(text string) string {
+	if titleWidth(text) <= titleRoom {
+		return strings.TrimSpace(text)
+	}
+	width, space := 0, 0
+	for i, r := range text {
+		width += titleWidth(string(r))
+		if width >= titleRoom {
+			if space > 0 && titleWidth(text[:space]) >= titleRoom/2 {
+				i = space
+			}
+			return strings.TrimSpace(text[:i]) + "…"
+		}
+		if r == ' ' {
+			space = i
+		}
+	}
+	return text
+}
 
 // askOverhead is about how many input tokens an executor adds of its own accord
 // to a question asked outside of any conversation, measured on 2026-12-24. One
@@ -77,8 +148,8 @@ func tiersPage(ctx context.Context, h *Hub) map[string]any {
 // nameThread names a conversation after what the owner said and what came of it.
 // "What does this mean" says nothing in a list, and a pasted log starts with its
 // first line. When it is about nothing yet, which the model tells, the next answer
-// is another chance. The first words stay when no title comes of that, and so does
-// a title that did not come from them. A conversation he has said more in keeps its
+// is another chance. A very short opening can give way to later words.
+// An explicit title stays as it was. A conversation he has said more in keeps its
 // title too: what he said long ago is not sent anywhere just for that. A goal of his
 // has the name he gave it, and so have the conversations about it. One that began with
 // a look back is named after the first change that comes out of it.
@@ -108,6 +179,7 @@ func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, 
 		return
 	}
 	var said []string
+	var fallback string
 	var of []domain.MessageID
 	var answer domain.Message
 	for _, m := range msgs {
@@ -117,9 +189,14 @@ func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, 
 		case m.SenderType == "assistant":
 			answer = m
 		case m.SenderType != "user" || m.SenderID == "handoff": // that one only repeats the sentence before it
-		case len(of) == titleWords && !back || len(of) == 0 && feishu.TitleFrom(m.Content) != th.Title:
+		case len(of) == titleWords && !back || len(of) == 0 && titleFrom(m.Content) != th.Title:
 			return
 		default: // what he asks may come after all he pasted
+			if !back && len(of) > 0 && (titleWidth(th.Title) <= 4 || say.Is(th.Title, "新对话")) && fallback == "" {
+				if next := titleFrom(m.Content); titleWidth(next) > 4 && !say.Is(next, "新对话") {
+					fallback = next
+				}
+			}
 			of, said = append(of, m.ID), append(said, bothEnds(m.Content, 500))
 		}
 	}
@@ -129,8 +206,20 @@ func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, 
 	if back {
 		of, said = of[len(of)-1:], said[len(said)-1:]
 	}
+	// A very short opening may not identify the subject until the next turn.
+	// Keep the same conditional write and recall checks as a model title.
+	save := func(title string) {
+		if title == "" || title == th.Title {
+			return
+		}
+		if ok, _ := h.store.NameThread(ctx, id, of, th.Title, title); ok {
+			h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+			h.bus.Publish("mission.updated", map[string]any{"thread_id": id})
+		}
+	}
 	c, node, ok := titleCandidate(ctx, h)
 	if !ok {
+		save(fallback)
 		return
 	}
 	if ok, err = h.store.AskForTitle(ctx, id, cmp.Or(answer.ID, of[len(of)-1])); err != nil || !ok {
@@ -139,20 +228,18 @@ func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, 
 	prompt := titlePrompt(strings.Join(said, "\n"), answer.Content, project)
 	got, err := askExecutor(ctx, h, node, c, titleKey, prompt, titlePatience)
 	title := readTitle(got.Text)
-	if err != nil || title == "" {
+	if err != nil || title == "" || titleWidth(title) <= 3 || leadingPath.MatchString(title) {
+		save(fallback)
 		return
 	}
 	if titleWidth(title) > titleRoom {
 		if got, err = askExecutor(ctx, h, node, c, titleKey, prompt+"\n刚才起的「"+title+"」太长，列表里放不下。只留最要紧的词，重起一个更短的。\n", titlePatience); err == nil {
-			if again := readTitle(got.Text); again != "" && titleWidth(again) < titleWidth(title) {
+			if again := readTitle(got.Text); titleWidth(again) > 3 && titleWidth(again) < titleWidth(title) && !leadingPath.MatchString(again) {
 				title = again
 			}
 		}
 	}
-	if ok, _ := h.store.NameThread(ctx, id, of, th.Title, title); ok {
-		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
-		h.bus.Publish("mission.updated", map[string]any{"thread_id": id})
-	}
+	save(fitTitle(title))
 }
 
 // titleWidth counts a Chinese character as two, as wide as it is in the list.

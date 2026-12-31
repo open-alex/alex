@@ -143,7 +143,7 @@ func beginTalk(ctx context.Context, h *Hub, j *groupJob) error {
 			if err != nil {
 				return err
 			}
-			th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: feishu.TitleFrom(cmp.Or(a.Question, j.profile.Name)), Status: "open", SlotState: domain.SlotIdle}, store.ByOther)
+			th, err := h.store.CreateThread(ctx, domain.Thread{ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, Title: titleFrom(cmp.Or(a.Question, j.profile.Name)), Status: "open", SlotState: domain.SlotIdle}, store.ByOther)
 			if err != nil {
 				return err
 			}

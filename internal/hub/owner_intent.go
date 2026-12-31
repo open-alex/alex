@@ -13,7 +13,6 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
-	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -234,7 +233,7 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 		if e != nil {
 			return out, e
 		}
-		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: feishu.TitleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
+		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: titleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
 		if err == nil {
 			err = fileBegun(ctx, h, req, th.ID)
 		}

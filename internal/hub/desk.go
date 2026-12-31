@@ -341,7 +341,7 @@ func pastDesk(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	if !req.ForceNewSession || res.ThreadID == "" || req.feishuRoute != nil || !ownWords(ctx, h, req) || !readDesk(ctx, h).On {
 		return
 	}
-	_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "began:" + string(res.ThreadID), Kind: store.DeskBegan, Thread: res.ThreadID, Title: feishu.TitleFrom(req.Prompt), Text: shorten(req.Prompt, 600), At: h.now()})
+	_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "began:" + string(res.ThreadID), Kind: store.DeskBegan, Thread: res.ThreadID, Title: titleFrom(req.Prompt), Text: shorten(req.Prompt, 600), At: h.now()})
 }
 
 // deskOpen lists what a turn is to hear of. Words that still wait on the page go out by

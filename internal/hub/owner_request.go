@@ -17,7 +17,6 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
-	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -837,7 +836,7 @@ func (c *ownerCall) wait(ctx context.Context) (store.OwnerRequest, error) {
 		if q.made = true; reminder {
 			goal, milestones = q.Instruction, nil
 		}
-		title := cmp.Or(feishu.TitleFrom(c.turn.Text), feishu.TitleFrom(goal)) // the conversation is called that too, see progress
+		title := cmp.Or(titleFrom(c.turn.Text), titleFrom(goal)) // the conversation is called that too, see progress
 		if named, err := c.h.store.NamedAfter(ctx, c.th.ID, c.turn.Message); err != nil {
 			return none, err
 		} else if named || c.turn.Picked { // it has its own name for those words by now, or they only name a way to go on

@@ -859,7 +859,8 @@ func TestFeishuOneRefusedCaseInASharedCard(t *testing.T) {
 
 // The owner's own words end up on cards, and Feishu takes no pictures it does not host.
 func TestFeishuPicturesInTextDoNotCostTheCard(t *testing.T) {
-	const words = "![截图](shot.png) 看看这个报错"
+	// The combined card shows only the short title. Keep both the image and the words in it.
+	const words = "![图](a.png)看看这个报错"
 	command := "echo '![标志](logo.png)' >> README.md"
 	for _, many := range []bool{false, true} {
 		r := started(t)

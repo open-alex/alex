@@ -58,9 +58,10 @@ type ProgressItem struct {
 	Recheck  string   `json:"recheck,omitempty"`  // the answer that has them checked as they are
 	Checking bool     `json:"checking,omitempty"` // that is going on, and can be stopped
 
-	Outcome string     `json:"outcome,omitempty"` // what came of it in a sentence, see showOutcomes
-	Live    string     `json:"live,omitempty"`    // live, queued, or none if nothing says that its change is
-	LiveAt  *time.Time `json:"live_at,omitempty"`
+	Outcome   string     `json:"outcome,omitempty"` // what came of it in a sentence, see showOutcomes
+	OutcomeAt time.Time  `json:"outcome_at,omitzero"`
+	Live      string     `json:"live,omitempty"` // live, queued, or none if nothing says that its change is
+	LiveAt    *time.Time `json:"live_at,omitempty"`
 
 	Copy         domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
 	CopyReadOnly bool             `json:"copy_read_only,omitempty"`

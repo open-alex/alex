@@ -286,7 +286,7 @@ export async function visit(page, name) {
   if (name === "仓库") {
     await visit(page, "设备");
     await page.getByRole("navigation", { name: "设备视图" }).getByRole("link", exact).click();
-  } else if (["渠道", "Profile", "模型", "运行状况", "可观测"].includes(name)) {
+  } else if (["渠道", "机器人档案", "模型", "运行状况", "可观测"].includes(name)) {
     await visit(page, "设置");
     if (phone) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: name });
     else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();

@@ -157,7 +157,7 @@ func showCopies(ctx context.Context, h *Hub, p *Progress) error {
 		}
 		where := say.T("改动在副本里，还没放回你的目录（%s）", namesOf(left.Files))
 		if left.ReadOnly {
-			where += " · " + say.T("这台设备只能查看改动，放回要在设备上做")
+			where += " · " + say.T("页面上放不回你的目录，要交付就到这条对话里说一声")
 		}
 		there := false
 		for _, lane := range [][]ProgressItem{p.Owner, p.Interrupted, p.Idle} {

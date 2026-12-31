@@ -274,6 +274,7 @@
   padding: 0;
   background: none;
 }
+.res-note + .ws-form { margin-top: 12px; }
 .ws-form {
   display: flex;
   align-items: center;
