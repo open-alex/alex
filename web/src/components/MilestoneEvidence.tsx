@@ -12,18 +12,28 @@ function verified(fact: NonNullable<MilestoneView["verified"]>[number]) {
   return fact.live ? [t`已核对 · ${commit} 已上线`, fact.version].filter(Boolean).join(" ") : t`已核对 · ${commit} 已进入 ${branch}`;
 }
 
+/** One commit is named; several become a count, and the result page lists each. */
+function commits(view?: MilestoneView) {
+  const facts = view?.verified ?? [];
+  if (facts.length < 2) return facts.map(verified);
+  const total = facts.length, live = facts.filter((fact) => fact.live).length;
+  return [live ? t`已核对 ${total} 个提交，${live} 个已上线` : t`已核对 ${total} 个提交`];
+}
+
+/** What still needs a look comes first; proven commits lead only when nothing is missing. */
 export function reviewNotes(note: ReviewNote) {
-  const lines: string[] = [];
-  if (note.unchecked_note) lines.push(t`还没验证：${note.unchecked_note}`);
-  if (note.standards) lines.push(summary(note.standards));
-  return lines.concat(note.standards?.verified?.map(verified) ?? []);
+  const report = note.standards ? [summary(note.standards)] : [], proof = commits(note.standards);
+  return [
+    ...(note.unchecked_note ? [t`还没验证：${note.unchecked_note}`] : []),
+    ...(note.standards?.missing?.length ? [...report, ...proof] : [...proof, ...report]),
+  ];
 }
 
 export function ReviewLines({ note }: { note: ReviewNote }) {
   const report = note.standards && summary(note.standards);
   return <>
     {report && <small className="block truncate text-xs" title={report}>{report}</small>}
-    {note.standards?.verified?.map((fact, i) => <small key={i} className="block truncate text-xs" title={fact.commit}>{verified(fact)}</small>)}
+    {commits(note.standards).map((line) => <small key={line} className="block truncate text-xs" title={note.standards?.verified?.map(verified).join("\n")}>{line}</small>)}
     {note.unchecked_note && <small className="block truncate text-xs" title={note.unchecked_note}>{t`还没验证：${note.unchecked_note}`}</small>}
   </>;
 }
