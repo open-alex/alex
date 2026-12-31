@@ -18,7 +18,7 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, Unsent, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { brokeOff, clockTime, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
 import { DeskList } from "./DeskList";
 import "./inbox.css";
 
@@ -44,6 +44,9 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
   const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
   const matters = topic !== undefined ? data?.desk : undefined;
+  // The home workspace index follows the list's topic filter, but has no task count.
+  const workspaces = topic === undefined || !data?.can_answer ? [] : (data.workspaces ?? []).filter((item) =>
+    item.thread_id && (!topic || view !== "list" || topic.members?.threads.includes(item.thread_id)));
   const asking = matters?.filter((it) => it.state === "owner");
   const decisions = asking ?? waits;
   const active = matters?.filter((it) => it.state === "doing") ?? doing;
@@ -58,7 +61,7 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
     if (only) setOpened((was) => (was.has(only) ? was : new Map(was).set(only, true)));
   }, [only]);
   return {
-    data, now, waits, doing, idle, onGoOn, view, pick, unfold, owner, matters, decisions, active,
+    data, now, waits, doing, idle, workspaces, onGoOn, view, pick, unfold, owner, matters, decisions, active,
     isOpen: (key: string) => opened.get(key) ?? key === only, topic: topic ?? undefined,
     runs: useKeptRows(matters ? [] : named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
@@ -98,12 +101,33 @@ export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setRe
   return receipt && <div ref={note} tabIndex={-1} role="status" className="hm-note">{receipt}</div>;
 }
 
+function Workspaces({ items, onFollow }: { items: ProgressItem[]; onFollow?: () => void }) {
+  if (!items.length) return null;
+  return (
+    <div className="ax-tasks" data-workspaces>
+      <details className="ax-task-other">
+        <summary className="ax-task-label"><Icon name="chev" className="xs" />{t`工作区改动`}<span>{items.length}</span></summary>
+        {items.map((item) => (
+          <Link className="ax-task-link" key={item.copy ?? item.thread_id} href={`/c/${item.thread_id}`} onClick={onFollow}>
+            <span title={item.title}>{item.title}</span>
+            <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
+            <small title={item.detail}>{item.detail}</small>
+            <Icon name="chev" className="xs" />
+          </Link>
+        ))}
+      </details>
+    </div>
+  );
+}
+
 export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () => void; /** 只有总台写 */ releases?: Releases }) {
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, gone, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
+  const workspaces = <Workspaces items={work.workspaces} onFollow={onFollow} />;
   if (work.view && !(work.matters && typeof work.view === "string")) return <div className="hm-side" data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
+    {typeof work.view === "string" && workspaces}
     {releases && typeof work.view === "string" && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
   </div>;
   const card = (key: string): CardState => ({ open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
@@ -120,6 +144,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
         {(own) => running.has(own.row.key) ? <RunRow key={own.row.key} own={own} /> : action(own)}
       </Rows>
       <Receipt of={owner} />
+      {workspaces}
       {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
     </div>;
   }
@@ -148,6 +173,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
           {idle.length > SHORT && <Link href="/progress?show=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
         </details>
       )}
+      {workspaces}
       {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
     </div>
   );
@@ -342,7 +368,7 @@ export function Strip({ work, open, onOpen, releases }: { work: Work; open: bool
   const count = matters?.length ?? waits.length + doing.length, going = releases?.going.length ?? 0;
   const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
-  const over = open && !work.view && !count && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
+  const over = open && !work.view && !count && !work.workspaces.length && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
   const close = useRef(onOpen);
   close.current = onOpen;
   useEffect(() => {
@@ -352,18 +378,19 @@ export function Strip({ work, open, onOpen, releases }: { work: Work; open: bool
   }, [over, told]);
   return (
     <>
-      {count + going > 0 && (
+      {(count + going > 0 || work.workspaces.length > 0) && (
         <button ref={button} type="button" className="hm-strip" data-work-bar aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (work.topic || matters) work.pick(null); onOpen(true); }}>
           {waits.length > 0 && <span className="hm-strip-w" data-bar="owner"><span className="companion-panel-dot" data-s="wait" />{t`等你 ${waits.length} 件`}</span>}
           {doing.length > 0 && <span className="hm-strip-r" data-bar="doing"><Spin />{t`正在做 ${doing.length} 件`}</span>}
-          {matters && !waits.length && !doing.length && <span>{t`任务清单 · ${count}`}</span>}
+          {matters && count > 0 && !waits.length && !doing.length && <span>{t`任务清单 · ${count}`}</span>}
+          {!count && !going && work.workspaces.length > 0 && <span>{t`工作区改动`}</span>}
           {going > 0 && <span data-releases-going><span className="companion-panel-dot" data-s={releases!.stuck ? "wait" : "run"} />{t`发布 ${going} 项`}</span>}
           <span className="hm-strip-go"><Icon name="up" className="xs" /></span>
         </button>
       )}
       <Sheet open={open} onClose={() => onOpen(false)} anchor={button} title={t`现在`}>
         {/* A reply can be in this very thread. Navigating to its anchor keeps the page mounted. */}
-        {work.view ? <Side work={work} releases={releases} onFollow={() => onOpen(false)} /> : <Capped work={work} releases={releases}><Side work={work} releases={releases} /></Capped>}
+        {work.view ? <Side work={work} releases={releases} onFollow={() => onOpen(false)} /> : <Capped work={work} releases={releases}><Side work={work} releases={releases} onFollow={() => onOpen(false)} /></Capped>}
       </Sheet>
     </>
   );

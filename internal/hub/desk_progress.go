@@ -36,13 +36,13 @@ const (
 // An edit seen during a turn may be a scratch file or a note. Only the
 // checkout ledger knows whether work was actually left behind.
 func deskHasChanges(it ProgressItem) bool {
-	return it.Copy != "" || len(it.Files) > 0 || it.uncommitted
+	return len(it.Files) > 0 || it.uncommitted
 }
 
 func outstandingDetail(it ProgressItem) string {
 	switch {
 	case deskHasChanges(it):
-		return say.T("还有未提交或未放回的改动")
+		return say.T("还有未提交的改动")
 	case it.staged:
 		return say.T("只部署到了演练环境")
 	default:
@@ -94,7 +94,7 @@ func deskProducts(r store.Result) (state, detail string) {
 	}
 	switch {
 	case excluded:
-		return undelivered, say.T("线上版本尚未包含这个提交")
+		return undelivered, say.T("未在发布记录中匹配到这个提交")
 	case pending:
 		return undelivered, say.T("正在等待发布")
 	case staged:

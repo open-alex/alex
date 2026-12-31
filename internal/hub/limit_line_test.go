@@ -36,7 +36,7 @@ func TestWhatWaitedItsTurnGoesOnAfterTheQuota(t *testing.T) {
 		s.ticks(2 * time.Hour)
 		s.settle()
 		s.onlyWaits(second, "过了两小时")
-		s.wants(s.about(third), "等条件", "waiting", "《按钮改完，给登录页加验证码》额度用完了")
+		s.wants(s.about(third), "等条件", "waiting", "《"+mustThread(t, s.h, second).Title+"》额度用完了")
 		if len(s.titles) != 1 {
 			t.Fatalf("在等额度，却检查了 %v", s.titles)
 		}
@@ -236,7 +236,7 @@ func TestWhatWaitedItsTurnInACopyGoesBackAfterTheQuota(t *testing.T) {
 		r, top, _, _ := line(t)
 		r.say("top 默认列几个好？", map[string]any{"thread_id": string(top.ThreadID)})
 		r.ends(top)
-		r.untilItWaits(top, "top.go")
+		r.untilWorkspace(top, "top.go")
 		if r.holds(r.repo, "top.go") {
 			t.Error("half of it is in his directory")
 		}
@@ -279,7 +279,7 @@ func TestAskingAboutWhatBrokeOffInLineDoesNotFinishIt(t *testing.T) {
 					}
 					s.isOver(mid, false)
 					s.wants(mid, "等你", "review", "「给登录页加验证码」没做完")
-					s.wants(s.about(third), "等你", "waiting", "《按钮改完，给登录页加验证码》没做完")
+					s.wants(s.about(third), "等你", "waiting", "《"+mustThread(t, s.h, second).Title+"》没做完")
 				}
 				for _, asks := range []string{"验证码做得怎么样了", "日志在哪"} {
 					s.ends(s.turn(second, asks), "done")
@@ -387,7 +387,7 @@ func TestHeDropsWhatBrokeOffInLine(t *testing.T) {
 			}
 			notes := messagesIn(t, s.h, third)
 			if !slices.ContainsFunc(notes, func(m domain.Message) bool {
-				return m.Content == "《按钮改完，给登录页加验证码》你说不做了，现在开始这一件。"
+				return m.Content == "《"+mustThread(t, s.h, second).Title+"》你说不做了，现在开始这一件。"
 			}) {
 				t.Errorf("he reads %+v", notes)
 			}

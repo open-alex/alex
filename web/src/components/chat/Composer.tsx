@@ -302,7 +302,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
                     <button type="button" className="chip icon" aria-label={t`添加附件`} title={t`添加附件（支持拖拽与粘贴截图）`} disabled={shut} onClick={() => picker.current?.click()}><Icon name="plus" /></button>
                     <button type="button" className="chip icon mention-toggle" aria-haspopup="menu" aria-expanded={menu.open && menu.kind === "cite"} aria-label={t`引用`} title={t`引用一条回答`} onClick={press("cite")}><Icon name="at" /></button>
                     {permChip}
-                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: filed ? [t`新对话归到「${filed.name}」`, cwd].filter(Boolean).join(" · ") : inCopy ? t`改在 ${cwd} 的副本里，还没放回去` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
+                    {chip("proj", <Icon name="folder" />, t`项目`, project, { title: filed ? [t`新对话归到「${filed.name}」`, cwd].filter(Boolean).join(" · ") : inCopy ? t`工作区是 ${cwd} 的副本` : cwd || (talk?.workDir ? t`当前工作目录: ${talk.workDir}` : t`选它在哪个目录里做`), "data-workdir-trigger": "" })}
                     {home && chip("dest", <Icon name="branch" />, t`归到哪件`, dest, { "data-auto-route-toggle": "" })}
                     {urgent && <button type="button" className="chip" data-cut-in aria-pressed={!!choice.urgent} title={urgentTitle} onClick={() => choose({ urgent: !choice.urgent })}><Icon name="bolt" /><span className="lbl-opt">{t`插话`}</span></button>}
                   </>
@@ -513,7 +513,7 @@ function Project({ frame, cwd, device, settled, workDir, copied, inCopy, filed, 
           );
         })}
         <Line />
-        <Item icon="copy" role="checkbox" disabled={copied} name={copied ? t`这条对话已经在副本里改，放回去或丢掉以后才回到这个目录` : t`在副本里改，看过再放回这个目录`} on={inCopy || copied} onPick={() => onCopy(!inCopy)} />
+        <Item icon="copy" role="checkbox" disabled={copied} name={copied ? t`这条对话在副本里工作，结束使用副本后才回到原目录` : t`在副本里改，原目录保持不变`} on={inCopy || copied} onPick={() => onCopy(!inCopy)} />
       </div>
     </Menu>
   );

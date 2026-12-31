@@ -171,7 +171,7 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   };
   await publish(previous, "1.0");
   await expect(row).toHaveAttribute("data-state", "undelivered", { timeout: 10000 });
-  await expect(row).toContainText("线上版本尚未包含这个提交");
+  await expect(row).toContainText("未在发布记录中匹配到这个提交");
   const failed = { commit: change, state: "failed", reason: "首次检查没有通过" };
   await publish(previous, "1.0", failed);
   await expect(row).toHaveAttribute("data-state", "failed", { timeout: 10000 });

@@ -696,7 +696,7 @@ export function ChatPage() {
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
                         {sess && detailQ.data?.copies?.map((copy) => (
                           <CopyNotice
-                            key={copy.worktree_path}
+                            key={copy.session_id}
                             copy={copy}
                             now={copy.session_id === sess.ID}
                             busy={canStop}

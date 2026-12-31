@@ -74,11 +74,14 @@ func putBack(ctx context.Context, h *Hub, sess domain.Session, q protocol.TurnUn
 	case res.Cleaned:
 		err = forgetCopy(ctx, h, sess)
 	}
-	if res.Cleaned || len(res.Files) > 0 {
+	if res.Cleaned || len(res.Files) > 0 || len(res.Left) > 0 {
 		said = sayFiles(ctx, h, sess, isBack(ctx, h, sess.ThreadID, res))
 	}
 	if len(res.Left) > 0 { // that is half of what he wants committed
 		w.Commit, w.Own = "", false
+		noteApplication(ctx, h, sess, said)
+	} else {
+		noteApplication(ctx, h, sess, "")
 	}
 	if len(res.Files) > 0 && !here {
 		noteBack(ctx, h, sess, w)

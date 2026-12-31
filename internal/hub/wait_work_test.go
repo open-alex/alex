@@ -430,7 +430,10 @@ func TestWorkWaitsForWhatHeHasToLookAt(t *testing.T) {
 		r.put(req.CWD, "weekly.md", "一\n")
 		r.ends(first)
 		r.ends(other)
-		r.untilItWaits(first, "weekly.md")
+		row := r.untilWorkspace(first, "weekly.md")
+		if w := webCall(t, r.h, http.MethodPost, "/api/v1/progress/seen", map[string]string{"message_id": row.Message}, nil); w.Code != 200 {
+			t.Fatal(w.Code)
+		}
 		var q waitRequest
 		if err := json.Unmarshal([]byte(`{"kind":"thread","after_thread_id":"`+first.ThreadID+`"}`), &q); err != nil {
 			t.Fatal(err)

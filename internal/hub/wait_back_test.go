@@ -102,7 +102,7 @@ func TestWhatIsLeftInItsCopyIsNotOver(t *testing.T) {
 	r.itsTurn(top)
 	r.put(dir, "top.go", "package app\n\nfunc top() {}\n")
 	r.ends(top)
-	row := r.untilItWaits(top, "top.go")
+	row := r.untilWorkspace(top, "top.go")
 	if w := webCall(t, r.h, http.MethodPost, "/api/v1/progress/seen", map[string]any{"message_id": row.Message}, nil); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -202,7 +202,7 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 				waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), top.ThreadID) }, "the turn to end")
 				half := func(when string) {
 					t.Helper()
-					r.untilItWaits(top, "top.go")
+					r.untilWorkspace(top, "top.go")
 					r.h.tickControls(t.Context())
 					putBackWaiting(t.Context(), r.h)
 					if r.holds(r.repo, "top.go") || r.lines(top, "放回去") != 0 {
@@ -237,7 +237,7 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 		r, top, _ := begins(t, "等 del 那条做完，再加 top 命令", true)
 		r.ends(top)
 		waitForCondition(t, 30*time.Second, func() bool {
-			w := r.waits(top)
+			w := r.workspaces(top)
 			return len(w) > 0 && strings.Contains(w[0].Detail, "top.go")
 		}, "it to be shown to him")
 		if r.holds(r.repo, "top.go") || r.holds(r.repo, "plan.md") {
@@ -293,9 +293,9 @@ func TestWhatWaitedInLineAndIsHisToSee(t *testing.T) {
 			}
 			r.put(req.CWD, "top.go", "package app\n\nfunc top() {}\n")
 			r.ends(top)
-			waitForCondition(t, 30*time.Second, func() bool { return len(r.waits(top)) > 0 }, "it to be shown to him")
-			if r.holds(r.repo, "top.go") || !strings.Contains(r.waits(top)[0].Detail, "还没放回你的目录（top.go）") {
-				t.Errorf("he has not seen that: %+v", r.waits(top))
+			waitForCondition(t, 30*time.Second, func() bool { return len(r.workspaces(top)) > 0 }, "it to be shown to him")
+			if r.holds(r.repo, "top.go") || !strings.Contains(r.workspaces(top)[0].Detail, "top.go") {
+				t.Errorf("he has not seen that: %+v", r.workspaces(top))
 			}
 		})
 	}
@@ -322,7 +322,7 @@ func TestHeDropsWhatBrokeOffInItsCopy(t *testing.T) {
 		r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
 		waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), top.ThreadID) }, "the turn to end")
 		if half {
-			r.untilItWaits(top, "top.go")
+			r.untilWorkspace(top, "top.go")
 		}
 		return r, top, sum, func(words string, actions ...string) {
 			t.Helper()
@@ -350,7 +350,14 @@ func TestHeDropsWhatBrokeOffInItsCopy(t *testing.T) {
 			if _, there := leftInCopy(t.Context(), r.h, top.ThreadID); there != half {
 				t.Errorf("on record in its copy: %v", there)
 			}
-			r.untilItIsGone(top)
+			if half {
+				r.untilWorkspace(top, "top.go")
+			}
+			for _, it := range board(t, r.h).Owner {
+				if it.Thread == top.ThreadID {
+					t.Fatalf("asks after drop: %+v", it)
+				}
+			}
 		})
 	}
 	t.Run("说了放回去，又先别放", func(t *testing.T) {
@@ -407,7 +414,7 @@ func TestHeDropsTheNextPieceNotWhatIsInTheCopy(t *testing.T) {
 			top, req := r.say("加一个 top 命令，先放在副本里我看看", map[string]any{"write_intent": true})
 			r.put(req.CWD, "top.go", "package app\n\nfunc top() {}\n")
 			r.ends(top)
-			r.untilItWaits(top, "top.go")
+			r.untilWorkspace(top, "top.go")
 			lib, _ := r.say("看看 lib 怎么写", map[string]any{"write_intent": true})
 			const then = "等 lib 那条做完，再加 sum 命令"
 			in := map[string]any{"thread_id": string(top.ThreadID)}
@@ -420,7 +427,7 @@ func TestHeDropsTheNextPieceNotWhatIsInTheCopy(t *testing.T) {
 				r.put(next.CWD, "sum.go", "package app\n\n// half\n")
 				r.hand.events <- protocol.AdapterEvent{SessionID: next.SessionID, Kind: "error", Text: "exit 1"}
 				waitForCondition(t, 30*time.Second, func() bool { return r.h.AtRest(t.Context(), top.ThreadID) }, "the turn to end")
-				r.untilItWaits(top, "sum.go")
+				r.untilWorkspace(top, "sum.go")
 			}
 			more, _ = r.say("sum 不做了", in)
 			asks(t, r.h, protocol.DispatchCommandParams{SessionID: more.SessionID}, map[string]any{"action": "drop"})
@@ -428,7 +435,7 @@ func TestHeDropsTheNextPieceNotWhatIsInTheCopy(t *testing.T) {
 			waitForCondition(t, 30*time.Second, func() bool {
 				return missionStatus(t, r.h, mustThread(t, r.h, top.ThreadID).MissionID) == domain.MissionArchived
 			}, "it to be over")
-			r.untilItWaits(top, "top.go")
+			r.untilWorkspace(top, "top.go")
 		})
 	}
 }
@@ -451,7 +458,7 @@ func TestWhatHeSaidOfOneCopyIsNotOfTheNext(t *testing.T) {
 			top.SessionID = req.SessionID
 			r.put(req.CWD, "top.go", "package app\n\nfunc top() {}\n")
 			r.ends(top)
-			r.untilItWaits(top, "top.go")
+			r.untilWorkspace(top, "top.go")
 			r.calls(top, http.MethodPost, "merge", nil, 200, "")
 			r.orders(top, "检查并提交")
 			r.comesTo(top, "刚完成", "没有推送（top.go）")
@@ -498,7 +505,7 @@ func TestACopyThatHeThrewAwayIsForgotten(t *testing.T) {
 	r.itsTurn(top)
 	r.put(dir, "top.go", "package app\n\n// half\n")
 	r.hand.events <- protocol.AdapterEvent{SessionID: top.SessionID, Kind: "error", Text: "exit 1"}
-	r.untilItWaits(top, "top.go")
+	r.untilWorkspace(top, "top.go")
 	r.calls(top, http.MethodPost, "clean", map[string]any{"force": true, "agreed": "*"}, http.StatusOK, "")
 	if w, _ := backWordOf(t.Context(), r.h, top.ThreadID); w.Own {
 		t.Fatalf("what is gone is still to go back: %+v", w)

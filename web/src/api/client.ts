@@ -542,6 +542,9 @@ export interface WorktreeDiffResponse {
   branch: string;
   /** A local branch that retains the copy's commits after disposal. */
   saved_branch?: string;
+  /** Git state in this copy, separate from any release or owner decision. */
+  copy_state?: "modified" | "mixed" | "committed";
+  copy_commit?: string;
   base_ref: string;
   dirty_count: number;
   ahead_count: number;
@@ -1180,7 +1183,7 @@ export interface ProgressItem {
   recheck?: string;
   /** They are being checked, and that can be stopped. */
   checking?: boolean;
-  /** The session with a copy whose changes are not in his directory. With phase "copy" that is all it waits for. */
+  /** Session with a copy. The workspace is independent of pending decisions. */
   copy?: string;
   copy_read_only?: boolean;
   /** Whether Feishu has it too. Only for what waits for the owner, and only with Feishu set up. */
@@ -1267,6 +1270,7 @@ export interface PublishingItem {
 }
 
 export interface ProgressSnapshot {
+  workspaces?: ProgressItem[];
   desk?: DeskMatter[];
   conditions?: WaitInfo[];
   replied?: ProgressItem[];

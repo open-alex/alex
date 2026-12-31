@@ -265,8 +265,16 @@ export const awaitsReturn = (diff?: WorktreeDiffResponse) => !!diff && (diff.fil
 /** 文件都已经在你的目录里，副本里只剩提交。提交不带过来，所以这时没有什么会再放回去。 */
 export const onlyCommits = (diff?: WorktreeDiffResponse) => !!diff?.ahead_count && diff.files.length === 0 && !diff.clash?.length;
 
-/** 会少掉文件、换成这条对话处理好的版本、有放不了的、副本留不留得下、只剩提交，都先看过再放。 */
-export const looksFirst = (diff?: WorktreeDiffResponse) => onlyCommits(diff) || !!(diff?.clash?.length || diff?.less?.length || diff?.merged?.length || diff?.ignored?.length);
+/** Only report a Git state the device verified for this copy. */
+export function copyStatus(diff?: WorktreeDiffResponse) {
+  const commit = diff?.copy_commit?.slice(0, 9);
+  switch (diff?.copy_state) {
+    case "modified": return t`副本有未提交的改动`;
+    case "committed": return commit ? t`副本已提交 ${commit}` : t`副本已提交`;
+    case "mixed": return commit ? t`副本已提交 ${commit}，另有未提交的改动` : t`副本有提交和未提交的改动`;
+    default: return t`副本有改动`;
+  }
+}
 
 export function cleanFileBasename(path?: string): string {
   if (!path) return "";

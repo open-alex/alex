@@ -40,8 +40,10 @@ func (p *piece) goes() bool { return !p.in && p.why == "" }
 // off this one look, so that they are the same.
 type standing struct {
 	beginning
-	base        string // the initial snapshot, or the commit already held by a repository branch
-	savedBranch string // a local branch that holds the copy's HEAD
+	base           string // the initial snapshot, or the commit already held by a repository branch
+	savedBranch    string // a local branch that holds the copy's HEAD
+	head, original string // the commits used to select the comparison base
+	exact          bool   // the files were read byte for byte
 
 	has     map[string]entry // what the owner has got of the copy before, as it was there then
 	own     gitDir           // the copy, with its files in the index; nothing of it is left in the repository
@@ -103,6 +105,7 @@ func (s *standing) comparisonBase(ctx context.Context, g gitDir) error {
 		return fmt.Errorf("cannot determine copy HEAD")
 	}
 	head, start, name := parts[0], parts[1], parts[2]
+	s.head, s.original = head, start
 	if head == start {
 		return nil
 	}
@@ -179,8 +182,8 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		}
 	}()
 	known, look := "", lookAt(ctx, rec.RepoRoot)
-	exact := s.kind == exactCopy && look.Exact != ""
-	if exact {
+	s.exact = s.kind == exactCopy && look.Exact != ""
+	if s.exact {
 		as := look.dir(copied.root)
 		s.own.flags, s.own.env = as.flags, append(as.env, s.own.env...)
 		if known, err = copied.known(ctx); err != nil {

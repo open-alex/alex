@@ -85,10 +85,36 @@ func readBoards(home string) (boards []publishingBoard) {
 // readBoard takes from a file what can be shown. It is somebody else's: one item
 // that makes no sense must not hide the others, nor a long one fill the page.
 func readBoard(home, name string) (b publishingBoard, ok bool) {
-	if home == "" || name == "" {
+	if home == "" || name == "" || filepath.Base(name) != name {
 		return b, false
 	}
-	path := filepath.Join(home, publishingDir, name+".json")
+	return readPublishingFile(filepath.Join(home, publishingDir, name+".json"), name, publishingItems)
+}
+
+// A history file can vouch for an original commit, never supply a board,
+// a queue entry, a wait target or the current deployment.
+func releaseHistory(home string, board publishingBoard) []publishingItem {
+	dir := filepath.Join(home, publishingDir, "history")
+	if board.repository == "" {
+		return nil
+	}
+	if stat, err := os.Lstat(dir); err != nil || !stat.IsDir() {
+		return nil
+	}
+	history, ok := readPublishingFile(filepath.Join(dir, board.name+".json"), board.name, 0)
+	if !ok || !strings.EqualFold(board.repository, history.repository) {
+		return nil
+	}
+	return slices.DeleteFunc(history.items, func(it publishingItem) bool {
+		return len(it.includes) == 0 || it.Version == ""
+	})
+}
+
+func fullCommitID(id string) bool {
+	return (len(id) == 40 || len(id) == 64) && gitObject.MatchString(id)
+}
+
+func readPublishingFile(path, name string, limit int) (b publishingBoard, ok bool) {
 	if about, err := os.Lstat(path); err != nil || !about.Mode().IsRegular() || about.Size() > publishingBytes {
 		return b, false
 	}
@@ -120,12 +146,12 @@ func readBoard(home, name string) (b publishingBoard, ok bool) {
 		if it.Commit = strings.ToLower(strings.TrimSpace(it.Commit)); !gitObject.MatchString(it.Commit) {
 			it.Commit = ""
 		}
-		if it.State == releaseLive && it.Commit != "" {
+		if it.State == releaseLive && fullCommitID(it.Commit) {
 			var originals []string
 			if json.Unmarshal(record.Includes, &originals) == nil {
 				for _, id := range originals {
 					id = strings.ToLower(strings.TrimSpace(id))
-					if (len(id) == 40 || len(id) == 64) && gitObject.MatchString(id) {
+					if fullCommitID(id) {
 						it.includes = append(it.includes, id)
 					}
 				}
@@ -144,18 +170,24 @@ func readBoard(home, name string) (b publishingBoard, ok bool) {
 			it.At = ""
 		}
 		it.Reason, it.Version = shorten(it.Reason, 8000), shorten(it.Version, 60)
-		if b.items = append(b.items, it); len(b.items) == publishingItems {
+		if b.items = append(b.items, it); len(b.items) == limit {
 			break
 		}
 	}
 	return b, true
 }
 
+// Only an abbreviated request permits a prefix match. A SHA-1 is not
+// an abbreviation of a SHA-256.
+func releaseMatches(id, request string) bool {
+	return request != "" && (id == request || !fullCommitID(request) && strings.HasPrefix(id, request))
+}
+
 // find is the latest that the board has of a commit, which may be written short.
 func (b publishingBoard) find(commit string) (publishingItem, bool) {
 	commit = strings.ToLower(commit)
 	i := slices.IndexFunc(b.items, func(it publishingItem) bool {
-		return commit != "" && it.Commit != "" && strings.HasPrefix(it.Commit, commit)
+		return releaseMatches(it.Commit, commit)
 	})
 	if i < 0 {
 		return publishingItem{}, false
@@ -305,7 +337,7 @@ func publishingRoutes(h *Hub, mux *http.ServeMux) {
 			}
 			for i, it := range items {
 				if n := slices.IndexFunc(waits, func(q waitRequest) bool {
-					return it.Commit != "" && strings.HasPrefix(it.Commit, q.Commit) && (q.Board == "" || q.Board == it.Board)
+					return releaseMatches(it.Commit, q.Commit) && (q.Board == "" || q.Board == it.Board)
 				}); n >= 0 {
 					items[i].Thread = waits[n].Thread
 				}
@@ -322,9 +354,18 @@ func watchPublishing(ctx context.Context, h *Hub) {
 	}
 	look := func() map[string]os.FileInfo {
 		seen := map[string]os.FileInfo{}
+		dir := filepath.Join(h.cfg.HomeDir, publishingDir)
+		history, _ := os.Lstat(filepath.Join(dir, "history"))
 		for _, name := range boardFiles(h.cfg.HomeDir) {
-			if about, err := os.Lstat(filepath.Join(h.cfg.HomeDir, publishingDir, name+".json")); err == nil {
-				seen[name] = about
+			path := filepath.Join(dir, name+".json")
+			if about, err := os.Lstat(path); err == nil {
+				seen[path] = about
+			}
+			if history != nil && history.IsDir() {
+				path = filepath.Join(dir, "history", name+".json")
+				if about, err := os.Lstat(path); err == nil {
+					seen[path] = about
+				}
 			}
 		}
 		return seen

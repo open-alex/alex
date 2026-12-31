@@ -231,14 +231,31 @@ func (w *workState) lookAt(ctx context.Context, h *Hub) error {
 		return err
 	}
 	if len(copies) > 0 {
-		if left, there := leftInCopy(ctx, h, w.thread); there && left.Turn != "" && !hasSeen(ctx, h, left.Turn) {
-			w.asksHim(say.T("《%s》的改动还在副本里，没放回你的目录", w.title))
+		if back, raw := backWordOf(ctx, h, w.thread); raw != "" && back.Waits {
+			w.atWork()
 			return nil
 		}
 		said, _ := h.placing.Load(lookedAfter(w.thread))
-		if since := h.now().Sub(last.ended); said != last.turn && since >= 0 && since < copyLooked { // the device is still asked what is in there
-			w.atWork()
+		if said != last.turn {
+			if since := h.now().Sub(last.ended); since >= copyLooked || since < 0 {
+				refreshCopy(ctx, h, th, last.turn)
+				w.asksHim(say.T("《%s》的工作区还在核对", w.title))
+			} else {
+				w.atWork()
+			}
 			return nil
+		}
+		if left, there := leftInCopy(ctx, h, w.thread); there {
+			for _, f := range left.all() {
+				sess, ok := f.session(ctx, h, w.thread)
+				if !ok {
+					continue
+				}
+				if applyIssue(ctx, h, sess) != "" || !h.nodes.IsOnline(sess.NodeID) || !f.published(ctx, h, sess) {
+					w.asksHim(say.T("《%s》的改动还在副本里，尚未核实交付", w.title))
+					return nil
+				}
+			}
 		}
 	}
 	w.done = true
@@ -554,16 +571,21 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if err := w.lookAt(ctx, h); err != nil || w.goesOn && w.note == "" {
 		return false, true
 	}
-	left, there := leftInCopy(ctx, h, c.Thread)
-	if !c.Dropped && (!w.done || there && left.Turn != "") { // even if he has put that line away
+	if !c.Dropped && !w.done { // use the same evidence as downstream waits
 		return false, false
 	}
 	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}
 	ends := domain.MissionCompleted
 	if c.Dropped {
 		ends, c.Detail = domain.MissionArchived, say.T("你说不做了。")
-		if its, _ := h.store.BegunByLastWait(ctx, mid, left.First); there && its { // and is not asked about what it left there, only about what was there before
-			_ = h.store.SetSystemState(ctx, seenKey+left.Turn, h.now().UTC().Format(time.RFC3339Nano))
+		if left, there := leftInCopy(ctx, h, c.Thread); there {
+			if its, _ := h.store.BegunByLastWait(ctx, mid, left.First); its {
+				for _, f := range left.all() {
+					if sess, ok := f.session(ctx, h, c.Thread); ok {
+						noteApplication(ctx, h, sess, "")
+					}
+				}
+			}
 		}
 	}
 	return tellResult(ctx, h, mid, store.ControlChange{State: c, Close: ends, Now: h.now()}) == nil, true

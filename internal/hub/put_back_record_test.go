@@ -84,8 +84,11 @@ func TestPutBackAndCommittedOnOneWord(t *testing.T) {
 			check := func() (map[string]any, string) {
 				return calls(t, r.h, protocol.DispatchCommandParams{SessionID: next.SessionID}, ownerRequestTool, map[string]any{"action": "check"})
 			}
-			if _, refused := check(); !strings.Contains(refused, "先用 put_back") {
+			if _, refused := check(); !strings.Contains(refused, "先用 put_back，再用 check") || !strings.Contains(refused, "只有本人明确要求应用到原目录并提交时") {
 				t.Fatalf("the executor hears %q", refused)
+			}
+			if _, raw := backWordOf(t.Context(), r.h, res.ThreadID); raw != "" {
+				t.Fatal("check implicitly requested an application")
 			}
 			if refused := r.asksBack(next); refused != "" {
 				t.Fatal(refused)
@@ -103,6 +106,32 @@ func TestPutBackAndCommittedOnOneWord(t *testing.T) {
 			}
 			if committed := r.git("rev-parse HEAD") != head; committed == tc.open {
 				t.Errorf("committed: %v", committed)
+			}
+		})
+	}
+}
+
+// The check tool manages pending files in the original checkout. Neither
+// kind of check on its own is an instruction to move the copy there.
+func TestCopyChecksKeepFilesInPlace(t *testing.T) {
+	for action, words := range map[string]string{"check": "检查并提交", "recheck": "再检查一遍"} {
+		t.Run(action, func(t *testing.T) {
+			r, res := stillInCopy(t, false)
+			head := r.git("rev-parse HEAD")
+			next, req := r.say(words, map[string]any{"thread_id": string(res.ThreadID)})
+			_, refused := calls(t, r.h, protocol.DispatchCommandParams{SessionID: next.SessionID}, ownerRequestTool, map[string]any{"action": action})
+			if action == "check" && !strings.Contains(refused, "只提交本次改动，无需应用到原目录") {
+				t.Fatalf("missing Git-only path: %q", refused)
+			}
+			if action == "recheck" && (!strings.Contains(refused, "不提交") || strings.Contains(refused, "put_back")) {
+				t.Fatalf("unexpected side effect suggested: %q", refused)
+			}
+			if _, raw := backWordOf(t.Context(), r.h, res.ThreadID); raw != "" {
+				t.Fatal("a check scheduled a file application")
+			}
+			r.ends(next)
+			if r.git("rev-parse HEAD") != head || r.holds(r.repo, "answer.go") || !r.holds(req.CWD, "answer.go") {
+				t.Fatal("the original checkout or the pending copy changed")
 			}
 		})
 	}
@@ -219,7 +248,7 @@ func TestAWordToCommitGoesNoFurther(t *testing.T) {
 		other, _ := r.say("整理台账", nil)
 		back(t, r, res)
 		waitForCondition(t, 30*time.Second, func() bool { return r.lines(res, "等它做完就自动放回去") == 1 }, "to be told")
-		if rows := r.waits(res); len(rows) != 0 {
+		if rows := r.workspaces(res); len(rows) != 0 {
 			t.Errorf("he is asked to have it put back: %+v", rows)
 		}
 		next, _ := r.say("先别提交，我要看一眼", map[string]any{"thread_id": string(res.ThreadID)})
