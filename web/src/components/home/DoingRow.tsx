@@ -44,7 +44,8 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   const turn = row.turn ?? row.id;
   const { detail, readAt, wrote, tail, liveDraft, activity, held, pending, atWork, since } = live;
   /** 总台页就是主会话，这里是看它正在做什么的地方。 */
-  const main = useDeskTrace(thread);
+  const trace = useDeskTrace(thread);
+  const main = !row.desk_work && trace;
   const whole = useMemo(() => {
     const parts = wrote.map(({ message }) => ({ id: message.ID, text: message.Content, at: message.CreatedAt }));
     if (tail.length || liveDraft) parts.push({ id: live.draftId, text: liveDraft, at: live.draftAt ?? "" });
@@ -52,7 +53,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
     return { ...last, cuts: detail?.cuts, before: parts, session_id: detail?.session?.ID, tool_runs: [...wrote.flatMap((w) => w.steps), ...tail] };
   }, [wrote, tail, liveDraft, detail, live.draftAt, live.draftId]);
   const steps = whole.tool_runs.filter((s) => s.kind !== "thinking").length;
-  const direct = !steps && answering([...whole.before.map((part) => part.text), whole.text].join("\n\n"));
+  const direct = !row.desk_work && !steps && answering([...whole.before.map((part) => part.text), whole.text].join("\n\n"));
   // 看着它写完的回答不收起来，换过去之前先用这里写着的。
   useLayoutEffect(() => {
     if (!direct && !main) return void left.opened.delete(turn);

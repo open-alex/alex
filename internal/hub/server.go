@@ -1421,6 +1421,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
+		if err := startsDeskWork(ctx, h, tr, meta.Command); err != nil {
+			return err
+		}
 		tr = bareStep(tr)
 		busPayload["tool_run"] = tr
 		lbl := protocol.HumanizeTool(p.Tool)
@@ -1466,6 +1469,9 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 			CompletedAt:   &doneAt,
 		})
 		if err != nil {
+			return err
+		}
+		if err := startsDeskWork(ctx, h, tr, meta.Command); err != nil {
 			return err
 		}
 		tr = bareStep(tr)

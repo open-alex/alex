@@ -12,7 +12,7 @@ import { useLiveTurn } from "./useLiveTurn";
  * heard mid-turn, and the live controls only appear once at the end. */
 export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   const [, navigate] = useLocation();
-  const active = (r: TimelineRow) => r.turn && !settled.has(r.turn) && (r.state === "running" || r.state === "owner");
+  const active = (r: TimelineRow) => !r.desk_work && r.turn && !settled.has(r.turn) && (r.state === "running" || r.state === "owner");
   // Without the desk the home page has compact task cards. Keep those
   // controls mounted, but split an interrupted conversation's public work.
   const crosses = (r: TimelineRow, start: number, end: number) =>
@@ -30,7 +30,7 @@ export function useDeskParts(rows: TimelineRow[], settled: Set<string>) {
   // Keep the common case lazy. Only fetch a finished process for which
   // another line intervenes between the question and its result.
   const crossed = rows.filter((r, i) => {
-    if (!r.turn || (r.kind !== "answer" && r.kind !== "failed")) return false;
+    if (r.desk_work || !r.turn || (r.kind !== "answer" && r.kind !== "failed")) return false;
     const start = first.get(r.turn) ?? i;
     return i > start + 1 && (r.thread.desk || crosses(r, start, i));
   });

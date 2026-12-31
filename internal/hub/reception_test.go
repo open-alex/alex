@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // A desk that is busy leaves its seat to another and goes on as it was, with its tools.
@@ -205,6 +206,67 @@ func TestPassingWordsOnKeepsToTheTiers(t *testing.T) {
 			}
 			if got := r.work(domain.ThreadID(to), n).PermissionMode; got != tc.wants {
 				t.Fatalf("it works with %s, not %s", got, tc.wants)
+			}
+		})
+	}
+}
+
+// A turn can finish before the next sentence arrives. It still has its own
+// conversation and a report, even for a quick read that changed no files.
+func TestSeatIsLeftAtFirstWork(t *testing.T) {
+	for _, start := range []string{protocol.EventToolStarted, protocol.EventToolCompleted, "gateway"} {
+		t.Run(start, func(t *testing.T) {
+			ctx := t.Context()
+			r := newDeskRig(t, domain.HarnessCodex)
+			r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			r.says("先解释一下版本号", nil)
+			a := r.turn(1)
+			r.settles(a, "done", "", eventAbout(t, a, "版本号"))
+			r.ends(a, "版本号标识一次发布。")
+			if id := r.says("再核对本地版本", nil).ThreadID; id != r.desk {
+				t.Fatal("a direct answer lost its seat")
+			}
+			b := r.turn(2)
+			r.mac.begins(b)
+			for _, step := range []map[string]any{
+				{"id": "think", "kind": "thinking", "tool": "reasoning"},
+				{"id": "inbox", "kind": "mcp", "tool": "mcp__alex__alex_desk_inbox"},
+				{"id": "late", "kind": "command", "tool": "shell", "command_id": a.CommandID},
+			} {
+				r.mac.event(b.SessionID, protocol.EventToolStarted, step)
+			}
+			if !isDesk(ctx, r.h, r.desk) {
+				t.Fatal("thinking, desk tools or a stale event took the seat")
+			}
+			if start == "gateway" {
+				if _, why := r.uses(b, "alex_ping", map[string]any{}); why != "" {
+					t.Fatal(why)
+				}
+			} else if start == protocol.EventToolStarted {
+				pushStep(r.mac, b, start, "work", "running")
+			} else {
+				pushStep(r.mac, b, start, "work", "ok")
+			}
+			next := readDesk(ctx, r.h).Thread
+			if next == "" || next == r.desk || !satThere(ctx, r.h, r.desk) || r.h.AtRest(ctx, r.desk) {
+				t.Fatalf("the seat did not rotate while work continued: %q", next)
+			}
+			pushStep(r.mac, b, protocol.EventToolCompleted, "work", "ok")
+			event := eventAbout(t, b, "本地版本")
+			if start != protocol.EventToolCompleted {
+				r.settles(b, "done", "", event)
+			}
+			r.ends(b, "版本一致。")
+			waitForCondition(t, 3*time.Second, func() bool { return r.state(event) == store.DeskSettled }, "the answered request to leave the inbox")
+			if readDesk(ctx, r.h).Thread != next {
+				t.Fatal("another step displaced the new reception")
+			}
+			rows := timelineOf(t, r.h, "").Rows
+			if len(rows) != 4 || rows[1].Report != "" || !rows[2].DeskWork || rows[3].Report != "done" || rows[3].Text != "版本一致。" {
+				t.Fatal(reads(rows))
+			}
+			if id := r.says("解释一下日食", nil).ThreadID; id != next {
+				t.Fatalf("next sentence went to %s instead of %s", id, next)
 			}
 		})
 	}

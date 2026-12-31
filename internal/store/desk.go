@@ -114,6 +114,13 @@ func (s *Store) migrateDesk(ctx context.Context) error {
 const deskColumns = `id,key,kind,thread_id,title,text,urgent,picks,state,note,turn,began,heard,broke,woken,created_at,
  coalesce((SELECT m.id FROM messages m WHERE desk_events.kind='said' AND m.external_msg_id=substr(desk_events.key,6) AND m.external_msg_id<>'' LIMIT 1),'')`
 
+const deskWorkKey = "desk-work:"
+
+// MarkDeskWork distinguishes the turn that took on work from earlier direct answers.
+func (s *Store) MarkDeskWork(ctx context.Context, turn string) error {
+	return s.SetSystemState(ctx, deskWorkKey+turn, "1")
+}
+
 // DeskSaidKey is the key of the owner's words, by the number their sender gave them.
 func DeskSaidKey(number string) string { return "said:" + number }
 
@@ -253,6 +260,12 @@ func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskE
 	defer func() { _ = tx.Rollback() }()
 	for _, step := range []string{
 		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind IN ('began','halted','told','routed')`,
+		// A result card already answers this order. Don't ask the next
+		// reception to do it again, or settle unrelated inbox items.
+		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind='said'
+ AND EXISTS(SELECT 1 FROM system_state WHERE key='` + deskWorkKey + `'||?1)
+ AND key=(SELECT 'said:'||m.external_msg_id FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ JOIN messages reply ON reply.id=json_extract(i.item,'$.reply_message_id') WHERE i.id=?1 AND reply.unfinished=0 AND reply.recalled=0)`,
 		`UPDATE desk_events SET heard=heard+(?2='done'),broke=broke+(?2='broke') WHERE turn=?1 AND state='open'`,
 		`UPDATE desk_events SET woken=woken-1 WHERE turn=?1 AND ?2 NOT IN ('done','broke') AND state='todo' AND woken>0`, // it was not given the time
 	} {

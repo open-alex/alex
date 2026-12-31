@@ -268,24 +268,28 @@ test.describe("主会话只有首页一个入口", () => {
     } finally { service.close(); }
   });
 
-  test("在首页看完整过程，指定主会话后换权限，再归档新开", async ({ page }) => {
+  test("开工后点结果卡看完整过程，新接待能换权限、归档新开", async ({ page }) => {
     await switchOn(page);
     await page.goto("/");
-    const { thread } = await say(page, "看看这几步 [FAKE:STREAM] " + settle("done"));
-    // 正在做的这一轮和对话页一样摊开在首页上，不是只有一行进展。
-    const doing = page.locator("[data-doing]");
+    const { thread: working } = await say(page, "看看这几步 [FAKE:STREAM]");
+    const doing = page.locator("[data-doing] [data-task-card]");
     await expect(doing.getByRole("button", { name: "停下" })).toBeVisible();
-    await expect(doing.locator("[data-steps]")).toContainText("git status");
-    await expect(doing.locator("[data-task-card]")).toHaveCount(0);
+    await expect(doing.getByRole("link")).toHaveAttribute("href", "/c/" + working);
+    await expect(page.locator("[data-timeline] [data-steps]")).toHaveCount(0);
     await capture(page, "desk-doing");
-    const trace = page.locator("[data-worktree-drawer]");
-    await answers(page, "检查完成").locator("[data-f=proc]").click({ timeout: 14000 });
-    await expect(trace.locator("[data-steps]")).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
-    await expect(trace.locator("[data-steps]")).toContainText("git status");
-    await expect(trace.locator("[data-steps]")).toContainText("go test ./...");
+    const { thread_id: thread } = await deskOf(page);
+    expect(thread).toBeTruthy();
+    expect(thread).not.toBe(working);
+    const result = page.locator("[data-timeline] [data-report=done]");
+    await expect(result).toContainText("检查完成", { timeout: 14000 });
+    await expect(doing).toHaveCount(0);
+    await result.locator("[data-f=proc]").click();
+    await expect(page).toHaveURL(new RegExp("/c/" + working + "[?]reply="));
+    await page.locator("[data-trace-group]").first().click();
+    await expect(page.locator("[data-trace-cmd]").first()).toContainText("git status");
+    await expect(page.locator("[data-steps]").first()).toContainText("go test ./...");
     await capture(page, "desk-process");
-    await button(trace, "关闭右侧面板").click();
+    await page.goto("/");
     await button(page, "主会话").click();
     await page.locator("[data-perm-trigger]:visible").click();
     await page.locator('[data-perm-option="default"]').click();

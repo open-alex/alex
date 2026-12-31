@@ -3,7 +3,9 @@ package hub
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +49,42 @@ func leftSeat(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	list := append(slices.DeleteFunc(seats(ctx, h), func(id domain.ThreadID) bool { return id == tid }), tid)
 	raw, _ := json.Marshal(list[max(0, len(list)-seatsKept):])
 	return h.store.SetSystemState(ctx, seatsKey, string(raw))
+}
+
+// Taking an order, finding where it belongs and settling the inbox are
+// reception. The first actual tool step moves the work to its own page.
+func startsDeskWork(ctx context.Context, h *Hub, run domain.ToolRun, command string) error {
+	if run.Kind == "thinking" || !isDesk(ctx, h, run.ThreadID) {
+		return nil
+	}
+	name := strings.ToLower(protocol.BareToolName(run.Tool))
+	if tool, ok := protocol.LookupBuiltin(name); ok && tool.Offer == protocol.DeskOnly {
+		return nil
+	}
+	switch name {
+	case "reasoning", protocol.ChoiceTool, protocol.FormerAskTool, ownerRequestTool,
+		recapTool, "alex_thread_search", "alex_mission_status", "alex_session_send":
+		return nil
+	}
+	turn, err := h.store.SpokenTurn(ctx, run.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if turn.Entry == "" || command != "" && command != turn.Command {
+		return nil // a wake or a late event from another turn
+	}
+	if err := h.store.MarkDeskWork(ctx, turn.Command); err != nil {
+		return err
+	}
+	if err := leaveSeat(ctx, h, run.ThreadID); err != nil {
+		return err
+	}
+	// A fresh seat also receives inbox news before the owner speaks again.
+	_, err = deskThread(ctx, h)
+	return err
 }
 
 // leaveSeat has a conversation give up the seat, under the name of what it was asked first.

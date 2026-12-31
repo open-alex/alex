@@ -1,4 +1,3 @@
-import { useDeskTrace } from "./DeskControls";
 import { t } from "@lingui/core/macro";
 import { Link } from "wouter";
 import { Clock } from "@/components/home/Clock";
@@ -19,10 +18,9 @@ export function TaskCard({ thread, title, now, steps, state, since, stopping, on
   stopping: boolean;
   onStop?: () => void;
 }) {
-  const trace = useDeskTrace(thread);
   return (
     <div className="hm-task" data-task-card={state}>
-      <Link href={trace ? "/" : "/c/" + thread} onClick={trace ? (e) => { e.preventDefault(); trace(""); } : undefined} className="hm-task-main" title={trace ? t`查看主会话过程` : t`打开《${title}》`}>
+      <Link href={"/c/" + thread} className="hm-task-main" title={t`打开《${title}》`}>
         <span className="hm-task-ic">{state === "run" ? <Spin /> : <Icon name={state === "wait" ? "shield" : state === "held" ? "hourglass" : "check"} />}</span>
         <span className="hm-task-copy">
           <span className="hm-task-title ell">{title}</span>
