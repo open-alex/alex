@@ -29,7 +29,7 @@ import (
 // number it does not know. The numbers contain a 429, as any of them may.
 // "opens" lists the number it was started with every time, "turns" the number
 // every sentence arrived with, "told" is all it was handed along with them and
-// keeps, unlike a system prompt, and
+// keeps, unlike a system prompt, less the wrap-up request agy and pi get there, and
 // "mood" is how the model service behaves right now, for all of them or for one.
 const standInCLI = `#!/bin/sh
 cd 'DIR' || exit 9
@@ -40,7 +40,7 @@ open() {
 	if [ -z "$ref" ]; then ref=$name-429-$$; : >"said-$ref"; fi
 	[ -f "said-$ref" ]
 }
-heard() { printf '%s\n' "$1" | sed -e '/^<alex_delta>$/,/^<.alex_delta>$/d' -e '/^$/d' -e 's/[\]n[\]n[\]u003calex_delta.*//' | tail -n 1 | tr -d '"\\' >>"said-$ref"; echo "$ref" >>turns; }
+heard() { printf '%s\n' "$1" | sed -e '/^<alex_delta>$/,/^<.alex_delta>$/d' -e '/^收尾另起末行写 ALEX_WRAP_/d' -e '/^$/d' -e 's/[\]n[\]n[\]u003calex_delta.*//' | tail -n 1 | tr -d '"\\' >>"said-$ref"; echo "$ref" >>turns; }
 field() { printf '%s' "$line" | sed -n 's/.*"'$1'":"\([^"]*\)".*/\1/p'; }
 answer() { printf '听到过：'; tr '\n' ' ' <"said-$ref"; }
 feel() { mood=$(cat "mood-$name" 2>/dev/null || cat mood); }
