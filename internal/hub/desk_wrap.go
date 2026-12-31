@@ -100,7 +100,7 @@ func mayHaveWritten(r domain.ToolRun) bool {
 }
 
 func checkWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput, command string) error {
-	if input.onlyTool != "" || len(input.parts) == 0 {
+	if input.onlyTool != "" || len(input.parts) == 0 || !h.nodes.canWrap(sess.NodeID, sess.Harness) {
 		return nil
 	}
 	acts, err := input.actions(ctx, h)

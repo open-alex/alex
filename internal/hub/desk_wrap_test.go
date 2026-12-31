@@ -215,3 +215,20 @@ func TestDeskWrapWake(t *testing.T) {
 		t.Fatalf("wait: %+v %+v", out, homeRows(t, h))
 	}
 }
+
+// The program on a device lists the tools. One from before the wrap action
+// cannot be blamed for not calling it, and is held to it once it is replaced.
+func TestDeskWrapNeedsTheDeviceToOfferIt(t *testing.T) {
+	for _, old := range []bool{true, false} {
+		h := newTestHub(t)
+		mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) { d.old = old })
+		chat(t, h, "跑命令", nil)
+		cmd := mac.dispatched(1)
+		mac.works(cmd, "session")
+		mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": "step", "tool": "shell", "kind": "command", "target": "pwd", "status": "ok"}))
+		mac.answers(cmd, "跑完了")
+		if got := wrapRows(t, h); (len(got) == 0) != old {
+			t.Fatalf("old %v: %+v", old, got)
+		}
+	}
+}

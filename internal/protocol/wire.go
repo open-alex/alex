@@ -207,6 +207,7 @@ type NodeRegisterParams struct {
 	Terminals        []TerminalInfo       `json:"terminals,omitempty"`    // those that are there now
 	OneTool          bool                 `json:"one_tool,omitempty"`     // keeps to DispatchCommandParams.OnlyTool
 	Desk             bool                 `json:"desk,omitempty"`         // knows DispatchCommandParams.Desk
+	Wraps            bool                 `json:"wraps,omitempty"`        // its program offers the wrap action of OwnerRequestTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
