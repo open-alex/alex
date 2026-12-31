@@ -263,7 +263,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		return string(tid)
 	}
 	rows := map[string]deskMatter{}
-	// Like resultViews, attach live progress to the most recent result of
+	// Like resultOutlines, attach live progress to the most recent result of
 	// the conversation. Keep distinct, explicitly recorded results separate.
 	latest := map[domain.ThreadID]string{}
 

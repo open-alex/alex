@@ -12469,6 +12469,7 @@ msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
 
 #: src/components/chat/MentionList.tsx
+#: src/pages/ResultsPage.tsx
 msgid "正在找…"
 msgstr "正在找…"
 

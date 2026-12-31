@@ -307,15 +307,21 @@ for (const guarded of [false, true]) test(guarded ? "都看过了保留未逐项
   await expect(group.locator("[data-desk-matter]")).toHaveCount(guarded ? 1 : 0);
 });
 
+const name = (i) => "整理第 " + i + " 份账单";
+/** 一条对话先对最早那份，另一条一次对完剩下的。 */
+async function bills(request, many) {
+  const made = Array.from({ length: many }, (_, i) => "[FAKE:TOOL:alex_product:" + JSON.stringify({ result: { title: name(i), summary: "第 " + i + " 份已对好" }, products: [{ kind: "finding", title: "对账 " + i, note: i ? "金额一致" : "差了一张 Receipt" }] }) + "]");
+  const done = async () => (await (await request.get("/api/v1/results")).json()).results.filter((r) => r.state === "done").length;
+  for (const [prompt, all] of [["先对最早那份 " + made[0], 1], ["把剩下的账单都对一遍 " + made.slice(1).join(""), many]]) {
+    expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt } })).ok()).toBeTruthy();
+    await expect.poll(done, { timeout: 30_000 }).toBe(all);
+  }
+}
+
 for (const width of [1440, 390]) {
   test(width + "px 事项多了也一件不少：先看最前面的，再看、搜索和上下件都找得到最早那件", async ({ page, request }) => {
-    const many = 45, name = (i) => "整理第 " + i + " 份账单";
-    const made = Array.from({ length: many }, (_, i) => "[FAKE:TOOL:alex_product:" + JSON.stringify({ result: { title: name(i), summary: "第 " + i + " 份已对好" }, products: [{ kind: "finding", title: "对账 " + i, note: i ? "金额一致" : "差了一张 Receipt" }] }) + "]");
-    const done = async () => (await (await request.get("/api/v1/results")).json()).results.filter((r) => r.state === "done").length;
-    for (const [prompt, all] of [["先对最早那份 " + made[0], 1], ["把剩下的账单都对一遍 " + made.slice(1).join(""), many]]) {
-      expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt } })).ok()).toBeTruthy();
-      await expect.poll(done, { timeout: 30_000 }).toBe(all);
-    }
+    const many = 45;
+    await bills(request, many);
     // 哪一页都不该把全部事项读回来。
     const sent = [];
     page.on("response", async (res) => { if (new URL(res.url()).pathname === "/api/v1/results") sent.push((await res.json()).results.length); });
@@ -357,3 +363,88 @@ for (const width of [1440, 390]) {
     await expect(main.getByRole("heading", { name: name(1) })).toBeVisible();
   });
 }
+
+/** 开着列表，读得到。cut 断网，again 恢复后按重试。 */
+async function opened(page, request, many) {
+  await bills(request, many);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/results");
+  const url = "**/api/v1/results?*", cut = (route) => route.abort(), lost = page.locator("[data-unread]");
+  const at = {
+    url, lost, rows: page.locator("[data-result]"), search: page.getByRole("searchbox", { name: "搜索事项" }), none: page.getByText("没有匹配的事项。"),
+    cut: () => page.route(url, cut),
+    again: async () => { await page.unroute(url, cut); await lost.getByRole("button", { name: "重试" }).click(); },
+  };
+  await expect(at.rows).toHaveCount(Math.min(many, 40));
+  return at;
+}
+
+test("390px 再看一些没读到时，看到的那些还在，重试接着看", async ({ page, request }) => {
+  const { cut, again, lost, rows } = await opened(page, request, 45);
+  await cut();
+  await page.getByRole("button", { name: "再看一些" }).click();
+  await expect(lost).toBeVisible();
+  await expect(rows).toHaveCount(40);
+  await capture(page, "results-more-lost");
+  await again();
+  await expect(rows).toHaveCount(45);
+  await expect(lost).toHaveCount(0);
+});
+
+test("390px 搜索没读到时，搜索框、打的字和原来的列表都还在，重试找得到", async ({ page, request }) => {
+  const { cut, again, lost, rows, search, none } = await opened(page, request, 3);
+  await cut();
+  await search.fill("receipt");
+  await expect(lost).toBeVisible();
+  await expect(search).toHaveValue("receipt");
+  await expect(rows).toHaveCount(3);
+  await expect(none).toHaveCount(0);
+  await capture(page, "results-search-lost");
+  await again();
+  await expect(rows).toHaveCount(1);
+  await expect(lost).toHaveCount(0);
+});
+
+test("390px 上一个词没找到，换个词还在找时不说没有", async ({ page, request }) => {
+  const { url, rows, search, none } = await opened(page, request, 3);
+  await search.fill("没有这回事");
+  await expect(none).toBeVisible();
+  let answer;
+  const asked = new Promise((asks) => page.route(url, (route) => { answer = () => route.fallback(); asks(); }));
+  await search.fill("账单");
+  await asked;
+  await expect(none).toHaveCount(0);
+  await expect(page.getByText("正在找…")).toBeVisible();
+  await answer();
+  await expect(rows).toHaveCount(3);
+});
+
+test("390px 下一件还没读到时连按，不会在历史里留下重复的一页", async ({ page, request }) => {
+  await bills(request, 4);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/results");
+  await page.locator("[data-result]").first().click();
+  const down = page.getByRole("link", { name: /^下一件/ }), heading = (i) => page.locator("[data-result-page]").getByRole("heading", { name: name(i) });
+  const first = page.url();
+  await expect(down).toBeVisible();
+  let answer;
+  const held = new Promise((done) => { answer = done; });
+  await page.route("**/api/v1/results/*", async (route) => { await held; await route.fallback(); });
+  for (let i = 0; i < 3; i++) await down.click();
+  answer();
+  await expect(page.locator("[data-result-page]")).toBeVisible();
+  expect(page.url()).not.toBe(first);
+  await page.goBack();
+  await expect(page).toHaveURL(first);
+  await expect(heading(3)).toBeVisible();
+});
+
+test("进度页开着时在别处关掉总台，做出来的那些马上补上", async ({ page, request }) => {
+  await bills(request, 2);
+  const desk = async (on) => expect((await request.put("/api/v1/desk", { data: { on } })).ok()).toBeTruthy();
+  await desk(true);
+  await page.goto("/progress");
+  await expect(page.locator("[data-desk-matter]").first()).toBeVisible();
+  await desk(false);
+  await expect(page.locator("[data-progress-group=made] [data-result]")).toHaveCount(2);
+});

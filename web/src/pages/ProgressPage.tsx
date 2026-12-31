@@ -3,7 +3,7 @@ import "./preferences.css";
 import { t } from "@lingui/core/macro";
 import { ResultRow } from "@/components/results/ResultRow";
 import { DeskProgress } from "./DeskProgress";
-import { useResults } from "./ResultsPage";
+import { useProgressResults } from "./ResultsPage";
 import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard, Rows } from "@/components/OwnerList";
@@ -60,7 +60,7 @@ export function ProgressPage() {
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
-  const list = useResults({ for: "progress" }).data ?? { results: [], made: 0 }, { results } = list;
+  const list = useProgressResults().data ?? { results: [], made: 0 }, { results } = list;
   const notes = data?.home?.filter(it => it.remainder || it.classified) ?? [];
   const classified = new Set(notes.filter(it => it.classified && !it.remainder).map(it => it.id));
   const groups = data && !data.desk ? workGroups({
