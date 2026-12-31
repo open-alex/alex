@@ -66,3 +66,78 @@ for (const width of [1440, 390]) {
     await expect(panel.locator("[data-remainder], [data-task-group=waiting]")).toHaveCount(0);
   });
 }
+
+// The same scale as a busy desk. Remainders have their own actions even
+// when several of them came from the same conversation.
+async function busyDesk(page) {
+  const since = n => new Date(Date.now() - (n + 1) * 60000).toISOString();
+  const long = "确认支付页性能优化的上线范围，核对移动端和桌面端使用同一批订单回放后的首屏数据，明确是否保留旧版结算入口，并在本周五之前把最终验收结论和各端负责人名单发给项目组。".slice(0, 80);
+  const item = (state, title, i, extra = {}) => ({
+    state, title, id: "item-" + i, thread_id: "thr_" + i, since: since(i), ...extra,
+  });
+  const home = [
+    ...["确认周五的发版窗口", long, "补充测试订单的收货地址"].map((title, i) => item("owner", title, i, { remainder: "need_owner" })),
+    item("doing", "回放移动端支付请求", 3),
+    item("waiting", "明早九点复查支付成功率", 4, { input: "msg_4" }),
+    ...["核对订单导出时区", "同步退款接口文档", "对齐移动端的优惠金额", "检查退款通知的投递记录", "补上库存校验的回归用例"].map((title, i) =>
+      item("failed", title, i + 5, i === 1 ? { remainder: "missing", detail: "没交代" } : { remainder: "pending" })),
+    ...Array.from({ length: 44 }, (_, i) => item("replied", ["首屏耗时分析", "登录兼容性检查", "库存服务运行报告", "本周交付清单"][i % 4] + " · " + (i + 1), i + 10, { input: "msg_" + i })),
+  ];
+  const doing = [{ ...home[3], matter: home[3].id, phase: "running", detail: "正在核对第二批订单" }];
+  await page.route("**/api/v1/progress", async route => {
+    const data = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...data, home, doing, owner: [], interrupted: [], waiting: [], idle: [], desk: undefined } });
+  });
+  return long;
+}
+
+for (const width of [1440, 390]) {
+  test.describe("大清单 " + width, () => {
+    test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 });
+
+    test("等你和没做完在前，长标题和逐条操作都能点到", async ({ page }) => {
+      test.setTimeout(60000); // Check all three hit targets on each of 53 rows.
+      const long = await busyDesk(page);
+      expect(long).toHaveLength(80);
+      await page.goto("/");
+      if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
+      else await openBar(page);
+      const panel = page.locator("[data-work-panel]");
+      await settledPanel(panel, { parentDialog: width === 390 });
+      const groups = panel.locator("[data-owner-card], [data-task-group]");
+      expect(await groups.evaluateAll(items => items.map(el => el.dataset.taskGroup || "owner")))
+        .toEqual(["owner", "doing", "waiting", "failed", "replied"]);
+      await expect(groups.first().locator("[data-remainder]")).toHaveCount(3);
+      const failed = panel.locator("[data-task-group=failed] [data-remainder]");
+      await expect(failed).toHaveCount(5);
+      await expect(failed.last()).toBeInViewport({ ratio: 1 });
+      if (width === 1440) await expect(panel.locator("[data-task-group=replied] > summary")).toBeInViewport({ ratio: 1 });
+      const title = panel.getByTitle(long, { exact: true });
+      await expect(title).toBeInViewport({ ratio: 1 });
+      expect(await title.evaluate(el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)
+        && el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const review = panel.locator("[data-task-group=replied]");
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(5);
+      await expect(review.locator("summary")).toContainText("44");
+      await capture(page, "busy-" + width);
+      await button(review, "查看全部 · 44").click();
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(44);
+      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      // Do not mutate the fixture. The real write and readback are covered above.
+      const rows = panel.locator("[data-desk-matter]:has(.ax-desk-acts)");
+      await expect(rows).toHaveCount(53);
+      for (const row of await rows.all()) {
+        for (const name of ["完成", "放下", "继续"]) await button(row, name).click({ trial: true });
+      }
+      await button(panel, "批量处理").click();
+      await review.getByRole("checkbox").last().check();
+      const batch = panel.locator("[data-desk-batch]");
+      await expect(batch).toContainText("已选 1 件");
+      await button(batch, "完成").click({ trial: true });
+      await button(batch, "放下").click({ trial: true });
+      await button(batch, "取消").click();
+      await button(review, "收起").click();
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(5);
+    });
+  });
+}

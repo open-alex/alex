@@ -20,6 +20,8 @@ import { tint } from "@/components/home/Stream";
 import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
 import { useTimeline } from "@/components/home/useTimeline";
 import { Icon, type IconName } from "@/components/look/Icon";
+import "@/styles/graphite.css";
+import "@/components/home/desk.css";
 import { Look, usePhone } from "@/components/look/Look";
 import { Item, Menu } from "@/components/look/Menu";
 import { MeetGreeting } from "@/components/Meet";
@@ -219,7 +221,7 @@ export function OverviewPage() {
       {!phone && <h1 className="sr-only">{t`总台`}</h1>}
       <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.decisions.length} open={panel} onOpened={() => setPanel(false)}>
         <DeskTrace.Provider value={process}>
-        <section className="companion-talk-stage" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
+        <section className="companion-talk-stage graphite-page" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
           {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick(!matter && typeof work.view !== "string" && (!work.data || work.data.home) ? null : "list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
             <Timeline

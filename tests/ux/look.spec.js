@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 import { showAll, NOW, sample } from "./sidebar.js";
 
 // 首页的样子以定稿的原型为准。这里守着几处量得出来的：换了样式文件、升了 Tailwind、哪个组件又写回自己的字号，这里先红。
-// 数是从原型上量的，改样子先改原型，再改这里。
+// 正文和输入区跟随对话页，保留具名主题的配色。
 // These are the Alex prototype colors, still available as a named preset.
 async function useAlexPalette(page, mode) {
   await page.goto("/settings?section=appearance");
@@ -64,9 +64,9 @@ async function measures(page, table) {
 }
 
 const both = {
-  ".companion-msg-user-bubble": { "font-size": "15px", "line-height": "23.4px", padding: "9px 15px", "border-radius": "22px" },
+  ".companion-msg-user-bubble": { "font-size": "15px", "line-height": "23.4px", padding: "9px 15px", "border-radius": "15px 15px 5px" },
   ".companion-msg-bubble": { "border-radius": "0px" },
-  ".companion-msg-body p": { "font-size": "15px", "line-height": "24.3px" },
+  ".companion-msg-body p": { "font-size": "15px", "line-height": "25.05px" },
   ".hm-go": { "font-size": "11px" },
   ".companion-msg-foot-btn": { "font-size": "11px" },
   ".companion-talk-capsule": { "border-radius": "999px", "font-size": "12px" },
@@ -75,8 +75,8 @@ const both = {
   ".companion-failure-card": { "border-radius": "22px" },
 };
 const size = {
-  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "28px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
-    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "16px" }, "[data-owner-card] .ui-ai__title": { "font-size": "13.5px" } },
+  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "16px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
+    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "0px" }, "[data-owner-card] .ui-ai__title": { "font-size": "13.5px" } },
   390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
 // 气泡的底是中性的，不是原型的浅蓝。

@@ -196,3 +196,21 @@
   .automations-page .trigger-actions .ui-buttonc { min-height: 34px; }
   .automations-page .trigger-actions .ui-icbc { width: 36px; height: 36px; }
 }
+
+.missions-page .mission-status { width: min(140px, 38%); }
+.missions-page .mission-status .ui-selc__trigger {
+  background: var(--surface-l2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.missions-page .mission-status .ui-selc__trigger:focus-visible { outline: 2px solid var(--working-fg); }
+.missions-page .ws-detail .ws-subnav { background: var(--surface); }
+.missions-page .ws-detail .ui-crdc__head,
+.missions-page .ws-detail .ui-crdc__body { padding-inline: 0; }
+.missions-page .ws-detail .ui-crdc__title { font-size: 15px; }
+.missions-page .ws-detail .ui-crdc__desc { line-height: 1.6; }
+.missions-page [data-mission-row] .ws-row-main strong { font-weight: 550; }
+.missions-page [data-mission-row] .ws-code { font-variant-numeric: tabular-nums; }
+@media (max-width: 767.98px) {
+  .missions-page .mission-status { --h: 42px; }
+  .missions-page .mission-status .ui-selc__option { min-height: 44px; }
+}

@@ -6,6 +6,10 @@ import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { anew, answers, count, openBar, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
 import { arrange, inGroup, openTree, showAll } from "./sidebar.js";
+async function filterMissions(page, name) {
+  await page.getByRole("combobox", { name: "筛选事项状态" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
@@ -1130,17 +1134,16 @@ test.describe("三千件事项", () => {
     let asked = [];
     page.on("request", (r) => { if (/\/api\/v1\/missions(\?|$)/.test(r.url())) asked.push(r.url()); });
     const rows = page.locator("[data-mission-row]");
-    const pick = page.getByRole("combobox", { name: "筛选事项状态" });
     await page.goto("/missions");
     await expect(page.locator("[data-mission-total]")).toHaveText("2999"); // 归档的那件不算
-    await pick.selectOption("待开始");
+    await filterMissions(page, "待开始");
     await expect(rows).toHaveCount(3);
     await page.waitForTimeout(1500);
     expect(asked.length).toBeLessThanOrEqual(3);
     await expect(page.locator("[data-mission-more]")).toHaveCount(0);
     await capture(page, "open-ones");
     // 往下拉过几页以后来了更新，不把每一页都重读。
-    await pick.selectOption("");
+    await filterMissions(page, "全部状态");
     await expect(async () => {
       await rows.last().scrollIntoViewIfNeeded();
       expect(await rows.count()).toBeGreaterThan(250);
@@ -1211,7 +1214,7 @@ for (const width of [390, 1440])
     await page.reload();
     await expect(listed).toHaveCount(1);
     await expect(listed).toContainText("按错的一件");
-    await page.getByRole("combobox", { name: "筛选事项状态" }).selectOption("已归档");
+    await filterMissions(page, "已归档");
     await expect(listed).toHaveCount(2);
     await listed.filter({ hasText: "测试残留" }).click();
     await page.getByRole("button", { name: "恢复事项" }).click();

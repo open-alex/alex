@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { t } from "@lingui/core/macro";
 import { ResultRow } from "@/components/results/ResultRow";
 import { DeskProgress } from "./DeskProgress";
@@ -99,7 +101,7 @@ export function ProgressPage() {
   const waits = of(doing, "waiting"), other = groups?.other ?? [];
   const later = other.some((row) => row.lane === "replied");
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page missions-page flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkHeader view="overview">
         <button
           aria-label={t`刷新进度`}

@@ -171,3 +171,117 @@
 .look [data-look=prose] .ax-process .hm-proc:not([data-open=true]) { margin: 0; }
 .look [data-look=prose] .companion-msg-side-meta .hm-over { margin: 0 3px; }
 .look [data-look=prose] .companion-msg-side-meta .hm-over [data-turn-executor] { font-size: var(--text-micro); }
+
+/* The timeline and thread share the same measure, type and input surface. */
+:root[data-skin=codex][data-theme=dark] .look .companion-talk-stage.graphite-page {
+  --text: var(--ink);
+  --secondary: var(--ink-2);
+  --tertiary: var(--ink-3);
+  --raised: var(--card);
+  --inset: var(--surface-l2);
+  --stage-fill: var(--surface);
+  --stage-border: var(--border-strong);
+  --brand-accent: var(--working);
+  --link: var(--working);
+  --focus: var(--working);
+  --status-running: var(--working);
+  --status-attention: var(--attention);
+  --status-error: var(--danger);
+  --message-paper: #202022;
+  --answer-ink: #d8d8db;
+}
+
+.look .companion-talk-stage.graphite-page[data-look=prose] {
+  --reading-width: 720px;
+  --ax-scale: var(--stage-eff-scale, var(--text-scale, 1));
+  background: var(--surface);
+}
+/* Keep commands compact. Prose, including text arriving one delta at a time,
+   has a separate scale from the fixed-size action buttons. */
+.look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose {
+  font-size: calc(15px * var(--ax-scale));
+  line-height: 1.67;
+  color: var(--answer-ink, var(--text));
+}
+.look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose :is(h1, h2, h3) {
+  color: var(--text);
+  letter-spacing: -.015em;
+  line-height: 1.45;
+}
+.look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose h1 { font-size: 1.6em; }
+.look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose h2 { font-size: 1.4em; }
+.look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose h3 { font-size: 1.13em; }
+.look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose :is(th, td) {
+  padding-block: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.look .companion-talk-stage.graphite-page [data-turn-answer] td strong { color: var(--working-fg); }
+.look .companion-talk-stage.graphite-page .companion-msg-user-bubble {
+  font-size: calc(15px * var(--ax-scale));
+  border-radius: 15px 15px 5px 15px;
+  background-color: var(--message-paper, var(--companion-user-theme-bg));
+}
+.look .companion-talk-stage.graphite-page .companion-vrow:not(.is-highlighted) .companion-msg-user-bubble:not(.is-pending) {
+  box-shadow: none;
+}
+.look .companion-talk-stage.graphite-page .composer {
+  --composer-halo: none;
+  --glass-composer: var(--card);
+  --stage-border: var(--border-strong);
+  border-radius: 16px;
+}
+.look .companion-talk-stage.graphite-page .composer:focus-within:not([data-bypass]) {
+  --composer-border: color-mix(in srgb, var(--focus) 62%, var(--border));
+}
+.look .companion-talk-stage.graphite-page .composer[data-bypass] {
+  --composer-border: color-mix(in srgb, var(--status-error) 60%, var(--border));
+}
+.look .companion-talk-stage.graphite-page .composer .chip { border-radius: 7px; }
+.look .companion-talk-stage.graphite-page .composer .send {
+  border-radius: 9px;
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: none;
+}
+.look .companion-talk-stage.graphite-page .composer .send:enabled:hover { background: var(--primary-hover); }
+.look .companion-talk-stage.graphite-page .composer .send:disabled {
+  background: var(--fill-strong);
+  color: var(--secondary);
+  opacity: 1;
+}
+.look .companion-talk-stage.graphite-page .composer .send:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767.98px) {
+  .look .companion-talk-stage.graphite-page > .hm-mtop {
+    background: var(--surface);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .look .companion-talk-stage.graphite-page .hm-mtop :is(.mob-gcluster, .mob-title-btn, .mob-ibtn) {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .look .companion-talk-stage.graphite-page .hm-mtop :is(.mob-gcluster, .mob-title-btn)::before,
+  .look .companion-talk-stage.graphite-page .hm-mtop :is(.mob-gcluster, .mob-title-btn)::after { content: none; }
+  .look .companion-talk-stage.graphite-page .hm-mtop .mob-ibtn { --icon: 18px; --size: 36px; color: var(--secondary); }
+  .look .companion-talk-stage.graphite-page .companion-msg-user-bubble { max-width: 95%; }
+  .look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose h2 { font-size: 1.267em; }
+  .look .companion-talk-stage.graphite-page [data-turn-answer] .alex-codex-prose :is(th, td) { padding-block: 7px; }
+  .look .companion-talk-stage.graphite-page .hm-strip {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: var(--secondary);
+  }
+  .look .companion-talk-stage.graphite-page .hm-strip .hm-strip-w { color: var(--status-attention); }
+  .look .companion-talk-stage.graphite-page .composer > .composer-surface {
+    border-radius: inherit;
+    border-color: var(--composer-border, var(--border-strong));
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+}
