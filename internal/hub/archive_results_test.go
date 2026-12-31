@@ -304,3 +304,27 @@ func TestCompletedArchiveBatchResume(t *testing.T) {
 		t.Fatal("duplicate or missing archive", len(entries), err)
 	}
 }
+
+func TestCompletedArchiveKeepsAcceptedVersion(t *testing.T) {
+	d, id, idx := archiveDesk(t)
+	h, ctx := d.h, t.Context()
+	if _, e := h.store.Writer().ExecContext(ctx, `UPDATE messages SET content='过程内容'||char(10)||content WHERE id=?`, d.item.ReplyID); e != nil {
+		t.Fatal(e)
+	}
+	if e := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); e != nil {
+		t.Fatal(e)
+	}
+	if e := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionActive); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := h.store.ReviseMission(ctx, d.mid, "后来重新提的要求", nil, nil, "owner", "新增"); e != nil {
+		t.Fatal(e)
+	}
+	if n, e := h.archiveCompleted(ctx, id, idx, time.Now().Add(-time.Hour)); e != nil || n != 1 {
+		t.Fatal(n, e)
+	}
+	docs, e := idx.Inventory(ctx, string(id))
+	if e != nil || len(docs) != 1 || !strings.Contains(docs[0].Content, "已整理值班说明") || strings.Contains(docs[0].Content, "过程内容") || strings.Contains(docs[0].Content, "后来重新提的要求") {
+		t.Fatal("did not pin accepted turn", e, docs)
+	}
+}

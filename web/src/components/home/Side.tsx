@@ -18,7 +18,7 @@ import { OwnerNotice } from "@/components/OwnerNotice";
 import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Rows, Uncommitted, Unsent, useToApprove, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps } from "@/components/OwnerList";
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, clockTime, forOwner, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { brokeOff, clockTime, forOwner, ownerNotes, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
 import { DeskList } from "./DeskList";
 import "./inbox.css";
 
@@ -51,7 +51,7 @@ export function useWork(onGoOn: (thread: string, words?: string) => void | Promi
     item.thread_id && (!topic || view !== "list" || topic.members?.threads.includes(item.thread_id)));
   const grouped = data?.desk && matters;
   const asking = grouped?.filter((it) => it.state === "owner");
-  const decisions = asking ?? [...waits, ...(matters?.filter(it => it.remainder && it.state === "owner") ?? [])];
+  const decisions = asking ?? [...waits, ...ownerNotes(data)];
   const active = grouped?.filter((it) => it.state === "doing") ?? doing;
   const titles = new Map(matters?.map((m) => [m.id, m.title]));
   const actions = grouped ? named([...waits, ...doing].filter((it) => it.matter)).map((it) =>

@@ -78,6 +78,8 @@ for (const width of [1440, 390]) {
     expect((await next).postDataJSON()).toMatchObject({ thread_id: a, prompt: "继续" });
     // 还在跑的时候不能完成，等这一轮答完。
     await expect.poll(async () => (await (await request.get("/api/v1/threads/" + a)).json()).thread.Status).toBe("completed");
+    // 页面还停在上一轮时点完成会被拦下，等新回复显示出来。
+    await expect(row(id)).toContainText("turn=2");
     await expect(button(row(id), "完成")).toBeVisible();
     await button(row(id), "完成").click();
     await expect(row(id)).toHaveCount(0);

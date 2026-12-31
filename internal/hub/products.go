@@ -51,8 +51,9 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 		return nil, say.Errorf(cmp.Or(by.unsure, say.Later("这一轮不是在做本人的事，不能记到他名下")))
 	}
 	var q struct {
-		Result   store.NamedResult
-		Products []saidProduct
+		Result     store.NamedResult
+		Products   []saidProduct
+		Milestones []store.MilestoneReport
 	}
 	if err := json.Unmarshal(raw, &q); err != nil {
 		return nil, err
@@ -83,7 +84,11 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 		}
 		done = append(done, productReceipt{Title: p.Title, State: p.State})
 	}
+	receipt := map[string]any{"result_id": result, "recorded": done, "not_recorded": refused}
 	if len(done) > 0 {
+		if th.MissionID != "" {
+			recordMilestones(ctx, h, th.MissionID, cmp.Or(turn.Command, string(sess.ID)), q.Milestones, receipt)
+		}
 		followReleases(ctx, h)
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 		h.bus.Publish("results.updated", map[string]any{})
@@ -91,7 +96,7 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	if len(done) == 0 {
 		return nil, say.Errorf("没有记下：%s", refused[0].Problem)
 	}
-	return map[string]any{"result_id": result, "recorded": done, "not_recorded": refused}, nil
+	return receipt, nil
 }
 
 func inOneLine(s string) string { return strings.Join(strings.Fields(scrub(s)), " ") }

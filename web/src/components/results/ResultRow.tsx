@@ -1,3 +1,4 @@
+import { ReviewLines } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { AppWindow, AudioLines, Code2, FileText, Film, Image, Lightbulb, Paperclip, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Link } from "wouter";
@@ -62,6 +63,7 @@ export function ResultRow({ result: r, matter }: { result: WorkResult; matter?: 
       <div>
         <strong>{matter?.title ?? r.title}</strong>
         {line && <p title={line}>{line}</p>}
+        <ReviewLines note={matter ?? r} />
         <span className="res-kinds">{[...kinds].map(([name, { Icon, n }]) => <span key={name}><Icon size={13} aria-hidden />{name}{n > 1 && ` ${n}`}</span>)}</span>
       </div>
       {!matter && <span className="res-state" data-tone={state.tone}>{state.text}</span>}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -683,4 +684,48 @@ func TestMissingCopyNeverWritesInTheOriginal(t *testing.T) {
 	r.turn("echo done > next.txt", resumed)
 	ear.wants(t, r.repo, "已经放回用户的目录")
 	r.wantText("next.txt", "done\n")
+}
+
+// The device has begun a transfer and is waiting for the checkout to be
+// released by a merge. Stopping it here must never start the executor.
+func TestStopDuringCopyTransfer(t *testing.T) {
+	r, git, ear := newCopyRig(t)
+	before := git("status", "--porcelain")
+	release, err := (gitDir{root: r.repo}).hold(t.Context(), syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	r.begin("echo wrong > unexpected", auto, resumed, func(p *protocol.DispatchCommandParams) { p.FromCommit = true })
+	soon(t, "no transfer", func() bool { r.d.mu.Lock(); defer r.d.mu.Unlock(); _, ok := r.d.access["ses"]; return ok })
+	if msg := r.reply(r.stop("ses")); msg.Error != nil {
+		t.Fatal(msg.Error)
+	}
+	if kind, end := r.event(protocol.EventSessionError, protocol.EventSessionCompleted); kind != protocol.EventSessionError || end["stopped"] != true {
+		t.Fatal(kind, end)
+	}
+	ear.wants(t, "")
+	if after := git("status", "--porcelain"); after != before || isDir(r.own()) {
+		t.Fatalf("unexpected change %s", after)
+	}
+}
+
+// Even if a resumed program overwrites or removes a borrowed file, the
+// original is never a merge target for it. Keep such edits for inspection.
+func TestResumedCopyProtectsUntrackedFiles(t *testing.T) {
+	r, _, _ := newCopyRig(t)
+	put(t, r.repo, "one.txt", "one\n")
+	put(t, r.repo, "two.txt", "two\n")
+	r.turn("echo changed > one.txt; rm two.txt; echo ok > result.txt", auto, resumed)
+	diff, _ := r.ask()
+	if len(diff.Files) != 1 || diff.Files[0].Path != "result.txt" || len(diff.Clash) != 2 {
+		t.Fatalf("unexpected changes: %+v", diff)
+	}
+	res := r.wantBack("result.txt")
+	if res.Cleaned || len(res.Left) != 2 || len(res.Less) != 0 {
+		t.Fatalf("lost borrowed files: %+v", res)
+	}
+	r.wantText("one.txt", "one\n")
+	r.wantText("two.txt", "two\n")
+	r.wantText("result.txt", "ok\n")
 }

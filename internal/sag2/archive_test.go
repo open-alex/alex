@@ -92,3 +92,37 @@ func TestArchiveSearchAfterSourceRemoval(t *testing.T) {
 		t.Fatal("removed source still visible", e, r)
 	}
 }
+
+func TestArchiveRepairsMissingIndexWithoutResurrectingForgotten(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	idx, err := Open(ctx, filepath.Join(dir, "index.db"), filepath.Join(dir, "knowledge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idx.Close() }()
+	d := Document{ID: "arch_one", AgentID: "owner", Kind: "archive", Title: "核验项目", Body: "按时间验收", SourceRef: "mission:one#1", VisibilityRank: domain.VisibilityPrivate, TrustOrigin: domain.TrustDomainOwner}
+	if ok, err := idx.ArchiveOnce(ctx, d); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err = idx.writer.ExecContext(ctx, "DELETE FROM sag2_docs WHERE id=?", d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, e := idx.ArchiveOnce(ctx, d); e != nil || ok {
+		t.Fatal(ok, e)
+	}
+	list, err := idx.Inventory(ctx, d.AgentID)
+	if err != nil || len(list) != 1 || list[0].Content != d.Body {
+		t.Fatalf("index recovery %v %+v", err, list)
+	}
+	if err = idx.ForgetOwned(ctx, d.AgentID, d.ID, list[0].Version); err != nil {
+		t.Fatal(err)
+	}
+	if ok, e := idx.ArchiveOnce(ctx, d); e != nil || ok {
+		t.Fatal(ok, e)
+	}
+	list, err = idx.Inventory(ctx, d.AgentID)
+	if err != nil || len(list) != 1 || list[0].Status != "forgotten" {
+		t.Fatal("resurrected", list, err)
+	}
+}

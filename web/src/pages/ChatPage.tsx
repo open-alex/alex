@@ -7,6 +7,7 @@ import { useOwnerPage } from "@/api/webAccess";
 import { extractDeltaBlock, withDecisions } from "@/components/chat/chatUtils";
 import { BeforeBranch } from "@/components/chat/Branch";
 import { Composer, type Citable } from "@/components/chat/Composer";
+import { DirectoryWait } from "@/components/chat/DirectoryWait";
 import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
@@ -111,6 +112,7 @@ export function ChatPage() {
     queryFn: ({ signal }) => api.threadDetail(activeId!,replyID,signal),
     enabled: !!activeId,
     refetchInterval: (q) => {
+      if (q.state.data?.thread.Status === "queued") return 3000;
       if (q.state.data?.flows?.some(f => flowActive(f) &&
         (flowOpen || (mainTab === "chat" && f.kind === "parallel")))) return 3000;
       const state = q.state.data?.handover?.state;
@@ -700,6 +702,7 @@ export function ChatPage() {
                         {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
+                        {detailQ.data?.directory_wait && <DirectoryWait key={detailQ.data.directory_wait.command ?? activeId} thread={detailQ.data.thread.ID} wait={detailQ.data.directory_wait} />}
                         {sess && detailQ.data?.copies?.map((copy) => (
                           <CopyNotice
                             key={copy.session_id}

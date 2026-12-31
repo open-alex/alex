@@ -754,8 +754,9 @@ func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
 			return nil, e
 		}
 	}
-	var sources []map[string]string
+	var sources, learned []map[string]string
 	if effectiveMax == domain.VisibilityPrivate {
+		learned = c.searchLearned(ctx, args.Query, args.Limit)
 		sources = c.g.hub.externalSources(ctx, c.sess, args.Query)
 	}
 	if idx := c.g.sag2(); idx != nil {
@@ -783,7 +784,7 @@ func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
 			"rewritten_terms":     sr.RewrittenTerms,
 			"degrade_fallback":    sr.DegradeFallback,
 			"related_paths":       sr.RelatedPaths,
-			"items":               sr.Hits, "external_sources": sources, "private_feishu": notes,
+			"items":               sr.Hits, "external_sources": sources, "private_feishu": notes, "conversation_knowledge": learned,
 		}, nil
 	}
 	items, err := c.g.store.SearchKnowledgeItems(ctx, c.th.AgentID, args.Query, effectiveMax, args.Limit)
@@ -793,7 +794,7 @@ func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
 	return map[string]any{
 		"trust_domain":        c.trustDomain,
 		"max_visibility_rank": effectiveMax,
-		"items":               items, "external_sources": sources, "private_feishu": notes,
+		"items":               items, "external_sources": sources, "private_feishu": notes, "conversation_knowledge": learned,
 	}, nil
 }
 

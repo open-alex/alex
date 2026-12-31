@@ -142,7 +142,24 @@ func lookAtDir(ctx context.Context) func(protocol.WorkdirInfo) (any, error) {
 		if canonical, e := filepath.EvalSymlinks(dir); e == nil {
 			dir = canonical
 		}
-		info.Dir = dir
+		info.Dir, info.CopyState = dir, ""
+		if info.CheckCopy {
+			g := gitDir{root: dir}
+			if why, err := g.special(ctx); err == nil && why == "" && g.head(ctx) != "" {
+				// With -z a filename cannot look like another status line.
+				// A staged addition is tracked too, even if HEAD has no such path.
+				if changes, err := g.list(ctx, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal", "--ignore-submodules=none"); err == nil {
+					switch {
+					case len(changes) == 0:
+						info.CopyState = "clean"
+					case slices.ContainsFunc(changes, func(line string) bool { return !strings.HasPrefix(line, "?? ") }):
+						info.CopyState = "dirty"
+					default:
+						info.CopyState = "untracked"
+					}
+				}
+			}
+		}
 		if info.GitRoot, _ = ProbeGitRoot(ctx, dir); info.GitRoot != "" {
 			if shared, e := gitRun(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); e == nil {
 				info.Repository = strings.TrimSpace(shared)

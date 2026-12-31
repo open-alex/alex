@@ -221,3 +221,42 @@ func TestDeskReleaseBeforeWake(t *testing.T) {
 	check("waiting", "")
 	mac.noMore(1)
 }
+
+// Whatever is on the desk can be closed there, also once it is live.
+func TestDeskDeliveredGoalCanBeClosed(t *testing.T) {
+	d := deskRecords{latest: map[domain.MissionID]store.DeskThread{"goal": {Input: "asked"}}}
+	row := deskMatter{ID: "goal", Mission: "goal", State: delivered, Released: true}
+	d.actions(&row, &Progress{openGoals: map[domain.MissionID]int{"goal": 2}})
+	if row.Revision != 2 || row.Input != "asked" {
+		t.Fatalf("no way to close it: %+v", row)
+	}
+}
+
+func TestDeskClosesWhatOthersAsked(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	for i, by := range []string{"trigger", "hub-control"} {
+		tid := chat(t, h, "核对目录", nil).ThreadID
+		cmd := mac.dispatched(i + 1)
+		mac.works(cmd, "work")
+		mac.answers(cmd, "目录没变。")
+		kind := map[string]string{"trigger": "user", "hub-control": "system"}[by]
+		for _, q := range []string{
+			`UPDATE threads SET begun_by='schedule' WHERE id=?`,
+			`DELETE FROM system_state WHERE key IN (SELECT 'owner-word:'||id FROM messages WHERE thread_id=?)`,
+			`UPDATE messages SET sender_id='` + by + `',sender_type='` + kind + `' WHERE sender_type='user' AND thread_id=?`,
+		} {
+			if _, err := h.store.Writer().ExecContext(t.Context(), q, tid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		row := homeRows(t, h)[string(tid)]
+		if row.State != "replied" || row.Input == "" {
+			t.Fatalf("%s: no way to close it: %+v", by, row)
+		}
+		w := webCall(t, h, http.MethodPatch, "/api/v1/threads/"+string(tid), map[string]any{"settle": "complete", "input": row.Input}, viaLocal)
+		if w.Code != http.StatusOK || homeRows(t, h)[string(tid)].ID != "" {
+			t.Fatalf("%s: %d %s", by, w.Code, w.Body)
+		}
+	}
+}

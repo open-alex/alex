@@ -35,9 +35,10 @@ type codexRights struct {
 func rightsOf(req protocol.AdapterStartRequest) codexRights {
 	r := codexRights{granted: req.Grant != nil, tier: domain.NormalizePermissionMode(req.PermissionMode), only: req.OnlyTool, desk: req.Desk, external: req.ExtRevision}
 	if r.reads = r.tier == domain.PermPlan; r.granted {
-		if r.online = req.ChatNetwork; req.Copy != nil {
-			r.copied = *req.Copy
-		}
+		r.online = req.ChatNetwork
+	}
+	if req.Copy != nil {
+		r.copied = *req.Copy
 	}
 	return r
 }
@@ -48,7 +49,7 @@ func (r codexRights) allow(req protocol.AdapterStartRequest) bool {
 	next := rightsOf(req)
 	more := domain.Narrower(next.tier, r.tier) != next.tier
 	r.tier = next.tier
-	return next.external == r.external && next.only == r.only && next.desk == r.desk && (next.reads || r == next && !more)
+	return next.external == r.external && next.only == r.only && next.desk == r.desk && r.copied == next.copied && (next.reads || r == next && !more)
 }
 
 func codexProfile(req protocol.AdapterStartRequest) string {

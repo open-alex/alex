@@ -73,6 +73,7 @@ type Hub struct {
 	connectorMu          sync.Mutex
 	expressionMu         sync.Mutex
 	knowledgeMu          sync.Mutex
+	learningMu           sync.Mutex
 	nowFn                func() time.Time
 	startedAt            time.Time
 	activeWorkdirs       map[string]map[domain.SessionID]struct{} // key: nodeID + "|" + cwd -> active session IDs
@@ -399,6 +400,7 @@ type SendRequest struct {
 	PersonaName          string                `json:"persona,omitempty"`
 	WriteIntent          bool                  `json:"write_intent,omitempty"`
 	spareFailed          string                // why it is not done on the device that was chosen first
+	copyFrom             domain.NodeID         // manual transfer of the same queued request, pinned to its device
 	copyInfo             *protocol.WorkdirInfo // same-device handoff after a work_in_copy call
 	AutoRoute            bool                  `json:"auto_route,omitempty"`
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
@@ -897,19 +899,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
-	topicStamp := ""
-	if ownerData.Shared && mainAssistant && speaks && !external && req.firing == nil && !req.boundedWork && h.localProfileAllowed(ctx, th) {
-		notes, stamp, e := topicExcerpts(ctx, h, th)
-		if e != nil {
-			return SendResult{}, e
-		}
-		if req.adding == nil {
-			ownerData.Memories = append(ownerData.Memories, notes...)
-		}
-		topicStamp = stamp
+	knowledge, err := turnKnowledge(ctx, h, req, th, &ownerData, mainAssistant && speaks && !external)
+	if err != nil {
+		return SendResult{}, err
 	}
 	if priorSess != nil && !clean {
-		if match, e := topicStampMatches(ctx, h, priorSess.ID, topicStamp); e != nil {
+		if match, e := topicStampMatches(ctx, h, priorSess.ID, knowledge.topicStamp); e != nil {
 			return SendResult{}, e
 		} else if !match {
 			fresh, clean = say.T("原会话里有你的个人档案，这一轮不能用"), true
@@ -927,7 +922,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			ownerData.Sends = entry == entryFeishu || (tr.Report == domain.ReportBack || tr.Report == entryFeishu) && noticesOn(h.GetFeishuConfig(ctx))
 		}
 	}
-	if owner && priorSess == nil && branch == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
+	if owner && (h.cfg.HomeDir == "" || ownerData.Shared) && priorSess == nil && branch == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
 		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))
 	}
 	// A native session retains its earlier model inputs. A turn without
@@ -945,7 +940,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
-	if place.apart && priorSess != nil {
+	if req.copyFrom != "" && (req.copyFrom != node.ID || !place.apart || priorSess == nil || priorSess.CWD != cwd) {
+		return SendResult{}, say.Errorf("设备或目录已变，这句没有发出，请重新选择副本")
+	}
+	if place.apart && priorSess != nil && (req.copyFrom == "" || !resumesInCopy(harness) || priorSess.CLISessionRef == "") {
 		fresh = cmp.Or(fresh, say.T("你要这件事在副本里改"))
 	}
 	if req.adding != nil {
@@ -1023,27 +1021,46 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
 	wtMode := "none"
+	var other domain.SessionID
+	var alternative *copyOption
+	copyNotice := ""
+	fromCommit := req.copyFrom != ""
+	if fromCommit {
+		copyNotice = say.T("这轮在副本里做，不带原目录未提交的改动。%s", say.T(copyReturn))
+	}
 	h.mu.Lock()
 	set := h.activeWorkdirs[wdKey]
-	if set == nil {
-		set = make(map[domain.SessionID]struct{})
-		h.activeWorkdirs[wdKey] = set
-	}
 	if exclusiveKey == "" && cwd != "." && req.PermissionMode != domain.PermPlan {
-		// A resumed native process cannot be moved to another checkout.
-		// Reserve the original checkout or queue behind its existing writer.
 		if place.dir != "" {
 			exclusiveKey = WorkdirLockKey(node.ID, place.dir)
 		} else if place.apart || len(set) > 0 && !reuseExisting {
 			wtMode = "auto"
 		} else {
 			exclusiveKey = wdKey
+			for id := range set {
+				if id != snap.SessionID {
+					other = id
+					break
+				}
+			}
 		}
 	}
-	if wtMode == "none" && place.dir == "" { // who works in a copy keeps nobody from the directory itself
+	if exclusiveKey != "" && place.dir == "" { // who works in a copy keeps nobody from the directory itself
+		if set == nil {
+			set = make(map[domain.SessionID]struct{})
+			h.activeWorkdirs[wdKey] = set
+		}
 		set[snap.SessionID] = struct{}{}
 	}
 	h.mu.Unlock()
+	if other != "" && reuseExisting && owner && req.firing == nil && req.missionItemID == "" && req.switchedFrom == "" &&
+		req.onlyTool == "" && req.controlNotice == "" && len(req.together) <= 1 && h.localProfileAllowed(ctx, th) {
+		copyNotice, fromCommit, alternative = aroundWriter(ctx, h, sess, harness, node.ID, workdir, other)
+		if copyNotice != "" {
+			wtMode, exclusiveKey = "auto", ""
+			h.releaseWorkdir(sess.ID)
+		}
+	}
 	if !reuseExisting {
 		var from domain.SessionID
 		if priorSess != nil && !clean {
@@ -1077,7 +1094,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var before []protocol.AttachmentRef
 	var fork *protocol.Fork
 	if branch != nil {
-		fork, note, before, err = branch.begin(ctx, h, handoff{thread: th, to: sess, with: req.AssetIDs, allowed: owner, shared: ownerData.Shared, private: privateContext}, topicStamp, chatNetwork)
+		fork, note, before, err = branch.begin(ctx, h, handoff{thread: th, to: sess, with: req.AssetIDs, allowed: owner, shared: ownerData.Shared, private: privateContext}, knowledge.topicStamp, chatNetwork)
 	} else if req.Replaces != "" && priorSess != nil && !clean {
 		fork, err = cutBefore(ctx, h, handoff{thread: th, from: backTo, to: sess, said: words[0].ID, allowed: true, shared: ownerData.Shared, private: privateContext}, knowledgeRevision)
 	}
@@ -1138,7 +1155,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
-	if err := pinTopicStamp(ctx, h, sess.ID, topicStamp); err != nil {
+	if err := knowledge.pin(ctx, h, sess.ID); err != nil {
 		h.releaseWorkdir(sess.ID)
 		return SendResult{}, err
 	}
@@ -1171,6 +1188,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		CWD:            cwd,
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
+		FromCommit:     fromCommit,
+		CopyNotice:     copyNotice,
 		ResumeRef:      sess.CLISessionRef,
 		Fork:           fork,
 		OwnDir:         cwd == "." && req.CWD == "." && (priorSess == nil || given(priorSess.CWD) != "" || priorSess.NodeID != node.ID),
@@ -1201,6 +1220,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	req.observedProject = h.observeProject(ctx, req, th, &dispatch, node.ID)
 	turn := QueuedTurn{
 		ExclusiveKey: exclusiveKey,
+		alternative:  alternative,
 		Background:   req.Channel == "mission" || req.firing != nil,
 		AgentID:      ag.ID,
 		ThreadID:     th.ID,
@@ -1554,6 +1574,9 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/knowledge/learning", func(w http.ResponseWriter, r *http.Request) {
+		learningHandler(h, w, r)
+	})
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -203,6 +203,7 @@ func computeInitialNextRun(kind, expr string, now time.Time) (time.Time, error) 
 func (h *Hub) StartBackground(ctx context.Context) {
 	noteOwnBuild(ctx, h)
 	go watchPersonal(ctx, h)
+	go reconcileWraps(ctx, h, "")
 	go watchHealth(ctx, h)
 	if err := rescheduleCron(ctx, h); err != nil {
 		fmt.Fprintf(os.Stderr, "alex triggers: could not move saved schedules to local time: %v\n", err)
@@ -232,6 +233,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	}()
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {
+		go watchLearning(ctx, h)
 		go func() {
 			tick := time.NewTicker(time.Hour)
 			defer tick.Stop()

@@ -180,11 +180,13 @@ type CheckoutState struct {
 }
 
 type WorkdirInfo struct {
-	Compare  bool           `json:"compare,omitempty"`
-	Checkout *CheckoutState `json:"checkout,omitempty"`
-	Dir      string         `json:"dir"`
-	GitRoot  string         `json:"git_root,omitempty"`
-	Exists   *bool          `json:"exists,omitempty"` // left out by a device that does not look
+	Compare   bool           `json:"compare,omitempty"`
+	Checkout  *CheckoutState `json:"checkout,omitempty"`
+	CheckCopy bool           `json:"check_copy,omitempty"`
+	CopyState string         `json:"copy_state,omitempty"` // clean, untracked only, dirty (tracked), or empty if unavailable
+	Dir       string         `json:"dir"`
+	GitRoot   string         `json:"git_root,omitempty"`
+	Exists    *bool          `json:"exists,omitempty"` // left out by a device that does not look
 	// Repository is the git directory that all worktrees of a repository share.
 	Repository string `json:"repository,omitempty"`
 }
@@ -209,6 +211,7 @@ type NodeRegisterParams struct {
 	ManagedCodex     bool                 `json:"managed_codex,omitempty"`
 	ProjectDirs      bool                 `json:"project_dirs,omitempty"`
 	MakesDirs        bool                 `json:"makes_dirs,omitempty"`
+	CommittedCopies  bool                 `json:"committed_copies,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
 	Outsiders        bool                 `json:"outsiders,omitempty"`    // knows MethodAnswerOutsider
 	TurnRights       bool                 `json:"turn_rights,omitempty"`  // a turn may do less, or more again, than the one before it in its session
@@ -298,6 +301,8 @@ type DispatchCommandParams struct {
 	PermissionMode domain.PermissionMode `json:"permission_mode"`
 	CWD            string                `json:"cwd"`
 	ScopeRoots     []string              `json:"scope_roots"`
+	FromCommit     bool                  `json:"from_commit,omitempty"`
+	CopyNotice     string                `json:"copy_notice,omitempty"`
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
 	Fork           *Fork                 `json:"fork,omitempty"`            // instead of ResumeRef, for a session that begins

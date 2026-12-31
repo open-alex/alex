@@ -1,5 +1,15 @@
 {
  "about": "为测试写的目标和回复，不是任何人的原话。want 里的结果都算对，第一个最合适。",
+ "desk_cases": [
+  {"goal":"拟一个参观方案","latest_reply":"方案写好了，请确认后再实施。","want":["ask_owner"]},
+  {"goal":"安排活动场地","latest_reply":"两个厅都能用，需要你决定租哪一个。","want":["ask_owner"]},
+  {"goal":"打印清单","latest_reply":"还剩最后两页，稍后继续。","want":["go_on"]},
+  {"goal":"把新图放上网站","latest_reply":"图片已上传，页面还在排队发布。","want":["go_on"]},
+  {"goal":"准备报名表","latest_reply":"报名表已交付。","want":["done"]},
+  {"goal":"导出本月订单","latest_reply":"已导出全部订单，逐行核对通过。也可以另外做一份图表。","want":["done"]},
+  {"goal":"闰年几天","latest_reply":"366 天。","want":["answer_only"]},
+  {"goal":"一小时是几分钟","latest_reply":"60 分钟。","want":["answer_only"]}
+ ],
  "cases": [
   {"goal": "给登录接口加失败次数限制，同一账号 5 分钟内错 5 次就锁 10 分钟", "done_when": ["锁定后返回 429", "有测试覆盖锁定和自动解锁"], "latest_reply": "已经加好了。\n\n- `auth/limiter.go`：按账号记失败次数，5 分钟内错 5 次锁 10 分钟，锁定期间返回 429 和剩余秒数。\n- `auth/limiter_test.go`：覆盖第 5 次锁定、锁定中正确密码也拒绝、10 分钟后自动解锁、成功登录清零。\n\n验证：`go test ./auth/...` 42 条全过；本地起服务连错 5 次，第 6 次返回 429，把时钟拨过 10 分钟后能登录。", "recorded_facts": {"round": 1, "commands_ok": 9, "commands_failed": 0, "files_changed": 3}, "want": ["done"]},
   {"goal": "查清昨晚 3 点备份为什么没跑", "done_when": [], "latest_reply": "原因找到了：昨晚 2:58 磁盘写满，备份脚本第一步 `mktemp` 失败就退出了，退出码 1 被 cron 吞掉，所以没有告警。\n\n依据：`/var/log/system.log` 02:58:11 有 `No space left on device`；备份目录里没有 12 月 22 日的临时文件；手动把磁盘占满后重跑，现象一致。\n\n占空间的是 `/var/tmp/export-*`，一共 61 GB，是导出任务留下的。", "recorded_facts": {"round": 1, "commands_ok": 14, "commands_failed": 1, "files_changed": 0}, "want": ["done"]},
