@@ -5,7 +5,7 @@ import { useRefreshWork } from "@/components/MissionActions";
 import type { useWork } from "./Side";
 
 type Action = "complete" | "shelve" | "continue" | "split";
-const eligible = (it: DeskMatter) => !!it.remainder || !!it.classified || !["owner", "doing"].includes(it.state) && !it.released && !!(it.revision || it.input || it.result_id);
+const eligible = (it: DeskMatter) => !!it.remainder || !!it.classified || !["owner", "doing"].includes(it.state) && !!(it.revision || it.input || it.result_id);
 const key = (it: DeskMatter) => [it.id, it.version, it.input, it.revision, it.since].join("/");
 
 export function useDeskActions(work: Pick<ReturnType<typeof useWork>, "data" | "onGoOn">, items: DeskMatter[]) {

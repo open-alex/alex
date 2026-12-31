@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -38,6 +39,37 @@ const lastRequest = `SELECT x.rowid FROM messages x WHERE x.thread_id=t.id AND x
  AND (x.sender_type='user' AND x.sender_id NOT IN ('handoff','trigger')
  OR x.sender_type='system' AND x.sender_id='hub-control' AND x.external_msg_id LIKE 'desk:%')
  ORDER BY x.rowid DESC LIMIT 1`
+
+// lastAsked falls back to what a schedule or Alex itself said, where the owner
+// said nothing. In his own conversations their words never stand for his.
+const lastAsked = `coalesce((` + lastRequest + `),(SELECT x.rowid FROM messages x WHERE x.thread_id=t.id
+ AND x.recalled=0 AND x.replaced_by='' AND x.sender_type IN ('user','system') ORDER BY x.rowid DESC LIMIT 1))`
+
+// DeskOthers has the last request of conversations that DeskThreads leaves out.
+func (s *Store) DeskOthers(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]DeskThread, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,q.id,EXISTS(SELECT 1 FROM system_state WHERE key='desk-answer:'||q.id)
+ FROM threads t JOIN messages q ON q.rowid=`+lastAsked+` WHERE t.id IN (SELECT value FROM json_each(?)) AND `+hisOwn, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.ThreadID]DeskThread{}
+	for rows.Next() {
+		var t DeskThread
+		if err := rows.Scan(&t.ID, &t.Input, &t.Settled); err != nil {
+			return nil, err
+		}
+		out[t.ID] = t
+	}
+	return out, rows.Err()
+}
 
 func (s *Store) DeskThreads(ctx context.Context) ([]DeskThread, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,t.mission_id,t.title,t.status,t.updated_at,coalesce(q.id,''),coalesce(q.rowid,0),coalesce(q.created_at,''),
@@ -76,7 +108,7 @@ func (s *Store) SettleThread(ctx context.Context, id domain.ThreadID, input doma
 		return ErrStaleControl
 	}
 	res, err := s.writer.ExecContext(ctx, `INSERT INTO system_state(key,value)
- SELECT 'desk-answer:'||q.id,? FROM threads t JOIN messages q ON q.rowid=(`+lastRequest+`)
+ SELECT 'desk-answer:'||q.id,? FROM threads t JOIN messages q ON q.rowid=`+lastAsked+`
  WHERE t.id=? AND q.id=? AND t.archived_at='' AND t.mission_id='' AND `+hisOwn+`
  AND t.slot_state IN ('idle','released') AND t.status NOT IN ('running','starting','queued','waiting_approval')
  AND NOT EXISTS(SELECT 1 FROM approvals WHERE thread_id=t.id AND status='pending')
