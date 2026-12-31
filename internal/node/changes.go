@@ -479,7 +479,7 @@ type gitDir struct {
 
 func (g gitDir) command(ctx context.Context, args ...string) *exec.Cmd {
 	full := SafeGitArgs(slices.Concat([]string{"-c", "core.quotepath=off", "-C", g.root, "--work-tree=" + g.root}, g.flags, args)...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd := gitCommand(ctx, full...)
 	cmd.Cancel, cmd.WaitDelay = func() error { return cmd.Process.Signal(syscall.SIGTERM) }, 2*time.Second // it takes its locks along
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Alex", "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=Alex", "GIT_COMMITTER_EMAIL=alex@local")
 	if g.index != "" {
