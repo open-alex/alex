@@ -43,7 +43,9 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
   const titleOf = useWorkTitle();
   const named = (items: ProgressItem[] = []) => items.map((item) => ({ ...item, title: titleOf(item) }));
   const waits = forOwner(data), doing = data?.doing ?? [], idle = data?.idle ?? [];
-  const matters = topic !== undefined ? data?.desk : undefined;
+  // The main conversation switch only affects routing. The original task
+  // browser is still available for history, topic scope and detailed review.
+  const matters = topic !== undefined ? data?.desk ?? (typeof view !== "string" ? data?.home : undefined) : undefined;
   // The home workspace index follows the list's topic filter, but has no task count.
   const workspaces = topic === undefined || !data?.can_answer ? [] : (data.workspaces ?? []).filter((item) =>
     item.thread_id && (!topic || view !== "list" || topic.members?.threads.includes(item.thread_id)));
@@ -365,10 +367,10 @@ function ParkedRow({ item, canDelete }: { item: ProgressItem; canDelete: boolean
 export function Strip({ work, open, onOpen, releases }: { work: Work; open: boolean; onOpen: (open: boolean) => void; releases?: Releases }) {
   const { decisions: waits, active: doing, owner, runs, matters } = work;
   const button = useRef<HTMLButtonElement>(null);
-  const count = matters?.length ?? waits.length + doing.length, going = releases?.going.length ?? 0;
+  const count = matters?.filter(it => !it.released).length ?? waits.length + doing.length, going = releases?.going.length ?? 0;
   const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
-  const over = open && !work.view && !count && !work.workspaces.length && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
+  const over = open && !!work.data && !matters && !work.view && !count && !work.workspaces.length && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);
   const close = useRef(onOpen);
   close.current = onOpen;
   useEffect(() => {

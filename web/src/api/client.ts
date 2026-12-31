@@ -1123,11 +1123,14 @@ export interface OwnerChoice {
 }
 
 export interface DeskMatter {
+  released?: boolean;
+  revision?: number;
+  input?: string;
   reply_at?: string;
   live_at?: string;
   id: string;
   title: string;
-  state: "owner" | "doing" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
+  state: "owner" | "doing" | "waiting" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
   detail?: string;
   thread_id?: string;
   mission_id?: string;
@@ -1271,6 +1274,7 @@ export interface PublishingItem {
 
 export interface ProgressSnapshot {
   workspaces?: ProgressItem[];
+  home?: DeskMatter[];
   desk?: DeskMatter[];
   conditions?: WaitInfo[];
   replied?: ProgressItem[];
@@ -1902,8 +1906,8 @@ export const api = {
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
   /** 只写变了的那几样，别的不动。 */
   saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
-  changeThread: (id: string, change: { title?: string; archived?: boolean }) =>
-    reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
+  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve"; input?: string }) =>
+    reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", headers: webHeaders, body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
   /** 只改列在哪个项目下面，空的就是不归项目。 */
   fileInProject: (id: string, project: string) => reqJSON<{ was: WasFiled[] }>(`/api/v1/threads/${encodeURIComponent(id)}/project`, { method: "PUT", headers: webHeaders, body: JSON.stringify({ project }) }),
@@ -2157,7 +2161,7 @@ export const api = {
     reqJSON<{thread_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/threads`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({thread_id}),
     }),
-  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string; result_id?:string; expected_checked?:number[]}) =>
+  changeMission: (id:string, revision:number, data:{project_id?:string; checked?:number[]; action?:string; leave?:string; result_id?:string; expected_checked?:number[]; expected_input?:string; expected_wait?:string}) =>
     reqJSON<{mission_id:string}>(`/api/v1/missions/${encodeURIComponent(id)}/workspace`, {
       method:"POST", headers:webHeaders, body:JSON.stringify({revision,...data}), ...soon(),
     }),

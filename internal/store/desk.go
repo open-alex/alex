@@ -472,9 +472,10 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
 	rows, err := s.reader.QueryContext(ctx, `WITH recent AS (
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,r.rowid AS n
  FROM results r LEFT JOIN threads t ON t.id=r.thread_id
- WHERE r.closed<>'dropped' AND (r.thread_id='' OR `+hisOwn+`)
+ WHERE r.closed='' AND (r.thread_id='' OR t.archived_at='' AND `+hisOwn+`)
+ AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND `+missionState+` IN ('archived','completed'))
  AND EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND state NOT IN ('dropped','replaced'))
- ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500)
+ ORDER BY r.changed_at DESC,r.rowid DESC)
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,
  p.created_at,p.changed_at,p.thread_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,
  p.state='committed' AND EXISTS(SELECT 1 FROM product_release_misses m JOIN json_each(?) t ON t.key=m.board AND t.value=m.tip

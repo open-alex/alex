@@ -81,7 +81,9 @@ func (it ProgressItem) choiceID() string {
 }
 
 type Progress struct {
+	openGoals   map[domain.MissionID]int
 	Workspaces  []ProgressItem `json:"workspaces,omitempty"`
+	Home        []deskMatter   `json:"home,omitzero"` // same list without enabling the front desk agent or its other views
 	Desk        []deskMatter   `json:"desk,omitzero"`
 	Conditions  []WaitInfo     `json:"conditions"`
 	Replied     []ProgressItem `json:"replied"`
@@ -167,9 +169,11 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	failed = slices.DeleteFunc(failed, func(f failedTurn) bool { // the row of the task says it all, also when it was put away
 		return f.Trigger != "" && slices.ContainsFunc(missed, func(it ProgressItem) bool { return it.Trigger == f.Trigger })
 	})
-	open := make(map[domain.MissionID]bool, len(missions))
+	p.openGoals = make(map[domain.MissionID]int, len(missions))
 	for _, m := range missions {
-		open[m.ID] = m.Status != domain.MissionCompleted
+		if m.Status != domain.MissionCompleted && m.Status != domain.MissionArchived {
+			p.openGoals[m.ID] = m.CurrentRevisionNo
+		}
 	}
 	tm := map[domain.ThreadID]domain.Thread{}
 	running := map[domain.MissionID]domain.Thread{}
@@ -182,7 +186,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	uncertain := map[domain.MissionID]domain.Thread{}
 	broken := map[domain.MissionID][]failedTurn{}
 	for i, t := range threads {
-		if !open[t.MissionID] { // what is said after a mission is closed is not for it any more
+		if p.openGoals[t.MissionID] == 0 { // what is said after a mission is closed is not for it any more
 			t.MissionID, threads[i].MissionID = "", ""
 		}
 		tm[t.ID] = t
@@ -209,7 +213,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		p.Owner = append(p.Owner, ProgressItem{Mission: t.MissionID, Thread: t.ID, Approval: a.ID, Title: title, Phase: "approval", Detail: whatToApprove(ctx, h, a), Since: a.CreatedAt})
 	}
 	for _, c := range choices {
-		if !open[c.Mission] {
+		if p.openGoals[c.Mission] == 0 {
 			c.Mission = ""
 		}
 		if t, ok := tm[c.Thread]; !ok || !atWork(t) { // with something else
@@ -676,11 +680,13 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
 			return
 		}
-		if d := readDesk(r.Context(), h); d.On {
-			if err := showDesk(r.Context(), h, d, &p); err != nil {
-				http.Error(w, say.T("总台进度读取失败"), http.StatusInternalServerError)
-				return
-			}
+		d := readDesk(r.Context(), h)
+		if err := showDesk(r.Context(), h, d, &p); err != nil {
+			http.Error(w, say.T("总台进度读取失败"), http.StatusInternalServerError)
+			return
+		}
+		if !d.On {
+			p.Home, p.Desk = p.Desk, nil
 		}
 		if len(p.Conditions) > 0 {
 			origins, err := h.store.WaitOrigins(r.Context(), "")

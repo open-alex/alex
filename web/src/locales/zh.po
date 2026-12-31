@@ -4898,6 +4898,7 @@ msgstr "取回了《{0}》"
 
 #: src/components/chat/EditSaid.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/home/DeskActions.tsx
 #: src/components/home/DeskControls.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
@@ -6410,6 +6411,7 @@ msgstr "完全放开"
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 msgstr "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 
+#: src/components/home/DeskActions.tsx
 #: src/components/home/Steps.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
@@ -7613,6 +7615,11 @@ msgstr "已送达"
 msgid "已选 {0} 个仓库"
 msgstr "已选 {0} 个仓库"
 
+#. placeholder {0}: selected.length
+#: src/components/home/DeskActions.tsx
+msgid "已选 {0} 件"
+msgstr "已选 {0} 件"
+
 #: src/components/home/Ways.tsx
 msgid "已选择"
 msgstr "已选择"
@@ -8102,6 +8109,10 @@ msgstr "彻底清理"
 #: src/pages/KnowledgePage.tsx
 msgid "彻底清理回收区记录？"
 msgstr "彻底清理回收区记录？"
+
+#: src/components/home/DeskList.tsx
+msgid "待你看"
+msgstr "待你看"
 
 #: src/components/Continuation.tsx
 msgid "待你验收"
@@ -8890,6 +8901,10 @@ msgstr "批量关联"
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "批量升级"
 msgstr "批量升级"
+
+#: src/components/home/DeskActions.tsx
+msgid "批量处理"
+msgstr "批量处理"
 
 #: src/pages/ChannelsPage.tsx
 msgid "批量导入最小权限，事件订阅选「长连接接收」"
@@ -9730,6 +9745,7 @@ msgstr "收回"
 #: src/components/chat/FoldedText.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/DeskList.tsx
 #: src/components/home/Failed.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
@@ -9948,6 +9964,10 @@ msgstr "改这一条：{0}"
 #: src/components/chat/EditSaid.tsx
 msgid "改这句话"
 msgstr "改这句话"
+
+#: src/components/home/DeskActions.tsx
+msgid "放下"
+msgstr "放下"
 
 #: src/components/chat/HandoverCard.tsx
 msgid "放了很久的这些，还做不做"
@@ -10679,6 +10699,10 @@ msgstr "有人问：「{0}」"
 msgid "有任务占用，尚未匹配到对话"
 msgstr "有任务占用，尚未匹配到对话"
 
+#: src/lib/desk.ts
+msgid "有叫醒"
+msgstr "有叫醒"
+
 #: src/components/home/Publishing.tsx
 msgid "有对话在等"
 msgstr "有对话在等"
@@ -11176,6 +11200,7 @@ msgid "查看仓库清单"
 msgstr "查看仓库清单"
 
 #. placeholder {0}: it.title
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "查看任务：{0}"
 msgstr "查看任务：{0}"
@@ -12156,6 +12181,7 @@ msgstr "没保存成功：{0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
@@ -14385,6 +14411,7 @@ msgid "统一权限 × 推理强度翻译矩阵"
 msgstr "统一权限 × 推理强度翻译矩阵"
 
 #: src/components/chat/BrokenOff.tsx
+#: src/components/home/DeskActions.tsx
 #: src/lib/useGoOn.ts
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -16812,6 +16839,7 @@ msgstr "选好了"
 msgid "选它在哪个目录里做"
 msgstr "选它在哪个目录里做"
 
+#: src/components/home/DeskActions.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "选择"
 msgstr "选择"

@@ -11,7 +11,7 @@ import (
 // ProgressMissions lists every open mission, however old, and the ones that were
 // closed since.
 func (s *Store) ProgressMissions(ctx context.Context, since time.Time) ([]domain.Mission, error) {
-	return s.queryMissions(ctx, `WHERE status NOT IN ('archived','completed')
+	return s.queryMissions(ctx, `WHERE `+missionState+` NOT IN ('archived','completed')
 		OR status='completed' AND rtrim(updated_at,'Z')>=?
 		ORDER BY updated_at DESC,id DESC`, strings.TrimSuffix(since.UTC().Format(time.RFC3339Nano), "Z"))
 }

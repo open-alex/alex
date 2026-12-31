@@ -1,4 +1,5 @@
 {
+  "上一轮没有收到答复": "No reply was received for the last request",
   "暂时无法核对副本": "Cannot check the copy right now",
   "《%s》的工作区还在核对": "Still checking the workspace for “%s”",
   "改动还在副本里，原目录没有待检查的文件。请在副本里重新检查，不提交，也不应用到原目录。": "Changes are in the copy. There are no pending files in the original directory. Rerun the checks in the copy without committing or applying files to the original directory.",

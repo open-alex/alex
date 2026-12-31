@@ -230,7 +230,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,COALESCE(w.mission_id,'')
- FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=w.mission_id AND m.status='archived') ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
+ FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=w.mission_id AND `+missionState+`='archived') ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -307,15 +307,17 @@ func (s *Store) MissionWorkspace(ctx context.Context, mid domain.MissionID, revi
 }
 
 type MissionChange struct {
-	ExpectedChecked *[]int           `json:"expected_checked,omitempty"`
-	ResultID        domain.MessageID `json:"result_id,omitempty"`
-	Revision        int              `json:"revision"`
-	ProjectID       *string          `json:"project_id"`
-	Checked         *[]int           `json:"checked"`
-	Action          string           `json:"action"`
-	Leave           string           `json:"leave"` // the state in which the owner was told what it leaves uncommitted, and he wants it closed all the same
-	Frees           domain.ThreadID  `json:"-"`     // a conversation that had to do with it only until now
-	Word            *Word            `json:"-"`
+	ExpectedInput   *domain.MessageID `json:"expected_input,omitempty"`
+	ExpectedWait    domain.TriggerID  `json:"expected_wait,omitempty"`
+	ExpectedChecked *[]int            `json:"expected_checked,omitempty"`
+	ResultID        domain.MessageID  `json:"result_id,omitempty"`
+	Revision        int               `json:"revision"`
+	ProjectID       *string           `json:"project_id"`
+	Checked         *[]int            `json:"checked"`
+	Action          string            `json:"action"`
+	Leave           string            `json:"leave"` // the state in which the owner was told what it leaves uncommitted, and he wants it closed all the same
+	Frees           domain.ThreadID   `json:"-"`     // a conversation that had to do with it only until now
+	Word            *Word             `json:"-"`
 }
 
 // Word is the sentence that says a goal is done, if the owner said so instead of
@@ -381,13 +383,23 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	}
 	defer func() { _ = tx.Rollback() }()
 	var rev int
-	var status domain.MissionStatus
+	var status, shown domain.MissionStatus
 	var milestones, control string
-	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,r.milestones_json,COALESCE(w.control_json,'') FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id LEFT JOIN mission_workspace w ON w.mission_id=m.id WHERE m.id=?`, mid).Scan(&rev, &status, &milestones, &control); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT m.current_revision_no,m.status,`+missionState+`,r.milestones_json,COALESCE(w.control_json,'') FROM missions m JOIN mission_revisions r ON m.current_revision_id=r.id LEFT JOIN mission_workspace w ON w.mission_id=m.id WHERE m.id=?`, mid).Scan(&rev, &status, &shown, &milestones, &control); err != nil {
 		return err
 	}
-	if rev != c.Revision || (status == domain.MissionArchived) != (c.Action == "restore") {
+	if rev != c.Revision || (shown == domain.MissionArchived) != (c.Action == "restore") {
 		return say.Errorf("事项已变更，请刷新页面")
+	}
+	if c.ExpectedInput != nil {
+		// Batch actions can arrive after a new request in any linked conversation.
+		var input domain.MessageID
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT q.id FROM threads t JOIN messages q ON q.rowid=(`+lastRequest+`) WHERE t.mission_id=? AND t.archived_at='' ORDER BY q.rowid DESC LIMIT 1),'')`, mid).Scan(&input); err != nil {
+			return err
+		}
+		if input != *c.ExpectedInput {
+			return ErrStaleControl
+		}
 	}
 	if c.ExpectedChecked != nil {
 		var raw string
@@ -413,6 +425,9 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 	state, err := ParseControl(control)
 	if err != nil {
 		return err
+	}
+	if c.ExpectedInput != nil && state.WaitID != c.ExpectedWait {
+		return ErrStaleControl
 	}
 	if c.ProjectID != nil {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_workspace(mission_id,project_id) VALUES(?1,NULLIF(?2,'')) ON CONFLICT(mission_id) DO UPDATE SET project_id=excluded.project_id,by_default=0,
@@ -516,6 +531,21 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				return err
 			}
 			status = domain.MissionActive
+		case "shelve":
+			if status == domain.MissionCompleted {
+				return ErrStaleControl
+			}
+			// Only cancel the wake the owner saw. Do not clear a newer one.
+			if c.ExpectedWait != "" && c.ExpectedWait == state.WaitID {
+				if _, err := tx.ExecContext(ctx, `UPDATE triggers SET enabled=0 WHERE mission_id=? AND kind='condition'`, mid); err != nil {
+					return err
+				}
+				state.WaitID = ""
+			}
+			if err := mayDelete(ctx, tx, mid, rev, state); err != nil {
+				return err
+			}
+			status = domain.MissionArchived
 		case "delete":
 			if err := mayDelete(ctx, tx, mid, rev, state); err != nil {
 				return err
@@ -525,6 +555,13 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 			}
 			status = domain.MissionArchived
 		case "restore":
+			if shown != status {
+				// Restore a projected archive through one conversation, not the entire history.
+				if _, err := tx.ExecContext(ctx, `UPDATE threads SET archived_at='' WHERE id=(SELECT id FROM threads WHERE mission_id=? ORDER BY rtrim(archived_at,'Z') DESC,rowid DESC LIMIT 1)`, mid); err != nil {
+					return err
+				}
+				break
+			}
 			err := tx.QueryRowContext(ctx, `DELETE FROM system_state WHERE key=? RETURNING value`, deletedKey+string(mid)).Scan(&status)
 			if errors.Is(err, sql.ErrNoRows) { // put away in another way, by an owner who did not want it done
 				now := time.Now()
@@ -545,7 +582,13 @@ func (s *Store) ChangeMission(ctx context.Context, mid domain.MissionID, c Missi
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE missions SET status=?,updated_at=? WHERE id=?", status, nowRFC3339(), mid); err != nil {
+		now := nowRFC3339()
+		if c.Action == "shelve" || c.Action == "complete" && c.Word == nil && c.Frees == "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO system_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, deskClosed+string(mid), now); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE missions SET status=?,updated_at=? WHERE id=?", status, now, mid); err != nil {
 			return err
 		}
 	}

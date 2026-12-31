@@ -135,3 +135,10 @@
 [data-task-group=undelivered] .ax-task-label i { background:var(--status-attention,var(--attention-fg)); }
 [data-desk-matter] + [data-desk-matter] { border-top:1px solid var(--task-hair); }
 [data-desk-matter] summary { cursor:pointer; padding-block:8px; }
+
+.ax-desk-acts { display:flex; align-items:center; gap:6px; padding:0 8px 4px; color:var(--task-muted); font-size:12px; }
+.ax-desk-acts :is(button,label) { display:inline-flex; align-items:center; gap:5px; border:0; background:none; color:inherit; padding:4px 7px; border-radius:6px; cursor:pointer; }
+.ax-desk-acts :is(button,label):hover { background:var(--task-hover); color:var(--ink); }
+.ax-desk-acts button:disabled { opacity:.5; cursor:default; }
+.ax-desk-acts[data-desk-batch] { padding:0; gap:2px; }
+@media (pointer:coarse) { .ax-desk-acts :is(button,label) { min-height:36px; } }

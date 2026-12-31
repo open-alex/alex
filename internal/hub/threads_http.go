@@ -400,8 +400,10 @@ const longestTitle = 200
 // changeThread gives a conversation another name, puts it away or brings it back.
 func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.ThreadID) {
 	var change struct {
-		Title    *string `json:"title"`
-		Archived *bool   `json:"archived"`
+		Title    *string          `json:"title"`
+		Archived *bool            `json:"archived"`
+		Settle   string           `json:"settle"`
+		Input    domain.MessageID `json:"input"`
 	}
 	if !isOwner(h, r) {
 		http.Error(w, say.T("对话的名字和归档只有本人能改"), http.StatusForbidden)
@@ -411,8 +413,22 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	if _, err := h.store.GetThread(r.Context(), id); err != nil {
+	th, err := h.store.GetThread(r.Context(), id)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if change.Settle != "" {
+		if !h.ownerWorkspace(r) || !h.localProfileAllowed(r.Context(), th) {
+			http.Error(w, say.T("请在本人网页处理"), http.StatusForbidden)
+			return
+		}
+		if err := h.store.SettleThread(r.Context(), id, change.Input, change.Settle); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
 	title := ""
@@ -427,7 +443,6 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			return
 		}
 	}
-	var err error
 	if change.Archived != nil && *change.Archived {
 		var why string
 		if why, err = busyWith(r.Context(), h, id); err == nil && why != "" {
@@ -448,6 +463,9 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	default:
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": id})
+		if change.Archived != nil && th.MissionID != "" {
+			h.bus.Publish("mission.updated", map[string]any{"mission_id": th.MissionID})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{})
 	}
 }
@@ -467,7 +485,7 @@ func busyWith(ctx context.Context, h *Hub, id domain.ThreadID) (string, error) {
 	case in(p.Doing, never):
 		return say.T("这条对话还在做，做完或停下后再归档"), nil
 	case in(p.Owner, func(x ProgressItem) bool {
-		return x.Phase == phaseCopy || (x.Phase == "failed" || x.Phase == phaseChoice) && x.Mission == ""
+		return x.Phase == phaseCopy || x.Phase == "failed" || x.Phase == "paused" || x.Phase == "review" || x.Phase == "confirm" || x.Phase == phaseChoice && x.Mission == ""
 	}):
 		return say.T("这条对话在等你，先处理再归档"), nil
 	case in(p.Waiting, func(x ProgressItem) bool { return x.Limit != "" }):
