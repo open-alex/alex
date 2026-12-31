@@ -1,7 +1,8 @@
 {
   "暂时无法核对副本": "Cannot check the copy right now",
   "《%s》的工作区还在核对": "Still checking the workspace for “%s”",
-  "改动还在副本里，原目录没有待检查的文件。按本次授权在副本里检查，要求提交时用 Git 只提交本次改动。无需先应用到原目录，除非本人明确要求。": "Changes are in the copy. There are no pending files in the original directory. Run the authorized checks in the copy. If asked to commit, use Git for this change only. Apply files to the original directory only on explicit request.",
+  "改动还在副本里，原目录没有待检查的文件。请在副本里重新检查，不提交，也不应用到原目录。": "Changes are in the copy. There are no pending files in the original directory. Rerun the checks in the copy without committing or applying files to the original directory.",
+  "改动还在副本里，原目录没有待检查的文件。仅要求提交时，在副本里检查并用 Git 只提交本次改动，无需应用到原目录。只有本人明确要求应用到原目录并提交时，才先用 put_back，再用 check。": "Changes are in the copy. There are no pending files in the original directory. For a commit alone, check the copy and use Git to commit only this work there. Only if the owner explicitly requests both applying files to the original directory and committing them, call put_back first, then check.",
   "应用到原目录": "Apply to original directory",
   "《%s》的改动还在副本里，尚未核实交付": "Changes for “%s” are in a copy. Delivery has not been verified.",
   "未在发布记录中匹配到这个提交": "No matching commit found in the release records",
