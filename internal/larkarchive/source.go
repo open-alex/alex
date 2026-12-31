@@ -46,7 +46,10 @@ type Config struct {
 	ToolDigest string
 }
 type Request struct {
-	List              bool `json:",omitempty"`
+	Watch             bool   `json:",omitempty"`
+	Part              string `json:",omitempty"`
+	Recover           bool   `json:",omitempty"`
+	List              bool   `json:",omitempty"`
 	Name, Pin, Cursor string
 }
 type Record struct {
@@ -56,11 +59,13 @@ type Record struct {
 	Deleted, Incoming, Live, Metadata            bool
 }
 type Page struct {
-	Binding Binding
-	Next    string
-	Records []Record
-	Gap     bool
-	More    bool
+	Part     string   `json:",omitempty"`
+	Coverage Coverage `json:",omitempty"`
+	Binding  Binding
+	Next     string
+	Records  []Record
+	Gap      bool
+	More     bool
 }
 type SDKReader func(context.Context, Config, string) (Page, error)
 

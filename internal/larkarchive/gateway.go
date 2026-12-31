@@ -92,10 +92,10 @@ func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page,
 		}
 		kinds = append(kinds, "calendar")
 	}
-	if (s.Documents || len(s.DocIDs) > 0) && !slices.Contains(h.Scopes, "docs.read") {
+	if (q.Pin == "" || q.Part == "" || q.Part == Resources) && (s.Documents || len(s.DocIDs) > 0) && !slices.Contains(h.Scopes, "docs.read") {
 		return Page{}, ErrSource
 	}
-	if s.HistoryDays > 0 && len(s.Chats) == 0 && !slices.Contains(h.Scopes, "chats.read") {
+	if (q.Pin == "" || q.Part == "" || q.Part == History) && s.HistoryDays > 0 && len(s.Chats) == 0 && !slices.Contains(h.Scopes, "chats.read") {
 		return Page{}, ErrSource
 	}
 	if q.Pin == "" {
@@ -105,91 +105,74 @@ func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page,
 	if q.Cursor != "" && json.Unmarshal([]byte(q.Cursor), &cursor) != nil {
 		return Page{}, ErrSource
 	}
-	page := Page{}
-	if q.Cursor != "" {
+	page := Page{Part: q.Part}
+	if q.Part != "" && q.Part != Changes && q.Part != History && q.Part != Resources && q.Part != Audit {
+		return Page{}, ErrSource
+	}
+	if q.Part != "" && q.Part != Changes && q.Cursor == "" {
+		return Page{}, ErrSource
+	}
+	if q.Cursor != "" && cursor.Cut <= 0 {
+		return Page{}, ErrSource
+	}
+	if q.Cursor != "" && (q.Part == "" || q.Part == History) {
 		if e := g.history(ctx, s, &cursor, &page); e != nil {
 			return Page{}, e
 		}
-		if s.Calendar {
+	}
+	if q.Part == Audit {
+		if s.HistoryDays == 0 {
+			return Page{}, ErrSource
+		}
+		if err := g.reconcile(ctx, s, &cursor, &page, slices.Contains(h.Scopes, "chats.read")); err != nil {
+			return Page{}, err
+		}
+	}
+	if q.Part == "" || q.Part == Resources {
+		if q.Cursor != "" && s.Calendar {
 			if e := g.calendar(ctx, &cursor, &page); e != nil {
 				return Page{}, e
 			}
 		}
-	}
-	if s.Documents && time.Since(time.UnixMilli(cursor.DocsAt)) >= 15*time.Minute {
-		var docs struct {
-			Items []struct {
-				Token, Title string
-				Readable     *bool
-				Edited       int64 `json:"edited_ms"`
+		if s.Documents && time.Since(time.UnixMilli(cursor.DocsAt)) >= 15*time.Minute {
+			var docs struct {
+				Items []struct {
+					Token, Title string
+					Readable     *bool
+					Edited       int64 `json:"edited_ms"`
+				}
+			}
+			if g.call(ctx, "docs.recent", map[string]any{}, &docs) != nil {
+				return Page{}, ErrSource
+			}
+			cursor.DocsAt = time.Now().UnixMilli()
+			for _, d := range docs.Items {
+				if d.Token == "" || d.Readable == nil || slices.Contains(s.DocIDs, d.Token) {
+					continue
+				}
+				page.Records = append(page.Records, Record{Kind: "document", ID: d.Token, At: cmp.Or(d.Edited, cursor.DocsAt), Text: d.Title, Metadata: true, Deleted: !*d.Readable})
 			}
 		}
-		if g.call(ctx, "docs.recent", map[string]any{}, &docs) != nil {
-			return Page{}, ErrSource
-		}
-		cursor.DocsAt = time.Now().UnixMilli()
-		for _, d := range docs.Items {
-			if d.Token == "" || d.Readable == nil || slices.Contains(s.DocIDs, d.Token) {
-				continue
-			}
-			page.Records = append(page.Records, Record{Kind: "document", ID: d.Token, At: cmp.Or(d.Edited, cursor.DocsAt), Text: d.Title, Metadata: true, Deleted: !*d.Readable})
+		if e := g.document(ctx, s, &cursor, &page); e != nil {
+			return Page{}, e
 		}
 	}
-	if e := g.document(ctx, s, &cursor, &page); e != nil {
-		return Page{}, e
+	if q.Part == "" || q.Part == Changes {
+		if err := g.subscribe(ctx, s, q, kinds, &cursor, &page); err != nil {
+			return Page{}, err
+		}
 	}
-	params := map[string]any{"kinds": kinds}
-	if q.Cursor == "" {
-		params["from_head"] = true
-	} else {
-		params["after"] = cursor.Seq
-	}
-	var sub struct{ After, Head *uint64 }
-	if g.call(ctx, "changes.subscribe", params, &sub) != nil || sub.After == nil || sub.Head == nil || *sub.After > *sub.Head || q.Cursor != "" && *sub.After != cursor.Seq || q.Cursor == "" && *sub.After != *sub.Head {
+	page.Coverage = cursor.coverage(s)
+	next, err := json.Marshal(cursor)
+	if err != nil {
 		return Page{}, ErrSource
 	}
-	if q.Cursor == "" {
-		cursor.Cut = time.Now().UnixMilli()
-		page.More = page.More || s.Calendar || s.HistoryDays > 0
-	}
-	cursor.Seq = *sub.After
-	if cursor.Seq < *sub.Head {
-		var v reply
-		var batch struct{ Items []change }
-		wait, stop := context.WithTimeout(ctx, 2*time.Second)
-		defer stop()
-		if err := wsjson.Read(wait, c, &v); err != nil {
-			// A filtered stream can advance without a matching event. Never move
-			// past it on timeout: the gateway does not prove the scan is complete.
-			if wait.Err() == nil || ctx.Err() != nil {
-				return Page{}, ErrSource
-			}
-		} else {
-			if v.Method != "changes.batch" || json.Unmarshal(v.Params, &batch) != nil || len(batch.Items) == 0 {
-				return Page{}, ErrSource
-			}
-			for _, item := range batch.Items {
-				if item.Seq <= cursor.Seq {
-					return Page{}, ErrSource
-				}
-				r, ok := item.record(s.Account)
-				if !ok {
-					page.Gap = true
-				} else if s.Allows(r) {
-					page.Records = append(page.Records, r)
-				}
-				cursor.Seq = item.Seq
-
-			}
-		}
-	}
-	page.More = page.More || cursor.Seq > *sub.After && cursor.Seq < *sub.Head
-	next, _ := json.Marshal(cursor)
 	page.Next = string(next)
 	return page, nil
 }
 
 type change struct {
+	From, To       uint64
 	Seq            uint64
 	Kind, Op, Chat string
 	Mine           bool
@@ -204,6 +187,7 @@ type change struct {
 	}
 	Message *struct {
 		ID, Chat, Thread, Parent string
+		FromApp                  string `json:"from_app"`
 		Recalled                 bool
 		Sender                   struct{ ID, Kind string }
 		Created                  int64 `json:"created_ms"`
@@ -233,8 +217,8 @@ func (v change) record(owner string) (Record, bool) {
 				r.Text = "[" + m.Content.Type + "]"
 				r.Metadata = true
 			}
-			r.Incoming = !v.Mine && r.Sender != "" && r.Sender != owner && m.Sender.Kind == "user"
-			r.Live = v.Op == "upsert" && m.Edited == 0 && m.Created > 0
+			r.Incoming = !v.Mine && m.FromApp == "" && r.Sender != "" && r.Sender != owner && m.Sender.Kind == "user"
+			r.Live = v.Op == "upsert" && m.Edited == 0 && m.Created > 0 && !r.Deleted && r.Incoming
 		}
 		return r, r.ID != "" && r.Chat != "" && (v.Message != nil || r.Deleted)
 	}

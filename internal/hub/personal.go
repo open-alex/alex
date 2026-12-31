@@ -105,11 +105,16 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		id := domain.NewID("archive")
 		s := store.PersonalSource{ID: id, Epoch: domain.NewID("grant"), Node: q.Node, Days: q.Days, Binding: b, Enabled: true}
 		// Establish the live boundary on confirmation, before the next background tick.
-		page, e := readPersonal(ctx, h.nodes, s.Node, larkarchive.Request{Name: b.Name, Pin: b.Pin})
+		initial := larkarchive.Request{Name: b.Name, Pin: b.Pin}
+		if b.Provider == "openlark" {
+			initial.Part = larkarchive.Changes
+		}
+		page, e := readPersonal(ctx, h.nodes, s.Node, initial)
 		if e != nil || !reflect.DeepEqual(b, page.Binding) {
 			return view, store.ErrPersonalChanged
 		}
 		s.Cursor, s.Gap, s.Updated = page.Next, page.Gap, h.now().UnixMilli()
+		s.Coverage = page.Coverage
 		if e = h.vault.SavePersonal(ctx, s, page.Records, h.now()); e != nil {
 			return view, e
 		}
@@ -134,6 +139,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			return view, h.vault.ForgetPersonal(ctx, s)
 		case "pause", "resume":
 			s.Enabled = q.Action == "resume"
+			s.Resuming = s.Enabled
 			s.Rule = store.PersonalRule{}
 		case "allow", "deny":
 			s.Agent = q.Action == "allow"
@@ -144,7 +150,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			s.Rule = store.PersonalRule{}
 		case "rule":
 			rule := q.Rule
-			if !s.Agent || !s.Enabled || s.Gap || s.Updated == 0 || rule.Chat == "" || rule.Sender == "" || rule.Sender == s.Binding.Account ||
+			if !s.Agent || !s.Enabled || s.Gap || s.Resuming || s.Problem != "" || s.Updated == 0 || rule.Chat == "" || rule.Sender == "" || rule.Sender == s.Binding.Account ||
 				strings.TrimSpace(rule.Instruction) == "" || len(rule.Instruction) > 2000 || !s.Binding.Allows(larkarchive.Record{Kind: "message", Chat: rule.Chat}) ||
 				q.Executor == "" || !archiveHarness(q.Harness) {
 				return view, say.Errorf("请先开启授权，选定一条对方发来的消息、执行设备和任务")
@@ -233,66 +239,6 @@ func draftPersonal(ctx context.Context, h *Hub, s store.PersonalSource, r store.
 	return nil
 }
 
-func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) {
-	if !s.Enabled {
-		_ = h.vault.ExpirePersonal(ctx, s, h.now())
-		return
-	}
-	for pageNum := 0; pageNum < 5; pageNum++ {
-		p, err := readPersonal(ctx, h.nodes, s.Node, larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor})
-		if err != nil || !reflect.DeepEqual(p.Binding, s.Binding) || len(p.Records) > 0 && p.Next == s.Cursor {
-			s.Problem = say.T("同步中断，只能查已保存的记录")
-			_ = h.vault.SavePersonal(ctx, s, nil, h.now())
-			return
-		}
-		s.Cursor, s.Updated, s.Problem = p.Next, h.now().UnixMilli(), ""
-		s.Gap = s.Gap || p.Gap
-		if err = h.vault.SavePersonal(ctx, s, p.Records, h.now()); err != nil {
-			return
-		}
-		s.Version++
-		if !p.More {
-			break
-		}
-	}
-	if !s.Agent || s.Gap || s.Rule.Chat == "" {
-		return
-	}
-	rows, err := h.vault.PersonalSearch(ctx, s, "", true, h.now())
-	if err != nil || len(rows) == 0 {
-		return
-	}
-	r := rows[0]
-	if r.At < h.now().Add(-5*time.Minute).UnixMilli() || r.At <= s.Rule.Since || r.Chat != s.Rule.Chat || r.Sender != s.Rule.Sender {
-		_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
-		return
-	}
-	_ = draftPersonal(ctx, h, s, r, s.Rule)
-}
-func watchPersonal(ctx context.Context, h *Hub) {
-	if h.vault == nil {
-		return
-	}
-	if h.vault.RecoverPersonal(ctx) != nil {
-		return
-	}
-	tick := time.NewTicker(20 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			list, e := h.vault.PersonalSources(ctx)
-			if e == nil {
-				for _, s := range list {
-					syncPersonal(ctx, h, s)
-				}
-			}
-		}
-	}
-}
-
 // No fallback between archive and live search. In particular a verified
 // owner DM through a bot still isn't a private web conversation.
 func (c *builtinCall) searchPersonal(ctx context.Context, query, chat string, limit int) (any, error) {
@@ -318,7 +264,7 @@ func (c *builtinCall) searchPersonal(ctx context.Context, query, chat string, li
 		if !s.Agent {
 			continue
 		}
-		coverage = append(coverage, map[string]any{"source": s.Binding.Name, "last_sync_ms": s.Updated, "gap": s.Gap, "paused": !s.Enabled, "problem": s.Problem, "retention_days": s.Days})
+		coverage = append(coverage, map[string]any{"source": s.Binding.Name, "last_sync_ms": s.Updated, "gap": s.Gap, "progress": s.Coverage, "partial": s.Partial, "paused": !s.Enabled, "problem": s.Problem, "retention_days": s.Days})
 		rows, e := h.vault.SearchPersonalChat(ctx, s, query, chat, h.now())
 		if e != nil {
 			return nil, e

@@ -13,7 +13,12 @@ type Binding = {
 type Device = { ID: string; Name: string };
 type Source = {
   ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
-  Agent: boolean; Gap: boolean; Problem: string;
+  Agent: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
+  Coverage?: {
+    Sequence: string; Head: string; HistoryPending: boolean; HistoryPages: number;
+    Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;
+    GapCount: number; GapFrom?: string; GapTo?: string;
+  };
   Rule: { Chat: string; Sender: string; Instruction: string; Executor: string; Harness: string };
 };
 type Entry = {
@@ -74,6 +79,31 @@ function Transfer({ entry: r, busy, send }: { entry: Entry; busy: boolean; send:
   </details>;
 }
 
+function SourceProgress({ source: s }: { source: Source }) {
+  const c = s.Coverage;
+  const tracking = s.Binding.Provider === "openlark" && c && (c.Head !== "0" || c.Sequence !== "0" || c.HistoryPending || c.LastCheck || c.GapCount);
+  return <div className={small}>
+    <p>{s.Enabled ? s.Problem || (s.Resuming ? t`正在恢复订阅` : t`同步已开启`) : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}</p>
+    {s.Partial && <p role="alert">{s.Partial}</p>}
+    {s.Gap && <p role="alert">{t`来源记录有缺口，自动处理已暂停。`}</p>}
+    {!!tracking && c && <details className="mt-1">
+      <summary className="cursor-pointer text-[var(--ink-2)]">{t`同步与缺口核对`}</summary>
+      <div className="mt-1 grid gap-1">
+        <p>{t`已保存到序号 ${c.Sequence}，网关最近报告到 ${c.Head}。`}</p>
+        {c.Head !== c.Sequence && <p>{t`网关会过滤未订阅的事件，序号差不能换算成缺失消息数。`}</p>}
+        {c.GapCount > 0 && c.GapFrom && c.GapTo && <p>{t`已记录 ${c.GapCount} 次缺口，最近一次为 ${c.GapFrom} 至 ${c.GapTo}。`}</p>}
+        {s.Binding.HistoryDays > 0 ? <>
+          <p>{c.HistoryPending ? t`正在补历史，已保存 ${c.HistoryPages} 页。` : t`首次历史补拉已结束。`}</p>
+          {c.NeedsDirectory && <p>{t`没有会话目录权限，无法核对全部会话。`}</p>}
+          {c.Checking && <p>{t`正在逐页核对已授权的会话。`}</p>}
+          {!!c.LastCheck && <p>{t`最近核对至 ${date(c.LastCheck)}，读取 ${c.CheckedRecords} 条记录。`}</p>}
+        </> : <p>{t`未授权历史读取，仅接收变更。`}</p>}
+        {s.Gap && <p>{t`补拉不能证明所有撤回均已收到，自动处理将保持暂停。`}</p>}
+      </div>
+    </details>}
+  </div>;
+}
+
 function Archive({ source: s, devices, refresh }: { source: Source; devices: Device[]; refresh: () => void }) {
   const [forget, setForget] = useState(false);
   const [text, setText] = useState("");
@@ -98,10 +128,7 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
       <strong className="text-sm">{s.Binding.Name}</strong>
       <span className={small}>{s.Binding.Provider} · {s.Binding.Tenant} / {s.Binding.Account} · {t`保留 ${s.Days} 天`}</span>
     </div>
-    <div className={small}>
-      {s.Enabled ? s.Problem || t`同步已开启` : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}
-      {s.Gap && <p role="alert">{t`来源记录有缺口，自动处理已暂停。`}</p>}
-    </div>
+    <SourceProgress source={s} />
     <div className={line}>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => send(s.Enabled ? "pause" : "resume")}>{s.Enabled ? t`暂停采集并停止规则` : t`继续采集`}</Button>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => send(s.Agent ? "deny" : "allow")}>{s.Agent ? t`撤销 Agent 访问并停止规则` : t`允许本人网页对话的 Agent 检索此档案`}</Button>
@@ -140,7 +167,7 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
       {s.Agent && <Transfer entry={r} busy={busy} send={(op, args) => send(op, { ...args, Key: r.Key, Query: search.variables || "" })} />}
       {s.Agent && !r.Metadata && ["", "draft", "review"].includes(r.Task) && <div className={line}>
         <Button size="sm" variant="secondary" disabled={busy || !executor} onClick={() => send("extract", { Executor: executor, Harness: harness, Key: r.Key, Query: search.variables || "" })}>{t`提炼这条记录`}</Button>
-        {r.Incoming && s.Enabled && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
+        {r.Incoming && s.Enabled && !s.Resuming && !s.Problem && !s.Partial && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
       </div>}
       {picked === r.Key && s.Agent && !s.Rule.Chat && <div className={line}>
         <TextField label={t`每次收到时让 Agent 做什么`} value={job} onChange={e => setJob(e.target.value)} />
