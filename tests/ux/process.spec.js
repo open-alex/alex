@@ -129,7 +129,7 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("正文、列表、操作行和命令卡片的字号、行距与留白和 Codex app 截图上量的一致", async ({ page, request, site }) => {
+test("对话按 720 像素阅读栏排版，正文、过程和命令输出各自保留字号和行距", async ({ page, request, site }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const device = await desk(request, site);
   const turn = await device.begin("跑一遍完整检查");
@@ -148,12 +148,15 @@ test("正文、列表、操作行和命令卡片的字号、行距与留白和 C
   const apart = async (a, b) => (await middle(b)) - (await middle(a));
   const near = (got, want, what) => expect.soft(Math.abs(got - want), `${what}：${got.toFixed(2)}，应为 ${want}`).toBeLessThanOrEqual(1);
   const answer = page.locator("[data-turn-answer]"), p = answer.locator("p"), li = answer.locator("li"), look = trace(page).locator("[data-steps] > .m > [data-trace-tool]");
-  near((await page.locator("[data-talk] > div").boundingBox()).width, 736, "正文栏宽");
-  expect.soft(await p.first().evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(["14px", "22.75px"]);
+  near((await page.locator("[data-talk] > div").boundingBox()).width, 720, "正文栏宽");
+  await expect(page.locator("main .composer")).toHaveCSS("border-radius", "16px");
+  await expect(page.locator("main .composer .send")).toHaveCSS("border-radius", "9px");
+  await expect(trace(page).locator("[data-steps]")).toHaveCSS("border-left-width", "1px");
+  expect.soft(await p.first().evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(["15px", "25.05px"]);
   expect.soft(await group.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(["14px", "21px"]);
-  near(await apart(p.nth(0), p.nth(1)), 36.75, "段到段");
-  near(await apart(li.nth(0), li.nth(1)), 22.75, "列表项之间");
-  near(await apart(li.nth(1), p.nth(2)), 29.75, "列表到下一段");
+  near(await apart(p.nth(0), p.nth(1)), 40.05, "段到段");
+  near(await apart(li.nth(0), li.nth(1)), 25.05, "列表项之间");
+  near(await apart(li.nth(1), p.nth(2)), 32.55, "列表到下一段");
   near(await apart(trace(page).locator("[data-turn-progress] p"), group), 38, "说明到操作");
   near(await apart(group, kids.nth(0)), 33, "并成的一行到里面第一条");
   near(await apart(kids.nth(0), kids.nth(1)), 33, "里面两条之间");
