@@ -71,7 +71,7 @@ func (g gitDir) snapshot(ctx context.Context, sessionID string, turnNo int, onto
 			turnNo = parseTurnIndexFromRef(existing[0]) + 1
 		}
 	}
-	if _, err := g.run(ctx, "read-tree", cmp.Or(onto, "--empty")); err != nil {
+	if err := g.load(ctx, onto); err != nil {
 		return "", "", err
 	}
 	tree, err := g.now(ctx)
@@ -86,17 +86,28 @@ func (g gitDir) snapshot(ctx context.Context, sessionID string, turnNo int, onto
 	return ref, commit, err
 }
 
+// load has the index hold a commit. If there is an index already, it goes on knowing
+// those of its files that the commit has just so. -i leaves out what the disk has: the
+// files are looked at next.
+func (g gitDir) load(ctx context.Context, onto string) error {
+	if _, err := os.Stat(g.index); err == nil && onto != "" {
+		if _, err := g.run(ctx, "read-tree", "-i", "-m", onto); err == nil {
+			return nil
+		}
+	}
+	// It was there to save time only. A git that could not read it may leave its lock.
+	_, _ = os.Remove(g.index), os.Remove(g.index+".lock")
+	_, err := g.run(ctx, "read-tree", cmp.Or(onto, "--empty"))
+	return err
+}
+
 // ListTurnRefs returns turn snapshot refs newest-first for a session (or all sessions if empty).
 func ListTurnRefs(ctx context.Context, dir, sessionID string) ([]string, error) {
-	root, isGit := ProbeGitRoot(ctx, dir)
-	if !isGit {
-		return nil, nil
-	}
 	prefix := turnRefPrefix
 	if strings.TrimSpace(sessionID) != "" {
 		prefix = turnRefPrefix + sanitizeRefSegment(sessionID) + "/"
 	}
-	out, err := gitRun(ctx, root, "for-each-ref", "--format=%(refname)", prefix)
+	out, err := gitRun(ctx, dir, "for-each-ref", "--format=%(refname)", prefix)
 	if err != nil {
 		return nil, err
 	}

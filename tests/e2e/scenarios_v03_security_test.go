@@ -92,7 +92,7 @@ func TestScenariosV03Security(t *testing.T) {
 
 	t.Run("G31_ExternalGroupBlocksSessionSendAndKBWrite", func(t *testing.T) {
 		sendCalled := false
-		h.Gateway().SetSessionSender(func(_ context.Context, _ domain.Session, _ domain.SessionID, _ string) (map[string]any, error) {
+		h.Gateway().SetSessionSender(func(_ context.Context, _ domain.Session, _ domain.SessionID, _ string, _ bool) (map[string]any, error) {
 			sendCalled = true
 			return map[string]any{"ok": true}, nil
 		})

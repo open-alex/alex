@@ -260,6 +260,11 @@ msgstr "Shared by {0, plural, one {{0} project} other {{0} projects}}"
 msgid "{0} 仍无进展就问你"
 msgstr "Asks you if still no progress by {0}"
 
+#. placeholder {0}: data.waiting
+#: src/pages/KnowledgePatrol.tsx
+msgid "{0} 件办完的事等着写"
+msgstr "{0} finished matters are waiting to be written up"
+
 #. placeholder {0}: Math.floor(seconds / 60)
 #. placeholder {1}: seconds % 60
 #: src/components/nodes/NodeUpgrade.tsx
@@ -2288,10 +2293,6 @@ msgstr "Issues only"
 msgid "仅归档，不调用模型或代发"
 msgstr "Archive only. No model calls or sending on your behalf."
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
-msgstr "Privately save the goal, revision notes and a verified final reply excerpt for your tasks completed after you turn this on. Turning it off keeps existing archives."
-
 #: src/pages/PersonalFeishu.tsx
 msgid "仅当前话题"
 msgstr "This topic only"
@@ -3035,6 +3036,10 @@ msgstr "For example: Daily engineering report"
 #: src/components/Meet.tsx
 msgid "依据"
 msgstr "Why"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "依据的原话"
+msgstr "What it is based on"
 
 #: src/pages/AutomationsPage.tsx
 msgid "便宜快速"
@@ -3780,10 +3785,6 @@ msgstr "Link to mission"
 msgid "关联依据 · {0}"
 msgstr "Linked because · {0}"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "关联原话"
-msgstr "Related quote"
-
 #. placeholder {0}: threads.length
 #: src/pages/MissionsPage.tsx
 msgid "关联对话 · {0}"
@@ -3796,6 +3797,10 @@ msgstr "Link existing missions"
 #: src/pages/MissionsPage.tsx
 msgid "关联已有对话"
 msgstr "Link an existing chat"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "关联条目"
+msgstr "Related entry"
 
 #: src/components/MergeProject.tsx
 msgid "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
@@ -4199,9 +4204,17 @@ msgstr "Everything it wrote is above. Continue picks it up from there."
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "写名字或症状，可以写几个词"
+msgstr "A name or a symptom, several words are fine"
+
 #: src/components/TriggerDrawer.tsx
 msgid "写在你定它的那条对话里"
 msgstr "In the conversation where you asked for it"
+
+#: src/pages/KnowledgePage.tsx
+msgid "写它的名字或症状，可以写几个词"
+msgstr "Its name or a symptom, several words are fine"
 
 #: src/components/Meet.tsx
 msgid "写成草稿"
@@ -4964,10 +4977,6 @@ msgstr "Reason (optional)"
 msgid "原对话"
 msgstr "Original chat"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "原文"
-msgstr "Original"
-
 #: src/components/WaitContext.tsx
 msgid "原条件"
 msgstr "Original condition"
@@ -5005,6 +5014,10 @@ msgstr "Original message recalled"
 #: src/components/topics/TopicNotes.tsx
 msgid "原话或记录已变，请取消后重新选择。"
 msgstr "The source or note has changed. Cancel and choose again."
+
+#: src/pages/ProjectForm.tsx
+msgid "原说明"
+msgstr "Previous description"
 
 #: src/pages/ChatPage.tsx
 msgid "原问题"
@@ -8260,6 +8273,10 @@ msgstr "Turn on classifier"
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
 
+#: src/pages/KnowledgePatrol.tsx
+msgid "开启后办完的事，由给对话起名的模型写成一条能单独看懂的知识，私密保存。没有以后用得上的就不写。关闭后保留已有的。"
+msgstr "What is finished from then on is written up by the model that names conversations, as an entry that can be understood on its own, and kept private. Nothing is written when there is nothing to use later. Turning it off keeps what is there."
+
 #: src/components/Meet.tsx
 #: src/pages/OutsidePage.tsx
 #: src/pages/ProfileExtras.tsx
@@ -9769,6 +9786,10 @@ msgstr "Back to the default model"
 msgid "换掉「{0}」"
 msgstr "Replaces \"{0}\""
 
+#: src/components/chat/Talk.tsx
+msgid "换新会话接着做"
+msgstr "Continue in a new session"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "换行"
 msgstr "Wrap"
@@ -10141,13 +10162,10 @@ msgstr "Search models or enter a custom ID…"
 msgid "搜索知识"
 msgstr "Search knowledge"
 
+#. placeholder {0}: row.words.join("、")
 #: src/pages/KnowledgePage.tsx
-msgid "搜索知识库"
-msgstr "Search the knowledge base"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "搜索项目、话题或原话"
-msgstr "Search by project, topic or quote"
+msgid "搜索词 · {0}"
+msgstr "Search words · {0}"
 
 #: src/components/chat/chatUtils.ts
 msgid "搜索飞书消息"
@@ -10841,6 +10859,7 @@ msgstr "Journey map"
 #: src/components/models/modelUtils.ts
 #: src/pages/health/model.ts
 #: src/pages/InstructionCard.tsx
+#: src/pages/ProjectForm.tsx
 #: src/pages/TransitionCard.tsx
 msgid "无"
 msgstr "None"
@@ -13255,6 +13274,10 @@ msgstr "Nothing is waiting for you, and nothing is in progress"
 msgid "没有置顶成：{0}"
 msgstr "Could not pin: {0}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。"
+msgstr "No model can write entries. On the models page, give “Quick and cheap” one that works."
+
 #: src/components/results/ProductView.tsx
 msgid "没有能按行看的改动"
 msgstr "No changes that can be shown by line"
@@ -13962,6 +13985,11 @@ msgstr "Could not load the usage report."
 #: src/pages/ModelsPage.tsx
 msgid "用量记录"
 msgstr "Usage records"
+
+#. placeholder {0}: v.Model
+#: src/pages/ConversationKnowledge.tsx
+msgid "由 {0} 书写，和给对话起名的是同一个。"
+msgstr "Written by {0}, the one that also names conversations."
 
 #: src/components/chat/Composer.tsx
 msgid "由它答，或者派出去再跟到底"
@@ -14834,6 +14862,10 @@ msgstr "Waiting"
 msgid "等待你在{0}中确认创建"
 msgstr "Waiting for you to confirm in {0}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "等待可用模型"
+msgstr "Waiting for a model"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "等待回应"
 msgstr "Awaiting a reply"
@@ -14865,10 +14897,6 @@ msgstr "Waiting for new messages"
 #: src/pages/ProgressPage.tsx
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "No model is called while waiting. When the time comes or the condition is met, the original mission carries on."
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "等待本机模型"
-msgstr "Waiting for a local model"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "等待条件未满足"
@@ -15047,6 +15075,10 @@ msgstr "Correct"
 #: src/pages/ConversationKnowledge.tsx
 msgid "纠正内容"
 msgstr "Corrected text"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "纠正前"
+msgstr "Before the correction"
 
 #: src/pages/KnowledgePage.tsx
 msgid "纠正知识"
@@ -15504,10 +15536,6 @@ msgstr "Records of runs and waits"
 #: src/pages/ConversationKnowledge.tsx
 msgid "自动提取新对话"
 msgstr "Automatically learn from new conversations"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。成果摘录和全局偏好须你确认。"
-msgstr "Alex uses your new messages and results with verification notes. Clear requirements apply to related discussions in the same project. If the project is unclear, they stay in the original topic. Result excerpts and global preferences require your confirmation."
 
 #: src/pages/ProjectCheck.tsx
 msgid "自动检查"
@@ -16106,10 +16134,6 @@ msgstr "First add a local address to the classifier on the Models page and turn 
 msgid "请先在上方选择执行设备。"
 msgstr "Select a device above first."
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "请先在模型页启用本机分类器。不会转发到其他模型。"
-msgstr "Enable a local classifier on the Models page. Alex will not forward this content to another model."
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "请先填写设备名称"
 msgstr "Enter a device name first"
@@ -16326,6 +16350,10 @@ msgstr "Read knowledge document"
 #: src/components/chat/chatUtils.ts
 msgid "读取飞书历史"
 msgstr "Read Feishu history"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。"
+msgstr "Reads your new messages and recorded results, and writes what will be of use later as entries that can be understood on their own, or nothing. Clear requirements apply to related conversations of the same project, or only to their topic when the project is unclear. What comes from results, and global preferences, wait for you to confirm."
 
 #: src/pages/TelemetryPage.tsx
 msgid "谁发起的"

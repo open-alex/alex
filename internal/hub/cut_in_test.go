@@ -88,7 +88,7 @@ func TestWaitingWordsBeginAConversationOfTheirOwn(t *testing.T) {
 		t.Fatal("the running turn was touched")
 	}
 	wantWaiting(t, h, res.ThreadID, "", "")
-	if said := openThread(t, h, out.ThreadID).said(); said != "user: 查一下明天的天气" {
+	if said := openThread(t, h, out.ThreadID).said(); !strings.HasPrefix(said, "user: 查一下明天的天气") || strings.Contains(said, "整理值班手册") {
 		t.Fatalf("the new one reads\n%s", said)
 	}
 	if s := openThread(t, h, res.ThreadID).Session.Status; s != domain.SessionRunning && s != domain.SessionStarting {

@@ -3,7 +3,7 @@ import { watch } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const trees = ["cmd", "internal", "web/src", "tests", ".github/workflows", "scripts"];
+const trees = ["cmd", "internal", "web/src", "web/scripts", "tests", ".github/workflows", "scripts"];
 const files = ["Makefile", "go.mod", "go.sum", "web/package.json", "web/package-lock.json",
                "web/index.html", "web/vite.config.ts", "web/tsconfig.json", "web/lingui.config.ts", "web/words.mjs",
                "docs/design/prototypes/managed.html"];

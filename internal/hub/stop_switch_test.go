@@ -11,6 +11,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // atALimit has a turn on one device, and another one that would take it over
@@ -25,6 +26,9 @@ func atALimit(t *testing.T) (h *Hub, mac, laptop *stopDevice, cmd protocol.Dispa
 	if w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]any{
 		{"harness": "fake", "allowed_node_ids": []string{"mac"}}, {"harness": "cc", "allowed_node_ids": []string{"laptop"}}}, "is_default": true}, nil); w.Code != 200 {
 		t.Fatalf("set the tier: %d %s", w.Code, w.Body)
+	}
+	if _, err := h.store.SaveProject(t.Context(), store.Project{Name: "site", Folders: sameRepoAt("/work/site", mac.id, laptop.id)}); err != nil {
+		t.Fatal(err)
 	}
 	mustSend(t, h, map[string]any{"prompt": "整理值班手册", "node": "mac", "tier": "workhorse", "cwd": "/work/site"})
 	cmd = mac.dispatched(1)

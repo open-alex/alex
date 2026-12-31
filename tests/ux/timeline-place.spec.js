@@ -310,7 +310,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await post(request, `triggers/${daily}/fire`, {});
       await device.turn();
       await page.goto("/");
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await device.restart();
       await expect(count(page, "owner")).toHaveText(tally("等你", 1));
       await openBar(page, { cards: false });

@@ -26,8 +26,9 @@ export function Toasts() {
   return <div className="toast-host" aria-live="polite" style={now && beside()}><div className="hm-toasts">{now && <One key={now.text} said={now} />}</div></div>;
 }
 
-/** 有输入框的页面，写在输入框上面，不挡着它。 */
+/** 有输入框的页面，写在输入框上面，不挡着它。抽屉开着时输入框在它底下，写在上边，不压着正要按的那一行。 */
 function beside(): CSSProperties | undefined {
+  if (document.querySelector(".rsheet[data-open=true]")) return;
   const box = (document.querySelector("main [data-on] .dock-in") ?? document.querySelector("main .dock-in"))?.getBoundingClientRect();
   return box && { top: "auto", bottom: innerHeight - box.top + 12, left: box.left, right: "auto", width: box.width };
 }

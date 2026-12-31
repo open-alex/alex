@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -68,7 +67,7 @@ func copyRepo(ctx context.Context, repo, rev, dest string, within []string) (out
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + tmp, "-c", "core.symlinks=false", "-c", "core.quotePath=false", "-c", "checkout.workers=0"}, args...)...)
+		cmd := gitCommand(ctx, append([]string{"--git-dir=" + tmp, "-c", "core.symlinks=false", "-c", "core.quotePath=false", "-c", "checkout.workers=0"}, args...)...)
 		cmd.Dir = tmp
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",

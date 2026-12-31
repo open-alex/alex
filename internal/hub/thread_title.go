@@ -170,6 +170,9 @@ func nameBegun(ctx context.Context, h *Hub, id domain.ThreadID) {
 }
 
 func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, begun bool) {
+	// A turn may be over before its first question is answered. That answer decides
+	// whether another one is needed.
+	defer meetTurn(h, meetLine(titleKey+":"+string(id)))()
 	th, err := h.store.GetThread(ctx, id)
 	if err != nil {
 		return

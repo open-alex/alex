@@ -120,7 +120,8 @@ func (s *Store) MissingWrap(ctx context.Context, tid domain.ThreadID, turn Spoke
 }
 
 // DeskRemainders projects the oldest identity and timestamp with the latest
-// wording. A pending update cannot downgrade a request to the owner.
+// wording. A pending update cannot downgrade a request to the owner. A turn is not
+// unaccounted for where its sentence was recalled, or moved or handed to another conversation.
 func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]DeskRemainder, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.turn,d.kind,d.title,d.created_at,t.title,
  `+rootOf+`,coalesce(g.reviewed,0)>=?2,coalesce(a.id,''),coalesce(v.choice,'')
@@ -129,7 +130,8 @@ func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]Desk
  LEFT JOIN messages a ON a.id=json_extract(i.item,'$.reply_message_id') AND a.thread_id=t.id AND a.recalled=0 AND a.replaced_by=''
  LEFT JOIN desk_verdicts v ON v.input=d.input AND v.reply=a.id
  WHERE d.closed='' AND t.archived_at='' AND (?1='' OR d.thread_id=?1) AND `+hisOwn+`
- AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>'')) ORDER BY d.rowid`, tid, comparedNow)
+ AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>'')
+ AND NOT EXISTS(SELECT 1 FROM messages x WHERE x.id=d.input AND (x.recalled=1 OR `+movedAway+` OR `+passedOn+`))) ORDER BY d.rowid`, tid, comparedNow)
 	if err != nil {
 		return nil, err
 	}

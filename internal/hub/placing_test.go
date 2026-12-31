@@ -778,7 +778,8 @@ func sayOnItsPage(t *testing.T, h *Hub, in domain.ThreadID, text string) SendRes
 	if err != nil {
 		t.Fatal(err)
 	}
-	return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(in), "node": string(last.NodeID), "harness": string(last.Harness), "cwd": last.CWD}, viaDomain)
+	// The page names a directory only if the owner picked one. "." is his choice too.
+	return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": text, "thread_id": string(in), "node": string(last.NodeID), "harness": string(last.Harness)}, viaDomain)
 }
 
 // What comes out of a look back is work in the project, wherever it is said, and goes on
@@ -828,7 +829,7 @@ func TestWorkOutOfALookBackGoesToTheProjectsDevice(t *testing.T) {
 	sorted(t, h).says(decide.Recap, "", 0.99)
 	asked := atHome(t, h, "今天做了什么", map[string]string{"node": string(far.id)})
 	far.rest(1)
-	chat(t, h, "那个也改了吧", map[string]string{"thread_id": string(asked.ThreadID), "node": string(far.id), "harness": "cc", "cwd": "."})
+	chat(t, h, "那个也改了吧", map[string]string{"thread_id": string(asked.ThreadID), "node": string(far.id), "harness": "cc"})
 	if cmd := mac.dispatched(1); cmd.CWD != hostedRepo || cmd.ObserveRepo != hostedRepo {
 		t.Fatalf("%+v", cmd)
 	}

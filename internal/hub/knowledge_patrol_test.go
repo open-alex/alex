@@ -37,6 +37,9 @@ func TestIncrementalKnowledgePatrol(t *testing.T) {
 	if err = h.store.UpdateMissionStatus(ctx, m.ID, domain.MissionCompleted); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = h.store.Writer().ExecContext(ctx, `UPDATE knowledge_completions SET note='[{"title":"项目检查","text":"检查项目的办法"}]'`); err != nil {
+		t.Fatal(err)
+	}
 	call := func() knowledgePatrol {
 		var result knowledgePatrol
 		w := webCall(t, h, "POST", path, nil, nil)

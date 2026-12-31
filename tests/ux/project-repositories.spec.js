@@ -153,69 +153,81 @@ test("让 Agent 找相关仓库：只读，没等到回音再按还是同一句"
       expect(body.prompt).not.toContain(hubHome);
       await expect(dialog.getByRole("link", { name: /去看这条对话/ })).toHaveAttribute("href", "/c/demo-thread");
 });
-test("Agent 草稿需本人确认，远端变化不落半个项目", async ({
-  page,
-  hubHome,
-  request,
-}) => {
-  const dirs = ["client", "payment"].map((folder) => join(hubHome, folder));
-  for (const dir of dirs) execFileSync("git", ["init", "-q", dir]);
-  await page.goto("/projects");
-  const button = (n) => page.getByRole("button", { name: n, exact: true });
-  await visit(page, "仓库");
-  await button("扫描设备").click();
-  await button("扫描并更新清单").click();
-  await expect(page.getByText(/2 个仓库 · 2 个工作目录/)).toBeVisible();
-  const opts = { headers: { "X-Alex-Web": "1" } };
-  const inv = await (await request.get("/api/v1/projects/map", opts)).json();
-  const ids = inv.Groups.map((g) => g.ID);
-  const draft = {
-    name: "联调",
-    description: "客户端与支付服务",
-    project_id: "",
-    primary_id: ids[0],
-    repository_ids: ids,
-    reasons: { [ids[0]]: "客户端入口", [ids[1]]: "支付依赖" },
-    revision: inv.State.Revision,
-  };
-  await page.route("**/api/v1/projects/draft?*", (r) =>
-    r.fulfill({ json: draft }),
-  );
-  await page.goto("/projects?draft=synthetic-review");
-  await expect(page.getByRole("dialog")).toContainText("支付依赖");
-  await expect(page.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(2);
-  const projects = async () =>
-    await (await request.get("/api/v1/projects", opts)).json();
-  expect(await projects()).toEqual([]);
-  await capture(page, "proposal");
-  execFileSync("git", [
-    "-C",
-    dirs[1],
-    "remote",
-    "add",
-    "origin",
-    "https://example.invalid/new/repository",
-  ]);
-  await button("创建项目").click();
-  await expect(page.getByRole("alert")).toContainText("不再一致");
-  expect(await projects()).toEqual([]);
-  execFileSync("git", ["-C", dirs[1], "remote", "remove", "origin"]);
-  await button("创建项目").click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  const [p] = await projects();
-  expect(p.repositories.find((r) => r.id === ids[1]).reason).toBe("支付依赖");
-  expect(p.repositories.find((r) => r.primary).id).toBe(ids[0]);
+test.describe("项目建议", () => {
+  test.use({ entry: "domain" });
+  test("Agent 草稿需本人确认，远端变化不落半个项目", async ({
+    page,
+    hubHome,
+    request,
+  }) => {
+    const dirs = ["client", "payment"].map((folder) => join(hubHome, folder));
+    for (const dir of dirs) execFileSync("git", ["init", "-q", dir]);
+    await page.goto("/projects");
+    const button = (n) => page.getByRole("button", { name: n, exact: true });
+    await visit(page, "仓库");
+    await button("扫描设备").click();
+    await button("扫描并更新清单").click();
+    await expect(page.getByText(/2 个仓库 · 2 个工作目录/)).toBeVisible();
+    const opts = { headers: { "X-Alex-Web": "1" } };
+    const inv = await (await request.get("/api/v1/projects/map", opts)).json();
+    const ids = inv.Groups.map((g) => g.ID);
+    const draft = {
+      name: "联调",
+      description: "客户端与支付服务",
+      project_id: "",
+      primary_id: ids[0],
+      repository_ids: ids,
+      reasons: { [ids[0]]: "客户端入口", [ids[1]]: "支付依赖" },
+      revision: inv.State.Revision,
+    };
+    await page.route("**/api/v1/projects/draft?*", (r) =>
+      r.fulfill({ json: draft }),
+    );
+    await page.goto("/projects?draft=synthetic-review");
+    await expect(page.getByRole("dialog")).toContainText("支付依赖");
+    await expect(page.getByRole("list", { name: "已选的地方" }).locator(":scope > li")).toHaveCount(2);
+    const projects = async () =>
+      await (await request.get("/api/v1/projects", opts)).json();
+    expect(await projects()).toEqual([]);
+    await capture(page, "proposal");
+    execFileSync("git", [
+      "-C",
+      dirs[1],
+      "remote",
+      "add",
+      "origin",
+      "https://example.invalid/new/repository",
+    ]);
+    await button("创建项目").click();
+    await expect(page.getByRole("alert")).toContainText("不再一致");
+    expect(await projects()).toEqual([]);
+    execFileSync("git", ["-C", dirs[1], "remote", "remove", "origin"]);
+    await button("创建项目").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const [p] = await projects();
+    expect(p.repositories.find((r) => r.id === ids[1]).reason).toBe("支付依赖");
+    expect(p.repositories.find((r) => r.primary).id).toBe(ids[0]);
 
-  // 已有项目的建议只改关联，不能拿建议里的项目名和说明覆盖本人写的。
-  Object.assign(draft, { project_id: p.id, name: "建议名", description: "建议说明", primary_id: ids[1] });
-  await page.goto("/projects?draft=existing-review");
-  const places = page.getByRole("dialog", { name: "在哪里做" });
-  await expect(places).toContainText("联调");
-  await expect(places.getByLabel("项目名称")).toHaveCount(0);
-  expect((await projects())[0].revision).toBe(p.revision);
-  await button("保存关联").click();
-  await expect(page).toHaveURL("/projects/" + p.id);
-  const [saved] = await projects();
-  expect(saved).toMatchObject({ name: p.name, description: p.description });
-  expect(saved.repositories.find((r) => r.primary).id).toBe(ids[1]);
+    // 说明变更须在确认时可见，仍沿用本人写的项目名。
+    Object.assign(draft, { project_id: p.id, name: "建议名", description: "建议说明", primary_id: ids[1] });
+    await page.goto("/projects?draft=existing-review");
+    const places = page.getByRole("dialog", { name: "在哪里做" });
+    await expect(places).toContainText("联调");
+    await expect(places.getByLabel("项目名称")).toHaveCount(0);
+    await expect(places.getByLabel("项目说明")).toHaveValue(draft.description);
+    await expect(places).toContainText("原说明");
+    await expect(places).toContainText(p.description);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settledPanel(places);
+      await capture(page, "review-" + width);
+    }
+    expect((await projects())[0].revision).toBe(p.revision);
+    await button("保存项目").click();
+    await expect(page).toHaveURL("/projects/" + p.id);
+    await page.reload();
+    const [saved] = await projects();
+    expect(saved).toMatchObject({ name: p.name, description: draft.description });
+    expect(saved.repositories.find((r) => r.primary).id).toBe(ids[1]);
+  });
 });

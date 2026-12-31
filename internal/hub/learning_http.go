@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -40,8 +41,8 @@ func learningHandler(h *Hub, w http.ResponseWriter, r *http.Request) {
 	}
 	who := learnReader(ctx, h, ag.ID)
 	v := learningView{learningSettings: learningConfig(ctx, h), Shared: sharesProfile(ctx, h, webOwner)}
-	if model := onThisMachine(ctx, h); model != nil {
-		v.Model = model.Model
+	if c, _, ok := titleCandidate(ctx, h); ok {
+		v.Model = cmp.Or(c.Model, string(c.Harness))
 	}
 	if r.Method == http.MethodPost {
 		var in struct {

@@ -202,7 +202,8 @@ export async function toTerminal(page) {
 /** 等他几件（没做完的也算）、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
 export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
 export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
-export const tally = (words, n) => new RegExp(`^${words} ${n}( 件)?$`);
+// The rail heads what is being done with 在做, the narrow bar with 正在做.
+export const tally = (words, n) => new RegExp(`^${words === "在做" ? "正?在做" : words} ${n}( 件)?$`);
 /** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。等他的几张卡也摊开，cards 写 false 就不摊。 */
 export async function openBar(page, { cards = true } = {}) {
   await expect(async () => {

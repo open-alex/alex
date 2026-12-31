@@ -144,13 +144,20 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	if last = strings.TrimSpace(last); !strings.HasSuffix(text, last) {
 		last = text
 	}
-	if sess.Harness == domain.HarnessCC {
-		h.mu.Lock()
-		turn := h.turnPrompt[sess.ID]
-		h.mu.Unlock()
-		if turn.extensionOwner && turn.recognition != nil && !p.Truncated {
-			text, rest = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, last), ""
+	h.mu.Lock()
+	turn := h.turnPrompt[sess.ID]
+	if turn.extensionOwner && turn.recognition != nil {
+		turn.hasAnswer = sess.Harness == domain.HarnessCC || last != "" || p.Truncated
+		h.turnPrompt[sess.ID] = turn
+	}
+	h.mu.Unlock()
+	if sess.Harness == domain.HarnessCC && turn.extensionOwner && turn.recognition != nil {
+		if p.Truncated {
+			text, p.Truncated, p.TranscriptRef = unreadableRecognition(), false, ""
+		} else {
+			text = h.collectProjectAnswer(ctx, th.ID, sess.ID, *turn.recognition, last)
 		}
+		rest, front = "", nil
 	}
 	var replyID domain.MessageID
 	if id := commandID(meta.ID, meta.Command); id != "" {

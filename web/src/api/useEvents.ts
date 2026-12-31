@@ -69,6 +69,9 @@ const INVALIDATE_DEBOUNCE_MS = 180;
 const TURN_ENDED_MS = 32;
 // 左栏那份对话一次就是两百条。几件事一起在做时变个不停，读完一次隔这么久再读下一次。
 const THREADS_EVERY_MS = 2000;
+// 没有人在看时只读标题上那个数要用的，和开着的那一页：总台的线，或者这条对话。其余的记成过期，回到前台时由 react-query 补读一次。
+// 总台的线要在离开时就读到：一回来就会告诉 Alex 看过了，那时才读，「你离开的」已经不在里面。
+const READ_UNSEEN = new Set(["status", "progress"]);
 const RETRY_MIN_MS = 1000;
 const RETRY_MAX_MS = 30_000;
 // Hub 每 15 秒发一次 ping。手机切后台、换网络时连接会断得没有任何信号，只能靠太久没动静来发现。
@@ -118,9 +121,6 @@ export function useHubEvents(): void {
     // 多件事会一起发状态。慢连接上重复取消同一个请求会使对话一直停在旧状态。
     // 每一类读完再补一次，读取期间发生的所有变化都包含在补读里。
     const readTask = async (key: string) => {
-      if (key === "threads" && document.visibilityState === "hidden") {
-        return qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
-      }
       reading.set(key, "clean");
       try {
         await readAgain([key]);
@@ -153,6 +153,12 @@ export function useHubEvents(): void {
       refreshes.set(key, { timer: tid, due });
     };
 
+    const changed = (key: string, urgent = false, open = false) => {
+      // 正在读的那一份可能是变化之前的，它读完会被当成最新，所以照常再读一次。
+      if (document.visibilityState !== "hidden" || READ_UNSEEN.has(key) || (open && key === "thread") || (key === "timeline" && window.location.pathname === "/") || qc.isFetching({ queryKey: [key] })) scheduleKey(key, urgent);
+      else void qc.invalidateQueries({ queryKey: [key], refetchType: "none" });
+    };
+
     const onEvent = (event: Event) => {
       if (suspended) return;
       const name = event.type;
@@ -172,7 +178,7 @@ export function useHubEvents(): void {
           // 群列表首读会在后台补齐群名，更新可能早于订阅。沿用同一次补读，
           // 无人查看群列表时不发请求。
           for (const key of ["progress", "groups", "publishing", ...EVENT_QUERY_KEYS["session.completed"]!]) {
-            if (key !== "threads" || !current) scheduleKey(key);
+            if (key !== "threads" || !current) changed(key);
           }
         }
         missed = false;
@@ -181,7 +187,7 @@ export function useHubEvents(): void {
       if (name === "ping") delay = RETRY_MIN_MS;
       const keys = EVENT_QUERY_KEYS[name];
       let payload: Record<string, unknown> | undefined;
-      if (STREAM_EVENTS.has(name) || name === "session.detached") {
+      if (STREAM_EVENTS.has(name) || name === "session.detached" || document.visibilityState === "hidden") {
         try { payload = JSON.parse((event as MessageEvent<string>).data); }
         catch { /* Still refresh the usual queries for an older stream. */ }
       }
@@ -189,8 +195,9 @@ export function useHubEvents(): void {
       // 同一个 session 可能已接手下一轮，不能用迟到的事件直接把它标成完成。
       const ended = name === "session.completed" || name === "session.error" || name === "session.detached" ||
         (name === "session.reconciled" && payload?.status === "outcome_unknown");
-      const here = ended && !!payload?.thread_id && window.location.pathname === `/c/${payload.thread_id}`;
-      for (const k of keys ?? []) scheduleKey(k, here && (k === "thread" || k === "threads"));
+      const open = !!payload?.thread_id && window.location.pathname === `/c/${payload.thread_id}`;
+      const here = ended && open;
+      for (const k of keys ?? []) changed(k, here && (k === "thread" || k === "threads"), open);
       // 改动看不到多半是因为设备不在线，它一进一出就重问一次。
       if (name === "node.updated") void qc.invalidateQueries({ queryKey: ["worktree-diff"], predicate: q => q.state.status === "error" });
       if (name !== "reply.seen" && name !== "thread.pinned" && name !== "thread.filed" && keys?.some(k => ["missions", "threads", "approvals", "triggers"].includes(k))) scheduleKey("progress", here);

@@ -10,57 +10,60 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-func TestLearnContextBoundsAndSecrets(t *testing.T) {
+func TestLearnMaterialBoundsAndSecrets(t *testing.T) {
 	secret := "sk-" + strings.Repeat("x", 32)
-	left, right := strings.Repeat("前", 300)+"。", "下句"+strings.Repeat("后", 300)
-	in := store.LearnSource{Title: "图例\n" + secret, Project: "图表" + secret, Reply: "开头" + strings.Repeat("文", 450) + secret + "显示几列？", Body: left + "两列。" + right, Cursor: len([]rune(left))}
-	p, _ := learnSpan(in)
-	s := learnContext(in, p)
-	raw, err := json.Marshal(s)
-	if err != nil || strings.Contains(string(raw), secret) || strings.Contains(s.Title, "\n") || len([]rune(s.Reply)) > 400 || !strings.HasSuffix(s.Reply, "显示几列？") || len([]rune(s.Before)) != 240 || !strings.HasPrefix(s.After, "下句") || len([]rune(s.After)) > 241 || s.Excerpt != "两列。" {
-		t.Fatal("context was not masked, bounded or aligned")
+	in := store.LearnSource{Title: "图例\n" + secret, Project: "图表" + secret, Reply: "开头" + strings.Repeat("文", 1500) + secret + "显示几列？", Body: strings.Repeat("前", 4000) + "两列。" + strings.Repeat("后", 4000)}
+	m := learnMaterial(in, []store.LearnPoint{{Subject: "图例位置", Text: strings.Repeat("右", 900)}}, nil)
+	raw, err := json.Marshal(m)
+	if err != nil || strings.Contains(string(raw), secret) || strings.Contains(string(raw), `图例\n`) || !strings.HasSuffix(m["before"].(string), "显示几列？") || len([]rune(string(raw))) > 8200 {
+		t.Fatalf("not masked or bounded: %d", len([]rune(string(raw))))
 	}
 	in.Product = "result"
-	r := learnContext(in, p)
-	if !r.Report || r.Title+r.Project+r.Reply+r.Before+r.After != "" {
-		t.Fatal("result inherited owner context")
+	if r := learnMaterial(in, nil, nil); r["before"] != nil || r["said"] != nil || r["report"] == nil {
+		t.Fatal("a result is not what he said")
+	}
+	for from, want := range map[string][2]int{"两列。": {4000, 3}, "查无此句": {0, 8003}, "": {0, 8003}} {
+		if start, size := passage(in.Body, from); start != want[0] || size != want[1] {
+			t.Errorf("%q: %d %d", from, start, size)
+		}
 	}
 }
 
-// Reopen an actual old schema. A first revision shares the creation millisecond
-// with the point. A later owner revision must survive even without a correction.
-func TestLearnResultUpgrade(t *testing.T) {
+// Sentences that were cut out of what was said are read again as a whole. What he has
+// put right, taken on or put aside stays as he left it.
+func TestLearnRewritesExcerpts(t *testing.T) {
 	h, mac := ownerDesk(t)
 	h.cfg.HomeDir = t.TempDir()
 	ctx := t.Context()
 	thread := opened(t, h, mac, 1, "临时复核验收记录", "")
-	testLearningModel(t, h)
+	learns(t, h)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := h.store.Writer().ExecContext(ctx, query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`DROP TRIGGER learn_revision; DROP TRIGGER learn_advance; DROP TABLE learn_steps;
- DROP INDEX learn_unscreened; ALTER TABLE learn_points DROP COLUMN screened; ALTER TABLE learn_points DROP COLUMN subject;`)
-	cases := []struct{ note, correction, revision, state string }{
-		{"临时检查已结束", "", "01J0000000", "review"},
-		{"故障源于时差，按统一时区入库可避免错账", "", "01J0000000", "active"},
-		{"临时回读已通过", "手改过", "01J0000000", "active"},
-		{"临时状态由本人采用", "", "01J0000001", "active"},
-		{"临时记录已忘记", "", "01J0000000", ""},
+	exec("ALTER TABLE learn_points DROP COLUMN said; ALTER TABLE learn_points DROP COLUMN words")
+	cases := []struct {
+		note, correction, state string
+		screened                int
+		left                    string
+	}{
+		{"临时检查，队列无积压", "", "review", 1, ""},
+		{"故障源于时差。队列无积压。", "", "active", 0, "写明：故障源于时差。队列无积压。\n回读"},
+		{"临时回读已通过", "手改过", "active", 1, "手改过"},
+		{"临时状态由本人采用", "", "active", 2, "临时状态由本人采用"},
+		{"临时说法由本人采用，那时还没有记号", "", "active", 1, "临时说法由本人采用，那时还没有记号"},
+		{"临时记录已忽略", "", "dismissed", 1, "临时记录已忽略"},
 	}
 	for i, c := range cases {
 		product := fmt.Sprintf("report%d", i)
 		exec(`INSERT INTO products(id,thread_id,message_id,place,kind,title,note,state,checked,created_at,changed_at)
  SELECT ?,thread_id,id,?,'finding','核验',?,'ready','回读','2026-01-01','2026-01-01' FROM messages WHERE thread_id=? AND sender_type='user'`, product, product, c.note, thread)
-		if c.state == "" {
-			continue
-		}
-		exec(`INSERT INTO learn_points(id,source,scope,thread,digest,start,size,kind,state,revision,correction)
- SELECT ?,q.id,'topic:'||t.topic_id,t.id,?,0,?,'fact','active',?,? FROM learn_sources q
+		exec(`INSERT INTO learn_points(id,source,scope,thread,digest,start,size,kind,state,revision,correction,screened)
+ SELECT ?,q.id,'topic:'||t.topic_id,t.id,?,0,?,'fact',?,?,?,? FROM learn_sources q
  JOIN messages m ON m.id=q.message_id JOIN threads t ON t.id=m.thread_id WHERE q.product=?`,
-			fmt.Sprintf("point_01J0000000%016d", i), domain.ComputeHash(c.note), len([]rune(c.note)), fmt.Sprintf("rev_%s%016d", c.revision, i+10), c.correction, product)
+			"point_"+product, domain.ComputeHash(c.note), len([]rune(c.note)), c.state, "rev_"+product, c.correction, c.screened, product)
 	}
 	exec("UPDATE learn_sources SET state='done'")
 	reopen := func() {
@@ -72,37 +75,31 @@ func TestLearnResultUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	reopen()
-	if err := learnBatch(ctx, h); err != nil {
-		t.Fatal(err)
-	}
-	v := learningPage(t, h, nil)
-	if len(v.Points) != 4 || v.Calls != 3 || v.Pending != 0 {
-		t.Fatalf("unexpected upgrade %+v", v)
-	}
-	for _, p := range v.Points {
-		var i int
-		if _, err := fmt.Sscanf(p.Product, "report%d", &i); err != nil {
+	check := func() learningView {
+		t.Helper()
+		reopen()
+		if err := learnBatch(ctx, h); err != nil {
 			t.Fatal(err)
 		}
-		if p.State != cases[i].state || i == 1 && p.Kind != "pitfall" || i == 2 && p.Text != "手改过" || i >= 2 && p.Revision != fmt.Sprintf("rev_%s%016d", cases[i].revision, i+10) {
-			t.Fatalf("result %d: %+v", i, p)
+		v := learningPage(t, h, nil)
+		left := map[string]string{}
+		for _, p := range v.Points {
+			left[p.Product] = p.Text
+			if p.Product == "report1" && (p.State != "review" || p.Subject != "故障的约定" || p.Quote == "") {
+				t.Errorf("%+v", p)
+			}
 		}
-		if i == 0 {
-			learningPage(t, h, map[string]string{"Action": "accept", "ID": p.ID, "Revision": p.Revision})
+		for i, c := range cases {
+			if got := left[fmt.Sprintf("report%d", i)]; got != c.left {
+				t.Errorf("%s: %q, want %q", c.note, got, c.left)
+			}
 		}
-	}
-	reopen()
-	if err := learnBatch(ctx, h); err != nil {
-		t.Fatal(err)
-	}
-	again := learningPage(t, h, nil)
-	if again.Calls != v.Calls || len(again.Points) != 4 {
-		t.Fatal("replayed results on restart")
-	}
-	for _, p := range again.Points {
-		if p.State != "active" {
-			t.Fatal("lost owner approval")
+		if v.Pending != 0 {
+			t.Errorf("%d not read", v.Pending)
 		}
+		return v
+	}
+	if first, second := check(), check(); first.Calls != 3 || second.Calls != first.Calls {
+		t.Errorf("calls %d, then %d", first.Calls, second.Calls)
 	}
 }

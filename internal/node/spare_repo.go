@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -47,7 +46,7 @@ func (d *Daemon) spareRoot() string {
 
 // spareGit never asks for a password: nobody is there to give it.
 func spareGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", SafeGitArgs(append([]string{"-C", dir}, args...)...)...)
+	cmd := gitCommand(ctx, SafeGitArgs(append([]string{"-C", dir}, args...)...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_SSH_COMMAND="+cmp.Or(os.Getenv("GIT_SSH_COMMAND"), "ssh -o BatchMode=yes -o ConnectTimeout=10"))
 	cmd.WaitDelay = 2 * time.Second
 	var out, bad strings.Builder

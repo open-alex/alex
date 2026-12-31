@@ -70,6 +70,7 @@ var (
 	fakeLimit = regexp.MustCompile(`\[FAKE:LIMIT:(\d+):(\d+)\]`)
 	fakeQuota = regexp.MustCompile(`\[FAKE:QUOTA:(\w+):(\d+):(\d+)\]`)
 	fakePick  = regexp.MustCompile(`\[FAKE:PICK:(\w+):([0-9.]+)\]`)
+	fakeKnow  = regexp.MustCompile(`\[FAKE:KNOW:(\w*)\|([^|\]]+)\|([^|\]]+)\|([^|\]]*)(?:\|(\d+))?\]`)
 	fakeTitle = regexp.MustCompile(`\[FAKE:TITLE:([^\]]+)\]`)
 	fakeEvent = regexp.MustCompile(`evt_\w+`)
 	fakeSay   = regexp.MustCompile(`\[FAKE:SAY:([^\]]+)\]`)
@@ -270,6 +271,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 	switch pick, title, say := fakePick.FindStringSubmatch(p), fakeTitle.FindStringSubmatch(p), fakeSay.FindStringSubmatch(p); {
 	case req.OneShot && pick != nil:
 		outText = fmt.Sprintf(`{"choice":%q,"sure":%s}`, pick[1], pick[2])
+
+	case req.OneShot && strings.Contains(p, `{"notes":[`): // see writeKnowledge
+		outText = fakeKnowledge(p)
 
 	case req.OneShot && title != nil:
 		outText = fmt.Sprintf(`{"title":%q}`, title[1])
@@ -621,4 +625,26 @@ func (f *FakeAdapter) streamExample(ctx context.Context, sid domain.SessionID, r
 	}
 	text("message", "检查完成，可以继续。")
 	text("completed", "")
+}
+
+// fakeKnowledge writes the entries that the material asks for: kind, title, text, words
+// and the number of the one it replaces.
+func fakeKnowledge(p string) string {
+	type entry struct {
+		Kind  string   `json:"kind"`
+		Title string   `json:"title"`
+		Text  string   `json:"text"`
+		Words []string `json:"words"`
+		Over  int      `json:"replaces"`
+	}
+	if _, said, ok := strings.Cut(p, `"said":`); ok { // the answer before it repeats what was said then
+		p = said
+	}
+	notes := []entry{}
+	for _, m := range fakeKnow.FindAllStringSubmatch(p, -1) {
+		over, _ := strconv.Atoi(m[5])
+		notes = append(notes, entry{m[1], m[2], m[3], strings.Fields(m[4]), over})
+	}
+	out, _ := json.Marshal(map[string]any{"notes": notes})
+	return string(out)
 }

@@ -441,7 +441,9 @@ test.describe(() => {
       device.report(next, "session.error", { error_class: "protocol_error", message: "interrupted" });
       await expect(stop).toHaveCount(0);
       await expect(row).not.toHaveClass(/is-running/);
-      await expect(panel).toContainText("没有在做的");
+      // 没做完的这件转到“等你”里，空了的“在做”整块不显示。
+      await expect(page.locator("[data-work-panel] [data-owner-card] [data-row]")).toContainText("没做完");
+      await expect(panel).toHaveCount(0);
     } finally {
       release.resolve();
       device.leave();

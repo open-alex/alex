@@ -1157,8 +1157,6 @@
 @media(hover:hover)and (pointer:fine){:where(.look) .cbar .chip.icon[data-composer-add][aria-expanded=true]:hover>.i .ic-plus{transform:rotate(45deg)}}
 :where(.look) .mi.opt small.off{color:var(--status-error)}
 :where(.look) .chip.prof[data-switching=true]{opacity:.84;border-color:color-mix(in oklab,var(--brand-accent) 42%,var(--border));background:color-mix(in oklab,var(--brand-accent) 8%,var(--raised))}
-:where(.look) ::highlight(ramulus-find){background-color:color-mix(in oklab,var(--status-attention) 28%,transparent);color:var(--text)}
-:where(.look) ::highlight(ramulus-find-active){background-color:var(--brand-accent);color:var(--surface)}
 :where(.look) .m.user[data-find-hit=match]>.bubble,:where(.look) .m.prose[data-find-hit=match],:where(.look) .m.tight[data-find-hit=match],:where(.look) .card[data-find-hit=match]{box-shadow:0 0 0 1.5px color-mix(in oklab,var(--brand-accent) 42%,transparent);border-radius:var(--radius-control)}
 :where(.look) .m.tight[data-find-hit=match]{border-radius:var(--radius-nav)}
 :where(.look) .card[data-find-hit=match]{border-radius:var(--radius-card)}
@@ -1629,8 +1627,6 @@
 }
 @media (min-width: 768px) {
 :where(.look) .rbody:has(>.cpanel){padding-inline:8px}
-:where(.look) ::highlight(ramulus-doc-find),:where(.look) ::highlight(ramulus-pdf-find){background-color:color-mix(in oklab,var(--status-attention) 28%,transparent);color:inherit}
-:where(.look) ::highlight(ramulus-doc-find-active),:where(.look) ::highlight(ramulus-pdf-find-active){background-color:color-mix(in oklab,var(--brand-accent) 44%,transparent);color:inherit}
 }
 @media (max-width: 767.98px) {
 :where(.look) .composer[data-goal-mode=true]{border-color:color-mix(in oklab,var(--brand-accent) 30%,var(--border))}
@@ -1976,8 +1972,6 @@
 :where(.look) .app[data-companion-talk] .companion-composer[data-compact=auto]:not([data-expanded],[data-morphing],[data-has-blocked],[data-has-materials]) .cbar [data-composer-add]{color:var(--text)}
 }
 @media (max-width: 767.98px) {
-:where(.look) ::highlight(ramulus-doc-find),:where(.look) ::highlight(ramulus-pdf-find){background-color:color-mix(in oklab,var(--status-attention) 28%,transparent);color:inherit}
-:where(.look) ::highlight(ramulus-doc-find-active),:where(.look) ::highlight(ramulus-pdf-find-active){background-color:color-mix(in oklab,var(--brand-accent) 44%,transparent);color:inherit}
 :where(.look) .rbody:has(>.rb-wb){display:flex;flex-direction:column;padding:0;overflow:hidden}
 :where(.look) .rb-wb{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;contain:layout style}
 }

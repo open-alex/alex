@@ -19,12 +19,15 @@ import (
 // Nobody waits longer than this for a sentence to be sorted.
 const askOnceLimit = 30 * time.Second
 
+const askOnceMost = 3 * time.Minute
+
 func (d *Daemon) serveAskOnce(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	reply := protocol.WireMessage{ID: msg.ID}
 	var q protocol.AskOnceParams
 	err := json.Unmarshal(msg.Params, &q)
 	if err == nil {
-		asked, cancel := context.WithTimeout(ctx, askOnceLimit)
+		limit := min(max(time.Duration(q.Seconds)*time.Second, askOnceLimit), askOnceMost)
+		asked, cancel := context.WithTimeout(ctx, limit)
 		var got protocol.AskOnceResult
 		if got, err = d.askOnce(asked, q); err == nil || got.Failed != "" {
 			reply.Result, err = json.Marshal(got)

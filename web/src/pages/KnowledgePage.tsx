@@ -13,6 +13,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { BookOpen, ChevronRight, FileText, Plus, Search } from "lucide-react";
 import { PageHead } from "@/components/shell/PageHead";
+import { matches } from "@/lib/matches";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type KnowledgeEntry } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
@@ -121,10 +122,7 @@ export function KnowledgePage() {
         : filter === t`待核实`
           ? d.status === "expired" || !!d.asks_public
           : category(d) === filter) &&
-      [d.title, d.content, source(d)]
-        .join(" ")
-        .toLowerCase()
-        .includes(text.trim().toLowerCase()),
+      matches(text, [d.title, d.content, source(d), ...(d.words ?? [])]),
   ).sort((a, b) => Number(a.kind === "archive") - Number(b.kind === "archive"));
   const row = list.find((d) => d.id === chosen) ?? list[0];
   const mobileDetail = !!row && !directory;
@@ -309,7 +307,7 @@ export function KnowledgePage() {
                   clearable
                   labels={{ clear: t`清除搜索` }}
                   value={text}
-                  placeholder={t`搜索知识库`}
+                  placeholder={t`写它的名字或症状，可以写几个词`}
                   onChange={(e) => {
                     setText(e.target.value);
                     choose("");
@@ -436,6 +434,11 @@ export function KnowledgePage() {
                           t`私密`)}
                     </span>
                   </div>
+                  {!!row.words?.length && !row.expires && (
+                    <p className={muted + " pt-3 [overflow-wrap:anywhere]"} data-knowledge-words>
+                      {t`搜索词 · ${row.words.join("、")}`}
+                    </p>
+                  )}
                   <ArchiveLinks entry={row} />
                   {row.valid_until && (
                     <p className={muted}>
@@ -502,7 +505,7 @@ export function KnowledgePage() {
                         </div>
                       )}
                       <div className="wiki-body">
-                        {row.kind === "archive" ? <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.content}</div> : <ReactMarkdown
+                        <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
                             img: ({ alt }) => <span>{alt}</span>,
@@ -519,7 +522,7 @@ export function KnowledgePage() {
                           }}
                         >
                           {row.content}
-                        </ReactMarkdown>}
+                        </ReactMarkdown>
                       </div>
                       {used && settings.data && (
                         <p className={muted + " mb-3"}>

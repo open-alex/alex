@@ -6,6 +6,25 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source_root=$PWD
 mode=${1:-all}
+# A long run next to a release check, or on a machine that is busy already,
+# fails tests for being slow and holds up the release.
+if [[ $mode =~ ^(all|ui|mbp)$ && -z ${CI:-} && ${ALEX_REGRESSION_BUSY_OK:-0} != 1 ]]; then
+  busy=
+  if pgrep -f 'scripts/(ship|release)\.py' >/dev/null 2>&1; then
+    busy="发布检查正在跑"
+  else
+    load=$(LC_ALL=C uptime 2>/dev/null | sed -nE 's/.*load averages?: *([0-9.]+).*/\1/p') || load=
+    cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=
+    if [[ -n $load && -n $cpus ]] && awk -v l="$load" -v c="$cpus" 'BEGIN { exit !(l > c / 2) }'; then
+      busy="本机 1 分钟负载 $load，超过 $cpus 核的一半"
+    fi
+  fi
+  if [[ -n $busy ]]; then
+    echo "没有开始：$busy。等它空下来再跑，或加 ALEX_REGRESSION_BUSY_OK=1 照跑。" >&2
+    exit 75
+  fi
+fi
+unset ALEX_REGRESSION_BUSY_OK
 defer_linux=${ALEX_REGRESSION_DEFER_LINUX:-0}
 unset ALEX_REGRESSION_DEFER_LINUX  # Do not change nested runs exercised by Go tests.
 # Only the explicit live phase below opts in. A manual Playwright shard

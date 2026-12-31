@@ -22,20 +22,21 @@ import (
 // handoff is one turn that starts in a session whose program has not seen the
 // conversation yet.
 type handoff struct {
-	thread  domain.Thread
-	from    domain.Session // where the conversation was until now
-	to      domain.Session
-	upto    domain.MessageID // the last answer it may hear of, if "to" begins another conversation from there
-	said    domain.MessageID // what the turn is asked to do, so it is no history
-	heard   domain.MessageID // the last sentence the session was handed itself
-	with    []string         // the files that come with it anyway
-	why     string           // empty when "to" is "from", which never got to open
-	clean   bool             // the owner wants what was said so far left behind
-	allowed bool             // whoever asks may see this conversation
-	shared  bool             // the turn may know what the owner's own profile says
-	private string           // and what it is told from there
-	taken   *turnInput       // set if "from" broke off in the middle of this very turn
-	task    bool             // a scheduled task asks
+	thread     domain.Thread
+	from       domain.Session // where the conversation was until now
+	to         domain.Session
+	upto       domain.MessageID // the last answer it may hear of, if "to" begins another conversation from there
+	said       domain.MessageID // what the turn is asked to do, so it is no history
+	heard      domain.MessageID // the last sentence the session was handed itself
+	with       []string         // the files that come with it anyway
+	why        string           // empty when "to" is "from", which never got to open
+	clean      bool             // the owner wants what was said so far left behind
+	allowed    bool             // whoever asks may see this conversation
+	shared     bool             // the turn may know what the owner's own profile says
+	private    string           // and what it is told from there
+	taken      *turnInput       // set if "from" broke off in the middle of this very turn
+	task       bool             // a scheduled task asks
+	skipImages bool             // the previous session was too large
 }
 
 // A new session tells nothing about the ones before a session marked like this.
@@ -126,6 +127,9 @@ func carriedFiles(ctx context.Context, h *Hub, m handoff) (files []protocol.Atta
 				continue
 			}
 			seen[a.ID] = true
+			if m.skipImages && strings.HasPrefix(a.ContentType, "image/") {
+				continue
+			}
 			_, refs, e := attachments(ctx, h, []string{a.ID})
 			if e != nil || len(refs) == 0 || len(files) == carriedFileCount || size+a.SizeBytes > carriedFileBytes {
 				left++ // too much, or not kept

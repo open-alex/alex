@@ -37,6 +37,12 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		return "", err
 	}
 	c, open, checks, verified := f.control, f.open, f.checks, f.verified
+	before := c // how far it had got, while a turn runs that has changed nothing yet
+	if c.Job != nil || c.Leftover() != "" || !before.Return() || !before.VerifiedJob() {
+		before = store.MissionControl{}
+	} else {
+		checks = before.DeliveryChecklist()
+	}
 	title := m.Title
 	verdict := say.T("尚未完结")
 	next := say.T("请核对验收条件，或告诉我还需要做什么。")
@@ -75,6 +81,9 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 			return "", err
 		} else if !at.IsZero() {
 			verdict = say.T("本人于 %s 已标记完成，因本人再次发话，事项已重新打开", at.Local().Format("2006-01-02 15:04:05"))
+		}
+		if before.Job != nil {
+			verdict += " · " + reached(ctx, h, before)
 		}
 	}
 	var b strings.Builder
@@ -127,6 +136,9 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		b.WriteString("\n")
 	} else if len(checks) == 0 {
 		b.WriteString(say.T("没有独立检查记录。仅有对话回复无法确认交付。\n\n"))
+	}
+	if left := c.Leftover(); left != "" {
+		fmt.Fprintf(&b, "%s\n\n", left)
 	}
 	if open > 0 {
 		b.WriteString(say.T("还有 %d 个子任务未完成。\n\n", open))

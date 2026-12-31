@@ -15,15 +15,25 @@ import (
 )
 
 // hostedAt has Alex look after hostedRepo on a device.
-func hostedAt(t *testing.T, h *Hub, node domain.NodeID) {
+func hostedAt(t *testing.T, h *Hub, node domain.NodeID, also ...store.ProjectFolder) {
 	t.Helper()
-	id, err := h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: []store.ProjectFolder{{NodeID: node, Path: hostedRepo, VCS: "git"}}})
+	id, err := h.store.SaveProject(t.Context(), store.Project{Name: "app", Folders: append(sameRepoAt(hostedRepo, node), also...)})
 	if err == nil {
 		err = h.store.SetProjectPolicy(t.Context(), id, &store.ProjectPolicy{NodeID: node, Repository: hostedRepo, Check: "regression", CIProbe: "regression", Finish: "commit", Branch: "main", Default: true})
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sameRepoAt says that a path is the same repository on each device. Two
+// devices that merely use the same path are not known to have the same files.
+func sameRepoAt(path string, nodes ...domain.NodeID) (list []store.ProjectFolder) {
+	remote := "https://example.org" + path + ".git"
+	for _, id := range nodes {
+		list = append(list, store.ProjectFolder{NodeID: id, Path: path, VCS: "git", RepositoryID: "repo_" + path, Remote: remote})
+	}
+	return list
 }
 
 func rests(t *testing.T, h *Hub, tid domain.ThreadID) {
@@ -38,7 +48,7 @@ func begins(t *testing.T, cwd string) (h *Hub, mac, mini *stopDevice, his protoc
 	h = newTestHub(t)
 	addTestCollaborator(t, h)
 	mac, mini = newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
-	hostedAt(t, h, "nod_mac")
+	hostedAt(t, h, "nod_mac", sameRepoAt(hostedRepo, "nod_mini")...)
 	res := chat(t, h, "重写登录页", map[string]string{"node": "mac", "harness": "cc", "cwd": cwd})
 	his = mac.dispatched(1)
 	mac.ran(his, "写好了")
@@ -91,7 +101,7 @@ func TestOthersDoNotStopHisTurn(t *testing.T) {
 				h := newTestHub(t)
 				addTestCollaborator(t, h)
 				mac, mini := newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
-				hostedAt(t, h, "nod_mac")
+				hostedAt(t, h, "nod_mac", append(sameRepoAt(hostedRepo, "nod_mini"), sameRepoAt("/work/other", "nod_mac", "nod_mini")...)...)
 				res := chat(t, h, "重写登录页", map[string]string{"node": "mac", "harness": "cc", "cwd": cwd})
 				his := mac.dispatched(1)
 				mac.event(his.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": his.CommandID, "cli_session_ref": "native-his"})
@@ -282,6 +292,7 @@ func TestHisTurnPastTheirsDoesNotStart(t *testing.T) {
 	}
 	t.Run("等着的事项照样醒", func(t *testing.T) {
 		h, mac, mbp := twoDesks(t, hasDirs(hostedRepo))
+		project(t, h, "app 的两份", sameRepoAt(hostedRepo, mac.id, mbp.id)...)
 		res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "支付改造做完后部署到演练站"}, viaLocal)
 		cmd := mac.dispatched(1)
 		target := addMission(t, h, "支付改造")
@@ -1009,6 +1020,7 @@ func TestHowMuchOfTheirsHeIsNotTold(t *testing.T) {
 // of his: it goes on asking, and gets on by itself once it can.
 func TestTheirWordsAreNoAnswerOfHis(t *testing.T) {
 	h, mac, mbp := twoDesks(t, hasDirs(hostedRepo))
+	project(t, h, "app 的两份", sameRepoAt(hostedRepo, mac.id, mbp.id)...)
 	res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "支付改造做完后部署到演练站"}, viaLocal)
 	cmd := mac.dispatched(1)
 	target := addMission(t, h, "支付改造")

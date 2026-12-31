@@ -194,6 +194,13 @@ func (b publishingBoard) find(commit string) (publishingItem, bool) {
 	if i < 0 {
 		return publishingItem{}, false
 	}
+	// A short name may match several revisions. Multiple reports for
+	// one revision are fine, but a different revision cannot end its wait.
+	if !fullCommitID(commit) && slices.ContainsFunc(b.items[i+1:], func(it publishingItem) bool {
+		return it.Commit != b.items[i].Commit && releaseMatches(it.Commit, commit)
+	}) {
+		return publishingItem{}, false
+	}
 	return b.items[i], true
 }
 
@@ -271,6 +278,16 @@ func releaseOf(ctx context.Context, h *Hub, id domain.TriggerID, q waitRequest, 
 	case waitRelease:
 		if came, _ := h.store.GetSystemState(ctx, waitReleaseKey(id)); came != "" {
 			return came
+		}
+		// The page may see a receipt before the next poll. Only the
+		// publisher bound to this wait can vouch for its commit.
+		for _, b := range boards {
+			if b.name == q.Board {
+				if it, ok := b.find(q.Commit); ok && it.State == releaseLive {
+					return releaseLive
+				}
+				break
+			}
 		}
 		return "queued"
 	case "git":

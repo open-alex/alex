@@ -297,6 +297,8 @@ test.describe("项目绑定的仓库", () => {
     const node = (await onMachine("nodes")).nodes[0].ID;
     const project = await onMachine("projects", { name: "计算库", folders: [{ node_id: node, path: repo.path }] });
     await onMachine("projects/policy", { project_id: project.id, policy: { node_id: node, repository: repo.path, check: "go-test", branch: "main", finish: "commit", default: true } }, "PUT");
+    // Small questions follow the default model, which is the built-in one here. Whether he wants to see it first is for Claude to tell.
+    await onMachine("tiers/fast", { candidates: [{ harness: "cc" }] }, "PUT");
     const start = repo.git("rev-parse", "HEAD");
     const { thread_id } = await onMachine("chat/send", { prompt: "改第一行", harness: "cc", cwd: repo.path });
     await expect.poll(() => repo.git("rev-parse", "HEAD"), { timeout: 60_000 }).not.toBe(start);

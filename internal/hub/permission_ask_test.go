@@ -30,8 +30,9 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 		"web": func(t *testing.T, h *Hub) {
 			chat(t, h, "整理值班手册", map[string]string{"harness": "", "tier": "workhorse"})
 		},
-		"home":   func(t *testing.T, h *Hub) { atHome(t, h, "整理值班手册", nil) },
-		"feishu": func(t *testing.T, h *Hub) { tellFeishu(t, h, "om_1", "整理值班手册") },
+		"web, nothing picked": func(t *testing.T, h *Hub) { chat(t, h, "整理值班手册", map[string]string{"harness": ""}) },
+		"home":                func(t *testing.T, h *Hub) { atHome(t, h, "整理值班手册", nil) },
+		"feishu":              func(t *testing.T, h *Hub) { tellFeishu(t, h, "om_1", "整理值班手册") },
 		"schedule": func(t *testing.T, h *Hub) {
 			comesDue(t, h, newTask(t, h, nil))
 		},
@@ -49,13 +50,14 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 		}
 	}
 
-	// Without a tier Alex takes a device first and then what runs there.
+	// Without a tier Alex takes a device first and then what runs there. Work that names
+	// neither goes by the default model, "auto" is how to ask for whoever can do it.
 	for tier, want := range map[string]domain.HarnessKind{"default": domain.HarnessFake, "auto": domain.HarnessAgy} {
 		t.Run("no tier at all, "+tier, func(t *testing.T) {
 			h := newTestHub(t)
 			inSettings(t, h, tier)
 			mac := newStopDevice(t, h, "mac", runs(domain.HarnessAgy, domain.HarnessFake))
-			if _, err := h.Send(t.Context(), SendRequest{Channel: "web", ExternalChatID: "main", Prompt: "整理值班手册"}); err != nil {
+			if _, err := h.Send(t.Context(), SendRequest{Channel: "web", ExternalChatID: "main", Harness: "auto", Prompt: "整理值班手册"}); err != nil {
 				t.Fatal(err)
 			}
 			if cmd := mac.dispatched(1); cmd.Harness != want {
@@ -68,7 +70,7 @@ func TestAskPassesOverWhoWouldNotAsk(t *testing.T) {
 		inSettings(t, h, "default")
 		mac, mini := newStopDevice(t, h, "mac", runs(domain.HarnessAgy)), newStopDevice(t, h, "mini", runs(domain.HarnessFake))
 		for n := 1; n <= 2; n++ {
-			if _, err := h.Send(t.Context(), SendRequest{Channel: "web", ExternalChatID: "main", Prompt: "整理值班手册"}); err != nil {
+			if _, err := h.Send(t.Context(), SendRequest{Channel: "web", ExternalChatID: "main", Harness: "auto", Prompt: "整理值班手册"}); err != nil {
 				t.Fatal(err)
 			}
 			mini.done(mini.dispatched(n))

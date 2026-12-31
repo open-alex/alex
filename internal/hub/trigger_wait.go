@@ -263,7 +263,7 @@ func replaceQueued(ctx context.Context, h *Hub, it store.MissionMailboxItem, f s
 	h.mu.Lock()
 	_, waits := h.recoveries[it.ID] // since Alex began anew, until its device is back
 	h.mu.Unlock()
-	if !queued && !(recovering && waits) {
+	if !queued && (!recovering || !waits) {
 		return false, nil
 	}
 	f.Status, f.Turn, f.Why = store.FollowupHeld, "", ""

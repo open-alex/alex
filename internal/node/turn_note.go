@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
@@ -120,27 +121,87 @@ func (n turnNote) refusal() error {
 	return say.Errorf("这一轮开始或结束时，仓库正%s到一半，不能自动撤销", say.T(halfway[n.Why]))
 }
 
-// unfinished tells what Git is in the middle of here.
-func (g gitDir) unfinished(ctx context.Context) why {
-	g = gitDir{root: g.root}
+// midwayMarks are the files Git leaves while it is in the middle of something.
+var midwayMarks = []struct {
+	name string
+	why
+}{{"rebase-merge", whyRebase}, {"rebase-apply", whyRebase}, {"MERGE_HEAD", whyMerge}, {"CHERRY_PICK_HEAD", whyPick}, {"REVERT_HEAD", whyRevert}}
+
+// seen is the index of the last look a turn took at a checkout byte for byte, next to
+// the owner's. It spares the next turn reading the files that are still the same. The
+// owner's own index cannot: it goes by what Git made of line ends when he staged them.
+const seen = "alex-seen"
+
+const clockTick = 50 * time.Millisecond // more than the times of files can be behind the clock
+
+// recall begins the index with that one, and remember keeps it for the next turn. Both
+// are for a look byte for byte only: what Git makes of the files can be another thing by
+// then. Without it a turn takes longer and finds the same.
+//
+// Git knows a changed file by its size and its times, in whole seconds. So an index is
+// kept only if the last change of its files was over before the second in which the look
+// began: whatever is changed later then has a later time, which no program can set back.
+func (g gitDir) recall(ctx context.Context) {
+	if last, err := g.place(ctx, seen); err == nil {
+		_ = copyIndex(last, g.index)
+	}
+}
+
+func (g gitDir) remember(ctx context.Context, began, changed time.Time) {
+	kept, err := g.place(ctx, seen)
+	if err != nil || changed.Unix() >= began.Add(-clockTick).Unix() {
+		return
+	}
+	mine := kept + "-" + filepath.Base(g.index) // another conversation may begin here just now
+	if err := copyIndex(g.index, mine); err == nil {
+		_ = os.Rename(mine, kept)
+	}
+}
+
+// placed asks at once where Git keeps what a turn has to know of. That stays the same
+// while it begins; what is there is looked at each time.
+func (g gitDir) placed(ctx context.Context) gitDir {
+	if g.places != nil {
+		return g
+	}
+	names := []string{"index", "info/attributes", seen}
+	for _, m := range midwayMarks {
+		names = append(names, m.name)
+	}
 	args := []string{"rev-parse", "--path-format=absolute"}
-	marks := []struct {
-		name string
-		why
-	}{{"rebase-merge", whyRebase}, {"rebase-apply", whyRebase}, {"MERGE_HEAD", whyMerge}, {"CHERRY_PICK_HEAD", whyPick}, {"REVERT_HEAD", whyRevert}}
-	for _, m := range marks {
-		args = append(args, "--git-path", m.name)
+	for _, name := range names {
+		args = append(args, "--git-path", name)
 	}
-	paths, err := g.run(ctx, args...)
-	if err != nil {
-		return whyUnknown
-	}
-	for i, path := range strings.Split(paths, "\n") {
-		if _, err := os.Lstat(path); err == nil {
-			return marks[i].why
+	said, err := gitDir{root: g.root}.run(ctx, args...)
+	if at := strings.Split(said, "\n"); err == nil && len(at) == len(names) { // not if there is a line break in one
+		g.places = map[string]string{}
+		for i, name := range names {
+			g.places[name] = at[i]
 		}
 	}
-	if open, err := g.run(ctx, "ls-files", "-u"); err != nil || open != "" {
+	return g
+}
+
+// place is where Git keeps something of the owner's: no other index is spoken of.
+func (g gitDir) place(ctx context.Context, name string) (string, error) {
+	if at := g.places[name]; at != "" {
+		return at, nil
+	}
+	return gitDir{root: g.root}.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", name)
+}
+
+// unfinished tells what Git is in the middle of here.
+func (g gitDir) unfinished(ctx context.Context) why {
+	g = g.placed(ctx)
+	for _, m := range midwayMarks {
+		at, err := g.place(ctx, m.name)
+		if err != nil {
+			return whyUnknown
+		} else if _, err := os.Lstat(at); err == nil {
+			return m.why
+		}
+	}
+	if open, err := (gitDir{root: g.root}).run(ctx, "ls-files", "-u"); err != nil || open != "" {
 		return whyUnmerged
 	}
 	return ""
@@ -160,22 +221,24 @@ func (g gitDir) midway(ctx context.Context) (string, error) {
 // asTheyAre looks at files byte for byte, whatever Git is told to make of them
 // on the way in. Where that cannot be had, the look is an ordinary one.
 func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
-	g := gitDir{root: root}
+	g := gitDir{root: root}.placed(ctx)
 	why, err := g.special(ctx)
 	if err != nil {
 		return g, turnNote{Why: whyUnknown}
 	} else if why != "" {
 		return g, turnNote{Why: why}
 	}
-	n := lookAt(ctx, root)
-	return n.dir(root), n
+	n, places := lookAt(ctx, root), g.places
+	g = n.dir(root)
+	g.places = places
+	return g, n
 }
 
 // dir looks at the files the way the snapshots of the turn did.
 func (n turnNote) dir(root string) gitDir {
 	g := gitDir{root: root}
 	if n.Exact != "" {
-		for _, set := range []string{"core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fileMode=true", "core.symlinks=true", "core.checkStat=default", "core.trustctime=true", "core.splitIndex=false"} {
+		for _, set := range []string{"core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fileMode=true", "core.symlinks=true", "core.checkStat=default", "core.ignoreStat=false", "core.trustctime=true", "core.splitIndex=false"} {
 			g.flags = append(g.flags, "-c", set)
 		}
 		g.env = []string{"GIT_ATTR_SOURCE=" + n.Exact, "GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1"}
@@ -184,18 +247,18 @@ func (n turnNote) dir(root string) gitDir {
 }
 
 // staged keeps what is in the owner's index, on top of the commit he is at.
-func (g gitDir) staged(ctx context.Context) (string, error) {
+func (g gitDir) staged(ctx context.Context, at string) (string, error) {
 	tree, err := g.indexTree(ctx)
 	if err != nil {
 		return "", err
 	}
-	return g.commit(ctx, tree, "alex index", g.head(ctx))
+	return g.commit(ctx, tree, "alex index", at)
 }
 
 // indexTree is the tree of what the owner has staged. Git notes in the index that
 // it wrote that tree, so it gets a copy of his.
 func (g gitDir) indexTree(ctx context.Context) (string, error) {
-	own, err := gitDir{root: g.root}.run(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	own, err := g.place(ctx, "index")
 	if err != nil {
 		return "", err
 	}
@@ -211,11 +274,12 @@ func (g gitDir) indexTree(ctx context.Context) (string, error) {
 	return g.run(ctx, "write-tree", "--missing-ok")
 }
 
-// look takes down what the snapshot in the index of g leaves out.
-func (n *turnNote) look(ctx context.Context, g gitDir) error {
+// look takes down what the snapshot in the index of g leaves out, and tells when the
+// last of its files has changed.
+func (n *turnNote) look(ctx context.Context, g gitDir) (last time.Time, err error) {
 	files, err := g.list(ctx, "ls-files", "-s", "-z")
 	if err != nil {
-		return err
+		return last, err
 	}
 	n.Modes = map[string]fs.FileMode{}
 	seen := map[string]bool{".": true}
@@ -223,22 +287,25 @@ func (n *turnNote) look(ctx context.Context, g gitDir) error {
 		about, name, _ := strings.Cut(line, "\t")
 		mode, _, _ := strings.Cut(about, " ")
 		if mode != gitlink {
-			if err := n.mode(n.Modes, g.root, name, defaultModes[mode]); err != nil {
-				return err
+			changed, err := n.mode(n.Modes, g.root, name, defaultModes[mode])
+			if err != nil {
+				return last, err
+			} else if changed.After(last) {
+				last = changed
 			}
 		}
 		for dir := path.Dir(name); !seen[dir]; dir = path.Dir(dir) {
 			seen[dir] = true
-			if err := n.mode(n.Modes, g.root, dir+"/", 0o755); err != nil {
-				return err
+			if _, err := n.mode(n.Modes, g.root, dir+"/", 0o755); err != nil {
+				return last, err
 			}
 		}
 	}
 	if n.Dirs, err = g.list(ctx, "ls-files", "-o", "--exclude-standard", "--directory", "-z"); err != nil {
-		return err
+		return last, err
 	}
 	n.Ignored, err = g.ignored(ctx)
-	return err
+	return last, err
 }
 
 // ignored lists the files Git does not look at. One that is a directory ends
@@ -253,15 +320,17 @@ func (g gitDir) ignored(ctx context.Context) (names []string, err error) {
 	return names, err
 }
 
-func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.FileMode) error {
+func (*turnNote) mode(into map[string]fs.FileMode, root, name string, plain fs.FileMode) (changed time.Time, err error) {
 	info, err := os.Lstat(filepath.Join(root, name))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return changed, nil
+	} else if err != nil {
+		return changed, err
 	}
-	if err == nil && info.Mode()&fs.ModeSymlink == 0 && permissions(info) != plain {
+	if info.Mode()&fs.ModeSymlink == 0 && permissions(info) != plain {
 		into[name] = permissions(info)
 	}
-	return err
+	return changedAt(info), nil
 }
 
 func permissions(info fs.FileInfo) fs.FileMode {
@@ -288,7 +357,7 @@ func (n *turnNote) leave(ctx context.Context, g gitDir, c turnChanges) error {
 	n.Left = map[string]fs.FileMode{}
 	for _, f := range changed {
 		if f.Is.Blob != "" {
-			if err := n.mode(n.Left, g.root, f.Path, defaultModes[f.Is.Mode]); err != nil {
+			if _, err := n.mode(n.Left, g.root, f.Path, defaultModes[f.Is.Mode]); err != nil {
 				return err
 			}
 		}

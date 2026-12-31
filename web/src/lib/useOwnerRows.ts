@@ -139,17 +139,19 @@ function fold(row: HTMLElement) {
   };
 }
 
-/** 在本人眼前停满这么久才算数，页面在后台时不算。 */
+/** 在本人眼前停满这么久才算数，页面在后台时不算。从真正画出来的那一帧算起，机器忙时画得晚，不能算在里面。 */
 export function onceShown(then: () => void) {
-  let id = 0;
+  let id = 0, frame = 0;
   const start = () => {
     window.clearTimeout(id);
-    if (!document.hidden) id = window.setTimeout(then, STILL_MS);
+    cancelAnimationFrame(frame);
+    if (!document.hidden) frame = requestAnimationFrame(() => { id = window.setTimeout(then, STILL_MS); });
   };
   start();
   document.addEventListener("visibilitychange", start);
   return () => {
     window.clearTimeout(id);
+    cancelAnimationFrame(frame);
     document.removeEventListener("visibilitychange", start);
   };
 }
@@ -230,10 +232,13 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     for (const el of outer) seen.observe(el);
     const panes = outer.filter((el) => el.matches(PANE));
     for (const el of panes) el.addEventListener("scroll", look, { passive: true });
+    // 新到的一条是滑进来的，滑动不会惊动上面那两样。停下时量一次，不然要等到按下去才发现，好好的一下就不算了。
+    for (const el of panes) el.addEventListener("animationend", look);
     document.addEventListener("visibilitychange", look);
     return () => {
       seen.disconnect();
       for (const el of panes) el.removeEventListener("scroll", look);
+      for (const el of panes) el.removeEventListener("animationend", look);
       document.removeEventListener("visibilitychange", look);
       cancelAnimationFrame(settling.current);
       cancelAnimationFrame(timers.current.look);

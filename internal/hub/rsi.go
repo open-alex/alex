@@ -83,7 +83,7 @@ func (h *Hub) RunRSIPatrol(ctx context.Context) ([]RSIProposal, error) {
 	add := func(kind, source, severity, title, evidence, advice string) {
 		found = append(found, RSIProposal{ID: noticeID(kind, source), Kind: kind, Severity: severity, Title: title, Evidence: evidence, Recommendation: advice, CreatedAt: now})
 	}
-	sum, err := h.store.GetTelemetrySummary(ctx)
+	sum, err := h.store.TurnPrefixReuse(ctx)
 	if err != nil {
 		return nil, err
 	}

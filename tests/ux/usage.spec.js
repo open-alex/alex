@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, stopLearning } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { runBy } from "./home.js";
 
@@ -81,6 +81,7 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
     candidates: [{ harness: "cc", model: "title-test", allowed_node_ids: ["office"] }],
   } });
   expect(tier.ok(), await tier.text()).toBeTruthy();
+  await stopLearning(request);
   await page.goto("/telemetry");
   await expect(page.getByText(/Codex 和 Antigravity 不报价格/)).toBeVisible(); // so nobody counts on the limit there
   await button(page, "调整上限").click();

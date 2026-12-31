@@ -12,10 +12,10 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-func wantHostChoice(t *testing.T, h *Hub, body map[string]any) hostChoice {
+func wantHostChoice(t *testing.T, h *Hub, body map[string]any) hostChoiceError {
 	t.Helper()
 	w := webCall(t, h, "POST", "/api/v1/chat/send", body, viaDomain)
-	var c hostChoice
+	var c hostChoiceError
 	if w.Code != http.StatusConflict || json.Unmarshal(w.Body.Bytes(), &c) != nil || c.Reason == "" {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

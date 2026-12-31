@@ -71,7 +71,7 @@ func personalPage(ctx context.Context, h *Hub, s store.PersonalSource, part stri
 	}
 	// A previous Node may only understand combined pages. Use those once,
 	// never run an extra combined read as a history or repair pass.
-	if p.Part != part && !(p.Part == "" && part == larkarchive.Changes) {
+	if p.Part != part && (p.Part != "" || part != larkarchive.Changes) {
 		return larkarchive.Page{}, store.ErrPersonalChanged
 	}
 	if q.Recover {
@@ -217,7 +217,7 @@ func watchPersonal(ctx context.Context, h *Hub) {
 			}
 			for _, s := range list {
 				when, seen := due[s.ID]
-				if running[s.ID] || now.Before(when) && !(s.Enabled && s.Resuming && s.Problem == "") {
+				if running[s.ID] || now.Before(when) && (!s.Enabled || !s.Resuming || s.Problem != "") {
 					continue
 				}
 				if !seen && s.Enabled && (s.Binding.Provider == "openlark" || s.Binding.LiveOnly) {

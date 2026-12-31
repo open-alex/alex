@@ -949,6 +949,7 @@ export interface Stopping {
   detail: string;
   /** Retrying the same request would fail again. */
   change_input?: boolean;
+  fresh_session?: boolean;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */
@@ -1786,6 +1787,8 @@ export interface PatrolReport {
   conflicts: string[] | null;
   suggestions: string[] | null;
   missing_sources: number;
+  /** 办完了、还没写成条目的事。 */
+  waiting: number;
   last_error?: string;
   reports: { at: string;checked: number;changes: number;archived: number;conflicts: number;weekly: boolean;monthly: boolean }[] | null;
 }
@@ -1810,6 +1813,8 @@ export interface KnowledgeEntry {
   asks_public?: boolean;
   /** 标题和正文的指纹。 */
   digest: string;
+  /** 标题和正文之外还能搜到它的词。 */
+  words?: string[];
 }
 
 export interface MemoryEntry {

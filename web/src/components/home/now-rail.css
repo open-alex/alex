@@ -28,6 +28,8 @@
 .home-rail .ax-task-row:has(.desk-primary) > .ax-desk-acts {
   grid-column: 2; grid-row: 1; align-self: end; z-index: 1; flex-wrap: nowrap;
 }
+/* The room the buttons leave for the bin lies over it, so the bin has to be on top. */
+.home-rail .ax-task-row:has(.desk-primary) > [data-delete-mission] { z-index: 1; }
 .home-rail .ax-task-row:has(.desk-primary) > details { grid-column: 1 / -1; }
 @media (min-width: 768px) {
   .home-rail .ax-task-row:has(> .ax-desk-acts) .desk-meta { margin-right: 124px; }

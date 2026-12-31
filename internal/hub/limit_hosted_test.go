@@ -241,7 +241,7 @@ func TestWhatHeDecidesAboutAHalfDoneChange(t *testing.T) {
 			if r := webCall(s.t, s.h, http.MethodPatch, "/api/v1/threads/"+string(tid), map[string]any{"archived": true}, viaLocal); r.Code != 200 {
 				s.t.Fatalf("%d %s", r.Code, r.Body)
 			}
-		}, "等你", 1},
+		}, "", 1}, // it goes off his lists with the conversation
 	} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
@@ -260,7 +260,7 @@ func TestWhatHeDecidesAboutAHalfDoneChange(t *testing.T) {
 			if lane != c.lane || c.lane == "等你" && !strings.Contains(detail, halfOfIt) {
 				t.Errorf("显示在「%s」：%s", lane, detail)
 			}
-			if told := strings.Join(toldIn(t, s.h, tid), "\n"); strings.Contains(told, halfOfIt) != (c.lane == "等你") {
+			if told := strings.Join(toldIn(t, s.h, tid), "\n"); strings.Contains(told, halfOfIt) != (c.lane == "等你" || c.lane == "") {
 				t.Errorf("说的是 %q", told)
 			}
 			s.later(10*time.Hour + time.Minute)
@@ -270,6 +270,18 @@ func TestWhatHeDecidesAboutAHalfDoneChange(t *testing.T) {
 			}
 			if left := s.left(); len(left) != c.left {
 				t.Errorf("没提交的是 %v", left)
+			}
+			if c.lane != "" {
+				return
+			}
+			// It is not forgotten: with the conversation he gets it back as it was.
+			if r := webCall(t, s.h, http.MethodPatch, "/api/v1/threads/"+string(tid), map[string]any{"archived": false}, viaLocal); r.Code != 200 {
+				t.Fatalf("%d %s", r.Code, r.Body)
+			}
+			s.settle()
+			s.wants(mid, "等你", "failed", "还有 1 个文件改了没提交：login.go")
+			if turn := s.running(); turn != nil {
+				t.Errorf("取回来就接着做了：%s", turn.cmd.UserPrompt)
 			}
 		})
 	}

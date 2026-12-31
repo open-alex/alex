@@ -71,8 +71,8 @@ type SpokenTurn struct {
 
 // SpokenTurn finds the sentence behind whatever a session does right now. A
 // turn another executor took over belongs to the sentence it was begun with, and
-// what was said while it runs belongs to it too. sql.ErrNoRows means no turn is
-// running there.
+// what was said while it runs belongs to it too, unless it was moved to another
+// conversation since. sql.ErrNoRows means no turn is running there.
 func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (SpokenTurn, error) {
 	var t SpokenTurn
 	var begun, latest string
@@ -82,7 +82,8 @@ func (s *Store) SpokenTurn(ctx context.Context, session domain.SessionID) (Spoke
  LEFT JOIN system_state begun ON begun.key='owner-word:'||json_extract(i.item,'$.input_message_id')
  LEFT JOIN messages m ON m.recalled=0 AND m.rowid=(SELECT MAX(u.rowid) FROM messages u
    WHERE u.thread_id=json_extract(i.item,'$.thread_id') AND u.sender_type='user' AND u.sender_id<>'handoff'
-   AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.rowid AND json_extract(n.item,'$.input_message_id')=u.id))
+   AND NOT EXISTS(SELECT 1 FROM instructions n WHERE n.rowid>i.rowid AND json_extract(n.item,'$.input_message_id')=u.id)
+   AND NOT EXISTS(SELECT 1 FROM routes r WHERE r.message_key=u.external_msg_id AND u.external_msg_id<>'' AND r.moved_to<>''))
  LEFT JOIN system_state latest ON latest.key='owner-word:'||m.id
  WHERE i.session_id=? AND i.delivery='sent' AND i.status='in_flight' ORDER BY i.rowid DESC LIMIT 1`, string(session)).
 		Scan(&t.Command, &t.ProjectID, &t.Scope, &begun, &t.Message, &t.Text, &latest, &t.Proved, &t.Picked)

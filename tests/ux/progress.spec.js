@@ -525,7 +525,7 @@ for (const width of [1440, 390])
         await expect(mine(page)).toBeInViewport({ ratio: 1 });
         await expect(page).toHaveURL("/");
       }
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 3));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 3));
       await expect(page.locator("[data-doing]")).toHaveCount(3);
       await fits(page);
       await capture(page, "three-sent");
@@ -617,7 +617,7 @@ for (const width of [1440, 390])
       await expect(mine(page)).toContainText("核对发布清单 [FAKE:SLOW]");
       await expect(mine(page)).toBeInViewport({ ratio: 1 });
       await expect(place(page)).toBeVisible();
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await capture(page, "sorted");
       // 离开再回来，还在安排的那句也看得到。
       let answer;
@@ -630,7 +630,7 @@ for (const width of [1440, 390])
       await expect(going(page)).toContainText("整理值班手册 [FAKE:SLOW]");
       await expect(box(page)).toHaveValue("");
       answer();
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 2));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 2));
       await expect(going(page)).toHaveCount(0);
       expect(service.asked.map((one) => one.said)).toEqual(["核对发布清单 [FAKE:SLOW]", "整理值班手册 [FAKE:SLOW]"]);
     });
@@ -888,7 +888,7 @@ for (const width of [1440, 390])
         before.report(await before.turn(), "session.started", {});
       }
       await page.goto("/");
-      await expect(count(page, "doing")).toHaveText(tally("正在做", 2));
+      await expect(count(page, "doing")).toHaveText(tally("在做", 2));
       await expect(broken).toHaveCount(0);
       // 设备重启，回来时手上已经没有这两轮。页面没有重开。
       before.leave();
@@ -1184,20 +1184,21 @@ for (const width of [390, 1440])
     const status = async (id) => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mission.Status;
     const row = (name) => page.locator("[data-progress-card]").filter({ hasText: name });
     const drop = (name) => row(name).getByRole("button", { name: "删除事项：" + name }).click();
-    if (width > 1000) {
-      await page.goto("/");
-      // 待开始的目标在首页归入「没做完」，默认展开。
-      const idle = page.locator("[data-task-group=failed]");
-      await expect(idle.locator("summary")).toContainText("没做完");
-      await expect(idle.getByRole("button", { name: "删除事项：按错的一件" })).toBeVisible();
-      await capture(page, "side");
-      await drop("按错的一件");
-      await expect(row("按错的一件")).toHaveCount(0);
-      expect(await status(slip)).toBe("archived");
-      await page.locator(".toast").getByRole("button", { name: "撤销" }).click();
-      await expect(row("按错的一件")).toHaveCount(1);
-      expect(await status(slip)).toBe("active");
-    }
+    await page.goto("/");
+    // 桌面在右栏，手机从顶上打开抽屉，是同一份清单。
+    if (width < 1000) await page.locator(".hm-mtop").getByRole("button", { name: "任务清单", exact: true }).click();
+    // 待开始的目标在首页归入「没做完」，默认展开。
+    const idle = page.locator("[data-task-group=failed]");
+    await expect(idle.locator("summary")).toContainText("没做完");
+    await expect(idle.getByRole("button", { name: "删除事项：按错的一件" })).toBeVisible();
+    await capture(page, "side");
+    await drop("按错的一件");
+    await expect(row("按错的一件")).toHaveCount(0);
+    expect(await status(slip)).toBe("archived");
+    await capture(page, "undo");
+    await page.locator(".toast").getByRole("button", { name: "撤销" }).click();
+    await expect(row("按错的一件")).toHaveCount(1);
+    expect(await status(slip)).toBe("active");
     await page.goto("/progress?show=idle");
     await capture(page, "idle");
     await drop("测试残留");

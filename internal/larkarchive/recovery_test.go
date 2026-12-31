@@ -38,7 +38,7 @@ func TestOpenLarkInterruptedSubscription(t *testing.T) {
 			if wsjson.Read(r.Context(), c, &req) != nil {
 				return
 			}
-			respond := func(v any) { _ = wsjson.Write(r.Context(), c, map[string]any{"id": req.ID, "result": v}) }
+			respond := func(v any) { _ = wsjson.Write(r.Context(), c, map[string]any{"id": req.ID, "result": v}) } //nolint:contextcheck // the request's own
 			switch req.Method {
 			case "hello":
 				respond(json.RawMessage(`{"protocol":"openlark/0","account":{"tenant":{"id":"org"},"user":{"id":"owner"},"session":"ok"},"features":["changes.v1"],"scopes":["messages.read"]}`))

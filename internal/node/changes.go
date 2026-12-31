@@ -91,6 +91,7 @@ func (d *Daemon) changesBegin(ctx context.Context, sid domain.SessionID, root st
 }
 
 func (d *Daemon) beginWithPreview(ctx context.Context, sid domain.SessionID, root, preview string, theirs ...Change) error {
+	began := time.Now()
 	if err := d.arrive(ctx, sid, root); err != nil {
 		return err
 	}
@@ -103,7 +104,10 @@ func (d *Daemon) beginWithPreview(ctx context.Context, sid domain.SessionID, roo
 	}
 	_, _ = os.Remove(g.index), os.Remove(g.index+".lock")
 	n.At = g.head(ctx)
-	onto, err := g.staged(ctx)
+	if n.Exact != "" {
+		g.recall(ctx)
+	}
+	onto, err := g.staged(ctx, n.At)
 	if err != nil {
 		onto, n.Why = n.At, cmp.Or(n.Why, whyUnmerged)
 	}
@@ -111,9 +115,11 @@ func (d *Daemon) beginWithPreview(ctx context.Context, sid domain.SessionID, roo
 		return err
 	}
 	if n.Why == "" {
-		if err := n.look(ctx, g); err != nil {
+		if changed, err := n.look(ctx, g); err != nil {
 			Log.Printf("%q cannot offer to undo this turn of %s: %v", d.cfg.NodeName, sid, err)
 			n.Why = whyUnknown
+		} else {
+			g.remember(ctx, began, changed)
 		}
 	}
 	return d.journal.began(ctx, sid, root, n)
@@ -162,7 +168,7 @@ func (d *Daemon) changesEnd(ctx context.Context, sid domain.SessionID, late bool
 	}
 	ended := c
 	if ended.running = ""; was != tree {
-		staged, err := g.staged(ctx)
+		staged, err := g.staged(ctx, g.head(ctx))
 		if err != nil {
 			n.Why = cmp.Or(n.Why, whyUnmerged)
 		}
@@ -475,11 +481,12 @@ func (d *Daemon) serveChanges(ctx context.Context, c *websocket.Conn, msg protoc
 type gitDir struct {
 	root, index string
 	flags, env  []string
+	places      map[string]string // see placed
 }
 
 func (g gitDir) command(ctx context.Context, args ...string) *exec.Cmd {
 	full := SafeGitArgs(slices.Concat([]string{"-c", "core.quotepath=off", "-C", g.root, "--work-tree=" + g.root}, g.flags, args)...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd := gitCommand(ctx, full...)
 	cmd.Cancel, cmd.WaitDelay = func() error { return cmd.Process.Signal(syscall.SIGTERM) }, 2*time.Second // it takes its locks along
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Alex", "GIT_AUTHOR_EMAIL=alex@local", "GIT_COMMITTER_NAME=Alex", "GIT_COMMITTER_EMAIL=alex@local")
 	if g.index != "" {

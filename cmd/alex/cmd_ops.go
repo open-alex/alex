@@ -551,7 +551,7 @@ func runTriggerCmd(ctx context.Context, cfg appConfig, args []string) error {
 		var resp struct {
 			Triggers []domain.Trigger `json:"triggers"`
 		}
-		if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/triggers", nil, &resp); err != nil {
+		if err := httpDoJSON(ctx, http.MethodGet, cfg.HubURL+"/api/v1/triggers?all=1", nil, &resp); err != nil {
 			return err
 		}
 		if cfg.JSONOut {

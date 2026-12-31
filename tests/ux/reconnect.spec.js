@@ -1118,7 +1118,7 @@ test("首页断开后，右上角写连不上、进度变灰，不再写成此�
   const now = page.locator(".sh-frame .topbar .host-chip");
   const strip = page.locator("[data-work-panel]");
   const device = page.locator("[data-doing] [data-live-activity-header]");
-  await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
+  await expect(count(page, "doing")).toHaveText(tally("在做", 1));
   await expect(device).toBeVisible();
   await expect(now).toHaveCount(0);
   await expect(strip).toHaveCSS("opacity", "1");
@@ -1149,5 +1149,5 @@ test("首页断开后，右上角写连不上、进度变灰，不再写成此�
   await expect(again).toHaveCount(0);
   await expect(page.locator("[data-mine]")).toContainText("整理值班手册");
   await expect(page.locator("[data-progress-stale]")).toHaveCount(0, { timeout: 30000 });
-  await expect(count(page, "doing")).toHaveText(tally("正在做", 1));
+  await expect(count(page, "doing")).toHaveText(tally("在做", 1));
 });
