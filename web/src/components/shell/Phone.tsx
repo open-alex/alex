@@ -46,7 +46,7 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   };
   // 对话不在底栏上时，抽屉是从「更多」里打开的。
   const talks = bar.includes(TALKS) ? from : last;
-  return (
+  return (<>
     <LookRoot className="sh-phone" left={false} right={false}>
       <div className="mob-bnav-wrap">
         <div className="mob-bnav-dock">
@@ -76,9 +76,10 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
         <Item icon="sort" name={t`调整菜单`} onPick={() => setOpen("set")} />
       </Menu>
       <NavSheet open={open === "set"} onClose={close} anchor={last} list={kept} put={put} />
-      <LookPortal><Toasts /></LookPortal>
     </LookRoot>
-  );
+    {/* 单独一层：页面自己的抽屉比底栏高，说一声的和它带的「撤销」不能被抽屉盖住。 */}
+    <LookRoot className="sh-toasts" left={false} right={false}><LookPortal><Toasts /></LookPortal></LookRoot>
+  </>);
 }
 
 const Face = ({ icon, name, children }: { icon: IconName; name: string; children?: ReactNode }) => <><span className="mob-btab-ic"><Icon name={icon} />{children}</span><span>{name}</span></>;
