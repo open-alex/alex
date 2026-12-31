@@ -36,7 +36,7 @@ export function ProfileBot({ profile }: { profile: ProfileInfo }) {
           <FeishuScan begin={() => profilesApi.scan(profile.id)} ask={(session) => profilesApi.scanned(profile.id, session)} onEnd={(done) => void end(!!done)} />
         ) : !bot ? (
           <>
-            <p className={quiet}>{t`扫一次码，飞书就给这份 profile 建一个新的机器人，建好自动连上。`}</p>
+            <p className={quiet}>{t`扫一次码，飞书就给这份机器人档案建一个新的机器人，建好自动连上。`}</p>
             <Button className="self-start" size="sm" variant="primary" icon={<QrCode className="size-3.5" strokeWidth={1.75} />} onClick={() => setScanning(true)}>{t`扫码建机器人`}</Button>
           </>
         ) : (

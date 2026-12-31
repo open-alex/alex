@@ -1,9 +1,12 @@
 package node
 
 import (
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,5 +47,44 @@ func TestEarlierFilesAreNotWaitedForForever(t *testing.T) {
 	d.cfg.HubWSURL = "ws://127.0.0.1:1"
 	if _, _, err := d.stageFiles(t.Context(), &p, 300*time.Millisecond); err == nil {
 		t.Error("began without the file it was about")
+	}
+}
+
+func TestLargeScreenshotsFitTheModel(t *testing.T) {
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := png.Encode(w, image.NewRGBA(image.Rect(0, 0, 4200, 420))); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+	d.cfg.HubWSURL = "ws" + strings.TrimPrefix(srv.URL, "http")
+	p := protocol.DispatchCommandParams{SessionID: "ses_pic", Harness: "cc", Attachments: []protocol.AttachmentRef{
+		{ID: "ast_pic", Name: "wide.png", ContentType: "image/png"}, {ID: "ast_old", Name: "earlier.png", ContentType: "image/png", Earlier: true},
+	}}
+	staged, _, err := d.stageFiles(t.Context(), &p, time.Second*5)
+	if err != nil || len(staged) != 2 {
+		t.Fatal(staged, err)
+	}
+	for _, a := range staged {
+		original := filepath.Join(filepath.Dir(a.LocalPath), a.Name)
+		f, err := os.Open(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, _, err := image.DecodeConfig(f)
+		f.Close()
+		if err != nil || src.Width != 4200 || a.ContentType != "image/jpeg" {
+			t.Errorf("original %v, preview %v, err %v", src, a, err)
+		}
+		f, err = os.Open(a.LocalPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := image.DecodeConfig(f)
+		f.Close()
+		if err != nil || cfg.Width != 2000 || cfg.Height != 200 {
+			t.Errorf("%+v %v", cfg, err)
+		}
 	}
 }

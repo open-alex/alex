@@ -58,6 +58,7 @@ type DaemonConfig struct {
 // and drives registered HarnessAdapters.
 type Daemon struct {
 	grant          *protocol.WorkspaceGrant
+	openRoots      []string   // where the grant does not hold, see readOpenRoots
 	made           sync.Map   // directories made for a project since the start, by path
 	eventMu        sync.Mutex // journal order, reconnect replay and live delivery
 	activeCommands map[domain.SessionID]string
@@ -107,6 +108,10 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
+	open, err := readOpenRoots(cfg.NodeDir)
+	if err != nil {
+		Log.Printf("%q keeps to its grant everywhere: %v", cfg.NodeName, err)
+	}
 	j, err := OpenJournal(ctx, filepath.Join(cfg.NodeDir, "journal.db"))
 	if err != nil {
 		return nil, err
@@ -121,7 +126,7 @@ func NewDaemon(ctx context.Context, cfg DaemonConfig) (*Daemon, error) {
 	if cfg.WatchdogIdle <= 0 {
 		cfg.WatchdogIdle = time.Minute
 	}
-	d := &Daemon{grant: grant,
+	d := &Daemon{grant: grant, openRoots: open,
 		activeCommands: make(map[domain.SessionID]string),
 		dirSlots:       make(chan struct{}, 4),
 		cfg:            cfg,

@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/program"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 	"github.com/open-alex/alex/internal/version"
 )
 
@@ -25,7 +26,7 @@ func TestProgramStage(t *testing.T) {
 	old := bytes.Repeat([]byte("before"), 200)
 	next := append(bytes.Clone(old), '!')
 	next[15]++
-	if err := os.WriteFile(exe, old, 0700); err != nil {
+	if err := testprog.WriteFile(exe, old, 0700); err != nil {
 		t.Fatal(err)
 	}
 	digest := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -123,7 +124,7 @@ func TestProgramStageRoundTrip(t *testing.T) {
 	for i := range base {
 		base[i] = byte(rng.Uint32())
 	}
-	if err := os.WriteFile(exe, base, 0700); err != nil {
+	if err := testprog.WriteFile(exe, base, 0700); err != nil {
 		t.Fatal(err)
 	}
 	next := append([]byte("insert"), base...)

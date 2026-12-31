@@ -159,6 +159,8 @@
 
   /* Titles can be long. On a phone the prototype lets them out of their box, for a larger place to press, and past the edge of the screen. */
   .look .hm-to:has(> .ell) { display: inline-flex; min-width: 0; }
+  .look .hm-to[data-moved-to] { max-width: 100%; align-items: center; gap: 2px; font-size: var(--text-caption); }
+  .look .hm-to[data-moved-to] > .i { flex: none; }
   .look .cbar .l .chip { min-width: 0; }
   .look .cbar .l .chip > .lbl-opt { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 

@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { ResultRow } from "@/components/results/ResultRow";
+import { DeskProgress } from "./DeskProgress";
 import { useResults } from "./ResultsPage";
 import { PhoneViews, WorkHeader } from "./WorkHeader";
 import { OwnerAsk } from "@/components/OwnerAsk";
@@ -54,8 +55,8 @@ export function ProgressPage() {
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
-  const results = useResults().data ?? [], groups = data && workGroups(data, now, titleOf);
-  const made = results.filter((r) => (r.state === "done" || r.state === "failed") && r.products.length > 0);
+  const results = useResults().data ?? [], groups = data && !data.desk ? workGroups(data, now, titleOf) : undefined;
+  const made = groups ? results.filter((r) => (r.state === "done" || r.state === "failed") && r.products.length > 0) : [];
   if (groups) { // 做出了东西的，看东西那一行就够了
     const shown = new Set(made.flatMap((r) => r.threads.map((x) => x.id)));
     groups.done = groups.done.filter((row) => !shown.has(row.item.thread_id ?? ""));
@@ -120,6 +121,7 @@ export function ProgressPage() {
             <div role="alert">{t`进度读取失败。`}<Button onClick={() => void query.refetch()}>{t`重试`}</Button>
             </div>
           )}
+          {data?.desk && <DeskProgress data={data} items={data.desk} results={results} now={now} show={param} />}
           {data && groups && (
             <>
               <OwnerAsk owner={owner} data={data} />

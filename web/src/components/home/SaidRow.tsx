@@ -45,6 +45,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
   onAsked: (id: string) => boolean;
 }) {
   const [, navigate] = useLocation();
+  if (row.state === "apart") return <Moved words={row} />;
   const { route, thread, quote, also } = row;
   const clean = extractDeltaBlock(row.text).clean;
   const kept = !!row.words && (row.state === "queued" || row.state === "unsent");
@@ -62,7 +63,6 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
           <TopicTool thread={thread} />
         </>
       )}>
-      {row.moved_to && <Moved to={row.moved_to} why={row.decision} />}
       {kept && <Kept id={row.words!} at={row.state === "unsent" ? "unsent" : row.sending ? "sending" : "held"} note={row.note ?? ""} why={row.decision} now={row.now} stopNext={row.stop_next} apart={row.apart} auto={row.auto} onDropped={() => onPutBack(row)} />}
       <div className={"hm-go" + (answered && Date.now() - Date.parse(row.at) > FRESH ? " is-quiet" : "")}>
         <From from={row.from} />
@@ -97,8 +97,16 @@ export const Stopped = ({ row, onGoOn }: { row: TimelineRow; onGoOn: (thread: st
   </Line>
 );
 
-export function Moved({ to, why }: { to: string; why?: string }) {
-  return <div className="hm-go"><Link href={`/c/${to}`} data-moved-to={to} className="hm-to" title={why}><span className="ell">{t`已另开`}</span><Icon name="chev" className="xs" /></Link></div>;
+export function Moved({ words }: { words: Pick<WaitingWords, "moved_to" | "moved_title" | "decision"> }) {
+  const { moved_to: to, moved_title: title, decision } = words;
+  if (!to) return null;
+  return (
+    <div className="hm-go">
+      <Link href={`/c/${to}`} data-moved-to={to} className="hm-to" title={decision}>
+        <span className="ell">{title || t`未命名对话`}</span><Icon name="chev" className="xs" />
+      </Link>
+    </div>
+  );
 }
 
 /** 清单只有开头。首页删除时先取回原话和附件，成功后和时间线一样放回输入框。 */

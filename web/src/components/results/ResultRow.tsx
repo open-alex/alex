@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { AppWindow, AudioLines, Code2, FileText, Film, Image, Lightbulb, Paperclip, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Link } from "wouter";
-import { api, type Product, type WorkResult } from "@/api/client";
+import { api, type DeskMatter, type Product, type WorkResult } from "@/api/client";
+import { deskDetail } from "@/lib/desk";
 import { mediaOf } from "./ProductView";
 import "./results.css";
 
@@ -48,22 +49,22 @@ function Thumb({ result: r }: { result: WorkResult }) {
 }
 
 /** 总览里的一件事项：看得到东西、一句话说成了什么、有哪几样、到哪一步。 */
-export function ResultRow({ result: r }: { result: WorkResult }) {
+export function ResultRow({ result: r, matter }: { result: WorkResult; matter?: DeskMatter }) {
   const state = resultState(r), kinds = new Map<string, { Icon: LucideIcon; n: number }>();
   for (const p of r.products.filter((p) => !past(p))) {
     const { Icon, name } = kindOf(p);
     kinds.set(name, { Icon, n: (kinds.get(name)?.n ?? 0) + 1 });
   }
-  const line = r.summary || r.products[0]?.note || (r.products[0]?.title !== r.title && r.products[0]?.title) || r.said;
+  const line = (matter ? deskDetail(matter) : r.summary) || r.products[0]?.note || (r.products[0]?.title !== r.title && r.products[0]?.title) || r.said;
   return (
-    <Link href={"/results/" + r.id} className="res-row" data-result={r.id} data-state={r.state}>
+    <Link href={"/results/" + r.id} className="res-row" data-result={r.id} data-state={matter?.state ?? r.state}>
       <Thumb result={r} />
       <div>
-        <strong>{r.title}</strong>
+        <strong>{matter?.title ?? r.title}</strong>
         {line && <p title={line}>{line}</p>}
         <span className="res-kinds">{[...kinds].map(([name, { Icon, n }]) => <span key={name}><Icon size={13} aria-hidden />{name}{n > 1 && ` ${n}`}</span>)}</span>
       </div>
-      <span className="res-state" data-tone={state.tone}>{state.text}</span>
+      {!matter && <span className="res-state" data-tone={state.tone}>{state.text}</span>}
     </Link>
   );
 }

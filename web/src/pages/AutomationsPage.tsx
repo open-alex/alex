@@ -1,3 +1,4 @@
+import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
 import { PageHead } from "@/components/shell/PageHead";
@@ -138,12 +139,12 @@ export function AutomationsPage() {
 
   const disabledTiers = useUnavailableTiers(tiers);
   const tierOptions = tiers.length > 0
-    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, description: tier.id, disabled: disabledTiers.has(tier.id) }))
+    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, description: language === "en" ? tier.id : undefined, disabled: disabledTiers.has(tier.id) }))
     : [
-        { value: "fast", label: t`便宜快速`, description: "fast" },
-        { value: "workhorse", label: t`日常主力`, description: "workhorse" },
-        { value: "review", label: t`独立把关`, description: "review" },
-        { value: "frontier", label: t`最强推理`, description: "frontier" },
+        { value: "fast", label: t`便宜快速`, description: language === "en" ? "fast" : undefined },
+        { value: "workhorse", label: t`日常主力`, description: language === "en" ? "workhorse" : undefined },
+        { value: "review", label: t`独立把关`, description: language === "en" ? "review" : undefined },
+        { value: "frontier", label: t`最强推理`, description: language === "en" ? "frontier" : undefined },
       ];
 
   return (

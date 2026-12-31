@@ -104,16 +104,16 @@ async function pick(page, list, names) {
 test.use({ ignoreHTTPSErrors: true });
 
 for (const width of [390, 1440]) {
-  test(width + "px 从菜单新建一份 profile，扫码连上机器人，刷新和重启后都在，改一版还能退回", async ({ page }) => {
+  test(width + "px 从菜单新建一份机器人档案，扫码连上机器人，刷新和重启后都在，改一版还能退回", async ({ page }) => {
     test.setTimeout(150000);
     await page.setViewportSize({ width, height: 900 });
     const site = await alex(page);
     const { town } = site;
     try {
       await page.goto(site.url);
-      await visit(page, "Profile");
+      await visit(page, "机器人档案");
       await expect(page).toHaveURL(site.url + "/profiles");
-      await expect(page.getByText("还没有 profile")).toBeVisible();
+      await expect(page.getByText("还没有机器人档案")).toBeVisible();
       await expect(page.getByText("谁把机器人拉进群都行，@ 它才回答")).toBeVisible();
       await expect(page.getByText("你自己的 Alex 不在这里")).toContainText("它的飞书机器人在渠道里连");
       await capture(page, "empty");
@@ -359,10 +359,10 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await expect(held).toHaveCount(2);
     await expect(held.filter({ hasText: "网关在哪" })).not.toContainText("可以讲代码细节");
     const why = held.filter({ hasText: "怎么算的" });
-    await expect(why).toContainText("里面可能带出程序内部的细节。这些要是可以说，到它的 profile 里打开「可以讲代码细节」，以后就直接答。");
+    await expect(why).toContainText("里面可能带出程序内部的细节。这些要是可以说，到它的机器人档案里打开「可以讲代码细节」，以后就直接答。");
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
     await capture(page, "held-for-code");
-    await why.getByRole("link", { name: "它的 profile" }).click();
+    await why.getByRole("link", { name: "它的机器人档案" }).click();
     await expect(page).toHaveURL(site.url + "/profiles/" + id);
     await page.getByRole("switch", { name: "可以讲代码细节" }).check();
     await button(page, "保存").click();
@@ -484,12 +484,12 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
     await button(card, "重新连接").click();
     await expect(card).toContainText("机器人已连上", { timeout: 15000 });
 
-    await button(page, "删除这份 profile").click();
+    await button(page, "删除这份机器人档案").click();
     for (const effect of ["改动记录一起删掉", "机器人马上断开", "正在答的也停掉", "飞书里的应用还在", "和「退款答疑」共用的部分留给对方", "已经有的对话还在"]) await expect(ask).toContainText(effect);
     await capture(page, "delete");
     await button(ask, "取消").click();
     await expect(page.getByLabel("名字")).toHaveValue("支付答疑");
-    await button(page, "删除这份 profile").click();
+    await button(page, "删除这份机器人档案").click();
     await button(ask, "删除").click();
     await expect(page).toHaveURL(site.url + "/profiles");
     await expect(page.getByRole("listitem")).toHaveCount(1);
@@ -517,7 +517,7 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     const { id } = await site.call("POST", "profiles", { name: "支付答疑", solves: "支付", not_for: "", style: "先说结论", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] });
     await page.goto(site.url + "/channels");
     await expect(button(page, "停止监听")).toBeVisible();
-    await expect(page.getByText("所有 profile 的机器人也一起断开")).toHaveCount(0);
+    await expect(page.getByText("其他档案绑定的机器人也一起断开")).toHaveCount(0);
     await page.goto(site.url + "/profiles/" + id);
     const card = page.getByRole("region", { name: "飞书机器人", exact: true });
     await button(card, "扫码建机器人").click();
@@ -549,7 +549,7 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     await capture(page, "goes-on");
 
     await page.goto(site.url + "/channels");
-    await expect(page.getByText("停止监听或解绑以后，所有 profile 的机器人也一起断开。")).toBeVisible();
+    await expect(page.getByText("停止监听或解绑以后，其他档案绑定的机器人也一起断开。")).toBeVisible();
     await capture(page, "main-bot");
     await button(page, "停止监听").click();
     await expect.poll(() => town.lines.size).toBe(0);

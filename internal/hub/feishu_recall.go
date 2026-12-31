@@ -21,8 +21,8 @@ import (
 // because the words it was called by were taken back.
 func unnamed(tid domain.ThreadID) string { return "unnamed:" + string(tid) }
 
-// titleFrom is what a conversation is called after the words that began it.
-func titleFrom(words string) string {
+// Old conversations can still be recalled by their original 48-character prefix.
+func legacyTitle(words string) string {
 	title := []rune(cleanThreadTitle(words))
 	if len(title) > 48 {
 		return string(title[:48]) + "..."
@@ -43,6 +43,9 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 		return err
 	}
 	first := titleFrom(words) // the goal goes by it still when the conversation has another name by now
+	if old := legacyTitle(words); th.Title == old {
+		first = old
+	}
 	var waitErr error
 	if first != "" && msg.Recalled {
 		waitErr = h.store.UnsayWaitTitle(ctx, msg.ID, first, say.T("已撤回 · %s", msg.CreatedAt.Local().Format("15:04")))
@@ -65,7 +68,7 @@ func unsay(ctx context.Context, h *Hub, msg domain.Message, words string) error 
 // nameAgain calls such a conversation by what is said in it next.
 func nameAgain(ctx context.Context, h *Hub, req SendRequest) error {
 	was, err := h.store.GetSystemState(ctx, unnamed(req.ThreadID))
-	next := titleFrom(cmp.Or(req.title, req.Prompt))
+	next := initialTitle(req)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (was == "" || next == "" || req.controlNotice != "" || req.chose) {
 		return nil
 	}

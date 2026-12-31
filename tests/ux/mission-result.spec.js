@@ -26,29 +26,49 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const done = page.locator("[data-progress-lane=done] .ws-item-now");
       await expect(done, "写它答了什么").toContainText("fake turn=1");
       await expect(done).not.toContainText(/已回复|未核实/);
-      // 同时显示上线情况和跨日时间时，剩下的地方仍要能摆下完整编号。
+      // 普通回复没有代码产物。即使同项目有发布，也不在旁边挂上线标签。
       await page.route("**/api/v1/missions", async route => {
         const response = await route.fetch();
         const json = await response.json();
         json.missions[0].UpdatedAt = "2025-12-19T15:00:00Z";
         await route.fulfill({ response, json });
       });
+      let release;
       await page.route("**/api/v1/progress", async route => {
         const response = await route.fetch();
         const json = await response.json();
-        json.replied[0].live = "none";
+        const item = json.replied[0];
+        item.live = "none";
+        if (release) {
+          item.matter = item.mission_id;
+          item.outcome = "已经上线";
+          item.outcome_at = "2026-02-01T12:00:00Z";
+          json.desk = [{ id: item.matter, title: item.title, state: "delivered", mission_id: item.mission_id,
+            detail: item.outcome, reply_at: item.outcome_at, live_at: release, since: item.since }];
+        }
         await route.fulfill({ response, json });
       });
       await page.goto("/missions");
       const row = page.locator("[data-mission-row]");
       await expect(row).toContainText("有结果，可以看了");
-      await expect(row).toContainText("没有上线记录");
+      await expect(row.locator("[data-live]")).toHaveCount(0);
       await capture(page, "result-number");
       expect(await row.locator(".ws-code").evaluate(el => {
         const range = document.createRange();
         range.selectNodeContents(el);
         return range.getClientRects().length;
       }), "编号只占一行").toBe(1);
+
+      // The words don't change. Only a later release dates the reply.
+      for (const [time, before] of [["12:01", true], ["12:00", false], ["11:59", false]]) {
+        release = "2026-02-01T" + time + ":00Z";
+        await page.reload();
+        await expect(row.locator(".ws-state")).toHaveText("已交付");
+        await expect(row).not.toContainText("有结果，可以看了");
+        if (before) await expect(row).toContainText(/上线前的回复.*\d+:\d+.*已经上线/);
+        else await expect(row.locator("p")).toHaveText("已经上线");
+        if (before) await capture(page, "dated-reply-" + width);
+      }
     });
   });
 }
