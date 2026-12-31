@@ -114,17 +114,6 @@ svg.alex-line-icon .ic-wash {
   );
 }
 
-/* Topology busy link pulse animation */
-@keyframes alex-dash {
-  to {
-    stroke-dashoffset: -18;
-  }
-}
-.alex-topo-busy {
-  stroke-dasharray: 5 4;
-  animation: alex-dash 1.1s linear infinite;
-}
-
 @keyframes alex-fade-in {
   from {
     opacity: 0;

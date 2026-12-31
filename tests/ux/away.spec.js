@@ -1,3 +1,4 @@
+import { openDevice } from "./node-list.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
@@ -49,8 +50,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(page.locator("[data-progress-lane=doing] article").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
       await visit(page, "设备");
-      if (width === 390) await page.locator('[data-node-version="laptop"]:visible').click();
-      else await page.locator('[data-node-row="laptop"]').click();
+      await openDevice(page, "laptop");
       await expect(page.locator("main")).toContainText("还不知道做到哪了");
       await expect(page.locator("main")).not.toContainText("运行中");
       expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);

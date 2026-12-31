@@ -407,10 +407,10 @@ export function NodeUpgrade({ node, current }: { node: NodeInfo; current: boolea
   if (!run && !offer && !open) return null;
   return <div className="mt-0.5" onClick={(e) => e.stopPropagation()}>
     {run && <UpgradeProgress node={node} run={run} owner={owner} />}
-    {offer && <button type="button" className="inline-flex min-h-7 items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
+    {offer && <Button size="sm" variant="ghost" className="dw-secondary" icon={<ArrowUpCircle size={14} />}
       aria-label={t`升级 ${node.Name} 上的 Alex`} onClick={() => setOpen(true)}>
-      <ArrowUpCircle size={14} />{t`升级`}
-    </button>}
+      {t`升级`}
+    </Button>}
     {open && <UpgradeDialog node={node} close={() => setOpen(false)} />}
   </div>;
 }

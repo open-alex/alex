@@ -1,3 +1,4 @@
+import { inspectDevice } from "./node-list.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -138,7 +139,7 @@ test("从页面配对第二个设备，指定设备执行，断开后显示离�
   await page.getByRole("button", { name: "取消" }).click();
   await page.goto("/nodes");
   await page.getByRole("radio", { name: /离线 1/ }).click();
-  await expect(
-    page.getByRole("button", { name: "删除设备 Quality Runner" }),
-  ).toBeVisible();
+  const panel = await inspectDevice(page, "Quality Runner");
+  await panel.getByRole("button", { name: "更多操作" }).click();
+  await expect(panel.getByRole("button", { name: "删除设备" })).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { openDevice } from "./node-list.js";
 import { test, expect, capture, visit } from "./fixture.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
       await capture(page, "waits-" + entry);
 
       await visit(page, "设备");
-      await page.getByRole("button", { name: /^local/ }).first().click();
+      await openDevice(page, "local");
       const limit = page.getByRole("combobox", { name: "同时最多做几件" });
       await expect(limit).toHaveText("4");
       await expect(page.getByText("4/4", { exact: true })).toBeVisible();
@@ -81,7 +82,7 @@ test.describe("按设备计算并发", () => {
       try {
         await page.goto("/");
         await visit(page, "设备");
-        await page.getByRole("button", { name: /^laptop/ }).first().click();
+        await openDevice(page, "laptop");
         const tile = page.locator("[data-slot-capacity]");
         const limit = tile.getByRole("combobox", { name: "同时最多做几件" });
         await expect(limit).toHaveText("自动 · 3");

@@ -1,3 +1,4 @@
+import { openDevice } from "./node-list.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel, visit, openSearch, bar, openMore } from "./fixture.js";
@@ -58,7 +59,7 @@ for (const width of [1440, 390, 320]) {
           await views.getByRole("link", { name: "设备" }).click();
           await expect(page).toHaveURL("/nodes");
         } else if (name === "设备") {
-          await page.locator("main").getByText("local", { exact: true }).filter({ visible: true }).first().click();
+          await openDevice(page, "local");
           await expect(page).toHaveURL(/\/nodes\/nod_/);
         } else if (name === "设置") {
           const settings = width < 768 ? page.getByRole("combobox", { name: "设置分类" }) : page.getByRole("navigation", { name: "设置分类" });

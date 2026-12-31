@@ -133,28 +133,24 @@ function NetworkNotice({
         {candidates.map((url) => {
           const active = pending.hubUrl === url;
           return (
-            <button
+            <Button
               key={url}
-              type="button"
+              variant={active ? "primary" : "secondary"} size="sm" aria-pressed={active}
               data-pair-url-pill={url}
               onClick={() => onSelectUrl(url)}
-              className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                active
-                  ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--card)]"
-                  : "border-[var(--border-strong)] bg-[var(--card)] text-[var(--ink)] hover:border-[var(--ink)]"
-              }`}
+              title={url}
             >
               {formatDetectedLabel(url)}
-            </button>
+            </Button>
           );
         })}
-        <button
-          type="button"
+        <Button
+          size="sm" variant="ghost" aria-expanded={showCustom}
           onClick={() => setShowCustom((v) => !v)}
           className="rounded-md border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[11px] text-[var(--ink-2)] transition-colors hover:border-[var(--ink)] hover:text-[var(--ink)]"
         >
           {showCustom ? t`收起` : t`自定义地址`}
-        </button>
+        </Button>
       </div>
 
       {showCustom && (
@@ -202,9 +198,9 @@ function RunChoices({ pending, foreground, allowUpdate, setForeground, setAllowU
           <AllowUpdate checked={allowUpdate} onChange={setAllowUpdate} plainHttp={pending.plainHttp} />
         </>
       )}
-      <button type="button" onClick={() => setForeground(!foreground)} className="self-start text-[11.5px] text-[var(--working-fg)] hover:underline">
+      <Button variant="ghost" size="sm" onClick={() => setForeground(!foreground)} className="self-start text-[11.5px] text-[var(--working-fg)] hover:underline">
         {foreground ? t`改为装成后台服务（推荐）` : t`只想在终端里临时跑一下？`}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -304,22 +300,18 @@ function PlatformPicker({
           const target = byKey.get(key);
           const active = selected === key;
           return (
-            <button
+            <Button
               key={key}
-              type="button"
+              variant="ghost"
               role="radio"
               aria-checked={active}
               data-pair-platform={key}
               onClick={() => onSelect(key)}
-              className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                active
-                  ? "border-[var(--ink)] bg-[var(--sunken)] shadow-[inset_0_0_0_1px_var(--ink)]"
-                  : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--border-strong)]"
-              }`}
+              className="pair-platform"
             >
               <span className="min-w-0">
-                <div className="truncate text-[12px] font-medium text-[var(--ink)]">{PLATFORM_LABELS[key]}</div>
-                <div className="font-mono text-[10.5px] text-[var(--ink-3)]">{key}</div>
+                <span className="block truncate text-[12px] font-medium text-[var(--ink)]">{PLATFORM_LABELS[key]}</span>
+                <span className="block font-mono text-[10.5px] text-[var(--ink-3)]">{key}</span>
               </span>
               <span
                 className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] tabular-nums ${
@@ -332,7 +324,7 @@ function PlatformPicker({
                 />
                 {target ? formatBytes(target.size_bytes) : t`未构建`}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -573,11 +565,11 @@ export function PairNodeDialog({ open, onOpenChange, pairing, nodes }: Props) {
                   {choices}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
                     <span className="text-[var(--ink-3)]">{t`令牌只能用一次，兑换后自动失效`}</span>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost" size="sm"
                       onClick={() => setInstallMode("install_then_pair")}
                       className="text-[var(--working-fg)] hover:underline"
-                    >{t`这台设备还没安装 Alex？去安装`}</button>
+                    >{t`这台设备还没安装 Alex？去安装`}</Button>
                   </div>
                 </>
               ) : (
