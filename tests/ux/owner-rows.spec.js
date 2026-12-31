@@ -14,6 +14,17 @@ const visit = async (page, path) => {
   await page.goto(path);
   if (path === "/") await openBar(page);
 };
+/** 刚摊开的清单还会挪一下，挪的时候按的不算。一直按得动、停够了才去按，机器忙时也一样。 */
+const calm = (row) => row.evaluate((el) => new Promise((done) => {
+  let since = performance.now();
+  const step = () => {
+    const all = [...el.querySelectorAll("[data-choices] button")];
+    if (!all.length || all.some((b) => b.getAttribute("aria-disabled"))) since = performance.now();
+    if (performance.now() - since > 800) return done();
+    requestAnimationFrame(step);
+  };
+  step();
+}));
 const headers = { "X-Alex-Web": "1" };
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const post = async (request, path, data) => {
@@ -444,6 +455,7 @@ for (const width of [1440, 390])
       await visit(page, "/");
       const row = page.locator("[data-approval-row]");
       await expect(row).toContainText(/还有 \d+ 行没显示/);
+      await calm(row);
       await button(row, "批准").click();
       await expect.poll(() => waiting(request)).toBe("");
       await page.goto("/c/" + thread);
@@ -552,6 +564,8 @@ for (const width of [1440, 390])
 
     test(width + "px 上面的东西自己变高把清单推下去，按钮马上看得出按不了，停稳后头一下就按得动", async ({ page, request }) => {
       await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
+      // 还没开始的一件列在“等你”下面。空的分组不显示，下面得真有东西才顶得动。
+      await post(request, "missions", { title: "还没开始的一件", goal: "还没开始的一件" });
       for (const path of ["/progress", "/"]) {
         await visit(page, path);
         const row = page.locator("[data-approval-row]");
@@ -559,6 +573,7 @@ for (const width of [1440, 390])
         await page.waitForTimeout(900);
         const [, y] = await centre(button(row, "批准"));
         // 清单自己没有重画，只是挨着它的变高了：事项页是上面的，首页桌面是这一块的头，手机的抽屉贴着底，是下面那一块。
+        if (path === "/") await expect(page.locator("[data-task-group=failed]")).toContainText("还没开始的一件");
         const off = await row.evaluate((el, phone) => new Promise((done) => {
           const card = el.closest("[data-owner-card]");
           let near = card && (phone ? card.nextElementSibling : card.firstElementChild);
@@ -568,7 +583,14 @@ for (const width of [1440, 390])
             near = lane.previousElementSibling;
           }
           near.style.minHeight = near.offsetHeight + 60 + "px"; // 页头是定高的，加内边距推不动
-          setTimeout(() => done([...el.querySelectorAll("[data-choices] button")].map((b) => b.getAttribute("aria-disabled"))), 150);
+          // 数画了几帧，不看钟：机器忙时 150 毫秒里可能一帧都还没画。
+          let left = 9;
+          const step = () => {
+            const off = [...el.querySelectorAll("[data-choices] button")].map((b) => b.getAttribute("aria-disabled"));
+            if (off.every((one) => one === "true") || !--left) done(off);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
         }), width === 390);
         expect(off).toEqual(["true", "true"]);
         await page.waitForTimeout(900);
@@ -757,7 +779,9 @@ for (const width of [1440, 390])
     test(width + "px 写的时候别处又交代了，变的那一刻按下去不算；先写出变成了什么，停一下，再按才交给新的一版", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
       await visit(page, "/");
-      await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
+      const row = page.locator("[data-row]").filter({ hasText: "甲整理接口文档" });
+      await calm(row);
+      await button(row, "说下一步").click();
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       await dialog.getByLabel("你希望怎么做").fill("可以，就按这个发布");
       const versions = [];
@@ -987,7 +1011,9 @@ for (const width of [1440, 390])
     test(width + "px 写的时候别处已经确认做完，写明不在等你了，不能再交，字还在", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
       await visit(page, "/");
-      await button(page.locator("[data-row]").filter({ hasText: "甲整理接口文档" }), "说下一步").click();
+      const row = page.locator("[data-row]").filter({ hasText: "甲整理接口文档" });
+      await calm(row);
+      await button(row, "说下一步").click();
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       await dialog.getByLabel("你希望怎么做").fill("再补一段");
       const item = (await progress(request)).owner.find((i) => i.mission_id === id);
@@ -1169,7 +1195,13 @@ for (const width of [1440, 390])
           const from = yes.getBoundingClientRect().top;
           if (home) home.style.marginTop = "44px";
           else above.style.height = above.offsetHeight + 44 + "px";
-          setTimeout(() => done([from, yes.getBoundingClientRect().top, yes.getAttribute("aria-disabled")]), 150);
+          let left = 9; // 和上面一样，数帧
+          const step = () => {
+            const off = yes.getAttribute("aria-disabled");
+            if (off === "true" || !--left) done([from, yes.getBoundingClientRect().top, off]);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
         }));
         if (path === "/" && width === 390) {
           expect(Math.abs(after - before)).toBeLessThan(1);
