@@ -1347,6 +1347,16 @@ msgstr "Lark (international)"
 msgid "lark_cli（复用本机 CLI）"
 msgstr "lark_cli (reuse the CLI on this machine)"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "LarkAgentX 只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。"
+msgstr "LarkAgentX receives new messages and topics only. No history, calendars or documents. Resuming starts a new stream. Edits and recalls may be missed."
+
+#. placeholder {0}: c.Sequence
+#. placeholder {1}: c.Head
+#: src/pages/PersonalFeishu.tsx
+msgid "LarkAgentX 实时消息 · 已存至序号 {0}，插件报告至 {1}。断线期间可能缺失消息。"
+msgstr "LarkAgentX live messages · Saved through {0}, plugin at {1}. Messages may be missed during outages."
+
 #: src/pages/InstructionCard.tsx
 msgid "Markdown 指令"
 msgstr "Markdown instructions"
@@ -16748,8 +16758,8 @@ msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
 
 #: src/pages/PersonalFeishu.tsx
-msgid "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。"
-msgstr "No read-only sources on this device. Register OpenLark Gateway in feishu-sources.json in the Node directory. Keep credentials on that device."
+msgid "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。"
+msgstr "No read-only source on this device. Register the read-only LarkAgentX plugin in feishu-sources.json in the Node directory. Credentials stay on this device."
 
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"

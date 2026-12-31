@@ -134,6 +134,10 @@ cp tests/ux/{mbp.sh,go-tests.sh,go-names.py,hub-costs.json,gates.py,offline-vars
 mkdir "$scratch/ux"
 cp tests/ux/{*.js,package*.json,offline-vars.txt} "$scratch/ux/"
 cp docs/design/prototypes/managed.html internal/decide/cases.json "$scratch/ux/"
+if [[ -f "$scratch/ux/feishu-access.spec.js" ]]; then
+  mkdir "$scratch/ux/larkagentx"
+  cp plugins/larkagentx/{source,test_source}.py "$scratch/ux/larkagentx/"
+fi
 bash tests/ux/build.sh "$scratch" 2>&1 | tee "$out/build.log"
 cd "$scratch"
 # Preserve the exact candidate for a separately authorized deployment.

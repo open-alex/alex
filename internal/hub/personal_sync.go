@@ -89,7 +89,7 @@ func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) time.Dura
 		return time.Hour
 	}
 	part := ""
-	if s.Binding.Provider == "openlark" {
+	if s.Binding.Provider == "openlark" || s.Binding.LiveOnly {
 		part = larkarchive.Changes
 		if h.now().Sub(time.UnixMilli(s.Updated)) > time.Minute {
 			s.Resuming = true
@@ -111,7 +111,7 @@ func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) time.Dura
 			break
 		}
 	}
-	if part == larkarchive.Changes {
+	if part == larkarchive.Changes && !s.Binding.LiveOnly {
 		// Slow or denied supplemental reads must never roll back live receipts.
 		if !syncSupplements(ctx, h, &s) {
 			return retry
@@ -220,7 +220,7 @@ func watchPersonal(ctx context.Context, h *Hub) {
 				if running[s.ID] || now.Before(when) && !(s.Enabled && s.Resuming && s.Problem == "") {
 					continue
 				}
-				if !seen && s.Enabled && s.Binding.Provider == "openlark" {
+				if !seen && s.Enabled && (s.Binding.Provider == "openlark" || s.Binding.LiveOnly) {
 					s.Resuming = true
 				}
 				running[s.ID] = true

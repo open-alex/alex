@@ -1,0 +1,111 @@
+package larkarchive
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// This protocol is confined to a private socket beside the device allowlist.
+// The plugin never takes a path, credential, chat filter or tool from the Hub.
+const lxProtocol = "alex.larkagentx.messages.v1"
+
+type lxManifest struct {
+	Protocol, Name, Tenant, Account string
+	Chats, Exclude                  []string
+}
+
+type lxBatch struct {
+	Epoch       string
+	Start, Head uint64
+	Gap         bool
+	Items       []struct {
+		ID, Chat, Sender, SenderType, Thread, Parent, Text string
+		At                                                 int64
+	}
+}
+
+func readLarkAgentX(ctx context.Context, dir string, src *Config, q Request) (Page, error) {
+	if src.HistoryDays != 0 || src.Calendar || src.Documents || len(src.DocIDs) != 0 ||
+		src.Service != "" || src.Definition != "" || src.ToolDigest != "" ||
+		src.URL != "" || src.TokenEnv != "" || src.TokenFile != "" ||
+		(q.Part != "" && q.Part != Changes) || (q.Pin == "" && q.Cursor != "") ||
+		!filepath.IsLocal(src.Socket) || filepath.Base(src.Socket) != src.Socket || !strings.HasSuffix(src.Socket, ".sock") {
+		return Page{}, ErrSource
+	}
+	path := filepath.Join(dir, src.Socket)
+	parent, err := os.Stat(dir)
+	if err != nil || parent.Mode().Perm()&0077 != 0 {
+		return Page{}, ErrSource
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
+		return Page{}, ErrSource
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	if err != nil {
+		return Page{}, ErrSource
+	}
+	defer func() { _ = conn.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	if conn.SetDeadline(deadline) != nil {
+		return Page{}, ErrSource
+	}
+	send := json.NewEncoder(conn)
+	recv := json.NewDecoder(io.LimitReader(conn, 2<<20))
+	recv.DisallowUnknownFields()
+	var m lxManifest
+	if send.Encode(map[string]string{"Op": "manifest", "Protocol": lxProtocol}) != nil || recv.Decode(&m) != nil ||
+		m.Protocol != lxProtocol || m.Name != src.Name || m.Account == "" || m.Tenant == "" ||
+		(src.Account != "" && (src.Account != m.Account || src.Tenant != m.Tenant)) ||
+		!slices.Equal(src.Chats, m.Chats) || !slices.Equal(src.Exclude, m.Exclude) {
+		return Page{}, ErrSource
+	}
+	src.Account, src.Tenant, src.LiveOnly = m.Account, m.Tenant, true
+	if src.verifyPin(q) != nil {
+		return Page{}, ErrSource
+	}
+	if q.Pin == "" {
+		return Page{}, nil
+	}
+	var b lxBatch
+	if send.Encode(map[string]string{"Op": "events_next", "Cursor": q.Cursor}) != nil || recv.Decode(&b) != nil {
+		return Page{}, ErrSource
+	}
+	return b.page(src, q)
+}
+
+func (b lxBatch) page(src *Config, q Request) (Page, error) {
+	if b.Epoch == "" || len(b.Epoch) > 64 || strings.Contains(b.Epoch, ".") || b.Start > b.Head ||
+		len(b.Items) > 32 || uint64(len(b.Items)) > b.Head-b.Start || len(b.Items) == 0 && b.Start < b.Head {
+		return Page{}, ErrSource
+	}
+	cursor := func(seq uint64) string { return b.Epoch + "." + strconv.FormatUint(seq, 10) }
+	if q.Cursor == "" && (b.Start != b.Head || len(b.Items) != 0) {
+		return Page{}, ErrSource
+	}
+	next := b.Start + uint64(len(b.Items))
+	gap := b.Gap || q.Cursor != "" && q.Cursor != cursor(b.Start)
+	p := Page{Part: Changes, Next: cursor(next), Gap: gap, More: next < b.Head, Coverage: Coverage{Sequence: next, Head: b.Head}}
+	for _, m := range b.Items {
+		if m.ID == "" || m.Chat == "" || m.Sender == "" || m.At <= 0 || len(m.Text) > 32768 {
+			return Page{}, ErrSource
+		}
+		human := m.SenderType == "user" && m.Sender != src.Account
+		r := Record{Kind: "message", ID: m.ID, Chat: m.Chat, Sender: m.Sender, Thread: m.Thread, Parent: m.Parent, Text: m.Text, At: m.At,
+			Incoming: human, Live: human && !gap && !q.Recover}
+		if !src.Allows(r) {
+			return Page{}, ErrSource
+		}
+		p.Records = append(p.Records, r)
+	}
+	return p, nil
+}

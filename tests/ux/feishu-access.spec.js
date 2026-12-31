@@ -255,8 +255,10 @@ test("OpenLark 来源选择只显示本机登记的名称，未授权不归档",
   await expect(device.locator("option").nth(1)).toBeAttached();
   await device.selectOption({ index: 1 });
   await expect(page.getByText("这台设备还没有只读来源", { exact: false })).toBeVisible();
+  await expect(page.getByText(/登记 LarkAgentX 只读插件/)).toBeVisible();
   const dir = join(hubHome, "nodes", "local");
   await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([
+    { Name: "LarkAgentX", Provider: "larkagentx", Socket: "missing-reader.sock" },
     { Name: "OpenLark 试点", Provider: "openlark", TokenFile: "missing-reader.token", URL: "ws://127.0.0.1:1/v0/agent" },
   ]), { mode: 0o600 });
   await page.getByRole("button", { name: "重新查找" }).click();
@@ -268,6 +270,12 @@ test("OpenLark 来源选择只显示本机登记的名称，未授权不归档",
   await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toBeVisible();
   await expect(page.getByText("确认并开启归档")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("missing-reader.token");
+  await source.selectOption("LarkAgentX");
+  await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toHaveCount(0);
+  await page.getByRole("button", { name: "核对授权范围" }).click();
+  await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toBeVisible();
+  await expect(page.getByText("确认并开启归档")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("missing-reader.sock");
   expect(calls).not.toContain("bind");
 });
 
@@ -442,5 +450,47 @@ test("OpenLark 多委托先预演，再启用，接手一条不影响另一条",
     await list.getByRole("article").filter({ hasText: "变更窗口" }).getByRole("button", { name: "接手并停止" }).click();
     await expect(list.getByRole("article")).toHaveCount(1);
     await expect(list).toContainText("周报");
+  }
+});
+
+test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不开启 Agent", async ({ page, hubHome }) => {
+  const { spawn } = await import("node:child_process");
+  const { stat, chmod } = await import("node:fs/promises");
+  const { fileURLToPath } = await import("node:url");
+  const dir = join(hubHome, "nodes", "local");
+  await chmod(dir, 0o700);
+  await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([
+    { Name: "LarkAgentX", Provider: "larkagentx", Socket: "lx.sock", Chats: ["room"] },
+  ]), { mode: 0o600 });
+  const base = new URL(".", import.meta.url);
+  const fixture = fileURLToPath(new URL(base.pathname.endsWith("/tests/ux/")
+    ? "../../plugins/larkagentx/test_source.py" : "./larkagentx/test_source.py", base));
+  const proc = spawn("python3", ["-B", fixture, "--fixture", dir], { stdio: "inherit" });
+  try {
+    await Promise.race([
+      expect.poll(() => stat(join(dir, "lx.sock")).then(s => s.isSocket(), () => false)).toBe(true),
+      once(proc, "exit").then(([code]) => { throw new Error(`LarkAgentX fixture exited before startup (${code})`); }),
+    ]);
+    await page.goto("/channels");
+    await page.getByText("个人飞书档案", { exact: true }).click();
+    await page.getByLabel("采集设备").selectOption({ index: 1 });
+    await page.getByLabel("来源名称").selectOption("LarkAgentX");
+    await page.getByRole("button", { name: "核对授权范围" }).click();
+    await expect(page.getByText(/LarkAgentX 只接收开启后的消息/)).toBeVisible();
+    await expect(page.getByText(/tenant \/ me · room/)).toBeVisible();
+    await expect(page.getByLabel("搜索个人档案")).toHaveCount(0);
+    await page.getByRole("button", { name: "确认并开启归档" }).click();
+    await expect(page.getByText(/LarkAgentX 实时消息/)).toBeVisible();
+    await expect(page.getByText(/在线搜索 · OpenLark/)).toHaveCount(0);
+    await expect(async () => {
+      await page.getByRole("button", { name: "查档案", exact: true }).click();
+      await expect(page.getByText("fixture-user", { exact: true })).toHaveCount(1, { timeout: 500 });
+    }).toPass({ timeout: 15000 });
+    await expect(page.getByText("fixture-excluded")).toHaveCount(0);
+    await expect(page.getByText("提炼这条记录")).toHaveCount(0);
+    await page.getByRole("button", { name: "暂停采集并停止规则" }).click();
+    await expect(page.getByText(/采集已暂停/)).toBeVisible();
+  } finally {
+    if (proc.exitCode === null && proc.kill()) await once(proc, "exit");
   }
 });

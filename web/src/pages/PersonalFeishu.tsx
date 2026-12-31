@@ -6,7 +6,7 @@ import { reqJSON, webHeaders } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 
 type Binding = {
-  Name: string; Provider: string; Tenant: string; Account: string; Pin: string;
+  Name: string; Provider: string; LiveOnly?: boolean; Tenant: string; Account: string; Pin: string;
   HistoryDays: number; DocIDs?: string[]; Chats?: string[]; Exclude?: string[]; Calendar: boolean; Documents: boolean;
 };
 type Device = { ID: string; Name: string };
@@ -88,6 +88,7 @@ function SourceProgress({ source: s }: { source: Source }) {
   const tracking = s.Binding.Provider === "openlark" && c && (c.Head !== "0" || c.Sequence !== "0" || c.HistoryPending || c.LastCheck || c.GapCount);
   return <div className={small}>
     <p>{s.Enabled ? s.Problem || (s.Resuming ? t`正在恢复订阅` : t`同步已开启`) : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}</p>
+    {s.Binding.LiveOnly && c && <p>{t`LarkAgentX 实时消息 · 已存至序号 ${c.Sequence}，插件报告至 ${c.Head}。断线期间可能缺失消息。`}</p>}
     {s.Partial && <p role="alert">{s.Partial}</p>}
     {s.Gap && <p role="alert">{t`来源记录有缺口，自动处理已暂停。`}</p>}
     {!!tracking && c && <details className="mt-1">
@@ -400,13 +401,14 @@ export function PersonalFeishu() {
       </div>
       {node && (sources.error || (sources.data && !names.length)) && (
         <div className={small}>
-          <p>{sources.error ? t`无法列出来源，请检查设备连接和版本，或手填已登记的名称。` : t`这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。`}</p>
+          <p>{sources.error ? t`无法列出来源，请检查设备连接和版本，或手填已登记的名称。` : t`这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 LarkAgentX 只读插件，凭据只保存在设备上。`}</p>
           <Button size="sm" variant="secondary" loading={sources.isFetching} onClick={() => { setName(""); connect.reset(); void sources.refetch(); }}>{t`重新查找`}</Button>
         </div>
       )}
       {preview && <div className="grid gap-2 rounded-lg border border-[var(--hairline)] p-3">
         <strong className="text-sm">{preview.Name} · {t`仅归档，不调用模型或代发`}</strong>
         <p className={small}>{preview.Provider} · {preview.Tenant} / {preview.Account} · {preview.Chats?.join(", ") || t`全部获准的会话`} {preview.Exclude?.length ? t`排除 ${preview.Exclude.join(", ")}` : ""} {preview.Calendar && t`日程`} {preview.Documents && t`近期文档标题`}</p>
+        {preview.LiveOnly && <p className={small}>{t`LarkAgentX 只接收开启后的消息和话题，不补历史，不读取日程或文档。暂停后恢复从当时开始，撤回与编辑可能无法同步。`}</p>}
         {preview.HistoryDays > 0 && <p className={small}>{t`另导入最近 ${preview.HistoryDays} 天的聊天记录，保留天数不能更短。`}</p>}
         {!!preview.DocIDs?.length && <p className={small}>{t`允许归档正文的文档编号：${preview.DocIDs.join(", ")}`}</p>}
         <p className={small}>{t`从连接后开始同步，已归档的内容进入 Hub 的加密存储和数据库备份。不授予代发权限。`}</p>

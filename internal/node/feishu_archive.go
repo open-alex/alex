@@ -9,7 +9,7 @@ import (
 	"github.com/open-alex/alex/internal/larkarchive"
 )
 
-// A local LarkAgentX bridge must implement the read half of alex-sdk 0.1.
+// Socket sources are handled by larkarchive. Existing stdio bridges use alex-sdk 0.1.
 // Its connection pin and tool definition come from the device, not an RPC.
 func (d *Daemon) personalPage(ctx context.Context, q larkarchive.Request) (any, error) {
 	if q.List {
