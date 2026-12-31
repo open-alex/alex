@@ -71,6 +71,9 @@ for (const width of [1440, 390]) {
       await expect(away).toContainText("离线");
       await expect(busy).toContainText("运行中");
       await expect(page.getByText("入口和设备怎么连着")).toHaveCount(0);
+      // Wait for the responsive layout before measuring either column.
+      if (!phone) await expect(panel).toBeVisible();
+      await settledPanel(list);
       expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       if (phone) {
         await expect(panel).toHaveCount(0);
