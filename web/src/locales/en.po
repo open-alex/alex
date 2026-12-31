@@ -17140,3 +17140,7 @@ msgstr "Default monospace"
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "Default device"
+
+#: src/lib/desk.ts
+msgid "上线前的回复 · {0}"
+msgstr "Reply before release · {0}"

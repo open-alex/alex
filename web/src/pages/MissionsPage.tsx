@@ -16,10 +16,11 @@ import {
   waitTime,
   clockTime,
   missionDisplay,
+  liveWord,
   isWakePrompt,
   originalInstruction,
 } from "@/lib/workStatus";
-import { Live } from "@/components/OwnerList";
+import { datedReply, deskNames } from "@/lib/desk";
 import { MissionReply } from "@/components/MissionReply";
 import { MissionWait } from "./ProgressPage";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -94,34 +95,45 @@ export function MissionsPage() {
       ...(status?.owner ?? []),
     ].map((item) => [item.mission_id, item]),
   );
+  const desk = new Map(status?.desk?.map((item) => [item.id, item]));
+  const names = deskNames();
+  const deliveryStates = ["failed", "undelivered", "delivered", "unverified"] as const;
   const entries = missions.map((m) => {
     const display = missionDisplay(m, status);
     const r = byMission.get(m.ID);
+    const matter = r?.matter ? desk.get(r.matter) : undefined;
+    const delivery = matter && deliveryStates.some((state) => state === matter.state) ? matter : undefined;
+    const live = matter ? (matter.state === "delivered" ? matter.live_at : undefined)
+      : r?.live === "live" ? r.live_at : undefined;
+    const receipt = !status?.desk && r?.live && r.live !== "none" ? liveWord(r) : undefined;
     return {
       m,
       ...display,
+      active: display.state === "doing" || display.state === "waiting",
+      state: delivery?.state ?? display.state,
+      label: delivery ? names[delivery.state] : receipt ?? display.label,
       summary:
         display.wait?.state === "waiting"
           ? waitLine(display.wait)
-          : r?.outcome || r?.step || r?.detail || originalInstruction(m.Ledger?.objective || ""),
-      item: r,
+          : r?.outcome ? datedReply(r.outcome, r.outcome_at, live)
+          : r?.step || r?.detail || originalInstruction(m.Ledger?.objective || ""),
     };
   });
   const visible = entries.filter(
-    ({ m, title, label, summary }) =>
+    ({ m, title, label, summary, active }) =>
       // 删掉的不在清单里，要找回时筛「已归档」。
       (filter ? true : m.Status !== "archived") &&
       (!filter ||
         label === filter ||
-        (filter === "active" && [t`正在做`, t`等条件`].includes(label))) &&
+        (filter === "active" && active)) &&
       [title, summary, workCode(m.ID), m.ID, m.Title, m.Ledger?.objective]
         .join(" ")
         .toLowerCase()
         .includes(q),
   );
   const pages = words ? found : list;
-  // 没了结的都在第一页，只有找做完的、归档的才往前翻。
-  const older = pages.more && (!filter || [stateName("completed"), stateName("archived")].includes(filter));
+  // Completed missions may now carry a delivery label as well.
+  const older = pages.more && (!filter || [stateName("completed"), stateName("archived"), ...deliveryStates.map((state) => names[state]), t`已上线`, t`排队上线`].includes(filter));
   const tail = useRef<HTMLDivElement>(null);
   const view = words + "\n" + filter;
   const [dry, setDry] = useState({ view, rows: 0, times: 0 });
@@ -175,7 +187,7 @@ export function MissionsPage() {
           ))}
         </select>
       </div>
-      {visible.map(({ m, title, label, state, summary, item }) => (
+      {visible.map(({ m, title, label, state, summary }) => (
         <Link
           key={m.ID}
           data-mission-row
@@ -187,7 +199,6 @@ export function MissionsPage() {
             {summary && summary !== title && <p title={summary}>{summary}</p>}
           </div>
           <div className="ws-row-meta">
-            {item && <Live item={item} />}
             <span className="ws-state" data-status={state}>
               {label}
             </span>
