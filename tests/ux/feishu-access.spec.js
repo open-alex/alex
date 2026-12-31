@@ -296,3 +296,70 @@ test("OpenLark 分开显示实时进度和历史核对，明确缺口后仍暂�
     await capture(page, "openlark-recovery-" + width);
   }
 });
+
+test("在线查询和本地档案分开，私有知识须经本人核对且可以取消", async ({ page }) => {
+  const s = {
+    ID: "s", Binding: { Name: "OpenLark 试点", Provider: "openlark", Account: "demo", Tenant: "test", HistoryDays: 3 },
+    Days: 7, Enabled: true, Agent: true, Rule: {}, Updated: Date.now(),
+  };
+  const local = {
+    ID: "m", Key: "record", At: Date.now(), Chat: "123", Sender: "456", Text: "原文：下周二演练",
+    Task: "draft", Draft: "周二有一次演练", Review: "v1", NoteID: "",
+  };
+  const actions = [];
+  await page.route("**/api/v1/channels/feishu/personal", async route => {
+    const q = route.request().postDataJSON();
+    actions.push(q.Action);
+    let result = {};
+    switch (q.Action) {
+      case "list": result = { Sources: [s], Devices: [] }; break;
+      case "search": result = { Records: [local] }; break;
+      case "online":
+        expect(q.Chat).toBe("123");
+        expect(q.Query).toBe("演练");
+        result = { Live: [{ ID: "other", At: Date.now(), Chat: q.Chat, Sender: "456", Text: "本次在线核实结果" }] };
+        break;
+      case "keep-note":
+        expect(q.Review).toBe("v1");
+        expect(q.Key).toBe(local.Key);
+        local.NoteID = "fsnote_1";
+        break;
+      case "library":
+        result = { Notes: local.NoteID ? [{ Name: s.Binding.Name, NoteID: local.NoteID, Key: local.Key, Source: "s", Content: local.Draft, At: local.At, Excerpt: local.Text, Chat: local.Chat, Object: local.ID }] : [] };
+        break;
+      case "remove-note":
+        expect(q.NoteID).toBe(local.NoteID);
+        local.NoteID = "";
+        break;
+      default: throw new Error("unexpected personal action " + q.Action);
+    }
+    await route.fulfill({ json: result });
+  });
+  for (const width of [390, 1440]) {
+    actions.length = 0;
+    await page.setViewportSize({ width, height: 870 });
+    await page.goto("/channels");
+    await page.getByText("个人飞书档案", { exact: true }).click();
+    await page.getByRole("button", { name: "查档案", exact: true }).click();
+    await expect(page.getByText(local.Text, { exact: true })).toBeVisible();
+    expect(actions).not.toContain("online");
+    await page.getByText("在线搜索 · OpenLark MCP", { exact: true }).click();
+    await page.getByLabel("会话编号", { exact: true }).fill("123");
+    await page.getByLabel("在线关键词").fill("演练");
+    await page.getByRole("button", { name: "在线查询", exact: true }).click();
+    await expect(page.getByText("本次在线核实结果")).toBeVisible();
+    expect(actions).not.toContain("keep-note");
+    await page.getByRole("button", { name: "已核对，收录为飞书私有知识" }).click();
+    await expect(page.getByRole("button", { name: "取消收录，保留原文" })).toBeVisible();
+    await page.goto("/knowledge");
+    await page.getByText("飞书私有知识", { exact: true }).click();
+    await expect(page.getByText(local.Draft, { exact: true })).toBeVisible();
+    await page.getByText("核对原文片段", { exact: true }).click();
+    await expect(page.getByText(local.Text, { exact: true })).toBeVisible();
+    await expect(page.getByText("本次在线核实结果")).toHaveCount(0);
+    expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await capture(page, "feishu-note-" + width);
+    await page.getByRole("button", { name: "取消收录，保留原文" }).click();
+    await expect(page.getByText(local.Draft, { exact: true })).toHaveCount(0);
+  }
+});

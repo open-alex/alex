@@ -160,7 +160,7 @@ func (g *gateway) document(ctx context.Context, s Config, c *checkpoint, p *Page
 	var meta struct{ Authority struct{ Copy, Export bool } }
 	params := map[string]string{"kind": "docx", "token": id}
 	r := Record{ID: id, Kind: "document", At: time.Now().UnixMilli()}
-	if e := g.call(ctx, "docs.meta", params, &meta); e != nil {
+	if e := g.call(ctx, "docs.meta", params, &meta); e != nil && e != errDenied {
 		return e
 	}
 	if !meta.Authority.Copy || !meta.Authority.Export {
@@ -171,7 +171,9 @@ func (g *gateway) document(ctx context.Context, s Config, c *checkpoint, p *Page
 			Truncated                       bool
 			Edited                          int64 `json:"edited_ms"`
 		}
-		if e := g.call(ctx, "docs.read", params, &doc); e != nil || doc.Token != id {
+		if e := g.call(ctx, "docs.read", params, &doc); e == errDenied {
+			r.Deleted = true
+		} else if e != nil || doc.Token != id {
 			return ErrSource
 		}
 		if doc.Edited > 0 {

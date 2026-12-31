@@ -693,6 +693,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, func(q market.Query) (any, error) { return market.Device(ctx, d.alexHome(), q), nil })
 	case market.RunMethod:
 		go answer(ctx, d, c, msg, func(q market.Launch) (any, error) { return market.Run(ctx, d.alexHome(), q), nil })
+	case larkarchive.LookupMethod:
+		go answer(ctx, d, c, msg, func(q larkarchive.Lookup) (any, error) { return d.onlineLookup(ctx, q) })
 	case larkarchive.Method:
 		go answer(ctx, d, c, msg, func(q larkarchive.Request) (any, error) { return d.personalPage(ctx, q) })
 	case connector.Method:

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,7 +20,11 @@ type gateway struct {
 	c   *websocket.Conn
 	seq int
 }
+
+var errDenied = errors.New("remote access denied")
+
 type reply struct {
+	Error          *struct{ Data struct{ Code string } }
 	ID             int
 	Result, Params json.RawMessage
 	Method         string
@@ -31,7 +36,17 @@ func (g *gateway) call(ctx context.Context, method string, params, out any) erro
 		return ErrSource
 	}
 	var v reply
-	if wsjson.Read(ctx, g.c, &v) != nil || v.ID != g.seq || string(v.Result) == "null" || json.Unmarshal(v.Result, out) != nil {
+	if wsjson.Read(ctx, g.c, &v) != nil || v.ID != g.seq {
+		return ErrSource
+	}
+	if v.Error != nil {
+		switch v.Error.Data.Code {
+		case "forbidden", "not_found":
+			return errDenied
+		}
+		return ErrSource
+	}
+	if string(v.Result) == "null" || json.Unmarshal(v.Result, out) != nil {
 		return ErrSource
 	}
 	return nil
@@ -46,35 +61,42 @@ type hello struct {
 	Scopes, Features []string
 }
 
-func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page, error) {
+// Both streaming and a one-shot MCP lookup must prove the same account
+// through the device connection before reading any content.
+func openGateway(ctx context.Context, dir string, src *Config, q Request) (*gateway, hello, error) {
+	verified := false
 	token, err := readerToken(dir, *src)
 	if err != nil {
-		return Page{}, ErrSource
+		return nil, hello{}, ErrSource
 	}
 	s := *src
 	u, e := url.Parse(s.URL)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/v0/agent" || token == "" ||
 		(u.Scheme != "wss" && (u.Scheme != "ws" || u.Hostname() != "127.0.0.1" && u.Hostname() != "::1")) {
-		return Page{}, ErrSource
+		return nil, hello{}, ErrSource
 	}
 	c, resp, e := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}})
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
 	if e != nil {
-		return Page{}, ErrSource
+		return nil, hello{}, ErrSource
 	}
-	defer func() { _ = c.CloseNow() }()
+	defer func() {
+		if !verified {
+			_ = c.CloseNow()
+		}
+	}()
 	c.SetReadLimit(1 << 20)
 	g := gateway{c: c}
 	var h hello
 	if g.call(ctx, "hello", map[string]any{"protocol": "openlark/0", "client": map[string]any{"name": "alex", "version": "1"}, "capabilities": map[string]bool{"changes": true}}, &h) != nil ||
 		h.Protocol != "openlark/0" || h.Account.Session != "ok" || h.Account.User.ID == "" || h.Account.Tenant.ID == "" || !slices.Contains(h.Features, "changes.v1") || !slices.Contains(h.Scopes, "messages.read") {
-		return Page{}, ErrSource
+		return nil, hello{}, ErrSource
 	}
 	for _, cap := range h.Scopes {
 		if !readScope(cap) {
-			return Page{}, ErrSource
+			return nil, hello{}, ErrSource
 		}
 	}
 	if s.Account == "" {
@@ -82,10 +104,24 @@ func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page,
 	}
 	// This must precede any subscription, history, calendar or document read.
 	if h.Account.User.ID != s.Account || h.Account.Tenant.ID != s.Tenant || s.verifyPin(q) != nil {
-		return Page{}, ErrSource
+		return nil, hello{}, ErrSource
 	}
 	src.Binding = s.Binding
+	verified = true
+	return &g, h, nil
+}
+
+func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page, error) {
+	g, h, err := openGateway(ctx, dir, src, q)
+	if err != nil {
+		return Page{}, err
+	}
+	defer func() { _ = g.c.CloseNow() }()
+	s := *src
 	kinds := []string{"message"}
+	if slices.Contains(h.Scopes, "chats.read") {
+		kinds = append(kinds, "chat")
+	}
 	if s.Calendar {
 		if !slices.Contains(h.Scopes, "calendar.read") {
 			return Page{}, ErrSource
@@ -171,15 +207,32 @@ func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page,
 	return page, nil
 }
 
+// A chat upsert carries an object, while a deletion carries just the ID.
+type chatRef string
+
+func (c *chatRef) UnmarshalJSON(data []byte) error {
+	var obj struct{ ID string }
+	if len(data) > 0 && data[0] == '{' {
+		if err := json.Unmarshal(data, &obj); err != nil {
+			return err
+		}
+	} else if err := json.Unmarshal(data, &obj.ID); err != nil {
+		return err
+	}
+	*c = chatRef(obj.ID)
+	return nil
+}
+
 type change struct {
-	From, To       uint64
-	Seq            uint64
-	Kind, Op, Chat string
-	Mine           bool
-	Object         string `json:"object_id"`
-	ID             string `json:"message_id"`
-	At             int64  `json:"at_ms"`
-	Event          *struct {
+	From, To uint64
+	Seq      uint64
+	Kind, Op string
+	Chat     chatRef
+	Mine     bool
+	Object   string `json:"object_id"`
+	ID       string `json:"message_id"`
+	At       int64  `json:"at_ms"`
+	Event    *struct {
 		ID, Title, Status, Timezone string
 		Occurrence                  int64 `json:"occurrence_start_ms"`
 		Start                       int64 `json:"start_ms"`
@@ -197,7 +250,7 @@ type change struct {
 }
 
 func (v change) record(owner string) (Record, bool) {
-	r := Record{Kind: v.Kind, ID: v.ID, Chat: v.Chat, At: v.At, Deleted: v.Op == "recall" || v.Op == "delete"}
+	r := Record{Kind: v.Kind, ID: v.ID, Chat: string(v.Chat), At: v.At, Deleted: v.Op == "recall" || v.Op == "delete"}
 	switch v.Kind {
 	case "calendar":
 		r.ID = v.Object

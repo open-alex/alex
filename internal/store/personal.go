@@ -34,7 +34,7 @@ func (s *Store) migratePersonal(ctx context.Context) error {
  BEGIN DELETE FROM personal_terms WHERE source=old.source AND object=old.object; END;
  CREATE INDEX IF NOT EXISTS personal_recent ON personal_records(source,at DESC);
  CREATE INDEX IF NOT EXISTS personal_tasks ON personal_records(source,task,at);
- `)
+ `+personalKnowledgeSQL)
 	return err
 }
 
@@ -45,6 +45,8 @@ type PersonalRule struct {
 	Since                     int64
 }
 type PersonalSource struct {
+	DeniedChats   map[string]bool
+	Online        bool
 	Coverage      larkarchive.Coverage
 	Partial       string
 	Resuming      bool
@@ -67,7 +69,8 @@ type PersonalTransfer struct {
 	Until                                                               int64
 }
 type PersonalRecord struct {
-	Transfer PersonalTransfer
+	NoteID, Review string `json:",omitempty"`
+	Transfer       PersonalTransfer
 	larkarchive.Record
 	Key, Task, Draft string
 }
@@ -148,6 +151,21 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 	if e != nil {
 		return e
 	}
+	if (!s.CanUseNotes() || len(s.DeniedChats) > 0) && s.Version > 1 {
+		var old PersonalSource
+		var previous []byte
+		if err := tx.QueryRowContext(ctx, "SELECT data FROM personal_sources WHERE id=? AND version=? AND locked=0", s.ID, s.Version-1).Scan(&previous); err != nil {
+			return ErrPersonalChanged
+		}
+		if err := openPersonal(a, "source", previous, &old); err != nil {
+			return err
+		}
+		if old.CanUseNotes() && (!s.CanUseNotes() || len(old.DeniedChats) != len(s.DeniedChats)) {
+			if err := invalidateNoteSessions(ctx, tx, s.ID); err != nil {
+				return err
+			}
+		}
+	}
 	var ok bool
 	if s.Version == 1 {
 		ok, e = changed(tx.ExecContext(ctx, "INSERT OR IGNORE INTO personal_sources(id,account,version,data) VALUES(?,?,?,?)", s.ID, domain.ComputeHash(s.Binding.Tenant, s.Binding.Account), s.Version, data))
@@ -176,6 +194,9 @@ func (v *Vault) SavePersonal(ctx context.Context, s PersonalSource, records []la
 		}
 	}
 	for _, r := range records {
+		if r.Kind == "message" && s.DeniedChats[r.Chat] && !r.Deleted {
+			continue
+		}
 		if !s.Binding.Allows(r) || r.ID == "" || len(r.Text) > 512<<10 {
 			return ErrPersonalChanged
 		}
@@ -230,7 +251,8 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 	if e != nil {
 		return nil, e
 	}
-	sqlText := `SELECT object,r.data,task FROM personal_records r JOIN personal_sources s ON s.id=r.source
+	sqlText := `SELECT object,r.data,task,coalesce((SELECT id FROM personal_knowledge k WHERE k.source=r.source AND k.object=r.object),'')
+ FROM personal_records r JOIN personal_sources s ON s.id=r.source
  WHERE s.locked=0 AND s.version=? AND source=? AND r.data IS NOT NULL AND at>=?`
 	query = strings.ToLower(strings.TrimSpace(query))
 	args := []any{s.Version, s.ID, now.AddDate(0, 0, -s.Days).UnixMilli()}
@@ -253,18 +275,19 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 
 	for rows.Next() {
 		var d []byte
-		var key, task string
-		if e = rows.Scan(&key, &d, &task); e != nil {
+		var key, task, note string
+		if e = rows.Scan(&key, &d, &task, &note); e != nil {
 			return nil, e
 		}
 		var r PersonalRecord
 		if e = openPersonal(a, key, d, &r); e != nil {
 			return nil, e
 		}
-		if chat != "" && chat != r.Chat || !s.Binding.Allows(r.Record) || !strings.Contains(strings.ToLower(r.Text+" "+r.Chat+" "+r.Sender+" "+r.Draft), query) {
+		if chat != "" && chat != r.Chat || !s.Permits(r.Record) || !strings.Contains(strings.ToLower(r.Text+" "+r.Chat+" "+r.Sender+" "+r.Draft), query) {
 			continue
 		}
-		r.Task = task
+		r.Task, r.NoteID = task, note
+		r.Review = r.ReviewVersion()
 		out = append(out, r)
 		if len(out) >= 50 {
 			break
@@ -276,6 +299,7 @@ func (v *Vault) searchPersonal(ctx context.Context, s PersonalSource, query, cha
 // Compare the revision and state under the writer lock before and after any
 // external computation. A revoked grant, an edit or recall discards the result.
 func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRecord, from, to string) error {
+	r.NoteID, r.Review = "", ""
 	a, e := v.personalCipher(s.ID)
 	if e != nil {
 		return e
@@ -320,7 +344,7 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 		}
 		return ErrPersonalChanged
 	}
-	if !current.Agent || current.Binding.Pin != s.Binding.Pin || s.Epoch != current.Epoch {
+	if !current.Agent || !current.Permits(r.Record) || current.Binding.Pin != s.Binding.Pin || s.Epoch != current.Epoch {
 		return ErrPersonalChanged
 	}
 	ok, e := changed(tx.ExecContext(ctx, `UPDATE personal_records SET task=?,data=? WHERE source=? AND object=? AND task=? AND data IS NOT NULL AND at=?`, to, data, s.ID, r.Key, from, r.At))
