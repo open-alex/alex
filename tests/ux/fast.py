@@ -102,6 +102,7 @@ AREAS = {
     r"trigger|schedule|automation": {"automations"},
     r"project": {"projects"},
     r"access|login|auth": {"owner-https"},
+    r"/webui/embed[.]go|/loadlater[.]tsx|web/(?:vite[.]config[.]ts|index[.]html)": {"old-tab", "light"},
 }
 
 

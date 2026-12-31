@@ -4602,6 +4602,7 @@ msgstr "到点自动继续"
 msgid "到设备上找目录"
 msgstr "到设备上找目录"
 
+#: src/components/LoadLater.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/HealthPage.tsx
@@ -10801,6 +10802,10 @@ msgstr "新标签"
 #: src/pages/InstructionCard.tsx
 msgid "新版本 · {0}"
 msgstr "新版本 · {0}"
+
+#: src/components/LoadLater.tsx
+msgid "新版本已上线，刷新后可以继续用这里"
+msgstr "新版本已上线，刷新后可以继续用这里"
 
 #: src/pages/MissionsPage.tsx
 msgid "新目标"
@@ -17084,7 +17089,6 @@ msgid "这个文件改了什么没有列出来。"
 msgstr "这个文件改了什么没有列出来。"
 
 #: src/components/preview/FilePreview.tsx
-#: src/components/preview/Shown.tsx
 msgid "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
 msgstr "这个文件画不出来，可能坏了，也可能是浏览器不认识的格式。可以下载下来打开。"
 
