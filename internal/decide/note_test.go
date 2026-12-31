@@ -2,14 +2,54 @@ package decide
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 )
 
-// Ask a local model with ALEX_NOTE_SET=testdata/note_cases.json. A missed
-// rewording is reported; joining two different matters fails.
-func TestLiveNoteSet(t *testing.T) {
-	var cases []struct{ Earlier, Now, Want string }
+//go:embed testdata/note_cases.json
+var noteCases []byte
+
+type noteCase struct{ Earlier, Now, Want string }
+
+// The set must stay usable without a model: complete, unambiguous and with both
+// answers. With ALEX_NOTE_SET=testdata/note_cases.json and a loopback
+// ALEX_EXAM_URL a local model sits it, too: a missed rewording is reported,
+// joining two different matters fails.
+func TestNoteSet(t *testing.T) {
+	var cases []noteCase
+	if err := json.Unmarshal(noteCases, &cases); err != nil {
+		t.Fatal(err)
+	}
+	seen, wants := map[[2]string]bool{}, map[string]int{}
+	for _, c := range cases {
+		pair := [2]string{c.Earlier, c.Now}
+		if c.Earlier == "" || c.Now == "" || c.Earlier == c.Now || seen[pair] {
+			t.Errorf("useless pair %q", pair)
+		}
+		seen[pair] = true
+		wants[c.Want]++
+		known := false
+		for _, o := range SameNote(c.Earlier, c.Now).Options {
+			known = known || o.ID == c.Want
+		}
+		if !known {
+			t.Errorf("no such answer: %q", c.Want)
+		}
+	}
+	if len(wants) != 2 {
+		t.Fatalf("one-sided set: %v", wants)
+	}
+	if os.Getenv("ALEX_NOTE_SET") != "" {
+		sitNoteExam(t)
+	}
+}
+
+func sitNoteExam(t *testing.T) {
+	t.Helper()
+	var cases []noteCase
 	endpoint := localExam(t, "ALEX_NOTE_SET", &cases)
 	found, same := 0, 0
 	for _, c := range cases {
@@ -28,7 +68,6 @@ func TestLiveNoteSet(t *testing.T) {
 		} else if joined {
 			t.Errorf("joined %q and %q at %.4f", c.Earlier, c.Now, a.Sure)
 		}
-		t.Logf("want=%s got=%s sure=%.4f joined=%t", c.Want, a.Choice, a.Sure, joined)
 	}
 	t.Logf("found %d of %d rewordings", found, same)
 }
