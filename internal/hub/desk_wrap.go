@@ -93,7 +93,8 @@ func mayHaveWritten(r domain.ToolRun) bool {
 		}
 		if name == ownerRequestTool {
 			var args ownerRequestArgs
-			if json.Unmarshal([]byte(r.InputPreview), &args) == nil && args.Action == listSchedules {
+			if json.Unmarshal([]byte(r.InputPreview), &args) == nil &&
+				(args.Action == listSchedules || r.Status == "ok" && args.Action == "take_over") { // the handover lists every piece itself
 				return false
 			}
 		}

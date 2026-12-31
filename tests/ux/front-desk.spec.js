@@ -162,7 +162,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(owner).toContainText(question);
       await expect(owner.getByRole("button", { name: "表格" })).toBeVisible();
       const failed = page.locator("[data-progress-group=failed]");
-      await expect(failed.getByRole("heading", { level: 2 })).toHaveText("失败1");
+      await expect(failed.getByRole("heading", { level: 2 })).toHaveText("没做完1");
       await expect(failed).toContainText("核对报表");
       await expect(failed.getByRole("button", { name: "接着做" })).toBeVisible();
       await capture(page, "progress-choice-failure");
