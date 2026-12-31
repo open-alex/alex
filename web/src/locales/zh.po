@@ -2171,6 +2171,10 @@ msgstr "仅归档开启后完成的本人事项，私密保存目标、修订原
 msgid "仅支持当前实例的接口。"
 msgstr "仅支持当前实例的接口。"
 
+#: src/review/main.tsx
+msgid "仅本人和当前对话的 Agent 可见"
+msgstr "仅本人和当前对话的 Agent 可见"
+
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 msgstr "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
@@ -3988,6 +3992,10 @@ msgstr "写在你定它的那条对话里"
 msgid "写成草稿"
 msgstr "写成草稿"
 
+#: src/review/main.tsx
+msgid "写评论"
+msgstr "写评论"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "决定"
 msgstr "决定"
@@ -4678,6 +4686,10 @@ msgstr "原一次性配对令牌与引导下载令牌已在 Hub 原子失效，�
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
+
+#: src/review/main.tsx
+msgid "原会话"
+msgstr "原会话"
 
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "原决定"
@@ -9430,13 +9442,13 @@ msgstr "提交回复"
 msgid "提交图"
 msgstr "提交图"
 
-#: src/review/main.tsx
-msgid "提交意见"
-msgstr "提交意见"
-
 #: src/pages/ProgressPage.tsx
 msgid "提交编号"
 msgstr "提交编号"
+
+#: src/review/main.tsx
+msgid "提交评论"
+msgstr "提交评论"
 
 #: src/pages/ProgressPage.tsx
 msgid "提交进入指定分支"
@@ -9781,10 +9793,6 @@ msgstr "收起早先没听准的"
 #: src/pages/MissionsPage.tsx
 msgid "收起结果"
 msgstr "收起结果"
-
-#: src/review/main.tsx
-msgid "收起讨论"
-msgstr "收起讨论"
 
 #: src/components/MeetPortrait.tsx
 msgid "收起记录"
@@ -11017,6 +11025,10 @@ msgstr "本机模型 · {0} · {1}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "本机模型一般不用填"
 msgstr "本机模型一般不用填"
+
+#: src/review/main.tsx
+msgid "本条回复对同一链接的访客可见"
+msgstr "本条回复对同一链接的访客可见"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "本次只读识别其他会话仓库"
@@ -12837,8 +12849,8 @@ msgid "添加市场"
 msgstr "添加市场"
 
 #: src/review/main.tsx
-msgid "添加意见"
-msgstr "添加意见"
+msgid "添加评论"
+msgstr "添加评论"
 
 #: src/components/chat/Composer.tsx
 msgid "添加附件"
@@ -13764,6 +13776,10 @@ msgstr "私密"
 #: src/pages/PersonalFeishu.tsx
 msgid "私有草稿"
 msgstr "私有草稿"
+
+#: src/review/main.tsx
+msgid "私有评论"
+msgstr "私有评论"
 
 #: src/pages/ChannelsPage.tsx
 msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
@@ -14901,10 +14917,6 @@ msgstr "认准的续话直达原对话，其他交给总台"
 msgid "认识记录"
 msgstr "认识记录"
 
-#: src/review/main.tsx
-msgid "讨论"
-msgstr "讨论"
-
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/ProjectWhere.tsx
 msgid "让 Agent 找相关仓库"
@@ -15182,6 +15194,10 @@ msgstr "设置分类"
 #: src/shell/RemoteAccess.tsx
 msgid "访问令牌"
 msgstr "访问令牌"
+
+#: src/review/main.tsx
+msgid "评论"
+msgstr "评论"
 
 #: src/components/chat/chatUtils.ts
 msgid "识别相关仓库"
@@ -15852,6 +15868,7 @@ msgid "返回最新对话"
 msgstr "返回最新对话"
 
 #: src/pages/KnowledgePage.tsx
+#: src/review/main.tsx
 msgid "返回正文"
 msgstr "返回正文"
 

@@ -1,20 +1,17 @@
 import "@/i18n";
 import { t } from "@lingui/core/macro";
 import { createRoot } from "react-dom/client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowLeft, CalendarDays, Check, ChevronDown, CircleCheck, Copy, FileDiff, Highlighter, Link2, MessageSquare, MessageSquarePlus, RefreshCw, Reply, Share2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUp, ArrowUpRight, Folder, LockKeyhole, CalendarDays, Check, ChevronDown, CircleCheck, Copy, FileDiff, Highlighter, Link2, MessageSquare, MessageSquarePlus, RefreshCw, Reply, Share2, X } from "lucide-react";
 import { owner, request, type Plan, type Note, type Link } from "./api";
 import { Document, locate, selection, useMarks } from "./Document";
 import "./style.css";
 
 const date = (at: number) => new Date(at * 1000).toLocaleDateString(document.documentElement.lang, { year: "numeric", month: "short", day: "numeric" });
+const timestamp = (at: number) => new Date(at * 1000).toLocaleString(document.documentElement.lang, {
+  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+});
 const mode = (writable: boolean) => writable ? t`可标注` : t`只读`;
-
-const phone = matchMedia("(max-width: 880px)");
-function subscribe(update: () => void) {
-  phone.addEventListener("change", update);
-  return () => phone.removeEventListener("change", update);
-}
 
 function Share({ plan, refresh }: { plan: Plan; refresh: () => Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,7 +78,9 @@ function Comment({ note }: { note: Note }) {
   return <div className="comment">
     <div className="byline">
       <span className="avatar" data-owner={note.owner} aria-hidden>{note.owner ? "A" : Array.from(name)[0]}</span>
-      <bdi>{name}</bdi>{!note.owner && <small>{t`未验证`}</small>}
+      <bdi>{name}</bdi>
+      {note.private && <small className="private"><LockKeyhole/>{t`私有评论`}</small>}
+      {!note.owner && <small>{t`未验证`}</small>}
       <time title={date(note.created)}>{new Date(note.created * 1000).toLocaleTimeString(document.documentElement.lang, {hour:"2-digit", minute:"2-digit", hour12:false})}</time>
     </div>
     <p>{note.body}</p>
@@ -90,20 +89,9 @@ function Comment({ note }: { note: Note }) {
 
 function Reader({ initial }: { initial: Plan }) {
   const [plan, setPlan] = useState(initial);
-  const mobile = useSyncExternalStore(subscribe, () => phone.matches);
-  const [dock, setDock] = useState(true);
-  const [sheet, setSheet] = useState(false);
+  const readingPosition = useRef(0);
   const [writing, setWriting] = useState(false);
   const [active, setActive] = useState("");
-  const drawer = useRef<HTMLDialogElement>(null);
-  const show = mobile ? sheet : dock;
-  const setShow = mobile ? setSheet : setDock;
-  useLayoutEffect(() => {
-    const el = drawer.current;
-    if (!el) return;
-    if (sheet) el.showModal();
-    else el.close();
-  }, [mobile, sheet]);
   const [before, setBefore] = useState<Plan>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -122,15 +110,23 @@ function Reader({ initial }: { initial: Plan }) {
     if (!replies.has(n.parent)) replies.set(n.parent, []);
     replies.get(n.parent)!.push(n);
   }
-  const writable = !owner && plan.writable;
-  const reveal = useCallback((note: Note) => {
-    setActive(note.id);
-    setShow(true);
-    requestAnimationFrame(() => {
-      const row = document.getElementById("comment-" + note.id);
-      if (row && panel.current) panel.current.scrollTop += row.getBoundingClientRect().top - panel.current.getBoundingClientRect().top - 65;
-    });
-  }, [setShow]);
+  const writable = owner || plan.writable;
+  const source = plan.thread && "/c/" + encodeURIComponent(plan.thread) +
+    (plan.message ? "?reply=" + encodeURIComponent(plan.message) : "");
+  const rememberPosition = useCallback(() => {
+    if (panel.current && panel.current.getBoundingClientRect().top > 100) readingPosition.current = window.scrollY;
+  }, []);
+  const reveal = useCallback((note?: Note) => {
+    rememberPosition();
+    if (note) setActive(note.id);
+    const target = note ? document.getElementById("comment-" + note.id) : panel.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: note ? "center" : "start" });
+  }, [rememberPosition]);
+  function returnToText() {
+    article.current?.focus({ preventScroll: true });
+    window.scrollTo(0, readingPosition.current);
+  }
   useMarks(article, plan.notes, active, reveal);
   useEffect(() => {
     document.title = plan.title + " · Alex";
@@ -144,11 +140,11 @@ function Reader({ initial }: { initial: Plan }) {
     setWriting(true);
     setMark(quote);
     setParent(reply);
-    setShow(true);
+    if (quote || !panel.current || panel.current.getBoundingClientRect().top >= innerHeight) rememberPosition();
     setPicked(undefined);
     window.getSelection()?.removeAllRanges();
     requestAnimationFrame(() => {
-      if (panel.current) panel.current.scrollTop = 0;
+      panel.current?.scrollIntoView({ block: "start" });
       const first = !owner && !author.trim() ? panel.current?.querySelector("input") : field.current;
       first?.focus({ preventScroll: true });
     });
@@ -160,7 +156,7 @@ function Reader({ initial }: { initial: Plan }) {
       setWriting(false);
     }
     setPlan(updated);
-    if (version !== plan.version) { setWriting(false); setActive(""); setParent(undefined); setBody(""); setBefore(undefined); window.scrollTo(0, 0); }
+    if (version !== plan.version) { readingPosition.current = 0; setWriting(false); setActive(""); setParent(undefined); setBody(""); setBefore(undefined); window.scrollTo(0, 0); }
   }
   async function run(op: () => Promise<void>) {
     setPending(true);
@@ -173,7 +169,12 @@ function Reader({ initial }: { initial: Plan }) {
   function send(e: FormEvent) {
     e.preventDefault();
     void run(async () => {
-      await request(owner ? { action: "reply", note: parent?.id, body } : { parent: parent?.id, ...mark, author, body });
+      if (owner) {
+        await request(parent ? { action: "reply", note: parent.id, body }
+          : { action: "comment", version: plan.version, ...mark, body });
+      } else {
+        await request({ parent: parent?.id, ...mark, author, body });
+      }
       setBody(""); setMark(undefined); setParent(undefined); setWriting(false);
       await refresh();
     });
@@ -181,31 +182,39 @@ function Reader({ initial }: { initial: Plan }) {
   function jump(n: Note) {
     const range = article.current && locate(article.current, n);
     if (!range) { setError(t`无法定位，请核对引用原文。`); return; }
-    if (mobile) setSheet(false);
+    let node = range.startContainer.parentElement;
+    while (node && node !== article.current) {
+      if (node instanceof HTMLDetailsElement) node.open = true;
+      node = node.parentElement;
+    }
+    article.current?.focus({ preventScroll: true });
     setActive(n.id);
     requestAnimationFrame(() => {
       window.scrollBy({ top: range.getBoundingClientRect().top - innerHeight / 3, behavior: "instant" });
     });
   }
 
-  const discussion = <aside ref={panel} aria-label={t`讨论`}>
+  const discussion = <aside id="discussion" tabIndex={-1} ref={panel} aria-label={t`评论`}>
     <div className="row panel-title">
-      <strong>{t`讨论`}</strong><span className="count">{roots.length}</span><div className="spacer"/>
+      <strong>{t`评论`}</strong><span className="count">{roots.length}</span><div className="spacer"/>
       <button className="icon" disabled={pending} aria-label={t`刷新讨论`} onClick={() => void run(() => refresh())}><RefreshCw/></button>
-      <button className="icon" aria-label={t`收起讨论`} onClick={() => setShow(false)}><X/></button>
+      <button className="return" onClick={returnToText}><ArrowUp/>{t`返回正文`}</button>
     </div>
-    {writable && !writing && <button className="write" onClick={() => compose()}><MessageSquarePlus/>{t`添加意见`}</button>}
+    {writable && !writing && <button className="write" onClick={() => compose()}><MessageSquarePlus/>{t`添加评论`}</button>}
     {writing && (writable || parent) && <form onSubmit={send}>
+      {owner && <small className="audience">{!parent || parent.private
+        ? <><LockKeyhole/>{t`仅本人和当前对话的 Agent 可见`}</>
+        : <><Link2/>{t`本条回复对同一链接的访客可见`}</>}</small>}
       {!owner && <input aria-label={t`昵称`} placeholder={t`昵称（未验证）`} required maxLength={32} value={author} onChange={e => setAuthor(e.target.value)}/>}
       {(mark || parent) && <div className="quote">{mark?.quote || parent?.body}</div>}
       <textarea ref={field} aria-label={t`意见`} placeholder={parent ? t`回复这条意见` : t`选中文字标注，或直接留言`} required maxLength={2000} value={body} onChange={e => setBody(e.target.value)}/>
       <div className="row">
         <button type="button" onClick={() => {setWriting(false); setMark(undefined); setBody(""); setParent(undefined);}}>{t`取消`}</button>
-        <button className="primary" disabled={!body.trim() || (!owner && !author.trim()) || pending}>{parent ? t`提交回复` : t`提交意见`}</button>
+        <button className="primary" disabled={!body.trim() || (!owner && !author.trim()) || pending}>{parent ? t`提交回复` : t`提交评论`}</button>
       </div>
     </form>}
     {!roots.length && !writing && <div className="no-notes"><MessageSquare/><small>{writable ? t`选中文字标注，或直接留言` : t`还没有讨论`}</small></div>}
-    {roots.map(n => <section id={"comment-" + n.id} key={n.id} data-active={active === n.id} data-resolved={n.resolved}>
+    {roots.map(n => <section tabIndex={-1} id={"comment-" + n.id} key={n.id} data-active={active === n.id} data-resolved={n.resolved}>
       {n.resolved && <small className="resolved"><CircleCheck/>{t`已解决`}</small>}
       {n.quote && <button className="quote" onClick={() => jump(n)}>{n.quote}</button>}
       <Comment note={n}/>
@@ -230,28 +239,29 @@ function Reader({ initial }: { initial: Plan }) {
         {Array.from({ length: plan.latest }, (_, i) => <option key={i} value={plan.latest - i}>V{plan.latest - i}</option>)}
       </select><ChevronDown/></div> : <span className="version">V{plan.version}</span>}
       <div className="spacer"/>
-      <button className="discuss" aria-expanded={show} onClick={() => setShow(!show)}><MessageSquare/>{t`讨论`}<span className="count">{roots.length}</span></button>
+      <button className="discuss" aria-controls="discussion" onClick={() => reveal()}><MessageSquare/>{t`评论`}<span className="count">{roots.length}</span></button>
       {owner && <Share key={plan.version} plan={plan} refresh={() => refresh()}/>}
     </header>
-    {(!mobile || !sheet) && alert}
-    <main className={show && !mobile ? "" : "wide"}>
+    {alert}
+    <main>
       <div className="title">
         <h1>{plan.title}</h1>
         <div className="metadata">
-          <span><CalendarDays/>{date(plan.created)}</span>
-          {owner ? <a href={"/c/" + plan.thread}><ArrowLeft/>{t`回到对话`}</a> : <span>{writable && <Highlighter/>}{mode(writable)}</span>}
+          <span><CalendarDays/>{timestamp(plan.created)}</span>
+          {owner && plan.project && <span className="project"><Folder/>{plan.project}</span>}
+          {owner ? <a className="source" href={source} title={plan.thread_title || t`回到对话`}>
+            <span>{t`原会话`}</span><bdi>{plan.thread_title || t`回到对话`}</bdi><ArrowUpRight/>
+          </a> : <span>{mode(writable)}</span>}
+          {writable && <button className="quick-comment" onClick={() => compose()}><MessageSquarePlus/>{t`写评论`}</button>}
           {owner && plan.version > 1 && <button disabled={pending} onClick={() => void run(async () => setBefore(before ? undefined : await request<Plan>(undefined, plan.version - 1)))}>
             <FileDiff/>{before ? t`收起对比` : t`对比上一版`}
           </button>}
         </div>
         {before && <Changes old={before.content} current={plan.content}/>}
       </div>
-      <Document article={article} content={plan.content}/>
+      <Document key={plan.version} article={article} content={plan.content} layout={plan.layout}/>
       {writable && picked && <button className="primary annotate" onPointerDown={e => e.preventDefault()} onClick={() => compose(undefined, picked)}><Highlighter/>{t`标注选段`}</button>}
-      {mobile ? <dialog className="sheet" ref={drawer} aria-label={t`讨论`} onCancel={() => setSheet(false)}
-        onClick={e => { if (e.target === e.currentTarget) setSheet(false); }}>
-        {discussion}{alert}
-      </dialog> : show && discussion}
+      {discussion}
     </main>
   </>;
 }
