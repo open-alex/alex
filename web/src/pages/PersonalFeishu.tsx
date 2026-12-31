@@ -1,0 +1,185 @@
+import { t } from "@lingui/core/macro";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { groupsApi } from "@/api/groups";
+import { reqJSON, webHeaders } from "@/api/client";
+import { Button } from "@/components/affect/button-clean";
+import { TextField } from "@/components/affect/text-field-clean";
+
+type Binding = {
+  Name: string; Provider: string; Tenant: string; Account: string; Pin: string;
+  HistoryDays: number; DocIDs?: string[]; Chats?: string[]; Exclude?: string[]; Calendar: boolean; Documents: boolean;
+};
+type Device = { ID: string; Name: string };
+type Source = {
+  ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
+  Agent: boolean; Gap: boolean; Problem: string;
+  Rule: { Chat: string; Sender: string; Instruction: string; Executor: string; Harness: string };
+};
+type Entry = {
+  Transfer: { ID: string; By: string; Room: string; Chat: string; Summary: string; Until: number; Receipt: string };
+  Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
+  Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
+};
+type View = { Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+type Input = { Action: string; [name: string]: unknown };
+function request(data: Input) {
+  return reqJSON<View>("/api/v1/channels/feishu/personal", {
+    method: "POST", headers: webHeaders, cache: "no-store", body: JSON.stringify(data),
+  });
+}
+const small = "text-[12px] leading-relaxed text-[var(--ink-3)] [overflow-wrap:anywhere]";
+const line = "flex flex-wrap items-center gap-2";
+const field = "max-w-full rounded-lg border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1.5 text-[13px]";
+const date = (ms: number) => new Date(ms).toLocaleString();
+
+function DevicePicker({ devices, value, change, label }: { devices: Device[]; value: string; change: (s: string) => void; label: string }) {
+  return <select className={field} aria-label={label} value={value} onChange={e => change(e.target.value)}>
+    <option value="">{label}</option>
+    {devices.map(d => <option key={d.ID} value={d.ID}>{d.Name}</option>)}
+  </select>;
+}
+
+function Transfer({ entry: r, busy, send }: { entry: Entry; busy: boolean; send: (action: string, args: object) => void }) {
+  const [open, setOpen] = useState(false);
+  const [summary, setSummary] = useState("");
+  const [target, setTarget] = useState("");
+  const groups = useQuery({ queryKey: ["groups"], queryFn: groupsApi.list, enabled: open });
+  const targets = groups.data?.groups.filter(g => g.voice === "only" && g.open && !g.off) ?? [];
+  const selected = targets.find(g => g.connection + "/" + g.chat_id === target);
+  const x = r.Transfer;
+  if (r.Task === "unknown") return <p role="alert" className={small}>{t`发送结果未知，请核对原群，不要重复发送。`} {x.By} · {x.Room} · {x.Chat}</p>;
+  if (r.Task === "sent") return <p className={small}>{t`飞书已确认`} · {x.By} · {x.Chat} · {x.Receipt}</p>;
+  if (r.Task === "staged") return <div className="grid gap-2 rounded-lg border border-[var(--hairline)] p-3">
+    <strong className="text-sm">{t`由机器人发到群里`} · {x.By} → {x.Room} · {x.Chat}</strong>
+    <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{x.Summary}</p>
+    <div className={line}>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => send("cancel", { Transfer: x.ID })}>{t`取消`}</Button>
+      <Button size="sm" disabled={busy || x.Until <= Date.now()} onClick={() => send("confirm", { Transfer: x.ID })}>{t`确认发送此摘要`}</Button>
+      <span className={small}>{t`确认有效至 ${date(x.Until)}`}</span>
+    </div>
+  </div>;
+  if (r.Task !== "draft") return null;
+  return <details onToggle={e => setOpen(e.currentTarget.open)} className={small}>
+    <summary className="cursor-pointer">{t`另写一份给群里的摘要`}</summary>
+    <div className="mt-2 grid gap-2">
+      <p>{t`只列出指定发言机器人的群。下一步核对内容，确认后才发送。`}</p>
+      <select className={field + " min-w-0"} aria-label={t`目标群和机器人`} value={target} onChange={e => setTarget(e.target.value)}>
+        <option value="">{t`选择目标群`}</option>
+        {targets.map(g => <option key={g.connection + "/" + g.chat_id} value={g.connection + "/" + g.chat_id}>{g.by} → {g.name || g.chat_id}</option>)}
+      </select>
+      <textarea className={field} aria-label={t`可公开的摘要`} placeholder={t`只填写可以发给群成员的内容`} value={summary} onChange={e => setSummary(e.target.value)} />
+      <Button size="sm" disabled={busy || !selected || !summary.trim()} onClick={() => send("stage", { Connection: selected?.connection, Chat: selected?.chat_id, Summary: summary })}>{t`核对摘要和收件群`}</Button>
+    </div>
+  </details>;
+}
+
+function Archive({ source: s, devices, refresh }: { source: Source; devices: Device[]; refresh: () => void }) {
+  const [forget, setForget] = useState(false);
+  const [text, setText] = useState("");
+  const [executor, setExecutor] = useState("");
+  const [harness, setHarness] = useState("codex");
+  const [picked, setPicked] = useState("");
+  const [job, setJob] = useState("");
+  const search = useMutation({ mutationFn: (Query: string) => request({ Action: "search", ID: s.ID, Query }) });
+  const change = useMutation({
+    mutationFn: (q: Input) => request({ ...q, ID: s.ID }),
+    onError: () => { if (search.data) search.mutate(search.variables ?? ""); },
+    onSuccess: (_, args) => {
+      refresh();
+      if (args.Action === "forget") { search.reset(); return; }
+      if (search.data) search.mutate(search.variables ?? "");
+    },
+  });
+  const send = (Action: string, args = {}) => change.mutate({ Action, ...args });
+  const busy = change.isPending;
+  return <article className="grid min-w-0 gap-3 border-t border-[var(--hairline)] pt-3">
+    <div className={line}>
+      <strong className="text-sm">{s.Binding.Name}</strong>
+      <span className={small}>{s.Binding.Provider} · {s.Binding.Tenant} / {s.Binding.Account} · {t`保留 ${s.Days} 天`}</span>
+    </div>
+    <div className={small}>
+      {s.Enabled ? s.Problem || t`同步已开启` : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}
+      {s.Gap && <p role="alert">{t`来源记录有缺口，自动处理已暂停。`}</p>}
+    </div>
+    <div className={line}>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => send(s.Enabled ? "pause" : "resume")}>{s.Enabled ? t`暂停采集并停止规则` : t`继续采集`}</Button>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => send(s.Agent ? "deny" : "allow")}>{s.Agent ? t`撤销 Agent 访问并停止规则` : t`允许本人网页对话的 Agent 检索此档案`}</Button>
+    </div>
+    {!s.Enabled && !s.Agent && <div className={line}>
+      {!forget ? <Button size="sm" variant="secondary" onClick={() => setForget(true)}>{t`清除个人档案`}</Button> : <>
+        <p className={small}>{t`清除这个账号在 Hub 的原文、索引和草稿，无法撤销。飞书原件、已有备份和对话不变。`}</p>
+        <Button size="sm" variant="secondary" onClick={() => setForget(false)}>{t`取消`}</Button>
+        <Button size="sm" disabled={busy} onClick={() => send("forget", { Pin: s.Binding.Pin })}>{t`确认清除档案`}</Button>
+      </>}
+    </div>}
+    {s.Agent && <div className="grid gap-2">
+      <p className={small}>{t`提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。`}</p>
+      <div className={line}>
+        <DevicePicker label={t`执行设备`} devices={devices} value={executor} change={setExecutor} />
+        <select aria-label={t`执行器`} className={field} value={harness} onChange={e => setHarness(e.target.value)}>
+          <option value="codex">Codex</option><option value="cc">Claude Code</option>
+        </select>
+      </div>
+      {s.Rule.Chat && <div className={line}>
+        <span className={small}>{s.Rule.Chat} · {s.Rule.Sender} · {s.Rule.Harness} · {s.Rule.Instruction}</span>
+        <Button size="sm" disabled={busy} onClick={() => send("stop")}>{t`停止规则`}</Button>
+      </div>}
+    </div>}
+    <form className={line} onSubmit={e => { e.preventDefault(); setPicked(""); search.mutate(text); }}>
+      <input className={field + " min-w-0 flex-1"} aria-label={t`搜索个人档案`} placeholder={t`正文、会话或发送人编号，留空查最近记录`} value={text} onChange={e => setText(e.target.value)} />
+      <Button size="sm" type="submit" loading={search.isPending}>{t`查档案`}</Button>
+    </form>
+    {(change.error || search.error) && <p role="alert" className={small}>{(change.error || search.error)?.message}</p>}
+    {search.data?.Records?.length === 0 && <p className={small}>{t`已同步的范围内没有匹配记录。`}</p>}
+    {search.data?.Records?.map(r => <section key={r.Key} className="grid min-w-0 gap-1.5 border-t border-[var(--hairline)] pt-2">
+      <div className={small}>{date(r.At)} · {r.Chat || r.Kind} · {r.Sender} · {r.ID} {r.Metadata && t`仅元信息`}</div>
+      <p className="max-h-48 overflow-auto whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{r.Text}</p>
+      {r.Draft && <p className="whitespace-pre-wrap rounded-lg bg-[var(--sunken)] p-2 text-sm [overflow-wrap:anywhere]">{t`私有草稿`} · {r.Draft}</p>}
+      {["running","extracting","pending","review"].includes(r.Task) && <p className={small}>{r.Task === "review" ? t`请本人核对` : t`等待处理结果，请稍后重新查询`}</p>}
+      {s.Agent && <Transfer entry={r} busy={busy} send={(op, args) => send(op, { ...args, Key: r.Key, Query: search.variables || "" })} />}
+      {s.Agent && !r.Metadata && ["", "draft", "review"].includes(r.Task) && <div className={line}>
+        <Button size="sm" variant="secondary" disabled={busy || !executor} onClick={() => send("extract", { Executor: executor, Harness: harness, Key: r.Key, Query: search.variables || "" })}>{t`提炼这条记录`}</Button>
+        {r.Incoming && s.Enabled && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
+      </div>}
+      {picked === r.Key && s.Agent && !s.Rule.Chat && <div className={line}>
+        <TextField label={t`每次收到时让 Agent 做什么`} value={job} onChange={e => setJob(e.target.value)} />
+        <Button size="sm" disabled={busy || !job.trim() || !executor} onClick={() => send("rule", { Harness: harness, Executor: executor, Rule: { Instruction: job, Chat: r.Chat, Sender: r.Sender } })}>{t`开启自动拟稿`}</Button>
+      </div>}
+    </section>)}
+  </article>;
+}
+
+export function PersonalFeishu() {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [node, setNode] = useState("");
+  const [days, setDays] = useState("90");
+  const list = useQuery({ queryKey: ["personal-feishu"], queryFn: () => request({ Action: "list" }), enabled: open, refetchInterval: open ? 20000 : false, gcTime: 0, retry: false });
+  const connect = useMutation({ mutationFn: request, onSuccess: data => { if (!data.Preview) { setName(""); void list.refetch(); } } });
+  const preview = connect.data?.Preview;
+  const devices = list.data?.Devices ?? [];
+  return <details className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-4" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm font-medium">{t`个人飞书档案`}</summary>
+    {open && <div className="mt-3 grid gap-3">
+      <p className={small}>{t`个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。`}</p>
+      {(list.error || connect.error) && <p role="alert" className={small}>{(list.error || connect.error)?.message}</p>}
+      {list.data?.Sources.map(s => <Archive key={s.ID} source={s} devices={devices} refresh={() => void list.refetch()} />)}
+      <div className={line}>
+        <DevicePicker label={t`采集设备`} devices={devices} value={node} change={v => { setNode(v); connect.reset(); }} />
+        <input className={field} aria-label={t`来源名称`} placeholder={t`来源名称`} value={name} onChange={e => { setName(e.target.value); connect.reset(); }} />
+        <Button variant="secondary" size="sm" disabled={!node || !name.trim()} loading={connect.isPending} onClick={() => connect.mutate({ Action: "preview", Node: node, Name: name.trim() })}>{t`核对授权范围`}</Button>
+      </div>
+      {preview && <div className="grid gap-2">
+        <p className={small}>{preview.Provider} · {preview.Tenant} / {preview.Account} · {preview.Chats?.join(", ") || t`全部获准的会话`} {preview.Exclude?.length ? t`排除 ${preview.Exclude.join(", ")}` : ""} {preview.Calendar && t`日程`} {preview.Documents && t`近期文档标题`}</p>
+        {preview.HistoryDays > 0 && <p className={small}>{t`另导入最近 ${preview.HistoryDays} 天的聊天记录，保留天数不能更短。`}</p>}
+        {!!preview.DocIDs?.length && <p className={small}>{t`允许归档正文的文档编号：${preview.DocIDs.join(", ")}`}</p>}
+        <p className={small}>{t`从连接后开始同步，已归档的内容进入 Hub 的加密存储和数据库备份。不授予代发权限。`}</p>
+        <div className={line}>
+          <label className={small}>{t`保留天数`} <input className={field} type="number" min="1" max="3650" value={days} onChange={e => setDays(e.target.value)} /></label>
+          <Button size="sm" disabled={connect.isPending || !days || Number(days) < preview.HistoryDays} onClick={() => connect.mutate({ Action: "bind", Name: preview.Name, Pin: preview.Pin, Node: node, Days: Number(days) })}>{t`确认并开启归档`}</Button>
+        </div>
+      </div>}
+    </div>}
+  </details>;
+}

@@ -901,9 +901,10 @@ func (c *builtinCall) KBForget(ctx context.Context) (any, error) {
 
 func (c *builtinCall) IM(ctx context.Context) (any, error) {
 	var args struct {
-		ChatID string `json:"chat_id"`
-		Query  string `json:"query"`
-		Limit  int    `json:"limit"`
+		Personal bool   `json:"personal_archive"`
+		ChatID   string `json:"chat_id"`
+		Query    string `json:"query"`
+		Limit    int    `json:"limit"`
 	}
 	if err := json.Unmarshal(c.args, &args); err != nil {
 		return nil, err
@@ -914,6 +915,12 @@ func (c *builtinCall) IM(ctx context.Context) (any, error) {
 		return nil, fmt.Errorf("query required")
 	}
 	args.ChatID = strings.TrimSpace(args.ChatID)
+	if args.Personal {
+		if !search {
+			return nil, say.Errorf("个人档案需要指定搜索内容")
+		}
+		return c.searchPersonal(ctx, query, args.ChatID, args.Limit)
+	}
 	if domain.IsExternalTrustDomain(c.trustDomain) {
 		own := strings.TrimPrefix(strings.TrimPrefix(c.trustDomain, "ext:"), "dm:")
 		if strings.HasPrefix(own, "bot:") {

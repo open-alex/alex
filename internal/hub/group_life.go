@@ -98,6 +98,10 @@ func unmuteGroups(ctx context.Context, h *Hub) {
 }
 
 func greetGroup(ctx context.Context, h *Hub, g domain.Group) error {
+	if !maySpeak(ctx, h, g.Bot, g.ChatID) {
+		return nil
+	}
+	expected := botVoice(g.Bot, h.GetFeishuConfig(ctx))
 	at := feishu.GroupPlace{Bot: g.Bot, Chat: g.ChatID}
 	words, err := introduce(ctx, h, g, at)
 	if err != nil {
@@ -106,7 +110,7 @@ func greetGroup(ctx context.Context, h *Hub, g domain.Group) error {
 	if first, err := h.store.GreetGroup(ctx, g.Bot, g.ChatID, h.now()); err != nil || !first {
 		return err
 	}
-	_, err = feishu.PostToGroup(ctx, h.botClient(ctx, g.Bot), at, words, "", domain.ComputeHash("hello", g.Bot, g.ChatID, g.JoinedAt.String()))
+	_, err = postAsBot(ctx, h, h.botClient(ctx, g.Bot), at, words, "", domain.ComputeHash("hello", g.Bot, g.ChatID, g.JoinedAt.String()), expected)
 	return err
 }
 
@@ -173,17 +177,19 @@ type groupsView struct {
 
 // groupView is one bot in one group. Profile is empty for the main bot.
 type groupView struct {
-	Profile string         `json:"profile_id"`
-	By      string         `json:"by"`
-	Chat    string         `json:"chat_id"`
-	Name    string         `json:"name,omitempty"`
-	AddedBy string         `json:"added_by,omitempty"` // you or colleague, if Feishu told
-	Open    bool           `json:"open"`
-	Unasked bool           `json:"unasked"`       // it answers without a mention, too
-	Off     bool           `json:"off,omitempty"` // with its profile
-	Today   store.GroupUse `json:"today"`
-	Week    store.GroupUse `json:"week"`
-	bot     string
+	Connection string         `json:"connection"`
+	Voice      string         `json:"voice"`
+	Profile    string         `json:"profile_id"`
+	By         string         `json:"by"`
+	Chat       string         `json:"chat_id"`
+	Name       string         `json:"name,omitempty"`
+	AddedBy    string         `json:"added_by,omitempty"` // you or colleague, if Feishu told
+	Open       bool           `json:"open"`
+	Unasked    bool           `json:"unasked"`       // it answers without a mention, too
+	Off        bool           `json:"off,omitempty"` // with its profile
+	Today      store.GroupUse `json:"today"`
+	Week       store.GroupUse `json:"week"`
+	bot        string
 }
 
 func viewGroups(ctx context.Context, h *Hub) (v groupsView, err error) {
@@ -270,6 +276,24 @@ func listGroups(ctx context.Context, h *Hub) ([]groupView, error) {
 	for _, id := range cfg.AllowedChatIDs {
 		if !slices.ContainsFunc(out, func(v groupView) bool { return v.bot == "" && v.Chat == id }) {
 			out = append(out, groupView{By: named(""), Chat: id, Open: true})
+		}
+	}
+	for i := range out {
+		g := &out[i]
+		g.Connection = botVoice(g.bot, cfg)
+		voice, e := groupVoice(ctx, h, g.Chat)
+		if e != nil {
+			return nil, e
+		}
+		switch voice {
+		case "":
+			g.Voice = "auto"
+		case "silent":
+			g.Voice = "silent"
+		case g.Connection:
+			g.Voice = "only"
+		default:
+			g.Voice = "other"
 		}
 	}
 	return out, nil

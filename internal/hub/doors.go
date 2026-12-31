@@ -105,6 +105,7 @@ var doors = map[string]door{
 	"POST /api/v1/groups/asks/{ask}/dismiss":     {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/asks/{ask}/retry":       {who: onlyTheOwner, say: groupsAreHis},
 	"PUT /api/v1/groups/networks":                {who: onlyTheOwner, say: groupsAreHis},
+	"POST /api/v1/groups/voice":                  {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/switch":                 {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/unasked":                {who: onlyTheOwner, say: groupsAreHis},
 	"POST /api/v1/groups/close-all":              {who: onlyTheOwner, say: groupsAreHis},
@@ -171,6 +172,7 @@ var doors = map[string]door{
 	"DELETE /api/v1/channels/feishu/config":         {who: ownerFromAfar, say: feishuIsHis},
 	"POST /api/v1/channels/feishu/register/start":   {who: ownerFromAfar, say: feishuIsHis},
 	"POST /api/v1/channels/feishu/register/{scan}":  {who: ownerFromAfar, say: feishuIsHis}, // it stores the credentials once they are there
+	"POST /api/v1/channels/feishu/personal":         {who: theOwnersHand, say: feishuIsHis},
 	"POST /api/v1/channels/feishu/test":             {who: ownerFromAfar, say: feishuIsHis},
 	"POST /api/v1/channels/feishu/test-message":     {who: ownerFromAfar, say: feishuIsHis},
 	"POST /api/v1/channels/feishu/start":            {who: ownerFromAfar, say: feishuIsHis},

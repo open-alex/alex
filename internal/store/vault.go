@@ -264,6 +264,8 @@ func Restore(ctx context.Context, backupPath, targetDBPath string) (*Store, erro
 		q    string
 		args []any
 	}{
+		// Old snapshots do not carry revocations which happened since.
+		{q: `UPDATE personal_sources SET locked=1`},
 		{q: `UPDATE triggers SET paused_by_restore = 1, enabled = 0`},
 		{q: `UPDATE projects SET policy_json=''`},
 		{q: `UPDATE mission_workspace SET control_json=json_set(control_json,'$.phase','review','$.asked',json('true'),'$.detail',?,'$.wait_id','') WHERE control_json<>''`, args: []any{say.T("从备份恢复，请核对工作位置与执行结果")}},

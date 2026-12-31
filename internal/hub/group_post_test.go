@@ -58,13 +58,15 @@ var refusesGroups = []string{"sendMessageWithChain", "OpenTurnCard", "PatchCard"
 // waysToFeishu finds in a file what writes to Feishu besides the list, and what
 // is on it without asking whether it goes to a group.
 func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, err error) {
+	userDM := strings.HasSuffix(filepath.ToSlash(name), "/feishu/user_dm.go")
+	botDM := strings.HasSuffix(filepath.ToSlash(name), "/feishu/private_image.go")
 	file, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, nil, err
 	}
 	used = map[string]bool{}
 	for _, i := range file.Imports {
-		if path := i.Path.Value; strings.Contains(path, "oapi-sdk-go") && strings.Contains(path, "/service/") && filepath.Base(name) != "feishu_openlark.go" && !strings.HasSuffix(filepath.ToSlash(name), "/feishu/openlark.go") {
+		if path := i.Path.Value; strings.Contains(path, "oapi-sdk-go") && strings.Contains(path, "/service/") && filepath.Base(name) != "feishu_openlark.go" && !strings.HasSuffix(filepath.ToSlash(name), "/feishu/openlark.go") && !(userDM && path == `"github.com/larksuite/oapi-sdk-go/v3/service/im/v1"`) {
 			wrong = append(wrong, "imports "+path)
 		}
 	}
@@ -89,9 +91,38 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 		} else if g, ok := d.(*ast.GenDecl); ok && g.Tok != token.VAR && g.Tok != token.CONST {
 			continue
 		}
+		// Private senders are allowed only in their dedicated files with a
+		// checked address and an email-only SDK destination. User writes also
+		// require the delegated credential on the actual Create call.
+		checked, mailbox, userOnly := false, false, true
 		does := map[string]bool{}
 		ast.Inspect(in, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.CallExpr:
+				sel, ok := n.Fun.(*ast.SelectorExpr)
+				if !ok {
+					if chain(n.Fun) == "CheckDMAddress" {
+						checked = true
+					}
+					break
+				}
+				literal := func(i int) bool {
+					if len(n.Args) <= i {
+						return false
+					}
+					v, ok := n.Args[i].(*ast.BasicLit)
+					return ok && v.Value == `"email"`
+				}
+				switch sel.Sel.Name {
+				case "ReceiveIdType":
+					mailbox = literal(0)
+				case "createMessageWithRetry":
+					mailbox = literal(1)
+				case "Create":
+					if userDM && name == "Send" {
+						userOnly = userOnly && len(n.Args) == 3 && chain(n.Args[2]) == "user"
+					}
+				}
 			case *ast.SelectorExpr:
 				whole := chain(n)
 				for _, service := range []string{"Im.", "Cardkit."} {
@@ -129,7 +160,16 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 			return true
 		})
 		for _, what := range slices.Sorted(maps.Keys(does)) {
-			if used[what] = true; !slices.Contains(sendsToFeishu[what], name) {
+			used[what] = true
+			if checked && mailbox {
+				if userDM && name == "Send" && userOnly && (what == "Im.Image.Create" || what == "Im.Message.Create") {
+					continue
+				}
+				if botDM && name == "SendPrivateImage" && what == "createMessageWithRetry" {
+					continue
+				}
+			}
+			if !slices.Contains(sendsToFeishu[what], name) {
 				wrong = append(wrong, name+": "+what)
 			}
 		}
@@ -411,6 +451,18 @@ func TestAnAnswerMentionsNobodyOnAnyConnection(t *testing.T) {
 		}
 		if !strings.Contains(heard, "都来看") || !strings.Contains(heard, `<at user_id="ou_me">`) || strings.Contains(heard, `<at user_id="all">`) {
 			t.Errorf("%s: %s", name, heard)
+		}
+	}
+}
+
+func TestPersonalWriterCannotAddressAGroup(t *testing.T) {
+	for file, body := range map[string]string{
+		"../feishu/user_dm.go":       `func Send(){CheckDMAddress(mail); req.ReceiveIdType("chat_id"); c.Im.Message.Create(ctx,req,user)}`,
+		"../feishu/private_image.go": `func SendPrivateImage(){CheckDMAddress(mail); c.createMessageWithRetry(ctx,"chat_id",id)}`,
+	} {
+		wrong, _, e := waysToFeishu(file, "package example\n"+body)
+		if e != nil || len(wrong) == 0 {
+			t.Fatal(file, e, wrong)
 		}
 	}
 }

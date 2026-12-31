@@ -97,3 +97,16 @@ func TestUserDMApprovalShowsIdentityAndContents(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalSendRejectsChatOrRecipientList(t *testing.T) {
+	for _, address := range []string{"oc_room", "ou_employee", "a@example.org,b@example.org", "<a@example.org>", "x\n@example.org"} {
+		d := UserDM{email: address, token: "test", expires: time.Now().Add(time.Minute)}
+		if _, e := d.Send(t.Context(), "hello", "", nil, "id"); e == nil {
+			t.Fatal("not a mailbox", address)
+		}
+		c := OpenLarkClient{appID: "bot"}
+		if _, e := c.SendPrivateImage(t.Context(), "bot", "name", address, "photo.png", nil, "id"); e == nil || !strings.Contains(e.Error(), "收件人") {
+			t.Fatal("bot accepted", address, e)
+		}
+	}
+}

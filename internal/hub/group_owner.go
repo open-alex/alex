@@ -130,7 +130,7 @@ func answerAsk(ctx context.Context, h *Hub, id, text string) error {
 		if err != nil {
 			return err
 		}
-		post, err := feishu.PostToGroup(ctx, h.botClient(ctx, a.Bot), at, words, "", fmt.Sprint(a.ID, "-owner-", domain.ComputeHash(text)))
+		post, err := postAsBot(ctx, h, h.botClient(ctx, a.Bot), at, words, "", fmt.Sprint(a.ID, "-owner-", domain.ComputeHash(text)), a.Voice)
 		if err != nil {
 			return say.Errorf("没有发到群里：%w", err)
 		}
@@ -236,6 +236,16 @@ func groupRoutes(h *Hub, mux *http.ServeMux) {
 			}
 		})
 		return v, err
+	})
+	handle("POST /api/v1/groups/voice", func(r *http.Request) (any, error) {
+		var q voiceChoice
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			return nil, err
+		}
+		if err := chooseVoice(r.Context(), h, q); err != nil {
+			return nil, err
+		}
+		return viewGroups(r.Context(), h)
 	})
 	handle("POST /api/v1/groups/switch", func(r *http.Request) (any, error) {
 		var in struct {

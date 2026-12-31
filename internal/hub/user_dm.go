@@ -56,7 +56,7 @@ type userContact struct {
 }
 
 func userConfig(ctx context.Context, h *Hub, q userContact) (domain.FeishuConfig, error) {
-	if err := checkDMAddress(q.Email); err != nil {
+	if err := feishu.CheckDMAddress(q.Email); err != nil {
 		return domain.FeishuConfig{}, err
 	}
 	if strings.TrimSpace(q.App) == "" || len(q.App) > 256 || strings.ContainsAny(q.App, "\r\n") {

@@ -54,6 +54,7 @@ function useChange<T>(change: (arg: T) => Promise<GroupsInfo>) {
 const used = ({ answered, tokens }: GroupInfo["today"]) => (tokens ? t`${answered} 次 · ${formatTokens(tokens)} token` : t`${answered} 次`);
 
 function Group({ group, mute }: { group: GroupInfo; mute: boolean }) {
+  const voice = useChange((mode: string) => groupsApi.voice(group, mode));
   const turn = useChange((open: boolean) => groupsApi.turn(group, open));
   const join = useChange((on: boolean) => groupsApi.unasked(group, on));
   const { open, off, unasked } = group;
@@ -63,7 +64,7 @@ function Group({ group, mute }: { group: GroupInfo; mute: boolean }) {
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 text-[13px] font-medium text-[var(--ink)] [overflow-wrap:anywhere]">{group.name || t`没取到群名`}</span>
-          <Badge size="sm" tone={!open || off || mute ? "neutral" : "success"} dot>{off ? t`机器人停用着` : !open ? t`关着` : mute ? t`开着` : t`@ 它就回答`}</Badge>
+          <Badge size="sm" tone={!open || off || mute || ["other","silent"].includes(group.voice) ? "neutral" : "success"} dot>{off ? t`机器人停用着` : group.voice === "silent" ? t`全群静默` : group.voice === "other" ? t`无发言权` : !open ? t`关着` : mute ? t`开着` : t`@ 它就回答`}</Badge>
         </div>
         <div className={quiet + " [overflow-wrap:anywhere]"}>{[group.by, added, group.chat_id].filter(Boolean).join(" · ")}</div>
       </div>
@@ -74,12 +75,21 @@ function Group({ group, mute }: { group: GroupInfo; mute: boolean }) {
       <Button size="sm" variant="secondary" loading={turn.isPending} onClick={() => turn.mutate(!open)}>{open ? t`关掉这个群` : t`打开`}</Button>
       {open && (
         <div className="col-span-full flex flex-col gap-1.5">
+          <label className={quiet}>{t`本群发言身份`}{" "}
+            <select className="rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1" disabled={voice.isPending} value={group.voice} onChange={e => voice.mutate(e.target.value)}>
+              <option value="auto">{t`按群规则，只答一次`}</option>
+              <option value="only" disabled={off}>{t`仅此机器人`}</option>
+              {group.voice === "other" && <option value="other" disabled>{t`已指定其他身份`}</option>}
+              <option value="silent">{t`所有机器人静默`}</option>
+            </select>
+          </label>
+          {voice.error && <p role="alert" className={alarm}>{voice.error.message}</p>}
           <Switch
             size="sm"
             label={t`没有 @ 也答`}
             description={t`有人提问，3 分钟没人回答，又归它管，它才接话。有人答了或你在群里说了话，它就不插话。`}
             checked={unasked}
-            disabled={join.isPending}
+            disabled={join.isPending || group.voice === "silent" || group.voice === "other"}
             onChange={(e) => join.mutate(e.target.checked)}
           />
           {unasked && <p className={quiet}>{t`它一直不接话，多半是应用收不到没有 @ 的消息：到飞书开放平台给这个应用开通「获取群组中所有消息」（im:message.group_msg），再发布一个版本。`}</p>}

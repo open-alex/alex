@@ -25,6 +25,7 @@ import (
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
+	"github.com/open-alex/alex/internal/larkarchive"
 	"github.com/open-alex/alex/internal/market"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -692,6 +693,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, func(q market.Query) (any, error) { return market.Device(ctx, d.alexHome(), q), nil })
 	case market.RunMethod:
 		go answer(ctx, d, c, msg, func(q market.Launch) (any, error) { return market.Run(ctx, d.alexHome(), q), nil })
+	case larkarchive.Method:
+		go answer(ctx, d, c, msg, func(q larkarchive.Request) (any, error) { return d.personalPage(ctx, q) })
 	case connector.Method:
 		go func() {
 			var q connector.Request

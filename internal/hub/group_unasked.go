@@ -50,6 +50,9 @@ func answersUnasked(ctx context.Context, h *Hub, bot, chat string) (bool, error)
 	if err != nil || !g.Unasked || !g.ClosedAt.IsZero() || !g.LeftAt.IsZero() {
 		return false, err
 	}
+	if !maySpeak(ctx, h, bot, chat) {
+		return false, nil
+	}
 	if bot != "" {
 		return true, nil
 	}
@@ -83,7 +86,7 @@ func hearUnasked(ctx context.Context, h *Hub, ev FeishuInboundEvent) (silent str
 		at = ev.sentAt
 	}
 	_, err = h.store.TakeAsk(ctx, domain.GroupAsk{
-		Key: bot.key(ev.MessageID), Bot: bot.scopeID(), ChatID: ev.ChatID, Topic: cmp.Or(topic, ev.ThreadID, ev.RootID, ev.MessageID), MessageID: ev.MessageID, InTopic: ev.ThreadID != "",
+		Shared: sharedMessage(ev), Voice: botVoice(bot.scopeID(), h.GetFeishuConfig(ctx)), Key: bot.key(ev.MessageID), Bot: bot.scopeID(), ChatID: ev.ChatID, Topic: cmp.Or(topic, ev.ThreadID, ev.RootID, ev.MessageID), MessageID: ev.MessageID, InTopic: ev.ThreadID != "",
 		QuotedID: ev.ParentID, Asker: ev.SenderID, Question: said, Unasked: true, State: domain.AskHeard, CreatedAt: at,
 	})
 	if errors.Is(err, store.ErrAskTaken) {
@@ -198,7 +201,12 @@ func (d *groupDesk) lookAtHeard(ctx context.Context, h *Hub) (next time.Duration
 			passAsk(ctx, h, a)
 		default:
 			a.State = domain.AskWaiting
-			if _, err = h.store.MoveAsk(ctx, a, domain.AskHeard); err != nil {
+			moved, e := h.store.MoveAsk(ctx, a, domain.AskHeard)
+			if !moved && e == nil {
+				passAsk(ctx, h, a)
+				continue
+			}
+			if err = e; err != nil {
 				feishu.Log("群 %s 里没 @ 的问题没接下来: %v", a.ChatID, err)
 				later(unaskedAgain)
 				continue

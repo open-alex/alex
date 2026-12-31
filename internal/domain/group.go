@@ -40,6 +40,8 @@ const (
 // GroupAsk is one question from a group. Topic is the message or the Feishu
 // topic it all began with, and has one conversation of Alex to itself.
 type GroupAsk struct {
+	Shared    string // only a platform message in a verified tenant
+	Voice     string // immutable bot connection at admission
 	ID        string
 	Key       string // the message as its bot knows it; asked only once
 	Bot       string

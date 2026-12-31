@@ -21,6 +21,7 @@ import (
 )
 
 type FeishuInboundEvent struct {
+	tenant            string    // only from the authenticated SDK envelope
 	sentAt            time.Time // trusted SDK creation time, retained only while waiting for the accompanying words
 	firstPart         time.Time
 	afterMissingFiles bool

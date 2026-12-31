@@ -44,6 +44,15 @@ func (s *Store) migrateGroups(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create groups: %w", err)
 	}
+	if err = s.ensureColumn(ctx, "group_asks", "shared", "ALTER TABLE group_asks ADD COLUMN shared TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err = s.writer.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_group_shared ON group_asks(shared) WHERE shared!=''"); err != nil {
+		return err
+	}
+	if err = s.ensureColumn(ctx, "group_asks", "voice", "ALTER TABLE group_asks ADD COLUMN voice TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	for _, table := range []string{"feishu_groups", "group_asks"} {
 		if err = s.ensureColumn(ctx, table, "unasked", `ALTER TABLE `+table+` ADD COLUMN unasked INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return err
@@ -161,7 +170,7 @@ func changed(res sql.Result, err error) (bool, error) {
 	return n > 0, err
 }
 
-const askRow = `SELECT id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,thread_id,session_id,try,state,why,draft,found_json,posted,mark,tokens,created_at,started_at,ended_at,unasked FROM group_asks `
+const askRow = `SELECT id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,thread_id,session_id,try,state,why,draft,found_json,posted,mark,tokens,created_at,started_at,ended_at,unasked,voice,shared FROM group_asks `
 
 func (s *Store) readAsks(ctx context.Context, where string, args ...any) ([]domain.GroupAsk, error) {
 	rows, err := s.reader.QueryContext(ctx, askRow+where, args...)
@@ -174,7 +183,7 @@ func (s *Store) readAsks(ctx context.Context, where string, args ...any) ([]doma
 		var a domain.GroupAsk
 		var found, created, started, ended string
 		if err = rows.Scan(&a.ID, &a.Key, &a.Bot, &a.ChatID, &a.Topic, &a.MessageID, &a.InTopic, &a.QuotedID, &a.Asker, &a.Question, &a.ThreadID, &a.SessionID, &a.Try,
-			&a.State, &a.Why, &a.Draft, &found, &a.Posted, &a.Mark, &a.Tokens, &created, &started, &ended, &a.Unasked); err != nil {
+			&a.State, &a.Why, &a.Draft, &found, &a.Posted, &a.Mark, &a.Tokens, &created, &started, &ended, &a.Unasked, &a.Voice, &a.Shared); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal([]byte(found), &a.Found); err != nil {
@@ -193,17 +202,20 @@ func (s *Store) TakeAsk(ctx context.Context, a domain.GroupAsk) (domain.GroupAsk
 	if a.ID == "" {
 		a.ID = domain.NewID("ask")
 	}
-	took, err := changed(s.writer.ExecContext(ctx, `INSERT INTO group_asks(id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,state,created_at,ended_at,unasked)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(ask_key) DO NOTHING`,
-		a.ID, a.Key, a.Bot, a.ChatID, a.Topic, a.MessageID, a.InTopic, a.QuotedID, a.Asker, a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt), a.Unasked))
+	took, err := changed(s.writer.ExecContext(ctx, `INSERT INTO group_asks(id,ask_key,bot,chat_id,topic,message_id,in_topic,quoted_id,asker,question,state,created_at,ended_at,unasked,voice,shared)
+ SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16
+ WHERE ?16='' OR NOT EXISTS(SELECT 1 FROM group_asks WHERE shared!='' AND shared=?16 AND state NOT IN ('heard','passed'))
+ ON CONFLICT(ask_key) DO NOTHING`,
+		a.ID, a.Key, a.Bot, a.ChatID, a.Topic, a.MessageID, a.InTopic, a.QuotedID, a.Asker, a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt), a.Unasked, a.Voice, a.Shared))
 	if err != nil || took {
 		return a, err
 	}
 	if a.Unasked {
 		return a, ErrAskTaken
 	}
-	took, err = changed(s.writer.ExecContext(ctx, `UPDATE group_asks SET unasked=0,question=?,state=?,session_id='',created_at=?,ended_at=? WHERE ask_key=? AND state IN ('heard','passed')`,
-		a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt), a.Key))
+	took, err = changed(s.writer.ExecContext(ctx, `UPDATE group_asks SET unasked=0,question=?,state=?,session_id='',created_at=?,ended_at=? WHERE ask_key=? AND state IN ('heard','passed') AND voice=? AND NOT EXISTS
+ (SELECT 1 FROM group_asks other WHERE other.shared!='' AND other.shared=group_asks.shared AND other.state NOT IN ('heard','passed'))`,
+		a.Question, a.State, timeText(a.CreatedAt), timeText(a.EndedAt), a.Key, a.Voice))
 	if err == nil && !took {
 		err = ErrAskTaken
 	}
@@ -392,7 +404,8 @@ func (s *Store) MoveAsk(ctx context.Context, a domain.GroupAsk, from ...domain.A
 		return false, err
 	}
 	return changed(s.writer.ExecContext(ctx, `UPDATE group_asks SET thread_id=?,session_id=?,try=?,state=?,why=?,draft=?,found_json=?,posted=?,tokens=?,started_at=?,ended_at=?
- WHERE id=? AND state IN (SELECT value FROM json_each(?))`,
+ WHERE id=? AND state IN (SELECT value FROM json_each(?))
+ AND (state!='heard' OR ?4!='waiting' OR NOT EXISTS(SELECT 1 FROM group_asks other WHERE other.shared!='' AND other.shared=group_asks.shared AND other.state NOT IN ('heard','passed')))`,
 		a.ThreadID, a.SessionID, a.Try, a.State, a.Why, a.Draft, string(found), a.Posted, a.Tokens, timeText(a.StartedAt), timeText(a.EndedAt), a.ID, string(among)))
 }
 

@@ -24,7 +24,7 @@ type UserReceipt struct {
 
 func (d *UserDM) Send(ctx context.Context, text, name string, photo []byte, idem string) (UserReceipt, error) {
 	var none UserReceipt
-	if !d.Ready() || (text == "") == (len(photo) == 0) || idem == "" {
+	if !d.Ready() || CheckDMAddress(d.email) != nil || (text == "") == (len(photo) == 0) || idem == "" {
 		return none, say.Errorf("需要有效的本人授权和一条文字或一张图片")
 	}
 	user := larkcore.WithUserAccessToken(d.token)

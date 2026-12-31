@@ -192,3 +192,29 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+test("个人档案和群发言身份分开，静默选择刷新后仍生效", async ({ page, request }) => {
+  const g = await group(request);
+  try {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 880 });
+      await page.goto("/channels");
+      await page.getByText("个人飞书档案", { exact: true }).click();
+      await expect(page.getByLabel("采集设备")).toBeVisible();
+      await expect(page.getByRole("button", { name: "核对授权范围" })).toBeDisabled();
+      await expect(page.getByText("个人资料保存在 Hub", { exact: false })).toBeVisible();
+      const voice = page.locator("[data-group=oc_ops] select");
+      await voice.selectOption("silent");
+      await expect(page.locator("[data-group=oc_ops]")).toContainText("全群静默");
+      await page.reload();
+      await expect(voice).toHaveValue("silent");
+      await g.asks("不要在这里说话");
+      await voice.selectOption("only");
+      await expect(voice).toHaveValue("only");
+      await capture(page, "feishu-voice-" + width);
+    }
+    expect(g.said.join()).not.toContain("不要在这里说话");
+  } finally {
+    g.close();
+  }
+});

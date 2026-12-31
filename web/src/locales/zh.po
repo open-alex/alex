@@ -669,10 +669,6 @@ msgstr "{elsewhere} 件在「事项」里"
 msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} 次 · {threads} 条对话"
 
-#: src/components/chat/ToolRunSummaryBar.tsx
-#~ msgid "{failed} 次失败"
-#~ msgstr "{failed} 次失败"
-
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "{failed} 未确认提交，请重新核对。其他设备的进度见设备列表。"
 msgstr "{failed} 未确认提交，请重新核对。其他设备的进度见设备列表。"
@@ -1388,11 +1384,6 @@ msgstr "OS、架构、主机名以及已安装的 CLI（Codex / Claude / agy）�
 msgid "ou_xxx（只听这个账号的）"
 msgstr "ou_xxx（只听这个账号的）"
 
-#: src/components/shell/pages.ts
-msgctxt "导航"
-msgid "机器人档案"
-msgstr "机器人档案"
-
 #: src/pages/ExtensionCard.tsx
 msgid "Starlark 表达式"
 msgstr "Starlark 表达式"
@@ -1534,6 +1525,11 @@ msgstr "上传失败"
 msgid "上次 {0}"
 msgstr "上次 {0}"
 
+#. placeholder {0}: date(s.Updated)
+#: src/pages/PersonalFeishu.tsx
+msgid "上次同步 {0}"
+msgstr "上次同步 {0}"
+
 #: src/pages/health/HealthPage.tsx
 msgid "上次告警"
 msgstr "上次告警"
@@ -1576,6 +1572,11 @@ msgstr "上线"
 #: src/components/results/ProductView.tsx
 msgid "上线 {0}"
 msgstr "上线 {0}"
+
+#. placeholder {0}: waitTime(reply)
+#: src/lib/desk.ts
+msgid "上线前的回复 · {0}"
+msgstr "上线前的回复 · {0}"
 
 #: src/components/Continuation.tsx
 msgid "上轮还有内容要核对，正在等执行位置。"
@@ -1897,6 +1898,14 @@ msgstr "个人的事"
 msgid "个人设置暂不可用"
 msgstr "个人设置暂不可用"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
+msgstr "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "个人飞书档案"
+msgstr "个人飞书档案"
+
 #: src/components/models/modelUtils.ts
 msgid "中"
 msgstr "中"
@@ -2143,6 +2152,10 @@ msgstr "什么都不问，也不检查"
 msgid "仅使用 Alex 导出的同模式主题 JSON。字体需在本机安装，导入不改变字号。"
 msgstr "仅使用 Alex 导出的同模式主题 JSON。字体需在本机安装，导入不改变字号。"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "仅元信息"
+msgstr "仅元信息"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "仅发现"
 msgstr "仅发现"
@@ -2179,6 +2192,10 @@ msgstr "仅查看 {0}"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
 msgstr "仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
+
+#: src/pages/Groups.tsx
+msgid "仅此机器人"
+msgstr "仅此机器人"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
@@ -2301,6 +2318,10 @@ msgstr "从这里接着说，原对话不受影响…"
 msgid "从这里接着说…"
 msgstr "从这里接着说…"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "从连接后开始同步，已归档的内容进入 Hub 的加密存储和数据库备份。不授予代发权限。"
+msgstr "从连接后开始同步，已归档的内容进入 Hub 的加密存储和数据库备份。不授予代发权限。"
+
 #: src/components/shell/pages.ts
 #: src/pages/OutsidePage.tsx
 #: src/pages/ProfileEditor.tsx
@@ -2372,6 +2393,14 @@ msgstr "以后不再运行。它跑过的对话都还在。"
 #: src/components/OwnerAsk.tsx
 msgid "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
 msgstr "以机器人的名义发在他那句下面。你定的不再检查，只拦密钥和口令。"
+
+#: src/review/main.tsx
+msgid "任何拿到链接的人都能免登录标注，昵称未经验证。只分享这一版及该链接下的讨论。"
+msgstr "任何拿到链接的人都能免登录标注，昵称未经验证。只分享这一版及该链接下的讨论。"
+
+#: src/review/main.tsx
+msgid "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
+msgstr "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
 
 #: src/pages/MissionsPage.tsx
 msgid "任务"
@@ -2969,6 +2998,11 @@ msgstr "保存项目约定、日常流程或参考资料。你的称呼和偏好
 msgid "保持私密"
 msgstr "保持私密"
 
+#. placeholder {0}: s.Days
+#: src/pages/PersonalFeishu.tsx
+msgid "保留 {0} 天"
+msgstr "保留 {0} 天"
+
 #: src/components/MissionActions.tsx
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 msgstr "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
@@ -2976,6 +3010,10 @@ msgstr "保留原对话。保存后可从事项继续执行，不会自动发送
 #: src/pages/MissionsPage.tsx
 msgid "保留原目标和约束。保存新版本后需要重新确认验收条件。"
 msgstr "保留原目标和约束。保存新版本后需要重新确认验收条件。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "保留天数"
+msgstr "保留天数"
 
 #: src/pages/KnowledgePage.tsx
 msgid "保留旧版本供追溯。原有可见范围不变。"
@@ -3202,6 +3240,10 @@ msgstr "停止监听或解绑以后，其他档案绑定的机器人也一起断
 msgid "停止自动推进"
 msgstr "停止自动推进"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "停止规则"
+msgstr "停止规则"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止识别"
 msgstr "停止识别"
@@ -3234,6 +3276,15 @@ msgstr "允不允许远程升级，沿用它原来的设置。"
 #: src/components/nodes/NodeRestart.tsx
 msgid "允许从总台远程升级"
 msgstr "允许从总台远程升级"
+
+#. placeholder {0}: preview.DocIDs.join(", ")
+#: src/pages/PersonalFeishu.tsx
+msgid "允许归档正文的文档编号：{0}"
+msgstr "允许归档正文的文档编号：{0}"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "允许本人网页对话的 Agent 检索此档案"
+msgstr "允许本人网页对话的 Agent 检索此档案"
 
 #: src/pages/SkillCard.tsx
 msgid "允许随说明发送只读文本"
@@ -3351,6 +3402,10 @@ msgstr "入口和设备怎么连着"
 msgid "全局指令"
 msgstr "全局指令"
 
+#: src/pages/Groups.tsx
+msgid "全群静默"
+msgstr "全群静默"
+
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "全选"
 msgstr "全选"
@@ -3433,6 +3488,10 @@ msgstr "全部状态"
 #: src/pages/NodeDirectories.tsx
 msgid "全部目录"
 msgstr "全部目录"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "全部获准的会话"
+msgstr "全部获准的会话"
 
 #: src/components/shell/Tree.tsx
 #: src/pages/CapabilityList.tsx
@@ -3576,6 +3635,7 @@ msgstr "关联项目"
 #: src/pages/RepositoryImport.tsx
 #: src/pages/SkillCard.tsx
 #: src/pages/SkinEditor.tsx
+#: src/review/Document.tsx
 #: src/review/main.tsx
 msgid "关闭"
 msgstr "关闭"
@@ -4792,6 +4852,10 @@ msgstr "发送测试消息"
 msgid "发送消息"
 msgstr "发送消息"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "发送结果未知，请核对原群，不要重复发送。"
+msgstr "发送结果未知，请核对原群，不要重复发送。"
+
 #: src/components/topics/TopicMenu.tsx
 msgid "取回"
 msgstr "取回"
@@ -4826,6 +4890,7 @@ msgstr "取回了《{0}》"
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/PermissionCard.tsx
+#: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfileBot.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProgressPage.tsx
@@ -4834,6 +4899,7 @@ msgstr "取回了《{0}》"
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
 #: src/pages/SkillCard.tsx
+#: src/review/main.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "取消"
 msgstr "取消"
@@ -4892,6 +4958,10 @@ msgstr "另一个事项做完"
 msgid "另一条对话结束后自动放回"
 msgstr "另一条对话结束后自动放回"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "另写一份给群里的摘要"
+msgstr "另写一份给群里的摘要"
+
 #: src/pages/ChatPage.tsx
 msgid "另外问一句，不打断原来那条…"
 msgstr "另外问一句，不打断原来那条…"
@@ -4899,6 +4969,11 @@ msgstr "另外问一句，不打断原来那条…"
 #: src/pages/ChatPage.tsx
 msgid "另外问一句…"
 msgstr "另外问一句…"
+
+#. placeholder {0}: preview.HistoryDays
+#: src/pages/PersonalFeishu.tsx
+msgid "另导入最近 {0} 天的聊天记录，保留天数不能更短。"
+msgstr "另导入最近 {0} 天的聊天记录，保留天数不能更短。"
 
 #: src/pages/ProjectRecognition.tsx
 msgid "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
@@ -4948,6 +5023,10 @@ msgstr "只保存排查目标和验收条件。由你在事项中选择何时下
 msgid "只关现在列着的"
 msgstr "只关现在列着的"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "只列出指定发言机器人的群。下一步核对内容，确认后才发送。"
+msgstr "只列出指定发言机器人的群。下一步核对内容，确认后才发送。"
+
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "只列出未归类的事项，关联时不会自动执行。"
@@ -4977,6 +5056,10 @@ msgstr "只在支持的私有上下文请求中按需加载，不会读取个人
 #: src/components/TriggerDrawer.tsx
 msgid "只在网页看"
 msgstr "只在网页看"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "只填写可以发给群成员的内容"
+msgstr "只填写可以发给群成员的内容"
 
 #: src/components/chat/TakeOver.tsx
 msgid "只开命令行"
@@ -5135,6 +5218,10 @@ msgstr "可以讲"
 #: src/pages/ProfileEditor.tsx
 msgid "可以讲代码细节"
 msgstr "可以讲代码细节"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "可公开的摘要"
+msgstr "可公开的摘要"
 
 #: src/pages/MissionsPage.tsx
 msgid "可关联对话"
@@ -5335,6 +5422,10 @@ msgstr "同时最多做几件"
 #: src/pages/NewDirectory.tsx
 msgid "同时初始化 Git"
 msgstr "同时初始化 Git"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "同步已开启"
+msgstr "同步已开启"
 
 #: src/pages/health/model.ts
 msgid "同盘快照无法防止整盘损坏"
@@ -5774,7 +5865,7 @@ msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「�
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "在「渠道」页连接和管理飞书。"
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "在做"
 msgstr "在做"
 
@@ -6137,9 +6228,9 @@ msgid "天"
 msgstr "天"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/home/DeskList.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
+#: src/lib/desk.ts
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/NodeDetailPage.tsx
@@ -6537,6 +6628,10 @@ msgstr "尚无执行记录。"
 msgid "尚未发布"
 msgstr "尚未发布"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "尚未同步"
+msgstr "尚未同步"
+
 #: src/pages/SettingsPage.tsx
 msgid "尚未填写称呼"
 msgstr "尚未填写称呼"
@@ -6664,10 +6759,15 @@ msgstr "左侧栏"
 msgid "左侧栏 (⌘B)"
 msgstr "左侧栏 (⌘B)"
 
+#: src/components/chat/TableReader.tsx
+msgid "左右滑动查看更多"
+msgstr "左右滑动查看更多"
+
 #: src/components/home/Publishing.tsx
 #: src/components/Products.tsx
 #: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
+#: src/pages/MissionsPage.tsx
 msgid "已上线"
 msgstr "已上线"
 
@@ -6691,7 +6791,7 @@ msgstr "已上线，还在等它进 {branch}"
 msgid "已中断"
 msgstr "已中断"
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "已交付"
 msgstr "已交付"
 
@@ -6883,6 +6983,10 @@ msgstr "已取消或拒绝创建"
 msgid "已同步修订 {0}"
 msgstr "已同步修订 {0}"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "已同步的范围内没有匹配记录。"
+msgstr "已同步的范围内没有匹配记录。"
+
 #: src/pages/ChannelsPage.tsx
 msgid "已启动"
 msgstr "已启动"
@@ -6906,8 +7010,8 @@ msgid "已启用本机话题分类器，保存时会核对先前的前提。只�
 msgstr "已启用本机话题分类器，保存时会核对先前的前提。只提示，不自动修改。"
 
 #: src/components/chat/threadActivity.ts
-#: src/components/home/DeskList.tsx
 #: src/components/shell/twigs.ts
+#: src/lib/desk.ts
 msgid "已回复"
 msgstr "已回复"
 
@@ -7049,10 +7153,6 @@ msgstr "已打开：跑「{0}」，通过后不提交。"
 msgid "已打开：跑「{0}」，通过后提交到 {1}。"
 msgstr "已打开：跑「{0}」，通过后提交到 {1}。"
 
-#: src/components/chat/ToolRunSummaryBar.tsx
-#~ msgid "已执行 {total} 次工具"
-#~ msgstr "已执行 {total} 次工具"
-
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
 msgstr "已批准"
@@ -7078,6 +7178,10 @@ msgstr "已拒绝"
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已拒绝「{name}」"
 msgstr "已拒绝「{name}」"
+
+#: src/pages/Groups.tsx
+msgid "已指定其他身份"
+msgstr "已指定其他身份"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "已换行"
@@ -7472,6 +7576,10 @@ msgstr "已送达"
 msgid "已选 {0} 个仓库"
 msgstr "已选 {0} 个仓库"
 
+#: src/components/home/Ways.tsx
+msgid "已选择"
+msgstr "已选择"
+
 #: src/pages/ProjectPlaces.tsx
 msgid "已选的地方"
 msgstr "已选的地方"
@@ -7628,6 +7736,10 @@ msgstr "开启分类器"
 #: src/pages/KnowledgePatrol.tsx
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "开启自动拟稿"
+msgstr "开启自动拟稿"
 
 #: src/components/Meet.tsx
 #: src/pages/OutsidePage.tsx
@@ -7962,9 +8074,9 @@ msgstr "待导入"
 msgid "待导入 {available}"
 msgstr "待导入 {available}"
 
-#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/results/ResultRow.tsx
+#: src/lib/desk.ts
 #: src/lib/workStatus.ts
 #: src/pages/ResultsPage.tsx
 msgid "待开始"
@@ -8276,6 +8388,10 @@ msgstr "所属对话：{0}"
 msgid "所属项目"
 msgstr "所属项目"
 
+#: src/pages/Groups.tsx
+msgid "所有机器人静默"
+msgstr "所有机器人静默"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "手动上限"
 msgstr "手动上限"
@@ -8491,11 +8607,6 @@ msgstr "扣住了"
 msgid "执行中"
 msgstr "执行中"
 
-#. placeholder {0}: steps.length
-#: src/components/chat/chatUtils.ts
-#~ msgid "执行了 {0} 次操作"
-#~ msgstr "执行了 {0} 次操作"
-
 #: src/pages/ConnectorCard.tsx
 msgid "执行位置"
 msgstr "执行位置"
@@ -8509,6 +8620,7 @@ msgstr "执行位置"
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/NodesPage.tsx
+#: src/pages/PersonalFeishu.tsx
 msgid "执行器"
 msgstr "执行器"
 
@@ -8589,6 +8701,7 @@ msgstr "执行编号 {0}<0/>{1}"
 msgid "执行记录"
 msgstr "执行记录"
 
+#: src/pages/PersonalFeishu.tsx
 #: src/pages/RepositoryImport.tsx
 msgid "执行设备"
 msgstr "执行设备"
@@ -8961,6 +9074,10 @@ msgstr "按目录"
 msgid "按目录导入项目"
 msgstr "按目录导入项目"
 
+#: src/pages/Groups.tsx
+msgid "按群规则，只答一次"
+msgstr "按群规则，只答一次"
+
 #: src/components/home/SaidRow.tsx
 msgid "按自动发"
 msgstr "按自动发"
@@ -9086,6 +9203,7 @@ msgstr "排队"
 #: src/components/Products.tsx
 #: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
+#: src/pages/MissionsPage.tsx
 msgid "排队上线"
 msgstr "排队上线"
 
@@ -9100,6 +9218,11 @@ msgstr "排队上线，{0}"
 #: src/lib/workStatus.ts
 msgid "排队中"
 msgstr "排队中"
+
+#. placeholder {0}: preview.Exclude.join(", ")
+#: src/pages/PersonalFeishu.tsx
+msgid "排除 {0}"
+msgstr "排除 {0}"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "排除：{p}"
@@ -9255,6 +9378,14 @@ msgstr "提交编号"
 msgid "提交进入指定分支"
 msgstr "提交进入指定分支"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
+msgstr "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "提炼这条记录"
+msgstr "提炼这条记录"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "提示：在 Hub 宿主机运行 <0>make build-releases</0> 即可自动开启自托管二进制分发。"
 msgstr "提示：在 Hub 宿主机运行 <0>make build-releases</0> 即可自动开启自托管二进制分发。"
@@ -9322,6 +9453,10 @@ msgstr "搜索"
 #: src/components/shell/Frame.tsx
 msgid "搜索 (⌘K)"
 msgstr "搜索 (⌘K)"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "搜索个人档案"
+msgstr "搜索个人档案"
 
 #: src/shell/CommandPalette.tsx
 msgid "搜索中…"
@@ -9432,6 +9567,10 @@ msgstr "撤权并清除知识"
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"
 msgstr "撤销"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "撤销 Agent 访问并停止规则"
+msgstr "撤销 Agent 访问并停止规则"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
@@ -9798,6 +9937,10 @@ msgstr "放大"
 msgid "放大 {name}"
 msgstr "放大 {name}"
 
+#: src/review/Document.tsx
+msgid "放大图表"
+msgstr "放大图表"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "放完副本就删掉。"
 msgstr "放完副本就删掉。"
@@ -9964,10 +10107,6 @@ msgstr "新对话归到「{filed}」"
 msgid "新建"
 msgstr "新建"
 
-#: src/pages/ProfileEditor.tsx
-msgid "新建机器人档案"
-msgstr "新建机器人档案"
-
 #: src/components/MissionActions.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/pages/WorkHeader.tsx
@@ -9988,6 +10127,10 @@ msgstr "新建定时任务"
 #: src/components/shell/Tree.tsx
 msgid "新建对话"
 msgstr "新建对话"
+
+#: src/pages/ProfileEditor.tsx
+msgid "新建机器人档案"
+msgstr "新建机器人档案"
 
 #: src/pages/ProjectForm.tsx
 msgid "新建目录"
@@ -10061,6 +10204,10 @@ msgstr "新选的先算「会改」，群里用不上。确定它只查，选好
 msgid "方案作者"
 msgstr "方案作者"
 
+#: src/review/main.tsx
+msgid "方案评审"
+msgstr "方案评审"
+
 #: src/components/chat/TalkTop.tsx
 msgid "旁支"
 msgstr "旁支"
@@ -10104,6 +10251,10 @@ msgstr "无匹配设备"
 #: src/pages/health/Chart.tsx
 msgid "无历史"
 msgstr "无历史"
+
+#: src/pages/Groups.tsx
+msgid "无发言权"
+msgstr "无发言权"
 
 #: src/components/nodes/TopologyStage.tsx
 msgid "无可用执行器"
@@ -10171,12 +10322,17 @@ msgid "日"
 msgstr "日"
 
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ChannelsPage.tsx
 msgid "日常主力"
 msgstr "日常主力"
 
 #: src/pages/ChannelsPage.tsx
 msgid "日常主力 (workhorse)"
 msgstr "日常主力 (workhorse)"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "日程"
+msgstr "日程"
 
 #: src/components/Meet.tsx
 msgid "旧版没有保留这次草稿，仍可回看对话原文。"
@@ -10261,6 +10417,10 @@ msgstr "普通目录"
 msgid "暂不支持此来源类型"
 msgstr "暂不支持此来源类型"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "暂停采集并停止规则"
+msgstr "暂停采集并停止规则"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "暂无关联会话。"
 msgstr "暂无关联会话。"
@@ -10284,10 +10444,6 @@ msgstr "暂无可用执行器翻译数据。"
 #: src/pages/repositoryTree.ts
 msgid "暂无可用设备"
 msgstr "暂无可用设备"
-
-#: src/components/chat/ToolRunSummaryBar.tsx
-#~ msgid "暂无工具调用明细。"
-#~ msgstr "暂无工具调用明细。"
 
 #: src/components/models/ExecSheet.tsx
 msgid "暂无已配对设备。"
@@ -10568,7 +10724,7 @@ msgstr "服务检查"
 msgid "服务没有提供说明"
 msgstr "服务没有提供说明"
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "未交付"
 msgstr "未交付"
 
@@ -10679,7 +10835,7 @@ msgstr "未构建"
 msgid "未校验"
 msgstr "未校验"
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "未核实上线"
 msgstr "未核实上线"
 
@@ -10823,6 +10979,10 @@ msgstr "本次只读识别其他会话仓库"
 msgid "本次结果"
 msgstr "本次结果"
 
+#: src/pages/Groups.tsx
+msgid "本群发言身份"
+msgstr "本群发言身份"
+
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/Tree.tsx
 msgid "本轮已结束"
@@ -10860,6 +11020,11 @@ msgstr "机器人已连上"
 msgid "机器人显示名称"
 msgstr "机器人显示名称"
 
+#: src/components/shell/pages.ts
+msgctxt "导航"
+msgid "机器人档案"
+msgstr "机器人档案"
+
 #: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
 msgstr "机器人连不上"
@@ -10889,9 +11054,17 @@ msgstr "条件满足后只唤醒一次。需要调整时，请打开对应事项
 msgid "来源"
 msgstr "来源"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "来源名称"
+msgstr "来源名称"
+
 #: src/pages/MarketCard.tsx
 msgid "来源地址或路径无效，或包含凭据"
 msgstr "来源地址或路径无效，或包含凭据"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "来源记录有缺口，自动处理已暂停。"
+msgstr "来源记录有缺口，自动处理已暂停。"
 
 #: src/components/models/modelUtils.ts
 msgid "极高"
@@ -10922,13 +11095,16 @@ msgstr "查找文件"
 msgid "查找标签"
 msgstr "查找标签"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "查档案"
+msgstr "查档案"
+
 #. placeholder {0}: Object.keys(files).length
 #: src/pages/SkillCard.tsx
 msgid "查看 {0} 个资源文件"
 msgstr "查看 {0} 个资源文件"
 
 #: src/components/home/AnswerRow.tsx
-#: src/components/home/TaskCard.tsx
 msgid "查看主会话过程"
 msgstr "查看主会话过程"
 
@@ -10957,6 +11133,7 @@ msgstr "查看任务：{0}"
 #: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/pages/DeskProgress.tsx
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
 msgstr "查看全部 · {0}"
@@ -11199,6 +11376,14 @@ msgstr "核对已授权内容。此预览不会修改个人 CLI、登录、项�
 msgid "核对建议"
 msgstr "核对建议"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "核对授权范围"
+msgstr "核对授权范围"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "核对摘要和收件群"
+msgstr "核对摘要和收件群"
+
 #. placeholder {0}: page?.suggested ?? 0
 #: src/components/nodes/DeviceSessions.tsx
 msgid "核对这 {0} 条建议，不对的先在右边改掉，再确认。"
@@ -11287,10 +11472,6 @@ msgstr "检查通过后"
 #: src/components/chat/chatUtils.ts
 msgid "检索"
 msgstr "检索"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "检索了上下文"
-#~ msgstr "检索了上下文"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索历史消息"
@@ -11399,7 +11580,6 @@ msgstr "正在保存…"
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -11746,6 +11926,10 @@ msgstr "正在连接"
 msgid "正常"
 msgstr "正常"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "正文、会话或发送人编号，留空查最近记录"
+msgstr "正文、会话或发送人编号，留空查最近记录"
+
 #. placeholder {0}: page.imported
 #: src/components/nodes/DeviceSessions.tsx
 msgid "正文已导入 {0} / {all}"
@@ -11867,6 +12051,10 @@ msgstr "每核负载"
 #: src/pages/health/HealthPage.tsx
 msgid "每核负载为 5 分钟平均负载除以逻辑核数。缺测时曲线断开。"
 msgstr "每核负载为 5 分钟平均负载除以逻辑核数。缺测时曲线断开。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "每次收到时让 Agent 做什么"
+msgstr "每次收到时让 Agent 做什么"
 
 #: src/pages/ProfileExtras.tsx
 msgid "每次改动前的样子，留最近 5 版。退回以后，现在这一版也留着。"
@@ -12296,6 +12484,7 @@ msgid "没有等你的事"
 msgstr "没有等你的事"
 
 #: src/components/home/TaskPane.tsx
+#: src/pages/DeskProgress.tsx
 #: src/pages/ProgressPage.tsx
 msgid "没有等你的事，也没有在做的"
 msgstr "没有等你的事，也没有在做的"
@@ -12608,6 +12797,10 @@ msgstr "添加备用"
 msgid "添加市场"
 msgstr "添加市场"
 
+#: src/review/main.tsx
+msgid "添加意见"
+msgstr "添加意见"
+
 #: src/components/chat/Composer.tsx
 msgid "添加附件"
 msgstr "添加附件"
@@ -12641,6 +12834,10 @@ msgstr "清理该设备上的 Alex 数据（可选）"
 msgid "清空筛选"
 msgstr "清空筛选"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "清除个人档案"
+msgstr "清除个人档案"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
 msgstr "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
@@ -12658,6 +12855,10 @@ msgstr "清除搜索"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除清单"
 msgstr "清除清单"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "清除这个账号在 Hub 的原文、索引和草稿，无法撤销。飞书原件、已有备份和对话不变。"
+msgstr "清除这个账号在 Hub 的原文、索引和草稿，无法撤销。飞书原件、已有备份和对话不变。"
 
 #: src/components/MeetPortrait.tsx
 msgid "清除这次认识记录？"
@@ -13011,6 +13212,10 @@ msgstr "用量记录"
 msgid "由它答，或者派出去再跟到底"
 msgstr "由它答，或者派出去再跟到底"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "由机器人发到群里"
+msgstr "由机器人发到群里"
+
 #: src/components/chat/Composer.tsx
 msgid "由档位里排好的顺序决定"
 msgstr "由档位里排好的顺序决定"
@@ -13098,6 +13303,7 @@ msgid "目录"
 msgstr "目录"
 
 #: src/pages/KnowledgePage.tsx
+#: src/review/Document.tsx
 msgctxt "文章"
 msgid "目录"
 msgstr "目录"
@@ -13130,6 +13336,10 @@ msgstr "目标"
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "目标分支"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "目标群和机器人"
+msgstr "目标群和机器人"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "目标设备平台"
@@ -13373,6 +13583,10 @@ msgstr "确认升级并重启"
 msgid "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
 msgstr "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "确认发送此摘要"
+msgstr "确认发送此摘要"
+
 #: src/components/OwnerAsk.tsx
 msgid "确认取消等待"
 msgstr "确认取消等待"
@@ -13389,6 +13603,10 @@ msgstr "确认后自动填好 App ID、App Secret 和你的账号，并连上飞
 #: src/pages/SkillCard.tsx
 msgid "确认启用"
 msgstr "确认启用"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "确认并开启归档"
+msgstr "确认并开启归档"
 
 #: src/components/OwnerAsk.tsx
 msgid "确认延长"
@@ -13433,9 +13651,18 @@ msgstr "确认断开并删除在线设备「{0}」？"
 msgid "确认更新"
 msgstr "确认更新"
 
+#. placeholder {0}: date(x.Until)
+#: src/pages/PersonalFeishu.tsx
+msgid "确认有效至 {0}"
+msgstr "确认有效至 {0}"
+
 #: src/components/MeetPortrait.tsx
 msgid "确认清除"
 msgstr "确认清除"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "确认清除档案"
+msgstr "确认清除档案"
 
 #. placeholder {0}: regSession.user_code
 #: src/pages/ChannelsPage.tsx
@@ -13507,6 +13734,10 @@ msgstr "离线"
 #: src/pages/KnowledgePage.tsx
 msgid "私密"
 msgstr "私密"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "私有草稿"
+msgstr "私有草稿"
 
 #: src/pages/ChannelsPage.tsx
 msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
@@ -13689,12 +13920,12 @@ msgid "等什么"
 msgstr "等什么"
 
 #: src/components/home/Desk.tsx
-#: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
+#: src/lib/desk.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -13825,6 +14056,10 @@ msgstr "等待你在{0}中确认创建"
 msgid "等待回应"
 msgstr "等待回应"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "等待处理结果，请稍后重新查询"
+msgstr "等待处理结果，请稍后重新查询"
+
 #: src/lib/workStatus.ts
 msgid "等待审批"
 msgstr "等待审批"
@@ -13875,7 +14110,6 @@ msgstr "等本轮执行结果"
 
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "等条件"
@@ -14138,6 +14372,10 @@ msgstr "继续"
 msgid "继续往前找"
 msgstr "继续往前找"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "继续采集"
+msgstr "继续采集"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "维护记录"
 msgstr "维护记录"
@@ -14193,10 +14431,6 @@ msgstr "编辑 {0}"
 #: src/pages/SettingsPage.tsx
 msgid "编辑{label}"
 msgstr "编辑{label}"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "编辑了文件"
-#~ msgstr "编辑了文件"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "编辑关联"
@@ -15083,6 +15317,10 @@ msgstr "请手选模型"
 msgid "请换一个执行器"
 msgstr "请换一个执行器"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "请本人核对"
+msgstr "请本人核对"
+
 #: src/pages/health/model.ts
 msgid "请查看执行器状态"
 msgstr "请查看执行器状态"
@@ -15205,10 +15443,6 @@ msgstr "读取 ZIP 失败"
 #: src/components/chat/FlowDialog.tsx
 msgid "读取中"
 msgstr "读取中"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "读取了文件"
-#~ msgstr "读取了文件"
 
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
@@ -15346,6 +15580,10 @@ msgstr "越线时刻"
 msgid "跟 {0} 说"
 msgstr "跟 {0} 说"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "跟进这个人在本会话的新消息"
+msgstr "跟进这个人在本会话的新消息"
+
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
 msgid "跟随 CLI 默认"
@@ -15407,14 +15645,6 @@ msgstr "转为新事项"
 #: src/components/chat/TakeOver.tsx
 msgid "转到自己的终端"
 msgstr "转到自己的终端"
-
-#: src/review/main.tsx
-msgid "任何拿到链接的人都能免登录标注，昵称未经验证。只分享这一版及该链接下的讨论。"
-msgstr "任何拿到链接的人都能免登录标注，昵称未经验证。只分享这一版及该链接下的讨论。"
-
-#: src/review/main.tsx
-msgid "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
-msgstr "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
 
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
@@ -15484,10 +15714,6 @@ msgstr "过程 {0} 步"
 #: src/pages/NodeDetailPage.tsx
 msgid "运行中"
 msgstr "运行中"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "运行了命令"
-#~ msgstr "运行了命令"
 
 #: src/components/chat/chatUtils.ts
 msgid "运行命令"
@@ -15571,6 +15797,10 @@ msgstr "近期关注"
 #: src/components/Meet.tsx
 msgid "近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。"
 msgstr "近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "近期文档标题"
+msgstr "近期文档标题"
 
 #: src/components/OwnerAsk.tsx
 #: src/pages/ChannelsPage.tsx
@@ -15700,10 +15930,6 @@ msgstr "还没填完"
 msgid "还没放回 {theirs}"
 msgstr "还没放回 {theirs}"
 
-#: src/pages/ProfilesPage.tsx
-msgid "还没有机器人档案"
-msgstr "还没有机器人档案"
-
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "还没有事项。可以直接关联已有事项，原对话会一起显示。"
@@ -15780,6 +16006,10 @@ msgstr "还没有放开目录"
 #: src/pages/ProfilesPage.tsx
 msgid "还没有机器人"
 msgstr "还没有机器人"
+
+#: src/pages/ProfilesPage.tsx
+msgid "还没有机器人档案"
+msgstr "还没有机器人档案"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没有检查记录。"
@@ -16623,6 +16853,10 @@ msgstr "选择文件"
 msgid "选择独立事项"
 msgstr "选择独立事项"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "选择目标群"
+msgstr "选择目标群"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "选择目标设备平台（查看本 Hub 已构建包）"
 msgstr "选择目标设备平台（查看本 Hub 已构建包）"
@@ -16723,6 +16957,14 @@ msgstr "配置已变更，发送后将开启新会话并继承工作状态"
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
 msgstr "配色预设"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "采集已暂停，历史仍可查"
+msgstr "采集已暂停，历史仍可查"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "采集设备"
+msgstr "采集设备"
 
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
@@ -17177,6 +17419,10 @@ msgstr "飞书国内版"
 msgid "飞书已停止"
 msgstr "飞书已停止"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "飞书已确认"
+msgstr "飞书已确认"
+
 #: src/components/shell/Frame.tsx
 msgid "飞书异常"
 msgstr "飞书异常"
@@ -17367,30 +17613,6 @@ msgstr "默认派发策略"
 msgid "默认等宽字体"
 msgstr "默认等宽字体"
 
-#: src/components/chat/TableReader.tsx
-msgid "左右滑动查看更多"
-msgstr "左右滑动查看更多"
-
-#: src/components/home/Ways.tsx
-msgid "已选择"
-msgstr "已选择"
-
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "默认设备"
-
-#: src/lib/desk.ts
-msgid "上线前的回复 · {0}"
-msgstr "上线前的回复 · {0}"
-
-#: src/review/Document.tsx
-msgid "放大图表"
-msgstr "放大图表"
-
-#: src/review/main.tsx
-msgid "添加意见"
-msgstr "添加意见"
-
-#: src/review/main.tsx
-msgid "方案评审"
-msgstr "方案评审"
