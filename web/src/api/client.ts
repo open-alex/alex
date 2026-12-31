@@ -1123,6 +1123,7 @@ export interface OwnerChoice {
 }
 
 export interface DeskMatter {
+  remainder?: "pending" | "need_owner" | "missing";
   released?: boolean;
   revision?: number;
   input?: string;
@@ -1906,7 +1907,7 @@ export const api = {
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
   /** 只写变了的那几样，别的不动。 */
   saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
-  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve"; input?: string }) =>
+  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve"; input?: string; remainder_id?: string }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", headers: webHeaders, body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
   /** 只改列在哪个项目下面，空的就是不归项目。 */

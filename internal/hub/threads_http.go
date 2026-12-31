@@ -400,10 +400,11 @@ const longestTitle = 200
 // changeThread gives a conversation another name, puts it away or brings it back.
 func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.ThreadID) {
 	var change struct {
-		Title    *string          `json:"title"`
-		Archived *bool            `json:"archived"`
-		Settle   string           `json:"settle"`
-		Input    domain.MessageID `json:"input"`
+		Title     *string          `json:"title"`
+		Archived  *bool            `json:"archived"`
+		Settle    string           `json:"settle"`
+		Remainder string           `json:"remainder_id"`
+		Input     domain.MessageID `json:"input"`
 	}
 	if !isOwner(h, r) {
 		http.Error(w, say.T("对话的名字和归档只有本人能改"), http.StatusForbidden)
@@ -423,7 +424,12 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			http.Error(w, say.T("请在本人网页处理"), http.StatusForbidden)
 			return
 		}
-		if err := h.store.SettleThread(r.Context(), id, change.Input, change.Settle); err != nil {
+		if change.Remainder != "" {
+			err = h.store.SettleRemainder(r.Context(), id, change.Remainder, change.Settle)
+		} else {
+			err = h.store.SettleThread(r.Context(), id, change.Input, change.Settle)
+		}
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}

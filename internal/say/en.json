@@ -1,4 +1,6 @@
 {
+  "每件事请写清要做什么，限 300 字，不含凭据": "Describe each action in up to 300 characters. Leave out credentials.",
+  "没交代": "No wrap-up recorded",
   "没过检查：%s": "Checks failed: %s",
   "没过检查，没有上线": "Checks failed. Not deployed",
   "发布扣住了：%s": "Release held: %s",
@@ -12,6 +14,7 @@
   "应用到原目录": "Apply to original directory",
   "《%s》的改动还在副本里，尚未核实交付": "Changes for “%s” are in a copy. Delivery has not been verified.",
   "未在发布记录中匹配到这个提交": "No matching commit found in the release records",
+  "请用 pending 和 need_owner 分别列出未完事项和需要本人做的事，最多 50 件。叫醒请用 wait。": "List unfinished work in pending and owner actions in need_owner, up to 50 items in total. Use wait for a wake.",
   "还有未提交的改动": "There are uncommitted changes",
   "副本有差异": "Changes in a copy",
   "副本已提交": "Committed in the copy",
@@ -1036,6 +1039,7 @@
   "定好了：%s提醒你「%s」。下一次是%s。": "All set: %sa reminder: \"%s\". The next one is %s.",
   "定它的那条对话已经不在了": "the conversation it was set up in is gone",
   "现在定时任务全部暂停着，在[自动化页](/automations)点「全部恢复」以后才会开始。": "All scheduled tasks are paused right now. This one starts only after you select “Resume all” on the [Automations page](/automations).",
+  "这一轮": "This turn",
   "这句话的发送方式已变，请刷新对话后再试": "The way to send this message has changed. Refresh the conversation and try again",
   "这句话是别的对话带来的，在这台限定了目录的设备上不能按「完全放开」执行": "This message came from another conversation. It cannot run with Full access on this directory-restricted device",
   "进展": "Progress",

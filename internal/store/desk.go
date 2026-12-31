@@ -94,6 +94,13 @@ type DeskTask struct {
 
 func (s *Store) migrateDesk(ctx context.Context) error {
 	if _, err := s.writer.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS desk_remainders(
+   id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, input TEXT NOT NULL, turn TEXT NOT NULL,
+   kind TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, closed TEXT NOT NULL DEFAULT ''
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_remainder_active ON desk_remainders(thread_id,title) WHERE closed='' AND kind<>'missing';
+ CREATE INDEX IF NOT EXISTS idx_remainder_input ON desk_remainders(input);
+ CREATE INDEX IF NOT EXISTS idx_remainder_open ON desk_remainders(closed);
  CREATE TABLE IF NOT EXISTS desk_events(
    id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, thread_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
    text TEXT NOT NULL, urgent INTEGER NOT NULL DEFAULT 0, picks TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '',

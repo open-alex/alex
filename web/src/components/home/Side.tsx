@@ -28,7 +28,7 @@ type Releases = Released & { sought?: boolean; onSeen?: () => void };
 const TOLD_MS = 8000;
 
 /** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
-export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?: string, topic?: TaskTopic | null) {
+export function useWork(onGoOn: (thread: string, words?: string) => void | Promise<void>, scope?: string, topic?: TaskTopic | null) {
   const [selected, select] = useState<{ scope?: string; view: TaskView | null }>();
   // The timeline passes null when showing every topic. Keep its open list
   // through navigation, but never carry a selected task into another scope.
@@ -51,7 +51,7 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
     item.thread_id && (!topic || view !== "list" || topic.members?.threads.includes(item.thread_id)));
   const grouped = data?.desk && matters;
   const asking = grouped?.filter((it) => it.state === "owner");
-  const decisions = asking ?? waits;
+  const decisions = asking ?? [...waits, ...(matters?.filter(it => it.remainder && it.state === "owner") ?? [])];
   const active = grouped?.filter((it) => it.state === "doing") ?? doing;
   const titles = new Map(matters?.map((m) => [m.id, m.title]));
   const actions = grouped ? named([...waits, ...doing].filter((it) => it.matter)).map((it) =>
@@ -143,12 +143,13 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   // The actionable inbox owns the ordering and lifetime of its rows.
   // In particular, a pending approval stays under the pointer while it
   // shows its receipt, even after the Hub has advanced the conversation.
-  const liveCards = (settle?: (item: ProgressItem) => ReactNode) => <>
-      <AgentInbox title={t`等你`} count={waits.length} data-owner-card>
+  const liveCards = (settle?: (item: ProgressItem) => ReactNode, remaining: ReactNode[] = []) => <>
+      <AgentInbox title={t`等你`} count={waits.length + remaining.length} data-owner-card>
         <Rows rows={owner} className="ui-ai__cards">
           {own => action(own, settle?.(own.row.item))}
         </Rows>
-        {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
+        {remaining}
+        {!remaining.length && !waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
         <All count={waits.length} show={data.owner.length ? "owner" : "outcome_unknown"} />
         <Receipt of={owner} />
       </AgentInbox>

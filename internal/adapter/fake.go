@@ -275,6 +275,9 @@ func (f *FakeAdapter) runTurn(ctx context.Context, st *fakeSessionState, req pro
 		outText = fmt.Sprintf(`{"title":%q}`, title[1])
 
 	case say != nil:
+		if tool >= 0 {
+			f.useTools(ctx, req, p) // the scripted final reply follows the tool calls
+		}
 		outText = say[1]
 
 	case strings.Contains(p, "[FAKE:RECALL]"):

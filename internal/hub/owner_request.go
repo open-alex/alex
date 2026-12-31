@@ -263,6 +263,9 @@ type ownerCall struct {
 var errNotOwner = say.Errorf("只有本人当面说的话才能让 Alex 做这件事。这一轮不是由本人的话开启的，请如实说明没有执行。")
 
 func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread, raw json.RawMessage) (any, error) {
+	if wrapOnly(raw) {
+		return registerWrap(ctx, h, th, sess, "", raw)
+	}
 	c := ownerCall{h: h, sess: sess, th: th}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
@@ -359,6 +362,11 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 	}
 	if err = h.store.FinishOwnerRequest(ctx, c.turn.Message, claim, done); err != nil {
 		return nil, err
+	}
+	if done.Wait != "" {
+		if err = h.store.RecordWrap(ctx, th.ID, c.turn, nil); err != nil {
+			return nil, err
+		}
 	}
 	if repeatTime { // only a time reminder repeats the same instructions
 		return ownerRequestResult{OwnerRequest: done, Note: "下一次已经登记好，不用跟本人说。"}, nil
