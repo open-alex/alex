@@ -47,7 +47,7 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 		// "继续" picks its conversation from these rows, and what was just
 		// stopped is one. An answer about progress is not.
 		r.link(ctx, res)
-		fallthrough
+		r.say(ctx, feishu.TurnStateCompleted, res.ThreadID, res.StatusText, r.waitingButtons(ctx, res)...)
 	case "status_reply":
 		r.say(ctx, feishu.TurnStateCompleted, res.ThreadID, res.StatusText)
 	default:

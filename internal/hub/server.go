@@ -416,6 +416,7 @@ type SendRequest struct {
 }
 
 type SendResult struct {
+	heldID          string             // identifies the waiting sentence for its Feishu reply
 	ChatID          domain.ChatID      `json:"chat_id"`
 	ThreadID        domain.ThreadID    `json:"thread_id"`
 	SessionID       domain.SessionID   `json:"session_id"`
