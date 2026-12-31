@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -43,6 +44,34 @@ func (s *Store) ArchiveReply(ctx context.Context, agent domain.AgentID, mid doma
 	if !item.currentFor(rev, parseTime(created)) {
 		return MissionMailboxItem{}, nil
 	}
+	content = strings.TrimSpace(content)
+	if n := item.LastAnswer; n > 0 && n < len(content) && content[len(content)-n-1] == '\n' {
+		content = content[len(content)-n:]
+	}
 	item.Result = RedactAndBoundPreview(content, 1200)
 	return item, nil
+}
+
+// Capture only identifiers at the transition. The archive must recheck the
+// author's access to the pinned evidence, even after a revision or a restart.
+// Restoring an archived goal does not constitute new acceptance.
+func (s *Store) migrateCompletions(ctx context.Context) error {
+	_, err := s.writer.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS knowledge_completions(
+ revision TEXT PRIMARY KEY, finished TEXT NOT NULL,reply TEXT NOT NULL,attempt INTEGER NOT NULL DEFAULT 0);
+ CREATE TRIGGER IF NOT EXISTS remember_completion AFTER UPDATE OF status ON missions
+ WHEN new.status='completed' AND old.status NOT IN ('completed','archived') AND new.current_revision_id<>''
+ BEGIN
+ INSERT OR IGNORE INTO knowledge_completions(revision,finished,reply)
+ SELECT new.current_revision_id,new.updated_at,coalesce((SELECT json_extract(item,'$.reply_message_id')
+ FROM instructions WHERE mission_id=new.id AND source IN ('mission','chat') AND json_valid(item)
+ ORDER BY rowid DESC LIMIT 1),'') WHERE EXISTS(SELECT 1 FROM mission_revisions WHERE id=new.current_revision_id AND author_id='owner');
+ END;
+ INSERT OR IGNORE INTO knowledge_completions(revision,finished,reply)
+ SELECT m.current_revision_id,m.updated_at,coalesce((SELECT json_extract(item,'$.reply_message_id')
+ FROM instructions WHERE mission_id=m.id AND source IN ('mission','chat') AND json_valid(item)
+ ORDER BY rowid DESC LIMIT 1),'') FROM missions m WHERE m.status='completed'
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='knowledge-completions-installed');
+ INSERT OR IGNORE INTO system_state(key,value)VALUES('knowledge-completions-installed','1');`)
+	return err
 }

@@ -374,6 +374,12 @@ msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
 msgid "{0} 条没判断出来，留在原处"
 msgstr "{0} could not be told and stay where they were"
 
+#. placeholder {0}: preview.Count
+#. placeholder {1}: preview.Characters
+#: src/pages/ConversationKnowledge.tsx
+msgid "{0} 条消息，共 {1} 字"
+msgstr "{0} messages, {1} characters"
+
 #. placeholder {0}: s.unsure
 #: src/components/MeetPortrait.tsx
 msgid "{0} 条看不出是不是你写的，没有看"
@@ -895,6 +901,10 @@ msgstr "{readyOnline}/{0} ready"
 #: src/components/chat/Process.tsx
 msgid "{refused} 次不允许"
 msgstr "{refused} not allowed"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "{review} 条待确认"
+msgstr "{review} to review"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "{score}，停任务前先问你"
@@ -1451,6 +1461,10 @@ msgstr "Cannot apply {0} files"
 msgid "一分钟内没等到设备重新连上"
 msgstr "The device did not reconnect within a minute"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "一并忘记关联版本，原对话保留。"
+msgstr "Forget related versions too. The conversation will be preserved."
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "一批任务的处理结果"
 msgstr "Results for a batch of tasks"
@@ -1559,6 +1573,10 @@ msgstr "Last sync {0}"
 #: src/pages/health/HealthPage.tsx
 msgid "上次告警"
 msgstr "Last alerts"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "上次引用"
+msgstr "Last used"
 
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "上次心跳"
@@ -1916,6 +1934,10 @@ msgstr "Profile"
 msgid "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 msgstr "Profile sharing is off. You can read notes here, but they will not be used in conversations."
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "个人档案已关闭"
+msgstr "Profile off"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "个人画像"
 msgstr "Profile"
@@ -2055,6 +2077,10 @@ msgstr "You can also pick a manifest instead of the expression above"
 #: src/pages/ExtensionCard.tsx
 msgid "事件映射"
 msgstr "Event mapping"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "事实"
+msgstr "Fact"
 
 #: src/components/shell/pages.ts
 #: src/components/telemetry/UsageByWork.tsx
@@ -2250,6 +2276,10 @@ msgstr "Only you and your authorized web agent can read these notes. When a reca
 msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 msgstr "Only you can see this. Opening this page summarizes your private chats and missions. No model calls, saved reports or notifications."
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "仅本话题"
+msgstr "This topic only"
+
 #: src/pages/CapabilityList.tsx
 msgid "仅查看"
 msgstr "View only"
@@ -2303,6 +2333,16 @@ msgstr "A new note may affect an earlier decision. Compare the two messages. The
 #: src/components/telemetry/BudgetCard.tsx
 msgid "今日花费"
 msgstr "Today’s spend"
+
+#. placeholder {0}: v.Calls
+#. placeholder {1}: v.Tokens
+#. placeholder {2}: v.Done
+#. placeholder {3}: v.Excluded
+#. placeholder {4}: v.Pending
+#. placeholder {5}: v.Failed
+#: src/pages/ConversationKnowledge.tsx
+msgid "今日调用 {0} 次，累计 {1} token。已处理 {2} 条，已排除 {3} 条，待处理 {4} 条，其中 {5} 条将重试。"
+msgstr "{0} calls today, {1} tokens overall. {2} processed, {3} excluded, {4} pending, including {5} retries."
 
 #: src/pages/KnowledgePage.tsx
 msgid "仍是私密，只有你查得到"
@@ -2367,6 +2407,10 @@ msgstr "Branch to start from"
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "Link from a chat"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "从对话提取"
+msgstr "From conversations"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "从已有主机拷贝"
@@ -3040,6 +3084,7 @@ msgstr "Save check"
 msgid "保存画像"
 msgstr "Save profile"
 
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
 msgstr "Save correction"
@@ -3239,6 +3284,10 @@ msgstr "Tells you when done"
 #: src/components/OwnerList.tsx
 msgid "做完就自动开始"
 msgstr "Starts by itself once that is done"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "做法"
+msgstr "Practice"
 
 #: src/pages/ChannelsPage.tsx
 msgid "做的时候用表情示意，做完发一张卡片"
@@ -3472,6 +3521,10 @@ msgstr "Quiet hours"
 msgid "入口"
 msgstr "Access"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "全局偏好"
+msgstr "Global preference"
+
 #: src/pages/InstructionCard.tsx
 #: src/pages/SettingsPage.tsx
 msgid "全局指令"
@@ -3573,6 +3626,10 @@ msgstr "All directories"
 msgid "全部获准的会话"
 msgstr "All permitted chats"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "全部记录"
+msgstr "All records"
+
 #: src/components/shell/Tree.tsx
 #: src/pages/CapabilityList.tsx
 msgid "全部设备"
@@ -3670,6 +3727,10 @@ msgstr "Link to mission"
 #: src/pages/ProjectWhere.tsx
 msgid "关联依据 · {0}"
 msgstr "Linked because · {0}"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "关联原话"
+msgstr "Related quote"
 
 #. placeholder {0}: threads.length
 #: src/pages/MissionsPage.tsx
@@ -4106,6 +4167,10 @@ msgstr "Decision"
 #: src/components/topics/TopicNotes.tsx
 msgid "决定与经验"
 msgstr "Decisions and lessons"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "决策"
+msgstr "Decision"
 
 #: src/lib/facets.ts
 msgid "决策习惯"
@@ -4638,6 +4703,7 @@ msgstr "Add existing"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/OutsidePage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "加载中…"
@@ -4755,6 +4821,10 @@ msgstr "Uninstall and delete plugin files, skills, connections and credentials?"
 msgid "卸载插件"
 msgstr "Uninstall plugin"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "历史天数"
+msgstr "Days to look back"
+
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
 msgstr "Past chats and run history are kept."
@@ -4821,6 +4891,10 @@ msgstr "Reason (optional)"
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "Original chat"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "原文"
+msgstr "Original"
 
 #: src/components/WaitContext.tsx
 msgid "原条件"
@@ -5033,6 +5107,7 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/DeleteProject.tsx
 #: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
@@ -5375,6 +5450,10 @@ msgstr "Only topic {0}"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "只需目标设备已安装 git 与 Go 1.27+，无需 Node.js："
 msgstr "The target device only needs git and Go 1.27+ installed; Node.js isn’t needed:"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "只预览指定项目中尚未处理的本人消息，每批最多 200 条。确认导入后才会调用模型，提取结果需审核。"
+msgstr "Preview up to 200 unprocessed messages you wrote in this project. The model runs only after you confirm the import. Review the results before use."
 
 #: src/pages/ProjectPlaces.tsx
 msgid "叫法和目录"
@@ -6142,6 +6221,10 @@ msgstr "Under More"
 #: src/components/Products.tsx
 msgid "在用"
 msgstr "In use"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "在相关对话中引用"
+msgstr "Use in related conversations"
 
 #. placeholder {0}: wait.target
 #: src/lib/workStatus.ts
@@ -7215,6 +7298,10 @@ msgstr "Update cancelled. The device keeps its version"
 msgid "已取消或拒绝创建"
 msgstr "Creation was canceled or denied"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "已合并"
+msgstr "Merged"
+
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
 msgid "已同步修订 {0}"
@@ -7362,6 +7449,10 @@ msgstr "Automatic import is on. Only repositories found from now on are added."
 msgid "已归档"
 msgstr "Archived"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "已忽略"
+msgstr "Dismissed"
+
 #: src/pages/AutomationsPage.tsx
 msgid "已恢复"
 msgstr "Resumed"
@@ -7502,6 +7593,7 @@ msgstr "Already up to date"
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ConversationKnowledge.tsx
 msgid "已暂停"
 msgstr "Paused"
 
@@ -7512,6 +7604,10 @@ msgstr "Paused; dispatching resumes when you continue"
 #: src/pages/ChannelsPage.tsx
 msgid "已更新消息展示模式、带上几条消息和默认档位。"
 msgstr "Display mode, number of messages and default tier are updated."
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "已替代"
+msgstr "Superseded"
 
 #. placeholder {0}: source(d)
 #. placeholder {1}: new Date(d.updated).toLocaleString(locale)
@@ -7776,6 +7872,10 @@ msgstr "Skipped skill"
 msgid "已转交终端"
 msgstr "Handed to terminal"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "已达今日上限"
+msgstr "Daily limit reached"
+
 #: src/pages/KnowledgePage.tsx
 msgid "已过期"
 msgstr "Expired"
@@ -7851,6 +7951,16 @@ msgstr "Paired · connecting"
 #: src/components/telemetry/OpsCards.tsx
 msgid "已配置"
 msgstr "Configured"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "已采用"
+msgstr "In use"
+
+#. placeholder {0}: all.filter((p) => p.State === "active").length
+#. placeholder {1}: v.Pending
+#: src/pages/ConversationKnowledge.tsx
+msgid "已采用 {0} 条 · 待处理 {1} 条"
+msgstr "{0} in use · {1} pending"
 
 #: src/components/OwnerList.tsx
 msgid "已重新去答"
@@ -8252,6 +8362,10 @@ msgstr "The current executor hasn’t reported a model catalog yet."
 msgid "当前档案"
 msgstr "Current profile"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "当前没有匹配的提取记录"
+msgstr "No matching entries"
+
 #: src/pages/ProjectsPage.tsx
 msgid "当前没有可用的项目目录。"
 msgstr "No project folder is available right now."
@@ -8400,6 +8514,10 @@ msgstr "To verify"
 msgid "待检查工具"
 msgstr "Tools to check"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "待确认"
+msgstr "To review"
+
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "待绑定"
 msgstr "Link required"
@@ -8429,6 +8547,7 @@ msgstr "Heartbeat"
 msgid "心跳 {0}"
 msgstr "Heartbeat {0}"
 
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "忘记"
 msgstr "Forget"
@@ -8444,6 +8563,10 @@ msgstr "Quick filters"
 #: src/pages/ProjectFiling.tsx
 msgid "忽略建议"
 msgstr "Dismiss suggestion"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "忽略这条"
+msgstr "Dismiss"
 
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
@@ -9700,6 +9823,10 @@ msgstr "Post comment"
 msgid "提交进入指定分支"
 msgstr "Commit lands on a given branch"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "提取设置与用量"
+msgstr "Extraction settings and usage"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
 msgstr "Extraction and rules send selected messages to a model on the chosen device. Charges may apply. Only private drafts are created. No tools are used or messages sent."
@@ -9824,6 +9951,10 @@ msgstr "Search chats"
 msgid "搜索探测到的模型或输入自定义模型 ID…"
 msgstr "Search detected models or enter a custom model ID…"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "搜索提取记录"
+msgstr "Search extracted knowledge"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "搜索本人原话"
 msgstr "Search your messages"
@@ -9847,6 +9978,10 @@ msgstr "Search knowledge"
 #: src/pages/KnowledgePage.tsx
 msgid "搜索知识库"
 msgstr "Search the knowledge base"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "搜索项目、话题或原话"
+msgstr "Search by project, topic or quote"
 
 #: src/components/chat/chatUtils.ts
 msgid "搜索飞书消息"
@@ -9957,6 +10092,10 @@ msgstr "Actions"
 #: src/components/chat/chatUtils.ts
 msgid "操作文件"
 msgstr "Work on files"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "操作未完成，请刷新后再试。"
+msgstr "Could not finish. Refresh and try again."
 
 #: src/review/main.tsx
 msgid "操作未完成，请刷新核对。"
@@ -10724,6 +10863,10 @@ msgstr "This source type is not supported"
 msgid "暂停处理"
 msgstr "Processing paused"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "暂停期间保留待处理记录，恢复后继续。"
+msgstr "Pending items stay in the queue while paused."
+
 #: src/pages/PersonalFeishu.tsx
 msgid "暂停采集并停止规则"
 msgstr "Pause sync and stop rule"
@@ -10783,6 +10926,10 @@ msgstr "Can’t verify your identity right now. Try again in a moment."
 #: src/components/Continuation.tsx
 msgid "暂时无法继续"
 msgstr "Unable to continue for now"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "暂时无法读取"
+msgstr "Unavailable"
 
 #: src/pages/health/HealthPage.tsx
 msgid "暂时无法读取运行状况"
@@ -10956,6 +11103,10 @@ msgstr "Somebody asks: “{0}”"
 msgid "有任务占用，尚未匹配到对话"
 msgstr "Slots are in use. No matching conversation yet."
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "有冲突"
+msgstr "Conflicting"
+
 #: src/lib/desk.ts
 msgid "有叫醒"
 msgstr "Scheduled to resume"
@@ -11059,6 +11210,10 @@ msgstr "Not delivered"
 #: src/pages/RepositoryTreeView.tsx
 msgid "未关联项目"
 msgstr "Not linked to a project"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "未决问题"
+msgstr "Open question"
 
 #: src/pages/MarketCard.tsx
 msgid "未加载"
@@ -11266,6 +11421,10 @@ msgstr "You"
 msgid "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
 msgstr "You can preview it here. If you are only watching, open the original chat to see this reply. <0>Go to reply ↗</0>"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "本人对话"
+msgstr "My conversations"
+
 #: src/pages/KnowledgePage.tsx
 msgid "本人录入"
 msgstr "Entered by you"
@@ -11402,6 +11561,10 @@ msgstr "Source name"
 #: src/pages/MarketCard.tsx
 msgid "来源地址或路径无效，或包含凭据"
 msgstr "Invalid source address or path, or embedded credentials"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "来源对话"
+msgstr "Source conversation"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "来源记录有缺口，自动处理已暂停。"
@@ -11541,6 +11704,7 @@ msgid "查看原对话 ↗"
 msgstr "View original chat ↗"
 
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/ConversationKnowledge.tsx
 msgid "查看原话"
 msgstr "View original"
 
@@ -11838,6 +12002,10 @@ msgstr "Search chat history"
 #: src/components/chat/chatUtils.ts
 msgid "检索知识库"
 msgstr "Search knowledge base"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "概念"
+msgstr "Concept"
 
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -12410,6 +12578,10 @@ msgstr "Daily feedback"
 #: src/components/telemetry/UsageChart.tsx
 msgid "每日用量趋势"
 msgstr "Daily usage trend"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "每日调用上限"
+msgstr "Daily call limit"
 
 #: src/components/telemetry/BudgetCard.tsx
 msgid "每日费用上限"
@@ -13917,6 +14089,10 @@ msgstr "Got it"
 msgid "确认丢掉"
 msgstr "Discard"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "确认为全局偏好"
+msgstr "Confirm as a global preference"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "确认之后情况又变了，没有升级，也没有打断任何任务。请看过现在的情况再确认一次。"
 msgstr "Things changed after you confirmed. Nothing was upgraded or interrupted. Look at the current state and confirm again."
@@ -13989,6 +14165,10 @@ msgstr "Confirm turn on"
 msgid "确认委托拟稿"
 msgstr "Confirm drafting delegation"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "确认导入本批"
+msgstr "Import this batch"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "确认并开启归档"
 msgstr "Confirm and start archiving"
@@ -14008,6 +14188,10 @@ msgstr "Confirm clear for good"
 #: src/pages/KnowledgePage.tsx
 msgid "确认忘记"
 msgstr "Confirm forget"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "确认忘记关联版本"
+msgstr "Forget related versions"
 
 #: src/pages/KnowledgePage.tsx
 msgid "确认恢复"
@@ -14470,6 +14654,10 @@ msgstr "Waiting for new messages"
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "No model is called while waiting. When the time comes or the condition is met, the original mission carries on."
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "等待本机模型"
+msgstr "Waiting for a local model"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "等待条件未满足"
 msgstr "Unmet conditions"
@@ -14554,6 +14742,10 @@ msgstr "Filter folders at this level"
 msgid "筛选所有列"
 msgstr "Filter all columns"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "筛选提取记录"
+msgstr "Filter extracted knowledge"
+
 #: src/pages/CapabilityList.tsx
 msgid "筛选来源"
 msgstr "Filter by source"
@@ -14630,9 +14822,14 @@ msgstr "1 system-managed"
 msgid "系统默认"
 msgstr "System default"
 
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "纠正"
 msgstr "Correct"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "纠正内容"
+msgstr "Corrected text"
 
 #: src/pages/KnowledgePage.tsx
 msgid "纠正知识"
@@ -14699,6 +14896,7 @@ msgid "终端里说的不会显示在这里。退出里面的程序，或者点�
 msgstr "What is said in the terminal does not appear here. Leave the program or press \"Hand back to Alex\". Alex continues from the same record and knows what was said there."
 
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/ConversationKnowledge.tsx
 msgid "经验"
 msgstr "Lesson"
 
@@ -15085,6 +15283,14 @@ msgstr "Automatic continuation"
 #: src/pages/ResultsPage.tsx
 msgid "自动推进和等待的记录"
 msgstr "Records of runs and waits"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "自动提取新对话"
+msgstr "Automatically learn from new conversations"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。全局偏好须你确认。"
+msgstr "Alex uses your new messages and results with verification notes. Clear requirements apply to related discussions in the same project. If the project is unclear, they stay in the original topic. You confirm global preferences."
 
 #: src/pages/ProjectCheck.tsx
 msgid "自动检查"
@@ -15683,6 +15889,10 @@ msgstr "First add a local address to the classifier on the Models page and turn 
 msgid "请先在上方选择执行设备。"
 msgstr "Select a device above first."
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "请先在模型页启用本机分类器。不会转发到其他模型。"
+msgstr "Enable a local classifier on the Models page. Alex will not forward this content to another model."
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "请先填写设备名称"
 msgstr "Enter a device name first"
@@ -16167,6 +16377,10 @@ msgstr "Run mode"
 #: src/components/shell/pages.ts
 msgid "运行状况"
 msgstr "Health"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "近 {n} 天"
+msgstr "Last {n} days"
 
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 {TOTAL_DAYS} 天内有 {activeDays} 天活跃"
@@ -17256,6 +17470,10 @@ msgstr "Choose SKILL.md, a directory or a version-pinned Git ZIP. Only text reso
 msgid "选择{label}"
 msgstr "Pick {label}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "选择历史项目"
+msgstr "Project to preview"
+
 #: src/pages/ProgressPage.tsx
 msgid "选择另一事项"
 msgstr "Choose another mission"
@@ -17327,6 +17545,10 @@ msgstr "Choose scope"
 #: src/pages/health/HealthPage.tsx
 msgid "选择设备"
 msgstr "Choose a device"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "选择项目"
+msgstr "Choose a project"
 
 #: src/components/home/TaskPane.tsx
 msgid "逐项验收"
@@ -17412,6 +17634,10 @@ msgstr "Settings changed. Sending will start a new session that carries over the
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
 msgstr "Color preset"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "采用这条"
+msgstr "Use this one"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "采集已暂停，历史仍可查"
@@ -17750,6 +17976,10 @@ msgstr "Project name"
 msgid "项目检查通过"
 msgstr "Project check passes"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "项目要求"
+msgstr "Project requirement"
+
 #: src/pages/ProjectForm.tsx
 msgid "项目说明"
 msgstr "Project description"
@@ -17802,9 +18032,17 @@ msgstr "Preview global instructions changes"
 msgid "预览助理身份变更"
 msgstr "Preview assistant identity changes"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "预览历史对话"
+msgstr "Preview earlier conversations"
+
 #: src/pages/InstructionCard.tsx
 msgid "预览变更"
 msgstr "Preview changes"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "预览范围"
+msgstr "Preview selection"
 
 #: src/pages/health/Chart.tsx
 msgid "预警线"

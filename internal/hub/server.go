@@ -73,6 +73,7 @@ type Hub struct {
 	connectorMu          sync.Mutex
 	expressionMu         sync.Mutex
 	knowledgeMu          sync.Mutex
+	learningMu           sync.Mutex
 	nowFn                func() time.Time
 	startedAt            time.Time
 	activeWorkdirs       map[string]map[domain.SessionID]struct{} // key: nodeID + "|" + cwd -> active session IDs
@@ -895,19 +896,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 	ownerData := askedBy(req, h.ownerTurnData(ctx, knows, ag, req.Prompt))
-	topicStamp := ""
-	if ownerData.Shared && mainAssistant && speaks && !external && req.firing == nil && !req.boundedWork && h.localProfileAllowed(ctx, th) {
-		notes, stamp, e := topicExcerpts(ctx, h, th)
-		if e != nil {
-			return SendResult{}, e
-		}
-		if req.adding == nil {
-			ownerData.Memories = append(ownerData.Memories, notes...)
-		}
-		topicStamp = stamp
+	knowledge, err := turnKnowledge(ctx, h, req, th, &ownerData, mainAssistant && speaks && !external)
+	if err != nil {
+		return SendResult{}, err
 	}
 	if priorSess != nil && !clean {
-		if match, e := topicStampMatches(ctx, h, priorSess.ID, topicStamp); e != nil {
+		if match, e := topicStampMatches(ctx, h, priorSess.ID, knowledge.topicStamp); e != nil {
 			return SendResult{}, e
 		} else if !match {
 			fresh, clean = say.T("原会话里有你的个人档案，这一轮不能用"), true
@@ -925,7 +919,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			ownerData.Sends = entry == entryFeishu || (tr.Report == domain.ReportBack || tr.Report == entryFeishu) && noticesOn(h.GetFeishuConfig(ctx))
 		}
 	}
-	if owner && priorSess == nil && branch == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
+	if owner && (h.cfg.HomeDir == "" || ownerData.Shared) && priorSess == nil && branch == nil && !req.moved && !req.freshFiles && ownWords(ctx, h, req) && ag.Name == h.cfg.DefaultAgent && req.firing == nil && th.MissionID == "" {
 		ownerData.Lately = lately(ctx, h, th, min(latelyLimit, hookLimit-utf8.RuneCountInString(privateContext)))
 	}
 	// A native session retains its earlier model inputs. A turn without
@@ -1097,7 +1091,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var before []protocol.AttachmentRef
 	var fork *protocol.Fork
 	if branch != nil {
-		fork, note, before, err = branch.begin(ctx, h, handoff{thread: th, to: sess, with: req.AssetIDs, allowed: owner, shared: ownerData.Shared, private: privateContext}, topicStamp, chatNetwork)
+		fork, note, before, err = branch.begin(ctx, h, handoff{thread: th, to: sess, with: req.AssetIDs, allowed: owner, shared: ownerData.Shared, private: privateContext}, knowledge.topicStamp, chatNetwork)
 	} else if req.Replaces != "" && priorSess != nil && !clean {
 		fork, err = cutBefore(ctx, h, handoff{thread: th, from: backTo, to: sess, said: words[0].ID, allowed: true, shared: ownerData.Shared, private: privateContext}, knowledgeRevision)
 	}
@@ -1158,7 +1152,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	deltaBlock, stamp := h.turnDelta(ctx, sess, reuseExisting, ownerData, ledger, note)
 	marks := map[string]string{}
-	if err := pinTopicStamp(ctx, h, sess.ID, topicStamp); err != nil {
+	if err := knowledge.pin(ctx, h, sess.ID); err != nil {
 		h.releaseWorkdir(sess.ID)
 		return SendResult{}, err
 	}
@@ -1576,6 +1570,9 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/settings/skills", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/skills/preview", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/knowledge/patrol", h.settingsHandler)
+	mux.HandleFunc("/api/v1/settings/knowledge/learning", func(w http.ResponseWriter, r *http.Request) {
+		learningHandler(h, w, r)
+	})
 	mux.HandleFunc("/api/v1/settings/memories", h.settingsHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -233,6 +233,7 @@ func (h *Hub) StartBackground(ctx context.Context) {
 	}()
 	// Slow consistency checks must not delay trigger or approval processing.
 	if h.cfg.HomeDir != "" {
+		go watchLearning(ctx, h)
 		go func() {
 			tick := time.NewTicker(time.Hour)
 			defer tick.Stop()

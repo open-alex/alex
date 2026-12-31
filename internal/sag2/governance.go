@@ -220,11 +220,24 @@ func (idx *Index) ArchiveOnce(ctx context.Context, doc Document) (bool, error) {
 		return false, err
 	}
 	for _, file := range []string{
-		filepath.Join(ledgerPath(idx.knowledgeDir), ledgerName(doc.ID)),
 		filepath.Join(idx.knowledgeDir, ".trash", doc.ID+".md"),
 		filepath.Join(idx.knowledgeDir, docPath(doc)),
+		filepath.Join(ledgerPath(idx.knowledgeDir), ledgerName(doc.ID)),
 	} {
 		if _, err := os.Lstat(file); err == nil {
+			if file == filepath.Join(idx.knowledgeDir, docPath(doc)) {
+				// The Markdown rename can precede a crash in the index transaction.
+				if _, _, e := idx.rebuild(ctx, false); e != nil {
+					return false, e
+				}
+				existing, e := idx.ReadDoc(ctx, doc.ID, domain.VisibilityPrivate)
+				if e != nil {
+					return false, e
+				}
+				if existing.Kind != "archive" || existing.AgentID != doc.AgentID || existing.SourceRef != doc.SourceRef || existing.VisibilityRank != domain.VisibilityPrivate {
+					return false, errors.New("archive source changed")
+				}
+			}
 			return false, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return false, err

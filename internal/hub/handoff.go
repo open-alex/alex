@@ -191,6 +191,9 @@ func whyOther(last, next domain.Session) string {
 // since. That one is left behind for good. What was added or put right only has to be
 // told, see revisedSince.
 func mustForget(ctx context.Context, h *Hub, last domain.Session, revision string) (bool, error) {
+	if changed, e := learnedChanged(ctx, h, last); e != nil || changed {
+		return changed, e
+	}
 	if changed, e := topicContextChanged(ctx, h, last); e != nil || changed {
 		return changed, e
 	}
