@@ -113,3 +113,17 @@ func TestDirectoriesNobodyUsedAreRemoved(t *testing.T) {
 		t.Error("it is not there when the conversation goes on")
 	}
 }
+
+func TestUnboundTurnLeavesTheStartupRepository(t *testing.T) {
+	d, _ := connectStandIn(t, t.Context(), hello+"\n"+result)
+	d.cfg.NodeDir = t.TempDir()
+	old := t.TempDir()
+	t.Chdir(old)
+	if err := d.journal.recordDirs(t.Context(), "previous", []string{old}); err != nil {
+		t.Fatal(err)
+	}
+	p := protocol.DispatchCommandParams{CWD: ".", ThreadID: "thr_unbound", EarlierSession: "previous", OwnDir: true}
+	if got, err := d.workDir(t.Context(), p); err != nil || got != filepath.Join(d.ownRoot(), "thr_unbound") || !isDir(got) {
+		t.Fatal(got, err)
+	}
+}

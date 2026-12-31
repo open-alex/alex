@@ -276,6 +276,7 @@ func TestLimitDoesNotLeadAwayFromTheDirectory(t *testing.T) {
 	for dir, at := range map[string]string{"/work/near": "nod_mac", "/work/both": "nod_macbook-pro"} {
 		t.Run(dir, func(t *testing.T) {
 			h, mac, far := twoDevices(t)
+			sharedCheckout(t, h, mac, far, "/work/both")
 			w := webCall(t, h, "PUT", "/api/v1/tiers/workhorse", map[string]any{"candidates": []map[string]any{
 				{"harness": "cc", "allowed_node_ids": []string{"mac"}}, {"harness": "agy", "allowed_node_ids": []string{"macbook-pro"}}, {"harness": "fake", "allowed_node_ids": []string{"mac"}},
 			}, "is_default": true}, nil)
@@ -312,5 +313,40 @@ func TestMovingTakesTheRepositoryAlong(t *testing.T) {
 	chat(t, h, "换台机器再跑一遍", moved)
 	if cmd := far.dispatched(1); cmd.CWD != "/work/far" {
 		t.Fatalf("%+v", cmd)
+	}
+}
+
+func TestExplicitUnbindAndOmission(t *testing.T) {
+	h, mac := hostedDesk(t)
+	a := tell(t, h, "", "先绑定", map[string]any{"node": "mac", "harness": "cc", "cwd": hostedRepo})
+	mac.rest(1)
+	tell(t, h, a.ThreadID, "沿用", nil)
+	if got := mac.rest(2); got.CWD != hostedRepo {
+		t.Fatal(got.CWD)
+	}
+	tell(t, h, a.ThreadID, "换到独立目录", map[string]any{"cwd": "."})
+	if got := mac.rest(3); got.CWD != "." || !got.OwnDir || got.ResumeRef != "" || got.Copy != "" || slices.Contains(got.ScopeRoots, hostedRepo) {
+		t.Fatalf("%+v", got)
+	}
+	tell(t, h, a.ThreadID, "继续", nil)
+	if got := mac.rest(4); got.CWD != "." {
+		t.Fatal(got.CWD)
+	}
+	tell(t, h, "", "新对话也不绑定", map[string]any{"cwd": ".", "node": "mac", "harness": "cc"})
+	if got := mac.rest(5); got.CWD != "." || !got.OwnDir {
+		t.Fatal(got.CWD)
+	}
+}
+
+// Tests of failover rely on an actual shared repository, not a path collision.
+func sharedCheckout(t *testing.T, h *Hub, a, b *stopDevice, path string) {
+	t.Helper()
+	var state repositoryState
+	for _, d := range []*stopDevice{a, b} {
+		state.Nodes = append(state.Nodes, repositoryNode{Node: d.id, Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{{Path: path, Main: path, Remote: "git.example/team/shared"}}}})
+	}
+	raw, _ := json.Marshal(state)
+	if err := h.store.SetSystemState(t.Context(), mapKey, string(raw)); err != nil {
+		t.Fatal(err)
 	}
 }

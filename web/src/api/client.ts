@@ -657,6 +657,9 @@ export interface Availability {
 }
 
 export interface ModelCandidate {
+  follow?: "default" | "executor";
+  listed?: boolean;
+  inherited_node_ids?: string[];
   harness: string;
   model?: string;
   effort?: string;
@@ -664,6 +667,10 @@ export interface ModelCandidate {
 }
 
 export interface ModelTier {
+  daily?: ModelCandidate;
+  references?: boolean;
+  executor_models?: Record<string, string>;
+  desk_tier?: string;
   id: string;
   name: string;
   description: string;
@@ -747,6 +754,9 @@ export interface PairNodeResponse {
 }
 
 export interface TiersResponse {
+  preview?: Record<string, { node?: string; candidate?: ModelCandidate; fallback?: boolean; reason?: string }>;
+  cli_choice?: ModelCandidate;
+  private_tier?: string;
   tiers: ModelTier[];
   harness_usage: HarnessUsage[] | null;
   /** Who names conversations just now. Nobody does without it. */
@@ -904,6 +914,7 @@ export interface WorkingStateLedger {
 }
 
 export interface SessionInfo {
+  FollowsDefault?: boolean;
   ID: string;
   ThreadID: string;
   NodeID: string;
@@ -1443,6 +1454,9 @@ export interface SendChatPayload {
   /** 分出来只为另外问一句，不接着做那边的事。 */
   side?: boolean;
   from_chat_page?: boolean;
+  picked_node?: boolean;
+  confirmed_host?: boolean;
+  cwd_node?: string;
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
   mission_id?: string;
@@ -1688,6 +1702,12 @@ const cutShort = (status: number) => (e: unknown) => {
 /** Hub 说的话照写。代理的出错页不是写给本人看的。 */
 async function refused(res: Response) {
   const text = (await res.text().catch(cutShort(res.status))).trim();
+  if (res.status === 409 && res.headers.get("content-type")?.includes("application/json")) {
+    try {
+      const choice = JSON.parse(text);
+      if (choice.reason && Array.isArray(choice.hosts)) return new HubError(choice.reason, res.status, choice);
+    } catch { return unclear(res.status); }
+  }
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
@@ -1921,6 +1941,8 @@ export const api = {
   refreshNodeCatalog: (nodeId: string) =>
     reqJSON<NodeInfo>(`/api/v1/nodes/${encodeURIComponent(nodeId)}/refresh-catalog`, { method: "POST" }),
   tiers: () => reqJSON<TiersResponse>("/api/v1/tiers"),
+  editModels: (edit: { tier: string; purpose: "daily" | "light" | "exceptions"; before?: ModelCandidate; choice?: ModelCandidate; desk_tier?: string; executor_models?: Record<string, string> }) =>
+    reqJSON<{ tiers: ModelTier[] }>("/api/v1/tiers/choices", { method: "PATCH", body: JSON.stringify(edit) }),
   updateTier: (id: string, tier: ModelTier) =>
     reqJSON<{ tiers: ModelTier[] }>(`/api/v1/tiers/${encodeURIComponent(id)}`, {
       method: "PUT",

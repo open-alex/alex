@@ -129,7 +129,7 @@ func (h *Hub) submitWeb(r *http.Request, req SendRequest, route bool) (SendResul
 // project like any other, which is checked and committed, and it finds its place as if
 // it was new. See placing for when the project's device cannot take it.
 func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
-	if req.small || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
+	if req.CWD == "." || req.small || !ownWords(ctx, h, *req) || req.missionItemID != "" || asksAnother(*req) {
 		return nil
 	}
 	var last *domain.Session
@@ -138,7 +138,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 		if err != nil || !only {
 			return err
 		}
-		if last = &sess; !req.placed && nodeNamed(ctx, h, req.NodeName) == last.NodeID { // its page says it with every sentence
+		if last = &sess; !req.placed && !req.PickedNode && nodeNamed(ctx, h, req.NodeName) == last.NodeID { // its page says it with every sentence
 			req.NodeName = ""
 		}
 		if req.ProjectID != "" && given(req.CWD) == "" {
@@ -150,7 +150,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 	// full-access choice still leaves the working directory to the owner.
 	tier := tierOf(ctx, h, *req)
 	explicitFull := tier == domain.PermBypass && (req.PermissionMode != "" && !req.placed || h.GetRuntimeConfig(ctx).DefaultPermission != "")
-	if explicitFull || tier == domain.PermPlan || req.CWD != "" && req.CWD != "." || req.ProjectID != "" || req.FiledIn != "" {
+	if explicitFull || tier == domain.PermPlan || req.CWD != "" || req.ProjectID != "" || req.FiledIn != "" {
 		return nil
 	}
 	if req.MissionID != "" {

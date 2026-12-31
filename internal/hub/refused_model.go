@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -28,6 +29,25 @@ func refusedKey(node domain.NodeID, runs domain.HarnessKind) string {
 // was refused, "go on" would only fail once more, so the tier picks another one.
 func tierFor(ctx context.Context, h *Hub, req SendRequest, runs domain.HarnessKind, last *domain.Session) string {
 	tier := strings.TrimSpace(req.Tier)
+	// An explicit "auto" asks for any usable executor, including one
+	// outside the configured chain. Omitting it inherits the daily choice.
+	if last == nil && tier == "" && req.Harness == "" && req.Model == "" && (req.Channel == "cli" || req.Channel == "web") {
+		cfg := h.GetRuntimeConfig(ctx)
+		if cfg.DefaultHarness == "" && cfg.DefaultModel == "" && cfg.DefaultEffort == "" {
+			return "default"
+		}
+	}
+	if last != nil && req.feishuRoute != nil && runs == "" && req.Model == "" && !slices.Contains(refusedModels(ctx, h, last.NodeID, last.Harness), last.Model) {
+		// An inherited model survives a settings edit. If its executor has
+		// actually failed and no longer reports its catalog, let the original
+		// tier find a working fallback, just as for a refused model.
+		if last.Status == domain.SessionFailed {
+			if n, err := h.store.GetNode(ctx, last.NodeID); err == nil && unlisted(n, last.Harness) {
+				return cmp.Or(last.Tier, tier)
+			}
+		}
+		return ""
+	}
 	if tier != "" || last == nil || runs != "" || strings.TrimSpace(req.Model) != "" || !slices.Contains(refusedModels(ctx, h, last.NodeID, last.Harness), last.Model) {
 		return tier
 	}

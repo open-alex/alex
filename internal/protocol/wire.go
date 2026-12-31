@@ -170,12 +170,23 @@ type ProjectDirResult struct {
 	Made     bool                `json:"made,omitempty"`     // Make had to make it
 }
 
+// CheckoutState is requested only for a cross-device handoff. Remote is
+// the sanitized identity used by the inventory, never a raw URL.
+type CheckoutState struct {
+	Remote string `json:"remote,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Head   string `json:"head,omitempty"`
+	Dirty  bool   `json:"dirty,omitempty"`
+}
+
 type WorkdirInfo struct {
-	CheckCopy bool   `json:"check_copy,omitempty"`
-	CopyState string `json:"copy_state,omitempty"` // clean, untracked only, dirty (tracked), or empty if unavailable
-	Dir       string `json:"dir"`
-	GitRoot   string `json:"git_root,omitempty"`
-	Exists    *bool  `json:"exists,omitempty"` // left out by a device that does not look
+	Compare   bool           `json:"compare,omitempty"`
+	Checkout  *CheckoutState `json:"checkout,omitempty"`
+	CheckCopy bool           `json:"check_copy,omitempty"`
+	CopyState string         `json:"copy_state,omitempty"` // clean, untracked only, dirty (tracked), or empty if unavailable
+	Dir       string         `json:"dir"`
+	GitRoot   string         `json:"git_root,omitempty"`
+	Exists    *bool          `json:"exists,omitempty"` // left out by a device that does not look
 	// Repository is the git directory that all worktrees of a repository share.
 	Repository string `json:"repository,omitempty"`
 }
@@ -295,6 +306,7 @@ type DispatchCommandParams struct {
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
 	Fork           *Fork                 `json:"fork,omitempty"`            // instead of ResumeRef, for a session that begins
+	OwnDir         bool                  `json:"own_dir,omitempty"`         // explicitly unbound: ignore previous and startup directories
 	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
 	Follows        domain.SessionID      `json:"follows,omitempty"`         // of the same conversation, whose copy of the directory goes over to this one
 	Copy           string                `json:"copy,omitempty"`            // where that is, should another one have it after all

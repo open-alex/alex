@@ -629,3 +629,7 @@
 @media (pointer: coarse) {
   .look .hm-assignment :is(a, button) { min-height: 44px; }
 }
+
+.look [data-host-choice] { max-height: 31dvh; overflow-y: auto; }
+.look .host-option { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.look .host-option > span { min-width: 0; overflow-wrap: anywhere; }

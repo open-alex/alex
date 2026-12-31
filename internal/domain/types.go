@@ -370,18 +370,28 @@ type BootstrapTarget struct {
 }
 
 type ModelCandidate struct {
-	Harness        HarnessKind `json:"harness"`
-	Model          string      `json:"model,omitempty"`
-	Effort         string      `json:"effort,omitempty"`
-	AllowedNodeIDs []NodeID    `json:"allowed_node_ids,omitempty"`
+	InheritedNodeIDs []NodeID    `json:"inherited_node_ids,omitempty"` // resolved scope, never written back
+	Follow           string      `json:"follow,omitempty"`             // default or executor; empty keeps the original choice
+	Listed           bool        `json:"listed,omitempty"`             // picked from a device catalog, not a custom ID
+	Harness          HarnessKind `json:"harness"`
+	Model            string      `json:"model,omitempty"`
+	Effort           string      `json:"effort,omitempty"`
+	AllowedNodeIDs   []NodeID    `json:"allowed_node_ids,omitempty"`
 }
 
 type ModelTier struct {
-	ID          string           `json:"id"`
-	Name        string           `json:"name"`
-	Description string           `json:"description"`
-	IsDefault   bool             `json:"is_default"`
-	Candidates  []ModelCandidate `json:"candidates"`
+	// If a purpose-specific tier is also the default, changing the daily
+	// model must leave that purpose (especially independent review) alone.
+	Daily      *ModelCandidate `json:"daily,omitempty"`
+	References bool            `json:"references,omitempty"`
+	// Shared settings live once, on workhorse, even if another tier is the default.
+	ExecutorModels map[HarnessKind]string `json:"executor_models,omitempty"`
+	DeskTier       string                 `json:"desk_tier,omitempty"`
+	ID             string                 `json:"id"`
+	Name           string                 `json:"name"`
+	Description    string                 `json:"description"`
+	IsDefault      bool                   `json:"is_default"`
+	Candidates     []ModelCandidate       `json:"candidates"`
 }
 
 type HarnessHealth struct {
@@ -476,6 +486,7 @@ type Thread struct {
 }
 
 type Session struct {
+	FollowsDefault       bool `json:"FollowsDefault,omitempty"` // filled for the conversation view
 	ID                   SessionID
 	ThreadID             ThreadID
 	NodeID               NodeID

@@ -1033,7 +1033,11 @@ func labelsMatch(have, want map[string]string) bool {
 type nodeReadLoopKey struct{}
 
 func (nh *NodeHub) workdirInfo(ctx context.Context, id domain.NodeID, cwd string) (protocol.WorkdirInfo, error) {
-	info := protocol.WorkdirInfo{Dir: cwd}
+	return probeDirectory(ctx, nh, id, cwd, false)
+}
+
+func probeDirectory(ctx context.Context, nh *NodeHub, id domain.NodeID, cwd string, compare bool) (protocol.WorkdirInfo, error) {
+	info := protocol.WorkdirInfo{Dir: cwd, Compare: compare}
 	nh.mu.RLock()
 	nc := nh.conns[id]
 	supported := nc != nil && nc.workdirProbe

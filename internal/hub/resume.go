@@ -154,7 +154,7 @@ func asItWas(ctx context.Context, h *Hub, req *SendRequest) error {
 	if err != nil {
 		return err
 	}
-	if !home || slices.ContainsFunc(h.GetModelTiers(ctx), func(t domain.ModelTier) bool { return t.IsDefault && t.ID == req.Tier }) {
+	if !home || req.Tier == "default" || slices.ContainsFunc(h.GetModelTiers(ctx), func(t domain.ModelTier) bool { return t.IsDefault && t.ID == req.Tier }) {
 		req.Tier = ""
 	}
 	return nil

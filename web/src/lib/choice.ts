@@ -21,10 +21,12 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   /** 自动选执行器时，手选的模型跟着它的执行器一起存。旧草稿和还原默认仍是字符串。 */
   model?: string | { id: string; harness: string };
   tier?: string;
+  useDefault?: boolean;
   permission?: PermissionMode;
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
   cwdNode?: string;
+  confirmedHost?: boolean;
   /** 从哪个项目里新开的，开出来就列在它下面。 */
   filed?: { id: string; name: string };
   /** 在副本里改，看过再放回去。 */
@@ -70,7 +72,7 @@ export function useChoice(id: string) {
   const choose = useCallback(
     (next: Choice) =>
       // 目录可以正改到一半，一个字都没有。
-      writeChoice(id, Object.fromEntries(Object.entries({ ...readChoice(id), ...next }).filter(([k, v]) => v || (k === "cwd" && v === "")))),
+      writeChoice(id, Object.fromEntries(Object.entries({ ...readChoice(id), ...(("model" in next || "harness" in next || "tier" in next) && { useDefault: undefined }), ...next }).filter(([k, v]) => v || (k === "cwd" && v === "")))),
     [id],
   );
   const override = useMemo(() => overrideOf(choice), [choice]);
@@ -78,7 +80,22 @@ export function useChoice(id: string) {
 }
 
 /** 没选就是默认的那一档。 */
-export const tierOf = ({ tier }: Choice, tiers: ModelTier[]) => tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+export function tierOf({ tier }: Choice, tiers: ModelTier[]) {
+  const main = tiers.find(t => t.is_default) ?? tiers[0];
+  return tier || (main?.daily ? "default" : main?.id) || "";
+}
+
+/** 只换执行器时优先沿用原档。默认引用可能另有日常主选，只在读取时展开。 */
+export function turnTiers(choice: Choice, tiers: ModelTier[], session?: SessionInfo | null) {
+  const harness = overrideOf(choice).harness;
+  const retained = !choice.tier && harness && session && !choice.useDefault &&
+    tiers.find(t => t.id === session.Tier && t.candidates.some(c => c.harness === harness));
+  const tierId = (retained && retained.id) || tierOf(choice, tiers);
+  const effective = tierId === "default" ? tiers.map(tier => tier.daily && tier.is_default
+    ? { ...tier, candidates: [tier.daily, ...tier.candidates.slice(1)] } : tier) : tiers;
+  const active = effective.find(t => t.id === tierId) ?? effective.find(t => t.is_default);
+  return { tierId, effective, active };
+}
 
 /** 一条对话现在用的是什么。 */
 export type Running = { node?: string; harness: string; model?: string; effort?: string };
@@ -91,7 +108,7 @@ export function goOn(now: Running, o: ComposerOverride, nodes: NodeInfo[], tier?
   const other = harness !== now.harness;
   const set = other ? tier?.candidates.find((c) => c.harness === harness) : now;
   const model = o.model || set?.model || "default";
-  const effort = set?.effort || now.effort || "";
-  const has = (!other && !o.model) || effortsForSelection(resolveCatalog(nodes, "", harness), model).includes(effort);
+  const effort = set?.effort || (!other && now.effort) || "";
+  const has = (!other && !o.model) || effortsForSelection(resolveCatalog(nodes, o.node || now.node || "", harness), model).includes(effort);
   return { node: o.node || now.node, harness, model, effort: o.effort || (has && effort) || "default" };
 }

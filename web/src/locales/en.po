@@ -114,6 +114,7 @@ msgstr " (no limit)"
 msgid "（有改动）"
 msgstr " (modified)"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/DeviceSelect.tsx
 msgid "（离线）"
 msgstr "(offline)"
@@ -408,11 +409,6 @@ msgstr "{0} acceptance criteria not checked"
 msgid "{0} 查还是改"
 msgstr "Whether {0} reads or changes"
 
-#. placeholder {0}: tiers.length
-#: src/pages/ModelsPage.tsx
-msgid "{0} 档位"
-msgstr "{0, plural, one {{0} tier} other {{0} tiers}}"
-
 #. placeholder {0}: cat?.supported_efforts?.length ?? 0
 #: src/pages/ModelsPage.tsx
 msgid "{0} 档强度"
@@ -611,13 +607,13 @@ msgstr "{authorized} authorized"
 msgid "{bad} 次失败"
 msgstr "{bad} failed"
 
+#: src/components/chat/Composer.tsx
+msgid "{beforeDir} 的副本"
+msgstr "Copy of {beforeDir}"
+
 #: src/components/chat/Process.tsx
 msgid "{blocked} 次被拦下"
 msgstr "{blocked} stopped by Auto"
-
-#: src/pages/ModelsPage.tsx
-msgid "{brokenCount} 个档位暂无可用候选，请检查执行器健康状态"
-msgstr "{brokenCount, plural, one {{brokenCount} tier has} other {{brokenCount} tiers have}} no usable candidate. Check executor health"
 
 #: src/lib/routes.ts
 msgid "{by} 判断"
@@ -967,6 +963,10 @@ msgstr "Claude on {where} has no login it can use to answer other people; one ke
 #: src/components/topics/TopicMenu.tsx
 msgid "{words}，连同从它开出来的 {0} 条"
 msgstr "{words}, with {0, plural, one {{0} chat} other {{0} chats}} opened from it"
+
+#: src/components/models/modelUtils.ts
+msgid "{yes} 台报告支持，{unknown} 台待核实"
+msgstr "{yes} devices report support, {unknown} unverified"
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
@@ -1680,6 +1680,10 @@ msgstr "These notes share a title but say different things. The latest one count
 msgid "下发事项指令"
 msgstr "Send mission instructions"
 
+#: src/components/chat/Composer.tsx
+msgid "下次"
+msgstr "Next"
+
 #. placeholder {0}: formatRunTime(next, Date.now())
 #. placeholder {0}: formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)
 #: src/components/TriggerDrawer.tsx
@@ -1826,6 +1830,10 @@ msgstr "Offline"
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
 
+#: src/components/chat/HostChoices.tsx
+msgid "不带项目去 {node} 并发送"
+msgstr "Send to {node} without the project"
+
 #: src/components/chat/ProjectGuess.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不归项目"
@@ -1835,6 +1843,7 @@ msgstr "No project"
 msgid "不指定"
 msgstr "None"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/CapabilityList.tsx
 msgid "不支持"
 msgstr "Not supported"
@@ -2031,12 +2040,14 @@ msgid "主选 #1"
 msgstr "First choice #1"
 
 #: src/components/models/modelUtils.ts
+#: src/pages/ModelsPage.tsx
 msgid "主选可用"
 msgstr "First choice available"
 
-#: src/pages/ModelsPage.tsx
-msgid "主选存在降级或限流冷却（{degradedCount} 个档位使用备用候选）"
-msgstr "First choice is degraded or cooling down after a rate limit ({degradedCount, plural, one {{degradedCount} tier is} other {{degradedCount} tiers are}} using a fallback)"
+#. placeholder {0}: describe(preview.candidate)
+#: src/components/models/ModelDefaults.tsx
+msgid "主选暂不可用，预计使用备用模型 {0}"
+msgstr "First choice unavailable. Expected fallback is {0}"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "主问题"
@@ -2195,6 +2206,10 @@ msgstr "Handoff list · latest progress"
 #: src/components/chat/DeskTask.tsx
 msgid "交接详情"
 msgstr "Handoff details"
+
+#: src/components/chat/HostChoices.tsx
+msgid "交给 {node} 并发送"
+msgstr "Send to {node}"
 
 #: src/components/OwnerAsk.tsx
 msgid "交给原事项"
@@ -2922,6 +2937,10 @@ msgstr "Use comma-separated key=value. Routing and candidate chains can match de
 msgid "使用中"
 msgstr "Active"
 
+#: src/pages/ModelsPage.tsx
+msgid "使用备用模型"
+msgstr "Using a fallback"
+
 #: src/shell/RemoteAccess.tsx
 msgid "使用已登记的身份和访问令牌。仅保留在当前页面，刷新或退出即清除。"
 msgstr "Uses a registered identity and access token. Kept only on this page; cleared on refresh or sign-out."
@@ -3009,6 +3028,7 @@ msgid "便宜快速"
 msgstr "Quick and cheap"
 
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/results/ResultDetail.tsx
 #: src/components/TriggerDrawer.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -3042,6 +3062,10 @@ msgstr "Save first, then scan a code here to make the bot."
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "Once saved, it shares this with “{0}”. A change on either side changes both."
+
+#: src/components/models/ModelDefaults.tsx
+msgid "保存例外"
+msgstr "Save exceptions"
 
 #: src/pages/ProjectForm.tsx
 msgid "保存关联"
@@ -3146,6 +3170,10 @@ msgstr "Retained for {0} days"
 #: src/components/MissionActions.tsx
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 msgstr "Keeps the original chat. After saving you can continue from the mission; no message is sent automatically."
+
+#: src/components/models/ModelDefaults.tsx
+msgid "保留原有选择和设备限制。分类器与独立审查使用各自的设置。"
+msgstr "Existing choices and device limits are kept. The classifier and independent review have their own settings."
 
 #: src/pages/MissionsPage.tsx
 msgid "保留原目标和约束。保存新版本后需要重新确认验收条件。"
@@ -3572,11 +3600,6 @@ msgstr "Select all importable repositories"
 #: src/pages/TelemetryPage.tsx
 msgid "全部"
 msgstr "All"
-
-#. placeholder {0}: tiers.length
-#: src/pages/ModelsPage.tsx
-msgid "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在线可用"
-msgstr "All {0, plural, one {{0} tier} other {{0} tiers}} have their first choice ready · {readyHarnessCount} kinds of executor online"
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "全部 {all}"
@@ -5104,6 +5127,7 @@ msgstr "Bring back"
 msgid "取回了《{0}》"
 msgstr "Brought \"{0}\" back"
 
+#: src/components/chat/Composer.tsx
 #: src/components/chat/EditSaid.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/DeskActions.tsx
@@ -5112,6 +5136,7 @@ msgstr "Brought \"{0}\" back"
 #: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
@@ -5154,6 +5179,10 @@ msgstr "Cancel the update of {0}"
 msgid "取消全选"
 msgstr "Clear selection"
 
+#: src/components/chat/HostChoices.tsx
+msgid "取消切换，保留草稿"
+msgstr "Cancel switch and keep draft"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"
 msgstr "Cancel update"
@@ -5190,6 +5219,10 @@ msgstr "Unpin"
 #: src/components/shell/Tree.tsx
 msgid "取消置顶「{title}」"
 msgstr "Unpin “{title}”"
+
+#: src/components/chat/Composer.tsx
+msgid "取消这次切换"
+msgstr "Cancel switch"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "取消选择"
@@ -5365,6 +5398,10 @@ msgstr "Questions and answers"
 #: src/pages/PersonalFeishu.tsx
 msgid "只显示已核实的部分结果。"
 msgstr "Only verified results are shown."
+
+#: src/components/models/ModelDefaults.tsx
+msgid "只更改轻量任务。备用顺序和设备范围保持不变。"
+msgstr "Only changes light tasks. Fallback order and device limits stay the same."
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
@@ -6391,6 +6428,10 @@ msgstr "URL"
 msgid "场景委托"
 msgstr "Delegations"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "型号"
+msgstr "Model"
+
 #: src/components/home/SaidRow.tsx
 msgid "域名"
 msgstr "Remote web"
@@ -6450,6 +6491,10 @@ msgstr "Fallback #{0}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "备用 #{n}"
 msgstr "Fallback #{n}"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "备用模型"
+msgstr "Fallback models"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/Steps.tsx
@@ -7626,6 +7671,14 @@ msgstr "Paused; dispatching resumes when you continue"
 msgid "已更新消息展示模式、带上几条消息和默认档位。"
 msgstr "Display mode, number of messages and default tier are updated."
 
+#: src/components/models/ModelDefaults.tsx
+msgid "已更新轻量任务模型"
+msgstr "Light task model updated"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "已更新默认模型"
+msgstr "Default model updated"
+
 #: src/pages/ConversationKnowledge.tsx
 msgid "已替代"
 msgstr "Superseded"
@@ -7868,6 +7921,11 @@ msgstr "Sessions with an outcome {0}"
 #: src/pages/KnowledgePage.tsx
 msgid "已设为可对外，群里问到时 Alex 可以用它"
 msgstr "Public now; Alex may use it when a group asks"
+
+#. placeholder {0}: main.candidates.length - 1
+#: src/components/models/ModelDefaults.tsx
+msgid "已设置 {0} 个"
+msgstr "{0} configured"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已识别 Bot："
@@ -8321,6 +8379,10 @@ msgstr "Moved in: {0}"
 msgid "当前"
 msgstr "Current"
 
+#: src/components/chat/Composer.tsx
+msgid "当前 {before}"
+msgstr "Current: {before}"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "当前 Hub 尚未构建 <0>{platform}</0> 预编译包（已构建：{availableList}），已切换为备选安装方式。"
 msgstr "This Hub hasn’t built a prebuilt package for <0>{platform}</0> (built: {availableList}), so it switched to an alternative install method."
@@ -8402,10 +8464,6 @@ msgstr "No project folder is available right now."
 #: src/pages/NodesPage.tsx
 msgid "当前没有在线设备"
 msgstr "No device is online"
-
-#: src/pages/ModelsPage.tsx
-msgid "当前没有在线设备，所有档位均不可派发"
-msgstr "No device is online, so no tier can be dispatched"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "当前清单中没有此仓库。"
@@ -8520,7 +8578,9 @@ msgstr "Criteria for you to review"
 msgid "待本人确认"
 msgstr "Waiting for your confirmation"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/ModelsPage.tsx
 msgid "待核实"
 msgstr "To verify"
 
@@ -8530,6 +8590,10 @@ msgstr "To verify"
 #: src/pages/MissionsPage.tsx
 msgid "待核对"
 msgstr "To verify"
+
+#: src/components/chat/Composer.tsx
+msgid "待核对同仓目录"
+msgstr "Checking repository location on send"
 
 #: src/pages/TransitionCard.tsx
 msgid "待核对隔离环境"
@@ -8554,6 +8618,10 @@ msgstr "Link required"
 #: src/components/models/modelUtils.ts
 msgid "待认证"
 msgstr "Needs sign-in"
+
+#: src/components/chat/Composer.tsx
+msgid "待选设备"
+msgstr "Choose a device"
 
 #: src/pages/CapabilityList.tsx
 msgid "待配置"
@@ -8623,6 +8691,7 @@ msgid "思考中"
 msgstr "Thinking"
 
 #: src/components/affect/model-picker.tsx
+#: src/components/models/ModelDefaults.tsx
 msgid "思考强度"
 msgstr "Reasoning effort"
 
@@ -8640,6 +8709,7 @@ msgstr "Thought process"
 msgid "性格"
 msgstr "Character"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/pages.ts
 #: src/pages/DeskCard.tsx
 #: src/pages/OverviewPage.tsx
@@ -9101,6 +9171,10 @@ msgstr "Executor report · Evidence for {count}/{total} criteria"
 msgid "执行器说的"
 msgstr "Said by the executor"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "执行器默认型号"
+msgstr "Executor defaults"
+
 #: src/pages/MissionsPage.tsx
 msgid "执行对话"
 msgstr "Run chat"
@@ -9381,6 +9455,10 @@ msgstr "Collapse / expand sidebar"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "护栏正常"
 msgstr "Guard OK"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "报告支持"
+msgstr "Reports support"
 
 #. placeholder {0}: clockTime(q.resets_at)
 #: src/components/telemetry/QuotaCard.tsx
@@ -10055,6 +10133,7 @@ msgid "撤权并清除知识"
 msgstr "Revoke and clear knowledge"
 
 #: src/components/DeleteMission.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"
@@ -10560,9 +10639,9 @@ msgstr "New chat"
 msgid "新对话 · 默认档位"
 msgstr "New chat · default tier"
 
-#: src/pages/ModelsPage.tsx
-msgid "新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。"
-msgstr "New chats and CLI commands that name no tier use the default tier and its fallback chain."
+#: src/components/models/ModelDefaults.tsx
+msgid "新对话和跟随默认的新任务会使用所选模型。已有对话和单独设置的用途保持不变。"
+msgstr "New chats and new tasks that follow the default will use this model. Existing chats and separate settings stay as they are."
 
 #. placeholder {0}: filed.name
 #: src/components/chat/Composer.tsx
@@ -10797,13 +10876,8 @@ msgid "日"
 msgstr "Sun"
 
 #: src/pages/AutomationsPage.tsx
-#: src/pages/ChannelsPage.tsx
 msgid "日常主力"
 msgstr "Everyday"
-
-#: src/pages/ChannelsPage.tsx
-msgid "日常主力 (workhorse)"
-msgstr "Everyday (workhorse)"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "日程"
@@ -10917,6 +10991,7 @@ msgid "暂无可恢复的记录"
 msgstr "No records to restore"
 
 #: src/components/models/modelUtils.ts
+#: src/pages/ModelsPage.tsx
 msgid "暂无可用"
 msgstr "None available"
 
@@ -10972,6 +11047,10 @@ msgstr "Health is unavailable"
 msgid "暂时没有可验证的同平台安装包。"
 msgstr "No verified package is available for this platform."
 
+#: src/components/chat/Composer.tsx
+msgid "暂时没有支持默认模型的在线设备"
+msgstr "No online device supports the default model right now"
+
 #: src/shell/Shell.tsx
 msgid "暂时读不到待处理对话"
 msgstr "Can’t load chats needing attention right now"
@@ -10994,6 +11073,19 @@ msgstr "More"
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "更多操作"
 msgstr "More actions"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "更换"
+msgstr "Change"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "更换轻量任务模型"
+msgstr "Change light task model"
+
+#: src/components/chat/Composer.tsx
+#: src/components/models/ModelDefaults.tsx
+msgid "更换默认模型"
+msgstr "Change default model"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "更改"
@@ -11381,6 +11473,7 @@ msgid "未绑定"
 msgstr "Not set"
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/HostChoices.tsx
 #: src/components/shell/twigs.ts
 msgid "未绑定目录"
 msgstr "No directory"
@@ -11466,6 +11559,10 @@ msgstr "Entered by you"
 #: src/pages/KnowledgePage.tsx
 msgid "本人确认"
 msgstr "Confirmed by you"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "本人私聊"
+msgstr "Private messages"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
@@ -11621,6 +11718,10 @@ msgstr "Drop to attach, up to 32 MB each"
 msgid "查一件事"
 msgstr "Look something up"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "查找型号或执行器"
+msgstr "Find a model or executor"
+
 #: src/components/models/AvailabilityPanel.tsx
 msgid "查找执行器或模型"
 msgstr "Find an executor or model"
@@ -11670,6 +11771,10 @@ msgstr "View repository list"
 #: src/components/home/TaskPane.tsx
 msgid "查看任务：{0}"
 msgstr "View task: {0}"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "查看例外"
+msgstr "View exceptions"
 
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
@@ -11851,6 +11956,7 @@ msgstr "View draft"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/home/HomeNotices.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -12202,10 +12308,6 @@ msgstr "Loading instructions…"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在加载改动…"
 msgstr "Loading changes…"
-
-#: src/pages/ModelsPage.tsx
-msgid "正在加载档位配置…"
-msgstr "Loading tier settings…"
 
 #: src/pages/TelemetryPage.tsx
 msgid "正在加载用量报表…"
@@ -12878,6 +12980,10 @@ msgstr "No matching missions."
 msgid "没有匹配的仓库"
 msgstr "No matching repositories"
 
+#: src/components/models/ModelDefaults.tsx
+msgid "没有匹配的型号。可在高级设置中输入自定义 ID。"
+msgstr "No matches. Enter a custom ID in advanced settings."
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有匹配的子目录"
 msgstr "No matching subdirectories"
@@ -13234,6 +13340,10 @@ msgstr "Failed the checks: {why}"
 #: src/components/shell/twigs.ts
 msgid "没连上"
 msgstr "Offline"
+
+#: src/components/chat/HostChoices.tsx
+msgid "没送到："
+msgstr "Not sent: "
 
 #: src/components/Unheard.tsx
 #: src/lib/useGoOn.ts
@@ -13824,6 +13934,10 @@ msgstr "Stay"
 msgid "留下这些文件，算做完"
 msgstr "Leave these files, call it done"
 
+#: src/components/chat/HostChoices.tsx
+msgid "留在 {node} 并发送"
+msgstr "Stay on {node} and send"
+
 #: src/pages/RepositoryImport.tsx
 msgid "留空使用设备首个授权目录"
 msgstr "Leave empty to use the device’s first authorized directory"
@@ -13879,6 +13993,10 @@ msgstr "Listening"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目前没有可应用的文件"
 msgstr "No files can be applied right now"
+
+#: src/components/chat/HostChoices.tsx
+msgid "目前没有可用设备。等设备上线后再发，或更换执行器。"
+msgstr "No device is available. Wait for one to come online or choose another executor."
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目录"
@@ -14793,6 +14911,7 @@ msgstr "Short result card"
 msgid "算做完"
 msgstr "Count as done"
 
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/SettingsPage.tsx
 msgid "管理"
 msgstr "Manage"
@@ -14804,6 +14923,10 @@ msgstr "Manage links"
 #: src/components/models/AvailabilityPanel.tsx
 msgid "管理可用的执行器和模型"
 msgstr "Manage available executors and models"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "管理备用模型"
+msgstr "Manage fallback models"
 
 #: src/pages/SkillCard.tsx
 msgid "管理技能"
@@ -15932,6 +16055,10 @@ msgstr "Authorize a tool first"
 msgid "请先试运行"
 msgstr "Run a trial first"
 
+#: src/components/chat/Composer.tsx
+msgid "请先选择支持默认模型的设备"
+msgstr "Choose a device that supports the default model first"
+
 #: src/components/MissionReview.tsx
 msgid "请到事项页核对当前结果"
 msgstr "Review the current result on the work item page"
@@ -16055,6 +16182,10 @@ msgstr "Enter a non-negative amount; enter 0 explicitly for no limit"
 msgid "请选择"
 msgstr "Select"
 
+#: src/components/chat/HostChoices.tsx
+msgid "请选择 {program} 的执行设备。换机会新开会话，带上摘要，不会复制本地文件。"
+msgstr "Choose a device for {program}. Switching starts a new session with a summary. Local files stay behind."
+
 #: src/pages/InstructionCard.tsx
 msgid "请选择 16 KiB 以内的 Markdown 文件。"
 msgstr "Choose a Markdown file under 16 KiB."
@@ -16172,10 +16303,6 @@ msgstr "Arrange the menu"
 msgid "调整预览宽度"
 msgstr "Resize preview"
 
-#: src/pages/ModelsPage.tsx
-msgid "调整默认档位"
-msgstr "Change default tier"
-
 #: src/components/chat/chatUtils.ts
 msgid "调用受控凭据"
 msgstr "Use managed credentials"
@@ -16276,6 +16403,10 @@ msgstr "Follow CLI default{0}"
 msgid "跟随总台电脑（{hubZone}）"
 msgstr "Use the Hub computer’s time zone ({hubZone})"
 
+#: src/components/models/TierSheet.tsx
+msgid "跟随执行器默认型号"
+msgstr "Use executor default"
+
 #: src/components/shell/Frame.tsx
 #: src/pages/AppearanceCard.tsx
 #: src/pages/OverviewPage.tsx
@@ -16286,6 +16417,12 @@ msgstr "System"
 #: src/components/models/TierSheet.tsx
 msgid "跟随默认"
 msgstr "Follow default"
+
+#: src/components/models/ModelDefaults.tsx
+#: src/components/models/TierSheet.tsx
+#: src/pages/ChannelsPage.tsx
+msgid "跟随默认模型"
+msgstr "Use default model"
 
 #: src/components/chat/chatUtils.ts
 msgid "跨会话发送"
@@ -16318,6 +16455,10 @@ msgstr "Turn into new mission"
 #: src/components/chat/TakeOver.tsx
 msgid "转到自己的终端"
 msgstr "Move to my own terminal"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "轻量任务"
+msgstr "Light tasks"
 
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
@@ -17011,6 +17152,10 @@ msgstr "This device has just been given a task and was not restarted. Look at ho
 msgid "这台设备和总台是同一个进程，要重启就重启总台。"
 msgstr "This device runs in the same process as the Hub. To restart it, restart the Hub."
 
+#: src/components/chat/Composer.tsx
+msgid "这台设备无法使用所选执行器，发送时需先选设备。"
+msgstr "This device cannot run the selected executor. Choose a device when sending."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
 msgstr "This device has work to do, so the program was not replaced. Update it once it is idle."
@@ -17126,6 +17271,10 @@ msgstr "This is a draft. Change any line right here, take out what is not like y
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "Other conversations worked in this directory meanwhile. Some of the files below may be theirs."
+
+#: src/components/chat/Composer.tsx
+msgid "这条也切换"
+msgstr "Switch this chat too"
 
 #: src/components/chat/TakeOver.tsx
 msgid "这条对话在「{node}」上。选之前什么都不会变。"
@@ -17418,6 +17567,10 @@ msgstr "Rate includes only final successes and failures"
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 msgstr "For goals that need several rounds and acceptance. Saving doesn’t run anything, and revision history is kept."
 
+#: src/components/models/ModelDefaults.tsx
+msgid "适用于新对话和新任务"
+msgstr "Applies to new chats and tasks"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "适用前提"
 msgstr "Assumption"
@@ -17430,6 +17583,10 @@ msgstr "Assumption (optional)"
 #: src/pages/CapabilityList.tsx
 msgid "适用端 · {0}"
 msgstr "Works with · {0}"
+
+#: src/components/chat/HostChoices.tsx
+msgid "选 {node} 的目录"
+msgstr "Choose a folder on {node}"
 
 #: src/pages/PermissionCard.tsx
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
@@ -17664,8 +17821,8 @@ msgid "配置多层模型与执行器"
 msgstr "Set up model tiers and executors"
 
 #: src/components/chat/Composer.tsx
-msgid "配置已变更，发送后将开启新会话并继承工作状态"
-msgstr "Settings changed. Sending will start a new session that carries over the working state"
+msgid "配置已变更，切换会话时带上摘要。"
+msgstr "Settings changed. A summary will be carried over if the session changes."
 
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
@@ -17900,6 +18057,10 @@ msgstr "Paused by rate limit"
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "随总台更新"
 msgstr "Updates with the Hub"
+
+#: src/components/models/ModelDefaults.tsx
+msgid "随设备默认"
+msgstr "Use device default"
 
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
@@ -18276,6 +18437,10 @@ msgstr "Advanced: which files are backed up"
 msgid "高级：接入模式"
 msgstr "Advanced: connection mode"
 
+#: src/pages/ModelsPage.tsx
+msgid "高级设置"
+msgstr "Advanced settings"
+
 #: src/components/shell/dots.ts
 msgid "黄色"
 msgstr "Yellow"
@@ -18329,16 +18494,7 @@ msgstr "Default run tier"
 msgid "默认排队"
 msgstr "Queue by default"
 
-#. placeholder {0}: defaultTier.name
-#. placeholder {1}: harnessDisplayName(defaultTier.candidates[0]?.harness)
-#. placeholder {2}: resolveCandidateModelLabel(defaultTier.candidates[0] ?? { harness: "codex" }, nodes)
-#. placeholder {3}: effortShort(defaultTier.candidates[0]?.effort)
-#: src/pages/ModelsPage.tsx
-msgid "默认档位「{0}」优先走 {1} · {2} · {3}。"
-msgstr "Default tier “{0}” goes first to {1} · {2} · {3}."
-
 #: src/pages/ChannelsPage.tsx
-#: src/pages/ModelsPage.tsx
 msgid "默认档位的候选已移除，请恢复或更换候选。"
 msgstr "Restore or replace the removed candidates in the default tier."
 
@@ -18346,14 +18502,17 @@ msgstr "Restore or replace the removed candidates in the default tier."
 #: src/components/chat/Talk.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/models/ModelDefaults.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
 msgid "默认模型"
 msgstr "Default model"
 
-#: src/pages/ModelsPage.tsx
-msgid "默认派发策略"
-msgstr "Default dispatch policy"
+#. placeholder {0}: primary.model || harnessDisplayName(primary.harness)
+#. placeholder {1}: session.Model || harnessDisplayName(session.Harness)
+#: src/components/chat/Composer.tsx
+msgid "默认模型已改为 {0}。这条仍用 {1}。切换会新开执行器会话，带上摘要。"
+msgstr "The default model is now {0}. This chat still uses {1}. Switching starts a new executor session with a summary."
 
 #: src/pages/SkinEditor.tsx
 msgid "默认等宽字体"

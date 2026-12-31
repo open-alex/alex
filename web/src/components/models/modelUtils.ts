@@ -1,6 +1,6 @@
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import type { HarnessCatalog, HarnessHealth, ModelCandidate, ModelTier, NodeHarness, NodeInfo, PermissionMode } from "@/api/client";
+import type { HarnessCatalog, HarnessHealth, ModelOption, ModelCandidate, ModelTier, NodeHarness, NodeInfo, PermissionMode } from "@/api/client";
 
 export const EFFORT_LABELS: Record<string, string> = {
   none: t`无 (none)`,
@@ -186,7 +186,23 @@ export function pickDefaultHarness(hs: NodeHarness[]): NodeHarness | undefined {
 }
 
 export function resolveCatalog(nodes: NodeInfo[], nodeRef: string, harness: string): HarnessCatalog | undefined {
-  return resolveHarness(nodes, nodeRef, harness)?.Capabilities?.catalog;
+  const reports = nodes.filter(n => !nodeRef || n.ID === nodeRef || n.Name === nodeRef)
+    .sort((a, b) => a.ID.localeCompare(b.ID))
+    .flatMap(n => n.Harnesses?.find(h => h.Harness === harness)?.Capabilities?.catalog ?? []);
+  if (reports.length < 2) return reports[0];
+  const defaults = new Set(reports.map(r => r.default_model));
+  const models = new Map<string, ModelOption>();
+  const merge = (a?: string[], b?: string[]) => a || b ? [...new Set([...(a ?? []), ...(b ?? [])])] : undefined;
+  for (const cat of reports) for (const m of cat.models ?? []) {
+    const prior = models.get(m.id);
+    models.set(m.id, { ...m, is_default: defaults.size === 1 && m.is_default,
+      supported_efforts: merge(prior?.supported_efforts, m.supported_efforts ?? cat.supported_efforts) });
+  }
+  return {
+    default_model: defaults.size === 1 ? reports[0]?.default_model : undefined,
+    supported_efforts: reports.reduce<string[] | undefined>((list, cat) => merge(list, cat.supported_efforts), undefined),
+    models: [...models.values()].sort((a, b) => a.id.localeCompare(b.id)),
+  };
 }
 
 export function resolveHarness(nodes: NodeInfo[], nodeRef: string, harness: string): NodeHarness | undefined {
@@ -244,7 +260,7 @@ export function allDiscoveredHarnesses(nodes: NodeInfo[]): string[] {
 
 export function resolveCandidateModelLabel(cand: ModelCandidate, nodes: NodeInfo[]): string {
   if (cand.model) return cand.model;
-  const cat = resolveCatalog(nodes, "", cand.harness);
+  const cat = resolveCatalog(inScope(nodes, cand), "", cand.harness);
   if (cat?.default_model) return t`${cat.default_model}（默认）`;
   return t`CLI 默认`;
 }
@@ -260,19 +276,39 @@ export interface TierAvailability {
   candidateIndex: number;
 }
 
+export function inScope(nodes: NodeInfo[], c: ModelCandidate) {
+  return nodes.filter(n => [c.allowed_node_ids, c.inherited_node_ids].every(ids => !ids?.length || ids.includes(n.ID) || ids.includes(n.Name)));
+}
+
+export function modelSupport(n: NodeInfo, c: ModelCandidate) {
+  const h = n.Harnesses?.find(h => h.Harness === c.harness);
+  if (!h || !inScope([n], c).length || h.Capabilities?.refused_models?.includes(c.model || "")) return "no";
+  const cat = h.Capabilities?.catalog;
+  if (h.Status === "degraded" || !cat?.models?.length || cat.source?.includes("fallback")) return "unknown";
+  const id = c.model || cat.default_model;
+  if (!id) return "unknown";
+  const model = cat.models.find(m => m.id === id);
+  if (!model) return "no";
+  const levels = model.supported_efforts ?? cat.supported_efforts;
+  return c.effort && levels?.length && !levels.includes(c.effort) ? "no" : "yes";
+}
+
+export function supportText(nodes: NodeInfo[], c: ModelCandidate) {
+  const states = inScope(nodes, c).map(n => modelSupport(n, c));
+  const yes = states.filter(s => s === "yes").length, unknown = states.filter(s => s === "unknown").length;
+  return t`${yes} 台报告支持，${unknown} 台待核实`;
+}
+
 function candidateMatchesNodes(cand: ModelCandidate, nodes: NodeInfo[]) {
-  const online = nodes.filter((n) => n.Status === "online");
+  const online = inScope(nodes, cand).filter(n => n.Status === "online");
+  const known = cand.listed || nodes.some(n => n.Harnesses?.some(h => h.Harness === cand.harness && h.Capabilities?.catalog?.models?.some(m => m.id === cand.model)));
   const matches: Array<{ node: NodeInfo; harness: NodeHarness }> = [];
   for (const n of online) {
-    if (cand.allowed_node_ids && cand.allowed_node_ids.length > 0) {
-      if (!cand.allowed_node_ids.includes(n.ID) && !cand.allowed_node_ids.includes(n.Name)) {
-        continue;
-      }
-    }
+    if (known && modelSupport(n, cand) === "no") continue;
     const nh = (n.Harnesses ?? []).find((h) => h.Harness === cand.harness);
     if (nh && (!nh.defaultRemoved || (cand.model && cand.model !== "default"))) matches.push({ node: n, harness: nh });
   }
-  return matches;
+  return matches.sort((a, b) => Number(modelSupport(a.node, cand) !== "yes") - Number(modelSupport(b.node, cand) !== "yes") || a.node.ID.localeCompare(b.node.ID));
 }
 
 export function computeTierAvailability(tier: ModelTier, nodes: NodeInfo[], skip?: (c: ModelCandidate) => boolean): TierAvailability {
