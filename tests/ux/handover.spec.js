@@ -1,6 +1,6 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
-import { arrange, inGroup } from "./sidebar.js";
+import { arrange, inGroup, showAll } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -120,13 +120,24 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   for (const title of ["核对附件", "发布新版本 [FAKE:APPROVAL]"])
     expect((await request.post("/api/v1/missions", { data: { title, goal: title } })).ok()).toBeTruthy();
   await page.goto("/c");
+  const desktop = page.viewportSize().width > 1000;
+  if (desktop) {
+    await expect(page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "最近" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^分组 ·/ }).click();
+    const menu = page.getByRole("menu", { name: "分组" });
+    await expect(menu.getByRole("menuitemradio", { name: "平铺" })).toBeVisible();
+    await expect(menu.getByRole("menuitemradio", { name: "按状态" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await showAll(page);
+    await arrange(page, "按状态");
+  }
   await says(page, asks("没完成的都做掉，我去睡了", "take_over"));
   await expect(page.locator("[data-owner-receipt]")).toContainText("没完成的有 2 件");
   const at = page.url();
   // Wherever he goes meanwhile, it counts as going on.
-  if (page.viewportSize().width > 1000) {
-    await arrange(page, "按状态");
-    await expect(inGroup(page, "s:run").locator("[data-thread]").first()).toHaveAttribute("title", /正在接着做没完成的/);
+  if (desktop) {
+    await expect(inGroup(page, "s:run").locator(`[data-thread="${at.split("/").at(-1)}"]`)).toHaveAttribute("title", /正在接着做没完成的/);
   }
   await page.goto("/progress");
   await expect(page.locator("[data-progress-lane=doing]")).toContainText("正在接着做没完成的");
