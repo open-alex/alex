@@ -104,11 +104,12 @@ var askOverhead = map[domain.HarnessKind]int{
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.
 func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	n, choice, _, err := h.resolveTierCandidateExcluding(ctx, "fast", "", "", modelPick{}, nil, func(m domain.ModelCandidate, _ domain.Node) bool {
-		overhead, known := askOverhead[m.Harness]
-		return known && overhead <= titleOverhead
-	}, domain.Session{NodeID: defaultNode(ctx, h, "", "", nil)}, nil)
-	return ClassifierCandidate{ModelCandidate: choice}, n.ID, err == nil
+	for _, candidate := range smallWork(ctx, h) {
+		if id, err := questionDevice(ctx, h, candidate, true); err == nil {
+			return ClassifierCandidate{ModelCandidate: candidate}, id, true
+		}
+	}
+	return ClassifierCandidate{}, "", false
 }
 
 // smallWork are those of that tier that add little to a question.

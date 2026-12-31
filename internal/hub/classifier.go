@@ -542,6 +542,12 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
+	return questionDevice(ctx, h, c.ModelCandidate, false)
+}
+
+// A one-shot question never retries an executor in cooldown. For a title,
+// compare catalog support among devices for this candidate only.
+func questionDevice(ctx context.Context, h *Hub, c domain.ModelCandidate, title bool) (domain.NodeID, error) {
 	nodes, err := h.nodes.byLoad(ctx)
 	if err != nil {
 		return "", err
@@ -551,13 +557,25 @@ func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain
 		return "", err
 	}
 	first := h.GetRuntimeConfig(ctx).DefaultNode
+	var support map[domain.NodeID]modelSupport
+	if title {
+		support = catalogSupport(nodes, []domain.ModelCandidate{c})[0]
+	}
 	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
-		named := func(id domain.NodeID) bool { return id == n.ID || id == domain.NodeID(n.Name) }
-		return !available.allows(n, c.ModelCandidate) || len(c.AllowedNodeIDs) > 0 && !slices.ContainsFunc(c.AllowedNodeIDs, named) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness)
+		if !allowed(c, n) || !available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
+			return true
+		}
+		return title && (support[n.ID] == unsupported || notThere(n, c.Harness, domain.PermPlan) != nil || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model))
 	})
 	for i := range nodes {
 		if first != "" && (nodes[i].Name == first || string(nodes[i].ID) == first) {
 			nodes[i].ActiveSlots = -1
+		}
+	}
+	if title {
+		confirmed := func(id domain.NodeID) bool { return h.nodes.IsOnline(id) && support[id] == supported }
+		if n, err := SelectNodeForTask(nodes, confirmed, SelectionRequest{Harness: c.Harness}); err == nil {
+			return n.ID, nil
 		}
 	}
 	n, err := SelectNodeForTask(nodes, h.nodes.IsOnline, SelectionRequest{Harness: c.Harness})

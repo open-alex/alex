@@ -591,3 +591,37 @@ func TestShortTitleWithoutAnExecutor(t *testing.T) {
 		}
 	}
 }
+
+// A slow catalog is no reason to replace the owner's first naming model
+// with another candidate. The restrictions of both references still apply.
+func TestTitleCandidateOrderAndLimits(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	a := newStopDevice(t, h, "one", runs(domain.HarnessCC, domain.HarnessFake))
+	b := newStopDevice(t, h, "two", runs(domain.HarnessCC, domain.HarnessFake))
+	a.unlists(domain.HarnessCC)
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc", Model: "first", AllowedNodeIDs: []domain.NodeID{a.id}})
+	first := domain.ModelCandidate{Harness: "cc", Follow: "default", AllowedNodeIDs: []domain.NodeID{"one", "two"}}
+	second := domain.ModelCandidate{Harness: "fake", Model: "second", AllowedNodeIDs: []domain.NodeID{b.id}}
+	tierHas(t, h, "fast", first, second)
+	check := func(id domain.NodeID, model string) {
+		t.Helper()
+		c, n, ok := titleCandidate(ctx, h)
+		if ok != (id != "") || n != id || c.Model != model {
+			t.Fatalf("got %v %s %s, want %s %s", ok, n, c.Model, id, model)
+		}
+	}
+	check(a.id, "first")
+	first.AllowedNodeIDs = []domain.NodeID{b.id}
+	tierHas(t, h, "fast", first, second)
+	check(b.id, "second")
+	first.AllowedNodeIDs = nil
+	tierHas(t, h, "fast", first, second)
+	h.circuit.RecordFailure(a.id, domain.HarnessCC, domain.ErrRateLimit, "429")
+	check(b.id, "second")
+	h.circuit.RecordFailure(b.id, domain.HarnessFake, domain.ErrRateLimit, "429")
+	check("", "")
+	h.circuit.RecordSuccess(a.id, domain.HarnessCC)
+	noteModel(ctx, h, domain.Session{NodeID: a.id, Harness: "cc", Model: "first"}, true)
+	check("", "")
+}
