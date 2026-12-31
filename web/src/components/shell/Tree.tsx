@@ -324,7 +324,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
                   </p>)}
             </div>
           </Slides>
-          {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length || pins.length ? t`还有 ${elsewhere} 件在「事项」里` : t`${elsewhere} 件在「事项」里`}</Link>}
+          {elsewhere > 0 && <Link href="/progress?show=owner" className="hm-rest hm-earlier">{shown.length || pins.length ? t`还有 ${elsewhere} 件在「全部进度」里` : t`${elsewhere} 件在「全部进度」里`}</Link>}
           {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} data-thread-more onClick={list.onMore}>{t`更早的 ${rest} 条`}</button>}
         </div>
       </div>

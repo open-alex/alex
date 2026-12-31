@@ -668,8 +668,8 @@ msgid "{disp} 会话"
 msgstr "{disp} 会话"
 
 #: src/components/shell/Tree.tsx
-msgid "{elsewhere} 件在「事项」里"
-msgstr "{elsewhere} 件在「事项」里"
+msgid "{elsewhere} 件在「全部进度」里"
+msgstr "{elsewhere} 件在「全部进度」里"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "{events} 次 · {threads} 条对话"
@@ -2095,6 +2095,10 @@ msgstr "五"
 msgid "交付核验"
 msgstr "交付核验"
 
+#: src/components/shell/pages.ts
+msgid "交付物"
+msgstr "交付物"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "交接来源"
 msgstr "交接来源"
@@ -3432,9 +3436,9 @@ msgstr "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在�
 msgid "全部 {all}"
 msgstr "全部 {all}"
 
+#: src/components/shell/pages.ts
 #: src/pages/ResultsPage.tsx
 #: src/pages/WorkHeader.tsx
-#: src/shell/CommandPalette.tsx
 msgid "全部事项"
 msgstr "全部事项"
 
@@ -3501,6 +3505,10 @@ msgstr "全部设备"
 #: src/pages/ModelsPage.tsx
 msgid "全部设备刷新"
 msgstr "全部设备刷新"
+
+#: src/components/shell/pages.ts
+msgid "全部进度"
+msgstr "全部进度"
 
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
@@ -8425,6 +8433,10 @@ msgstr "意见"
 msgid "成功"
 msgstr "成功"
 
+#: src/components/shell/pages.ts
+msgid "成果"
+msgstr "成果"
+
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "我"
@@ -9424,6 +9436,7 @@ msgstr "推荐"
 msgid "推进事项"
 msgstr "推进事项"
 
+#: src/components/shell/pages.ts
 #: src/pages/MissionsPage.tsx
 msgid "推进记录"
 msgstr "推进记录"
@@ -9513,10 +9526,6 @@ msgstr "插件文件没有变化"
 msgid "插话"
 msgstr "插话"
 
-#: src/components/shell/Frame.tsx
-msgid "搜一件事，或者说过的话"
-msgstr "搜一件事，或者说过的话"
-
 #: src/shell/CommandPalette.tsx
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "搜一件事、一页，或者你说过的话"
@@ -9533,6 +9542,7 @@ msgstr "搜仓库，或粘贴目录路径"
 msgid "搜仓库或粘贴路径"
 msgstr "搜仓库或粘贴路径"
 
+#: src/components/shell/Frame.tsx
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
@@ -13400,6 +13410,7 @@ msgid "目录超过文件或容量限制"
 msgstr "目录超过文件或容量限制"
 
 #: src/components/MissionActions.tsx
+#: src/components/shell/pages.ts
 msgid "目标"
 msgstr "目标"
 
@@ -15965,8 +15976,8 @@ msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 
 #: src/components/shell/Tree.tsx
-msgid "还有 {elsewhere} 件在「事项」里"
-msgstr "还有 {elsewhere} 件在「事项」里"
+msgid "还有 {elsewhere} 件在「全部进度」里"
+msgstr "还有 {elsewhere} 件在「全部进度」里"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"

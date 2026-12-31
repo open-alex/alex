@@ -59,7 +59,7 @@ for (const [entry, width] of [["local", 390], ["local", 1440], ["domain", 1440]]
       await capture(page, "raised-" + entry);
       await page.reload();
       await expect(limit).toHaveText("5");
-      await visit(page, "事项");
+      await visit(page, "全部进度");
       await expect(doing).toHaveCount(5);
       await expect(doing.filter({ hasText: "排队中" })).toHaveCount(0);
       await writeFile(join(hubHome, "go"), "");

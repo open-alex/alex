@@ -36,7 +36,14 @@ function paint() {
   tell();
 }
 paint();
-night.addEventListener("change", paint);
+// 刷新期间切换系统外观，浏览器可能更新了媒体查询却没有发 change。
+// 同时观察 CSS 媒体查询的变化，两个通知只重绘一次，手动选的明暗不受影响。
+function syncSystemTheme() {
+  if (theme === "system" && isDark() !== (root.dataset.theme === "dark")) paint();
+}
+night.addEventListener("change", syncSystemTheme);
+const systemTheme = document.getElementById("system-theme");
+if (systemTheme) new ResizeObserver(syncSystemTheme).observe(systemTheme);
 
 export const useSkin = (mode: Mode) => useSyncExternalStore(watch, () => skins[mode]);
 export const usePointer = () => useSyncExternalStore(watch, () => pointer);

@@ -273,20 +273,17 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", "事项", "对话", "项目", "自动化", "设备", "知识库", "设置"];
+  const names = ["总台", "对话", "事项", "成果", "项目", "设备", "全部进度", "知识库", "自动化", "仓库", "设置"];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
   }
 }
 
-/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，仓库从设备进，归在设置里的从设置进。 */
+/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，归在设置里的从设置进。 */
 export async function visit(page, name) {
   const exact = { name, exact: true }, phone = page.viewportSize().width < 768;
-  if (name === "仓库") {
-    await visit(page, "设备");
-    await page.getByRole("navigation", { name: "设备视图" }).getByRole("link", exact).click();
-  } else if (["渠道", "机器人档案", "模型", "运行状况", "可观测"].includes(name)) {
+  if (["渠道", "机器人档案", "模型", "运行状况", "可观测"].includes(name)) {
     await visit(page, "设置");
     if (phone) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: name });
     else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();
@@ -301,7 +298,7 @@ export async function visit(page, name) {
       await expect(box).toBeFocused();
       await box.evaluate((el) => el.blur()); // 收起键盘，底栏才回来
       // 键盘收放时底栏会短暂隐藏，链接仍在页面里。按归属判断，别把隐藏误认成收进了「更多」。
-    } else if (await page.locator(".mob-bnav a").filter({ hasText: new RegExp(`^${name}\\d*$`) }).count()) await bar(page).getByRole("link", exact).click();
+    } else if (await page.locator(".mob-bnav").getByRole("link", { ...exact, includeHidden: true }).count()) await bar(page).getByRole("link", exact).click();
     else {
       await (await openMore(page)).getByRole("menuitem", { name: new RegExp("^" + name) }).click();
       await expect(page.locator(".rsheet")).toHaveCount(0);

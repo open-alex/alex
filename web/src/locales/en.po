@@ -668,8 +668,8 @@ msgid "{disp} 会话"
 msgstr "{disp, plural, one {{disp} session} other {{disp} sessions}}"
 
 #: src/components/shell/Tree.tsx
-msgid "{elsewhere} 件在「事项」里"
-msgstr "{elsewhere} under Missions"
+msgid "{elsewhere} 件在「全部进度」里"
+msgstr "{elsewhere} under Progress"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "{events} 次 · {threads} 条对话"
@@ -2095,6 +2095,10 @@ msgstr "Fri"
 msgid "交付核验"
 msgstr "Delivery check"
 
+#: src/components/shell/pages.ts
+msgid "交付物"
+msgstr "Deliverables"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "交接来源"
 msgstr "Handoff source"
@@ -3432,9 +3436,9 @@ msgstr "All {0, plural, one {{0} tier} other {{0} tiers}} have their first choic
 msgid "全部 {all}"
 msgstr "All {all}"
 
+#: src/components/shell/pages.ts
 #: src/pages/ResultsPage.tsx
 #: src/pages/WorkHeader.tsx
-#: src/shell/CommandPalette.tsx
 msgid "全部事项"
 msgstr "All missions"
 
@@ -3501,6 +3505,10 @@ msgstr "All devices"
 #: src/pages/ModelsPage.tsx
 msgid "全部设备刷新"
 msgstr "Refresh all devices"
+
+#: src/components/shell/pages.ts
+msgid "全部进度"
+msgstr "Progress"
 
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
@@ -8425,6 +8433,10 @@ msgstr "Comment"
 msgid "成功"
 msgstr "Succeeded"
 
+#: src/components/shell/pages.ts
+msgid "成果"
+msgstr "Results"
+
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "Me"
@@ -9424,6 +9436,7 @@ msgstr "Recommended"
 msgid "推进事项"
 msgstr "Move the mission forward"
 
+#: src/components/shell/pages.ts
 #: src/pages/MissionsPage.tsx
 msgid "推进记录"
 msgstr "Runs"
@@ -9513,10 +9526,6 @@ msgstr "No plugin files changed"
 msgid "插话"
 msgstr "Cut in"
 
-#: src/components/shell/Frame.tsx
-msgid "搜一件事，或者说过的话"
-msgstr "Search work, or what was said"
-
 #: src/shell/CommandPalette.tsx
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "Find a task, a page, or something you said"
@@ -9533,6 +9542,7 @@ msgstr "Search repositories or paste a path"
 msgid "搜仓库或粘贴路径"
 msgstr "Search repositories or paste a path"
 
+#: src/components/shell/Frame.tsx
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
@@ -13400,6 +13410,7 @@ msgid "目录超过文件或容量限制"
 msgstr "Directory exceeds the file or size limit"
 
 #: src/components/MissionActions.tsx
+#: src/components/shell/pages.ts
 msgid "目标"
 msgstr "Goal"
 
@@ -15965,8 +15976,8 @@ msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看
 msgstr "{0} more characters are not shown. This was too long, and Alex kept only the part above. It cannot be read in full, so it cannot be approved here. You can deny it and have it done in smaller steps."
 
 #: src/components/shell/Tree.tsx
-msgid "还有 {elsewhere} 件在「事项」里"
-msgstr "{elsewhere} more under Missions"
+msgid "还有 {elsewhere} 件在「全部进度」里"
+msgstr "{elsewhere} more under Progress"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"

@@ -83,7 +83,7 @@ for (const width of [1440, 390]) {
         "assistant",
       ]);
       await capture(page, "readback");
-      await visit(page, "事项");
+      await visit(page, "全部进度");
       await expect(page.getByRole("link",{name:"进度概览"})).toBeVisible();
       const done = page
         .locator("[data-progress-lane=done] article")

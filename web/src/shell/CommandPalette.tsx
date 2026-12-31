@@ -10,7 +10,7 @@ import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { LookRoot } from "@/components/look/Look";
 import { useOwnerPage } from "@/api/webAccess";
-import { arranged, cut, dailyPage, PAGES, pageOf, type Page } from "@/components/shell/pages";
+import { arranged, cut, dailyPage, PAGES, pageOf } from "@/components/shell/pages";
 import { when } from "@/components/shell/twigs";
 import { useLayout } from "@/components/shell/useLayout";
 import { brokeOff, forOwner, originalInstruction, useWorkStatus } from "@/lib/workStatus";
@@ -33,9 +33,6 @@ const LANES = [
   { key: "doing", title: t`正在做`, names: [t`正在做`, t`执行中`] },
 ] as const;
 const FAILED = [t`没做完`, t`刚失败`, t`失败`, t`已中断`];
-
-/** 不在菜单上，只能从这里和事项页进去。 */
-const ALL_WORK: Page = { path: "/missions", name: t`全部事项`, icon: "target" };
 
 const itemPath = (item: ProgressItem) =>
   item.mission_id && !item.approval_id ? "/missions/" + item.mission_id : item.thread_id ? "/c/" + item.thread_id : "/progress?show=owner";
@@ -137,7 +134,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onNextConver
     navigate(`/c/${hit.ThreadID}?reply=${encodeURIComponent(hit.ID)}`, { state: { words: words.split(/\s+/) } });
   };
 
-  const pages = PAGES.flatMap((p) => p.path === "/repositories" ? [p, ALL_WORK] : ownerPage && p.path === "/telemetry" ? [p, dailyPage] : [p]);
+  const pages = PAGES.flatMap((p) => ownerPage && p.path === "/telemetry" ? [p, dailyPage] : [p]);
   const asked = words.toLowerCase();
   const parts = asked.split(/\s+/);
   // cmdk keeps the order of groups, and Enter takes the first row. So a task named by what it is doing

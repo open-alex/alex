@@ -52,9 +52,7 @@
 }
 .look .sb-ws-group[data-over] { border-radius: 8px; background: color-mix(in oklab, var(--brand-accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand-accent) 55%, transparent); }
 /* 拖着一个项目排先后：要落在哪两个之间，就在那里画一条线。 */
-.look .sb-ws-group[data-line-at]::before { content: ""; position: absolute; z-index: 5; inset-inline: 6px; top: -2px; height: 2px; border-radius: 1px; background: var(--brand-accent); pointer-events: none; }
-.look .sb-ws-group[data-line-at]:first-child::before { top: 0; } /* above that the list is cut off */
-.look .sb-ws-group[data-line-at=after]::before { top: auto; bottom: -2px; }
+.look .sb-ws-group[data-line-at]::before { content: ""; position: absolute; z-index: 5; inset-inline: 6px; top: var(--drop-line-top, 0); height: 2px; border-radius: 1px; background: var(--brand-accent); pointer-events: none; }
 /* 建了项目，最近的对话正往里归：转着的小圈和看到第几条。归进来的那一行托起来走过去，路上不被两头的框裁掉。 */
 .look .hm-filing { flex: none; display: inline-flex; align-items: center; gap: 5px; margin-right: 4px; color: var(--ink-3); font-size: 11px; }
 .look .hm-filing .companion-orow-spin { width: 9px; height: 9px; border-width: 1.5px; }
@@ -78,7 +76,7 @@
    must leave room for conversation rows even after "More" has expanded. */
 @media (min-width: 768px) {
   .look .sb .sb-top.hm-nav {
-    max-height: min(46vh, max(96px, calc(100dvh - 390px)));
+    max-height: min(55vh, max(96px, calc(100dvh - 390px)));
     scrollbar-width: thin;
   }
   .look .sb .sb-top.hm-nav > * { flex-shrink: 0; }
@@ -146,3 +144,185 @@
 }
 .look .hm-tree .hm-runs:hover { background: var(--fill-strong); }
 .look .hm-tree .hm-runs > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* affectUI buttons share the link row layout, including its icon and shortcut. */
+.look :is(.hd-left, .sb-top, .hm-navset, .mob-bnav) .ui-buttonc > .ui-buttonc__label {
+  display: contents;
+  font: inherit;
+}
+.look .hm-nav .ui-buttonc.act {
+  justify-content: flex-start;
+  font-weight: 400;
+  color: var(--secondary);
+}
+.look .hm-nav .hm-nav-more[hidden] { display: none; }
+.look .hm-navset .ibtn, .look .hd-left .ibtn {
+  min-width: 0;
+  padding: 0;
+  width: 26px;
+  height: 26px;
+  color: var(--secondary);
+}
+.look .hm-navset .hm-ns-row .ibtn { transition: opacity 150ms ease, background-color 150ms ease; }
+.look .hm-navset .ui-swc { margin-inline-start: 4px; flex: none; }
+.look .pop.hm-navset {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+}
+.look .pop.hm-navset .hm-ns-list { overflow-y: auto; overscroll-behavior: contain; }
+.look .hm-ns-list > * { flex: none; }
+.look .is-sheet .hm-ns-row .ibtn { height: 44px; width: 36px; }
+.look .hd-left .hd-row { width: 100%; }
+.look .hd-left .app-name {
+  justify-content: flex-start;
+  padding: 0 5px;
+  height: 34px;
+  min-width: 0;
+  font-size: var(--text-nav);
+  font-weight: 600;
+  color: var(--text);
+}
+.look .hd-left .ibtn { margin-inline-start: auto; }
+.look .sb .hm-find {
+  justify-content: flex-start;
+  width: 100%;
+  font-weight: 400;
+  color: var(--text);
+}
+.look .hm-find .kbd { margin-inline-start: auto; }
+
+/* The named Alex preset keeps its original measurements. */
+:root[data-skin=alex] { --nav-width: 304px; }
+:root[data-skin=alex] .hd-left .app-name [data-alex-face=letter] svg { width: 12.75px; height: 12.75px; }
+:root[data-skin=alex] .sb .hm-find {
+  height: 32px;
+  font-size: 14px;
+  border-radius: 999px;
+  padding: 0 6px 0 11px;
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-well);
+  box-shadow: inset 0 1px 0 var(--chrome-rim);
+}
+
+/* Match the device workspace without repainting custom palettes or the main page. */
+:root[data-theme=dark][data-skin=codex] .look :is(.hd-left, .sb, .mob-bnav-wrap, .hm-sb-sheet, .hm-navset) {
+  --text: #efeff1;
+  --secondary: #adadb4;
+  --tertiary: #94949c;
+  --sidebar: #080809;
+  --surface: #0c0c0d;
+  --hairline: #262628;
+  --border: #28282b;
+  --brand-accent: #89d7df;
+  --chrome-selection: #152427;
+  --chrome-selection-hover: #1c2b2d;
+  --status-attention: #ecb874;
+  --skin-here: var(--chrome-selection);
+  --skin-here-ink: #96dbe2;
+  --skin-action: var(--brand-accent);
+}
+:root[data-theme=light][data-skin=codex] .look :is(.sb, .mob-bnav-wrap) {
+  --skin-here: var(--working-soft);
+  --skin-here-ink: var(--working-fg);
+}
+:root:not([data-skin=alex]) .look {
+  & .hd-left .app-name { gap: 8px; font-size: 20px; letter-spacing: -.035em; }
+  & .hd-left .app-name [data-alex-face=letter] { border: 0; background: transparent; color: var(--text); }
+  & .hd-left .app-name [data-alex-face=letter] svg { width: 100%; height: 100%; }
+  & .sb .hm-find {
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: none;
+    font-size: 13px;
+    color: var(--secondary);
+  }
+  & .sb .hm-find:hover { border-color: var(--border-strong); color: var(--text); }
+  & .hm-find .kbd-k { background: none; box-shadow: none; border: 0; }
+  & .sb .hm-nav .act {
+    height: 34px;
+    padding-inline: 14px 8px;
+    border-radius: 6px;
+    font-size: calc(14px * var(--type-scale-text, 1));
+  }
+  & .hm-nav #hm-nav-rest .act { height: 31px; padding-inline-start: 20px; }
+  & .hm-nav .act-ic svg { width: 17px; height: 17px; }
+  & .hm-nav .hm-count { background: none; font-size: 12px; color: var(--secondary); font-weight: 400; }
+  & .hm-nav [aria-current=page] .hm-count { color: inherit; }
+  & .hm-tree .hm-pd { width: 8px; height: 8px; box-shadow: none; }
+  & .hm-tree .row-pill { border-radius: 6px; }
+  & .hm-tree .sb-seg {
+    background: none;
+    box-shadow: inset 0 -1px var(--hairline);
+    border-radius: 0;
+    padding: 0;
+  }
+  & .hm-tree .sb-seg button { height: 32px; min-height: 32px; padding-inline: 4px; gap: 4px; }
+  & .hm-tree .sb-seg-thumb {
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 -1px var(--brand-accent);
+  }
+  & .sb-dock { border-top: 1px solid var(--hairline); }
+  & .sb-dock .hm-usage { padding: 0 5px; background: none; color: var(--secondary); }
+  & .sb-dock .hm-usage:hover { background: var(--hover); color: var(--text); }
+}
+:root[data-skin=codex] .look.sh-frame :is(.hd-left, .sb, .sb-dock, .hm-tree) { background: var(--sidebar); }
+
+.look.sh-phone .mob-bnav-wrap {
+  inset: auto 0 0;
+  padding: 2px max(7px, var(--sar)) calc(6px + var(--sab-eff)) max(7px, var(--sal));
+  border-top: 1px solid var(--hairline);
+  background: var(--sidebar);
+}
+.look.sh-phone .mob-bnav-wrap::before { display: none; }
+.look.sh-phone .mob-bnav {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: 52px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+.look.sh-phone .mob-bnav .mob-btab {
+  height: 52px;
+  min-width: 0;
+  padding: 0;
+  gap: 3px;
+  background: none;
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  box-shadow: none;
+}
+:root[data-skin=codex] .look.sh-phone .mob-bnav-wrap .mob-bnav .mob-btab[aria-current=page] {
+  background: none;
+  color: var(--brand-accent);
+  box-shadow: none;
+}
+.look.sh-phone .hm-tree .sb-seg button { min-height: 44px; }
+.look.sh-phone .mob-btab :is(.ui-buttonc__label, .mob-btab-ic) { overflow: visible; }
+.look.sh-phone .mob-btab span:last-child:not(.ui-buttonc__label, .hm-count) {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.look .hm-navset .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: var(--on-primary); }
+
+/* Short desktop windows still need room to drag between project groups. */
+@media (min-width: 768px) and (max-height: 700px) and (pointer: fine) {
+  :root:not([data-skin=alex]) .look .sb .sb-top.hm-nav {
+    max-height: max(96px, calc(100dvh - 426px));
+    padding-block: 2px;
+  }
+  :root:not([data-skin=alex]) .look .sb .hm-nav .act { height: 26px; }
+}

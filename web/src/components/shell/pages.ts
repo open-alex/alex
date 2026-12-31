@@ -19,13 +19,15 @@ export const dailyPage: Page = { path: "/telemetry?section=daily", name: t`每�
 /** 能打开的页面就这一份名单。左栏的菜单、标签、搜索都照它写。 */
 export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
-  { path: "/progress", name: t`事项`, icon: "spec", full: t`事项 · 进度概览`, words: [t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/c", name: t`对话`, icon: "chat" },
+  { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`目标`, t`推进记录`] },
+  { path: "/results", name: t`成果`, icon: "file", words: [t`全部事项`, t`交付物`] },
   { path: "/projects", name: t`项目`, icon: "folder" },
-  { path: "/automations", name: t`自动化`, icon: "calendarClock" },
-  { path: "/repositories", name: t`仓库`, icon: "branch", under: "/nodes" },
   { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor" },
+  { path: "/progress", name: t`全部进度`, icon: "target", words: [t`事项 · 进度概览`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
+  { path: "/automations", name: t`自动化`, icon: "calendarClock" },
+  { path: "/repositories", name: t`仓库`, icon: "branch" },
   { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
   { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
   { path: "/profiles", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
@@ -37,15 +39,15 @@ export const PAGES: Page[] = [
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
 export const BAR = 4;
-/** 他没有动过的时候，前五项露着，其余收在「更多」里。 */
-const SHOWN = 5;
+/** 他没有动过的时候，前六项露着，其余收在「更多」里。 */
+const SHOWN = 6;
 
 export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
 
 /** 这个地址是哪一页。没有这一页的都打开总台，和路由一致。 */
 export function pageAt(pathname: string): Page {
   const root = "/" + (pathname.split("/")[1] ?? "");
-  return PAGES.find((p) => p.path === (["/missions", "/results"].includes(root) ? "/progress" : root)) ?? pageOf(HOME);
+  return PAGES.find((p) => p.path === root) ?? pageOf(HOME);
 }
 
 /** 对话的地址里写着是哪一条。 */
@@ -62,12 +64,18 @@ export function cut(list: string[]) {
 
 /** 照他存下来的排。现在没有的页去掉，后来新加的接在最后，总台不会收起来。 */
 export function arranged(menu?: { order: string[]; more: string[] }): string[] {
-  if (!menu?.order.length) return usual;
+  if (!menu?.order?.length) return usual;
   const known = (list: string[]) => list.filter((path) => IN_MENU.includes(path));
-  const list = [...new Set([...known(menu.order), CUT, ...known(menu.more), ...IN_MENU])];
+  const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...IN_MENU])];
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
 }
 
 /** 总台一直留在菜单里。 */
 export const allowed = (list: string[]) => list.indexOf(HOME) < list.indexOf(CUT);
 export const same = (a: string[], b: string[]) => a.join() === b.join();
+
+/** 桌面和手机共用同一份顺序。恢复默认时留空，以后新入口可以跟随默认布局。 */
+export function menuOf(list: string[], open: boolean) {
+  const [order, more] = same(list, usual) ? [[], []] : cut(list);
+  return { order, more, open };
+}
