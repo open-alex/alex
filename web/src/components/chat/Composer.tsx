@@ -18,7 +18,8 @@ import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
 import { effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
 import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
-import { sendOnEnter } from "@/lib/composer";
+import { HostChoices } from "./HostChoices";
+import { drop, sendOnEnter } from "@/lib/composer";
 import { matchHarnessMatrix, nameInEffect, permissionTiers, tierName, tierNote } from "@/lib/permission";
 
 /** 能接着说的一条，能引用的一句。 */
@@ -154,13 +155,20 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const urgentTitle = t`尝试插话，不支持时继续排队，不会停下当前轮`;
   // 没有自己的目录的对话，存着的是一个点。
   const cwd = c.cwd === "." ? "" : c.cwd;
-  const inCopy = !!talk?.inCopy && choice.cwd === undefined;
-  const dir = !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
+  const moving = !!session && !!override.node && override.node !== talk?.node;
+  const mapping = moving && !!cwd && choice.cwdNode !== override.node;
+  const inCopy = !moving && !!talk?.inCopy && choice.cwd === undefined;
+  const refused = c.lost.box?.text === text ? c.lost.box.hostChoice : undefined;
+  const needsHost = !!session && !!effectiveHarness && (!runner || runner.Status !== "ready") && !!nodes.length && !!willHandoff;
+  const nextHost = needsHost ? t`待选设备` : effectiveNode;
+  const beforeDir = session?.CWD && session.CWD !== "." ? lastOf(session.CWD) : t`未绑定目录`;
+  const before = [harnessDisplayName(session?.Harness), talk?.node, talk?.inCopy ? t`${beforeDir} 的副本` : beforeDir].join(" · ");
+  const dir = mapping ? t`待核对同仓目录` : !cwd ? (session ? t`未绑定目录` : t`不绑定目录`) : inCopy ? t`${lastOf(cwd)} 的副本` : lastOf(cwd);
   /** 从项目里新开的，还没说话。说了就在那个项目里了，不用再写。 */
   const filed = session || choice.into ? undefined : choice.filed;
   const project = !filed ? dir : !cwd || dir.toLowerCase() === filed.name.toLowerCase() ? filed.name : `${filed.name} · ${dir}`;
   const unfile = { filed: undefined, cwd: undefined, node: override.node === choice.cwdNode ? "" : override.node, cwdNode: "", inCopy: false };
-  const doer = [(override.harness || now) && harnessDisplayName(effectiveHarness), override.node || now?.node].filter(Boolean).join(" · ") || t`自动`;
+  const doer = [(override.harness || now) && harnessDisplayName(effectiveHarness), needsHost ? nextHost : override.node || now?.node].filter(Boolean).join(" · ") || t`自动`;
   const model = now ? (effectiveModel && effectiveModel !== "default" ? effectiveModel : t`默认模型`) : override.model || activeTier?.name;
   /** 选的就是它现在用着的，等于没选。 */
   const unless = (to: string, was?: string) => (now && to === was ? "" : to);
@@ -212,7 +220,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     ...(into || choice.direct ? [["dest", dest, { into: undefined, direct: false }] as const] : home?.only && !quote ? [["dest", dest] as const] : []),
     ...(urgent && choice.urgent ? [["urgent", t`插话`, { urgent: false }] as const] : []),
     ...(override.harness ? [["exec", harnessDisplayName(override.harness), { harness: "", model: "", effort: "" }] as const] : []),
-    ...(override.node ? [["dev", override.node, { node: "" }] as const] : []),
+    ...(override.node ? [["dev", override.node, { node: "", confirmedHost: false, ...(choice.cwdNode && { cwd: undefined, cwdNode: undefined }) }] as const] : []),
     ...(choice.tier ? [["tier", activeTier?.name ?? "", { tier: "" }] as const] : []),
     ...(override.model ? [["model", override.model, { model: "" }] as const] : []),
     ...(override.effort ? [["effort", effortShort(override.effort), { effort: "" }] as const] : []),
@@ -227,7 +235,21 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
           {blocked && <p role="alert" data-unavailable-choice className="hm-note hm-warn">
             {noChoice ? t`这一档的候选都已移除，请换一档或手选执行器和模型。` : t`当前执行器或模型不可用，请换一个或到模型页恢复。`}
           </p>}
-          {!blocked && willHandoff && <p className="hm-note" data-will-move>{t`配置已变更，发送后将开启新会话并继承工作状态`}</p>}
+          {refused && <HostChoices conflict={refused} disabled={shut || !files.ready || !written} cancel={() => {
+            drop(c.lost.box!.number);
+            choose({ ...EMPTY_OVERRIDE, tier: "", cwd: undefined, cwdNode: undefined, confirmedHost: false });
+          }} pick={(next, browse) => {
+            choose(next);
+            if (!browse) return onSend();
+            drop(c.lost.box!.number);
+            anchor.current = editor.current;
+            go("proj");
+          }} />}
+          {!refused && !blocked && willHandoff && <div className="hm-note" data-will-move>
+            <div>{t`当前 ${before}`}</div>
+            <div>{t`下次`} {harnessDisplayName(effectiveHarness)} · {nextHost} · {dir} · {model}{effectiveEffort && " · " + effortShort(effectiveEffort)}</div>
+            {needsHost ? t`这台设备无法使用所选执行器，发送时需先选设备。` : t`配置已变更，切换会话时带上摘要。`}
+          </div>}
           {offer && !c.available.blocked({ harness: offer.harness }) && offer.harness !== runs.harness && <Offered offer={offer} onDrop={onOfferDone} onTake={() => {
             choose({ harness: offer.harness, model: "", effort: "" });
             setText((typed) => typed || offer.said);
@@ -324,7 +346,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             </div>
           </div>
         </div>
-        {wrong && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
+        {wrong && !refused && <p role="alert" className="hm-note hm-bad">{wrong}</p>}
       </div>
       {sheet()}
     </div>
@@ -366,11 +388,17 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
         </Menu>
       );
     if (kind === "proj")
-      return <Project key={kind} frame={frame} cwd={cwd} device={talk?.node || override.node} settled={!!session} workDir={cwd ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy} filed={filed?.name} onUnfile={() => pick(unfile)} onCopy={(inCopy) => choose({ inCopy })} onPick={(dir, on) => pick(session ? { cwd: dir === cwd && choice.cwd === undefined ? undefined : dir } : {
-        cwd: dir,
-        // 目录带着它的设备，去掉目录时一起去掉。
-        ...(on ? { node: on, cwdNode: on } : !dir && override.node === choice.cwdNode && { node: "", cwdNode: "" }),
-      })} />;
+      return <Project key={kind} frame={frame} cwd={mapping ? "" : cwd} device={c.device || ""} settled={!!session}
+        workDir={cwd || moving || choice.cwd !== undefined ? "" : talk?.workDir} copied={inCopy} inCopy={!!choice.inCopy}
+        filed={filed?.name} onUnfile={() => pick(unfile)} onCopy={(inCopy) => choose({ inCopy })}
+        onPick={(dir, on) => pick(session ? {
+          cwd: dir === cwd && choice.cwd === undefined && !moving ? undefined : dir,
+          cwdNode: dir ? c.device : undefined, inCopy: false,
+        } : {
+          cwd: dir,
+          // 目录带着它的设备，去掉目录时一起去掉。
+          ...(on ? { node: on, cwdNode: on } : !dir && override.node === choice.cwdNode && { node: "", cwdNode: "" }),
+        })} />;
     if (kind === "dest" && home)
       return (
         <Menu key={kind} {...frame} title={t`归到哪件`}>
@@ -395,7 +423,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
           <div role="group" aria-label={t`在哪台设备上`}>
             {!now?.node && <Item icon="sparkles" name={t`自动`} on={!override.node} onPick={() => pick({ node: "" })} />}
             {now?.node && !onlineNodes.some((n) => n.Name === now.node) && <Item icon="monitor" name={now.node} on={!override.node} onPick={() => pick({ node: "" })} />}
-            {onlineNodes.map((n) => <Item key={n.ID} icon="monitor" name={n.Name} on={(override.node || now?.node) === n.Name} onPick={() => pick({ node: unless(n.Name, now?.node) })} />)}
+            {onlineNodes.map((n) => <Item key={n.ID} icon="monitor" name={n.Name} on={(override.node || now?.node) === n.Name} onPick={() => pick({ node: n.Name, confirmedHost: false, ...(choice.cwdNode && choice.cwdNode !== n.Name && { cwd: undefined, cwdNode: undefined }) })} />)}
           </div>
           {again}
         </Menu>
@@ -404,7 +432,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       return (
         <Menu key={kind} {...frame} title={t`档位`}>
           <div role="group" aria-label={t`档位`}>
-            {usable.filter((tier) => tier.candidates.length > 0).map((tier) => <Item key={tier.id} icon="target" name={tier.is_default ? t`${tier.name} · 默认` : tier.name} sub={tier.description} on={!now && tier.id === activeTier?.id} onPick={() => pick({ tier: tier.id, harness: "", node: "", model: "", effort: "" })} />)}
+            {usable.filter((tier) => tier.candidates.length > 0).map((tier) => <Item key={tier.id} icon="target" name={tier.is_default ? t`${tier.name} · 默认` : tier.name} sub={tier.description} on={!now && tier.id === activeTier?.id} onPick={() => pick({ tier: tier.id, harness: "", node: override.node || now?.node, model: "", effort: "" })} />)}
           </div>
           {again}
         </Menu>

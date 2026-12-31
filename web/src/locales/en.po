@@ -597,6 +597,10 @@ msgstr "{authorized} authorized"
 msgid "{bad} 次失败"
 msgstr "{bad} failed"
 
+#: src/components/chat/Composer.tsx
+msgid "{beforeDir} 的副本"
+msgstr "Copy of {beforeDir}"
+
 #: src/components/chat/Process.tsx
 msgid "{blocked} 次被拦下"
 msgstr "{blocked} stopped by Auto"
@@ -1645,6 +1649,10 @@ msgstr "These notes share a title but say different things. The latest one count
 msgid "下发事项指令"
 msgstr "Send mission instructions"
 
+#: src/components/chat/Composer.tsx
+msgid "下次"
+msgstr "Next"
+
 #. placeholder {0}: formatRunTime(next, Date.now())
 #. placeholder {0}: formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)
 #: src/components/TriggerDrawer.tsx
@@ -1790,6 +1798,10 @@ msgstr "Offline"
 #: src/pages/ChannelsPage.tsx
 msgid "不填的话机器人谁都不理。不知道编号就先保存，再私聊机器人一句，回渠道页点「这是我」。"
 msgstr "If you leave this empty, the bot ignores everyone. If you don’t know your ID, save first, send the bot a direct message, then come back to the Channels page and select “This is me”."
+
+#: src/components/chat/HostChoices.tsx
+msgid "不带项目去 {node} 并发送"
+msgstr "Send to {node} without the project"
 
 #: src/components/chat/ProjectGuess.tsx
 #: src/components/topics/TopicMenu.tsx
@@ -2144,6 +2156,10 @@ msgstr "Handoff list · latest progress"
 #: src/components/chat/DeskTask.tsx
 msgid "交接详情"
 msgstr "Handoff details"
+
+#: src/components/chat/HostChoices.tsx
+msgid "交给 {node} 并发送"
+msgstr "Send to {node}"
 
 #: src/components/OwnerAsk.tsx
 msgid "交给原事项"
@@ -5032,6 +5048,10 @@ msgstr "Cancel"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消 {0} 的升级"
 msgstr "Cancel the update of {0}"
+
+#: src/components/chat/HostChoices.tsx
+msgid "取消切换，保留草稿"
+msgstr "Cancel switch and keep draft"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"
@@ -8144,6 +8164,10 @@ msgstr "Moved in: {0}"
 msgid "当前"
 msgstr "Current"
 
+#: src/components/chat/Composer.tsx
+msgid "当前 {before}"
+msgstr "Current: {before}"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "当前 Hub 尚未构建 <0>{platform}</0> 预编译包（已构建：{availableList}），已切换为备选安装方式。"
 msgstr "This Hub hasn’t built a prebuilt package for <0>{platform}</0> (built: {availableList}), so it switched to an alternative install method."
@@ -8348,6 +8372,10 @@ msgstr "To verify"
 msgid "待核对"
 msgstr "To verify"
 
+#: src/components/chat/Composer.tsx
+msgid "待核对同仓目录"
+msgstr "Checking repository location on send"
+
 #: src/pages/TransitionCard.tsx
 msgid "待核对隔离环境"
 msgstr "Isolated environment to verify"
@@ -8367,6 +8395,10 @@ msgstr "Link required"
 #: src/components/models/modelUtils.ts
 msgid "待认证"
 msgstr "Needs sign-in"
+
+#: src/components/chat/Composer.tsx
+msgid "待选设备"
+msgstr "Choose a device"
 
 #: src/pages/CapabilityList.tsx
 msgid "待配置"
@@ -11144,6 +11176,7 @@ msgid "未绑定"
 msgstr "Not set"
 
 #: src/components/chat/Composer.tsx
+#: src/components/chat/HostChoices.tsx
 #: src/components/shell/twigs.ts
 msgid "未绑定目录"
 msgstr "No directory"
@@ -12982,6 +13015,10 @@ msgstr "Failed the checks: {why}"
 msgid "没连上"
 msgstr "Offline"
 
+#: src/components/chat/HostChoices.tsx
+msgid "没送到："
+msgstr "Not sent: "
+
 #: src/components/Unheard.tsx
 #: src/lib/useGoOn.ts
 msgid "没送到：{why}"
@@ -13180,6 +13217,7 @@ msgstr "Dismiss"
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/MissionsPage.tsx
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "清除搜索"
@@ -13566,6 +13604,10 @@ msgstr "Stay"
 msgid "留下这些文件，算做完"
 msgstr "Leave these files, call it done"
 
+#: src/components/chat/HostChoices.tsx
+msgid "留在 {node} 并发送"
+msgstr "Stay on {node} and send"
+
 #: src/pages/RepositoryImport.tsx
 msgid "留空使用设备首个授权目录"
 msgstr "Leave empty to use the device’s first authorized directory"
@@ -13621,6 +13663,10 @@ msgstr "Listening"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目前没有可应用的文件"
 msgstr "No files can be applied right now"
+
+#: src/components/chat/HostChoices.tsx
+msgid "目前没有可用设备。等设备上线后再发，或更换执行器。"
+msgstr "No device is available. Wait for one to come online or choose another executor."
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "目录"
@@ -15758,6 +15804,10 @@ msgstr "Enter a non-negative amount; enter 0 explicitly for no limit"
 msgid "请选择"
 msgstr "Select"
 
+#: src/components/chat/HostChoices.tsx
+msgid "请选择 {program} 的执行设备。换机会新开会话，带上摘要，不会复制本地文件。"
+msgstr "Choose a device for {program}. Switching starts a new session with a summary. Local files stay behind."
+
 #: src/pages/InstructionCard.tsx
 msgid "请选择 16 KiB 以内的 Markdown 文件。"
 msgstr "Choose a Markdown file under 16 KiB."
@@ -16705,6 +16755,10 @@ msgstr "This device has just been given a task and was not restarted. Look at ho
 msgid "这台设备和总台是同一个进程，要重启就重启总台。"
 msgstr "This device runs in the same process as the Hub. To restart it, restart the Hub."
 
+#: src/components/chat/Composer.tsx
+msgid "这台设备无法使用所选执行器，发送时需先选设备。"
+msgstr "This device cannot run the selected executor. Choose a device when sending."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "这台设备有任务要做，没有换程序。等它空闲后再升级。"
 msgstr "This device has work to do, so the program was not replaced. Update it once it is idle."
@@ -17125,6 +17179,10 @@ msgstr "Assumption (optional)"
 msgid "适用端 · {0}"
 msgstr "Works with · {0}"
 
+#: src/components/chat/HostChoices.tsx
+msgid "选 {node} 的目录"
+msgstr "Choose a folder on {node}"
+
 #: src/pages/PermissionCard.tsx
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "With Full access, hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
@@ -17346,8 +17404,8 @@ msgid "配置多层模型与执行器"
 msgstr "Set up model tiers and executors"
 
 #: src/components/chat/Composer.tsx
-msgid "配置已变更，发送后将开启新会话并继承工作状态"
-msgstr "Settings changed. Sending will start a new session that carries over the working state"
+msgid "配置已变更，切换会话时带上摘要。"
+msgstr "Settings changed. A summary will be carried over if the session changes."
 
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"

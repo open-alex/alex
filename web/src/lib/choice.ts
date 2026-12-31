@@ -25,6 +25,7 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
   cwdNode?: string;
+  confirmedHost?: boolean;
   /** 从哪个项目里新开的，开出来就列在它下面。 */
   filed?: { id: string; name: string };
   /** 在副本里改，看过再放回去。 */
@@ -91,7 +92,7 @@ export function goOn(now: Running, o: ComposerOverride, nodes: NodeInfo[], tier?
   const other = harness !== now.harness;
   const set = other ? tier?.candidates.find((c) => c.harness === harness) : now;
   const model = o.model || set?.model || "default";
-  const effort = set?.effort || now.effort || "";
-  const has = (!other && !o.model) || effortsForSelection(resolveCatalog(nodes, "", harness), model).includes(effort);
+  const effort = set?.effort || (!other && now.effort) || "";
+  const has = (!other && !o.model) || effortsForSelection(resolveCatalog(nodes, o.node || now.node || "", harness), model).includes(effort);
   return { node: o.node || now.node, harness, model, effort: o.effort || (has && effort) || "default" };
 }

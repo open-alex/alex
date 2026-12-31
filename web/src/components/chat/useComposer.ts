@@ -37,7 +37,7 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   const available = useAvailability(useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? []);
   const { nodes } = available;
   const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [];
-  const tierId = tierOf(choice, tiers);
+  const tierId = (!choice.tier && tiers.find((t) => t.id === session?.Tier && t.candidates.some((c) => c.harness === override.harness))?.id) || tierOf(choice, tiers);
 
   const picked = choice.permission ?? permission.sent;
   const mode = picked ?? permission.usual;
@@ -51,10 +51,11 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
     harness: override.harness || (stays && stays.Harness) || "",
     node: override.node || (stays && stays.NodeID) || "",
   });
-  const willHandoff = !!session && (!!choice.tier || (["node", "harness", "model", "effort"] as const).some((k) => override[k] && override[k] !== (now?.[k] || "default")));
+  const changedDirectory = choice.cwd !== undefined && (choice.cwd || ".") !== (session?.CWD || ".");
+  const willHandoff = !!session && (changedDirectory || !!choice.tier || (["node", "harness", "model", "effort"] as const).some((k) => override[k] && override[k] !== (now?.[k] || "default")));
 
   const cwd = choice.cwd ?? session?.CWD ?? "";
-  const device = sessionNode || override.node;
+  const device = override.node || sessionNode;
   const written = text.trim().length > 0 || files.assetIds.length > 0;
   const wrong = problem ?? (lost.box && notSent(lost.box));
   return { available, text, setText, files, choice, choose, override, lost, nodes, usable, tierId, mode, actual, stays, now, runs, willHandoff, cwd, device, written, wrong };

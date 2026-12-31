@@ -80,6 +80,7 @@ export type Sent = {
   waits?: string;
   /** 没送到的原因。 */
   why?: string;
+  hostChoice?: HubError["hostChoice"];
   /** 没送到是因为前一句没送到，那一句的编号。 */
   after?: string;
   /** 按下的时候选着什么。再发还是照这个，不看那时候框旁边选着什么。 */
@@ -424,6 +425,7 @@ export async function send(id: string, it: Sent, { away, post, arrived, typedInC
     arrived(res, got.id, got.it);
   } catch (e) {
     failed = number;
+    if (e instanceof HubError && e.hostChoice) change(number, { hostChoice: e.hostChoice });
     lose(number, (e as Error).message);
   } finally {
     live.delete(number);

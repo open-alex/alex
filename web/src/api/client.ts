@@ -1411,6 +1411,9 @@ export interface SendChatPayload {
   /** 分出来只为另外问一句，不接着做那边的事。 */
   side?: boolean;
   from_chat_page?: boolean;
+  picked_node?: boolean;
+  confirmed_host?: boolean;
+  cwd_node?: string;
   project_recognition?:{automatic:boolean;project_id?:string;project_revision?:string;revision:number;name:string;description:string;repository_ids:string[]};
   thread_id?: string;
   mission_id?: string;
@@ -1656,6 +1659,12 @@ const cutShort = (status: number) => (e: unknown) => {
 /** Hub 说的话照写。代理的出错页不是写给本人看的。 */
 async function refused(res: Response) {
   const text = (await res.text().catch(cutShort(res.status))).trim();
+  if (res.status === 409 && res.headers.get("content-type")?.includes("application/json")) {
+    try {
+      const choice = JSON.parse(text);
+      if (choice.reason && Array.isArray(choice.hosts)) return new HubError(choice.reason, res.status, choice);
+    } catch { return unclear(res.status); }
+  }
   return !text || text.startsWith("<") ? unclear(res.status) : new HubError(text, res.status);
 }
 
