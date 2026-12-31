@@ -40,7 +40,7 @@ func checkoutState(ctx context.Context, h *Hub, node domain.NodeID, root string)
 	return info.CopyState
 }
 
-func (h *Hub) reserved(key string, sid domain.SessionID) bool {
+func reserved(h *Hub, key string, sid domain.SessionID) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, ok := h.activeWorkdirs[key][sid]
@@ -59,6 +59,31 @@ func usingDirectory(ctx context.Context, h *Hub, id domain.SessionID) (domain.Th
 type copyOption struct {
 	word  store.Followup
 	fresh bool
+}
+
+// aroundWriter decides for a conversation that finds another one writing in its
+// directory. With a notice it goes on in a copy, taken from the last commit or
+// with the untracked files. Otherwise it queues, with a move he can choose.
+// The caller keeps its reservation meanwhile and must not hold h.mu: this asks
+// the device.
+func aroundWriter(ctx context.Context, h *Hub, sess domain.Session, harness domain.HarnessKind, node domain.NodeID, dir string, other domain.SessionID) (notice string, fromCommit bool, alternative *copyOption) {
+	key := WorkdirLockKey(node, dir)
+	state := checkoutState(ctx, h, node, dir)
+	if writer := h.slots.writer(node, key, sess.ID); writer != "" {
+		other = writer
+	}
+	resumes := resumesInCopy(harness) && sess.CLISessionRef != ""
+	if (state == "clean" || state == "untracked") && resumes && reserved(h, key, other) {
+		_, title := usingDirectory(ctx, h, other)
+		if state == "clean" {
+			return say.T("目录正被「%s」用着，这轮在副本里做。%s", title, say.T(copyReturn)), true, nil
+		}
+		return say.T("目录正被「%s」用着，这轮在副本里做。副本带上了当时未跟踪的新文件，可能还没写完。%s", title, say.T(copyReturn)), false, nil
+	}
+	if state != "" {
+		alternative = &copyOption{fresh: !resumes}
+	}
+	return "", false, alternative
 }
 
 type directoryWait struct {
