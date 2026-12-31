@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, visit, capture, settledPanel } from "./fixture.js";
+import { test, expect, visit, chooseSetting, capture, settledPanel } from "./fixture.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -39,8 +39,7 @@ for (const width of [1280, 390]) {
     await page.goto("/");
     expect((await timing).ok()).toBe(true);
     await visit(page, "设置");
-    if (width < 768) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: "运行状况" });
-    else await page.getByRole("link", { name: "运行状况", exact: true }).click();
+    await chooseSetting(page, "运行状况");
     await expect(page).toHaveURL("/health");
     const board = page.locator(".hv");
     await expect(board.locator(".hv-kpis button")).toHaveCount(4);

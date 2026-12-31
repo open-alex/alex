@@ -162,7 +162,11 @@ export function Select({
     // The top layer, so no overflow cuts it and no z-index fights it
     if (el && "showPopover" in el && !el.matches(":popover-open")) el.showPopover();
     measure();
-    const update = () => measure();
+    // Scrolling options does not move the trigger. Measuring here would
+    // scroll the active option back into view and undo the user's scroll.
+    const update = (event: Event) => {
+      if (event.target !== el) measure();
+    };
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => {

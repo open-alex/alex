@@ -1,5 +1,4 @@
-import { settingsSection, searchBox } from "./fixture.js";
-import { test, expect, capture, inMenu, visit } from "./fixture.js";
+import { test, expect, capture, inMenu, visit, settingsSection, searchBox, settledPanel } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -305,5 +304,47 @@ test.describe("从域名进来", () => {
     await page.goto("/settings");
     await page.getByLabel("我的称呼").fill("大舟");
     await expect(button(page, "保存并启用")).toHaveCount(0);
+  });
+});
+
+test.describe("设置分类入口", () => {
+  test.use({ entry: "domain" });
+  const labels = ["个人档案", "使用范围", "外观", "权限", "总台", "全局指令", "技能", "插件市场",
+    "MCP 服务", "Hooks 与插件", "迁移核对", "语言 / Language", "其他设置",
+    "渠道", "机器人档案", "模型", "运行状况", "可观测", "每日反馈"];
+  for (const width of [1440, 390]) test(width + "px 分类与独立入口都可达，切换分类不丢草稿", async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/settings");
+    const phone = width === 390;
+    const pick = page.getByRole("combobox", { name: "设置分类" });
+    const categories = page.getByRole(phone ? "listbox" : "navigation", { name: "设置分类" });
+    const name = page.getByLabel("我的称呼");
+    await name.fill("林舟");
+    await name.blur();
+    if (phone) {
+      await pick.click();
+      await expect(pick).toHaveAttribute("aria-expanded", "true");
+    }
+    const entries = categories.getByRole(phone ? "option" : "link");
+    await expect(entries).toHaveText(labels);
+    await expect(entries.first()).toHaveAttribute(phone ? "aria-selected" : "aria-current", phone ? "true" : "page");
+    await capture(page, "categories-" + width);
+    if (phone) {
+      await settledPanel(categories);
+      await entries.first().hover();
+      await page.mouse.wheel(0, 900);
+      await expect(entries.last()).toBeInViewport({ ratio: 1 });
+      await settledPanel(categories);
+      await expect(entries.last(), "滚到最下方不会被当前选项拉回顶部").toBeInViewport({ ratio: 1 });
+      await expect(entries.last().locator(".ui-selc__icon svg"), "独立入口图标保留线框").toHaveCSS("fill", "none");
+      await page.keyboard.press("Escape");
+    }
+    await settingsSection(page, "appearance", "外观");
+    await expect(page.getByRole("slider", { name: "对话正文", exact: true })).toBeVisible();
+    await settingsSection(page, "profile", "个人档案");
+    await expect(name).toHaveValue("林舟");
+    await button(page, "编辑身份").click();
+    await expect(page.getByRole("textbox", { name: "身份", exact: true })).toBeFocused();
+    await expect(button(page, "保存设置")).toBeInViewport();
   });
 });

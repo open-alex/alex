@@ -285,8 +285,7 @@ export async function visit(page, name) {
   const exact = { name, exact: true }, phone = page.viewportSize().width < 768;
   if (["渠道", "机器人档案", "模型", "运行状况", "可观测"].includes(name)) {
     await visit(page, "设置");
-    if (phone) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: name });
-    else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", exact).click();
+    await chooseSetting(page, name);
   } else if (!phone) await (await inMenu(page, name)).click();
   else {
     await bar(page).waitFor();
@@ -328,11 +327,19 @@ export async function wear(page, name) {
   await page.getByRole("menuitemradio", { name, exact: true }).click();
 }
 
-export async function settingsSection(page,key,label){
- const select=page.getByRole("combobox",{name:"设置分类"})
- if((page.viewportSize()?.width??1280)<768)await select.selectOption(key)
- else await page.getByRole("navigation",{name:"设置分类"}).getByRole("link",{name:label,exact:true}).click()
- await expect(page).toHaveURL(new RegExp("settings"+(key==="profile"?"$":"[?]section="+key+"$")))
+export async function chooseSetting(page, name) {
+  const item = { name, exact: true };
+  if (page.viewportSize().width < 768) {
+    await page.getByRole("combobox", { name: "设置分类" }).click();
+    const list = page.getByRole("listbox", { name: "设置分类" });
+    await list.getByRole("option", item).click();
+    await expect(list).toHaveCount(0);
+  } else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", item).click();
+}
+
+export async function settingsSection(page, key, label) {
+  await chooseSetting(page, label);
+  await expect(page).toHaveURL(new RegExp("/settings" + (key === "profile" ? "$" : "[?]section=" + key + "$")));
 }
 
 // What a stand-in was handed along with a [FAKE:NOTE], all of it: a list in the
