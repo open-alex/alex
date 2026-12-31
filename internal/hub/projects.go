@@ -92,7 +92,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !toSort && in.Make == nil && len(in.RepoIDs) == 0 && p.Revision != "" && p.Revision == prior.Revision {
-			if reduced, ok := h.projectUnlink(r.Context(), prior, *p); ok {
+			if reduced, ok := projectUnlink(r.Context(), h, prior, *p); ok {
 				id, err := h.store.SaveProject(r.Context(), reduced)
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusBadRequest)
@@ -190,7 +190,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 // Removing whole repositories grants no new access. Match the exact view from
 // GET (including older checkouts identified by a scan), then save only the
 // retained stored folders. A stale path on another device need not be inspected.
-func (h *Hub) projectUnlink(ctx context.Context, prior, next store.Project) (store.Project, bool) {
+func projectUnlink(ctx context.Context, h *Hub, prior, next store.Project) (store.Project, bool) {
 	view := prior
 	if slices.ContainsFunc(prior.Folders, func(f store.ProjectFolder) bool {
 		return f.RepositoryID == "" && f.VCS == "git" && f.GitRoot == f.Path
