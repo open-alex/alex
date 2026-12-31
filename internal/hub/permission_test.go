@@ -563,7 +563,7 @@ func TestAnotherConversationLendsNoRights(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.gateway.sender()(t.Context(), domain.Session{PermissionMode: domain.PermDefault}, last.ID, "把旧的都删了"); err != nil {
+	if _, err := h.gateway.sender()(t.Context(), domain.Session{PermissionMode: domain.PermDefault}, last.ID, "把旧的都删了", false); err != nil {
 		t.Fatal(err)
 	}
 	if cmd := mac.dispatched(3); cmd.PermissionMode != domain.PermDefault {
@@ -578,7 +578,7 @@ func TestAnotherConversationLendsNoRights(t *testing.T) {
 	busy := chat(t, h, "整理值班手册", map[string]string{"harness": "cc"})
 	first := mac.dispatched(1)
 	mac.event(first.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": first.CommandID, "cli_session_ref": "native"})
-	if _, err := h.gateway.sender()(t.Context(), domain.Session{PermissionMode: domain.PermDefault}, first.SessionID, "把旧的都删了"); err != nil {
+	if _, err := h.gateway.sender()(t.Context(), domain.Session{PermissionMode: domain.PermDefault}, first.SessionID, "把旧的都删了", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.SetSystemState(t.Context(), tierKey(busy.ThreadID), "bypass"); err != nil {

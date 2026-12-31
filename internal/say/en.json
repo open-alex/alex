@@ -1,4 +1,7 @@
 {
+  "《%s》带来的通知，无需执行任务。": "Notification from “%s”. No action is requested.",
+  "通知没送到": "Notification not delivered",
+  "给《%s》的通知没送到": "Notification to “%s” was not delivered",
   "这是开副本时已有的未跟踪文件，已保留原目录里的版本": "This untracked file existed before the copy. The original version was left untouched.",
   "目录正被「%s」用着，这轮在副本里做。副本带上了当时未跟踪的新文件，可能还没写完。%s": "“%s” is using this folder. This turn uses a copy that includes untracked files as they were when copied. They may be incomplete. %s",
   "副本已移除，原执行器会话不能换目录续聊": "the copy was removed and the executor cannot resume in a different folder",

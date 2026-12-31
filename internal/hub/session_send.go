@@ -48,10 +48,10 @@ func asNotice(m domain.Message, req SendRequest) domain.Message {
 }
 
 // carryWords takes what the model of one conversation wants another one to know.
-// While it works for the owner, they go into the session that is there. Where
+// Tasks may join ongoing work. Notifications wait for a turn of their own. Where
 // Alex looks after the project, that session writes, and nothing but his own
 // words may begin a turn of it, see workplaceFor.
-func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.SessionID, message string) (map[string]any, error) {
+func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.SessionID, message string, notification bool) (map[string]any, error) {
 	target, err := h.store.GetSession(ctx, to)
 	if err != nil {
 		return nil, fmt.Errorf("target session %q not found: %w", to, err)
@@ -70,6 +70,15 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 	whose := say.T("《%s》带来的话，不是本人说的：", plainLabel(title, 60))
 	req := SendRequest{by: aModel(ctx, h, from), ThreadID: target.ThreadID, Channel: sessionSend, controlNotice: whose, Prompt: whose + "\n\n" + message, modelPrompt: message,
 		PermissionMode: noWider(ctx, h, from, target.ThreadID), placed: true}
+	if notification {
+		if !onlyHis(ctx, h, target.ThreadID) {
+			return nil, say.Errorf("没有带过去：没有这条对话，或者那里不只本人能看到。thread_id 用 %s 查", recapTool)
+		}
+		req.message = domain.MessageID(domain.NewID("msg"))
+		req.notification = &store.Notification{From: from.ThreadID}
+		req.controlNotice = say.T("《%s》带来的通知，无需执行任务。", plainLabel(title, 60))
+		req.Prompt = req.controlNotice + "\n\n" + message
+	}
 	req.by.Hops = hops
 	// A binding selects the destination profile. It cannot vouch for a wake,
 	// another model, or a turn held to its own device grant.
@@ -83,6 +92,9 @@ func carryWords(ctx context.Context, h *Hub, from domain.Session, to domain.Sess
 	}
 	res, err := h.Send(ctx, req)
 	if err != nil {
+		if notification {
+			recordUnsent(context.WithoutCancel(ctx), h, req)
+		}
 		return nil, err
 	}
 	return map[string]any{
@@ -131,4 +143,49 @@ func showCarried(msgs []domain.Message) {
 			msgs[i].SenderType = "system"
 		}
 	}
+}
+
+// recordUnsent also covers a refusal before a command or even a message exists.
+func recordUnsent(ctx context.Context, h *Hub, req SendRequest) {
+	it := store.MissionMailboxItem{Notification: req.notification, ThreadID: req.ThreadID, InputID: req.message}
+	if err := missedNotice(ctx, h, it, req.Prompt); err != nil {
+		deviceLog.Printf("notification receipt: %v", err)
+	}
+}
+
+func missedNotice(ctx context.Context, h *Hub, it store.MissionMailboxItem, text string) error {
+	if err := h.store.MissNotification(ctx, it, text); err != nil {
+		return err
+	}
+	for _, tid := range []domain.ThreadID{it.ThreadID, it.Notification.From} {
+		h.bus.Publish("thread.updated", map[string]any{"thread_id": tid})
+	}
+	return nil
+}
+
+// A failed notification releases the same resources as any other turn, without
+// registering a work failure, a new goal outcome or a quota retry.
+func failNotification(ctx context.Context, h *Hub, sid domain.SessionID, id string) (bool, error) {
+	it, err := h.store.NotificationTurn(ctx, sid, id)
+	if err != nil || it.Notification == nil {
+		return false, err
+	}
+	if it.Status != "in_flight" && it.Status != "needs_review" {
+		return true, nil
+	}
+	if err = missedNotice(ctx, h, it, ""); err != nil {
+		return true, err
+	}
+	_ = h.store.ForgetTurn(ctx, sid)
+	_, _ = h.store.FinalizeRunningToolRuns(ctx, sid, "failed", h.now())
+	retireApprovals(ctx, h, sid, domain.SessionFailed)
+	h.releaseWorkdir(sid)
+	h.mu.Lock()
+	delete(h.turnPrompt, sid)
+	delete(h.recoveries, id)
+	h.mu.Unlock()
+	for _, next := range h.slots.Complete(it.NodeID, sid) {
+		h.dispatchPromoted(ctx, next)
+	}
+	return true, h.noteTurnEnded(ctx, sid, false)
 }

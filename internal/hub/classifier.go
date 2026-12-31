@@ -234,9 +234,10 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 
 type verdict struct {
 	decide.Answer
-	by      ClassifierCandidate
-	took    time.Duration
-	skipped string // what earlier candidates failed with
+	attempted bool
+	by        ClassifierCandidate
+	took      time.Duration
+	skipped   string // what earlier candidates failed with
 }
 
 // choose goes through the candidates until one answers. Its answer counts,
@@ -244,18 +245,20 @@ type verdict struct {
 func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdict, error) {
 	from := h.now()
 	var skipped []string
+	var attempted bool
 	for _, cand := range c.Candidates {
 		if h.classifier.rests(cand.id(), h.now()) {
 			skipped = append(skipped, say.T("%s：刚才太慢，先跳过", cand.label()))
 			continue
 		}
+		attempted = true
 		began := time.Now()
 		a, err := askRoute(ctx, h, cand, q)
 		if err == nil {
-			return verdict{a, cand, h.now().Sub(from), strings.Join(skipped, say.T("；"))}, nil
+			return verdict{a, true, cand, h.now().Sub(from), strings.Join(skipped, say.T("；"))}, nil
 		}
 		if ctx.Err() != nil {
-			return verdict{}, ctx.Err()
+			return verdict{attempted: attempted, took: h.now().Sub(from)}, ctx.Err()
 		}
 		skipped = append(skipped, say.T("%s：%s", cand.label(), err.Error()))
 		// One that is down says so at once.
@@ -263,7 +266,7 @@ func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdi
 			h.classifier.rest(cand.id(), h.now())
 		}
 	}
-	return verdict{skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
+	return verdict{attempted: attempted, skipped: strings.Join(skipped, say.T("；")), took: h.now().Sub(from)}, errors.New(strings.Join(skipped, say.T("；")))
 }
 
 // nameable are the devices, projects and repositories the owner may name in a

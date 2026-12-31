@@ -28,7 +28,7 @@ type NodeFSClient interface {
 }
 
 // SessionSender sends a message or follow-up turn to another session via the Hub.
-type SessionSender func(ctx context.Context, from domain.Session, targetSessionID domain.SessionID, message string) (map[string]any, error)
+type SessionSender func(ctx context.Context, from domain.Session, targetSessionID domain.SessionID, message string, notification bool) (map[string]any, error)
 
 // MCPGateway evaluates every tool call forwarded by a Node's UDS mcp-shim
 // against Policy + Persona Allowlist + Session ScopeRoots before executing.
@@ -607,6 +607,7 @@ func (c *builtinCall) SessionSend(ctx context.Context) (any, error) {
 		return nil, fmt.Errorf("alex_session_send disabled in external trust_domain %q", c.trustDomain)
 	}
 	var args struct {
+		Kind      string           `json:"kind"`
 		SessionID domain.SessionID `json:"session_id"`
 		ThreadID  domain.ThreadID  `json:"thread_id"`
 		Message   string           `json:"message"`
@@ -637,7 +638,10 @@ func (c *builtinCall) SessionSend(ctx context.Context) (any, error) {
 	if fn == nil {
 		return nil, fmt.Errorf("session_send handler not configured")
 	}
-	return fn(ctx, c.sess, targetID, msg)
+	if args.Kind != "" && args.Kind != "task" && args.Kind != "notification" {
+		return nil, fmt.Errorf("kind must be task or notification")
+	}
+	return fn(ctx, c.sess, targetID, msg, args.Kind == "notification")
 }
 
 func (c *builtinCall) KBWrite(ctx context.Context) (any, error) {

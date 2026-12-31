@@ -365,6 +365,7 @@ func declarations() []declaration {
 				"type":     "object",
 				"required": []string{"thread_id", "message"},
 				"properties": map[string]any{
+					"kind":      map[string]any{"type": "string", "enum": []string{"task", "notification"}, "description": "Use notification for information only, with no work requested. Omit or use task to assign work."},
 					"thread_id": map[string]any{"type": "string", "description": "From alex_thread_list or alex_thread_search."},
 					"message":   map[string]any{"type": "string"},
 				},

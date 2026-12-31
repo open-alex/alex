@@ -234,7 +234,7 @@ func TestDeskHearsOfWhatItSentBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.h.gateway.sender()(t.Context(), desk, at.ID, "补上目录"); err != nil {
+	if _, err = r.h.gateway.sender()(t.Context(), desk, at.ID, "补上目录", false); err != nil {
 		t.Fatal(err)
 	}
 	again := r.work(task, 2)

@@ -65,7 +65,7 @@ func TestLimitedDeviceNeverWidensCarriedWords(t *testing.T) {
 				t.Fatal(err)
 			}
 			sess := must(h.store.GetSession(t.Context(), source.SessionID))
-			if _, err := carryWords(t.Context(), h, sess, target.SessionID, "接口改名了"); err != nil {
+			if _, err := carryWords(t.Context(), h, sess, target.SessionID, "接口改名了", false); err != nil {
 				t.Fatalf("%s -> %s: %v", from, to, err)
 			}
 			got := d.dispatched(n + 2)
@@ -112,7 +112,7 @@ func TestLimitedDeviceStopsWhenAutoCannotIsolate(t *testing.T) {
 	first := chat(t, h, "整理手册", map[string]string{"node": "desk", "harness": "agy", "permission_mode": "bypass"})
 	d.done(d.dispatched(1))
 	settled(t, h, first.ThreadID)
-	if _, err := carryWords(t.Context(), h, domain.Session{PermissionMode: domain.PermBypass}, first.SessionID, "接口改名了"); err == nil || !strings.Contains(err.Error(), "不支持设备要求的目录隔离") {
+	if _, err := carryWords(t.Context(), h, domain.Session{PermissionMode: domain.PermBypass}, first.SessionID, "接口改名了", false); err == nil || !strings.Contains(err.Error(), "不支持设备要求的目录隔离") {
 		t.Fatalf("unsupported auto: %v", err)
 	}
 	d.noMore(1)

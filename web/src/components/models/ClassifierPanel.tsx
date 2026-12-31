@@ -11,7 +11,7 @@ import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Select } from "@/components/affect/select-clean";
 import { Switch } from "@/components/affect/switch-clean";
 import { TextField } from "@/components/affect/text-field-clean";
-import { routedBy } from "@/lib/routes";
+import { CHOICES, routeExplanation, routedBy } from "@/lib/routes";
 import { useAvailability } from "./availability";
 import { effortLabel, effortsForSelection, formatRelativeTime, harnessDisplayName, resolveCatalog } from "./modelUtils";
 
@@ -351,10 +351,6 @@ function CandidateCard({ index, last, c, nodes, trying, busy, onChange, onMove, 
   );
 }
 
-const CHOICES: Record<string, string> = {
-  split: t`分开做`, say: t`接着说`, say_new: t`新开一条`, stop: t`停掉`, stop_all: t`全部停下`, overall: t`看全部进度`, recap: t`说说做过哪些事`, chat: t`放进闲聊`, unclear: t`没听准要停哪件`, which: t`没说是哪件`, quote: t`没认出引用的是哪件`, dropped: t`你没发`,
-};
-
 function RecentRoutes({ list }: { list: RouteRecord[] }) {
   if (list.length === 0) return null;
   return (
@@ -371,7 +367,7 @@ function RecentRoutes({ list }: { list: RouteRecord[] }) {
                 <span className="shrink-0 text-[11.5px] text-[var(--ink-3)]">{formatRelativeTime(r.at)}</span>
               </div>
               <span className="text-[11.5px] text-[var(--ink-3)]">
-                {[routedBy(r.by), r.sure > 0 && r.by !== "owner" && t`把握 ${Math.round(r.sure * 100)}%`, r.ms > 0 && t`${r.ms} 毫秒`, after].filter(Boolean).join(" · ")}
+                {r.classification ? [routeExplanation(r), after].filter(Boolean).join(" · ") : [routedBy(r.by), r.sure > 0 && r.by !== "owner" && t`把握 ${Math.round(r.sure * 100)}%`, r.ms > 0 && t`${r.ms} 毫秒`, after].filter(Boolean).join(" · ")}
               </span>
               {r.skipped && <span className="text-[11.5px] text-[var(--attention-fg)]">{r.skipped}</span>}
             </li>
