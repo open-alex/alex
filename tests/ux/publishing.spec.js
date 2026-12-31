@@ -1,3 +1,4 @@
+import { useEnglish } from "./english.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -126,6 +127,10 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     }
     await mine({ state: "checking" });
     await expect(now).toHaveText("正在检查，过了就上线");
+    await mine({ state: "held", reason: "等待复核" });
+    await expect(now).toHaveText("发布扣住了：等待复核");
+    await mine({ state: "unexpected" });
+    await expect(now).toHaveText("在发布里，状态不明");
     await mine({ state: "failed", reason });
     await expect(now).toHaveText("没过检查：定向检查没过");
     await card.getByRole("button", { name: "详情" }).click();
@@ -196,5 +201,26 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await mine.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await capture(page, "project");
+  });
+});
+
+test.describe("紧凑桌面", () => {
+  test.use({ entry: "domain", viewport: { width: 1066, height: 768 }, colorScheme: "dark" });
+  test("英文深色发布队列显示顺序、检查、扣住和未知状态", async ({ page, request, hubHome }) => {
+    await useEnglish(request);
+    await publish(hubHome, ["checking", "queued", "held", "unexpected"].map((state, i) => ({
+      commit: String(i + 1).repeat(40), title: "Build " + i, state, at: at(10 - i),
+    })));
+    await page.goto("/");
+    const block = page.locator("[data-publishing]:visible");
+    const toggle = page.getByRole("button", { name: "Waiting for you and in progress", exact: true });
+    await expect(toggle).toBeVisible();
+    if (await toggle.getAttribute("aria-pressed") !== "true") await toggle.click();
+    await expect(block).toBeVisible();
+    for (const [i, label] of ["Checking", "No. 1 in line", "On hold", "Status unknown"].entries()) {
+      await expect(block.locator("[data-release]").filter({ hasText: "Build " + i })).toContainText(label);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await capture(page, "queue-en-dark");
   });
 });

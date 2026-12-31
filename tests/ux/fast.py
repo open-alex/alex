@@ -155,7 +155,7 @@ def changed(since=None):
 CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
-        "watch.js", "fast.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "watch.js", "fast.py", "evidence.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
         "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "mbp_retry.py", "offline-vars.txt",
     )),
 }
@@ -721,6 +721,9 @@ def main():
         parser.error("复验输出不能写入原回归目录")
     destination.mkdir(exist_ok=True, parents=True)
     out = Path(tempfile.mkdtemp(prefix="fast-", dir=destination)).resolve()
+    if not args.out:
+        keep = [p.resolve() for p in (source, args.reuse_from) if p]
+        subprocess.run([sys.executable, HERE / "evidence.py", out, *keep], check=True)
     print("定向检查，不作发布证据", out, flush=True)
     selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
     if check_ci:

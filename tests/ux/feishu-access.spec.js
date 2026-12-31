@@ -1,3 +1,4 @@
+import { useEnglish } from "./english.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test, expect, capture } from "./fixture.js";
@@ -214,6 +215,28 @@ test("个人档案和群发言身份分开，静默选择刷新后仍生效", as
       await capture(page, "feishu-voice-" + width);
     }
     expect(g.said.join()).not.toContain("不要在这里说话");
+  } finally {
+    g.close();
+  }
+});
+
+test("英文渠道页开启免提及后仅当前群生效，刷新后可关闭", async ({ page, request }) => {
+  await useEnglish(request);
+  const g = await group(request, { open: ["oc_kept", "oc_ops"] });
+  try {
+    await page.goto("/channels");
+    const area = page.getByRole("region", { name: "Groups it answers in" });
+    const toggle = (id) => area.locator("[data-group=" + id + "]").getByRole("switch", { name: "Answer without a mention" });
+    await toggle("oc_ops").click();
+    await expect(toggle("oc_ops")).toBeChecked();
+    await page.reload();
+    await expect(toggle("oc_ops")).toBeChecked();
+    await expect(toggle("oc_kept")).not.toBeChecked();
+    await expect(area).toContainText("im:message.group_msg");
+    await toggle("oc_ops").scrollIntoViewIfNeeded();
+    await capture(page, "unasked-en");
+    await toggle("oc_ops").click();
+    await expect(toggle("oc_ops")).not.toBeChecked();
   } finally {
     g.close();
   }

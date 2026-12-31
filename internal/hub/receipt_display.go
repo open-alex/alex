@@ -23,8 +23,9 @@ func displayReceipt(m domain.Message) string {
 	if strings.Contains(text, "[查看待确认候选]") {
 		text = earlyReview.ReplaceAllString(text, "[查看仓库建议]($1)")
 	}
-	if !(strings.HasPrefix(text, "读取完成 ") && strings.HasSuffix(text, "[查看个人档案与来源会话](/settings)") ||
-		strings.HasPrefix(text, "Sources read: ") && strings.HasSuffix(text, "[See the profile and its source sessions](/settings)")) {
+	profile := strings.HasPrefix(text, "读取完成 ") && strings.HasSuffix(text, "[查看个人档案与来源会话](/settings)") ||
+		strings.HasPrefix(text, "Sources read: ") && strings.HasSuffix(text, "[See the profile and its source sessions](/settings)")
+	if !profile {
 		return text
 	}
 	partial := strings.Contains(text, "部分来源或模型处理未完成") || strings.Contains(text, "Some sources or model runs did not finish.")

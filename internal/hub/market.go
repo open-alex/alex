@@ -102,7 +102,7 @@ func marketHandler(h *Hub) http.HandlerFunc {
 			mu.Lock()
 			defer mu.Unlock()
 		default:
-			http.Error(w, "method not allowed", 405)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		ctx := r.Context()
@@ -120,7 +120,7 @@ func marketHandler(h *Hub) http.HandlerFunc {
 				if !say.Ours(e) {
 					e = say.Errorf("容量超限或保存失败")
 				}
-				http.Error(w, e.Error(), 409)
+				http.Error(w, e.Error(), http.StatusConflict)
 				return
 			}
 		}

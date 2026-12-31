@@ -102,9 +102,10 @@ func TestUnfiledReviewContinuesAndUndoes(t *testing.T) {
 		if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: ch.ID, ThreadID: th.ID, SenderType: "system", SenderID: sender, Content: "调整风筝"}); err != nil {
 			t.Fatal(err)
 		}
-		if i == 0 {
+		switch i {
+		case 0:
 			old = th.ID
-		} else if i == 1 {
+		case 1:
 			if _, err = h.store.FileInProject(ctx, th.ID, store.Filed{By: store.ByOwner.By}); err != nil {
 				t.Fatal(err)
 			}

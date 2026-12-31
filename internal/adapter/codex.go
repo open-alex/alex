@@ -630,7 +630,7 @@ func (c *CodexAdapter) readLoop(req protocol.AdapterStartRequest, cs *codexSessi
 		}
 
 		params, _ := msg["params"].(map[string]any)
-		if req.Outsider != nil && method == "mcpServer/startupStatus/updated" && params["name"] != "alex" && !(req.ExtRevision != 0 && params["name"] == "alex_ext") {
+		if req.Outsider != nil && method == "mcpServer/startupStatus/updated" && params["name"] != "alex" && (req.ExtRevision == 0 || params["name"] != "alex_ext") {
 			fail(domain.ErrPolicyBlocked, exceeds("Codex", fmt.Sprint(params["name"])).Error())
 			cs.run.stop()
 			continue

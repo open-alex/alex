@@ -133,7 +133,7 @@ func TestBuiltinGroupGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 	h.gateway.SetSAG2(idx)
 	rows["kb"], rows["both"] = groupTools(ctx, h, domain.Profile{}), groupTools(ctx, h, picked)
 	checkBuiltinGolden(t, "groups", rows)

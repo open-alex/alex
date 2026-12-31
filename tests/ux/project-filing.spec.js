@@ -1,3 +1,4 @@
+import { useEnglish } from "./english.js";
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect, visit } from "./fixture.js";
 import { decider } from "./decider.js";
@@ -303,5 +304,30 @@ test("已有项目不合适才建议新建，手动移走后旧建议失效", as
     expect(await listed(request)).toEqual({ [about[0]]: "账本", [about[1]]: "", [other]: "" });
   } finally {
     service.close();
+  }
+});
+
+test("英文深色的新项目能看见归属进度和刷新后的结果", async ({ page, request, desk }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await useEnglish(request);
+  const judge = await ready(request, desk);
+  try {
+    await page.goto("/projects");
+    await button(page, "New project").or(button(page, "Create your first project")).first().click();
+    await page.getByLabel("Project name", { exact: true }).fill("风筝");
+    await page.getByRole("radio", { name: "Decide later", exact: true }).click();
+    await button(page, "Create project").click();
+    const strip = page.locator(".ax-filing");
+    await expect(strip).toContainText("0/3 seen");
+    await judge.next();
+    await expect(strip).toContainText("1/3 seen");
+    judge.rest();
+    await expect(strip).toContainText(/2 moved in|Moved in: 2/);
+    await page.reload();
+    await expect(strip).toContainText(/2 moved in|Moved in: 2/);
+    expect(await listed(request)).toEqual({ [about[0]]: "风筝", [about[1]]: "风筝", [other]: "" });
+    await capture(page, "filed-en-dark");
+  } finally {
+    judge.close();
   }
 });

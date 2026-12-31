@@ -88,7 +88,7 @@ func deskProducts(r store.Result) (state, detail string) {
 			} else {
 				shipped = true
 			}
-		case p.State == "draft" || p.Asset == "" && p.Kind != "finding" && !(p.Known && p.State == "in_effect"):
+		case p.State == "draft" || p.Asset == "" && p.Kind != "finding" && (!p.Known || p.State != "in_effect"):
 			reply = true
 		}
 	}

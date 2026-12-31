@@ -217,7 +217,7 @@ func TestAConversationFromFurtherBackIsFound(t *testing.T) {
 			d.mu.Lock()
 			d.where = map[string]string{}
 			for _, one := range old {
-				d.where[one.then] = plainLabel(one.first, 30)
+				d.where[one.then] = plainLabel(titleFrom(one.first), 30)
 			}
 			d.mu.Unlock()
 			for i, one := range old {
@@ -270,7 +270,7 @@ func TestAConversationOfItsOwnWhenHeAsksForOne(t *testing.T) {
 			d.mu.Lock()
 			d.where, d.sure = map[string]string{again: "into a conversation of its own"}, 0.94
 			d.mu.Unlock()
-			d.says(decide.Say, plainLabel(before, 30), 0.99)
+			d.says(decide.Say, plainLabel(titleFrom(before), 30), 0.99)
 			if res := tell(t, h, "", again); res.ThreadID != first {
 				t.Fatalf("not sure enough: %+v", res)
 			}
@@ -279,7 +279,7 @@ func TestAConversationOfItsOwnWhenHeAsksForOne(t *testing.T) {
 			d.sure, d.back = 0.99, nil
 			d.mu.Unlock()
 			for _, choice := range []string{decide.Say, decide.New} { // and when the choice itself says so
-				d.says(choice, map[string]string{decide.Say: plainLabel(before, 30)}[choice], 0.99)
+				d.says(choice, map[string]string{decide.Say: plainLabel(titleFrom(before), 30)}[choice], 0.99)
 				res := tell(t, h, "", again)
 				if res.ThreadID == first || res.RouteAction != "new_session" || len(d.back) != 0 {
 					t.Fatalf("%s: %+v %v", choice, res, d.back)

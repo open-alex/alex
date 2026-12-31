@@ -53,7 +53,7 @@ func (v *Vault) ForgetPersonal(ctx context.Context, s PersonalSource) error {
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	ok, e := changed(tx.ExecContext(ctx, "DELETE FROM personal_sources WHERE id=? AND version=? AND locked=0", s.ID, s.Version))
 	if e != nil {
 		return e

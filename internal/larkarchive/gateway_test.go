@@ -30,7 +30,7 @@ func TestReadOnlyFeed(t *testing.T) {
 			t.Error(e)
 			return
 		}
-		defer c.CloseNow()
+		defer func() { _ = c.CloseNow() }()
 		for {
 			var req struct {
 				ID     int

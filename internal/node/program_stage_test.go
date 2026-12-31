@@ -36,7 +36,7 @@ func TestProgramStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer enc.Close()
+	defer func() { _ = enc.Close() }()
 	for _, mode := range []string{"full", "delta", "bad base", "bad digest", "excess", "bad offset", "changed offer"} {
 		t.Run(mode, func(t *testing.T) {
 			var s programStage

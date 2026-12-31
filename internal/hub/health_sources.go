@@ -274,7 +274,7 @@ func sampleMessages(ctx context.Context, st *store.Store, now time.Time) *messag
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var status string
 		var count int
@@ -308,7 +308,7 @@ func sampleMessages(ctx context.Context, st *store.Store, now time.Time) *messag
 	if m.Failed > 0 {
 		failed, e := st.Reader().QueryContext(ctx, `SELECT unixepoch(updated_at) FROM outbox WHERE channel='feishu' AND status='failed' ORDER BY updated_at DESC LIMIT 10`)
 		if e == nil {
-			defer failed.Close()
+			defer func() { _ = failed.Close() }()
 			for failed.Next() {
 				var sec int64
 				if failed.Scan(&sec) == nil {

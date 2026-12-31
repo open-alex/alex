@@ -1,14 +1,15 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
 )
 
-func (s *Store) deskTurn(t *testing.T, id, status string) {
+func (s *Store) deskTurn(ctx context.Context, t *testing.T, id, status string) {
 	t.Helper()
-	if _, err := s.writer.ExecContext(t.Context(), `INSERT INTO instructions(id,source,item,delivery,updated_at) VALUES(?1,'chat',json_object('id',?1,'status',?2),'sent','')
+	if _, err := s.writer.ExecContext(ctx, `INSERT INTO instructions(id,source,item,delivery,updated_at) VALUES(?1,'chat',json_object('id',?1,'status',?2),'sent','')
  ON CONFLICT(id) DO UPDATE SET item=json_set(item,'$.status',?2)`, id, status); err != nil {
 		t.Fatal(err)
 	}
@@ -17,7 +18,7 @@ func (s *Store) deskTurn(t *testing.T, id, status string) {
 // ends has a turn end and lets go of what was in it.
 func (s *Store) ends(t *testing.T, id, status string) []DeskEvent {
 	t.Helper()
-	s.deskTurn(t, id, status)
+	s.deskTurn(t.Context(), t, id, status)
 	over, err := s.DeskTurnsOver(t.Context())
 	if err != nil || over[id] == "" {
 		t.Fatalf("%s is not over: %v %v", id, over, err)
@@ -44,7 +45,7 @@ func TestDeskEventsStayUntilTheyAreSettled(t *testing.T) {
 	began, _, _ := s.AddDeskEvent(ctx, DeskEvent{Key: "began:1", Kind: DeskBegan, Text: "另开了一条"})
 	carry := func(turn string, woken bool, ids ...string) {
 		t.Helper()
-		s.deskTurn(t, turn, "in_flight")
+		s.deskTurn(ctx, t, turn, "in_flight")
 		if err := s.CarryDeskEvents(ctx, turn, ids, woken); err != nil {
 			t.Fatal(err)
 		}

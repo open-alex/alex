@@ -268,7 +268,7 @@ func (k *keeper) send(conn net.Conn) {
 		k.mu.Lock()
 		more := func() bool { return k.viewer != "" && k.sent < k.end && k.sent-k.seen < protocol.TerminalWindow }
 		over := func() bool { return k.ended != nil && (k.viewer == "" || k.sent == k.end) }
-		for k.conn == conn && !(k.viewer != "" && !k.greeted) && !more() && !over() {
+		for k.conn == conn && (k.viewer == "" || k.greeted) && !more() && !over() {
 			k.moved.Wait()
 		}
 		if k.conn != conn {

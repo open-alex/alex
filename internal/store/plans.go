@@ -74,7 +74,7 @@ func (s *Store) PlansIn(ctx context.Context, thread domain.ThreadID) ([]PlanHead
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []PlanHead{}
 	for rows.Next() {
 		var p PlanHead
@@ -152,7 +152,7 @@ func (s *Store) Plan(ctx context.Context, id string, version int, thread domain.
 	if err != nil {
 		return p, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var l PlanLink
 		if err = rows.Scan(&l.ID, &l.Version, &l.Writable, &l.Expires); err != nil {
@@ -185,7 +185,7 @@ func (s *Store) planNotes(ctx context.Context, p *PlanPage, link string) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	p.Notes = []PlanNote{}
 	for rows.Next() {
 		var n PlanNote

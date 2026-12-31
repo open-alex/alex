@@ -73,7 +73,9 @@ func TestLargeScreenshotsFitTheModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		src, _, err := image.DecodeConfig(f)
-		f.Close()
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if err != nil || src.Width != 4200 || a.ContentType != "image/jpeg" {
 			t.Errorf("original %v, preview %v, err %v", src, a, err)
 		}
@@ -82,7 +84,9 @@ func TestLargeScreenshotsFitTheModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, _, err := image.DecodeConfig(f)
-		f.Close()
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if err != nil || cfg.Width != 2000 || cfg.Height != 200 {
 			t.Errorf("%+v %v", cfg, err)
 		}

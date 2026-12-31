@@ -28,6 +28,17 @@ for (const theme of ["light", "dark"])
 
       await tab(page, "对话").click();
       await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
+      await still(page);
+      const fill = await drawer(page).evaluate((el) => {
+        const swatch = document.createElement("span");
+        swatch.style.backgroundColor = "var(--glass-dialog)";
+        el.append(swatch);
+        const expected = getComputedStyle(swatch).backgroundColor;
+        swatch.remove();
+        return { actual: getComputedStyle(el).backgroundColor, expected };
+      });
+      expect(fill.expected).not.toBe("rgba(0, 0, 0, 0)");
+      expect(fill.actual).toBe(fill.expected);
       await expect(drawer(page).getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ })).toHaveText("等你2");
       await expect(drawer(page).getByRole("treeitem", { level: 1 }).locator(".n")).toHaveText(["阅读小站", "家里", "工作", "账本", "没归项目"]);
       // 等抽屉和列表排好，不等「等你」标记的多次脉冲。

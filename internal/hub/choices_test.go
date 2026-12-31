@@ -943,3 +943,28 @@ func TestQuestionsInEnglish(t *testing.T) {
 		t.Fatal(r.said(res.ThreadID))
 	}
 }
+
+func TestFeishuQuietModeKeepsChoices(t *testing.T) {
+	r := newChoiceRig(t)
+	showProcess(t, r.h, false)
+	res := r.dm("om_quiet", "/new 把导出功能发出去")
+	r.opened(res)
+	r.device(res, protocol.EventActivityNote, map[string]any{"kind": "thinking", "text": "先检查文件大小"})
+	id := r.asks(res)
+	waitForCondition(t, 5*time.Second, func() bool {
+		for _, c := range r.mock.snapshotCalls() {
+			if body := readable(c.Body); strings.Contains(body, `"action":"choice"`) && strings.Contains(body, id) {
+				return strings.Contains(body, "先发一版") && strings.Contains(body, "等做全") && strings.Contains(body, "不发了")
+			}
+		}
+		return false
+	}, "the three choices with progress off")
+	if r.mock.countPathContains("/cardkit/v1/cards", http.MethodPost) != 0 || strings.Contains(r.mock.under("om_quiet"), "先检查文件大小") {
+		t.Fatal("showed progress in quiet mode")
+	}
+	r.taps(id, 1, res.ThreadID)
+	next := nextDispatch(t, r.to)
+	if next.ThreadID != res.ThreadID || !strings.Contains(next.UserPrompt, "先发一版") {
+		t.Fatalf("wrong answer: %+v", next)
+	}
+}

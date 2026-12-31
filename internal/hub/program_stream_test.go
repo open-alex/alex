@@ -57,7 +57,10 @@ func TestUpgradeBinaryReconnect(t *testing.T) {
 	}
 	started := time.Now()
 	connect := func() {
-		sock, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer test-stream"}, "X-Alex-Node-Id": {string(id)}}, CompressionMode: websocket.CompressionNoContextTakeover})
+		sock, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer test-stream"}, "X-Alex-Node-Id": {string(id)}}, CompressionMode: websocket.CompressionNoContextTakeover})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +211,7 @@ func TestUpgradeCrossVersionBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	q := protocol.DeviceUpdate{FromCommit: upgradeOld, Target: domain.BootstrapTarget{GOOS: "linux", GOARCH: "amd64", Version: "3.0.9", Commit: upgradeNew}}
 	cache := path + ".base-" + upgradeOld
 	previous := buildStreamBase(t, t.Context(), cache)
