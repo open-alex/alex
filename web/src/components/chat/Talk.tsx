@@ -325,7 +325,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           <Reply at={at} copy={m.Content} over={<div className="companion-msg-overline hm-over"><Trig news={news} id={m.ID} />{news && <time dateTime={m.CreatedAt} className="hm-sub">{at}</time>}</div>}>
             <WrittenAt value={m.CreatedAt}><TurnOf value={news ? m.SessionID ?? "" : ""}>
               <div className="md hm-c"><MarkdownMessage evidence={!news} content={m.Content} tableSource={m.Truncated || m.Unfinished ? "incomplete" : undefined} /></div>
-              {!news && <WaitReceipt id={m.ID} />}
+              {!news && <WaitReceipt id={m.ID} thread={thread.ID} />}
             </TurnOf></WrittenAt>
           </Reply>
         );

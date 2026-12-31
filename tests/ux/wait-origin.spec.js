@@ -63,7 +63,8 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     expect(record.origin.action).toBe(action);
     await row.getByRole("button", { name: "取消等待", exact: true }).click();
     await page.getByRole("button", { name: "确认取消等待" }).click();
-    await expect.poll(async () => (await progress()).conditions.find((it) => it.id === record.id)?.state).toBe("cancelled");
+    const ended = async () => (await (await request.get("/api/v1/waits", { headers })).json()).waits;
+    await expect.poll(async () => (await ended()).find((it) => it.id === record.id)?.state).toBe("cancelled");
     await expect(row).toHaveCount(0);
     await capture(page, "cancelled");
     await page.goto("/automations");

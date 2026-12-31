@@ -7906,7 +7906,7 @@ msgstr "已经有这个目录，里面有内容。直接用它不会改动里面
 msgid "已经有这台设备。要替换就勾上，不替换就换个名字"
 msgstr "已经有这台设备。要替换就勾上，不替换就换个名字"
 
-#. placeholder {0}: ended.length
+#. placeholder {0}: ended.length + rest
 #: src/components/WaitContext.tsx
 msgid "已结束的等待 · {0}"
 msgstr "已结束的等待 · {0}"
@@ -11200,6 +11200,7 @@ msgid "更新预览"
 msgstr "更新预览"
 
 #: src/components/shell/Tree.tsx
+#: src/components/WaitContext.tsx
 msgid "更早的 {rest} 条"
 msgstr "更早的 {rest} 条"
 

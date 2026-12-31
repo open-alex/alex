@@ -14,6 +14,7 @@ import { Search } from "lucide-react";
 import { WaitContext } from "@/components/WaitContext";
 import {
   useWorkStatus,
+  useWorkStatusOf,
   waitLine,
   waitTime,
   clockTime,
@@ -231,7 +232,7 @@ export function MissionsPage() {
     </div>
   );
   const id = missionId;
-  const initialWait = status?.conditions
+  const initialWait = useWorkStatusOf({ mission: missionId })?.conditions
     ?.filter((w) => w.mission_id === id)
     .at(-1);
   const detail = useQuery({
@@ -519,7 +520,7 @@ function Work({
   const chats = useQuery({ queryKey: ["threads"], queryFn: api.threads });
   const project = projects.data?.find((p) => p.id === w.project_id);
   const history = [...(data.mailbox || [])].reverse();
-  const progress = useWorkStatus().data;
+  const progress = useWorkStatusOf({ mission: m.ID });
   const { title, label, state, wait } = missionDisplay(m, progress);
   const goal = originalInstruction(
     data.revisions?.at(-1)?.Goal || m.Ledger.objective || "",

@@ -1,10 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "wouter";
-import { type WaitInfo } from "@/api/client";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import type { ProgressSnapshot, WaitInfo } from "@/api/client";
+import { endedWaits, joinWaits } from "@/api/waits";
 import { RELEASES } from "@/components/home/Publishing";
 import { useStage } from "@/lib/stage";
-import { useWorkStatus, waitTime } from "@/lib/workStatus";
+import { useWorkStatus, useWorkStatusOf, waitTime } from "@/lib/workStatus";
 
 const names = {
   waiting: t`等待中`,
@@ -36,8 +39,10 @@ function Original({ wait, collapsed = false }: { wait: WaitInfo; collapsed?: boo
   );
 }
 
-export function WaitReceipt({ id }: { id: string }) {
-  const wait = useWorkStatus(false).data?.conditions?.find((w) => w.origin?.receipt_id === id);
+export function WaitReceipt({ id, thread }: { id: string; thread: string }) {
+  const mine = (data?: ProgressSnapshot) => data?.conditions?.find((w) => w.origin?.receipt_id === id);
+  const recent = mine(useWorkStatus(false).data), earlier = useWorkStatusOf({ thread }, !recent);
+  const wait = recent ?? mine(earlier);
   return wait ? <Original wait={wait} /> : null;
 }
 
@@ -151,7 +156,17 @@ export function WaitContext({
   );
 }
 
-export function WaitHistory({ conditions }: { conditions: WaitInfo[] }) {
+/** 结束了的收着，展开才往前读。 */
+export function WaitHistory({ data }: { data?: ProgressSnapshot }) {
+  const [open, setOpen] = useState(false);
+  const earlier = useInfiniteQuery({
+    queryKey: ["waits", "all"],
+    queryFn: ({ pageParam }) => endedWaits(pageParam ? { before: pageParam } : {}),
+    enabled: open && !!data?.older_waits,
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next || undefined,
+  });
+  const conditions = joinWaits(data?.conditions, earlier.data?.pages.flatMap((page) => page.waits));
   const pending = conditions.filter(
     (c) => c.state === "waiting" || c.state === "paused",
   );
@@ -170,6 +185,7 @@ export function WaitHistory({ conditions }: { conditions: WaitInfo[] }) {
         <WaitContext wait={w} links />
       </div>
     ));
+  const rest = Math.max(0, (data?.ended_waits ?? 0) - ended.length);
   if (!conditions.length) return null;
   return (
     <section
@@ -180,10 +196,15 @@ export function WaitHistory({ conditions }: { conditions: WaitInfo[] }) {
       <p className="my-2 text-[12.5px] text-[var(--ink-2)]">{t`条件满足后只唤醒一次。需要调整时，请打开对应事项。`}</p>
       {group(pending)}
       {!!ended.length && (
-        <details>
-          <summary className="cursor-pointer py-1 text-[13px] font-medium">{t`已结束的等待 · ${ended.length}`}
+        <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+          <summary className="cursor-pointer py-1 text-[13px] font-medium">{t`已结束的等待 · ${ended.length + rest}`}
           </summary>
           {group(ended)}
+          {earlier.hasNextPage && (
+            <button type="button" className={"min-h-11 cursor-pointer text-[13px] " + linkClass} disabled={earlier.isFetchingNextPage} onClick={() => void earlier.fetchNextPage()}>
+              {t`更早的 ${rest} 条`}
+            </button>
+          )}
         </details>
       )}
     </section>

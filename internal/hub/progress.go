@@ -85,11 +85,14 @@ func (it ProgressItem) choiceID() string {
 }
 
 type Progress struct {
-	openGoals   map[domain.MissionID]int
+	openGoals map[domain.MissionID]int
+	projects  map[domain.MissionID]string // that they belong to
+
 	Workspaces  []ProgressItem `json:"workspaces,omitempty"`
 	Home        []deskMatter   `json:"home,omitzero"` // same list without enabling the front desk agent or its other views
 	Desk        []deskMatter   `json:"desk,omitzero"`
-	Conditions  []WaitInfo     `json:"conditions"`
+	Conditions  []WaitInfo     `json:"conditions"`            // see currentWaits
+	EndedWaits  int            `json:"ended_waits,omitempty"` // how many are on record, see waitRoutes
 	Replied     []ProgressItem `json:"replied"`
 	Idle        []ProgressItem `json:"idle"`
 	Interrupted []ProgressItem `json:"interrupted"`
@@ -150,10 +153,18 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	if e != nil {
 		return p, e
 	}
-	p.Conditions, e = h.waitInfo(ctx, missions, controls, projects)
+	shown := make([]domain.MissionID, len(missions))
+	for i, m := range missions {
+		shown[i] = m.ID
+	}
+	open, e := h.store.OpenWaits(ctx, shown)
+	if e == nil {
+		p.Conditions, e = describeWaits(ctx, h, open, missions, controls, projects)
+	}
 	if e != nil {
 		return p, e
 	}
+	p.projects = projects
 	awaited := make(map[domain.MissionID]bool)
 	waitByID := make(map[domain.TriggerID]WaitInfo)
 	latestWait := make(map[domain.MissionID]WaitInfo)
@@ -245,10 +256,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		if m.Status == domain.MissionArchived || needs[m.ID] {
 			continue
 		}
-		r := ProgressItem{Mission: m.ID, Title: m.Title, Since: m.UpdatedAt, Project: projects[m.ID]}
-		if last, ok := latestWait[m.ID]; ok && m.CurrentRevisionNo == 1 && last.Title != "" && (strings.HasPrefix(r.Title, legacyWakeLead) || last.Commit != "" && strings.Contains(r.Title, last.Commit)) {
-			r.Title = last.Title
-		}
+		r := ProgressItem{Mission: m.ID, Title: titleOf(m, latestWait[m.ID]), Since: m.UpdatedAt, Project: projects[m.ID]}
 		if m.Status == domain.MissionCompleted {
 			r.Phase = "done"
 			f, err := h.deliveryFacts(ctx, m)
@@ -715,19 +723,14 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		if !d.On {
 			p.Home, p.Desk = p.Desk, nil
 		}
-		if len(p.Conditions) > 0 {
-			origins, err := h.store.WaitOrigins(r.Context(), "")
-			if err != nil {
-				http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
-				return
-			}
-			for i := range p.Conditions {
-				w := &p.Conditions[i]
-				if o := origins[w.ID]; o != nil && o.Thread == w.Thread && !formerly(r.Context(), h, o.Account) {
-					w.Origin = o
-				}
-			}
-		}
+	}
+	p.Conditions = currentWaits(p)
+	if p.EndedWaits, err = h.store.EndedWaits(r.Context()); err == nil && p.CanAnswer {
+		err = showOrigins(r.Context(), h, p.Conditions)
+	}
+	if err != nil {
+		http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)
+		return
 	}
 	for i, it := range p.Owner {
 		if p.CanAnswer {

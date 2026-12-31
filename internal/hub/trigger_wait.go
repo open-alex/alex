@@ -471,7 +471,7 @@ func putAway(ctx context.Context, h *Hub, tr *domain.Trigger) error {
 // such a run, so that how they stand says no more than that.
 func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, bare map[domain.ThreadID]bool, err error) {
 	bare = map[domain.ThreadID]bool{}
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	for _, tr := range list {
 		if !ranLately(tr, h.now()) {
 			continue

@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"slices"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -19,14 +20,25 @@ const (
 // the conclusion of the last answer, and whether the change is live. The owner's page
 // alone gets it, as it is what was said to him.
 func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
-	var released []WaitInfo
-	goLive := map[string]bool{} // the projects whose changes do
-	for _, w := range p.Conditions {
-		if w.published != "" {
-			released = append(released, w)
-			goLive[w.Project] = w.Project != ""
+	var missions []domain.MissionID
+	var threads []domain.ThreadID
+	for _, it := range slices.Concat(p.Replied, p.Done) {
+		if it.Mission != "" {
+			missions = append(missions, it.Mission)
+		}
+		if it.Thread != "" {
+			threads = append(threads, it.Thread)
 		}
 	}
+	ended, err := h.store.WaitsOf(ctx, missions, threads)
+	if err != nil {
+		return err
+	}
+	released, err := describeWaits(ctx, h, ended, nil, nil, p.projects)
+	if err != nil {
+		return err
+	}
+	released = slices.DeleteFunc(append(released, p.Conditions...), func(w WaitInfo) bool { return w.published == "" })
 	var unsaid []*ProgressItem // changed files, and no wait says where they are
 	for _, lane := range [][]ProgressItem{p.Replied, p.Done} {
 		for i := range lane {
@@ -66,20 +78,24 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 			}
 		}
 	}
-	if len(unsaid) == 0 || len(goLive) == 0 {
+	if len(unsaid) == 0 {
 		return nil
 	}
-	var threads []domain.Thread
+	goLive, err := projectsThatRelease(ctx, h, p.projects)
+	if err != nil || len(goLive) == 0 {
+		return err
+	}
+	var where []domain.Thread
 	for _, it := range unsaid {
 		if th, err := h.store.GetThread(ctx, it.Thread); err == nil {
-			threads = append(threads, th)
+			where = append(where, th)
 		}
 	}
-	latest, err := h.store.LatestSessions(ctx, threads)
+	latest, err := h.store.LatestSessions(ctx, where)
 	if err != nil {
 		return err
 	}
-	projects, err := projectsOf(ctx, h, threads, latest)
+	projects, err := projectsOf(ctx, h, where, latest)
 	if err != nil {
 		return err
 	}
@@ -93,4 +109,25 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 		}
 	}
 	return nil
+}
+
+// projectsThatRelease are those whose changes go live, by name: something of theirs was
+// waited for that a tool had said anything of.
+func projectsThatRelease(ctx context.Context, h *Hub, names map[domain.MissionID]string) (map[string]bool, error) {
+	waits, err := h.store.CommitWaits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	boards := readBoards(h.cfg.HomeDir)
+	out := map[string]bool{}
+	for _, w := range waits {
+		name := names[w.Mission]
+		if name == "" || out[name] {
+			continue
+		}
+		if it, _ := findRelease(boards, w.Commit); w.Release || it.State != "" {
+			out[name] = true
+		}
+	}
+	return out, nil
 }

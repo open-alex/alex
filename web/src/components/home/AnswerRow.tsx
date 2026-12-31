@@ -123,7 +123,7 @@ export const AnswerRow = memo(function AnswerRow({ row, separated, follows, watc
           </TurnOf>
         )}
       </WrittenAt>
-      {kind === "receipt" && <WaitReceipt id={row.id} />}
+      {kind === "receipt" && <WaitReceipt id={row.id} thread={thread.id} />}
       {full?.truncated && <Link href={`/c/${thread.id}?reply=${encodeURIComponent(row.id)}`} className="hm-rest">{t`后面还有，打开对话看完`}</Link>}
     </Reply>
   );

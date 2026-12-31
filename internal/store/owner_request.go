@@ -207,7 +207,7 @@ type WaitOrigin struct {
 // WaitOrigins reads the same durable links as WaitAsked in one pass. Ignore
 // page-created waits (no user message) and never guess from nearby messages.
 // Extending an existing wait must not replace its original instruction.
-func (s *Store) WaitOrigins(ctx context.Context, only domain.TriggerID) (map[domain.TriggerID]*WaitOrigin, error) {
+func (s *Store) WaitOrigins(ctx context.Context, of ...domain.TriggerID) (map[domain.TriggerID]*WaitOrigin, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT t.id, m.id, m.thread_id, w.value,
  coalesce(json_extract(r.value,'$.receipt_id'),''), m.recalled,
  CASE WHEN m.recalled=0 THEN m.content ELSE '' END, t.prompt
@@ -217,7 +217,7 @@ func (s *Store) WaitOrigins(ctx context.Context, only domain.TriggerID) (map[dom
   AND m.thread_id=json_extract(CASE WHEN json_valid(t.schedule_expr) THEN t.schedule_expr END,'$.thread_id')
  JOIN system_state w ON w.key='owner-word:'||m.id AND w.value<>''
  WHERE r.key GLOB 'owner-request:*' AND (r.key GLOB '*:wait' OR r.key GLOB '*:wait.*' OR r.key GLOB '*:extend_wait')
- AND (?1='' OR t.id=?1) ORDER BY r.rowid`, only)
+ AND t.id IN (SELECT value FROM json_each(?)) ORDER BY r.rowid`, jsonList(of))
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +336,7 @@ func (s *Store) LastWait(ctx context.Context, mid domain.MissionID) (tr domain.T
 	if tr, err = s.GetTrigger(ctx, domain.TriggerID(id)); err != nil {
 		return tr, false, err
 	}
-	replaced, err := s.IntervenedWaits(ctx)
+	replaced, err := s.IntervenedWaits(ctx, tr.ID)
 	return tr, tr.RunCount > 0 && !replaced[tr.ID], err
 }
 

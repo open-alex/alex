@@ -334,7 +334,7 @@ func switchOff(ctx context.Context, h *Hub, id domain.TriggerID, why string) (sh
 // schedule gone has to say so. Of one conversation that is only said if it has to do
 // with a schedule, because he asked for that there or it is what the schedule did.
 func schedulesStand(ctx context.Context, h *Hub, stopped domain.ThreadID) string {
-	list, _ := h.store.ListTriggers(ctx)
+	list, _ := h.store.ListSchedules(ctx)
 	for _, tr := range list {
 		if !goesByClock(tr) {
 			continue
@@ -358,7 +358,7 @@ func (c *ownerCall) tellDone(ctx context.Context) (store.OwnerRequest, error) {
 // scheduleLines goes below what is under way. What begins by itself later is a part of
 // what Alex is at.
 func scheduleLines(ctx context.Context, h *Hub, web bool) string {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	list = slices.DeleteFunc(list, func(tr domain.Trigger) bool { return !goesByClock(tr) })
 	if err != nil || len(list) == 0 {
 		return ""
@@ -384,7 +384,7 @@ func scheduleLines(ctx context.Context, h *Hub, web bool) string {
 // Whatever can still go off is there, the next one first. Of the rest the latest are,
 // after that those that have done what they were for.
 func schedules(ctx context.Context, h *Hub) (any, error) {
-	list, err := h.store.ListTriggers(ctx)
+	list, err := h.store.ListSchedules(ctx)
 	if err != nil {
 		return nil, err
 	}

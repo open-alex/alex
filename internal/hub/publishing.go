@@ -272,11 +272,11 @@ func checkRelease(ctx context.Context, h *Hub, c store.MissionControl, q waitReq
 func waitReleaseKey(id domain.TriggerID) string { return "wait_release:" + string(id) }
 
 // releaseOf is how far the release of the commit is that a wait is for, or was. It is empty
-// if no tool has said anything of it.
-func releaseOf(ctx context.Context, h *Hub, id domain.TriggerID, q waitRequest, boards []publishingBoard) string {
+// if no tool has said anything of it. came is what is kept under waitReleaseKey.
+func releaseOf(came string, q waitRequest, boards []publishingBoard) string {
 	switch q.Kind {
 	case waitRelease:
-		if came, _ := h.store.GetSystemState(ctx, waitReleaseKey(id)); came != "" {
+		if came != "" {
 			return came
 		}
 		// The page may see a receipt before the next poll. Only the

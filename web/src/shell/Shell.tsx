@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
+import { readProgress } from "@/api/waits";
 import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { FilePreview } from "@/components/preview/FilePreview";
 import { usePreviews, closePreview } from "@/components/preview/opened";
@@ -28,7 +29,7 @@ function modalOpen() {
 export function Shell({ children }: { children: ReactNode }) {
   useHubEvents();
   // Use one fallback timer for the sidebar, status panels and conversation list.
-  const progress = useQuery({ queryKey: ["progress"], queryFn: api.progress, refetchInterval: 20000 });
+  const progress = useQuery({ queryKey: ["progress"], queryFn: readProgress, refetchInterval: 20000 });
   const ownerCount = decisions(progress.data).length;
   const [pathname, navigate] = useLocation();
   const desk = useDeskId();

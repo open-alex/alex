@@ -267,6 +267,12 @@ func (s *Store) ListTriggers(ctx context.Context) ([]domain.Trigger, error) {
 	return s.triggers(ctx, `ORDER BY id`)
 }
 
+// ListSchedules leaves out what work waits for, see OpenWaits. That fires nothing of its
+// own, and only grows in number.
+func (s *Store) ListSchedules(ctx context.Context) ([]domain.Trigger, error) {
+	return s.triggers(ctx, `WHERE kind<>'condition' ORDER BY id`)
+}
+
 func (s *Store) GetTrigger(ctx context.Context, id domain.TriggerID) (domain.Trigger, error) {
 	list, err := s.triggers(ctx, `WHERE id=?`, id)
 	if err == nil && len(list) == 0 {
