@@ -21,7 +21,7 @@ type Entry = {
   Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
 };
-type View = { Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+type View = { Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
 type Input = { Action: string; [name: string]: unknown };
 function request(data: Input) {
   return reqJSON<View>("/api/v1/channels/feishu/personal", {
@@ -156,21 +156,42 @@ export function PersonalFeishu() {
   const [node, setNode] = useState("");
   const [days, setDays] = useState("90");
   const list = useQuery({ queryKey: ["personal-feishu"], queryFn: () => request({ Action: "list" }), enabled: open, refetchInterval: open ? 20000 : false, gcTime: 0, retry: false });
+  const sources = useQuery({
+    queryKey: ["personal-feishu-sources", node],
+    queryFn: () => request({ Action: "sources", Node: node }),
+    enabled: open && !!node, gcTime: 0, retry: false,
+  });
+  const names = sources.data?.Names ?? [];
   const connect = useMutation({ mutationFn: request, onSuccess: data => { if (!data.Preview) { setName(""); void list.refetch(); } } });
-  const preview = connect.data?.Preview;
+  const preview = connect.variables?.Node === node && connect.variables.Name === name ? connect.data?.Preview : undefined;
   const devices = list.data?.Devices ?? [];
   return <details className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-4" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer text-sm font-medium">{t`个人飞书档案`}</summary>
     {open && <div className="mt-3 grid gap-3">
-      <p className={small}>{t`个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。`}</p>
+      <p className={small}>{t`个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。`}</p>
       {(list.error || connect.error) && <p role="alert" className={small}>{(list.error || connect.error)?.message}</p>}
       {list.data?.Sources.map(s => <Archive key={s.ID} source={s} devices={devices} refresh={() => void list.refetch()} />)}
       <div className={line}>
-        <DevicePicker label={t`采集设备`} devices={devices} value={node} change={v => { setNode(v); connect.reset(); }} />
-        <input className={field} aria-label={t`来源名称`} placeholder={t`来源名称`} value={name} onChange={e => { setName(e.target.value); connect.reset(); }} />
-        <Button variant="secondary" size="sm" disabled={!node || !name.trim()} loading={connect.isPending} onClick={() => connect.mutate({ Action: "preview", Node: node, Name: name.trim() })}>{t`核对授权范围`}</Button>
+        <DevicePicker label={t`采集设备`} devices={devices} value={node} change={v => { setNode(v); setName(""); connect.reset(); }} />
+        {sources.error ? (
+          <input className={field} aria-label={t`来源名称`} placeholder={t`来源名称`} value={name} onChange={e => { setName(e.target.value); connect.reset(); }} />
+        ) : (
+          <select className={field} aria-label={t`来源名称`} disabled={!node || !names.length || sources.isFetching}
+            value={name} onChange={e => { setName(e.target.value); connect.reset(); }}>
+            <option value="">{sources.isFetching ? t`正在查找来源` : t`选择只读来源`}</option>
+            {names.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        )}
+        <Button variant="secondary" size="sm" disabled={!node || !name.trim() || (!sources.error && !names.includes(name))} loading={connect.isPending} onClick={() => connect.mutate({ Action: "preview", Node: node, Name: name.trim() })}>{t`核对授权范围`}</Button>
       </div>
-      {preview && <div className="grid gap-2">
+      {node && (sources.error || (sources.data && !names.length)) && (
+        <div className={small}>
+          <p>{sources.error ? t`无法列出来源，请检查设备连接和版本，或手填已登记的名称。` : t`这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。`}</p>
+          <Button size="sm" variant="secondary" loading={sources.isFetching} onClick={() => { setName(""); connect.reset(); void sources.refetch(); }}>{t`重新查找`}</Button>
+        </div>
+      )}
+      {preview && <div className="grid gap-2 rounded-lg border border-[var(--hairline)] p-3">
+        <strong className="text-sm">{preview.Name} · {t`仅归档，不调用模型或代发`}</strong>
         <p className={small}>{preview.Provider} · {preview.Tenant} / {preview.Account} · {preview.Chats?.join(", ") || t`全部获准的会话`} {preview.Exclude?.length ? t`排除 ${preview.Exclude.join(", ")}` : ""} {preview.Calendar && t`日程`} {preview.Documents && t`近期文档标题`}</p>
         {preview.HistoryDays > 0 && <p className={small}>{t`另导入最近 ${preview.HistoryDays} 天的聊天记录，保留天数不能更短。`}</p>}
         {!!preview.DocIDs?.length && <p className={small}>{t`允许归档正文的文档编号：${preview.DocIDs.join(", ")}`}</p>}

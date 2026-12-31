@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -47,9 +46,13 @@ type hello struct {
 	Scopes, Features []string
 }
 
-func readGateway(ctx context.Context, s Config, q Request) (Page, error) {
+func readGateway(ctx context.Context, dir string, src *Config, q Request) (Page, error) {
+	token, err := readerToken(dir, *src)
+	if err != nil {
+		return Page{}, ErrSource
+	}
+	s := *src
 	u, e := url.Parse(s.URL)
-	token := os.Getenv(s.TokenEnv)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/v0/agent" || token == "" ||
 		(u.Scheme != "wss" && (u.Scheme != "ws" || u.Hostname() != "127.0.0.1" && u.Hostname() != "::1")) {
 		return Page{}, ErrSource
@@ -66,14 +69,22 @@ func readGateway(ctx context.Context, s Config, q Request) (Page, error) {
 	g := gateway{c: c}
 	var h hello
 	if g.call(ctx, "hello", map[string]any{"protocol": "openlark/0", "client": map[string]any{"name": "alex", "version": "1"}, "capabilities": map[string]bool{"changes": true}}, &h) != nil ||
-		h.Protocol != "openlark/0" || h.Account.Session != "ok" || h.Account.User.ID != s.Account || h.Account.Tenant.ID != s.Tenant || !slices.Contains(h.Features, "changes.v1") || !slices.Contains(h.Scopes, "messages.read") {
+		h.Protocol != "openlark/0" || h.Account.Session != "ok" || h.Account.User.ID == "" || h.Account.Tenant.ID == "" || !slices.Contains(h.Features, "changes.v1") || !slices.Contains(h.Scopes, "messages.read") {
 		return Page{}, ErrSource
 	}
 	for _, cap := range h.Scopes {
-		if !strings.HasSuffix(cap, ".read") {
+		if !readScope(cap) {
 			return Page{}, ErrSource
 		}
 	}
+	if s.Account == "" {
+		s.Account, s.Tenant = h.Account.User.ID, h.Account.Tenant.ID
+	}
+	// This must precede any subscription, history, calendar or document read.
+	if h.Account.User.ID != s.Account || h.Account.Tenant.ID != s.Tenant || s.verifyPin(q) != nil {
+		return Page{}, ErrSource
+	}
+	src.Binding = s.Binding
 	kinds := []string{"message"}
 	if s.Calendar {
 		if !slices.Contains(h.Scopes, "calendar.read") {

@@ -1895,8 +1895,8 @@ msgid "个人设置暂不可用"
 msgstr "个人设置暂不可用"
 
 #: src/pages/PersonalFeishu.tsx
-msgid "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
-msgstr "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
+msgid "个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。"
+msgstr "个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "个人飞书档案"
@@ -2166,6 +2166,10 @@ msgstr "仅发现，未授权执行"
 #: src/pages/health/HealthPage.tsx
 msgid "仅异常"
 msgstr "仅异常"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "仅归档，不调用模型或代发"
+msgstr "仅归档，不调用模型或代发"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
@@ -10336,6 +10340,10 @@ msgstr "无标签"
 msgid "无每会话工具挂载"
 msgstr "无每会话工具挂载"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
+msgstr "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
+
 #. placeholder {0}: (capQ.error as Error)?.message || t`请求失败`
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "无法加载能力矩阵：{0}"
@@ -11855,6 +11863,10 @@ msgstr "正在推进"
 #: src/components/chat/HandoverCard.tsx
 msgid "正在收尾"
 msgstr "正在收尾"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "正在查找来源"
+msgstr "正在查找来源"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "正在查看备份状态…"
@@ -16464,6 +16476,10 @@ msgstr "这台设备还没安装 Alex？"
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。"
+msgstr "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。"
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
@@ -16899,6 +16915,10 @@ msgstr "选择{label}"
 msgid "选择另一事项"
 msgstr "选择另一事项"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "选择只读来源"
+msgstr "选择只读来源"
+
 #: src/pages/MissionsPage.tsx
 msgid "选择对话，写下这次要做的事。执行后在这里查看结果。"
 msgstr "选择对话，写下这次要做的事。执行后在这里查看结果。"
@@ -17131,6 +17151,10 @@ msgstr "重新扫描"
 #: src/pages/ChannelsPage.tsx
 msgid "重新扫码接入"
 msgstr "重新扫码接入"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "重新查找"
+msgstr "重新查找"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx
