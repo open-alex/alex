@@ -3,6 +3,8 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type HarnessUsage, type ModelTier, type NodeInfo } from "@/api/client";
@@ -125,7 +127,7 @@ export function ModelsPage() {
     : t`正在加载档位配置…`;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page models-page flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHead path="/models" name={t`模型与执行器`} note={tiers.length > 0 && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${tiers.length} 档位`}</Badge>}>
         <Button
           variant="secondary"
@@ -153,11 +155,11 @@ export function ModelsPage() {
       </PageHead>
 
       <div className="page-body">
-        <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
+        <div className="preferences-body mx-auto flex max-w-[1120px] flex-col gap-5">
           <AvailabilityPanel nodes={devices} tiers={tiers} />
           {/* 1. Verdict Banner (Alex AiBanner) */}
           {nodesQ.data && tiersQ.data && <div
-            className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
+            className={`model-verdict flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
               bannerTone === "danger"
                 ? "border-[var(--danger)]/35 bg-[var(--danger-soft)]"
                 : bannerTone === "warning"
@@ -379,7 +381,7 @@ export function ModelsPage() {
               {/* 3. Executor summary cards */}
               <section className="flex flex-col gap-2.5">
                 <h2 className="m-0 px-0.5 text-[13px] font-semibold text-[var(--ink-2)]">{t`执行器概览`}</h2>
-                <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 lg:grid-cols-3">
+                <div className="executor-list grid grid-cols-1 items-stretch gap-3 md:grid-cols-2 lg:grid-cols-3">
                   {harnesses.map((h) => {
                     const cat = resolveCatalog(nodes, "", h);
                     const usage = usageByHarness.get(h);

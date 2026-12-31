@@ -46,6 +46,9 @@ import { useFailure } from "@/lib/useFailure";
 import { useGoOn } from "@/lib/useGoOn";
 import { useWorkStatus } from "@/lib/workStatus";
 
+import "@/styles/graphite.css";
+import "@/components/chat/conversation.css";
+
 const WebTerminal = lazy(() => import("@/components/chat/WebTerminal").then((m) => ({ default: m.WebTerminal })));
 
 const CITABLE = 6;
@@ -499,9 +502,9 @@ export function ChatPage() {
   return (
     <div className="relative flex min-h-0 flex-1">
       {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
-      <Look shut side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look className="conversation-view" shut side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
         <div className="hm-cols" {...handlers}>
-          <section className="companion-talk-stage hm-talk" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !forkAt && !lost.others.length) || undefined}
+          <section className="companion-talk-stage hm-talk graphite-page" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !forkAt && !lost.others.length) || undefined}
             data-has-banner={!!replyID || !!branch || hasViews} data-has-views={hasViews}>
             <TalkTop
               key={draftId}

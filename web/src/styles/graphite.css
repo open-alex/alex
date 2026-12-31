@@ -1,0 +1,34 @@
+/* Local to pages that have adopted the device workspace palette. Keep named
+   and imported themes, text size, code size and the user's fonts intact. */
+:root[data-skin="codex"][data-theme="dark"] .graphite-page {
+  --surface: #0c0c0d;
+  --surface-l2: #101011;
+  --card: #151516;
+  --card-hover: #1b1b1d;
+  --sunken: #101011;
+  --overlay: #181819;
+  --ink: #efeff1;
+  --ink-2: #adadb4;
+  --ink-3: #94949c;
+  --border: #28282b;
+  --hairline: #252527;
+  --border-strong: #37373b;
+  --working: #89d7df;
+  --working-fg: var(--working);
+  --working-soft: #152427;
+  --success: #8bcbab;
+  --success-fg: var(--success);
+  --attention: #ecb874;
+  --attention-fg: var(--attention);
+  --danger: #eb9494;
+  --danger-fg: var(--danger);
+  --primary: #98dae2;
+  --on-primary: #07191a;
+  --primary-hover: #b4eaf0;
+  --aui-focus: var(--working);
+  --aui-ink: var(--ink);
+  --aui-muted: var(--ink-2);
+  --aui-primary: var(--primary);
+  --aui-on-primary: var(--on-primary);
+  --aui-border: var(--border);
+}

@@ -13,6 +13,9 @@ import {
   BookMarked,
   Type,
 } from "lucide-react";
+import { Select } from "@/components/affect/select-clean";
+import { TextField } from "@/components/affect/text-field-clean";
+import { usePhone } from "@/components/look/Look";
 import { useProfileField } from "@/lib/useProfileField";
 import { FACETS, stale } from "@/lib/facets";
 import "./library.css";
@@ -44,6 +47,8 @@ import { InstructionCard } from "./InstructionCard";
 import { useEffect, useState } from "react";
 import { Link, useSearch, useLocation } from "wouter";
 import { api, type PersonalSettings } from "@/api/client";
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
 import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
@@ -81,14 +86,15 @@ function ReadingField({
     <section className="profile-field">
       <div className="flex items-center justify-between">
         <strong>{label}</strong>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={<Pencil size={13} />}
           aria-label={t`编辑${label}`}
           onClick={() => el.current?.focus()}
         >
-          <Pencil size={13} />
           {value ? t`编辑` : t`添加`}
-        </button>
+        </Button>
       </div>
       {note && <p className={hint + " m-0"}>{note}</p>}
       <textarea
@@ -153,7 +159,7 @@ function PersonalForm({
                 {Array.from(draft.name)[0] || <UserRound size={22} />}
               </span>
               <div className="min-w-0 flex-1">
-                <input
+                <TextField
                   id="profile-name"
                   aria-label={t`我的称呼`}
                   type="text"
@@ -302,6 +308,7 @@ const sections = [
   ["more", t`其他设置`, Settings],
 ] as const;
 export function SettingsPage() {
+  const phone = usePhone();
   const inside = useOwnerPage() ? [...subpages, dailyPage] : subpages;
   const profile = useQuery({
     queryKey: profileKey,
@@ -316,23 +323,25 @@ export function SettingsPage() {
   const url = (id: string) =>
     id === "profile" ? "/settings" : "/settings?section=" + id;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHead path="/settings">
-        <select
-          className="ws-input md:hidden"
-          aria-label={t`设置分类`}
-          value={current}
-          onChange={(e) => go(e.target.value.startsWith("/") ? e.target.value : url(e.target.value))}
-        >
-          {sections.map(([id, title]) => (
-            <option key={id} value={id}>
-              {title}
-            </option>
-          ))}
-          <optgroup label={t`接入与用量`}>
-            {inside.map(({ path, name }) => <option key={path} value={path}>{name}</option>)}
-          </optgroup>
-        </select>
+        {phone && (
+          <Select
+            className="settings-picker"
+            aria-label={t`设置分类`}
+            align="end"
+            listMinWidth={244}
+            value={current}
+            onChange={(to) => go(to.startsWith("/") ? to : url(to))}
+            options={[
+              ...sections.map(([value, label, Glyph]) => ({ value, label, icon: <Glyph size={16} /> })),
+              ...inside.map(({ path, name, icon }) => ({
+                value: path, label: name, icon: <Icon name={icon} className="alex-line-icon" />,
+                content: <span className="settings-destination">{name}<ArrowUpRight size={14} aria-hidden /></span>,
+              })),
+            ]}
+          />
+        )}
       </PageHead>
       <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="workspace settings-view" key="settings">

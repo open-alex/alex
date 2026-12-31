@@ -1,3 +1,4 @@
+import { IconButton } from "@/components/affect/icon-button-clean";
 import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
@@ -87,19 +88,19 @@ export function TalkTop(props: Props) {
         : <button type="button" className="btn xs ghost" aria-label={t`关联事项`} title={t`关联事项`} onClick={mission.open}><Icon name="target" className="xs" /><span className="hm-lbl">{t`关联事项`}</span></button>)}
       {files && <button ref={folder} type="button" className="btn xs ghost hm-mission hm-filed" data-filed={!!project || undefined} aria-haspopup="menu" aria-expanded={filing} aria-label={project ? t`在项目「${project.name}」里，改归别的` : t`归到项目`} title={project ? project.by === "alex" ? t`${project.name}，Alex 归的` : project.name : t`归到项目`} onClick={() => setFiling(!filing)}><Icon name="folder" className="xs" /><span className="ell">{project?.name ?? t`归到项目`}</span></button>}
       {props.onFlow && <button type="button" className="btn xs ghost" aria-label={t`查看流程图`} aria-haspopup="dialog" onClick={props.onFlow}><Icon name="branch" className="xs" /><span className="hm-lbl">{t`流程图`}</span></button>}
-      {props.onTask && <button type="button" className="ibtn sm" aria-label={t`任务详情`} title={t`任务详情`} onClick={props.onTask}><Icon name="list" /></button>}
+      {props.onTask && <IconButton size="sm" className="ibtn sm" label={t`任务详情`} onClick={props.onTask} icon={<Icon name="list" />} />}
       {thread && <button ref={button} type="button" className={place ? "btn xs ghost hm-mission" : "ibtn sm"} aria-haspopup="menu" aria-expanded={asking} aria-label={about} title={about} onClick={() => setAsking(!asking)}><Icon name={noMatter ? "edit" : "suites"} className="xs" />{place && <span className="ell">{place}</span>}</button>}
       <span className="hm-sp" />
       {views}
       {ends}
       {diff && (diff.shown
-        ? <button type="button" className="ibtn sm" aria-label={t`关闭代码改动标签`} title={t`关闭代码改动标签`} onClick={diff.onClose}><Icon name="x" className="xs" /></button>
+        ? <IconButton size="sm" className="ibtn sm" label={t`关闭代码改动标签`} onClick={diff.onClose} icon={<Icon name="x" className="xs" />} />
         : <button type="button" className="btn xs ghost" aria-label={t`打开代码改动标签`} title={t`打开代码改动标签页`} onClick={diff.onOpen}>{t`代码改动`}<Lines of={diff.totals} /></button>)}
       <span className="hm-sp" />
       <ContextUsageRing usage={usage} />
       {onTerminal && <button type="button" className="btn xs ghost" aria-haspopup="dialog" aria-label={t`终端接管`} title={t`终端接管`} onClick={onTerminal}><Icon name="term" className="xs" /><span className="hm-lbl">{t`终端接管`}</span></button>}
-      {onNew && <button type="button" className="ibtn sm" aria-label={t`新建对话`} title={t`新建对话`} onClick={onNew}><Icon name="plus" /></button>}
-      <button type="button" className="ibtn sm" aria-label={t`辅助信息与工程详情`} title={t`辅助信息与工程详情`} onClick={onSources}><Icon name="spec" /></button>
+      {onNew && <IconButton size="sm" className="ibtn sm" label={t`新建对话`} onClick={onNew} icon={<Icon name="plus" />} />}
+      <IconButton size="sm" className="ibtn sm" label={t`辅助信息与工程详情`} onClick={onSources} icon={<Icon name="spec" />} />
       {pane.tools}
       {mission.dialog}
       {menu}
@@ -119,15 +120,15 @@ function PhoneTop({ title, thread, topic, project, canFile, noMatter, harness, n
   return (
     <>
       <header className="mob-top hm-mtop" data-floating="true" data-mode="hub">
-        <div className="mob-gcluster mob-conv-nav"><button type="button" className="mob-ibtn mob-back" aria-label={t`回到总台`} onClick={() => navigate("/")}><Icon name="back" /></button></div>
+        <div className="mob-gcluster mob-conv-nav"><IconButton className="mob-ibtn mob-back" label={t`回到总台`} onClick={() => navigate("/")} icon={<Icon name="back" />} /></div>
         <h1 className="mob-title-btn">
           {harness && <span className="logo"><ExecutorLogo executor={harness} size="xs" variant="glyph" /></span>}
           <span className="mob-title-copy"><b className="ell">{title}</b><span className="mob-title-subrow"><small className="ell">{harness ? [harnessDisplayName(harness), node].filter(Boolean).join(" · ") : t`在这里说的都归这件`}</small></span></span>
         </h1>
         <span className="mob-top-sp" />
         <div className="mob-gcluster">
-          {onNew && <button type="button" className="mob-ibtn" aria-label={t`新建对话`} onClick={onNew}><Icon name="plus" /></button>}
-          {thread && <button ref={button} type="button" className="mob-ibtn" aria-label={t`更多`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>}
+          {onNew && <IconButton className="mob-ibtn" label={t`新建对话`} onClick={onNew} icon={<Icon name="plus" />} />}
+          {thread && <IconButton ref={button} className="mob-ibtn" label={t`更多`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} icon={<Icon name="more" />} />}
         </div>
         <Menu open={open} onClose={() => setOpen(false)} anchor={button} title={t`更多`} bare>
           {diff && <Item icon="branch" name={diff.shown ? t`关闭代码改动标签` : t`代码改动`} onPick={then(diff.shown ? diff.onClose : diff.onOpen)} />}

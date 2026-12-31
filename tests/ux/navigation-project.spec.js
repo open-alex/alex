@@ -71,10 +71,12 @@ for (const width of [1440, 390, 320]) {
           await detail("设备详情", /\/nodes\/nod_/, "main .page-head");
         } else if (name === "设置") {
           const settings = width < 768 ? page.getByRole("combobox", { name: "设置分类" }) : page.getByRole("navigation", { name: "设置分类" });
+          if (width < 768) await settings.click();
           for (const [label, url] of [["运行状况", "/health"], ["可观测", "/telemetry"]]) {
-            if (width < 768) await expect(settings.locator(`option[value="${url}"]`)).toHaveText(label);
+            if (width < 768) await expect(page.getByRole("listbox", { name: "设置分类" }).getByRole("option", { name: label, exact: true })).toHaveCount(1);
             else await expect(settings.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", url);
           }
+          if (width < 768) await page.keyboard.press("Escape");
           await capture(page, "settings-entries");
         } else if (name === "运行状况" || name === "可观测") {
           const title = name === "运行状况" ? name : "可观测与用量";

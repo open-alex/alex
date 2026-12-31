@@ -22,10 +22,11 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
           await expect(head.getByRole("button", { name: "配对设备" })).toBeInViewport();
         } else {
           const mark = await head.locator("svg").first().boundingBox();
-          marks.push({ path, x: mark.x, y: mark.y });
-          const { height } = await head.boundingBox();
-          expect(height, path).toBe(width === 390 ? 52 : 48);
-          expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(width === 390 ? "17px" : "15px");
+          const preferences = ["/settings", "/models", "/channels"].includes(path);
+          const { height, y } = await head.boundingBox();
+          marks.push({ path, x: mark.x, y: mark.y + mark.height / 2 - (y + height / 2) });
+          expect(height, path).toBe(preferences ? 56 : width === 390 ? 52 : 48);
+          expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(preferences || width === 390 ? "17px" : "15px");
         }
         await expect(head.getByRole("link", { name: "设置", exact: true }), path).toHaveCount(["/channels", "/profiles", "/models", "/health", "/telemetry"].includes(path) ? 1 : 0);
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path + " 横着多出来").toBeLessThanOrEqual(0);

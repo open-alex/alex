@@ -17,6 +17,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { PrivateNoticesSwitch } from "./PrivateNoticesSwitch";
 import { useUnavailableTiers } from "@/components/models/availability";
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import {
@@ -354,7 +356,7 @@ export function ChannelsPage() {
           : { tone: "neutral" as const, label: status ? t`未接入` : "—" };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="graphite-page preferences-page channels-page flex h-full min-h-0 min-w-0 flex-col">
       <PageHead path="/channels" note={<Badge size="sm" tone={topBadge.tone} dot>
           {topBadge.label}
         </Badge>}>
@@ -379,7 +381,7 @@ export function ChannelsPage() {
       </PageHead>
 
       <div className="page-body">
-        <div className="mx-auto flex max-w-[960px] flex-col gap-5">
+        <div className="preferences-body mx-auto flex max-w-[960px] flex-col gap-5">
           <PersonalFeishu />
           {notice && (
             <div
@@ -415,8 +417,8 @@ export function ChannelsPage() {
                 description={t`在手机上派活、审批、看进展。不需要公网域名，也不用内网穿透。`}
                 action={<Badge size="sm" tone="info">{t`密钥加密保存`}</Badge>}
               />
-              <CardContent className="flex flex-col gap-3">
-                <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <CardContent className="flex flex-col">
+                <div className="channel-entry flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                     <ChannelLogo channel="feishu" size="lg" variant="tile" />
                     <div className="min-w-0 flex-1">
@@ -433,7 +435,7 @@ export function ChannelsPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 opacity-65">
+                <div className="channel-entry flex items-center justify-between gap-3 text-[var(--ink-2)]">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-[var(--border)] bg-[var(--sunken)] font-mono text-[11px] text-[var(--ink-3)]">
                       SL
@@ -446,7 +448,7 @@ export function ChannelsPage() {
                   <Badge size="sm" className="shrink-0">{t`后续支持`}</Badge>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 opacity-65">
+                <div className="channel-entry flex items-center justify-between gap-3 text-[var(--ink-2)]">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-[var(--border)] bg-[var(--sunken)] font-mono text-[11px] text-[var(--ink-3)]">
                       WH

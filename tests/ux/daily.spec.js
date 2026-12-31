@@ -1,4 +1,4 @@
-import { test, expect, visit, capture, openSearch } from "./fixture.js";
+import { test, expect, visit, chooseSetting, capture, openSearch } from "./fixture.js";
 import { within } from "./home.js";
 
 const pageURL = "/telemetry?section=daily";
@@ -30,8 +30,7 @@ for (const width of [390, 1440]) test.describe("域名 " + width, () => {
     });
     await page.goto("/c");
     await visit(page, "设置");
-    if (width < 768) await page.getByRole("combobox", { name: "设置分类" }).selectOption({ label: entry });
-    else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", { name: entry,exact:true }).click();
+    await chooseSetting(page, entry);
     await expect(page).toHaveURL(pageURL);
     await expect(switcher(page)).toBeEnabled();
     await expect(switcher(page)).not.toBeChecked();
