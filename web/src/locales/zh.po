@@ -3485,6 +3485,11 @@ msgstr "全群静默"
 msgid "全选"
 msgstr "全选"
 
+#. placeholder {0}: keys.length
+#: src/components/home/DeskActions.tsx
+msgid "全选 {0} 件"
+msgstr "全选 {0} 件"
+
 #: src/pages/RepositoryImport.tsx
 msgid "全选可导入仓库"
 msgstr "全选可导入仓库"
@@ -5053,6 +5058,10 @@ msgstr "取消"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消 {0} 的升级"
 msgstr "取消 {0} 的升级"
+
+#: src/components/home/DeskActions.tsx
+msgid "取消全选"
+msgstr "取消全选"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"

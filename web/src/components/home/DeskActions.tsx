@@ -83,5 +83,16 @@ export function useDeskActions(work: Pick<ReturnType<typeof useWork>, "data" | "
     </div>;
   }
   const split = (it: DeskMatter) => <button type="button" disabled={busy} onClick={() => void apply([it], "split")}>{t`拆开`}</button>;
-  return { batch, controls, errors, split };
+  /** In a batch: a whole group at once, also what is folded away. The count says how many. */
+  function whole(rows: DeskMatter[], onAll: () => void) {
+    const keys = rows.filter(eligible).map(key);
+    if (!selection || keys.length < 2) return null;
+    const all = keys.every(k => selection.includes(k));
+    return <button type="button" className="hm-to ax-task-rest" data-desk-whole disabled={busy} onClick={() => {
+      const others = selection.filter(k => !keys.includes(k));
+      select(all ? others : [...others, ...keys]);
+      if (!all) onAll(); // he sees what he has ticked
+    }}>{all ? t`取消全选` : t`全选 ${keys.length} 件`}</button>;
+  }
+  return { batch, controls, errors, split, whole };
 }

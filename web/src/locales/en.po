@@ -3485,6 +3485,11 @@ msgstr "Group muted"
 msgid "全选"
 msgstr "Select all"
 
+#. placeholder {0}: keys.length
+#: src/components/home/DeskActions.tsx
+msgid "全选 {0} 件"
+msgstr "Select all {0}"
+
 #: src/pages/RepositoryImport.tsx
 msgid "全选可导入仓库"
 msgstr "Select all importable repositories"
@@ -5053,6 +5058,10 @@ msgstr "Cancel"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消 {0} 的升级"
 msgstr "Cancel the update of {0}"
+
+#: src/components/home/DeskActions.tsx
+msgid "取消全选"
+msgstr "Clear selection"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"

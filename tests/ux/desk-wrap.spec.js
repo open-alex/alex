@@ -135,7 +135,21 @@ for (const width of [1440, 390]) {
       await expect(batch).toContainText("已选 1 件");
       await button(batch, "完成").click({ trial: true });
       await button(batch, "放下").click({ trial: true });
+      // The whole group at once, with a few taken out again.
+      await button(review, "收起").click();
+      await button(review, "全选 44 件").click();
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(44);
+      await expect(batch).toContainText("已选 44 件");
+      await review.getByRole("checkbox").first().uncheck();
+      await expect(batch).toContainText("已选 43 件");
+      await button(review, "全选 44 件").click();
+      await button(panel.locator("[data-task-group=failed]"), "全选 5 件").click();
+      await expect(batch).toContainText("已选 49 件");
+      await capture(page, "whole-" + width);
+      await button(review, "取消全选").click();
+      await expect(batch).toContainText("已选 5 件");
       await button(batch, "取消").click();
+      await expect(panel.locator("[data-desk-whole]")).toHaveCount(0);
       await button(review, "收起").click();
       await expect(review.locator("[data-desk-matter]")).toHaveCount(5);
     });

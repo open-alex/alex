@@ -68,6 +68,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
     </button>;
     if (state === "owner") return (
       <AgentInbox key={state} title={name} count={all.length} data-owner-card>
+        {settle.whole(all, () => setMore(open => open.includes(state) ? open : [...open, state]))}
         <div className="ui-ai__cards">{visible.map(row)}</div>{toggle}
         {!all.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
       </AgentInbox>
@@ -77,6 +78,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
     return (
       <details key={state} open={state !== "unverified" && state !== "answer_only"} data-task-group={state} className="ax-task-other" data-doing-card={state === "doing" || undefined}>
         <summary className="ax-task-label"><Icon name="chev" className="xs" />{name}<span>{all.length + extra}</span></summary>
+        {settle.whole(all, () => setMore(open => open.includes(state) ? open : [...open, state]))}
         {visible.map(row)}{toggle}{nested}
       </details>
     );
