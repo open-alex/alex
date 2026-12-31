@@ -2088,6 +2088,10 @@ msgstr "Handoff source"
 msgid "交接清单 · 最新进度"
 msgstr "Handoff list · latest progress"
 
+#: src/components/chat/DeskTask.tsx
+msgid "交接详情"
+msgstr "Handoff details"
+
 #: src/components/OwnerAsk.tsx
 msgid "交给原事项"
 msgstr "Hand to the original mission"
@@ -4561,6 +4565,7 @@ msgstr "Reason"
 msgid "原因（可选）"
 msgstr "Reason (optional)"
 
+#: src/components/chat/DeskTask.tsx
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "Original chat"
@@ -8046,6 +8051,10 @@ msgstr "The Hub could not send the program."
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台没能把重启指令送到。"
 msgstr "The Hub could not deliver the restart order."
+
+#: src/components/chat/DeskTask.tsx
+msgid "总台派来的"
+msgstr "From the front desk"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台版本"
@@ -12979,6 +12988,7 @@ msgstr "Changed right in your directory"
 msgid "直接用它"
 msgstr "Use it as it is"
 
+#: src/components/chat/DeskTask.tsx
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "Related chats"
@@ -17019,6 +17029,10 @@ msgstr "Acceptance criteria (one per line)"
 #: src/components/home/TaskOutcome.tsx
 msgid "验收条件已全部勾选"
 msgstr "All acceptance criteria checked"
+
+#: src/components/chat/DeskTask.tsx
+msgid "验收要求"
+msgstr "Acceptance criteria"
 
 #: src/components/models/modelUtils.ts
 msgid "高"

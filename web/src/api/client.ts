@@ -1945,6 +1945,7 @@ export const api = {
       handover?: Handover;
       flows?: WorkFlow[];
       /** The conversation this one was opened from. */
+      desk_task?: { message: string; title: string; source?: string; reply?: string };
       came_from?: { id: string; title: string };
       /** What was said before it was branched off there. */
       branch?: BranchView;
