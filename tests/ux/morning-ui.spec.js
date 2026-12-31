@@ -62,7 +62,7 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     await expect(node(page, "thr_mail3")).toHaveAccessibleName(/进行中/);
     await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
     // 菜单上也只有一个数：等本人处理的。没看过的不再另写一个。
-    const owner = width < 768 ? page.locator(".mob-bnav [data-owner-count]").first() : page.locator('.hm-nav a[href="/progress"] [data-owner-count]');
+    const owner = width < 768 ? page.locator(".mob-bnav [data-owner-count]").first() : page.locator('.hm-nav a[href="/"] [data-owner-count]');
     await expect(owner).toHaveText("2");
     await expect(page.locator("[data-unread][role=img]")).toHaveCount(0);
     await expect(page.locator(".sb-seg [data-v=run] .num"), "在做的、排队的、等条件的都在这一类里，数和点开看到的一样").toHaveText("4");

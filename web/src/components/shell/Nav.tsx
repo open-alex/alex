@@ -1,3 +1,5 @@
+import { Button } from "@/components/affect/button-clean";
+import { Switch } from "@/components/affect/switch-clean";
 import { t } from "@lingui/core/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Link } from "wouter";
@@ -6,7 +8,7 @@ import { Icon } from "@/components/look/Icon";
 import { LookPortal } from "@/components/look/Look";
 import { Item, Line, Menu, Sheet, useFocus, useKeys, useOutside } from "@/components/look/Menu";
 import { Slides } from "./motion";
-import { arranged, BAR, CUT, cut, HOME, pageOf, same, usual, type Page } from "./pages";
+import { arranged, BAR, CUT, cut, HOME, menuOf, pageOf, same, usual, type Page } from "./pages";
 import { toast } from "./Toast";
 import { useLayout } from "./useLayout";
 import { flipped, moved, slots, useSorting } from "./useSorting";
@@ -20,10 +22,7 @@ export function Nav({ at, owner }: { at: Page; owner: number }) {
   const [menu, setMenu] = useState({ open: false, path: HOME });
   const [setting, setSetting] = useState(false);
 
-  const store = (list: string[], open: boolean) => {
-    const [order, more] = same(list, usual) ? [[], []] : cut(list);
-    save({ menu: { order, more, open } });
-  };
+  const store = (list: string[], open: boolean) => save({ menu: menuOf(list, open) });
   const put = (list: string[] | undefined, path?: string) => {
     if (!list) return;
     store(list, opened);
@@ -44,7 +43,8 @@ export function Nav({ at, owner }: { at: Page; owner: number }) {
   }, [dragging, peek]);
   const here = at.under ?? at.path;
   const [shutAt, setShutAt] = useState("");
-  const open = more.length > 0 && (opened || peek || (more.includes(here) && shutAt !== here));
+  // 全部留在常用区时，隐藏「更多」，仍保留末尾的调整入口。
+  const open = !more.length || opened || peek || (more.includes(here) && shutAt !== here);
   useEffect(() => setShutAt((was) => (was === here ? was : "")), [here]);
   const turn = () => {
     setShutAt(open ? here : "");
@@ -69,14 +69,14 @@ export function Nav({ at, owner }: { at: Page; owner: number }) {
   const line = (path: string) => {
     const { name, icon } = pageOf(path);
     return (
-      <Link key={path} href={path} className="act" draggable={false} data-p={path} data-drag={dragging === path ? "" : undefined} aria-current={path === here ? "page" : undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+      <Link key={path} href={path} className="act" draggable={false} data-p={path} data-drag={dragging === path ? "" : undefined} aria-current={path === here && (open || order.includes(path)) ? "page" : undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
         onKeyDown={(e) => onKeyDown(e, path)} onContextMenu={(e) => {
           e.preventDefault();
           row.current = e.currentTarget;
           setMenu({ open: true, path });
         }}>
         <span className="act-ic"><Icon name={icon} className="" /></span><span className="act-t">{name}</span>
-        {path === "/progress" && <OwnerCount n={owner} />}
+        {path === HOME && <OwnerCount n={owner} />}
       </Link>
     );
   };
@@ -84,22 +84,21 @@ export function Nav({ at, owner }: { at: Page; owner: number }) {
   const step = (by: -1 | 1) => moved(kept, menu.path, by);
   return (
     <>
-    <Slides of={list.join() + !!dragging} ms={260} find={() => [...slots(box.current!), ...[box.current!.querySelector<HTMLElement>(".hm-nav-set"), document.querySelector<HTMLElement>(".look .sb > .sbb")].flatMap((el, i) => (el ? [["below " + i, el] as const] : []))]}>
+    <Slides of={list.join() + !!dragging} ms={210} find={() => [...slots(box.current!), ...[box.current!.querySelector<HTMLElement>(".hm-nav-set"), document.querySelector<HTMLElement>(".look .sb > .sbb")].flatMap((el, i) => (el ? [["below " + i, el] as const] : []))]}>
       <nav ref={box} className="sb-top hm-nav" data-sorting={dragging ? "" : undefined} aria-label={t`页面`} onPointerDown={onPointerDown}>
         <div className="hm-nav-list" data-l="top">{order.map(line)}</div>
-        <button type="button" className="act hm-nav-more" data-p={CUT} hidden={!more.length && !dragging} aria-expanded={open} aria-controls="hm-nav-rest" aria-current={!open && more.includes(here) ? "page" : undefined} onClick={turn}>
+        <Button variant="ghost" size="sm" className="act hm-nav-more" data-p={CUT} hidden={!more.length && !dragging} aria-expanded={open} aria-controls="hm-nav-rest" aria-current={!open && more.includes(here) ? "page" : undefined} onClick={turn}>
           <span className="act-ic"><Icon name="chev" /></span><span className="act-t">{t`更多`}</span>
-          {!open && more.includes("/progress") && <OwnerCount n={owner} />}
-        </button>
+        </Button>
         <div className="hm-fold" id="hm-nav-rest" data-open={open} inert={!open}>
           <div className="hm-nav-list" data-l="rest">
             {more.map(line)}
-            <button type="button" className="act hm-nav-set" aria-haspopup="dialog" aria-expanded={setting} onClick={(e) => {
+            <Button variant="ghost" size="sm" className="act hm-nav-set" aria-haspopup="dialog" aria-expanded={setting} onClick={(e) => {
               row.current = e.currentTarget;
               setSetting(!setting);
             }}>
               <span className="act-ic"><Icon name="sort" /></span><span className="act-t">{t`调整菜单`}</span>
-            </button>
+            </Button>
           </div>
         </div>
         <span className="sr-only" aria-live="polite">{said}</span>
@@ -164,7 +163,7 @@ function NavSetBox({ open, onClose, anchor, nav, list, put }: Beside) {
       <div className="hm-ns-head">
         <b>{t`调整菜单`}</b>
         <Usual list={list} put={put} onDone={() => box.current!.focus()} />
-        <button type="button" className="ibtn sm" data-first aria-label={t`关闭`} onClick={onClose}><Icon name="x" /></button>
+        <Button variant="ghost" size="sm" className="ibtn sm" data-first aria-label={t`关闭`} onClick={onClose}><Icon name="x" /></Button>
       </div>
       <p className="hm-ns-note">{t`拖动排顺序，关掉的收进「更多」。在左栏里直接拖也行。手机底栏放前 ${BAR} 个。`}</p>
       <Rows list={list} put={put} grip=".hm-ns-grip, .act-ic, .act-t" />
@@ -187,11 +186,11 @@ export function NavSheet({ list, put, ...sheet }: Setting) {
 
 function Usual({ list, put, onDone }: Pick<Setting, "list" | "put"> & { onDone?: () => void }) {
   return (
-    <button type="button" className="btn xs ghost" disabled={same(list, usual)} onClick={() => {
+    <Button variant="ghost" size="sm" className="btn xs ghost" disabled={same(list, usual)} onClick={() => {
       put(usual);
       toast(t`菜单恢复成默认的样子`, { act: { name: t`撤销`, run: () => put(list) } });
       onDone?.();
-    }}>{t`恢复默认`}</button>
+    }}>{t`恢复默认`}</Button>
   );
 }
 
@@ -204,7 +203,7 @@ function Rows({ list: kept, put, grip }: Pick<Setting, "list" | "put"> & { grip:
   const follow = useRef<{ path: string; at: number }>(undefined);
   useLayoutEffect(() => {
     if (!follow.current) return;
-    const own = [...rows.current!.querySelectorAll<HTMLButtonElement>(`[data-p="${follow.current.path}"] button`)];
+    const own = [...rows.current!.querySelectorAll<HTMLButtonElement | HTMLInputElement>(`[data-p="${follow.current.path}"] :is(button, input)`)];
     const to = own[follow.current.at];
     (to && !to.disabled ? to : own.find((b) => !b.disabled))?.focus({ preventScroll: true });
     follow.current = undefined;
@@ -214,7 +213,7 @@ function Rows({ list: kept, put, grip }: Pick<Setting, "list" | "put"> & { grip:
     put(next, path);
   };
   return (
-    <Slides of={list.join()} ms={260} find={() => slots(rows.current!)}>
+    <Slides of={list.join()} ms={210} find={() => slots(rows.current!)}>
       <div ref={rows} className="hm-ns-list" data-sorting={dragging ? "" : undefined} onPointerDown={onPointerDown}>
         {list.map((path, i) => {
           if (path === CUT) return <div key={path} className="hm-ns-cut" data-p={CUT}><span>{t({ message: "收进更多", context: "调整菜单里的分隔" })}</span></div>;
@@ -223,9 +222,9 @@ function Rows({ list: kept, put, grip }: Pick<Setting, "list" | "put"> & { grip:
             <div key={path} className="hm-ns-row" data-p={path} data-drag={dragging === path ? "" : undefined}>
               <span className="hm-ns-grip" aria-hidden="true"><Icon name="grip" className="" /></span>
               <span className="act-ic"><Icon name={icon} className="" /></span><span className="act-t">{name}</span>
-              <button type="button" className="ibtn sm" aria-label={t`${name} 上移`} disabled={!up} onClick={() => press(path, 0, up)}><Icon name="up" className="xs" /></button>
-              <button type="button" className="ibtn sm" aria-label={t`${name} 下移`} disabled={!down} onClick={() => press(path, 1, down)}><Icon name="down" className="xs" /></button>
-              <button type="button" className="switch" role="switch" aria-checked={i < shown} aria-label={t`${name} 留在菜单里`} disabled={path === HOME} title={path === HOME ? t`总台一直留在菜单里` : undefined} onClick={() => press(path, 2, flipped(list, path))} />
+              <Button variant="ghost" size="sm" className="ibtn sm" aria-label={t`${name} 上移`} disabled={!up} onClick={() => press(path, 0, up)}><Icon name="up" className="xs" /></Button>
+              <Button variant="ghost" size="sm" className="ibtn sm" aria-label={t`${name} 下移`} disabled={!down} onClick={() => press(path, 1, down)}><Icon name="down" className="xs" /></Button>
+              <Switch checked={i < shown} aria-label={t`${name} 留在菜单里`} disabled={path === HOME} title={path === HOME ? t`总台一直留在菜单里` : undefined} onChange={() => press(path, 2, flipped(list, path))} />
             </div>
           );
         })}

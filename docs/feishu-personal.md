@@ -6,7 +6,7 @@
 
 只接入组织和账号持有人允许集中存储、离线阅读和备份的资料。接入前要核对网关留存、模型处理位置、Hub 和备份的访问范围。连接本身不会改变飞书侧的权限。没有可用来源时不要用机器人的历史代替。
 
-在运行采集 Node 的设备上，找到该节点的目录（与 `connectors.json` 同级），准备 `feishu-sources.json`。它是设备端允许的只读来源列表。只让运行 Node 的账号访问该文件。下面是配置格式示例，所有标识均需替换。
+在运行采集 Node 的设备上，找到该节点的目录（与 `connectors.json` 同级），准备 `feishu-sources.json`。它是设备端允许的只读来源列表。只让运行 Node 的账号访问该文件。以下是一个试点配置。使用获准的网关地址，按实际范围填写会话编号。
 
 ```json
 [
@@ -14,9 +14,7 @@
     "Name": "work",
     "Provider": "openlark",
     "URL": "wss://gateway.example.org/v0/agent",
-    "TokenEnv": "ALEX_FEISHU_READER",
-    "Tenant": "tenant-id",
-    "Account": "user-id",
+    "TokenFile": "openlark-reader.token",
     "Chats": ["chat-id"],
     "Exclude": [],
     "HistoryDays": 0,
@@ -27,14 +25,16 @@
 ]
 ```
 
-- 使用已授权的 OpenLark Gateway v0 接口。通过采集设备的受保护环境注入专用只读凭据，配置文件只写环境变量名。远端使用 WSS，回环地址可用 WS。需要 `changes.v1` 和 `messages.read`，有写权限的凭据不接受。账号和租户填网关握手返回的 ID。
+- 使用已授权的 OpenLark Gateway v0 接口。远端使用 WSS，回环地址可用 WS。需要 `changes.v1` 和 `messages.read`。写权限和未识别的权限会被拒绝。
+- 专用只读凭据由网关管理者单独签发。`TokenFile` 只填与配置同目录、以 `.token` 结尾的文件名。文件应为权限 `0600` 的普通文件，内容只有一行凭据，不得使用软链接。也可沿用已有的 `TokenEnv` 环境变量名，两者只能选一个。网页、聊天和配置中都不要填写凭据值。不要复用有写权限的 Steve 凭据。
+- OpenLark 可同时省略 `Tenant` 和 `Account`，从网关握手获取。也可同时指定，将实际身份限制在给定账号。预览只握手，不读取消息、日程或文档。确认时重新核对原设备、来源、租户、账号和范围，任何变化都要重新预览。凭据轮换不改变来源和身份时不必重建档案。
 - `Chats` 是个人消息范围，使用网关的会话 ID。空列表表示全部获准会话。排除项优先。`HistoryDays` 默认 0，从绑定时开始。大于 0 时按会话逐页补历史，不能超过保留期。未指定会话的历史导入还需要 `chats.read`。首次补拉和回显不触发任务。
 - `Calendar` 需要 `calendar.read`，接收日程变更，每小时核对过去 7 天至未来 30 天的可见日程。`Documents` 需要 `docs.read`，获取近期可读文档标题。可在 `DocIDs` 单独指定允许留存正文的 docx 对象，最多 30 份，同时需要复制与导出许可。媒体只记占位。没有证据证明完整覆盖的来源，不能用于判定某人还未回复。
-- 页面选择采集设备，填写来源名称并点「核对授权范围」，核对账号、数据范围和保留天数。确认后开始归档。同一租户和账号只启用一个来源。采集端更换配置会使旧绑定停止同步。确认前不会启动常驻采集。
+- 页面选择采集设备，从设备返回的名称中选取来源并点「核对授权范围」，核对账号、数据范围和保留天数。确认后开始归档。同一租户和账号只启用一个来源。采集端更换配置会使旧绑定停止同步。确认前不会启动常驻采集。
 
 ## LarkAgentX 适配契约
 
-接入已有的设备端只读桥。上游 LarkAgentX 本身不直接提供这里的 SDK 工具，安装 Persona 插件也不会自动导入 Alex。桥需在本机 `connectors.json` 登记为 stdio 服务。来源配置中 `Provider` 设为 `larkagentx`，用 `Service`、`Definition` 和 `ToolDigest` 代替 URL 与环境变量名，分别填写该服务名、经本机核对的连接定义指纹和工具定义指纹。不要把原始事件工具开放给通用模型。
+接入已有的设备端只读桥。上游 LarkAgentX 本身不直接提供这里的 SDK 工具，安装 Persona 插件也不会自动导入 Alex。桥需在本机 `connectors.json` 登记为 stdio 服务。来源配置中 `Provider` 设为 `larkagentx`，用 `Service`、`Definition` 和 `ToolDigest` 代替 URL 与凭据配置，并指定 Tenant、Account，分别填写该服务名、经本机核对的连接定义指纹和工具定义指纹。不要把原始事件工具开放给通用模型。
 
 桥实现 alex-sdk 0.1 的 `events_next`，接受 `protocol` 和 `cursor`。每次返回一个事件和下一位置，到末尾返回空事件并保留位置。来源名必须一致，事件需要稳定 ID、时间、会话、来源类别和 `message`、`calendar`、`document` 或 `gap` 类型。data 中以字符串传递 tenant、account、object_id、sender、sender_type、direction、thread、parent、text、op 和 metadata。只有 live、create、incoming 且对端是他人的用户消息才可能派工。桥负责按已同意的历史区间提供补拉。该接入需要兼容桥，不能据此推断任一企业账号已可使用。
 

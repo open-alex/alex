@@ -29,7 +29,7 @@ export function Menu(props: Props) {
   return phone ? <Sheet {...props} className="pop-rsheet"><div className="hm-menu" {...(role === "menu" && { role, "aria-label": props.title })}>{children}</div></Sheet> : <Pop {...props} role={role}>{children}</Pop>;
 }
 
-const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("button:not(:disabled, [aria-disabled=true]), input, a[href]")].filter((el) => !el.closest("[inert]"));
+const inside = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(":is(button, input, a[href]):not(:disabled, [aria-disabled=true])")].filter((el) => !el.closest("[inert]"));
 
 /** 上下键在选项里走，Tab 不走出去，Esc 关上。 */
 export function useKeys(box: RefObject<HTMLElement | null>, onClose: () => void, role: "menu" | "dialog") {

@@ -668,8 +668,8 @@ msgid "{disp} 会话"
 msgstr "{disp} 会话"
 
 #: src/components/shell/Tree.tsx
-msgid "{elsewhere} 件在「事项」里"
-msgstr "{elsewhere} 件在「事项」里"
+msgid "{elsewhere} 件在「全部进度」里"
+msgstr "{elsewhere} 件在「全部进度」里"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "{events} 次 · {threads} 条对话"
@@ -1895,8 +1895,8 @@ msgid "个人设置暂不可用"
 msgstr "个人设置暂不可用"
 
 #: src/pages/PersonalFeishu.tsx
-msgid "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
-msgstr "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
+msgid "个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。"
+msgstr "个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "个人飞书档案"
@@ -2095,6 +2095,10 @@ msgstr "五"
 msgid "交付核验"
 msgstr "交付核验"
 
+#: src/components/shell/pages.ts
+msgid "交付物"
+msgstr "交付物"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "交接来源"
 msgstr "交接来源"
@@ -2162,6 +2166,10 @@ msgstr "仅发现，未授权执行"
 #: src/pages/health/HealthPage.tsx
 msgid "仅异常"
 msgstr "仅异常"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "仅归档，不调用模型或代发"
+msgstr "仅归档，不调用模型或代发"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
@@ -3432,9 +3440,9 @@ msgstr "全部 {0} 个档位主选就绪 · {readyHarnessCount} 类执行器在�
 msgid "全部 {all}"
 msgstr "全部 {all}"
 
+#: src/components/shell/pages.ts
 #: src/pages/ResultsPage.tsx
 #: src/pages/WorkHeader.tsx
-#: src/shell/CommandPalette.tsx
 msgid "全部事项"
 msgstr "全部事项"
 
@@ -3501,6 +3509,10 @@ msgstr "全部设备"
 #: src/pages/ModelsPage.tsx
 msgid "全部设备刷新"
 msgstr "全部设备刷新"
+
+#: src/components/shell/pages.ts
+msgid "全部进度"
+msgstr "全部进度"
 
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
@@ -8425,6 +8437,10 @@ msgstr "意见"
 msgid "成功"
 msgstr "成功"
 
+#: src/components/shell/pages.ts
+msgid "成果"
+msgstr "成果"
+
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "我"
@@ -9424,6 +9440,7 @@ msgstr "推荐"
 msgid "推进事项"
 msgstr "推进事项"
 
+#: src/components/shell/pages.ts
 #: src/pages/MissionsPage.tsx
 msgid "推进记录"
 msgstr "推进记录"
@@ -9513,10 +9530,6 @@ msgstr "插件文件没有变化"
 msgid "插话"
 msgstr "插话"
 
-#: src/components/shell/Frame.tsx
-msgid "搜一件事，或者说过的话"
-msgstr "搜一件事，或者说过的话"
-
 #: src/shell/CommandPalette.tsx
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "搜一件事、一页，或者你说过的话"
@@ -9533,6 +9546,7 @@ msgstr "搜仓库，或粘贴目录路径"
 msgid "搜仓库或粘贴路径"
 msgstr "搜仓库或粘贴路径"
 
+#: src/components/shell/Frame.tsx
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
@@ -10325,6 +10339,10 @@ msgstr "无标签"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "无每会话工具挂载"
 msgstr "无每会话工具挂载"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
+msgstr "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
 
 #. placeholder {0}: (capQ.error as Error)?.message || t`请求失败`
 #: src/components/models/CapabilitiesMatrixCard.tsx
@@ -11845,6 +11863,10 @@ msgstr "正在推进"
 #: src/components/chat/HandoverCard.tsx
 msgid "正在收尾"
 msgstr "正在收尾"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "正在查找来源"
+msgstr "正在查找来源"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "正在查看备份状态…"
@@ -13400,6 +13422,7 @@ msgid "目录超过文件或容量限制"
 msgstr "目录超过文件或容量限制"
 
 #: src/components/MissionActions.tsx
+#: src/components/shell/pages.ts
 msgid "目标"
 msgstr "目标"
 
@@ -15970,8 +15993,8 @@ msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看
 msgstr "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。"
 
 #: src/components/shell/Tree.tsx
-msgid "还有 {elsewhere} 件在「事项」里"
-msgstr "还有 {elsewhere} 件在「事项」里"
+msgid "还有 {elsewhere} 件在「全部进度」里"
+msgstr "还有 {elsewhere} 件在「全部进度」里"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"
@@ -16458,6 +16481,10 @@ msgstr "这台设备还没安装 Alex？"
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "这台设备还没安装 Alex？去安装"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。"
+msgstr "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。"
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 msgstr "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
@@ -16893,6 +16920,10 @@ msgstr "选择{label}"
 msgid "选择另一事项"
 msgstr "选择另一事项"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "选择只读来源"
+msgstr "选择只读来源"
+
 #: src/pages/MissionsPage.tsx
 msgid "选择对话，写下这次要做的事。执行后在这里查看结果。"
 msgstr "选择对话，写下这次要做的事。执行后在这里查看结果。"
@@ -17125,6 +17156,10 @@ msgstr "重新扫描"
 #: src/pages/ChannelsPage.tsx
 msgid "重新扫码接入"
 msgstr "重新扫码接入"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "重新查找"
+msgstr "重新查找"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx

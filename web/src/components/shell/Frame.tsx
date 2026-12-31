@@ -1,3 +1,4 @@
+import { Button } from "@/components/affect/button-clean";
 import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
@@ -56,8 +57,8 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
     <LookRoot className="sh-frame" left={left} right={right}>
       <div className="hd-left" inert={!left}>
         <div className="hd-row">
-          <button type="button" className="app-name" aria-label={t`回到总台`} onClick={() => navigate(HOME)}><AlexFace {...alex} size={17} tile /><span className="ell">{alex.name}</span></button>
-          <button ref={inner} type="button" className="ibtn" data-act="toggle-left" aria-pressed="true" aria-label={toggle} title={toggle} onClick={turn}><Icon name="panelL" /></button>
+          <Button variant="ghost" type="button" className="app-name" aria-label={t`回到总台`} onClick={() => navigate(HOME)}><AlexFace {...alex} size={24} tile /><span className="ell">{alex.name}</span></Button>
+          <Button variant="ghost" ref={inner} type="button" className="ibtn" data-act="toggle-left" aria-pressed="true" aria-label={toggle} title={toggle} onClick={turn}><Icon name="panelL" /></Button>
         </div>
       </div>
       <header ref={top} className="topbar">
@@ -66,7 +67,7 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots }: {
       </header>
       <aside className="sb" id="sidebar" aria-label={t`左侧栏`} inert={!left}>
         <div className="sb-top">
-          <button type="button" className="sb-filter lead hm-find" title={t`搜索 (⌘K)`} onClick={() => openPalette()}><Icon name="search" /><span>{t`搜一件事，或者说过的话`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></button>
+          <Button variant="ghost" type="button" className="sb-filter lead hm-find" title={t`搜索 (⌘K)`} onClick={() => openPalette()}><Icon name="search" /><span>{t`搜索`}</span><span className="kbd"><span className="kbd-caps" aria-hidden="true"><kbd className="kbd-k">⌘</kbd><kbd className="kbd-k">K</kbd></span></span></Button>
         </div>
         <Nav at={pageAt(pathname)} owner={owner} />
         <Tree list={list} owner={owner} current={threadAt(pathname)} />

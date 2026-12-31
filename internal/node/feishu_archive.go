@@ -12,6 +12,12 @@ import (
 // A local LarkAgentX bridge must implement the read half of alex-sdk 0.1.
 // Its connection pin and tool definition come from the device, not an RPC.
 func (d *Daemon) personalPage(ctx context.Context, q larkarchive.Request) (any, error) {
+	if q.List {
+		if q.Pin != "" || q.Name != "" || q.Cursor != "" {
+			return nil, larkarchive.ErrSource
+		}
+		return larkarchive.SourceNames(d.cfg.NodeDir)
+	}
 	return larkarchive.Read(ctx, d.cfg.NodeDir, q, func(ctx context.Context, c larkarchive.Config, cursor string) (larkarchive.Page, error) {
 		res := connector.Run(ctx, d.cfg.NodeDir, connector.Request{Ref: connector.Ref{Name: c.Service, Kind: "stdio", Pin: c.Definition}, Tool: "events_next", Digest: c.ToolDigest, Args: map[string]any{"protocol": "0.1", "cursor": cursor}})
 		var page struct {

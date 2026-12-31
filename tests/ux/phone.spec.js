@@ -1,4 +1,4 @@
-import { test, expect, expectMenuChoices, capture, bar, openMore, openSearch, searchBox, visit } from "./fixture.js";
+import { test, expect, expectMenuChoices, capture, settledPanel, bar, openMore, openSearch, searchBox, visit } from "./fixture.js";
 import { frames, NOW, sample, still } from "./sidebar.js";
 
 // 手机的外壳：底栏、从它拉出来的「对话」和「更多」。放哪几页、树长什么样，和电脑上的左栏是同一份。
@@ -10,7 +10,7 @@ const drawer = (page) => page.getByRole("dialog", { name: "对话", exact: true 
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单", exact: true });
 const talks = (page) => drawer(page).locator("[data-thread]");
 const count = (page) => page.locator("[data-owner-count]:visible");
-const PAGES = ["/", "/progress", "/missions", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/telemetry"];
+const PAGES = ["/", "/progress", "/missions", "/results", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/telemetry"];
 
 for (const theme of ["light", "dark"])
   test.describe("域名入口 " + theme, () => {
@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"])
       await page.clock.install({ time: new Date(NOW) });
       const { layout } = await sample(page);
       await page.goto("/");
-      await expect.poll(() => tabs(page)).toBe("总台 事项 对话 项目 更多");
+      await expect.poll(() => tabs(page)).toBe("总台 对话 事项 成果 更多");
       await expect(tab(page, "总台")).toHaveAttribute("aria-current", "page");
       await expect(count(page), "1 件等批准，1 件没做完").toHaveText("2");
       await expect(page).toHaveTitle("(2) Alex");
@@ -41,21 +41,24 @@ for (const theme of ["light", "dark"])
       expect(fill.actual).toBe(fill.expected);
       await expect(drawer(page).getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ })).toHaveText("等你2");
       await expect(drawer(page).getByRole("treeitem", { level: 1 }).locator(".n")).toHaveText(["阅读小站", "家里", "工作", "账本", "没归项目"]);
-      await still(page);
+      // 等抽屉和列表排好，不等「等你」标记的多次脉冲。
+      await settledPanel(drawer(page), { parentDialog: true });
+      await drawer(page).evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true })
+        .filter(a => a.effect.getComputedTiming().endTime < 2000).map(a => a.finished)));
       await capture(page, "talks");
       await drawer(page).locator('[data-thread="thr_photo"] a').click();
       await expect(page).toHaveURL("/c/thr_photo");
       await expect(drawer(page)).toHaveCount(0);
       await expect(tab(page, "对话")).toHaveAttribute("aria-current", "page");
 
-      // 事项收进更多以后，数露在更多上，里面那一行也写着。
-      layout.menu = { order: ["/", "/projects"], more: ["/progress", "/c"], open: false };
+      // 自选顺序把总台排在第五以后，数露在更多上，里面那一行也写着。
+      layout.menu = { order: ["/projects", "/progress", "/nodes", "/settings", "/"], more: ["/c"], open: false };
       await page.goto("/");
-      await expect.poll(() => tabs(page)).toBe("总台 项目 更多");
+      await expect.poll(() => tabs(page)).toBe("项目 全部进度 设备 设置 更多");
       await expect(count(page)).toHaveCount(1);
       await expect(tab(page, "更多").locator("[data-owner-count]")).toHaveText("2");
       const more = await openMore(page);
-      await expect(more.getByRole("menuitem", { name: /^事项/ })).toHaveText("事项等你 2 件");
+      await expect(more.getByRole("menuitem", { name: /^总台/ })).toHaveText("总台等你 2 件");
       await still(page);
       await capture(page, "more");
       // 对话不在底栏上，从更多里一样拉得出来。
@@ -115,8 +118,8 @@ test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个�
   await expectMenuChoices(panel(page));
   await still(page);
   await capture(page, "panel");
-  await panel(page).getByRole("button", { name: "自动化 上移" }).click();
-  await expect.poll(() => tabs(page)).toBe("总台 事项 对话 自动化 更多");
+  await panel(page).getByRole("button", { name: "项目 上移" }).click();
+  await expect.poll(() => tabs(page)).toBe("总台 对话 事项 项目 更多");
   // 按住左边那几个点拖，手指划别处是滚动。
   const spot = async (name) => { const b = await panel(page).locator(".hm-ns-row").filter({ hasText: name }).locator(".hm-ns-grip").boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   await still(page);
@@ -127,14 +130,14 @@ test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个�
   await page.mouse.move(x, to - 6, { steps: 10 });
   await capture(page, "dragging");
   await page.mouse.up();
-  await expect.poll(() => tabs(page)).toBe("总台 设备 事项 对话 更多");
-  await expect.poll(async () => (await (await request.get("/api/v1/settings/layout")).json()).menu?.order?.join(" ")).toBe("/ /nodes /progress /c /automations /projects");
+  await expect.poll(() => tabs(page)).toBe("总台 对话 设备 事项 更多");
+  await expect.poll(async () => (await (await request.get("/api/v1/settings/layout")).json()).menu?.order?.join(" ")).toBe("/ /c /nodes /missions /projects /results");
   await panel(page).getByRole("button", { name: "恢复默认" }).click();
-  await expect.poll(() => tabs(page)).toBe("总台 事项 对话 项目 更多");
+  await expect.poll(() => tabs(page)).toBe("总台 对话 事项 成果 更多");
   await page.getByRole("button", { name: "撤销" }).click();
-  await expect.poll(() => tabs(page), "点得到撤销，没被抽屉盖住").toBe("总台 设备 事项 对话 更多");
+  await expect.poll(() => tabs(page), "点得到撤销，没被抽屉盖住").toBe("总台 对话 设备 事项 更多");
   await page.reload();
-  await expect.poll(() => tabs(page)).toBe("总台 设备 事项 对话 更多");
+  await expect.poll(() => tabs(page)).toBe("总台 对话 设备 事项 更多");
 });
 
 test("写字的时候底栏让开，写完回来；关上抽屉焦点回到点开它的地方", async ({ page }) => {
@@ -170,7 +173,7 @@ test("抽屉开着按返回，换了页，抽屉也收起来", async ({ page }) 
   await sample(page);
   await page.goto("/");
   await tab(page, "事项").click();
-  await expect(page).toHaveURL(/\/progress$/);
+  await expect(page).toHaveURL(/\/missions$/);
   await bar(page).getByRole("button", { name: /对话$/ }).click();
   await expect(page.locator(".rsheet")).toBeVisible();
   await page.goBack();

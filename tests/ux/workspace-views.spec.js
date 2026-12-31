@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, visit } from "./fixture.js";
 for (const width of [390, 1440])
   test(
     width + "px 事项概览、筛选和详情共享标识与状态，未配置渠道也能工作",
@@ -12,7 +12,7 @@ for (const width of [390, 1440])
         expect(r.ok()).toBeTruthy();
       }
       await page.goto("/");
-      await page.getByRole("link", { name: "事项", exact: true }).click();
+      await visit(page, "全部进度");
       await expect(
         page.getByRole("link", { name: "进度概览", exact: true }),
       ).toHaveAttribute("aria-current", "page", { timeout: 3000 });

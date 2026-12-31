@@ -32,18 +32,27 @@ export function useProjectOrder(box: RefObject<HTMLElement | null>, shown: strin
   const onPointerDown = (e: Press) => {
     const row = (e.target as Element).closest<HTMLElement>(".row.ws"), id = row?.closest<HTMLElement>("[data-place]")?.dataset.place;
     if (!row || !id) return;
+    const tree = box.current!, list = row.closest<HTMLElement>(".hm-tree-list")!;
     let to: number | undefined;
     stop.current = carry(e, row, row.querySelector(".n")!.textContent!, {
       onStart: () => setDrag({ id }),
       onStep: (x, y) => {
-        const all = [...box.current!.querySelectorAll("[data-place]")].map((el) => el.getBoundingClientRect()), pane = box.current!.getBoundingClientRect();
+        const all = [...tree.querySelectorAll("[data-place]")].map((el) => el.getBoundingClientRect()), pane = tree.getBoundingClientRect();
+        if (!all.length) return;
         // 摊开的一组很高，看离哪条边近，不看过没过它的一半。
         const edges = [...all.map((r) => r.top), all.at(-1)!.bottom], own = latest.current.shown.indexOf(id);
         const near = edges.reduce((best, edge, i) => (Math.abs(edge - y) < Math.abs(edges[best]! - y) ? i : best), 0);
         const next = x < pane.left || x > pane.right || near === own || near === own + 1 ? undefined : near;
+        // 靠边拖动时清单每帧都在滚。落点仍按项目边界算，提示线留在可见区域内。
+        if (next !== undefined) {
+          const view = list.getBoundingClientRect(), group = all[next] ?? all.at(-1)!;
+          const lineTop = Math.max(view.top, Math.min(view.bottom - 2, edges[next]! - 2));
+          tree.style.setProperty("--drop-line-top", (lineTop - group.top) + "px");
+        }
         if (next !== to) setDrag({ id, to: (to = next) });
       },
       onEnd: (keep) => {
+        tree.style.removeProperty("--drop-line-top");
         setDrag(undefined);
         if (keep && to !== undefined) latest.current.put(id, to);
       },

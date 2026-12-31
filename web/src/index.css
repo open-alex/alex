@@ -26,6 +26,12 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+/* A media-query change can reach CSS without firing MediaQueryList.change during reload. */
+#system-theme { position: fixed; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; width: 1px; height: 1px; }
+@media (prefers-color-scheme: dark) {
+  #system-theme { width: 2px; }
+}
+
 /* affectUI dark-mode field contrast alignment */
 :where(.dark, [data-theme="dark"]) :is(.ui-tfc, .ui-tac) {
   --ui-tfc-surface: var(--sunken);

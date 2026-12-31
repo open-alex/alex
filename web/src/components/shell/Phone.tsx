@@ -1,3 +1,4 @@
+import { Button } from "@/components/affect/button-clean";
 import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
@@ -6,7 +7,7 @@ import { LookPortal, LookRoot } from "@/components/look/Look";
 import { Item, Line, Menu, Sheet } from "@/components/look/Menu";
 import { openPalette } from "@/shell/CommandPalette";
 import { NavSheet } from "./Nav";
-import { arranged, BAR, cut, pageAt, pageOf, same, threadAt, usual } from "./pages";
+import { arranged, BAR, cut, HOME, menuOf, pageAt, pageOf, threadAt } from "./pages";
 import { SignOut } from "./SignOut";
 import { useFilingNews } from "./filed";
 import { Toasts } from "./Toast";
@@ -14,10 +15,10 @@ import { Tree } from "./Tree";
 import { useLayout } from "./useLayout";
 import { useTalks } from "./useTalks";
 
-const TALKS = "/c", WORK = "/progress";
+const TALKS = "/c";
 type Open = "" | "talks" | "more" | "set";
 
-/** 手机的外壳：浮在页面上的底栏，和从它上面拉出来的抽屉。放哪几页和左栏的菜单是同一份名单。 */
+/** 手机的外壳：固定底栏，和从它上面拉出来的抽屉。放哪几页和左栏的菜单是同一份名单。 */
 export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   const [pathname, navigate] = useLocation();
   useFilingNews();
@@ -41,8 +42,7 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   };
   const put = (list?: string[]) => {
     if (!list) return;
-    const [order, more] = same(list, usual) ? [[], []] : cut(list);
-    save({ menu: { order, more, open: !!layout.menu?.open } });
+    save({ menu: menuOf(list, !!layout.menu?.open) });
   };
   // 对话不在底栏上时，抽屉是从「更多」里打开的。
   const talks = bar.includes(TALKS) ? from : last;
@@ -53,19 +53,19 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
           <nav className="mob-bnav" aria-label={t`页面`}>
             {bar.map((path) => {
               const { name, icon } = pageOf(path), current = path === here ? "page" : undefined;
-              const face = <Face icon={icon} name={name}>{path === WORK && owner > 0 && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</Face>;
-              return path === TALKS ? <button key={path} ref={from} type="button" className="mob-btab" aria-current={current} aria-haspopup="dialog" aria-expanded={open === "talks"} onClick={() => setOpen("talks")}>{face}</button>
+              const face = <Face icon={icon} name={name}>{path === HOME && owner > 0 && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</Face>;
+              return path === TALKS ? <Button variant="ghost" key={path} ref={from} type="button" className="mob-btab" aria-current={current} aria-haspopup="dialog" aria-expanded={open === "talks"} onClick={() => setOpen("talks")}>{face}</Button>
                 : <Link key={path} href={path} className="mob-btab" aria-current={current} draggable={false}>{face}</Link>;
             })}
-            <button ref={last} type="button" className="mob-btab" aria-current={bar.includes(here) ? undefined : "page"} aria-haspopup="menu" aria-expanded={open === "more"} onClick={() => setOpen("more")}>
-              <Face icon="more" name={t`更多`}>{owner > 0 && !bar.includes(WORK) && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</Face>
-            </button>
+            <Button variant="ghost" ref={last} type="button" className="mob-btab" aria-current={bar.includes(here) ? undefined : "page"} aria-haspopup="menu" aria-expanded={open === "more"} onClick={() => setOpen("more")}>
+              <Face icon="more" name={t`更多`}>{owner > 0 && !bar.includes(HOME) && <span className="hm-count is-tab" data-owner-count aria-hidden="true">{owner}</span>}</Face>
+            </Button>
           </nav>
         </div>
       </div>
       <Sheet open={open === "talks"} onClose={close} anchor={talks} title={t`对话`} role="dialog" bare className="hm-chats"><Talks owner={owner} onLeave={close} /></Sheet>
       <Menu open={open === "more"} onClose={close} anchor={last} title={t`更多`}>
-        {more.map((path) => <Item key={path} icon={pageOf(path).icon} name={pageOf(path).name} sub={path === WORK && owner > 0 && t`等你 ${owner} 件`} aria-current={path === here ? "page" : undefined} onPick={() => go(path)} />)}
+        {more.map((path) => <Item key={path} icon={pageOf(path).icon} name={pageOf(path).name} sub={path === HOME && owner > 0 && t`等你 ${owner} 件`} aria-current={path === here ? "page" : undefined} onPick={() => go(path)} />)}
         {/* 不放最后一格：那一格拉上来正好压在「更多」上，连点两下就退出了。 */}
         <SignOut onPick={close} />
         <Line />

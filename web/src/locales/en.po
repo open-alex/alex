@@ -668,8 +668,8 @@ msgid "{disp} 会话"
 msgstr "{disp, plural, one {{disp} session} other {{disp} sessions}}"
 
 #: src/components/shell/Tree.tsx
-msgid "{elsewhere} 件在「事项」里"
-msgstr "{elsewhere} under Missions"
+msgid "{elsewhere} 件在「全部进度」里"
+msgstr "{elsewhere} under Progress"
 
 #: src/components/telemetry/Patrol.tsx
 msgid "{events} 次 · {threads} 条对话"
@@ -1895,8 +1895,8 @@ msgid "个人设置暂不可用"
 msgstr "Personal settings are unavailable for now"
 
 #: src/pages/PersonalFeishu.tsx
-msgid "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
-msgstr "Personal records stay on the Hub, separate from bot permissions. Archiving alone is on by default. Register a permitted read-only source in feishu-sources.json on the collecting device first."
+msgid "个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。"
+msgstr "Personal records stay on the Hub, separate from bot permissions. Selecting a device lists only source names. Checking the account does not read messages."
 
 #: src/pages/PersonalFeishu.tsx
 msgid "个人飞书档案"
@@ -2095,6 +2095,10 @@ msgstr "Fri"
 msgid "交付核验"
 msgstr "Delivery check"
 
+#: src/components/shell/pages.ts
+msgid "交付物"
+msgstr "Deliverables"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "交接来源"
 msgstr "Handoff source"
@@ -2162,6 +2166,10 @@ msgstr "Found only, not authorized to run"
 #: src/pages/health/HealthPage.tsx
 msgid "仅异常"
 msgstr "Issues only"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "仅归档，不调用模型或代发"
+msgstr "Archive only. No model calls or sending on your behalf."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
@@ -3432,9 +3440,9 @@ msgstr "All {0, plural, one {{0} tier} other {{0} tiers}} have their first choic
 msgid "全部 {all}"
 msgstr "All {all}"
 
+#: src/components/shell/pages.ts
 #: src/pages/ResultsPage.tsx
 #: src/pages/WorkHeader.tsx
-#: src/shell/CommandPalette.tsx
 msgid "全部事项"
 msgstr "All missions"
 
@@ -3501,6 +3509,10 @@ msgstr "All devices"
 #: src/pages/ModelsPage.tsx
 msgid "全部设备刷新"
 msgstr "Refresh all devices"
+
+#: src/components/shell/pages.ts
+msgid "全部进度"
+msgstr "Progress"
 
 #: src/pages/ProjectsPage.tsx
 msgid "全部项目"
@@ -8425,6 +8437,10 @@ msgstr "Comment"
 msgid "成功"
 msgstr "Succeeded"
 
+#: src/components/shell/pages.ts
+msgid "成果"
+msgstr "Results"
+
 #: src/shell/CommandPalette.tsx
 msgid "我"
 msgstr "Me"
@@ -9424,6 +9440,7 @@ msgstr "Recommended"
 msgid "推进事项"
 msgstr "Move the mission forward"
 
+#: src/components/shell/pages.ts
 #: src/pages/MissionsPage.tsx
 msgid "推进记录"
 msgstr "Runs"
@@ -9513,10 +9530,6 @@ msgstr "No plugin files changed"
 msgid "插话"
 msgstr "Cut in"
 
-#: src/components/shell/Frame.tsx
-msgid "搜一件事，或者说过的话"
-msgstr "Search work, or what was said"
-
 #: src/shell/CommandPalette.tsx
 msgid "搜一件事、一页，或者你说过的话"
 msgstr "Find a task, a page, or something you said"
@@ -9533,6 +9546,7 @@ msgstr "Search repositories or paste a path"
 msgid "搜仓库或粘贴路径"
 msgstr "Search repositories or paste a path"
 
+#: src/components/shell/Frame.tsx
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
@@ -10325,6 +10339,10 @@ msgstr "No labels"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "无每会话工具挂载"
 msgstr "No per-session tool mounting"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
+msgstr "Cannot list sources. Check the device connection and version, or enter a registered name."
 
 #. placeholder {0}: (capQ.error as Error)?.message || t`请求失败`
 #: src/components/models/CapabilitiesMatrixCard.tsx
@@ -11845,6 +11863,10 @@ msgstr "In progress"
 #: src/components/chat/HandoverCard.tsx
 msgid "正在收尾"
 msgstr "Winding down"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "正在查找来源"
+msgstr "Looking for sources"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "正在查看备份状态…"
@@ -13400,6 +13422,7 @@ msgid "目录超过文件或容量限制"
 msgstr "Directory exceeds the file or size limit"
 
 #: src/components/MissionActions.tsx
+#: src/components/shell/pages.ts
 msgid "目标"
 msgstr "Goal"
 
@@ -15970,8 +15993,8 @@ msgid "还有 {0} 字没显示。内容太长，Alex 只留了前面这些，看
 msgstr "{0} more characters are not shown. This was too long, and Alex kept only the part above. It cannot be read in full, so it cannot be approved here. You can deny it and have it done in smaller steps."
 
 #: src/components/shell/Tree.tsx
-msgid "还有 {elsewhere} 件在「事项」里"
-msgstr "{elsewhere} more under Missions"
+msgid "还有 {elsewhere} 件在「全部进度」里"
+msgstr "{elsewhere} more under Progress"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"
@@ -16458,6 +16481,10 @@ msgstr "Alex isn’t installed on this device yet?"
 msgid "这台设备还没安装 Alex？去安装"
 msgstr "Alex isn’t installed on this device yet? Install it"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。"
+msgstr "No read-only sources on this device. Register OpenLark Gateway in feishu-sources.json in the Node directory. Keep credentials on that device."
+
 #: src/components/models/modelUtils.ts
 msgid "这台设备限定了目录，Claude 在这里只能读，不能改文件、不能运行命令。"
 msgstr "This device is limited to certain directories. Here Claude can only read. It cannot change files or run commands."
@@ -16893,6 +16920,10 @@ msgstr "Pick {label}"
 msgid "选择另一事项"
 msgstr "Choose another mission"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "选择只读来源"
+msgstr "Select a read-only source"
+
 #: src/pages/MissionsPage.tsx
 msgid "选择对话，写下这次要做的事。执行后在这里查看结果。"
 msgstr "Pick a chat and write what to do this time. Results appear here after it runs."
@@ -17125,6 +17156,10 @@ msgstr "Scan again"
 #: src/pages/ChannelsPage.tsx
 msgid "重新扫码接入"
 msgstr "Scan again to reconnect"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "重新查找"
+msgstr "Find sources again"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx

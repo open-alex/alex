@@ -337,7 +337,7 @@ async function paintedNavigation(nav, label, marked) {
       return { current: el.getAttribute("aria-current") === "page", text: el.textContent.trim(), contrast: Math.min(...band) };
     });
   }, png.toString("base64"));
-  expect(rows, label).toHaveLength(5);
+  expect(rows, label).toHaveLength(await nav.evaluate(el => el.matches(".mob-bnav")) ? 5 : 6);
   expect(rows.filter(r => r.current), label).toHaveLength(1);
   expect(rows.find(r => r.current).text, label).toContain("对话");
   for (const r of rows) {
@@ -490,4 +490,30 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
   await colour(page, "#FDF6E3");
   await expect(preset(page, "light")).toHaveValue("solarized");
   await expect(preset(page, "dark")).toHaveValue("nord");
+});
+
+test("刷新后系统已换明暗但浏览器漏发 change，跟随系统仍更新，手动选择保持不变", async ({ page }) => {
+  await page.goto(settings);
+  await preset(page, "light").selectOption("solarized");
+  await preset(page, "dark").selectOption("nord");
+  // 只拦明暗查询的 change，保留浏览器真实的媒体查询和 CSS 计算。
+  await page.addInitScript(() => {
+    const query = window.matchMedia.bind(window);
+    window.matchMedia = (name) => {
+      const media = query(name);
+      if (name.includes("prefers-color-scheme")) media.addEventListener("change", e => e.stopImmediatePropagation());
+      return media;
+    };
+  });
+  await page.reload();
+  await colour(page, "#FDF6E3");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await colour(page, "#2E3440");
+  await page.emulateMedia({ colorScheme: "light" });
+  await colour(page, "#FDF6E3");
+  await control(page, "radio", "深色").click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(control(page, "radio", "深色")).toBeChecked();
+  await colour(page, "#2E3440");
 });
