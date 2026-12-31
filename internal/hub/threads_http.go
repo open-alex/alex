@@ -252,6 +252,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if onHisPage(h, r) {
+					if task := deskTaskView(r.Context(), h, tid, msgs); task != nil {
+						payload["desk_task"] = task
+					}
 					apartResults(r.Context(), h, followups)
 					if flows := flowsFor(r.Context(), h, th, msgs, newer); len(flows) > 0 {
 						payload["flows"] = flows

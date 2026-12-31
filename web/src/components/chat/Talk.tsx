@@ -13,6 +13,7 @@ import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
 import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
 import { BeforeBranch } from "@/components/chat/Branch";
 import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
+import { DeskTask, deskNotice } from "./DeskTask";
 import { EditSaid } from "@/components/chat/EditSaid";
 import { HandoverCard } from "@/components/chat/HandoverCard";
 import { InReplyTo, RunPart } from "./RunPart";
@@ -172,13 +173,17 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     }
     return { byMessage, loose, cut, bodies, draft };
   }, [runs, msgs, detail.cuts, live.draftId, live.liveDraft]);
+  const notice = useMemo(() => msgs.map(deskNotice).find(Boolean), [msgs]);
+  const assignment = detail.desk_task?.message === notice?.id ? detail.desk_task : undefined;
+  const taskTitle = assignment?.title || thread.Title || notice?.task.slice(0, 40) || "";
+  const reference = (m: MessageInfo) => m.ID === notice?.id ? taskTitle : m.Content;
   const current = msgs.find((m) => m.ID === detail.current_input);
-  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.SenderType === "pending";
+  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.SenderType === "pending" || m.ID === notice?.id;
   const latest = msgs.filter(laterQuestion).at(-1);
   const crossesAnswer = (input: MessageInfo, end: number) => msgs.slice(msgs.indexOf(input) + 1, end).some(
     (m) => laterQuestion(m) || m.SenderType === "assistant" && detail.reply_inputs?.[m.ID] && detail.reply_inputs[m.ID] !== input.ID,
   );
-  const source = current && (current !== latest || crossesAnswer(current, msgs.length)) ? current.Content : undefined;
+  const source = current && (current !== latest || crossesAnswer(current, msgs.length)) ? reference(current) : undefined;
   const draftEnd = draft && draft === live.liveDraft && live.draftAt && msgs.find((m) => compareTime(live.draftAt, m.CreatedAt) < 0);
   const asked = (detail.approvals ?? []).filter((a) => a.Status === "pending");
   const where = detail.where, held = where && where.state !== "running" ? where.text : "";
@@ -306,6 +311,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       // Once the answer and diagram are visible, the dispatch notice would
       // still say “merging”. Keep it when directly addressed or recalled.
       if (m.SenderID === "hub-control" && m.ExternalMsgID && joined.has(m.ExternalMsgID) && m.ID !== reply) return null;
+      if (notice?.id === m.ID)
+        return <DeskTask notice={notice} title={taskTitle} source={assignment?.source} reply={assignment?.reply} words={hit ? words : []} />;
       if (m === lastBreak) return brokenOff(m);
       if (m.SenderID === "hub-compacted") return <Compacted id={m.ID} title={thread.Title} at={m.CreatedAt} text={m.Content} details={m.HasCompaction} />;
       if (tellsOfBreak(m)) return <Line icon="stop" data-historical-interrupt=""><span>{t`上一轮没做完就断了`}</span></Line>;
@@ -354,7 +361,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     const steps = byMessage.get(m.ID) ?? [], next = msgs[i + 1];
     return (
       <WrittenAt value={m.CreatedAt}>
-        {interrupted && <InReplyTo text={question.Content} />}
+        {interrupted && <InReplyTo text={reference(question)} />}
         <Answer id={m.ID} turn={upon || undefined} at={at} ended={m.CreatedAt} reading={place.reading}
         fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={bodies.get(m.ID) ?? m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? named(harness, m.SenderID || m.SenderType) : undefined}
@@ -400,6 +407,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         const replyId = before[0]?.message_id ?? (part && (runs.find((s) => s.id === part)?.message_id ?? part));
         const owner = detail.reply_inputs?.[replyId ?? ""] || detail.current_input || turn;
         const earlier = msgs.slice(0, i).filter(laterQuestion).at(-1);
+        const quoted = owner !== earlier?.ID && msgs.find((q) => q.ID === owner);
         // 最新一问的分工，还在做的、没做完的摊开着；全做完了就收成一行，结论在它上面。
         const diagrams = placements.get(m.ID)?.map(flow =>
           <InlineFlow key={flow.id} flow={flow}
@@ -410,7 +418,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
             {settled.before.get(m.ID)?.map((c) => <div key={c.id} data-line={c.id} className="companion-vrow"><Ways of={c} /></div>)}
             <Day at={m.CreatedAt} before={msgs[i - 1]?.CreatedAt ?? (older ? undefined : detail.branch?.messages.at(-1)?.CreatedAt)} />
             <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID) ?? (draftEnd === m ? draft : "")}
-              source={owner !== earlier?.ID ? msgs.find((q) => q.ID === owner)?.Content : undefined} onOpenDiff={onOpenDiff} />
+              source={quoted ? reference(quoted) : undefined} onOpenDiff={onOpenDiff} />
             <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && (detail.reply_inputs?.[m.ID] || turn)) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
               {task && <SessionDetails run={task} inline />}
               {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}

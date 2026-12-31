@@ -2088,6 +2088,10 @@ msgstr "交接来源"
 msgid "交接清单 · 最新进度"
 msgstr "交接清单 · 最新进度"
 
+#: src/components/chat/DeskTask.tsx
+msgid "交接详情"
+msgstr "交接详情"
+
 #: src/components/OwnerAsk.tsx
 msgid "交给原事项"
 msgstr "交给原事项"
@@ -4561,6 +4565,7 @@ msgstr "原因"
 msgid "原因（可选）"
 msgstr "原因（可选）"
 
+#: src/components/chat/DeskTask.tsx
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
@@ -8046,6 +8051,10 @@ msgstr "总台没能把程序传过去。"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台没能把重启指令送到。"
 msgstr "总台没能把重启指令送到。"
+
+#: src/components/chat/DeskTask.tsx
+msgid "总台派来的"
+msgstr "总台派来的"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "总台版本"
@@ -12979,6 +12988,7 @@ msgstr "直接改在你的目录里"
 msgid "直接用它"
 msgstr "直接用它"
 
+#: src/components/chat/DeskTask.tsx
 #: src/pages/MissionsPage.tsx
 msgid "相关对话"
 msgstr "相关对话"
@@ -17019,6 +17029,10 @@ msgstr "验收条件（每行一条）"
 #: src/components/home/TaskOutcome.tsx
 msgid "验收条件已全部勾选"
 msgstr "验收条件已全部勾选"
+
+#: src/components/chat/DeskTask.tsx
+msgid "验收要求"
+msgstr "验收要求"
 
 #: src/components/models/modelUtils.ts
 msgid "高"
