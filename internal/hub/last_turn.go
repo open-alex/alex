@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -73,7 +74,7 @@ ORDER BY rtrim(i.updated_at, 'Z')`, args...)
 		if err := rows.Scan(&c.ask, &c.thread, &c.mission, &closed, &c.status, &c.title, &c.node, &ended, &c.job, &c.jobID, &c.kind, &c.trial, &c.deleted, &c.run, &c.row, &began, &c.failure, &c.seen, &c.turn); err != nil {
 			return nil, err
 		}
-		c.title = cleanThreadTitle(c.title)
+		c.title = feishu.CleanThreadTitle(c.title)
 		c.began, _ = time.Parse(time.RFC3339Nano, began)
 		c.ended, _ = time.Parse(time.RFC3339Nano, ended)
 		if at, err := time.Parse(time.RFC3339Nano, closed); err == nil {

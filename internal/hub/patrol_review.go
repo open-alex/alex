@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -158,7 +159,7 @@ func patrolGroups(ctx context.Context, h *Hub) ([]patrolGroup, []trackedFailure,
 			Events: g.events, Threads: len(g.threads), Latest: f.At, ThreadID: f.ThreadID, MessageID: f.MessageID,
 		}
 		group.Goal = say.T("排查「%s」。近 14 天，%s 上的 %s 共出现 %d 次，涉及 %d 条对话。请先复现，再给出可审核的改动和验证结果。",
-			group.Title, group.Node, feishuFriendlyHarnessName(string(group.Harness)), group.Events, group.Threads)
+			group.Title, group.Node, feishu.FriendlyHarnessName(string(group.Harness)), group.Events, group.Threads)
 		group.Checks = []string{
 			say.T("给出复现步骤，区分执行器、设备和服务端原因。"),
 			say.T("说明改了什么，附上改动前后的同一项检查结果。"),

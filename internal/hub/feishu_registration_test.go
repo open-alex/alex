@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -51,7 +52,7 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	granted.Store([]string{"im:message", "im.message.receive_v1"})
 
 	feishuMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != feishuRegEndpointPath {
+		if r.URL.Path != feishu.RegistrationEndpointPath {
 			http.NotFound(w, r)
 			return
 		}
@@ -188,18 +189,18 @@ func TestFeishuRegistrationAndVaultAndUnbind(t *testing.T) {
 	if strings.Contains(string(viewBytes), "super-secret-never-leak") {
 		t.Fatalf("AppSecret leaked in poll response JSON!")
 	}
-	sec, _, err := vault.GetSecret(ctx, feishuAppSecretVaultKey)
+	sec, _, err := vault.GetSecret(ctx, feishu.AppSecretVaultKey)
 	if err != nil || sec != "super-secret-never-leak" {
 		t.Fatalf("expected AppSecret encrypted in Vault, got %q err=%v", sec, err)
 	}
 
 	// A bot made before lacks what one made today asks for. Confirming once more
 	// adds it to the same bot and leaves its name alone.
-	asks := DefaultALEXBotAddons()
+	asks := feishu.DefaultALEXBotAddons()
 	all := slices.Concat(asks.Scopes.Tenant, asks.Events.Items.Tenant)
-	again := func() (FeishuRegistrationPollView, error) {
+	again := func() (feishu.RegistrationPollView, error) {
 		t.Helper()
-		var start FeishuRegistrationStartView
+		var start feishu.RegistrationStartView
 		w := webCall(t, h, http.MethodPost, "/api/v1/channels/feishu/register/start", map[string]bool{"again": true}, nil)
 		if err := json.Unmarshal(w.Body.Bytes(), &start); w.Code != http.StatusOK || err != nil {
 			t.Fatalf("%d %s", w.Code, w.Body)
@@ -264,7 +265,7 @@ func TestFeishuTestConnectionAndErrorHint(t *testing.T) {
 	h.feishuMgr.mu.Unlock()
 
 	ctx := context.Background()
-	okRes := h.TestFeishuConnection(ctx, FeishuTestRequest{
+	okRes := h.TestFeishuConnection(ctx, feishu.TestRequest{
 		Brand:     "feishu",
 		AppID:     "cli_ok",
 		AppSecret: "good-secret",
@@ -273,7 +274,7 @@ func TestFeishuTestConnectionAndErrorHint(t *testing.T) {
 		t.Fatalf("expected test connection ok, got %+v", okRes)
 	}
 
-	errRes := h.TestFeishuConnection(ctx, FeishuTestRequest{
+	errRes := h.TestFeishuConnection(ctx, feishu.TestRequest{
 		Brand:     "feishu",
 		AppID:     "cli_ok",
 		AppSecret: "bad-scope",

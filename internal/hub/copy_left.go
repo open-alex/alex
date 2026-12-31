@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -173,7 +174,7 @@ func showCopies(ctx context.Context, h *Hub, p *Progress) error {
 		if there || hasSeen(ctx, h, left.Turn) {
 			continue
 		}
-		it := ProgressItem{Thread: th.ID, Title: cleanThreadTitle(th.Title), Unassigned: true}
+		it := ProgressItem{Thread: th.ID, Title: feishu.CleanThreadTitle(th.Title), Unassigned: true}
 		if i := slices.IndexFunc(p.Replied, in); i >= 0 {
 			it = p.Replied[i]
 			p.Replied = slices.Delete(p.Replied, i, i+1)

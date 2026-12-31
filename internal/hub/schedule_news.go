@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -285,7 +286,7 @@ func askedNews(ctx context.Context, h *Hub, others bool) (out []notice, err erro
 	list, err := h.store.UnsentNews(ctx)
 	last := map[domain.TriggerID]string{}
 	for _, n := range list {
-		c := notice{id: n.ID, thread: n.Thread, title: cleanThreadTitle(n.Title), answer: withAddress(h, n.Text), recorded: true}
+		c := notice{id: n.ID, thread: n.Thread, title: feishu.CleanThreadTitle(n.Title), answer: withAddress(h, n.Text), recorded: true}
 		_ = json.Unmarshal([]byte(n.Notice), &c.state)
 		if c.state.Words != "" {
 			c.title, c.answer = "", withAddress(h, c.state.Words)
@@ -413,7 +414,7 @@ func overWords(a store.Awaited) string {
 func howItCame(ctx context.Context, h *Hub, a store.Awaited) (rang, silent, open bool, err error) {
 	rows, err := h.store.Reader().QueryContext(ctx, `SELECT status,1 FROM outbox WHERE idempotency_key IN ('feishu-wake-'||?2,'feishu-wake-'||?2||'-end')
  UNION ALL SELECT o.status, COALESCE(json_extract(o.payload_json,'$.shown.message'),'')='' OR COALESCE(json_extract(o.payload_json,'$.shown.anew'),0)
- FROM messages m JOIN outbox o ON o.idempotency_key=`+feishuReplyKey+` OR o.thread_id=m.thread_id AND json_extract(o.payload_json,'$.shown.turn')=m.id
+ FROM messages m JOIN outbox o ON o.idempotency_key=`+feishu.ReplyKey+` OR o.thread_id=m.thread_id AND json_extract(o.payload_json,'$.shown.turn')=m.id
  WHERE m.id=?1 AND NOT ?3`, a.Input, a.Turn, a.Step)
 	if err != nil {
 		return

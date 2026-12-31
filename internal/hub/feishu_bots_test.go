@@ -10,11 +10,12 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
 // secondBot is the bot of a new profile, as if it had just connected.
-func secondBot(t *testing.T, h *Hub, cfg domain.FeishuConfig, client FeishuClient) *botConnection {
+func secondBot(t *testing.T, h *Hub, cfg domain.FeishuConfig, client feishu.Client) *botConnection {
 	t.Helper()
 	p, err := h.store.CreateProfile(t.Context(), store.ProfileSave{ProfileContent: domain.ProfileContent{Name: "第二个", WaitMinutes: 3}})
 	if err != nil {
@@ -23,7 +24,7 @@ func secondBot(t *testing.T, h *Hub, cfg domain.FeishuConfig, client FeishuClien
 	if err = h.store.SetProfileBot(t.Context(), p.ID, domain.ProfileBot{AppID: cfg.AppID, Brand: cfg.Brand, Owner: cfg.OwnerOpenID}); err != nil {
 		t.Fatal(err)
 	}
-	b := &botConnection{profile: p.ID, scope: feishuOwnerBinding(cfg), cfg: cfg, client: client, state: botConnected}
+	b := &botConnection{profile: p.ID, scope: feishuOwnerBinding(cfg), cfg: cfg, client: client, state: feishu.BotConnected}
 	h.feishuMgr.bots = map[string]*botConnection{b.scope: b}
 	return b
 }
@@ -83,8 +84,8 @@ func TestFeishuTwoBotsBoundaries(t *testing.T) {
 
 func TestFeishuAttachmentsUseOriginatingApplication(t *testing.T) {
 	h := newTestHub(t)
-	assets := NewAssetStore(h.store, t.TempDir(), 1024)
-	parts := messageResources("om_same", "post", `{"content":[[{"tag":"img","image_key":"img_a"},{"tag":"img","image_key":"img_b"}]]}`)
+	assets := feishu.NewAssetStore(h.store, t.TempDir(), 1024)
+	parts := feishu.MessageResources("om_same", "post", `{"content":[[{"tag":"img","image_key":"img_a"},{"tag":"img","image_key":"img_b"}]]}`)
 	if len(parts) != 2 {
 		t.Fatal(parts)
 	}
@@ -101,9 +102,9 @@ func TestFeishuAttachmentsUseOriginatingApplication(t *testing.T) {
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write([]byte(id + ":" + r.URL.Path))
 		}))
-		cli := NewOpenLarkFeishuClientWithBaseURL("feishu", id, "mock", srv.URL)
+		cli := feishu.NewOpenLarkClientWithBaseURL("feishu", id, "mock", srv.URL)
 		for _, part := range parts {
-			aid, e := cli.download(t.Context(), assets, part)
+			aid, e := cli.Download(t.Context(), assets, part)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -119,7 +120,7 @@ func TestFeishuAttachmentsUseOriginatingApplication(t *testing.T) {
 		}
 		elsewhere := parts[0]
 		elsewhere.From = "../bad"
-		if _, e := cli.download(t.Context(), assets, elsewhere); e == nil {
+		if _, e := cli.Download(t.Context(), assets, elsewhere); e == nil {
 			t.Fatal("accepted path")
 		}
 		srv.Close()

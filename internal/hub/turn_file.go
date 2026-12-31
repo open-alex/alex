@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -36,7 +37,7 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 		begun, asked := false, h.now()
 		err = passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path"), OnPage: true}, w, func(f protocol.TurnFileResult) error {
 			begun = true
-			w.Header().Set("Content-Type", cmp.Or(pictureKind(f.Data), mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream"))
+			w.Header().Set("Content-Type", cmp.Or(feishu.PictureKind(f.Data), mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream"))
 			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
 			w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
 			w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -55,7 +56,7 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 	})
 }
 
-var errChanging = refusal(say.Later("这个文件正在变，请过一会儿再取"))
+var errChanging = feishu.RefusalError(say.Later("这个文件正在变，请过一会儿再取"))
 
 // passFile hands on a file from a device as it arrives. take hears what it is before
 // that, and can turn it down.

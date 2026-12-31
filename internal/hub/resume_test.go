@@ -16,6 +16,7 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -113,7 +114,7 @@ type resumeSite struct {
 	url     string
 	entry   string
 	harness domain.HarnessKind
-	feishu  FeishuClient
+	feishu  feishu.Client
 	mock    *mockFeishuOpenAPI
 	claude  *adapter.ClaudeAdapter
 	leave   func()

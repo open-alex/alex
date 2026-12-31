@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -268,7 +269,7 @@ func TestQuotedNoticeLeadsToItsConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rich := h.getFeishuClient(t.Context()).(*OpenLarkFeishuClient)
+	rich := h.getFeishuClient(t.Context()).(*feishu.OpenLarkClient)
 	(&ownerNotices{hub: h}).send(t.Context(), rich, "ou_owner", list)
 	if sent == "" {
 		t.Fatal("no card went out")

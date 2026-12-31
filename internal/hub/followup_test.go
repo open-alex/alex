@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -249,7 +250,7 @@ func TestTwoSentencesAtOnceAreBothDone(t *testing.T) {
 // A picture cannot be added to a running turn, so the sentence waits with it.
 func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "标题.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +278,7 @@ func TestAttachmentsWaitWithTheirSentence(t *testing.T) {
 // nobody can delete would be all that is left of it here.
 func TestNothingStaysOfWhatCouldNotBeSent(t *testing.T) {
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	mac := newStopDevice(t, h, "mac")
 	if w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "看看这张图", "harness": "fake", "asset_ids": []string{"ast_gone"}}, nil); w.Code == 200 {
 		t.Fatal("sent without its picture")

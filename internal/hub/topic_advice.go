@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -44,7 +45,7 @@ func tryTopics(ctx context.Context, h *Hub, id string) (Classifier, error) {
 }
 
 func topicMaterial(d store.TopicDraft) decide.Matter {
-	return decide.Matter{Title: forClassifier(cleanThreadTitle(d.Title), 0), First: forClassifier(d.First, 0), Answer: forClassifier(conclusion(d.Answer), 0)}
+	return decide.Matter{Title: forClassifier(feishu.CleanThreadTitle(d.Title), 0), First: forClassifier(d.First, 0), Answer: forClassifier(conclusion(d.Answer), 0)}
 }
 
 func topicShortlist(current store.TopicDraft, list []store.TopicDraft) []store.TopicDraft {
@@ -148,7 +149,7 @@ func topicAdviceOn(ctx context.Context, h *Hub, rows []*timelineRow) error {
 			continue
 		}
 		if th, err := h.store.GetThread(ctx, a.ID); err == nil && h.localProfileAllowed(ctx, th) {
-			a.Title = cleanThreadTitle(a.Title)
+			a.Title = feishu.CleanThreadTitle(a.Title)
 			r.TopicAdvice = &a
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -60,7 +61,7 @@ func sayNow(ctx context.Context, h *Hub, id, by string) error {
 
 func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
 	if !h.verifiedOwner(ctx, by) {
-		return refusal(say.T("只有本人能改"))
+		return feishu.RefusalError(say.T("只有本人能改"))
 	}
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
@@ -83,12 +84,12 @@ func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
 	}
 	if stopID != "" {
 		if by != webOwner || stopNextTurn(ctx, h, f, last, turns) != stopID {
-			return refusal(say.T(noCutIn))
+			return feishu.RefusalError(say.T(noCutIn))
 		}
 		return stopAndSend(ctx, h, f, turns[0])
 	}
 	if !canCutIn(ctx, h, f, last, turns) {
-		return refusal(say.T(noCutIn))
+		return feishu.RefusalError(say.T(noCutIn))
 	}
 	// A manual choice supersedes any pending classification, even on refusal.
 	f.Decision = "手动插话"
@@ -98,7 +99,7 @@ func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
 	cur, req := turns[len(turns)-1].Item, due(ctx, h, f)
 	if last.Status != domain.SessionRunning || cutOff(h, cur) || !hearsMidTurn(last.Harness) || len(req.AssetIDs) != 0 ||
 		req.ForceNewSession || heldToOne(h, last.ID) || !joins(ctx, h, req, last) || f.Ceiling != "" && narrower(f.Ceiling, last.PermissionMode) {
-		return refusal(say.T(noCutIn))
+		return feishu.RefusalError(say.T(noCutIn))
 	}
 	f.Turn = cur.ID
 	req.adding = &f
@@ -119,9 +120,9 @@ func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
 	case store.FollowupSent, store.FollowupSending:
 		return nil // An uncertain delivery is reconciled with its original command ID.
 	case store.FollowupUnsent:
-		return refusal(followupNote(ctx, h, f, turns))
+		return feishu.RefusalError(followupNote(ctx, h, f, turns))
 	}
-	return refusal(say.T(noCutIn))
+	return feishu.RefusalError(say.T(noCutIn))
 }
 
 // The conversation is held. Mark the selected sentence before requesting
@@ -146,7 +147,7 @@ func stopAndSend(ctx context.Context, h *Hub, f store.Followup, turn store.Deliv
 // beginApart and the automatic decision serialize with sendHeld, sayNow and drop.
 func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
-		return SendResult{}, refusal(say.T("只有本人能改"))
+		return SendResult{}, feishu.RefusalError(say.T("只有本人能改"))
 	}
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
@@ -252,7 +253,7 @@ func transferFollowup(ctx context.Context, h *Hub, f store.Followup, who SendReq
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
 	if said.feishuRoute != nil {
 		told := say.T("这句在网页上另开了一条对话，结果在那边。")
-		endWait(ctx, h, said, told, FeishuTurnStateUnsent)
+		endWait(ctx, h, said, told, feishu.TurnStateUnsent)
 		noLonger(ctx, h, f, told)
 	}
 	res.RouteAction = "moved"

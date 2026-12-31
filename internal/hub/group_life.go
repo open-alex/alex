@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -33,13 +34,13 @@ func joinGroup(ctx context.Context, h *Hub, bot *botConnection, chat, name, by s
 		return nil
 	}
 	if _, err := groupJudge(ctx, h, judgePatience); err != nil { // it could not keep its word
-		feishuLog("进了群 %s，没有打招呼: %v", chat, err)
+		feishu.Log("进了群 %s，没有打招呼: %v", chat, err)
 		tellMute(ctx, h, bot, chat, err)
 		return nil
 	}
 	h.groups.aside(func() {
 		if err := greetGroup(context.WithoutCancel(ctx), h, group); err != nil {
-			feishuLog("进了群 %s，没能打招呼: %v", chat, err)
+			feishu.Log("进了群 %s，没能打招呼: %v", chat, err)
 		}
 	})
 	return nil
@@ -65,7 +66,7 @@ func tellMute(ctx context.Context, h *Hub, bot *botConnection, chat string, why 
 			err = h.store.SetSystemState(ctx, muteKey, at)
 		}
 		if err != nil {
-			feishuLog("没能告诉本人群里不回答: %v", err)
+			feishu.Log("没能告诉本人群里不回答: %v", err)
 		}
 	})
 }
@@ -91,13 +92,13 @@ func unmuteGroups(ctx context.Context, h *Hub) {
 			}
 		}
 		if err != nil {
-			feishuLog("分类器开了，没能到每个群里打招呼: %v", err)
+			feishu.Log("分类器开了，没能到每个群里打招呼: %v", err)
 		}
 	})
 }
 
 func greetGroup(ctx context.Context, h *Hub, g domain.Group) error {
-	at := groupPlace{Bot: g.Bot, Chat: g.ChatID}
+	at := feishu.GroupPlace{Bot: g.Bot, Chat: g.ChatID}
 	words, err := introduce(ctx, h, g, at)
 	if err != nil {
 		return err
@@ -105,13 +106,13 @@ func greetGroup(ctx context.Context, h *Hub, g domain.Group) error {
 	if first, err := h.store.GreetGroup(ctx, g.Bot, g.ChatID, h.now()); err != nil || !first {
 		return err
 	}
-	_, err = postToGroup(ctx, h.botClient(ctx, g.Bot), at, words, "", domain.ComputeHash("hello", g.Bot, g.ChatID, g.JoinedAt.String()))
+	_, err = feishu.PostToGroup(ctx, h.botClient(ctx, g.Bot), at, words, "", domain.ComputeHash("hello", g.Bot, g.ChatID, g.JoinedAt.String()))
 	return err
 }
 
 // introduce says what the profile is for. The owner wrote that for the bot and
 // not for colleagues, so it is checked like an answer.
-func introduce(ctx context.Context, h *Hub, g domain.Group, at groupPlace) (decide.Cleared, error) {
+func introduce(ctx context.Context, h *Hub, g domain.Group, at feishu.GroupPlace) (decide.Cleared, error) {
 	if g.ProfileID == "" {
 		return decide.Hello(), nil
 	}
@@ -127,8 +128,8 @@ func introduce(ctx context.Context, h *Hub, g domain.Group, at groupPlace) (deci
 	if err != nil {
 		return decide.Cleared{}, err
 	}
-	v := clearForGroup(ctx, h, decide.Draft{Room: at.room(), Text: text, Code: p.CodeDetails}, "", known, func(context.Context, string) (string, error) {
-		return "", errNotCleared // there is a sentence for that already
+	v := clearForGroup(ctx, h, decide.Draft{Room: at.Room(), Text: text, Code: p.CodeDetails}, "", known, func(context.Context, string) (string, error) {
+		return "", feishu.ErrNotCleared // there is a sentence for that already
 	})
 	if v.Cleared == (decide.Cleared{}) {
 		return decide.Hello(), nil
@@ -249,7 +250,7 @@ func listGroups(ctx context.Context, h *Hub) ([]groupView, error) {
 		if g.Bot == "" {
 			v.Open = slices.Contains(cfg.AllowedChatIDs, g.ChatID)
 		} else {
-			i := slices.IndexFunc(profiles, func(p domain.Profile) bool { return feishuOwnerBinding(botConfig(p)) == g.Bot })
+			i := slices.IndexFunc(profiles, func(p domain.Profile) bool { return feishuOwnerBinding(feishu.BotConfig(p)) == g.Bot })
 			if i < 0 {
 				continue
 			}
@@ -329,7 +330,7 @@ func silenceGroups(ctx context.Context, h *Hub, there map[string]bool) error {
 		if there[a.Bot] {
 			continue
 		}
-		stopped, e := h.store.StopAsks(ctx, a.Bot, a.ChatID, errBotOff.Error(), h.now(), domain.AskWaiting, domain.AskWorking)
+		stopped, e := h.store.StopAsks(ctx, a.Bot, a.ChatID, feishu.ErrBotOff.Error(), h.now(), domain.AskWaiting, domain.AskWorking)
 		err = errors.Join(err, e)
 		h.groups.end(stopped...)
 	}
@@ -352,7 +353,7 @@ func recallAsk(ctx context.Context, h *Hub, message string) (m domain.Message, o
 	}
 	h.groups.end(a)
 	if a.State == domain.AskWaiting {
-		h.groups.aside(func() { markAsk(context.WithoutCancel(ctx), h, a, FeishuReactionStopped) })
+		h.groups.aside(func() { markAsk(context.WithoutCancel(ctx), h, a, feishu.ReactionStopped) })
 	}
 	defer h.bus.Publish("group.updated", map[string]any{"chat_id": a.ChatID})
 	said, err := h.store.RecallMessageByExternalID(ctx, message)

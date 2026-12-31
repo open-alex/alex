@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -51,7 +52,7 @@ func newGroupTown(t *testing.T, answer func(protocol.OutsiderParams) protocol.Ou
 	})
 	g.id = p.create("发布答疑")
 	g.app = p.scan(g.id)
-	p.waits("发布答疑", botConnected)
+	p.waits("发布答疑", feishu.BotConnected)
 	waitForCondition(t, 10*time.Second, func() bool { return p.town.connected(g.app) }, "the bot to be connected")
 	return g
 }
@@ -177,7 +178,7 @@ func (g *groupTown) scope() string {
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	return feishuOwnerBinding(botConfig(saved))
+	return feishuOwnerBinding(feishu.BotConfig(saved))
 }
 
 func (g *groupTown) comesTo(id string, state domain.AskState) domain.GroupAsk {
@@ -390,7 +391,7 @@ func TestAQuestionSurvivesARestart(t *testing.T) {
 		t.Fatalf("%d answers", n)
 	}
 	// Feishu delivers again what it thinks got lost.
-	g.waits("发布答疑", botConnected)
+	g.waits("发布答疑", feishu.BotConnected)
 	g.ask(saying{id: id, text: "怎么继续发布"})
 	time.Sleep(200 * time.Millisecond)
 	if n := g.count(id); n != 1 || g.mac.count(protocol.MethodAnswerOutsider) != 2 {
@@ -422,7 +423,7 @@ func TestARestartGivesTheDeviceTimeToComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.h = next
-	g.waits("发布答疑", botConnected)
+	g.waits("发布答疑", feishu.BotConnected)
 	time.Sleep(1500 * time.Millisecond)
 	if a, b := g.states(id), g.states(behind); a.State != domain.AskWorking || b.State != domain.AskWaiting || g.count(id)+g.count(behind) != 0 {
 		t.Fatalf("while the device is away: %s (%s), %s", a.State, a.Why, b.State)

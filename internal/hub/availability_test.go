@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -167,7 +168,7 @@ func TestAvailabilityExplicitSwitchResumeAndAutomaticChoice(t *testing.T) {
 	// A running turn can still end. No further words go to its executor.
 	thread := map[string]string{"thread_id": string(top.ThreadID)}
 	removedChoice(t, h, thread, "移除")
-	if err := h.nodes.SendSteer(t.Context(), mac.id, protocol.SteerTurnParams{SessionID: first.SessionID, Prompt: "再改一点"}); !errors.As(err, new(refusal)) {
+	if err := h.nodes.SendSteer(t.Context(), mac.id, protocol.SteerTurnParams{SessionID: first.SessionID, Prompt: "再改一点"}); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("steering: %v", err)
 	}
 	mac.done(first)
@@ -221,7 +222,7 @@ func TestAvailabilityTierDefaultAndFallback(t *testing.T) {
 		t.Fatalf("explicit choice: %s %s", next.Harness, next.Model)
 	}
 	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc"}, domain.ModelCandidate{Harness: "fake", Model: "old"})
-	if _, _, _, err := h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{NodeID: mac.id, Harness: "cc"}, nil); !errors.As(err, new(refusal)) {
+	if _, _, _, err := h.resolveTierCandidate(ctx, "workhorse", "", "", nil, domain.Session{NodeID: mac.id, Harness: "cc"}, nil); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatal("warm session or last resort bypassed an exclusion", err)
 	}
 }
@@ -253,7 +254,7 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.nodes.SendSteer(ctx, mac.id, protocol.SteerTurnParams{SessionID: first.SessionID, Prompt: "再改一点"}); !errors.As(err, new(refusal)) {
+	if err := h.nodes.SendSteer(ctx, mac.id, protocol.SteerTurnParams{SessionID: first.SessionID, Prompt: "再改一点"}); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("steering an earlier default: %v", err)
 	}
 	mac.done(first)
@@ -268,7 +269,7 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	if _, err := nodeForQuestion(ctx, h, c); err == nil {
 		t.Fatal("classifier found an excluded candidate")
 	}
-	if _, err := askExecutor(ctx, h, mac.id, c, "title", "整理标题", time.Second); !errors.As(err, new(refusal)) {
+	if _, err := askExecutor(ctx, h, mac.id, c, "title", "整理标题", time.Second); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("late question: %v", err)
 	}
 	n, err := h.store.GetNode(ctx, mac.id)
@@ -279,7 +280,7 @@ func TestAvailabilityAfterQueueAndInBackground(t *testing.T) {
 	if candidates, _, err := whoAnswers(ctx, h, p, domain.Session{}); err == nil || len(candidates) > 0 {
 		t.Fatal("group profile used a removed executor")
 	}
-	if _, err := inOutsideRoom(ctx, h, mac.id, protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: "cc"}}); !errors.As(err, new(refusal)) {
+	if _, err := inOutsideRoom(ctx, h, mac.id, protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: "cc"}}); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("late group reply: %v", err)
 	}
 	if mac.count(protocol.MethodSteerTurn) != 0 || mac.count(protocol.MethodAskOnce) != 2 || mac.count(protocol.MethodAnswerOutsider) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
@@ -340,7 +341,7 @@ func TestAvailabilityPinsTheOutsiderModel(t *testing.T) {
 	ctx := t.Context()
 	changeAvailability(t, h, availability{Harnesses: []string{}, Models: []domain.ModelRef{{Harness: "cc", Model: "haiku"}}})
 	q := protocol.OutsiderParams{Turn: protocol.DispatchCommandParams{Harness: domain.HarnessCC, Model: "haiku"}}
-	if _, err := inOutsideRoom(ctx, h, mac.id, q); !errors.As(err, new(refusal)) {
+	if _, err := inOutsideRoom(ctx, h, mac.id, q); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("removed group model: %v", err)
 	}
 	catalog := domain.HarnessCatalog{DefaultModel: "sonnet"}

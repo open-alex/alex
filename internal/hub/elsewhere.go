@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -266,7 +267,7 @@ func heirs(ctx context.Context, h *Hub, last domain.Session) (others spots, why 
 	} else {
 		others, err = besides(ctx, h, last.NodeID, nil)
 	}
-	title, away := plainLabel(cleanThreadTitle(th.Title), 24), nameOfDevice(ctx, h, last.NodeID)
+	title, away := plainLabel(feishu.CleanThreadTitle(th.Title), 24), nameOfDevice(ctx, h, last.NodeID)
 	switch {
 	case err != nil:
 		return nil, "", err

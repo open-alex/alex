@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -248,7 +249,7 @@ func whatIsMissing(nodes []domain.Node, isOnline func(domain.NodeID) bool, req S
 	var signIn, broken, missing, seen []string
 	idle := false
 	for _, r := range runs {
-		name := feishuFriendlyHarnessName(string(r))
+		name := feishu.FriendlyHarnessName(string(r))
 		if slices.Contains(seen, name) {
 			continue
 		}

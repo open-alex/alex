@@ -46,7 +46,7 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 		}
 		req.ForceNewSession = req.ForceNewSession && req.ThreadID != "" // or there is nothing to leave behind
 		req.ThreadID, req.PermissionMode = turn.ThreadID, picked
-		req.modelPrompt = strings.Replace(req.modelPrompt, req.quoted.words(), "", 1)
+		req.modelPrompt = strings.Replace(req.modelPrompt, req.quoted.Words(), "", 1)
 		d.Payload = pack(asBefore(ctx, h, req, sess))
 	}
 	if err := h.store.QueueDelivery(ctx, d); err != nil {

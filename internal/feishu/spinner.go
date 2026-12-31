@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"bytes"
@@ -8,9 +8,9 @@ import (
 	"math"
 )
 
-// generateFeishuSpinnerGIF synthesizes a lightweight 12-frame transparent animated rotating-arc GIF
+// GenerateSpinnerGIF synthesizes a lightweight 12-frame transparent animated rotating-arc GIF
 // (40x40, ~720ms per rotation) using only Go's standard library so Feishu custom_icon spins smoothly.
-func generateFeishuSpinnerGIF() ([]byte, error) {
+func GenerateSpinnerGIF() ([]byte, error) {
 	const (
 		size       = 40
 		frames     = 12

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -109,12 +110,12 @@ func TestFeishuSaysTheTierWithoutACardAndDropsItAtATakeover(t *testing.T) {
 // The note goes away once the program works as it was told, and what others in a
 // group read does not have it.
 func TestFeishuCardTakesTheTierNoteBack(t *testing.T) {
-	snap := FeishuTurnCardSnapshot{State: FeishuTurnStateRunning, Markdown: "正在写目录", Tier: "现在按「询问」执行"}
-	if body := BuildFeishuTurnBodyMarkdown(snap, FeishuTurnCardOptions{}); !strings.Contains(body, "现在按「询问」执行") || !strings.Contains(body, "正在写目录") {
+	snap := feishu.TurnCardSnapshot{State: feishu.TurnStateRunning, Markdown: "正在写目录", Tier: "现在按「询问」执行"}
+	if body := feishu.BuildTurnBodyMarkdown(snap, feishu.TurnCardOptions{}); !strings.Contains(body, "现在按「询问」执行") || !strings.Contains(body, "正在写目录") {
 		t.Fatal(body)
 	}
 	snap.Restricted = true
-	if body := BuildFeishuTurnBodyMarkdown(snap, FeishuTurnCardOptions{}); strings.Contains(body, "询问") {
+	if body := feishu.BuildTurnBodyMarkdown(snap, feishu.TurnCardOptions{}); strings.Contains(body, "询问") {
 		t.Fatal(body)
 	}
 

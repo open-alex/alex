@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -96,7 +97,7 @@ func TestABotThatIsGoneDoesNotFinishItsAnswer(t *testing.T) {
 			if err := p.h.StartFeishu(p.t.Context()); err != nil {
 				p.t.Fatal(err)
 			}
-			p.waits("支付答疑", botConnected)
+			p.waits("支付答疑", feishu.BotConnected)
 			p.do("PUT", "/"+id+"/enabled", false, nil)
 		},
 	} {
@@ -105,7 +106,7 @@ func TestABotThatIsGoneDoesNotFinishItsAnswer(t *testing.T) {
 			p := newProfilePage(t, cmds)
 			id := p.create("支付答疑")
 			app := p.scan(id)
-			p.waits("支付答疑", botConnected)
+			p.waits("支付答疑", feishu.BotConnected)
 			p.town.says(t, app, "om_mine", "ou_me_dev1", "p2p", "退款多久到账")
 			cmd := nextDispatch(t, cmds)
 			waitForCondition(t, 5*time.Second, func() bool {
@@ -137,12 +138,12 @@ func TestWhatABotLeavesBehindIsWoundUpOnce(t *testing.T) {
 	ctx, h := t.Context(), p.h
 	id := p.create("支付答疑")
 	p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	saved, err := h.store.GetProfile(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	of := feishuOwnerBinding(botConfig(saved))
+	of := feishuOwnerBinding(feishu.BotConfig(saved))
 	for _, row := range []struct {
 		key, scope string
 		thread     domain.ThreadID
@@ -194,7 +195,7 @@ func TestWithoutTheRecoveryKeyTheBotsSayWhy(t *testing.T) {
 	p := newProfilePage(t, nil)
 	id := p.create("支付答疑")
 	p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	p.h.StopFeishu(t.Context())
 	cfg := p.h.GetFeishuConfig(t.Context())
 	cfg.Mode, cfg.BaseURL = "http", p.mock.srv.URL
@@ -207,7 +208,7 @@ func TestWithoutTheRecoveryKeyTheBotsSayWhy(t *testing.T) {
 	if err := p.h.StartFeishu(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if b := p.list()["支付答疑"].Bot; b.State != botFailed || !strings.Contains(b.Problem, "恢复密钥") {
+	if b := p.list()["支付答疑"].Bot; b.State != feishu.BotFailed || !strings.Contains(b.Problem, "恢复密钥") {
 		t.Fatalf("%+v", b)
 	}
 	if w := p.call("POST", "/"+id+"/bot", nil); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "恢复密钥") {
@@ -223,7 +224,7 @@ func TestTheMainBotAndAProfileNeverHaveOneApplication(t *testing.T) {
 	ctx, h := t.Context(), p.h
 	p.create("还没有机器人的")
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	main := h.GetFeishuConfig(ctx)
 	taken := main
 	taken.AppID = app
@@ -240,13 +241,13 @@ func TestTheMainBotAndAProfileNeverHaveOneApplication(t *testing.T) {
 	}
 	// Set up like that by an earlier version, or by hand.
 	raw, _ := json.Marshal(taken)
-	if err := h.store.SetSystemState(ctx, feishuConfigKey, string(raw)); err != nil {
+	if err := h.store.SetSystemState(ctx, feishu.ConfigKey, string(raw)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.StartFeishu(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if b := p.list()["支付答疑"].Bot; b.State != botFailed || !strings.Contains(b.Problem, "渠道") {
+	if b := p.list()["支付答疑"].Bot; b.State != feishu.BotFailed || !strings.Contains(b.Problem, "渠道") {
 		t.Fatalf("%+v", b)
 	}
 	taken.DisplayName = "别的事还能改"

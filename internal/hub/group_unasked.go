@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -143,7 +144,7 @@ func (d *groupDesk) lookAtHeard(ctx context.Context, h *Hub) (next time.Duration
 	heard, err := h.store.HeardAsks(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			feishuLog("没读到群里没 @ 的话: %v", err)
+			feishu.Log("没读到群里没 @ 的话: %v", err)
 			later(unaskedAgain)
 		}
 		return next
@@ -187,7 +188,7 @@ func (d *groupDesk) lookAtHeard(ctx context.Context, h *Hub) (next time.Duration
 		case err != nil && (had.since.IsZero() || now.Sub(had.since) < unaskedGiveUp):
 			if had.since.IsZero() {
 				had.since = now
-				feishuLog("群 %s 里没 @ 的话没能判断，过一会再看: %v", a.ChatID, err)
+				feishu.Log("群 %s 里没 @ 的话没能判断，过一会再看: %v", a.ChatID, err)
 			}
 			had.next = now.Add(unaskedAgain)
 			d.trouble[a.ID] = had
@@ -198,7 +199,7 @@ func (d *groupDesk) lookAtHeard(ctx context.Context, h *Hub) (next time.Duration
 		default:
 			a.State = domain.AskWaiting
 			if _, err = h.store.MoveAsk(ctx, a, domain.AskHeard); err != nil {
-				feishuLog("群 %s 里没 @ 的问题没接下来: %v", a.ChatID, err)
+				feishu.Log("群 %s 里没 @ 的问题没接下来: %v", a.ChatID, err)
 				later(unaskedAgain)
 				continue
 			}
@@ -212,7 +213,7 @@ func (d *groupDesk) lookAtHeard(ctx context.Context, h *Hub) (next time.Duration
 // passAsk keeps the bot out of something that nobody asked it.
 func passAsk(ctx context.Context, h *Hub, a domain.GroupAsk) {
 	if err := h.store.PassAsk(context.WithoutCancel(ctx), a.ID, h.now()); err != nil {
-		feishuLog("群 %s 里不归它的一句没放下: %v", a.ChatID, err)
+		feishu.Log("群 %s 里不归它的一句没放下: %v", a.ChatID, err)
 	}
 }
 
@@ -284,22 +285,22 @@ func talkAround(ctx context.Context, h *Hub, j *groupJob) (t decide.GroupTalk, i
 	if err != nil {
 		return t, "", err
 	}
-	is := func(m FeishuMessage) bool { return m.MessageID == a.MessageID }
+	is := func(m feishu.Message) bool { return m.MessageID == a.MessageID }
 	if i := slices.IndexFunc(said, is); topic == "" && i >= 0 && said[i].ThreadID != "" { // it was answered in a topic of its own
 		more, err := saidSince(ctx, j.client, a.ChatID, said[i].ThreadID, since)
 		if err != nil {
 			return t, "", err
 		}
 		for _, m := range more {
-			if !slices.ContainsFunc(said, func(o FeishuMessage) bool { return o.MessageID == m.MessageID }) {
+			if !slices.ContainsFunc(said, func(o feishu.Message) bool { return o.MessageID == m.MessageID }) {
 				said = append(said, m)
 			}
 		}
 	}
 	slices.Reverse(said)
-	slices.SortStableFunc(said, func(a, b FeishuMessage) int { return feishuTime(a.CreatedAt).Compare(feishuTime(b.CreatedAt)) })
+	slices.SortStableFunc(said, func(a, b feishu.Message) int { return feishuTime(a.CreatedAt).Compare(feishuTime(b.CreatedAt)) })
 	at := slices.IndexFunc(said, is)
-	if at < 0 || slices.ContainsFunc(said[at+1:], func(m FeishuMessage) bool { return j.cfg.OwnerOpenID != "" && m.SenderID == j.cfg.OwnerOpenID }) {
+	if at < 0 || slices.ContainsFunc(said[at+1:], func(m feishu.Message) bool { return j.cfg.OwnerOpenID != "" && m.SenderID == j.cfg.OwnerOpenID }) {
 		return t, "", nil
 	}
 	t = decide.GroupTalk{Name: cmp.Or(strings.TrimSpace(p.Name), "Alex"), Job: jobOf(p)}
@@ -313,9 +314,9 @@ func talkAround(ctx context.Context, h *Hub, j *groupJob) (t decide.GroupTalk, i
 		}
 		text := strings.TrimSpace(m.Content)
 		if strings.HasPrefix(text, "{") { // some answer with what Feishu keeps
-			text = feishuWords(m.MsgType, text, nil)
+			text = feishu.Words(m.MsgType, text, nil)
 		}
-		if i != at && (text == "" || text == feishuPlaceholderCardText || m.SenderID == j.cfg.AppID) {
+		if i != at && (text == "" || text == feishu.PlaceholderCardText || m.SenderID == j.cfg.AppID) {
 			continue
 		}
 		if called[m.SenderID] == "" {
@@ -344,9 +345,9 @@ func jobOf(p domain.Profile) string {
 }
 
 // saidSince has the newest first.
-func saidSince(ctx context.Context, client FeishuClient, chat, topic string, since time.Time) ([]FeishuMessage, error) {
-	if c, ok := client.(*OpenLarkFeishuClient); ok {
-		return c.saidSince(ctx, chat, topic, since)
+func saidSince(ctx context.Context, client feishu.Client, chat, topic string, since time.Time) ([]feishu.Message, error) {
+	if c, ok := client.(*feishu.OpenLarkClient); ok {
+		return c.SaidSince(ctx, chat, topic, since)
 	}
 	said, _, err := client.ListRecentMessages(ctx, chat, 50)
 	return said, err

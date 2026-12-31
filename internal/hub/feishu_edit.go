@@ -6,11 +6,9 @@ import (
 	"errors"
 	"slices"
 	"time"
-)
 
-// lookAgainFor is how long a message in a group is looked up again after it was
-// sent.
-const lookAgainFor = 10 * time.Minute
+	"github.com/open-alex/alex/internal/feishu"
+)
 
 // waitForMention waits for a mention that is added by editing. Feishu tells a bot of
 // a message once, when it is sent, and has no event for an edit. So whoever
@@ -39,7 +37,7 @@ func waitForMention(ctx context.Context, h *Hub, bot *botConnection, place, id s
 		defer m.mu.Unlock()
 		var last time.Time
 		for id, at := range waiting {
-			if h.now().Sub(at) > lookAgainFor {
+			if h.now().Sub(at) > feishu.LookAgainFor {
 				delete(waiting, id)
 				continue
 			}
@@ -85,7 +83,7 @@ func waitForMention(ctx context.Context, h *Hub, bot *botConnection, place, id s
 				}
 			}
 			if err != nil && !failed && ctx.Err() == nil {
-				feishuLog("群 %s 里没 @ 机器人的消息，没能回看有没有补上: %v", place, err)
+				feishu.Log("群 %s 里没 @ 机器人的消息，没能回看有没有补上: %v", place, err)
 			}
 			failed = err != nil
 		}

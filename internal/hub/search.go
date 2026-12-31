@@ -9,6 +9,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -21,7 +22,7 @@ func searchHistory(ctx context.Context, st *store.Store, query string, limit, le
 	}
 	hits, err := st.SearchMessages(ctx, query, limit, asking)
 	for i := range hits {
-		hits[i].ThreadTitle = cleanThreadTitle(hits[i].ThreadTitle)
+		hits[i].ThreadTitle = feishu.CleanThreadTitle(hits[i].ThreadTitle)
 		hits[i].Content = excerpt(hits[i].Content, strings.Fields(query), lead)
 	}
 	return hits, err

@@ -11,6 +11,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -249,7 +250,7 @@ func (h *Hub) describeWait(ctx context.Context, x *WaitInfo, q waitRequest, prom
 	case waitThread:
 		name := say.T("没有名字的那条")
 		if th, err := h.store.GetThread(ctx, q.After); err == nil {
-			name, x.After = cmp.Or(plainLabel(cleanThreadTitle(th.Title), 60), name), th.ID
+			name, x.After = cmp.Or(plainLabel(feishu.CleanThreadTitle(th.Title), 60), name), th.ID
 		}
 		if q.After != "" {
 			x.Title = strings.ReplaceAll(x.Title, string(q.After), name)

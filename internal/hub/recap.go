@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -340,7 +341,7 @@ func (s *skipped) skips(l store.SaidLine) bool {
 // row describes a matter in about that many characters.
 func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]string, link func(domain.ThreadID, domain.MissionID) string, to time.Time, size int) map[string]any {
 	mid := m.thread.MissionID
-	title := cleanThreadTitle(m.thread.Title)
+	title := feishu.CleanThreadTitle(m.thread.Title)
 	r := map[string]any{"thread_id": m.thread.ID, "time": spanOf(m.from, m.to)}
 	if mid != "" {
 		r["mission_id"] = mid
@@ -369,7 +370,7 @@ func (m recapped) row(ctx context.Context, h *Hub, state map[string]map[string]s
 		if th.ID == m.thread.ID || m.chat.Channel == "trigger" && th.ChatID == m.chat.ID { // the runs are only counted
 			continue
 		}
-		other := map[string]any{"thread_id": th.ID, "title": plainLabel(cleanThreadTitle(th.Title), 48), "last_answer": headAndTail(th.answer, size/5)}
+		other := map[string]any{"thread_id": th.ID, "title": plainLabel(feishu.CleanThreadTitle(th.Title), 48), "last_answer": headAndTail(th.answer, size/5)}
 		is, detail := howFar(th.Thread, state)
 		if th.MissionID != "" && is != "" && is != "刚完成" { // a goal that goes on does not tell how each of them stands
 			is, detail = threadStates[th.Status], ""
@@ -512,7 +513,7 @@ func threadCourse(ctx context.Context, h *Hub, asking domain.Thread, id domain.T
 		return gone.covers(l.Kind == "user", l.MidTurn, l.Recalled || l.Moved) && l.Kind != "system" && !l.Moved
 	})
 	const most = 24
-	out := map[string]any{"thread_id": id, "title": plainLabel(cleanThreadTitle(th.Title), 60), "status": th.Status}
+	out := map[string]any{"thread_id": id, "title": plainLabel(feishu.CleanThreadTitle(th.Title), 60), "status": th.Status}
 	if left := len(lines) - most; left > 0 {
 		out["left_out"] = fmt.Sprintf("前面还有 %d 条没有列出", left)
 		lines = lines[left:]

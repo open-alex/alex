@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -96,7 +97,7 @@ func (h *Hub) RunRSIPatrol(ctx context.Context) ([]RSIProposal, error) {
 	for _, key := range slices.Sorted(maps.Keys(resting)) {
 		node, harness, _ := strings.Cut(key, "|")
 		if h.circuit.IsBlocked(domain.NodeID(node), domain.HarnessKind(harness)) {
-			add("circuit_breaker", key, "warn", say.T("%s 上的 %s 暂时不派活", nameOfDevice(ctx, h, domain.NodeID(node)), feishuFriendlyHarnessName(harness)), say.T("执行器正在冷却，暂缓接收新任务。"),
+			add("circuit_breaker", key, "warn", say.T("%s 上的 %s 暂时不派活", nameOfDevice(ctx, h, domain.NodeID(node)), feishu.FriendlyHarnessName(harness)), say.T("执行器正在冷却，暂缓接收新任务。"),
 				say.T("检查它的登录和额度，或先换一个执行器。"))
 		}
 	}

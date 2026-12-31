@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -54,13 +55,13 @@ func deskStop(ctx context.Context, h *Hub, sess domain.Session, th domain.Thread
 			return nil, say.Errorf("没有找到本人的这条对话：%s。用 %s 核对编号", plainLabel(string(id), 40), protocol.DeskInboxTool)
 		}
 		if whose, err := h.store.ThreadBegunBy(ctx, id, theOwner, itself); err != nil || whose != "" {
-			return nil, say.Errorf("《%s》不是本人的任务，不能停", plainLabel(cleanThreadTitle(of.Title), 40))
+			return nil, say.Errorf("《%s》不是本人的任务，不能停", plainLabel(feishu.CleanThreadTitle(of.Title), 40))
 		}
 		turns, err := underWayIn(ctx, h, id)
 		if err != nil {
 			return nil, err
 		}
-		title := plainLabel(cleanThreadTitle(of.Title), 20)
+		title := plainLabel(feishu.CleanThreadTitle(of.Title), 20)
 		var stops []string
 		for _, d := range turns {
 			if !d.Item.Others {
@@ -130,7 +131,7 @@ func stopPicked(ctx context.Context, h *Hub, stops string, asked time.Time) stri
 	for _, id := range order {
 		name := say.T("那条对话")
 		if th, err := h.store.GetThread(ctx, id); err == nil {
-			name = say.T("《%s》", plainLabel(cleanThreadTitle(th.Title), 40))
+			name = say.T("《%s》", plainLabel(feishu.CleanThreadTitle(th.Title), 40))
 		}
 		live, err := underWayIn(ctx, h, id)
 		text := say.T("那一轮已经结束，没有停别的。")

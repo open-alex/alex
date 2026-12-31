@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"cmp"
@@ -12,12 +12,12 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// FeishuReplyCardInput configures Schema 2.0 static reply card rendering, AppLink wrapping,
+// ReplyCardInput configures Schema 2.0 static reply card rendering, AppLink wrapping,
 // and fail-closed audience isolation for non-p2p or restricted visibility chats.
-type FeishuReplyCardInput struct {
+type ReplyCardInput struct {
 	Title        string
 	Markdown     string
-	State        FeishuTurnState
+	State        TurnState
 	ErrorMessage string
 	ThreadID     string
 	Reply        string // the row of what it answers, for the button that asks for it again
@@ -30,8 +30,8 @@ type FeishuReplyCardInput struct {
 }
 
 type feishuReplyCardContext struct {
-	in          FeishuReplyCardInput
-	linkOpts    FeishuCardLinkOptions
+	in          ReplyCardInput
+	linkOpts    CardLinkOptions
 	restricted  bool
 	isFailed    bool
 	title       string
@@ -40,12 +40,12 @@ type feishuReplyCardContext struct {
 	allowRetry  bool
 }
 
-// BuildFeishuReplyCards compiles a reply into 1..3 borderless Feishu Card Schema 2.0 payloads
+// BuildReplyCards compiles a reply into 1..3 borderless Feishu Card Schema 2.0 payloads
 // sharing TurnCard's visual container, enforcing the 4-table budget, scrubbing internal links
 // in non-p2p/restricted chats, and splitting along Markdown AST boundaries with (1/N) pagination.
-func BuildFeishuReplyCards(in FeishuReplyCardInput, linkOpts FeishuCardLinkOptions) []map[string]any {
+func BuildReplyCards(in ReplyCardInput, linkOpts CardLinkOptions) []map[string]any {
 	rc := prepareFeishuReplyCardContext(in, linkOpts)
-	rawMD := normalizeFeishuMarkdownNewlines(in.Markdown)
+	rawMD := NormalizeMarkdownNewlines(in.Markdown)
 	if rc.restricted {
 		rawMD = scrubFeishuInternalLinks(rawMD, linkOpts.WebBaseURL)
 	}
@@ -122,28 +122,28 @@ func isFeishuStandaloneHeadingSection(sec feishuPlannedSection) bool {
 	return ok
 }
 
-func prepareFeishuReplyCardContext(in FeishuReplyCardInput, linkOpts FeishuCardLinkOptions) feishuReplyCardContext {
+func prepareFeishuReplyCardContext(in ReplyCardInput, linkOpts CardLinkOptions) feishuReplyCardContext {
 	restricted := isFeishuRestrictedReplyAudience(in)
-	isFailed := in.State == FeishuTurnStateFailed
+	isFailed := in.State == TurnStateFailed
 	title := strings.TrimSpace(in.Title)
 
 	if restricted {
 		title = scrubFeishuInternalLinks(title, linkOpts.WebBaseURL)
 	}
 	if title != "" {
-		title = feishuTruncatePlain(stripFeishuInlineMarkdown(title), maxFeishuReplyTitleRunes)
+		title = TruncatePlain(stripFeishuInlineMarkdown(title), maxFeishuReplyTitleRunes)
 	}
 
 	var footerURL string
 	if !restricted && strings.TrimSpace(in.WebURL) != "" {
-		footerURL = wrapFeishuAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+		footerURL = WrapAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
 	}
 
 	errorNotice := ""
 	if !restricted && isFailed {
 		rawErr := strings.TrimSpace(in.ErrorMessage)
 		if rawErr != "" && !strings.Contains(in.Markdown, rawErr) {
-			errorNotice = feishuTruncatePlain(rawErr, 320)
+			errorNotice = TruncatePlain(rawErr, 320)
 		}
 	}
 
@@ -161,7 +161,7 @@ func prepareFeishuReplyCardContext(in FeishuReplyCardInput, linkOpts FeishuCardL
 	}
 }
 
-func isFeishuRestrictedReplyAudience(in FeishuReplyCardInput) bool {
+func isFeishuRestrictedReplyAudience(in ReplyCardInput) bool {
 	switch strings.ToLower(strings.TrimSpace(in.Visibility)) {
 	case "", "owner_dm":
 	default:
@@ -176,11 +176,11 @@ func defaultFeishuReplyBody(rc feishuReplyCardContext) string {
 			return say.T("当前服务响应异常中断，请稍后重试或联系负责人确认。")
 		}
 		if errMsg := strings.TrimSpace(rc.in.ErrorMessage); errMsg != "" {
-			return feishuTruncatePlain(errMsg, 320)
+			return TruncatePlain(errMsg, 320)
 		}
 		return say.T("执行失败，请稍后重试。")
 	}
-	if rc.in.State == FeishuTurnStateCanceled {
+	if rc.in.State == TurnStateCanceled {
 		return say.T("已停止。")
 	}
 	return say.T("已完成。")
@@ -244,7 +244,7 @@ func shrinkFeishuCardToFitLimits(rc feishuReplyCardContext, pageSections []feish
 		limit := max(400, utf8.RuneCountInString(working[0].Content)*2/3)
 		for limit >= 200 {
 			cp := working[0]
-			cp.Content, _ = truncateFeishuMarkdown(cp.Content, limit, "…")
+			cp.Content, _ = TruncateMarkdown(cp.Content, limit, "…")
 			card := assembleFeishuReplyCard(rc, []feishuPlannedSection{cp}, pageNum, pageTotal, true)
 			if withinFeishuReplyCardLimits(card) {
 				return card
@@ -252,7 +252,7 @@ func shrinkFeishuCardToFitLimits(rc feishuReplyCardContext, pageSections []feish
 			limit = limit * 2 / 3
 		}
 	}
-	fallback := []feishuPlannedSection{{Kind: feishuSectionKindLead, Content: feishuTruncatePlain(defaultFeishuReplyBody(rc), 200)}}
+	fallback := []feishuPlannedSection{{Kind: feishuSectionKindLead, Content: TruncatePlain(defaultFeishuReplyBody(rc), 200)}}
 	card := assembleFeishuReplyCard(rc, fallback, pageNum, pageTotal, true)
 	if withinFeishuReplyCardLimits(card) {
 		return card
@@ -311,7 +311,7 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 	if isLast && !rc.restricted && rc.errorNotice != "" {
 		elements = append(elements, map[string]any{
 			"tag":       "markdown",
-			"content":   say.T("<text_tag color='yellow'>错误</text_tag>\u3000%s", feishuEscapeInlineMD(rc.errorNotice)),
+			"content":   say.T("<text_tag color='yellow'>错误</text_tag>\u3000%s", EscapeInlineMD(rc.errorNotice)),
 			"text_size": "x-small",
 			"margin":    "6px 0px 0px 0px",
 		})
@@ -344,8 +344,8 @@ func assembleFeishuReplyCard(rc feishuReplyCardContext, sections []feishuPlanned
 		},
 		"body": map[string]any{
 			"direction":        "vertical",
-			"vertical_spacing": feishuCompactBodySpacing,
-			"padding":          feishuTraceBodyPadding,
+			"vertical_spacing": CompactBodySpacing,
+			"padding":          TraceBodyPadding,
 			"elements":         elements,
 		},
 	}
@@ -365,7 +365,7 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 		}
 		headerParts := []string{fmt.Sprintf("<text_tag color='yellow'>%s</text_tag>", tagText)}
 		if rc.title != "" {
-			headerParts = append(headerParts, fmt.Sprintf("**%s**", feishuEscapeInlineMD(feishuTruncatePlain(rc.title, 64))))
+			headerParts = append(headerParts, fmt.Sprintf("**%s**", EscapeInlineMD(TruncatePlain(rc.title, 64))))
 		}
 		if pageSuffix != "" {
 			headerParts = append(headerParts, pageSuffix)
@@ -426,7 +426,7 @@ func buildFeishuReplyHeaderElement(rc feishuReplyCardContext, pageNum, pageTotal
 
 	parts := make([]string, 0, 3)
 	if rc.title != "" {
-		parts = append(parts, fmt.Sprintf("**%s**", feishuEscapeInlineMD(feishuTruncatePlain(rc.title, 72))))
+		parts = append(parts, fmt.Sprintf("**%s**", EscapeInlineMD(TruncatePlain(rc.title, 72))))
 	}
 	if pageSuffix != "" {
 		parts = append(parts, pageSuffix)
@@ -456,7 +456,7 @@ func buildFeishuReplyCardSummary(rc feishuReplyCardContext, sections []feishuPla
 	}
 	snippet := ""
 	if len(sections) > 0 {
-		snippet = feishuPreview(sections[0].Content, 76)
+		snippet = Preview(sections[0].Content, 76)
 	}
 	var base string
 	switch {
@@ -470,19 +470,19 @@ func buildFeishuReplyCardSummary(rc feishuReplyCardContext, sections []feishuPla
 		base = say.T("Alex 回复")
 	}
 	if pageTotal > 1 {
-		return feishuTruncatePlain(fmt.Sprintf("(%d/%d) %s", pageNum, pageTotal, base), 96)
+		return TruncatePlain(fmt.Sprintf("(%d/%d) %s", pageNum, pageTotal, base), 96)
 	}
-	return feishuTruncatePlain(base, 96)
+	return TruncatePlain(base, 96)
 }
 
-// BuildFeishuTestCard builds a clean Schema 2.0 connectivity test card verifying bot readiness,
+// BuildTestCard builds a clean Schema 2.0 connectivity test card verifying bot readiness,
 // streaming process cards, interactive approvals, and an optional AppLink back to the Web UI.
-func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
-	displayBot := feishuFallbackTitle(feishuTruncatePlain(strings.TrimSpace(botName), 40), "Alex")
+func BuildTestCard(botName, webURL, brand string) map[string]any {
+	displayBot := feishuFallbackTitle(TruncatePlain(strings.TrimSpace(botName), 40), "Alex")
 	elements := []map[string]any{
 		{
 			"tag":       "markdown",
-			"content":   say.T("**%s**  <text_tag color='green'>已连接</text_tag>", feishuEscapeInlineMD(displayBot)),
+			"content":   say.T("**%s**  <text_tag color='green'>已连接</text_tag>", EscapeInlineMD(displayBot)),
 			"text_size": "normal_v2",
 			"margin":    "0px",
 		},
@@ -496,9 +496,9 @@ func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
 
 	var wrappedURL string
 	if trimmed := strings.TrimSpace(webURL); trimmed != "" {
-		wrappedURL = wrapFeishuAppLink(trimmed, trimmed, brand, feishuLinkOpenSidebarSemi)
+		wrappedURL = WrapAppLink(trimmed, trimmed, brand, LinkOpenSidebarSemi)
 	}
-	elements = append(elements, buildFeishuCompactFooter(say.T("Schema 2.0 测试卡片"), wrappedURL))
+	elements = append(elements, BuildCompactFooter(say.T("Schema 2.0 测试卡片"), wrappedURL))
 
 	return map[string]any{
 		"schema": "2.0",
@@ -511,8 +511,8 @@ func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
 		},
 		"body": map[string]any{
 			"direction":        "vertical",
-			"vertical_spacing": feishuCompactBodySpacing,
-			"padding":          feishuTraceBodyPadding,
+			"vertical_spacing": CompactBodySpacing,
+			"padding":          TraceBodyPadding,
 			"elements":         elements,
 		},
 	}
@@ -520,8 +520,8 @@ func BuildFeishuTestCard(botName, webURL, brand string) map[string]any {
 
 // --- Stage 3 Transport Helpers ---
 
-// FeishuCardJSON marshals a Schema 2.0 card payload using standard encoding/json.
-func FeishuCardJSON(card map[string]any) (string, error) {
+// CardJSON marshals a Schema 2.0 card payload using standard encoding/json.
+func CardJSON(card map[string]any) (string, error) {
 	raw, err := json.Marshal(card)
 	if err != nil {
 		return "", err
@@ -529,9 +529,9 @@ func FeishuCardJSON(card map[string]any) (string, error) {
 	return string(raw), nil
 }
 
-// FeishuTurnSnapshotStructSig returns a deterministic hash of the non-streaming structural fields
+// TurnSnapshotStructSig returns a deterministic hash of the non-streaming structural fields
 // of a turn snapshot so CardKit can skip full-card rebuilds during pure text streaming deltas.
-func FeishuTurnSnapshotStructSig(snap FeishuTurnCardSnapshot) string {
+func TurnSnapshotStructSig(snap TurnCardSnapshot) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "s=%s|at=%s|h=%s|m=%s|t=%s|n=%s|th=%s|ss=%s|err=%s|r=%t|tk=%d|",
 		snap.State,

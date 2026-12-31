@@ -17,6 +17,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -417,7 +418,7 @@ func (b *timeline) sort(ctx context.Context, ids []domain.ThreadID) error {
 }
 
 func (b *timeline) thread(th domain.Thread) timelineThread {
-	return timelineThread{ID: th.ID, Title: cleanThreadTitle(th.Title), Mission: th.MissionID, Topic: b.topics[th.ID],
+	return timelineThread{ID: th.ID, Title: feishu.CleanThreadTitle(th.Title), Mission: th.MissionID, Topic: b.topics[th.ID],
 		NoMatter: b.noMatter[th.ID], Desk: b.desk.On && th.ID == b.desk.Thread}
 }
 
@@ -836,7 +837,7 @@ func (b *timeline) botsOf(ctx context.Context, keys []string) (map[string]string
 	profiles, err := b.h.store.ListProfiles(ctx)
 	names := map[string]string{}
 	for _, p := range profiles {
-		names[feishuOwnerBinding(botConfig(p))] = p.Name
+		names[feishuOwnerBinding(feishu.BotConfig(p))] = p.Name
 	}
 	for key, scope := range scopes {
 		scopes[key] = cmp.Or(names[scope], say.T("删掉的 profile"))
@@ -919,9 +920,9 @@ func firstLetters(text string, most int) (string, bool) {
 // conclusion is the first thing a long answer says, in plain words: its first
 // paragraph, or the first point of a list, and of that whole sentences if they fit.
 func conclusion(md string) string {
-	src := []byte(normalizeFeishuMarkdownNewlines(md))
+	src := []byte(feishu.NormalizeMarkdownNewlines(md))
 	first, heading := "", ""
-	_ = gast.Walk(parseFeishuGFM(src), func(n gast.Node, entering bool) (gast.WalkStatus, error) {
+	_ = gast.Walk(feishu.ParseGFM(src), func(n gast.Node, entering bool) (gast.WalkStatus, error) {
 		if !entering || n.Type() != gast.TypeBlock {
 			return gast.WalkContinue, nil
 		}
@@ -1078,7 +1079,7 @@ func wouldGoOn(ctx context.Context, h *Hub) (*timelineThread, error) {
 	places, err := reachable(ctx, h, &SendRequest{Channel: "web", by: speaker{Name: theOwner}, ownerBinding: webOwner}, 20)
 	if k := slices.IndexFunc(places, func(p place) bool { return p.latest }); err == nil && k >= 0 {
 		topics, err := topicsOf(ctx, h, places[k].ID)
-		return &timelineThread{ID: places[k].ID, Title: cleanThreadTitle(places[k].Title), Mission: places[k].MissionID, Topic: topics[places[k].ID]}, err
+		return &timelineThread{ID: places[k].ID, Title: feishu.CleanThreadTitle(places[k].Title), Mission: places[k].MissionID, Topic: topics[places[k].ID]}, err
 	}
 	return nil, err
 }

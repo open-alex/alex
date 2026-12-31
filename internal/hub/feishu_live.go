@@ -12,26 +12,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
-
-const (
-	feishuLiveDebounceDelay = 350 * time.Millisecond
-	feishuLiveTickInterval  = 5 * time.Second
-)
-
-type feishuApprovalCardRef struct {
-	mu              sync.Mutex
-	approval        domain.Approval
-	originMessageID string
-	messageID       string
-	busy            bool                      // being sent or updated; whoever does that also shows next
-	settled         bool                      // shows an answer
-	next            *FeishuApprovalResolution // what the card has to show from now on
-	client          FeishuRichClient
-	target          FeishuReplyTarget
-}
 
 type feishuLiveTurn struct {
 	mu          sync.Mutex
@@ -39,15 +23,15 @@ type feishuLiveTurn struct {
 	sessionID   domain.SessionID // the manager's lock guards it: another executor may take over
 	outboxID    domain.OutboxID
 	seed        string // makes Feishu drop what it is sent twice
-	client      FeishuRichClient
-	target      FeishuReplyTarget
+	client      feishu.RichClient
+	target      feishu.ReplyTarget
 	showProcess bool
 	startedAt   time.Time
 
 	where    string // where it was last seen, in the words of whereAt
-	snap     FeishuTurnCardSnapshot
-	opts     FeishuTurnCardOptions
-	cardSess FeishuTurnCardSession
+	snap     feishu.TurnCardSnapshot
+	opts     feishu.TurnCardOptions
+	cardSess feishu.TurnCardSession
 
 	openDone  chan struct{}
 	dirty     bool
@@ -86,12 +70,12 @@ func (t *feishuLiveTurn) wake(immediate bool) {
 // No mutex is ever held across network I/O.
 type feishuLiveManager struct {
 	hub       *Hub
-	reactions *feishuReactionTracker
+	reactions *feishu.ReactionTracker
 	tick      time.Duration // how often a card in progress is brought up to date
 
 	mu        sync.Mutex
 	turns     []*feishuLiveTurn // in the order they were asked for, which is the order a session goes through its own
-	approvals map[domain.ApprovalID]*feishuApprovalCardRef
+	approvals map[domain.ApprovalID]*feishu.ApprovalCardRef
 	taken     map[string]*feishuTaken // messages nothing has come of yet, see feishu_line.go
 	last      map[string]*feishuTaken // the latest one of each private chat
 	patience  time.Duration
@@ -102,18 +86,18 @@ type feishuLiveManager struct {
 func newFeishuLiveManager(h *Hub) *feishuLiveManager {
 	return &feishuLiveManager{
 		hub:  h,
-		tick: feishuLiveTickInterval,
-		reactions: newFeishuReactionTracker(func(ctx context.Context, row domain.OutboxID, id string) {
+		tick: feishu.LiveTickInterval,
+		reactions: feishu.NewReactionTracker(func(ctx context.Context, row domain.OutboxID, id string) {
 			if strings.HasPrefix(string(row), "ask_") { // a question from a group has no such row
 				_ = h.store.MarkAsk(context.WithoutCancel(ctx), string(row), id)
 				return
 			}
 			_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), row, map[string]any{"shown": map[string]string{"reaction": id}})
 		}),
-		approvals: make(map[domain.ApprovalID]*feishuApprovalCardRef),
+		approvals: make(map[domain.ApprovalID]*feishu.ApprovalCardRef),
 		taken:     map[string]*feishuTaken{},
 		last:      map[string]*feishuTaken{},
-		patience:  feishuPatience,
+		patience:  feishu.Patience,
 		working:   new(sync.WaitGroup),
 		wg:        new(sync.WaitGroup),
 	}
@@ -149,43 +133,24 @@ func (m *feishuLiveManager) background(work func()) {
 // DeliverInstantReply sends a static Schema 2.0 reply card immediately (e.g. status_reply)
 // and marks the original message accordingly. It returns the message that shows the card, and no error only when
 // that is confirmed.
-func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown, idemKey string, buttons ...map[string]any) (string, error) {
+func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client feishu.RichClient, target feishu.ReplyTarget, state feishu.TurnState, markdown, idemKey string, buttons ...map[string]any) (string, error) {
 	defer m.reactions.Forget(target.OriginMessageID)
-	id, err := client.SendReplyCards(ctx, target, instantCards(client, target, state, markdown, buttons...), idemKey)
-	reaction := FeishuReactionDone
+	id, err := client.SendReplyCards(ctx, target, feishu.InstantCards(client, target, state, markdown, buttons...), idemKey)
+	reaction := feishu.ReactionDone
 	switch {
-	case err != nil || state == FeishuTurnStateFailed:
-		reaction = FeishuReactionFailed
+	case err != nil || state == feishu.TurnStateFailed:
+		reaction = feishu.ReactionFailed
 	case len(buttons) > 0:
-		reaction = FeishuReactionWaitingHuman // nothing is done before the owner has chosen
-	case state == FeishuTurnStateRunning:
-		reaction = FeishuReactionProcessing
+		reaction = feishu.ReactionWaitingHuman // nothing is done before the owner has chosen
+	case state == feishu.TurnStateRunning:
+		reaction = feishu.ReactionProcessing
 	}
 	m.reactions.SetState(ctx, client, target.OriginMessageID, reaction)
 	return id, err
 }
 
-func instantCards(client FeishuRichClient, target FeishuReplyTarget, state FeishuTurnState, markdown string, buttons ...map[string]any) []map[string]any {
-	webURL := ""
-	if !target.Restricted && target.WebBaseURL != "" && target.ThreadID != "" {
-		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + target.ThreadID
-	}
-	return BuildFeishuReplyCards(FeishuReplyCardInput{
-		Markdown:   markdown,
-		State:      state,
-		WebURL:     webURL,
-		ChatType:   target.ChatType,
-		Visibility: target.Visibility,
-		Buttons:    buttons,
-	}, FeishuCardLinkOptions{
-		WebBaseURL:   target.WebBaseURL,
-		Brand:        client.Brand(),
-		LinkOpenMode: target.LinkOpenMode,
-	})
-}
-
 // StartTurn registers an active Feishu live turn and launches its background lifecycle goroutine.
-func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) {
+func (m *feishuLiveManager) StartTurn(ctx context.Context, client feishu.RichClient, res SendResult, target feishu.ReplyTarget, showProcess bool, outboxID domain.OutboxID) {
 	if client == nil || res.ThreadID == "" {
 		return
 	}
@@ -209,9 +174,9 @@ func (m *feishuLiveManager) StartTurn(ctx context.Context, client FeishuRichClie
 	m.mu.Unlock()
 }
 
-func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient, res SendResult, target FeishuReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
+func (m *feishuLiveManager) newTurn(ctx context.Context, client feishu.RichClient, res SendResult, target feishu.ReplyTarget, showProcess bool, outboxID domain.OutboxID) *feishuLiveTurn {
 	again := feishuAgain(ctx, m.hub, outboxID)
-	m.reactions.keep(target.OriginMessageID, outboxID, feishuMark(ctx, m.hub, outboxID))
+	m.reactions.Keep(target.OriginMessageID, outboxID, feishuMark(ctx, m.hub, outboxID))
 	seed := cmp.Or(string(outboxID), domain.NewID("fsh"))
 	if again > 0 {
 		seed += fmt.Sprint(":", again)
@@ -236,7 +201,7 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 		target:      target,
 		showProcess: showProcess,
 		startedAt:   m.hub.now(),
-		snap: FeishuTurnCardSnapshot{
+		snap: feishu.TurnCardSnapshot{
 			ThreadID:   string(res.ThreadID),
 			Reply:      string(outboxID),
 			SessionID:  string(res.SessionID),
@@ -244,14 +209,14 @@ func (m *feishuLiveManager) newTurn(ctx context.Context, client FeishuRichClient
 			NodeName:   res.NodeName,
 			Harness:    string(res.Harness),
 			Model:      model,
-			State:      FeishuTurnStateRunning,
+			State:      feishu.TurnStateRunning,
 			Phase:      say.T("正在处理…"),
 			Notice:     res.Notice,
 			Tier:       tierNote(ctx, m.hub, res.SessionID),
 			WebURL:     webURL,
 			Restricted: target.Restricted,
 		},
-		opts: FeishuTurnCardOptions{
+		opts: feishu.TurnCardOptions{
 			WebBaseURL:   target.WebBaseURL,
 			Brand:        client.Brand(),
 			LinkOpenMode: target.LinkOpenMode,
@@ -282,11 +247,11 @@ func feishuAgain(ctx context.Context, h *Hub, row domain.OutboxID) (again int) {
 // it, which gets the answer.
 func (t *feishuLiveTurn) handOn(next *feishuLiveTurn) {
 	t.mu.Lock()
-	shown := cloneTurnSnapshot(t.snap)
+	shown := feishu.CloneTurnSnapshot(t.snap)
 	shown.Notice, shown.Reply = strings.TrimSpace(shown.Notice+"\n\n"+next.snap.Notice), next.snap.Reply
 	next.snap, next.finalText, next.receipts, next.startedAt = shown, t.finalText, t.receipts, t.startedAt
-	t.snap.State, t.snap.Notice, t.snap.Tier, t.snap.Tools, t.snap.Thinking = FeishuTurnStateMerged, "", "", nil, nil
-	t.finalText, t.finished = say.T(feishuMerged), true
+	t.snap.State, t.snap.Notice, t.snap.Tier, t.snap.Tools, t.snap.Thinking = feishu.TurnStateMerged, "", "", nil, nil
+	t.finalText, t.finished = say.T(feishu.Merged), true
 	t.mu.Unlock()
 	t.wake(true)
 }
@@ -336,7 +301,7 @@ func (t *feishuLiveTurn) saidBefore(m *feishuLiveManager) {
 		<-one.Done()
 	}
 	// The last of them let go of the mark. It may have done so before this one looked.
-	m.reactions.keep(t.target.OriginMessageID, t.outboxID, feishuMark(t.ctx, m.hub, t.outboxID))
+	m.reactions.Keep(t.target.OriginMessageID, t.outboxID, feishuMark(t.ctx, m.hub, t.outboxID))
 }
 
 // showAgain goes on with the card of a sentence that is sent once more, maybe to
@@ -440,7 +405,7 @@ func (t *feishuLiveTurn) hearSoFar(h *Hub, turn domain.MessageID) {
 		t.said = said[n-1].ID
 		said[n-1].Unfinished = said[n-1].Unfinished && said[n-1].SessionID != t.sessionID
 	}
-	t.finalText = wholeAnswer(said)
+	t.finalText = feishu.WholeAnswer(said)
 	if t.snap.Markdown = t.finalText; !t.showProcess {
 		return
 	}
@@ -475,11 +440,11 @@ func (m *feishuLiveManager) addReceipt(session domain.SessionID, text string) {
 	t.wake(true)
 }
 
-func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) (FeishuTurnCardSession, error) {
+func (m *feishuLiveManager) openCard(ctx context.Context, t *feishuLiveTurn, snap feishu.TurnCardSnapshot, opts feishu.TurnCardOptions) (feishu.TurnCardSession, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	ctx, done := toItsEnd(ctx)
+	ctx, done := feishu.ToItsEnd(ctx)
 	defer done()
 	sess, err := t.client.OpenTurnCard(ctx, t.target, snap, opts)
 	if err == nil && sess != nil {
@@ -504,7 +469,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 	// 2. Open streaming TurnCard if show_process is enabled.
 	if t.showProcess {
 		t.mu.Lock()
-		initSnap := cloneTurnSnapshot(t.snap)
+		initSnap := feishu.CloneTurnSnapshot(t.snap)
 		initSnap.Elapsed = m.hub.now().Sub(t.startedAt)
 		initOpts := t.opts
 		sess := t.cardSess
@@ -522,7 +487,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 				t.target.ChainAnchorID = sess.MessageID()
 			}
 		}
-		needImg := t.opts.LoadingImageKey == "" && t.snap.State == FeishuTurnStateRunning
+		needImg := t.opts.LoadingImageKey == "" && t.snap.State == feishu.TurnStateRunning
 		t.mu.Unlock()
 
 		var imgKey string
@@ -574,7 +539,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 			t.mu.Unlock()
 			return
 		}
-		snap := cloneTurnSnapshot(t.snap)
+		snap := feishu.CloneTurnSnapshot(t.snap)
 		snap.Elapsed = m.hub.now().Sub(t.startedAt)
 		opts := t.opts
 		sess := t.cardSess
@@ -615,7 +580,7 @@ func (m *feishuLiveManager) runTurn(t *feishuLiveTurn) {
 				continue
 			}
 			if debounce == nil {
-				debounce = time.NewTimer(feishuLiveDebounceDelay)
+				debounce = time.NewTimer(feishu.LiveDebounceDelay)
 				debounceCh = debounce.C
 			}
 		case <-debounceCh:
@@ -635,7 +600,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	m.mu.Lock()
 	session := t.sessionID
 	m.mu.Unlock()
-	state, text, mark := "running", say.T("正在执行"), FeishuReactionProcessing
+	state, text, mark := "running", say.T("正在执行"), feishu.ReactionProcessing
 	th, err := m.hub.store.GetThread(t.ctx, t.threadID)
 	if last, lastErr := m.hub.store.GetLatestSessionByThread(t.ctx, t.threadID); err == nil && lastErr == nil && last.ID == session {
 		if last.Status == domain.SessionWaitingApproval {
@@ -646,7 +611,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 			return // the approval card and its mark say more
 		}
 		if state, text = whereAt(t.ctx, m.hub, th); state != "running" && (th.Status == "queued" || state == "in_terminal") {
-			mark = FeishuReactionQueued
+			mark = feishu.ReactionQueued
 		}
 	}
 	t.mu.Lock()
@@ -661,7 +626,7 @@ func (m *feishuLiveManager) showPlace(t *feishuLiveTurn) {
 	if was == text {
 		return
 	}
-	if !m.reactions.setWhile(t.ctx, t.client, t.target.OriginMessageID, mark, func() bool {
+	if !m.reactions.SetWhile(t.ctx, t.client, t.target.OriginMessageID, mark, func() bool {
 		sess, err := m.hub.store.GetSession(t.ctx, session)
 		return err == nil && sess.Status != domain.SessionWaitingApproval
 	}) {
@@ -677,10 +642,10 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		t.mu.Unlock()
 		return nil
 	}
-	snap := cloneTurnSnapshot(t.snap)
+	snap := feishu.CloneTurnSnapshot(t.snap)
 	snap.Elapsed = m.hub.now().Sub(t.startedAt)
-	if snap.State == FeishuTurnStateRunning {
-		snap.State = FeishuTurnStateCompleted
+	if snap.State == feishu.TurnStateRunning {
+		snap.State = feishu.TurnStateCompleted
 	}
 	finalText := strings.TrimSpace(t.finalText)
 	if finalText == "" {
@@ -700,7 +665,7 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 	snap = restingAtLimit(bgCtx, m.hub, t.threadID, snap)
 	finalText = snap.Markdown
 
-	if finalText == "" && snap.State == FeishuTurnStateCompleted {
+	if finalText == "" && snap.State == feishu.TurnStateCompleted {
 		told, words := saidUnseen(bgCtx, m.hub, t)
 		if told {
 			return nil
@@ -716,26 +681,26 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		bgCtx, cancel = context.WithTimeout(context.WithoutCancel(turnCtx), 20*time.Second)
 		defer cancel()
 	}
-	links := FeishuCardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: t.client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures}
+	links := feishu.CardLinkOptions{WebBaseURL: target.WebBaseURL, Brand: t.client.Brand(), LinkOpenMode: target.LinkOpenMode, Pictures: got.pictures}
 
 	var deliveryErr error
 	anew, kept, last := true, "", ""
 	if sess != nil {
 		cardBytes := 0
-		if tmpCard := BuildFeishuTurnCard(snap, opts); tmpCard != nil {
-			cardBytes, _ = FeishuCardMetrics(tmpCard)
+		if tmpCard := feishu.BuildTurnCard(snap, opts); tmpCard != nil {
+			cardBytes, _ = feishu.CardMetrics(tmpCard)
 		}
-		oversized := utf8.RuneCountInString(finalText) > feishuMaxCardMarkdownRunes || cardBytes > feishuSafeCardMaxBytes
+		oversized := utf8.RuneCountInString(finalText) > feishu.MaxCardMarkdownRunes || cardBytes > feishu.SafeCardMaxBytes
 		if oversized && finalText != "" {
 			// TurnCard keeps concise lead + collapsed trace, remaining body relays via ReplyCards.
 			leadSnap := snap
-			leadSnap.Markdown, _ = truncateFeishuMarkdown(finalText, 900, say.T("…（完整内容见下方接力卡片）"))
+			leadSnap.Markdown, _ = feishu.TruncateMarkdown(finalText, 900, say.T("…（完整内容见下方接力卡片）"))
 			deliveryErr = sess.Update(bgCtx, leadSnap, opts)
 			relayTarget := target
 			if sess.MessageID() != "" {
 				relayTarget.ChainAnchorID = sess.MessageID()
 			}
-			cards := BuildFeishuReplyCards(FeishuReplyCardInput{
+			cards := feishu.BuildReplyCards(feishu.ReplyCardInput{
 				Markdown:   finalText,
 				State:      snap.State,
 				WebURL:     snap.WebURL,
@@ -750,79 +715,68 @@ func (m *feishuLiveManager) finalizeTurn(turnCtx context.Context, t *feishuLiveT
 		} else {
 			anew, deliveryErr = false, sess.Update(bgCtx, snap, opts)
 		}
-	} else if snap.State != FeishuTurnStateMerged && (snap.State != FeishuTurnStateCanceled || finalText != "") { // without a card there is nothing to close
+	} else if snap.State != feishu.TurnStateMerged && (snap.State != feishu.TurnStateCanceled || finalText != "") { // without a card there is nothing to close
 		// The process is not shown, or its card could not be opened: deliver via static Schema 2.0 reply card(s).
-		if finalText == "" && snap.State == FeishuTurnStateFailed {
+		if finalText == "" && snap.State == feishu.TurnStateFailed {
 			finalText = snap.ErrorMessage
 		}
 		if aside := strings.TrimSpace(snap.Notice + "\n\n" + snap.Tier); aside != "" && !target.Restricted {
 			finalText = strings.TrimSpace(finalText + "\n\n> " + strings.ReplaceAll(aside, "\n", "\n> ")) // the phone previews the beginning
 		}
 		replyWebURL := snap.WebURL
-		if snap.State == FeishuTurnStateCompleted && got.note == "" && utf8.RuneCountInString(finalText) <= replyFlatThresholdRunes {
+		if snap.State == feishu.TurnStateCompleted && got.note == "" && utf8.RuneCountInString(finalText) <= feishu.ReplyFlatThresholdRunes {
 			replyWebURL = ""
 		}
-		cards := BuildFeishuReplyCards(FeishuReplyCardInput{
+		cards := feishu.BuildReplyCards(feishu.ReplyCardInput{
 			Markdown:     finalText,
 			State:        snap.State,
 			ErrorMessage: snap.ErrorMessage,
 			ThreadID:     string(t.threadID),
 			Reply:        snap.Reply,
-			AllowRetry:   snap.State == FeishuTurnStateFailed && !target.Restricted,
-			Buttons:      limitButtons(snap),
+			AllowRetry:   snap.State == feishu.TurnStateFailed && !target.Restricted,
+			Buttons:      feishu.LimitButtons(snap),
 			WebURL:       replyWebURL,
 			ChatType:     target.ChatType,
 			Visibility:   target.Visibility,
 			Whole:        got.whole,
 		}, links)
 		last, deliveryErr = t.client.SendReplyCards(bgCtx, target, cards, "final:"+t.seed)
-		if snap.State == FeishuTurnStateResting && len(cards) == 1 {
+		if snap.State == feishu.TurnStateResting && len(cards) == 1 {
 			kept = last // what it says is over some day, see overOnCard
 		}
 	}
 
 	if deliveryErr == nil {
 		got.follow(bgCtx, m.hub)
-		reaction, status := FeishuReactionDone, "sent"
+		reaction, status := feishu.ReactionDone, "sent"
 		switch snap.State {
-		case FeishuTurnStateFailed:
-			reaction = FeishuReactionFailed
-		case FeishuTurnStateCanceled, FeishuTurnStateUnsent, FeishuTurnStateResting:
-			reaction = FeishuReactionStopped
-		case FeishuTurnStateMerged:
-			reaction, status = FeishuReactionStopped, "canceled"
+		case feishu.TurnStateFailed:
+			reaction = feishu.ReactionFailed
+		case feishu.TurnStateCanceled, feishu.TurnStateUnsent, feishu.TurnStateResting:
+			reaction = feishu.ReactionStopped
+		case feishu.TurnStateMerged:
+			reaction, status = feishu.ReactionStopped, "canceled"
 		}
 		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, reaction)
 		if outboxID != "" {
 			if anew && feishuAgain(bgCtx, m.hub, outboxID) == again {
-				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Card: kept, Shown: feishuShown{Anew: true, Answer: last}})
+				_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Card: kept, Shown: feishu.Shown{Anew: true, Answer: last}})
 			}
 			_ = m.hub.store.CloseOutbox(bgCtx, outboxID, status, again)
 		}
 	} else {
-		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, FeishuReactionFailed)
+		m.reactions.SetState(bgCtx, t.client, target.OriginMessageID, feishu.ReactionFailed)
 		// As it was said: whoever sends it again adds the rest.
 		fallback := cmp.Or(said, finalText)
-		if fallback == "" || snap.State == FeishuTurnStateFailed { // the new card has the answer from the conversation
+		if fallback == "" || snap.State == feishu.TurnStateFailed { // the new card has the answer from the conversation
 			fallback = cmp.Or(snap.ErrorMessage, fallback)
 		}
 		if fallback != "" && feishuAgain(bgCtx, m.hub, outboxID) == again {
-			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishuShown{State: snap.State}})
+			_, _ = m.hub.store.PatchOutbox(bgCtx, outboxID, OutboxPayload{Text: fallback, Shown: feishu.Shown{State: snap.State}})
 		}
 	}
 	m.reactions.Forget(target.OriginMessageID)
 	return deliveryErr
-}
-
-func cloneTurnSnapshot(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
-	cp := s
-	if len(s.Tools) > 0 {
-		cp.Tools = append([]FeishuToolStep(nil), s.Tools...)
-	}
-	if len(s.Thinking) > 0 {
-		cp.Thinking = append([]string(nil), s.Thinking...)
-	}
-	return cp
 }
 
 // OnAssistantDelta appends streaming text to an active Feishu live turn (debounced 350ms).
@@ -858,7 +812,7 @@ func (m *feishuLiveManager) OnToolStarted(_ domain.ThreadID, sessionID domain.Se
 		return
 	}
 	lbl := protocol.HumanizeTool(tr.Tool)
-	step := FeishuToolStep{
+	step := feishu.ToolStep{
 		ID:          tr.ID,
 		RawTool:     tr.Tool,
 		DisplayName: lbl.DisplayName,
@@ -902,10 +856,10 @@ func (m *feishuLiveManager) OnToolCompleted(_ domain.ThreadID, sessionID domain.
 		st = "denied"
 	case "interrupted":
 		st = "stopped"
-	case "running", "blocked", unclear:
+	case "running", "blocked", feishu.Unclear:
 		st = tr.Status
 	}
-	step := FeishuToolStep{
+	step := feishu.ToolStep{
 		ID:          tr.ID,
 		RawTool:     tr.Tool,
 		DisplayName: lbl.DisplayName,
@@ -1013,15 +967,15 @@ func (m *feishuLiveManager) OnAssistantMessage(sessionID domain.SessionID, id do
 
 // OnSessionTerminal marks the active turn completed/failed/canceled and wakes finalization.
 // words say why it failed, or how a turn the owner stopped came to its end.
-func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.ThreadID, sessionID domain.SessionID, state FeishuTurnState, words string) {
+func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.ThreadID, sessionID domain.SessionID, state feishu.TurnState, words string) {
 	t := m.running(sessionID)
 	if t == nil {
-		if state == FeishuTurnStateCompleted {
+		if state == feishu.TurnStateCompleted {
 			closeUntold(context.WithoutCancel(ctx), m.hub, sessionID)
 		}
 		return
 	}
-	at := restingAtLimit(ctx, m.hub, t.threadID, FeishuTurnCardSnapshot{State: state}) // or it looks failed until the last update
+	at := restingAtLimit(ctx, m.hub, t.threadID, feishu.TurnCardSnapshot{State: state}) // or it looks failed until the last update
 	t.mu.Lock()
 	if t.finished {
 		t.mu.Unlock()
@@ -1029,13 +983,13 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 	}
 	t.snap.State, t.snap.Limit = at.State, at.Limit
 	switch {
-	case state == FeishuTurnStateCanceled:
+	case state == feishu.TurnStateCanceled:
 		if t.finalText == "" && t.snap.Markdown != "" { // what is said between steps is no answer
 			words += say.T("还没写出结果，上面是它边做边说的话。")
 		}
 		// Without them half an answer looks like a whole one.
 		if text := cmp.Or(strings.TrimSpace(t.finalText), strings.TrimSpace(t.snap.Markdown)); text != "" {
-			words = closeMarkdownFences(text) + "\n\n> " + words
+			words = feishu.CloseMarkdownFences(text) + "\n\n> " + words
 		} else if t.stopSaid && !t.showProcess {
 			words = ""
 		}
@@ -1044,7 +998,7 @@ func (m *feishuLiveManager) OnSessionTerminal(ctx context.Context, _ domain.Thre
 		t.snap.ErrorMessage = words
 		for i := range t.snap.Tools {
 			if t.snap.Tools[i].Status == "running" {
-				t.snap.Tools[i].Status = unclear
+				t.snap.Tools[i].Status = feishu.Unclear
 			}
 		}
 	}
@@ -1069,7 +1023,7 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 		bgCtx, cancel := context.WithTimeout(reqBase, 15*time.Second)
 		defer cancel()
 
-		m.reactions.SetState(bgCtx, client, target.OriginMessageID, FeishuReactionWaitingHuman)
+		m.reactions.SetState(bgCtx, client, target.OriginMessageID, feishu.ReactionWaitingHuman)
 		if sent, err := m.sendApprovalCard(bgCtx, ref, th.Title); err == nil {
 			state := noticeState{Message: sent}
 			if route, ok := privateRoute(bgCtx, m.hub, th.ID); ok && route.ChatID == target.ChatID && route.ChatType == target.ChatType {
@@ -1081,13 +1035,13 @@ func (m *feishuLiveManager) OnApprovalRequested(ctx context.Context, apr domain.
 }
 
 // trackApproval must run before the card is sent, so an answer given meanwhile still reaches it.
-func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRichClient, target FeishuReplyTarget) *feishuApprovalCardRef {
-	ref := &feishuApprovalCardRef{
-		approval:        apr,
-		originMessageID: target.OriginMessageID,
-		busy:            true,
-		client:          client,
-		target:          target,
+func (m *feishuLiveManager) trackApproval(apr domain.Approval, client feishu.RichClient, target feishu.ReplyTarget) *feishu.ApprovalCardRef {
+	ref := &feishu.ApprovalCardRef{
+		Approval:        apr,
+		OriginMessageID: target.OriginMessageID,
+		Busy:            true,
+		Client:          client,
+		Target:          target,
 	}
 	m.mu.Lock()
 	m.approvals[apr.ID] = ref
@@ -1095,30 +1049,30 @@ func (m *feishuLiveManager) trackApproval(apr domain.Approval, client FeishuRich
 	return ref
 }
 
-func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishuApprovalCardRef, title string) (string, error) {
-	card, _ := requestCard(ctx, m.hub, ref.approval, ref.target, ref.client.Brand(), title)
-	msgID, err := ref.client.SendInteractiveCard(ctx, ref.target, card, "feishu-apr-"+string(ref.approval.ID))
+func (m *feishuLiveManager) sendApprovalCard(ctx context.Context, ref *feishu.ApprovalCardRef, title string) (string, error) {
+	card, _ := requestCard(ctx, m.hub, ref.Approval, ref.Target, ref.Client.Brand(), title)
+	msgID, err := ref.Client.SendInteractiveCard(ctx, ref.Target, card, "feishu-apr-"+string(ref.Approval.ID))
 
-	ref.mu.Lock()
-	ref.messageID = msgID
-	ref.mu.Unlock()
-	ref.showNext(ctx) // it may have been answered while it was on its way
+	ref.Mu.Lock()
+	ref.MessageID = msgID
+	ref.Mu.Unlock()
+	ref.ShowNext(ctx) // it may have been answered while it was on its way
 	return msgID, err
 }
 
 // requestCard is the card of a request, and whether the owner can approve it there.
-func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target FeishuReplyTarget, brand, title string) (card map[string]any, canApprove bool) {
+func requestCard(ctx context.Context, h *Hub, apr domain.Approval, target feishu.ReplyTarget, brand, title string) (card map[string]any, canApprove bool) {
 	webURL := ""
 	if !target.Restricted && target.WebBaseURL != "" {
 		webURL = strings.TrimRight(target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
 	}
-	return buildFeishuApprovalCard(FeishuApprovalCardInput{
+	return feishu.BuildApprovalCardWithDecision(feishu.ApprovalCardInput{
 		Approval:    apr,
 		NodeName:    nodeLabel(ctx, h, apr.NodeID),
-		ThreadTitle: cleanThreadTitle(title),
+		ThreadTitle: feishu.CleanThreadTitle(title),
 		WebURL:      webURL,
 		Restricted:  target.Restricted,
-	}, FeishuCardLinkOptions{
+	}, feishu.CardLinkOptions{
 		WebBaseURL:   target.WebBaseURL,
 		Brand:        brand,
 		LinkOpenMode: target.LinkOpenMode,
@@ -1132,39 +1086,19 @@ func (m *feishuLiveManager) notAllShown(ctx context.Context, apr domain.Approval
 	m.mu.Lock()
 	ref := m.approvals[apr.ID]
 	m.mu.Unlock()
-	var target FeishuReplyTarget
+	var target feishu.ReplyTarget
 	if ref != nil {
-		target = ref.target
+		target = ref.Target
 	} else if route, ok := m.lookupThreadTarget(ctx, apr.ThreadID); ok {
 		target = route
 	} else { // asked for on the page, so its card went to the owner alone
-		target = FeishuReplyTarget{WebBaseURL: webBase(m.hub), LinkOpenMode: feishuLinkOpenSidebarSemi}
+		target = feishu.ReplyTarget{WebBaseURL: webBase(m.hub), LinkOpenMode: feishu.LinkOpenSidebarSemi}
 	}
 	th, _ := m.hub.store.GetThread(ctx, apr.ThreadID)
 	if card, canApprove := requestCard(ctx, m.hub, apr, target, m.hub.GetFeishuConfig(ctx).Brand, th.Title); !canApprove {
 		return card
 	}
 	return nil
-}
-
-// showNext updates a card until it shows the newest state. The caller has set busy.
-func (ref *feishuApprovalCardRef) showNext(ctx context.Context) {
-	for {
-		ref.mu.Lock()
-		res := ref.next
-		ref.next = nil
-		if res == nil || ref.messageID == "" {
-			ref.busy = false
-			ref.mu.Unlock()
-			return
-		}
-		ref.mu.Unlock()
-		_ = ref.client.PatchCard(ctx, ref.target, ref.messageID, BuildFeishuResolvedApprovalCard(*res, FeishuCardLinkOptions{
-			WebBaseURL:   ref.target.WebBaseURL,
-			Brand:        ref.client.Brand(),
-			LinkOpenMode: ref.target.LinkOpenMode,
-		}))
-	}
 }
 
 func nodeLabel(ctx context.Context, h *Hub, id domain.NodeID) string {
@@ -1187,13 +1121,13 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 
 	thTitle := ""
 	if th, err := m.hub.store.GetThread(ctx, apr.ThreadID); err == nil {
-		thTitle = cleanThreadTitle(th.Title)
+		thTitle = feishu.CleanThreadTitle(th.Title)
 	}
 	webURL := ""
-	if !ref.target.Restricted && ref.target.WebBaseURL != "" {
-		webURL = strings.TrimRight(ref.target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
+	if !ref.Target.Restricted && ref.Target.WebBaseURL != "" {
+		webURL = strings.TrimRight(ref.Target.WebBaseURL, "/") + "/c/" + string(apr.ThreadID)
 	}
-	res := FeishuApprovalResolution{
+	res := feishu.ApprovalResolution{
 		Approval:    apr,
 		NodeName:    nodeLabel(ctx, m.hub, apr.NodeID),
 		ThreadTitle: thTitle,
@@ -1203,20 +1137,20 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 		Note:        note,
 		ResolvedAt:  m.hub.now(),
 		WebURL:      webURL,
-		Restricted:  ref.target.Restricted,
+		Restricted:  ref.Target.Restricted,
 	}
 
-	ref.mu.Lock()
-	if !skipPatch && (!ref.settled || apr.Status == domain.ApprovalExpired) {
-		ref.next = &res
+	ref.Mu.Lock()
+	if !skipPatch && (!ref.Settled || apr.Status == domain.ApprovalExpired) {
+		ref.Next = &res
 	}
-	ref.settled = true
-	patch := ref.next != nil && !ref.busy && ref.messageID != ""
-	ref.busy = ref.busy || patch
-	ref.mu.Unlock()
+	ref.Settled = true
+	patch := ref.Next != nil && !ref.Busy && ref.MessageID != ""
+	ref.Busy = ref.Busy || patch
+	ref.Mu.Unlock()
 
-	react := ref.originMessageID != ""
-	if ref.client == nil || !patch && !react {
+	react := ref.OriginMessageID != ""
+	if ref.Client == nil || !patch && !react {
 		return
 	}
 	resBase := context.WithoutCancel(ctx)
@@ -1224,10 +1158,10 @@ func (m *feishuLiveManager) OnApprovalResolved(ctx context.Context, apr domain.A
 		bgCtx, cancel := context.WithTimeout(resBase, 10*time.Second)
 		defer cancel()
 		if patch {
-			ref.showNext(bgCtx)
+			ref.ShowNext(bgCtx)
 		}
 		if react {
-			m.reactions.setWhile(bgCtx, ref.client, ref.originMessageID, FeishuReactionProcessing, func() bool { return m.goesOn(bgCtx, ref.originMessageID) })
+			m.reactions.SetWhile(bgCtx, ref.Client, ref.OriginMessageID, feishu.ReactionProcessing, func() bool { return m.goesOn(bgCtx, ref.OriginMessageID) })
 		}
 	})
 }
@@ -1261,11 +1195,11 @@ func (m *feishuLiveManager) patchApprovalCardIfKnown(ctx context.Context, id dom
 	if ref == nil {
 		return
 	}
-	ref.mu.Lock()
-	msgID := ref.messageID
-	client, target := ref.client, ref.target
-	ref.settled = ref.settled || settled
-	ref.mu.Unlock()
+	ref.Mu.Lock()
+	msgID := ref.MessageID
+	client, target := ref.Client, ref.Target
+	ref.Settled = ref.Settled || settled
+	ref.Mu.Unlock()
 	if msgID != "" && client != nil {
 		_ = client.PatchCard(ctx, target, msgID, card)
 	}
@@ -1280,15 +1214,15 @@ func (m *feishuLiveManager) approvalTargetRestricted(id domain.ApprovalID) bool 
 	if ref == nil {
 		return true
 	}
-	ref.mu.Lock()
-	restricted := ref.target.Restricted
-	ref.mu.Unlock()
+	ref.Mu.Lock()
+	restricted := ref.Target.Restricted
+	ref.Mu.Unlock()
 	return restricted
 }
 
 // lookupThreadTarget resolves the latest known Feishu target audience for a thread.
 // Checks active in-memory turns first, then recent Feishu outbox entries.
-func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.ThreadID) (FeishuReplyTarget, bool) {
+func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.ThreadID) (feishu.ReplyTarget, bool) {
 	if t := m.findTurn(tid, ""); t != nil {
 		t.mu.Lock()
 		target := t.target
@@ -1297,16 +1231,16 @@ func (m *feishuLiveManager) lookupThreadTarget(ctx context.Context, tid domain.T
 	}
 	p, ok := feishuRoute(ctx, m.hub, tid)
 	if !ok {
-		return FeishuReplyTarget{}, false
+		return feishu.ReplyTarget{}, false
 	}
 	ct := strings.ToLower(strings.TrimSpace(p.ChatType))
-	return FeishuReplyTarget{
+	return feishu.ReplyTarget{
 		ChatID:          p.ChatID,
 		OriginMessageID: p.ReplyTo,
 		ChatType:        ct,
 		ThreadID:        string(tid),
 		WebBaseURL:      webBase(m.hub),
-		LinkOpenMode:    feishuLinkOpenSidebarSemi,
+		LinkOpenMode:    feishu.LinkOpenSidebarSemi,
 		Restricted:      ct != "p2p",
 	}, true
 }

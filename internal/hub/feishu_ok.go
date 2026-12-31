@@ -8,12 +8,9 @@ import (
 	"errors"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
-
-// A reaction is a receipt for one particular message. It never supplies a
-// decision for a gate and it never starts a new conversation.
-const okReaction = "alex-reaction-ok"
 
 type reactedTo struct {
 	route    OutboxPayload
@@ -80,7 +77,7 @@ func takeOK(ctx context.Context, h *Hub, bot *botConnection, cfg domain.FeishuCo
 	// Different deliveries of the same event share one persisted inbox row.
 	key := "ok-" + domain.ComputeHash(cfg.AppID, who, id, when)
 	_, _, err = hearFeishu(ctx, h, FeishuInboundEvent{bot: bot, ownerBinding: feishuOwnerBinding(current), MessageID: key,
-		ChatID: a.route.ChatID, ChatType: "p2p", ThreadID: a.route.FeishuThreadID, ParentID: id, SenderID: who, MsgType: okReaction})
+		ChatID: a.route.ChatID, ChatType: "p2p", ThreadID: a.route.FeishuThreadID, ParentID: id, SenderID: who, MsgType: feishu.OKReaction})
 	return err
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -144,7 +145,7 @@ func (nc *nodeConn) canReadApart(kind domain.HarnessKind, isolated bool) bool {
 // Read the current title on the owner's page, including while the child runs.
 func apartTitle(ctx context.Context, h *Hub, id domain.ThreadID) string {
 	if child, err := h.store.GetThread(ctx, id); err == nil && h.localProfileAllowed(ctx, child) {
-		return cleanThreadTitle(child.Title)
+		return feishu.CleanThreadTitle(child.Title)
 	}
 	return ""
 }

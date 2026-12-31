@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -333,7 +334,7 @@ func TestAnswersDoNotRunTogether(t *testing.T) {
 // A long answer is stored and shown as it was written, also in front of a step.
 func TestLongAnswersStayWhole(t *testing.T) {
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	mac := newStopDevice(t, h, "mac")
 	res := chat(t, h, "写长一点", nil)
 	cmd := mac.dispatched(1)

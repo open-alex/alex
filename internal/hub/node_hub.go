@@ -20,6 +20,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 	"github.com/open-alex/alex/internal/version"
 )
@@ -961,7 +962,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 		return say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
 	if err := nh.sendChecked(ctx, nc, id, method, payload); err != nil {
-		if errors.As(err, new(refusal)) || say.Ours(err) {
+		if errors.As(err, new(feishu.RefusalError)) || say.Ours(err) {
 			return err
 		}
 		return fmt.Errorf("node %q %w: %w", nodeID, errNodeOffline, err)

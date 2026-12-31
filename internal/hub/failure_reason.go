@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -30,7 +31,7 @@ func failureReason(_ context.Context, _ *Hub, err error) string {
 // knownReason tells whether the words it returns are for the owner.
 func knownReason(err error) (string, bool) {
 	reason := err.Error()
-	var refused refusal
+	var refused feishu.RefusalError
 	var none unfit
 	var remote *protocol.WireError
 	switch {
@@ -142,7 +143,7 @@ func whyStopped(status, message string, now time.Time) stopping {
 	}
 	t, _ := readTrouble(message)
 	detail := fitToShow(t.class, t.report)
-	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(detail, 160)}
+	s := stopping{Next: say.T("%s说「继续」"), Detail: feishu.TruncatePlain(detail, 160)}
 	switch t.class {
 	case domain.ErrRateLimit:
 		s.Why, s.Next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")

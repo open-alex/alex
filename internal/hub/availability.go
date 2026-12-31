@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -254,7 +255,7 @@ func (a availability) model(n domain.Node, kind domain.HarnessKind, model string
 	}
 	id := harnessID(string(kind))
 	if a.removed(kind) {
-		return "", refusal(say.T("已移除执行器 %s。请换一个执行器，或在模型页恢复", feishuFriendlyHarnessName(id)))
+		return "", feishu.RefusalError(say.T("已移除执行器 %s。请换一个执行器，或在模型页恢复", feishu.FriendlyHarnessName(id)))
 	}
 	if !a.restricted(kind) {
 		return model, nil
@@ -267,11 +268,11 @@ func (a availability) model(n domain.Node, kind domain.HarnessKind, model string
 	for _, m := range a.Models {
 		removedDefault := useDefault && kind == domain.HarnessPi && strings.EqualFold(m.Model, "pi-default")
 		if m.Harness == id && (removedDefault || strings.EqualFold(m.Model, model)) {
-			return "", refusal(say.T("已移除 %s 的模型 %s。请换一个模型，或在模型页恢复", feishuFriendlyHarnessName(id), m.Model))
+			return "", feishu.RefusalError(say.T("已移除 %s 的模型 %s。请换一个模型，或在模型页恢复", feishu.FriendlyHarnessName(id), m.Model))
 		}
 	}
 	if implicitModel(kind, model) {
-		return "", refusal(say.T("无法确认 %s 的默认模型是否可用。请手动选择模型", feishuFriendlyHarnessName(id)))
+		return "", feishu.RefusalError(say.T("无法确认 %s 的默认模型是否可用。请手动选择模型", feishu.FriendlyHarnessName(id)))
 	}
 	return model, nil
 }

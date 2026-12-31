@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -542,7 +543,7 @@ func TestASentenceSetAsideKeepsItsPictureAndItsSettings(t *testing.T) {
 	for name, queued := range map[string]bool{"on its way": false, "in the queue": true} {
 		t.Run(name, func(t *testing.T) {
 			h := newTestHub(t)
-			h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+			h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 			asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "标题.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
 			if err != nil {
 				t.Fatal(err)

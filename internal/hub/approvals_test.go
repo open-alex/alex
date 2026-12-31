@@ -413,9 +413,9 @@ func TestFeishuCardOfDeadApproval(t *testing.T) {
 		if ref == nil {
 			return false
 		}
-		ref.mu.Lock()
-		defer ref.mu.Unlock()
-		return ref.messageID != ""
+		ref.Mu.Lock()
+		defer ref.Mu.Unlock()
+		return ref.MessageID != ""
 	}, "approval card sent")
 
 	h.handleNodeEvent(ctx, protocol.NodeEventParams{SessionID: res.SessionID, EventType: protocol.EventSessionError, Payload: json.RawMessage(`{"message":"interrupted"}`)})

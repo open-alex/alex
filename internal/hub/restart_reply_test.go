@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 // The outbox worker read the pending list just before the device came back.
@@ -55,7 +56,7 @@ func TestFeishuRestartDoesNotReplaceTheReasonWithAnOldRead(t *testing.T) {
 			// A card being reopened while the device reports the interruption
 			// can miss the live terminal event. The saved turn must suffice.
 			recovered, state := howItEnded(ctx, h, domain.Message{ID: p.Shown.Turn, ThreadID: cmd.ThreadID})
-			if state != FeishuTurnStateFailed || !strings.Contains(recovered, reason) {
+			if state != feishu.TurnStateFailed || !strings.Contains(recovered, reason) {
 				t.Errorf("reconstructed a different outcome: %s %q", state, recovered)
 			}
 			if err := takeUpReply(ctx, h, row, p); err != nil {

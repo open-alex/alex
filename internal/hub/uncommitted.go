@@ -15,6 +15,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -477,7 +478,7 @@ func ofItsOwn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if apart {
 		link = ""
 	}
-	title, goal := shorten(cleanThreadTitle(about), 70), shorten(cleanThreadTitle(said), 70)
+	title, goal := shorten(feishu.CleanThreadTitle(about), 70), shorten(feishu.CleanThreadTitle(said), 70)
 	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: title}, goal, nil, nil, alexAuthor, project, link)
 	return m.ID, err
 }

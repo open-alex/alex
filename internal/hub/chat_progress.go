@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
@@ -364,7 +365,7 @@ func fit(ctx context.Context, h *Hub, m domain.Message) domain.Message {
 			m.Attachments = append(m.Attachments, domain.MessageAttachment{ID: file.ID, Name: file.Name, ContentType: file.ContentType, SizeBytes: file.SizeBytes, URL: "/api/v1/assets/" + file.ID})
 		}
 	}
-	m.Content = closeMarkdownFences(strings.ToValidUTF8(m.Content[:domain.MaxMessageBytes], "")) + "\n\n> " + note
+	m.Content = feishu.CloseMarkdownFences(strings.ToValidUTF8(m.Content[:domain.MaxMessageBytes], "")) + "\n\n> " + note
 	m.Truncated = true
 	return m
 }

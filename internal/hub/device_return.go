@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -57,7 +58,7 @@ func tellWaiting(ctx context.Context, h *Hub, req *SendRequest, text string) {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
 			if err := client.ReplyMessage(ctx, replyTo(ctx, h, *route).target, text); err != nil {
-				feishuLog("消息 %s 在等设备，没能说一声: %v", route.ReplyTo, err)
+				feishu.Log("消息 %s 在等设备，没能说一声: %v", route.ReplyTo, err)
 			}
 		})
 	}

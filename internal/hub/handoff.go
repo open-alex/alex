@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -173,7 +174,7 @@ func whyOther(last, next domain.Session) string {
 		why = append(why, say.T("换了设备"))
 	}
 	if last.Harness != next.Harness { // each has models of its own
-		why = append(why, say.T("执行器从 %s 换成了 %s", feishuFriendlyHarnessName(string(last.Harness)), feishuFriendlyHarnessName(string(next.Harness))))
+		why = append(why, say.T("执行器从 %s 换成了 %s", feishu.FriendlyHarnessName(string(last.Harness)), feishu.FriendlyHarnessName(string(next.Harness))))
 	} else if last.Model != next.Model || last.Effort != next.Effort {
 		why = append(why, say.T("换了模型或思考强度"))
 	}
@@ -363,7 +364,7 @@ func handoffNote(ctx context.Context, h *Hub, m handoff) (string, error) {
 		head += "换会话的原因是" + m.why + "。"
 	}
 	if m.taken != nil {
-		head += "用户这次的要求已经由 " + feishuFriendlyHarnessName(string(m.from.Harness)) + " 做了一部分，没有做完。已经成功的步骤不要再做；没有成功的和不知道做没做成的，都可能做了一部分，先核对再决定；然后接着做剩下的。"
+		head += "用户这次的要求已经由 " + feishu.FriendlyHarnessName(string(m.from.Harness)) + " 做了一部分，没有做完。已经成功的步骤不要再做；没有成功的和不知道做没做成的，都可能做了一部分，先核对再决定；然后接着做剩下的。"
 	} else if m.from.Status == domain.SessionInterrupted && m.from.Harness != m.to.Harness {
 		head += "上一轮被停下时没有做完。用户这次如果只说换你来、没交代别的，就是要你把没做完的接着做完。"
 	}
@@ -704,7 +705,7 @@ func wrote(run domain.ToolRun) []string {
 // A command that failed half way has done the first half.
 const halfDone = "没有成功，可能做了一部分，先核对"
 
-var stepEnds = map[string]string{"ok": "成功", "error": halfDone, "failed": halfDone, "denied": "没有批准", "blocked": "被自动模式拦下，没有执行", "refused": "规则不允许，没有执行", "interrupted": "不知道做没做成，先核对", unclear: "不知道做没做成，先核对"}
+var stepEnds = map[string]string{"ok": "成功", "error": halfDone, "failed": halfDone, "denied": "没有批准", "blocked": "被自动模式拦下，没有执行", "refused": "规则不允许，没有执行", "interrupted": "不知道做没做成，先核对", feishu.Unclear: "不知道做没做成，先核对"}
 
 var turnEnds = map[domain.SessionStatus]string{
 	domain.SessionInterrupted:    "被用户停止，没有做完",
@@ -716,7 +717,7 @@ var turnEnds = map[domain.SessionStatus]string{
 }
 
 func limitReason(ctx context.Context, h *Hub, from domain.Session, to domain.Node, harness domain.HarnessKind) string {
-	why := say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishuFriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishuFriendlyHarnessName(string(harness)), to.Name)
+	why := say.T(" %s（%s）被限流或额度用完了，改由 %s（%s）接着做", feishu.FriendlyHarnessName(string(from.Harness)), nameOfDevice(ctx, h, from.NodeID), feishu.FriendlyHarnessName(string(harness)), to.Name)
 	if harness == domain.HarnessAgy && from.PermissionMode == domain.PermAuto {
 		why += say.T("，它改文件、跑命令都会直接做，拦不拦由它自己定")
 	}

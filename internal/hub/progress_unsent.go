@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -48,7 +49,7 @@ func showUnsent(ctx context.Context, h *Hub, p *Progress) error {
 		if !h.localProfileAllowed(ctx, th) {
 			continue
 		}
-		u := &unsentWords{Title: cmp.Or(cleanThreadTitle(th.Title), say.T("没有名字的那条"))}
+		u := &unsentWords{Title: cmp.Or(feishu.CleanThreadTitle(th.Title), say.T("没有名字的那条"))}
 		for _, f := range byThread[tid] {
 			u.Words = append(u.Words, followupView{ID: f.ID, Text: plainLabel(f.Text, 100), At: f.At,
 				Status: f.Status, Note: followupNote(ctx, h, f, nil), Auto: carriedAuto(f)})

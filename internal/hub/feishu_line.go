@@ -7,25 +7,18 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
-
-// feishuPatience is how long a picture waits for the words that go with it.
-// Leaving the album and typing a short question on a phone takes about that
-// long, and without the question nobody can tell what the picture is for.
-const feishuPatience = 10 * time.Second
-
-// feishuOnlyParts is what the model hears when nothing was said about a picture.
-var feishuOnlyParts = say.Later("请查看随消息提交的附件。")
 
 // feishuKept is a message as it came. Feishu takes it for delivered, so it stays
 // in its row until something has come of it.
 type feishuKept struct {
 	FeishuInboundEvent
-	Parts     []messageResource `json:"parts,omitempty"`
-	Binding   string            `json:"binding,omitempty"`
-	SentAt    time.Time         `json:"sent_at,omitzero"`
-	FirstPart time.Time         `json:"first_part,omitzero"`
+	Parts     []feishu.MessageResource `json:"parts,omitempty"`
+	Binding   string                   `json:"binding,omitempty"`
+	SentAt    time.Time                `json:"sent_at,omitzero"`
+	FirstPart time.Time                `json:"first_part,omitzero"`
 }
 
 func keepEvent(ev FeishuInboundEvent) *feishuKept {
@@ -123,10 +116,10 @@ func (m *feishuLiveManager) begin(ctx context.Context, t *feishuTaken, mark stri
 		}
 		m.last[chat] = t
 	}
-	if rich, ok := t.reply.client.(FeishuRichClient); ok && isValidFeishuMessageID(t.ev.MessageID) {
+	if rich, ok := t.reply.client.(feishu.RichClient); ok && feishu.IsValidMessageID(t.ev.MessageID) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		m.reactions.keep(t.ev.MessageID, t.reply.id, mark)
-		put := m.reactions.first(ctx, rich, t.ev.MessageID)
+		m.reactions.Keep(t.ev.MessageID, t.reply.id, mark)
+		put := m.reactions.First(ctx, rich, t.ev.MessageID)
 		m.wg.Go(func() { defer cancel(); put() })
 	}
 	m.working.Go(func() { workOn(ctx, m, t) })
@@ -143,7 +136,7 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 		}
 		// It may have been switched off while the message was on its way.
 		if err := silenceBots(ctx, h); err != nil {
-			feishuLog("消息 %s 的机器人停用了，没收好尾: %v", t.ev.MessageID, err)
+			feishu.Log("消息 %s 的机器人停用了，没收好尾: %v", t.ev.MessageID, err)
 		}
 	}()
 	if t.before != nil {
@@ -161,7 +154,7 @@ func workOn(ctx context.Context, m *feishuLiveManager, t *feishuTaken) {
 	var joined bool
 	var res SendResult
 	var err error
-	if t.ev.ChatType == "p2p" && t.ev.wordless() && len(t.ev.resources) <= feishuMaxParts {
+	if t.ev.ChatType == "p2p" && t.ev.wordless() && len(t.ev.resources) <= feishu.MaxParts {
 		joined, err = t.joinWords(ctx, m)
 	}
 	if joined || t.isGone() {
@@ -261,16 +254,16 @@ func (m *feishuLiveManager) withdrawPendingPart(key string) bool {
 // goesWith tells whether a message belongs to the picture sent right before it.
 // "/stop" does: whoever says that does not want the picture looked at either.
 func (t *feishuTaken) goesWith(picture *feishuTaken) bool {
-	if !t.samePrivateLine(picture) || t.ev.sentAt.Before(picture.ev.sentAt) || !withinFileWindow(picture.firstFileAt(), t.ev.sentAt) {
+	if !t.samePrivateLine(picture) || t.ev.sentAt.Before(picture.ev.sentAt) || !feishu.WithinFileWindow(picture.firstFileAt(), t.ev.sentAt) {
 		return false
 	}
-	if len(picture.ev.resources)+len(t.ev.resources) > feishuMaxParts || !slices.Contains([]string{"text", "post", "image", "file"}, t.ev.MsgType) {
+	if len(picture.ev.resources)+len(t.ev.resources) > feishu.MaxParts || !slices.Contains([]string{"text", "post", "image", "file"}, t.ev.MsgType) {
 		return false
 	}
-	if t.ev.ParentID != "" && !slices.ContainsFunc(picture.ev.resources, func(p messageResource) bool { return p.From == t.ev.ParentID }) {
+	if t.ev.ParentID != "" && !slices.ContainsFunc(picture.ev.resources, func(p feishu.MessageResource) bool { return p.From == t.ev.ParentID }) {
 		return false
 	}
-	fields := feishuCommandFields(t.ev.MsgType, t.ev.Text)
+	fields := feishu.CommandFields(t.ev.MsgType, t.ev.Text)
 	return (len(fields) == 0 || fields[0] == "/stop") && !strings.EqualFold(strings.TrimSpace(t.ev.Text), "/new")
 }
 
@@ -292,7 +285,7 @@ func takeUpKept(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPay
 	}
 	cfg := bot.settings(main)
 	kept, mark := p.Kept, p.Shown.Reaction
-	p.Kept, p.Shown = nil, feishuShown{}
+	p.Kept, p.Shown = nil, feishu.Shown{}
 	t := newFeishuTaken(cfg, kept.event(bot))
 	t.late = true
 	if p.OwnerScope != "" && p.OwnerScope != feishuOwnerBinding(main) || refuseFeishu(ctx, h, cfg, t.ev) != "" {
@@ -327,21 +320,8 @@ func awaitDevice(ctx context.Context, h *Hub) {
 	}
 }
 
-// cannotRead says so when a message is of a kind that nothing can be made of.
-func cannotRead(kind string) string {
-	switch kind {
-	case "", "text", "post", "image", "file", "interactive":
-		return ""
-	case "audio":
-		return say.T("我还听不了语音，这句没有办。请打字说一遍。")
-	case "media":
-		return say.T("我还看不了视频，这条没有办。请用文字、图片或文件发给我。")
-	}
-	return say.T("这种消息我还看不了，这条没有办。请用文字、图片或文件发给我。")
-}
-
 // pictureTitle names a conversation that begins without a word.
-func pictureTitle(h *Hub, parts []messageResource) string {
+func pictureTitle(h *Hub, parts []feishu.MessageResource) string {
 	if len(parts) > 0 && parts[0].Kind != "image" && parts[0].Name != "" {
 		return parts[0].Name
 	}

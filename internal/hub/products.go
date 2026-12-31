@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -185,10 +186,10 @@ func keepCopy(ctx context.Context, h *Hub, sess domain.Session, path string) (no
 	kind := make(chan [2]string, 1)
 	go func() {
 		err := passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: path}, to, func(f protocol.TurnFileResult) error {
-			if f.Size > h.assets.maxBytes {
-				return say.Errorf("文件超过 %d MB", h.assets.maxBytes>>20)
+			if f.Size > h.assets.MaxBytes {
+				return say.Errorf("文件超过 %d MB", h.assets.MaxBytes>>20)
 			}
-			kind <- [2]string{f.Name, cmp.Or(pictureKind(f.Data), mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream")}
+			kind <- [2]string{f.Name, cmp.Or(feishu.PictureKind(f.Data), mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream")}
 			return nil
 		})
 		close(kind)
@@ -201,7 +202,7 @@ func keepCopy(ctx context.Context, h *Hub, sess domain.Session, path string) (no
 		if err == nil || errors.Is(err, io.EOF) {
 			err = errChanging
 		}
-		return none, refusal(whyNoFile(ctx, h, sess.NodeID, err))
+		return none, feishu.RefusalError(whyNoFile(ctx, h, sess.NodeID, err))
 	}
 	return h.assets.Store(ctx, from, about[0], about[1], sess.ID, sess.NodeID, domain.VisibilityPrivate)
 }

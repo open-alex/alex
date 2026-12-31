@@ -12,6 +12,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -47,7 +48,7 @@ func TestATalkWithASecondBotGoesOnWhereverHeIs(t *testing.T) {
 	p := newProfilePage(t, cmds)
 	id := p.create("支付答疑")
 	app := p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	first := p.ask(cmds, app, "om_1", "退款多久到账")
 	finishReply(t, p.h, first)
 	p.onPage(first.ThreadID, "周末算吗")
@@ -93,7 +94,7 @@ func TestEveryBotIsTheOwnersOwnAlexInPrivate(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	main := p.h.GetFeishuConfig(t.Context())
 	main.DefaultTier = "frontier"
 	if _, err := p.h.SaveFeishuConfigWithSecret(t.Context(), main, "", false); err != nil {
@@ -124,7 +125,7 @@ func TestASecondBotStopsWhatHeWantsStopped(t *testing.T) {
 	}
 	before := h.GetFeishuConfig(t.Context())
 	cfg := domain.FeishuConfig{Mode: "ws", Brand: "feishu", AppID: "cli_second", OwnerOpenID: "ou_me"}
-	bot := secondBot(t, h, cfg, NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_second", "s", mock.srv.URL))
+	bot := secondBot(t, h, cfg, feishu.NewOpenLarkClientWithBaseURL("feishu", "cli_second", "s", mock.srv.URL))
 	tell := func(id, text string) SendResult {
 		t.Helper()
 		res, err := h.HandleFeishuInbound(t.Context(), FeishuInboundEvent{bot: bot, MessageID: id, ChatID: "oc_second", ChatType: "p2p", SenderID: "ou_me", MsgType: "text", Text: text, ownerBinding: feishuOwnerBinding(cfg)})
@@ -184,7 +185,7 @@ func TestASecondBotHasTheFilesCheckedAgain(t *testing.T) {
 	p := newProfilePage(t, cmds)
 	h, ctx := p.h, t.Context()
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	cmd := p.ask(cmds, app, "om_1", "整理值班手册")
 	finishReply(t, h, cmd)
 	th, err := h.store.GetThread(ctx, cmd.ThreadID)
@@ -215,7 +216,7 @@ func TestTheCardsOfASecondBotTakeHisAnswer(t *testing.T) {
 	p := newProfilePage(t, cmds)
 	h, ctx := p.h, t.Context()
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	cmd := p.ask(cmds, app, "om_1", "清理一下目录")
 	shown := func(id, button string) {
 		t.Helper()
@@ -304,7 +305,7 @@ func TestASentenceToASecondBotOutlivesARestart(t *testing.T) {
 	p := newProfilePage(t, cmds)
 	h := p.h
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	finishReply(t, h, p.ask(cmds, app, "om_1", "退款多久到账"))
 	d := sorted(t, h)
 	d.says(decide.New, "", 1)
@@ -336,7 +337,7 @@ func TestASwitchedOffBotDoesNotBegin(t *testing.T) {
 	h := p.h
 	id := p.create("支付答疑")
 	app := p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	finishReply(t, h, p.ask(cmds, app, "om_1", "退款多久到账"))
 	d := sorted(t, h)
 	d.says(decide.New, "", 1)
@@ -362,7 +363,7 @@ func TestASecondBotSaysHowTheStopWent(t *testing.T) {
 	cmds := make(chan protocol.DispatchCommandParams, 4)
 	p := newProfilePage(t, cmds)
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	for i, tapped := range []bool{false, true} {
 		id := fmt.Sprint("om_", i)
 		cmd := p.ask(cmds, app, id, "整理值班手册")
@@ -403,7 +404,7 @@ func TestASecondBotThatCannotTellTheOwnerKnowsNothingOfHis(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	app := p.scan(p.create("支付答疑"))
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	if bot := p.list()["支付答疑"].Bot; bot.Stranger {
 		t.Fatalf("%+v", bot)
 	}

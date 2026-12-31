@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -489,7 +490,7 @@ func asGoal(ctx context.Context, h *Hub, it coverageItem) (domain.MissionID, err
 	if by == "" || by == itself { // earlier versions did not write it down, and what Alex says is for him
 		by = theOwner
 	}
-	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: shorten(cleanThreadTitle(th.Title), 48)}, asked, nil, nil, by, project, th.ID)
+	m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: shorten(feishu.CleanThreadTitle(th.Title), 48)}, asked, nil, nil, by, project, th.ID)
 	return m.ID, err
 }
 
@@ -684,7 +685,7 @@ func leaveOut(ctx context.Context, h *Hub, id string) (note string, err error) {
 		i = slices.IndexFunc(c.Run.Items, func(it coverageItem) bool { return id != "" && (string(it.Mission) == id || string(it.Thread) == id) })
 	}
 	if i < 0 {
-		return "", refusal(say.T("这一件不在正在接着做的名单里"))
+		return "", feishu.RefusalError(say.T("这一件不在正在接着做的名单里"))
 	}
 	title := plainLabel(c.Run.Items[i].Title, 48)
 	var step store.MissionMailboxItem
@@ -757,7 +758,7 @@ func withHandover(ctx context.Context, h *Hub, p Progress) Progress {
 	if c.Run.Why != "" {
 		detail = say.T("%s，等在跑的停下", c.Run.Why)
 	}
-	p.Doing = append([]ProgressItem{{Thread: at, Title: cleanThreadTitle(th.Title), Detail: detail, Phase: "handover", Since: c.At, Unassigned: true}}, p.Doing...)
+	p.Doing = append([]ProgressItem{{Thread: at, Title: feishu.CleanThreadTitle(th.Title), Detail: detail, Phase: "handover", Since: c.At, Unassigned: true}}, p.Doing...)
 	return p
 }
 
@@ -812,7 +813,7 @@ func handoverReceipts(ctx context.Context, h *Hub, since time.Time) (out []notic
 		if err != nil {
 			return nil, err
 		}
-		n.title = cleanThreadTitle(n.title)
+		n.title = feishu.CleanThreadTitle(n.title)
 		n.why, _, _ = strings.Cut(n.text, "\n")
 		if base == "" {
 			n.text = linkInText.ReplaceAllString(n.text, "$1")
@@ -867,7 +868,7 @@ func cancelsHandover(ctx context.Context, c *ownerCall) (done store.OwnerRequest
 	at, _, on := goingOn(ctx, c.h)
 	if c.q.Everything {
 		if !on {
-			return done, true, refusal(say.T("现在没有在接着做的一批，什么都没有停"))
+			return done, true, feishu.RefusalError(say.T("现在没有在接着做的一批，什么都没有停"))
 		}
 		done.Mission = c.th.MissionID
 		done.Receipt, err = callOffHandover(ctx, c.h, "")
@@ -963,9 +964,9 @@ func handoverHTTP(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.Thr
 			err = tellThere(ctx, h, tid, note)
 		}
 	default:
-		err = refusal(say.T("没有这个动作"))
+		err = feishu.RefusalError(say.T("没有这个动作"))
 	}
-	var no refusal
+	var no feishu.RefusalError
 	var wire *protocol.WireError
 	switch {
 	case errors.As(err, &no):

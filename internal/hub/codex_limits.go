@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -29,12 +30,12 @@ func notThere(node domain.Node, harness domain.HarnessKind, mode domain.Permissi
 	case mode == domain.PermBypass && !takesFull(node, harness):
 		return fullAccessRefusal(node)
 	case harness == domain.HarnessAgy && mode != domain.PermBypass && limited(node):
-		return refusal(say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"))
+		return feishu.RefusalError(say.T("当前 agy 不支持设备要求的目录隔离，请使用可限制工作区的执行器。"))
 	case mode != domain.PermDefault:
 	case harness == domain.HarnessAgy:
-		return refusal(say.T("Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发"))
+		return feishu.RefusalError(say.T("Antigravity 动手之前不会问你，所以选「询问」时不交给它。换一个执行器，或者在网页上换一档权限再发"))
 	case harness == domain.HarnessCodex && !canAsk(node, harness):
-		return refusal(say.T("%s 上的 Alex 版本旧，Codex 在那里不会先问你再动手。先更新这台设备，或者在网页上换一档权限再发", node.Name))
+		return feishu.RefusalError(say.T("%s 上的 Alex 版本旧，Codex 在那里不会先问你再动手。先更新这台设备，或者在网页上换一档权限再发", node.Name))
 	}
 	return nil
 }
@@ -109,7 +110,7 @@ func (h *Hub) acceptsFull(n domain.Node, kind domain.HarnessKind, by string) boo
 }
 
 func fullAccessRefusal(node domain.Node) error {
-	return refusal(say.T("%s 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」", node.Name))
+	return feishu.RefusalError(say.T("%s 限定了目录，不能用「完全放开」。换一台设备，或者改用「询问」或「自动」", node.Name))
 }
 
 // willing leaves out who is not the one for a turn in this tier.
@@ -155,7 +156,7 @@ func whereWilling(ctx context.Context, h *Hub, among spots, runs domain.HarnessK
 // device has anyone in its tier who would ask first. No device that comes back
 // changes that, so the step has to fail and say why instead of waiting for good.
 func nobodyWouldAsk(ctx context.Context, h *Hub, step store.MissionMailboxItem, mode domain.PermissionMode, err error) bool {
-	var refused refusal
+	var refused feishu.RefusalError
 	nodes, unread := h.nodes.byLoad(ctx)
 	if !errors.As(err, &refused) || unread != nil {
 		return false

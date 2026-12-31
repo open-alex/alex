@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -13,21 +14,21 @@ import (
 // before all other work, so another copy of the message finds it taken.
 type feishuReply struct {
 	h      *Hub
-	client FeishuClient // nil while an extra bot reconnects
+	client feishu.Client // nil while an extra bot reconnects
 	id     domain.OutboxID
 	key    string
 	route  OutboxPayload
-	target FeishuReplyTarget
+	target feishu.ReplyTarget
 }
 
 func replyTo(ctx context.Context, h *Hub, route OutboxPayload) *feishuReply {
-	return &feishuReply{h: h, client: h.botClient(ctx, route.BotScope), route: route, target: FeishuReplyTarget{
+	return &feishuReply{h: h, client: h.botClient(ctx, route.BotScope), route: route, target: feishu.ReplyTarget{
 		ChatID:          route.ChatID,
 		OriginMessageID: route.ReplyTo,
 		ChatType:        route.ChatType,
 		FeishuThreadID:  route.FeishuThreadID,
 		WebBaseURL:      webBase(h),
-		LinkOpenMode:    feishuLinkOpenSidebarSemi,
+		LinkOpenMode:    feishu.LinkOpenSidebarSemi,
 		Restricted:      route.BotScope != "" && route.OwnerScope == "" || route.ChatType != "p2p",
 	}}
 }
@@ -48,7 +49,7 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 		r.link(ctx, res)
 		fallthrough
 	case "status_reply":
-		r.say(ctx, FeishuTurnStateCompleted, res.ThreadID, res.StatusText)
+		r.say(ctx, feishu.TurnStateCompleted, res.ThreadID, res.StatusText)
 	default:
 		r.follow(ctx, cfg, res)
 	}
@@ -57,8 +58,8 @@ func (r *feishuReply) answer(ctx context.Context, cfg domain.FeishuConfig, res S
 // leave takes the mark off a message that gets no answer of its own.
 func (r *feishuReply) leave(ctx context.Context) {
 	ctx = context.WithoutCancel(ctx)
-	if rich, ok := r.client.(FeishuRichClient); ok {
-		r.mark(ctx, rich, FeishuReactionStopped)
+	if rich, ok := r.client.(feishu.RichClient); ok {
+		r.mark(ctx, rich, feishu.ReactionStopped)
 	}
 	_, _ = r.h.store.PatchOutbox(ctx, r.id, map[string]any{"kept": nil})
 	_, _ = r.h.store.UpdateOutboxStatus(ctx, r.id, "canceled", 0)
@@ -75,7 +76,7 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, owner
 	if ev.ChatType == "p2p" && ev.SenderID != "" && ev.SenderID == cfg.OwnerOpenID && ev.ownerBinding == feishuOwnerBinding(cfg) {
 		route.OwnerScope = owner
 	}
-	if ev.MsgType == okReaction && route.OwnerScope != "" {
+	if ev.MsgType == feishu.OKReaction && route.OwnerScope != "" {
 		route.ReplyTo = ev.ParentID
 	}
 	r := replyTo(ctx, h, route)
@@ -93,7 +94,7 @@ func takeFeishuReply(ctx context.Context, h *Hub, cfg domain.FeishuConfig, owner
 
 func (r *feishuReply) link(ctx context.Context, res SendResult) {
 	if err := r.h.store.LinkOutbox(context.WithoutCancel(ctx), r.id, res.ChatID, res.ThreadID); err != nil {
-		feishuLog("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
+		feishu.Log("消息 %s 没有关联到对话 %s: %v", r.route.ReplyTo, res.ThreadID, err)
 	}
 }
 
@@ -101,7 +102,7 @@ func (r *feishuReply) link(ctx context.Context, res SendResult) {
 func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res SendResult) {
 	r.link(ctx, res)
 	joinTurn(ctx, r.h, r.id, res)
-	if rich, ok := r.client.(FeishuRichClient); ok {
+	if rich, ok := r.client.(feishu.RichClient); ok {
 		r.target.ThreadID = string(res.ThreadID)
 		r.h.feishuLive.StartTurn(ctx, rich, res, r.target, cfg.ShowProcessEnabled() && !r.target.Restricted, r.id)
 	}
@@ -109,22 +110,22 @@ func (r *feishuReply) follow(ctx context.Context, cfg domain.FeishuConfig, res S
 
 // say answers right away. What does not get through stays in the row for the
 // outbox worker to send again.
-func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread domain.ThreadID, text string, buttons ...map[string]any) {
+func (r *feishuReply) say(ctx context.Context, state feishu.TurnState, thread domain.ThreadID, text string, buttons ...map[string]any) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 	err := say.Errorf("机器人没有连上")
-	if rich, ok := r.client.(FeishuRichClient); ok {
+	if rich, ok := r.client.(feishu.RichClient); ok {
 		r.target.ThreadID = string(thread)
-		r.h.feishuLive.reactions.keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
+		r.h.feishuLive.reactions.Keep(r.route.ReplyTo, r.id, feishuMark(ctx, r.h, r.id))
 		r.route.Card, err = r.h.feishuLive.DeliverInstantReply(ctx, rich, r.target, state, text, r.key, buttons...)
 	} else if r.client != nil {
 		err = r.client.ReplyMessage(ctx, r.target, text)
 	}
 	if err == nil {
-		err = r.said(ctx, state == FeishuTurnStateRunning)
+		err = r.said(ctx, state == feishu.TurnStateRunning)
 	} else {
 		r.route.Stops = nil // the words sent later are the last ones
-		feishuLog("消息 %s 的回复没有送到，稍后再送: %v", r.route.ReplyTo, err)
+		feishu.Log("消息 %s 的回复没有送到，稍后再送: %v", r.route.ReplyTo, err)
 		if len(buttons) > 0 { // what is sent later is plain text
 			text += say.T("\n\n到网页首页点选：%s", webBase(r.h))
 		}
@@ -133,7 +134,7 @@ func (r *feishuReply) say(ctx context.Context, state FeishuTurnState, thread dom
 		_, err = r.h.store.UpdateOutboxPayload(ctx, r.id, string(payload))
 	}
 	if err != nil {
-		feishuLog("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
+		feishu.Log("消息 %s 的回复没记下来: %v", r.route.ReplyTo, err)
 	}
 }
 
@@ -149,12 +150,12 @@ func (r *feishuReply) said(ctx context.Context, more bool) error {
 
 // fail answers a message that started nothing.
 func (r *feishuReply) fail(ctx context.Context, ev FeishuInboundEvent, res SendResult, cause error) SendResult {
-	feishuLog("消息 %s 没有处理成功: %v", ev.MessageID, cause)
+	feishu.Log("消息 %s 没有处理成功: %v", ev.MessageID, cause)
 	if res.StatusText == "" {
 		res.StatusText = say.T("没发出去：%s", failureReason(ctx, r.h, cause))
 	}
 	res.RouteAction = "not_started"
-	r.say(ctx, FeishuTurnStateFailed, res.ThreadID, res.StatusText)
+	r.say(ctx, feishu.TurnStateFailed, res.ThreadID, res.StatusText)
 	return res
 }
 
@@ -164,17 +165,12 @@ func (r *feishuReply) fail(ctx context.Context, ev FeishuInboundEvent, res SendR
 func closeFeishuTurn(ctx context.Context, h *Hub, thread domain.ThreadID, session domain.SessionID, command, text string) {
 	ctx = context.WithoutCancel(ctx)
 	if h.feishuLive.running(session) != nil {
-		h.feishuLive.OnSessionTerminal(ctx, thread, session, FeishuTurnStateFailed, text)
+		h.feishuLive.OnSessionTerminal(ctx, thread, session, feishu.TurnStateFailed, text)
 		return
 	}
-	state := FeishuTurnStateFailed
+	state := feishu.TurnStateFailed
 	if sess, err := h.store.GetSession(ctx, session); err == nil && sess.Status == domain.SessionInterrupted {
-		state = FeishuTurnStateCanceled // the owner's own stop
+		state = feishu.TurnStateCanceled // the owner's own stop
 	}
 	fillFeishuReply(ctx, h, thread, session, command, text, state)
 }
-
-var (
-	feishuNeverStarted  = say.Later("Alex 刚才重启，这条没处理完。请再发一次。")
-	feishuResultUnknown = say.Later("没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。")
-)

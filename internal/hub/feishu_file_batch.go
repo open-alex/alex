@@ -5,16 +5,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
-
-// File grouping has an absolute limit from the first upload. Files queued
-// through an outage cannot become a fresh batch when they arrive together.
-const fileWindow = time.Minute
-
-func withinFileWindow(first, next time.Time) bool {
-	return !first.IsZero() && !next.Before(first) && next.Sub(first) < fileWindow
-}
 
 func (t *feishuTaken) firstFileAt() time.Time {
 	if !t.ev.firstPart.IsZero() {
@@ -31,18 +24,11 @@ func (t *feishuTaken) samePrivateLine(prior *feishuTaken) bool {
 		t.reply.route.OwnerScope != "" && t.reply.route.OwnerScope == prior.reply.route.OwnerScope
 }
 
-// Persist only timing, never file names, content, URLs or old words. The
-// existing inbound row identifies the verified owner, bot, DM and topic.
-type fileIssue struct {
-	Sent   time.Time `json:"sent"`
-	Failed time.Time `json:"failed"`
-}
-
 func unreadBatch(ctx context.Context, h *Hub, reply *feishuReply, ev FeishuInboundEvent, cause error) error {
 	if reply.route.OwnerScope == "" || !h.verifiedOwner(ctx, reply.route.OwnerScope) {
 		return cause
 	}
-	issue := &fileIssue{Sent: ev.sentAt, Failed: h.now()}
+	issue := &feishu.FileIssue{Sent: ev.sentAt, Failed: h.now()}
 	reply.route.MissingFiles = issue
 	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), reply.id, OutboxPayload{MissingFiles: issue})
 	if len(ev.resources) <= 1 {
@@ -54,17 +40,17 @@ func unreadBatch(ctx context.Context, h *Hub, reply *feishuReply, ev FeishuInbou
 		if a.Kind == "image" {
 			images++
 		}
-		if origins[a.From] || !isValidFeishuMessageID(a.From) {
+		if origins[a.From] || !feishu.IsValidMessageID(a.From) {
 			continue
 		}
 		origins[a.From] = true
 		// The last message gets the only explanation. Give the other
 		// uploads the same failure mark, with no duplicate replies.
-		if client, ok := reply.client.(FeishuRichClient); ok {
+		if client, ok := reply.client.(feishu.RichClient); ok {
 			h.feishuLive.background(func() {
 				bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				defer cancel()
-				h.feishuLive.reactions.SetState(bg, client, a.From, FeishuReactionFailed)
+				h.feishuLive.reactions.SetState(bg, client, a.From, feishu.ReactionFailed)
 				h.feishuLive.reactions.Forget(a.From)
 			})
 		}
@@ -101,5 +87,5 @@ func (t *feishuTaken) followsMissingFiles(ctx context.Context, h *Hub) bool {
 	}
 	bad := prior.MissingFiles
 	return bad != nil && prior.OwnerScope == r.OwnerScope && prior.ChatType == "p2p" && prior.FeishuThreadID == r.FeishuThreadID &&
-		withinFileWindow(bad.Sent, t.ev.sentAt) && withinFileWindow(bad.Failed, h.now())
+		feishu.WithinFileWindow(bad.Sent, t.ev.sentAt) && feishu.WithinFileWindow(bad.Failed, h.now())
 }

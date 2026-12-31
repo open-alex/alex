@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 // Use the existing Feishu message for new passive events over the next ten
@@ -73,7 +74,7 @@ func stillWanted(ctx context.Context, h *Hub, cfg domain.FeishuConfig, g noticeG
 	return true
 }
 
-func dispatchNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, cfg domain.FeishuConfig, target FeishuReplyTarget, g noticeGroup, previous []notice) (string, error) {
+func dispatchNotice(ctx context.Context, h *Hub, client *feishu.OpenLarkClient, cfg domain.FeishuConfig, target feishu.ReplyTarget, g noticeGroup, previous []notice) (string, error) {
 	if !g.passive() {
 		return sendNotice(ctx, h, client, target, g)
 	}

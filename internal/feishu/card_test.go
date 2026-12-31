@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ import (
 )
 
 func TestFeishuSpinnerGIF(t *testing.T) {
-	data, err := generateFeishuSpinnerGIF()
+	data, err := GenerateSpinnerGIF()
 	if err != nil {
 		t.Fatalf("generateFeishuSpinnerGIF: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestFeishuCardMarkdownBudgetCheckboxImagesAndFences(t *testing.T) {
 	}
 
 	// Verify table truncation with fence balance.
-	trunc, didTrunc := truncateFeishuMarkdown("```go\nfunc main() {\n\tprintln(1)\n}", 15, "")
+	trunc, didTrunc := TruncateMarkdown("```go\nfunc main() {\n\tprintln(1)\n}", 15, "")
 	if !didTrunc || !strings.Contains(trunc, "\n```") {
 		t.Fatalf("expected truncation with closed fence, didTrunc=%v out:\n%s", didTrunc, trunc)
 	}
@@ -105,7 +105,7 @@ func TestFeishuCardScrubVsAppLink(t *testing.T) {
 		t.Fatalf("scrub must keep external github link, got:\n%s", scrubbed)
 	}
 
-	wrapped := rewriteFeishuMarkdownAppLinks(raw, baseURL, "feishu", feishuLinkOpenSidebarSemi)
+	wrapped := RewriteMarkdownAppLinks(raw, baseURL, "feishu", LinkOpenSidebarSemi)
 	if !strings.Contains(wrapped, "https://applink.feishu.cn/client/web_url/open?mode=sidebar-semi&url=https%3A%2F%2Falex.example.com%2Fc%2Fthr_123") {
 		t.Fatalf("expected feishu sidebar-semi AppLink, got:\n%s", wrapped)
 	}
@@ -113,29 +113,29 @@ func TestFeishuCardScrubVsAppLink(t *testing.T) {
 		t.Fatalf("expected third-party link untouched, got:\n%s", wrapped)
 	}
 
-	larkWin := wrapFeishuAppLink("https://alex.example.com/c/thr_1", baseURL, "lark", feishuLinkOpenWindow)
+	larkWin := WrapAppLink("https://alex.example.com/c/thr_1", baseURL, "lark", feishuLinkOpenWindow)
 	if !strings.HasPrefix(larkWin, "https://applink.larksuite.com/client/web_url/open?mode=window&width=1180&height=800&url=") {
 		t.Fatalf("unexpected lark window AppLink: %s", larkWin)
 	}
-	ext := wrapFeishuAppLink("https://alex.example.com/c/thr_1", baseURL, "feishu", feishuLinkOpenExternal)
+	ext := WrapAppLink("https://alex.example.com/c/thr_1", baseURL, "feishu", feishuLinkOpenExternal)
 	if ext != "https://alex.example.com/c/thr_1" {
 		t.Fatalf("expected external mode to stay unwrapped, got %s", ext)
 	}
 }
 
 func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
-	runningSnap := FeishuTurnCardSnapshot{
+	runningSnap := TurnCardSnapshot{
 		ThreadID:  "thr_abc",
 		SessionID: "ses_xyz",
 		Title:     "修复飞书卡片",
 		NodeName:  "mbp",
 		Harness:   "claude",
 		Model:     "sonnet-4",
-		State:     FeishuTurnStateRunning,
+		State:     TurnStateRunning,
 		Phase:     "正在检索代码…",
 		Elapsed:   12 * time.Second,
 		Thinking:  []string{"先检查 card schema 与限制"},
-		Tools: []FeishuToolStep{
+		Tools: []ToolStep{
 			{
 				ID:      "t1",
 				RawTool: "mcp__alex__alex_kb_search",
@@ -149,14 +149,14 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 		WebURL: "https://alex.example.com/c/thr_abc",
 	}
 
-	opts := FeishuTurnCardOptions{
+	opts := TurnCardOptions{
 		LoadingImageKey: "img_v3_spinner",
 		WebBaseURL:      "https://alex.example.com",
 		Brand:           "feishu",
-		LinkOpenMode:    feishuLinkOpenSidebarSemi,
+		LinkOpenMode:    LinkOpenSidebarSemi,
 	}
 
-	runningCard := BuildFeishuTurnCard(runningSnap, opts)
+	runningCard := BuildTurnCard(runningSnap, opts)
 	if runningCard["schema"] != "2.0" {
 		t.Fatalf("expected schema 2.0, got %v", runningCard["schema"])
 	}
@@ -167,7 +167,7 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	if _, ok := cfg["streaming_config"]; !ok {
 		t.Fatalf("expected streaming_config while running")
 	}
-	rawRun, err := FeishuCardJSON(runningCard)
+	rawRun, err := CardJSON(runningCard)
 	if err != nil {
 		t.Fatalf("FeishuCardJSON: %v", err)
 	}
@@ -191,23 +191,23 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	}
 
 	// Fallback to standard loading_outlined when LoadingImageKey is empty.
-	noImgRaw, _ := FeishuCardJSON(BuildFeishuTurnCard(runningSnap, FeishuTurnCardOptions{}))
+	noImgRaw, _ := CardJSON(BuildTurnCard(runningSnap, TurnCardOptions{}))
 	if !strings.Contains(noImgRaw, "loading_outlined") {
 		t.Fatalf("expected fallback loading_outlined icon when LoadingImageKey is empty")
 	}
 
 	// Completed state auto-collapses trace_overview and removes interrupt/retry buttons.
 	doneSnap := runningSnap
-	doneSnap.State = FeishuTurnStateCompleted
+	doneSnap.State = TurnStateCompleted
 	doneSnap.Markdown = "已经完成修复。"
 	doneSnap.Tools[0].Status = "done"
 
-	doneCard := BuildFeishuTurnCard(doneSnap, opts)
+	doneCard := BuildTurnCard(doneSnap, opts)
 	doneCfg := doneCard["config"].(map[string]any)
 	if doneCfg["streaming_mode"] != false {
 		t.Fatalf("expected streaming_mode=false when completed")
 	}
-	rawDone, _ := FeishuCardJSON(doneCard)
+	rawDone, _ := CardJSON(doneCard)
 	tracePanel := findFeishuElementByID(doneCard, "trace_overview")
 	if tracePanel == nil {
 		t.Fatalf("missing trace_overview panel in completed card")
@@ -222,19 +222,19 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 	// Struct signature ignores pure markdown streaming text changes.
 	deltaSnap := runningSnap
 	deltaSnap.Markdown = "部分流式文本……"
-	if FeishuTurnSnapshotStructSig(runningSnap) != FeishuTurnSnapshotStructSig(deltaSnap) {
+	if TurnSnapshotStructSig(runningSnap) != TurnSnapshotStructSig(deltaSnap) {
 		t.Fatalf("expected struct signature to remain stable on text-only streaming deltas")
 	}
 	statusChanged := runningSnap
-	statusChanged.Tools = []FeishuToolStep{{ID: "t1", RawTool: "mcp__alex__alex_kb_search", Status: "done"}}
-	if FeishuTurnSnapshotStructSig(runningSnap) == FeishuTurnSnapshotStructSig(statusChanged) {
+	statusChanged.Tools = []ToolStep{{ID: "t1", RawTool: "mcp__alex__alex_kb_search", Status: "done"}}
+	if TurnSnapshotStructSig(runningSnap) == TurnSnapshotStructSig(statusChanged) {
 		t.Fatalf("expected struct signature to change when tool status changes")
 	}
 
 	// Stress test: 25 heavy tools must degrade cleanly within 24 KiB / 180 components without leaking internal tool names.
-	heavyTools := make([]FeishuToolStep, 25)
+	heavyTools := make([]ToolStep, 25)
 	for i := range heavyTools {
-		heavyTools[i] = FeishuToolStep{
+		heavyTools[i] = ToolStep{
 			ID:      fmt.Sprintf("step_%d", i),
 			RawTool: "mcp__alex__alex_read_file_scoped",
 			Summary: fmt.Sprintf("读取第 %d 个核心模块文件并检查结构", i),
@@ -244,26 +244,26 @@ func TestFeishuTurnCardRunningVsCompletedAndBudget(t *testing.T) {
 			Elapsed: time.Second,
 		}
 	}
-	heavySnap := FeishuTurnCardSnapshot{
+	heavySnap := TurnCardSnapshot{
 		ThreadID:   "thr_heavy",
 		SessionID:  "ses_heavy",
 		Harness:    "codex",
 		Model:      "gpt-5",
-		State:      FeishuTurnStateCompleted,
+		State:      TurnStateCompleted,
 		Markdown:   strings.Repeat("这是一个包含较多步骤的执行摘要。\n", 40),
 		Tools:      heavyTools,
 		WebURL:     "https://alex.example.com/c/thr_heavy",
 		Restricted: false,
 	}
-	heavyCard := BuildFeishuTurnCard(heavySnap, opts)
-	bytesLen, comps := FeishuCardMetrics(heavyCard)
-	if bytesLen > feishuSafeCardMaxBytes {
-		t.Fatalf("heavy TurnCard exceeded byte budget: %d > %d", bytesLen, feishuSafeCardMaxBytes)
+	heavyCard := BuildTurnCard(heavySnap, opts)
+	bytesLen, comps := CardMetrics(heavyCard)
+	if bytesLen > SafeCardMaxBytes {
+		t.Fatalf("heavy TurnCard exceeded byte budget: %d > %d", bytesLen, SafeCardMaxBytes)
 	}
 	if comps > feishuSafeCardMaxComps {
 		t.Fatalf("heavy TurnCard exceeded component budget: %d > %d", comps, feishuSafeCardMaxComps)
 	}
-	rawHeavy, _ := FeishuCardJSON(heavyCard)
+	rawHeavy, _ := CardJSON(heavyCard)
 	if strings.Contains(strings.ToLower(rawHeavy), "mcp__alex__") || strings.Contains(strings.ToLower(rawHeavy), "alex_") {
 		t.Fatalf("heavy TurnCard leaked internal tool prefix")
 	}
@@ -285,15 +285,15 @@ func TestFeishuReplyCardMultiSplitAndIsolation(t *testing.T) {
 		t.Fatalf("expected test markdown >= 45 KiB, got %d bytes", b.Len())
 	}
 
-	linkOpts := FeishuCardLinkOptions{
+	linkOpts := CardLinkOptions{
 		WebBaseURL:   "https://alex.example.com",
 		Brand:        "feishu",
-		LinkOpenMode: feishuLinkOpenSidebarSemi,
+		LinkOpenMode: LinkOpenSidebarSemi,
 	}
 
-	cards := BuildFeishuReplyCards(FeishuReplyCardInput{
+	cards := BuildReplyCards(ReplyCardInput{
 		Markdown:   b.String(),
-		State:      FeishuTurnStateCompleted,
+		State:      TurnStateCompleted,
 		ThreadID:   "thr_secret",
 		WebURL:     "https://alex.example.com/c/thr_secret",
 		ChatType:   "p2p",
@@ -304,10 +304,10 @@ func TestFeishuReplyCardMultiSplitAndIsolation(t *testing.T) {
 	}
 	for idx, card := range cards {
 		if !withinFeishuReplyCardLimits(card) {
-			bl, c := FeishuCardMetrics(card)
+			bl, c := CardMetrics(card)
 			t.Fatalf("split card %d exceeded safe limits: bytes=%d comps=%d", idx+1, bl, c)
 		}
-		raw, _ := FeishuCardJSON(card)
+		raw, _ := CardJSON(card)
 		wantPage := fmt.Sprintf("(%d/%d)", idx+1, len(cards))
 		if !strings.Contains(raw, wantPage) {
 			t.Fatalf("split card %d missing pagination marker %s", idx+1, wantPage)
@@ -321,10 +321,10 @@ func TestFeishuReplyCardMultiSplitAndIsolation(t *testing.T) {
 	}
 
 	// Group chat must scrub internal links and omit footer.
-	groupCards := BuildFeishuReplyCards(FeishuReplyCardInput{
+	groupCards := BuildReplyCards(ReplyCardInput{
 		Title:        "执行结果",
 		Markdown:     "请查看 [内链](https://alex.example.com/c/thr_secret) 和 /nodes/mbp 与 [外链](https://github.com/org/repo)。",
-		State:        FeishuTurnStateFailed,
+		State:        TurnStateFailed,
 		ErrorMessage: "secret stack trace",
 		ThreadID:     "thr_secret",
 		AllowRetry:   true,
@@ -334,7 +334,7 @@ func TestFeishuReplyCardMultiSplitAndIsolation(t *testing.T) {
 	if len(groupCards) != 1 {
 		t.Fatalf("expected 1 group card, got %d", len(groupCards))
 	}
-	groupRaw, _ := FeishuCardJSON(groupCards[0])
+	groupRaw, _ := CardJSON(groupCards[0])
 	for _, forbidden := range []string{"alex.example.com/c/thr_secret", "/nodes/mbp", "reply_footer", "reply_retry", "secret stack trace"} {
 		if strings.Contains(groupRaw, forbidden) {
 			t.Fatalf("group reply card leaked %q:\n%s", forbidden, groupRaw)
@@ -345,8 +345,8 @@ func TestFeishuReplyCardMultiSplitAndIsolation(t *testing.T) {
 	}
 
 	// Test card sanity.
-	testCard := BuildFeishuTestCard("Alex 测试", "https://alex.example.com/channels", "feishu")
-	testRaw, _ := FeishuCardJSON(testCard)
+	testCard := BuildTestCard("Alex 测试", "https://alex.example.com/channels", "feishu")
+	testRaw, _ := CardJSON(testCard)
 	if !strings.Contains(testRaw, "Alex 测试") || !strings.Contains(testRaw, "applink.feishu.cn/client/web_url/open") {
 		t.Fatalf("unexpected test card:\n%s", testRaw)
 	}
@@ -365,19 +365,19 @@ func TestFeishuApprovalCardHumanizationAndResolution(t *testing.T) {
 			"availableDecisions": ["accept", "acceptForSession", "decline", "cancel"]
 		}`,
 	}
-	linkOpts := FeishuCardLinkOptions{
+	linkOpts := CardLinkOptions{
 		WebBaseURL:   "https://alex.example.com",
 		Brand:        "feishu",
-		LinkOpenMode: feishuLinkOpenSidebarSemi,
+		LinkOpenMode: LinkOpenSidebarSemi,
 	}
 
-	pending := BuildFeishuApprovalCard(FeishuApprovalCardInput{
+	pending := BuildApprovalCard(ApprovalCardInput{
 		Approval:    cmdApproval,
 		NodeName:    "MacBook Pro",
 		ThreadTitle: "[[alex-delta:1]]排查飞书卡片",
 		WebURL:      "https://alex.example.com/c/thr_1",
 	}, linkOpts)
-	pendingRaw, err := FeishuCardJSON(pending)
+	pendingRaw, err := CardJSON(pending)
 	if err != nil {
 		t.Fatalf("FeishuCardJSON: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestFeishuApprovalCardHumanizationAndResolution(t *testing.T) {
 		Kind:    "tool_perm",
 		Payload: `{"tool":"mcp__alex__alex_write_file_scoped","args":{"path":"docs/note.md","content":"hello world"}}`,
 	}
-	mcpRaw, _ := FeishuCardJSON(BuildFeishuApprovalCard(FeishuApprovalCardInput{
+	mcpRaw, _ := CardJSON(BuildApprovalCard(ApprovalCardInput{
 		Approval:   mcpApproval,
 		Restricted: true,
 		WebURL:     "https://alex.example.com/c/thr_1",
@@ -423,7 +423,7 @@ func TestFeishuApprovalCardHumanizationAndResolution(t *testing.T) {
 	}
 
 	// Resolved card keeps preview box and removes all buttons.
-	resolved := BuildFeishuResolvedApprovalCard(FeishuApprovalResolution{
+	resolved := BuildResolvedApprovalCard(ApprovalResolution{
 		Approval:    cmdApproval,
 		NodeName:    "MacBook Pro",
 		ThreadTitle: "排查飞书卡片",
@@ -433,7 +433,7 @@ func TestFeishuApprovalCardHumanizationAndResolution(t *testing.T) {
 		ResolvedAt:  now,
 		WebURL:      "https://alex.example.com/c/thr_1",
 	}, linkOpts)
-	resolvedRaw, _ := FeishuCardJSON(resolved)
+	resolvedRaw, _ := CardJSON(resolved)
 	if strings.Contains(resolvedRaw, `"tag":"button"`) {
 		t.Fatalf("resolved approval card must not contain buttons:\n%s", resolvedRaw)
 	}
@@ -503,11 +503,11 @@ func collectFeishuMarkdownContents(root any) []string {
 
 func TestFeishuCardNoJSONV2OrInvalidEncoding(t *testing.T) {
 	// Sanity-check that every builder outputs valid JSON via standard encoding/json.
-	card := BuildFeishuTurnCard(FeishuTurnCardSnapshot{
-		State:   FeishuTurnStateRunning,
+	card := BuildTurnCard(TurnCardSnapshot{
+		State:   TurnStateRunning,
 		Harness: "agy",
 		Model:   "gemini",
-	}, FeishuTurnCardOptions{})
+	}, TurnCardOptions{})
 	b, err := json.Marshal(card)
 	if err != nil || len(b) == 0 {
 		t.Fatalf("json.Marshal failed: %v", err)

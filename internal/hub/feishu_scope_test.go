@@ -16,6 +16,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/testprog"
 )
@@ -304,7 +305,7 @@ func TestFeishuWithoutOwnerRefusesButtonsUntilFilledIn(t *testing.T) {
 	}
 }
 
-func feishuPageStatus(t *testing.T, h *Hub, edit func(*http.Request)) (st FeishuRuntimeStatus) {
+func feishuPageStatus(t *testing.T, h *Hub, edit func(*http.Request)) (st feishu.RuntimeStatus) {
 	t.Helper()
 	w := webCall(t, h, "GET", "/api/v1/channels/feishu/status", nil, edit)
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &st) != nil {

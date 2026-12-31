@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -17,7 +18,7 @@ func TestAssetInlineMediaSafetyRangeAndNodeAuth(t *testing.T) {
 	ctx := context.Background()
 	h := newTestHub(t)
 	h.cfg.HomeDir = t.TempDir()
-	h.assets = NewAssetStore(h.store, filepath.Join(h.cfg.HomeDir, "hub", "blobs", "assets"), 1024*1024)
+	h.assets = feishu.NewAssetStore(h.store, filepath.Join(h.cfg.HomeDir, "hub", "blobs", "assets"), 1024*1024)
 	handler := h.Handler()
 
 	tok := "alex_node_media_node_tok"
@@ -97,7 +98,7 @@ func TestAssetInlineMediaSafetyRangeAndNodeAuth(t *testing.T) {
 
 func TestAssetTooBigIsSaidInPlainWords(t *testing.T) {
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 1<<20)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 1<<20)
 	rec := httptest.NewRecorder()
 	h.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/v1/assets", bytes.NewReader(make([]byte, 1<<20+1))))
 	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusRequestEntityTooLarge || got != "文件超过 1 MB" {

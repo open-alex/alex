@@ -15,6 +15,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -185,10 +186,10 @@ func projectMaterial(ctx context.Context, h *Hub, th domain.Thread) (m decide.Ma
 	if err != nil {
 		return m, "", false
 	}
-	m.First = projectWords(cleanThreadTitle(first.Content))
+	m.First = projectWords(feishu.CleanThreadTitle(first.Content))
 	m.Answer = projectWords(conclusion(answer.Content))
 	upto = domain.ComputeHash(string(first.ID), string(answer.ID))
-	m.Title = forClassifier(cleanThreadTitle(th.Title), 0)
+	m.Title = forClassifier(feishu.CleanThreadTitle(th.Title), 0)
 	return m, upto, m.First != ""
 }
 
@@ -225,7 +226,7 @@ func projectHints(ctx context.Context, h *Hub, projects []store.Project, but dom
 	known = slices.DeleteFunc(known, func(one store.TitleInProject) bool { return one.Thread != "" && one.Thread == but })
 	titles := map[string][]string{}
 	for _, one := range mostLike(known, now) {
-		title := forClassifier(cleanThreadTitle(one.Title), 0)
+		title := forClassifier(feishu.CleanThreadTitle(one.Title), 0)
 		if title != "" && len(titles[one.Project]) < likeTitles && !slices.Contains(titles[one.Project], title) {
 			titles[one.Project] = append(titles[one.Project], title)
 		}

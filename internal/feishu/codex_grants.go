@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"encoding/json"
@@ -129,9 +129,9 @@ func (g codexGrants) parts(hidden int) (parts []approvalPart) {
 }
 
 // presentGrants is a request for nothing but more room until the turn is over.
-func presentGrants(asked, hidden map[string]any) presentedApproval {
+func presentGrants(asked, hidden map[string]any) PresentedApproval {
 	g := codexWants(asked)
-	p := presentedApproval{KindLabel: say.T("工具权限"), Title: say.T("请求在这一轮里放开权限"), Parts: g.parts(cutFrom(hidden, "permissions"))}
+	p := PresentedApproval{KindLabel: say.T("工具权限"), Title: say.T("请求在这一轮里放开权限"), Parts: g.parts(cutFrom(hidden, "permissions"))}
 	var brief []string
 	if g.online != "" {
 		brief = append(brief, say.T("联网"))
@@ -143,7 +143,7 @@ func presentGrants(asked, hidden map[string]any) presentedApproval {
 		brief = append(brief, say.T("读取")+" "+strings.Join(g.read, say.T("、")))
 	}
 	if len(brief) > 0 && len(g.unread) == 0 {
-		p.Title = say.T("%s：%s", p.Title, feishuTruncatePlain(strings.Join(brief, say.T("；")), 96))
+		p.Title = say.T("%s：%s", p.Title, TruncatePlain(strings.Join(brief, say.T("；")), 96))
 	}
 	if len(p.Parts) == 0 {
 		p.Parts = textPart(say.T("请求里没有写明要放开什么，Alex 读不出来。拿不准就拒绝。"), 0)

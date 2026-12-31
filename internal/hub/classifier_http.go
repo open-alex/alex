@@ -14,6 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -51,7 +52,7 @@ func viewClassifier(ctx context.Context, h *Hub, c Classifier) classifierView {
 		one := routeView{Route: r, Asked: r.Waiting != ""}
 		one.Choice = verb
 		if th, err := h.store.GetThread(ctx, domain.ThreadID(id)); id != "" && err == nil {
-			one.Title = plainLabel(cleanThreadTitle(th.Title), 40)
+			one.Title = plainLabel(feishu.CleanThreadTitle(th.Title), 40)
 		}
 		one.Picked, _ = decide.Target(r.Picked)
 		v.Recent = append(v.Recent, one)
@@ -122,7 +123,7 @@ func routeHandlers(h *Hub, mux *http.ServeMux) {
 				if json.Unmarshal([]byte(one.Waiting), &kept) == nil {
 					q := asOfNow(kept, meant(ctx, h, kept, one.At, live), live, func(tid domain.ThreadID) string {
 						th, _ := h.store.GetThread(ctx, tid)
-						return plainLabel(cleanThreadTitle(th.Title), 24)
+						return plainLabel(feishu.CleanThreadTitle(th.Title), 24)
 					})
 					availableSplit(ctx, h, &q)
 					if one.Picked != decide.Split {
@@ -280,11 +281,11 @@ func movable(ctx context.Context, h *Hub, id string) (log store.Route, msg domai
 		return log, msg, err
 	}
 	if log.MovedTo != "" {
-		return log, msg, refusal(say.T("这句已经改过一次了，请到新的那条对话里再改"))
+		return log, msg, feishu.RefusalError(say.T("这句已经改过一次了，请到新的那条对话里再改"))
 	}
 	msg, err = h.store.GetMessageByExternalID(ctx, log.Message)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (msg.Recalled || msg.SenderType != "user" || msg.ThreadID != log.ThreadID) {
-		err = refusal(say.T("这句话已经不在原来的对话里了"))
+		err = feishu.RefusalError(say.T("这句话已经不在原来的对话里了"))
 	}
 	return log, msg, err
 }
@@ -294,7 +295,7 @@ func movable(ctx context.Context, h *Hub, id string) (log store.Route, msg domai
 // wrong one began because of them is stopped.
 func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with []domain.MessageID, who SendRequest) (SendResult, error) {
 	if !h.verifiedOwner(ctx, who.ownerBinding) {
-		return SendResult{}, refusal(say.T("只有本人能改"))
+		return SendResult{}, feishu.RefusalError(say.T("只有本人能改"))
 	}
 	release, err := holdRoute(h, id)
 	if err != nil {
@@ -306,7 +307,7 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		return SendResult{}, err
 	}
 	if to == msg.ThreadID {
-		return SendResult{}, refusal(say.T("它就在这条对话里"))
+		return SendResult{}, feishu.RefusalError(say.T("它就在这条对话里"))
 	}
 	after, err := whatFollowed(ctx, h, msg)
 	if err != nil {
@@ -319,24 +320,24 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		return SendResult{}, err
 	}
 	if !his || !h.localProfileAllowed(ctx, from) {
-		return SendResult{}, refusal(say.T("Alex 分不清是不是你本人说的，不能替你挪走。要办这件事，自己在新对话里说一遍"))
+		return SendResult{}, feishu.RefusalError(say.T("Alex 分不清是不是你本人说的，不能替你挪走。要办这件事，自己在新对话里说一遍"))
 	}
 	after = slices.DeleteFunc(after, func(s saidAfter) bool { return !slices.Contains(with, s.ID) })
 	if msg.Truncated || slices.ContainsFunc(after, func(s saidAfter) bool { return s.cut }) { // saved before Alex kept long words whole
-		return SendResult{}, refusal(say.T("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次"))
+		return SendResult{}, feishu.RefusalError(say.T("这句太长，Alex 只留了开头和结尾，搬过去会缺中间。请把原文复制到那条对话里再发一次"))
 	}
 	// What Alex answered by itself has no session.
 	was, err := h.store.GetLatestSessionByThread(ctx, msg.ThreadID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SendResult{}, err
 	}
-	q := quote{Message: log.Quoted, text: quoteForModel(ctx, h, log.Quoted)}
-	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, placed: to != "", moved: true}
+	q := feishu.Quote{Message: log.Quoted, Text: quoteForModel(ctx, h, log.Quoted)}
+	req := SendRequest{Channel: "web", ThreadID: to, Prompt: msg.Content, modelPrompt: msg.Content + q.Text, quoted: &q, by: who.by, ownerBinding: who.ownerBinding, Tier: was.Tier, placed: to != "", moved: true}
 	origin, prompt := movedPart(ctx, h, log, msg.Content)
 	if parent, _ := originalPart(log.ID); parent != "" {
 		verb, _ := decide.Target(log.Choice)
 		if origin == "" || verb == decide.Stop || who.ownerBinding != webOwner || !splitTarget(ctx, h, from) {
-			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+			return SendResult{}, feishu.RefusalError(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 		req.modelPrompt, req.placed = prompt, true
 	}
@@ -363,15 +364,15 @@ func moveRoute(ctx context.Context, h *Hub, id string, to domain.ThreadID, with 
 		if err != nil {
 			return SendResult{}, err
 		}
-		title = plainLabel(cleanThreadTitle(th.Title), 48)
+		title = plainLabel(feishu.CleanThreadTitle(th.Title), 48)
 		if !h.localProfileAllowed(ctx, th) {
-			return SendResult{}, refusal(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
+			return SendResult{}, feishu.RefusalError(say.T("「%s」是群里的对话，别人也看得到，不能直接挪过去。真要在那里说，打开它自己发", title))
 		}
 		if origin != "" && !splitTarget(ctx, h, th) {
-			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+			return SendResult{}, feishu.RefusalError(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 		req.Tier = "" // as that conversation has it
-	} else if q.text == "" && origin == "" { // a quote already says what it is about
+	} else if q.Text == "" && origin == "" { // a quote already says what it is about
 		before, err := cameBefore(ctx, h, msg)
 		if err != nil {
 			return SendResult{}, err
