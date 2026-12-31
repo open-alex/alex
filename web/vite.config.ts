@@ -20,24 +20,28 @@ const forPdf = (): Plugin => ({
   },
 });
 
-export default defineConfig({
-  plugins: [react({ babel: { plugins: ["@lingui/babel-plugin-lingui-macro"] } }), lingui({ failOnMissing: true, failOnCompileError: true }), tailwindcss(), forPdf()],
-  resolve: {
-    alias: [
-      { find: "@", replacement: resolve(import.meta.dirname, "./src") },
-      // The module build of 6.0.0 breaks when it is minified again: it stops drawing once a program asks which modes there are.
-      { find: /^@xterm\/xterm$/, replacement: resolve(import.meta.dirname, "./node_modules/@xterm/xterm/lib/xterm.js") },
-    ],
-  },
-  server: {
-    port: 5178,
-    proxy: {
-      "/api": { target: hub, changeOrigin: false },
-      "/healthz": { target: hub, changeOrigin: false },
+export default defineConfig(({ mode }) => {
+  const reader = mode === "review";
+  return {
+    ...(reader ? { root: resolve(import.meta.dirname, "src/review"), base: "/review/" } : {}),
+    plugins: [react({ babel: { plugins: ["@lingui/babel-plugin-lingui-macro"] } }), lingui({ failOnMissing: true, failOnCompileError: true }), ...(!reader ? [tailwindcss(), forPdf()] : [])],
+    resolve: {
+      alias: [
+        { find: "@", replacement: resolve(import.meta.dirname, "./src") },
+        // The module build of 6.0.0 breaks when it is minified again: it stops drawing once a program asks which modes there are.
+        { find: /^@xterm\/xterm$/, replacement: resolve(import.meta.dirname, "./node_modules/@xterm/xterm/lib/xterm.js") },
+      ],
     },
-  },
-  build: {
-    outDir: resolve(import.meta.dirname, "../internal/webui/dist"),
-    emptyOutDir: true,
-  },
+    server: {
+      port: 5178,
+      proxy: {
+        "/api": { target: hub, changeOrigin: false },
+        "/healthz": { target: hub, changeOrigin: false },
+      },
+    },
+    build: {
+      outDir: resolve(import.meta.dirname, "../internal/webui/dist", reader ? "review" : "."),
+      emptyOutDir: true,
+    },
+  };
 });

@@ -329,6 +329,16 @@
     "plan": "allow",
     "plan-unbound": "allow"
   },
+  "alex_plan": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
   "alex_prepare_project": {
     "auto": "allow",
     "auto-unbound": "deny",

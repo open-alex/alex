@@ -131,6 +131,8 @@ var doors = map[string]door{
 	"POST /api/v1/missions/{goal}/workspace":     {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/threads":       {who: onlyTheOwner},
 	"POST /api/v1/missions/{goal}/review/{item}": {who: onlyTheOwner},
+	"POST /api/v1/plans/{id}":                    {who: theOwnersHand},
+	"POST /api/v1/plan-review":                   {who: anybody, why: "only through an active, writable capability, for that snapshot and discussion alone"},
 	"POST /api/v1/results/{result}":              {who: onlyTheOwner},
 	"POST /api/v1/triggers":                      {who: theOwnersHand, say: schedulesAreHis},
 	"PATCH /api/v1/triggers/{schedule}":          {who: theOwnersHand, say: schedulesAreHis},

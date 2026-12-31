@@ -47,6 +47,7 @@ type BuiltinCall interface {
 	MissionStatus(context.Context) (any, error)
 	OwnerRequest(context.Context) (any, error)
 	Ping(context.Context) (any, error)
+	Plan(context.Context) (any, error)
 	Product(context.Context) (any, error)
 	Project(context.Context) (any, error)
 	ReadFileScoped(context.Context) (any, error)

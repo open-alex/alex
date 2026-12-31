@@ -179,6 +179,11 @@
     "category": "tool",
     "is_internal": true
   },
+  "alex_plan": {
+    "display_name": "方案与评审",
+    "category": "mission",
+    "is_internal": true
+  },
   "alex_prepare_project": {
     "display_name": "准备项目关联建议",
     "category": "file",

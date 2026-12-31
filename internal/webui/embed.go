@@ -56,3 +56,17 @@ func serveIndex(w http.ResponseWriter, fsys fs.FS) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b)
 }
+
+// Review serves only files in the dedicated reader build. No SPA fallback.
+func Review(w http.ResponseWriter, r *http.Request, name string) {
+	if !fs.ValidPath(name) {
+		http.NotFound(w, r)
+		return
+	}
+	sub, err := fs.Sub(distFS, "dist/review")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFileFS(w, r, sub, name)
+}
