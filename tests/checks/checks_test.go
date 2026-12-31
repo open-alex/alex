@@ -50,7 +50,8 @@ func script(t *testing.T, name string) string {
 func bash(t *testing.T, dir, command string, env ...string) (string, int) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "bash", "-c", command)
-	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+	// These runs are fakes, so the load of the machine is not theirs to mind.
+	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), "ALEX_REGRESSION_BUSY_OK=1"), env...)
 	out, _ := cmd.CombinedOutput()
 	return string(out), cmd.ProcessState.ExitCode()
 }

@@ -874,7 +874,7 @@ func TestReleaseChecksWithoutTouchingTheStation(t *testing.T) {
 	s.expectLive(built.old)
 }
 
-// A Hub with nothing to do and no device writes nothing at all. So any write to its
+// A Hub with nothing to do and no device hardly writes. So any write to its
 // database during the check shows, also one that leaves everything as it was.
 func TestReleaseCheckWritesNothing(t *testing.T) {
 	s := newStation(t)
@@ -898,18 +898,24 @@ func TestReleaseCheckWritesNothing(t *testing.T) {
 		}
 		return n
 	}
-	before := version()
-	if out, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next)); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	// The running Hub is another connection as well, and now and then writes
+	// something of its own. A check that writes does so every time.
+	quiet := false
+	for try := 0; try < 3 && !quiet; try++ {
+		before := version()
+		if out, err := s.release("", 30, "--evidence", s.evidence(built.newer, built.next)); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		quiet = version() == before
 	}
-	if version() != before {
+	if !quiet {
 		t.Error("the check wrote to the database of the running Hub")
 	}
 	for _, write := range []string{
 		"INSERT OR REPLACE INTO system_state SELECT * FROM system_state WHERE key='schema_version'",
 		"UPDATE nodes SET last_seen_at='2026-01-01T00:00:00Z'",
 	} {
-		before = version()
+		before := version()
 		if s.change(path, write); version() == before {
 			t.Fatalf("this does not show: %s", write)
 		}

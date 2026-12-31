@@ -5006,6 +5006,10 @@ msgstr "Original message recalled"
 msgid "原话或记录已变，请取消后重新选择。"
 msgstr "The source or note has changed. Cancel and choose again."
 
+#: src/pages/ProjectForm.tsx
+msgid "原说明"
+msgstr "Previous description"
+
 #: src/pages/ChatPage.tsx
 msgid "原问题"
 msgstr "Original question"
@@ -9769,6 +9773,10 @@ msgstr "Back to the default model"
 msgid "换掉「{0}」"
 msgstr "Replaces \"{0}\""
 
+#: src/components/chat/Talk.tsx
+msgid "换新会话接着做"
+msgstr "Continue in a new session"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "换行"
 msgstr "Wrap"
@@ -10841,6 +10849,7 @@ msgstr "Journey map"
 #: src/components/models/modelUtils.ts
 #: src/pages/health/model.ts
 #: src/pages/InstructionCard.tsx
+#: src/pages/ProjectForm.tsx
 #: src/pages/TransitionCard.tsx
 msgid "无"
 msgstr "None"

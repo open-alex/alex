@@ -949,6 +949,7 @@ export interface Stopping {
   detail: string;
   /** Retrying the same request would fail again. */
   change_input?: boolean;
+  fresh_session?: boolean;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */

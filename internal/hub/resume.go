@@ -107,7 +107,7 @@ func noteOpening(ctx context.Context, h *Hub, id domain.SessionID, opened bool, 
 	}
 	now := openedNot
 	switch {
-	case class == domain.ErrTooLarge: // it would be sent whole again, and refused again
+	case class == domain.ErrTooLarge || class == domain.ErrImageTooLarge: // it would be sent whole again, and refused again
 		now = say.Later("原会话太大，模型收不下")
 	case opened:
 		now = ""

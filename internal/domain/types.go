@@ -167,6 +167,7 @@ const (
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
 	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model
+	ErrImageTooLarge ErrorClass = "image_too_large"
 	ErrTooLarge      ErrorClass = "request_too_large" // what the conversation holds is more than the model is sent at once. Asking again does not help
 	ErrProtocol      ErrorClass = "protocol_error"
 	ErrNotRun        ErrorClass = "not_run"    // the executor's program never got to run

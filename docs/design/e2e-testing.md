@@ -148,7 +148,7 @@ make e2e-replay
 | `make regression-failed FROM=.alex-test/regression-… RETRY_FILES=1` | 扩大到失败用例所在的完整文件，包括全部适用入口。旧格式 ID 或缺少整份文件时自动使用此范围 | 同样保留原 ID 核对，定向结果不能用于发布 |
 | `make regression-webkit` | 补充执行 WebKit 的域名会话、任务结果、实体子任务回看、分工失败或停止、主题、设置、窄屏提示和长文检查。加 `REUSE_FROM=.alex-test/fast-…` 可指定本工作树同提交保留程序，摘要或提交不符会停止 | 独立的 `.alex-test/webkit-*/report/index.html` 和 `flows.json`。检查全部项目和编号，仅证明 WebKit 引擎及模拟视口 |
 | `make regression-ui`、`make regression-feishu` | 全部页面、飞书协议替身，分别用于排障 | 回归目录中的 `local/` 或 `feishu.log` |
-| `make regression`、`make regression-mbp` | 完整离线回归。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
+| `make regression`、`make regression-mbp` | 完整离线回归。本机负载超过核数的一半，或发布检查正在跑时不会开始，加 `ALEX_REGRESSION_BUSY_OK=1` 照跑。后者在安装依赖后将同一程序和测试快照传到第二台同平台 Mac，两机并行运行全部浏览器用例，任一失败都会使回归失败 | `.alex-test/regression-*/`，双机对照 `build.log` 与 `mbp.log` 中的提交与二进制摘要 |
 | `make ci-result` | 读取 GitHub 对当前推送提交的结果 | 输出首轮与总耗时、失败任务、首轮链接和复验建议。只读，不会触发重跑 |
 
 定向复验并行运行 Go 和页面检查，任一方失败都保留另一方的结果。查看 `timings.json` 可核对各自耗时、退出码和总耗时。Playwright 读取一次性失败清单，报告器和复验命令分别核对 ID。漏测、额外用例、重复、入口错配、跳过及失败后重试通过都不能算通过。原记录缺失且无法确认范围时停止复验，并指出缺项。

@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -118,21 +119,55 @@ func readTrouble(message string) (t trouble, ok bool) {
 // there is a blank for how to open the conversation. Open says that only the
 // detail tells what happened, so it must not be folded away.
 type stopping struct {
-	Why         string `json:"why"`
-	Next        string `json:"next"`
-	Detail      string `json:"detail"`
-	Open        bool   `json:"open,omitempty"`
-	ChangeInput bool   `json:"change_input,omitempty"` // repeating the same input cannot help
-	Wait        string `json:"wait,omitempty"`         // the turn that goes on by itself when its quota is back, unless he calls that off
+	Why          string `json:"why"`
+	Next         string `json:"next"`
+	Detail       string `json:"detail"`
+	Open         bool   `json:"open,omitempty"`
+	ChangeInput  bool   `json:"change_input,omitempty"`  // repeating the same input cannot help
+	FreshSession bool   `json:"fresh_session,omitempty"` // only the summary, without the rejected pictures
+	Wait         string `json:"wait,omitempty"`          // the turn that goes on by itself when its quota is back, unless he calls that off
 }
 
 // Older devices report provider errors as protocol_error, sometimes with a
 // JSON body and the HTTP status appended by the adapter.
 var (
 	machineReport   = regexp.MustCompile(`(?i)\{\s*"|https?://|\brequest[ _-]?id[ :=]`)
-	imageLimit      = regexp.MustCompile(`(?i)\bimage(s)?\b[^\n]{0,180}(?:exceed|too (?:large|big|wide|tall)|maximum (?:size|dimension)|must be (?:less|under)|larger than)|(?:exceed|too large)[^\n]{0,80}image dimension`)
+	imageLimit      = regexp.MustCompile(`(?i)\bimage(s)?\b[^\n]{0,180}(?:exceed|too (?:large|big|wide|tall)|maximum (?:size|dimension)|must be (?:less|under)|larger than)|(?:exceed|too large)[^\n]{0,80}image dimension|图片(?:尺寸|大小)?(?:超限|过大|超过限制)`)
 	missingEndpoint = regexp.MustCompile(`(?i)(?:^(?:api error: *|http *)?|status(?: code)?[ :=]+)404\b|\b404 not found\b|\([^()]*\b404\)$`)
 )
+
+// Older adapters can prefix the provider body with an HTTP status and append
+// their own code. Read the provider fields first, then its message alone.
+func rejectedImage(class domain.ErrorClass, report string) bool {
+	switch class {
+	case domain.ErrImageTooLarge, "image_dimensions_exceeded":
+		return true
+	case domain.ErrProtocol, domain.ErrTooLarge, "":
+	default:
+		return false
+	}
+	if start := strings.IndexByte(report, '{'); start >= 0 {
+		type problem struct{ Type, Code, Message string }
+		var body struct {
+			problem
+			Error *problem
+		}
+		if json.NewDecoder(strings.NewReader(report[start:])).Decode(&body) == nil {
+			detail := body.problem
+			if body.Error != nil {
+				detail = *body.Error
+			}
+			for _, code := range []string{detail.Type, detail.Code} {
+				switch code {
+				case "image_too_large", "image_dimensions_exceeded":
+					return true
+				}
+			}
+			report = detail.Message
+		}
+	}
+	return imageLimit.MatchString(report)
+}
 
 func whyStopped(status, message string, now time.Time) stopping {
 	if status == string(domain.SessionOutcomeUnknown) {
@@ -161,6 +196,7 @@ func whyStopped(status, message string, now time.Time) stopping {
 	case domain.ErrModel:
 		s.Why, s.Next = say.T("这个模型现在用不了"), say.T("%s换个模型，再说「继续」")
 	case domain.ErrTooLarge:
+		s.FreshSession = !t.copyPending
 		s.Why, s.Next = say.T("这段会话太大，模型收不下了，多半是截图攒多了"), say.T("%s说「继续」，会换新会话，带上最近的进展接着做")
 	case domain.ErrAPI5xx:
 		s.Why, s.Next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
@@ -185,9 +221,9 @@ func whyStopped(status, message string, now time.Time) stopping {
 			s.ChangeInput = true
 		}
 	}
-	if (t.class == domain.ErrProtocol || t.class == domain.ErrTooLarge || t.class == "") && imageLimit.MatchString(t.report) {
-		s.Why, s.Next = say.T("图片太大，模型收不下"), say.T("%s缩小图片后重发。如果图片在历史消息里，请新开对话")
-		s.ChangeInput = true
+	if rejectedImage(t.class, t.report) {
+		s.Why, s.Next = say.T("图片太大，模型收不下"), say.T("%s换新会话，带上摘要接着做，不带之前的图片。还需要图片时，请缩小后重发")
+		s.ChangeInput, s.FreshSession = true, !t.copyPending
 	}
 	if s.ChangeInput || machineReport.MatchString(t.report) {
 		s.Open = false
