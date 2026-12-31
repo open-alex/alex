@@ -433,6 +433,18 @@ func (c MissionControl) Anew(revision int, now, askAt time.Time) string {
 	return string(raw)
 }
 
+// Resumed is the record of a goal that he had closed and speaks about again. Only his
+// word is taken back: what was checked stays proven, and waits for that word as before.
+func (c MissionControl) Resumed(revision int, now, askAt time.Time) string {
+	if c.Revision != revision || c.Uncommitted.Open() || len(c.Unseen) > 0 || !c.VerifiedJob() && !(c.Return() && c.VerifiedJob()) {
+		return c.Anew(revision, now, askAt)
+	}
+	c.Generation, c.Word = domain.NewID("gen"), ""
+	c.Phase, c.Asked, c.AskAt = "review", true, time.Time{}
+	raw, _ := json.Marshal(c)
+	return string(raw)
+}
+
 // of is the same record for another version of the goal.
 func (c MissionControl) of(revision int) string {
 	if c.Revision = revision; c.Uncommitted != nil {

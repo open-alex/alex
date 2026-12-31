@@ -173,7 +173,7 @@ func (s *Store) ResumeDeskMission(ctx context.Context, mid domain.MissionID, tid
 		return false, err
 	}
 	now := time.Now()
-	if _, err = tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, state.Anew(rev, now, now.Add(StallAfter)), mid); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE mission_workspace SET control_json=? WHERE mission_id=?`, state.Resumed(rev, now, now.Add(StallAfter)), mid); err != nil {
 		return false, err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE missions SET status='active', updated_at=? WHERE id=?`, nowRFC3339(), mid); err != nil {

@@ -472,7 +472,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await page.getByRole("button", { name: "发送消息" }).click();
     const reply = page.locator("[data-turn-answer]").last();
     await expect(reply).toContainText(reached, turn);
-    if (needOwner) await expect(reply).toContainText("你已确认做完");
+    // His words open it again. What he confirmed and what proves it are both still told.
+    if (needOwner) await expect(reply).toContainText("已标记完成，因本人再次发话，事项已重新打开");
     await expect(reply).toContainText("独立检查");
     await expect(reply).toContainText("分支集成");
     await expect(reply).toContainText(git("rev-parse", "HEAD").slice(0, 9));

@@ -371,6 +371,50 @@ func TestTheOwnerSaysThatAGoalIsDone(t *testing.T) {
 	}
 }
 
+// Speaking again takes back only his word that it is done. What was checked and
+// committed stays on record, also in the answer to whether it is, and he can call it
+// done again.
+func TestHisNextWordsKeepWhatWasCommitted(t *testing.T) {
+	for name, tell := range ownerEntries {
+		t.Run(name, func(t *testing.T) {
+			h, cmds := ownerSite(t)
+			tid, mid := goalReached(t, h, cmds, tell, nil)
+			for _, closed := range []bool{false, true} { // before he has called it done, and after
+				if closed {
+					if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/workspace", map[string]any{"revision": 1, "action": "complete", "checked": []int{}}, nil); w.Code != 200 {
+						t.Fatal(w.Code, w.Body)
+					}
+				}
+				tell(t, h, tid, "这件事做完了吗")
+				cmd := nextDispatch(t, cmds)
+				out, _ := calls(t, h, cmd, "alex_mission_status", nil)
+				report := fmt.Sprint(out["report"])
+				for _, want := range []string{committed, "独立检查 · 已满足", "分支集成 · 已满足"} {
+					if !strings.Contains(report, want) {
+						t.Errorf("closed %v: no %q in %s", closed, want, report)
+					}
+				}
+				if strings.Contains(report, "没有独立检查记录") || strings.Contains(report, "已标记完成") != closed {
+					t.Errorf("closed %v: %s", closed, report)
+				}
+				finishReply(t, h, cmd)
+				waitsForWord(t, h, mid, "问过之后")
+			}
+			tell(t, h, tid, "嗯，做完了")
+			cmd := nextDispatch(t, cmds)
+			told := toConfirm.FindStringSubmatch(cmd.LedgerBlock)
+			if told == nil {
+				t.Fatalf("the model does not know: %s", cmd.LedgerBlock)
+			}
+			asks(t, h, cmd, map[string]any{"action": "confirm_done", "generation": told[1]})
+			finishReply(t, h, cmd)
+			if got := missionStatus(t, h, mid); got != domain.MissionCompleted {
+				t.Errorf("he said that it is done: %s", got)
+			}
+		})
+	}
+}
+
 // The model cannot come to that by itself, and not over a change that was made
 // since he was told.
 func TestOnlyTheOwnersWordCloses(t *testing.T) {
