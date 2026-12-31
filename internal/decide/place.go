@@ -40,8 +40,8 @@ const (
 	SureOfPlace = 0.85
 )
 
-// Where asks on which device and in which project the owner wants something
-// done. The wording is measured with the places in cases.json: change one only
+// Where asks whether the owner explicitly picked an executor host and
+// which project to work in. The wording is measured with the places in cases.json: change one only
 // together with the other.
 func Where(devices, projects []Spot, message string) (asked []Question) {
 	state := struct {
@@ -49,8 +49,8 @@ func Where(devices, projects []Spot, message string) (asked []Question) {
 	}{message}
 	if len(devices) > 0 {
 		asked = append(asked, Question{Name: Device, State: state,
-			Ask:     "On which device does the user want new_message carried out? They may name it or describe what it has.",
-			Options: spots(devices, "user wants it done on %s", "user does not ask for a device, or only talks about one"),
+			Ask:     "用户有没有明确下令把对话或本轮执行器切换到另一台设备？仅明确换机、迁移会话、派发本轮或指定由某台机器上的智能体接手才选设备。设备也可以用硬件特征指代。例如派到甲去做、让 Codex 在甲接着跑、在甲使用执行器给乙部署，都选甲。只指定操作对象、作业运行位置、在某台机器上做事都选 unsaid。模糊时选 unsaid。",
+			Options: spots(devices, "明确换到、派发给这台设备，或让这里的执行器接手本轮对话：%s", "没有明确换机。包括仅指定工作地点、服务的部署目标、查看机器、指定负载在哪跑、仅提到设备、引用、否定、假设"),
 		})
 	}
 	if len(projects) > 0 {
@@ -69,9 +69,17 @@ func spots(all []Spot, means, none string) (options []Option) {
 	return append(options, Option{unsaid, none})
 }
 
-// Named is what an answer about the place comes to: nothing if the owner most
-// likely said nothing about it. "The one with a display" may fit two devices.
-// The odds are split between them then, and either will do.
+// Host requires one confident destination. Two weak guesses must never
+// combine into permission to transfer the conversation.
+func Host(a Answer) string {
+	if a.Choice == unsaid || a.Sure < SureOfPlace {
+		return ""
+	}
+	return a.Choice
+}
+
+// Named accepts several possible project or repository matches. Execution
+// hosts use Host instead: there can be only one destination.
 func Named(a Answer) []string { return likeliest(a, unsaid, SureOfPlace) }
 
 // likeliest takes the most likely options until together they are sure enough. It

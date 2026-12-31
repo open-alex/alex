@@ -64,10 +64,10 @@ func TestNamedDeviceOutlivesTheQuestion(t *testing.T) {
 	h, mac, far := twoDevices(t)
 	d := sorted(t, h)
 	d.says(decide.Say, "整理值班手册", 0.5)
-	d.where = map[string]string{"在 mbp 上": "mbp"}
+	d.where = map[string]string{"派给 mbp": "mbp"}
 	chat(t, h, "整理值班手册", nil)
 	mac.rest(1)
-	res := atHome(t, h, "在 mbp 上跑一遍压测", nil)
+	res := atHome(t, h, "把这一轮派给 mbp，跑一遍压测", nil)
 	if res.Asking == nil {
 		t.Fatalf("%+v", res)
 	}
@@ -241,4 +241,35 @@ func TestDefaultProjectOnTheNamedDevice(t *testing.T) {
 		t.Fatalf("%+v", cmd)
 	}
 	mac.none(t)
+}
+
+// The old question asks where to deploy. An answer to that question must
+// never move the executor or disclose the local path to the other device.
+func TestDeploymentTargetIsNotTheExecutorHost(t *testing.T) {
+	h, mac, far := twoDevices(t)
+	mac.drop()
+	mac.runs = []domain.HarnessKind{domain.HarnessCodex}
+	mac.git = true
+	far.drop()
+	far.runs = mac.runs
+	far.connect()
+	mac.connect()
+	first := tell(t, h, "", "检查示例项目", map[string]any{"node": "mac", "harness": "codex", "model": "test-model", "cwd": "/work/near"})
+	before := mac.dispatched(1)
+	mac.event(before.SessionID, protocol.EventSessionStarted, map[string]any{"command_id": before.CommandID, "cli_session_ref": "original", "worktree_path": "/work/near/copy"})
+	mac.rest(1)
+	d := sorted(t, h)
+	const words = "请在 mbp 上部署示例服务，没有远程工具就说明原因"
+	d.where = map[string]string{words: "user wants it done on macbook-pro"}
+	probes := far.count(protocol.MethodNodeWorkdirInfo)
+	next := tell(t, h, first.ThreadID, words, map[string]any{"node": "mac", "cwd": before.CWD})
+	got := mac.dispatched(2)
+	if next.NodeID != mac.id || got.Harness != before.Harness || got.Model != before.Model || got.CWD != before.CWD || got.SessionID != before.SessionID || got.ResumeRef != "original" || got.UserPrompt != words || far.count(protocol.MethodNodeWorkdirInfo) != probes {
+		t.Fatalf("%+v %+v", next, got)
+	}
+	far.none(t)
+	mac.answers(got, "没有远程工具，未部署")
+	if !strings.Contains(openThread(t, h, first.ThreadID).said(), "没有远程工具，未部署") {
+		t.Fatal("missing remote tool limitation")
+	}
 }

@@ -365,10 +365,10 @@ func bothEnds(text string, n int) string {
 	return text
 }
 
-// heed takes over what the owner named. Several devices that fit are all kept.
+// heed takes only an unambiguous host transfer.
 func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
-	for _, id := range decide.Named(a[decide.Device]) {
-		req.Nodes = append(req.Nodes, p.devices[id])
+	if host := p.devices[decide.Host(a[decide.Device])]; host != "" {
+		req.Nodes = append(req.Nodes, host)
 	}
 	if ids := decide.Named(a[decide.Project]); len(ids) == 1 {
 		req.ProjectID = p.projects[ids[0]]
