@@ -66,6 +66,7 @@ type Daemon struct {
 	indexing       sync.Mutex // one look through the records of the coding tools at a time
 	rootsMu        sync.Mutex // held while project-roots.json is changed
 	jobs           nodeJobs
+	stage          programStage
 	update         programTransfer // current WS reader only
 	lines          sync.Map        // a lock for each kind of request to a session
 	moving         sync.Map        // a lock for each session's changes
@@ -282,6 +283,7 @@ func nextProtoBackoff(cur time.Duration) time.Duration {
 // Run connects and stays connected (retrying on disconnect) until ctx is canceled.
 func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
+	defer d.stage.discard()
 	d.runCtx = ctx
 	ads := make([]protocol.HarnessAdapter, 0, len(d.cfg.Adapters))
 	for _, ad := range d.cfg.Adapters {
@@ -399,6 +401,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
 	defer d.update.discard()
+	defer d.stage.detach()
 	defer d.leaveTerminals() // whoever looked at one did so over this connection
 	d.mu.Lock()
 	d.conn = c
@@ -430,6 +433,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		InHub:            d.cfg.InHub,
 		ProgramPlatform:  runtime.GOOS + "/" + runtime.GOARCH,
 		UpdatePlatform:   d.updatePlatform(version.Current()),
+		UpdateStream:     d.updatePlatform(version.Current()) != "",
 		UpdateInterrupts: d.updatePlatform(version.Current()) != "",
 		Restarts:         !d.cfg.InHub,
 		Service:          d.cfg.Service,
@@ -507,10 +511,16 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 
 	for {
 		silent, cancel := context.WithTimeout(ctx, d.silence)
-		_, data, err := c.Read(silent)
+		kind, data, err := c.Read(silent)
 		cancel()
 		if err != nil {
 			return err
+		}
+		if kind == websocket.MessageBinary {
+			if err := d.stageProgram(ctx, c, protocol.WireMessage{}, data); err != nil {
+				return err
+			}
+			continue
 		}
 		var msg protocol.WireMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
@@ -583,6 +593,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 	}
 
 	switch msg.Method {
+	case protocol.MethodStageProgram:
+		return d.stageProgram(ctx, c, msg, nil)
 	case protocol.MethodDeviceUpdate:
 		return d.receiveProgram(ctx, c, msg)
 	case protocol.MethodRestart:
