@@ -137,8 +137,9 @@
   .look .hm-used > .logo { width: 16px; height: 16px; }
 
   /* The bar at the foot of a phone floats over whatever page is there, and lets everything beside it through. While he writes it goes away: the prototype marks the root of its one page, here the page and the bar are apart. */
-  .look.sh-phone { position: absolute; inset: 0; z-index: 20; background: none; pointer-events: none; }
-  .look.sh-phone > .app { background: none; }
+  .look:is(.sh-phone, .sh-toasts) { position: absolute; inset: 0; z-index: 20; background: none; pointer-events: none; }
+  .look.sh-toasts { z-index: 85; } /* above the drawers of a page, below search */
+  .look:is(.sh-phone, .sh-toasts) > .app { background: none; }
   .look.sh-phone > div:last-child { pointer-events: auto; }
   :root:has(main > * .look[data-kb-open=true], main > .look[data-kb-open=true]) .look.sh-phone .mob-bnav-wrap { transform: translate3d(0, calc(100% + 10px + var(--sab-eff)), 0); opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--mob-bnav-motion); --mob-bnav-motion: var(--motion-feedback); }
   .look a.mob-btab { text-decoration: none; }

@@ -1184,20 +1184,21 @@ for (const width of [390, 1440])
     const status = async (id) => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mission.Status;
     const row = (name) => page.locator("[data-progress-card]").filter({ hasText: name });
     const drop = (name) => row(name).getByRole("button", { name: "删除事项：" + name }).click();
-    if (width > 1000) {
-      await page.goto("/");
-      // 待开始的目标在首页归入「没做完」，默认展开。
-      const idle = page.locator("[data-task-group=failed]");
-      await expect(idle.locator("summary")).toContainText("没做完");
-      await expect(idle.getByRole("button", { name: "删除事项：按错的一件" })).toBeVisible();
-      await capture(page, "side");
-      await drop("按错的一件");
-      await expect(row("按错的一件")).toHaveCount(0);
-      expect(await status(slip)).toBe("archived");
-      await page.locator(".toast").getByRole("button", { name: "撤销" }).click();
-      await expect(row("按错的一件")).toHaveCount(1);
-      expect(await status(slip)).toBe("active");
-    }
+    await page.goto("/");
+    // 桌面在右栏，手机从顶上打开抽屉，是同一份清单。
+    if (width < 1000) await page.locator(".hm-mtop").getByRole("button", { name: "任务清单", exact: true }).click();
+    // 待开始的目标在首页归入「没做完」，默认展开。
+    const idle = page.locator("[data-task-group=failed]");
+    await expect(idle.locator("summary")).toContainText("没做完");
+    await expect(idle.getByRole("button", { name: "删除事项：按错的一件" })).toBeVisible();
+    await capture(page, "side");
+    await drop("按错的一件");
+    await expect(row("按错的一件")).toHaveCount(0);
+    expect(await status(slip)).toBe("archived");
+    await capture(page, "undo");
+    await page.locator(".toast").getByRole("button", { name: "撤销" }).click();
+    await expect(row("按错的一件")).toHaveCount(1);
+    expect(await status(slip)).toBe("active");
     await page.goto("/progress?show=idle");
     await capture(page, "idle");
     await drop("测试残留");

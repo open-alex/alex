@@ -139,17 +139,19 @@ function fold(row: HTMLElement) {
   };
 }
 
-/** 在本人眼前停满这么久才算数，页面在后台时不算。 */
+/** 在本人眼前停满这么久才算数，页面在后台时不算。从真正画出来的那一帧算起，机器忙时画得晚，不能算在里面。 */
 export function onceShown(then: () => void) {
-  let id = 0;
+  let id = 0, frame = 0;
   const start = () => {
     window.clearTimeout(id);
-    if (!document.hidden) id = window.setTimeout(then, STILL_MS);
+    cancelAnimationFrame(frame);
+    if (!document.hidden) frame = requestAnimationFrame(() => { id = window.setTimeout(then, STILL_MS); });
   };
   start();
   document.addEventListener("visibilitychange", start);
   return () => {
     window.clearTimeout(id);
+    cancelAnimationFrame(frame);
     document.removeEventListener("visibilitychange", start);
   };
 }
