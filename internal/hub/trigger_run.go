@@ -71,9 +71,10 @@ func gaveUpTooSoon(tr domain.Trigger, now time.Time) bool {
 }
 
 // ranLately tells a task whose last run may still wait to begin, or have to be tried
-// again, although the task itself is off by now.
+// again, although the task itself is off by now. What waits for a condition begins no
+// run of its own: it goes on in the work it belongs to.
 func ranLately(tr domain.Trigger, now time.Time) bool {
-	return tr.LastRunAt != nil && now.Sub(*tr.LastRunAt) < missedShown
+	return tr.Kind != "condition" && tr.LastRunAt != nil && now.Sub(*tr.LastRunAt) < missedShown
 }
 
 // tendTrigger begins a run if it is time. A time that has come stays due until a

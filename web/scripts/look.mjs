@@ -118,7 +118,7 @@ function holds(compound, root, atRoot) {
 /** The selector as it stands inside `.look`, or nothing when it can never apply there. */
 function within(selector, root) {
   let s = selector.replace(/\s+/g, " ").trim();
-  if (/view-transition|ͼ|#hm-tool|#hm-phone|#root|data-(settings|onboarding|computer-immersive)/.test(s)) return;
+  if (/view-transition|::highlight\(|ͼ|#hm-tool|#hm-phone|#root|data-(settings|onboarding|computer-immersive)/.test(s)) return;
   if (gone(s)) return;
   s = shorten(s);
   if (!s) return;

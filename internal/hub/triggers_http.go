@@ -270,6 +270,10 @@ func triggerRoutes(h *Hub, mux *http.ServeMux) {
 		switch r.Method {
 		case http.MethodGet:
 			list, err := h.store.ListTriggers(r.Context())
+			if r.FormValue("all") == "" {
+				// What waits for a condition is shown with the work it belongs to, and stays on record for good.
+				list = slices.DeleteFunc(list, func(tr domain.Trigger) bool { return tr.Kind == "condition" })
+			}
 			views := make([]taskView, len(list))
 			for i := 0; i < len(list) && err == nil; i++ {
 				views[i], err = showTrigger(r.Context(), h, list[i])
