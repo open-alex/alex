@@ -211,21 +211,33 @@ func (h *Hub) applyRecognition(ctx context.Context, q projectRecognition, key st
 	}
 	return text, nil
 }
-func (h *Hub) finishRecognition(parent context.Context, th domain.Thread, request projectRecognition, key string) {
+func noRecognitionReply() string {
+	return say.T("设备没有返回识别结果。请确认设备在线，回到项目页再识别。")
+}
+
+func noMatches() string {
+	return say.T("没找到有明确依据的相关仓库。请补充项目说明或更新仓库清单后再识别。")
+}
+
+func unreadableRecognition() string {
+	return say.T("读不懂这次的仓库识别结果。请换个执行器再识别。")
+}
+
+func (h *Hub) finishRecognition(parent context.Context, th domain.Thread, request projectRecognition, key string, answered bool) {
 	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	var result string
 	var e error
 
-	if key == "" {
-		e = say.Errorf("未收到可核对的建议")
-	}
-	if e == nil {
-		if request.Auto {
-			result, e = h.applyRecognition(ctx, request, key)
-		} else {
-			result = say.T("[核对仓库关联建议](/projects?draft=%s) · 尚未更改项目", key)
-		}
+	switch {
+	case key == "" && !answered:
+		result = noRecognitionReply()
+	case key == "":
+		result = noMatches()
+	case request.Auto:
+		result, e = h.applyRecognition(ctx, request, key)
+	default:
+		result = say.T("[核对仓库关联建议](/projects?draft=%s) · 尚未更改项目", key)
 	}
 	if e != nil {
 		result = say.T("未自动关联。%s", e.Error())
@@ -244,8 +256,14 @@ func (h *Hub) collectProjectAnswer(ctx context.Context, thread domain.ThreadID, 
 		Primary string            `json:"primary_id"`
 		Reasons map[string]string `json:"reasons"`
 	}
-	if json.Unmarshal([]byte(text), &answer) != nil || len(answer.Reasons) == 0 {
-		return say.T("没有收到可核对的仓库关联依据。")
+	if text == "" {
+		return noRecognitionReply()
+	}
+	if json.Unmarshal([]byte(text), &answer) != nil || answer.Reasons == nil {
+		return unreadableRecognition()
+	}
+	if len(answer.Reasons) == 0 {
+		return noMatches()
 	}
 	inv, _, e := h.recognitionSnapshot(ctx, q)
 	if e != nil {

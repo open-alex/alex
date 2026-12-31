@@ -317,6 +317,7 @@ type turnInput struct {
 	coordinator    bool
 	recognition    *projectRecognition
 	proposalKey    string
+	hasAnswer      bool
 	extensionOwner bool
 	contextStamp   string
 	labels         map[string]string

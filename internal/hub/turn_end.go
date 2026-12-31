@@ -202,7 +202,10 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	}
 	if st == domain.SessionCompleted && savedPrompt.extensionOwner && savedPrompt.recognition != nil {
-		go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey)
+		// A structured answer without a draft already explains why in the conversation.
+		if savedPrompt.proposalKey != "" || sess.Harness != domain.HarnessCC || !savedPrompt.hasAnswer {
+			go h.finishRecognition(context.WithoutCancel(ctx), th, *savedPrompt.recognition, savedPrompt.proposalKey, savedPrompt.hasAnswer)
+		}
 	}
 	if savedPrompt.extensionOwner {
 		_ = h.hooks(ctx, "Stop", toolFinal)

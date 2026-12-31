@@ -249,7 +249,7 @@ func TestProjectAnswerIsTheLastOne(t *testing.T) {
 			mac.says(run, fmt.Sprint(i), answer)
 		}
 		mac.event(run.SessionID, protocol.EventAssistantMessage, ending(run, map[string]any{"text": text, "last_answer": len(c.answers[len(c.answers)-1])}))
-		if got := openThread(t, h, res.ThreadID).said(); strings.Contains(got, "名称相同") != c.read || strings.Contains(got, "没有收到可核对的仓库关联依据") == c.read {
+		if got := openThread(t, h, res.ThreadID).said(); strings.Contains(got, "名称相同") != c.read || strings.Contains(got, "读不懂这次的仓库识别结果") == c.read {
 			t.Errorf("%q\nwas read as %s", c.answers, got)
 		}
 		mac.done(run)
