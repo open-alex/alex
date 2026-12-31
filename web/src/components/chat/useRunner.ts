@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ModelTier, NodeInfo } from "@/api/client";
-import { computeTierAvailability, effortsForSelection, resolveHarness } from "@/components/models/modelUtils";
+import { computeTierAvailability, effortsForSelection, resolveCatalog, resolveHarness } from "@/components/models/modelUtils";
 import { goOn, hasComposerOverride, type ComposerOverride, type Running } from "@/lib/choice";
 
 /** Which program, device and model the next sentence goes to, with what the owner picked and what the tier picks for the rest. */
@@ -37,7 +37,7 @@ export function useRunner({ tiers, nodes, harnesses, selectedTierId, override, n
     () => resolveHarness(nodes, effectiveNode === "auto" ? "" : effectiveNode, effectiveHarness),
     [nodes, effectiveNode, effectiveHarness],
   );
-  const catalog = runner?.Capabilities?.catalog;
+  const catalog = resolveCatalog(nodes, override.node || now?.node || "", effectiveHarness);
   const defaultModel = catalog?.default_model || "CLI";
   const efforts = effortsForSelection(catalog, effectiveModel);
   const effectiveEffort = efforts.includes(next.effort) ? next.effort : "";

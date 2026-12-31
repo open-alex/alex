@@ -21,6 +21,7 @@ export interface Choice extends Omit<Partial<ComposerOverride>, "model"> {
   /** 自动选执行器时，手选的模型跟着它的执行器一起存。旧草稿和还原默认仍是字符串。 */
   model?: string | { id: string; harness: string };
   tier?: string;
+  useDefault?: boolean;
   permission?: PermissionMode;
   cwd?: string;
   /** 跟着目录一起选上的设备，清掉目录时一起清掉。 */
@@ -70,7 +71,7 @@ export function useChoice(id: string) {
   const choose = useCallback(
     (next: Choice) =>
       // 目录可以正改到一半，一个字都没有。
-      writeChoice(id, Object.fromEntries(Object.entries({ ...readChoice(id), ...next }).filter(([k, v]) => v || (k === "cwd" && v === "")))),
+      writeChoice(id, Object.fromEntries(Object.entries({ ...readChoice(id), ...(("model" in next || "harness" in next || "tier" in next) && { useDefault: undefined }), ...next }).filter(([k, v]) => v || (k === "cwd" && v === "")))),
     [id],
   );
   const override = useMemo(() => overrideOf(choice), [choice]);

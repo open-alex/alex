@@ -250,6 +250,7 @@ export function ChatPage() {
     return {
       thread_id: unopened(id) ? undefined : id,
       fork: from || undefined,
+      use_default: mine.useDefault || undefined,
       side: (!!from && !!(here.side || asideFrom(from))) || undefined,
       ...(now && !mine.tier
         // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。

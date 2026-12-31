@@ -137,7 +137,7 @@ for (const width of [390, 1440]) {
       await expect(button(page, "恢复 " + main)).toBeVisible();
       await expect(button(page, "恢复 Claude Code")).toBeVisible();
       await captureProof(page, "availability-" + width);
-      await button(page, "调整默认档位").click();
+      await button(page, "管理备用模型").click();
       await expect(button(page, "保存档位")).toBeDisabled();
       await page.getByRole("combobox", { name: "候选 #1 执行器" }).click();
       await expect(page.getByRole("option", { name: /Codex/ })).toBeVisible();

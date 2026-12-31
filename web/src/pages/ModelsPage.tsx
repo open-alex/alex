@@ -1,7 +1,7 @@
 import { coverage, price } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ChevronRight, RefreshCw, Search } from "lucide-react";
+import { ChevronRight, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import "@/styles/graphite.css";
 import "./preferences.css";
@@ -18,7 +18,6 @@ import { ClassifierRow } from "@/components/models/ClassifierPanel";
 import { CatalogDialog } from "@/components/models/CatalogDialog";
 import { ExecSheet } from "@/components/models/ExecSheet";
 import {
-  computeTierAvailability,
   effortShort,
   formatTokens,
   harnessDisplayName,
@@ -28,6 +27,7 @@ import {
 } from "@/components/models/modelUtils";
 import { AvailabilityPanel } from "@/components/models/AvailabilityPanel";
 import { useAvailability } from "@/components/models/availability";
+import { ModelDefaults, ModelExceptions } from "@/components/models/ModelDefaults";
 import { TierSheet } from "@/components/models/TierSheet";
 
 function candidateNodeLabels(allowedIds: string[] | null | undefined, nodes: NodeInfo[]): string {
@@ -91,44 +91,17 @@ export function ModelsPage() {
       ? t`起标题时，你在新对话里说的头三句和回答的开头会发给 ${harnessDisplayName(namer.harness)} · ${resolveCandidateModelLabel(namer, nodes)}。Alex 替项目提交前，你就那处改动说过的话、回答的开头、改到的文件名和仓库最近几条提交说明也会发给它，用来写提交说明；没开分类器时，还用来看你是不是要先别提交。`
       : t`这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题`;
 
-  // Overall AiBanner verdict
-  const enabled = available.tiers(tiers);
-  const defaultTier = enabled.find((t) => t.is_default) ?? enabled[0];
-  const tierStates = tiers.map((t) => ({ tier: t, avail: computeTierAvailability(t, nodes, available.blocked) }));
-  const brokenCount = tierStates.filter((x) => x.avail.state === "unavailable").length;
-  const degradedCount = tierStates.filter((x) => x.avail.state === "fallback_only" || x.avail.state === "recovering").length;
-  const readyHarnessCount = harnesses.filter((h) =>
-    onlineNodes.some((n) => {
-      const nh = (n.Harnesses ?? []).find((x) => x.Harness === h);
-      return nh && (nh.Health?.state ?? "healthy") === "healthy";
-    }),
-  ).length;
-
-  const bannerTone =
-    onlineNodes.length === 0 || brokenCount === tiers.length
-      ? "danger"
-      : degradedCount > 0 || brokenCount > 0
-        ? "warning"
-        : "success";
-
-  const bannerTitle =
-    onlineNodes.length === 0
-      ? t`当前没有在线设备，所有档位均不可派发`
-      : brokenCount > 0
-        ? tiers.some((tier) => tier.candidates.some(available.blocked)) ? t`派发时跳过已移除的候选。` : t`${brokenCount} 个档位暂无可用候选，请检查执行器健康状态`
-        : degradedCount > 0
-          ? t`主选存在降级或限流冷却（${degradedCount} 个档位使用备用候选）`
-          : t`全部 ${tiers.length} 个档位主选就绪 · ${readyHarnessCount} 类执行器在线可用`;
-
-  const bannerSub = defaultTier && !defaultTier.candidates.length
-    ? t`默认档位的候选已移除，请恢复或更换候选。`
-    : defaultTier
-    ? t`默认档位「${defaultTier.name}」优先走 ${harnessDisplayName(defaultTier.candidates[0]?.harness)} · ${resolveCandidateModelLabel(defaultTier.candidates[0] ?? { harness: "codex" }, nodes)} · ${effortShort(defaultTier.candidates[0]?.effort)}。`
-    : t`正在加载档位配置…`;
+  const tierStates = tiers.map(tier => {
+    const preview = tiersQ.data?.preview?.[tier.id];
+    const avail = !preview?.candidate ? { tone: "danger" as const, label: t`暂无可用` }
+      : preview.fallback ? { tone: "warning" as const, label: t`使用备用模型` }
+      : { tone: "success" as const, label: t`主选可用` };
+    return { tier, avail };
+  });
 
   return (
     <div className="graphite-page preferences-page models-page flex min-h-0 min-w-0 flex-1 flex-col">
-      <PageHead path="/models" name={t`模型与执行器`} note={tiers.length > 0 && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${tiers.length} 档位`}</Badge>}>
+      <PageHead path="/models" name={t`模型与执行器`}>
         <Button
           variant="secondary"
           size="sm"
@@ -156,44 +129,7 @@ export function ModelsPage() {
 
       <div className="page-body">
         <div className="preferences-body mx-auto flex max-w-[1120px] flex-col gap-5">
-          <AvailabilityPanel nodes={devices} tiers={tiers} />
-          {/* 1. Verdict Banner (Alex AiBanner) */}
-          {nodesQ.data && tiersQ.data && <div
-            className={`model-verdict flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
-              bannerTone === "danger"
-                ? "border-[var(--danger)]/35 bg-[var(--danger-soft)]"
-                : bannerTone === "warning"
-                  ? "border-[var(--attention)]/35 bg-[var(--attention-soft)]"
-                  : "border-[var(--success)]/30 bg-[var(--success-soft)]"
-            }`}
-          >
-            <div className="flex min-w-0 flex-1 items-start gap-2.5">
-              {bannerTone === "success" ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--success-fg)]" strokeWidth={1.75} />
-              ) : (
-                <AlertTriangle
-                  className={`mt-0.5 size-4 shrink-0 ${bannerTone === "danger" ? "text-[var(--danger-fg)]" : "text-[var(--attention-fg)]"}`}
-                  strokeWidth={1.75}
-                />
-              )}
-              <div className="min-w-0">
-                <div
-                  className={`font-semibold ${
-                    bannerTone === "danger"
-                      ? "text-[var(--danger-fg)]"
-                      : bannerTone === "warning"
-                        ? "text-[var(--attention-fg)]"
-                        : "text-[var(--success-fg)]"
-                  }`}
-                >
-                  {bannerTitle}
-                </div>
-                <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{bannerSub}</div>
-              </div>
-            </div>
-            {refreshMsg && <Badge size="sm" tone="success" dot>{refreshMsg}</Badge>}
-          </div>}
-
+          {refreshMsg && <Badge size="sm" tone="success" dot>{refreshMsg}</Badge>}
           {[nodesQ, tiersQ].some(isUnread) ? (
             <Unread of={[nodesQ, tiersQ]} />
           ) : nodesQ.isLoading || tiersQ.isLoading ? (
@@ -201,6 +137,93 @@ export function ModelsPage() {
               <Spinner size={14} />{" "}{t`正在加载设备矩阵与多层模型配置…`}</div>
           ) : (
             <>
+              {tiersQ.data && tiers.length > 0 && <ModelDefaults data={tiersQ.data} nodes={nodes} manage={setEditingTier} />}
+              <details>
+                <summary className="cursor-pointer px-1 text-[13px] font-semibold">{t`高级设置`}</summary>
+                <div className="mt-3">
+              {/* 5. 4 Model Tiers list */}
+              <Card>
+                <CardHeader
+                  title={t`多层模型档位`}
+                  description={t`点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。`}
+                />
+                <CardContent>
+                  <div className="divide-y divide-[var(--hairline)]">
+                    {tierStates.map(({ tier, avail }) => {
+                      const primary = tier.candidates[0];
+                      const backups = tier.candidates.slice(1);
+                      return (
+                        <button
+                          key={tier.id}
+                          type="button"
+                          onClick={() => setEditingTier(tier)}
+                          data-tier-row={tier.id}
+                          className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left transition-colors first:pt-0 last:pb-0 hover:bg-[var(--fill)]/50"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tier.name}</span>
+                              <span className="font-mono text-[11px] text-[var(--ink-3)]">{tier.id}</span>
+                              {tier.is_default && <Badge size="sm" tone="info">{t`默认`}</Badge>}
+                              <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
+                            </div>
+                            <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
+                            {tier.candidates.some(available.blocked) && <div className="text-[12px] text-[var(--attention-fg)]">{t`派发时跳过已移除的候选。`}</div>}
+                            {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                              {primary && (
+                                <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">
+                                  <ExecutorLogo executor={primary.harness} size="xs" variant="glyph" />
+                                  <span className="font-medium">{t`主选`}</span>
+                                  <span>{harnessDisplayName(primary.harness)}</span>
+                                  <span className="text-[var(--ink-3)]">·</span>
+                                  <span className="font-mono">{resolveCandidateModelLabel(primary, nodes)}</span>
+                                  <span className="text-[var(--ink-3)]">·</span>
+                                  <span>{effortShort(primary.effort)}</span>
+                                  {candidateNodeLabels(primary.allowed_node_ids, nodes) && (
+                                    <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
+                                      {candidateNodeLabels(primary.allowed_node_ids, nodes)}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                              {backups.map((b, bi) => {
+                                const bScope = candidateNodeLabels(b.allowed_node_ids, nodes);
+                                return (
+                                  <span
+                                    key={bi}
+                                    className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[11px] text-[var(--ink-3)]"
+                                  >
+                                    <ExecutorLogo executor={b.harness} size="xs" variant="glyph" muted />
+                                    <span>{t`备#${bi + 2}`}</span>
+                                    <span>{harnessDisplayName(b.harness)}</span>
+                                    <span>·</span>
+                                    <span className="font-mono">{b.model || t`默认`}</span>
+                                    <span>·</span>
+                                    <span>{effortShort(b.effort)}</span>
+                                    {bScope && (
+                                      <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]">
+                                        {bScope}
+                                      </span>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <ChevronRight className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
+                        </button>
+                      );
+                    })}
+                    <ModelExceptions tiers={tiers} nodes={nodes} />
+                  </div>
+                </CardContent>
+              </Card>
+
+                </div>
+              </details>
+              <AvailabilityPanel nodes={devices} tiers={tiers} />
+              <Card><CardContent><ClassifierRow nodes={nodes} /></CardContent></Card>
               {/* 2. Node × Harness Availability Matrix */}
               <Card>
                 <CardHeader
@@ -472,124 +495,6 @@ export function ModelsPage() {
                   })}
                 </div>
               </section>
-
-              {/* 4. Default dispatch card */}
-              {defaultTier && (
-                <Card>
-                  <CardHeader
-                    title={t`默认派发策略`}
-                    description={t`新对话与未显式指定档位的 CLI 命令将自动使用默认档位及其候选回退链。`}
-                    action={
-                      <Button variant="secondary" size="sm" onClick={() => setEditingTier(tiers.find((tier) => tier.id === defaultTier.id)!)}>{t`调整默认档位`}</Button>
-                    }
-                  />
-                  <CardContent>
-                    <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                      <Badge size="sm" tone="info">{t`默认`}</Badge>
-                      <span className="font-semibold">{defaultTier.name}</span>
-                      <span className="font-mono text-[11px] text-[var(--ink-3)]">{defaultTier.id}</span>
-                      <span className="text-[var(--ink-3)]">→</span>
-                      {defaultTier.candidates.map((c, idx) => {
-                        const scope = candidateNodeLabels(c.allowed_node_ids, nodes);
-                        return (
-                          <span key={idx} className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11.5px]">
-                            <ExecutorLogo executor={c.harness} size="xs" variant="glyph" />
-                            <span className="font-medium text-[var(--ink)]">{harnessDisplayName(c.harness)}</span>
-                            <span className="text-[var(--ink-3)]">·</span>
-                            <span className="font-mono text-[var(--ink-2)]">{resolveCandidateModelLabel(c, nodes)}</span>
-                            <span className="text-[var(--ink-3)]">·</span>
-                            <span>{effortShort(c.effort)}</span>
-                            {scope && (
-                              <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
-                                {scope}
-                              </span>
-                            )}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* 5. 4 Model Tiers list */}
-              <Card>
-                <CardHeader
-                  title={t`多层模型档位`}
-                  description={t`点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。`}
-                />
-                <CardContent>
-                  <div className="divide-y divide-[var(--hairline)]">
-                    {tierStates.map(({ tier, avail }) => {
-                      const primary = tier.candidates[0];
-                      const backups = tier.candidates.slice(1);
-                      return (
-                        <button
-                          key={tier.id}
-                          type="button"
-                          onClick={() => setEditingTier(tier)}
-                          data-tier-row={tier.id}
-                          className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left transition-colors first:pt-0 last:pb-0 hover:bg-[var(--fill)]/50"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tier.name}</span>
-                              <span className="font-mono text-[11px] text-[var(--ink-3)]">{tier.id}</span>
-                              {tier.is_default && <Badge size="sm" tone="info">{t`默认`}</Badge>}
-                              <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
-                            </div>
-                            <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
-                            {tier.candidates.some(available.blocked) && <div className="text-[12px] text-[var(--attention-fg)]">{t`派发时跳过已移除的候选。`}</div>}
-                            {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
-                              {primary && (
-                                <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">
-                                  <ExecutorLogo executor={primary.harness} size="xs" variant="glyph" />
-                                  <span className="font-medium">{t`主选`}</span>
-                                  <span>{harnessDisplayName(primary.harness)}</span>
-                                  <span className="text-[var(--ink-3)]">·</span>
-                                  <span className="font-mono">{resolveCandidateModelLabel(primary, nodes)}</span>
-                                  <span className="text-[var(--ink-3)]">·</span>
-                                  <span>{effortShort(primary.effort)}</span>
-                                  {candidateNodeLabels(primary.allowed_node_ids, nodes) && (
-                                    <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
-                                      {candidateNodeLabels(primary.allowed_node_ids, nodes)}
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                              {backups.map((b, bi) => {
-                                const bScope = candidateNodeLabels(b.allowed_node_ids, nodes);
-                                return (
-                                  <span
-                                    key={bi}
-                                    className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[11px] text-[var(--ink-3)]"
-                                  >
-                                    <ExecutorLogo executor={b.harness} size="xs" variant="glyph" muted />
-                                    <span>{t`备#${bi + 2}`}</span>
-                                    <span>{harnessDisplayName(b.harness)}</span>
-                                    <span>·</span>
-                                    <span className="font-mono">{b.model || t`默认`}</span>
-                                    <span>·</span>
-                                    <span>{effortShort(b.effort)}</span>
-                                    {bScope && (
-                                      <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]">
-                                        {bScope}
-                                      </span>
-                                    )}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          </div>
-                          <ChevronRight className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-                        </button>
-                      );
-                    })}
-                    <ClassifierRow nodes={nodes} />
-                  </div>
-                </CardContent>
-              </Card>
 
               {/* 6. Unified Permission × Reasoning Effort Translation Matrix */}
               <CapabilitiesMatrixCard />

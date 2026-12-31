@@ -16,7 +16,8 @@ import { Icon, type IconName } from "@/components/look/Icon";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
-import { effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
+import { useModelEditor } from "@/components/models/ModelDefaults";
+import { harnessUsable, modelSupport, effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
 import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
 import { sendOnEnter } from "@/lib/composer";
 import { matchHarnessMatrix, nameInEffect, permissionTiers, tierName, tierNote } from "@/lib/permission";
@@ -88,6 +89,19 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
   const mode = c.mode;
   const { activeTier, isOverridden, onlineNodes, harnesses, effectiveNode, effectiveHarness, effectiveModel, runner, catalog, defaultModel, efforts, effectiveEffort } =
     useRunner({ tiers: usable, nodes, harnesses: c.available.harnesses, selectedTierId: tierId, override, now });
+  const defaults = useModelEditor();
+  const main = c.tiers.find(tier => tier.is_default);
+  const primary = main?.candidates[0];
+  const [moving, move] = useState(false);
+  const changedDefault = session?.FollowsDefault && !choice.tier && !override.harness && !override.model && primary &&
+    (session.Harness !== primary.harness || session.Model !== (primary.model || ""));
+  const switchHere = (name: string) => {
+    if (!primary) return;
+    choose({ node: name, harness: primary.harness, model: primary.model || "default", effort: primary.effort || "default", useDefault: true });
+    move(false);
+  };
+  const supports = nodes.filter(n => primary && n.Status === "online" && modelSupport(n, primary) !== "no" &&
+    n.Harnesses?.some(h => h.Harness === primary.harness && harnessUsable(h)) && !c.available.blocked({ ...primary, allowed_node_ids: [n.ID] }));
   const target = { harness: effectiveHarness, allowed_node_ids: effectiveNode === "auto" ? undefined : [effectiveNode] };
   const noChoice = !now && !override.harness && !override.model && activeTier?.candidates.length === 0;
   const blocked = noChoice || !effectiveHarness || c.available.blocked({ ...target, model: effectiveModel });
@@ -223,6 +237,22 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     <div className="dock companion-composer-dock">
       <div className="dock-in">
         {above}
+        {defaults.receipt}
+        {defaults.dialog(nodes)}
+        {changedDefault && primary && session && <div className="hm-note break-words" data-default-changed>
+          {t`默认模型已改为 ${primary.model || harnessDisplayName(primary.harness)}。这条仍用 ${session.Model || harnessDisplayName(session.Harness)}。切换会新开执行器会话，带上摘要。`}{" "}
+          <button type="button" className="font-medium underline" onClick={() => {
+            const here = supports.find(n => n.ID === session.NodeID);
+            if (here) switchHere(here.Name);
+            else move(true);
+          }}>{t`这条也切换`}</button>
+          {moving && <div className="flex flex-wrap gap-3 py-2">
+            {supports.length ? t`请先选择支持默认模型的设备` : t`暂时没有支持默认模型的在线设备`}
+            {supports.map(n => <button type="button" key={n.ID} className="underline" onClick={() => switchHere(n.Name)}>{n.Name}</button>)}
+            <button type="button" className="underline" onClick={() => move(false)}>{t`取消`}</button>
+          </div>}
+        </div>}
+        {choice.useDefault && <button type="button" className="hm-note underline" onClick={() => choose(EMPTY_OVERRIDE)}>{t`取消这次切换`}</button>}
         <div className="hm-extra">
           {blocked && <p role="alert" data-unavailable-choice className="hm-note hm-warn">
             {noChoice ? t`这一档的候选都已移除，请换一档或手选执行器和模型。` : t`当前执行器或模型不可用，请换一个或到模型页恢复。`}
@@ -423,6 +453,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
               effort: effortsForSelection(catalog, to).includes(override.effort) ? override.effort : "",
             });
           }}>
+          {main && <Item icon="sparkles" name={t`更换默认模型`} value={primary?.model} onPick={() => { close(); defaults.edit(main); }} />}
           {!phone && <Item icon="target" name={t`档位`} value={activeTier?.name} onPick={() => go("tier")} />}
           {again}
         </Model>
