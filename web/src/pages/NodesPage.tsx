@@ -20,6 +20,7 @@ import { formatRelativeTime, healthBadgeMeta, healthNote } from "@/components/mo
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { NodeState, NodeVersion, buildLabel, startTime } from "@/components/nodes/NodeVersion";
 import { upgrading } from "@/components/nodes/NodeUpgrade";
+import { NodeBatchUpgrade } from "@/components/nodes/NodeBatchUpgrade";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
 import { TopologyStage } from "@/components/nodes/TopologyStage";
@@ -135,18 +136,21 @@ export function NodesPage() {
                   {started && <span data-alex-started>{since ? t`这一版 ${startTime(since)} 换上，这次 ${startTime(started)} 启动。` : t`这次 ${startTime(started)} 启动。`}</span>}{t`点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。`}</>
               }
               action={
-                <div className="hidden sm:block">
-                  <SegmentedControl
-                    size="sm"
-                    variant="tray"
-                    value={filter}
-                    onChange={(v) => setFilter(v as "all" | "online" | "offline")}
-                    options={[
-                      { value: "all", label: t`全部`, count: nodesQ.data?.length },
-                      { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
-                      { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
-                    ]}
-                  />
+                <div className="flex items-center gap-2">
+                  {alex && <NodeBatchUpgrade nodes={filtered} alex={alex} />}
+                  <div className="hidden sm:block">
+                    <SegmentedControl
+                      size="sm"
+                      variant="tray"
+                      value={filter}
+                      onChange={(v) => setFilter(v as "all" | "online" | "offline")}
+                      options={[
+                        { value: "all", label: t`全部`, count: nodesQ.data?.length },
+                        { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
+                        { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
+                      ]}
+                    />
+                  </div>
                 </div>
               }
             />
