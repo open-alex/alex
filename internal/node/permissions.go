@@ -167,6 +167,9 @@ func (d *Daemon) availableHarnesses(list []domain.NodeHarness) []domain.NodeHarn
 			caps := map[string]any{}
 			maps.Copy(caps, candidate.Capabilities)
 			caps["full_access"] = d.grant.FullAccess
+			if len(d.openRoots) > 0 {
+				caps["open_roots"] = d.openRoots // the Hub sets up no home for a turn there
+			}
 			candidate.Capabilities = caps
 		}
 		out = append(out, candidate)

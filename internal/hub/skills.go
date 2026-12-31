@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"net/http"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -273,7 +274,7 @@ type chosenSkills struct {
 	aside  string // what the owner is told about the ones that stay behind
 }
 
-func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, owner bool) (c chosenSkills, err error) {
+func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, owner bool, dirs ...string) (c chosenSkills, err error) {
 	var skills []skillItem
 	if owner {
 		library, e := h.skillLibrary(ctx)
@@ -283,7 +284,7 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 		skills = library.Items
 	}
 	granted := h.nodes.managedCodex(n) && slices.Contains([]domain.HarnessKind{domain.HarnessCodex, domain.HarnessCC, domain.HarnessPi}, harness) &&
-		(by == "" || !unrestricted(ctx, h, n, harness, mode))
+		!openedHere(ctx, h, n, harness, mode, by, dirs) && (by == "" || !unrestricted(ctx, h, n, harness, mode))
 	if granted && h.nodes.managedVersion(n) < 2 {
 		return c, say.Errorf("这台设备还不能隔离运行助手，请更新设备上的 Alex 后再发一次")
 	}
@@ -324,6 +325,42 @@ func (h *Hub) selectSkills(ctx context.Context, n domain.NodeID, harness domain.
 		c.digest = protocol.SkillDigest(c.list)
 	}
 	return c, nil
+}
+
+// openedHere tells whether a turn stays in directories the owner has opened on a
+// limited device. There it goes as on a device without a grant, whoever passed
+// the words on, so nothing sets up a home for it: the device holds a turn that
+// has one, see the node's unheld, which also looks at where the names lead.
+func openedHere(ctx context.Context, h *Hub, id domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, dirs []string) bool {
+	if len(dirs) == 0 || mode == domain.PermBypass || by == protocol.ByOutsider {
+		return false
+	}
+	n, err := h.store.GetNode(ctx, id)
+	if err != nil {
+		return false
+	}
+	var roots []string
+	for _, on := range n.Harnesses {
+		if listed, ok := on.Capabilities["open_roots"].([]any); on.Harness == harness && ok {
+			for _, root := range listed {
+				if dir, ok := root.(string); ok {
+					roots = append(roots, dir)
+				}
+			}
+		}
+	}
+	return !slices.ContainsFunc(dirs, func(dir string) bool {
+		return !path.IsAbs(dir) || path.Clean(dir) != dir || !protocol.IsWithinScopeRoots(dir, roots)
+	})
+}
+
+// turnDirs is where a turn works, for openedHere. A bounded step and a turn with one
+// tool stay under the grant wherever they are.
+func turnDirs(apart bool, cwd string, scopes []string) []string {
+	if apart {
+		return nil
+	}
+	return append([]string{cwd}, scopes...)
 }
 
 // unrestricted tells whether the owner has said on a device that its grant does not

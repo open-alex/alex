@@ -97,7 +97,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		}
 	}
 	if len(p.Skills) > 0 {
-		if now, e := h.selectSkills(ctx, node, p.Harness, p.PermissionMode, p.By, true); e != nil || now.digest != p.SkillDigest {
+		if now, e := h.selectSkills(ctx, node, p.Harness, p.PermissionMode, p.By, true, turnDirs(p.BoundedWork || p.OnlyTool != "", p.CWD, p.ScopeRoots)...); e != nil || now.digest != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}

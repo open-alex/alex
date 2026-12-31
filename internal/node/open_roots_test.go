@@ -82,3 +82,18 @@ func TestOpenRootsAreRefusedWhenTooWide(t *testing.T) {
 		}
 	}
 }
+
+// The Hub goes by this list to set up no home for a turn that works there.
+func TestOpenRootsAreToldToTheHub(t *testing.T) {
+	grants := testGrants(t)
+	open := realTemp(t)
+	for _, tc := range []struct {
+		d    *Daemon
+		want bool
+	}{{&Daemon{grant: grants["full"], openRoots: []string{open}}, true}, {&Daemon{grant: grants["full"]}, false}, {&Daemon{openRoots: []string{open}}, false}} {
+		got := tc.d.availableHarnesses([]domain.NodeHarness{{Harness: domain.HarnessCodex, Status: "ready"}})
+		if _, told := got[0].Capabilities["open_roots"]; told != tc.want {
+			t.Errorf("grant %v, roots %v: told %v", tc.d.grant != nil, tc.d.openRoots, told)
+		}
+	}
+}
