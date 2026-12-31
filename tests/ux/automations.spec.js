@@ -1,3 +1,4 @@
+import { useEnglish } from "./english.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
@@ -418,4 +419,27 @@ test("页面选不出来的时间照原样显示，改别的不动它；几种�
     await button(page, "编辑 周会").click();
     await expect(drawer(page).getByRole("combobox", { name: "什么时候跑" })).toHaveText(every);
   }
+});
+
+test.describe("暂停期间新建", () => {
+  test.use({ entry: "domain" });
+  test("英文页面刷新后仍全部暂停，新任务也不能触发，恢复后能运行", async ({ page, request }) => {
+    await useEnglish(request);
+    await task(request, { name: "First" });
+    await page.goto("/automations");
+    await button(page, "Pause all").click();
+    const paused = page.locator("[data-triggers-paused]");
+    await expect(paused).toContainText("All scheduled tasks are paused");
+    await task(request, { name: "Second" });
+    await page.reload();
+    await expect(paused).toContainText("All scheduled tasks are paused");
+    const extra = await saved(request, "Second");
+    const fire = () => request.post("/api/v1/triggers/" + extra.id + "/fire");
+    expect((await fire()).status()).toBe(400);
+    await expect(row(page, "Second")).toBeVisible();
+    await capture(page, "all-paused-en");
+    await button(paused, "Resume all").click();
+    await expect(paused).toHaveCount(0);
+    expect((await fire()).ok()).toBeTruthy();
+  });
 });

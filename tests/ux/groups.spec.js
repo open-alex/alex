@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 import { group } from "./groups.js";
 import { enter, mine, openBar } from "./home.js";
-import { showAll, arrange, openTree, seek, tree } from "./sidebar.js";
+import { showAll, act, arrange, openTree, seek, tree } from "./sidebar.js";
 
 const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
 const fits = async (page) =>
@@ -175,6 +175,28 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
     await rows.click();
     await expect(page.locator("[data-read-only]")).toContainText("这里只能看");
     await capture(page, "group-found");
+  } finally {
+    g.close();
+  }
+});
+
+test("群聊搜索结果可以置顶和取消，仍保留来源", async ({ page, request }) => {
+  const g = await group(request);
+  try {
+    await g.asks("上线前要检查哪些项目");
+    await expect.poll(() => g.said.some((raw) => raw.includes("上线前要检查哪些项目"))).toBeTruthy();
+    await page.goto("/c");
+    await showAll(page);
+    await seek(page, "上线前要检查");
+    const rows = tree(page).locator("[data-thread]");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("群「发布值班」");
+    await act(page, rows, "置顶");
+    const pinned = tree(page).getByRole("group", { name: "置顶", exact: true });
+    await expect(pinned).toContainText("群「发布值班」");
+    await act(page, rows, "取消置顶");
+    await expect(pinned).toHaveCount(0);
+    await expect(rows).toContainText("群「发布值班」");
   } finally {
     g.close();
   }

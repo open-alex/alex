@@ -440,3 +440,31 @@ test.describe("旧地址", () => {
       }
     });
 });
+
+test.describe("键盘整理标签", () => {
+  test.use({ entry: "domain", reducedMotion: "reduce" });
+  test("移动标签、打开菜单，换项目后刷新重分组，保留等你记号", async ({ page }) => {
+    await page.clock.install({ time: new Date(NOW) });
+    const kept = await sample(page, { layout: { tree: { by: "device", shut: {} } } });
+    await page.goto("/");
+    await showAll(page);
+    for (const name of ["搬家清单", "周报模板"]) await open(page, name);
+    await page.getByRole("treeitem", { name: /^阅读小站，等你批准/ }).dblclick();
+    const week = tab(page, "周报模板");
+    await expect(tab(page, "阅读小站")).toHaveAttribute("data-sign", "wait");
+    await week.press("Alt+ArrowLeft");
+    await expect.poll(() => names(page)).toEqual(["总台", "周报模板", "搬家清单", "阅读小站"]);
+    await expect(week).toHaveCSS("transition-duration", "0s");
+    await week.press("Alt+ArrowRight");
+    await expect.poll(() => names(page)).toEqual(["总台", "搬家清单", "周报模板", "阅读小站"]);
+    await week.press("Shift+F10");
+    await expect(page.getByRole("menu", { name: "标签" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(group(page, "家里")).toHaveCount(0);
+    const home = kept.rows.find((t) => t.ID === "thr_move").project;
+    kept.rows = kept.rows.map((t) => t.ID === "thr_week" ? { ...t, project: home } : t);
+    await page.reload();
+    await expect(group(page, "家里")).toHaveAccessibleName("项目「家里」，2 个标签");
+    await capture(page, "keyboard-regroup");
+  });
+});

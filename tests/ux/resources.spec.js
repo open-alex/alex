@@ -299,3 +299,23 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   await enter(page, "回归出站检查");
   await expect(page.getByText(/ack: 回归出站检查/)).toBeVisible();
 });
+
+test.describe("域名设备清单", () => {
+  test.use({ entry: "domain" });
+  test("在线数与设备上报的一致，详情显示自动探测的标签", async ({ page, request }) => {
+    await page.goto("/nodes");
+    const list = await nodes(request);
+    const online = list.filter((n) => n.Status === "online");
+    const main = page.locator("main");
+    await expect(main.getByRole("radio", { name: "在线 " + online.length, exact: true })).toBeVisible();
+    await button(main, "接入方式").click();
+    await expect(main.getByText(online.length + " / " + list.length + " 在线", { exact: true })).toBeVisible();
+    const local = online.find((n) => n.Name === "local");
+    expect(["gui", "headless"]).toContain(local.Labels.display);
+    const panel = await inspectDevice(page, local.Name);
+    await panel.getByRole("link", { name: "设备详情" }).click();
+    await expect(page).toHaveURL("/nodes/" + local.ID);
+    await expect(page.getByTitle("display=" + local.Labels.display, { exact: true })).toBeVisible();
+    await capture(page, "auto-labels");
+  });
+});
