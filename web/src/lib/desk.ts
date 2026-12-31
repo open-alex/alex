@@ -5,7 +5,7 @@ import { waitTime } from "./workStatus";
 type State = DeskMatter["state"];
 
 export function deskNames(): Record<State, string> {
-  return { owner: t`等你`, doing: t`在做`, waiting: t`有叫醒`, failed: t`失败`, undelivered: t`未交付`, delivered: t`已交付`, replied: t`已回复`, idle: t`待开始`, unverified: t`未核实上线` };
+  return { owner: t`等你`, doing: t`在做`, waiting: t`有叫醒`, failed: t`失败`, undelivered: t`未交付`, delivered: t`已交付`, replied: t`已回复`, idle: t`待开始`, unverified: t`未核实上线`, answer_only: t`只是问答` };
 }
 
 /** The Hub has already resolved retries, topics and product receipts. */

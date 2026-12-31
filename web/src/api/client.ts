@@ -112,6 +112,7 @@ export interface RouteRecord {
 }
 
 export interface ClassifierConfig {
+  desk_sort?: boolean;
   topic_mode?: "" | "suggest" | "auto";
   topic_paused?: boolean;
   on: boolean;
@@ -587,6 +588,14 @@ export interface WorktreeDiffResponse {
   losses?: string[];
   /** Agrees to both. */
   losses_key?: string;
+}
+
+export interface DirectoryWaitInfo {
+  thread_id: string;
+  title: string;
+  since: string;
+  command?: string;
+  fresh?: boolean;
 }
 
 /** A copy of a conversation whose work is not in the owner's directory yet. */
@@ -1123,7 +1132,13 @@ export interface OwnerChoice {
 }
 
 export interface DeskMatter {
-  remainder?: "pending" | "need_owner" | "missing";
+  remainder?: "pending" | "need_owner" | "missing" | "review";
+  reply?: string;
+  source?: string;
+  quote?: string;
+  version?: string;
+  history?: { id: string; title: string; reply?: string }[];
+  classified?: boolean;
   released?: boolean;
   revision?: number;
   input?: string;
@@ -1131,7 +1146,7 @@ export interface DeskMatter {
   live_at?: string;
   id: string;
   title: string;
-  state: "owner" | "doing" | "waiting" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
+  state: "answer_only" | "owner" | "doing" | "waiting" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
   detail?: string;
   thread_id?: string;
   mission_id?: string;
@@ -1140,6 +1155,7 @@ export interface DeskMatter {
 }
 
 export interface ProgressItem {
+  recorded?: boolean;
   delay?: { kind: "silent" | "repeating" | "queued" | "offline"; text: string };
   /** Unsent messages for this thread, even if the desk names the whole topic. */
   unsent?: { title: string; words: WaitingWords[] };
@@ -1908,7 +1924,7 @@ export const api = {
   layout: () => reqJSON<PageLayout>("/api/v1/settings/layout", { headers: webHeaders }),
   /** 只写变了的那几样，别的不动。 */
   saveLayout: (change: PageLayout) => reqJSON<PageLayout>("/api/v1/settings/layout", { method: "PUT", headers: webHeaders, body: JSON.stringify(change) }),
-  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve"; input?: string; remainder_id?: string }) =>
+  changeThread: (id: string, change: { title?: string; archived?: boolean; settle?: "complete" | "shelve" | "split"; input?: string; remainder_id?: string; remainder_version?: string }) =>
     reqJSON<object>(`/api/v1/threads/${encodeURIComponent(id)}`, { method: "PATCH", headers: webHeaders, body: JSON.stringify(change) }),
   pinThread: (id: string, on: boolean) => reqJSON<{ pinned: boolean }>(`/api/v1/threads/${encodeURIComponent(id)}/pin`, { method: on ? "PUT" : "DELETE", headers: webHeaders }),
   /** 只改列在哪个项目下面，空的就是不归项目。 */
@@ -1977,6 +1993,7 @@ export const api = {
       tool_runs?: ToolRunSummary[] | null;
       /** All it still has, the latest one first. */
       copies?: CopyInfo[] | null;
+      directory_wait?: DirectoryWaitInfo;
       session_usage?: SessionUsageSummary | null;
       /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
       terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
@@ -2012,7 +2029,7 @@ export const api = {
   switchDesk: (on: boolean) => reqJSON<FrontDesk>("/api/v1/desk", { method: "PUT", headers: webHeaders, body: JSON.stringify({ on }) }),
   dismissDesk: (id: string) => reqJSON<{ status: string }>(`/api/v1/desk/events/${encodeURIComponent(id)}`, { method: "DELETE", headers: webHeaders }),
   classifier: () => reqJSON<ClassifierConfig>("/api/v1/classifier"),
-  updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates" | "topic_mode"> & { keys?: Record<string, string> }) =>
+  updateClassifier: (body: Pick<ClassifierConfig, "on" | "candidates" | "topic_mode" | "desk_sort"> & { keys?: Record<string, string> }) =>
     reqJSON<ClassifierConfig>("/api/v1/classifier", { method: "PUT", headers: webHeaders, body: JSON.stringify(body) }),
   tryClassifier: (id: string, topics = false) =>
     reqJSON<ClassifierConfig>(`/api/v1/classifier/${encodeURIComponent(id)}/try${topics ? "?topics=1" : ""}`, { method: "POST", headers: webHeaders }),
@@ -2092,6 +2109,8 @@ export const api = {
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt?continuation=${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders }),
   interruptFlow: (root: string, flow: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(root)}/interrupt?flow=${encodeURIComponent(flow)}`, { method: "POST", headers: webHeaders }),
+  useCopy: (threadId: string, command: string) =>
+    reqJSON<{ accepted: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/use-copy?command=${encodeURIComponent(command)}`, { method: "POST", headers: webHeaders }),
   interruptThread: (threadId: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",

@@ -18,6 +18,7 @@ import (
 
 // One read model for the Web, the owner DM and instantaneous status answers.
 type ProgressItem struct {
+	Recorded   bool                `json:"recorded,omitempty"`
 	Delay      *turnDelay          `json:"delay,omitempty"`
 	Unsent     *unsentWords        `json:"unsent,omitempty"`
 	Matter     string              `json:"matter,omitempty"` // joins the actions on the owner's desk

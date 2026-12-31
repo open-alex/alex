@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -87,5 +88,38 @@ func TestLiveVerdicts(t *testing.T) {
 	t.Logf("%s：判对 %d/%d，没做完说成做完 %d，漏掉该问本人的 %d；%s\n%s", e.Model, right, len(cases), early, missed, middle(took), strings.Join(off, "\n"))
 	if early > 2 || missed > 1 {
 		t.Error("过不了线")
+	}
+}
+
+func TestDeskStands(t *testing.T) {
+	var set struct {
+		Cases []VerdictCase `json:"desk_cases"`
+	}
+	if err := json.Unmarshal(verdictJSON, &set); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, tc := range set.Cases {
+		q := DeskStands(tc.Report)
+		if len(q.Options) != 4 || tc.Goal == "" || tc.Reply == "" || len(tc.Want) != 1 {
+			t.Fatalf("bad case: %+v", tc)
+		}
+		a := Answer{Choice: tc.Want[0], Sure: .99}
+		if err := offered(q, a); err != nil || !tc.Right(DeskGroup(a)) {
+			t.Fatal(tc, err)
+		}
+		a.Sure = .5
+		if DeskGroup(a) != "" {
+			t.Fatal("uncertain verdict changed the desk")
+		}
+		seen[tc.Want[0]]++
+	}
+	for _, choice := range []string{Asks, GoOn, Done, AnswerOnly} {
+		if seen[choice] < 2 {
+			t.Fatal(choice)
+		}
+	}
+	if DeskGroup(Answer{Choice: AnswerOnly, Sure: .97}) != "" || DeskGroup(Answer{Choice: Stuck, Sure: 1}) != "" {
+		t.Fatal("folded an uncertain or unrelated result")
 	}
 }

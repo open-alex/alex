@@ -15,20 +15,26 @@ import (
 // A projection of the same progress snapshot. Actions remain on the original
 // items (and retain their approval, choice, generation and thread IDs).
 type deskMatter struct {
-	Remainder string           `json:"remainder,omitempty"`
-	Released  bool             `json:"released,omitempty"`
-	Revision  int              `json:"revision,omitempty"`
-	Input     domain.MessageID `json:"input,omitempty"`
-	ID        string           `json:"id"`
-	Title     string           `json:"title"`
-	State     string           `json:"state"`
-	Detail    string           `json:"detail,omitempty"`
-	Thread    domain.ThreadID  `json:"thread_id,omitempty"`
-	Mission   domain.MissionID `json:"mission_id,omitempty"`
-	Result    string           `json:"result_id,omitempty"`
-	Since     time.Time        `json:"since"`
-	ReplyAt   time.Time        `json:"reply_at,omitzero"`
-	LiveAt    time.Time        `json:"live_at,omitzero"`
+	Classified bool                `json:"classified,omitempty"`
+	Source     string              `json:"source,omitempty"`
+	Reply      domain.MessageID    `json:"reply,omitempty"`
+	Quote      string              `json:"quote,omitempty"`
+	Version    string              `json:"version,omitempty"`
+	History    []store.DeskVersion `json:"history,omitempty"`
+	Remainder  string              `json:"remainder,omitempty"`
+	Released   bool                `json:"released,omitempty"`
+	Revision   int                 `json:"revision,omitempty"`
+	Input      domain.MessageID    `json:"input,omitempty"`
+	ID         string              `json:"id"`
+	Title      string              `json:"title"`
+	State      string              `json:"state"`
+	Detail     string              `json:"detail,omitempty"`
+	Thread     domain.ThreadID     `json:"thread_id,omitempty"`
+	Mission    domain.MissionID    `json:"mission_id,omitempty"`
+	Result     string              `json:"result_id,omitempty"`
+	Since      time.Time           `json:"since"`
+	ReplyAt    time.Time           `json:"reply_at,omitzero"`
+	LiveAt     time.Time           `json:"live_at,omitzero"`
 }
 
 const (
@@ -421,18 +427,35 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			rows[id] = row
 		}
 	}
-	remaining, err := h.store.DeskRemainders(ctx)
+	remaining, err := h.store.DeskRemainders(ctx, "")
 	if err != nil {
 		return err
 	}
+	// The legacy progress page also has a recent replies lane. The desk
+	// already represents this exact request with independently actionable rows.
+	for i := range p.Done {
+		it := &p.Done[i]
+		if it.Phase == "replied" && it.Mission == "" && records.threads[it.Thread].Recorded && deskOutcome(*it) == "replied" {
+			it.Recorded = true
+		}
+	}
+	config := readClassifier(ctx, h)
+	sortOn := config.On && config.DeskSort
 	list := make([]deskMatter, 0, len(rows)+len(remaining))
 	for _, item := range remaining {
-		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind}
+		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind, Source: item.Source, Reply: item.Reply, Version: item.Version, History: item.History}
 		switch item.Kind {
 		case "need_owner":
 			row.State = resultOwner
+		case "review":
+			row.State = "replied"
 		case "missing":
-			row.Detail = say.T("没交代")
+			if sortOn {
+				groupReply(&row, item.Verdict)
+			}
+			if !row.Classified {
+				row.Detail = say.T("没交代")
+			}
 		}
 		list = append(list, row)
 	}
@@ -443,7 +466,29 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			continue
 		}
 		records.actions(&r, p)
+		if t := records.threads[r.Thread]; sortOn && r.State == "replied" && r.Mission == "" && r.Result == "" && t.Verdict != "" {
+			groupReply(&r, t.Verdict)
+			r.Source, r.Reply, r.Since = t.Title, t.Reply, t.Asked
+		}
 		list = append(list, r)
+	}
+	var replies []domain.MessageID
+	for _, r := range list {
+		if r.State == resultOwner && r.Reply != "" {
+			replies = append(replies, r.Reply)
+		}
+	}
+	if len(replies) > 0 {
+		words, err := h.store.Words(ctx, replies, 0)
+		if err != nil {
+			return err
+		}
+		for i := range list {
+			r := &list[i]
+			if m, ok := words[r.Reply]; ok && m.ThreadID == r.Thread && !m.Recalled && r.State == resultOwner {
+				r.Quote = deskQuote(r.Title, m.Content)
+			}
+		}
 	}
 	slices.SortFunc(list, func(a, b deskMatter) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.ID, b.ID)) })
 	p.Desk = list

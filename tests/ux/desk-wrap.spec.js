@@ -135,9 +135,101 @@ for (const width of [1440, 390]) {
       await expect(batch).toContainText("已选 1 件");
       await button(batch, "完成").click({ trial: true });
       await button(batch, "放下").click({ trial: true });
+      // The whole group at once, with a few taken out again.
+      await button(review, "收起").click();
+      await button(review, "全选 44 件").click();
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(44);
+      await expect(batch).toContainText("已选 44 件");
+      await review.getByRole("checkbox").first().uncheck();
+      await expect(batch).toContainText("已选 43 件");
+      await button(review, "全选 44 件").click();
+      await button(panel.locator("[data-task-group=failed]"), "全选 5 件").click();
+      await expect(batch).toContainText("已选 49 件");
+      await capture(page, "whole-" + width);
+      await button(review, "取消全选").click();
+      await expect(batch).toContainText("已选 5 件");
       await button(batch, "取消").click();
+      await expect(panel.locator("[data-desk-whole]")).toHaveCount(0);
       await button(review, "收起").click();
       await expect(review.locator("[data-desk-matter]")).toHaveCount(5);
     });
+  });
+}
+
+for (const width of [1440, 390]) {
+  test("三轮改口只列一件，等你能定位原回复并拆开 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const send = await replay(request);
+    const tid = await send(wrap("安排开放日", "请选周六或周日。", { need_owner: ["决定展览日期"] }));
+    const read = async () => {
+      const data = await (await request.get("/api/v1/progress")).json();
+      return (data.desk ?? data.home).filter(it => it.remainder);
+    };
+    const [first] = await read();
+    const ref = "#" + first.id.slice(4, 12);
+    await send(wrap("再看看场地", "两天都有空。", { pending: [ref + " 核实可用日期"] }), tid);
+    const quote = "请你决定开放日选周六还是周日。";
+    await send(wrap("确认时间", quote, { need_owner: [ref + " 先核实开放日"], pending: ["预订展厅音响"] }), tid);
+    expect((await request.patch("/api/v1/threads/" + tid, { data: { title: "展览筹备" } })).ok()).toBeTruthy();
+    const all = await read();
+    expect(all).toHaveLength(2);
+    const item = all.find(it => it.state === "owner");
+    expect(item).toMatchObject({ id: first.id, since: first.since, title: "先核实开放日", quote, source: "展览筹备" });
+    expect(item.history.map(v => v.title)).toEqual(["决定展览日期", "核实可用日期"]);
+    const detail = await (await request.get("/api/v1/threads/" + tid)).json();
+    expect(detail.messages.find(m => m.ID === item.reply)?.Content).toBe(quote);
+    const check = async parent => {
+      const row = parent.locator("[data-remainder=need_owner]");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText("展览筹备");
+      await expect(row).toContainText(quote);
+      await expect(row.locator("time")).toHaveAttribute("datetime", first.since);
+      await expect(row.locator("a").first()).toHaveAttribute("href", "/c/" + tid + "?reply=" + item.reply);
+      for (const name of ["完成", "放下", "继续"]) await expect(button(row, name)).toBeVisible();
+      return row;
+    };
+    await page.goto("/");
+    if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
+    else await openBar(page);
+    const home = await check(page.locator("[data-work-panel] [data-owner-card]"));
+    await home.locator("summary").click();
+    await expect(home.getByText("决定展览日期", { exact: true })).toBeVisible();
+    await capture(page, "home-" + width);
+    await page.goto("/");
+    if (width === 390) await button(page.locator(".mob-bnav"), "对话").click();
+    const wait = page.locator(".sb-seg [data-v=wait]");
+    await expect(wait.locator(".num")).toHaveText("1");
+    await wait.click();
+    const left = await check(page.locator(".hm-tree-list"));
+    await settledPanel(left, { parentDialog: width === 390 });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+      await expect.poll(() => left.locator(".ax-task-link > span").evaluate(el => {
+        const [r] = getComputedStyle(el).color.match(/\d+/g).map(Number);
+        return r > 128 ? "dark" : "light";
+      })).toBe(colorScheme);
+      await settledPanel(left);
+      await capture(page, "left-" + width + "-" + colorScheme);
+    }
+    await left.locator("a").first().click();
+    await expect(page).toHaveURL(new RegExp("/c/" + tid + "[?]reply=" + item.reply));
+    await expect(page.getByText(quote, { exact: true }).filter({ visible: true }).last()).toBeInViewport();
+    // Both progress views must provide the same controls.
+    if (width === 1440) expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+    await page.goto("/progress?show=owner");
+    const group = page.locator("[data-progress-group=owner]");
+    const row = await check(group);
+    await expect(group.locator("h2")).toContainText("1");
+    await expect(page.locator("[data-progress-group=done]")).toHaveCount(0);
+    await capture(page, "progress-" + width);
+    await row.locator("summary").click();
+    await button(row, "拆开").click();
+    await expect(group.locator("[data-remainder]")).toHaveCount(2);
+    await button(group.locator("[data-remainder]").filter({ hasText: "决定展览日期" }), "放下").click();
+    await expect(group.locator("[data-remainder]")).toHaveCount(1);
+    await button(group, "完成").click();
+    await expect(group.locator("[data-remainder]")).toHaveCount(0);
+    expect((await read()).map(x => x.title).sort()).toEqual(["核实可用日期", "预订展厅音响"].sort());
   });
 }

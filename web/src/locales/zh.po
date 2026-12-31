@@ -904,6 +904,7 @@ msgstr "{score}，停任务前先问你"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "{seconds} 秒"
@@ -1072,6 +1073,10 @@ msgstr "「{node}」限定了工作目录，没有开放网页终端。"
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "「{there}」刚才已经交到了，没有再说一遍。"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "「{title}」"
+msgstr "「{title}」"
 
 #: src/components/OwnerList.tsx
 msgid "「{title}」先放着了"
@@ -1842,6 +1847,10 @@ msgstr "不符合原意？去事项页取消等待"
 msgid "不等了，先写草稿"
 msgstr "不等了，先写草稿"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "不等了，去副本做"
+msgstr "不等了，去副本做"
+
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
 msgstr "不管什么"
@@ -2014,6 +2023,10 @@ msgstr "主题无效。请检查模式、颜色和字体。原主题没有改动
 #: src/components/chat/CopyNotice.tsx
 msgid "之前用的副本没有文件差异"
 msgstr "之前用的副本没有文件差异"
+
+#: src/components/home/DeskNote.tsx
+msgid "之前的说法"
+msgstr "之前的说法"
 
 #: src/pages/PermissionCard.tsx
 msgid "之后的新对话都这样做，直到你换回来。"
@@ -2257,6 +2270,10 @@ msgstr "仅此机器人"
 #: src/components/models/ClassifierPanel.tsx
 msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
 msgstr "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
+msgstr "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "仅直接回复这条消息"
@@ -3468,6 +3485,11 @@ msgstr "全群静默"
 msgid "全选"
 msgstr "全选"
 
+#. placeholder {0}: keys.length
+#: src/components/home/DeskActions.tsx
+msgid "全选 {0} 件"
+msgstr "全选 {0} 件"
+
 #: src/pages/RepositoryImport.tsx
 msgid "全选可导入仓库"
 msgstr "全选可导入仓库"
@@ -4537,6 +4559,10 @@ msgstr "前面还有 {before} 步"
 msgid "副本"
 msgstr "副本"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+msgstr "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+
 #: src/components/chat/chatUtils.ts
 msgid "副本已提交"
 msgstr "副本已提交"
@@ -5033,6 +5059,10 @@ msgstr "取消"
 msgid "取消 {0} 的升级"
 msgstr "取消 {0} 的升级"
 
+#: src/components/home/DeskActions.tsx
+msgid "取消全选"
+msgstr "取消全选"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"
 msgstr "取消升级"
@@ -5232,6 +5262,10 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 #: src/pages/ChatPage.tsx
 msgid "只改这条新对话，直到你换回来"
 msgstr "只改这条新对话，直到你换回来"
+
+#: src/lib/desk.ts
+msgid "只是问答"
+msgstr "只是问答"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "只显示已核实的部分结果。"
@@ -6784,6 +6818,10 @@ msgstr "将对话转为事项"
 msgid "将文件改动应用到 {theirs}？"
 msgstr "将文件改动应用到 {theirs}？"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+msgstr "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
 msgstr "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
@@ -8281,6 +8319,8 @@ msgid "彻底清理回收区记录？"
 msgstr "彻底清理回收区记录？"
 
 #: src/components/home/DeskList.tsx
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 msgid "待你看"
 msgstr "待你看"
 
@@ -9191,6 +9231,10 @@ msgstr "护栏正常"
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "报的是 {0} 恢复，之后没再报"
 
+#: src/components/home/DeskActions.tsx
+msgid "拆开"
+msgstr "拆开"
+
 #: src/pages/MarketCard.tsx
 msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
 msgstr "拉取失败，请检查地址、网络和设备的 Git 凭据"
@@ -9271,6 +9315,10 @@ msgstr "按原可见范围恢复到知识库。"
 #: src/components/shell/TabStrip.tsx
 msgid "按名字找"
 msgstr "按名字找"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "按回复整理任务清单（试用）"
+msgstr "按回复整理任务清单（试用）"
 
 #: src/lib/routes.ts
 msgid "按固定规则"
@@ -12151,6 +12199,7 @@ msgstr "正在看这条对话现在怎么样。"
 msgid "正在看这条消息前后的对话"
 msgstr "正在看这条消息前后的对话"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "正在等"
@@ -12226,6 +12275,10 @@ msgstr "正在读取运行状况"
 #: src/pages/ProgressPage.tsx
 msgid "正在读取进度…"
 msgstr "正在读取进度…"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "正在转到副本…"
+msgstr "正在转到副本…"
 
 #: src/components/home/Steps.tsx
 msgid "正在运行"
@@ -12438,6 +12491,8 @@ msgstr "没保存成功：{0}"
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "没做完"
@@ -13180,6 +13235,7 @@ msgstr "清除提示"
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/MissionsPage.tsx
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "清除搜索"
@@ -13478,6 +13534,10 @@ msgstr "用名字的头一个字"
 #: src/pages/RepositoryTreeView.tsx
 msgid "用在 "
 msgstr "用在 "
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "用完目录，已等 {duration}"
+msgstr "用完目录，已等 {duration}"
 
 #: src/pages/ProjectForm.tsx
 msgid "用已有的"

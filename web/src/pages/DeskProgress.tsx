@@ -6,6 +6,7 @@ import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { ResultRow } from "@/components/results/ResultRow";
 import { deskDetail, deskGroups } from "@/lib/desk";
+import { DeskNotes } from "@/components/home/DeskNote";
 import { useGoOn } from "@/lib/useGoOn";
 import { useOwnerRows } from "@/lib/useOwnerRows";
 import { clockTime, forOwner, waitTime } from "@/lib/workStatus";
@@ -60,6 +61,7 @@ export function DeskProgress({ data, items, results, now, show }: {
       }
     }
     function row(matter: DeskMatter) {
+      if (matter.remainder || matter.classified) return <DeskNotes key={matter.id} data={data} items={[matter]} />;
       const cards = controls.get(matter.id);
       const result = matter.result_id && products.get(matter.result_id);
       const detail = deskDetail(matter);
@@ -81,10 +83,14 @@ export function DeskProgress({ data, items, results, now, show }: {
     return deskGroups(items).map(({ state, name, items: all }) => {
       if (!all.length) return state === "owner" && !items.length
         ? <p key={state} className="ws-none" data-owner-none>{t`没有等你的事，也没有在做的`}</p> : null;
+      if (state === "answer_only") return <details key={state} className="ws-foot ws-lane" data-progress-group={state}>
+        <summary>{name} · {all.length}</summary>{all.map(row)}
+      </details>;
+      const label = state === "replied" ? t`待你看` : state === "failed" ? t`没做完` : name;
       const visible = state === sought || opened.includes(state) || state === "doing" ? all : all.slice(0, 5);
       return (
-        <section key={state} aria-label={name} data-progress-group={state} className="ws-lane min-w-0" ref={state === sought ? target : undefined}>
-          <h2>{name}<span className="font-normal tabular-nums text-[var(--ink-3)]">{all.length}</span></h2>
+        <section key={state} aria-label={label} data-progress-group={state} className="ws-lane min-w-0" ref={state === sought ? target : undefined}>
+          <h2>{label}<span className="font-normal tabular-nums text-[var(--ink-3)]">{all.length}</span></h2>
           <div data-progress-lane={state}>{visible.map(row)}</div>
           {visible.length < all.length && <button type="button" className={linkClass + " mt-2 px-1"} onClick={() => setOpened([...opened, state])}>{t`查看全部 · ${all.length}`}</button>}
         </section>

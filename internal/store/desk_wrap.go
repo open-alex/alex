@@ -1,28 +1,62 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// DeskRemainder belongs to a turn, never to the current topic or goal.
+// Each registration stays attached to the turn that made it. Only the
+// grouping is mutable, so undoing a match restores the original sources.
 type DeskRemainder struct {
-	ID, Kind, Title string
-	Thread          domain.ThreadID
-	Input           domain.MessageID
-	At              time.Time
+	ID, Kind, Title, Turn, Version, Source, Verdict string
+	Thread                                          domain.ThreadID
+	Input, Reply                                    domain.MessageID
+	At                                              time.Time
+	History                                         []DeskVersion
+	Reviewed                                        bool
+}
+
+type DeskVersion struct {
+	ID    string           `json:"id"`
+	Title string           `json:"title"`
+	Reply domain.MessageID `json:"reply,omitempty"`
 }
 
 const wrapKey = "desk-wrap:"
-
-// The desk hands work out in its own words. That request is what the open list
-// shows, so notes on such a turn belong to it and not to nobody.
 const wrapInput = `coalesce(nullif(?,''),(SELECT q.id FROM threads t JOIN messages q ON q.rowid=(` + lastRequest + `) WHERE t.id=?),'')`
 
-// RecordWrap is additive. An empty report accounts for this turn only. A
-// replay cannot reopen an item the owner has already put away.
+func (d DeskRemainder) Ref() string {
+	id := strings.TrimPrefix(d.ID, "rem_")
+	return "#" + id[:min(len(id), 8)]
+}
+
+// Issue only the references actually included in this dispatch. A stale
+// executor cannot address a closed item or one in a different conversation.
+func (s *Store) IssueDeskRefs(ctx context.Context, tid domain.ThreadID, turn string, items []DeskRemainder) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM desk_refs WHERE thread_id=?", tid); err != nil {
+		return err
+	}
+	for _, d := range items {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO desk_refs(thread_id,turn,ref,root) VALUES(?,?,?,?)`, tid, turn, d.Ref(), d.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const rootOf = `coalesce(g.root,d.id)`
+
 func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn SpokenTurn, items []DeskRemainder) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -33,10 +67,38 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 		return err
 	}
 	for _, item := range items {
+		var root string
+		prefix, title, has := strings.Cut(item.Title, " ")
+		if has && strings.HasPrefix(prefix, "#") {
+			ref, done := strings.CutSuffix(prefix, "!")
+			err = tx.QueryRowContext(ctx, `SELECT r.root FROM desk_refs r JOIN desk_remainders d ON d.id=r.root
+ LEFT JOIN desk_groups g ON g.item=d.id WHERE r.thread_id=? AND r.turn=? AND r.ref=? AND d.thread_id=r.thread_id AND d.closed='' AND `+rootOf+`=d.id`, tid, turn.Command, ref).Scan(&root)
+			if err == nil {
+				item.Title = title
+				if done && item.Kind == "pending" {
+					item.Kind = "review"
+				}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		if root == "" {
+			err = tx.QueryRowContext(ctx, `SELECT `+rootOf+` FROM desk_remainders d LEFT JOIN desk_groups g ON g.item=d.id
+ WHERE d.thread_id=? AND d.title=? AND d.closed='' AND d.kind<>'missing' ORDER BY d.rowid DESC LIMIT 1`, tid, item.Title).Scan(&root)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
 		id := "rem_" + domain.ComputeHash(turn.Command, item.Title)[:26]
-		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO desk_remainders(id,thread_id,input,turn,kind,title,created_at)
-    VALUES(?,?,`+wrapInput+`,?,?,?,?)`, id, tid, turn.Message, tid, turn.Command, item.Kind, item.Title, nowRFC3339()); err != nil {
+		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO desk_remainders(id,thread_id,input,turn,kind,title,created_at)
+ VALUES(?,?,`+wrapInput+`,?,?,?,?)`, id, tid, turn.Message, tid, turn.Command, item.Kind, item.Title, nowRFC3339())
+		if err != nil {
 			return err
+		}
+		if n, _ := res.RowsAffected(); n == 1 && root != "" {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,1)`, id, root); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
@@ -52,41 +114,107 @@ func (s *Store) MissingWrap(ctx context.Context, tid domain.ThreadID, turn Spoke
 	return err
 }
 
-// DeskRemainders are the open notes. A request that something was handed in for
-// is followed by its result, so it needs no second row for lack of an account.
-func (s *Store) DeskRemainders(ctx context.Context) ([]DeskRemainder, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.kind,d.title,d.created_at
- FROM desk_remainders d JOIN threads t ON d.thread_id=t.id
- WHERE d.closed='' AND t.archived_at='' AND `+hisOwn+`
- AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>''))`)
+// DeskRemainders projects the oldest identity and timestamp with the latest
+// wording. A pending update cannot downgrade a request to the owner.
+func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]DeskRemainder, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.turn,d.kind,d.title,d.created_at,t.title,
+ `+rootOf+`,coalesce(g.reviewed,0),coalesce(a.id,''),coalesce(v.choice,'')
+ FROM desk_remainders d JOIN threads t ON d.thread_id=t.id LEFT JOIN desk_groups g ON g.item=d.id
+ LEFT JOIN instructions i ON i.id=d.turn
+ LEFT JOIN messages a ON a.id=json_extract(i.item,'$.reply_message_id') AND a.thread_id=t.id AND a.recalled=0 AND a.replaced_by=''
+ LEFT JOIN desk_verdicts v ON v.input=d.input AND v.reply=a.id
+ WHERE d.closed='' AND t.archived_at='' AND (?1='' OR d.thread_id=?1) AND `+hisOwn+`
+ AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>'')) ORDER BY d.rowid`, tid)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var items []DeskRemainder
+	positions := map[string]int{}
 	for rows.Next() {
 		var d DeskRemainder
 		var at string
-		if err = rows.Scan(&d.ID, &d.Thread, &d.Input, &d.Kind, &d.Title, &at); err != nil {
+		if err = rows.Scan(&d.Version, &d.Thread, &d.Input, &d.Turn, &d.Kind, &d.Title, &at, &d.Source, &d.ID, &d.Reviewed, &d.Reply, &d.Verdict); err != nil {
 			return nil, err
 		}
 		d.At = parseTime(at)
-		items = append(items, d)
+		if k, ok := positions[d.ID]; ok {
+			old := items[k]
+			d.At = old.At
+			if old.Kind == "need_owner" && d.Kind == "pending" {
+				d.Kind = old.Kind
+			}
+			d.History = old.History
+			if old.Title != d.Title {
+				d.History = append(d.History, DeskVersion{old.Version, old.Title, old.Reply})
+			}
+			items[k] = d
+		} else {
+			positions[d.ID] = len(items)
+			items = append(items, d)
+		}
 	}
 	return items, rows.Err()
 }
 
-func (s *Store) SettleRemainder(ctx context.Context, tid domain.ThreadID, id, action string) error {
-	if action != "complete" && action != "shelve" {
-		return ErrStaleControl
-	}
-	res, err := s.writer.ExecContext(ctx, `UPDATE desk_remainders SET closed=? WHERE id=? AND thread_id=? AND closed=''
- AND EXISTS(SELECT 1 FROM threads t WHERE t.id=desk_remainders.thread_id AND t.archived_at='' AND `+hisOwn+`)`, action, id, tid)
+// MatchDeskNotes also handles pre-upgrade rows (which have no desk_groups
+// entry). Recheck both snapshots after the asynchronous decision.
+func (s *Store) MatchDeskNotes(ctx context.Context, item, earlier DeskRemainder) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer func() { _ = tx.Rollback() }()
+	for _, d := range []DeskRemainder{item, earlier} {
+		if d.ID == "" {
+			continue
+		}
+		var latest string
+		err = tx.QueryRowContext(ctx, `SELECT d.id FROM desk_remainders d LEFT JOIN desk_groups g ON g.item=d.id
+ JOIN threads t ON t.id=d.thread_id WHERE d.closed='' AND t.archived_at='' AND `+hisOwn+` AND d.thread_id=? AND `+rootOf+`=? ORDER BY d.rowid DESC LIMIT 1`, item.Thread, d.ID).Scan(&latest)
+		if err != nil {
+			return err
+		}
+		if latest != d.Version {
+			return ErrStaleControl
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed)
+ SELECT d.id,?,1 FROM desk_remainders d LEFT JOIN desk_groups g ON g.item=d.id
+ WHERE d.thread_id=? AND d.closed='' AND `+rootOf+`=? AND coalesce(g.reviewed,0)=0
+ ON CONFLICT(item) DO UPDATE SET root=excluded.root,reviewed=1`, cmp.Or(earlier.ID, item.ID), item.Thread, item.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) SettleRemainder(ctx context.Context, tid domain.ThreadID, id, action, version string) error {
+	if action != "complete" && action != "shelve" && action != "split" {
 		return ErrStaleControl
 	}
-	return nil
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const members = `SELECT d.id FROM desk_remainders d JOIN threads t ON t.id=d.thread_id LEFT JOIN desk_groups g ON g.item=d.id
+ WHERE d.thread_id=? AND ` + rootOf + `=? AND d.closed='' AND t.archived_at='' AND ` + hisOwn
+	var last string
+	if err = tx.QueryRowContext(ctx, members+" ORDER BY d.rowid DESC LIMIT 1", tid, id).Scan(&last); err != nil || version != "" && version != last {
+		return ErrStaleControl
+	}
+	if action == "split" {
+		if last == id || version == "" {
+			return ErrStaleControl
+		}
+		// A manual split is final for automatic reconciliation, even after restart.
+		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO desk_groups(item,root,reviewed)
+ SELECT id,first_value(id) OVER(PARTITION BY title ORDER BY rowid),1 FROM desk_remainders WHERE id IN (`+members+`)`, tid, id)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE desk_remainders SET closed=? WHERE id IN (`+members+`)`, action, tid, id)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

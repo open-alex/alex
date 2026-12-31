@@ -904,6 +904,7 @@ msgstr "{score}; asks you before it stops a task"
 msgid "{sec} 秒"
 msgstr "{sec} s"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "{seconds} 秒"
@@ -1072,6 +1073,10 @@ msgstr "{node} is limited to certain directories and does not offer a web termin
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "“{there}” had already arrived. It was not said again."
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "「{title}」"
+msgstr " “{title}” "
 
 #: src/components/OwnerList.tsx
 msgid "「{title}」先放着了"
@@ -1842,6 +1847,10 @@ msgstr "Not what you meant? Cancel this wait in Progress"
 msgid "不等了，先写草稿"
 msgstr "Write the draft now"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "不等了，去副本做"
+msgstr "Work in a copy now"
+
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
 msgstr "What it leaves alone"
@@ -2014,6 +2023,10 @@ msgstr "Invalid theme. Check the mode, colors and fonts. Your existing theme is 
 #: src/components/chat/CopyNotice.tsx
 msgid "之前用的副本没有文件差异"
 msgstr "No file differences in the previous copy"
+
+#: src/components/home/DeskNote.tsx
+msgid "之前的说法"
+msgstr "Previous wording"
 
 #: src/pages/PermissionCard.tsx
 msgid "之后的新对话都这样做，直到你换回来。"
@@ -2257,6 +2270,10 @@ msgstr "Only this bot"
 #: src/components/models/ClassifierPanel.tsx
 msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
 msgstr "Only a classifier on this computer compares titles, first messages and conclusions from up to 10 conversations in the same private channel. Grouping only affects the display."
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
+msgstr "A classifier on this computer reads the question and reply to group items by what needs your attention. It can miss decisions. It never marks work complete."
 
 #: src/pages/PersonalFeishu.tsx
 msgid "仅直接回复这条消息"
@@ -3468,6 +3485,11 @@ msgstr "Group muted"
 msgid "全选"
 msgstr "Select all"
 
+#. placeholder {0}: keys.length
+#: src/components/home/DeskActions.tsx
+msgid "全选 {0} 件"
+msgstr "Select all {0}"
+
 #: src/pages/RepositoryImport.tsx
 msgid "全选可导入仓库"
 msgstr "Select all importable repositories"
@@ -4537,6 +4559,10 @@ msgstr "{before, plural, one {{before} step before these} other {{before} steps 
 msgid "副本"
 msgstr "Copy"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+msgstr "The copy starts at the latest commit and leaves out uncommitted changes. "
+
 #: src/components/chat/chatUtils.ts
 msgid "副本已提交"
 msgstr "Committed in the copy"
@@ -5033,6 +5059,10 @@ msgstr "Cancel"
 msgid "取消 {0} 的升级"
 msgstr "Cancel the update of {0}"
 
+#: src/components/home/DeskActions.tsx
+msgid "取消全选"
+msgstr "Clear selection"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"
 msgstr "Cancel update"
@@ -5232,6 +5262,10 @@ msgstr "Only for this conversation, from your next message on. If you allow more
 #: src/pages/ChatPage.tsx
 msgid "只改这条新对话，直到你换回来"
 msgstr "Applies only to this new conversation until you change it."
+
+#: src/lib/desk.ts
+msgid "只是问答"
+msgstr "Questions and answers"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "只显示已核实的部分结果。"
@@ -6784,6 +6818,10 @@ msgstr "Turn chat into a mission"
 msgid "将文件改动应用到 {theirs}？"
 msgstr "Apply file changes to {theirs}?"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+msgstr "A new executor session will receive the task and recent messages. Some context will be lost."
+
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
 msgstr "This disconnects the device’s WSS connection right away, revokes its credentials and removes its record."
@@ -8281,6 +8319,8 @@ msgid "彻底清理回收区记录？"
 msgstr "Clear this trash record for good?"
 
 #: src/components/home/DeskList.tsx
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 msgid "待你看"
 msgstr "For review"
 
@@ -9191,6 +9231,10 @@ msgstr "Guard OK"
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "was to be back {0}, nothing said since"
 
+#: src/components/home/DeskActions.tsx
+msgid "拆开"
+msgstr "Split apart"
+
 #: src/pages/MarketCard.tsx
 msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
 msgstr "Fetch failed. Check the address, network and Git credentials on the device."
@@ -9271,6 +9315,10 @@ msgstr "Restore to the knowledge base with the same visibility."
 #: src/components/shell/TabStrip.tsx
 msgid "按名字找"
 msgstr "Find by name"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "按回复整理任务清单（试用）"
+msgstr "Group tasks by reply (experimental)"
 
 #: src/lib/routes.ts
 msgid "按固定规则"
@@ -12151,6 +12199,7 @@ msgstr "Checking the state of this conversation."
 msgid "正在看这条消息前后的对话"
 msgstr "Showing the chat around this message"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "Waiting for"
@@ -12226,6 +12275,10 @@ msgstr "Loading health"
 #: src/pages/ProgressPage.tsx
 msgid "正在读取进度…"
 msgstr "Reading progress…"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "正在转到副本…"
+msgstr "Switching to a copy…"
 
 #: src/components/home/Steps.tsx
 msgid "正在运行"
@@ -12438,6 +12491,8 @@ msgstr "Could not save: {0}"
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
@@ -13180,6 +13235,7 @@ msgstr "Dismiss"
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/MissionsPage.tsx
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "清除搜索"
@@ -13478,6 +13534,10 @@ msgstr "First letter of the name"
 #: src/pages/RepositoryTreeView.tsx
 msgid "用在 "
 msgstr "Used by "
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "用完目录，已等 {duration}"
+msgstr "to finish using the folder. Waited {duration}."
 
 #: src/pages/ProjectForm.tsx
 msgid "用已有的"

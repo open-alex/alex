@@ -4,11 +4,11 @@ import { api, type DeskMatter } from "@/api/client";
 import { useRefreshWork } from "@/components/MissionActions";
 import type { useWork } from "./Side";
 
-type Action = "complete" | "shelve" | "continue";
-const eligible = (it: DeskMatter) => !!it.remainder || !["owner", "doing"].includes(it.state) && !it.released && !!(it.revision || it.input || it.result_id);
-const key = (it: DeskMatter) => [it.id, it.input, it.revision, it.since].join("/");
+type Action = "complete" | "shelve" | "continue" | "split";
+const eligible = (it: DeskMatter) => !!it.remainder || !!it.classified || !["owner", "doing"].includes(it.state) && !it.released && !!(it.revision || it.input || it.result_id);
+const key = (it: DeskMatter) => [it.id, it.version, it.input, it.revision, it.since].join("/");
 
-export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatter[]) {
+export function useDeskActions(work: Pick<ReturnType<typeof useWork>, "data" | "onGoOn">, items: DeskMatter[]) {
   const [selection, select] = useState<string[] | null>(null);
   const [busy, pending] = useState(false);
   const [errors, report] = useState<string[]>([]);
@@ -22,7 +22,9 @@ export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatt
       if (it.thread_id) return work.onGoOn(it.thread_id, it.remainder ? t`继续处理「${it.title}」` : undefined);
       if (id) await api.instructMission(id, { instruction: t`继续`, request_id: crypto.randomUUID(), resume: true });
     } else if (it.remainder && it.thread_id) {
-      await api.changeThread(it.thread_id, { settle: action, remainder_id: it.id });
+      await api.changeThread(it.thread_id, { settle: action, remainder_id: it.id, remainder_version: it.version });
+    } else if (action === "split") {
+      return;
     } else if (id && it.revision) {
       // Never confirm criteria unseen. The existing review pane handles those.
       const wait = work.data?.waiting.find(w => w.matter === it.id);
@@ -80,5 +82,17 @@ export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatt
       </>}
     </div>;
   }
-  return { batch, controls, errors };
+  const split = (it: DeskMatter) => <button type="button" disabled={busy} onClick={() => void apply([it], "split")}>{t`拆开`}</button>;
+  /** In a batch: a whole group at once, also what is folded away. The count says how many. */
+  function whole(rows: DeskMatter[], onAll: () => void) {
+    const keys = rows.filter(eligible).map(key);
+    if (!selection || keys.length < 2) return null;
+    const all = keys.every(k => selection.includes(k));
+    return <button type="button" className="hm-to ax-task-rest" data-desk-whole disabled={busy} onClick={() => {
+      const others = selection.filter(k => !keys.includes(k));
+      select(all ? others : [...others, ...keys]);
+      if (!all) onAll(); // he sees what he has ticked
+    }}>{all ? t`取消全选` : t`全选 ${keys.length} 件`}</button>;
+  }
+  return { batch, controls, errors, split, whole };
 }

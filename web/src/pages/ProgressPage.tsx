@@ -9,11 +9,14 @@ import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard, Rows } from "@/components/OwnerList";
 import { isUnread, Unread } from "@/components/Unread";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { DeskNotes } from "@/components/home/DeskNote";
+import { deskGroups } from "@/lib/desk";
 import { useGoOn } from "@/lib/useGoOn";
 import { useOwnerRows } from "@/lib/useOwnerRows";
 import {
+  decisions,
+  ownerNotes,
   missionDisplay,
-  forOwner,
   goesOn,
   useWorkStatus as useProgress,
   useWorkTitle,
@@ -57,7 +60,12 @@ export function ProgressPage() {
   const param = new URLSearchParams(useSearch()).get("show");
   const target = useRef<HTMLElement>(null);
   const loaded = !!data;
-  const results = useResults().data ?? [], groups = data && !data.desk ? workGroups(data, now, titleOf) : undefined;
+  const results = useResults().data ?? [];
+  const notes = data?.home?.filter(it => it.remainder || it.classified) ?? [];
+  const classified = new Set(notes.filter(it => it.classified && !it.remainder).map(it => it.id));
+  const groups = data && !data.desk ? workGroups({
+    ...data, done: data.done.filter(it => !it.recorded && !classified.has(it.matter ?? "")),
+  }, now, titleOf) : undefined;
   const made = groups ? results.filter((r) => (r.state === "done" || r.state === "failed") && r.products.length > 0) : [];
   if (groups) { // 做出了东西的，看东西那一行就够了
     const shown = new Set(made.flatMap((r) => r.threads.map((x) => x.id)));
@@ -130,9 +138,10 @@ export function ProgressPage() {
               <div className="min-w-0" data-progress-board>
                 <section aria-label={t`等你`} data-progress-group="owner" className="ws-lane min-w-0" ref={at("owner")}>
                   <div data-progress-lane="owner">
-                    {rows.length > 0 || cut.rows.length > 0
-                      ? <GroupHead name={t`等你`} icon={MessageSquareText} color="var(--attention-fg)" count={forOwner(data).length} />
+                    {rows.length > 0 || cut.rows.length > 0 || ownerNotes(data).length > 0
+                      ? <GroupHead name={t`等你`} icon={MessageSquareText} color="var(--attention-fg)" count={decisions(data).length} />
                       : <p data-owner-none className="ws-none"><CheckCircle2 size={15} />{groups.doing.length ? t`没有等你的事` : t`没有等你的事，也没有在做的`}</p>}
+                    <DeskNotes data={data} items={ownerNotes(data)} />
                     <OwnerList owner={owner} data={data} now={now} onGoOn={goOn} />
                     {rest("owner", mine.length, asked.length)}
                   </div>
@@ -146,6 +155,13 @@ export function ProgressPage() {
                   )}
                   <OwnerReceipt owner={cut} className="px-1 pt-1" />
                 </section>
+                {deskGroups(notes).map(({ state, name, items }) => state === "owner" || !items.length ? null :
+                  state === "answer_only" ? <details className="ws-foot ws-lane" key={state} data-progress-group={state}>
+                    <summary>{name} · {items.length}</summary><DeskNotes data={data} items={items} />
+                  </details> : <section key={state} data-progress-group={state} className="ws-lane min-w-0">
+                    <h2>{state === "failed" ? t`没做完` : t`待你看`} · {items.length}</h2>
+                    <DeskNotes data={data} items={items} />
+                  </section>)}
                 {doing.length > 0 && (
                   <section aria-label={t`进行中`} data-progress-group="doing" className="ws-lane min-w-0" ref={at("doing", "waiting")}>
                     <GroupHead name={t`进行中`} icon={CircleDot} color="var(--working-fg)" count={groups.doing.length} />

@@ -114,6 +114,7 @@ var doors = map[string]door{
 	"POST /api/v1/sessions/{session}/files":      {who: onlyTheOwner, say: say.Later("请在本人网页取文件")}, // it changes nothing, and says which files of an answer are there
 	"POST /api/v1/threads/{thread}/seen":         {who: onlyTheOwner, say: say.Later("只有本人看过才算看过")},
 	"POST /api/v1/threads/{thread}/handover":     {who: theOwnersHand, say: say.Later("请在本人网页处理")},
+	"POST /api/v1/threads/{thread}/use-copy":     {who: theOwnersHand, say: say.Later("请在本人网页处理")},
 	"POST /api/v1/threads/{thread}/topic-notes":  {who: theOwnersHand},
 	"PUT /api/v1/threads/{thread}/pin":           {who: onlyTheOwner, say: pinsAreHis},
 	"DELETE /api/v1/threads/{thread}/pin":        {who: onlyTheOwner, say: pinsAreHis},

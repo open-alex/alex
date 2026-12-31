@@ -99,7 +99,19 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, input TEXT NOT NULL, turn TEXT NOT NULL,
    kind TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, closed TEXT NOT NULL DEFAULT ''
  );
- CREATE UNIQUE INDEX IF NOT EXISTS idx_remainder_active ON desk_remainders(thread_id,title) WHERE closed='' AND kind<>'missing';
+ DROP INDEX IF EXISTS idx_remainder_active;
+ CREATE INDEX IF NOT EXISTS idx_remainder_title ON desk_remainders(thread_id,title) WHERE closed='';
+ CREATE TABLE IF NOT EXISTS desk_groups(
+   item TEXT PRIMARY KEY, root TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0
+ );
+ CREATE INDEX IF NOT EXISTS idx_desk_group ON desk_groups(root);
+ CREATE TABLE IF NOT EXISTS desk_refs(
+   thread_id TEXT NOT NULL, turn TEXT NOT NULL, ref TEXT NOT NULL, root TEXT NOT NULL,
+   PRIMARY KEY(thread_id,turn,ref)
+ );
+ CREATE TABLE IF NOT EXISTS desk_verdicts(
+   input TEXT PRIMARY KEY, reply TEXT NOT NULL, choice TEXT NOT NULL
+ );
  CREATE INDEX IF NOT EXISTS idx_remainder_input ON desk_remainders(input);
  CREATE INDEX IF NOT EXISTS idx_remainder_open ON desk_remainders(closed);
  CREATE TABLE IF NOT EXISTS desk_events(

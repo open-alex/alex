@@ -41,6 +41,7 @@ type nodeConn struct {
 	fullAccess      map[domain.HarnessKind]bool // reported by this connection, never restored from a previous one
 	projectDirs     bool
 	makesDirs       bool
+	committedCopies bool
 	workdirProbe    bool // protected by NodeHub.mu
 	turnRights      bool
 	outsiders       bool
@@ -289,6 +290,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.managedVersion = p.ManagedVersion
 	nc.managedCodex = p.ManagedCodex
 	nc.workdirProbe = p.WorkdirProbe
+	nc.committedCopies = p.CommittedCopies
 	nc.turnRights = p.TurnRights
 	nc.noteFullAccess(p.Harnesses)
 	nc.projectDirs = p.ProjectDirs
@@ -938,6 +940,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	nc, ok := nh.conns[nodeID]
 	managed := ok && nc.managedCodex
 	extended := managed && nc.managedVersion >= 2
+	committed := ok && nc.committedCopies
 	bounded := ok && nc.boundedWork
 	full := managed && nc.fullAccess[p.Harness]
 	canRead := nc.canReadApart(p.Harness, p.SkillDigest != "")
@@ -946,7 +949,9 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	if !ok {
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
-	if isDispatch && p.BoundedWork && !bounded {
+	// A native resume into a newly created copy also needs the device
+	// that can change the executor's working directory.
+	if isDispatch && (p.BoundedWork && !bounded || (p.FromCommit || p.WorktreeMode == "auto" && p.ResumeRef != "") && !committed) {
 		return errOldDevice
 	}
 	// Use the precise connection about to receive the command. It can

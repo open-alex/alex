@@ -1,0 +1,34 @@
+.desk-note {
+  --task-muted: var(--ink-2);
+  --task-hover: var(--fill);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.desk-note + .desk-note { border-top: 1px solid var(--hairline, var(--border)); }
+.desk-note .ax-task-link {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 7px 8px 3px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 6px;
+}
+.desk-note .ax-task-link:hover { background: var(--task-hover); }
+.desk-note .ax-task-link > span { white-space: normal; }
+.desk-note .ax-task-link > q,
+.desk-note .ax-task-link > small { grid-column: 1 / -1; font-size: 12px; color: var(--ink-3); }
+.desk-note .ax-task-link > q { color: var(--ink-2); white-space: pre-line; }
+.desk-note > details { width: 100%; padding: 2px 8px 5px; font-size: 12px; color: var(--ink-3); }
+.desk-note > details > :is(button,summary,a) { cursor: pointer; padding-block: 4px; }
+.desk-note > details > :is(button,a) { display: block; color: var(--ink-2); text-align: start; }
+.desk-note > details > :is(button,a):hover { text-decoration: underline; }
+.desk-note .ax-desk-acts { flex-wrap: wrap; }
+.hm-tree-list .desk-note { margin: 0 6px; }
+.hm-tree-list .desk-note .ax-desk-acts { gap: 2px; }
+@media (max-width: 767.98px) {
+  .desk-note :is(summary,button) { min-height: 40px; }
+}
