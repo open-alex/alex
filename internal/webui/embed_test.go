@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func ask(h http.Handler, path, takes string) *httptest.ResponseRecorder {
@@ -31,5 +32,28 @@ func TestAPartThatIsGoneIsNotAPage(t *testing.T) {
 	Review(w, httptest.NewRequest("GET", "/review/assets/gone.js", nil), "assets/gone.js")
 	if w.Code != 404 || strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Errorf("review: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestWhatWasCompressedForTheReleaseIsSentAsItIs(t *testing.T) {
+	h := pages(fstest.MapFS{
+		"index.html":        {Data: []byte("<title>Alex</title>")},
+		"assets/a-1.js":     {Data: []byte("whole a")},
+		"assets/a-1.js.br":  {Data: []byte("small a")},
+		"assets/a-1.css":    {Data: []byte("whole style")},
+		"assets/a-1.css.br": {Data: []byte("small style")},
+		"assets/b-1.js":     {Data: []byte("whole b")},
+	})
+	for _, c := range []struct{ path, takes, body, kind, how string }{
+		{"/assets/a-1.js", "gzip, deflate, br, zstd", "small a", "text/javascript", "br"},
+		{"/assets/a-1.css", "gzip, deflate, br", "small style", "text/css", "br"},
+		{"/assets/a-1.js", "gzip", "whole a", "text/javascript", ""},
+		{"/assets/b-1.js", "gzip, br", "whole b", "text/javascript", ""},
+	} {
+		w := ask(h, c.path, c.takes)
+		hd := w.Header()
+		if w.Code != 200 || w.Body.String() != c.body || !strings.HasPrefix(hd.Get("Content-Type"), c.kind) || hd.Get("Content-Encoding") != c.how || !strings.Contains(hd.Get("Cache-Control"), "immutable") {
+			t.Errorf("%s for %q: %d %q %v", c.path, c.takes, w.Code, w.Body, hd)
+		}
 	}
 }

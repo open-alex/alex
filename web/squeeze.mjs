@@ -1,0 +1,12 @@
+// 上线用的构建：页面里写着名字的文件，每次打开都先要它们，旁边各放一份压到最小的，Hub 直接发。
+// 要花几秒，别的文件不放，免得程序变大。平时的构建不用跑，Hub 会现场压。
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync } from "node:zlib"; // 不给参数就是最高一级
+
+const dist = join(import.meta.dirname, "../internal/webui/dist");
+for (const [name] of readFileSync(join(dist, "index.html"), "utf8").matchAll(/assets\/[\w.-]+\.(?:js|css)/g)) {
+  const whole = readFileSync(join(dist, name)), small = brotliCompressSync(whole);
+  writeFileSync(join(dist, name + ".br"), small);
+  console.log(name, whole.length, "→", small.length);
+}

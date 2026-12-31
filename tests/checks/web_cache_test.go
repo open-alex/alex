@@ -25,7 +25,7 @@ mkdir -p internal/webui/dist/assets
 cp web/index.html internal/webui/dist/index.html
 cat web/src/demo.ts web/package-lock.json >internal/webui/dist/assets/app.js
 `)
-	write(t, filepath.Join(repo, "helpers/node"), "#!/bin/bash\necho node-1\n")
+	write(t, filepath.Join(repo, "helpers/node"), "#!/bin/bash\nif [[ $1 == --version ]];then echo node-1;else echo \"SQUEEZE $1\";fi\n")
 	write(t, filepath.Join(repo, "helpers/go"), `#!/bin/bash
 set -eu
 case "$*" in
@@ -43,7 +43,7 @@ chmod +x "$5"
 	init := `set -eu
 mkdir -p .alex-test cmd internal/webui/dist web/src scripts tests/{checks,e2e,fixtures,scenarios} evals .github
 touch internal/webui/dist/stale scripts/ldflags.sh go.mod go.sum Makefile .golangci.yml tests/linux.sh tests/ux/{hub-costs.json,browser-costs.json,browser-inventory.js,offline-vars.txt}
-touch web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,lingui.config.ts,words.mjs}
+touch web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,lingui.config.ts,words.mjs,squeeze.mjs}
 echo demo > web/index.html
 echo first > web/src/demo.ts
 `
@@ -57,7 +57,7 @@ export PATH="$PWD/helpers:$PATH"
 unset CI GITHUB_ACTIONS ALEX_REBUILD_WEB ALEX_KEEP_TEST_BUILD
 `+before+"\n"+`bash tests/ux/build.sh "$(mktemp -d "$PWD/run.XXXXXXXX")" `+flag)
 		if got != code || strings.Contains(out, "VITE") != wantBuild || strings.Contains(out, "INSTALL") != wantBuild ||
-			strings.Contains(out, "GO-BUILD") != (code == 0) {
+			strings.Contains(out, "GO-BUILD") != (code == 0) || strings.Contains(out, "SQUEEZE") {
 			t.Fatalf("%s want build=%v exit=%d got %d %s", before, wantBuild, code, got, out)
 		}
 	}
@@ -96,7 +96,7 @@ test -x "$scratch/bin/alex"
 for variant in darwin-amd64 linux-arm64 linux-amd64; do
   test -x "$scratch/platform-releases/alex-$variant"
 done
-`); code != 0 {
+`); code != 0 || !strings.Contains(out, "SQUEEZE web/squeeze.mjs\nGO-BUILD") {
 		t.Fatal(out)
 	}
 }

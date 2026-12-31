@@ -10,6 +10,7 @@ build: build-web
 	flags=$$(sh scripts/ldflags.sh) && go build -ldflags "$$flags" -o $(BIN) ./cmd/alex
 
 build-releases: build-web
+	node web/squeeze.mjs
 	@mkdir -p bin/releases
 	@flags=$$(sh scripts/ldflags.sh) || exit 1; \
 	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
