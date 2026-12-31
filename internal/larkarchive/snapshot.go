@@ -8,6 +8,15 @@ import (
 )
 
 type checkpoint struct {
+	NeedsDirectory bool       `json:",omitempty"`
+	Scan           *auditScan `json:",omitempty"`
+	Checked        int64      `json:",omitempty"`
+	LastAudit      int        `json:",omitempty"`
+	Lost           *lostRange `json:",omitempty"`
+	ReplayTo       uint64     `json:",omitempty"`
+	Head           uint64     `json:",omitempty"`
+	HistPages      int        `json:",omitempty"`
+
 	DocAt                   int64
 	DocIndex                int
 	Seq                     uint64
@@ -23,6 +32,13 @@ func (g *gateway) history(ctx context.Context, s Config, c *checkpoint, p *Page)
 	if c.Done || s.HistoryDays == 0 || c.Cut == 0 {
 		return nil
 	}
+	since := time.UnixMilli(c.Cut).AddDate(0, 0, -s.HistoryDays).UnixMilli()
+	return g.historyWindow(ctx, s, c, p, since, c.Cut)
+}
+
+// Read a bounded page. Both first import and repair use the same inclusion,
+// exclusion and history mapping; neither produces live events.
+func (g *gateway) historyWindow(ctx context.Context, s Config, c *checkpoint, p *Page, since, until int64) error {
 	if !c.Started && len(s.Chats) > 0 {
 		c.Chats = append([]string{}, s.Chats...)
 		c.Started = true
@@ -67,7 +83,6 @@ func (g *gateway) history(ctx context.Context, s Config, c *checkpoint, p *Page)
 		if g.call(ctx, "messages.history", params, &result) != nil || result.Prev != "" && result.Prev == c.Before {
 			return ErrSource
 		}
-		since := time.UnixMilli(c.Cut).AddDate(0, 0, -s.HistoryDays).UnixMilli()
 		allOld := len(result.Items) > 0
 		for _, raw := range result.Items {
 			item := change{Kind: "message", Op: "history"}
@@ -75,16 +90,17 @@ func (g *gateway) history(ctx context.Context, s Config, c *checkpoint, p *Page)
 				return ErrSource
 			}
 			r, ok := item.record(s.Account)
-			if !ok || r.Chat != id || r.At <= 0 {
+			if !ok || r.Chat != id || item.Message == nil || item.Message.Created <= 0 {
 				return ErrSource
 			}
-			if r.At >= since {
+			if item.Message.Created >= since {
 				allOld = false
-				if r.At < c.Cut {
+				if item.Message.Created < until {
 					p.Records = append(p.Records, r)
 				}
 			}
 		}
+		c.HistPages++
 		c.Before = result.Prev
 		if allOld || c.Before == "" {
 			c.Chats = c.Chats[1:]

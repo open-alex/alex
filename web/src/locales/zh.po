@@ -3925,6 +3925,12 @@ msgstr "最近启动"
 msgid "最近执行 · {0}"
 msgstr "最近执行 · {0}"
 
+#. placeholder {0}: date(c.LastCheck)
+#. placeholder {1}: c.CheckedRecords
+#: src/pages/PersonalFeishu.tsx
+msgid "最近核对至 {0}，读取 {1} 条记录。"
+msgstr "最近核对至 {0}，读取 {1} 条记录。"
+
 #: src/components/chat/Composer.tsx
 msgid "最近用过"
 msgstr "最近用过"
@@ -5485,6 +5491,10 @@ msgid "同时初始化 Git"
 msgstr "同时初始化 Git"
 
 #: src/pages/PersonalFeishu.tsx
+msgid "同步与缺口核对"
+msgstr "同步与缺口核对"
+
+#: src/pages/PersonalFeishu.tsx
 msgid "同步已开启"
 msgstr "同步已开启"
 
@@ -6903,6 +6913,12 @@ msgstr "已保存，启用后才会运行"
 msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 
+#. placeholder {0}: c.Sequence
+#. placeholder {1}: c.Head
+#: src/pages/PersonalFeishu.tsx
+msgid "已保存到序号 {0}，网关最近报告到 {1}。"
+msgstr "已保存到序号 {0}，网关最近报告到 {1}。"
+
 #: src/components/home/SaidRow.tsx
 msgid "已做的改动会保留，停下后先发这句"
 msgstr "已做的改动会保留，停下后先发这句"
@@ -7553,6 +7569,13 @@ msgstr "已触发预算护栏自动暂停"
 #: src/components/nodes/NodeCapacity.tsx
 msgid "已计入容器限制"
 msgstr "已计入容器限制"
+
+#. placeholder {0}: c.GapCount
+#. placeholder {1}: c.GapFrom
+#. placeholder {2}: c.GapTo
+#: src/pages/PersonalFeishu.tsx
+msgid "已记录 {0} 次缺口，最近一次为 {1} 至 {2}。"
+msgstr "已记录 {0} 次缺口，最近一次为 {1} 至 {2}。"
 
 #. placeholder {0}: totals.sessions
 #: src/components/telemetry/UsageKpis.tsx
@@ -10909,6 +10932,10 @@ msgstr "未扫描到"
 msgid "未找到匹配内容"
 msgstr "未找到匹配内容"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "未授权历史读取，仅接收变更。"
+msgstr "未授权历史读取，仅接收变更。"
+
 #: src/components/models/ExecSheet.tsx
 msgid "未探测到此 CLI"
 msgstr "未探测到此 CLI"
@@ -11835,6 +11862,10 @@ msgstr "正在应用…"
 msgid "正在归最近的对话"
 msgstr "正在归最近的对话"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "正在恢复订阅"
+msgstr "正在恢复订阅"
+
 #: src/components/chat/WebTerminal.tsx
 msgid "正在打开终端"
 msgstr "正在打开终端"
@@ -11973,6 +12004,11 @@ msgstr "正在答的马上停下，之后 @ 它也不回，要一个一个再打
 msgid "正在自动轮询"
 msgstr "正在自动轮询"
 
+#. placeholder {0}: c.HistoryPages
+#: src/pages/PersonalFeishu.tsx
+msgid "正在补历史，已保存 {0} 页。"
+msgstr "正在补历史，已保存 {0} 页。"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在让节点退出"
 msgstr "正在让节点退出"
@@ -12026,6 +12062,10 @@ msgstr "正在运行"
 #: src/pages/ProfilesPage.tsx
 msgid "正在连接"
 msgstr "正在连接"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "正在逐页核对已授权的会话。"
+msgstr "正在逐页核对已授权的会话。"
 
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "正在重启"
@@ -12367,6 +12407,10 @@ msgstr "没有丢掉：{0}"
 #: src/components/results/ResultDetail.tsx
 msgid "没有了"
 msgstr "没有了"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "没有会话目录权限，无法核对全部会话。"
+msgstr "没有会话目录权限，无法核对全部会话。"
 
 #: src/shell/Shell.tsx
 msgid "没有其他等你处理的对话"
@@ -14583,6 +14627,10 @@ msgstr "缺少资源读数"
 msgid "缺少配置"
 msgstr "缺少配置"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
+msgstr "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
+
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "网络检索"
@@ -14897,6 +14945,10 @@ msgstr "补充说明"
 #: src/pages/ChannelsPage.tsx
 msgid "补好了，机器人还是这一个。"
 msgstr "补好了，机器人还是这一个。"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "补拉不能证明所有撤回均已收到，自动处理将保持暂停。"
+msgstr "补拉不能证明所有撤回均已收到，自动处理将保持暂停。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "补权限"
@@ -17590,6 +17642,10 @@ msgstr "飞书默认档位"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "饼图"
 msgstr "饼图"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "首次历史补拉已结束。"
+msgstr "首次历史补拉已结束。"
 
 #: src/pages/DeskCard.tsx
 msgid "首页说的话由谁接。只管网页，飞书照旧。"

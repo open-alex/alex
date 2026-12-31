@@ -16,7 +16,7 @@ import (
 // receives just the checked summary; neither the source nor its thread is
 // passed to the bot's model. An unconfirmed attempt is never replayed.
 func handoffPersonal(ctx context.Context, h *Hub, s store.PersonalSource, q archiveRequest) error {
-	if !s.Agent || s.Gap || !s.Enabled || s.Problem != "" {
+	if q.Action != "cancel" && (!s.Agent || s.Gap || !s.Enabled || s.Problem != "" || s.Partial != "" || s.Resuming) {
 		return store.ErrPersonalChanged
 	}
 	rows, e := h.vault.PersonalSearch(ctx, s, q.Query, false, h.now())

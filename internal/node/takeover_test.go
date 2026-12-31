@@ -1,6 +1,7 @@
 package node
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -89,7 +92,9 @@ func TestFindTakeover(t *testing.T) {
 	nested := fmt.Sprintf("{\"type\":\"session_meta\",\"payload\":{\"cwd\":%q}}\n", work)
 	secure := filepath.Join(personal, ".claude")
 	cc, codex, pi := ran("cc", domain.HarnessCC, true, flat), ran("codex", domain.HarnessCodex, true, nested), ran("pi", "pi", true, flat)
-	ran("own", domain.HarnessCodex, false, nested)
+	// Codex packed this one, it has not been written to for a week.
+	own := ran("own", domain.HarnessCodex, false, nested)
+	packRecord(t, filepath.Join(own, natives[domain.HarnessCodex].records, "2026", "rollout-1-ref-own.jsonl"))
 	for sid, want := range map[string]Takeover{
 		"cc":    {Harness: "cc", Args: []string{"--resume", "ref-cc"}, Env: map[string]string{"CLAUDE_CONFIG_DIR": cc, "CLAUDE_SECURESTORAGE_CONFIG_DIR": secure}},
 		"codex": {Harness: "codex", Args: []string{"resume", "ref-codex"}, Env: map[string]string{"CODEX_HOME": codex}},
@@ -151,5 +156,20 @@ func TestTakeoverCommandWorksInAnotherTerminal(t *testing.T) {
 	}
 	if got := takeoverCommand(filepath.Join(personal, "alex data", "nodes", "studio"), "ses_1"); !strings.HasPrefix(got, "ALEX_HOME='"+personal+"/alex data' ") {
 		t.Error(got)
+	}
+}
+
+func packRecord(t *testing.T, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = errors.Join(os.WriteFile(path+".zst", enc.EncodeAll(raw, nil), 0o600), os.Remove(path)); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/history"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -162,7 +163,7 @@ func takeover(nodeDir string, sid domain.SessionID, ref, managed string) (t Take
 // Every executor puts the session's ID at the end of the file name.
 func recordedDir(records, ref string) (dir string) {
 	eachRecord(records, ref, func(path string) bool {
-		file, err := os.Open(path)
+		file, err := history.OpenRecord(path)
 		if err != nil {
 			return true
 		}
@@ -186,7 +187,10 @@ func recordedDir(records, ref string) (dir string) {
 // to stop.
 func eachRecord(records, ref string, next func(path string) bool) {
 	_ = filepath.WalkDir(records, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(entry.Name(), ref+".jsonl") || next(path) {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		if name, ok := history.RecordName(entry.Name()); !ok || !strings.HasSuffix(name, ref) || next(path) {
 			return nil
 		}
 		return fs.SkipAll
