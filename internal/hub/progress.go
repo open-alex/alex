@@ -19,6 +19,7 @@ import (
 // One read model for the Web, the owner DM and instantaneous status answers.
 type ProgressItem struct {
 	Recorded   bool                `json:"recorded,omitempty"`
+	Delay      *turnDelay          `json:"delay,omitempty"`
 	Unsent     *unsentWords        `json:"unsent,omitempty"`
 	Matter     string              `json:"matter,omitempty"` // joins the actions on the owner's desk
 	Mission    domain.MissionID    `json:"mission_id,omitempty"`
@@ -66,6 +67,7 @@ type ProgressItem struct {
 
 	Copy         domain.SessionID `json:"copy,omitempty"` // has a copy with changes that are not in his directory
 	CopyReadOnly bool             `json:"copy_read_only,omitempty"`
+	queuedAt     time.Time        // first pending mission instruction, before a device takes it
 	stopTarget   domain.ThreadID  // single task named in a stop choice
 	changed      time.Time        // most recent recorded edit
 	staged       bool             // verified in the rehearsal environment only
@@ -434,6 +436,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			r.Phase = "review"
 			p.Owner = append(p.Owner, r)
 		case active || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued" || c.Phase == "working" && c.Uncommitted.Open()):
+			if !active && box.Running == nil && box.Queued != nil && c.Job == nil {
+				r.queuedAt = box.Queued.EnqueuedAt
+			}
 			if r.Detail == "" {
 				r.Detail = say.T("正在推进")
 			}
@@ -682,6 +687,7 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d := readDesk(r.Context(), h)
+		showDelays(r.Context(), h, &p, d.On)
 		if err := showDesk(r.Context(), h, d, &p); err != nil {
 			http.Error(w, say.T("总台进度读取失败"), http.StatusInternalServerError)
 			return

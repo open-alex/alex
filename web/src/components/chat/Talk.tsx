@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { useTurnDelay } from "@/lib/workStatus";
 import { WaitReceipt } from "@/components/WaitContext";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
@@ -189,6 +190,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const where = detail.where, held = where && where.state !== "running" ? where.text : "";
   const running = sess?.Status === "running" || thread.Status === "running";
   const atWork = running || !!held || sess?.Status === "waiting_approval";
+  const delay = useTurnDelay(id, atWork && !past);
   // 要停还没停下。转到终端的、交接里的，自己那张卡上写着。
   const stuck = !!stopNote && sess?.Status !== "detached_external" && !detail.handover;
   // What the owner says, and what it says to that, can come in between while a step still runs.
@@ -443,7 +445,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         <div data-line="doing" data-run-part="tail" data-turn={detail.current_input || turn} data-part={detail.current_input || turn || undefined} data-writing="" data-live-activity className="companion-vrow hm-run">
           {source && <InReplyTo text={source} />}
           <Doing turn={detail.current_input || turn || "doing " + id} watched={watched} session={sess?.ID ?? ""} source={sess?.Harness ? <div className="ax-trace-source"><Who {...named(sess.Harness)} /><RunsWith session={sess} nodes={nodes} /></div> : undefined} since={current?.CreatedAt ?? thread.UpdatedAt}
-            steps={loose.tail} live={{ ...live, liveDraft: draftEnd ? "" : draft }} atWork={atWork} held={held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
+            steps={loose.tail} live={{ ...live, liveDraft: draftEnd ? "" : draft }} atWork={atWork} held={delay || held} asking={asked.length > 0} stopNote={stopNote} onStop={canStop ? onStop : undefined} onAgain={onAgain} onOpenDiff={onOpenDiff} />
         </div>
       )}
       {!past && detail.handover && (

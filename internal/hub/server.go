@@ -396,6 +396,7 @@ type SendRequest struct {
 	PersonaName          string                `json:"persona,omitempty"`
 	WriteIntent          bool                  `json:"write_intent,omitempty"`
 	spareFailed          string                // why it is not done on the device that was chosen first
+	copyFrom             domain.NodeID         // manual transfer of the same queued request, pinned to its device
 	copyInfo             *protocol.WorkdirInfo // same-device handoff after a work_in_copy call
 	AutoRoute            bool                  `json:"auto_route,omitempty"`
 	ForceNewSession      bool                  `json:"force_new_session,omitempty"`
@@ -942,7 +943,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err != nil {
 		return SendResult{}, err
 	}
-	if place.apart && priorSess != nil {
+	if req.copyFrom != "" && (req.copyFrom != node.ID || !place.apart || priorSess == nil || priorSess.CWD != cwd) {
+		return SendResult{}, say.Errorf("设备或目录已变，这句没有发出，请重新选择副本")
+	}
+	if place.apart && priorSess != nil && (req.copyFrom == "" || !resumesInCopy(harness) || priorSess.CLISessionRef == "") {
 		fresh = cmp.Or(fresh, say.T("你要这件事在副本里改"))
 	}
 	if req.adding != nil {
@@ -1020,27 +1024,59 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 
 	wdKey := WorkdirLockKey(node.ID, workdir)
 	wtMode := "none"
+	var other domain.SessionID
+	var alternative *copyOption
+	copyNotice := ""
+	fromCommit := req.copyFrom != ""
+	if fromCommit {
+		copyNotice = say.T("这轮在副本里做，不带原目录未提交的改动。%s", say.T(copyReturn))
+	}
 	h.mu.Lock()
 	set := h.activeWorkdirs[wdKey]
-	if set == nil {
-		set = make(map[domain.SessionID]struct{})
-		h.activeWorkdirs[wdKey] = set
-	}
 	if exclusiveKey == "" && cwd != "." && req.PermissionMode != domain.PermPlan {
-		// A resumed native process cannot be moved to another checkout.
-		// Reserve the original checkout or queue behind its existing writer.
 		if place.dir != "" {
 			exclusiveKey = WorkdirLockKey(node.ID, place.dir)
 		} else if place.apart || len(set) > 0 && !reuseExisting {
 			wtMode = "auto"
 		} else {
 			exclusiveKey = wdKey
+			for id := range set {
+				if id != snap.SessionID {
+					other = id
+					break
+				}
+			}
 		}
 	}
-	if wtMode == "none" && place.dir == "" { // who works in a copy keeps nobody from the directory itself
+	if exclusiveKey != "" && place.dir == "" { // who works in a copy keeps nobody from the directory itself
+		if set == nil {
+			set = make(map[domain.SessionID]struct{})
+			h.activeWorkdirs[wdKey] = set
+		}
 		set[snap.SessionID] = struct{}{}
 	}
 	h.mu.Unlock()
+	if other != "" && reuseExisting && owner && req.firing == nil && req.missionItemID == "" && req.switchedFrom == "" &&
+		req.onlyTool == "" && req.controlNotice == "" && len(req.together) <= 1 && h.localProfileAllowed(ctx, th) {
+		// Keep the reservation while asking the device. Never hold h.mu across an RPC.
+		state := checkoutState(ctx, h, node.ID, workdir)
+		if writer := h.slots.writer(node.ID, wdKey, sess.ID); writer != "" {
+			other = writer
+		}
+		if (state == "clean" || state == "untracked") && resumesInCopy(harness) && sess.CLISessionRef != "" && h.reserved(wdKey, other) {
+			_, title := usingDirectory(ctx, h, other)
+			fromCommit = state == "clean"
+			if fromCommit {
+				copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。%s", title, say.T(copyReturn))
+			} else {
+				copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。副本带上了当时未跟踪的新文件，可能还没写完。%s", title, say.T(copyReturn))
+			}
+			wtMode, exclusiveKey = "auto", ""
+			h.releaseWorkdir(sess.ID)
+		} else if state != "" {
+			alternative = &copyOption{fresh: !resumesInCopy(harness) || sess.CLISessionRef == ""}
+		}
+	}
 	if !reuseExisting {
 		var from domain.SessionID
 		if priorSess != nil && !clean {
@@ -1168,6 +1204,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		CWD:            cwd,
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
+		FromCommit:     fromCommit,
+		CopyNotice:     copyNotice,
 		ResumeRef:      sess.CLISessionRef,
 		Fork:           fork,
 		EarlierSession: cmp.Or(earlierHere(ctx, h, sess), branch.filesIn(sess)),
@@ -1197,6 +1235,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	req.observedProject = h.observeProject(ctx, req, th, &dispatch, node.ID)
 	turn := QueuedTurn{
 		ExclusiveKey: exclusiveKey,
+		alternative:  alternative,
 		Background:   req.Channel == "mission" || req.firing != nil,
 		AgentID:      ag.ID,
 		ThreadID:     th.ID,

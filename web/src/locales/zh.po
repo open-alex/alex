@@ -904,6 +904,7 @@ msgstr "{score}，停任务前先问你"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "{seconds} 秒"
@@ -1072,6 +1073,10 @@ msgstr "「{node}」限定了工作目录，没有开放网页终端。"
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "「{there}」刚才已经交到了，没有再说一遍。"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "「{title}」"
+msgstr "「{title}」"
 
 #: src/components/OwnerList.tsx
 msgid "「{title}」先放着了"
@@ -1841,6 +1846,10 @@ msgstr "不符合原意？去事项页取消等待"
 #: src/components/Meet.tsx
 msgid "不等了，先写草稿"
 msgstr "不等了，先写草稿"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "不等了，去副本做"
+msgstr "不等了，去副本做"
 
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
@@ -4545,6 +4554,10 @@ msgstr "前面还有 {before} 步"
 msgid "副本"
 msgstr "副本"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+msgstr "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+
 #: src/components/chat/chatUtils.ts
 msgid "副本已提交"
 msgstr "副本已提交"
@@ -6795,6 +6808,10 @@ msgstr "将对话转为事项"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "将文件改动应用到 {theirs}？"
 msgstr "将文件改动应用到 {theirs}？"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+msgstr "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
@@ -12173,6 +12190,7 @@ msgstr "正在看这条对话现在怎么样。"
 msgid "正在看这条消息前后的对话"
 msgstr "正在看这条消息前后的对话"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "正在等"
@@ -12248,6 +12266,10 @@ msgstr "正在读取运行状况"
 #: src/pages/ProgressPage.tsx
 msgid "正在读取进度…"
 msgstr "正在读取进度…"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "正在转到副本…"
+msgstr "正在转到副本…"
 
 #: src/components/home/Steps.tsx
 msgid "正在运行"
@@ -13503,6 +13525,10 @@ msgstr "用名字的头一个字"
 #: src/pages/RepositoryTreeView.tsx
 msgid "用在 "
 msgstr "用在 "
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "用完目录，已等 {duration}"
+msgstr "用完目录，已等 {duration}"
 
 #: src/pages/ProjectForm.tsx
 msgid "用已有的"

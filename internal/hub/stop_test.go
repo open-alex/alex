@@ -143,7 +143,7 @@ func (d *stopDevice) connect(active ...domain.SessionID) {
 		managed = 2
 	}
 	d.send(protocol.WireMessage{ID: "register", Method: protocol.MethodNodeRegister}, protocol.NodeRegisterParams{
-		ManagedCodex: d.grant, ManagedVersion: managed, Resources: d.resources,
+		ManagedCodex: d.grant, ManagedVersion: managed, Resources: d.resources, CommittedCopies: !d.old,
 		Version:         build,
 		Restarts:        !d.started.IsZero(),
 		StartedAt:       d.started,

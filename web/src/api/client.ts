@@ -590,6 +590,14 @@ export interface WorktreeDiffResponse {
   losses_key?: string;
 }
 
+export interface DirectoryWaitInfo {
+  thread_id: string;
+  title: string;
+  since: string;
+  command?: string;
+  fresh?: boolean;
+}
+
 /** A copy of a conversation whose work is not in the owner's directory yet. */
 export interface CopyInfo {
   /** The session to ask for it with. */
@@ -1148,6 +1156,7 @@ export interface DeskMatter {
 
 export interface ProgressItem {
   recorded?: boolean;
+  delay?: { kind: "silent" | "repeating" | "queued" | "offline"; text: string };
   /** Unsent messages for this thread, even if the desk names the whole topic. */
   unsent?: { title: string; words: WaitingWords[] };
   matter?: string;
@@ -1984,6 +1993,7 @@ export const api = {
       tool_runs?: ToolRunSummary[] | null;
       /** All it still has, the latest one first. */
       copies?: CopyInfo[] | null;
+      directory_wait?: DirectoryWaitInfo;
       session_usage?: SessionUsageSummary | null;
       /** Only on the owner's page: whether its device offers a terminal here, and those that are open. */
       terminal?: { access: "open" | "closed" | "old" | "away"; open: { id: string; shell?: boolean }[] | null };
@@ -2099,6 +2109,8 @@ export const api = {
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt?continuation=${encodeURIComponent(id)}`, { method: "POST", headers: webHeaders }),
   interruptFlow: (root: string, flow: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(root)}/interrupt?flow=${encodeURIComponent(flow)}`, { method: "POST", headers: webHeaders }),
+  useCopy: (threadId: string, command: string) =>
+    reqJSON<{ accepted: boolean }>(`/api/v1/threads/${encodeURIComponent(threadId)}/use-copy?command=${encodeURIComponent(command)}`, { method: "POST", headers: webHeaders }),
   interruptThread: (threadId: string) =>
     reqJSON<{ message: string }>(`/api/v1/threads/${encodeURIComponent(threadId)}/interrupt`, {
       method: "POST",

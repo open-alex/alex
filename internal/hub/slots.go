@@ -14,6 +14,7 @@ import (
 )
 
 type QueuedTurn struct {
+	alternative  *copyOption
 	ExclusiveKey string
 	Background   bool // nobody is waiting for the answer: a mission's step, a timer
 	AgentID      domain.AgentID
@@ -331,14 +332,22 @@ func (m *SlotManager) place(node domain.NodeID, sid domain.SessionID) (n int, he
 
 // taken tells whether a turn that wants a directory to itself would wait for another.
 func (m *SlotManager) taken(node domain.NodeID, key string, sid domain.SessionID) bool {
+	return m.writer(node, key, sid) != ""
+}
+
+func (m *SlotManager) writer(node domain.NodeID, key string, sid domain.SessionID) domain.SessionID {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id, held := range m.on(node).writers {
-		if held == key && id != sid {
-			return true
+	return m.on(node).writer(key, sid)
+}
+
+func (d *deviceSlots) writer(key string, sid domain.SessionID) domain.SessionID {
+	for id, held := range d.writers {
+		if key != "" && held == key && id != sid {
+			return id
 		}
 	}
-	return false
+	return ""
 }
 
 // behind counts the tasks that cannot start because sid still owns their directory.
@@ -362,10 +371,8 @@ func (m *SlotManager) canStart(turn QueuedTurn) bool {
 	}
 	if turn.ExclusiveKey != "" {
 		d := m.on(turn.NodeID)
-		for id, key := range d.writers {
-			if key == turn.ExclusiveKey && id != turn.SessionID {
-				return false
-			}
+		if d.writer(turn.ExclusiveKey, turn.SessionID) != "" {
+			return false
 		}
 		d.writers[turn.SessionID] = turn.ExclusiveKey
 	}

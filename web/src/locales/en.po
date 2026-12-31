@@ -904,6 +904,7 @@ msgstr "{score}; asks you before it stops a task"
 msgid "{sec} 秒"
 msgstr "{sec} s"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "{seconds} 秒"
@@ -1072,6 +1073,10 @@ msgstr "{node} is limited to certain directories and does not offer a web termin
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "“{there}” had already arrived. It was not said again."
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "「{title}」"
+msgstr " “{title}” "
 
 #: src/components/OwnerList.tsx
 msgid "「{title}」先放着了"
@@ -1841,6 +1846,10 @@ msgstr "Not what you meant? Cancel this wait in Progress"
 #: src/components/Meet.tsx
 msgid "不等了，先写草稿"
 msgstr "Write the draft now"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "不等了，去副本做"
+msgstr "Work in a copy now"
 
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
@@ -4545,6 +4554,10 @@ msgstr "{before, plural, one {{before} step before these} other {{before} steps 
 msgid "副本"
 msgstr "Copy"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+msgstr "The copy starts at the latest commit and leaves out uncommitted changes. "
+
 #: src/components/chat/chatUtils.ts
 msgid "副本已提交"
 msgstr "Committed in the copy"
@@ -6795,6 +6808,10 @@ msgstr "Turn chat into a mission"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "将文件改动应用到 {theirs}？"
 msgstr "Apply file changes to {theirs}?"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+msgstr "A new executor session will receive the task and recent messages. Some context will be lost."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
@@ -12173,6 +12190,7 @@ msgstr "Checking the state of this conversation."
 msgid "正在看这条消息前后的对话"
 msgstr "Showing the chat around this message"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "Waiting for"
@@ -12248,6 +12266,10 @@ msgstr "Loading health"
 #: src/pages/ProgressPage.tsx
 msgid "正在读取进度…"
 msgstr "Reading progress…"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "正在转到副本…"
+msgstr "Switching to a copy…"
 
 #: src/components/home/Steps.tsx
 msgid "正在运行"
@@ -13503,6 +13525,10 @@ msgstr "First letter of the name"
 #: src/pages/RepositoryTreeView.tsx
 msgid "用在 "
 msgstr "Used by "
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "用完目录，已等 {duration}"
+msgstr "to finish using the folder. Waited {duration}."
 
 #: src/pages/ProjectForm.tsx
 msgid "用已有的"

@@ -123,7 +123,7 @@ func deskProducts(r store.Result) (state, detail string) {
 }
 
 func deskOwner(it ProgressItem) bool {
-	return it.Unsent != nil || it.Approval != "" || it.Choice != nil || it.GroupAsk != nil || it.Phase == "copy" ||
+	return it.Delay != nil || it.Unsent != nil || it.Approval != "" || it.Choice != nil || it.GroupAsk != nil || it.Phase == "copy" ||
 		it.Phase == "confirm" || it.Phase == "waiting_approval" || it.Mission != "" && it.Generation != "" && it.Phase != "failed" && it.Phase != "outcome_unknown" && it.Phase != "paused"
 }
 

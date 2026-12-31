@@ -27,6 +27,7 @@ import (
 
 // keptWords is what a request leaves out when it is stored, and the request.
 type keptWords struct {
+	CopyFrom      domain.NodeID  `json:"copy_from,omitempty"`
 	Request       SendRequest    `json:"request"`
 	ModelPrompt   string         `json:"model_prompt,omitempty"`
 	Feishu        *OutboxPayload `json:"feishu,omitempty"`
@@ -45,7 +46,7 @@ type keptWords struct {
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks, req.directoryAuto})
+	raw, _ := json.Marshal(keptWords{req.copyFrom, req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks, req.directoryAuto})
 	return string(raw)
 }
 
@@ -53,6 +54,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
+	req.copyFrom = k.CopyFrom
 	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed, k.Small
 	if req.firing = k.Firing; req.firing != nil {
 		req.firing.Saved = true // the task counted this run when it was kept
