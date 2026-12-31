@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
-    "build": "tsc --noEmit && npm run words && vite build && vite build --mode review",
+    "test": "node --test scripts/*.test.mjs",
+    "build": "npm test && tsc --noEmit && npm run words && vite build && vite build --mode review",
     "words": "node words.mjs && lingui extract --clean"
   },
   "dependencies": {

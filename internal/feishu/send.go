@@ -17,7 +17,6 @@ import (
 	extast "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/util"
 
-	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -82,7 +81,7 @@ func FitsACard(f protocol.TurnFileResult) error {
 		most = 2000
 	}
 	size, _, _ := image.DecodeConfig(bytes.NewReader(f.Data)) // nothing for a kind it does not know
-	if kind == "" || node.Private(f.Name) || f.Size > MaxPicture || max(size.Width, size.Height) > most {
+	if kind == "" || protocol.Private(f.Name) || f.Size > MaxPicture || max(size.Width, size.Height) > most {
 		return errNotForACard
 	}
 	return nil

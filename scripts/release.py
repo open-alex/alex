@@ -147,12 +147,14 @@ def fetch(base, path):
         return json.load(response)
 
 
-def place(source, target):
-    """写完整再换上去：任何时候被打断，target 都是旧的或新的，不会是半份。"""
+def place(source, target, clone=False):
+    """写完整再换上去：任何时候被打断，target 都是旧的或新的，不会是半份。
+    clone 先试 APFS 克隆：内容照样各是各的，改了哪边都不影响另一边，只是没改过的部分在盘上只占一份。"""
     draft = target.with_name(f".{target.name}.release")
-    with open(source, "rb") as old, open(draft, "wb") as new:
-        shutil.copyfileobj(old, new, 1 << 20)
-        new.flush()
+    if not (clone and finish(["cp", "-c", source, draft]).returncode == 0):
+        with open(source, "rb") as old, open(draft, "wb") as new:
+            shutil.copyfileobj(old, new, 1 << 20)
+    with open(draft, "rb") as new:
         os.fsync(new.fileno())
     os.chmod(draft, (target if target.exists() else source).stat().st_mode & 0o777)
     os.replace(draft, target)
@@ -703,7 +705,7 @@ def switch(site, folder, record, keep_tasks):
             for name in DATABASE:
                 checkpoint()
                 if (site.home / name).exists():
-                    place(site.home / name, original / name)
+                    place(site.home / name, original / name, clone=True)
             layout(original / "alex.db")
             place(folder / "alex.new", site.program)
             placed = True

@@ -81,22 +81,25 @@ def balance(names, count, weights):
     return buckets
 
 
+def weights():
+    groups = json.loads(Path(__file__).with_name("hub-costs.json").read_text())
+    return {name: int(n) for n, group in groups.items() for name in group}
+
+
 def split(out, share, workers):
     index, total = map(int, share.split("/"))
     names = [line.strip() for line in sys.stdin if re.match(r"^(Test|Example|Fuzz)", line)]
     if not 1 <= index <= total <= len(names) or len(names) != len(set(names)):
         raise ValueError("invalid Hub share or test inventory")
-    groups = json.loads(Path(__file__).with_name("hub-costs.json").read_text())
-    weights = {name: int(n) for n, group in groups.items() for name in group}
     # The outer split cannot depend on how many cores each runner has.
-    mine = balance(names, total, weights)[index - 1]
+    mine = balance(names, total, weights())[index - 1]
     (Path(out) / "names").write_text("\n".join(mine) + "\n")
     # A single workstation takes all four Hub shares. Let the next free
     # worker take a fresh batch without changing the cap on active workers.
     # CI also needs more than one batch per worker. A slow test must not
     # leave other workers idle for the rest of their share.
     batches = int(workers) * (4 if total == 1 else 5)
-    for group in balance(mine, min(len(mine), batches), weights):
+    for group in balance(mine, min(len(mine), batches), weights()):
         print("|".join(group))
 
 
@@ -171,7 +174,7 @@ def watch(path, source=None):
                 print("GO_FAILED", *key, *locations.pop(key, ()), file=sys.stderr, flush=True)
 
 
-def run_batches(out, package, workers):
+def run_batches(out, package, workers, cwd=None):
     root = Path(out)
     groups = (root / "groups").read_text().splitlines()
     if not groups or not all(groups):
@@ -182,9 +185,13 @@ def run_batches(out, package, workers):
         args = ["go", "tool", "test2json", "-t", "-p", package, str(root / "hub.test"),
                 "-test.count=1", "-test.timeout=30m", "-test.paniconexit0", "-test.v=test2json",
                 "-test.run", "^(" + names + ")$"]
-        with subprocess.Popen(args, stdout=subprocess.PIPE) as process:
+        with subprocess.Popen(args, stdout=subprocess.PIPE, cwd=cwd) as process:
             watch(root / f"out.hub.{index}", process.stdout)
-            return process.wait()
+            code = process.wait()
+        if code:
+            # They share a process. Name them all, in case one fails only after another.
+            print(f"GO_BATCH_FAILED {index + 1}/{len(groups)} -run '^({names})$'", file=sys.stderr, flush=True)
+        return code
 
     # Collect every result, even after an early failure. Keeping each stream
     # intact also lets the cost estimator use the correct batch start time.
