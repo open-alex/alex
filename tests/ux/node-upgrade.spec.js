@@ -1,3 +1,4 @@
+import { closeDeviceSheet, inspectDevice } from "./node-list.js";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -61,8 +62,9 @@ for (const width of [390,1440]) {
       close.push(await attach(site,device,{},()=>errors.push("sent to old client")));
       await page.goto("/");
       await visit(page,"设备");
+      await inspectDevice(page, name);
       const action=page.getByRole("button",{name:"升级 studio 上的 Alex"});
-      const dialog=page.getByRole("dialog");
+      const dialog=page.getByRole("dialog", { name: "升级设备上的 Alex" });
       await action.click();
       await expect(dialog.getByText(/设备没有报告平台/)).toBeVisible();
       await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
@@ -87,7 +89,7 @@ for (const width of [390,1440]) {
       await dialog.getByRole("button",{name:"关闭",exact:true}).last().click();
       await expect(dialog).toHaveCount(0);
       close.push(await attach(site,device,{...old,active_session_ids:["busy"]},accept));
-      await page.locator('[data-node-version="studio"]:visible').click();
+      await page.getByRole("link", { name: "设备详情" }).click();
       await expect(page).toHaveURL(/\/nodes\/nod_/);
       await expect(action).toHaveText("升级");
       await action.click();
@@ -124,7 +126,7 @@ for (const width of [390,1440]) {
 }
 
 for (const width of [390, 1440]) {
-  test(width + "px 升级走到哪一步写在设备那一行，刷新后仍在，换程序前能取消再来，失败和没连回来都说清", async ({ page, request, site }) => {
+  test(width + "px 选中设备就能看到升级走到哪一步，刷新后仍在，换程序前能取消再来，失败和没连回来都说清", async ({ page, request, site }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 860 });
     const alex = (await (await request.get("/api/v1/status")).json()).version;
@@ -143,8 +145,9 @@ for (const width of [390, 1440]) {
     const cancel = page.getByRole("button", { name: "取消 studio 的升级" });
     const start = async () => {
       await action.click();
-      await page.getByRole("dialog").getByRole("button", { name: "确认升级并重启" }).click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      const dialog = page.getByRole("dialog", { name: "升级设备上的 Alex" });
+      await dialog.getByRole("button", { name: "确认升级并重启" }).click();
+      await expect(dialog).toHaveCount(0);
     };
     const step = (name) => expect(row.locator('[aria-current="step"]')).toHaveText(name);
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -152,6 +155,7 @@ for (const width of [390, 1440]) {
       close.push(await attach(site, device, old, onPart));
       await page.goto("/");
       await visit(page, "设备");
+      await inspectDevice(page, "studio");
 
       // 传到一半：看得到第几步、传了多少、用了多久，刷新后接着看。
       const block = later();
@@ -165,6 +169,7 @@ for (const width of [390, 1440]) {
       await expect(time, "时间在走").not.toHaveText(before);
       await capture(page, "download-" + width);
       await page.reload();
+      await inspectDevice(page, "studio");
       await expect(row).toContainText("正在下载");
       await expect(action, "升级途中不再给一个入口").toHaveCount(0);
       await fits();
@@ -238,6 +243,7 @@ test("没报平台的旧设备按自己的标签只列同平台的安装包，�
   const open = async (name) => {
     await page.goto("/");
     await visit(page, "设备");
+    await inspectDevice(page, name);
     await page.getByRole("button", { name: `升级 ${name} 上的 Alex` }).click();
     return page.getByRole("dialog");
   };
@@ -326,6 +332,7 @@ test.describe("设备忙时升级", () => {
       const before = (await thread(bench)).session;
 
       await visit(page, "设备");
+      await inspectDevice(page, "studio");
       await page.getByRole("button", { name: "升级 studio 上的 Alex" }).click();
       const dialog = page.getByRole("dialog", { name: "升级设备上的 Alex" });
       await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
@@ -392,6 +399,7 @@ test.describe("设备忙时升级", () => {
       close.push(await attach(site, box, works, onPart));
       await page.goto("/");
       await visit(page, "设备");
+      await inspectDevice(page, "studio");
       await page.getByRole("button", { name: "升级 studio 上的 Alex" }).click();
       const dialog = page.getByRole("dialog", { name: "升级设备上的 Alex" });
       const now = dialog.getByRole("button", { name: "现在升级（打断后自动接着做）" });
@@ -488,7 +496,9 @@ for (const width of [390, 1440]) {
       await visit(page, "设备");
       const open = page.getByRole("button", { name: "批量升级", exact: true });
       const single = page.getByRole("button", { name: "升级 studio 上的 Alex" });
+      await inspectDevice(page, "studio");
       await expect(single).toHaveText("升级");
+      await closeDeviceSheet(page);
       await open.scrollIntoViewIfNeeded();
       await expect(open).toBeInViewport();
       expect(await page.locator("main").evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
@@ -538,10 +548,12 @@ for (const width of [390, 1440]) {
       expect(installs.filter(([id]) => id === studio.node.ID)).toEqual([[studio.node.ID, undefined]]);
       expect(installs.filter(([id]) => id === laptop.node.ID)).toEqual([[laptop.node.ID, undefined], [laptop.node.ID, undefined]]);
       for (const device of [studio, laptop]) {
+        await inspectDevice(page, device.node.Name);
         const row = page.locator(`[data-node-upgrade="${device.node.Name}"]:visible`);
         await expect(row).toContainText("正在等设备重启后重新连上", { timeout: 30_000 });
         await connect(device, { ...old, version: alex.version, commit: alex.commit });
         await expect(row).toContainText("已升级到 " + alex.version);
+        await closeDeviceSheet(page);
       }
       expect([...received].sort()).toEqual(["laptop", "studio"]);
     } finally {

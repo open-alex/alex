@@ -17,10 +17,6 @@ msgstr " · {0} 个会话"
 msgid " · {0} 仍无进展就问你"
 msgstr " · {0} 仍无进展就问你"
 
-#: src/pages/NodesPage.tsx
-msgid " · {count} 模型"
-msgstr " · {count} 模型"
-
 #: src/pages/RepositoryTreeView.tsx
 msgid " · 多个工作树"
 msgstr " · 多个工作树"
@@ -165,6 +161,12 @@ msgstr "{0} · 群「{1}」"
 #: src/pages/AutomationsPage.tsx
 msgid "{0} · 默认"
 msgstr "{0} · 默认"
+
+#. placeholder {0}: status.nodes_online
+#. placeholder {1}: status.nodes_total
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "{0} / {1} 在线"
+msgstr "{0} / {1} 在线"
 
 #. placeholder {0}: waitTime(item.live_at)
 #: src/components/OwnerList.tsx
@@ -608,6 +610,10 @@ msgstr "{count} / {total} 行"
 msgid "{count} 个文件"
 msgstr "{count} 个文件"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "{count} 个模型"
+msgstr "{count} 个模型"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "{count} 台设备"
 msgstr "{count} 台设备"
@@ -701,10 +707,6 @@ msgstr "{hours} 小时 {0} 分钟"
 #: src/components/telemetry/QuotaCard.tsx
 msgid "{hours} 小时额度"
 msgstr "{hours} 小时额度"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "{label} · 就绪"
-msgstr "{label} · 就绪"
 
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/nodes/PendingPairLine.tsx
@@ -847,11 +849,6 @@ msgstr "{node} 上的 {name} 额度用完了，约 {0} 恢复"
 #: src/components/chat/Process.tsx
 msgid "{nonzero} 条退出码非 0"
 msgstr "{nonzero} 条退出码非 0"
-
-#. placeholder {0}: nodes.length
-#: src/pages/NodesPage.tsx
-msgid "{onlineCount}/{0} 在线"
-msgstr "{onlineCount}/{0} 在线"
 
 #. placeholder {0}: nodes.length
 #. placeholder {1}: models.length
@@ -1268,11 +1265,6 @@ msgstr "Alex 的身份"
 msgid "Alex 自己"
 msgstr "Alex 自己"
 
-#. placeholder {0}: buildLabel(alex.version, alex.commit)
-#: src/pages/NodesPage.tsx
-msgid "Alex 自己的版本是 {0}。"
-msgstr "Alex 自己的版本是 {0}。"
-
 #: src/pages/ProjectForm.tsx
 msgid "Alex 靠它把相关的对话归进来。"
 msgstr "Alex 靠它把相关的对话归进来。"
@@ -1525,6 +1517,10 @@ msgstr "上传失败"
 msgid "上次 {0}"
 msgstr "上次 {0}"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "上次上报的执行器"
+msgstr "上次上报的执行器"
+
 #. placeholder {0}: date(s.Updated)
 #: src/pages/PersonalFeishu.tsx
 msgid "上次同步 {0}"
@@ -1533,6 +1529,10 @@ msgstr "上次同步 {0}"
 #: src/pages/health/HealthPage.tsx
 msgid "上次告警"
 msgstr "上次告警"
+
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "上次心跳"
+msgstr "上次心跳"
 
 #. placeholder {0}: w.note
 #: src/components/WaitContext.tsx
@@ -1995,9 +1995,12 @@ msgid "之后的新对话都这样做，直到你换回来。"
 msgstr "之后的新对话都这样做，直到你换回来。"
 
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/NodesPage.tsx
 msgid "也叫 {v}"
 msgstr "也叫 {v}"
+
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "也叫 {value}"
+msgstr "也叫 {value}"
 
 #: src/pages/ProfileExtras.tsx
 msgid "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
@@ -3393,9 +3396,9 @@ msgstr "免打扰时区"
 msgid "免打扰时段"
 msgstr "免打扰时段"
 
-#: src/components/nodes/TopologyStage.tsx
-msgid "入口和设备怎么连着"
-msgstr "入口和设备怎么连着"
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "入口"
+msgstr "入口"
 
 #: src/pages/InstructionCard.tsx
 #: src/pages/SettingsPage.tsx
@@ -3619,6 +3622,7 @@ msgstr "关联项目"
 #: src/components/home/DeskControls.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -3853,6 +3857,10 @@ msgstr "再试一次"
 #: src/pages/ProjectsPage.tsx
 msgid "再读一次"
 msgstr "再读一次"
+
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "最后在线"
+msgstr "最后在线"
 
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
@@ -4256,14 +4264,10 @@ msgstr "删除失败：{errMsg}"
 msgid "删除市场"
 msgstr "删除市场"
 
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "删除设备"
 msgstr "删除设备"
-
-#. placeholder {0}: n.Name
-#: src/pages/NodesPage.tsx
-msgid "删除设备 {0}"
-msgstr "删除设备 {0}"
 
 #: src/pages/ProfileEditor.tsx
 msgid "删除这份机器人档案"
@@ -4368,7 +4372,6 @@ msgstr "到设备上找目录"
 #: src/pages/health/HealthPage.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/NodesPage.tsx
 msgid "刷新"
 msgstr "刷新"
 
@@ -4380,12 +4383,16 @@ msgstr "刷新令牌"
 msgid "刷新子目录"
 msgstr "刷新子目录"
 
-#: src/pages/NodesPage.tsx
-msgid "刷新模型目录失败：{refreshErr}"
-msgstr "刷新模型目录失败：{refreshErr}"
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "刷新模型目录"
+msgstr "刷新模型目录"
+
+#. placeholder {0}: refreshError.message
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "刷新模型目录失败：{0}"
+msgstr "刷新模型目录失败：{0}"
 
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/NodesPage.tsx
 msgid "刷新目录"
 msgstr "刷新目录"
 
@@ -4993,10 +5000,6 @@ msgstr "另有 {0} 条归到了「{home}」"
 msgid "另有 {0} 条归到了别的项目"
 msgstr "另有 {0} 条归到了别的项目"
 
-#: src/components/nodes/TopologyStage.tsx
-msgid "另有 {extraCount} 台设备未在图内展开"
-msgstr "另有 {extraCount} 台设备未在图内展开"
-
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "另有 {queued} 件在排队，升级完照常开始。"
 msgstr "另有 {queued} 件在排队，升级完照常开始。"
@@ -5517,6 +5520,10 @@ msgstr "听出一句话是接着哪件事、要停哪件，还是一件新事，
 msgid "启动并检查工具"
 msgstr "启动并检查工具"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "启动时间"
+msgstr "启动时间"
+
 #: src/components/models/modelUtils.ts
 msgid "启动没反应"
 msgstr "启动没反应"
@@ -5611,7 +5618,7 @@ msgstr "命令未成功 {0} 次"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WebTerminal.tsx
-#: src/components/nodes/TopologyStage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 msgid "命令行"
 msgstr "命令行"
 
@@ -5939,10 +5946,6 @@ msgstr "在支持并接入 Alex 工具的会话中按需加载。权限由当前
 msgid "在更多里"
 msgstr "在更多里"
 
-#: src/components/nodes/TopologyStage.tsx
-msgid "在浏览器里用"
-msgstr "在浏览器里用"
-
 #: src/components/Products.tsx
 msgid "在用"
 msgstr "在用"
@@ -5970,6 +5973,7 @@ msgstr "在等模型接着写，{silence} 没有动静"
 
 #: src/components/chat/MentionList.tsx
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/ConnectorCard.tsx
 #: src/pages/MarketCard.tsx
@@ -6646,10 +6650,6 @@ msgid "尚未探测到任何 CLI 执行器。"
 msgstr "尚未探测到任何 CLI 执行器。"
 
 #: src/pages/NodesPage.tsx
-msgid "尚未配对任何设备"
-msgstr "尚未配对任何设备"
-
-#: src/components/nodes/TopologyStage.tsx
 msgid "尚未配对设备"
 msgstr "尚未配对设备"
 
@@ -6676,7 +6676,6 @@ msgstr "就绪 · {0} 模型"
 
 #: src/components/approvals/ApprovalContent.tsx
 #: src/components/models/TierSheet.tsx
-#: src/components/nodes/TopologyStage.tsx
 msgid "展开"
 msgstr "展开"
 
@@ -6849,7 +6848,7 @@ msgstr "已停下"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/threadActivity.ts
-#: src/components/nodes/TopologyStage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/shell/twigs.ts
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
@@ -7658,6 +7657,10 @@ msgstr "平日"
 msgid "平铺"
 msgstr "平铺"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "并发"
+msgstr "并发"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "并行分支"
 msgstr "并行分支"
@@ -8123,6 +8126,10 @@ msgstr "待核验"
 msgid "待检查工具"
 msgstr "待检查工具"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "待绑定"
+msgstr "待绑定"
+
 #: src/components/models/modelUtils.ts
 msgid "待认证"
 msgstr "待认证"
@@ -8139,7 +8146,7 @@ msgstr "待配置 {drafts}"
 msgid "待验证"
 msgstr "待验证"
 
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 msgid "心跳"
 msgstr "心跳"
 
@@ -8618,11 +8625,11 @@ msgstr "执行位置"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/ClassifierPanel.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
-#: src/pages/NodesPage.tsx
 #: src/pages/PersonalFeishu.tsx
 msgid "执行器"
 msgstr "执行器"
@@ -8704,6 +8711,7 @@ msgstr "执行编号 {0}<0/>{1}"
 msgid "执行记录"
 msgstr "执行记录"
 
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/PersonalFeishu.tsx
 #: src/pages/RepositoryImport.tsx
 msgid "执行设备"
@@ -9243,6 +9251,10 @@ msgstr "探测异常"
 msgid "接入与用量"
 msgstr "接入与用量"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "接入方式"
+msgstr "接入方式"
+
 #: src/pages/ChannelsPage.tsx
 msgid "接入飞书 / Lark"
 msgstr "接入飞书 / Lark"
@@ -9625,7 +9637,6 @@ msgid "撰写中"
 msgstr "撰写中"
 
 #: src/pages/CapabilityList.tsx
-#: src/pages/NodesPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "操作"
 msgstr "操作"
@@ -9676,7 +9687,6 @@ msgstr "收回"
 #: src/components/Meet.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
-#: src/components/nodes/TopologyStage.tsx
 #: src/pages/ConnectorCard.tsx
 #: src/pages/MissionsPage.tsx
 msgid "收起"
@@ -10230,7 +10240,6 @@ msgstr "旅程图"
 #: src/components/models/modelUtils.ts
 #: src/pages/health/model.ts
 #: src/pages/InstructionCard.tsx
-#: src/pages/NodesPage.tsx
 #: src/pages/TransitionCard.tsx
 msgid "无"
 msgstr "无"
@@ -10258,10 +10267,6 @@ msgstr "无历史"
 #: src/pages/Groups.tsx
 msgid "无发言权"
 msgstr "无发言权"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "无可用执行器"
-msgstr "无可用执行器"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "无标签"
@@ -10503,6 +10508,10 @@ msgstr "暂未检测到 CLI 执行器；在目标设备安装 Codex / Claude / a
 msgid "更多"
 msgstr "更多"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "更多操作"
+msgstr "更多操作"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "更改"
 msgstr "更改"
@@ -10639,6 +10648,10 @@ msgstr "有人私聊机器人，它没有回答"
 #: src/components/OwnerList.tsx
 msgid "有人问：「{0}」"
 msgstr "有人问：「{0}」"
+
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "有任务占用，尚未匹配到对话"
+msgstr "有任务占用，尚未匹配到对话"
 
 #: src/components/home/Publishing.tsx
 msgid "有对话在等"
@@ -10824,7 +10837,7 @@ msgstr "未找到匹配内容"
 msgid "未探测到此 CLI"
 msgstr "未探测到此 CLI"
 
-#: src/components/nodes/TopologyStage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "未接入"
@@ -11357,7 +11370,6 @@ msgstr "标注选段"
 
 #: src/components/shell/TabStrip.tsx
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/NodesPage.tsx
 msgid "标签"
 msgstr "标签"
 
@@ -11585,11 +11597,11 @@ msgid "正在保存…"
 msgstr "正在保存…"
 
 #: src/components/home/Side.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/NodesPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
@@ -11605,17 +11617,6 @@ msgstr "正在做 {0} 件"
 #: src/pages/ModelsPage.tsx
 msgid "正在做 {0}/{1}"
 msgstr "正在做 {0}/{1}"
-
-#. placeholder {0}: n.ActiveSlots ?? 0
-#. placeholder {1}: n.SlotCap ?? slotCap
-#. placeholder {2}: formatRelativeTime(n.LastSeenAt)
-#: src/pages/NodesPage.tsx
-msgid "正在做 {0}/{1} · {2}"
-msgstr "正在做 {0}/{1} · {2}"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "正在做 {slotActive}/{slotCap}"
-msgstr "正在做 {slotActive}/{slotCap}"
 
 #: src/components/home/HomeNotices.tsx
 msgid "正在做的不会停。话可以先写，连上再发。"
@@ -11701,6 +11702,7 @@ msgstr "正在加载项目…"
 msgid "正在加载预算配置…"
 msgstr "正在加载预算配置…"
 
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "正在升级"
 msgstr "正在升级"
@@ -11930,6 +11932,10 @@ msgstr "正在运行"
 #: src/pages/ProfilesPage.tsx
 msgid "正在连接"
 msgstr "正在连接"
+
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "正在重启"
+msgstr "正在重启"
 
 #: src/pages/health/HealthPage.tsx
 msgid "正常"
@@ -12400,6 +12406,10 @@ msgstr "没有打开。"
 msgid "没有执行中的任务"
 msgstr "没有执行中的任务"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "没有执行器"
+msgstr "没有执行器"
+
 #: src/components/chat/MentionList.tsx
 msgid "没有找到"
 msgstr "没有找到"
@@ -12692,10 +12702,6 @@ msgstr "活是在设备上做的，先到设备页接入一台。"
 msgid "派发时跳过已移除的候选。"
 msgstr "派发时跳过已移除的候选。"
 
-#: src/components/nodes/TopologyStage.tsx
-msgid "派活和记录都在这里"
-msgstr "派活和记录都在这里"
-
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
 msgstr "流式过程卡片"
@@ -12930,10 +12936,6 @@ msgstr "点任意一格看设备状态和模型。需要在所有设备上移除
 msgid "点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
 msgstr "点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
 
-#: src/pages/NodesPage.tsx
-msgid "点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。"
-msgstr "点击任意设备进入详情页，管理能力标签、查看近期会话与诊断信息。"
-
 #: src/pages/NodeDetailPage.tsx
 msgid "点击卡片查看熔断状态与完整模型目录。"
 msgstr "点击卡片查看熔断状态与完整模型目录。"
@@ -13003,8 +13005,8 @@ msgstr "版本过旧"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/CapabilityList.tsx
-#: src/pages/NodesPage.tsx
 msgid "状态"
 msgstr "状态"
 
@@ -13303,7 +13305,7 @@ msgstr "登记等待"
 msgid "登记设备上的会话"
 msgstr "登记设备上的会话"
 
-#: src/components/nodes/TopologyStage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 msgid "监听中"
 msgstr "监听中"
 
@@ -13724,8 +13726,8 @@ msgstr "视频"
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/models/TierSheet.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeVersion.tsx
-#: src/components/nodes/TopologyStage.tsx
 #: src/pages/ConnectorCard.tsx
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
@@ -13840,6 +13842,7 @@ msgid "空着"
 msgstr "空着"
 
 #: src/components/chat/chatUtils.ts
+#: src/components/nodes/DeviceWorkspace.tsx
 msgid "空闲"
 msgstr "空闲"
 
@@ -14501,7 +14504,7 @@ msgid "网络检索"
 msgstr "网络检索"
 
 #: src/components/home/SaidRow.tsx
-#: src/components/nodes/TopologyStage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/results/ResultRow.tsx
 msgid "网页"
 msgstr "网页"
@@ -14929,12 +14932,12 @@ msgstr "设为默认档位"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MentionList.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
 #: src/pages/health/HealthPage.tsx
 #: src/pages/ModelsPage.tsx
 #: src/pages/NewDirectory.tsx
-#: src/pages/NodesPage.tsx
 #: src/pages/ProjectPlaces.tsx
 msgid "设备"
 msgstr "设备"
@@ -14997,10 +15000,6 @@ msgstr "设备不可用"
 #: src/pages/SettingsPage.tsx
 msgid "设备与配对"
 msgstr "设备与配对"
-
-#: src/pages/NodesPage.tsx
-msgid "设备健康"
-msgstr "设备健康"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "设备名称"
@@ -15090,9 +15089,17 @@ msgstr "设备没连上，话照样写，连上就发…"
 msgid "设备没连上，连上就发，这一页先别关"
 msgstr "设备没连上，连上就发，这一页先别关"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "设备清单"
+msgstr "设备清单"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备版本"
 msgstr "设备版本"
+
+#: src/pages/NodesPage.tsx
+msgid "设备状态"
+msgstr "设备状态"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备的磁盘满了。"
@@ -15128,6 +15135,10 @@ msgstr "设备离线、版本不兼容或连接超时"
 #: src/pages/NodeDetailPage.tsx
 msgid "设备能力标签"
 msgstr "设备能力标签"
+
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "设备详情"
+msgstr "设备详情"
 
 #: src/pages/health/HealthPage.tsx
 msgid "设备负载"
@@ -15485,6 +15496,10 @@ msgstr "谁把机器人拉进群都行，@ 它才回答，只用这份机器人�
 msgid "谁来做"
 msgstr "谁来做"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "调度"
+msgstr "调度"
+
 #: src/components/TriggerDrawer.tsx
 msgid "调度表达式"
 msgstr "调度表达式"
@@ -15717,7 +15732,12 @@ msgstr "过程 {0}"
 msgid "过程 {0} 步"
 msgstr "过程 {0} 步"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "运行与维护"
+msgstr "运行与维护"
+
 #: src/components/chat/chatUtils.ts
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -16119,7 +16139,7 @@ msgstr "这一步已经处理过了"
 
 #. placeholder {0}: startTime(since)
 #. placeholder {1}: startTime(started)
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 msgid "这一版 {0} 换上，这次 {1} 启动。"
 msgstr "这一版 {0} 换上，这次 {1} 启动。"
 
@@ -16486,7 +16506,7 @@ msgid "这条对话里的提问"
 msgstr "这条对话里的提问"
 
 #. placeholder {0}: startTime(started)
-#: src/pages/NodesPage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 msgid "这次 {0} 启动。"
 msgstr "这次 {0} 启动。"
 
@@ -16597,8 +16617,8 @@ msgstr "连上后才知道"
 msgid "连上就发"
 msgstr "连上就发"
 
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeVersion.tsx
-#: src/components/nodes/TopologyStage.tsx
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
 msgid "连不上"
@@ -16637,7 +16657,7 @@ msgstr "连接失败，请检查网络后重试。"
 msgid "连接并检查工具"
 msgstr "连接并检查工具"
 
-#: src/components/nodes/TopologyStage.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "连接异常"
 msgstr "连接异常"
@@ -17205,6 +17225,10 @@ msgstr "需排查"
 msgid "需要你答复"
 msgstr "需要你答复"
 
+#: src/components/nodes/DeviceWorkspace.tsx
+msgid "需要关注"
+msgstr "需要关注"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "需要处理"
 msgstr "需要处理"
@@ -17398,6 +17422,7 @@ msgid "额度用完"
 msgstr "额度用完"
 
 #: src/components/home/SaidRow.tsx
+#: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/ChannelsPage.tsx
 msgid "飞书"
@@ -17415,10 +17440,6 @@ msgstr "飞书 / Lark 机器人"
 #: src/pages/AutomationsPage.tsx
 msgid "飞书 / Lark 渠道"
 msgstr "飞书 / Lark 渠道"
-
-#: src/components/nodes/TopologyStage.tsx
-msgid "飞书 IM"
-msgstr "飞书 IM"
 
 #: src/pages/ChannelsPage.tsx
 msgid "飞书一次性创建链接默认 10 分钟有效，未确认不会创建应用或写入凭证。"

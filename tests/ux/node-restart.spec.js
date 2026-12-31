@@ -1,3 +1,4 @@
+import { inspectDevice } from "./node-list.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
@@ -47,6 +48,7 @@ test.describe("从设备页重启节点", () => {
 
         await page.setViewportSize({ width, height: 860 });
         await page.goto("/nodes");
+        await inspectDevice(page, "studio");
         await expect(page.locator('[data-node-service="studio"]:visible')).toContainText("关掉终端就断开");
         await wide(page);
         await capture(page, "terminal-" + width);
@@ -119,8 +121,10 @@ test("旧节点不认重启，写明要先升级，指令不发过去；随总�
     });
     await page.goto("/");
     await visit(page, "设备");
+    await inspectDevice(page, "local");
     await expect(page.locator('[data-node-version="local"]:visible')).toBeVisible();
     await expect(page.getByRole("button", { name: "重启 local 的节点" })).toHaveCount(0);
+    await inspectDevice(page, "studio");
     await page.getByRole("button", { name: "重启 studio 的节点" }).click();
     const dialog = page.getByRole("dialog", { name: "重启节点" });
     await expect(dialog).toContainText("要先升级它");

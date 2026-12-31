@@ -1,11 +1,12 @@
 import { nativePairPlatform } from "./device.js";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, settledPanel, visit } from "./fixture.js";
 import { enter, tiers as openTiers } from "./home.js";
+import { inspectDevice } from "./node-list.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const nodes = async (request) => (await (await request.get("/api/v1/nodes")).json()).nodes ?? [];
 
-test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细节", async ({ page }) => {
+test("接入摘要、在线筛选、刷新目录、进入执行器与技术细节", async ({ page }) => {
   const listResponse = page.waitForResponse(
     (response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/nodes",
   );
@@ -17,15 +18,24 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
   for (const node of listed) {
     expect(Object.keys(node).filter((key) => /^auth_?token_?hash$/i.test(key))).toEqual([]);
   }
-  await page.getByRole("button", { name: /入口和设备怎么连着.*收起/ }).click();
-  await page.getByRole("button", { name: /入口和设备怎么连着.*展开/ }).click();
+  const main = page.locator("main"), access = button(main, "接入方式");
+  await expect(access).toHaveAttribute("aria-expanded", "false");
+  await expect(main.getByRole("link", { name: /飞书/ })).toHaveAttribute("href", "/channels");
+  await expect(main.getByRole("link", { name: /Alex Hub/ })).toHaveAttribute("href", "/health");
+  await access.click();
+  await expect(access).toHaveAttribute("aria-expanded", "true");
+  await expect(main.locator("[data-alex-started]")).toBeVisible();
+  await access.click();
+  await expect(main.locator("[data-alex-started]")).toBeHidden();
   await page.getByRole("radio", { name: /离线/ }).click();
   await expect(page.getByText("当前筛选下没有设备")).toBeVisible();
+  await expect(main.locator("[data-inspecting]")).toHaveCount(0);
   await page.getByRole("radio", { name: /在线/ }).click();
+  const panel = await inspectDevice(page, "local");
   const refresh = page.waitForResponse(/refresh-catalog/);
-  await button(page, "刷新目录").click();
+  await button(panel, "刷新模型目录").click();
   expect((await refresh).ok()).toBeTruthy();
-  await page.getByRole("button", { name: /^local / }).click();
+  await panel.getByRole("link", { name: "设备详情" }).click();
   await expect(page).toHaveURL(/\/nodes\/nod_/);
   await page.getByRole("button", { name: /^fake 0/ }).click();
   await button(page, "打开完整搜索目录").click();
@@ -43,6 +53,70 @@ test("拓扑折叠、在线筛选、刷新目录、进入执行器与技术细�
   await button(page, "设备").click();
   await expect(page).toHaveURL("/nodes");
 });
+
+for (const width of [1440, 390]) {
+  const phone = width === 390;
+  test.describe("设备清单 · 域名入口 " + width, () => {
+    test.use({ entry: "domain", volume: true, viewport: { width, height: 860 }, hasTouch: phone, isMobile: phone, colorScheme: "dark" });
+    test("就地切换设备看状态、维护与正在做的对话", async ({ page, request }) => {
+      const sent = await request.post("/api/v1/chat/send", { data: { node: "书房台式机", harness: "fake", prompt: "核对商品搜索耗时 [FAKE:CUT]" } });
+      expect(sent.ok()).toBeTruthy();
+      const { thread_id } = await sent.json();
+      await page.goto("/");
+      await visit(page, "设备");
+      const list = page.getByRole("region", { name: "设备清单" });
+      const rows = list.locator("[data-node-row]"), panel = page.locator("[data-inspecting]");
+      const away = list.locator('[data-node-row="旧笔记本"]'), busy = list.locator('[data-node-row="书房台式机"]');
+      await expect(rows).toHaveCount(4);
+      await expect(away).toContainText("离线");
+      await expect(busy).toContainText("运行中");
+      await expect(page.getByText("入口和设备怎么连着")).toHaveCount(0);
+      expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      if (phone) {
+        await expect(panel).toHaveCount(0);
+        await capture(page, "device-list");
+        await away.tap();
+        const sheet = page.getByRole("dialog", { name: "旧笔记本" });
+        await settledPanel(sheet);
+        const rect = await sheet.locator(".ui-dlgc__panel").boundingBox();
+        expect(Math.abs(rect.y + rect.height - page.viewportSize().height), "抽屉贴底").toBeLessThanOrEqual(1);
+        expect(rect.width).toBeCloseTo(width, 0);
+      } else {
+        const [left, right] = await Promise.all([list.boundingBox(), panel.boundingBox()]);
+        expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
+        await rows.first().click();
+        for (const [key, index] of [["ArrowDown", 1], ["End", 3], ["ArrowUp", 2], ["Home", 0]]) {
+          await page.keyboard.press(key);
+          await expect(rows.nth(index)).toBeFocused();
+          await expect(rows.nth(index)).toHaveAttribute("aria-pressed", "true");
+          await expect(panel).toHaveAttribute("data-inspecting", await rows.nth(index).getAttribute("data-device"));
+        }
+        await away.click();
+      }
+      await expect(page).toHaveURL("/nodes");
+      await expect(panel).toContainText("最后在线");
+      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await expect(button(panel, "刷新模型目录")).toBeDisabled();
+      await expect(panel.locator('a[href^="/c/"]')).toHaveCount(0);
+      if (!phone) await settledPanel(list);
+      await capture(page, "device-offline");
+      if (phone) {
+        await button(page.getByRole("dialog", { name: "旧笔记本" }), "关闭").tap();
+        await expect(panel).toHaveCount(0);
+        await expect(away).toBeInViewport();
+        await busy.tap();
+        await settledPanel(page.getByRole("dialog", { name: "书房台式机" }));
+      } else await busy.click();
+      const work = panel.locator(`a[href="/c/${thread_id}"]`);
+      await expect(work).toContainText("核对商品搜索耗时");
+      if (!phone) await settledPanel(list);
+      await capture(page, "device-active");
+      await work.click();
+      await expect(page).toHaveURL("/c/" + thread_id);
+      await expect(panel).toHaveCount(0);
+    });
+  });
+}
 
 test("修改设备名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
   await page.goto("/nodes/" + (await nodes(request))[0].ID);
@@ -69,9 +143,11 @@ test("临时设备确认删除后从列表消失，旧链接给出返回入口",
   expect(pair.ok()).toBeTruthy();
   const id = (await nodes(request)).find((n) => n.Name === "retired").ID;
   await page.goto("/nodes");
-  await button(page, "删除设备 retired").click();
+  const panel = await inspectDevice(page, "retired");
+  await button(panel, "更多操作").click();
+  await button(panel, "删除设备").click();
   await button(page, "确认删除").click();
-  await expect(button(page, "删除设备 retired")).toHaveCount(0);
+  await expect(page.locator('[data-node-row="retired"]')).toHaveCount(0);
   await page.goto("/nodes/" + id);
   await button(page, "返回设备列表").click();
   await expect(page).toHaveURL("/nodes");

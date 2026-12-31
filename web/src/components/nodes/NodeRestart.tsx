@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, RotateCw, TerminalSquare } from "lucide-react";
+import { RefreshCw, Power, TerminalSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { NodeInfo } from "@/api/client";
 import { hubRequest, useOwnerPage } from "@/api/webAccess";
@@ -112,19 +112,17 @@ function ServiceDialog({ node, close }: { node: NodeInfo; close: () => void }) {
   </Dialog>;
 }
 
-const link = "inline-flex min-h-7 items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline";
-
 export function NodeRestart({ node }: { node: NodeInfo }) {
   const [open, setOpen] = useState<"restart" | "service">();
   const owner = useOwnerPage();
   if (!owner || node.InHub) return null;
   const online = node.Status === "online";
   const terminal = online && node.Service === "none";
-  return <div className="flex flex-col items-start" onClick={(e) => e.stopPropagation()}>
+  return <div className="dw-restart flex flex-col items-start" onClick={(e) => e.stopPropagation()}>
     {terminal && <div className="whitespace-normal text-[11.5px] text-[var(--attention-fg)]" data-node-service={node.Name}>{t`在终端里前台运行，关掉终端就断开。`}</div>}
     <div className="flex flex-wrap items-center gap-x-3">
-      {terminal && <button type="button" className={link} aria-label={t`把 ${node.Name} 装成后台服务`} onClick={() => setOpen("service")}><TerminalSquare size={14} />{t`装成后台服务`}</button>}
-      {!upgrading(node) && <button type="button" className={link} aria-label={t`重启 ${node.Name} 的节点`} onClick={() => setOpen("restart")}><RotateCw size={14} />{t`重启节点`}</button>}
+      {terminal && <Button size="sm" variant="ghost" className="dw-secondary" aria-label={t`把 ${node.Name} 装成后台服务`} onClick={() => setOpen("service")} icon={<TerminalSquare size={14} />}>{t`装成后台服务`}</Button>}
+      {!upgrading(node) && <Button size="sm" variant="ghost" className="dw-secondary" aria-label={t`重启 ${node.Name} 的节点`} onClick={() => setOpen("restart")} icon={<Power size={14} />}>{t`重启节点`}</Button>}
     </div>
     {open === "restart" && <RestartDialog node={node} close={() => setOpen(undefined)} />}
     {open === "service" && <ServiceDialog node={node} close={() => setOpen(undefined)} />}

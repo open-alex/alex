@@ -7,7 +7,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
   test.describe(`域名入口 ${width} ${theme}`, () => {
     test.use({ entry: "domain", viewport: { width, height: 900 }, colorScheme: theme });
 
-    test("每一页顶上是同一条，一样高、一样的字，收在设置里的能回设置", async ({ page }) => {
+    test("通用页标题对齐，设备页标题可切换视图，收在设置里的能回设置", async ({ page }) => {
       test.setTimeout(60_000);
       const marks = []; // 最左边那个图标在哪儿
       for (const [path, name] of HEADS) {
@@ -15,11 +15,18 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
         const head = page.locator("main .page-head"), title = head.getByRole("heading", { level: 1 });
         await expect(title, path).toHaveText(name);
         await expect(page.getByRole("heading", { level: 1 }), path + " 只有一个大标题").toHaveCount(1);
-        const mark = await head.locator("svg").first().boundingBox();
-        marks.push({ path, x: mark.x, y: mark.y });
-        const { height } = await head.boundingBox();
-        expect(height, path).toBe(width === 390 ? 52 : 48);
-        expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(width === 390 ? "17px" : "15px");
+        if (path === "/nodes") {
+          const views = head.getByRole("navigation", { name: "设备视图" });
+          await expect(views.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+          await expect(views.getByRole("link", { name: "仓库" })).toBeInViewport();
+          await expect(head.getByRole("button", { name: "配对设备" })).toBeInViewport();
+        } else {
+          const mark = await head.locator("svg").first().boundingBox();
+          marks.push({ path, x: mark.x, y: mark.y });
+          const { height } = await head.boundingBox();
+          expect(height, path).toBe(width === 390 ? 52 : 48);
+          expect(await title.evaluate((el) => getComputedStyle(el).fontSize), path).toBe(width === 390 ? "17px" : "15px");
+        }
         await expect(head.getByRole("link", { name: "设置", exact: true }), path).toHaveCount(["/channels", "/profiles", "/models", "/health", "/telemetry"].includes(path) ? 1 : 0);
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path + " 横着多出来").toBeLessThanOrEqual(0);
         await capture(page, "page" + path.replace("/", "-"));
@@ -39,9 +46,10 @@ test("窗口窄的时候，设备页上执行器的名字还在一行里", async
     await r.fulfill({ response: res, json: body });
   });
   await page.goto("/nodes");
-  const row = page.locator("main tr[data-node-row]").first(), marks = row.locator("td:nth-child(4) span[title]");
-  await expect(marks).toHaveCount(1);
-  for (const el of await marks.all()) expect((await el.boundingBox()).height, await el.innerText()).toBeLessThan(26);
+  const row = page.locator("main [data-node-row]").first(), label = row.getByText("Claude Code", { exact: true });
+  await expect(label).toBeVisible();
+  expect((await label.boundingBox()).height).toBeLessThan(26);
+  expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth), "执行器名称完整").toBeLessThanOrEqual(1);
   await capture(page, "marks");
-  expect(await page.locator("main table").first().evaluate((el) => el.parentElement.scrollWidth - el.parentElement.clientWidth), "表不用横着滚").toBeLessThanOrEqual(0);
+  expect(await row.evaluate((el) => el.parentElement.scrollWidth - el.parentElement.clientWidth), "清单不用横着滚").toBeLessThanOrEqual(0);
 });

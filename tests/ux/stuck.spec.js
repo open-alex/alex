@@ -1,3 +1,4 @@
+import { inspectDevice, openDevice } from "./node-list.js";
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
 
@@ -10,14 +11,14 @@ for (const width of [390, 1440]) {
     const studio = await connect(site.hub, "studio", await pair(request, "studio"), { harnesses: [{ Harness: "cc", Status: "ready" }] });
     const open = async (name) => {
       await page.goto("/nodes");
-      if (width === 390) await page.locator(`[data-node-version="${name}"]:visible`).click();
-      else await page.locator(`[data-node-row="${name}"]`).click();
+      await openDevice(page, name);
       await expect(page).toHaveURL(/\/nodes\/nod_/);
     };
     const claude = page.locator("main").getByRole("button").filter({ hasText: "Claude" });
 
     await page.goto("/nodes");
-    await expect(page.locator("main").getByText("启动没反应").locator("visible=true")).not.toHaveCount(0);
+    await expect(page.locator('[data-node-row="local"]').getByLabel("需要关注")).toBeVisible();
+    await expect(await inspectDevice(page, "local")).toContainText("启动没反应");
     await capture(page, "stuck-list");
     await open("local");
     await expect(claude).toContainText("启动没反应");

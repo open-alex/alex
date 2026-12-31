@@ -1,3 +1,4 @@
+import { openDevice } from "./node-list.js";
 import { test, expect, settledPanel, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
@@ -32,7 +33,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await useDecider(request, service);
       await page.goto("/");
       await visit(page, "设备");
-      await page.getByRole("button", { name: /^构建机/ }).first().click();
+      await openDevice(page, "构建机");
       await button(page, "名称和别名").click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("别名").fill(" 小黑, 编译那台 ");
