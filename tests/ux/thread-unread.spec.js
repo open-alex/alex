@@ -87,3 +87,37 @@ test("隐藏的会话页不算看过，回到前台才确认且只回写一次",
   await expect(page.locator('[data-thread="' + id + '"][aria-label*="有新结果"]')).toHaveCount(0);
   expect(seen).toHaveLength(1);
 });
+
+test("未绑定飞书，定时任务完成后从域名首页看到结果才清除未读", async ({ page, request }) => {
+  const name = "核对设备清单";
+  const created = await request.post("/api/v1/triggers", {
+    data: { name, prompt: "检查设备更新", kind: "interval", schedule_expr: "1h", tier: "workhorse", enabled: true, report: "web" },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  await page.goto("/automations");
+  const task = page.locator(`[data-trigger-row="${name}"]`);
+  await task.getByRole("button", { name: "现在跑一次" }).click();
+  await expect(task).toContainText("已运行 1 次");
+  const result = async () => (await (await request.get("/api/v1/timeline")).json()).rows.filter((row) => row.text.includes("检查设备更新"));
+  await expect.poll(result).toMatchObject([{ kind: "news", text: expect.stringContaining("ack: 检查设备更新"), unread_reply: true }]);
+  const [{ id, thread }] = await result();
+  const mark = async () => (await (await request.get("/api/v1/threads/" + thread.id)).json()).unread_reply ?? "";
+  expect(await mark()).toBe(id);
+  await showAll(page);
+  await expect(page.locator(`[data-thread="${thread.id}"][aria-label*="有新结果"]`)).toBeVisible();
+  await capture(page, "scheduled-unread");
+  await page.goto("/");
+  const row = page.locator(`[data-line="${id}"][data-alex-news]`);
+  await expect(row).toContainText("定时");
+  await expect(row).toContainText("ack: 检查设备更新");
+  await expect.poll(mark).toBe("");
+  await expect(page.getByRole("button", { name: /^未读/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /定时任务「核对设备清单」/ })).toBeVisible();
+  await capture(page, "scheduled-result");
+  await page.reload();
+  await expect(row).toHaveCount(1);
+  expect((await result())[0].unread_reply).toBeFalsy();
+  await row.getByRole("button", { name: thread.title }).click();
+  await expect(page).toHaveURL(new RegExp("/c/" + thread.id));
+  await expect(page.locator("main").getByText("ack: 检查设备更新")).toBeVisible();
+});

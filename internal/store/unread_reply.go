@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/say"
 )
 
 // Separate from threads.unread, which is a requested notification, affects
@@ -17,6 +20,52 @@ const unreadReply = "unread-reply:"
 // LongTurn is what he does not sit and wait for.
 const LongTurn = 5 * time.Minute
 
+// A run keeps its visibility even after the trigger is edited or removed.
+// Reading it clears only unreadReply. ReportBack has its own message at the origin.
+const ScheduledReplyKey = "scheduled-reply:"
+
+var NoScheduledAnswer = say.Later("跑完了，没有文字答复。")
+
+func markScheduledReply(ctx context.Context, tx *sql.Tx, id string, sid domain.SessionID) error {
+	var tr domain.Trigger
+	var m domain.Message
+	err := tx.QueryRowContext(ctx, `SELECT t.report,t.news_only,th.id,th.chat_id,coalesce(m.id,''),coalesce(m.content,'')
+ FROM instructions i JOIN triggers t ON t.id=json_extract(i.item,'$.firing.trigger')
+ JOIN sessions s ON s.id=i.session_id JOIN threads th ON th.id=s.thread_id
+ LEFT JOIN messages m ON m.id=json_extract(i.item,'$.reply_message_id') AND m.session_id=i.session_id AND m.thread_id=th.id
+ WHERE i.id=? AND i.session_id=? AND i.source='chat' AND i.delivery='done'
+ AND t.kind IN ('cron','interval','once') AND json_extract(i.item,'$.stop_requested_at') IS NULL
+ AND (coalesce(json_extract(i.item,'$.reply_message_id'),'')='' OR m.sender_type='assistant' AND NOT m.unfinished AND NOT m.recalled)`, id, sid).Scan(&tr.Report, &tr.NewsOnly, &m.ThreadID, &m.ChatID, &m.ID, &m.Content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if tr.QuietResult(m.Content) {
+		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value) VALUES(?,'quiet')`, ScheduledReplyKey+string(m.ID))
+		return err
+	}
+	if tr.Report == domain.ReportBack {
+		return nil
+	}
+	if strings.TrimSpace(m.Content) == "" {
+		// A successful run can finish without any assistant message to read.
+		m.ID, m.SessionID = "", sid
+		m.SenderType, m.SenderID, m.Direction = "system", NewsSender, "internal"
+		m.Content = say.T(NoScheduledAnswer)
+		if m, err = appendMessage(ctx, tx, m); err != nil {
+			return err
+		}
+	}
+	return recordScheduledReply(ctx, tx, m.ThreadID, m.ID)
+}
+
+func recordScheduledReply(ctx context.Context, tx *sql.Tx, tid domain.ThreadID, reply domain.MessageID) error {
+	_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value) VALUES(?,'shown'),(?,?)`, ScheduledReplyKey+string(reply), unreadReply+string(tid), reply)
+	return err
+}
+
 // Mark a single settled chat reply, in the same transaction as completion.
 // Interrupted deliveries, partial output and owner actions (including
 // tell_when_done and schedules) have their own presentation.
@@ -24,6 +73,9 @@ const LongTurn = 5 * time.Minute
 // What is said on the front page is answered before his eyes. If it took long he may
 // have left by then, so that counts as unseen too until a page has shown it.
 func markReply(ctx context.Context, tx *sql.Tx, id string, sid domain.SessionID) error {
+	if err := markScheduledReply(ctx, tx, id, sid); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value)
  SELECT '`+unreadReply+`'||m.thread_id,m.id FROM instructions i
  JOIN messages m ON m.id=json_extract(i.item,'$.reply_message_id') AND m.session_id=i.session_id
