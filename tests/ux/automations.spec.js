@@ -53,10 +53,13 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(page.getByText("还没有说过话")).toBeVisible();
       const paused = page.locator("[data-budget-paused]");
       await expect(paused).toHaveCount(0);
-      // Each turn of the stand-in costs $0.001. The page hears of it without a reload.
-      for (const prompt of ["整理值班手册", "核对发布清单"]) await post(request, "chat/send", { prompt, harness: "fake" });
+      // Each answer of the stand-in costs $0.001: one for the turn, and one for the title
+      // of the new conversation. The page hears of it without a reload.
+      const { thread_id } = await post(request, "chat/send", { prompt: "整理值班手册 [FAKE:TITLE:值班手册]", harness: "fake" });
       await expect(paused).toContainText("今天已经花了 $0.002，每天的上限是 $0.002");
       await expect(paused).toContainText("你自己发的照常处理");
+      const { by_work } = await (await request.get("/api/v1/telemetry/usage?range=24h")).json();
+      expect(Object.fromEntries(by_work.map(({ key, runs }) => [key, runs])), "nothing else was asked of a model").toEqual({ [thread_id]: 1, "thread-title": 1 });
       await fits(page);
       await capture(page, "home-paused");
 
@@ -72,6 +75,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await button(page, "恢复自动任务").click();
       await expect(paused).toHaveCount(0);
       // The Hub looks every ten seconds. Two runs, so going on did not end with the first one.
+      // They have the name of their task, so no title is paid for.
       await expect(row(page, "巡检")).toContainText("已运行 2 次", { timeout: 35_000 });
       await expect(paused).toContainText("今天已经花了 $0.004");
     });

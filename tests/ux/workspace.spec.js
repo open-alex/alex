@@ -674,15 +674,18 @@ test("巡检的结果直接列出来，不用批准，也不算等你的事", as
 
 test("区分输入缓存命中率和有读取的记录占比，首条与后续分别展示", async ({page,request})=>{
   await page.goto("/c");
-  for (const prompt of ["短问题", "第二轮输入比第一轮长一些，用来验证分母".repeat(5)]) {
+  for (const prompt of ["短问题 [FAKE:TITLE:核对缓存]", "第二轮输入比第一轮长一些，用来验证分母".repeat(5)]) {
     await input(page).fill(prompt);
     await button(page,"发送消息").click();
     await expect(page.getByText("ack: "+prompt)).toBeVisible();
   }
-  const {totals}=await (await request.get("/api/v1/telemetry/usage?range=7d")).json();
+  const {totals,by_work}=await (await request.get("/api/v1/telemetry/usage?range=7d")).json();
+  // The title is a question by itself: on record, but neither the first nor a later one of the conversation.
+  expect(by_work.find(r=>r.key==="thread-title")).toMatchObject({runs:1});
+  expect(totals.runs).toBe(3);
   expect(totals.first.records).toBe(1);
   expect(totals.subsequent.records).toBe(1);
-  expect(totals.prefix_reuse_rate).toBe(0.5);
+  expect(totals.prefix_reuse_rate).toBeCloseTo(1/3,6);
   const pct=100*totals.cached_input_tokens/totals.input_tokens;
   expect(Math.round(pct)).not.toBe(50);
   await page.goto("/telemetry");
@@ -690,7 +693,7 @@ test("区分输入缓存命中率和有读取的记录占比，首条与后续�
   await expect(page.getByText(pct.toFixed(1)+"%",{exact:true})).toBeVisible();
   await expect(page.getByText(/会话首条.*0.0%/)).toBeVisible();
   await expect(page.getByText(/后续记录.*1 条/)).toBeVisible();
-  await expect(page.getByText(/发生缓存读取的记录.*50.0%/)).toBeVisible();
+  await expect(page.getByText(/发生缓存读取的记录.*33.3%/)).toBeVisible();
   await page.getByRole("button",{name:/近 24 小时用量/}).click();
   await expect(page.getByText(Math.round(pct)+"%",{exact:true})).toBeVisible();
   await capture(page,"cache-rates");

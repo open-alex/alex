@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -218,6 +219,37 @@ func TestPatrolCountsOnlyReportedCharges(t *testing.T) {
 	check("今天有 1/2 条用量记录上报费用，合计 $0.0000。")
 	charge(0.0025, false)
 	check("今天有 2/3 条用量记录上报费用，合计 $0.0025。")
+}
+
+// Naming conversations and sorting sentences reads little from a cache, however well
+// the conversations themselves do.
+func TestPatrolJudgesTheCacheByConversations(t *testing.T) {
+	h := newTestHub(t)
+	note := func(session domain.SessionID, times int, cached bool) {
+		t.Helper()
+		for range times {
+			if err := h.store.RecordUsage(t.Context(), domain.UsageEvent{SessionID: session, Harness: domain.HarnessFake, InputTokens: 10, PrefixReused: cached, CreatedAt: h.now()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	warned := func() bool {
+		t.Helper()
+		found, err := h.RunRSIPatrol(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(found, func(f RSIProposal) bool { return f.Kind == "prefix_reuse" })
+	}
+	note("ses_long", 3, true)
+	for _, purpose := range []domain.SessionID{classifierKey, titleKey, "knowledge-learning", "feishu-archive"} {
+		if note(purpose, 9, false); warned() {
+			t.Errorf("%s counts as conversations that miss the cache", purpose)
+		}
+	}
+	if note("ses_other", 4, false); !warned() {
+		t.Error("nothing is said about conversations that do miss it")
+	}
 }
 
 // An older version put them up for approval.

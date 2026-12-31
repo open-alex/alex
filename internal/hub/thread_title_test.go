@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -484,6 +486,41 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 	}
 }
 
+// A short turn may be over before its title has come. The answer to that question is
+// waited for, since a second one would cost as much and name nothing.
+func TestAShortTurnAsksForItsTitleOnce(t *testing.T) {
+	h, old := ownerDesk(t)
+	old.drop()
+	asked := make(chan string, 9)
+	mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) {
+		d.repos = []protocol.RepositoryIdentity{}
+		d.answer = func(msg protocol.WireMessage) any {
+			if msg.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			asked <- msg.ID
+			return laterOn{}
+		}
+	})
+	res := chat(t, h, "税单怎么退回来了", nil)
+	first := <-asked
+	mac.ran(mac.dispatched(1), "税号填错了。")
+	rests(t, h, res.ThreadID)
+	select {
+	case <-asked:
+		t.Fatal("asked again before the first answer")
+	case <-time.After(200 * time.Millisecond):
+	}
+	raw, _ := json.Marshal(protocol.AskOnceResult{Text: `{"title":"报税退回的原因"}`, Input: 20, Output: 5})
+	mac.send(protocol.WireMessage{ID: first, Result: raw}, nil)
+	waitForCondition(t, 3*time.Second, func() bool { return mustThread(t, h, res.ThreadID).Title == "报税退回的原因" }, "the title")
+	select {
+	case <-asked:
+		t.Fatal("asked again although it has its title")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
 // An executor that thinks past its time has spent as much as one that answers.
 func TestQuestionWithoutAReplyIsOnRecord(t *testing.T) {
 	h, old := ownerDesk(t)
@@ -499,6 +536,40 @@ func TestQuestionWithoutAReplyIsOnRecord(t *testing.T) {
 		if err := h.store.Reader().QueryRowContext(t.Context(), `SELECT COALESCE(sum(input_tokens),0) FROM usage_events WHERE session_id=? AND model='small'`, string(purpose)).Scan(&spent); err != nil || spent < want || want == 0 && spent != 0 {
 			t.Errorf("%s: %d on record, %v", node, spent, err)
 		}
+	}
+}
+
+// Each question is a program of its own, so none is a running total of the one before,
+// whatever it was for. What it read from a cache is on record as well.
+func TestEveryQuestionCostsWhatItSaid(t *testing.T) {
+	h, old := ownerDesk(t)
+	old.drop()
+	cost := 0.02
+	newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) {
+		d.repos = []protocol.RepositoryIdentity{}
+		d.answer = func(msg protocol.WireMessage) any {
+			if msg.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			return protocol.AskOnceResult{Text: "好", Input: 20, Cached: 80, Output: 5, CostUSD: &cost}
+		}
+	})
+	c := ClassifierCandidate{ModelCandidate: domain.ModelCandidate{Harness: domain.HarnessCC, Model: "small"}}
+	for i, purpose := range []domain.SessionID{classifierKey, titleKey, "feishu-archive"} {
+		for range 2 {
+			if _, err := askExecutor(t.Context(), h, "nod_study", c, purpose, "税单怎么退回来了", 3*time.Second); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n := int64(i+1) * 2
+		sum, err := h.store.GetTelemetrySummary(t.Context())
+		if err != nil || sum.EventCount != n || math.Abs(sum.TotalCostUSD-float64(n)*cost) > 1e-9 || sum.PrefixReuseRate != 1 {
+			t.Errorf("%s: %+v, %v", purpose, sum, err)
+		}
+	}
+	rep, err := h.store.GetTelemetryUsage(t.Context(), "7d", h.now())
+	if err != nil || rep.Totals.Runs != 6 || rep.Totals.First.Records+rep.Totals.Subsequent.Records != 0 {
+		t.Errorf("none of them is a turn of a conversation: %+v, %v", rep.Totals, err)
 	}
 }
 
