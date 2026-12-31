@@ -2,12 +2,31 @@ package hub
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
+
+// everyResult is all that is on record, with everything that its page shows.
+func everyResult(t *testing.T, h *Hub) []resultView {
+	t.Helper()
+	list, _, err := resultOutlines(t.Context(), h)
+	if err == nil {
+		list, err = wholeResults(t.Context(), h, list)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
 
 // One conversation brings about two things he can check off, and a second conversation goes
 // on with one of them. Each has its own products, its own words of his and its own state.
@@ -134,15 +153,15 @@ func TestAGuessedResultGivesWay(t *testing.T) {
 	if _, refused := calls(t, h, cmd, "alex_owner_request", map[string]any{"action": "wait", "until": "commit", "commit": full[:9], "branch": "origin/main", "then": "核对"}); refused != "" {
 		t.Fatal(refused)
 	}
-	list, err := h.store.Results(t.Context(), "")
-	if err != nil || len(list) != 1 || list[0].Title != "左栏先露出刚归的" || len(list[0].Products) != 1 {
-		t.Fatalf("%+v %v", list, err)
+	list := everyResult(t, h)
+	if len(list) != 1 || list[0].Title != "左栏先露出刚归的" || len(list[0].Products) != 1 {
+		t.Fatalf("%+v", list)
 	}
 	if _, refused := calls(t, h, cmd, protocol.ProductTool, map[string]any{"result": map[string]any{"title": "刚归的看得到", "summary": "x"}, "products": []map[string]any{{"kind": "code", "title": "先露出来", "note": "x", "commit": full[:9]}}}); refused != "" {
 		t.Fatal(refused)
 	}
-	if list, err = h.store.Results(t.Context(), ""); err != nil || len(list) != 1 || list[0].Title != "刚归的看得到" || len(list[0].Products) != 1 || list[0].Products[0].Commit != full {
-		t.Fatalf("%+v %v", list, err)
+	if list = everyResult(t, h); len(list) != 1 || list[0].Title != "刚归的看得到" || len(list[0].Products) != 1 || list[0].Products[0].Commit != full {
+		t.Fatalf("%+v", list)
 	}
 }
 
@@ -153,9 +172,9 @@ func TestWhatHeSetsUpIsAResult(t *testing.T) {
 	mac.answer = func(protocol.WireMessage) any { return nil }
 	look := func() resultView {
 		t.Helper()
-		list, err := resultViews(t.Context(), h, "")
-		if err != nil || len(list) != 1 {
-			t.Fatalf("%+v %v", list, err)
+		list := everyResult(t, h)
+		if len(list) != 1 {
+			t.Fatalf("%+v", list)
 		}
 		return list[0]
 	}
@@ -196,11 +215,11 @@ func TestALaterTryCounts(t *testing.T) {
 		}
 		writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "x", "state": state})
 		followReleases(t.Context(), h)
-		list, err := h.store.Results(t.Context(), "")
-		if err != nil || len(list) != 1 {
-			t.Fatalf("%+v %v", list, err)
+		list := everyResult(t, h)
+		if len(list) != 1 {
+			t.Fatalf("%+v", list)
 		}
-		is, _ := resultStanding(list[0], nil, nil)
+		is, _ := resultStanding(list[0].Result, nil, nil)
 		return is
 	}
 	if is := try(one, "左栏", "failed"); is != resultFailed {
@@ -209,4 +228,130 @@ func TestALaterTryCounts(t *testing.T) {
 	if is := try(two, "左栏，补一行登记", "live"); is != resultDone {
 		t.Fatalf("the second one: %s", is)
 	}
+}
+
+// There are more of them than one page can take, and the oldest still waits for him. None
+// may get lost: not on its own page, not on top of the list and not when he looks for it.
+func TestNoResultGetsLostAmongMany(t *testing.T) {
+	const many, each = 600, 4 // more than the lists used to take of results, and of products
+	h, mac := newerDesk(t)
+	now := time.Now().Add(-time.Hour)
+	produce := func(tid domain.ThreadID, title string, n int) (id string) {
+		t.Helper()
+		for i := range n {
+			now = now.Add(time.Second)
+			var err error
+			if id, err = h.store.ResultFor(t.Context(), store.NamedResult{ID: id, Title: title}, tid, "", "", now); err != nil {
+				t.Fatal(err)
+			}
+			if err = h.store.SaveProduct(t.Context(), store.Product{ID: domain.NewID("prd"), Thread: tid, Result: id, Kind: "finding", Title: fmt.Sprint(title, " 产物 ", i), Note: "Napkin " + title, Path: fmt.Sprint(title, i), State: "in_effect", Checked: "看过", Unchecked: "真机", At: now}, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	read := func(t *testing.T, path string, into any) {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/results"+path, nil, viaLocal)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), into) != nil {
+			t.Fatalf("%s: %d %.300s", path, w.Code, w.Body)
+		}
+	}
+	waits := chat(t, h, "最早的那件，断在半路", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	oldest := produce(waits.ThreadID, "最早的一件", each)
+	if err := h.store.UpdateThreadState(t.Context(), mac.dispatched(1).SessionID, domain.SlotReleased, "outcome_unknown"); err != nil {
+		t.Fatal(err)
+	}
+	goal := newGoal(t, h, "整理一批", viaLocal)
+	batch := chat(t, h, "整理一批", map[string]string{"harness": "cc", "cwd": "/work/site", "mission_id": string(goal)})
+	mac.done(mac.dispatched(2))
+	of := produce(batch.ThreadID, "目标里的一件", 1)
+	other := chat(t, h, "再来一批", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	mac.done(mac.dispatched(3))
+	last, before := "", ""
+	for i := range many {
+		before, last = last, produce(other.ThreadID, fmt.Sprint("第 ", i, " 件"), each)
+	}
+	const all = many + 2
+
+	t.Run("its own page", func(t *testing.T) {
+		var page resultView
+		read(t, "/"+oldest, &page)
+		if page.ID != oldest || page.State != resultOwner || len(page.Products) != each || page.Products[0].Checked != "看过" {
+			t.Fatalf("%+v", page)
+		}
+		// He goes from what waits for him on to the latest that is done.
+		if page.Before != nil || page.After == nil || string(page.After.ID) != last {
+			t.Fatalf("beside it: %+v %+v", page.Before, page.After)
+		}
+		read(t, "/"+last, &page)
+		if page.Before == nil || string(page.Before.ID) != oldest || page.After == nil || string(page.After.ID) != before {
+			t.Fatalf("beside the latest: %+v %+v", page.Before, page.After)
+		}
+	})
+	t.Run("all", func(t *testing.T) {
+		var list resultList
+		read(t, "", &list)
+		if len(list.Results) != all {
+			t.Fatalf("%d of %d", len(list.Results), all)
+		}
+		for _, r := range list.Results {
+			if len(r.Products) == 0 || r.State != resultDone && r.ID != oldest {
+				t.Fatalf("lost its products: %+v", r)
+			}
+		}
+		var n struct{ Count int }
+		if read(t, "/count", &n); n.Count != all {
+			t.Fatalf("counted %d of %d", n.Count, all)
+		}
+	})
+	t.Run("the top of the list", func(t *testing.T) {
+		var list resultList
+		read(t, "?limit=40", &list)
+		if len(list.Results) != 40 || !slices.Equal(list.Groups, []resultGroup{{resultOwner, 1}, {resultDone, all - 1}}) {
+			t.Fatalf("%d %+v", len(list.Results), list.Groups)
+		}
+		if r := list.Results[39]; r.ID != oldest || r.State != resultOwner || r.Unchecked != "真机" {
+			t.Fatalf("what waits for him: %+v", r)
+		}
+		w := webCall(t, h, "GET", "/api/v1/results?limit=40", nil, viaLocal)
+		if body := w.Body.String(); strings.Contains(body, `"checked"`) || strings.Contains(body, `"result_id"`) || len(body) > 60_000 {
+			t.Fatalf("%d bytes: %.900s", len(body), body)
+		}
+	})
+	t.Run("search", func(t *testing.T) {
+		for _, words := range []string{"最早的一件 产物 3", "napkin 最早", "断在半路", " 最早的一件 "} {
+			var list resultList
+			read(t, "?limit=40&q="+url.QueryEscape(words), &list)
+			if len(list.Results) != 1 || list.Results[0].ID != oldest || !slices.Equal(list.Groups, []resultGroup{{resultOwner, 1}}) {
+				t.Errorf("%s: %+v", words, list)
+			}
+		}
+		var list resultList
+		if read(t, "?limit=40&q=NAPKIN", &list); len(list.Results) != 40 || list.Groups[1].Count != all-1 {
+			t.Errorf("%d %+v", len(list.Results), list.Groups)
+		}
+		if read(t, "?limit=40&q=none", &list); len(list.Results) != 0 || len(list.Groups) != 0 {
+			t.Errorf("%+v", list)
+		}
+	})
+	t.Run("what its mission made", func(t *testing.T) {
+		var list resultList
+		if read(t, "?mission="+string(goal), &list); len(list.Results) != 1 || list.Results[0].ID != of {
+			t.Fatalf("%+v", list)
+		}
+	})
+	t.Run("the progress page", func(t *testing.T) {
+		var list resultList
+		read(t, "?for=progress", &list)
+		if list.Made != all-1 || len(list.Results) < latestMade || len(list.Results) > latestMade+1 || list.Results[0].ID != last || slices.ContainsFunc(list.Results, func(r listedResult) bool { return r.ID == oldest }) {
+			t.Fatalf("%d made, %d sent", list.Made, len(list.Results))
+		}
+		if err := switchDesk(t.Context(), h, true); err != nil {
+			t.Fatal(err)
+		}
+		if read(t, "?for=progress", &list); !slices.ContainsFunc(list.Results, func(r listedResult) bool { return r.ID == oldest }) {
+			t.Fatal("the desk has a row for the oldest")
+		}
+	})
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -23,6 +24,7 @@ type Result struct {
 	Closed  string           `json:"closed,omitempty"`     // by his word: ResultDone or ResultDropped
 	Guessed bool             `json:"-"`                    // generated for a product, not a separately named result
 	Reached bool             `json:"-"`                    // the mission is completed
+	Made    bool             `json:"-"`                    // something came of it
 	Project string           `json:"project_id,omitempty"`
 	At      time.Time        `json:"at"`
 	Changed time.Time        `json:"changed_at"`
@@ -149,12 +151,33 @@ func (s *Store) ChangeResult(ctx context.Context, id string, title, closed *stri
 // What is only what he set up goes out of his lists with the mission that he deletes.
 const notPutAway = ` AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND ` + missionState + `='archived' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id))`
 
-// Results lists them, the latest first, or only one. What others brought about is not his.
-func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND m.status='completed'),coalesce(t.project_id,''),r.created_at,r.changed_at,
-  coalesce((SELECT content FROM messages m WHERE m.thread_id=r.thread_id AND m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0 AND m.content<>'' AND coalesce(m.external_msg_id,'') NOT LIKE 'pick\_%' ESCAPE '\'
-    AND m.rowid<=coalesce((SELECT rowid FROM messages WHERE id=r.message_id),(SELECT min(rowid) FROM messages WHERE thread_id=r.thread_id AND sender_type='user')) ORDER BY length(m.content)<8,m.rowid DESC LIMIT 1),'')
- FROM results r LEFT JOIN threads t ON t.id=r.thread_id WHERE (?1='' OR r.id=?1) AND (r.thread_id='' OR `+hisOwn+`)`+notPutAway+` ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500`, id)
+const (
+	// What others brought about is not his.
+	hisResults = ` FROM results r LEFT JOIN threads t ON t.id=r.thread_id WHERE (r.thread_id='' OR ` + hisOwn + `)` + notPutAway
+	// His words that one began with.
+	resultSaid = `coalesce((SELECT content FROM messages m WHERE m.thread_id=r.thread_id AND m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0 AND m.content<>'' AND coalesce(m.external_msg_id,'') NOT LIKE 'pick\_%' ESCAPE '\'
+    AND m.rowid<=coalesce((SELECT rowid FROM messages WHERE id=r.message_id),(SELECT min(rowid) FROM messages WHERE thread_id=r.thread_id AND sender_type='user')) ORDER BY length(m.content)<8,m.rowid DESC LIMIT 1),'')`
+	// The conversations of each: where it began, of its mission, and where something was made for it.
+	resultIn = `(SELECT id result,thread_id thread FROM results UNION SELECT r.id,t.id FROM results r JOIN threads t ON t.mission_id=r.mission_id WHERE r.mission_id<>''
+ UNION SELECT result_id,thread_id FROM products WHERE result_id<>'')`
+)
+
+// Results reads whole ones by their IDs, the latest first.
+func (s *Store) Results(ctx context.Context, ids ...string) ([]Result, error) {
+	const these = `SELECT value FROM json_each(?1)`
+	return s.results(ctx, resultSaid, ` AND r.id IN (`+these+`)`, productFields, these, jsonList(ids))
+}
+
+// ResultOutlines are all of them, the latest first, to tell how far each is. The long texts
+// are left out, and so are the products and the conversations of those that he has closed.
+func (s *Store) ResultOutlines(ctx context.Context) ([]Result, error) {
+	return s.results(ctx, `''`, ``, `'',thread_id,'','','',kind,'','','','','','','','[]',0,0,0,'','',state,0,'','','','',created_at,'',result_id,''`, `SELECT id FROM results WHERE closed=''`, `[]`)
+}
+
+// results reads his results where that holds, with these fields of the products and with
+// the conversations of those that parts selects.
+func (s *Store) results(ctx context.Context, said, where, fields, parts, ids string) ([]Result, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.closed,EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND m.status='completed'),EXISTS(SELECT 1 FROM products WHERE result_id=r.id),coalesce(t.project_id,''),r.created_at,r.changed_at,`+said+hisResults+where+` ORDER BY r.changed_at DESC,r.rowid DESC`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +187,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 	for rows.Next() {
 		var r Result
 		var begun, changed string
-		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Reached, &r.Project, &begun, &changed, &r.Said); err != nil {
+		if err = rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &r.Closed, &r.Reached, &r.Made, &r.Project, &begun, &changed, &r.Said); err != nil {
 			return nil, err
 		}
 		r.At, r.Changed, r.Said, r.Threads, r.Products = parseTime(begun), parseTime(changed), publicMessageText(r.Said), []ResultThread{}, []Product{}
@@ -174,7 +197,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	made, err := s.products(ctx, `WHERE (?='' OR result_id=?) AND result_id<>''`, id, id)
+	made, err := s.products(ctx, fields, `WHERE result_id IN (`+parts+`)`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -183,9 +206,7 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 			out[i].Products = append(out[i].Products, p)
 		}
 	}
-	names, err := s.reader.QueryContext(ctx, `SELECT r.id,t.id,t.title FROM results r JOIN threads t ON t.id=r.thread_id WHERE ?1='' OR r.id=?1
- UNION SELECT r.id,t.id,t.title FROM results r JOIN threads t ON t.mission_id=r.mission_id WHERE r.mission_id<>'' AND (?1='' OR r.id=?1)
- UNION SELECT p.result_id,t.id,t.title FROM products p JOIN threads t ON t.id=p.thread_id WHERE p.result_id<>'' AND (?1='' OR p.result_id=?1) ORDER BY 2`, id)
+	names, err := s.reader.QueryContext(ctx, `SELECT result,t.id,t.title FROM `+resultIn+` JOIN threads t ON t.id=thread WHERE result IN (`+parts+`) ORDER BY 2`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +222,54 @@ func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
 		}
 	}
 	return out, names.Err()
+}
+
+// CountResults is how many he has. What he dropped is not on his list.
+func (s *Store) CountResults(ctx context.Context) (n int, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT count(*)`+hisResults+` AND r.closed<>'dropped'`).Scan(&n)
+	return n, err
+}
+
+// ResultsWith finds the ones with these words in a name, in what is said of them, in a
+// commit or in his own words.
+func (s *Store) ResultsWith(ctx context.Context, words string) (ids map[string]bool, err error) {
+	rows, err := s.reader.QueryContext(ctx, `WITH made AS (SELECT result_id,group_concat(title||' '||note||' '||commit_id,' ') words FROM products GROUP BY result_id),
+ names AS (SELECT result,group_concat(title,' ') words FROM `+resultIn+` JOIN threads ON id=thread GROUP BY result)
+ SELECT r.id,r.title||' '||r.summary,`+resultSaid+`,coalesce((SELECT words FROM made WHERE result_id=r.id),'')||' '||coalesce((SELECT words FROM names WHERE result=r.id),'')`+hisResults)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	ids = map[string]bool{}
+	for rows.Next() {
+		var id, name, said, made string
+		if err = rows.Scan(&id, &name, &said, &made); err != nil {
+			return nil, err
+		}
+		if strings.Contains(strings.ToLower(name+" "+publicMessageText(said)+" "+made), strings.ToLower(words)) {
+			ids[id] = true
+		}
+	}
+	return ids, rows.Err()
+}
+
+// ResultsIn finds the ones that these conversations have to do with, and which of them do.
+func (s *Store) ResultsIn(ctx context.Context, threads []domain.ThreadID) (map[string][]domain.ThreadID, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT result,thread FROM `+resultIn+` WHERE thread IN (SELECT value FROM json_each(?))`, jsonList(threads))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	of := map[string][]domain.ThreadID{}
+	for rows.Next() {
+		var id string
+		var t domain.ThreadID
+		if err = rows.Scan(&id, &t); err != nil {
+			return nil, err
+		}
+		of[id] = append(of[id], t)
+	}
+	return of, rows.Err()
 }
 
 // ResultsBeside names the other results that came out of the same conversations.

@@ -2,7 +2,7 @@ import { ReviewLines } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import type { DeskMatter, ProgressSnapshot, WorkResult } from "@/api/client";
+import type { DeskMatter, ProgressSnapshot, ListedResult } from "@/api/client";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { linkClass, OwnerList, OwnerReceipt, ProgressCard } from "@/components/OwnerList";
 import { ResultRow } from "@/components/results/ResultRow";
@@ -17,7 +17,7 @@ const aliases: Record<string, string> = { outcome_unknown: "failed", waiting: "d
 /** A matter may have several operations or no progress item at all. Only
  * the desk decides which group it belongs to and how many to count. */
 export function DeskProgress({ data, items, results, now, show }: {
-  data: ProgressSnapshot; items: DeskMatter[]; results: WorkResult[]; now: number; show: string | null;
+  data: ProgressSnapshot; items: DeskMatter[]; results: ListedResult[]; now: number; show: string | null;
 }) {
   const [opened, setOpened] = useState<string[]>([]);
   const target = useRef<HTMLElement>(null);

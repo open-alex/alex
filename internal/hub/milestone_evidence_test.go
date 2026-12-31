@@ -52,11 +52,11 @@ func TestProductMilestones(t *testing.T) {
 			out := record()
 			read := func() *milestoneView {
 				t.Helper()
-				list, err := resultViews(ctx, h, out["result_id"].(string))
-				if err != nil || len(list) != 1 || list[0].Unchecked != "无真机" {
-					t.Fatalf("result %+v: %v", list, err)
+				one, err := oneResult(ctx, h, out["result_id"].(string))
+				if err != nil || one.Unchecked != "无真机" {
+					t.Fatalf("result %+v: %v", one, err)
 				}
-				return list[0].Standards
+				return one.Standards
 			}
 			if mode == "none" {
 				if len(out) != 3 || read() != nil || strings.Contains(goalState(ctx, h, mid), "alex_product") {

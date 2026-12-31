@@ -2,11 +2,11 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { useState } from "react";
-import { api, type Product } from "@/api/client";
+import { api, type ListedProduct, type Product } from "@/api/client";
 import { DiffLines } from "@/components/chat/DiffLines";
 
 /** 图片和录音录像，浏览器能直接放的那几种。 */
-export const mediaOf = (p: Product) => {
+export const mediaOf = (p: ListedProduct) => {
   const kind = p.content_type ?? "";
   if (!p.asset_id) return "";
   return /^image\/(png|jpeg|webp|gif)$/.test(kind) ? "picture" : kind.startsWith("video/") ? "video" : kind.startsWith("audio/") ? "audio" : "";

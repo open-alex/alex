@@ -2,14 +2,14 @@ import { ReviewLines } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { AppWindow, AudioLines, Code2, FileText, Film, Image, Lightbulb, Paperclip, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { Link } from "wouter";
-import { api, type DeskMatter, type Product, type WorkResult } from "@/api/client";
+import { api, type DeskMatter, type ListedProduct, type ListedResult } from "@/api/client";
 import { deskDetail } from "@/lib/desk";
 import { mediaOf } from "./ProductView";
 import "./results.css";
 
-export const past = (p: Product) => p.state === "replaced" || p.state === "dropped";
+export const past = (p: ListedProduct) => p.state === "replaced" || p.state === "dropped";
 
-export function kindOf(p: Product): { Icon: LucideIcon; name: string } {
+export function kindOf(p: ListedProduct): { Icon: LucideIcon; name: string } {
   switch (p.kind) {
     case "code": return { Icon: Code2, name: t`代码` };
     case "page": return { Icon: AppWindow, name: t`网页` };
@@ -23,7 +23,7 @@ export function kindOf(p: Product): { Icon: LucideIcon; name: string } {
 }
 
 /** 到哪一步，写成几个字。最近那件代码上线了没有，比「做完了」说得更准。 */
-export function resultState(r: WorkResult): { text: string; tone: "good" | "busy" | "bad" | "his" | "plain" } {
+export function resultState(r: ListedResult): { text: string; tone: "good" | "busy" | "bad" | "his" | "plain" } {
   if (r.closed === "dropped") return { text: t`不要了`, tone: "plain" };
   if (r.closed === "done") return { text: t`做完了`, tone: "good" };
   const now = r.products.filter((p) => !past(p)), code = now.filter((p) => p.kind === "code");
@@ -36,7 +36,7 @@ export function resultState(r: WorkResult): { text: string; tone: "good" | "busy
   }
 }
 
-function Thumb({ result: r }: { result: WorkResult }) {
+function Thumb({ result: r }: { result: ListedResult }) {
   const now = r.products.filter((p) => !past(p)), shown = now.find((p) => mediaOf(p) === "picture"), first = now[0] ?? r.products[0];
   const { Icon } = first ? kindOf(first) : { Icon: FileText };
   const code = now.filter((p) => p.kind === "code"), added = code.reduce((n, p) => n + (p.added ?? 0), 0), removed = code.reduce((n, p) => n + (p.removed ?? 0), 0);
@@ -50,7 +50,7 @@ function Thumb({ result: r }: { result: WorkResult }) {
 }
 
 /** 总览里的一件事项：看得到东西、一句话说成了什么、有哪几样、到哪一步。 */
-export function ResultRow({ result: r, matter }: { result: WorkResult; matter?: DeskMatter }) {
+export function ResultRow({ result: r, matter }: { result: ListedResult; matter?: DeskMatter }) {
   const state = resultState(r), kinds = new Map<string, { Icon: LucideIcon; n: number }>();
   for (const p of r.products.filter((p) => !past(p))) {
     const { Icon, name } = kindOf(p);

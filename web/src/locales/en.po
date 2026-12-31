@@ -11854,7 +11854,7 @@ msgstr "View exceptions"
 
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
-#. placeholder {0}: made.length
+#. placeholder {0}: list.made
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/pages/DeskProgress.tsx
