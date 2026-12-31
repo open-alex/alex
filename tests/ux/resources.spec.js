@@ -118,6 +118,47 @@ for (const width of [1440, 390]) {
   });
 }
 
+test.describe("设备清单 · 滚动和旋转", () => {
+  test.use({ entry: "domain", colorScheme: "dark" });
+
+  test("长清单按 End 后仍能看到最后一台的详情", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 720 });
+    const [local] = await nodes(request);
+    const many = Array.from({ length: 24 }, (_, i) => ({ ...local, ID: "nod_" + i, Name: "runner-" + i }));
+    await page.route("**/api/v1/nodes", route => route.fulfill({ json: { nodes: many } }));
+    await page.goto("/nodes");
+    const rows = page.locator("[data-node-row]");
+    await rows.first().click();
+    await page.keyboard.press("End");
+    await expect(rows.last()).toBeFocused();
+    await expect(rows.last()).toBeInViewport();
+    const detail = page.locator("[data-inspecting]");
+    await expect(detail.getByRole("heading", { name: "runner-23" })).toBeInViewport({ ratio: 1, timeout: 4000 });
+    await capture(page, "device-last");
+  });
+
+  test.describe("触屏", () => {
+    test.use({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+    test("横屏后详情抽屉仍然贴底，可以滚到维护操作再关闭", async ({ page }) => {
+      await page.goto("/nodes");
+      await page.locator('[data-node-row="local"]').tap();
+      const sheet = page.getByRole("dialog", { name: "local" });
+      await settledPanel(sheet);
+      await page.setViewportSize({ width: 700, height: 390 });
+      await settledPanel(sheet);
+      const bounds = await sheet.locator(".ui-dlgc__panel").boundingBox();
+      expect(Math.abs(bounds.y + bounds.height - 390)).toBeLessThanOrEqual(1);
+      expect(bounds.width).toBeCloseTo(700, 0);
+      const refresh = button(sheet, "刷新模型目录");
+      await refresh.scrollIntoViewIfNeeded();
+      await expect(refresh).toBeInViewport();
+      await capture(page, "device-landscape");
+      await button(sheet, "关闭").tap();
+      await expect(sheet).toHaveCount(0);
+    });
+  });
+});
+
 test("修改设备名和能力标签后刷新可见，不接受损坏的标签", async ({ page, request }) => {
   await page.goto("/nodes/" + (await nodes(request))[0].ID);
   await button(page, "名称和别名").click();
