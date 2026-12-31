@@ -670,8 +670,8 @@ msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} occurrences · {threads} chats"
 
 #: src/components/chat/ToolRunSummaryBar.tsx
-msgid "{failed} 次失败"
-msgstr "{failed} failed"
+#~ msgid "{failed} 次失败"
+#~ msgstr "{failed} failed"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "{files} 个文件"
@@ -1064,6 +1064,10 @@ msgstr "“{title}” is set aside"
 #: src/components/topics/TopicBar.tsx
 msgid "「{title}」的更多操作"
 msgstr "More for “{title}”"
+
+#: src/components/home/Desk.tsx
+msgid "「不用办了」只是把这一条从这里划掉，不会停任何任务。"
+msgstr "“Dismiss” only removes the item from this list. It does not stop any task."
 
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」会私聊你一张卡片。"
@@ -1510,7 +1514,6 @@ msgid "上下文：{filled}"
 msgstr "Context: {filled}"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "上传中…"
 msgstr "Uploading…"
 
@@ -5968,7 +5971,6 @@ msgid "备用 #{n}"
 msgstr "Fallback #{n}"
 
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/home/Steps.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -5998,7 +6000,6 @@ msgstr "Copy command and output"
 msgid "复制和导出包含筛选后的所有行"
 msgstr "Copy and export include all matching rows"
 
-#: src/components/chat/CopyButton.tsx
 #: src/components/home/Bubble.tsx
 msgid "复制回复内容"
 msgstr "Copy reply"
@@ -6855,7 +6856,6 @@ msgstr "Ran in {took}"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
-#: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -6976,8 +6976,8 @@ msgid "已打开：跑「{0}」，通过后提交到 {1}。"
 msgstr "On: runs “{0}”, then commits to {1}."
 
 #: src/components/chat/ToolRunSummaryBar.tsx
-msgid "已执行 {total} 次工具"
-msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
+#~ msgid "已执行 {total} 次工具"
+#~ msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
 
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
@@ -8174,6 +8174,7 @@ msgid "所在项目"
 msgstr "In projects"
 
 #. placeholder {0}: item.title
+#. placeholder {0}: item.unsent.title
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "所属对话：{0}"
@@ -8401,8 +8402,8 @@ msgstr "Running"
 
 #. placeholder {0}: steps.length
 #: src/components/chat/chatUtils.ts
-msgid "执行了 {0} 次操作"
-msgstr "Ran {0, plural, one {{0} action} other {{0} actions}}"
+#~ msgid "执行了 {0} 次操作"
+#~ msgstr "Ran {0, plural, one {{0} action} other {{0} actions}}"
 
 #: src/pages/ConnectorCard.tsx
 msgid "执行位置"
@@ -10142,8 +10143,8 @@ msgid "暂无可用设备"
 msgstr "No devices available"
 
 #: src/components/chat/ToolRunSummaryBar.tsx
-msgid "暂无工具调用明细。"
-msgstr "No tool call details yet."
+#~ msgid "暂无工具调用明细。"
+#~ msgstr "No tool call details yet."
 
 #: src/components/models/ExecSheet.tsx
 msgid "暂无已配对设备。"
@@ -11124,8 +11125,8 @@ msgid "检索"
 msgstr "Search"
 
 #: src/components/chat/chatUtils.ts
-msgid "检索了上下文"
-msgstr "Searched context"
+#~ msgid "检索了上下文"
+#~ msgstr "Searched context"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索历史消息"
@@ -11739,7 +11740,6 @@ msgid "汇总回复"
 msgstr "Combined reply"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "没传上的附件不会悄悄丢掉，移除它才能发送。"
 msgstr "An attachment that failed to upload is never dropped silently. Remove it to send."
 
@@ -13353,7 +13353,6 @@ msgstr "Remove"
 
 #. placeholder {0}: it.file.name
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "移除 {0}"
 msgstr "Remove {0}"
 
@@ -14020,8 +14019,8 @@ msgid "编辑{label}"
 msgstr "Edit {label}"
 
 #: src/components/chat/chatUtils.ts
-msgid "编辑了文件"
-msgstr "Edited files"
+#~ msgid "编辑了文件"
+#~ msgstr "Edited files"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "编辑关联"
@@ -15011,8 +15010,8 @@ msgid "读取中"
 msgstr "Reading"
 
 #: src/components/chat/chatUtils.ts
-msgid "读取了文件"
-msgstr "Read files"
+#~ msgid "读取了文件"
+#~ msgstr "Read files"
 
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
@@ -15282,8 +15281,8 @@ msgid "运行中"
 msgstr "Running"
 
 #: src/components/chat/chatUtils.ts
-msgid "运行了命令"
-msgstr "Ran commands"
+#~ msgid "运行了命令"
+#~ msgstr "Ran commands"
 
 #: src/components/chat/chatUtils.ts
 msgid "运行命令"
@@ -16463,6 +16462,10 @@ msgstr "Forget knowledge document"
 msgid "那句话会放回输入框。也可以在输入框下面选别的模型。"
 msgstr "Your message goes back to the input box. You can also pick another model below it."
 
+#: src/components/home/Desk.tsx
+msgid "那条对话"
+msgstr "that conversation"
+
 #: src/pages/CapabilityList.tsx
 msgid "部分启用"
 msgstr "Partly on"
@@ -16679,7 +16682,6 @@ msgid "附件、引用和其他选项"
 msgstr "Attachments, quote and more"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "附件传完就能发送。"
 msgstr "You can send once the attachments finish uploading."
 

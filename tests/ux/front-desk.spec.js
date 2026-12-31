@@ -159,8 +159,14 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(mine(page, "选了「表格」")).toBeVisible();
       await page.goto("/settings?section=desk");
       const inbox = page.locator("[data-desk-inbox]");
-      await inbox.getByRole("button", { name: /^总台/ }).click();
       const unhandled = inbox.locator("[data-desk-item=unhandled]").filter({ hasText: "查一下发票抬头" });
+      // 设置页用不到首页那套样式：标题和按钮各占一行字的高度，页面不横向撑破。
+      const height = async (part) => (await part.boundingBox()).height;
+      expect(await height(inbox.getByRole("heading", { name: /^总台/ }))).toBeLessThan(28);
+      expect(await height(unhandled.getByRole("button", { name: "不用办了" }))).toBeLessThan(40);
+      await expect(unhandled.getByRole("button", { name: "不用办了" })).toBeInViewport();
+      await expect(inbox.locator("svg")).toHaveCount(0);
+      await capture(page, "desk-inbox");
       await unhandled.getByRole("button", { name: "不用办了" }).click();
       await expect(unhandled).toHaveCount(0);
     });

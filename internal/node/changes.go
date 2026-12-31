@@ -327,7 +327,7 @@ func (d *Daemon) readTurnChanges(ctx context.Context, sid domain.SessionID, of, 
 		}
 		if out.ReadOnly {
 			diff.ReadOnly = true
-			diff.UndoNote = say.T("这台设备只能查看改动，放回要在设备上做")
+			diff.UndoNote = say.T("页面上放不回你的目录，要交付就到这条对话里说一声")
 		}
 		return diff, err
 	}
