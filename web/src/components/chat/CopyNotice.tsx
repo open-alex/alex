@@ -1,12 +1,11 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
 import { api, type CopyInfo } from "@/api/client";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { agreesTo, awaitsReturn, looksFirst, onlyCommits } from "./chatUtils";
 
-/** 这条对话改在一份副本里。你的目录里现在还没有这些改动，所以一直说着，旁边就能放回去。放回去以后的结果写在对话里。已提交到仓库分支的，写明在哪个分支。换过目录或设备，之前那份没放回的也一直列着。 */
+/** 运行中由目录入口标明副本。需要处理的改动和之前目录的副本保留操作入口。 */
 export function CopyNotice({ copy, now, busy, onLook }: {
   copy: CopyInfo;
   /** 对话现在就在这一份里做。 */
@@ -17,7 +16,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
 }) {
   const qc = useQueryClient();
   const queryKey = ["worktree-diff", copy.session_id];
-  const { data: diff, dataUpdatedAt, error, isFetching } = useQuery({ queryKey, queryFn: () => api.worktreeDiff(copy.session_id), retry: false });
+  const { data: diff, error, isFetching } = useQuery({ queryKey, queryFn: () => api.worktreeDiff(copy.session_id), retry: false });
   const putBack = useMutation({
     mutationFn: () => api.worktreeMerge(copy.session_id, false, agreesTo(diff)),
     onSettled: () => Promise.all([["thread"], ["threads"], queryKey].map((queryKey) => qc.invalidateQueries({ queryKey }))),
@@ -27,22 +26,21 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   const pending = awaitsReturn(diff);
   const nothing = diff && !pending;
   const saved = nothing && diff.saved_branch;
-  const working = now && busy; // 做到一半，之前看到的改动已经不准了
-  const worked = useRef(0);
-  useEffect(() => {
-    if (working) worked.current = Date.now();
-  });
   if (diff && !diff.isolated) return null;
-  // 页面上放不回的设备，副本里没东西可交付时他什么也做不了，做到一半也不占一条。
-  if (diff?.read_only && !awaitsReturn(diff) && !diff.saved_branch) return null;
-  // 只问了问题的，副本里没有什么要放的，不占一条。刚做完还没数出来的先留着，免得没了又回来。
+  if (diff?.read_only && !pending && !saved) return null;
+
   const unseen = !!error && !diff;
-  const counting = worked.current > 0 && dataUpdatedAt <= worked.current;
-  if (now && !working && !copy.waits && !pending && !saved && !unseen && !counting) return null;
+  // 只有服务端确认已排队，才说会自动放回。冲突和错误仍然需要在原处说明。
+  const attention = diff?.read_only || clash.length > 0 || unseen || putBack.isError;
+  const waiting = copy.waits && !attention && !saved ? t`另一条对话结束后自动放回` : "";
+  if (now && waiting) return <p data-copy-notice="now" role="status" className="hm-note">{waiting}</p>;
+  if (now && !attention && !saved && (busy || !pending)) return null;
 
   const commits = onlyCommits(diff) && diff!.ahead_count;
-  const title = working && !diff?.read_only ? t`正在一份副本里做，做完再放回你的目录` : saved ? t`改动已提交到分支 ${saved}` : copy.waits && !diff?.read_only ? t`等你目录里的另一条对话做完，就自动放回去` : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交` : now
-    ? pending || unseen ? t`改在一份副本里，还没放回你的目录` : t`这条对话在一份副本里做`
+  const title = saved ? t`改动已提交到分支 ${saved}`
+    : waiting ? waiting
+    : commits ? t`文件都在你的目录里了，副本里还有 ${commits} 个提交`
+    : now ? t`改在一份副本里，还没放回你的目录`
     : nothing ? t`之前用的那份副本还在，没有要放回去的改动` : t`之前改在另一份副本里，还没放回你的目录`;
   const some = clash.slice(0, 2);
   return (
@@ -51,7 +49,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
       <div className="companion-orow-copy">
         <b role="status">{title}</b>
         <span className="hm-sub">
-          {!working && pending && files > 0 && <>{t`${files} 个文件`} · </>}
+          {!(now && busy) && pending && files > 0 && <>{t`${files} 个文件`} · </>}
           {!now && <>{t`设备 ${copy.node_name}`} · </>}
           {t`你的目录`}{" "}<span className="hm-path">{diff?.repo_root || copy.cwd}</span>
         </span>
