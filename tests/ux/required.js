@@ -168,7 +168,7 @@ export default class RequiredFlows {
       "域名 groups.spec.js": 5,
       "home-options.spec.js": 4,
       "home-task-card.spec.js": 6,
-      "light.spec.js": 2,
+      "light.spec.js": 3,
       "old-tab.spec.js": 2,
       "look.spec.js": 10,
       "menu.spec.js": 11,

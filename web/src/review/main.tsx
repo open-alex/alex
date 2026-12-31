@@ -1,4 +1,3 @@
-import "@/i18n";
 import { t } from "@lingui/core/macro";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";

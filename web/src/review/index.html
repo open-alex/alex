@@ -9,6 +9,9 @@
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="./main.tsx"></script>
+    <script type="module">
+      import { words } from "../i18n";
+      words.then(() => import("./main.tsx"));
+    </script>
   </body>
 </html>
