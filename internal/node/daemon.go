@@ -74,6 +74,7 @@ type Daemon struct {
 	moving         sync.Map        // a lock for each session's changes
 	cfg            DaemonConfig
 	journal        *Journal
+	pump           pump // what turns have to tell, in order
 	closed         bool
 	watchdog       *Watchdog
 	beat, silence  time.Duration
@@ -220,7 +221,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 		_ = ad.Close(ctx)
 	}
 	idle := make(chan struct{})
-	go func() { d.jobs.Wait(); close(idle) }()
+	go func() { d.jobs.Wait(); d.pump.drain(); close(idle) }()
 	select {
 	case <-idle:
 	case <-ctx.Done():
@@ -1197,7 +1198,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		if err := d.bringFork(ctx, p); err != nil {
 			Log.Printf("%q begins %s with a note, not as a fork of %s: %v", d.cfg.NodeName, p.SessionID, p.Fork.Session, err)
 			p.LedgerBlock, p.Fork = p.Fork.Afresh(p.LedgerBlock), nil
-			d.handleAdapterEvent(ctx, protocol.AdapterEvent{SessionID: p.SessionID, Kind: "activity", ToolKind: protocol.ActivityNotice, Text: say.T("原会话没有打开，改用记录接着做。")})
+			d.recordAndSend(ctx, p.SessionID, protocol.EventActivityNote, map[string]any{"kind": protocol.ActivityNotice, "text": say.T("原会话没有打开，改用记录接着做。")})
 		}
 	}
 	if p.SkillDigest != "" && box == d {
@@ -1261,7 +1262,8 @@ func (d *Daemon) pumpAdapterEvents(ctx context.Context, ad protocol.HarnessAdapt
 			if !ok {
 				return
 			}
-			d.handleAdapterEvent(ctx, ev)
+			d.watchdog.Heartbeat(ev.SessionID)
+			d.pump.put(ev, func(ev protocol.AdapterEvent) { d.handleAdapterEvent(ctx, ev) })
 		}
 	}
 }
@@ -1302,8 +1304,8 @@ func (d *Daemon) changedSince(ctx context.Context, sid domain.SessionID, began s
 	return out, err
 }
 
+// handleAdapterEvent is called from the line of the conversation, see pump.
 func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEvent) {
-	d.watchdog.Heartbeat(ev.SessionID)
 	ev = adapter.AsUsedUp(d.ending(ev))
 	over := map[string]any{}
 	if ev.Kind == "completed" || ev.Kind == "error" {
@@ -1316,7 +1318,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.mu.Lock()
 		dir := d.access[ev.SessionID].dir
 		d.mu.Unlock()
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
+		d.record(ctx, ev.SessionID, protocol.EventSessionStarted, map[string]any{
 			"cli_session_ref": ev.CLISessionID,
 			"cli_resume_cmd":  ev.CLIResumeCmd,
 			// Without it the Hub takes the device for one that does not know auto.
@@ -1325,10 +1327,10 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"work_dir":        dir,
 		})
 	case "delta":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
+		d.record(ctx, ev.SessionID, protocol.EventAssistantDelta, map[string]any{"text": ev.Text, "part": ev.Part})
 	case "tool_started":
 		d.git.edits(ev)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
+		d.record(ctx, ev.SessionID, protocol.EventToolStarted, map[string]any{
 			"scope":         protocol.MaskScope(ev.Scope),
 			"id":            ev.ToolCallID,
 			"kind":          ev.ToolKind,
@@ -1346,7 +1348,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		d.mu.Lock()
 		cwd := d.access[ev.SessionID].dir
 		d.mu.Unlock()
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventToolCompleted, map[string]any{
+		d.record(ctx, ev.SessionID, protocol.EventToolCompleted, map[string]any{
 			"scope":          protocol.MaskScope(ev.Scope),
 			"pictures":       d.keepPictures(ev.SessionID, cwd, ev.Pictures),
 			"id":             ev.ToolCallID,
@@ -1367,7 +1369,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		if ev.ErrorClass != "" {
 			payload["error_class"], payload["resets_at"], payload["text"] = ev.ErrorClass, ev.ResetsAt, protocol.ScrubReport(ev.Text)
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventActivityNote, payload)
+		d.record(ctx, ev.SessionID, protocol.EventActivityNote, payload)
 	case "message":
 		if len(ev.Text) > domain.MaxSpokenBytes {
 			ev.Text = strings.ToValidUTF8(ev.Text[:domain.MaxSpokenBytes], "") + say.T("\n\n……（后面太长，没有再存）")
@@ -1377,20 +1379,20 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		if ev.GoesOn {
 			said["goes_on"], said["unfinished"] = true, ev.Unfinished
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventAssistantMessage, said)
+		d.record(ctx, ev.SessionID, protocol.EventAssistantMessage, said)
 	case "approval":
 		if d.approveInspection(ctx, ev) {
 			return
 		}
 		d.watchdog.SetStatus(ev.SessionID, domain.SessionWaitingApproval)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventApprovalRequested, map[string]any{
+		d.record(ctx, ev.SessionID, protocol.EventApprovalRequested, map[string]any{
 			"approval_id": ev.ApprovalID,
 			"kind":        ev.ApprovalKind,
 			"payload":     protocol.MaskApproval(ev.ApprovalBody),
 		})
 	case "usage":
 		cost, reported := protocol.UsageCost(ev.CostUSD, ev.CostReported)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
+		d.record(ctx, ev.SessionID, protocol.EventUsageReported, map[string]any{
 			"model":          ev.Model,
 			"input_tokens":   ev.InputTokens,
 			"cached_tokens":  ev.CachedTokens,
@@ -1403,13 +1405,13 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 			"prefix_reused":  ev.PrefixReused,
 		})
 	case "quota":
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventQuotaReported, map[string]any{"windows": ev.Quota})
+		d.record(ctx, ev.SessionID, protocol.EventQuotaReported, map[string]any{"windows": ev.Quota})
 	case "compacted":
 		d.told.forget(ev.SessionID)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{"compaction": ev.Compaction})
+		d.record(ctx, ev.SessionID, protocol.EventContextCompacted, map[string]any{"compaction": ev.Compaction})
 	case "completed":
 		d.watchdog.Untrack(ev.SessionID)
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, over))
+		d.record(ctx, ev.SessionID, protocol.EventSessionCompleted, d.endPayload(ctx, ev.SessionID, over))
 	case "error":
 		if ev.ErrorClass.Limited() {
 			d.watchdog.SetStatus(ev.SessionID, domain.SessionPausedQuota)
@@ -1420,7 +1422,7 @@ func (d *Daemon) handleAdapterEvent(ctx context.Context, ev protocol.AdapterEven
 		if ev.ResetsAt != 0 {
 			over["resets_at"], over["resets_for"] = ev.ResetsAt, ev.ResetsFor
 		}
-		d.recordAndSend(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, over))
+		d.record(ctx, ev.SessionID, protocol.EventSessionError, d.endPayload(ctx, ev.SessionID, over))
 	}
 }
 
@@ -1430,7 +1432,13 @@ func (d *Daemon) observed(sid domain.SessionID) *observation {
 	return d.access[sid].change
 }
 
+// recordAndSend is for what the device itself has to tell of a conversation. It takes its
+// turn behind what the executor has told, and is on record when this returns.
 func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, eventType string, payload any) {
+	d.pump.wait(sessionID, func() { d.record(ctx, sessionID, eventType, payload) })
+}
+
+func (d *Daemon) record(ctx context.Context, sessionID domain.SessionID, eventType string, payload any) {
 	d.eventMu.Lock()
 	defer d.eventMu.Unlock()
 	d.mu.Lock()
@@ -1474,7 +1482,8 @@ func (d *Daemon) recordAndSend(ctx context.Context, sessionID domain.SessionID, 
 		}
 	}
 	b, _ := json.Marshal(payload)
-	seq, err := d.journal.AppendOutboundEvent(ctx, string(sessionID), eventType, string(b))
+	// What was said before this program was told to end is kept all the same.
+	seq, err := d.journal.AppendOutboundEvent(context.WithoutCancel(ctx), string(sessionID), eventType, string(b))
 	if err != nil {
 		Log.Printf("%q lost %s of %s, its journal took no more: %v", d.cfg.NodeName, eventType, sessionID, err)
 		return
