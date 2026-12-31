@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -481,6 +482,41 @@ func TestOnlyTheOwnersOwnConversationsAskForATitle(t *testing.T) {
 		if mac.wait(protocol.MethodAskOnce, i+1, &p); strings.Contains(p.Prompt, "报销单") {
 			t.Errorf("told what was said in a group:\n%s", p.Prompt)
 		}
+	}
+}
+
+// A short turn may be over before its title has come. The answer to that question is
+// waited for, since a second one would cost as much and name nothing.
+func TestAShortTurnAsksForItsTitleOnce(t *testing.T) {
+	h, old := ownerDesk(t)
+	old.drop()
+	asked := make(chan string, 9)
+	mac := newStopDevice(t, h, "study", func(d *stopDevice, _ *domain.Node) {
+		d.repos = []protocol.RepositoryIdentity{}
+		d.answer = func(msg protocol.WireMessage) any {
+			if msg.Method != protocol.MethodAskOnce {
+				return nil
+			}
+			asked <- msg.ID
+			return laterOn{}
+		}
+	})
+	res := chat(t, h, "税单怎么退回来了", nil)
+	first := <-asked
+	mac.ran(mac.dispatched(1), "税号填错了。")
+	rests(t, h, res.ThreadID)
+	select {
+	case <-asked:
+		t.Fatal("asked again before the first answer")
+	case <-time.After(200 * time.Millisecond):
+	}
+	raw, _ := json.Marshal(protocol.AskOnceResult{Text: `{"title":"报税退回的原因"}`, Input: 20, Output: 5})
+	mac.send(protocol.WireMessage{ID: first, Result: raw}, nil)
+	waitForCondition(t, 3*time.Second, func() bool { return mustThread(t, h, res.ThreadID).Title == "报税退回的原因" }, "the title")
+	select {
+	case <-asked:
+		t.Fatal("asked again although it has its title")
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 
