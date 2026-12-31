@@ -139,23 +139,31 @@ func TestTurnDelayDeskOnceAndRecovery(t *testing.T) {
 	r.mac.begins(task)
 	now := time.Now().Add(25 * time.Minute)
 	setTestNow(r.h, now)
-	for range 2 {
-		tendDesk(t.Context(), r.h)
+	// The rig tends the desk by itself too. A call that meets that one gives way.
+	tends := func(done func() bool, msg string) {
+		t.Helper()
+		waitForCondition(t, 5*time.Second, func() bool { tendDesk(t.Context(), r.h); return done() }, msg)
 	}
+	notices := func() []store.DeskEvent {
+		list, err := r.h.store.OpenDeskDelays(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	tends(func() bool { return len(notices()) > 0 }, "no notice")
+	tendDesk(t.Context(), r.h)
 	checkDelay(t, r.h, th, "silent", false)
-	open, err := r.h.store.OpenDeskDelays(t.Context())
-	if err != nil || len(open) != 1 || !open[0].Quiet() || len(r.turns(r.desk)) != 1 {
-		t.Fatalf("desk was woken or got duplicate notices: %+v %v", open, err)
+	open := notices()
+	if len(open) != 1 || !open[0].Quiet() || len(r.turns(r.desk)) != 1 {
+		t.Fatalf("desk was woken or got duplicate notices: %+v", open)
 	}
 	setTestNow(r.h, now.Add(askAfterNotice+time.Minute))
 	tendDesk(t.Context(), r.h)
 	checkDelay(t, r.h, th, "silent", true)
 	r.mac.event(task.SessionID, protocol.EventToolStarted, map[string]any{"id": "read", "kind": "command", "target": "ls"})
-	tendDesk(t.Context(), r.h)
+	tends(func() bool { return r.state(open[0].ID) == store.DeskSettled }, "stale inbox notice")
 	checkDelay(t, r.h, th, "", false)
-	if r.state(open[0].ID) != store.DeskSettled {
-		t.Fatal("stale inbox notice")
-	}
 	if len(r.turns(r.desk)) != 1 || len(r.turns(th)) != 1 || r.mac.count(protocol.MethodInterruptTurn) != 0 {
 		t.Fatal("unexpected wake, restart or stop")
 	}

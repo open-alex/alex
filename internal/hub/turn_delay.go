@@ -74,11 +74,11 @@ func (r *repeatedCalls) observe(s domain.ToolRun) {
 // observation window; its boundary never becomes part of an inbox key.
 func inspectTurn(ctx context.Context, h *Hub, d store.Delivery, now time.Time) (*turnDelay, error) {
 	it := d.Item
-	start := it.EnqueuedAt
+	began := it.EnqueuedAt
 	if d.State != "queued" && it.StartedAt != nil {
-		start = *it.StartedAt
+		began = *it.StartedAt
 	}
-	if it.StopAt != nil || start.IsZero() || now.Sub(start) < offlineAfter || now.Sub(h.startedAt) < offlineAfter {
+	if it.StopAt != nil || began.IsZero() || now.Sub(began) < offlineAfter || now.Sub(h.startedAt) < offlineAfter {
 		return nil, nil
 	}
 	sess, err := h.store.GetSession(ctx, it.SessionID)
@@ -104,33 +104,33 @@ func inspectTurn(ctx context.Context, h *Hub, d store.Delivery, now time.Time) (
 		if err != nil || now.Sub(h.startedAt) < timeToReturn || now.Sub(node.LastSeenAt) < offlineAfter {
 			return nil, err
 		}
-		if node.LastSeenAt.After(start) {
-			start = node.LastSeenAt
+		if node.LastSeenAt.After(began) {
+			began = node.LastSeenAt
 		}
-		return delay("offline", start, now, it.ID), nil
+		return delay("offline", began, now, it.ID), nil
 	}
 	observed := now.Sub(connected)
 	if hubAge := now.Sub(h.startedAt); hubAge < observed {
 		observed = hubAge
 	}
 	if d.State == "queued" {
-		if observed >= queueAfter && now.Sub(start) >= queueAfter {
-			return delay("queued", start, now, it.ID), nil
+		if observed >= queueAfter && now.Sub(began) >= queueAfter {
+			return delay("queued", began, now, it.ID), nil
 		}
 		return nil, nil
 	}
-	if observed < repeatAfter || now.Sub(start) < repeatAfter {
+	if observed < repeatAfter || now.Sub(began) < repeatAfter {
 		return nil, nil
 	}
 	sign, err := h.store.LastSign(ctx, it.ThreadID, it.SessionID)
-	if err != nil || sign.Kind == protocol.ActivityBackground && !sign.At.Before(start) {
+	if err != nil || sign.Kind == protocol.ActivityBackground && !sign.At.Before(began) {
 		return nil, err
 	}
 	steps, words, err := h.store.TurnActivity(ctx, it)
 	if err != nil {
 		return nil, err
 	}
-	last := start
+	last := began
 	if words.After(last) {
 		last = words
 	}
