@@ -37,6 +37,7 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { OwnerMissing, maskSecretId } from "./FeishuAccess";
 import { FeishuScan } from "./FeishuScan";
+import { PersonalFeishu } from "./PersonalFeishu";
 import { Groups } from "./Groups";
 import { useProfiles } from "./ProfilesPage";
 
@@ -379,6 +380,7 @@ export function ChannelsPage() {
 
       <div className="page-body">
         <div className="mx-auto flex max-w-[960px] flex-col gap-5">
+          <PersonalFeishu />
           {notice && (
             <div
               role="status"

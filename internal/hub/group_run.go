@@ -42,6 +42,7 @@ var (
 // groupDesk answers what is asked in groups. The questions are in the database,
 // so that none is lost; this knows what is being worked on right now.
 type groupDesk struct {
+	voice   sync.RWMutex
 	his     sync.Mutex // while the owner decides about one of them
 	mute    sync.Mutex // while he is told that nothing is answered
 	mu      sync.Mutex
@@ -95,6 +96,9 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 	if !group.ClosedAt.IsZero() {
 		return "the owner closed this group", nil
 	}
+	if !maySpeak(ctx, h, bot.scopeID(), ev.ChatID) {
+		return "another voice", nil
+	}
 	if _, err := groupJudge(ctx, h, judgePatience); err != nil {
 		feishu.Log("群 %s 里有人 @，没有回答: %v", ev.ChatID, err)
 		tellMute(ctx, h, bot, ev.ChatID, err)
@@ -105,7 +109,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 		return "", err
 	}
 	a := domain.GroupAsk{
-		Key: bot.key(ev.MessageID), Bot: bot.scopeID(), ChatID: ev.ChatID, Topic: cmp.Or(topic, ev.ThreadID, ev.RootID, ev.MessageID), MessageID: ev.MessageID, InTopic: ev.ThreadID != "",
+		Shared: sharedMessage(ev), Voice: botVoice(bot.scopeID(), main), Key: bot.key(ev.MessageID), Bot: bot.scopeID(), ChatID: ev.ChatID, Topic: cmp.Or(topic, ev.ThreadID, ev.RootID, ev.MessageID), MessageID: ev.MessageID, InTopic: ev.ThreadID != "",
 		QuotedID: ev.ParentID, Asker: ev.SenderID, Question: groupQuestion(ev), State: domain.AskWaiting, CreatedAt: h.now(),
 	}
 	n, told, err := h.store.AskedSince(ctx, ev.ChatID, ev.SenderID, h.now().Add(-time.Hour))
@@ -127,7 +131,7 @@ func hearGroup(ctx context.Context, h *Hub, main domain.FeishuConfig, ev FeishuI
 		}
 		client := h.botClient(ctx, a.Bot)
 		h.groups.aside(func() {
-			if _, err := feishu.PostToGroup(context.WithoutCancel(ctx), client, whereAsked(a), decide.TooMany(), "", a.ID); err != nil {
+			if _, err := postAsBot(context.WithoutCancel(ctx), h, client, whereAsked(a), decide.TooMany(), "", a.ID, a.Voice); err != nil {
 				feishu.Log("群 %s 问的太多，没能说一声: %v", a.ChatID, err)
 			}
 		})
@@ -198,6 +202,11 @@ func (d *groupDesk) nextAsk(ctx context.Context, h *Hub) {
 	}
 	for _, a := range open {
 		if d.jobs[a.ID] != nil {
+			continue
+		}
+		if !maySpeak(ctx, h, a.Bot, a.ChatID) || a.Voice != "" && a.Voice != botVoice(a.Bot, h.GetFeishuConfig(ctx)) {
+			a.State, a.EndedAt = domain.AskStopped, h.now()
+			_, _ = h.store.MoveAsk(ctx, a, domain.AskWaiting, domain.AskWorking)
 			continue
 		}
 		if h.now().Sub(a.CreatedAt) > askTooOld && h.now().Sub(a.StartedAt) > askTooOld { // the owner may have had it tried again
@@ -381,7 +390,7 @@ func answerGroup(ctx context.Context, h *Hub, j *groupJob) {
 	}
 	var post feishu.GroupPost
 	if err = nil; !a.Unasked || a.State != domain.AskFailed { // nobody there waits to hear that it cannot
-		post, err = feishu.PostToGroup(ctx, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try))
+		post, err = postAsBot(ctx, h, j.client, whereAsked(a), words, whom, fmt.Sprint(a.ID, "-", a.Try), a.Voice)
 	}
 	switch {
 	case ctx.Err() != nil:

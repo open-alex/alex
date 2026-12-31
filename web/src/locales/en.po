@@ -669,10 +669,6 @@ msgstr "{elsewhere} under Missions"
 msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} occurrences · {threads} chats"
 
-#: src/components/chat/ToolRunSummaryBar.tsx
-#~ msgid "{failed} 次失败"
-#~ msgstr "{failed} failed"
-
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "{failed} 未确认提交，请重新核对。其他设备的进度见设备列表。"
 msgstr "Could not confirm the update request for {failed}. Check again. See the device list for other updates."
@@ -1384,11 +1380,6 @@ msgstr "OS, architecture, hostname and installed CLIs (Codex / Claude / agy) are
 msgid "ou_xxx（只听这个账号的）"
 msgstr "ou_xxx (listen to this account only)"
 
-#: src/components/shell/pages.ts
-msgctxt "导航"
-msgid "机器人档案"
-msgstr "Bot profiles"
-
 #: src/pages/ExtensionCard.tsx
 msgid "Starlark 表达式"
 msgstr "Starlark expression"
@@ -1530,6 +1521,11 @@ msgstr "Upload failed"
 msgid "上次 {0}"
 msgstr "Last run: {0}"
 
+#. placeholder {0}: date(s.Updated)
+#: src/pages/PersonalFeishu.tsx
+msgid "上次同步 {0}"
+msgstr "Last sync {0}"
+
 #: src/pages/health/HealthPage.tsx
 msgid "上次告警"
 msgstr "Last alerts"
@@ -1572,6 +1568,11 @@ msgstr "Live"
 #: src/components/results/ProductView.tsx
 msgid "上线 {0}"
 msgstr "Live {0}"
+
+#. placeholder {0}: waitTime(reply)
+#: src/lib/desk.ts
+msgid "上线前的回复 · {0}"
+msgstr "Reply before release · {0}"
 
 #: src/components/Continuation.tsx
 msgid "上轮还有内容要核对，正在等执行位置。"
@@ -1893,6 +1894,14 @@ msgstr "somebody’s private matters"
 msgid "个人设置暂不可用"
 msgstr "Personal settings are unavailable for now"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。"
+msgstr "Personal records stay on the Hub, separate from bot permissions. Archiving alone is on by default. Register a permitted read-only source in feishu-sources.json on the collecting device first."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "个人飞书档案"
+msgstr "Personal Feishu archive"
+
 #: src/components/models/modelUtils.ts
 msgid "中"
 msgstr "Medium"
@@ -2139,6 +2148,10 @@ msgstr "Asks nothing and checks nothing"
 msgid "仅使用 Alex 导出的同模式主题 JSON。字体需在本机安装，导入不改变字号。"
 msgstr "Use a theme copied from Alex in the same mode. Fonts must be installed locally. Importing keeps your font sizes."
 
+#: src/pages/PersonalFeishu.tsx
+msgid "仅元信息"
+msgstr "Metadata only"
+
 #: src/pages/RepositoryTreeView.tsx
 msgid "仅发现"
 msgstr "Found only"
@@ -2175,6 +2188,10 @@ msgstr "View only {0}"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "仅查看本人主目录内会话仓库的元数据，不读取正文或授权执行。定时更新时不可用。"
 msgstr "Looks only at metadata of repositories used by sessions within your home directory; does not read content or authorize execution. Unavailable for scheduled updates."
+
+#: src/pages/Groups.tsx
+msgid "仅此机器人"
+msgstr "Only this bot"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
@@ -2296,6 +2313,10 @@ msgstr "Go on from here. The original stays as it is…"
 #: src/pages/ChatPage.tsx
 msgid "从这里接着说…"
 msgstr "Go on from here…"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "从连接后开始同步，已归档的内容进入 Hub 的加密存储和数据库备份。不授予代发权限。"
+msgstr "Sync starts at connection time. Records are encrypted in the Hub database and included in backups. This does not grant permission to send on your behalf."
 
 #: src/components/shell/pages.ts
 #: src/pages/OutsidePage.tsx
@@ -2965,6 +2986,11 @@ msgstr "Save project conventions, routines or reference material. How you like t
 msgid "保持私密"
 msgstr "Keep private"
 
+#. placeholder {0}: s.Days
+#: src/pages/PersonalFeishu.tsx
+msgid "保留 {0} 天"
+msgstr "Retained for {0} days"
+
 #: src/components/MissionActions.tsx
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 msgstr "Keeps the original chat. After saving you can continue from the mission; no message is sent automatically."
@@ -2972,6 +2998,10 @@ msgstr "Keeps the original chat. After saving you can continue from the mission;
 #: src/pages/MissionsPage.tsx
 msgid "保留原目标和约束。保存新版本后需要重新确认验收条件。"
 msgstr "The original goal and constraints are kept. After saving a new version, confirm the acceptance criteria again."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "保留天数"
+msgstr "Days to keep"
 
 #: src/pages/KnowledgePage.tsx
 msgid "保留旧版本供追溯。原有可见范围不变。"
@@ -3198,6 +3228,10 @@ msgstr "Stopping or unbinding also disconnects the bots of all profiles."
 msgid "停止自动推进"
 msgstr "Stop automatic continuation"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "停止规则"
+msgstr "Stop rule"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "停止识别"
 msgstr "Stop"
@@ -3230,6 +3264,15 @@ msgstr "Whether remote upgrades are allowed stays as it was."
 #: src/components/nodes/NodeRestart.tsx
 msgid "允许从总台远程升级"
 msgstr "Allow remote upgrades from the Hub"
+
+#. placeholder {0}: preview.DocIDs.join(", ")
+#: src/pages/PersonalFeishu.tsx
+msgid "允许归档正文的文档编号：{0}"
+msgstr "Document IDs approved for full text: {0}"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "允许本人网页对话的 Agent 检索此档案"
+msgstr "Allow the agent in my web conversations to search this archive"
 
 #: src/pages/SkillCard.tsx
 msgid "允许随说明发送只读文本"
@@ -3347,6 +3390,10 @@ msgstr "How entrances and devices connect"
 msgid "全局指令"
 msgstr "Global instructions"
 
+#: src/pages/Groups.tsx
+msgid "全群静默"
+msgstr "Group muted"
+
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "全选"
 msgstr "Select all"
@@ -3429,6 +3476,10 @@ msgstr "All statuses"
 #: src/pages/NodeDirectories.tsx
 msgid "全部目录"
 msgstr "All directories"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "全部获准的会话"
+msgstr "All permitted chats"
 
 #: src/components/shell/Tree.tsx
 #: src/pages/CapabilityList.tsx
@@ -4767,6 +4818,10 @@ msgstr "Send test message"
 msgid "发送消息"
 msgstr "Send message"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "发送结果未知，请核对原群，不要重复发送。"
+msgstr "Delivery unknown. Check the original group before taking any further action."
+
 #: src/components/topics/TopicMenu.tsx
 msgid "取回"
 msgstr "Bring back"
@@ -4801,6 +4856,7 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/PermissionCard.tsx
+#: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfileBot.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProgressPage.tsx
@@ -4867,6 +4923,10 @@ msgstr "Another mission is done"
 msgid "另一条对话结束后自动放回"
 msgstr "Changes will be applied automatically when the other chat finishes"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "另写一份给群里的摘要"
+msgstr "Write a separate group summary"
+
 #: src/pages/ChatPage.tsx
 msgid "另外问一句，不打断原来那条…"
 msgstr "Ask one more thing, the other one goes on…"
@@ -4874,6 +4934,11 @@ msgstr "Ask one more thing, the other one goes on…"
 #: src/pages/ChatPage.tsx
 msgid "另外问一句…"
 msgstr "Ask aside…"
+
+#. placeholder {0}: preview.HistoryDays
+#: src/pages/PersonalFeishu.tsx
+msgid "另导入最近 {0} 天的聊天记录，保留天数不能更短。"
+msgstr "Also import the last {0} days of chat history. Retention must cover this period."
 
 #: src/pages/ProjectRecognition.tsx
 msgid "另开一条只读的对话来找。项目说明、仓库信息和依赖线索会交给当前模型服务，可能消耗订阅额度。"
@@ -4923,6 +4988,10 @@ msgstr "Save the investigation goal and acceptance criteria. You decide when to 
 msgid "只关现在列着的"
 msgstr "Only the ones listed now"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "只列出指定发言机器人的群。下一步核对内容，确认后才发送。"
+msgstr "Only groups with a designated bot are listed. Review first, then confirm to send."
+
 #: src/pages/ProjectsPage.tsx
 msgid "只列出未归类的事项，关联时不会自动执行。"
 msgstr "Lists only uncategorized missions. Linking does not run anything."
@@ -4952,6 +5021,10 @@ msgstr "Loaded on demand, and only for supported private-context requests. Perso
 #: src/components/TriggerDrawer.tsx
 msgid "只在网页看"
 msgstr "Web page only"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "只填写可以发给群成员的内容"
+msgstr "Include only information you can share with this group"
 
 #: src/components/chat/TakeOver.tsx
 msgid "只开命令行"
@@ -5109,6 +5182,10 @@ msgstr "May explain them"
 #: src/pages/ProfileEditor.tsx
 msgid "可以讲代码细节"
 msgstr "May explain code details"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "可公开的摘要"
+msgstr "Summary for the group"
 
 #: src/pages/MissionsPage.tsx
 msgid "可关联对话"
@@ -5305,6 +5382,10 @@ msgstr "How many tasks at once"
 #: src/pages/NewDirectory.tsx
 msgid "同时初始化 Git"
 msgstr "Initialise Git too"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "同步已开启"
+msgstr "Sync on"
 
 #: src/pages/health/model.ts
 msgid "同盘快照无法防止整盘损坏"
@@ -5735,7 +5816,7 @@ msgstr "Under “Permission management → Bulk import/export”, paste the JSON
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "Connect and manage Feishu on the Channels page."
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "在做"
 msgstr "In progress"
 
@@ -6097,9 +6178,9 @@ msgid "天"
 msgstr "days"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/home/DeskList.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
+#: src/lib/desk.ts
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/NodeDetailPage.tsx
@@ -6493,6 +6574,10 @@ msgstr "No runs yet."
 msgid "尚未发布"
 msgstr "Not published yet"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "尚未同步"
+msgstr "Not synced yet"
+
 #: src/pages/SettingsPage.tsx
 msgid "尚未填写称呼"
 msgstr "No name entered yet"
@@ -6620,10 +6705,15 @@ msgstr "Sidebar"
 msgid "左侧栏 (⌘B)"
 msgstr "Sidebar (⌘B)"
 
+#: src/components/chat/TableReader.tsx
+msgid "左右滑动查看更多"
+msgstr "Swipe sideways to see more"
+
 #: src/components/home/Publishing.tsx
 #: src/components/Products.tsx
 #: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
+#: src/pages/MissionsPage.tsx
 msgid "已上线"
 msgstr "Live"
 
@@ -6647,7 +6737,7 @@ msgstr "Live, still waiting for it to get into {branch}"
 msgid "已中断"
 msgstr "Interrupted"
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "已交付"
 msgstr "Delivered"
 
@@ -6839,6 +6929,10 @@ msgstr "Creation was canceled or denied"
 msgid "已同步修订 {0}"
 msgstr "Synced revision {0}"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "已同步的范围内没有匹配记录。"
+msgstr "No matching records in synced history."
+
 #: src/pages/ChannelsPage.tsx
 msgid "已启动"
 msgstr "Started"
@@ -6862,8 +6956,8 @@ msgid "已启用本机话题分类器，保存时会核对先前的前提。只�
 msgstr "Local topic classification is enabled. Saving will check earlier assumptions. Suggestions never change your decisions."
 
 #: src/components/chat/threadActivity.ts
-#: src/components/home/DeskList.tsx
 #: src/components/shell/twigs.ts
+#: src/lib/desk.ts
 msgid "已回复"
 msgstr "Replied"
 
@@ -7004,10 +7098,6 @@ msgstr "On: runs “{0}”, commits nothing."
 msgid "已打开：跑「{0}」，通过后提交到 {1}。"
 msgstr "On: runs “{0}”, then commits to {1}."
 
-#: src/components/chat/ToolRunSummaryBar.tsx
-#~ msgid "已执行 {total} 次工具"
-#~ msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
-
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
 msgstr "Approved"
@@ -7033,6 +7123,10 @@ msgstr "Denied"
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已拒绝「{name}」"
 msgstr "Denied “{name}”"
+
+#: src/pages/Groups.tsx
+msgid "已指定其他身份"
+msgstr "Another identity is assigned"
 
 #: src/components/chat/MarkdownMessage.tsx
 msgid "已换行"
@@ -7423,6 +7517,10 @@ msgstr "Delivered"
 msgid "已选 {0} 个仓库"
 msgstr "{0, plural, one {{0} repository} other {{0} repositories}} selected"
 
+#: src/components/home/Ways.tsx
+msgid "已选择"
+msgstr "Chosen"
+
 #: src/pages/ProjectPlaces.tsx
 msgid "已选的地方"
 msgstr "Chosen places"
@@ -7579,6 +7677,10 @@ msgstr "Turn on classifier"
 #: src/pages/KnowledgePatrol.tsx
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "When on, the local model reads the short notes you wrote and suggests those that look like lasting preferences. What goes into your profile is up to you. When the budget is paused, the calls are used up or the model gives no answer, the rest waits for the next check. It also works without this: open a note and choose “Add to my profile”."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "开启自动拟稿"
+msgstr "Enable automatic drafts"
 
 #: src/components/Meet.tsx
 #: src/pages/OutsidePage.tsx
@@ -7913,9 +8015,9 @@ msgstr "To import"
 msgid "待导入 {available}"
 msgstr "{available} to import"
 
-#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/results/ResultRow.tsx
+#: src/lib/desk.ts
 #: src/lib/workStatus.ts
 #: src/pages/ResultsPage.tsx
 msgid "待开始"
@@ -8223,6 +8325,10 @@ msgstr "Conversation: {0}"
 msgid "所属项目"
 msgstr "Project"
 
+#: src/pages/Groups.tsx
+msgid "所有机器人静默"
+msgstr "Mute all bots"
+
 #: src/components/nodes/NodeCapacity.tsx
 msgid "手动上限"
 msgstr "Manual limit"
@@ -8438,11 +8544,6 @@ msgstr "On hold"
 msgid "执行中"
 msgstr "Running"
 
-#. placeholder {0}: steps.length
-#: src/components/chat/chatUtils.ts
-#~ msgid "执行了 {0} 次操作"
-#~ msgstr "Ran {0, plural, one {{0} action} other {{0} actions}}"
-
 #: src/pages/ConnectorCard.tsx
 msgid "执行位置"
 msgstr "Runs on"
@@ -8456,6 +8557,7 @@ msgstr "Runs on"
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/NodesPage.tsx
+#: src/pages/PersonalFeishu.tsx
 msgid "执行器"
 msgstr "Executor"
 
@@ -8536,6 +8638,7 @@ msgstr "Run ID {0}<0/>{1}"
 msgid "执行记录"
 msgstr "Run history"
 
+#: src/pages/PersonalFeishu.tsx
 #: src/pages/RepositoryImport.tsx
 msgid "执行设备"
 msgstr "Executing device"
@@ -8908,6 +9011,10 @@ msgstr "By folder"
 msgid "按目录导入项目"
 msgstr "Import projects by directory"
 
+#: src/pages/Groups.tsx
+msgid "按群规则，只答一次"
+msgstr "Use group rules, answer once"
+
 #: src/components/home/SaidRow.tsx
 msgid "按自动发"
 msgstr "Send with Auto"
@@ -9033,6 +9140,7 @@ msgstr "Queued"
 #: src/components/Products.tsx
 #: src/components/results/ResultRow.tsx
 #: src/lib/workStatus.ts
+#: src/pages/MissionsPage.tsx
 msgid "排队上线"
 msgstr "Going live soon"
 
@@ -9047,6 +9155,11 @@ msgstr "Waiting to go live, {0}"
 #: src/lib/workStatus.ts
 msgid "排队中"
 msgstr "Queued"
+
+#. placeholder {0}: preview.Exclude.join(", ")
+#: src/pages/PersonalFeishu.tsx
+msgid "排除 {0}"
+msgstr "Exclude {0}"
 
 #: src/components/telemetry/OpsCards.tsx
 msgid "排除：{p}"
@@ -9194,6 +9307,14 @@ msgstr "Commit ID"
 msgid "提交进入指定分支"
 msgstr "Commit lands on a given branch"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
+msgstr "Extraction and rules send selected messages to a model on the chosen device. Charges may apply. Only private drafts are created. No tools are used or messages sent."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "提炼这条记录"
+msgstr "Extract a note"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "提示：在 Hub 宿主机运行 <0>make build-releases</0> 即可自动开启自托管二进制分发。"
 msgstr "Tip: run <0>make build-releases</0> on the Hub host to turn on self-hosted binary downloads."
@@ -9261,6 +9382,10 @@ msgstr "Search"
 #: src/components/shell/Frame.tsx
 msgid "搜索 (⌘K)"
 msgstr "Search (⌘K)"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "搜索个人档案"
+msgstr "Search personal archive"
 
 #: src/shell/CommandPalette.tsx
 msgid "搜索中…"
@@ -9371,6 +9496,10 @@ msgstr "Revoke and clear knowledge"
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"
 msgstr "Undo"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "撤销 Agent 访问并停止规则"
+msgstr "Revoke agent access and stop rule"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "撤销上轮"
@@ -9883,10 +10012,6 @@ msgstr "New conversation goes to “{filed}”"
 msgid "新建"
 msgstr "New"
 
-#: src/pages/ProfileEditor.tsx
-msgid "新建机器人档案"
-msgstr "New profile"
-
 #: src/components/MissionActions.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/pages/WorkHeader.tsx
@@ -9907,6 +10032,10 @@ msgstr "New scheduled task"
 #: src/components/shell/Tree.tsx
 msgid "新建对话"
 msgstr "New chat"
+
+#: src/pages/ProfileEditor.tsx
+msgid "新建机器人档案"
+msgstr "New profile"
 
 #: src/pages/ProjectForm.tsx
 msgid "新建目录"
@@ -10020,6 +10149,10 @@ msgstr "No matches"
 msgid "无历史"
 msgstr "No history"
 
+#: src/pages/Groups.tsx
+msgid "无发言权"
+msgstr "Not the speaker"
+
 #: src/components/nodes/TopologyStage.tsx
 msgid "无可用执行器"
 msgstr "No executors available"
@@ -10078,12 +10211,17 @@ msgid "日"
 msgstr "Sun"
 
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ChannelsPage.tsx
 msgid "日常主力"
 msgstr "Everyday"
 
 #: src/pages/ChannelsPage.tsx
 msgid "日常主力 (workhorse)"
 msgstr "Everyday (workhorse)"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "日程"
+msgstr "Calendar"
 
 #: src/components/Meet.tsx
 msgid "旧版没有保留这次草稿，仍可回看对话原文。"
@@ -10160,6 +10298,10 @@ msgstr "Plain directory"
 msgid "暂不支持此来源类型"
 msgstr "This source type is not supported"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "暂停采集并停止规则"
+msgstr "Pause sync and stop rule"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "暂无关联会话。"
 msgstr "No linked sessions yet."
@@ -10183,10 +10325,6 @@ msgstr "No executor translation data yet."
 #: src/pages/repositoryTree.ts
 msgid "暂无可用设备"
 msgstr "No devices available"
-
-#: src/components/chat/ToolRunSummaryBar.tsx
-#~ msgid "暂无工具调用明细。"
-#~ msgstr "No tool call details yet."
 
 #: src/components/models/ExecSheet.tsx
 msgid "暂无已配对设备。"
@@ -10463,7 +10601,7 @@ msgstr "Service checks"
 msgid "服务没有提供说明"
 msgstr "The service provided no description."
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "未交付"
 msgstr "Not delivered"
 
@@ -10574,7 +10712,7 @@ msgstr "Not built"
 msgid "未校验"
 msgstr "Not checked"
 
-#: src/components/home/DeskList.tsx
+#: src/lib/desk.ts
 msgid "未核实上线"
 msgstr "Release unverified"
 
@@ -10714,6 +10852,10 @@ msgstr "Identify other session repositories, read-only, this time only"
 msgid "本次结果"
 msgstr "This result"
 
+#: src/pages/Groups.tsx
+msgid "本群发言身份"
+msgstr "Group speaker"
+
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/Tree.tsx
 msgid "本轮已结束"
@@ -10751,6 +10893,11 @@ msgstr "Bot connected"
 msgid "机器人显示名称"
 msgstr "Bot display name"
 
+#: src/components/shell/pages.ts
+msgctxt "导航"
+msgid "机器人档案"
+msgstr "Bot profiles"
+
 #: src/pages/ProfilesPage.tsx
 msgid "机器人连不上"
 msgstr "Bot cannot connect"
@@ -10780,9 +10927,17 @@ msgstr "It wakes once when the condition is met. To change it, open the mission.
 msgid "来源"
 msgstr "Source"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "来源名称"
+msgstr "Source name"
+
 #: src/pages/MarketCard.tsx
 msgid "来源地址或路径无效，或包含凭据"
 msgstr "Invalid source address or path, or embedded credentials"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "来源记录有缺口，自动处理已暂停。"
+msgstr "Source history has gaps. Automatic processing is paused."
 
 #: src/components/models/modelUtils.ts
 msgid "极高"
@@ -10813,13 +10968,16 @@ msgstr "Find files"
 msgid "查找标签"
 msgstr "Find a tab"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "查档案"
+msgstr "Search archive"
+
 #. placeholder {0}: Object.keys(files).length
 #: src/pages/SkillCard.tsx
 msgid "查看 {0} 个资源文件"
 msgstr "View {0, plural, one {{0} resource file} other {{0} resource files}}"
 
 #: src/components/home/AnswerRow.tsx
-#: src/components/home/TaskCard.tsx
 msgid "查看主会话过程"
 msgstr "View main conversation activity"
 
@@ -10848,6 +11006,7 @@ msgstr "View task: {0}"
 #: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/pages/DeskProgress.tsx
 #: src/pages/ProgressPage.tsx
 msgid "查看全部 · {0}"
 msgstr "Show all · {0}"
@@ -11082,6 +11241,14 @@ msgstr "Check what is authorized. This preview does not change your personal CLI
 msgid "核对建议"
 msgstr "Review"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "核对授权范围"
+msgstr "Review access"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "核对摘要和收件群"
+msgstr "Review summary and recipients"
+
 #. placeholder {0}: page?.suggested ?? 0
 #: src/components/nodes/DeviceSessions.tsx
 msgid "核对这 {0} 条建议，不对的先在右边改掉，再确认。"
@@ -11170,10 +11337,6 @@ msgstr "Once the check passes"
 #: src/components/chat/chatUtils.ts
 msgid "检索"
 msgstr "Search"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "检索了上下文"
-#~ msgstr "Searched context"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索历史消息"
@@ -11282,7 +11445,6 @@ msgstr "Saving…"
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/shell/CommandPalette.tsx
@@ -11629,6 +11791,10 @@ msgstr "Connecting"
 msgid "正常"
 msgstr "healthy"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "正文、会话或发送人编号，留空查最近记录"
+msgstr "Text, chat or sender ID. Leave blank for recent records."
+
 #. placeholder {0}: page.imported
 #: src/components/nodes/DeviceSessions.tsx
 msgid "正文已导入 {0} / {all}"
@@ -11750,6 +11916,10 @@ msgstr "Load per core"
 #: src/pages/health/HealthPage.tsx
 msgid "每核负载为 5 分钟平均负载除以逻辑核数。缺测时曲线断开。"
 msgstr "Five-minute load average divided by logical cores. Gaps indicate missing readings."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "每次收到时让 Agent 做什么"
+msgstr "What should the agent do for each new message?"
 
 #: src/pages/ProfileExtras.tsx
 msgid "每次改动前的样子，留最近 5 版。退回以后，现在这一版也留着。"
@@ -12179,6 +12349,7 @@ msgid "没有等你的事"
 msgstr "Nothing is waiting for you"
 
 #: src/components/home/TaskPane.tsx
+#: src/pages/DeskProgress.tsx
 #: src/pages/ProgressPage.tsx
 msgid "没有等你的事，也没有在做的"
 msgstr "Nothing is waiting for you, and nothing is in progress"
@@ -12524,6 +12695,10 @@ msgstr "Clean up Alex data on this device (optional)"
 msgid "清空筛选"
 msgstr "Clear filters"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "清除个人档案"
+msgstr "Clear personal archive"
+
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除仓库清单并停止定时更新？现有项目和本地仓库不受影响。"
 msgstr "Clear the repository list and stop scheduled updates? Existing projects and local repositories are not affected."
@@ -12541,6 +12716,10 @@ msgstr "Clear search"
 #: src/pages/RepositoryScanDialog.tsx
 msgid "清除清单"
 msgstr "Clear list"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "清除这个账号在 Hub 的原文、索引和草稿，无法撤销。飞书原件、已有备份和对话不变。"
+msgstr "Permanently remove this account’s records, search index and drafts on the Hub. Feishu originals, existing backups and conversations are unchanged."
 
 #: src/components/MeetPortrait.tsx
 msgid "清除这次认识记录？"
@@ -12889,6 +13068,10 @@ msgstr "Usage records"
 msgid "由它答，或者派出去再跟到底"
 msgstr "It answers, or hands the work out and follows it through"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "由机器人发到群里"
+msgstr "Send to the group as a bot"
+
 #: src/components/chat/Composer.tsx
 msgid "由档位里排好的顺序决定"
 msgstr "The order in the tier decides"
@@ -13004,6 +13187,10 @@ msgstr "Goal"
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "Target branch"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "目标群和机器人"
+msgstr "Destination group and bot"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "目标设备平台"
@@ -13247,6 +13434,10 @@ msgstr "Update and restart"
 msgid "确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。"
 msgstr "Make sure the old computer no longer runs them, then resume them one by one, so nothing is done twice."
 
+#: src/pages/PersonalFeishu.tsx
+msgid "确认发送此摘要"
+msgstr "Confirm and send this summary"
+
 #: src/components/OwnerAsk.tsx
 msgid "确认取消等待"
 msgstr "Confirm canceling the wait"
@@ -13263,6 +13454,10 @@ msgstr "After you confirm, the App ID, App Secret and your account are filled in
 #: src/pages/SkillCard.tsx
 msgid "确认启用"
 msgstr "Confirm turn on"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "确认并开启归档"
+msgstr "Confirm and start archiving"
 
 #: src/components/OwnerAsk.tsx
 msgid "确认延长"
@@ -13307,8 +13502,17 @@ msgstr "Disconnect and delete the online device “{0}”?"
 msgid "确认更新"
 msgstr "Confirm update"
 
+#. placeholder {0}: date(x.Until)
+#: src/pages/PersonalFeishu.tsx
+msgid "确认有效至 {0}"
+msgstr "Confirm by {0}"
+
 #: src/components/MeetPortrait.tsx
 msgid "确认清除"
+msgstr "Confirm removal"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "确认清除档案"
 msgstr "Confirm removal"
 
 #. placeholder {0}: regSession.user_code
@@ -13381,6 +13585,10 @@ msgstr "Offline"
 #: src/pages/KnowledgePage.tsx
 msgid "私密"
 msgstr "Private"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "私有草稿"
+msgstr "Private draft"
 
 #: src/pages/ChannelsPage.tsx
 msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
@@ -13563,12 +13771,12 @@ msgid "等什么"
 msgstr "What to wait for"
 
 #: src/components/home/Desk.tsx
-#: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/components/results/ResultRow.tsx
 #: src/components/shell/pages.ts
+#: src/lib/desk.ts
 #: src/lib/workStatus.ts
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
@@ -13699,6 +13907,10 @@ msgstr "Waiting for you to confirm in {0}"
 msgid "等待回应"
 msgstr "Awaiting a reply"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "等待处理结果，请稍后重新查询"
+msgstr "Pending. Search again later for the result."
+
 #: src/lib/workStatus.ts
 msgid "等待审批"
 msgstr "Waiting for approval"
@@ -13749,7 +13961,6 @@ msgstr "Waiting for the result"
 
 #: src/components/shell/pages.ts
 #: src/lib/workStatus.ts
-#: src/pages/MissionsPage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "等条件"
 msgstr "Waiting for a condition"
@@ -14012,6 +14223,10 @@ msgstr "Continue"
 msgid "继续往前找"
 msgstr "Look further back"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "继续采集"
+msgstr "Resume sync"
+
 #: src/pages/KnowledgePatrol.tsx
 msgid "维护记录"
 msgstr "Maintenance log"
@@ -14067,10 +14282,6 @@ msgstr "Edit {0}"
 #: src/pages/SettingsPage.tsx
 msgid "编辑{label}"
 msgstr "Edit {label}"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "编辑了文件"
-#~ msgstr "Edited files"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "编辑关联"
@@ -14953,6 +15164,10 @@ msgstr "Select a model"
 msgid "请换一个执行器"
 msgstr "Choose another executor"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "请本人核对"
+msgstr "Needs your review"
+
 #: src/pages/health/model.ts
 msgid "请查看执行器状态"
 msgstr "Check executor status"
@@ -15071,10 +15286,6 @@ msgstr "Could not read ZIP"
 #: src/components/chat/FlowDialog.tsx
 msgid "读取中"
 msgstr "Reading"
-
-#: src/components/chat/chatUtils.ts
-#~ msgid "读取了文件"
-#~ msgstr "Read files"
 
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
@@ -15212,6 +15423,10 @@ msgstr "threshold crossing"
 msgid "跟 {0} 说"
 msgstr "Talk to {0}"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "跟进这个人在本会话的新消息"
+msgstr "Follow new messages from this person in this chat"
+
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
 msgid "跟随 CLI 默认"
@@ -15344,10 +15559,6 @@ msgid "运行中"
 msgstr "Running"
 
 #: src/components/chat/chatUtils.ts
-#~ msgid "运行了命令"
-#~ msgstr "Ran commands"
-
-#: src/components/chat/chatUtils.ts
 msgid "运行命令"
 msgstr "Run command"
 
@@ -15429,6 +15640,10 @@ msgstr "Recent interests"
 #: src/components/Meet.tsx
 msgid "近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。"
 msgstr "Current focus only tells what you are busy with and is not brought into conversations after 30 days. Everything else holds, and you can change it in your profile at any time."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "近期文档标题"
+msgstr "Recent document titles"
 
 #: src/components/OwnerAsk.tsx
 #: src/pages/ChannelsPage.tsx
@@ -15558,10 +15773,6 @@ msgstr "Not filled in yet"
 msgid "还没放回 {theirs}"
 msgstr "not in {theirs} yet"
 
-#: src/pages/ProfilesPage.tsx
-msgid "还没有机器人档案"
-msgstr "No profiles yet"
-
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
 msgstr "No missions yet. Link existing ones directly, and their original chats show with them."
@@ -15638,6 +15849,10 @@ msgstr "No directories opened yet"
 #: src/pages/ProfilesPage.tsx
 msgid "还没有机器人"
 msgstr "No bot yet"
+
+#: src/pages/ProfilesPage.tsx
+msgid "还没有机器人档案"
+msgstr "No profiles yet"
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "还没有检查记录。"
@@ -16473,6 +16688,10 @@ msgstr "Choose file"
 msgid "选择独立事项"
 msgstr "Choose a standalone mission"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "选择目标群"
+msgstr "Choose a group"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "选择目标设备平台（查看本 Hub 已构建包）"
 msgstr "Choose the target device platform (see packages this Hub has built)"
@@ -16573,6 +16792,14 @@ msgstr "Settings changed. Sending will start a new session that carries over the
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
 msgstr "Color preset"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "采集已暂停，历史仍可查"
+msgstr "Sync paused. History remains searchable."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "采集设备"
+msgstr "Collecting device"
 
 #. placeholder {0}: project.name
 #: src/components/MergeProject.tsx
@@ -17018,6 +17245,10 @@ msgstr "Feishu (China)"
 msgid "飞书已停止"
 msgstr "Feishu stopped"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "飞书已确认"
+msgstr "Confirmed by Feishu"
+
 #: src/components/shell/Frame.tsx
 msgid "飞书异常"
 msgstr "Feishu error"
@@ -17208,18 +17439,6 @@ msgstr "Default dispatch policy"
 msgid "默认等宽字体"
 msgstr "Default monospace"
 
-#: src/components/chat/TableReader.tsx
-msgid "左右滑动查看更多"
-msgstr "Swipe sideways to see more"
-
-#: src/components/home/Ways.tsx
-msgid "已选择"
-msgstr "Chosen"
-
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "Default device"
-
-#: src/lib/desk.ts
-msgid "上线前的回复 · {0}"
-msgstr "Reply before release · {0}"

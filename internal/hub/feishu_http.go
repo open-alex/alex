@@ -14,6 +14,7 @@ import (
 // and the rest shows private messages and groups. Others see how it is set up
 // and whether it is connected.
 func feishuRoutes(h *Hub, mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/channels/feishu/personal", h.personalRoute)
 	handle := func(path string, next http.HandlerFunc) {
 		mux.HandleFunc("/api/v1/channels/feishu/"+path, func(w http.ResponseWriter, r *http.Request) {
 			if public := r.Method == http.MethodGet && (path == "config" || path == "status"); !public && !isOwner(h, r) {

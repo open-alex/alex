@@ -507,8 +507,8 @@ func (h *Hub) buildOpenLarkEventDispatcher(cfg domain.FeishuConfig, botOpenID st
 	return h.botDispatcher(cfg, botOpenID, nil)
 }
 func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botConnection) *dispatcher.EventDispatcher {
-	var hear func(evCtx context.Context, senderType, senderOpenID string, msg *larkim.EventMessage) error
-	hear = func(evCtx context.Context, senderType, senderOpenID string, msg *larkim.EventMessage) error {
+	var hear func(evCtx context.Context, tenant, senderType, senderOpenID string, msg *larkim.EventMessage) error
+	hear = func(evCtx context.Context, tenant, senderType, senderOpenID string, msg *larkim.EventMessage) error {
 		if strings.EqualFold(senderType, "app") {
 			return nil
 		}
@@ -535,7 +535,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 				found := map[string]func() error{}
 				for _, m := range list {
 					found[feishu.DerefStrPtr(m.MessageId)] = func() error {
-						return hear(ctx, feishu.DerefStrPtr(m.Sender.SenderType), strings.TrimSpace(feishu.DerefStrPtr(m.Sender.Id)), feishu.AsHeard(m, chatType))
+						return hear(ctx, tenant, feishu.DerefStrPtr(m.Sender.SenderType), strings.TrimSpace(feishu.DerefStrPtr(m.Sender.Id)), feishu.AsHeard(m, chatType))
 					}
 				}
 				return found, err
@@ -565,7 +565,7 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 		}
 		text := feishu.WithNames(feishu.ExtractContentText(msgType, feishu.DerefStrPtr(msg.Content)), names)
 		// An error here makes Feishu deliver the message again.
-		_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{bot: bot, resources: feishu.MessageResources(feishu.DerefStrPtr(msg.MessageId), msgType, feishu.DerefStrPtr(msg.Content)),
+		_, _, err := hearFeishu(evCtx, h, FeishuInboundEvent{tenant: tenant, bot: bot, resources: feishu.MessageResources(feishu.DerefStrPtr(msg.MessageId), msgType, feishu.DerefStrPtr(msg.Content)),
 			ownerBinding: feishuOwnerBinding(owned),
 			sentAt:       feishu.SentAt(msg.CreateTime),
 			MessageID:    feishu.DerefStrPtr(msg.MessageId),
@@ -597,7 +597,11 @@ func (h *Hub) botDispatcher(cfg domain.FeishuConfig, botOpenID string, bot *botC
 					senderOpenID = strings.TrimSpace(feishu.DerefStrPtr(event.Event.Sender.SenderId.OpenId))
 				}
 			}
-			return hear(evCtx, senderType, senderOpenID, event.Event.Message)
+			tenant := ""
+			if event.EventV2Base != nil && event.EventV2Base.Header != nil {
+				tenant = event.EventV2Base.Header.TenantKey
+			}
+			return hear(evCtx, tenant, senderType, senderOpenID, event.Event.Message)
 		}).
 		OnP2MessageRecalledV1(func(evCtx context.Context, event *larkim.P2MessageRecalledV1) error {
 			if event == nil || event.Event == nil {

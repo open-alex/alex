@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"net/mail"
+
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -39,7 +39,7 @@ func bindPrivateImage(ctx context.Context, h *Hub, thread domain.ThreadID, raw j
 		len(q.Bot) > 256 || len(q.Picture) > 512 || strings.ContainsAny(q.Bot+q.Picture, "\r\n") {
 		return nil, say.Errorf("请指定飞书机器人、一个收件人的企业邮箱和本对话中的图片标题")
 	}
-	if err := checkDMAddress(q.Email); err != nil {
+	if err := feishu.CheckDMAddress(q.Email); err != nil {
 		return nil, err
 	}
 	cfg, err := readFeishuConfig(ctx, h)
@@ -90,14 +90,6 @@ func (c *builtinCall) PrivateImage(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	return map[string]string{"message_id": id, "status": "sent"}, nil
-}
-
-func checkDMAddress(email string) error {
-	addr, err := mail.ParseAddress(email)
-	if err != nil || len(email) > 254 || addr.Address != email || strings.ContainsAny(email, " \t\r\n,;<>") {
-		return say.Errorf("私信需要一位收件人的完整企业邮箱")
-	}
-	return nil
 }
 
 func approvedPicture(ctx context.Context, h *Hub, asset string) (string, []byte, error) {

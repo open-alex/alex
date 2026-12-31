@@ -5,6 +5,8 @@ interface GroupUse { answered: number; tokens: number }
 /** 一个机器人在一个群里。profile_id 空着的是主机器人。 */
 export interface GroupInfo {
   profile_id: string;
+  connection: string;
+  voice: "auto" | "only" | "other" | "silent";
   by: string;
   chat_id: string;
   name?: string;
@@ -33,6 +35,7 @@ const call = <T>(method: string, path: string, body?: unknown) =>
 
 export const groupsApi = {
   list: () => call<GroupsInfo>("GET", ""),
+  voice: ({ profile_id, chat_id, connection }: GroupInfo, mode: string) => call<GroupsInfo>("POST", "/voice", { profile_id, chat_id, connection, mode }),
   turn: ({ profile_id, chat_id }: GroupInfo, open: boolean) => call<GroupsInfo>("POST", "/switch", { profile_id, chat_id, open }),
   unasked: ({ profile_id, chat_id }: GroupInfo, on: boolean) => call<GroupsInfo>("POST", "/unasked", { profile_id, chat_id, on }),
   closeAll: () => call<GroupsInfo>("POST", "/close-all"),
