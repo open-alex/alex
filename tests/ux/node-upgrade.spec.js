@@ -346,6 +346,9 @@ test.describe("设备忙时升级", () => {
       await expect(dialog, "和空闲时升级一样，进度写在设备那里").toHaveCount(0);
       const row = page.locator('[data-node-upgrade="studio"]:visible');
       await expect(row).toContainText("已升级到 " + alex.version, { timeout: 60_000 });
+      const upgraded = (await (await request.get("/api/v1/nodes")).json()).nodes.find(n => n.ID === node.ID).Upgrade;
+      expect(upgraded.sent).toBe(upgraded.size);
+      expect(upgraded.size, "新版节点按压缩流的大小报告下载进度").toBeLessThan((await readFile(exe)).length);
       await capture(page, "interrupt-done");
       expect(sha(await readFile(exe)), "设备上换成了总台这一版").toBe(sha(await readFile(process.env.UX_BIN)));
 

@@ -358,14 +358,19 @@ func (h *Hub) pushProgram(ctx context.Context, id domain.NodeID, c *nodeConn, me
 	defer func() {
 		log.Printf("alex hub: program %s for node %q: %d of %d bytes in %s: %v", meta.Version, id, req.Offset, meta.SizeBytes, time.Since(began).Round(time.Second), err)
 	}()
+	var stream bool
 	return endProgram(ctx, h, id, c, run, agreed, lastOrder{
 		method: protocol.MethodDeviceUpdate,
 		wait:   programBlockWait,
 		limit:  programLimit,
 		fits: func() bool {
+			stream = c.updateStream && meta.SizeBytes > 0 && meta.SizeBytes <= streamLimit
 			return (agreed == nil || c.interrupts) && c.updatePlatform == meta.GOOS+"/"+meta.GOARCH && c.commit == from
 		},
 		before: func(ctx context.Context) error {
+			if stream {
+				return h.nodes.streamProgram(ctx, c, &req, src, run)
+			}
 			return h.nodes.legacyProgram(ctx, c, &req, src, run)
 		},
 		last: func() any { return req }, // the final block commits the program

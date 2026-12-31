@@ -50,6 +50,7 @@ type nodeConn struct {
 	desk            bool
 	version         string
 	commit          string
+	updateStream    bool
 	updatePlatform  string
 	programPlatform string
 	interrupts      bool // it can be upgraded while turns run, see protocol.DeviceUpdate.Interrupt
@@ -298,7 +299,7 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nh.terminals.registered(nodeID, p.Terminals)
 	nc.desk = p.Desk
 	nc.version = p.Version
-	nc.commit, nc.updatePlatform = p.Commit, p.UpdatePlatform
+	nc.commit, nc.updatePlatform, nc.updateStream = p.Commit, p.UpdatePlatform, p.UpdateStream
 	nc.inHub, nc.programPlatform, nc.interrupts = p.InHub, p.ProgramPlatform, p.UpdateInterrupts
 	nc.restarts, nc.service, nc.started = p.Restarts, p.Service, p.StartedAt
 	nc.sample, nc.sampled, nc.built = p.Sample, since, p.BuildDate

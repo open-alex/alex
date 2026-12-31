@@ -15,7 +15,8 @@ build-releases: build-web
 	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
 		os=$${target%/*}; arch=$${target#*/}; \
 		echo "Building bin/releases/alex-$$os-$$arch ..."; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -ldflags "$$flags" -o bin/releases/alex-$$os-$$arch ./cmd/alex || exit 1; \
+		device_flags="$$flags"; if [ "$$os" = linux ]; then device_flags="$$flags -compressdwarf=false"; fi; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -ldflags "$$device_flags" -o bin/releases/alex-$$os-$$arch ./cmd/alex || exit 1; \
 	done
 
 test:

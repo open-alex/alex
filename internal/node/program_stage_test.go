@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/program"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/version"
 )
@@ -109,5 +111,65 @@ func TestProgramStage(t *testing.T) {
 				t.Fatal("installed without commit")
 			}
 		})
+	}
+}
+
+// Use the actual Hub encoder with a shifted section, a short tail and a
+// frame break inside a compressed record, with no network fetch available.
+func TestProgramStageRoundTrip(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "alex")
+	base := make([]byte, 2<<20)
+	rng := rand.New(rand.NewPCG(12, 34))
+	for i := range base {
+		base[i] = byte(rng.Uint32())
+	}
+	if err := os.WriteFile(exe, base, 0700); err != nil {
+		t.Fatal(err)
+	}
+	next := append([]byte("insert"), base...)
+	for i := 0; i < len(next); i += 43 {
+		next[i]++
+	}
+	from := version.Info{Version: "3.0.1", Commit: strings.Repeat("a", 40)}
+	digest := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+	target := domain.BootstrapTarget{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Version: "3.0.2", Commit: strings.Repeat("b", 40), SizeBytes: int64(len(next)), SHA256: digest(next)}
+	for _, old := range [][]byte{base, nil} {
+		var s programStage
+		var p programTransfer
+		defer s.discard()
+		defer p.discard()
+		data, err := program.Encode(t.Context(), next, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := protocol.StageProgram{Target: target, FromCommit: from.Commit, Size: int64(len(data)), SHA256: digest(data)}
+		if old != nil {
+			q.Base = digest(old)
+			if len(data) > len(next)/2 {
+				t.Fatalf("shifted section did not match: %d", len(data))
+			}
+		}
+		if err = s.begin(exe, q, from); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.append(0, data[:17]); err != nil {
+			t.Fatal(err)
+		}
+		s.detach()
+		again, err := program.Encode(t.Context(), next, old)
+		if err != nil || !bytes.Equal(again, data) {
+			t.Fatal("different content on retry")
+		}
+		if err = s.begin(exe, q, from); err != nil || s.offset != 17 {
+			t.Fatal("not resumed", err)
+		}
+		for s.offset < q.Size {
+			if err = s.append(s.offset, again[s.offset:min(q.Size, s.offset+256<<10)]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = s.unpack(exe, &p, from); err != nil || !matchesDigest(p.file, target.SHA256) {
+			t.Fatal(err)
+		}
 	}
 }
