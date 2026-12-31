@@ -321,7 +321,9 @@ const notAskedFor = `(t.begun_by='alex' OR EXISTS (SELECT 1 FROM system_state WH
 // answeredTurns lists the conversations outside any mission that were answered,
 // the latest first. A scheduled task has one row here too.
 func answeredTurns(ctx context.Context, h *Hub, since time.Time) (out []ProgressItem, err error) {
-	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(i.updated_at, 'Z')>=? AND NOT `+notAskedFor, sqlTime(since))
+	turns, err := lastTurns(ctx, h, `t.status='completed' AND rtrim(i.updated_at, 'Z')>=?
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='`+store.ScheduledReplyKey+`'||json_extract(i.item,'$.reply_message_id') AND value='quiet')
+ AND NOT `+notAskedFor, sqlTime(since))
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,9 @@ package hub
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +49,24 @@ func (s *userSessions) expire(thread domain.ThreadID, r *userRoom) {
 			delete(s.rooms, thread)
 		}
 	})
+}
+
+// An unknown delivery blocks another send for this task and peer even
+// across OAuth renewal. Neither a new access token nor changing senders
+// is evidence that the original message failed.
+func userDeliveryKey(thread domain.ThreadID, email string) string {
+	return "feishu-user-delivery:" + domain.ComputeHash(string(thread), strings.ToLower(email))
+}
+
+func checkUserDelivery(ctx context.Context, h *Hub, thread domain.ThreadID, email string) error {
+	_, e := h.store.GetSystemState(ctx, userDeliveryKey(thread, email))
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	return feishu.ErrUserDeliveryUnknown
 }
 
 type userContact struct {
@@ -113,6 +133,9 @@ func (c *builtinCall) UserAuth(ctx context.Context) (any, error) {
 	}
 	switch q.Action {
 	case "status":
+		if e := checkUserDelivery(ctx, h, thread, q.Email); e != nil {
+			return nil, e
+		}
 		if room == nil {
 			return map[string]any{"status": "not_connected", "app_user_scopes": client.UserScopeStatus(ctx)}, nil
 		}
@@ -189,6 +212,11 @@ func (s *userSessions) bind(ctx context.Context, h *Hub, thread domain.ThreadID,
 	if !room.matches(cfg, q.userContact) || !room.dm.Ready() {
 		return nil, say.Errorf("本对话与该联系人之间没有有效的飞书本人授权")
 	}
+	if q.Action == "send" {
+		if e := checkUserDelivery(ctx, h, thread, q.Email); e != nil {
+			return nil, e
+		}
+	}
 	grant := userDMGrant{userDMRequest: q, Authorization: room.id}
 	switch {
 	case q.Action == "send" && q.MessageID == "" && q.Text == "" && q.Picture != "":
@@ -242,7 +270,18 @@ func (c *builtinCall) UserDM(ctx context.Context) (any, error) {
 			return nil, err
 		}
 	}
-	r, err := room.dm.Send(ctx, q.Text, name, data, "user-dm:"+string(c.th.ID)+":"+string(bound))
+	key := userDeliveryKey(c.th.ID, q.Email)
+	if !h.store.ClaimAction(ctx, key) {
+		return nil, feishu.ErrUserDeliveryUnknown
+	}
+	r, err := room.dm.Send(ctx, q.Text, name, data, domain.NewID("send"))
+	if errors.Is(err, feishu.ErrUserDeliveryUnknown) {
+		return nil, err
+	}
+	// Only a definite rejection or a validated receipt closes the attempt.
+	if removed, e := h.store.TakeSystemState(context.WithoutCancel(ctx), key, "pending"); e != nil || !removed {
+		return nil, feishu.ErrUserDeliveryUnknown
+	}
 	if err != nil {
 		return nil, err
 	}

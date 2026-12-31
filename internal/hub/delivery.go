@@ -136,6 +136,9 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 	p.UserPrompt += revisedInLine(ctx, h, p)
 	p.LedgerBlock = tellBeside(ctx, h, node, p)
 	deskTurn(ctx, h, node, &p)
+	if (p.Harness == domain.HarnessAgy || p.Harness == domain.HarnessPi) && p.OnlyTool == "" && (p.By == protocol.ByOwner || p.By == protocol.ByTask) {
+		p.LedgerBlock += "\n\n收尾另起末行写 " + wrapFrame(original) + `{"action":"wrap","pending":[],"need_owner":[]}。两数组逐条写答应未做的事、要本人定或动手的事。不能叫醒，勿承诺自动继续。`
+	}
 	p.CommandID = wire
 	if err := h.nodes.sendDispatch(ctx, node, original, p); err != nil {
 		_ = h.store.SettleDelivery(context.WithoutCancel(ctx), original, p.SessionID, "needs_review")

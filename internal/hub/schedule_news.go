@@ -21,7 +21,7 @@ import (
 const (
 	lateAfter  = 2 * time.Minute // before that nobody notices
 	newsWords  = 3000
-	nothingNew = "没有新情况" // what a run answers if the owner need not be told
+	nothingNew = domain.NothingNew
 )
 
 // remindOwner says what the owner wanted to be reminded of. It takes no executor and
@@ -86,17 +86,22 @@ func tellBack(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, i
 	return tellScheduled(ctx, h, f, tr, id, text, ring, nil)
 }
 
-func tellScheduled(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, id, text string, ring bool, finding *scheduledAnswer) error {
+func tellScheduled(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigger, id, text string, ring bool, run *store.TriggerRun) error {
+	completed := run != nil && run.Status == "done"
+	var finding *scheduledAnswer
+	if completed {
+		finding = outputOf(ctx, h, tr, *run)
+	}
 	entry, err := h.store.OwnerWord(ctx, tr.AskedIn)
 	if err != nil {
 		return err
 	}
-	cfg, err := readFeishuConfig(ctx, h)
-	if err != nil {
-		return err
+	cfg, cfgErr := readFeishuConfig(ctx, h)
+	if cfgErr != nil && !completed {
+		return cfgErr
 	}
 	notice, on, back := "", noticesOn(cfg), entry == entryFeishu
-	if ring && (on || back) || back && !on {
+	if cfgErr == nil && (ring && (on || back) || back && !on) {
 		notice = noticeState{Say: domain.MessageID(id), Back: back, Schedule: tr.ID, Finding: finding}.String()
 	}
 	msg := domain.Message{ID: domain.MessageID(id), ThreadID: tr.Thread, Content: text, CreatedAt: h.now().UTC()}
@@ -105,7 +110,7 @@ func tellScheduled(ctx context.Context, h *Hub, f *store.Firing, tr domain.Trigg
 			msg.SessionID = it.SessionID
 		}
 	}
-	fresh, err := h.store.TellNews(ctx, f, msg, notice)
+	fresh, err := h.store.TellNews(ctx, f, msg, notice, completed)
 	if fresh {
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": tr.Thread})
 		h.bus.Publish("trigger.updated", map[string]any{"trigger_id": tr.ID})
@@ -163,7 +168,7 @@ func reportBack(ctx context.Context, h *Hub, list []domain.Trigger) {
 				break
 			}
 			if text != "" {
-				_ = tellScheduled(ctx, h, nil, tr, "news-"+string(r.Message), text, ring, outputOf(ctx, h, tr, r))
+				_ = tellScheduled(ctx, h, nil, tr, "news-"+string(r.Message), text, ring, &r)
 			}
 			troubled = troubled || r.Status == "done" || text != "" // that was before it worked
 		}
@@ -192,7 +197,7 @@ func outcome(ctx context.Context, h *Hub, tr domain.Trigger, r store.TriggerRun)
 	run := say.T("[%s 那次](/c/%s)", pastTime(r.Begun, h.now()), string(r.Thread))
 	if r.Status == "done" {
 		found, err := whatItSaid(ctx, h, r.Reply)
-		if err != nil || tr.NewsOnly && strings.Trim(found, " 。.\n") == nothingNew {
+		if err != nil || tr.QuietResult(found) {
 			return "", false, err
 		}
 		if len([]rune(found)) > newsWords {

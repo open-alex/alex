@@ -162,6 +162,11 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	h.mu.Lock()
 	turn := h.turnPrompt[sess.ID]
 	h.mu.Unlock()
+	if st == domain.SessionCompleted {
+		if err := checkWrap(ctx, h, th, sess, turn, commandID(meta.ID, meta.Command)); err != nil {
+			deviceLog.Printf("record turn wrap: %v", err)
+		}
+	}
 	if st == domain.SessionCompleted && turn.contextStamp != "" && sess.CLISessionRef != "" {
 		_ = h.store.SetSystemState(ctx, contextKey(sess), turn.contextStamp)
 	}

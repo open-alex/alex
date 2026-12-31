@@ -229,7 +229,7 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 				// A desk wake never becomes a continuation of the preceding
 				// owner request, even once another conversation takes the seat.
 				wake := l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake)
-				if own := !desk && !his && !wake && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
+				if own := !desk && !his && !wake && l.By != "trigger" && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
 					cur = &talkPart{}
 					parts = append(parts, cur)
 				}
@@ -249,7 +249,7 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 					p.said = append(p.said, l)
 				}
 			}
-		case l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender || l.By == store.CompactedSender:
+		case l.Scheduled || l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender || l.By == store.CompactedSender:
 			if !l.Gone {
 				aside = append(aside, l)
 			}
@@ -374,7 +374,7 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 			// may have heard sentences from several different entry points.
 			// Compactions identify their own conversation even when its inputs
 			// are kept off the main desk.
-			aside = slices.DeleteFunc(aside, func(l store.TalkLine) bool { return l.By != store.CompactedSender })
+			aside = slices.DeleteFunc(aside, func(l store.TalkLine) bool { return l.By != store.CompactedSender && !l.Scheduled })
 			for _, p := range parts {
 				p.said = slices.DeleteFunc(p.said, func(l store.TalkLine) bool { return !l.AtDesk && (talk.ChatPage[l.ID] || l.By == "cli") })
 			}
@@ -387,12 +387,12 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 				continue
 			}
 			kind := "receipt"
-			switch l.By {
-			case store.CompactedSender:
+			switch {
+			case l.By == store.CompactedSender:
 				kind = "compacted"
-			case store.ResultSender:
+			case l.By == store.ResultSender:
 				kind = "result"
-			case store.NewsSender:
+			case l.Scheduled || l.By == store.NewsSender:
 				kind = "news"
 			}
 			row := &timelineRow{ID: string(l.ID), Kind: kind, At: l.At, line: l}
@@ -1043,7 +1043,7 @@ func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []d
 	}
 	var answered []domain.ThreadID
 	for _, row := range rows {
-		if row.Kind == "answer" {
+		if row.Kind == "answer" || row.line.Scheduled {
 			answered = append(answered, row.Thread.ID)
 		}
 	}
@@ -1052,7 +1052,7 @@ func readTimeline(ctx context.Context, h *Hub, before int64, limit int, only []d
 		return view, err
 	}
 	for _, row := range rows {
-		row.UnreadReply = row.Kind == "answer" && row.ID == string(marks[row.Thread.ID])
+		row.UnreadReply = (row.Kind == "answer" || row.line.Scheduled) && row.ID == string(marks[row.Thread.ID])
 	}
 	if err = topicAdviceOn(ctx, h, rows); err != nil {
 		return view, err

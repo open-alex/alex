@@ -117,6 +117,19 @@ func (c *checkpoint) apply(s Config, p *Page, items []change) error {
 		if item.Seq <= c.Seq {
 			return ErrSource
 		}
+		if item.Kind == "chat" {
+			if item.Op == "delete" {
+				if item.Chat == "" {
+					return ErrSource
+				}
+				chat := string(item.Chat)
+				if s.Allows(Record{Kind: "message", Chat: chat}) {
+					p.WithdrawnChats = append(p.WithdrawnChats, chat)
+				}
+			}
+			c.Seq = item.Seq
+			continue
+		}
 		r, ok := item.record(s.Account)
 		if item.Kind == "message" && r.Chat != "" && !s.Allows(r) { // no private hints from excluded chats
 			c.Seq = item.Seq

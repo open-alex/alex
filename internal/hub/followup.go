@@ -314,6 +314,7 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 		return SendResult{ChatID: th.ChatID, ThreadID: th.ID}, nil
 	}
 	turns, _, _ = underWay(ctx, h, th.ID)
+	res.heldID = f.ID
 	res.StatusText = followupNote(ctx, h, f, turns)
 	if f.Status == store.FollowupHeld && !f.Instead && cur.ID != "" && !req.Urgent && !req.answers {
 		considerFollowup(ctx, h, req, th, last, cur, waiting, f)
@@ -673,6 +674,9 @@ func sendWaitingWord(ctx context.Context, h *Hub, f store.Followup, req SendRequ
 		return res, nil, err
 	default:
 		res.RouteAction = "append_warm"
+		if req.feishuRoute != nil && card == nil {
+			noLonger(ctx, h, f, say.T("这句已发出。"))
+		}
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": req.ThreadID})
 	if card != nil && res.RouteAction != "status_reply" {
@@ -700,6 +704,8 @@ func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
 	if req := unpack(f); former(ctx, h, req.feishuRoute) { // or its card would follow what he does with it on the page
 		endWait(ctx, h, req, say.T("没发出去：%s", say.T(accountGone)), feishu.TurnStateUnsent)
+	} else if req.feishuRoute != nil {
+		noLonger(ctx, h, f, followupNote(ctx, h, f, nil))
 	}
 	answerLater(ctx, h, unpack(f), SendResult{RouteAction: "status_reply", ThreadID: f.ThreadID,
 		StatusText: say.T("「%s」%s 还要它做，就再说一次。", shorten(f.Text, 60), followupNote(ctx, h, f, nil))})

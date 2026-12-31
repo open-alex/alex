@@ -112,6 +112,7 @@ type TalkLine struct {
 	Gone        bool   // taken back, taken elsewhere by the owner, or shown in another conversation
 	Word        string // the entry, if the owner is proved to have said it
 	Who         string // said it, see noteSpeaker
+	Scheduled   bool   // a settled result, or the report in the original conversation
 	Transferred bool   // shown at the original queue position
 	AtDesk      bool   // said to a main conversation, which may since have been archived
 	Domain      bool   // on the page he opens from outside
@@ -176,14 +177,15 @@ func (s *Store) Repeated(ctx context.Context, id domain.MessageID) bool {
 }
 
 // Talks reads the conversations a page of the timeline touches. A run of a schedule
-// is only one of them if the owner said something there.
+// appears once it has a result to show, or if the owner spoke there.
 func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]*Talk, error) {
 	list, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
 	}
 	threads, err := s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads WHERE id IN (SELECT value FROM json_each(?))
- AND (chat_id NOT IN (SELECT id FROM chats WHERE channel='trigger') OR EXISTS(SELECT 1 FROM messages WHERE thread_id=threads.id AND sender_type='user' AND sender_id IN ('web','feishu')))`, string(list))
+ AND (chat_id NOT IN (SELECT id FROM chats WHERE channel='trigger') OR EXISTS(SELECT 1 FROM messages WHERE thread_id=threads.id AND sender_type='user' AND sender_id IN ('web','feishu'))
+ OR EXISTS(SELECT 1 FROM messages m JOIN system_state r ON r.key='`+ScheduledReplyKey+`'||m.id AND r.value='shown' WHERE m.thread_id=threads.id))`, string(list))
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +206,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
  m.sender_type='user' AND EXISTS(SELECT 1 FROM system_state WHERE key='`+fromChatPageKey+`'||m.id),
  m.sender_type='user' AND m.external_msg_id<>'' AND EXISTS(SELECT 1 FROM desk_events WHERE key='said:'||m.external_msg_id),
  m.sender_type='user' AND m.external_msg_id LIKE 'apart:%' AND EXISTS(SELECT 1 FROM instructions i WHERE i.id=substr(m.external_msg_id,7) AND i.source='followup' AND i.status='apart' AND json_extract(i.item,'$.moved_to')=m.thread_id),
+ (m.sender_type='assistant' OR m.sender_id='hub-news') AND EXISTS(SELECT 1 FROM system_state WHERE key='`+ScheduledReplyKey+`'||m.id AND value='shown'),
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='`+toldKey+`'||m.id),'') ELSE '' END
  FROM messages m WHERE m.thread_id IN (SELECT value FROM json_each(?)) AND (`+shownKinds+` OR m.sender_id='hub-control') ORDER BY m.rowid`, string(list))
 	if err != nil {
@@ -214,7 +217,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
 		var l TalkLine
 		var chatPage bool
 		var at string
-		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &chatPage, &l.AtDesk, &l.Transferred, &l.Told); err != nil {
+		if err = rows.Scan(&l.Row, &l.ID, &l.ThreadID, &at, &l.Session, &l.Kind, &l.By, &l.Key, &l.Half, &l.Broke, &l.Gone, &l.Word, &l.Who, &l.Domain, &chatPage, &l.AtDesk, &l.Transferred, &l.Scheduled, &l.Told); err != nil {
 			return nil, err
 		}
 		l.At = parseTime(at)

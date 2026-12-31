@@ -15,7 +15,7 @@ type State = DeskMatter["state"];
 
 /** The Hub groups by identity before we count or fold. All buttons still
  * belong to their original conversations, even when a topic holds several. */
-export function DeskList({ work, items, actions = [], live }: { work: Work; items: DeskMatter[]; actions?: ReactNode[]; live?: (controls: (item: ProgressItem) => ReactNode) => ReactNode }) {
+export function DeskList({ work, items, actions = [], live }: { work: Work; items: DeskMatter[]; actions?: ReactNode[]; live?: (controls: (item: ProgressItem) => ReactNode, remaining: ReactNode[]) => ReactNode }) {
   const [more, setMore] = useState<State[]>([]);
   const controls = new Map<string, ReactNode[]>();
   const scope = work.topic?.members;
@@ -43,7 +43,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
       <Icon name="chev" className="xs" />
     </>;
     return (
-      <div key={it.id} data-desk-matter={it.id} data-progress-card={it.state === "idle" || undefined} data-state={it.state} className="ax-task-row">
+      <div key={it.id} data-desk-matter={it.id} data-remainder={it.remainder} data-progress-card={it.state === "idle" || undefined} data-state={it.state} className="ax-task-row">
         {buttons?.length === 1 ? buttons[0] : buttons?.length ?
           <details open={it.state === "owner"}>
             <summary className="ax-task-label">{it.title}<span>{t`${buttons.length} 项操作`}</span></summary>
@@ -100,7 +100,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
         {live?.(item => {
           const it = item.matter && byId.get(item.matter);
           return it && settle.controls(it, goesOn(item));
-        }) ?? <>
+        }, shown.filter(it => it.state === "owner" && it.remainder).map(row)) ?? <>
           {group("owner", names.owner, shown.filter(it => it.state === "owner"))}
           {group("doing", names.doing, shown.filter(it => it.state === "doing"))}
         </>}

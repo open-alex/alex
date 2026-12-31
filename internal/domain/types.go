@@ -664,8 +664,14 @@ type Trigger struct {
 
 const (
 	Remind     = "remind" // tells the owner the prompt, no executor takes part
+	NothingNew = "没有新情况"  // the exact reply requested of a news-only schedule
 	ReportBack = "back"   // to the conversation in which the owner asked for it
 )
+
+// QuietResult follows the same rule for the home page and the original conversation.
+func (tr Trigger) QuietResult(text string) bool {
+	return tr.NewsOnly && strings.Trim(strings.TrimSpace(text), " 。.\n") == NothingNew
+}
 
 // TriggerState is what Alex keeps about a scheduled task between its runs. It
 // marks a point in time by the row of the message the last run began with, which

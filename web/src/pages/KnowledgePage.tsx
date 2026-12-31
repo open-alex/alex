@@ -5,6 +5,7 @@ import { t } from "@lingui/core/macro";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./library.css";
+import { PersonalKnowledge } from "./PersonalFeishu";
 import { KnowledgePatrol } from "./KnowledgePatrol";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -256,6 +257,7 @@ export function KnowledgePage() {
       </PageHead>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="workspace wiki-view">
+          {query.data && <PersonalKnowledge />}
           {query.data && (
             <KnowledgePatrol
               onRewrite={(d) => start("correct", d)}

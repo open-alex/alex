@@ -29,7 +29,7 @@ func (s *Store) Compactions(ctx context.Context, id domain.SessionID) (n int, er
 // conversation as unread. With a notice, the payload of its row, it also gets in line
 // for Feishu. f is the time that is used up for it, if any: whenever the Hub goes
 // away, either both are on record or neither.
-func (s *Store) TellNews(ctx context.Context, f *Firing, m domain.Message, notice string) (fresh bool, err error) {
+func (s *Store) TellNews(ctx context.Context, f *Firing, m domain.Message, notice string, completedRun bool) (fresh bool, err error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -51,6 +51,12 @@ func (s *Store) TellNews(ctx context.Context, f *Firing, m domain.Message, notic
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE threads SET unread=1, updated_at=? WHERE id=?`, dueTime(m.CreatedAt), m.ThreadID); err != nil {
 		return false, err
+	}
+	// Reminders and failure notices keep only their existing notification.
+	if completedRun {
+		if err = recordScheduledReply(ctx, tx, m.ThreadID, m.ID); err != nil {
+			return false, err
+		}
 	}
 	if notice != "" {
 		now := dueTime(m.CreatedAt)

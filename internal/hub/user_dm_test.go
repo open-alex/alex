@@ -118,6 +118,8 @@ func TestUserDMThroughOwnerGateway(t *testing.T) {
 				reply(`{"code":0,"data":{"message_id":"om_guide","chat_id":"oc_dm","create_time":"1700000000100","msg_type":"image","sender":{"id":"ou_owner","sender_type":"user"}}}`)
 			} else if m["msg_type"] == "text" && m["content"] == `{"text":"确认"}` {
 				reply(`{"code":0,"data":{"message_id":"om_next","chat_id":"oc_dm","create_time":"1700000000300","msg_type":"text","sender":{"id":"ou_owner","sender_type":"user"}}}`)
+			} else if m["msg_type"] == "text" && m["content"] == `{"text":"未知"}` {
+				reply(`{"code":0,"data":{"message_id":"om_bad","chat_id":"oc_other","create_time":"1700000000600","msg_type":"text","sender":{"id":"ou_owner","sender_type":"user"}}}`)
 			} else {
 				t.Error("unexpected content")
 			}
@@ -235,10 +237,24 @@ func TestUserDMThroughOwnerGateway(t *testing.T) {
 		t.Fatalf("text: %+v", r)
 	}
 	approve(call("send", pictureArg))
+	const uncertain = `,"text":"未知"`
+	approve(call("send", uncertain))
+	if r := call("send", uncertain); r.Allowed || r.NeedsAsk || sends.Load() != 3 {
+		t.Fatal("different chat receipt accepted", r)
+	}
+	if r := call("send", uncertain); r.Allowed || r.NeedsAsk || sends.Load() != 3 {
+		t.Fatal("retried uncertain delivery", r)
+	}
+	if r := call("status", ""); r.Allowed || !strings.Contains(r.Reason, "未知") {
+		t.Fatal("missing unknown result", r)
+	}
 	if r := call("close", ""); !r.Allowed || revokes.Load() != 1 {
 		t.Fatal("failed to close")
 	}
-	if r := call("send", pictureArg); r.Allowed || r.NeedsAsk || sends.Load() != 2 {
+	if r := call("send", pictureArg); r.Allowed || r.NeedsAsk || sends.Load() != 3 {
 		t.Fatal("used closed authorization")
+	}
+	if e := checkUserDelivery(ctx, h, th.ID, "PERSON@example.org"); e == nil {
+		t.Fatal("forgot unknown send after closing authentication")
 	}
 }

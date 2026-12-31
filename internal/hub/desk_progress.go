@@ -15,19 +15,20 @@ import (
 // A projection of the same progress snapshot. Actions remain on the original
 // items (and retain their approval, choice, generation and thread IDs).
 type deskMatter struct {
-	Released bool             `json:"released,omitempty"`
-	Revision int              `json:"revision,omitempty"`
-	Input    domain.MessageID `json:"input,omitempty"`
-	ID       string           `json:"id"`
-	Title    string           `json:"title"`
-	State    string           `json:"state"`
-	Detail   string           `json:"detail,omitempty"`
-	Thread   domain.ThreadID  `json:"thread_id,omitempty"`
-	Mission  domain.MissionID `json:"mission_id,omitempty"`
-	Result   string           `json:"result_id,omitempty"`
-	Since    time.Time        `json:"since"`
-	ReplyAt  time.Time        `json:"reply_at,omitzero"`
-	LiveAt   time.Time        `json:"live_at,omitzero"`
+	Remainder string           `json:"remainder,omitempty"`
+	Released  bool             `json:"released,omitempty"`
+	Revision  int              `json:"revision,omitempty"`
+	Input     domain.MessageID `json:"input,omitempty"`
+	ID        string           `json:"id"`
+	Title     string           `json:"title"`
+	State     string           `json:"state"`
+	Detail    string           `json:"detail,omitempty"`
+	Thread    domain.ThreadID  `json:"thread_id,omitempty"`
+	Mission   domain.MissionID `json:"mission_id,omitempty"`
+	Result    string           `json:"result_id,omitempty"`
+	Since     time.Time        `json:"since"`
+	ReplyAt   time.Time        `json:"reply_at,omitzero"`
+	LiveAt    time.Time        `json:"live_at,omitzero"`
 }
 
 const (
@@ -420,8 +421,27 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			rows[id] = row
 		}
 	}
-	list := make([]deskMatter, 0, len(rows))
+	remaining, err := h.store.DeskRemainders(ctx)
+	if err != nil {
+		return err
+	}
+	list := make([]deskMatter, 0, len(rows)+len(remaining))
+	for _, item := range remaining {
+		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind}
+		switch item.Kind {
+		case "need_owner":
+			row.State = resultOwner
+		case "missing":
+			row.Detail = say.T("没交代")
+		}
+		list = append(list, row)
+	}
 	for _, r := range rows {
+		// A reply with separately actionable items must not reappear as
+		// another task when its last item is closed.
+		if r.State == "replied" && r.Mission == "" && r.Result == "" && records.threads[r.Thread].Recorded {
+			continue
+		}
 		records.actions(&r, p)
 		list = append(list, r)
 	}

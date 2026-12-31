@@ -93,6 +93,13 @@ func (h *Hub) knowledgeGeneration(ctx context.Context) (string, error) {
 		if e != nil {
 			return "", e
 		}
+		personal, e := h.store.GetSystemState(ctx, "personal-knowledge-change")
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return "", e
+		}
+		if personal != "" {
+			rev = domain.ComputeHash(rev, personal)
+		}
 		return h.profileGeneration(ctx, rev)
 	}
 	return "", nil

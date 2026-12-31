@@ -5,7 +5,7 @@ import { useRefreshWork } from "@/components/MissionActions";
 import type { useWork } from "./Side";
 
 type Action = "complete" | "shelve" | "continue";
-const eligible = (it: DeskMatter) => !["owner", "doing"].includes(it.state) && !it.released && !!(it.revision || it.input || it.result_id);
+const eligible = (it: DeskMatter) => !!it.remainder || !["owner", "doing"].includes(it.state) && !it.released && !!(it.revision || it.input || it.result_id);
 const key = (it: DeskMatter) => [it.id, it.input, it.revision, it.since].join("/");
 
 export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatter[]) {
@@ -19,8 +19,10 @@ export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatt
   async function run(it: DeskMatter, action: Action) {
     const id = it.mission_id;
     if (action === "continue") {
-      if (it.thread_id) return work.onGoOn(it.thread_id);
+      if (it.thread_id) return work.onGoOn(it.thread_id, it.remainder ? t`继续处理「${it.title}」` : undefined);
       if (id) await api.instructMission(id, { instruction: t`继续`, request_id: crypto.randomUUID(), resume: true });
+    } else if (it.remainder && it.thread_id) {
+      await api.changeThread(it.thread_id, { settle: action, remainder_id: it.id });
     } else if (id && it.revision) {
       // Never confirm criteria unseen. The existing review pane handles those.
       const wait = work.data?.waiting.find(w => w.matter === it.id);

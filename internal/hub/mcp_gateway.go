@@ -211,7 +211,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
 			ExtensionRead:    extension == protocol.ActionAllow,
-			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (binding.Plan != protocol.PlanOwnerRequest || !mayAsk(ctx, g.hub, sess)),
+			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (binding.Plan != protocol.PlanOwnerRequest || !wrapOnly(req.Arguments) && !mayAsk(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},
@@ -746,6 +746,14 @@ func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
 			effectiveMax = reqMax
 		}
 	}
+	var notes []map[string]any
+	if effectiveMax == domain.VisibilityPrivate && strings.TrimSpace(args.Query) != "" && c.privateFeishuAllowed(ctx) {
+		var e error
+		notes, e = c.privateNotes(ctx, args.Query, "", args.Limit)
+		if e != nil {
+			return nil, e
+		}
+	}
 	var sources []map[string]string
 	if effectiveMax == domain.VisibilityPrivate {
 		sources = c.g.hub.externalSources(ctx, c.sess, args.Query)
@@ -775,7 +783,7 @@ func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
 			"rewritten_terms":     sr.RewrittenTerms,
 			"degrade_fallback":    sr.DegradeFallback,
 			"related_paths":       sr.RelatedPaths,
-			"items":               sr.Hits, "external_sources": sources,
+			"items":               sr.Hits, "external_sources": sources, "private_feishu": notes,
 		}, nil
 	}
 	items, err := c.g.store.SearchKnowledgeItems(ctx, c.th.AgentID, args.Query, effectiveMax, args.Limit)
@@ -785,7 +793,7 @@ func (c *builtinCall) KBSearch(ctx context.Context) (any, error) {
 	return map[string]any{
 		"trust_domain":        c.trustDomain,
 		"max_visibility_rank": effectiveMax,
-		"items":               items, "external_sources": sources,
+		"items":               items, "external_sources": sources, "private_feishu": notes,
 	}, nil
 }
 
@@ -799,6 +807,15 @@ func (c *builtinCall) KBRead(ctx context.Context) (any, error) {
 	docID := strings.TrimSpace(args.DocID)
 	if docID == "" {
 		return nil, fmt.Errorf("doc_id required")
+	}
+	if strings.HasPrefix(docID, "fsnote_") {
+		if c.privateFeishuAllowed(ctx) {
+			notes, e := c.privateNotes(ctx, "", docID, 1)
+			if e == nil && len(notes) == 1 {
+				return notes[0], nil
+			}
+		}
+		return nil, fmt.Errorf("document unavailable")
 	}
 	maxAllowed := domain.VisibilityPrivate
 	if domain.IsExternalTrustDomain(c.trustDomain) {
@@ -901,10 +918,11 @@ func (c *builtinCall) KBForget(ctx context.Context) (any, error) {
 
 func (c *builtinCall) IM(ctx context.Context) (any, error) {
 	var args struct {
-		Personal bool   `json:"personal_archive"`
-		ChatID   string `json:"chat_id"`
-		Query    string `json:"query"`
-		Limit    int    `json:"limit"`
+		Online   *string `json:"openlark_source"`
+		Personal bool    `json:"personal_archive"`
+		ChatID   string  `json:"chat_id"`
+		Query    string  `json:"query"`
+		Limit    int     `json:"limit"`
 	}
 	if err := json.Unmarshal(c.args, &args); err != nil {
 		return nil, err
@@ -915,6 +933,12 @@ func (c *builtinCall) IM(ctx context.Context) (any, error) {
 		return nil, fmt.Errorf("query required")
 	}
 	args.ChatID = strings.TrimSpace(args.ChatID)
+	if args.Online != nil {
+		if !search || args.Personal || strings.TrimSpace(*args.Online) == "" || args.ChatID == "" {
+			return nil, say.Errorf("在线搜索只允许一个来源和一个会话")
+		}
+		return c.onlineSearch(ctx, *args.Online, args.ChatID, strings.TrimSpace(args.Query), args.Limit)
+	}
 	if args.Personal {
 		if !search {
 			return nil, say.Errorf("个人档案需要指定搜索内容")
