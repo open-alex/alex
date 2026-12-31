@@ -191,20 +191,27 @@ const half = (n) => calc(n) + "\n// 本人写到一半\n";
 async function inACopy(page, repo) {
   await host(page, repo);
   await folders(page);
-  await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).check();
+  await page.getByRole("checkbox", { name: "在副本里改，原目录保持不变" }).check();
   const path = page.getByLabel("自定义 Workdir 路径");
   await path.fill(repo.path);
   await path.press("Enter");
+}
+async function applyToOriginal(page) {
+  await page.locator("[data-copy-notice]").getByRole("button", { name: "应用到原目录", exact: true }).click();
+  const panel = page.locator("[data-diff-tab-panel]");
+  await panel.getByRole("button", { name: "确认应用", exact: true }).click();
+  await expect(panel.getByRole("status")).toContainText("放回去了 1 个文件", { timeout: 30_000 });
+  await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
 }
 async function putsBack(page, repo, plan) {
   await writeFile(join(repo.path, "calc.go"), half(0));
   await inACopy(page, repo);
   await repo.plan({ write: half(42), says: "改好了", ...plan });
   await say(page, "把计算结果改对");
-  await expect(page.locator("[data-copy-notice]")).toContainText("改在一份副本里，还没放回你的目录", { timeout: 30_000 });
+  await expect(page.locator("[data-copy-notice]")).toContainText("副本有未提交的改动", { timeout: 30_000 });
   expect(await repo.now()).toBe(half(0));
   await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
-  await page.locator("[data-copy-notice]").getByRole("button", { name: "放回去", exact: true }).click();
+  await applyToOriginal(page);
   await expect(page.locator("[data-system-notice]").first()).toContainText("放回去了 1 个文件", { timeout: 30_000 });
   await expect.poll(repo.now).toBe(half(42));
 }
@@ -232,19 +239,19 @@ test.describe("从域名", () => {
     test.setTimeout(60_000);
     await host(page, repo);
     await folders(page);
-    await expect(page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" })).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "在副本里改，原目录保持不变" })).not.toBeChecked();
     const path = page.getByLabel("自定义 Workdir 路径");
     await path.fill(repo.path);
     await path.press("Enter");
     await repo.plan({ copy: repo.path, write: calc(42), says: "改在了副本里" });
     await say(page, "把计算结果改对，先改在副本里给我看看，别放回来");
     const copy = page.locator("[data-copy-notice]");
-    await expect(copy).toContainText("改在一份副本里，还没放回你的目录", { timeout: 30_000 });
+    await expect(copy).toContainText("副本有未提交的改动", { timeout: 30_000 });
     expect(await repo.now()).toBe(calc(0));
     await page.reload();
     await expect(copy).toContainText("1 个文件");
     await capture(page, "spoken-copy");
-    await copy.getByRole("button", { name: "放回去", exact: true }).click();
+    await applyToOriginal(page);
     await expect.poll(repo.now, { timeout: 15_000 }).toBe(calc(42));
   });
   test("排着等前一件的活，做完检查并提交就算完成，不再问他做完没有", async ({ page, repo }) => {
@@ -513,7 +520,7 @@ test.describe("从域名", () => {
     await say(page, "把计算结果改对");
     await expect(stopped).toContainText("到点自己接着做", { timeout: 30_000 });
     expect(await repo.now()).toBe(calc(0));
-    await page.locator("[data-copy-notice]").getByRole("button", { name: "放回去", exact: true }).click();
+    await applyToOriginal(page);
     const back = page.locator("[data-system-notice]").filter({ hasText: "放回去了 1 个文件" });
     await bothWidths(page, "limit-put-back", back, async () => {
       await expect(back).toContainText(/额度恢复后会在你的目录里接着做$/, { timeout: 30_000 });

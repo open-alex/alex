@@ -50,7 +50,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.getByLabel("自定义 Workdir 路径").fill(dir);
       await page.getByLabel("自定义 Workdir 路径").press("Enter");
       await option(page, "项目");
-      await page.getByRole("checkbox", { name: "在副本里改，看过再放回这个目录" }).click();
+      await page.getByRole("checkbox", { name: "在副本里改，原目录保持不变" }).click();
       await page.keyboard.press("Escape");
       await option(page, "权限");
       await one(page, /^询问/).click();

@@ -47,6 +47,8 @@ type ThreadExtras struct {
 }
 
 type worktreeDiffResp struct {
+	CopyState    string                  `json:"copy_state,omitempty"`
+	CopyCommit   string                  `json:"copy_commit,omitempty"`
 	Branch       string                  `json:"branch"`
 	SavedBranch  string                  `json:"saved_branch,omitempty"`
 	BaseRef      string                  `json:"base_ref"`
@@ -263,6 +265,8 @@ func (h *Hub) HandleSessionWorktreeDiff(w http.ResponseWriter, r *http.Request, 
 		files = []node.WorktreeFileStat{}
 	}
 	writeJSON(w, http.StatusOK, worktreeDiffResp{
+		CopyState:    diff.CopyState,
+		CopyCommit:   diff.CopyCommit,
 		Branch:       diff.Branch,
 		SavedBranch:  diff.SavedBranch,
 		BaseRef:      diff.BaseRef,

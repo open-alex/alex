@@ -205,26 +205,26 @@ for (const width of [390, 1066])
     await expect(panel).toContainText("已把 1 个文件改回这一轮之前：报告.md");
     expect(await readFile(join(own, "calc.go"), "utf8")).toBe(after);
 
-    await button(panel, "放回去").click();
+    await button(panel, "应用到原目录").click();
     const going = panel.getByText("Git 忽略的这些不在改动里，会跟着副本一起删掉：").locator("..");
     await expect(going).toContainText("out/");
-    await panel.getByLabel("放回去以后留着副本").check();
+    await panel.getByLabel("应用后保留副本").check();
     await expect(going).toHaveCount(0);
-    await panel.getByLabel("放回去以后留着副本").uncheck();
+    await panel.getByLabel("应用后保留副本").uncheck();
     await capture(page, "merge-ignored-" + width);
     await button(panel, "取消").click();
     await leaves(onMachine, other);
-    await button(panel, "放回去").click();
+    await button(panel, "应用到原目录").click();
     await expect(going).toContainText("out/");
     // One more since the list was shown: that was not agreed to.
     await writeFile(join(own, "out.log"), "new\n");
     await writeFile(join(repo.path, ".git", "info", "exclude"), "out.log\n");
-    await button(panel, "确认放回去").click();
-    await expect(panel).toContainText(/没有放回去：.*out\.log/);
+    await button(panel, "确认应用").click();
+    await expect(panel).toContainText(/未能应用到原目录。.*out\.log/);
     expect(await repo.read("calc.go")).toBe(before);
-    await button(panel, "放回去").click();
+    await button(panel, "应用到原目录").click();
     await expect(going).toContainText("out.log");
-    await button(panel, "确认放回去").click();
+    await button(panel, "确认应用").click();
     await expect.poll(() => repo.read("calc.go")).toBe(after);
     await expect.poll(() => {
       try {
@@ -243,20 +243,20 @@ test("看过清单之后，要一起删掉的目录里又多了文件，名字�
   await mkdir(out);
   await writeFile(join(out, "log.txt"), "日志\n");
   const panel = await changesTab(page, thread_id);
-  const merge = button(panel, "放回去");
+  const merge = button(panel, "应用到原目录");
   const going = panel.getByText("Git 忽略的这些不在改动里，会跟着副本一起删掉：").locator("..");
   await leaves(onMachine, other);
   await merge.click();
   await expect(going).toContainText("out/");
   await writeFile(join(out, "report.html"), "刚写好\n");
-  await button(panel, "确认放回去").click();
-  await expect(panel).toContainText(/没有放回去：.*out\/.*重新看过/);
+  await button(panel, "确认应用").click();
+  await expect(panel).toContainText(/未能应用到原目录。.*out\/.*重新看过/);
   expect(await repo.read("calc.go")).toBe(before);
   expect(await readFile(join(out, "report.html"), "utf8")).toBe("刚写好\n");
   await capture(page, "merge-asks-again");
   await merge.click();
   await expect(going).toContainText("out/");
-  await button(panel, "确认放回去").click();
+  await button(panel, "确认应用").click();
   await expect.poll(() => repo.read("calc.go")).toBe(after);
 });
 

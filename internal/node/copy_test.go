@@ -94,7 +94,7 @@ func TestCopyBeginsAsTheOwnersDirectoryIs(t *testing.T) {
 	before := git("status", "--porcelain")
 
 	r.turn("cat ../mine.txt ../draft.txt > seen.txt; test ! -e ../账单.md; echo $? >> seen.txt", auto, func(p *protocol.DispatchCommandParams) { p.CWD = filepath.Join(r.repo, "sub") })
-	ear.wants(t, filepath.Join(r.own(), "sub"), "你在一份副本里", filepath.Join(r.repo, "sub"), "不要说已经改好了用户的目录")
+	ear.wants(t, filepath.Join(r.own(), "sub"), "你在一份副本里", filepath.Join(r.repo, "sub"), "不要说已经改好了用户的目录", "Git 提交、合入和发布都不需要先把文件应用到原目录", "只有用户明确要求把文件应用到原目录时", "应用到原目录")
 	diff := r.wantFiles("added sub/seen.txt +10 -0")
 	if !diff.Isolated || diff.RepoRoot != r.repo || strings.Contains(diff.Diff, "draft.txt") {
 		t.Fatalf("shows what is the owner's: %+v", diff)
@@ -312,6 +312,75 @@ func TestDetachedCopyAboveAnotherBranch(t *testing.T) {
 	}
 	if res := r.wantBack("private"); !res.Cleaned || res.Commits != 1 || git("show", keptRef+"ses:private") != "new" {
 		t.Fatalf("did not keep the commit: %+v", res)
+	}
+}
+
+// Only a full match may connect the outstanding files to a publication.
+func TestCopyCommitEvidence(t *testing.T) {
+	t.Parallel()
+	const commit = "echo done > 账单.md && git commit -qm done 账单.md"
+	for name, test := range map[string]struct{ run, state string }{
+		"inherited dirt alone":                      {"true", ""},
+		"no commit":                                 {"echo done > 账单.md", "modified"},
+		"commit alongside inherited dirt":           {commit, "committed"},
+		"untracked":                                 {commit + " && echo next > draft2", "mixed"},
+		"same file edited again":                    {commit + " && echo next >> 账单.md", "mixed"},
+		"changed mode":                              {commit + " && chmod +x 账单.md", "mixed"},
+		"staged only":                               {commit + " && echo next > staged && git add staged && rm staged", "mixed"},
+		"staged removal":                            {commit + " && git rm -q --cached 账单.md", ""},
+		"inherited dirt restored to HEAD":           {commit + " && git restore mine.txt", ""},
+		"one committed path silently undone":        {"echo next > next && git add next && git commit -qm next && rm next && " + commit, "mixed"},
+		"committed the owner's unfinished work too": {"echo done > 账单.md && git add -A && git commit -qm all", ""},
+		"ignored files":                             {"echo tmp > .gitignore && git add .gitignore && git commit -qm ignore && echo more > tmp && " + commit, ""},
+		"merge underway":                            {commit + " && git rev-parse HEAD > \"$(git rev-parse --git-path MERGE_HEAD)\"", ""},
+		"nested":                                    {commit + " && git init -q nested && echo next > nested/work", ""},
+		"commit on another branch":                  {"git switch -qc topic && " + commit, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, git, _ := newCopyRig(t)
+			before := git("status", "--porcelain")
+			r.turn(identity+test.run, auto)
+			got, refused := r.ask()
+			if refused != nil {
+				t.Fatal(refused)
+			}
+			want := ""
+			if test.state == "committed" {
+				want = strings.TrimSpace(r.inCopy("git rev-parse HEAD"))
+			}
+			if got.CopyState != test.state || got.CopyCommit != want {
+				t.Fatalf("want (%q, %q), got %+v", test.state, want, got)
+			}
+			if after := git("status", "--porcelain"); after != before {
+				t.Fatalf("owner's files changed: %s", after)
+			}
+		})
+	}
+}
+
+func TestCopyCommitRequiresStableHeadAndExactSnapshot(t *testing.T) {
+	t.Parallel()
+	r, _ := newChangesRig(t)
+	r.turn(identity+"echo done > 账单.md && git commit -qm done 账单.md", auto)
+	rec := WorktreeRecord{WorktreePath: r.own(), RepoRoot: r.repo}
+	s, done, err := rec.stands(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	// Same tree, different commit. A receipt for the previous one cannot
+	// stand in for the checkout that the next turn will find.
+	r.inCopy(identity + "git commit --allow-empty -qm later")
+	diff := WorktreeDiff{Dirty: true, AheadCommits: 1}
+	s.describeCopy(t.Context(), &diff)
+	if diff.CopyState != "" || diff.CopyCommit != "" {
+		t.Fatalf("bound a stale preview: %+v", diff)
+	}
+	s.head, s.exact = strings.TrimSpace(r.inCopy("git rev-parse HEAD")), false
+	s.describeCopy(t.Context(), &diff)
+	if diff.CopyState != "" || diff.CopyCommit != "" {
+		t.Fatalf("bound a legacy snapshot: %+v", diff)
 	}
 }
 

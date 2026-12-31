@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // Boards are newest first. Never fall back to an older version just because
@@ -37,7 +38,13 @@ func watchBatches(ctx context.Context, h *Hub) {
 		if len(boards) == 0 {
 			continue
 		}
-		origins := batchOrigins(ctx, h)
+		origins, err := batchOrigins(ctx, h)
+		if err != nil {
+			if ctx.Err() == nil {
+				deviceLog.Printf("products: cannot look up release repositories: %v", err)
+			}
+			continue
+		}
 		for _, board := range boards {
 			if err := checkBatch(ctx, h, board, origins); err != nil && ctx.Err() == nil {
 				deviceLog.Printf("products: cannot check published batch: %v", err)
@@ -53,30 +60,95 @@ type batchRepo struct {
 
 // Avoid asking a device about unrelated projects. For repositories not yet
 // indexed the device can still verify the origin and both objects locally.
-func batchOrigins(ctx context.Context, h *Hub) map[batchRepo]string {
+func batchOrigins(ctx context.Context, h *Hub) (map[batchRepo]string, error) {
 	out := map[batchRepo]string{}
-	projects, _ := h.store.ListProjects(ctx)
+	add := func(node domain.NodeID, path, remote string) {
+		if node == "" || path == "" || remote == "" {
+			return
+		}
+		key := batchRepo{node, path}
+		if was, ok := out[key]; ok && !strings.EqualFold(was, remote) {
+			remote = "" // conflicting registrations cannot vouch for either origin
+		}
+		out[key] = remote
+	}
+	projects, err := h.store.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, project := range projects {
 		for _, f := range project.Folders {
-			if f.Remote != "" {
-				out[batchRepo{f.NodeID, f.Path}] = f.Remote
-			}
+			add(f.NodeID, f.Path, f.Remote)
+			add(f.NodeID, f.GitRoot, f.Remote)
 		}
 	}
-	inventory, _ := h.repoState(ctx)
+	inventory, err := h.repoState(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, device := range inventory.Nodes {
 		for _, repo := range device.Data.Copies {
-			if repo.Remote != "" {
-				out[batchRepo{device.Node, repo.Main}] = repo.Remote
-			}
+			add(device.Node, repo.Main, repo.Remote)
+			add(device.Node, repo.Path, repo.Remote)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// Both direct and ported commits must agree with the known checkout.
+// Keep the matching scope per board so that a different project's receipt
+// cannot suppress this project's receipt of the same commit.
+func followBoards(ctx context.Context, h *Hub, boards []publishingBoard) (moved []domain.ThreadID, err error) {
+	if len(boards) == 0 {
+		return nil, nil
+	}
+	origins, err := batchOrigins(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	now := h.now()
+	for _, board := range boards {
+		var conflicts []store.ReleaseCheckout
+		for key, origin := range origins {
+			if board.repository != "" && !strings.EqualFold(board.repository, origin) {
+				conflicts = append(conflicts, store.ReleaseCheckout{Node: key.node, Repo: key.dir})
+			}
+		}
+		versions := map[string]string{}
+		for _, items := range [][]publishingItem{board.items, releaseHistory(h.cfg.HomeDir, board)} {
+			for _, it := range items {
+				for _, id := range it.includes {
+					if _, seen := versions[id]; !seen {
+						versions[id] = it.Version
+					}
+				}
+			}
+		}
+		if len(versions) > 0 {
+			updated, err := h.store.RecordInclusions(ctx, versions, conflicts)
+			moved = append(moved, updated...)
+			if err != nil {
+				return moved, err
+			}
+		}
+		var list []store.Release
+		for _, it := range board.items {
+			if it.State != "unknown" {
+				list = append(list, store.Release{Commit: it.Commit, State: it.State, Version: it.Version, Reason: it.Reason})
+			}
+		}
+		updated, err := h.store.FollowReleases(ctx, list, now, conflicts...)
+		moved = append(moved, updated...)
+		if err != nil {
+			return moved, err
+		}
+	}
+	return moved, nil
 }
 
 func checkBatch(ctx context.Context, h *Hub, board publishingBoard, origins map[batchRepo]string) error {
 	live := latestLive(board)
-	if live.Commit == "" {
+	if !fullCommitID(live.Commit) {
 		return nil
 	}
 	candidates, err := h.store.ReleaseCandidates(ctx, board.name, live.Commit)
@@ -87,10 +159,10 @@ func checkBatch(ctx context.Context, h *Hub, board publishingBoard, origins map[
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !h.nodes.IsOnline(p.Node) || !gitObject.MatchString(p.Commit) {
+		if !h.nodes.IsOnline(p.Node) || !fullCommitID(p.Commit) {
 			continue
 		}
-		if origin := origins[batchRepo{p.Node, p.Repo}]; origin != "" && board.repository != "" && !strings.EqualFold(origin, board.repository) {
+		if origin, known := origins[batchRepo{p.Node, p.Repo}]; known && board.repository != "" && !strings.EqualFold(origin, board.repository) {
 			continue
 		}
 		// The device checks both objects in this exact checkout, and when

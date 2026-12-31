@@ -115,8 +115,13 @@ func (s *Store) SaveProduct(ctx context.Context, p Product, replaces string) err
 	}
 	defer func() { _ = tx.Rollback() }()
 	at := dueTime(p.At)
-	if p.Commit != "" { // it may have been put down in short
-		if _, err = tx.ExecContext(ctx, `UPDATE OR IGNORE products SET commit_id=?1,place=?1 WHERE thread_id=?2 AND length(commit_id)>=7 AND commit_id<>?1 AND ?1 LIKE commit_id||'%'`, p.Commit, p.Thread); err != nil {
+	if p.Commit != "" {
+		// A short wait can be expanded when the device identifies the commit.
+		// Its prefix receipt is not proof for the full ID. The board will
+		// be consulted again after registration, using this exact ID.
+		if _, err = tx.ExecContext(ctx, `UPDATE OR IGNORE products SET commit_id=?1,place=?1,state='committed',known=0,version='',reason=''
+ WHERE thread_id=?2 AND length(commit_id)>=7 AND length(commit_id) NOT IN (40,64) AND commit_id<>?1 AND ?1 LIKE commit_id||'%'
+ AND state NOT IN ('replaced','dropped')`, p.Commit, p.Thread); err != nil {
 			return err
 		}
 	}
@@ -211,7 +216,11 @@ type Release struct{ Commit, State, Version, Reason string }
 
 // FollowReleases takes over how far commits are, and names the conversations for which
 // that is news.
-func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Time) (moved []domain.ThreadID, err error) {
+func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Time, conflicts ...ReleaseCheckout) (moved []domain.ThreadID, err error) {
+	other, err := json.Marshal(conflicts)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
 	var results []string
 	for _, r := range list { // the latest word on a commit comes first
@@ -223,9 +232,11 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 		}
 		seen[r.Commit] = r.State == "live"
 		rows, err := s.writer.QueryContext(ctx, `UPDATE products SET state=?1,known=1,version=?2,reason=?3,changed_at=?4
- WHERE commit_id<>'' AND length(commit_id)>=7 AND (?5 LIKE commit_id||'%' OR commit_id LIKE ?5||'%') AND state NOT IN ('replaced','dropped')
- AND (state<>'live' OR ?1='live') AND (state<>?1 OR version<>?2 OR reason<>?3) RETURNING thread_id,result_id`,
-			r.State, r.Version, r.Reason, dueTime(now), r.Commit)
+ WHERE commit_id<>'' AND length(commit_id)>=7 AND (commit_id=?5 OR (length(commit_id) NOT IN (40,64) AND ?5 LIKE commit_id||'%'))
+ AND state NOT IN ('replaced','dropped') AND (state<>'live' OR ?1='live') AND (state<>?1 OR version<>?2 OR reason<>?3)
+ AND NOT EXISTS (SELECT 1 FROM json_each(?6) c WHERE json_extract(c.value,'$.Node')=products.node_id
+ AND json_extract(c.value,'$.Repo')=products.repository) RETURNING thread_id,result_id`,
+			r.State, r.Version, r.Reason, dueTime(now), r.Commit, string(other))
 		if err != nil {
 			return moved, err
 		}
@@ -246,6 +257,46 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 		_, err = s.writer.ExecContext(ctx, `UPDATE results SET changed_at=?1 WHERE id IN (SELECT value FROM json_each(?2))`, dueTime(now), string(raw))
 	}
 	return moved, err
+}
+
+// ReleaseCheckout identifies a checkout known to belong to another repository.
+type ReleaseCheckout struct {
+	Node domain.NodeID
+	Repo string
+}
+
+// RecordInclusions applies a publisher's explicit original commit list. Never
+// match a prefix, move an old result to the top, or replace a live receipt.
+// Older products sometimes have no checkout information at all.
+func (s *Store) RecordInclusions(ctx context.Context, versions map[string]string, conflicts []ReleaseCheckout) ([]domain.ThreadID, error) {
+	ids, err := json.Marshal(versions)
+	if err != nil {
+		return nil, err
+	}
+	other, err := json.Marshal(conflicts)
+	if err != nil {
+		return nil, err
+	}
+	// Include the partial index predicate so SQLite looks up each original
+	// once instead of scanning the entire receipt list for every product.
+	rows, err := s.writer.QueryContext(ctx, `UPDATE products SET state='live',known=1,version=i.value,reason=''
+ FROM json_each(?1) i WHERE products.commit_id<>'' AND products.commit_id=i.key AND length(products.commit_id) IN (40,64)
+ AND state IN ('committed','queued','checking','failed','held')
+ AND NOT EXISTS (SELECT 1 FROM json_each(?2) c WHERE json_extract(c.value,'$.Node')=products.node_id
+ AND json_extract(c.value,'$.Repo')=products.repository) RETURNING thread_id`, string(ids), string(other))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var moved []domain.ThreadID
+	for rows.Next() {
+		var tid domain.ThreadID
+		if err := rows.Scan(&tid); err != nil {
+			return moved, err
+		}
+		moved = append(moved, tid)
+	}
+	return moved, rows.Err()
 }
 
 const releaseCandidate = `state IN ('committed','failed','held')`

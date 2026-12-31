@@ -11,18 +11,28 @@ import (
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
-// leftCopy is that a conversation has changed files in its copy that are not in the
-// owner's directory yet. Only he can say what becomes of them. The device is asked once
-// a turn is over, so that whoever lists what waits for him need not ask.
+// A directory difference is an observation, never a request to write files.
+// The first copy retains the old JSON shape. A conversation can have a copy
+// in several repositories or on several devices.
 type leftCopy struct {
-	Session  domain.SessionID `json:"session_id"`      // has the copy
-	Turn     string           `json:"turn"`            // the last one that changed something there, to put it away by
-	First    string           `json:"first,omitempty"` // the first one, of what he has not put away
-	At       time.Time        `json:"at"`
+	copyFiles
+	Turn  string      `json:"turn"`
+	First string      `json:"first,omitempty"`
+	At    time.Time   `json:"at"`
+	More  []copyFiles `json:"more,omitempty"`
+}
+
+type copyFiles struct {
+	Session  domain.SessionID `json:"session_id"`
 	Files    []string         `json:"files"`
 	ReadOnly bool             `json:"read_only,omitempty"`
+	State    string           `json:"state,omitempty"`
+	Commit   string           `json:"commit,omitempty"`
+	Repo     string           `json:"repo,omitempty"`
+	Clash    bool             `json:"clash,omitempty"`
 }
 
 const (
@@ -30,20 +40,38 @@ const (
 	phaseCopy  = "copy"
 )
 
-func (l leftCopy) keep(ctx context.Context, h *Hub, tid domain.ThreadID) {
+func (l leftCopy) keep(ctx context.Context, h *Hub, tid domain.ThreadID, before string) bool {
 	raw, _ := json.Marshal(l)
-	_ = h.store.SetSystemState(ctx, leftCopies+string(tid), string(raw))
+	if before == string(raw) {
+		return true
+	}
+	if err := h.store.SetSystemState(ctx, leftCopies+string(tid), string(raw)); err != nil {
+		return false
+	}
 	h.bus.Publish("mission.updated", map[string]any{"thread_id": tid})
+	return true
 }
 
-// leftInCopy is what is on record of a conversation, unless the copy it is about is gone.
+func (l leftCopy) all() []copyFiles {
+	return append([]copyFiles{l.copyFiles}, l.More...)
+}
+
+func (f copyFiles) session(ctx context.Context, h *Hub, tid domain.ThreadID) (domain.Session, bool) {
+	s, err := h.store.GetSession(ctx, f.Session)
+	return s, err == nil && s.ThreadID == tid && s.WorktreePath != ""
+}
+
 func leftInCopy(ctx context.Context, h *Hub, tid domain.ThreadID) (left leftCopy, there bool) {
 	raw, err := h.store.GetSystemState(ctx, leftCopies+string(tid))
 	if err != nil || json.Unmarshal([]byte(raw), &left) != nil {
 		return leftCopy{}, false
 	}
-	sess, err := h.store.GetSession(ctx, left.Session)
-	return left, err == nil && sess.WorktreePath != ""
+	for _, f := range left.all() {
+		if _, ok := f.session(ctx, h, tid); ok {
+			return left, true
+		}
+	}
+	return left, false
 }
 
 func notInHisDirectory(in node.WorktreeDiff) (names []string) {
@@ -61,10 +89,16 @@ func notInHisDirectory(in node.WorktreeDiff) (names []string) {
 	return names
 }
 
-// noteCopies looks into the copies of a conversation after a turn, or after some of it
-// was put back. wrote is that this turn changed something, so what he has put away
-// before counts again. It reports whether the device has said what is in there.
+func observedCopy(sess domain.Session, in node.WorktreeDiff) copyFiles {
+	return copyFiles{Session: sess.ID, Files: notInHisDirectory(in), ReadOnly: in.ReadOnly,
+		State: in.CopyState, Commit: in.CopyCommit, Repo: in.RepoRoot, Clash: len(in.Clash) > 0}
+}
+
+// The newest answer and the most recent write need not be the same turn.
+// A failed read must not discard observations from an offline device.
 func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, wrote bool) bool {
+	ctx, unlock := once(ctx, h, leftCopies+string(tid))
+	defer unlock()
 	copies, err := h.store.CopiesOfThread(ctx, tid)
 	if err != nil || len(copies) == 0 {
 		return false
@@ -72,36 +106,65 @@ func noteCopies(ctx context.Context, h *Hub, tid domain.ThreadID, turn string, w
 	raw, _ := h.store.GetSystemState(ctx, leftCopies+string(tid))
 	var had leftCopy
 	_ = json.Unmarshal([]byte(raw), &had)
+	var files []copyFiles
+	complete := true
 	for _, sess := range copies {
-		in, err := changesOf(ctx, h, sess, protocol.AllTurns)
+		in, err := readChanges(ctx, h, sess, protocol.AllTurns)
 		if err != nil {
-			return false // it is as it was, as far as anybody knows
-		}
-		names := notInHisDirectory(in)
-		if len(names) == 0 {
+			complete = false
+			missing := copyFiles{Session: sess.ID, State: "unknown"}
+			for _, prior := range had.all() {
+				if prior.sameCopy(ctx, h, sess) {
+					missing.Files, missing.ReadOnly = prior.Files, prior.ReadOnly
+					break
+				}
+			}
+			files = append(files, missing)
 			continue
 		}
-		now := leftCopy{Session: sess.ID, Turn: turn, First: turn, At: h.now().UTC(), Files: names, ReadOnly: in.ReadOnly}
-		if had.Turn != "" && (!wrote || !hasSeen(ctx, h, had.Turn)) {
-			now.First = had.First
+		if f := observedCopy(sess, in); len(f.Files) > 0 {
+			files = append(files, f)
+		} else if in.Isolated {
+			noteApplication(ctx, h, sess, "")
 		}
-		if had.Turn != "" && !wrote {
+	}
+	if len(files) == 0 {
+		if complete {
+			dropCopyNote(ctx, h, tid, raw)
+		}
+		return complete
+	}
+	now := leftCopy{copyFiles: files[0], More: files[1:], Turn: turn, First: turn, At: h.now().UTC()}
+	if had.Turn != "" {
+		now.First = had.First
+		if !wrote {
 			now.Turn, now.At = had.Turn, had.At
 		}
-		if now.Turn != "" {
-			now.keep(ctx, h, tid)
-		}
-		return true
 	}
-	dropCopyNote(ctx, h, tid, raw)
-	return true
+	return now.Turn != "" && now.keep(ctx, h, tid, raw) && complete
 }
 
-// lookedAfter is the key in placing of the last turn whose copies the device has spoken of,
-// so that nobody waits for that any longer.
 type lookedAfter domain.ThreadID
+type refreshingCopy domain.ThreadID
 
-// lookAfter does that once a turn is over, and has what only waited for it settled.
+// A restarted Hub has no in-memory end-of-turn marker. A failed or lost
+// response may be retried, but waiting long enough never counts as success.
+// Do not make a synchronous RPC from a device event handler.
+func refreshCopy(ctx context.Context, h *Hub, th domain.Thread, turn string) {
+	key := refreshingCopy(th.ID)
+	if _, busy := h.placing.LoadOrStore(key, true); busy {
+		return
+	}
+	go func() {
+		defer h.placing.Delete(key)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if current, _, err := h.store.LastTurn(ctx, th.ID); err == nil && current.Item.ID == turn && h.AtRest(ctx, th.ID) {
+			lookAfter(ctx, h, th, turn, false)
+		}
+	}()
+}
+
 func lookAfter(ctx context.Context, h *Hub, th domain.Thread, turn string, wrote bool) {
 	if noteCopies(ctx, h, th.ID, turn, wrote) {
 		h.placing.Store(lookedAfter(th.ID), turn)
@@ -109,23 +172,34 @@ func lookAfter(ctx context.Context, h *Hub, th domain.Thread, turn string, wrote
 	}
 }
 
-// lookedInCopy corrects what is on record by what a device has just said of the copy.
+func (f copyFiles) sameCopy(ctx context.Context, h *Hub, sess domain.Session) bool {
+	of, ok := f.session(ctx, h, sess.ThreadID)
+	return ok && of.NodeID == sess.NodeID && of.WorktreePath == sess.WorktreePath
+}
+
+// A drawer read can correct only the copy it observed.
 func lookedInCopy(ctx context.Context, h *Hub, sess domain.Session, in node.WorktreeDiff) {
 	raw, err := h.store.GetSystemState(ctx, leftCopies+string(sess.ThreadID))
 	var had leftCopy
 	if err != nil || json.Unmarshal([]byte(raw), &had) != nil {
 		return
 	}
-	if of, err := h.store.GetSession(ctx, had.Session); err == nil && of.WorktreePath != sess.WorktreePath {
-		return // it is about another one of its copies
+	list := had.all()
+	i := slices.IndexFunc(list, func(f copyFiles) bool { return f.sameCopy(ctx, h, sess) })
+	if i < 0 {
+		return
 	}
-	switch names := notInHisDirectory(in); {
-	case len(names) == 0:
-		dropCopyNote(ctx, h, sess.ThreadID, raw)
-	case !slices.Equal(names, had.Files) || had.ReadOnly != in.ReadOnly:
-		had.Files, had.ReadOnly = names, in.ReadOnly
-		had.keep(ctx, h, sess.ThreadID)
+	list[i] = observedCopy(sess, in)
+	if len(list[i].Files) == 0 {
+		noteApplication(ctx, h, sess, "")
+		list = slices.Delete(list, i, i+1)
+		if len(list) == 0 {
+			dropCopyNote(ctx, h, sess.ThreadID, raw)
+			return
+		}
 	}
+	had.copyFiles, had.More = list[0], list[1:]
+	had.keep(ctx, h, sess.ThreadID, raw)
 }
 
 func dropCopyNote(ctx context.Context, h *Hub, tid domain.ThreadID, raw string) {
@@ -134,14 +208,58 @@ func dropCopyNote(ctx context.Context, h *Hub, tid domain.ThreadID, raw string) 
 	}
 }
 
-// showCopies has him see what is in a copy and not in his directory among what waits for
-// him. Something he sees there anyway only says so too.
+// Matching a receipt to a different change in the same conversation would
+// wrongly release dependent work. A local commit alone is not a release.
+func (f copyFiles) published(ctx context.Context, h *Hub, sess domain.Session) bool {
+	if f.State != "committed" || !fullCommitID(f.Commit) || f.Repo == "" {
+		return false
+	}
+	items, err := h.store.ProductsIn(ctx, sess.ThreadID)
+	return err == nil && slices.ContainsFunc(items, func(p store.Product) bool {
+		return p.Known && p.State == releaseLive && p.Node == sess.NodeID && p.Repo == f.Repo && p.Commit == f.Commit
+	})
+}
+
+func (f copyFiles) description(ctx context.Context, h *Hub, sess domain.Session) string {
+	text := say.T("副本有差异")
+	switch f.State {
+	case "unknown":
+		text = say.T("暂时无法核对副本")
+	case "committed":
+		text = say.T("副本已提交")
+		if f.published(ctx, h, sess) {
+			text = say.T("已上线")
+		}
+		if f.Commit != "" {
+			text += " " + shorten(f.Commit, 9)
+		}
+	case "mixed":
+		text = say.T("已提交部分改动")
+	case "modified":
+		text = say.T("副本有未提交改动")
+	}
+	if f.ReadOnly {
+		text += " · " + say.T("只读")
+	} else if f.Clash {
+		text += " · " + say.T("应用到原目录时有冲突")
+	}
+	if !h.nodes.IsOnline(sess.NodeID) {
+		text = say.T("设备离线，上次看到") + " · " + text
+	}
+	if len(f.Files) > 0 {
+		text += " · " + namesOf(f.Files)
+	}
+	return text
+}
+
+// Independent from Owner, Doing and Done. Reading or dismissing a notice
+// never hides the only route back to an earlier workspace.
 func showCopies(ctx context.Context, h *Hub, p *Progress) error {
 	all, err := h.store.SystemStates(ctx, leftCopies)
 	if err != nil || len(all) == 0 {
 		return err
 	}
-	threads, err := h.store.ThreadsWithCopies(ctx) // not those he has archived
+	threads, err := h.store.ThreadsWithCopies(ctx)
 	if err != nil {
 		return err
 	}
@@ -150,44 +268,46 @@ func showCopies(ctx context.Context, h *Hub, p *Progress) error {
 		if json.Unmarshal([]byte(all[string(th.ID)]), &left) != nil {
 			continue
 		}
-		in := func(it ProgressItem) bool { return it.Thread == th.ID }
-		sess, err := h.store.GetSession(ctx, left.Session)
-		if err != nil || sess.WorktreePath == "" || backWaits(ctx, h, sess) || slices.ContainsFunc(p.Doing, in) || slices.ContainsFunc(p.Waiting, in) {
-			continue // it is not there any more, or goes on by itself
-		}
-		where := say.T("改动在副本里，还没放回你的目录（%s）", namesOf(left.Files))
-		if left.ReadOnly {
-			where += " · " + say.T("页面上放不回你的目录，要交付就到这条对话里说一声")
-		}
-		there := false
-		for _, lane := range [][]ProgressItem{p.Owner, p.Interrupted, p.Idle} {
-			for i := range lane {
-				if in(lane[i]) {
-					there = true
-					if lane[i].Approval == "" && lane[i].GroupAsk == nil {
-						lane[i].bare, lane[i].Copy = lane[i].Detail, left.Session
-						lane[i].Detail += " · " + where
-					}
+		for _, f := range left.all() {
+			sess, ok := f.session(ctx, h, th.ID)
+			if !ok || backWaits(ctx, h, sess) {
+				continue
+			}
+			it := ProgressItem{Thread: th.ID, Title: feishu.CleanThreadTitle(th.Title), Phase: phaseCopy, Since: left.At,
+				Copy: f.Session, CopyReadOnly: f.ReadOnly, Message: left.Turn, Detail: f.description(ctx, h, sess)}
+			p.Workspaces = append(p.Workspaces, it)
+			if issue := applyIssue(ctx, h, sess); issue != "" && !hasSeen(ctx, h, issue) {
+				in := func(v ProgressItem) bool { return v.Thread == th.ID }
+				if slices.ContainsFunc(p.Owner, in) || slices.ContainsFunc(p.Doing, in) || slices.ContainsFunc(p.Waiting, in) || slices.ContainsFunc(p.Interrupted, in) {
+					continue
 				}
+				it.Message, it.Detail = issue, say.T("未能全部应用到原目录，请在对话里查看剩余差异")+" · "+it.Detail
+				p.Owner = append(p.Owner, it)
 			}
 		}
-		if there || hasSeen(ctx, h, left.Turn) {
-			continue
-		}
-		it := ProgressItem{Thread: th.ID, Title: feishu.CleanThreadTitle(th.Title), Unassigned: true}
-		if i := slices.IndexFunc(p.Replied, in); i >= 0 {
-			it = p.Replied[i]
-			p.Replied = slices.Delete(p.Replied, i, i+1)
-		} else if i := slices.IndexFunc(p.Done, func(d ProgressItem) bool { return in(d) && d.Phase == "replied" }); i >= 0 {
-			it = p.Done[i]
-			p.Done = slices.Delete(p.Done, i, i+1)
-		}
-		it.bare, it.Phase, it.Since, it.Message, it.Copy = it.Detail, phaseCopy, left.At, left.Turn, left.Session
-		it.Detail, it.CopyReadOnly = where, left.ReadOnly
-		if !left.ReadOnly {
-			it.Detail += say.T("。要的话说一声「放回去」。")
-		}
-		p.Owner = append(p.Owner, it)
 	}
 	return nil
+}
+
+// Only a failed attempt to apply files creates a decision. Its message is
+// distinct from the turn, so acknowledging a failure can't hide another one.
+func applyIssueKey(sess domain.Session) string {
+	return "apply-issue:" + string(sess.ThreadID) + ":" + string(sess.NodeID) + ":" + sess.WorktreePath
+}
+
+func applyIssue(ctx context.Context, h *Hub, sess domain.Session) string {
+	id, _ := h.store.GetSystemState(ctx, applyIssueKey(sess))
+	return id
+}
+
+func noteApplication(ctx context.Context, h *Hub, sess domain.Session, issue domain.MessageID) {
+	key := applyIssueKey(sess)
+	if issue != "" {
+		_ = h.store.SetSystemState(ctx, key, string(issue))
+	} else if was := applyIssue(ctx, h, sess); was != "" {
+		_, _ = h.store.TakeSystemState(ctx, key, was)
+	} else {
+		return
+	}
+	h.bus.Publish("mission.updated", map[string]any{"thread_id": sess.ThreadID})
 }

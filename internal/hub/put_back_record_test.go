@@ -219,7 +219,7 @@ func TestAWordToCommitGoesNoFurther(t *testing.T) {
 		other, _ := r.say("整理台账", nil)
 		back(t, r, res)
 		waitForCondition(t, 30*time.Second, func() bool { return r.lines(res, "等它做完就自动放回去") == 1 }, "to be told")
-		if rows := r.waits(res); len(rows) != 0 {
+		if rows := r.workspaces(res); len(rows) != 0 {
 			t.Errorf("he is asked to have it put back: %+v", rows)
 		}
 		next, _ := r.say("先别提交，我要看一眼", map[string]any{"thread_id": string(res.ThreadID)})

@@ -18,6 +18,19 @@ import (
 // changesOf is what the work of a session changed in the files of its device: of
 // all its turns, or only of the last one.
 func changesOf(ctx context.Context, h *Hub, sess domain.Session, of string) (out node.WorktreeDiff, err error) {
+	if sess.WorktreePath == "" || of == protocol.LastTurn {
+		return readChanges(ctx, h, sess, of)
+	}
+	ctx, unlock := once(ctx, h, leftCopies+string(sess.ThreadID))
+	defer unlock()
+	out, err = readChanges(ctx, h, sess, of)
+	if err == nil && out.Isolated {
+		lookedInCopy(ctx, h, sess, out)
+	}
+	return out, err
+}
+
+func readChanges(ctx context.Context, h *Hub, sess domain.Session, of string) (out node.WorktreeDiff, err error) {
 	err = askChanges(ctx, h, sess, protocol.MethodTurnChanges, protocol.TurnUndoRequest{SessionID: sess.ID, Of: of}, &out)
 	if err != nil {
 		// Local fallback is for unavailable devices, never a refusal.
@@ -29,8 +42,6 @@ func changesOf(ctx context.Context, h *Hub, sess domain.Session, of string) (out
 		}
 	} else if sess.WorktreePath != "" && !out.Isolated && of != protocol.LastTurn && h.AtRest(ctx, sess.ThreadID) {
 		return out, forgetCopy(ctx, h, sess) // it went some other way
-	} else if out.Isolated && of != protocol.LastTurn {
-		lookedInCopy(ctx, h, sess, out)
 	}
 	switch {
 	case errors.Is(err, errNodeOffline):

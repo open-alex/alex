@@ -126,7 +126,7 @@ func (c *ownerCall) checks(ctx context.Context, commit bool) (store.OwnerRequest
 	}
 	if mid == "" {
 		if copies, _ := c.h.store.CopiesOfThread(ctx, c.th.ID); len(copies) > 0 {
-			return store.OwnerRequest{}, say.Errorf("改动还在副本里，本人的目录里没有等着检查的。他也说了放回去的话，先用 put_back，再用 check")
+			return store.OwnerRequest{}, say.Errorf("改动还在副本里，原目录没有待检查的文件。按本次授权在副本里检查，要求提交时用 Git 只提交本次改动。无需先应用到原目录，除非本人明确要求。")
 		}
 		// It tells the owner what it hears. What this turn has changed is not on record before it ends.
 		return store.OwnerRequest{}, say.Errorf("这里只管以前留下没提交的改动，现在没有。这一轮刚改的，等你答完 Alex 会自己检查，本人要提交的话通过就提交，结果由 Alex 告诉他。不用再要求，也别跟他说没有认出改动")

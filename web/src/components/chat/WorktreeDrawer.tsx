@@ -13,7 +13,7 @@ import {
   type WorktreeDiffResponse,
 } from "@/api/client";
 import { ExecutorLogo, HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
-import { agreesTo, awaitsReturn, cleanFileBasename, humanizeToolRun, onlyCommits, statusLabelZh } from "./chatUtils";
+import { agreesTo, awaitsReturn, cleanFileBasename, copyStatus, humanizeToolRun, onlyCommits, statusLabelZh } from "./chatUtils";
 import { DiffTable, parseUnifiedDiff } from "./DiffLines";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { WrappableCodeBlock } from "./MarkdownMessage";
@@ -79,6 +79,7 @@ export function WorktreeDrawer({
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
+    setScope("all");
     setForceClean(false);
     setKeepDir(false);
     setConfirmAction(initialConfirm);
@@ -120,6 +121,7 @@ export function WorktreeDrawer({
   const invalidateThread = () => {
     if (threadId) void qc.invalidateQueries({ queryKey: ["thread", threadId] });
     void qc.invalidateQueries({ queryKey: ["threads"] });
+    void qc.invalidateQueries({ queryKey: ["progress"] });
     return qc.invalidateQueries({ queryKey: ["worktree-diff", session?.ID] });
   };
 
@@ -137,7 +139,7 @@ export function WorktreeDrawer({
     },
     onError: (e: Error) => {
       setConfirmAction(null);
-      setFeedback({ tone: "danger", text: t`没有放回去：${e.message}` });
+      setFeedback({ tone: "danger", text: t`未能应用到原目录。${e.message}` });
       return invalidateThread(); // what goes with the directory may have changed
     },
   });
@@ -234,9 +236,9 @@ export function WorktreeDrawer({
   const commits = onlyCommits(diff);
   const theirs = diff?.repo_root || session?.CWD || "";
   const saved = inCopy && diff.saved_branch;
-  const branchLabel = saved || (inCopy ? t`副本` : diff?.branch || t`更改`);
+  const branchLabel = inCopy && pending ? copyStatus(diff) : saved || (inCopy ? t`副本` : diff?.branch || t`更改`);
   const committed = saved && !pending && !diff.losses?.length;
-  const against = !shown ? "" : scope === "turn" ? t`和这一轮之前比` : inCopy ? (pending && !commits ? t`还没放回 ${theirs}` : t`没有要放回去的改动`) : shown.whole ? t`和这条对话动手之前比` : t`和这次动手之前比`;
+  const against = !shown ? "" : scope === "turn" ? t`和这一轮之前比` : inCopy ? (pending && !commits ? t`原目录 ${theirs}` : t`没有可应用的文件改动`) : shown.whole ? t`和这条对话动手之前比` : t`和这次动手之前比`;
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
 
@@ -249,43 +251,43 @@ export function WorktreeDrawer({
   const nothingFits = clash.length > 0 && (diff?.goes ?? (diff?.files.length ?? 0) - clash.length) === 0;
   const copyGoes = clash.length === 0;
   const goesWithIt = !!diff?.ignored?.length && <Names label={t`Git 忽略的这些不在改动里，会跟着副本一起删掉：`} names={diff.ignored} />;
-  const confirmation = diff?.read_only ? null :
-    confirmAction === "merge" ? (
+  const confirmation = !diff || diff.read_only ? null :
+    confirmAction === "merge" && inCopy && pending && !commits ? (
       <Confirm
         tone={less.length > 0 ? "danger" : "working"}
-        title={nothingFits ? t`现在没有能放回去的` : commits ? t`文件都在 ${theirs} 里了` : t`把改动放回 ${theirs}？`}
-        act={mergeMut.isPending ? t`正在放…` : t`确认放回去`}
-        busy={mergeMut.isPending || nothingFits}
+        title={nothingFits ? t`目前没有可应用的文件` : t`将文件改动应用到 ${theirs}？`}
+        act={mergeMut.isPending ? t`正在应用…` : t`确认应用`}
+        busy={busy || mergeMut.isPending || diffQ.isFetching || nothingFits}
         onAct={() => mergeMut.mutate()}
         onCancel={cancel}
-        choice={copyGoes ? { label: t`放回去以后留着副本`, on: keepDir, set: setKeepDir } : undefined}
+        choice={copyGoes ? { label: t`应用后保留副本`, on: keepDir, set: setKeepDir } : undefined}
       >
         {!nothingFits && <div>
-          {!commits && t`一个文件一个文件地放，不会替你提交。你原有的文件要是被换掉或删掉，会先在设备上留一份。`}
-          {copyGoes && t`放完副本就删掉。`}
+          {t`只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。`}
+          {copyGoes && !keepDir && t`应用后会删除副本。`}
         </div>}
         {!nothingFits && !!diff?.ahead_count && <div>{t`副本里有 ${diff.ahead_count} 个提交，只带回内容，不带提交记录。`}</div>}
         {less.length > 0 && <Names label={t`会从你的目录里删掉这 ${less.length} 个：`} names={less} />}
         {!!diff?.both?.length && <Names label={t`你的目录里也改过，改的不是同一处，会合到一起：`} names={diff.both} />}
         {merged.length > 0 && <Names label={t`你的目录里也改了同一处，会换成这条对话处理好的版本：`} names={merged} />}
         {anew.length > 0 && <Names label={t`你的目录里已经删掉了，会重新放一个：`} names={anew} />}
-        {clash.length > 0 && <Names label={t`这些不放，你的文件不动，副本也先留着：`} names={clash.map((name) => diff?.why?.[name] ? t`${name}：${diff.why[name]}` : name)} />}
-        {clash.length > 0 && <div>{t`可以在这条对话里让它处理好，再放一次。`}</div>}
+        {clash.length > 0 && <Names label={t`以下文件不会应用，原文件和副本都保留`} names={clash.map((name) => diff?.why?.[name] ? t`${name}：${diff.why[name]}` : name)} />}
+        {clash.length > 0 && <div>{t`可以在原对话里处理冲突，再重新应用。`}</div>}
         {copyGoes && !keepDir && goesWithIt}
       </Confirm>
-    ) : confirmAction === "clean" ? (
+    ) : confirmAction === "clean" && inCopy ? (
       <Confirm
         tone="danger"
         title={t`丢掉这份副本？`}
         act={cleanMut.isPending ? t`正在丢…` : t`确认丢掉`}
-        busy={cleanMut.isPending}
+        busy={busy || cleanMut.isPending || diffQ.isFetching}
         onAct={() => cleanMut.mutate()}
         onCancel={cancel}
-        choice={committed ? undefined : { label: t`没放回去的改动也不要了`, on: forceClean, set: setForceClean }}
+        choice={committed ? undefined : { label: t`同时丢弃副本独有的改动和提交`, on: forceClean, set: setForceClean }}
       >
         {saved && <div>{t`提交仍保留在分支 ${saved} 上。`}</div>}
         {committed ? <div><Trans>只删掉副本 <code>{diff.worktree_path}</code>，你的目录不动。</Trans></div> : <div><Trans>
-          会删掉 <code>{diff?.worktree_path}</code>，你的目录不动。里面还有没放回去的改动时不会删，除非勾上下面这一项。
+          会删掉 <code>{diff?.worktree_path}</code>，你的目录不动。副本独有的改动或提交会保留，除非勾选下方选项。
         </Trans></div>}
         {!!diff?.losses?.length && <Names label={t`这些只在副本里，会一起丢掉：`} names={diff.losses} />}
         {goesWithIt}
@@ -311,6 +313,7 @@ export function WorktreeDrawer({
   const tell = feedback && <div role={feedback.tone === "success" ? "status" : "alert"} className="hm-tell" data-tone={feedback.tone}>{feedback.text}</div>;
   const scopes = (
     <Seg label={t`看哪些改动`} value={scope} options={[["all", t`整条对话`], ["turn", t`只看这一轮`]]} onPick={(v) => {
+      setConfirmAction(null);
       setScope(v);
       setSelectedFileIdx(0);
     }} />
@@ -322,10 +325,11 @@ export function WorktreeDrawer({
         setForceClean(false);
         confirm("clean");
       }}><Icon name="trash" className="xs" />{t`丢掉副本`}</button>
-      {pending && <button type="button" className="btn sm primary" disabled={busy || moving} onClick={() => {
+      {pending && !commits && <button type="button" className="btn sm" disabled={busy || moving || diffQ.isFetching} onClick={() => {
+        setScope("all");
         setKeepDir(false);
         confirm("merge");
-      }}><Icon name="check" className="xs" />{t`放回去`}</button>}
+      }}>{t`应用到原目录`}</button>}
     </>
   );
   const undoButton = diff?.can_undo && !diff.read_only && session && (
@@ -464,7 +468,7 @@ export function WorktreeDrawer({
         <Notes diff={diff} undoNote={undoNote} />
         {confirmation || (
           <div className="hm-diff-at">
-            <span className="hm-sub">{diff && (!inCopy ? t`直接改在你的目录里` : pending ? t`改在一份副本里，还没放回你的目录` : t`没有要放回去的改动`)}</span>
+            <span className="hm-sub">{diff && (!inCopy ? t`直接改在你的目录里` : pending ? copyStatus(diff) : t`没有可应用的文件改动`)}</span>
             <span className="hm-acts">{undoButton}<button type="button" className="btn sm" onClick={onClose}>{t`关闭`}</button>{copyActions}</span>
           </div>
         )}

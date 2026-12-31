@@ -70,7 +70,6 @@ type ProgressItem struct {
 	staged       bool             // verified in the rehearsal environment only
 	integrated   bool             // committed without a production receipt
 	uncommitted  bool             // the checkout may have no file list on older devices
-	bare         string           // the detail without a word of that
 	told         string           // the detail, as long as it is only what it was told to do
 }
 
@@ -82,6 +81,7 @@ func (it ProgressItem) choiceID() string {
 }
 
 type Progress struct {
+	Workspaces  []ProgressItem `json:"workspaces,omitempty"`
 	Desk        []deskMatter   `json:"desk,omitzero"`
 	Conditions  []WaitInfo     `json:"conditions"`
 	Replied     []ProgressItem `json:"replied"`
@@ -664,7 +664,9 @@ func (h *Hub) progressHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if p.CanAnswer = h.ownerWorkspace(r); p.CanAnswer {
+	if p.CanAnswer = h.ownerWorkspace(r); !p.CanAnswer {
+		p.Workspaces = nil
+	} else {
 		p = withHandover(r.Context(), h, p)
 		if err := showOutcomes(r.Context(), h, &p); err != nil {
 			http.Error(w, say.T("进度读取失败"), http.StatusInternalServerError)

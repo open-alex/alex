@@ -18,13 +18,14 @@ import (
 // first, so it is done when that is over. While others are at work in his directory it
 // waits for them too.
 type backWord struct {
-	Session domain.SessionID `json:"session_id"` // has the copy
-	Entry   string           `json:"entry"`
-	Keep    bool             `json:"keep,omitempty"`   // the copy stays
-	Agreed  string           `json:"agreed,omitempty"` // the key of what he saw, which may be out of date by then
-	Commit  domain.MessageID `json:"commit,omitempty"` // where he said that it is to be checked and committed then
-	Waits   bool             `json:"waits,omitempty"`  // for others, and he has been told
-	Own     bool             `json:"own,omitempty"`    // nobody has asked for it, see bringBack
+	Session  domain.SessionID `json:"session_id"` // has the copy
+	Entry    string           `json:"entry"`
+	Keep     bool             `json:"keep,omitempty"`     // the copy stays
+	Agreed   string           `json:"agreed,omitempty"`   // the key of what he saw, which may be out of date by then
+	Commit   domain.MessageID `json:"commit,omitempty"`   // where he said that it is to be checked and committed then
+	Waits    bool             `json:"waits,omitempty"`    // for others, and he has been told
+	Own      bool             `json:"own,omitempty"`      // started by bringBack
+	Explicit bool             `json:"explicit,omitempty"` // he also asked for a local application
 }
 
 const backWords = "put-back:"
@@ -56,6 +57,7 @@ func choseCopy(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 
 // forgetCopy is for a copy that has gone back or is not there any more.
 func forgetCopy(ctx context.Context, h *Hub, sess domain.Session) error {
+	noteApplication(ctx, h, sess, "")
 	_, err := h.store.TakeSystemState(ctx, choseCopies+string(sess.ThreadID), "1")
 	err = errors.Join(err, h.store.ForgetWorktree(ctx, sess))
 	w, _ := backWordOf(ctx, h, sess.ThreadID)
@@ -131,7 +133,8 @@ func (c *ownerCall) putBack(ctx context.Context) (store.OwnerRequest, error) {
 		return none, say.Errorf("这条对话有几份副本，请本人在网页上打开它，选一份放回去")
 	}
 	if w, _ := backWordOf(ctx, c.h, c.th.ID); w.Own && goesBack(ctx, c.h, c.th.ID, c.turn.Message) { // it does, and more
-		return none, nil
+		w.Explicit = true
+		return none, w.keep(ctx, c.h, c.th.ID)
 	}
 	return none, backWord{Session: copies[max(i, 0)].ID, Entry: c.turn.Entry}.keep(ctx, c.h, c.th.ID)
 }
@@ -228,7 +231,15 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 			_ = w.keep(ctx, h, th.ID)
 			return
 		}
-		if in, err := changesOf(ctx, h, sess, protocol.AllTurns); err == nil && len(notInHisDirectory(in)) == 0 {
+		in, err := changesOf(ctx, h, sess, protocol.AllTurns)
+		if err != nil {
+			said := sayFiles(ctx, h, sess, say.T("暂时无法核对副本"))
+			noteApplication(ctx, h, sess, said)
+			return
+		}
+		// A dependent turn that delivered through Git must not replay its
+		// commit as new, uncommitted files in the user's checkout.
+		if len(notInHisDirectory(in)) == 0 || !w.Explicit && (in.AheadCommits > 0 || in.SavedBranch != "") {
 			return
 		}
 	}
@@ -247,6 +258,9 @@ func (w backWord) happen(ctx context.Context, h *Hub, th domain.Thread, done boo
 	case err != nil:
 		hears = true
 		said = sayFiles(ctx, h, sess, say.T("没有放回去：%s。改动还在副本里，要放的话再说一次。", err))
+		if done {
+			noteApplication(ctx, h, sess, said)
+		}
 	case said == "": // nothing has gone, and a page would have said why
 		said = sayFiles(ctx, h, sess, cameBack(res))
 	}

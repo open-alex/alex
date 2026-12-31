@@ -135,6 +135,9 @@ for (const width of [390, 1440]) {
     await page.route("**/api/v1/progress", route => route.fulfill({ json: {
       owner: [], doing: [], waiting: [], done: [], can_answer: true,
       idle,
+      workspaces: [b, b, elsewhere.thread_id].map((thread_id, i) => ({
+        thread_id, title: subject, since: "2026-12-01T08:00:00Z", detail: "file-" + i, phase: "copy", copy: "session-" + i,
+      })),
     } }));
     await page.goto("/");
     await mine(page, "核对报价").locator("[data-topic-name]").click();
@@ -144,10 +147,15 @@ for (const width of [390, 1440]) {
     await expect(panel).toContainText("当前话题暂无任务", { timeout: 3500 });
     await expect(panel).not.toContainText("其他项目");
     await expect(panel).not.toContainText("没有归属");
+    const workspaces = panel.locator("[data-workspaces]");
+    await workspaces.locator("summary").click();
+    await expect(workspaces.locator(`a[href="/c/${b}"]`)).toHaveCount(2);
+    await expect(workspaces).not.toContainText("file-2");
     await settledPanel(panel, { parentDialog: phone });
     await captureTopic(page, "topic-empty");
     await button(panel, "全部任务").click();
     await expect(panel).toContainText("其他项目");
+    await expect(workspaces.locator("a")).toHaveCount(3);
     expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     idle.push({ mission_id: mid, phase: "idle", title: "复核合同", detail: "还没指定对话" });
     await page.reload();

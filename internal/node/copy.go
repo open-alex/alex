@@ -449,6 +449,63 @@ func (s *standing) work(of func(*piece) bool) (work []Change) {
 	return work
 }
 
+// describeCopy only supplies evidence for a receipt. The file comparison and
+// the safeguards for applying or deleting a copy work even without this evidence.
+func (s *standing) describeCopy(ctx context.Context, out *WorktreeDiff) {
+	if !out.Dirty || !s.exact || len(s.inside) > 0 || s.head == "" {
+		return
+	}
+	if s.head == s.original || s.head == s.base {
+		out.CopyState = "modified"
+		return
+	}
+	if out.AheadCommits == 0 {
+		return
+	}
+
+	// The copy began with the owner's unfinished work. Ignore only the
+	// unchanged part of that work. A later edit can even undo a commit
+	// entirely on one path, so checking the listed paths alone is not enough.
+	loose, err := s.own.changed(ctx, s.head, s.tree)
+	if err == nil && len(loose) > 0 {
+		loose, err = s.inherited(ctx, loose)
+	}
+	if err != nil {
+		return
+	}
+	if len(loose) > 0 || slices.ContainsFunc(s.pieces, func(p *piece) bool { return p.why == indexOnly }) {
+		out.CopyState = "mixed"
+		return
+	}
+
+	// A change to an inherited file can be a return to HEAD rather than
+	// something this commit did. Match the old and new entries, modes included.
+	from := s.base
+	if from == s.start {
+		from = s.original
+	}
+	changed, err := s.own.changed(ctx, from, s.head)
+	if err != nil || len(changed) != len(s.pieces) || len(s.ignored) > 0 || s.own.unfinished(ctx) != "" {
+		return
+	}
+	saved := make(map[string]Change, len(changed))
+	for _, c := range changed {
+		saved[c.Path] = c
+	}
+	for _, p := range s.pieces {
+		if p.why == submodule || p.why == renamed || saved[p.Path] != p.Change {
+			return
+		}
+	}
+	// s.own uses a temporary index. Check the real one too, and decline
+	// to bind an older preview if HEAD moved while we were reading it.
+	g := gitDir{root: s.own.root, env: []string{"GIT_NO_REPLACE_OBJECTS=1"}}
+	if _, err := g.run(ctx, "diff-index", "--cached", "--quiet", "--ignore-submodules=none", s.head, "--"); err != nil || g.head(ctx) != s.head {
+		return
+	}
+	out.CopyState, out.CopyCommit = "committed", s.head
+}
+
 // committed counts the commits made in a copy that the owner's branch has not.
 func (rec WorktreeRecord) committed(ctx context.Context, start string) (int, error) {
 	repo := gitDir{root: rec.RepoRoot}
@@ -629,9 +686,9 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 	}
 	switch {
 	case owners != "" && p.CopyGoesBack:
-		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录。你的改动不用用户说「%s」：这一轮做完，由 Alex 放进用户的目录。答案里说改了什么就行，不要说还没有放回去，也不要让用户去放。没跑过测试就如实说没跑过。", dir, owners, say.T("放回去")))
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录。本轮普通未提交文件由 Alex 放进用户的目录，无需催用户说「%s」。如果已在副本里提交，按 Git 流程交付，除非用户明确要求，否则不会再复制文件。答案里说改了什么就行，不要说还没有放回去，也不要让用户去放。没跑过测试就如实说没跑过。", dir, owners, say.T("放回去")))
 	case owners != "":
-		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录，用户要你把两边合起来时也一样：合好的样子写在副本里，由设备放过去。改了文件的话，答案里要说明改在一份副本里、还没有放回 %s，不要说已经改好了用户的目录。没跑过测试就如实说没跑过。要放回去，用户说一声就行，也可以在网页上打开这条对话点「%s」。他说了，就用 alex_owner_request 的 put_back。", dir, owners, owners, say.T("放回去")))
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本可能带有别人的未提交改动，只处理本次工作，只改副本，不要动用户的目录。Git 提交、合入和发布都不需要先把文件应用到原目录。按用户授权和项目流程交付，分别核对提交和上线结果。改了文件就如实说明副本和原目录的状态，不要说已经改好了用户的目录，也不要催用户操作。没跑过测试就如实说没跑过。要放回去，用户说一声就行，也可以在对话中点「%s」。只有用户明确要求把文件应用到原目录时，才用 alex_owner_request 的 put_back。需要合并文件时也只在副本里合好，由设备应用。", dir, owners, say.T("应用到原目录")))
 	case since == copyBack:
 		said = append(said, fmt.Sprintf("[工作目录] 你之前那份副本里的改动已经放回用户的目录，副本删了。从现在起直接在用户的目录里做：%s。先看文件现在的样子，再接着做。", dir))
 	case since == copyDropped:

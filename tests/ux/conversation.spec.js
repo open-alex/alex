@@ -407,7 +407,7 @@ test("首次详情仍在返回时任务完成，无需刷新就能看到唯一�
   await expect(page.locator("[data-approval-card]")).toHaveCount(0);
 });
 
-for (const action of ["放回去", "丢掉"]) {
+for (const action of ["应用到原目录", "丢掉"]) {
   test("同目录并行任务隔离，查看 Diff 并" + action, async ({ page, request }) => {
     test.slow(); // each look at a copy starts Git some forty times
     const repo = await mkdtemp(join(tmpdir(), "ux-git-"));
@@ -461,7 +461,7 @@ for (const action of ["放回去", "丢掉"]) {
         .slice(9);
       expect(worktree).toContain("/nodes/local/worktrees/");
       await writeFile(join(worktree, "task.txt"), "after-review\n");
-      if (action === "放回去") git("-C", worktree, "commit", "-qam", "reviewed");
+      if (action === "应用到原目录") git("-C", worktree, "commit", "-qam", "reviewed");
       await page.reload();
       await page.locator("[data-tab-diff]").click();
       await expect(page.locator("[data-diff-tab-panel]")).toContainText("after-review");
@@ -474,9 +474,9 @@ for (const action of ["放回去", "丢掉"]) {
       await page.locator("[data-tab-diff]").click();
       await button(page, "关闭代码改动标签").click();
       await button(page, "打开代码改动标签").click();
-      if (action === "放回去") {
-        await button(page, "放回去").click();
-        await button(page, "确认放回去").click();
+      if (action === "应用到原目录") {
+        await button(page, "应用到原目录").click();
+        await button(page, "确认应用").click();
         await expect(page.getByText("还有别的对话在你的目录里没做完").last()).toBeVisible();
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
         const path = "/api/v1/threads/" + guard.thread_id;
@@ -486,7 +486,7 @@ for (const action of ["放回去", "丢掉"]) {
         await expect.poll(() => readFile(join(repo, "task.txt"), "utf8"), { timeout: 40_000 }).toBe("after-review\n");
       } else {
         await button(page, "丢掉副本").click();
-        const force = page.getByLabel(/没放回去的改动也不要了/);
+        const force = page.getByLabel(/同时丢弃副本独有的改动和提交/);
         await force.check();
         await button(page, "取消").click();
         await button(page, "丢掉副本").click();
@@ -497,7 +497,7 @@ for (const action of ["放回去", "丢掉"]) {
         await button(page, "丢掉副本").click();
         await expect(page.getByText("这些只在副本里，会一起丢掉：").locator("..")).toContainText("还没放回的改动：task.txt");
         await capture(page, "clean-by-force");
-        await page.getByLabel(/没放回去的改动也不要了/).check();
+        await page.getByLabel(/同时丢弃副本独有的改动和提交/).check();
         await button(page, "确认丢掉").click();
         // Git can remove .git/worktrees between list's directory lookup
         // and open. Wait for the Hub receipt before checking the real refs.
@@ -506,7 +506,7 @@ for (const action of ["放回去", "丢掉"]) {
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
       }
       await expect(button(page, "丢掉副本")).toHaveCount(0, { timeout: 20_000 });
-      await expect(button(page, "放回去")).toHaveCount(0);
+      await expect(button(page, "应用到原目录")).toHaveCount(0);
     } finally {
       await rm(repo, { recursive: true, force: true });
     }

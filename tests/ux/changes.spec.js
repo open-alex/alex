@@ -45,7 +45,7 @@ for (const width of [390, 1440]) {
     await expect(panel.locator(".alex-diff-table")).toContainText("口径二");
     await panel.getByRole("button", { name: /report\.html/ }).click();
     await expect(panel.locator(".alex-diff-table")).toContainText("<h1>对账</h1>");
-    await expect(panel.getByRole("button", { name: /放回去|丢掉副本/ })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: /应用到原目录|丢掉副本/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await capture(page, "changes");
   });
@@ -131,20 +131,24 @@ test("设备只允许查看副本时，对话和首页都不提供放回操作",
     device.report(turn, "session.completed", {});
     await page.goto("/c/" + thread_id);
     const notice = page.locator("[data-copy-notice]");
-    const writes = page.getByRole("button", { name: /放回去|丢掉副本|撤销上轮/ });
+    const writes = page.getByRole("button", { name: /应用到原目录|丢掉副本|撤销上轮/ });
     await expect(notice).toContainText(note);
     await expect(writes).toHaveCount(0);
-    await notice.getByRole("button", { name: "看改动" }).click();
+    await notice.getByRole("button", { name: "查看差异" }).click();
     const panel = page.locator("[data-diff-tab-panel]");
     await expect(panel).toContainText(note);
     await expect(panel.locator(".alex-diff-table")).toContainText("对账完成");
     await expect(writes).toHaveCount(0);
     await capture(page, "read-only-copy");
     await page.goto("/");
-    await openBar(page);
-    const row = page.locator("[data-owner-card] [data-progress-card]").filter({ hasText: "bill.txt" });
-    await expect(row).toContainText(note);
-    await expect(row.getByRole("button", { name: "放回去" })).toHaveCount(0);
+    await openBar(page, { cards: false });
+    const list = page.locator("[data-workspaces]");
+    await list.locator("summary").click();
+    const row = list.locator(`a[href="/c/${thread_id}"]`);
+    await expect(row).toContainText("bill.txt");
+    await expect(row).toContainText("只读");
+    await expect(page.locator("[data-owner-card] [data-progress-card]").filter({ hasText: "bill.txt" })).toHaveCount(0);
+    await expect(writes).toHaveCount(0);
   } finally {
     device.leave();
   }
