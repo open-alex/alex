@@ -2,13 +2,14 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef } from "react";
 import { api, type OwnerChoice } from "@/api/client";
+import { plain } from "@/components/chat/Asks";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Way } from "@/components/home/Need";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { useStill } from "@/lib/useOwnerRows";
 
-/** 拿不准时问他的一个问题，排在问它的那一轮下面。定了以后只留一行：问的什么，怎么定的。 */
+/** 拿不准时问他的一个问题，排在问它的那一轮下面。选项已经作为本人的话发出，收起后只留问题和状态。 */
 export function Ways({ of }: { of: OwnerChoice }) {
   const qc = useQueryClient();
   const told = useRef<HTMLParagraphElement>(null);
@@ -26,13 +27,15 @@ export function Ways({ of }: { of: OwnerChoice }) {
   useLayoutEffect(() => {
     if (!open && pressed.current && document.activeElement === document.body) told.current?.focus({ preventScroll: true });
   }, [open]);
-  if (!open)
+  if (!open) {
+    const question = plain(c.question);
     return (
       <p ref={told} tabIndex={-1} data-choice={c.id} data-over="" className="hm-way-over hm-sub">
-        <Icon name="branch" className="xs" /><span className="ell" title={c.question}>{c.question}</span><b>{c.note}</b>
+        <Icon name="branch" className="xs" /><span className="ell" title={question}>{question}</span><b>{c.state === "picked" ? t`已选择` : c.note}</b>
         {answer.data?.status_text && <span>{answer.data.status_text}</span>}
       </p>
     );
+  }
   const press = (option: number) => {
     pressed.current = true;
     answer.mutate(option);

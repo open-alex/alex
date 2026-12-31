@@ -42,6 +42,7 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 			it.changed = came.Changed
 			if !it.Verified { // or the checks say more than the answer
 				it.Outcome = conclusion(came.Text)
+				it.OutcomeAt = came.At
 			}
 			for _, w := range released {
 				if (w.Mission == "" || w.Mission != it.Mission) && (w.Thread == "" || w.Thread != it.Thread) {

@@ -59,27 +59,21 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 		if in.Edit != nil {
 			p = in.Edit
 		}
-		// Metadata-only links carry no directory grant. Only accept identities from
-		// the current owner inventory or an unchanged reference on this project.
-		allowed := map[string]store.RepositoryLink{}
-		toSort := true // it is new, or called or described otherwise than before
+		var prior store.Project
 		if p.ID != "" {
 			projects, err := h.store.ListProjects(r.Context())
 			if err != nil {
 				http.Error(w, say.T("项目读取失败"), http.StatusInternalServerError)
 				return
 			}
-			for _, prior := range projects {
-				if prior.ID == p.ID {
-					toSort = strings.TrimSpace(p.Name) != prior.Name || p.Description != prior.Description
-					for _, v := range prior.Repositories {
-						if v.MetadataOnly {
-							allowed[v.ID] = v
-						}
-					}
+			for _, project := range projects {
+				if project.ID == p.ID {
+					prior = project
+					break
 				}
 			}
 		}
+		toSort := prior.ID == "" || strings.TrimSpace(p.Name) != prior.Name || p.Description != prior.Description
 		saved := func(id string) {
 			h.bus.Publish("project.updated", map[string]string{"id": id})
 			if toSort {
@@ -96,6 +90,25 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			saved(id)
 			return
+		}
+		if !toSort && in.Make == nil && len(in.RepoIDs) == 0 && p.Revision != "" && p.Revision == prior.Revision {
+			if reduced, ok := projectUnlink(r.Context(), h, prior, *p); ok {
+				id, err := h.store.SaveProject(r.Context(), reduced)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				saved(id)
+				return
+			}
+		}
+		// Metadata-only links carry no directory grant. Only accept identities from
+		// the current owner inventory or an unchanged reference on this project.
+		allowed := map[string]store.RepositoryLink{}
+		for _, v := range prior.Repositories {
+			if v.MetadataOnly {
+				allowed[v.ID] = v
+			}
 		}
 		if len(in.RepoIDs) > 0 {
 			h.scanMu.Lock()
@@ -172,6 +185,66 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// Removing whole repositories grants no new access. Match the exact view from
+// GET (including older checkouts identified by a scan), then save only the
+// retained stored folders. A stale path on another device need not be inspected.
+func projectUnlink(ctx context.Context, h *Hub, prior, next store.Project) (store.Project, bool) {
+	view := prior
+	if slices.ContainsFunc(prior.Folders, func(f store.ProjectFolder) bool {
+		return f.RepositoryID == "" && f.VCS == "git" && f.GitRoot == f.Path
+	}) {
+		inv, err := h.repoState(ctx)
+		if err != nil {
+			return store.Project{}, false
+		}
+		projects := []store.Project{prior}
+		resolveRegisteredRepositories(inv, projects)
+		view = projects[0]
+	}
+	if len(next.Repositories) >= len(view.Repositories) {
+		return store.Project{}, false
+	}
+	kept := make(map[string]bool)
+	for _, link := range next.Repositories {
+		kept[link.ID] = true
+	}
+	drop := func(r store.RepositoryLink) bool { return !kept[r.ID] }
+	links := slices.DeleteFunc(slices.Clone(view.Repositories), drop)
+	// As in the project editor, the first remaining location can take over
+	// when the previous default is removed.
+	if !slices.Equal(links, next.Repositories) && len(links) > 0 && !slices.ContainsFunc(links, func(r store.RepositoryLink) bool { return r.Primary }) {
+		first := links[0].ID
+		if len(next.Folders) > 0 {
+			first = next.Folders[0].RepositoryID
+		}
+		for i := range links {
+			links[i].Primary = links[i].ID == first
+		}
+	}
+	if !slices.Equal(links, next.Repositories) {
+		return store.Project{}, false
+	}
+	folders := make([]store.ProjectFolder, 0, len(next.Folders))
+	for i, f := range view.Folders {
+		if f.RepositoryID != "" && !kept[f.RepositoryID] {
+			continue
+		}
+		if len(folders) >= len(next.Folders) || next.Folders[len(folders)] != f {
+			return store.Project{}, false
+		}
+		folders = append(folders, prior.Folders[i])
+	}
+	if len(folders) != len(next.Folders) {
+		return store.Project{}, false
+	}
+	prior.Folders = folders
+	prior.Repositories = slices.DeleteFunc(prior.Repositories, drop)
+	for i, r := range prior.Repositories {
+		prior.Repositories[i].Primary = slices.ContainsFunc(links, func(v store.RepositoryLink) bool { return v.ID == r.ID && v.Primary })
+	}
+	return prior, true
 }
 
 // unusedSetup is what came with the project for its first conversation, if nothing was ever

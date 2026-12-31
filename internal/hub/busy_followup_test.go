@@ -72,9 +72,8 @@ func TestBusyAutomaticTransfer(t *testing.T) {
 			}
 			r.mac.done(child)
 			views := followupsIn(t.Context(), h, first.ThreadID)
-			apartResults(t.Context(), h, views)
-			if len(views) != 1 || views[0].Result != "做完了："+independentWords {
-				t.Fatalf("missing child answer: %+v", views)
+			if len(views) != 1 || views[0].MovedTo != child.ThreadID || views[0].Text != "" || views[0].Note != "" {
+				t.Fatalf("expected only a link to the child: %+v", views)
 			}
 			r.mac.done(a)
 			if got := send(independentWords, "second"); got.RouteAction != "moved" {
@@ -171,6 +170,11 @@ func TestBusyCompetingClaims(t *testing.T) {
 				mac.done(a)
 			}
 			flushAll(t, h)
+			if action == "end" {
+				// Both outcomes dispatch a second turn. The queue can already
+				// be marked sent before the device receives the command.
+				mac.dispatched(2)
+			}
 			final, err := h.store.FollowupBy(ctx, f.ID, "")
 			if err != nil {
 				t.Fatal(err)
@@ -273,7 +277,7 @@ func TestBusyManualTransferKeepsPicks(t *testing.T) {
 		t.Fatalf("child: %+v", b)
 	}
 	original := followupsIn(t.Context(), h, r.desk)
-	if len(original) != 1 || original[0].MovedTo != b.ThreadID || len(original[0].Attachments) != 1 {
+	if len(original) != 0 {
 		t.Fatal(original)
 	}
 }

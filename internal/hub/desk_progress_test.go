@@ -139,3 +139,27 @@ func TestDeskProgressUnsentSharesApproval(t *testing.T) {
 	}
 	mac.noMore(1)
 }
+
+func TestDeskResultTimes(t *testing.T) {
+	registered := time.Date(2026, 1, 3, 10, 0, 0, 0, time.UTC)
+	published := registered.Add(time.Hour)
+	noticed := published.Add(time.Minute)
+	code := store.Product{Kind: "code", Commit: "abcdef0", State: releaseLive, Known: true, At: registered, Changed: noticed}
+	result := store.Result{Summary: "已上线", At: registered, Changed: noticed, Products: []store.Product{code}}
+	releases := map[string]time.Time{code.Commit: published}
+	reply, live := resultTimes(result, releases)
+	if !reply.Equal(registered) || !live.Equal(published) {
+		t.Fatalf("registration and publication: %v %v", reply, live)
+	}
+	if _, at := resultTimes(result, nil); !at.Equal(noticed) {
+		t.Fatalf("direct receipt: %v", at)
+	}
+	result.Products[0].Changed = registered
+	if _, at := resultTimes(result, nil); !at.IsZero() {
+		t.Fatalf("no publication timestamp: %v", at)
+	}
+	result.Products = []store.Product{{Kind: "finding", Known: true, State: "ready", At: registered, Changed: noticed}}
+	if _, at := resultTimes(result, releases); !at.IsZero() {
+		t.Fatalf("non-code delivery: %v", at)
+	}
+}

@@ -246,6 +246,7 @@ func TestDeskHearsOfWhatItSentBack(t *testing.T) {
 
 func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	r := newDeskRig(t, domain.HarnessCodex)
+	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
 	r.says("手册和账单都弄一下", nil)
 	first := r.turn(1)
 	said := eventAbout(t, first, "手册和账单")
@@ -259,6 +260,23 @@ func TestDeskHearsOfSeveralAtOnce(t *testing.T) {
 	r.settles(next, "done", "", eventAbout(t, next, "手册好了"), eventAbout(t, next, "账单好了"))
 	r.ends(next, "都好了")
 	r.quiet(2)
+	// The wake and its answer remain in the conversation, not on the
+	// owner's timeline. This must still hold after the desk changes hands.
+	if !strings.Contains(openThread(t, r.h, r.desk).said(), "都好了") {
+		t.Fatal("lost the inbox reply in the original conversation")
+	}
+	check := func() {
+		t.Helper()
+		rows := timelineOf(t, r.h, "").Rows
+		if len(rows) != 2 || rows[0].Text != "手册和账单都弄一下" || rows[1].Text != "派了" {
+			t.Fatalf("inbox wake on the timeline: %s", reads(rows))
+		}
+	}
+	check()
+	if err := leaveSeat(t.Context(), r.h, r.desk); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }
 
 // Even an explicit request for steer never implicitly authorizes a stop.

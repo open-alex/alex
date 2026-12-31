@@ -92,8 +92,28 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("只能查看的副本里还没有改动时，做到一半也不占一条提示", async ({ page, request, site }) => {
+  const empty = { isolated: true, read_only: true, undo_note: "页面上放不回你的目录，要交付就到这条对话里说一声", worktree_path: "/copies/idle", repo_root: "/work/ledger", files: [], diff: "" };
+  const device = await connect(site.hub, "idle-studio", await pair(request, "idle-studio"), {
+    answers: { "hub.turn_changes": () => empty },
+  });
+  try {
+    const { thread_id } = await (await request.post("/api/v1/chat/send", { data: { prompt: "看看账单", harness: "fake", node: "idle-studio", cwd: empty.repo_root } })).json();
+    const turn = await device.turn();
+    device.report(turn, "session.started", { worktree_path: empty.worktree_path });
+    const asked = page.waitForResponse((r) => r.url().includes("/worktree/diff"));
+    await page.goto("/c/" + thread_id);
+    await (await asked).finished();
+    await expect(page.getByRole("button", { name: "停止执行" }).first()).toBeVisible();
+    await expect(page.locator("[data-copy-notice]")).toHaveCount(0);
+    device.report(turn, "session.completed", {});
+  } finally {
+    device.leave();
+  }
+});
+
 test("设备只允许查看副本时，对话和首页都不提供放回操作", async ({ page, request, site }) => {
-  const note = "这台设备只能查看改动，放回要在设备上做";
+  const note = "页面上放不回你的目录，要交付就到这条对话里说一声";
   const copy = {
     isolated: true, read_only: true, undo_note: note,
     worktree_path: "/copies/ledger", repo_root: "/work/ledger",

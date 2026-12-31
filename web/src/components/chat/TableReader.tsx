@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronLeft, ChevronRight, Copy, Download, Maximize2, Search, Table2, X } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { ExtraProps } from "react-markdown";
 import { locale } from "@/i18n";
@@ -49,14 +49,28 @@ function openReader(node: Tag, live: boolean, opener: HTMLButtonElement) {
 }
 
 export function ReadableTable({ node, children, live = false }: ExtraProps & { children?: ReactNode; live?: boolean }) {
+  const preview = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const box = preview.current!;
+    const measure = () => setWide(box.scrollWidth > box.clientWidth + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(box.querySelector("table")!);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   return (
     <div className="table-preview">
-      <div data-table className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
+      <div ref={preview} data-table className="my-2 w-full overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
         <table>{children}</table>
       </div>
-      {node && <button type="button" aria-haspopup="dialog" className="table-preview-open" onClick={(e) => openReader(node, live, e.currentTarget)}>
-        <Maximize2 size={13} />{t`查看完整表格`}
-      </button>}
+      <div className="table-preview-actions">
+        {wide && <span>{t`左右滑动查看更多`}</span>}
+        {node && <button type="button" aria-haspopup="dialog" className="table-preview-open" onClick={(e) => openReader(node, live, e.currentTarget)}>
+          <Maximize2 size={13} />{t`查看完整表格`}
+        </button>}
+      </div>
     </div>
   );
 }

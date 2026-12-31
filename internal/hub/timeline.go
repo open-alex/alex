@@ -88,6 +88,7 @@ type timelineRow struct {
 	Thread      timelineThread             `json:"thread"`
 	Turn        domain.MessageID           `json:"turn,omitempty"`
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
+	MovedTitle  string                     `json:"moved_title,omitempty"`
 
 	From     *saidFrom       `json:"from,omitempty"`
 	Sent     string          `json:"external_msg_id,omitempty"` // what the page he said it on calls it
@@ -224,7 +225,10 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 				if ended.After(l.At) { // he said it while another turn went on
 					step.from = ended
 				}
-				if own := !desk && !his && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
+				// A desk wake never becomes a continuation of the preceding
+				// owner request, even once another conversation takes the seat.
+				wake := l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake)
+				if own := !desk && !his && !wake && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
 					cur = &talkPart{}
 					parts = append(parts, cur)
 				}
@@ -427,13 +431,14 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 	if len(p.said) == 0 {
 		if len(p.steps) > 0 && p.steps[0].notice != nil {
 			step := p.steps[0]
-			if l := step.notice; strings.HasPrefix(l.Key, deskWake) {
+			if l := step.notice; l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake) {
 				state, note := howItStands(b, step)
-				// A wake is bookkeeping. Keep a live anchor for stop and
-				// approval controls, then leave only the actual report.
+				// Only the controls belong here. The inbox reply stays in the
+				// conversation, and the dispatched work has its own result.
 				if state == "running" || state == "owner" || state == "queued" {
 					b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l}, talk)
 				}
+				return
 			}
 			b.ends(talk, p.steps, nil)
 		}
@@ -447,7 +452,7 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		state, note = howItStands(b, asked[len(asked)-1])
 	}
 	for _, l := range p.said {
-		// The original queue row links to this child. Keep the child answer
+		// Only automatic transfers leave a link. Keep the child answer
 		// and its attribution, but never echo the transferred input.
 		if l.Transferred {
 			continue
@@ -783,7 +788,7 @@ func (s *talkStep) work() (ms int64, files []protocol.TurnFile) {
 // fits shows a message as far as there is room for it.
 func fits(r *timelineRow, m domain.Message) {
 	r.Incomplete = m.Truncated || m.Unfinished
-	r.Text, r.Attachments = strings.TrimSpace(m.Content), m.Attachments
+	r.Text, r.Attachments = strings.TrimSpace(displayReceipt(m)), m.Attachments
 	if r.More = utf8.RuneCountInString(r.Text) > answerShown; r.More {
 		r.Text = conclusion(r.Text)
 	}
@@ -861,7 +866,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 			return nil, err
 		}
 		views := map[string]followupView{}
-		for _, v := range followupsIn(ctx, b.h, tid) {
+		for _, v := range followupViews(ctx, b.h, tid, list) {
 			views[v.ID] = v
 		}
 		for _, f := range list {
@@ -875,10 +880,12 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 			}
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
 				State: "queued", Note: v.Note, Words: f.ID, MovedTo: v.MovedTo, Decision: v.Decision, Sending: f.Status == store.FollowupSending, Now: v.Now, StopNext: v.StopNext, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
-			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
+			r.Text, r.More = firstLetters(v.Text, saidShown)
+			if f.Status == store.FollowupUnsent {
 				r.State = "unsent"
 			} else if f.Status == store.FollowupApart {
 				r.State = "apart"
+				r.MovedTitle = apartTitle(ctx, b.h, v.MovedTo)
 			}
 			if by.feishuRoute != nil {
 				bots, err := b.botsOf(ctx, []string{f.Key})
@@ -1166,6 +1173,9 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 			}
 		}
 		restoreAnswers(ctx, h, whole)
+		for i, m := range whole {
+			whole[i].Content = displayReceipt(m)
+		}
 		view.Session, view.Text, view.Truncated = m.SessionID, whole[0].Content, whole[0].Truncated
 		view.Incomplete = whole[0].Truncated || whole[0].Unfinished
 		for _, m := range whole[1:] {

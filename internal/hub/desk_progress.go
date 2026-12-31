@@ -23,6 +23,8 @@ type deskMatter struct {
 	Mission domain.MissionID `json:"mission_id,omitempty"`
 	Result  string           `json:"result_id,omitempty"`
 	Since   time.Time        `json:"since"`
+	ReplyAt time.Time        `json:"reply_at,omitzero"`
+	LiveAt  time.Time        `json:"live_at,omitzero"`
 }
 
 const (
@@ -134,9 +136,49 @@ func stopTarget(c store.Choice) domain.ThreadID {
 	return domain.ThreadID(target)
 }
 
+// Release updates also move r.Changed. Use the registration time for the
+// summary, and only current, verified code for the delivery timestamp.
+func resultTimes(r store.Result, releases map[string]time.Time) (reply, live time.Time) {
+	if r.Summary != "" {
+		reply = r.At
+	}
+	for _, p := range r.Products {
+		if p.State == store.ProductReplaced || p.State == "dropped" {
+			continue
+		}
+		if !reply.IsZero() && p.At.After(reply) {
+			reply = p.At
+		}
+		if !p.Known || p.State != releaseLive || (p.Commit == "" && p.Kind != "code") {
+			continue
+		}
+		at := releases[p.Commit]
+		// A direct receipt updates both timestamps together. Batch discovery
+		// preserves the original times, which cannot date a release.
+		if at.IsZero() && p.Changed.Equal(r.Changed) && p.Changed.After(p.At) {
+			at = p.Changed
+		}
+		if at.After(live) {
+			live = at
+		}
+	}
+	return reply, live
+}
+
 func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	tips := map[string]string{}
+	releases := map[string]time.Time{}
 	for _, board := range readBoards(h.cfg.HomeDir) {
+		for _, entry := range board.items {
+			if entry.State == releaseLive && entry.At != "" {
+				at, _ := time.Parse(time.RFC3339, entry.At)
+				for _, commit := range append(entry.includes, entry.Commit) {
+					if commit != "" && at.After(releases[commit]) {
+						releases[commit] = at
+					}
+				}
+			}
+		}
 		if live := latestLive(board); live.Commit != "" {
 			tips[board.name] = live.Commit
 		}
@@ -196,7 +238,11 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if _, exists := rows[id]; exists {
 			id = r.ID
 		}
-		rows[id] = deskMatter{ID: id, Title: r.Title, State: state, Detail: cmp.Or(detail, r.Summary), Thread: r.Thread, Mission: r.Mission, Result: r.ID, Since: r.Changed}
+		row := deskMatter{ID: id, Title: r.Title, State: state, Detail: cmp.Or(detail, r.Summary), Thread: r.Thread, Mission: r.Mission, Result: r.ID, Since: r.Changed}
+		if state == delivered {
+			row.ReplyAt, row.LiveAt = resultTimes(r, releases)
+		}
+		rows[id] = row
 		if r.Thread != "" {
 			latest[r.Thread] = cmp.Or(latest[r.Thread], id)
 		}
@@ -305,8 +351,12 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 					state = resultDoing
 				}
 			}
-			rows[id] = deskMatter{ID: id, Title: cmp.Or(old.Title, title), State: state, Detail: detail,
+			row := deskMatter{ID: id, Title: cmp.Or(old.Title, title), State: state, Detail: detail,
 				Thread: it.Thread, Mission: it.Mission, Result: old.Result, Since: it.Since}
+			if state == delivered && it.LiveAt != nil && it.Outcome != "" {
+				row.ReplyAt, row.LiveAt = it.OutcomeAt, *it.LiveAt
+			}
+			rows[id] = row
 		}
 	}
 	list := make([]deskMatter, 0, len(rows))

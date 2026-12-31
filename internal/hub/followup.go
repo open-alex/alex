@@ -1489,7 +1489,7 @@ func attachments(ctx context.Context, h *Hub, ids []string) (shown []domain.Mess
 
 // followupView is a waiting sentence as the page shows it under the conversation.
 type followupView struct {
-	Result      string                     `json:"result,omitempty"`
+	MovedTitle  string                     `json:"moved_title,omitempty"`
 	Message     domain.MessageID           `json:"message_id,omitempty"`
 	MovedTo     domain.ThreadID            `json:"moved_to,omitempty"`
 	Decision    string                     `json:"decision,omitempty"`
@@ -1507,6 +1507,11 @@ type followupView struct {
 
 func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupView {
 	list, _ := h.store.VisibleFollowups(ctx, tid)
+	return followupViews(ctx, h, tid, list)
+}
+
+// The timeline must use the same snapshot for the queue state and the link.
+func followupViews(ctx context.Context, h *Hub, tid domain.ThreadID, list []store.Followup) []followupView {
 	views := []followupView{}
 	if len(list) == 0 {
 		return views
@@ -1518,9 +1523,13 @@ func followupsIn(ctx context.Context, h *Hub, tid domain.ThreadID) []followupVie
 		if f.Again != "" && f.Status == store.FollowupHeld {
 			continue // it stands in the conversation
 		}
+		if f.Status == store.FollowupApart {
+			views = append(views, followupView{ID: f.ID, Message: f.Message, Status: f.Status, At: f.At, MovedTo: f.MovedTo, Decision: f.Decision})
+			continue
+		}
 		files, _, _ := attachments(ctx, h, unpack(f).AssetIDs)
 		views = append(views, followupView{
-			Message: f.Message, MovedTo: f.MovedTo, Decision: f.Decision, ID: f.ID, Text: f.Text, Status: f.Status, Note: followupNote(ctx, h, f, turns), Attachments: files, At: f.At,
+			Message: f.Message, Decision: f.Decision, ID: f.ID, Text: f.Text, Status: f.Status, Note: followupNote(ctx, h, f, turns), Attachments: files, At: f.At,
 			Now: hearsMidTurn(last.Harness) && canCutIn(ctx, h, f, last, turns), StopNext: stopNextTurn(ctx, h, f, last, turns),
 			Auto: carriedAuto(f), Apart: canBeginApart(ctx, h, f, th),
 		})

@@ -14,6 +14,15 @@ const before = "git status";
 const after = "git log";
 const edit = { id: "change", kind: "file", tool: "file_change", target: "version.txt" };
 
+async function onlyTitle(page, link, title, words) {
+  await expect(link).toHaveText(title);
+  const row = page.locator("main [data-line]").filter({ has: page.locator("a[data-moved-to]") });
+  await expect(row).toHaveText(title);
+  await expect(row.locator("time, [data-user-message]")).toHaveCount(0);
+  await expect(page.locator("main [data-user-message]").filter({ hasText: words })).toHaveCount(0);
+  expect(await link.locator(".ell").evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+}
+
 // Use the device protocol so we can put two otherwise adjacent commands on opposite sides of a send.
 async function begin(page, request, site, desk, width, { home = desk, work = true } = {}) {
   const steers = [], active = [];
@@ -268,13 +277,17 @@ for (const desk of [true, false]) {
       await useDecider(request, service);
       for (const text of [related, unsure, separate]) await say(text);
       const link = page.locator("main a[data-moved-to]");
-      await expect(link).toContainText("已另开");
+      await expect(link).toBeVisible();
       const other = await start();
       expect(other.user_prompt).toContain(separate);
       expect(other.user_prompt).not.toContain(question);
       expect(other.permission_mode).toBe("plan");
       expect(other.thread_id).not.toBe(first.thread_id);
       expect(other.desk).toBeFalsy();
+      await expect(link).toHaveAttribute("href", "/c/" + other.thread_id);
+      const title = "公历闰年的判断方法与世纪年份的例外规则";
+      const named = await request.patch("/api/v1/threads/" + other.thread_id, { data: { title } });
+      expect(named.ok(), await named.text()).toBeTruthy();
       await end(other, "闰年有三百六十六天。");
       expect(asked).toContainEqual([related, "followup_resources"]);
       expect(asked).toContainEqual([unsure, "followup_relation"]);
@@ -283,7 +296,8 @@ for (const desk of [true, false]) {
       await expect(page.locator("main [data-waiting]")).toHaveCount(2);
       await expect(link).toHaveAttribute("href", "/c/" + other.thread_id);
       await expect(link).toHaveAttribute("title", /0\.99.*0\.99/);
-      await expect(page.locator("main [data-user-message]").filter({ hasText: separate })).toHaveCount(1);
+      await onlyTitle(page, link, title, separate);
+      if (!desk) await expect(page.locator("main")).not.toContainText("闰年有三百六十六天。");
       await capture(page, "auto");
       await link.click();
       await expect(page).toHaveURL("/c/" + other.thread_id);
@@ -382,7 +396,7 @@ test.describe("独立仓库查询", () => {
         const words = "只读乙仓的 README，列出支持的文件格式";
         await send(words, "/work/b");
         const link = page.locator("main [data-moved-to]");
-        await expect(link).toContainText("已另开");
+        await expect(link).toBeVisible();
         const child = await read();
         expect(child.thread_id).not.toBe(first.thread_id);
         expect(child).toMatchObject({ cwd: "/work/b", scope_roots: ["/work/b"], permission_mode: "plan", user_prompt: words });
@@ -395,15 +409,16 @@ test.describe("独立仓库查询", () => {
         device.report(child, "session.completed", {});
         await page.reload();
         await expect(link).toHaveAttribute("href", "/c/" + child.thread_id);
-        if (!desk) await expect(page.locator("[data-apart-result]")).toHaveText(answer);
-        await expect(page.locator("main [data-user-message]").filter({ hasText: words })).toHaveCount(1);
+        const threads = (await (await request.get("/api/v1/threads")).json()).threads;
+        const targetThread = threads.find(t => t.ID === child.thread_id);
+        await onlyTitle(page, link, targetThread.Title, words);
+        if (!desk) await expect(page.locator("main")).not.toContainText(answer);
         await capture(page, "repository-link");
         await link.click();
         await expect(page).toHaveURL("/c/" + child.thread_id);
         await expect(page.locator("main [data-user-message]")).toHaveText([words]);
         await expect(page.locator("main")).toContainText(answer);
-        const threads = (await (await request.get("/api/v1/threads")).json()).threads;
-        expect(threads.find(t => t.ID === child.thread_id).project.name).toBe("乙仓");
+        expect(targetThread.project.name).toBe("乙仓");
         await capture(page, "repository-child");
         console.log("repository-check", JSON.stringify({ desk, node_id, project: target, cwd: child.cwd, scopes: child.scope_roots, permission: child.permission_mode, link: "/c/" + child.thread_id, decision }));
       } finally { service.close(); device.leave(); }

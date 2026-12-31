@@ -52,6 +52,8 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       // 两件各开一条，标题在对话清单里。
       const titles = () => page.evaluate(async () => (await (await fetch("/api/v1/threads")).json()).threads.map((t) => t.Title));
       await expect.poll(titles, { timeout: 20_000 }).toEqual(expect.arrayContaining(["写值班手册", "对三月账单"]));
+      // 等实际的唤醒轮次答完再读首页，避免在汇报还没到时就判定它没有出现。
+      await expect.poll(async () => (await detail(page, first.thread)).messages.filter((m) => m.SenderType === "assistant").length).toBeGreaterThan(1);
       // 派出两件，接待位的转述和唤醒不再多算一件。
       await page.goto("/c/" + first.thread);
       await openBar(page);
@@ -154,13 +156,31 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("[data-work-panel]")).not.toContainText("内部处置记录");
       await expect(pick).toBeEnabled();
       await capture(page, "desk-choice");
+      await page.getByRole("link", { name: "打开事项页" }).click();
+      const owner = page.locator("[data-progress-group=owner]");
+      await expect(owner.getByRole("heading", { level: 2 })).toHaveText("等你1");
+      await expect(owner).toContainText(question);
+      await expect(owner.getByRole("button", { name: "表格" })).toBeVisible();
+      const failed = page.locator("[data-progress-group=failed]");
+      await expect(failed.getByRole("heading", { level: 2 })).toHaveText("失败1");
+      await expect(failed).toContainText("核对报表");
+      await expect(failed.getByRole("button", { name: "接着做" })).toBeVisible();
+      await capture(page, "progress-choice-failure");
+      await page.goto("/");
+      await openBar(page);
       await pick.click();
       await expect(page.locator("[data-desk-matter][data-state=owner]")).toHaveCount(0);
       await expect(mine(page, "选了「表格」")).toBeVisible();
       await page.goto("/settings?section=desk");
       const inbox = page.locator("[data-desk-inbox]");
-      await inbox.getByRole("button", { name: /^总台/ }).click();
       const unhandled = inbox.locator("[data-desk-item=unhandled]").filter({ hasText: "查一下发票抬头" });
+      // 设置页用不到首页那套样式：标题和按钮各占一行字的高度，页面不横向撑破。
+      const height = async (part) => (await part.boundingBox()).height;
+      expect(await height(inbox.getByRole("heading", { name: /^总台/ }))).toBeLessThan(28);
+      expect(await height(unhandled.getByRole("button", { name: "不用办了" }))).toBeLessThan(40);
+      await expect(unhandled.getByRole("button", { name: "不用办了" })).toBeInViewport();
+      await expect(inbox.locator("svg")).toHaveCount(0);
+      await capture(page, "desk-inbox");
       await unhandled.getByRole("button", { name: "不用办了" }).click();
       await expect(unhandled).toHaveCount(0);
     });
@@ -189,8 +209,15 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(deciding.locator(".hm-sr-stop")).toHaveCount(0);
       await expect(page.locator("[data-desk-matter][data-state=doing]")).toContainText("写值班手册");
       await capture(page, "confirm-stop");
-      if (width < 768) await page.keyboard.press("Escape");
-      await ask.getByRole("button", { name: /^停掉《对三月账单》/ }).click();
+      if (width < 768) {
+        await page.keyboard.press("Escape");
+        await expect(page.locator("[data-work-panel]")).toHaveCount(0);
+      }
+      const stop = ask.getByRole("button", { name: /^停掉《对三月账单》/ });
+      await expect(stop).toBeEnabled();
+      const picked = page.waitForResponse(/\/api\/v1\/choices\/[^/]+\/pick$/);
+      await stop.click();
+      expect((await picked).ok()).toBeTruthy();
       await expect.poll(() => status("对三月账单")).toBe("interrupted");
       expect(await status("写值班手册")).toBe("running");
     });

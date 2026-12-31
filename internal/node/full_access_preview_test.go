@@ -85,7 +85,7 @@ func TestFullAccessCopyPreview(t *testing.T) {
 	check := func(sid domain.SessionID) {
 		t.Helper()
 		diff, err := r.d.readTurnChanges(t.Context(), sid, protocol.AllTurns, r.own())
-		if err != nil || !diff.Isolated || !diff.ReadOnly || diff.CanUndo || !strings.Contains(diff.UndoNote, "放回要在设备上做") || !strings.Contains(diff.Diff, "from copy") {
+		if err != nil || !diff.Isolated || !diff.ReadOnly || diff.CanUndo || !strings.Contains(diff.UndoNote, "到这条对话里说一声") || !strings.Contains(diff.Diff, "from copy") {
 			t.Errorf("%s preview: %+v %v", sid, diff, err)
 		}
 	}

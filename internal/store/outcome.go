@@ -13,6 +13,7 @@ import (
 // Outcome is what came of a goal, or of a conversation that belongs to none.
 type Outcome struct {
 	Text    string    // the last answer
+	At      time.Time // when that answer was written
 	Changed time.Time // when a turn last changed files, zero if none did
 }
 
@@ -30,16 +31,17 @@ func (s *Store) OutcomeOf(ctx context.Context, goal domain.MissionID, in domain.
 		if at.id == "" || out.Text != "" {
 			continue
 		}
-		var whole string
+		var whole, created string
 		var letters int // of its last answer, see LinkChatReply
 		var cut bool
-		err = s.reader.QueryRowContext(ctx, `SELECT m.content,m.truncated,i.n FROM (SELECT i.rowid AS at,json_extract(i.item,'$.reply_message_id') AS reply,coalesce(json_extract(i.item,'$.last_answer'),0) AS n `+at.from+`
- AND coalesce(json_extract(i.item,'$.others'),0)=0) i JOIN messages m ON m.id=i.reply WHERE m.recalled=0 AND (?2='' OR rtrim(m.created_at,'Z')<=?2) ORDER BY i.at DESC LIMIT 1`, at.id, at.until).Scan(&whole, &cut, &letters)
+		err = s.reader.QueryRowContext(ctx, `SELECT m.content,m.truncated,i.n,m.created_at FROM (SELECT i.rowid AS at,json_extract(i.item,'$.reply_message_id') AS reply,coalesce(json_extract(i.item,'$.last_answer'),0) AS n `+at.from+`
+ AND coalesce(json_extract(i.item,'$.others'),0)=0) i JOIN messages m ON m.id=i.reply WHERE m.recalled=0 AND (?2='' OR rtrim(m.created_at,'Z')<=?2) ORDER BY i.at DESC LIMIT 1`, at.id, at.until).Scan(&whole, &cut, &letters, &created)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		} else if err != nil {
 			return out, err
 		}
+		out.At = parseTime(created)
 		if out.Text = strings.TrimSpace(whole); !cut && letters > 0 && letters < len(out.Text) {
 			out.Text = strings.ToValidUTF8(out.Text[len(out.Text)-letters:], "")
 		}

@@ -178,7 +178,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const taskTitle = assignment?.title || thread.Title || notice?.task.slice(0, 40) || "";
   const reference = (m: MessageInfo) => m.ID === notice?.id ? taskTitle : m.Content;
   const current = msgs.find((m) => m.ID === detail.current_input);
-  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.SenderType === "pending" || m.ID === notice?.id;
+  const laterQuestion = (m: MessageInfo) => m.SenderType === "user" || m.ID === notice?.id || (m.SenderType === "pending" && waiting.get(m.ID)?.status !== "apart");
   const latest = msgs.filter(laterQuestion).at(-1);
   const crossesAnswer = (input: MessageInfo, end: number) => msgs.slice(msgs.indexOf(input) + 1, end).some(
     (m) => laterQuestion(m) || m.SenderType === "assistant" && detail.reply_inputs?.[m.ID] && detail.reply_inputs[m.ID] !== input.ID,
@@ -271,12 +271,11 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
     const w = waiting.get(m.ID);
+    if (w?.status === "apart") return <Moved words={w} />;
     if (w) return (
-      <SaidBubble text={w.text} files={w.attachments} at={at} pending={w.status === "apart" ? undefined : w.status === "unsent" ? "rejected" : "queued_offline"}>
-        {w.status === "apart" ? w.moved_to && <Moved to={w.moved_to} why={w.decision} /> :
-          <Kept id={w.id} at={w.status} note={w.note} why={w.decision} now={w.now} stopNext={w.stop_next} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
-            onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />}
-        {w.result && <p data-apart-result className="hm-note max-w-full break-words">{plain(w.result)}</p>}
+      <SaidBubble text={w.text} files={w.attachments} at={at} pending={w.status === "unsent" ? "rejected" : "queued_offline"}>
+        <Kept id={w.id} at={w.status} note={w.note} why={w.decision} now={w.now} stopNext={w.stop_next} apart={w.apart} auto={w.auto} onApart={(to) => navigate(`/c/${to}`)}
+          onDropped={() => onFill({ Content: w.text, Attachments: w.attachments })} />
         <div className="hm-go"><time dateTime={w.at}>{at}</time></div>
       </SaidBubble>
     );

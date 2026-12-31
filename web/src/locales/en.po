@@ -670,8 +670,8 @@ msgid "{events} 次 · {threads} 条对话"
 msgstr "{events} occurrences · {threads} chats"
 
 #: src/components/chat/ToolRunSummaryBar.tsx
-msgid "{failed} 次失败"
-msgstr "{failed} failed"
+#~ msgid "{failed} 次失败"
+#~ msgstr "{failed} failed"
 
 #: src/components/chat/CopyNotice.tsx
 msgid "{files} 个文件"
@@ -925,7 +925,7 @@ msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每�
 msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence. {commits}"
 
 #: src/pages/Groups.tsx
-msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
+msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的机器人档案答不了。"
 msgstr "Claude on {where} has no login it can use to answer other people; one kept in the system keychain is out of reach. Run claude setup-token on that device and set the token it gives you as the environment variable CLAUDE_CODE_OAUTH_TOKEN of the device program. Until then Codex answers, and a profile with repositories picked cannot."
 
 #. placeholder {0}: moved.length - 1
@@ -1064,6 +1064,10 @@ msgstr "“{title}” is set aside"
 #: src/components/topics/TopicBar.tsx
 msgid "「{title}」的更多操作"
 msgstr "More for “{title}”"
+
+#: src/components/home/Desk.tsx
+msgid "「不用办了」只是把这一条从这里划掉，不会停任何任务。"
+msgstr "“Dismiss” only removes the item from this list. It does not stop any task."
 
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」会私聊你一张卡片。"
@@ -1286,7 +1290,7 @@ msgid "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也�
 msgstr "The App Secret is stored encrypted on the computer Alex runs on. It is never shown again and never handed to a harness."
 
 #: src/pages/ConnectorCard.tsx
-msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。"
+msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应机器人档案里另选的只读工具。"
 msgstr "Claude Code and Codex can find authorized tools on demand. agy and Pi do not support this yet. Group chats can only use read-only tools you also select in their profile."
 
 #: src/components/models/ClassifierPanel.tsx
@@ -1378,7 +1382,7 @@ msgstr "ou_xxx (listen to this account only)"
 
 #: src/components/shell/pages.ts
 msgctxt "导航"
-msgid "Profile"
+msgid "机器人档案"
 msgstr "Bot profiles"
 
 #: src/pages/ExtensionCard.tsx
@@ -1418,7 +1422,7 @@ msgid "一个都不会开始。恢复后各自回到原来的开关，这期间�
 msgstr "None of them will start. When you resume, each goes back to being on or off as it was, and times that passed meanwhile are not made up for. A run that has already started finishes as usual."
 
 #: src/pages/ProfilesPage.tsx
-msgid "一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
+msgid "一份机器人档案写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
 msgstr "A profile says what a bot answers, how it talks, and which tools and material it may use. Make as many as you like."
 
 #. placeholder {0}: clash.length
@@ -1510,7 +1514,6 @@ msgid "上下文：{filled}"
 msgstr "Context: {filled}"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "上传中…"
 msgstr "Uploading…"
 
@@ -2235,6 +2238,12 @@ msgstr "Opened from \"{0}\""
 #: src/components/chat/Branch.tsx
 msgid "从「{0}」的这里分出来"
 msgstr "Branched from here in “{0}”"
+
+#. placeholder {0}: target.name
+#. placeholder {1}: repo.Name
+#: src/pages/RepositoryTreeView.tsx
+msgid "从「{0}」解除「{1}」的关联？"
+msgstr "Unlink “{1}” from “{0}”?"
 
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
@@ -3178,7 +3187,7 @@ msgid "停止监听"
 msgstr "Stop listening"
 
 #: src/pages/ChannelsPage.tsx
-msgid "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
+msgid "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
 msgstr "Stopping or unbinding also disconnects the bots of all profiles."
 
 #: src/components/Continuation.tsx
@@ -4171,7 +4180,7 @@ msgid "删除设备 {0}"
 msgstr "Delete device {0}"
 
 #: src/pages/ProfileEditor.tsx
-msgid "删除这份 profile"
+msgid "删除这份机器人档案"
 msgstr "Delete this profile"
 
 #: src/pages/DeleteProject.tsx
@@ -4780,6 +4789,7 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/ProjectForm.tsx
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryScanDialog.tsx
+#: src/pages/RepositoryTreeView.tsx
 #: src/pages/SkillCard.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "取消"
@@ -4950,7 +4960,7 @@ msgid "只改主会话，发出下一句时生效"
 msgstr "Only affects the main conversation, starting with your next message"
 
 #: src/pages/ProfileEditor.tsx
-msgid "只改这一份 profile，算一次新的改动，现在这版还能再退回来。"
+msgid "只改这一份机器人档案，算一次新的改动，现在这版还能再退回来。"
 msgstr "This changes this profile only and counts as a new change. You can come back to the current version."
 
 #: src/pages/ChatPage.tsx
@@ -5968,7 +5978,6 @@ msgid "备用 #{n}"
 msgstr "Fallback #{n}"
 
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/home/Steps.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -5998,7 +6007,6 @@ msgstr "Copy command and output"
 msgid "复制和导出包含筛选后的所有行"
 msgstr "Copy and export include all matching rows"
 
-#: src/components/chat/CopyButton.tsx
 #: src/components/home/Bubble.tsx
 msgid "复制回复内容"
 msgstr "Copy reply"
@@ -6418,6 +6426,10 @@ msgstr "Export CSV"
 msgid "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
 msgstr "This removes the device and its failure record from the Hub. To connect it again, generate a new pairing command."
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "将从该项目移除这个仓库在所有设备上的副本关联。保留本地文件和其他项目的关联。"
+msgstr "This unlinks every copy of this repository across all devices from this project. Local files and links to other projects stay intact."
+
 #: src/components/OwnerAsk.tsx
 msgid "将原样交给这个事项，替代未触发的等待。"
 msgstr "It is handed to this mission as it is, replacing the wait that did not trigger."
@@ -6800,10 +6812,6 @@ msgstr "Update cancelled. The device keeps its version"
 msgid "已取消或拒绝创建"
 msgstr "Creation was canceled or denied"
 
-#: src/components/home/SaidRow.tsx
-msgid "已另开"
-msgstr "Opened in a new chat"
-
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
 msgid "已同步修订 {0}"
@@ -6855,7 +6863,6 @@ msgstr "Ran in {took}"
 
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/chat/TableReader.tsx
-#: src/components/chat/ToolRunSummaryBar.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -6976,8 +6983,8 @@ msgid "已打开：跑「{0}」，通过后提交到 {1}。"
 msgstr "On: runs “{0}”, then commits to {1}."
 
 #: src/components/chat/ToolRunSummaryBar.tsx
-msgid "已执行 {total} 次工具"
-msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
+#~ msgid "已执行 {total} 次工具"
+#~ msgstr "Ran {total, plural, one {{total} tool call} other {{total} tool calls}}"
 
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已批准"
@@ -8174,6 +8181,7 @@ msgid "所在项目"
 msgstr "In projects"
 
 #. placeholder {0}: item.title
+#. placeholder {0}: item.unsent.title
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "所属对话：{0}"
@@ -8401,8 +8409,8 @@ msgstr "Running"
 
 #. placeholder {0}: steps.length
 #: src/components/chat/chatUtils.ts
-msgid "执行了 {0} 次操作"
-msgstr "Ran {0, plural, one {{0} action} other {{0} actions}}"
+#~ msgid "执行了 {0} 次操作"
+#~ msgstr "Ran {0, plural, one {{0} action} other {{0} actions}}"
 
 #: src/pages/ConnectorCard.tsx
 msgid "执行位置"
@@ -8514,7 +8522,7 @@ msgid "扩展执行记录"
 msgstr "Extension run history"
 
 #: src/pages/ProfileBot.tsx
-msgid "扫一次码，飞书就给这份 profile 建一个新的机器人，建好自动连上。"
+msgid "扫一次码，飞书就给这份机器人档案建一个新的机器人，建好自动连上。"
 msgstr "Scan once and Feishu makes a new bot for this profile. It connects by itself."
 
 #: src/pages/ChannelsPage.tsx
@@ -9841,7 +9849,7 @@ msgid "新建"
 msgstr "New"
 
 #: src/pages/ProfileEditor.tsx
-msgid "新建 profile"
+msgid "新建机器人档案"
 msgstr "New profile"
 
 #: src/components/MissionActions.tsx
@@ -10142,8 +10150,8 @@ msgid "暂无可用设备"
 msgstr "No devices available"
 
 #: src/components/chat/ToolRunSummaryBar.tsx
-msgid "暂无工具调用明细。"
-msgstr "No tool call details yet."
+#~ msgid "暂无工具调用明细。"
+#~ msgstr "No tool call details yet."
 
 #: src/components/models/ExecSheet.tsx
 msgid "暂无已配对设备。"
@@ -10470,6 +10478,7 @@ msgstr "Untitled mission"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
 #: src/components/home/Compacted.tsx
+#: src/components/home/SaidRow.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx
@@ -11124,8 +11133,8 @@ msgid "检索"
 msgstr "Search"
 
 #: src/components/chat/chatUtils.ts
-msgid "检索了上下文"
-msgstr "Searched context"
+#~ msgid "检索了上下文"
+#~ msgstr "Searched context"
 
 #: src/components/chat/chatUtils.ts
 msgid "检索历史消息"
@@ -11739,7 +11748,6 @@ msgid "汇总回复"
 msgstr "Combined reply"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "没传上的附件不会悄悄丢掉，移除它才能发送。"
 msgstr "An attachment that failed to upload is never dropped silently. Remove it to send."
 
@@ -13274,6 +13282,10 @@ msgstr "Confirm removal"
 msgid "确认解绑"
 msgstr "Confirm unbind"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "确认解除"
+msgstr "Confirm unlink"
+
 #. placeholder {0}: page.sessions.length
 #: src/components/nodes/DeviceSessions.tsx
 msgid "确认这 {0} 条"
@@ -13353,7 +13365,6 @@ msgstr "Remove"
 
 #. placeholder {0}: it.file.name
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "移除 {0}"
 msgstr "Remove {0}"
 
@@ -14020,8 +14031,8 @@ msgid "编辑{label}"
 msgstr "Edit {label}"
 
 #: src/components/chat/chatUtils.ts
-msgid "编辑了文件"
-msgstr "Edited files"
+#~ msgid "编辑了文件"
+#~ msgstr "Edited files"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "编辑关联"
@@ -14444,6 +14455,10 @@ msgstr "What it answers"
 #: src/pages/ChannelsPage.tsx
 msgid "解绑"
 msgstr "Unbind"
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "解除关联"
+msgstr "Unlink"
 
 #: src/pages/health/HealthPage.tsx
 msgid "解除固定"
@@ -15011,8 +15026,8 @@ msgid "读取中"
 msgstr "Reading"
 
 #: src/components/chat/chatUtils.ts
-msgid "读取了文件"
-msgstr "Read files"
+#~ msgid "读取了文件"
+#~ msgstr "Read files"
 
 #: src/pages/CapabilityList.tsx
 msgid "读取失败"
@@ -15039,7 +15054,7 @@ msgid "谁发起的"
 msgstr "Started by"
 
 #: src/pages/ProfilesPage.tsx
-msgid "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
+msgid "谁把机器人拉进群都行，@ 它才回答，只用这份机器人档案里选好的资料，只查不改。没有把握的留给你。"
 msgstr "Anybody may add the bot to a group. It answers only when mentioned, uses only what this profile lists and changes nothing. What it is not sure of is left to you."
 
 #: src/components/chat/Composer.tsx
@@ -15282,8 +15297,8 @@ msgid "运行中"
 msgstr "Running"
 
 #: src/components/chat/chatUtils.ts
-msgid "运行了命令"
-msgstr "Ran commands"
+#~ msgid "运行了命令"
+#~ msgstr "Ran commands"
 
 #: src/components/chat/chatUtils.ts
 msgid "运行命令"
@@ -15497,7 +15512,7 @@ msgid "还没放回 {theirs}"
 msgstr "not in {theirs} yet"
 
 #: src/pages/ProfilesPage.tsx
-msgid "还没有 profile"
+msgid "还没有机器人档案"
 msgstr "No profiles yet"
 
 #: src/pages/ProjectsPage.tsx
@@ -15788,7 +15803,7 @@ msgstr "These are only in the copy and go with it:"
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
-msgid "这些要是可以说，到<0>它的 profile</0> 里打开「可以讲代码细节」，以后就直接答。"
+msgid "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"
 msgstr " If that may be said, turn on “May explain code details” in <0>its profile</0> and it will answer right away from then on."
 
 #: src/components/chat/Matter.tsx
@@ -15796,11 +15811,11 @@ msgid "这件事等你决定"
 msgstr "This is waiting for your decision"
 
 #: src/pages/ProfileEditor.tsx
-msgid "这份 profile 不在了。"
+msgid "这份机器人档案不在了。"
 msgstr "This profile is gone."
 
 #: src/pages/ProfileEditor.tsx
-msgid "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
+msgid "这份机器人档案刚刚在别处改过。点「放弃」看最新的，再改一次。"
 msgstr "This profile was just changed somewhere else. Discard your changes to see the latest, then try again."
 
 #: src/components/nodes/NodeRestart.tsx
@@ -16463,6 +16478,10 @@ msgstr "Forget knowledge document"
 msgid "那句话会放回输入框。也可以在输入框下面选别的模型。"
 msgstr "Your message goes back to the input box. You can also pick another model below it."
 
+#: src/components/home/Desk.tsx
+msgid "那条对话"
+msgstr "that conversation"
+
 #: src/pages/CapabilityList.tsx
 msgid "部分启用"
 msgstr "Partly on"
@@ -16679,7 +16698,6 @@ msgid "附件、引用和其他选项"
 msgstr "Attachments, quote and more"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/MediaAttachments.tsx
 msgid "附件传完就能发送。"
 msgstr "You can send once the attachments finish uploading."
 
@@ -17138,6 +17156,18 @@ msgstr "Default dispatch policy"
 msgid "默认等宽字体"
 msgstr "Default monospace"
 
+#: src/components/chat/TableReader.tsx
+msgid "左右滑动查看更多"
+msgstr "Swipe sideways to see more"
+
+#: src/components/home/Ways.tsx
+msgid "已选择"
+msgstr "Chosen"
+
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "Default device"
+
+#: src/lib/desk.ts
+msgid "上线前的回复 · {0}"
+msgstr "Reply before release · {0}"

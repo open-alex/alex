@@ -210,6 +210,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			msgs, older, newer := window.Messages, window.Older, window.Newer
 			restoreAnswers(r.Context(), h, msgs)
+			for i, m := range msgs {
+				msgs[i].Content = displayReceipt(m)
+			}
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
 			draft := window.Draft
@@ -255,7 +258,11 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 					if task := deskTaskView(r.Context(), h, tid, msgs); task != nil {
 						payload["desk_task"] = task
 					}
-					apartResults(r.Context(), h, followups)
+					for i, v := range followups {
+						if v.MovedTo != "" {
+							followups[i].MovedTitle = apartTitle(r.Context(), h, v.MovedTo)
+						}
+					}
 					if flows := flowsFor(r.Context(), h, th, msgs, newer); len(flows) > 0 {
 						payload["flows"] = flows
 					}

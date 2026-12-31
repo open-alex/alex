@@ -369,6 +369,24 @@ func fit(ctx context.Context, h *Hub, m domain.Message) domain.Message {
 	return m
 }
 
+// Both ends of a native tool step can be the first evidence of a file edit.
+func showToolStep(ctx context.Context, h *Hub, run domain.ToolRun, command, event string, payload map[string]any) error {
+	if err := startsDeskWork(ctx, h, run, command); err != nil {
+		return err
+	}
+	run = bareStep(run)
+	label := protocol.HumanizeTool(run.Tool)
+	payload["tool_run"], payload["display_name"], payload["is_internal"] = run, label.DisplayName, label.IsInternal
+	if h.feishuLive != nil {
+		if event == protocol.EventToolStarted {
+			h.feishuLive.OnToolStarted(run.ThreadID, run.SessionID, run)
+		} else {
+			h.feishuLive.OnToolCompleted(run.ThreadID, run.SessionID, run)
+		}
+	}
+	return nil
+}
+
 func (h *Hub) recordGatewayTool(ctx context.Context, run domain.ToolRun) {
 	tr, err := h.store.StartStep(ctx, run)
 	if err != nil {

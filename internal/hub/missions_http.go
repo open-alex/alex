@@ -169,7 +169,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		if strings.TrimSpace(req.Title) == "" {
-			req.Title = titleFrom(req.Goal)
+			req.Title = legacyTitle(req.Goal)
 			if req.Title == "" {
 				http.Error(w, "goal required", http.StatusBadRequest)
 				return

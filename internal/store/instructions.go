@@ -753,9 +753,15 @@ func (s *Store) UnsentFollowups(ctx context.Context) ([]Followup, error) {
 	return s.followups(ctx, `mission_id='' AND status='unsent' AND coalesce(json_extract(item,'$.owner_stopped'),0)=0 ORDER BY rowid`)
 }
 
-// VisibleFollowups includes permanent links, which must never enter the scheduler.
+// Only automatic transfers leave a link in the original conversation. The
+// child instruction records that choice even for transfers made before restart.
 func (s *Store) VisibleFollowups(ctx context.Context, tid domain.ThreadID) ([]Followup, error) {
-	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND status IN ('held','sending','unsent','apart') ORDER BY rowid`, tid)
+	list, err := s.followups(ctx, `json_extract(item,'$.thread_id')=? AND (
+ status IN ('held','sending','unsent') OR status='apart' AND EXISTS (
+ SELECT 1 FROM instructions child WHERE child.id=json_extract(instructions.item,'$.turn')
+ AND json_extract(child.item,'$.thread_id')=json_extract(instructions.item,'$.moved_to')
+ AND json_extract(child.item,'$.auto_apart')=1 AND NOT coalesce(json_extract(child.item,'$.others'),0)
+ )) ORDER BY rowid`, tid)
 	slices.SortStableFunc(list, func(a, b Followup) int { return a.At.Compare(b.At) })
 	return list, err
 }

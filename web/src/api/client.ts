@@ -921,6 +921,8 @@ export interface Stopping {
   next: string;
   /** What the executor reported. */
   detail: string;
+  /** Retrying the same request would fail again. */
+  change_input?: boolean;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */
@@ -1116,6 +1118,8 @@ export interface OwnerChoice {
 }
 
 export interface DeskMatter {
+  reply_at?: string;
+  live_at?: string;
   id: string;
   title: string;
   state: "owner" | "doing" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
@@ -1164,6 +1168,7 @@ export interface ProgressItem {
   verified?: boolean;
   /** What came of something done, in a sentence. Only on the owner's page. */
   outcome?: string;
+  outcome_at?: string;
   /** Whether its change is live: "none" if nothing says so. Without it there is no such thing to say. */
   live?: "live" | "queued" | "none";
   live_at?: string;
@@ -1438,7 +1443,7 @@ export interface WaitingWords {
   text: string;
   status: "held" | "sending" | "unsent" | "apart";
   moved_to?: string;
-  result?: string;
+  moved_title?: string;
   message_id?: string;
   decision?: string;
   note: string;
@@ -1536,6 +1541,7 @@ export interface TimelineRow {
   external_msg_id?: string;
   state?: "unsent" | "queued" | "running" | "owner" | "done" | "failed" | "stopped" | "apart";
   moved_to?: string;
+  moved_title?: string;
   decision?: string;
   sending?: boolean;
   /** state 的补充：排第几、为什么没发出、转到哪儿去了。 */
