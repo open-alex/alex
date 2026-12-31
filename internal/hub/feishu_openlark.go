@@ -313,6 +313,9 @@ func (h *Hub) handleFeishuCardActionWithBudget(ctx context.Context, bot *botConn
 	case "send":
 		return sendFromCard(ctx, h, val, syncBudget), nil
 
+	case waitingNow, waitingApart:
+		return tapWaiting(ctx, h, bot, event.Event, cfg, syncBudget), nil
+
 	case "retry":
 		tidStr, _ := val["thread_id"].(string)
 		tid := domain.ThreadID(strings.TrimSpace(tidStr))

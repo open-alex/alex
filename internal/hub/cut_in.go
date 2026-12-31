@@ -60,23 +60,49 @@ func sayNow(ctx context.Context, h *Hub, id, by string) error {
 }
 
 func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
-	if !h.verifiedOwner(ctx, by) {
-		return feishu.RefusalError(say.T("只有本人能改"))
+	_, err := actOnWaiting(ctx, h, id, SendRequest{ownerBinding: by}, false, stopID, nil)
+	return err
+}
+
+func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendResult, error) {
+	return actOnWaiting(ctx, h, id, who, true, "", nil)
+}
+
+// The page and the card serialize with sendHeld, automatic moves and withdrawal.
+// Check the card's original turn inside the same lock as the action.
+func actOnWaiting(ctx context.Context, h *Hub, id string, who SendRequest, apart bool, stopID string, card *waitingCard) (SendResult, error) {
+	if !h.verifiedOwner(ctx, who.ownerBinding) {
+		return SendResult{}, feishu.RefusalError(say.T("只有本人能改"))
 	}
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if errors.Is(err, sql.ErrNoRows) {
-		return errFollowupGone
+		return SendResult{}, errFollowupGone
 	}
 	if err != nil {
-		return err
+		return SendResult{}, err
 	}
 	ctx, release := hold(context.WithoutCancel(ctx), h, f.ThreadID)
 	defer release()
-	defer h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
 	f, err = h.store.FollowupBy(ctx, id, "")
-	last, e := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
-	turns, _, e2 := underWay(ctx, h, f.ThreadID)
-	if err = cmp.Or(err, e, e2); err != nil {
+	if err != nil {
+		return SendResult{}, err
+	}
+	if card != nil {
+		if err := card.check(ctx, h, f); err != nil {
+			return SendResult{}, err
+		}
+	}
+	if apart {
+		return transferFollowup(ctx, h, f, who, "", "手动另开", nil)
+	}
+	defer h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
+	return SendResult{}, cutInHeld(ctx, h, f, who.ownerBinding, stopID)
+}
+
+func cutInHeld(ctx context.Context, h *Hub, f store.Followup, by, stopID string) error {
+	last, err := h.store.GetLatestSessionByThread(ctx, f.ThreadID)
+	turns, _, e := underWay(ctx, h, f.ThreadID)
+	if err = cmp.Or(err, e); err != nil {
 		return err
 	}
 	if f.Status != store.FollowupHeld {
@@ -112,7 +138,7 @@ func cutIn(ctx context.Context, h *Hub, id, by, stopID string) error {
 		answerLater(ctx, h, req, res)
 		return nil
 	}
-	f, err = h.store.FollowupBy(ctx, id, "")
+	f, err = h.store.FollowupBy(ctx, f.ID, "")
 	if err != nil {
 		return err
 	}
@@ -142,27 +168,6 @@ func stopAndSend(ctx context.Context, h *Hub, f store.Followup, turn store.Deliv
 	freeBehind(ctx, h, turn.Item)
 	sendHeld(ctx, h, f.ThreadID) // still waits for the terminal event if necessary
 	return nil
-}
-
-// beginApart and the automatic decision serialize with sendHeld, sayNow and drop.
-func beginApart(ctx context.Context, h *Hub, id string, who SendRequest) (SendResult, error) {
-	if !h.verifiedOwner(ctx, who.ownerBinding) {
-		return SendResult{}, feishu.RefusalError(say.T("只有本人能改"))
-	}
-	f, err := h.store.FollowupBy(ctx, id, "")
-	if errors.Is(err, sql.ErrNoRows) {
-		return SendResult{}, errFollowupGone
-	}
-	if err != nil {
-		return SendResult{}, err
-	}
-	ctx, release := hold(context.WithoutCancel(ctx), h, f.ThreadID)
-	defer release()
-	f, err = h.store.FollowupBy(ctx, id, "")
-	if err != nil {
-		return SendResult{}, err
-	}
-	return transferFollowup(ctx, h, f, who, "", "手动另开", nil)
 }
 
 // Work choices are stored separately at the desk. They belong to the child,

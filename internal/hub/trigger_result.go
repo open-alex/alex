@@ -11,6 +11,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
 )
 
 const (
@@ -50,6 +51,9 @@ func taskAnswers(ctx context.Context, h *Hub, since time.Time) (out []notice, er
 			if c.answer, err = whatItSaid(ctx, h, r.Reply); err != nil {
 				return nil, err
 			}
+			if tr.QuietResult(c.answer) {
+				break
+			}
 			c.state.Finding = outputOf(ctx, h, tr, r)
 			out = append(out, c)
 			break
@@ -64,7 +68,7 @@ func whatItSaid(ctx context.Context, h *Hub, reply domain.MessageID) (text strin
 		err = nil
 	}
 	if text = strings.TrimSpace(text); text == "" {
-		text = say.T("跑完了，没有文字答复。")
+		text = say.T(store.NoScheduledAnswer)
 	}
 	return text, err
 }

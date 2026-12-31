@@ -140,8 +140,9 @@ func (m *feishuLiveManager) DeliverInstantReply(ctx context.Context, client feis
 	switch {
 	case err != nil || state == feishu.TurnStateFailed:
 		reaction = feishu.ReactionFailed
-	case len(buttons) > 0:
-		reaction = feishu.ReactionWaitingHuman // nothing is done before the owner has chosen
+	case len(buttons) > 0 && target.ThreadID == "":
+		// Routing needs an answer. A queued sentence in a known thread proceeds on its own.
+		reaction = feishu.ReactionWaitingHuman
 	case state == feishu.TurnStateRunning:
 		reaction = feishu.ReactionProcessing
 	}

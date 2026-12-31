@@ -404,7 +404,7 @@ func TestOldFailuresDoNotComeUp(t *testing.T) {
 	if lanes, _ := placed(t, h, inThread(first)); len(lanes) != 0 {
 		t.Errorf("old news in %v", lanes)
 	}
-	if _, err := h.store.TellNews(t.Context(), nil, domain.Message{ID: "news-1", ThreadID: first, Content: "提醒你：交周报", CreatedAt: start}, ""); err != nil {
+	if _, err := h.store.TellNews(t.Context(), nil, domain.Message{ID: "news-1", ThreadID: first, Content: "提醒你：交周报", CreatedAt: start}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if lanes, _ := placed(t, h, inThread(first)); len(lanes) != 0 {
