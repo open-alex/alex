@@ -77,7 +77,7 @@ test("菜单里的页共用一格，换页时换名字，回来还停在那一�
   await sample(page);
   await page.goto("/progress");
   await showAll(page);
-  await expect.poll(() => names(page)).toEqual(["总台", "事项"]);
+  await expect.poll(() => names(page)).toEqual(["总台", "全部进度"]);
   await nav(page, "项目").click();
   await expect.poll(() => names(page)).toEqual(["总台", "项目"]);
   await open(page, "搬家清单");
@@ -135,7 +135,7 @@ test("选中的标签填了底色、整栏高都点得到，左栏收起后正�
   });
   const [paper, gap, left] = await join();
   expect(gap).toBe(0);
-  expect(left).toBe(304);
+  expect(left).toBe(264);
   expect(paper).not.toBe("rgba(0, 0, 0, 0)");
   const slid = await frames(page, "main", "x", () => page.keyboard.press("ControlOrMeta+b"));
   expect(slid.at(-1)).toBe(0);
@@ -144,7 +144,7 @@ test("选中的标签填了底色、整栏高都点得到，左栏收起后正�
   await page.reload();
   expect((await join())[2], "收着也记得").toBe(0);
   await page.getByRole("button", { name: "打开左侧栏" }).click();
-  await expect.poll(async () => (await join())[2]).toBe(304);
+  await expect.poll(async () => (await join())[2]).toBe(264);
 });
 
 test("一样宽、叉一直在，加号挨着最后一个，开的新对话自己占一格", async ({ page }) => {
@@ -424,7 +424,7 @@ test.describe("手机", () => {
 test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
-  const pages = [["/progress", "事项", "事项", "事项"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化与渠道"], ["/repositories", "设备", "仓库", "设备"],
+  const pages = [["/progress", "全部进度", "全部进度", "全部进度"], ["/results", "成果", "成果", "成果"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化与渠道"], ["/repositories", "仓库", "仓库", "设备"],
     ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "机器人档案", "机器人档案"], ["/models", "设置", "模型", "模型与执行器"], ["/health", "设置", "运行状况", "运行状况"], ["/telemetry", "设置", "可观测", "可观测与用量"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的、标签上写的对得上", async ({ page }) => {

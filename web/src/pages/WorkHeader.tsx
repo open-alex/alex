@@ -2,9 +2,10 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Activity, ListChecks, Plus } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { NewMission } from "@/components/MissionActions";
 import { usePhone } from "@/components/look/Look";
+import { pageAt } from "@/components/shell/pages";
 import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
 import { api } from "@/api/client";
@@ -41,9 +42,10 @@ export function WorkHeader({
 }) {
   const [create, setCreate] = useState(false);
   const phone = usePhone();
+  const [pathname] = useLocation();
   return (
     <>
-      <PageHead path="/progress" note={!phone && <Views view={view} />}>
+      <PageHead path={pageAt(pathname).path} note={!phone && <Views view={view} />}>
         {children}
         <Button
           variant="secondary"

@@ -1,5 +1,5 @@
 import { test, captureTopicPage as capture } from "./topic-device.js";
-import { expect } from "./fixture.js";
+import { expect, visit } from "./fixture.js";
 import { decider } from "./decider.js";
 import { showAll, inGroup, openTree, still, talk } from "./sidebar.js";
 
@@ -125,7 +125,7 @@ test("在别的页面时归完说一声，也能撤回；关了动效就直接�
     await create(page, "风筝");
     await expect(page.locator(".ax-filing")).toContainText("看过 0/3 条");
     await showAll(page);
-    await page.getByRole("link", { name: "自动化", exact: true }).first().click();
+    await visit(page, "自动化");
     await page.evaluate(() => {
       window.moved = 0;
       new MutationObserver((all) => { window.moved += all.length; }).observe(document.querySelector("#hm-threads"), { subtree: true, attributeFilter: ["data-moving"] });

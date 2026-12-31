@@ -8,7 +8,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { openAccount, settingsSection, signOut, visit } from "./fixture.js";
+import { inMenu, openAccount, settingsSection, signOut, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
 
 const LIVE = "/api/v1/events";
@@ -995,7 +995,7 @@ test("请求发得出去、回音永远不来，二十秒内写明；那时打�
   let silent = true;
   await page.route(/\/api\/v1\/(status|triggers)$/, (r) => (silent ? undefined : r.continue()));
   await expect(lost(page)).toContainText("连不上 Alex", { timeout: 20000 });
-  await page.getByRole("link", { name: /^自动化/ }).first().click();
+  await visit(page, "自动化");
   await expect(page.locator("main").getByText("正在加载…")).toBeVisible();
   silent = false;
   await expect(lost(page)).toHaveCount(0, { timeout: 15000 });
@@ -1017,13 +1017,17 @@ test("只有一样读不到回音，一分钟后自己重读，不会一直转�
   await chat(page, site, "先记一句");
   await waitLive(site);
   const [live] = site.live;
+  // 冻结请求时钟前展开「更多」，等菜单偏好保存完再计时。
+  const savedMenu = page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/api/v1/settings/layout"));
+  const automations = await inMenu(page, "自动化");
+  expect((await savedMenu).ok()).toBe(true);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
   const path = "/api/v1/triggers", url = site.origin + path;
   const from = site.all.length;
   const requests = () => site.all.slice(from).filter(r => r.path === path);
   site.holdOnce = path;
   const pending = page.waitForRequest(url, { timeout: 5000 });
-  await page.getByRole("link", { name: /^自动化/ }).first().click();
+  await automations.click();
   const request = await pending;
   const started = await page.evaluate(() => Date.now());
   const loading = page.locator("main").getByText("正在加载…");

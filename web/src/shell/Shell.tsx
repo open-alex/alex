@@ -7,7 +7,7 @@ import { api } from "@/api/client";
 import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { FilePreview } from "@/components/preview/FilePreview";
 import { usePreviews, closePreview } from "@/components/preview/opened";
-import { Seats, usePhone, useSeat } from "@/components/look/Look";
+import { LEFT_WIDTH, RIGHT_WIDTH, Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame } from "@/components/shell/Frame";
 import { TreeFilter } from "@/components/shell/Tree";
 import type { Filter } from "@/components/shell/twigs";
@@ -137,7 +137,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const due = ownerCount || unread;
   useEffect(() => { document.title = due ? `(${due}) Alex` : "Alex"; }, [due]);
 
-  const room = { "--sh-l": left ? "304px" : "0px", "--sh-r": right ? "304px" : "0px" } as CSSProperties;
+  const room = { "--sh-l": left ? LEFT_WIDTH : "0px", "--sh-r": right ? RIGHT_WIDTH : "0px" } as CSSProperties;
   return (
     <Seats value={seats}>
     <TreeFilter value={treeFilter}>

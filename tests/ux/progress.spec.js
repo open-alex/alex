@@ -4,7 +4,7 @@ import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
-import { anew, answers, count, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
+import { anew, answers, count, openBar, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
 import { arrange, inGroup, openTree, showAll } from "./sidebar.js";
 async function settle(dialog) {
   await dialog.evaluate(async (el) => {
@@ -85,7 +85,7 @@ for (const mobile of [false, true]) {
       await page.goto("/");
       await expect(page.locator("[data-timeline]")).toBeVisible();
       for (const name of ["owner", "doing"]) await expect(count(page, name), "在等条件的不用他管，也没有在做").toHaveCount(0);
-      await page.getByRole("link", { name: "事项", exact: true }).click();
+      await visit(page, "全部进度");
       await expect(page).toHaveURL(/\/progress/);
       const waiting = page.locator("[data-progress-lane=waiting]");
       await expect(waiting).toContainText("构建通过后发版");
@@ -486,7 +486,7 @@ const FAILED = "没送到：刚才断开了一会儿";
 const away = async (page) => {
   const nav = page.locator("nav:visible, aside:visible");
   await nav.getByRole("link", { name: "事项", exact: true }).click();
-  await expect(page).toHaveURL("/progress");
+  await expect(page).toHaveURL("/missions");
   await nav.getByRole("link", { name: "总台", exact: true }).click();
 };
 /** Alex 实际收到这句几次。 */
@@ -857,7 +857,7 @@ for (const width of [1440, 390])
       await button(page, "发送").click();
       await expect(going(page)).toBeVisible();
       await page.locator("nav:visible, aside:visible").getByRole("link", { name: "事项", exact: true }).click();
-      await expect(page).toHaveURL("/progress");
+      await expect(page).toHaveURL("/missions");
       answer();
       await page.waitForTimeout(500);
       await page.locator("nav:visible, aside:visible").getByRole("link", { name: "总台", exact: true }).click();
@@ -1053,9 +1053,9 @@ for (const width of [1440, 390])
       }
     });
 
-    test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，点一下就到等你", async ({ page, request }) => {
+    test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，从总台查看等你", async ({ page, request }) => {
       await page.goto("/settings");
-      const work = page.locator("nav:visible, aside:visible").getByRole("link", { name: "事项", exact: true });
+      const work = bar(page).getByRole("link", { name: "总台", exact: true });
       await expect(work).toHaveCount(1);
       const count = page.locator("[data-owner-count]:visible");
       await expect(page).toHaveTitle("Alex");
@@ -1064,10 +1064,13 @@ for (const width of [1440, 390])
       await expect(page).toHaveTitle("(1) Alex");
       await expect(count).toHaveText("1");
       await capture(page, "counted");
+      await expect(work.locator("[data-owner-count]")).toHaveText("1");
       await work.click();
-      await expect(page).toHaveURL(/\/progress/);
-      await expect(page.locator("[data-progress-lane=owner] article")).toContainText("推送发布分支");
-      await expect(page.locator("[data-progress-lane=owner] article")).toBeInViewport();
+      await expect(page).toHaveURL("/");
+      await openBar(page);
+      const card = page.locator("[data-owner-card] [data-progress-card]");
+      await expect(card).toContainText("推送发布分支");
+      await expect(card).toBeInViewport();
       await page.goBack();
       await expect(page).toHaveURL(/\/settings/);
       const { approvals } = await (await request.get("/api/v1/approvals?status=pending")).json();
@@ -1161,8 +1164,8 @@ test.describe("三千件事项", () => {
 test("手机底栏有事项，模型从更多里的设置进", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(bar(page).locator("a, button")).toHaveText(["总台", "事项", "对话", "项目", "更多"]);
-  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["自动化", "设备", "知识库", "设置", "搜索", "调整菜单"]);
+  await expect(bar(page).locator("a, button")).toHaveText(["总台", "对话", "事项", "成果", "更多"]);
+  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["项目", "设备", "全部进度", "知识库", "自动化", "仓库", "设置", "搜索", "调整菜单"]);
   await capture(page, "more");
   await page.keyboard.press("Escape");
   await visit(page, "模型");

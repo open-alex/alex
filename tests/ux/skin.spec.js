@@ -337,7 +337,7 @@ async function paintedNavigation(nav, label, marked) {
       return { current: el.getAttribute("aria-current") === "page", text: el.textContent.trim(), contrast: Math.min(...band) };
     });
   }, png.toString("base64"));
-  expect(rows, label).toHaveLength(5);
+  expect(rows, label).toHaveLength(await nav.evaluate(el => el.matches(".mob-bnav")) ? 5 : 6);
   expect(rows.filter(r => r.current), label).toHaveLength(1);
   expect(rows.find(r => r.current).text, label).toContain("对话");
   for (const r of rows) {

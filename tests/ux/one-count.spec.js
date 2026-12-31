@@ -17,7 +17,7 @@ const left = async (page) => {
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
-  test("一件等批准、一件没做完，菜单、更多、左栏、网页标题、事项页、搜索都写 2", async ({ page }) => {
+  test("一件等批准、一件没做完，总台、左栏、网页标题、事项页、搜索都写 2", async ({ page }) => {
     await page.clock.install({ time: new Date(NOW) });
     const { layout } = await sample(page);
     await page.goto("/");
@@ -26,7 +26,7 @@ test.describe("域名入口", () => {
     await expect(filter(page)).toHaveText("等你2");
     await capture(page, "home");
 
-    await (await inMenu(page, "事项")).click();
+    await (await inMenu(page, "全部进度")).click();
     const lane = page.locator("[data-progress-lane=owner]"), stopped = page.locator("[data-progress-state=outcome_unknown]");
     await expect(lane.getByRole("heading", { level: 2 })).toHaveText("等你2");
     await expect(lane.locator("article"), "要他定的那件").toHaveCount(1);
@@ -51,7 +51,7 @@ test.describe("域名入口", () => {
 
     layout.menu = { order: ["/", "/projects"], more: ["/progress", "/c"], open: false };
     await page.goto("/");
-    await expect(page.locator(".look .hm-nav").getByRole("button", { name: "更多", exact: true }).locator("[data-owner-count]")).toHaveText("2");
+    await expect(page.locator(".look .hm-nav").getByRole("link", { name: "总台", exact: true }).locator("[data-owner-count]")).toHaveText("2");
   });
 
   for (const width of [1440, 1066, 390])
@@ -100,7 +100,7 @@ test.describe("域名入口", () => {
       }
     });
 
-  test("等你的不都有对话：左栏的数照全部的写，列不出来的说在事项里", async ({ page }) => {
+  test("等你的不都有对话：左栏的数照全部的写，列不出来的说在全部进度里", async ({ page }) => {
     await page.clock.install({ time: new Date(NOW) });
     await sample(page, { owner: [
       { approval_id: "apr_2", thread_id: "thr_read", title: "阅读小站", detail: "等你批准", phase: "approval", since: NOW },
@@ -112,7 +112,7 @@ test.describe("域名入口", () => {
     await filter(page).click();
     await expect(page.locator('#hm-threads [data-node="thr_read"]'), "一条对话里有两件要批").toContainText("等你 2");
     await expect(page.locator("#hm-threads [data-thread]")).toHaveCount(2);
-    const rest = page.locator(".sbb").getByRole("link", { name: "还有 1 件在「事项」里" });
+    const rest = page.locator(".sbb").getByRole("link", { name: "还有 1 件在「全部进度」里" });
     await capture(page, "elsewhere");
     await rest.click();
     await expect(page).toHaveURL(/\/progress\?show=owner$/);

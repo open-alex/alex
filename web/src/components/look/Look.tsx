@@ -40,7 +40,8 @@ export function useSeat(side: "left" | "side", room: string, usual = true) {
   }, [key, open]);
   return [open, turn] as const;
 }
-const WIDE = 304;
+export const LEFT_WIDTH = "var(--nav-width, 264px)";
+export const RIGHT_WIDTH = "304px";
 
 /** 页面往外壳里送的东西放在哪儿：右栏，和顶上开关它的按钮。sit 是告诉外壳右栏开没开。giveWay 有的时候，右边的地方正让给打开的文件，按它就收起来。 */
 export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement | null; sit: (open: boolean) => void; giveWay?: () => void }>({ right: null, bar: null, sit: () => {} });
@@ -49,13 +50,13 @@ export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement
 export function LookRoot({ className = "", left, right, children }: { className?: string; left: boolean; right: boolean; children: ReactNode }) {
   const phone = usePhone(), dark = useDark();
   const [layer, setLayer] = useState<HTMLElement | null>(null);
-  const kind = phone ? phoneWindow : wideWindow, on = (open: boolean) => (open ? `${WIDE}px` : "0px");
+  const kind = phone ? phoneWindow : wideWindow, on = (open: boolean, width: string) => open ? width : "0px";
   return (
     <div className={`look ${className}`} data-appearance={dark ? "dark" : "light"} {...both} {...kind} style={{ colorScheme: dark ? "only dark" : "only light" }}>
       <Layer value={layer}>
         <div className="app" {...seats} {...kind} data-vh-band="tall" data-runtime="electron" data-os="macos" data-left={left ? "on" : "off"} data-right={right ? "on" : "off"}
           data-compact={phone ? "true" : "false"} data-left-seat={phone ? "sheet" : "dock"} data-right-seat={phone ? "bottom-sheet" : "dock"} data-companion-talk={phone ? "true" : undefined}
-          style={{ "--sbw-v": on(left), "--sbw-target": on(true), "--rbw-v": on(right), "--rbw-target": on(true) } as CSSProperties}>
+          style={{ "--sbw-v": on(left, LEFT_WIDTH), "--sbw-target": LEFT_WIDTH, "--rbw-v": on(right, RIGHT_WIDTH), "--rbw-target": RIGHT_WIDTH } as CSSProperties}>
           {children}
         </div>
         <div ref={setLayer} />
