@@ -76,6 +76,7 @@ func TestASnapshotIsTheSameWithWhatTheTurnBeforeSaw(t *testing.T) {
 		"an old time as well, at once":  {first: aged + "git add -A", then: "echo six > mine.txt; " + aged, atOnce: true},
 		"assume-unchanged":              {first: aged + "git update-index --assume-unchanged mine.txt", then: "echo two >> mine.txt"},
 		"skip-worktree":                 {first: aged + "git update-index --skip-worktree mine.txt", then: "echo two >> mine.txt"},
+		"taken as unchanged by setting": {first: "git config core.ignoreStat true; " + aged + "git add -A", then: "echo two >> mine.txt"},
 		"unmerged": {
 			first: "git checkout -qb other; echo x > mine.txt; git commit -qam x; git checkout -q -; echo y > mine.txt; git commit -qam y; " + aged,
 			then:  "git merge -q other || true",

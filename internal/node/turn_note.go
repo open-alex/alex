@@ -238,7 +238,7 @@ func asTheyAre(ctx context.Context, root string) (gitDir, turnNote) {
 func (n turnNote) dir(root string) gitDir {
 	g := gitDir{root: root}
 	if n.Exact != "" {
-		for _, set := range []string{"core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fileMode=true", "core.symlinks=true", "core.checkStat=default", "core.trustctime=true", "core.splitIndex=false"} {
+		for _, set := range []string{"core.autocrlf=false", "core.safecrlf=false", "core.attributesFile=/dev/null", "core.fileMode=true", "core.symlinks=true", "core.checkStat=default", "core.ignoreStat=false", "core.trustctime=true", "core.splitIndex=false"} {
 			g.flags = append(g.flags, "-c", set)
 		}
 		g.env = []string{"GIT_ATTR_SOURCE=" + n.Exact, "GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1"}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 func TestNextProtoBackoffProgression(t *testing.T) {
@@ -389,7 +390,7 @@ func TestGitIsNotLookedUpEachTime(t *testing.T) {
 		t.Skip("macOS alone puts another program in its place")
 	}
 	real := filepath.Join(t.TempDir(), "git")
-	if err := os.WriteFile(real, nil, 0o700); err != nil { // #nosec G306 -- a program
+	if err := testprog.WriteFile(real, nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	was := appleGit
@@ -410,7 +411,7 @@ func TestGitIsNotLookedUpEachTime(t *testing.T) {
 		is(strings.TrimSpace(string(out)))
 	}
 	mine := t.TempDir()
-	if err := os.WriteFile(filepath.Join(mine, "git"), nil, 0o700); err != nil { // #nosec G306 -- a program
+	if err := testprog.WriteFile(filepath.Join(mine, "git"), nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", mine+":/usr/bin") // the owner has one of his own

@@ -95,7 +95,8 @@ func (g gitDir) load(ctx context.Context, onto string) error {
 			return nil
 		}
 	}
-	_ = os.Remove(g.index) // it was there to save time only
+	// It was there to save time only. A git that could not read it may leave its lock.
+	_, _ = os.Remove(g.index), os.Remove(g.index+".lock")
 	_, err := g.run(ctx, "read-tree", cmp.Or(onto, "--empty"))
 	return err
 }

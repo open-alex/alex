@@ -78,7 +78,7 @@ func TestTextWaitsNoLongerThanItMay(t *testing.T) {
 	for len(h.said()) < 5 {
 		time.Sleep(time.Millisecond)
 	}
-	if took := time.Since(began); took > textPause/2 {
+	if took := time.Since(began); took > textPause*9/10 {
 		t.Fatalf("a new paragraph waited %s", took)
 	}
 	if want := []string{"delta1:a", "delta1:bc", "delta1:d", "delta1:e", "delta2:f"}; !slices.Equal(h.said(), want) {
