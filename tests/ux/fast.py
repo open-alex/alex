@@ -18,6 +18,7 @@ ROOT = HERE.parent.parent
 # These files run with the fake device and a real browser over the owner entry.
 CI = {"owner-https", "task-sync", "task-pane", "queue-status", "mission-review", "table-reader", "availability", "feishu-day"}
 MANAGED = "docs/design/prototypes/managed.html"
+LARK_FIXTURE = ("plugins/larkagentx/source.py", "plugins/larkagentx/test_source.py")
 # Shared inputs still need the core flows when an unrelated, more specific
 # edit is saved in the same batch. Feature-specific helpers stay focused.
 SHARED = {"tests/ux/" + name for name in (
@@ -126,6 +127,8 @@ def ci_specs(base):
                     # The source rules are additive. An edited spec never
                     # needs a second entry in a hand-maintained allowlist.
                     selected.add(changed_spec(file))
+                elif file in LARK_FIXTURE:
+                    selected.add("feishu-access")
                 elif file == MANAGED:
                     selected.add("managed-preview")
                 elif file == "tests/ux/decider.js":
@@ -197,6 +200,8 @@ def plan(paths):
             continue
         if path in SHARED:
             files.update(CI)
+        if path in LARK_FIXTURE:
+            files.add("feishu-access")
         if path == MANAGED:
             files.add("managed-preview")
         if path == "tests/ux/decider.js":
@@ -583,6 +588,13 @@ def copy_browser_sources(ux):
     for source in [*HERE.glob("*.js"), *HERE.glob("package*.json"), ROOT / "docs/design/prototypes/managed.html",
                    ROOT / "internal/decide/cases.json"]:
         shutil.copyfile(source, ux / source.name)
+    # The isolated browser checkout has no parent repository. Ship only the
+    # two offline Python inputs, including on retries sent to another device.
+    if (ux / "feishu-access.spec.js").is_file():
+        fixture = ux / "larkagentx"
+        fixture.mkdir()
+        for path in LARK_FIXTURE:
+            shutil.copyfile(ROOT / path, fixture / Path(path).name)
 
 
 def browser(specs, out, binary, expected=(), required_ids=(), exact=False):

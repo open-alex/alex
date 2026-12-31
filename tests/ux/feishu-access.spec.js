@@ -462,10 +462,15 @@ test("LarkAgentX 核对后才归档，重复消息只保留一条，未授权不
   await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([
     { Name: "LarkAgentX", Provider: "larkagentx", Socket: "lx.sock", Chats: ["room"] },
   ]), { mode: 0o600 });
-  const fixture = fileURLToPath(new URL("../../plugins/larkagentx/test_source.py", import.meta.url));
+  const base = new URL(".", import.meta.url);
+  const fixture = fileURLToPath(new URL(base.pathname.endsWith("/tests/ux/")
+    ? "../../plugins/larkagentx/test_source.py" : "./larkagentx/test_source.py", base));
   const proc = spawn("python3", ["-B", fixture, "--fixture", dir], { stdio: "inherit" });
   try {
-    await expect.poll(() => stat(join(dir, "lx.sock")).then(s => s.isSocket(), () => false)).toBe(true);
+    await Promise.race([
+      expect.poll(() => stat(join(dir, "lx.sock")).then(s => s.isSocket(), () => false)).toBe(true),
+      once(proc, "exit").then(([code]) => { throw new Error(`LarkAgentX fixture exited before startup (${code})`); }),
+    ]);
     await page.goto("/channels");
     await page.getByText("个人飞书档案", { exact: true }).click();
     await page.getByLabel("采集设备").selectOption({ index: 1 });

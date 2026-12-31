@@ -28,6 +28,9 @@ assert expected == selected, (selected, expected)
 		}
 	}
 	check(base, "")
+	write(t, filepath.Join(repo, "plugins/larkagentx/source.py"), "source")
+	plugin := commitAll(t, repo)
+	check(docs, "feishu-access")
 	// A renamed file still affects the old feature. New rules may only
 	// add to the permanent checks, even for a force-push with no base.
 	if err := os.Rename(original, filepath.Join(repo, "web/src/components/chat/new.tsx")); err != nil {
@@ -35,7 +38,7 @@ assert expected == selected, (selected, expected)
 	}
 	write(t, filepath.Join(repo, "internal/hub/slots.go"), "changed")
 	routing := commitAll(t, repo)
-	check(docs, "work-flow slots stop takeover")
+	check(plugin, "work-flow slots stop takeover")
 	write(t, filepath.Join(repo, "internal/decide/route.go"), "changed")
 	stream := commitAll(t, repo)
 	check(routing, "classifier")
