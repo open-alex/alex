@@ -1517,6 +1517,7 @@ export interface Regrouped {
 
 /** 本人说的话、Alex 的回答、回执和提醒排成的一条线里的一行。 */
 export interface TimelineRow {
+  desk_work?: boolean;
   incomplete?: boolean;
   unread_reply?: boolean;
   also?: { id: string; thread: TimelineRow["thread"]; route: RouteRecord & { movable: boolean } };

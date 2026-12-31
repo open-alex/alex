@@ -270,6 +270,11 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		}
 	}
 
+	if g.hub != nil {
+		if err := startsDeskWork(ctx, g.hub, domain.ToolRun{SessionID: sess.ID, ThreadID: th.ID, Tool: req.ToolName}, ""); err != nil {
+			return protocol.MCPProxyResponse{Reason: err.Error()}
+		}
+	}
 	res, err := g.execute(ctx, sess, th, trustDomain, req.ToolName, req.Arguments)
 	if owner {
 		_ = g.hub.hooks(ctx, "PostToolUse", req.ToolName)

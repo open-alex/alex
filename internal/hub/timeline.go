@@ -115,7 +115,8 @@ type timelineRow struct {
 	Took  int64               `json:"took_ms,omitempty"`
 	Files []protocol.TurnFile `json:"files,omitempty"`
 
-	Report string `json:"report,omitempty"` // see report
+	DeskWork bool   `json:"desk_work,omitempty"`
+	Report   string `json:"report,omitempty"` // see report
 
 	Half  bool             `json:"half,omitempty"`
 	Stop  *stopping        `json:"stop,omitempty"`
@@ -224,7 +225,10 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 				if ended.After(l.At) { // he said it while another turn went on
 					step.from = ended
 				}
-				if own := !desk && !his && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
+				// A desk wake never becomes a continuation of the preceding
+				// owner request, even once another conversation takes the seat.
+				wake := l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake)
+				if own := !desk && !his && !wake && (l.By == "hub-control" || l.Who == itself) && l.By != sessionSend; !own || cur == nil {
 					cur = &talkPart{}
 					parts = append(parts, cur)
 				}
@@ -427,19 +431,21 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 	if len(p.said) == 0 {
 		if len(p.steps) > 0 && p.steps[0].notice != nil {
 			step := p.steps[0]
-			if l := step.notice; strings.HasPrefix(l.Key, deskWake) {
+			if l := step.notice; l.By == "hub-control" && strings.HasPrefix(l.Key, deskWake) {
 				state, note := howItStands(b, step)
-				// A wake is bookkeeping. Keep a live anchor for stop and
-				// approval controls, then leave only the actual report.
+				// Only the controls belong here. The inbox reply stays in the
+				// conversation, and the dispatched work has its own result.
 				if state == "running" || state == "owner" || state == "queued" {
 					b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "news", At: l.At, Turn: l.ID, State: state, Note: note, line: *l}, talk)
 				}
+				return
 			}
 			b.ends(talk, p.steps, nil)
 		}
 		return
 	}
 	asked, own := p.steps[:1], p.steps[1:]
+	work := asked[0].deskWork()
 	state, note := howItStands(b, asked[0])
 	if state == "failed" && len(own) > 0 { // Alex makes up for it
 		asked, own = p.steps, nil
@@ -451,7 +457,7 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		if l.Transferred {
 			continue
 		}
-		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", At: l.At, Turn: asked[0].input, State: state, Note: note, line: l}, talk)
+		b.put(l.ID, &timelineRow{ID: string(l.ID), Kind: "said", DeskWork: work, At: l.At, Turn: asked[0].input, State: state, Note: note, line: l}, talk)
 	}
 	b.ends(talk, asked, p.said)
 	// What an earlier main conversation reported stays with what was said to it.
@@ -460,13 +466,17 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 	}
 }
 
+func (s *talkStep) deskWork() bool {
+	return slices.ContainsFunc(s.turns, func(t *store.TalkTurn) bool { return t.DeskWork })
+}
+
 // ends lays the latest result there is of some steps.
 func (b *timeline) ends(talk *store.Talk, steps []*talkStep, said []store.TalkLine) {
 	goesOn := false
 	for i := len(steps) - 1; i >= 0; i-- {
 		step := steps[i]
 		state, _ := howItStands(b, step)
-		row := &timelineRow{Kind: "answer", Turn: steps[0].input, step: step, said: said}
+		row := &timelineRow{Kind: "answer", DeskWork: steps[0].deskWork(), Turn: steps[0].input, step: step, said: said}
 		if len(said) > 0 { // unless there is a message for it
 			row.line = said[len(said)-1]
 			row.ID = string(row.line.ID) + endOf

@@ -12,6 +12,7 @@ const earlier = "我先核对当前分支。";
 const later = "两个节点的提交一致。";
 const before = "git status";
 const after = "git log";
+const edit = { id: "change", kind: "file", tool: "file_change", target: "version.txt" };
 
 async function onlyTitle(page, link, title, words) {
   await expect(link).toHaveText(title);
@@ -23,7 +24,7 @@ async function onlyTitle(page, link, title, words) {
 }
 
 // Use the device protocol so we can put two otherwise adjacent commands on opposite sides of a send.
-async function begin(page, request, site, desk, width, home = desk) {
+async function begin(page, request, site, desk, width, { home = desk, work = true } = {}) {
   const steers = [], active = [];
   const device = await connect(site.hub, "laptop", await pair(request, "laptop"), {
     desk: true, active_session_ids: active,
@@ -31,10 +32,11 @@ async function begin(page, request, site, desk, width, home = desk) {
   });
   const say = async (text, pinDesk = desk && home && active.length > 0) => {
     // 总台忙着时首页的话默认交给新接待；要排进正在做的这条，就指定「主会话」。
-    if (pinDesk) await button(page, "主会话").click();
+    const atHome = new URL(page.url()).pathname === "/";
+    if (pinDesk && atHome) await button(page, "主会话").click();
     const box = page.locator("main textarea:visible");
     await box.fill(text);
-    await button(page, home ? "发送" : "发送消息").click();
+    await button(page, atHome ? "发送" : "发送消息").click();
     await expect(box).toHaveValue("");
     await settled(page);
   };
@@ -45,7 +47,7 @@ async function begin(page, request, site, desk, width, home = desk) {
     return cmd;
   };
   const end = async (cmd, text) => {
-    if (cmd.desk) {
+    if (cmd.desk && cmd.ledger_block?.includes("evt_")) {
       const ids = [cmd.ledger_block, ...steers].flatMap((block) => block.match(/evt_\w+/g) ?? []);
       const items = [...new Set(ids)].map((event_id) => ({ event_id, as: "done" }));
       expect(items.length).toBeGreaterThan(0);
@@ -78,15 +80,33 @@ async function begin(page, request, site, desk, width, home = desk) {
     report("tool.completed", { ...step, status: "ok" });
   };
   report("assistant.delta", { text: earlier });
-  tool("t1", before);
-  if (home && !desk) await expect(page.locator("[data-task-card]")).toContainText("1 步");
-  else await expect(page.locator("main [data-steps]").first()).toContainText(before);
+  if (!work) {
+    await expect(page.locator("main [data-doing]")).toContainText(earlier);
+  } else if (home && desk) {
+    tool("t1", before);
+    await expect(page.locator("[data-doing] [data-steps]")).toContainText(before);
+    await expect(page.locator("[data-task-card]")).toHaveCount(0);
+    report("tool.started", edit);
+    const card = page.locator("[data-timeline] [data-task-card]");
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole("link")).toHaveAttribute("href", "/c/" + first.thread_id);
+    await expect(card.getByRole("button", { name: "停下" })).toBeVisible();
+    await expect(page.locator("[data-timeline] [data-steps]")).toHaveCount(0);
+    await capture(page, "started");
+    report("tool.completed", { ...edit, status: "ok" });
+  } else {
+    tool("t1", before);
+    if (home) await expect(page.locator("[data-task-card]")).toContainText("1 步");
+    else await expect(page.locator("main [data-steps]").first()).toContainText(before);
+  }
   return { device, first, say, start, end, tool, report, steers };
 }
 
-test("总台忙时，首页没指定去向的新问题由下一条对话接待，原来的继续做", async ({ page, request, site }) => {
+test("总台查分支时原地回答，开始改文件即离座，下一条接待新问题", async ({ page, request, site }) => {
   const { device, first, say, start, end, steers } = await begin(page, request, site, true, 1440);
   try {
+    await page.reload();
+    await expect(page.locator("[data-task-card]")).toContainText("2 步");
     await say(extra, false);
     const next = await start();
     expect(next.desk).toBe(true);
@@ -102,9 +122,16 @@ test("总台忙时，首页没指定去向的新问题由下一条对话接待�
     await page.reload();
     await expect(page.locator("main [data-user-message]")).toHaveText([question, extra]);
     await expect(page.locator("main")).toContainText(reply);
-    await expect(page.locator("main")).toContainText(later);
+    const result = page.locator("[data-timeline] [data-report=done]");
+    await expect(result).toHaveCount(1);
+    await expect(result).toContainText(later);
+    await expect(result.locator("[data-f=thread]")).toHaveAttribute("href", new RegExp(first.thread_id));
+    await expect(page.locator("[data-timeline] [data-task-card], [data-timeline] [data-steps]")).toHaveCount(0);
     expect(steers).toEqual([]);
     await capture(page, "rotation");
+    await result.locator("[data-f=proc]").click();
+    await expect(page).toHaveURL(new RegExp("/c/" + first.thread_id + "[?]reply="));
+    await expect(page.locator("[data-steps]").first()).toContainText(before);
   } finally { device.leave(); }
 });
 
@@ -121,6 +148,10 @@ for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (c
   test((desk ? "总台" : "对话") + width + "px " + scenario, async ({ page, request, site }) => {
     const { device, first, say, start, end, tool, report, steers } = await begin(page, request, site, desk, width);
     try {
+      if (desk) {
+        await page.locator("[data-task-card] a").click();
+        await expect(page).toHaveURL("/c/" + first.thread_id);
+      }
       const left = draft ? ["当前分支是 release。"] : [];
       const right = draft ? ["现在核对提交。"] : [];
       if (draft) {
@@ -170,7 +201,7 @@ for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (c
       for (const toggle of (await closed.all()).reverse()) await toggle.click();
       await inOrder(page, [...sequence, reply]);
       expect(steers).toEqual([]);
-      if (!desk) await expect(page.locator("main [data-in-reply-to]").last()).toContainText(extra);
+      await expect(page.locator("main [data-in-reply-to]").last()).toContainText(extra);
       await capture(page, "completed");
 
       // Arrival and delivery order differ. A one-row cursor must not miss the queued
@@ -187,14 +218,14 @@ for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (c
         cursor = data.before;
       } while (cursor);
       expect(pages.filter((row) => row.kind === "said" || row.kind === "answer").map((row) => row.text))
-        .toEqual([question, extra, later, reply]);
+        .toEqual(desk ? [question, later] : [question, extra, later, reply]);
     } finally { device.leave(); }
   });
 }
 
 for (const desk of [true, false]) {
   test((desk ? "总台" : "对话") + " 排队中只把手动选择的那句插话，另一句可以撤回", async ({ page, request, site }) => {
-    const { device, first, say, end, steers } = await begin(page, request, site, desk, desk ? 1440 : 390);
+    const { device, first, say, end, steers, report } = await begin(page, request, site, desk, desk ? 1440 : 390, { work: !desk });
     try {
       const correction = "先说两个节点的分支名";
       await say(extra);
@@ -210,18 +241,28 @@ for (const desk of [true, false]) {
       await button(queue, "撤回").click();
       await expect(queue).toHaveCount(0);
       await expect(page.locator("main textarea:visible")).toHaveValue(extra);
+      if (desk) {
+        report("tool.started", edit);
+        report("tool.completed", { ...edit, status: "ok" });
+        await expect(page.locator("[data-timeline] [data-task-card]")).toHaveCount(1);
+        await expect(page.locator("[data-timeline] [data-run-part]")).toHaveCount(0);
+      }
       await end(first, "两个节点都在 release 分支。");
       await expect(page.locator("main")).toContainText("两个节点都在 release 分支。");
       await page.reload();
       await expect(page.locator("main [data-user-message]")).toHaveText([question, correction]);
       await expect(queue).toHaveCount(0);
+      if (desk) {
+        await expect(page.locator("[data-report=done]")).toHaveCount(1);
+        await expect(page.locator("[data-timeline] [data-run-part], [data-timeline] [data-steps]")).toHaveCount(0);
+      }
       expect(steers).toHaveLength(1);
       await capture(page, "manual");
     } finally { device.leave(); }
   });
 
   test((desk ? "总台" : "对话") + " 只有高置信且资源独立时自动另开，链接刷新后可打开", async ({ page, request, site }) => {
-    const { device, first, say, start, end, steers } = await begin(page, request, site, desk, desk ? 390 : 1440);
+    const { device, first, say, start, end, steers } = await begin(page, request, site, desk, desk ? 390 : 1440, { work: !desk });
     const service = await decider();
     try {
       const separate = "用一句话解释什么是闰年";
@@ -276,7 +317,7 @@ for (const desk of [true, false]) {
 
 
 test("未启用总台的首页也把同一对话的工具按消息分开", async ({ page, request, site }) => {
-  const { device, say, report, tool, steers } = await begin(page, request, site, false, 1440, true);
+  const { device, say, report, tool, steers } = await begin(page, request, site, false, 1440, { home: true });
   try {
     await say(extra);
     await expect(page.locator("main [data-waiting]")).toHaveCount(1);

@@ -114,6 +114,30 @@ func (s *Store) migrateDesk(ctx context.Context) error {
 const deskColumns = `id,key,kind,thread_id,title,text,urgent,picks,state,note,turn,began,heard,broke,woken,created_at,
  coalesce((SELECT m.id FROM messages m WHERE desk_events.kind='said' AND m.external_msg_id=substr(desk_events.key,6) AND m.external_msg_id<>'' LIMIT 1),'')`
 
+const deskWorkKey = "desk-work:"
+
+// MarkDeskWork checks the original input, not a later follow-up or an
+// inbox item carried by a wake. A timer must still point to the unanswered
+// turn it was started for. Only file changes can arrive with the final reply.
+func (s *Store) MarkDeskWork(ctx context.Context, sid domain.SessionID, command string, editing bool) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value)
+ SELECT '`+deskWorkKey+`'||i.id,'1' FROM instructions i
+ JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ JOIN desk_events e ON e.key='said:'||m.external_msg_id
+ WHERE i.session_id=?1 AND i.delivery='sent' AND i.status='in_flight' AND (i.id=?2 OR ?2='')
+ AND (?3 OR coalesce(json_extract(i.item,'$.reply_message_id'),'')='')
+ AND json_extract(i.item,'$.stop_requested_at') IS NULL AND m.sender_type='user' AND m.recalled=0
+ AND EXISTS(SELECT 1 FROM system_state WHERE key='owner-word:'||m.id)
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id)
+ AND NOT EXISTS(SELECT 1 FROM desk_tasks WHERE event_id=e.id AND thread_id<>'')
+ ORDER BY i.rowid DESC LIMIT 1`, sid, command, editing)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // DeskSaidKey is the key of the owner's words, by the number their sender gave them.
 func DeskSaidKey(number string) string { return "said:" + number }
 
@@ -253,6 +277,12 @@ func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskE
 	defer func() { _ = tx.Rollback() }()
 	for _, step := range []string{
 		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind IN ('began','halted','told','routed')`,
+		// A result card already answers this order. Don't ask the next
+		// reception to do it again, or settle unrelated inbox items.
+		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind='said'
+ AND EXISTS(SELECT 1 FROM system_state WHERE key='` + deskWorkKey + `'||?1)
+ AND key=(SELECT 'said:'||m.external_msg_id FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ JOIN messages reply ON reply.id=json_extract(i.item,'$.reply_message_id') WHERE i.id=?1 AND reply.unfinished=0 AND reply.recalled=0)`,
 		`UPDATE desk_events SET heard=heard+(?2='done'),broke=broke+(?2='broke') WHERE turn=?1 AND state='open'`,
 		`UPDATE desk_events SET woken=woken-1 WHERE turn=?1 AND ?2 NOT IN ('done','broke') AND state='todo' AND woken>0`, // it was not given the time
 	} {

@@ -49,6 +49,60 @@ func leftSeat(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	return h.store.SetSystemState(ctx, seatsKey, string(raw))
 }
 
+// A quick lookup can be answered in place. Even a silent turn gives up
+// the seat after this long, unless it has already handed the order off.
+var seatWorkAfter = time.Minute
+
+func watchSeat(h *Hub, tid domain.ThreadID, sid domain.SessionID, command string) {
+	time.AfterFunc(seatWorkAfter, func() {
+		if err := leaveForWork(context.Background(), h, tid, sid, command, false); err != nil {
+			deviceLog.Printf("front desk: %v", err)
+		}
+	})
+}
+
+// Match file operations, never the command line or a substring such as
+// "write" in write_stdin or TodoWrite.
+func editsFile(run domain.ToolRun) bool {
+	switch run.Kind {
+	case "thinking", "command", "search":
+		return false
+	case "file_change", "fileChange", "edit", "write", "patch":
+		return true
+	}
+	switch strings.ToLower(protocol.BareToolName(run.Tool)) {
+	case "edit", "multiedit", "multi_edit", "notebookedit", "notebook_edit", "edit_file", "editfile",
+		"write", "write_file", "writefile", "write_to_file", "alex_write_file_scoped",
+		"patch", "apply_patch", "applypatch", "filechange", "file_change",
+		"replace", "replace_in_file", "replace_string_in_file", "multi_replace_string_in_file", "str_replace":
+		return true
+	}
+	return false
+}
+
+func startsDeskWork(ctx context.Context, h *Hub, run domain.ToolRun, command string) error {
+	if !editsFile(run) {
+		return nil
+	}
+	return leaveForWork(ctx, h, run.ThreadID, run.SessionID, command, true)
+}
+
+func leaveForWork(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, command string, editing bool) error {
+	if !isDesk(ctx, h, tid) {
+		return nil
+	}
+	ok, err := h.store.MarkDeskWork(ctx, sid, command, editing)
+	if err != nil || !ok {
+		return err
+	}
+	if err := leaveSeat(ctx, h, tid); err != nil {
+		return err
+	}
+	// A fresh seat also receives inbox news before the owner speaks again.
+	_, err = deskThread(ctx, h)
+	return err
+}
+
 // leaveSeat has a conversation give up the seat, under the name of what it was asked first.
 func leaveSeat(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	defer meetTurn(h, deskKey)()

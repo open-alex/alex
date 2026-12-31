@@ -7,6 +7,7 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // A desk that is busy leaves its seat to another and goes on as it was, with its tools.
@@ -95,6 +96,7 @@ func TestSeatPassesWordsOn(t *testing.T) {
 	if why != "" || out["thread_id"] != string(old) {
 		t.Fatal(why, out)
 	}
+	checkReceptionStays(t, r, b)
 	more := r.work(old, 2)
 	if !more.Desk || !strings.Contains(more.UserPrompt, words) {
 		t.Fatalf("%+v", more)
@@ -208,4 +210,139 @@ func TestPassingWordsOnKeepsToTheTiers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSeatKeepsQuickLookups(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	r.says("核对本地版本", nil)
+	cmd := r.turn(1)
+	r.mac.begins(cmd)
+	for _, step := range []struct{ kind, tool string }{
+		{"file", "Read"}, {"command", "shell"}, {"search", "web_search"}, {"thinking", "reasoning"},
+		{"mcp", "mcp__alex__alex_desk_inbox"}, {"file", "TodoWrite"}, {"tool", "write_stdin"},
+	} {
+		payload := ending(cmd, map[string]any{"id": step.tool, "kind": step.kind, "tool": step.tool})
+		r.mac.event(cmd.SessionID, protocol.EventToolStarted, payload)
+		r.mac.event(cmd.SessionID, protocol.EventToolCompleted, payload)
+	}
+	if _, why := r.uses(cmd, "alex_ping", map[string]any{}); why != "" {
+		t.Fatal(why)
+	}
+	r.settles(cmd, "done", "", eventAbout(t, cmd, "本地版本"))
+	r.mac.answers(cmd, "版本一致。")
+	rows := timelineOf(t, r.h, "").Rows
+	if !isDesk(t.Context(), r.h, r.desk) || len(rows) != 2 || rows[0].DeskWork || rows[1].Report != "" || rows[1].Text != "版本一致。" {
+		t.Fatal(reads(rows))
+	}
+}
+
+func TestSeatLeavesAfterSilentMinute(t *testing.T) {
+	was := seatWorkAfter
+	seatWorkAfter = 250 * time.Millisecond
+	t.Cleanup(func() { seatWorkAfter = was })
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+	r.says("比较两种设计", nil)
+	cmd := r.turn(1)
+	r.mac.begins(cmd)
+	if !isDesk(t.Context(), r.h, r.desk) {
+		t.Fatal("left immediately")
+	}
+	waitForCondition(t, 3*time.Second, func() bool {
+		id := readDesk(t.Context(), r.h).Thread
+		return id != "" && id != r.desk
+	}, "the timer to move a silent turn without any tool event")
+	rows := timelineOf(t, r.h, "").Rows
+	if len(rows) != 1 || !rows[0].DeskWork || rows[0].State != "running" {
+		t.Fatal(reads(rows))
+	}
+	r.mac.answers(cmd, "第一种更省空间。")
+	if row := lastRow(t, r.h); row.Report != "done" || row.Steps != 0 {
+		t.Fatalf("silent work: report %q, steps %d", row.Report, row.Steps)
+	}
+}
+
+func TestSeatIsLeftAtFirstEdit(t *testing.T) {
+	for _, tool := range []string{"Edit", "Write", "apply_patch", "file_change", "mcp__alex__alex_write_file_scoped", "files"} {
+		t.Run(tool, func(t *testing.T) {
+			ctx := t.Context()
+			r := newDeskRig(t, domain.HarnessCodex)
+			r.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			r.says("先解释一下版本号", nil)
+			a := r.turn(1)
+			r.settles(a, "done", "", eventAbout(t, a, "版本号"))
+			r.ends(a, "版本号标识一次发布。")
+			if id := r.says("更新版本文件", nil).ThreadID; id != r.desk {
+				t.Fatal("a direct answer lost its seat")
+			}
+			b := r.turn(2)
+			r.mac.begins(b)
+			r.mac.event(b.SessionID, protocol.EventToolStarted, ending(a, map[string]any{"id": "late", "kind": "file", "tool": "Edit"}))
+			if err := leaveForWork(ctx, r.h, a.ThreadID, a.SessionID, a.CommandID, false); err != nil || !isDesk(ctx, r.h, r.desk) {
+				t.Fatal("a stale timer or edit displaced a later turn", err)
+			}
+			step := ending(b, map[string]any{"id": "work", "kind": "file", "tool": tool, "target": "version.txt"})
+			event := eventAbout(t, b, "更新版本文件")
+			switch tool {
+			case "files":
+				r.mac.event(b.SessionID, protocol.EventAssistantMessage, ending(b, map[string]any{"text": "更新好了。"}))
+				if err := leaveForWork(ctx, r.h, b.ThreadID, b.SessionID, b.CommandID, false); err != nil || !isDesk(ctx, r.h, r.desk) {
+					t.Fatal("a timer fired after the answer", err)
+				}
+				r.mac.event(b.SessionID, protocol.EventSessionCompleted, ending(b, map[string]any{"files": []protocol.TurnFile{{Path: "version.txt", Added: 1}}}))
+			case "file_change":
+				r.mac.event(b.SessionID, protocol.EventToolCompleted, step)
+			default:
+				r.mac.event(b.SessionID, protocol.EventToolStarted, step)
+			}
+			next := readDesk(ctx, r.h).Thread
+			if next == "" || next == r.desk || !satThere(ctx, r.h, r.desk) {
+				t.Fatalf("the seat did not rotate: %q", next)
+			}
+			if tool != "files" {
+				if r.h.AtRest(ctx, r.desk) {
+					t.Fatal("work stopped when leaving the desk")
+				}
+				r.mac.event(b.SessionID, protocol.EventToolCompleted, step)
+				if tool != "file_change" {
+					r.settles(b, "done", "", event)
+				}
+				r.mac.answers(b, "更新好了。")
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return r.state(event) == store.DeskSettled }, "the answered request to leave the inbox")
+			rows := timelineOf(t, r.h, "").Rows
+			if len(rows) != 4 || rows[1].Report != "" || !rows[2].DeskWork || rows[3].Report != "done" || rows[3].Text != "更新好了。" {
+				t.Fatal(reads(rows))
+			}
+			if id := r.says("解释一下日食", nil).ThreadID; id != next {
+				t.Fatalf("next sentence went to %s instead of %s", id, next)
+			}
+		})
+	}
+}
+
+// Exercise both triggers while the desk is only coordinating other work.
+func checkReceptionStays(t *testing.T, r *deskRig, cmd protocol.DispatchCommandParams) {
+	t.Helper()
+	ctx := t.Context()
+	r.mac.event(cmd.SessionID, protocol.EventToolStarted, ending(cmd, map[string]any{"id": domain.NewID("step"), "kind": "file", "tool": "Edit"}))
+	if err := leaveForWork(ctx, r.h, cmd.ThreadID, cmd.SessionID, cmd.CommandID, false); err != nil || !isDesk(ctx, r.h, cmd.ThreadID) {
+		t.Fatal("coordination displaced reception", err)
+	}
+}
+
+func TestSeatStaysForDispatchAndInboxWake(t *testing.T) {
+	r := newDeskRig(t, domain.HarnessCodex)
+	r.says("整理手册", nil)
+	first := r.turn(1)
+	event := eventAbout(t, first, "整理手册")
+	child := r.starts(first, event, 1, "写手册")
+	r.settles(first, "done", "", event)
+	checkReceptionStays(t, r, first)
+	r.ends(first, "已经派出去了。")
+	r.ends(r.work(child, 1), "手册写好了。")
+	wake := r.turn(2)
+	r.told(wake, "派出的任务做完了")
+	checkReceptionStays(t, r, wake)
 }

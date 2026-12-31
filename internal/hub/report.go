@@ -22,7 +22,7 @@ const doneSinceKey = "owner_done_notices_since"
 // failed, owner if it waits for him to pick a way to go on, or asked once he has.
 // A quick answer that changed no file is not one, and neither is what he stopped.
 func (r *timelineRow) report() string {
-	if r.Kind != "failed" && (r.Kind != "answer" || r.Half) || len(r.Files) == 0 && r.Took < reportAfter.Milliseconds() {
+	if r.Kind != "failed" && (r.Kind != "answer" || r.Half) || !r.DeskWork && len(r.Files) == 0 && r.Took < reportAfter.Milliseconds() {
 		return ""
 	}
 	switch {

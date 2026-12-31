@@ -1421,13 +1421,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
-		tr = bareStep(tr)
-		busPayload["tool_run"] = tr
-		lbl := protocol.HumanizeTool(p.Tool)
-		busPayload["display_name"] = lbl.DisplayName
-		busPayload["is_internal"] = lbl.IsInternal
-		if h.feishuLive != nil {
-			h.feishuLive.OnToolStarted(th.ID, sess.ID, tr)
+		if err := showToolStep(ctx, h, tr, meta.Command, ev.EventType, busPayload); err != nil {
+			return err
 		}
 
 	case protocol.EventToolCompleted:
@@ -1468,13 +1463,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		if err != nil {
 			return err
 		}
-		tr = bareStep(tr)
-		busPayload["tool_run"] = tr
-		lbl := protocol.HumanizeTool(tr.Tool)
-		busPayload["display_name"] = lbl.DisplayName
-		busPayload["is_internal"] = lbl.IsInternal
-		if h.feishuLive != nil {
-			h.feishuLive.OnToolCompleted(th.ID, sess.ID, tr)
+		if err := showToolStep(ctx, h, tr, meta.Command, ev.EventType, busPayload); err != nil {
+			return err
 		}
 
 	case protocol.EventActivityNote:

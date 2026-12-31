@@ -59,19 +59,23 @@ var nativeToolLabels = map[string]ToolLabel{
 	"helper_stopped":   {DisplayName: say.Later("助手停下了"), Category: "tool"},
 }
 
+// BareToolName removes the server prefix that native CLIs put on a tool name.
+func BareToolName(rawTool string) string {
+	t := strings.TrimSpace(rawTool)
+	low := strings.ToLower(t)
+	for _, prefix := range []string{"mcp__alex__", "alex/", "alex:"} {
+		if strings.HasPrefix(low, prefix) {
+			return t[len(prefix):]
+		}
+	}
+	return t
+}
+
 // HumanizeTool returns a clean display label and internal flag without exposing
 // raw "MCP" or "alex_" prefixes to end users.
 func HumanizeTool(rawTool string) ToolLabel {
-	t := strings.TrimSpace(rawTool)
+	t := BareToolName(rawTool)
 	low := strings.ToLower(t)
-	// Strip mcp__alex__ or alex/ prefixes emitted by native CLIs.
-	for _, prefix := range []string{"mcp__alex__", "alex/", "alex:"} {
-		if strings.HasPrefix(low, prefix) {
-			low = strings.TrimPrefix(low, prefix)
-			t = t[len(prefix):]
-			break
-		}
-	}
 	if lbl, ok := internalToolLabels[low]; ok {
 		lbl.DisplayName = say.T(lbl.DisplayName)
 		return lbl
