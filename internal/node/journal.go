@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS outbound_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbound_session_seq ON outbound_events(session_id, node_event_seq);
+-- The Hub confirms every event. Without this each confirmation reads the whole table.
+CREATE INDEX IF NOT EXISTS idx_outbound_unacked ON outbound_events(node_event_seq) WHERE hub_acked=0;
 
 CREATE TABLE IF NOT EXISTS active_worktrees (
 	worktree_path TEXT PRIMARY KEY,
