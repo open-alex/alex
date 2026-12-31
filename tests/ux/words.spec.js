@@ -26,7 +26,7 @@ for (const width of [390, 1440]) {
   test(width + "px 写到一半点停止，半截留在原位并标明，刷新和接着说之后都还在", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await begin(page, "整理值班手册 [FAKE:HALF]");
-    await expect(page.getByText(half, { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByText(half, { exact: true })).toBeVisible();
     await button(page, "停止执行").click();
     await twice(page, async () => {
       await expect(page.locator("[data-system-notice]")).toHaveText("已停止。");
@@ -44,7 +44,7 @@ for (const width of [390, 1440]) {
 
 test("写到一半插一句，前半截留在那句话上面，新的回答另起，两段不粘在一起", async ({ page }) => {
   await begin(page, "整理值班手册 [FAKE:HALF]");
-  await expect(page.getByText(half, { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText(half, { exact: true })).toBeVisible();
   await say(page, "加上附录。");
   await button(page.locator("[data-waiting]"), "插话").click();
   await twice(page, async () => {
