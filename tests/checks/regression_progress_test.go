@@ -2,6 +2,7 @@ package checks
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +65,7 @@ echo 'UX_MISSING two.spec.js'
 	fake, ready := filepath.Join(repo, "fake"), filepath.Join(repo, "ready")
 	fakeBrowserResources(t, fake)
 	cmd := exec.CommandContext(t.Context(), "bash", "tests/ux/run.sh", "mbp")
-	cmd.Dir, cmd.Env = repo, append(os.Environ(), "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "READY="+ready, "UX_RESULTS=", "ALEX_KEEP_TEST_BUILD=1")
+	cmd.Dir, cmd.Env = repo, append(os.Environ(), "TOOLS="+fake, "PATH="+fake+":"+os.Getenv("PATH"), "READY="+ready, "UX_RESULTS=", "ALEX_KEEP_TEST_BUILD=1", "ALEX_REGRESSION_BUSY_OK=1")
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -161,5 +162,35 @@ printf '{"result":"passed"}' > "$1/result.json"
 		"PHASES="+phases, "ALEX_REGRESSION_DEFER_LINUX=1")
 	if code != 0 || !strings.Contains(out, "Linux 通过") {
 		t.Fatalf("deferred Linux exited %d:\n%s", code, out)
+	}
+}
+
+// It says why it does not begin, and leaves no evidence of a run that never was.
+func TestRegressionWaitsForAQuietMachine(t *testing.T) {
+	t.Parallel()
+	repo, fake := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(repo, "tests/ux/run.sh"), read(t, "../ux/run.sh"))
+	fakeBrowserResources(t, fake)
+	write(t, filepath.Join(fake, "uptime"), "#!/bin/bash\necho \"$SAID\"\n")
+	write(t, filepath.Join(fake, "pgrep"), "#!/bin/bash\nexit \"$RELEASING\"\n")
+	const mac, linux = " 1:50  up 3 days, 4 users, load averages: %s 6.51 8.13", " 01:50:00 up 3 days,  4 users,  load average: %s, 6.51, 8.13"
+	for _, tc := range []struct{ name, said, load, releasing, with, mode, want string }{
+		{"busy mac", mac, "9.20", "1", "", "all", "负载 9.20"},
+		{"busy linux", linux, "9.20", "1", "", "ui", "负载 9.20"},
+		{"release", mac, "0.10", "0", "", "mbp", "发布检查正在跑"},
+		{"quiet", mac, "8.90", "1", "", "all", ""},
+		{"told to", mac, "90.0", "0", "ALEX_REGRESSION_BUSY_OK=1", "all", ""},
+		{"CI", linux, "90.0", "0", "CI=true", "all", ""},
+		{"small", mac, "90.0", "0", "", "feishu", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := []string{"PATH=" + fake + ":" + os.Getenv("PATH"), "PROBE_CPUS=18", "SAID=" + fmt.Sprintf(tc.said, tc.load), "RELEASING=" + tc.releasing, "CI=", "ALEX_REGRESSION_BUSY_OK=", tc.with}
+			said, code := bash(t, repo, "bash tests/ux/run.sh "+tc.mode, env...)
+			_, err := os.Stat(filepath.Join(repo, ".alex-test"))
+			if held := code == 75; held != (tc.want != "") || held && (!strings.Contains(said, tc.want) || err == nil) {
+				t.Fatalf("%d %v\n%s", code, err, said)
+			}
+			_ = os.RemoveAll(filepath.Join(repo, ".alex-test"))
+		})
 	}
 }
