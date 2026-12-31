@@ -235,3 +235,42 @@ for (const width of [1440, 390]) {
     expect((await read()).map(x => x.title).sort()).toEqual(["核实可用日期", "预订展厅音响"].sort());
   });
 }
+
+for (const width of [1440, 390]) {
+  test("按编号办完后，首页和事项页的等你都只留未答的事 " + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const send = await replay(request);
+    const tid = await send(wrap("安排开放日", "请定日期和预算。", { need_owner: ["选开放日期", "确认展览预算"] }));
+    const read = async () => {
+      const p = await (await request.get("/api/v1/progress")).json();
+      return (p.desk ?? p.home).filter(it => it.state === "owner");
+    };
+    const date = (await read()).find(it => it.title === "选开放日期");
+    const ref = "#" + date.id.slice(4, 12);
+    const home = async () => {
+      await page.goto("/");
+      if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
+      else await openBar(page);
+      return page.locator("[data-work-panel] [data-owner-card]");
+    };
+    const owner = root => root.locator("[data-remainder=need_owner]");
+    await expect(owner(await home())).toHaveCount(2);
+    await send(wrap("选周日", "已经订好。", { pending: [ref + "! 已预订周日"] }), tid);
+    await expect(owner(page.locator("[data-work-panel] [data-owner-card]"))).toHaveText(/确认展览预算/);
+    const check = async root => {
+      await expect(owner(root)).toHaveCount(1);
+      await expect(owner(root)).toContainText("确认展览预算");
+    };
+    const panel = await home();
+    await check(panel);
+    await settledPanel(panel, { parentDialog: width === 390 });
+    await capture(page, "owner-home-" + width);
+    await check(await home());
+    await page.goto("/progress?show=owner");
+    const group = page.locator("[data-progress-group=owner]");
+    await check(group);
+    await page.reload();
+    await check(group);
+    await capture(page, "owner-progress-" + width);
+  });
+}

@@ -171,6 +171,17 @@ func TestDeskWrapTextOnly(t *testing.T) {
 					t.Fatal(m.Content)
 				}
 			}
+			old := wrapRows(t, h)["补充地址"]
+			ref := "#" + old.ID[4:12]
+			chat(t, h, "用上次的地址", map[string]string{"thread_id": string(cmd.ThreadID), "harness": harness})
+			next := mac.dispatched(2)
+			mac.works(next, "test")
+			checkOwnerRows(t, h, cmd.ThreadID, 0, 1)
+			mac.answers(next, "已填好。\n"+wrapFrame(next.CommandID)+`{"action":"wrap","pending":["`+ref+`! 地址已填好"]}`)
+			checkOwnerRows(t, h, cmd.ThreadID, 0, 0)
+			if row := wrapRows(t, h)["地址已填好"]; row.ID != old.ID || row.State != "replied" {
+				t.Fatalf("lost review: %+v", row)
+			}
 		})
 	}
 }
