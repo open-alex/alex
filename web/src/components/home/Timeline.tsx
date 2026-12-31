@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useSearch } from "wouter";
 import type { TimelineAway, TimelineRow } from "@/api/client";
 import { Icon } from "@/components/look/Icon";
 import { Reading } from "@/components/Unread";
@@ -16,7 +17,7 @@ import { ResultRow } from "./ResultRow";
 import { SaidRow, Stopped } from "./SaidRow";
 import { Day, Stream } from "./Stream";
 import { usePlace } from "./usePlace";
-import { useSeeing, type useTimeline } from "./useTimeline";
+import { useSeeing, useWhole, type useTimeline } from "./useTimeline";
 
 /** 哪一轮的话和结果对得上。 */
 function pairUp(rows: TimelineRow[]) {
@@ -60,6 +61,12 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
   handle: Ref<TimelineHandle>;
 }) {
   const { query, rows, trim, newest } = line;
+  const target = new URLSearchParams(useSearch()).get("reply");
+  const landed = useRef<string | null>(null);
+  const seeking = keep === left && target && target !== landed.current;
+  const present = seeking && rows.some(r => r.id === target);
+  // Check that old links still resolve before paging backwards through history.
+  const original = useWhole(target || "", !!seeking && !!query.data && !present && !!query.hasNextPage);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query, reaching = hasNextPage || query.isPlaceholderData;
   const older = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
@@ -90,8 +97,8 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
     if (pane.current && pane.current.scrollHeight <= pane.current.clientHeight + 600) older();
   }, [rows, older, pane]);
   useLayoutEffect(() => {
-    if (resting && !due) trim();
-  }, [resting, due, trim]);
+    if (resting && !due && !seeking) trim();
+  }, [resting, due, trim, seeking]);
 
   // 打开以后才来的那几行慢慢出来。他自己在这儿说的，气泡早就在那儿了；看着写出来的也早就在那儿了。
   const known = useRef<Map<string, { came: boolean; fresh: boolean }>>(undefined);
@@ -123,6 +130,13 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
     return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useLayoutEffect(() => {
+    if (!target) landed.current = null;
+    if (!seeking || !query.data || query.isPlaceholderData) return;
+    if (toAsked(target) || !hasNextPage || query.isFetchNextPageError || original.isError) landed.current = target;
+    else if (original.data && !query.isFetching) older();
+  });
 
   const none = !!blank && !!query.data && !rows.length;
   // 主会话最新的那条回复直接摊开全文：总台页就是他看它的地方。
