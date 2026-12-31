@@ -2,6 +2,7 @@ package hub
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -132,6 +133,9 @@ func TestDeskWrapTextOnly(t *testing.T) {
 			cmd := mac.dispatched(1)
 			mac.works(cmd, "test")
 			frame := wrapFrame(cmd.CommandID)
+			if !strings.Contains(cmd.LedgerBlock, frame) {
+				t.Fatalf("missing wrap format for %q (%s)", cmd.Harness, cmd.By)
+			}
 			// Only the current final frame can register notes. Nothing in a
 			// quote, a previous turn, or an attempted executable action can.
 			th := mustThread(t, h, cmd.ThreadID)
