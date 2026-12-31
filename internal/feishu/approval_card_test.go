@@ -252,3 +252,13 @@ func TestTheOwnerReadsWhatCodexIsToBeAllowed(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateImageApprovalNamesBothPartiesAndPicture(t *testing.T) {
+	a := toolRequest("alex_im_send_image", map[string]any{"bot": "助手", "email": "person@example.org", "picture": "说明图", "asset_id": "ast_123", "app_id": "cli_example"})
+	p := PresentApproval(a, "", "")
+	if !strings.Contains(p.Title, "person@example.org") || len(p.Parts) != 4 ||
+		p.Parts[0].Text != "person@example.org" || p.Parts[1].Text != "助手" || p.Parts[2].Text != "说明图" ||
+		!strings.Contains(p.Parts[3].Text, "ast_123") || !strings.Contains(p.Parts[3].Text, "cli_example") {
+		t.Fatalf("missing approval details: %+v", p)
+	}
+}

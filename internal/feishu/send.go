@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	feishuMaxPicture = 10 << 20 // https://open.feishu.cn/document/server-docs/im-v1/image/create
-	MaxFile          = 30 << 20 // https://open.feishu.cn/document/server-docs/im-v1/file/create
+	MaxPicture = 10 << 20 // https://open.feishu.cn/document/server-docs/im-v1/image/create
+	MaxFile    = 30 << 20 // https://open.feishu.cn/document/server-docs/im-v1/file/create
 
 	mostPictures = 9
 	MostFiles    = 5
@@ -82,7 +82,7 @@ func FitsACard(f protocol.TurnFileResult) error {
 		most = 2000
 	}
 	size, _, _ := image.DecodeConfig(bytes.NewReader(f.Data)) // nothing for a kind it does not know
-	if kind == "" || node.Private(f.Name) || f.Size > feishuMaxPicture || max(size.Width, size.Height) > most {
+	if kind == "" || node.Private(f.Name) || f.Size > MaxPicture || max(size.Width, size.Height) > most {
 		return errNotForACard
 	}
 	return nil

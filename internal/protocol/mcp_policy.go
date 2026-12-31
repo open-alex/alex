@@ -63,6 +63,23 @@ func declarations() []declaration {
 	tools := []declaration{
 		{
 			Builtin: Builtin{
+				Name: PrivateImageTool, Tier: TierWrite, DefaultAction: ActionAsk,
+				Offer: ordinary, Load: onDemand, Who: ToolOwner, Outside: outsideDisabled,
+				Label: ToolLabel{DisplayName: say.Later("用飞书机器人私发图片"), Category: "comms", IsInternal: true},
+				Run:   BuiltinCall.PrivateImage,
+			},
+			Description: "Only on the owner's explicit request, DM one picture already saved by alex_product in this conversation, as the bound Feishu bot. Verify the recipient's corporate email, the image and the sender with him. No text, links or group chats. Requires one-time approval. After approval repeat the same arguments once. If delivery is uncertain, check before sending again.",
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []string{"email", "picture", "bot"},
+				"properties": map[string]any{
+					"email":   map[string]any{"type": "string", "description": "The one recipient's exact Feishu enterprise email, verified in the directory."},
+					"picture": map[string]any{"type": "string", "description": "Exact title of the ready picture in this conversation, not a path or URL."},
+					"bot":     map[string]any{"type": "string", "description": "Exact public name of the bound Feishu bot the owner wants to use."},
+				},
+			},
+		},
+		{
+			Builtin: Builtin{
 				Name: "alex_im_history", Tier: TierRead, DefaultAction: ActionAllow,
 				Offer: ordinary, Load: onDemand, Who: ToolReader, Outside: outsideRead,
 				Label: ToolLabel{DisplayName: say.Later("读取飞书历史"), Category: "comms", IsInternal: true},

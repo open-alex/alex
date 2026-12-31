@@ -99,6 +99,11 @@
     "category": "comms",
     "is_internal": true
   },
+  "alex_im_send_image": {
+    "display_name": "用飞书机器人私发图片",
+    "category": "comms",
+    "is_internal": true
+  },
   "alex_kb_forget": {
     "display_name": "遗忘知识文档",
     "category": "knowledge",
