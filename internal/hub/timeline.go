@@ -249,7 +249,7 @@ func partsOf(talk *store.Talk, desk bool) (parts []*talkPart, aside []store.Talk
 					p.said = append(p.said, l)
 				}
 			}
-		case l.Scheduled || l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender || l.By == store.CompactedSender:
+		case l.Scheduled || l.By == store.UndeliveredSender || l.By == receiptSender || l.By == store.ResultSender || l.By == store.NewsSender || l.By == store.CompactedSender:
 			if !l.Gone {
 				aside = append(aside, l)
 			}

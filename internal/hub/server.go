@@ -181,8 +181,8 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 	})
 	h.nodes.onLeftOut = func(ctx context.Context, ev protocol.NodeEventParams) { tellLeftOut(ctx, h, ev) }
 	h.gateway.hub = h
-	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, to domain.SessionID, message string) (map[string]any, error) {
-		return carryWords(ctx, h, from, to, message)
+	h.gateway.SetSessionSender(func(ctx context.Context, from domain.Session, to domain.SessionID, message string, notification bool) (map[string]any, error) {
+		return carryWords(ctx, h, from, to, message, notification)
 	})
 	if cfg.HomeDir != "" {
 		h.assets = feishu.NewAssetStore(st, filepath.Join(cfg.HomeDir, "hub", "blobs", "assets"), 0)
@@ -335,6 +335,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
+	notification         *store.Notification
 	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
 	answers              bool                    // his answer to what Alex asked about the work under way
 	afterQuota           []quotaPart             // already done for the same request before waiting
@@ -1228,6 +1229,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		turn.waitedAt, turn.firstWord, turn.placed = req.together[0].At, req.together[0].Message, req.placed
 	}
 	if err := h.queueTurn(ctx, turn, th.MissionID, inputMsg, req, picked, external); err != nil {
+		if req.notification != nil {
+			h.releaseWorkdir(sess.ID)
+			_ = h.store.UpdateSessionStatus(ctx, sess.ID, req.notification.Session, "", "", "")
+			return SendResult{}, err
+		}
 		if h.releaseWorkdir(sess.ID); req.firing == nil || req.firing.Saved { // or whoever began it takes out what is there
 			closeUnsent(ctx, h, turn, err)
 		}

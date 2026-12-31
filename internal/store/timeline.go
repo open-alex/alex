@@ -73,7 +73,7 @@ func (s *Store) SpotsBefore(ctx context.Context, row int64, limit int, only []do
 		return nil, err
 	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT m.rowid,m.id,m.thread_id,coalesce(m.received_at,m.created_at) FROM messages m CROSS JOIN threads t ON t.id=m.thread_id CROSS JOIN chats c ON c.id=t.chat_id
- WHERE (rtrim(coalesce(m.received_at,m.created_at),'Z'),m.rowid)<(?5,?1) AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND (`+shownKinds+` OR m.thread_id=?4 AND m.sender_id='hub-control') AND c.trust_domain NOT LIKE 'ext:%' ORDER BY rtrim(coalesce(m.received_at,m.created_at),'Z') DESC,m.rowid DESC LIMIT ?3`, row, string(list), limit, desk, key)
+ WHERE (rtrim(coalesce(m.received_at,m.created_at),'Z'),m.rowid)<(?5,?1) AND (?2='null' OR m.thread_id IN (SELECT value FROM json_each(?2))) AND m.recalled=0 AND (`+shownKinds+` OR m.thread_id=?4 AND m.sender_id IN ('hub-control','`+UndeliveredSender+`')) AND c.trust_domain NOT LIKE 'ext:%' ORDER BY rtrim(coalesce(m.received_at,m.created_at),'Z') DESC,m.rowid DESC LIMIT ?3`, row, string(list), limit, desk, key)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func (s *Store) Talks(ctx context.Context, ids []domain.ThreadID) (map[domain.Th
  m.sender_type='user' AND m.external_msg_id LIKE 'apart:%' AND EXISTS(SELECT 1 FROM instructions i WHERE i.id=substr(m.external_msg_id,7) AND i.source='followup' AND i.status='apart' AND json_extract(i.item,'$.moved_to')=m.thread_id),
  (m.sender_type='assistant' OR m.sender_id='hub-news') AND EXISTS(SELECT 1 FROM system_state WHERE key='`+ScheduledReplyKey+`'||m.id AND value='shown'),
  CASE m.sender_type WHEN 'user' THEN coalesce((SELECT value FROM system_state WHERE key='`+toldKey+`'||m.id),'') ELSE '' END
- FROM messages m WHERE m.thread_id IN (SELECT value FROM json_each(?)) AND (`+shownKinds+` OR m.sender_id='hub-control') ORDER BY m.rowid`, string(list))
+ FROM messages m WHERE m.thread_id IN (SELECT value FROM json_each(?)) AND (`+shownKinds+` OR m.sender_id IN ('hub-control','`+UndeliveredSender+`')) ORDER BY m.rowid`, string(list))
 	if err != nil {
 		return nil, err
 	}

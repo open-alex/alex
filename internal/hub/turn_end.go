@@ -62,6 +62,11 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		return noteChange(ctx, h, th, sess, commandID(meta.ID, meta.Command), "interrupted", ev.Payload)
 	}
+	if stopped && ev.EventType != protocol.EventSessionCompleted {
+		if handled, err := failNotification(ctx, h, sess.ID, commandID(meta.ID, meta.Command)); handled || err != nil {
+			return err
+		}
+	}
 	st := domain.SessionCompleted
 	thStatus := "completed"
 	outcome, toolFinal, cardState := "done", "ok", feishu.TurnStateCompleted
@@ -113,6 +118,9 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			noteModel(ctx, h, sess, true)
 		}
 		h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
+		if handled, err := failNotification(ctx, h, sess.ID, commandID(meta.ID, meta.Command)); handled || err != nil {
+			return err
+		}
 		if broke.class.Limited() {
 			st = domain.SessionPausedQuota
 			thStatus = "paused_quota"
@@ -517,6 +525,13 @@ func notBegun(ctx context.Context, h *Hub, turn QueuedTurn, why error) {
 
 // closeUnsent releases what a turn held after its dispatch did not go out.
 func closeUnsent(ctx context.Context, h *Hub, turn QueuedTurn, cause error) {
+	if handled, err := failNotification(ctx, h, turn.SessionID, turn.Dispatch.CommandID); handled {
+		if err != nil {
+			deviceLog.Printf("notification: %v", err)
+		}
+		goOn(ctx, h, turn.ThreadID, "")
+		return
+	}
 	st, thStatus := domain.SessionFailed, "failed"
 	if errors.Is(cause, store.ErrStopped) {
 		st, thStatus = domain.SessionInterrupted, "interrupted"

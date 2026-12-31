@@ -111,6 +111,10 @@ func giveUp(ctx context.Context, h *Hub, sess domain.Session, d store.Delivery, 
 	// leaving LiveTurns and the specific reason reaching the reply row.
 	windingUp(h, sess.ThreadID, 1)
 	defer windingUp(h, sess.ThreadID, -1)
+	if d.Item.Notification != nil {
+		handled, err := failNotification(ctx, h, sess.ID, d.Item.ID)
+		return handled && err == nil
+	}
 	if !h.reconcileTurn(ctx, sess, d, reason) {
 		return false
 	}

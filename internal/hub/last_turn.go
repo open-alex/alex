@@ -57,7 +57,7 @@ SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, 
   EXISTS(SELECT 1 FROM system_state s WHERE s.key IN ('`+seenKey+`'||m.id,'desk-answer:'||m.id)), i.id
 FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
-JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id)
+JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id AND x.delivery<>'undelivered')
 JOIN messages m ON m.id=json_extract(i.item, '$.input_message_id')
 LEFT JOIN triggers j ON j.id=json_extract(i.item, '$.firing.trigger')
 LEFT JOIN nodes n ON n.id=i.node_id

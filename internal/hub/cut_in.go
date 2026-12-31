@@ -25,7 +25,7 @@ func canCutIn(ctx context.Context, h *Hub, f store.Followup, last domain.Session
 		return false
 	}
 	cur := turns[len(turns)-1].Item
-	return cur.SessionID == last.ID && cur.StopAt == nil
+	return cur.Notification == nil && cur.SessionID == last.ID && cur.StopAt == nil
 }
 
 // Bind a destructive click to the exact turn shown on the page. A stale

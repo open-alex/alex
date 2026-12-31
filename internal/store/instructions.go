@@ -872,7 +872,7 @@ func (s *Store) ReturnFollowups(ctx context.Context) (sessions []domain.SessionI
 func (s *Store) LastTurn(ctx context.Context, tid domain.ThreadID) (d Delivery, session string, err error) {
 	var raw string
 	err = s.reader.QueryRowContext(ctx, `SELECT i.item,i.source,i.delivery,s.status FROM sessions s JOIN instructions i ON i.session_id=s.id
- WHERE s.thread_id=? AND i.delivery<>'' ORDER BY i.rowid DESC LIMIT 1`, tid).Scan(&raw, &d.Source, &d.State, &session)
+ WHERE s.thread_id=? AND i.delivery<>'' AND i.delivery<>'undelivered' ORDER BY i.rowid DESC LIMIT 1`, tid).Scan(&raw, &d.Source, &d.State, &session)
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &d.Item)
 	}

@@ -361,7 +361,7 @@ func TestMCPGatewaySecretUseNeverLeaksAndSessionSend(t *testing.T) {
 	// Wire SessionSender callback and verify dispatch.
 	var gotTarget domain.SessionID
 	var gotMsg string
-	h.gateway.SetSessionSender(func(_ context.Context, from domain.Session, target domain.SessionID, message string) (map[string]any, error) {
+	h.gateway.SetSessionSender(func(_ context.Context, from domain.Session, target domain.SessionID, message string, notification bool) (map[string]any, error) {
 		if from.ID != sess.ID {
 			return nil, fmt.Errorf("unexpected sender %s", from.ID)
 		}

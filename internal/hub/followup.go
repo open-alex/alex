@@ -27,6 +27,8 @@ import (
 
 // keptWords is what a request leaves out when it is stored, and the request.
 type keptWords struct {
+	Notification *store.Notification `json:"notification,omitempty"`
+
 	CopyFrom      domain.NodeID  `json:"copy_from,omitempty"`
 	Request       SendRequest    `json:"request"`
 	ModelPrompt   string         `json:"model_prompt,omitempty"`
@@ -46,7 +48,7 @@ type keptWords struct {
 }
 
 func pack(req SendRequest) string {
-	raw, _ := json.Marshal(keptWords{req.copyFrom, req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks, req.directoryAuto})
+	raw, _ := json.Marshal(keptWords{req.notification, req.copyFrom, req, req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small, req.firing, req.saidAt, req.controlNotice, req.onlyTool, req.chose, req.asked, req.picks, req.directoryAuto})
 	return string(raw)
 }
 
@@ -54,6 +56,7 @@ func unpack(f store.Followup) SendRequest {
 	var k keptWords
 	_ = json.Unmarshal([]byte(f.Request), &k)
 	req := k.Request
+	req.notification = k.Notification
 	req.copyFrom = k.CopyFrom
 	req.modelPrompt, req.feishuRoute, req.ownerBinding, req.by, req.placed, req.small = k.ModelPrompt, k.Feishu, k.Owner, k.By, k.Placed, k.Small
 	if req.firing = k.Firing; req.firing != nil {
@@ -293,11 +296,12 @@ func keepWords(ctx context.Context, h *Hub, req SendRequest, last domain.Session
 			return res, nil
 		}
 	}
-	f.Instead = changedMind(ctx, h, req, f, last)
+	// A notification has its own outcome. Never fold a work request into it or vice versa.
+	f.Instead = cur.Notification == nil && changedMind(ctx, h, req, f, last)
 	// Only an explicit urgent selection or a trusted control can bypass FIFO.
 	urgent := req.Urgent && req.ownerBinding == webOwner && isDesk(ctx, h, th.ID) && ordinary(f, req)
 	control := len(waiting) == 0 && (req.Channel == sessionSend && req.by.Helps || req.chose || req.answers)
-	canJoin := (urgent || control) && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning &&
+	canJoin := req.notification == nil && cur.Notification == nil && (urgent || control) && f.Past == "" && cur.ID != "" && last.Status == domain.SessionRunning &&
 		hearsMidTurn(last.Harness) && len(req.AssetIDs) == 0 && !req.ForceNewSession &&
 		req.onlyTool == "" && !heldToOne(h, last.ID) && joins(ctx, h, req, last)
 	if f.Instead || canJoin {
@@ -692,7 +696,12 @@ func sendWaitingWord(ctx context.Context, h *Hub, f store.Followup, req SendRequ
 
 // giveBack leaves it to whoever said it whether it is sent after all.
 func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
-	if unpack(f).firing != nil { // nobody is there to say it again
+	req := unpack(f)
+	if req.notification != nil {
+		recordUnsent(ctx, h, req)
+		return
+	}
+	if req.firing != nil { // nobody is there to say it again
 		if f.Status == store.FollowupHeld { // or its turn is on record and tells how that went
 			f.Why = why
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld) // tried again until stopWaiting
