@@ -76,31 +76,33 @@ func (h *Hub) savePatrol(ctx context.Context, id domain.AgentID, s patrolState) 
 	return h.store.SetSystemState(ctx, patrolKey+string(id), string(b))
 }
 
+const archiveEligible = ` FROM knowledge_completions k JOIN mission_revisions r ON r.id=k.revision JOIN missions m ON m.id=r.mission_id
+ WHERE m.agent_id=? AND m.status<>'archived' AND r.author_id='owner' AND rtrim(k.finished,'Z')>=rtrim(?,'Z')
+ AND NOT EXISTS(SELECT 1 FROM system_state s WHERE s.key='knowledge-archived:'||r.id)
+ AND NOT EXISTS(SELECT 1 FROM threads t JOIN chats c ON t.chat_id=c.id WHERE t.mission_id=m.id AND (c.trust_domain LIKE 'ext:%' OR c.external_chat_id LIKE 'ext:%'))
+`
+
 // Admission is explicit and forward-only. Never sweep archived v2 messages,
 // projects from another agent or the user's pre-enrollment task history.
 func (h *Hub) archiveCompleted(ctx context.Context, id domain.AgentID, idx *sag2.Index, since time.Time) (int, error) {
 	if since.IsZero() {
 		return 0, nil
 	}
-	rows, e := h.store.Reader().QueryContext(ctx, `SELECT m.id, m.title, m.current_revision_no,r.id,r.goal,r.reason,m.updated_at
- FROM missions m JOIN mission_revisions r ON r.id=m.current_revision_id AND r.mission_id=m.id
- WHERE m.agent_id=? AND m.status='completed' AND r.author_id='owner' AND rtrim(m.updated_at,'Z')>=rtrim(?,'Z')
- AND NOT EXISTS(SELECT 1 FROM system_state s WHERE s.key='knowledge-archived:'||r.id)
- AND NOT EXISTS(SELECT 1 FROM threads t JOIN chats c ON t.chat_id=c.id WHERE t.mission_id=m.id AND (c.trust_domain LIKE 'ext:%' OR c.external_chat_id LIKE 'ext:%'))
- ORDER BY m.updated_at,m.id LIMIT 100`, id, since.UTC().Format(time.RFC3339Nano))
+	rows, e := h.store.Reader().QueryContext(ctx, `SELECT m.id, m.title, r.revision_no,r.id,r.goal,r.reason,k.finished,k.reply
+`+archiveEligible+` ORDER BY k.attempt,k.finished,m.id LIMIT 100`, id, since.UTC().Format(time.RFC3339Nano))
 	if e != nil {
 		return 0, e
 	}
 	// Close the cursor before checking replies or writing receipts. A single
 	// reader must suffice, even when other requests are waiting for a reader.
 	type candidate struct {
-		mid, title, rid, goal, reason, at string
-		rev                               int
+		mid, title, rid, goal, reason, at, reply string
+		rev                                      int
 	}
 	var batch []candidate
 	for rows.Next() {
 		var c candidate
-		if e = rows.Scan(&c.mid, &c.title, &c.rev, &c.rid, &c.goal, &c.reason, &c.at); e != nil {
+		if e = rows.Scan(&c.mid, &c.title, &c.rev, &c.rid, &c.goal, &c.reason, &c.at, &c.reply); e != nil {
 			_ = rows.Close()
 			return 0, e
 		}
@@ -113,13 +115,13 @@ func (h *Hub) archiveCompleted(ctx context.Context, id domain.AgentID, idx *sag2
 		return 0, e
 	}
 	n := 0
-	for _, c := range batch {
+	archive := func(c candidate) error {
 		stamp, err := time.Parse(time.RFC3339Nano, c.at)
 		if err != nil {
-			return n, err
+			return err
 		}
 		if stamp.Before(since) {
-			continue
+			return nil
 		}
 		key := "knowledge-archived:" + c.rid
 		docID := "archive_" + domain.ComputeHash(string(id), c.mid, c.rid)
@@ -131,9 +133,13 @@ func (h *Hub) archiveCompleted(ctx context.Context, id domain.AgentID, idx *sag2
 			if c.reason != "" && c.reason != "initial mission creation" {
 				body += say.T("\n\n修订依据 · %s", store.RedactAndBoundPreview(c.reason, 800))
 			}
-			it, lookupErr := h.archiveReply(ctx, id, domain.MissionID(c.mid), c.rid, "")
+			var it store.MissionMailboxItem
+			var lookupErr error
+			if c.reply != "" {
+				it, lookupErr = h.archiveReply(ctx, id, domain.MissionID(c.mid), c.rid, domain.MessageID(c.reply))
+			}
 			if lookupErr != nil {
-				return n, lookupErr
+				return lookupErr
 			}
 			if it.ReplyID != "" {
 				ref += "/" + string(it.ThreadID) + "/" + string(it.ReplyID)
@@ -146,21 +152,29 @@ func (h *Hub) archiveCompleted(ctx context.Context, id domain.AgentID, idx *sag2
 				Body: body, VisibilityRank: domain.VisibilityPrivate, TrustOrigin: domain.TrustDomainOwner, SourceRef: ref,
 			})
 			if writeErr != nil {
-				return n, writeErr
+				return writeErr
 			}
 			if written {
 				n++
 			}
 		} else if err != nil {
-			return n, err
+			return err
 		} else if existing.AgentID != string(id) || existing.Kind != "archive" || (existing.SourceRef != ref && !strings.HasPrefix(existing.SourceRef, ref+"/")) {
-			return n, errors.New("archive receipt mismatch")
+			return errors.New("archive receipt mismatch")
 		}
-		if e = h.store.SetSystemState(ctx, key, docID); e != nil {
-			return n, e
+		return h.store.SetSystemState(ctx, key, docID)
+	}
+	var runErr error
+	for _, c := range batch {
+		if err := archive(c); err != nil {
+			runErr = errors.Join(runErr, err)
+			if ctx.Err() != nil {
+				break
+			}
+			_, _ = h.store.Writer().ExecContext(ctx, "UPDATE knowledge_completions SET attempt=attempt+1 WHERE revision=?", c.rid)
 		}
 	}
-	return n, nil
+	return n, runErr
 }
 
 func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *sag2.Index, state *patrolState) error {
@@ -168,6 +182,10 @@ func (h *Hub) inspectKnowledge(ctx context.Context, agent domain.AgentID, idx *s
 	r := knowledgeReceipt{At: now, Weekly: now.Sub(state.LastWeekly) >= 7*24*time.Hour, Monthly: state.LastMonthly.IsZero() || !now.Before(state.LastMonthly.AddDate(0, 1, 0))}
 	n, err := h.archiveCompleted(ctx, agent, idx, state.Since)
 	if err != nil {
+		if n > 0 {
+			r.Archived = n
+			state.Reports = append([]knowledgeReceipt{r}, state.Reports[:min(len(state.Reports), knowledgeReportLimit-1)]...)
+		}
 		return err
 	}
 	r.Archived = n
@@ -278,7 +296,14 @@ func (h *Hub) patrolKnowledge(ctx context.Context, manual bool) (knowledgePatrol
 		return knowledgePatrol{}, err
 	}
 	if !manual && s.LastError == "" && len(s.Reports) > 0 && h.now().Before(s.Reports[0].At.Add(24*time.Hour)) {
-		return s.knowledgePatrol, nil
+		if s.Since.IsZero() {
+			return s.knowledgePatrol, nil
+		}
+		var due bool
+		err = h.store.Reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+archiveEligible+`)`, ag.ID, s.Since.UTC().Format(time.RFC3339Nano)).Scan(&due)
+		if err != nil || !due {
+			return s.knowledgePatrol, err
+		}
 	}
 	if err = h.inspectKnowledge(ctx, ag.ID, idx, &s); err != nil {
 		s.LastError = say.T("检查没有完成，上次的结果还在。请稍后再试。")

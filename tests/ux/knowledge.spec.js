@@ -239,3 +239,61 @@ test.describe("从域名进来", () => {
     await brought("每周五上午十点", "每周一上午十点");
   });
 });
+
+test.describe("从本人新对话提取", () => {
+  test.use({ entry: "domain" });
+  test("知识库自动整理、重启回读、暂停和忘记", async ({ page, request, site }) => {
+    test.setTimeout(65000);
+    const { createServer } = await import("node:http");
+    const model = createServer(async (req, res) => {
+      let body = "";
+      for await (const part of req) body += part;
+      const { questions } = JSON.parse(body);
+      if (!questions.knowledge) return res.writeHead(400).end();
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ answers: { knowledge: { choice: "requirement", confidence: 0.98 } }, usage: {input_tokens: 27,output_tokens: 1} }));
+    });
+    await new Promise(resolve => model.listen(0, "127.0.0.1", resolve));
+    try {
+      const headers = { "X-Alex-Web": "1" };
+      const candidate = { endpoint: "http://127.0.0.1:" + model.address().port + "/v1/systemone", model: "local" };
+      expect((await request.put("/api/v1/classifier", { headers, data: { on: true, candidates: [candidate] } })).ok()).toBeTruthy();
+      await page.goto("/c");
+      const line = "发票默认导出为图片";
+      await page.locator("main textarea:visible").fill(line);
+      await button(page, "发送消息").click();
+      await expect(page).toHaveURL(/\/c\/thr_/);
+      await expect.poll(async () => {
+        const r = await page.request.get("/api/v1/settings/knowledge/learning", {headers});
+        return r.ok() ? (await r.json()).Points.map(p => p.Text) : r.status();
+      },{timeout:30000}).toContain(line);
+      await site.restart();
+      await page.goto("/");
+      await visit(page, "知识库");
+      const open = () => page.getByText("从对话提取",{exact:true}).click();
+      await open();
+      await expect(page.locator("main article").getByText(line,{exact:true})).toBeVisible();
+      await expect(page.getByRole("link",{name:"查看原话"})).toHaveAttribute("href",/reply=msg_/);
+      await page.setViewportSize({width:390,height:860});
+      await button(page, "纠正").click();
+      await page.getByLabel("纠正内容").fill("发票默认导出为 PDF");
+      await button(page,"保存纠正").click();
+      await expect(page.locator("main article").getByText("发票默认导出为 PDF",{exact:true})).toBeVisible();
+      await page.getByText("提取设置与用量").click();
+      const on = page.getByRole("switch",{name:"自动提取新对话"});
+      await on.click();
+      await expect(page.getByText("已暂停",{exact:true})).toBeVisible();
+      await capture(page,"learning-mobile");
+      await page.reload();
+      await open();
+      await page.getByText("提取设置与用量").click();
+      await expect(on).not.toBeChecked();
+      await button(page,"忘记").click();
+      await button(page,"确认忘记关联版本").click();
+      await expect(page.getByText("当前没有匹配的提取记录")).toBeVisible();
+      expect(await page.locator("main").evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
+    } finally {
+      model.close();
+    }
+  });
+});

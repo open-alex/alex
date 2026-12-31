@@ -665,6 +665,12 @@ END;`); err != nil {
 	if err := s.migrateInstructions(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateCompletions(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateLearning(ctx); err != nil {
+		return err
+	}
 	return s.migrateTimeline(ctx)
 }
 
