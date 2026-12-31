@@ -335,10 +335,14 @@ type turnInput struct {
 }
 
 type SendRequest struct {
+	UseDefault           bool `json:"use_default,omitempty"`
 	notification         *store.Notification
 	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
 	answers              bool                    // his answer to what Alex asked about the work under way
 	afterQuota           []quotaPart             // already done for the same request before waiting
+	PickedNode           bool                    `json:"picked_node,omitempty"`    // explicitly selected, even if unchanged
+	ConfirmedHost        bool                    `json:"confirmed_host,omitempty"` // answer to a host choice
+	CWDNode              string                  `json:"cwd_node,omitempty"`       // device on which a directory was selected
 	FromChatPage         bool                    `json:"from_chat_page,omitempty"` // UI origin only; never grants access
 	Recognition          *projectRecognition     `json:"project_recognition,omitempty"`
 	saidAt               string                  // where the owner said what is now handed to another executor
@@ -605,11 +609,11 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			stay.CWD = req.CWD
 		}
 		stay.PermissionMode = req.PermissionMode
-		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
+		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, modelPick{rawModel, rawEffort}, req.Labels, stay, among)
 		if implicitFull && errors.As(err, new(feishu.RefusalError)) {
 			// A tier can rule out the only device before we see its live grant.
 			stay.PermissionMode = domain.PermAuto
-			node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
+			node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, modelPick{rawModel, rawEffort}, req.Labels, stay, among)
 		}
 		if err != nil {
 			return SendResult{}, err
@@ -654,6 +658,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			model = priorSess.Model
 		case priorSess == nil && rtCfg.DefaultModel != "" && (rtCfg.DefaultHarness == "" || string(reqHarness) == rtCfg.DefaultHarness):
 			model = rtCfg.DefaultModel
+		case priorSess == nil && reqHarness != "":
+			model = sharedModels(h.GetModelTiers(ctx)).ExecutorModels[reqHarness]
 		}
 		among, err = available.whereAvailable(ctx, h, among, reqHarness, model)
 		if err != nil {
@@ -689,6 +695,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		case priorSess == nil && rtCfg.DefaultEffort != "":
 			effort = rtCfg.DefaultEffort
 		}
+	}
+	if req.UseDefault {
+		if err = checkDefaultSwitch(ctx, h, req, priorSess, node, harness, model); err != nil {
+			return SendResult{}, err
+		}
+		tierUsed = "default"
 	}
 	if model, err = available.model(node, harness, model); err != nil {
 		return SendResult{}, err
@@ -1088,6 +1100,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 
+	if err = rememberModel(ctx, h, req, priorSess, sess, fallbackUsed); err != nil {
+		h.releaseWorkdir(snap.SessionID)
+		return SendResult{}, err
+	}
 	var note, notice string
 	var before []protocol.AttachmentRef
 	var fork *protocol.Fork
@@ -1132,6 +1148,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	}
 	if req.spareFailed != "" {
 		saySpare(ctx, h, th.ID, sess.ID, req.spareFailed)
+	}
+	if fallbackUsed && !reuseExisting {
+		why := say.T("主选在可用设备上暂时无法接手，本次使用备用模型 %s。", strings.TrimSpace(string(harness)+" "+model))
+		if _, err = h.store.AppendMessage(ctx, domain.Message{ChatID: th.ChatID, ThreadID: th.ID, SessionID: sess.ID, SenderType: "system", SenderID: "hub", Direction: "internal", Content: why}); err != nil {
+			h.releaseWorkdir(sess.ID)
+			return SendResult{}, err
+		}
+		notice = strings.TrimSpace(notice + " " + why)
 	}
 	notice = cmp.Or(notice, sayAway(ctx, h, req, th, sess.ID, node.Name), req.reading.note(ctx, h, th, sess.ID, priorSess))
 	// A resumed CLI already has the transcript, but for what it was saying when it
@@ -1190,6 +1214,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		CopyNotice:     copyNotice,
 		ResumeRef:      sess.CLISessionRef,
 		Fork:           fork,
+		OwnDir:         cwd == "." && req.CWD == "." && (priorSess == nil || given(priorSess.CWD) != "" || priorSess.NodeID != node.ID),
 		EarlierSession: cmp.Or(earlierHere(ctx, h, sess), branch.filesIn(sess)),
 		Follows:        place.from,
 		Copy:           place.dir,
@@ -1786,36 +1811,7 @@ func routes(h *Hub) *http.ServeMux {
 		http.NotFound(w, r)
 	})
 
-	mux.HandleFunc("/api/v1/tiers", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		writeJSON(w, http.StatusOK, tiersPage(r.Context(), h))
-	})
-
-	mux.HandleFunc("/api/v1/tiers/", func(w http.ResponseWriter, r *http.Request) {
-		tierID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/tiers/"), "/")
-		if tierID == "" {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Method != http.MethodPut && r.Method != http.MethodPatch {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		var patch domain.ModelTier
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		tiers, err := h.UpdateModelTier(r.Context(), tierID, patch)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"tiers": spoken(tiers)})
-	})
+	tierRoutes(h, mux)
 
 	mux.HandleFunc("/api/v1/chat/send", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -1829,7 +1825,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
-			http.Error(w, notSent(h, r, err), notTaken(err))
+			sendFailure(w, r, h, err)
 			return
 		}
 		if res.ThreadID != "" {
@@ -1850,7 +1846,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
 		if err != nil {
-			http.Error(w, notSent(h, r, err), notTaken(err))
+			sendFailure(w, r, h, err)
 			return
 		}
 		if res.ThreadID != "" {

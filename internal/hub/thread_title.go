@@ -104,12 +104,12 @@ var askOverhead = map[domain.HarnessKind]int{
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.
 func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	for _, c.ModelCandidate = range smallWork(ctx, h) {
-		if node, err := nodeForQuestion(ctx, h, c); err == nil {
-			return c, node, true
+	for _, candidate := range smallWork(ctx, h) {
+		if id, err := questionDevice(ctx, h, candidate, true); err == nil {
+			return ClassifierCandidate{ModelCandidate: candidate}, id, true
 		}
 	}
-	return c, "", false
+	return ClassifierCandidate{}, "", false
 }
 
 // smallWork are those of that tier that add little to a question.
@@ -138,7 +138,11 @@ func mayNameLater(ctx context.Context, h *Hub) bool {
 // what the owner says in them.
 func tiersPage(ctx context.Context, h *Hub) map[string]any {
 	usage, _ := h.store.GetHarnessUsageSummary(ctx)
-	page := map[string]any{"tiers": spoken(h.GetModelTiers(ctx)), "harness_usage": usage}
+	tiers := spoken(h.GetModelTiers(ctx))
+	cfg := h.GetRuntimeConfig(ctx)
+	page := map[string]any{"tiers": tiers, "harness_usage": usage, "preview": previewModels(ctx, h, tiers),
+		"cli_choice":   domain.ModelCandidate{Harness: domain.HarnessKind(cfg.DefaultHarness), Model: cfg.DefaultModel, Effort: cfg.DefaultEffort},
+		"private_tier": h.GetFeishuConfig(ctx).DefaultTier}
 	if c, _, ok := titleCandidate(ctx, h); ok {
 		page["titles_by"] = c.ModelCandidate
 	}

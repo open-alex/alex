@@ -357,6 +357,17 @@ func TestPlacesAreSound(t *testing.T) {
 	}
 }
 
+func TestHostRequiresOneConfidentAnswer(t *testing.T) {
+	for _, a := range []Answer{{}, {Choice: unsaid, Sure: 1}, {Choice: "D1", Sure: .84}, {Choice: "D1", Sure: .55, Odds: map[string]float64{"D1": .55, "D2": .45}}} {
+		if got := Host(a); got != "" {
+			t.Errorf("unexpected move to %s", got)
+		}
+	}
+	if got := Host(Answer{Choice: "D2", Sure: SureOfPlace}); got != "D2" {
+		t.Error(got)
+	}
+}
+
 func TestNamed(t *testing.T) {
 	for want, a := range map[string]Answer{
 		"D2":    {Choice: "D2", Odds: map[string]float64{"D2": .9, unsaid: .1}},
@@ -713,6 +724,7 @@ func TestLivePlaces(t *testing.T) {
 	var took []time.Duration
 	var off []string
 	right, missed, wrong := map[string]int{}, map[string]int{}, map[string]int{}
+	var targets, moves, falseMoves, misses int
 	for _, c := range PlaceCases() {
 		q := c.Asked[0]
 		q.Also = c.Asked[1:]
@@ -727,6 +739,20 @@ func TestLivePlaces(t *testing.T) {
 			want []string
 		}{Device: {a, c.Device}, Project: {a.Also[Project], c.Project}} {
 			ids := Named(got.Answer)
+			if name == Device {
+				ids = strings.Fields(Host(got.Answer))
+				if c.Device[0] == unsaid {
+					targets++
+					if len(ids) > 0 {
+						falseMoves++
+					}
+				} else {
+					moves++
+					if len(ids) != 1 || !slices.Contains(c.Device, ids[0]) {
+						misses++
+					}
+				}
+			}
 			slices.Sort(ids)
 			choice := cmp.Or(strings.Join(ids, " "), unsaid)
 			switch {
@@ -741,6 +767,7 @@ func TestLivePlaces(t *testing.T) {
 			off = append(off, fmt.Sprintf("%s → %s %v，应为 %v", c.Say, choice, got.Odds, got.want))
 		}
 	}
+	t.Logf("误换 %d/%d (%.2f%%)，漏换 %d/%d (%.2f%%)", falseMoves, targets, 100*float64(falseMoves)/float64(targets), misses, moves, 100*float64(misses)/float64(moves))
 	for _, name := range []string{Device, Project} {
 		t.Logf("%s：%s 判对 %d/%d，漏掉 %d，放错地方 %d", e.Model, name, right[name], len(PlaceCases()), missed[name], wrong[name])
 	}

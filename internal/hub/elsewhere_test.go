@@ -166,7 +166,7 @@ func TestTheCopyOfTheDefaultProjectComesFirst(t *testing.T) {
 	}
 }
 
-// The same path will do if the device says it is there. A copy that is gone, or
+// The same path alone proves nothing. A copy that is gone, or
 // that lies where the work cannot be done, does not count.
 func TestWhatCountsAsACopy(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -175,7 +175,7 @@ func TestWhatCountsAsACopy(t *testing.T) {
 		dir    string
 		notice string
 	}{
-		"same path":        {dirs: []string{hostedRepo}, dir: hostedRepo, notice: inItsCopy},
+		"same path":        {dirs: []string{hostedRepo}, dir: ".", notice: awayFromHome},
 		"another path":     {dirs: []string{"/work/other"}, dir: ".", notice: awayFromHome},
 		"copy is gone":     {dirs: []string{}, link: copyOnMbp, dir: ".", notice: awayFromHome},
 		"cannot tell":      {dir: ".", notice: awayFromHome},
@@ -430,7 +430,8 @@ func TestWhatThePageRepeatsNamesNoDevice(t *testing.T) {
 // change more.
 func TestWhatLiesOnADeviceStaysThere(t *testing.T) {
 	for _, hears := range []bool{false, true} {
-		h, mac, _ := twoDesks(t, hasDirs("/work/notes"))
+		h, mac, far := twoDesks(t, hasDirs("/work/notes"))
+		sharedCheckout(t, h, mac, far, "/work/notes")
 		if hears {
 			sorted(t, h).says(decide.Say, "整理值班手册", 0.99)
 		}
@@ -939,6 +940,7 @@ func TestAwayFromTheDefaultProjectInEnglish(t *testing.T) {
 // Alex says so. It waits only for what is nowhere else.
 func TestAConversationDoesNotWaitForADeviceThatIsAway(t *testing.T) {
 	h, mac, far := twoDevices(t)
+	sharedCheckout(t, h, mac, far, "/work/both")
 	h.startedAt = time.Now().Add(-time.Minute)
 	h.SetClock(func() time.Time { return time.Now().Add(2 * time.Minute) }) // it has been away for a while
 	d := sorted(t, h)
@@ -1047,6 +1049,7 @@ func TestADeviceThatJustDroppedOffIsWaitedFor(t *testing.T) {
 	for name, back := range map[string]bool{"回来了": true, "没回来": false} {
 		t.Run(name, func(t *testing.T) {
 			h, mac, far := twoDevices(t)
+			sharedCheckout(t, h, mac, far, "/work/both")
 			h.startedAt = time.Now().Add(-time.Minute)
 			first := mustSend(t, h, map[string]any{"prompt": "列出最大的几个文件", "harness": "cc", "node": "macbook-pro", "cwd": "/work/both"})
 			far.rest(1)

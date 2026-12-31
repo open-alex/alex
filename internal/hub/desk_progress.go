@@ -30,6 +30,7 @@ type deskMatter struct {
 	Title      string              `json:"title"`
 	State      string              `json:"state"`
 	Detail     string              `json:"detail,omitempty"`
+	Summary    string              `json:"summary,omitempty"`
 	Thread     domain.ThreadID     `json:"thread_id,omitempty"`
 	Mission    domain.MissionID    `json:"mission_id,omitempty"`
 	Result     string              `json:"result_id,omitempty"`
@@ -296,6 +297,9 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			id = r.ID
 		}
 		row := deskMatter{ID: id, Title: r.Title, State: state, Detail: cmp.Or(detail, r.Summary), Thread: r.Thread, Mission: r.Mission, Result: r.ID, Since: r.Changed}
+		if state == unverified {
+			row.Summary = r.Summary
+		}
 		if state == delivered {
 			row.ReplyAt, row.LiveAt = resultTimes(r, releases)
 			row.Released = slices.ContainsFunc(r.Products, func(p store.Product) bool {
@@ -391,6 +395,10 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 					continue
 				}
 				detail = cmp.Or(it.Outcome, it.Detail)
+				// A lane label is not an answer. Leave the title as the fallback.
+				if it.Outcome == "" && it.Detail == say.T("已回复") {
+					detail = ""
+				}
 				if state == undelivered {
 					detail = outstandingDetail(it)
 				}

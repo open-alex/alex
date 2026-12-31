@@ -249,6 +249,7 @@ test("模型矩阵按权限和推理切换、刷新、目录筛选与无结果",
 
 test("缺少执行器时不会展示其他执行器的默认模型", async ({ page }) => {
   await page.goto("/models");
+  await page.locator("summary").filter({ hasText: "高级设置" }).click();
   const unavailable = page.getByRole("button", { name: /最强推理 frontier/ });
   await expect(unavailable).toContainText("暂无可用");
   await expect(unavailable).not.toContainText("fake-default");
@@ -258,7 +259,7 @@ test("缺少执行器时不会展示其他执行器的默认模型", async ({ pa
 
 test("档位自定义模型、备用增删排序、限定设备、持久化", async ({ page, request }) => {
   await page.goto("/models");
-  await button(page, "调整默认档位").click();
+  await button(page, "管理备用模型").click();
   await page.getByPlaceholder("例如：日常主力").fill("回归专用");
   await page.getByPlaceholder("说明适合哪类任务").fill("测试优先级");
   await page.getByLabel("搜索候选 #1 的模型").fill("qa-fake");
@@ -268,20 +269,22 @@ test("档位自定义模型、备用增删排序、限定设备、持久化", as
   await page.locator('[data-tier-candidate="1"]').getByRole("button", { name: "上移" }).click();
   await page.locator('[data-tier-candidate="0"]').getByRole("button", { name: "删除候选" }).click();
   await button(page, "保存档位").click();
-  await expect(page.getByRole("button", { name: /回归专用 workhorse/ })).toBeVisible();
+  await expect(button(page, "保存档位")).toHaveCount(0);
   await page.reload();
+  await page.locator("summary").filter({ hasText: "高级设置" }).click();
   await expect(page.getByRole("button", { name: /回归专用 workhorse/ })).toContainText("qa-fake");
   const tiers = (await (await request.get("/api/v1/tiers")).json()).tiers;
   const tier = tiers.find((t) => t.id === "workhorse");
   expect(tier.candidates).toHaveLength(1);
   expect(tier.candidates[0].allowed_node_ids).toEqual([(await nodes(request))[0].ID]);
-  await button(page, "调整默认档位").click();
+  await button(page, "管理备用模型").click();
   await button(page, "取消").click();
   await expect(button(page, "保存档位")).toHaveCount(0);
 });
 
 test("改变默认档位、切换执行器后总台跟随新选择", async ({ page, request }) => {
   await page.goto("/models");
+  await page.locator("summary").filter({ hasText: "高级设置" }).click();
   await page.locator('[data-tier-row="fast"]').click();
   await page.getByText("设为默认档位", { exact: true }).click();
   await page.getByRole("combobox", { name: "候选 #1 执行器" }).click();

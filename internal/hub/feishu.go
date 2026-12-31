@@ -144,7 +144,7 @@ func readFeishuConfig(ctx context.Context, h *Hub) (domain.FeishuConfig, error) 
 		Mode:          "ws",
 		Brand:         "feishu",
 		ContextWindow: 10,
-		DefaultTier:   "workhorse",
+		DefaultTier:   "default",
 	}
 	raw, err := h.store.GetSystemState(ctx, feishu.ConfigKey)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -205,7 +205,7 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 		cfg.ContextWindow = 10
 	}
 	if cfg.DefaultTier == "" {
-		cfg.DefaultTier = "workhorse"
+		cfg.DefaultTier = "default"
 	}
 	if cfg.PrivateNotices == nil { // saved by something that does not know the switch
 		cfg.PrivateNotices = prev.PrivateNotices
@@ -283,7 +283,7 @@ func (h *Hub) UnbindFeishu(ctx context.Context) error {
 		Mode:          "ws",
 		Brand:         "feishu",
 		ContextWindow: 10,
-		DefaultTier:   "workhorse",
+		DefaultTier:   "default",
 	}
 	b, _ := json.Marshal(empty)
 	if err := h.store.SetSystemState(ctx, feishu.ConfigKey, string(b)); err != nil {

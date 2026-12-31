@@ -165,6 +165,18 @@ func lookAtDir(ctx context.Context) func(protocol.WorkdirInfo) (any, error) {
 				info.Repository = strings.TrimSpace(shared)
 			}
 		}
+		if info.Compare {
+			state := &protocol.CheckoutState{}
+			if root := info.GitRoot; root != "" {
+				remote, _ := gitRun(ctx, root, "config", "--local", "--get", "remote.origin.url")
+				state.Remote = remoteIdentity(remote)
+				state.Branch = currentBranch(ctx, root)
+				state.Head, _ = rev(ctx, root, "HEAD")
+				dirty, err := isGitDirty(ctx, root)
+				state.Dirty = dirty || err != nil
+			}
+			info.Checkout = state
+		}
 		there := isDir(dir)
 		info.Exists = &there
 		return info, nil

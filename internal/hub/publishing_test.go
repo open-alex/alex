@@ -161,7 +161,7 @@ func TestReleasesAreReadFromAFileOfSomebodyElse(t *testing.T) {
 	res := chat(t, h, "上线以后核对", map[string]string{"harness": "cc", "cwd": "/work/site"})
 	asks(t, h, mac.dispatched(1), map[string]any{"action": "wait", "until": "commit", "commit": commit[:9], "branch": "origin/main", "then": "核对线上版本"})
 	raw, _ := json.Marshal(map[string]any{"items": []any{
-		map[string]any{"commit": strings.ToUpper(commit), "title": "waited for", "state": "held", "reason": "first\nsecond", "at": "2026-12-30T10:00:00+08:00", "thread_id": "thr_made_up"},
+		map[string]any{"commit": strings.ToUpper(commit), "title": "waited for", "group": "checkout", "state": "held", "reason": "first\nsecond", "at": "2026-12-30T10:00:00+08:00", "thread_id": "thr_made_up"},
 		map[string]any{"commit": strings.Repeat("d", 40), "title": strings.Repeat("长", 900), "state": "exploded", "reason": strings.Repeat("因", 20000), "at": "yesterday", "thread_id": "thr_made_up"},
 		map[string]any{"title": 12}, "text", nil, map[string]any{"commit": "../../etc", "state": "live"},
 	}})
@@ -170,7 +170,7 @@ func TestReleasesAreReadFromAFileOfSomebodyElse(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("%+v", got)
 	}
-	if it := got[0]; it.Thread != res.ThreadID || it.State != "held" || it.Reason != "first\nsecond" || it.At == "" {
+	if it := got[0]; it.Thread != res.ThreadID || it.Group != "checkout" || it.State != "held" || it.Reason != "first\nsecond" || it.At == "" {
 		t.Fatalf("%+v", it)
 	}
 	if it := got[1]; it.Thread != "" || it.State != "unknown" || it.At != "" || len([]rune(it.Title)) != 201 || len([]rune(it.Reason)) != 8001 {

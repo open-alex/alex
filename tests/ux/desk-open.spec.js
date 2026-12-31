@@ -116,7 +116,7 @@ test.describe("没有执行器", () => {
     await group.locator("summary").click();
     await expect(group.locator("[data-desk-matter]").first()).toBeHidden();
     await group.locator("summary").click();
-    await button(group, "查看全部 · 7").click();
+    await button(group, "另外 4 件").click();
     await expect(group.locator("[data-desk-matter]")).toHaveCount(7);
     await button(page, "批量处理").click();
     for (const name of ["资料复核 0", "资料复核 6"]) await group.getByRole("checkbox", { name }).check();

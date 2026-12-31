@@ -14,7 +14,7 @@ import { TextField } from "@/components/affect/text-field-clean";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
 import { useAvailability } from "./availability";
 import {
-  effortLabel,
+  effortLabel, inScope, supportText,
   effortsForSelection,
   harnessDisplayName,
   resolveCatalog,
@@ -80,7 +80,8 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
   if (!tier) return null;
 
   const updateCand = (idx: number, patch: Partial<ModelCandidate>) => {
-    setCandidates((prev) => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+    const reset = "model" in patch || "harness" in patch ? { follow: undefined, listed: undefined, inherited_node_ids: undefined } : {};
+    setCandidates((prev) => prev.map((c, i) => (i === idx ? { ...c, ...reset, ...patch } : c)));
   };
 
   const moveCand = (idx: number, delta: -1 | 1) => {
@@ -176,7 +177,10 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                 label={t`设为默认档位`}
                 description={t`新发起对话未指定档位时默认使用此配置。`}
                 checked={isDefault}
-                onChange={(e) => setIsDefault(e.target.checked)}
+                onChange={(e) => {
+                  setIsDefault(e.target.checked);
+                  if (e.target.checked && candidates[0]?.follow === "default") updateCand(0, { follow: undefined, inherited_node_ids: undefined });
+                }}
               />
             </div>
           </div>
@@ -195,7 +199,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
 
             {candidates.map((cand, idx) => {
               const expanded = expandedIdx === idx;
-              const cat = resolveCatalog(nodes, "", cand.harness);
+              const cat = resolveCatalog(inScope(nodes, cand), "", cand.harness);
               const allModels = cat?.models ?? [];
               const q = (modelSearch[idx] ?? "").trim().toLowerCase();
               const filteredModels = q
@@ -205,7 +209,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                 : allModels;
               const efforts = effortsForSelection(cat, cand.model ?? "");
               const autoNode = !cand.allowed_node_ids || cand.allowed_node_ids.length === 0;
-              const displayModel = cand.model || (cat?.default_model ? t`跟随 CLI 默认 (${cat.default_model})` : t`跟随 CLI 默认`);
+              const displayModel = cand.follow === "default" ? t`跟随默认模型` : cand.follow === "executor" ? t`跟随执行器默认型号` : cand.model || (cat?.default_model ? t`跟随 CLI 默认 (${cat.default_model})` : t`跟随 CLI 默认`);
 
               return (
                 <div
@@ -274,7 +278,7 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                               description: h,
                             }))}
                             onChange={(val) => {
-                              const nextCat = resolveCatalog(nodes, "", val);
+                              const nextCat = resolveCatalog(inScope(nodes, cand), "", val);
                               const nextEfforts = effortsForSelection(nextCat, "");
                               const keepEff = cand.effort && nextEfforts.includes(cand.effort) ? cand.effort : "";
                               updateCand(idx, { harness: val, model: "", effort: keepEff });
@@ -310,16 +314,18 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                           aria-label={t`搜索候选 #${idx + 1} 的模型`}
                         />
                         <div className="max-h-[168px] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1">
+                          {!isDefault && tier.id !== "review" && <button type="button" className="block w-full px-2 py-2 text-left text-xs" onClick={() => updateCand(idx, { model: "", follow: "default" })}>{t`跟随默认模型`}</button>}
+                          <button type="button" className="block w-full px-2 py-2 text-left text-xs" onClick={() => updateCand(idx, { model: "", follow: "executor" })}>{t`跟随执行器默认型号`}</button>
                           <button
                             type="button"
                             disabled={blocked({ ...cand, model: "" })}
                             onClick={() => updateCand(idx, { model: "" })}
                             className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] ${
-                              !cand.model ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
+                              !cand.model && !cand.follow ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
                             }`}
                           >
                             <span>{t`跟随 CLI 默认${cat?.default_model ? ` (${cat.default_model})` : ""}`}</span>
-                            {!cand.model && <Badge size="sm" tone="info">{t`当前`}</Badge>}
+                            {!cand.model && !cand.follow && <Badge size="sm" tone="info">{t`当前`}</Badge>}
                           </button>
                           {(modelSearch[idx] ?? "").trim() &&
                             !blocked({ ...cand, model: q }) && !allModels.some((m) => m.id === (modelSearch[idx] ?? "").trim()) && (
@@ -342,14 +348,14 @@ export function TierSheet({ tier, onClose, nodes: devices, onSaved }: Props) {
                               onClick={() => {
                                 const nextEfforts = effortsForSelection(cat, m.id);
                                 const keepEff = cand.effort && nextEfforts.includes(cand.effort) ? cand.effort : "";
-                                updateCand(idx, { model: m.id, effort: keepEff });
+                                updateCand(idx, { model: m.id, listed: true, effort: keepEff });
                               }}
                               className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] ${
                                 cand.model === m.id ? "bg-[var(--fill-strong)] font-medium text-[var(--ink)]" : "text-[var(--ink-2)] hover:bg-[var(--fill)]"
                               }`}
                             >
                               <span className="truncate font-mono text-[11.5px]">{m.id}</span>
-                              {m.is_default && <span className="shrink-0 text-[10.5px] text-[var(--ink-3)]">{t`默认`}</span>}
+                              <span className="shrink-0 text-[10.5px] text-[var(--ink-3)]">{supportText(nodes, { ...cand, model: m.id, effort: "" })}</span>
                             </button>
                           ))}
                         </div>

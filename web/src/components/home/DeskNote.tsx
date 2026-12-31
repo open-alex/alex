@@ -4,20 +4,23 @@ import type { DeskMatter, ProgressSnapshot } from "@/api/client";
 import { useGoOn } from "@/lib/useGoOn";
 import { clockTime, waitTime } from "@/lib/workStatus";
 import { useDeskActions } from "./DeskActions";
+import { DeskSummary } from "./DeskSummary";
 import "./desk-note.css";
 
 type Actions = ReturnType<typeof useDeskActions>;
 
-export function DeskNote({ item, actions }: { item: DeskMatter; actions: Actions }) {
+export function DeskNote({ item, actions, rail }: { item: DeskMatter; actions: Actions; rail?: boolean }) {
   const path = (reply?: string) => "/c/" + item.thread_id + (reply ? "?reply=" + encodeURIComponent(reply) : "");
   return (
     <div data-desk-matter={item.id} data-remainder={item.remainder} data-state={item.state} className="ax-task-row desk-note">
       <Link className="ax-task-link" href={path(item.reply)}>
-        <span title={item.title}>{item.title}</span>
-        <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
-        {item.source && <small className="desk-source" title={item.source}>{item.source}</small>}
-        {item.quote && item.quote !== item.title && <q>{item.quote}</q>}
-        {!item.classified && item.detail && <small>{item.detail}</small>}
+        {rail && item.state === "replied" ? <DeskSummary item={item} /> : <>
+          <span title={item.title}>{item.title}</span>
+          <time dateTime={item.since} title={waitTime(item.since)}>{clockTime(item.since)}</time>
+          {item.source && <small className="desk-source" title={item.source}>{item.source}</small>}
+          {item.quote && item.quote !== item.title && <q>{item.quote}</q>}
+          {!item.classified && item.detail && <small>{item.detail}</small>}
+        </>}
       </Link>
       {actions.controls(item)}
       {!!item.history?.length && <details>

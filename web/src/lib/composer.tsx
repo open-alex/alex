@@ -47,7 +47,8 @@ export async function tierToSend(qc: QueryClient, chosen: string): Promise<strin
   };
   const tiers = await Promise.race([read(), pause(5000)]);
   late = true;
-  return (tiers?.find((t) => t.is_default) ?? tiers?.[0])?.id;
+  const main = tiers?.find((t) => t.is_default) ?? tiers?.[0];
+  return main?.daily ? "default" : main?.id;
 }
 
 /** 一台设备都没连上。总台这时不收新的活，也不替人留着，所以话先留在这一页，有设备连上再交出去。 */
@@ -80,6 +81,7 @@ export type Sent = {
   waits?: string;
   /** 没送到的原因。 */
   why?: string;
+  hostChoice?: HubError["hostChoice"];
   /** 没送到是因为前一句没送到，那一句的编号。 */
   after?: string;
   /** 按下的时候选着什么。再发还是照这个，不看那时候框旁边选着什么。 */
@@ -424,6 +426,7 @@ export async function send(id: string, it: Sent, { away, post, arrived, typedInC
     arrived(res, got.id, got.it);
   } catch (e) {
     failed = number;
+    if (e instanceof HubError && e.hostChoice) change(number, { hostChoice: e.hostChoice });
     lose(number, (e as Error).message);
   } finally {
     live.delete(number);

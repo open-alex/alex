@@ -10,7 +10,7 @@ import { DeleteMission } from "@/components/DeleteMission";
 import { DeliveryChecklist } from "@/components/DeliveryChecklist";
 import { Clock } from "@/components/home/Clock";
 import { Acts } from "@/components/home/Need";
-import { Publishing, type Releases as Released } from "@/components/home/Publishing";
+import { Publishing, type Releases } from "@/components/home/Publishing";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Sheet } from "@/components/look/Menu";
@@ -19,12 +19,11 @@ import { ApprovalRow, askedWhat, choiceActs, groupAskActs, groupAskFound, Holds,
 import { WaitContext } from "@/components/WaitContext";
 import { ownerKey, useKeptRows, useOwnerRows, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
 import { brokeOff, clockTime, forOwner, ownerNotes, goesOn, stateLine, useWorkStatus, useWorkTitle, waitTime } from "@/lib/workStatus";
+import { EmptyWork } from "./DeskSummary";
 import { DeskList } from "./DeskList";
 import "./inbox.css";
 
 const SHORT = 5;
-/** sought：他从别处点过来，要看的就是「发布」。 */
-type Releases = Released & { sought?: boolean; onSeen?: () => void };
 const TOLD_MS = 8000;
 
 /** 等他的（没做完的也在里面）、在做的、还没开始的。同一份清单，桌面放右栏，手机放抽屉。 */
@@ -76,7 +75,7 @@ const pathOf = (item: ProgressItem) => item.path || (item.thread_id ? `/c/${item
 /** 排队的和设备不在的没有在做。 */
 const heldUp = (item: ProgressItem) => ["queued", "offline"].includes(item.phase);
 
-function Card({ name, bar, dot, count, all, children, ...rest }: { name: string; bar: string; dot: string; count: number; /** 只列了前几件，全部在哪。 */ all: string; children: ReactNode }) {
+function Card({ name, bar, dot, count, listed, all, children, ...rest }: { name: string; bar: string; dot: string; count: number; listed: number; /** 只列了前几件，全部在哪。 */ all: string; children: ReactNode }) {
   return (
     <section className="companion-panel-card" aria-label={name} {...rest}>
       <div className="companion-panel-card-head" data-bar={count ? bar : undefined}>
@@ -85,7 +84,7 @@ function Card({ name, bar, dot, count, all, children, ...rest }: { name: string;
       </div>
       <div className="companion-sec-body">
         {children}
-        <All count={count} show={all} />
+        <All count={listed} show={all} />
       </div>
     </section>
   );
@@ -129,10 +128,10 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   if (!data) return null;
   const panelClass = releases ? "hm-side graphite-page home-rail" : "hm-side";
   const workspaces = <Workspaces items={work.workspaces} onFollow={onFollow} />;
+  const running = releases?.active.length ?? 0;
   if (work.view && !(work.matters && typeof work.view === "string")) return <div className={panelClass} data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
-    {typeof work.view === "string" && workspaces}
-    {releases && typeof work.view === "string" && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
+    {typeof work.view === "string" && <><Publishing of={releases} />{workspaces}</>}
   </div>;
   const card = (key: string): CardState => ({ home: !!data.home && !!work.matters, open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
@@ -144,38 +143,40 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   // The actionable inbox owns the ordering and lifetime of its rows.
   // In particular, a pending approval stays under the pointer while it
   // shows its receipt, even after the Hub has advanced the conversation.
-  const liveCards = (settle?: (item: ProgressItem) => ReactNode, remaining: ReactNode[] = []) => <>
-      <AgentInbox title={t`等你`} count={waits.length + remaining.length} data-owner-card>
+  const liveCards = (settle?: (item: ProgressItem) => ReactNode, remaining: ReactNode[] = []) => {
+    const hasOwner = !!(remaining.length || waits.length || owner.rows.length || owner.receipt || owner.problem);
+    const hasRuns = !!(doing.length || runs.rows.length || runs.receipt || runs.problem || running);
+    return <>
+      {!hasOwner && !hasRuns && <EmptyWork />}
+      {hasOwner && <AgentInbox title={t`等你`} count={waits.length + remaining.length} data-owner-card>
         <Rows rows={owner} className="ui-ai__cards">
           {own => action(own, settle?.(own.row.item))}
         </Rows>
         {remaining}
-        {!remaining.length && !waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
         <All count={waits.length} show={data.owner.length ? "owner" : "outcome_unknown"} />
         <Receipt of={owner} />
-      </AgentInbox>
-      <Card name={t`正在做`} data-task-group={work.matters && doing.length ? "doing" : undefined} bar="doing" dot="run" count={doing.length} all="doing" data-doing-card>
+      </AgentInbox>}
+      <Publishing of={releases}>{queue => hasRuns && <Card name={t`在做`} data-task-group={work.matters ? "doing" : undefined} bar="doing" dot="run" count={doing.length + running} listed={doing.length} all="doing" data-doing-card>
         <Rows rows={runs}>{(own) => <RunRow key={own.row.key} own={own} home={!!work.matters} />}</Rows>
-        {!doing.length && !runs.rows.length && <p className="companion-quiet-note">{t`没有在做的`}</p>}
+        {queue}
         <Receipt of={runs} />
-      </Card>
-  </>;
+      </Card>}</Publishing>
+    </>;
+  };
   if (matters && data.home) {
     return <div className={panelClass} data-work-panel data-now>
       <DeskList work={work} items={matters} live={liveCards} />
       {workspaces}
-      {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
     </div>;
   }
   if (matters) {
-    const running = new Set(doing.map(ownerKey));
+    const runningKeys = new Set(doing.map(ownerKey));
     return <div className={panelClass} data-work-panel data-now>
-      <Rows rows={owner} arrange={(actions) => <DeskList work={work} items={matters} actions={actions} />}>
-        {(own) => running.has(own.row.key) ? <RunRow key={own.row.key} own={own} /> : action(own)}
+      <Rows rows={owner} arrange={(actions) => <DeskList work={work} items={matters} actions={actions} releases={releases} />}>
+        {(own) => runningKeys.has(own.row.key) ? <RunRow key={own.row.key} own={own} /> : action(own)}
       </Rows>
       <Receipt of={owner} />
       {workspaces}
-      {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
     </div>;
   }
   return (
@@ -192,7 +193,6 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
         </details>
       )}
       {workspaces}
-      {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
     </div>
   );
 }

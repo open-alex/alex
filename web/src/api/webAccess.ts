@@ -143,9 +143,18 @@ export function signOut() {
   }
 }
 
+export interface HostChoice {
+  reason: string;
+  current: string;
+  harness: string;
+  model?: string;
+  effort?: string;
+  hosts: { node: string; dir: string }[];
+}
+
 /** status 是 0 时，请求发出去了，没有收到回音，办没办成不知道。 */
 export class HubError extends Error {
-  constructor(text: string, readonly status: number) {
+  constructor(text: string, readonly status: number, readonly hostChoice?: HostChoice) {
     super(text);
   }
 }

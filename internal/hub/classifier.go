@@ -283,7 +283,7 @@ type nameable struct {
 // goes to, if that is known.
 func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.ThreadID) (p nameable) {
 	open := nodeNamed(ctx, h, req.NodeName) == "" && len(req.Labels) == 0
-	begins := given(req.CWD) == "" && req.MissionID == "" && req.ProjectID == ""
+	begins := req.CWD == "" && req.MissionID == "" && req.ProjectID == ""
 	loose, here := open && begins, domain.NodeID("") // nothing ties it to a directory yet
 	if tid != "" {
 		last, err := h.store.GetLatestSessionByThread(ctx, tid)
@@ -295,30 +295,15 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 			}
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
 			_, only, _ := onlyLookedBack(ctx, h, tid)
-			open, begins = open && atRest(h, last), begins && only
-			loose, here = open && given(last.CWD) == "" && given(req.CWD) == "", last.NodeID
+			open, begins = (open || req.PickedNode) && atRest(h, last), begins && only
+			loose, here = open && given(last.CWD) == "" && req.CWD == "", last.NodeID
 		}
 	}
 	const most = 40
 	var devices, projects []decide.Spot
 	p.devices, p.projects = map[string]domain.NodeID{}, map[string]string{}
-	if nodes, err := h.store.ListNodes(ctx); err == nil && open && len(nodes) > 1 && len(nodes) <= most {
-		for i, n := range nodes {
-			d := decide.Spot{ID: fmt.Sprintf("D%d", i+1), Name: n.Name, Known: aliases(n)}
-			if h.isLocalNode(ctx, n.ID) {
-				d.Known = append(d.Known, "本机", "the machine Alex runs on")
-			}
-			for k, v := range n.Labels {
-				switch {
-				case k == "host" && v != n.Name:
-					d.Known = append(d.Known, v)
-				case k != aliasLabel && k != "host" && k != "local" && v != "":
-					d.Has = append(d.Has, k+"="+v)
-				}
-			}
-			slices.Sort(d.Has)
-			devices, p.devices[d.ID] = append(devices, d), n.ID
-		}
+	if open {
+		devices, p.devices = deviceSpots(ctx, h)
 	}
 	if all, err := h.store.ListProjects(ctx); err == nil && begins && len(all) <= most {
 		for i, one := range all {
@@ -347,6 +332,30 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 	return p
 }
 
+// deviceSpots is also used for the next turn of a busy conversation.
+func deviceSpots(ctx context.Context, h *Hub) (devices []decide.Spot, ids map[string]domain.NodeID) {
+	ids = map[string]domain.NodeID{}
+	if nodes, err := h.store.ListNodes(ctx); err == nil && len(nodes) > 1 && len(nodes) <= 40 {
+		for i, n := range nodes {
+			d := decide.Spot{ID: fmt.Sprintf("D%d", i+1), Name: n.Name, Known: aliases(n)}
+			if h.isLocalNode(ctx, n.ID) {
+				d.Known = append(d.Known, "本机", "the machine Alex runs on")
+			}
+			for k, v := range n.Labels {
+				switch {
+				case k == "host" && v != n.Name:
+					d.Known = append(d.Known, v)
+				case k != aliasLabel && k != "host" && k != "local" && v != "":
+					d.Has = append(d.Has, k+"="+v)
+				}
+			}
+			slices.Sort(d.Has)
+			devices, ids[d.ID] = append(devices, d), n.ID
+		}
+	}
+	return devices, ids
+}
+
 // aliasLabel holds what else the owner calls a device.
 const aliasLabel = "alias"
 
@@ -369,10 +378,10 @@ func bothEnds(text string, n int) string {
 	return text
 }
 
-// heed takes over what the owner named. Several devices that fit are all kept.
+// heed takes only an unambiguous host transfer.
 func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
-	for _, id := range decide.Named(a[decide.Device]) {
-		req.Nodes = append(req.Nodes, p.devices[id])
+	if host := p.devices[decide.Host(a[decide.Device])]; host != "" {
+		req.Nodes = append(req.Nodes, host)
 	}
 	if ids := decide.Named(a[decide.Project]); len(ids) == 1 {
 		req.ProjectID = p.projects[ids[0]]
@@ -386,7 +395,7 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 // within placePatience the owner named nothing, and the sentence goes where it
 // would have gone. After two such sentences in a row the next ones do not wait.
 func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) {
-	if !ownWords(ctx, h, *req) {
+	if !ownWords(ctx, h, *req) || req.ConfirmedHost && req.PickedNode && req.NodeName != "" {
 		return
 	}
 	p := placesToName(ctx, h, *req, tid)
@@ -419,7 +428,16 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
 	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
 	q.Also = whoToName(ctx, h, *req, tid)
+	var devices map[string]domain.NodeID
+	if req.FromChatPage && !req.ConfirmedHost {
+		choices, ids := deviceSpots(ctx, h)
+		devices = ids
+		q.Also = append(q.Also, decide.Where(choices, nil, bothEnds(req.Prompt, 200))...)
+	}
 	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
+	if host := devices[decide.Host(v.Also[decide.Device])]; ok && host != "" {
+		req.Nodes = []domain.NodeID{host}
+	}
 	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
 	if !ok || v.Choice != decide.Stop {
 		return false
@@ -527,6 +545,12 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 }
 
 func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain.NodeID, error) {
+	return questionDevice(ctx, h, c.ModelCandidate, false)
+}
+
+// A one-shot question never retries an executor in cooldown. For a title,
+// compare catalog support among devices for this candidate only.
+func questionDevice(ctx context.Context, h *Hub, c domain.ModelCandidate, title bool) (domain.NodeID, error) {
 	nodes, err := h.nodes.byLoad(ctx)
 	if err != nil {
 		return "", err
@@ -536,13 +560,25 @@ func nodeForQuestion(ctx context.Context, h *Hub, c ClassifierCandidate) (domain
 		return "", err
 	}
 	first := h.GetRuntimeConfig(ctx).DefaultNode
+	var support map[domain.NodeID]modelSupport
+	if title {
+		support = catalogSupport(nodes, []domain.ModelCandidate{c})[0]
+	}
 	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
-		named := func(id domain.NodeID) bool { return id == n.ID || id == domain.NodeID(n.Name) }
-		return !available.allows(n, c.ModelCandidate) || len(c.AllowedNodeIDs) > 0 && !slices.ContainsFunc(c.AllowedNodeIDs, named) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness)
+		if !allowed(c, n) || !available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
+			return true
+		}
+		return title && (support[n.ID] == unsupported || notThere(n, c.Harness, domain.PermPlan) != nil || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model))
 	})
 	for i := range nodes {
 		if first != "" && (nodes[i].Name == first || string(nodes[i].ID) == first) {
 			nodes[i].ActiveSlots = -1
+		}
+	}
+	if title {
+		confirmed := func(id domain.NodeID) bool { return h.nodes.IsOnline(id) && support[id] == supported }
+		if n, err := SelectNodeForTask(nodes, confirmed, SelectionRequest{Harness: c.Harness}); err == nil {
+			return n.ID, nil
 		}
 	}
 	n, err := SelectNodeForTask(nodes, h.nodes.IsOnline, SelectionRequest{Harness: c.Harness})

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ModelTier, NodeInfo } from "@/api/client";
-import { computeTierAvailability, effortsForSelection, resolveHarness } from "@/components/models/modelUtils";
+import { computeTierAvailability, effortsForSelection, inScope, resolveCatalog, resolveHarness } from "@/components/models/modelUtils";
 import { goOn, hasComposerOverride, type ComposerOverride, type Running } from "@/lib/choice";
 
 /** Which program, device and model the next sentence goes to, with what the owner picked and what the tier picks for the rest. */
@@ -15,12 +15,13 @@ export function useRunner({ tiers, nodes, harnesses, selectedTierId, override, n
     const candidates = override.harness
       ? activeTier.candidates.filter(c => c.harness === override.harness)
       : activeTier.candidates;
+    const choices = candidates.length || !override.harness ? candidates
+      : [{ harness: override.harness, effort: activeTier.candidates[0]?.effort, model: tiers.find(t => t.id === "workhorse")?.executor_models?.[override.harness] }];
     return computeTierAvailability({
       ...activeTier,
-      candidates: candidates.length || !override.harness ? candidates
-        : [{ harness: override.harness, effort: activeTier.candidates[0]?.effort }],
+      candidates: choices.map(c => ({ ...c, model: override.model || c.model, effort: override.effort || c.effort })),
     }, eligible);
-  }, [activeTier, nodes, override.node, override.harness]);
+  }, [activeTier, tiers, nodes, override]);
 
   const isOverridden = hasComposerOverride(override);
   const onlineNodes = useMemo(() => nodes.filter((n) => n.Status === "online"), [nodes]);
@@ -37,7 +38,8 @@ export function useRunner({ tiers, nodes, harnesses, selectedTierId, override, n
     () => resolveHarness(nodes, effectiveNode === "auto" ? "" : effectiveNode, effectiveHarness),
     [nodes, effectiveNode, effectiveHarness],
   );
-  const catalog = runner?.Capabilities?.catalog;
+  const pool = !now && tierAvail?.activeCandidate ? inScope(nodes, tierAvail.activeCandidate) : nodes;
+  const catalog = resolveCatalog(pool, override.node || now?.node || "", effectiveHarness);
   const defaultModel = catalog?.default_model || "CLI";
   const efforts = effortsForSelection(catalog, effectiveModel);
   const effectiveEffort = efforts.includes(next.effort) ? next.effort : "";

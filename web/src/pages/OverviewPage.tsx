@@ -14,7 +14,7 @@ import { useDesk } from "@/components/home/Desk";
 import { RestoreWords } from "@/components/home/SaidRow";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
-import { useReleases } from "@/components/home/Publishing";
+import { useRailReleases } from "@/components/home/Publishing";
 import { Side, Strip, useWork } from "@/components/home/Side";
 import { tint } from "@/components/home/Stream";
 import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
@@ -33,7 +33,7 @@ import { useOnly } from "@/components/topics/only";
 import { NoLines, TopicBar, useMatter } from "@/components/topics/TopicBar";
 import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
-import { goOn as resume, runsOn, overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
+import { goOn as resume, runsOn, overrideOf, tierOf, turnTiers, useChoice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
 import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useSetTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { openPalette } from "@/shell/CommandPalette";
@@ -147,7 +147,7 @@ export function OverviewPage() {
       const payload = {
         ...contents(it),
         ...(current ? {
-          ...resume(runsOn(current, nodes), over, nodes, tiersQ.data?.tiers.find((t) => t.id === tierOf(picked, tiersQ.data.tiers))),
+          ...resume(runsOn(current, nodes), over, nodes, turnTiers(picked, tiersQ.data?.tiers ?? [], current).active),
           ...(over.harness && !over.node && { node: undefined }),
         } : {
           tier: await tierToSend(qc, tierOf(picked, tiersQ.data?.tiers ?? [])),
@@ -157,7 +157,10 @@ export function OverviewPage() {
           effort: over.effort || undefined,
         }),
         permission_mode: picked.permission,
-        cwd: picked.cwd?.trim() || undefined,
+        picked_node: !!over.node || undefined,
+        confirmed_host: picked.confirmedHost,
+        cwd_node: picked.cwdNode,
+        cwd: picked.cwd === undefined ? undefined : picked.cwd.trim() || ".",
         write_intent: picked.inCopy,
         urgent: (desk?.on && picked.urgent) || undefined,
         quote: picked.quote?.id,
@@ -191,7 +194,7 @@ export function OverviewPage() {
     loading: line.query.isPending || line.query.isPlaceholderData,
   } : null);
   const [sought, setSought] = useState(false);
-  const releases = { ...useReleases(), sought, onSeen: () => setSought(false) };
+  const releases = { ...useRailReleases(), sought, onSeen: () => setSought(false) };
   const asked = new URLSearchParams(useSearch()).get("show") === "releases";
   useEffect(() => {
     if (!asked || !releases.read) return;

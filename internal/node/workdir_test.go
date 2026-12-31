@@ -337,6 +337,18 @@ func TestDeviceSaysWhichWorktreesBelongTogether(t *testing.T) {
 	if a.Repository == "" || a.Repository != b.Repository || a.GitRoot == b.GitRoot {
 		t.Fatalf("%+v %+v", a, b)
 	}
+	if _, err := gitRun(t.Context(), repo, "remote", "add", "origin", "https://example.org/team/app.git"); err != nil {
+		t.Fatal(err)
+	}
+	writeBytes(t, filepath.Join(repo, "untracked"), []byte("local"))
+	got, err := lookAtDir(t.Context())(protocol.WorkdirInfo{Dir: repo, Compare: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := got.(protocol.WorkdirInfo).Checkout
+	if a.Checkout != nil || state == nil || state.Remote != "example.org/team/app" || !state.Dirty || state.Branch == "" || state.Head == "" {
+		t.Fatalf("%+v", state)
+	}
 	if none := look(t.TempDir()); none.Repository != "" {
 		t.Fatalf("%+v", none)
 	}

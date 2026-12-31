@@ -41,6 +41,7 @@ for (const width of [1440, 390]) {
     const row = title => failed.locator("[data-remainder]").filter({ hasText: title });
     const owner = panel.locator("[data-owner-card] [data-remainder]");
     await expect(owner).toHaveText(/补充收货地址/);
+    await button(failed, "另外 1 件").click();
     await expect(failed.locator("[data-remainder=pending]")).toHaveCount(3);
     await expect(row("核对报价单的税率")).toBeVisible();
     await expect(row("复核运费")).toHaveCount(1);
@@ -109,7 +110,7 @@ for (const width of [1440, 390]) {
         .toEqual(["owner", "doing", "waiting", "failed", "replied"]);
       await expect(groups.first().locator("[data-remainder]")).toHaveCount(3);
       const failed = panel.locator("[data-task-group=failed] [data-remainder]");
-      await expect(failed).toHaveCount(5);
+      await expect(failed).toHaveCount(3);
       await expect(failed.last()).toBeInViewport({ ratio: 1 });
       if (width === 1440) await expect(panel.locator("[data-task-group=replied] > summary")).toBeInViewport({ ratio: 1 });
       const title = panel.getByTitle(long, { exact: true });
@@ -117,10 +118,11 @@ for (const width of [1440, 390]) {
       expect(await title.evaluate(el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)
         && el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       const review = panel.locator("[data-task-group=replied]");
-      await expect(review.locator("[data-desk-matter]")).toHaveCount(5);
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(3);
       await expect(review.locator("summary")).toContainText("44");
       await capture(page, "busy-" + width);
-      await button(review, "查看全部 · 44").click();
+      await button(panel, "另外 2 件").click();
+      await button(review, "另外 41 件").click();
       await expect(review.locator("[data-desk-matter]")).toHaveCount(44);
       expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       // Do not mutate the fixture. The real write and readback are covered above.
@@ -151,7 +153,7 @@ for (const width of [1440, 390]) {
       await button(batch, "取消").click();
       await expect(panel.locator("[data-desk-whole]")).toHaveCount(0);
       await button(review, "收起").click();
-      await expect(review.locator("[data-desk-matter]")).toHaveCount(5);
+      await expect(review.locator("[data-desk-matter]")).toHaveCount(3);
     });
   });
 }

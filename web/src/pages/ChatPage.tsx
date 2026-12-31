@@ -38,7 +38,7 @@ import { toast } from "@/components/shell/Toast";
 import { useNewTalk, write } from "@/components/shell/useNewTalk";
 import { asideFrom, asideIn, beginAside, takeWords, useAside } from "@/lib/aside";
 import { useAttachments } from "@/lib/attachments";
-import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
+import { goOn, overrideOf, runsOn, tierOf, turnTiers, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
 import { branchBox, branchOfBox, contents, isGoing, NEW, unopened, noDevice, readDraft, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useSetTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
@@ -252,10 +252,11 @@ export function ChatPage() {
     return {
       thread_id: unopened(id) ? undefined : id,
       fork: from || undefined,
+      use_default: mine.useDefault || undefined,
       side: (!!from && !!(here.side || asideFrom(from))) || undefined,
       ...(now && !mine.tier
-        // 换了执行器又没选设备：总台留在原设备，那里没有它才去别的设备找。
-        ? { ...goOn(runsOn(now, nodes), over, nodes, tiers.find((t) => t.id === tierOf(mine, tiers))), ...(over.harness && !over.node && { node: undefined }) }
+        // 单换执行器时由总台核对原设备。需要换机时先让本人选。
+        ? { ...goOn(runsOn(now, nodes), over, nodes, turnTiers(mine, tiers, now).active), ...(over.harness && !over.node && { node: undefined }) }
         : {
             tier: await tierToSend(qc, tierOf(mine, tiers)),
             node: over.node || undefined,
@@ -263,7 +264,10 @@ export function ChatPage() {
             model: over.model || undefined,
             effort: over.effort || undefined,
           }),
-      cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
+      picked_node: !!over.node || undefined,
+      confirmed_host: mine.confirmedHost,
+      cwd_node: mine.cwdNode,
+      cwd: mine.cwd === undefined ? (from ? now?.CWD : undefined) : mine.cwd.trim() || ".",
       filed_in: id === NEW ? mine.filed?.id : undefined,
       permission_mode: mine.permission,
       quote: mine.quote?.id,

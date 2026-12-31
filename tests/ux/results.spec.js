@@ -49,11 +49,8 @@ for (const width of [390, 1440]) {
     const code = matters.filter({ hasText: "结算按钮不再错开" });
     await expect(matters).toHaveCount(2);
     await expect(code).toHaveAttribute("data-state", "unverified");
-    const unknown = page.locator("[data-task-group=unverified]");
-    await expect(unknown.locator("summary")).toContainText("未核实上线");
-    await expect(code).toBeHidden();
-    await unknown.locator("summary").click();
-    await expect(code).toContainText("已提交");
+    await expect(code.locator(".desk-primary")).toHaveText("手机和桌面都对齐了，还没上线");
+    await expect(code.locator(".desk-meta")).toContainText("未核实上线");
     await expect(code).toBeInViewport();
     await capture(page, "desk-commit-" + width);
 
@@ -232,6 +229,9 @@ for (const width of [1440, 390]) {
     const row = page.locator("[data-task-group=replied] [data-desk-matter]").filter({ hasText: title });
     await expect(row).toContainText(summary);
     await expect(row).toContainText("还没验证：" + unchecked);
+    const notes = row.locator(".desk-review");
+    await expect(notes).toHaveCount(2);
+    expect(await notes.evaluateAll(all => all.every(el => el.offsetWidth >= 60 && el.offsetTop === all[0].offsetTop))).toBe(true);
     await shots("evidence-home");
     await page.getByRole("link", { name: "打开事项页" }).click();
     const result = page.locator("[data-progress-board] [data-result]").filter({ hasText: title });
@@ -264,3 +264,45 @@ for (const width of [1440, 390]) {
     }
   });
 }
+
+for (const guarded of [false, true]) test(guarded ? "都看过了保留未逐项确认的交付并说明原因" : "都看过了包括折叠的交付，刷新后仍清空", async ({ page, request, hubHome, repo }) => {
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
+  git("init", "-q", "-b", "main");
+  const items = [];
+  const post = async (path, data) => {
+    const response = await request.post("/api/v1/" + path, { data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  for (const title of ["运单导出", "运单筛选", "运单打印", "运单详情"]) {
+    git("commit", "-qm", title, "--allow-empty");
+    const commit = git("rev-parse", "HEAD");
+    const mission_id = guarded && !items.length
+      ? (await post("missions", { title, goal: title, milestones: ["逐张核对运单"] })).mission.ID : undefined;
+    const material = { result: { title, summary: title + "已更新" }, products: [{ kind: "code", title, note: "已提交", commit }] };
+    const sent = await post("chat/send", { harness: "fake", cwd: repo, mission_id, prompt: title + " [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]" });
+    await expect.poll(async () => (await (await request.get("/api/v1/threads/" + sent.thread_id)).json()).thread.Status).toBe("completed");
+    items.unshift({ title, state: "live", version: "1.2", commit });
+  }
+  await mkdir(join(hubHome, "publishing"), { recursive: true });
+  await writeFile(join(hubHome, "publishing", "orders.json"), JSON.stringify({ items }));
+  const receipts = async () => (await (await request.get("/api/v1/progress")).json()).home.filter(item => item.released);
+  await expect.poll(async () => (await receipts()).length).toBe(4);
+  await page.goto("/");
+  await openBar(page);
+  const panel = page.locator("[data-work-panel]");
+  const group = panel.locator("[data-task-group=delivered]");
+  await expect(panel.locator(".ax-task-none")).toHaveText("没有要你定的，也没有在做的");
+  await expect(group.locator("[data-desk-matter]")).toHaveCount(3);
+  await group.getByRole("button", { name: "都看过了" }).click();
+  if (guarded) {
+    await expect(panel.getByRole("alert")).toContainText(/运单导出.*请逐项确认验收条件/);
+    await expect(group.locator("[data-desk-matter]")).toHaveText([/运单导出/]);
+    await capture(page, "not-reviewed");
+  } else await expect(group).toHaveCount(0);
+  expect((await receipts()).map(item => item.title)).toEqual(guarded ? ["运单导出"] : []);
+  await page.reload();
+  await openBar(page);
+  await expect(panel.locator(".ax-task-none")).toBeVisible();
+  await expect(group.locator("[data-desk-matter]")).toHaveCount(guarded ? 1 : 0);
+});

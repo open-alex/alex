@@ -12,6 +12,13 @@ function verified(fact: NonNullable<MilestoneView["verified"]>[number]) {
   return fact.live ? [t`已核对 · ${commit} 已上线`, fact.version].filter(Boolean).join(" ") : t`已核对 · ${commit} 已进入 ${branch}`;
 }
 
+export function reviewNotes(note: ReviewNote) {
+  const lines: string[] = [];
+  if (note.unchecked_note) lines.push(t`还没验证：${note.unchecked_note}`);
+  if (note.standards) lines.push(summary(note.standards));
+  return lines.concat(note.standards?.verified?.map(verified) ?? []);
+}
+
 export function ReviewLines({ note }: { note: ReviewNote }) {
   const report = note.standards && summary(note.standards);
   return <>
