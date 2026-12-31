@@ -107,6 +107,7 @@ func declarations() []declaration {
 				"type":     "object",
 				"required": []string{"query"},
 				"properties": map[string]any{
+					"openlark_source":  map[string]any{"type": "string", "description": "Only on an explicit request in the owner web chat, search this granted OpenLark MCP source online. Requires chat_id. Mutually exclusive with personal_archive. No fallback."},
 					"personal_archive": map[string]any{"type": "boolean", "description": "Search the private Hub archive instead of live bot data, only when requested in the owner web chat."},
 					"chat_id":          map[string]any{"type": "string", "description": "Search up to 50 recent messages in this chat. Most connections cannot search across chats and need it: searched=false means that nothing was searched, not that nothing was found. External sessions are limited to their own chat."},
 					"query":            map[string]any{"type": "string"},

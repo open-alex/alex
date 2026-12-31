@@ -16,6 +16,7 @@ import (
 )
 
 type archiveRequest struct {
+	Review, NoteID                      string
 	Summary, Transfer, Chat, Connection string
 	Action, ID, Name, Pin, Query, Key   string
 	Node                                domain.NodeID
@@ -24,12 +25,19 @@ type archiveRequest struct {
 	Harness                             domain.HarnessKind
 	Executor                            domain.NodeID
 }
+type personalCitation struct {
+	Source, Name, NoteID, Key, Content, Kind, Object, Chat, Sender, Revision, Excerpt string
+	At                                                                                int64
+}
 type archiveView struct {
-	Names   []string
-	Sources []store.PersonalSource
-	Devices []deviceChoice
-	Preview *larkarchive.Binding
-	Records []store.PersonalRecord
+	Notes      []personalCitation
+	Live       []larkarchive.Record
+	Incomplete bool
+	Names      []string
+	Sources    []store.PersonalSource
+	Devices    []deviceChoice
+	Preview    *larkarchive.Binding
+	Records    []store.PersonalRecord
 }
 type deviceChoice struct {
 	ID   domain.NodeID
@@ -68,6 +76,21 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		return view, e
 	}
 	switch q.Action {
+	case "library":
+		view.Notes = []personalCitation{}
+		for _, source := range list {
+			rows, err := h.vault.PersonalNotes(ctx, source, q.Query, "", 50-len(view.Notes), h.now())
+			if err != nil {
+				return archiveView{}, err
+			}
+			for _, r := range rows {
+				view.Notes = append(view.Notes, personalCitation{Source: source.ID, Name: source.Binding.Name, NoteID: r.NoteID, Key: r.Key, Content: r.Draft, Kind: r.Kind, Object: r.ID, Chat: r.Chat, Sender: r.Sender, Revision: r.Revision, Excerpt: shorten(r.Text, 1600), At: r.At})
+			}
+			if len(view.Notes) >= 50 {
+				break
+			}
+		}
+		return view, nil
 	case "list":
 	case "sources":
 		if q.Node == "" {
@@ -129,6 +152,20 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			return view, sql.ErrNoRows
 		}
 		switch q.Action {
+		case "keep-note", "remove-note":
+			if q.Action == "keep-note" && q.NoteID != "" || q.Action == "remove-note" && q.NoteID == "" {
+				return view, store.ErrPersonalChanged
+			}
+			return view, h.vault.ReviewPersonal(ctx, s, q.Key, q.Review, q.NoteID, h.now())
+		case "online":
+			result, err := onlineMessages(ctx, h, s, q.Query, q.Chat, 10, false)
+			view.Live, view.Incomplete = result.Records, result.Incomplete
+			return view, err
+		case "allow-online", "deny-online":
+			s.Online = q.Action == "allow-online"
+			if s.Online && (!s.Agent || !onlineSource(s)) {
+				return view, store.ErrPersonalChanged
+			}
 		case "search":
 			view.Records, e = h.vault.PersonalSearch(ctx, s, q.Query, false, h.now())
 			return view, e
@@ -140,10 +177,12 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		case "pause", "resume":
 			s.Enabled = q.Action == "resume"
 			s.Resuming = s.Enabled
+			s.Online = false
 			s.Rule = store.PersonalRule{}
 		case "allow", "deny":
 			s.Agent = q.Action == "allow"
 			if !s.Agent {
+				s.Online = false
 				s.Rule = store.PersonalRule{}
 			}
 		case "stop":
@@ -151,7 +190,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		case "rule":
 			rule := q.Rule
 			if !s.Agent || !s.Enabled || s.Gap || s.Resuming || s.Problem != "" || s.Updated == 0 || rule.Chat == "" || rule.Sender == "" || rule.Sender == s.Binding.Account ||
-				strings.TrimSpace(rule.Instruction) == "" || len(rule.Instruction) > 2000 || !s.Binding.Allows(larkarchive.Record{Kind: "message", Chat: rule.Chat}) ||
+				strings.TrimSpace(rule.Instruction) == "" || len(rule.Instruction) > 2000 || !s.Permits(larkarchive.Record{Kind: "message", Chat: rule.Chat}) ||
 				q.Executor == "" || !archiveHarness(q.Harness) {
 				return view, say.Errorf("请先开启授权，选定一条对方发来的消息、执行设备和任务")
 			}
@@ -175,7 +214,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 				return view, err
 			}
 			for _, r := range records {
-				if r.Key == q.Key && !r.Metadata && (r.Task == "" || r.Task == "review" || r.Task == "draft") {
+				if r.Key == q.Key && !r.Metadata && r.NoteID == "" && (r.Task == "" || r.Task == "review" || r.Task == "draft") {
 					return view, draftPersonal(ctx, h, s, r, store.PersonalRule{Executor: q.Executor, Harness: q.Harness, Instruction: "提炼为一条私有知识候选。区分已确认事实、推测和待核对信息。"})
 				}
 			}
@@ -194,6 +233,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 	}
 	for i := range view.Sources {
 		view.Sources[i].Cursor = ""
+		view.Sources[i].DeniedChats = nil
 	}
 	devices, e := h.store.ListNodes(ctx)
 	for _, n := range devices {
@@ -243,12 +283,8 @@ func draftPersonal(ctx context.Context, h *Hub, s store.PersonalSource, r store.
 // owner DM through a bot still isn't a private web conversation.
 func (c *builtinCall) searchPersonal(ctx context.Context, query, chat string, limit int) (any, error) {
 	h := c.g.hub
-	if h == nil || h.vault == nil || !c.g.maySearchArchive(ctx, c.sess, c.th, c.trustDomain) || !h.extensionOwner(ctx, c.sess) {
+	if !c.privateFeishuAllowed(ctx) {
 		return nil, say.Errorf("仅本人网页对话能查个人档案")
-	}
-	origin, err := h.store.GetChat(ctx, c.th.ChatID)
-	if err != nil || origin.Channel != "web" {
-		return nil, say.Errorf("个人档案不能带到其他渠道")
 	}
 	list, e := h.vault.PersonalSources(ctx)
 	if e != nil {

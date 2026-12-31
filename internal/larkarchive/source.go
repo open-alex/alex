@@ -59,13 +59,14 @@ type Record struct {
 	Deleted, Incoming, Live, Metadata            bool
 }
 type Page struct {
-	Part     string   `json:",omitempty"`
-	Coverage Coverage `json:",omitempty"`
-	Binding  Binding
-	Next     string
-	Records  []Record
-	Gap      bool
-	More     bool
+	WithdrawnChats []string `json:",omitempty"`
+	Part           string   `json:",omitempty"`
+	Coverage       Coverage `json:",omitempty"`
+	Binding        Binding
+	Next           string
+	Records        []Record
+	Gap            bool
+	More           bool
 }
 type SDKReader func(context.Context, Config, string) (Page, error)
 
@@ -136,20 +137,28 @@ func configured(dir string) ([]Config, error) {
 	return sources, nil
 }
 
-func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, error) {
+func localSource(dir, name string) (Config, error) {
 	sources, e := configured(dir)
-	if e != nil || q.Name == "" {
-		return Page{}, ErrSource
+	if e != nil || name == "" {
+		return Config{}, ErrSource
 	}
 	var src Config
 	for _, s := range sources {
-		if s.Name == q.Name {
+		if s.Name == name {
 			src = s
 			break
 		}
 	}
 	if len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Name == "" || (src.Tenant == "") != (src.Account == "") {
-		return Page{}, ErrSource
+		return Config{}, ErrSource
+	}
+	return src, nil
+}
+
+func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, error) {
+	src, e := localSource(dir, q.Name)
+	if e != nil {
+		return Page{}, e
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/larkarchive"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -24,6 +25,19 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 		for i := range p.Records {
 			p.Records[i].Live = false
 		}
+	}
+	for _, chat := range p.WithdrawnChats {
+		if chat == "" || s.DeniedChats[chat] || !s.Binding.Allows(larkarchive.Record{Kind: "message", Chat: chat}) {
+			continue
+		}
+		if s.DeniedChats == nil {
+			s.DeniedChats = map[string]bool{}
+		}
+		s.DeniedChats[chat] = true
+		if s.Rule.Chat == chat {
+			s.Rule = store.PersonalRule{}
+		}
+		s.Epoch = domain.NewID("grant")
 	}
 	s.Cursor = p.Next
 	s.Gap = s.Gap || p.Gap

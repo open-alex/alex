@@ -2183,6 +2183,14 @@ msgstr "This instance’s API only."
 msgid "仅本人和当前对话的 Agent 可见"
 msgstr "Visible only to you and the agent in this conversation"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "仅本人和获授权的网页 Agent 可读"
+msgstr "Only you and your authorized web agent can read this"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。"
+msgstr "Only you and your authorized web agent can read these notes. When a recall, edit, or expiry reaches the archive, the linked note becomes unavailable."
+
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 msgstr "Only you can see this. Opening this page summarizes your private chats and missions. No model calls, saved reports or notifications."
@@ -2518,6 +2526,7 @@ msgstr "Session tool bridge"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/Subtasks.tsx
+#: src/pages/PersonalFeishu.tsx
 msgid "会话编号"
 msgstr "Session ID"
 
@@ -4983,6 +4992,10 @@ msgstr "If you cancel, it will not start automatically when the condition is met
 msgid "取消导入"
 msgstr "Cancel import"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "取消收录，保留原文"
+msgstr "Remove note, keep original"
+
 #: src/components/MissionReview.tsx
 msgid "取消标记"
 msgstr "Unmark"
@@ -5068,6 +5081,10 @@ msgstr "{queued} more are queued and start as usual after the restart."
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "plus {0} waiting for you"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "另行允许本人网页 Agent 按会话在线查询"
+msgstr "Also allow my web agent to search individual chats online"
 
 #: src/pages/ProjectRecognition.tsx
 msgid "只作资料关联，不会让对话进那些目录做事。拿不准的留给你确认。"
@@ -5159,6 +5176,10 @@ msgstr "Only for this conversation, from your next message on. If you allow more
 msgid "只改这条新对话，直到你换回来"
 msgstr "Applies only to this new conversation until you change it."
 
+#: src/pages/PersonalFeishu.tsx
+msgid "只显示已核实的部分结果。"
+msgstr "Only verified results are shown."
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
 msgstr "Only files in the original directory will change. No merge, commit, push or deployment. Files will be backed up on the device before replacement or deletion."
@@ -5182,6 +5203,10 @@ msgstr "Only a local model that passes the topic test can group automatically. O
 #: src/pages/ProfileEditor.tsx
 msgid "只查"
 msgstr "Only reads"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
+msgstr "Search a single chat within the authorized history period. Results stay out of the archive and rules. The collecting device must be online with read-only MCP configured."
 
 #: src/pages/ProjectForm.tsx
 msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目页点「建目录」。"
@@ -6050,6 +6075,18 @@ msgstr "Waiting for the model to go on, nothing for {silence}"
 #: src/pages/RepositoryTreeView.tsx
 msgid "在线"
 msgstr "Online"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "在线关键词"
+msgstr "Online search terms"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "在线搜索 · OpenLark MCP"
+msgstr "Search online · OpenLark MCP"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "在线查询"
+msgstr "Search online"
 
 #: src/pages/health/HealthPage.tsx
 #: src/pages/SkillCard.tsx
@@ -7405,6 +7442,10 @@ msgstr "Reviewed {n} / {total}"
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "Verified; not sent again"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "已核对，收录为飞书私有知识"
+msgstr "Verified against the original. Save as a private Feishu note"
 
 #. placeholder {0}: last.checked
 #: src/pages/KnowledgePatrol.tsx
@@ -9573,6 +9614,7 @@ msgstr "Search repositories or paste a path"
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfilePicks.tsx
 #: src/shell/CommandPalette.tsx
 msgid "搜索"
@@ -9660,6 +9702,10 @@ msgstr "Search the knowledge base"
 msgid "搜索飞书消息"
 msgstr "Search Feishu messages"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "搜索飞书私有知识"
+msgstr "Search private Feishu notes"
+
 #: src/components/home/SaidRow.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
@@ -9695,6 +9741,10 @@ msgstr "Revoke and clear knowledge"
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"
 msgstr "Undo"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "撤销 Agent 在线查询"
+msgstr "Revoke agent access to online search"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "撤销 Agent 访问并停止规则"
@@ -11502,6 +11552,10 @@ msgstr "Verify and install"
 msgid "核对「{name}」"
 msgstr "Check “{name}”"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "核对原文片段"
+msgstr "Check the original excerpt"
+
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "核对失败"
 msgstr "Check failed"
@@ -12451,6 +12505,10 @@ msgstr "No matching subdirectories"
 #: src/components/topics/TopicMenu.tsx
 msgid "没有匹配的对话"
 msgstr "No matching chats"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "没有匹配的已审核知识。可在渠道页核对原文后收录。"
+msgstr "No matching reviewed notes. Review the original on the Channels page to add one."
 
 #: src/components/models/CatalogDialog.tsx
 msgid "没有匹配的模型。"
@@ -16638,6 +16696,10 @@ msgstr "Questions in this conversation"
 msgid "这次 {0} 启动。"
 msgstr " Last started {0}."
 
+#: src/pages/PersonalFeishu.tsx
+msgid "这次在线查询没有匹配记录。"
+msgstr "No matches in this online search."
+
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"
 msgstr "There was nothing to note this time."
@@ -17609,6 +17671,10 @@ msgstr "Feishu has no account yet"
 #: src/components/home/HomeNotices.tsx
 msgid "飞书没连上：{0}"
 msgstr "Feishu is not connected: {0}"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "飞书私有知识"
+msgstr "Private Feishu notes"
 
 #: src/components/TriggerDrawer.tsx
 msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"

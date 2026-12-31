@@ -13,7 +13,7 @@ type Binding = {
 type Device = { ID: string; Name: string };
 type Source = {
   ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
-  Agent: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
+  Agent: boolean; Online: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
   Coverage?: {
     Sequence: string; Head: string; HistoryPending: boolean; HistoryPages: number;
     Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;
@@ -22,11 +22,16 @@ type Source = {
   Rule: { Chat: string; Sender: string; Instruction: string; Executor: string; Harness: string };
 };
 type Entry = {
+  Review?: string; NoteID?: string; Revision?: string;
   Transfer: { ID: string; By: string; Room: string; Chat: string; Summary: string; Until: number; Receipt: string };
   Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
 };
-type View = { Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+type Citation = {
+  Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;
+  Kind: string; Chat: string; Sender: string; Revision: string; At: number; Excerpt: string;
+};
+type View = { Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
 type Input = { Action: string; [name: string]: unknown };
 function request(data: Input) {
   return reqJSON<View>("/api/v1/channels/feishu/personal", {
@@ -104,6 +109,67 @@ function SourceProgress({ source: s }: { source: Source }) {
   </div>;
 }
 
+/** Explicit opt-in for a live read. Results never enter the stored list. */
+function OnlineSearch({ source: s, change, busy }: { source: Source; change: (action: string) => void; busy: boolean }) {
+  const [query, setQuery] = useState("");
+  const [chat, setChat] = useState("");
+  const live = useMutation({ mutationFn: () => request({ Action: "online", ID: s.ID, Query: query.trim(), Chat: chat.trim() }), retry: false, gcTime: 0 });
+  return <details className={small} onToggle={e => { if (!e.currentTarget.open) live.reset(); }}>
+    <summary className="cursor-pointer text-[var(--ink-2)]">{t`在线搜索 · OpenLark MCP`}</summary>
+    <div className="mt-2 grid gap-2">
+      <p>{t`只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。`}</p>
+      <form className={line} onSubmit={e => { e.preventDefault(); live.mutate(); }}>
+        <input className={field} aria-label={t`会话编号`} placeholder={t`会话编号`} value={chat} onChange={e => { setChat(e.target.value); live.reset(); }} />
+        <input className={field} aria-label={t`在线关键词`} placeholder={t`在线关键词`} value={query} onChange={e => { setQuery(e.target.value); live.reset(); }} />
+        <Button size="sm" type="submit" disabled={!chat.trim() || !query.trim()} loading={live.isPending}>{t`在线查询`}</Button>
+      </form>
+      {live.error && <p role="alert">{live.error.message}</p>}
+      {live.data?.Incomplete && <p role="status">{t`只显示已核实的部分结果。`}</p>}
+      {live.data?.Live?.length === 0 && !live.data.Incomplete && <p>{t`这次在线查询没有匹配记录。`}</p>}
+      {live.data?.Live?.map(r => <div key={r.ID}>
+        <p>{date(r.At)} · {r.Chat} · {r.Sender} · {r.ID}</p>
+        <p className="whitespace-pre-wrap text-[var(--ink)]">{r.Text}</p>
+      </div>)}
+      {s.Agent && <div><Button size="sm" variant="secondary" disabled={busy} onClick={() => change(s.Online ? "deny-online" : "allow-online")}>
+        {s.Online ? t`撤销 Agent 在线查询` : t`另行允许本人网页 Agent 按会话在线查询`}
+      </Button></div>}
+    </div>
+  </details>;
+}
+
+export function PersonalKnowledge() {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  const notes = useQuery({
+    queryKey: ["personal-feishu-library", query],
+    queryFn: () => request({ Action: "library", Query: query }),
+    enabled: open, gcTime: 0, retry: false, refetchInterval: open ? 15000 : false,
+  });
+  const remove = useMutation({
+    mutationFn: (n: Citation) => request({ Action: "remove-note", ID: n.Source, Key: n.Key, NoteID: n.NoteID }),
+    onSettled: () => void notes.refetch(),
+  });
+  return <details className="mb-3 rounded-xl border border-[var(--hairline)] p-3" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm font-medium">{t`飞书私有知识`}</summary>
+    {open && <div className="mt-2 grid gap-2">
+      <p className={small}>{t`仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。`}</p>
+      <form className={line} onSubmit={e => { e.preventDefault(); setQuery(text.trim()); }}>
+        <input className={field} aria-label={t`搜索飞书私有知识`} placeholder={t`搜索飞书私有知识`} value={text} onChange={e => setText(e.target.value)} />
+        <Button size="sm" type="submit">{t`搜索`}</Button>
+      </form>
+      {(notes.error || remove.error) && <p role="alert" className={small}>{(notes.error || remove.error)?.message}</p>}
+      {!notes.error && notes.data?.Notes?.length === 0 && <p className={small}>{t`没有匹配的已审核知识。可在渠道页核对原文后收录。`}</p>}
+      {!notes.error && notes.data?.Notes?.map(n => <article key={n.NoteID} className="grid min-w-0 gap-1.5 border-t border-[var(--hairline)] py-2 [overflow-wrap:anywhere]">
+        <p className="whitespace-pre-wrap text-sm">{n.Content}</p>
+        <div className={small}>{n.Name} · {date(n.At)} · {n.Chat || n.Kind} · {n.Sender} · {n.Object} {n.Revision}</div>
+        <details className={small}><summary className="cursor-pointer">{t`核对原文片段`}</summary><p className="whitespace-pre-wrap">{n.Excerpt}</p></details>
+        <div><Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(n)}>{t`取消收录，保留原文`}</Button></div>
+      </article>)}
+    </div>}
+  </details>;
+}
+
 function Archive({ source: s, devices, refresh }: { source: Source; devices: Device[]; refresh: () => void }) {
   const [forget, setForget] = useState(false);
   const [text, setText] = useState("");
@@ -153,6 +219,8 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
         <Button size="sm" disabled={busy} onClick={() => send("stop")}>{t`停止规则`}</Button>
       </div>}
     </div>}
+    {s.Binding.Provider === "openlark" && s.Binding.HistoryDays > 0 && s.Enabled && !s.Resuming &&
+      <OnlineSearch source={s} change={send} busy={busy} />}
     <form className={line} onSubmit={e => { e.preventDefault(); setPicked(""); search.mutate(text); }}>
       <input className={field + " min-w-0 flex-1"} aria-label={t`搜索个人档案`} placeholder={t`正文、会话或发送人编号，留空查最近记录`} value={text} onChange={e => setText(e.target.value)} />
       <Button size="sm" type="submit" loading={search.isPending}>{t`查档案`}</Button>
@@ -164,9 +232,14 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
       <p className="max-h-48 overflow-auto whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{r.Text}</p>
       {r.Draft && <p className="whitespace-pre-wrap rounded-lg bg-[var(--sunken)] p-2 text-sm [overflow-wrap:anywhere]">{t`私有草稿`} · {r.Draft}</p>}
       {["running","extracting","pending","review"].includes(r.Task) && <p className={small}>{r.Task === "review" ? t`请本人核对` : t`等待处理结果，请稍后重新查询`}</p>}
+      {r.NoteID ? <div><Button size="sm" variant="secondary" disabled={busy} onClick={() => send("remove-note", { Key: r.Key, NoteID: r.NoteID })}>{t`取消收录，保留原文`}</Button></div> :
+        s.Agent && r.Review && !s.Gap && !s.Resuming && !s.Partial && <div className={line}>
+          <Button size="sm" disabled={busy} onClick={() => send("keep-note", { Key: r.Key, Review: r.Review })}>{t`已核对，收录为飞书私有知识`}</Button>
+          <span className={small}>{t`仅本人和获授权的网页 Agent 可读`}</span>
+        </div>}
       {s.Agent && <Transfer entry={r} busy={busy} send={(op, args) => send(op, { ...args, Key: r.Key, Query: search.variables || "" })} />}
       {s.Agent && !r.Metadata && ["", "draft", "review"].includes(r.Task) && <div className={line}>
-        <Button size="sm" variant="secondary" disabled={busy || !executor} onClick={() => send("extract", { Executor: executor, Harness: harness, Key: r.Key, Query: search.variables || "" })}>{t`提炼这条记录`}</Button>
+        <Button size="sm" variant="secondary" disabled={busy || !executor || !!r.NoteID} onClick={() => send("extract", { Executor: executor, Harness: harness, Key: r.Key, Query: search.variables || "" })}>{t`提炼这条记录`}</Button>
         {r.Incoming && s.Enabled && !s.Resuming && !s.Problem && !s.Partial && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
       </div>}
       {picked === r.Key && s.Agent && !s.Rule.Chat && <div className={line}>

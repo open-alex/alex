@@ -2183,6 +2183,14 @@ msgstr "仅支持当前实例的接口。"
 msgid "仅本人和当前对话的 Agent 可见"
 msgstr "仅本人和当前对话的 Agent 可见"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "仅本人和获授权的网页 Agent 可读"
+msgstr "仅本人和获授权的网页 Agent 可读"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。"
+msgstr "仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。"
+
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 msgstr "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
@@ -2518,6 +2526,7 @@ msgstr "会话工具桥接"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/Subtasks.tsx
+#: src/pages/PersonalFeishu.tsx
 msgid "会话编号"
 msgstr "会话编号"
 
@@ -4983,6 +4992,10 @@ msgstr "取消后不会在条件满足时自动开始，已有工作和记录会
 msgid "取消导入"
 msgstr "取消导入"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "取消收录，保留原文"
+msgstr "取消收录，保留原文"
+
 #: src/components/MissionReview.tsx
 msgid "取消标记"
 msgstr "取消标记"
@@ -5068,6 +5081,10 @@ msgstr "另有 {queued} 件在排队，重启完照常开始。"
 #: src/components/home/Steps.tsx
 msgid "另等你批准 {0}"
 msgstr "另等你批准 {0}"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "另行允许本人网页 Agent 按会话在线查询"
+msgstr "另行允许本人网页 Agent 按会话在线查询"
 
 #: src/pages/ProjectRecognition.tsx
 msgid "只作资料关联，不会让对话进那些目录做事。拿不准的留给你确认。"
@@ -5159,6 +5176,10 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 msgid "只改这条新对话，直到你换回来"
 msgstr "只改这条新对话，直到你换回来"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "只显示已核实的部分结果。"
+msgstr "只显示已核实的部分结果。"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
 msgstr "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
@@ -5182,6 +5203,10 @@ msgstr "只有通过话题测试的本机模型才能自动归类。其他情况
 #: src/pages/ProfileEditor.tsx
 msgid "只查"
 msgstr "只查"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
+msgstr "只查指定会话和已授权的历史时段。结果不加入档案，也不触发规则。需要采集设备在线并配置只读 MCP。"
 
 #: src/pages/ProjectForm.tsx
 msgid "只用来归类对话和事项。每条对话的文件各放各的，互相看不到。要放在一起时，到项目页点「建目录」。"
@@ -6050,6 +6075,18 @@ msgstr "在等模型接着写，{silence} 没有动静"
 #: src/pages/RepositoryTreeView.tsx
 msgid "在线"
 msgstr "在线"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "在线关键词"
+msgstr "在线关键词"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "在线搜索 · OpenLark MCP"
+msgstr "在线搜索 · OpenLark MCP"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "在线查询"
+msgstr "在线查询"
 
 #: src/pages/health/HealthPage.tsx
 #: src/pages/SkillCard.tsx
@@ -7405,6 +7442,10 @@ msgstr "已核对 {n} / {total}"
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "已核对，不重发"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "已核对，收录为飞书私有知识"
+msgstr "已核对，收录为飞书私有知识"
 
 #. placeholder {0}: last.checked
 #: src/pages/KnowledgePatrol.tsx
@@ -9573,6 +9614,7 @@ msgstr "搜仓库或粘贴路径"
 #: src/components/shell/Phone.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfilePicks.tsx
 #: src/shell/CommandPalette.tsx
 msgid "搜索"
@@ -9660,6 +9702,10 @@ msgstr "搜索知识库"
 msgid "搜索飞书消息"
 msgstr "搜索飞书消息"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "搜索飞书私有知识"
+msgstr "搜索飞书私有知识"
+
 #: src/components/home/SaidRow.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
@@ -9695,6 +9741,10 @@ msgstr "撤权并清除知识"
 #: src/components/shell/TabStrip.tsx
 msgid "撤销"
 msgstr "撤销"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "撤销 Agent 在线查询"
+msgstr "撤销 Agent 在线查询"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "撤销 Agent 访问并停止规则"
@@ -11502,6 +11552,10 @@ msgstr "校验并安装"
 msgid "核对「{name}」"
 msgstr "核对「{name}」"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "核对原文片段"
+msgstr "核对原文片段"
+
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "核对失败"
 msgstr "核对失败"
@@ -12451,6 +12505,10 @@ msgstr "没有匹配的子目录"
 #: src/components/topics/TopicMenu.tsx
 msgid "没有匹配的对话"
 msgstr "没有匹配的对话"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "没有匹配的已审核知识。可在渠道页核对原文后收录。"
+msgstr "没有匹配的已审核知识。可在渠道页核对原文后收录。"
 
 #: src/components/models/CatalogDialog.tsx
 msgid "没有匹配的模型。"
@@ -16638,6 +16696,10 @@ msgstr "这条对话里的提问"
 msgid "这次 {0} 启动。"
 msgstr "这次 {0} 启动。"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "这次在线查询没有匹配记录。"
+msgstr "这次在线查询没有匹配记录。"
+
 #: src/components/Meet.tsx
 msgid "这次没有听到可以记下的。"
 msgstr "这次没有听到可以记下的。"
@@ -17609,6 +17671,10 @@ msgstr "飞书没填账号"
 #: src/components/home/HomeNotices.tsx
 msgid "飞书没连上：{0}"
 msgstr "飞书没连上：{0}"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "飞书私有知识"
+msgstr "飞书私有知识"
 
 #: src/components/TriggerDrawer.tsx
 msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"
