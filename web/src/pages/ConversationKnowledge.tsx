@@ -18,6 +18,7 @@ type Point = {
   Local: boolean;
   Project: string;
   Title: string;
+  Subject: string;
   At: string;
   Used: string;
   Previous: string;
@@ -113,7 +114,7 @@ export function ConversationKnowledge() {
     (p) =>
       (filter === "all" ||
         (filter === "current" ? p.State === "active" : pending(p))) &&
-      [p.Text, p.Title, p.Project, kind[p.Kind]]
+      [p.Text, p.Subject, p.Title, p.Project, kind[p.Kind]]
         .join(" ")
         .toLowerCase()
         .includes(term.trim().toLowerCase()),
@@ -167,7 +168,7 @@ export function ConversationKnowledge() {
       )}
       {v && (
         <div className="mt-4 grid min-w-0 gap-3">
-          <p>{t`自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。全局偏好须你确认。`}</p>
+          <p>{t`自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。成果摘录和全局偏好须你确认。`}</p>
           {!v.Model && (
             <p>{t`请先在模型页启用本机分类器。不会转发到其他模型。`}</p>
           )}
@@ -205,9 +206,14 @@ export function ConversationKnowledge() {
                       ? t`本人对话`
                       : p.Local
                         ? t`仅本话题`
-                        : p.Project || p.Title}{" "}
+                        : p.Project || t`仅本话题`}{" "}
                     · {status[p.State]} · {date(p.At)}
                   </div>
+                  {p.Subject && (
+                    <p className="mt-2 font-medium" data-learning-subject="">
+                      {p.Subject}
+                    </p>
+                  )}
                   <p className="my-2 whitespace-pre-wrap">{p.Text}</p>
                   {p.Original && (
                     <p className={muted}>

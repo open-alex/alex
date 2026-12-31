@@ -15318,8 +15318,8 @@ msgid "自动提取新对话"
 msgstr "Automatically learn from new conversations"
 
 #: src/pages/ConversationKnowledge.tsx
-msgid "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。全局偏好须你确认。"
-msgstr "Alex uses your new messages and results with verification notes. Clear requirements apply to related discussions in the same project. If the project is unclear, they stay in the original topic. You confirm global preferences."
+msgid "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。成果摘录和全局偏好须你确认。"
+msgstr "Alex uses your new messages and results with verification notes. Clear requirements apply to related discussions in the same project. If the project is unclear, they stay in the original topic. Result excerpts and global preferences require your confirmation."
 
 #: src/pages/ProjectCheck.tsx
 msgid "自动检查"
