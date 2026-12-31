@@ -78,7 +78,7 @@ func TestExecutorNeedsHostChoice(t *testing.T) {
 				body["node"], body["picked_node"] = "mac", true
 			}
 			c := wantHostChoice(t, h, body)
-			if c.Harness != "cc" || len(c.Hosts) != 1 || c.Hosts[0].Node != "macbook-pro" || c.Hosts[0].Dir != "/work/far" {
+			if !strings.Contains(c.Reason, "没有装 Claude Code") || c.Harness != "cc" || len(c.Hosts) != 1 || c.Hosts[0].Node != "macbook-pro" || c.Hosts[0].Dir != "/work/far" {
 				t.Fatal(c)
 			}
 			far.none(t)
@@ -88,9 +88,12 @@ func TestExecutorNeedsHostChoice(t *testing.T) {
 			}
 			body["harness"], body["node"], body["picked_node"], body["confirmed_host"] = c.Harness, c.Hosts[0].Node, true, true
 			far.drop()
-			if c := wantHostChoice(t, h, body); len(c.Hosts) != 0 {
-				t.Fatal(c)
+			w := webCall(t, h, "POST", "/api/v1/chat/send", body, viaDomain)
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "macbook-pro 不在线") || !strings.Contains(w.Body.String(), "等它连上后再发一次") {
+				t.Fatalf("%d %s", w.Code, w.Body)
 			}
+			far.none(t)
+			mac.noMore(2)
 			far.connect()
 			res := mustSend(t, h, body)
 			if got := far.rest(1); got.Harness != "cc" || got.CWD != "/work/far" || got.ResumeRef != "" || !strings.Contains(got.LedgerBlock, "记录初始需求") || !strings.Contains(res.Notice, "换了设备") {
@@ -177,4 +180,18 @@ func TestHostChangeWaitsForActiveTurn(t *testing.T) {
 		t.Fatal(got)
 	}
 	mac.noMore(1)
+}
+
+func TestExecutorChoiceKeepsPermissionRemedy(t *testing.T) {
+	h := privateTestHub(t)
+	old := newStopDevice(t, h, "old", runs(domain.HarnessCC, domain.HarnessCodex), func(d *stopDevice, _ *domain.Node) { d.old = true })
+	other := newStopDevice(t, h, "other", runs(domain.HarnessCodex))
+	a := tell(t, h, "", "整理清单", map[string]any{"node": "old", "harness": "cc", "permission_mode": "default"})
+	old.rest(1)
+	c := wantHostChoice(t, h, map[string]any{"thread_id": a.ThreadID, "prompt": "继续", "harness": "codex"})
+	if !strings.Contains(c.Reason, "先更新这台设备，或者在网页上换一档权限再发") || len(c.Hosts) != 1 || c.Hosts[0].Node != "other" {
+		t.Fatalf("%+v", c)
+	}
+	old.noMore(1)
+	other.none(t)
 }

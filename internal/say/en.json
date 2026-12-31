@@ -1,12 +1,10 @@
 {
-  " 目前没有可选设备，请稍后再试。": " No devices are available. Try again later.",
   "换了设备，两边的分支、提交或本地改动不一致，未同步工作区": "the device changed and the branches, commits or local changes differ. The working trees were not synchronized",
   "另选目录或不带项目": "choose another directory or leave the project behind",
   "不带项目": "no project",
   " 请选设备：%s。换机会新开会话，带上摘要，不会复制本地文件。": " Choose a device: %s. Switching starts a new session with a summary. Local files stay behind.",
   " 当前仍在 %s。": " Still on %s.",
   "所选设备与消息里指定的执行设备不同。": "The selected device differs from the executor host in your message.",
-  "%s 现在不能用 %s 执行这一轮。": "%s cannot run this turn with %s right now.",
   "%s 上没有找到与 %s 对应的仓库目录。": "No matching checkout on %s was found for %s.",
   "主选在可用设备上暂时无法接手，本次使用备用模型 %s。": "The first choice is unavailable on eligible devices. Using fallback %s for this turn.",
   "%s 不支持所选型号或思考强度，请更换模型或选择其他设备": "%s does not support this model or reasoning effort. Choose another model or device.",

@@ -194,7 +194,7 @@ func mappedDirectory(ctx context.Context, h *Hub, req *SendRequest, last domain.
 		return nil, err
 	}
 	if at.dir == "" {
-		return nil, chooseHost(ctx, h, *req, last, say.T("%s 上没有找到与 %s 对应的仓库目录。", nameOfDevice(ctx, h, to), source), last.NodeID, to)
+		return nil, chooseHost(ctx, h, *req, last, say.Errorf("%s 上没有找到与 %s 对应的仓库目录。", nameOfDevice(ctx, h, to), source), last.NodeID, to)
 	}
 	if different {
 		req.executorSwitchReason = say.T("换了设备，两边的分支、提交或本地改动不一致，未同步工作区")

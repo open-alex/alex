@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -41,9 +40,6 @@ func (c *hostChoice) Error() string {
 			dir = say.T("不带项目")
 		}
 		names = append(names, o.Node+" · "+dir)
-	}
-	if len(names) == 0 {
-		return c.Reason + say.T(" 目前没有可选设备，请稍后再试。")
 	}
 	return c.Reason + say.T(" 请选设备：%s。换机会新开会话，带上摘要，不会复制本地文件。", strings.Join(names, say.T("、")))
 }
@@ -77,10 +73,10 @@ func hostFits(ctx context.Context, h *Hub, req SendRequest, id domain.NodeID) er
 	return err
 }
 
-func chooseHost(ctx context.Context, h *Hub, req SendRequest, last domain.Session, reason string, only ...domain.NodeID) error {
+func chooseHost(ctx context.Context, h *Hub, req SendRequest, last domain.Session, cause error, only ...domain.NodeID) error {
 	current := nameOfDevice(ctx, h, last.NodeID)
 	req.Harness = cmp.Or(req.Harness, last.Harness)
-	choice := &hostChoice{Reason: reason + say.T(" 当前仍在 %s。", current), Current: current, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Hosts: []hostOption{}}
+	choice := &hostChoice{Reason: failureReason(ctx, h, cause) + say.T(" 当前仍在 %s。", current), Current: current, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Hosts: []hostOption{}}
 	nodes, err := h.store.ListNodes(ctx)
 	if err != nil {
 		return err
@@ -99,6 +95,9 @@ func chooseHost(ctx context.Context, h *Hub, req SendRequest, last domain.Sessio
 		}
 		choice.Hosts = append(choice.Hosts, hostOption{n.Name, dir})
 	}
+	if len(choice.Hosts) == 0 {
+		return cause
+	}
 	return choice
 }
 
@@ -107,7 +106,7 @@ func chooseHost(ctx context.Context, h *Hub, req SendRequest, last domain.Sessio
 func whereItRuns(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) error {
 	to := nodeNamed(ctx, h, req.NodeName)
 	if req.PickedNode && to != "" && !anyOf(req.Nodes).has(to) {
-		return chooseHost(ctx, h, *req, last, say.T("所选设备与消息里指定的执行设备不同。"), append(slices.Clone(req.Nodes), to)...)
+		return chooseHost(ctx, h, *req, last, say.Errorf("所选设备与消息里指定的执行设备不同。"), append(slices.Clone(req.Nodes), to)...)
 	}
 	if req.PickedNode && to != "" {
 		req.Nodes = []domain.NodeID{to}
@@ -122,8 +121,12 @@ func whereItRuns(ctx context.Context, h *Hub, req *SendRequest, last domain.Sess
 	}
 	want := *req
 	want.Harness = cmp.Or(want.Harness, last.Harness)
-	if _, err := selectNow(ctx, h, to, want.Harness, want.Labels, nil); err != nil || hostFits(ctx, h, want, to) != nil {
-		return chooseHost(ctx, h, want, last, say.T("%s 现在不能用 %s 执行这一轮。", nameOfDevice(ctx, h, to), feishu.FriendlyHarnessName(string(want.Harness))))
+	_, err := selectNow(ctx, h, to, want.Harness, want.Labels, nil)
+	if err == nil {
+		err = hostFits(ctx, h, want, to)
+	}
+	if err != nil {
+		return chooseHost(ctx, h, want, last, err)
 	}
 	req.NodeName = string(to)
 	return nil
