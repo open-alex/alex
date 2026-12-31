@@ -2,10 +2,12 @@ package hub
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 )
@@ -122,6 +124,65 @@ func TestDeskWrapOnlyNewWork(t *testing.T) {
 	}
 	if got := wrapRows(t, h); len(got) != 2 {
 		t.Fatal(got)
+	}
+}
+
+// A sentence that was moved to a conversation of its own is nothing the one it was said in
+// has left undone, whether it was moved before or after that turn was over.
+func TestDeskWrapLeavesOutWhatWasMoved(t *testing.T) {
+	const bill, letter = "核对八月的账单", "给物业写封信"
+	for name, c := range map[string]struct{ midTurn, late bool }{"taken in, moved at once": {true, false}, "taken in, moved later": {true, true}, "a turn of its own": {false, true}} {
+		t.Run(name, func(t *testing.T) {
+			h, mac := ownerDesk(t)
+			mac.drop()
+			mac.runs = append(mac.runs, domain.HarnessCodex) // it takes in what is said meanwhile
+			mac.connect()
+			sorted(t, h).knows(map[string][2]string{letter: {decide.Say, bill}})
+			first := chat(t, h, bill, map[string]string{"harness": "codex"})
+			cmd, n := mac.dispatched(1), 2
+			mac.works(cmd, "cli-bill")
+			ends := func() {
+				mac.event(cmd.SessionID, protocol.EventToolCompleted, ending(cmd, map[string]any{"id": domain.NewID("step"), "tool": "Edit", "kind": "file", "target": "a.txt", "status": "ok"}))
+				mac.answers(cmd, "差 12.5 元。")
+				settled(t, h, first.ThreadID)
+			}
+			if !c.midTurn {
+				ends()
+			}
+			said := atHome(t, h, letter, nil)
+			if c.midTurn {
+				mustSteer(t, h, said)
+			} else {
+				cmd, n = mac.dispatched(2), 3
+				mac.works(cmd, "cli-bill")
+			}
+			if c.late {
+				ends()
+			}
+			if code, _, body := move(t, h, routeOf(t, h, first.ThreadID, letter), ""); code != 200 {
+				t.Fatal(code, body)
+			}
+			if !c.late {
+				ends()
+			}
+			mac.answers(mac.dispatched(n), "信写好了。")
+			var titles []string
+			for _, d := range must(h.store.DeskRemainders(t.Context(), first.ThreadID)) {
+				titles = append(titles, d.Title)
+			}
+			if slices.Contains(titles, letter) || !(c.midTurn && c.late) && !slices.Equal(titles, []string{bill}) {
+				t.Errorf("left undone there: %q", titles)
+			}
+			var rows []string
+			for _, r := range homeRows(t, h) {
+				if r.Thread == first.ThreadID {
+					rows = append(rows, r.Title)
+				}
+			}
+			if len(rows) != 1 {
+				t.Errorf("the list has %q", rows)
+			}
+		})
 	}
 }
 
