@@ -61,7 +61,7 @@ func showOutcomes(ctx context.Context, h *Hub, p *Progress) error {
 					continue
 				}
 				switch {
-				case (w.State == "waiting" || w.State == "met") && w.published != releaseLive && w.published != releaseFailed && w.published != releaseHeld:
+				case (w.State == "waiting" || w.State == "met") && !releaseOver(w.published):
 					it.Live, it.LiveAt = liveQueued, nil
 				case it.Live == liveQueued || w.State != "met":
 				case w.published != releaseLive:

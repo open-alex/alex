@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -187,6 +188,52 @@ func TestAListNamesMissionsByWhatTheyWaitedFor(t *testing.T) {
 		if m.Title != ids[m.ID] {
 			t.Errorf("%q, want %q", m.Title, ids[m.ID])
 		}
+	}
+}
+
+// Once a release is through, or Alex is back after one, what waits for it goes on right away
+// and only once, not at its next minute.
+func TestAReleaseIsNotedRightAway(t *testing.T) {
+	for _, when := range []string{"while Alex runs", "while Alex was away"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			h, cmds := ownerSite(t)
+			tid := newOnWeb(viaDomain)(t, h, "", "跟进这批上线，有结果就核对").ThreadID
+			cmd := nextDispatch(t, cmds)
+			writeBoard(t, h, "site", "", map[string]any{"commit": "abcdef0", "state": "queued"})
+			asks(t, h, cmd, releaseArgs("abcdef0"))
+			finishReply(t, h, cmd)
+			id := controlOf(t, h, tid).WaitID
+			before, err := h.store.GetTrigger(t.Context(), id)
+			if err != nil || !before.NextRunAt.After(h.now().Add(conditionInterval/2)) {
+				t.Fatalf("it is looked at soon anyway: %v %v", before.NextRunAt, err)
+			}
+			live := func() { writeBoard(t, h, "site", "", map[string]any{"commit": "abcdef0", "state": releaseLive}) }
+			if when != "while Alex runs" {
+				live()
+			}
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			h.StartBackground(ctx)
+			if when == "while Alex runs" {
+				time.Sleep(publishingLook + time.Second) // past the look after its start
+				live()
+			}
+			select {
+			case cmd = <-cmds:
+				has(t, cmd.UserPrompt, "核对上线结果 abcdef0")
+			case <-time.After(3 * publishingLook):
+				t.Fatal("it still waits")
+			}
+			select {
+			case again := <-cmds:
+				t.Fatalf("went on twice: %s", again.UserPrompt)
+			case <-time.After(publishingLook + time.Second):
+			}
+			if tr, err := h.store.GetTrigger(t.Context(), id); err != nil || tr.RunCount != 1 || tr.Prompt != before.Prompt || tr.ScheduleExpr != before.ScheduleExpr {
+				t.Fatalf("%+v %v", tr, err)
+			}
+		})
 	}
 }
 

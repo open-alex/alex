@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
@@ -67,6 +68,18 @@ func (s *Store) CommitWaits(ctx context.Context) (all []CommitWait, err error) {
 		all = append(all, w)
 	}
 	return all, rows.Err()
+}
+
+// LookAtWaits has these waits looked at now rather than at their next minute, and tells
+// whether any is to be. It writes nothing else, as another look at one may be under way.
+func (s *Store) LookAtWaits(ctx context.Context, ids []domain.TriggerID, now time.Time) (any bool, err error) {
+	res, err := s.writer.ExecContext(ctx, `UPDATE triggers SET next_run_at=?1 WHERE id IN (SELECT value FROM json_each(?2))
+ AND kind='condition' AND enabled=1 AND paused_by_restore=0 AND julianday(next_run_at)>julianday(?1)`, dueTime(now), jsonList(ids))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // MissionsNamed reads what a list shows of these missions, without their earlier versions.

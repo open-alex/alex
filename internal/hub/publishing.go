@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,7 +46,7 @@ type publishingItem struct {
 	Reason     string          `json:"reason,omitempty"`
 	At         string          `json:"at,omitempty"`
 	Version    string          `json:"version,omitempty"`
-	Thread     domain.ThreadID `json:"thread_id,omitempty"` // that waits for this commit
+	Thread     domain.ThreadID `json:"thread_id,omitempty"` // that waits for this commit, or did lately
 	Board      string          `json:"board"`               // each has a line of its own
 	Project    string          `json:"project"`             // whose release it is, in words
 	ProjectIDs []string        `json:"project_ids,omitempty"`
@@ -269,6 +270,11 @@ func checkRelease(ctx context.Context, h *Hub, c store.MissionControl, q waitReq
 	return conditionStatus{ready: true, note: note}
 }
 
+// releaseOver tells that the tool is done with a commit, whichever way that went.
+func releaseOver(state string) bool {
+	return state == releaseLive || state == releaseFailed || state == releaseHeld
+}
+
 func waitReleaseKey(id domain.TriggerID) string { return "wait_release:" + string(id) }
 
 // releaseOf is how far the release of the commit is that a wait is for, or was. It is empty
@@ -298,38 +304,27 @@ func releaseOf(came string, q waitRequest, boards []publishingBoard) string {
 }
 
 // waitedCommits are the commits that conversations wait for right now, the latest wait
-// first. They may be written short.
-func waitedCommits(ctx context.Context, h *Hub) ([]waitRequest, error) {
+// first, and then the releases that conversations went on after lately, as whoever sees
+// one that failed looks for where that is dealt with. They may be written short.
+func waitedCommits(ctx context.Context, h *Hub) (all []waitRequest, err error) {
 	controls, err := h.store.Controls(ctx)
-	if err != nil {
+	open, e := h.store.OpenWaits(ctx, nil)
+	lately, e2 := h.store.WaitPage(ctx, "", "", "", waitPage)
+	if err = cmp.Or(err, e, e2); err != nil {
 		return nil, err
 	}
-	type since struct {
-		at time.Time
-		q  waitRequest
-	}
-	var all []since
-	for mid, c := range controls {
-		if c.WaitID == "" {
-			continue
-		}
-		tr, err := h.store.GetTrigger(ctx, c.WaitID)
-		if err != nil || tr.Kind != "condition" || tr.MissionID != mid || !tr.Enabled || tr.PausedByRestore {
-			continue
-		}
+	for i, tr := range append(open, lately...) {
 		var q waitRequest
 		if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil || q.Kind != "git" && q.Kind != waitRelease || q.Commit == "" || q.Thread == "" {
 			continue
 		}
-		q.Commit = strings.ToLower(q.Commit)
-		all = append(all, since{c.Since, q})
+		waits := tr.Enabled && !tr.PausedByRestore && controls[tr.MissionID].WaitID == tr.ID
+		if i < len(open) && waits || i >= len(open) && q.Kind == waitRelease && tr.RunCount > 0 {
+			q.Commit = strings.ToLower(q.Commit)
+			all = append(all, q)
+		}
 	}
-	slices.SortFunc(all, func(a, b since) int { return b.at.Compare(a.at) })
-	out := make([]waitRequest, len(all))
-	for i, one := range all {
-		out[i] = one.q
-	}
-	return out, nil
+	return all, nil
 }
 
 func publishingRoutes(h *Hub, mux *http.ServeMux) {
@@ -366,8 +361,35 @@ func publishingRoutes(h *Hub, mux *http.ServeMux) {
 	})
 }
 
-// watchPublishing tells open pages when one of the files is another one than before.
-func watchPublishing(ctx context.Context, h *Hub) {
+// endReleaseWaits has the waits looked at now whose release has come out one way or another.
+// One whose commit is not on the board is left to the check of each minute: that asks the
+// owner about it, and a board may be without it for a moment.
+func endReleaseWaits(ctx context.Context, h *Hub) (any bool, err error) {
+	open, err := h.store.OpenWaits(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	var over []domain.TriggerID
+	for _, tr := range open {
+		var q waitRequest
+		if json.Unmarshal([]byte(tr.ScheduleExpr), &q) != nil || q.Kind != waitRelease {
+			continue
+		}
+		board, _ := readBoard(h.cfg.HomeDir, q.Board)
+		if it, _ := board.find(q.Commit); releaseOver(it.State) {
+			over = append(over, tr.ID)
+		}
+	}
+	if len(over) == 0 {
+		return false, nil
+	}
+	return h.store.LookAtWaits(ctx, over, h.now())
+}
+
+// watchPublishing tells open pages when one of the files is another one than before, and has
+// what waits for a release go on. check asks for that, as only one worker may do it. Alex
+// starts anew with many a release, so it is asked for once after a start as well.
+func watchPublishing(ctx context.Context, h *Hub, check chan<- struct{}) {
 	if h.cfg.HomeDir == "" {
 		return
 	}
@@ -392,6 +414,7 @@ func watchPublishing(ctx context.Context, h *Hub) {
 	go watchBatches(ctx, h)
 	was := look()
 	followReleases(ctx, h) // it may have moved on while Alex was not running
+	moved := true
 	tick := time.NewTicker(publishingLook)
 	defer tick.Stop()
 	for {
@@ -407,6 +430,17 @@ func watchPublishing(ctx context.Context, h *Hub) {
 		if was = now; !same {
 			followReleases(ctx, h)
 			h.bus.Publish("publishing.updated", map[string]any{})
+			moved = true
+		}
+		if !moved {
+			continue
+		}
+		over, err := endReleaseWaits(ctx, h)
+		if moved = err != nil; over {
+			select {
+			case check <- struct{}{}:
+			default: // one look at all of them is already to come
+			}
 		}
 	}
 }
