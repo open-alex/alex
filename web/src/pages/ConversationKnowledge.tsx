@@ -4,6 +4,7 @@ import { t } from "@lingui/core/macro";
 import { Link } from "wouter";
 import { BookMarked } from "lucide-react";
 import { reqJSON, webHeaders } from "@/api/client";
+import { matches } from "@/lib/matches";
 import { Switch } from "@/components/affect/switch-clean";
 import { Button } from "@/components/affect/button-clean";
 import { locale } from "@/i18n";
@@ -14,6 +15,8 @@ type Point = {
   State: string;
   Kind: string;
   Text: string;
+  Quote: string;
+  Words: string[] | null;
   Original: string;
   Local: boolean;
   Project: string;
@@ -114,10 +117,7 @@ export function ConversationKnowledge() {
     (p) =>
       (filter === "all" ||
         (filter === "current" ? p.State === "active" : pending(p))) &&
-      [p.Text, p.Subject, p.Title, p.Project, kind[p.Kind]]
-        .join(" ")
-        .toLowerCase()
-        .includes(term.trim().toLowerCase()),
+      matches(term, [p.Text, p.Quote, p.Subject, p.Title, p.Project, kind[p.Kind], ...(p.Words ?? [])]),
   );
   const config = (partial: Partial<Config>) =>
     v &&
@@ -147,7 +147,7 @@ export function ConversationKnowledge() {
               : v.Paused
                 ? t`已暂停`
                 : !v.Model
-                  ? t`等待本机模型`
+                  ? t`等待可用模型`
                   : v.Calls >= v.Limit
                     ? t`已达今日上限`
                     : t`已采用 ${all.filter((p) => p.State === "active").length} 条 · 待处理 ${v.Pending} 条`}
@@ -168,15 +168,15 @@ export function ConversationKnowledge() {
       )}
       {v && (
         <div className="mt-4 grid min-w-0 gap-3">
-          <p>{t`自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。成果摘录和全局偏好须你确认。`}</p>
+          <p>{t`读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。`}</p>
           {!v.Model && (
-            <p>{t`请先在模型页启用本机分类器。不会转发到其他模型。`}</p>
+            <p>{t`没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。`}</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <input
               className={field + " flex-1"}
               type="search"
-              placeholder={t`搜索项目、话题或原话`}
+              placeholder={t`写名字或症状，可以写几个词`}
               aria-label={t`搜索提取记录`}
               value={term}
               onChange={(e) => setTerm(e.target.value)}
@@ -215,9 +215,15 @@ export function ConversationKnowledge() {
                     </p>
                   )}
                   <p className="my-2 whitespace-pre-wrap">{p.Text}</p>
+                  {p.Quote && (
+                    <details className={muted}>
+                      <summary className="cursor-pointer">{t`依据的原话`}</summary>
+                      <p className="whitespace-pre-wrap">{p.Quote}</p>
+                    </details>
+                  )}
                   {p.Original && (
                     <p className={muted}>
-                      {t`原文`} {p.Original}
+                      {t`纠正前`} {p.Original}
                     </p>
                   )}
                   {edit?.ID === p.ID && (
@@ -225,7 +231,7 @@ export function ConversationKnowledge() {
                       <textarea
                         className={field}
                         aria-label={t`纠正内容`}
-                        maxLength={600}
+                        maxLength={1200}
                         value={edit.Text}
                         onChange={(e) =>
                           setEdit({ ...edit, Text: e.target.value })
@@ -265,7 +271,7 @@ export function ConversationKnowledge() {
                   )}
                   {prev && (
                     <p className={muted}>
-                      {t`关联原话`} {prev.Text}
+                      {t`关联条目`} {prev.Text}
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-3">
@@ -355,7 +361,7 @@ export function ConversationKnowledge() {
                 </select>
               </label>
               <p className={muted}>
-                {v.Model} ·{" "}
+                {t`由 ${v.Model} 书写，和给对话起名的是同一个。`}{" "}
                 {t`今日调用 ${v.Calls} 次，累计 ${v.Tokens} token。已处理 ${v.Done} 条，已排除 ${v.Excluded} 条，待处理 ${v.Pending} 条，其中 ${v.Failed} 条将重试。`}
               </p>
             </div>

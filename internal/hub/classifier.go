@@ -517,7 +517,11 @@ func askCandidate(ctx context.Context, h *Hub, c ClassifierCandidate, q decide.Q
 // the executor did not tell of that is estimated.
 func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCandidate, purpose domain.SessionID, prompt string, patience time.Duration) (got protocol.AskOnceResult, err error) {
 	on, _ := h.store.GetNode(ctx, node)
-	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: effortOn(on, c.Harness, c.Model, c.Effort), Prompt: prompt}, patience)
+	seconds := 0
+	if patience > titlePatience { // it gives up before the wait here ends
+		seconds = int((patience - 5*time.Second).Seconds())
+	}
+	raw, err := h.nodes.callRPC(ctx, node, protocol.MethodAskOnce, protocol.AskOnceParams{Harness: c.Harness, Model: c.Model, Effort: effortOn(on, c.Harness, c.Model, c.Effort), Prompt: prompt, Seconds: seconds}, patience)
 	if err != nil && !errors.Is(err, errNoReply) && ctx.Err() == nil {
 		var said *protocol.WireError
 		if errors.As(err, &said) {

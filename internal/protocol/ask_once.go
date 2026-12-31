@@ -11,6 +11,8 @@ type AskOnceParams struct {
 	Model   string             `json:"model,omitempty"`
 	Effort  string             `json:"effort,omitempty"`
 	Prompt  string             `json:"prompt"`
+	// Seconds is for what takes longer than sorting a sentence, such as writing one.
+	Seconds int `json:"seconds,omitempty"`
 }
 
 type AskOnceResult struct {

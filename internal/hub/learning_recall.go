@@ -144,7 +144,7 @@ func pinLearned(ctx context.Context, h *Hub, sid domain.SessionID, points []stor
 
 func recentInputs(ctx context.Context, h *Hub, th domain.Thread) ([]store.LearnPoint, error) {
 	cfg := learningConfig(ctx, h)
-	if cfg.Hide || cfg.Paused || !sharesProfile(ctx, h, webOwner) || onThisMachine(ctx, h) == nil {
+	if cfg.Hide || cfg.Paused || !sharesProfile(ctx, h, webOwner) {
 		return nil, nil
 	}
 	who := learnReader(ctx, h, th.AgentID)

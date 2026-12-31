@@ -655,6 +655,7 @@ func (c *builtinCall) KBWrite(ctx context.Context) (any, error) {
 		Kind           string         `json:"kind"`
 		VisibilityRank *int           `json:"visibility_rank"`
 		SourceRef      string         `json:"source_ref"`
+		Keywords       []string       `json:"keywords"`
 		Links          []sag2.DocLink `json:"links"`
 	}
 	if err := json.Unmarshal(c.args, &args); err != nil {
@@ -685,6 +686,7 @@ func (c *builtinCall) KBWrite(ctx context.Context) (any, error) {
 			VisibilityRank: vis,
 			TrustOrigin:    trust,
 			SourceRef:      args.SourceRef,
+			Tags:           searchWords(args.Keywords),
 			Links:          args.Links,
 		}, 0.72)
 		if err != nil {
