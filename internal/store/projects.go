@@ -73,9 +73,6 @@ func (s *Store) saveProject(ctx context.Context, p Project, ids []domain.ThreadI
 		}
 		used[key] = true
 		p.Folders[i] = f
-		if _, err := s.GetNode(ctx, f.NodeID); err != nil {
-			return "", say.Errorf("目录对应的设备已不存在")
-		}
 	}
 	if p.Folders == nil {
 		p.Folders = []ProjectFolder{}
@@ -88,6 +85,7 @@ func (s *Store) saveProject(ctx context.Context, p Project, ids []domain.ThreadI
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	workdirs := p.Folders
 	if p.ID != "" {
 		var raw, policy string
 		var old Project
@@ -110,6 +108,15 @@ func (s *Store) saveProject(ctx context.Context, p Project, ids []domain.ThreadI
 			}
 			return p.ID, tx.Commit()
 		}
+		// Removing links must not rewrite shared workdirs or require a retained
+		// checkout's device to still be registered. Check the stored revision
+		// and every retained reference inside the same transaction.
+		fewer := len(p.Repositories) < len(old.Repositories) || len(p.Folders) < len(old.Folders)
+		if p.Revision != "" && fewer && !slices.ContainsFunc(p.Folders, func(f ProjectFolder) bool {
+			return !slices.Contains(old.Folders, f)
+		}) {
+			workdirs = nil
+		}
 		if policy != "" {
 			var hosted ProjectPolicy
 			if json.Unmarshal([]byte(policy), &hosted) != nil {
@@ -128,7 +135,11 @@ func (s *Store) saveProject(ctx context.Context, p Project, ids []domain.ThreadI
 			}
 		}
 	}
-	for i, f := range p.Folders {
+	for i, f := range workdirs {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM nodes WHERE id=?)", f.NodeID).Scan(&exists); err != nil || !exists {
+			return "", say.Errorf("目录对应的设备已不存在")
+		}
 		if err := tx.QueryRowContext(ctx, `INSERT INTO workdirs(id,node_id,abs_path,git_root,vcs_type,created_at)
     VALUES(?,?,?,?,?,?) ON CONFLICT(node_id,abs_path) DO UPDATE SET git_root=excluded.git_root,vcs_type=excluded.vcs_type RETURNING id`,
 			domain.NewID("wrk"), f.NodeID, f.Path, f.GitRoot, f.VCS, nowRFC3339()).Scan(&p.Folders[i].WorkdirID); err != nil {

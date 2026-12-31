@@ -2239,6 +2239,12 @@ msgstr "Opened from \"{0}\""
 msgid "从「{0}」的这里分出来"
 msgstr "Branched from here in “{0}”"
 
+#. placeholder {0}: target.name
+#. placeholder {1}: repo.Name
+#: src/pages/RepositoryTreeView.tsx
+msgid "从「{0}」解除「{1}」的关联？"
+msgstr "Unlink “{1}” from “{0}”?"
+
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
 msgstr "Gathered from what you said"
@@ -4783,6 +4789,7 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/ProjectForm.tsx
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryScanDialog.tsx
+#: src/pages/RepositoryTreeView.tsx
 #: src/pages/SkillCard.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "取消"
@@ -6418,6 +6425,10 @@ msgstr "Export CSV"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
 msgstr "This removes the device and its failure record from the Hub. To connect it again, generate a new pairing command."
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "将从该项目移除这个仓库在所有设备上的副本关联。保留本地文件和其他项目的关联。"
+msgstr "This unlinks every copy of this repository across all devices from this project. Local files and links to other projects stay intact."
 
 #: src/components/OwnerAsk.tsx
 msgid "将原样交给这个事项，替代未触发的等待。"
@@ -13271,6 +13282,10 @@ msgstr "Confirm removal"
 msgid "确认解绑"
 msgstr "Confirm unbind"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "确认解除"
+msgstr "Confirm unlink"
+
 #. placeholder {0}: page.sessions.length
 #: src/components/nodes/DeviceSessions.tsx
 msgid "确认这 {0} 条"
@@ -14440,6 +14455,10 @@ msgstr "What it answers"
 #: src/pages/ChannelsPage.tsx
 msgid "解绑"
 msgstr "Unbind"
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "解除关联"
+msgstr "Unlink"
 
 #: src/pages/health/HealthPage.tsx
 msgid "解除固定"

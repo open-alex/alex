@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   BookMarked,
@@ -12,9 +13,10 @@ import {
   Plus,
 } from "lucide-react";
 import { Button } from "@/components/affect/button-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
-import { small } from "@/components/MissionActions";
-import type { NodeInfo, Project } from "@/api/client";
+import { AlertDialog, Dialog } from "@/components/affect/dialog-clean";
+import { Issue, small, useRefreshWork } from "@/components/MissionActions";
+import { api, type NodeInfo, type Project } from "@/api/client";
+import { withoutRepository } from "./ProjectPlaces";
 import type { Group, Repository } from "./repositoryTree";
 
 function Online({ node }: { node?: NodeInfo }) {
@@ -231,6 +233,32 @@ export function RepositoryDetail({
   const locations = repo.Locations;
   const ids = Array.from(new Set(locations.map((l) => l.Node)));
   const tools = Array.from(new Set(locations.flatMap((l) => l.Tools ?? [])));
+  const [target, setTarget] = useState<Project>();
+  const refresh = useRefreshWork();
+  const client = useQueryClient();
+  const unlink = useMutation({
+    mutationFn: (project: Project) => {
+      const { repos, folders } = withoutRepository(
+        { repos: project.repositories ?? [], folders: project.folders },
+        repo.ID,
+      );
+      return api.saveProject({
+        id: project.id,
+        name: project.name,
+        description: project.description,
+        revision: project.revision,
+        repositories: repos,
+        folders,
+      });
+    },
+    onSuccess: async () => {
+      if (!locations.length && repo.projects.length === 1) close();
+      await Promise.all([
+        refresh(),
+        client.invalidateQueries({ queryKey: ["projectPolicies"] }),
+      ]);
+    },
+  });
   return (
     <Dialog
       open
@@ -261,10 +289,10 @@ export function RepositoryDetail({
         {repo.projects.map((project) => {
           const r = project.repositories!.find((r) => r.id === repo.ID)!;
           return (
-            <div key={project.id} className="py-2">
-              <div className="flex items-center gap-3">
+            <div key={project.id} className="py-2" role="group" aria-label={project.name}>
+              <div className="flex flex-wrap items-center gap-2">
                 <Link
-                  className="min-w-0 truncate flex-1 font-medium hover:underline"
+                  className="min-w-0 truncate flex-1 basis-28 font-medium hover:underline"
                   href={"/projects/" + project.id}
                 >
                   {project.name}
@@ -272,11 +300,21 @@ export function RepositoryDetail({
                 {r.primary && (
                   <span className="text-[var(--working-fg)]">{t`主仓`}</span>
                 )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => edit(project)}
-                >{t`编辑关联`}</Button>
+                <div className="ml-auto flex flex-wrap gap-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => edit(project)}
+                  >{t`编辑关联`}</Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      unlink.reset();
+                      setTarget(project);
+                    }}
+                  >{t`解除关联`}</Button>
+                </div>
               </div>
               {(r.alias !== repo.Name || r.metadata_only) && (
                 <p className="text-xs text-[var(--ink-2)]">
@@ -294,6 +332,21 @@ export function RepositoryDetail({
             </div>
           );
         })}
+        {target && (
+          <AlertDialog
+            open
+            title={t`从「${target.name}」解除「${repo.Name}」的关联？`}
+            description={t`将从该项目移除这个仓库在所有设备上的副本关联。保留本地文件和其他项目的关联。`}
+            cancelLabel={t`取消`}
+            confirmLabel={t`确认解除`}
+            onConfirm={() => unlink.mutateAsync(target)}
+            onOpenChange={(open) => {
+              if (!open) setTarget(undefined);
+            }}
+          >
+            <Issue error={unlink.error} />
+          </AlertDialog>
+        )}
         <h3>{t`所在设备`}</h3>
         {!ids.length && <p>{t`当前清单未扫描到该仓库，已保存的关联仍然保留。`}</p>}
         {ids.map((id) => {
