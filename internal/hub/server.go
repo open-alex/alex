@@ -334,6 +334,7 @@ type turnInput struct {
 }
 
 type SendRequest struct {
+	UseDefault           bool                    `json:"use_default,omitempty"`
 	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
 	answers              bool                    // his answer to what Alex asked about the work under way
 	afterQuota           []quotaPart             // already done for the same request before waiting
@@ -686,6 +687,12 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		case priorSess == nil && rtCfg.DefaultEffort != "":
 			effort = rtCfg.DefaultEffort
 		}
+	}
+	if req.UseDefault {
+		if err = checkDefaultSwitch(ctx, h, req, priorSess, node, harness, model); err != nil {
+			return SendResult{}, err
+		}
+		tierUsed = "default"
 	}
 	if model, err = available.model(node, harness, model); err != nil {
 		return SendResult{}, err
@@ -1070,6 +1077,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 	}
 
+	if err = rememberModel(ctx, h, req, priorSess, sess, fallbackUsed); err != nil {
+		h.releaseWorkdir(snap.SessionID)
+		return SendResult{}, err
+	}
 	var note, notice string
 	var before []protocol.AttachmentRef
 	var fork *protocol.Fork

@@ -65,7 +65,7 @@ func DefaultModelTiers() []domain.ModelTier {
 			Description: fastDescription,
 			IsDefault:   false,
 			Candidates: []domain.ModelCandidate{
-				{Harness: domain.HarnessCodex, Model: "", Effort: "low"},
+				{Harness: domain.HarnessCodex, Follow: "default", Effort: "low"},
 				{Harness: domain.HarnessCC, Model: "", Effort: "low"},
 			},
 		},
@@ -91,6 +91,12 @@ func spoken(tiers []domain.ModelTier) []domain.ModelTier {
 }
 
 func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
+	return resolvedModels(savedModels(ctx, h))
+}
+
+// Missing tiers never had a choice. Keep every saved candidate, even a blank
+// model (old versions also used blank for an explicit device default).
+func savedModels(ctx context.Context, h *Hub) []domain.ModelTier {
 	defaults := DefaultModelTiers()
 	raw, err := h.store.GetSystemState(ctx, modelTiersKey)
 	if err != nil || strings.TrimSpace(raw) == "" {
@@ -119,6 +125,7 @@ func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
 			}
 			out = append(out, got)
 		} else {
+			def.IsDefault = false
 			out = append(out, def)
 		}
 	}
@@ -134,6 +141,7 @@ func (h *Hub) GetModelTiers(ctx context.Context) []domain.ModelTier {
 }
 
 func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.ModelTier) ([]domain.ModelTier, error) {
+	defer meetTurn(h, modelTiersKey)()
 	if !slices.Contains(validTierIDs, tierID) {
 		return nil, fmt.Errorf("unknown tier id %q (must be one of: %s)", tierID, strings.Join(validTierIDs, ", "))
 	}
@@ -154,7 +162,16 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 		if strings.EqualFold(effort, "default") {
 			effort = ""
 		}
+		switch c.Follow {
+		case "default", "executor":
+			model = ""
+			c.Listed = false
+		case "":
+		default:
+			return nil, fmt.Errorf("unknown model reference %q", c.Follow)
+		}
 		cleanCands = append(cleanCands, domain.ModelCandidate{
+			Follow: c.Follow, Listed: c.Listed,
 			Harness:        hk,
 			Model:          model,
 			Effort:         effort,
@@ -171,13 +188,24 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 			patch.Description = def.Description
 		}
 	}
-	tiers := h.GetModelTiers(ctx)
+	tiers := savedModels(ctx, h)
 	for i := range tiers {
 		if tiers[i].ID == tierID {
 			if name := strings.TrimSpace(patch.Name); name != "" {
 				tiers[i].Name = name
 			}
 			tiers[i].Description = strings.TrimSpace(patch.Description)
+			if tierID == "workhorse" {
+				if patch.ExecutorModels != nil {
+					tiers[i].ExecutorModels = patch.ExecutorModels
+				}
+				if patch.DeskTier != "" {
+					if patch.DeskTier != "default" && !slices.Contains(validTierIDs, patch.DeskTier) {
+						return nil, fmt.Errorf("unknown desk tier")
+					}
+					tiers[i].DeskTier = patch.DeskTier
+				}
+			}
 			tiers[i].Candidates = cleanCands
 			if patch.IsDefault {
 				tiers[i].IsDefault = true
@@ -203,6 +231,9 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 		}
 	}
 
+	if primaryTier(tiers).Candidates[0].Follow == "default" {
+		return nil, fmt.Errorf("a default model cannot follow itself")
+	}
 	b, err := json.Marshal(tiers)
 	if err != nil {
 		return nil, err
@@ -211,7 +242,7 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 		return nil, err
 	}
 	h.bus.Publish("tiers.updated", map[string]any{"tier_id": tierID})
-	return tiers, nil
+	return resolvedModels(tiers), nil
 }
 
 // resolveTierCandidate finds who runs a turn. stay is the session it had so far,
@@ -286,7 +317,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				firstEffort = tier.Candidates[0].Effort
 			}
 			candidates = []domain.ModelCandidate{
-				{Harness: overrideHarness, Model: "", Effort: firstEffort},
+				{Harness: overrideHarness, Model: sharedModels(tiers).ExecutorModels[overrideHarness], Effort: firstEffort},
 			}
 		}
 	}
@@ -297,14 +328,16 @@ func (h *Hub) resolveTierCandidateExcluding(
 	}
 	// Apply exclusions to what will actually be sent, including an
 	// explicit replacement for a removed model in the saved tier.
-	if overrideModel != "" && !available.empty() {
+	if overrideModel != "" {
 		for i := range candidates {
+			candidates[i].Listed = false
 			candidates[i].Model = overrideModel
 			if strings.EqualFold(overrideModel, "default") {
 				candidates[i].Model = ""
 			}
 		}
 	}
+	support := catalogSupport(nodes, candidates)
 	var excluded error
 	// Pass 0: the executor a conversation is on, even in cooldown. No other knows what was said there.
 	// Pass 1: healthy / half_open (skip active cooldown circuit-broken pairs).
@@ -325,6 +358,12 @@ func (h *Hub) resolveTierCandidateExcluding(
 				if !allowed(cand, n) || notThere(n, wantHarness, stay.PermissionMode) != nil {
 					continue
 				}
+				if support[idx][n.ID] == unsupported {
+					if among.has(n.ID) && (overrideNode == "" || overrideNode == n.Name || overrideNode == string(n.ID)) {
+						excluded = feishu.RefusalError(say.T("%s 不支持所选型号或思考强度，请更换模型或选择其他设备", n.Name))
+					}
+					continue
+				}
 				if _, why := available.model(n, wantHarness, cand.Model); why != nil {
 					excluded = why
 					continue
@@ -336,7 +375,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 				switch {
 				case refused,
 					pass == 0 && (n.ID != stay.NodeID || effortOn(n, wantHarness, cand.Model, cand.Effort) != stay.Effort || stay.Status == domain.SessionFailed && unlisted(n, wantHarness)),
-					pass == 1 && unlisted(n, wantHarness),
+					pass == 1 && (unlisted(n, wantHarness) || support[idx][n.ID] == unconfirmed),
 					(pass == 1 || pass == 2) && h.circuit != nil && h.circuit.IsBlocked(n.ID, wantHarness):
 					continue
 				}
@@ -379,7 +418,10 @@ func (h *Hub) resolveTierCandidateExcluding(
 }
 
 func allowed(c domain.ModelCandidate, n domain.Node) bool {
-	return len(c.AllowedNodeIDs) == 0 || slices.Contains(c.AllowedNodeIDs, n.ID) || slices.Contains(c.AllowedNodeIDs, domain.NodeID(n.Name))
+	within := func(ids []domain.NodeID) bool {
+		return len(ids) == 0 || slices.Contains(ids, n.ID) || slices.Contains(ids, domain.NodeID(n.Name))
+	}
+	return within(c.AllowedNodeIDs) && within(c.InheritedNodeIDs)
 }
 
 func canonicalEffort(raw string) string {
