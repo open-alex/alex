@@ -66,6 +66,7 @@ func (ev *FeishuInboundEvent) settleMention(bot string) {
 }
 
 type feishuManager struct {
+	userDMs                        userSessions
 	healthConnected, healthChecked bool
 
 	bots          map[string]*botConnection
@@ -247,6 +248,9 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 		}
 	}
 	connChanged := secretChanged || prev.Mode != cfg.Mode || prev.Brand != cfg.Brand || prev.AppID != cfg.AppID || prev.BaseURL != cfg.BaseURL
+	if connChanged || cfg.OwnerOpenID != prev.OwnerOpenID || !cfg.Enabled {
+		h.feishuMgr.userDMs.clear()
+	}
 	if startNow || connChanged {
 		h.feishuMgr.mu.Lock()
 		h.feishuMgr.healthConnected, h.feishuMgr.healthChecked = false, false
@@ -269,6 +273,7 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 
 // UnbindFeishu stops the Feishu listener, removes AppSecret from Vault, and clears config.
 func (h *Hub) UnbindFeishu(ctx context.Context) error {
+	h.feishuMgr.userDMs.clear()
 	h.StopFeishu(ctx)
 	if h.vault != nil {
 		_ = h.vault.DeleteSecret(ctx, feishu.AppSecretVaultKey)

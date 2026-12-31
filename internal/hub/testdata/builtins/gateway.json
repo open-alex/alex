@@ -189,6 +189,26 @@
     "plan": "deny",
     "plan-unbound": "deny"
   },
+  "alex_im_user_auth": {
+    "auto": "allow",
+    "auto-unbound": "deny",
+    "bypass": "allow",
+    "bypass-unbound": "deny",
+    "default": "allow",
+    "default-unbound": "deny",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
+  "alex_im_user_dm": {
+    "auto": "deny",
+    "auto-unbound": "deny",
+    "bypass": "deny",
+    "bypass-unbound": "deny",
+    "default": "deny",
+    "default-unbound": "deny",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
   "alex_kb_forget": {
     "auto": "ask",
     "auto-unbound": "ask",

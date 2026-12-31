@@ -246,6 +246,32 @@
     "read": "deny",
     "write": "ask"
   },
+  "alex_im_user_auth": {
+    "admin": "deny",
+    "all": "allow",
+    "baseline": "deny",
+    "ceiling": "deny",
+    "extension-read": "deny",
+    "named": "allow",
+    "outside": "deny",
+    "outside-root": "allow",
+    "plan": "deny",
+    "read": "deny",
+    "write": "allow"
+  },
+  "alex_im_user_dm": {
+    "admin": "deny",
+    "all": "ask",
+    "baseline": "deny",
+    "ceiling": "deny",
+    "extension-read": "deny",
+    "named": "ask",
+    "outside": "deny",
+    "outside-root": "ask",
+    "plan": "deny",
+    "read": "deny",
+    "write": "ask"
+  },
   "alex_kb_forget": {
     "admin": "deny",
     "all": "ask",

@@ -545,24 +545,9 @@ func AsHeard(m *larkim.Message, chatType string) *larkim.EventMessage {
 // It keeps what it was made with, and adding to it later may come to nothing:
 // Feishu passes over in silence what it does not know.
 func (c *OpenLarkClient) Lacks(ctx context.Context, app string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	resp, err := c.client.Application.ApplicationAppVersion.List(ctx, larkapplication.NewListApplicationAppVersionReqBuilder().AppId(app).Lang("zh_cn").PageSize(50).Build())
+	out, err := c.publishedVersion(ctx, app)
 	if err != nil {
 		return nil, err
-	}
-	if !resp.Success() {
-		return nil, newFeishuAPIError("list app versions", resp.ApiResp, resp.Code, resp.Msg)
-	}
-	var out *larkapplication.ApplicationAppVersion // the version that is in use
-	var since int64
-	if resp.Data != nil {
-		for _, v := range resp.Data.Items {
-			at, _ := strconv.ParseInt(DerefStrPtr(v.PublishTime), 10, 64)
-			if v.Status != nil && *v.Status == larkapplication.AppVersionStatusAudited && at >= since {
-				out, since = v, at
-			}
-		}
 	}
 	if out == nil {
 		return nil, nil
@@ -576,6 +561,32 @@ func (c *OpenLarkClient) Lacks(ctx context.Context, app string) ([]string, error
 	}
 	asks := DefaultALEXBotAddons()
 	return slices.DeleteFunc(slices.Concat(asks.Scopes.Tenant, asks.Events.Items.Tenant), func(one string) bool { return has[one] }), nil
+}
+
+func (c *OpenLarkClient) publishedVersion(ctx context.Context, app string) (*larkapplication.ApplicationAppVersion, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	resp, err := c.client.Application.ApplicationAppVersion.List(ctx, larkapplication.NewListApplicationAppVersionReqBuilder().AppId(app).Lang("zh_cn").PageSize(50).Build())
+	if err != nil {
+		return nil, err
+	}
+	if !resp.Success() {
+		return nil, newFeishuAPIError("list app versions", resp.ApiResp, resp.Code, resp.Msg)
+	}
+	var out *larkapplication.ApplicationAppVersion // the version that is in use
+	var since int64
+	if resp.Data != nil {
+		for _, v := range resp.Data.Items {
+			if v == nil {
+				continue
+			}
+			at, _ := strconv.ParseInt(DerefStrPtr(v.PublishTime), 10, 64)
+			if v.Status != nil && *v.Status == larkapplication.AppVersionStatusAudited && at >= since {
+				out, since = v, at
+			}
+		}
+	}
+	return out, nil
 }
 
 func (c *OpenLarkClient) SearchMessages(_ context.Context, _ string, _ int) ([]Message, string, error) {

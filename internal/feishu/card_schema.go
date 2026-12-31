@@ -1387,6 +1387,21 @@ func presentTool(tool string, args, hidden map[string]any) PresentedApproval {
 			{"picture", say.Later("图片"), "line"},
 		}
 	}
+	if tool == protocol.UserDMTool {
+		if args["action"] == "replies" {
+			p.Title = say.T("请求读取指定私信的引用回复")
+		} else {
+			p.Title = say.T("请求以你的身份发送飞书私信")
+		}
+		p.Does = p.Title
+		parts = []struct{ key, label, form string }{
+			{"email", say.Later("单聊对象"), "line"},
+			{"app", say.Later("飞书应用"), "line"},
+			{"picture", say.Later("图片"), "line"},
+			{"text", say.Later("发送原文"), "code"},
+			{"message_id", say.Later("只看这条消息的回复"), "line"},
+		}
+	}
 	for _, part := range parts {
 		text, ok := args[part.key].(string)
 		if !ok || part.form == "line" && strings.TrimSpace(text) == "" {
