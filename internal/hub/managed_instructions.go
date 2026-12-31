@@ -80,10 +80,10 @@ type beginning struct {
 }
 
 // beginningOf works out how a session begins now, for him as his says.
-func beginningOf(ctx context.Context, h *Hub, ag domain.Agent, per domain.Persona, node domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, his bool) (b beginning, err error) {
+func beginningOf(ctx context.Context, h *Hub, ag domain.Agent, per domain.Persona, node domain.NodeID, harness domain.HarnessKind, mode domain.PermissionMode, by string, his bool, dirs ...string) (b beginning, err error) {
 	his = his && ag.Name == h.cfg.DefaultAgent
 	mainAssistant := per.ID == ag.DefaultPersonaID || store.ProfileVoice(per)
-	if b.skills, err = h.selectSkills(ctx, node, harness, mode, by, his && mainAssistant); err != nil {
+	if b.skills, err = h.selectSkills(ctx, node, harness, mode, by, his && mainAssistant, dirs...); err != nil {
 		return b, err
 	}
 	rules, links, err := hisSetup(ctx, h, his, his && mainAssistant)
@@ -130,7 +130,7 @@ func asItBegan(ctx context.Context, h *Hub, ag domain.Agent, per domain.Persona,
 		if his && lostOwner(ctx, h, sess.ID) || !his && said {
 			continue
 		}
-		b, err := beginningOf(ctx, h, ag, per, sess.NodeID, sess.Harness, sess.PermissionMode, by, his)
+		b, err := beginningOf(ctx, h, ag, per, sess.NodeID, sess.Harness, sess.PermissionMode, by, his, turnDirs(false, sess.CWD, sess.ScopeRoots)...)
 		if as = b.was(sess, per); err == nil && as >= 0 {
 			return b, as
 		}

@@ -839,7 +839,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			return SendResult{}, say.Errorf("设备不支持受限执行，已停止接着做。")
 		}
 	}
-	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, req.PermissionMode, by, his)
+	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, req.PermissionMode, by, his, turnDirs(req.boundedWork || req.onlyTool != "", cwd, req.ScopeRoots)...)
 	if err != nil {
 		return SendResult{}, err
 	}
