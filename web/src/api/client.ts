@@ -1438,7 +1438,7 @@ export interface WaitingWords {
   text: string;
   status: "held" | "sending" | "unsent" | "apart";
   moved_to?: string;
-  result?: string;
+  moved_title?: string;
   message_id?: string;
   decision?: string;
   note: string;
@@ -1535,6 +1535,7 @@ export interface TimelineRow {
   external_msg_id?: string;
   state?: "unsent" | "queued" | "running" | "owner" | "done" | "failed" | "stopped" | "apart";
   moved_to?: string;
+  moved_title?: string;
   decision?: string;
   sending?: boolean;
   /** state 的补充：排第几、为什么没发出、转到哪儿去了。 */

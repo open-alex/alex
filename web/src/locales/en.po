@@ -6795,10 +6795,6 @@ msgstr "Update cancelled. The device keeps its version"
 msgid "已取消或拒绝创建"
 msgstr "Creation was canceled or denied"
 
-#: src/components/home/SaidRow.tsx
-msgid "已另开"
-msgstr "Opened in a new chat"
-
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
 msgid "已同步修订 {0}"
@@ -10461,6 +10457,7 @@ msgstr "Untitled mission"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
 #: src/components/home/Compacted.tsx
+#: src/components/home/SaidRow.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx
