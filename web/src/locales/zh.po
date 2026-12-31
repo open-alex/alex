@@ -5006,6 +5006,10 @@ msgstr "原话已撤回"
 msgid "原话或记录已变，请取消后重新选择。"
 msgstr "原话或记录已变，请取消后重新选择。"
 
+#: src/pages/ProjectForm.tsx
+msgid "原说明"
+msgstr "原说明"
+
 #: src/pages/ChatPage.tsx
 msgid "原问题"
 msgstr "原问题"
@@ -10833,6 +10837,7 @@ msgstr "旅程图"
 #: src/components/models/modelUtils.ts
 #: src/pages/health/model.ts
 #: src/pages/InstructionCard.tsx
+#: src/pages/ProjectForm.tsx
 #: src/pages/TransitionCard.tsx
 msgid "无"
 msgstr "无"

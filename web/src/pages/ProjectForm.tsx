@@ -78,7 +78,9 @@ export function ProjectForm({ initial, value: original, proposal, where: first, 
   const refresh = useRefreshWork();
   const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0 });
   const [name, setName] = useState(value?.name || proposal?.name || "");
-  const [description, setDescription] = useState(value?.description ?? proposal?.description ?? "");
+  const [suggested] = useState(proposal?.description?.trim());
+  const reviewDescription = !!value && !!suggested && suggested !== value.description;
+  const [description, setDescription] = useState(suggested || value?.description || "");
   const [where, setWhere] = useState<Where>(first ?? (value || initial || proposal ? "have" : "new"));
   const existing = value?.repositories ?? [];
   const [places, setPlaces] = useState<Places>(() => {
@@ -101,7 +103,7 @@ export function ProjectForm({ initial, value: original, proposal, where: first, 
       api.saveProject({
         id: value?.id || "",
         name: name.trim(),
-        description: value ? value.description : description.trim(),
+        description: value && !reviewDescription ? value.description : description.trim(),
         revision: value?.revision,
         repositories: chosen.repos,
         folders: chosen.folders,
@@ -135,13 +137,19 @@ export function ProjectForm({ initial, value: original, proposal, where: first, 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>{t`取消`}</Button>
           <Button disabled={blank || waiting || occupied} loading={save.isPending} onClick={() => save.mutate(false)}>
-            {where === "new" ? (value ? t`建目录并保存` : t`建目录并创建项目`) : value ? t`保存关联` : t`创建项目`}
+            {where === "new" ? (value ? t`建目录并保存` : t`建目录并创建项目`) : reviewDescription ? t`保存项目` : value ? t`保存关联` : t`创建项目`}
           </Button>
         </div>
       }
     >
       <div className="flex min-w-0 flex-col gap-4">
         {!value && <ProjectFields name={name} description={description} setName={put(setName)} setDescription={put(setDescription)} />}
+        {reviewDescription && (
+          <div className="flex min-w-0 flex-col gap-2">
+            <p className={small + " whitespace-pre-wrap break-words"}>{t`原说明`} · {value.description || t`无`}</p>
+            <TextField label={t`项目说明`} value={description} onChange={(e) => put(setDescription)(e.target.value)} />
+          </div>
+        )}
         <section className="flex min-w-0 flex-col gap-3" aria-label={t`在哪里做`}>
           {!value && <b className="text-[13px]">{t`在哪里做`}</b>}
           {proposal && <p className="rounded-lg bg-[var(--working-soft)] p-3 text-[13px]">{t`这是助理的关联建议。请核对依据和默认的那个，保存后才生效。`}</p>}
