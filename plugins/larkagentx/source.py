@@ -1,0 +1,262 @@
+"""Local, opt-in, read-only LarkAgentX source for Alex. Python 3.11+."""
+
+import argparse
+import asyncio
+from collections import deque
+from contextlib import ExitStack, suppress
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import socket
+import sys
+
+PROTOCOL = "alex.larkagentx.messages.v1"
+LEASE = 15
+
+
+def chatter(client, uid):
+    response = client.api("chatters.PullChattersByIdsRequest", {"chatterIds": [uid]})
+    return response["chatters"][uid]
+
+
+def identity(client):
+    uid = str(client.auth.fetch_web_user().get("id") or "")
+    if not uid or uid != str(client.auth.user_id):
+        raise ValueError("account mismatch")
+    tenant = str(chatter(client, uid).get("tenantId") or "")
+    if not tenant:
+        raise ValueError("missing tenant")
+    return uid, tenant
+
+
+class Feed:
+    """One verified account, one in-memory stream. Only the server loop writes it."""
+
+    def __init__(self, client, owner, tenant, config):
+        self.client = client
+        self.owner = owner
+        self.chats = config.get("Chats", [])
+        self.exclude = config.get("Exclude", [])
+        for items in (self.chats, self.exclude):
+            if not isinstance(items, list) or any(not isinstance(v, str) or not v for v in items):
+                raise ValueError("invalid chat filter")
+        self.manifest = dict(Protocol=PROTOCOL, Name=config["Name"], Account=owner,
+                             Tenant=tenant, Chats=self.chats, Exclude=self.exclude)
+        self.serial = asyncio.Lock()
+        self.task = None
+        self.lease = None
+        self.epoch = None
+        self.items = deque(maxlen=512)
+        self.types = {}
+
+    def expire(self):
+        if self.lease:
+            self.lease.cancel()
+        if self.task:
+            self.task.cancel()
+        self.epoch = None
+        self.pending = None
+        self.items.clear()
+
+    def enqueue(self, epoch, msg):
+        if epoch != self.epoch or not epoch:
+            return
+        chat = str(msg.get("chat_id") or "")
+        if not chat or len(chat) > 128:
+            self.gap = True
+            return
+        if chat in self.exclude or (self.chats and chat not in self.chats):
+            return
+        try:
+            self.pending.put_nowait(msg)
+        except asyncio.QueueFull:
+            self.gap = True
+
+    async def normalize(self, epoch):
+        while epoch == self.epoch:
+            msg = await self.pending.get()
+            try:
+                sender = str(msg.get("from_id") or "")
+                mid = str(msg.get("msg_id") or "")
+                at = int(msg["create_time"]) * 1000
+                text = msg.get("content") or ""
+                if (not sender or not mid or len(sender) > 128 or len(mid) > 128
+                        or not 0 < at < 2**63 or len(text.encode()) > 32768):
+                    raise ValueError("invalid message")
+                role = "self" if sender == self.owner else self.types.get(sender)
+                if not role:
+                    try:
+                        profile = await asyncio.to_thread(chatter, self.client, sender)
+                        kind = profile.get("type")
+                        role = "user" if not isinstance(kind, bool) and kind in (1, "USER") else "unknown"
+                        if len(self.types) < 4096 and role == "user":
+                            self.types[sender] = role
+                    except Exception:
+                        role = "unknown"
+                if epoch != self.epoch:
+                    return
+                thread = msg.get("anchor") if msg.get("scope") == "topic" else ""
+                self.items.append(dict(ID=mid, Chat=str(msg["chat_id"]), Sender=sender,
+                                       SenderType=role, At=at, Text=text,
+                                       Thread=str(thread or ""), Parent=str(msg.get("parent_id") or "")))
+                self.head += 1
+            except (TypeError, KeyError, AttributeError, ValueError, OverflowError):
+                self.gap = True
+
+    async def listen(self, ready):
+        loop = asyncio.get_running_loop()
+        epoch = self.epoch
+
+        # LarkClient dispatches on a private loop in another thread.
+        async def message(msg):
+            loop.call_soon_threadsafe(self.enqueue, epoch, msg)
+
+        worker = asyncio.create_task(self.normalize(epoch))
+        try:
+            await self.client.connect_websocket(message, on_connected=ready.set)
+        except Exception:
+            pass  # Never expose upstream exception text, URLs or account data.
+        finally:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
+            ready.set()
+
+    async def events(self, cursor):
+        async with self.serial:
+            if cursor:
+                epoch, seq = cursor.split(".")
+                if not epoch or not seq.isdecimal() or len(seq) > 20:
+                    raise ValueError("invalid cursor")
+            if not cursor or not self.epoch or self.task.done():
+                self.expire()
+                if self.task:
+                    with suppress(asyncio.CancelledError):
+                        await self.task
+                self.epoch = secrets.token_hex(16)
+                self.head = 0
+                self.gap = False
+                self.bad_frames = getattr(self.client, "_bad_frames", 0)
+                self.pending = asyncio.Queue(maxsize=512)
+                ready = asyncio.Event()
+                self.task = asyncio.create_task(self.listen(ready))
+                try:
+                    await asyncio.wait_for(ready.wait(), 10)
+                    if self.task.done():
+                        raise ConnectionError()
+                except BaseException:
+                    self.expire()
+                    raise
+            if self.lease:
+                self.lease.cancel()
+            self.lease = asyncio.get_running_loop().call_later(LEASE, self.expire)
+            if not cursor:
+                # A callback can arrive during the handshake. Deliver it on the
+                # first committed read, never in the grant transaction itself.
+                return dict(Epoch=self.epoch, Start=0, Head=0, Items=[], Gap=False)
+            oldest = self.head - len(self.items)
+            start = int(seq) if epoch == self.epoch else 0
+            if not 0 <= start <= self.head:
+                raise ValueError("invalid cursor")
+            start = max(start, oldest)
+            batch = []
+            size = 0
+            for item in list(self.items)[start - oldest:][:32]:
+                size += len(json.dumps(item, ensure_ascii=False).encode())
+                if size > 512 * 1024:
+                    break
+                batch.append(item)
+            if getattr(self.client, "_bad_frames", 0) != self.bad_frames:
+                self.gap = True
+            return dict(Epoch=self.epoch, Start=start, Head=self.head, Items=batch, Gap=self.gap)
+
+    async def handle(self, reader, writer):
+        async def send(obj):
+            writer.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
+            await writer.drain()
+
+        try:
+            async with asyncio.timeout(14):
+                if json.loads(await reader.readline()) != {"Op": "manifest", "Protocol": PROTOCOL}:
+                    return
+                await send(self.manifest)
+                line = await reader.readline()
+                if not line:  # Preview never subscribes.
+                    return
+                req = json.loads(line)
+                if (isinstance(req, dict) and set(req) == {"Op", "Cursor"}
+                        and req["Op"] == "events_next" and isinstance(req["Cursor"], str)):
+                    await send(await self.events(req["Cursor"]))
+        except (ValueError, OSError, TimeoutError):
+            pass
+        finally:
+            writer.close()
+
+
+async def serve(path, feed):
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(sig, stop.set)
+    # Bind directly. asyncio's path= convenience can unlink a live listener.
+    with socket.socket(socket.AF_UNIX) as endpoint:
+        endpoint.bind(str(path))
+        inode = path.stat()
+        try:
+            path.chmod(0o600)
+            async with await asyncio.start_unix_server(feed.handle, sock=endpoint, limit=4096) as server:
+                await server.start_serving()
+                await stop.wait()
+        finally:
+            feed.expire()
+            if path.exists() and os.path.samestat(path.lstat(), inode):
+                path.unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--node-dir", type=Path, required=True)
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--account", required=True, help="Existing authorized LarkAgentX account alias")
+    args = parser.parse_args()
+    directory = args.node_dir
+    if directory.stat().st_mode & 0o077 or directory.stat().st_uid != os.getuid():
+        raise ValueError("private Node directory required")
+    entries = json.loads((directory / "feishu-sources.json").read_text())
+    config, = [entry for entry in entries if entry["Name"] == args.name]
+    name = config["Socket"]
+    if config["Provider"] != "larkagentx" or Path(name).name != name or not name.endswith(".sock"):
+        raise ValueError("invalid source")
+
+    os.umask(0o077)
+    os.environ["LARKX_NO_DOTENV"] = "1"
+    from loguru import logger
+    logger.remove()
+    import larkx
+    from larkx.listener import AccountLock, UserLock
+    if larkx.__version__ != "2.1.0":
+        raise ValueError("unsupported version")
+
+    with ExitStack() as stack:
+        def lock(guard):
+            if not guard.acquire():
+                raise ValueError("account busy")
+            stack.callback(guard.release)
+
+        lock(AccountLock(args.account))
+        auth = larkx.LarkAuth(args.account)
+        if not (auth.user_id and auth.app_key and auth.cookies):
+            raise ValueError("existing verified account required")
+        client = larkx.LarkClient(auth)
+        stack.callback(client.close)
+        uid, tenant = identity(client)
+        lock(UserLock(auth.region.name, uid))
+        asyncio.run(serve(directory / name, Feed(client, uid, tenant, config)))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        sys.exit("Source unavailable. Check private directory, socket, SDK version and account authorization.")

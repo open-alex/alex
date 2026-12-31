@@ -6,7 +6,28 @@
 
 只接入组织和账号持有人允许集中存储、离线阅读和备份的资料。接入前要核对网关留存、模型处理位置、Hub 和备份的访问范围。连接本身不会改变飞书侧的权限。没有可用来源时不要用机器人的历史代替。
 
-在运行采集 Node 的设备上，找到该节点的目录（与 `connectors.json` 同级），准备 `feishu-sources.json`。它是设备端允许的只读来源列表。只让运行 Node 的账号访问该文件。以下是一个试点配置。使用获准的网关地址，按实际范围填写会话编号。
+在运行采集 Node 的设备上，找到该节点的目录（与 `connectors.json` 同级），准备 `feishu-sources.json`。它是设备端允许的只读来源列表。只让运行 Node 的账号访问该文件。新接入可使用 LarkAgentX 只读插件。旧配置保留原授权，来源之间不会自动切换。
+
+## LarkAgentX 实时消息
+
+[上游 2.1.0](https://github.com/cv-cat/LarkAgentX/tree/ac80cbd9e130bd0e0571e0af1b3aa5ef4744e0cb) 使用 PolyForm Noncommercial 1.0.0。企业用途先核实许可和组织政策。Alex 不分发上游包，也不代办账号登录。隔离验证使用 Python 3.12，原依赖 SQLAlchemy 2.0.30 在 Python 3.13 下导入失败。
+
+1. 在获准的采集设备单独准备 Python 3.12 环境、上述版本的 `larkx` 和已授权的账号。先用 `python -B plugins/larkagentx/test_source.py -v` 验证离线回调和解码。测试不加载个人凭据。
+2. 在私有 Node 目录（权限 `0700`）的来源列表添加一项。建议先指定一个会话。省略或清空 `Chats` 将涵盖账号获准收到的所有会话，`Exclude` 优先。可同时填写预期 `Tenant` 和 `Account`。不要填写网关、MCP、历史、日程或文档参数。
+
+```json
+[{"Name":"LarkAgentX","Provider":"larkagentx","Socket":"lx.sock","Chats":["chat-id"],"Exclude":[]}]
+```
+
+3. 仅在获得账号接入许可后，从 Alex 仓库运行 `python plugins/larkagentx/source.py --node-dir "$NODE_DIR" --name LarkAgentX --account "$ACCOUNT_ALIAS"`。别名指向已登录的本机账号。插件启动时核对本机账号与上游身份，独占账号锁，创建同目录私有 Unix 套接字（`0600`）。路径须符合系统长度限制，已有端点会拒绝启动。无需启动上游 Web、Agent、OpenLark Gateway 或 MCP。
+4. 在「渠道 → 个人飞书档案」选择设备和来源，核对租户、账号、会话和保留期，确认后才订阅。协议 `alex.larkagentx.messages.v1` 只提供身份范围和实时事件。Node 每次读取都核对绑定。上游推送按账号到达插件，会话过滤在进入缓冲区前执行，Node 再次检查。插件不调用标记已读、回复、表情或模型接口。
+5. 套接字断开后 Node 可按已提交的进度重取。内存最多缓存 512 条已转换消息，另有 512 条待转换。租约 15 秒，停止续订后关闭连接，重新开启归档从新的实时边界开始。要立即停止设备端监听，终止插件进程。重连换流、已知解码缺失或缓冲区溢出会报告缺口并暂停自动处理。本人回显、机器人和身份不明的消息不派工。
+
+本来源仅归档消息摘要文本与话题关系，不提供历史回补、在线检索、日程或文档。不能保证识别所有编辑、撤回、退群和静默丢失。断线后的缺口不能据此消除。
+
+## 已有 OpenLark Gateway 来源
+
+使用获准的网关地址，按实际范围填写会话编号。
 
 ```json
 [
@@ -32,7 +53,7 @@
 - `Calendar` 需要 `calendar.read`，接收日程变更，每小时核对过去 7 天至未来 30 天的可见日程。`Documents` 需要 `docs.read`，获取近期可读文档标题。可在 `DocIDs` 单独指定允许留存正文的 docx 对象，最多 30 份，同时需要复制与导出许可。媒体只记占位。没有证据证明完整覆盖的来源，不能用于判定某人还未回复。
 - 页面选择采集设备，从设备返回的名称中选取来源并点「核对授权范围」，核对账号、数据范围和保留天数。确认后开始归档。同一租户和账号只启用一个来源。采集端更换配置会使旧绑定停止同步。确认前不会启动常驻采集。
 
-## LarkAgentX 适配契约
+## 已有 LarkAgentX stdio 桥
 
 接入已有的设备端只读桥。上游 LarkAgentX 本身不直接提供这里的 SDK 工具，安装 Persona 插件也不会自动导入 Alex。桥需在本机 `connectors.json` 登记为 stdio 服务。来源配置中 `Provider` 设为 `larkagentx`，用 `Service`、`Definition` 和 `ToolDigest` 代替 URL 与凭据配置，并指定 Tenant、Account，分别填写该服务名、经本机核对的连接定义指纹和工具定义指纹。不要把原始事件工具开放给通用模型。
 

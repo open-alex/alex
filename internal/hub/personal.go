@@ -134,7 +134,7 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		s := store.PersonalSource{ID: id, Epoch: domain.NewID("grant"), Node: q.Node, Days: q.Days, Binding: b, Enabled: true}
 		// Establish the live boundary on confirmation, before the next background tick.
 		initial := larkarchive.Request{Name: b.Name, Pin: b.Pin}
-		if b.Provider == "openlark" {
+		if b.Provider == "openlark" || b.LiveOnly {
 			initial.Part = larkarchive.Changes
 		}
 		page, e := readPersonal(ctx, h.nodes, s.Node, initial)
@@ -185,6 +185,10 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 		case "pause", "resume":
 			s.Enabled = q.Action == "resume"
 			s.Resuming = s.Enabled
+			if !s.Enabled && s.Binding.LiveOnly {
+				// Resume at a new live boundary, never drain a paused lease.
+				s.Cursor = ""
+			}
 			s.Online = false
 			s.Rules = nil
 		case "allow", "deny":

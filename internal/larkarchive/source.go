@@ -22,7 +22,8 @@ const Method = "node.feishuArchive"
 var ErrSource = errors.New("personal source unavailable or binding changed")
 
 type Binding struct {
-	DocIDs []string // only explicitly approved docx bodies
+	LiveOnly bool     `json:",omitempty"` // derived by the verified socket reader
+	DocIDs   []string // only explicitly approved docx bodies
 
 	Name        string
 	Provider    string
@@ -40,6 +41,7 @@ type Config struct {
 	URL       string
 	TokenEnv  string
 	TokenFile string `json:",omitempty"`
+	Socket    string `json:",omitempty"`
 	// A local, separately granted read-only SDK connector for LarkAgentX.
 	Service    string
 	Definition string
@@ -149,7 +151,7 @@ func localSource(dir, name string) (Config, error) {
 			break
 		}
 	}
-	if len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Name == "" || (src.Tenant == "") != (src.Account == "") {
+	if src.LiveOnly || (src.Socket != "" && src.Provider != "larkagentx") || len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Name == "" || (src.Tenant == "") != (src.Account == "") {
 		return Config{}, ErrSource
 	}
 	return src, nil
@@ -167,6 +169,10 @@ func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, erro
 	case "openlark":
 		p, e = readGateway(ctx, dir, &src, q)
 	case "larkagentx":
+		if src.Socket != "" {
+			p, e = readLarkAgentX(ctx, dir, &src, q)
+			break
+		}
 		if src.Tenant == "" || src.verifyPin(q) != nil || sdk == nil || src.Service == "" || src.Definition == "" || src.ToolDigest == "" {
 			return Page{}, ErrSource
 		}
