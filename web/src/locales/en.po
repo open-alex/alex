@@ -3925,6 +3925,12 @@ msgstr "Last started"
 msgid "最近执行 · {0}"
 msgstr "Latest run · {0}"
 
+#. placeholder {0}: date(c.LastCheck)
+#. placeholder {1}: c.CheckedRecords
+#: src/pages/PersonalFeishu.tsx
+msgid "最近核对至 {0}，读取 {1} 条记录。"
+msgstr "Checked through {0}. Read {1} records."
+
 #: src/components/chat/Composer.tsx
 msgid "最近用过"
 msgstr "Recently used"
@@ -5485,6 +5491,10 @@ msgid "同时初始化 Git"
 msgstr "Initialise Git too"
 
 #: src/pages/PersonalFeishu.tsx
+msgid "同步与缺口核对"
+msgstr "Sync and gap checks"
+
+#: src/pages/PersonalFeishu.tsx
 msgid "同步已开启"
 msgstr "Sync on"
 
@@ -6903,6 +6913,12 @@ msgstr "Saved. It runs once you turn it on"
 msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "Saved, not in use yet. Once on, the web page and Feishu direct messages both use your name, preferences and related memories."
 
+#. placeholder {0}: c.Sequence
+#. placeholder {1}: c.Head
+#: src/pages/PersonalFeishu.tsx
+msgid "已保存到序号 {0}，网关最近报告到 {1}。"
+msgstr "Saved through {0}. The gateway last reported {1}."
+
 #: src/components/home/SaidRow.tsx
 msgid "已做的改动会保留，停下后先发这句"
 msgstr "Keep changes already made and send this message first once the turn stops"
@@ -7553,6 +7569,13 @@ msgstr "Paused automatically by the budget guard"
 #: src/components/nodes/NodeCapacity.tsx
 msgid "已计入容器限制"
 msgstr "Container limits applied"
+
+#. placeholder {0}: c.GapCount
+#. placeholder {1}: c.GapFrom
+#. placeholder {2}: c.GapTo
+#: src/pages/PersonalFeishu.tsx
+msgid "已记录 {0} 次缺口，最近一次为 {1} 至 {2}。"
+msgstr "Gaps recorded: {0}. Latest range: {1} to {2}."
 
 #. placeholder {0}: totals.sessions
 #: src/components/telemetry/UsageKpis.tsx
@@ -10909,6 +10932,10 @@ msgstr "Not found in scan"
 msgid "未找到匹配内容"
 msgstr "Nothing matches"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "未授权历史读取，仅接收变更。"
+msgstr "History access is off. Only changes are received."
+
 #: src/components/models/ExecSheet.tsx
 msgid "未探测到此 CLI"
 msgstr "This CLI wasn’t detected"
@@ -11835,6 +11862,10 @@ msgstr "Applying…"
 msgid "正在归最近的对话"
 msgstr "Sorting recent chats"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "正在恢复订阅"
+msgstr "Resuming the subscription"
+
 #: src/components/chat/WebTerminal.tsx
 msgid "正在打开终端"
 msgstr "Opening the terminal"
@@ -11973,6 +12004,11 @@ msgstr "What is being answered stops at once, and mentions get no answer until y
 msgid "正在自动轮询"
 msgstr "Polling automatically"
 
+#. placeholder {0}: c.HistoryPages
+#: src/pages/PersonalFeishu.tsx
+msgid "正在补历史，已保存 {0} 页。"
+msgstr "Importing history. Pages saved: {0}."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在让节点退出"
 msgstr "Asking the node to exit"
@@ -12026,6 +12062,10 @@ msgstr "Running"
 #: src/pages/ProfilesPage.tsx
 msgid "正在连接"
 msgstr "Connecting"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "正在逐页核对已授权的会话。"
+msgstr "Checking authorized chats one page at a time."
 
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "正在重启"
@@ -12367,6 +12407,10 @@ msgstr "Not discarded: {0}"
 #: src/components/results/ResultDetail.tsx
 msgid "没有了"
 msgstr "Nothing"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "没有会话目录权限，无法核对全部会话。"
+msgstr "Missing directory access. Cannot check all chats."
 
 #: src/shell/Shell.tsx
 msgid "没有其他等你处理的对话"
@@ -14578,6 +14622,10 @@ msgstr "Missing readings"
 msgid "缺少配置"
 msgstr "Missing settings"
 
+#: src/pages/PersonalFeishu.tsx
+msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
+msgstr "Some events are filtered. The difference between sequence numbers is not a count of missing messages."
+
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "Web search"
@@ -14892,6 +14940,10 @@ msgstr "Additional feedback"
 #: src/pages/ChannelsPage.tsx
 msgid "补好了，机器人还是这一个。"
 msgstr "Added. It is still the same bot."
+
+#: src/pages/PersonalFeishu.tsx
+msgid "补拉不能证明所有撤回均已收到，自动处理将保持暂停。"
+msgstr "History cannot verify every recall. Automatic processing stays paused."
 
 #: src/pages/ChannelsPage.tsx
 msgid "补权限"
@@ -17585,6 +17637,10 @@ msgstr "Feishu default tier"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "饼图"
 msgstr "Pie chart"
+
+#: src/pages/PersonalFeishu.tsx
+msgid "首次历史补拉已结束。"
+msgstr "Initial history import finished."
 
 #: src/pages/DeskCard.tsx
 msgid "首页说的话由谁接。只管网页，飞书照旧。"

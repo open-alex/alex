@@ -270,3 +270,29 @@ test("OpenLark 来源选择只显示本机登记的名称，未授权不归档",
   await expect(page.locator("body")).not.toContainText("missing-reader.token");
   expect(calls).not.toContain("bind");
 });
+
+test("OpenLark 分开显示实时进度和历史核对，明确缺口后仍暂停", async ({ page }) => {
+  const fixture = {
+    ID: "example", Binding: { Name: "个人试点", Provider: "openlark", HistoryDays: 7, Tenant: "demo", Account: "test" },
+    Enabled: true, Days: 30, Agent: false, Rule: {}, Gap: true, Updated: Date.now(),
+    Coverage: {
+      Sequence: "9007199254740995", Head: "9007199254740999",
+      GapCount: 1, GapFrom: "9007199254740993", GapTo: "9007199254740994",
+      HistoryPending: true, HistoryPages: 3, LastCheck: Date.now(), CheckedRecords: 17,
+    },
+  };
+  await page.route("**/api/v1/channels/feishu/personal", route => route.fulfill({ json: { Sources: [fixture], Devices: [] } }));
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto("/channels");
+    await page.getByText("个人飞书档案", { exact: true }).click();
+    await expect(page.getByText("来源记录有缺口，自动处理已暂停。")).toBeVisible();
+    await page.getByText("同步与缺口核对", { exact: true }).click();
+    await expect(page.getByText("9007199254740993 至 9007199254740994", { exact: false })).toBeVisible();
+    await expect(page.getByText("正在补历史，已保存 3 页。")).toBeVisible();
+    await expect(page.getByText("读取 17 条记录", { exact: false })).toBeVisible();
+    await expect(page.getByText("自动处理将保持暂停", { exact: false })).toBeVisible();
+    expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await capture(page, "openlark-recovery-" + width);
+  }
+});
