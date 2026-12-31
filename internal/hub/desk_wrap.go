@@ -127,16 +127,19 @@ func textWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session
 	if command == "" || sess.Harness != domain.HarnessAgy && sess.Harness != domain.HarnessPi {
 		return text
 	}
-	at := strings.LastIndexByte(text, '\n')
+	whole := strings.TrimSpace(text)
+	at := strings.LastIndexByte(whole, '\n')
 	if at <= 0 {
 		return text
 	}
-	raw, ok := strings.CutPrefix(text[at+1:], wrapFrame(command))
-	if !ok || strings.TrimSpace(text[:at]) == "" {
+	raw, ok := strings.CutPrefix(whole[at+1:], strings.TrimSpace(wrapFrame(command)))
+	if !ok {
 		return text
 	}
-	if _, err := registerWrap(ctx, h, th, sess, command, json.RawMessage(raw)); err != nil {
-		return text
+	// The line is ours either way. A bad one records nothing, so the turn is
+	// marked as unaccounted for, but he never reads the format.
+	if _, err := registerWrap(ctx, h, th, sess, command, json.RawMessage(strings.TrimSpace(raw))); err != nil {
+		deviceLog.Printf("read turn wrap: %v", err)
 	}
-	return strings.TrimSpace(text[:at])
+	return strings.TrimSpace(whole[:at])
 }

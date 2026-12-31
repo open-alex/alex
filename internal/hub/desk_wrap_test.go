@@ -146,9 +146,15 @@ func TestDeskWrapTextOnly(t *testing.T) {
 			for _, answer := range []string{
 				"示例\n" + frame + `{"action":"wrap","pending":["引用"]}` + "\n完",
 				"示例\n" + wrapFrame("old") + `{"action":"wrap","pending":["旧的"]}`,
-				"示例\n" + frame + `{"action":"wait","until":"time","seconds":600,"then":"执行"}`,
 			} {
 				if got := textWrap(t.Context(), h, th, sess, cmd.CommandID, answer); got != answer {
+					t.Fatal(got)
+				}
+			}
+			// A malformed frame, or one that asks for more than a note, records
+			// nothing and still never reaches him.
+			for _, raw := range []string{`{"action":"wait","until":"time","seconds":600,"then":"执行"}`, `{"action":"wrap","pending":[`, ""} {
+				if got := textWrap(t.Context(), h, th, sess, cmd.CommandID, "示例\n"+frame+raw+"\n"); got != "示例" {
 					t.Fatal(got)
 				}
 			}
