@@ -127,8 +127,9 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   const { data, now, waits, doing, idle, owner, runs, parked, onGoOn } = work;
   const { info, gone, unread, nodeName } = useToApprove(owner);
   if (!data) return null;
+  const panelClass = releases ? "hm-side graphite-page home-rail" : "hm-side";
   const workspaces = <Workspaces items={work.workspaces} onFollow={onFollow} />;
-  if (work.view && !(work.matters && typeof work.view === "string")) return <div className="hm-side" data-work-panel data-now>
+  if (work.view && !(work.matters && typeof work.view === "string")) return <div className={panelClass} data-work-panel data-now>
     <TaskPane view={work.view} data={data} now={now} pick={work.pick} topic={work.topic} onFollow={onFollow} />
     {typeof work.view === "string" && workspaces}
     {releases && typeof work.view === "string" && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
@@ -160,7 +161,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
       </Card>
   </>;
   if (matters && data.home) {
-    return <div className="hm-side" data-work-panel data-now>
+    return <div className={panelClass} data-work-panel data-now>
       <DeskList work={work} items={matters} live={liveCards} />
       {workspaces}
       {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
@@ -168,7 +169,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   }
   if (matters) {
     const running = new Set(doing.map(ownerKey));
-    return <div className="hm-side" data-work-panel data-now>
+    return <div className={panelClass} data-work-panel data-now>
       <Rows rows={owner} arrange={(actions) => <DeskList work={work} items={matters} actions={actions} />}>
         {(own) => running.has(own.row.key) ? <RunRow key={own.row.key} own={own} /> : action(own)}
       </Rows>
@@ -178,7 +179,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
     </div>;
   }
   return (
-    <div className="hm-side" data-work-panel data-now>
+    <div className={panelClass} data-work-panel data-now>
       <button type="button" className="ax-task-switch" onClick={() => work.pick("list")}>
         <Icon name="list" /><span>{t`任务清单`}</span><Icon name="chev" className="xs" />
       </button>

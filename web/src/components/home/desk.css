@@ -1,0 +1,115 @@
+.look .graphite-page .hm-meet { border-radius: 10px; box-shadow: none; }
+.look .graphite-page .hm-meet .btn { border-radius: 7px; }
+.look .graphite-page .hm-meet .btn.primary { background: var(--primary); color: var(--on-primary); }
+
+/* The desktop rail and the phone sheet are mounted outside the timeline. */
+:root[data-skin=codex][data-theme=dark] .look :is(.rb, .rsheet):has(.home-rail),
+:root[data-skin=codex][data-theme=dark] .look .hd-right:has(+ .rb .home-rail) {
+  background: #101011;
+  border-color: #28282b;
+}
+:root[data-skin=codex][data-theme=dark] .home-rail {
+  --text: var(--ink);
+  --secondary: var(--ink-2);
+  --tertiary: var(--ink-3);
+  --status-running: var(--working);
+  --status-attention: var(--attention);
+  --aui-subtle: var(--card-hover);
+  --aui-surface: var(--card);
+}
+.look .home-rail .ax-tasks {
+  --task-action: var(--working-fg);
+  --task-muted: var(--ink-2);
+  color: var(--ink);
+  gap: 6px;
+}
+.home-rail .ax-tasks-top { padding: 0 4px 6px; gap: 2px 6px; }
+.look .home-rail .ax-tasks-top > .hm-to { font-size: 12px; padding: 4px; color: var(--ink-2); }
+.look .home-rail .ax-tasks-top > :first-child { color: var(--ink); font-weight: 600; }
+.look .home-rail .ax-tasks-top > .hm-to:hover { color: var(--task-action); }
+.home-rail .ax-tasks-top [data-desk-batch] { order: 1; flex-basis: 100%; }
+.home-rail [data-desk-batch] > span { margin-inline-end: auto; color: var(--ink); }
+.home-rail .ax-tasks .ui-ai,
+.home-rail .ax-tasks .companion-panel-card {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  color: inherit;
+  gap: 0;
+}
+.home-rail .ui-ai__lane-head,
+.home-rail .companion-panel-card-head,
+.home-rail .ax-task-other > summary { min-height: 30px; padding: 2px 8px; }
+.home-rail .ui-ai__lane-head[data-bar=owner] {
+  --ui-ai-ink: var(--attention-fg);
+  --aui-amber: var(--attention-fg);
+  color: var(--attention-fg);
+}
+.home-rail .ui-ai__lane-name { font-size: 14px; }
+.home-rail .ui-ai__count {
+  margin-inline-start: auto;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-weight: 600;
+}
+.home-rail .ax-tasks > [data-task-group] { border-top: 1px solid var(--task-hair); padding-top: 4px; }
+.home-rail .ax-task-label,
+.home-rail .companion-panel-card-title { color: var(--ink-2); font-size: 13px; font-weight: 550; }
+.home-rail .ax-task-label span { font-size: 12px; color: var(--ink-3); }
+
+/* Keep actions together, beside the title when it fits. A long title gets
+   the entire line and pushes the buttons below it, without hit-area overlap. */
+.home-rail .ax-task-row:has(> .ax-task-link + .ax-desk-acts) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.look .home-rail .ax-task-row > .ax-task-link {
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  line-height: 1.45;
+}
+.home-rail .ax-task-row > .ax-task-link > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.look .home-rail .ax-task-row > .ax-task-link:has(+ .ax-desk-acts) {
+  flex: 1 1 max-content;
+  width: auto;
+  grid-template-columns: auto 1fr;
+  gap: 1px 6px;
+}
+.home-rail .ax-task-link:has(+ .ax-desk-acts) > span { grid-column: 1 / -1; }
+.home-rail .ax-task-link:has(+ .ax-desk-acts) > small { grid-column: 2; }
+.home-rail .ax-task-link:has(+ .ax-desk-acts) > svg { display: none; }
+.home-rail .ax-task-link time { color: var(--ink-3); font-size: 11px; }
+.home-rail .ax-desk-acts {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  padding: 0 2px 0 0;
+  gap: 2px;
+}
+.home-rail .ax-desk-acts :is(button,label) { justify-content: center; min-height: 30px; }
+.home-rail .ax-task-row .ax-desk-acts button:nth-of-type(3) { color: var(--task-action); }
+.home-rail .ax-desk-acts :is(button,label):hover { background: var(--fill-strong); }
+.home-rail .ax-task-row[data-state=idle] .ax-desk-acts { padding-inline-end: 40px; }
+.home-rail .ax-task-row[data-state=idle] > [data-delete-mission] { bottom: 0; }
+@media (pointer: coarse) {
+  /* A small icon button has a 7px touch extension on each side. */
+  .home-rail .ax-tasks .hm-sr { padding-inline-end: 8px; }
+  .look .home-rail .ax-tasks-top > .hm-to { margin-inline: 0; }
+}
+@media (max-width: 767.98px) {
+  .home-rail .ax-desk-acts :is(button,label),
+  .look .home-rail .ax-task-row > .ax-task-link,
+  .look .home-rail .ax-task-rest { min-width: 44px; min-height: 44px; }
+  .look .rsheet:has(.home-rail) .rsheet-head { padding-block: 0 5px; }
+  .look .rsheet:has(.home-rail) .rsheet-body { padding-top: 0; }
+  .look .home-rail .ax-tasks { gap: 2px; }
+  .home-rail .ax-tasks-top { padding-bottom: 0; }
+  .home-rail .ax-tasks > [data-task-group] { padding-top: 0; }
+  .home-rail .ax-task-other > summary { min-height: 34px; }
+  .look .home-rail .ax-task-row > .ax-task-link { padding-block: 2px; }
+}

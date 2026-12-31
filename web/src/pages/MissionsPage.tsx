@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
@@ -49,6 +51,7 @@ import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
 import { CodeBlock } from "@/components/affect/code-block-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
+import { Select } from "@/components/affect/select-clean";
 import { TextField } from "@/components/affect/text-field-clean";
 import {
   Issue,
@@ -153,39 +156,35 @@ export function MissionsPage() {
     <div>
       <h2 className="res-note">{t`推进记录`} · <span data-mission-total>{list.total}</span></h2>
       <div className="ws-form">
-        <label className="relative min-w-0 flex-1">
-          <Search
-            size={16}
-            className="absolute left-3 top-3 text-[var(--ink-3)]"
-          />
-          <input
-            className="ws-input w-full"
-            type="search"
-            aria-label={t`搜索事项`}
-            placeholder={t`搜索事项或编号`}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ paddingLeft: 36 }}
-          />
-        </label>
-        <select
+        <TextField
+          className="work-search min-w-0 flex-1"
+          prefix={<Search size={16} aria-hidden />}
+          size="lg"
+          type="search"
+          clearable
+          labels={{ clear: t`清除搜索` }}
+          aria-label={t`搜索事项`}
+          placeholder={t`搜索事项或编号`}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Select
+          className="mission-status"
           aria-label={t`筛选事项状态`}
-          className="ws-input"
+          size="lg"
+          align="end"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        >
-          <option value="">{t`全部状态`}</option>
-          <option value="active">{t`进行与等待`}</option>
-          {[
-            ...new Set([
+          onChange={setFilter}
+          options={[
+            { value: "", label: t`全部状态` },
+            { value: "active", label: t`进行与等待` },
+            ...Array.from(new Set([
               ...entries.map((r) => r.label),
               stateName("archived"),
               ...(filter && filter !== "active" ? [filter] : []),
-            ]),
-          ].map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
+            ]), label => ({ value: label, label })),
+          ]}
+        />
       </div>
       {visible.map(({ m, title, label, state, summary }) => (
         <Link
@@ -274,7 +273,7 @@ export function MissionsPage() {
     },
   });
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page missions-page flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkHeader view="detail" />
       <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="workspace">

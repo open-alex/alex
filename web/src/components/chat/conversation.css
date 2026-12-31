@@ -1,27 +1,3 @@
-/* The home timeline and imported transcripts share the renderer. Only the
-   conversation pane owns this reading measure and toolbar. */
-:root[data-skin=codex][data-theme=dark] .conversation-view .hm-talk {
-  --text: var(--ink);
-  --secondary: var(--ink-2);
-  --tertiary: var(--ink-3);
-  --raised: var(--card);
-  --inset: var(--surface-l2);
-  --stage-fill: var(--surface);
-  --stage-border: var(--border-strong);
-  --brand-accent: var(--working);
-  --link: var(--working);
-  --focus: var(--working);
-  --status-running: var(--working);
-  --status-attention: var(--attention);
-  --status-error: var(--danger);
-  --message-paper: #202022;
-  --answer-ink: #d8d8db;
-}
-
-.conversation-view .hm-talk[data-look=prose][data-view=thread] {
-  --reading-width: 720px;
-  background: var(--surface);
-}
 .conversation-view .hm-bar > :is(.btn.ghost, .ibtn, .ui-icbc) {
   border-radius: 6px;
   color: var(--secondary);
@@ -42,34 +18,6 @@
   box-shadow: none;
 }
 
-/* Keep commands compact. Prose, including text arriving one delta at a time,
-   has a separate scale from the fixed-size action buttons. */
-.conversation-view .hm-talk [data-turn-answer] .alex-codex-prose {
-  font-size: calc(15px * var(--ax-scale));
-  line-height: 1.67;
-  color: var(--answer-ink, var(--text));
-}
-.conversation-view .hm-talk [data-turn-answer] .alex-codex-prose :is(h1, h2, h3) {
-  color: var(--text);
-  letter-spacing: -.015em;
-  line-height: 1.45;
-}
-.conversation-view .hm-talk [data-turn-answer] .alex-codex-prose h1 { font-size: 1.6em; }
-.conversation-view .hm-talk [data-turn-answer] .alex-codex-prose h2 { font-size: 1.4em; }
-.conversation-view .hm-talk [data-turn-answer] .alex-codex-prose h3 { font-size: 1.13em; }
-.conversation-view .hm-talk [data-turn-answer] .alex-codex-prose :is(th, td) {
-  padding-block: 9px;
-  font-variant-numeric: tabular-nums;
-}
-.conversation-view [data-turn-answer] td strong { color: var(--working-fg); }
-.conversation-view .hm-talk .companion-msg-user-bubble {
-  font-size: calc(15px * var(--ax-scale));
-  border-radius: 15px 15px 5px 15px;
-  background-color: var(--message-paper, var(--companion-user-theme-bg));
-}
-.conversation-view .companion-vrow:not(.is-highlighted) .companion-msg-user-bubble:not(.is-pending) {
-  box-shadow: none;
-}
 .conversation-view .hm-talk .ax-process > .ax-worked {
   border-bottom-color: transparent;
   margin-bottom: 0;
@@ -82,65 +30,3 @@
 }
 .conversation-view .ax-flow .hm-out { border-radius: 7px; }
 .conversation-view .ax-flow .act-line:is(:hover, :focus-visible) { color: var(--text); }
-
-.conversation-view .hm-talk .composer {
-  --composer-halo: none;
-  --glass-composer: var(--card);
-  --stage-border: var(--border-strong);
-  border-radius: 16px;
-}
-.conversation-view .hm-talk .composer:focus-within:not([data-bypass]) {
-  --composer-border: color-mix(in srgb, var(--focus) 62%, var(--border));
-}
-.conversation-view .hm-talk .composer[data-bypass] {
-  --composer-border: color-mix(in srgb, var(--status-error) 60%, var(--border));
-}
-.conversation-view .hm-talk .composer .chip { border-radius: 7px; }
-.conversation-view .hm-talk .composer .send {
-  border-radius: 9px;
-  background: var(--primary);
-  color: var(--on-primary);
-  box-shadow: none;
-}
-.conversation-view .hm-talk .composer .send:enabled:hover { background: var(--primary-hover); }
-.conversation-view .hm-talk .composer .send:disabled {
-  background: var(--fill-strong);
-  color: var(--secondary);
-  opacity: 1;
-}
-.conversation-view .hm-talk .composer .send:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-@media (max-width: 767.98px) {
-  .conversation-view .hm-talk > .hm-mtop {
-    background: var(--surface);
-    border-bottom: 1px solid var(--hairline);
-  }
-  .conversation-view .hm-mtop :is(.mob-gcluster, .mob-title-btn, .mob-ibtn) {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-  .conversation-view .hm-mtop :is(.mob-gcluster, .mob-title-btn)::before,
-  .conversation-view .hm-mtop :is(.mob-gcluster, .mob-title-btn)::after { content: none; }
-  .conversation-view .hm-mtop .mob-ibtn { --icon: 18px; --size: 36px; color: var(--secondary); }
-  .conversation-view .hm-talk .companion-msg-user-bubble { max-width: 95%; }
-  .conversation-view .hm-talk [data-turn-answer] .alex-codex-prose h2 { font-size: 1.267em; }
-  .conversation-view .hm-talk [data-turn-answer] .alex-codex-prose :is(th, td) { padding-block: 7px; }
-  .conversation-view .hm-talk .hm-strip {
-    background: none;
-    border: none;
-    box-shadow: none;
-    color: var(--secondary);
-  }
-  .conversation-view .hm-strip .hm-strip-w { color: var(--status-attention); }
-  .conversation-view .hm-talk .composer > .composer-surface {
-    border-radius: inherit;
-    border-color: var(--composer-border, var(--border-strong));
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-}
