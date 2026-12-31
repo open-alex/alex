@@ -17,7 +17,6 @@ import (
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
-	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -239,7 +238,7 @@ func (a hisAnswer) give(ctx context.Context, h *Hub, path string, tapped bool) (
 				return say.Errorf("它是空的，飞书不收")
 			case f.Size > feishu.MaxFile:
 				return tooBigError{say.Errorf("它有 %d MB，飞书最多收 %d MB。要的话到网页上取", (f.Size+1<<20-1)>>20, feishu.MaxFile>>20)}
-			case !tapped && node.Private(f.Name):
+			case !tapped && protocol.Private(f.Name):
 				return feishu.ErrKey
 			}
 			return nil
