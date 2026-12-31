@@ -100,6 +100,9 @@ func (d *Daemon) checkTurnWorkspace(p protocol.DispatchCommandParams, cwd string
 	if domain.NormalizePermissionMode(p.PermissionMode) == domain.PermBypass {
 		return noFullAccess(d.limits(p), p.PermissionMode)
 	}
+	if d.unheld(p, cwd, scopes) {
+		return nil
+	}
 	return checkWorkspace(d.grant, cwd, scopes)
 }
 
