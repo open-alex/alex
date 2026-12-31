@@ -808,6 +808,55 @@ def update_devices(site, program, commit, interrupt, quick, keep_tasks):
     require(not left, "；".join(left) + "。正式站不受影响，再跑一次 apply 只补没更新的设备。")
 
 
+BASES_PER_PLATFORM = 8
+
+
+def remember_bases(site, placed, commit):
+    """按已发布的完整提交保留设备升级基线。缓存失败不能挡住全量升级。"""
+    folder = site.home / "releases"
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or folder.is_symlink():
+        return
+    # 同平台升级用 Hub 自身的程序，其他平台只认此次实际放好的包。
+    programs = {name: folder / name for name in placed}
+    machine = os.uname().machine
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+    programs.setdefault(f"alex-{sys.platform}-{arch}", site.program)
+    priority = {}
+    try:
+        for node in fetch(site.url, "/api/v1/nodes")["nodes"] or []:
+            if isinstance(node, dict) and isinstance(node.get("Commit"), str):
+                key = node["Commit"]
+                priority[key] = max(priority.get(key, 0), 2 if node.get("Status") == "online" else 1)
+    except (*NO_ANSWER, TypeError):
+        pass  # 取不到设备清单时仍可按时间保留。
+    for name, program in programs.items():
+        if not re.fullmatch(r"alex-(?:darwin|linux)-(?:amd64|arm64)", name):
+            continue
+        prefix = name + ".base-"
+        try:
+            if program.is_symlink() or not program.is_file() or not 0 < program.stat().st_size <= (96 << 20):
+                continue
+            folder.mkdir(mode=0o700, exist_ok=True)
+            dest = folder / (prefix + commit)
+            if dest.is_symlink() or dest.exists() and not dest.is_file():
+                continue
+            saved = []
+            for path in folder.glob(prefix + "*"):
+                key = path.name[len(prefix):]
+                if key != commit and re.fullmatch(r"[0-9a-f]{40}", key) and not path.is_symlink() and path.is_file():
+                    saved.append((priority.get(key, 0), path.stat().st_mtime_ns, path))
+            # place() 总是原子替换，硬链接不会随下次发布一起改写。
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                link = Path(tmp) / "base"
+                os.link(program, link, follow_symlinks=False)
+                # 先腾出名额。旧文件不可移除时不再增加缓存。
+                for _, _, path in sorted(saved, reverse=True)[BASES_PER_PLATFORM - 1:]:
+                    path.unlink()
+                os.replace(link, dest)
+        except OSError as error:
+            say(f"{name} 差分基线未能更新：{error}。仍可全量升级。")
+
+
 def stage_packages(site, evidence, commit):
     """设备页要给别的平台的设备换程序，总台手里得有同一提交造的那个平台的。
     回归保留候选时一并造好，放在证据目录的 releases 里；这里放进 $ALEX_HOME/releases，总台按提交号和平台认，用到时才核对。
@@ -915,6 +964,7 @@ def main():
         # 换完了再备安装包：备不成不影响正式站，只是设备页暂时没有别的平台的程序可给。
         try:
             placed, refused, absent = stage_packages(site, evidence, commit)
+            remember_bases(site, placed, commit)
         except OSError as error:
             placed, refused, absent = [], [f"放不进 {site.home / 'releases'}：{error}"], ""
         if placed:
