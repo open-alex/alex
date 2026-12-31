@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -12,10 +13,10 @@ import (
 // private message can ask for them. Keep them out of the owner's instructions,
 // even if a forwarded sentence asks Alex to change its settings.
 func readForward(ctx context.Context, h *Hub, ev FeishuInboundEvent, r *feishuReply, persona, tier string) (SendResult, error) {
-	client, ok := r.client.(*OpenLarkFeishuClient)
+	client, ok := r.client.(*feishu.OpenLarkClient)
 	var text, notice string
 	if ok {
-		if items, err := client.messageItems(ctx, ev.MessageID); err == nil {
+		if items, err := client.MessageItems(ctx, ev.MessageID); err == nil {
 			text, notice = forwardedWords(items, ev)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -37,7 +38,7 @@ type MCPGateway struct {
 	mu             sync.RWMutex
 	store          *store.Store
 	vault          *store.Vault
-	feishuClient   FeishuClient
+	feishuClient   feishu.Client
 	nodeFS         NodeFSClient
 	sessionSender  SessionSender
 	sag2Idx        *sag2.Index
@@ -52,7 +53,7 @@ func NewMCPGateway(st *store.Store, vault *store.Vault) *MCPGateway {
 	}
 }
 
-func (g *MCPGateway) SetFeishuClient(c FeishuClient) {
+func (g *MCPGateway) SetFeishuClient(c feishu.Client) {
 	g.mu.Lock()
 	g.feishuClient = c
 	g.mu.Unlock()
@@ -82,7 +83,7 @@ func (g *MCPGateway) sag2() *sag2.Index {
 	return g.sag2Idx
 }
 
-func (g *MCPGateway) feishu() FeishuClient {
+func (g *MCPGateway) feishu() feishu.Client {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	return g.feishuClient
@@ -900,7 +901,7 @@ func (c *builtinCall) IM(ctx context.Context) (any, error) {
 		args.Limit = 10
 	}
 	args.Limit = min(50, args.Limit)
-	var msgs []FeishuMessage
+	var msgs []feishu.Message
 	var cov string
 	var err error
 	source := "feishu:" + args.ChatID
@@ -915,8 +916,8 @@ func (c *builtinCall) IM(ctx context.Context) (any, error) {
 		}
 	} else if search {
 		msgs, cov, err = fc.SearchMessages(ctx, args.Query, args.Limit)
-		if errors.Is(err, errSearchNeedsChat) {
-			return notSearched(), nil
+		if errors.Is(err, feishu.ErrSearchNeedsChat) {
+			return feishu.NotSearched(), nil
 		}
 		source = "feishu:search"
 	} else {
@@ -931,7 +932,7 @@ func (c *builtinCall) IM(ctx context.Context) (any, error) {
 		if args.ChatID != "" && m.ChatID != "" && m.ChatID != args.ChatID {
 			continue
 		}
-		if m.Content == "" || m.Content == feishuPlaceholderCardText || (search && args.ChatID != "" && !strings.Contains(strings.ToLower(m.Content), query)) {
+		if m.Content == "" || m.Content == feishu.PlaceholderCardText || (search && args.ChatID != "" && !strings.Contains(strings.ToLower(m.Content), query)) {
 			continue
 		}
 		fmt.Fprintf(&sb, "[%s by %s]: %s\n", m.MessageID, m.SenderID, m.Content)

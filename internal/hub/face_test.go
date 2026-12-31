@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 func TestAlexGetsANameAndAFace(t *testing.T) {
@@ -69,12 +71,12 @@ func TestAlexGetsANameAndAFace(t *testing.T) {
 	if err = h.writeSettings(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
-	for want, target := range map[string]FeishuReplyTarget{"阿力": {ChatType: "p2p"}, "": {ChatType: "group"}} {
+	for want, target := range map[string]feishu.ReplyTarget{"阿力": {ChatType: "p2p"}, "": {ChatType: "group"}} {
 		if got := nameOnCard(h, target); got != want {
 			t.Errorf("%s: %q", target.ChatType, got)
 		}
 	}
-	if got := nameOnCard(h, FeishuReplyTarget{ChatType: "p2p", Restricted: true}); got != "" {
+	if got := nameOnCard(h, feishu.ReplyTarget{ChatType: "p2p", Restricted: true}); got != "" {
 		t.Errorf("shown to somebody else: %q", got)
 	}
 }

@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"cmp"
@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	feishuTraceBodyPadding       = "8px 12px 10px 12px"
-	feishuCompactBodySpacing     = "2px"
-	feishuMaxCardMarkdownRunes   = 6000
+	TraceBodyPadding             = "8px 12px 10px 12px"
+	CompactBodySpacing           = "2px"
+	MaxCardMarkdownRunes         = 6000
 	feishuMaxApprovalSummaryRune = 3600
 	feishuMaxResolvedSummaryRune = 2000
 	feishuMinApprovalSummaryRune = 300
@@ -35,23 +35,23 @@ var (
 	feishuDeltaMarkerRe  = regexp.MustCompile(`\[\[alex-delta[^\]]*\]\]`)
 )
 
-// FeishuTurnState represents the lifecycle state of a turn rendered in a Feishu Schema 2.0 card.
-type FeishuTurnState string
+// TurnState represents the lifecycle state of a turn rendered in a Feishu Schema 2.0 card.
+type TurnState string
 
 const (
-	FeishuTurnStateRunning   FeishuTurnState = "running"
-	FeishuTurnStateCompleted FeishuTurnState = "completed"
-	FeishuTurnStateFailed    FeishuTurnState = "failed"
-	FeishuTurnStateCanceled  FeishuTurnState = "canceled"
-	FeishuTurnStateMerged    FeishuTurnState = "merged" // a later message gets the answer
-	FeishuTurnStateUnsent    FeishuTurnState = "unsent" // no turn began, so there is none to try again
-	FeishuTurnStateResting   FeishuTurnState = "limit"  // it goes on by itself when its quota is back
-	FeishuTurnStateWentOn    FeishuTurnState = "went"   // it has done so, in a card of its own
-	FeishuTurnStateGivenUp   FeishuTurnState = "given"  // or it will not
+	TurnStateRunning   TurnState = "running"
+	TurnStateCompleted TurnState = "completed"
+	TurnStateFailed    TurnState = "failed"
+	TurnStateCanceled  TurnState = "canceled"
+	TurnStateMerged    TurnState = "merged" // a later message gets the answer
+	TurnStateUnsent    TurnState = "unsent" // no turn began, so there is none to try again
+	TurnStateResting   TurnState = "limit"  // it goes on by itself when its quota is back
+	TurnStateWentOn    TurnState = "went"   // it has done so, in a card of its own
+	TurnStateGivenUp   TurnState = "given"  // or it will not
 )
 
-// FeishuToolStep represents one tool execution row inside a TurnCard's collapsible trace panel.
-type FeishuToolStep struct {
+// ToolStep represents one tool execution row inside a TurnCard's collapsible trace panel.
+type ToolStep struct {
 	ID          string
 	RawTool     string
 	DisplayName string
@@ -63,8 +63,8 @@ type FeishuToolStep struct {
 	Elapsed     time.Duration
 }
 
-// FeishuTurnCardSnapshot is the side-effect-free input snapshot for BuildFeishuTurnCard.
-type FeishuTurnCardSnapshot struct {
+// TurnCardSnapshot is the side-effect-free input snapshot for BuildTurnCard.
+type TurnCardSnapshot struct {
 	ThreadID     string
 	Reply        string // the row of the message it answers
 	SessionID    string
@@ -72,7 +72,7 @@ type FeishuTurnCardSnapshot struct {
 	NodeName     string
 	Harness      string
 	Model        string
-	State        FeishuTurnState
+	State        TurnState
 	Phase        string
 	Held         string // the same words while it cannot go on yet
 	Retrying     string // while the model does not answer and is asked again
@@ -83,14 +83,14 @@ type FeishuTurnCardSnapshot struct {
 	Markdown     string
 	ErrorMessage string
 	Elapsed      time.Duration
-	Tools        []FeishuToolStep
+	Tools        []ToolStep
 	Thinking     []string
 	WebURL       string
 	Restricted   bool
 }
 
-// FeishuTurnCardOptions carries optional Feishu assets and AppLink rewriting settings.
-type FeishuTurnCardOptions struct {
+// TurnCardOptions carries optional Feishu assets and AppLink rewriting settings.
+type TurnCardOptions struct {
 	LoadingImageKey string
 	WebBaseURL      string
 	Brand           string
@@ -99,16 +99,16 @@ type FeishuTurnCardOptions struct {
 	Pictures        map[string]string
 }
 
-// FeishuCardLinkOptions controls AppLink wrapping for links rendered inside Feishu cards.
-type FeishuCardLinkOptions struct {
+// CardLinkOptions controls AppLink wrapping for links rendered inside Feishu cards.
+type CardLinkOptions struct {
 	WebBaseURL   string
 	Brand        string
 	LinkOpenMode string
 	Pictures     map[string]string
 }
 
-// FeishuApprovalCardInput holds the domain approval and contextual metadata for a pending card.
-type FeishuApprovalCardInput struct {
+// ApprovalCardInput holds the domain approval and contextual metadata for a pending card.
+type ApprovalCardInput struct {
 	Approval    domain.Approval
 	NodeName    string
 	ThreadTitle string
@@ -116,8 +116,8 @@ type FeishuApprovalCardInput struct {
 	Restricted  bool
 }
 
-// FeishuApprovalResolution holds the outcome metadata for locking a resolved approval card.
-type FeishuApprovalResolution struct {
+// ApprovalResolution holds the outcome metadata for locking a resolved approval card.
+type ApprovalResolution struct {
 	Approval    domain.Approval
 	NodeName    string
 	ThreadTitle string
@@ -130,10 +130,10 @@ type FeishuApprovalResolution struct {
 	Restricted  bool
 }
 
-// BuildFeishuTurnCard constructs a borderless Feishu Card Schema 2.0 conversation/trace card
+// BuildTurnCard constructs a borderless Feishu Card Schema 2.0 conversation/trace card
 // with collapsible execution steps, streaming config while running, semantic tool labels via
 // protocol.HumanizeTool, and automatic 24 KiB / 180-component budget degradation.
-func BuildFeishuTurnCard(snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) map[string]any {
+func BuildTurnCard(snap TurnCardSnapshot, opts TurnCardOptions) map[string]any {
 	working := cloneFeishuTurnSnapshotForBudget(snap)
 	omittedTools := 0
 
@@ -157,10 +157,10 @@ func BuildFeishuTurnCard(snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions
 			continue
 		}
 		working.Thinking = nil
-		working.Markdown = feishuTruncatePlain(working.Markdown, 3600)
+		working.Markdown = TruncatePlain(working.Markdown, 3600)
 		card = assembleFeishuTurnCard(working, omittedTools, opts)
 		if !withinFeishuSafeCardLimits(card) {
-			working.Markdown = feishuTruncatePlain(working.Markdown, 1200)
+			working.Markdown = TruncatePlain(working.Markdown, 1200)
 			card = assembleFeishuTurnCard(working, omittedTools, opts)
 		}
 		break
@@ -168,10 +168,10 @@ func BuildFeishuTurnCard(snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions
 	return card
 }
 
-func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts FeishuTurnCardOptions) map[string]any {
-	isRunning := snap.State == FeishuTurnStateRunning
+func assembleFeishuTurnCard(snap TurnCardSnapshot, omittedTools int, opts TurnCardOptions) map[string]any {
+	isRunning := snap.State == TurnStateRunning
 	liveTitle, statusColor, dotColor := feishuTurnStatePresentation(snap.State)
-	compactTitle := feishuTruncatePlain(cleanFeishuThreadTitle(snap.Title), 72)
+	compactTitle := TruncatePlain(cleanFeishuThreadTitle(snap.Title), 72)
 
 	bodyElements := make([]map[string]any, 0, 8)
 
@@ -239,7 +239,7 @@ func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts 
 	}
 
 	// 3. Main human-readable Markdown output.
-	bodyMD := BuildFeishuTurnBodyMarkdown(snap, opts)
+	bodyMD := BuildTurnBodyMarkdown(snap, opts)
 	topMargin := "8px 0px 0px 0px"
 	if hasTrace {
 		topMargin = "10px 0px 0px 0px"
@@ -254,21 +254,21 @@ func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts 
 	})
 
 	// 4. Error notice (subtle yellow tag + concise detail).
-	if snap.State == FeishuTurnStateFailed && strings.TrimSpace(snap.ErrorMessage) != "" {
+	if snap.State == TurnStateFailed && strings.TrimSpace(snap.ErrorMessage) != "" {
 		errText := strings.TrimSpace(snap.ErrorMessage)
 		if snap.Restricted {
 			errText = scrubFeishuInternalLinks(errText, opts.WebBaseURL)
 		}
 		bodyElements = append(bodyElements, map[string]any{
 			"tag":       "markdown",
-			"content":   say.T("<text_tag color='yellow'>错误</text_tag>\u3000%s", feishuEscapeInlineMD(feishuTruncatePlain(errText, 320))),
+			"content":   say.T("<text_tag color='yellow'>错误</text_tag>\u3000%s", EscapeInlineMD(TruncatePlain(errText, 320))),
 			"text_size": "x-small",
 			"margin":    "6px 0px 0px 0px",
 		})
 	}
 
 	// 5. Ultra-lightweight x-small two-column footer.
-	bodyElements = append(bodyElements, buildFeishuTraceFooter(snap, FeishuCardLinkOptions{
+	bodyElements = append(bodyElements, buildFeishuTraceFooter(snap, CardLinkOptions{
 		WebBaseURL:   opts.WebBaseURL,
 		Brand:        opts.Brand,
 		LinkOpenMode: opts.LinkOpenMode,
@@ -313,29 +313,29 @@ func assembleFeishuTurnCard(snap FeishuTurnCardSnapshot, omittedTools int, opts 
 		"config": cfg,
 		"body": map[string]any{
 			"direction":        "vertical",
-			"vertical_spacing": feishuCompactBodySpacing,
-			"padding":          feishuTraceBodyPadding,
+			"vertical_spacing": CompactBodySpacing,
+			"padding":          TraceBodyPadding,
 			"elements":         bodyElements,
 		},
 	}
 }
 
-func buildFeishuTurnTopSummary(snap FeishuTurnCardSnapshot, compactTitle string) map[string]any {
-	harnessLabel := feishuFriendlyHarnessName(snap.Harness)
+func buildFeishuTurnTopSummary(snap TurnCardSnapshot, compactTitle string) map[string]any {
+	harnessLabel := FriendlyHarnessName(snap.Harness)
 	var badgeLabel string
 	switch {
 	case harnessLabel != "" && strings.TrimSpace(snap.Model) != "":
-		badgeLabel = harnessLabel + " · " + feishuTruncatePlain(strings.TrimSpace(snap.Model), 24)
+		badgeLabel = harnessLabel + " · " + TruncatePlain(strings.TrimSpace(snap.Model), 24)
 	case harnessLabel != "":
 		badgeLabel = harnessLabel
 	case strings.TrimSpace(snap.Model) != "":
-		badgeLabel = feishuTruncatePlain(strings.TrimSpace(snap.Model), 24)
+		badgeLabel = TruncatePlain(strings.TrimSpace(snap.Model), 24)
 	}
 
 	if badgeLabel != "" {
-		content := fmt.Sprintf("<text_tag color='indigo'>%s</text_tag>", feishuEscapeInlineMD(badgeLabel))
+		content := fmt.Sprintf("<text_tag color='indigo'>%s</text_tag>", EscapeInlineMD(badgeLabel))
 		if compactTitle != "" && compactTitle != "Alex" {
-			content += fmt.Sprintf("　<font color='grey'>%s</font>", feishuEscapeInlineMD(compactTitle))
+			content += fmt.Sprintf("　<font color='grey'>%s</font>", EscapeInlineMD(compactTitle))
 		}
 		return map[string]any{
 			"tag":        "div",
@@ -368,9 +368,9 @@ func buildFeishuTurnTopSummary(snap FeishuTurnCardSnapshot, compactTitle string)
 	}
 }
 
-func buildFeishuTurnActionButtons(snap FeishuTurnCardSnapshot) []map[string]any {
+func buildFeishuTurnActionButtons(snap TurnCardSnapshot) []map[string]any {
 	switch snap.State {
-	case FeishuTurnStateRunning:
+	case TurnStateRunning:
 		return []map[string]any{{
 			"tag":        "button",
 			"element_id": "interrupt",
@@ -387,9 +387,9 @@ func buildFeishuTurnActionButtons(snap FeishuTurnCardSnapshot) []map[string]any 
 				},
 			}},
 		}}
-	case FeishuTurnStateResting:
-		return limitButtons(snap)
-	case FeishuTurnStateFailed, FeishuTurnStateCanceled:
+	case TurnStateResting:
+		return LimitButtons(snap)
+	case TurnStateFailed, TurnStateCanceled:
 		return []map[string]any{{
 			"tag":        "button",
 			"element_id": "retry",
@@ -411,7 +411,7 @@ func buildFeishuTurnActionButtons(snap FeishuTurnCardSnapshot) []map[string]any 
 	}
 }
 
-func buildFeishuTraceOverviewPanel(snap FeishuTurnCardSnapshot, isRunning bool, liveTitle, dotColor string, omittedTools int, loadingImgKey string) map[string]any {
+func buildFeishuTraceOverviewPanel(snap TurnCardSnapshot, isRunning bool, liveTitle, dotColor string, omittedTools int, loadingImgKey string) map[string]any {
 	elapsedPrefix := say.T("耗时")
 	if isRunning {
 		elapsedPrefix = say.T("已运行")
@@ -439,7 +439,7 @@ func buildFeishuTraceOverviewPanel(snap FeishuTurnCardSnapshot, isRunning bool, 
 		}
 		children = append(children, map[string]any{
 			"tag":       "markdown",
-			"content":   feishuFormatFontLinesWithPrefix(feishuTruncatePlain(trimmed, feishuMaxThinkingRunes), "grey", say.T("**思考过程**\u3000")),
+			"content":   feishuFormatFontLinesWithPrefix(TruncatePlain(trimmed, feishuMaxThinkingRunes), "grey", say.T("**思考过程**\u3000")),
 			"text_size": "notation",
 			"margin":    "0px 0px 2px 16px",
 			"icon": map[string]any{
@@ -451,7 +451,7 @@ func buildFeishuTraceOverviewPanel(snap FeishuTurnCardSnapshot, isRunning bool, 
 	}
 
 	for idx, t := range snap.Tools {
-		if t.Status == "running" && snap.State == FeishuTurnStateCanceled {
+		if t.Status == "running" && snap.State == TurnStateCanceled {
 			t.Status = "stopped"
 		}
 		children = append(children, buildFeishuNestedToolPanel(t, fmt.Sprintf("%d", idx)))
@@ -506,7 +506,7 @@ func buildFeishuTraceOverviewPanel(snap FeishuTurnCardSnapshot, isRunning bool, 
 	}
 }
 
-func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]any {
+func buildFeishuNestedToolPanel(t ToolStep, idSuffix string) map[string]any {
 	sections := make([]map[string]any, 0, 2)
 	lampColor := "trace_running"
 	switch strings.ToLower(strings.TrimSpace(t.Status)) {
@@ -520,20 +520,20 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 		lampColor = "trace_success"
 	case "error", "failed", "refused", "blocked":
 		lampColor = "trace_failure"
-	case unclear:
+	case Unclear:
 		lampColor = "grey"
 	}
 
 	displayName, category := humanizeFeishuToolStep(t)
-	safeName := feishuEscapeInlineMD(feishuTruncatePlain(displayName, 48))
-	if t.Status == unclear {
+	safeName := EscapeInlineMD(TruncatePlain(displayName, 48))
+	if t.Status == Unclear {
 		safeName += "　" + say.T("结果不明")
 	}
 
 	var titleContent strings.Builder
 	fmt.Fprintf(&titleContent, "<font color='%s'>●</font>　%s", lampColor, safeName)
 	if detail := strings.TrimSpace(t.Summary); detail != "" && detail != displayName && detail != t.RawTool {
-		fmt.Fprintf(&titleContent, "　<font color='grey'>%s</font>", feishuEscapeInlineMD(feishuTruncatePlain(detail, 64)))
+		fmt.Fprintf(&titleContent, "　<font color='grey'>%s</font>", EscapeInlineMD(TruncatePlain(detail, 64)))
 	}
 	if t.Elapsed > 0 {
 		fmt.Fprintf(&titleContent, "　<font color='grey'>%s</font>", feishuFormatElapsed(t.Elapsed))
@@ -558,7 +558,7 @@ func buildFeishuNestedToolPanel(t FeishuToolStep, idSuffix string) map[string]an
 	if len(sections) == 0 && strings.TrimSpace(t.Summary) != "" && t.Input == "" && t.Output == "" {
 		sections = append(sections, map[string]any{
 			"tag":       "markdown",
-			"content":   fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(feishuTruncatePlain(t.Summary, 160))),
+			"content":   fmt.Sprintf("<font color='grey'>%s</font>", EscapeInlineMD(TruncatePlain(t.Summary, 160))),
 			"text_size": "notation",
 			"margin":    "0px",
 		})
@@ -596,7 +596,7 @@ func leftUndone(why string) map[string]any {
 	return map[string]any{"tag": "markdown", "content": feishuFormatFontLines(why, "grey"), "text_size": "notation", "margin": "0px"}
 }
 
-func humanizeFeishuToolStep(t FeishuToolStep) (displayName, category string) {
+func humanizeFeishuToolStep(t ToolStep) (displayName, category string) {
 	lbl := protocol.HumanizeTool(t.RawTool)
 	displayName = strings.TrimSpace(t.DisplayName)
 	lowDisplay := strings.ToLower(displayName)
@@ -613,42 +613,42 @@ func humanizeFeishuToolStep(t FeishuToolStep) (displayName, category string) {
 	return displayName, category
 }
 
-// BuildFeishuTurnBodyMarkdown produces the adapted Markdown content for a TurnCard's final_output element.
+// BuildTurnBodyMarkdown produces the adapted Markdown content for a TurnCard's final_output element.
 // It is exported so the CardKit streaming transport can send incremental element-content updates.
-func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCardOptions) string {
+func BuildTurnBodyMarkdown(snap TurnCardSnapshot, opts TurnCardOptions) string {
 	if snap.Notice != "" && !snap.Restricted {
 		line := feishuFormatFontLines(snap.Notice, "grey")
 		snap.Notice = ""
-		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+		return line + "\n\n" + BuildTurnBodyMarkdown(snap, opts)
 	}
 	if snap.Tier != "" && !snap.Restricted {
 		line := feishuFormatFontLines(snap.Tier, "orange")
 		snap.Tier = ""
-		return line + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+		return line + "\n\n" + BuildTurnBodyMarkdown(snap, opts)
 	}
 	if lines := blockedSteps(snap); lines != "" {
 		snap.Tools = nil
-		return lines + "\n\n" + BuildFeishuTurnBodyMarkdown(snap, opts)
+		return lines + "\n\n" + BuildTurnBodyMarkdown(snap, opts)
 	}
-	if snap.Waits != "" && snap.State == FeishuTurnStateRunning && !snap.Restricted {
+	if snap.Waits != "" && snap.State == TurnStateRunning && !snap.Restricted {
 		line := feishuFormatFontLines(snap.Waits, "grey")
 		snap.Waits = ""
-		return BuildFeishuTurnBodyMarkdown(snap, opts) + "\n\n" + line
+		return BuildTurnBodyMarkdown(snap, opts) + "\n\n" + line
 	}
 	md := strings.TrimSpace(snap.Markdown)
 	if md == "" {
 		switch snap.State {
-		case FeishuTurnStateRunning:
+		case TurnStateRunning:
 			phase := cmp.Or(snap.Retrying, strings.TrimSpace(snap.Phase))
 			if phase == "" {
 				phase = say.T("正在思考…")
 			}
 			return feishuFormatFontLines(phase, "grey")
-		case FeishuTurnStateCompleted:
+		case TurnStateCompleted:
 			return say.T("<font color='grey'>任务已完成。</font>")
-		case FeishuTurnStateCanceled:
+		case TurnStateCanceled:
 			return say.T("<font color='grey'>已停止。</font>")
-		case FeishuTurnStateFailed:
+		case TurnStateFailed:
 			return say.T("<font color='grey'>任务执行失败，请查看下方错误或点击右上角重试。</font>")
 		default:
 			return say.T("<font color='grey'>正在处理…</font>")
@@ -657,7 +657,7 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 
 	adapted := adaptFeishuMarkdown(md, feishuCardMDOptions{
 		RemainingTables:    feishuMaxNativeTables,
-		MaxRunes:           feishuMaxCardMarkdownRunes,
+		MaxRunes:           MaxCardMarkdownRunes,
 		StripInternalLinks: snap.Restricted,
 		WebBaseURL:         opts.WebBaseURL,
 		Pictures:           opts.Pictures,
@@ -665,13 +665,13 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 			if snap.Restricted {
 				return raw
 			}
-			return wrapFeishuAppLink(raw, opts.WebBaseURL, opts.Brand, opts.LinkOpenMode)
+			return WrapAppLink(raw, opts.WebBaseURL, opts.Brand, opts.LinkOpenMode)
 		},
 	}).Content
 	if snap.Restricted {
 		adapted = scrubFeishuInternalLinks(adapted, opts.WebBaseURL)
 	}
-	if snap.Retrying != "" && snap.State == FeishuTurnStateRunning {
+	if snap.Retrying != "" && snap.State == TurnStateRunning {
 		adapted += "\n\n" + feishuFormatFontLines(snap.Retrying, "grey")
 	}
 	return adapted
@@ -679,7 +679,7 @@ func BuildFeishuTurnBodyMarkdown(snap FeishuTurnCardSnapshot, opts FeishuTurnCar
 
 // blockedSteps names what the auto tier did not let through. The steps
 // themselves are folded away.
-func blockedSteps(snap FeishuTurnCardSnapshot) string {
+func blockedSteps(snap TurnCardSnapshot) string {
 	const shown = 3
 	var lines []string
 	more := 0
@@ -690,7 +690,7 @@ func blockedSteps(snap FeishuTurnCardSnapshot) string {
 			more++
 		default:
 			name, _ := humanizeFeishuToolStep(t)
-			lines = append(lines, feishuFormatFontLines(say.T("自动模式拦下了 %s：%s", feishuTruncatePlain(cmp.Or(strings.TrimSpace(t.Summary), name), 80), feishuTruncatePlain(strings.TrimSpace(t.Output), 200)), "orange"))
+			lines = append(lines, feishuFormatFontLines(say.T("自动模式拦下了 %s：%s", TruncatePlain(cmp.Or(strings.TrimSpace(t.Summary), name), 80), TruncatePlain(strings.TrimSpace(t.Output), 200)), "orange"))
 		}
 	}
 	if more > 0 {
@@ -699,15 +699,15 @@ func blockedSteps(snap FeishuTurnCardSnapshot) string {
 	return strings.Join(lines, "\n")
 }
 
-func buildFeishuTraceFooter(snap FeishuTurnCardSnapshot, linkOpts FeishuCardLinkOptions) map[string]any {
+func buildFeishuTraceFooter(snap TurnCardSnapshot, linkOpts CardLinkOptions) map[string]any {
 	var wrappedURL string
 	if !snap.Restricted && strings.TrimSpace(snap.WebURL) != "" {
-		wrappedURL = wrapFeishuAppLink(snap.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+		wrappedURL = WrapAppLink(snap.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
 	}
-	return buildFeishuCompactFooter(strings.TrimSpace(snap.NodeName), wrappedURL)
+	return BuildCompactFooter(strings.TrimSpace(snap.NodeName), wrappedURL)
 }
 
-func buildFeishuCompactFooter(statusText, webURL string) map[string]any {
+func BuildCompactFooter(statusText, webURL string) map[string]any {
 	cols := []map[string]any{{
 		"tag":            "column",
 		"width":          "weighted",
@@ -715,7 +715,7 @@ func buildFeishuCompactFooter(statusText, webURL string) map[string]any {
 		"vertical_align": "center",
 		"elements": []map[string]any{{
 			"tag":       "markdown",
-			"content":   fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(statusText)),
+			"content":   fmt.Sprintf("<font color='grey'>%s</font>", EscapeInlineMD(statusText)),
 			"text_size": "x-small",
 			"margin":    "0px",
 		}},
@@ -744,16 +744,16 @@ func buildFeishuCompactFooter(statusText, webURL string) map[string]any {
 	}
 }
 
-func buildFeishuCardSummaryPreview(snap FeishuTurnCardSnapshot, title, liveTitle string) string {
+func buildFeishuCardSummaryPreview(snap TurnCardSnapshot, title, liveTitle string) string {
 	prefix := strings.TrimSpace(title)
-	if snap.State == FeishuTurnStateRunning {
+	if snap.State == TurnStateRunning {
 		liveTitle = cmp.Or(snap.Retrying, snap.Phase, liveTitle) // more than the word on the card says
 		if prefix == "" {
 			return liveTitle
 		}
 		return fmt.Sprintf("%s · %s", prefix, liveTitle)
 	}
-	snippet := feishuPreview(snap.Markdown, 80)
+	snippet := Preview(snap.Markdown, 80)
 	if snippet == "" {
 		if prefix == "" {
 			return liveTitle
@@ -768,8 +768,8 @@ func buildFeishuCardSummaryPreview(snap FeishuTurnCardSnapshot, title, liveTitle
 
 // --- Approval Cards ---
 
-// presentedApproval is a request in words, the same on a card and on the pages.
-type presentedApproval struct {
+// PresentedApproval is a request in words, the same on a card and on the pages.
+type PresentedApproval struct {
 	KindLabel   string         `json:"kind"`
 	Title       string         `json:"title"` // in Alex's words, never the executor's
 	Does        string         `json:"-"`     // the same without asking, for a sentence that says where
@@ -791,16 +791,16 @@ type approvalPart struct {
 	Hidden int    `json:"hidden,omitempty"` // characters cut off before it got here
 }
 
-// BuildFeishuApprovalCard constructs a pending interactive Schema 2.0 approval card.
-func BuildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLinkOptions) map[string]any {
-	card, _ := buildFeishuApprovalCard(in, linkOpts)
+// BuildApprovalCard constructs a pending interactive Schema 2.0 approval card.
+func BuildApprovalCard(in ApprovalCardInput, linkOpts CardLinkOptions) map[string]any {
+	card, _ := BuildApprovalCardWithDecision(in, linkOpts)
 	return card
 }
 
 // A private preview may be approved when the full request is available on
 // the linked page. The callback checks the same rule, including for old cards.
-func buildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLinkOptions) (card map[string]any, canApprove bool) {
-	presented := presentApproval(in.Approval, in.NodeName, in.ThreadTitle)
+func BuildApprovalCardWithDecision(in ApprovalCardInput, linkOpts CardLinkOptions) (card map[string]any, canApprove bool) {
+	presented := PresentApproval(in.Approval, in.NodeName, in.ThreadTitle)
 	summaryLimit := feishuMaxApprovalSummaryRune
 	card, canApprove = assembleFeishuApprovalCard(in, presented, linkOpts, summaryLimit)
 	for !withinFeishuSafeCardLimits(card) && summaryLimit > feishuMinApprovalSummaryRune {
@@ -813,9 +813,9 @@ func buildFeishuApprovalCard(in FeishuApprovalCardInput, linkOpts FeishuCardLink
 	return card, canApprove
 }
 
-func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) (card map[string]any, canApprove bool) {
-	title := feishuTruncatePlain(approvalHeadline(p), 110)
-	headerLine := fmt.Sprintf("**%s**", feishuEscapeInlineMD(title)) + feishuApprovalTags(p)
+func assembleFeishuApprovalCard(in ApprovalCardInput, p PresentedApproval, linkOpts CardLinkOptions, detailLimit int) (card map[string]any, canApprove bool) {
+	title := TruncatePlain(approvalHeadline(p), 110)
+	headerLine := fmt.Sprintf("**%s**", EscapeInlineMD(title)) + feishuApprovalTags(p)
 
 	elements := make([]map[string]any, 0, 6)
 	elements = append(elements, map[string]any{
@@ -829,7 +829,7 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		elements = append(elements, map[string]any{
 			"tag":        "markdown",
 			"element_id": "approval_context",
-			"content":    fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(ctxLine)),
+			"content":    fmt.Sprintf("<font color='grey'>%s</font>", EscapeInlineMD(ctxLine)),
 			"text_size":  "x-small",
 			"margin":     "2px 0px 0px 0px",
 		})
@@ -837,10 +837,10 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 
 	var wrappedURL string
 	if !in.Restricted && strings.TrimSpace(in.WebURL) != "" {
-		wrappedURL = wrapFeishuAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+		wrappedURL = WrapAppLink(in.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
 	}
 	preview, whole := buildFeishuApprovalPreview(p, detailLimit, in.Restricted, linkOpts)
-	canApprove = !p.truncated() && (whole || !in.Restricted && wrappedURL != "")
+	canApprove = !p.Truncated() && (whole || !in.Restricted && wrappedURL != "")
 	elements = append(elements, preview...)
 	if !whole {
 		elements = append(elements, map[string]any{"tag": "markdown", "element_id": "approval_unseen", "content": readElsewhere(p, wrappedURL), "text_size": "notation", "margin": "6px 0px 0px 0px"})
@@ -895,7 +895,7 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		"margin":             "8px 0px 0px 0px",
 		"columns":            buttons,
 	})
-	elements = append(elements, buildFeishuCompactFooter(say.T("待确认"), wrappedURL))
+	elements = append(elements, BuildCompactFooter(say.T("待确认"), wrappedURL))
 
 	summaryPreview := say.T("待确认：%s", title)
 	return map[string]any{
@@ -907,20 +907,20 @@ func assembleFeishuApprovalCard(in FeishuApprovalCardInput, p presentedApproval,
 		},
 		"body": map[string]any{
 			"direction":        "vertical",
-			"vertical_spacing": feishuCompactBodySpacing,
-			"padding":          feishuTraceBodyPadding,
+			"vertical_spacing": CompactBodySpacing,
+			"padding":          TraceBodyPadding,
 			"elements":         elements,
 		},
 	}, canApprove
 }
 
-func (p presentedApproval) truncated() bool {
+func (p PresentedApproval) Truncated() bool {
 	return slices.ContainsFunc(p.Parts, func(part approvalPart) bool { return part.Hidden > 0 })
 }
 
 // A card preview has a link to read the rest; a discarded part is lost everywhere.
-func readElsewhere(p presentedApproval, link string) string {
-	if p.truncated() {
+func readElsewhere(p PresentedApproval, link string) string {
+	if p.Truncated() {
 		text := say.T("内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。")
 		if link != "" {
 			text += say.T("[去网页看更多](%s)", link)
@@ -933,10 +933,10 @@ func readElsewhere(p presentedApproval, link string) string {
 	return say.T("这里没显示全。[去网页看全文](%s)", link)
 }
 
-// BuildFeishuResolvedApprovalCard locks an approval card after resolution by keeping the title
+// BuildResolvedApprovalCard locks an approval card after resolution by keeping the title
 // and grey preview box intact while removing all interactive buttons.
-func BuildFeishuResolvedApprovalCard(res FeishuApprovalResolution, linkOpts FeishuCardLinkOptions) map[string]any {
-	presented := presentApproval(res.Approval, res.NodeName, res.ThreadTitle)
+func BuildResolvedApprovalCard(res ApprovalResolution, linkOpts CardLinkOptions) map[string]any {
+	presented := PresentApproval(res.Approval, res.NodeName, res.ThreadTitle)
 	summaryLimit := feishuMaxResolvedSummaryRune
 	card := assembleFeishuResolvedApprovalCard(res, presented, linkOpts, summaryLimit)
 	for !withinFeishuSafeCardLimits(card) && summaryLimit > feishuMinApprovalSummaryRune {
@@ -949,7 +949,7 @@ func BuildFeishuResolvedApprovalCard(res FeishuApprovalResolution, linkOpts Feis
 	return card
 }
 
-func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presentedApproval, linkOpts FeishuCardLinkOptions, detailLimit int) map[string]any {
+func assembleFeishuResolvedApprovalCard(res ApprovalResolution, p PresentedApproval, linkOpts CardLinkOptions, detailLimit int) map[string]any {
 	statusLabel, via, note := say.T("已拒绝"), feishuResolvedViaLabel(res.ResolvedVia, res.Resolver), strings.TrimSpace(res.Note)
 	if res.Approval.Status == domain.ApprovalExpired {
 		// Nobody decided this one, so naming a person or a channel would mislead.
@@ -959,11 +959,11 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 		}
 	} else if res.Approved {
 		statusLabel = say.T("已批准")
-	} else if res.Resolver == changedMindBy {
+	} else if res.Resolver == ChangedMindBy {
 		statusLabel, via = say.T("没有执行"), ""
 	}
-	title := feishuTruncatePlain(approvalHeadline(p), 110)
-	headerLine := fmt.Sprintf("**%s**", feishuEscapeInlineMD(title)) + feishuApprovalTags(p)
+	title := TruncatePlain(approvalHeadline(p), 110)
+	headerLine := fmt.Sprintf("**%s**", EscapeInlineMD(title)) + feishuApprovalTags(p)
 
 	elements := make([]map[string]any, 0, 4)
 	elements = append(elements, map[string]any{
@@ -976,7 +976,7 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 		elements = append(elements, map[string]any{
 			"tag":        "markdown",
 			"element_id": "approval_context",
-			"content":    fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(ctxLine)),
+			"content":    fmt.Sprintf("<font color='grey'>%s</font>", EscapeInlineMD(ctxLine)),
 			"text_size":  "x-small",
 			"margin":     "2px 0px 0px 0px",
 		})
@@ -989,7 +989,7 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 		parts = append(parts, via)
 	}
 	if note != "" {
-		parts = append(parts, feishuTruncatePlain(note, 60))
+		parts = append(parts, TruncatePlain(note, 60))
 	}
 	if !res.ResolvedAt.IsZero() {
 		parts = append(parts, res.ResolvedAt.Local().Format("15:04"))
@@ -997,9 +997,9 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 
 	var wrappedURL string
 	if !res.Restricted && strings.TrimSpace(res.WebURL) != "" {
-		wrappedURL = wrapFeishuAppLink(res.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
+		wrappedURL = WrapAppLink(res.WebURL, linkOpts.WebBaseURL, linkOpts.Brand, linkOpts.LinkOpenMode)
 	}
-	footerMD := fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(strings.Join(parts, " · ")))
+	footerMD := fmt.Sprintf("<font color='grey'>%s</font>", EscapeInlineMD(strings.Join(parts, " · ")))
 	if wrappedURL != "" {
 		footerMD += say.T("  <font color='grey'>·</font>  [查看详情](%s)", wrappedURL)
 	}
@@ -1021,8 +1021,8 @@ func assembleFeishuResolvedApprovalCard(res FeishuApprovalResolution, p presente
 		},
 		"body": map[string]any{
 			"direction":        "vertical",
-			"vertical_spacing": feishuCompactBodySpacing,
-			"padding":          feishuTraceBodyPadding,
+			"vertical_spacing": CompactBodySpacing,
+			"padding":          TraceBodyPadding,
 			"elements":         elements,
 		},
 	}
@@ -1037,16 +1037,16 @@ func feishuResolvedViaLabel(via, resolver string) string {
 	case lowVia == "feishu" || lowVia == "lark" || strings.HasPrefix(lowVia, "channel:") || strings.Contains(lowVia, "feishu") || strings.HasPrefix(lowRes, "feishu"):
 		return say.T("飞书端")
 	case strings.TrimSpace(via) != "":
-		return feishuTruncatePlain(via, 20)
+		return TruncatePlain(via, 20)
 	case strings.TrimSpace(resolver) != "":
-		return feishuTruncatePlain(resolver, 20)
+		return TruncatePlain(resolver, 20)
 	default:
 		return ""
 	}
 }
 
 // approvalHeadline says what is to be done, to which file, and where.
-func approvalHeadline(p presentedApproval) string {
+func approvalHeadline(p PresentedApproval) string {
 	dir := p.In
 	if names := strings.Split(strings.Trim(dir, "/"), "/"); len(names) > 2 {
 		dir = "…/" + strings.Join(names[len(names)-2:], "/")
@@ -1064,31 +1064,31 @@ func approvalHeadline(p presentedApproval) string {
 	return p.Title
 }
 
-func formatFeishuApprovalContext(p presentedApproval) string {
+func formatFeishuApprovalContext(p PresentedApproval) string {
 	var parts []string
 	if p.NodeLabel != "" && p.Does == "" {
 		parts = append(parts, p.NodeLabel)
 	}
 	if p.ThreadTitle != "" {
-		parts = append(parts, feishuTruncatePlain(p.ThreadTitle, 44))
+		parts = append(parts, TruncatePlain(p.ThreadTitle, 44))
 	}
 	return strings.Join(parts, " · ")
 }
 
-func feishuApprovalTags(p presentedApproval) string {
+func feishuApprovalTags(p PresentedApproval) string {
 	tags := ""
 	if p.KindLabel != "" && p.Does == "" {
-		tags = fmt.Sprintf("  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(p.KindLabel))
+		tags = fmt.Sprintf("  <text_tag color='neutral'>%s</text_tag>", EscapeInlineMD(p.KindLabel))
 	}
 	for _, flag := range p.Flags {
-		tags += fmt.Sprintf("  <text_tag color='orange'>%s</text_tag>", feishuEscapeInlineMD(flag))
+		tags += fmt.Sprintf("  <text_tag color='orange'>%s</text_tag>", EscapeInlineMD(flag))
 	}
 	return tags
 }
 
 // buildFeishuApprovalPreview shows as much as fits, and says what does not. A
 // command is folded, and what is missing of it is said outside.
-func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bool, linkOpts FeishuCardLinkOptions) (elements []map[string]any, whole bool) {
+func buildFeishuApprovalPreview(p PresentedApproval, maxRunes int, restricted bool, linkOpts CardLinkOptions) (elements []map[string]any, whole bool) {
 	var blocks []string
 	command := -1
 	whole = true
@@ -1097,7 +1097,7 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 		text := part.Text
 		if restricted && part.Form == "code" { // others in the group may not be meant to read the file
 			whole = false
-			blocks = append(blocks, "**"+feishuEscapeInlineMD(part.Label)+"** "+say.T("%d 字，内容不在群里显示", utf8.RuneCountInString(text)+part.Hidden))
+			blocks = append(blocks, "**"+EscapeInlineMD(part.Label)+"** "+say.T("%d 字，内容不在群里显示", utf8.RuneCountInString(text)+part.Hidden))
 			continue
 		}
 		if restricted && (part.Form == "line" || part.Form == "text") {
@@ -1107,13 +1107,13 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 		kept := string(r[:min(len(r), room[i])])
 		label := ""
 		if part.Label != "" {
-			label = "**" + feishuEscapeInlineMD(part.Label) + "**"
+			label = "**" + EscapeInlineMD(part.Label) + "**"
 		}
 		switch part.Form {
 		case "line":
-			kept = strings.TrimSpace(label + "　`" + feishuSanitizeInlineCode(strings.Join(strings.Fields(kept), " ")) + "`")
+			kept = strings.TrimSpace(label + "　`" + SanitizeInlineCode(strings.Join(strings.Fields(kept), " ")) + "`")
 		case "text":
-			kept = strings.TrimSpace(label + "\n" + closeMarkdownFences(transformFeishuMDLinesOutsideFences(kept, feishuCardMDOptions{})))
+			kept = strings.TrimSpace(label + "\n" + CloseMarkdownFences(transformFeishuMDLinesOutsideFences(kept, feishuCardMDOptions{})))
 		case "bash":
 			command = i
 			if rest := len(r) - len([]rune(kept)) + part.Hidden; rest > 0 {
@@ -1132,9 +1132,9 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 		}
 	}
 	grey := func(line string) string {
-		return fmt.Sprintf("<font color='grey'>%s</font>", feishuEscapeInlineMD(strings.Join(strings.Fields(line), " ")))
+		return fmt.Sprintf("<font color='grey'>%s</font>", EscapeInlineMD(strings.Join(strings.Fields(line), " ")))
 	}
-	p.Says = feishuTruncatePlain(p.Says, 200) // a remark, and no part of what is agreed to
+	p.Says = TruncatePlain(p.Says, 200) // a remark, and no part of what is agreed to
 	outside, inside := []string{p.Dir, p.Says}, []string{}
 	if command >= 0 {
 		outside, inside = nil, outside
@@ -1168,7 +1168,7 @@ func buildFeishuApprovalPreview(p presentedApproval, maxRunes int, restricted bo
 // foldedCommand shows how a command begins. The whole is one tap away.
 func foldedCommand(command string, size int, content string) map[string]any {
 	const begins = 60
-	title := say.T("命令") + "　`" + feishuSanitizeInlineCode(feishuTruncatePlain(command, begins)) + "`"
+	title := say.T("命令") + "　`" + SanitizeInlineCode(TruncatePlain(command, begins)) + "`"
 	if size > begins {
 		title += "　<font color='grey'>" + say.T("共 %d 字，点开看", size) + "</font>"
 	}
@@ -1225,9 +1225,9 @@ func buildFeishuInsetPreviewBox(markdownContent string) map[string]any {
 	}
 }
 
-// presentApproval says what a request is for, without raw JSON fields like
+// PresentApproval says what a request is for, without raw JSON fields like
 // availableDecisions or outer shell wrappers.
-func presentApproval(approval domain.Approval, nodeName, threadTitle string) presentedApproval {
+func PresentApproval(approval domain.Approval, nodeName, threadTitle string) PresentedApproval {
 	raw := protocol.MaskApproval(approval.Payload)
 	nodeLabel := strings.TrimSpace(nodeName)
 	if nodeLabel == "" && approval.NodeID != "" {
@@ -1244,7 +1244,7 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 			// 1. Codex / shell command approval shape.
 			if feishuIsCommandApprovalObj(parsed) {
 				command := feishuExtractCommandFromObj(parsed)
-				p := presentedApproval{
+				p := PresentedApproval{
 					KindLabel:   say.T("命令执行"),
 					Title:       say.T("请求执行命令"),
 					Does:        say.T("执行一条命令"),
@@ -1297,7 +1297,7 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 				if rsiTitle == "" {
 					rsiTitle = say.T("待审批巡检提案")
 				}
-				return presentedApproval{
+				return PresentedApproval{
 					KindLabel:   say.T("巡检提案"),
 					Title:       rsiTitle,
 					Parts:       textPart(rsiRec, cutFrom(hidden, "recommendation")),
@@ -1317,9 +1317,9 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 			if genericTitle == "" {
 				genericTitle = fallbackKind
 			}
-			p := presentedApproval{
+			p := PresentedApproval{
 				KindLabel:   fallbackKind,
-				Title:       feishuTruncatePlain(genericTitle, 120),
+				Title:       TruncatePlain(genericTitle, 120),
 				Says:        labeled(say.T("执行器的说明："), feishuPickString(parsed, "reason")),
 				Dir:         labeled(say.T("目录："), feishuPickString(parsed, "cwd")),
 				NodeLabel:   nodeLabel,
@@ -1348,12 +1348,12 @@ func presentApproval(approval domain.Approval, nodeName, threadTitle string) pre
 	}
 	title, rest := fallbackKind, lines
 	if len(lines) > 0 {
-		title = feishuTruncatePlain(lines[0], 120)
+		title = TruncatePlain(lines[0], 120)
 		if !strings.HasSuffix(title, "…") { // the title says all of the first line
 			rest = lines[1:]
 		}
 	}
-	return presentedApproval{
+	return PresentedApproval{
 		KindLabel:   fallbackKind,
 		Title:       title,
 		Parts:       textPart(strings.Join(rest, "\n"), 0),
@@ -1371,12 +1371,12 @@ var toolParts = []struct{ key, label, form string }{
 
 // presentTool puts a tool request into words. Whatever has no name of its own is
 // listed as it is: the owner agrees to all of it, seen or not.
-func presentTool(tool string, args, hidden map[string]any) presentedApproval {
+func presentTool(tool string, args, hidden map[string]any) PresentedApproval {
 	label := protocol.HumanizeTool(tool).DisplayName
 	if label == tool {
 		label = say.T("使用工具 %s", tool)
 	}
-	p := presentedApproval{KindLabel: say.T("工具权限"), Title: say.T("请求%s", label), Does: label}
+	p := PresentedApproval{KindLabel: say.T("工具权限"), Title: say.T("请求%s", label), Does: label}
 	bash := strings.EqualFold(tool, "Bash")
 	named := map[string]bool{}
 	for _, part := range toolParts {
@@ -1392,7 +1392,7 @@ func presentTool(tool string, args, hidden map[string]any) presentedApproval {
 				brief = path.Base(text) // the whole path is on the next line
 				p.In = path.Dir(text)
 			}
-			brief = feishuTruncatePlain(brief, 96)
+			brief = TruncatePlain(brief, 96)
 			p.Title, p.Does = say.T("%s：%s", p.Title, brief), say.T("%s：%s", p.Does, brief)
 		}
 		if bash && part.form == "bash" {
@@ -1487,13 +1487,13 @@ func feishuIsCommandApprovalObj(obj map[string]any) bool {
 func feishuExtractCommandFromObj(obj map[string]any) string {
 	// Codex splits a command into what it recognizes. Only the whole says it all.
 	if direct := feishuPickString(obj, "command"); direct != "" {
-		return cleanFeishuShellCommand(direct)
+		return CleanShellCommand(direct)
 	}
 	if actions, ok := obj["commandActions"].([]any); ok {
 		for _, act := range actions {
 			if m, ok := act.(map[string]any); ok {
 				if cmd := feishuPickString(m, "command"); cmd != "" {
-					return cleanFeishuShellCommand(cmd)
+					return CleanShellCommand(cmd)
 				}
 			}
 		}
@@ -1511,17 +1511,17 @@ func feishuExtractCommandFromObj(obj map[string]any) string {
 		}
 		if allStr {
 			if joined := strings.TrimSpace(strings.Join(parts, " ")); joined != "" {
-				return cleanFeishuShellCommand(joined)
+				return CleanShellCommand(joined)
 			}
 		}
 	}
 	return ""
 }
 
-// cleanFeishuShellCommand strips outer shell wrappers like `/bin/zsh -lc '...'`.
-func cleanFeishuShellCommand(raw string) string {
+// CleanShellCommand strips outer shell wrappers like `/bin/zsh -lc '...'`.
+func CleanShellCommand(raw string) string {
 	s := strings.TrimSpace(raw)
-	if bare := bareCommand(s); bare != s { // a shell inside it is his command's own
+	if bare := BareCommand(s); bare != s { // a shell inside it is his command's own
 		return bare
 	}
 	// The rest is for one that was cut off.
@@ -1557,8 +1557,8 @@ func cleanFeishuThreadTitle(raw string) string {
 
 // --- Shared Card Metrics & Budget Helpers ---
 
-// FeishuCardMetrics returns the serialized JSON byte size and total Schema 2.0 component tag count.
-func FeishuCardMetrics(card map[string]any) (bytesLen, comps int) {
+// CardMetrics returns the serialized JSON byte size and total Schema 2.0 component tag count.
+func CardMetrics(card map[string]any) (bytesLen, comps int) {
 	raw, err := json.Marshal(card)
 	if err == nil {
 		bytesLen = len(raw)
@@ -1568,8 +1568,8 @@ func FeishuCardMetrics(card map[string]any) (bytesLen, comps int) {
 }
 
 func withinFeishuSafeCardLimits(card map[string]any) bool {
-	b, c := FeishuCardMetrics(card)
-	return b <= feishuSafeCardMaxBytes && c <= feishuSafeCardMaxComps
+	b, c := CardMetrics(card)
+	return b <= SafeCardMaxBytes && c <= feishuSafeCardMaxComps
 }
 
 func countFeishuCardComponents(v any) int {
@@ -1600,10 +1600,10 @@ func countFeishuCardComponents(v any) int {
 	}
 }
 
-func cloneFeishuTurnSnapshotForBudget(s FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
+func cloneFeishuTurnSnapshotForBudget(s TurnCardSnapshot) TurnCardSnapshot {
 	cp := s
 	if len(s.Tools) > 0 {
-		cp.Tools = append([]FeishuToolStep(nil), s.Tools...)
+		cp.Tools = append([]ToolStep(nil), s.Tools...)
 	}
 	if len(s.Thinking) > 0 {
 		cp.Thinking = append([]string(nil), s.Thinking...)
@@ -1611,7 +1611,7 @@ func cloneFeishuTurnSnapshotForBudget(s FeishuTurnCardSnapshot) FeishuTurnCardSn
 	return cp
 }
 
-func stripOldestFeishuTurnDetail(snap *FeishuTurnCardSnapshot) bool {
+func stripOldestFeishuTurnDetail(snap *TurnCardSnapshot) bool {
 	for i := range snap.Tools {
 		if snap.Tools[i].Input != "" || snap.Tools[i].Output != "" {
 			snap.Tools[i].Input = ""
@@ -1648,30 +1648,30 @@ func feishuLoadingIconElement(imgKey string, withSize bool) map[string]any {
 	return el
 }
 
-func feishuTurnStatePresentation(state FeishuTurnState) (title, tagColor, dotColor string) {
+func feishuTurnStatePresentation(state TurnState) (title, tagColor, dotColor string) {
 	switch state {
-	case FeishuTurnStateRunning:
+	case TurnStateRunning:
 		return say.T("执行中"), "wathet", "trace_running"
-	case FeishuTurnStateCompleted:
+	case TurnStateCompleted:
 		return say.T("已完成"), "green", "trace_success"
-	case FeishuTurnStateFailed:
+	case TurnStateFailed:
 		return say.T("执行失败"), "yellow", "trace_failure"
-	case FeishuTurnStateCanceled:
+	case TurnStateCanceled:
 		return say.T("已停止"), "grey", "grey"
-	case FeishuTurnStateMerged:
+	case TurnStateMerged:
 		return say.T("并到后一句"), "grey", "grey"
-	case FeishuTurnStateResting:
+	case TurnStateResting:
 		return say.T("等额度恢复"), "grey", "grey"
-	case FeishuTurnStateWentOn:
+	case TurnStateWentOn:
 		return say.T("已接着做"), "grey", "grey"
-	case FeishuTurnStateGivenUp:
+	case TurnStateGivenUp:
 		return say.T("不等额度了"), "grey", "grey"
 	default:
 		return say.T("处理中"), "wathet", "trace_running"
 	}
 }
 
-func feishuFriendlyHarnessName(raw string) string {
+func FriendlyHarnessName(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	switch strings.ToLower(trimmed) {
 	case "cc", "claude", "claude-code", "claudecode":
@@ -1685,7 +1685,7 @@ func feishuFriendlyHarnessName(raw string) string {
 	case "fake":
 		return "Fake"
 	default:
-		return feishuTruncatePlain(trimmed, 24)
+		return TruncatePlain(trimmed, 24)
 	}
 }
 
@@ -1752,7 +1752,7 @@ func feishuFormatFontLinesWithPrefix(textVal, color, prefix string) string {
 		if trimmed == "" {
 			continue
 		}
-		escaped := feishuEscapeInlineMD(trimmed)
+		escaped := EscapeInlineMD(trimmed)
 		if strings.Count(escaped, "`")%2 == 1 {
 			escaped += "`"
 		}
@@ -1773,7 +1773,7 @@ func feishuSanitizeCodeBlockText(s string, maxRunes int) string {
 	return strings.ReplaceAll(s, "```", "``\\`")
 }
 
-func feishuSanitizeInlineCode(s string) string {
+func SanitizeInlineCode(s string) string {
 	return strings.ReplaceAll(s, "`", "'")
 }
 
@@ -1790,7 +1790,7 @@ func feishuFormatElapsed(d time.Duration) string {
 	return fmt.Sprintf("%dm %ds", m, s)
 }
 
-func feishuTruncatePlain(s string, maxRunes int) string {
+func TruncatePlain(s string, maxRunes int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	r := []rune(s)
 	if len(r) <= maxRunes {
@@ -1799,9 +1799,9 @@ func feishuTruncatePlain(s string, maxRunes int) string {
 	return string(r[:maxRunes]) + "…"
 }
 
-// feishuEscapeInlineMD keeps plain text plain. A picture in it would do more
+// EscapeInlineMD keeps plain text plain. A picture in it would do more
 // than look odd: Feishu refuses the whole card unless it hosts the picture.
-func feishuEscapeInlineMD(s string) string {
+func EscapeInlineMD(s string) string {
 	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "![", "&#33;&#91;")
 	return replacer.Replace(s)
 }

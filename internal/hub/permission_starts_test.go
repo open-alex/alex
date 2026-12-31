@@ -18,6 +18,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -843,7 +844,7 @@ func (w *tierDesk) retry(id domain.ThreadID) {
 		w.Fatal(err)
 	}
 	card := "om_" + string(last.Item.InputID)
-	payload, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ChatType: "p2p", ReplyTo: card, OwnerScope: feishuOwnerBinding(w.h.GetFeishuConfig(w.Context())), Shown: feishuShown{Turn: last.Item.InputID, Message: card}})
+	payload, _ := json.Marshal(OutboxPayload{ChatID: "oc_dm", ChatType: "p2p", ReplyTo: card, OwnerScope: feishuOwnerBinding(w.h.GetFeishuConfig(w.Context())), Shown: feishu.Shown{Turn: last.Item.InputID, Message: card}})
 	if _, err := w.h.store.CreateOutbox(w.Context(), domain.OutboxEntry{Channel: "feishu", ThreadID: id, IdempotencyKey: "feishu-reply-" + card, PayloadJSON: string(payload), Status: "sent"}); err != nil {
 		w.Fatal(err)
 	}

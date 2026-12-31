@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -160,7 +161,7 @@ func TestPictureGoesAlongAtALimit(t *testing.T) {
 
 func picture(t *testing.T, h *Hub) string {
 	t.Helper()
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	asset, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "报错.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"})
 	if err != nil {
 		t.Fatal(err)

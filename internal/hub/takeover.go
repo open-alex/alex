@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -84,16 +85,12 @@ func noteBegun(ctx context.Context, h *Hub, sess domain.Session, req SendRequest
 // noteSteps is how many steps the note for the next executor has room for.
 const noteSteps = 40
 
-// unclear is how a step ends whose turn broke off before the executor told its
-// result. It may have been done, in part or in full.
-const unclear = string(domain.SessionOutcomeUnknown)
-
 // openSteps names those of which nobody knows whether they were done.
 func openSteps(acts []domain.ToolRun) string {
 	var open []string
 	for _, run := range acts {
-		if run.Status == unclear {
-			open = append(open, "「"+feishuTruncatePlain(scrub(stepName(run)), 40)+"」")
+		if run.Status == feishu.Unclear {
+			open = append(open, "「"+feishu.TruncatePlain(scrub(stepName(run)), 40)+"」")
 		}
 	}
 	return strings.Join(open[:min(3, len(open))], say.T("、"))
@@ -175,7 +172,7 @@ func needsNote(ctx context.Context, h *Hub, req SendRequest, prior *domain.Sessi
 			return err
 		}
 		if why != "" {
-			return refusal(why)
+			return feishu.RefusalError(why)
 		}
 	}
 	return nil
@@ -214,7 +211,7 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	}
 	_, other, none := find(among, func(domain.ModelCandidate, domain.Node) bool { return true })
 	why, err = whyAlone(ctx, h, th, sess, input, acts)
-	if err != nil || why != "" && (none == nil || slices.ContainsFunc(acts, func(run domain.ToolRun) bool { return run.Status == unclear })) {
+	if err != nil || why != "" && (none == nil || slices.ContainsFunc(acts, func(run domain.ToolRun) bool { return run.Status == feishu.Unclear })) {
 		return node, cand, "", why, err
 	}
 	if none != nil {
@@ -238,9 +235,9 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 		return node, cand, among[node.ID].dir, "", nil
 	}
 	if n, c, e := find(near, func(domain.ModelCandidate, domain.Node) bool { return true }); e == nil {
-		return node, cand, "", say.T("能接手的只有 %s，%s", feishuFriendlyHarnessName(string(c.Harness)), unfit(c, n)), nil
+		return node, cand, "", say.T("能接手的只有 %s，%s", feishu.FriendlyHarnessName(string(c.Harness)), unfit(c, n)), nil
 	}
-	return node, cand, "", say.T("这一轮已经在%s上动过手，能接手的 %s 不在这台设备上", nameOfDevice(ctx, h, sess.NodeID), feishuFriendlyHarnessName(string(other.Harness))), nil
+	return node, cand, "", say.T("这一轮已经在%s上动过手，能接手的 %s 不在这台设备上", nameOfDevice(ctx, h, sess.NodeID), feishu.FriendlyHarnessName(string(other.Harness))), nil
 }
 
 // cannotTakeOver says what keeps an executor from working under the same

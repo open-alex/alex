@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -25,7 +26,7 @@ const (
 // Named tasks, scheduled runs and the casual chat already have titles.
 func initialTitle(req SendRequest) string {
 	if req.title != "" {
-		return legacyTitle(req.title)
+		return feishu.LegacyTitle(req.title)
 	}
 	return titleFrom(req.Prompt)
 }
@@ -38,7 +39,7 @@ var (
 // Keep a recognizable clause while the naming model is busy or unavailable.
 // For a file on its own keep just its basename.
 func titleFrom(words string) string {
-	text := cleanThreadTitle(words)
+	text := feishu.CleanThreadTitle(words)
 	if briefOpening.MatchString(text) {
 		return say.T("新对话")
 	}

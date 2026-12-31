@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -138,7 +139,7 @@ func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origi
 	}
 	links := map[domain.ThreadID]*openedFrom{}
 	nameOnly := map[domain.ThreadID]bool{}
-	feishu := map[domain.ThreadID]domain.ChatID{}
+	feishuChats := map[domain.ThreadID]domain.ChatID{}
 	branches := map[domain.ThreadID]bool{}
 	var jobs []parallelWork
 	seen := map[string]bool{}
@@ -165,12 +166,12 @@ func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origi
 			nameOnly[child] = true
 		}
 		if channel == "feishu" {
-			feishu[child] = chat
+			feishuChats[child] = chat
 		}
 		if parentChannel == "feishu" {
-			feishu[parent] = parentChat
+			feishuChats[parent] = parentChat
 		}
-		links[child] = &openedFrom{ID: parent, Title: cleanThreadTitle(title)}
+		links[child] = &openedFrom{ID: parent, Title: feishu.CleanThreadTitle(title)}
 		if branch {
 			branches[child] = true
 			var job parallelWork
@@ -187,7 +188,7 @@ func cameFrom(ctx context.Context, h *Hub, begun map[domain.ThreadID]store.Origi
 	// Legacy Feishu conversations can mix destinations. Reuse the binding
 	// check once per distinct endpoint, after releasing the rows above.
 	hidden := map[domain.ThreadID]bool{}
-	for id, chat := range feishu {
+	for id, chat := range feishuChats {
 		hidden[id] = !h.localProfileAllowed(ctx, domain.Thread{ID: id, ChatID: chat})
 	}
 	for child, from := range links {

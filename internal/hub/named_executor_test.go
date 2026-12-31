@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -38,7 +39,7 @@ func inPage(t *testing.T, h *Hub, tid domain.ThreadID, text string, more map[str
 
 func TestTheExecutorASentenceNamesTakesOver(t *testing.T) {
 	h, mac := ownerDesk(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	if _, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "预算.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"}); err != nil {
 		t.Fatal(err)
 	}

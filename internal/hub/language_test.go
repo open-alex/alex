@@ -13,6 +13,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -213,7 +214,7 @@ func TestFailuresAreExplainedInTheChosenLanguage(t *testing.T) {
 		want string
 	}{
 		{"ours", say.Errorf("机器人没有连上"), "The bot is not connected."},
-		{"a refusal", refusal("它就在这条对话里"), "."},
+		{"a refusal", feishu.RefusalError("它就在这条对话里"), "."},
 		{"ours, from a device", &protocol.WireError{Message: "The disk is full", Ours: true}, "The disk is full."},
 		{"a program's", errors.New("exit status 1"), "Something went wrong inside Alex (exit status 1)"},
 		{"a program's, from a device", &protocol.WireError{Message: "exit status 1"}, "Something went wrong inside Alex (exit status 1)"},

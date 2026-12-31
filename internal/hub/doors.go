@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -418,11 +419,11 @@ var errPermissionIsHis = say.Errorf("默认权限只有本人能改，请在网�
 
 // errWider is what widens says: a sentence brings no more room with it than the
 // owner has given, unless he says it on his page.
-var errWider = refusal(say.Later("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
+var errWider = feishu.RefusalError(say.Later("放宽权限只能在网页上选：新对话看设置，已有的对话看它的输入框旁边"))
 
 // errHisWords is for a sentence that never went out and comes again under its
 // number from somebody else.
-var errHisWords = refusal(wordsAreHis)
+var errHisWords = feishu.RefusalError(wordsAreHis)
 
 // notTaken is the status of a sentence that Alex did not take in.
 func notTaken(err error) int {

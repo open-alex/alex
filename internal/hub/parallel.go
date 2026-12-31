@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -772,13 +773,13 @@ func flowText(s string, limit int) string {
 	if s == "" {
 		return ""
 	}
-	s = threadDeltaTagRe.ReplaceAllString(s, " ")
-	s = threadExternalDataRe.ReplaceAllString(s, " ")
+	s = feishu.ThreadDeltaTagRe.ReplaceAllString(s, " ")
+	s = feishu.ThreadExternalDataRe.ReplaceAllString(s, " ")
 	if i := flowInternal.FindStringIndex(s); i != nil {
 		s = s[:i[0]]
 	}
 	s = protocol.Scrub(s)
-	s = feishuAnyLink.ReplaceAllString(s, "$1")
+	s = feishu.AnyLink.ReplaceAllString(s, "$1")
 	s = flowTags.ReplaceAllString(s, "")
 	s = flowPath.ReplaceAllStringFunc(s, func(token string) string {
 		if plain := strings.Trim(token, "\"'“”\x60"); flowRatio.MatchString(plain) {
@@ -791,7 +792,7 @@ func flowText(s string, limit int) string {
 			return ' '
 		}
 		return r
-	}, feishuPreview(s, len(s)))
+	}, feishu.Preview(s, len(s)))
 	s = strings.TrimLeft(strings.Join(strings.Fields(s), " "), "-*• ")
 	if utf8.RuneCountInString(s) > limit {
 		return shorten(s, limit-1)

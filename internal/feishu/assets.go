@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"context"
@@ -30,7 +30,7 @@ var safeSegmentRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 type AssetStore struct {
 	store    *store.Store
 	baseDir  string
-	maxBytes int64
+	MaxBytes int64
 }
 
 func NewAssetStore(st *store.Store, baseDir string, maxBytes int64) *AssetStore {
@@ -40,7 +40,7 @@ func NewAssetStore(st *store.Store, baseDir string, maxBytes int64) *AssetStore 
 	return &AssetStore{
 		store:    st,
 		baseDir:  filepath.Clean(baseDir),
-		maxBytes: maxBytes,
+		MaxBytes: maxBytes,
 	}
 }
 
@@ -96,15 +96,15 @@ func (a *AssetStore) Store(
 	}()
 
 	hasher := sha256.New()
-	limited := io.LimitReader(src, a.maxBytes+1)
+	limited := io.LimitReader(src, a.MaxBytes+1)
 	written, err := io.Copy(io.MultiWriter(tmp, hasher), limited)
 	if err != nil {
 		_ = tmp.Close()
 		return domain.Asset{}, fmt.Errorf("stream asset: %w", err)
 	}
-	if written > a.maxBytes {
+	if written > a.MaxBytes {
 		_ = tmp.Close()
-		return domain.Asset{}, say.Errorf("文件超过 %d MB", a.maxBytes>>20)
+		return domain.Asset{}, say.Errorf("文件超过 %d MB", a.MaxBytes>>20)
 	}
 	if isCSV {
 		if err := checkCSV(io.NewSectionReader(tmp, 0, written)); err != nil {
@@ -196,7 +196,7 @@ func (a *AssetStore) HandleUpload(w http.ResponseWriter, r *http.Request) {
 		contentType           = r.Header.Get("Content-Type")
 	)
 	if strings.HasPrefix(contentType, "multipart/form-data") {
-		if err := r.ParseMultipartForm(a.maxBytes); err != nil {
+		if err := r.ParseMultipartForm(a.MaxBytes); err != nil {
 			http.Error(w, "invalid multipart upload: "+err.Error(), http.StatusBadRequest)
 			return
 		}

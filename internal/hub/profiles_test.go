@@ -24,6 +24,7 @@ import (
 
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/store"
@@ -48,7 +49,7 @@ func newFeishuTown(t *testing.T, mock *mockFeishuOpenAPI) *feishuTown {
 	messages := mock.srv.Config.Handler
 	mock.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case feishuRegEndpointPath:
+		case feishu.RegistrationEndpointPath:
 			_ = r.ParseForm()
 			town.mu.Lock()
 			defer town.mu.Unlock()
@@ -214,9 +215,9 @@ func (p *profilePage) create(name string) string {
 // scan is the owner opening the code and finishing in Feishu. It answers the app.
 func (p *profilePage) scan(id string) string {
 	p.t.Helper()
-	var start FeishuRegistrationStartView
+	var start feishu.RegistrationStartView
 	p.do("POST", "/"+id+"/bot", nil, &start)
-	var poll FeishuRegistrationPollView
+	var poll feishu.RegistrationPollView
 	if p.do("POST", "/"+id+"/bot/"+start.SessionID, nil, &poll); poll.Status != "pending" {
 		p.t.Fatalf("before the scan: %+v", poll)
 	}
@@ -241,7 +242,7 @@ func TestScanningGivesAProfileItsOwnBot(t *testing.T) {
 	main := h.GetFeishuConfig(ctx)
 	id := p.create("支付答疑")
 
-	var start FeishuRegistrationStartView
+	var start feishu.RegistrationStartView
 	p.do("POST", "/"+id+"/bot", nil, &start)
 	link, err := url.Parse(start.CreateURL)
 	if err != nil || link.Query().Get("name") != "支付答疑" {
@@ -263,7 +264,7 @@ func TestScanningGivesAProfileItsOwnBot(t *testing.T) {
 	}
 
 	app := p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	if !p.town.connected(app) {
 		t.Fatal("the page says connected and Feishu does not")
 	}
@@ -284,7 +285,7 @@ func TestScanningGivesAProfileItsOwnBot(t *testing.T) {
 
 	// A second scan replaces the bot, off cuts the line, on brings it back.
 	next := p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	waitForCondition(t, 5*time.Second, func() bool { return p.town.connected(next) && !p.town.connected(app) }, "the new bot alone")
 	if h.vault.HasSecret(ctx, saved.Bot.Secret) {
 		t.Fatal("the key of the bot before stayed")
@@ -293,7 +294,7 @@ func TestScanningGivesAProfileItsOwnBot(t *testing.T) {
 	p.waits("支付答疑", "off")
 	waitForCondition(t, 5*time.Second, func() bool { return !p.town.connected(next) }, "it to let go")
 	p.do("PUT", "/"+id+"/enabled", true, nil)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 
 	// They live as long as the main connection does, and come back with it.
 	h.StopFeishu(ctx)
@@ -302,13 +303,13 @@ func TestScanningGivesAProfileItsOwnBot(t *testing.T) {
 	if err := h.StartFeishu(ctx); err != nil {
 		t.Fatal(err)
 	}
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 
 	saved, err = h.store.GetProfile(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, _ := json.Marshal(OutboxPayload{BotScope: feishuOwnerBinding(botConfig(saved)), ChatID: "oc_dm", ReplyTo: "om_1"})
+	reply, _ := json.Marshal(OutboxPayload{BotScope: feishuOwnerBinding(feishu.BotConfig(saved)), ChatID: "oc_dm", ReplyTo: "om_1"})
 	if _, err = h.store.CreateOutbox(ctx, domain.OutboxEntry{Channel: "feishu", IdempotencyKey: "late", PayloadJSON: string(reply)}); err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +338,7 @@ func TestAnyNumberOfBotsAndNoListByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		p.waits(name, botConnected)
+		p.waits(name, feishu.BotConnected)
 	}
 	if len(p.list()) != len(names) || p.town.connected("cli_old") {
 		t.Fatal("the list by hand still counts")
@@ -351,7 +352,7 @@ func TestABotThatCannotConnectSaysSo(t *testing.T) {
 	p.town.refused["cli_dev1"] = true
 	p.town.mu.Unlock()
 	app := p.scan(id)
-	p.waits("支付答疑", botFailed)
+	p.waits("支付答疑", feishu.BotFailed)
 	if b := p.list()["支付答疑"].Bot; !strings.Contains(b.Problem, "应用停用了") || strings.Contains(b.Problem, "app disabled") {
 		t.Fatalf("no reason he can read: %+v", b)
 	}
@@ -359,7 +360,7 @@ func TestABotThatCannotConnectSaysSo(t *testing.T) {
 	p.town.refused[app] = false
 	p.town.mu.Unlock()
 	p.do("PUT", "/"+id+"/enabled", true, nil)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	// A copy on another machine has the row and not the key.
 	saved, err := p.h.store.GetProfile(t.Context(), id)
 	if err != nil {
@@ -371,7 +372,7 @@ func TestABotThatCannotConnectSaysSo(t *testing.T) {
 	if err = p.h.StartFeishu(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	p.waits("支付答疑", botFailed)
+	p.waits("支付答疑", feishu.BotFailed)
 	if b := p.list()["支付答疑"].Bot; !strings.Contains(b.Problem, "重新扫码") {
 		t.Fatalf("no way out: %+v", b)
 	}
@@ -383,7 +384,7 @@ func TestABotThatLostItsLineSaysSoUntilItIsBack(t *testing.T) {
 	p := newProfilePage(t, nil)
 	id := p.create("支付答疑")
 	app := p.scan(id)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	news, done := p.h.bus.Subscribe()
 	defer done()
 	until := func(state, problem string) {
@@ -407,14 +408,14 @@ func TestABotThatLostItsLineSaysSoUntilItIsBack(t *testing.T) {
 	line := p.town.open[app]
 	p.town.mu.Unlock()
 	_ = line.CloseNow()
-	until(botConnecting, gone)
+	until(feishu.BotConnecting, gone)
 	close(down)
 	time.Sleep(1200 * time.Millisecond) // it tried in vain meanwhile
-	until(botConnecting, gone)
+	until(feishu.BotConnecting, gone)
 	p.town.mu.Lock()
 	p.town.down = nil
 	p.town.mu.Unlock()
-	until(botConnected, "")
+	until(feishu.BotConnected, "")
 }
 
 // Nothing answers in a group yet, and in private the scanner alone is answered,
@@ -429,7 +430,7 @@ func TestAProfileBotTalksToItsOwnerAloneAndNeverInAGroup(t *testing.T) {
 	}
 	first := p.create("支付答疑")
 	app := p.scan(first)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	p.town.says(t, app, "om_group", "ou_me_dev1", "group", "@_user_1 退款多久到账")
 	p.town.says(t, app, "om_other", "ou_someone", "p2p", "退款多久到账")
 	p.town.says(t, app, "om_mine", "ou_me_dev1", "p2p", "退款多久到账")
@@ -586,12 +587,12 @@ func TestEveryOpenPageHearsOfAChange(t *testing.T) {
 func TestScanOfOneProfileIsNotTheBotOfAnother(t *testing.T) {
 	p := newProfilePage(t, nil)
 	first, second := p.create("支付答疑"), p.create("退款答疑")
-	var start FeishuRegistrationStartView
+	var start feishu.RegistrationStartView
 	p.do("POST", "/"+first+"/bot", nil, &start)
 	p.town.mu.Lock()
 	p.town.waiting["dev1"] = false
 	p.town.mu.Unlock()
-	var poll FeishuRegistrationPollView
+	var poll feishu.RegistrationPollView
 	if p.do("POST", "/"+second+"/bot/"+start.SessionID, nil, &poll); poll.Status != "expired" || p.list()["退款答疑"].Bot != nil {
 		t.Fatalf("took the bot of another: %+v", poll)
 	}
@@ -605,7 +606,7 @@ func TestScanOfOneProfileIsNotTheBotOfAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range kept {
-		if s.Name != feishuAppSecretVaultKey {
+		if s.Name != feishu.AppSecretVaultKey {
 			t.Fatalf("kept the key of a bot nobody has: %s", s.Name)
 		}
 	}
@@ -617,7 +618,7 @@ func TestABotBelongsToOneAlone(t *testing.T) {
 	first, second := p.create("支付答疑"), p.create("退款答疑")
 	refused := func(id, dev, why string) {
 		t.Helper()
-		var start FeishuRegistrationStartView
+		var start feishu.RegistrationStartView
 		p.do("POST", "/"+id+"/bot", nil, &start)
 		p.town.mu.Lock()
 		p.town.waiting[fmt.Sprint("dev", p.town.scans)] = false
@@ -637,12 +638,12 @@ func TestABotBelongsToOneAlone(t *testing.T) {
 	}
 	p.town.unnamed = false
 	p.scan(first)
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	refused(second, "dev3", "另一份 profile")
 	if b := p.list()["退款答疑"].Bot; b != nil {
 		t.Fatalf("%+v", b)
 	}
-	p.waits("支付答疑", botConnected)
+	p.waits("支付答疑", feishu.BotConnected)
 	kept, err := p.h.vault.ListSecrets(t.Context())
 	if err != nil || len(kept) != 2 {
 		t.Fatalf("keys left over: %+v %v", kept, err)

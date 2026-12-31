@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -75,7 +76,7 @@ func splitPreview(ctx context.Context, h *Hub, req SendRequest, parts []string, 
 				return RouteQuestion{}, false
 			}
 			part.Choice = verb + "_" + string(p.ID)
-			name := plainLabel(cleanThreadTitle(p.Title), 48)
+			name := plainLabel(feishu.CleanThreadTitle(p.Title), 48)
 			if verb == decide.Stop {
 				if !v.by.mayStop() || !p.running {
 					return RouteQuestion{}, false
@@ -113,7 +114,7 @@ func partID(id string, i int) string { return fmt.Sprintf("%s.part%d", id, i+1) 
 func sendParts(ctx context.Context, h *Hub, req SendRequest, log store.Route, w waiting, places []place) (SendResult, error) {
 	q := &w.Question
 	if len(q.Parts) != 2 || q.Parts[0].Text+q.Parts[1].Text != req.Prompt || req.ownerBinding != webOwner || req.feishuRoute != nil {
-		return SendResult{}, refusal(say.T("没有这个选项"))
+		return SendResult{}, feishu.RefusalError(say.T("没有这个选项"))
 	}
 	for _, part := range q.Parts {
 		if part.Sent {
@@ -125,7 +126,7 @@ func sendParts(ctx context.Context, h *Hub, req SendRequest, log store.Route, w 
 		}
 		i := slices.IndexFunc(places, func(p place) bool { return string(p.ID) == id && !p.shared && !p.aside })
 		if i < 0 || !splitTarget(ctx, h, places[i].Thread) {
-			return SendResult{}, refusal(say.T("原来的对话已经变了，请重新确认去处。"))
+			return SendResult{}, feishu.RefusalError(say.T("原来的对话已经变了，请重新确认去处。"))
 		}
 		if verb == decide.Stop {
 			live, err := h.store.LiveTurns(ctx, places[i].ID)

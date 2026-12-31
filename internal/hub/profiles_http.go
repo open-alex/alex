@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -65,7 +66,7 @@ func viewProfiles(ctx context.Context, h *Hub) ([]profileView, error) {
 			v.Bot = &profileBotView{AppID: p.Bot.AppID, Brand: p.Bot.Brand, State: "waiting", Stranger: stranger}
 			if !p.Enabled {
 				v.Bot.State = "off"
-			} else if b := h.feishuMgr.bots[feishuOwnerBinding(botConfig(p))]; b != nil {
+			} else if b := h.feishuMgr.bots[feishuOwnerBinding(feishu.BotConfig(p))]; b != nil {
 				v.Bot.State, v.Bot.Problem, v.Bot.Nameless = b.state, b.problem, h.feishuMgr.nameless[b.scope]
 			}
 		}
@@ -286,7 +287,7 @@ func profileRoutes(h *Hub, mux *http.ServeMux) {
 			return nil, err
 		}
 		if h.vault == nil {
-			return nil, errNoKey
+			return nil, feishu.ErrNoKey
 		}
 		return startRegistration(r.Context(), h, p.Name, h.GetFeishuConfig(r.Context()).Brand, id, "")
 	})

@@ -2,56 +2,29 @@ package hub
 
 import (
 	"bufio"
-	"bytes"
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
-
 	"github.com/open-alex/alex/internal/store"
 )
-
-const (
-	feishuConfigKey           = "feishu_config"
-	feishuAppSecretVaultKey   = "feishu_app_secret"
-	feishuPlaceholderCardText = "[机器人交互卡片]"
-)
-
-var (
-	feishuMentionPrefixRe = regexp.MustCompile(`^(?:@_user_\d+\s*)+`)
-)
-
-type FeishuMessage struct {
-	MessageID string `json:"message_id"`
-	ChatID    string `json:"chat_id"`
-	ParentID  string `json:"parent_id,omitempty"`
-	RootID    string `json:"root_id,omitempty"`
-	ThreadID  string `json:"thread_id,omitempty"` // the topic it is in, or that somebody opened on it
-	SenderID  string `json:"sender_id"`
-	Sender    string `json:"sender_name,omitempty"`
-	MsgType   string `json:"msg_type"` // "text" | "audio" | ...
-	Content   string `json:"content"`
-	CreatedAt string `json:"created_at,omitempty"`
-}
 
 type FeishuInboundEvent struct {
 	sentAt            time.Time // trusted SDK creation time, retained only while waiting for the accompanying words
 	firstPart         time.Time
 	afterMissingFiles bool
-	resources         []messageResource
+	resources         []feishu.MessageResource
 	bot               *botConnection
 	ownerBinding      string // set only by the authenticated SDK callback
 	MessageID         string `json:"message_id"`
@@ -67,25 +40,7 @@ type FeishuInboundEvent struct {
 
 	// mentions is everyone a connector says was mentioned. Whether that includes
 	// the bot takes its own number, see ownNumber.
-	mentions []feishuMention
-}
-
-type feishuMention struct {
-	ID   json.RawMessage `json:"id"` // lark-cli gives the open_id itself, Feishu wraps it
-	Name string          `json:"name"`
-	Key  string          `json:"key"` // what stands for it in the text
-}
-
-func (m feishuMention) openID() string {
-	var id string
-	if json.Unmarshal(m.ID, &id) != nil {
-		var wrapped struct {
-			OpenID string `json:"open_id"`
-		}
-		_ = json.Unmarshal(m.ID, &wrapped)
-		id = wrapped.OpenID
-	}
-	return id
+	mentions []feishu.Mention
 }
 
 // settleMention tells a mention of the bot from a mention of anybody else.
@@ -94,7 +49,7 @@ func (ev *FeishuInboundEvent) settleMention(bot string) {
 	if len(ev.mentions) == 0 {
 		return
 	}
-	i := slices.IndexFunc(ev.mentions, func(m feishuMention) bool { return bot != "" && m.openID() == bot })
+	i := slices.IndexFunc(ev.mentions, func(m feishu.Mention) bool { return bot != "" && m.OpenID() == bot })
 	ev.IsMention = i >= 0
 	if i >= 0 {
 		if said, ok := strings.CutPrefix(strings.TrimSpace(ev.Text), "@"+ev.mentions[i].Name+" "); ok {
@@ -107,308 +62,7 @@ func (ev *FeishuInboundEvent) settleMention(bot string) {
 			names[m.Key] = ""
 		}
 	}
-	ev.Text = withNames(ev.Text, names)
-}
-
-// errSearchNeedsChat is what a connection says that cannot search across chats.
-var errSearchNeedsChat = errors.New("search needs a chat_id")
-
-// notSearched tells the model so. As an error it would look like a missing permission,
-// as an empty result like nothing found.
-func notSearched() map[string]any {
-	return map[string]any{
-		"searched": false,
-		"note":     "没有搜。当前的飞书连接没有跨会话搜索能力，不能据此说没找到，也不是缺权限，不用申请。带上 chat_id 再调用一次，会搜那个会话最近 50 条消息。不知道是哪个会话就问本人，请他给出会话 ID（oc_ 开头）。",
-	}
-}
-
-// FeishuClient abstracts live IM API calls (never cached into Hub SQLite).
-type FeishuClient interface {
-	GetMessage(ctx context.Context, msgID string) (FeishuMessage, error)
-	ListRecentMessages(ctx context.Context, chatID string, limit int) (msgs []FeishuMessage, coverage string, err error)
-	SearchMessages(ctx context.Context, query string, limit int) (msgs []FeishuMessage, coverage string, err error)
-	// ReplyMessage is for private messages, like all that sends but postGroup.
-	ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error
-}
-
-// HTTPFeishuClient talks to a Feishu-compatible HTTP endpoint (or deterministic Mock Feishu server in G23-G25).
-type HTTPFeishuClient struct {
-	BaseURL string
-	Token   string
-	Client  *http.Client
-}
-
-func (c *HTTPFeishuClient) httpClient() *http.Client {
-	if c.Client != nil {
-		return c.Client
-	}
-	return &http.Client{Timeout: 8 * time.Second}
-}
-
-func (c *HTTPFeishuClient) getJSON(ctx context.Context, path string, out any) error {
-	url := strings.TrimRight(c.BaseURL, "/") + path
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("feishu HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	return json.Unmarshal(raw, out)
-}
-
-func (c *HTTPFeishuClient) GetMessage(ctx context.Context, msgID string) (FeishuMessage, error) {
-	var msg FeishuMessage
-	if err := c.getJSON(ctx, "/im/v1/messages/"+msgID, &msg); err != nil {
-		return FeishuMessage{}, err
-	}
-	return msg, nil
-}
-
-func (c *HTTPFeishuClient) ListRecentMessages(ctx context.Context, chatID string, limit int) ([]FeishuMessage, string, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	var resp struct {
-		Messages []FeishuMessage `json:"messages"`
-		Coverage string          `json:"coverage"`
-	}
-	path := fmt.Sprintf("/im/v1/messages?chat_id=%s&limit=%d", chatID, limit)
-	if err := c.getJSON(ctx, path, &resp); err != nil {
-		return nil, "unavailable", err
-	}
-	cov := resp.Coverage
-	if cov == "" {
-		cov = fmt.Sprintf("live:%d_messages", len(resp.Messages))
-	}
-	return resp.Messages, cov, nil
-}
-
-func (c *HTTPFeishuClient) SearchMessages(ctx context.Context, query string, limit int) ([]FeishuMessage, string, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	var resp struct {
-		Messages []FeishuMessage `json:"messages"`
-		Coverage string          `json:"coverage"`
-	}
-	path := fmt.Sprintf("/im/v1/messages/search?q=%s&limit=%d", strings.ReplaceAll(query, " ", "+"), limit)
-	if err := c.getJSON(ctx, path, &resp); err != nil {
-		return nil, "unavailable", err
-	}
-	cov := resp.Coverage
-	if cov == "" {
-		cov = fmt.Sprintf("live_search:%d_hits", len(resp.Messages))
-	}
-	return resp.Messages, cov, nil
-}
-
-func (c *HTTPFeishuClient) ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error {
-	if err := to.private(); err != nil {
-		return err
-	}
-	return c.sendText(ctx, to.ChatID, to.OriginMessageID, text)
-}
-
-func (c *HTTPFeishuClient) sendText(ctx context.Context, chatID, replyToMsgID, text string) error {
-	url := strings.TrimRight(c.BaseURL, "/") + "/im/v1/messages/reply"
-	b, _ := json.Marshal(map[string]any{
-		"chat_id":         chatID,
-		"reply_to_msg_id": replyToMsgID,
-		"text":            text,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("feishu reply HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	return nil
-}
-
-func (c *HTTPFeishuClient) GroupNames(ctx context.Context) (map[string]string, error) {
-	var resp struct {
-		Items []struct {
-			ChatID string `json:"chat_id"`
-			Name   string `json:"name"`
-		} `json:"items"`
-	}
-	if err := c.getJSON(ctx, "/im/v1/chats", &resp); err != nil {
-		return nil, err
-	}
-	names := map[string]string{}
-	for _, chat := range resp.Items {
-		names[chat.ChatID] = chat.Name
-	}
-	return names, nil
-}
-
-// LarkCLIClient delegates live Feishu API calls to the authenticated local `lark-cli` binary.
-type LarkCLIClient struct {
-	BinaryPath string
-}
-
-func (c *LarkCLIClient) bin() string {
-	if c.BinaryPath != "" {
-		return c.BinaryPath
-	}
-	return "lark-cli"
-}
-
-func (c *LarkCLIClient) GetMessage(ctx context.Context, msgID string) (FeishuMessage, error) {
-	cmd := exec.CommandContext(ctx, c.bin(), "api", "GET", "/open-apis/im/v1/messages/"+msgID)
-	out, err := cmd.Output()
-	if err != nil {
-		return FeishuMessage{}, fmt.Errorf("lark-cli get message: %w", err)
-	}
-	var msg FeishuMessage
-	msg.MessageID = msgID
-	msg.Content = string(out)
-	return msg, nil
-}
-
-func (c *LarkCLIClient) ListRecentMessages(ctx context.Context, chatID string, limit int) ([]FeishuMessage, string, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	path := fmt.Sprintf("/open-apis/im/v1/messages?container_id_type=chat&container_id=%s&page_size=%d", chatID, limit)
-	cmd := exec.CommandContext(ctx, c.bin(), "api", "GET", path)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, "unavailable", fmt.Errorf("lark-cli list messages: %w", err)
-	}
-	var resp struct {
-		Data struct {
-			Items []struct {
-				MessageID string `json:"message_id"`
-				ChatID    string `json:"chat_id"`
-				ParentID  string `json:"parent_id"`
-				MsgType   string `json:"msg_type"`
-				Body      struct {
-					Content string `json:"content"`
-				} `json:"body"`
-				Sender struct {
-					ID string `json:"id"`
-				} `json:"sender"`
-			} `json:"items"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, "parse_error", err
-	}
-	msgs := make([]FeishuMessage, 0, len(resp.Data.Items))
-	for _, it := range resp.Data.Items {
-		msgs = append(msgs, FeishuMessage{
-			MessageID: it.MessageID,
-			ChatID:    it.ChatID,
-			ParentID:  it.ParentID,
-			SenderID:  it.Sender.ID,
-			MsgType:   it.MsgType,
-			Content:   it.Body.Content,
-		})
-	}
-	return msgs, fmt.Sprintf("live_lark_cli:%d_messages", len(msgs)), nil
-}
-
-func (c *LarkCLIClient) SearchMessages(ctx context.Context, query string, limit int) ([]FeishuMessage, string, error) {
-	if limit <= 0 {
-		limit = 10
-	}
-	cmd := exec.CommandContext(ctx, c.bin(), "im", "+messages-search", "--query", query, "--page-size", fmt.Sprintf("%d", limit))
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, "unavailable", fmt.Errorf("lark-cli search messages: %w", err)
-	}
-	return []FeishuMessage{{Content: strings.TrimSpace(string(out))}}, "live_lark_cli_search", nil
-}
-
-func (c *LarkCLIClient) ReplyMessage(ctx context.Context, to FeishuReplyTarget, text string) error {
-	if err := to.private(); err != nil {
-		return err
-	}
-	return c.sendText(ctx, to.ChatID, to.OriginMessageID, text)
-}
-
-func (c *LarkCLIClient) sendText(ctx context.Context, chatID, replyToMsgID, text string) error {
-	args := []string{"im", "+send", "--text", text}
-	if replyToMsgID != "" {
-		args = append(args, "--reply-to", replyToMsgID)
-	} else if chatID != "" {
-		args = append(args, "--chat-id", chatID)
-	}
-	cmd := exec.CommandContext(ctx, c.bin(), args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("lark-cli reply: %w (%s)", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-// GetBotOpenID asks lark-cli and not the settings: the same bot has another
-// number in every app, and the saved one may come from another connection.
-func (c *LarkCLIClient) GetBotOpenID(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, c.bin(), "api", "GET", "/open-apis/bot/v3/info", "--as", "bot").Output()
-	if err != nil {
-		return "", fmt.Errorf("lark-cli bot info: %w", err)
-	}
-	type bot struct {
-		OpenID string `json:"open_id"`
-	}
-	var info struct {
-		Data bot `json:"data"`
-		Bot  bot `json:"bot"` // as Feishu itself answers
-	}
-	if err := json.Unmarshal(out, &info); err != nil {
-		return "", fmt.Errorf("lark-cli bot info: %w", err)
-	}
-	return cmp.Or(info.Data.OpenID, info.Bot.OpenID), nil
-}
-
-type FeishuRuntimeStatus struct {
-	Running      bool   `json:"running"`
-	Configured   bool   `json:"configured"`
-	Mode         string `json:"mode"`
-	Brand        string `json:"brand,omitempty"`
-	DisplayName  string `json:"display_name,omitempty"`
-	AppID        string `json:"app_id,omitempty"`
-	OwnerOpenID  string `json:"owner_open_id,omitempty"`
-	BotOpenID    string `json:"bot_open_id,omitempty"`
-	HasAppSecret bool   `json:"has_app_secret"`
-	LastError    string `json:"last_error,omitempty"`
-	StartedAt    string `json:"started_at,omitempty"`
-	ScopesJSON   string `json:"scopes_json,omitempty"`
-	// Without the owner's account nobody gets a private answer, the owner included.
-	NeedsOwner bool `json:"needs_owner,omitempty"`
-	// Nameless is why the bot does not know whether it was mentioned in a group.
-	Nameless string `json:"nameless,omitempty"`
-	// Lacks is what the main bot was not made with.
-	Lacks []string `json:"lacks,omitempty"`
-	// RefusedDM is filled in only for the owner's own page.
-	RefusedDM *FeishuRefusedDM `json:"refused_dm,omitempty"`
+	ev.Text = feishu.WithNames(ev.Text, names)
 }
 
 type feishuManager struct {
@@ -426,17 +80,17 @@ type feishuManager struct {
 	regLarkURL    string
 	openBaseURL   string
 	regHTTPClient *http.Client
-	regSessions   map[string]*feishuRegSession
-	activeClient  *OpenLarkFeishuClient
-	refusedDM     *FeishuRefusedDM
-	groupNames    map[string]groupNames           // by bot
+	regSessions   map[string]*feishu.RegistrationSession
+	activeClient  *feishu.OpenLarkClient
+	refusedDM     *feishu.RefusedDM
+	groupNames    map[string]feishu.GroupNames    // by bot
 	nameless      map[string]string               // by the scope of the bot, see ownNumber
 	unmentioned   map[string]map[string]time.Time // messages by where they were said, see waitForMention
 	lookEvery     time.Duration                   // set by tests
 	lacks         []string                        // of the main bot, see noteLacks
 }
 
-func (h *Hub) SetFeishuClient(c FeishuClient) {
+func (h *Hub) SetFeishuClient(c feishu.Client) {
 	h.mu.Lock()
 	h.feishuClient = c
 	h.mu.Unlock()
@@ -445,7 +99,7 @@ func (h *Hub) SetFeishuClient(c FeishuClient) {
 	}
 }
 
-func (h *Hub) getFeishuClient(ctx context.Context) FeishuClient {
+func (h *Hub) getFeishuClient(ctx context.Context) feishu.Client {
 	h.mu.Lock()
 	c := h.feishuClient
 	h.mu.Unlock()
@@ -461,8 +115,8 @@ func (h *Hub) getFeishuClient(ctx context.Context) FeishuClient {
 	}
 	cfg := h.GetFeishuConfig(ctx)
 	if cfg.Mode == "ws" && cfg.AppID != "" && h.vault != nil {
-		if sec, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey); err == nil && strings.TrimSpace(sec) != "" {
-			cli := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, sec, openBase)
+		if sec, _, err := h.vault.GetSecret(ctx, feishu.AppSecretVaultKey); err == nil && strings.TrimSpace(sec) != "" {
+			cli := feishu.NewOpenLarkClientWithBaseURL(cfg.Brand, cfg.AppID, sec, openBase)
 			cli.SetWebBaseURL(webBase(h))
 			if cfg.BotOpenID != "" {
 				cli.SetBotOpenID(cfg.BotOpenID)
@@ -471,9 +125,9 @@ func (h *Hub) getFeishuClient(ctx context.Context) FeishuClient {
 		}
 	}
 	if cfg.Mode == "http" && cfg.BaseURL != "" {
-		return &HTTPFeishuClient{BaseURL: cfg.BaseURL}
+		return &feishu.HTTPClient{BaseURL: cfg.BaseURL}
 	}
-	return &LarkCLIClient{}
+	return &feishu.LarkCLIClient{}
 }
 
 func (h *Hub) GetFeishuConfig(ctx context.Context) domain.FeishuConfig {
@@ -490,7 +144,7 @@ func readFeishuConfig(ctx context.Context, h *Hub) (domain.FeishuConfig, error) 
 		ContextWindow: 10,
 		DefaultTier:   "workhorse",
 	}
-	raw, err := h.store.GetSystemState(ctx, feishuConfigKey)
+	raw, err := h.store.GetSystemState(ctx, feishu.ConfigKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -502,7 +156,7 @@ func readFeishuConfig(ctx context.Context, h *Hub) (domain.FeishuConfig, error) 
 				cfg.Mode = saved.Mode
 			}
 			if saved.Brand != "" {
-				cfg.Brand = normalizeFeishuBrand(saved.Brand)
+				cfg.Brand = feishu.NormalizeBrand(saved.Brand)
 			}
 			cfg.DisplayName = saved.DisplayName
 			cfg.AppID = saved.AppID
@@ -522,7 +176,7 @@ func readFeishuConfig(ctx context.Context, h *Hub) (domain.FeishuConfig, error) 
 		}
 	}
 	if h.vault != nil {
-		cfg.HasAppSecret = h.vault.HasSecret(ctx, feishuAppSecretVaultKey)
+		cfg.HasAppSecret = h.vault.HasSecret(ctx, feishu.AppSecretVaultKey)
 	}
 	return cfg, err
 }
@@ -540,7 +194,7 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 	if cfg.Mode != "ws" && cfg.Mode != "lark_cli" && cfg.Mode != "http" {
 		return domain.FeishuConfig{}, fmt.Errorf("invalid feishu mode %q (ws|lark_cli|http)", cfg.Mode)
 	}
-	cfg.Brand = normalizeFeishuBrand(cfg.Brand)
+	cfg.Brand = feishu.NormalizeBrand(cfg.Brand)
 	cfg.DisplayName = strings.TrimSpace(cfg.DisplayName)
 	cfg.AppID = strings.TrimSpace(cfg.AppID)
 	cfg.OwnerOpenID = strings.TrimSpace(cfg.OwnerOpenID)
@@ -570,25 +224,25 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 		if h.vault == nil {
 			return domain.FeishuConfig{}, fmt.Errorf("hub vault unavailable for storing feishu app secret")
 		}
-		if err := h.vault.SetSecret(ctx, feishuAppSecretVaultKey, "channel:feishu", sec); err != nil {
+		if err := h.vault.SetSecret(ctx, feishu.AppSecretVaultKey, "channel:feishu", sec); err != nil {
 			return domain.FeishuConfig{}, fmt.Errorf("save feishu app secret: %w", err)
 		}
 		secretChanged = true
 	}
 	if h.vault != nil {
-		cfg.HasAppSecret = h.vault.HasSecret(ctx, feishuAppSecretVaultKey)
+		cfg.HasAppSecret = h.vault.HasSecret(ctx, feishu.AppSecretVaultKey)
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
 		return domain.FeishuConfig{}, err
 	}
-	if err := h.store.SetSystemState(ctx, feishuConfigKey, string(b)); err != nil {
+	if err := h.store.SetSystemState(ctx, feishu.ConfigKey, string(b)); err != nil {
 		return domain.FeishuConfig{}, err
 	}
 	for _, id := range prev.AllowedChatIDs {
 		if !slices.Contains(cfg.AllowedChatIDs, id) {
 			if err := silenceGroup(ctx, h, "", id); err != nil {
-				feishuLog("群 %s 关掉了，在跑的没停干净: %v", id, err)
+				feishu.Log("群 %s 关掉了，在跑的没停干净: %v", id, err)
 			}
 		}
 	}
@@ -617,7 +271,7 @@ func (h *Hub) SaveFeishuConfigWithSecret(ctx context.Context, cfg domain.FeishuC
 func (h *Hub) UnbindFeishu(ctx context.Context) error {
 	h.StopFeishu(ctx)
 	if h.vault != nil {
-		_ = h.vault.DeleteSecret(ctx, feishuAppSecretVaultKey)
+		_ = h.vault.DeleteSecret(ctx, feishu.AppSecretVaultKey)
 	}
 	empty := domain.FeishuConfig{
 		Mode:          "ws",
@@ -626,7 +280,7 @@ func (h *Hub) UnbindFeishu(ctx context.Context) error {
 		DefaultTier:   "workhorse",
 	}
 	b, _ := json.Marshal(empty)
-	if err := h.store.SetSystemState(ctx, feishuConfigKey, string(b)); err != nil {
+	if err := h.store.SetSystemState(ctx, feishu.ConfigKey, string(b)); err != nil {
 		return err
 	}
 	h.feishuMgr.mu.Lock()
@@ -641,7 +295,7 @@ func (h *Hub) UnbindFeishu(ctx context.Context) error {
 	return nil
 }
 
-func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
+func (h *Hub) FeishuStatus(ctx context.Context) feishu.RuntimeStatus {
 	cfg := h.GetFeishuConfig(ctx)
 	configured := false
 	switch cfg.Mode {
@@ -652,10 +306,10 @@ func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
 	case "lark_cli":
 		configured = cfg.Enabled
 	}
-	needsOwner := configured && !feishuKnowsOwner(cfg)
+	needsOwner := configured && !feishu.KnowsOwner(cfg)
 	h.feishuMgr.mu.Lock()
 	defer h.feishuMgr.mu.Unlock()
-	return FeishuRuntimeStatus{
+	return feishu.RuntimeStatus{
 		Running:      h.feishuMgr.running,
 		Configured:   configured,
 		Mode:         cfg.Mode,
@@ -667,7 +321,7 @@ func (h *Hub) FeishuStatus(ctx context.Context) FeishuRuntimeStatus {
 		HasAppSecret: cfg.HasAppSecret,
 		LastError:    h.feishuMgr.lastError,
 		StartedAt:    h.feishuMgr.startedAt,
-		ScopesJSON:   RecommendedFeishuScopesJSON(),
+		ScopesJSON:   feishu.RecommendedScopesJSON(),
 		NeedsOwner:   needsOwner,
 		Nameless:     h.feishuMgr.nameless[""],
 		Lacks:        h.feishuMgr.lacks,
@@ -704,8 +358,8 @@ func (h *Hub) AutoStartFeishu(ctx context.Context) (started bool, mode string, e
 
 func (h *Hub) StartFeishu(ctx context.Context) error {
 	cfg := h.GetFeishuConfig(ctx)
-	if !feishuKnowsOwner(cfg) {
-		feishuLog("没填本人的飞书账号，所有私聊、指令和卡片按钮都不会响应。请到网页「渠道」页填写。")
+	if !feishu.KnowsOwner(cfg) {
+		feishu.Log("没填本人的飞书账号，所有私聊、指令和卡片按钮都不会响应。请到网页「渠道」页填写。")
 	}
 	if cfg.Mode == "ws" {
 		if cfg.AppID == "" {
@@ -718,7 +372,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 			h.recordFeishuConsumeError(true, err)
 			return err
 		}
-		secret, _, err := h.vault.GetSecret(ctx, feishuAppSecretVaultKey)
+		secret, _, err := h.vault.GetSecret(ctx, feishu.AppSecretVaultKey)
 		if err != nil || strings.TrimSpace(secret) == "" {
 			msgErr := say.Errorf("未在 vault 中找到飞书 App Secret，请重新填写或扫码创建")
 			h.recordFeishuConsumeError(true, msgErr)
@@ -729,7 +383,7 @@ func (h *Hub) StartFeishu(ctx context.Context) error {
 			h.feishuMgr.cancel()
 		}
 		openBase := h.feishuMgr.openBaseURL
-		activeCli := NewOpenLarkFeishuClientWithBaseURL(cfg.Brand, cfg.AppID, secret, openBase)
+		activeCli := feishu.NewOpenLarkClientWithBaseURL(cfg.Brand, cfg.AppID, secret, openBase)
 		activeCli.SetWebBaseURL(webBase(h))
 		if cfg.BotOpenID != "" {
 			activeCli.SetBotOpenID(cfg.BotOpenID)
@@ -843,14 +497,14 @@ func (h *Hub) consumeLarkEvents(ctx context.Context, eventKey string) {
 			continue
 		}
 		if eventKey == "im.message.recalled_v1" {
-			if msgID, ok := ParseFeishuRecallLine(line); ok {
+			if msgID, ok := feishu.ParseRecallLine(line); ok {
 				_, _ = h.HandleFeishuRecall(ctx, msgID)
 			}
 			continue
 		}
 		if ev, ok := ParseFeishuInboundLine(line); ok {
 			if len(ev.mentions) > 0 && botID == "" {
-				botID = ownNumber(ctx, h, nil, "", (&LarkCLIClient{}).GetBotOpenID)
+				botID = ownNumber(ctx, h, nil, "", (&feishu.LarkCLIClient{}).GetBotOpenID)
 			}
 			ev.settleMention(botID)
 			_, _, _ = hearFeishu(ctx, h, ev)
@@ -899,36 +553,36 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 				} `json:"sender_id"`
 			} `json:"sender"`
 			Message struct {
-				MessageID   string          `json:"message_id"`
-				ChatID      string          `json:"chat_id"`
-				ChatType    string          `json:"chat_type"`
-				ThreadID    string          `json:"thread_id"`
-				ParentID    string          `json:"parent_id"`
-				RootID      string          `json:"root_id"`
-				MessageType string          `json:"message_type"`
-				MsgType     string          `json:"msg_type"`
-				Content     string          `json:"content"`
-				Mentions    []feishuMention `json:"mentions"`
+				MessageID   string           `json:"message_id"`
+				ChatID      string           `json:"chat_id"`
+				ChatType    string           `json:"chat_type"`
+				ThreadID    string           `json:"thread_id"`
+				ParentID    string           `json:"parent_id"`
+				RootID      string           `json:"root_id"`
+				MessageType string           `json:"message_type"`
+				MsgType     string           `json:"msg_type"`
+				Content     string           `json:"content"`
+				Mentions    []feishu.Mention `json:"mentions"`
 			} `json:"message"`
 		} `json:"event"`
 
 		// Flattened lark-cli / legacy flat fields
-		MessageID   string          `json:"message_id"`
-		ID          string          `json:"id"`
-		ChatID      string          `json:"chat_id"`
-		ChatType    string          `json:"chat_type"`
-		ThreadID    string          `json:"thread_id"`
-		ParentID    string          `json:"parent_id"`
-		ReplyTo     string          `json:"reply_to"`
-		RootID      string          `json:"root_id"`
-		SenderID    string          `json:"sender_id"`
-		SenderType  string          `json:"sender_type"`
-		MsgType     string          `json:"msg_type"`
-		MessageType string          `json:"message_type"`
-		Content     string          `json:"content"`
-		Text        string          `json:"text"`
-		IsMention   bool            `json:"is_mention"`
-		Mentions    []feishuMention `json:"mentions"`
+		MessageID   string           `json:"message_id"`
+		ID          string           `json:"id"`
+		ChatID      string           `json:"chat_id"`
+		ChatType    string           `json:"chat_type"`
+		ThreadID    string           `json:"thread_id"`
+		ParentID    string           `json:"parent_id"`
+		ReplyTo     string           `json:"reply_to"`
+		RootID      string           `json:"root_id"`
+		SenderID    string           `json:"sender_id"`
+		SenderType  string           `json:"sender_type"`
+		MsgType     string           `json:"msg_type"`
+		MessageType string           `json:"message_type"`
+		Content     string           `json:"content"`
+		Text        string           `json:"text"`
+		IsMention   bool             `json:"is_mention"`
+		Mentions    []feishu.Mention `json:"mentions"`
 	}
 	if err := json.Unmarshal([]byte(line), &raw); err != nil {
 		return FeishuInboundEvent{}, false
@@ -963,7 +617,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 			ThreadID:  strings.TrimSpace(m.ThreadID),
 			SenderID:  senderID,
 			MsgType:   msgType,
-			Text:      extractFeishuContentText(msgType, m.Content),
+			Text:      feishu.ExtractContentText(msgType, m.Content),
 			mentions:  m.Mentions,
 		}, true
 	}
@@ -988,7 +642,7 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 	}
 	text := raw.Text
 	if text == "" && raw.Content != "" {
-		text = extractFeishuContentText(msgType, raw.Content)
+		text = feishu.ExtractContentText(msgType, raw.Content)
 	}
 	return FeishuInboundEvent{
 		MessageID: msgID,
@@ -1005,105 +659,9 @@ func ParseFeishuInboundLine(line string) (FeishuInboundEvent, bool) {
 	}, true
 }
 
-// ParseFeishuRecallLine extracts a recalled message_id from either nested v2 or flat payloads.
-func ParseFeishuRecallLine(line string) (string, bool) {
-	line = strings.TrimSpace(line)
-	if line == "" {
-		return "", false
-	}
-	var raw struct {
-		MessageID string `json:"message_id"`
-		Event     *struct {
-			MessageID string `json:"message_id"`
-			Message   struct {
-				MessageID string `json:"message_id"`
-			} `json:"message"`
-		} `json:"event"`
-	}
-	if err := json.Unmarshal([]byte(line), &raw); err != nil {
-		return "", false
-	}
-	if raw.Event != nil {
-		if raw.Event.MessageID != "" {
-			return raw.Event.MessageID, true
-		}
-		if raw.Event.Message.MessageID != "" {
-			return raw.Event.Message.MessageID, true
-		}
-	}
-	if raw.MessageID != "" {
-		return raw.MessageID, true
-	}
-	return "", false
-}
-
-func extractFeishuContentText(msgType, content string) string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return ""
-	}
-	// CardKit downgrade readbacks can be typed as post rather than interactive.
-	if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, "请升级至最新版本客户端") {
-		var card struct {
-			Elements []json.RawMessage `json:"elements"`
-		}
-		if json.Unmarshal([]byte(trimmed), &card) == nil && len(card.Elements) > 0 {
-			return feishuPlaceholderCardText
-		}
-	}
-	if msgType == "interactive" {
-		if strings.Contains(trimmed, "请升级至最新版本客户端") {
-			return feishuPlaceholderCardText
-		}
-		if strings.HasPrefix(trimmed, "{") {
-			var obj map[string]any
-			if json.Unmarshal([]byte(trimmed), &obj) == nil {
-				if title, ok := obj["title"].(string); ok && strings.TrimSpace(title) != "" {
-					if strings.Contains(title, "请升级至最新版本客户端") {
-						return feishuPlaceholderCardText
-					}
-					return strings.TrimSpace(title)
-				}
-			}
-		}
-		return feishuPlaceholderCardText
-	}
-	if strings.HasPrefix(trimmed, "{") {
-		var obj map[string]any
-		if json.Unmarshal([]byte(trimmed), &obj) == nil {
-			if txt, ok := obj["text"].(string); ok {
-				return txt
-			}
-			if msgType == "post" {
-				if parts := collectPostText(obj); len(parts) > 0 {
-					return strings.TrimSpace(strings.Join(parts, ""))
-				}
-			}
-		}
-	}
-	return trimmed
-}
-
-func feishuCommandFields(msgType, text string) []string {
-	if msgType != "" && msgType != "text" {
-		return nil
-	}
-	clean := feishuMentionPrefixRe.ReplaceAllString(strings.TrimSpace(text), "")
-	if !strings.HasPrefix(clean, "/") {
-		return nil
-	}
-	fields := strings.Fields(clean)
-	fields[0] = strings.ToLower(fields[0])
-	switch fields[0] {
-	case "/process", "/thinking", "/stop", "/status", "/help":
-		return fields
-	}
-	return nil
-}
-
 // tryHandleFeishuSlashCommand returns what to answer, or "" if ev is no command.
 func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundEvent, cfg domain.FeishuConfig) (replyMD string, failure error) {
-	fields := feishuCommandFields(ev.MsgType, ev.Text)
+	fields := feishu.CommandFields(ev.MsgType, ev.Text)
 	if len(fields) == 0 {
 		return "", nil
 	}
@@ -1175,39 +733,6 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 	return replyMD, failure
 }
 
-func collectPostText(node any) []string {
-	var out []string
-	switch v := node.(type) {
-	case map[string]any:
-		switch v["tag"] {
-		case "text", "a", "code_block", "md":
-			if txt, ok := v["text"].(string); ok && txt != "" {
-				out = append(out, txt)
-			}
-		case "at":
-			if id, _ := v["user_id"].(string); feishuNumberRe.MatchString(id) {
-				out = append(out, id+" ") // its name is told besides
-			} else if name, _ := v["user_name"].(string); name != "" {
-				out = append(out, "@"+name+" ")
-			}
-		}
-		if title, ok := v["title"].(string); ok && title != "" {
-			out = append(out, title+"\n")
-		}
-		if content, ok := v["content"].([]any); ok {
-			out = append(out, collectPostText(content)...)
-		}
-	case []any:
-		for _, elem := range v {
-			out = append(out, collectPostText(elem)...)
-			if _, line := elem.([]any); line {
-				out = append(out, "\n")
-			}
-		}
-	}
-	return out
-}
-
 // HandleFeishuInbound takes a message in, waits for what comes of it and has
 // answered under it by then.
 func (h *Hub) HandleFeishuInbound(ctx context.Context, ev FeishuInboundEvent) (SendResult, error) {
@@ -1231,14 +756,14 @@ func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTake
 	main, err := readFeishuConfig(ctx, h)
 	cfg := bot.settings(main)
 	if err != nil {
-		feishuLog("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
+		feishu.Log("没读到飞书配置，消息 %s 没有处理: %v", ev.MessageID, err)
 		return nil, SendResult{}, err
 	}
 	// Topic groups, and any chat type Feishu adds later, follow the group rule.
 	if ev.ChatType != "p2p" {
 		silent, err := hearGroup(ctx, h, main, ev)
 		if err != nil {
-			feishuLog("群 %s 里的消息 %s 没登记上，没有处理: %v", ev.ChatID, ev.MessageID, err)
+			feishu.Log("群 %s 里的消息 %s 没登记上，没有处理: %v", ev.ChatID, ev.MessageID, err)
 		}
 		return nil, SendResult{RouteAction: "group", RouteReason: silent}, err
 	}
@@ -1254,7 +779,7 @@ func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTake
 	// Keep an unreadable member of a batch explicit. Otherwise an image
 	// followed by a malformed file event looks like a complete batch.
 	if (ev.MsgType == "image" || ev.MsgType == "file") && len(ev.resources) == 0 {
-		ev.resources = []messageResource{{Kind: ev.MsgType, From: ev.MessageID}}
+		ev.resources = []feishu.MessageResource{{Kind: ev.MsgType, From: ev.MessageID}}
 	}
 	again := SendResult{RouteReason: "duplicate external_msg_id ignored"}
 	t := newFeishuTaken(cfg, ev)
@@ -1266,7 +791,7 @@ func hearFeishu(ctx context.Context, h *Hub, ev FeishuInboundEvent) (*feishuTake
 		if errors.Is(err, store.ErrOutboxTaken) {
 			return nil, again, nil
 		}
-		feishuLog("消息 %s 没登记上，没有处理: %v", ev.MessageID, err)
+		feishu.Log("消息 %s 没登记上，没有处理: %v", ev.MessageID, err)
 		return nil, SendResult{}, err
 	}
 	h.feishuLive.begin(ctx, t, "")
@@ -1284,11 +809,11 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if client == nil {
 		return SendResult{}, say.Errorf("机器人正在重新连接，请稍后再发一次")
 	}
-	if ev.MsgType == okReaction {
+	if ev.MsgType == feishu.OKReaction {
 		return acknowledgeOK(ctx, h, ev, reply)
 	}
 	forward := ev.MsgType == "merge_forward" && ev.ChatType == "p2p" && binding != "" && ev.ownerBinding != ""
-	if text := cannotRead(ev.MsgType); text != "" && !forward {
+	if text := feishu.CannotRead(ev.MsgType); text != "" && !forward {
 		return SendResult{StatusText: text}, errors.New(text)
 	}
 	persona := ""
@@ -1316,7 +841,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	userText := strings.TrimSpace(ev.Text)
 	// A group mentions the bot in front of the sentence. An @ and nothing else
 	// points at the messages before it, so that one stays.
-	if said := feishuMentionPrefixRe.ReplaceAllString(userText, ""); said != "" {
+	if said := feishu.MentionPrefixRe.ReplaceAllString(userText, ""); said != "" {
 		userText = said
 	}
 	fresh := false
@@ -1347,28 +872,28 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 			_, _ = h.store.PatchOutbox(ctx, reply.id, OutboxPayload{Parts: parts})
 		}
 		if ev.wordless() {
-			title, userText = pictureTitle(h, ev.resources), say.T(feishuOnlyParts)
+			title, userText = pictureTitle(h, ev.resources), say.T(feishu.OnlyParts)
 		}
 	}
 	var extParts []string
 	coverage := "self_only"
 	seen := map[string]bool{ev.MessageID: true}
-	addHistory := func(m FeishuMessage, prefix string) {
+	addHistory := func(m feishu.Message, prefix string) {
 		if (m.ChatID != "" && m.ChatID != ev.ChatID) || (m.MessageID != "" && seen[m.MessageID]) {
 			return
 		}
 		text := strings.TrimSpace(m.Content)
-		if text == "" || text == feishuPlaceholderCardText || len(feishuCommandFields(m.MsgType, text)) > 0 {
+		if text == "" || text == feishu.PlaceholderCardText || len(feishu.CommandFields(m.MsgType, text)) > 0 {
 			return
 		}
 		// HTTP/CLI adapters may return the original JSON instead of SDK-normalized text.
-		if strings.HasPrefix(text, "{") && extractFeishuContentText(m.MsgType, text) == feishuPlaceholderCardText {
+		if strings.HasPrefix(text, "{") && feishu.ExtractContentText(m.MsgType, text) == feishu.PlaceholderCardText {
 			return
 		}
 		seen[m.MessageID] = true
 		extParts = append(extParts, fmt.Sprintf("[%s%s by %s]: %s", prefix, m.MessageID, m.SenderID, text))
 	}
-	var quoted *quote
+	var quoted *feishu.Quote
 	if ev.ParentID != "" {
 		parent, _ := client.GetMessage(ctx, ev.ParentID)
 		quoted = findQuote(ctx, h, ev, parent)
@@ -1470,7 +995,7 @@ func (h *Hub) HandleFeishuRecall(ctx context.Context, externalMsgID string) (dom
 		return domain.Message{}, err
 	}
 	if err := errors.Join(unsay(ctx, h, msg, said.Content), settleRecalled(ctx, h, externalMsgID)); err != nil {
-		feishuLog("消息 %s 撤回了，但没有收拾干净: %v", externalMsgID, err)
+		feishu.Log("消息 %s 撤回了，但没有收拾干净: %v", externalMsgID, err)
 	}
 	h.bus.Publish("message.recalled", map[string]any{
 		"message_id":      msg.ID,

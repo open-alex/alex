@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -87,7 +88,7 @@ func TestFeishuOKCannotApprove(t *testing.T) {
 }
 
 func TestFeishuOKSubscription(t *testing.T) {
-	addons := DefaultALEXBotAddons()
+	addons := feishu.DefaultALEXBotAddons()
 	if !slices.Contains(addons.Scopes.Tenant, "im:message.reactions:read") || !slices.Contains(addons.Events.Items.Tenant, "im.message.reaction.created_v1") {
 		t.Fatalf("cannot receive OK: %+v", addons)
 	}

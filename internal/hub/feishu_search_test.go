@@ -7,14 +7,15 @@ import (
 	"testing"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
 // oneChat is the connection of Alex's own, with what was said lately in a chat.
-type oneChat struct{ *OpenLarkFeishuClient }
+type oneChat struct{ *feishu.OpenLarkClient }
 
-func (oneChat) ListRecentMessages(_ context.Context, chat string, _ int) ([]FeishuMessage, string, error) {
-	return []FeishuMessage{{MessageID: "om_1", ChatID: chat, SenderID: "ou_1", Content: "下周二彩排"}}, "live", nil
+func (oneChat) ListRecentMessages(_ context.Context, chat string, _ int) ([]feishu.Message, string, error) {
+	return []feishu.Message{{MessageID: "om_1", ChatID: chat, SenderID: "ou_1", Content: "下周二彩排"}}, "live", nil
 }
 
 func TestSearchAcrossChatsSaysThatItCannot(t *testing.T) {
@@ -28,7 +29,7 @@ func TestSearchAcrossChatsSaysThatItCannot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.SetFeishuClient(oneChat{NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_test", "sec_test", "http://127.0.0.1:1")})
+	h.SetFeishuClient(oneChat{feishu.NewOpenLarkClientWithBaseURL("feishu", "cli_test", "sec_test", "http://127.0.0.1:1")})
 	search := func(args string) string {
 		t.Helper()
 		got := h.gateway.Handle(t.Context(), protocol.MCPProxyRequest{NodeID: sess.NodeID, SessionID: sess.ID, ToolName: "alex_im_search", Arguments: json.RawMessage(args)})

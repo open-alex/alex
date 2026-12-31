@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -296,9 +297,9 @@ func noticesOn(cfg domain.FeishuConfig) bool {
 	return feishuOwnerBinding(cfg) != "" && cfg.PrivateNoticesOn()
 }
 
-func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, owner string, due []notice, previous ...notice) {
+func (n *ownerNotices) send(ctx context.Context, client *feishu.OpenLarkClient, owner string, due []notice, previous ...notice) {
 	h := n.hub
-	target := FeishuReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishuLinkOpenSidebarSemi}
+	target := feishu.ReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p", WebBaseURL: webBase(h), LinkOpenMode: feishu.LinkOpenSidebarSemi}
 	for queue := groupNotices(due); len(queue) > 0; {
 		card := queue[0]
 		queue = queue[1:]
@@ -368,7 +369,7 @@ func (n *ownerNotices) send(ctx context.Context, client *OpenLarkFeishuClient, o
 
 // backTo is the topic or the chat in Feishu where the owner asked for something. If it
 // cannot be had, because he took his message back, say, his private chat will do.
-func backTo(ctx context.Context, h *Hub, c notice, private FeishuReplyTarget) FeishuReplyTarget {
+func backTo(ctx context.Context, h *Hub, c notice, private feishu.ReplyTarget) feishu.ReplyTarget {
 	if p, ok := feishuRoute(ctx, h, c.thread); c.state.Back && c.state.Retry.IsZero() && ok && p.ChatType == "p2p" && p.BotScope == "" {
 		private.ChatID, private.OriginMessageID, private.FeishuThreadID, private.ThreadID = p.ChatID, p.ReplyTo, p.FeishuThreadID, string(c.thread)
 	}
@@ -405,7 +406,7 @@ func groupNotices(due []notice) (out []noticeGroup) {
 	return append(fresh, held...)
 }
 
-func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, target FeishuReplyTarget, card noticeGroup) (string, error) {
+func sendNotice(ctx context.Context, h *Hub, client *feishu.OpenLarkClient, target feishu.ReplyTarget, card noticeGroup) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	c := card.cases[0]
@@ -421,16 +422,16 @@ func sendNotice(ctx context.Context, h *Hub, client *OpenLarkFeishuClient, targe
 	return client.SendInteractiveCard(ctx, target, privateNoticeCard(card, target, client), noticePrefix+card.id)
 }
 
-func privateNoticeCard(card noticeGroup, target FeishuReplyTarget, client *OpenLarkFeishuClient) map[string]any {
+func privateNoticeCard(card noticeGroup, target feishu.ReplyTarget, client *feishu.OpenLarkClient) map[string]any {
 	link := func(c notice, label string) string {
 		if target.WebBaseURL == "" {
 			return ""
 		}
 		url := strings.TrimRight(target.WebBaseURL, "/") + c.path()
-		return fmt.Sprintf("[%s](%s)", label, wrapFeishuAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
+		return fmt.Sprintf("[%s](%s)", label, feishu.WrapAppLink(url, target.WebBaseURL, client.Brand(), target.LinkOpenMode))
 	}
 	for i := range card.cases {
-		card.cases[i].text = rewriteFeishuMarkdownAppLinks(card.cases[i].text, target.WebBaseURL, client.Brand(), target.LinkOpenMode)
+		card.cases[i].text = feishu.RewriteMarkdownAppLinks(card.cases[i].text, target.WebBaseURL, client.Brand(), target.LinkOpenMode)
 	}
 	return noticeCard(card, link)
 }
@@ -441,7 +442,7 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 	add := func(size, text string) {
 		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "text_size": size, "margin": "2px 0px 2px 0px"})
 	}
-	summary := say.T("%s：%s", cases[0].label, feishuTruncatePlain(cases[0].title, 64))
+	summary := say.T("%s：%s", cases[0].label, feishu.TruncatePlain(cases[0].title, 64))
 	open := func(c notice) string {
 		if c.destination != "" {
 			return link(c, say.T("查看进度"))
@@ -452,7 +453,7 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		return link(c, say.T("打开对话"))
 	}
 	if c := cases[0]; card.id == c.id && c.text != "" {
-		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishu.EscapeInlineMD(feishu.TruncatePlain(c.title, 72)), c.label))
 		add("normal_v2", c.text)
 		if to := open(c); to != "" {
 			add("normal_v2", to)
@@ -465,14 +466,14 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 			page = say.T("在「自动化」页")
 		}
 		next := strings.Replace(c.next, "%s", cmp.Or(open(c), page), 1)
-		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishuEscapeInlineMD(feishuTruncatePlain(c.title, 72)), c.label))
+		add("normal_v2", fmt.Sprintf("**%s**  <text_tag color='neutral'>%s</text_tag>", feishu.EscapeInlineMD(feishu.TruncatePlain(c.title, 72)), c.label))
 		add("normal_v2", say.T("原因：%s\n下一步：%s", c.why, next))
 		foot := c.node
 		if c.detail != "" {
 			foot += " · " + c.detail
 		}
 		if foot != "" {
-			add("x-small", "<font color='grey'>"+feishuEscapeInlineMD(foot)+"</font>")
+			add("x-small", "<font color='grey'>"+feishu.EscapeInlineMD(foot)+"</font>")
 		}
 	} else {
 		finished := 0
@@ -497,11 +498,11 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 			}
 			title, about := c.title, strings.TrimPrefix(c.node+" · "+c.why, " · ")
 			if c.approval != nil {
-				title, about = approvalStep(*c.approval), about+" · "+feishuTruncatePlain(c.title, 40)
+				title, about = approvalStep(*c.approval), about+" · "+feishu.TruncatePlain(c.title, 40)
 			} else if c.choice != nil {
-				title, about = c.choice.Question, about+" · "+feishuTruncatePlain(c.title, 40)
+				title, about = c.choice.Question, about+" · "+feishu.TruncatePlain(c.title, 40)
 			}
-			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishuEscapeInlineMD(feishuTruncatePlain(title, 72)), feishuEscapeInlineMD(about), open(c)))
+			add("normal_v2", fmt.Sprintf("**%s**\n%s  %s", feishu.EscapeInlineMD(feishu.TruncatePlain(title, 72)), feishu.EscapeInlineMD(about), open(c)))
 		}
 		if finished < len(cases) {
 			add("x-small", say.T("<font color='grey'>要批准的，在对话里点批准。要选的，在对话里选。停下的，在对话里说「继续」。</font>"))
@@ -511,7 +512,7 @@ func noticeCard(card noticeGroup, link func(c notice, label string) string) map[
 		"schema": "2.0",
 		"config": map[string]any{"update_multi": true, "width_mode": "default", "summary": map[string]any{"content": summary}},
 		"body": map[string]any{
-			"direction": "vertical", "vertical_spacing": feishuCompactBodySpacing, "padding": feishuTraceBodyPadding, "elements": elements,
+			"direction": "vertical", "vertical_spacing": feishu.CompactBodySpacing, "padding": feishu.TraceBodyPadding, "elements": elements,
 		},
 	}
 }
@@ -545,7 +546,7 @@ ORDER BY a.created_at`)
 		if isToolAsk(a.ID) || h.now().Sub(a.CreatedAt) < noticeDelay || !h.now().Before(a.ExpiresAt) {
 			continue
 		}
-		c.id, c.thread, c.title, c.approval, c.old = string(a.ID), a.ThreadID, cleanThreadTitle(c.title), &a, a.CreatedAt.Before(since)
+		c.id, c.thread, c.title, c.approval, c.old = string(a.ID), a.ThreadID, feishu.CleanThreadTitle(c.title), &a, a.CreatedAt.Before(since)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -577,7 +578,7 @@ WHERE o.status='pending'`, voidPrefix)
 		if at, _ := time.Parse(time.RFC3339Nano, voided); at.Before(since) {
 			continue
 		}
-		c.id, c.title, c.detail = voidPrefix+string(a.ID), approvalStep(a), feishuTruncatePlain(cleanThreadTitle(c.detail), 44)
+		c.id, c.title, c.detail = voidPrefix+string(a.ID), approvalStep(a), feishu.TruncatePlain(feishu.CleanThreadTitle(c.detail), 44)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -598,7 +599,7 @@ func stoppedTurns(ctx context.Context, h *Hub, since time.Time, include ...strin
 		if err := h.store.Reader().QueryRowContext(ctx, `
 SELECT COALESCE((SELECT status FROM outbox WHERE idempotency_key='notice-'||m.id), ''),
   COALESCE((SELECT CASE WHEN json_extract(r.payload_json, '$.text')<>'' THEN 'text ' ELSE '' END || r.status FROM outbox r
-    WHERE r.idempotency_key=`+feishuReplyKey+` OR r.thread_id=m.thread_id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
+    WHERE r.idempotency_key=`+feishu.ReplyKey+` OR r.thread_id=m.thread_id AND r.channel='feishu' AND json_extract(r.payload_json, '$.shown.turn')=m.id ORDER BY r.created_at DESC LIMIT 1), '')
 FROM messages m WHERE m.id=?`, c.id).Scan(&status, &shown); err != nil {
 			return nil, err
 		}
@@ -659,8 +660,8 @@ func recordNotice(ctx context.Context, h *Hub, id, status, why string) {
 // errors would meet any card: no connection, a limit, a fault on Feishu's side,
 // or an owner the bot may not write to.
 func turnedDown(err error) bool {
-	var api *feishuAPIError
-	if !errors.As(err, &api) || api.StatusCode >= 500 || isFeishuRetryableError(err) || isFeishuPermDeniedError(err) || api.Code/1000 == 99991 {
+	var api *feishu.APIError
+	if !errors.As(err, &api) || api.StatusCode >= 500 || feishu.IsRetryableError(err) || feishu.IsPermDeniedError(err) || api.Code/1000 == 99991 {
 		return false // 99991xxx is about the app: its token, scopes or address
 	}
 	switch api.Code {
@@ -672,7 +673,7 @@ func turnedDown(err error) bool {
 
 // mayHaveArrived reports whether a failed send can have reached the owner all the same.
 func mayHaveArrived(err error) bool {
-	var api *feishuAPIError
+	var api *feishu.APIError
 	var token larkcore.CodeError
 	var dial *larkcore.DialFailedError
 	if errors.As(err, &api) {
@@ -682,13 +683,13 @@ func mayHaveArrived(err error) bool {
 }
 
 func sendProblem(err error) string {
-	var api *feishuAPIError
+	var api *feishu.APIError
 	var token larkcore.CodeError
 	var dial *larkcore.DialFailedError
 	var late *larkcore.ClientTimeoutError
 	var gateway *larkcore.ServerTimeoutError
 	var network net.Error
-	quote := func(s string) string { return feishuTruncatePlain(store.RedactAndBoundPreview(s, 400), 80) }
+	quote := func(s string) string { return feishu.TruncatePlain(store.RedactAndBoundPreview(s, 400), 80) }
 	switch {
 	case errors.As(err, &api):
 		return say.T("飞书返回「%s」（%d）", quote(api.Msg), api.Code)

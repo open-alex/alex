@@ -17,6 +17,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -85,7 +86,7 @@ func (r *awayRig) restart() {
 
 // online takes the Feishu connection away or brings it back.
 func (r *awayRig) online(on bool) {
-	cli, _ := r.h.feishuClient.(*OpenLarkFeishuClient)
+	cli, _ := r.h.feishuClient.(*feishu.OpenLarkClient)
 	if !on {
 		cli = nil
 	}
@@ -858,7 +859,8 @@ func TestFeishuOneRefusedCaseInASharedCard(t *testing.T) {
 
 // The owner's own words end up on cards, and Feishu takes no pictures it does not host.
 func TestFeishuPicturesInTextDoNotCostTheCard(t *testing.T) {
-	const words = "![截图](shot.png) 看看这个报错"
+	// The combined card shows only the short title. Keep both the image and the words in it.
+	const words = "![图](a.png)看看这个报错"
 	command := "echo '![标志](logo.png)' >> README.md"
 	for _, many := range []bool{false, true} {
 		r := started(t)

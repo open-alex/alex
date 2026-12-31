@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -302,7 +303,7 @@ func choiceRoutes(h *Hub, mux *http.ServeMux) {
 			r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 			out, err := do(r.WithContext(context.WithoutCancel(r.Context())), r.PathValue("id"))
 			var over choiceOverError
-			var refused refusal
+			var refused feishu.RefusalError
 			switch {
 			case errors.As(err, &over):
 				http.Error(w, err.Error(), http.StatusConflict)

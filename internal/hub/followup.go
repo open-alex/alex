@@ -17,6 +17,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -482,7 +483,7 @@ func handOverWords(ctx context.Context, h *Hub, f store.Followup, sid domain.Ses
 		if f.Instead {
 			defer giveUpSteps(ctx, h, sid) // once the words are known to be there
 		}
-	case errors.As(err, &refused) || errors.As(err, new(refusal)) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
+	case errors.As(err, &refused) || errors.As(err, new(feishu.RefusalError)) || errors.Is(err, errNodeOffline) || errors.Is(err, errOldDevice):
 		f.Status, f.Turn, f.Instead = store.FollowupHeld, "", false
 	default:
 		return f
@@ -698,7 +699,7 @@ func giveBack(ctx context.Context, h *Hub, f store.Followup, why string) {
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": f.ThreadID})
 	if req := unpack(f); former(ctx, h, req.feishuRoute) { // or its card would follow what he does with it on the page
-		endWait(ctx, h, req, say.T("没发出去：%s", say.T(accountGone)), FeishuTurnStateUnsent)
+		endWait(ctx, h, req, say.T("没发出去：%s", say.T(accountGone)), feishu.TurnStateUnsent)
 	}
 	answerLater(ctx, h, unpack(f), SendResult{RouteAction: "status_reply", ThreadID: f.ThreadID,
 		StatusText: say.T("「%s」%s 还要它做，就再说一次。", shorten(f.Text, 60), followupNote(ctx, h, f, nil))})
@@ -715,7 +716,7 @@ func replyRow(ctx context.Context, h *Hub, req SendRequest) domain.OutboxID {
 
 // endWait ends the wait of a sentence from Feishu where it shows, and reports
 // whether it was still waiting for its answer. One that was only told to wait is not.
-func endWait(ctx context.Context, h *Hub, req SendRequest, words string, state FeishuTurnState) bool {
+func endWait(ctx context.Context, h *Hub, req SendRequest, words string, state feishu.TurnState) bool {
 	row := replyRow(ctx, h, req)
 	if row == "" {
 		return false
@@ -728,7 +729,7 @@ func endWait(ctx context.Context, h *Hub, req SendRequest, words string, state F
 	if h.feishuLive.holds(row) {
 		return true // its own last words are on their way
 	}
-	open, _ := h.store.PatchOutbox(ctx, row, OutboxPayload{Text: words, Shown: feishuShown{State: state}})
+	open, _ := h.store.PatchOutbox(ctx, row, OutboxPayload{Text: words, Shown: feishu.Shown{State: state}})
 	return open
 }
 
@@ -744,7 +745,7 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	if req.feishuRoute == nil || former(ctx, h, req.feishuRoute) || ctx.Value(answering{}) == req.followup {
 		return
 	}
-	if res.RouteAction == "status_reply" && endWait(ctx, h, req, res.StatusText, FeishuTurnStateUnsent) {
+	if res.RouteAction == "status_reply" && endWait(ctx, h, req, res.StatusText, feishu.TurnStateUnsent) {
 		return
 	}
 	key := "feishu-reply-" + req.ExternalMsgID
@@ -758,7 +759,7 @@ func answerLater(ctx context.Context, h *Hub, req SendRequest, res SendResult) {
 	}
 	cfg, e := readFeishuConfig(ctx, h)
 	if err = cmp.Or(err, e); err != nil {
-		feishuLog("消息 %s 接不上原来的回复: %v", req.feishuRoute.ReplyTo, err)
+		feishu.Log("消息 %s 接不上原来的回复: %v", req.feishuRoute.ReplyTo, err)
 		return
 	}
 	r := replyTo(ctx, h, *req.feishuRoute)
@@ -1124,9 +1125,9 @@ func keepBack(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 		default:
 			// First, or its card finds no turn and says that it failed.
 			if refused {
-				h.feishuLive.OnSessionTerminal(ctx, tid, it.SessionID, FeishuTurnStateCanceled, stopped)
+				h.feishuLive.OnSessionTerminal(ctx, tid, it.SessionID, feishu.TurnStateCanceled, stopped)
 			}
-			endWait(ctx, h, unpack(f), stopped, FeishuTurnStateCanceled) // a restart may have left no card to say so
+			endWait(ctx, h, unpack(f), stopped, feishu.TurnStateCanceled) // a restart may have left no card to say so
 			noLonger(ctx, h, f, say.T("已停止，这句不会再发。"))
 			f.Status, f.Why, f.OwnerStopped = store.FollowupUnsent, say.Later("你让它停了"), true
 			_, _ = h.store.MoveFollowup(ctx, f, store.FollowupHeld)
@@ -1190,7 +1191,7 @@ func asFollowup(ctx context.Context, h *Hub, it store.MissionMailboxItem, past s
 		return store.Followup{}, err
 	}
 	f := store.Followup{ID: domain.NewID("flw"), ThreadID: it.ThreadID, Key: m.ExternalMsgID, Text: turn.text, Status: store.FollowupHeld, At: turn.asked, Message: m.ID, Past: past, AutoApart: it.AutoApart, Request: pack(req)}
-	_, _ = h.store.PatchOutbox(ctx, replyRow(ctx, h, req), OutboxPayload{Shown: feishuShown{Turn: m.ID}}) // not the copy, which is gone for good
+	_, _ = h.store.PatchOutbox(ctx, replyRow(ctx, h, req), OutboxPayload{Shown: feishu.Shown{Turn: m.ID}}) // not the copy, which is gone for good
 	return f, h.store.AddFollowup(ctx, f)
 }
 
@@ -1537,7 +1538,7 @@ func followupViews(ctx context.Context, h *Hub, tid domain.ThreadID, list []stor
 	return views
 }
 
-var errFollowupGone = refusal(say.Later("这句已经发出去了，或者已经删掉了"))
+var errFollowupGone = feishu.RefusalError(say.Later("这句已经发出去了，或者已经删掉了"))
 
 // changeFollowup does to a sentence that has not gone out what the owner tapped.
 func changeFollowup(ctx context.Context, h *Hub, id string, from []string, change func(*store.Followup) error) error {
@@ -1640,7 +1641,7 @@ func dropHere(ctx context.Context, h *Hub, id, told, why string) error {
 	f, err := h.store.FollowupBy(ctx, id, "")
 	if err == nil && (f.Status == store.FollowupHeld || f.Status == store.FollowupUnsent) {
 		// First, or its card finds no turn and says that it failed.
-		endWait(ctx, h, unpack(f), told, FeishuTurnStateUnsent)
+		endWait(ctx, h, unpack(f), told, feishu.TurnStateUnsent)
 		noLonger(ctx, h, f, told)
 	}
 	if err = changeFollowup(ctx, h, id, []string{store.FollowupHeld, store.FollowupUnsent}, func(f *store.Followup) error {

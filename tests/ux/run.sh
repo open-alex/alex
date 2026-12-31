@@ -17,7 +17,7 @@ echo "回归证据 $out"
 mkdir "$out/feishu"
 export ALEX_MOTION_EVIDENCE="$out/feishu"
 if [[ $mode == feishu ]]; then
-  go test -count=1 -race -v ./internal/hub -run Feishu 2>&1 | tee "$out/feishu.log"
+  go test -count=1 -race -v ./internal/hub ./internal/feishu -run Feishu 2>&1 | tee "$out/feishu.log"
   exit
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/alex-run.XXXXXXXX")

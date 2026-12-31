@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 // reads makes the group read like this from now on. Feishu tells nobody.
@@ -93,7 +95,7 @@ func TestWhatIsNotLookedAtAgain(t *testing.T) {
 	g := newGroupTown(t, repeats)
 	g.looksOften()
 	g.hears(g.ask(saying{text: "谁负责网关"}), "答：谁负责网关")
-	g.ask(saying{text: "刚才的话", silent: true, sent: time.Now().Add(-lookAgainFor)})
+	g.ask(saying{text: "刚才的话", silent: true, sent: time.Now().Add(-feishu.LookAgainFor)})
 	g.posts("switch", map[string]any{"profile_id": g.id, "chat_id": "oc_release", "open": false})
 	g.reads(asEdited(g.ask(saying{text: "怎么发布", silent: true}), "user", "@_user_1 怎么发布呢", time.Now(), true))
 	g.looksNoMore()

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -48,7 +49,7 @@ func ownerEvents(ctx context.Context, h *Hub, since time.Time, cfg domain.Feishu
 		return nil, err
 	}
 	for _, it := range p.Owner {
-		c := notice{thread: it.Thread, title: store.RedactAndBoundPreview(cleanThreadTitle(it.Title), 120), next: say.T("%s处理")}
+		c := notice{thread: it.Thread, title: store.RedactAndBoundPreview(feishu.CleanThreadTitle(it.Title), 120), next: say.T("%s处理")}
 		switch {
 		case it.Approval != "", it.Choice != nil:
 			if it.Approval != "" {

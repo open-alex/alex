@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -69,7 +70,7 @@ func workOf(ctx context.Context, h *Hub, q waitRequest) (w workState, err error)
 		if err != nil {
 			return w, err
 		}
-		w.thread, w.title, w.path = th.ID, cleanThreadTitle(th.Title), "/c/"+string(th.ID)
+		w.thread, w.title, w.path = th.ID, feishu.CleanThreadTitle(th.Title), "/c/"+string(th.ID)
 		if w.gone, err = h.store.Archived(ctx, th.ID); err != nil {
 			return w, err
 		}

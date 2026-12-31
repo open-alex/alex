@@ -15,6 +15,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -125,23 +126,23 @@ func answerAsk(ctx context.Context, h *Hub, id, text string) error {
 			return err
 		}
 		at := whereAsked(*a)
-		words, err := decide.Draft{Room: at.room(), Text: strings.TrimSpace(text)}.ByOwner(known)
+		words, err := decide.Draft{Room: at.Room(), Text: strings.TrimSpace(text)}.ByOwner(known)
 		if err != nil {
 			return err
 		}
-		post, err := postToGroup(ctx, h.botClient(ctx, a.Bot), at, words, "", fmt.Sprint(a.ID, "-owner-", domain.ComputeHash(text)))
+		post, err := feishu.PostToGroup(ctx, h.botClient(ctx, a.Bot), at, words, "", fmt.Sprint(a.ID, "-owner-", domain.ComputeHash(text)))
 		if err != nil {
 			return say.Errorf("没有发到群里：%w", err)
 		}
 		a.State, a.Posted, a.EndedAt = domain.AskAnswered, string(post), h.now()
 		if a.ThreadID != "" {
 			if _, err = h.store.AppendMessage(ctx, domain.Message{ThreadID: a.ThreadID, ChatID: chatOf(ctx, h, a.ThreadID), SessionID: a.SessionID,
-				SenderType: "assistant", SenderID: "alex", Direction: "outbound", Content: words.In(at.room())}); err != nil {
-				feishuLog("群 %s 里本人的回答没存进对话: %v", a.ChatID, err)
+				SenderType: "assistant", SenderID: "alex", Direction: "outbound", Content: words.In(at.Room())}); err != nil {
+				feishu.Log("群 %s 里本人的回答没存进对话: %v", a.ChatID, err)
 			}
 			h.bus.Publish("thread.updated", map[string]any{"thread_id": a.ThreadID})
 		}
-		markAsk(ctx, h, *a, FeishuReactionDone)
+		markAsk(ctx, h, *a, feishu.ReactionDone)
 		return nil
 	})
 }

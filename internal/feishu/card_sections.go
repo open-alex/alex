@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"encoding/json"
@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	feishuSafeCardMaxBytes           = 24 * 1024 // safely below Feishu's 30 KiB hard card limit
+	SafeCardMaxBytes                 = 24 * 1024 // safely below Feishu's 30 KiB hard card limit
 	feishuSafeCardMaxComps           = 180       // safely below Feishu's 200-component hard limit
 	feishuReplyCardMaxSplits         = 3         // up to 3 consecutive cards per reply
-	replyFlatThresholdRunes          = 1400      // short/medium replies stay flat without collapsible shells
+	ReplyFlatThresholdRunes          = 1400      // short/medium replies stay flat without collapsible shells
 	replyLeadShortRunes              = 240
 	replyAutoExpandFirstBudget       = 600
 	replyOversizedSectionRunes       = 4500
@@ -70,7 +70,7 @@ type feishuSectionElementsResult struct {
 }
 
 func planFeishuMarkdownSections(md string, hasExplicitTitle bool) feishuSectionPlan {
-	body := normalizeFeishuMarkdownNewlines(md)
+	body := NormalizeMarkdownNewlines(md)
 	if body == "" {
 		return feishuSectionPlan{}
 	}
@@ -78,7 +78,7 @@ func planFeishuMarkdownSections(md string, hasExplicitTitle bool) feishuSectionP
 	var extractedTitle string
 	if !hasExplicitTitle {
 		if title, rest, ok := extractFeishuLeadingHeadingFenceAware(body); ok {
-			extractedTitle = feishuTruncatePlain(stripFeishuInlineMarkdown(title), maxFeishuReplyTitleRunes)
+			extractedTitle = TruncatePlain(stripFeishuInlineMarkdown(title), maxFeishuReplyTitleRunes)
 			body = rest
 		}
 	}
@@ -86,7 +86,7 @@ func planFeishuMarkdownSections(md string, hasExplicitTitle bool) feishuSectionP
 	totalRunes := utf8.RuneCountInString(body)
 	lead, subsections := parseFeishuStructuredSubsections(body)
 
-	if len(subsections) > 1 && totalRunes > replyFlatThresholdRunes {
+	if len(subsections) > 1 && totalRunes > ReplyFlatThresholdRunes {
 		sections := make([]feishuPlannedSection, 0, len(subsections)+2)
 		if lead != "" {
 			sections = append(sections, extractFeishuInlineAppendices(lead)...)
@@ -161,7 +161,7 @@ func buildFeishuSectionElements(plan feishuSectionPlan, opts feishuSectionBuildO
 				if opts.StripInternalLinks {
 					return raw
 				}
-				return wrapFeishuAppLink(raw, opts.WebBaseURL, opts.Brand, opts.LinkOpenMode)
+				return WrapAppLink(raw, opts.WebBaseURL, opts.Brand, opts.LinkOpenMode)
 			},
 		})
 		remainingTables = max(0, remainingTables-adapted.NativeTables)
@@ -197,10 +197,10 @@ func buildFeishuSectionElements(plan feishuSectionPlan, opts feishuSectionBuildO
 }
 
 func buildFeishuSectionCollapsiblePanel(sec feishuPlannedSection, adaptedBody string, idx int, margin string) map[string]any {
-	titleText := feishuEscapeInlineMD(feishuTruncatePlain(feishuFallbackTitle(sec.Title, say.T("展开详情")), maxFeishuSectionHeaderTitleRunes))
+	titleText := EscapeInlineMD(TruncatePlain(feishuFallbackTitle(sec.Title, say.T("展开详情")), maxFeishuSectionHeaderTitleRunes))
 	headerMD := fmt.Sprintf("**%s**", titleText)
 	if hint := strings.TrimSpace(sec.Hint); hint != "" {
-		headerMD += fmt.Sprintf("　<font color='grey'>%s</font>", feishuEscapeInlineMD(hint))
+		headerMD += fmt.Sprintf("　<font color='grey'>%s</font>", EscapeInlineMD(hint))
 	}
 	return map[string]any{
 		"tag":              "collapsible_panel",
@@ -555,12 +555,12 @@ func extractFeishuFenceLang(line string) string {
 	if len(fields) == 0 {
 		return ""
 	}
-	return feishuTruncatePlain(fields[0], 18)
+	return TruncatePlain(fields[0], 18)
 }
 
 func findFeishuLargeTableBlocks(md string) []feishuAppendixBlock {
 	src := []byte(md)
-	doc := parseFeishuGFM(src)
+	doc := ParseGFM(src)
 	var blocks []feishuAppendixBlock
 	if err := gast.Walk(doc, func(node gast.Node, entering bool) (gast.WalkStatus, error) {
 		if !entering {
@@ -609,7 +609,7 @@ func buildFeishuSectionHint(body string) string {
 }
 
 func stripFeishuInlineMarkdown(s string) string {
-	s = feishuAnyLink.ReplaceAllString(s, "$1")
+	s = AnyLink.ReplaceAllString(s, "$1")
 	s = strings.NewReplacer("**", "", "__", "", "`", "", "~~", "").Replace(s)
 	return strings.TrimSpace(s)
 }
@@ -665,5 +665,5 @@ func withinFeishuReplyCardLimits(card map[string]any) bool {
 	}
 	// The IM API embeds the card JSON as an escaped string in its request body.
 	wire, err := json.Marshal(string(raw))
-	return err == nil && len(wire) <= feishuSafeCardMaxBytes
+	return err == nil && len(wire) <= SafeCardMaxBytes
 }

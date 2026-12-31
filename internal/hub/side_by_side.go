@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -264,7 +265,7 @@ func tellBeside(ctx context.Context, h *Hub, node domain.NodeID, p protocol.Disp
 		var b strings.Builder
 		fmt.Fprintf(&b, "\n[同时在改] %s 时，这些对话也在改这个仓库。要动同样的文件，先用 %s 传 thread_id 看它做到哪，要协调就用 alex_session_send 告诉它。", h.now().Local().Format("15:04"), recapTool)
 		for _, c := range list[:min(besideMost, len(list))] {
-			fmt.Fprintf(&b, "\n- 《%s》%s", plainLabel(cleanThreadTitle(c.thread.Title), 30), c.thread.ID)
+			fmt.Fprintf(&b, "\n- 《%s》%s", plainLabel(feishu.CleanThreadTitle(c.thread.Title), 30), c.thread.ID)
 			if c.sess.NodeID != node {
 				fmt.Fprintf(&b, "，在设备 %s 上", nameOfDevice(ctx, h, c.sess.NodeID))
 			} else if c.root != root {

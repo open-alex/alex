@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -505,7 +506,7 @@ func TestUnsurePictureIsLookedAt(t *testing.T) {
 			if cmd := mac.dispatched(2); !c.busy {
 				mac.answers(cmd, "把乱掉的那一屏截图发我")
 			}
-			h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+			h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 			if _, err := h.store.CreateAsset(t.Context(), domain.Asset{ID: "ast_1", Name: "a.png", ContentType: "image/png", SizeBytes: 3, SHA256: "x", StoragePath: "x"}); err != nil {
 				t.Fatal(err)
 			}

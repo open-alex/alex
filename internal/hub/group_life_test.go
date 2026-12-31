@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -286,7 +287,7 @@ func TestTheOwnerClosesAGroup(t *testing.T) {
 	if err := g.h.StartFeishu(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	g.waits("发布答疑", botConnected)
+	g.waits("发布答疑", feishu.BotConnected)
 	waitForCondition(t, 10*time.Second, func() bool { return g.town.connected(g.app) }, "the bot to be connected")
 	silent("after a restart")
 	// It was put in again, and what he decided holds.

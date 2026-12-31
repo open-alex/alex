@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 )
 
@@ -19,7 +20,7 @@ var (
 // overOnCard rewrites the card in Feishu that says when a turn goes on, and has a button
 // to call that off, once neither holds any more. What it had answered by then stays. What
 // went out as plain words cannot be changed.
-func overOnCard(ctx context.Context, h *Hub, w limitWait, state FeishuTurnState, words string) {
+func overOnCard(ctx context.Context, h *Hub, w limitWait, state feishu.TurnState, words string) {
 	if h.feishuLive == nil {
 		return
 	}
@@ -33,16 +34,16 @@ func overOnCard(ctx context.Context, h *Hub, w limitWait, state FeishuTurnState,
 		_, half, _, _ := answerTo(ctx, h, domain.Message{ID: it.InputID, ThreadID: it.ThreadID})
 		r := replyTo(ctx, h, p)
 		r.target.ThreadID = string(it.ThreadID)
-		rich, ok := r.client.(FeishuRichClient)
+		rich, ok := r.client.(feishu.RichClient)
 		switch {
 		case !ok:
 		case p.Card != "":
-			err = rich.PatchCard(ctx, r.target, p.Card, feishuTextCard(rich, r.target, underSaid(half, words)))
+			err = rich.PatchCard(ctx, r.target, p.Card, feishu.TextCard(rich, r.target, underSaid(half, words)))
 		case p.Shown.Message != "":
-			if utf8.RuneCountInString(half) > feishuMaxCardMarkdownRunes { // as it was shown there
-				half, _ = truncateFeishuMarkdown(half, 900, say.T("…（完整内容见下方接力卡片）"))
+			if utf8.RuneCountInString(half) > feishu.MaxCardMarkdownRunes { // as it was shown there
+				half, _ = feishu.TruncateMarkdown(half, 900, say.T("…（完整内容见下方接力卡片）"))
 			}
-			snap := FeishuTurnCardSnapshot{ThreadID: r.target.ThreadID, Reply: string(row.ID), Title: nameOnCard(h, r.target), State: state,
+			snap := feishu.TurnCardSnapshot{ThreadID: r.target.ThreadID, Reply: string(row.ID), Title: nameOnCard(h, r.target), State: state,
 				Markdown: underSaid(half, words), Elapsed: w.At.Sub(row.CreatedAt), Restricted: r.target.Restricted}
 			if !snap.Restricted && r.target.WebBaseURL != "" {
 				snap.WebURL = strings.TrimRight(r.target.WebBaseURL, "/") + "/c/" + snap.ThreadID
@@ -51,10 +52,10 @@ func overOnCard(ctx context.Context, h *Hub, w limitWait, state FeishuTurnState,
 				snap.NodeName, snap.Harness, snap.Model = nodeLabel(ctx, h, sess.NodeID), string(sess.Harness), sess.Model
 			}
 			err = rich.ReopenTurnCard(r.target, p.Shown.Card, p.Shown.Message, h.now().Sub(row.CreatedAt)).
-				Update(ctx, snap, FeishuTurnCardOptions{WebBaseURL: r.target.WebBaseURL, Brand: rich.Brand(), LinkOpenMode: r.target.LinkOpenMode})
+				Update(ctx, snap, feishu.TurnCardOptions{WebBaseURL: r.target.WebBaseURL, Brand: rich.Brand(), LinkOpenMode: r.target.LinkOpenMode})
 		}
 		if err != nil {
-			feishuLog("对话 %s 的卡片还写着在等额度，没改成: %v", it.ThreadID, err)
+			feishu.Log("对话 %s 的卡片还写着在等额度，没改成: %v", it.ThreadID, err)
 		}
 	})
 }

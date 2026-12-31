@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -17,7 +18,7 @@ import (
 func topicsOf(ctx context.Context, h *Hub, ids ...domain.ThreadID) (map[domain.ThreadID]*store.Topic, error) {
 	topics, err := h.store.Topics(ctx, ids)
 	for _, in := range topics {
-		in.Title = cleanThreadTitle(in.Title)
+		in.Title = feishu.CleanThreadTitle(in.Title)
 	}
 	return topics, err
 }

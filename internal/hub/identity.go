@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -102,7 +103,7 @@ func feishuOwnerBinding(cfg domain.FeishuConfig) string {
 	if cfg.Mode != "ws" || cfg.AppID == "" || cfg.OwnerOpenID == "" {
 		return ""
 	}
-	return domain.ComputeHash("feishu-owner-v1", normalizeFeishuBrand(cfg.Brand), cfg.AppID, cfg.OwnerOpenID)
+	return domain.ComputeHash("feishu-owner-v1", feishu.NormalizeBrand(cfg.Brand), cfg.AppID, cfg.OwnerOpenID)
 }
 
 const calledHim = "称呼："

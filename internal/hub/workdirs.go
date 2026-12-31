@@ -36,7 +36,7 @@ func earlierHere(ctx context.Context, h *Hub, now domain.Session) (id domain.Ses
 
 // quotedFrom is madeIn for words that were quoted into another conversation.
 func quotedFrom(ctx context.Context, h *Hub, req SendRequest, to domain.ThreadID) string {
-	if req.quoted.words() == "" || !ownWords(ctx, h, req) {
+	if req.quoted.Words() == "" || !ownWords(ctx, h, req) {
 		return ""
 	}
 	return madeIn(ctx, h, req.quoted.Message, to)

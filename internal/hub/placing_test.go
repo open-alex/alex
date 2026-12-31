@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -469,7 +470,7 @@ func TestAConversationIsKnownBeforeTheNextMessageIsRead(t *testing.T) {
 
 // slowCards is a connection that takes its time over the first card.
 type slowCards struct {
-	*OpenLarkFeishuClient
+	*feishu.OpenLarkClient
 	begun *atomic.Bool
 	pause func()
 }
@@ -478,7 +479,7 @@ func (c slowCards) Brand() string {
 	if c.begun.CompareAndSwap(false, true) {
 		c.pause()
 	}
-	return c.OpenLarkFeishuClient.Brand()
+	return c.OpenLarkClient.Brand()
 }
 
 // The next sentence comes in while the card of the first is being set up. Each
@@ -489,7 +490,7 @@ func TestAnswersStayUnderTheirMessages(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	setting := make(chan struct{})
-	h.SetFeishuClient(slowCards{h.getFeishuClient(t.Context()).(*OpenLarkFeishuClient), new(atomic.Bool), func() {
+	h.SetFeishuClient(slowCards{h.getFeishuClient(t.Context()).(*feishu.OpenLarkClient), new(atomic.Bool), func() {
 		close(setting)
 		time.Sleep(200 * time.Millisecond)
 	}})

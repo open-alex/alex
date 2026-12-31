@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/sag2"
 	"github.com/open-alex/alex/internal/say"
@@ -80,7 +80,7 @@ type Hub struct {
 	ending               endings // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
 	askedAgain           map[domain.SessionID]string
-	feishuClient         FeishuClient
+	feishuClient         feishu.Client
 	feishuMgr            feishuManager
 	feishuLive           *feishuLiveManager
 	outboxWorker         *OutboxWorker
@@ -93,7 +93,7 @@ type Hub struct {
 	recoveries           map[string]store.Delivery
 	missionDispatching   map[domain.MissionID]string
 	missionDispatchFn    func(ctx context.Context, req SendRequest) (SendResult, error)
-	assets               *AssetStore
+	assets               *feishu.AssetStore
 	sag2Ready            bool
 	budget               *budgetManager
 	rsiMu                sync.Mutex
@@ -184,7 +184,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		return carryWords(ctx, h, from, to, message)
 	})
 	if cfg.HomeDir != "" {
-		h.assets = NewAssetStore(st, filepath.Join(cfg.HomeDir, "hub", "blobs", "assets"), 0)
+		h.assets = feishu.NewAssetStore(st, filepath.Join(cfg.HomeDir, "hub", "blobs", "assets"), 0)
 	}
 	return h
 }
@@ -363,7 +363,7 @@ type SendRequest struct {
 	Side                 bool                  `json:"side,omitempty"`     // the fork is for asking something aside, see branching.begin
 	Mentions             []mention             `json:"mentions,omitempty"` // what he picked by "@" or "#", see mentionsOnPage
 	Replaces             domain.MessageID      `json:"replaces,omitempty"` // the sentence of his that he has rewritten, see sayAnew
-	quoted               *quote                // what the owner replied to in Feishu, or quotes on the page
+	quoted               *feishu.Quote         // what the owner replied to in Feishu, or quotes on the page
 	newTopic             bool                  // "/new"
 	freshFiles           bool                  // a separate private upload, or a question after a failed batch
 	wordless             bool                  // Prompt is Alex's own, for files that came without a word
@@ -602,7 +602,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		}
 		stay.PermissionMode = req.PermissionMode
 		node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
-		if implicitFull && errors.As(err, new(refusal)) {
+		if implicitFull && errors.As(err, new(feishu.RefusalError)) {
 			// A tier can rule out the only device before we see its live grant.
 			stay.PermissionMode = domain.PermAuto
 			node, cand, fallbackUsed, err = resolveNow(ctx, h, tierUsed, reqNodeName, reqHarness, rawModel, req.Labels, stay, among)
@@ -866,7 +866,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if as < 0 {
 		fresh = say.T("全局指令、角色或技能和上一轮不同")
 		if priorSess.NodeID == node.ID && priorSess.Harness == harness && managed(ctx, h, priorSess.ID) != (skills.digest != "") {
-			fresh = say.T("%s 在这台设备上能动的范围和上一轮不同", feishuFriendlyHarnessName(string(harness)))
+			fresh = say.T("%s 在这台设备上能动的范围和上一轮不同", feishu.FriendlyHarnessName(string(harness)))
 		}
 	}
 	knowledgeRevision, err := h.knowledgeGeneration(ctx)
@@ -1673,7 +1673,7 @@ func routes(h *Hub) *http.ServeMux {
 					title, ok := threadTitles[s.ThreadID]
 					if !ok {
 						if th, tErr := h.store.GetThread(r.Context(), s.ThreadID); tErr == nil {
-							title = cleanThreadTitle(th.Title)
+							title = feishu.CleanThreadTitle(th.Title)
 						}
 						threadTitles[s.ThreadID] = title
 					}
@@ -1964,7 +1964,7 @@ func routes(h *Hub) *http.ServeMux {
 			rep.ByWork = nil
 		} else {
 			for i, row := range rep.ByWork {
-				rep.ByWork[i].Label = plainLabel(cleanThreadTitle(row.Label), 128)
+				rep.ByWork[i].Label = plainLabel(feishu.CleanThreadTitle(row.Label), 128)
 			}
 		}
 		if err != nil {
@@ -2141,28 +2141,6 @@ func (h *Hub) isValidNodeBearer(r *http.Request) bool {
 	}
 	got := store.HashToken(tok)
 	return subtle.ConstantTimeCompare([]byte(got), []byte(n.AuthTokenHash)) == 1
-}
-
-var (
-	threadDeltaTagRe             = regexp.MustCompile(`(?s)<alex_delta>.*?</alex_delta>`)
-	threadUnclosedDeltaTagRe     = regexp.MustCompile(`(?s)<alex_delta>.*$`)
-	threadExternalDataRe         = regexp.MustCompile(`(?s)<external_data[^>]*>(.*?)</external_data>`)
-	threadUnclosedExternalDataRe = regexp.MustCompile(`(?s)<external_data[^>]*>(.*)$`)
-)
-
-func cleanThreadTitle(raw string) string {
-	s := threadDeltaTagRe.ReplaceAllString(raw, " ")
-	s = threadUnclosedDeltaTagRe.ReplaceAllString(s, " ")
-	stripped := threadExternalDataRe.ReplaceAllString(s, " ")
-	stripped = threadUnclosedExternalDataRe.ReplaceAllString(stripped, " ")
-	stripped = strings.Join(strings.Fields(stripped), " ")
-	if stripped != "" {
-		return stripped
-	}
-	// Fallback when the entire prompt was wrapped in <external_data>...</external_data>: extract inner text.
-	inner := threadExternalDataRe.ReplaceAllString(s, " $1 ")
-	inner = threadUnclosedExternalDataRe.ReplaceAllString(inner, " $1 ")
-	return strings.Join(strings.Fields(inner), " ")
 }
 
 type nodeSessionItem struct {

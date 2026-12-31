@@ -21,12 +21,13 @@ import (
 
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/testprog"
 )
 
 // sendsToFeishu names what may write to Feishu, and who may use it. Whoever is
 // not on the list either goes to one of these, which refuse a group, or posts by
-// postToGroup, which takes nothing but what was cleared.
+// PostToGroup, which takes nothing but what was cleared.
 var sendsToFeishu = map[string][]string{
 	"Im.Message.Reply":                {"replyMessageWithRetry"},
 	"Im.Message.Create":               {"createMessageWithRetry"},
@@ -38,15 +39,15 @@ var sendsToFeishu = map[string][]string{
 	"Cardkit.V1.Card.Create":          {"OpenTurnCard"},
 	"Cardkit.V1.Card.Update":          {"updateCardFull"},
 	"Cardkit.V1.CardElement.Content":  {"updateCardElementContent"},
-	"replyMessageWithRetry":           {"postGroup", "sendMessageWithChain"},
-	"createMessageWithRetry":          {"postGroup", "sendMessageWithChain"},
+	"replyMessageWithRetry":           {"PostGroup", "sendMessageWithChain"},
+	"createMessageWithRetry":          {"PostGroup", "sendMessageWithChain"},
 	"patchCardJSON":                   {"PatchCard", "Update"},
 	"updateCardFull":                  {"Update"},
 	"updateCardElementContent":        {"Update"},
-	"sendText":                        {"postGroup", "ReplyMessage"},
-	"postGroup":                       {"postToGroup"},
-	"groupPoster":                     {"postToGroup"},
-	"address of messages":             {"GetMessage", "ListRecentMessages", "SearchMessages", "sendText", "download"},
+	"sendText":                        {"PostGroup", "ReplyMessage"},
+	"PostGroup":                       {"PostToGroup"},
+	"groupPoster":                     {"PostToGroup"},
+	"address of messages":             {"GetMessage", "ListRecentMessages", "SearchMessages", "sendText", "Download"},
 	"command of lark-cli that writes": {"sendText"},
 	"Draft.ByOwner":                   {"answerAsk"}, // goes out unchecked, so he has to have written it
 }
@@ -63,7 +64,7 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 	}
 	used = map[string]bool{}
 	for _, i := range file.Imports {
-		if path := i.Path.Value; strings.Contains(path, "oapi-sdk-go") && strings.Contains(path, "/service/") && filepath.Base(name) != "feishu_openlark.go" {
+		if path := i.Path.Value; strings.Contains(path, "oapi-sdk-go") && strings.Contains(path, "/service/") && filepath.Base(name) != "feishu_openlark.go" && !strings.HasSuffix(filepath.ToSlash(name), "/feishu/openlark.go") {
 			wrong = append(wrong, "imports "+path)
 		}
 	}
@@ -104,7 +105,7 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 				if n.Sel.Name == "ByOwner" && chain(n) != "store.ByOwner" && chain(n) != "protocol.ByOwner" {
 					does["Draft.ByOwner"] = true
 				}
-				if private = private || n.Sel.Name == "private"; sendsToFeishu[n.Sel.Name] != nil {
+				if private = private || n.Sel.Name == "Private"; sendsToFeishu[n.Sel.Name] != nil {
 					does[n.Sel.Name] = true
 				}
 			case *ast.Ident:
@@ -121,7 +122,7 @@ func waysToFeishu(name string, src any) (wrong []string, used map[string]bool, e
 					}
 				}
 			case *ast.CompositeLit:
-				if t, _ := n.Type.(*ast.Ident); t != nil && t.Name == "FeishuReplyTarget" && saysPrivate(n) {
+				if target := chain(n.Type); (target == "ReplyTarget" || strings.HasSuffix(target, ".ReplyTarget")) && saysPrivate(n) {
 					does["calls a chat private without knowing it"] = true
 				}
 			}
@@ -161,8 +162,8 @@ func saysPrivate(n *ast.CompositeLit) bool {
 }
 
 // A group gets what was cleared for it and nothing else. If this is red, somebody
-// has added another way to write to Feishu: go by postToGroup if it may be a
-// group, or else by a sender that takes a FeishuReplyTarget and asks private.
+// has added another way to write to Feishu: go by PostToGroup if it may be a
+// group, or else by a sender that takes a feishu.ReplyTarget and asks Private.
 func TestOnlyOneWayIntoAGroup(t *testing.T) {
 	seen := map[string]bool{}
 	for _, root := range []string{"..", "../../cmd"} {
@@ -195,9 +196,10 @@ func TestOnlyOneWayIntoAGroup(t *testing.T) {
 		"lark-cli":                  `func tell() { exec.Command("lark-cli", "im", "+send", "--text", text) }`,
 		"lark-cli, another command": `func tell() { exec.Command("lark-cli", "im", "+messages-send") }`,
 		"by hand":                   `func tell() { http.Post(base+"/open-apis/im/v1/messages", "", body) }`,
-		"the poster itself":         `func tell(c FeishuClient) { c.(groupPoster).postGroup(ctx, at, text, "", "") }`,
-		"a private chat, it says":   `func tell(c *C) { c.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: chat, ChatType: "p2p"}, card, "") }`,
-		"as if he had written it":   `func tell(d decide.Draft) { words, _ := d.ByOwner(known); postToGroup(ctx, c, at, words, "", key) }`,
+		"the poster itself":         `func tell(c feishu.Client) { c.(groupPoster).PostGroup(ctx, at, text, "", "") }`,
+		"inside the client package": `func tell(c *C) { c.SendInteractiveCard(ctx, ReplyTarget{ChatID: chat, ChatType: "p2p"}, card, "") }`,
+		"a private chat, it says":   `func tell(c *C) { c.SendInteractiveCard(ctx, feishu.ReplyTarget{ChatID: chat, ChatType: "p2p"}, card, "") }`,
+		"as if he had written it":   `func tell(d decide.Draft) { words, _ := d.ByOwner(known); PostToGroup(ctx, c, at, words, "", key) }`,
 		"without asking":            `func (c *C) PatchCard() { c.patchCardJSON(ctx, id, raw) }`,
 	} {
 		if wrong, _, err := waysToFeishu("made_up.go", "package hub\n"+src); err != nil || len(wrong) == 0 {
@@ -205,10 +207,10 @@ func TestOnlyOneWayIntoAGroup(t *testing.T) {
 		}
 	}
 	for name, src := range map[string]string{
-		"to the owner": `func tell(c *C) { c.SendInteractiveCard(ctx, FeishuReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p"}, card, "") }`,
+		"to the owner": `func tell(c *C) { c.SendInteractiveCard(ctx, feishu.ReplyTarget{ChatID: "open_id:" + owner, ChatType: "p2p"}, card, "") }`,
 		"his idea":     `func tell() { begin(store.ByOwner, protocol.ByOwner) }`,
 		"reading":      `func tell(c *C) { c.client.Im.Message.List(ctx, req) }`,
-		"a group":      `func tell(c FeishuClient) { postToGroup(ctx, c, at, decide.CannotNow(), "", key) }`,
+		"a group":      `func tell(c feishu.Client) { PostToGroup(ctx, c, at, decide.CannotNow(), "", key) }`,
 	} {
 		if wrong, _, err := waysToFeishu("made_up.go", "package hub\n"+src); err != nil || len(wrong) != 0 {
 			t.Errorf("%s was taken for a way into a group: %v %v", name, wrong, err)
@@ -230,37 +232,37 @@ func TestPrivateMessagesDoNotGoToAGroup(t *testing.T) {
 	if err := testprog.WriteFile(cli, []byte("#!/bin/sh\necho \"$*\" >> '"+ran+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	card, snap := map[string]any{"schema": "2.0"}, FeishuTurnCardSnapshot{State: FeishuTurnStateRunning}
-	private := FeishuReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_dm", ChatType: "p2p"}
-	send := map[string]func(to FeishuReplyTarget) error{
-		"a text": func(to FeishuReplyTarget) error { return rich.ReplyMessage(t.Context(), to, "说明") },
-		"a text by HTTP": func(to FeishuReplyTarget) error {
-			return (&HTTPFeishuClient{BaseURL: plain.URL}).ReplyMessage(t.Context(), to, "说明")
+	card, snap := map[string]any{"schema": "2.0"}, feishu.TurnCardSnapshot{State: feishu.TurnStateRunning}
+	private := feishu.ReplyTarget{ChatID: "oc_dm", OriginMessageID: "om_dm", ChatType: "p2p"}
+	send := map[string]func(to feishu.ReplyTarget) error{
+		"a text": func(to feishu.ReplyTarget) error { return rich.ReplyMessage(t.Context(), to, "说明") },
+		"a text by HTTP": func(to feishu.ReplyTarget) error {
+			return (&feishu.HTTPClient{BaseURL: plain.URL}).ReplyMessage(t.Context(), to, "说明")
 		},
-		"a text by lark-cli": func(to FeishuReplyTarget) error {
-			return (&LarkCLIClient{BinaryPath: cli}).ReplyMessage(t.Context(), to, "说明")
+		"a text by lark-cli": func(to feishu.ReplyTarget) error {
+			return (&feishu.LarkCLIClient{BinaryPath: cli}).ReplyMessage(t.Context(), to, "说明")
 		},
-		"a rich text": func(to FeishuReplyTarget) error {
+		"a rich text": func(to feishu.ReplyTarget) error {
 			return rich.ReplyRichText(t.Context(), to.ChatID, to.OriginMessageID, to.ChatType, "说明", "")
 		},
-		"cards": func(to FeishuReplyTarget) error {
+		"cards": func(to feishu.ReplyTarget) error {
 			_, err := rich.SendReplyCards(t.Context(), to, []map[string]any{card}, "")
 			return err
 		},
-		"a card": func(to FeishuReplyTarget) error {
+		"a card": func(to feishu.ReplyTarget) error {
 			_, err := rich.SendInteractiveCard(t.Context(), to, card, "")
 			return err
 		},
-		"a card that is changed": func(to FeishuReplyTarget) error { return rich.PatchCard(t.Context(), to, "om_card", card) },
-		"a card with its progress": func(to FeishuReplyTarget) error {
-			_, err := rich.OpenTurnCard(t.Context(), to, snap, FeishuTurnCardOptions{})
+		"a card that is changed": func(to feishu.ReplyTarget) error { return rich.PatchCard(t.Context(), to, "om_card", card) },
+		"a card with its progress": func(to feishu.ReplyTarget) error {
+			_, err := rich.OpenTurnCard(t.Context(), to, snap, feishu.TurnCardOptions{})
 			return err
 		},
-		"progress after a restart": func(to FeishuReplyTarget) error {
-			return rich.ReopenTurnCard(to, "card_1", "om_card", 0).Update(t.Context(), snap, FeishuTurnCardOptions{})
+		"progress after a restart": func(to feishu.ReplyTarget) error {
+			return rich.ReopenTurnCard(to, "card_1", "om_card", 0).Update(t.Context(), snap, feishu.TurnCardOptions{})
 		},
-		"progress without its number": func(to FeishuReplyTarget) error {
-			return rich.ReopenTurnCard(to, "", "om_card", 0).Update(t.Context(), snap, FeishuTurnCardOptions{})
+		"progress without its number": func(to feishu.ReplyTarget) error {
+			return rich.ReopenTurnCard(to, "", "om_card", 0).Update(t.Context(), snap, feishu.TurnCardOptions{})
 		},
 	}
 	wrote := func() int {
@@ -277,7 +279,7 @@ func TestPrivateMessagesDoNotGoToAGroup(t *testing.T) {
 	}
 	for name, f := range send {
 		for _, kind := range []string{"group", "topic_group", "topic", ""} {
-			if err := f(FeishuReplyTarget{ChatID: "oc_ops", OriginMessageID: "om_ops", ChainAnchorID: "om_last", ChatType: kind}); !errors.Is(err, errForAGroup) {
+			if err := f(feishu.ReplyTarget{ChatID: "oc_ops", OriginMessageID: "om_ops", ChainAnchorID: "om_last", ChatType: kind}); !errors.Is(err, feishu.ErrForAGroup) {
 				t.Errorf("%s to a chat of kind %q: %v", name, kind, err)
 			}
 		}
@@ -353,28 +355,28 @@ func TestWhatIsClearedForOneGroupIsNotPostedInAnother(t *testing.T) {
 	h := newTestHub(t)
 	judges(t, h, &watcher{})
 	f := &fakeFeishuSender{}
-	there := groupPlace{Chat: "oc_a", Topic: "om_1", Under: "om_1"}
-	v := clearForGroup(t.Context(), h, decide.Draft{Room: there.room(), Text: "找秦悠"}, "这个找谁", ownNames(t, h), never(t))
+	there := feishu.GroupPlace{Chat: "oc_a", Topic: "om_1", Under: "om_1"}
+	v := clearForGroup(t.Context(), h, decide.Draft{Room: there.Room(), Text: "找秦悠"}, "这个找谁", ownNames(t, h), never(t))
 	for name, c := range map[string]struct {
-		at   groupPlace
+		at   feishu.GroupPlace
 		text decide.Cleared
 	}{
 		"nobody looked at it": {there, decide.Cleared{}},
-		"another group":       {groupPlace{Chat: "oc_b", Topic: "om_1", Under: "om_1"}, v.Cleared},
-		"another topic":       {groupPlace{Chat: "oc_a", Topic: "om_2", Under: "om_2"}, v.Cleared},
-		"another bot":         {groupPlace{Bot: "b", Chat: "oc_a", Topic: "om_1", Under: "om_1"}, v.Cleared},
+		"another group":       {feishu.GroupPlace{Chat: "oc_b", Topic: "om_1", Under: "om_1"}, v.Cleared},
+		"another topic":       {feishu.GroupPlace{Chat: "oc_a", Topic: "om_2", Under: "om_2"}, v.Cleared},
+		"another bot":         {feishu.GroupPlace{Bot: "b", Chat: "oc_a", Topic: "om_1", Under: "om_1"}, v.Cleared},
 	} {
-		if _, err := postToGroup(t.Context(), f, c.at, c.text, "", "k"); !errors.Is(err, errNotCleared) || len(f.getCalls()) != 0 {
+		if _, err := feishu.PostToGroup(t.Context(), f, c.at, c.text, "", "k"); !errors.Is(err, feishu.ErrNotCleared) || len(f.getCalls()) != 0 {
 			t.Errorf("%s: %v %+v", name, err, f.getCalls())
 		}
 	}
-	if _, err := postToGroup(t.Context(), f, there, v.Cleared, "", "k"); err != nil || len(f.getCalls()) != 1 || f.getCalls()[0].Text != "找秦悠" {
+	if _, err := feishu.PostToGroup(t.Context(), f, there, v.Cleared, "", "k"); err != nil || len(f.getCalls()) != 1 || f.getCalls()[0].Text != "找秦悠" {
 		t.Errorf("%v %+v", err, f.getCalls())
 	}
 }
 
 // Whichever way the main bot is connected, nobody is mentioned by the words of
-// an answer, only by postToGroup itself.
+// an answer, only by PostToGroup itself.
 func TestAnAnswerMentionsNobodyOnAnyConnection(t *testing.T) {
 	var heard string
 	plain := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -390,14 +392,14 @@ func TestAnAnswerMentionsNobodyOnAnyConnection(t *testing.T) {
 	if err := testprog.WriteFile(cli, []byte("#!/bin/sh\necho \"$*\" > '"+ran+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	at := groupPlace{Chat: "oc_a", Topic: "om_1", Under: "om_1"}
-	text, err := decide.Draft{Room: at.room(), Text: `好 <at user_id="all"></at> 都来看`}.ByOwner(decide.Known{Scrub: scrub})
+	at := feishu.GroupPlace{Chat: "oc_a", Topic: "om_1", Under: "om_1"}
+	text, err := decide.Draft{Room: at.Room(), Text: `好 <at user_id="all"></at> 都来看`}.ByOwner(decide.Known{Scrub: scrub})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, client := range map[string]FeishuClient{"HTTP": &HTTPFeishuClient{BaseURL: plain.URL}, "lark-cli": &LarkCLIClient{BinaryPath: cli}} {
+	for name, client := range map[string]feishu.Client{"HTTP": &feishu.HTTPClient{BaseURL: plain.URL}, "lark-cli": &feishu.LarkCLIClient{BinaryPath: cli}} {
 		heard = ""
-		if _, err := postToGroup(t.Context(), client, at, text, "ou_me", "k"); err != nil {
+		if _, err := feishu.PostToGroup(t.Context(), client, at, text, "ou_me", "k"); err != nil {
 			t.Fatal(err)
 		}
 		if name == "lark-cli" {

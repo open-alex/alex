@@ -46,9 +46,9 @@ func TestFeishuRecallTakesTheWordsOffEverything(t *testing.T) {
 		h.feishuLive.mu.Lock()
 		ref := h.feishuLive.approvals["apr_1"]
 		h.feishuLive.mu.Unlock()
-		ref.mu.Lock()
-		defer ref.mu.Unlock()
-		return ref.messageID != ""
+		ref.Mu.Lock()
+		defer ref.Mu.Unlock()
+		return ref.MessageID != ""
 	}, "the request to be there")
 	mock.mu.Lock()
 	mock.calls, mock.inbox = nil, nil

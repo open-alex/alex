@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -496,7 +497,7 @@ func runsThatWait(ctx context.Context, h *Hub) (out []ProgressItem, bare map[dom
 		if err != nil {
 			return nil, nil, err
 		}
-		item.Mission, item.Title, item.Since = th.MissionID, cleanThreadTitle(th.Title), th.UpdatedAt
+		item.Mission, item.Title, item.Since = th.MissionID, feishu.CleanThreadTitle(th.Title), th.UpdatedAt
 		out = append(out, item)
 	}
 	return out, bare, err

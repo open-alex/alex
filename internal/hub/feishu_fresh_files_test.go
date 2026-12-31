@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -30,7 +31,7 @@ func (albumFiles) RoundTrip(r *http.Request) (*http.Response, error) {
 // transcript. The second must not be answered from either.
 func previousAlbum(t *testing.T, h *Hub, mac *stopDevice, conn *feishuWire) protocol.DispatchCommandParams {
 	t.Helper()
-	h.getFeishuClient(t.Context()).(*OpenLarkFeishuClient).httpCli.Transport = albumFiles{}
+	h.getFeishuClient(t.Context()).(*feishu.OpenLarkClient).HTTPClient.Transport = albumFiles{}
 	conn.shows(t, "om_old_image")
 	conn.send(t, "om_old_file", "", "file", map[string]string{"file_key": "file_old", "file_name": "old-ledger.csv"})
 	conn.says(t, "om_old_words", "这是旧材料，核对上一份清单")
@@ -119,7 +120,7 @@ func TestFeishuFileBatchStopsAtThePrivateBoundary(t *testing.T) {
 	}
 	first := event(now)
 	first.ev.MsgType = "image"
-	first.ev.resources = messageResources("om_a", "image", `{"image_key":"photo"}`)
+	first.ev.resources = feishu.MessageResources("om_a", "image", `{"image_key":"photo"}`)
 	if !event(now.Add(20 * time.Second)).goesWith(first) {
 		t.Fatal("lost a prompt sent after 20 seconds")
 	}
@@ -133,7 +134,7 @@ func TestFeishuFileBatchStopsAtThePrivateBoundary(t *testing.T) {
 		"another quote":             func(t *feishuTaken) { t.ev.ParentID = "om_other" },
 		"group":                     func(t *feishuTaken) { t.ev.ChatType = "group" },
 		"older":                     func(t *feishuTaken) { t.ev.sentAt = now.Add(-time.Second) },
-		"expired":                   func(t *feishuTaken) { t.ev.sentAt = now.Add(fileWindow) },
+		"expired":                   func(t *feishuTaken) { t.ev.sentAt = now.Add(feishu.FileWindow) },
 		"explicit new conversation": func(t *feishuTaken) { t.ev.Text = "/new" },
 	} {
 		next := event(now.Add(time.Second))

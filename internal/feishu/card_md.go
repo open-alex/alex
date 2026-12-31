@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"fmt"
@@ -23,9 +23,9 @@ const (
 	// per card; exceeding 4 tables causes Feishu OpenAPI to reject the card with error 200621.
 	feishuMaxNativeTables = 4
 
-	feishuLinkOpenSidebarSemi = "sidebar-semi"
-	feishuLinkOpenWindow      = "window"
-	feishuLinkOpenExternal    = "external"
+	LinkOpenSidebarSemi    = "sidebar-semi"
+	feishuLinkOpenWindow   = "window"
+	feishuLinkOpenExternal = "external"
 
 	feishuDefaultAppLinkWindowWidth  = 1180
 	feishuDefaultAppLinkWindowHeight = 800
@@ -69,16 +69,16 @@ func normalizeFeishuLinkOpenMode(raw string) string {
 		return feishuLinkOpenWindow
 	case feishuLinkOpenExternal:
 		return feishuLinkOpenExternal
-	case feishuLinkOpenSidebarSemi, "":
-		return feishuLinkOpenSidebarSemi
+	case LinkOpenSidebarSemi, "":
+		return LinkOpenSidebarSemi
 	default:
-		return feishuLinkOpenSidebarSemi
+		return LinkOpenSidebarSemi
 	}
 }
 
-// wrapFeishuAppLink wraps rawURL with Feishu/Lark's official client/web_url/open AppLink protocol
+// WrapAppLink wraps rawURL with Feishu/Lark's official client/web_url/open AppLink protocol
 // when rawURL belongs to webBaseURL's origin and mode != "external".
-func wrapFeishuAppLink(rawURL, webBaseURL, brand, mode string) string {
+func WrapAppLink(rawURL, webBaseURL, brand, mode string) string {
 	target := strings.TrimSpace(rawURL)
 	if target == "" {
 		return ""
@@ -122,9 +122,9 @@ func wrapFeishuAppLink(rawURL, webBaseURL, brand, mode string) string {
 	return fmt.Sprintf("https://%s/client/web_url/open?mode=sidebar-semi&url=%s", host, encoded)
 }
 
-// rewriteFeishuMarkdownAppLinks rewrites inline Markdown links `[text](url)` pointing to
+// RewriteMarkdownAppLinks rewrites inline Markdown links `[text](url)` pointing to
 // webBaseURL's origin into Feishu AppLinks, leaving fenced code blocks and external URLs intact.
-func rewriteFeishuMarkdownAppLinks(md, webBaseURL, brand, mode string) string {
+func RewriteMarkdownAppLinks(md, webBaseURL, brand, mode string) string {
 	if strings.TrimSpace(md) == "" || strings.TrimSpace(webBaseURL) == "" || normalizeFeishuLinkOpenMode(mode) == feishuLinkOpenExternal {
 		return md
 	}
@@ -147,7 +147,7 @@ func rewriteFeishuMarkdownAppLinks(md, webBaseURL, brand, mode string) string {
 			if len(sub) != 3 {
 				return match
 			}
-			wrapped := wrapFeishuAppLink(sub[2], webBaseURL, brand, mode)
+			wrapped := WrapAppLink(sub[2], webBaseURL, brand, mode)
 			if wrapped == sub[2] {
 				return match
 			}
@@ -235,19 +235,19 @@ func isFeishuInternalLink(raw, webBaseURL string) bool {
 	return baseHost != "" && baseHost == host
 }
 
-// parseFeishuGFM parses Markdown using goldmark with GFM extensions.
-func parseFeishuGFM(src []byte) gast.Node {
+// ParseGFM parses Markdown using goldmark with GFM extensions.
+func ParseGFM(src []byte) gast.Node {
 	return feishuGFMParser.Parse(text.NewReader(src))
 }
 
-func normalizeFeishuMarkdownNewlines(md string) string {
+func NormalizeMarkdownNewlines(md string) string {
 	s := strings.ReplaceAll(md, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
 	return strings.TrimSpace(s)
 }
 
 func adaptFeishuMarkdown(md string, opts feishuCardMDOptions) feishuCardMDResult {
-	normalized := normalizeFeishuMarkdownNewlines(md)
+	normalized := NormalizeMarkdownNewlines(md)
 	if normalized == "" {
 		return feishuCardMDResult{}
 	}
@@ -268,9 +268,9 @@ func adaptFeishuMarkdown(md string, opts feishuCardMDOptions) feishuCardMDResult
 
 	truncated := false
 	if opts.MaxRunes > 0 {
-		adapted, truncated = truncateFeishuMarkdown(adapted, opts.MaxRunes, opts.TruncationNotice)
+		adapted, truncated = TruncateMarkdown(adapted, opts.MaxRunes, opts.TruncationNotice)
 	} else {
-		adapted = closeMarkdownFences(adapted)
+		adapted = CloseMarkdownFences(adapted)
 	}
 
 	return feishuCardMDResult{
@@ -283,7 +283,7 @@ func adaptFeishuMarkdown(md string, opts feishuCardMDOptions) feishuCardMDResult
 
 func adaptFeishuExcessTablesAST(md string, remainingTables int) (out string, nativeCount, degradedCount int) {
 	src := []byte(md)
-	doc := parseFeishuGFM(src)
+	doc := ParseGFM(src)
 
 	var edits []feishuSourceEdit
 	if err := gast.Walk(doc, func(node gast.Node, entering bool) (gast.WalkStatus, error) {
@@ -715,11 +715,11 @@ func tryRewriteFeishuInlineImage(line string, bangIdx int, opts feishuCardMDOpti
 	if key, marked := opts.Pictures[dest]; key != "" {
 		return "![" + alt + "](" + key + ")", endIdx, true
 	} else if marked { // it comes as a file, below
-		name := filepath.Base(devicePath(dest))
+		name := filepath.Base(DevicePath(dest))
 		if alt = strings.TrimSpace(alt); alt == name {
 			alt = ""
 		}
-		return strings.TrimSpace(alt + " `" + feishuSanitizeInlineCode(feishuTruncatePlain(name, 160)) + "`"), endIdx, true
+		return strings.TrimSpace(alt + " `" + SanitizeInlineCode(TruncatePlain(name, 160)) + "`"), endIdx, true
 	}
 	lower := strings.ToLower(dest)
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
@@ -728,7 +728,7 @@ func tryRewriteFeishuInlineImage(line string, bangIdx int, opts feishuCardMDOpti
 			return line[bangIdx:endIdx], endIdx, true
 		}
 		// Feishu refuses the whole card for a picture it does not host.
-		return say.T("图片：%s `%s`", strings.TrimSpace(alt), feishuSanitizeInlineCode(feishuTruncatePlain(dest, 160))), endIdx, true
+		return say.T("图片：%s `%s`", strings.TrimSpace(alt), SanitizeInlineCode(TruncatePlain(dest, 160))), endIdx, true
 	}
 	cleanAlt := strings.TrimSpace(alt)
 	linkLabel := say.T("查看图片")
@@ -750,8 +750,8 @@ func tryRewriteFeishuInlineLink(line string, bracketIdx int, opts feishuCardMDOp
 	if opts.StripInternalLinks && isFeishuInternalLink(dest, opts.WebBaseURL) {
 		return label, endIdx, true
 	}
-	if onDevice(dest) {
-		path := "`" + feishuSanitizeInlineCode(dest) + "`"
+	if OnDevice(dest) {
+		path := "`" + SanitizeInlineCode(dest) + "`"
 		if strings.Trim(label, "`") == dest {
 			return path, endIdx, true
 		}
@@ -767,8 +767,8 @@ func tryRewriteFeishuInlineLink(line string, bracketIdx int, opts feishuCardMDOp
 	return "[" + label + "](" + wrapped + ")", endIdx, true
 }
 
-// closeMarkdownFences closes any unfinished fenced code block.
-func closeMarkdownFences(md string) string {
+// CloseMarkdownFences closes any unfinished fenced code block.
+func CloseMarkdownFences(md string) string {
 	var (
 		fenceChar byte
 		fenceLen  int
@@ -785,11 +785,11 @@ func closeMarkdownFences(md string) string {
 	return md + "\n" + strings.Repeat(string(fenceChar), fenceLen)
 }
 
-// truncateFeishuMarkdown bounds Markdown by UTF-8 runes and closes any unfinished code fence.
-func truncateFeishuMarkdown(md string, maxRunes int, notice string) (string, bool) {
+// TruncateMarkdown bounds Markdown by UTF-8 runes and closes any unfinished code fence.
+func TruncateMarkdown(md string, maxRunes int, notice string) (string, bool) {
 	runes := []rune(md)
 	if maxRunes <= 0 || len(runes) <= maxRunes {
-		return closeMarkdownFences(md), false
+		return CloseMarkdownFences(md), false
 	}
 	cut := maxRunes
 	window := min(120, maxRunes/4)
@@ -800,7 +800,7 @@ func truncateFeishuMarkdown(md string, maxRunes int, notice string) (string, boo
 		}
 	}
 	prefix := strings.TrimRight(string(runes[:cut]), " \t\n")
-	prefix = closeMarkdownFences(prefix)
+	prefix = CloseMarkdownFences(prefix)
 	if notice == "" {
 		notice = say.T("\n\n<font color='grey'>…（内容较长，完整结果请点击下方查看详情）</font>")
 	}

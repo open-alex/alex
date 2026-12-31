@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -28,7 +29,7 @@ type relay struct {
 func newRelay(t *testing.T, then ...map[string]any) *relay {
 	t.Helper()
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	r := &relay{T: t, h: h}
 	r.mac = newStopDevice(t, h, "mac", runs(domain.HarnessCodex, domain.HarnessCC, domain.HarnessAgy, domain.HarnessPi), func(d *stopDevice, _ *domain.Node) {
 		d.answer = func(msg protocol.WireMessage) any {
@@ -703,7 +704,7 @@ func TestTheOwnerSeesWhatCodexWantsToWrite(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatal(list, err)
 	}
-	raw, _ := json.Marshal(presentApproval(list[0], "mac", ""))
+	raw, _ := json.Marshal(feishu.PresentApproval(list[0], "mac", ""))
 	page := string(raw)
 	for _, want := range []string{"请求编辑文件：", `/work/a.txt\n/work/b.txt`, "改动", `-old\n+new`, `delete /work/b.txt`, "执行器的说明：要写配置"} {
 		if !strings.Contains(page, want) {

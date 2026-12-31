@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -174,7 +175,7 @@ func TestPatrolReviewRecordsTheCurrentFailuresOnce(t *testing.T) {
 		t.Helper()
 		cfg := domain.FeishuConfig{Mode: "ws", AppID: "app-test", OwnerOpenID: who}
 		raw, _ := json.Marshal(cfg)
-		if err := h.store.SetSystemState(ctx, feishuConfigKey, string(raw)); err != nil {
+		if err := h.store.SetSystemState(ctx, feishu.ConfigKey, string(raw)); err != nil {
 			t.Fatal(err)
 		}
 		return feishuOwnerBinding(cfg)

@@ -8,6 +8,7 @@ import (
 	"github.com/open-alex/alex/internal/adapter"
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -69,11 +70,11 @@ func TestAvailabilityPiDefaultIsNotAModelID(t *testing.T) {
 	for _, model := range []string{"", "default", "pi-default", " PI-DEFAULT "} {
 		removedChoice(t, h, map[string]string{"harness": "pi", "model": model}, "手动选择")
 	}
-	if err := h.nodes.SendDispatch(ctx, mac.id, protocol.DispatchCommandParams{Harness: "pi", Model: "pi-default"}); !errors.As(err, new(refusal)) {
+	if err := h.nodes.SendDispatch(ctx, mac.id, protocol.DispatchCommandParams{Harness: "pi", Model: "pi-default"}); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("late dispatch with an unresolved Pi default: %v", err)
 	}
 	tierHas(t, h, "fast", domain.ModelCandidate{Harness: "pi", Model: "pi-default"})
-	if _, _, _, err := h.resolveTierCandidate(ctx, "fast", "", "", nil, domain.Session{}, nil); !errors.As(err, new(refusal)) {
+	if _, _, _, err := h.resolveTierCandidate(ctx, "fast", "", "", nil, domain.Session{}, nil); !errors.As(err, new(feishu.RefusalError)) {
 		t.Fatalf("unresolved Pi default remained eligible: %v", err)
 	}
 	setCatalog(domain.HarnessCatalog{DefaultModel: "old"})

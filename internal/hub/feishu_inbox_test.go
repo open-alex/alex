@@ -11,6 +11,7 @@ import (
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -27,7 +28,7 @@ func feishuInbox(t *testing.T) (*Hub, *mockFeishuOpenAPI, *feishuWire, <-chan pr
 			_ = idx.Close()
 		}
 	})
-	h.assets = NewAssetStore(h.store, t.TempDir(), 1024)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 1024)
 	openFeishuGroup(t, h, "oc_ops")
 	return h, mock, connectFeishu(t, h), cmds
 }

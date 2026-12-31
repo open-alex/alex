@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -15,7 +16,7 @@ import (
 // stop for the one that waits: it never begins.
 func TestATurnThatWaitsForItsFilesHoldsUpNothing(t *testing.T) {
 	h := newTestHub(t)
-	h.assets = NewAssetStore(h.store, t.TempDir(), 0)
+	h.assets = feishu.NewAssetStore(h.store, t.TempDir(), 0)
 	plan, err := h.assets.Store(t.Context(), strings.NewReader("图"), "平面图.png", "image/png", "", "", domain.VisibilityPrivate)
 	if err != nil {
 		t.Fatal(err)

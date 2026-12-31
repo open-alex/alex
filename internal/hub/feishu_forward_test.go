@@ -12,6 +12,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 )
 
 func TestFeishuForwardIsQuotedNotAnInstruction(t *testing.T) {
@@ -38,7 +39,7 @@ func TestFeishuForwardIsQuotedNotAnInstruction(t *testing.T) {
 		mock.srv.Config.Handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(gateway.Close)
-	h.SetFeishuClient(NewOpenLarkFeishuClientWithBaseURL("feishu", "cli_test", "sec_test", gateway.URL))
+	h.SetFeishuClient(feishu.NewOpenLarkClientWithBaseURL("feishu", "cli_test", "sec_test", gateway.URL))
 	if err := feishuDelivers(t, conn, "om_bundle", "oc_dm", "p2p", "ou_owner", "merge_forward", `{"text":"Merged and Forwarded Message"}`); err != nil {
 		t.Fatal(err)
 	}

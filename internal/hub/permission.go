@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -501,7 +502,7 @@ func tierInEffect(ctx context.Context, h *Hub, sess domain.Session) *actualTier 
 		return nil
 	}
 	mode, why, _ := strings.Cut(was, " ")
-	name, now := feishuFriendlyHarnessName(string(sess.Harness)), domain.PermissionMode(mode)
+	name, now := feishu.FriendlyHarnessName(string(sess.Harness)), domain.PermissionMode(mode)
 	switch {
 	case was == protocol.TierUnreported:
 		return &actualTier{Unconfirmed: true, Note: say.T("%s 没有回报实际权限。这条对话选择了「完全放开」，本轮是否生效尚未确认。", name)}

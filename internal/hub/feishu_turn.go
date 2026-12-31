@@ -11,37 +11,16 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
-
-// feishuShown is what became of a message from Feishu so far: enough for a Hub
-// that has just started to bring it to an end.
-type feishuShown struct {
-	Answer   string           `json:"answer,omitempty"`   // the static reply or the last relay card
-	Turn     domain.MessageID `json:"turn,omitempty"`     // the message that began the turn which answers this one
-	Card     string           `json:"card,omitempty"`     // the card with the process, as CardKit numbers it
-	Message  string           `json:"message,omitempty"`  // the message that shows the card
-	Reaction string           `json:"reaction,omitempty"` // Alex's mark on the message
-	State    FeishuTurnState  `json:"state,omitempty"`    // how it ended, unless it went well
-	Again    int              `json:"again,omitempty"`    // how often it was to be answered once more
-	Anew     bool             `json:"anew,omitempty"`     // the answer came as a message of its own although there was a card
-}
-
-func (s feishuShown) visible() bool { return s.Message != "" || s.Reaction != "" || s.State != "" }
-
-var feishuMerged = say.Later("你又补了一句，结果回在后一句下面。")
-
-// feishuReplyKey names the row that answers m, the sentence a turn was asked
-// with. What was said on the page has none.
-const feishuReplyKey = `'feishu-reply-'||(SELECT CASE WHEN f.sender_id='feishu' THEN f.external_msg_id END FROM messages f
-  WHERE f.thread_id=m.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=m.rowid ORDER BY f.rowid DESC LIMIT 1)`
 
 // turnOf finds the turn a session is in, or was in last, and the key of the row
 // that answers it.
 func turnOf(ctx context.Context, h *Hub, session domain.SessionID, queued bool) (turn domain.Message, key string, err error) {
 	// The message is not in the conversation while it waits again.
-	err = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(i.item,'$.input_message_id') turn, json_extract(i.item,'$.thread_id'), coalesce(`+feishuReplyKey+`,'') FROM instructions i LEFT JOIN messages m ON m.id=turn
+	err = h.store.Reader().QueryRowContext(ctx, `SELECT json_extract(i.item,'$.input_message_id') turn, json_extract(i.item,'$.thread_id'), coalesce(`+feishu.ReplyKey+`,'') FROM instructions i LEFT JOIN messages m ON m.id=turn
  WHERE i.session_id=? AND turn<>'' AND (i.delivery<>'queued' OR ?) ORDER BY i.rowid DESC LIMIT 1`, session, queued).Scan(&turn.ID, &turn.ThreadID, &key)
 	return turn, key, err
 }
@@ -55,42 +34,37 @@ func joinTurn(ctx context.Context, h *Hub, id domain.OutboxID, res SendResult) {
 		for _, row := range waitingReplies(ctx, h, turn.ID, key) {
 			switch {
 			case row.ID == id:
-			case row.shown.visible():
-				_, _ = h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Text: say.T(feishuMerged), Shown: feishuShown{State: FeishuTurnStateMerged}})
+			case row.Shown.Visible():
+				_, _ = h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Text: say.T(feishu.Merged), Shown: feishu.Shown{State: feishu.TurnStateMerged}})
 			default:
 				_, _ = h.store.UpdateOutboxStatus(ctx, row.ID, "canceled", 0)
 			}
 		}
 	}
 	if err == nil {
-		_, err = h.store.PatchOutbox(ctx, id, OutboxPayload{Shown: feishuShown{Turn: turn.ID}})
+		_, err = h.store.PatchOutbox(ctx, id, OutboxPayload{Shown: feishu.Shown{Turn: turn.ID}})
 	}
 	if err != nil {
-		feishuLog("没记下对话 %s 里的这句由哪一轮来回: %v", res.ThreadID, err)
+		feishu.Log("没记下对话 %s 里的这句由哪一轮来回: %v", res.ThreadID, err)
 	}
 }
 
 // keepCard notes where a turn is shown, also while the Hub is shutting down.
-func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card FeishuTurnCardSession) {
-	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishuShown{Card: card.CardID(), Message: card.MessageID()}})
-}
-
-type waitingReply struct {
-	domain.OutboxEntry
-	shown feishuShown
+func keepCard(ctx context.Context, h *Hub, id domain.OutboxID, card feishu.TurnCardSession) {
+	_, _ = h.store.PatchOutbox(context.WithoutCancel(ctx), id, OutboxPayload{Shown: feishu.Shown{Card: card.CardID(), Message: card.MessageID()}})
 }
 
 // waitingReplies lists the messages from Feishu that a turn has yet to answer,
 // oldest first. Those with a live card are not for others to answer.
-func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key string) (list []waitingReply) {
+func waitingReplies(ctx context.Context, h *Hub, turn domain.MessageID, key string) (list []feishu.WaitingReply) {
 	rows, err := h.store.ListOutbox(ctx, "pending")
 	if err != nil {
-		feishuLog("没能读出等着回的消息: %v", err)
+		feishu.Log("没能读出等着回的消息: %v", err)
 	}
 	for _, row := range rows {
 		var p OutboxPayload
 		if row.Channel == "feishu" && json.Unmarshal([]byte(row.PayloadJSON), &p) == nil && strings.TrimSpace(p.Text) == "" && (p.Shown.Turn == turn || key != "" && row.IdempotencyKey == key) && !h.feishuLive.holds(row.ID) {
-			list = append(list, waitingReply{row, p.Shown})
+			list = append(list, feishu.WaitingReply{OutboxEntry: row, Shown: p.Shown})
 		}
 	}
 	return list
@@ -157,7 +131,7 @@ func liveTurn(ctx context.Context, h *Hub, thread domain.ThreadID, turn domain.M
 // it. The words are in the row for the outbox worker, or else returned. If
 // somebody else took the turn over by then, the card goes on with that one,
 // which may be over as well by the time it does.
-func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state FeishuTurnState) {
+func endedUnseen(ctx context.Context, h *Hub, t *feishuLiveTurn) (told bool, words string, state feishu.TurnState) {
 	var turn, ended domain.MessageID
 	for {
 		if told, turn = readRow(ctx, h, t.outboxID); told || turn == "" {
@@ -210,7 +184,7 @@ func readRow(ctx context.Context, h *Hub, id domain.OutboxID) (told bool, turn d
 
 // howItEnded is what a message gets to read when its turn ended while no one was
 // there to pass that on.
-func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, state FeishuTurnState) {
+func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, state feishu.TurnState) {
 	turn.ID = takenOverAs(ctx, h, turn.ID)
 	var status, message string
 	err := h.store.Reader().QueryRowContext(ctx, `SELECT i.status, coalesce((SELECT e.content FROM messages e WHERE e.thread_id=m.thread_id AND e.rowid>m.rowid AND e.session_id=i.session_id AND e.sender_type='system'
@@ -220,26 +194,26 @@ func howItEnded(ctx context.Context, h *Hub, turn domain.Message) (text string, 
     ORDER BY e.rowid LIMIT 1),'')
  FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE m.id=? ORDER BY i.rowid DESC LIMIT 1`, turn.ID).Scan(&status, &message)
 	if errors.Is(err, sql.ErrNoRows) {
-		return say.T(feishuNeverStarted), FeishuTurnStateFailed
+		return say.T(feishu.NeverStarted), feishu.TurnStateFailed
 	}
 	_, answer, half, _ := answerTo(ctx, h, turn)
 	switch {
 	case status == "interrupted" && answer != "":
-		return closeMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), FeishuTurnStateCanceled
+		return feishu.CloseMarkdownFences(answer) + "\n\n> " + say.T("已停止。"), feishu.TurnStateCanceled
 	case status == "interrupted":
-		return say.T("已停止。"), FeishuTurnStateCanceled
+		return say.T("已停止。"), feishu.TurnStateCanceled
 	case status == "needs_review":
 		// A card reopened while the device was settling this turn may have
 		// missed its last event. Use the same interruption notice as the page.
-		return cmp.Or(message, say.T(feishuResultUnknown)), FeishuTurnStateFailed
+		return cmp.Or(message, say.T(feishu.ResultUnknown)), feishu.TurnStateFailed
 	case status == "failed":
-		return stopLineIn(ctx, h, turn.ThreadID, turn.ID, status, message), FeishuTurnStateFailed
+		return stopLineIn(ctx, h, turn.ThreadID, turn.ID, status, message), feishu.TurnStateFailed
 	case answer != "" && !half:
 		return answer, ""
 	case status == "done":
 		return say.T("已完成。"), ""
 	}
-	return say.T(feishuResultUnknown), FeishuTurnStateFailed
+	return say.T(feishu.ResultUnknown), feishu.TurnStateFailed
 }
 
 // closeUntold ends the wait of a message whose turn went well without the
@@ -251,7 +225,7 @@ func closeUntold(ctx context.Context, h *Hub, session domain.SessionID) {
 	}
 	for _, row := range waitingReplies(ctx, h, turn.ID, key) {
 		text, state := howItEnded(ctx, h, turn)
-		_, _ = h.store.FillOutboxReply(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
+		_, _ = h.store.FillOutboxReply(ctx, row.ID, OutboxPayload{Text: text, Shown: feishu.Shown{State: state}})
 	}
 }
 
@@ -260,7 +234,7 @@ func closeUntold(ctx context.Context, h *Hub, session domain.SessionID) {
 func takeUpReplies(ctx context.Context, h *Hub) {
 	rows, err := h.store.ListOutbox(ctx, "pending")
 	if err != nil {
-		feishuLog("没能检查上次没处理完的消息: %v", err)
+		feishu.Log("没能检查上次没处理完的消息: %v", err)
 	}
 	for _, row := range rows {
 		var p OutboxPayload
@@ -273,7 +247,7 @@ func takeUpReplies(ctx context.Context, h *Hub) {
 			continue
 		}
 		if err := takeUpReply(ctx, h, row, p); err != nil {
-			feishuLog("消息 %s 没处理完，也没能说明: %v", p.ReplyTo, err)
+			feishu.Log("消息 %s 没处理完，也没能说明: %v", p.ReplyTo, err)
 		}
 	}
 }
@@ -282,7 +256,7 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 	if len(p.Stops) > 0 {
 		return nil // the outbox worker sees to it, see followStop
 	}
-	text, state := say.T(feishuNeverStarted), FeishuTurnStateFailed
+	text, state := say.T(feishu.NeverStarted), feishu.TurnStateFailed
 	if p.Shown.Turn == "" {
 		age := h.startedAt.Sub(row.CreatedAt)
 		if p.Kept == nil && (row.ThreadID != "" || age <= 0 || age > 24*time.Hour) {
@@ -293,7 +267,7 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 			// Linked before looking for the answer, so one that arrives in between finds the row.
 			err = h.store.LinkOutbox(ctx, row.ID, msg.ChatID, msg.ThreadID)
 			row.ThreadID, p.Shown.Turn = msg.ThreadID, msg.ID
-			_, _ = h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Shown: feishuShown{Turn: msg.ID}})
+			_, _ = h.store.PatchOutbox(ctx, row.ID, OutboxPayload{Shown: feishu.Shown{Turn: msg.ID}})
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -308,14 +282,14 @@ func takeUpReply(ctx context.Context, h *Hub, row domain.OutboxEntry, p OutboxPa
 			return err
 		}
 		if open {
-			if rich, ok := h.botClient(ctx, p.BotScope).(FeishuRichClient); ok {
+			if rich, ok := h.botClient(ctx, p.BotScope).(feishu.RichClient); ok {
 				h.feishuLive.resume(ctx, rich, row, p, d.Item.SessionID)
 			}
 			return nil
 		}
 		text, state = howItEnded(ctx, h, turn)
 	}
-	_, err := h.store.FillOutboxReply(ctx, row.ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}})
+	_, err := h.store.FillOutboxReply(ctx, row.ID, OutboxPayload{Text: text, Shown: feishu.Shown{State: state}})
 	return err
 }
 
@@ -326,7 +300,7 @@ func (m *feishuLiveManager) holds(row domain.OutboxID) bool {
 }
 
 // reopen rebuilds what an earlier process knew about a message it was answering.
-func (m *feishuLiveManager) reopen(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload, res SendResult) *feishuLiveTurn {
+func (m *feishuLiveManager) reopen(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload, res SendResult) *feishuLiveTurn {
 	r := replyTo(ctx, m.hub, p)
 	r.target.ThreadID = string(row.ThreadID)
 	res.ThreadID = row.ThreadID
@@ -339,10 +313,10 @@ func (m *feishuLiveManager) reopen(ctx context.Context, client FeishuRichClient,
 }
 
 // resume keeps showing a turn that outlived the Hub which began to.
-func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload, session domain.SessionID) {
+func (m *feishuLiveManager) resume(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload, session domain.SessionID) {
 	sess, err := m.hub.store.GetSession(ctx, session)
 	if err != nil {
-		feishuLog("消息 %s 的卡片没能接着更新: %v", p.ReplyTo, err)
+		feishu.Log("消息 %s 的卡片没能接着更新: %v", p.ReplyTo, err)
 		return
 	}
 	t := m.reopen(ctx, client, row, p, SendResult{SessionID: sess.ID, NodeName: nodeLabel(ctx, m.hub, sess.NodeID), Harness: sess.Harness, Model: sess.Model})
@@ -363,7 +337,7 @@ func (m *feishuLiveManager) resume(ctx context.Context, client FeishuRichClient,
 
 // settle writes the last words of a turn where the owner saw it going on. When
 // the old card does not take them, they come as a new reply.
-func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient, row domain.OutboxEntry, p OutboxPayload) error {
+func (m *feishuLiveManager) settle(ctx context.Context, client feishu.RichClient, row domain.OutboxEntry, p OutboxPayload) error {
 	if row.RetryCount > 0 {
 		p.Shown.Message = ""
 	}
@@ -374,14 +348,14 @@ func (m *feishuLiveManager) settle(ctx context.Context, client FeishuRichClient,
 	return m.finalizeTurn(ctx, t)
 }
 
-func (t *feishuLiveTurn) end(words string, state FeishuTurnState) {
+func (t *feishuLiveTurn) end(words string, state feishu.TurnState) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.finished {
 		return // whoever ended it knew more than what can be read back
 	}
-	t.finished, t.snap.State, t.finalText = true, cmp.Or(state, FeishuTurnStateCompleted), words
-	if state == FeishuTurnStateFailed {
+	t.finished, t.snap.State, t.finalText = true, cmp.Or(state, feishu.TurnStateCompleted), words
+	if state == feishu.TurnStateFailed {
 		t.snap.ErrorMessage, t.finalText = words, ""
 	}
 }
@@ -392,21 +366,21 @@ func (h *Hub) attachPendingFeishuReply(ctx context.Context, threadID domain.Thre
 
 // fillFeishuReply puts the words that end a turn into the row of the message
 // that asked for it. What was asked on the page has no such row.
-func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, session domain.SessionID, command, text string, state FeishuTurnState) {
+func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, session domain.SessionID, command, text string, state feishu.TurnState) {
 	if threadID == "" {
 		return
 	}
 	var key sql.NullString
 	var turn domain.MessageID
 	var id, author, done string
-	err := h.store.Reader().QueryRowContext(ctx, `SELECT m.id, `+feishuReplyKey+`, i.id, coalesce(json_extract(i.item,'$.author_id'),''),
+	err := h.store.Reader().QueryRowContext(ctx, `SELECT m.id, `+feishu.ReplyKey+`, i.id, coalesce(json_extract(i.item,'$.author_id'),''),
   coalesce((SELECT group_concat(r.content, char(10)||char(10)) FROM messages r WHERE r.thread_id=m.thread_id AND r.sender_id='`+receiptSender+`' AND r.rowid>(
     SELECT MAX(f.rowid) FROM messages f WHERE f.thread_id=m.thread_id AND f.sender_type='user' AND f.sender_id<>'handoff' AND f.rowid<=m.rowid)),'')
   FROM instructions i JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
   WHERE i.id=?1 OR ?1='' AND i.session_id=?2 AND i.delivery<>'queued' ORDER BY i.rowid DESC LIMIT 1`, command, session).Scan(&turn, &key, &id, &author, &done)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			feishuLog("没查到对话 %s 的回答属于哪条消息: %v", threadID, err)
+			feishu.Log("没查到对话 %s 的回答属于哪条消息: %v", threadID, err)
 		}
 		return
 	}
@@ -424,8 +398,8 @@ func fillFeishuReply(ctx context.Context, h *Hub, threadID domain.ThreadID, sess
 		text += "\n\n" + withAddress(h, done)
 	}
 	if rows := waitingReplies(ctx, h, turn, key.String); len(rows) > 0 {
-		if _, err := h.store.PatchOutbox(ctx, rows[len(rows)-1].ID, OutboxPayload{Text: text, Shown: feishuShown{State: state}}); err != nil {
-			feishuLog("没能记下要回的话: %v", err)
+		if _, err := h.store.PatchOutbox(ctx, rows[len(rows)-1].ID, OutboxPayload{Text: text, Shown: feishu.Shown{State: state}}); err != nil {
+			feishu.Log("没能记下要回的话: %v", err)
 		}
 	}
 }

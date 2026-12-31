@@ -146,7 +146,7 @@ func (r *afterRig) confirms(mid domain.MissionID) {
 func TestWorkBeginsAfterAConversation(t *testing.T) {
 	r := newAfterRig(t)
 	first := r.begins("依赖升级")
-	next := r.begins("等依赖升级那条做完，再开始发新版")
+	next := r.begins("等依赖升级完再发新版")
 	out := r.mustRequest(next, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "then": "发新版"})
 	want := "在等[《依赖升级》](/c/" + string(first.ThreadID) + ")那条做完，做完就开始这一件。它要是没做成，我会来问你。"
 	if got := out["receipt"].(string); !strings.HasPrefix(got, want) || !strings.Contains(got, "发新版") || strings.Contains(got, "60 秒") {

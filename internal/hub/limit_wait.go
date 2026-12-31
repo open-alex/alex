@@ -15,6 +15,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -427,7 +428,7 @@ func afterLimit(ctx context.Context, h *Hub, w limitWait) (SendRequest, error) {
 	}
 	said := near[0]
 	if formerly(ctx, h, account) {
-		return SendRequest{}, refusal(say.T(accountGone))
+		return SendRequest{}, feishu.RefusalError(say.T(accountGone))
 	}
 	words, err := stillToDo(ctx, h, w)
 	if err != nil {
@@ -536,7 +537,7 @@ func goOnAfterLimit(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	switch {
 	case err == nil:
 		answerLater(ctx, h, req, res)
-		overOnCard(ctx, h, w, FeishuTurnStateWentOn, say.T(wentOnBelow))
+		overOnCard(ctx, h, w, feishu.TurnStateWentOn, say.T(wentOnBelow))
 	case !h.nodes.IsOnline(w.last.Item.NodeID):
 		return // when that is back
 	default:
@@ -586,7 +587,7 @@ func (w limitWait) overtakenBy(f store.Followup) bool {
 func passedBy(ctx context.Context, h *Hub, tid domain.ThreadID, w limitWait) {
 	brokeInCopy(ctx, h, tid)
 	if !w.Over {
-		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
+		overOnCard(ctx, h, w, feishu.TurnStateGivenUp, say.T(waitGivenUp))
 	} else if _, err := h.store.GetSystemState(ctx, seenKey+string(w.last.Item.InputID)); err == nil {
 		_, _ = h.store.TakeSystemState(ctx, limitWaitKey+string(tid), w.raw)
 		return
@@ -616,7 +617,7 @@ func asItIs(ctx context.Context, h *Hub, tid domain.ThreadID) {
 	dropLimitWait(ctx, h, tid)
 	if waits && !w.Over {
 		staysInCopy(ctx, h, tid)
-		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
+		overOnCard(ctx, h, w, feishu.TurnStateGivenUp, say.T(waitGivenUp))
 		go goOn(context.WithoutCancel(ctx), h, tid, "")
 	}
 }
@@ -627,7 +628,7 @@ func asItIs(ctx context.Context, h *Hub, tid domain.ThreadID) {
 func callOffLimitWait(ctx context.Context, h *Hub, tid domain.ThreadID, turn string) (domain.MessageID, error) {
 	w, asked, err := giveUpLimitWait(ctx, h, tid, turn)
 	if asked != "" {
-		overOnCard(ctx, h, w, FeishuTurnStateGivenUp, say.T(waitGivenUp))
+		overOnCard(ctx, h, w, feishu.TurnStateGivenUp, say.T(waitGivenUp))
 	}
 	return asked, err
 }
@@ -736,7 +737,7 @@ func runsAfterLimit(ctx context.Context, h *Hub, goals map[domain.MissionID]stor
 			continue
 		}
 		until := w.Until
-		it := ProgressItem{Phase: "waiting", Thread: id, Title: cleanThreadTitle(th.Title), Detail: w.why(ctx, h), Since: th.UpdatedAt, NextCheck: &until, Limit: w.Turn, Unassigned: true}
+		it := ProgressItem{Phase: "waiting", Thread: id, Title: feishu.CleanThreadTitle(th.Title), Detail: w.why(ctx, h), Since: th.UpdatedAt, NextCheck: &until, Limit: w.Turn, Unassigned: true}
 		if goal.ID != "" && goals[goal.ID].WaitID == "" { // or that is about something else
 			it.Mission, it.Title, it.Unassigned, standsFor[goal.ID] = goal.ID, goal.Title, false, true
 		}
@@ -771,31 +772,18 @@ func stopsIn(ctx context.Context, h *Hub, tid domain.ThreadID, msgs []domain.Mes
 	return stops
 }
 
-// callOffLimit is the button for it in Feishu.
-const callOffLimit = "no_need"
-
-func limitButtons(snap FeishuTurnCardSnapshot) []map[string]any {
-	if snap.State != FeishuTurnStateResting || snap.Limit == "" || snap.Restricted {
-		return nil
-	}
-	return []map[string]any{{
-		"tag": "button", "text": map[string]any{"tag": "plain_text", "content": say.T("不用了")}, "type": "default", "size": "small", "margin": "0px",
-		"behaviors": []map[string]any{{"type": "callback", "value": map[string]any{"action": callOffLimit, "thread_id": snap.ThreadID, "turn": snap.Limit}}},
-	}}
-}
-
 // restingAtLimit is how a card looks whose turn has ended like that: nothing went
 // wrong, and what it has written so far stays.
-func restingAtLimit(ctx context.Context, h *Hub, tid domain.ThreadID, snap FeishuTurnCardSnapshot) FeishuTurnCardSnapshot {
-	if snap.State != FeishuTurnStateFailed && snap.State != FeishuTurnStateResting {
+func restingAtLimit(ctx context.Context, h *Hub, tid domain.ThreadID, snap feishu.TurnCardSnapshot) feishu.TurnCardSnapshot {
+	if snap.State != feishu.TurnStateFailed && snap.State != feishu.TurnStateResting {
 		return snap
 	}
 	w, counts, err := limitWaitIn(ctx, h, tid)
 	if err != nil || !counts || w.Over {
-		snap.State, snap.Limit = FeishuTurnStateFailed, ""
+		snap.State, snap.Limit = feishu.TurnStateFailed, ""
 		return snap
 	}
-	if snap.State = FeishuTurnStateResting; snap.ErrorMessage != "" {
+	if snap.State = feishu.TurnStateResting; snap.ErrorMessage != "" {
 		snap.Markdown = underSaid(snap.Markdown, snap.ErrorMessage)
 	}
 	snap.ErrorMessage, snap.Limit = "", w.Turn
@@ -807,7 +795,7 @@ func underSaid(half, words string) string {
 	if half = strings.TrimSpace(half); half == "" {
 		return words
 	}
-	return closeMarkdownFences(half) + "\n\n> " + strings.ReplaceAll(words, "\n", "\n> ")
+	return feishu.CloseMarkdownFences(half) + "\n\n> " + strings.ReplaceAll(words, "\n", "\n> ")
 }
 
 // noNeedFromCard answers that button. The card goes on to say so.
@@ -825,10 +813,10 @@ func noNeedFromCard(ctx context.Context, h *Hub, route OutboxPayload, event *cal
 	text := say.T(waitCalledOff)
 	resp := &callback.CardActionTriggerResponse{Toast: &callback.Toast{Type: "info", Content: text}}
 	r := replyTo(ctx, h, route)
-	if rich, ok := r.client.(FeishuRichClient); ok {
+	if rich, ok := r.client.(feishu.RichClient); ok {
 		_, half, _, _ := answerTo(ctx, h, domain.Message{ID: asked, ThreadID: tid})
 		r.target.ThreadID = thread
-		resp.Card = &callback.Card{Type: "raw", Data: feishuTextCard(rich, r.target, underSaid(half, text))}
+		resp.Card = &callback.Card{Type: "raw", Data: feishu.TextCard(rich, r.target, underSaid(half, text))}
 	}
 	return resp
 }

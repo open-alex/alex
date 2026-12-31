@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -58,15 +59,15 @@ func sayAnew(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) {
 		// Nothing took the place of what was there.
 		back := context.WithoutCancel(ctx)
 		return SendResult{}, errors.Join(err, h.store.RestoreReplaced(back, th.ID, old.ID, req.message),
-			h.store.ChangeThread(back, th.ID, th.Title, nil), h.store.SetSystemState(back, unnamed(th.ID), ""))
+			h.store.ChangeThread(back, th.ID, th.Title, nil), h.store.SetSystemState(back, feishu.Unnamed(th.ID), ""))
 	}
 	h.bus.Publish("message.recalled", map[string]any{"message_id": old.ID, "thread_id": th.ID})
 	return res, nil
 }
 
 var (
-	errStillBusy      = refusal(say.Later("上一轮还没停下，这句没有改。等它停下再发一次"))
-	errNotReplaceable = refusal(say.Later("这句改不了：它已经被改过、撤回或挪走了。刷新后再看"))
+	errStillBusy      = feishu.RefusalError(say.Later("上一轮还没停下，这句没有改。等它停下再发一次"))
+	errNotReplaceable = feishu.RefusalError(say.Later("这句改不了：它已经被改过、撤回或挪走了。刷新后再看"))
 )
 
 // replaceable finds the sentence that is to be said anew, if the owner may do that.

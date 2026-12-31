@@ -18,6 +18,7 @@ import (
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/node"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
@@ -269,8 +270,8 @@ func TestAPictureCanBeAnywhereOnTheDevice(t *testing.T) {
 		"//example.com/a.png":                    "",
 		"https://example.com/a.png":              "",
 	} {
-		if got, _ := markedIn("![图](" + link + ")"); devicePath(link) != want || (len(got) == 1) != (want != "") {
-			t.Errorf("%s: %q %q", link, devicePath(link), got)
+		if got, _ := feishu.MarkedIn("![图](" + link + ")"); feishu.DevicePath(link) != want || (len(got) == 1) != (want != "") {
+			t.Errorf("%s: %q %q", link, feishu.DevicePath(link), got)
 		}
 	}
 }
@@ -411,7 +412,7 @@ func TestWhatNoCardShowsComesAsAFile(t *testing.T) {
 }
 
 func (d *phoneDesk) spinners() (n int) {
-	spinner, _ := generateFeishuSpinnerGIF()
+	spinner, _ := feishu.GenerateSpinnerGIF()
 	for _, c := range d.mock.snapshotCalls() {
 		if strings.HasSuffix(c.Path, "/im/v1/images") && strings.Contains(c.Body, string(spinner)) {
 			n++
@@ -672,12 +673,12 @@ func TestFilesOfACopyAreFoundOnceItIsPutBack(t *testing.T) {
 
 // An answer that three cards do not hold says so, and has the way to all of it.
 func TestTheWholeHasRoom(t *testing.T) {
-	in := FeishuReplyCardInput{ChatType: "p2p", WebURL: "https://alex.example.com/c/1", Whole: map[string]any{"tag": "button", "whole": "1"}}
+	in := feishu.ReplyCardInput{ChatType: "p2p", WebURL: "https://alex.example.com/c/1", Whole: map[string]any{"tag": "button", "whole": "1"}}
 	for _, n := range []int{100, 485, 800, 1500} {
 		in.Markdown = strings.Repeat("苏州城建于公元前 514 年，伍子胥主持，城门有八座。\n\n", n)
 		var all strings.Builder
-		for _, c := range BuildFeishuReplyCards(in, FeishuCardLinkOptions{}) {
-			raw, _ := FeishuCardJSON(c)
+		for _, c := range feishu.BuildReplyCards(in, feishu.CardLinkOptions{}) {
+			raw, _ := feishu.CardJSON(c)
 			all.WriteString(raw)
 		}
 		whole, notice := strings.Count(all.String(), `"whole":"1"`), strings.Count(all.String(), "容量上限")

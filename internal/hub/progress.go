@@ -12,6 +12,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -201,7 +202,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		if t.MissionID != "" {
 			needs[t.MissionID] = true
 		}
-		title := cleanThreadTitle(t.Title)
+		title := feishu.CleanThreadTitle(t.Title)
 		if title == "" {
 			title = say.T("处理审批")
 		}
@@ -215,7 +216,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			waiting[c.Thread] = true
 			needs[c.Mission] = c.Mission != ""
 		}
-		p.Owner = append(p.Owner, ProgressItem{Mission: c.Mission, Thread: c.Thread, Title: cmp.Or(cleanThreadTitle(c.Title), say.T("等你选")), Phase: phaseChoice, Detail: say.T("要你选一个做法：%s", c.Question), Since: c.At, Choice: viewChoice(c), stopTarget: stopTarget(c)})
+		p.Owner = append(p.Owner, ProgressItem{Mission: c.Mission, Thread: c.Thread, Title: cmp.Or(feishu.CleanThreadTitle(c.Title), say.T("等你选")), Phase: phaseChoice, Detail: say.T("要你选一个做法：%s", c.Question), Since: c.At, Choice: viewChoice(c), stopTarget: stopTarget(c)})
 	}
 	for _, m := range missions {
 		if m.Status == domain.MissionArchived || needs[m.ID] {
@@ -484,7 +485,7 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		if t.MissionID != "" || waiting[t.ID] {
 			continue
 		}
-		r := ProgressItem{Thread: t.ID, Title: cleanThreadTitle(t.Title), Phase: t.Status, Unassigned: true, Since: t.UpdatedAt}
+		r := ProgressItem{Thread: t.ID, Title: feishu.CleanThreadTitle(t.Title), Phase: t.Status, Unassigned: true, Since: t.UpdatedAt}
 		switch t.Status {
 		case "queued", "running", "starting":
 			p.Doing = append(p.Doing, r)

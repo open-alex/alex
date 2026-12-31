@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -69,11 +70,11 @@ func (h *Hub) dailyFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, list := range [][]store.DailyTopic{report.Recent, report.Repeated, report.Failures} {
 		for i := range list {
-			list[i].Title = plainLabel(cleanThreadTitle(list[i].Title), 120)
+			list[i].Title = plainLabel(feishu.CleanThreadTitle(list[i].Title), 120)
 		}
 	}
 	for i := range report.Premises {
-		report.Premises[i].Title = plainLabel(cleanThreadTitle(report.Premises[i].Title), 120)
+		report.Premises[i].Title = plainLabel(feishu.CleanThreadTitle(report.Premises[i].Title), 120)
 	}
 	for i := range report.Inactive {
 		report.Inactive[i].Title = plainLabel(report.Inactive[i].Title, 120)

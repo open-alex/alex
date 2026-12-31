@@ -1,4 +1,4 @@
-package hub
+package feishu
 
 import (
 	"context"
@@ -9,36 +9,36 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 )
 
-// FeishuReactionState represents the lifecycle emoji reactions on a user's origin message.
-type FeishuReactionState string
+// ReactionState represents the lifecycle emoji reactions on a user's origin message.
+type ReactionState string
 
 const (
-	FeishuReactionQueued       FeishuReactionState = "queued"
-	FeishuReactionProcessing   FeishuReactionState = "processing"
-	FeishuReactionWaitingHuman FeishuReactionState = "waiting_human"
-	FeishuReactionFailed       FeishuReactionState = "failed"
-	FeishuReactionDone         FeishuReactionState = "done"
-	FeishuReactionStopped      FeishuReactionState = "stopped" // neither done nor failed, so it only takes the last one off
+	ReactionQueued       ReactionState = "queued"
+	ReactionProcessing   ReactionState = "processing"
+	ReactionWaitingHuman ReactionState = "waiting_human"
+	ReactionFailed       ReactionState = "failed"
+	ReactionDone         ReactionState = "done"
+	ReactionStopped      ReactionState = "stopped" // neither done nor failed, so it only takes the last one off
 )
 
-func feishuStatusEmoji(state FeishuReactionState) string {
+func feishuStatusEmoji(state ReactionState) string {
 	switch state {
-	case FeishuReactionQueued:
+	case ReactionQueued:
 		return "OneSecond"
-	case FeishuReactionProcessing:
+	case ReactionProcessing:
 		return "OnIt"
-	case FeishuReactionWaitingHuman:
+	case ReactionWaitingHuman:
 		return "Alarm"
-	case FeishuReactionFailed:
+	case ReactionFailed:
 		return "ERROR"
-	case FeishuReactionDone:
+	case ReactionDone:
 		return "DONE"
 	default:
 		return ""
 	}
 }
 
-func isValidFeishuMessageID(id string) bool {
+func IsValidMessageID(id string) bool {
 	if !strings.HasPrefix(id, "om_") || len(id) <= 3 {
 		return false
 	}
@@ -52,33 +52,33 @@ func isValidFeishuMessageID(id string) bool {
 }
 
 type feishuReactionSlot struct {
-	gate       chan struct{}
+	Gate       chan struct{}
 	row        domain.OutboxID // answers the message, and keeps the number for the next process
 	reactionID string
 	emoji      string
-	state      FeishuReactionState
+	state      ReactionState
 }
 
-// feishuReactionTracker serializes emoji reaction transitions per originMessageID using a
+// ReactionTracker serializes emoji reaction transitions per originMessageID using a
 // 1-slot semaphore without holding any mutex across network I/O. It only removes the bot's
 // own previously created reaction_id.
-type feishuReactionTracker struct {
+type ReactionTracker struct {
 	mu       sync.Mutex
 	byOrigin map[string]*feishuReactionSlot
 	save     func(ctx context.Context, row domain.OutboxID, reactionID string)
 }
 
-func newFeishuReactionTracker(save func(ctx context.Context, row domain.OutboxID, reactionID string)) *feishuReactionTracker {
-	return &feishuReactionTracker{
+func NewReactionTracker(save func(ctx context.Context, row domain.OutboxID, reactionID string)) *ReactionTracker {
+	return &ReactionTracker{
 		byOrigin: make(map[string]*feishuReactionSlot),
 		save:     save,
 	}
 }
 
-// keep names the row of a message, and the reaction another process left on it,
+// Keep names the row of a message, and the reaction another process left on it,
 // which matters until this one has put its own there.
-func (t *feishuReactionTracker) keep(originMessageID string, row domain.OutboxID, reactionID string) {
-	s := t.slot(originMessageID)
+func (t *ReactionTracker) Keep(originMessageID string, row domain.OutboxID, reactionID string) {
+	s := t.Slot(originMessageID)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if s.row = row; reactionID != "" && s.state == "" {
@@ -86,13 +86,13 @@ func (t *feishuReactionTracker) keep(originMessageID string, row domain.OutboxID
 	}
 }
 
-func (t *feishuReactionTracker) slot(originMessageID string) *feishuReactionSlot {
+func (t *ReactionTracker) Slot(originMessageID string) *feishuReactionSlot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.byOrigin[originMessageID]
 	if s == nil {
 		s = &feishuReactionSlot{
-			gate: make(chan struct{}, 1),
+			Gate: make(chan struct{}, 1),
 		}
 		t.byOrigin[originMessageID] = s
 	}
@@ -101,43 +101,43 @@ func (t *feishuReactionTracker) slot(originMessageID string) *feishuReactionSlot
 
 // SetState transitions the bot's reaction on originMessageID to state.
 // Best-effort: API errors are swallowed so reactions never block the main reply flow.
-func (t *feishuReactionTracker) SetState(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState) {
-	t.setWhile(ctx, client, originMessageID, state, always)
+func (t *ReactionTracker) SetState(ctx context.Context, client RichClient, originMessageID string, state ReactionState) {
+	t.SetWhile(ctx, client, originMessageID, state, always)
 }
 
 func always() bool { return true }
 
-// setWhile is SetState for what may be out of date once the marks before it are
+// SetWhile is SetState for what may be out of date once the marks before it are
 // through. It reports whether it still held.
-func (t *feishuReactionTracker) setWhile(ctx context.Context, client FeishuRichClient, originMessageID string, state FeishuReactionState, holds func() bool) bool {
-	if client == nil || !isValidFeishuMessageID(originMessageID) || feishuStatusEmoji(state) == "" && state != FeishuReactionStopped {
+func (t *ReactionTracker) SetWhile(ctx context.Context, client RichClient, originMessageID string, state ReactionState, holds func() bool) bool {
+	if client == nil || !IsValidMessageID(originMessageID) || feishuStatusEmoji(state) == "" && state != ReactionStopped {
 		return true
 	}
-	s := t.slot(originMessageID)
+	s := t.Slot(originMessageID)
 	select {
-	case s.gate <- struct{}{}:
+	case s.Gate <- struct{}{}:
 	case <-ctx.Done():
 		return true
 	}
 	return t.change(ctx, client, s, originMessageID, state, holds)
 }
 
-// first is for the mark that says a message has been heard. It takes the first
+// First is for the mark that says a message has been heard. It takes the first
 // place in line at once, and what it returns makes the change: the answer may be
 // done before Feishu has taken this one.
-func (t *feishuReactionTracker) first(ctx context.Context, client FeishuRichClient, originMessageID string) (put func()) {
-	s := t.slot(originMessageID)
+func (t *ReactionTracker) First(ctx context.Context, client RichClient, originMessageID string) (put func()) {
+	s := t.Slot(originMessageID)
 	select {
-	case s.gate <- struct{}{}:
-		return func() { t.change(ctx, client, s, originMessageID, FeishuReactionProcessing, always) }
+	case s.Gate <- struct{}{}:
+		return func() { t.change(ctx, client, s, originMessageID, ReactionProcessing, always) }
 	default:
 		return func() {} // it is being marked already
 	}
 }
 
 // change is made by whoever has the gate of a message, and opens it again.
-func (t *feishuReactionTracker) change(ctx context.Context, client FeishuRichClient, s *feishuReactionSlot, originMessageID string, state FeishuReactionState, holds func() bool) bool {
-	defer func() { <-s.gate }()
+func (t *ReactionTracker) change(ctx context.Context, client RichClient, s *feishuReactionSlot, originMessageID string, state ReactionState, holds func() bool) bool {
+	defer func() { <-s.Gate }()
 	if ctx.Err() != nil {
 		return true // the number of the last mark is kept for the next process
 	}
@@ -155,7 +155,7 @@ func (t *feishuReactionTracker) change(ctx context.Context, client FeishuRichCli
 		return true
 	}
 
-	ctx, done := toItsEnd(ctx)
+	ctx, done := ToItsEnd(ctx)
 	defer done()
 	if prevID != "" {
 		_ = client.RemoveReaction(ctx, originMessageID, prevID)
@@ -184,17 +184,17 @@ func (t *feishuReactionTracker) change(ctx context.Context, client FeishuRichCli
 	return true
 }
 
-// toItsEnd gives what is being told to Feishu three of the five seconds in which
+// ToItsEnd gives what is being told to Feishu three of the five seconds in which
 // the Hub stops. Feishu may have taken it already, and the next process has to know
 // its number: a mark or a card that nobody knows of says "in progress" for good.
-func toItsEnd(ctx context.Context) (longer context.Context, done func()) {
+func ToItsEnd(ctx context.Context) (longer context.Context, done func()) {
 	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, func() { time.AfterFunc(3*time.Second, cancel) })
 	return longer, func() { stop(); cancel() }
 }
 
 // Forget removes cached reaction state for originMessageID once no further updates are expected.
-func (t *feishuReactionTracker) Forget(originMessageID string) {
+func (t *ReactionTracker) Forget(originMessageID string) {
 	t.mu.Lock()
 	delete(t.byOrigin, originMessageID)
 	t.mu.Unlock()

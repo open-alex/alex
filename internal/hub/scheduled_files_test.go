@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
 )
@@ -19,7 +20,7 @@ func scheduledDesk(t *testing.T) (*phoneDesk, *ownerNotices) {
 	t.Helper()
 	d := newPhoneDesk(t, false)
 	d.h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
-	d.h.feishuMgr.activeClient = d.h.feishuClient.(*OpenLarkFeishuClient)
+	d.h.feishuMgr.activeClient = d.h.feishuClient.(*feishu.OpenLarkClient)
 	if w := webCall(t, d.h, "PUT", "/api/v1/tiers/fast", map[string]any{"candidates": []map[string]string{{"harness": "fake"}}}, viaDomain); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
@@ -87,7 +88,7 @@ func TestScheduledResultCarriesFiles(t *testing.T) {
 			if len(d.mock.took()) != 0 {
 				t.Fatal("sent while disconnected")
 			}
-			d.h.feishuMgr.activeClient = d.h.feishuClient.(*OpenLarkFeishuClient)
+			d.h.feishuMgr.activeClient = d.h.feishuClient.(*feishu.OpenLarkClient)
 			n = &ownerNotices{hub: d.h}
 			n.tick(t.Context())
 			if got := d.mock.took(); len(got) != 1 || got[0].Data != pngStart+"chart" || got[0].Kind != "message" {

@@ -14,6 +14,7 @@ import (
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/store"
 )
 
@@ -51,7 +52,7 @@ func (h *Hub) resolveApprovalWithSource(ctx context.Context, id domain.ApprovalI
 	target.Status, target.Resolver, saved = domain.ApprovalDenied, resolver, say.T("已记下，设备回来后跳过")
 	line := say.T("已记下，设备回来后跳过「%s」。")
 	if approved {
-		if presentApproval(target, "", "").truncated() {
+		if feishu.PresentApproval(target, "", "").Truncated() {
 			return "", say.Errorf("内容太长，Alex 只留了前面这些，看不全，不能在这里批准。可以拒绝，让它分几次来。")
 		}
 		target.Status, saved = domain.ApprovalApproved, say.T("已记下，设备回来后执行")
@@ -422,7 +423,7 @@ func noteApproval(ctx context.Context, h *Hub, a domain.Approval, text string) {
 // stepInWords names a step that nobody has to decide on any more. A long command
 // is not read then, so what its executor says it is for will do.
 func stepInWords(a domain.Approval) string {
-	p := presentApproval(a, "", "")
+	p := feishu.PresentApproval(a, "", "")
 	command := strings.Join(strings.Fields(p.Command), " ")
 	switch {
 	case command == "" || utf8.RuneCountInString(command) <= 60:
@@ -442,14 +443,14 @@ func whyVoid(a domain.Approval) error {
 }
 
 func approvalStep(a domain.Approval) string {
-	p := presentApproval(a, "", "")
+	p := feishu.PresentApproval(a, "", "")
 	return strings.Join(strings.Fields(cmp.Or(p.Command, p.Title)), " ")
 }
 
 type approvalView struct {
 	domain.Approval
-	Behind int                `json:",omitempty"` // tasks held up in the same directory
-	Shown  *presentedApproval `json:",omitempty"`
+	Behind int                       `json:",omitempty"` // tasks held up in the same directory
+	Shown  *feishu.PresentedApproval `json:",omitempty"`
 }
 
 // approvalViews lists requests for display, for one conversation unless tid is empty.
@@ -461,7 +462,7 @@ func approvalViews(h *Hub, list []domain.Approval, tid domain.ThreadID) (out []a
 		a.Payload = protocol.MaskApproval(a.Payload)
 		v := approvalView{Approval: a}
 		if a.Status == domain.ApprovalPending {
-			shown := presentApproval(a, "", "")
+			shown := feishu.PresentApproval(a, "", "")
 			v.Behind, v.Shown = h.slots.behind(a.NodeID, a.SessionID), &shown
 		}
 		out = append(out, v)

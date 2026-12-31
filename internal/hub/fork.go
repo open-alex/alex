@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -23,7 +24,7 @@ type branching struct {
 	clean  bool           // it may still know something that the owner has removed since
 }
 
-var errNoBranch = refusal(say.Later("这条回答不能分支到新对话"))
+var errNoBranch = feishu.RefusalError(say.Later("这条回答不能分支到新对话"))
 
 // branchAt looks up an answer of the owner's own. What others can read, or take part
 // in, has rights of its own that a new conversation would not have.
@@ -143,7 +144,7 @@ func (b *branching) begin(ctx context.Context, h *Hub, m handoff, topicStamp str
 	if note, err = handoffNote(ctx, h, m); err != nil {
 		return nil, "", nil, err
 	}
-	about := "[分支] 本人从对话《" + scrub(cleanThreadTitle(b.thread.Title)) + "》的上一条回答分出了这条新对话。原对话可能还在继续，那边之后说的和做的这里不知道。文件以工作目录现状为准。"
+	about := "[分支] 本人从对话《" + scrub(feishu.CleanThreadTitle(b.thread.Title)) + "》的上一条回答分出了这条新对话。原对话可能还在继续，那边之后说的和做的这里不知道。文件以工作目录现状为准。"
 	if b.side {
 		about += "这是旁支提问：前面的内容只作参考，不接着做那边没做完的事，也不替它收尾，只答本人在这里问的。那边可能正在改同一个目录，本人没有在这里明确要求时，不改文件，也不做别的有副作用的操作。"
 	}
@@ -245,7 +246,7 @@ type branchView struct {
 }
 
 func (b *branching) view(ctx context.Context, h *Hub) (branchView, error) {
-	v := branchView{From: openedFrom{ID: b.thread.ID, Title: cleanThreadTitle(b.thread.Title)}, Message: b.at.ID}
+	v := branchView{From: openedFrom{ID: b.thread.ID, Title: feishu.CleanThreadTitle(b.thread.Title)}, Message: b.at.ID}
 	for b != nil && len(v.Messages) < shownBefore {
 		list, err := h.store.SaidUpTo(ctx, b.thread.ID, b.at.ID)
 		if err != nil {

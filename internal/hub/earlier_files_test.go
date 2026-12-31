@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 )
 
@@ -16,7 +17,7 @@ import (
 func TestAnEarlierFileThatIsGoneIsLeftOut(t *testing.T) {
 	h := newTestHub(t)
 	dir := t.TempDir()
-	h.assets = NewAssetStore(h.store, dir, 0)
+	h.assets = feishu.NewAssetStore(h.store, dir, 0)
 	file := func(name string) domain.Asset {
 		a, err := h.assets.Store(t.Context(), strings.NewReader(name), name, "text/plain", "", "", domain.VisibilityPrivate)
 		if err != nil {

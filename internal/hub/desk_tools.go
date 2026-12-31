@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 	"github.com/open-alex/alex/internal/store"
@@ -181,7 +182,7 @@ func deskTask(ctx context.Context, h *Hub, asking domain.Thread, raw json.RawMes
 	case w.goesOn:
 		state = "在做"
 	}
-	out := map[string]any{"thread_id": th.ID, "title": plainLabel(cleanThreadTitle(th.Title), 60), "state": state, "waits_for_him": w.goesOn && w.note != "", "link": linkFor(ctx, h, asking)(th.ID, "")}
+	out := map[string]any{"thread_id": th.ID, "title": plainLabel(feishu.CleanThreadTitle(th.Title), 60), "state": state, "waits_for_him": w.goesOn && w.note != "", "link": linkFor(ctx, h, asking)(th.ID, "")}
 	if w.note != "" {
 		out["why"] = w.note
 	}
