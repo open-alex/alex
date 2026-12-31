@@ -79,7 +79,10 @@ export function useChoice(id: string) {
 }
 
 /** 没选就是默认的那一档。 */
-export const tierOf = ({ tier }: Choice, tiers: ModelTier[]) => tier || (tiers.find((t) => t.is_default) ?? tiers[0])?.id || "";
+export function tierOf({ tier }: Choice, tiers: ModelTier[]) {
+  const main = tiers.find(t => t.is_default) ?? tiers[0];
+  return tier || (main?.daily ? "default" : main?.id) || "";
+}
 
 /** 一条对话现在用的是什么。 */
 export type Running = { node?: string; harness: string; model?: string; effort?: string };

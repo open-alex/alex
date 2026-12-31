@@ -113,3 +113,32 @@ for (const reverse of [true, false]) test("设备上报顺序 " + reverse + "，
     await send(page, devices.attic, "交给阁楼", "amber");
   } finally { for (const d of Object.values(devices)) d.leave(); }
 });
+
+test("轻量任务独立选择、撤销和恢复跟随，编辑主选不覆盖并发修改的备用顺序", async ({ page, site, request }) => {
+  await start(request);
+  const study = await connect(site.hub, "study", await pair(request, "study"), { harnesses: catalog("silver", "amber") });
+  const saved = async id => (await (await request.get("/api/v1/tiers")).json()).tiers.find(t => t.id === id).candidates;
+  try {
+    await page.goto("/models");
+    const light = button(page, "更换轻量任务模型");
+    const panel = page.getByRole("dialog");
+    await light.click();
+    await panel.getByRole("radio", { name: /^amber/ }).click();
+    await button(panel, "保存").click();
+    await expect(panel).toBeHidden();
+    expect((await saved("fast"))[0]).toMatchObject({ model: "amber" });
+    expect((await saved("workhorse"))[0].model).toBe("silver");
+    await button(page, "撤销").click();
+    await expect.poll(async () => (await saved("fast"))[0].follow).toBe("default");
+    await button(page, "更换默认模型").click();
+    await panel.getByRole("radio", { name: /^amber/ }).click();
+    const candidates = [...await saved("workhorse"), { harness: "cc", model: "backup" }];
+    expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates } })).ok()).toBeTruthy();
+    await button(panel, "保存").click();
+    await expect(panel).toBeHidden();
+    expect((await saved("workhorse")).map(c => c.model)).toEqual(["amber", "backup"]);
+    expect((await saved("fast"))[0]).toMatchObject({ follow: "default", model: "amber" });
+    await button(page, "撤销").click();
+    await expect.poll(async () => (await saved("workhorse")).map(c => c.model)).toEqual(["silver", "backup"]);
+  } finally { study.leave(); }
+});

@@ -17,7 +17,7 @@ import { useKeyboard } from "@/components/chat/useKeyboard";
 import { usePhone } from "@/components/look/Look";
 import { Head, Item, Line, Menu, Note } from "@/components/look/Menu";
 import { useModelEditor } from "@/components/models/ModelDefaults";
-import { harnessUsable, modelSupport, effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
+import { harnessUsable, modelSupport, supportText, effortShort, effortsForSelection, harnessDisplayName } from "@/components/models/modelUtils";
 import { EMPTY_OVERRIDE, goOn, type Offer, type Quoted } from "@/lib/choice";
 import { sendOnEnter } from "@/lib/composer";
 import { matchHarnessMatrix, nameInEffect, permissionTiers, tierName, tierNote } from "@/lib/permission";
@@ -91,7 +91,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
     useRunner({ tiers: usable, nodes, harnesses: c.available.harnesses, selectedTierId: tierId, override, now });
   const defaults = useModelEditor();
   const main = c.tiers.find(tier => tier.is_default);
-  const primary = main?.candidates[0];
+  const primary = main?.daily ?? main?.candidates[0];
   const [moving, move] = useState(false);
   const changedDefault = session?.FollowsDefault && !choice.tier && !override.harness && !override.model && primary &&
     (session.Harness !== primary.harness || session.Model !== (primary.model || ""));
@@ -441,8 +441,10 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
       );
     if (kind === "model")
       return (
-        <Model key={kind} frame={frame} blocked={cannotPick} noDefault={noDefault} models={catalog?.models ?? []} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
-          source={[harnessDisplayName(effectiveHarness), effectiveNode !== "auto" && effectiveNode].filter(Boolean).join(" · ")}
+        <Model key={kind} frame={frame} blocked={cannotPick} noDefault={noDefault} models={(catalog?.models ?? []).map(m => override.node || now?.node || nodes.length < 2 ? m : {
+          ...m, description: [supportText(nodes, { harness: effectiveHarness, model: m.id }), m.description].filter(Boolean).join(" · "),
+        })} refused={runner?.Capabilities?.refused_models ?? []} usual={defaultModel} value={!now ? override.model : effectiveModel === "default" ? "" : effectiveModel}
+          source={[harnessDisplayName(effectiveHarness), override.node || now?.node].filter(Boolean).join(" · ")}
           efforts={efforts} effort={now ? effectiveEffort : override.effort} onEffort={(to) => choose({ effort: to ? unless(to, usually("effort")) : now ? unless("default", usually("effort")) : "" })}
           onPick={(to) => {
             const id = now ? unless(to || "default", usually("model")) : to;

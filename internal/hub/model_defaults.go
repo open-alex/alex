@@ -10,7 +10,12 @@ import (
 )
 
 func primaryTier(tiers []domain.ModelTier) domain.ModelTier {
-	return tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.IsDefault })]
+	t := tiers[slices.IndexFunc(tiers, func(t domain.ModelTier) bool { return t.IsDefault })]
+	if t.Daily != nil {
+		t.Candidates = slices.Clone(t.Candidates)
+		t.Candidates[0] = *t.Daily
+	}
+	return t
 }
 
 func sharedModels(tiers []domain.ModelTier) domain.ModelTier {
@@ -22,6 +27,9 @@ func sharedModels(tiers []domain.ModelTier) domain.ModelTier {
 func resolvedModels(tiers []domain.ModelTier) []domain.ModelTier {
 	models := sharedModels(tiers).ExecutorModels
 	for _, t := range tiers {
+		if t.Daily != nil && t.Daily.Follow == "executor" {
+			t.Daily.Model = models[t.Daily.Harness]
+		}
 		for i, c := range t.Candidates {
 			if c.Follow == "executor" {
 				t.Candidates[i].Model = models[c.Harness]
@@ -68,7 +76,7 @@ func catalogSupport(nodes []domain.Node, candidates []domain.ModelCandidate) []m
 		var missing []domain.NodeID
 		for _, n := range nodes {
 			cat := catalogOf(n, c.Harness)
-			if unlisted(n, c.Harness) || len(cat.Models) == 0 {
+			if unlisted(n, c.Harness) || len(cat.Models) == 0 || strings.Contains(cat.Source, "fallback") {
 				state[n.ID] = unconfirmed
 				continue
 			}
@@ -102,6 +110,9 @@ func catalogSupport(nodes []domain.Node, candidates []domain.ModelCandidate) []m
 // cooldown, refusal, device restrictions and load, run in the real selector.
 func previewModels(ctx context.Context, h *Hub, tiers []domain.ModelTier) map[string]any {
 	out := map[string]any{}
+	if primaryTier(tiers).Daily != nil {
+		tiers = append(slices.Clone(tiers), domain.ModelTier{ID: "default"})
+	}
 	for _, tier := range tiers {
 		mode := h.defaultTier(ctx)
 		n, c, fell, err := h.resolveTierCandidate(ctx, tier.ID, "", "", nil, domain.Session{PermissionMode: mode}, nil)
@@ -134,7 +145,7 @@ func rememberModel(ctx context.Context, h *Hub, req SendRequest, prior *domain.S
 		inherited = followsDefault(ctx, h, prior.ID)
 	} else if prior == nil && !fallback && req.Model == "" && req.Harness == "" && s.Tier != "" {
 		main := primaryTier(h.GetModelTiers(ctx))
-		inherited = s.Tier == "default" || s.Tier == main.ID
+		inherited = s.Tier == "default" || main.Daily == nil && s.Tier == main.ID
 	}
 	if !inherited {
 		return nil

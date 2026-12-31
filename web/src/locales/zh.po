@@ -8373,6 +8373,7 @@ msgstr "待本人确认"
 
 #: src/components/models/ModelDefaults.tsx
 #: src/pages/KnowledgePage.tsx
+#: src/pages/ModelsPage.tsx
 msgid "待核实"
 msgstr "待核实"
 

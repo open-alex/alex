@@ -680,7 +680,7 @@ func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
 		switch {
 		case errors.Is(err, ErrNoCapable):
 		case it.Tier != "":
-			if _, _, _, err = h.resolveTierModel(ctx, it.Tier, req.NodeName, req.Harness, strings.TrimSpace(req.Model), nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
+			if _, _, _, err = h.resolveTierModel(ctx, it.Tier, req.NodeName, req.Harness, modelPick{strings.TrimSpace(req.Model), req.Effort}, nil, domain.Session{PermissionMode: mode}, among); nobodyWouldAsk(ctx, h, it, mode, err) {
 				err = nil // it has to go out to say so
 			}
 		default:

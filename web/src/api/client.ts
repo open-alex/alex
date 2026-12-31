@@ -658,6 +658,8 @@ export interface ModelCandidate {
 }
 
 export interface ModelTier {
+  daily?: ModelCandidate;
+  references?: boolean;
   executor_models?: Record<string, string>;
   desk_tier?: string;
   id: string;
@@ -1898,6 +1900,8 @@ export const api = {
   refreshNodeCatalog: (nodeId: string) =>
     reqJSON<NodeInfo>(`/api/v1/nodes/${encodeURIComponent(nodeId)}/refresh-catalog`, { method: "POST" }),
   tiers: () => reqJSON<TiersResponse>("/api/v1/tiers"),
+  editModels: (edit: { tier: string; purpose: "daily" | "light" | "exceptions"; before?: ModelCandidate; choice?: ModelCandidate; desk_tier?: string; executor_models?: Record<string, string> }) =>
+    reqJSON<{ tiers: ModelTier[] }>("/api/v1/tiers/choices", { method: "PATCH", body: JSON.stringify(edit) }),
   updateTier: (id: string, tier: ModelTier) =>
     reqJSON<{ tiers: ModelTier[] }>(`/api/v1/tiers/${encodeURIComponent(id)}`, {
       method: "PUT",

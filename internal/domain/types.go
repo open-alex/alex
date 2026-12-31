@@ -380,6 +380,10 @@ type ModelCandidate struct {
 }
 
 type ModelTier struct {
+	// If a purpose-specific tier is also the default, changing the daily
+	// model must leave that purpose (especially independent review) alone.
+	Daily      *ModelCandidate `json:"daily,omitempty"`
+	References bool            `json:"references,omitempty"`
 	// Shared settings live once, on workhorse, even if another tier is the default.
 	ExecutorModels map[HarnessKind]string `json:"executor_models,omitempty"`
 	DeskTier       string                 `json:"desk_tier,omitempty"`

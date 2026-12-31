@@ -41,6 +41,7 @@ func DefaultModelTiers() []domain.ModelTier {
 		},
 		{
 			ID:          "workhorse",
+			References:  true,
 			Name:        say.Later("日常主力"),
 			Description: say.Later("日常对话、代码修改与测试主链路，质量与速度平衡"),
 			IsDefault:   true,
@@ -171,7 +172,8 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 			return nil, fmt.Errorf("unknown model reference %q", c.Follow)
 		}
 		cleanCands = append(cleanCands, domain.ModelCandidate{
-			Follow: c.Follow, Listed: c.Listed,
+			Follow:         c.Follow,
+			Listed:         c.Listed,
 			Harness:        hk,
 			Model:          model,
 			Effort:         effort,
@@ -211,26 +213,19 @@ func (h *Hub) UpdateModelTier(ctx context.Context, tierID string, patch domain.M
 				tiers[i].IsDefault = true
 			}
 		} else if patch.IsDefault {
+			tiers[i].Daily = nil
 			tiers[i].IsDefault = false
 		}
 	}
-	// Guarantee at least one default tier.
-	anyDefault := false
-	for _, t := range tiers {
-		if t.IsDefault {
-			anyDefault = true
-			break
-		}
-	}
-	if !anyDefault {
-		for i := range tiers {
-			if tiers[i].ID == "workhorse" {
-				tiers[i].IsDefault = true
-				break
-			}
-		}
-	}
+	return persistModels(ctx, h, tiers, tierID)
+}
 
+func persistModels(ctx context.Context, h *Hub, tiers []domain.ModelTier, tierID string) ([]domain.ModelTier, error) {
+	for i := range tiers {
+		if tiers[i].ID == "workhorse" {
+			tiers[i].References = true
+		}
+	}
 	if primaryTier(tiers).Candidates[0].Follow == "default" {
 		return nil, fmt.Errorf("a default model cannot follow itself")
 	}
@@ -251,10 +246,12 @@ func (h *Hub) resolveTierCandidate(
 	ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind,
 	reqLabels map[string]string, stay domain.Session, among spots,
 ) (domain.Node, domain.ModelCandidate, bool, error) {
-	return h.resolveTierModel(ctx, tierID, overrideNode, overrideHarness, "", reqLabels, stay, among)
+	return h.resolveTierModel(ctx, tierID, overrideNode, overrideHarness, modelPick{}, reqLabels, stay, among)
 }
 
-func (h *Hub) resolveTierModel(ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind, model string, reqLabels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
+type modelPick struct{ model, effort string }
+
+func (h *Hub) resolveTierModel(ctx context.Context, tierID, overrideNode string, overrideHarness domain.HarnessKind, model modelPick, reqLabels map[string]string, stay domain.Session, among spots) (domain.Node, domain.ModelCandidate, bool, error) {
 	// A tier selects a model, not a different default workstation. Give
 	// an existing session, explicit target and placement labels priority.
 	if stay.NodeID == "" && overrideNode == "" && len(reqLabels) == 0 {
@@ -268,7 +265,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	tierID string,
 	overrideNode string,
 	overrideHarness domain.HarnessKind,
-	overrideModel string,
+	pick modelPick,
 	reqLabels map[string]string,
 	fits func(domain.ModelCandidate, domain.Node) bool,
 	stay domain.Session,
@@ -277,12 +274,8 @@ func (h *Hub) resolveTierCandidateExcluding(
 	tiers := h.GetModelTiers(ctx)
 	var tier *domain.ModelTier
 	if tierID == "" || tierID == "default" {
-		for i := range tiers {
-			if tiers[i].IsDefault {
-				tier = &tiers[i]
-				break
-			}
-		}
+		daily := primaryTier(tiers)
+		tier = &daily
 	} else {
 		for i := range tiers {
 			if tiers[i].ID == tierID {
@@ -328,7 +321,12 @@ func (h *Hub) resolveTierCandidateExcluding(
 	}
 	// Apply exclusions to what will actually be sent, including an
 	// explicit replacement for a removed model in the saved tier.
-	if overrideModel != "" {
+	if pick.effort != "" {
+		for i := range candidates {
+			candidates[i].Effort = canonicalEffort(pick.effort)
+		}
+	}
+	if overrideModel := pick.model; overrideModel != "" {
 		for i := range candidates {
 			candidates[i].Listed = false
 			candidates[i].Model = overrideModel
@@ -392,7 +390,7 @@ func (h *Hub) resolveTierCandidateExcluding(
 	}
 	if mode := stay.PermissionMode; mode != "" {
 		stay.PermissionMode = ""
-		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, overrideModel, reqLabels, fits, stay, among); err == nil {
+		if n, c, _, err := h.resolveTierCandidateExcluding(ctx, tierID, overrideNode, overrideHarness, pick, reqLabels, fits, stay, among); err == nil {
 			why := notThere(n, c.Harness, mode)
 			if why != nil && overrideHarness == "" {
 				why = feishu.RefusalError(say.T("现在没有别的执行器能用。%s", why.Error()))

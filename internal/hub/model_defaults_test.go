@@ -183,3 +183,97 @@ func TestDefaultModelChangesDuringTurn(t *testing.T) {
 		t.Fatalf("%s %q %q", turn.Model, changed.Notice, turn.LedgerBlock)
 	}
 }
+
+func TestDefaultModelQuickEdits(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	a := domain.ModelCandidate{Harness: "cc", Model: "first", AllowedNodeIDs: []domain.NodeID{"mac"}}
+	b := domain.ModelCandidate{Harness: "cc", Model: "next"}
+	tierHas(t, h, "workhorse", a)
+	edit := modelEdit{Purpose: "daily", Tier: "workhorse", Before: a, Choice: b}
+	spare := domain.ModelCandidate{Harness: "pi", Model: "backup"}
+	tierHas(t, h, "workhorse", a, spare)
+	got, err := editModels(ctx, h, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := b
+	want.AllowedNodeIDs = a.AllowedNodeIDs
+	if !reflect.DeepEqual(primaryTier(got).Candidates, []domain.ModelCandidate{want, spare}) || !reflect.DeepEqual(got[3].Candidates[0].InheritedNodeIDs, a.AllowedNodeIDs) {
+		t.Fatal(got)
+	}
+	if _, err = editModels(ctx, h, edit); err == nil {
+		t.Fatal("stale edit replaced newer choice")
+	}
+	if _, err = editModels(ctx, h, modelEdit{Purpose: "exceptions", Tier: "workhorse", Desk: "frontier", Executors: map[domain.HarnessKind]string{"cc": "alternate"}}); err != nil {
+		t.Fatal(err)
+	}
+	tierHas(t, h, "fast", domain.ModelCandidate{Harness: "cc", Follow: "executor"})
+	if h.GetModelTiers(ctx)[3].Candidates[0].Model != "alternate" {
+		t.Fatal("lost executor reference")
+	}
+	for _, id := range []string{"review", "fast"} {
+		if _, err = h.UpdateModelTier(ctx, id, domain.ModelTier{IsDefault: true, Candidates: []domain.ModelCandidate{a, spare}}); err != nil {
+			t.Fatal(err)
+		}
+		edit.Tier = id
+		if _, err = editModels(ctx, h, edit); err != nil {
+			t.Fatal(err)
+		}
+		tiers := h.GetModelTiers(ctx)
+		if primaryTier(tiers).Candidates[0].Model != "next" || sharedModels(tiers).DeskTier != "frontier" {
+			t.Fatal(tiers)
+		}
+		for _, tier := range tiers {
+			if tier.ID == id && !reflect.DeepEqual(tier.Candidates, []domain.ModelCandidate{a, spare}) {
+				t.Fatal("changed a fixed purpose", tier)
+			}
+		}
+	}
+}
+
+func TestDefaultModelKeepsExceptionsAndChecksScope(t *testing.T) {
+	ctx := t.Context()
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	other := newStopDevice(t, h, "other")
+	reportModels(t, h, mac, "first")
+	reportModels(t, h, other, "next")
+	if h.GetFeishuConfig(ctx).DefaultTier != "default" {
+		t.Fatal("new private chat has a fixed tier")
+	}
+	cfg := domain.RuntimeConfig{DefaultHarness: "cc", DefaultModel: "first"}
+	if _, err := h.UpdateRuntimeConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	const classifier = `{"on":false,"candidates":[{"harness":"cc","model":"independent"}]}`
+	if err := h.store.SetSystemState(ctx, classifierKey, classifier); err != nil {
+		t.Fatal(err)
+	}
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: "cc", Model: "first"})
+	old := tell(t, h, "", "第一条", map[string]any{"tier": "workhorse"})
+	mac.done(mac.dispatched(1))
+	waitForCondition(t, 5*time.Second, func() bool { return h.AtRest(ctx, old.ThreadID) }, "first turn")
+	main := domain.ModelCandidate{Harness: "cc", Model: "next", Listed: true}
+	tierHas(t, h, "workhorse", main)
+	if raw, _ := h.store.GetSystemState(ctx, classifierKey); raw != classifier {
+		t.Fatal("classifier overwritten")
+	}
+	if _, _, _, err := h.resolveTierModel(ctx, "default", "", "cc", modelPick{effort: "high"}, nil, domain.Session{}, nil); err == nil {
+		t.Fatal("unavailable effort accepted")
+	}
+	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"thread_id": old.ThreadID, "prompt": "切换", "node": "mac", "harness": "cc", "model": "next", "use_default": true}, viaLocal)
+	if w.Code == 200 || other.count(protocol.MethodDispatchCommand) != 0 || mac.count(protocol.MethodDispatchCommand) != 1 {
+		t.Fatal("moved or dispatched without choosing a capable device")
+	}
+	tell(t, h, "", "命令行例外", map[string]any{"channel": "cli", "node": "mac"})
+	if got := mac.rest(2); got.Model != "first" {
+		t.Fatal(got.Model)
+	}
+	noteModel(ctx, h, domain.Session{NodeID: other.id, Harness: "cc", Model: "next"}, true)
+	tierHas(t, h, "workhorse", main, domain.ModelCandidate{Harness: "cc", Model: "first"})
+	res := tell(t, h, "", "临时备用", map[string]any{"tier": "workhorse"})
+	if got := mac.rest(3); got.Model != "first" || !res.FallbackUsed || !strings.Contains(res.Notice, "备用") || primaryTier(h.GetModelTiers(ctx)).Candidates[0].Model != "next" {
+		t.Fatal(got.Model, res.Notice)
+	}
+}

@@ -104,7 +104,7 @@ var askOverhead = map[domain.HarnessKind]int{
 // that adds little to a question and has a device. Whoever had the conversation, the
 // owner reads in the settings who gets what he said.
 func titleCandidate(ctx context.Context, h *Hub) (c ClassifierCandidate, node domain.NodeID, ok bool) {
-	n, choice, _, err := h.resolveTierCandidateExcluding(ctx, "fast", "", "", "", nil, func(m domain.ModelCandidate, _ domain.Node) bool {
+	n, choice, _, err := h.resolveTierCandidateExcluding(ctx, "fast", "", "", modelPick{}, nil, func(m domain.ModelCandidate, _ domain.Node) bool {
 		overhead, known := askOverhead[m.Harness]
 		return known && overhead <= titleOverhead
 	}, domain.Session{NodeID: defaultNode(ctx, h, "", "", nil)}, nil)

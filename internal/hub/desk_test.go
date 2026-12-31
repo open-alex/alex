@@ -162,7 +162,8 @@ func TestDeskHandsOutThreeThingsAndHearsOfEach(t *testing.T) {
 	r := newDeskRig(t, domain.HarnessCodex, domain.HarnessCC)
 	res := r.says("这三件分别做掉，做完告诉我：手册、账单、海报", nil)
 	first := r.turn(1)
-	if first.Harness != domain.HarnessCodex || first.Effort != "high" {
+	daily := primaryTier(r.h.GetModelTiers(t.Context())).Candidates[0]
+	if first.Harness != daily.Harness || first.Model != daily.Model || first.Effort != daily.Effort {
 		t.Fatalf("%s %s sits at the desk", first.Harness, first.Effort)
 	}
 	r.told(first, "你是本人的总台", "就是这一轮的这句")

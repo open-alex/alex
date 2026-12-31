@@ -28,7 +28,9 @@ func refusedKey(node domain.NodeID, runs domain.HarnessKind) string {
 // was refused, "go on" would only fail once more, so the tier picks another one.
 func tierFor(ctx context.Context, h *Hub, req SendRequest, runs domain.HarnessKind, last *domain.Session) string {
 	tier := strings.TrimSpace(req.Tier)
-	if last == nil && tier == "" && runs == "" && req.Model == "" && (req.Channel == "cli" || req.Channel == "web") {
+	// An explicit "auto" asks for any usable executor, including one
+	// outside the configured chain. Omitting it inherits the daily choice.
+	if last == nil && tier == "" && req.Harness == "" && req.Model == "" && (req.Channel == "cli" || req.Channel == "web") {
 		cfg := h.GetRuntimeConfig(ctx)
 		if cfg.DefaultHarness == "" && cfg.DefaultModel == "" && cfg.DefaultEffort == "" {
 			return "default"

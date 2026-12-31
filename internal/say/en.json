@@ -1,4 +1,5 @@
 {
+  "主选在可用设备上暂时无法接手，本次使用备用模型 %s。": "The first choice is unavailable on eligible devices. Using fallback %s for this turn.",
   "%s 不支持所选型号或思考强度，请更换模型或选择其他设备": "%s does not support this model or reasoning effort. Choose another model or device.",
   "默认模型或对话已变，请刷新后重新选择": "The default model or conversation has changed. Refresh and choose again.",
   "请先选择支持默认模型的设备": "Choose a device that supports the default model first.",

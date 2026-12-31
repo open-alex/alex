@@ -22,6 +22,7 @@ import {
   formatTokens,
   harnessDisplayName,
   healthBadgeMeta,
+  modelSupport,
   resolveCandidateModelLabel,
   resolveCatalog,
 } from "@/components/models/modelUtils";
@@ -93,8 +94,10 @@ export function ModelsPage() {
 
   const tierStates = tiers.map(tier => {
     const preview = tiersQ.data?.preview?.[tier.id];
+    const on = nodes.find(n => n.ID === preview?.node);
     const avail = !preview?.candidate ? { tone: "danger" as const, label: t`暂无可用` }
       : preview.fallback ? { tone: "warning" as const, label: t`使用备用模型` }
+      : on && modelSupport(on, preview.candidate) !== "yes" ? { tone: "warning" as const, label: t`待核实` }
       : { tone: "success" as const, label: t`主选可用` };
     return { tier, avail };
   });
@@ -141,84 +144,83 @@ export function ModelsPage() {
               <details>
                 <summary className="cursor-pointer px-1 text-[13px] font-semibold">{t`高级设置`}</summary>
                 <div className="mt-3">
-              {/* 5. 4 Model Tiers list */}
-              <Card>
-                <CardHeader
-                  title={t`多层模型档位`}
-                  description={t`点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。`}
-                />
-                <CardContent>
-                  <div className="divide-y divide-[var(--hairline)]">
-                    {tierStates.map(({ tier, avail }) => {
-                      const primary = tier.candidates[0];
-                      const backups = tier.candidates.slice(1);
-                      return (
-                        <button
-                          key={tier.id}
-                          type="button"
-                          onClick={() => setEditingTier(tier)}
-                          data-tier-row={tier.id}
-                          className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left transition-colors first:pt-0 last:pb-0 hover:bg-[var(--fill)]/50"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tier.name}</span>
-                              <span className="font-mono text-[11px] text-[var(--ink-3)]">{tier.id}</span>
-                              {tier.is_default && <Badge size="sm" tone="info">{t`默认`}</Badge>}
-                              <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
-                            </div>
-                            <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
-                            {tier.candidates.some(available.blocked) && <div className="text-[12px] text-[var(--attention-fg)]">{t`派发时跳过已移除的候选。`}</div>}
-                            {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
-                              {primary && (
-                                <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">
-                                  <ExecutorLogo executor={primary.harness} size="xs" variant="glyph" />
-                                  <span className="font-medium">{t`主选`}</span>
-                                  <span>{harnessDisplayName(primary.harness)}</span>
-                                  <span className="text-[var(--ink-3)]">·</span>
-                                  <span className="font-mono">{resolveCandidateModelLabel(primary, nodes)}</span>
-                                  <span className="text-[var(--ink-3)]">·</span>
-                                  <span>{effortShort(primary.effort)}</span>
-                                  {candidateNodeLabels(primary.allowed_node_ids, nodes) && (
-                                    <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
-                                      {candidateNodeLabels(primary.allowed_node_ids, nodes)}
+                  <Card>
+                    <CardHeader
+                      title={t`多层模型档位`}
+                      description={t`点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。`}
+                    />
+                    <CardContent>
+                      <div className="divide-y divide-[var(--hairline)]">
+                        {tierStates.map(({ tier, avail }) => {
+                          const primary = tier.candidates[0];
+                          const backups = tier.candidates.slice(1);
+                          return (
+                            <button
+                              key={tier.id}
+                              type="button"
+                              onClick={() => setEditingTier(tier)}
+                              data-tier-row={tier.id}
+                              className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left transition-colors first:pt-0 last:pb-0 hover:bg-[var(--fill)]/50"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tier.name}</span>
+                                  <span className="font-mono text-[11px] text-[var(--ink-3)]">{tier.id}</span>
+                                  {tier.is_default && <Badge size="sm" tone="info">{t`默认`}</Badge>}
+                                  <Badge size="sm" tone={avail.tone} dot>{avail.label}</Badge>
+                                </div>
+                                <div className="mt-0.5 text-[12px] text-[var(--ink-3)]">{tier.description}</div>
+                                {tier.candidates.some(available.blocked) && <div className="text-[12px] text-[var(--attention-fg)]">{t`派发时跳过已移除的候选。`}</div>}
+                                {tier.id === "fast" && titles && <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{titles}</div>}
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                                  {primary && (
+                                    <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[11.5px] text-[var(--ink)]">
+                                      <ExecutorLogo executor={primary.harness} size="xs" variant="glyph" />
+                                      <span className="font-medium">{t`主选`}</span>
+                                      <span>{harnessDisplayName(primary.harness)}</span>
+                                      <span className="text-[var(--ink-3)]">·</span>
+                                      <span className="font-mono">{resolveCandidateModelLabel(primary, nodes)}</span>
+                                      <span className="text-[var(--ink-3)]">·</span>
+                                      <span>{effortShort(primary.effort)}</span>
+                                      {candidateNodeLabels(primary.allowed_node_ids, nodes) && (
+                                        <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
+                                          {candidateNodeLabels(primary.allowed_node_ids, nodes)}
+                                        </span>
+                                      )}
                                     </span>
                                   )}
-                                </span>
-                              )}
-                              {backups.map((b, bi) => {
-                                const bScope = candidateNodeLabels(b.allowed_node_ids, nodes);
-                                return (
-                                  <span
-                                    key={bi}
-                                    className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[11px] text-[var(--ink-3)]"
-                                  >
-                                    <ExecutorLogo executor={b.harness} size="xs" variant="glyph" muted />
-                                    <span>{t`备#${bi + 2}`}</span>
-                                    <span>{harnessDisplayName(b.harness)}</span>
-                                    <span>·</span>
-                                    <span className="font-mono">{b.model || t`默认`}</span>
-                                    <span>·</span>
-                                    <span>{effortShort(b.effort)}</span>
-                                    {bScope && (
-                                      <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]">
-                                        {bScope}
+                                  {backups.map((b, bi) => {
+                                    const bScope = candidateNodeLabels(b.allowed_node_ids, nodes);
+                                    return (
+                                      <span
+                                        key={bi}
+                                        className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[11px] text-[var(--ink-3)]"
+                                      >
+                                        <ExecutorLogo executor={b.harness} size="xs" variant="glyph" muted />
+                                        <span>{t`备#${bi + 2}`}</span>
+                                        <span>{harnessDisplayName(b.harness)}</span>
+                                        <span>·</span>
+                                        <span className="font-mono">{b.model || t`默认`}</span>
+                                        <span>·</span>
+                                        <span>{effortShort(b.effort)}</span>
+                                        {bScope && (
+                                          <span className="rounded bg-[var(--sunken)] px-1.5 py-0.5 text-[10px] text-[var(--ink-2)]">
+                                            {bScope}
+                                          </span>
+                                        )}
                                       </span>
-                                    )}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          </div>
-                          <ChevronRight className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
-                        </button>
-                      );
-                    })}
-                    <ModelExceptions tiers={tiers} nodes={nodes} />
-                  </div>
-                </CardContent>
-              </Card>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                              <ChevronRight className="size-4 shrink-0 text-[var(--ink-3)]" strokeWidth={1.75} />
+                            </button>
+                          );
+                        })}
+                        <ModelExceptions tiers={tiers} nodes={nodes} />
+                      </div>
+                    </CardContent>
+                  </Card>
 
                 </div>
               </details>

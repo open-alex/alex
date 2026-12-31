@@ -15,35 +15,37 @@ const describe = (c: ModelCandidate) => [harnessDisplayName(c.harness), label(c)
 
 export function useModelEditor() {
   const qc = useQueryClient();
-  const [editing, edit] = useState<ModelTier>();
-  const [undo, setUndo] = useState<ModelTier>();
+  type Edit = { tier: string; purpose: "daily" | "light"; before: ModelCandidate };
+  const [editing, edit] = useState<Edit>();
+  const [undo, setUndo] = useState<Edit & { choice: ModelCandidate }>();
   const save = useMutation({
-    mutationFn: (tier: ModelTier) => api.updateTier(tier.id, tier),
-    onSuccess: async ({ tiers }) => {
+    mutationFn: (request: Edit & { choice: ModelCandidate }) => api.editModels(request),
+    onSuccess: async ({ tiers }, request) => {
       qc.setQueryData<TiersResponse>(["tiers"], old => old && { ...old, tiers });
-      setUndo(editing);
+      setUndo(editing && { ...request, before: request.choice, choice: request.before });
       edit(undefined);
       await qc.invalidateQueries({ queryKey: ["tiers"] });
     },
   });
   return {
-    edit: (tier: ModelTier) => { save.reset(); edit(tier); },
+    edit: (tier: ModelTier, light = false) => {
+      save.reset();
+      edit({ tier: tier.id, purpose: light ? "light" : "daily", before: (!light && tier.daily) || tier.candidates[0]! });
+    },
     receipt: !editing && undo && <div role="status" className="flex flex-wrap items-center gap-2 py-1 text-xs">
-      {undo.id === "fast" && !undo.is_default ? t`已更新轻量任务模型` : t`已更新默认模型`}
+      {undo.purpose === "light" ? t`已更新轻量任务模型` : t`已更新默认模型`}
       <button type="button" className="underline" disabled={save.isPending} onClick={() => save.mutate(undo)}>{t`撤销`}</button>
       {save.error?.message}
     </div>,
-    dialog: (nodes: NodeInfo[]) => editing && <ModelEditor tier={editing} nodes={nodes} pending={save.isPending} error={save.error?.message} close={() => edit(undefined)} save={save.mutate} />,
+    dialog: (nodes: NodeInfo[]) => editing && <ModelEditor original={editing.before} light={editing.purpose === "light"} nodes={nodes} pending={save.isPending} error={save.error?.message} close={() => edit(undefined)} save={choice => save.mutate({ ...editing, choice })} />,
   };
 }
 
-function ModelEditor({ tier, nodes, pending, error, close, save }: {
-  tier: ModelTier; nodes: NodeInfo[]; pending: boolean; error?: string; close: () => void; save: (tier: ModelTier) => void;
+function ModelEditor({ original, light, nodes, pending, error, close, save }: {
+  original: ModelCandidate; light: boolean; nodes: NodeInfo[]; pending: boolean; error?: string; close: () => void; save: (choice: ModelCandidate) => void;
 }) {
-  const original = tier.candidates[0]!;
   const [choice, set] = useState(original);
   const [search, find] = useState("");
-  const light = tier.id === "fast" && !tier.is_default;
   const pool = inScope(nodes, { harness: original.harness, allowed_node_ids: original.allowed_node_ids });
   const harnesses = allDiscoveredHarnesses(pool).sort((a, b) => Number(b === original.harness) - Number(a === original.harness) || a.localeCompare(b));
   const rows = harnesses.flatMap(harness => {
@@ -54,7 +56,7 @@ function ModelEditor({ tier, nodes, pending, error, close, save }: {
     });
   }).filter(c => (c.model + " " + harnessDisplayName(c.harness)).toLowerCase().includes(search.trim().toLowerCase()));
   const levels = effortsForSelection(resolveCatalog(pool, "", choice.harness), choice.model || "");
-  const submit = () => save({ ...tier, candidates: [{ ...choice, allowed_node_ids: original.allowed_node_ids }, ...tier.candidates.slice(1)] });
+  const submit = () => save(choice);
   return <Dialog open title={light ? t`轻量任务` : t`更换默认模型`} onOpenChange={open => { if (!open && !pending) close(); }}
     description={light ? t`只更改轻量任务。备用顺序和设备范围保持不变。` : t`新对话和跟随默认的新任务会使用所选模型。已有对话和单独设置的用途保持不变。`}
     footer={<><Button variant="secondary" onClick={close} disabled={pending}>{t`取消`}</Button>
@@ -87,8 +89,8 @@ export function ModelDefaults({ data, nodes, manage }: { data: TiersResponse; no
   const main = data.tiers.find(tier => tier.is_default)!;
   const light = data.tiers.find(tier => tier.id === "fast")!;
   const shared = data.tiers.find(tier => tier.id === "workhorse")!;
-  const first = main.candidates[0]!, small = light.candidates[0]!;
-  const preview = data.preview?.[main.id];
+  const first = main.daily ?? main.candidates[0]!, small = light.candidates[0]!;
+  const preview = data.preview?.[main.daily ? "default" : main.id];
   const tierName = (id?: string) => data.tiers.find(tier => tier.id === id)?.name ?? t`跟随默认模型`;
   const cli = data.cli_choice;
   return <Card><CardContent>
@@ -108,20 +110,20 @@ export function ModelDefaults({ data, nodes, manage }: { data: TiersResponse; no
       </details>
       {preview?.reason && <div className="break-words text-[var(--attention-fg)]">{preview.reason}</div>}
       {preview?.fallback && preview.candidate && <div className="text-[var(--attention-fg)]">{t`主选暂不可用，预计使用备用模型 ${describe(preview.candidate)}`}</div>}
-      <details><summary className="cursor-pointer">{t`适用于新对话和新任务`} · {t`查看例外`}</summary>
+      <details open={!shared.references}><summary className="cursor-pointer">{t`适用于新对话和新任务`} · {t`查看例外`}</summary>
         <div className="mt-2 grid gap-1 break-words text-[var(--ink-2)]">
           <div>{t`总台`} · {tierName(shared.desk_tier)}</div>
           <div>{t`本人私聊`} · {tierName(data.private_tier)}</div>
           <div>CLI · {cli && (cli.harness || cli.model || cli.effort) ? describe(cli) : t`跟随默认模型`}</div>
-          {data.tiers.filter(tier => !tier.is_default && tier.candidates[0]?.follow !== "default").map(tier =>
+          {data.tiers.filter(tier => (!tier.is_default || tier.daily) && tier.candidates[0]?.follow !== "default").map(tier =>
             <div key={tier.id}>{tier.name} · {describe(tier.candidates[0]!)}</div>)}
           <div>{t`保留原有选择和设备限制。分类器与独立审查使用各自的设置。`}</div>
         </div>
       </details>
       <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] pt-3">
         <span>{t`轻量任务`}</span>
-        <span className="min-w-0 flex-1 break-all text-[var(--ink-2)]">{small.follow === "default" || light.is_default ? t`跟随默认模型` : describe(small)}</span>
-        <Button variant="secondary" size="sm" aria-label={t`更换轻量任务模型`} onClick={() => editor.edit(light)}>{t`更换`}</Button>
+        <span className="min-w-0 flex-1 break-all text-[var(--ink-2)]">{small.follow === "default" || (light.is_default && !light.daily) ? t`跟随默认模型` : describe(small)}</span>
+        <Button variant="secondary" size="sm" aria-label={t`更换轻量任务模型`} onClick={() => editor.edit(light, true)}>{t`更换`}</Button>
       </div>
       <div className="flex items-center justify-between gap-2"><span>{t`备用模型`}</span>
         <span className="flex-1 text-[var(--ink-2)]">{t`已设置 ${main.candidates.length - 1} 个`}</span>
@@ -137,9 +139,9 @@ export function ModelExceptions({ tiers, nodes }: { tiers: ModelTier[]; nodes: N
   const shared = tiers.find(tier => tier.id === "workhorse")!;
   const qc = useQueryClient();
   const [draft, change] = useState<Pick<ModelTier, "desk_tier" | "executor_models">>();
-  const models = draft?.executor_models ?? shared.executor_models ?? {};
+  const models = { ...shared.executor_models, ...draft?.executor_models };
   const save = useMutation({
-    mutationFn: () => api.updateTier(shared.id, { ...shared, ...draft }),
+    mutationFn: () => api.editModels({ tier: shared.id, purpose: "exceptions", ...draft }),
     onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["tiers"] }); change(undefined); },
   });
   const input = "min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-1.5";
@@ -153,7 +155,7 @@ export function ModelExceptions({ tiers, nodes }: { tiers: ModelTier[]; nodes: N
     <strong className="mt-2">{t`执行器默认型号`}</strong>
     {[...new Set([...allDiscoveredHarnesses(nodes), ...Object.keys(models)])].map(h => <label key={h} className="flex items-center gap-3">
       <span className="w-28">{harnessDisplayName(h)}</span>
-      <select className={input} value={models[h] || ""} onChange={e => change({ ...draft, executor_models: { ...models, [h]: e.target.value } })}>
+      <select className={input} value={models[h] || ""} onChange={e => change({ ...draft, executor_models: { ...draft?.executor_models, [h]: e.target.value } })}>
         <option value="">{t`随设备默认`}</option>
         {[...new Set([models[h], ...(resolveCatalog(nodes, "", h)?.models ?? []).map(m => m.id)])].filter(Boolean).map(id => <option key={id} value={id}>{id}</option>)}
       </select>

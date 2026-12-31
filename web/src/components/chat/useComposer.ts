@@ -45,7 +45,9 @@ export function useComposer({ id, permission, session, sessionNode, problem }: B
   // Where the owner wants to be asked, Antigravity hands over to somebody who does.
   const stays = !choice.tier && !(mode === "default" && session?.Harness === "agy") && session;
   const now = session && !choice.tier ? runsOn(session, nodes) : undefined;
-  const usable = tiersIn(mode, available.tiers(tiers));
+  const effective = tierId === "default" ? tiers.map(tier => tier.daily && tier.is_default
+    ? { ...tier, candidates: [tier.daily, ...tier.candidates.slice(1)] } : tier) : tiers;
+  const usable = tiersIn(mode, available.tiers(effective));
   const runs = whoRuns(nodes, usable, tierId, {
     mode,
     harness: override.harness || (stays && stays.Harness) || "",
