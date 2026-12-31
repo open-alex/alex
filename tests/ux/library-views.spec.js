@@ -26,6 +26,12 @@ for (const width of [390, 1440]) {
       (await page.getByRole("button", { name: "目录", exact: true }).count())
     )
       await page.getByRole("button", { name: "目录", exact: true }).click();
+    const directory = page.getByRole("region", { name: "知识目录" });
+    await page.getByLabel("搜索知识").fill("没有这篇");
+    await expect(directory).toContainText("未找到匹配内容");
+    await directory.getByRole("button", { name: "清除搜索", exact: true }).click();
+    await expect(page.getByLabel("搜索知识")).toHaveValue("");
+    await expect(directory.getByRole("button", { name: /移动端回归/ })).toBeVisible();
     await page.getByLabel("搜索知识").fill("版本");
     await page.getByRole("button", { name: /版本交付/ }).click();
     const paper = page.locator("[data-wiki-article]");

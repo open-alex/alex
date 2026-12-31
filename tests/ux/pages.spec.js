@@ -22,7 +22,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
           await expect(head.getByRole("button", { name: "配对设备" })).toBeInViewport();
         } else {
           const mark = await head.locator("svg").first().boundingBox();
-          const preferences = ["/settings", "/models", "/channels", "/projects", "/repositories", "/results"].includes(path);
+          const preferences = ["/settings", "/models", "/channels", "/projects", "/repositories", "/results", "/knowledge", "/automations", "/telemetry", "/health"].includes(path);
           const { height, y } = await head.boundingBox();
           marks.push({ path, x: mark.x, y: mark.y + mark.height / 2 - (y + height / 2) });
           expect(height, path).toBe(preferences ? 56 : width === 390 ? 52 : 48);

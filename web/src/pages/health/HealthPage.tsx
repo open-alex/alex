@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "@/pages/preferences.css";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -25,6 +27,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { reqJSON, webHeaders } from "@/api/client";
+import { IconButton } from "@/components/affect/icon-button-clean";
 import { PageHead } from "@/components/shell/PageHead";
 import {
   checks,
@@ -102,7 +105,7 @@ function Meter({ value }: { value: Value }) {
   ) : (
     <div className="hv-meter">
       <span>
-        <i style={{ width: value + "%", background: value > 90 ? "var(--attention)" : "#809ece" }} />
+        <i style={{ width: value + "%", background: value > 90 ? "var(--attention)" : "var(--working)" }} />
       </span>
       {Math.round(value)}%
     </div>
@@ -316,7 +319,7 @@ export function HealthPage() {
     </div>
   );
   return (
-    <div className="hv flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page hv flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHead
         path="/health"
         note={
@@ -333,9 +336,7 @@ export function HealthPage() {
           )
         }
       >
-        <button aria-label={t`刷新`} onClick={() => void result.refetch()}>
-          <RefreshCw size={15} />
-        </button>
+        <IconButton label={t`刷新`} icon={<RefreshCw size={15} />} onClick={() => void result.refetch()} />
         <div className="hv-desktop">{range}</div>
       </PageHead>
       <div className="page-body">

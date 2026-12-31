@@ -12994,6 +12994,7 @@ msgstr "Dismiss"
 #: src/components/chat/Composer.tsx
 #: src/components/look/Menu.tsx
 #: src/components/shell/Tree.tsx
+#: src/pages/KnowledgePage.tsx
 #: src/pages/RepositoriesPage.tsx
 #: src/pages/ResultsPage.tsx
 msgid "清除搜索"

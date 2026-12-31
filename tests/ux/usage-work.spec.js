@@ -99,9 +99,11 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
           expect.soft(costs, group).toContain(paid ? "0.125000" : "");
           expect.soft(costs, group).not.toContain("0.000000");
         }
-        await page.getByLabel("谁发起的").selectOption("schedule");
+        await page.getByRole("combobox", { name: "谁发起的" }).click();
+        await page.getByRole("option", { name: "定时任务", exact: true }).click();
         await expect(section.locator("[data-usage-work]")).toHaveCount(0);
-        await page.getByLabel("谁发起的").selectOption("owner");
+        await page.getByRole("combobox", { name: "谁发起的" }).click();
+        await page.getByRole("option", { name: "你", exact: true }).click();
         await expect(work).toContainText("603");
         await expect(appendix).toContainText("62 Token");
         await work.getByRole("link").click();
