@@ -116,9 +116,26 @@ const deskColumns = `id,key,kind,thread_id,title,text,urgent,picks,state,note,tu
 
 const deskWorkKey = "desk-work:"
 
-// MarkDeskWork distinguishes the turn that took on work from earlier direct answers.
-func (s *Store) MarkDeskWork(ctx context.Context, turn string) error {
-	return s.SetSystemState(ctx, deskWorkKey+turn, "1")
+// MarkDeskWork checks the original input, not a later follow-up or an
+// inbox item carried by a wake. A timer must still point to the unanswered
+// turn it was started for. Only file changes can arrive with the final reply.
+func (s *Store) MarkDeskWork(ctx context.Context, sid domain.SessionID, command string, editing bool) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO system_state(key,value)
+ SELECT '`+deskWorkKey+`'||i.id,'1' FROM instructions i
+ JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id')
+ JOIN desk_events e ON e.key='said:'||m.external_msg_id
+ WHERE i.session_id=?1 AND i.delivery='sent' AND i.status='in_flight' AND (i.id=?2 OR ?2='')
+ AND (?3 OR coalesce(json_extract(i.item,'$.reply_message_id'),'')='')
+ AND json_extract(i.item,'$.stop_requested_at') IS NULL AND m.sender_type='user' AND m.recalled=0
+ AND EXISTS(SELECT 1 FROM system_state WHERE key='owner-word:'||m.id)
+ AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='`+repeatedKey+`'||m.id)
+ AND NOT EXISTS(SELECT 1 FROM desk_tasks WHERE event_id=e.id AND thread_id<>'')
+ ORDER BY i.rowid DESC LIMIT 1`, sid, command, editing)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // DeskSaidKey is the key of the owner's words, by the number their sender gave them.

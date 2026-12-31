@@ -379,6 +379,11 @@ func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.Dispa
 	p.Desk = h.nodes.hasDesk(node)
 	deskTurnsOver(ctx, h, p.ThreadID)
 	with := deskWords(ctx, h, *p)
+	if len(with) != 0 {
+		if entry, _ := h.store.OwnerWord(ctx, with[0]); entry != "" {
+			watchSeat(h, p.ThreadID, p.SessionID, p.CommandID)
+		}
+	}
 	open, err := deskOpen(ctx, h)
 	if err != nil {
 		return

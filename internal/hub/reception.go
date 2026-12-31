@@ -3,9 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -51,35 +49,53 @@ func leftSeat(ctx context.Context, h *Hub, tid domain.ThreadID) error {
 	return h.store.SetSystemState(ctx, seatsKey, string(raw))
 }
 
-// Taking an order, finding where it belongs and settling the inbox are
-// reception. The first actual tool step moves the work to its own page.
+// A quick lookup can be answered in place. Even a silent turn gives up
+// the seat after this long, unless it has already handed the order off.
+var seatWorkAfter = time.Minute
+
+func watchSeat(h *Hub, tid domain.ThreadID, sid domain.SessionID, command string) {
+	time.AfterFunc(seatWorkAfter, func() {
+		if err := leaveForWork(context.Background(), h, tid, sid, command, false); err != nil {
+			deviceLog.Printf("front desk: %v", err)
+		}
+	})
+}
+
+// Match file operations, never the command line or a substring such as
+// "write" in write_stdin or TodoWrite.
+func editsFile(run domain.ToolRun) bool {
+	switch run.Kind {
+	case "thinking", "command", "search":
+		return false
+	case "file_change", "fileChange", "edit", "write", "patch":
+		return true
+	}
+	switch strings.ToLower(protocol.BareToolName(run.Tool)) {
+	case "edit", "multiedit", "multi_edit", "notebookedit", "notebook_edit", "edit_file", "editfile",
+		"write", "write_file", "writefile", "write_to_file", "alex_write_file_scoped",
+		"patch", "apply_patch", "applypatch", "filechange", "file_change",
+		"replace", "replace_in_file", "replace_string_in_file", "multi_replace_string_in_file", "str_replace":
+		return true
+	}
+	return false
+}
+
 func startsDeskWork(ctx context.Context, h *Hub, run domain.ToolRun, command string) error {
-	if run.Kind == "thinking" || !isDesk(ctx, h, run.ThreadID) {
+	if !editsFile(run) {
 		return nil
 	}
-	name := strings.ToLower(protocol.BareToolName(run.Tool))
-	if tool, ok := protocol.LookupBuiltin(name); ok && tool.Offer == protocol.DeskOnly {
+	return leaveForWork(ctx, h, run.ThreadID, run.SessionID, command, true)
+}
+
+func leaveForWork(ctx context.Context, h *Hub, tid domain.ThreadID, sid domain.SessionID, command string, editing bool) error {
+	if !isDesk(ctx, h, tid) {
 		return nil
 	}
-	switch name {
-	case "reasoning", protocol.ChoiceTool, protocol.FormerAskTool, ownerRequestTool,
-		recapTool, "alex_thread_search", "alex_mission_status", "alex_session_send":
-		return nil
-	}
-	turn, err := h.store.SpokenTurn(ctx, run.SessionID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	ok, err := h.store.MarkDeskWork(ctx, sid, command, editing)
+	if err != nil || !ok {
 		return err
 	}
-	if turn.Entry == "" || command != "" && command != turn.Command {
-		return nil // a wake or a late event from another turn
-	}
-	if err := h.store.MarkDeskWork(ctx, turn.Command); err != nil {
-		return err
-	}
-	if err := leaveSeat(ctx, h, run.ThreadID); err != nil {
+	if err := leaveSeat(ctx, h, tid); err != nil {
 		return err
 	}
 	// A fresh seat also receives inbox news before the owner speaks again.

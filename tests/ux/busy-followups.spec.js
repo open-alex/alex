@@ -12,6 +12,7 @@ const earlier = "我先核对当前分支。";
 const later = "两个节点的提交一致。";
 const before = "git status";
 const after = "git log";
+const edit = { id: "change", kind: "file", tool: "file_change", target: "version.txt" };
 
 // Use the device protocol so we can put two otherwise adjacent commands on opposite sides of a send.
 async function begin(page, request, site, desk, width, { home = desk, work = true } = {}) {
@@ -73,14 +74,17 @@ async function begin(page, request, site, desk, width, { home = desk, work = tru
   if (!work) {
     await expect(page.locator("main [data-doing]")).toContainText(earlier);
   } else if (home && desk) {
-    report("tool.started", { id: "t1", kind: "command", tool: "shell", target: before });
+    tool("t1", before);
+    await expect(page.locator("[data-doing] [data-steps]")).toContainText(before);
+    await expect(page.locator("[data-task-card]")).toHaveCount(0);
+    report("tool.started", edit);
     const card = page.locator("[data-timeline] [data-task-card]");
     await expect(card).toHaveCount(1);
     await expect(card.getByRole("link")).toHaveAttribute("href", "/c/" + first.thread_id);
     await expect(card.getByRole("button", { name: "停下" })).toBeVisible();
     await expect(page.locator("[data-timeline] [data-steps]")).toHaveCount(0);
     await capture(page, "started");
-    report("tool.completed", { id: "t1", kind: "command", tool: "shell", target: before, status: "ok" });
+    report("tool.completed", { ...edit, status: "ok" });
   } else {
     tool("t1", before);
     if (home) await expect(page.locator("[data-task-card]")).toContainText("1 步");
@@ -89,11 +93,11 @@ async function begin(page, request, site, desk, width, { home = desk, work = tru
   return { device, first, say, start, end, tool, report, steers };
 }
 
-test("总台开工即离座，首页留一张卡，下一条接待新问题", async ({ page, request, site }) => {
+test("总台查分支时原地回答，开始改文件即离座，下一条接待新问题", async ({ page, request, site }) => {
   const { device, first, say, start, end, steers } = await begin(page, request, site, true, 1440);
   try {
     await page.reload();
-    await expect(page.locator("[data-task-card]")).toContainText("1 步");
+    await expect(page.locator("[data-task-card]")).toContainText("2 步");
     await say(extra, false);
     const next = await start();
     expect(next.desk).toBe(true);
@@ -116,6 +120,9 @@ test("总台开工即离座，首页留一张卡，下一条接待新问题", as
     await expect(page.locator("[data-timeline] [data-task-card], [data-timeline] [data-steps]")).toHaveCount(0);
     expect(steers).toEqual([]);
     await capture(page, "rotation");
+    await result.locator("[data-f=proc]").click();
+    await expect(page).toHaveURL(new RegExp("/c/" + first.thread_id + "[?]reply="));
+    await expect(page.locator("[data-steps]").first()).toContainText(before);
   } finally { device.leave(); }
 });
 
@@ -209,7 +216,7 @@ for (const [width, draft] of [[390, false], [1440, false], [1440, true]]) for (c
 
 for (const desk of [true, false]) {
   test((desk ? "总台" : "对话") + " 排队中只把手动选择的那句插话，另一句可以撤回", async ({ page, request, site }) => {
-    const { device, first, say, end, steers, tool } = await begin(page, request, site, desk, desk ? 1440 : 390, { work: !desk });
+    const { device, first, say, end, steers, report } = await begin(page, request, site, desk, desk ? 1440 : 390, { work: !desk });
     try {
       const correction = "先说两个节点的分支名";
       await say(extra);
@@ -226,7 +233,8 @@ for (const desk of [true, false]) {
       await expect(queue).toHaveCount(0);
       await expect(page.locator("main textarea:visible")).toHaveValue(extra);
       if (desk) {
-        tool("t1", before);
+        report("tool.started", edit);
+        report("tool.completed", { ...edit, status: "ok" });
         await expect(page.locator("[data-timeline] [data-task-card]")).toHaveCount(1);
         await expect(page.locator("[data-timeline] [data-run-part]")).toHaveCount(0);
       }

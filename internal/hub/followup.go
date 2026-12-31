@@ -903,6 +903,12 @@ func (h *Hub) endTurn(ctx context.Context, ev protocol.NodeEventParams, th domai
 	if err := h.store.NoteFiles(ctx, commandID(meta.ID, meta.Command), sess.ID, did.Files); err != nil {
 		return err
 	}
+	// Some executors report changed files only with their final event.
+	if len(did.Files) > 0 && meta.Command != "" {
+		if err := leaveForWork(ctx, h, th.ID, sess.ID, meta.Command, true); err != nil {
+			return err
+		}
+	}
 	windingUp(h, th.ID, 1)
 	err := h.finishTurn(ctx, ev, th, sess, meta)
 	windingUp(h, th.ID, -1)
