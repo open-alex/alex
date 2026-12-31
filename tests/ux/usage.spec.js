@@ -9,18 +9,27 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
 const foot = (page) => page.getByTitle("查看可观测", { exact: true });
 
-let office;
+let office, answers;
 test.beforeEach(async ({ site, request }) => {
+  answers = {};
   office = await connect(site.hub, "office", await pair(request, "office"), {
+    answers,
     harnesses: [{ Harness: "cc", Status: "ready" }, { Harness: "agy", Status: "ready" }],
   });
 });
 test.afterEach(() => office?.leave());
 
-async function turn(page, text, ...reports) {
+async function startTurn(page, text) {
   await box(page).fill(text);
   await button(page, "发送消息").click();
-  const turn = await office.turn();
+  return office.turn();
+}
+
+async function turn(page, text, ...reports) {
+  await finishTurn(page, await startTurn(page, text), text, ...reports);
+}
+
+async function finishTurn(page, turn, text, ...reports) {
   for (const used of reports) office.report(turn, "usage.reported", used);
   office.report(turn, "assistant.message", { text: "答完：" + text });
   office.report(turn, "session.completed", {});
@@ -59,8 +68,19 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
   await widths(page, "both");
 });
 
-test("预算按真花掉的停，恢复后再花满一份才停；用量页先看 token 和缓存，累计变小过会写明", async ({ page }) => {
-  test.setTimeout(60_000); // five turns, and to and fro between them
+test("预算按真花掉的停，恢复后再花满一份才停；用量页先看 token 和缓存，累计变小过会写明", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  // One independent, priced title. The conversation reports cumulative
+  // totals, so its first three reports are worth 30 cents, not 60.
+  const titles = [];
+  answers["hub.ask_once"] = (q) => {
+    titles.push(q);
+    return { text: JSON.stringify({ title: "多轮费用核对" }), input_tokens: 20, output_tokens: 5, cost_usd: 0.02 };
+  };
+  const tier = await request.put("/api/v1/tiers/fast", { data: {
+    candidates: [{ harness: "cc", model: "title-test", allowed_node_ids: ["office"] }],
+  } });
+  expect(tier.ok(), await tier.text()).toBeTruthy();
   await page.goto("/telemetry");
   await expect(page.getByText(/Codex 和 Antigravity 不报价格/)).toBeVisible(); // so nobody counts on the limit there
   await button(page, "调整上限").click();
@@ -72,17 +92,27 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   await page.goto("/c");
   await runBy(page, { on: "office", by: "Claude Code" });
   const said = (cost_usd) => ({ input_tokens: 10, cached_tokens: 90, output_tokens: 5, cost_usd, prefix_reused: true });
-  await turn(page, "第一遍", said(0.1));
+  // Let the initial title land before the reply, or the end of the turn
+  // can independently ask for a second title.
+  const first = await startTurn(page, "第一遍");
+  await expect.poll(async () => (await (await request.get("/api/v1/threads/" + first.thread_id)).json()).thread.Title).toBe("多轮费用核对");
+  await finishTurn(page, first, "第一遍", said(0.1));
+  expect(titles).toMatchObject([{ harness: "cc", model: "title-test" }]);
   await turn(page, "第二遍", said(0.2));
   await turn(page, "第三遍", said(0.3));
   const here = page.url();
   await page.goto("/telemetry");
-  await expect(page.getByText("$0.3000 / $0.35")).toBeVisible();
+  const report = await (await request.get("/api/v1/telemetry/usage?range=7d")).json();
+  expect(report.by_work.find(r => r.key === first.thread_id).cost_usd).toBeCloseTo(0.30, 6);
+  expect(report.by_work.find(r => r.key === "thread-title")).toMatchObject({ cost_usd: 0.02, runs: 1 });
+  await expect(page.getByText("$0.3200 / $0.35")).toBeVisible();
   await expect(page.getByText("护栏正常")).toBeVisible();
 
   await page.goto(here);
-  await turn(page, "第四遍", said(0.4));
+  // 34 cents alone would not pause. With the title it crosses the limit.
+  await turn(page, "第四遍", said(0.34));
   await page.goto("/telemetry");
+  await expect(page.getByText("$0.3600 / $0.35")).toBeVisible();
   await expect(page.getByText("已自动暂停")).toBeVisible();
   await button(page, "恢复自动派发").click();
   await expect(page.getByText("护栏正常")).toBeVisible();
@@ -91,13 +121,23 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   await turn(page, "第五遍", said(0.05));
   await page.goto("/telemetry");
   await expect(page.getByText("护栏正常")).toBeVisible();
-  await expect(page.getByText("$0.4500 / $0.35")).toBeVisible();
+  await expect(page.getByText("$0.4100 / $0.35")).toBeVisible();
   const fell = page.getByText("Claude Code 报的累计用量变小过 1 次，已从能对上的那次接着算。经常出现时，这里的数可能不准。");
   await expect(fell).toBeVisible();
   const order = await page.getByText(/^(总计 Token|输入缓存命中率|用量记录|预估费用)$/).allTextContents();
   expect(order).toEqual(["总计 Token", "输入缓存命中率", "用量记录", "预估费用"]);
   await widths(page, "usage");
   await widths(page, "fell", fell);
+
+  // After resuming, only the next 35 cents count towards a second pause.
+  for (const [text, cost, total, status] of [["第六遍", 0.34, "0.7000", "护栏正常"], ["第七遍", 0.36, "0.7200", "已自动暂停"]]) {
+    await page.goto(here);
+    await turn(page, text, said(cost));
+    await page.goto("/telemetry");
+    await expect(page.getByText(`$${total} / $0.35`)).toBeVisible();
+    await expect(page.getByText(status)).toBeVisible();
+  }
+  expect(titles).toHaveLength(1);
 });
 
 // What Claude 2.1.354 said about three turns on 2026-12-23, the second of them
