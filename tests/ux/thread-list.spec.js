@@ -110,7 +110,7 @@ it("分组的箭头和实际一致；按时间看分到昨天、最近 7 天和�
   await showAll(page);
   await arrange(page, "按状态");
   await toTheEnd(page);
-  const ended = inGroup(page, "s:done"), head = page.locator('[data-node="s:done"]');
+  const ended = inGroup(page, "s:replied"), head = page.locator('[data-node="s:replied"]');
   await expect(head).toHaveAttribute("aria-expanded", "true");
   const others = await rows(page).count() - await ended.locator("[data-thread]").count();
   await expect(head.locator(".ws-count")).toHaveText(String(300 - others));
@@ -194,7 +194,7 @@ it("还在做的和等批准的不能归档，说明原因", async ({ page, requ
   await refuse("慢慢核对", "还在做");
 });
 
-it("归类只听服务端的：没做完的在「等你」，处理过的在「已结束」，「已中断」只有结果不明的", async ({ page, titles }) => {
+it("提醒已处理也保留失败结果，只有明确完成的进已完成", async ({ page, titles }) => {
   await page.route("**/api/v1/progress", async (route) => {
     const res = await route.fetch(), body = await res.json();
     body.owner.push({ thread_id: "thr_volume_3", title: titles(3), phase: "failed", detail: "上游没有响应，可以重试", since: new Date().toISOString() });
@@ -207,9 +207,9 @@ it("归类只听服务端的：没做完的在「等你」，处理过的在「�
   await toTheEnd(page);
   const at = (state, i) => inGroup(page, "s:" + state).locator(`[data-thread="thr_volume_${i}"]`);
   await expect(at("failed", 3)).toHaveAttribute("title", /上游没有响应，可以重试/);
-  await expect(at("done", 12)).toHaveAttribute("title", /没做完/);
-  await expect(at("failed", 6)).toBeVisible();
-  await expect(inGroup(page, "s:failed").locator("[data-thread]"), "结果不明的两条，加上没做完的那条").toHaveCount(3);
+  await expect(at("failed", 12)).toHaveAttribute("title", /没做完/);
+  await expect(at("unknown", 6)).toBeVisible();
+  await expect(inGroup(page, "s:done").locator("[data-thread]")).toHaveCount(1);
   await expect(at("done", 10)).toHaveAttribute("title", /已推到主干/);
   expect(await rows(page).evaluateAll((all) => all.filter((el) => /执行失败|已核验交付/.test(el.textContent + el.title)).length)).toBe(0);
   await capture(page, "same-lanes");

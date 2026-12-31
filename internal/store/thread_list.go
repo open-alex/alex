@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 type ThreadFilter struct {
 	Exclude           domain.ThreadID // the active desk already occupies the home page
 	KeepUnreadReplies bool            // only for the owner looking at the conversation list
+	KeepRecent        bool            // include recently spoken-in conversations on the first page as well
 	KeepPinned        bool            // the same: what he pinned is on the first page however old it is, and if it is of a group
 	Words             string          // these, in the title as they are, or all of them in one message
 	Node              domain.NodeID
@@ -52,6 +54,36 @@ const (
 			WHERE w.control_json<>'' AND m.status NOT IN ('completed','archived')
 			AND json_extract(w.control_json,'$.revision')=m.current_revision_no))`
 )
+
+// The Hub marks messages actually spoken by the owner. A reply, a handoff
+// and an automatic wake must never change the order of the recent list.
+const ownerTime = `(SELECT m.created_at FROM messages m
+ JOIN system_state w ON w.key='owner-word:'||m.id AND w.value<>''
+ WHERE m.thread_id=threads.id AND m.sender_type='user' AND m.sender_id<>'handoff' AND m.recalled=0
+ ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1)`
+
+// LastOwnerTimes reads only timestamps, in one query for the whole page.
+func (s *Store) LastOwnerTimes(ctx context.Context, ids []domain.ThreadID) (map[domain.ThreadID]string, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,coalesce(`+ownerTime+`,'') FROM threads WHERE id IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[domain.ThreadID]string, len(ids))
+	for rows.Next() {
+		var id domain.ThreadID
+		var stamp string
+		if err := rows.Scan(&id, &stamp); err != nil {
+			return nil, err
+		}
+		out[id] = stamp
+	}
+	return out, rows.Err()
+}
 
 // ListThreadPage returns one page of conversations, latest first. The first
 // page also holds the open ones that are older than its last.
@@ -120,8 +152,16 @@ func (s *Store) ListThreadPage(ctx context.Context, f ThreadFilter) (p ThreadPag
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return p, err
 	}
+	queryArgs := append(append(slices.Clone(args), args...), f.Limit)
+	// Supplement the first page without changing the updated_at cursor for
+	// history. The same visibility constraints apply inside the recent window.
+	if f.KeepRecent && f.Before == "" && p.Total > f.Limit {
+		keep += ` OR id IN (SELECT id FROM (SELECT id,` + ownerTime + ` AS spoken FROM threads` + where + `
+            ORDER BY rtrim(spoken,'Z') DESC,id LIMIT ?) WHERE spoken IS NOT NULL)`
+		queryArgs = append(append(queryArgs, args...), f.Limit)
+	}
 	p.Threads, err = s.queryThreads(ctx, `SELECT `+threadColumns+` FROM threads`+where+` AND (id IN (SELECT id FROM threads`+where+latestThread+` LIMIT ?)`+keep+`)`+latestThread,
-		append(append(args, args...), f.Limit)...)
+		queryArgs...)
 	return p, err
 }
 

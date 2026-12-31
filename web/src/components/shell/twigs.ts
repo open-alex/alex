@@ -6,7 +6,7 @@ import { brokeOff, forOwner } from "@/lib/workStatus";
 
 /** 一条对话眼下怎么样。held 是没有停也没在跑：等条件、排着队、设备不在。 */
 export type Mark = "wait" | "failed" | "running" | "held" | "";
-export type Filter = "all" | "wait" | "run" | "done";
+export type Filter = "recent" | "all" | "wait" | "run";
 export type By = "project" | "device" | "state" | "time" | "folder";
 
 export interface Talk {
@@ -22,7 +22,9 @@ export interface Talk {
   /** A word or two at the end of the row; the whole sentence is the note. Different from the badge for action required. */
   status: string;
   unread: boolean;
-  /** 未核对的中断也会亮起提示，但只有明确的失败才进失败筛选。 */
+  spoken?: ReturnType<typeof updated>;
+  result?: State;
+  /** 提醒已读不改变执行结果。 */
   failed: boolean;
   /** 已读的普通回复只显示回复符号和更新时间。 */
   replied?: boolean;
@@ -85,33 +87,73 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
   const mark = desk && !own.length && act.state === "owner" ? "failed" : markOf(act, work && all.some(brokeOff));
   const waits = desk ? new Set(own.map((it) => it.matter)).size : own.length;
   const attention = owed({ mark, waits });
-  const replied = !attention && !mark && !act.complete && !th.Unread && th.Status === "completed";
-  const status = attention === "failed" ? STATES.failed
+  // 提醒可以被收起或过期。只凭进度里没有它，不能把一次失败算作交付。
+  const result: State = th.Status === "outcome_unknown" ? "unknown"
+    : th.Status === "failed" || th.Status === "paused_quota" || all.some((item) => item.phase === "failed") ? "failed"
+    : th.Status === "interrupted" ? "stopped"
+    : th.Status === "detached_external" ? "terminal"
+    : act.complete ? "done" : th.Status === "completed" ? "replied" : "ended";
+  const replied = !attention && !mark && !th.Unread && result === "replied";
+  const status = attention === "failed" ? (result === "unknown" ? STATES.unknown : STATES.failed)
     : waits > 1 ? t`等你 ${waits}`
     : attention === "wait" ? (own.some((item) => item.approval_id) || th.Status === "waiting_approval" ? t({ message: "等你批准", context: "对话状态" }) : STATES.wait)
     : mark === "running" ? STATES.run
     : mark === "held" ? (act.state === "waiting" ? act.brief || t({ message: "等条件", context: "对话状态" }) : act.held === "offline" ? t`没连上` : t`排队中`)
-    : act.complete ? STATES.done : th.Unread ? STATES.fresh
-    : th.Status === "completed" ? t`已回复` : act.note;
+    : result === "replied" && th.Unread ? STATES.fresh : result === "ended" ? act.note : STATES[result];
   return {
     id: th.ID, title: act.title, mark, note: act.note, waits, status, passive: !!desk && !waits && mark === "failed",
-    failed: work ? all.some((item) => item.phase === "failed") : th.Status === "failed", replied,
+    failed: result === "failed" && (!mark || mark === "failed"), result, replied,
+    spoken: updated(th.last_owner_at ?? th.CreatedAt),
     unread: !!th.Unread, ...updated(th.UpdatedAt), harness: th.latest_session?.harness, project: th.project, mission: th.MissionID, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
     pinned: Date.parse(th.pinned_at ?? "") || 0,
   };
 }
 
-/** 停在半路的也要他来看，和等他的算在一起，和总台右边一样。 */
-export const passes = (talk: Talk, filter: Filter) =>
-  filter === "all" || !talk.passive && filter === (owed(talk) ? "wait" : talk.mark ? "run" : "done");
+export const passes = (talk: Talk, filter: Filter) => {
+  switch (filter) {
+    case "all": return true;
+    case "recent": return !!talk.spoken?.at || !!talk.pinned;
+    case "wait": return !talk.passive && !!owed(talk);
+    case "run": return !owed(talk) && !!talk.mark;
+  }
+};
 
 /** 这些对话里一共有几件等他。 */
 export const waiting = (talks: Talk[]) => talks.reduce((n, talk) => n + talk.waits, 0);
 
-export const STATES = { wait: t({ message: "等你", context: "筛选" }), failed: t`没做完`, run: t`进行中`, fresh: t`有新结果`, done: t`已完成` };
+export const STATES = {
+  wait: t({ message: "等你", context: "筛选" }), failed: t`没做完`, unknown: t`待核对`, run: t`进行中`,
+  fresh: t`有新结果`, replied: t`已回复`, done: t`已完成`, stopped: t`已停止`, terminal: t`已转交终端`, outside: t`只读`, ended: t`本轮已结束`,
+};
 type State = keyof typeof STATES;
-const stateOf = (talk: Talk): State => owed(talk) || (talk.mark ? "run" : talk.unread ? "fresh" : "done");
+export function stateOf(talk: Talk): State {
+  if (talk.mark === "failed" && talk.result === "unknown") return "unknown";
+  const attention = owed(talk);
+  if (attention) return attention;
+  if (talk.mark) return "run";
+  if (talk.outside) return "outside";
+  if (talk.result === "replied" && talk.unread) return "fresh";
+  return talk.result ?? "ended";
+}
+
+const newest = (a: Talk, b: Talk) => b.at - a.at || b.subMs - a.subMs || a.id.localeCompare(b.id);
+const byOwner = (a: Talk, b: Talk) =>
+  (b.spoken?.at ?? 0) - (a.spoken?.at ?? 0) || (b.spoken?.subMs ?? 0) - (a.spoken?.subMs ?? 0) || a.id.localeCompare(b.id);
+
+/** 在按本人发言排好的序列里第一次看到哪个项目，就先列哪个。这里不复用项目树的手动顺序和事项折叠。 */
+export function recentGroups(talks: Talk[], current: string, flat: boolean): Group[] {
+  const groups = new Map<string, Group>();
+  const recent = talks.filter((x) => passes(x, "recent") || x.id === current)
+    .sort(byOwner);
+  for (const x of recent) {
+    const id = flat ? "" : x.project?.id ?? "";
+    if (!groups.has(id)) groups.set(id, { key: "recent:" + id, id, name: x.project?.name ?? t`没归项目`, talks: [] });
+    // 直接打开一条自动派发的对话时保留它的实际时间，但不借这个时间提前排序。
+    groups.get(id)!.talks.push(x.spoken?.at ? { ...x, ...x.spoken } : x);
+  }
+  return [...groups.values()];
+}
 
 /** 最近的分到今天、昨天、最近 7 天，再早的分到各月。 */
 function dayOf(at: number): [id: string, name: string] {
@@ -141,7 +183,7 @@ export function grouped(talks: Talk[], by: By, seen: string[]): Group[] {
   // 只排项目里的普通对话。先排再合并事项，整枝的位置和子行都按最近更新决定。
   if (by === "project") {
     for (const g of groups.values()) {
-      if (g.id) g.talks.sort((a, b) => b.at - a.at || b.subMs - a.subMs || a.id.localeCompare(b.id));
+      if (g.id) g.talks.sort(newest);
     }
   }
   if (by === "state") return (Object.keys(STATES) as State[]).flatMap((id) => groups.get("s:" + id) ?? []);

@@ -17,8 +17,8 @@ for (const home of [false, true]) {
       await expect(page).toHaveURL(/\/c\/thr_/);
       const path = new URL(page.url()).pathname, id = path.split("/").pop();
       await page.goto("/projects");
-      // 回复后对话会离开默认的「进行中」，两端都要能看到同一行。
-      await showAll(page);
+      // 留在最近，回复前后和另一端的全部都能看到同一行。
+      await expect(page.locator(".sb-seg [data-v=recent]")).toHaveAttribute("aria-pressed", "true");
       const row = (surface) => surface.locator('[data-thread="' + id + '"]');
       // 有新结果用文字表示，不另加高亮圆点；「未读」筛选仍然可用。
       const fresh = (surface) => surface.locator('[data-thread="' + id + '"][aria-label*="有新结果"]');

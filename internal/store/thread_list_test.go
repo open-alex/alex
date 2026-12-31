@@ -276,3 +276,45 @@ func TestWhatBringsAConversationBack(t *testing.T) {
 	x = shelf(t, file)
 	check("after a restart, ")
 }
+
+func TestRecentOwnerTimesAndFirstPage(t *testing.T) {
+	x := shelf(t, filepath.Join(t.TempDir(), "recent.db"))
+	a := x.thread("old", "completed", "")
+	b := x.thread("other", "completed", "")
+	c := x.thread("wake", "completed", "")
+	ctx := t.Context()
+	add := func(id domain.ThreadID, sender string, proof bool, recalled bool) string {
+		x.at = x.at.Add(time.Second)
+		m, e := x.s.AppendMessage(ctx, domain.Message{ThreadID: id, ChatID: x.chat.ID, Direction: "inbound", SenderType: "user", SenderID: sender, Content: "text", CreatedAt: x.at, Recalled: recalled})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if proof {
+			if e = x.s.MarkOwnerWord(ctx, m.ID, "web", ""); e != nil {
+				t.Fatal(e)
+			}
+		}
+		return x.at.Format(time.RFC3339Nano)
+	}
+	earlier := add(b, "me", true, false)
+	latest := add(a, "me", true, false)
+	add(b, "handoff", true, false)
+	add(b, "me", true, true)
+	add(c, "wake", false, false)
+	times, e := x.s.LastOwnerTimes(ctx, []domain.ThreadID{a, b, c})
+	if e != nil || times[a] != latest || times[b] != earlier || times[c] != "" {
+		t.Fatalf("times=%v, err=%v", times, e)
+	}
+	f := ThreadFilter{KeepRecent: true, Limit: 1}
+	page := x.page(f)
+	if page.Total != 3 || len(page.Threads) != 2 || page.Threads[0].ID != c || page.Threads[1].ID != a {
+		t.Fatalf("recent page: %+v", page)
+	}
+	f.Before = page.Next
+	if next := x.page(f); len(next.Threads) != 1 || next.Threads[0].ID != b {
+		t.Fatalf("next %+v", next)
+	}
+	if found := x.page(ThreadFilter{KeepRecent: true, Limit: 1, Exclude: a}); len(found.Threads) != 2 || found.Threads[1].ID != b {
+		t.Fatalf("excluded: %+v", found)
+	}
+}

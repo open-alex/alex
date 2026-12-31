@@ -3806,6 +3806,7 @@ msgstr "Latest answer"
 msgid "最早的一句"
 msgstr "The very first message"
 
+#: src/components/shell/Tree.tsx
 #: src/pages/OutsidePage.tsx
 msgid "最近"
 msgstr "Latest"
@@ -4012,11 +4013,6 @@ msgstr "Classifier"
 #: src/components/shell/Tree.tsx
 msgid "分组"
 msgstr "Group"
-
-#. placeholder {0}: WAYS.find(([w]) => w === by)![1]
-#: src/components/shell/Tree.tsx
-msgid "分组 · {0}"
-msgstr "Group · {0}"
 
 #: src/components/OwnerAsk.tsx
 #: src/components/TriggerDrawer.tsx
@@ -5060,6 +5056,7 @@ msgstr "Remove just the note and keep your message."
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
 
+#: src/components/shell/twigs.ts
 #: src/lib/permission.ts
 #: src/pages/ConnectorCard.tsx
 #: src/pages/ProfileEditor.tsx
@@ -6097,9 +6094,9 @@ msgid "天"
 msgstr "days"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/home/DeskList.tsx
 #: src/components/home/Steps.tsx
 #: src/components/shell/Tree.tsx
+#: src/lib/desk.ts
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/NodeDetailPage.tsx
@@ -6705,6 +6702,7 @@ msgstr "Stopped"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/threadActivity.ts
 #: src/components/nodes/TopologyStage.tsx
+#: src/components/shell/twigs.ts
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
 #: src/pages/AutomationsPage.tsx
@@ -6862,8 +6860,8 @@ msgid "已启用本机话题分类器，保存时会核对先前的前提。只�
 msgstr "Local topic classification is enabled. Saving will check earlier assumptions. Suggestions never change your decisions."
 
 #: src/components/chat/threadActivity.ts
-#: src/components/home/DeskList.tsx
 #: src/components/shell/twigs.ts
+#: src/lib/desk.ts
 msgid "已回复"
 msgstr "Replied"
 
@@ -6930,11 +6928,6 @@ msgstr "Installed plugins"
 #: src/pages/ProjectsPage.tsx
 msgid "已完成"
 msgstr "Completed"
-
-#: src/components/shell/Tree.tsx
-msgctxt "筛选"
-msgid "已完成"
-msgstr "Done"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "已完成 {done}/{total}"
@@ -7369,6 +7362,7 @@ msgid "已跳过技能"
 msgstr "Skipped skill"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/shell/twigs.ts
 msgid "已转交终端"
 msgstr "Handed to terminal"
 
@@ -7941,6 +7935,7 @@ msgstr "Waiting for your confirmation"
 msgid "待核实"
 msgstr "To verify"
 
+#: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/health/model.ts
 #: src/pages/MissionsPage.tsx
@@ -10716,6 +10711,7 @@ msgstr "This result"
 
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/Tree.tsx
+#: src/components/shell/twigs.ts
 msgid "本轮已结束"
 msgstr "This turn has ended"
 
@@ -17223,3 +17219,20 @@ msgstr "Default device"
 #: src/lib/desk.ts
 msgid "上线前的回复 · {0}"
 msgstr "Reply before release · {0}"
+
+#: src/components/shell/Tree.tsx
+msgid "分组 · {groupName}"
+msgstr "Group · {groupName}"
+
+#: src/components/shell/Tree.tsx
+msgid "平铺"
+msgstr "Flat list"
+
+#. placeholder {0}: g.name
+#: src/components/shell/Tree.tsx
+msgid "查看「{0}」进行中的 {runs} 条对话"
+msgstr "Show {runs} ongoing chats in “{0}”"
+
+#: src/components/shell/Tree.tsx
+msgid "还没有最近的对话"
+msgstr "No recent chats yet"

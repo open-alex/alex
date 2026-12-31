@@ -807,6 +807,8 @@ export interface ThreadInfo {
   no_matter?: boolean;
   /** 本人什么时候置顶的，没有置顶就没有。 */
   pinned_at?: string;
+  /** 上次本人发言。空串表示只有自动活动。 */
+  last_owner_at?: string;
 }
 
 /** 改归属之前在哪个项目、谁归的。 */
@@ -831,7 +833,7 @@ export interface PageLayout {
   /** 页面按地址写，照他排的先后。more 是收进「更多」的 */
   menu?: { order: string[]; more: string[]; open: boolean };
   /** shut 是他自己收起或摊开过的那些 */
-  tree?: { by: "project" | "device" | "state" | "time" | "folder"; shut: Record<string, boolean> };
+  tree?: { recent_flat?: boolean; by: "project" | "device" | "state" | "time" | "folder"; shut: Record<string, boolean> };
   /** 项目的颜色，按项目的编号记 */
   colors?: Record<string, DotColor>;
   /** 项目照他排的先后，写的是编号。不在里面的是新的 */

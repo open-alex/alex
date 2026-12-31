@@ -17,7 +17,7 @@ import { MergeProject } from "@/components/MergeProject";
 import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
 import { keep } from "./tabs";
-import { active, grouped, justFiled, owed, owedTogether, passes, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { active, grouped, justFiled, owed, owedTogether, passes, recentGroups, stateOf, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useArrivals, useFilingNow } from "./filed";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
@@ -28,8 +28,8 @@ import { usePin } from "./usePin";
 import { useTalks, WHOLE, type Talks } from "./useTalks";
 
 /** 四个并排，英文里要用短的。 */
-const FILTERS: [Filter, string][] = [["run", t({ message: "进行中", context: "筛选" })], ["wait", t({ message: "等你", context: "筛选" })], ["done", t({ message: "已完成", context: "筛选" })], ["all", t`全部`]];
-const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`暂无进行中的对话`, done: t`还没有做完的` };
+const FILTERS: [Filter, string][] = [["recent", t`最近`], ["run", t({ message: "进行中", context: "筛选" })], ["wait", t({ message: "等你", context: "筛选" })], ["all", t`全部`]];
+const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`暂无进行中的对话`, recent: t`还没有最近的对话` };
 const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"], ["time", t`按时间`, "clock"], ["folder", t`按目录`, "code"]];
 const GROUP_ICON: Partial<Record<By, IconName>> = { device: "monitor", time: "clock", folder: "code" };
 /** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的、刚归好的不算在里面。 */
@@ -39,7 +39,7 @@ const QUIET = 2 * 864e5;
 /** 收起来的动画走完要这么久。 */
 const FOLDING = 260;
 
-/** 一页共用一次选择，手机抽屉重开和切换宽窄时保留，新页面从进行中开始。 */
+/** 一页共用一次选择，手机抽屉重开和切换宽窄时保留，新页面从最近开始。 */
 export const TreeFilter = createContext<[Filter, (next: Filter) => void] | null>(null);
 
 interface TreeProps {
@@ -74,15 +74,33 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const newTalk = useNewTalk();
   const { layout, save } = useLayout();
   const { colorOf, paint } = useDots();
-  const by: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
+  const savedBy: By = layout.tree?.by ?? "project", shut = layout.tree?.shut;
   const [pageFilter, setPageFilter] = useContext(TreeFilter)!;
   // 搜索、归档和设备范围可以找回历史对话，退出后接着看原来选的状态。
   const [within, setWithin] = useState<Filter>("all");
   const filter = narrowed ? within : pageFilter;
-  const [quick, setQuick] = useState<"unread" | "failed" | "">("");
+  const [quick, setQuick] = useState<"unread" | "failed" | "done" | "">("");
+  const [scope, setScope] = useState<Pick<Group, "id" | "name">>();
+  const recent = filter === "recent" && !quick;
+  const flat = recent && !!layout.tree?.recent_flat;
+  const by = recent ? "project" : savedBy;
+  const groupName = flat ? t`平铺` : WAYS.find(([w]) => w === by)![1];
+  // 在「进行中」打开的那条刚结束时，留到切走为止。计数仍然只数在跑的。
+  const kept = useRef("");
+  const tracking = !quick && filter === "run" && !narrowed;
+  useLayoutEffect(() => {
+    if (!tracking || kept.current !== current) kept.current = "";
+    if (tracking && talks.some((x) => x.id === current && passes(x, "run"))) kept.current = current;
+  }, [current, tracking, talks]);
   const pick = (next: Filter) => {
     setQuick("");
-    if (narrowed) setWithin(next);
+    setScope(undefined);
+    if (next === "recent" && narrowed) {
+      setFinding(false);
+      setNarrow(WHOLE);
+      setWithin("all");
+      setPageFilter(next);
+    } else if (narrowed) setWithin(next);
     else setPageFilter(next);
   };
   const unreadCount = talks.filter((item) => item.unread).length;
@@ -92,46 +110,63 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const canPin = narrow.place !== "archived";
   const [pinned, groups] = useMemo(() => {
     const up = canPin ? talks.filter((x) => x.pinned).sort((a, b) => a.pinned - b.pinned) : [];
-    return [up, grouped(up.length ? talks.filter((x) => !x.pinned) : talks, by, seen.current[by])];
-  }, [talks, by, canPin]);
+    const rest = up.length ? talks.filter((x) => !x.pinned) : talks;
+    return [up, recent ? recentGroups(rest, current, flat) : grouped(rest, by, seen.current[by])];
+  }, [talks, by, canPin, recent, current, flat]);
+  const running = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const x of talks) if (passes(x, "run")) {
+      const id = x.project?.id ?? "";
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }, [talks]);
 
   // 自己打开过的，动静没了也不自己合上，免得正看着就缩回去。
   const stayed = useRef(new Set<string>());
   const isOpen = (key: string, usual: () => boolean) => {
     const chosen = shut?.[key];
     if (chosen !== undefined) return !chosen;
-    if (filter !== "all") return true;
+    if (!recent && filter !== "all") return true;
     if (!stayed.current.has(key) && usual()) stayed.current.add(key);
     return stayed.current.has(key);
   };
   const isCurrent = (talk: Talk) => talk.id === current;
   // 搜索和快捷筛选临时摊开，不覆盖本人保存的收放。四个常用状态都能正常收放。
-  const spread = narrowed || !!quick;
+  const spread = narrowed || !!quick || !!scope;
   const wholeProject = by === "project" && filter === "all" && !spread;
   // 刚建的项目正往里归，那一组就算还空着也列出来，写着看到第几条。
   const now = useFilingNow(), filing = wholeProject && canPin && now?.running ? now : undefined;
-  const groupOpen = (g: Group) => spread || isOpen(g.key, () => by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || justFiled(x) || Date.now() - x.at < QUIET));
+  const groupOpen = (g: Group) => spread || isOpen(g.key, () =>
+    recent ? g === groups[0] || g.talks.some((x) => isCurrent(x) || Date.now() - x.at < QUIET) : by !== "project" || !!filing?.for.includes(g.id) || g.talks.some((x) => active(x) || isCurrent(x) || justFiled(x) || Date.now() - x.at < QUIET));
   const twigOpen = (twig: Twig) => spread || isOpen(twig.key, () => twig.talks.some((x) => active(x) || isCurrent(x)));
   /** 先记下来的先丢：接口只收这么多。 */
-  const store = (change: Record<string, boolean>) => save({ tree: { by, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
+  const store = (change: Record<string, boolean>) => save({ tree: { ...layout.tree, by: savedBy, shut: Object.fromEntries(Object.entries({ ...shut, ...change }).slice(-900)) } });
 
-  const fits = (x: Talk) => quick === "unread" ? x.unread : quick === "failed" ? x.failed : passes(x, filter);
+  const fits = (x: Talk) => {
+    if (quick === "unread") return x.unread;
+    if (quick === "failed") return x.failed;
+    if (quick === "done") return stateOf(x) === "done";
+    if (scope && (x.project?.id ?? "") !== scope.id) return false;
+    return recent || passes(x, filter) || (tracking && kept.current === current && isCurrent(x));
+  };
   const box = useRef<HTMLDivElement>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data ?? [];
-  const { drag, onPointerDown } = useFiling(box, projects, by === "project" && canPin);
-  const canOrder = by === "project" && canPin;
+  const { drag, onPointerDown } = useFiling(box, projects, by === "project" && canPin && !recent);
+  const canOrder = by === "project" && canPin && !recent;
   const listed = (canOrder ? inHisOrder(groups, layout.projects) : groups).map((g) => ({ g, talks: g.talks.filter(fits) })).filter((x) => x.talks.length > 0);
   // 平时不列空的项目；拖着的时候都要放得进去，排在没归项目的上面。
   const empty = drag ? [...projects, { id: "", name: t`没归项目` }].filter((p) => !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
   const awaited = filing && !drag ? projects.filter((p) => filing.for.includes(p.id) && !listed.some(({ g }) => g.id === p.id)).map(({ id, name }) => ({ g: { key: "p:" + id, id, name, talks: [] }, talks: [] })) : [];
   const shown = [...awaited, ...listed.filter(({ g }) => g.id || !drag), ...empty, ...listed.filter(({ g }) => !g.id && drag)];
   const pins = pinned.filter(fits);
+  const selectedIn = (list: Talk[]) => recent && list.some(isCurrent);
   const place = useProjectOrder(box, canOrder ? shown.flatMap(({ g }) => g.id || []) : []);
   useArrivals(box, wholeProject && canPin && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
   const count = (f: Filter) => f === "wait" ? (narrowed ? waiting(talks) : owner)
     : f === "run" ? talks.filter((x) => passes(x, f)).length : undefined;
   const elsewhere = !quick && filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
-  const allShut = !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
+  const allShut = !flat && !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
 
   const [roving, setRoving] = useState("");
   const [hue, setHue] = useState({ open: false, id: "", name: "" });
@@ -203,10 +238,12 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const see = (change: Partial<typeof narrow>) => {
     setSorting(false);
     setWithin("all");
+    setScope(undefined);
+    setQuick("");
     setNarrow({ ...narrow, ...change });
   };
   const emptyRun = ready && !quick && !narrowed && filter === "run";
-  const none = quick === "failed" ? t`没有失败的对话` : quick === "unread" ? t`没有未读对话` : words || narrow.node ? t`没有匹配的对话` : narrow.place === "archived" ? t`没有归档的对话` : narrow.place ? t`群里还没有人问过` : EMPTY[filter];
+  const none = quick === "done" ? t`还没有做完的` : quick === "failed" ? t`没有失败的对话` : quick === "unread" ? t`没有未读对话` : words || narrow.node ? t`没有匹配的对话` : narrow.place === "archived" ? t`没有归档的对话` : narrow.place ? t`群里还没有人问过` : EMPTY[filter];
   return (
     <>
       <div className="sbb hm-tree" data-tree="rails">
@@ -216,13 +253,15 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
             <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
               {(unreadCount > 0 || quick === "unread") && (
                 <button type="button" aria-pressed={quick === "unread"} onClick={() => {
+                  setScope(undefined);
                   setQuick(quick === "unread" ? "" : "unread");
                 }}>{t`未读`} <span>{unreadCount}</span></button>
               )}
               {(failedCount > 0 || quick === "failed") && (
                 <button type="button" aria-pressed={quick === "failed"} onClick={() => {
+                  setScope(undefined);
                   setQuick(quick === "failed" ? "" : "failed");
-                }}>{t`失败`} <span>{failedCount}</span></button>
+                }}>{STATES.failed} <span>{failedCount}</span></button>
               )}
             </div>
           )}
@@ -234,16 +273,18 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
             setFinding(!finding);
             see({ words: "" });
           }}><Icon name="search" /></button>
-          <button type="button" className="ibtn sb-fold-tree" data-folded={allShut} disabled={spread || !shown.length} aria-label={allShut ? t`全部展开` : t`全部收起`} title={allShut ? t`全部展开` : t`全部收起`} onClick={() => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut])))}><Icon name="collapseAll" /></button>
-          <button ref={sort} type="button" className="ibtn sb-sort-btn" aria-haspopup="menu" aria-expanded={sorting} aria-label={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} title={t`分组 · ${WAYS.find(([w]) => w === by)![1]}`} onClick={() => setSorting(!sorting)}><Icon name="sort" /></button>
+          <button type="button" className="ibtn sb-fold-tree" data-folded={allShut} disabled={flat || spread || !shown.length} aria-label={allShut ? t`全部展开` : t`全部收起`} title={allShut ? t`全部展开` : t`全部收起`} onClick={() => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut])))}><Icon name="collapseAll" /></button>
+          <button ref={sort} type="button" className="ibtn sb-sort-btn" aria-haspopup="menu" aria-expanded={sorting} aria-label={t`分组 · ${groupName}`} title={t`分组 · ${groupName}`} onClick={() => setSorting(!sorting)}><Icon name="sort" /></button>
         </div>
         {finding && <Find words={narrow.words} onType={(words) => words.trim() ? setNarrow({ ...narrow, words }) : see({ words })} onClose={() => {
           setFinding(false);
           finder.current!.focus();
         }} />}
         <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={ready ? count : undefined} onPick={pick} /></div>
-        {(narrow.node || narrow.place) && (
+        {(narrow.node || narrow.place || scope || quick === "done") && (
           <div className="hm-narrow">
+            {scope && <Only name={scope.name} icon="folder" onDrop={() => setScope(undefined)} />}
+            {quick === "done" && <Only name={STATES.done} icon="checks" onDrop={() => setQuick("")} />}
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
             {narrow.place && <Only name={narrow.place === "groups" ? t`群里的` : t`已归档`} icon="chat" onDrop={() => see({ place: "" })} />}
           </div>
@@ -261,12 +302,17 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
                   {pins.map((talk) => <Leaf key={talk.id} depth={1} {...rowOf(talk, { current, colorOf, onAsk, onPin, asking: asked.open ? asked.node : undefined })} />)}
                 </div>
               )}
-              {shown.map(({ g, talks: list }, i) => (
-                <Bunch key={g.key} g={g} place={canOrder && g.id ? { id: g.id, held: place.drag?.id === g.id, line: place.drag?.to === i ? "before" : place.drag?.to === i + 1 && !shown[i + 1]?.g.id ? "after" : undefined } : undefined} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id ? () => {
+              {flat ? groups.flatMap((g) => g.talks).map((talk) => (
+                <Leaf key={talk.id} depth={1} {...rowOf(talk, { current, colorOf, onAsk, onPin, asking: asked.open ? asked.node : undefined })} />
+              )) : shown.map(({ g, talks: list }, i) => (
+                <Bunch key={g.key} g={g} runs={recent ? running.get(g.id) ?? 0 : undefined} onRuns={() => {
+                  pick("run");
+                  setScope({ id: g.id, name: g.name });
+                }} place={canOrder && g.id ? { id: g.id, held: place.drag?.id === g.id, line: place.drag?.to === i ? "before" : place.drag?.to === i + 1 && !shown[i + 1]?.g.id ? "after" : undefined } : undefined} talks={list} by={by} open={groupOpen(g)} holds={list.some(isCurrent)} drop={by === "project" ? drag && (drag.over === g.id && drag.from !== g.id ? "over" : "may") : undefined} color={colorOf(g.id)} filing={filing?.for.includes(g.id) ? filing : undefined} onTurn={() => !spread && store({ [g.key]: groupOpen(g) })} onRecolor={recolor} onBegin={by === "project" && g.id ? () => {
                   onNew?.();
                   begin(g.id);
                 } : undefined}>
-                  <Twigs {...{ group: g.key, talks: list, first: words ? Infinity : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={wholeProject} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
+                  <Twigs recent={recent} {...{ group: g.key, talks: selectedIn(list) && !groupOpen(g) ? list.filter(isCurrent) : list, first: spread ? Infinity : recent ? 5 : first, by, current, only, colorOf, isOpen: twigOpen, asking: asked.open ? asked.node : undefined, onAsk, onPin: canPin ? onPin : undefined }} whole={wholeProject} more={more.includes(g.key)} onMore={() => setMore([...more, g.key])}
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
               ))}
@@ -274,7 +320,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
                 ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p>
                 : <p className="companion-host-empty" data-empty-run={emptyRun || undefined}>
                     {ready ? none : t`加载中…`}
-                    {emptyRun && <button type="button" className="hm-rest hm-show-all" onClick={() => pick("all")}>{t`查看全部对话`}</button>}
+                    {(emptyRun || recent) && <button type="button" className="hm-rest hm-show-all" onClick={() => pick("all")}>{t`查看全部对话`}</button>}
                   </p>)}
             </div>
           </Slides>
@@ -283,10 +329,19 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
         </div>
       </div>
       <Menu open={sorting} onClose={() => setSorting(false)} anchor={sort} title={t`分组`}>
-        {WAYS.map(([way, name, icon]) => <Item key={way} icon={icon} name={name} on={by === way} onPick={() => {
+        {recent ? [false, true].map((value) => <Item key={String(value)} icon={value ? "clock" : "folder"} name={value ? t`平铺` : t`按项目`} on={flat === value} onPick={() => {
           setSorting(false);
-          save({ tree: { by: way, shut: shut ?? {} } });
+          save({ tree: { ...layout.tree, by: savedBy, shut: shut ?? {}, recent_flat: value } });
+        }} />) : WAYS.map(([way, name, icon]) => <Item key={way} icon={icon} name={name} on={by === way} onPick={() => {
+          setSorting(false);
+          save({ tree: { ...layout.tree, by: way, shut: shut ?? {} } });
         }} />)}
+        <Line />
+        <Item icon="checks" name={STATES.done} on={quick === "done"} onPick={() => {
+          setSorting(false);
+          setScope(undefined);
+          setQuick(quick === "done" ? "" : "done");
+        }} />
         {nodes.length > 1 && (
           <>
             <Line />
@@ -414,7 +469,7 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 const Chevron = ({ open, name }: { open: boolean; name: string }) => <button type="button" className="row-chev" data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
-function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; /** 能拖着排的：正拖着的是不是它，要落在它的哪一边 */ place?: { id: string; held: boolean; line?: "before" | "after" }; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
+function Bunch({ g, runs, onRuns, place, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; runs?: number; onRuns: () => void; /** 能拖着排的：正拖着的是不是它，要落在它的哪一边 */ place?: { id: string; held: boolean; line?: "before" | "after" }; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
   const waits = waiting(talks);
   const dotted = by === "project" && !!g.id, row = useRef<HTMLDivElement>(null);
   const hue = (e: MouseEvent) => {
@@ -436,12 +491,17 @@ function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, 
           </span></span>
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
           {filing && <span className="hm-filing num" title={t`正在看最近的对话，看过 ${filing.seen}/${filing.of} 条`}><Spin />{filing.seen}/{filing.of}</span>}
-          {!(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
+          {runs !== undefined ? runs > 0 && (
+            <button type="button" className="hm-runs num" aria-label={t`查看「${g.name}」进行中的 ${runs} 条对话`} onClick={(e) => { e.stopPropagation(); onRuns(); }}>
+              <span aria-hidden="true" />{runs}
+            </button>
+          ) : !(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
           {(dotted || onBegin) && <span className="hov"><span className="hov-in">{dotted && <button type="button" className="ibtn" data-more aria-haspopup="menu" aria-label={t`「${g.name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={hue}><Icon name="more" /></button>}{onBegin && <button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里新建对话`} title={t`在「${g.name}」里新建对话`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button>}</span></span>}
           <Chevron open={open} name={g.name} />
         </span>
       </div>
-      <Collapse open={open}>{children}</Collapse>
+      {/* 收起项目时，最近里正在读的那一条仍是续聊入口。 */}
+      <Collapse open={open || (runs !== undefined && holds)}>{children}</Collapse>
     </div>
   );
 }
@@ -449,6 +509,7 @@ function Bunch({ g, place, talks, by, open, holds, drop, filing, color, onTurn, 
 /** 问的是哪条对话、哪件事。 */
 type Asked = { thread?: { id: string; title: string; no_matter?: boolean; handover: boolean; pinned: boolean; project?: Talk["project"]; group?: string }; topic?: Talk["topic"] };
 interface Branches {
+  recent: boolean;
   group: string;
   talks: Talk[];
   first: number;
@@ -492,9 +553,10 @@ const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<
 });
 /** 能拖进项目的一行。群里的不归项目。 */
 const liftOf = ({ id, group, project, outside }: Talk, name: string) => (group || outside ? {} : { "data-lift": id, "data-lift-from": project?.id ?? "", "data-lift-name": name });
-function Twigs({ group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk, onPin }: Branches) {
-  const all = twigs(talks), has = (twig: Twig) => twig.talks.some((x) => x.id === current);
-  const list = more || all.length <= first + 1 ? all : all.filter((twig, i) => i < first || has(twig) || twig.talks.some((x) => active(x) || justFiled(x)));
+function Twigs({ recent, group, talks, first, by, current, only, colorOf, isOpen, onTurn, whole, more, onMore, asking, onAsk, onPin }: Branches) {
+  const all: Twig[] = recent ? talks.map((talk) => ({ key: talk.id, talks: [talk] })) : twigs(talks);
+  const has = (twig: Twig) => twig.talks.some((x) => x.id === current);
+  const list = more || (!recent && all.length <= first + 1) ? all : all.filter((twig, i) => i < first || has(twig) || (!recent && twig.talks.some((x) => active(x) || justFiled(x))));
   const hidden = all.length - list.length, at = list.findIndex(has);
   const row = (talk: Talk) => rowOf(talk, { by, current, colorOf, asking, onAsk, onPin });
   return (

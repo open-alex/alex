@@ -39,8 +39,9 @@ type threadListItem struct {
 	Group         *whichGroup                 `json:"group,omitempty"`
 	Project       *whichProject               `json:"project,omitempty"`
 	Topic         *store.Topic                `json:"topic,omitempty"`
-	NoMatter      bool                        `json:"no_matter,omitempty"` // it can be put into no topic
-	PinnedAt      string                      `json:"pinned_at,omitempty"` // only the owner is told
+	NoMatter      bool                        `json:"no_matter,omitempty"`     // it can be put into no topic
+	LastOwnerAt   *string                     `json:"last_owner_at,omitempty"` // empty if only automatic activity
+	PinnedAt      string                      `json:"pinned_at,omitempty"`     // only the owner is told
 }
 
 // whichGroup is where a conversation takes place that is not the owner's own.
@@ -105,10 +106,12 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		if d := readDesk(r.Context(), h); d.On && h.AtRest(r.Context(), d.Thread) {
 			exclude = d.Thread
 		}
+		sidebar := owner && q.Get("pinned") == "1"
 		page, err := h.store.ListThreadPage(r.Context(), store.ThreadFilter{
 			Exclude: exclude,
 			Words:   words, Node: domain.NodeID(q.Get("node")), Archived: q.Get("archived") == "1", Groups: q.Get("groups"),
-			Before: q.Get("before"), Limit: min(limit, 200), KeepUnreadReplies: owner, KeepPinned: owner && q.Get("pinned") == "1",
+			Before: q.Get("before"), Limit: min(limit, 200), KeepUnreadReplies: owner, KeepPinned: sidebar,
+			KeepRecent: sidebar && words == "" && q.Get("node") == "" && q.Get("archived") != "1" && q.Get("groups") == "",
 		})
 		if errors.Is(err, store.ErrNoSuchPlace) {
 			http.Error(w, say.T("列表里没有这个位置，请从头再看"), http.StatusBadRequest)
@@ -136,7 +139,7 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		var topics map[domain.ThreadID]*store.Topic
 		var noMatter map[domain.ThreadID]bool
 		var unread map[domain.ThreadID]domain.MessageID
-		var pinned map[domain.ThreadID]string
+		var pinned, spoken map[domain.ThreadID]string
 		if owner { // as in groupRoutes
 			if groups, err = groupsOf(r.Context(), h, page.Threads); err == nil {
 				projects, err = projectsOf(r.Context(), h, page.Threads, latest)
@@ -153,6 +156,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if err == nil {
 				pinned, err = h.store.PinnedThreads(r.Context(), numbersOf(page.Threads))
 			}
+			if err == nil && sidebar {
+				spoken, err = h.store.LastOwnerTimes(r.Context(), numbersOf(page.Threads))
+			}
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -164,6 +170,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			th.Unread = th.Unread || unread[th.ID] != ""
 			origin := origins[th.ID]
 			item := threadListItem{Thread: th, BegunBy: begun[th.ID].By, CameFrom: origin.from, Group: groups[th.ID], Project: projects[th.ID], Topic: origin.topic, NoMatter: noMatter[th.ID], PinnedAt: pinned[th.ID]}
+			if sidebar {
+				stamp := spoken[th.ID]
+				item.LastOwnerAt = &stamp
+			}
 			if sess, ok := latest[th.ID]; ok {
 				item.LatestSession = &threadLatestSessionSummary{
 					SessionID:      sess.ID,

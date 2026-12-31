@@ -38,7 +38,7 @@ export function Shell({ children }: { children: ReactNode }) {
     if (atDesk) navigate(HOME, { replace: true });
   }, [desk, atDesk, navigate]);
   const phone = usePhone();
-  const treeFilter = useState<Filter>("run");
+  const treeFilter = useState<Filter>("recent");
   const [left, turnLeft] = useSeat("left", "900px");
   const [seated, sit] = useState(false);
   // 右边开着文件时，「现在」那一栏先让开。

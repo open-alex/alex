@@ -10,7 +10,7 @@ export const outsideAt = ({ node_id, source, id }: Pick<RegisteredSession, "node
 
 export const useOutsideSessions = () => useQuery({ queryKey: ["outside"], queryFn: api.outsideSessions, staleTime: 60_000 });
 
-/** 本人在别的编程工具里聊的那些，和 Alex 的对话排在一起。都是聊过的，算已完成；只建议了、还没确认的项目不算归了。 */
+/** 本人在别的编程工具里聊的那些，和 Alex 的对话排在一起。只标记只读；只建议了、还没确认的项目不算归了。 */
 export function useOutside({ words, node, place }: Narrow): Talk[] {
   const sessions = useOutsideSessions().data?.sessions;
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data;
@@ -19,7 +19,7 @@ export function useOutside({ words, node, place }: Narrow): Talk[] {
   return useMemo(() => (place ? [] : sessions ?? []).filter((s) => (!node || s.node_id === node) && (!find || s.title.toLowerCase().includes(find) || s.id.toLowerCase() === find)).map((s) => {
     const project = s.project_by === "suggested" ? undefined : projects?.find((p) => p.id === s.project_id);
     return {
-      id: outsideAt(s), outside: outsideAt(s), title: s.title || t`没有标题`, mark: "", note: t`在别的工具里聊的，只能看`, waits: 0, status: STATES.done, unread: false, failed: false,
+      id: outsideAt(s), outside: outsideAt(s), title: s.title || t`没有标题`, mark: "", note: t`在别的工具里聊的，只能看`, waits: 0, status: STATES.outside, unread: false, failed: false,
       ...updated(s.updated || s.started || ""), harness: s.source, project: project && { id: project.id, name: project.name }, mission: "",
       device: nodes?.find((n) => n.ID === s.node_id)?.Name || s.node_id, folder: "", handover: false, pinned: 0, filed: project && (Date.parse(s.filed_at ?? "") || undefined),
     };

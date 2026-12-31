@@ -114,7 +114,10 @@ for (const width of [390, 1440]) {
     await expect(row("没归项目")).toBeVisible();
     await only("进行中").click();
     await expect(tree.locator("[data-outside]")).toHaveCount(0);
-    await only("已完成").click();
+    await only("最近").click();
+    await expect(tree.locator("[data-outside]")).toHaveCount(0);
+    await only("全部").click();
+    await expect(row("修结算页")).toContainText("只读");
     await expect(tree.locator("[data-outside]")).toHaveCount(3);
     await expect(row("修结算页").locator("img")).toBeVisible();
     await expect(row("修结算页").locator("[data-ask], [data-pin]"), "不是 Alex 的对话，没有置顶和归到一件事").toHaveCount(0);
