@@ -451,6 +451,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Terminal:         d.terminalAccess(),
 		Terminals:        d.liveTerminals(),
 		Desk:             true,
+		Wraps:            true,
 		WorkdirProbe:     true,
 		TurnRights:       true,
 		Outsiders:        true,
