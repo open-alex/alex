@@ -23,7 +23,7 @@ function Views({ view }: { view: View }) {
         <Activity size={15} />{t`进度概览`}</Link>
       <Link
         href="/results"
-        aria-current={view === "list" ? "page" : undefined}
+        aria-current={view !== "overview" ? "page" : undefined}
       >
         <ListChecks size={15} />{t`全部事项`}{" "}<span aria-hidden data-result-total>{total}</span>
       </Link>

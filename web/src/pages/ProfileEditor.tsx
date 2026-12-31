@@ -179,7 +179,7 @@ function Versions({ profile, locked }: { profile: ProfileInfo; locked: boolean }
         onOpenChange={setOpen}
         size="md"
         title={picked ? t`退回第 ${picked.revision} 版？` : ""}
-        description={t`只改这一份 profile，算一次新的改动，现在这版还能再退回来。`}
+        description={t`只改这一份机器人档案，算一次新的改动，现在这版还能再退回来。`}
         confirmLabel={t`退回`}
         cancelLabel={t`取消`}
         onConfirm={() => back.mutateAsync(picked!)}
@@ -212,7 +212,7 @@ function Remove({ profile }: { profile: ProfileInfo }) {
   const shared = sharers(profile);
   return (
     <>
-      <Button className="self-start" size="sm" variant="destructive" onClick={() => { remove.reset(); setOpen(true); }}>{t`删除这份 profile`}</Button>
+      <Button className="self-start" size="sm" variant="destructive" onClick={() => { remove.reset(); setOpen(true); }}>{t`删除这份机器人档案`}</Button>
       <AlertDialog
         open={open}
         onOpenChange={setOpen}
@@ -245,7 +245,7 @@ export function ProfileEditor() {
   if (!profiles.data || (!profile && !isNew)) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-[13px] text-[var(--ink-2)]">
-        {profiles.error ? <p role="alert" className="m-0">{profiles.error.message}</p> : profiles.data ? <p className="m-0">{t`这份 profile 不在了。`}</p> : <p role="status" className="m-0">{t`正在读取…`}</p>}
+        {profiles.error ? <p role="alert" className="m-0">{profiles.error.message}</p> : profiles.data ? <p className="m-0">{t`这份机器人档案不在了。`}</p> : <p role="status" className="m-0">{t`正在读取…`}</p>}
         {(profiles.data || profiles.error) && <Link href="/profiles">{t`回到列表`}</Link>}
       </div>
     );
@@ -295,7 +295,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="page-head">
         <IconButton label={t`回到列表`} icon={<ArrowLeft className="size-4" strokeWidth={1.75} />} onClick={() => navigate("/profiles")} />
-        <h1 className="m-0 min-w-0 flex-1 truncate text-[13.5px] font-semibold">{profile?.name ?? t`新建 profile`}</h1>
+        <h1 className="m-0 min-w-0 flex-1 truncate text-[13.5px] font-semibold">{profile?.name ?? t`新建机器人档案`}</h1>
         {edit && <span className="shrink-0 text-[12px] text-[var(--ink-3)] max-md:hidden">{t`有改动没保存`}</span>}
         {edit && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => { save.reset(); setEdit(undefined); }}>{t`放弃`}</Button>}
         <Button size="sm" variant="primary" disabled={!edit || !v.name.trim() || !wait} loading={save.isPending} onClick={() => save.mutate()}>{t`保存`}</Button>
@@ -305,7 +305,7 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
           <InGroups />
           {(save.error || stale) && (
             <p role="alert" className="m-0 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-2.5 text-[12.5px] text-[var(--danger-fg)]">
-              {save.error?.message ?? t`这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。`}
+              {save.error?.message ?? t`这份机器人档案刚刚在别处改过。点「放弃」看最新的，再改一次。`}
             </p>
           )}
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">

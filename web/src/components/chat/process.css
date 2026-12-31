@@ -35,10 +35,10 @@
 .look [data-view=thread] .companion-msg-body .alex-codex-prose th { font-size: 1em; }
 .look [data-view=thread] .companion-msg-body .alex-codex-prose :is(th, td) { padding-block: 4px; }
 /* 看完整表格的入口在指针停到表格上时出现，不另占一行。没有悬停的设备照旧排在下面。 */
-@media (hover: hover) and (pointer: fine) {
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .look [data-view=thread] .companion-msg-body .table-preview { position: relative; }
   .look [data-view=thread] .companion-msg-body .table-preview-open { position: absolute; top: -1px; right: 0; padding-block: 3px; background: var(--stage-fill); opacity: 0; transition: opacity .14s; }
-  .look [data-view=thread] .companion-msg-body .table-preview:is(:hover, :focus-within) > .table-preview-open { opacity: 1; }
+  .look [data-view=thread] .companion-msg-body .table-preview:is(:hover, :focus-within) .table-preview-open { opacity: 1; }
 }
 .look [data-view=thread] .ax-code .ui-codec { border-radius: 10px; }
 .look [data-view=thread] .ax-code .ui-codec__head { height: 28px; padding-inline: 10px 4px; box-shadow: none; }

@@ -559,3 +559,35 @@ func TestConversationIsNamedWhileTheWorkGoesOn(t *testing.T) {
 		t.Fatalf("still at work it is called %q after %d questions", got, len(asked))
 	}
 }
+
+func TestShortTitleWithoutAnExecutor(t *testing.T) {
+	h := newTestHub(t)
+	for _, tt := range []struct{ first, next, want string }{
+		{"~/src/shop/main.go 帮我排查退款超时。再看看其他订单。", "", "帮我排查退款超时"},
+		{"核对七月账单，然后逐项检查退款记录和手续费，最后给出表格。", "", "核对七月账单"},
+		{"hi", "", "新对话"},
+		{"hi", "查一下上月库存", "查一下上月库存"},
+		{"等依赖升级做完再核对文档 [日志数据和其他上下文]", "", "等依赖升级做完再核对文档"},
+		{"设置页改版，上次失败了 [附加数据]", "", "设置页改版，上次失败了"},
+	} {
+		th, err := h.store.CreateThread(t.Context(), domain.Thread{Title: titleFrom(tt.first)}, store.ByOwner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{tt.first, tt.next} {
+			if text == "" {
+				continue
+			}
+			for _, m := range []domain.Message{{SenderType: "user", Content: text}, {SenderType: "assistant", Content: "收到"}} {
+				m.ThreadID, m.Direction = th.ID, "inbound"
+				if _, err := h.store.AppendMessage(t.Context(), m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			nameThread(t.Context(), h, th.ID)
+		}
+		if got := mustThread(t, h, th.ID).Title; got != tt.want {
+			t.Errorf("%q -> %q, want %q", tt.first, got, tt.want)
+		}
+	}
+}

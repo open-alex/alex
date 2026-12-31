@@ -925,8 +925,8 @@ msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每�
 msgstr "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
 
 #: src/pages/Groups.tsx
-msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
-msgstr "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的 profile 答不了。"
+msgid "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的机器人档案答不了。"
+msgstr "{where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的机器人档案答不了。"
 
 #. placeholder {0}: moved.length - 1
 #: src/components/topics/TopicMenu.tsx
@@ -1286,8 +1286,8 @@ msgid "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也�
 msgstr "App Secret 加密保存在 Alex 所在的电脑上，不再显示，也不会交给执行器。"
 
 #: src/pages/ConnectorCard.tsx
-msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。"
-msgstr "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应 profile 里另选的只读工具。"
+msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应机器人档案里另选的只读工具。"
+msgstr "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应机器人档案里另选的只读工具。"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "Claude 或 Codex"
@@ -1378,8 +1378,8 @@ msgstr "ou_xxx（只听这个账号的）"
 
 #: src/components/shell/pages.ts
 msgctxt "导航"
-msgid "Profile"
-msgstr "Profile"
+msgid "机器人档案"
+msgstr "机器人档案"
 
 #: src/pages/ExtensionCard.tsx
 msgid "Starlark 表达式"
@@ -1418,8 +1418,8 @@ msgid "一个都不会开始。恢复后各自回到原来的开关，这期间�
 msgstr "一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。"
 
 #: src/pages/ProfilesPage.tsx
-msgid "一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
-msgstr "一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
+msgid "一份机器人档案写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
+msgstr "一份机器人档案写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。"
 
 #. placeholder {0}: clash.length
 #: src/components/chat/CopyNotice.tsx
@@ -3174,8 +3174,8 @@ msgid "停止监听"
 msgstr "停止监听"
 
 #: src/pages/ChannelsPage.tsx
-msgid "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
-msgstr "停止监听或解绑以后，所有 profile 的机器人也一起断开。"
+msgid "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
+msgstr "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
 
 #: src/components/Continuation.tsx
 msgid "停止自动推进"
@@ -4167,8 +4167,8 @@ msgid "删除设备 {0}"
 msgstr "删除设备 {0}"
 
 #: src/pages/ProfileEditor.tsx
-msgid "删除这份 profile"
-msgstr "删除这份 profile"
+msgid "删除这份机器人档案"
+msgstr "删除这份机器人档案"
 
 #: src/pages/DeleteProject.tsx
 msgid "删除项目"
@@ -4945,8 +4945,8 @@ msgid "只改主会话，发出下一句时生效"
 msgstr "只改主会话，发出下一句时生效"
 
 #: src/pages/ProfileEditor.tsx
-msgid "只改这一份 profile，算一次新的改动，现在这版还能再退回来。"
-msgstr "只改这一份 profile，算一次新的改动，现在这版还能再退回来。"
+msgid "只改这一份机器人档案，算一次新的改动，现在这版还能再退回来。"
+msgstr "只改这一份机器人档案，算一次新的改动，现在这版还能再退回来。"
 
 #: src/pages/ChatPage.tsx
 msgid "只改这条对话，发出下一句时生效。选得更宽，它的目标和还没到点的等待也一起放宽"
@@ -8505,8 +8505,8 @@ msgid "扩展执行记录"
 msgstr "扩展执行记录"
 
 #: src/pages/ProfileBot.tsx
-msgid "扫一次码，飞书就给这份 profile 建一个新的机器人，建好自动连上。"
-msgstr "扫一次码，飞书就给这份 profile 建一个新的机器人，建好自动连上。"
+msgid "扫一次码，飞书就给这份机器人档案建一个新的机器人，建好自动连上。"
+msgstr "扫一次码，飞书就给这份机器人档案建一个新的机器人，建好自动连上。"
 
 #: src/pages/ChannelsPage.tsx
 msgid "扫不了码？改用手动填写"
@@ -9832,8 +9832,8 @@ msgid "新建"
 msgstr "新建"
 
 #: src/pages/ProfileEditor.tsx
-msgid "新建 profile"
-msgstr "新建 profile"
+msgid "新建机器人档案"
+msgstr "新建机器人档案"
 
 #: src/components/MissionActions.tsx
 #: src/pages/ProjectsPage.tsx
@@ -15029,8 +15029,8 @@ msgid "谁发起的"
 msgstr "谁发起的"
 
 #: src/pages/ProfilesPage.tsx
-msgid "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
-msgstr "谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。"
+msgid "谁把机器人拉进群都行，@ 它才回答，只用这份机器人档案里选好的资料，只查不改。没有把握的留给你。"
+msgstr "谁把机器人拉进群都行，@ 它才回答，只用这份机器人档案里选好的资料，只查不改。没有把握的留给你。"
 
 #: src/components/chat/Composer.tsx
 msgid "谁来做"
@@ -15487,8 +15487,8 @@ msgid "还没放回 {theirs}"
 msgstr "还没放回 {theirs}"
 
 #: src/pages/ProfilesPage.tsx
-msgid "还没有 profile"
-msgstr "还没有 profile"
+msgid "还没有机器人档案"
+msgstr "还没有机器人档案"
 
 #: src/pages/ProjectsPage.tsx
 msgid "还没有事项。可以直接关联已有事项，原对话会一起显示。"
@@ -15778,20 +15778,20 @@ msgstr "这些只在副本里，会一起丢掉："
 
 #: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
-msgid "这些要是可以说，到<0>它的 profile</0> 里打开「可以讲代码细节」，以后就直接答。"
-msgstr "这些要是可以说，到<0>它的 profile</0> 里打开「可以讲代码细节」，以后就直接答。"
+msgid "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"
+msgstr "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"
 
 #: src/components/chat/Matter.tsx
 msgid "这件事等你决定"
 msgstr "这件事等你决定"
 
 #: src/pages/ProfileEditor.tsx
-msgid "这份 profile 不在了。"
-msgstr "这份 profile 不在了。"
+msgid "这份机器人档案不在了。"
+msgstr "这份机器人档案不在了。"
 
 #: src/pages/ProfileEditor.tsx
-msgid "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
-msgstr "这份 profile 刚刚在别处改过。点「放弃」看最新的，再改一次。"
+msgid "这份机器人档案刚刚在别处改过。点「放弃」看最新的，再改一次。"
+msgstr "这份机器人档案刚刚在别处改过。点「放弃」看最新的，再改一次。"
 
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
@@ -17123,6 +17123,14 @@ msgstr "默认派发策略"
 #: src/pages/SkinEditor.tsx
 msgid "默认等宽字体"
 msgstr "默认等宽字体"
+
+#: src/components/chat/TableReader.tsx
+msgid "左右滑动查看更多"
+msgstr "左右滑动查看更多"
+
+#: src/components/home/Ways.tsx
+msgid "已选择"
+msgstr "已选择"
 
 #: src/components/shell/twigs.ts
 msgid "默认设备"

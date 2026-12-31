@@ -311,7 +311,7 @@ function GroupAskRow({ item, ask, now, own, onWrite }: { item: ProgressItem; ask
         {about.length > 0 && (
           <p className={small}>
             {t`草稿没有发出去，里面可能带出${about.join(t`、`)}。`}
-            {ask.profile && found.every((f) => f.kind === "code") && <Trans>这些要是可以说，到<Link className="font-medium text-[var(--working-fg)] no-underline hover:underline" href={"/profiles/" + ask.profile}>它的 profile</Link> 里打开「可以讲代码细节」，以后就直接答。</Trans>}
+            {ask.profile && found.every((f) => f.kind === "code") && <Trans>这些要是可以说，到<Link className="font-medium text-[var(--working-fg)] no-underline hover:underline" href={"/profiles/" + ask.profile}>它的机器人档案</Link>里打开「可以讲代码细节」，以后就直接答。</Trans>}
           </p>
         )}
         {ask.why && <p className={small + " whitespace-pre-wrap [overflow-wrap:anywhere]"}>{ask.why}</p>}

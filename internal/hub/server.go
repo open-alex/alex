@@ -773,7 +773,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if req.ThreadID == "" {
 		th, err = h.store.CreateThread(ctx, domain.Thread{
 			ID: req.firing.NewThread(), ChatID: chat.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: req.MissionID, TargetNodeID: node.ID,
-			Title: titleFrom(cmp.Or(req.title, req.Prompt)), Status: "open", SlotState: domain.SlotIdle,
+			Title: initialTitle(req), Status: "open", SlotState: domain.SlotIdle,
 		}, originOf(ctx, h, req))
 		if err != nil {
 			return SendResult{}, err

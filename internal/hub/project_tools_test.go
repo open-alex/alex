@@ -83,6 +83,11 @@ func TestProjectAgentProposal(t *testing.T) {
 	if !r.Allowed || json.Unmarshal(r.Result, &draft) != nil || !strings.HasPrefix(draft.URL, "/projects?draft=") {
 		t.Fatal(r.Reason, string(r.Result))
 	}
+	h.turnPrompt[sess.ID] = turnInput{extensionOwner: true, recognition: &projectRecognition{Auto: true}}
+	if auto := call("alex_prepare_project", in); !auto.Allowed || strings.Contains(string(auto.Result), "review_url") {
+		t.Errorf("a proposal still awaiting verification offered a premature link: %s", auto.Result)
+	}
+	h.turnPrompt[sess.ID] = turnInput{extensionOwner: true}
 	fetch := func() int {
 		return webCall(t, h, "GET", strings.Replace(draft.URL, "/projects?draft=", "/api/v1/projects/draft?id=", 1), nil, nil).Code
 	}

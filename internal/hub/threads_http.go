@@ -210,6 +210,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			msgs, older, newer := window.Messages, window.Older, window.Newer
 			restoreAnswers(r.Context(), h, msgs)
+			for i, m := range msgs {
+				msgs[i].Content = displayReceipt(m)
+			}
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			allAprs, _ := h.store.ListApprovals(r.Context(), "")
 			draft := window.Draft

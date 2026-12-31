@@ -23,7 +23,7 @@ for (const width of [1440, 390, 320]) {
       for (const [name, path] of [
         ["事项", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
         ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
-        ["设置", "/settings"], ["渠道", "/channels"], ["Profile", "/profiles"],
+        ["设置", "/settings"], ["渠道", "/channels"], ["机器人档案", "/profiles"],
         ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"], ["总台", "/"],
       ]) {
         await visit(page, name);
@@ -77,7 +77,7 @@ for (const width of [1440, 390, 320]) {
           await fits(page.locator("main"));
           await page.locator("main .page-head").getByRole("link", { name: "设置", exact: true }).click();
           await expect(page).toHaveURL("/settings");
-        } else if (name === "Profile") {
+        } else if (name === "机器人档案") {
           await button(page.locator("main"), "新建").first().click();
           await expect(page).toHaveURL("/profiles/new");
         }

@@ -1,7 +1,7 @@
 import { test, expect, capture } from "./fixture.js";
 
 // 原型没有画的那些页，只换外框、字体和颜色：顶上一条，左边是它在菜单上的图标和名字，右边是这一页能做的。
-const HEADS = [["/progress", "事项"], ["/projects", "项目"], ["/automations", "自动化与渠道"], ["/repositories", "设备"], ["/nodes", "设备"], ["/knowledge", "知识库"], ["/settings", "设置"], ["/channels", "渠道"], ["/profiles", "Profile"], ["/models", "模型与执行器"], ["/health", "运行状况"], ["/telemetry", "可观测与用量"]];
+const HEADS = [["/progress", "事项"], ["/projects", "项目"], ["/automations", "自动化与渠道"], ["/repositories", "设备"], ["/nodes", "设备"], ["/knowledge", "知识库"], ["/settings", "设置"], ["/channels", "渠道"], ["/profiles", "机器人档案"], ["/models", "模型与执行器"], ["/health", "运行状况"], ["/telemetry", "可观测与用量"]];
 
 for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"]])
   test.describe(`域名入口 ${width} ${theme}`, () => {

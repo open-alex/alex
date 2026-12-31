@@ -97,12 +97,12 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       if (width < 768) await page.keyboard.press("Escape");
 
       await expect(card(page)).toHaveCount(0);
-      await expect(over(page)).toContainText("选了「先发一版」");
+      await expect(over(page)).toContainText("已选择");
       await expect(mine(page, "选了「先发一版」"), "线上是他说的一句").toBeVisible();
       expect(await heard(request), "模型听到选的是哪个、会怎样").toContain("他点的是「先发一版」，后果是：今天能用，大文件要等下周");
       expect(await narrow(page)).toBeLessThanOrEqual(0);
       await page.reload();
-      await expect(over(page)).toContainText("选了「先发一版」");
+      await expect(over(page)).toContainText("已选择");
       await expect(card(page)).toHaveCount(0);
       await capture(page, "after");
     });
@@ -116,7 +116,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await oneFrame(page);
       await capture(page, "talk");
       await way(card(page), "等做全").click();
-      await expect(over(page)).toContainText("选了「等做全」");
+      await expect(over(page)).toContainText("已选择");
       const said = page.locator("[data-user-message]").filter({ hasText: "选了「等做全」" });
       await expect(said).toBeVisible();
       await expect.poll(async () => (await over(page).boundingBox()).y < (await said.boundingBox()).y, { message: "先是怎么定的，再是那一句" }).toBe(true);
@@ -187,7 +187,7 @@ test.describe("本机入口", () => {
     expect(await spots(), "提示不占地方").toEqual(told);
     await expect(it).not.toHaveAttribute("aria-disabled");
     await it.click();
-    await expect(over(page)).toContainText("选了「先发一版」");
+    await expect(over(page)).toContainText("已选择");
   });
 
   test("事项里问的，事项页说有一项等他决定，点过去就能选", async ({ page, request }) => {
@@ -216,7 +216,7 @@ test.describe("本机入口", () => {
     }).toPass();
     await page.unroute(/\/api\/v1\/(timeline|progress|events)/);
     await page.reload();
-    await expect(over(page)).toContainText("选了「等做全」");
+    await expect(over(page)).toContainText("已选择");
     await expect(page.locator("[data-mine]").filter({ hasText: "选了「" })).toHaveCount(1);
   });
 
@@ -232,7 +232,7 @@ test.describe("本机入口", () => {
     await expect(page.getByRole("status").filter({ hasText: "照「不发了」接着做" })).toBeVisible();
     await expect(it).toHaveCount(0, { timeout: 10_000 });
     await page.goto("/");
-    await expect(over(page)).toContainText("选了「不发了」");
+    await expect(mine(page, "选了「不发了」")).toBeVisible();
     expect(await heard(request)).toContain("他点的是「不发了」，后果是：撤掉已经写好的入口");
   });
 });
@@ -255,7 +255,8 @@ test.describe("手机上写得长一点", () => {
     await names.first().click();
     await expect(names).toHaveCount(3, { timeout: 10_000 });
     await page.goto("/");
-    await expect(over(page)).toContainText("选了「" + name + "」");
+    await expect(over(page)).toContainText("已选择");
+    await expect(mine(page, "选了「" + name + "」")).toBeVisible();
     await capture(page, "over");
     for (const part of [over(page), over(page).locator("b")]) {
       const at = await part.boundingBox();
@@ -264,5 +265,18 @@ test.describe("手机上写得长一点", () => {
     const mark = await over(page).locator("svg").boundingBox(), text = await over(page).locator(".ell").boundingBox();
     expect(mark.y + mark.height / 2, "标记和问题在同一行").toBeGreaterThan(text.y);
     expect(await narrow(page)).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe("选择回执", () => {
+  test.use({ entry: "domain" });
+  test("收起的问题只保留纯文字，选项只在本人的气泡里写一次", async ({ page }) => {
+    await ask(page, "核对导出", "先发 [导出](https://example.invalid) 的 `CSV` 版吗？");
+    const pick = way(card(page), "先发一版");
+    await expect(pick).not.toHaveAttribute("aria-disabled");
+    await pick.click();
+    await expect(page.locator("[data-user-message]").filter({ hasText: "选了「先发一版」" })).toHaveCount(1);
+    await expect(over(page).locator(".ell")).toHaveText("先发 导出 的 CSV 版吗？", { timeout: 2000 });
+    await expect(over(page)).not.toContainText("选了「");
   });
 });
