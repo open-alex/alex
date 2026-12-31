@@ -15,7 +15,7 @@ import (
 // ALEX_WRITER is a shell command that reads the prompt and prints the answer. The
 // examples are invented, so any model may see them. One that is debatable may fail:
 // compare the number with the one from before the change.
-func TestLearnExamples(t *testing.T) {
+func TestLiveLearnExamples(t *testing.T) {
 	writer := os.Getenv("ALEX_WRITER")
 	if writer == "" {
 		t.Skip("needs a real model")
