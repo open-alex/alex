@@ -5,20 +5,16 @@ import type { DeskMatter } from "@/api/client";
 import { AgentInbox } from "@/components/affect/agent-inbox";
 import { Icon } from "@/components/look/Icon";
 import { clockTime, waitTime } from "@/lib/workStatus";
+import { deskDetail, deskGroups } from "@/lib/desk";
 import type { useWork } from "./Side";
 
 type Work = ReturnType<typeof useWork>;
 type State = DeskMatter["state"];
 
-function names(): Record<State, string> {
-  return { owner: t`等你`, doing: t`在做`, failed: t`失败`, undelivered: t`未交付`, delivered: t`已交付`, replied: t`已回复`, idle: t`待开始`, unverified: t`未核实上线` };
-}
-
 /** The Hub groups by identity before we count or fold. All buttons still
  * belong to their original conversations, even when a topic holds several. */
 export function DeskList({ work, items, actions }: { work: Work; items: DeskMatter[]; actions: ReactNode[] }) {
   const [more, setMore] = useState<State[]>([]);
-  const labels = names();
   const controls = new Map<string, ReactNode[]>();
   const scope = work.topic?.members;
   const only = !!work.topic && work.view === "list";
@@ -33,10 +29,11 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
   function row(it: DeskMatter) {
     const buttons = controls.get(it.id);
     const path = it.result_id ? "/results/" + it.result_id : it.thread_id ? "/c/" + it.thread_id : "/progress";
+    const detail = deskDetail(it);
     const label = <>
       <span title={it.title}>{it.title}</span>
       <time dateTime={it.since} title={waitTime(it.since)}>{clockTime(it.since)}</time>
-      {it.detail && <small title={it.detail}>{it.detail}</small>}
+      {detail && <small title={detail} data-before-live={detail !== it.detail || undefined}>{detail}</small>}
       <Icon name="chev" className="xs" />
     </>;
     return (
@@ -52,10 +49,9 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
     );
   }
 
-  function group(state: State) {
-    const all = shown.filter((it) => it.state === state);
+  function group({ state, name, items: all }: ReturnType<typeof deskGroups>[number]) {
     if (state === "owner") return (
-      <AgentInbox key={state} title={labels.owner} count={all.length} data-owner-card>
+      <AgentInbox key={state} title={name} count={all.length} data-owner-card>
         <div className="ui-ai__cards">{all.map(row)}</div>
         {!all.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
       </AgentInbox>
@@ -68,13 +64,13 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
     </>;
     if (state === "unverified") return (
       <details key={state} data-task-group={state} className="ax-task-other">
-        <summary className="ax-task-label"><Icon name="chev" className="xs" />{labels[state]}<span>{all.length}</span></summary>
+        <summary className="ax-task-label"><Icon name="chev" className="xs" />{name}<span>{all.length}</span></summary>
         {rows}
       </details>
     );
     return (
-      <section key={state} data-task-group={state} data-doing-card={state === "doing" || undefined} aria-label={labels[state]}>
-        <div className="ax-task-label"><i aria-hidden="true" />{labels[state]}<span>{all.length}</span></div>
+      <section key={state} data-task-group={state} data-doing-card={state === "doing" || undefined} aria-label={name}>
+        <div className="ax-task-label"><i aria-hidden="true" />{name}<span>{all.length}</span></div>
         {rows}
       </section>
     );
@@ -89,7 +85,7 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
         </div>
         {only && <span>{work.topic.title}</span>}
       </div>}
-      {only && !shown.length ? <p role="status">{work.topic?.loading ? t`加载中…` : t`当前话题暂无任务`}</p> : (Object.keys(labels) as State[]).map(group)}
+      {only && !shown.length ? <p role="status">{work.topic?.loading ? t`加载中…` : t`当前话题暂无任务`}</p> : deskGroups(shown).map(group)}
     </div>
   );
 }

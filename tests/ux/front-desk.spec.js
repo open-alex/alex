@@ -154,6 +154,18 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("[data-work-panel]")).not.toContainText("内部处置记录");
       await expect(pick).toBeEnabled();
       await capture(page, "desk-choice");
+      await page.getByRole("link", { name: "打开事项页" }).click();
+      const owner = page.locator("[data-progress-group=owner]");
+      await expect(owner.getByRole("heading", { level: 2 })).toHaveText("等你1");
+      await expect(owner).toContainText(question);
+      await expect(owner.getByRole("button", { name: "表格" })).toBeVisible();
+      const failed = page.locator("[data-progress-group=failed]");
+      await expect(failed.getByRole("heading", { level: 2 })).toHaveText("失败1");
+      await expect(failed).toContainText("核对报表");
+      await expect(failed.getByRole("button", { name: "接着做" })).toBeVisible();
+      await capture(page, "progress-choice-failure");
+      await page.goto("/");
+      await openBar(page);
       await pick.click();
       await expect(page.locator("[data-desk-matter][data-state=owner]")).toHaveCount(0);
       await expect(mine(page, "选了「表格」")).toBeVisible();

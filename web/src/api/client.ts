@@ -1116,6 +1116,8 @@ export interface OwnerChoice {
 }
 
 export interface DeskMatter {
+  reply_at?: string;
+  live_at?: string;
   id: string;
   title: string;
   state: "owner" | "doing" | "failed" | "undelivered" | "unverified" | "delivered" | "replied" | "idle";
@@ -1164,6 +1166,7 @@ export interface ProgressItem {
   verified?: boolean;
   /** What came of something done, in a sentence. Only on the owner's page. */
   outcome?: string;
+  outcome_at?: string;
   /** Whether its change is live: "none" if nothing says so. Without it there is no such thing to say. */
   live?: "live" | "queued" | "none";
   live_at?: string;

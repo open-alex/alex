@@ -117,11 +117,11 @@ export function Unsent({ item }: { item: ProgressItem }) {
 }
 
 /** 进度页和对话页共用，首页的在 home/Side。办好的由页面放在下面，见 OwnerReceipt；要写点什么的见 OwnerAsk。 */
-export function OwnerList({ owner, data, now, className, onGoOn }: { owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
+export function OwnerList({ owner, data, now, className, onGoOn, arrange }: { arrange?: (items: ReactNode[]) => ReactNode; owner: OwnerRows; data: ProgressSnapshot; now: number; className?: string; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
   const { info, gone, unread, nodeName } = useToApprove(owner);
 
   return (
-    <Rows rows={owner} className={className}>
+    <Rows rows={owner} className={className} arrange={arrange}>
       {(own) => {
         const { key, item } = own.row;
         return item.approval_id ? (

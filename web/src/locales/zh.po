@@ -17127,3 +17127,7 @@ msgstr "默认等宽字体"
 #: src/components/shell/twigs.ts
 msgid "默认设备"
 msgstr "默认设备"
+
+#: src/lib/desk.ts
+msgid "上线前的回复 · {0}"
+msgstr "上线前的回复 · {0}"
