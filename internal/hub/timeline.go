@@ -88,6 +88,7 @@ type timelineRow struct {
 	Thread      timelineThread             `json:"thread"`
 	Turn        domain.MessageID           `json:"turn,omitempty"`
 	Attachments []domain.MessageAttachment `json:"attachments,omitempty"`
+	MovedTitle  string                     `json:"moved_title,omitempty"`
 
 	From     *saidFrom       `json:"from,omitempty"`
 	Sent     string          `json:"external_msg_id,omitempty"` // what the page he said it on calls it
@@ -445,7 +446,7 @@ func (b *timeline) lay(talk *store.Talk, p *talkPart) {
 		state, note = howItStands(b, asked[len(asked)-1])
 	}
 	for _, l := range p.said {
-		// The original queue row links to this child. Keep the child answer
+		// Only automatic transfers leave a link. Keep the child answer
 		// and its attribution, but never echo the transferred input.
 		if l.Transferred {
 			continue
@@ -855,7 +856,7 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 			return nil, err
 		}
 		views := map[string]followupView{}
-		for _, v := range followupsIn(ctx, b.h, tid) {
+		for _, v := range followupViews(ctx, b.h, tid, list) {
 			views[v.ID] = v
 		}
 		for _, f := range list {
@@ -869,10 +870,12 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 			}
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
 				State: "queued", Note: v.Note, Words: f.ID, MovedTo: v.MovedTo, Decision: v.Decision, Sending: f.Status == store.FollowupSending, Now: v.Now, StopNext: v.StopNext, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
-			if r.Text, r.More = firstLetters(f.Text, saidShown); f.Status == store.FollowupUnsent {
+			r.Text, r.More = firstLetters(v.Text, saidShown)
+			if f.Status == store.FollowupUnsent {
 				r.State = "unsent"
 			} else if f.Status == store.FollowupApart {
 				r.State = "apart"
+				r.MovedTitle = apartTitle(ctx, b.h, v.MovedTo)
 			}
 			if by.feishuRoute != nil {
 				bots, err := b.botsOf(ctx, []string{f.Key})

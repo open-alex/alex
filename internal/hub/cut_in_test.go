@@ -87,7 +87,7 @@ func TestWaitingWordsBeginAConversationOfTheirOwn(t *testing.T) {
 	if mac.count(protocol.MethodInterruptTurn) != 0 {
 		t.Fatal("the running turn was touched")
 	}
-	wantWaiting(t, h, res.ThreadID, "apart", "已另开", "查一下明天的天气")
+	wantWaiting(t, h, res.ThreadID, "", "")
 	if said := openThread(t, h, out.ThreadID).said(); said != "user: 查一下明天的天气" {
 		t.Fatalf("the new one reads\n%s", said)
 	}

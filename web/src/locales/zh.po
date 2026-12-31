@@ -6801,10 +6801,6 @@ msgstr "已取消升级，设备仍是原来的版本"
 msgid "已取消或拒绝创建"
 msgstr "已取消或拒绝创建"
 
-#: src/components/home/SaidRow.tsx
-msgid "已另开"
-msgstr "已另开"
-
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
 msgid "已同步修订 {0}"
@@ -10471,6 +10467,7 @@ msgstr "未命名事项"
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
 #: src/components/home/Compacted.tsx
+#: src/components/home/SaidRow.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 #: src/components/telemetry/UsageByWork.tsx
 #: src/shell/CommandPalette.tsx
