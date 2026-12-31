@@ -154,7 +154,7 @@ func TestHealthRegistrationAndHeartbeat(t *testing.T) {
 			c.started.Equal(started) && c.forks && c.desk && c.makesDirs && c.built == started.Format(time.RFC3339)
 	}, "resources alongside update and work capabilities")
 	beat := func(one float64, sample *protocol.ResourceSample) healthPoint {
-		node.send(protocol.WireMessage{Method: protocol.MethodNodeHeartbeat}, protocol.NodeHeartbeatParams{Load: one, Resources: sample})
+		node.sendContext(ctx, protocol.WireMessage{Method: protocol.MethodNodeHeartbeat}, protocol.NodeHeartbeatParams{Load: one, Resources: sample})
 		waitForCondition(t, 3*time.Second, func() bool {
 			nodes, err := h.nodes.byLoad(ctx)
 			return err == nil && len(nodes) == 1 && nodes[0].Load == one

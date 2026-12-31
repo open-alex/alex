@@ -51,14 +51,17 @@ func readGateway(ctx context.Context, s Config, q Request) (Page, error) {
 	u, e := url.Parse(s.URL)
 	token := os.Getenv(s.TokenEnv)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/v0/agent" || token == "" ||
-		(u.Scheme != "wss" && !(u.Scheme == "ws" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		(u.Scheme != "wss" && (u.Scheme != "ws" || u.Hostname() != "127.0.0.1" && u.Hostname() != "::1")) {
 		return Page{}, ErrSource
 	}
-	c, _, e := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}})
+	c, resp, e := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if e != nil {
 		return Page{}, ErrSource
 	}
-	defer c.CloseNow()
+	defer func() { _ = c.CloseNow() }()
 	c.SetReadLimit(1 << 20)
 	g := gateway{c: c}
 	var h hello

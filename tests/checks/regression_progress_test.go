@@ -46,6 +46,7 @@ echo 'UX_MISSING two.spec.js'
 ` + barrier
 	for file, body := range map[string]string{
 		"tests/ux/run.sh":           read(t, "../ux/run.sh"),
+		"tests/ux/evidence.py":      read(t, "../ux/evidence.py"),
 		"tests/ux/offline-vars.txt": read(t, "../ux/offline-vars.txt"),
 		"tests/ux/build.sh":         "mkdir -p \"$1/bin\" \"$1/platform-releases\"; printf '#!/bin/bash\\nexit 0\\n' > \"$1/bin/alex\"; chmod +x \"$1/bin/alex\"; printf linux-package > \"$1/platform-releases/alex-linux-amd64\"\n",
 		"tests/ux/go-tests.sh":      goFailure, "tests/linux.sh": goFailure,

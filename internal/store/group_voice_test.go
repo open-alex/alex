@@ -18,7 +18,8 @@ func TestGroupMessageHasOneVoice(t *testing.T) {
 		go func() { done <- claim(bot) }()
 	}
 	a, b := <-done, <-done
-	if !(a == nil && errors.Is(b, ErrAskTaken) || b == nil && errors.Is(a, ErrAskTaken)) {
+	oneClaim := a == nil && errors.Is(b, ErrAskTaken) || b == nil && errors.Is(a, ErrAskTaken)
+	if !oneClaim {
 		t.Fatalf("two bots took one message: %v, %v", a, b)
 	}
 }

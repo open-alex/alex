@@ -45,7 +45,7 @@ type Package struct {
 }
 
 var keyPattern = regexp.MustCompile("^[a-f0-9]{64}$")
-var unsafeURL = regexp.MustCompile("(?i)(https?|ssh)://[^/\\s]*@")
+var unsafeURL = regexp.MustCompile(`(?i)(https?|ssh)://[^/\s]*@`)
 
 func clean(s string) bool {
 	return !unsafeURL.MatchString(s) && protocol.MaskText(s, len(s)) == s

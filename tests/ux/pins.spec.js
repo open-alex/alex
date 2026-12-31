@@ -1,7 +1,8 @@
+import { useEnglish } from "./english.js";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { showAll, act, frames, openTree, seek, still } from "./sidebar.js";
+import { showAll, act, arrange, frames, openTree, seek, still } from "./sidebar.js";
 
 // 置顶只挪位置：存在 Alex 那里，换一台设备也在；归在哪个项目、什么时候说过的话都不变。两个月、三百条对话，从域名进。
 test.use({ entry: "domain", volume: true });
@@ -105,4 +106,41 @@ test("置顶那一下是滑过去的，不是跳过去的", async ({ page }) => 
   const went = await frames(page, "#hm-threads [data-thread='thr_volume_5']", "y", () => row(page, 5).getByRole("button", { name: /^置顶「/ }).click());
   expect(went.length, "中间有好几帧").toBeGreaterThan(3);
   expect(went, "一路往上").toEqual([...went].sort((a, b) => b - a));
+});
+
+test("按设备分组，归档再取回，置顶和筛选仍生效", async ({ page }) => {
+  await page.goto("/c");
+  await showAll(page);
+  await act(page, row(page, 2), "置顶");
+  await expect.poll(() => pinned(page)).toEqual(["2"]);
+  await expect(page.getByRole("button", { name: "在对话里找", exact: true })).toHaveCount(1);
+  await arrange(page, "按设备");
+  await expect.poll(() => pinned(page)).toEqual(["2"]);
+  await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^进行中/ }).click();
+  await expect(row(page, 2)).toHaveCount(0);
+  await showAll(page);
+  await act(page, row(page, 2), "归档");
+  await expect(row(page, 2)).toHaveCount(0);
+  await arrange(page, "已归档");
+  await act(page, row(page, 2), "取回");
+  await expect(row(page, 2)).toHaveCount(0);
+  await page.getByRole("button", { name: "不再只看「已归档」" }).click();
+  await expect.poll(() => pinned(page)).toEqual(["2"]);
+  await page.reload();
+  await showAll(page);
+  await expect.poll(() => pinned(page)).toEqual(["2"]);
+});
+
+test("英文侧栏可置顶和取消", async ({ page, request }) => {
+  await useEnglish(request);
+  await page.goto("/");
+  await page.getByRole("group", { name: "Filter by state" }).getByRole("button", { name: "All", exact: true }).click();
+  await row(page, 2).hover();
+  await row(page, 2).getByRole("button", { name: /^Pin “/ }).click();
+  const area = page.getByRole("group", { name: "Pinned", exact: true });
+  await expect(area.locator("[data-thread]")).toHaveCount(1);
+  await row(page, 2).hover();
+  await capture(page, "pinned-en");
+  await row(page, 2).getByRole("button", { name: /^Unpin “/ }).click();
+  await expect(area).toHaveCount(0);
 });

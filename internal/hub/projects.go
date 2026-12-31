@@ -74,10 +74,10 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		toSort := prior.ID == "" || strings.TrimSpace(p.Name) != prior.Name || p.Description != prior.Description
-		saved := func(id string) {
+		saved := func(ctx context.Context, id string) {
 			h.bus.Publish("project.updated", map[string]string{"id": id})
 			if toSort {
-				startFiling(r.Context(), h, id)
+				startFiling(ctx, h, id)
 			}
 			writeJSON(w, 200, map[string]string{"id": id})
 		}
@@ -88,7 +88,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			saved(id)
+			saved(r.Context(), id)
 			return
 		}
 		if !toSort && in.Make == nil && len(in.RepoIDs) == 0 && p.Revision != "" && p.Revision == prior.Revision {
@@ -98,7 +98,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 					http.Error(w, err.Error(), http.StatusBadRequest)
 					return
 				}
-				saved(id)
+				saved(r.Context(), id)
 				return
 			}
 		}
@@ -162,7 +162,7 @@ func (h *Hub) projectsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), browseStatus(err))
 			return
 		}
-		saved(id)
+		saved(r.Context(), id)
 	case http.MethodDelete:
 		id := r.URL.Query().Get("id")
 		h.missionMu.Lock()

@@ -882,9 +882,10 @@ func (b *timeline) waiting(ctx context.Context, since, until time.Time, only []d
 			r := &timelineRow{ID: string(f.Message), Kind: "said", At: f.At, Thread: b.thread(th),
 				State: "queued", Note: v.Note, Words: f.ID, MovedTo: v.MovedTo, Decision: v.Decision, Sending: f.Status == store.FollowupSending, Now: v.Now, StopNext: v.StopNext, Apart: v.Apart, Auto: v.Auto, Attachments: v.Attachments, From: &saidFrom{Entry: "web"}}
 			r.Text, r.More = firstLetters(v.Text, saidShown)
-			if f.Status == store.FollowupUnsent {
+			switch f.Status {
+			case store.FollowupUnsent:
 				r.State = "unsent"
-			} else if f.Status == store.FollowupApart {
+			case store.FollowupApart:
 				r.State = "apart"
 				r.MovedTitle = apartTitle(ctx, b.h, v.MovedTo)
 			}

@@ -324,6 +324,9 @@ func (d *stopDevice) outside(list protocol.DeviceSessions) {
 type laterOn struct{}
 
 func (d *stopDevice) send(msg protocol.WireMessage, params any) {
+	d.sendContext(d.t.Context(), msg, params)
+}
+func (d *stopDevice) sendContext(ctx context.Context, msg protocol.WireMessage, params any) {
 	msg.JSONRPC = "2.0"
 	if params != nil {
 		msg.Params, _ = json.Marshal(params)
@@ -331,7 +334,7 @@ func (d *stopDevice) send(msg protocol.WireMessage, params any) {
 	raw, _ := json.Marshal(msg)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_ = d.conn.Write(d.t.Context(), websocket.MessageText, raw)
+	_ = d.conn.Write(ctx, websocket.MessageText, raw)
 }
 
 func (d *stopDevice) drop() {

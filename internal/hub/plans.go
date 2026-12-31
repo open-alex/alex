@@ -124,7 +124,7 @@ func planRoutes(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/plan-review", visitor)
 	mux.HandleFunc("GET /plans/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !h.ownerWorkspace(r) {
-			http.Error(w, "owner required", 403)
+			http.Error(w, "owner required", http.StatusForbidden)
 			return
 		}
 		planHeaders(w)
@@ -137,7 +137,7 @@ func planRoutes(h *Hub, mux *http.ServeMux) {
 func ownerPlan(h *Hub, w http.ResponseWriter, r *http.Request) {
 	planHeaders(w)
 	if !h.ownerWorkspace(r) {
-		http.Error(w, "owner required", 403)
+		http.Error(w, "owner required", http.StatusForbidden)
 		return
 	}
 	ctx, id := r.Context(), r.PathValue("id")
@@ -214,12 +214,12 @@ func servePlanVisitor(h *Hub, w http.ResponseWriter, r *http.Request, next http.
 	}
 	planHeaders(w)
 	if gate := h.cfg.PrivateWeb; gate != nil && !directWeb(r) && !gate.secure(r) {
-		http.Error(w, "invalid origin", 403)
+		http.Error(w, "invalid origin", http.StatusForbidden)
 		return true
 	}
 	if path == "/api/v1/plan-review" {
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", 405)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return true
 		}
 		if atTheDoor(h, w, r) {
@@ -228,7 +228,7 @@ func servePlanVisitor(h *Hub, w http.ResponseWriter, r *http.Request, next http.
 		return true
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "GET required", 405)
+		http.Error(w, "GET required", http.StatusMethodNotAllowed)
 		return true
 	}
 	name := "index.html"
@@ -257,7 +257,7 @@ func visitPlan(h *Hub, w http.ResponseWriter, r *http.Request) {
 			origin = "http://" + r.Host
 		}
 		if r.Header.Get("Origin") != origin {
-			http.Error(w, "invalid origin", 403)
+			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}
 		var q struct {
@@ -275,6 +275,6 @@ func visitPlan(h *Hub, w http.ResponseWriter, r *http.Request) {
 		err := h.store.AddPlanNote(r.Context(), digest, "", store.PlanNote{Parent: q.Parent, Author: strings.TrimSpace(q.Author), Body: strings.TrimSpace(q.Body), Quote: q.Quote, Anchor: q.Anchor}, h.now())
 		planResponse(w, r, map[string]bool{"ok": err == nil}, err)
 	default:
-		http.Error(w, "method not allowed", 405)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }

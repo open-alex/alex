@@ -360,3 +360,48 @@ func TestTheIndexCatchesUpWithTheFiles(t *testing.T) {
 		t.Error("it cannot be put right on the page", err)
 	}
 }
+
+// A crash after the first rename leaves an indexed document in the trash
+// and its old versions where they were. Reopen before taking it back.
+func TestInterruptedForgetWithManyVersions(t *testing.T) {
+	s := newShelf(t)
+	const id = "mem_series"
+	const count = 400
+	for i := 0; i <= count; i++ {
+		s.write(id, "记录", time.Unix(int64(i), 0).UTC().Format(time.RFC3339))
+	}
+	d, err := s.ReadDoc(t.Context(), id, domain.VisibilityPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	trash := filepath.Join(s.knowledgeDir, ".trash")
+	if err = os.MkdirAll(trash, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(filepath.Join(s.knowledgeDir, d.Path), filepath.Join(trash, id+".md")); err != nil {
+		t.Fatal(err)
+	}
+	s.open("cache.db")
+	if _, err = s.CatchUp(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ReadDoc(t.Context(), id, domain.VisibilityPrivate); err == nil {
+		t.Fatal("forgotten document is readable")
+	}
+	if err = s.Restore(t.Context(), "a", id); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(s.said(id)); got != count {
+		t.Fatalf("restored %d of %d versions", got, count)
+	}
+	s.forget(id)
+	if err = s.Restore(t.Context(), "a", id); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(s.said(id)); got != count {
+		t.Fatalf("second restore returned %d versions", got)
+	}
+}

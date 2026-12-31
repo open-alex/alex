@@ -25,7 +25,7 @@ func modelImage(a *protocol.StagedAttachment) bool {
 	if err != nil {
 		return true
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	cfg, _, err := image.DecodeConfig(f)
 	if err != nil { // not a recognized raster image
 		return true

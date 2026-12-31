@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -13,7 +14,7 @@ import (
 func runBrowserCmd(ctx context.Context, args []string) error {
 	const usage = "usage: alex browser install | login --dir <node directory> <url> | save --dir <node directory>"
 	if len(args) == 0 {
-		return fmt.Errorf(usage)
+		return errors.New(usage)
 	}
 	if args[0] == "install" {
 		return browser.Install(ctx)
@@ -25,7 +26,7 @@ func runBrowserCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	if *dir == "" {
-		return fmt.Errorf(usage)
+		return errors.New(usage)
 	}
 	switch {
 	case args[0] == "serve" && *session != "":
@@ -43,5 +44,5 @@ func runBrowserCmd(ctx context.Context, args []string) error {
 		fmt.Println(say.T("登录已经存好，这台设备上的对话都能用"))
 		return nil
 	}
-	return fmt.Errorf(usage)
+	return errors.New(usage)
 }
