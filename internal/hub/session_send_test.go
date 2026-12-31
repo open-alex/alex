@@ -305,3 +305,142 @@ func TestCarriedWordsFromAConditionWake(t *testing.T) {
 	wantTier(t, k.h, target.ThreadID, "bypass")
 	wantDirectoryNotice(t, k.h, target.ThreadID)
 }
+
+func TestSessionSendNotificationFailure(t *testing.T) {
+	for _, kind := range []string{"notification", "task", ""} {
+		t.Run(kind, func(t *testing.T) {
+			h := newTestHub(t)
+			d := newStopDevice(t, h, "desk")
+			ctx := t.Context()
+			chat(t, h, "核对交接记录", nil)
+			target := d.dispatched(1)
+			d.begins(target)
+			d.answers(target, "记录已核对")
+			settled(t, h, target.ThreadID)
+			before, _ := h.store.GetThread(ctx, target.ThreadID)
+			prior, _, _ := h.store.LastTurn(ctx, target.ThreadID)
+			original := homeRows(t, h)[string(target.ThreadID)]
+			chat(t, h, "更新手册", nil)
+			from := d.dispatched(2)
+			d.begins(from)
+			args := map[string]any{"thread_id": target.ThreadID, "message": "手册更新了"}
+			if kind != "" {
+				args["kind"] = kind
+			}
+			if _, why := calls(t, h, from, "alex_session_send", args); why != "" {
+				t.Fatal(why)
+			}
+			next := d.dispatched(3)
+			d.begins(next)
+			d.fails(next, domain.ErrModel, "model unavailable")
+			settled(t, h, target.ThreadID)
+			page := openThread(t, h, target.ThreadID)
+			if kind != "notification" {
+				if page.Thread.Status != "failed" || page.Session.Status != domain.SessionFailed {
+					t.Fatalf("task failure lost: %s", page.Thread.Status)
+				}
+				return
+			}
+			if page.Thread.Status != "completed" || page.Session.Status != domain.SessionCompleted || !page.Thread.UpdatedAt.Equal(before.UpdatedAt) {
+				t.Fatalf("notification changed thread: %s/%s at %v, was %v", page.Thread.Status, page.Session.Status, page.Thread.UpdatedAt, before.UpdatedAt)
+			}
+			last, _, err := h.store.LastTurn(ctx, target.ThreadID)
+			answer, e := lastAnswerIn(ctx, h, target.ThreadID)
+			if err != nil || last.Item.ID != prior.Item.ID || e != nil || answer != "记录已核对" {
+				t.Fatalf("lost previous turn: %s %q %v %v", last.Item.ID, answer, err, e)
+			}
+			row := homeRows(t, h)[string(target.ThreadID)]
+			if original.ID == "" || row.State != original.State || row.Input != original.Input || row.Detail != original.Detail || !row.Since.Equal(original.Since) {
+				t.Fatalf("desk changed: %+v -> %+v", original, row)
+			}
+			threads, err := h.store.DeskThreads(ctx)
+			if err != nil || !slices.ContainsFunc(threads, func(x store.DeskThread) bool {
+				return x.ID == target.ThreadID && x.Input == prior.Item.InputID && x.Answered
+			}) {
+				t.Fatalf("desk: %+v %v", threads, err)
+			}
+			// An active desk redirects its thread URL to the timeline. Its receipt must be there too.
+			h.cfg.PrivateWeb = privateTestHub(t).cfg.PrivateWeb
+			if err := writeDesk(ctx, h, frontDesk{On: true, Thread: from.ThreadID}); err != nil {
+				t.Fatal(err)
+			}
+			if got := reads(timelineOf(t, h, "").Rows); !strings.Contains(got, "通知没送到") {
+				t.Fatalf("missing desk receipt: %s", got)
+			}
+			for _, tid := range []domain.ThreadID{target.ThreadID, from.ThreadID} {
+				p := openThread(t, h, tid)
+				if !slices.ContainsFunc(p.Messages, func(m domain.Message) bool {
+					return m.SenderType == "system" && strings.Contains(m.Content, "通知没送到") && strings.Contains(m.Content, "手册更新了")
+				}) {
+					t.Fatalf("no receipt: %s", p.said())
+				}
+			}
+		})
+	}
+}
+
+func TestSessionSendNotificationWaitsForWork(t *testing.T) {
+	for _, ok := range []bool{true, false} {
+		t.Run(map[bool]string{true: "sent", false: "unsent"}[ok], func(t *testing.T) {
+			h := newTestHub(t)
+			d := newStopDevice(t, h, "desk")
+			chat(t, h, "核对交接记录", nil)
+			target := d.dispatched(1)
+			d.begins(target)
+			chat(t, h, "更新手册", nil)
+			from := d.dispatched(2)
+			d.begins(from)
+			message := map[string]any{"thread_id": target.ThreadID, "kind": "notification", "message": "手册更新了"}
+			out, why := calls(t, h, from, "alex_session_send", message)
+			if why != "" || out["steered"] != false {
+				t.Fatalf("notification joined work: %+v %s", out, why)
+			}
+			if ok {
+				d.answers(target, "记录已核对")
+				notice := d.dispatched(3)
+				d.begins(notice)
+				d.fails(notice, domain.ErrRateLimit, "quota")
+			} else {
+				d.fails(target, domain.ErrProtocol, "work failed")
+			}
+			waitForCondition(t, 3*time.Second, func() bool { return strings.Contains(openThread(t, h, from.ThreadID).said(), "通知没送到") }, "failure receipt")
+			settled(t, h, target.ThreadID)
+			page := openThread(t, h, target.ThreadID)
+			if page.Thread.Status != map[bool]string{true: "completed", false: "failed"}[ok] || strings.Count(page.said(), "通知没送到") != 1 || len(waitingIn(t, h, target.ThreadID)) != 0 {
+				t.Fatalf("work status %s, words %s", page.Thread.Status, page.said())
+			}
+			last, _, err := h.store.LastTurn(t.Context(), target.ThreadID)
+			if err != nil || last.Item.ID != target.CommandID {
+				t.Fatalf("lost work: %+v %v", last, err)
+			}
+		})
+	}
+}
+
+func TestSessionSendNotificationRefused(t *testing.T) {
+	h := newTestHub(t)
+	d := newStopDevice(t, h, "desk")
+	target := chat(t, h, "整理手册", nil)
+	d.done(d.dispatched(1))
+	settled(t, h, target.ThreadID)
+	// The owner has taken the session into a terminal, so the Hub cannot dispatch.
+	if err := h.store.UpdateSessionStatusOnly(t.Context(), target.SessionID, domain.SessionDetachedExternal); err != nil {
+		t.Fatal(err)
+	}
+	chat(t, h, "核对接口", nil)
+	from := d.dispatched(2)
+	d.begins(from)
+	for _, kind := range []string{"unknown", "notification"} {
+		_, why := calls(t, h, from, "alex_session_send", map[string]any{"thread_id": target.ThreadID, "kind": kind, "message": "手册更新了"})
+		if why == "" {
+			t.Fatalf("accepted %q", kind)
+		}
+	}
+	d.noMore(2)
+	for _, tid := range []domain.ThreadID{target.ThreadID, from.ThreadID} {
+		page := openThread(t, h, tid)
+		if strings.Count(page.said(), "通知没送到") != 1 || tid == target.ThreadID && page.Thread.Status != "completed" {
+			t.Fatalf("unexpected %s: %s", page.Thread.Status, page.said())
+		}
+	}
+}

@@ -501,7 +501,7 @@ func startsOfTurns() []startOfTurn {
 				if err != nil {
 					w.Fatal(err)
 				}
-				if _, err := w.h.gateway.sender()(w.Context(), domain.Session{PermissionMode: w.h.defaultTier(w.Context())}, last.ID, words); err != nil {
+				if _, err := w.h.gateway.sender()(w.Context(), domain.Session{PermissionMode: w.h.defaultTier(w.Context())}, last.ID, words, false); err != nil {
 					w.Fatal(err)
 				}
 				return w.next()

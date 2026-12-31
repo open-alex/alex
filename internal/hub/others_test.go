@@ -43,7 +43,7 @@ func TestOthersOnlyReadInTheOwnersProject(t *testing.T) {
 			t.Helper()
 			s, err := h.store.GetLatestSessionByThread(t.Context(), tid)
 			if err == nil {
-				_, err = h.gateway.sender()(t.Context(), domain.Session{}, s.ID, "接着改")
+				_, err = h.gateway.sender()(t.Context(), domain.Session{}, s.ID, "接着改", false)
 			}
 			if err != nil {
 				t.Fatal(err)

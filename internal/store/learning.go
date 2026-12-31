@@ -17,6 +17,11 @@ func (s *Store) migrateLearning(ctx context.Context) error {
  product TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'pending',
  retry INTEGER NOT NULL DEFAULT 0, cursor INTEGER NOT NULL DEFAULT 0,
  history INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS learn_steps(
+ source TEXT NOT NULL REFERENCES learn_sources(id) ON DELETE CASCADE,
+ digest TEXT NOT NULL,choice TEXT NOT NULL,sure REAL NOT NULL,PRIMARY KEY(source,digest));
+ CREATE TRIGGER IF NOT EXISTS learn_advance AFTER UPDATE OF cursor,state ON learn_sources
+ BEGIN DELETE FROM learn_steps WHERE source=new.id; END;
  CREATE INDEX IF NOT EXISTS learn_due ON learn_sources(state,retry);
  CREATE INDEX IF NOT EXISTS learn_message ON learn_sources(message_id);
  CREATE TABLE IF NOT EXISTS learn_points(
@@ -25,6 +30,8 @@ func (s *Store) migrateLearning(ctx context.Context) error {
  start INTEGER NOT NULL, size INTEGER NOT NULL,kind TEXT NOT NULL,
  state TEXT NOT NULL, revision TEXT NOT NULL, previous TEXT NOT NULL DEFAULT '',
  used TEXT NOT NULL DEFAULT '', correction TEXT NOT NULL DEFAULT '',local INTEGER NOT NULL DEFAULT 0, UNIQUE(source,start));
+ CREATE TRIGGER IF NOT EXISTS learn_revision AFTER UPDATE OF revision ON learn_points
+ BEGIN DELETE FROM learn_steps WHERE source=new.source; END;
  CREATE INDEX IF NOT EXISTS learn_scope ON learn_points(scope,state);
  CREATE TABLE IF NOT EXISTS learn_uses(session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
  point TEXT NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(session,point));
@@ -41,6 +48,9 @@ func (s *Store) migrateLearning(ctx context.Context) error {
  UPDATE learn_sources SET state='withdrawn' WHERE message_id=old.id;
  END;`)
 	if err != nil {
+		return err
+	}
+	if err = s.migrateLearnPoints(ctx); err != nil {
 		return err
 	}
 	for _, event := range []string{"INSERT", "UPDATE OF note,checked,message_id,state"} {
@@ -76,11 +86,13 @@ type LearnReader struct {
 	Binding string
 }
 type LearnSource struct {
+	Reply, Subject                                                       string
 	ID, Message, Thread, Topic, Scope, Project, Product, At, Body, Title string
 	Cursor                                                               int
 	History                                                              bool
 }
 type LearnPoint struct {
+	Subject                                                                                                             string
 	Original                                                                                                            string
 	Local                                                                                                               bool
 	ID, Source, Message, Thread, Topic, Scope, Project, Product, At, Title, Text, Kind, State, Revision, Previous, Used string
@@ -105,8 +117,20 @@ func (s *Store) LearnScope(ctx context.Context, tid domain.ThreadID, who LearnRe
 	return scope, err
 }
 
+// An automatically shortened first message can itself be a superseded
+// instruction. Do not carry it forward as the subject of a later correction.
 func learnInput(ctx context.Context, db topicWriter, who LearnReader, id string) (v LearnSource, err error) {
-	err = db.QueryRowContext(ctx, `SELECT q.id,m.id,t.id,t.topic_id,`+learnScope+`,coalesce(proj.name,''),q.product,`+learnTime+`,`+learnBody+`,t.title,q.cursor,q.history`+learnFrom+learnWhere+` AND q.id=?1 AND q.state='pending'`, id, who.Agent, who.Binding).Scan(&v.ID, &v.Message, &v.Thread, &v.Topic, &v.Scope, &v.Project, &v.Product, &v.At, &v.Body, &v.Title, &v.Cursor, &v.History)
+	err = db.QueryRowContext(ctx, `SELECT q.id,m.id,t.id,t.topic_id,`+learnScope+`,coalesce(proj.name,''),q.product,`+learnTime+`,`+learnBody+`,t.title,q.cursor,q.history,
+ CASE WHEN q.product='' THEN coalesce((SELECT a.content FROM messages a
+ WHERE a.thread_id=m.thread_id AND a.rowid<m.rowid AND a.sender_type='assistant'
+ AND a.recalled=0 AND a.unfinished=0 AND a.replaced_by='' AND a.truncated=0 AND a.sender_id NOT GLOB 'hub-*'
+ ORDER BY a.rowid DESC LIMIT 1),'')||coalesce(' '||(SELECT value FROM system_state WHERE key='answers:'||m.id),'') ELSE '' END,
+ CASE WHEN instr(m.content,rtrim(t.title,'…'))=1 OR EXISTS (
+ SELECT 1 FROM messages f JOIN learn_sources l ON l.message_id=f.id AND l.product=''
+ JOIN learn_points k ON k.source=l.id
+ WHERE f.thread_id=t.id AND f.rowid<m.rowid AND instr(f.content,rtrim(t.title,'…'))=1)
+ THEN '' ELSE t.title END`+learnFrom+learnWhere+` AND q.id=?1 AND q.state='pending'`, id, who.Agent, who.Binding).Scan(&v.ID, &v.Message, &v.Thread, &v.Topic, &v.Scope, &v.Project, &v.Product, &v.At, &v.Body, &v.Title, &v.Cursor, &v.History, &v.Reply, &v.Subject)
+	v.Subject = LearnSubject(v.Subject, v.Project)
 	return v, err
 }
 func (s *Store) LearnInput(ctx context.Context, who LearnReader, id string) (LearnSource, error) {
@@ -114,11 +138,19 @@ func (s *Store) LearnInput(ctx context.Context, who LearnReader, id string) (Lea
 }
 
 func (s *Store) LearnPoints(ctx context.Context, who LearnReader, scope string, all bool) ([]LearnPoint, error) {
+	return s.learnPoints(ctx, who, scope, all, false)
+}
+func (s *Store) learnPoints(ctx context.Context, who LearnReader, scope string, all, unscreened bool) ([]LearnPoint, error) {
+	var filter, limit string
+	if unscreened {
+		filter = ` AND k.screened=0 AND k.state='active' AND q.product<>'' AND k.correction='' AND k.local=0`
+		limit = " LIMIT 4"
+	}
 	rows, err := s.reader.QueryContext(ctx, `SELECT k.id,q.id,m.id,t.id,t.topic_id,k.scope,coalesce(proj.name,''),q.product,`+learnTime+`,t.title,
- substr(`+learnBody+`,k.start+1,k.size),k.kind,k.state,k.revision,k.previous,k.used,k.digest,k.correction,k.local
+ substr(`+learnBody+`,k.start+1,k.size),k.kind,k.state,k.revision,k.previous,k.used,k.digest,k.correction,k.local,k.subject
  `+learnFrom+` JOIN learn_points k ON k.source=q.id AND k.thread=t.id`+learnWhere+`
- AND k.scope=`+learnScope+` AND (?1='' OR k.scope=?1 OR k.kind='preference' AND k.state='active') AND (k.state='active' OR ?4)
- ORDER BY `+learnTime+` DESC,k.rowid DESC`, scope, who.Agent, who.Binding, all)
+ AND k.scope=`+learnScope+` AND (?1='' OR k.scope=?1 OR k.kind='preference' AND k.state='active') AND (k.state='active' AND k.screened<>0 OR ?4)`+filter+`
+ ORDER BY `+learnTime+` DESC,k.rowid DESC`+limit, scope, who.Agent, who.Binding, all)
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +159,15 @@ func (s *Store) LearnPoints(ctx context.Context, who LearnReader, scope string, 
 	for rows.Next() {
 		var p LearnPoint
 		var digest string
-		if err := rows.Scan(&p.ID, &p.Source, &p.Message, &p.Thread, &p.Topic, &p.Scope, &p.Project, &p.Product, &p.At, &p.Title, &p.Text, &p.Kind, &p.State, &p.Revision, &p.Previous, &p.Used, &digest, &p.Original, &p.Local); err != nil {
+		if err := rows.Scan(&p.ID, &p.Source, &p.Message, &p.Thread, &p.Topic, &p.Scope, &p.Project, &p.Product, &p.At, &p.Title, &p.Text, &p.Kind, &p.State, &p.Revision, &p.Previous, &p.Used, &digest, &p.Original, &p.Local, &p.Subject); err != nil {
 			return nil, err
 		}
 		if domain.ComputeHash(p.Text) == digest {
+			p.Title = RedactAndBoundPreview(p.Title, len(p.Title)+1)
+			p.Project = RedactAndBoundPreview(p.Project, len(p.Project)+1)
+			if p.Subject == "" {
+				p.Subject = LearnSubject("", p.Project)
+			}
 			if p.Original != "" {
 				p.Original, p.Text = p.Text, p.Original
 			}
@@ -152,6 +189,9 @@ func (s *Store) SaveLearnPoint(ctx context.Context, who LearnReader, in LearnSou
 			return ErrChangedSince
 		}
 		if p.Kind != "" {
+			if in.Product != "" && (p.State != "review" || (p.Kind != "concept" && p.Kind != "practice" && p.Kind != "pitfall")) {
+				return ErrChangedSince
+			}
 			if p.Start < in.Cursor || p.Size <= 0 || p.Start+p.Size > next || next > len([]rune(in.Body)) || string([]rune(in.Body)[p.Start:p.Start+p.Size]) != p.Text {
 				return ErrChangedSince
 			}
@@ -176,7 +216,7 @@ func (s *Store) SaveLearnPoint(ctx context.Context, who LearnReader, in LearnSou
 					}
 				}
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO learn_points(id,source,scope,thread,digest,start,size,kind,state,revision,previous) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, domain.NewID("point"), in.ID, in.Scope, in.Thread, domain.ComputeHash(p.Text), p.Start, p.Size, p.Kind, p.State, domain.NewID("rev"), prior.ID)
+			_, err = tx.ExecContext(ctx, `INSERT INTO learn_points(id,source,scope,thread,digest,start,size,kind,state,revision,previous,subject) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, domain.NewID("point"), in.ID, in.Scope, in.Thread, domain.ComputeHash(p.Text), p.Start, p.Size, p.Kind, p.State, domain.NewID("rev"), prior.ID, in.Subject)
 			if err != nil {
 				return err
 			}
@@ -197,7 +237,7 @@ func (s *Store) CorrectLearnPoint(ctx context.Context, p LearnPoint, text string
 	if text == p.Original || p.Original == "" && text == p.Text {
 		text = ""
 	}
-	r, e := s.writer.ExecContext(ctx, "UPDATE learn_points SET revision=?,correction=?,local=? WHERE id=? AND revision=?", domain.NewID("rev"), text, local, p.ID, p.Revision)
+	r, e := s.writer.ExecContext(ctx, "UPDATE learn_points SET screened=2,revision=?,correction=?,local=? WHERE id=? AND revision=?", domain.NewID("rev"), text, local, p.ID, p.Revision)
 	if e != nil {
 		return e
 	}
@@ -230,7 +270,7 @@ func (s *Store) ReviewLearnPoint(ctx context.Context, p LearnPoint, action strin
 		if action == "dismiss" {
 			live = "dismissed"
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE learn_points SET state=?,revision=? WHERE id=? AND revision=?`, live, domain.NewID("rev"), p.ID, p.Revision)
+		res, err := tx.ExecContext(ctx, `UPDATE learn_points SET screened=2,state=?,revision=? WHERE id=? AND revision=?`, live, domain.NewID("rev"), p.ID, p.Revision)
 		if err != nil {
 			return err
 		}
@@ -242,7 +282,7 @@ func (s *Store) ReviewLearnPoint(ctx context.Context, p LearnPoint, action strin
 			if action == "dismiss" {
 				other = "active"
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE learn_points SET state=?,revision=? WHERE (id=? OR previous=?) AND state IN ('conflict','active')`, other, domain.NewID("rev"), p.Previous, p.ID)
+			_, err = tx.ExecContext(ctx, `UPDATE learn_points SET screened=2,state=?,revision=? WHERE (id=? OR previous=?) AND state IN ('conflict','active')`, other, domain.NewID("rev"), p.Previous, p.ID)
 		}
 		return err
 	})

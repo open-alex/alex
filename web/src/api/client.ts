@@ -96,6 +96,7 @@ export interface ClassifierCandidate {
 }
 
 export interface RouteRecord {
+  classification?: { asked: boolean; reason: string; model?: string; choice?: string; sure: number };
   id: string;
   at: string;
   channel: string;

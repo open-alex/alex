@@ -92,9 +92,13 @@ func TestDeskShortcutEarlierAndTimeout(t *testing.T) {
 	d.mu.Unlock()
 	defer close(d.hang)
 	began := time.Now()
-	got = r.says("再问一件事", nil)
+	got = r.says("再问一件事", map[string]any{"external_msg_id": "web_timeout"})
 	if elapsed := time.Since(began); got.ThreadID != readDesk(t.Context(), r.h).Thread || got.Asking != nil || elapsed > placePatience+time.Second {
 		t.Fatalf("timeout: %s %+v", elapsed, got)
+	}
+	log, err := r.h.store.RouteFor(t.Context(), "web_timeout")
+	if err != nil || log.Classification == nil || !log.Classification.Asked || log.Classification.Reason != "timeout" || log.MS < 1000 {
+		t.Fatalf("timeout record: %+v, %+v, %v", log, log.Classification, err)
 	}
 }
 
@@ -167,5 +171,35 @@ func TestDeskManualRunnerAndReceipt(t *testing.T) {
 	}
 	if got := reads(timelineOf(t, r.h, "").Rows); strings.Contains(got, "对话页里") || !strings.Contains(got, "看完了") {
 		t.Fatal(got)
+	}
+}
+
+func TestDeskClassificationRecord(t *testing.T) {
+	for _, tc := range []struct {
+		reason, choice string
+		sure           float64
+		asked          bool
+	}{
+		{"off", "", 0, false}, {"error", "", 0, true}, {"desk", decide.New, .97, true}, {"unsure", decide.New, .35, true},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			r := newDeskRig(t, domain.HarnessCC)
+			if tc.asked {
+				d := sorted(t, r.h)
+				d.says(decide.New, "", tc.sure)
+				d.mu.Lock()
+				d.down = tc.reason == "error"
+				d.mu.Unlock()
+			}
+			r.says("查一下天气", map[string]any{"external_msg_id": "web_probe"})
+			log, err := r.h.store.RouteFor(t.Context(), "web_probe")
+			if err != nil || log.Choice != decide.Say+"_"+string(r.desk) {
+				t.Fatalf("route: %+v %v", log, err)
+			}
+			c := log.Classification
+			if c == nil || c.Asked != tc.asked || c.Reason != tc.reason || c.Choice != tc.choice || c.Sure != tc.sure {
+				t.Fatalf("classification: %+v", c)
+			}
+		})
 	}
 }

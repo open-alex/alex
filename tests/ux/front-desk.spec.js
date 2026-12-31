@@ -227,6 +227,30 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 test.describe("主会话只有首页一个入口", () => {
   test.use({ entry: "domain" });
 
+  for (const width of [1440, 390]) test(`首页分发回读分类器的判断和去向 ${width}`, async ({ page, request }) => {
+    const service = await decider();
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await switchOn(page);
+      await useDecider(request, service);
+      await page.goto("/");
+      const words = "查一下明天的天气";
+      const { thread } = await say(page, words);
+      await idle(page, thread);
+      await page.reload();
+      const row = mine(page, words);
+      await button(row, "为什么到这里").click();
+      await expect(row.locator("[data-classification]")).toHaveText(/已询问分类器.*新事.*把握 98%.*毫秒.*交给总台/);
+      await capture(page, "classification-" + width);
+      await page.goto("/settings?section=desk");
+      await page.getByRole("switch", { name: "总台主会话" }).click();
+      await expect(page.getByRole("link", { name: "打开这条对话" })).toHaveAttribute("href", "/c/" + thread);
+      await page.goto("/c/" + thread);
+      await button(page, "为什么到这里").click();
+      await expect(page.locator("[data-classification]")).toContainText("把握 98%");
+    } finally { service.close(); }
+  });
+
   test("置顶和旧标签并回首页，续话直达还能换，新事和关闭分类器时交给总台", async ({ page, request }) => {
     test.setTimeout(45_000);
     const original = "整理值班手册", follow = "接着补上交接人的联系方式";

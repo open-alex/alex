@@ -249,9 +249,11 @@ test.describe("从本人新对话提取", () => {
       let body = "";
       for await (const part of req) body += part;
       const { questions } = JSON.parse(body);
-      if (!questions.knowledge) return res.writeHead(400).end();
+      const name = Object.keys(questions)[0];
+      const choice = { knowledge: "rule", rule_kind: "requirement" }[name];
+      if (!choice) return res.writeHead(400).end();
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ answers: { knowledge: { choice: "requirement", confidence: 0.98 } }, usage: {input_tokens: 27,output_tokens: 1} }));
+      res.end(JSON.stringify({ answers: { [name]: { choice, confidence: 0.98 } }, usage: {input_tokens: 27,output_tokens: 1} }));
     });
     await new Promise(resolve => model.listen(0, "127.0.0.1", resolve));
     try {
@@ -292,6 +294,89 @@ test.describe("从本人新对话提取", () => {
       await button(page,"确认忘记关联版本").click();
       await expect(page.getByText("当前没有匹配的提取记录")).toBeVisible();
       expect(await page.locator("main").evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
+    } finally {
+      model.close();
+    }
+  });
+});
+
+test.describe("从本人新对话提取短要求", () => {
+  test.use({ entry: "domain" });
+  test("对象和原话一起带到同项目，跨项目隔离，纠正替换旧要求", async ({ page, request }) => {
+    test.setTimeout(85000);
+    const title = "标签打印方向", reply = "纸张默认怎么摆放？";
+    const line = "横向", correction = "改为纵向";
+    const { createServer } = await import("node:http");
+    const model = createServer(async (req, res) => {
+      let body = "";
+      for await (const part of req) body += part;
+      const { state, questions } = JSON.parse(body);
+      const sample = JSON.parse(state);
+      const key = Object.keys(questions)[0];
+      const initial = sample.excerpt === line && sample.title === title && sample.reply === reply;
+      const choice = {
+        knowledge: initial || sample.excerpt === correction ? "rule" : "skip",
+        rule_kind: "requirement", relation: "change", replacement: "replace", relevant: "none",
+      }[key];
+      if (!choice) return res.writeHead(400).end();
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ answers: { [key]: { choice, confidence: 0.99 } } }));
+    });
+    await new Promise(resolve => model.listen(0, "127.0.0.1", resolve));
+    try {
+      const post = async (path, data) => {
+        const r = await request.post("/api/v1/" + path, { data });
+        expect(r.ok(), await r.text()).toBeTruthy();
+        return r.json();
+      };
+      const first = (await post("projects", { name: "库房" })).id;
+      const other = (await post("projects", { name: "票务" })).id;
+      const filed = async (project, prompt) => {
+        const { thread_id } = await post("chat/send", { prompt, harness: "fake", tier: "workhorse" });
+        const path = "/api/v1/threads/" + thread_id;
+        await expect.poll(async () => (await (await request.get(path)).json()).thread.Status).toBe("completed");
+        expect((await request.put(path + "/project", { data: { project } })).ok()).toBeTruthy();
+        return thread_id;
+      };
+      const source = await filed(first, "准备配置 [FAKE:SAY:" + reply + "]");
+      expect((await request.patch("/api/v1/threads/" + source, { data: { title } })).ok()).toBeTruthy();
+      const candidate = { endpoint: "http://127.0.0.1:" + model.address().port + "/v1/systemone", model: "local" };
+      expect((await request.put("/api/v1/classifier", { data: { on: true, candidates: [candidate] } })).ok()).toBeTruthy();
+      const say = async (id, text) => {
+        await page.goto("/c/" + id);
+        await page.locator("main textarea:visible").fill(text);
+        await button(page, "发送消息").click();
+      };
+      const active = async (text) => {
+        await say(source, text);
+        await expect.poll(async () => {
+          const response = await request.get("/api/v1/settings/knowledge/learning");
+          const { Points } = await response.json();
+          return Points.filter(p => p.State === "active").map(p => [p.Subject, p.Text]);
+        }, { timeout: 30000 }).toEqual([[title, text]]);
+      };
+      await active(line);
+      await page.goto("/");
+      await visit(page, "知识库");
+      await page.getByText("从对话提取", { exact: true }).click();
+      const card = page.locator("main article").filter({ has: page.locator("[data-learning-subject]") });
+      await expect(card.locator("[data-learning-subject]")).toHaveText(title);
+      await expect(card.getByText(line, { exact: true })).toBeVisible();
+      await expect(card.getByRole("link", { name: "查看原话" })).toHaveAttribute("href", new RegExp("/c/" + source + "\\?reply=msg_"));
+      await capture(page, "learned-subject");
+      const delivered = async (project, yes, no) => {
+        const target = await filed(project, "开始核对 [FAKE:SAY:就绪]");
+        await say(target, "核对标签打印方向 [FAKE:NOTE]");
+        const ledger = handedOver(page);
+        await expect(ledger).toBeVisible();
+        if (yes) await expect(ledger).toContainText(title + "：" + yes);
+        await expect(ledger).not.toContainText(no);
+        await capture(page, "dispatch-" + (yes || "other"));
+      };
+      await delivered(first, line, correction);
+      await delivered(other, "", line);
+      await active(correction);
+      await delivered(first, correction, line);
     } finally {
       model.close();
     }

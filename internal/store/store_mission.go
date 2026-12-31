@@ -500,6 +500,7 @@ func (s *Store) UpdateMissionStatus(ctx context.Context, missionID domain.Missio
 // MissionMailboxItem represents a persisted FIFO instruction queued for a Mission.
 // One row in instructions. The same command ID is used on the wire.
 type MissionMailboxItem struct {
+	Notification     *Notification    `json:"notification,omitempty"`
 	AutoApart        bool             `json:"auto_apart,omitempty"`     // an automatic followup must remain read-only across retries
 	QuotaCommand     string           `json:"quota_command,omitempty"`  // fresh device command for a handoff, same logical instruction
 	FromChatPage     bool             `json:"from_chat_page,omitempty"` // a private conversation page requested a reply

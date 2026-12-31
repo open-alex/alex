@@ -390,7 +390,7 @@ func (s *Store) DeskTaskIn(ctx context.Context, tid domain.ThreadID) (DeskTask, 
 
 func (s *Store) deskTasks(ctx context.Context, where string, args ...any) ([]DeskTask, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT t.event_id,t.part,t.thread_id,t.title,t.goal,t.seen,t.created_at,coalesce(i.id,''),coalesce(json_extract(i.item,'$.input_message_id'),''),json_extract(i.item,'$.stop_requested_at') IS NOT NULL
- FROM desk_tasks t LEFT JOIN instructions i ON i.rowid=(SELECT MAX(n.rowid) FROM sessions s JOIN instructions n ON n.session_id=s.id WHERE s.thread_id=t.thread_id AND n.delivery<>'')
+ FROM desk_tasks t LEFT JOIN instructions i ON i.rowid=(SELECT MAX(n.rowid) FROM sessions s JOIN instructions n ON n.session_id=s.id WHERE s.thread_id=t.thread_id AND n.delivery NOT IN ('','undelivered'))
  WHERE `+where, args...)
 	if err != nil {
 		return nil, err

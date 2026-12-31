@@ -50,6 +50,7 @@ import { MeetPanel } from "@/components/Meet";
 import { useAvailability } from "@/components/models/availability";
 import { resolveCatalog, workingHarnesses } from "@/components/models/modelUtils";
 import type { Quoted } from "@/lib/choice";
+import { WhyHere } from "@/components/home/SaidRow";
 import { routedBy } from "@/lib/routes";
 
 export interface TalkHandle {
@@ -468,6 +469,7 @@ function Went({ route, thread, onMoved }: { route: RouteRecord; thread: string; 
   return (
     <>
       {guessed ? <span className="hm-dot" title={routedBy(by)}>{t`Alex 放在这里`}</span> : route.picked && <span className="hm-dot">{routedBy(by)}</span>}
+      <WhyHere route={route} />
       <MoveMenu route={route} threadId={thread} name={t`改到别的对话`} onMoved={onMoved} />
     </>
   );

@@ -82,7 +82,7 @@ func (s *Store) LastAsked(ctx context.Context, id domain.ThreadID) (a Asked, err
   k.value IS NULL AND json_type(i.item,'$.proved') IS NULL
  FROM sessions s JOIN instructions i ON i.session_id=s.id
  LEFT JOIN system_state k ON k.key='said-by:'||json_extract(i.item,'$.input_message_id')
- WHERE s.thread_id=? ORDER BY i.rowid DESC LIMIT 1`, string(id)).Scan(&a.Message, &a.By, &a.Unproved, &a.Older)
+ WHERE s.thread_id=? AND i.delivery<>'undelivered' ORDER BY i.rowid DESC LIMIT 1`, string(id)).Scan(&a.Message, &a.By, &a.Unproved, &a.Older)
 	return a, err
 }
 

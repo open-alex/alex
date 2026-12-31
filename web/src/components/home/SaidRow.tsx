@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createContext, memo, useContext } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type TimelineRow, type WaitingWords } from "@/api/client";
+import { api, type RouteRecord, type TimelineRow, type WaitingWords } from "@/api/client";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { extractDeltaBlock } from "@/components/chat/chatUtils";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
@@ -13,7 +13,7 @@ import { TopicTool } from "@/components/topics/TopicMenu";
 import { TopicName } from "@/components/topics/TopicName";
 import { locale } from "@/i18n";
 import type { Quoted } from "@/lib/choice";
-import { routedBy } from "@/lib/routes";
+import { routeExplanation, routedBy } from "@/lib/routes";
 
 /** 日子写在分隔的那一行上，每一行只写钟点。 */
 export const hourOf = (at: string) => new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
@@ -28,6 +28,15 @@ export function From({ from }: { from?: TimelineRow["from"] }) {
       {name}
     </span>
   );
+}
+
+export function WhyHere({ route }: { route: RouteRecord }) {
+  const [open, setOpen] = useState(false);
+  if (!route.classification) return null;
+  return <>
+    <button type="button" className="hm-to" aria-expanded={open} onClick={() => setOpen(!open)}>{t`为什么到这里`}</button>
+    {open && <span data-classification className="order-last basis-full text-right text-balance break-words">{routeExplanation(route)}</span>}
+  </>;
 }
 
 /** 刚过去的话，「换」一直在；早先的、答案就在下面的，指到这一行才出来。 */
@@ -73,6 +82,7 @@ export const SaidRow = memo(function SaidRow({ row, latest, answered, onPutBack,
         </span>
         <TopicName of={thread} />
         {!kept && row.state === "queued" && row.note && <span role="status" className="hm-st">{row.note}</span>}
+        {route && <WhyHere route={route} />}
         {route?.movable && <MoveMenu route={route} threadId={thread.id} />}
       </div>
       {also && (

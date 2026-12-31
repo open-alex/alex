@@ -168,9 +168,11 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 			}
 		}
 	}
-	if target, verb, v := deskShortcut(ctx, h, req, places); verb != "" {
+	log.Classification = &store.Classification{}
+	target, verb, v := deskShortcut(ctx, h, req, places, log.Classification)
+	log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
+	if verb != "" {
 		log.By, log.Choice, log.Sure = v.by.label(), verb, v.Sure
-		log.Skipped, log.MS = v.skipped, v.took.Milliseconds()
 		if target.ID != "" {
 			log.Choice += "_" + string(target.ID)
 			if !slices.ContainsFunc(places, func(p place) bool { return p.ID == target.ID }) {
@@ -200,9 +202,19 @@ func toDesk(ctx context.Context, h *Hub, req SendRequest, log store.Route, place
 	return carryOut(ctx, h, req, log, places, say.T("交给总台"))
 }
 
-func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place) (place, string, verdict) {
+func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place, record *store.Classification) (place, string, verdict) {
 	c := readClassifier(ctx, h)
-	if !c.On || len(c.Candidates) == 0 || len(req.AssetIDs) > 0 || h.classifier.rests(placeKey, h.now()) {
+	switch {
+	case !c.On:
+		record.Reason = "off"
+	case len(c.Candidates) == 0:
+		record.Reason = "empty"
+	case len(req.AssetIDs) > 0:
+		record.Reason = "attachments"
+	case h.classifier.rests(placeKey, h.now()):
+		record.Reason = "cooldown"
+	}
+	if record.Reason != "" {
 		return place{}, "", verdict{}
 	}
 	within, cancel := context.WithTimeout(ctx, placePatience)
@@ -242,24 +254,41 @@ func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place) 
 	if h.classifier.tooLate(within.Err() != nil && ctx.Err() == nil) {
 		h.classifier.rest(placeKey, h.now())
 	}
+	record.Asked = v.attempted
 	if err != nil || within.Err() != nil {
-		return place{}, "", verdict{}
+		switch {
+		case within.Err() != nil:
+			record.Reason = "timeout"
+		case !v.attempted:
+			record.Reason = "cooldown"
+		default:
+			record.Reason = "error"
+		}
+		return place{}, "", v
 	}
 	verb, talk := decide.Target(v.Choice)
 	k := slices.IndexFunc(said, func(t decide.Talk) bool { return t.ID == talk })
+	record.Model, record.Choice, record.Sure = v.by.label(), verb, v.Sure
+	record.Reason = "desk"
+	if !decide.Settled(v.Answer, k >= 0 && near[k].running) {
+		record.Reason = "unsure"
+	}
 	if verb == decide.Stop || verb == decide.StopAll {
 		if v.by.Endpoint != "" && v.by.mayStop() && decide.Settled(v.Answer, true) {
 			if verb == decide.StopAll {
+				record.Reason = "direct"
 				return place{}, verb, v
 			}
 			if k >= 0 && near[k].running {
+				record.Reason = "direct"
 				return near[k], verb, v
 			}
 		}
-		return place{}, "", verdict{}
+		return place{}, "", v
 	}
 	if len(decide.Parts(req.Prompt, cuts, v.Also[decide.Split])) > 0 {
-		return place{}, "", verdict{}
+		record.Reason = "split"
+		return place{}, "", v
 	}
 	settled := decide.Settled(v.Answer, k >= 0 && near[k].running)
 	var target place
@@ -271,14 +300,16 @@ func deskShortcut(ctx context.Context, h *Hub, req SendRequest, places []place) 
 		i := slices.IndexFunc(earlier, func(t decide.Talk) bool { return t.ID == id })
 		if action == decide.Say && i >= 0 && old.Sure >= decide.SureEnough {
 			target, v.Answer = older[i], old
+			record.Choice, record.Sure = action, old.Sure
 		}
 	}
 	if target.ID != "" && !target.aside && !isDesk(ctx, h, target.ID) {
 		if away, err := h.store.Archived(ctx, target.ID); err == nil && !away {
+			record.Reason = "direct"
 			return target, decide.Say, v
 		}
 	}
-	return place{}, "", verdict{}
+	return place{}, "", v
 }
 
 // atDesk writes down what is said there before anybody hears it. took has to hear how

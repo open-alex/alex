@@ -58,6 +58,18 @@ func start(ctx context.Context, h *Hub, req SendRequest) (res SendResult, err er
 	if req, err = asHis(ctx, h, req); err != nil {
 		return res, err
 	}
+	if n := req.notification; n != nil {
+		// Snapshot when the notification actually starts, after earlier work has settled.
+		th, err := h.store.GetThread(ctx, req.ThreadID)
+		if err != nil {
+			return res, err
+		}
+		last, err := h.store.GetLatestSessionByThread(ctx, req.ThreadID)
+		if err != nil {
+			return res, err
+		}
+		n.Status, n.Session, n.Slot, n.At = th.Status, last.Status, th.SlotState, th.UpdatedAt
+	}
 	if err = noteReturn(ctx, h, &req); err != nil {
 		return res, err
 	}

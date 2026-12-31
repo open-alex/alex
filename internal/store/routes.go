@@ -3,38 +3,62 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 )
 
+// Classification records the desk consultation separately from the action taken.
+// Older routes have no consultation record.
+type Classification struct {
+	Asked  bool    `json:"asked"`
+	Reason string  `json:"reason"`
+	Model  string  `json:"model,omitempty"`
+	Choice string  `json:"choice,omitempty"`
+	Sure   float64 `json:"sure"`
+}
+
+func classification(raw string) *Classification {
+	var c *Classification
+	if raw == "" || json.Unmarshal([]byte(raw), &c) != nil {
+		return nil
+	}
+	return c
+}
+
 // Route is one time Alex chose where a sentence goes. It names the message but
 // does not repeat it, except in Waiting: that holds the sentence while Alex
 // waits for the owner to choose, and is empty again afterwards.
 type Route struct {
-	ID       string          `json:"id"`
-	At       time.Time       `json:"at"`
-	Channel  string          `json:"channel"`
-	Message  string          `json:"-"`
-	By       string          `json:"by"` // the candidate that chose, or "rule"
-	Choice   string          `json:"choice"`
-	Sure     float64         `json:"sure"`
-	MS       int64           `json:"ms"`
-	Skipped  string          `json:"skipped,omitempty"` // why earlier candidates did not answer
-	ThreadID domain.ThreadID `json:"thread_id,omitempty"`
-	Picked   string          `json:"picked,omitempty"`   // what the owner chose when asked
-	MovedTo  domain.ThreadID `json:"moved_to,omitempty"` // where the owner moved it afterwards
-	Waiting  string          `json:"-"`
+	Classification *Classification `json:"classification,omitempty"`
+	ID             string          `json:"id"`
+	At             time.Time       `json:"at"`
+	Channel        string          `json:"channel"`
+	Message        string          `json:"-"`
+	By             string          `json:"by"` // the candidate that chose, or "rule"
+	Choice         string          `json:"choice"`
+	Sure           float64         `json:"sure"`
+	MS             int64           `json:"ms"`
+	Skipped        string          `json:"skipped,omitempty"` // why earlier candidates did not answer
+	ThreadID       domain.ThreadID `json:"thread_id,omitempty"`
+	Picked         string          `json:"picked,omitempty"`   // what the owner chose when asked
+	MovedTo        domain.ThreadID `json:"moved_to,omitempty"` // where the owner moved it afterwards
+	Waiting        string          `json:"-"`
 
 	Quoted     domain.MessageID      `json:"-"` // the message the owner quoted with this one
 	Permission domain.PermissionMode `json:"-"` // picked for this one, empty if it goes by where it ends up
 }
 
-const routeColumns = `id,at,channel,message_key,decided_by,choice,sure,ms,skipped,thread_id,picked,moved_to,waiting,quoted,permission`
+const routeColumns = `id,at,channel,message_key,decided_by,choice,sure,ms,skipped,thread_id,picked,moved_to,waiting,quoted,permission,classification`
 
 func (s *Store) SaveRoute(ctx context.Context, r Route) error {
-	_, err := s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO routes(`+routeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.ID, r.At.UTC().Format(time.RFC3339Nano), r.Channel, r.Message, r.By, r.Choice, r.Sure, r.MS, r.Skipped, r.ThreadID, r.Picked, r.MovedTo, r.Waiting, r.Quoted, r.Permission)
+	raw, err := json.Marshal(r.Classification)
+	if err != nil {
+		return err
+	}
+	_, err = s.writer.ExecContext(ctx, `INSERT OR REPLACE INTO routes(`+routeColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.At.UTC().Format(time.RFC3339Nano), r.Channel, r.Message, r.By, r.Choice, r.Sure, r.MS, r.Skipped, r.ThreadID, r.Picked, r.MovedTo, r.Waiting, r.Quoted, r.Permission, string(raw))
 	return err
 }
 
@@ -122,7 +146,7 @@ func (s *Store) ThreadsBegunBy(ctx context.Context, choice string) (map[domain.T
 
 // RoutesInThread returns what was chosen for the messages of a conversation, by message.
 func (s *Store) RoutesInThread(ctx context.Context, tid domain.ThreadID) (map[domain.MessageID]Route, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,r.id,r.decided_by,r.choice,r.sure,r.picked,r.moved_to,r.quoted FROM messages m JOIN routes r ON r.message_key=m.external_msg_id
+	rows, err := s.reader.QueryContext(ctx, `SELECT m.id,r.id,r.decided_by,r.choice,r.sure,r.picked,r.moved_to,r.quoted,r.ms,r.classification FROM messages m JOIN routes r ON r.message_key=m.external_msg_id
  WHERE m.thread_id=? AND m.external_msg_id<>'' AND m.sender_type='user'`, tid)
 	if err != nil {
 		return nil, err
@@ -132,9 +156,11 @@ func (s *Store) RoutesInThread(ctx context.Context, tid domain.ThreadID) (map[do
 	for rows.Next() {
 		var mid domain.MessageID
 		var r Route
-		if err = rows.Scan(&mid, &r.ID, &r.By, &r.Choice, &r.Sure, &r.Picked, &r.MovedTo, &r.Quoted); err != nil {
+		var raw string
+		if err = rows.Scan(&mid, &r.ID, &r.By, &r.Choice, &r.Sure, &r.Picked, &r.MovedTo, &r.Quoted, &r.MS, &raw); err != nil {
 			return nil, err
 		}
+		r.Classification = classification(raw)
 		out[mid] = r
 	}
 	return out, rows.Err()
@@ -148,13 +174,15 @@ func scanRoutes(rows *sql.Rows, err error) ([]Route, error) {
 	var out []Route
 	for rows.Next() {
 		var r Route
+		var raw string
 		var at string
-		if err = rows.Scan(&r.ID, &at, &r.Channel, &r.Message, &r.By, &r.Choice, &r.Sure, &r.MS, &r.Skipped, &r.ThreadID, &r.Picked, &r.MovedTo, &r.Waiting, &r.Quoted, &r.Permission); err != nil {
+		if err = rows.Scan(&r.ID, &at, &r.Channel, &r.Message, &r.By, &r.Choice, &r.Sure, &r.MS, &r.Skipped, &r.ThreadID, &r.Picked, &r.MovedTo, &r.Waiting, &r.Quoted, &r.Permission, &raw); err != nil {
 			return nil, err
 		}
 		if r.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
 			return nil, err
 		}
+		r.Classification = classification(raw)
 		out = append(out, r)
 	}
 	return out, rows.Err()
