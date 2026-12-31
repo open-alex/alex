@@ -261,7 +261,7 @@ export function ChatPage() {
             model: over.model || undefined,
             effort: over.effort || undefined,
           }),
-      cwd: (mine.cwd ?? now?.CWD ?? "").trim() || undefined,
+      cwd: mine.cwd === undefined ? (from ? now?.CWD : undefined) : mine.cwd.trim() || ".",
       filed_in: id === NEW ? mine.filed?.id : undefined,
       permission_mode: mine.permission,
       quote: mine.quote?.id,

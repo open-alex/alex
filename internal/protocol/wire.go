@@ -290,6 +290,7 @@ type DispatchCommandParams struct {
 	WorktreeMode   string                `json:"worktree_mode,omitempty"` // "none", "auto"
 	ResumeRef      string                `json:"resume_ref,omitempty"`
 	Fork           *Fork                 `json:"fork,omitempty"`            // instead of ResumeRef, for a session that begins
+	OwnDir         bool                  `json:"own_dir,omitempty"`         // explicitly unbound: ignore previous and startup directories
 	EarlierSession domain.SessionID      `json:"earlier_session,omitempty"` // of this conversation on this device, if it is about no directory
 	Follows        domain.SessionID      `json:"follows,omitempty"`         // of the same conversation, whose copy of the directory goes over to this one
 	Copy           string                `json:"copy,omitempty"`            // where that is, should another one have it after all

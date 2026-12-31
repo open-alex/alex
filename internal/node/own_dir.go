@@ -21,6 +21,10 @@ func (d *Daemon) workDir(ctx context.Context, p protocol.DispatchCommandParams) 
 	if p.CWD != "" && p.CWD != "." {
 		return filepath.Abs(p.CWD)
 	}
+	own := filepath.Join(d.ownRoot(), sanitizeAttachmentSegment(string(p.ThreadID), string(p.SessionID)))
+	if p.OwnDir && p.ResumeRef == "" {
+		return own, d.makeOwn(own)
+	}
 	at, err := os.Getwd()
 	// It stays where it was, whatever goes on with it: its files are there. And an
 	// executor finds its own conversation by the directory that was in.
@@ -37,7 +41,6 @@ func (d *Daemon) workDir(ctx context.Context, p protocol.DispatchCommandParams) 
 	case p.ResumeRef != "", err == nil && d.chosen(at), err == nil && before != "" && d.grant != nil:
 		return at, err // an older Alex did not note where, and always worked here
 	}
-	own := filepath.Join(d.ownRoot(), sanitizeAttachmentSegment(string(p.ThreadID), string(p.SessionID)))
 	return own, d.makeOwn(own)
 }
 

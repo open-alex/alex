@@ -1170,6 +1170,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		WorktreeMode:   wtMode,
 		ResumeRef:      sess.CLISessionRef,
 		Fork:           fork,
+		OwnDir:         cwd == "." && req.CWD == "." && (priorSess == nil || given(priorSess.CWD) != "" || priorSess.NodeID != node.ID),
 		EarlierSession: cmp.Or(earlierHere(ctx, h, sess), branch.filesIn(sess)),
 		Follows:        place.from,
 		Copy:           place.dir,

@@ -82,8 +82,35 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await list.getByRole("radio", { name: /^scratch.*laptop · / }).click();
       await open();
       await list.getByRole("radio", { name: "不绑定目录" }).click();
-      expect(await send()).toEqual({ cwd: undefined, node: undefined });
+      expect(await send()).toEqual({ cwd: ".", node: undefined });
       laptop.leave();
+    });
+
+    test(`明确解绑后离开原仓库，刷新后仍未绑定 ${entry} ${width}`, async ({ page, request, hubHome }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const repo = join(hubHome, "code", "sample");
+      execFileSync("git", ["init", "-q", "-b", "main", repo]);
+      const first = await request.post("/api/v1/chat/send", { headers, data: { prompt: "开始", harness: "fake", cwd: repo } });
+      const { thread_id } = await first.json();
+      await page.goto("/c/" + thread_id);
+      await expect(page.locator("[data-turn-answer]")).toBeVisible();
+      await worksIn(page, "sample");
+      await folders(page);
+      await page.locator("[data-workdir-popover]").getByRole("radio", { name: "不绑定目录" }).click();
+      await expect(page.locator("[data-will-move]")).toContainText("未绑定目录");
+      await page.locator("main textarea:visible").fill("继续记录");
+      const sent = page.waitForRequest("**/api/v1/chat/send");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      expect((await sent).postDataJSON().cwd).toBe(".");
+      await expect(page.getByText("ack: 继续记录")).toBeVisible();
+      await page.reload();
+      await worksIn(page, "未绑定目录");
+      await expect(page.locator("[data-will-move]")).toHaveCount(0);
+      const { session, work_dir } = await (await request.get("/api/v1/threads/" + thread_id, { headers })).json();
+      expect(session.CWD).toBe(".");
+      expect(work_dir).toMatch(/^\//);
+      expect(work_dir.startsWith(repo)).toBeFalsy();
+      await capture(page, "unbound");
     });
 
     test(`没绑目录的对话写明没绑、文件放在哪，不露出一个点 ${entry} ${width}`, async ({ page }) => {

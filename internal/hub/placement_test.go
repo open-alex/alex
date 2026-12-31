@@ -314,3 +314,25 @@ func TestMovingTakesTheRepositoryAlong(t *testing.T) {
 		t.Fatalf("%+v", cmd)
 	}
 }
+
+func TestExplicitUnbindAndOmission(t *testing.T) {
+	h, mac := hostedDesk(t)
+	a := tell(t, h, "", "先绑定", map[string]any{"node": "mac", "harness": "cc", "cwd": hostedRepo})
+	mac.rest(1)
+	tell(t, h, a.ThreadID, "沿用", nil)
+	if got := mac.rest(2); got.CWD != hostedRepo {
+		t.Fatal(got.CWD)
+	}
+	tell(t, h, a.ThreadID, "换到独立目录", map[string]any{"cwd": "."})
+	if got := mac.rest(3); got.CWD != "." || !got.OwnDir || got.ResumeRef != "" || got.Copy != "" || slices.Contains(got.ScopeRoots, hostedRepo) {
+		t.Fatalf("%+v", got)
+	}
+	tell(t, h, a.ThreadID, "继续", nil)
+	if got := mac.rest(4); got.CWD != "." {
+		t.Fatal(got.CWD)
+	}
+	tell(t, h, "", "新对话也不绑定", map[string]any{"cwd": ".", "node": "mac", "harness": "cc"})
+	if got := mac.rest(5); got.CWD != "." || !got.OwnDir {
+		t.Fatal(got.CWD)
+	}
+}

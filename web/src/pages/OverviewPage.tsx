@@ -157,7 +157,7 @@ export function OverviewPage() {
           effort: over.effort || undefined,
         }),
         permission_mode: picked.permission,
-        cwd: picked.cwd?.trim() || undefined,
+        cwd: picked.cwd === undefined ? undefined : picked.cwd.trim() || ".",
         write_intent: picked.inCopy,
         urgent: (desk?.on && picked.urgent) || undefined,
         quote: picked.quote?.id,
