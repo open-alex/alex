@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	PrivateImageTool   = "alex_im_send_image"
 	OwnerRequestTool   = "alex_owner_request"
 	GoToRepositoryTool = "alex_go_to_repository"
 	DeviceSessionsTool = "alex_device_sessions"
@@ -30,6 +31,7 @@ type BuiltinCall interface {
 	Extension(context.Context) (any, error)
 	GoToRepository(context.Context) (any, error)
 	History(context.Context) (any, error)
+	PrivateImage(context.Context) (any, error)
 	IM(context.Context) (any, error)
 	KBForget(context.Context) (any, error)
 	KBLinks(context.Context) (any, error)

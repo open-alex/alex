@@ -233,6 +233,19 @@
     "read": "allow",
     "write": "deny"
   },
+  "alex_im_send_image": {
+    "admin": "deny",
+    "all": "ask",
+    "baseline": "deny",
+    "ceiling": "deny",
+    "extension-read": "deny",
+    "named": "ask",
+    "outside": "deny",
+    "outside-root": "ask",
+    "plan": "deny",
+    "read": "deny",
+    "write": "ask"
+  },
   "alex_kb_forget": {
     "admin": "deny",
     "all": "ask",

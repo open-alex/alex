@@ -179,6 +179,16 @@
     "plan": "allow",
     "plan-unbound": "allow"
   },
+  "alex_im_send_image": {
+    "auto": "deny",
+    "auto-unbound": "deny",
+    "bypass": "deny",
+    "bypass-unbound": "deny",
+    "default": "deny",
+    "default-unbound": "deny",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
   "alex_kb_forget": {
     "auto": "ask",
     "auto-unbound": "ask",

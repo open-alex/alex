@@ -154,7 +154,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			outPreview = ""
 		case binding.Project, strings.HasPrefix(req.ToolName, "alex_extension_"),
 			req.ToolName == "alex_kb_search", req.ToolName == "alex_kb_read",
-			req.ToolName == "alex_im_history", req.ToolName == "alex_im_search", req.ToolName == protocol.MeetTool:
+			req.ToolName == protocol.PrivateImageTool, req.ToolName == "alex_im_history", req.ToolName == "alex_im_search", req.ToolName == protocol.MeetTool:
 			outPreview = ""
 		default:
 			input = string(req.Arguments)
@@ -241,6 +241,20 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 			return protocol.MCPProxyResponse{Reason: e.Error()}
 		}
 	}
+	if req.ToolName == protocol.PrivateImageTool {
+		if !owner || trustDomain != domain.TrustDomainOwner || decision.Action != protocol.ActionAsk {
+			why := say.T("只有本人可以要求私发图片")
+			recordRun("refused", why)
+			return protocol.MCPProxyResponse{Reason: why}
+		}
+		// Approval names the immutable picture and the actual app, not just two mutable titles.
+		bound, err := g.hub.bindPrivateImage(ctx, th.ID, req.Arguments)
+		if err != nil {
+			recordRun("refused", err.Error())
+			return protocol.MCPProxyResponse{Reason: err.Error()}
+		}
+		req.Arguments = bound
+	}
 	if decision.Action == protocol.ActionAsk {
 		if !g.consumeApprovedGrant(ctx, sess.ID, req.ToolName, req.Arguments) {
 			apr, err := g.store.CreateApproval(ctx, domain.Approval{
@@ -317,6 +331,9 @@ func (g *MCPGateway) consumeApprovedGrant(ctx context.Context, sessionID domain.
 		if err := json.Unmarshal([]byte(apr.Payload), &pl); err != nil || pl.Tool != toolName {
 			continue
 		}
+		if toolName == protocol.PrivateImageTool && !isToolAsk(apr.ID) {
+			continue
+		}
 		if !grantArgsMatch(toolName, pl.Args, reqArgs) {
 			continue
 		}
@@ -340,6 +357,10 @@ func (g *MCPGateway) consumeApprovedGrant(ctx context.Context, sessionID domain.
 // Bind every parameter affecting the operation, including the distinction
 // between a recoverable forget and a permanent purge.
 func grantArgsMatch(toolName string, grantedRaw, reqRaw json.RawMessage) bool {
+	if toolName == protocol.PrivateImageTool {
+		// Both are marshalled from the same fixed struct in bindPrivateImage.
+		return len(reqRaw) > 0 && bytes.Equal(grantedRaw, reqRaw)
+	}
 	if toolName == "alex_extension_call" {
 		var a, b connectorArgs
 		if json.Unmarshal(grantedRaw, &a) != nil || json.Unmarshal(reqRaw, &b) != nil || !a.validID() {

@@ -335,42 +335,49 @@ func (c *OpenLarkClient) GetBotOpenID(ctx context.Context) (string, error) {
 	}
 	c.mu.Unlock()
 
+	id, _, err := c.botIdentity(ctx)
+	return id, err
+}
+
+// botIdentity always asks Feishu. A locally configured alias is not a sender identity.
+func (c *OpenLarkClient) botIdentity(ctx context.Context) (string, string, error) {
 	tok, err := c.getTenantToken(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/open-apis/bot/v3/info", nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var out struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 		Bot  *struct {
 			OpenID string `json:"open_id"`
+			Name   string `json:"app_name"`
 		} `json:"bot"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if resp.StatusCode >= 300 || out.Code != 0 || out.Bot == nil {
-		return "", &APIError{Op: "bot_info", StatusCode: resp.StatusCode, Code: out.Code, Msg: out.Msg}
+		return "", "", &APIError{Op: "bot_info", StatusCode: resp.StatusCode, Code: out.Code, Msg: out.Msg}
 	}
 	id := strings.TrimSpace(out.Bot.OpenID)
 	if id != "" {
 		c.SetBotOpenID(id)
 	}
-	return id, nil
+	return id, out.Bot.Name, nil
 }
 
 func ConvertSDKMessage(m *larkim.Message) Message {

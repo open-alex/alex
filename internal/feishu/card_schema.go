@@ -1379,7 +1379,15 @@ func presentTool(tool string, args, hidden map[string]any) PresentedApproval {
 	p := PresentedApproval{KindLabel: say.T("工具权限"), Title: say.T("请求%s", label), Does: label}
 	bash := strings.EqualFold(tool, "Bash")
 	named := map[string]bool{}
-	for _, part := range toolParts {
+	parts := toolParts
+	if tool == protocol.PrivateImageTool {
+		parts = []struct{ key, label, form string }{
+			{"email", say.Later("收件人"), "line"},
+			{"bot", say.Later("发送机器人"), "line"},
+			{"picture", say.Later("图片"), "line"},
+		}
+	}
+	for _, part := range parts {
 		text, ok := args[part.key].(string)
 		if !ok || part.form == "line" && strings.TrimSpace(text) == "" {
 			continue
