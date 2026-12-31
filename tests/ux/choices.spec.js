@@ -148,6 +148,32 @@ test.describe("本机入口", () => {
       expect(rows.filter((r) => r.kind === "said")).toHaveLength(1);
     });
 
+  test("卡滑进来停稳了，刚能按就按下去，这一下要算数", async ({ page, request }) => {
+    await page.goto("/");
+    await asked(request, "把导出功能发出去");
+    const last = way(card(page), "先放着");
+    await expect(last).not.toHaveAttribute("aria-disabled");
+    // 刚到的答复连同卡片是滑进来的。先停在滑的第一步，等它量过位置，再放它滑完，一能按就按。
+    // 滑完要是没人再量，按下去才发现位置变了，就会错当成清单刚变过。
+    await page.addStyleTag({ content: "@keyframes slides-in { from { transform: translateY(4px) } }" });
+    await card(page).evaluate(async (el) => {
+      const msg = el.closest(".companion-msg");
+      msg.style.animation = "slides-in 180ms paused";
+      await new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then)));
+      msg.closest(".companion-stream-scroll").dispatchEvent(new Event("scroll"));
+    });
+    await expect(last).toHaveAttribute("aria-disabled", "true");
+    await last.evaluate((button) => {
+      new MutationObserver((_, seen) => {
+        if (button.hasAttribute("aria-disabled")) return;
+        seen.disconnect();
+        button.click();
+      }).observe(button, { attributes: true });
+      button.closest(".companion-msg").style.animationPlayState = "running";
+    });
+    await expect(over(page)).toContainText("你先放着了");
+  });
+
   test("一条对话里换了问题，只剩后一个能选", async ({ page, request }) => {
     const thread_id = await asked(request, "把导出功能发出去");
     await post(request, "chat/send", { thread_id, prompt: asksHim("再看看别的", "要不要连导入一起做？"), harness: "fake" });
