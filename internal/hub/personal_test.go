@@ -36,6 +36,9 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 				if json.Unmarshal(m.Params, &q) != nil {
 					t.Error("request")
 				}
+				if q.List {
+					return []string{"work"}
+				}
 				p := larkarchive.Page{Binding: binding}
 				if q.Pin == "" {
 					return p
@@ -70,10 +73,18 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 		return view
 	}
 	q := archiveRequest{Node: d.id, Name: "work", Action: "preview"}
-	if got := action(q); got.Preview == nil || got.Preview.Pin != "bound" || drafts.Load() != 0 {
+	if names := action(archiveRequest{Node: d.id, Action: "sources"}).Names; len(names) != 1 || names[0] != "work" {
+		t.Fatal(names)
+	}
+	got := action(q)
+	if got.Preview == nil || got.Preview.Pin == "" || got.Preview.Pin == "bound" || drafts.Load() != 0 {
 		t.Fatal(got)
 	}
-	q.Action, q.Days, q.Pin = "bind", 30, "bound"
+	q.Action, q.Days, q.Pin = "bind", 30, domain.ComputeHash("personal-preview-v1", "different-device", "bound")
+	if _, err := personalAction(ctx, h, q); err == nil {
+		t.Fatal("preview for another device was accepted")
+	}
+	q.Pin = got.Preview.Pin
 	s := action(q).Sources[0]
 	if s.Agent || drafts.Load() != 0 {
 		t.Fatal("implicit delegation")

@@ -25,6 +25,7 @@ type archiveRequest struct {
 	Executor                            domain.NodeID
 }
 type archiveView struct {
+	Names   []string
 	Sources []store.PersonalSource
 	Devices []deviceChoice
 	Preview *larkarchive.Binding
@@ -68,6 +69,15 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 	}
 	switch q.Action {
 	case "list":
+	case "sources":
+		if q.Node == "" {
+			return view, say.Errorf("请先选择采集设备")
+		}
+		raw, err := h.nodes.callRPC(ctx, q.Node, larkarchive.Method, larkarchive.Request{List: true}, 5*time.Second)
+		if err != nil || json.Unmarshal(raw, &view.Names) != nil || view.Names == nil || len(view.Names) > 64 {
+			return archiveView{}, say.Errorf("无法列出个人来源，请检查设备版本、连接和来源配置")
+		}
+		return view, nil
 	case "preview", "bind":
 		if q.Node == "" || strings.TrimSpace(q.Name) == "" {
 			return view, say.Errorf("请选择采集设备并填写来源名")
@@ -77,11 +87,14 @@ func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView,
 			return view, err
 		}
 		b := p.Binding
+		// A preview from one device cannot be used to start a different one.
+		previewPin := domain.ComputeHash("personal-preview-v1", string(q.Node), b.Pin)
 		if q.Action == "preview" {
+			b.Pin = previewPin
 			view.Preview = &b
 			return view, nil
 		}
-		if q.Pin != b.Pin || q.Days < b.HistoryDays || q.Days < 1 || q.Days > 3650 {
+		if q.Pin != previewPin || q.Days < b.HistoryDays || q.Days < 1 || q.Days > 3650 {
 			return view, store.ErrPersonalChanged
 		}
 		for _, existing := range list {

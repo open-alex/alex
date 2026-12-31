@@ -1,5 +1,7 @@
 import { useEnglish } from "./english.js";
 import { createServer } from "node:http";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { once } from "node:events";
 import { test, expect, capture } from "./fixture.js";
 import { group } from "./groups.js";
@@ -240,4 +242,31 @@ test("英文渠道页开启免提及后仅当前群生效，刷新后可关闭",
   } finally {
     g.close();
   }
+});
+
+test("OpenLark 来源选择只显示本机登记的名称，未授权不归档", async ({ page, hubHome }) => {
+  const calls = [];
+  page.on("request", req => {
+    if (req.url().endsWith(feishu + "personal")) calls.push(req.postDataJSON().Action);
+  });
+  await page.goto("/channels");
+  await page.getByText("个人飞书档案", { exact: true }).click();
+  const device = page.getByLabel("采集设备");
+  await expect(device.locator("option").nth(1)).toBeAttached();
+  await device.selectOption({ index: 1 });
+  await expect(page.getByText("这台设备还没有只读来源", { exact: false })).toBeVisible();
+  const dir = join(hubHome, "nodes", "local");
+  await writeFile(join(dir, "feishu-sources.json"), JSON.stringify([
+    { Name: "OpenLark 试点", Provider: "openlark", TokenFile: "missing-reader.token", URL: "ws://127.0.0.1:1/v0/agent" },
+  ]), { mode: 0o600 });
+  await page.getByRole("button", { name: "重新查找" }).click();
+  const source = page.getByLabel("来源名称");
+  await expect(source).toBeEnabled();
+  await source.selectOption("OpenLark 试点");
+  expect(calls).not.toContain("preview");
+  await page.getByRole("button", { name: "核对授权范围" }).click();
+  await expect(page.getByText("设备离线、来源未授权或账号已变化", { exact: false })).toBeVisible();
+  await expect(page.getByText("确认并开启归档")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("missing-reader.token");
+  expect(calls).not.toContain("bind");
 });
