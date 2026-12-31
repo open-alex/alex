@@ -114,7 +114,7 @@ func checkWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	if err != nil {
 		return err
 	}
-	return h.store.MissingWrap(ctx, th.ID, turn, plainLabel(cmp.Or(titleFrom(turn.Text), th.Title, say.T("这一轮")), 120))
+	return h.store.MissingWrap(ctx, th.ID, turn, cmp.Or(plainLabel(turn.Text, 120), th.Title, say.T("这一轮")))
 }
 
 // These two adapters have no per-session MCP. Only accept a terminal,
