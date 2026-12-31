@@ -35,16 +35,16 @@ type deviceChoice struct {
 	Name string
 }
 
-func (h *Hub) readPersonal(ctx context.Context, node domain.NodeID, q larkarchive.Request) (larkarchive.Page, error) {
+func readPersonal(ctx context.Context, nodes *NodeHub, node domain.NodeID, q larkarchive.Request) (larkarchive.Page, error) {
 	var p larkarchive.Page
-	raw, err := h.nodes.callRPC(ctx, node, larkarchive.Method, q, 15*time.Second)
+	raw, err := nodes.callRPC(ctx, node, larkarchive.Method, q, 15*time.Second)
 	if err != nil || json.Unmarshal(raw, &p) != nil || p.Binding.Name != q.Name || p.Binding.Account == "" || p.Binding.Tenant == "" || p.Binding.Pin == "" || q.Pin != "" && q.Pin != p.Binding.Pin {
 		return larkarchive.Page{}, say.Errorf("设备离线、来源未授权或账号已变化，请核对采集端配置")
 	}
 	return p, nil
 }
 
-func (h *Hub) personalRoute(w http.ResponseWriter, r *http.Request) {
+func personalRoute(h *Hub, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.ownerBrowserRequest(r) || h.vault == nil {
 		http.Error(w, say.T("仅本人网页可访问个人档案"), http.StatusForbidden)
@@ -56,11 +56,11 @@ func (h *Hub) personalRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
-	view, err := h.personalAction(r.Context(), q)
+	view, err := personalAction(r.Context(), h, q)
 	answerPage(w, view, err, say.T("未找到这个授权档案"))
 }
 
-func (h *Hub) personalAction(ctx context.Context, q archiveRequest) (archiveView, error) {
+func personalAction(ctx context.Context, h *Hub, q archiveRequest) (archiveView, error) {
 	var view archiveView
 	list, e := h.vault.PersonalSources(ctx)
 	if e != nil {
@@ -72,7 +72,7 @@ func (h *Hub) personalAction(ctx context.Context, q archiveRequest) (archiveView
 		if q.Node == "" || strings.TrimSpace(q.Name) == "" {
 			return view, say.Errorf("请选择采集设备并填写来源名")
 		}
-		p, err := h.readPersonal(ctx, q.Node, larkarchive.Request{Name: q.Name})
+		p, err := readPersonal(ctx, h.nodes, q.Node, larkarchive.Request{Name: q.Name})
 		if err != nil {
 			return view, err
 		}
@@ -92,7 +92,7 @@ func (h *Hub) personalAction(ctx context.Context, q archiveRequest) (archiveView
 		id := domain.NewID("archive")
 		s := store.PersonalSource{ID: id, Epoch: domain.NewID("grant"), Node: q.Node, Days: q.Days, Binding: b, Enabled: true}
 		// Establish the live boundary on confirmation, before the next background tick.
-		page, e := h.readPersonal(ctx, s.Node, larkarchive.Request{Name: b.Name, Pin: b.Pin})
+		page, e := readPersonal(ctx, h.nodes, s.Node, larkarchive.Request{Name: b.Name, Pin: b.Pin})
 		if e != nil || !reflect.DeepEqual(b, page.Binding) {
 			return view, store.ErrPersonalChanged
 		}
@@ -146,7 +146,7 @@ func (h *Hub) personalAction(ctx context.Context, q archiveRequest) (archiveView
 			rule.Executor, rule.Harness = q.Executor, q.Harness
 			s.Rule = rule
 		case "stage", "confirm", "cancel":
-			return view, h.handoff(ctx, s, q)
+			return view, handoffPersonal(ctx, h, s, q)
 		case "extract":
 			if !s.Agent || !archiveHarness(q.Harness) || q.Executor == "" {
 				return view, store.ErrPersonalChanged
@@ -157,7 +157,7 @@ func (h *Hub) personalAction(ctx context.Context, q archiveRequest) (archiveView
 			}
 			for _, r := range records {
 				if r.Key == q.Key && !r.Metadata && (r.Task == "" || r.Task == "review" || r.Task == "draft") {
-					return view, h.draftPersonal(ctx, s, r, store.PersonalRule{Executor: q.Executor, Harness: q.Harness, Instruction: "提炼为一条私有知识候选。区分已确认事实、推测和待核对信息。"})
+					return view, draftPersonal(ctx, h, s, r, store.PersonalRule{Executor: q.Executor, Harness: q.Harness, Instruction: "提炼为一条私有知识候选。区分已确认事实、推测和待核对信息。"})
 				}
 			}
 			return view, sql.ErrNoRows
@@ -187,7 +187,7 @@ func archiveHarness(k domain.HarnessKind) bool {
 	return k == domain.HarnessCC || k == domain.HarnessCodex
 }
 
-func (h *Hub) draftPersonal(ctx context.Context, s store.PersonalSource, r store.PersonalRecord, rule store.PersonalRule) error {
+func draftPersonal(ctx context.Context, h *Hub, s store.PersonalSource, r store.PersonalRecord, rule store.PersonalRule) error {
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		return errBudgetPaused(reason)
 	}
@@ -220,13 +220,13 @@ func (h *Hub) draftPersonal(ctx context.Context, s store.PersonalSource, r store
 	return nil
 }
 
-func (h *Hub) syncPersonal(ctx context.Context, s store.PersonalSource) {
+func syncPersonal(ctx context.Context, h *Hub, s store.PersonalSource) {
 	if !s.Enabled {
 		_ = h.vault.ExpirePersonal(ctx, s, h.now())
 		return
 	}
 	for pageNum := 0; pageNum < 5; pageNum++ {
-		p, err := h.readPersonal(ctx, s.Node, larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor})
+		p, err := readPersonal(ctx, h.nodes, s.Node, larkarchive.Request{Name: s.Binding.Name, Pin: s.Binding.Pin, Cursor: s.Cursor})
 		if err != nil || !reflect.DeepEqual(p.Binding, s.Binding) || len(p.Records) > 0 && p.Next == s.Cursor {
 			s.Problem = say.T("同步中断，只能查已保存的记录")
 			_ = h.vault.SavePersonal(ctx, s, nil, h.now())
@@ -254,9 +254,9 @@ func (h *Hub) syncPersonal(ctx context.Context, s store.PersonalSource) {
 		_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
 		return
 	}
-	_ = h.draftPersonal(ctx, s, r, s.Rule)
+	_ = draftPersonal(ctx, h, s, r, s.Rule)
 }
-func (h *Hub) watchPersonal(ctx context.Context) {
+func watchPersonal(ctx context.Context, h *Hub) {
 	if h.vault == nil {
 		return
 	}
@@ -273,7 +273,7 @@ func (h *Hub) watchPersonal(ctx context.Context) {
 			list, e := h.vault.PersonalSources(ctx)
 			if e == nil {
 				for _, s := range list {
-					h.syncPersonal(ctx, s)
+					syncPersonal(ctx, h, s)
 				}
 			}
 		}

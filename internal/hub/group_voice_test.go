@@ -123,7 +123,7 @@ func TestPersonalDraftToOneNamedBot(t *testing.T) {
 		t.Fatal(e)
 	}
 	q := archiveRequest{Action: "stage", Key: r.Key, Chat: group.Chat, Connection: group.Connection, Summary: "已安排明天复核"}
-	if e := h.handoff(ctx, s, q); e != nil {
+	if e := handoffPersonal(ctx, h, s, q); e != nil {
 		t.Fatal(e)
 	}
 	r = read()
@@ -134,29 +134,29 @@ func TestPersonalDraftToOneNamedBot(t *testing.T) {
 	q.Action = "confirm"
 	choice.Mode = "silent"
 	g.posts("voice", choice)
-	if e := h.handoff(ctx, s, q); e == nil {
+	if e := handoffPersonal(ctx, h, s, q); e == nil {
 		t.Fatal("changed target allowed")
 	}
 	choice.Mode = "only"
 	g.posts("voice", choice)
-	if e := h.handoff(ctx, s, q); e == nil {
+	if e := handoffPersonal(ctx, h, s, q); e == nil {
 		t.Fatal("a voice change did not invalidate preview")
 	}
 	q.Action = "cancel"
-	if e := h.handoff(ctx, s, q); e != nil {
+	if e := handoffPersonal(ctx, h, s, q); e != nil {
 		t.Fatal(e)
 	}
 	q.Action = "stage"
-	if e := h.handoff(ctx, s, q); e != nil {
+	if e := handoffPersonal(ctx, h, s, q); e != nil {
 		t.Fatal(e)
 	}
 	q.Transfer = read().Transfer.ID
 	q.Action = "confirm"
 	q.Summary = "unapproved change"
-	if e := h.handoff(ctx, s, q); e != nil {
+	if e := handoffPersonal(ctx, h, s, q); e != nil {
 		t.Fatal(e)
 	}
-	if e := h.handoff(ctx, s, q); e == nil {
+	if e := handoffPersonal(ctx, h, s, q); e == nil {
 		t.Fatal("approval reused")
 	}
 	posts := g.saidTo(group.Chat)

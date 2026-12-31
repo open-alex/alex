@@ -89,7 +89,7 @@ func TestPersonalSourceThroughNode(t *testing.T) {
 		if e != nil || len(sources) != 1 {
 			t.Fatal(e)
 		}
-		h.syncPersonal(ctx, sources[0])
+		syncPersonal(ctx, h, sources[0])
 	}
 	if drafts.Load() != 1 {
 		t.Fatalf("got %d drafts", drafts.Load())

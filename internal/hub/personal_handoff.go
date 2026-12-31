@@ -15,7 +15,7 @@ import (
 // A handoff is always initiated and confirmed on the owner's page. The bot
 // receives just the checked summary; neither the source nor its thread is
 // passed to the bot's model. An unconfirmed attempt is never replayed.
-func (h *Hub) handoff(ctx context.Context, s store.PersonalSource, q archiveRequest) error {
+func handoffPersonal(ctx context.Context, h *Hub, s store.PersonalSource, q archiveRequest) error {
 	if !s.Agent || s.Gap || !s.Enabled || s.Problem != "" {
 		return store.ErrPersonalChanged
 	}
@@ -31,7 +31,7 @@ func (h *Hub) handoff(ctx context.Context, s store.PersonalSource, q archiveRequ
 			if r.Task != "draft" || r.Draft == "" || strings.TrimSpace(q.Summary) == "" || len(q.Summary) > 2000 {
 				return store.ErrPersonalChanged
 			}
-			target, e := h.handoffTarget(ctx, q.Connection, q.Chat)
+			target, e := personalHandoffTarget(ctx, h, q.Connection, q.Chat)
 			if e != nil {
 				return e
 			}
@@ -53,7 +53,7 @@ func (h *Hub) handoff(ctx context.Context, s store.PersonalSource, q archiveRequ
 		if q.Action != "confirm" || s.Epoch != t.Epoch || h.now().UnixMilli() >= t.Until {
 			return store.ErrPersonalChanged
 		}
-		target, e := h.handoffTarget(ctx, t.Connection, t.Chat)
+		target, e := personalHandoffTarget(ctx, h, t.Connection, t.Chat)
 		if e != nil || target.By != t.By || target.Name != t.Room {
 			return store.ErrPersonalChanged
 		}
@@ -68,7 +68,7 @@ func (h *Hub) handoff(ctx context.Context, s store.PersonalSource, q archiveRequ
 		}
 		h.groups.his.Lock()
 		defer h.groups.his.Unlock()
-		target, e = h.handoffTarget(ctx, t.Connection, t.Chat)
+		target, e = personalHandoffTarget(ctx, h, t.Connection, t.Chat)
 		if e != nil || target.By != t.By || target.Name != t.Room || h.now().UnixMilli() >= t.Until {
 			return store.ErrPersonalChanged
 		}
@@ -97,7 +97,7 @@ func (h *Hub) handoff(ctx context.Context, s store.PersonalSource, q archiveRequ
 	}
 	return store.ErrPersonalChanged
 }
-func (h *Hub) handoffTarget(ctx context.Context, connection, chat string) (groupView, error) {
+func personalHandoffTarget(ctx context.Context, h *Hub, connection, chat string) (groupView, error) {
 	groups, e := listGroups(ctx, h)
 	if e != nil {
 		return groupView{}, e
