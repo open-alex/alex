@@ -949,6 +949,7 @@ func TestReleaseBadVersionStaysAndTheFixFollows(t *testing.T) {
 	if system := "/usr/bin/python3"; runtime.GOOS == "darwin" {
 		s.python = system
 	}
+	s.write("fake/cp", "#!/bin/sh\necho \"$1 $3\" >>\"$(dirname \"$0\")/copied\"\nexec /bin/cp \"$@\"\n")
 	before := s.live()
 	out, err := s.release("", 5, "--evidence", s.evidence(s.breaksInPlace(built.update), built.next), "apply")
 	if err == nil {
@@ -958,6 +959,9 @@ func TestReleaseBadVersionStaysAndTheFixFollows(t *testing.T) {
 	folder, record := s.record()
 	if record["phase"] != "failed" || s.databaseState(filepath.Join(folder, "original", "alex.db")) != before {
 		t.Errorf("the database from before the release was not kept: %v", record)
+	}
+	if copied := s.read("fake/copied"); runtime.GOOS == "darwin" && !strings.Contains(copied, "-c "+filepath.Join(folder, "original", ".alex.db.release")) {
+		t.Errorf("the kept database is a second copy, not a clone: %s", copied)
 	}
 	if installed, _ := exec.Command("cmp", s.program, filepath.Join(folder, "alex.new")).CombinedOutput(); len(installed) != 0 {
 		t.Errorf("the program was put back: %s", installed)
