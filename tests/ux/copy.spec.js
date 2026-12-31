@@ -120,11 +120,17 @@ const withClaude = async (page) => {
 const noScroll = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 
 for (const width of [390, 1440])
-  test(width + "px 同一个目录里另一条对话没做完时再改：页面写明改在副本里，点了放回去就等它做完，到时候自己放，你没提交的不动", async ({ page, api, repo, told }) => {
+  test(width + "px 同一个目录里另一条对话没做完时再改：页面写明改在副本里，点了放回去就等它做完，到时候自己放，你没提交的不动", async ({ page, api, repo, told, hubHome }) => {
     await page.setViewportSize({ width, height: 900 });
     const other = await guard(api, repo.path);
-    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
-    await open(page, thread_id);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0，慢慢来", harness: "cc", cwd: repo.path });
+    await page.goto("/c/" + thread_id);
+    await worksIn(page, "todo-cli 的副本");
+    await expect(button(page, "停止执行")).toBeVisible();
+    await expect(inCopy(page)).toHaveCount(0);
+    await capture(page, "parallel-" + width);
+    await writeFile(join(hubHome, "go"), "");
+    await expect(page.getByText("做完了").first()).toBeVisible();
     await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
     await expect(inCopy(page)).toContainText("1 个文件 · 你的目录 " + repo.path);
     await worksIn(page, "todo-cli 的副本");
@@ -139,7 +145,9 @@ for (const width of [390, 1440])
     // The other one's work would be mixed up with it.
     await button(inCopy(page), "放回去").click();
     await expect(page.getByText("还有别的对话在你的目录里没做完，也可能在等你批准。等它做完就自动放回去，不用再说一次；先不放了，说一声就行。")).toBeVisible();
-    await expect(inCopy(page)).toContainText("等你目录里的另一条对话做完，就自动放回去");
+    await expect(inCopy(page)).toHaveText("另一条对话结束后自动放回");
+    await expect(inCopy(page).getByRole("button")).toHaveCount(0);
+    await expect(inCopy(page)).toHaveClass(/hm-note/);
     await noScroll(page);
     expect(await repo.read("package.json")).toBe(text("0.3.0"));
     await capture(page, "not-yet-" + width);
@@ -482,7 +490,7 @@ for (const width of [390, 1440])
     await expect(inCopy(page)).toHaveCount(0);
   });
 
-test("第一轮还没做完，页面就写明是在副本里改；改了几百个文件也说对有几个", async ({ page, api, hubHome, repo }) => {
+test("第一轮还没做完，只在目录标明副本；改了几百个文件也说对有几个", async ({ page, api, hubHome, repo }) => {
   // Making the copy takes a while. The page has asked for the changes before there was one, and hears so only after that.
   await writeFile(join(hubHome, "git"), '#!/bin/sh\ncase " $* " in *" worktree add "*) sleep 1 ;; esac\nPATH=${PATH#*:}; export PATH\nexec git "$@"\n', { mode: 0o755 });
   await page.route("**/worktree/diff*", async (route) => {
@@ -500,7 +508,8 @@ test("第一轮还没做完，页面就写明是在副本里改；改了几百�
   await say(page, "版本号改到 0.4.0，再建许多文件，慢慢来");
   await (await late).finished();
   await page.waitForTimeout(300);
-  await expect(inCopy(page)).toContainText("正在一份副本里做，做完再放回你的目录");
+  await worksIn(page, "todo-cli 的副本");
+  await expect(inCopy(page)).toHaveCount(0);
   await expect(button(page, "停止执行")).toBeVisible();
   await capture(page, "copy-while-working");
   // What it knows of the copy at the end is from the beginning.
@@ -510,7 +519,7 @@ test("第一轮还没做完，页面就写明是在副本里改；改了几百�
   }, { times: 1 });
   await writeFile(join(hubHome, "go"), "");
   await expect(button(page, "停止执行")).toHaveCount(0);
-  expect(await inCopy(page).innerText()).not.toContain("没有要放回去的改动");
+  await expect(inCopy(page).getByText("丢掉副本")).toHaveCount(0);
   await expect(page.getByText("做完了").first()).toBeVisible();
   await expect(inCopy(page)).toContainText("改在一份副本里，还没放回你的目录");
   await expect(inCopy(page)).toContainText("311 个文件"); // more than the page lists

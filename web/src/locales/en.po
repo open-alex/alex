@@ -4863,6 +4863,10 @@ msgstr "Managed Claude and Pi will receive the full text of these resources, up 
 msgid "另一个事项做完"
 msgstr "Another mission is done"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "另一条对话结束后自动放回"
+msgstr "Changes will be applied automatically when the other chat finishes"
+
 #: src/pages/ChatPage.tsx
 msgid "另外问一句，不打断原来那条…"
 msgstr "Ask one more thing, the other one goes on…"
@@ -11248,10 +11252,6 @@ msgstr "Model settings"
 msgid "橙色"
 msgstr "Orange"
 
-#: src/components/chat/CopyNotice.tsx
-msgid "正在一份副本里做，做完再放回你的目录"
-msgstr "Working in a copy; put it back into your directory once it is done"
-
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在下载"
 msgstr "Downloading"
@@ -13640,10 +13640,6 @@ msgstr "Waiting for your approval: {words}"
 #: src/components/home/AwayLine.tsx
 msgid "等你的都处理了"
 msgstr "All dealt with"
-
-#: src/components/chat/CopyNotice.tsx
-msgid "等你目录里的另一条对话做完，就自动放回去"
-msgstr "Put back by itself once the other conversation in your folder is done"
 
 #: src/components/OwnerList.tsx
 msgid "等你确认"
@@ -16062,10 +16058,6 @@ msgstr "Other conversations worked in this directory meanwhile. Some of the file
 #: src/components/chat/TakeOver.tsx
 msgid "这条对话在「{node}」上。选之前什么都不会变。"
 msgstr "This conversation is on {node}. Nothing changes until you choose."
-
-#: src/components/chat/CopyNotice.tsx
-msgid "这条对话在一份副本里做"
-msgstr "This conversation works in a copy"
 
 #: src/pages/ChatPage.tsx
 msgid "这条对话在终端里继续"

@@ -4863,6 +4863,10 @@ msgstr "受管的 Claude 和 Pi 会收到下列资源的完整文本。总计最
 msgid "另一个事项做完"
 msgstr "另一个事项做完"
 
+#: src/components/chat/CopyNotice.tsx
+msgid "另一条对话结束后自动放回"
+msgstr "另一条对话结束后自动放回"
+
 #: src/pages/ChatPage.tsx
 msgid "另外问一句，不打断原来那条…"
 msgstr "另外问一句，不打断原来那条…"
@@ -11248,10 +11252,6 @@ msgstr "模型配置"
 msgid "橙色"
 msgstr "橙色"
 
-#: src/components/chat/CopyNotice.tsx
-msgid "正在一份副本里做，做完再放回你的目录"
-msgstr "正在一份副本里做，做完再放回你的目录"
-
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在下载"
 msgstr "正在下载"
@@ -13640,10 +13640,6 @@ msgstr "等你批准：{words}"
 #: src/components/home/AwayLine.tsx
 msgid "等你的都处理了"
 msgstr "等你的都处理了"
-
-#: src/components/chat/CopyNotice.tsx
-msgid "等你目录里的另一条对话做完，就自动放回去"
-msgstr "等你目录里的另一条对话做完，就自动放回去"
 
 #: src/components/OwnerList.tsx
 msgid "等你确认"
@@ -16062,10 +16058,6 @@ msgstr "这期间别的对话也在这个目录里做事，下面可能混着它
 #: src/components/chat/TakeOver.tsx
 msgid "这条对话在「{node}」上。选之前什么都不会变。"
 msgstr "这条对话在「{node}」上。选之前什么都不会变。"
-
-#: src/components/chat/CopyNotice.tsx
-msgid "这条对话在一份副本里做"
-msgstr "这条对话在一份副本里做"
 
 #: src/pages/ChatPage.tsx
 msgid "这条对话在终端里继续"
