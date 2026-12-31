@@ -13,7 +13,7 @@ import { formatBytes, isPlainHttpUrl, PLATFORM_LABELS, targetPlatformKey, update
 /** 现在升级会打断的一件。goes_on 是重启后自己接着做，不会的写着为什么。 */
 export type Turn = { id: string; thread_id?: string; title: string; steps?: string[]; goes_on: boolean; why?: string; asks?: string; blocks?: string };
 export type Interrupt = { offer: boolean; old?: boolean; turns: Turn[]; queued: number };
-type Plan = {
+export type Plan = {
   state: "current" | "newer" | "busy" | "installing" | "offline" | "local" | "unknown" | "unavailable" | "ready" | "manual";
   platform: string;
   /** 设备没报平台时，它自己的标签指向的平台。只决定列哪些安装包。 */
@@ -104,6 +104,15 @@ async function send(id: string, action: string, from = "", sha256 = "", interrup
   return response;
 }
 
+export async function getUpgradePlan(id: string): Promise<Plan> {
+  return (await send(id, "plan")).json();
+}
+
+export function installUpgrade(id: string, from: string, item: BootstrapTarget, cut?: Interrupt) {
+  return send(id, "install", from, item.sha256,
+    cut && Object.fromEntries(cut.turns.map((turn) => [turn.id, turn.goes_on])));
+}
+
 export const reread = (qc: QueryClient, id: string) => Promise.all([
   qc.invalidateQueries({ queryKey: ["nodes"] }),
   qc.invalidateQueries({ queryKey: ["node", id] }),
@@ -147,14 +156,13 @@ function UpgradeDialog({ node, close }: { node: NodeInfo; close: () => void }) {
   const [asking, setAsking] = useState<Plan>(); // 他正看着的那份情况，确认的就是这一份
   const plan = useQuery({
     queryKey: ["node-upgrade", node.ID],
-    queryFn: async () => (await send(node.ID, "plan")).json() as Promise<Plan>,
+    queryFn: () => getUpgradePlan(node.ID),
     retry: false,
     gcTime: 0,
   });
   const data = plan.data;
   const install = useMutation({
-    mutationFn: ({ item, from, cut }: { item: BootstrapTarget; from: string; cut?: Interrupt }) => send(node.ID, "install", from, item.sha256,
-      cut && Object.fromEntries(cut.turns.map((turn) => [turn.id, turn.goes_on]))),
+    mutationFn: ({ item, from, cut }: { item: BootstrapTarget; from: string; cut?: Interrupt }) => installUpgrade(node.ID, from, item, cut),
     // 往下走到哪一步写在设备那一行，不占着这个窗口。
     onSuccess: async () => { await reread(qc, node.ID); close(); },
     onError: () => { void plan.refetch(); },
@@ -401,7 +409,7 @@ export function NodeUpgrade({ node, current }: { node: NodeInfo; current: boolea
     {run && <UpgradeProgress node={node} run={run} owner={owner} />}
     {offer && <button type="button" className="inline-flex min-h-7 items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
       aria-label={t`升级 ${node.Name} 上的 Alex`} onClick={() => setOpen(true)}>
-      <ArrowUpCircle size={14} />{t`升级方式`}
+      <ArrowUpCircle size={14} />{t`升级`}
     </button>}
     {open && <UpgradeDialog node={node} close={() => setOpen(false)} />}
   </div>;

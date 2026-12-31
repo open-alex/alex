@@ -673,6 +673,10 @@ msgstr "{events} occurrences · {threads} chats"
 #~ msgid "{failed} 次失败"
 #~ msgstr "{failed} failed"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "{failed} 未确认提交，请重新核对。其他设备的进度见设备列表。"
+msgstr "Could not confirm the update request for {failed}. Check again. See the device list for other updates."
+
 #: src/components/chat/CopyNotice.tsx
 msgid "{files} 个文件"
 msgstr "{files} changed"
@@ -3343,6 +3347,10 @@ msgstr "How entrances and devices connect"
 msgid "全局指令"
 msgstr "Global instructions"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "全选"
+msgstr "Select all"
+
 #: src/pages/RepositoryImport.tsx
 msgid "全选可导入仓库"
 msgstr "Select all importable repositories"
@@ -3548,6 +3556,7 @@ msgstr "Linked project"
 #: src/components/home/DeskControls.tsx
 #: src/components/look/Menu.tsx
 #: src/components/models/ExecSheet.tsx
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -4459,22 +4468,30 @@ msgstr "Includes: {0}"
 msgid "北京时间"
 msgstr "Beijing time"
 
+#: src/components/nodes/NodeUpgrade.tsx
+msgid "升级"
+msgstr "Update"
+
 #. placeholder {0}: node.Name
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级 {0} 上的 Alex"
 msgstr "Update Alex on {0}"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "升级 {count} 台"
+msgstr "Update {count, plural, one {# device} other {# devices}}"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级会短暂断开这台设备。原配对和设置保留，旧程序会在原处备份为 .previous。"
 msgstr "This device will disconnect briefly. Your pairing and settings stay in place. A backup of the old program will have the .previous suffix."
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "升级到 {target}。所选设备会短暂断开并重启，忙碌设备会跳过。"
+msgstr "Update to {target}. Selected devices will briefly disconnect and restart. Busy devices will be skipped."
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级失败，设备仍是原来的版本"
 msgstr "Update failed. The device keeps its version"
-
-#: src/components/nodes/NodeUpgrade.tsx
-msgid "升级方式"
-msgstr "Update options"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "升级设备上的 Alex"
@@ -4768,6 +4785,7 @@ msgstr "Brought \"{0}\" back"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/components/telemetry/BudgetCard.tsx
 #: src/components/telemetry/Patrol.tsx
@@ -7044,6 +7062,10 @@ msgstr "Taken over"
 msgid "已提交"
 msgstr "Committed"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "已提交升级"
+msgstr "Update requested"
+
 #: src/pages/AutomationsPage.tsx
 msgid "已提醒"
 msgstr "Reminded"
@@ -7087,6 +7109,7 @@ msgstr "In your profile. Your own chats carry it along."
 msgid "已放进我的画像。个人档案关着，打开「对我生效」才用得上。"
 msgstr "In your profile. The profile is off, turn on “Applies to me” to use it."
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/pages/MarketCard.tsx
 msgid "已是最新版本"
 msgstr "Already up to date"
@@ -8047,6 +8070,10 @@ msgstr "Home and New chat both have drafts. Finish one first."
 msgid "总台够不着它了。请到那台设备上运行 alex node status 看情况，再用 alex node install 让它起来。它一连上，这里会自动更新。"
 msgstr "The Hub cannot reach it any more. On that device, run alex node status to see how it is, then alex node install to bring it up. This page updates as soon as it connects."
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "总台已更新，请刷新页面"
+msgstr "Hub updated. Refresh the page."
+
 #: src/components/home/AnswerRow.tsx
 msgid "总台汇报"
 msgstr "Front desk update"
@@ -8625,6 +8652,10 @@ msgstr "Approve"
 #: src/pages/RepositoriesPage.tsx
 msgid "批量关联"
 msgstr "Link in bulk"
+
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "批量升级"
+msgstr "Batch update"
 
 #: src/pages/ChannelsPage.tsx
 msgid "批量导入最小权限，事件订阅选「长连接接收」"
@@ -11035,6 +11066,10 @@ msgstr "Verify and install"
 msgid "核对「{name}」"
 msgstr "Check “{name}”"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "核对失败"
+msgstr "Check failed"
+
 #: src/pages/TransitionCard.tsx
 msgid "核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。"
 msgstr "Check what is authorized. This preview does not change your personal CLI, login, projects or automations."
@@ -11360,6 +11395,10 @@ msgstr "Loading projects…"
 msgid "正在加载预算配置…"
 msgstr "Loading budget settings…"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "正在升级"
+msgstr "Updating"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在升级，进度写在这台设备的版本下面。"
 msgstr "Updating. Progress is shown below this device’s version."
@@ -11443,6 +11482,7 @@ msgstr "Checking…"
 msgid "正在核对设备…"
 msgstr "Checking the device…"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在核对设备和可用安装包…"
 msgstr "Checking the device and available packages…"
@@ -11727,6 +11767,7 @@ msgstr "Each run"
 msgid "每隔多久"
 msgstr "At intervals"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeVersion.tsx
 msgid "比 Alex 新"
 msgstr "Newer than Alex"
@@ -12616,6 +12657,7 @@ msgstr "Version {0} ·"
 msgid "版本历史 · {0}"
 msgstr "Version history · {0}"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/components/nodes/PairNodeDialog.tsx
@@ -14069,6 +14111,10 @@ msgstr "Edit settings"
 msgid "编辑项目"
 msgstr "Edit project"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "缺少安装包"
+msgstr "No matching package"
+
 #: src/pages/health/model.ts
 msgid "缺少权限或事件"
 msgstr "Missing permissions or events"
@@ -14608,6 +14654,10 @@ msgstr "Check name registered on the device"
 msgid "设备已解绑。清除提示后，设备上的文件仍需手动删除。继续吗？"
 msgstr "This device is unpaired. Dismissing this notice leaves the files on the device for manual removal. Continue?"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "设备忙，已跳过"
+msgstr "Busy, skipped"
+
 #: src/pages/ExtensionCard.tsx
 msgid "设备插件 · 文本处理"
 msgstr "Device plugin · text processing"
@@ -14683,6 +14733,7 @@ msgstr "The device’s disk is full."
 msgid "设备视图"
 msgstr "Device views"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/health/model.ts
 #: src/pages/ModelsPage.tsx
@@ -16606,6 +16657,7 @@ msgstr "Scan again"
 msgid "重新扫码接入"
 msgstr "Scan again to reconnect"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "重新核对"
@@ -16731,6 +16783,10 @@ msgstr "Recovering from rate limit"
 msgid "限流暂停"
 msgstr "Paused by rate limit"
 
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "随总台更新"
+msgstr "Updates with the Hub"
+
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
 msgstr "Interval"
@@ -16763,6 +16819,10 @@ msgstr "Message me when I’m needed"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "需要我选择"
 msgstr "Choices I need to make"
+
+#: src/components/nodes/NodeBatchUpgrade.tsx
+msgid "需要手动升级"
+msgstr "Manual update required"
 
 #: src/components/results/ResultDetail.tsx
 msgid "靠得住吗"

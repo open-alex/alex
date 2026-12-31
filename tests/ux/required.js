@@ -90,7 +90,7 @@ export default class RequiredFlows {
       "discovery.spec.js": 6,
       "current-chat.spec.js": 2,
       "node-version.spec.js": 4,
-      "node-upgrade.spec.js": 7,
+      "node-upgrade.spec.js": 9,
       "node-restart.spec.js": 4,
       "moved.spec.js": 3,
       "packages.spec.js": 2,

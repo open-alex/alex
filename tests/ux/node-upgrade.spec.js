@@ -89,6 +89,7 @@ for (const width of [390,1440]) {
       close.push(await attach(site,device,{...old,active_session_ids:["busy"]},accept));
       await page.locator('[data-node-version="studio"]:visible').click();
       await expect(page).toHaveURL(/\/nodes\/nod_/);
+      await expect(action).toHaveText("升级");
       await action.click();
       await expect(dialog.getByText(/等它空闲后再升级/)).toBeVisible();
       await expect(dialog.getByRole("button", { name: "确认升级并重启" })).toHaveCount(0);
@@ -453,3 +454,98 @@ test.describe("设备忙时升级", () => {
     }
   });
 });
+
+for (const width of [390, 1440]) {
+  test(width + "px 批量升级只提交选中的空闲设备，单台变忙不影响其他设备，重新核对不重复提交", async ({ page, request, site }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width, height: 860 });
+    const alex = (await (await request.get("/api/v1/status")).json()).version;
+    const close = [], installs = [], received = new Set();
+    const busy = { ...old, active_session_ids: ["ses_working"], update_interrupts: true };
+    const connect = async (device, program) => close.push(await attach(site, device, program, (part) => {
+      received.add(device.node.Name);
+      if (part.interrupt) received.add("interrupted");
+    }));
+    const pair = async (name, program) => {
+      const device = await (await request.post("/api/v1/nodes/pair", { data: { name } })).json();
+      if (program) await connect(device, program);
+      return device;
+    };
+    try {
+      const studio = await pair("studio", old);
+      const laptop = await pair("laptop", old);
+      await pair("spare", old);
+      await pair("working", busy);
+      await pair("manual", { ...old, update_platform: undefined, program_platform: platform });
+      await pair("away");
+      await pair("current", { ...old, version: alex.version, commit: alex.commit });
+      page.on("request", (req) => {
+        if (req.url().endsWith("/upgrade") && req.postDataJSON()?.action === "install")
+          installs.push([req.url().split("/").at(-2), req.postDataJSON().interrupt]);
+      });
+
+      await page.goto("/");
+      await visit(page, "设备");
+      const open = page.getByRole("button", { name: "批量升级", exact: true });
+      const single = page.getByRole("button", { name: "升级 studio 上的 Alex" });
+      await expect(single).toHaveText("升级");
+      await open.scrollIntoViewIfNeeded();
+      await expect(open).toBeInViewport();
+      expect(await page.locator("main").evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "device-upgrades");
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "批量升级" });
+      const box = (name) => dialog.getByRole("checkbox", { name, exact: true });
+      const submit = (n) => dialog.getByRole("button", { name: "升级 " + n + " 台", exact: true });
+      await expect(box("working")).toBeDisabled();
+      await expect(box("manual")).toBeDisabled();
+      await expect(box("away")).toHaveCount(0);
+      await expect(box("current")).toHaveCount(0);
+      if (!/^[0-9a-f]{40}$/.test(alex.commit)) {
+        await expect(submit(0)).toBeDisabled();
+        return;
+      }
+      await expect(box("studio")).toBeChecked();
+      await expect(box("laptop")).toBeChecked();
+      await expect(submit(3)).toBeEnabled();
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(installs).toEqual([]);
+      await open.click();
+      await expect(submit(3)).toBeEnabled();
+      await box("全选").uncheck();
+      await expect(submit(0)).toBeDisabled();
+      await box("全选").check();
+      await box("spare").uncheck();
+      await settledPanel(dialog);
+      expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(1);
+      await capture(page, "batch");
+      expect(installs).toEqual([]);
+
+      // 核对之后才接到任务，不能替用户同意打断。另一台仍按原计划升级。
+      await connect(laptop, busy);
+      await submit(2).click();
+      await expect(dialog.getByRole("alert")).toContainText("laptop");
+      await expect(box("studio")).toBeDisabled();
+      expect(installs).toHaveLength(2);
+      await connect(laptop, old);
+      await dialog.getByRole("button", { name: "重新核对" }).click();
+      await expect(submit(1)).toBeEnabled();
+      await expect(box("spare")).not.toBeChecked();
+      await submit(1).click();
+      await expect(dialog).toHaveCount(0);
+      expect(installs).toHaveLength(3);
+      expect(installs.filter(([id]) => id === studio.node.ID)).toEqual([[studio.node.ID, undefined]]);
+      expect(installs.filter(([id]) => id === laptop.node.ID)).toEqual([[laptop.node.ID, undefined], [laptop.node.ID, undefined]]);
+      for (const device of [studio, laptop]) {
+        const row = page.locator(`[data-node-upgrade="${device.node.Name}"]:visible`);
+        await expect(row).toContainText("正在等设备重启后重新连上", { timeout: 30_000 });
+        await connect(device, { ...old, version: alex.version, commit: alex.commit });
+        await expect(row).toContainText("已升级到 " + alex.version);
+      }
+      expect([...received].sort()).toEqual(["laptop", "studio"]);
+    } finally {
+      for (const end of close) end();
+    }
+  });
+}
