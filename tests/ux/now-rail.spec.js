@@ -92,6 +92,36 @@ for (const width of [1440, 390]) test.describe("现在 " + width, () => {
     await expect(group("replied").locator("summary")).toContainText("9");
     await expect(group("delivered")).toHaveCount(0);
   });
+  test("验收说明有很多段时，先写缺什么，都齐了才写核对过的提交", async ({ page }) => {
+    const verified = Array.from({ length: 7 }, (_, i) => ({ commit: String(i + 1).repeat(40), branch: "release", live: i > 1, version: "3.0.2852" }));
+    const missing = ["重启后仍能读到附件", "手机端能打开附件", "失败时写明原因", "撤回后不再保留"];
+    const row = (id, title, detail, standards) => ({ id, title, detail, standards, state: "delivered", released: true,
+      thread_id: "thread-" + id, input: "input-" + id, since: new Date().toISOString() });
+    await page.route("**/api/v1/progress", async route => {
+      const data = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...data, desk: undefined, workspaces: [], home: [
+        row("lacking", "附件归档", "附件按月归档，旧链接仍能打开。", { count: 0, total: 4, missing, verified }),
+        row("complete", "账单导出", "账单可以按月导出。", { count: 4, total: 4, verified }),
+      ] } });
+    });
+    await page.goto("/");
+    if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
+    else await openBar(page);
+    const panel = page.locator("[data-work-panel]:visible");
+    const line = title => panel.locator("[data-desk-matter]").filter({ hasText: title }).locator(".desk-meta");
+    await expect(line("附件归档").locator(".desk-review")).toHaveText([/执行器自述 · 0\/4 条有证据，缺：重启后/]);
+    await expect(line("账单导出").locator(".desk-review")).toHaveText([/已核对 7 个提交，5 个已上线/]);
+    await expect(line("附件归档")).toHaveAttribute("title", /缺：重启后仍能读到附件.*已核对 7 个提交/);
+    // Wide enough to show the count, not just the words before it.
+    for (const title of ["附件归档", "账单导出"]) expect(await line(title).locator(".desk-review").evaluate(el => {
+      const text = el.lastChild, range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, text.data.search(/据|交/) + 1);
+      return range.getBoundingClientRect().right <= el.getBoundingClientRect().right;
+    })).toBe(true);
+    await settledPanel(panel, { parentDialog: width === 390 });
+    await capture(page, "now-many-notes-" + width);
+  });
 });
 
 test("同组跨版本分开，无分组逐条保留，最近上线支持减少动态效果", async ({ page, hubHome }) => {

@@ -24,6 +24,7 @@
 .desk-meta time { flex: none; }
 .desk-meta:has(.desk-review) > span:first-child { max-width: 32%; }
 .desk-meta .desk-review { flex: 1 1 90px; color: var(--attention-fg); }
+.desk-meta .desk-review[data-settled] { color: inherit; }
 .home-rail .ax-task-row:has(.desk-primary) > .ax-desk-acts {
   grid-column: 2; grid-row: 1; align-self: end; z-index: 1; flex-wrap: nowrap;
 }

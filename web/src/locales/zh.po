@@ -7767,6 +7767,14 @@ msgstr "已核对 · {commit} 已进入 {branch}"
 msgid "已核对 {n} / {total}"
 msgstr "已核对 {n} / {total}"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 {total} 个提交"
+msgstr "已核对 {total} 个提交"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 {total} 个提交，{live} 个已上线"
+msgstr "已核对 {total} 个提交，{live} 个已上线"
+
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "已核对，不重发"

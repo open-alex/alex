@@ -7767,6 +7767,14 @@ msgstr "Verified · {commit} is in {branch}"
 msgid "已核对 {n} / {total}"
 msgstr "Reviewed {n} / {total}"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 {total} 个提交"
+msgstr "{total} commits verified"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 {total} 个提交，{live} 个已上线"
+msgstr "{total} commits verified, {live} live"
+
 #: src/pages/MissionsPage.tsx
 msgid "已核对，不重发"
 msgstr "Verified; not sent again"

@@ -13,12 +13,15 @@ export function DeskSummary({ item }: { item: DeskMatter }) {
   const secondary = conclusion ? item.title : outcome ? item.source : detail;
   const notes = reviewNotes(item);
   if (item.state === "unverified") notes.unshift(t`未核实上线`);
+  const open = item.state === "unverified" || !!item.unchecked_note;
+  const settled = !open && !item.standards?.missing?.length;
   return <>
     <span className="desk-primary" title={primary}>{primary}</span>
     <small className="desk-meta" title={[secondary, waitTime(item.since), ...notes].filter(Boolean).join(" · ")}>
       {secondary && <span>{secondary}</span>}
       <time dateTime={item.since}>{secondary && " · "}{clockTime(item.since)}</time>
-      {notes.map((note, i) => <span className="desk-review" key={i}> · {note}</span>)}
+      {/* The notes share one line, so it holds two at most; the title has them all. */}
+      {notes.slice(0, open ? 2 : 1).map((note, i) => <span className="desk-review" data-settled={settled || undefined} key={i}> · {note}</span>)}
     </small>
   </>;
 }
