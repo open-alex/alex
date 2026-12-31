@@ -173,7 +173,7 @@ func ledIn(ctx context.Context, f file, names map[string]string) ([]protocol.Dev
 		return nil, err
 	}
 	if kinds[f.source] == "cc" { // one that was branched off begins with rows of the other
-		s.ID = strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
+		s.ID, _ = RecordName(filepath.Base(f.path))
 	}
 	s.Title = cmp.Or(title, names[s.ID], first)
 	if !named && defaultTitle(s.Title) {
