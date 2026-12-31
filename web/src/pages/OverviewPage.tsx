@@ -33,7 +33,7 @@ import { setTheme, useTheme, type Theme } from "@/lib/appearance";
 import { useAttachments } from "@/lib/attachments";
 import { goOn as resume, runsOn, overrideOf, tierOf, useChoice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
-import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { contents, isGoing, noDevice, readChoice, send as handOver, sentence, take, tierToSend, useLeftOver, useSent, useSetTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { openPalette } from "@/shell/CommandPalette";
 
 const RECENT = 6;
@@ -64,7 +64,7 @@ export function OverviewPage() {
   const phone = usePhone();
   const alex = useAlex();
   const files = useAttachments("home");
-  const [, setText] = useTextDraft("home");
+  const setText = useSetTextDraft("home");
   const { choice, choose } = useChoice("home");
   const only = useOnly();
   const line = useTimeline(only);

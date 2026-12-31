@@ -330,6 +330,40 @@ test.describe(() => {
   });
 });
 
+// 打字只该重画输入框。整页跟着重画时，每个字都要把滚动位置重新对一遍，内容一多打字就卡。
+test.describe(() => {
+  test.use({ entry: "domain" });
+  for (const { name, path } of boxes) {
+    test(name + "打字不让整页跟着重画", async ({ page, request }) => {
+      const at = path === "/" ? "/" : "/c/" + (await start(request, "先说一句"));
+      await page.addInitScript(() => {
+        window.placed = 0;
+        const find = Element.prototype.querySelector;
+        Element.prototype.querySelector = function (selector) {
+          if (selector.includes(":popover-open:not([role=tooltip])")) window.placed++;
+          return find.call(this, selector);
+        };
+      });
+      const placed = () => page.evaluate(() => window.placed);
+      await page.goto(at);
+      await expect(box(page)).toBeEnabled();
+      if (path !== "/") await expect(answer(page, "先说一句")).toBeVisible();
+      await expect(async () => {
+        const seen = await placed();
+        await page.waitForTimeout(500);
+        expect(await placed()).toBe(seen);
+      }).toPass();
+      const before = await placed();
+      expect(before, "探针没挂上，下面数不出东西").toBeGreaterThan(0);
+      const words = "核对这批采购的交期和收货时段是否一致";
+      await box(page).pressSequentially(words, { delay: 30 });
+      await expect(box(page)).toHaveValue(words);
+      // 框由空变非空重画一次，偶尔赶上一次刷新；跟着字数涨就是又订阅了全文。
+      expect((await placed()) - before).toBeLessThan(5);
+    });
+  }
+});
+
 test("草稿按对话分开，互不串也互不清", async ({ page, request }) => {
   const [first, second] = [await start(request, "第一组"), await start(request, "第二组")];
   const drafts = { "/": "首页的草稿", "/c": "新对话的草稿", ["/c/" + first]: "第一组的草稿", ["/c/" + second]: "第二组的草稿" };

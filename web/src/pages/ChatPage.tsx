@@ -39,7 +39,7 @@ import { asideFrom, asideIn, beginAside, takeWords, useAside } from "@/lib/aside
 import { useAttachments } from "@/lib/attachments";
 import { goOn, overrideOf, runsOn, tierOf, useChoice, type Choice, type Offer, type Quoted } from "@/lib/choice";
 import { toSend } from "@/lib/mention";
-import { branchBox, branchOfBox, contents, isGoing, NEW, unopened, noDevice, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useTextDraft, type Arrived, type Sent } from "@/lib/composer";
+import { branchBox, branchOfBox, contents, isGoing, NEW, unopened, noDevice, readDraft, readSent, send as handOver, sentence, take, tierToSend, typedHere, useLeftOver, useSent, useSetTextDraft, type Arrived, type Sent } from "@/lib/composer";
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
@@ -68,7 +68,7 @@ export function ChatPage() {
   /** 要从哪条回答分出新对话。说了第一句，对话才开出来。 */
   const search = new URLSearchParams(useSearch()), forkAt = (!threadId && search.get("from")) || "";
   const draftId = threadId ?? (forkAt ? branchBox(forkAt) : NEW);
-  const [draft, setDraft] = useTextDraft(draftId);
+  const setDraft = useSetTextDraft(draftId);
   const { choice, choose } = useChoice(draftId);
   const [sentPerm, setSentPerm] = useState<PermissionMode | null>(null);
   const [forceNewOnDetached, setForceNewOnDetached] = useState(false);
@@ -396,7 +396,7 @@ export function ChatPage() {
 
   /** What is in the box, what a button says for the owner, or once more what did not arrive. */
   const send = (what?: string | Sent) => {
-    if (!what && !shut && asideIn(draft) !== undefined) return void startSide(true);
+    if (!what && !shut && asideIn(readDraft(draftId)) !== undefined) return void startSide(true);
     if (typeof what === "string" ? readSent(draftId).some(isGoing) : !what && shut) return;
     const it = typeof what === "string" ? sentence(what) : (what ?? take(draftId));
     if (!it) return;
