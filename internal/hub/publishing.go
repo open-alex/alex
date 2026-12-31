@@ -38,6 +38,7 @@ var publishingStates = []string{"queued", "checking", releaseLive, releaseFailed
 
 type publishingItem struct {
 	includes   []string        // original commits confirmed by the publisher, not additional queue entries
+	Group      string          `json:"group,omitempty"`
 	Commit     string          `json:"commit,omitempty"`
 	Title      string          `json:"title"`
 	State      string          `json:"state"` // unknown for one that Alex has no word for
@@ -169,6 +170,7 @@ func readPublishingFile(path, name string, limit int) (b publishingBoard, ok boo
 		if _, err := time.Parse(time.RFC3339, it.At); err != nil {
 			it.At = ""
 		}
+		it.Group = strings.TrimSpace(it.Group)
 		it.Reason, it.Version = shorten(it.Reason, 8000), shorten(it.Version, 60)
 		if b.items = append(b.items, it); len(b.items) == limit {
 			break

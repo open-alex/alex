@@ -138,7 +138,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(page.locator("[data-desk-matter][data-state=failed]")).toContainText("核对报表");
       await expect(page.locator("[data-desk-line], [data-desk-item], [data-desk-matter][data-state=owner]")).toHaveCount(0);
       await expect(page.locator("[data-timeline]")).not.toContainText("还在收件箱里");
-      await expect(page.locator("[data-owner-card]")).toContainText("没有要你定的");
+      await expect(page.locator("[data-work-panel] .ax-task-none")).toHaveText("没有要你定的，也没有在做的");
       if (width < 768) await page.keyboard.press("Escape");
       const question = "导出哪种格式？";
       const options = [{ name: "表格", result: "可以再编辑" }, { name: "图片", result: "只能查看" }];

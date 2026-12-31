@@ -57,10 +57,10 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     }
     await expect(block).toBeVisible();
     const row = (text) => block.locator("[data-release]").filter({ hasText: text });
-    await expect(row("后申请的")).toContainText("排第 2，等前面 1 项检查完");
-    await expect(row("右栏加一块")).toContainText("排第 1，");
-    await expect(row("正在检查的")).toContainText("检查中");
-    await expect(block.locator(".companion-panel-card-title"), "写明是谁的发布").toHaveText("发布 · site");
+    await expect(row("后申请的").locator("[data-release-step]")).toHaveText("排第 2");
+    await expect(row("右栏加一块").locator("[data-release-step]")).toHaveText("排第 1");
+    await expect(row("正在检查的")).toContainText("上线检查中");
+    await expect(row("正在检查的").locator(".ax-release-title")).toHaveAttribute("title", /^site · 正在检查的/);
     await expect(row("写了别的状态")).toContainText("状态不明");
     const why = row("检查没过的").locator("p");
     await expect(why).toHaveText(reason);
@@ -70,7 +70,9 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     expect(await cut(), "全文都露出来").toBeLessThanOrEqual(1);
     await capture(page, "why");
     await row("检查没过的").getByRole("button", { name: "收起" }).click();
-    await expect(block.locator("[data-release=live]")).toHaveCount(3);
+    await expect(row("上线过的 1")).toBeHidden();
+    await block.locator("summary").click();
+    await expect(block.locator("[data-release=live]:visible")).toHaveCount(3);
     await expect(row("后申请的").getByRole("link"), "没有对话在等就不给链接").toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await row("后申请的").scrollIntoViewIfNeeded();
@@ -190,9 +192,11 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     if (width < 768) await page.getByRole("button", { name: /发布 4 项/ }).click();
     const block = page.locator("[data-publishing]:visible");
     const row = (text) => block.locator("[data-release]").filter({ hasText: text });
-    await expect(row("修结算页")).toContainText("小店 · 排队中 · 排第 1");
+    await expect(row("修结算页").locator(".ax-release-title")).toHaveText("小店 · 修结算页");
+    await expect(row("修结算页")).toContainText("排第 1");
     await expect(row("修结算页"), "别的项目在检查，不耽误它").not.toContainText("等前面");
-    await expect(row("加夜班表")).toContainText("rota · 排队中 · 排第 1，等前面 1 项检查完");
+    await expect(row("加夜班表").locator(".ax-release-title")).toHaveText("rota · 加夜班表");
+    await expect(row("加夜班表").locator("[data-release-step]")).toHaveText("排第 1");
     await row("修结算页").scrollIntoViewIfNeeded();
     await capture(page, "two-boards");
 

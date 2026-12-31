@@ -28,7 +28,7 @@ test("长时间没有新动静的回合在首页和原对话显示相同提示�
   const card = page.locator("[data-task-card]");
   await expect(card.locator("[data-now]")).toHaveText(text);
   await expect(page.locator("[data-doing-card] [data-pace]")).toHaveText(text);
-  await expect(page.locator("[data-owner-card]")).not.toContainText(text);
+  await expect(page.locator("[data-owner-card]").filter({ hasText: text })).toHaveCount(0);
   await capture(page, "turn-delay-home");
   await card.getByRole("link").click();
   await expect(page).toHaveURL(url);

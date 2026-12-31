@@ -14,7 +14,7 @@ import { useDesk } from "@/components/home/Desk";
 import { RestoreWords } from "@/components/home/SaidRow";
 import { Landed, Sending } from "@/components/home/Sending";
 import { keptOf, left } from "@/components/home/left";
-import { useReleases } from "@/components/home/Publishing";
+import { useRailReleases } from "@/components/home/Publishing";
 import { Side, Strip, useWork } from "@/components/home/Side";
 import { tint } from "@/components/home/Stream";
 import { Timeline, type TimelineHandle } from "@/components/home/Timeline";
@@ -191,7 +191,7 @@ export function OverviewPage() {
     loading: line.query.isPending || line.query.isPlaceholderData,
   } : null);
   const [sought, setSought] = useState(false);
-  const releases = { ...useReleases(), sought, onSeen: () => setSought(false) };
+  const releases = { ...useRailReleases(), sought, onSeen: () => setSought(false) };
   const asked = new URLSearchParams(useSearch()).get("show") === "releases";
   useEffect(() => {
     if (!asked || !releases.read) return;

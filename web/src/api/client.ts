@@ -1145,6 +1145,7 @@ export interface OwnerChoice {
 }
 
 export interface DeskMatter extends ReviewNote {
+  summary?: string;
   remainder?: "pending" | "need_owner" | "missing" | "review";
   reply?: string;
   source?: string;
@@ -1288,6 +1289,7 @@ export interface WaitInfo {
 
 /** 发版工具写的一项改动。unknown 是 Alex 不认识的状态。 */
 export interface PublishingItem {
+  group?: string;
   commit?: string;
   title: string;
   state: "queued" | "checking" | "live" | "failed" | "held" | "unknown";

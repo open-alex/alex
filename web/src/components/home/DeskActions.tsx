@@ -94,5 +94,7 @@ export function useDeskActions(work: Pick<ReturnType<typeof useWork>, "data" | "
       if (!all) onAll(); // he sees what he has ticked
     }}>{all ? t`取消全选` : t`全选 ${keys.length} 件`}</button>;
   }
-  return { batch, controls, errors, split, whole };
+  const readAll = (rows: DeskMatter[]) => !selection && rows.some(eligible) &&
+    <button type="button" className="hm-to ax-task-rest" disabled={busy} onClick={() => void apply(rows, "complete")}>{t`都看过了`}</button>;
+  return { batch, controls, errors, split, whole, readAll };
 }

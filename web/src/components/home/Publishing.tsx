@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type PublishingItem } from "@/api/client";
 import { Spin } from "@/components/look/Fold";
@@ -11,7 +11,7 @@ import "./publishing.css";
 
 /** 已上线的只列最近这几条。 */
 const LATELY = 3;
-const SHUT = "alex-released";
+
 /** 点到总台的「发布」：打开右栏或抽屉，滚到那一块。 */
 export const RELEASES = HOME + "?show=releases";
 
@@ -22,58 +22,74 @@ export function useReleases(enabled = true) {
   const query = useQuery({ queryKey: ["publishing"], queryFn: api.publishing, enabled });
   const items = query.data?.items ?? [];
   const going = items.filter((it) => it.state !== "live");
+  return { items, going, read: !query.isPending };
+}
+
+// Group only in the rail. Stage and the project view still see every commit.
+// A board is newest first, including retries with identical timestamps.
+export function useRailReleases() {
+  const { items, read } = useReleases();
+  const rows = useMemo(() => railRows(items), [items]);
+  return { ...rows, read };
+}
+
+function railRows(raw: PublishingItem[]) {
+  const latest = new Map<string, PublishingItem>();
+  const key = (it: PublishingItem) => JSON.stringify([it.board, it.group, it.version]);
+  for (const it of raw) {
+    if (!it.group) continue;
+    const old = latest.get(key(it));
+    if (!old || since(it) > since(old)) latest.set(key(it), it);
+  }
+  const items = raw.filter(it => !it.group || latest.get(key(it)) === it);
+  const going = items.filter(it => it.state !== "live");
   return {
-    items, going, boards: new Set(items.map((it) => it.board)).size, read: !query.isPending,
-    live: items.filter((it) => it.state === "live").sort((a, b) => since(b) - since(a)).slice(0, LATELY),
-    stuck: going.some((it) => it.state === "failed" || it.state === "held"),
+    items, going, active: going.filter(isActive), boards: new Set(items.map(it => it.board)).size,
+    live: items.filter(it => it.state === "live").sort((a, b) => since(b) - since(a)).slice(0, LATELY),
+    stuck: going.some(it => it.state === "failed" || it.state === "held"),
   };
 }
-export type Releases = ReturnType<typeof useReleases>;
+const isActive = (it: PublishingItem) => it.state === "queued" || it.state === "checking";
+export type Releases = ReturnType<typeof useRailReleases> & { sought?: boolean; onSeen?: () => void };
 
 /** 先申请的先轮到，所以从最下面数起。各个项目各排各的。 */
-export function placeOf(it: PublishingItem, going: PublishingItem[]) {
+export function placeOf(it: PublishingItem, going: PublishingItem[], compact = false) {
   const same = going.filter((other) => other.board === it.board);
   const line = same.filter((other) => other.state === "queued").reverse();
   const checking = same.filter((other) => other.state === "checking").length;
   const nth = line.indexOf(it) + 1;
-  return checking ? t`排第 ${nth}，等前面 ${checking} 项检查完` : t`排第 ${nth}`;
+  return checking && !compact ? t`排第 ${nth}，等前面 ${checking} 项检查完` : t`排第 ${nth}`;
 }
 
-export function Publishing({ of: { items, going, live, stuck, boards }, sought, onSeen }: { of: Releases; /** 他点过来就是看这一块的 */ sought?: boolean; onSeen?: () => void }) {
+/** Only queued and checking releases belong to the running lane. */
+export function Publishing({ of, children }: { of?: Releases; children?: (queue: ReactNode) => ReactNode }) {
+  const { sought, onSeen } = of ?? {};
   const block = useRef<HTMLElement>(null);
-  const here = items.length > 0;
+  const here = !!of?.items.length;
   useEffect(() => {
     if (!sought || !here) return;
     // 抽屉和右栏刚打开还在动，等它站稳。
     const id = window.setTimeout(() => {
-      block.current?.scrollIntoView({ block: "start" });
+      const first = block.current?.querySelector("[data-release]:not([data-release=live]), .ax-released");
+      if (first?.closest("details[data-task-group]")) first.closest("details")?.setAttribute("open", "");
+      first?.scrollIntoView({ block: "start" });
       onSeen?.();
     }, 360);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sought, here]);
-  const [open, setOpen] = useState(() => localStorage.getItem(SHUT) !== "shut");
-  if (!items.length) return null;
-  const row = (it: PublishingItem, i: number) => <Release key={it.board + (it.commit ?? it.title) + i} it={it} whose={boards > 1 ? it.project : ""} place={it.state === "queued" ? placeOf(it, going) : ""} />;
+  if (!of || !here) return children?.(null) ?? null;
+  const { active, going, live, boards } = of;
+  const latest = live[0];
+  const row = (it: PublishingItem, i: number) => <Release key={it.board + (it.commit ?? it.title) + i} it={it} whose={boards > 1 ? it.project : ""} place={it.state === "queued" ? placeOf(it, going, true) : ""} />;
   return (
-    <section ref={block} className="companion-panel-card" aria-label={t`发布`} data-publishing>
-      <div className="companion-panel-card-head">
-        <span className="companion-panel-card-title"><span className="companion-panel-dot" data-s={stuck ? "wait" : going.length ? "run" : ""} /><span>{t`发布`}{boards === 1 && <span className="ax-release-whose"> · {items[0]!.project}</span>}</span></span>
-        {" "}<span className="companion-sec-count num">{going.length || ""}</span>
-      </div>
-      <div className="companion-sec-body">
-        {going.map(row)}
-        {live.length > 0 && (
-          <details className="ax-released" open={open} onToggle={(e) => {
-            const now = e.currentTarget.open;
-            setOpen(now);
-            localStorage.setItem(SHUT, now ? "open" : "shut");
-          }}>
-            <summary><Icon name="chev" className="xs" />{t`最近上线`}<span className="num">{live.length}</span></summary>
-            {live.map(row)}
-          </details>
-        )}
-      </div>
+    <section ref={block} aria-label={t`发布`} data-publishing>
+      {children ? children(active.map(row)) : active.map(row)}
+      {going.filter(it => !isActive(it)).map(row)}
+      {latest && <details className="ax-released">
+        <summary><Icon name="chev" className="xs" />{[t`最近上线`, latest.version, latest.at && clockTime(latest.at)].filter(Boolean).join(" · ")}</summary>
+        {live.map(row)}
+      </details>}
     </section>
   );
 }
@@ -91,23 +107,16 @@ export const stepOf = (state: PublishingItem["state"]) => (({
 function Release({ it, place, whose }: { it: PublishingItem; place: string; /** 不止一个项目时写明是谁的 */ whose: string }) {
   const { state, version } = it;
   const [word, tone, icon] = stepOf(state);
-  const copy = (
-    <>
-      <span className="companion-orow-ic" data-tone={tone}>{icon}</span>
-      <span className="companion-orow-copy">
-        <span className="companion-orow-title">{it.title}</span>
-        <span className="companion-orow-sub">
-          {[whose, word, place, state === "live" && version].filter(Boolean).join(" · ")}
-          {it.at && <> · <time dateTime={it.at} title={waitTime(it.at)}>{clockTime(it.at)}</time></>}
-          {it.thread_id && <> · {t`有对话在等`}</>}
-        </span>
-      </span>
-      {it.thread_id && <Icon name="chev" className="xs" />}
-    </>
-  );
+  const label = place || (state === "checking" ? t`上线检查中` : state === "live" && version ? version : word);
+  const copy = <>
+    <span className="companion-orow-ic" data-tone={tone}>{icon}</span>
+    <span className="ax-release-title" title={[it.project, it.title, it.at && waitTime(it.at)].filter(Boolean).join(" · ")}>{whose && whose + " · "}{it.title}</span>
+    <span data-release-step>{label}</span>
+    {it.thread_id && <Icon name="chev" className="xs" />}
+  </>;
   return (
-    <article className="hm-sw ax-release" data-release={state} title={it.commit?.slice(0, 9)}>
-      {it.thread_id ? <Link href={`/c/${it.thread_id}`} className="hm-sw-main" title={t`打开在等它的对话`}>{copy}</Link> : <div className="hm-sw-main">{copy}</div>}
+    <article className="ax-release" data-release={state} title={it.commit?.slice(0, 9)}>
+      {it.thread_id ? <Link href={`/c/${it.thread_id}`} className="ax-release-line" title={t`打开在等它的对话`}>{copy}</Link> : <div className="ax-release-line">{copy}</div>}
       {it.reason && (state === "failed" || state === "held") && <Reason text={it.reason} />}
     </article>
   );

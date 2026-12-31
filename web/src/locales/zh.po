@@ -1634,6 +1634,10 @@ msgstr "上线 {0}"
 msgid "上线前的回复 · {0}"
 msgstr "上线前的回复 · {0}"
 
+#: src/components/home/Publishing.tsx
+msgid "上线检查中"
+msgstr "上线检查中"
+
 #: src/components/Continuation.tsx
 msgid "上轮还有内容要核对，正在等执行位置。"
 msgstr "上轮还有内容要核对，正在等执行位置。"
@@ -5207,6 +5211,10 @@ msgstr "另一条对话结束后自动应用到原目录"
 msgid "另写一份给群里的摘要"
 msgstr "另写一份给群里的摘要"
 
+#: src/components/home/DeskList.tsx
+msgid "另外 {rest} 件"
+msgstr "另外 {rest} 件"
+
 #: src/pages/ChatPage.tsx
 msgid "另外问一句，不打断原来那条…"
 msgstr "另外问一句，不打断原来那条…"
@@ -6157,6 +6165,7 @@ msgstr "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「�
 msgid "在「渠道」页连接和管理飞书。"
 msgstr "在「渠道」页连接和管理飞书。"
 
+#: src/components/home/Side.tsx
 #: src/lib/desk.ts
 msgid "在做"
 msgstr "在做"
@@ -11135,10 +11144,6 @@ msgstr "有冲突"
 msgid "有叫醒"
 msgstr "有叫醒"
 
-#: src/components/home/Publishing.tsx
-msgid "有对话在等"
-msgstr "有对话在等"
-
 #: src/pages/ProfileEditor.tsx
 msgid "有改动没保存"
 msgstr "有改动没保存"
@@ -11349,6 +11354,7 @@ msgstr "未构建"
 msgid "未校验"
 msgstr "未校验"
 
+#: src/components/home/DeskSummary.tsx
 #: src/lib/desk.ts
 msgid "未核实上线"
 msgstr "未核实上线"
@@ -11668,7 +11674,6 @@ msgstr "查看任务：{0}"
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
 #. placeholder {0}: made.length
-#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/pages/DeskProgress.tsx
@@ -12125,7 +12130,6 @@ msgstr "正在使用"
 msgid "正在保存…"
 msgstr "正在保存…"
 
-#: src/components/home/Side.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/results/ResultRow.tsx
@@ -12941,11 +12945,6 @@ msgstr "没有可见的子目录。"
 msgid "没有可选的模型"
 msgstr "没有可选的模型"
 
-#: src/components/home/DeskList.tsx
-#: src/components/home/Side.tsx
-msgid "没有在做的"
-msgstr "没有在做的"
-
 #: src/pages/NewDirectory.tsx
 msgid "没有在线的设备，现在建不了目录。可以先选「先不定」，等设备连上再建。"
 msgstr "没有在线的设备，现在建不了目录。可以先选「先不定」，等设备连上再建。"
@@ -13091,10 +13090,9 @@ msgstr "没有能按行看的改动"
 msgid "没有能用的执行器。"
 msgstr "没有能用的执行器。"
 
-#: src/components/home/DeskList.tsx
-#: src/components/home/Side.tsx
-msgid "没有要你定的"
-msgstr "没有要你定的"
+#: src/components/home/DeskSummary.tsx
+msgid "没有要你定的，也没有在做的"
+msgstr "没有要你定的，也没有在做的"
 
 #: src/components/Meet.tsx
 msgid "没有要改的"
@@ -17631,6 +17629,10 @@ msgstr "部分完成"
 #: src/components/Meet.tsx
 msgid "都停掉"
 msgstr "都停掉"
+
+#: src/components/home/DeskActions.tsx
+msgid "都看过了"
+msgstr "都看过了"
 
 #. placeholder {0}: PAIRING_TTL_SECONDS / 60
 #. placeholder {1}: pending.installBootstrapAvailable ? t`（只读引导下载令牌已同步作废）` : ""
