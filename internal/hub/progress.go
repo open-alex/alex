@@ -189,11 +189,27 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	needs := map[domain.MissionID]bool{}
 	uncertain := map[domain.MissionID]domain.Thread{}
 	broken := map[domain.MissionID][]failedTurn{}
+	for _, a := range approvals {
+		waiting[a.ThreadID] = true
+	}
 	for i, t := range threads {
 		if p.openGoals[t.MissionID] == 0 { // what is said after a mission is closed is not for it any more
 			t.MissionID, threads[i].MissionID = "", ""
 		}
 		tm[t.ID] = t
+		// A stop retires the approval before the device reports the end.
+		// Keep the turn visible without inventing a new approval from its status.
+		if t.Status == "waiting_approval" && !waiting[t.ID] {
+			if note := stopNote(ctx, h, t.ID); note != "" {
+				waiting[t.ID] = true
+				if t.MissionID != "" {
+					running[t.MissionID] = t
+				} else {
+					p.Doing = append(p.Doing, ProgressItem{Thread: t.ID, Title: feishu.CleanThreadTitle(t.Title), Phase: "running", Detail: note, Unassigned: true, Since: t.UpdatedAt})
+				}
+				continue
+			}
+		}
 		if t.MissionID != "" && !waiting[t.ID] && (t.Status == "outcome_unknown" || t.Status == "waiting_approval") {
 			uncertain[t.MissionID] = t
 		}
@@ -206,7 +222,6 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	}
 	for _, a := range approvals {
 		t := tm[a.ThreadID]
-		waiting[a.ThreadID] = true
 		if t.MissionID != "" {
 			needs[t.MissionID] = true
 		}
@@ -423,6 +438,10 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
 			r.Phase = "idle"
 			p.Idle = append(p.Idle, r)
+		case c.Phase == "waiting" && waitByID[c.WaitID].liveBeforeWake() && c.Leftover() == "":
+			// The wake still owns the next step, even between checks.
+			r.AskAt = nil
+			p.Waiting = append(p.Waiting, r)
 		case c.Asked && !calledOff || stalled(h, c):
 			if w := waitByID[c.WaitID]; w.Broke {
 				r.Detail = behindIt(w.Note)

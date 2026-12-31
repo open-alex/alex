@@ -53,6 +53,10 @@ var projectSetupGoal = say.Later("确定项目目标和验收标准")
 
 const legacyWakeLead = "登记的等待条件已满足。按原要求继续未完成的工作，不再重复登记同一个等待。原要求为「"
 
+func (w WaitInfo) liveBeforeWake() bool {
+	return w.State == "waiting" && w.Release && w.published == releaseLive
+}
+
 func (w WaitInfo) matches(item *store.MissionMailboxItem) bool {
 	if item.WaitID != "" {
 		return item.WaitID == w.ID
@@ -188,6 +192,9 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		h.describeWait(ctx, &x, q, tr.Prompt, find)
 		if x.State == "waiting" && (q.Kind == "git" || q.Kind == waitRelease) {
 			x.Plain, x.Short = onItsWay(q)
+			if x.liveBeforeWake() {
+				x.Plain, x.Short = say.T("「%s」已上线", q.Subject), say.T("已上线")
+			}
 		}
 		out = append(out, x)
 	}
