@@ -1148,6 +1148,7 @@ export interface DeskMatter {
 }
 
 export interface ProgressItem {
+  delay?: { kind: "silent" | "repeating" | "queued" | "offline"; text: string };
   /** Unsent messages for this thread, even if the desk names the whole topic. */
   unsent?: { title: string; words: WaitingWords[] };
   matter?: string;

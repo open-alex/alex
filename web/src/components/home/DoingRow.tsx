@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo } from "react";
 import { useLocation } from "wouter";
+import { useTurnDelay } from "@/lib/workStatus";
 import { RunPart } from "@/components/chat/RunPart";
 import { api, type TimelineRow } from "@/api/client";
 import { Answer, Who } from "@/components/chat/Answer";
@@ -42,7 +43,8 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
   const [, navigate] = useLocation();
   const thread = row.thread.id;
   const turn = row.turn ?? row.id;
-  const { detail, readAt, wrote, tail, liveDraft, activity, held, pending, atWork, since } = live;
+  const { detail, readAt, wrote, tail, liveDraft, activity, pending, atWork, since } = live;
+  const held = useTurnDelay(thread, atWork) || live.held;
   /** 总台页就是主会话，这里是看它正在做什么的地方。 */
   const trace = useDeskTrace(thread);
   const main = !row.desk_work && trace;
