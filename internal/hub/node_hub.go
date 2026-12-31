@@ -25,6 +25,7 @@ import (
 )
 
 type nodeConn struct {
+	meter           *socketMeter
 	sample          *protocol.ResourceSample
 	sampled         time.Time
 	built           string
@@ -227,7 +228,8 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+	meter := &socketMeter{ResponseWriter: w}
+	c, err := websocket.Accept(meter, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: false,
 		// Halves what a new program takes on the way. A device that does not ask for it gets none.
 		CompressionMode: websocket.CompressionNoContextTakeover,
@@ -236,7 +238,7 @@ func (nh *NodeHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(protocol.MaxWSFrameBytes)
-	nc := &nodeConn{nodeID: node.ID, key: node.AuthTokenHash, conn: c}
+	nc := &nodeConn{meter: meter, nodeID: node.ID, key: node.AuthTokenHash, conn: c}
 	defer func(offCtx context.Context) {
 		unlock := nh.transition(node.ID)
 		detached := nh.detachConn(node.ID, nc)
@@ -423,6 +425,7 @@ func (nh *NodeHub) handleMessage(ctx context.Context, nc *nodeConn, nodeID domai
 	if msg.Method == "" && msg.ID != "" {
 		nh.mu.Lock()
 		w, ok := nh.pendingRPC[msg.ID]
+		ok = ok && w.nodeID == nodeID && nh.conns[nodeID] == nc
 		if ok {
 			delete(nh.pendingRPC, msg.ID)
 		}
@@ -836,6 +839,26 @@ func (nh *NodeHub) callRPC(ctx context.Context, nodeID domain.NodeID, method str
 // Pin each update block to one registration. A reconnect or re-pair
 // invalidates any bytes in flight.
 func (nh *NodeHub) callOn(ctx context.Context, nodeID domain.NodeID, expected *nodeConn, method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	call, err := nh.beginRPC(nodeID, expected, method)
+	if err != nil {
+		return nil, err
+	}
+	if err := nh.sendChecked(ctx, call.conn, call.id, method, params); err != nil {
+		nh.dropPendingRPC(call.id)
+		return nil, err
+	}
+	return call.wait(ctx, timeout)
+}
+
+type rpcCall struct {
+	hub        *NodeHub
+	conn       *nodeConn
+	id, method string
+	ch         chan rpcReply
+	mayNotKnow bool
+}
+
+func (nh *NodeHub) beginRPC(nodeID domain.NodeID, expected *nodeConn, method string) (*rpcCall, error) {
 	nh.mu.Lock()
 	nc, ok := nh.conns[nodeID]
 	if !ok || expected != nil && expected != nc {
@@ -851,11 +874,11 @@ func (nh *NodeHub) callOn(ctx context.Context, nodeID domain.NodeID, expected *n
 	ch := make(chan rpcReply, 1)
 	nh.pendingRPC[rpcID] = rpcWaiter{nodeID: nodeID, ch: ch}
 	nh.mu.Unlock()
+	return &rpcCall{nh, nc, rpcID, method, ch, mayNotKnow}, nil
+}
 
-	if err := nh.sendChecked(ctx, nc, rpcID, method, params); err != nil {
-		nh.dropPendingRPC(rpcID)
-		return nil, err
-	}
+func (call *rpcCall) wait(ctx context.Context, timeout time.Duration) (json.RawMessage, error) {
+	nh, nodeID, rpcID, method, ch, mayNotKnow := call.hub, call.conn.nodeID, call.id, call.method, call.ch, call.mayNotKnow
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()

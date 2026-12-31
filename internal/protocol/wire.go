@@ -187,6 +187,7 @@ type NodeRegisterParams struct {
 	InHub            bool                 `json:"in_hub,omitempty"`
 	ProgramPlatform  string               `json:"program_platform,omitempty"`  // OS/architecture of the process, independent of editable labels
 	UpdatePlatform   string               `json:"update_platform,omitempty"`   // only an opted-in standalone process reports its real target
+	UpdateStream     bool                 `json:"update_stream,omitempty"`     // zstd full or block delta over binary frames
 	UpdateInterrupts bool                 `json:"update_interrupts,omitempty"` // knows DeviceUpdate.Interrupt
 	Restarts         bool                 `json:"restarts,omitempty"`          // knows MethodRestart
 	Service          string               `json:"service,omitempty"`           // what starts the program again, see ServiceNone
