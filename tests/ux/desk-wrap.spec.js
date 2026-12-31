@@ -256,6 +256,7 @@ for (const width of [1440, 390]) {
     const owner = root => root.locator("[data-remainder=need_owner]");
     await expect(owner(await home())).toHaveCount(2);
     await send(wrap("选周日", "已经订好。", { pending: [ref + "! 已预订周日"] }), tid);
+    await expect(owner(page.locator("[data-work-panel] [data-owner-card]"))).toHaveCount(1);
     await expect(owner(page.locator("[data-work-panel] [data-owner-card]"))).toHaveText(/确认展览预算/);
     const check = async root => {
       await expect(owner(root)).toHaveCount(1);
