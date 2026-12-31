@@ -170,7 +170,7 @@ func TestDeskWrapLeavesOutWhatWasMoved(t *testing.T) {
 			for _, d := range must(h.store.DeskRemainders(t.Context(), first.ThreadID)) {
 				titles = append(titles, d.Title)
 			}
-			if slices.Contains(titles, letter) || !(c.midTurn && c.late) && !slices.Equal(titles, []string{bill}) {
+			if slices.Contains(titles, letter) || (!c.midTurn || !c.late) && !slices.Equal(titles, []string{bill}) {
 				t.Errorf("left undone there: %q", titles)
 			}
 			var rows []string
