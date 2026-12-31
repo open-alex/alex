@@ -24,12 +24,13 @@ const (
 // and not to the request, so that a reloaded page finds it again. It is not stored:
 // a Hub that restarts breaks off the transfer, and the device keeps its program.
 type upgradeRun struct {
-	old    *nodeConn // whoever registers on another socket has restarted or reconnected
-	target domain.BootstrapTarget
-	since  time.Time // when the program to be restarted was started, by the clock of the device
-	cancel context.CancelFunc
-	tell   func()        // the pages, never under mu
-	done   chan struct{} // closed once nothing more is sent to the device
+	fullOnly bool      // sender only: do not displace a resumed full stream by reoffering a rejected delta
+	old      *nodeConn // whoever registers on another socket has restarted or reconnected
+	target   domain.BootstrapTarget
+	since    time.Time // when the program to be restarted was started, by the clock of the device
+	cancel   context.CancelFunc
+	tell     func()        // the pages, never under mu
+	done     chan struct{} // closed once nothing more is sent to the device
 
 	mu        sync.Mutex
 	view      domain.NodeUpgrade
@@ -146,8 +147,59 @@ func (h *Hub) startUpgrade(ctx context.Context, id domain.NodeID, c *nodeConn, m
 	run := &upgradeRun{old: c, target: meta, view: domain.NodeUpgrade{Version: meta.Version, Size: meta.SizeBytes, Interrupts: agreed != nil}}
 	return run.begin(ctx, h, id, func(ctx context.Context) error {
 		defer func() { _ = program.Close() }()
-		return h.pushProgram(ctx, id, c, meta, from, program, run, agreed)
+		err := h.pushProgram(ctx, id, c, meta, from, program, run, agreed)
+		// Only an idle-device transfer may follow a short break, and only
+		// before committing. Never replay consent to interrupt a turn.
+		file, ok := program.(io.Seeker)
+		if err == nil || agreed != nil || !ok || ctx.Err() != nil || h.nodes.conn(id) == c && !errors.Is(err, errNodeOffline) {
+			return err
+		}
+		next := run.reconnected(ctx, h.nodes, id, from)
+		if next == nil {
+			return err
+		}
+		if h.upgradeBusy(ctx, id) {
+			return errUpdateBusy
+		}
+		if _, err = file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		return h.pushProgram(ctx, id, next, meta, from, program, run, nil)
 	})
+}
+
+// Permit one retry on the same authenticated device. Another installation,
+// a new key, unregistered capabilities or cancellation invalidates it.
+func (run *upgradeRun) reconnected(ctx context.Context, nh *NodeHub, id domain.NodeID, from string) *nodeConn {
+	run.mu.Lock()
+	allowed := !run.stopped && run.view.Step == domain.UpgradeDownload
+	run.mu.Unlock()
+	if !allowed {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		nh.mu.Lock()
+		old, next := run.old, nh.conns[id]
+		if !old.updateStream || old.key == "" || next != nil && (!next.registered || !next.updateStream || next.key != old.key || next.commit != from || !next.started.Equal(old.started)) {
+			nh.mu.Unlock()
+			return nil
+		}
+		if next != nil && next != old {
+			run.old = next // upgradeOf must wait for a registration after this one
+			nh.mu.Unlock()
+			return next
+		}
+		nh.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
 }
 
 // begin does the work in the background, unless something else is under way there.

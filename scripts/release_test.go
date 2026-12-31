@@ -153,7 +153,7 @@ func buildPrograms() error {
 	// The next database version does not exist yet, so overlay one on the real migrations.
 	migrating, err := overlay("../internal/store/migrations.go",
 		fmt.Sprintf("const SchemaVersion = %d", store.SchemaVersion), fmt.Sprintf("const SchemaVersion = %d", store.SchemaVersion+1),
-		"return s.migrateInstructions(ctx)\n}", fmt.Sprintf(`if err := s.migrateInstructions(ctx); err != nil {
+		"return s.migrateTimeline(ctx)\n}", fmt.Sprintf(`if err := s.migrateTimeline(ctx); err != nil {
 		return err
 	}
 	_, err := s.writer.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS release_trial(id TEXT); INSERT OR REPLACE INTO system_state VALUES('schema_version','%d')")
@@ -1499,6 +1499,7 @@ func TestReleaseUpdatesTheOtherDevice(t *testing.T) {
 // The release puts them where the Hub looks, and only the ones that really are this commit.
 func TestReleasePutsProgramsOfOtherPlatformsWhereTheStationLooks(t *testing.T) {
 	s := newStation(t)
+	s.write("home/releases/alex-linux-amd64", "previous linux program")
 	evidence := s.evidence(built.update, built.next)
 	releases := filepath.Join(filepath.Base(evidence), "releases")
 	s.write(filepath.Join(releases, "alex-linux-amd64"), "linux program of "+built.next)
@@ -1540,6 +1541,9 @@ func TestReleasePutsProgramsOfOtherPlatformsWhereTheStationLooks(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	s.expect(out, "alex-linux-amd64、alex-linux-arm64 已放进")
+	if got := s.read("home/releases/alex-linux-amd64.previous"); got != "previous linux program" {
+		t.Errorf("retry lost delta base: %q", got)
+	}
 	if got := s.read("home/releases/alex-linux-arm64"); got != "linux arm program of "+built.next {
 		t.Errorf("placed %q", got)
 	}
@@ -2063,4 +2067,37 @@ func TestReleaseKnowsWhoWasToldToStop(t *testing.T) {
 	s.eventually("the device had time to go", func() bool { _, err := os.Stat(filepath.Join(s.services, "go")); return err == nil })
 	time.Sleep(2 * time.Second)
 	s.expectLive(built.old)
+}
+
+func TestReleaseWaitsForADeviceUpgrade(t *testing.T) {
+	out, err := exec.Command("python3", "-B", "-c", `
+import release
+from types import SimpleNamespace
+site = SimpleNamespace(url="test")
+states = iter(["running", "running", "done"])
+def fetch(url, path):
+    assert path == "/api/v1/nodes"
+    return {"nodes":[{"Name":"idle"},{"Name":"device","Upgrade":{"state":next(states)}}]}
+release.fetch = fetch
+delays = []
+release.pause = delays.append
+release.wait_for_upgrades(site)
+assert delays == [2, 2]
+states = iter(["running"])
+def disconnected(seconds):
+    def failed(*args):
+        raise OSError()
+    release.fetch = failed
+release.pause = disconnected
+try:
+    release.wait_for_upgrades(site)
+except release.Stop:
+    pass
+else:
+    raise AssertionError("switched during transfer")
+release.wait_for_upgrades(site)  # already down: recovery remains possible
+`).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 }

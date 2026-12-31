@@ -67,9 +67,32 @@ for (const width of [1440, 390]) {
       await expect(page.locator("main [data-turn-answer]").last()).toContainText("核对完成");
       await expect(page.locator("main [data-in-reply-to]")).toHaveCount(0);
       const origin = card.getByRole("link", { name: "原对话" });
-      expect(await origin.getAttribute("href")).toContain("/c/" + desk.thread_id + "?reply=");
+      const href = await origin.getAttribute("href");
+      expect(href).toMatch(/^\/\?reply=msg_/);
       await origin.click();
-      await expect(page.locator("main [data-user-message]").first()).toContainText(said);
+      const target = new URL(href, site.url).searchParams.get("reply");
+      const original = page.locator(`main [data-line="${target}"] [data-user-message]`);
+      await expect(original).toContainText(said);
+      await expect(original).toBeInViewport();
+
+      // Reopen a saved link after newer messages have pushed the source off the first page.
+      const timeline = url => url.pathname === "/api/v1/timeline";
+      await page.route(timeline, async route => {
+        const response = await route.fetch({ url: site.url + "/api/v1/timeline?limit=60" });
+        const json = await response.json();
+        if (!new URL(route.request().url()).searchParams.has("before")) {
+          const row = json.rows.find(r => r.id === target);
+          json.rows = Array.from({ length: 20 }, (_, i) => ({
+            ...row, id: "later-" + i, turn: "later-" + i, text: "后来的问题 " + i, state: "done",
+          }));
+          json.before = "first";
+        }
+        await route.fulfill({ response, json });
+      });
+      await page.reload();
+      await expect(page.locator('[data-line="later-19"]')).toHaveCount(1);
+      await expect(original).toBeInViewport();
+      await page.unroute(timeline);
 
       // A history from before the read-side metadata, plus the same text pasted by a user.
       await page.route(url => url.pathname === "/api/v1/threads/" + run.thread_id, async route => {

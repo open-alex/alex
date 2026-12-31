@@ -30,6 +30,10 @@ if [[ ${ALEX_KEEP_TEST_BUILD:-0} == 1 ]]; then
   mkdir -p platform-releases
   for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
     [[ $target == "$here" ]] && continue
-    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -ldflags "$flags" -o "platform-releases/alex-${target%/*}-${target#*/}" ./cmd/alex
+    # As in build-releases: preserve DWARF, but let the device delta encoder
+    # see the unchanged bytes instead of a new zlib stream for each section.
+    device_flags="$flags"
+    if [[ $target == linux/* ]]; then device_flags+=" -compressdwarf=false"; fi
+    CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -ldflags "$device_flags" -o "platform-releases/alex-${target%/*}-${target#*/}" ./cmd/alex
   done
 fi
