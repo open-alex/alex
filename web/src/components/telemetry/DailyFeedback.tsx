@@ -67,7 +67,7 @@ function Topics({ items, timed = false, empty }: { items: Topic[]; timed?: boole
 
 function Report({ report }: { report: NonNullable<Feedback["report"]> }) {
   const { from, through, recent, repeated, failures, inactive } = report;
-  return <div className="flex flex-col gap-4" data-daily-report>
+  return <div className="preferences-body flex flex-col gap-4" data-daily-report>
     <Card as="section" data-daily-recent>
       <CardHeader title={t`昨天到现在`} description={t`${from} 00:00 至 ${through}，按 Hub 当地时间`} />
       <CardContent>
@@ -158,12 +158,12 @@ export function DailyFeedback() {
     void read();
     return () => { request.current?.abort(); channel.close(); };
   }, [read]);
-  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+  return <div className="graphite-page preferences-page daily-page flex min-h-0 min-w-0 flex-1 flex-col">
     <PageHead path="/telemetry" name={dailyPage.name}>
       <Link href="/telemetry" className={link}>{t`返回用量`}</Link>
     </PageHead>
     <div className="page-body">
-      <div className="mx-auto flex max-w-[900px] flex-col gap-4">
+      <div className="preferences-body mx-auto flex max-w-[900px] flex-col gap-4">
         <Card>
           <CardContent>
             {busy && !data ? <div role="status" className={hint}>{t`正在读取…`}</div> : <Switch label={t`每日反馈`} placement="end" checked={!!data?.enabled} disabled={busy || error}

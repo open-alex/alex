@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "@/pages/preferences.css";
 import { costCells } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +12,7 @@ import { DailyFeedback } from "@/components/telemetry/DailyFeedback";
 import { api, type TelemetryUsageReport } from "@/api/client";
 import { PageHead } from "@/components/shell/PageHead";
 import { Button } from "@/components/affect/button-clean";
+import { Select } from "@/components/affect/select-clean";
 import { SegmentedControl } from "@/components/affect/segmented-control-clean";
 import { Spinner } from "@/components/affect/spinner-clean";
 import { Breakdown } from "@/components/telemetry/Breakdown";
@@ -126,12 +129,12 @@ function UsagePage({ owner }: { owner: boolean }) {
   const label = rangeText(range);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page usage-page flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHead path="/telemetry" name={t`可观测与用量`}>
         <div className="hidden sm:block">
           <SegmentedControl
             size="sm"
-            variant="tray"
+            variant="underline"
             value={range}
             onChange={(v) => setRange(v as UsageRange)}
             options={RANGE_OPTIONS}
@@ -150,11 +153,11 @@ function UsagePage({ owner }: { owner: boolean }) {
       </PageHead>
 
       <div className="page-body">
-        <div className="mx-auto flex max-w-[1120px] flex-col gap-4">
+        <div className="preferences-body mx-auto flex max-w-[1120px] flex-col gap-4">
           <div className="sm:hidden">
             <SegmentedControl
               size="sm"
-              variant="tray"
+              variant="underline"
               fullWidth
               value={range}
               onChange={(v) => setRange(v as UsageRange)}
@@ -163,17 +166,25 @@ function UsagePage({ owner }: { owner: boolean }) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ink-2)]">
-              {t`谁发起的`}
-              <select aria-label={t`谁发起的`} value={origin} onChange={(event) => setOrigin(event.target.value)} className="max-w-full rounded-md border border-[var(--hairline)] bg-[var(--surface)] px-2 py-1.5 text-[var(--ink)]">
-                <option value="">{t`全部`}</option>
-                <option value="owner">{t`你`}</option>
-                <option value="alex">{t`Alex 自己`}</option>
-                <option value="schedule">{t`定时任务`}</option>
-                <option value="other">{t`别人`}</option>
-                <option value="unknown">{t`早期记录，发起人未知`}</option>
-              </select>
-            </label>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-[var(--ink-2)]">
+              <label htmlFor="usage-origin">{t`谁发起的`}</label>
+              <Select
+                id="usage-origin"
+                aria-label={t`谁发起的`}
+                value={origin}
+                onChange={setOrigin}
+                size="sm"
+                className="usage-origin"
+                options={[
+                  { value: "", label: t`全部` },
+                  { value: "owner", label: t`你` },
+                  { value: "alex", label: t`Alex 自己` },
+                  { value: "schedule", label: t`定时任务` },
+                  { value: "other", label: t`别人` },
+                  { value: "unknown", label: t`早期记录，发起人未知` },
+                ]}
+              />
+            </div>
             {owner && <Link href={dailyPage.path} className="inline-flex min-h-10 items-center gap-2 text-[13px] font-medium text-[var(--ink)] hover:underline">{dailyPage.name}<span aria-hidden="true">↗</span></Link>}
           </div>
 

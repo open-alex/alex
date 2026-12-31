@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "@/pages/preferences.css";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import ReactMarkdown from "react-markdown";
@@ -230,7 +232,7 @@ export function KnowledgePage() {
   }
   const editing = edit === "add" || edit === "correct";
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page knowledge-page flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHead path="/knowledge">
         {query.data && (
           <>
@@ -297,25 +299,26 @@ export function KnowledgePage() {
                 }
                 aria-label={t`知识目录`}
               >
-                <div className="flex gap-2 items-center rounded-lg border border-[var(--border)] py-2 px-3">
-                  <Search size={16} />
-                  <input
-                    aria-label={t`搜索知识`}
-                    className="min-w-0 w-full text-[13px] bg-transparent"
-                    type="search"
-                    value={text}
-                    placeholder={t`搜索知识库`}
-                    onChange={(e) => {
-                      setText(e.target.value);
-                      choose("");
-                    }}
-                  />
-                </div>
-                <div className="flex gap-2 py-3 flex-wrap">
+                <TextField
+                  className="work-search"
+                  prefix={<Search size={16} aria-hidden />}
+                  aria-label={t`搜索知识`}
+                  type="search"
+                  clearable
+                  labels={{ clear: t`清除搜索` }}
+                  value={text}
+                  placeholder={t`搜索知识库`}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    choose("");
+                  }}
+                />
+                <div className="work-filters flex-wrap py-3">
                   {[t`全部`, t`待核实`, t`回收区`].map((k) => (
-                    <button
+                    <Button
                       key={k}
-                      className="px-2 py-1.5 text-[13px] rounded-lg cursor-pointer aria-pressed:bg-[var(--fill-strong)]"
+                      size="sm"
+                      variant="ghost"
                       aria-pressed={filter === k}
                       onClick={() => {
                         reset(k);
@@ -323,7 +326,7 @@ export function KnowledgePage() {
                       }}
                     >
                       {k}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 {filters

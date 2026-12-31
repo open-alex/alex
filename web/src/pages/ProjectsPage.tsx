@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { t } from "@lingui/core/macro";
 import { MergeProject } from "@/components/MergeProject";
 import { DeleteProject } from "./DeleteProject";
@@ -69,7 +71,7 @@ export function ProjectsPage() {
   const [whole, setWhole] = useState<("missions" | "talks")[]>([]);
   const some = <T,>(key: "missions" | "talks", rows: T[]) => (whole.includes(key) ? rows : rows.slice(0, FIRST));
   const rest = (key: "missions" | "talks", n: number) => !whole.includes(key) && n > FIRST && (
-    <button type="button" className="mt-2 text-[12.5px] text-[var(--working-fg)] hover:underline" onClick={() => setWhole([...whole, key])}>{t`查看全部 · ${n}`}</button>
+    <Button variant="ghost" size="sm" className="mt-2" onClick={() => setWhole([...whole, key])}>{t`查看全部 · ${n}`}</Button>
   );
   const begin = useProjectTalk();
   const projects = useQuery({
@@ -144,7 +146,7 @@ export function ProjectsPage() {
     },
   });
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div className="graphite-page preferences-page projects-page min-w-0 flex-1 overflow-y-auto">
       <PageHead path="/projects">
         <Button
           size="sm"
@@ -152,7 +154,7 @@ export function ProjectsPage() {
           onClick={() => setDialog("create")}
         >{t`新建项目`}</Button>
       </PageHead>
-      <div className="ax-projects mx-auto max-w-[1150px] px-5 py-6 max-md:px-3">
+      <div className="ax-projects preferences-body mx-auto max-w-[1120px] px-6 py-5 max-md:px-4">
         <ProjectSuggestion />
         <Issue error={draft.error || (projects.data ? projects.error : null)} />
         {draftId && inventory.error && <Issue error={inventory.error} />}
@@ -164,7 +166,7 @@ export function ProjectsPage() {
         ) : projects.isLoading ? (
           <p>{t`正在加载项目…`}</p>
         ) : !list.length ? (
-          <div className="mx-auto mt-[10vh] max-w-[470px] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+          <div className="mx-auto mt-[10vh] max-w-[470px] px-4 py-8 text-center">
             <FolderKanban
               size={34}
               className="mx-auto mb-4 text-[var(--working-fg)]"
@@ -175,7 +177,7 @@ export function ProjectsPage() {
             <p className={small + " mt-4"}>{t`临时对话和独立事项无需选择项目。`}</p>
           </div>
         ) : (
-          <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
+          <div className="ax-project-grid grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
             <div ref={index} className="ax-project-index">
               <div className="ax-project-index-head"><b>{t`全部项目`}</b><span>{t`事项`}</span></div>
               <nav aria-label={t`全部项目`}>

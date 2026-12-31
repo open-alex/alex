@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "@/pages/preferences.css";
 import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useWorkStatus } from "@/lib/workStatus";
@@ -148,13 +150,13 @@ export function AutomationsPage() {
       ];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page automations-page flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHead path="/automations" name={t`自动化与渠道`} note={triggersQ.data && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>}>
         <div className="hidden sm:block">
           <SegmentedControl
             size="sm"
             kind="tabs"
-            variant="tray"
+            variant="underline"
             value={tab}
             onChange={(v) => setTab(v as "triggers" | "feishu")}
             options={[
@@ -177,13 +179,13 @@ export function AutomationsPage() {
       </PageHead>
 
       <div className="page-body">
-        <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
+        <div className="preferences-body mx-auto flex max-w-[1020px] flex-col gap-5">
           {/* Mobile tab switcher */}
           <div className="sm:hidden">
             <SegmentedControl
               size="sm"
               kind="tabs"
-              variant="tray"
+              variant="underline"
               fullWidth
               value={tab}
               onChange={(v) => setTab(v as "triggers" | "feishu")}
@@ -257,7 +259,7 @@ export function AutomationsPage() {
                       {triggers.map((tr: TriggerInfo) => (
                         <div
                           key={tr.id}
-                          className="flex flex-wrap items-center justify-between gap-4 max-md:gap-2 py-3 first:pt-0 last:pb-0"
+                          className="flex flex-wrap items-center justify-between gap-4 py-4 max-md:gap-2"
                           data-trigger-row={tr.name}
                         >
                           <div className="min-w-0 flex-1 max-md:basis-full">
@@ -334,7 +336,7 @@ export function AutomationsPage() {
                             {tr.last_error && <p className="m-0 mt-1 break-words text-[12px] text-[var(--danger-fg)]">{tr.last_error}</p>}
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="trigger-actions flex flex-wrap items-center gap-1.5">
                             {tr.paused_by_restore && !byHand(tr) ? (
                               <Button
                                 variant="primary"
@@ -385,7 +387,7 @@ export function AutomationsPage() {
               {progress.isError && <p role="alert">{t`事项等待暂时无法读取，请刷新重试。`}</p>}
             </>
           ) : (
-            <div className="max-w-[560px]">
+            <div className="preferences-body max-w-[560px]">
               {/* Feishu: Feishu IM Connector summary -> single source of truth at /channels */}
               <Card className="flex flex-col">
                 <CardHeader

@@ -593,3 +593,25 @@ details[open] > .cap-grid .cap-name svg {
     min-height: 34px;
   }
 }
+
+.knowledge-page .workspace.wiki-view { max-width: 1120px; }
+.knowledge-page .wiki-tree { scrollbar-width: thin; }
+.knowledge-page .tree-entry { border-radius: 6px; }
+.knowledge-page .tree-entry[aria-current] {
+  background: var(--working-soft);
+  color: var(--working-fg);
+}
+.knowledge-page .tree-group summary { color: var(--ink-3); font-size: 12px; }
+.knowledge-page .wiki-paper > h2 { font-size: 22px; letter-spacing: -.02em; }
+.knowledge-page .wiki-body { line-height: 1.75; }
+.knowledge-page .wiki-body blockquote { border-color: var(--border-strong); }
+.knowledge-page .wiki-body :is(th, td) { font-variant-numeric: tabular-nums; }
+.knowledge-page .work-filters .ui-buttonc { padding-inline: 6px; }
+@media (min-width: 768px) {
+  .knowledge-page .wiki-tree { max-height: calc(100dvh - 144px); }
+}
+@media (max-width: 767.98px) {
+  .knowledge-page .wiki-paper > h2 { font-size: 20px; }
+  .knowledge-page .tree-entry { min-height: 44px; }
+  .knowledge-page .tree-group summary { padding-block: 10px; }
+}

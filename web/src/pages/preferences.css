@@ -1,4 +1,4 @@
-/* Settings and its two management pages share the workspace chrome. */
+/* Shared workspace chrome. Pages opt in at their own root. */
 .preferences-page {
   background: var(--surface);
   color: var(--ink);
@@ -115,4 +115,84 @@
   .preferences-body .ui-crdc__titles { flex: 1 1 55%; }
   .preferences-body .ui-crdc__action { height: auto; }
   .channels-page .channel-entry .ui-buttonc { min-height: 40px; }
+}
+
+/* Shared search and filters for the collection views. */
+.preferences-page .work-search {
+  --ui-tfc-surface: var(--surface-l2);
+  --ui-tfc-shadow: inset 0 0 0 1px var(--border);
+  --ui-tfc-shadow-hover: inset 0 0 0 1px var(--border-strong);
+  --ui-tfc-shadow-focus: inset 0 0 0 1px var(--working-fg);
+}
+.preferences-page .work-search .ui-tfc__box { min-height: 36px; border-radius: 8px; }
+.preferences-page .work-filters { display: flex; align-items: center; gap: 4px; }
+.preferences-page .work-filters .ui-buttonc { flex: 1 0 auto; min-height: 32px; color: var(--ink-2); }
+.preferences-page .work-filters .ui-buttonc[aria-pressed=true] {
+  color: var(--working-fg);
+  background: var(--working-soft);
+}
+.preferences-page :is(.repository-views nav, .ws-views) {
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill);
+  padding: 3px;
+}
+.preferences-page :is(.repository-views nav, .ws-views) a { border-radius: 5px; }
+.preferences-page :is(.repository-views nav, .ws-views) a[aria-current=page] {
+  color: var(--working-fg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+@media (max-width: 767.98px) {
+  .preferences-page .work-search .ui-tfc__box { min-height: 42px; }
+  .preferences-page .work-search input { font-size: 16px; }
+  .preferences-page .work-filters { width: 100%; }
+  .preferences-page .work-filters .ui-buttonc,
+  .preferences-page :is(.repository-views nav, .ws-views) a { min-height: 40px; }
+}
+
+/* Period selectors and automation tabs share their active underline. */
+:is(.automations-page, .usage-page) .ui-segc[data-variant=underline] .ui-segc__pill {
+  background: var(--working-fg);
+}
+:is(.automations-page, .usage-page) .ui-segc[data-variant=underline] .ui-segc__opt[data-active] {
+  color: var(--working-fg);
+}
+.automations-page .preferences-body > .ui-crdc { padding-inline: 0; }
+.automations-page [data-trigger-row] { align-items: flex-start; }
+.automations-page .trigger-actions { justify-content: flex-end; max-width: 100%; }
+.automations-page .ui-crdc__head { align-items: center; }
+.automations-page .ui-crdc__body > .divide-y { border-top: 1px solid var(--hairline); }
+.usage-page .usage-origin { min-width: 9em; max-width: 100%; }
+.usage-page .usage-origin .ui-selc__trigger { box-shadow: inset 0 0 0 1px var(--border); }
+.usage-page .usage-origin .ui-selc__trigger:focus-visible { outline: 2px solid var(--working-fg); }
+.usage-page .preferences-body > .grid > .ui-crdc {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.usage-page .usage-metrics {
+  border-block: 1px solid var(--hairline);
+  padding-top: 14px;
+}
+.usage-page .usage-metrics > .ui-crdc {
+  padding: 2px 16px;
+  margin-bottom: 14px;
+  border: none;
+}
+.usage-page .usage-metrics > .ui-crdc + .ui-crdc { border-inline-start: 1px solid var(--hairline); }
+.usage-page .usage-metrics > .col-span-full { border: 0; border-radius: 0; }
+.usage-page .usage-metrics .font-mono { font-family: var(--aui-font); letter-spacing: -.02em; }
+@media (max-width: 1023px) {
+  .usage-page .usage-metrics > .ui-crdc:nth-child(odd) { border-inline-start: 0; }
+}
+@media (max-width: 767.98px) {
+  .usage-page .usage-metrics > .ui-crdc { padding-inline: 10px; }
+  .usage-page .preferences-body > .ui-crdc, .daily-page .preferences-body > .ui-crdc { padding-inline: 0; }
+  .usage-page .usage-origin { max-width: min(190px, 60vw); --h: 38px; }
+  .usage-page .usage-origin .ui-selc__option { min-height: 42px; }
+  .automations-page .trigger-actions { justify-content: flex-start; }
+  .automations-page .trigger-actions .ui-buttonc { min-height: 34px; }
+  .automations-page .trigger-actions .ui-icbc { width: 36px; height: 36px; }
 }

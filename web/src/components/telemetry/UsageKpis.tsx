@@ -20,7 +20,7 @@ export function UsageKpis({ totals, rangeLabel }: Props) {
   const reusePct = (totals.prefix_reuse_rate * 100).toFixed(1);
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="usage-metrics grid grid-cols-2 lg:grid-cols-4">
       <Card>
         <CardContent>
           <div className="text-[11.5px] font-medium text-[var(--ink-3)]">{t`总计 Token`}</div>

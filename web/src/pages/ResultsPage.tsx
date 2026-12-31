@@ -1,9 +1,13 @@
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronUp, Search } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearch } from "wouter";
 import { api, type WorkResult } from "@/api/client";
+import { Button } from "@/components/affect/button-clean";
+import { TextField } from "@/components/affect/text-field-clean";
 import { ResultDetail } from "@/components/results/ResultDetail";
 import { ResultRow } from "@/components/results/ResultRow";
 import { isUnread, Unread } from "@/components/Unread";
@@ -38,7 +42,7 @@ export function ResultsPage() {
     : <span className="res-step" aria-hidden><Icon size={17} /></span>;
   let left = most;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="graphite-page preferences-page results-page flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkHeader view={id ? "detail" : "list"} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="workspace">
@@ -52,13 +56,13 @@ export function ResultsPage() {
               <PhoneViews view="list" />
               {isUnread(q) ? <Unread of={q} /> : !q.data ? <p role="status">{t`正在加载…`}</p> : (
                 <>
-                  <label className="res-find"><Search size={16} aria-hidden /><input type="search" aria-label={t`搜索事项`} placeholder={t`搜事项、产物，或者你说过的话`} value={words} onChange={(e) => { setWords(e.target.value); setMost(FIRST); }} /></label>
+                  <TextField className="work-search mb-5" prefix={<Search size={16} aria-hidden />} size="lg" type="search" clearable labels={{ clear: t`清除搜索` }} aria-label={t`搜索事项`} placeholder={t`搜事项、产物，或者你说过的话`} value={words} onChange={(e) => { setWords(e.target.value); setMost(FIRST); }} />
                   {groups.map((g) => {
                     const fit = find ? g.rows.filter((r) => inWords(r).includes(find)) : g.rows, rows = fit.slice(0, Math.max(0, left));
                     left -= rows.length;
                     return rows.length > 0 && <section key={g.key} aria-label={g.name} data-result-group={g.key} className="res-group"><h2>{g.name}<span>{fit.length}</span></h2>{rows.map((r) => <ResultRow key={r.id} result={r} />)}</section>;
                   })}
-                  {left <= 0 && <button type="button" className="res-more" onClick={() => setMost(most + FIRST)}>{t`再看一些`}</button>}
+                  {left <= 0 && <Button variant="ghost" className="res-more" onClick={() => setMost(most + FIRST)}>{t`再看一些`}</Button>}
                   {!all.length ? <p className="res-none">{t`还没有做出来的东西。交代一件事，做好以后会列在这里。`}</p> : find && left === most && <p className="res-none">{t`没有匹配的事项。`}</p>}
                   <p className="res-foot"><Link href="/missions">{t`自动推进和等待的记录`}</Link></p>
                 </>
