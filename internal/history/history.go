@@ -125,7 +125,10 @@ func filesUnder(i int, root string, since time.Time) (list []file, unread int) {
 			return fs.SkipDir
 		case e.IsDir() && !s.deep && strings.Count(rel, string(filepath.Separator)) > 0:
 			return fs.SkipDir
-		case e.IsDir() || filepath.Ext(path) != ".jsonl" || !e.Type().IsRegular():
+		case e.IsDir() || !e.Type().IsRegular():
+			return nil
+		}
+		if _, ok := RecordName(path); !ok || repeated(path) {
 			return nil
 		}
 		if info, err := e.Info(); err == nil && !info.ModTime().Before(since) {
@@ -286,7 +289,7 @@ func cut(s string, n int) string {
 
 // rows goes through a file without ever holding more of it than one row.
 func rows(ctx context.Context, f file, all bool, each func(int, record) bool) error {
-	in, err := os.Open(f.path)
+	in, err := OpenRecord(f.path)
 	if err != nil {
 		return err
 	}

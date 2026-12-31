@@ -13,7 +13,12 @@ type Binding = {
 type Device = { ID: string; Name: string };
 type Source = {
   ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
-  Agent: boolean; Gap: boolean; Problem: string;
+  Agent: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
+  Coverage?: {
+    Sequence: string; Head: string; HistoryPending: boolean; HistoryPages: number;
+    Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;
+    GapCount: number; GapFrom?: string; GapTo?: string;
+  };
   Rule: { Chat: string; Sender: string; Instruction: string; Executor: string; Harness: string };
 };
 type Entry = {
@@ -21,7 +26,7 @@ type Entry = {
   Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
 };
-type View = { Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+type View = { Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
 type Input = { Action: string; [name: string]: unknown };
 function request(data: Input) {
   return reqJSON<View>("/api/v1/channels/feishu/personal", {
@@ -74,6 +79,31 @@ function Transfer({ entry: r, busy, send }: { entry: Entry; busy: boolean; send:
   </details>;
 }
 
+function SourceProgress({ source: s }: { source: Source }) {
+  const c = s.Coverage;
+  const tracking = s.Binding.Provider === "openlark" && c && (c.Head !== "0" || c.Sequence !== "0" || c.HistoryPending || c.LastCheck || c.GapCount);
+  return <div className={small}>
+    <p>{s.Enabled ? s.Problem || (s.Resuming ? t`正在恢复订阅` : t`同步已开启`) : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}</p>
+    {s.Partial && <p role="alert">{s.Partial}</p>}
+    {s.Gap && <p role="alert">{t`来源记录有缺口，自动处理已暂停。`}</p>}
+    {!!tracking && c && <details className="mt-1">
+      <summary className="cursor-pointer text-[var(--ink-2)]">{t`同步与缺口核对`}</summary>
+      <div className="mt-1 grid gap-1">
+        <p>{t`已保存到序号 ${c.Sequence}，网关最近报告到 ${c.Head}。`}</p>
+        {c.Head !== c.Sequence && <p>{t`网关会过滤未订阅的事件，序号差不能换算成缺失消息数。`}</p>}
+        {c.GapCount > 0 && c.GapFrom && c.GapTo && <p>{t`已记录 ${c.GapCount} 次缺口，最近一次为 ${c.GapFrom} 至 ${c.GapTo}。`}</p>}
+        {s.Binding.HistoryDays > 0 ? <>
+          <p>{c.HistoryPending ? t`正在补历史，已保存 ${c.HistoryPages} 页。` : t`首次历史补拉已结束。`}</p>
+          {c.NeedsDirectory && <p>{t`没有会话目录权限，无法核对全部会话。`}</p>}
+          {c.Checking && <p>{t`正在逐页核对已授权的会话。`}</p>}
+          {!!c.LastCheck && <p>{t`最近核对至 ${date(c.LastCheck)}，读取 ${c.CheckedRecords} 条记录。`}</p>}
+        </> : <p>{t`未授权历史读取，仅接收变更。`}</p>}
+        {s.Gap && <p>{t`补拉不能证明所有撤回均已收到，自动处理将保持暂停。`}</p>}
+      </div>
+    </details>}
+  </div>;
+}
+
 function Archive({ source: s, devices, refresh }: { source: Source; devices: Device[]; refresh: () => void }) {
   const [forget, setForget] = useState(false);
   const [text, setText] = useState("");
@@ -98,10 +128,7 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
       <strong className="text-sm">{s.Binding.Name}</strong>
       <span className={small}>{s.Binding.Provider} · {s.Binding.Tenant} / {s.Binding.Account} · {t`保留 ${s.Days} 天`}</span>
     </div>
-    <div className={small}>
-      {s.Enabled ? s.Problem || t`同步已开启` : t`采集已暂停，历史仍可查`} · {s.Updated ? t`上次同步 ${date(s.Updated)}` : t`尚未同步`}
-      {s.Gap && <p role="alert">{t`来源记录有缺口，自动处理已暂停。`}</p>}
-    </div>
+    <SourceProgress source={s} />
     <div className={line}>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => send(s.Enabled ? "pause" : "resume")}>{s.Enabled ? t`暂停采集并停止规则` : t`继续采集`}</Button>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => send(s.Agent ? "deny" : "allow")}>{s.Agent ? t`撤销 Agent 访问并停止规则` : t`允许本人网页对话的 Agent 检索此档案`}</Button>
@@ -140,7 +167,7 @@ function Archive({ source: s, devices, refresh }: { source: Source; devices: Dev
       {s.Agent && <Transfer entry={r} busy={busy} send={(op, args) => send(op, { ...args, Key: r.Key, Query: search.variables || "" })} />}
       {s.Agent && !r.Metadata && ["", "draft", "review"].includes(r.Task) && <div className={line}>
         <Button size="sm" variant="secondary" disabled={busy || !executor} onClick={() => send("extract", { Executor: executor, Harness: harness, Key: r.Key, Query: search.variables || "" })}>{t`提炼这条记录`}</Button>
-        {r.Incoming && s.Enabled && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
+        {r.Incoming && s.Enabled && !s.Resuming && !s.Problem && !s.Partial && !s.Rule.Chat && !s.Gap && <Button size="sm" variant="secondary" onClick={() => setPicked(r.Key)}>{t`跟进这个人在本会话的新消息`}</Button>}
       </div>}
       {picked === r.Key && s.Agent && !s.Rule.Chat && <div className={line}>
         <TextField label={t`每次收到时让 Agent 做什么`} value={job} onChange={e => setJob(e.target.value)} />
@@ -156,21 +183,42 @@ export function PersonalFeishu() {
   const [node, setNode] = useState("");
   const [days, setDays] = useState("90");
   const list = useQuery({ queryKey: ["personal-feishu"], queryFn: () => request({ Action: "list" }), enabled: open, refetchInterval: open ? 20000 : false, gcTime: 0, retry: false });
+  const sources = useQuery({
+    queryKey: ["personal-feishu-sources", node],
+    queryFn: () => request({ Action: "sources", Node: node }),
+    enabled: open && !!node, gcTime: 0, retry: false,
+  });
+  const names = sources.data?.Names ?? [];
   const connect = useMutation({ mutationFn: request, onSuccess: data => { if (!data.Preview) { setName(""); void list.refetch(); } } });
-  const preview = connect.data?.Preview;
+  const preview = connect.variables?.Node === node && connect.variables.Name === name ? connect.data?.Preview : undefined;
   const devices = list.data?.Devices ?? [];
   return <details className="rounded-xl border border-[var(--hairline)] bg-[var(--surface)] p-4" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer text-sm font-medium">{t`个人飞书档案`}</summary>
     {open && <div className="mt-3 grid gap-3">
-      <p className={small}>{t`个人资料保存在 Hub，与机器人的群聊权限分开。默认只归档。请先在采集设备的 feishu-sources.json 登记获准的只读来源。`}</p>
+      <p className={small}>{t`个人资料保存在 Hub，与机器人的群聊权限分开。选择设备后只列出来源名称，核对账号时不读取消息。`}</p>
       {(list.error || connect.error) && <p role="alert" className={small}>{(list.error || connect.error)?.message}</p>}
       {list.data?.Sources.map(s => <Archive key={s.ID} source={s} devices={devices} refresh={() => void list.refetch()} />)}
       <div className={line}>
-        <DevicePicker label={t`采集设备`} devices={devices} value={node} change={v => { setNode(v); connect.reset(); }} />
-        <input className={field} aria-label={t`来源名称`} placeholder={t`来源名称`} value={name} onChange={e => { setName(e.target.value); connect.reset(); }} />
-        <Button variant="secondary" size="sm" disabled={!node || !name.trim()} loading={connect.isPending} onClick={() => connect.mutate({ Action: "preview", Node: node, Name: name.trim() })}>{t`核对授权范围`}</Button>
+        <DevicePicker label={t`采集设备`} devices={devices} value={node} change={v => { setNode(v); setName(""); connect.reset(); }} />
+        {sources.error ? (
+          <input className={field} aria-label={t`来源名称`} placeholder={t`来源名称`} value={name} onChange={e => { setName(e.target.value); connect.reset(); }} />
+        ) : (
+          <select className={field} aria-label={t`来源名称`} disabled={!node || !names.length || sources.isFetching}
+            value={name} onChange={e => { setName(e.target.value); connect.reset(); }}>
+            <option value="">{sources.isFetching ? t`正在查找来源` : t`选择只读来源`}</option>
+            {names.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        )}
+        <Button variant="secondary" size="sm" disabled={!node || !name.trim() || (!sources.error && !names.includes(name))} loading={connect.isPending} onClick={() => connect.mutate({ Action: "preview", Node: node, Name: name.trim() })}>{t`核对授权范围`}</Button>
       </div>
-      {preview && <div className="grid gap-2">
+      {node && (sources.error || (sources.data && !names.length)) && (
+        <div className={small}>
+          <p>{sources.error ? t`无法列出来源，请检查设备连接和版本，或手填已登记的名称。` : t`这台设备还没有只读来源。请在 Node 目录的 feishu-sources.json 登记 OpenLark Gateway，凭据只保存在设备上。`}</p>
+          <Button size="sm" variant="secondary" loading={sources.isFetching} onClick={() => { setName(""); connect.reset(); void sources.refetch(); }}>{t`重新查找`}</Button>
+        </div>
+      )}
+      {preview && <div className="grid gap-2 rounded-lg border border-[var(--hairline)] p-3">
+        <strong className="text-sm">{preview.Name} · {t`仅归档，不调用模型或代发`}</strong>
         <p className={small}>{preview.Provider} · {preview.Tenant} / {preview.Account} · {preview.Chats?.join(", ") || t`全部获准的会话`} {preview.Exclude?.length ? t`排除 ${preview.Exclude.join(", ")}` : ""} {preview.Calendar && t`日程`} {preview.Documents && t`近期文档标题`}</p>
         {preview.HistoryDays > 0 && <p className={small}>{t`另导入最近 ${preview.HistoryDays} 天的聊天记录，保留天数不能更短。`}</p>}
         {!!preview.DocIDs?.length && <p className={small}>{t`允许归档正文的文档编号：${preview.DocIDs.join(", ")}`}</p>}

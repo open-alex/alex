@@ -4,6 +4,7 @@
 package larkarchive
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,14 +37,19 @@ type Binding struct {
 }
 type Config struct {
 	Binding
-	URL      string
-	TokenEnv string
+	URL       string
+	TokenEnv  string
+	TokenFile string `json:",omitempty"`
 	// A local, separately granted read-only SDK connector for LarkAgentX.
 	Service    string
 	Definition string
 	ToolDigest string
 }
 type Request struct {
+	Watch             bool   `json:",omitempty"`
+	Part              string `json:",omitempty"`
+	Recover           bool   `json:",omitempty"`
+	List              bool   `json:",omitempty"`
 	Name, Pin, Cursor string
 }
 type Record struct {
@@ -53,11 +59,13 @@ type Record struct {
 	Deleted, Incoming, Live, Metadata            bool
 }
 type Page struct {
-	Binding Binding
-	Next    string
-	Records []Record
-	Gap     bool
-	More    bool
+	Part     string   `json:",omitempty"`
+	Coverage Coverage `json:",omitempty"`
+	Binding  Binding
+	Next     string
+	Records  []Record
+	Gap      bool
+	More     bool
 }
 type SDKReader func(context.Context, Config, string) (Page, error)
 
@@ -73,29 +81,74 @@ func (b Binding) Allows(r Record) bool {
 	return false
 }
 
-func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, error) {
-	var sources []Config
-	raw, e := os.ReadFile(filepath.Join(dir, "feishu-sources.json"))
-	if e != nil || json.Unmarshal(raw, &sources) != nil || q.Name == "" {
-		return Page{}, ErrSource
-	}
-	var src Config
-	for _, s := range sources {
-		if s.Name == q.Name {
-			if src.Name != "" {
-				return Page{}, ErrSource
-			}
-			src = s
-		}
-	}
-	if len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Tenant == "" || src.Account == "" || src.Name == "" || strings.TrimSpace(src.Name) != src.Name {
-		return Page{}, ErrSource
-	}
+// Bind the verified identity, the approved filter and the local endpoint.
+// Empty optional fields keep a previously approved configuration's pin stable.
+func (src *Config) verifyPin(q Request) error {
 	src.Pin = ""
 	data, _ := json.Marshal(src)
 	sum := sha256.Sum256(data)
 	src.Pin = hex.EncodeToString(sum[:])
 	if q.Pin != "" && q.Pin != src.Pin {
+		return ErrSource
+	}
+	return nil
+}
+
+// SourceNames only reads the local allowlist. It never opens a credential
+// or contacts a gateway, even when an owner is selecting a device.
+func SourceNames(dir string) ([]string, error) {
+	sources, e := configured(dir)
+	if os.IsNotExist(e) {
+		return []string{}, nil
+	}
+	if e != nil {
+		return nil, ErrSource
+	}
+	names := make([]string, 0, len(sources))
+	for _, s := range sources {
+		if s.Provider == "openlark" || s.Provider == "larkagentx" {
+			names = append(names, s.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func configured(dir string) ([]Config, error) {
+	var sources []Config
+	raw, e := os.ReadFile(filepath.Join(dir, "feishu-sources.json"))
+	if e != nil {
+		return nil, e
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	// A misspelled Chats or Exclude field must not silently widen a grant.
+	dec.DisallowUnknownFields()
+	if !json.Valid(raw) || dec.Decode(&sources) != nil || len(sources) > 64 {
+		return nil, ErrSource
+	}
+	seen := make(map[string]bool)
+	for _, s := range sources {
+		if s.Name == "" || strings.TrimSpace(s.Name) != s.Name || len(s.Name) > 128 || seen[s.Name] {
+			return nil, ErrSource
+		}
+		seen[s.Name] = true
+	}
+	return sources, nil
+}
+
+func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, error) {
+	sources, e := configured(dir)
+	if e != nil || q.Name == "" {
+		return Page{}, ErrSource
+	}
+	var src Config
+	for _, s := range sources {
+		if s.Name == q.Name {
+			src = s
+			break
+		}
+	}
+	if len(src.DocIDs) > 30 || src.HistoryDays < 0 || src.HistoryDays > 3650 || src.Name == "" || (src.Tenant == "") != (src.Account == "") {
 		return Page{}, ErrSource
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -103,9 +156,9 @@ func Read(ctx context.Context, dir string, q Request, sdk SDKReader) (Page, erro
 	var p Page
 	switch src.Provider {
 	case "openlark":
-		p, e = readGateway(ctx, src, q)
+		p, e = readGateway(ctx, dir, &src, q)
 	case "larkagentx":
-		if sdk == nil || src.Service == "" || src.Definition == "" || src.ToolDigest == "" {
+		if src.Tenant == "" || src.verifyPin(q) != nil || sdk == nil || src.Service == "" || src.Definition == "" || src.ToolDigest == "" {
 			return Page{}, ErrSource
 		}
 		if q.Pin != "" {

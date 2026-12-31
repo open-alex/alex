@@ -74,7 +74,7 @@ func recordedWords(ctx context.Context, source int, id string, add speech) error
 	var mine []file
 	byName := func(files []file) {
 		for _, f := range files {
-			name := strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
+			name, _ := RecordName(filepath.Base(f.path))
 			if name == id || strings.HasSuffix(name, "-"+id) {
 				mine = append(mine, f)
 			}
@@ -138,7 +138,7 @@ func recordedWords(ctx context.Context, source int, id string, add speech) error
 }
 
 func codexBegins(path string) string {
-	in, err := os.Open(path)
+	in, err := OpenRecord(path)
 	if err != nil {
 		return ""
 	}

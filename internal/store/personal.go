@@ -45,6 +45,11 @@ type PersonalRule struct {
 	Since                     int64
 }
 type PersonalSource struct {
+	Coverage      larkarchive.Coverage
+	Partial       string
+	Resuming      bool
+	LastResources int64
+
 	Epoch               string // changes with the owner grant, not with sync progress
 	ID                  string
 	Node                domain.NodeID
@@ -302,7 +307,7 @@ func (v *Vault) PersonalTask(ctx context.Context, s PersonalSource, r PersonalRe
 		if e = openPersonal(a, r.Key, blob, &saved); e != nil {
 			return e
 		}
-		if to == "unknown" && (saved.Transfer != r.Transfer || !current.Enabled || current.Gap || current.Problem != "") {
+		if to == "unknown" && (saved.Transfer != r.Transfer || !current.Enabled || current.Gap || current.Problem != "" || current.Partial != "" || current.Resuming) {
 			return ErrPersonalChanged
 		}
 	}
