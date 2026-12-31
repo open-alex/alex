@@ -129,3 +129,20 @@
 .look .hm-tree .hm-show-all:hover { text-decoration: underline; }
 .look .hm-tree [data-empty-run] { padding-block: 18px; text-align: center; color: var(--secondary); }
 .look .hm-tree .sb-seg button .num { flex: none; font-variant-numeric: tabular-nums; }
+
+.look .hm-tree .hm-runs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  background: transparent;
+  color: var(--working-fg);
+  padding: 3px 7px;
+  min-height: 24px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  cursor: pointer;
+}
+.look .hm-tree .hm-runs:hover { background: var(--fill-strong); }
+.look .hm-tree .hm-runs > span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

@@ -3871,6 +3871,7 @@ msgstr "最新的回答"
 msgid "最早的一句"
 msgstr "最早的一句"
 
+#: src/components/shell/Tree.tsx
 #: src/pages/OutsidePage.tsx
 msgid "最近"
 msgstr "最近"
@@ -4090,10 +4091,9 @@ msgstr "分类器"
 msgid "分组"
 msgstr "分组"
 
-#. placeholder {0}: WAYS.find(([w]) => w === by)![1]
 #: src/components/shell/Tree.tsx
-msgid "分组 · {0}"
-msgstr "分组 · {0}"
+msgid "分组 · {groupName}"
+msgstr "分组 · {groupName}"
 
 #: src/components/OwnerAsk.tsx
 #: src/components/TriggerDrawer.tsx
@@ -5168,6 +5168,7 @@ msgstr "只移除记录，保留原话。"
 msgid "只能用纯文字的技能"
 msgstr "只能用纯文字的技能"
 
+#: src/components/shell/twigs.ts
 #: src/lib/permission.ts
 #: src/pages/ConnectorCard.tsx
 #: src/pages/ProfileEditor.tsx
@@ -6849,6 +6850,7 @@ msgstr "已停下"
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/threadActivity.ts
 #: src/components/nodes/TopologyStage.tsx
+#: src/components/shell/twigs.ts
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
 #: src/pages/AutomationsPage.tsx
@@ -7077,11 +7079,6 @@ msgstr "已安装的插件"
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProjectsPage.tsx
-msgid "已完成"
-msgstr "已完成"
-
-#: src/components/shell/Tree.tsx
-msgctxt "筛选"
 msgid "已完成"
 msgstr "已完成"
 
@@ -7522,6 +7519,7 @@ msgid "已跳过技能"
 msgstr "已跳过技能"
 
 #: src/components/chat/threadActivity.ts
+#: src/components/shell/twigs.ts
 msgid "已转交终端"
 msgstr "已转交终端"
 
@@ -7655,6 +7653,10 @@ msgstr "平常不在这里的"
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "平日"
 msgstr "平日"
+
+#: src/components/shell/Tree.tsx
+msgid "平铺"
+msgstr "平铺"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "并行分支"
@@ -8102,6 +8104,7 @@ msgstr "待本人确认"
 msgid "待核实"
 msgstr "待核实"
 
+#: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/health/model.ts
 #: src/pages/MissionsPage.tsx
@@ -10985,6 +10988,7 @@ msgstr "本群发言身份"
 
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/Tree.tsx
+#: src/components/shell/twigs.ts
 msgid "本轮已结束"
 msgstr "本轮已结束"
 
@@ -11103,6 +11107,11 @@ msgstr "查档案"
 #: src/pages/SkillCard.tsx
 msgid "查看 {0} 个资源文件"
 msgstr "查看 {0} 个资源文件"
+
+#. placeholder {0}: g.name
+#: src/components/shell/Tree.tsx
+msgid "查看「{0}」进行中的 {runs} 条对话"
+msgstr "查看「{0}」进行中的 {runs} 条对话"
 
 #: src/components/home/AnswerRow.tsx
 msgid "查看主会话过程"
@@ -15966,6 +15975,10 @@ msgstr "还没有允许过的工具，先到<0>设置</0>里接上服务。"
 #: src/pages/MissionsPage.tsx
 msgid "还没有关联对话。可关联本人已有讨论，也可在推进时新建。"
 msgstr "还没有关联对话。可关联本人已有讨论，也可在推进时新建。"
+
+#: src/components/shell/Tree.tsx
+msgid "还没有最近的对话"
+msgstr "还没有最近的对话"
 
 #: src/pages/RepositoriesPage.tsx
 msgid "还没有发现仓库"

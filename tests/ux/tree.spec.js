@@ -59,15 +59,17 @@ for (const theme of ["light", "dark"])
       await capture(page, "waiting");
       await filter(page, "进行中").click();
       await expect.poll(() => seen(page), "一件事里只有一条合得上，就不多一层").toBe("没归项目 ·写三封回信草稿");
-      await filter(page, "已完成").click();
-      await expect.poll(() => seen(page), "收着的项目也列出来").toContain("旧账本导入");
-      expect(await seen(page)).not.toMatch(/照片备份|写三封回信草稿/);
+      await filter(page, "最近").click();
+      await expect(project(page, "账本")).toHaveAttribute("aria-expanded", "false");
+      await project(page, "账本").click();
+      await expect.poll(() => seen(page)).toContain("旧账本导入");
+      expect(await seen(page)).toContain("照片备份");
       await filter(page, "全部").click();
       await expect(node(page, "thr_photo")).toBeVisible();
       const usual = await seen(page);
 
       await group(page, "按状态");
-      await expect.poll(() => seen(page)).toMatch(/^等你 ·阅读小站 没做完 ·照片备份 进行中 ·写三封回信草稿 有新结果 ·每周书单 已完成 /);
+      await expect.poll(() => seen(page)).toMatch(/^等你 ·阅读小站 没做完 ·照片备份 进行中 ·写三封回信草稿 有新结果 ·每周书单 已回复 /);
       await capture(page, "by-state");
       await group(page, "按设备");
       await expect.poll(() => seen(page)).toMatch(/^书房主机 .* 客厅小主机 ·每周书单 ·阅读小站 ·照片备份$/);
@@ -75,7 +77,7 @@ for (const theme of ["light", "dark"])
       await capture(page, "by-device");
       await group(page, "按项目");
       await expect.poll(() => seen(page), "换回来和原来一样").toBe(usual);
-      expect(kept.saved.map((one) => one.tree.by)).toEqual(["state", "device", "project"]);
+      expect(kept.saved.slice(-3).map((one) => one.tree.by)).toEqual(["state", "device", "project"]);
       expect(await page.locator(".hm-tree-list").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     });
   });
@@ -416,7 +418,7 @@ test.describe("对话状态与项目顺序", () => {
   const ids = (page) => tree(page).locator("[data-thread]").evaluateAll(rows => rows.map(row => row.dataset.thread));
   const selected = (page, name) => expect(filter(page, name)).toHaveAttribute("aria-pressed", "true");
 
-  for (const width of [1440, 390]) test(width + "px 默认进行中可折叠，筛选互斥，等你数事项，搜索能找到历史", async ({ page }) => {
+  for (const width of [1440, 390]) test(width + "px 默认最近，进行中可折叠，等你数事项，搜索能找到历史", async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.clock.install({ time: new Date(NOW) });
     const rows = [...threads,
@@ -432,7 +434,9 @@ test.describe("对话状态与项目顺序", () => {
     ] });
     await page.goto("/");
     await openTree(page);
-    await expect(page.locator(".sb-seg button")).toHaveText(["进行中4", "等你5", "已完成", "全部"]);
+    await expect(page.locator(".sb-seg button")).toHaveText(["最近", "进行中4", "等你5", "全部"]);
+    await selected(page, "最近");
+    await filter(page, "进行中").click();
     await selected(page, "进行中");
     await expect(node(page, "thr_hold")).toContainText("等条件");
     await expect(node(page, "thr_queue")).toContainText("排队中");
@@ -467,11 +471,11 @@ test.describe("对话状态与项目顺序", () => {
     await expect(node(page, "thr_bad")).toContainText("失败");
     await expect(node(page, "thr_photo")).toContainText("没做完");
     await expect(page.locator(".hm-tree-list")).toContainText("还有 1 件在「事项」里");
-    const wait = await ids(page);
-    await filter(page, "已完成").click();
-    const done = await ids(page);
-    expect([...run, ...wait, ...done].sort()).toEqual(rows.map(t => t.ID).sort());
+    await group(page, "已完成");
+    await expect(tree(page)).toContainText("还没有做完的");
+    await expect(node(page, "thr_bad")).toHaveCount(0);
     await showAll(page);
+    await project(page, "账本").click();
     await expect.poll(() => ids(page)).toHaveLength(rows.length);
     if (width < 768) {
       await page.keyboard.press("Escape");
@@ -481,8 +485,58 @@ test.describe("对话状态与项目顺序", () => {
     }
     await page.reload();
     await openTree(page);
-    await selected(page, "进行中");
-    await expect.poll(() => ids(page)).toEqual(run);
+    await selected(page, "最近");
+    await expect(node(page, "thr_pinned")).toBeVisible();
+  });
+
+  for (const width of [1440, 390]) test(width + "px 最近按本人发言排项目和对话，项目保留五条，平铺单独记住", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width, height: 920 });
+    await page.clock.install({ time: new Date(NOW) });
+    const rows = ["对话列表优化", "设备页交互", "分享方案", "修复审批提醒", "账号权限", "批量升级", "排查慢查询"].map((title, i) =>
+      thread("recent" + i, title, "codex", "工作", 0, "09:10", {
+        last_owner_at: new Date(Date.parse(NOW) - (i + 1) * 60000).toISOString(),
+        Status: i === 1 || i === 6 ? "running" : i === 3 ? "failed" : "completed",
+      }));
+    rows.push(thread("other", "家庭网关", "claude", "家里", 0, "09:12", { last_owner_at: new Date(Date.parse(NOW) - 90000).toISOString() }),
+      thread("auto", "自动派发", "codex", "家里", 0, "09:11", { last_owner_at: "" }));
+    const kept = await sample(page, { rows, layout: { projects: ["prj_02", "prj_01"], tree: { by: "project", shut: { "p:prj_01": true } } } });
+    await page.goto("/");
+    await openTree(page);
+    const order = [...rows.slice(0, 5), rows[7]].map(x => x.ID);
+    await selected(page, "最近");
+    await expect.poll(() => ids(page)).toEqual(order);
+    await expect(node(page, "recent:prj_01+")).toContainText("还有 2 条");
+    const runs = page.getByRole("button", { name: "查看「工作」进行中的 2 条对话" });
+    await expect(runs).toBeVisible();
+    await still(page);
+    await capture(page, "recent-projects-" + width);
+    await runs.click();
+    await expect.poll(() => ids(page)).toEqual(["thr_recent1", "thr_recent6"]);
+    await filter(page, "最近").click();
+    await node(page, "recent:prj_01+").click();
+    await expect(node(page, "thr_recent6")).toBeVisible();
+    await page.locator(".ax-quick-filter").getByRole("button", { name: /没做完/ }).click();
+    await expect.poll(() => ids(page)).toEqual(["thr_recent3"]);
+    await filter(page, "最近").click();
+    await group(page, "平铺");
+    await expect.poll(() => kept.layout.tree.recent_flat).toBe(true);
+    expect(kept.layout.tree.shut["p:prj_01"]).toBe(true);
+    rows[6].UpdatedAt = new Date(Date.parse(NOW) + 50000).toISOString();
+    rows[6].Status = "completed";
+    await page.reload();
+    await openTree(page);
+    await expect.poll(() => ids(page)).toEqual([order[0], "thr_other", ...rows.slice(1, 7).map(x => x.ID)]);
+    await showAll(page);
+    await expect(project(page, "工作")).toHaveAttribute("aria-expanded", "false");
+    await expect(node(page, "thr_auto")).toBeVisible();
+    await node(page, "thr_auto").click();
+    await expect(page).toHaveURL(/\/c\/thr_auto$/);
+    if (width < 768) await expect(page.locator("#hm-threads")).toHaveCount(0);
+    await openTree(page);
+    await filter(page, "最近").click();
+    await expect(node(page, "thr_auto").locator("[data-thread-state]")).toHaveText("09:11");
+    await expect.poll(async () => (await ids(page)).at(-1)).toBe("thr_auto");
   });
 
   test("同一项目按更新时间排，精度到纳秒，同刻稳定，事项内外和设备会话一起排", async ({ page }) => {
@@ -531,7 +585,12 @@ test.describe("对话状态与项目顺序", () => {
         };
         const old = await reply("核对项目"), recent = await reply("准备周报");
         await page.goto("/");
-        await selected(page, "进行中");
+        await selected(page, "最近");
+        await expect.poll(() => ids(page)).toEqual([recent, old]);
+        const spoken = async () => (await (await request.get("/api/v1/threads?pinned=1")).json()).threads.find(x => x.ID === old).last_owner_at;
+        const first = await spoken();
+        expect(first).toBeTruthy();
+        await filter(page, "进行中").click();
         const show = page.getByRole("button", { name: "查看全部对话" });
         await expect(tree(page)).toContainText("暂无进行中的对话");
         await capture(page, "no-active");
@@ -543,16 +602,24 @@ test.describe("对话状态与项目顺序", () => {
         await expect(node(page, old)).toHaveClass(/is-running/);
         await expect.poll(() => ids(page)).toEqual([old, recent]);
         await selected(page, "全部");
+        const second = await spoken();
+        expect(second > first).toBe(true);
         await filter(page, "进行中").click();
         await node(page, old).click();
         await expect(page).toHaveURL("/c/" + old);
         turn.ends("第二次核对完毕");
         await expect(page.locator("main")).toContainText("第二次核对完毕");
-        await expect(show).toBeVisible();
+        await expect(filter(page, "进行中")).toHaveText("进行中0");
+        await expect(node(page, old)).toBeVisible();
         await selected(page, "进行中");
         await expect(page).toHaveURL("/c/" + old);
-        await show.click();
+        expect(await spoken()).toBe(second);
+        await filter(page, "最近").click();
         await expect(node(page, old)).toHaveAttribute("aria-current", "true");
+        await expect.poll(() => ids(page)).toEqual([old, recent]);
+        await project(page, "工作").click();
+        await expect.poll(() => ids(page)).toEqual([old]);
+        await project(page, "工作").click();
         await expect.poll(() => ids(page)).toEqual([old, recent]);
       } finally { device.leave(); }
     });

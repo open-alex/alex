@@ -34,8 +34,9 @@ type menuLayout struct {
 }
 
 type treeLayout struct {
-	By   string          `json:"by"`   // what the conversations are grouped by
-	Shut map[string]bool `json:"shut"` // groups and conversations he has closed or opened himself
+	RecentFlat bool            `json:"recent_flat,omitempty"`
+	By         string          `json:"by"`   // what the conversations are grouped by
+	Shut       map[string]bool `json:"shut"` // groups and conversations he has closed or opened himself
 }
 
 var (

@@ -915,7 +915,7 @@ for (const width of [1440, 390])
       laptop.leave();
     });
 
-    test(width + "px 断掉的事项和对话，首页写没做完，进展页、对话列表、事项列表都放在已中断；看过的失败不算", async ({ page, request, site }) => {
+    test(width + "px 断掉的事项和对话，首页写没做完，进展页、对话列表、事项列表区分待核对和失败；看过的失败仍然没做完", async ({ page, request, site }) => {
       const { mission } = await (await request.post("/api/v1/missions", { data: { title: "登录页上线", goal: "登录页上线" } })).json();
       const failed = await send(request, "查慢查询 [FAKE:503]");
       await expect.poll(async () => (await current(request)).owner.map((it) => it.thread_id)).toEqual([failed]);
@@ -949,10 +949,11 @@ for (const width of [1440, 390])
       await showAll(page);
       await arrange(page, "按状态");
       const group = inGroup(page, "s:failed");
-      await expect(group.locator(".ws-count")).toHaveText("2");
+      await expect(inGroup(page, "s:unknown").locator(".ws-count")).toHaveText("2");
+      await expect(group.locator(".ws-count")).toHaveText("1");
       await expect(group).toContainText("没做完");
-      await expect(group).not.toContainText("查慢查询");
-      await expect(inGroup(page, "s:done")).toContainText("查慢查询");
+      await expect(group).toContainText("查慢查询");
+      await expect(inGroup(page, "s:done").locator(`[data-thread="${failed}"]`)).toHaveCount(0);
       laptop.leave();
     });
 

@@ -64,7 +64,7 @@ for (const width of [1440, 390])
       await expect(inGroup(page, "s:run")).toContainText("正在核对");
       await expect(inGroup(page, "s:wait")).toContainText("需要授权");
       await expect(
-        inGroup(page, "s:done").getByRole("treeitem", { name: /普通记录/ }),
+        inGroup(page, "s:replied").getByRole("treeitem", { name: /普通记录/ }),
       ).toBeVisible();
       await capture(page, "states");
       await seek(page, "移动端目录");
@@ -179,7 +179,7 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
   await page.goto("/c/" + thread);
   await showAll(page);
   await arrange(page, "按状态");
-  const row = inGroup(page, "s:done").locator(`[data-thread="${thread}"]`);
+  const row = inGroup(page, "s:replied").locator(`[data-thread="${thread}"]`);
   await expect(row).toHaveAttribute("title", /已回复/);
   await expect(row).not.toHaveAttribute("title", /已唤醒/);
 });
@@ -216,12 +216,12 @@ test("旧等待不会被五十条新对话挤走，五十条之外的也都在�
   await showAll(page);
   await arrange(page, "按状态");
   await expect(inGroup(page, "s:run").locator(`[data-thread="${id}"]`)).toBeVisible();
-  await expect(inGroup(page, "s:failed")).toContainText("第 0 个核对");
-  const ended = inGroup(page, "s:done"), all = ended.locator("[data-thread]");
+  await expect(inGroup(page, "s:unknown")).toContainText("第 0 个核对");
+  const ended = inGroup(page, "s:replied"), all = ended.locator("[data-thread]");
   await expect(ended.locator(".ws-count")).toHaveText("55");
   await talk(page, /^还有 \d+ 条$/).click();
   await expect(all).toHaveCount(55);
-  await page.locator('[data-node="s:done"]').click();
+  await page.locator('[data-node="s:replied"]').click();
   await expect(all).toHaveCount(0);
   await seek(page, "第 7 个核对");
   await expect(all).toHaveCount(1);
@@ -328,7 +328,7 @@ test.describe("域名入口", () => {
     await page.goto("/c/" + answered.thread_id);
     await showAll(page);
     await arrange(page, "按状态");
-    const row = (id) => inGroup(page, "s:done").locator(`[data-thread="${id}"]`);
+    const row = (id) => inGroup(page, id === cut.thread_id ? "s:stopped" : "s:replied").locator(`[data-thread="${id}"]`);
     await expect(row(answered.thread_id)).toHaveAttribute("title", /已回复/);
     await expect(row(cut.thread_id)).toHaveAttribute("title", /已停止/);
     await capture(page, "answered-and-cut");

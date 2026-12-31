@@ -16,7 +16,7 @@ import { Slides } from "./motion";
 import { HOME, pageAt, pageOf } from "./pages";
 import { blocks, FRESH, keep, PAGE, useTabs, type Tab } from "./tabs";
 import { toast } from "./Toast";
-import { owed, passes, type Talk } from "./twigs";
+import { owed, stateOf, type Talk } from "./twigs";
 import { useNewTalk } from "./useNewTalk";
 import { useTabDrag } from "./useTabDrag";
 
@@ -158,7 +158,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   const nth = tabs.findIndex((tab) => tab.key === asked.key);
   const seen = (tab: Tab) => {
     const talk = talkOf.get(tab.key);
-    return !!talk && tab.key !== current && passes(talk, "done") && !talk.unread;
+    return !!talk && tab.key !== current && ["done", "replied"].includes(stateOf(talk)) && !talk.unread;
   };
   const undoing = useRef(undo);
   useLayoutEffect(() => void (undoing.current = undo));

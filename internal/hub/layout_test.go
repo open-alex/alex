@@ -24,10 +24,10 @@ func TestTheSidebarStaysAsHeArrangedIt(t *testing.T) {
 	if code, _ := put(map[string]any{"menu": menuLayout{Order: []string{"/", "/c", "/progress"}, More: []string{"/nodes"}, Open: true}}); code != http.StatusOK {
 		t.Fatal("menu refused", code)
 	}
-	put(map[string]any{"tree": treeLayout{By: "state", Shut: map[string]bool{"p:prj_1": true}}})
+	put(map[string]any{"tree": treeLayout{By: "state", RecentFlat: true, Shut: map[string]bool{"p:prj_1": true}}})
 	// Each part is sent on its own, and the others stay.
 	code, l := put(map[string]any{"colors": map[string]string{"prj_1": "purple"}})
-	if code != http.StatusOK || l.Menu == nil || l.Menu.Order[1] != "/c" || !l.Menu.Open || l.Tree == nil || l.Tree.By != "state" || !l.Tree.Shut["p:prj_1"] || l.Colors["prj_1"] != "purple" {
+	if code != http.StatusOK || l.Menu == nil || l.Menu.Order[1] != "/c" || !l.Menu.Open || l.Tree == nil || l.Tree.By != "state" || !l.Tree.RecentFlat || !l.Tree.Shut["p:prj_1"] || l.Colors["prj_1"] != "purple" {
 		t.Fatalf("lost a part: %d %+v", code, l)
 	}
 	put(map[string]any{"projects": []string{"prj_2", "prj_1"}})

@@ -174,8 +174,8 @@ for (const width of [1440, 320]) {
     await unread.click();
     await expect(tree(page)).toContainText("每周书单");
     await expect(tree(page)).not.toContainText("搬家清单");
-    const failures = quick.getByRole("button", { name: /^失败/ });
-    await expect(failures).toHaveText(/失败\s*1/);
+    const failures = quick.getByRole("button", { name: /^没做完/ });
+    await expect(failures).toHaveText(/没做完\s*1/);
     await failures.click();
     await expect(tree(page)).toContainText("搬家清单");
     await expect(tree(page)).not.toContainText("照片备份");
@@ -184,7 +184,7 @@ for (const width of [1440, 320]) {
     await capture(page, "failed-only");
     await failures.click();
     await expect(failures).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator(".sb-seg [data-v=run]")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".sb-seg [data-v=recent]")).toHaveAttribute("aria-pressed", "true");
     await page.locator(".sb-seg [data-v=all]").click();
     await expect(tree(page)).toContainText("每周书单");
   });
