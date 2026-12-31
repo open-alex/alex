@@ -561,7 +561,8 @@ UPDATE mission_workspace SET by_default=1
 	// What the owner put away comes back by itself when somebody speaks in it, when
 	// work starts there or when it needs him, whichever way that is written down.
 	// A schedule that does its work is no reason.
-	if _, err := s.writer.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS threads_back_on_words AFTER INSERT ON messages WHEN NEW.sender_type='user' AND NEW.sender_id<>'trigger' BEGIN
+	if _, err := s.writer.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_threads_goal_archive ON threads(mission_id,archived_at);
+CREATE TRIGGER IF NOT EXISTS threads_back_on_words AFTER INSERT ON messages WHEN NEW.sender_type='user' AND NEW.sender_id<>'trigger' BEGIN
  UPDATE threads SET archived_at='' WHERE id=NEW.thread_id AND archived_at<>'';
 END;
 CREATE TRIGGER IF NOT EXISTS threads_back_on_question AFTER INSERT ON approvals WHEN NEW.status='pending' BEGIN

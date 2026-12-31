@@ -42,6 +42,7 @@ type WaitInfo struct {
 	Way       string           `json:"way,omitempty"`   // how that gets done after all
 	Early     bool             `json:"early,omitempty"` // it begins once other work is done, without his word on that
 	published string           // see releaseOf
+	board     string           // owner desk reads the same board as the wake
 	work      bool             // it waits for other work
 	goesOn    bool             // and that is under way
 
@@ -156,7 +157,7 @@ func (h *Hub) waitInfo(ctx context.Context, missions []domain.Mission, controls 
 		}
 		m := find(tr.MissionID)
 		control := controls[tr.MissionID]
-		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early(), published: releaseOf(ctx, h, tr.ID, q, boards)}
+		x := WaitInfo{ID: tr.ID, Mission: tr.MissionID, Project: names[tr.MissionID], Kind: q.Kind, Thread: q.Thread, Count: tr.RunCount, Last: tr.LastRunAt, work: q.forWork(), Early: q.early(), board: q.Board, published: releaseOf(ctx, h, tr.ID, q, boards)}
 		x.Title, x.Action = waitAction(m, tr, q)
 		if n := q.count(); n != "" {
 			x.Action += " · " + n

@@ -56,7 +56,15 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 		return "", ""
 	}
 	heard = heardMeanwhile(ctx, h, th.ID, msg.ID)
-	if req.missionItemID != "" || req.PermissionMode == domain.PermPlan || th.MissionID == "" {
+	if req.missionItemID != "" || th.MissionID == "" {
+		return heard, ""
+	}
+	if reopened, err := h.store.ResumeDeskMission(ctx, th.MissionID, th.ID, msg.ID); err != nil {
+		return heard, ""
+	} else if reopened {
+		h.publishControl(th.MissionID)
+	}
+	if req.PermissionMode == domain.PermPlan {
 		return heard, ""
 	}
 	stopContinuation(ctx, h, th.ID)

@@ -15,16 +15,19 @@ import (
 // A projection of the same progress snapshot. Actions remain on the original
 // items (and retain their approval, choice, generation and thread IDs).
 type deskMatter struct {
-	ID      string           `json:"id"`
-	Title   string           `json:"title"`
-	State   string           `json:"state"`
-	Detail  string           `json:"detail,omitempty"`
-	Thread  domain.ThreadID  `json:"thread_id,omitempty"`
-	Mission domain.MissionID `json:"mission_id,omitempty"`
-	Result  string           `json:"result_id,omitempty"`
-	Since   time.Time        `json:"since"`
-	ReplyAt time.Time        `json:"reply_at,omitzero"`
-	LiveAt  time.Time        `json:"live_at,omitzero"`
+	Released bool             `json:"released,omitempty"`
+	Revision int              `json:"revision,omitempty"`
+	Input    domain.MessageID `json:"input,omitempty"`
+	ID       string           `json:"id"`
+	Title    string           `json:"title"`
+	State    string           `json:"state"`
+	Detail   string           `json:"detail,omitempty"`
+	Thread   domain.ThreadID  `json:"thread_id,omitempty"`
+	Mission  domain.MissionID `json:"mission_id,omitempty"`
+	Result   string           `json:"result_id,omitempty"`
+	Since    time.Time        `json:"since"`
+	ReplyAt  time.Time        `json:"reply_at,omitzero"`
+	LiveAt   time.Time        `json:"live_at,omitzero"`
 }
 
 const (
@@ -114,7 +117,7 @@ func deskProducts(r store.Result) (state, detail string) {
 
 func deskOwner(it ProgressItem) bool {
 	return it.Unsent != nil || it.Approval != "" || it.Choice != nil || it.GroupAsk != nil || it.Phase == "copy" ||
-		it.Mission != "" && it.Generation != "" && it.Phase != "failed" && it.Phase != "outcome_unknown" && it.Phase != "paused"
+		it.Phase == "confirm" || it.Phase == "waiting_approval" || it.Mission != "" && it.Generation != "" && it.Phase != "failed" && it.Phase != "outcome_unknown" && it.Phase != "paused"
 }
 
 // Stops is written by the Hub. A choice among several conversations is
@@ -165,10 +168,32 @@ func resultTimes(r store.Result, releases map[string]time.Time) (reply, live tim
 	return reply, live
 }
 
+// A wake may still be armed until the next check. The owner can already
+// see why publication stopped, without firing the wake or declaring delivery.
+func releaseProblem(state, reason string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(reason), "\n")
+	why := plainLabel(first, 60)
+	switch state {
+	case releaseFailed:
+		if why != "" {
+			return say.T("没过检查：%s", why)
+		}
+		return say.T("没过检查，没有上线")
+	case releaseHeld:
+		if why != "" {
+			return say.T("发布扣住了：%s", why)
+		}
+		return say.T("发布扣住了")
+	}
+	return ""
+}
+
 func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	tips := map[string]string{}
 	releases := map[string]time.Time{}
+	boards := map[string]publishingBoard{}
 	for _, board := range readBoards(h.cfg.HomeDir) {
+		boards[board.name] = board
 		for _, entry := range board.items {
 			if entry.State == releaseLive && entry.At != "" {
 				at, _ := time.Parse(time.RFC3339, entry.At)
@@ -191,8 +216,12 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	if err != nil {
 		return err
 	}
+	records, err := readDeskRecords(ctx, h, p)
+	if err != nil {
+		return err
+	}
 	var ids []domain.ThreadID
-	for _, lane := range [][]ProgressItem{p.Owner, p.Interrupted, p.Doing, p.Waiting, p.Replied, p.Done, p.Idle} {
+	for _, lane := range [][]ProgressItem{p.Owner, p.Interrupted, p.Doing, p.Waiting, p.Replied, p.Done, p.Idle, records.past} {
 		for _, it := range lane {
 			if it.Thread != "" {
 				ids = append(ids, it.Thread)
@@ -210,7 +239,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	// A retry belongs to the original part. The seat is shared by unrelated
 	// requests and must never link its children to one another.
 	key := func(tid domain.ThreadID, mid domain.MissionID) string {
-		if tid == "" {
+		if mid != "" || tid == "" {
 			return string(mid)
 		}
 		for range 50 {
@@ -229,7 +258,23 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	// the conversation. Keep distinct, explicitly recorded results separate.
 	latest := map[domain.ThreadID]string{}
 
+	waits := map[domain.TriggerID]WaitInfo{}
+	releasesByGoal := map[domain.MissionID]WaitInfo{}
+	for _, w := range p.Conditions {
+		waits[w.ID] = w
+		if w.State == "waiting" && w.Release {
+			releasesByGoal[w.Mission] = w
+		}
+	}
 	for _, r := range results {
+		// WaitedCommit also creates an unnamed result for the same commit.
+		// Keep the mission's controls and detail link, without a second task.
+		if r.Guessed && len(r.Products) == 1 {
+			product := r.Products[0]
+			if w, ok := releasesByGoal[product.Mission]; ok && w.Thread == product.Thread && strings.EqualFold(product.Commit, w.Commit) {
+				continue
+			}
+		}
 		state, detail := deskProducts(r)
 		if state == "" {
 			continue
@@ -238,21 +283,27 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if _, exists := rows[id]; exists {
 			id = r.ID
 		}
+		if !records.currentResult(r, r.Thread) {
+			// The receipt still belongs to the previous request.
+			id = r.ID
+		}
 		row := deskMatter{ID: id, Title: r.Title, State: state, Detail: cmp.Or(detail, r.Summary), Thread: r.Thread, Mission: r.Mission, Result: r.ID, Since: r.Changed}
 		if state == delivered {
 			row.ReplyAt, row.LiveAt = resultTimes(r, releases)
+			row.Released = slices.ContainsFunc(r.Products, func(p store.Product) bool {
+				return p.Known && p.State == releaseLive && (p.Commit != "" || p.Kind == "code")
+			})
 		}
 		rows[id] = row
-		if r.Thread != "" {
+		if r.Thread != "" && records.currentResult(r, r.Thread) {
 			latest[r.Thread] = cmp.Or(latest[r.Thread], id)
 		}
 		for _, product := range r.Products {
+			if product.Thread == "" || !records.currentResult(r, product.Thread) {
+				continue
+			}
 			latest[product.Thread] = cmp.Or(latest[product.Thread], id)
 		}
-	}
-	waits := map[domain.TriggerID]WaitInfo{}
-	for _, w := range p.Conditions {
-		waits[w.ID] = w
 	}
 	// An old failure stays in progress until acknowledged, but a retry
 	// already represents it on the desk. Live decisions always take priority.
@@ -266,35 +317,45 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		items []ProgressItem
 		state string
 	}{
-		{p.Idle, resultIdle}, {p.Done, "replied"}, {p.Replied, "replied"},
+		{records.past, "replied"}, {p.Idle, resultIdle}, {p.Done, "replied"}, {p.Replied, "replied"},
 		{p.Interrupted, resultFailed}, {p.Waiting, "waiting"},
 		{p.Doing, resultDoing}, {p.Owner, resultOwner},
 	} {
 		for i := range lane.items {
-			it := &lane.items[i]
-			state := lane.state
-			if state == resultOwner && !deskOwner(*it) {
-				state = resultFailed
+			source := &lane.items[i]
+			if source.Phase == "done" && source.Mission != "" {
+				continue
 			}
-			if state == resultFailed && retried[it.Thread] {
+			it, state := records.outcome(*source, lane.state)
+			if records.threads[it.Thread].Settled && it.Mission == "" && state != resultOwner && state != resultDoing && state != "waiting" {
+				continue
+			}
+			if state == resultFailed && it.Mission == "" && retried[it.Thread] {
 				continue
 			}
 			target := cmp.Or(it.stopTarget, it.Thread)
 			id := cmp.Or(latest[target], key(target, it.Mission), string(it.Trigger), it.Message)
+			if it.Mission != "" && rows[id].Mission != it.Mission {
+				id = string(it.Mission)
+			}
+			// Two terminal requests in one topic can be settled independently.
+			if it.Mission == "" && it.Thread != "" && latest[target] == "" && parents[it.Thread] == "" && !retried[it.Thread] && (state == "replied" || state == resultFailed) {
+				id = string(it.Thread)
+			}
 			if it.GroupAsk != nil {
 				id = it.GroupAsk.ID
 			}
 			title := it.Title
 			if text, seat := words[it.Thread]; seat && it.Thread != "" && it.Mission == "" {
-				if text == "" && (state == "replied" || state == resultDoing) {
+				if text == "" && (lane.state == "replied" || state == resultDoing) {
 					continue
 				}
 				title = cmp.Or(titleFrom(text), title)
 			}
-			if topic := topics[it.Thread]; topic != nil {
+			if topic := topics[it.Thread]; topic != nil && it.Mission == "" && id == string(topic.ID) {
 				title = topic.Title
 			}
-			it.Matter = id
+			source.Matter = id
 			if it.stopTarget != "" {
 				// The choice already has a stop button for this exact task.
 				// Do not add an unconditional stop next to the confirmation.
@@ -308,12 +369,12 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			detail := cmp.Or(it.Step, it.Detail)
 			switch state {
 			case "replied":
-				state = deskOutcome(*it)
+				state = deskOutcome(it)
 				if old.Result != "" {
 					// A later reply, edit timestamp or old wait cannot undo
 					// the live receipts of all current products.
-					if old.State != resultFailed && (deskHasChanges(*it) || old.State != delivered && state == undelivered) {
-						old.State, old.Detail = state, outstandingDetail(*it)
+					if old.State != resultFailed && (deskHasChanges(it) || old.State != delivered && state == undelivered) {
+						old.State, old.Detail, old.Released = state, outstandingDetail(it), false
 						rows[id] = old
 					}
 					continue
@@ -323,11 +384,11 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 				}
 				detail = cmp.Or(it.Outcome, it.Detail)
 				if state == undelivered {
-					detail = outstandingDetail(*it)
+					detail = outstandingDetail(it)
 				}
 			case resultIdle:
-				if deskHasChanges(*it) {
-					state, detail = undelivered, outstandingDetail(*it)
+				if deskHasChanges(it) {
+					state, detail = undelivered, outstandingDetail(it)
 				} else if old.ID != "" {
 					continue
 				}
@@ -336,23 +397,23 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 					continue
 				}
 				if it.Phase != "failed" && it.Phase != "outcome_unknown" && it.Phase != "paused" && it.Phase != "paused_quota" {
-					state = deskOutcome(*it)
+					state = deskOutcome(it)
 				}
 			case "waiting":
 				w := waits[it.WaitID]
-				switch {
-				case deskHasChanges(*it) || w.Release && w.published != releaseLive:
-					state = undelivered
-				case (w.Kind == "git" || w.Release) && old.Result != "":
+				if w.Release && w.published == releaseLive && old.State == delivered {
 					continue
-				case w.Kind == "git":
-					state = unverified
-				default:
-					state = resultDoing
+				}
+				if w.Release {
+					entry, _ := boards[w.board].find(w.Commit)
+					if reason := releaseProblem(entry.State, entry.Reason); reason != "" {
+						state, detail = resultFailed, reason
+					}
 				}
 			}
 			row := deskMatter{ID: id, Title: cmp.Or(old.Title, title), State: state, Detail: detail,
 				Thread: it.Thread, Mission: it.Mission, Result: old.Result, Since: it.Since}
+			row.Released = state == delivered
 			if state == delivered && it.LiveAt != nil && it.Outcome != "" {
 				row.ReplyAt, row.LiveAt = it.OutcomeAt, *it.LiveAt
 			}
@@ -361,6 +422,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	}
 	list := make([]deskMatter, 0, len(rows))
 	for _, r := range rows {
+		records.actions(&r, p)
 		list = append(list, r)
 	}
 	slices.SortFunc(list, func(a, b deskMatter) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.ID, b.ID)) })

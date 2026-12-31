@@ -146,9 +146,11 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
 
     // 总台的任务清单用同一份。
     await page.getByRole("button", { name: "任务清单", exact: true }).first().click();
-    const line = page.locator("[data-task-group=doing] .ax-task-row").first();
+    // 发布已失败，即使下一次叫醒检查还没到，也不能再列成在做或排队。
+    const line = page.locator("[data-task-group=failed] .ax-task-row").filter({ hasText: "右栏加一块，上线后核对" });
     await expect(line).toContainText("没过检查：定向检查没过");
-    await line.getByRole("button").first().click();
+    await expect(page.locator("[data-task-group=doing], [data-task-group=waiting]").filter({ hasText: "右栏加一块" })).toHaveCount(0);
+    await line.getByRole("button", { name: "查看任务：右栏加一块，上线后核对" }).click();
     await page.locator("[data-task-view=detail]").getByRole("link", { name: "看发布过程" }).click();
     await expect(block.locator("[data-release=failed]"), "从任务详情也到得了").toBeInViewport();
 

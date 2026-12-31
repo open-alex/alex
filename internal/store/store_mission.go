@@ -388,7 +388,7 @@ func (s *Store) GetMission(ctx context.Context, id domain.MissionID) (domain.Mis
 	var m domain.Mission
 	var mid, aid, st, rid, ledgerJSON, cAt, uAt, checkedJSON string
 	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, agent_id, title, status, current_revision_no, current_revision_id, ledger_json, created_at, updated_at,
+		`SELECT id, agent_id, title, `+missionState+`, current_revision_no, current_revision_id, ledger_json, created_at, updated_at,
 		 coalesce((SELECT checked_json FROM mission_workspace w WHERE w.mission_id=m.id AND w.revision=m.current_revision_no),'[]')
 		 FROM missions m WHERE id=?`, string(id),
 	).Scan(&mid, &aid, &m.Title, &st, &m.CurrentRevisionNo, &rid, &ledgerJSON, &cAt, &uAt, &checkedJSON)
@@ -448,8 +448,8 @@ func (s *Store) ListMissions(ctx context.Context, limit int) ([]domain.Mission, 
 
 func (s *Store) queryMissions(ctx context.Context, clause string, args ...any) ([]domain.Mission, error) {
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT id, agent_id, title, status, current_revision_no, current_revision_id, ledger_json, created_at, updated_at
-		 FROM missions `+clause, args...)
+		`SELECT id, agent_id, title, `+missionState+`, current_revision_no, current_revision_id, ledger_json, created_at, updated_at
+		 FROM missions m `+clause, args...)
 	if err != nil {
 		return nil, err
 	}

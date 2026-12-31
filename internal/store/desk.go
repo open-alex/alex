@@ -470,13 +470,14 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
 		return nil, err
 	}
 	rows, err := s.reader.QueryContext(ctx, `WITH recent AS (
- SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,r.rowid AS n
+ SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,r.guessed,r.rowid AS n
  FROM results r LEFT JOIN threads t ON t.id=r.thread_id
- WHERE r.closed<>'dropped' AND (r.thread_id='' OR `+hisOwn+`)
+ WHERE r.closed='' AND (r.thread_id='' OR t.archived_at='' AND `+hisOwn+`)
+ AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND `+missionState+` IN ('archived','completed'))
  AND EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND state NOT IN ('dropped','replaced'))
- ORDER BY r.changed_at DESC,r.rowid DESC LIMIT 500)
- SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,
- p.created_at,p.changed_at,p.thread_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,
+ ORDER BY r.changed_at DESC,r.rowid DESC)
+ SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,r.guessed,
+ p.created_at,p.changed_at,p.thread_id,p.mission_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,
  p.state='committed' AND EXISTS(SELECT 1 FROM product_release_misses m JOIN json_each(?) t ON t.key=m.board AND t.value=m.tip
  WHERE m.patch_checked=1 AND m.product_id=p.id AND m.commit_id=p.commit_id AND m.node_id=p.node_id AND m.repository=p.repository)
  FROM recent r JOIN products p ON p.result_id=r.id WHERE p.state NOT IN ('replaced','dropped')
@@ -490,7 +491,7 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
 		var r Result
 		var p Product
 		var created, changed, made, updated string
-		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &created, &changed, &made, &updated, &p.Thread, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Excluded); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &created, &changed, &r.Guessed, &made, &updated, &p.Thread, &p.Mission, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Excluded); err != nil {
 			return nil, err
 		}
 		if len(list) == 0 || list[len(list)-1].ID != r.ID {

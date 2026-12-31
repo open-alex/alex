@@ -4910,6 +4910,7 @@ msgstr "Brought \"{0}\" back"
 
 #: src/components/chat/EditSaid.tsx
 #: src/components/chat/WorktreeDrawer.tsx
+#: src/components/home/DeskActions.tsx
 #: src/components/home/DeskControls.tsx
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
@@ -6422,6 +6423,7 @@ msgstr "Full access"
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 msgstr "Full Access lets executors run commands and read or write files your account can access. Remove executors or models you do not trust under Models."
 
+#: src/components/home/DeskActions.tsx
 #: src/components/home/Steps.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "完成"
@@ -7625,6 +7627,11 @@ msgstr "Delivered"
 msgid "已选 {0} 个仓库"
 msgstr "{0, plural, one {{0} repository} other {{0} repositories}} selected"
 
+#. placeholder {0}: selected.length
+#: src/components/home/DeskActions.tsx
+msgid "已选 {0} 件"
+msgstr "{0} selected"
+
 #: src/components/home/Ways.tsx
 msgid "已选择"
 msgstr "Chosen"
@@ -8114,6 +8121,10 @@ msgstr "Clear for good"
 #: src/pages/KnowledgePage.tsx
 msgid "彻底清理回收区记录？"
 msgstr "Clear this trash record for good?"
+
+#: src/components/home/DeskList.tsx
+msgid "待你看"
+msgstr "For review"
 
 #: src/components/Continuation.tsx
 msgid "待你验收"
@@ -8902,6 +8913,10 @@ msgstr "Link in bulk"
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "批量升级"
 msgstr "Batch update"
+
+#: src/components/home/DeskActions.tsx
+msgid "批量处理"
+msgstr "Select items"
 
 #: src/pages/ChannelsPage.tsx
 msgid "批量导入最小权限，事件订阅选「长连接接收」"
@@ -9742,6 +9757,7 @@ msgstr "Undo"
 #: src/components/chat/FoldedText.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/AnswerRow.tsx
+#: src/components/home/DeskList.tsx
 #: src/components/home/Failed.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
@@ -9956,6 +9972,10 @@ msgstr "Edit: {0}"
 #: src/components/chat/EditSaid.tsx
 msgid "改这句话"
 msgstr "Edit this message"
+
+#: src/components/home/DeskActions.tsx
+msgid "放下"
+msgstr "Set aside"
 
 #: src/components/chat/HandoverCard.tsx
 msgid "放了很久的这些，还做不做"
@@ -10687,6 +10707,10 @@ msgstr "Somebody asks: “{0}”"
 msgid "有任务占用，尚未匹配到对话"
 msgstr "Slots are in use. No matching conversation yet."
 
+#: src/lib/desk.ts
+msgid "有叫醒"
+msgstr "Scheduled to resume"
+
 #: src/components/home/Publishing.tsx
 msgid "有对话在等"
 msgstr "A chat is waiting"
@@ -11188,6 +11212,7 @@ msgid "查看仓库清单"
 msgstr "View repository list"
 
 #. placeholder {0}: it.title
+#: src/components/home/DeskList.tsx
 #: src/components/home/TaskPane.tsx
 msgid "查看任务：{0}"
 msgstr "View task: {0}"
@@ -12168,7 +12193,9 @@ msgstr "Could not save: {0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
+#: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -12412,6 +12439,7 @@ msgstr "No visible subdirectories."
 msgid "没有可选的模型"
 msgstr "No models to pick from"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 msgid "没有在做的"
 msgstr "Nothing in progress"
@@ -14401,6 +14429,7 @@ msgid "统一权限 × 推理强度翻译矩阵"
 msgstr "Permission × effort translation matrix"
 
 #: src/components/chat/BrokenOff.tsx
+#: src/components/home/DeskActions.tsx
 #: src/lib/useGoOn.ts
 #: src/pages/ChatPage.tsx
 #: src/pages/OverviewPage.tsx
@@ -16829,6 +16858,7 @@ msgstr "Done"
 msgid "选它在哪个目录里做"
 msgstr "Choose the directory it works in"
 
+#: src/components/home/DeskActions.tsx
 #: src/pages/ProfilePicks.tsx
 msgid "选择"
 msgstr "Choose"

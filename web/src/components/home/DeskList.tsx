@@ -1,11 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import type { DeskMatter } from "@/api/client";
+import type { DeskMatter, ProgressItem } from "@/api/client";
+import { DeleteMission } from "@/components/DeleteMission";
 import { AgentInbox } from "@/components/affect/agent-inbox";
 import { Icon } from "@/components/look/Icon";
-import { clockTime, waitTime } from "@/lib/workStatus";
-import { deskDetail, deskGroups } from "@/lib/desk";
+import { clockTime, goesOn, waitTime } from "@/lib/workStatus";
+import { deskDetail, deskNames } from "@/lib/desk";
+import { useDeskActions } from "./DeskActions";
 import type { useWork } from "./Side";
 
 type Work = ReturnType<typeof useWork>;
@@ -13,13 +15,17 @@ type State = DeskMatter["state"];
 
 /** The Hub groups by identity before we count or fold. All buttons still
  * belong to their original conversations, even when a topic holds several. */
-export function DeskList({ work, items, actions }: { work: Work; items: DeskMatter[]; actions: ReactNode[] }) {
+export function DeskList({ work, items, actions = [], live }: { work: Work; items: DeskMatter[]; actions?: ReactNode[]; live?: (controls: (item: ProgressItem) => ReactNode) => ReactNode }) {
   const [more, setMore] = useState<State[]>([]);
   const controls = new Map<string, ReactNode[]>();
   const scope = work.topic?.members;
   const only = !!work.topic && work.view === "list";
-  const shown = only ? items.filter((it) => it.thread_id ? scope?.threads.includes(it.thread_id) : it.mission_id && scope?.missions?.includes(it.mission_id)) : items;
-  work.owner.rows.forEach(({ item }, i) => {
+  const inInbox = new Set(live ? [...work.waits, ...work.owner.rows.map(row => row.item)].map(it => it.matter) : []);
+  const scoped = only ? items.filter((it) => it.thread_id ? scope?.threads.includes(it.thread_id) : it.mission_id && scope?.missions?.includes(it.mission_id)) : items;
+  const shown = live ? scoped.filter(it => it.state !== "doing" && !inInbox.has(it.id)) : scoped;
+  const settle = useDeskActions(work, scoped);
+  const byId = new Map(scoped.map(it => [it.id, it]));
+  if (!live) work.owner.rows.forEach(({ item }, i) => {
     if (!item.matter) return;
     const list = controls.get(item.matter) ?? [];
     list.push(actions[i]);
@@ -37,47 +43,52 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
       <Icon name="chev" className="xs" />
     </>;
     return (
-      <div key={it.id} data-desk-matter={it.id} data-state={it.state} className="ax-task-row">
+      <div key={it.id} data-desk-matter={it.id} data-progress-card={it.state === "idle" || undefined} data-state={it.state} className="ax-task-row">
         {buttons?.length === 1 ? buttons[0] : buttons?.length ?
           <details open={it.state === "owner"}>
             <summary className="ax-task-label">{it.title}<span>{t`${buttons.length} 项操作`}</span></summary>
             {buttons}
           </details> : it.mission_id && !it.result_id ?
-          <button className="ax-task-link" onClick={() => work.pick({ id: it.mission_id!, thread: it.thread_id })}>{label}</button> :
+          <button className="ax-task-link" aria-label={t`查看任务：${it.title}`} onClick={() => work.pick({ id: it.mission_id!, thread: it.thread_id, fromList: only ? "list" : "all" })}>{label}</button> :
           <Link className="ax-task-link" href={path}>{label}</Link>}
+        {settle.controls(it)}
+        {it.state === "idle" && it.mission_id && <DeleteMission id={it.mission_id} title={it.title} icon="side" />}
       </div>
     );
   }
 
-  function group({ state, name, items: all }: ReturnType<typeof deskGroups>[number]) {
+  function group(state: State, name: string, all: DeskMatter[], nested?: ReactNode, extra = 0) {
+    const expanded = more.includes(state);
+    const visible = expanded ? all : all.slice(0, 5);
+    const toggle = all.length > 5 && <button type="button" className="hm-to ax-task-rest" aria-expanded={expanded}
+      onClick={() => setMore(expanded ? more.filter(key => key !== state) : [...more, state])}>
+      {expanded ? t`收起` : t`查看全部 · ${all.length}`}
+    </button>;
     if (state === "owner") return (
       <AgentInbox key={state} title={name} count={all.length} data-owner-card>
-        <div className="ui-ai__cards">{all.map(row)}</div>
+        <div className="ui-ai__cards">{visible.map(row)}</div>{toggle}
         {!all.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
       </AgentInbox>
     );
-    if (!all.length) return null;
-    const visible = more.includes(state) || state === "doing" ? all : all.slice(0, 5);
-    const rows = <>
-      {visible.map(row)}
-      {visible.length < all.length && <button type="button" className="hm-to ax-task-rest" onClick={() => setMore([...more, state])}>{t`查看全部 · ${all.length}`}</button>}
-    </>;
-    if (state === "unverified") return (
-      <details key={state} data-task-group={state} className="ax-task-other">
-        <summary className="ax-task-label"><Icon name="chev" className="xs" />{name}<span>{all.length}</span></summary>
-        {rows}
+    if (!all.length && !extra) return state === "doing" ?
+      <p key={state} className="companion-quiet-note ax-task-none" data-doing-card>{t`没有在做的`}</p> : null;
+    return (
+      <details key={state} open={state !== "unverified"} data-task-group={state} className="ax-task-other" data-doing-card={state === "doing" || undefined}>
+        <summary className="ax-task-label"><Icon name="chev" className="xs" />{name}<span>{all.length + extra}</span></summary>
+        {visible.map(row)}{toggle}{nested}
       </details>
     );
-    return (
-      <section key={state} data-task-group={state} data-doing-card={state === "doing" || undefined} aria-label={name}>
-        <div className="ax-task-label"><i aria-hidden="true" />{name}<span>{all.length}</span></div>
-        {rows}
-      </section>
-    );
   }
+  const names = deskNames();
+  const review = shown.filter(it => it.state === "replied" || it.state === "delivered" && !it.released);
+  const unverified = shown.filter(it => it.state === "unverified");
+  const receipts = shown.filter(it => it.released);
   return (
     <div className="ax-tasks" data-task-view="list">
-      <div className="ax-tasks-top"><span>{t`任务清单`}</span><Link href="/progress" className="hm-to">{t`打开事项页`}</Link></div>
+      <div className="ax-tasks-top">{work.data?.home ?
+        <button className="hm-to ax-task-rest" onClick={() => work.pick("list")}>{t`任务清单`}</button> :
+        <span>{t`任务清单`}</span>}{settle.batch}<Link href="/progress" className="hm-to">{t`打开事项页`}</Link></div>
+      {settle.errors.length > 0 && <div role="alert">{settle.errors.map((error, i) => <p key={i}>{error}</p>)}</div>}
       {work.topic && <div className="ax-task-scope">
         <div role="group" aria-label={t`任务范围`}>
           <button aria-pressed={only} onClick={() => work.pick("list")}>{t`当前话题`}</button>
@@ -85,7 +96,19 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
         </div>
         {only && <span>{work.topic.title}</span>}
       </div>}
-      {only && !shown.length ? <p role="status">{work.topic?.loading ? t`加载中…` : t`当前话题暂无任务`}</p> : deskGroups(shown).map(group)}
+      {only && !shown.length ? <p role="status">{work.topic?.loading ? t`加载中…` : t`当前话题暂无任务`}</p> : <>
+        {live?.(item => {
+          const it = item.matter && byId.get(item.matter);
+          return it && settle.controls(it, goesOn(item));
+        }) ?? <>
+          {group("owner", names.owner, shown.filter(it => it.state === "owner"))}
+          {group("doing", names.doing, shown.filter(it => it.state === "doing"))}
+        </>}
+        {group("waiting", names.waiting, shown.filter(it => it.state === "waiting"))}
+        {group("failed", t`没做完`, shown.filter(it => ["failed", "idle", "undelivered"].includes(it.state)))}
+        {group("replied", t`待你看`, review, group("unverified", names.unverified, unverified), unverified.length)}
+        {group("delivered", names.delivered, receipts)}
+      </>}
     </div>
   );
 }

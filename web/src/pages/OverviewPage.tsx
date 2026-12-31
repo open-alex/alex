@@ -220,7 +220,7 @@ export function OverviewPage() {
       <Look side={<Side work={work} releases={releases} />} sideName={t`等你和正在做`} waiting={work.decisions.length} open={panel} onOpened={() => setPanel(false)}>
         <DeskTrace.Provider value={process}>
         <section className="companion-talk-stage" data-look="prose" data-phone-talk={phone || undefined} data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={empty || undefined} data-has-banner={!!notices || !!matter || undefined} {...handlers}>
-          {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick("list"); setPanel(true); }} />}
+          {phone && <PhoneTop alex={alex} devices={devices} tasks={() => { work.pick(!matter && typeof work.view !== "string" && (!work.data || work.data.home) ? null : "list"); setPanel(true); }} />}
           <Slides of={line.of} ms={240} fresh still find={inSight}>
             <Timeline
               key={line.of}

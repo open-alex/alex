@@ -1,0 +1,82 @@
+import { t } from "@lingui/core/macro";
+import { useState } from "react";
+import { api, type DeskMatter } from "@/api/client";
+import { useRefreshWork } from "@/components/MissionActions";
+import type { useWork } from "./Side";
+
+type Action = "complete" | "shelve" | "continue";
+const eligible = (it: DeskMatter) => !["owner", "doing"].includes(it.state) && !it.released && !!(it.revision || it.input || it.result_id);
+const key = (it: DeskMatter) => [it.id, it.input, it.revision, it.since].join("/");
+
+export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatter[]) {
+  const [selection, select] = useState<string[] | null>(null);
+  const [busy, pending] = useState(false);
+  const [errors, report] = useState<string[]>([]);
+  const refresh = useRefreshWork();
+  // Keep a selection attached to exactly the version that was on screen.
+  const selected = items.filter(it => eligible(it) && selection?.includes(key(it)));
+
+  async function run(it: DeskMatter, action: Action) {
+    const id = it.mission_id;
+    if (action === "continue") {
+      if (it.thread_id) return work.onGoOn(it.thread_id);
+      if (id) await api.instructMission(id, { instruction: t`继续`, request_id: crypto.randomUUID(), resume: true });
+    } else if (id && it.revision) {
+      // Never confirm criteria unseen. The existing review pane handles those.
+      const wait = work.data?.waiting.find(w => w.matter === it.id);
+      await api.changeMission(id, it.revision, {
+        action, checked: action === "complete" ? [] : undefined, expected_input: it.input ?? "", expected_wait: wait?.wait_id,
+      });
+    } else if (it.result_id) {
+      await api.changeResult(it.result_id, { closed: action === "complete" ? "done" : "dropped" });
+    } else if (it.thread_id && it.input) {
+      await api.changeThread(it.thread_id, { settle: action, input: it.input });
+    }
+  }
+
+  async function apply(rows: DeskMatter[], action: Action) {
+    if (busy || !rows.length) return;
+    pending(true);
+    report([]);
+    const failed: string[] = [];
+    const retry: string[] = [];
+    try {
+      for (const it of rows) {
+        try { await run(it, action); }
+        catch (error) {
+          failed.push(it.title + " · " + (error as Error).message);
+          retry.push(key(it));
+        }
+      }
+      await refresh();
+      report(failed);
+      select(selection && retry.length ? retry : null);
+    } finally { pending(false); }
+  }
+
+  const close = (rows: DeskMatter[]) => <>
+    <button type="button" disabled={busy || !rows.length} onClick={() => void apply(rows, "complete")}>{t`完成`}</button>
+    <button type="button" disabled={busy || !rows.length} onClick={() => void apply(rows, "shelve")}>{t`放下`}</button>
+  </>;
+  const batch = items.some(eligible) && (selection ?
+    <div className="ax-desk-acts" data-desk-batch>
+      <span>{t`已选 ${selected.length} 件`}</span>{close(selected)}
+      <button type="button" disabled={busy} onClick={() => select(null)}>{t`取消`}</button>
+    </div> :
+    <button type="button" className="hm-to ax-task-rest" disabled={busy} onClick={() => select([])}>{t`批量处理`}</button>);
+  function controls(it: DeskMatter, hasContinue = false) {
+    if (!eligible(it)) return null;
+    const id = key(it);
+    return <div className="ax-desk-acts">
+      {selection ? <label>
+        <input type="checkbox" aria-label={it.title} checked={selection.includes(id)} disabled={busy}
+          onChange={e => select(e.target.checked ? [...selection, id] : selection.filter(k => k !== id))} />
+        {t`选择`}
+      </label> : <>
+        {close([it])}
+        {!hasContinue && (it.thread_id || it.revision) && <button type="button" disabled={busy} onClick={() => void apply([it], "continue")}>{t`继续`}</button>}
+      </>}
+    </div>;
+  }
+  return { batch, controls, errors };
+}

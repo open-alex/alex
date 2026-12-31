@@ -21,6 +21,7 @@ type Result struct {
 	Thread  domain.ThreadID  `json:"thread_id"`            // the conversation that it began in
 	Mission domain.MissionID `json:"mission_id,omitempty"` // that he set up for it, if he did
 	Closed  string           `json:"closed,omitempty"`     // by his word: ResultDone or ResultDropped
+	Guessed bool             `json:"-"`                    // generated for a product, not a separately named result
 	Reached bool             `json:"-"`                    // the mission is completed
 	Project string           `json:"project_id,omitempty"`
 	At      time.Time        `json:"at"`
@@ -146,7 +147,7 @@ func (s *Store) ChangeResult(ctx context.Context, id string, title, closed *stri
 }
 
 // What is only what he set up goes out of his lists with the mission that he deletes.
-const notPutAway = ` AND NOT EXISTS(SELECT 1 FROM missions gone WHERE gone.id=r.mission_id AND gone.status='archived' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id))`
+const notPutAway = ` AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=r.mission_id AND ` + missionState + `='archived' AND NOT EXISTS(SELECT 1 FROM products WHERE result_id=r.id))`
 
 // Results lists them, the latest first, or only one. What others brought about is not his.
 func (s *Store) Results(ctx context.Context, id string) ([]Result, error) {
