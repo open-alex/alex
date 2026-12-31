@@ -35,6 +35,13 @@ export const useWorkStatus = (enabled = true) =>
     queryFn: api.progress,
   });
 
+/** Only the Hub knows how long this execution has gone without progress. */
+export function useTurnDelay(thread: string, active: boolean) {
+  const { data } = useWorkStatus(active);
+  if (!active || !data) return "";
+  return [...data.doing, ...data.owner].find(it => it.thread_id === thread && it.delay)?.delay?.text ?? "";
+}
+
 /** 等他的有哪几件，没做完、他还没说怎么办的也在里面。哪一处写「等你」几件，都数这一份。 */
 export const forOwner = (data?: ProgressSnapshot) => [...(data?.owner ?? []), ...(data?.interrupted ?? [])];
 /** 总台只数确实要本人操作的事项。中断仍有重试入口，单列在失败里。 */
@@ -51,6 +58,7 @@ export const waitLine = (wait: WaitInfo) =>
 
 /** 一件事现在怎么样，只写一句。正在做的写执行器最近说的，没说过就只写正在做，从不写它在跑哪条命令。 */
 export function stateLine(item: ProgressItem, wait?: WaitInfo) {
+  if (item.delay) return item.delay.text;
   if (wait?.state === "waiting" && !wait.broke && item.phase === "waiting") return waitLine(wait);
   if (item.outcome) return item.outcome;
   if (item.phase === "replied" && item.mission_id) return t`已回复，没有独立核对过`;
