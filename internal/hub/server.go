@@ -1058,23 +1058,10 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	h.mu.Unlock()
 	if other != "" && reuseExisting && owner && req.firing == nil && req.missionItemID == "" && req.switchedFrom == "" &&
 		req.onlyTool == "" && req.controlNotice == "" && len(req.together) <= 1 && h.localProfileAllowed(ctx, th) {
-		// Keep the reservation while asking the device. Never hold h.mu across an RPC.
-		state := checkoutState(ctx, h, node.ID, workdir)
-		if writer := h.slots.writer(node.ID, wdKey, sess.ID); writer != "" {
-			other = writer
-		}
-		if (state == "clean" || state == "untracked") && resumesInCopy(harness) && sess.CLISessionRef != "" && h.reserved(wdKey, other) {
-			_, title := usingDirectory(ctx, h, other)
-			fromCommit = state == "clean"
-			if fromCommit {
-				copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。%s", title, say.T(copyReturn))
-			} else {
-				copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。副本带上了当时未跟踪的新文件，可能还没写完。%s", title, say.T(copyReturn))
-			}
+		copyNotice, fromCommit, alternative = aroundWriter(ctx, h, sess, harness, node.ID, workdir, other)
+		if copyNotice != "" {
 			wtMode, exclusiveKey = "auto", ""
 			h.releaseWorkdir(sess.ID)
-		} else if state != "" {
-			alternative = &copyOption{fresh: !resumesInCopy(harness) || sess.CLISessionRef == ""}
 		}
 	}
 	if !reuseExisting {
