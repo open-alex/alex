@@ -14,7 +14,7 @@ import (
 // The classifier may describe intent. Only structured settings can name
 // the checkout, and no answer can turn a write request into a read.
 func requiresQueue(req SendRequest) bool {
-	return req.WriteIntent || len(req.AssetIDs)+len(req.Labels)+len(req.Mentions) != 0 ||
+	return req.PickedNode || len(req.Nodes) != 0 || req.CWD == "." || req.WriteIntent || len(req.AssetIDs)+len(req.Labels)+len(req.Mentions) != 0 ||
 		req.Quote != "" || req.Fork != "" || req.quoted != nil || req.Side || req.ForceNewSession ||
 		req.MissionID != "" || req.AgentName != "" || req.PersonaName != ""
 }

@@ -79,6 +79,10 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 		return false
 	}
 	picked, selected := req.Tier, ""
+	last, readErr := h.store.GetLatestSessionByThread(ctx, tid)
+	if readErr == nil {
+		picked = cmp.Or(picked, last.Tier)
+	}
 	req.Harness, req.Model, req.Effort, req.Tier = domain.HarnessKind(id), "", "", ""
 	for _, t := range h.GetModelTiers(ctx) {
 		i := slices.IndexFunc(t.Candidates, func(c domain.ModelCandidate) bool { return c.Harness == req.Harness })
@@ -90,7 +94,7 @@ func goWith(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID, 
 			req.Model, req.Effort = t.Candidates[i].Model, t.Candidates[i].Effort
 		}
 	}
-	if last, err := h.store.GetLatestSessionByThread(ctx, tid); err == nil && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
+	if readErr == nil && !req.PickedNode && nodeNamed(ctx, h, req.NodeName) == last.NodeID {
 		req.NodeName = "" // the page repeats where the conversation is
 	}
 	// He named the executor, not its first model. Stay within the chosen
@@ -143,18 +147,4 @@ func offerOther(ctx context.Context, h *Hub, req SendRequest, res SendResult) Se
 		res.Notice = strings.TrimSpace(res.Notice + "\n\n" + say.T("没有换执行器。想换成 %s 的话，说一声「用 %s 来做」。", name, name))
 	}
 	return res
-}
-
-// whereItRuns finds the device on which a conversation goes on with another
-// executor: the one it is on, or one that has it.
-func whereItRuns(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) error {
-	if req.Harness == "" || req.Harness == last.Harness || req.Tier != "" || len(req.Nodes) > 0 || nodeNamed(ctx, h, req.NodeName) != "" {
-		return nil
-	}
-	n, err := h.nodes.SelectNode(ctx, last.NodeID, req.Harness, req.Labels, nil)
-	if err != nil {
-		n, err = selectNow(ctx, h, "", req.Harness, req.Labels, nil)
-	}
-	req.NodeName = string(n.ID)
-	return err
 }

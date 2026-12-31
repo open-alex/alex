@@ -170,10 +170,21 @@ type ProjectDirResult struct {
 	Made     bool                `json:"made,omitempty"`     // Make had to make it
 }
 
+// CheckoutState is requested only for a cross-device handoff. Remote is
+// the sanitized identity used by the inventory, never a raw URL.
+type CheckoutState struct {
+	Remote string `json:"remote,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Head   string `json:"head,omitempty"`
+	Dirty  bool   `json:"dirty,omitempty"`
+}
+
 type WorkdirInfo struct {
-	Dir     string `json:"dir"`
-	GitRoot string `json:"git_root,omitempty"`
-	Exists  *bool  `json:"exists,omitempty"` // left out by a device that does not look
+	Compare  bool           `json:"compare,omitempty"`
+	Checkout *CheckoutState `json:"checkout,omitempty"`
+	Dir      string         `json:"dir"`
+	GitRoot  string         `json:"git_root,omitempty"`
+	Exists   *bool          `json:"exists,omitempty"` // left out by a device that does not look
 	// Repository is the git directory that all worktrees of a repository share.
 	Repository string `json:"repository,omitempty"`
 }

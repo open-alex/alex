@@ -53,10 +53,11 @@ type stopDevice struct {
 	alone   bool                // its Claude has a login that is only for the owner
 	looksUp chan struct{}       // holds back what it finds in a directory
 	dirs    []string            // the directories it has, if it can tell
-	git     bool                // they are repositories
-	shared  string              // or worktrees of the one with this git directory
-	changed []string            // the copies on it with something that is not in his directory, if it can tell
-	leaves  bool                // it goes as soon as it has told of a directory
+	tree    *protocol.CheckoutState
+	git     bool     // they are repositories
+	shared  string   // or worktrees of the one with this git directory
+	changed []string // the copies on it with something that is not in his directory, if it can tell
+	leaves  bool     // it goes as soon as it has told of a directory
 	repos   []protocol.RepositoryIdentity
 	answer  func(protocol.WireMessage) any // what it says to anything else it knows
 	runs    []domain.HarnessKind
@@ -236,7 +237,8 @@ func (d *stopDevice) read(c *websocket.Conn, ready chan struct{}) {
 			if d.git {
 				root = asked.Dir
 			}
-			reply.Result = json.RawMessage(fmt.Sprintf(`{"dir":%q,"exists":%t,"git_root":%q,"repository":%q}`, asked.Dir, slices.Contains(d.dirs, asked.Dir), root, d.shared))
+			exists := slices.Contains(d.dirs, asked.Dir)
+			reply.Result, _ = json.Marshal(protocol.WorkdirInfo{Dir: asked.Dir, Exists: &exists, GitRoot: root, Repository: d.shared, Checkout: d.tree})
 			if d.leaves {
 				d.send(reply, nil)
 				_ = c.CloseNow()

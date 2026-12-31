@@ -176,6 +176,21 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 	case req.missionItemID != "":
 		return SendResult{}, say.Errorf("关联对话仍在执行")
 	}
+	// Keep an unresolved environment choice in the composer. An accepted
+	// change waits for the running turn and is checked again when it starts.
+	if req.FromChatPage && ownWords(ctx, h, req) && (req.PickedNode || len(req.Nodes) > 0 || req.Harness != "" && req.Harness != own.Harness) {
+		if !req.PickedNode && len(req.Nodes) == 1 {
+			req.NodeName = string(req.Nodes[0])
+		}
+		check := req
+		check.PermissionMode = tierOf(ctx, h, check)
+		if err := whereItRuns(ctx, h, &check, own); err != nil {
+			return SendResult{}, err
+		}
+		if _, err := mappedDirectory(ctx, h, &check, own); err != nil {
+			return SendResult{}, err
+		}
+	}
 	// Cap relayed words before saving them. A later grant or a change of
 	// device must not let them join a wider turn when the queue drains.
 	if req.placed && req.PermissionMode == domain.PermBypass && !req.by.PickedFull {
@@ -350,7 +365,7 @@ func asBefore(ctx context.Context, h *Hub, req SendRequest, last domain.Session)
 	}
 	on, _ := h.store.GetNode(ctx, next.NodeID)
 	next.Effort = effortOn(on, next.Harness, next.Model, pick(req.Effort, last.Effort))
-	if req.Tier == "" && len(req.Labels) == 0 && !req.ForceNewSession && whyOther(last, next) == "" {
+	if !req.PickedNode && req.Tier == "" && len(req.Labels) == 0 && !req.ForceNewSession && whyOther(last, next) == "" {
 		req.NodeName, req.Harness, req.Model, req.Effort, req.CWD = "", "", "", "", ""
 	}
 	return req

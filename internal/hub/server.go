@@ -337,6 +337,9 @@ type SendRequest struct {
 	transfer             *store.FollowupTransfer // consumed atomically by queueTurn
 	answers              bool                    // his answer to what Alex asked about the work under way
 	afterQuota           []quotaPart             // already done for the same request before waiting
+	PickedNode           bool                    `json:"picked_node,omitempty"`    // explicitly selected, even if unchanged
+	ConfirmedHost        bool                    `json:"confirmed_host,omitempty"` // answer to a host choice
+	CWDNode              string                  `json:"cwd_node,omitempty"`       // device on which a directory was selected
 	FromChatPage         bool                    `json:"from_chat_page,omitempty"` // UI origin only; never grants access
 	Recognition          *projectRecognition     `json:"project_recognition,omitempty"`
 	saidAt               string                  // where the owner said what is now handed to another executor
@@ -1801,7 +1804,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, req.AutoRoute && req.ThreadID == "") // refreshing the page must not drop what it sent
 		if err != nil {
-			http.Error(w, notSent(h, r, err), notTaken(err))
+			sendFailure(w, r, h, err)
 			return
 		}
 		if res.ThreadID != "" {
@@ -1822,7 +1825,7 @@ func routes(h *Hub) *http.ServeMux {
 		}
 		res, err := h.submitWeb(r.WithContext(context.WithoutCancel(r.Context())), req, true)
 		if err != nil {
-			http.Error(w, notSent(h, r, err), notTaken(err))
+			sendFailure(w, r, h, err)
 			return
 		}
 		if res.ThreadID != "" {

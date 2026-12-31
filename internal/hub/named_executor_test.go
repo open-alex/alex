@@ -283,6 +283,15 @@ func TestTheNamedExecutorMayBeOnAnotherDevice(t *testing.T) {
 		a := inPage(t, h, "", "查一下登录为什么慢", map[string]any{"node": name})
 		tc.from.rest(1)
 		d.names("让 Pi 去改", 1)
+		if tc.from != tc.to {
+			refused := refusedAt(t, h, map[string]any{"thread_id": a.ThreadID, "node": name, "prompt": "让 Pi 去改"})
+			if !strings.Contains(refused, "\"node\":\"a\"") {
+				t.Fatal(refused)
+			}
+			other.none(t)
+			tc.from.noMore(1)
+			name = deviceName(tc.to.id)
+		}
 		if res := inPage(t, h, a.ThreadID, "让 Pi 去改", map[string]any{"node": name}); res.NodeID != tc.to.id || res.Harness != domain.HarnessPi {
 			t.Fatalf("from %s: %+v", name, res)
 		}

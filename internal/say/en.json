@@ -1,4 +1,13 @@
 {
+  " 目前没有可选设备，请稍后再试。": " No devices are available. Try again later.",
+  "换了设备，两边的分支、提交或本地改动不一致，未同步工作区": "the device changed and the branches, commits or local changes differ. The working trees were not synchronized",
+  "另选目录或不带项目": "choose another directory or leave the project behind",
+  "不带项目": "no project",
+  " 请选设备：%s。换机会新开会话，带上摘要，不会复制本地文件。": " Choose a device: %s. Switching starts a new session with a summary. Local files stay behind.",
+  " 当前仍在 %s。": " Still on %s.",
+  "所选设备与消息里指定的执行设备不同。": "The selected device differs from the executor host in your message.",
+  "%s 现在不能用 %s 执行这一轮。": "%s cannot run this turn with %s right now.",
+  "%s 上没有找到与 %s 对应的仓库目录。": "No matching checkout on %s was found for %s.",
   "%d 分钟没有新动静": "No new activity for %d minutes",
   "%d 分钟反复调用同一工具，结果没变": "Same tool call and result for %d minutes",
   "设备已离线 %d 分钟，任务还没结束": "Device offline for %d minutes with work still in progress",

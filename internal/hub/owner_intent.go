@@ -138,7 +138,7 @@ func inDefaultProject(ctx context.Context, h *Hub, req *SendRequest) error {
 		if err != nil || !only {
 			return err
 		}
-		if last = &sess; !req.placed && nodeNamed(ctx, h, req.NodeName) == last.NodeID { // its page says it with every sentence
+		if last = &sess; !req.placed && !req.PickedNode && nodeNamed(ctx, h, req.NodeName) == last.NodeID { // its page says it with every sentence
 			req.NodeName = ""
 		}
 		if req.ProjectID != "" && given(req.CWD) == "" {

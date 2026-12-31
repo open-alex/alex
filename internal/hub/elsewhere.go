@@ -138,26 +138,30 @@ func besides(ctx context.Context, h *Hub, not domain.NodeID, may spots) (spots, 
 }
 
 // copies are those of them that have a directory of that one too: where a
-// project says so, or under the same path. pid may name the project to look in.
+// project or the repository inventory says so. A path alone proves nothing.
 func copies(ctx context.Context, h *Hub, from domain.NodeID, dir, pid string, may spots) (spots, error) {
 	at, err := besides(ctx, h, from, may)
 	if err != nil {
 		return nil, err
 	}
-	known := map[domain.NodeID]bool{}
+
 	for id := range at {
 		there, err := sameRepository(ctx, h, from, dir, id)
-		if there == "" && err == nil {
+		if there == "" && err == nil && pid != "" {
 			there, err = inSameProject(ctx, h, from, dir, id, pid)
 		}
 		if err != nil {
 			return nil, err
 		}
-		known[id], at[id] = there != "", spot{dir: cmp.Or(there, dir)}
+		if there == "" {
+			delete(at, id)
+			continue
+		}
+		at[id] = spot{dir: there}
 	}
 	found, _ := look(ctx, h, at) // one that does not answer cannot take it
 	for id, s := range found {
-		if s.info.Missing() || s.info.Exists == nil && !known[id] {
+		if s.info.Missing() {
 			delete(found, id)
 		}
 	}
@@ -223,6 +227,9 @@ func goesOn(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) 
 		}
 	}
 	if err := ctx.Err(); err != nil || h.nodes.IsOnline(last.NodeID) {
+		if req.Tier != "" && req.switchedFrom == "" {
+			return anyOf([]domain.NodeID{last.NodeID}), err
+		}
 		return nil, err
 	}
 	own, dir := anyOf([]domain.NodeID{last.NodeID}), given(same.CWD)

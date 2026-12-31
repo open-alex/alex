@@ -91,6 +91,9 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 			if at, e := spareContinuation(ctx, h, req, last); at != nil || e != nil {
 				return at, e
 			}
+			if at, err := mappedDirectory(ctx, h, req, last); at != nil || err != nil {
+				return at, err
+			}
 			return goesOn(ctx, h, req, last)
 		}
 	}
@@ -128,6 +131,11 @@ func placeTurn(ctx context.Context, h *Hub, req *SendRequest) (spots, error) {
 		}
 		if err == nil {
 			err = moveAlong(ctx, h, req, last)
+			if err == nil {
+				if at, e := mappedDirectory(ctx, h, req, last); at != nil || e != nil {
+					return at, e
+				}
+			}
 		}
 		if err != nil || may != nil {
 			return may, err
@@ -155,23 +163,73 @@ func moveAlong(ctx context.Context, h *Hub, req *SendRequest, last domain.Sessio
 		// If those that have it are away, the executor here can say so.
 		may, _ = req.Repository.among(ctx, h)
 	}
-	if !may.has(last.NodeID) && atRest(h, last) {
-		n, err := h.nodes.SelectNode(ctx, "", "", nil, may)
+	if !req.PickedNode && !may.has(last.NodeID) && atRest(h, last) {
+		n, err := h.nodes.SelectNode(ctx, "", req.Harness, req.Labels, may)
 		if err != nil {
 			return err
 		}
 		req.NodeName = string(n.ID)
 	}
-	if err := whereItRuns(ctx, h, req, last); err != nil {
-		return err
-	}
+	return whereItRuns(ctx, h, req, last)
+}
+
+// mappedDirectory runs after the spare checkout path has had a chance to
+// supply a verified location. A repeated absolute path never identifies a repo.
+func mappedDirectory(ctx context.Context, h *Hub, req *SendRequest, last domain.Session) (spots, error) {
 	to := nodeNamed(ctx, h, req.NodeName)
-	if to == "" || to == last.NodeID || given(last.CWD) == "" || req.CWD != "" && req.CWD != last.CWD {
-		return nil
+	if to == "" || to == last.NodeID || req.CWD == "." || req.switchedFrom != "" {
+		return nil, nil
 	}
-	dir, err := sameRepository(ctx, h, last.NodeID, last.CWD, to)
-	req.CWD = cmp.Or(dir, last.CWD)
-	return err
+	// A directory typed for the destination is an explicit new binding. Old
+	// clients repeat the previous path and do not identify its device.
+	if req.CWD != "" && (nodeNamed(ctx, h, req.CWDNode) == to || req.CWDNode == "" && req.CWD != last.CWD && len(req.Nodes) == 0) {
+		return nil, nil
+	}
+	source := cmp.Or(req.CWD, last.CWD)
+	if given(source) == "" {
+		return nil, nil
+	}
+	at, different, err := checkoutOn(ctx, h, last, source, to)
+	if err != nil {
+		return nil, err
+	}
+	if at.dir == "" {
+		return nil, chooseHost(ctx, h, *req, last, say.T("%s 上没有找到与 %s 对应的仓库目录。", nameOfDevice(ctx, h, to), source), last.NodeID, to)
+	}
+	if different {
+		req.executorSwitchReason = say.T("换了设备，两边的分支、提交或本地改动不一致，未同步工作区")
+	}
+	req.CWD = at.dir
+	return spots{to: at}, nil
+}
+
+// The inventory authorizes the mapping. Newer devices can also catch a
+// replaced checkout and tell us if a handoff would see different files.
+func checkoutOn(ctx context.Context, h *Hub, last domain.Session, source string, to domain.NodeID) (spot, bool, error) {
+	dir, err := sameRepository(ctx, h, last.NodeID, source, to)
+	if err != nil || dir == "" {
+		return spot{}, false, err
+	}
+	there, err := probeDirectory(ctx, h.nodes, to, dir, true)
+	if err != nil || there.Missing() || there.Checkout != nil && there.GitRoot == "" {
+		return spot{}, false, nil
+	}
+	at := spot{dir: dir, info: &there}
+	if there.Checkout == nil || !h.nodes.IsOnline(last.NodeID) {
+		return at, false, nil
+	}
+	here, err := probeDirectory(ctx, h.nodes, last.NodeID, source, true)
+	if err != nil || here.Missing() {
+		return spot{}, false, nil
+	}
+	a, b := here.Checkout, there.Checkout
+	if a == nil {
+		return at, false, nil
+	}
+	if here.GitRoot == "" || a.Remote != b.Remote {
+		return spot{}, false, nil
+	}
+	return at, a.Dirty || b.Dirty || a.Branch != b.Branch || a.Head != b.Head || last.WorktreePath != "", nil
 }
 
 // sameRepository finds a directory of one device on another one, if a project
@@ -391,7 +449,9 @@ func successors(ctx context.Context, h *Hub, sess domain.Session) (spots, error)
 			if err != nil {
 				return nil, err
 			}
-			at[n.ID] = spot{dir: cmp.Or(dir, sess.CWD)}
+			if dir != "" {
+				at[n.ID] = spot{dir: dir}
+			}
 		}
 	}
 	found, _ := look(ctx, h, at) // one that does not answer cannot take over

@@ -291,30 +291,15 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 			}
 			open = open || nodeNamed(ctx, h, req.NodeName) == last.NodeID
 			_, only, _ := onlyLookedBack(ctx, h, tid)
-			open, begins = open && atRest(h, last), begins && only
+			open, begins = (open || req.PickedNode) && atRest(h, last), begins && only
 			loose, here = open && given(last.CWD) == "" && req.CWD == "", last.NodeID
 		}
 	}
 	const most = 40
 	var devices, projects []decide.Spot
 	p.devices, p.projects = map[string]domain.NodeID{}, map[string]string{}
-	if nodes, err := h.store.ListNodes(ctx); err == nil && open && len(nodes) > 1 && len(nodes) <= most {
-		for i, n := range nodes {
-			d := decide.Spot{ID: fmt.Sprintf("D%d", i+1), Name: n.Name, Known: aliases(n)}
-			if h.isLocalNode(ctx, n.ID) {
-				d.Known = append(d.Known, "本机", "the machine Alex runs on")
-			}
-			for k, v := range n.Labels {
-				switch {
-				case k == "host" && v != n.Name:
-					d.Known = append(d.Known, v)
-				case k != aliasLabel && k != "host" && k != "local" && v != "":
-					d.Has = append(d.Has, k+"="+v)
-				}
-			}
-			slices.Sort(d.Has)
-			devices, p.devices[d.ID] = append(devices, d), n.ID
-		}
+	if open {
+		devices, p.devices = deviceSpots(ctx, h)
 	}
 	if all, err := h.store.ListProjects(ctx); err == nil && begins && len(all) <= most {
 		for i, one := range all {
@@ -341,6 +326,30 @@ func placesToName(ctx context.Context, h *Hub, req SendRequest, tid domain.Threa
 		p.asked = append(p.asked, whoToName(ctx, h, req, tid)...)
 	}
 	return p
+}
+
+// deviceSpots is also used for the next turn of a busy conversation.
+func deviceSpots(ctx context.Context, h *Hub) (devices []decide.Spot, ids map[string]domain.NodeID) {
+	ids = map[string]domain.NodeID{}
+	if nodes, err := h.store.ListNodes(ctx); err == nil && len(nodes) > 1 && len(nodes) <= 40 {
+		for i, n := range nodes {
+			d := decide.Spot{ID: fmt.Sprintf("D%d", i+1), Name: n.Name, Known: aliases(n)}
+			if h.isLocalNode(ctx, n.ID) {
+				d.Known = append(d.Known, "本机", "the machine Alex runs on")
+			}
+			for k, v := range n.Labels {
+				switch {
+				case k == "host" && v != n.Name:
+					d.Known = append(d.Known, v)
+				case k != aliasLabel && k != "host" && k != "local" && v != "":
+					d.Has = append(d.Has, k+"="+v)
+				}
+			}
+			slices.Sort(d.Has)
+			devices, ids[d.ID] = append(devices, d), n.ID
+		}
+	}
+	return devices, ids
 }
 
 // aliasLabel holds what else the owner calls a device.
@@ -382,7 +391,7 @@ func (p nameable) heed(req *SendRequest, a map[string]decide.Answer) {
 // within placePatience the owner named nothing, and the sentence goes where it
 // would have gone. After two such sentences in a row the next ones do not wait.
 func hearPlace(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID) {
-	if !ownWords(ctx, h, *req) {
+	if !ownWords(ctx, h, *req) || req.ConfirmedHost && req.PickedNode && req.NodeName != "" {
 		return
 	}
 	p := placesToName(ctx, h, *req, tid)
@@ -415,7 +424,16 @@ func saysStop(ctx context.Context, h *Hub, req *SendRequest, tid domain.ThreadID
 	work, _ := talks(ctx, h, []place{{Thread: th, running: true}})
 	q := decide.Halt(bothEnds(req.Prompt, 200), work[0])
 	q.Also = whoToName(ctx, h, *req, tid)
+	var devices map[string]domain.NodeID
+	if req.FromChatPage && !req.ConfirmedHost {
+		choices, ids := deviceSpots(ctx, h)
+		devices = ids
+		q.Also = append(q.Also, decide.Where(choices, nil, bothEnds(req.Prompt, 200))...)
+	}
 	v, ok := inPassing(ctx, h, q, ClassifierCandidate.mayStop, placePatience)
+	if host := devices[decide.Host(v.Also[decide.Device])]; ok && host != "" {
+		req.Nodes = []domain.NodeID{host}
+	}
 	named := goWith(ctx, h, req, tid, v.by, v.Also[decide.Executor])
 	if !ok || v.Choice != decide.Stop {
 		return false
