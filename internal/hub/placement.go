@@ -256,8 +256,27 @@ func samePathOn(ctx context.Context, h *Hub, last domain.Session, dir string, to
 		if err == nil && !here.Missing() && here.Checkout != nil && here.Checkout.Remote != there.Checkout.Remote {
 			return spot{}, nil
 		}
+	} else if there.Checkout != nil {
+		was := knownRemote(ctx, h, last.NodeID, dir)
+		if was != "" && was != there.Checkout.Remote {
+			return spot{}, nil
+		}
 	}
 	return spot{dir: dir, info: &there}, nil
+}
+
+// knownRemote is where the repository of a directory comes from, as the device that is
+// away by now last said.
+func knownRemote(ctx context.Context, h *Hub, node domain.NodeID, dir string) (remote string) {
+	known, _ := h.repoState(ctx)
+	for _, row := range known.Nodes {
+		for _, c := range row.Data.Copies {
+			if row.Node == node && strings.HasPrefix(dir+"/", c.Path+"/") {
+				remote = c.Remote
+			}
+		}
+	}
+	return remote
 }
 
 // sameRepository finds a directory of one device on another one, if a project

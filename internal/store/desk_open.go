@@ -38,6 +38,9 @@ type DeskThread struct {
 // movedAway tells of a sentence x that the owner moved to another conversation.
 const movedAway = `x.external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE r.message_key=x.external_msg_id AND r.moved_to<>'')`
 
+// passedOn tells of a sentence x that was handed to another conversation and is answered there.
+const passedOn = `EXISTS(SELECT 1 FROM system_state p WHERE p.key='` + repeatedKey + `'||x.id)`
+
 const lastRequest = `SELECT x.rowid FROM messages x WHERE x.thread_id=t.id AND x.recalled=0 AND x.replaced_by='' AND NOT (` + movedAway + `)
  AND (x.sender_type='user' AND x.sender_id NOT IN ('handoff','trigger')
  OR x.sender_type='system' AND x.sender_id='hub-control' AND x.external_msg_id LIKE 'desk:%')

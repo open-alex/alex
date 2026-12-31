@@ -245,6 +245,7 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 		has, picked, in string
 		same            bool   // both are known to have the repository
 		remote          string // of what the other one has there
+		away            bool   // the one it was in cannot be asked about its repository
 	}{
 		"the other has it":                             {has: here, same: true, in: here},
 		"the other has a directory of that name":       {has: here},
@@ -253,7 +254,8 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 		"the owner picked it":                          {has: here, picked: "nas", in: here},
 		"the owner picked it, it has a copy":           {has: copied, same: true, picked: "nas", in: copied},
 		"the owner picked it, something else is there": {has: here, picked: "nas", remote: "git.example/team/other"},
-		"the owner picked it, it has not":              {has: "/work/else", picked: "nas"},
+		"the owner picked it, something else is there, the first one is away": {has: here, picked: "nas", remote: "git.example/team/other", away: true},
+		"the owner picked it, it has not":                                     {has: "/work/else", picked: "nas"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -282,6 +284,10 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 				mac.away()
 			} else {
 				changeTask(t, h, "PATCH", id, map[string]any{"target_node": c.picked})
+			}
+			if c.away {
+				onRecord(t, h, map[*stopDevice][]protocol.RepositoryIdentity{mac: {{Path: here, Remote: "git.example/team/oncall"}}})
+				mac.away()
 			}
 			clocked(t, h, evening(0))
 			if c.picked != "" && c.in == "" { // nobody is there to be asked, so the task says why
