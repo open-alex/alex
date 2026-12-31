@@ -126,6 +126,9 @@ func askCommitTitle(ctx context.Context, h *Hub, u store.Uncommitted, tid domain
 // lines, like the language that they are in.
 func hisWay(ctx context.Context, h *Hub, tid domain.ThreadID) []string {
 	var said []string
+	if h.cfg.HomeDir != "" && !sharesProfile(ctx, h, webOwner) {
+		return nil
+	}
 	if p, err := h.readSettings(); err == nil && p.On && p.Preferences != "" {
 		said = append(said, p.Preferences)
 	}

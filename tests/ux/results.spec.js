@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test as base, expect, capture } from "./fixture.js";
+import { test as base, expect, capture, settledPanel } from "./fixture.js";
 import { openBar } from "./home.js";
 
 const test = base.extend({
@@ -112,12 +112,15 @@ for (const width of [390, 1440]) {
     await openBar(page);
     await expect(code).toHaveAttribute("data-state", "delivered");
     await expect(code).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
+    await expect(code).toContainText("还没验证：真手机");
     await capture(page, "desk-live-" + width);
     await page.getByRole("link", { name: "打开事项页" }).click();
     const delivered = page.locator("[data-progress-group=delivered]");
     await expect(delivered).toContainText("结算按钮不再错开");
     await expect(row("结算按钮不再错开")).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
     await expect(row("查清为什么会错开")).not.toContainText("上线前的回复");
+    await expect(row("结算按钮不再错开")).toContainText("还没验证：真手机");
+    await expect(row("查清为什么会错开")).not.toContainText("还没验证");
     await capture(page, "progress-live-" + width);
     await page.goto("/");
     await openBar(page);
@@ -190,3 +193,72 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   await expect(page.locator("[data-result-page] .res-now")).toContainText("已上线");
   await expect(page.getByRole("tabpanel")).toContainText("上线 2.0");
 });
+
+for (const width of [1440, 390]) {
+  test(width + "px 清单列出未验证项，逐条证据与本人勾选分开", async ({ page, request }) => {
+    const title = "核对到货清单", missing = "核实签收数量";
+    const milestones = ["核对品名", "核对数量", "计算合计", missing];
+    const created = await request.post("/api/v1/missions", { data: { title, goal: title, milestones } });
+    const mission = (await created.json()).mission.ID;
+    const unchecked = "仓库没有上传签收单，尚不能核实实际收到的数量，需要收货人提供签收记录。";
+    const report = {
+      result: { title, summary: "两种水果，账面合计 10 件" },
+      products: [{ kind: "finding", title: "库存汇总", note: "青柠 4 件，苹果 6 件", unchecked }],
+      milestones: [
+        { number: 1, evidence: "inventory.txt 有青柠和苹果" },
+        { number: 2, evidence: "第 1 行 4 件，第 2 行 6 件" },
+        { number: 3, evidence: "4 + 6 = 10" },
+        { number: 4, reason: "没验证，缺少签收单" },
+      ],
+    };
+    expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+    const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", mission_id: mission,
+      prompt: "核对库存 [FAKE:TOOL:alex_product:" + JSON.stringify(report) + "]" } });
+    expect(sent.ok()).toBeTruthy();
+    const summary = "执行器自述 · 3/4 条有证据，缺：4. " + missing;
+    await page.setViewportSize({ width, height: 900 });
+    const shots = async (name) => {
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
+        await settledPanel(page.locator("body"));
+        await capture(page, name + "-" + width + "-" + colorScheme);
+      }
+    };
+    await page.goto("/");
+    await openBar(page);
+    const row = page.locator("[data-task-group=replied] [data-desk-matter]").filter({ hasText: title });
+    await expect(row).toContainText(summary);
+    await expect(row).toContainText("还没验证：" + unchecked);
+    await shots("evidence-home");
+    await page.getByRole("link", { name: "打开事项页" }).click();
+    const result = page.locator("[data-progress-board] [data-result]").filter({ hasText: title });
+    await expect(result).toContainText(summary);
+    await expect(result).toContainText("还没验证：" + unchecked);
+    await shots("evidence-progress");
+    await result.click();
+    const evidence = page.locator("[data-milestone-evidence]");
+    await expect(evidence).toContainText(summary);
+    await expect(evidence).toContainText(report.milestones[3].reason);
+    await expect(evidence).not.toContainText("已核对");
+    await expect(page.locator("[data-result-page]")).toContainText(unchecked);
+    await shots("evidence-result");
+    await page.goto("/missions/" + mission);
+    const review = page.locator("[data-mission-review]");
+    await expect(review.locator("[data-milestone-evidence]")).toContainText(summary);
+    await expect(review.locator("label").filter({ hasText: missing })).toContainText(report.milestones[3].reason);
+    await expect(page.locator("[data-mission-review] input:checked")).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: missing, exact: true })).not.toBeChecked();
+    await review.scrollIntoViewIfNeeded();
+    await shots("evidence-review");
+    // An open result and the owner's checklist must both follow the new wording.
+    const changed = await request.post("/api/v1/missions/" + mission + "/revise", {
+      data: { goal: title, milestones: [milestones[2], "核对批次"] },
+    });
+    expect(changed.ok()).toBeTruthy();
+    for (const region of [review, page.locator("[data-result-page]")]) {
+      await expect(region).toContainText("1/2 条有证据，缺：2. 核对批次");
+      await expect(region).toContainText("4 + 6 = 10");
+    }
+  });
+}

@@ -38,9 +38,30 @@ func lately(ctx context.Context, h *Hub, th domain.Thread, limit int) string {
 		in    recappedThread
 		again bool // he said more there later
 	}
+	// Keep the general desk useful for "that earlier conversation", without
+	// forwarding another project's requirements into a known project.
+	filed, err := h.store.FiledThreads(ctx, []domain.ThreadID{th.ID})
+	if err != nil {
+		return ""
+	}
+	project := filed[th.ID].Project
+	if project != "" {
+		ids := []domain.ThreadID{}
+		for _, m := range matters {
+			for _, in := range m.threads {
+				ids = append(ids, in.ID)
+			}
+		}
+		filed, err = h.store.FiledThreads(ctx, ids)
+		if err != nil {
+			return ""
+		}
+	}
 	var said []sentence
 	for _, m := range matters {
-		if slices.ContainsFunc(m.threads, func(in recappedThread) bool { return !onlyHis(ctx, h, in.ID) }) {
+		if slices.ContainsFunc(m.threads, func(in recappedThread) bool {
+			return project != "" && filed[in.ID].Project != project || !onlyHis(ctx, h, in.ID)
+		}) {
 			continue
 		}
 		for i, l := range m.words {

@@ -267,6 +267,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if onHisPage(h, r) {
+					if wait, _ := directoryQueue(r.Context(), h, th); wait != nil {
+						payload["directory_wait"] = wait
+					}
 					if task := deskTaskView(r.Context(), h, tid, msgs); task != nil {
 						payload["desk_task"] = task
 					}
@@ -365,6 +368,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			handoverHTTP(h, w, r, tid)
 			return
 		}
+		if len(parts) == 2 && parts[1] == "use-copy" && r.Method == http.MethodPost {
+			useCopy(h, w, r, tid)
+			return
+		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {
 			interruptThread(h, w, r, tid)
 			return
@@ -405,6 +412,7 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 		Archived  *bool            `json:"archived"`
 		Settle    string           `json:"settle"`
 		Remainder string           `json:"remainder_id"`
+		Version   string           `json:"remainder_version"`
 		Input     domain.MessageID `json:"input"`
 	}
 	if !isOwner(h, r) {
@@ -426,7 +434,7 @@ func changeThread(h *Hub, w http.ResponseWriter, r *http.Request, id domain.Thre
 			return
 		}
 		if change.Remainder != "" {
-			err = h.store.SettleRemainder(r.Context(), id, change.Remainder, change.Settle)
+			err = h.store.SettleRemainder(r.Context(), id, change.Remainder, change.Settle, change.Version)
 		} else {
 			err = h.store.SettleThread(r.Context(), id, change.Input, change.Settle)
 		}

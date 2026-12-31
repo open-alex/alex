@@ -45,17 +45,47 @@ const (
 // newCopy gives a conversation a directory of its own that begins as the owner's
 // is right now, not as it was last committed.
 func newCopy(ctx context.Context, root, dir string) error {
+	return currentCheckout.newCopy(ctx, root, dir)
+}
+
+// A resumed conversation may see another writer's untracked files. Keep
+// their identity in the same snapshot that survives a restart or handoff.
+type copyStart uint8
+
+const (
+	currentCheckout copyStart = iota
+	lastCommit
+	withUntracked
+)
+
+func (startAt copyStart) newCopy(ctx context.Context, root, dir string) (err error) {
+	committed := startAt == lastCommit
 	if why, err := (gitDir{root: root}).special(ctx); err != nil {
 		return err
 	} else if why != "" {
 		return say.Errorf("%s 这个仓库%s，副本里的改动会放不回来，所以没有另开副本。不勾「在副本里改」，或者等这个目录里的另一件做完再说", root, say.T(special[why]))
 	}
-	look := lookAt(ctx, root)
-	head := look.dir(root).head(ctx)
+	// A queued writer leaves other conversations' unfinished files behind.
+	// Snapshot the detached checkout itself so the normal merge still compares
+	// against exactly what this turn saw, even if the original changes meanwhile.
+	source := root
+	if committed {
+		if err = CreateWorktree(ctx, root, dir); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, RemoveWorktree(context.WithoutCancel(ctx), root, dir))
+			}
+		}()
+		source = dir
+	}
+	look := lookAt(ctx, source)
+	head := look.dir(source).head(ctx)
 	if head == "" {
 		return say.Errorf("%s 还没有提交过，没法另开一份副本来改。先提交一次，或者等这个目录里的另一件做完再说", root)
 	}
-	g, tree, done, err := look.whole(ctx, root)
+	g, tree, done, err := look.whole(ctx, source)
 	if err != nil {
 		return err
 	}
@@ -63,6 +93,12 @@ func newCopy(ctx context.Context, root, dir string) error {
 	message := "alex copy"
 	if look.Exact != "" {
 		message = exactCopy
+		if committed {
+			message = committedCopy
+		}
+	}
+	if startAt == withUntracked {
+		message += withDrafts
 	}
 	start, err := g.commit(ctx, tree, message, head)
 	if err != nil {
@@ -70,6 +106,9 @@ func newCopy(ctx context.Context, root, dir string) error {
 	}
 	if _, err := g.run(ctx, "update-ref", refOfCopy(dir), start); err != nil {
 		return err
+	}
+	if committed {
+		return begun(ctx, look.dir(dir), tree, start, message)
 	}
 	if err = CreateWorktree(ctx, root, dir); err == nil {
 		err = look.dir(dir).uncommit(ctx, head, start)
@@ -209,9 +248,11 @@ func (g gitDir) uncommit(ctx context.Context, head, start string) error {
 // What the snapshot of a copy says of itself. One of an older version has none, until
 // some of it has gone to the owner.
 const (
-	exactCopy = "alex copy, byte for byte"
-	olderCopy = "alex older copy"
-	givenSome = ", some of it given to the owner"
+	withDrafts    = ", untracked files for reference"
+	exactCopy     = "alex copy, byte for byte"
+	committedCopy = "alex copy from HEAD, byte for byte" // never refresh from the dirty checkout
+	olderCopy     = "alex older copy"
+	givenSome     = ", some of it given to the owner"
 )
 
 // begun looks at a new copy the way it is looked at later. Should it not hold all
@@ -248,7 +289,7 @@ func (g gitDir) learns(ctx context.Context, start, message string) (tree string,
 	if err != nil {
 		return "", err
 	}
-	if message == exactCopy {
+	if strings.TrimSuffix(message, withDrafts) == exactCopy || message == committedCopy {
 		known, err := g.known(ctx)
 		if err == nil {
 			err = copyIndex(g.index, known)
@@ -418,7 +459,7 @@ func is(c Change) entry  { return c.Is }
 // showCopy lists what the owner's directory does not have yet, and what putting it
 // back does.
 func (s *standing) showCopy(ctx context.Context, out *WorktreeDiff) error {
-	work := s.work(func(p *piece) bool { return !p.in })
+	work := s.work(func(p *piece) bool { return !p.in && p.why != draftOnly })
 	out.Whole, out.Dirty = true, len(s.left()) > 0
 	out.Clash, out.Why = s.clash()
 	all, both, less := s.going()
@@ -685,10 +726,12 @@ func tellWhere(p protocol.DispatchCommandParams, dir, owners, since string) stri
 		said = append(said, fmt.Sprintf("[文件] 用户撤销了这条对话最近一次的改动，那些文件已经改回那之前的样子，你说过做好的可能不在了。你现在在 %s 里做，先看文件现在的样子，再接着做。用户没有要你重做的，不要自己做回去。", dir))
 	}
 	switch {
+	case owners != "" && p.FromCommit:
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。副本从最近一次提交开始，不含原目录 %s 里的未提交改动。之前的路径和文件内容可能已变，先核对，只能改副本。用户可在代码改动里点「%s」。", dir, owners, say.T("应用到原目录")))
 	case owners != "" && p.CopyGoesBack:
 		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s。副本从那个目录当时的样子开始，包括没提交的改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只改副本，不要动用户的目录。本轮普通未提交文件由 Alex 放进用户的目录，无需催用户说「%s」。如果已在副本里提交，按 Git 流程交付，除非用户明确要求，否则不会再复制文件。答案里说改了什么就行，不要说还没有放回去，也不要让用户去放。没跑过测试就如实说没跑过。", dir, owners, say.T("放回去")))
 	case owners != "":
-		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本可能带有别人的未提交改动，只处理本次工作，只改副本，不要动用户的目录。Git 提交、合入和发布都不需要先把文件应用到原目录。按用户授权和项目流程交付，分别核对提交和上线结果。改了文件就如实说明副本和原目录的状态，不要说已经改好了用户的目录，也不要催用户操作。没跑过测试就如实说没跑过。要放回去，用户说一声就行，也可以在对话中点「%s」。只有用户明确要求把文件应用到原目录时，才用 alex_owner_request 的 put_back。需要合并文件时也只在副本里合好，由设备应用。", dir, owners, say.T("应用到原目录")))
+		said = append(said, fmt.Sprintf("[工作目录] 你在一份副本里：%s。用户选的目录是 %s，你的改动还没有到那里。副本可能带有别人的未提交改动，里面可能有别的对话做到一半的东西，不是你改的不要动。只处理本次工作，只改副本，不要动用户的目录。Git 提交、合入和发布都不需要先把文件应用到原目录。按用户授权和项目流程交付，分别核对提交和上线结果。改了文件就如实说明副本和原目录的状态，不要说已经改好了用户的目录，也不要催用户操作。没跑过测试就如实说没跑过。要放回去，用户说一声就行，也可以在对话中点「%s」。只有用户明确要求把文件应用到原目录时，才用 alex_owner_request 的 put_back。需要合并文件时也只在副本里合好，由设备应用。", dir, owners, say.T("应用到原目录")))
 	case since == copyBack:
 		said = append(said, fmt.Sprintf("[工作目录] 你之前那份副本里的改动已经放回用户的目录，副本删了。从现在起直接在用户的目录里做：%s。先看文件现在的样子，再接着做。", dir))
 	case since == copyDropped:

@@ -84,3 +84,44 @@ func TestATurnBeginsAfterTheUndoBeforeIt(t *testing.T) {
 	}
 	r.wantText("read.txt", "one\n")
 }
+
+func TestCopyProbeDistinguishesUntrackedFiles(t *testing.T) {
+	dir, git := repository(t)
+	check := func(want string) {
+		t.Helper()
+		got, err := lookAtDir(t.Context())(protocol.WorkdirInfo{Dir: dir, CheckCopy: true})
+		if err != nil || got.(protocol.WorkdirInfo).CopyState != want {
+			t.Fatalf("status %q: got %+v %v, want %s", git("status", "--porcelain"), got, err, want)
+		}
+	}
+	check("clean")
+	put(t, dir, "new\n M mine.txt", "prototype")
+	writeTreeFile(t, filepath.Join(dir, "sketches", "drawing.txt"), "in progress")
+	check("untracked")
+	git("add", "sketches")
+	check("dirty")
+	git("reset", "-q", "HEAD", "--", "sketches")
+	put(t, dir, "mine.txt", "revised")
+	check("dirty")
+	git("add", "mine.txt")
+	check("dirty")
+	git("restore", "--staged", "--worktree", "mine.txt")
+	git("mv", "mine.txt", "renamed")
+	check("dirty")
+	git("mv", "renamed", "mine.txt")
+	if err := os.Remove(filepath.Join(dir, "mine.txt")); err != nil {
+		t.Fatal(err)
+	}
+	check("dirty")
+	git("restore", "mine.txt")
+	git("checkout", "-qb", "side")
+	put(t, dir, "mine.txt", "side")
+	git("commit", "-qam", "side")
+	git("checkout", "-q", "-")
+	put(t, dir, "mine.txt", "main")
+	git("commit", "-qam", "main")
+	if err := exec.CommandContext(t.Context(), "git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "side").Run(); err == nil || git("ls-files", "-u") == "" {
+		t.Fatal("missing conflict")
+	}
+	check("dirty")
+}

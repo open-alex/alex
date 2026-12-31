@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
@@ -230,5 +231,148 @@ func TestDeskWrapNeedsTheDeviceToOfferIt(t *testing.T) {
 		if got := wrapRows(t, h); (len(got) == 0) != old {
 			t.Fatalf("old %v: %+v", old, got)
 		}
+	}
+}
+
+func TestDeskWrapIssuedReferences(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	start := func(n int, tid domain.ThreadID) protocol.DispatchCommandParams {
+		chat(t, h, "核对场地", map[string]string{"thread_id": string(tid)})
+		cmd := mac.dispatched(n)
+		mac.works(cmd, "work")
+		return cmd
+	}
+	first := start(1, "")
+	if strings.Contains(first.LedgerBlock, "未了结的登记") {
+		t.Fatal("empty list added to prompt")
+	}
+	asks(t, h, first, map[string]any{"action": "wrap", "need_owner": []string{"请定展览日期"}})
+	mac.answers(first, "周六、周日选哪天？")
+	old := wrapRows(t, h)["请定展览日期"]
+	ref := "#" + old.ID[4:12]
+	second := start(2, first.ThreadID)
+	if !strings.Contains(second.LedgerBlock, ref+" need_owner") || !strings.Contains(second.LedgerBlock, old.Title) {
+		t.Fatalf("no reference in dispatch: %s", second.LedgerBlock)
+	}
+	for range 2 {
+		asks(t, h, second, map[string]any{"action": "wrap", "pending": []string{ref + " 确定开放时间", "预订音响"}})
+	}
+	mac.answers(second, "请定开放日，音响由我订。")
+	now := wrapRows(t, h)["确定开放时间"]
+	if now.ID != old.ID || !now.Since.Equal(old.Since) || now.State != resultOwner || len(now.History) != 1 || now.Reply == old.Reply || now.History[0].Reply != old.Reply || now.Quote == "" {
+		t.Fatalf("lost identity, owner or provenance: %+v", now)
+	}
+	if err := h.store.SettleRemainder(t.Context(), first.ThreadID, old.ID, "complete", old.Version); err == nil {
+		t.Fatal("stale tab settled newer version")
+	}
+	other := start(3, "")
+	if strings.Contains(other.LedgerBlock, ref) {
+		t.Fatal("reference crossed threads")
+	}
+	asks(t, h, other, map[string]any{"action": "wrap", "pending": []string{ref + "! 假回执"}})
+	mac.answers(other, "无关")
+	rows := wrapRows(t, h)
+	if len(rows) != 3 || rows[ref+"! 假回执"].State != resultFailed || rows["确定开放时间"].State != resultOwner {
+		t.Fatalf("foreign reference accepted: %+v", rows)
+	}
+	last := start(4, first.ThreadID)
+	asks(t, h, last, map[string]any{"action": "wrap", "pending": []string{ref + "! 开放日已排定"}})
+	mac.answers(last, "排在周日，等你核对。")
+	review := wrapRows(t, h)["开放日已排定"]
+	if review.ID != old.ID || review.State != "replied" || len(review.History) != 2 {
+		t.Fatalf("a report must stay for review: %+v", review)
+	}
+	if err := h.store.SettleRemainder(t.Context(), first.ThreadID, old.ID, "complete", review.Version); err != nil {
+		t.Fatal(err)
+	}
+	if len(wrapRows(t, h)) != 2 {
+		t.Fatal("settlement affected unrelated notes")
+	}
+}
+
+func TestDeskWrapReconcile(t *testing.T) {
+	h := newTestHub(t)
+	mac := newStopDevice(t, h, "mac")
+	var tid domain.ThreadID
+	for i, title := range []string{"确认展览日期", "确定开放日", "预订音响"} {
+		tid = chat(t, h, "核对", map[string]string{"thread_id": string(tid)}).ThreadID
+		cmd := mac.dispatched(i + 1)
+		mac.works(cmd, "work")
+		kind := "pending"
+		if i == 0 {
+			kind = "need_owner"
+		}
+		asks(t, h, cmd, map[string]any{"action": "wrap", kind: []string{title}})
+		mac.answers(cmd, "请定开放日。")
+	}
+	before := wrapRows(t, h)
+	if len(before) != 3 {
+		t.Fatal(before)
+	}
+	d := newDecider(t)
+	d.where = map[string]string{"\"earlier_note\": \"确认展览日期\",\n \"new_note\": \"确定开放日\"": "the same thing open", `"new_note": "预订音响"`: "different things open"}
+	// Kept apart by the earlier, stricter question: compared again.
+	for _, row := range before {
+		if _, err := h.store.Writer().ExecContext(t.Context(), `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,1)`, row.ID, row.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.sure = .999
+	if err := writeClassifier(t.Context(), h, Classifier{On: true, Candidates: []ClassifierCandidate{{Endpoint: d.url, ModelCandidate: domain.ModelCandidate{Model: "test-model"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	reconcileWraps(t.Context(), h, "")
+	reconcileWraps(t.Context(), h, "")
+	after := wrapRows(t, h)
+	kept := after["确定开放日"]
+	if len(after) != 2 || kept.State != resultOwner || kept.ID != before["确认展览日期"].ID || len(kept.History) != 1 || after["预订音响"].ID == "" {
+		t.Fatal(after)
+	}
+	if err := h.store.SettleRemainder(t.Context(), tid, kept.ID, "split", kept.Version); err != nil {
+		t.Fatal(err)
+	}
+	reconcileWraps(t.Context(), h, "")
+	if len(wrapRows(t, h)) != 3 {
+		t.Fatal("undo was lost")
+	}
+}
+
+func TestDeskReplyGrouping(t *testing.T) {
+	for _, tc := range []struct {
+		question, answer, criterion, state string
+		sure                               float64
+	}{
+		{"拟一个参观方案", "方案写好了，请确认后再实施。", "owner is asked", "owner", .99},
+		{"打印清单", "还剩最后两页，稍后继续。", "work in scope", "failed", .99},
+		{"准备报名表", "报名表已交付。", "requested work", "replied", .99},
+		{"闰年几天", "366 天。", "only a factual", "answer_only", .99},
+		{"路程多久", "约半小时。", "only a factual", "replied", .55},
+	} {
+		t.Run(tc.question, func(t *testing.T) {
+			h := newTestHub(t)
+			mac := newStopDevice(t, h, "mac")
+			d := newDecider(t)
+			d.where = map[string]string{tc.answer: tc.criterion}
+			d.sure = tc.sure
+			chat(t, h, tc.question, nil)
+			cmd := mac.dispatched(1)
+			mac.works(cmd, "work")
+			if err := writeClassifier(t.Context(), h, Classifier{On: true, DeskSort: true, Candidates: []ClassifierCandidate{{Endpoint: d.url, ModelCandidate: domain.ModelCandidate{Model: "test-model"}}}}); err != nil {
+				t.Fatal(err)
+			}
+			mac.answers(cmd, tc.answer)
+			var row deskMatter
+			for until := time.Now().Add(2 * time.Second); ; {
+				row = homeRows(t, h)[string(cmd.ThreadID)]
+				if row.Classified || tc.sure < .85 || time.Now().After(until) {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if row.State != tc.state || row.Classified != (tc.sure >= .85) || row.Released || row.Input == "" || row.State == "owner" && (row.Reply == "" || row.Quote != tc.answer) {
+				t.Fatalf("bad grouping: %+v", row)
+			}
+		})
 	}
 }

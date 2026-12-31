@@ -29,6 +29,7 @@ const (
 )
 
 type resultView struct {
+	reviewNote
 	store.Result
 	State  string               `json:"state"`
 	Detail string               `json:"detail,omitempty"` // what it waits for, or what its conversation is at
@@ -108,12 +109,27 @@ func resultViews(ctx context.Context, h *Hub, id string) ([]resultView, error) {
 			}
 		}
 	}
+	var ids []domain.MissionID
+	for _, r := range list {
+		if mid := resultMission(r); mid != "" && (id == "" || r.ID == id) {
+			ids = append(ids, mid)
+		}
+	}
+	views, err := milestoneViews(ctx, h, ids)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		for _, v := range views {
+			v.Items = nil
+		}
+	}
 	out := []resultView{}
 	for _, r := range list {
 		if id != "" && r.ID != id || id == "" && r.Closed == store.ResultDropped {
 			continue
 		}
-		v := resultView{Result: r}
+		v := resultView{Result: r, reviewNote: resultNote(r, views)}
 		v.State, v.Detail = resultStanding(r, lane, at)
 		if id == "" { // the names of all files are for its own page
 			for i := range v.Products {

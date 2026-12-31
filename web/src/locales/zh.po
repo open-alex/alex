@@ -80,6 +80,10 @@ msgstr "，截至 {0}"
 msgid "，等待 {0} 秒"
 msgstr "，等待 {0} 秒"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "，缺：{missing}"
+msgstr "，缺：{missing}"
+
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -89,6 +93,10 @@ msgstr "，等待 {0} 秒"
 #: src/pages/ProjectWhere.tsx
 msgid "、"
 msgstr "、"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "；"
+msgstr "；"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "。"
@@ -374,6 +382,12 @@ msgstr "{0} 条对话"
 #: src/components/shell/filed.ts
 msgid "{0} 条没判断出来，留在原处"
 msgstr "{0} 条没判断出来，留在原处"
+
+#. placeholder {0}: preview.Count
+#. placeholder {1}: preview.Characters
+#: src/pages/ConversationKnowledge.tsx
+msgid "{0} 条消息，共 {1} 字"
+msgstr "{0} 条消息，共 {1} 字"
 
 #. placeholder {0}: s.unsure
 #: src/components/MeetPortrait.tsx
@@ -888,6 +902,10 @@ msgstr "{readyOnline}/{0} 就绪"
 msgid "{refused} 次不允许"
 msgstr "{refused} 次不允许"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "{review} 条待确认"
+msgstr "{review} 条待确认"
+
 #: src/components/models/ClassifierPanel.tsx
 msgid "{score}，停任务前先问你"
 msgstr "{score}，停任务前先问你"
@@ -896,6 +914,7 @@ msgstr "{score}，停任务前先问你"
 msgid "{sec} 秒"
 msgstr "{sec} 秒"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "{seconds} 秒"
@@ -1068,6 +1087,10 @@ msgstr "「{node}」限定了工作目录，没有开放网页终端。"
 #: src/components/OwnerAsk.tsx
 msgid "「{there}」刚才已经交到了，没有再说一遍。"
 msgstr "「{there}」刚才已经交到了，没有再说一遍。"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "「{title}」"
+msgstr "「{title}」"
 
 #: src/components/OwnerList.tsx
 msgid "「{title}」先放着了"
@@ -1442,6 +1465,10 @@ msgstr "一共有 {0} 个文件无法应用"
 msgid "一分钟内没等到设备重新连上"
 msgstr "一分钟内没等到设备重新连上"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "一并忘记关联版本，原对话保留。"
+msgstr "一并忘记关联版本，原对话保留。"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "一批任务的处理结果"
 msgstr "一批任务的处理结果"
@@ -1550,6 +1577,10 @@ msgstr "上次同步 {0}"
 #: src/pages/health/HealthPage.tsx
 msgid "上次告警"
 msgstr "上次告警"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "上次引用"
+msgstr "上次引用"
 
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "上次心跳"
@@ -1839,6 +1870,10 @@ msgstr "不符合原意？去事项页取消等待"
 msgid "不等了，先写草稿"
 msgstr "不等了，先写草稿"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "不等了，去副本做"
+msgstr "不等了，去副本做"
+
 #: src/pages/ProfileEditor.tsx
 msgid "不管什么"
 msgstr "不管什么"
@@ -1903,6 +1938,10 @@ msgstr "个人档案"
 #: src/components/topics/TopicNotes.tsx
 msgid "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
 msgstr "个人档案共用已关闭。可以在这里查阅记录，不会自动带入对话。"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "个人档案已关闭"
+msgstr "个人档案已关闭"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "个人画像"
@@ -2014,6 +2053,10 @@ msgstr "主题无效。请检查模式、颜色和字体。原主题没有改动
 msgid "之前用的副本没有文件差异"
 msgstr "之前用的副本没有文件差异"
 
+#: src/components/home/DeskNote.tsx
+msgid "之前的说法"
+msgstr "之前的说法"
+
 #: src/pages/PermissionCard.tsx
 msgid "之后的新对话都这样做，直到你换回来。"
 msgstr "之后的新对话都这样做，直到你换回来。"
@@ -2041,6 +2084,10 @@ msgstr "也可选择清单替代以上表达式"
 #: src/pages/ExtensionCard.tsx
 msgid "事件映射"
 msgstr "事件映射"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "事实"
+msgstr "事实"
 
 #: src/components/shell/pages.ts
 #: src/components/telemetry/UsageByWork.tsx
@@ -2236,6 +2283,10 @@ msgstr "仅本人和获授权的网页 Agent 可读。来源撤回、修改或�
 msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 msgstr "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "仅本话题"
+msgstr "仅本话题"
+
 #: src/pages/CapabilityList.tsx
 msgid "仅查看"
 msgstr "仅查看"
@@ -2256,6 +2307,10 @@ msgstr "仅此机器人"
 #: src/components/models/ClassifierPanel.tsx
 msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
 msgstr "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
+msgstr "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "仅直接回复这条消息"
@@ -2286,6 +2341,16 @@ msgstr "今天有新记录涉及先前的决定。请对照两条原话，原决
 msgid "今日花费"
 msgstr "今日花费"
 
+#. placeholder {0}: v.Calls
+#. placeholder {1}: v.Tokens
+#. placeholder {2}: v.Done
+#. placeholder {3}: v.Excluded
+#. placeholder {4}: v.Pending
+#. placeholder {5}: v.Failed
+#: src/pages/ConversationKnowledge.tsx
+msgid "今日调用 {0} 次，累计 {1} token。已处理 {2} 条，已排除 {3} 条，待处理 {4} 条，其中 {5} 条将重试。"
+msgstr "今日调用 {0} 次，累计 {1} token。已处理 {2} 条，已排除 {3} 条，待处理 {4} 条，其中 {5} 条将重试。"
+
 #: src/pages/KnowledgePage.tsx
 msgid "仍是私密，只有你查得到"
 msgstr "仍是私密，只有你查得到"
@@ -2293,6 +2358,10 @@ msgstr "仍是私密，只有你查得到"
 #: src/components/Continuation.tsx
 msgid "仍有内容待核对"
 msgstr "仍有内容待核对"
+
+#: src/components/results/ResultDetail.tsx
+msgid "仍有完成标准缺少证据"
+msgstr "仍有完成标准缺少证据"
 
 #. placeholder {0}: named(s.source)
 #: src/pages/OutsidePage.tsx
@@ -2349,6 +2418,10 @@ msgstr "从哪个分支开始"
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "从对话中关联"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "从对话提取"
+msgstr "从对话提取"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "从已有主机拷贝"
@@ -3031,6 +3104,7 @@ msgstr "保存检查"
 msgid "保存画像"
 msgstr "保存画像"
 
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "保存纠正"
 msgstr "保存纠正"
@@ -3234,6 +3308,10 @@ msgstr "做完告诉你"
 #: src/components/OwnerList.tsx
 msgid "做完就自动开始"
 msgstr "做完就自动开始"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "做法"
+msgstr "做法"
 
 #: src/pages/ChannelsPage.tsx
 msgid "做的时候用表情示意，做完发一张卡片"
@@ -3467,6 +3545,10 @@ msgstr "免打扰时段"
 msgid "入口"
 msgstr "入口"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "全局偏好"
+msgstr "全局偏好"
+
 #: src/pages/InstructionCard.tsx
 #: src/pages/SettingsPage.tsx
 msgid "全局指令"
@@ -3479,6 +3561,11 @@ msgstr "全群静默"
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "全选"
 msgstr "全选"
+
+#. placeholder {0}: keys.length
+#: src/components/home/DeskActions.tsx
+msgid "全选 {0} 件"
+msgstr "全选 {0} 件"
 
 #: src/pages/RepositoryImport.tsx
 msgid "全选可导入仓库"
@@ -3557,6 +3644,10 @@ msgstr "全部目录"
 #: src/pages/PersonalFeishu.tsx
 msgid "全部获准的会话"
 msgstr "全部获准的会话"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "全部记录"
+msgstr "全部记录"
 
 #: src/components/shell/Tree.tsx
 #: src/pages/CapabilityList.tsx
@@ -3655,6 +3746,10 @@ msgstr "关联事项"
 #: src/pages/ProjectWhere.tsx
 msgid "关联依据 · {0}"
 msgstr "关联依据 · {0}"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "关联原话"
+msgstr "关联原话"
 
 #. placeholder {0}: threads.length
 #: src/pages/MissionsPage.tsx
@@ -4091,6 +4186,10 @@ msgstr "决定"
 #: src/components/topics/TopicNotes.tsx
 msgid "决定与经验"
 msgstr "决定与经验"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "决策"
+msgstr "决策"
 
 #: src/lib/facets.ts
 msgid "决策习惯"
@@ -4544,6 +4643,10 @@ msgstr "前面还有 {before} 步"
 msgid "副本"
 msgstr "副本"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+msgstr "副本从最近一次提交开始，原目录未提交的改动不会带过去。"
+
 #: src/components/chat/chatUtils.ts
 msgid "副本已提交"
 msgstr "副本已提交"
@@ -4619,6 +4722,7 @@ msgstr "加已有的"
 #: src/components/topics/TopicNotes.tsx
 #: src/components/Unread.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/OutsidePage.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "加载中…"
@@ -4736,6 +4840,10 @@ msgstr "卸载并删除插件文件、技能、连接和凭据？"
 msgid "卸载插件"
 msgstr "卸载插件"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "历史天数"
+msgstr "历史天数"
+
 #: src/pages/MissionsPage.tsx
 msgid "历史对话与执行记录会保留。"
 msgstr "历史对话与执行记录会保留。"
@@ -4802,6 +4910,10 @@ msgstr "原因（可选）"
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "原文"
+msgstr "原文"
 
 #: src/components/WaitContext.tsx
 msgid "原条件"
@@ -5016,6 +5128,7 @@ msgstr "取回了《{0}》"
 #: src/pages/AutomationsPage.tsx
 #: src/pages/CapabilityList.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/DeleteProject.tsx
 #: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
@@ -5041,6 +5154,10 @@ msgstr "取消"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消 {0} 的升级"
 msgstr "取消 {0} 的升级"
+
+#: src/components/home/DeskActions.tsx
+msgid "取消全选"
+msgstr "取消全选"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "取消升级"
@@ -5246,6 +5363,10 @@ msgstr "只改这条对话，发出下一句时生效。选得更宽，它的目
 msgid "只改这条新对话，直到你换回来"
 msgstr "只改这条新对话，直到你换回来"
 
+#: src/lib/desk.ts
+msgid "只是问答"
+msgstr "只是问答"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "只显示已核实的部分结果。"
 msgstr "只显示已核实的部分结果。"
@@ -5358,6 +5479,10 @@ msgstr "只跟进话题 {0}"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "只需目标设备已安装 git 与 Go 1.27+，无需 Node.js："
 msgstr "只需目标设备已安装 git 与 Go 1.27+，无需 Node.js："
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "只预览指定项目中尚未处理的本人消息，每批最多 200 条。确认导入后才会调用模型，提取结果需审核。"
+msgstr "只预览指定项目中尚未处理的本人消息，每批最多 200 条。确认导入后才会调用模型，提取结果需审核。"
 
 #: src/pages/ProjectPlaces.tsx
 msgid "叫法和目录"
@@ -6126,6 +6251,10 @@ msgstr "在更多里"
 msgid "在用"
 msgstr "在用"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "在相关对话中引用"
+msgstr "在相关对话中引用"
+
 #. placeholder {0}: wait.target
 #: src/lib/workStatus.ts
 msgid "在等{0}"
@@ -6809,6 +6938,10 @@ msgstr "将对话转为事项"
 msgid "将文件改动应用到 {theirs}？"
 msgstr "将文件改动应用到 {theirs}？"
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+msgstr "将新开执行器会话，带上任务要求和近期对话，无法保留完整上下文。"
+
 #: src/pages/NodeDetailPage.tsx
 msgid "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
 msgstr "将立即断开该设备 WSS 连接、吊销凭证并移除记录。"
@@ -7202,6 +7335,10 @@ msgstr "已取消升级，设备仍是原来的版本"
 msgid "已取消或拒绝创建"
 msgstr "已取消或拒绝创建"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "已合并"
+msgstr "已合并"
+
 #. placeholder {0}: c.Sources[tool.Name].Revision.slice(0, 12)
 #: src/pages/ConnectorCard.tsx
 msgid "已同步修订 {0}"
@@ -7349,6 +7486,10 @@ msgstr "已开启自动导入，只添加此后新发现的仓库。"
 msgid "已归档"
 msgstr "已归档"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "已忽略"
+msgstr "已忽略"
+
 #: src/pages/AutomationsPage.tsx
 msgid "已恢复"
 msgstr "已恢复"
@@ -7489,6 +7630,7 @@ msgstr "已是最新版本"
 #: src/components/WaitContext.tsx
 #: src/lib/workStatus.ts
 #: src/pages/AutomationsPage.tsx
+#: src/pages/ConversationKnowledge.tsx
 msgid "已暂停"
 msgstr "已暂停"
 
@@ -7507,6 +7649,10 @@ msgstr "已更新轻量任务模型"
 #: src/components/models/ModelDefaults.tsx
 msgid "已更新默认模型"
 msgstr "已更新默认模型"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "已替代"
+msgstr "已替代"
 
 #. placeholder {0}: source(d)
 #. placeholder {1}: new Date(d.updated).toLocaleString(locale)
@@ -7546,6 +7692,14 @@ msgstr "已标记完成，未核实独立交付"
 #: src/lib/workStatus.ts
 msgid "已核对"
 msgstr "已核对"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 · {commit} 已上线"
+msgstr "已核对 · {commit} 已上线"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "已核对 · {commit} 已进入 {branch}"
+msgstr "已核对 · {commit} 已进入 {branch}"
 
 #: src/components/home/TaskPane.tsx
 msgid "已核对 {n} / {total}"
@@ -7776,6 +7930,10 @@ msgstr "已跳过技能"
 msgid "已转交终端"
 msgstr "已转交终端"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "已达今日上限"
+msgstr "已达今日上限"
+
 #: src/pages/KnowledgePage.tsx
 msgid "已过期"
 msgstr "已过期"
@@ -7851,6 +8009,16 @@ msgstr "已配对 · 连接中"
 #: src/components/telemetry/OpsCards.tsx
 msgid "已配置"
 msgstr "已配置"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "已采用"
+msgstr "已采用"
+
+#. placeholder {0}: all.filter((p) => p.State === "active").length
+#. placeholder {1}: v.Pending
+#: src/pages/ConversationKnowledge.tsx
+msgid "已采用 {0} 条 · 待处理 {1} 条"
+msgstr "已采用 {0} 条 · 待处理 {1} 条"
 
 #: src/components/OwnerList.tsx
 msgid "已重新去答"
@@ -8252,6 +8420,10 @@ msgstr "当前执行器暂未上报模型目录。"
 msgid "当前档案"
 msgstr "当前档案"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "当前没有匹配的提取记录"
+msgstr "当前没有匹配的提取记录"
+
 #: src/pages/ProjectsPage.tsx
 msgid "当前没有可用的项目目录。"
 msgstr "当前没有可用的项目目录。"
@@ -8315,6 +8487,8 @@ msgid "彻底清理回收区记录？"
 msgstr "彻底清理回收区记录？"
 
 #: src/components/home/DeskList.tsx
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 msgid "待你看"
 msgstr "待你看"
 
@@ -8396,6 +8570,10 @@ msgstr "待核验"
 msgid "待检查工具"
 msgstr "待检查工具"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "待确认"
+msgstr "待确认"
+
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "待绑定"
 msgstr "待绑定"
@@ -8425,6 +8603,7 @@ msgstr "心跳"
 msgid "心跳 {0}"
 msgstr "心跳 {0}"
 
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "忘记"
 msgstr "忘记"
@@ -8440,6 +8619,10 @@ msgstr "快速筛选"
 #: src/pages/ProjectFiling.tsx
 msgid "忽略建议"
 msgstr "忽略建议"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "忽略这条"
+msgstr "忽略这条"
 
 #: src/pages/FeishuAccess.tsx
 msgid "怎么填："
@@ -8938,6 +9121,10 @@ msgstr "执行器未提供消息正文"
 msgid "执行器概览"
 msgstr "执行器概览"
 
+#: src/components/MilestoneEvidence.tsx
+msgid "执行器自述 · {count}/{total} 条有证据"
+msgstr "执行器自述 · {count}/{total} 条有证据"
+
 #: src/components/Products.tsx
 #: src/components/results/ResultDetail.tsx
 msgid "执行器说的"
@@ -9237,6 +9424,10 @@ msgstr "报告支持"
 msgid "报的是 {0} 恢复，之后没再报"
 msgstr "报的是 {0} 恢复，之后没再报"
 
+#: src/components/home/DeskActions.tsx
+msgid "拆开"
+msgstr "拆开"
+
 #: src/pages/MarketCard.tsx
 msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
 msgstr "拉取失败，请检查地址、网络和设备的 Git 凭据"
@@ -9317,6 +9508,10 @@ msgstr "按原可见范围恢复到知识库。"
 #: src/components/shell/TabStrip.tsx
 msgid "按名字找"
 msgstr "按名字找"
+
+#: src/components/models/ClassifierPanel.tsx
+msgid "按回复整理任务清单（试用）"
+msgstr "按回复整理任务清单（试用）"
 
 #: src/lib/routes.ts
 msgid "按固定规则"
@@ -9698,6 +9893,10 @@ msgstr "提交评论"
 msgid "提交进入指定分支"
 msgstr "提交进入指定分支"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "提取设置与用量"
+msgstr "提取设置与用量"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
 msgstr "提炼和规则会把选中的消息交给指定设备的模型，可能产生费用。只生成私有草稿，不调用工具或发送消息。"
@@ -9822,6 +10021,10 @@ msgstr "搜索对话"
 msgid "搜索探测到的模型或输入自定义模型 ID…"
 msgstr "搜索探测到的模型或输入自定义模型 ID…"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "搜索提取记录"
+msgstr "搜索提取记录"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "搜索本人原话"
 msgstr "搜索本人原话"
@@ -9845,6 +10048,10 @@ msgstr "搜索知识"
 #: src/pages/KnowledgePage.tsx
 msgid "搜索知识库"
 msgstr "搜索知识库"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "搜索项目、话题或原话"
+msgstr "搜索项目、话题或原话"
 
 #: src/components/chat/chatUtils.ts
 msgid "搜索飞书消息"
@@ -9956,6 +10163,10 @@ msgstr "操作"
 #: src/components/chat/chatUtils.ts
 msgid "操作文件"
 msgstr "操作文件"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "操作未完成，请刷新后再试。"
+msgstr "操作未完成，请刷新后再试。"
 
 #: src/review/main.tsx
 msgid "操作未完成，请刷新核对。"
@@ -10718,6 +10929,10 @@ msgstr "暂不支持此来源类型"
 msgid "暂停处理"
 msgstr "暂停处理"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "暂停期间保留待处理记录，恢复后继续。"
+msgstr "暂停期间保留待处理记录，恢复后继续。"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "暂停采集并停止规则"
 msgstr "暂停采集并停止规则"
@@ -10778,6 +10993,10 @@ msgstr "暂时无法核对身份，请稍后重试。"
 #: src/components/Continuation.tsx
 msgid "暂时无法继续"
 msgstr "暂时无法继续"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "暂时无法读取"
+msgstr "暂时无法读取"
 
 #: src/pages/health/HealthPage.tsx
 msgid "暂时无法读取运行状况"
@@ -10968,6 +11187,10 @@ msgstr "有人问：「{0}」"
 msgid "有任务占用，尚未匹配到对话"
 msgstr "有任务占用，尚未匹配到对话"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "有冲突"
+msgstr "有冲突"
+
 #: src/lib/desk.ts
 msgid "有叫醒"
 msgstr "有叫醒"
@@ -11072,6 +11295,10 @@ msgstr "未交付"
 msgid "未关联项目"
 msgstr "未关联项目"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "未决问题"
+msgstr "未决问题"
+
 #: src/pages/MarketCard.tsx
 msgid "未加载"
 msgstr "未加载"
@@ -11169,6 +11396,10 @@ msgstr "未探测到此 CLI"
 #: src/pages/ChannelsPage.tsx
 msgid "未接入"
 msgstr "未接入"
+
+#: src/components/MilestoneEvidence.tsx
+msgid "未提供证据"
+msgstr "未提供证据"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "未构建"
@@ -11277,6 +11508,10 @@ msgstr "本人"
 #: src/pages/MissionsPage.tsx
 msgid "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
 msgstr "本人可在此预览。旁观时请到原对话查看这条回复。<0>定位回复 ↗</0>"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "本人对话"
+msgstr "本人对话"
 
 #: src/pages/KnowledgePage.tsx
 msgid "本人录入"
@@ -11418,6 +11653,10 @@ msgstr "来源名称"
 #: src/pages/MarketCard.tsx
 msgid "来源地址或路径无效，或包含凭据"
 msgstr "来源地址或路径无效，或包含凭据"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "来源对话"
+msgstr "来源对话"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "来源记录有缺口，自动处理已暂停。"
@@ -11565,6 +11804,7 @@ msgid "查看原对话 ↗"
 msgstr "查看原对话 ↗"
 
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/ConversationKnowledge.tsx
 msgid "查看原话"
 msgstr "查看原话"
 
@@ -11863,6 +12103,10 @@ msgstr "检索对话历史"
 #: src/components/chat/chatUtils.ts
 msgid "检索知识库"
 msgstr "检索知识库"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "概念"
+msgstr "概念"
 
 #: src/pages/MissionsPage.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -12220,6 +12464,7 @@ msgstr "正在看这条对话现在怎么样。"
 msgid "正在看这条消息前后的对话"
 msgstr "正在看这条消息前后的对话"
 
+#: src/components/chat/DirectoryWait.tsx
 #: src/components/WaitContext.tsx
 msgid "正在等"
 msgstr "正在等"
@@ -12295,6 +12540,10 @@ msgstr "正在读取运行状况"
 #: src/pages/ProgressPage.tsx
 msgid "正在读取进度…"
 msgstr "正在读取进度…"
+
+#: src/components/chat/DirectoryWait.tsx
+msgid "正在转到副本…"
+msgstr "正在转到副本…"
 
 #: src/components/home/Steps.tsx
 msgid "正在运行"
@@ -12427,6 +12676,10 @@ msgstr "每日反馈"
 msgid "每日用量趋势"
 msgstr "每日用量趋势"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "每日调用上限"
+msgstr "每日调用上限"
+
 #: src/components/telemetry/BudgetCard.tsx
 msgid "每日费用上限"
 msgstr "每日费用上限"
@@ -12507,6 +12760,8 @@ msgstr "没保存成功：{0}"
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
+#: src/pages/DeskProgress.tsx
+#: src/pages/ProgressPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "没做完"
@@ -13553,6 +13808,10 @@ msgstr "用名字的头一个字"
 msgid "用在 "
 msgstr "用在 "
 
+#: src/components/chat/DirectoryWait.tsx
+msgid "用完目录，已等 {duration}"
+msgstr "用完目录，已等 {duration}"
+
 #: src/pages/ProjectForm.tsx
 msgid "用已有的"
 msgstr "用已有的"
@@ -13732,6 +13991,7 @@ msgstr "目录超过文件或容量限制"
 msgid "目标"
 msgstr "目标"
 
+#: src/components/MilestoneEvidence.tsx
 #: src/pages/ProgressPage.tsx
 msgid "目标分支"
 msgstr "目标分支"
@@ -13931,6 +14191,10 @@ msgstr "知道了"
 msgid "确认丢掉"
 msgstr "确认丢掉"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "确认为全局偏好"
+msgstr "确认为全局偏好"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "确认之后情况又变了，没有升级，也没有打断任何任务。请看过现在的情况再确认一次。"
 msgstr "确认之后情况又变了，没有升级，也没有打断任何任务。请看过现在的情况再确认一次。"
@@ -14003,6 +14267,10 @@ msgstr "确认启用"
 msgid "确认委托拟稿"
 msgstr "确认委托拟稿"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "确认导入本批"
+msgstr "确认导入本批"
+
 #: src/pages/PersonalFeishu.tsx
 msgid "确认并开启归档"
 msgstr "确认并开启归档"
@@ -14022,6 +14290,10 @@ msgstr "确认彻底清理"
 #: src/pages/KnowledgePage.tsx
 msgid "确认忘记"
 msgstr "确认忘记"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "确认忘记关联版本"
+msgstr "确认忘记关联版本"
 
 #: src/pages/KnowledgePage.tsx
 msgid "确认恢复"
@@ -14484,6 +14756,10 @@ msgstr "等待新消息"
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "等待本机模型"
+msgstr "等待本机模型"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "等待条件未满足"
 msgstr "等待条件未满足"
@@ -14568,6 +14844,10 @@ msgstr "筛选当前层的文件夹"
 msgid "筛选所有列"
 msgstr "筛选所有列"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "筛选提取记录"
+msgstr "筛选提取记录"
+
 #: src/pages/CapabilityList.tsx
 msgid "筛选来源"
 msgstr "筛选来源"
@@ -14649,9 +14929,14 @@ msgstr "系统管理 1"
 msgid "系统默认"
 msgstr "系统默认"
 
+#: src/pages/ConversationKnowledge.tsx
 #: src/pages/KnowledgePage.tsx
 msgid "纠正"
 msgstr "纠正"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "纠正内容"
+msgstr "纠正内容"
 
 #: src/pages/KnowledgePage.tsx
 msgid "纠正知识"
@@ -14718,6 +15003,7 @@ msgid "终端里说的不会显示在这里。退出里面的程序，或者点�
 msgstr "终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。"
 
 #: src/components/topics/TopicNotes.tsx
+#: src/pages/ConversationKnowledge.tsx
 msgid "经验"
 msgstr "经验"
 
@@ -15104,6 +15390,14 @@ msgstr "自动推进"
 #: src/pages/ResultsPage.tsx
 msgid "自动推进和等待的记录"
 msgstr "自动推进和等待的记录"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "自动提取新对话"
+msgstr "自动提取新对话"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。全局偏好须你确认。"
+msgstr "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。全局偏好须你确认。"
 
 #: src/pages/ProjectCheck.tsx
 msgid "自动检查"
@@ -15702,6 +15996,10 @@ msgstr "请先在「模型」页的分类器里加一个本机地址并开启，
 msgid "请先在上方选择执行设备。"
 msgstr "请先在上方选择执行设备。"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "请先在模型页启用本机分类器。不会转发到其他模型。"
+msgstr "请先在模型页启用本机分类器。不会转发到其他模型。"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "请先填写设备名称"
 msgstr "请先填写设备名称"
@@ -16201,6 +16499,10 @@ msgstr "运行模式"
 msgid "运行状况"
 msgstr "运行状况"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "近 {n} 天"
+msgstr "近 {n} 天"
+
 #: src/components/telemetry/UsageHeatmap.tsx
 msgid "近 {TOTAL_DAYS} 天内有 {activeDays} 天活跃"
 msgstr "近 {TOTAL_DAYS} 天内有 {activeDays} 天活跃"
@@ -16557,6 +16859,11 @@ msgstr "还没检查过"
 #: src/components/models/ClassifierPanel.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "还没试过，停任务前先问你"
+
+#. placeholder {0}: note.unchecked_note
+#: src/components/MilestoneEvidence.tsx
+msgid "还没验证：{0}"
+msgstr "还没验证：{0}"
 
 #: src/components/results/ResultDetail.tsx
 msgid "还要改"
@@ -17297,6 +17604,10 @@ msgstr "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资�
 msgid "选择{label}"
 msgstr "选择{label}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "选择历史项目"
+msgstr "选择历史项目"
+
 #: src/pages/ProgressPage.tsx
 msgid "选择另一事项"
 msgstr "选择另一事项"
@@ -17368,6 +17679,10 @@ msgstr "选择范围"
 #: src/pages/health/HealthPage.tsx
 msgid "选择设备"
 msgstr "选择设备"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "选择项目"
+msgstr "选择项目"
 
 #: src/components/home/TaskPane.tsx
 msgid "逐项验收"
@@ -17453,6 +17768,10 @@ msgstr "配置已变更，发送后将开启新会话并继承工作状态"
 #: src/pages/SkinEditor.tsx
 msgid "配色预设"
 msgstr "配色预设"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "采用这条"
+msgstr "采用这条"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "采集已暂停，历史仍可查"
@@ -17795,6 +18114,10 @@ msgstr "项目名称"
 msgid "项目检查通过"
 msgstr "项目检查通过"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "项目要求"
+msgstr "项目要求"
+
 #: src/pages/ProjectForm.tsx
 msgid "项目说明"
 msgstr "项目说明"
@@ -17847,9 +18170,17 @@ msgstr "预览全局指令变更"
 msgid "预览助理身份变更"
 msgstr "预览助理身份变更"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "预览历史对话"
+msgstr "预览历史对话"
+
 #: src/pages/InstructionCard.tsx
 msgid "预览变更"
 msgstr "预览变更"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "预览范围"
+msgstr "预览范围"
 
 #: src/pages/health/Chart.tsx
 msgid "预警线"

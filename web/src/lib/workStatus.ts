@@ -45,7 +45,8 @@ export function useTurnDelay(thread: string, active: boolean) {
 /** 等他的有哪几件，没做完、他还没说怎么办的也在里面。哪一处写「等你」几件，都数这一份。 */
 export const forOwner = (data?: ProgressSnapshot) => [...(data?.owner ?? []), ...(data?.interrupted ?? [])];
 /** 总台只数确实要本人操作的事项。中断仍有重试入口，单列在失败里。 */
-export const decisions = (data?: ProgressSnapshot) => data?.desk?.filter((it) => it.state === "owner") ?? forOwner(data);
+export const ownerNotes = (data?: ProgressSnapshot) => (data?.desk ?? data?.home ?? []).filter(it => it.state === "owner" && (it.remainder || it.classified));
+export const decisions = (data?: ProgressSnapshot) => data?.desk?.filter((it) => it.state === "owner") ?? [...forOwner(data), ...ownerNotes(data)];
 /** 没做完的。做到一半断了、不知道结果的也是。 */
 export const brokeOff = (item: ProgressItem) => item.phase === "failed" || item.phase === "outcome_unknown";
 

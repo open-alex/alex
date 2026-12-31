@@ -49,13 +49,16 @@ var noteThread = `t.agent_id=?2 AND t.begun_by='owner' AND t.archived_at='' AND 
    AND NOT (coalesce(o.value,'')='web' OR (?3<>'' AND coalesce(o.value,'')='feishu '||?3)))
  AND ` + aMatter
 
-var noteSource = ` FROM messages m JOIN threads t ON t.id=m.thread_id JOIN chats c ON c.id=t.chat_id
+var noteTables = ` FROM messages m JOIN threads t ON t.id=m.thread_id JOIN chats c ON c.id=t.chat_id
  JOIN system_state w ON w.key='owner-word:'||m.id
- WHERE t.topic_id=?1 AND m.sender_type='user' AND m.recalled=0
+`
+var noteEligible = `m.sender_type='user' AND m.recalled=0
  AND (m.external_msg_id='' OR NOT EXISTS(SELECT 1 FROM routes r WHERE r.message_key=m.external_msg_id AND r.moved_to<>''))
  AND NOT EXISTS(SELECT 1 FROM system_state WHERE key='` + repeatedKey + `'||m.id)
  AND (w.value='web' OR (?3<>'' AND w.value='feishu '||?3))
  AND ` + noteThread
+
+var noteSource = noteTables + ` WHERE t.topic_id=?1 AND ` + noteEligible
 
 func noteTopic(ctx context.Context, db topicWriter, tid domain.ThreadID, agent domain.AgentID, binding string) (id domain.ThreadID, err error) {
 	err = db.QueryRowContext(ctx, `SELECT t.topic_id FROM threads t JOIN chats c ON c.id=t.chat_id WHERE t.id=?1 AND `+noteThread, tid, agent, binding).Scan(&id)

@@ -27,6 +27,7 @@ import (
 // options Alex gives it. No conversation or task can be put on it, so it is
 // kept apart from them. It is off until the owner turns it on.
 type Classifier struct {
+	DeskSort   bool                  `json:"desk_sort,omitempty"`
 	TopicMode  string                `json:"topic_mode,omitempty"`
 	On         bool                  `json:"on"`
 	Candidates []ClassifierCandidate `json:"candidates"`
@@ -169,7 +170,7 @@ func saveClassifier(ctx context.Context, h *Hub, next Classifier, keys map[strin
 	if next.On && len(next.Candidates) == 0 {
 		return old, say.Errorf("先加一个候选，再开启")
 	}
-	clean := Classifier{On: next.On, Candidates: []ClassifierCandidate{}}
+	clean := Classifier{On: next.On, DeskSort: next.DeskSort, Candidates: []ClassifierCandidate{}}
 	if next.TopicMode == "auto" || next.TopicMode == "suggest" {
 		clean.TopicMode = next.TopicMode
 	}

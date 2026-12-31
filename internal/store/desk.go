@@ -99,7 +99,19 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, input TEXT NOT NULL, turn TEXT NOT NULL,
    kind TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, closed TEXT NOT NULL DEFAULT ''
  );
- CREATE UNIQUE INDEX IF NOT EXISTS idx_remainder_active ON desk_remainders(thread_id,title) WHERE closed='' AND kind<>'missing';
+ DROP INDEX IF EXISTS idx_remainder_active;
+ CREATE INDEX IF NOT EXISTS idx_remainder_title ON desk_remainders(thread_id,title) WHERE closed='';
+ CREATE TABLE IF NOT EXISTS desk_groups(
+   item TEXT PRIMARY KEY, root TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0
+ );
+ CREATE INDEX IF NOT EXISTS idx_desk_group ON desk_groups(root);
+ CREATE TABLE IF NOT EXISTS desk_refs(
+   thread_id TEXT NOT NULL, turn TEXT NOT NULL, ref TEXT NOT NULL, root TEXT NOT NULL,
+   PRIMARY KEY(thread_id,turn,ref)
+ );
+ CREATE TABLE IF NOT EXISTS desk_verdicts(
+   input TEXT PRIMARY KEY, reply TEXT NOT NULL, choice TEXT NOT NULL
+ );
  CREATE INDEX IF NOT EXISTS idx_remainder_input ON desk_remainders(input);
  CREATE INDEX IF NOT EXISTS idx_remainder_open ON desk_remainders(closed);
  CREATE TABLE IF NOT EXISTS desk_events(
@@ -485,7 +497,7 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
  AND EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND state NOT IN ('dropped','replaced'))
  ORDER BY r.changed_at DESC,r.rowid DESC)
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,r.guessed,
- p.created_at,p.changed_at,p.thread_id,p.mission_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,
+ p.created_at,p.changed_at,p.thread_id,p.mission_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,p.unchecked,
  p.state='committed' AND EXISTS(SELECT 1 FROM product_release_misses m JOIN json_each(?) t ON t.key=m.board AND t.value=m.tip
  WHERE m.patch_checked=1 AND m.product_id=p.id AND m.commit_id=p.commit_id AND m.node_id=p.node_id AND m.repository=p.repository)
  FROM recent r JOIN products p ON p.result_id=r.id WHERE p.state NOT IN ('replaced','dropped')
@@ -499,7 +511,7 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
 		var r Result
 		var p Product
 		var created, changed, made, updated string
-		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &created, &changed, &r.Guessed, &made, &updated, &p.Thread, &p.Mission, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Excluded); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &created, &changed, &r.Guessed, &made, &updated, &p.Thread, &p.Mission, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Unchecked, &p.Excluded); err != nil {
 			return nil, err
 		}
 		if len(list) == 0 || list[len(list)-1].ID != r.ID {

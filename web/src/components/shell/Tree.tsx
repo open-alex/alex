@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Archive, Reply } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
+import { ownerNotes, useWorkStatus } from "@/lib/workStatus";
+import { DeskNotes } from "@/components/home/DeskNote";
 import { api } from "@/api/client";
 import { Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
@@ -165,7 +167,9 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   useArrivals(box, wholeProject && canPin && !drag ? new Map(shown.flatMap(({ g, talks }) => twigs(talks).map((twig) => [twig.key, g.key] as const))) : undefined);
   const count = (f: Filter) => f === "wait" ? (narrowed ? waiting(talks) : owner)
     : f === "run" ? talks.filter((x) => passes(x, f)).length : undefined;
-  const elsewhere = !quick && filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks)) : 0;
+  const progress = useWorkStatus().data;
+  const notes = !quick && filter === "wait" && !narrowed ? ownerNotes(progress) : [];
+  const elsewhere = !quick && filter === "wait" && !narrowed ? Math.max(0, owner - waiting(talks) - notes.length) : 0;
   const allShut = !flat && !spread && shown.length > 0 && shown.every(({ g }) => !groupOpen(g));
 
   const [roving, setRoving] = useState("");
@@ -291,6 +295,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
         )}
         {words && failed && <p role="alert" className="companion-host-empty">{t`说过的话现在搜不了，只按标题找了`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`重试`}</button></p>}
         <div className="hm-tree-list">
+          {progress && notes.length > 0 && <DeskNotes data={progress} items={notes} />}
           <Slides of={order} ms={320} fresh find={() => rows().map((el) => [el.dataset.node!, el] as const)}>
             <div ref={box} className="sb-wb-tree" id="hm-threads" role="tree" aria-label={t`对话`} data-reordering={!!place.drag || undefined} onPointerDown={(e) => { onPointerDown(e); place.onPointerDown(e); }} onKeyDown={onKeyDown} onFocus={(e) => {
               const { node } = (e.target as HTMLElement).dataset;
@@ -316,7 +321,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
                     onTurn={(twig) => !spread && store({ [twig.key]: twigOpen(twig) })} />
                 </Bunch>
               ))}
-              {!shown.length && !pins.length && !elsewhere && (failed
+              {!shown.length && !pins.length && !notes.length && !elsewhere && (failed
                 ? !words && <p className="companion-host-empty">{t`没读到`} <button type="button" className="hm-rest" onClick={list.onRetry}>{t`再读一次`}</button></p>
                 : <p className="companion-host-empty" data-empty-run={emptyRun || undefined}>
                     {ready ? none : t`加载中…`}
