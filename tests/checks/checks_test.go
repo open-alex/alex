@@ -831,8 +831,17 @@ for name in ("delivery.go", "takeover.go", "new_entry.go"):
         raise SystemExit("dispatch entry coverage missing for " + name)
     if "TestHubDoesNotGrow" not in go.get("./internal/archtest", set()):
         raise SystemExit("Hub growth check missing for " + name)
-if "./internal/archtest" in plan(["internal/hub/isolated_test.go"])[1]:
-    raise SystemExit("a test-only edit does not add production methods")
+# What looks at all sources runs for any of them, on top of what the change picks by itself.
+archtest = {"TestHubDoesNotGrow", "TestLayerImportBoundaries", "TestPagesKnowEveryEventOfTheHub", "TestProgramsOfTestsCanBeStartedAtOnce"}
+for path in ("web/src/api/useEvents.ts", "internal/feishu/send.go", "internal/hub/isolated_test.go"):
+    if missing := archtest - plan([path])[1].get("./internal/archtest", set()):
+        raise SystemExit("no check of the module boundaries for " + path + ": " + str(sorted(missing)))
+usual = plan(["README.md"])[0]
+for path in ("web/src/styles/look/unknown.css", "web/scripts/look.mjs"):
+    if plan([path])[0] != usual | {"style-cost"}:
+        raise SystemExit("the cost of styles is not checked, or replaces the usual pages, for " + path)
+if "TestReleaseKeepsTasksRunning" not in plan(["scripts/ship.py"])[1].get("./scripts", set()):
+    raise SystemExit("a change of the release script is not tried out before it releases")
 # A plain go test leaves out a file that asks for a tag of our own.
 for src in ("internal/node/outsider_native_test.go", "internal/adapter/workspace_native_test.go"):
     if found := plan([src])[1].get("./" + src.rsplit("/", 1)[0]):
