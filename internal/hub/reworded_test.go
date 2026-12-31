@@ -68,13 +68,41 @@ func TestAChangeOfMindIsCommitted(t *testing.T) {
 		}
 
 		// Once he has said that it is done, only he opens it again.
-		if code, body := s.confirms(mid, ""); code != 200 {
-			t.Fatal(code, body)
+		next := s.turn(tid, "就这样，算做完")
+		offer := markToConfirm.FindStringSubmatch(next.cmd.LedgerBlock)
+		if offer == nil {
+			t.Fatalf("the model does not know: %s", next.cmd.LedgerBlock)
 		}
-		next := s.turn(tid, "手机上也要能用")
+		asks(t, s.h, next.cmd, map[string]any{"action": "confirm_done", "generation": offer[1]})
+		s.ends(next, "done")
+		s.isOver(mid, true)
+		next = s.turn(tid, "手机上也要能用")
 		if _, refused := calls(t, s.h, next.cmd, "alex_mission_revise", map[string]any{"mission_id": mid, "goal": "手机上也能用", "reason": "他补了一句"}); refused != "请先重新打开事项" {
 			t.Errorf("the model hears %q", refused)
 		}
+	})
+	// He has pressed the button instead. What he says next opens it again, so the model
+	// can go by that, and what comes of it is checked and committed as before.
+	t.Run("他定的目标，确认之后又说", func(t *testing.T) {
+		s := newSite(t)
+		tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+		s.edit("login.go", "2")
+		s.checks("passed")
+		s.ends(turn, "done")
+		if code, body := s.confirms(mid, ""); code != 200 {
+			t.Fatal(code, body)
+		}
+		s.isOver(mid, true)
+		turn = s.turn(tid, "手机上也要能用")
+		s.isOver(mid, false)
+		s.rewords(turn, mid, "登录页上线，手机上也能用")
+		s.edit("title.go", "窄")
+		s.ends(turn, "done")
+		if left := s.left(); len(left) > 0 {
+			t.Fatalf("%v is not committed: %+v", left, s.control(mid))
+		}
+		s.isOver(mid, false) // his word was on what it was before
+		s.wants(mid, "等你", "confirm", "检查通过，已提交")
 	})
 }
 
