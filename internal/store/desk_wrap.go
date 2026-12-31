@@ -57,6 +57,11 @@ func (s *Store) IssueDeskRefs(ctx context.Context, tid domain.ThreadID, turn str
 
 const rootOf = `coalesce(g.root,d.id)`
 
+// comparedNow marks a row as settled for automatic merging. Rows marked 1
+// were compared by a stricter question that missed rewordings, so they are
+// compared once more; a manual split or an executor's reference stays final.
+const comparedNow = 2
+
 func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn SpokenTurn, items []DeskRemainder) error {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -96,7 +101,7 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 1 && root != "" {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,1)`, id, root); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,?)`, id, root, comparedNow); err != nil {
 				return err
 			}
 		}
@@ -118,13 +123,13 @@ func (s *Store) MissingWrap(ctx context.Context, tid domain.ThreadID, turn Spoke
 // wording. A pending update cannot downgrade a request to the owner.
 func (s *Store) DeskRemainders(ctx context.Context, tid domain.ThreadID) ([]DeskRemainder, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.turn,d.kind,d.title,d.created_at,t.title,
- `+rootOf+`,coalesce(g.reviewed,0),coalesce(a.id,''),coalesce(v.choice,'')
+ `+rootOf+`,coalesce(g.reviewed,0)>=?2,coalesce(a.id,''),coalesce(v.choice,'')
  FROM desk_remainders d JOIN threads t ON d.thread_id=t.id LEFT JOIN desk_groups g ON g.item=d.id
  LEFT JOIN instructions i ON i.id=d.turn
  LEFT JOIN messages a ON a.id=json_extract(i.item,'$.reply_message_id') AND a.thread_id=t.id AND a.recalled=0 AND a.replaced_by=''
  LEFT JOIN desk_verdicts v ON v.input=d.input AND v.reply=a.id
  WHERE d.closed='' AND t.archived_at='' AND (?1='' OR d.thread_id=?1) AND `+hisOwn+`
- AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>'')) ORDER BY d.rowid`, tid)
+ AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>'')) ORDER BY d.rowid`, tid, comparedNow)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +185,9 @@ func (s *Store) MatchDeskNotes(ctx context.Context, item, earlier DeskRemainder)
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO desk_groups(item,root,reviewed)
- SELECT d.id,?,1 FROM desk_remainders d LEFT JOIN desk_groups g ON g.item=d.id
- WHERE d.thread_id=? AND d.closed='' AND `+rootOf+`=? AND coalesce(g.reviewed,0)=0
- ON CONFLICT(item) DO UPDATE SET root=excluded.root,reviewed=1`, cmp.Or(earlier.ID, item.ID), item.Thread, item.ID); err != nil {
+ SELECT d.id,?1,?4 FROM desk_remainders d LEFT JOIN desk_groups g ON g.item=d.id
+ WHERE d.thread_id=?2 AND d.closed='' AND `+rootOf+`=?3 AND coalesce(g.reviewed,0)<?4
+ ON CONFLICT(item) DO UPDATE SET root=excluded.root,reviewed=excluded.reviewed`, cmp.Or(earlier.ID, item.ID), item.Thread, item.ID, comparedNow); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -209,7 +214,7 @@ func (s *Store) SettleRemainder(ctx context.Context, tid domain.ThreadID, id, ac
 		}
 		// A manual split is final for automatic reconciliation, even after restart.
 		_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO desk_groups(item,root,reviewed)
- SELECT id,first_value(id) OVER(PARTITION BY title ORDER BY rowid),1 FROM desk_remainders WHERE id IN (`+members+`)`, tid, id)
+ SELECT id,first_value(id) OVER(PARTITION BY title ORDER BY rowid),? FROM desk_remainders WHERE id IN (`+members+`)`, comparedNow, tid, id)
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE desk_remainders SET closed=? WHERE id IN (`+members+`)`, action, tid, id)
 	}

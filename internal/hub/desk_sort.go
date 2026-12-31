@@ -76,23 +76,15 @@ func reconcileWraps(ctx context.Context, h *Hub, tid domain.ThreadID) {
 				older = append(older, item)
 				continue
 			}
-			var options []decide.Matter
-			for _, o := range older {
-				options = append(options, decide.Matter{Title: o.Title})
-			}
-			q := decide.SameMatter(decide.Matter{Title: item.Title}, options)
-			v, ok := inPassing(ctx, h, q, onThisDevice, addressPatience)
-			if !ok || !stillLocal(ctx, h, v, th, false) {
-				return
-			}
 			var match store.DeskRemainder
-			index := -1
-			if v.Sure >= decide.AutoTopicConfidence {
-				for i, o := range older {
-					if v.Choice == fmt.Sprintf("T%d", i+1) {
-						match, index = o, i
-						break
-					}
+			index, sure := -1, decide.SameNoteSure
+			for i, o := range older {
+				v, ok := inPassing(ctx, h, decide.SameNote(o.Title, item.Title), onThisDevice, addressPatience)
+				if !ok || !stillLocal(ctx, h, v, th, false) {
+					return
+				}
+				if v.Choice == decide.Same && v.Sure >= sure {
+					match, index, sure = o, i, v.Sure
 				}
 			}
 			if err = h.store.MatchDeskNotes(ctx, item, match); err != nil {

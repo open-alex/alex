@@ -311,7 +311,13 @@ func TestDeskWrapReconcile(t *testing.T) {
 		t.Fatal(before)
 	}
 	d := newDecider(t)
-	d.where = map[string]string{"确定开放日": "确认展览日期", "预订音响": "a different task"}
+	d.where = map[string]string{"\"earlier_note\": \"确认展览日期\",\n \"new_note\": \"确定开放日\"": "the same thing open", `"new_note": "预订音响"`: "different things open"}
+	// Kept apart by the earlier, stricter question: compared again.
+	for _, row := range before {
+		if _, err := h.store.Writer().ExecContext(t.Context(), `INSERT INTO desk_groups(item,root,reviewed) VALUES(?,?,1)`, row.ID, row.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	d.sure = .999
 	if err := writeClassifier(t.Context(), h, Classifier{On: true, Candidates: []ClassifierCandidate{{Endpoint: d.url, ModelCandidate: domain.ModelCandidate{Model: "test-model"}}}}); err != nil {
 		t.Fatal(err)
