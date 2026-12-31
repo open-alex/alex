@@ -486,6 +486,7 @@ func (s *Store) migrate(ctx context.Context) error {
 UPDATE threads SET begun_by='schedule' WHERE chat_id IN (SELECT id FROM chats WHERE channel='trigger')`},
 		{"threads", "came_from", `ALTER TABLE threads ADD COLUMN came_from TEXT NOT NULL DEFAULT ''`},
 		{"routes", "quoted", `ALTER TABLE routes ADD COLUMN quoted TEXT NOT NULL DEFAULT ''`},
+		{"routes", "classification", `ALTER TABLE routes ADD COLUMN classification TEXT NOT NULL DEFAULT ''`},
 		{"routes", "permission", `ALTER TABLE routes ADD COLUMN permission TEXT NOT NULL DEFAULT ''`},
 		{"projects", "policy_json", `ALTER TABLE projects ADD COLUMN policy_json TEXT NOT NULL DEFAULT ''`},
 		{"mission_workspace", "control_json", `ALTER TABLE mission_workspace ADD COLUMN control_json TEXT NOT NULL DEFAULT ''`},

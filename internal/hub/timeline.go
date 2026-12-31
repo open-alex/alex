@@ -812,6 +812,8 @@ func whyThere(log store.Route) string {
 	switch {
 	case log.Picked != "":
 		return say.T("你选的")
+	case log.Classification != nil && log.Classification.Reason != "direct":
+		return say.T("交给总台")
 	case verb == decide.Chat:
 		return say.T("随口一问，放在闲聊里")
 	case verb == decide.Recap:

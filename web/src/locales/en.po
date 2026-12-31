@@ -763,6 +763,10 @@ msgstr "{min}m ago"
 msgid "{minutes} 分钟"
 msgstr "{minutes} min"
 
+#: src/lib/routes.ts
+msgid "{ms} 毫秒"
+msgstr "{ms} ms"
+
 #: src/review/main.tsx
 msgid "{n} 天"
 msgstr "{n, plural, one {# day} other {# days}}"
@@ -1909,6 +1913,10 @@ msgstr "Dropped"
 msgid "不讲"
 msgstr "Leaves them out"
 
+#: src/lib/routes.ts
+msgid "不足 1 毫秒"
+msgstr "Under 1 ms"
+
 #: src/pages/ChannelsPage.tsx
 msgid "不需要公网地址"
 msgstr "No public address needed"
@@ -1996,6 +2004,10 @@ msgstr "Interrupted {0}"
 #: src/pages/ProjectsPage.tsx
 msgid "临时对话和独立事项无需选择项目。"
 msgstr "Temporary chats and standalone missions do not need a project."
+
+#: src/components/home/SaidRow.tsx
+msgid "为什么到这里"
+msgstr "Why here?"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "主仓"
@@ -2197,6 +2209,7 @@ msgid "交给原事项"
 msgstr "Hand to the original mission"
 
 #: src/components/chat/Composer.tsx
+#: src/lib/routes.ts
 msgid "交给总台"
 msgstr "To the front desk"
 
@@ -2794,7 +2807,7 @@ msgstr "You said so yourself"
 msgid "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
 msgstr "You are Alex. Help users finish their work. Lead with conclusions and supporting evidence, verify outcomes, and say what remains unverified. Point out incorrect assumptions and explain why. Confirm authorization before deletion, spending or sending anything externally."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "你没发"
 msgstr "You didn’t send it"
 
@@ -3345,7 +3358,7 @@ msgstr "Stop and try again"
 msgid "停在半截"
 msgstr "Broke off here"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "停掉"
 msgstr "Stop it"
 
@@ -3593,7 +3606,7 @@ msgstr "All tasks"
 msgid "全部任务中有 {waiting} 件等你"
 msgstr "{waiting, plural, one {# task needs your attention} other {# tasks need your attention}}"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "全部停下"
 msgstr "Stop all"
 
@@ -4248,7 +4261,7 @@ msgstr "Devices in use"
 msgid "分开，改成自己的"
 msgstr "Stop sharing, use its own"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "分开做"
 msgstr "Do separately"
 
@@ -4273,6 +4286,22 @@ msgstr "These preferences only affect proactive alerts. Replies in the original 
 #: src/components/models/ClassifierPanel.tsx
 msgid "分类器"
 msgstr "Classifier"
+
+#: src/lib/routes.ts
+msgid "分类器出错"
+msgstr "Classifier error"
+
+#: src/lib/routes.ts
+msgid "分类器暂时停用"
+msgstr "Classifier temporarily paused"
+
+#: src/lib/routes.ts
+msgid "分类器未开启"
+msgstr "Classifier off"
+
+#: src/lib/routes.ts
+msgid "分类器超时"
+msgstr "Classifier timed out"
 
 #: src/components/shell/Tree.tsx
 msgid "分组"
@@ -4763,6 +4792,10 @@ msgstr "With this on, once you confirm on the web page, the Hub can replace the 
 #: src/components/telemetry/OpsCards.tsx
 msgid "包含：{0}"
 msgstr "Includes: {0}"
+
+#: src/lib/routes.ts
+msgid "包含多件事"
+msgstr "Multiple requests"
 
 #: src/components/models/modelUtils.ts
 msgid "北京时间"
@@ -7864,6 +7897,10 @@ msgstr "Public now; Alex may use it when a group asks"
 msgid "已识别 Bot："
 msgstr "Bot found:"
 
+#: src/lib/routes.ts
+msgid "已询问分类器"
+msgstr "Classifier consulted"
+
 #. placeholder {0}: p.Calls
 #. placeholder {1}: p.Drafts
 #. placeholder {2}: p.Review
@@ -8029,6 +8066,10 @@ msgstr "Ask something else with what was said so far, without interrupting this 
 #: src/components/chat/Composer.tsx
 msgid "带着前面的内容另外问一句，不打断这条"
 msgstr "Ask one more thing with what was said so far, without interrupting this one"
+
+#: src/lib/routes.ts
+msgid "带附件，跳过分类器"
+msgstr "Skipped classification for attachments"
 
 #: src/pages/SettingsPage.tsx
 msgid "常用工具"
@@ -9352,10 +9393,16 @@ msgstr "Turn a discussion into a mission you can follow"
 msgid "把主数据库一直同步到另一个位置。能重建的检索索引不备份。"
 msgstr "Keeps the main database synced to another place. Search indexes that can be rebuilt are left out."
 
+#. placeholder {0}: Math.round(c.sure * 100)
 #. placeholder {0}: Math.round(r.sure * 100)
 #: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "把握 {0}%"
 msgstr "Confidence {0}%"
+
+#: src/lib/routes.ts
+msgid "把握不足"
+msgstr "Low confidence"
 
 #: src/components/models/ClassifierPanel.tsx
 msgid "把握高时自动归类"
@@ -9749,7 +9796,7 @@ msgstr "Keep what this conversation uses now"
 msgid "接着聊"
 msgstr "Continue"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "接着说"
 msgstr "Continue in chat"
 
@@ -10446,7 +10493,7 @@ msgstr "{later} put off"
 msgid "放进我的画像"
 msgstr "Add to my profile"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "放进闲聊"
 msgstr "Small talk"
 
@@ -10521,6 +10568,10 @@ msgstr "Documents"
 #: src/pages/NodeDetailPage.tsx
 msgid "断开并删除"
 msgstr "Disconnect and delete"
+
+#: src/lib/routes.ts
+msgid "新事"
+msgstr "New request"
 
 #: src/pages/ChatPage.tsx
 msgid "新分支"
@@ -10622,7 +10673,7 @@ msgid "新开一件"
 msgstr "Start something new"
 
 #: src/components/home/MoveMenu.tsx
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "新开一条"
 msgstr "Start a new one"
 
@@ -11404,6 +11455,10 @@ msgstr "Turn count unavailable"
 msgid "未设置"
 msgstr "Not set"
 
+#: src/lib/routes.ts
+msgid "未询问分类器"
+msgstr "Classifier not consulted"
+
 #: src/components/shell/Tree.tsx
 msgid "未读"
 msgstr "Unread"
@@ -11423,6 +11478,10 @@ msgstr "No record selected"
 #: src/components/home/Steps.tsx
 msgid "未通过"
 msgstr "Failed"
+
+#: src/lib/routes.ts
+msgid "未配置分类器"
+msgstr "No classifier configured"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/MeetPortrait.tsx
@@ -12730,7 +12789,7 @@ msgstr "Could not get the group name"
 msgid "没听准：{0}"
 msgstr "Didn’t catch that: {0}"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "没听准要停哪件"
 msgstr "Wasn’t sure which to stop"
 
@@ -13177,7 +13236,7 @@ msgstr "Could not cancel. Please try again."
 msgid "没能重启，请再试一次。"
 msgstr "Could not restart it. Please try again."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "没认出引用的是哪件"
 msgstr "Couldn’t tell what was quoted"
 
@@ -13190,7 +13249,7 @@ msgstr "Trial failed: {0}"
 msgid "没说原因"
 msgstr "no reason given"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "没说是哪件"
 msgstr "Did not say which one"
 
@@ -13989,7 +14048,7 @@ msgstr "Read all"
 msgid "看全部"
 msgstr "Show all"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "看全部进度"
 msgstr "See all progress"
 
@@ -15892,7 +15951,7 @@ msgstr "Tone and rules"
 msgid "说话方式用谁的"
 msgstr "Whose way of talking"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/lib/routes.ts
 msgid "说说做过哪些事"
 msgstr "Tell what was done"
 
