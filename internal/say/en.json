@@ -1,4 +1,8 @@
 {
+  "%d 分钟没有新动静": "No new activity for %d minutes",
+  "%d 分钟反复调用同一工具，结果没变": "Same tool call and result for %d minutes",
+  "设备已离线 %d 分钟，任务还没结束": "Device offline for %d minutes with work still in progress",
+  "已排队 %d 分钟，还没人接手": "Queued for %d minutes, still waiting for a device",
   "每件事请写清要做什么，限 300 字，不含凭据": "Describe each action in up to 300 characters. Leave out credentials.",
   "没交代": "No wrap-up recorded",
   "没过检查：%s": "Checks failed: %s",

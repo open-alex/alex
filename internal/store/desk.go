@@ -19,6 +19,7 @@ import (
 type DeskKind string
 
 const (
+	DeskDelay  DeskKind = "delay"  // a live assignment has stopped making progress
 	DeskSaid   DeskKind = "said"   // the owner's words
 	DeskDone   DeskKind = "done"   // work it handed out has come to an end
 	DeskFailed DeskKind = "failed" // or did not
@@ -73,7 +74,7 @@ func (e DeskEvent) Open() bool { return e.State != DeskSettled && e.State != Des
 // Quiet tells whether the desk only has to know of it: nobody is woken for it, and once
 // told it is settled.
 func (e DeskEvent) Quiet() bool {
-	return e.Kind == DeskRouted || e.Kind == DeskBegan || e.Kind == DeskHalted || e.Kind == DeskTold
+	return e.Kind == DeskDelay || e.Kind == DeskRouted || e.Kind == DeskBegan || e.Kind == DeskHalted || e.Kind == DeskTold
 }
 
 // DeskTask is a conversation the desk handed work to. Event and Part name the piece of
@@ -283,7 +284,7 @@ func (s *Store) EndDeskTurn(ctx context.Context, turn, how string) (left []DeskE
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, step := range []string{
-		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind IN ('began','halted','told','routed')`,
+		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND state='open' AND (kind='delay' OR ?2='done' AND kind IN ('began','halted','told','routed'))`,
 		// A result card already answers this order. Don't ask the next
 		// reception to do it again, or settle unrelated inbox items.
 		`UPDATE desk_events SET state='settled',turn='' WHERE turn=?1 AND ?2='done' AND state='open' AND kind='said'
@@ -510,4 +511,17 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
 		last.Products = append(last.Products, p)
 	}
 	return list, rows.Err()
+}
+
+// OpenDeskDelays are withdrawn when work moves, even if the desk never sat.
+func (s *Store) OpenDeskDelays(ctx context.Context) ([]DeskEvent, error) {
+	return s.deskEvents(ctx, `kind='delay' AND state IN ('open','todo','waiting','unhandled')`)
+}
+
+// DeskDelayAt survives delivery and restarts. Reading a notice never resets
+// the grace period for the original assignment.
+func (s *Store) DeskDelayAt(ctx context.Context, key string) (time.Time, error) {
+	var at string
+	err := s.reader.QueryRowContext(ctx, `SELECT created_at FROM desk_events WHERE key=? AND kind='delay' AND state<>'dismissed'`, key).Scan(&at)
+	return parseTime(at), err
 }

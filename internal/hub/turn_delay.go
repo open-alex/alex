@@ -1,0 +1,255 @@
+package hub
+
+import (
+	"context"
+	"regexp"
+	"time"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// These are observations, never deadlines. Only the owner page and the desk
+// inbox use them. Dispatch, recovery and mission control keep their own rules.
+const (
+	noOutputAfter  = 20 * time.Minute
+	repeatAfter    = 10 * time.Minute
+	queueAfter     = 10 * time.Minute
+	offlineAfter   = 5 * time.Minute
+	askAfterNotice = 15 * time.Minute
+)
+
+type turnDelay struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	key  string
+}
+
+func delayKey(turn string, since time.Time) string { return "delay:" + turn + ":" + sqlTime(since) }
+
+func delay(kind string, since, now time.Time, turn string) *turnDelay {
+	minutes := int(now.Sub(since) / time.Minute)
+	d := &turnDelay{Kind: kind, key: delayKey(turn, since)}
+	switch kind {
+	case "silent":
+		d.Text = say.T("%d 分钟没有新动静", minutes)
+	case "repeating":
+		d.Text = say.T("%d 分钟反复调用同一工具，结果没变", minutes)
+	case "offline":
+		d.Text = say.T("设备已离线 %d 分钟，任务还没结束", minutes)
+	case "queued":
+		d.Text = say.T("已排队 %d 分钟，还没人接手", minutes)
+	}
+	return d
+}
+
+// A build or release can legitimately return the same pending result for a
+// long time. An open command or registered wait is checked separately.
+var normalPoll = regexp.MustCompile(`(?i)\b(gh\s+(run|pr checks)|shipq|build|builds|ci|release|deploy|wait|sleep|write_stdin)\b|等发布|等构建|等上线`)
+
+type repeatedCalls struct {
+	last  domain.ToolRun
+	first time.Time
+	count int
+}
+
+func (r *repeatedCalls) observe(s domain.ToolRun) {
+	if s.Kind == "file" || s.Scope.Background || editsFile(s) || len(s.Pictures) > 0 ||
+		s.CompletedAt.Sub(s.StartedAt) >= repeatAfter || normalPoll.MatchString(s.Tool+" "+s.Target+" "+s.InputPreview) {
+		*r = repeatedCalls{}
+		return
+	}
+	p := r.last
+	if r.count == 0 || s.ProgressBefore != "" || p.Kind != s.Kind || p.Tool != s.Tool || p.Target != s.Target ||
+		p.Scope != s.Scope || p.InputPreview != s.InputPreview || p.Status != s.Status || p.OutputPreview != s.OutputPreview {
+		r.first, r.count = *s.CompletedAt, 0
+	}
+	r.last, r.count = s, r.count+1
+}
+
+// All times here are Hub receipts. In particular, neither a device's start
+// time nor its duration estimate can age a turn. Reconnects start a fresh
+// observation window; its boundary never becomes part of an inbox key.
+func inspectTurn(ctx context.Context, h *Hub, d store.Delivery, now time.Time) (*turnDelay, error) {
+	it := d.Item
+	start := it.EnqueuedAt
+	if d.State != "queued" && it.StartedAt != nil {
+		start = *it.StartedAt
+	}
+	if it.StopAt != nil || start.IsZero() || now.Sub(start) < offlineAfter || now.Sub(h.startedAt) < offlineAfter {
+		return nil, nil
+	}
+	sess, err := h.store.GetSession(ctx, it.SessionID)
+	if err != nil || sess.Status == domain.SessionWaitingApproval || sess.Status == domain.SessionPausedQuota || sess.Status == domain.SessionDetachedExternal {
+		return nil, err
+	}
+	th, err := h.store.GetThread(ctx, it.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	if th.MissionID != "" {
+		c, err := h.store.Control(ctx, th.MissionID)
+		if err != nil || c.WaitID != "" || c.Job != nil {
+			return nil, err
+		}
+	}
+	if choices, err := h.store.OpenChoices(ctx, it.ThreadID); err != nil || len(choices) > 0 {
+		return nil, err
+	}
+	connected, online := h.nodes.since(it.NodeID)
+	if !online {
+		node, err := h.store.GetNode(ctx, it.NodeID)
+		if err != nil || now.Sub(h.startedAt) < timeToReturn || now.Sub(node.LastSeenAt) < offlineAfter {
+			return nil, err
+		}
+		if node.LastSeenAt.After(start) {
+			start = node.LastSeenAt
+		}
+		return delay("offline", start, now, it.ID), nil
+	}
+	observed := now.Sub(connected)
+	if hubAge := now.Sub(h.startedAt); hubAge < observed {
+		observed = hubAge
+	}
+	if d.State == "queued" {
+		if observed >= queueAfter && now.Sub(start) >= queueAfter {
+			return delay("queued", start, now, it.ID), nil
+		}
+		return nil, nil
+	}
+	if observed < repeatAfter || now.Sub(start) < repeatAfter {
+		return nil, nil
+	}
+	sign, err := h.store.LastSign(ctx, it.ThreadID, it.SessionID)
+	if err != nil || sign.Kind == protocol.ActivityBackground && !sign.At.Before(start) {
+		return nil, err
+	}
+	steps, words, err := h.store.TurnActivity(ctx, it)
+	if err != nil {
+		return nil, err
+	}
+	last := start
+	if words.After(last) {
+		last = words
+	}
+	var calls repeatedCalls
+	for _, s := range steps {
+		if s.CompletedAt == nil {
+			return nil, nil
+		}
+		if s.CompletedAt.After(last) {
+			last = *s.CompletedAt
+		}
+		calls.observe(s)
+	}
+	repeated := calls.count >= 4 && !calls.first.Before(words) && calls.last.CompletedAt.Sub(calls.first) >= repeatAfter
+	if now.Sub(last) >= noOutputAfter {
+		if observed < noOutputAfter {
+			return nil, nil
+		}
+		s := delay("silent", last, now, it.ID)
+		if repeated {
+			// The loop going quiet is still the same lack of progress.
+			s.key = delayKey(it.ID, calls.first)
+		}
+		return s, nil
+	}
+	if repeated && now.Sub(last) <= observed {
+		return delay("repeating", calls.first, now, it.ID), nil
+	}
+	return nil, nil
+}
+
+// Reconcile only desk assignments. A later owner turn in the same conversation
+// is private to the page. Leave an existing notice alone on a failed read.
+func deskDelays(ctx context.Context, h *Hub, tasks []store.DeskTask) {
+	open, err := h.store.OpenDeskDelays(ctx)
+	if err != nil || len(tasks) == 0 && len(open) == 0 {
+		return
+	}
+	live, err := h.store.LiveTurns(ctx, "")
+	if err != nil {
+		return
+	}
+	byID := map[string]store.Delivery{}
+	for _, d := range live {
+		byID[d.Item.ID] = d
+	}
+	now := h.now()
+	keep := map[string]bool{}
+	for _, task := range tasks {
+		d, ok := byID[task.Turn]
+		if !ok || task.Halted {
+			continue
+		}
+		his, err := h.store.IsOwnerWord(ctx, task.Input)
+		if err != nil {
+			return
+		}
+		if his {
+			continue
+		}
+		s, err := inspectTurn(ctx, h, d, now)
+		if err != nil {
+			return
+		}
+		if s == nil {
+			continue
+		}
+		keep[s.key] = true
+		if _, err = h.store.DeskDelayAt(ctx, s.key); err == nil {
+			continue
+		}
+		if _, _, err = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: s.key, Kind: store.DeskDelay, Thread: task.Thread, Title: task.Title, Text: s.Text, At: now}); err != nil {
+			return
+		}
+	}
+	for _, e := range open {
+		if !keep[e.Key] {
+			_, _ = h.store.SettleDeskEvent(ctx, e.ID, store.DeskSettled, "")
+		}
+	}
+}
+
+// The same owner-only projection feeds the home list, live cards and chat.
+// Moving a row to the owner's attention changes no execution state.
+func showDelays(ctx context.Context, h *Hub, p *Progress, desk bool) {
+	if len(p.Doing) == 0 || h.now().Sub(h.startedAt) < offlineAfter {
+		return
+	}
+	live, err := h.store.LiveTurns(ctx, "")
+	if err != nil {
+		return
+	}
+	turns := map[domain.ThreadID]store.Delivery{}
+	for _, d := range live {
+		if turns[d.Item.ThreadID].State != "sent" {
+			turns[d.Item.ThreadID] = d
+		}
+	}
+	now := h.now()
+	doing := p.Doing[:0]
+	for _, it := range p.Doing {
+		if d, ok := turns[it.Thread]; ok {
+			it.Delay, _ = inspectTurn(ctx, h, d, now)
+		} else if !it.queuedAt.IsZero() && now.Sub(it.queuedAt) >= queueAfter && now.Sub(h.startedAt) >= queueAfter {
+			it.Delay = delay("queued", it.queuedAt, now, string(it.Mission))
+			it.Phase, it.Since = "queued", it.queuedAt
+		}
+		if s := it.Delay; s != nil {
+			it.Step = s.Text
+			if desk {
+				at, err := h.store.DeskDelayAt(ctx, s.key)
+				if err == nil && now.Sub(at) >= askAfterNotice {
+					it.Phase, it.Detail, it.Since = "attention", s.Text, at
+					p.Owner = append(p.Owner, it)
+					continue
+				}
+			}
+		}
+		doing = append(doing, it)
+	}
+	p.Doing = doing
+}

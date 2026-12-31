@@ -592,7 +592,10 @@ func deskNews(ctx context.Context, h *Hub, tid domain.ThreadID) {
 		}
 		_, _, _ = h.store.AddDeskEvent(ctx, store.DeskEvent{Key: "news:" + string(m.ID), Kind: kind, Title: plainLabel(m.Content, 60), Text: "Alex 已经把下面这段显示给本人了：\n" + m.Content, At: h.now()})
 	}
-	tasks, _ := h.store.DeskTasksAtWork(ctx)
+	tasks, taskErr := h.store.DeskTasksAtWork(ctx)
+	if taskErr == nil {
+		deskDelays(ctx, h, tasks)
+	}
 	for _, t := range tasks {
 		if his, _ := h.store.OwnerWord(ctx, t.Input); his != "" { // he sees to it there himself
 			if h.AtRest(ctx, t.Thread) {
@@ -856,6 +859,7 @@ func deskBlock(ctx context.Context, h *Hub, open []store.DeskEvent, with []domai
 // deskRow is one event for the model. here says that its words are what the turn is asked.
 func deskRow(e store.DeskEvent, here bool, most int) string {
 	what := map[store.DeskKind]string{store.DeskSaid: "本人说的", store.DeskDone: "派出的任务做完了", store.DeskFailed: "派出的任务没做成", store.DeskAsks: "派出的任务在等本人",
+		store.DeskDelay:  "派出的任务暂时没有进展，知道就行，不用处置，不要停下或重派",
 		store.DeskRouted: "本人从首页直接接着这条对话说了，知道就行，不用写处置，也不要重派",
 		store.DeskDue:    "到点的，或别的对话带来的", store.DeskBegan: "本人自己另开了一条对话，知道就行，不用写处置", store.DeskTold: "提醒到点了，Alex 已经告诉本人，知道就行，不用写处置，也不要再说一遍", store.DeskHalted: "本人让这件停下了，知道就行，不用写处置，也不要重派"}[e.Kind]
 	row := "- " + e.ID + " " + what
