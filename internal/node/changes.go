@@ -398,7 +398,7 @@ func (d *Daemon) mayShow(root string) error {
 	if err != nil {
 		return directoryError(err)
 	}
-	if d.grant != nil && withinProjectRoot([]string{d.grant.Work, d.grant.Scratch}, path) == "" {
+	if d.grant != nil && withinProjectRoot([]string{d.grant.Work, d.grant.Scratch}, path) == "" && !d.inOpenRoots(path) {
 		return errNotOpened
 	}
 	return d.opened(path)
