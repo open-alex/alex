@@ -42,6 +42,31 @@ test("变得再密，左栏的对话也是读完一次隔两秒再读，最后�
   expect(reads).toHaveLength(1);
 });
 
+test("页面在后台时，别处的动静只读标题上那个数要用的，开着的对话照常跟上；切回来，别处发生的也看得到", async ({ page, request }) => {
+  const sent = await request.post("/api/v1/chat/send", { data: { prompt: "开着的这条", harness: "fake" } });
+  const id = (await sent.json()).thread_id;
+  await page.goto("/c/" + id);
+  await expect(page.locator("#hm-threads .is-running")).toHaveCount(0);
+  await expect(page.locator("[data-turn-answer]").filter({ hasText: "ack: 开着的这条" })).toBeVisible();
+  await page.waitForTimeout(2500);
+
+  const reads = [];
+  page.on("request", (r) => r.method() === "GET" && new URL(r.url()).pathname.startsWith("/api/v1/") && reads.push(new URL(r.url()).pathname));
+  await show(page, "hidden");
+  await send(request, "后台时另起的一件");
+  await expect.poll(async () => (await (await request.get("/api/v1/threads")).json()).threads.filter((th) => th.Status === "completed").length, "都已经答完").toBe(2);
+  await page.waitForTimeout(2500);
+  expect([...new Set(reads)].filter((p) => !["/api/v1/status", "/api/v1/progress", "/api/v1/events"].includes(p)), "没有人在看，这些不读").toEqual([]);
+  expect(reads, "标题上的数照样跟着变").toContain("/api/v1/status");
+
+  // 开着的这条照常跟上，切回来就是最后的样子，不用等。
+  await request.post("/api/v1/chat/send", { data: { prompt: "后台时接着问的", thread_id: id, harness: "fake" } });
+  await expect(page.locator("[data-turn-answer]").filter({ hasText: "ack: 后台时接着问的" })).toBeVisible();
+  await show(page, "visible");
+  await expect(line(page, "后台时另起的一件")).toBeVisible();
+  await expect(page.locator("#hm-threads .is-running")).toHaveCount(0);
+});
+
 test("清单读完、实时更新还没接上的那一小段里做完的，接上以后也写成做完；没有在做的就不多读一次", async ({ page, request }) => {
   const reads = [];
   page.on("request", (r) => /\/api\/v1\/threads\?.*limit=200/.test(r.url()) && reads.push(Date.now()));
