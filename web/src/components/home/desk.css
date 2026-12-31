@@ -96,6 +96,11 @@
 .home-rail .ax-desk-acts :is(button,label):hover { background: var(--fill-strong); }
 .home-rail .ax-task-row[data-state=idle] .ax-desk-acts { padding-inline-end: 40px; }
 .home-rail .ax-task-row[data-state=idle] > [data-delete-mission] { bottom: 0; }
+@media (pointer: coarse) {
+  /* A small icon button has a 7px touch extension on each side. */
+  .home-rail .ax-tasks .hm-sr { padding-inline-end: 8px; }
+  .look .home-rail .ax-tasks-top > .hm-to { margin-inline: 0; }
+}
 @media (max-width: 767.98px) {
   .home-rail .ax-desk-acts :is(button,label),
   .look .home-rail .ax-task-row > .ax-task-link,
