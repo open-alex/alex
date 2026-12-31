@@ -12,12 +12,16 @@ const SLOP = 6;
 export function carry(e: Press, row: HTMLElement, name: string, { onStart, onStep, onEnd }: { onStart: () => void; onStep: (x: number, y: number) => void; onEnd: (keep: boolean) => void }) {
   if (e.button || e.ctrlKey || e.pointerType === "touch" || (e.target as Element).closest("button")) return;
   const look = row.closest<HTMLElement>(".look")!, pane = row.closest<HTMLElement>(".hm-tree-list")!, start = { x: e.clientX, y: e.clientY };
+  const source = row.getBoundingClientRect();
   let x = start.x, y = start.y, frame = 0, ghost: HTMLElement | undefined;
 
   const step = () => {
     const seen = pane.getBoundingClientRect(), inside = x >= seen.left && x <= seen.right;
-    if (inside && y < seen.top + NEAR) pane.scrollTop -= 8;
-    else if (inside && y > seen.bottom - NEAR) pane.scrollTop += 8;
+    // 从靠边的一行起拖，刚拿起来时不要把另一头的落点滚出屏幕。
+    // 指针还在起始行内时，只在贴近边缘的一小段滚动。
+    const near = y >= source.top && y <= source.bottom ? NEAR / 2 : NEAR;
+    if (inside && y < seen.top + near) pane.scrollTop -= 8;
+    else if (inside && y > seen.bottom - near) pane.scrollTop += 8;
     ghost!.style.transform = `translate(${x + 12}px, ${y + 8}px)`;
     onStep(x, y);
     frame = requestAnimationFrame(step);

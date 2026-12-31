@@ -503,12 +503,21 @@ for (const width of [390, 1440]) {
     await shot(page, "lost-" + width);
     // 断着的时候点开没读过的页，也只说没读到。项目左栏一直读着，所以换仓库这一页。
     if (width === 1440) {
-      await visit(page, "仓库");
+      // 设备页内的仓库视图和菜单直达是两条路径，返回时分别回到设备和总台。
+      await visit(page, "设备");
+      await expect(page).toHaveURL(site.origin + "/nodes");
+      await page.getByRole("navigation", { name: "设备视图" }).getByRole("link", { name: "仓库" }).click();
+      await expect(page).toHaveURL(site.origin + "/repositories");
       await expect(page.locator("main")).toContainText("没读到");
       await expect(page.locator("main")).not.toContainText("还没有发现仓库");
       await shot(page, "lost-repositories");
       await page.goBack();
       await expect(page).toHaveURL(site.origin + "/nodes");
+      await page.goBack();
+      await expect(page).toHaveURL(site.origin + "/");
+      await visit(page, "仓库");
+      await expect(page).toHaveURL(site.origin + "/repositories");
+      await expect(page.locator("main")).toContainText("没读到");
       await page.goBack();
       await expect(page).toHaveURL(site.origin + "/");
     }

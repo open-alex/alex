@@ -165,9 +165,12 @@ test("过一会儿提醒我：到点说一句就算办完，再问还记得前�
   await expect(page.locator("[data-owner-receipt]")).toHaveText(/^办好了\s*(\d\d-\d\d )?\d\d:\d\d 提醒你：给猫喂药/);
   await expect(page.getByText(/^到点了。/)).toBeVisible({ timeout: 25000 });
   const progress = () => read(request, "progress");
-  await expect.poll(async () => (await progress()).done?.map((done) => done.title.startsWith(words))).toEqual([true]);
-  for (const lane of ["working", "owner", "waiting"]) expect((await progress())[lane] ?? [], lane).toHaveLength(0);
+  // 进度里用对话的短标题。用原对话编号和回执核对办完的是哪一件。
   const id = page.url().split("/").pop();
+  await expect.poll(async () => (await progress()).done).toMatchObject([
+    { thread_id: id, title: "先帮猫起名叫年糕", phase: "done", detail: "已提醒" },
+  ]);
+  for (const lane of ["working", "owner", "waiting"]) expect((await progress())[lane] ?? [], lane).toHaveLength(0);
   expect((await read(request, "threads/" + id)).thread.MissionID).toBe("");
   await page.reload();
   await expect(await mode(page)).toHaveText("自动");

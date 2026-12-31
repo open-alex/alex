@@ -1,6 +1,6 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
-import { arrange, inGroup } from "./sidebar.js";
+import { arrange, inGroup, showAll } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -125,6 +125,7 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   const at = page.url();
   // Wherever he goes meanwhile, it counts as going on.
   if (page.viewportSize().width > 1000) {
+    await showAll(page);
     await arrange(page, "按状态");
     await expect(inGroup(page, "s:run").locator("[data-thread]").first()).toHaveAttribute("title", /正在接着做没完成的/);
   }

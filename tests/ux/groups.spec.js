@@ -156,9 +156,9 @@ test("群里问了二十句，首页的话还接得上自己的对话，列表�
       await page.setViewportSize({ width, height: 844 });
       await openTree(page);
       if (!(await page.getByRole("button", { name: "不再只看「群里的」" }).isVisible())) await arrange(page, "群里的");
-      const rest = tree(page).getByRole("treeitem", { name: "还有 12 条" });
-      if (width === 1440) await rest.click(); // 桌面上一组先放 8 条
+      // 限定「群里的」后直接展开所有命中项，普通项目的前 8 条限制不适用。
       await expect(rows).toHaveCount(20);
+      await expect(tree(page).getByRole("treeitem", { name: /^还有 \d+ 条$/ })).toHaveCount(0);
       await expect(rows.filter({ hasText: "群「发布值班」" })).toHaveCount(10);
       await expect(rows.filter({ hasText: "网关迁到新机器" })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
