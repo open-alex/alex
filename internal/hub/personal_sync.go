@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -34,10 +35,21 @@ func commitPersonalPage(ctx context.Context, h *Hub, s *store.PersonalSource, p 
 			s.DeniedChats = map[string]bool{}
 		}
 		s.DeniedChats[chat] = true
-		if s.Rule.Chat == chat {
-			s.Rule = store.PersonalRule{}
-		}
+		s.Rules = slices.DeleteFunc(s.Rules, func(rule store.PersonalRule) bool { return rule.Chat == chat })
 		s.Epoch = domain.NewID("grant")
+	}
+	// A withdrawn anchor cannot continue to authorize a reply chain.
+	for _, r := range p.Records {
+		if r.Kind != "message" || !r.Deleted || r.ID == "" {
+			continue
+		}
+		before := len(s.Rules)
+		s.Rules = slices.DeleteFunc(s.Rules, func(rule store.PersonalRule) bool {
+			return rule.Chat == r.Chat && (rule.Anchor == r.ID || rule.Thread == r.ID)
+		})
+		if before != len(s.Rules) {
+			s.RuleEpoch = domain.NewID("rules")
+		}
 	}
 	s.Cursor = p.Next
 	s.Gap = s.Gap || p.Gap
@@ -151,19 +163,28 @@ func syncSupplements(ctx context.Context, h *Hub, s *store.PersonalSource) bool 
 }
 
 func processPersonalDraft(ctx context.Context, h *Hub, s store.PersonalSource) {
-	if !s.Agent || s.Gap || s.Rule.Chat == "" {
+	if !s.Agent || s.Gap || len(s.Rules) == 0 {
 		return
 	}
 	rows, err := h.vault.PersonalSearch(ctx, s, "", true, h.now())
 	if err != nil || len(rows) == 0 {
 		return
 	}
-	r := rows[0]
-	if r.At < h.now().Add(-5*time.Minute).UnixMilli() || r.At <= s.Rule.Since || r.Chat != s.Rule.Chat || r.Sender != s.Rule.Sender {
-		_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
-		return
+	for _, r := range rows {
+		rule, ok := s.RuleByID(r.RuleID)
+		if !ok || !rule.Matches(r.Record) || !rule.Active(h.now().UnixMilli()) || !rule.Active(r.At) || r.Due < h.now().Add(-5*time.Minute).UnixMilli() {
+			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
+			continue
+		}
+		if !h.nodes.IsOnline(rule.Executor) {
+			continue
+		}
+		if err := draftPersonal(ctx, h, s, r, rule); err != nil {
+			// A policy failure never runs under a different agent or identity.
+			_ = h.vault.PersonalTask(ctx, s, r, "pending", "review")
+		}
+		return // bound calls per sync, without an offline rule blocking another
 	}
-	_ = draftPersonal(ctx, h, s, r, s.Rule)
 }
 
 // Only one consumer per archive. A failed device cannot stall a second

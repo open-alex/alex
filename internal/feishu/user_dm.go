@@ -14,6 +14,10 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
+// ErrUserDeliveryUnknown requires reconciliation, including after a restart
+// or a fresh authorization. It cannot be treated as a rejected send.
+var ErrUserDeliveryUnknown = say.Errorf("没有收到可核对的飞书本人消息回执，结果未知，请先核对单聊，勿重复发送")
+
 // The chat and reply anchors come only from Feishu receipts. Never accept
 // either a chat ID or a time window supplied by a model.
 type UserReceipt struct {
@@ -43,8 +47,8 @@ func (d *UserDM) Send(ctx context.Context, text, name string, photo []byte, idem
 	req := larkim.NewCreateMessageReqBuilder().ReceiveIdType("email").Body(larkim.NewCreateMessageReqBodyBuilder().
 		ReceiveId(d.email).MsgType(kind).Content(string(content)).Uuid(normalizeFeishuUUID(idem)).Build()).Build()
 	resp, err := d.client.client.Im.Message.Create(ctx, req, user)
-	unknown := say.Errorf("没有收到可核对的飞书本人消息回执，结果未知，请先核对单聊，勿重复发送")
-	if err != nil {
+	unknown := ErrUserDeliveryUnknown
+	if err != nil || resp == nil || resp.ApiResp == nil || resp.StatusCode >= 500 || resp.StatusCode == 408 {
 		return none, unknown
 	}
 	if !resp.Success() {

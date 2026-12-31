@@ -27,6 +27,12 @@ func handoffPersonal(ctx context.Context, h *Hub, s store.PersonalSource, q arch
 		if r.Key != q.Key {
 			continue
 		}
+		if q.Action != "cancel" && r.RuleID != "" {
+			rule, ok := s.RuleByID(r.RuleID)
+			if !ok || !rule.Active(h.now().UnixMilli()) {
+				return store.ErrPersonalChanged
+			}
+		}
 		if q.Action == "stage" {
 			if r.Task != "draft" || r.Draft == "" || strings.TrimSpace(q.Summary) == "" || len(q.Summary) > 2000 {
 				return store.ErrPersonalChanged

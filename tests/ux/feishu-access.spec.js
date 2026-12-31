@@ -363,3 +363,84 @@ test("在线查询和本地档案分开，私有知识须经本人核对且可�
     await expect(page.getByText(local.Draft, { exact: true })).toHaveCount(0);
   }
 });
+
+test("OpenLark 多委托先预演，再启用，接手一条不影响另一条", async ({ page }) => {
+  test.setTimeout(60_000);
+  const seed = { Task: "", ID: "m2", Key: "k2", Chat: "room", Sender: "peer", Thread: "topic", Kind: "message", Text: "本周变更跟进", Incoming: true, At: Date.now() };
+  const activation = [];
+  const source = {
+    ID: "work", Binding: { Name: "工作", Provider: "openlark", Account: "me", Tenant: "org", HistoryDays: 0 },
+    Days: 7, Enabled: true, Agent: true, Updated: Date.now(),
+    Rules: [{ ID: "first", Label: "周报", Instruction: "仅提取进度", Chat: "another", Sender: "other", Executor: "local", Harness: "codex", Once: true }],
+  };
+  let trial;
+  await page.route("**/api/v1/channels/feishu/personal", async route => {
+    const q = route.request().postDataJSON();
+    let result;
+    switch (q.Action) {
+      case "list": result = { Sources: [source], Profiles: [{ ID: "profile", Name: "值班助理" }], Devices: [{ ID: "local", Name: "测试设备" }] }; break;
+      case "search": result = { Records: [seed] }; break;
+      case "work":
+        expect(q.RuleID).toBe("second");
+        result = { Records: [{ ...seed, Key: "new", Task: "draft", Draft: "仅供本人核对的建议" }] }; break;
+      case "preview-rule":
+        expect(q.Key).toBe(seed.Key);
+        expect(q.Scope).toBe("thread");
+        expect(q.Rule.Profile).toBe("profile");
+        expect(q.Rule.Hourly).toBe(2);
+        trial = { Pin: "bound", At: Date.now(), Matches: 2, Sample: 10, Rule: {
+          ...q.Rule, Chat: seed.Chat, Sender: seed.Sender, Thread: seed.Thread,
+          ProfileName: "值班助理", Executor: q.Executor, Harness: q.Harness, Until: Date.now() + 86400000,
+        } };
+        result = { Trial: trial }; break;
+      case "rule":
+        expect(q.Pin).toBe(trial.Pin);
+        expect(q.PreviewAt).toBe(trial.At);
+        activation.push(q.Key);
+        source.Rules.push({ ...trial.Rule, ID: "second" });
+        result = {}; break;
+      case "stop":
+        expect(q.RuleID).toBe("second");
+        source.Rules = source.Rules.filter(r => r.ID !== q.RuleID);
+        result = {}; break;
+      default: throw Error("unexpected action " + q.Action);
+    }
+    await route.fulfill({ json: result });
+  });
+  for (const width of [390, 1440]) {
+    activation.length = 0;
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/channels");
+    await page.getByText("个人飞书档案", { exact: true }).click();
+    await page.getByLabel("执行设备", { exact: true }).selectOption("local");
+    await page.getByRole("button", { name: "查档案", exact: true }).click();
+    await page.getByRole("button", { name: "跟进这个人在本会话的新消息" }).click();
+    await page.getByLabel("事项名称").fill("变更窗口");
+    await page.getByLabel("执行档案").selectOption("profile");
+    await page.getByLabel("拟稿要求").fill("检查变更风险");
+    await page.getByLabel("执行次数").selectOption("repeat");
+    await page.getByLabel("每小时上限").fill("2");
+    const preview = page.getByRole("button", { name: "预演匹配" });
+    const enable = page.getByRole("button", { name: "确认委托拟稿" });
+    await preview.click();
+    await expect(page.getByText("最近 10 条里有 2 条符合范围。", { exact: false })).toBeVisible();
+    await page.getByLabel("拟稿要求").fill("检查变更风险和恢复条件");
+    await expect(enable).toHaveCount(0);
+    expect(activation).toEqual([]);
+    await preview.click();
+    await enable.click();
+    const list = page.getByRole("region", { name: "场景委托" });
+    await expect(list.getByRole("article")).toHaveCount(2);
+    expect(activation).toEqual(["k2"]);
+    await page.reload();
+    await page.getByText("个人飞书档案", { exact: true }).click();
+    await expect(list.getByRole("article")).toHaveCount(2);
+    expect(await page.locator("main").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await list.getByRole("article").filter({ hasText: "变更窗口" }).getByText("处理记录").click();
+    await expect(list.getByText("仅供本人核对的建议", { exact: false })).toBeVisible();
+    await capture(page, "openlark-delegation-" + width);
+    await list.getByRole("article").filter({ hasText: "变更窗口" }).getByRole("button", { name: "接手并停止" }).click();
+    await expect(list.getByRole("article")).toHaveCount(1);
+    await expect(list).toContainText("周报");
+  }
+});
