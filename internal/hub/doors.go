@@ -160,6 +160,7 @@ var doors = map[string]door{
 	"POST /api/v1/nodes/{device}/sessions/filing":   {who: ownerSettingsPage},
 	"PUT /api/v1/tiers/{tier}":                      {who: ownerFromAfar},
 	"PATCH /api/v1/tiers/{tier}":                    {who: ownerFromAfar},
+	"PATCH /api/v1/tiers/choices":                   {who: ownerFromAfar},
 	"PUT /api/v1/classifier":                        {who: ownerFromAfar},
 	"POST /api/v1/classifier/{candidate}/try":       {who: ownerFromAfar},
 	"PATCH /api/v1/budget":                          {who: ownerFromAfar},

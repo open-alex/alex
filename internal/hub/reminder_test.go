@@ -391,7 +391,7 @@ func TestStoppedAtOnceEndsTheReminderToo(t *testing.T) {
 		k.event(wake, protocol.EventSessionError, map[string]any{"stopped": true})
 	})
 	defer ends.Wait()
-	if got := tellFeishu(t, k.h, "om_stop", "/stop").StatusText; got != "停的是「每两分钟提醒我坐直，直到我说停」。已停止，后面的提醒也不再响。" {
+	if got := tellFeishu(t, k.h, "om_stop", "/stop").StatusText; got != "停的是「每两分钟提醒我坐直」。已停止，后面的提醒也不再响。" {
 		t.Errorf("says %q", got)
 	}
 }

@@ -27,7 +27,8 @@ func TestWorkKnowsWhatTheOwnerNamed(t *testing.T) {
 				return cmd.LedgerBlock
 			}
 			has(t, next("先做第一项"), "交付清单整理完", "每项都有负责人", "手机上能看", "导出一份 PDF")
-			if again := next("接着做"); strings.Contains(again, "每项都有负责人") {
+			// Only the numbered list to report against goes along with every turn.
+			if again := next("接着做"); strings.Count(again, "每项都有负责人") != 1 || !strings.Contains(again, "[本人完成标准]") {
 				t.Errorf("said again though nothing changed: %q", again)
 			}
 
