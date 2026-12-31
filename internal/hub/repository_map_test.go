@@ -42,3 +42,76 @@ func TestRepositoryMapMultipleNodes(t *testing.T) {
 		t.Fatal("duplicate association", e)
 	}
 }
+
+func TestProjectUnlinkWholeRepository(t *testing.T) {
+	h := newTestHub(t)
+	ctx := t.Context()
+	repo := protocol.RepositoryIdentity{Path: "/app", Main: "/app", Remote: "example.invalid/team/app"}
+	id := repoIdentity("one", repo)
+	inv := repositoryState{}
+	for _, node := range []domain.NodeID{"one", "two", "gone"} {
+		if err := h.store.UpsertNode(ctx, domain.Node{ID: node, Name: string(node)}); err != nil {
+			t.Fatal(err)
+		}
+		inv.Nodes = append(inv.Nodes, repositoryNode{Node: node, Data: protocol.RepositoryInventory{Copies: []protocol.RepositoryIdentity{repo}}})
+	}
+	if err := h.saveRepoState(ctx, &inv); err != nil {
+		t.Fatal(err)
+	}
+	// The second copy predates stored repository IDs. Only the inventory identifies it.
+	folders := []store.ProjectFolder{
+		{NodeID: "one", Path: "/app", GitRoot: "/app", VCS: "git", RepositoryID: id, Remote: repo.Remote},
+		{NodeID: "gone", Path: "/docs"},
+		{NodeID: "two", Path: "/app", GitRoot: "/app", VCS: "git"},
+	}
+	for _, name := range []string{"A", "B"} {
+		if _, err := h.store.SaveProject(ctx, store.Project{Name: name, Folders: folders}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.store.DeleteNode(ctx, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	list := func() []store.Project {
+		t.Helper()
+		projects, err := h.store.ListProjects(ctx)
+		if err != nil || len(projects) != 2 {
+			t.Fatal(projects, err)
+		}
+		return projects
+	}
+	before := list()
+	for _, project := range before {
+		policy := store.ProjectPolicy{NodeID: "one", Repository: "/app", Check: "go-test", Finish: "verify"}
+		if err := h.store.SetProjectPolicy(ctx, project.ID, &policy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := before[0]
+	next.Repositories = nil
+	next.Folders = next.Folders[1:2]
+	save := func(p store.Project) int {
+		return webCall(t, h, "POST", "/api/v1/projects", p, nil).Code
+	}
+	changed := next
+	changed.Folders = []store.ProjectFolder{{NodeID: "one", Path: "/new"}}
+	if save(changed) == 200 || save(before[0]) == 200 {
+		t.Fatal("an edit or unchanged save skipped directory inspection")
+	}
+	if got := save(next); got != 200 {
+		t.Fatalf("unlink returned %d", got)
+	}
+	after := list()
+	if len(after[0].Repositories) != 0 || len(after[0].Folders) != 1 || after[0].Folders[0] != folders[1] || before[1].Revision != after[1].Revision {
+		t.Fatalf("wrong scope after unlink: %+v", after)
+	}
+	hosted, err := h.store.HostedProjects(ctx)
+	if err != nil || len(hosted) != 1 || hosted[0].ID != before[1].ID {
+		t.Fatalf("wrong hosting scope: %+v %v", hosted, err)
+	}
+	stale := next
+	stale.Folders = nil
+	if save(stale) == 200 || list()[0].Revision != after[0].Revision {
+		t.Fatal("stale unlink changed the project")
+	}
+}

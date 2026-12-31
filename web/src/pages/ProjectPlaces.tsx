@@ -23,6 +23,13 @@ export function settled({ repos, folders }: Places): Places {
   return { folders, repos: repos.map((r) => ({ ...r, primary: r.id === next })) };
 }
 
+export function withoutRepository({ repos, folders }: Places, id: string) {
+  return settled({
+    repos: repos.filter((r) => r.id !== id),
+    folders: folders.filter((f) => f.repository_id !== id),
+  });
+}
+
 /** 选好的那几个。编辑时能改项目里的叫法，也能单独去掉一个目录。 */
 export function ChosenPlaces({ places, update, saved }: { places: Places; update: (next: Places) => void; saved?: Project }) {
   const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0 });
@@ -34,7 +41,6 @@ export function ChosenPlaces({ places, update, saved }: { places: Places; update
   const leads = repos.find((r) => r.primary)?.id;
   const several = repos.length + loose.length > 1;
   const patch = (id: string, changes: Partial<RepoSelection>) => update({ folders, repos: repos.map((r) => (r.id === id ? { ...r, ...changes } : r)) });
-  const without = (id: string) => update(settled({ repos: repos.filter((r) => r.id !== id), folders: folders.filter((f) => f.repository_id !== id) }));
   const row = (key: string, name: string, icon: React.ReactNode, sub: React.ReactNode, isDefault: boolean, lead: (() => void) | undefined, drop: () => void, more?: React.ReactNode) => (
     <li key={key} data-place={name} className="border-t border-[var(--hairline)] px-3 py-2 text-[13px] first:border-t-0">
       <div className="flex min-w-0 items-start gap-2">
@@ -66,7 +72,7 @@ export function ChosenPlaces({ places, update, saved }: { places: Places; update
           {g?.Remote || r.remote || t`本地仓库`}{devices && " · " + devices}
           {onlyRead && " · " + t`仅资料关联，还不能在那里做`}
           {!g && inventory.data && !dirs.length && " · " + t`当前清单里没有`}
-        </>, r.id === leads, onlyRead ? undefined : () => update({ folders, repos: repos.map((x) => ({ ...x, primary: x.id === r.id })) }), () => without(r.id), <>
+        </>, r.id === leads, onlyRead ? undefined : () => update({ folders, repos: repos.map((x) => ({ ...x, primary: x.id === r.id })) }), () => update(withoutRepository(places, r.id)), <>
           {r.reason && <p className={small}>{t`关联依据 · ${r.reason}`}</p>}
           {r.metadata_only && open.length > 0 && <button type="button" className={link} onClick={() => patch(r.id, { metadata_only: false })}>{t`改成能在那里做`}</button>}
           {saved && (

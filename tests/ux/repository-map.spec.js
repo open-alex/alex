@@ -1,7 +1,7 @@
 import { test, expect, settledPanel, capture, visit, wear } from "./fixture.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 for (const width of [390, 1440]) {
   test(
     width + "px 远端归并、同名区分和多仓库关联项目",
@@ -203,6 +203,96 @@ test("会话仓库只读识别需逐次授权，不能直接转为项目执行�
   await row.getByRole("button").click();
   await expect(editor.locator("code")).toHaveCount(0);
   await expect(editor.getByRole("button", { name: "加入项目" })).toBeDisabled();
+  await click("解除关联");
+  await click("确认解除");
+  await expect(page).toHaveURL("/repositories");
+  await expect(row).toHaveCount(0);
+  await expect(page.getByText("当前清单中没有此仓库。")).toHaveCount(0);
+  const [after] = await (await request.get("/api/v1/projects", { headers })).json();
+  expect(after.repositories ?? []).toEqual([]);
+});
+
+test.describe("按设备解除仓库关联", () => {
+  test.use({ entry: "domain" });
+  for (const width of [390, 1440]) {
+    test(width + "px 其他目录失效时只解除指定项目的全部副本", async ({
+      page, hubHome, request,
+    }) => {
+      await page.setViewportSize({ width, height: 880 });
+      const folders = ["app", "copy", "docs"].map((dir) => join(hubHome, dir));
+      for (const dir of folders) {
+        execFileSync("git", ["init", "-q", "-b", "main", dir]);
+        if (dir !== folders[2])
+          execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://example.invalid/team/app.git"]);
+        await writeFile(join(dir, "notes"), "keep");
+      }
+      await page.goto("/");
+      await visit(page, "仓库");
+      const click = (name) => page.getByRole("button", { name, exact: true }).click();
+      await click("扫描设备");
+      await click("扫描并更新清单");
+      await expect(page.getByText("2 个仓库 · 3 个工作目录")).toBeVisible();
+      const api = "/api/v1/projects";
+      const inventory = await (await request.get(api + "/map")).json();
+      const app = inventory.Groups.find((g) => g.Name === "app");
+      const node = app.Locations[0].Node;
+      for (const name of ["研发", "交付"]) {
+        const created = await request.post(api, { data: {
+          name,
+          // A project can have several explicitly chosen copies on the same device.
+          folders: folders.map((path) => ({ node_id: node, path })),
+          repositories: [{ id: app.ID, primary: true }],
+        } });
+        expect(created.ok(), await created.text()).toBeTruthy();
+      }
+      const projects = async () => (await request.get(api)).json();
+      const before = await projects();
+      const original = before.find((p) => p.name === "研发");
+      expect(original.folders.filter((f) => f.repository_id === app.ID)).toHaveLength(2);
+      await rename(folders[2], folders[2] + "-moved");
+      await page.reload();
+      await click("按设备");
+      await page.getByLabel("搜索仓库").fill("team/app");
+      await page.locator("article").getByRole("button").click();
+      const sheet = page.getByRole("dialog");
+      const link = sheet.getByRole("group", { name: "研发" });
+      const unlink = link.getByRole("button", { name: "解除关联" });
+      await expect(unlink).toBeVisible();
+      await settledPanel(sheet);
+      await capture(page, "unlink");
+      await unlink.click();
+      const confirm = page.getByRole("alertdialog");
+      await expect(confirm).toContainText("从「研发」解除「app」的关联");
+      await expect(confirm).toContainText("所有设备");
+      await settledPanel(confirm);
+      await capture(page, "confirm-unlink");
+      await click("取消");
+      await expect(link).toBeVisible();
+      expect(await projects()).toEqual(before);
+      await unlink.click();
+      await click("确认解除");
+      await expect(link).toHaveCount(0);
+      await expect(sheet.getByRole("link", { name: "交付" })).toBeVisible();
+      await page.reload();
+      await expect(sheet.getByRole("link", { name: "交付" })).toBeVisible();
+      await expect(link).toHaveCount(0);
+      await expect(sheet.locator("code")).toHaveCount(2);
+      const after = await projects();
+      const changed = after.find((p) => p.name === "研发");
+      expect(changed.folders.map((f) => f.path)).toEqual([folders[2]]);
+      expect(changed.repositories).toMatchObject([{ name: "docs", primary: true }]);
+      expect(after.find((p) => p.name === "交付")).toEqual(before.find((p) => p.name === "交付"));
+      // The existing editor must also be able to save this removal.
+      await click("编辑关联");
+      await click("移除 app");
+      await click("保存关联");
+      await expect(sheet).toHaveCount(0);
+      const other = (await projects()).find((p) => p.name === "交付");
+      expect(other.folders.map((f) => f.path)).toEqual([folders[2]]);
+      for (const dir of folders.slice(0, 2))
+        expect(await readFile(join(dir, "notes"), "utf8")).toBe("keep");
+    });
+  }
 });
 
 for (const width of [390, 1440]) {

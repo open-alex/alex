@@ -2239,6 +2239,12 @@ msgstr "从「{0}」开出来的"
 msgid "从「{0}」的这里分出来"
 msgstr "从「{0}」的这里分出来"
 
+#. placeholder {0}: target.name
+#. placeholder {1}: repo.Name
+#: src/pages/RepositoryTreeView.tsx
+msgid "从「{0}」解除「{1}」的关联？"
+msgstr "从「{0}」解除「{1}」的关联？"
+
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
 msgstr "从你说过的话里归纳的"
@@ -4783,6 +4789,7 @@ msgstr "取回了《{0}》"
 #: src/pages/ProjectForm.tsx
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryScanDialog.tsx
+#: src/pages/RepositoryTreeView.tsx
 #: src/pages/SkillCard.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "取消"
@@ -6418,6 +6425,10 @@ msgstr "导出 CSV"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
 msgstr "将从 Hub 移除该设备记录与熔断状态；若需重新接入需重新生成配对命令。"
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "将从该项目移除这个仓库在所有设备上的副本关联。保留本地文件和其他项目的关联。"
+msgstr "将从该项目移除这个仓库在所有设备上的副本关联。保留本地文件和其他项目的关联。"
 
 #: src/components/OwnerAsk.tsx
 msgid "将原样交给这个事项，替代未触发的等待。"
@@ -13271,6 +13282,10 @@ msgstr "确认移除"
 msgid "确认解绑"
 msgstr "确认解绑"
 
+#: src/pages/RepositoryTreeView.tsx
+msgid "确认解除"
+msgstr "确认解除"
+
 #. placeholder {0}: page.sessions.length
 #: src/components/nodes/DeviceSessions.tsx
 msgid "确认这 {0} 条"
@@ -14440,6 +14455,10 @@ msgstr "解决什么"
 #: src/pages/ChannelsPage.tsx
 msgid "解绑"
 msgstr "解绑"
+
+#: src/pages/RepositoryTreeView.tsx
+msgid "解除关联"
+msgstr "解除关联"
 
 #: src/pages/health/HealthPage.tsx
 msgid "解除固定"
