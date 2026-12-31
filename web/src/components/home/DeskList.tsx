@@ -1,10 +1,11 @@
 import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import type { DeskMatter } from "@/api/client";
+import type { DeskMatter, ProgressItem } from "@/api/client";
+import { DeleteMission } from "@/components/DeleteMission";
 import { AgentInbox } from "@/components/affect/agent-inbox";
 import { Icon } from "@/components/look/Icon";
-import { clockTime, waitTime } from "@/lib/workStatus";
+import { clockTime, goesOn, waitTime } from "@/lib/workStatus";
 import { deskDetail, deskNames } from "@/lib/desk";
 import { useDeskActions } from "./DeskActions";
 import type { useWork } from "./Side";
@@ -14,14 +15,17 @@ type State = DeskMatter["state"];
 
 /** The Hub groups by identity before we count or fold. All buttons still
  * belong to their original conversations, even when a topic holds several. */
-export function DeskList({ work, items, actions }: { work: Work; items: DeskMatter[]; actions: ReactNode[] }) {
+export function DeskList({ work, items, actions = [], live }: { work: Work; items: DeskMatter[]; actions?: ReactNode[]; live?: (controls: (item: ProgressItem) => ReactNode) => ReactNode }) {
   const [more, setMore] = useState<State[]>([]);
   const controls = new Map<string, ReactNode[]>();
   const scope = work.topic?.members;
   const only = !!work.topic && work.view === "list";
-  const shown = only ? items.filter((it) => it.thread_id ? scope?.threads.includes(it.thread_id) : it.mission_id && scope?.missions?.includes(it.mission_id)) : items;
-  const settle = useDeskActions(work, shown);
-  work.owner.rows.forEach(({ item }, i) => {
+  const inInbox = new Set(live ? [...work.waits, ...work.owner.rows.map(row => row.item)].map(it => it.matter) : []);
+  const scoped = only ? items.filter((it) => it.thread_id ? scope?.threads.includes(it.thread_id) : it.mission_id && scope?.missions?.includes(it.mission_id)) : items;
+  const shown = live ? scoped.filter(it => it.state !== "doing" && !inInbox.has(it.id)) : scoped;
+  const settle = useDeskActions(work, scoped);
+  const byId = new Map(scoped.map(it => [it.id, it]));
+  if (!live) work.owner.rows.forEach(({ item }, i) => {
     if (!item.matter) return;
     const list = controls.get(item.matter) ?? [];
     list.push(actions[i]);
@@ -39,7 +43,7 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
       <Icon name="chev" className="xs" />
     </>;
     return (
-      <div key={it.id} data-desk-matter={it.id} data-state={it.state} className="ax-task-row">
+      <div key={it.id} data-desk-matter={it.id} data-progress-card={it.state === "idle" || undefined} data-state={it.state} className="ax-task-row">
         {buttons?.length === 1 ? buttons[0] : buttons?.length ?
           <details open={it.state === "owner"}>
             <summary className="ax-task-label">{it.title}<span>{t`${buttons.length} 项操作`}</span></summary>
@@ -48,6 +52,7 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
           <button className="ax-task-link" aria-label={t`查看任务：${it.title}`} onClick={() => work.pick({ id: it.mission_id!, thread: it.thread_id, fromList: only ? "list" : "all" })}>{label}</button> :
           <Link className="ax-task-link" href={path}>{label}</Link>}
         {settle.controls(it)}
+        {it.state === "idle" && it.mission_id && <DeleteMission id={it.mission_id} title={it.title} icon="side" />}
       </div>
     );
   }
@@ -65,7 +70,8 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
         {!all.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
       </AgentInbox>
     );
-    if (!all.length && !extra) return null;
+    if (!all.length && !extra) return state === "doing" ?
+      <p key={state} className="companion-quiet-note ax-task-none" data-doing-card>{t`没有在做的`}</p> : null;
     return (
       <details key={state} open={state !== "unverified"} data-task-group={state} className="ax-task-other" data-doing-card={state === "doing" || undefined}>
         <summary className="ax-task-label"><Icon name="chev" className="xs" />{name}<span>{all.length + extra}</span></summary>
@@ -91,8 +97,13 @@ export function DeskList({ work, items, actions }: { work: Work; items: DeskMatt
         {only && <span>{work.topic.title}</span>}
       </div>}
       {only && !shown.length ? <p role="status">{work.topic?.loading ? t`加载中…` : t`当前话题暂无任务`}</p> : <>
-        {group("owner", names.owner, shown.filter(it => it.state === "owner"))}
-        {group("doing", names.doing, shown.filter(it => it.state === "doing"))}
+        {live?.(item => {
+          const it = item.matter && byId.get(item.matter);
+          return it && settle.controls(it, goesOn(item));
+        }) ?? <>
+          {group("owner", names.owner, shown.filter(it => it.state === "owner"))}
+          {group("doing", names.doing, shown.filter(it => it.state === "doing"))}
+        </>}
         {group("waiting", names.waiting, shown.filter(it => it.state === "waiting"))}
         {group("failed", t`没做完`, shown.filter(it => ["failed", "idle", "undelivered"].includes(it.state)))}
         {group("replied", t`待你看`, review, group("unverified", names.unverified, unverified), unverified.length)}

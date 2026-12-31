@@ -54,7 +54,7 @@ SELECT m.id, t.id, t.mission_id, COALESCE(g.updated_at, ''), t.status, t.title, 
     WHERE b.session_id=i.session_id AND json_extract(b.item, '$.input_message_id')=m.id), ''),
   CASE WHEN t.status IN ('failed', 'paused_quota') THEN COALESCE((SELECT e.content FROM messages e
     WHERE e.thread_id=t.id AND e.rowid>m.rowid AND e.sender_type='system' AND e.content LIKE '[error%' ORDER BY e.rowid DESC LIMIT 1), '') ELSE '' END,
-  EXISTS(SELECT 1 FROM system_state s WHERE s.key='`+seenKey+`'||m.id), i.id
+  EXISTS(SELECT 1 FROM system_state s WHERE s.key IN ('`+seenKey+`'||m.id,'desk-answer:'||m.id)), i.id
 FROM threads t
 JOIN chats home ON home.id=t.chat_id AND home.trust_domain NOT LIKE 'ext:%'
 JOIN instructions i ON i.rowid=(SELECT MAX(x.rowid) FROM sessions s JOIN instructions x ON x.session_id=s.id WHERE s.thread_id=t.id)

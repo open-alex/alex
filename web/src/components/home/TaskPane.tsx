@@ -67,11 +67,18 @@ function List({ data, now, pick, topic, view, other, onOther }: { data: Progress
   const pickOf = (items?: ProgressItem[]) => only ? items?.filter(matches) ?? [] : items ?? [];
   // Narrow down first: a row must not go missing because one of the same name
   // outside the topic stands for it.
-  const groups = workGroups({ ...data, owner: pickOf(data.owner), interrupted: pickOf(data.interrupted), doing: pickOf(data.doing), waiting: pickOf(data.waiting), idle: pickOf(data.idle), replied: pickOf(data.replied), done: pickOf(data.done) }, now, titleOf);
+  // Split before merging titles, so a failed release cannot hide behind a running namesake.
+  const failed = new Set((data.home ?? data.desk)?.filter(it => it.state === "failed").map(it => it.id));
+  const waiting = pickOf(data.waiting);
+  const blocked = (it: ProgressItem) => !!it.matter && failed.has(it.matter);
+  const groups = {
+    ...workGroups({ ...data, owner: pickOf(data.owner), interrupted: pickOf(data.interrupted), doing: pickOf(data.doing), waiting: waiting.filter(it => !blocked(it)), idle: pickOf(data.idle), replied: pickOf(data.replied), done: pickOf(data.done) }, now, titleOf),
+    failed: waiting.filter(blocked).map((it): WorkRow => ({ lane: "waiting", item: { ...it, title: titleOf(it) }, same: [] })),
+  };
   const conditions = new Map(data.conditions?.map(wait => [wait.id,wait]));
   const line = (row: WorkRow, i: number) => <TaskLine key={[row.lane, row.item.mission_id, row.item.thread_id, row.item.approval_id, i].join("-")} row={row} now={now} conditions={conditions}
     onPick={(it) => pick({ id: it.mission_id!, thread: it.thread_id, fromList: view })} />;
-  const group = (key: "owner" | "doing" | "done", label: string) => {
+  const group = (key: "owner" | "doing" | "failed" | "done", label: string) => {
     const rows = groups[key], shown = key === "owner" || whole.includes(key) ? rows : rows.slice(0, SHORT);
     return rows.length > 0 && (
       <section data-task-group={key} aria-label={label}>
@@ -95,6 +102,7 @@ function List({ data, now, pick, topic, view, other, onOther }: { data: Progress
     {!groups.owner.length && !(only && none) && <p className="hm-sub ax-task-none" data-owner-none>{only ? t`这个话题没有等你的事` : groups.doing.length ? t`没有等你的事` : t`没有等你的事，也没有在做的`}</p>}
     {group("owner", t`等你`)}
     {group("doing", t`进行中`)}
+    {group("failed", t`没做完`)}
     {group("done", t`刚完成`)}
     {groups.other.length > 0 && (
       <details data-task-group="other" className="ax-task-other" open={other} onToggle={(e) => onOther(e.currentTarget.open)}>

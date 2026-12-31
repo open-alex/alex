@@ -49,11 +49,12 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
   // The home workspace index follows the list's topic filter, but has no task count.
   const workspaces = topic === undefined || !data?.can_answer ? [] : (data.workspaces ?? []).filter((item) =>
     item.thread_id && (!topic || view !== "list" || topic.members?.threads.includes(item.thread_id)));
-  const asking = matters?.filter((it) => it.state === "owner");
+  const grouped = data?.desk && matters;
+  const asking = grouped?.filter((it) => it.state === "owner");
   const decisions = asking ?? waits;
-  const active = matters?.filter((it) => it.state === "doing") ?? doing;
+  const active = grouped?.filter((it) => it.state === "doing") ?? doing;
   const titles = new Map(matters?.map((m) => [m.id, m.title]));
-  const actions = matters ? named([...waits, ...doing].filter((it) => it.matter)).map((it) =>
+  const actions = grouped ? named([...waits, ...doing].filter((it) => it.matter)).map((it) =>
     ({ ...it, title: titles.get(it.matter!) || it.title })) : named(waits.slice(0, SHORT));
   const owner = useOwnerRows(actions, now);
   // 只有一件在等就直接摊开，一下就能批。记下来，后面又来几件它也不收回去；他自己收起的不再摊开。
@@ -65,7 +66,7 @@ export function useWork(onGoOn: (thread: string) => void | Promise<void>, scope?
   return {
     data, now, waits, doing, idle, workspaces, onGoOn, view, pick, unfold, owner, matters, decisions, active,
     isOpen: (key: string) => opened.get(key) ?? key === only, topic: topic ?? undefined,
-    runs: useKeptRows(matters ? [] : named(doing.slice(0, SHORT)), runKey, now),
+    runs: useKeptRows(grouped ? [] : named(doing.slice(0, SHORT)), runKey, now),
     parked: named(idle.slice(0, SHORT)),
   };
 }
@@ -132,13 +133,38 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
     {typeof work.view === "string" && workspaces}
     {releases && typeof work.view === "string" && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
   </div>;
-  const card = (key: string): CardState => ({ open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
+  const card = (key: string): CardState => ({ home: !!data.home && !!work.matters, open: work.isOpen(key), onOpenChange: (open) => work.unfold(key, open) });
   const goOn = (it: ProgressItem) => onGoOn(it.thread_id!);
-  const action = (own: RowProps<ProgressItem>) => own.row.item.approval_id ? <InboxApproval key={own.row.key} card={card(own.row.key)} own={own} now={now} info={info(own.row.item)} gone={gone(own.row.item)} unread={unread} nodeName={nodeName} />
+  const action = (own: RowProps<ProgressItem>, settle?: ReactNode) => own.row.item.approval_id ? <InboxApproval key={own.row.key} card={card(own.row.key)} own={own} now={now} info={info(own.row.item)} gone={gone(own.row.item)} unread={unread} nodeName={nodeName} />
     : own.row.item.group_ask ? <GroupAskRow key={own.row.key} card={card(own.row.key)} own={own} now={now} onWrite={() => owner.ask(own.row.item, "reply")} />
     : own.row.item.choice ? <ChoiceRow key={own.row.key} card={card(own.row.key)} own={own} now={now} choice={own.row.item.choice} />
-    : <WorkRow key={own.row.key} card={card(own.row.key)} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />;
+    : <WorkRow key={own.row.key} settle={settle} card={card(own.row.key)} own={own} now={now} data={data} ask={owner.ask} onReview={() => work.pick({id: own.row.item.mission_id!, thread: own.row.item.thread_id})} onGoOn={goesOn(own.row.item) ? goOn : undefined} />;
   const matters = work.matters;
+  // The actionable inbox owns the ordering and lifetime of its rows.
+  // In particular, a pending approval stays under the pointer while it
+  // shows its receipt, even after the Hub has advanced the conversation.
+  const liveCards = (settle?: (item: ProgressItem) => ReactNode) => <>
+      <AgentInbox title={t`等你`} count={waits.length} data-owner-card>
+        <Rows rows={owner} className="ui-ai__cards">
+          {own => action(own, settle?.(own.row.item))}
+        </Rows>
+        {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
+        <All count={waits.length} show={data.owner.length ? "owner" : "outcome_unknown"} />
+        <Receipt of={owner} />
+      </AgentInbox>
+      <Card name={t`正在做`} data-task-group={work.matters && doing.length ? "doing" : undefined} bar="doing" dot="run" count={doing.length} all="doing" data-doing-card>
+        <Rows rows={runs}>{(own) => <RunRow key={own.row.key} own={own} home={!!work.matters} />}</Rows>
+        {!doing.length && !runs.rows.length && <p className="companion-quiet-note">{t`没有在做的`}</p>}
+        <Receipt of={runs} />
+      </Card>
+  </>;
+  if (matters && data.home) {
+    return <div className="hm-side" data-work-panel data-now>
+      <DeskList work={work} items={matters} live={liveCards} />
+      {workspaces}
+      {releases && <Publishing of={releases} sought={releases.sought} onSeen={releases.onSeen} />}
+    </div>;
+  }
   if (matters) {
     const running = new Set(doing.map(ownerKey));
     return <div className="hm-side" data-work-panel data-now>
@@ -155,19 +181,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
       <button type="button" className="ax-task-switch" onClick={() => work.pick("list")}>
         <Icon name="list" /><span>{t`任务清单`}</span><Icon name="chev" className="xs" />
       </button>
-      <AgentInbox title={t`等你`} count={waits.length} data-owner-card>
-        <Rows rows={owner} className="ui-ai__cards">
-          {action}
-        </Rows>
-        {!waits.length && !owner.rows.length && <p className="companion-quiet-note">{t`没有要你定的`}</p>}
-        <All count={waits.length} show={data.owner.length ? "owner" : "outcome_unknown"} />
-        <Receipt of={owner} />
-      </AgentInbox>
-      <Card name={t`正在做`} bar="doing" dot="run" count={doing.length} all="doing" data-doing-card>
-        <Rows rows={runs}>{(own) => <RunRow key={own.row.key} own={own} />}</Rows>
-        {!doing.length && !runs.rows.length && <p className="companion-quiet-note">{t`没有在做的`}</p>}
-        <Receipt of={runs} />
-      </Card>
+      {liveCards()}
       {idle.length > 0 && (
         <details className="ax-task-other" data-idle-card>
           <summary className="ax-task-label"><Icon name="chev" className="xs" />{t`待开始`}<span className="num">{idle.length}</span></summary>
@@ -181,7 +195,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
   );
 }
 
-type CardState = Pick<AgentInboxCardProps, "open" | "onOpenChange">;
+type CardState = Pick<AgentInboxCardProps, "open" | "onOpenChange"> & { home?: boolean };
 
 const Waited = ({ item, now }: { item: ProgressItem; now: number }) => <span data-waited title={waitTime(item.since)}>{waited(item, now)}</span>;
 
@@ -207,7 +221,7 @@ function InboxRow({ own, now, card, failed, title, text, brief, word, meta, to =
   const mission = item.mission_id && `/missions/${item.mission_id}`;
   const opens = to.startsWith("/c/") ? t`打开对话` : to === "/automations" ? t`打开自动化` : t`打开`;
   return (
-    <AgentInboxCard data-progress-card {...rowProps(own)} {...rest} {...card} title={title} description={text} brief={brief} meta={meta} notice={item.unsent ? <>{notice}<Unsent item={item} /></> : notice}
+    <AgentInboxCard data-progress-card data-desk-matter={card.home ? item.matter : undefined} {...rowProps(own)} {...rest} open={card.open} onOpenChange={card.onOpenChange} title={title} description={text} brief={brief} meta={meta} notice={item.unsent ? <>{notice}<Unsent item={item} /></> : notice}
       status={failed ? "failed" : "waiting"} word={word} time={<Waited item={item} now={now} />}>
       {children && <div className="hm-sw-more">{children}</div>}
       {acts.length > 0 && <Acts own={own} acts={acts} />}
@@ -265,7 +279,7 @@ function ChoiceRow({ own, now, card, choice: c }: { card: CardState; own: RowPro
 }
 
 /** 没做完、等你确认、等得太久的。总台右栏里是一张卡，对话里就是一行。 */
-export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria, card }: { /** 总台右栏里的才有 */ card?: CardState; compactCriteria?: boolean; onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
+export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria, card, settle: deskButtons }: { settle?: ReactNode; /** 总台右栏里的才有 */ card?: CardState; compactCriteria?: boolean; onReview?: () => void; own: RowProps<ProgressItem>; now: number; data: ProgressSnapshot; ask: OwnerRows["ask"]; onGoOn?: (item: ProgressItem) => void | Promise<void> }) {
   const { item } = own.row;
   const wait = data.conditions?.find((w) => w.id === item.wait_id);
   const stuck = wait?.state === "waiting" && item.phase === "waiting" ? wait : undefined;
@@ -298,6 +312,7 @@ export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria
     <InboxRow own={own} now={now} card={card} failed={failed} title={item.title} text={stuck ? whyAsked(stuck) : item.detail} word={word} meta={item.trigger_id && t`定时任务`} notice={unheard} acts={acts}>
       {stuck && <WaitContext wait={stuck} compact />}
       {about}
+      {deskButtons && <div inert={!!(own.row.said || own.row.doing)} className={own.row.said || own.row.doing ? "invisible" : undefined}>{deskButtons}</div>}
     </InboxRow>
   );
   const copy = (
@@ -328,11 +343,11 @@ export function WorkRow({ own, now, data, ask, onGoOn, onReview, compactCriteria
 }
 
 /** 正在做的：哪件、到哪一步、多久了，能停下。 */
-function RunRow({ own }: { own: RowProps<ProgressItem> }) {
+function RunRow({ own, home }: { own: RowProps<ProgressItem>; home?: boolean }) {
   const { row, still } = own, { item, doing, said } = row;
   const idle = heldUp(item);
   return (
-    <article data-progress-card {...rowProps(own)} className="hm-sr">
+    <article data-progress-card data-desk-matter={home ? item.matter : undefined} {...rowProps(own)} className="hm-sr">
       <Link href={pathOf(item)} className="hm-sw-main" title={t`打开《${item.title}》`}>
         <span className="companion-orow-ic" data-tone={idle ? undefined : "working"}>{idle ? <Icon name="hourglass" /> : <Spin />}</span>
         <span className="companion-orow-copy"><span className="companion-orow-title ell">{item.title}</span><span className="companion-orow-sub ell" data-pace>{said ?? stateLine(item)}</span></span>
@@ -367,7 +382,11 @@ function ParkedRow({ item, canDelete }: { item: ProgressItem; canDelete: boolean
 export function Strip({ work, open, onOpen, releases }: { work: Work; open: boolean; onOpen: (open: boolean) => void; releases?: Releases }) {
   const { decisions: waits, active: doing, owner, runs, matters } = work;
   const button = useRef<HTMLButtonElement>(null);
-  const count = matters?.filter(it => !it.released).length ?? waits.length + doing.length, going = releases?.going.length ?? 0;
+  // Ordinary replies stay in the task list at the top. They do not keep
+  // the live work strip above the composer open after the last turn ends.
+  const outstanding = matters?.filter(it => !it.released && !(work.data?.home && it.state === "replied"));
+  const count = Math.max(outstanding?.length ?? 0, waits.length + doing.length);
+  const going = releases?.going.length ?? 0;
   const lists = [owner, runs];
   // 都办完了，办好的那句看得清了就自己收起来。
   const over = open && !!work.data && !matters && !work.view && !count && !work.workspaces.length && !releases?.items.length && !lists.some((list) => list.rows.length || list.problem), told = lists.some((list) => list.receipt);

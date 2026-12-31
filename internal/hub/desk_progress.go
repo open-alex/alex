@@ -168,10 +168,32 @@ func resultTimes(r store.Result, releases map[string]time.Time) (reply, live tim
 	return reply, live
 }
 
+// A wake may still be armed until the next check. The owner can already
+// see why publication stopped, without firing the wake or declaring delivery.
+func releaseProblem(state, reason string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(reason), "\n")
+	why := plainLabel(first, 60)
+	switch state {
+	case releaseFailed:
+		if why != "" {
+			return say.T("没过检查：%s", why)
+		}
+		return say.T("没过检查，没有上线")
+	case releaseHeld:
+		if why != "" {
+			return say.T("发布扣住了：%s", why)
+		}
+		return say.T("发布扣住了")
+	}
+	return ""
+}
+
 func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	tips := map[string]string{}
 	releases := map[string]time.Time{}
+	boards := map[string]publishingBoard{}
 	for _, board := range readBoards(h.cfg.HomeDir) {
+		boards[board.name] = board
 		for _, entry := range board.items {
 			if entry.State == releaseLive && entry.At != "" {
 				at, _ := time.Parse(time.RFC3339, entry.At)
@@ -236,7 +258,23 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	// the conversation. Keep distinct, explicitly recorded results separate.
 	latest := map[domain.ThreadID]string{}
 
+	waits := map[domain.TriggerID]WaitInfo{}
+	releasesByGoal := map[domain.MissionID]WaitInfo{}
+	for _, w := range p.Conditions {
+		waits[w.ID] = w
+		if w.State == "waiting" && w.Release {
+			releasesByGoal[w.Mission] = w
+		}
+	}
 	for _, r := range results {
+		// WaitedCommit also creates an unnamed result for the same commit.
+		// Keep the mission's controls and detail link, without a second task.
+		if r.Guessed && len(r.Products) == 1 {
+			product := r.Products[0]
+			if w, ok := releasesByGoal[product.Mission]; ok && w.Thread == product.Thread && strings.EqualFold(product.Commit, w.Commit) {
+				continue
+			}
+		}
 		state, detail := deskProducts(r)
 		if state == "" {
 			continue
@@ -266,10 +304,6 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			}
 			latest[product.Thread] = cmp.Or(latest[product.Thread], id)
 		}
-	}
-	waits := map[domain.TriggerID]WaitInfo{}
-	for _, w := range p.Conditions {
-		waits[w.ID] = w
 	}
 	// An old failure stays in progress until acknowledged, but a retry
 	// already represents it on the desk. Live decisions always take priority.
@@ -366,8 +400,15 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 					state = deskOutcome(it)
 				}
 			case "waiting":
-				if w := waits[it.WaitID]; w.Release && w.published == releaseLive && old.State == delivered {
+				w := waits[it.WaitID]
+				if w.Release && w.published == releaseLive && old.State == delivered {
 					continue
+				}
+				if w.Release {
+					entry, _ := boards[w.board].find(w.Commit)
+					if reason := releaseProblem(entry.State, entry.Reason); reason != "" {
+						state, detail = resultFailed, reason
+					}
 				}
 			}
 			row := deskMatter{ID: id, Title: cmp.Or(old.Title, title), State: state, Detail: detail,

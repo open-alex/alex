@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,4 +190,34 @@ func TestDeskOpenEarlierReleaseCannotSettleNewWords(t *testing.T) {
 	if row.Revision != 0 {
 		t.Fatal("previous result can close the current goal")
 	}
+}
+
+func TestDeskReleaseBeforeWake(t *testing.T) {
+	h, mac := newerDesk(t)
+	h.cfg.HomeDir = t.TempDir()
+	commit := strings.Repeat("b", 40)
+	writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "更新图标", "state": "queued"})
+	res := chat(t, h, "上线后核对", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	cmd := mac.dispatched(1)
+	asks(t, h, cmd, map[string]any{"action": "wait", "until": "release", "commit": commit, "then": "核对图标"})
+	mac.answers(cmd, "已登记")
+	mid := mustThread(t, h, res.ThreadID).MissionID
+	check := func(state, detail string) {
+		t.Helper()
+		rows := homeRows(t, h)
+		got := rows[string(mid)]
+		if len(rows) != 1 || got.State != state || got.Revision == 0 || detail != "" && got.Detail != detail {
+			t.Fatalf("want %s %q: %+v", state, detail, rows)
+		}
+	}
+	// The very same commit is failing on a different board.
+	writeBoard(t, h, "another", "", map[string]any{"commit": commit, "title": "另一个项目", "state": "failed", "reason": "不相干的原因"})
+	check("waiting", "")
+	for state, want := range map[string]string{"failed": "没过检查：用例失败", "held": "发布扣住了：用例失败"} {
+		writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "更新图标", "state": state, "reason": "用例失败\n更多诊断"})
+		check(resultFailed, want)
+	}
+	writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "更新图标", "state": "checking"})
+	check("waiting", "")
+	mac.noMore(1)
 }

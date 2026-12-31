@@ -339,7 +339,7 @@ for (const [path, width] of [["/progress", 1440], ["/progress", 390], ["/", 390]
       await visit(page, path);
       await expect(rows(page)).toHaveCount(4);
       // 批掉的那件后来做完了，会列到下面去；只留“等你”，页面才正好短一行。
-      await page.addStyleTag({ content: path === "/" ? "[data-doing-card] {display:none}" : "[data-progress-group]:not([data-progress-group=owner]), [data-progress-state] {display:none}" });
+      await page.addStyleTag({ content: path === "/" ? "[data-doing-card], [data-task-group], .ax-tasks-top {display:none}" : "[data-progress-group]:not([data-progress-group=owner]), [data-progress-state] {display:none}" });
       if (path === "/") await settledPanel(page.locator("[data-owner-card]"));
       await bottom(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
       await expect(button(rows(page).last(), "批准")).toBeEnabled();

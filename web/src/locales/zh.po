@@ -12183,6 +12183,7 @@ msgstr "没保存成功：{0}"
 #: src/components/chat/threadActivity.ts
 #: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
+#: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
@@ -12426,6 +12427,7 @@ msgstr "没有可见的子目录。"
 msgid "没有可选的模型"
 msgstr "没有可选的模型"
 
+#: src/components/home/DeskList.tsx
 #: src/components/home/Side.tsx
 msgid "没有在做的"
 msgstr "没有在做的"

@@ -1,4 +1,9 @@
 {
+  "没过检查：%s": "Checks failed: %s",
+  "没过检查，没有上线": "Checks failed. Not deployed",
+  "发布扣住了：%s": "Release held: %s",
+  "发布扣住了": "Release held",
+  "本人于 %s 已标记完成，因本人再次发话，事项已重新打开": "The owner marked this complete at %s. A new message from the owner reopened it.",
   "上一轮没有收到答复": "No reply was received for the last request",
   "暂时无法核对副本": "Cannot check the copy right now",
   "《%s》的工作区还在核对": "Still checking the workspace for “%s”",

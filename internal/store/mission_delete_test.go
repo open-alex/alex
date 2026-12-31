@@ -151,3 +151,49 @@ func TestAResultWithNothingMadeFollowsItsMission(t *testing.T) {
 		t.Fatalf("restored: %+v", list)
 	}
 }
+
+func TestDeskResumeOnlyReportsCompletionForSameRevision(t *testing.T) {
+	s, ctx, ch := deleteFrom(t)
+	th, err := s.CreateThread(ctx, domain.Thread{ChatID: ch, AgentID: "agent", Title: "整理记录"}, ByOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := s.CreateLinkedMission(ctx, domain.Mission{AgentID: "agent", Title: th.Title}, th.Title, nil, nil, "owner", "", th.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"complete", "shelve", "complete"} {
+		change := MissionChange{Action: action, Revision: m.CurrentRevisionNo}
+		if action == "complete" {
+			change.Checked = &[]int{}
+		}
+		if err := s.ChangeMission(ctx, m.ID, change); err != nil {
+			t.Fatal(err)
+		}
+		closed, _, err := s.GetMission(ctx, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := s.AppendMessage(ctx, domain.Message{ChatID: ch, ThreadID: th.ID, SenderType: "user", SenderID: "web", Content: "再看看"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.ResumeDeskMission(ctx, m.ID, th.ID, msg.ID); err != nil || !ok {
+			t.Fatalf("resume %s: %v", action, err)
+		}
+		if ok, err := s.ResumeDeskMission(ctx, m.ID, th.ID, msg.ID); err != nil || ok {
+			t.Fatalf("duplicate resume %s: %v", action, err)
+		}
+		at, err := s.CompletedBeforeResume(ctx, m)
+		if err != nil || action == "complete" && !at.Equal(closed.UpdatedAt) || action == "shelve" && !at.IsZero() {
+			t.Fatalf("%s: %v %v", action, at, err)
+		}
+	}
+	revised, _, err := s.ReviseMission(ctx, m.ID, "重订目标", nil, nil, "owner", "修改要求")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, err := s.CompletedBeforeResume(ctx, revised); err != nil || !at.IsZero() {
+		t.Fatalf("new revision inherited completion: %v %v", at, err)
+	}
+}

@@ -1180,8 +1180,10 @@ for (const width of [390, 1440])
     const drop = (name) => row(name).getByRole("button", { name: "删除事项：" + name }).click();
     if (width > 1000) {
       await page.goto("/");
-      const idle = page.locator("[data-idle-card]");
-      await idle.locator("summary").click();
+      // 待开始的目标在首页归入「没做完」，默认展开。
+      const idle = page.locator("[data-task-group=failed]");
+      await expect(idle.locator("summary")).toContainText("没做完");
+      await expect(idle.getByRole("button", { name: "删除事项：按错的一件" })).toBeVisible();
       await capture(page, "side");
       await drop("按错的一件");
       await expect(row("按错的一件")).toHaveCount(0);

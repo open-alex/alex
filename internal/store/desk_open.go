@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -86,6 +87,24 @@ func (s *Store) SettleThread(ctx context.Context, id domain.ThreadID, input doma
 	return nil
 }
 
+// A closure awaiting a new message holds its timestamp alone. Once reopened,
+// qualify that timestamp with the revision it was accepted for. Another
+// close replaces the marker, and a revised goal never inherits acceptance.
+func (s *Store) CompletedBeforeResume(ctx context.Context, m domain.Mission) (time.Time, error) {
+	marker, err := s.GetSystemState(ctx, deskClosed+string(m.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	at, ok := strings.CutPrefix(marker, string(m.CurrentRevisionID)+":")
+	if !ok {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339Nano, at)
+}
+
 // Only an explicit desk closure can be undone this way. In particular, a
 // deleted mission and an automatically retired helper goal stay closed.
 func (s *Store) ResumeDeskMission(ctx context.Context, mid domain.MissionID, tid domain.ThreadID, msg domain.MessageID) (bool, error) {
@@ -110,6 +129,12 @@ func (s *Store) ResumeDeskMission(ctx context.Context, mid domain.MissionID, tid
 	}
 	state, err := ParseControl(raw)
 	if err != nil {
+		return false, err
+	}
+	// Only "complete" is an acceptance. Setting work aside also reopens
+	// on new words but must never be reported as a previous completion.
+	if _, err = tx.ExecContext(ctx, `UPDATE system_state SET value=m.current_revision_id||':'||value
+ FROM missions m WHERE key=? AND m.id=? AND m.status='completed'`, deskClosed+string(mid), mid); err != nil {
 		return false, err
 	}
 	now := time.Now()

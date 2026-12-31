@@ -21,6 +21,7 @@ type Result struct {
 	Thread  domain.ThreadID  `json:"thread_id"`            // the conversation that it began in
 	Mission domain.MissionID `json:"mission_id,omitempty"` // that he set up for it, if he did
 	Closed  string           `json:"closed,omitempty"`     // by his word: ResultDone or ResultDropped
+	Guessed bool             `json:"-"`                    // generated for a product, not a separately named result
 	Reached bool             `json:"-"`                    // the mission is completed
 	Project string           `json:"project_id,omitempty"`
 	At      time.Time        `json:"at"`

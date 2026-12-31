@@ -64,7 +64,7 @@ export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatt
       <button type="button" disabled={busy} onClick={() => select(null)}>{t`取消`}</button>
     </div> :
     <button type="button" className="hm-to ax-task-rest" disabled={busy} onClick={() => select([])}>{t`批量处理`}</button>);
-  function controls(it: DeskMatter) {
+  function controls(it: DeskMatter, hasContinue = false) {
     if (!eligible(it)) return null;
     const id = key(it);
     return <div className="ax-desk-acts">
@@ -74,7 +74,7 @@ export function useDeskActions(work: ReturnType<typeof useWork>, items: DeskMatt
         {t`选择`}
       </label> : <>
         {close([it])}
-        {(it.thread_id || it.revision) && <button type="button" disabled={busy} onClick={() => void apply([it], "continue")}>{t`继续`}</button>}
+        {!hasContinue && (it.thread_id || it.revision) && <button type="button" disabled={busy} onClick={() => void apply([it], "continue")}>{t`继续`}</button>}
       </>}
     </div>;
   }

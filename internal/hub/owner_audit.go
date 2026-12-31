@@ -71,6 +71,11 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 				}
 			}
 		}
+		if at, err := h.store.CompletedBeforeResume(ctx, m); err != nil {
+			return "", err
+		} else if !at.IsZero() {
+			verdict = say.T("本人于 %s 已标记完成，因本人再次发话，事项已重新打开", at.Local().Format("2006-01-02 15:04:05"))
+		}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** · [%s](/missions/%s)\n\n", verdict, plainLabel(title, 70), mid)

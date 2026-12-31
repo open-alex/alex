@@ -238,6 +238,11 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);
       await expect(bar(page)).toHaveCount(0);
       await capture(page, "answered");
+      if (width === 390) {
+        await button(page.locator(".hm-mtop"), "任务清单").click();
+        await expect(page.locator("[data-task-group=replied]")).toContainText("整理值班手册");
+        await page.keyboard.press("Escape");
+      }
       await page.reload();
       await expect(answers(page)).toContainText("第 1 条已经理好。");
       await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);

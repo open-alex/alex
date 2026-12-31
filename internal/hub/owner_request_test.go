@@ -437,12 +437,22 @@ func TestTalkingGoesOnAfterAMissionIsDone(t *testing.T) {
 			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/workspace", map[string]any{"action": "complete", "checked": []int{0}, "revision": 1}, nil); w.Code != 200 {
 				t.Fatal(w.Code, w.Body)
 			}
+			closed, _, err := h.store.GetMission(t.Context(), mid)
+			if err != nil || closed.Status != domain.MissionCompleted {
+				t.Fatalf("not completed: %s %v", closed.Status, err)
+			}
 			tell(t, h, id, "这件事做完了吗")
 			cmd = nextDispatch(t, cmds)
 			if cmd.ThreadID != id || cmd.UserPrompt != "这件事做完了吗" {
 				t.Fatalf("%+v", cmd)
 			}
-			if out, _ := calls(t, h, cmd, "alex_mission_status", nil); !strings.Contains(out["report"].(string), "已标记完成") {
+			reopened, _, err := h.store.GetMission(t.Context(), mid)
+			if err != nil || reopened.Status != domain.MissionActive {
+				t.Fatalf("not reopened: %s %v", reopened.Status, err)
+			}
+			out, _ := calls(t, h, cmd, "alex_mission_status", nil)
+			report := out["report"].(string)
+			if !strings.Contains(report, "已标记完成") || !strings.Contains(report, closed.UpdatedAt.Local().Format("2006-01-02 15:04:05")) || !strings.Contains(report, "本人再次发话") || !strings.Contains(report, "已重新打开") || out["status"] != "active" {
 				t.Fatal(out)
 			}
 		})
