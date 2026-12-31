@@ -56,6 +56,9 @@ func (s *Store) migrateProducts(ctx context.Context) error {
 	// What a conversation made is found by where it is, or by its title if it is nowhere.
 	// The commits that were waited for before this table was there are in it from the start.
 	_, err := s.writer.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS milestone_reports(
+   mission_id TEXT PRIMARY KEY REFERENCES missions(id) ON DELETE CASCADE, items TEXT NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS products(
    id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, mission_id TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', message_id TEXT NOT NULL DEFAULT '',
    place TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
@@ -71,6 +74,7 @@ func (s *Store) migrateProducts(ctx context.Context) error {
    board TEXT NOT NULL, tip TEXT NOT NULL,
    PRIMARY KEY(product_id,commit_id,node_id,repository,board,tip)
  );
+ CREATE INDEX IF NOT EXISTS idx_products_live_mission ON products(mission_id) WHERE known=1 AND state='live' AND commit_id<>'';
  CREATE INDEX IF NOT EXISTS idx_products_commit ON products(commit_id) WHERE commit_id<>'';
  INSERT OR IGNORE INTO products(id,thread_id,mission_id,place,kind,title,commit_id,node_id,repository,state,known,created_at,changed_at)
  SELECT 'prd_'||t.id, json_extract(t.schedule_expr,'$.thread_id'), t.mission_id, lower(json_extract(t.schedule_expr,'$.commit')), 'code',

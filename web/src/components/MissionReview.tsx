@@ -1,3 +1,4 @@
+import { MilestoneEvidence, ReportLine } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Undo2 } from "lucide-react";
@@ -135,6 +136,7 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
         <div className={stack}>
           {criteria.length ? (
             <>
+              <MilestoneEvidence view={data.standards} checklist />
               <progress
                 className="h-1 w-full overflow-hidden rounded-full accent-[var(--success)] [&::-webkit-progress-bar]:bg-[var(--fill)] [&::-webkit-progress-value]:bg-[var(--success)]"
                 max={criteria.length}
@@ -146,6 +148,7 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
                     <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1 text-[13px] leading-5 [overflow-wrap:anywhere]">
                       <input
                         type="checkbox"
+                        aria-label={label}
                         className="mt-0.5 size-4 shrink-0 accent-[var(--success)]"
                         checked={checked.includes(i)}
                         disabled={closed || locked}
@@ -158,7 +161,7 @@ function Checklist({ data, disabled, onDone }: Omit<Props, "missionID"> & { data
                           change.mutate({ ...version, checked: next });
                         }}
                       />
-                      {label}
+                      <span>{label}<ReportLine item={data.standards?.items?.[i]} /></span>
                     </label>
                     {canReturn && !checked.includes(i) && (
                       <button

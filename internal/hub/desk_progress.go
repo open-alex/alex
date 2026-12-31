@@ -15,6 +15,7 @@ import (
 // A projection of the same progress snapshot. Actions remain on the original
 // items (and retain their approval, choice, generation and thread IDs).
 type deskMatter struct {
+	reviewNote
 	Classified bool                `json:"classified,omitempty"`
 	Source     string              `json:"source,omitempty"`
 	Reply      domain.MessageID    `json:"reply,omitempty"`
@@ -492,5 +493,5 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	}
 	slices.SortFunc(list, func(a, b deskMatter) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.ID, b.ID)) })
 	p.Desk = list
-	return nil
+	return deskReviews(ctx, h, p, results)
 }

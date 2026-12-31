@@ -1,3 +1,4 @@
+import { ReviewLines } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -130,6 +131,7 @@ function TaskLine({ row: { item: it, lane, same, project }, now, conditions, onP
     <span title={it.title}>{it.title}</span>
     <time dateTime={it.since} title={waitTime(it.since)}>{going ? elapsed(it.since, now) : it.since && clockTime(it.since)}</time>
     <small title={about}>{about}</small>
+    <ReviewLines note={it} />
     <Icon name="chev" className="xs" />
   </>;
   const n = same.length + 1;
@@ -197,6 +199,7 @@ export function CriteriaStatus({ item, onReview, canAnswer, compact }: { compact
   const list = <ul>{item.criteria.map((text,i) => <li key={i}>{item.checked?.includes(i) && "✓ "}{text}</li>)}</ul>;
   return (
     <div className="ax-criteria" data-compact-criteria={compact || undefined}>
+      <ReviewLines note={item} />
       {compact ? (
         <details>
           <summary>{status}<Icon name="chev" className="xs" /></summary>

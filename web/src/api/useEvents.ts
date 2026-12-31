@@ -36,7 +36,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "meet.updated": ["meet", "look", "personalSettings", "thread"],
   "look.updated": ["look"],
   "layout.updated": ["layout"],
-  "mission.updated": ["timeline", "missions", "mission", "projects", "threads", "thread", "status", "publishing"],
+  "mission.updated": ["results", "result", "timeline", "missions", "mission", "projects", "threads", "thread", "status", "publishing"],
   "mission.mailbox.dispatched": ["missions","mission","threads"],
   "project.updated": ["projects", "filing"],
   "project.filing": ["filing"],
@@ -49,7 +49,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "config.updated": ["desk", "threads", "timeline", "tiers", "classifier", "config", "status"],
   "timeline.updated": ["timeline"],
   "publishing.updated": ["publishing", "progress"],
-  "results.updated": ["results", "result", "progress"],
+  "results.updated": ["results", "result", "progress", "mission"],
 };
 
 const STREAM_EVENTS = new Set(["ready", "send.waiting", "assistant.delta", "tool.started", "tool.completed", "session.activity", "assistant.message", "session.completed", "session.error", "session.reconciled"]);

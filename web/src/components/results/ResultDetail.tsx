@@ -1,3 +1,4 @@
+import { MilestoneEvidence } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, CircleDot } from "lucide-react";
@@ -104,15 +105,16 @@ function Detail({ result: r }: { result: WorkResult }) {
       <div className="res-two">
         <section>
           <h3>{t`靠得住吗`}</h3>
+          <MilestoneEvidence view={r.standards} />
           <ul>
             {checked.map((x) => <li key={x} data-tone="good"><Check size={15} aria-hidden />{x}</li>)}
             {unchecked.map((x) => <li key={x} data-tone="his"><CircleAlert size={15} aria-hidden />{t`没验证：${x}`}</li>)}
-            {checked.length + unchecked.length === 0 && <li>{t`没有写验证过什么`}</li>}
+            {!r.standards && checked.length + unchecked.length === 0 && <li>{t`没有写验证过什么`}</li>}
           </ul>
         </section>
         <section>
           <h3>{t`还剩什么`}</h3>
-          <ul>{rest.length ? rest.map((x) => <li key={x}><CircleDot size={15} aria-hidden />{x}</li>) : <li>{t`没有了`}</li>}</ul>
+          <ul>{rest.length ? rest.map((x) => <li key={x}><CircleDot size={15} aria-hidden />{x}</li>) : <li>{r.standards?.missing?.length ? t`仍有完成标准缺少证据` : t`没有了`}</li>}</ul>
         </section>
       </div>
       {r.said && <section className="res-said"><h3>{t`你说的`}</h3><p>{r.said}</p></section>}

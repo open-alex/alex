@@ -1,3 +1,4 @@
+import { ReviewLines } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -73,6 +74,7 @@ export function DeskProgress({ data, items, results, now, show }: {
               <div className="ws-row-main">
                 <strong>{matter.title}</strong>
                 {detail && <p title={detail}>{detail}</p>}
+                <ReviewLines note={matter} />
               </div>
               <time className="ws-item-at" dateTime={matter.since} title={waitTime(matter.since)}>{clockTime(matter.since)}</time>
             </Link>

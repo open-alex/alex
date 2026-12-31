@@ -7,6 +7,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type ProgressSnapshot, type WaitInfo } from "@/api/client";
 import { Kept } from "@/components/home/SaidRow";
+import { ReviewLines } from "@/components/MilestoneEvidence";
 import { CriteriaStatus } from "@/components/home/TaskPane";
 import { Badge } from "@/components/affect/badge-clean";
 import { Button } from "@/components/affect/button-clean";
@@ -476,7 +477,7 @@ export function ProgressCard({
         </div>
       )}
       <Unsent item={item} />
-      {lane === "owner" && <CriteriaStatus compact item={item} canAnswer={canAnswer} />}
+      {lane === "owner" ? <CriteriaStatus compact item={item} canAnswer={canAnswer} /> : <ReviewLines note={item} />}
       {lane === "owner" && <Uncommitted files={item.files} />}
       {own && acts.length > 0 && <Choices own={own}>{buttons(own, acts)}</Choices>}
       {folded && (

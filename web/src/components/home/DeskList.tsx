@@ -1,3 +1,4 @@
+import { ReviewLines } from "@/components/MilestoneEvidence";
 import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { Link } from "wouter";
@@ -42,6 +43,7 @@ export function DeskList({ work, items, actions = [], live }: { work: Work; item
       <span title={it.title}>{it.title}</span>
       <time dateTime={it.since} title={waitTime(it.since)}>{clockTime(it.since)}</time>
       {detail && <small title={detail} data-before-live={detail !== it.detail || undefined}>{detail}</small>}
+      <ReviewLines note={it} />
       <Icon name="chev" className="xs" />
     </>;
     return (
