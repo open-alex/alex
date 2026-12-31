@@ -17,6 +17,10 @@ type DeskRemainder struct {
 
 const wrapKey = "desk-wrap:"
 
+// The desk hands work out in its own words. That request is what the open list
+// shows, so notes on such a turn belong to it and not to nobody.
+const wrapInput = `coalesce(nullif(?,''),(SELECT q.id FROM threads t JOIN messages q ON q.rowid=(` + lastRequest + `) WHERE t.id=?),'')`
+
 // RecordWrap is additive. An empty report accounts for this turn only. A
 // replay cannot reopen an item the owner has already put away.
 func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn SpokenTurn, items []DeskRemainder) error {
@@ -31,7 +35,7 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 	for _, item := range items {
 		id := "rem_" + domain.ComputeHash(turn.Command, item.Title)[:26]
 		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO desk_remainders(id,thread_id,input,turn,kind,title,created_at)
-    VALUES(?,?,?,?,?,?,?)`, id, tid, turn.Message, turn.Command, item.Kind, item.Title, nowRFC3339()); err != nil {
+    VALUES(?,?,`+wrapInput+`,?,?,?,?)`, id, tid, turn.Message, tid, turn.Command, item.Kind, item.Title, nowRFC3339()); err != nil {
 			return err
 		}
 	}
@@ -42,16 +46,19 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 // replies, and no second row when a choice or a real wake holds the work.
 func (s *Store) MissingWrap(ctx context.Context, tid domain.ThreadID, turn SpokenTurn, title string) error {
 	_, err := s.writer.ExecContext(ctx, `INSERT OR IGNORE INTO desk_remainders(id,thread_id,input,turn,kind,title,created_at)
- SELECT ?,?,?,?,'missing',?,? WHERE NOT EXISTS (SELECT 1 FROM system_state WHERE key=?)
+ SELECT ?,?,`+wrapInput+`,?,'missing',?,? WHERE NOT EXISTS (SELECT 1 FROM system_state WHERE key=?)
  AND NOT EXISTS (SELECT 1 FROM owner_choices WHERE turn=?)`,
-		"rem_"+domain.ComputeHash(turn.Command)[:26], tid, turn.Message, turn.Command, title, nowRFC3339(), wrapKey+turn.Command, turn.Command)
+		"rem_"+domain.ComputeHash(turn.Command)[:26], tid, turn.Message, tid, turn.Command, title, nowRFC3339(), wrapKey+turn.Command, turn.Command)
 	return err
 }
 
+// DeskRemainders are the open notes. A request that something was handed in for
+// is followed by its result, so it needs no second row for lack of an account.
 func (s *Store) DeskRemainders(ctx context.Context) ([]DeskRemainder, error) {
 	rows, err := s.reader.QueryContext(ctx, `SELECT d.id,d.thread_id,d.input,d.kind,d.title,d.created_at
  FROM desk_remainders d JOIN threads t ON d.thread_id=t.id
- WHERE d.closed='' AND t.archived_at='' AND `+hisOwn)
+ WHERE d.closed='' AND t.archived_at='' AND `+hisOwn+`
+ AND (d.kind<>'missing' OR NOT EXISTS(SELECT 1 FROM products p WHERE p.message_id=d.input AND d.input<>''))`)
 	if err != nil {
 		return nil, err
 	}
