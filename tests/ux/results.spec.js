@@ -113,6 +113,8 @@ for (const width of [390, 1440]) {
     await expect(code).toHaveAttribute("data-state", "delivered");
     await expect(code).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
     await capture(page, "desk-live-" + width);
+    // 上线了的也收得掉，不用等它自己消失。
+    for (const name of ["完成", "放下"]) await code.getByRole("button", { name, exact: true }).click({ trial: true });
     await page.getByRole("link", { name: "打开事项页" }).click();
     const delivered = page.locator("[data-progress-group=delivered]");
     await expect(delivered).toContainText("结算按钮不再错开");

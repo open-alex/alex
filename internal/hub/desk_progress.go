@@ -459,6 +459,10 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		}
 		list = append(list, row)
 	}
+	others, err := records.others(ctx, h, rows)
+	if err != nil {
+		return err
+	}
 	for _, r := range rows {
 		// A reply with separately actionable items must not reappear as
 		// another task when its last item is closed.
@@ -466,6 +470,12 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			continue
 		}
 		records.actions(&r, p)
+		if o, ok := others[r.Thread]; ok && r.Mission == "" && r.Result == "" && r.State == "replied" {
+			if o.Settled {
+				continue
+			}
+			r.Input = o.Input
+		}
 		if t := records.threads[r.Thread]; sortOn && r.State == "replied" && r.Mission == "" && r.Result == "" && t.Verdict != "" {
 			groupReply(&r, t.Verdict)
 			r.Source, r.Reply, r.Since = t.Title, t.Reply, t.Asked

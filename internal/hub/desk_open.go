@@ -121,8 +121,20 @@ func (d deskRecords) outcome(it ProgressItem, state string) (ProgressItem, strin
 	return it, state
 }
 
+// others has the answers nobody but a schedule, another agent or Alex itself
+// asked for. They are no records of the owner's, but he sees them and can close them.
+func (d deskRecords) others(ctx context.Context, h *Hub, rows map[string]deskMatter) (map[domain.ThreadID]store.DeskThread, error) {
+	var ids []domain.ThreadID
+	for _, r := range rows {
+		if _, his := d.threads[r.Thread]; !his && r.Thread != "" && r.State == "replied" {
+			ids = append(ids, r.Thread)
+		}
+	}
+	return h.store.DeskOthers(ctx, ids)
+}
+
 func (d deskRecords) actions(row *deskMatter, p *Progress) {
-	if row.Released || row.State == resultDoing || row.State == resultOwner {
+	if row.State == resultDoing || row.State == resultOwner {
 		return
 	}
 	if row.Mission != "" {

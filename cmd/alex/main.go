@@ -86,6 +86,8 @@ func main() {
 		err = runTriggerCmd(ctx, cfg, filtered[1:])
 	case "mission":
 		err = runMissionCmd(ctx, cfg, filtered[1:])
+	case "desk":
+		err = runDeskCmd(ctx, cfg, filtered[1:])
 	case "approval":
 		err = runApprovalCmd(ctx, cfg, filtered[1:])
 	case "search":
@@ -147,6 +149,7 @@ Commands:
                                    Manage scheduled/event Triggers with coalesce dedup
   mission create|show|revise       Manage append-only Missions & Revisions
   mission advance|progress|pause  Run, inspect or pause bounded work
+  desk ls|complete|shelve          List what is still open on your page, and close what you name
   approval ls|approve|deny         Review and resolve pending approvals
   search <query>                   Find past messages containing these words
   telemetry                        Show token usage, cost, and prompt-cache reuse rate
