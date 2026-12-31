@@ -996,7 +996,13 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 				fail(say.Errorf("同一个目录里还有一件在改文件，这个目录不在 Git 里，没法分开做"))
 				return
 			}
-			if err := makeCopy(ctx, root, wt, p.FromCommit); err != nil {
+			startAt := currentCheckout
+			if p.FromCommit {
+				startAt = lastCommit
+			} else if p.ResumeRef != "" {
+				startAt = withUntracked
+			}
+			if err := startAt.newCopy(ctx, root, wt); err != nil {
 				fail(err)
 				return
 			}

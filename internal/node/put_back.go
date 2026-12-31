@@ -61,6 +61,7 @@ type standing struct {
 const (
 	together  = "together"
 	indexOnly = "index-only"
+	draftOnly = "draft-only"
 )
 
 // reasons a file does not go, besides those of an undo.
@@ -72,6 +73,7 @@ var reasons = map[string]string{
 	unreadable: say.Later("你那边的这个文件读不出来"),
 	submodule:  say.Later("它属于目录里的另一个仓库，要在那个仓库里提交并推送"),
 	renamed:    say.Later("名字在两边的写法不一样（大小写或重音符号），请自己改"),
+	draftOnly:  say.Later("这是开副本时已有的未跟踪文件，已保留原目录里的版本"),
 	indexOnly:  say.Later("暂存区里还有一份不同的内容，请先在副本里处理"),
 	together:   say.Later("它要和 %s 一起放，那一个放不了"),
 }
@@ -182,7 +184,8 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		}
 	}()
 	known, look := "", lookAt(ctx, rec.RepoRoot)
-	s.exact = (s.kind == exactCopy || s.kind == committedCopy) && look.Exact != ""
+	kind, protectDrafts := strings.CutSuffix(s.kind, withDrafts)
+	s.exact = (kind == exactCopy || kind == committedCopy) && look.Exact != ""
 	if s.exact {
 		as := look.dir(copied.root)
 		s.own.flags, s.own.env = as.flags, append(as.env, s.own.env...)
@@ -235,6 +238,20 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 	if s.base == s.start && s.kind != olderCopy {
 		before += "^"
 	}
+	// Compare to the original snapshot's parent, not today's index. A draft
+	// might have been completed, staged or removed by its owner meanwhile.
+	drafts := map[string]bool{}
+	if protectDrafts && len(work) > 0 {
+		initial, e := s.own.changed(ctx, s.start+"^", s.start)
+		if e != nil {
+			return nil, nil, e
+		}
+		for _, c := range initial {
+			if c.Was.Blob == "" {
+				drafts[c.Path] = true
+			}
+		}
+	}
 	for _, c := range work {
 		if c.Was.Mode == gitlink && c.Is.Blob == "" { // an empty directory stood for it
 			if known, _ := s.own.run(ctx, "rev-parse", "--verify", "-q", before+":"+c.Path); known == "" {
@@ -242,7 +259,12 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 			}
 		}
 		p := &piece{Change: c}
-		if staged[c.Path] {
+		if drafts[c.Path] {
+			// Keep accidental edits in the copy for inspection, never write
+			// them to the original or silently discard the only version.
+			p.why = draftOnly
+			delete(staged, c.Path)
+		} else if staged[c.Path] {
 			p.why = indexOnly
 			delete(staged, c.Path)
 		} else if here.recased[c.Path] {

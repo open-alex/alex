@@ -584,7 +584,7 @@ test("这一轮什么都没改时没有撤销可点，本人之后自己提交�
   }
 });
 
-test("目录排队能找到占用的对话，转副本不带走草稿", async ({ page, request, hubHome }) => {
+async function busyCheckout(page, request, hubHome) {
   test.slow();
   const repo = join(hubHome, "ledger");
   const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=QA", "-c", "user.email=qa@example.invalid", ...args]);
@@ -601,6 +601,27 @@ test("目录排队能找到占用的对话，转副本不带走草稿", async ({
   await page.goto("/c/" + id);
   await expect(page.getByText("ack: 汇总本月账单")).toBeVisible();
   const guard = await send("核对收据 [FAKE:APPROVAL]");
+  return { repo, id, guard };
+}
+
+test("只有未跟踪的新文件时自动转副本并保留原型", async ({ page, request, hubHome }) => {
+  const { repo, id } = await busyCheckout(page, request, hubHome);
+  await writeFile(join(repo, "prototype.txt"), "sketch\n");
+  await draft(page).fill("加上运费");
+  const sent = page.waitForResponse("**/api/v1/chat/send");
+  await button(page, "发送消息").click();
+  expect(await (await sent).json()).toMatchObject({ thread_id: id, worktree_mode: "auto", queued: false });
+  await expect(page.getByText(/目录正被「核对收据.*副本带上了当时未跟踪的新文件.*应用到原目录/).first()).toBeVisible();
+  await expect(page.getByText("ack: 加上运费")).toBeVisible();
+  await expect(page.locator("[data-directory-wait]")).toHaveCount(0);
+  const detail = await (await request.get("/api/v1/threads/" + id)).json();
+  expect(detail.copies).toHaveLength(1);
+  expect(await readFile(join(detail.copies[0].worktree_path, "prototype.txt"), "utf8")).toBe("sketch\n");
+  await capture(page, "untracked-copy");
+});
+
+test("目录排队能找到占用的对话，转副本不带走草稿", async ({ page, request, hubHome }) => {
+  const { repo, id, guard } = await busyCheckout(page, request, hubHome);
   await writeFile(join(repo, "data.txt"), "draft\n");
   await draft(page).fill("加上运费");
   await button(page, "发送消息").click();

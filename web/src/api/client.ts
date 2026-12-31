@@ -589,7 +589,6 @@ export interface WorktreeDiffResponse {
   losses_key?: string;
 }
 
-/** A copy of a conversation whose work is not in the owner's directory yet. */
 export interface DirectoryWaitInfo {
   thread_id: string;
   title: string;
@@ -598,6 +597,7 @@ export interface DirectoryWaitInfo {
   fresh?: boolean;
 }
 
+/** A copy of a conversation whose work is not in the owner's directory yet. */
 export interface CopyInfo {
   /** The session to ask for it with. */
   session_id: string;

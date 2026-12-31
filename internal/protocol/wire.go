@@ -172,7 +172,7 @@ type ProjectDirResult struct {
 
 type WorkdirInfo struct {
 	CheckCopy bool   `json:"check_copy,omitempty"`
-	CopyState string `json:"copy_state,omitempty"` // clean, dirty, or empty when a copy cannot be made
+	CopyState string `json:"copy_state,omitempty"` // clean, untracked only, dirty (tracked), or empty if unavailable
 	Dir       string `json:"dir"`
 	GitRoot   string `json:"git_root,omitempty"`
 	Exists    *bool  `json:"exists,omitempty"` // left out by a device that does not look

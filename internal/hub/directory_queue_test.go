@@ -291,3 +291,41 @@ func TestDirectoryQueueRestartDuringTransfer(t *testing.T) {
 	mac.done(next)
 	mac.noMore(3)
 }
+
+// Files inherited from the original form the baseline, even when another
+// conversation finishes writing them while this one is in the copy.
+func TestDirectoryQueueIncludesUntrackedFiles(t *testing.T) {
+	r := newCopyRig(t)
+	old := r.established("整理报表")
+	guard, _ := r.say("补写原型", nil)
+	r.put(r.repo, "prototype.txt", "sketch")
+	next, req := r.say("加一行合计", map[string]any{"thread_id": old.ThreadID})
+	if next.Queued || next.WorktreeMode != "auto" || next.SessionID != old.SessionID || req.ResumeRef != "native-"+string(old.SessionID) || req.CWD == r.repo {
+		t.Fatalf("wrong placement: %+v in %s", next, req.CWD)
+	}
+	if !strings.Contains(req.LedgerBlock, "不是你改的不要动") || r.lines(next, "未跟踪的新文件") != 1 || r.lines(next, "不带原目录未提交") != 0 {
+		t.Fatal("missing snapshot warning", req.LedgerBlock, messagesIn(t, r.h, next.ThreadID))
+	}
+	for path, want := range map[string]string{"draft.txt": "half\n", "prototype.txt": "sketch"} {
+		if got, err := os.ReadFile(filepath.Join(req.CWD, path)); err != nil || string(got) != want {
+			t.Fatalf("snapshot %s: %q %v", path, got, err)
+		}
+	}
+	r.put(r.repo, "prototype.txt", "finished in the original")
+	r.put(req.CWD, "total.txt", "42")
+	r.ends(next)
+	r.ends(guard)
+	var diff worktreeDiffResp
+	if err := json.Unmarshal(r.calls(next, "GET", "diff", nil, 200, `"isolated":true`), &diff); err != nil || len(diff.Files) != 1 || diff.Files[0].Path != "total.txt" {
+		t.Fatalf("unexpected changes: %+v %v", diff.Files, err)
+	}
+	r.calls(next, "POST", "merge", nil, 200, `"files":["total.txt"]`)
+	for path, want := range map[string]string{"draft.txt": "half\n", "prototype.txt": "finished in the original", "total.txt": "42"} {
+		if got, err := os.ReadFile(filepath.Join(r.repo, path)); err != nil || string(got) != want {
+			t.Fatalf("after merge %s: %q %v", path, got, err)
+		}
+	}
+	if r.path(next) != "" || r.git("diff --cached --name-only") != "" {
+		t.Fatal("copy or staged changes left behind")
+	}
+}

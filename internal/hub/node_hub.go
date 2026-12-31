@@ -949,7 +949,9 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	if !ok {
 		return fmt.Errorf("node %q %w", nodeID, errNodeOffline)
 	}
-	if isDispatch && (p.BoundedWork && !bounded || p.FromCommit && !committed) {
+	// A native resume into a newly created copy also needs the device
+	// that can change the executor's working directory.
+	if isDispatch && (p.BoundedWork && !bounded || (p.FromCommit || p.WorktreeMode == "auto" && p.ResumeRef != "") && !committed) {
 		return errOldDevice
 	}
 	// Use the precise connection about to receive the command. It can

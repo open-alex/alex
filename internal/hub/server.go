@@ -1027,7 +1027,8 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	var other domain.SessionID
 	var alternative *copyOption
 	copyNotice := ""
-	if req.copyFrom != "" {
+	fromCommit := req.copyFrom != ""
+	if fromCommit {
 		copyNotice = say.T("这轮在副本里做，不带原目录未提交的改动。%s", say.T(copyReturn))
 	}
 	h.mu.Lock()
@@ -1062,9 +1063,14 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		if writer := h.slots.writer(node.ID, wdKey, sess.ID); writer != "" {
 			other = writer
 		}
-		if state == "clean" && resumesInCopy(harness) && sess.CLISessionRef != "" && h.reserved(wdKey, other) {
+		if (state == "clean" || state == "untracked") && resumesInCopy(harness) && sess.CLISessionRef != "" && h.reserved(wdKey, other) {
 			_, title := usingDirectory(ctx, h, other)
-			copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。%s", title, say.T(copyReturn))
+			fromCommit = state == "clean"
+			if fromCommit {
+				copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。%s", title, say.T(copyReturn))
+			} else {
+				copyNotice = say.T("目录正被「%s」用着，这轮在副本里做。副本带上了当时未跟踪的新文件，可能还没写完。%s", title, say.T(copyReturn))
+			}
 			wtMode, exclusiveKey = "auto", ""
 			h.releaseWorkdir(sess.ID)
 		} else if state != "" {
@@ -1198,7 +1204,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 		CWD:            cwd,
 		ScopeRoots:     scopes,
 		WorktreeMode:   wtMode,
-		FromCommit:     copyNotice != "",
+		FromCommit:     fromCommit,
 		CopyNotice:     copyNotice,
 		ResumeRef:      sess.CLISessionRef,
 		Fork:           fork,
