@@ -39,12 +39,12 @@ func tierFor(ctx context.Context, h *Hub, req SendRequest, runs domain.HarnessKi
 	}
 	if last != nil && req.feishuRoute != nil && runs == "" && req.Model == "" && !slices.Contains(refusedModels(ctx, h, last.NodeID, last.Harness), last.Model) {
 		// An inherited model survives a settings edit. If its executor has
-		// actually failed and no longer reports its catalog, let the original
+		// actually failed and no longer reports its catalog, is gone from the
+		// device or would not ask first although it has to, let the original
 		// tier find a working fallback, just as for a refused model.
-		if last.Status == domain.SessionFailed {
-			if n, err := h.store.GetNode(ctx, last.NodeID); err == nil && unlisted(n, last.Harness) {
-				return cmp.Or(last.Tier, tier)
-			}
+		if n, err := h.store.GetNode(ctx, last.NodeID); err == nil && (last.Status == domain.SessionFailed && unlisted(n, last.Harness) ||
+			!IsHarnessReady(n, last.Harness) || req.PermissionMode != domain.PermBypass && notThere(n, last.Harness, req.PermissionMode) != nil) {
+			return cmp.Or(last.Tier, tier)
 		}
 		return ""
 	}

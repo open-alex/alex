@@ -292,6 +292,7 @@ func TestHisTurnPastTheirsDoesNotStart(t *testing.T) {
 	}
 	t.Run("等着的事项照样醒", func(t *testing.T) {
 		h, mac, mbp := twoDesks(t, hasDirs(hostedRepo))
+		project(t, h, "app 的两份", sameRepoAt(hostedRepo, mac.id, mbp.id)...)
 		res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "支付改造做完后部署到演练站"}, viaLocal)
 		cmd := mac.dispatched(1)
 		target := addMission(t, h, "支付改造")
@@ -1019,6 +1020,7 @@ func TestHowMuchOfTheirsHeIsNotTold(t *testing.T) {
 // of his: it goes on asking, and gets on by itself once it can.
 func TestTheirWordsAreNoAnswerOfHis(t *testing.T) {
 	h, mac, mbp := twoDesks(t, hasDirs(hostedRepo))
+	project(t, h, "app 的两份", sameRepoAt(hostedRepo, mac.id, mbp.id)...)
 	res := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "支付改造做完后部署到演练站"}, viaLocal)
 	cmd := mac.dispatched(1)
 	target := addMission(t, h, "支付改造")

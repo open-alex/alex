@@ -237,17 +237,23 @@ func TestRunMovesWithinItsProject(t *testing.T) {
 }
 
 // The owner has led the conversation a task goes on in to a directory. The next run works
-// there too, on another device only if that has it, or a copy of its repository.
+// there too, on another device only if that is known to have the same repository. The path
+// alone will do where the owner picked the device, unless something else is seen to be there.
 func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 	const here, copied = "/work/oncall", "/srv/oncall"
 	for name, c := range map[string]struct {
 		has, picked, in string
+		same            bool   // both are known to have the repository
+		remote          string // of what the other one has there
 	}{
-		"the other has it":                   {here, "", here},
-		"the other has not":                  {"/work/else", "", ""},
-		"the other has a copy":               {copied, "", copied},
-		"the owner picked it":                {here, "nas", here},
-		"the owner picked it, it has a copy": {copied, "nas", copied},
+		"the other has it":                             {has: here, same: true, in: here},
+		"the other has a directory of that name":       {has: here},
+		"the other has not":                            {has: "/work/else"},
+		"the other has a copy":                         {has: copied, same: true, in: copied},
+		"the owner picked it":                          {has: here, picked: "nas", in: here},
+		"the owner picked it, it has a copy":           {has: copied, same: true, picked: "nas", in: copied},
+		"the owner picked it, something else is there": {has: here, picked: "nas", remote: "git.example/team/other"},
+		"the owner picked it, it has not":              {has: "/work/else", picked: "nas"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, mac := ownerDesk(t)
@@ -262,8 +268,15 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 			settled(t, h, first.ThreadID)
 
 			nas := newStopDevice(t, h, "nas", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{c.has} })
-			if c.has == copied {
-				project(t, h, "值班", store.ProjectFolder{NodeID: mac.id, Path: here, RepositoryID: "repo_oncall"}, store.ProjectFolder{NodeID: nas.id, Path: copied, RepositoryID: "repo_oncall"})
+			if c.remote != "" {
+				for d, remote := range map[*stopDevice]string{mac: "git.example/team/oncall", nas: c.remote} {
+					d.drop()
+					d.dirs, d.git, d.tree = []string{here}, true, &protocol.CheckoutState{Remote: remote}
+					d.connect()
+				}
+			}
+			if c.same {
+				project(t, h, "值班", store.ProjectFolder{NodeID: mac.id, Path: here, RepositoryID: "repo_oncall"}, store.ProjectFolder{NodeID: nas.id, Path: c.has, RepositoryID: "repo_oncall"})
 			}
 			if c.picked == "" {
 				mac.away()
@@ -271,6 +284,14 @@ func TestRunStaysInTheDirectoryOfItsConversation(t *testing.T) {
 				changeTask(t, h, "PATCH", id, map[string]any{"target_node": c.picked})
 			}
 			clocked(t, h, evening(0))
+			if c.picked != "" && c.in == "" { // nobody is there to be asked, so the task says why
+				nas.noMore(0)
+				mac.noMore(2)
+				if why := listed(t, h, id).LastError; !strings.Contains(why, "nas 上没有找到与 "+here+" 对应的仓库目录") || strings.Contains(why, "请选设备") {
+					t.Errorf("it says %q", why)
+				}
+				return
+			}
 			var cmd protocol.DispatchCommandParams
 			if c.in != "" {
 				cmd = nas.dispatched(1)
