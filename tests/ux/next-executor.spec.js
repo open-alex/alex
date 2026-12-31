@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect, pair } from "./device.js";
@@ -143,16 +144,29 @@ function goesOnInAuto(entry, width) {
   });
 }
 
-// Finding the next executor can take a while, here because another device is slow
-// to tell whether it has the directory. Until then the turn is not over, and what
-// to do once it is must not show up on the page for a moment.
+// Finding the next executor can take a while, here because another device with the
+// same repository is slow to tell whether the directory is still there. Until then
+// the turn is not over, and what to do once it is must not show up on the page for
+// a moment.
 function noAdvice(entry, width) {
   test(`换家的一两秒里，页面不叫本人等额度或重说 ${entry} ${width}`, async ({ page, request, hubHome, site }) => {
     await page.setViewportSize({ width, height: 880 });
     const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
     expect(tier.ok()).toBeTruthy();
-    const slow = { "hub.workdir_info": ({ dir }) => new Promise((tell) => setTimeout(tell, 1500, { dir, exists: false })) };
-    const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"), { workdir_probe: true, answers: slow });
+    // Only a device known to have the same repository is asked. The same path alone proves nothing.
+    execFileSync("git", ["init", "-q", "-b", "main", hubHome]);
+    execFileSync("git", ["-C", hubHome, "remote", "add", "origin", "https://example.invalid/team/notes.git"]);
+    let probes = 0;
+    const answers = {
+      "hub.project_dir": ({ path }) => ({ path, vcs: "git", git_root: path, roots: [path], identity: { Path: path, Main: path, Remote: "example.invalid/team/notes" } }),
+      "hub.workdir_info": ({ dir }) => new Promise((tell) => { probes++; setTimeout(tell, 1500, { dir, exists: false }); }),
+    };
+    const laptop = await connect(site.hub, "laptop", await pair(request, "laptop"), { workdir_probe: true, project_dirs: true, answers });
+    const { nodes } = await (await request.get("/api/v1/nodes")).json();
+    const project = await request.post("/api/v1/projects", { data: { name: "笔记", folders: nodes.map(({ ID }) => ({ node_id: ID, path: hubHome })) } });
+    expect(project.ok(), await project.text()).toBeTruthy();
+    const { repositories } = (await (await request.get("/api/v1/projects")).json()).find(({ name }) => name === "笔记");
+    expect(repositories, "both devices have the same repository").toHaveLength(1);
     const wait = join(hubHome, "wait");
     writeFileSync(wait, "");
     const sent = await request.post("/api/v1/chat/send", { data: { prompt: "在 note.md 里加上日期", cwd: hubHome, node: "local", tier: "workhorse", permission_mode: "default" } });
@@ -168,6 +182,7 @@ function noAdvice(entry, width) {
     });
     await page.goto("/c/" + (await sent.json()).thread_id);
     await expect(page.locator("[data-live-activity] [data-trace-cmd]")).toHaveText("已运行 ls");
+    const before = probes;
     rmSync(wait);
 
     const notice = page.locator("[data-stopped]");
@@ -181,6 +196,7 @@ function noAdvice(entry, width) {
       expect(frames.filter(({ text }) => text.includes(part)).map(({ at }) => at), part).toEqual([]);
     }
     await expect(notice).toHaveCount(1);
+    expect(probes, "the other device was asked while the switch was on").toBeGreaterThan(before);
     laptop.leave();
   });
 }
