@@ -736,6 +736,10 @@ msgstr "{min}m ago"
 msgid "{minutes} 分钟"
 msgstr "{minutes} min"
 
+#: src/review/main.tsx
+msgid "{n} 天"
+msgstr "{n, plural, one {# day} other {# days}}"
+
 #: src/components/shell/Tree.tsx
 msgid "{n} 条"
 msgstr "{n, plural, one {{n} chat} other {{n} chats}}"
@@ -3572,6 +3576,7 @@ msgstr "Linked project"
 #: src/pages/RepositoryImport.tsx
 #: src/pages/SkillCard.tsx
 #: src/pages/SkinEditor.tsx
+#: src/review/main.tsx
 msgid "关闭"
 msgstr "Close"
 
@@ -3955,6 +3960,18 @@ msgstr "Time"
 msgid "出现不支持的目录"
 msgstr "Unsupported directory found"
 
+#: src/review/main.tsx
+msgid "分享"
+msgstr "Share"
+
+#: src/review/main.tsx
+msgid "分享此版本"
+msgstr "Share this version"
+
+#: src/review/main.tsx
+msgid "分享链接"
+msgstr "Share link"
+
 #: src/components/shell/SplitItems.tsx
 msgid "分到下边"
 msgstr "Split below"
@@ -4239,6 +4256,10 @@ msgstr "Until a set time"
 msgid "到时只查看和回答，不改文件"
 msgstr "Only look and answer then, change no files"
 
+#: src/review/main.tsx
+msgid "到期"
+msgstr "expires"
+
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "到期再提醒一次"
 msgstr "Send a final reminder"
@@ -4307,6 +4328,10 @@ msgstr "Could not refresh the model catalog: {refreshErr}"
 #: src/pages/NodesPage.tsx
 msgid "刷新目录"
 msgstr "Refresh catalog"
+
+#: src/review/main.tsx
+msgid "刷新讨论"
+msgstr "Refresh discussion"
 
 #: src/pages/ProgressPage.tsx
 msgid "刷新进度"
@@ -5063,6 +5088,7 @@ msgstr "Can use text-only skills"
 #: src/lib/permission.ts
 #: src/pages/ConnectorCard.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/review/main.tsx
 msgid "只读"
 msgstr "Read-only"
 
@@ -5142,6 +5168,10 @@ msgstr "Files"
 #: src/pages/health/model.ts
 msgid "可接任务的执行器减少"
 msgstr "Fewer executors can accept tasks"
+
+#: src/review/main.tsx
+msgid "可标注"
+msgstr "Can comment"
 
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/health/model.ts
@@ -5608,6 +5638,7 @@ msgstr "Back to the list"
 
 #: src/components/chat/WebTerminal.tsx
 #: src/pages/MissionsPage.tsx
+#: src/review/main.tsx
 msgid "回到对话"
 msgstr "Back to the chat"
 
@@ -5634,9 +5665,17 @@ msgstr "Back to device"
 msgid "回到这句话"
 msgstr "Back to this message"
 
+#: src/review/main.tsx
+msgid "回复"
+msgstr "Reply"
+
 #: src/components/chat/RunPart.tsx
 msgid "回复「{short}」"
 msgstr "Replying to “{short}”"
+
+#: src/review/main.tsx
+msgid "回复这条意见"
+msgstr "Reply to this comment"
 
 #: src/components/home/Steps.tsx
 msgid "回报"
@@ -6003,6 +6042,7 @@ msgstr "Fallback #{n}"
 #: src/components/home/Steps.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/review/main.tsx
 msgid "复制"
 msgstr "Copy"
 
@@ -6351,6 +6391,10 @@ msgstr "Applies to me"
 #: src/pages/FeishuAccess.tsx
 msgid "对方的账号和填着的 <0>{0}</0> 对不上。换过机器人或接法以后，你的账号编号也会变。"
 msgstr "That account doesn’t match the <0>{0}</0> you entered. Your account ID also changes when you switch bots or the way you connect."
+
+#: src/review/main.tsx
+msgid "对比上一版"
+msgstr "Compare with previous version"
 
 #: src/pages/SkinEditor.tsx
 msgid "对比度"
@@ -6890,6 +6934,7 @@ msgstr "Ran in {took}"
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/pages/SkinEditor.tsx
+#: src/review/main.tsx
 msgid "已复制"
 msgstr "Copied"
 
@@ -7322,6 +7367,10 @@ msgstr "Automatically grouped under “{title}”"
 #: src/components/telemetry/BudgetCard.tsx
 msgid "已自动暂停"
 msgstr "Paused automatically"
+
+#: src/review/main.tsx
+msgid "已解决"
+msgstr "Resolved"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已解绑飞书机器人，保存的密钥也已删除。"
@@ -8168,6 +8217,10 @@ msgstr "What do you want to get done?"
 #: src/pages/DeskCard.tsx
 msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
 msgstr "To begin a conversation of your own, pick the new one under where it belongs in the composer."
+
+#: src/review/main.tsx
+msgid "意见"
+msgstr "Comment"
 
 #: src/components/home/Steps.tsx
 #: src/pages/health/model.ts
@@ -9182,9 +9235,17 @@ msgstr "Commit {0} ·"
 msgid "提交仍保留在分支 {saved} 上。"
 msgstr "The commits will remain on branch {saved}."
 
+#: src/review/main.tsx
+msgid "提交回复"
+msgstr "Post reply"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "提交图"
 msgstr "Commit graph"
+
+#: src/review/main.tsx
+msgid "提交意见"
+msgstr "Post comment"
 
 #: src/pages/ProgressPage.tsx
 msgid "提交编号"
@@ -9413,6 +9474,10 @@ msgstr "Undo changes"
 msgid "撤销画像引用"
 msgstr "Remove profile reference"
 
+#: src/review/main.tsx
+msgid "撤销链接"
+msgstr "Revoke link"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "撰写中"
 msgstr "Writing"
@@ -9426,6 +9491,14 @@ msgstr "Actions"
 #: src/components/chat/chatUtils.ts
 msgid "操作文件"
 msgstr "Work on files"
+
+#: src/review/main.tsx
+msgid "操作未完成，请刷新核对。"
+msgstr "Refresh to check whether the operation completed."
+
+#: src/review/main.tsx
+msgid "操作未完成，请检查链接是否有效并刷新。"
+msgstr "Check that the link is valid and refresh the page."
 
 #: src/api/webAccess.ts
 msgid "操作未执行。请在登录后重试。"
@@ -9491,6 +9564,10 @@ msgstr "Hide reply"
 msgid "收起多余模型"
 msgstr "Show fewer models"
 
+#: src/review/main.tsx
+msgid "收起对比"
+msgstr "Hide comparison"
+
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/MarkdownMessage.tsx
 msgid "收起文件路径 {name}"
@@ -9503,6 +9580,10 @@ msgstr "Hide the earlier ones"
 #: src/pages/MissionsPage.tsx
 msgid "收起结果"
 msgstr "Hide result"
+
+#: src/review/main.tsx
+msgid "收起讨论"
+msgstr "Hide discussion"
 
 #: src/components/MeetPortrait.tsx
 msgid "收起记录"
@@ -9976,6 +10057,10 @@ msgstr "New device name"
 msgid "新选的先算「会改」，群里用不上。确定它只查，选好后把它标成「只查」。"
 msgstr "What you pick counts as “Changes things” at first and is not used in groups. If it only reads, mark it “Only reads” after picking."
 
+#: src/review/main.tsx
+msgid "方案作者"
+msgstr "Author"
+
 #: src/components/chat/TalkTop.tsx
 msgid "旁支"
 msgstr "Side"
@@ -10036,6 +10121,14 @@ msgstr "No per-session tool mounting"
 #: src/components/models/CapabilitiesMatrixCard.tsx
 msgid "无法加载能力矩阵：{0}"
 msgstr "Can’t load the capability matrix: {0}"
+
+#: src/review/main.tsx
+msgid "无法定位，请核对引用原文。"
+msgstr "Could not locate this passage. Check the quoted text."
+
+#: src/review/main.tsx
+msgid "无法打开方案，请重新登录或检查地址。"
+msgstr "Sign in again or check the link to this proposal."
 
 #: src/components/telemetry/UsageByWork.tsx
 msgid "无法确定归属的记录"
@@ -10135,6 +10228,14 @@ msgstr "Yesterday"
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "昨天到现在"
 msgstr "Since yesterday"
+
+#: src/review/main.tsx
+msgid "昵称"
+msgstr "Nickname"
+
+#: src/review/main.tsx
+msgid "昵称（未验证）"
+msgstr "Nickname (unverified)"
 
 #: src/pages/ChannelsPage.tsx
 msgid "显示名称"
@@ -10392,6 +10493,10 @@ msgstr "Unsaved changes"
 #: src/components/approvals/ApprovalContent.tsx
 msgid "有效到{0}"
 msgstr "Valid until {0}"
+
+#: src/review/main.tsx
+msgid "有效期"
+msgstr "Expires in"
 
 #. placeholder {0}: formatCountdown(regSession.expires_at, nowMs)
 #: src/pages/ChannelsPage.tsx
@@ -10652,6 +10757,10 @@ msgstr "Not applied"
 #: src/pages/health/model.ts
 msgid "未采集"
 msgstr "Not collected"
+
+#: src/review/main.tsx
+msgid "未验证"
+msgstr "Unverified"
 
 #: src/pages/health/Chart.tsx
 msgid "末值"
@@ -11044,6 +11153,10 @@ msgstr "View project"
 msgid "查看项目仓库关系"
 msgstr "View the project’s repositories"
 
+#: src/review/main.tsx
+msgid "标为解决"
+msgstr "Resolve"
+
 #: src/components/MissionReview.tsx
 msgid "标为需修改"
 msgstr "Mark for revision"
@@ -11051,6 +11164,10 @@ msgstr "Mark for revision"
 #: src/components/MissionReview.tsx
 msgid "标为需修改：{label}"
 msgstr "Mark for revision — {label}"
+
+#: src/review/main.tsx
+msgid "标注选段"
+msgstr "Annotate selection"
 
 #: src/components/shell/TabStrip.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -12639,6 +12756,7 @@ msgstr "Post as it is"
 #: src/pages/health/HealthPage.tsx
 #: src/pages/health/model.ts
 #: src/pages/SkillCard.tsx
+#: src/review/main.tsx
 msgid "版本"
 msgstr "Version"
 
@@ -12808,6 +12926,10 @@ msgstr "Generate QR code and confirm link"
 msgid "生成配对命令"
 msgstr "Generate pairing command"
 
+#: src/review/main.tsx
+msgid "生成链接"
+msgstr "Create link"
+
 #: src/pages/PermissionCard.tsx
 msgid "用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。"
 msgstr "Applies to new conversations on the web, your linked Feishu direct messages and new tasks you create. Existing conversations keep their permissions."
@@ -12930,6 +13052,10 @@ msgstr "Leave empty to read the commit message from the repository"
 #: src/components/MissionActions.tsx
 msgid "留空时取目标开头"
 msgstr "Leave blank to use the beginning of the goal"
+
+#: src/review/main.tsx
+msgid "留言过多，请稍后再试。"
+msgstr "Too many comments. Try again later."
 
 #: src/shell/RemoteAccess.tsx
 msgid "登录"
@@ -14518,6 +14644,10 @@ msgstr "Clear follow-ups go to the original conversation. The rest goes to the f
 msgid "认识记录"
 msgstr "Profile sessions"
 
+#: src/review/main.tsx
+msgid "讨论"
+msgstr "Discussion"
+
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/ProjectWhere.tsx
 msgid "让 Agent 找相关仓库"
@@ -14989,6 +15119,10 @@ msgstr "Requests & push"
 msgid "请求失败"
 msgstr "Request failed"
 
+#: src/review/main.tsx
+msgid "请现在复制。刷新后无法再次查看完整链接。"
+msgstr "Copy now. The full link is no longer available after a refresh."
+
 #: src/pages/NodesPage.tsx
 msgid "请确认 Hub 启动时未禁用本地设备（默认自动启动 <0>local</0>），或点击右上角「配对设备」生成远端接入命令。"
 msgstr "Check that the Hub was not started with the local device disabled (it starts <0>local</0> by default), or click “Pair device” at the top right to generate a connect command for a remote machine."
@@ -15273,6 +15407,14 @@ msgstr "Turn into new mission"
 #: src/components/chat/TakeOver.tsx
 msgid "转到自己的终端"
 msgstr "Move to my own terminal"
+
+#: src/review/main.tsx
+msgid "任何拿到链接的人都能免登录标注，昵称未经验证。只分享这一版及该链接下的讨论。"
+msgstr "Anyone with this link can annotate without signing in. Nicknames are unverified. Only this version and this link’s discussion are shared."
+
+#: src/review/main.tsx
+msgid "任何拿到链接的人都能免登录阅读这一版，无法留言或查看其他版本。"
+msgstr "Anyone with this link can read this version without signing in. They cannot comment or view other versions."
 
 #: src/components/chat/TalkTop.tsx
 msgid "辅助信息与工程详情"
@@ -15658,6 +15800,10 @@ msgstr "No directory yet. Each conversation keeps its own files; make one to kee
 #: src/components/chat/Composer.tsx
 msgid "还没有能引用的"
 msgstr "Nothing to quote yet"
+
+#: src/review/main.tsx
+msgid "还没有讨论"
+msgstr "No comments yet"
 
 #: src/components/topics/TopicNotes.tsx
 msgid "还没有记录"
@@ -16379,6 +16525,10 @@ msgstr "Pick one"
 msgid "选一句你说过的话，记住当时为什么这样定。"
 msgstr "Choose a message and record why you made the decision."
 
+#: src/review/main.tsx
+msgid "选中文字标注，或直接留言"
+msgstr "Select text to annotate or leave a comment"
+
 #: src/pages/ProjectSpares.tsx
 msgid "选中的设备可从共享远端取代码。确认是私有仓库且有写权限时，Alex 会自动同步任务分支。其他情况会在对话里说明提交留在哪。"
 msgstr "Selected devices can fetch code from the shared remote. Alex automatically syncs task branches for verified private repositories with write access. Otherwise, the conversation shows where the commits are kept."
@@ -16634,6 +16784,7 @@ msgid "重新取二维码"
 msgstr "Get a new code"
 
 #: src/components/results/ResultDetail.tsx
+#: src/review/main.tsx
 msgid "重新打开"
 msgstr "Reopen"
 
@@ -16719,6 +16870,14 @@ msgstr "Retries exhausted. Messages were not delivered."
 #: src/components/preview/FilePreview.tsx
 msgid "铺满"
 msgstr "Fill the page"
+
+#: src/review/main.tsx
+msgid "链接无效、已撤销或已过期。"
+msgstr "Invalid, revoked or expired link."
+
+#: src/review/main.tsx
+msgid "链接权限"
+msgstr "Link access"
 
 #: src/pages/health/HealthPage.tsx
 msgid "链路延迟"
@@ -17223,3 +17382,15 @@ msgstr "Default device"
 #: src/lib/desk.ts
 msgid "上线前的回复 · {0}"
 msgstr "Reply before release · {0}"
+
+#: src/review/Document.tsx
+msgid "放大图表"
+msgstr "Expand diagram"
+
+#: src/review/main.tsx
+msgid "添加意见"
+msgstr "Add a comment"
+
+#: src/review/main.tsx
+msgid "方案评审"
+msgstr "Proposal review"

@@ -455,7 +455,7 @@ func declarations() []declaration {
 	}
 	tools = append(tools, userDMTools()...)
 	tools = append(tools, repositoryTools()...)
-	tools = append(tools, meetTool(), choiceTool(), productTool(), historyTool(), formerAskTool())
+	tools = append(tools, meetTool(), choiceTool(), planTool(), productTool(), historyTool(), formerAskTool())
 	return append(tools, deskTools()...)
 }
 

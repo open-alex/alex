@@ -1,4 +1,7 @@
 {
+  "方案与评审": "Proposals and review",
+  "方案已更新，请先读取最新版本": "Read the latest version of the proposal before revising it",
+  "第 %d 版 · 仅本人可管理分享": "Version %d · Only you can manage links",
   "图片「%s」太大，缩小失败，本轮没有带上。需要时请缩小后重发。": "The image “%s” was too large to resize and was left out of this turn. If needed, resize it and send it again.",
   "找不到模型服务地址": "The model endpoint was not found",
   "%s换个模型，或检查服务地址后重发": "%s and switch models or check the service URL before sending again",

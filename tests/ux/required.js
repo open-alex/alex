@@ -36,6 +36,7 @@ export default class RequiredFlows {
       (t) => t.attempts.length !== 1 || t.attempts[0] !== "passed",
     );
     const required = {
+      "plans.spec.js": 2,
       "workspace-views.spec.js": 2,
       "library-views.spec.js": 4,
       "managed-preview.spec.js": 4,

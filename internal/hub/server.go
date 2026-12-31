@@ -2169,6 +2169,9 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if servePlanVisitor(h, w, r, next) {
+			return
+		}
 		if g := h.cfg.PrivateWeb; g != nil {
 			checked, ok := g.check(w, r)
 			if !ok {

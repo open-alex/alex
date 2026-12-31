@@ -212,6 +212,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 	timelineHandlers(h, mux)
 	topicHandlers(h, mux)
 	resultRoutes(h, mux)
+	planRoutes(h, mux)
 
 	mux.HandleFunc("/api/v1/missions/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/missions/")

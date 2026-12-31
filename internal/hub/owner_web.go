@@ -168,7 +168,7 @@ func (g *PrivateWeb) check(w http.ResponseWriter, r *http.Request) (*http.Reques
 
 // One record on a page that has them. Without dots, slashes, percent signs or
 // colons in the ID, the match can neither leave this origin nor climb a path.
-var loginRecord = regexp.MustCompile(`^/(c|missions|projects|nodes)/[A-Za-z0-9_-]+$`)
+var loginRecord = regexp.MustCompile(`^/(c|missions|projects|nodes|plans)/[A-Za-z0-9_-]+$`)
 
 // What the page was showing, under the same rule for the value: a settings section,
 // a proposal to confirm, one reply, one repository or one kind of progress.
