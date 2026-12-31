@@ -40,7 +40,7 @@ export function InGroups() {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5">
       <p className="m-0 text-[12.5px] leading-relaxed text-[var(--ink-2)]">
-        {t`谁把机器人拉进群都行，@ 它才回答，只用这份 profile 里选好的资料，只查不改。没有把握的留给你。`}{" "}
+        {t`谁把机器人拉进群都行，@ 它才回答，只用这份机器人档案里选好的资料，只查不改。没有把握的留给你。`}{" "}
         <Link href="/channels" className="font-medium text-[var(--working-fg)] no-underline hover:underline">{t`看它在哪些群里`}</Link>
       </p>
       {data && <CannotAnswer groups={data} />}
@@ -60,8 +60,8 @@ export function ProfilesPage() {
           <InGroups />
           {!list ? <Reading of={read} /> : list.length === 0 ? (
             <EmptyState
-              title={t`还没有 profile`}
-              text={t`一份 profile 写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。`}
+              title={t`还没有机器人档案`}
+              text={t`一份机器人档案写清一个机器人解决什么、怎么说话、能用哪些工具和资料。想建几个建几个。`}
               icon={<Bot />}
             />
           ) : (

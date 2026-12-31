@@ -85,7 +85,7 @@ for (const theme of ["light", "dark"])
 
 test("收在设置里的页面，手机上进得去也回得来，旧地址照样打开", async ({ page }) => {
   await page.goto("/");
-  for (const [name, path] of [["渠道", "/channels"], ["Profile", "/profiles"], ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"]]) {
+  for (const [name, path] of [["渠道", "/channels"], ["机器人档案", "/profiles"], ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"]]) {
     await visit(page, name);
     await expect(page).toHaveURL(path);
     await expect(tab(page, "更多")).toHaveAttribute("aria-current", "page");

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -116,12 +117,21 @@ func readTrouble(message string) (t trouble, ok bool) {
 // there is a blank for how to open the conversation. Open says that only the
 // detail tells what happened, so it must not be folded away.
 type stopping struct {
-	Why    string `json:"why"`
-	Next   string `json:"next"`
-	Detail string `json:"detail"`
-	Open   bool   `json:"open,omitempty"`
-	Wait   string `json:"wait,omitempty"` // the turn that goes on by itself when its quota is back, unless he calls that off
+	Why         string `json:"why"`
+	Next        string `json:"next"`
+	Detail      string `json:"detail"`
+	Open        bool   `json:"open,omitempty"`
+	ChangeInput bool   `json:"change_input,omitempty"` // repeating the same input cannot help
+	Wait        string `json:"wait,omitempty"`         // the turn that goes on by itself when its quota is back, unless he calls that off
 }
+
+// Older devices report provider errors as protocol_error, sometimes with a
+// JSON body and the HTTP status appended by the adapter.
+var (
+	machineReport   = regexp.MustCompile(`(?i)\{\s*"|https?://|\brequest[ _-]?id[ :=]`)
+	imageLimit      = regexp.MustCompile(`(?i)\bimage(s)?\b[^\n]{0,180}(?:exceed|too (?:large|big|wide|tall)|maximum (?:size|dimension)|must be (?:less|under)|larger than)|(?:exceed|too large)[^\n]{0,80}image dimension`)
+	missingEndpoint = regexp.MustCompile(`(?i)(?:^(?:api error: *|http *)?|status(?: code)?[ :=]+)404\b|\b404 not found\b|\([^()]*\b404\)$`)
+)
 
 func whyStopped(status, message string, now time.Time) stopping {
 	if status == string(domain.SessionOutcomeUnknown) {
@@ -131,7 +141,8 @@ func whyStopped(status, message string, now time.Time) stopping {
 		return stopping{Why: say.T("没能交给设备执行"), Next: say.T("确认设备在线，再%s重新说一遍")}
 	}
 	t, _ := readTrouble(message)
-	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(fitToShow(t.class, t.report), 160)}
+	detail := fitToShow(t.class, t.report)
+	s := stopping{Next: say.T("%s说「继续」"), Detail: feishuTruncatePlain(detail, 160)}
 	switch t.class {
 	case domain.ErrRateLimit:
 		s.Why, s.Next = say.T("模型限流，或额度用完了"), say.T("等额度恢复后%s说「继续」，或者换个模型")
@@ -164,6 +175,22 @@ func whyStopped(status, message string, now time.Time) stopping {
 		s.Why, s.Next, s.Open = say.T("这一步没有得到允许"), say.T("%s看看要不要换个做法"), true
 	default:
 		s.Why, s.Open = say.T("执行器报了错"), true
+		switch {
+		case missingEndpoint.MatchString(t.report):
+			s.Why, s.Next = say.T("找不到模型服务地址"), say.T("%s换个模型，或检查服务地址后重发")
+			s.ChangeInput = true
+		case machineReport.MatchString(t.report):
+			s.Why, s.Next = say.T("模型服务没有接受这次请求"), say.T("%s查看原因，调整输入或换个模型后重发")
+			s.ChangeInput = true
+		}
+	}
+	if (t.class == domain.ErrProtocol || t.class == domain.ErrTooLarge || t.class == "") && imageLimit.MatchString(t.report) {
+		s.Why, s.Next = say.T("图片太大，模型收不下"), say.T("%s缩小图片后重发。如果图片在历史消息里，请新开对话")
+		s.ChangeInput = true
+	}
+	if s.ChangeInput || machineReport.MatchString(t.report) {
+		s.Open = false
+		s.Detail = detail
 	}
 	if t.copyPending {
 		s.Next = copyRecovery()

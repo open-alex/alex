@@ -778,7 +778,7 @@ func (s *talkStep) work() (ms int64, files []protocol.TurnFile) {
 // fits shows a message as far as there is room for it.
 func fits(r *timelineRow, m domain.Message) {
 	r.Incomplete = m.Truncated || m.Unfinished
-	r.Text, r.Attachments = strings.TrimSpace(m.Content), m.Attachments
+	r.Text, r.Attachments = strings.TrimSpace(displayReceipt(m)), m.Attachments
 	if r.More = utf8.RuneCountInString(r.Text) > answerShown; r.More {
 		r.Text = conclusion(r.Text)
 	}
@@ -1163,6 +1163,9 @@ func timelineWhole(ctx context.Context, h *Hub, id string) (timelineWholeView, e
 			}
 		}
 		restoreAnswers(ctx, h, whole)
+		for i, m := range whole {
+			whole[i].Content = displayReceipt(m)
+		}
 		view.Session, view.Text, view.Truncated = m.SessionID, whole[0].Content, whole[0].Truncated
 		view.Incomplete = whole[0].Truncated || whole[0].Unfinished
 		for _, m := range whole[1:] {
