@@ -453,6 +453,7 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Desk:             true,
 		Wraps:            true,
 		WorkdirProbe:     true,
+		CommittedCopies:  true,
 		TurnRights:       true,
 		Outsiders:        true,
 		ProjectDirs:      true,
@@ -995,7 +996,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 				fail(say.Errorf("同一个目录里还有一件在改文件，这个目录不在 Git 里，没法分开做"))
 				return
 			}
-			if err := newCopy(ctx, root, wt); err != nil {
+			if err := makeCopy(ctx, root, wt, p.FromCommit); err != nil {
 				fail(err)
 				return
 			}
@@ -1013,7 +1014,7 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 			cwd = own.inside(ctx, cwd)
 			scopes, inCopy = own.apart(ctx, scopes)
 			scopes = append(scopes, d.theirs(p.SessionID)) // for good: a program that runs on only knows those it began with
-			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath})
+			d.recordAndSend(ctx, p.SessionID, protocol.EventSessionStarted, map[string]any{"worktree_path": worktreePath, "notice": p.CopyNotice})
 		}
 		if where = tellWhere(p, cwd, owners, since); worktreePath != "" {
 			where += d.tellChecked(own)

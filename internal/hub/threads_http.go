@@ -266,6 +266,9 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if onHisPage(h, r) {
+					if wait, _ := directoryQueue(r.Context(), h, th); wait != nil {
+						payload["directory_wait"] = wait
+					}
 					if task := deskTaskView(r.Context(), h, tid, msgs); task != nil {
 						payload["desk_task"] = task
 					}
@@ -362,6 +365,10 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 		}
 		if len(parts) == 2 && parts[1] == "handover" && r.Method == http.MethodPost {
 			handoverHTTP(h, w, r, tid)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "use-copy" && r.Method == http.MethodPost {
+			useCopy(h, w, r, tid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "interrupt" && r.Method == http.MethodPost {

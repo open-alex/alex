@@ -59,6 +59,11 @@ func choseCopy(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 func forgetCopy(ctx context.Context, h *Hub, sess domain.Session) error {
 	noteApplication(ctx, h, sess, "")
 	_, err := h.store.TakeSystemState(ctx, choseCopies+string(sess.ThreadID), "1")
+	// These executors would otherwise keep working in a removed checkout
+	// or lose the conversation on the first turn back in the original.
+	if !resumesInCopy(sess.Harness) && sess.WorktreePath != "" {
+		err = errors.Join(err, h.store.SetSystemState(ctx, noResumeKey(sess.ID), say.Later("副本已移除，原执行器会话不能换目录续聊")))
+	}
 	err = errors.Join(err, h.store.ForgetWorktree(ctx, sess))
 	w, _ := backWordOf(ctx, h, sess.ThreadID)
 	if of, e := h.store.GetSession(ctx, w.Session); e == nil && of.WorktreePath == "" {

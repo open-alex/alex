@@ -1,4 +1,12 @@
 {
+  "副本已移除，原执行器会话不能换目录续聊": "the copy was removed and the executor cannot resume in a different folder",
+  "另一条对话": "another conversation",
+  "请在本人对话中处理": "Please do this in your own conversation.",
+  "这一轮的排队状态已变，请查看最新进度": "The queue has changed. Check the latest status.",
+  "设备或目录已变，这句没有发出，请重新选择副本": "The device or folder has changed. Your message was not sent. Choose a copy again.",
+  "这轮在副本里做，不带原目录未提交的改动。%s": "This turn uses a copy without any uncommitted changes from the original folder. %s",
+  "目录正被「%s」用着，这轮在副本里做。%s": "“%s” is using this folder. This turn uses a copy. %s",
+  "做完可在「代码改动」里点「应用到原目录」。只要还留着副本，后续就继续用它。": "When finished, select “Apply to original folder” in Code changes. Further turns use the copy as long as you keep it.",
   "每件事请写清要做什么，限 300 字，不含凭据": "Describe each action in up to 300 characters. Leave out credentials.",
   "没交代": "No wrap-up recorded",
   "没过检查：%s": "Checks failed: %s",

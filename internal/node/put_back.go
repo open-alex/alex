@@ -182,7 +182,7 @@ func (rec WorktreeRecord) stands(ctx context.Context) (_ *standing, done func(),
 		}
 	}()
 	known, look := "", lookAt(ctx, rec.RepoRoot)
-	s.exact = s.kind == exactCopy && look.Exact != ""
+	s.exact = (s.kind == exactCopy || s.kind == committedCopy) && look.Exact != ""
 	if s.exact {
 		as := look.dir(copied.root)
 		s.own.flags, s.own.env = as.flags, append(as.env, s.own.env...)

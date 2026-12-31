@@ -49,6 +49,13 @@ func (h *Hub) queueTurn(ctx context.Context, turn QueuedTurn, mid domain.Mission
 		req.modelPrompt = strings.Replace(req.modelPrompt, req.quoted.Words(), "", 1)
 		d.Payload = pack(asBefore(ctx, h, req, sess))
 	}
+	if opt := turn.alternative; opt != nil {
+		if len(req.together) == 1 {
+			opt.word = req.together[0]
+		} else if d.Payload != "" {
+			opt.word = store.Followup{ID: domain.NewID("flw"), ThreadID: turn.ThreadID, Key: req.ExternalMsgID, Text: req.Prompt, At: input.CreatedAt, Message: input.ID, Request: d.Payload}
+		}
+	}
 	if err := h.store.QueueDelivery(ctx, d); err != nil {
 		return err
 	}

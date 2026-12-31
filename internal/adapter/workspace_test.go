@@ -166,3 +166,28 @@ func TestCodexChatNetwork(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexChangesCheckoutOnResume(t *testing.T) {
+	for _, grant := range []*protocol.WorkspaceGrant{nil, {Work: "/work", Scratch: "/scratch"}} {
+		original := protocol.AdapterStartRequest{Grant: grant, PermissionMode: domain.PermDefault, CWD: "/work/repo", ResumeRef: "native"}
+		copy := original
+		copy.CWD = "/work/copy"
+		copy.Copy = &protocol.OwnCopy{Dir: copy.CWD, Of: original.CWD}
+		if rightsOf(original).allow(copy) || rightsOf(copy).allow(original) {
+			t.Fatal("reused process in another checkout")
+		}
+		for _, req := range []protocol.AdapterStartRequest{copy, original} {
+			buf := &turnBuffer{}
+			if err := NewCodexAdapter("", "").beginThread(&codexSession{stdin: buf}, req); err != nil {
+				t.Fatal(err)
+			}
+			var msg struct {
+				Method string
+				Params struct{ ThreadID, CWD string }
+			}
+			if err := json.Unmarshal(buf.Bytes(), &msg); err != nil || msg.Method != "thread/resume" || msg.Params.ThreadID != "native" || msg.Params.CWD != req.CWD {
+				t.Fatalf("bad resume %v %s", err, buf)
+			}
+		}
+	}
+}

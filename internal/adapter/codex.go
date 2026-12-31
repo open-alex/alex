@@ -321,7 +321,7 @@ func (c *CodexAdapter) beginThread(cs *codexSession, req protocol.AdapterStartRe
 	if req.ResumeRef != "" {
 		resParams := maps.Clone(params)
 		resParams["threadId"] = req.ResumeRef
-		if req.Grant != nil || req.Outsider != nil {
+		if req.CWD != "" {
 			resParams["cwd"] = req.CWD
 		}
 		if req.PrefixBlock != "" {

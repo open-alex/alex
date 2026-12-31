@@ -252,14 +252,20 @@ func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error
 	if err != nil {
 		return err
 	}
+	_, err = replaceQueued(ctx, h, it, words[0], true)
+	return err
+}
+
+// replaceQueued competes with promotion for the same queue entry. Only the winner
+// may proceed. KeepInstead swaps the unsent delivery for its words in one transaction.
+func replaceQueued(ctx context.Context, h *Hub, it store.MissionMailboxItem, f store.Followup, recovering bool) (bool, error) {
 	turn, queued := h.slots.Withdraw(it.NodeID, it.ID)
 	h.mu.Lock()
 	_, waits := h.recoveries[it.ID] // since Alex began anew, until its device is back
 	h.mu.Unlock()
-	if !queued && !waits {
-		return nil
+	if !queued && !(recovering && waits) {
+		return false, nil
 	}
-	f := words[0]
 	f.Status, f.Turn, f.Why = store.FollowupHeld, "", ""
 	ok, err := h.store.KeepInstead(ctx, it.ID, f)
 	if err != nil && queued {
@@ -268,7 +274,7 @@ func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error
 		}
 	}
 	if err != nil || !ok {
-		return err
+		return false, err
 	}
 	h.releaseWorkdir(it.SessionID)
 	h.mu.Lock()
@@ -277,7 +283,7 @@ func keepInstead(ctx context.Context, h *Hub, it store.MissionMailboxItem) error
 	h.mu.Unlock()
 	letSessionGo(ctx, h, it.SessionID)
 	skipBack(ctx, h, it.ThreadID)
-	return nil
+	return true, nil
 }
 
 // saidAnew is for the run of a task that waited for its device while Alex was restarted.
