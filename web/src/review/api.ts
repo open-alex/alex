@@ -1,11 +1,15 @@
 export type Note = {
-  id: string; parent?: string; author: string; body: string; owner: boolean; resolved: boolean;
+  id: string; private?: boolean; parent?: string; author: string; body: string; owner: boolean; resolved: boolean;
   quote?: string; anchor: number; created: number;
 };
 export type Link = { id: string; version: number; writable: boolean; expires: number };
+export type PlanElement = {
+  tag?: string; text?: string; class?: string; href?: string; open?: boolean; children?: PlanElement[];
+};
 export type Plan = {
+  format: "markdown" | "html"; layout?: PlanElement[];
   title: string; content: string; version: number; latest: number; created: number;
-  thread?: string; notes: Note[]; writable: boolean; links?: Link[];
+  thread?: string; thread_title?: string; message?: string; project?: string; notes: Note[]; writable: boolean; links?: Link[];
 };
 
 const id = location.pathname.match(/^\/plans\/([\w-]+)$/)?.[1];

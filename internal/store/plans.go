@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -27,7 +28,16 @@ func (s *Store) migratePlans(ctx context.Context) error {
  parent TEXT NOT NULL, author TEXT NOT NULL, owner INTEGER NOT NULL, body TEXT NOT NULL,
  quote TEXT NOT NULL, anchor INTEGER NOT NULL, created INTEGER NOT NULL, resolved INTEGER NOT NULL DEFAULT 0);
  CREATE INDEX IF NOT EXISTS plan_notes_by_link ON plan_notes(link,created);`)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "plan_links", "owner_only", `ALTER TABLE plan_links ADD COLUMN owner_only INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "plan_versions", "source_message", `ALTER TABLE plan_versions ADD COLUMN source_message TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	return s.ensureColumn(ctx, "plan_versions", "format", `ALTER TABLE plan_versions ADD COLUMN format TEXT NOT NULL DEFAULT 'markdown'`)
 }
 
 type PlanHead struct {
@@ -37,9 +47,13 @@ type PlanHead struct {
 }
 
 type PlanPage struct {
+	ThreadTitle string           `json:"thread_title,omitempty"`
+	Message     domain.MessageID `json:"message,omitempty"`
+	Project     string           `json:"project,omitempty"`
 	PlanHead
 	Thread   domain.ThreadID `json:"thread,omitempty"`
 	Version  int             `json:"version"`
+	Format   string          `json:"format"`
 	Content  string          `json:"content"`
 	Created  int64           `json:"created"`
 	Writable bool            `json:"writable"`
@@ -55,6 +69,8 @@ type PlanLink struct {
 }
 
 type PlanNote struct {
+	Version  int    `json:"-"`
+	Private  bool   `json:"private,omitempty"`
 	ID       string `json:"id"`
 	Parent   string `json:"parent,omitempty"`
 	Author   string `json:"author"`
@@ -88,7 +104,7 @@ func (s *Store) PlansIn(ctx context.Context, thread domain.ThreadID) ([]PlanHead
 
 // A retry after a lost response never creates another version. Only a writer
 // who has read the latest version may replace it.
-func (s *Store) SavePlan(ctx context.Context, thread domain.ThreadID, id, title, body string, base int, now time.Time) (PlanHead, error) {
+func (s *Store) SavePlan(ctx context.Context, thread domain.ThreadID, id, title, body, format string, base int, source domain.MessageID, now time.Time) (PlanHead, error) {
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return PlanHead{}, err
@@ -107,17 +123,17 @@ func (s *Store) SavePlan(ctx context.Context, thread domain.ThreadID, id, title,
 	if err != nil {
 		return p, err
 	}
-	var old string
-	err = tx.QueryRowContext(ctx, `SELECT version,content FROM plan_versions WHERE plan=? ORDER BY version DESC LIMIT 1`, p.ID).Scan(&p.Latest, &old)
+	var old, oldFormat string
+	err = tx.QueryRowContext(ctx, `SELECT version,content,format FROM plan_versions WHERE plan=? ORDER BY version DESC LIMIT 1`, p.ID).Scan(&p.Latest, &old, &oldFormat)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return p, err
 	}
-	if old != body {
+	if old != body || oldFormat != format {
 		if base != p.Latest {
 			return p, ErrPlanConflict
 		}
 		p.Latest++
-		if _, err = tx.ExecContext(ctx, `INSERT INTO plan_versions(plan,version,content,created) VALUES(?,?,?,?)`, p.ID, p.Latest, body, now.Unix()); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO plan_versions(plan,version,content,created,format,source_message) VALUES(?,?,?,?,?,?)`, p.ID, p.Latest, body, now.Unix(), format, source); err != nil {
 			return p, err
 		}
 	}
@@ -143,12 +159,13 @@ func (s *Store) RevokePlan(ctx context.Context, id, link string) error {
 
 func (s *Store) Plan(ctx context.Context, id string, version int, thread domain.ThreadID, now time.Time) (PlanPage, error) {
 	var p PlanPage
-	err := s.reader.QueryRowContext(ctx, `SELECT p.id,p.title,p.thread,(SELECT max(version) FROM plan_versions WHERE plan=p.id),v.version,v.content,v.created
- FROM plans p JOIN plan_versions v ON v.plan=p.id WHERE p.id=?1 AND (?2=0 OR v.version=?2) AND (?3='' OR p.thread=?3) ORDER BY v.version DESC LIMIT 1`, id, version, thread).Scan(&p.ID, &p.Title, &p.Thread, &p.Latest, &p.Version, &p.Content, &p.Created)
+	err := s.reader.QueryRowContext(ctx, `SELECT p.id,p.title,p.thread,(SELECT max(version) FROM plan_versions WHERE plan=p.id),v.version,v.content,v.created,v.format,t.title,v.source_message,coalesce(pr.name,'')
+ FROM plans p JOIN plan_versions v ON v.plan=p.id JOIN threads t ON t.id=p.thread LEFT JOIN projects pr ON pr.id=t.project_id
+ WHERE p.id=?1 AND (?2=0 OR v.version=?2) AND (?3='' OR p.thread=?3) ORDER BY v.version DESC LIMIT 1`, id, version, thread).Scan(&p.ID, &p.Title, &p.Thread, &p.Latest, &p.Version, &p.Content, &p.Created, &p.Format, &p.ThreadTitle, &p.Message, &p.Project)
 	if err != nil {
 		return p, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT id,version,writable,expires FROM plan_links WHERE plan=? AND revoked=0 AND expires>? ORDER BY rowid DESC`, id, now.Unix())
+	rows, err := s.reader.QueryContext(ctx, `SELECT id,version,writable,expires FROM plan_links WHERE plan=? AND owner_only=0 AND revoked=0 AND expires>? ORDER BY rowid DESC`, id, now.Unix())
 	if err != nil {
 		return p, err
 	}
@@ -170,9 +187,9 @@ func (s *Store) Plan(ctx context.Context, id string, version int, thread domain.
 func (s *Store) VisitPlan(ctx context.Context, digest string, now time.Time) (PlanPage, error) {
 	var p PlanPage
 	var link string
-	err := s.reader.QueryRowContext(ctx, `SELECT l.id,l.writable,p.title,v.version,v.content,v.created
+	err := s.reader.QueryRowContext(ctx, `SELECT l.id,l.writable,p.title,v.version,v.content,v.created,v.format
  FROM plan_links l JOIN plan_versions v ON v.plan=l.plan AND v.version=l.version JOIN plans p ON p.id=l.plan
- WHERE l.digest=? AND l.revoked=0 AND l.expires>?`, digest, now.Unix()).Scan(&link, &p.Writable, &p.Title, &p.Version, &p.Content, &p.Created)
+ WHERE l.digest=? AND l.owner_only=0 AND l.revoked=0 AND l.expires>?`, digest, now.Unix()).Scan(&link, &p.Writable, &p.Title, &p.Version, &p.Content, &p.Created, &p.Format)
 	if err != nil {
 		return p, err
 	}
@@ -180,7 +197,7 @@ func (s *Store) VisitPlan(ctx context.Context, digest string, now time.Time) (Pl
 }
 
 func (s *Store) planNotes(ctx context.Context, p *PlanPage, link string) error {
-	rows, err := s.reader.QueryContext(ctx, `SELECT n.id,n.parent,n.author,n.owner,n.body,n.quote,n.anchor,n.created,n.resolved
+	rows, err := s.reader.QueryContext(ctx, `SELECT n.id,n.parent,n.author,n.owner,n.body,n.quote,n.anchor,n.created,n.resolved,l.owner_only
  FROM plan_notes n JOIN plan_links l ON l.id=n.link WHERE l.version=? AND ((?2<>'' AND l.id=?2) OR (?2='' AND l.plan=?3)) ORDER BY n.rowid`, p.Version, link, p.ID)
 	if err != nil {
 		return err
@@ -189,7 +206,7 @@ func (s *Store) planNotes(ctx context.Context, p *PlanPage, link string) error {
 	p.Notes = []PlanNote{}
 	for rows.Next() {
 		var n PlanNote
-		if err = rows.Scan(&n.ID, &n.Parent, &n.Author, &n.Owner, &n.Body, &n.Quote, &n.Anchor, &n.Created, &n.Resolved); err != nil {
+		if err = rows.Scan(&n.ID, &n.Parent, &n.Author, &n.Owner, &n.Body, &n.Quote, &n.Anchor, &n.Created, &n.Resolved, &n.Private); err != nil {
 			return err
 		}
 		p.Notes = append(p.Notes, n)
@@ -206,10 +223,18 @@ func (s *Store) AddPlanNote(ctx context.Context, digest, ownerPlan string, n Pla
 	}
 	defer func() { _ = tx.Rollback() }()
 	var link string
-	if ownerPlan != "" {
+	if ownerPlan != "" && n.Parent == "" {
+		// Private notes have a discussion scope but never a visitor capability.
+		// No random token is minted, and neither read nor write accepts this scope.
+		link = "private:" + ownerPlan + ":" + strconv.Itoa(n.Version)
+		err = tx.QueryRowContext(ctx, `SELECT plan FROM plan_versions WHERE plan=? AND version=?`, ownerPlan, n.Version).Scan(&ownerPlan)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `INSERT INTO plan_links(id,digest,plan,version,writable,expires,owner_only) VALUES(?,?,?,?,0,0,1) ON CONFLICT(id) DO NOTHING`, link, link, ownerPlan, n.Version)
+		}
+	} else if ownerPlan != "" {
 		err = tx.QueryRowContext(ctx, `SELECT l.id FROM plan_links l JOIN plan_notes n ON n.link=l.id WHERE l.plan=? AND n.id=? AND n.parent='' AND n.resolved=0`, ownerPlan, n.Parent).Scan(&link)
 	} else {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM plan_links WHERE digest=? AND writable=1 AND revoked=0 AND expires>?
+		err = tx.QueryRowContext(ctx, `SELECT id FROM plan_links WHERE digest=? AND owner_only=0 AND writable=1 AND revoked=0 AND expires>?
  AND (?3='' OR EXISTS(SELECT 1 FROM plan_notes n WHERE n.id=?3 AND n.link=plan_links.id AND n.parent='' AND n.resolved=0))`, digest, now.Unix(), n.Parent).Scan(&link)
 	}
 	if err != nil {

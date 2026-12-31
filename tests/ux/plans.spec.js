@@ -8,9 +8,9 @@ for (const width of [1440, 390]) {
     test.setTimeout(55000);
     await page.setViewportSize({ width, height: 880 });
     const narrow = width < 880;
-    const discussion = p => p.locator("header").getByRole("button", { name: /讨论/ });
     const openDiscussion = async p => {
-      if (await discussion(p).getAttribute("aria-expanded") === "false") await discussion(p).click();
+      await p.locator("header").getByRole("button", { name: /评论/ }).click();
+      await expect(p.locator("#discussion .panel-title")).toBeInViewport();
     };
     const content = [
       "## 迁移策略", "先在小流量集群验证，观察延迟和错误率，再决定是否扩量。",
@@ -36,6 +36,22 @@ for (const width of [1440, 390]) {
     const [plan] = await Promise.all([page.waitForEvent("popup"), link.click()]);
     await plan.setViewportSize({ width, height: 880 });
     await expect(plan.getByRole("heading", { name: "缓存迁移方案" })).toBeVisible();
+    const source = plan.locator("a.source");
+    await expect(source).toContainText("原会话");
+    const v1Origin = new URL(await source.getAttribute("href"), site.url);
+    expect(v1Origin.pathname).toBe("/c/" + thread_id);
+    expect(v1Origin.searchParams.get("reply")).toBeTruthy();
+    await plan.getByText("写评论", { exact: true }).click();
+    await expect(plan.getByLabel("意见")).toBeFocused();
+    await expect(plan.getByText(/仅本人和当前对话的 Agent 可见/)).toBeVisible();
+    await plan.getByLabel("意见").fill("先核对采样周期");
+    await plan.getByText("提交评论").click();
+    await expect(plan.getByText("私有评论")).toBeVisible();
+    await plan.reload();
+    await expect(plan.getByText("先核对采样周期")).toBeVisible();
+    await plan.evaluate(() => scrollTo(0,0));
+    await expect(plan.locator("article .figure img")).toBeVisible();
+    await capture(plan,"owner-" + width);
     await plan.getByRole("button", { name: "分享", exact: true }).click();
     const dialog = plan.getByRole("dialog");
     await expect(dialog.getByText(/免登录阅读/)).toBeVisible();
@@ -61,7 +77,15 @@ for (const width of [1440, 390]) {
       expect(urls.some(s => s.includes("review_") || s.includes("/api/v1/assets"))).toBeFalsy();
       expect(await visitor.evaluate(() => !!window.bad)).toBeFalsy();
       expect((await guest.request.get(site.url + "/api/v1" + new URL(plan.url()).pathname)).status()).toBe(401);
-      await expect(visitor.getByText("回到对话")).toHaveCount(0);
+      await expect(visitor.locator("a.source")).toHaveCount(0);
+      await expect(visitor.getByText("先核对采样周期")).toHaveCount(0);
+      const bounds = await visitor.evaluate(() => {
+        const text = document.querySelector("article").getBoundingClientRect();
+        const discussion = document.querySelector("#discussion").getBoundingClientRect();
+        return { below: discussion.top >= text.bottom, aligned: Math.abs(text.left - discussion.left) < 1, width: text.width };
+      });
+      expect(bounds.below && bounds.aligned).toBeTruthy();
+      if (!narrow) expect(bounds.width).toBeGreaterThan(900);
       const zoom = visitor.getByRole("button", { name: "放大图表" });
       if (narrow) await zoom.tap();
       else await zoom.click();
@@ -78,35 +102,39 @@ for (const width of [1440, 390]) {
       await expect(visitor.getByLabel("昵称")).toBeFocused();
       await visitor.getByLabel("昵称").fill("小林");
       await visitor.getByLabel("意见").fill("建议补充观察时长。");
-      await visitor.getByText("提交意见").click();
+      await visitor.getByText("提交评论").click();
       await expect(visitor.getByText("未验证", { exact: true })).toBeVisible();
+      await visitor.evaluate(() => scrollTo(0,0));
       await visitor.reload();
       await expect.poll(() => visitor.evaluate(() => CSS.highlights.get("notes")?.size)).toBe(1);
       expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await expect(visitor.locator("article .figure img")).toBeVisible();
       await capture(visitor, "review-" + width);
-      if (narrow) await openDiscussion(visitor);
+      await openDiscussion(visitor);
       await expect(visitor.locator("section .quote")).toContainText("观察延迟");
       await expect(visitor.getByText("建议补充观察时长。")).toBeInViewport({ ratio: 1 });
       await expect(visitor.getByLabel("昵称")).not.toBeVisible();
-      if (narrow) await capture(visitor, "comments-" + width);
+      await capture(visitor, "comments-" + width);
+      await visitor.getByText("返回正文").click();
+      await expect(visitor.getByRole("heading",{name:"缓存迁移方案"})).toBeInViewport();
+      await openDiscussion(visitor);
       await visitor.locator("section .quote").click();
       await expect(visitor.locator("article p").first()).toBeInViewport();
-      if (narrow) await expect(visitor.locator(".sheet")).not.toBeVisible();
-      else await visitor.getByLabel("收起讨论").click();
-      await expect(visitor.locator("section[data-active=true]")).not.toBeVisible();
+      await expect(visitor.locator("section[data-active=true]")).not.toBeInViewport();
       const highlighted = visitor.locator("article p").first();
       const position = { x: 10, y: 12 };
       if (narrow) await highlighted.tap({ position });
       else await highlighted.click({ position });
-      await expect(visitor.locator("section[data-active=true]")).toBeVisible();
+      await expect(visitor.locator("section[data-active=true]")).toBeInViewport();
       await openDiscussion(plan);
       await plan.getByLabel("刷新讨论").click();
-      await plan.getByText("回复", { exact: true }).click();
+      const thread = plan.locator("section").filter({ hasText: "建议补充观察时长。" });
+      await thread.getByText("回复", { exact: true }).click();
+      await expect(plan.getByText(/本条回复对同一链接的访客可见/)).toBeVisible();
       await plan.getByLabel("意见").fill("已补充到下一版。");
       await plan.getByText("提交回复").click();
       await expect(plan.getByText("已补充到下一版。")).toBeVisible();
-      await plan.getByText("标为解决").click();
+      await thread.getByText("标为解决").click();
       await expect(plan.getByText("重新打开")).toBeVisible();
       await visitor.reload();
       await openDiscussion(visitor);
@@ -118,6 +146,11 @@ for (const width of [1440, 390]) {
       expect(updated.ok()).toBeTruthy();
       await expect.poll(async () => (await (await request.get("/api/v1/plans/" + id)).json()).latest).toBe(2);
       await plan.reload();
+      await expect(source).toBeVisible();
+      const v2Origin = new URL(await source.getAttribute("href"), site.url);
+      expect(v2Origin.searchParams.get("reply")).toBeTruthy();
+      expect(v2Origin.searchParams.get("reply")).not.toBe(v1Origin.searchParams.get("reply"));
+      await expect(plan.getByText("先核对采样周期")).toHaveCount(0);
       await plan.getByText("对比上一版").click();
       await expect(plan.locator("ins")).toHaveText(revision.content);
       await expect(plan.locator("del")).toContainText("迁移策略");
@@ -125,6 +158,7 @@ for (const width of [1440, 390]) {
       await expect(visitor.locator("article")).not.toContainText(revision.content);
       await plan.getByLabel("版本", { exact: true }).selectOption("1");
       await expect(plan.locator("article")).toContainText("迁移策略");
+      await expect(source).toHaveAttribute("href", v1Origin.pathname + v1Origin.search);
       await plan.getByRole("button", { name: "分享", exact: true }).click();
       await dialog.getByText("撤销链接").click();
       await expect(dialog.getByText("撤销链接")).toHaveCount(0);
@@ -136,9 +170,58 @@ for (const width of [1440, 390]) {
       await visitor.goto(await dialog.getByLabel("分享链接").inputValue());
       await expect(visitor.getByText(/只读/)).toBeVisible();
       await openDiscussion(visitor);
-      await expect(visitor.getByText("添加意见")).toHaveCount(0);
+      await expect(visitor.getByText("添加评论")).toHaveCount(0);
       await expect(visitor.getByLabel("昵称")).toHaveCount(0);
       await expect(visitor.getByText("小林")).toHaveCount(0);
+      await dialog.getByLabel("关闭").click();
+      await source.click();
+      await expect(plan).toHaveURL(v1Origin.href);
+      await expect(plan.locator('[data-line="' + v1Origin.searchParams.get("reply") + '"]')).toBeVisible();
     } finally { await guest.close(); }
   });
 }
+
+test("HTML 方案使用内置排版，作者选段自评，访客只看授权版本", async ({ page, request, browser }) => {
+  const title = "灰度切换决策";
+  const content = [
+    '<h2>放量评估</h2><p class="callout">建议维持 1% 灰度，待同步延迟恢复后重新计时。</p>',
+    '<div class="grid"><div class="panel">读请求 P99<strong class="metric">6.2 ms</strong><small class="muted">低于 8 ms</small></div>',
+    '<div class="panel">同步延迟<strong class="metric">1.4 s</strong><small class="muted">高于 1 s</small></div>',
+    '<div class="panel">错误率<strong class="metric">0.03%</strong><small class="muted">低于 0.05%</small></div></div>',
+    '<h2>处置步骤</h2><details open><summary>为什么暂缓扩量？</summary><p>数据同步落后时，读取结果可能过期。</p></details>',
+    '<details><summary>恢复后如何验收？</summary><p>连续观察 30 分钟，再决定是否扩大到 5%。</p></details>',
+  ].join("");
+  const res = await request.post("/api/v1/chat/send", { data: { harness: "fake", prompt: "提交灰度评估 [FAKE:TOOL:alex_plan:" + JSON.stringify({ title, format: "html", content }) + "]" } });
+  const { thread_id } = await res.json();
+  const products = async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).products ?? [];
+  await expect.poll(async () => (await products()).length).toBe(1);
+  const path = (await products())[0].url;
+  await page.goto(path);
+  await expect(page.locator(".plan-metric")).toHaveCount(3);
+  await expect(page.getByText("数据同步落后时", { exact: false })).toBeVisible();
+  await capture(page, "layout");
+  await page.locator("details p").first().selectText();
+  await page.getByText("标注选段").click();
+  await page.getByLabel("意见").fill("核对时间窗后再修订。");
+  await page.getByText("提交评论").click();
+  await expect(page.locator("section .quote")).toContainText("读取结果可能过期");
+  await page.reload();
+  await page.locator("summary").first().click();
+  await page.locator("section .quote").click();
+  await expect(page.locator("details p").first()).toBeInViewport();
+  await page.getByRole("button", { name: "分享", exact: true }).click();
+  await page.getByText("生成链接").click();
+  const link = page.getByLabel("分享链接");
+  await expect(link).toHaveValue(/review_./);
+  const guest = await browser.newContext({ storageState: { cookies: [], origins: [] }, ignoreHTTPSErrors: true, viewport: {width:390,height:880} });
+  try {
+    const visitor = await guest.newPage();
+    await visitor.goto(await link.inputValue());
+    await expect(visitor.locator(".plan-panel")).toHaveCount(3);
+    await expect(visitor.locator("a.source")).toHaveCount(0);
+    await expect(visitor.getByText("核对时间窗后再修订。")).toHaveCount(0);
+    await expect(visitor.getByText("写评论")).toHaveCount(0);
+    expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await capture(visitor,"layout-mobile");
+  } finally { await guest.close(); }
+});

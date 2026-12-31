@@ -52,16 +52,15 @@ header { position: sticky; top: 0; z-index: 2; background: #fffffff7; border-bot
 .choose select { border: 0; appearance: none; background: transparent; font: inherit; padding: 3px 22px 3px 8px }
 .count { border-radius: 20px; min-width: 21px; text-align: center }
 .discuss { color: #4d5a72 }
-.discuss[aria-expanded=true] { background: var(--wash); color: var(--blue) }
-.discuss[aria-expanded=true] .count { background: #dee6ff; color: var(--blue) }
 
-/* The content column sets the page height, even with very long discussions. */
 main {
-  --gutter: clamp(30px, 4vw, 72px);
-  display: grid; grid-template-columns: minmax(145px,190px) minmax(0,728px) minmax(276px,316px);
-  gap: 0 var(--gutter); justify-content: center; margin: 52px auto 25vh; padding-inline: 3vw; align-items: start;
+  display: grid; grid-template-columns: minmax(145px,190px) minmax(0,960px);
+  gap: 0 clamp(30px, 4vw, 72px); justify-content: center; margin: 52px auto 12vh; padding-inline: 4vw; align-items: start;
 }
-main.wide { grid-template-columns: 184px minmax(0,760px) 100px }
+main:not(:has(nav)) { grid-template-columns: minmax(0,960px) }
+main:not(:has(nav)) > :is(.title, article, aside) { grid-column: 1 }
+article, aside, aside section { scroll-margin-top: calc(var(--top) + 20px) }
+article:focus, aside:focus, aside section:focus { outline: none }
 .title, article { grid-column: 2; min-width: 0; overflow-wrap: anywhere }
 .title { grid-row: 1; padding-bottom: 25px; border-bottom: 1px solid var(--line) }
 .title h1 { letter-spacing: -.033em; font-size: clamp(30px,2.7vw,39px); font-weight: 680; margin: 0 0 12px; line-height: 1.32; text-wrap: balance }
@@ -104,7 +103,7 @@ pre code { padding: 0 }
 .changes ins { background: #e6f6ef }
 .changes > :empty { display: none }
 
-nav, aside { position: sticky; top: calc(var(--top) + 42px); max-height: calc(100dvh - var(--top) - 70px); overflow: auto; grid-row: 1 / 3; scrollbar-width: thin; min-width: 0 }
+nav { position: sticky; top: calc(var(--top) + 42px); max-height: calc(100dvh - var(--top) - 70px); overflow: auto; grid-row: 1 / 3; scrollbar-width: thin; min-width: 0 }
 nav { grid-column: 1; padding: 7px 4px 15px }
 .outline-title { margin: 0 0 16px 12px; font-size: 13px; font-weight: 600; color: var(--ink-3) }
 .outline-toggle { display: none }
@@ -116,12 +115,13 @@ nav { grid-column: 1; padding: 7px 4px 15px }
 .outline [aria-current] span { color: inherit }
 .outline [aria-current]::before { content: ""; position: absolute; inset: 6px auto 6px -2px; width: 3px; background: var(--blue); border-radius: 4px }
 
-aside { grid-column: 3; overflow-wrap: anywhere; padding: 0 6px 18px; overscroll-behavior: contain }
-.panel-title { position: sticky; top: 0; z-index: 1; background: white; padding: 4px 0 12px; margin-bottom: 15px; border-bottom: 1px solid var(--line); gap: 6px }
+aside { grid-column: 2; grid-row: 3; min-width: 0; overflow-wrap: anywhere; margin-top: 54px; border-top: 1px solid var(--line); padding-top: 24px }
+.panel-title { margin-bottom: 15px; gap: 6px }
+.return { color: var(--blue); font-size: 13px }
 .panel-title strong { font-size: 16px; margin-right: 2px }
 .write { width: 100%; background: var(--quiet); justify-content: start; padding: 11px 14px; color: #576780; font-weight: 450 }
 .write:hover { background: var(--wash); color: var(--blue) }
-form, section { display: grid; gap: 12px; padding: 16px; margin: 14px 0 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); background: white; grid-template-columns: minmax(0,1fr) }
+aside form, aside section { display: grid; gap: 12px; padding: 16px; margin: 14px 0 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); background: white; grid-template-columns: minmax(0,1fr) }
 form { border-color: #b9c8f5 }
 form .row { justify-content: end }
 section[data-active=true] { border-color: #a8bbfc; box-shadow: 0 0 0 3px var(--wash) }
@@ -134,7 +134,7 @@ section[data-active=true] { border-color: #a8bbfc; box-shadow: 0 0 0 3px var(--w
 .avatar[data-owner=true] { color: white; background: var(--ink) }
 .comment p { font-size: 14px; line-height: 1.75; white-space: pre-wrap; margin: 8px 0 0; color: var(--text) }
 .comment + .comment { border-top: 1px solid var(--line); padding-top: 12px }
-.quote { display: block; text-align: left; border: 0; border-left: 2px solid #e7b849; border-radius: 0 6px 6px 0; background: #fffaeb; color: #745628; white-space: pre-wrap; font-weight: 400; font-size: 13px; line-height: 1.7; padding: 8px 11px; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere }
+aside .quote { display: block; text-align: left; border: 0; border-left: 2px solid #e7b849; border-radius: 0 6px 6px 0; background: #fffaeb; color: #745628; white-space: pre-wrap; font-weight: 400; font-size: 13px; line-height: 1.7; padding: 8px 11px; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere }
 .quote:hover { background: #fff4cf }
 .actions { gap: 8px; margin-left: -6px }
 .actions:empty { display: none }
@@ -166,8 +166,7 @@ dialog::backdrop { background: #15203b40; backdrop-filter: blur(3px) }
 .empty { text-align: center; margin-top: 20vh }
 
 @media (max-width: 1160px) {
-  main, main.wide { grid-template-columns: minmax(0,736px) 286px; margin-top: 32px }
-  main.wide { grid-template-columns: minmax(0,736px) }
+  main { grid-template-columns: minmax(0,960px); margin-top: 32px }
   .title, article, nav { grid-column: 1 }
   nav { position: static; grid-row: 2; margin-top: 14px; padding: 0; max-height: none }
   .outline-title, .outline[data-expanded=false] { display: none }
@@ -175,11 +174,11 @@ dialog::backdrop { background: #15203b40; backdrop-filter: blur(3px) }
   .outline-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
   .outline { margin: 12px 4px }
   article { grid-row: 3 }
-  aside { grid-column: 2; grid-row: 1 / 4 }
+  aside { grid-column: 1; grid-row: 4 }
 }
 @media (max-width: 880px) {
   :root { --top: 56px }
-  main, main.wide { display: block; margin: 32px auto 100px; padding: 0 5vw; max-width: 740px }
+  main { display: block; margin: 32px auto 80px; padding: 0 5vw }
   .title { padding-bottom: 19px }
   .title h1 { font-size: 29px }
   header { gap: 6px; padding-inline: 4vw }
@@ -187,11 +186,7 @@ dialog::backdrop { background: #15203b40; backdrop-filter: blur(3px) }
   .brand svg { width: 26px; height: 26px }
   .divider { margin-inline: 3px }
   .discuss, header button.primary { padding-inline: 8px }
-  .sheet { margin: auto 0 0; max-width: none; max-height: none; width: 100%; padding: 0; border-radius: 22px 22px 0 0 }
-  .sheet::backdrop { backdrop-filter: none; background: #19223431 }
-  .sheet aside { padding: 0 5vw max(32px,env(safe-area-inset-bottom)); max-height: 80dvh; position: static }
   .panel-title { padding-block: 17px 12px }
-  .sheet:has(form) aside { max-height: 90dvh }
   .share { padding: 20px }
   .share strong { font-size: 16px }
   input, textarea, select { font-size: 16px }
@@ -208,3 +203,25 @@ dialog::backdrop { background: #15203b40; backdrop-filter: blur(3px) }
 @media (max-width: 360px) {
   .divider, .discuss .count { display: none }
 }
+
+/* HTML fragments use only the classes documented by alex_plan. */
+article .plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr)); gap: 14px; margin: 1.1em 0 }
+article .plan-grid > * { min-width: 0; margin: 0 }
+article .plan-panel, article details { padding: 18px 21px; border: 1px solid var(--line); border-radius: 12px }
+article .plan-panel > :first-child, article .plan-callout > :first-child { margin-top: 0 }
+article .plan-panel > :last-child, article .plan-callout > :last-child { margin-bottom: 0 }
+article .plan-metric { display: block; color: var(--ink); font-size: 1.8em; font-weight: 640; font-variant-numeric: tabular-nums; line-height: 1.4; letter-spacing: -.025em }
+article .plan-callout { border-left: 3px solid var(--blue); background: var(--wash); padding: 14px 18px; border-radius: 0 10px 10px 0; margin: 1.15em 0 }
+article .plan-muted { color: var(--ink-3); font-size: .9em }
+article details { margin-block: 16px; padding-block: 12px }
+article summary { cursor: pointer; font-weight: 560; color: var(--ink) }
+article summary::marker { color: var(--blue) }
+article mark { background: var(--wash); color: var(--blue) }
+.metadata .source { min-width: 0; max-width: min(100%, 360px) }
+.source bdi { color: var(--blue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.source > span { flex: none; color: var(--ink-3) }
+.source:hover bdi { text-decoration: underline }
+.metadata .project { max-width: 100% }
+.metadata .quick-comment { font-weight: 550 }
+.audience, .private { display: inline-flex; align-items: center; gap: 5px }
+.audience svg, .private svg { width: 13px; height: 13px }

@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { ChevronDown, Expand, List, X } from "lucide-react";
-import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { createElement, memo, type ReactNode, useEffect, useRef, useState, type RefObject } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
@@ -8,7 +8,7 @@ import remarkCjk from "remark-cjk-friendly/parseOnly";
 import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/github.css";
 import { useDiagram } from "@/components/chat/useDiagram";
-import type { Note } from "./api";
+import type { Note, PlanElement } from "./api";
 
 function Diagram({ code }: { code: string }) {
   const box = useRef<HTMLDivElement>(null);
@@ -84,6 +84,11 @@ function Outline({ article }: { article: RefObject<HTMLElement | null> }) {
           onClick={() => {
             setExpanded(false);
             requestAnimationFrame(() => {
+              let node = h.parentElement;
+              while (node && node !== article.current) {
+                if (node instanceof HTMLDetailsElement) node.open = true;
+                node = node.parentElement;
+              }
               h.scrollIntoView({ block: "start" });
               pickedAtEnd.current = scrollY + innerHeight >= document.documentElement.scrollHeight - 1 ? i : null;
               setCurrent(i);
@@ -96,10 +101,27 @@ function Outline({ article }: { article: RefObject<HTMLElement | null> }) {
   </nav>;
 }
 
-export const Document = memo(function Document({ content, article }: { content: string; article: RefObject<HTMLElement | null> }) {
+// Render only the validated tree. Never pass through HTML or arbitrary
+// attributes, and keep the same text nodes for selection and annotation.
+function renderElement(node: PlanElement, key: number): ReactNode {
+  if (!node.tag) return node.text;
+  const children = node.children?.map(renderElement);
+  const className = node.class?.split(" ").map(name => "plan-" + name).join(" ");
+  const props = { key, className };
+  if (node.tag === "a") return <a key={key} className={className} href={node.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+  if (node.tag === "table") return <div className="table-wrap" key={key}><table className={className}>{children}</table></div>;
+  if (node.tag === "details") return <details key={key} className={className} open={node.open}>{children}</details>;
+  return createElement(node.tag, props, children);
+}
+
+type DocumentProps = { content: string; article: RefObject<HTMLElement | null>; layout?: PlanElement[] };
+export const Document = memo(function Document({ content, article, layout }: DocumentProps) {
   return <>
-    <Outline key={content} article={article}/>
-    <article ref={article}><Markdown skipHtml components={components} remarkPlugins={[remarkCjk, remarkGfm, remarkBreaks]}>{content}</Markdown></article>
+    <Outline article={article}/>
+    <article ref={article} tabIndex={-1}>
+      {layout ? layout.map(renderElement) :
+        <Markdown skipHtml components={components} remarkPlugins={[remarkCjk, remarkGfm, remarkBreaks]}>{content}</Markdown>}
+    </article>
   </>;
 });
 

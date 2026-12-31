@@ -27,14 +27,21 @@ func (c *builtinCall) Plan(ctx context.Context) (any, error) {
 		return nil, errors.New("owner required")
 	}
 	var q struct {
-		ID, Title, Content string
-		Version            int
+		ID, Title, Content, Format, Fallback string
+		Guide                                bool
+		Version                              int
 	}
 	if err := json.Unmarshal(c.args, &q); err != nil {
 		return nil, err
 	}
 	q.Title = strings.TrimSpace(q.Title)
-	if q.Content == "" && q.Title == "" {
+	if q.Guide {
+		if q.ID != "" || q.Title != "" || q.Content != "" || q.Fallback != "" || q.Version != 0 || q.Format != "" {
+			return nil, errors.New("pass guide=true alone")
+		}
+		return planAuthoringGuide(), nil
+	}
+	if q.Content == "" && q.Title == "" && q.Fallback == "" && q.Format == "" {
 		if q.ID == "" {
 			list, err := h.store.PlansIn(ctx, th.ID)
 			return map[string]any{"plans": list}, err
@@ -43,21 +50,25 @@ func (c *builtinCall) Plan(ctx context.Context) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"id": p.ID, "title": p.Title, "latest": p.Latest, "version": p.Version, "content": p.Content, "untrusted_comments": p.Notes, "trust_origin": "external"}, nil
+		return map[string]any{"id": p.ID, "title": p.Title, "latest": p.Latest, "version": p.Version, "content": p.Content, "format": p.Format, "untrusted_comments": p.Notes, "trust_origin": "external"}, nil
 	}
 	creating := q.ID == "" && planText(q.Title, 120) && q.Version == 0
 	revising := q.ID != "" && q.Version > 0
 	if !planText(q.Content, 200000) || (!creating && !revising) {
 		return nil, errors.New("send title and content to create, id, version and content to revise")
 	}
-	p, err := h.store.SavePlan(ctx, th.ID, q.ID, q.Title, q.Content, q.Version, h.now())
+	format, body, warning, err := planBody(q.Format, q.Content, q.Fallback)
+	if err != nil {
+		return nil, err
+	}
+	turn, _ := h.store.SpokenTurn(ctx, c.sess.ID)
+	p, err := h.store.SavePlan(ctx, th.ID, q.ID, q.Title, body, format, q.Version, turn.Message, h.now())
 	if errors.Is(err, store.ErrPlanConflict) {
 		return nil, say.Errorf("方案已更新，请先读取最新版本")
 	}
 	if err != nil {
 		return nil, err
 	}
-	turn, _ := h.store.SpokenTurn(ctx, c.sess.ID)
 	title := shorten(inOneLine(p.Title), longestProduct)
 	result, err := h.store.ResultFor(ctx, store.NamedResult{Title: title}, th.ID, turn.Message, title, h.now())
 	if err != nil {
@@ -74,7 +85,7 @@ func (c *builtinCall) Plan(ctx context.Context) (any, error) {
 	}
 	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
 	h.bus.Publish("results.updated", map[string]any{})
-	return map[string]any{"id": p.ID, "version": p.Latest, "url": planBase(h) + path, "result_id": result, "private": true}, nil
+	return map[string]any{"id": p.ID, "version": p.Latest, "url": planBase(h) + path, "result_id": result, "private": true, "format": format, "warning": warning}, nil
 }
 
 // Use the configured web domain even when the owner opened the local Hub.
@@ -133,13 +144,14 @@ func ownerPlan(h *Hub, w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		v, _ := strconv.Atoi(r.URL.Query().Get("version"))
 		page, err := h.store.Plan(ctx, id, v, "", h.now())
-		planResponse(w, r, page, err)
+		servePlanBody(w, r, page, err)
 		return
 	}
 	var q struct {
-		Action, Link, Note, Body string
-		Version, Days            int
-		Writable, Resolved       bool
+		Action, Link, Note, Body, Quote string
+		Anchor                          int
+		Version, Days                   int
+		Writable, Resolved              bool
 	}
 	if r.Header.Get("X-Alex-Web") != "1" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&q) != nil {
 		http.Error(w, "invalid request", 400)
@@ -166,6 +178,12 @@ func ownerPlan(h *Hub, w http.ResponseWriter, r *http.Request) {
 		err = h.store.RevokePlan(ctx, id, q.Link)
 	case "resolve":
 		err = h.store.ResolvePlanNote(ctx, id, q.Note, q.Resolved)
+	case "comment":
+		if !planText(q.Body, 2000) || q.Version < 1 || len(q.Quote) > 2400 || q.Anchor < 0 || q.Anchor > 1000000 {
+			http.Error(w, "invalid comment", 400)
+			return
+		}
+		err = h.store.AddPlanNote(ctx, "", id, store.PlanNote{Version: q.Version, Body: strings.TrimSpace(q.Body), Quote: q.Quote, Anchor: q.Anchor}, h.now())
 	case "reply":
 		if !planText(q.Body, 2000) || q.Note == "" {
 			http.Error(w, "invalid reply", 400)
@@ -232,7 +250,7 @@ func visitPlan(h *Hub, w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		page, err := h.store.VisitPlan(r.Context(), digest, h.now())
-		planResponse(w, r, page, err)
+		servePlanBody(w, r, page, err)
 	case http.MethodPost:
 		origin := "https://" + r.Host
 		if directWeb(r) && r.TLS == nil {

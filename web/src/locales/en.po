@@ -2171,6 +2171,10 @@ msgstr "Privately save the goal, revision notes and a verified final reply excer
 msgid "仅支持当前实例的接口。"
 msgstr "This instance’s API only."
 
+#: src/review/main.tsx
+msgid "仅本人和当前对话的 Agent 可见"
+msgstr "Visible only to you and the agent in this conversation"
+
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "仅本人查看。打开这页时汇总私有对话和事项，不调用模型，不保存报告，也不推送。"
 msgstr "Only you can see this. Opening this page summarizes your private chats and missions. No model calls, saved reports or notifications."
@@ -3988,6 +3992,10 @@ msgstr "In the conversation where you asked for it"
 msgid "写成草稿"
 msgstr "Write the draft"
 
+#: src/review/main.tsx
+msgid "写评论"
+msgstr "Comment"
+
 #: src/components/topics/TopicNotes.tsx
 msgid "决定"
 msgstr "Decision"
@@ -4678,6 +4686,10 @@ msgstr "The one-time pairing token and the bootstrap download token were both re
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "原一次性配对令牌已在 Hub 原子失效，无需保留终端命令。"
 msgstr "The one-time pairing token was revoked on the Hub, so you don’t need to keep the terminal command."
+
+#: src/review/main.tsx
+msgid "原会话"
+msgstr "Source"
 
 #: src/components/telemetry/DailyFeedback.tsx
 msgid "原决定"
@@ -9430,13 +9442,13 @@ msgstr "Post reply"
 msgid "提交图"
 msgstr "Commit graph"
 
-#: src/review/main.tsx
-msgid "提交意见"
-msgstr "Post comment"
-
 #: src/pages/ProgressPage.tsx
 msgid "提交编号"
 msgstr "Commit ID"
+
+#: src/review/main.tsx
+msgid "提交评论"
+msgstr "Post comment"
 
 #: src/pages/ProgressPage.tsx
 msgid "提交进入指定分支"
@@ -9781,10 +9793,6 @@ msgstr "Hide the earlier ones"
 #: src/pages/MissionsPage.tsx
 msgid "收起结果"
 msgstr "Hide result"
-
-#: src/review/main.tsx
-msgid "收起讨论"
-msgstr "Hide discussion"
 
 #: src/components/MeetPortrait.tsx
 msgid "收起记录"
@@ -11017,6 +11025,10 @@ msgstr "Local model · {0} · {1}"
 #: src/components/models/ClassifierPanel.tsx
 msgid "本机模型一般不用填"
 msgstr "Usually not needed for a local model"
+
+#: src/review/main.tsx
+msgid "本条回复对同一链接的访客可见"
+msgstr "Visitors with the same link can read this reply"
 
 #: src/pages/RepositoryScanDialog.tsx
 msgid "本次只读识别其他会话仓库"
@@ -12837,7 +12849,7 @@ msgid "添加市场"
 msgstr "Add marketplace"
 
 #: src/review/main.tsx
-msgid "添加意见"
+msgid "添加评论"
 msgstr "Add a comment"
 
 #: src/components/chat/Composer.tsx
@@ -13764,6 +13776,10 @@ msgstr "Private"
 #: src/pages/PersonalFeishu.tsx
 msgid "私有草稿"
 msgstr "Private draft"
+
+#: src/review/main.tsx
+msgid "私有评论"
+msgstr "Private"
 
 #: src/pages/ChannelsPage.tsx
 msgid "私聊里的 OK 还收不到。请补齐表情读取权限和事件订阅。点 OK 不会批准操作。"
@@ -14901,10 +14917,6 @@ msgstr "Clear follow-ups go to the original conversation. The rest goes to the f
 msgid "认识记录"
 msgstr "Profile sessions"
 
-#: src/review/main.tsx
-msgid "讨论"
-msgstr "Discussion"
-
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/ProjectWhere.tsx
 msgid "让 Agent 找相关仓库"
@@ -15182,6 +15194,10 @@ msgstr "Settings categories"
 #: src/shell/RemoteAccess.tsx
 msgid "访问令牌"
 msgstr "Access token"
+
+#: src/review/main.tsx
+msgid "评论"
+msgstr "Discussion"
 
 #: src/components/chat/chatUtils.ts
 msgid "识别相关仓库"
@@ -15852,6 +15868,7 @@ msgid "返回最新对话"
 msgstr "Back to the latest chat"
 
 #: src/pages/KnowledgePage.tsx
+#: src/review/main.tsx
 msgid "返回正文"
 msgstr "Back to the text"
 
