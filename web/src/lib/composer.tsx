@@ -122,7 +122,7 @@ function store(key: string, value: string) {
   for (const notify of listeners) notify();
 }
 
-function readDraft(id: string): string {
+export function readDraft(id: string): string {
   let text = drafts.get(id);
   if (text === undefined) drafts.set(id, (text = sessionStorage.getItem(PREFIX + id) ?? ""));
   return text;
@@ -181,11 +181,18 @@ function subscribe(notify: () => void) {
  */
 export function useTextDraft(id: string) {
   const text = useSyncExternalStore(subscribe, () => readDraft(id));
-  const setText = useCallback(
+  return [text, useSetTextDraft(id)] as const;
+}
+
+/**
+ * 只往框里写，不跟着字重画。整页只用这个：订阅全文的话，每敲一个字整页重画一遍。
+ * 事件里要看框里现在写着什么，用 readDraft。
+ */
+export function useSetTextDraft(id: string) {
+  return useCallback(
     (next: SetStateAction<string>) => writeDraft(id, typeof next === "function" ? next(readDraft(id)) : next),
     [id],
   );
-  return [text, setText] as const;
 }
 
 export const isEmpty = (id: string) => !readDraft(id).trim() && !readFiles(id).length;
@@ -196,8 +203,9 @@ export const isIdle = (id: string) => isEmpty(id) && !readDraft(CHOICE + id) && 
 /** 一个输入框发出去、还没有着落的话。box 是回到了框里的那句，others 是不在框里、要列在上面的。 */
 export function useSent(id: string) {
   const all = useSyncExternalStore(subscribe, () => readSent(id));
-  const [text] = useTextDraft(id);
-  const empty = useAttachments(id).items.length === 0 && !text.trim();
+  // 只订阅“空没空”：调它的是整页。
+  const blank = useSyncExternalStore(subscribe, () => !readDraft(id).trim());
+  const empty = useAttachments(id).items.length === 0 && blank;
   // 框清空了，回来的那句就是不要了，再写的是新的一句。
   useEffect(() => {
     if (empty && readSent(id).some((it) => it.at === "box")) writeSent(id, readSent(id).filter((it) => it.at !== "box"));
