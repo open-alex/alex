@@ -434,8 +434,8 @@ func TestASmallFixIsNotPartOfAnotherGoal(t *testing.T) {
 	}
 }
 
-// A conversation goes on after its goal is done. What it changes then is looked
-// after like any other change, and what the goal came to stays as it was.
+// A conversation goes on after he has said there that its goal is done. What it changes
+// then is looked after like any other change, and what the goal came to stays as it was.
 func TestAfterTheGoalIsDone(t *testing.T) {
 	h, cmds := ownerSite(t)
 	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
@@ -443,10 +443,6 @@ func TestAfterTheGoalIsDone(t *testing.T) {
 	first := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
 	changed(t, h, cmd)
 	passes(t, h, first)
-	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(first)+"/workspace", map[string]any{"action": "complete", "checked": []int{}, "revision": 1}, nil); w.Code != http.StatusOK {
-		t.Fatal(w.Code, w.Body)
-	}
-	before := board(t, h).Done
 	say := func(prompt string) protocol.DispatchCommandParams {
 		t.Helper()
 		speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": prompt, "thread_id": string(id)}, viaLocal)
@@ -456,6 +452,13 @@ func TestAfterTheGoalIsDone(t *testing.T) {
 		}
 		return cmd
 	}
+	cmd = say("登录页就到这里吧")
+	asks(t, h, cmd, map[string]any{"action": "confirm_done", "generation": toConfirm.FindStringSubmatch(cmd.LedgerBlock)[1]})
+	finishReply(t, h, cmd)
+	if got := missionStatus(t, h, first); got != domain.MissionCompleted {
+		t.Fatalf("he said that it is done: %s", got)
+	}
+	before := board(t, h).Done
 
 	finishReply(t, h, say("标题现在是什么颜色"))
 	if got := mustThread(t, h, id).MissionID; got != first {
@@ -492,6 +495,40 @@ func TestAfterTheGoalIsDone(t *testing.T) {
 	}
 	if _, it := placed(t, h, ofMission(third)); it.Phase != "checking" {
 		t.Errorf("its first change is not looked after: %+v", it)
+	}
+}
+
+// Where he has pressed the button for that, his next words open the goal again. What
+// they change is for it, is looked after as well, and he says once more that it is done.
+func TestAfterTheGoalIsDoneByTheButton(t *testing.T) {
+	h, cmds := ownerSite(t)
+	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
+	cmd := nextDispatch(t, cmds)
+	mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+	changed(t, h, cmd)
+	passes(t, h, mid)
+	if code, body := confirms(t, h, mid, 1); code != http.StatusOK {
+		t.Fatal(code, body)
+	}
+	speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "标题再改大一点", "thread_id": string(id)}, viaLocal)
+	cmd = nextDispatch(t, cmds)
+	if cmd.ObserveRepo != hostedRepo {
+		t.Fatal("nobody looks after what it changes")
+	}
+	edited(t, h, cmd, "c", "d")
+	if got := mustThread(t, h, id).MissionID; got != mid {
+		t.Fatalf("the change belongs to %q", got)
+	}
+	if _, it := placed(t, h, ofMission(mid)); it.Phase != "checking" {
+		t.Fatalf("the change is not looked after: %+v", it)
+	}
+	passes(t, h, mid)
+	if at := checkoutOf(h, "d"); at.committed != "d" {
+		t.Errorf("the change is not committed: %+v", at)
+	}
+	waitsForWord(t, h, mid, "又改了一处")
+	if code, body := confirms(t, h, mid, 1); code != http.StatusOK || missionStatus(t, h, mid) != domain.MissionCompleted {
+		t.Error(code, body)
 	}
 }
 

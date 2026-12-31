@@ -579,15 +579,43 @@ func TestAConversationHasNothingToConfirm(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
-	t.Run("确认过，又在做别的", func(t *testing.T) { // his word was on something else
+	t.Run("说过做完了，又在做别的", func(t *testing.T) { // his word was on something else
 		r := newAfterRig(t)
 		first, mid := r.goal("依赖升级，你负责到底", "依赖升级")
 		r.finish(first)
-		r.confirms(mid)
+		all := []int{}
+		c := r.control(first)
+		if err := r.h.store.ChangeMission(r.Context(), mid, store.MissionChange{Action: "complete", Checked: &all, Revision: 1, Word: &store.Word{Thread: first.ThreadID, Generation: c.Generation}}); err != nil {
+			t.Fatal(err)
+		}
 		r.opened(r.say(first.ThreadID, "再把锁文件也升一下"))
 		next := r.begins("等我确认依赖升级那条以后再发新版")
 		if out, refused := r.request(next, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "confirmed": true, "then": "发新版"}); !strings.Contains(refused, "没有可以确认的事项") {
 			t.Errorf("%q %v", refused, out)
+		}
+	})
+	// By the button it is opened again with his next words, so it is there to confirm.
+	// What he confirmed before does not count for that.
+	t.Run("按过确认，又接着说", func(t *testing.T) {
+		r := newAfterRig(t)
+		first, mid := r.goal("依赖升级，你负责到底", "依赖升级")
+		r.finish(first)
+		r.confirms(mid)
+		more := r.say(first.ThreadID, "再把锁文件也升一下")
+		r.opened(more)
+		next := r.begins("等我确认依赖升级那条以后再发新版")
+		out := r.mustRequest(next, map[string]any{"action": "wait", "until": "conversation", "thread_id": first.ThreadID, "confirmed": true, "then": "发新版"})
+		if got, want := out["receipt"].(string), "在等你确认[《依赖升级》](/missions/"+string(mid)+")做完，你确认了就开始这一件。"; !strings.HasPrefix(got, want) {
+			t.Fatalf("%q, want %q", got, want)
+		}
+		r.finish(next)
+		r.waits(next, "《依赖升级》")
+		r.finish(more)
+		r.waits(next, "在等你确认《依赖升级》做完")
+		r.confirms(mid)
+		r.polls(2 * time.Minute)
+		if cmd := nextDispatch(t, r.to); cmd.ThreadID != next.ThreadID || !strings.Contains(cmd.UserPrompt, "发新版") {
+			t.Errorf("%s began: %q", cmd.ThreadID, cmd.UserPrompt)
 		}
 	})
 }
