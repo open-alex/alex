@@ -104,6 +104,16 @@
     "category": "comms",
     "is_internal": true
   },
+  "alex_im_user_auth": {
+    "display_name": "连接飞书本人账号",
+    "category": "comms",
+    "is_internal": true
+  },
+  "alex_im_user_dm": {
+    "display_name": "以本人身份处理飞书单聊",
+    "category": "comms",
+    "is_internal": true
+  },
   "alex_kb_forget": {
     "display_name": "遗忘知识文档",
     "category": "knowledge",
