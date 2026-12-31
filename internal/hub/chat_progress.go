@@ -138,6 +138,9 @@ func takeAnswer(ctx context.Context, h *Hub, ev protocol.NodeEventParams, th dom
 	if p.Truncated && d.Text != "" { // an older device sends only the head and the tail
 		text, rest, front, p.Truncated, p.TranscriptRef = strings.TrimSpace(d.Text), "", nil, false, ""
 	}
+	if !p.Truncated && !p.Unfinished {
+		text = textWrap(ctx, h, th, sess, commandID(meta.ID, meta.Command), text)
+	}
 	if last = strings.TrimSpace(last); !strings.HasSuffix(text, last) {
 		last = text
 	}

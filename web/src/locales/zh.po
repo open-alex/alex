@@ -14436,6 +14436,11 @@ msgstr "统一权限 × 推理强度翻译矩阵"
 msgid "继续"
 msgstr "继续"
 
+#. placeholder {0}: it.title
+#: src/components/home/DeskActions.tsx
+msgid "继续处理「{0}」"
+msgstr "继续处理「{0}」"
+
 #: src/pages/MissionsPage.tsx
 msgid "继续往前找"
 msgstr "继续往前找"

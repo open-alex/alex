@@ -211,7 +211,7 @@ func (g *MCPGateway) Handle(ctx context.Context, req protocol.MCPProxyRequest) p
 		sess.ScopeRoots,
 		protocol.ToolPolicyContext{
 			ExtensionRead:    extension == protocol.ActionAllow,
-			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (binding.Plan != protocol.PlanOwnerRequest || !mayAsk(ctx, g.hub, sess)),
+			ReadOnly:         sess.PermissionMode == domain.PermPlan && !asksHim && (binding.Plan != protocol.PlanOwnerRequest || !wrapOnly(req.Arguments) && !mayAsk(ctx, g.hub, sess)),
 			TrustDomain:      trustDomain,
 			ChatPersonaAllow: chatPersonaAllow,
 		},

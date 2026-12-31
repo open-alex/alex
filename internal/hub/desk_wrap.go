@@ -1,0 +1,142 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/open-alex/alex/internal/domain"
+	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/say"
+	"github.com/open-alex/alex/internal/store"
+)
+
+// A wrap only records notes. It cannot act for the owner, close older
+// records, create a wake or grant permission to do anything.
+type deskWrap struct {
+	Action  string   `json:"action"`
+	Pending []string `json:"pending"`
+	Owner   []string `json:"need_owner"`
+}
+
+func wrapOnly(raw json.RawMessage) bool {
+	var w deskWrap
+	return json.Unmarshal(raw, &w) == nil && w.Action == "wrap"
+}
+
+func wrapTurn(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session) (store.SpokenTurn, error) {
+	if !sess.Status.UnderWay() || !h.localProfileAllowed(ctx, th) {
+		return store.SpokenTurn{}, errNotOwner
+	}
+	turn, err := h.store.SpokenTurn(ctx, sess.ID)
+	if err != nil {
+		return turn, err
+	}
+	if formerAccounts(ctx, h, turn) || turn.Entry == "" && worksFor(ctx, h, sess).Name != itself {
+		return turn, errNotOwner
+	}
+	return turn, nil
+}
+
+func registerWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, command string, raw json.RawMessage) (any, error) {
+	var w deskWrap
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if !json.Valid(raw) || dec.Decode(&w) != nil || w.Action != "wrap" || len(w.Pending)+len(w.Owner) > 50 {
+		return nil, say.Errorf("请用 pending 和 need_owner 分别列出未完事项和需要本人做的事，最多 50 件。叫醒请用 wait。")
+	}
+	turn, err := wrapTurn(ctx, h, th, sess)
+	if err != nil {
+		return nil, err
+	}
+	if command != "" && command != turn.Command {
+		return nil, store.ErrStaleControl
+	}
+	var items []store.DeskRemainder
+	for _, group := range []struct {
+		kind   string
+		titles []string
+	}{{"need_owner", w.Owner}, {"pending", w.Pending}} {
+		for _, title := range group.titles {
+			title = strings.Join(strings.Fields(title), " ")
+			if title == "" || utf8.RuneCountInString(title) > 300 || store.RedactAndBoundPreview(title, 1200) != title {
+				return nil, say.Errorf("每件事请写清要做什么，限 300 字，不含凭据")
+			}
+			items = append(items, store.DeskRemainder{Kind: group.kind, Title: title})
+		}
+	}
+	if err = h.store.RecordWrap(ctx, th.ID, turn, items); err != nil {
+		return nil, err
+	}
+	h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
+	return map[string]string{"status": "recorded"}, nil
+}
+
+// Capability, not a guess at what a command or the answer meant. Read-only
+// commands run through a general shell are deliberately counted as capable.
+func mayHaveWritten(r domain.ToolRun) bool {
+	switch r.Status {
+	case "denied", "blocked", "refused", "pending":
+		return false
+	}
+	name := strings.ToLower(protocol.BareToolName(r.Tool))
+	if b, ok := protocol.LookupBuiltin(name); ok {
+		// These calls already put the work in a live conversation on the desk.
+		if r.Status == "ok" && (name == protocol.DeskStartTool || name == protocol.DeskPassTool) {
+			return false
+		}
+		if name == ownerRequestTool {
+			var args ownerRequestArgs
+			if json.Unmarshal([]byte(r.InputPreview), &args) == nil && args.Action == listSchedules {
+				return false
+			}
+		}
+		return b.Tier != protocol.TierRead
+	}
+	return editsFile(r) || r.Kind == "command" || r.Kind == "mcp" && name != "find" && name != "ls"
+}
+
+func checkWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, input turnInput, command string) error {
+	if input.onlyTool != "" || len(input.parts) == 0 {
+		return nil
+	}
+	acts, err := input.actions(ctx, h)
+	if err != nil || !slices.ContainsFunc(acts, mayHaveWritten) {
+		return err
+	}
+	turn, err := wrapTurn(ctx, h, th, sess)
+	if err == errNotOwner || err == nil && command != "" && turn.Command != command {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return h.store.MissingWrap(ctx, th.ID, turn, plainLabel(cmp.Or(titleFrom(turn.Text), th.Title, say.T("这一轮")), 120))
+}
+
+// These two adapters have no per-session MCP. Only accept a terminal,
+// turn-specific frame for inert notes. Never pass text to an action handler.
+func wrapFrame(command string) string {
+	return "ALEX_WRAP_" + domain.ComputeHash(command)[:12] + " "
+}
+
+func textWrap(ctx context.Context, h *Hub, th domain.Thread, sess domain.Session, command, text string) string {
+	if command == "" || sess.Harness != domain.HarnessAgy && sess.Harness != domain.HarnessPi {
+		return text
+	}
+	at := strings.LastIndexByte(text, '\n')
+	if at <= 0 {
+		return text
+	}
+	raw, ok := strings.CutPrefix(text[at+1:], wrapFrame(command))
+	if !ok || strings.TrimSpace(text[:at]) == "" {
+		return text
+	}
+	if _, err := registerWrap(ctx, h, th, sess, command, json.RawMessage(raw)); err != nil {
+		return text
+	}
+	return strings.TrimSpace(text[:at])
+}

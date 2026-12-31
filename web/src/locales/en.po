@@ -14436,6 +14436,11 @@ msgstr "Permission × effort translation matrix"
 msgid "继续"
 msgstr "Continue"
 
+#. placeholder {0}: it.title
+#: src/components/home/DeskActions.tsx
+msgid "继续处理「{0}」"
+msgstr "Continue with “{0}”"
+
 #: src/pages/MissionsPage.tsx
 msgid "继续往前找"
 msgstr "Look further back"
