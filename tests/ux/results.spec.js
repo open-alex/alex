@@ -67,7 +67,9 @@ for (const width of [390, 1440]) {
     await expect(page.locator("[data-result]")).toHaveCount(2);
     await page.getByRole("searchbox", { name: "搜索事项" }).fill(commit.slice(0, 16));
     await expect(page.locator("[data-result]")).toHaveCount(1);
-    await page.getByRole("searchbox", { name: "搜索事项" }).fill("");
+    await page.locator("main").getByRole("button", { name: "清除搜索", exact: true }).click();
+    await expect(page.getByRole("searchbox", { name: "搜索事项" })).toHaveValue("");
+    await expect(page.locator("[data-result]")).toHaveCount(2);
     await row("结算按钮不再错开").click();
 
     const main = page.locator("[data-result-page]");

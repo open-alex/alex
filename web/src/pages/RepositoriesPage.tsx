@@ -1,3 +1,5 @@
+import "@/styles/graphite.css";
+import "./preferences.css";
 import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useState } from "react";
@@ -16,6 +18,7 @@ import { PageHead } from "@/components/shell/PageHead";
 import { isUnread, Unread } from "@/components/Unread";
 import { api, type Project, type RepoSelection } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
+import { TextField } from "@/components/affect/text-field-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { Issue, small } from "@/components/MissionActions";
 import { ProjectForm } from "./ProjectForm";
@@ -83,8 +86,8 @@ export function RepositoriesPage() {
     select(next);
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PageHead path="/nodes">
+    <div className="graphite-page preferences-page repositories-page flex min-h-0 min-w-0 flex-1 flex-col">
+      <PageHead path="/repositories">
         <Button
           size="sm"
           icon={<ScanLine size={15} />}
@@ -93,7 +96,7 @@ export function RepositoriesPage() {
         >{t`扫描设备`}</Button>
       </PageHead>
       <div className="page-body mx-auto w-full max-w-[1168px]">
-        <div className="mb-5"><DeviceTabs active="/repositories" /></div>
+        <div className="repository-views mb-5"><DeviceTabs active="/repositories" /></div>
         {reads.some(isUnread) ? (
           <Unread of={reads} />
         ) : (
@@ -129,38 +132,22 @@ export function RepositoriesPage() {
               >
                 {t`${issues.map((n) => n.Name).join("、")} 扫描不完整，查看详情`}</button>
             )}
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+            <div className="repository-list overflow-hidden">
               <div className="flex flex-wrap items-center gap-3 border-b border-[var(--hairline)] p-3">
-                <label className="flex flex-1 min-w-0 basis-60 items-center gap-2 rounded-lg px-2.5 bg-[var(--fill)] focus-within:ring-1 focus-within:ring-[var(--working-fg)]">
-                  <Search size={16} className="shrink-0 text-[var(--ink-3)]" />
-                  <input
-                    type="search"
-                    aria-label={t`搜索仓库`}
-                    placeholder={t`搜索仓库、项目、远端或设备`}
-                    className="flex-1 min-w-0 h-9 text-[13px] outline-none"
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                  />
-                </label>
-                <div
-                  className="flex gap-0.5 p-0.5 bg-[var(--fill)] rounded-lg max-sm:w-full"
-                  role="group"
-                  aria-label={t`仓库分组`}
-                >
+                <TextField
+                  className="work-search min-w-0 flex-1 basis-60"
+                  prefix={<Search size={16} aria-hidden />}
+                  type="search" clearable labels={{ clear: t`清除搜索` }}
+                  aria-label={t`搜索仓库`}
+                  placeholder={t`搜索仓库、项目、远端或设备`}
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+                <div className="work-filters" role="group" aria-label={t`仓库分组`}>
                   {(["all", "device", "project"] as const).map((v) => (
-                    <button
-                      key={v}
-                      aria-pressed={v === view}
-                      onClick={() => setView(v)}
-                      className={
-                        "flex-1 whitespace-nowrap rounded-md px-4 py-1.5 text-[13px] " +
-                        (view === v
-                          ? "bg-[var(--surface)] shadow-sm font-medium"
-                          : "text-[var(--ink-2)]")
-                      }
-                    >
+                    <Button key={v} size="sm" variant="ghost" aria-pressed={v === view} onClick={() => setView(v)}>
                       {v === "all" ? t`全部` : v === "project" ? t`按项目` : t`按设备`}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>

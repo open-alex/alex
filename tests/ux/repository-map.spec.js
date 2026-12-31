@@ -410,6 +410,10 @@ for (const width of [390, 1440]) {
       await expect(shared).toContainText("2 个目录");
       await page.getByLabel("搜索仓库").fill("absent");
       await expect(page.getByText("没有匹配的仓库")).toBeVisible();
+      await page.locator("main").getByRole("button", { name: "清除搜索", exact: true }).click();
+      await expect(page.getByLabel("搜索仓库")).toHaveValue("");
+      await expect(page.getByRole("group", { name: "仓库分组" }).getByRole("button", { name: "按设备" })).toHaveAttribute("aria-pressed", "true");
+      await expect(button(/Build.*离线/)).toHaveAttribute("aria-expanded", "false");
     },
   );
 }

@@ -137,3 +137,21 @@
     gap: 1px;
   }
 }
+
+.repositories-page .repository-views a { display: inline-flex; align-items: center; }
+.repositories-page .repository-list {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.repositories-page .repository-list summary { line-height: 1.65; }
+.repositories-page .repository-list summary::marker { color: var(--ink-3); }
+.repositories-page .repository-list article:hover { background: var(--fill); }
+.repositories-page .repository-list code { font-variant-ligatures: none; }
+.repositories-page .rt-sheet { --aui-overlay: var(--surface); }
+.repositories-page .rt-sheet .ui-dlgc__panel { border: 1px solid var(--border); }
+.repositories-page .rt-detail h3 { font-size: 14px; }
+@media (max-width: 767.98px) {
+  .repositories-page .repository-list > div:first-child { gap: 6px; padding: 10px; }
+  .repositories-page .repository-list article { padding-inline: 12px; }
+  .repositories-page .repository-list article > button { min-height: 40px; }
+}

@@ -1,4 +1,4 @@
-/* Settings and its two management pages share the workspace chrome. */
+/* Shared workspace chrome. Pages opt in at their own root. */
 .preferences-page {
   background: var(--surface);
   color: var(--ink);
@@ -115,4 +115,38 @@
   .preferences-body .ui-crdc__titles { flex: 1 1 55%; }
   .preferences-body .ui-crdc__action { height: auto; }
   .channels-page .channel-entry .ui-buttonc { min-height: 40px; }
+}
+
+/* Shared search and filters for the collection views. */
+.preferences-page .work-search {
+  --ui-tfc-surface: var(--surface-l2);
+  --ui-tfc-shadow: inset 0 0 0 1px var(--border);
+  --ui-tfc-shadow-hover: inset 0 0 0 1px var(--border-strong);
+  --ui-tfc-shadow-focus: inset 0 0 0 1px var(--working-fg);
+}
+.preferences-page .work-search .ui-tfc__box { min-height: 36px; border-radius: 8px; }
+.preferences-page .work-filters { display: flex; align-items: center; gap: 4px; }
+.preferences-page .work-filters .ui-buttonc { flex: 1 0 auto; min-height: 32px; color: var(--ink-2); }
+.preferences-page .work-filters .ui-buttonc[aria-pressed=true] {
+  color: var(--working-fg);
+  background: var(--working-soft);
+}
+.preferences-page :is(.repository-views nav, .ws-views) {
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill);
+  padding: 3px;
+}
+.preferences-page :is(.repository-views nav, .ws-views) a { border-radius: 5px; }
+.preferences-page :is(.repository-views nav, .ws-views) a[aria-current=page] {
+  color: var(--working-fg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+@media (max-width: 767.98px) {
+  .preferences-page .work-search .ui-tfc__box { min-height: 42px; }
+  .preferences-page .work-search input { font-size: 16px; }
+  .preferences-page .work-filters { width: 100%; }
+  .preferences-page .work-filters .ui-buttonc,
+  .preferences-page :is(.repository-views nav, .ws-views) a { min-height: 40px; }
 }
