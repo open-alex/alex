@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Monitor, SquareTerminal } from "lucide-react";
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useLocation } from "wouter";
 import { api } from "@/api/client";
 import { Dialog } from "@/components/kit/dialog";
@@ -10,25 +10,8 @@ import { Stack, Text } from "@/components/kit/layout";
 import { Glyph } from "@/components/kit/parts";
 import { Button as Base } from "@/components/ui/button";
 import { Issue } from "@/components/MissionActions";
+import { openHere, type TerminalView } from "@/lib/openHere";
 import { toast } from "@/components/shell/Toast";
-
-/** 接着原来的会话，还是只开一个命令行。 */
-export type TerminalView = "term" | "shell";
-interface Ask { thread: string; view: TerminalView }
-let asked: Ask | undefined;
-const listeners = new Set<() => void>();
-const ask = (next?: Ask) => {
-  asked = next;
-  listeners.forEach((changed) => changed());
-};
-const watch = (changed: () => void) => {
-  listeners.add(changed);
-  return () => listeners.delete(changed);
-};
-
-/** 在哪条对话里打开终端。只算一次，刷新网页不会又开一个。 */
-export const openHere = (thread: string, view: TerminalView) => ask({ thread, view });
-export const useOpenHere = () => [useSyncExternalStore(watch, () => asked), () => ask()] as const;
 
 /** 复制好了说一声。浏览器不让复制就照实说，命令就写在旁边，能自己选中。 */
 export const copyCommand = (command: string) =>
