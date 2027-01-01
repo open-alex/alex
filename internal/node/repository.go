@@ -36,6 +36,10 @@ func inTime[T any](ctx context.Context, patience time.Duration, read func() (T, 
 		got T
 		err error
 	}
+	var none T
+	if err := ctx.Err(); err != nil {
+		return none, err // nobody waits for it any more
+	}
 	got := make(chan answer, 1)
 	go func() {
 		v, err := read()
@@ -43,7 +47,6 @@ func inTime[T any](ctx context.Context, patience time.Duration, read func() (T, 
 	}()
 	late := time.NewTimer(patience)
 	defer late.Stop()
-	var none T
 	select {
 	case a := <-got:
 		return a.got, a.err
@@ -218,6 +221,10 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 	if errors.Is(e, os.ErrDeadlineExceeded) {
 		out.Unread, out.Silent = []string{chosen}, []string{chosen}
 		return out, directoryError(e)
+	}
+	if ctx.Err() != nil {
+		out.Limited = true
+		return out, directoryError(ctx.Err())
 	}
 	if e != nil || resolved != chosen || withinProjectRoot(roots, resolved) == "" {
 		return out, say.Errorf("目录不可用或不在授权范围内")
