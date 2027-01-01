@@ -27,7 +27,7 @@ export function Library({ data }: { data: Knowledge }) {
   const projects = [...new Map(data.items.map((it) => it.point).filter((p) => p && projectOf(p)).map((p) => [projectOf(p!)!, p!.Project])).entries()];
   const list = data.items.filter((it) => (!kind || it.group === kind) && (!project || (it.point && projectOf(it.point) === project)) && finds(word, it));
   // 平时只列还会用上的。做完的事写成的结论，搜到了、点名要看，或者只有它们的时候才列。
-  const kept = list.filter((it) => it.group !== "archive"), done = list.length - kept.length, rows = word || kind || !kept.length ? list : kept;
+  const kept = list.filter((it) => it.group !== "archive"), done = list.length - kept.length, rows = kind || !kept.length ? list : word ? [...kept, ...list.filter((it) => it.group === "archive")] : kept;
   const other = data.all.find((d) => d.id === at.id) ?? data.said.find((p) => p.ID === at.id);
   const chosen = data.items.find((it) => it.id === at.id), now = chosen ?? (at.id ? undefined : rows[0]);
   const row = (it: Item) => (

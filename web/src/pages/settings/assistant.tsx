@@ -191,7 +191,6 @@ export function Permission() {
           <Stack className="gap-3 pt-1">
             {shown && <Chips label={t`权限`} value={shown} disabled={save.isPending} onChange={(tier) => pick(tier as Tier)} of={permissionTiers.map(({ id, name }) => ({ value: id, label: name }))} />}
             <Text size="xs" tone="soft" className="leading-5">{permissionTiers.find(({ id }) => id === shown)?.text}</Text>
-            <Text size="xs" tone="soft" className="leading-5">{t`用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。`}</Text>
             <Problem error={save.error ?? config.error} />
           </Stack>
         </Sec>
