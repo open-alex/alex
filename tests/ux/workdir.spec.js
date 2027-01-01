@@ -30,7 +30,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await expect(list.getByRole("radiogroup", { name: "最近用过" }).getByRole("radio")).toHaveText([/^scratch/]);
       await expect(list.getByRole("radiogroup", { name: "已知仓库" }).getByRole("radio")).toHaveText([/^cloud-saas/, /^steve/]);
       await expect(list.getByRole("radio", { name: /^steve/ })).toBeInViewport({ ratio: 1 });
-      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
       await capture(page, "picker");
       await list.getByLabel("自定义 Workdir 路径").fill("steve");
       await expect(list.getByRole("radio", { name: /^cloud-saas/ })).toHaveCount(0);

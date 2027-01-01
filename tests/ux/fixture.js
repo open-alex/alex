@@ -274,19 +274,22 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", "对话", "事项", "成果", "项目", "设备", "全部进度", "知识库", "自动化", "设置"];
+  const names = ["总台", "对话", "事项", "成果", "项目", "设备", "全部进度", "知识库", "自动化", "运行", "设置"];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
   }
 }
 
-/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，归在设置里的从设置进。 */
+/** 从菜单去一页。桌面在左栏里，手机在底栏和「更多」里，归在设置里的从设置进，用量是运行那一页的一个视图。 */
 export async function visit(page, name) {
   const exact = { name, exact: true }, phone = page.viewportSize().width < 768;
-  if (["渠道", "机器人档案", "模型", "运行状况", "可观测"].includes(name)) {
+  if (name === "用量与额度") {
+    await visit(page, "运行");
+    await page.getByRole("tab", exact).click();
+  } else if (["渠道", "机器人档案", "模型"].includes(name)) {
     await visit(page, "设置");
-    await chooseSetting(page, name);
+    await chooseSetting(page, name === "渠道" ? "飞书" : name);
   } else if (name === "仓库") {
     await visit(page, "设备");
     await page.locator("main").getByRole("tab", { name: /^仓库/ }).click();
@@ -340,14 +343,15 @@ const GROUP = { profile: "你", scope: "你", appearance: "界面", language: "�
   skills: "技能与工具", market: "技能与工具", mcp: "技能与工具", hooks: "技能与工具", login: "系统", backup: "系统", migration: "系统" };
 /** One group of the settings. On the phone its list is one step back from what is open. */
 export async function chooseSetting(page, name) {
-  const main = page.locator("main"), back = main.getByRole("button", { name: "设置", exact: true });
-  if (page.viewportSize().width < 768 && await back.count()) await back.click();
+  const main = page.locator("main"), back = main.getByRole("button", { name: "设置", exact: true }), row = main.locator(".k-list").getByRole("button", { name, exact: true });
+  await expect(back.or(row).first()).toBeVisible();
+  if (await back.count()) await back.click();
   await main.locator(".k-list").getByRole("button", { name, exact: true }).click();
 }
 
 export async function settingsSection(page, key, label) {
-  const tab = page.locator("main").getByRole("tab", { name: label, exact: true });
-  await expect(page.locator("main").getByRole("heading", { name: "设置", exact: true }).or(tab).first()).toBeVisible();
+  const main = page.locator("main"), tab = main.getByRole("tab", { name: label, exact: true });
+  await expect(main.getByText("设置", { exact: true }).or(tab).first()).toBeVisible();
   if (!await tab.count()) await chooseSetting(page, GROUP[key]);
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
@@ -374,4 +378,25 @@ export const handedOver = (page) => page.getByText(/^带来的记录：/).locato
 export async function stopLearning(request) {
   const res = await request.post("/api/v1/settings/knowledge/learning", { headers: { "X-Alex-Web": "1" }, data: { Action: "settings", Config: { Paused: true, Hide: false, Limit: 300 } } });
   expect(res.ok(), await res.text()).toBeTruthy();
+}
+
+/** Rows on the settings tabs for skills, plugins, services and hooks, found by their name. */
+export const kept = (page, name) => page.locator("main .k-row").filter({ has: page.getByRole("button", { name, exact: true, includeHidden: true }) });
+/** Opens one from the side and gives back that pane. */
+export async function openKept(page, name) {
+  await kept(page, name).getByRole("button", { name, exact: true }).click();
+  const pane = page.getByRole("dialog", { name, exact: true });
+  await expect(pane).toBeVisible();
+  return pane;
+}
+export async function closeKept(page) {
+  // Whatever was asked on top of it has to be gone first.
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+/** One of a closed list, by its name. */
+export async function pickFrom(page, label, name, within = page) {
+  await within.getByRole("combobox", { name: label, exact: true }).click();
+  await page.getByRole("option", { name }).first().click();
 }

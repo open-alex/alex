@@ -551,7 +551,7 @@ test.describe("画像正文与个人回顾", () => {
     await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue(accepted);
     const history = page.getByRole("region", { name: "认识记录" });
     await expect(history.getByRole("link")).toHaveCount(2);
-    await history.getByRole("link").filter({ hasText: "未采用" }).click();
+    await history.locator("[data-met]").filter({ hasText: "未采用" }).getByRole("link").click();
     await expect(page).toHaveURL(path);
     await button(review, "回看这次记录").click();
     await expect(review.getByRole("region", { name: "协作与节奏" })).toContainText(untouched);

@@ -57,14 +57,15 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         // Only the separate conversation on desktop reports a price.
         const paid = entry === "local";
         const thread = await send("chat/send", { prompt: "单独整理一份笔记", harness: "codex", model }, [400], paid ? 0.125 : undefined);
-        await page.goto("/telemetry");
-        const section = page.getByRole("region", { name: "花在哪件事" });
+        await page.goto("/health?view=use");
+        const section = page.getByRole("region", { name: "花在哪些事上" });
         await expect(section).toBeVisible();
+        await page.getByRole("button", { name: "缓存和结果的明细" }).click();
         await expect(page.getByText(/每个会话只统计最后一次状态/)).toBeVisible();
-        await expect(page.getByText("中断 0", { exact: true })).toBeVisible();
+        await expect(page.locator("[data-totals] dl").last().locator("dt:text-is('中断') + dd")).toHaveText("0");
         const work = section.locator(`[data-usage-work="${id}"]`);
         const appendix = section.locator(`[data-usage-work="${second}"]`);
-        await expect(appendix).toContainText("62 Token");
+        await expect(appendix).toContainText("62 token");
         await expect(appendix).toContainText("1 轮");
         await expect(appendix.getByRole("link")).toHaveAttribute("href", "/missions/" + second);
         await expect(work).toContainText("603");
@@ -75,14 +76,16 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         await section.scrollIntoViewIfNeeded();
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
         await captureProof(page, "usage-work-" + width);
-        const heat = page.getByRole("img", { name: "近 72 天用量热力矩阵" });
+        const heat = page.getByRole("group", { name: "近 72 天用量热力图" });
         const day = heat.locator("button").last();
         await day.focus();
-        await expect(day).toHaveAttribute("title", /\d+ 条记录$/);
-        await expect(day).toHaveAccessibleName(/\d+ 条记录$/);
-        await expect(page.getByText(/Token（缓存 .*条记录/)).toBeVisible();
-        const bars = page.locator('button[aria-label*="tokens, "]:not([title])');
-        await expect(bars.last()).toHaveAccessibleName(/\d+ 条记录$/);
+        await expect(day).toHaveAccessibleName(paid ? /6 条记录 · \$0\.1250 · 费用已报 1\/6 条$/ : /6 条记录$/);
+        await expect(page.getByText(/token（缓存 .*条记录/)).toBeVisible();
+        // 每天那张图换成表格也是同一份数：今天是最后一行。
+        const daily = page.locator("[data-usage-daily]");
+        await daily.getByRole("button", { name: "看表格" }).click();
+        await expect(daily.getByRole("columnheader").last()).toHaveText("Codex");
+        await expect(daily.getByRole("row").last()).toContainText("1,066");
         const csv = page.waitForEvent("download");
         await page.getByRole("button", { name: /CSV/ }).click();
         const exported = await readFile(await (await csv).path(), "utf8");
@@ -105,7 +108,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         await page.getByRole("combobox", { name: "谁发起的" }).click();
         await page.getByRole("option", { name: "你", exact: true }).click();
         await expect(work).toContainText("603");
-        await expect(appendix).toContainText("62 Token");
+        await expect(appendix).toContainText("62 token");
         await work.getByRole("link").click();
         await expect(page).toHaveURL("/missions/" + id);
 
@@ -158,8 +161,8 @@ test.describe("费用来源", () => {
     let free, missing, mixed;
     try {
       free = await send("核对会议室安排", [reported]);
-      await page.goto("/telemetry");
-      const kpi = page.getByText("预估费用", { exact: true }).locator("..");
+      await page.goto("/health?view=use");
+      const kpi = page.locator("[data-totals] dl > div").filter({ has: page.getByText("费用", { exact: true }) });
       await expect(kpi).toContainText("$0.0000");
       await expect(page.locator("[data-budget-spent]")).toContainText("$0.0000");
       missing = await send("准备本周小结", [{ cost_usd: 0 }, {}]);
@@ -180,13 +183,13 @@ test.describe("费用来源", () => {
       expect((await api("threads/" + id)).session_usage).toMatchObject({cost_usd: amount, cost_reports: count, turns: total});
       expect(report.by_work.find(r => r.key === id)).toMatchObject({cost_usd: amount, cost_reports: count, runs: total, turns: 1});
     }
-    await expect(page.getByText("预估费用", { exact: true }).locator("..")).toContainText("3/6");
+    await expect(page.locator("[data-totals] dl > div").filter({ has: page.getByText("费用", { exact: true }) })).toContainText("3/6");
     await expect(page.locator("[data-budget-spent]")).toContainText("3/6");
     await expect(work(free)).toContainText("$0.0000");
     await expect(work(missing)).not.toContainText("$");
     await expect(work(mixed)).toContainText("$0.1250");
     await expect(work(mixed)).toContainText("2/3");
-    await page.getByText("预估费用", { exact: true }).scrollIntoViewIfNeeded();
+    await page.locator("[data-totals]").scrollIntoViewIfNeeded();
     await captureProof(page, "reporting-share");
     await work(mixed).evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     expect(await page.evaluate(() => document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
@@ -202,7 +205,7 @@ test.describe("费用来源", () => {
     expect(cells(mixed)).toEqual(["0.125000", "2"]);
     const paused = await request.patch("/api/v1/budget", { data: { daily_cost_limit_usd: 0.10 } });
     expect(paused.ok()).toBeTruthy();
-    await page.reload();
+    await page.goto("/health");
     await page.getByRole("button", { name: "立即巡检", exact: true }).click();
     const finding = page.locator("[data-finding=budget]");
     await expect(finding).toContainText("今天有 3/6 条用量记录上报费用，合计 $0.1250。");

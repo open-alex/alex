@@ -253,7 +253,7 @@ function limits(entry, width) {
         await page.goto(path);
         await (await mode(page)).click();
         await expect(menu).toBeVisible();
-        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
       };
       for (const [path, name] of [["/c", "chat"], ["/", "home"]]) {
         // Any of these devices may get the work, so each says what holds there.

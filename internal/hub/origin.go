@@ -33,6 +33,19 @@ func originOf(ctx context.Context, h *Hub, req SendRequest) store.Origin {
 	return from
 }
 
+// beginThread opens a conversation. Those that belong with it show one more from now on, and
+// none of them names it yet. So the page is told of none in particular, and reads what it shows.
+func beginThread(ctx context.Context, h *Hub, th domain.Thread, from store.Origin) (domain.Thread, error) {
+	th, err := h.store.CreateThread(ctx, th, from)
+	if err != nil {
+		return th, err
+	}
+	if joined, err := h.store.Topics(ctx, []domain.ThreadID{th.ID}); err != nil || joined[th.ID] != nil || from.From != "" {
+		h.bus.Publish("topic.updated", nil)
+	}
+	return th, nil
+}
+
 // whoseConversation gives a step of a goal what the owner's next sentence there
 // would have: his profile, his instructions and with them the same session. It
 // goes by where he last spoke.

@@ -1,4 +1,4 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, closeKept, pickFrom } from "./fixture.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 for (const width of [390, 1440]) {
@@ -70,8 +70,15 @@ for (const width of [390, 1440]) {
         ["hooks", "SessionStart"],
       ]) {
         await page.goto("/settings?section=" + key);
-        const area = page.locator("[data-capabilities]");
-        await expect(area.locator("[data-source=builtin]").first()).toBeVisible(
+        const area = page.locator("main");
+        const narrow = async (label, name) => {
+          await area.getByRole("button", { name: /^筛选/ }).click();
+          await pickFrom(page, label, name);
+          await expect(page.getByRole("listbox")).toHaveCount(0);
+          await page.keyboard.press("Escape");
+          await expect(page.getByLabel("筛选来源")).toHaveCount(0);
+        };
+        await expect(area.locator("[data-builtin]")).toBeVisible(
           { timeout: 3000 },
         );
         await area.getByRole("button", { name: "扫描设备" }).click();
@@ -80,38 +87,39 @@ for (const width of [390, 1440]) {
           name,
         );
         await expect(area).not.toContainText("PRIVATE_DEMO");
-        await area.getByLabel("筛选来源").selectOption("scan");
-        await area.getByLabel("筛选状态").selectOption("new");
+        await narrow("筛选来源", "扫描发现");
+        await narrow("筛选状态", "待导入");
         await expect(
-          area.getByText("内置", { exact: true }).filter({ visible: true }),
+          area.locator("[data-builtin]"),
         ).toHaveCount(0);
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await capture(page, key + "-scan");
         await area.getByRole("button", { name: "导入草稿" }).first().click();
-        await area.getByLabel("筛选状态").selectOption("draft");
+        await narrow("筛选状态", key === "mcp" ? "待授权" : "待验证");
         await expect(area.locator("[data-installed]").first()).toContainText(
-          "未启用",
+          key === "mcp" ? "待授权" : "待验证",
         );
         await page.reload();
         await expect(area.locator("[data-installed]").first()).toContainText(
           "扫描发现",
         );
         await expect(area.locator("[data-installed]").first()).toContainText(
-          "未启用",
+          key === "mcp" ? "待授权" : "待验证",
         );
         const row = area.locator("[data-installed]").first();
         await expect(row.getByRole("switch")).toBeDisabled();
         await capture(page, key + "-installed");
         if (key === "hooks") {
-          await row.locator("summary").click();
+          await row.getByRole("button").first().click();
           await page.getByRole("button", { name: "试运行 Hook" }).click();
+          await expect(page.getByText(/^进程返回/)).toBeVisible();
+          await closeKept(page);
           await expect(row.getByRole("switch")).toBeEnabled();
-          await row.locator("summary").click();
-          await row.locator(".cap-toggle label").click();
+          await row.getByRole("switch").click();
           await page.getByRole("button", { name: "取消" }).click();
-          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(page.getByRole("alertdialog")).toHaveCount(0);
           await expect(row.getByRole("switch")).not.toBeChecked();
-          await row.locator(".cap-toggle label").click();
+          await row.getByRole("switch").click();
           await page.getByRole("button", { name: "确认启用" }).click();
           await expect(row.getByRole("switch")).toBeChecked();
           await area.getByRole("button", { name: "扫描设备" }).click();
@@ -123,7 +131,7 @@ for (const width of [390, 1440]) {
             "仅查看",
           );
           await capture(page, "hook-active");
-          await row.locator(".cap-toggle label").click();
+          await row.getByRole("switch").click();
           await page.getByRole("button", { name: "确认停用" }).click();
           await expect(row.getByRole("switch")).not.toBeChecked();
         }

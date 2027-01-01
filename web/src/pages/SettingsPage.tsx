@@ -1,19 +1,19 @@
 import { t } from "@lingui/core/macro";
-import { Bot, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, Contact, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Find } from "@/components/kit/form";
 import { Text } from "@/components/kit/layout";
 import { Detail, Page, Split, Tabs, Tools } from "@/components/kit/page";
 import { Glyph, Row } from "@/components/kit/parts";
-import { ConnectorCard } from "./ConnectorCard";
-import { ExtensionCard } from "./ExtensionCard";
-import { MarketCard } from "./MarketCard";
 import { Desk, Identity, Instructions, Permission } from "./settings/assistant";
+import { Connections } from "./settings/connections";
+import { Extensions } from "./settings/extensions";
 import { Appearance, LanguageTab, MenuOrder } from "./settings/look";
+import { Market } from "./settings/market";
 import { Profile, ProfileForm, Scope } from "./settings/profile";
+import { Skills } from "./settings/skills";
 import { Backup, Login, Migration } from "./settings/system";
-import { SkillCard } from "./SkillCard";
 
 /** One subject. Its id is in the address, as /settings?section=…, and has been since before there were groups. */
 interface Section { id: string; name: string; body: ComponentType; /** What is set there, to be found by its name */ holds: string[] }
@@ -36,13 +36,14 @@ const GROUPS: Group[] = [
     { id: "permission", name: t`权限`, body: Permission, holds: [t`新对话默认`, t`完全放开`, t`各执行器会怎么做`] },
   ] },
   { id: "tool", name: t`技能与工具`, icon: Wrench, of: [
-    { id: "skills", name: t`技能`, body: SkillCard, holds: [t`导入技能`, t`从设备扫描`] },
-    { id: "market", name: t`插件市场`, body: MarketCard, holds: [t`添加市场`, t`已安装的插件`] },
-    { id: "mcp", name: t`MCP 服务`, body: ConnectorCard, holds: [t`授权工具`, t`操作记录`] },
-    { id: "hooks", name: t`Hooks 与插件`, body: ExtensionCard, holds: [t`导入扩展`, t`试运行`] },
+    { id: "skills", name: t`技能`, body: Skills, holds: [t`导入技能`, t`从设备扫描`] },
+    { id: "market", name: t`插件市场`, body: Market, holds: [t`添加市场`, t`已安装的插件`] },
+    { id: "mcp", name: t`MCP 服务`, body: Connections, holds: [t`授权工具`, t`操作记录`] },
+    { id: "hooks", name: t`Hooks 与插件`, body: Extensions, holds: [t`导入扩展`, t`试运行`] },
   ] },
   { id: "model", name: t`模型`, icon: Cpu, to: "/models", of: [] },
   { id: "feishu", name: t`飞书`, icon: MessageCircle, to: "/channels", of: [] },
+  { id: "bots", name: t({ message: "机器人档案", context: "导航" }), icon: Contact, to: "/profiles", of: [] },
   { id: "sys", name: t`系统`, icon: Server, of: [
     { id: "login", name: t`登录与访问`, body: Login, holds: [t`退出登录`, t`用令牌登录`] },
     { id: "backup", name: t`备份`, body: Backup, holds: [t`持续备份`] },

@@ -2,8 +2,7 @@ import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { settingsSection } from "./fixture.js";
-import { test, expect, capture, visit } from "./fixture.js";
+import { test, expect, capture, visit, settingsSection, kept, openKept, closeKept } from "./fixture.js";
 test.use({ entry: "domain" });
 
 async function checkReview(page, home, click) {
@@ -29,25 +28,26 @@ async function checkReview(page, home, click) {
     await page.getByLabel("MCP 服务名").fill("express");
     await page.getByLabel("MCP 服务地址").fill(url);
     await click("保存连接草稿");
-    const serviceRow = page.locator("[data-installed] summary").filter({ hasText: "express" });
-    await serviceRow.click();
+    await openKept(page, "express");
     await click("连接并检查工具");
-    const tool = page.locator("summary").filter({ hasText: "track" });
+    const tool = page.getByRole("button", { name: /^track/ });
     await tool.click();
     await expect(page.getByText("查询包裹物流")).toBeVisible();
-    await expect(page.locator("pre").filter({ hasText: "快递单号" })).toBeVisible();
-    const mode = page.getByRole("combobox", { name: "调用权限" });
-    await expect(mode).toHaveValue("write");
+    await expect(page.getByLabel("track 的参数")).toContainText("快递单号");
+    const mode = (name) => page.getByRole("radiogroup", { name: "调用权限" }).getByRole("radio", { name });
+    await expect(mode(/会改东西/)).toBeChecked();
     await capture(page, "review-tool");
     await click("授权此工具");
     await expect(tool).toContainText("会改东西");
     await click("撤权并清除知识");
-    await mode.selectOption("read");
+    await mode(/只读/).click();
     await click("授权此工具");
-    await expect(tool.locator("strong")).toContainText("只读");
+    await expect(tool).toContainText("已授权 · 只读");
     await page.reload();
-    await serviceRow.click();
-    await expect(tool.locator("strong")).toContainText("只读");
+    await expect(kept(page, "express")).toContainText("1 项授权");
+    await openKept(page, "express");
+    await expect(tool).toContainText("已授权 · 只读");
+    await tool.click();
     await expect(page.getByRole("button", { name: "调用并同步知识" })).toBeVisible();
   } finally {
     service.closeAllConnections();
@@ -64,6 +64,7 @@ for (const width of [390, 1440]) {
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
     await click("导入 MCP");
+    await page.getByRole("radio", { name: "粘贴 JSON 或 TOML" }).click();
     await page
       .getByLabel("MCP 配置")
       .fill(
@@ -72,16 +73,16 @@ for (const width of [390, 1440]) {
           : '{"mcpServers":{"example":{"url":"https://example.invalid/mcp"}}}',
       );
     await click("保存连接草稿");
-    const row = page.locator("[data-installed] summary").filter({hasText:"example"});
+    const row = kept(page, "example");
     await expect(row).toContainText("http · 0 项授权");
     await expect(row).toBeVisible();
     await page.reload();
-    await row.click();
+    await openKept(page, "example");
     await click("连接并检查工具");
     await expect(page.getByText(/尚未配置 connectors.json/)).toBeVisible();
     await capture(page, "connection-refused");
-    page.once("dialog", (d) => d.accept());
     await click("移除连接");
+    await page.getByRole("alertdialog").getByRole("button", { name: "移除连接" }).click();
     await expect(row).toHaveCount(0);
     await checkReview(page, hubHome, click);
 

@@ -163,7 +163,7 @@ test.describe("手机", () => {
 test("深色和字号在页面露面之前就用上，设置里的开关和侧栏的是同一个", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 860 });
   await page.goto("/settings?section=appearance");
-  await page.getByRole("radio", { name: "深色", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true }).click();
   await slide(page, "对话正文", "End");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.addInitScript(() => {
@@ -174,15 +174,15 @@ test("深色和字号在页面露面之前就用上，设置里的开关和侧�
     }).observe(document, { childList: true, subtree: true });
   });
   await page.reload();
-  await expect(page.getByRole("radio", { name: "深色", exact: true })).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true })).toBeChecked();
   expect(await page.evaluate(() => window.atFirst)).toEqual(["dark", "1.5"]);
   await wear(page, "浅色");
-  await expect(page.getByRole("radio", { name: "浅色", exact: true })).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "浅色", exact: true })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
 test("主题默认跟随系统，系统一变就跟着变，自己选过就不再跟，还能选回来", async ({ page }) => {
-  const html = page.locator("html"), pick = (name) => page.getByRole("radio", { name, exact: true });
+  const html = page.locator("html"), pick = (name) => page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name, exact: true });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/settings?section=appearance");
   await expect(pick("跟随系统")).toBeChecked();

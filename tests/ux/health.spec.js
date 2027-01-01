@@ -1,8 +1,17 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, visit, chooseSetting, capture, settledPanel } from "./fixture.js";
+import { test, expect, visit, capture, settledPanel } from "./fixture.js";
 
 test.use({ entry: "domain", sealed: true });
+
+const button = (where, name) => where.getByRole("button", { name, exact: true });
+const choice = (page, label) => page.locator(".k-page").getByRole("combobox", { name: label, exact: true });
+const ms = (n) => n == null ? "—" : (n < 1 ? n.toFixed(3) : +n.toFixed(1)) + " ms";
+async function choose(page, label, option) {
+  await choice(page, label).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(choice(page, label)).toHaveText(option);
+}
 
 async function snapshot(response, width, name) {
   expect(response.ok()).toBe(true);
@@ -13,7 +22,7 @@ async function snapshot(response, width, name) {
 }
 
 for (const width of [390, 1440]) {
-  test(width + "px 四条告警在卡片内完整显示", async ({ page }) => {
+  test(width + "px 四条告警都完整显示，多的在「全部告警」里", async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await page.route("**/api/v1/health", async route => {
       const response = await route.fetch();
@@ -22,43 +31,51 @@ for (const width of [390, 1440]) {
       await route.fulfill({ response, json });
     });
     await page.goto("/health");
-    const card = page.locator(".hv-alarms");
-    await expect(card.locator(".hv-alert").nth(3)).toBeVisible();
-    await card.scrollIntoViewIfNeeded();
+    const part = page.getByRole("region", { name: "当前告警" }), alerts = part.locator("[data-alert]");
+    await expect(alerts.nth(3)).toBeVisible();
+    await part.scrollIntoViewIfNeeded();
     await capture(page, "alarms");
-    expect(await card.locator(".hv-alert").last().evaluate(el =>
-      el.getBoundingClientRect().bottom - el.closest(".hv-alarms").getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+    expect(await alerts.last().evaluate(el =>
+      el.getBoundingClientRect().bottom - el.closest("section").getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+    for (const row of await alerts.all()) expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth), "一行里的字不被切掉").toBeLessThanOrEqual(1);
+    const all = part.getByRole("button", { name: /^全部告警 \d+$/ });
+    if (await all.count()) {
+      const n = Number((await all.innerText()).match(/\d+/)[0]);
+      await all.click();
+      await expect(page.getByRole("dialog").locator("[data-alert]")).toHaveCount(n);
+      await settledPanel(page.getByRole("dialog"));
+      await capture(page, "alarms-all");
+    }
   });
 }
 
 for (const width of [1280, 390]) {
-  test("从设置查看运行状况，缺数不补零 · " + width, async ({ page }) => {
+  test("从菜单打开运行，缺数不补零 · " + width, async ({ page }) => {
     test.setTimeout(40000);
     await page.setViewportSize({ width, height: 844 });
     const timing = page.waitForResponse("**/api/v1/health/timing");
     await page.goto("/");
     expect((await timing).ok()).toBe(true);
-    await visit(page, "设置");
-    await chooseSetting(page, "运行状况");
+    await visit(page, "运行");
     await expect(page).toHaveURL("/health");
-    const board = page.locator(".hv");
-    await expect(board.locator(".hv-kpis button")).toHaveCount(4);
-    await expect(board.locator(".hv-services button")).toHaveCount(6);
-    await expect(board.locator(".hv-kpis button").nth(2).locator("strong")).toHaveText("—");
+    const board = page.locator(".k-page"), stats = board.locator("[data-stats] dl > div"), values = board.locator("[data-stats] dt + dd"), services = board.locator("[data-services]").getByRole("button");
+    await expect(stats).toHaveCount(4);
+    await expect(services).toHaveCount(6);
+    await expect(values.nth(2)).toHaveText("—");
     // The first snapshot can precede registration. Wait for a real resource sample.
-    const row = board.locator(".hv-row").first();
+    const row = board.locator("[data-device]").first();
     await expect(row).toContainText("×", { timeout: 22000 });
     const next = page.waitForResponse("**/api/v1/health");
-    await board.getByRole("button", { name: "刷新", exact: true }).click();
+    await button(board, "刷新").click();
     const report = await snapshot(await next, width, "live");
     const point = report.History.at(-1), device = report.Devices[0];
     expect(device.Online).toBe(true);
     expect(point.Load[device.ID]).toBe(device.Resources.load);
     expect(report.Messages.Sent + report.Messages.Failed).toBe(0);
     expect(report.Backup).toBeNull();
-    await expect(board.locator(".hv-services button").last()).toContainText("未采集");
-    await expect(board.locator(".hv-kpis strong")).toHaveText([
-      String(point.Online), String(point.Active), "—", point.Latency[0] == null ? "—" : String(+point.Latency[0].toFixed(1)),
+    await expect(board.locator("[data-services] .k-row").last()).toContainText("未采集");
+    await expect(values).toHaveText([
+      `${point.Online} / ${report.Devices.length}`, String(point.Active), "—", ms(point.Latency[0]),
     ]);
     await expect(row).toContainText(device.Name);
     await expect(row).toContainText(device.Resources.load.toFixed(2) + "×");
@@ -69,46 +86,58 @@ for (const width of [1280, 390]) {
       await row.scrollIntoViewIfNeeded();
       await capture(page, "resources-" + width);
     }
-    const alarm = await board.locator(".hv-alarms").boundingBox();
-    const load = await board.locator(".hv-load").boundingBox();
-    const delay = await board.locator(".hv-delay").boundingBox();
-    if (width < 768) expect(alarm.y + alarm.height).toBeLessThanOrEqual(load.y);
-    else expect(delay.x + delay.width).toBeLessThanOrEqual(alarm.x);
-    for (const [i, n] of [15, 60, 360, 1440].entries()) {
-      await board.locator(".hv-range:visible button").nth(i).click();
-      await expect(board.locator("footer")).toContainText("/ " + n + " ·");
+    const alarm = await board.getByRole("region", { name: "当前告警" }).boundingBox();
+    const trend = board.locator("[data-trend]"), slider = trend.getByRole("slider"), held = trend.locator("[data-held]");
+    if (width < 768) expect(alarm.y + alarm.height).toBeLessThanOrEqual((await trend.boundingBox()).y);
+    else expect(alarm.x + alarm.width).toBeLessThanOrEqual((await board.locator("[data-services]").boundingBox()).x);
+    for (const [name, n] of [["近 15 分钟", 15], ["近 6 小时", 360], ["近 24 小时", 1440], ["近 1 小时", 60]]) {
+      await choose(page, "时段", name);
+      await expect(board.locator("[data-samples]")).toContainText(n + " 分钟里有");
     }
-    await board.getByRole("combobox", { name: "延迟指标" }).selectOption("2");
-    await expect(board.locator(".hv-delay")).toContainText("点按 p75");
-    await board.locator(".hv-load .hv-plot").click();
-    const times = board.locator(".hv-rule");
-    await expect(times).toHaveCount(2);
-    expect(await times.first().innerText()).toBe(await times.last().innerText());
-    await board.getByRole("button", { name: /解除固定/ }).click();
-    await expect(times).toHaveCount(0);
-    await board.locator(".hv-delay header button").click();
-    await expect(page.getByRole("dialog")).toContainText("预警线");
+    await choose(page, "看什么", "写入与交互");
+    await button(trend, "放大").click();
+    for (const word of ["写入等待 p95", "点按 p75", "预警线"]) await expect(page.getByRole("dialog")).toContainText(word);
+    await settledPanel(page.getByRole("dialog"));
+    await capture(page, "chart-" + width);
     await page.keyboard.press("Escape");
-    await board.locator(".hv-row").first().click();
+    await choose(page, "看什么", "在线与执行"); // 刚启动时只有这一张一定有读数
+    await slider.click();
+    await expect(held).toBeVisible();
+    const at = await slider.getAttribute("aria-valuetext");
+    expect(at).toMatch(/^\d\d:\d\d$/);
+    await expect(held).toContainText("固定在 " + at);
+    // 换一张图，停着的还是那一分钟。左右键挪一分钟。
+    await choose(page, "看什么", "每核负载");
+    await expect(slider).toHaveAttribute("aria-valuetext", at);
+    await slider.press("ArrowLeft");
+    await expect(slider).not.toHaveAttribute("aria-valuetext", at);
+    await expect(held).toContainText("固定在 " + await slider.getAttribute("aria-valuetext"));
+    await button(held, "解除固定").click();
+    await expect(held).toHaveCount(0);
+    await button(trend, "看表格").click();
+    await expect(trend.getByRole("table").getByRole("row")).toHaveCount(61);
+    await expect(trend.getByRole("table")).toContainText("—"); // 没采到的那几分钟写横线，不写 0
+    await button(trend, "看图").click();
+    await row.getByRole("button").click();
     await expect(page.getByRole("dialog")).toContainText("工作盘剩余");
     await settledPanel(page.getByRole("dialog"));
     await capture(page, "device-" + width);
     await page.keyboard.press("Escape");
-    if (width < 768) await board.getByRole("combobox", { name: "排序" }).selectOption("2");
-    else {
-      const sort = board.locator(".hv-columns button").nth(2);
-      await sort.click();
-      await expect(sort).toHaveAttribute("aria-pressed", "true");
-    }
-    const filter = board.getByRole("button", { name: "仅异常" });
+    await button(board, "排序").click();
+    await page.getByRole("menuitemcheckbox", { name: "内存", exact: true }).click();
+    await button(board, "排序").click();
+    await expect(page.getByRole("menuitemcheckbox", { name: "内存", exact: true })).toBeChecked();
+    await expect(page.getByRole("menuitemcheckbox", { name: "异常优先", exact: true })).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    const filter = button(board, "只看异常");
     await filter.click();
     await expect(filter).toHaveAttribute("aria-pressed", "true");
     expect(await board.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
-    await visit(page, "可观测");
-    await expect(page).toHaveURL("/telemetry");
-    await expect(page.locator("main h1")).toHaveText("可观测与用量");
-    await expect(board).toHaveCount(0);
-    await expect(page.getByText("输入缓存命中率", { exact: true })).toBeVisible();
+    await board.getByRole("tab", { name: "用量与额度" }).click();
+    await expect(page).toHaveURL("/health?view=use");
+    await expect(page.locator("main h1")).toHaveText("运行");
+    await expect(stats).toHaveCount(0);
+    await expect(board.locator("[data-totals]")).toContainText("还没有用量");
     await capture(page, "telemetry-" + width);
   });
 }
@@ -116,7 +145,7 @@ for (const width of [1280, 390]) {
 // Only seed the disposable Hub's minute history. The page still reads the
 // authenticated API after a real restart, including the gap in push samples.
 for (const width of [1280, 390]) {
-  test("域名入口从告警定位双图，缺测不推断越线 · " + width, async ({ page, request, site, hubHome }) => {
+  test("域名入口从告警定位到那一分钟，缺测不推断越线 · " + width, async ({ page, request, site, hubHome }) => {
     await page.setViewportSize({ width, height: 844 });
     let minute;
     do {
@@ -141,29 +170,54 @@ for (const width of [1280, 390]) {
     await page.goto("/health");
     const report = await snapshot(await next, width, "history");
     expect(report.History.slice(-3).map(p => p.Latency[3])).toEqual([90, 420, 350]);
-    const board = page.locator(".hv"), dialog = page.getByRole("dialog");
-    await board.locator(".hv-alert").filter({ hasText: "推送 p95" }).click();
+    const board = page.locator(".k-page"), dialog = page.getByRole("dialog");
+    await board.locator("[data-alert]").filter({ hasText: "推送 p95" }).getByRole("button").click();
     await expect(dialog).toContainText("没有可确认的越线时刻");
-    await expect(dialog.locator(".hv-trace")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /^定位/ })).toHaveCount(0);
     await settledPanel(dialog);
     await capture(page, "missing-" + width);
     await page.keyboard.press("Escape");
-    await board.locator(".hv-alert").filter({ hasText: "点按 p75" }).click();
+    await board.locator("[data-alert]").filter({ hasText: "点按 p75" }).getByRole("button").click();
     await expect(dialog).toContainText("越线时刻");
     await settledPanel(dialog);
     await capture(page, "alert-" + width);
-    await dialog.locator(".hv-trace").click();
+    await dialog.getByRole("button", { name: /^定位 \d\d:\d\d 越线时刻$/ }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(board.getByRole("combobox", { name: "延迟指标" })).toHaveValue("2");
-    for (const chart of [".hv-load", ".hv-delay"]) {
-      await expect(board.locator(chart + " .hv-plot")).toHaveAttribute("aria-valuenow", String(minute - 1));
-    }
-    await expect(board.locator(".hv-delay .hv-legend")).toContainText("420 ms");
-    await expect(board.locator(".hv-rule")).toHaveCount(2);
+    const trend = board.locator("[data-trend=write]"), slider = trend.getByRole("slider"), held = trend.locator("[data-held]");
+    await expect(choice(page, "看什么")).toHaveText("写入与交互");
+    await expect(held).toHaveAttribute("data-held", String(minute - 1));
+    await expect(slider).toHaveAttribute("aria-valuenow", "58"); // 一小时里的倒数第二分钟
+    await expect(slider).toHaveAttribute("aria-valuetext", await held.evaluate((_, at) => new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), (minute - 1) * 60000));
+    await expect(held).toContainText("点按 p75420 ms");
+    await expect(held).toContainText("推送 p95—");
+    await expect(trend.locator(".k-held")).toHaveCount(1);
+    // 换成负载，停着的还是这一分钟。
+    await choose(page, "看什么", "每核负载");
+    await expect(board.locator("[data-held]")).toHaveAttribute("data-held", String(minute - 1));
+    await choose(page, "看什么", "写入与交互");
     await capture(page, "trace-" + width);
     if (width < 768) {
-      await board.locator(".hv-delay").scrollIntoViewIfNeeded();
+      await held.scrollIntoViewIfNeeded();
       await capture(page, "trace-delay-" + width);
     }
   });
 }
+
+test("旧地址落到对应的视图，时段和筛选原样带过去，刷新和后退都对", async ({ page }) => {
+  for (const [from, to, picked] of [
+    ["/telemetry", "/health?view=use", "近 7 天"],
+    ["/telemetry?range=30d&from=owner", "/health?range=30d&from=owner&view=use", "近 30 天"],
+    ["/telemetry?section=daily", "/health?view=day"],
+  ]) {
+    await page.goto("/settings");
+    await page.goto(from);
+    await expect(page).toHaveURL(to);
+    await expect(page.locator("main h1")).toHaveText("运行");
+    await page.reload();
+    await expect(page).toHaveURL(to);
+    if (picked) await expect(choice(page, "时段")).toHaveText(picked);
+    else await expect(page.getByRole("switch", { name: "每日反馈" })).toBeVisible();
+    await page.goBack();
+    await expect(page, "换地址时不多留一步").toHaveURL("/settings");
+  }
+});

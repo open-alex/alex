@@ -293,8 +293,8 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     机器人档案: "/profiles",
     项目: "/projects",
     仓库: "/nodes?view=repo",
-    运行状况: "/health",
-    可观测: "/telemetry",
+    运行: "/health",
+    用量与额度: "/health?view=use",
     知识库: "/knowledge",
     设置: "/settings",
   };
@@ -473,27 +473,33 @@ test("自动化页的飞书一栏能跳到渠道管理", async ({ page }) => {
   await expect(page).toHaveURL("/channels");
 });
 
-test("可观测切换全部时段、维度、下载有数据的 CSV、巡检", async ({ page }) => {
+test("用量切换全部时段、维度、下载有数据的 CSV，状况里巡检", async ({ page }) => {
   await page.goto("/c");
   await input(page).fill("检查用量");
   await button(page, "发送消息").click();
   await expect(page.getByText(/ack: 检查用量/)).toBeVisible();
-  await page.goto("/telemetry");
-  for (const period of ["24h", "30 天", "90 天", "7 天"]) {
-    const radio = page.getByRole("radio", { name: period });
-    await radio.click();
-    await expect(radio).toBeChecked();
+  await page.goto("/health?view=use");
+  const daily = page.locator("[data-usage-daily]");
+  for (const [period, days] of [["近 24 小时"], ["近 30 天", 30], ["近 90 天", 90], ["近 7 天", 7]]) {
+    await page.getByRole("combobox", { name: "时段" }).click();
+    await page.getByRole("option", { name: period, exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "时段" })).toHaveText(period);
     await expect(button(page, "导出 CSV")).toBeEnabled();
-    if (period === "90 天") {
-      const points = page.locator("button[aria-label*='tokens, ']:not([role=img] button)");
-      await expect.soft(points).toHaveCount(90, { timeout: 800 });
-      await points.last().hover();
-      await expect(page.getByText("悬停柱条查看详情")).toBeHidden();
-    }
+    if (!days) continue;
+    // 每天一根，没用过的日子也在。换成表格一天一行，指着最后一天写得出是哪天、多少。
+    await button(daily, "看表格").click();
+    await expect.soft(daily.getByRole("row")).toHaveCount(days + 1);
+    const today = (await daily.getByRole("row").last().getByRole("cell").first().innerText()).trim();
+    await button(daily, "看图").click();
+    const plot = daily.locator(".recharts-surface").first(), { width, height } = await plot.boundingBox();
+    await plot.hover({ position: { x: width - 3, y: height / 2 } });
+    await expect(daily.locator(".recharts-tooltip-wrapper")).toContainText(today);
   }
-  for (const name of ["按模型", "按设备", "按执行器"]) {
-    await tab(page, name).click();
-    await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+  for (const [name, by] of [["模型", "model"], ["设备", "node"], ["执行器", "harness"]]) {
+    const chip = page.getByRole("radiogroup", { name: "按什么分" }).getByRole("radio", { name });
+    await chip.click();
+    await expect(chip).toBeChecked();
+    await expect(page.locator(`[data-usage-shares=${by}]`)).toBeVisible();
   }
   const download = page.waitForEvent("download");
   await button(page, "导出 CSV").click();
@@ -503,36 +509,38 @@ test("可观测切换全部时段、维度、下载有数据的 CSV、巡检", a
   expect(csv).toMatch(/by_harness,fake,/);
   expect(csv).toContain("by_model,");
   expect(csv).toContain("by_node,");
+  await capture(page, "telemetry");
+  await page.getByRole("tab", { name: /^状况/ }).click();
   await button(page, "立即巡检").click();
   await expect(page.getByText("没有发现要处理的。")).toBeVisible();
-  await capture(page, "telemetry");
+  await capture(page, "patrol-none");
 });
 
 test("预算保存、取消及清空防误操作", async ({ page }) => {
-  await page.goto("/telemetry");
-  await button(page, "调整上限").click();
-  const limit = page.getByLabel("每日费用上限");
+  await page.goto("/health?view=use");
+  await button(page, "改上限").click();
+  const limit = page.getByLabel("每日费用上限（美元）");
   await limit.fill("4.25");
   await page.getByLabel("连续几轮拿不到用量时提醒").fill("6");
-  await button(page, "保存上限").click();
+  await button(page, "保存").click();
   await expect(page.getByText(/\$4\.25/)).toBeVisible();
   await page.reload();
-  await button(page, "调整上限").click();
+  await button(page, "改上限").click();
   await expect(limit).toHaveValue("4.25");
   await expect(page.getByLabel("连续几轮拿不到用量时提醒")).toHaveValue("6");
   await limit.clear();
-  await expect(button(page, "保存上限")).toBeDisabled();
+  await expect(button(page, "保存")).toBeDisabled();
   await limit.fill("-1");
-  await expect(button(page, "保存上限")).toBeDisabled();
+  await expect(button(page, "保存")).toBeDisabled();
   await button(page, "取消").click();
   await expect(page.getByText(/\$4\.25/)).toBeVisible();
 });
 
 test("报表加载失败时可重试，成功恢复后可以导出", async ({ page }) => {
   await page.route("**/telemetry/usage?range=7d", (r) => r.fulfill({ status: 503, body: "报表不可用" }));
-  await page.goto("/telemetry");
+  await page.goto("/health?view=use");
   await expect(button(page, "导出 CSV")).toBeDisabled();
-  await expect(page.getByText(/报表加载失败/)).toBeVisible();
+  await expect(page.locator("main").getByText(/没读到/).first()).toBeVisible();
   await page.unroute("**/telemetry/usage?range=7d");
   await button(page, "重试").click();
   await expect(button(page, "导出 CSV")).toBeEnabled();
@@ -541,7 +549,7 @@ test("报表加载失败时可重试，成功恢复后可以导出", async ({ pa
 // A wrapping readout must not push a neighboring day beneath a stationary
 // pointer. Measure centers because the hovered square itself scales slightly.
 async function hoverLastDay(page) {
-  const grid = page.getByLabel("近 72 天用量热力矩阵");
+  const grid = page.getByRole("group", { name: "近 72 天用量热力图" });
   await expect(grid.locator("button")).toHaveCount(72);
   const cell = grid.locator("button").last();
   await page.mouse.move(0, 0);
@@ -551,8 +559,8 @@ async function hoverLastDay(page) {
   // A viewport change leaves the previous square shrinking under the pointer.
   // Wait for the responsive layout and that transition before placing the grid.
   await settledPanel(grid);
-  const date = (await cell.getAttribute("aria-label")).split(":")[0];
-  const readout = day => page.getByText(day, { exact: false }).filter({ hasText: /Token（缓存/ });
+  const date = (await cell.getAttribute("aria-label")).split(" ")[0];
+  const readout = day => page.getByText(day, { exact: false }).filter({ hasText: /token（缓存/ });
   const clearOfBar = async reading => {
     await expect(reading).toBeVisible();
     const label = await reading.boundingBox();
@@ -564,14 +572,18 @@ async function hoverLastDay(page) {
   const focused = [];
   if (mobile) {
     // All squares are on screen, with the reading behind the floating bar.
-    // Tabbing to the last day or a day farther up must reveal its reading.
+    // The last day is the one stop for Tab, the arrows go on from it. Both must reveal the reading.
     for (const index of [-1, -3]) {
       const target = grid.locator("button").nth(index);
-      await grid.locator("button").nth(index - 1).focus();
+      if (index === -1) {
+        await target.focus(); // the group remembers where it was left
+        await page.locator("[data-usage-shares] [role=radio][aria-checked=true]").focus();
+      }
+      else await grid.locator("button").nth(index - 1).focus();
       await grid.evaluate(el => el.scrollIntoView({ block: "end", behavior: "instant" }));
-      await page.keyboard.press("Tab");
+      await page.keyboard.press(index === -1 ? "Tab" : "ArrowDown");
       await expect(target).toBeFocused();
-      const day = (await target.getAttribute("aria-label")).split(":")[0];
+      const day = (await target.getAttribute("aria-label")).split(" ")[0];
       focused.push({ day, ...await clearOfBar(readout(day)) });
       if (index === -1) await capture(page, "heat-keyboard-" + page.viewportSize().width);
       await target.blur();
@@ -580,7 +592,7 @@ async function hoverLastDay(page) {
   await grid.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await expect(cell).toBeInViewport({ ratio: 1 });
   const sample = count => cell.evaluate(async (el, count) => {
-    const card = el.closest(".ui-crdc");
+    const card = el.closest("[data-heat]");
     const frames = [];
     for (let i = 0; i < count; i++) {
       await new Promise(requestAnimationFrame);
@@ -589,9 +601,9 @@ async function hoverLastDay(page) {
       frames.push({
         y: (rect.top + rect.bottom) / 2 - box.top,
         center: (rect.top + rect.bottom) / 2,
-        scroll: el.closest(".page-body").scrollTop,
+        scroll: el.closest(".k-scroll-pane").scrollTop,
         height: box.height,
-        header: card.querySelector(".ui-crdc__head").getBoundingClientRect().height,
+        header: card.querySelector(".k-sec > :first-child").getBoundingClientRect().height,
         hovered: el.matches(":hover"),
       });
     }
@@ -621,16 +633,17 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await expect(page.getByText(/ack: 预算测试/)).toBeVisible();
   await page.getByRole("button", { name: /近 24 小时用量/ }).click();
   await button(page, "查看可观测").click();
-  await expect(page.getByText("已自动暂停")).toBeVisible();
+  await expect(page.locator("[data-budget-stopped]")).toContainText("已自动暂停");
+  await page.getByRole("tab", { name: /^状况/ }).click();
   await button(page, "立即巡检").click();
   await expect(page.locator("[data-finding=budget]")).toContainText("自动派发已停下");
+  await page.getByRole("tab", { name: "用量与额度" }).click();
   await button(page, "恢复自动派发").click();
-  await expect(page.getByText("护栏正常")).toBeVisible();
+  await expect(page.locator("[data-budget-stopped]")).toHaveCount(0);
+  await expect(page.locator("[data-budget-spent]")).not.toContainText("已暂停");
   const status = await (await request.get("/api/v1/budget")).json();
   expect(status.paused).toBe(false);
   await hoverLastDay(page);
-  await page.getByText("高级：备份哪些文件").click();
-  await expect(page.getByText(/包含：.*alex.db/)).toBeVisible();
   await capture(page, "patrol");
   await page.setViewportSize({ width: 390, height: 900 });
   await hoverLastDay(page);
@@ -654,7 +667,7 @@ test("巡检的结果直接列出来，不用批准，也不算等你的事", as
     await request.post("/api/v1/chat/send", { headers: { "X-Alex-Requested-With": "web" }, data: { prompt: prompt + " [FAKE:503]" } });
   }
   await expect.poll(async () => (await (await request.get("/api/v1/progress")).json()).owner.filter(x => x.phase === "failed").length).toBe(3);
-  await page.goto("/telemetry");
+  await page.goto("/health");
   const found = page.locator("[data-finding]");
   await expect(found).toHaveCount(0);
   await button(page, "立即巡检").click();
@@ -688,12 +701,13 @@ test("区分输入缓存命中率和有读取的记录占比，首条与后续�
   expect(totals.prefix_reuse_rate).toBeCloseTo(1/3,6);
   const pct=100*totals.cached_input_tokens/totals.input_tokens;
   expect(Math.round(pct)).not.toBe(50);
-  await page.goto("/telemetry");
-  await expect(page.getByText("输入缓存命中率",{exact:true})).toBeVisible();
-  await expect(page.getByText(pct.toFixed(1)+"%",{exact:true})).toBeVisible();
-  await expect(page.getByText(/会话首条.*0.0%/)).toBeVisible();
-  await expect(page.getByText(/后续记录.*1 条/)).toBeVisible();
-  await expect(page.getByText(/发生缓存读取的记录.*33.3%/)).toBeVisible();
+  await page.goto("/health?view=use");
+  const sums = page.locator("[data-totals]"), fact = (name) => sums.locator("dl").nth(1).locator("div").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(sums.locator("dl").first()).toContainText("缓存命中 " + pct.toFixed(1) + "%");
+  await button(page, "缓存和结果的明细").click();
+  await expect(fact("会话首条命中")).toContainText("0.0%，1 条");
+  await expect(fact("后续命中")).toContainText("1 条");
+  await expect(fact("有缓存读取的记录")).toContainText("33.3%");
   await page.getByRole("button",{name:/近 24 小时用量/}).click();
   await expect(page.getByText(Math.round(pct)+"%",{exact:true})).toBeVisible();
   await capture(page,"cache-rates");

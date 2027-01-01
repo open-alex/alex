@@ -9,13 +9,13 @@ for (const [path, ready] of [
   ["/nodes", "配对设备"],
   ["/models", "设备 × 执行器可用矩阵"],
   ["/channels", "连接消息渠道"],
-  ["/telemetry", "持续备份"],
+  ["/health", "服务检查"],
+  ["/health?view=use", "每天用了多少"],
 ])
   test(path + " 不用懂实现也看得明白", async ({ page }) => {
     await page.goto(path);
     await expect(page.getByText(ready, { exact: true })).toBeVisible();
-    if (path === "/telemetry") await expect(page.getByText(/litestream/)).toBeVisible();
     const seen = await page.locator("main").innerText();
     expect(INSIDE.filter((word) => seen.includes(word))).toEqual([]);
-    await capture(page, "plain" + path.replace("/", "-"));
+    await capture(page, "plain" + path.replace(/\W+/g, "-"));
   });

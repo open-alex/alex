@@ -16,7 +16,7 @@ const trigger = (page) => page.locator("[data-perm-trigger]:visible");
 const tier = (page, name) => page.getByRole("radio", { name: new RegExp("^" + name) });
 const heard = (page, mode) => page.getByText("收到的档位：" + mode, { exact: true });
 
-const still = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
+const still = (page) => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect.getTiming().iterations < Infinity).map((a) => a.finished.catch(() => {}))));
 
 async function pick(page, to) {
   await (await mode(page)).click();

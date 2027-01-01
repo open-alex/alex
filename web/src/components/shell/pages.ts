@@ -13,8 +13,8 @@ export interface Page {
 }
 
 export const HOME = "/";
-const SETTINGS = "/settings";
-export const dailyPage: Page = { path: "/telemetry?section=daily", name: t`每日反馈`, icon: "calendarClock", under: SETTINGS };
+const SETTINGS = "/settings", RUN = "/health";
+export const dailyPage: Page = { path: "/health?view=day", name: t`每日反馈`, icon: "calendarClock", under: RUN };
 
 /** 能打开的页面就这一份名单。左栏的菜单、标签、搜索都照它写。 */
 export const PAGES: Page[] = [
@@ -28,12 +28,12 @@ export const PAGES: Page[] = [
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
   { path: "/automations", name: t`自动化`, icon: "calendarClock" },
   { path: "/repositories", name: t`仓库`, icon: "branch", words: [t`工作目录`], under: "/nodes" },
+  { path: RUN, name: t({ message: "运行", context: "导航" }), icon: "bolt", words: [t`运行状况`, t`告警`, t`延迟`, t`巡检`] },
   { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
   { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
   { path: "/profiles", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
   { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
-  { path: "/health", name: t`运行状况`, icon: "monitor", under: SETTINGS },
-  { path: "/telemetry", name: t`可观测`, icon: "target", under: SETTINGS },
+  { path: "/telemetry", name: t`用量与额度`, icon: "target", words: [t`可观测`, t`用量`, t`预算`, "token"], under: RUN },
 ];
 
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);

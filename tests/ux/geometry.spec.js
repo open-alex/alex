@@ -5,8 +5,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
-const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended", "/nodes", "/nodes/:local", "/nodes/:local/sessions/codex/one", "/nodes?view=repo", "/nodes?view=repo&by=device", "/nodes?view=repo&by=project",
-  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
+const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  "/nodes", "/nodes/:local", "/nodes/:local/sessions/codex/one", "/nodes?view=repo", "/nodes?view=repo&by=device", "/nodes?view=repo&by=project",
+  "/health", "/health?view=use", "/health?view=day",
+  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
 
 test.use({ entry: "domain", volume: true });
 test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request, hubHome }) => {
@@ -37,13 +39,15 @@ test("每一页正文居中，标题、行、按钮落在左右两条线上，�
     await expect(page.getByText(/加载中|Loading/), path).toHaveCount(0);
     for (const width of [1280, 1440, 1920, 2560, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+      await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline).map((a) => a.finished.catch(() => {}))));
       for (const what of await page.evaluate(measure)) off.push(`${path} ${width}px ${what}`);
     }
     await capture(page, path.replace(/\W+/g, "-"));
   }
   expect(off).toEqual([]);
   // And it does see one: pushed 6px aside, the page is off.
+  await page.goto("/automations");
+  await expect(page.locator(".k-column").first()).toBeVisible();
   await page.addStyleTag({ content: ".k-column { translate: 6px 0 }" });
   expect(await page.evaluate(measure)).not.toEqual([]);
 });

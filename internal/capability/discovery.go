@@ -18,9 +18,9 @@ import (
 	"github.com/open-alex/alex/internal/connector"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/extension"
+	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 
-	"github.com/open-alex/alex/internal/store"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -183,7 +183,7 @@ func Discover(q Query) Result {
 			// Scanning and selecting must see the same first 128 entries.
 			for _, name := range slices.Sorted(maps.Keys(cfg.MCP)) {
 				server := cfg.MCP[name]
-				if !safeName.MatchString(name) || store.RedactAndBoundPreview(name, len(name)) != name {
+				if !safeName.MatchString(name) || protocol.MaskText(name, len(name)) != name {
 					continue
 				}
 				raw, e := json.Marshal(map[string]any{"mcpServers": map[string]any{name: server}})
@@ -192,7 +192,7 @@ func Discover(q Query) Result {
 				}
 				ref, e := connector.Parse(string(raw))
 				row := Entry{Name: name, ID: domain.ComputeHash(src.label, src.file, string(raw)), Kind: ref.Kind}
-				if e != nil || store.RedactAndBoundPreview(string(raw), len(raw)) != string(raw) {
+				if e != nil || protocol.MaskText(string(raw), len(raw)) != string(raw) {
 					row.Reason = say.T("含不支持的字段或内嵌凭据，请移除后手动导入")
 				}
 				add(row, &ref, nil)
@@ -217,7 +217,7 @@ func Discover(q Query) Result {
 						row.Reason = say.T("原生命令或条件无法安全映射，仅展示来源")
 					} else {
 						spec.Script = hook.Script
-						if !spec.Valid() || store.RedactAndBoundPreview(spec.Script, len(spec.Script)) != spec.Script {
+						if !spec.Valid() || protocol.MaskText(spec.Script, len(spec.Script)) != spec.Script {
 							row.Reason = say.T("不符合受限 Hook 规则")
 						}
 					}
