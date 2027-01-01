@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -88,8 +90,8 @@ func TestOwnerOpensAllDirectories(t *testing.T) {
 	}
 }
 
-// Where all is open, the inventory has the repositories he worked in, and does not
-// go looking for others.
+// Where all is open, the inventory has every repository at home, however deep and
+// also within another one, but nothing that programs made for themselves.
 func TestInventoryOfAnOpenDevice(t *testing.T) {
 	ctx := t.Context()
 	home := realTemp(t)
@@ -97,12 +99,13 @@ func TestInventoryOfAnOpenDevice(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	conf := t.TempDir()
 	writeBytes(t, filepath.Join(conf, "project-roots.json"), []byte(`["/"]`))
-	used, unused, hidden := filepath.Join(home, "used"), filepath.Join(home, "unused"), filepath.Join(home, ".cache", "made")
+	used, unused, hidden := filepath.Join(home, "used"), filepath.Join(home, "a/b/c/d/e/f/g/unused"), filepath.Join(home, ".cache", "made")
+	nested, built := filepath.Join(used, "repos", "inner"), filepath.Join(used, "node_modules", "dep")
 	sessions := filepath.Join(home, ".claude", "projects", "unit")
 	if err := os.MkdirAll(sessions, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{used, unused, hidden} {
+	for _, dir := range []string{used, unused, hidden, nested, built} {
 		if out, err := exec.CommandContext(ctx, "git", "init", "-q", dir).CombinedOutput(); err != nil {
 			t.Fatal(string(out))
 		}
@@ -114,13 +117,52 @@ func TestInventoryOfAnOpenDevice(t *testing.T) {
 	look := func() protocol.RepositoryInventory {
 		return repositoryMap(ctx, conf, []protocol.SessionDirs{{Days: 90}})
 	}
-	if got := look(); len(got.Copies) != 0 {
-		t.Fatal("a temporary directory is no repository of his", got)
-	}
 	was := temporary
 	temporary = func() []string { return nil }
 	defer func() { temporary = was }()
-	if got := look(); len(got.Copies) != 1 || got.Copies[0].Path != used || got.Copies[0].Sessions != 1 || got.Copies[0].DiscoveryOnly || got.Skipped != 0 {
+	got := look()
+	var paths []string
+	for _, c := range got.Copies {
+		paths = append(paths, c.Path)
+	}
+	if want := []string{unused, used, nested}; !slices.Equal(paths, want) || got.Limited || got.Skipped != 0 {
+		t.Fatalf("%v, want %v: %+v", paths, want, got)
+	}
+	if got.Copies[1].Sessions != 1 || got.Copies[2].Sessions != 0 || got.Copies[1].DiscoveryOnly {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A disk has many more directories than repositories, and one that does not open,
+// because macOS still waits for his word, is named and does not hold up the others.
+func TestScanOfAFullDisk(t *testing.T) {
+	root, conf := realTemp(t), t.TempDir()
+	b, _ := json.Marshal([]string{root})
+	writeBytes(t, filepath.Join(conf, "project-roots.json"), b)
+	for i := range 6000 {
+		if err := os.MkdirAll(filepath.Join(root, "notes", strconv.Itoa(i/100), strconv.Itoa(i)), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const many = 300 // the old limit was 250
+	for i := range many {
+		dot := filepath.Join(root, "zz", strconv.Itoa(i), ".git")
+		for _, dir := range []string{"objects", "refs"} {
+			if err := os.MkdirAll(filepath.Join(dot, dir), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeBytes(t, filepath.Join(dot, "HEAD"), []byte("ref: refs/heads/main\n"))
+	}
+	closed := filepath.Join(root, "closed")
+	if err := os.Mkdir(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := scanRepositories(t.Context(), conf, root)
+	if err != nil || len(got.Paths) != many || got.Limited {
+		t.Fatal(len(got.Paths), got.Limited, err)
+	}
+	if os.Getuid() != 0 && !slices.Equal(got.Unread, []string{closed}) {
+		t.Fatal(got.Unread)
 	}
 }

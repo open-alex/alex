@@ -1,10 +1,12 @@
 import { test, expect, capture } from "./fixture.js";
 import { more } from "./home.js";
+import { deviceMenu } from "./node-list.js";
 import { act, detail, part, pick, place, talkHere, talkRow, inProjects } from "./project.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { instruct, more as settle, nextStep, openedItem, part as tab } from "./items.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const link = (page, name) => page.getByRole("link", { name });
@@ -48,34 +50,37 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
   await field(page, "事项标题").fill("发布核对");
   await field(page, "初始目标描述").fill("完成发布回归");
   await page.getByLabel(/验收条件/).fill("构建通过\n核对结果");
-  await field(page, "所属项目").selectOption({ label: "工作台回归" });
+  await pick(page, "所属项目", "工作台回归");
   await button(page, "创建事项").click();
   await expect(
     page.getByRole("heading", { name: "发布核对", exact: true }),
   ).toBeVisible();
   const mission = page.url();
   expect(await messages()).toHaveLength(2);
+  await tab(page, "验收");
   await expect(button(page, "验收并完成")).toBeDisabled();
-  await field(page, "下一步指令").fill("核对构建状态");
-  await button(page, "开始执行").click();
-  await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
-  await expect(page.getByText(/ack:.*核对构建状态/s)).toBeVisible();
+  await instruct(page, "核对构建状态");
+  await expect(page.locator("[data-mail]").first()).toContainText("有结果");
+  await tab(page, "成果");
+  await expect(page.locator("[data-execution-result]")).toContainText(/ack:.*核对构建状态/s);
+  await tab(page, "验收");
   expect(await messages()).toHaveLength(4);
   await page.reload();
   await field(page, "构建通过").check();
   await expect(field(page, "核对结果")).toBeEnabled();
   await field(page, "核对结果").check();
   await button(page, "验收并完成").click();
-  await expect(button(page, "重新打开事项")).toBeVisible();
+  await expect(openedItem(page)).toHaveAttribute("data-state", "done");
   await capture(page, "mission-result");
   await page.reload();
   await expect(field(page, "构建通过")).toBeChecked();
-  await link(page, /查看原对话/).click();
+  await link(await tab(page, "对话与来源"), "打开对话").click();
   await expect(page).toHaveURL(chat);
   await link(page, "查看关联事项").click();
   await expect(page).toHaveURL(mission);
-  await button(page, "重新打开事项").click();
-  await expect(button(page, "开始执行")).toBeVisible();
+  await settle(page, "重新打开");
+  await expect(openedItem(page)).not.toHaveAttribute("data-state", "done");
+  await expect((await tab(page, "进展")).getByRole("button", { name: "交代下一步" })).toBeVisible();
   await link(page, /^项目$/)
     .first()
     .click();
@@ -101,13 +106,17 @@ test("项目指定目录启动对话，手机入口可追到原事项", async ({
     await field(page, "事项标题").fill("目录关联");
     await field(page, "初始目标描述").fill("检查目录选择");
     await button(page, "创建事项").click();
-    await field(page, "执行目录").selectOption({ index: 1 });
-    await field(page, "下一步指令").fill("检查指定目录");
-    await button(page, "开始执行").click();
-    await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
+    await button(nextStep(page), "开始执行").click();
+    const run = page.getByRole("dialog", { name: "交代下一步" });
+    await run.getByRole("combobox", { name: "执行目录" }).click();
+    await page.getByRole("option").nth(1).click();
+    await field(run, "下一步指令").fill("检查指定目录");
+    await button(run, "开始执行").click();
+    await tab(page, "进展");
+    await expect(page.locator("[data-mail]").first()).toContainText("有结果");
     await page.setViewportSize({ width: 390, height: 844 });
     await capture(page, "mobile-mission");
-    await link(page, /查看原对话/).click();
+    await link(await tab(page, "对话与来源"), "打开对话").click();
     await expect(page).toHaveURL(/\/c\/thr_/);
     const d = await (
       await request.get("/api/v1/threads/" + page.url().split("/").pop())
@@ -141,37 +150,33 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
   await field(page, "事项标题").fill("现有项目归类");
   await field(page, "初始目标描述").fill("只关联，不派发");
   await button(page, "创建事项").click();
-  await expect(page.getByText("独立事项")).toBeVisible();
+  await expect(await tab(page, "对话与来源")).toContainText("独立事项");
   await createProject(page);
   await button(page, "关联已有事项").click();
   await pick(page, "独立事项", "现有项目归类");
   await button(page, "确认关联").click();
   await detail(page).getByRole("button", { name: "现有项目归类" }).click();
-  await button(page,"相关对话").click();
-  await page.getByRole("button", { name: /关联对话/ }).click();
-  await field(page, "可关联对话").selectOption({ label: "原有讨论" });
+  const talks = async () => (await tab(page, "对话与来源")).getByRole("listitem").filter({ hasText: "原有讨论" });
+  await button(await tab(page, "对话与来源"), "关联对话").click();
+  await pick(page, "可关联对话", "原有讨论");
   await button(page, "确认关联").click();
-  await expect(
-    page.getByRole("heading", { name: /关联对话 · 1/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(await talks()).toHaveCount(1);
   await page.reload();
-  await button(page,"相关对话").click();
-  await link(page, /原有讨论/).click();
+  await link(await talks(), "打开对话").click();
   await expect(page).toHaveURL(chatURL);
   const data = await (
     await request.get("/api/v1/threads/" + chatURL.split("/").pop())
   ).json();
   expect(data.messages).toHaveLength(2);
   await link(page, "查看关联事项").click();
-  await button(page,"相关对话").click();
-  await button(page, "更改项目").click();
-  await field(page, "所属项目").selectOption({ label: "独立事项" });
+  await button(await tab(page, "对话与来源"), "换项目").click();
+  await pick(page, "所属项目", "独立事项");
   await button(page, "保存归属").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("独立事项", { exact: true })).toBeVisible();
-  await button(page,"相关对话").click();
-  await expect(link(page, /原有讨论/)).toBeVisible();
+  await expect((await tab(page, "对话与来源")).getByText("独立事项", { exact: true })).toBeVisible();
+  await expect(await talks()).toBeVisible();
 });
 
 test("浏览设备目录，过滤中文空格，识别仓库并在保存时复核", async ({
@@ -287,8 +292,8 @@ test("目录没放开时当场放开全部，保存后能收回，命令和外�
     const saved = (await (await request.get("/api/v1/projects", { headers: { "X-Alex-Web": "1" } })).json())[0].folders[0];
     expect(saved.vcs).toBe("git");
     await page.goto("/nodes/" + saved.node_id);
-    await page.getByRole("tab", { name: "技术细节" }).click();
-    const open = page.getByRole("region", { name: "可选目录" });
+    await deviceMenu(page, "local", "可选目录");
+    const open = page.getByRole("dialog", { name: "网页上可以选哪些目录" });
     await expect(open).toContainText("全部目录");
     await capture(page, "device-directories");
     await button(open, "收回").click();

@@ -1,4 +1,5 @@
 import { test, expect, capture, visit } from "./fixture.js";
+import { back, inGroup, itemRow, openedItem, part, view } from "./items.js";
 for (const width of [390, 1440])
   test(
     width + "px 事项概览、筛选和详情共享标识与状态，未配置渠道也能工作",
@@ -12,33 +13,31 @@ for (const width of [390, 1440])
         expect(r.ok()).toBeTruthy();
       }
       await page.goto("/");
-      await visit(page, "全部进度");
+      await visit(page, "事项");
       await expect(
-        page.getByRole("link", { name: "进度概览", exact: true }),
-      ).toHaveAttribute("aria-current", "page", { timeout: 3000 });
+        page.getByRole("tablist", { name: "事项的视图" }).getByRole("tab", { name: /^要你处理/ }),
+      ).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
       await expect(page.getByText("飞书摘要")).toHaveCount(0);
       await capture(page, "work-overview");
-      // 自己新建的，还没开始也在全部事项里；怎么推进的另有一份记录。
-      await page
-        .getByRole("link", { name: /全部事项/ })
-        .first()
-        .click();
-      await expect(page.locator('[data-result-group="idle"] [data-result]')).toHaveCount(3);
-      await page.getByRole("link", { name: "自动推进和等待的记录" }).click();
-      await page.getByRole("searchbox", { name: "搜索事项" }).fill("发布");
-      const result = page.locator("[data-mission-row]");
+      // 自己新建的，还没开始也在全部里；怎么推进的写在它自己那一页。
+      await view(page, "全部");
+      await expect(inGroup(page, "todo")).toHaveCount(3);
+      const search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
+      await search.fill("发布");
+      const result = itemRow(page);
       await expect(result).toHaveCount(1);
-      const code = await result.locator("code").innerText();
+      const id = await result.getAttribute("data-item");
       await capture(page, "work-list");
-      await result.click();
-      await expect(page.locator("main")).toContainText(code);
+      await result.getByRole("button").click();
+      await expect(openedItem(page)).toHaveAttribute("data-item-page", id);
+      await expect(openedItem(page)).toHaveAttribute("data-state", "todo");
       await expect(
         page.getByRole("heading", { name: "核对发布版本" }),
       ).toBeVisible();
+      await expect((await part(page, "对话与来源")).locator("[data-work-code]")).toHaveText("#" + id.slice(-7).toUpperCase());
       await capture(page, "work-detail");
-      await page.getByRole("link", { name: "推进记录" }).click();
-      await expect(
-        page.getByRole("searchbox", { name: "搜索事项" }),
-      ).toHaveValue("发布");
+      if (width < 768) await back(page);
+      await expect(search).toHaveValue("发布");
+      await expect(result).toHaveCount(1);
     },
   );

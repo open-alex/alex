@@ -752,6 +752,8 @@ func (d *Daemon) handleWire(ctx context.Context, c *websocket.Conn, msg protocol
 		go answer(ctx, d, c, msg, sessionWords(ctx))
 	case protocol.MethodSpareRepo:
 		go d.serveSpareRepo(ctx, c, msg)
+	case protocol.MethodRepositoryChange:
+		d.finishes(func() { answer(ctx, d, c, msg, d.changeRepository(context.WithoutCancel(ctx))) })
 	case protocol.MethodProjectDir, protocol.MethodRepoScan, protocol.MethodRepositoryMap:
 		select {
 		case d.dirSlots <- struct{}{}:

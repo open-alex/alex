@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { ProgressItem } from "@/api/client";
 import { noReply } from "@/api/webAccess";
@@ -49,7 +49,8 @@ export function useKeptRows<T>(items: T[], keyOf: (item: T) => string, readAt: n
   const qc = useQueryClient();
   const refresh = useRefreshWork();
   const [kept, setKept] = useState<Kept<T>[]>([]);
-  const [receipt, setReceipt] = useState("");
+  const [told, tell] = useState({ text: "", key: "" }), receipt = told.text;
+  const setReceipt = useCallback((text: string) => tell({ text, key: "" }), []);
   const [problem, setProblem] = useState<{ key: string; text: string; at: number }>();
   const box = useRef<HTMLDivElement>(null);
   const note = useRef<HTMLDivElement>(null);
@@ -72,7 +73,7 @@ export function useKeptRows<T>(items: T[], keyOf: (item: T) => string, readAt: n
         (text) => {
           touched.current = Date.now();
           setKept((all) => all.map((k) => (k.key === key ? { ...k, at: Date.now() } : k)));
-          setReceipt(text);
+          tell({ text, key });
           setProblem((old) => (old?.key === key ? undefined : old));
         },
         (e: Error) => {
@@ -97,10 +98,13 @@ export function useKeptRows<T>(items: T[], keyOf: (item: T) => string, readAt: n
       const gone = over.filter((k) => !listed.current.has(k.key));
       const folded = [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].filter((el) => gone.some((k) => k.key === el.dataset.row)).map(fold);
       void Promise.all(folded.map((f) => f.done)).then(() => {
+        const at = document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row, held = gone.some((k) => k.key === at);
         // 上面少了几行，还留着的就往上数几行。
         flushSync(() =>
           setKept((all) => all.filter((k) => !over.includes(k)).map((k) => ({ ...k, index: k.index - gone.filter((o) => o.index < k.index).length }))),
         );
+        // 整份清单都收走了，焦点到写着刚办好什么的那一句，不掉回页面开头。
+        if (held && document.activeElement === document.body) note.current?.focus({ preventScroll: true });
         // 正收着又回到清单里的，还是原来那一行，不能一直收着。
         for (const f of folded) f.undo();
       });
@@ -117,6 +121,8 @@ export function useKeptRows<T>(items: T[], keyOf: (item: T) => string, readAt: n
 
   return {
     rows, run, receipt, setReceipt, problem: problem?.text, box, note,
+    /** Which row the last word, and the last trouble, is about. */
+    about: { receipt: told.key, problem: problem?.key },
     touch: () => { touched.current = Date.now(); },
     /** 鼠标离开了，看一眼的工夫就收。 */
     leave: () => { touched.current = Date.now() - SHOWN_MS + 800; },
@@ -156,8 +162,8 @@ export function onceShown(then: () => void) {
   };
 }
 
-/** 清单在哪一块里滚。后面几个是新界面里的：右栏、对话、抽屉。抽屉先不长高的时候，里面那一层也能滚。 */
-const PANE = ".overflow-y-auto, .hm-capped, .companion-activity, .companion-stream-scroll, .rsheet-body";
+/** 清单在哪一块里滚。后面几个是新界面里的：右栏、对话、抽屉，和事项页的详情。抽屉先不长高的时候，里面那一层也能滚。 */
+const PANE = ".overflow-y-auto, .hm-capped, .companion-activity, .companion-stream-scroll, .rsheet-body, .k-detail, .k-scroll-pane";
 /** 外面每一层，一层套一层。 */
 function* above(el: HTMLElement | null) {
   for (; el && el !== document.body; el = el.parentElement) yield el;
@@ -186,7 +192,7 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     // 在后台时变的没人看着，回到眼前再跟走之前比。
     if (!box.current || !panes.length || document.hidden) return;
     const was = places.current;
-    const now = new Map([...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => {
+    const now = new Map([...(box.current.matches("[data-row]") ? [box.current] : []), ...box.current.querySelectorAll<HTMLElement>("[data-row]")].map((el) => {
       const choices = el.querySelector("[data-choices]") ?? el;
       return [el.dataset.row!, { row: el.getBoundingClientRect().top, top: choices.getBoundingClientRect().top, said: el.dataset.said !== undefined, shut: getComputedStyle(choices).visibility === "hidden" }];
     }));
@@ -234,8 +240,12 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
     for (const el of panes) el.addEventListener("scroll", look, { passive: true });
     // 新到的一条是滑进来的，滑动不会惊动上面那两样。停下时量一次，不然要等到按下去才发现，好好的一下就不算了。
     for (const el of panes) el.addEventListener("animationend", look);
+    // 手机上整张抽屉滑上来也一样：里面的排版没变，滑停了才量得到最后的位置。
+    const landed = (e: TransitionEvent) => (e.target as Element).contains(box.current) && look();
+    document.addEventListener("transitionend", landed);
     document.addEventListener("visibilitychange", look);
     return () => {
+      document.removeEventListener("transitionend", landed);
       seen.disconnect();
       for (const el of panes) el.removeEventListener("scroll", look);
       for (const el of panes) el.removeEventListener("animationend", look);
@@ -249,8 +259,8 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
 
   const guard = (e: MouseEvent) => {
     look();
-    // 只管一按就生效的那几个按钮，打开详情、展开内容照常。
-    const button = (e.target as Element).closest("[data-choices] button");
+    // 只管一按就生效的那几个按钮，打开详情、展开内容、去别的页照常。
+    const button = (e.target as Element).closest("[data-choices] button:not([data-goes], [aria-haspopup=menu])");
     if (!button) return;
     const key = button.closest<HTMLElement>("[data-row]")!.dataset.row!;
     const locked = lock.current.keys.has(key) && performance.now() < lock.current.till;

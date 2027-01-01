@@ -1,5 +1,5 @@
 import { body, forget, more, note } from "./knowledge.js";
-import { test, expect, capture, inMenu, visit, settingsSection, chooseSetting, searchBox } from "./fixture.js";
+import { test, expect, capture, inMenu, visit, settingsSection, chooseSetting, openSearch } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -65,8 +65,7 @@ test.describe("域名入口", () => {
 
 test("手机更多、命令面板和深链接均可打开设置", async ({ page }) => {
   await page.goto("/");
-  await page.keyboard.press("Control+k");
-  await searchBox(page).fill("设置");
+  await (await openSearch(page)).fill("设置");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/settings");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -127,7 +126,7 @@ test("模型和飞书从设置进得去，左栏收着也能回到设置", async
   await page.goto("/settings?section=profile");
   await expect(page.getByLabel("我的称呼")).toBeVisible();
   await page.keyboard.press("Control+b");
-  for (const [name, path] of [["模型", "/models"], ["飞书", "/channels"]]) {
+  for (const [name, path] of [["模型", "/settings?section=tiers"], ["飞书", "/settings?section=feishu"]]) {
     await chooseSetting(page, name);
     await expect(page).toHaveURL(path);
     await button(page, "打开左侧栏").click();

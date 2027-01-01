@@ -26,7 +26,7 @@ const Part = ({ x = 0, y = 0, width = 0, height = 0, fill, background, thin }: P
 export default function Plot({ label, labels, series, unit, bar, format, tall, at, onPick }: ChartProps & { format: (n: number) => string }) {
   const rows = labels.map((_, i) => ({ i, ...Object.fromEntries(series.map((s, n) => [`s${n}`, s.values[i] ?? null])) }));
   const color = (n: number) => `var(--sc-chart-${series[n]!.slot ?? n + 1})`;
-  const config = Object.fromEntries(series.map((s, n) => [`s${n}`, { label: s.label, color: color(n) }]));
+  const config = Object.fromEntries(series.map((s, n) => [`s${n}`, { label: s.label, color: color(n), ...(s.dash && { icon: () => <svg aria-hidden="true" viewBox="0 0 12 12"><path d="M0 6h12" stroke={color(n)} strokeWidth={3} strokeDasharray="5 2" /></svg> }) }]));
   const tops = labels.map((_, i) => bar ? series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0) : Math.max(0, ...series.map((s) => s.values[i] ?? 0))), top = Math.max(...tops);
   // A limit far above what was read would press the lines flat: it is drawn when they come near it, and always on a tall one.
   const limits = [...new Set(series.flatMap((s) => s.limit !== undefined && (tall || top > s.limit / 2) ? [s.limit] : []))];
@@ -36,14 +36,17 @@ export default function Plot({ label, labels, series, unit, bar, format, tall, a
     const box = e.currentTarget.getBoundingClientRect(), part = Math.min(1, Math.max(0, (e.clientX - box.left - room) / (box.width - room)));
     onPick?.(bar ? Math.min(labels.length - 1, Math.floor(part * labels.length)) : Math.round(part * (labels.length - 1)));
   };
+  // The axis measures each place it is offered, and every time lays out the whole page: a day of minutes held the phone for
+  // seconds. It gets a few, counted back from the last, and leaves out what has no room.
+  const apart = Math.ceil(labels.length / 24), places = labels.map((_, i) => i).filter((i) => (labels.length - 1 - i) % apart === 0);
   const shared = (
     <>
       <CartesianGrid vertical={false} stroke="var(--sc-border)" />
-      <XAxis dataKey="i" tickFormatter={(i: number) => labels[i] ?? ""} tickLine={false} axisLine={false} tickMargin={8} minTickGap={32} />
+      <XAxis dataKey="i" ticks={places} tickFormatter={(i: number) => labels[i] ?? ""} tickLine={false} axisLine={false} tickMargin={8} minTickGap={32} />
       <YAxis width={room} tick={Left} tickLine={false} axisLine={false} ticks={marks} interval={0} domain={[0, marks.at(-1)!]} />
       <ChartTooltip isAnimationActive={false} content={<ChartTooltipContent
         labelFormatter={(_, payload) => { const i = (payload[0]?.payload as { i: number }).i; return bar && series.length > 1 ? t`${labels[i]} · 合计 ${format(tops[i]!)}` : labels[i]; }}
-        formatter={(value, _, item) => { const n = Number(String(item.dataKey).slice(1)); return <><span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: color(n) }} /><span className="flex-1 text-muted-foreground">{series[n]?.label}</span><span className="font-medium text-foreground tabular-nums">{value == null ? t`没有读数` : format(Number(value))}</span></>; }} />} />
+        formatter={(value, _, item) => { const n = Number(String(item.dataKey).slice(1)); return <><span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: series[n]?.dash ? `repeating-linear-gradient(90deg, ${color(n)} 0 4px, transparent 4px 6px)` : color(n) }} /><span className="flex-1 text-muted-foreground">{series[n]?.label}</span><span className="font-medium text-foreground tabular-nums">{value == null ? t`没有读数` : format(Number(value))}</span></>; }} />} />
       {series.length > 1 && <ChartLegend content={<ChartLegendContent className="flex-wrap gap-y-1" />} />}
       {limits.map((n) => <ReferenceLine key={n} y={n} stroke="var(--sc-muted-foreground)" strokeWidth={1.5} strokeDasharray="6 4" label={{ value: t`预警线 ${format(n)}`, position: "insideBottomRight", fontSize: 12, fill: "var(--sc-muted-foreground)" }} />)}
       {at !== undefined && <ReferenceLine x={at} stroke="var(--sc-foreground)" strokeWidth={1} className="k-held" />}
@@ -51,15 +54,17 @@ export default function Plot({ label, labels, series, unit, bar, format, tall, a
   );
   const margin = { top: 6, right: 0, bottom: 0, left: 0 };
   /** A single reading between two gaps has no line to be seen by. */
-  const alone = (n: number) => ({ cx, cy, index }: { cx?: number; cy?: number; index?: number }): ReactElement => {
+  const alone = (n: number) => ({ cx, cy, index }: { cx?: number; cy?: number; index?: number }): ReactElement | null => {
     const of = series[n]!.values, i = index!;
-    return of[i] != null && of[i - 1] == null && of[i + 1] == null ? <circle key={i} cx={cx} cy={cy} r={2} fill={color(n)} /> : <g key={i} />;
+    return of[i] != null && of[i - 1] == null && of[i + 1] == null ? <circle key={i} cx={cx} cy={cy} r={2} fill={color(n)} /> : null;
   };
+  // Most lines have none, and then no place on them needs a mark of its own.
+  const gaps = series.map(({ values: v }) => v.some((x, i) => x != null && v[i - 1] == null && v[i + 1] == null));
   return (
     <ChartContainer config={config} className={"aspect-auto h-full w-full" + (onPick ? " cursor-pointer" : "")} onClick={onPick && pick} aria-label={onPick ? undefined : `${label}, ${unit}`}>
       {bar
         ? <BarChart margin={margin} accessibilityLayer={!onPick} data={rows} barCategoryGap={many ? "8%" : "30%"}>{shared}{series.map((_, n) => <Bar key={n} dataKey={`s${n}`} stackId="a" maxBarSize={18} fill={color(n)} shape={(part: BarShapeProps) => <Part {...part} thin={many} />} isAnimationActive={false} />)}</BarChart>
-        : <AreaChart margin={margin} accessibilityLayer={!onPick} data={rows}>{shared}{series.map((_, n) => <Area key={n} dataKey={`s${n}`} type="monotone" stroke={color(n)} strokeWidth={2} fill={color(n)} fillOpacity={.1} dot={alone(n)} activeDot={{ r: 4, stroke: "var(--sc-background)", strokeWidth: 2 }} isAnimationActive={false} />)}</AreaChart>}
+        : <AreaChart margin={margin} accessibilityLayer={!onPick} data={rows}>{shared}{series.map((s, n) => <Area key={n} dataKey={`s${n}`} type="monotone" stroke={color(n)} strokeWidth={2} strokeDasharray={s.dash ? "5 3" : undefined} fill={color(n)} fillOpacity={series.length > 2 ? 0 : .1} dot={gaps[n] && alone(n)} activeDot={{ r: 4, stroke: "var(--sc-background)", strokeWidth: 2 }} isAnimationActive={false} />)}</AreaChart>}
     </ChartContainer>
   );
 }

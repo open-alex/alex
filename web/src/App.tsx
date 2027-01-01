@@ -4,22 +4,14 @@ import { Panes } from "@/components/shell/PaneStage";
 import { onOwnerPage } from "@/api/webAccess";
 import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
-import { ChannelsPage } from "@/pages/ChannelsPage";
 import { ChatPage } from "@/pages/ChatPage";
-import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
-import { MissionsPage } from "@/pages/MissionsPage";
-import { ModelsPage } from "@/pages/ModelsPage";
-import { NodeDetailPage } from "@/pages/NodeDetailPage";
-import { NodesPage } from "@/pages/NodesPage";
-import { ProgressPage } from "@/pages/ProgressPage";
+import { ItemsPage, OldProgress, OldResults } from "@/pages/ItemsPage";
+import { NodesPage, RepositoriesMoved } from "@/pages/NodesPage";
 import { OutsidePage } from "@/pages/OutsidePage";
 import { OverviewPage } from "@/pages/OverviewPage";
-import { ProfileEditor } from "@/pages/ProfileEditor";
-import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
-import { SettingsPage } from "@/pages/SettingsPage";
-import { ResultsPage } from "@/pages/ResultsPage";
+import { NowInSettings, SettingsPage } from "@/pages/SettingsPage";
 import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
 
 const queryClient = new QueryClient({
@@ -39,23 +31,20 @@ export function App() {
       <Shell>
         <Switch>
           <Route path="/" component={OverviewPage} />
-          <Route path="/progress" component={ProgressPage} />
+          <Route path="/progress" component={OldProgress} />
           <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
-          <Route path="/repositories" component={RepositoriesPage} />
+          <Route path="/repositories" component={RepositoriesMoved} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />
-          <Route path="/results" component={ResultsPage} />
-          <Route path="/results/:resultId" component={ResultsPage} />
-          <Route path="/missions" component={MissionsPage} />
-          <Route path="/missions/:missionId" component={MissionsPage} />
+          <Route path="/results/:id?" component={OldResults} />
+          <Route path="/missions/:id?" component={ItemsPage} />
           <Route path="/automations" component={AutomationsPage} />
-          <Route path="/channels" component={ChannelsPage} />
-          <Route path="/profiles" component={ProfilesPage} />
-          <Route path="/profiles/:profileId" component={ProfileEditor} />
-          <Route path="/nodes" component={NodesPage} />
-          <Route path="/nodes/:nodeId" component={NodeDetailPage} />
+          <Route path="/channels"><NowInSettings section="feishu" /></Route>
+          <Route path="/profiles"><NowInSettings section="bots" /></Route>
+          <Route path="/profiles/:profileId" component={SettingsPage} />
+          <Route path="/nodes/:nodeId?" component={NodesPage} />
           <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
-          <Route path="/models" component={ModelsPage} />
+          <Route path="/models"><NowInSettings section="tiers" /></Route>
           <Route path="/knowledge/:recordId?" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
           <Route path="/health" component={RunPage} />

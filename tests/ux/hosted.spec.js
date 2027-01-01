@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { instruct, nextStep, openedItem, part } from "./items.js";
 
 // A native CLI-shaped peer deliberately lies about its first result. The
 // outcome must come from the independently executed test, even after restart.
@@ -247,6 +248,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect(page).toHaveURL(/\/missions\/mis_/);
       const prepared = page.url().split("/").at(-1);
       await page.reload();
+      await part(page, "验收");
       await expect(page.getByText("未单列验收条件")).toBeVisible();
       await expect(page.getByRole("checkbox")).toHaveCount(0);
       expect((await api("threads")).threads).toHaveLength(0);
@@ -254,9 +256,10 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         body: await page.screenshot(),
         contentType: "image/png",
       });
-      await page.getByLabel("执行目录").selectOption({ index: 1 });
-      await page.getByLabel("下一步指令").fill("修复计算结果");
-      await page.getByRole("button", { name: "开始执行" }).click();
+      const dialog = await instruct(page, "修复计算结果", { send: false });
+      await dialog.getByLabel("执行目录").click();
+      await page.getByRole("option").nth(1).click();
+      await dialog.getByRole("button", { name: "开始执行" }).click();
       const first = async () => (await api("missions/" + prepared)).threads[0]?.ID;
       await expect.poll(first).toBeTruthy();
       id = await first();
@@ -276,11 +279,13 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     const detail = () => api("missions/" + mid);
     // The goal is the owner's, so he says that it is done. There is one button for it.
     const confirm = async () => {
-      await page.goto(site + "/missions/" + mid);
+      await page.goto(site + "/missions/" + mid + "?tab=check");
       await page.getByRole("button", { name: "验收并完成" }).click();
       await expect.poll(async () => (await detail()).mission.Status).toBe("completed");
-      await page.goto(site + "/progress");
     };
+    /** 事项页上它那一行，和打开以后那一页。 */
+    const line = () => page.locator(`[data-item="${mid}"]`), opened = () => openedItem(page); // 走域名时换了一页
+    const look = async (tab) => { await page.goto(site + "/missions/" + mid + (tab ? "?tab=" + tab : "")); await expect(opened()).toBeVisible(); };
     expect((await detail()).workspace.project_id).toBe(project.id);
     if (steps) {
       // The commit is the last receipt. The Hub decides whether to close along with it.
@@ -293,11 +298,11 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
         .toBe(true);
       expect(git("rev-parse", "HEAD^")).toBe(before);
       if (browser) await viaDomain();
-      const lane = (name) => page.locator(`[data-progress-lane=${name}]`).filter({ hasText: "交付计算库" });
-      await page.goto(site + "/progress");
-      await expect(lane("owner")).toContainText(reached);
+      await look();
+      await expect(opened()).toContainText("交付计算库");
+      await expect(nextStep(page)).toContainText(reached);
       await info.attach("first-step.png", { body: await page.screenshot(), contentType: "image/png" });
-      await expect(lane("done")).toHaveCount(0);
+      await expect(opened()).toHaveAttribute("data-state", "review");
       const { mission, revisions } = await detail();
       expect(mission.Status).toBe("active");
       expect(revisions[0].Milestones ?? []).toEqual(given ?? []);
@@ -310,16 +315,17 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect(page.getByText("已算做完")).toContainText(enough);
       await info.attach("said-done.png", { body: await page.screenshot(), contentType: "image/png" });
-      await page.goto(site + "/progress");
-      await expect(lane("done")).toContainText("你说「" + enough + "」，确认做完");
-      await expect(lane("done")).toContainText("没有推送");
+      await look("out");
+      await expect(opened()).toHaveAttribute("data-state", "done");
+      await expect(line()).toContainText("你说「" + enough + "」，确认做完");
+      await expect(line()).toContainText("没有推送");
       await info.attach("confirmed.png", { body: await page.screenshot(), contentType: "image/png" });
       return;
     }
     expect(git("rev-parse", "HEAD")).toBe(before);
-    await page.goto(site + "/progress");
+    await look("check");
     if (missingTool) {
-      const owner = page.locator("[data-progress-lane=owner]");
+      const owner = nextStep(page);
       await expect(owner).toContainText("找不到 go", { timeout: 25000 });
       await expect(owner).toContainText("重新检查");
       expect(
@@ -335,16 +341,13 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await page.locator("textarea:visible").fill("重新检查");
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect.poll(async () => (await progress()).owner).toHaveLength(0);
-      await page.goto(site + "/progress");
+      await look("check");
     }
-    await expect(page.locator("[data-progress-lane=doing]")).toContainText(
-      "修复计算结果",
-    );
-    const pending = page.locator("[data-progress-lane=doing] details").filter({ hasText: "完成清单" });
-    await expect(pending.locator("summary")).toHaveText(/完成清单 · 0\/2/);
-    await page.locator("[data-progress-lane=doing] article").filter({ hasText: "修复计算结果" }).getByRole("button", { name: "详情", exact: true }).click();
-    await pending.locator("summary").click();
-    await expect(pending).toContainText("分支集成 · 待核验");
+    await expect(opened()).toHaveAttribute("data-state", "doing");
+    await expect(opened()).toContainText("修复计算结果");
+    const delivery = page.getByRole("region", { name: "交付核验" }), step = (name) => delivery.getByRole("listitem").filter({ hasText: name });
+    await expect(delivery).toContainText(/完成清单 · 0\/2/);
+    await expect(step("分支集成")).toContainText("待核验");
     await info.attach("unverified.png", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -370,7 +373,6 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await page.locator("textarea:visible").fill("按上次失败的结果继续修复");
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect.poll(async () => (await progress()).owner).toHaveLength(0);
-      await page.goto(base + "/progress");
     }
     await expect
       .poll(
@@ -388,18 +390,15 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       )
       .toBeTruthy();
     if (needOwner) {
-      await page.reload();
-      await expect(page.locator("[data-progress-lane=owner]")).toContainText(reached);
+      await look();
+      await expect(nextStep(page)).toContainText(reached);
       await info.attach("to-confirm.png", { body: await page.screenshot(), contentType: "image/png" });
       await confirm();
     }
-    await page.reload();
-    await expect(page.locator("[data-progress-lane=done]")).toContainText(
-      "修复计算结果",
-    );
-    await expect(
-      page.locator("[data-progress-lane=done] summary"),
-    ).toContainText("完成清单 · 2/2");
+    await look("check");
+    await expect(opened()).toHaveAttribute("data-state", "done");
+    await expect(opened()).toContainText("修复计算结果");
+    await expect(delivery).toContainText("完成清单 · 2/2");
     const history = (await api("threads/" + id)).messages;
     expect(
       history.filter((m) => m.SenderType === "user").map((m) => m.Content),
@@ -455,16 +454,9 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       body: await page.screenshot(),
       contentType: "image/png",
     });
-    const done = page.locator("[data-progress-lane=done]");
-    await expect(done).toContainText(reached);
-    await done.getByRole("button", { name: "详情", exact: true }).click();
-    await done.getByRole("link", { name: "事项详情" }).click();
-    await expect(page).toHaveURL(site + "/missions/" + mid);
-    const delivery = page.getByRole("region", { name: "交付核验" });
-    await expect(delivery.locator("summary")).toHaveText("完成清单 · 2/2");
-    await delivery.locator("summary").click();
-    await expect(delivery.getByText("独立检查 · 已满足")).toBeVisible();
-    await expect(delivery.getByText("分支集成 · 已满足")).toBeVisible();
+    await expect(line()).toContainText(reached);
+    await expect(step("独立检查")).toContainText("已满足");
+    await expect(step("分支集成")).toContainText("已满足");
     await expect(delivery).toContainText(git("rev-parse", "HEAD").slice(0, 9));
     await page.goto(site + "/c/" + id);
     await expect(page.getByText("没有推送").last()).toContainText(needOwner ? "是否做完由你确认" : "这一处改动" + reached);

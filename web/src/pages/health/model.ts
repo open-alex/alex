@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { UsageWork } from "@/api/client";
 
 export type Value = number | null | undefined;
-export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Latency: Value[] };
+export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Drops?: Record<string, number>; Latency: Value[] };
 export type Device = {
   ID: string;
   Name: string;
@@ -102,6 +102,8 @@ export type Check = {
   timed?: boolean;
   /** 各项是一份名单，名字长短不一 */
   list?: boolean;
+  /** 名单里出了问题的那几项。没写就是全部都算 */
+  bad?: Fact[];
   /** 在哪里处理 */
   at?: { to: string; name: string };
 };
@@ -152,6 +154,17 @@ export function deviceChecks(r: Report, d: Device) {
   if (d.Online && d.Executors?.some((a) => a.State !== "healthy")) add(t`执行器受限`, t`请查看执行器状态`, 0);
   return list;
 }
+/** 一条告警凭的是什么，交给 Alex 去查时带上。断线写明每一次的时刻，才对得上换版和重启。 */
+export function evidence(r: Report, c: Check) {
+  const d = c.device, lines = [c.impact, ...(c.bad ?? c.facts).map(([name, value]) => name + "：" + value)];
+  if (d) {
+    const drops = r.History.filter((p) => p.Drops?.[d.ID]).map((p) => stamp(p.Minute * 60).slice(0, -3));
+    lines.push(t`版本` + " " + (d.Version || missing) + " · " + (d.Online ? t`在线` : t`离线`) + " · " + t`最后联系` + " " + stamp(d.Seen));
+    if (drops.length) lines.push(t`断开的时刻` + "：" + drops.join(t`、`));
+  }
+  if (c.trace !== undefined) lines.push(t`越线时刻` + " " + stamp(c.trace * 60));
+  return lines.filter(Boolean);
+}
 const states: Record<string, string> = {
   healthy: t`可用`,
   offline: t`离线`,
@@ -176,7 +189,7 @@ export function checks(r: Report) {
   const { Feishu: f, Messages: m, Schedules: jobs, Devices: devices } = r;
   const alerts: Check[] = [],
     services: Check[] = [];
-  function service(title: string, value: string, level: number, impact: string, facts: Fact[], { notify = true, ...also }: { notify?: boolean; list?: boolean; at?: Check["at"] } = {}) {
+  function service(title: string, value: string, level: number, impact: string, facts: Fact[], { notify = true, ...also }: { notify?: boolean; list?: boolean; bad?: Fact[]; at?: Check["at"] } = {}) {
     const c: Check = { title, value, level, impact, facts, ...also };
     services.push(c);
     if (level > 0 && notify) alerts.push(c);
@@ -216,7 +229,7 @@ export function checks(r: Report) {
       [t`连接`, f?.Connected == null ? missing : f.Connected ? t`已连接` : t`未连接`],
       [t`缺少权限或事件`, !f?.Checked ? missing : lacks.join(" · ") || t`无`],
     ],
-    { at: { to: "/channels", name: t`去飞书设置` } },
+    { at: { to: "/settings?section=feishu", name: t`去飞书设置` } },
   );
   const rate = m && m.Sent + m.Failed ? (m.Sent * 100) / (m.Sent + m.Failed) : null;
   service(
@@ -251,6 +264,17 @@ export function checks(r: Report) {
         j.Skipped ||
         ["failed", "refused", "missed", "overdue", "interrupted", "needs_review", "stopped"].includes(j.State),
     ) ?? [];
+  const job = (j: NonNullable<typeof jobs>[number]): Fact => [
+    j.Name,
+    [
+      stateText(j.State),
+      j.Failures ? t`连续失败` + " " + j.Failures : "",
+      j.Skipped ? t`跳过` + " " + j.Skipped : "",
+      j.Last ? stamp(j.Last) : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  ];
   service(
     t`定时任务`,
     !jobs
@@ -268,18 +292,8 @@ export function checks(r: Report) {
           ? 0
           : -1,
     t`检查失败、错过或逾期的任务`,
-    (jobs ?? []).map((j) => [
-      j.Name,
-      [
-        stateText(j.State),
-        j.Failures ? t`连续失败` + " " + j.Failures : "",
-        j.Skipped ? t`跳过` + " " + j.Skipped : "",
-        j.Last ? stamp(j.Last) : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    ]),
-    { list: true, at: { to: "/automations", name: t`去自动化` } },
+    (jobs ?? []).map(job),
+    { list: true, bad: failed.map(job), at: { to: "/automations", name: t`去自动化` } },
   );
   const all = devices?.flatMap((d) => d.Executors ?? []) ?? [],
     good = all.filter((x) => x.State === "healthy").length;
@@ -296,7 +310,7 @@ export function checks(r: Report) {
       d.Name,
       d.Executors?.map((a) => a.Name + " · " + stateText(a.State)).join(" / ") || missing,
     ]),
-    { notify: all.some((a) => a.State !== "healthy" && a.State !== "offline"), list: true, at: { to: "/models", name: t`去模型与执行器` } },
+    { notify: all.some((a) => a.State !== "healthy" && a.State !== "offline"), list: true, at: { to: "/settings?section=executors", name: t`去模型与执行器` } },
   );
   service(
     t`数据备份`,

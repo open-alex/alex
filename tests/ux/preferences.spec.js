@@ -25,7 +25,7 @@ for (const width of [390, 1440]) {
       await visit(page, "知识库");
       await note(page, "沟通偏好", "结论在前");
       await source(page, "日常检查");
-      await expect(page.getByText("要先在模型页的分类器里加一个本机地址。")).toBeVisible();
+      await expect(page.getByText("要先在设置的「分类器」里加一个本机地址。")).toBeVisible();
       await expect(page.getByRole("combobox", { name: "识别长期偏好" })).toBeDisabled();
       // 标题像不像偏好不算数，要模型看过内容才列出来。
       await check(page);

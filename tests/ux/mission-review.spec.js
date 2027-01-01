@@ -1,13 +1,22 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { instruct, openedItem, part } from "./items.js";
 
 test.use({ entry: "domain", here: false });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const checklist = ["列出发布日期", "手机上能打开", "保留旧链接", "加入联系方式"];
 const failed = (page, i) => page.getByRole("button", { name: new RegExp("^(标为需修改|取消标记)：" + checklist[i] + "$") });
+/** 验收清单下面那一个。上面「下一步」里也有一个同名的，那是直接说哪里要改。 */
+const returned = (page) => button(page.locator("[data-mission-review]"), "退回修改");
 const passed = (page, i) => page.getByRole("checkbox", { name: checklist[i], exact: true });
 
+/** 做完以后还能重新打开。 */
+const reopenable = async (page) => {
+  await button(page, "这件事，更多操作").click();
+  await expect(page.getByRole("menuitem", { name: "重新打开" })).toBeVisible();
+  await page.keyboard.press("Escape");
+};
 async function review({ page, request, site }, run) {
   const token = await pair(request, "review");
   let device = await connect(site.hub, "review", token);
@@ -18,7 +27,7 @@ async function review({ page, request, site }, run) {
     device.report(turn, "session.completed", { mission_item_id: turn.command_id });
   };
   try {
-    await page.goto("/progress");
+    await page.goto("/missions");
     await button(page, "新建事项").click();
     await page.getByLabel("事项标题").fill("核对发布公告");
     await page.getByLabel("初始目标描述").fill("整理适合在手机上阅读的公告");
@@ -27,11 +36,11 @@ async function review({ page, request, site }, run) {
     await expect(page).toHaveURL(/\/missions\/mis_/);
     const path = "/api/v1/missions/" + page.url().split("/").at(-1);
     const read = async () => (await request.get(path)).json();
-    await page.getByLabel("下一步指令").fill("给我看第一版");
-    await button(page, "开始执行").click();
+    await instruct(page, "给我看第一版");
     const first = await device.turn();
     finish(first, "第一版公告已写好");
-    await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
+    await expect(page.locator("[data-mail]").first()).toContainText("有结果");
+    await part(page, "验收");
     await passed(page, 0).check();
     await expect.poll(async () => (await read()).workspace.checked).toEqual([0]);
     await page.reload();
@@ -52,7 +61,7 @@ for (const width of [1440, 390]) {
       await expect(failed(page, 1)).toHaveText("取消标记");
       await failed(page, 1).click();
       await expect(failed(page, 1)).toHaveAttribute("aria-pressed", "false");
-      await expect(button(page, "退回修改")).toHaveCount(0);
+      await expect(returned(page)).toHaveCount(0);
       expect((await read()).mailbox).toHaveLength(1);
       await failed(page, 1).click();
       await failed(page, 3).click();
@@ -61,7 +70,7 @@ for (const width of [1440, 390]) {
       await page.getByLabel("补充说明", { exact: true }).fill("请用窄屏查看底部");
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await capture(page, "selected");
-      await button(page, "退回修改").click();
+      await returned(page).click();
       const next = await device.turn();
       expect(next.thread_id).toBe(first.thread_id);
       expect(next.user_prompt).toContain("只返修以下未通过的验收条件");
@@ -77,7 +86,8 @@ for (const width of [1440, 390]) {
       await expect(passed(page, 1)).not.toBeChecked();
       for (const index of [1, 2, 3]) await passed(page, index).check();
       await button(page, "验收并完成").click();
-      await expect(button(page, "重新打开事项")).toBeVisible();
+      await expect(openedItem(page)).toHaveAttribute("data-state", "done");
+      await reopenable(page);
       expect((await read()).mailbox).toHaveLength(2);
       await capture(page, "accepted");
     });
@@ -103,7 +113,7 @@ test("单项退回失败保留选择和说明，重试丢回执仍只执行一�
     await failed(page, 1).click();
     const feedback = page.getByLabel("补充说明", { exact: true });
     await feedback.fill(note);
-    const send = button(page, "退回修改");
+    const send = returned(page);
     await send.click();
     await expect(page.getByRole("alert")).toContainText("设备暂时不可用");
     await expect(feedback).toHaveValue(note);
@@ -134,13 +144,13 @@ test("点退回时另一端改了目标，旧意见不派发到新版本", async
       await route.continue();
     });
     const receipt = page.waitForResponse("**" + path + "/instruct");
-    await button(page, "退回修改").click();
+    await returned(page).click();
     expect((await receipt).status()).toBe(409);
     await expect(page.locator("[data-mission-review] [role=alert]")).toContainText("事项已有新进展");
     const changed = page.getByRole("checkbox", { name: "摘要符合要求" });
     await expect(changed).toBeVisible();
     await expect(changed).not.toBeChecked();
-    await expect(button(page, "退回修改")).toHaveCount(0);
+    await expect(returned(page)).toHaveCount(0);
     const current = await read();
     expect(current.mission.CurrentRevisionNo).toBe(2);
     expect(current.mailbox).toHaveLength(1);

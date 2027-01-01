@@ -36,7 +36,7 @@ export function ModelRefused({ harness, model, content, others, onTake }: {
             const other = harnessDisplayName(h);
             return <button key={h} type="button" className="btn sm" onClick={() => onTake(h)}>{t`改用 ${other}`}</button>;
           })}
-          {!model && <button type="button" className="btn sm ghost" onClick={() => navigate("/models")}>{t`到模型页改`}</button>}
+          {!model && <button type="button" className="btn sm ghost" onClick={() => navigate("/settings?section=executors")}>{t`到设置里改`}</button>}
         </>
       )} />
   );

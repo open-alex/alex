@@ -31,8 +31,8 @@ export function useView<T extends string>(key: string, of: readonly T[]) {
   return [of.includes(asked) ? asked : of[0]!, turn] as const;
 }
 
-export interface View { id: string; name: string; n?: number }
-const Count = ({ n }: { n?: number }) => n ? <Text size="xs" tone="faint" className="font-normal tabular-nums">{n}</Text> : null;
+export interface View { id: string; name: string; /** How many, or how many of how many */ n?: number | string }
+const Count = ({ n }: { n?: number | string }) => n ? <Text size="xs" tone="faint" className="font-normal tabular-nums">{n}</Text> : null;
 const Head = createContext<ReactNode>(null), Slot = createContext<HTMLElement | null>(null);
 
 export function Page({ name, views, view, onView, act, menu, pane, wide, children }: {

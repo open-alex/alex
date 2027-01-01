@@ -43,8 +43,8 @@ test.describe("同一个模型在两台设备上叫法不同", () => {
       { harness: "cc", model: "px/silver/silver-5-6", effort: "medium", allowed_node_ids: [ids.attic] },
       { harness: "cc", model: "silver-5-6", effort: "medium", allowed_node_ids: [ids.study] },
     ]);
-    await page.goto("/models");
-    await button(page, "管理备用模型").click();
+    await page.goto("/settings?section=tiers");
+    await button(page, "编辑日常主力").click();
     const first = page.locator('[data-tier-candidate="0"]');
     await expect(first).toContainText("silver-5-6");
     await expect(page.locator('[data-tier-candidate="1"] [data-same-model="0"]')).toContainText("和 #1 是同一个模型");
@@ -56,9 +56,9 @@ test.describe("同一个模型在两台设备上叫法不同", () => {
     await capture(page, "merged");
     await button(page, "保存档位").click();
     await expect(button(page, "保存档位")).toHaveCount(0);
-    await expect(page.locator("main strong").filter({ hasText: /^silver-5-6$/ })).toBeVisible();
-    await page.locator("summary").filter({ hasText: "2 台报告支持" }).click();
-    await expect(page.getByText("attic · px/silver/silver-5-6 · 报告支持")).toBeVisible();
+    await expect(page.locator("[data-default-model]").getByText("silver-5-6", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /^查看设备.*2 台报告支持/ }).click();
+    await expect(page.locator("dt").filter({ hasText: /^attic$/ }).locator("+ dd")).toHaveText("px/silver/silver-5-6 · 报告支持");
     await capture(page, "default-card");
     const tier = (await (await request.get("/api/v1/tiers")).json()).tiers.find((t) => t.id === "workhorse");
     expect(tier.candidates).toHaveLength(1);

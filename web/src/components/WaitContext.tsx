@@ -117,7 +117,7 @@ export function WaitContext({
         </details>
       )}
       {active && w.origin && !compact && (
-        <Link className={linkClass} href="/progress?show=waiting">{t`不符合原意？去事项页取消等待`}</Link>
+        <Link className={linkClass} href={w.mission_id ? "/missions/" + w.mission_id : "/missions?at=waiting"}>{t`不符合原意？去事项页取消等待`}</Link>
       )}
       {active && w.note && (!w.plain || full) && (
         <div className="text-[var(--ink-2)]">{w.early ? w.note : t`上次检查　${w.note}`}</div>

@@ -45,7 +45,7 @@ function Row({ product: p }: { product: Product }) {
         {p.unchecked && !past(p) && <p>{t`没验证：${p.unchecked}`}</p>}
         <div className="made-more">
           {count > 0 && <span>{t`${count} 个文件`} <span className="diffn"><span className="p">+{added}</span><span className="m">-{removed}</span></span></span>}
-          {p.result_id && <Link href={"/results/" + p.result_id}>{t`看这件事项`}</Link>}
+          {p.result_id && <Link href={"/missions/" + p.result_id}>{t`看这件事项`}</Link>}
           {p.commit && <code title={p.commit}>{p.commit.slice(0, 9)}</code>}
           {p.url && <a href={p.url} target="_blank" rel="noreferrer">{t`打开`}<Icon name="arrowR" /></a>}
           {p.asset_id && !picture(p) && <button type="button" className="made-look" onClick={look}>{t`预览`}</button>}

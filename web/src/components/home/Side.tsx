@@ -90,7 +90,7 @@ function Card({ name, bar, dot, count, listed, all, children, ...rest }: { name:
   );
 }
 
-const All = ({ count, show }: { count: number; show: string }) => count > SHORT && <Link href={`/progress?show=${show}`} className="hm-all">{t`查看全部 · ${count}`}</Link>;
+const All = ({ count, show }: { count: number; show: string }) => count > SHORT && <Link href={`/missions?at=${show}`} className="hm-all">{t`查看全部 · ${count}`}</Link>;
 
 /** 刚办好的是哪一件，看得清了就收走，不在右栏留一整天。 */
 export function Receipt({ of }: { of: Pick<KeptRows<unknown>, "receipt" | "setReceipt" | "note"> }) {
@@ -189,7 +189,7 @@ export function Side({ work, onFollow, releases }: { work: Work; onFollow?: () =
         <details className="ax-task-other" data-idle-card>
           <summary className="ax-task-label"><Icon name="chev" className="xs" />{t`待开始`}<span className="num">{idle.length}</span></summary>
           {parked.map((item) => <ParkedRow key={runKey(item)} item={item} canDelete={data.can_answer} />)}
-          {idle.length > SHORT && <Link href="/progress?show=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
+          {idle.length > SHORT && <Link href="/missions?at=idle" className="hm-all">{t`查看全部 · ${idle.length}`}</Link>}
         </details>
       )}
       {workspaces}

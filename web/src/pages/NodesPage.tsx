@@ -1,157 +1,111 @@
 import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, ServerOff, X } from "lucide-react";
-import { useMemo, useState } from "react";
-
-import { DeviceTabs } from "./DeviceTabs";
-import { PageHead } from "@/components/shell/PageHead";
-import { isUnread, Unread } from "@/components/Unread";
-import { api, type NodeInfo } from "@/api/client";
-import { Button } from "@/components/affect/button-clean";
-import { EmptyState } from "@/components/affect/empty-state-clean";
-import { IconButton } from "@/components/affect/icon-button-clean";
-import { SegmentedControl } from "@/components/affect/segmented-control-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
-import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { Monitor, Plus, ScanLine } from "lucide-react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Redirect, useLocation, useParams, useSearch } from "wouter";
+import { api, type NodeInfo, type VersionInfo } from "@/api/client";
+import { Button } from "@/components/kit/button";
+import { Chips } from "@/components/kit/form";
+import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
+import { Notice, Page, Split, Tools } from "@/components/kit/page";
+import { Empty, Mark, Row } from "@/components/kit/parts";
+import { DeviceDetail } from "@/components/nodes/DeviceDetail";
+import { feishuState, HubDialog } from "@/components/nodes/HubDialog";
+import { NodeBatchUpgrade } from "@/components/nodes/NodeBatchUpgrade";
 import { upgrading } from "@/components/nodes/NodeUpgrade";
+import { busy, nodeAt, nodeConcern, nodeState, runnerName } from "@/components/nodes/NodeVersion";
 import { PairNodeDialog } from "@/components/nodes/PairNodeDialog";
 import { PendingPairLine } from "@/components/nodes/PendingPairLine";
-import { DeviceWorkspace, AccessLine } from "@/components/nodes/DeviceWorkspace";
-
+import { RepositoryView, type RepoPanel } from "@/components/nodes/RepositoryView";
+import { useRepositories } from "@/components/nodes/repositories";
 import { usePairing } from "@/components/nodes/usePairing";
+import { toast } from "@/components/shell/Toast";
+import { isUnread, Reading, Unread } from "@/components/Unread";
 
+/** 仓库以前是单独一页。旧地址和它带的参数都落到设备页的「仓库」里。 */
+export function RepositoriesMoved() {
+  const was = new URLSearchParams(useSearch());
+  was.set("view", "repo");
+  return <Redirect to={"/nodes?" + was} replace />;
+}
+
+/** 设备，和它们上面的代码。 */
 export function NodesPage() {
-  const qc = useQueryClient();
-  const [filter, setFilter] = useState<"all" | "online" | "offline">("all");
-  const [pairOpen, setPairOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<NodeInfo | null>(null);
-
-  const statusQ = useQuery({ queryKey: ["status"], queryFn: api.status });
-  const nodesQ = useQuery({
-    queryKey: ["nodes"],
-    queryFn: api.nodes,
-    refetchInterval: (q) => (q.state.data?.some(upgrading) ? 1000 : false),
-  });
-  const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
-
-  const nodes = nodesQ.data ?? [];
-  const refused = nodes.find((n) => n.Refused);
-  const pairing = usePairing(pairOpen);
-
-  const refreshMut = useMutation({
-    mutationFn: (nodeId: string) => api.refreshNodeCatalog(nodeId),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["nodes"] });
-      void qc.invalidateQueries({ queryKey: ["tiers"] });
+  const { nodeId } = useParams<{ nodeId?: string }>(), [, navigate] = useLocation(), asked = new URLSearchParams(useSearch()).get("view"), view = !nodeId && asked === "repo" ? "repo" : "devices";
+  const qc = useQueryClient(), [pairOpen, setPairOpen] = useState(false), [hubOpen, setHubOpen] = useState(false), [panel, show] = useState<RepoPanel>();
+  const nodesQ = useQuery({ queryKey: ["nodes"], queryFn: api.nodes, refetchInterval: (q) => (q.state.data?.some(upgrading) ? 1000 : false) });
+  const status = useQuery({ queryKey: ["status"], queryFn: api.status }).data, feishu = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus }).data;
+  const { inventory, repos } = useRepositories(), pairing = usePairing(pairOpen), nodes = nodesQ.data ?? [];
+  const refresh = useMutation({
+    mutationFn: () => Promise.allSettled(nodes.filter((n) => n.Status === "online").map((n) => api.refreshNodeCatalog(n.ID))),
+    onSuccess: (done) => {
+      const failed = done.filter((it) => it.status === "rejected").length;
+      for (const key of ["nodes", "node", "tiers"]) void qc.invalidateQueries({ queryKey: [key] });
+      toast(failed ? t`${failed} 台没刷新成，其余的都刷新了` : t`模型目录都刷新了`, { bad: failed > 0 });
     },
   });
-
-  const onlineCount = useMemo(() => nodes.filter((n) => n.Status === "online").length, [nodes]);
-  const offlineCount = nodes.length - onlineCount;
-  const filtered = useMemo(() => {
-    if (filter === "online") return nodes.filter((n) => n.Status === "online");
-    if (filter === "offline") return nodes.filter((n) => n.Status !== "online");
-    return nodes;
-  }, [nodes, filter]);
-
   return (
-    <div className="devices-page flex min-h-0 min-w-0 flex-1 flex-col">
-      <PageHead path="/nodes" note={<DeviceTabs active="/nodes" />}>
-        <Button
-          variant="primary"
-          size="lg"
-          icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-          onClick={() => setPairOpen(true)}
-        >{t`配对设备`}</Button>
-      </PageHead>
-
-      <div className="page-body">
-        <div className="devices-body">
-          <AccessLine status={statusQ.data} feishu={feishuStQ.data} />
-          <PendingPairLine pairing={pairing} onOpen={() => setPairOpen(true)} />
-
-          {pairing.connectedNotice && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--success)]/30 bg-[var(--success-soft)] px-4 py-2.5 text-[12.5px] font-medium text-[var(--success-fg)]">
-              <span>{pairing.connectedNotice}</span>
-              <IconButton
-                label={t`关闭通知`}
-                size="sm"
-                onClick={pairing.dismissConnectedNotice}
-                icon={<X className="size-3.5" strokeWidth={1.75} />}
-              />
-            </div>
-          )}
-
-          {nodesQ.data && onlineCount === 0 && (
-            <div className="flex flex-wrap items-start gap-3 rounded-xl border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-3 text-[13px]">
-              <ServerOff className="mt-0.5 size-4 shrink-0 text-[var(--danger-fg)]" strokeWidth={1.75} />
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[var(--danger-fg)]">{t`当前没有在线设备`}</div>
-                <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">
-                  {refused?.Refused ? (
-                    `${refused.Name} · ${refused.Refused.Why}`
-                  ) : (
-                    <Trans>
-                      请确认 Hub 启动时未禁用本地设备（默认自动启动{" "}
-                      <code className="rounded bg-[var(--sunken)] px-1 py-0.5 font-mono text-[11px]">local</code>
-                      ），或点击右上角「配对设备」生成远端接入命令。
-                    </Trans>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <DeviceWorkspace
-            nodes={filtered}
-            status={statusQ.data}
-            refreshingId={refreshMut.isPending ? refreshMut.variables : null}
-            refreshError={refreshMut.isError ? { id: refreshMut.variables, message: refreshMut.error.message } : undefined}
-            onRefresh={(n) => refreshMut.mutate(n.ID)}
-            onRemove={setDeleteTarget}
-            filters={
-              <SegmentedControl
-                aria-label={t`设备状态`}
-                variant="underline"
-                size="md"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: "all", label: t`全部`, count: nodesQ.data?.length },
-                  { value: "online", label: t`在线`, count: nodesQ.data && onlineCount },
-                  { value: "offline", label: t`离线`, count: nodesQ.data && offlineCount },
-                ]}
-              />
-            }
-            blank={
-              isUnread(nodesQ) ? (
-                <Unread of={nodesQ} />
-              ) : nodesQ.isLoading ? (
-                <Spinner size={16} label={t`加载设备列表…`} />
-              ) : !filtered.length ? (
-                <EmptyState
-                  icon={null}
-                  bare
-                  title={nodes.length ? t`当前筛选下没有设备` : t`尚未配对设备`}
-                  text={nodes.length ? t`切换筛选条件查看其他状态的设备。` : t`点击右上角「配对设备」生成 token 与接入命令。`}
-                />
-              ) : null
-            }
-          />
-        </div>
-      </div>
-
+    <Page pane name={t({ message: "设备", context: "导航" })} view={view} onView={(to) => navigate(to === "repo" ? "/nodes?view=repo" : "/nodes")}
+      views={[{ id: "devices", name: t({ message: "设备", context: "导航" }), n: nodesQ.data?.length }, { id: "repo", name: t`仓库`, n: repos.length }]}
+      act={view === "devices"
+        ? <Button variant="ghost" icon={<Plus />} onClick={() => setPairOpen(true)}>{t`配对设备`}</Button>
+        : <Button variant="ghost" icon={<ScanLine />} disabled={!inventory.data || !nodesQ.data} onClick={() => show("scan")}>{t`扫描仓库`}</Button>}
+      menu={view === "devices"
+        ? [{ label: t`接入方式和 Hub`, onSelect: () => setHubOpen(true) }, { label: t`刷新全部模型目录`, disabled: refresh.isPending || !nodes.some((n) => n.Status === "online"), onSelect: () => refresh.mutate() }]
+        : [{ label: t`从目录批量建项目`, onSelect: () => show("import") }, !!inventory.data?.State.Nodes?.length && { label: t`清除清单`, danger: true, divider: true, onSelect: () => show("clear") }]}>
+      {view === "repo" ? <RepositoryView nodes={nodes} panel={panel} show={show} /> : (
+        <Devices of={nodesQ} picked={nodeId} alex={status?.version} onRemoved={(id) => { pairing.clearIfNode(id); qc.removeQueries({ queryKey: ["node", id] }); navigate("/nodes", { replace: true }); }}
+          top={<>
+            <PendingPairLine pairing={pairing} onOpen={() => setPairOpen(true)} />
+            {pairing.connectedNotice && <Notice tone="calm" title={pairing.connectedNotice} act={<Button variant="ghost" onClick={pairing.dismissConnectedNotice}>{t`知道了`}</Button>} />}
+          </>}
+          foot={<Button variant="ghost" className="h-auto min-h-7 max-w-full justify-start py-1 text-left whitespace-normal" onClick={() => setHubOpen(true)}>
+            <Text size="xs" tone="soft">{[`Alex Hub ${status?.version?.version ?? ""}`, status?.slot_status && t`并发 ${status.slot_status.active} / ${status.slot_status.slot_cap}`, feishu && t`飞书${feishuState(feishu).name}`].filter(Boolean).join(" · ")}</Text>
+          </Button>} />
+      )}
       <PairNodeDialog open={pairOpen} onOpenChange={setPairOpen} pairing={pairing} nodes={nodes} />
+      {hubOpen && <HubDialog status={status} feishu={feishu} close={() => setHubOpen(false)} />}
+    </Page>
+  );
+}
 
-      <DeleteNodeDialog
-        node={deleteTarget}
-        open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
-        onDeleted={(id) => pairing.clearIfNode(id)}
-      />
-    </div>
+const IS = { all: () => true, online: (n: NodeInfo) => n.Status === "online", offline: (n: NodeInfo) => n.Status !== "online" };
+function Devices({ of: q, picked, alex, top, foot, onRemoved }: { of: UseQueryResult<NodeInfo[]>; picked?: string; alex?: VersionInfo; top: ReactNode; foot: ReactNode; onRemoved: (id: string) => void }) {
+  const [, navigate] = useLocation(), [filter, setFilter] = useState<keyof typeof IS>("all"), list = useRef<HTMLElement>(null), stood = useRef("");
+  const nodes = q.data ?? [], shown = nodes.filter(IS[filter]), refused = nodes.find((n) => n.Refused);
+  // 没点过哪台时先看在忙的那台，之后不跟着忙闲跳来跳去。
+  const n = picked ? nodes.find((it) => it.ID === picked) : shown.find((it) => it.ID === stood.current) ?? shown.find(busy) ?? shown[0];
+  if (n && !picked) stood.current = n.ID;
+  const move = (e: KeyboardEvent) => {
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>(".k-row-hit") ?? [])], at = rows.indexOf(e.target as HTMLElement);
+    const to = rows[{ ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[e.key] ?? -1];
+    if (at < 0 || !to || e.altKey || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    to.focus();
+  };
+  return (
+    <Split open={!!picked} back={t({ message: "设备", context: "导航" })} onBack={() => navigate("/nodes")}
+      tools={<Tools pane>
+        <Chips label={t`设备状态`} value={filter} onChange={setFilter} of={[{ value: "all", label: t`全部` }, { value: "online", label: t`在线` }, { value: "offline", label: t`离线` }]} />
+        <Grow />{alex && <NodeBatchUpgrade nodes={nodes} alex={alex} />}
+      </Tools>}
+      list={<>
+        <Stack className="mb-2 gap-2 empty:hidden">
+          {top}
+          {!!nodes.length && !nodes.some(IS.online) && <Notice tone="bad" title={t`没有一台设备在线`}>{refused?.Refused ? `${refused.Name} · ${refused.Refused.Why}` : t`现在没法派活。把其中一台打开，或者配对一台新的。`}</Notice>}
+        </Stack>
+        {isUnread(q) ? <Stack className="px-2"><Unread of={q} /></Stack> : !q.data ? <Stack className="px-2"><Reading of={q} /></Stack>
+          : !nodes.length ? <Empty icon={<Monitor />} title={t`尚未配对设备`} note={t`点上面的「配对设备」，把第一台接进来。`} />
+          : !shown.length ? <Text block tone="soft" className="px-2 py-6 text-center">{filter === "offline" ? t`没有离线的设备` : t`没有在线的设备`}</Text>
+          : <Stack ref={list} onKeyDown={move} role="list" aria-label={t`设备清单`}>{shown.map((it) => {
+            const { tone, name } = nodeState(it), concern = nodeConcern(it), on = it.Status === "online", engines = (it.Harnesses ?? []).map((h) => runnerName(h.Harness)).join(" · ") || t`没有执行器`;
+            return <Row key={it.ID} hooks={{ "data-node-row": it.Name, "data-device": it.ID }} title={it.Name} current={it.ID === n?.ID} onOpen={() => navigate(nodeAt(it.ID))}
+              lead={<Mark tone={concern ? "warn" : tone} />} time={name} note={concern ? <Text size="xs" tone="warn" clip className="block">{concern}</Text> : engines} end={on && it.SlotCap != null && `${it.ActiveSlots ?? 0} / ${it.SlotCap}`} />;
+          })}</Stack>}
+        {!!nodes.length && <Flex className="k-head mt-3 px-2">{foot}</Flex>}
+      </>}
+      detail={n ? <DeviceDetail key={n.ID} node={n} nodes={nodes} alex={alex} onRemoved={onRemoved} />
+        : picked && q.data ? <Empty icon={<Monitor />} title={t`找不到设备 ${picked}`} action={<Button onClick={() => navigate("/nodes")}>{t`返回设备列表`}</Button>} />
+        : picked && isUnread(q) ? <Stack className="p-4"><Unread of={q} /></Stack> : null} />
   );
 }

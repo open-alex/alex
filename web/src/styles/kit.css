@@ -94,7 +94,7 @@
 .k-rows [data-slot="field-label"] { font-weight: 400; }
 .k-row [data-slot="item-description"] { text-wrap: pretty; }
 /* What can be pressed within a row stands above the press of the whole row. */
-.k-row :is(details, a, input) { position: relative; z-index: 10; }
+.k-row :is(details, a:not(.k-row-hit), input), .k-row > [data-slot="item-media"]:has([role="checkbox"]) { position: relative; z-index: 10; }
 .k-row + .k-group { margin-top: 16px; }
 .k-rows .k-row > .k-acts > div:last-child > [data-variant="ghost"] { margin-right: -8px; justify-content: flex-end; }
 .bg-pane .k-row > .k-acts > div:last-child > [data-variant="ghost"] { width: calc(100% + 8px); margin-right: -8px; }
@@ -132,6 +132,8 @@
 @supports (animation-timeline: scroll(self x)) {
   .k-slide { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); animation: k-slide linear; animation-timeline: scroll(self x); }
 }
+/* A press on a chart lands on a layer inside it. The ring belongs to the whole chart, and only for the keyboard. */
+[data-slot="chart"] g:focus { outline: none; }
 :is(.recharts-cartesian-axis-tick text, .recharts-cartesian-axis-tick-value, .recharts-cartesian-axis-tick-label text) { fill: var(--skin-quiet); font-size: 12px; }
 
 @media (max-width: 767.98px) {
@@ -143,6 +145,10 @@
   .k-next [data-slot="button"]:not([data-size^="icon"]) { min-height: 40px; padding-inline: 16px; }
   .k-next .k-row { padding-block: 11px; }
   .k-fade { mask-image: linear-gradient(to top, transparent, #000 32px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot$="-overlay"]) { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
 /* A theme with no contrast to spare has no fill for the open row, so that row gets an edge. */

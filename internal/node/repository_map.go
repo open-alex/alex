@@ -163,6 +163,10 @@ func repoInfo(root *os.Root, base, path string) (protocol.RepositoryIdentity, bo
 	}
 	return info, true
 }
+
+// mapPatience is for the whole inventory of one device.
+const mapPatience = 75 * time.Second
+
 func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDirs) protocol.RepositoryInventory {
 	var out protocol.RepositoryInventory
 	roots, e := projectRoots(dir)
@@ -177,8 +181,33 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 	}
 	refs := map[string]int{}
 	extras := map[string]protocol.RepositoryIdentity{}
+	// A device with years of conversations takes long to go through them. The
+	// repositories are found without.
+	talked := make(chan map[string]int, len(queries))
 	for _, q := range queries {
-		for cwd, n := range history.Dirs(ctx, time.Now().AddDate(0, 0, -q.Days)) {
+		go func() {
+			ctx, cancel := context.WithTimeout(ctx, mapPatience/2)
+			defer cancel()
+			talked <- history.Dirs(ctx, time.Now().AddDate(0, 0, -q.Days))
+		}()
+	}
+	scans := make([]protocol.RepoScan, len(roots))
+	walking, stop := context.WithTimeout(ctx, mapPatience*2/3)
+	defer stop()
+	for i, base := range roots {
+		// Where everything is open, his home is looked through. The system and what other
+		// people have on the disk is not, but for the places he worked in.
+		from := base
+		if base == everything {
+			from = ownHome()
+		}
+		var e error
+		if scans[i], e = scanRepositories(walking, dir, from); e != nil && walking.Err() == nil {
+			out.Skipped++
+		}
+	}
+	for _, q := range queries {
+		for cwd, n := range <-talked {
 			if withinProjectRoot(roots, cwd) == "" {
 				out.Outside += n
 				if q.DiscoveryOnce && len(extras) < 500 && ctx.Err() == nil {
@@ -193,23 +222,22 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 		}
 	}
 	visited := map[string]bool{}
-	for _, base := range roots {
+	at := map[string]int{} // in out.Copies
+	for i, base := range roots {
 		root, e := os.OpenRoot(base)
 		if e != nil {
 			out.Skipped++
 			continue
 		}
 		out.Roots++
-		// Where everything is open, only what he worked in is looked at. Going through
-		// the disk takes too long, and macOS would ask him about one folder after another.
-		var scan protocol.RepoScan
-		if base != everything {
-			if scan, e = scanRepositories(ctx, dir, base); e != nil {
-				out.Skipped++
-			}
-		}
+		scan := scans[i]
 		out.Limited = out.Limited || scan.Limited
 		out.Skipped += scan.Skipped
+		for _, dir := range scan.Unread {
+			if !slices.Contains(out.Unread, dir) && len(out.Unread) < 20 {
+				out.Unread = append(out.Unread, dir)
+			}
+		}
 		candidates := append(scan.Paths, scan.Worktrees...)
 		for p := range refs {
 			if withinProjectRoot([]string{base}, p) == "" || base == everything && passing(p) {
@@ -233,7 +261,7 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 			if visited[path] {
 				continue
 			}
-			if len(out.Copies) >= 500 || ctx.Err() != nil {
+			if len(out.Copies) >= mostRepositories || ctx.Err() != nil {
 				out.Limited = true
 				break
 			}
@@ -247,20 +275,27 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 				collectManifestFacts(root, rel, &info)
 			}
 			visited[path] = true
-			for cwd, n := range refs {
-				if withinProjectRoot([]string{path}, cwd) != "" {
-					info.Sessions += n
-				}
-			}
+			at[path] = len(out.Copies)
 			out.Copies = append(out.Copies, info)
 		}
 		_ = root.Close()
+	}
+	// A repository can lie in another one. What was said there is not said of both.
+	for cwd, n := range refs {
+		for ; ; cwd = filepath.Dir(cwd) {
+			if i, ok := at[cwd]; ok {
+				out.Copies[i].Sessions += n
+			} else if cwd != filepath.Dir(cwd) {
+				continue
+			}
+			break
+		}
 	}
 	for path, c := range extras {
 		if visited[path] {
 			continue
 		}
-		if len(out.Copies) >= 500 {
+		if len(out.Copies) >= mostRepositories {
 			out.Limited = true
 			break
 		}
@@ -286,7 +321,7 @@ func passing(path string) bool {
 
 func (d *Daemon) serveRepositoryMap(ctx context.Context, c *websocket.Conn, msg protocol.WireMessage) {
 	defer func() { <-d.dirSlots }()
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, mapPatience)
 	defer cancel()
 	reply := protocol.WireMessage{ID: msg.ID}
 	var q []protocol.SessionDirs

@@ -44,7 +44,7 @@ export function Recognize({ project, onClose }: { project: Project; onClose: () 
           <PickField name={t`用哪个执行器`} value={blocked({ harness }) ? undefined : harness} onChange={setHarness} placeholder={t`请换一个执行器`}
             of={[!blocked({ harness: "codex" }) && { value: "codex", label: "Codex" }, !blocked({ harness: "cc" }) && { value: "cc", label: "Claude Code" }].filter((it) => !!it)} />
           <SwitchField name={t`有明确依据的直接关联`} note={t`只登记资料，不会让对话进那些目录做事。拿不准的留给你确认。`} checked={auto} onChange={setAuto} />
-          {empty && <Text block size="xs" tone="soft">{t`还没有仓库清单。`} <Jump to="/repositories">{t`先到「仓库」页扫描设备`}</Jump></Text>}
+          {empty && <Text block size="xs" tone="soft">{t`还没有仓库清单。`} <Jump to="/nodes?view=repo">{t`先到「仓库」页扫描设备`}</Jump></Text>}
           {error && <Text block role="alert" size="xs" tone="bad">{error.message}</Text>}
         </>
       )}

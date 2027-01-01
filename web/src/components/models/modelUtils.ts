@@ -280,7 +280,7 @@ export function resolveCandidateModelLabel(cand: ModelCandidate, nodes: NodeInfo
   const cat = resolveCatalog(inScope(nodes, cand), "", cand.harness);
   if (cand.model) return listedAs(cat?.models ?? [], cand.model)?.id ?? cand.model;
   if (cat?.default_model) return t`${cat.default_model}（默认）`;
-  return t`CLI 默认`;
+  return t`随设备默认`;
 }
 
 export type TierAvailabilityState = "primary_usable" | "fallback_only" | "recovering" | "unavailable";

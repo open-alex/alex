@@ -2,6 +2,7 @@ import { test, expect, capture } from "./fixture.js";
 import { group } from "./groups.js";
 import { enter, mine, openBar } from "./home.js";
 import { showAll, act, arrange, openTree, seek, tree } from "./sidebar.js";
+import { inGroup } from "./items.js";
 
 const waiting = async (request) => (await (await request.get("/api/v1/progress")).json()).owner.filter((it) => it.group_ask);
 const fits = async (page) =>
@@ -28,7 +29,9 @@ for (const width of [390, 1440]) {
       await capture(page, "unsure-home");
       await fits(page);
       await page.goto("/progress?show=owner");
-      const card = page.locator("[data-progress-lane=owner] [data-group-ask]");
+      const card = page.locator("[data-next] [data-group-ask]"), listed = inGroup(page, "you");
+      await expect(listed).toHaveCount(1);
+      await listed.getByRole("button").click();
       await expect(card).toBeVisible();
       await capture(page, "unsure-progress");
       await fits(page);
@@ -52,19 +55,24 @@ for (const width of [390, 1440]) {
       expect(g.said.join()).not.toContain("住院");
 
       await g.asks("他什么时候回来 [FAKE:SAY:住院的人下周回来]");
-      await expect(card).toContainText("他什么时候回来", { timeout: 20_000 });
+      await page.goto("/missions");
+      await listed.filter({ hasText: "他什么时候回来" }).getByRole("button").click({ timeout: 20_000 });
+      await expect(card).toContainText("他什么时候回来");
       await card.getByRole("button", { name: "照这个发" }).click();
       await expect(card).toHaveCount(0);
       expect(g.said.filter((raw) => raw.includes("住院的人下周回来"))).toHaveLength(1);
 
       await g.asks("还有谁 [FAKE:SAY:还有一位也住院了]");
-      await expect(card).toContainText("还有谁", { timeout: 20_000 });
+      await page.goto("/missions");
+      await listed.filter({ hasText: "还有谁" }).getByRole("button").click({ timeout: 20_000 });
+      await expect(card).toContainText("还有谁");
       const before = g.said.length;
       await card.getByRole("button", { name: "不回" }).click();
       await expect(card).toHaveCount(0);
-      await page.reload();
-      await expect(page.locator("[data-progress-board]")).toBeVisible();
-      await expect(card).toHaveCount(0);
+      await page.goto("/missions");
+      await expect(page.getByRole("tab", { name: /^要你处理/ })).toBeVisible();
+      await expect(page.getByText(/没有要你处理的|还没有事项/)).toBeVisible();
+      await expect(listed).toHaveCount(0);
       expect(g.said).toHaveLength(before);
     } finally {
       g.close();
@@ -106,14 +114,16 @@ test("没答上的在“等你”里写着原因，再试一次就答到群里",
     await expect.poll(() => g.said.join(), { timeout: 20_000 }).toContain("现在答不了");
     expect(g.said.join()).not.toContain("没有登录");
     await page.goto("/progress?show=owner");
-    const card = page.locator("[data-progress-lane=owner] [data-group-ask]");
+    const card = page.locator("[data-next] [data-group-ask]");
     await expect(card).toContainText("没答上");
     await expect(card).toContainText("本机没有登录");
     await expect(card.getByRole("button", { name: "照这个发" })).toHaveCount(0);
     await capture(page, "failed");
+    const before = await card.getAttribute("data-row");
     await card.getByRole("button", { name: "再试一次" }).click();
     await expect.poll(() => g.said.filter((raw) => raw.includes("现在答不了")).length, { timeout: 20_000 }).toBe(2);
-    await expect(card).toHaveCount(1); // 又没答上，重新列出来
+    await expect(page.locator(`[data-next] [data-group-ask]:not([data-row="${before}"])`), "又没答上，重新列出来").toBeVisible({ timeout: 15_000 });
+    await expect(card, "刚办的那条写完就收走").toHaveCount(1);
     await card.getByRole("button", { name: "我来回" }).click();
     await page.getByLabel("发到群里的话").fill("发到第二批了");
     await page.getByRole("button", { name: "发到群里" }).click();

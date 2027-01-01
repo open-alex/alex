@@ -55,7 +55,7 @@ test("换了一台电脑，恢复后打开原来的对话接着说，能收到�
     execFileSync(binary, ["hub", "restore", "--from", join(parcel, "alex.zip")], options(moved));
     running = await serve(moved);
     await page.goto(running.url + "/nodes");
-    await page.getByRole("button", { name: "接入方式" }).click();
+    await page.getByRole("button", { name: /^Alex Hub/ }).click();
     await expect(page.getByText(/1\s*\/\s*1 在线/)).toBeVisible();
     await page.goto(running.url + path);
     await expect(page.getByText("ack: 搬家前说的话")).toBeVisible();

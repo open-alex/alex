@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
+import { instruct, inGroup, more, openedItem, part } from "./items.js";
 
 // The native Claude adapter talks to a local protocol peer. Only the CLI
 // user initiates work. Later decisions depend on evidence from prior turns.
@@ -137,24 +138,25 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
       contentType: "application/json",
     });
     await page.goto(base + "/missions/" + mission.ID);
-    await page.getByRole("button",{name:"执行记录",exact:true}).click();
+    const run = await part(page, "进展");
+    const older = run.getByRole("button", { name: /^更早的/ });
+    if (await older.count()) await older.click();
+    const shut = run.locator("[data-mail]").getByRole("button", { name: "执行详情" });
+    await expect(shut.first()).toBeVisible();
+    for (let left = await shut.count(); left > 0; left--) await shut.first().click(); // 打开了的改叫「收起详情」
     await expect(
       page.getByText("version-test-passed", { exact: false }).filter({visible:true}).first(),
     ).toBeVisible();
     await expect(
       page.getByText("version-test-failed", { exact: false }).filter({visible:true}).first(),
     ).toBeVisible();
-    await page.getByRole("button",{name:"概览",exact:true}).click();
+    await part(page, "验收");
     const complete = page.getByRole("button", {
       name: "验收并完成",
       exact: true,
     });
-    const reopen = page.getByRole("button", {
-      name: "重新打开事项",
-      exact: true,
-    });
     await complete.click();
-    await expect(reopen).toBeVisible();
+    await expect(openedItem(page)).toHaveAttribute("data-state", "done");
     const delivery = page.getByRole("region", { name: "交付核验" });
     await expect(delivery).toContainText("已标记完成，未核实独立交付");
     await expect(delivery).toContainText("1 个子任务未完成");
@@ -162,12 +164,11 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
       state: "completed",
       status: "completed",
     });
-    await reopen.click();
+    await more(page, "重新打开");
     await expect(complete).toBeVisible();
     await expect(delivery).toContainText("有结果，可以看了");
     await expect(delivery).not.toContainText("已标记完成");
-    await page.getByLabel("下一步指令").fill("人工补查，验证 Alex 的版本显示");
-    await page.getByRole("button", { name: "开始执行", exact: true }).click();
+    await instruct(page, "人工补查，验证 Alex 的版本显示");
     await expect
       .poll(() => {
         const last = show().mailbox.at(-1);
@@ -191,23 +192,20 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     });
     expect(revised.summary).not.toContain("版本复验通过");
     expect(show().mailbox).toHaveLength(6);
-    await page.goto(base + "/progress");
-    await page.getByText("其他 · 1").click();
-    const card = page
-      .locator("[data-progress-state=idle] article")
-      .filter({ hasText: "版本核对" });
+    await page.goto(base + "/progress?show=idle");
+    const card = inGroup(page, "todo").filter({ hasText: "版本核对" });
     await expect(card).toContainText("第 2 版暂无执行指令");
     await expect(card).not.toContainText(/人工补查|版本复验通过/);
-    await expect(card.getByRole("link", { name: "打开对话" })).toHaveCount(0);
     await expect(page.getByRole("button",{name:"飞书摘要"})).toHaveCount(0);
     const digest=(await (await page.request.get(base+"/api/v1/progress",{headers:{"X-Alex-Web":"1"}})).json()).summary;
     expect(digest).toContain("待开始 · 1　版本核对");
     expect(digest).not.toMatch(/人工补查|版本复验通过/);
-    await card.getByRole("link", { name: "打开事项" }).click();
+    await card.getByRole("button").click();
+    await part(page, "进展");
     await expect(
       page.getByText("核对下一版的输出", { exact: true }).first(),
     ).toBeVisible();
-    await page.getByRole("button",{name:"执行记录",exact:true}).click();
+    await page.locator("[data-mail]").first().getByRole("button", { name: "执行详情" }).click();
     await expect(page.getByText(/人工补查执行完毕/).filter({visible:true}).first()).toBeVisible();
     await info.attach("progress.json", {
       body: JSON.stringify({ ready, manual, revised }),

@@ -6,6 +6,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
 import { showAll, openNow, talk } from "./sidebar.js";
+import { itemRow, nextStep, openedItem, openItem, part } from "./items.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -216,9 +217,21 @@ async function putsBack(page, repo, plan) {
   await expect.poll(repo.now).toBe(half(42));
 }
 
-const lane = (page, name) => page.locator(`[data-progress-lane=${name}] article`).filter({ hasText: "计算结果改对" });
-// A short title can end before the queued task is named. Match the conversation it opens.
-const queuedLane = (page, name, thread) => page.locator(`[data-progress-lane=${name}] article`).filter({ has: page.locator(`a[href="/c/${thread}"]`) });
+// 事项页上的那一件。等他的可能是要他定、没做完，或者等他看过。
+const HIS = /^(you|stuck|review)$/;
+/** 回复里没交代的另列一条（rem_），名字里也有这几个字，不是它。 */
+const its = (page) => itemRow(page, "计算结果改对").and(page.locator(':not([data-item^="rem_"])'));
+const open = async (page) => {
+  await openItem(page, its(page)); // 办完以前它用那句话的名字「把计算结果改对」
+  return openedItem(page);
+};
+// A short title can end before the queued task is named. Go by the conversation it runs in.
+async function openQueued(page, thread) {
+  const id = await page.evaluate(async (id) => (await (await fetch("/api/v1/threads/" + id)).json()).thread.MissionID, thread);
+  await page.goto("/missions/" + (id || thread));
+  await expect(openedItem(page)).toBeVisible();
+  return page.locator(`[data-item="${id || thread}"]`);
+}
 const waiting = (page) => page.getByRole("region", { name: "这件事等你决定" });
 
 // Both widths have to show the same words and buttons, inside the window.
@@ -275,9 +288,9 @@ test.describe("从域名", () => {
     await expect(page.getByText("由你确认")).toHaveCount(0);
     expect(repo.git("rev-list", "--count", before + "..HEAD")).toBe("2");
     await bothWidths(page, "queued-done", page.getByText("这一处改动检查通过，已提交到").first(), async () => {});
-    await page.goto("/progress");
-    await expect(queuedLane(page, "done", next)).toContainText("这一处改动检查通过，已提交到");
-    for (const name of ["owner", "doing", "waiting", "replied"]) await expect(queuedLane(page, name, next), name).toHaveCount(0);
+    const listed = await openQueued(page, next);
+    await expect(listed).toContainText("这一处改动检查通过，已提交到");
+    await expect(openedItem(page), "不在等他、在做、在等里").toHaveAttribute("data-state", "done");
     await capture(page, "queued-done-progress");
   });
 
@@ -296,11 +309,9 @@ test.describe("从域名", () => {
     await repo.plan({ says: "核对过了，结果是对的" });
     await repo.releaseCheck();
     await expect(page.getByText("核对过了，结果是对的").first()).toBeVisible({ timeout: 60_000 });
-    await page.goto("/progress");
-    await expect(queuedLane(page, "done", next)).toContainText("已回复，结果在原对话里");
-    for (const name of ["owner", "doing", "waiting", "replied"]) await expect(queuedLane(page, name, next), name).toHaveCount(0);
-    await queuedLane(page, "done", next).getByRole("button", { name: "详情", exact: true }).click();
-    await queuedLane(page, "done", next).getByRole("link", { name: "事项详情" }).click();
+    await expect(await openQueued(page, next)).toContainText("已回复，结果在原对话里");
+    await expect(openedItem(page), "不在等他、在做、在等里").toHaveAttribute("data-state", "done");
+    await part(page, "验收");
     const state = page.getByRole("region", { name: "交付核验" });
     await bothWidths(page, "queued-answered", state, async () => {
       await expect(state).toContainText("已完成");
@@ -338,9 +349,8 @@ test.describe("从域名", () => {
       contentType: "application/json",
     });
     await repo.plan({ write: calc(42), says: "改好了", trackLimit: true });
-    await page.goto("/progress");
-    await expect(queuedLane(page, "waiting", next)).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
-    await expect(queuedLane(page, "owner", next)).toHaveCount(0);
+    await expect(await openQueued(page, next)).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
+    await expect(openedItem(page), "不算等他的").toHaveAttribute("data-state", "wait");
     await capture(page, "queued-limit");
     expect(repo.git("rev-list", "--count", before + "..HEAD"), "做到一半的没有提交").toBe("1");
     expect(await repo.now(), "半截还在副本里").toBe(calc(42, waitForQueue));
@@ -361,9 +371,8 @@ test.describe("从域名", () => {
       await expect(page.locator("main")).not.toContainText("在这里说一声");
       await expect(waiting(page)).toHaveCount(0);
     });
-    await page.goto("/progress");
-    await expect(queuedLane(page, "done", next)).toContainText("这一处改动检查通过，已提交到");
-    for (const name of ["owner", "doing", "waiting", "replied"]) await expect(queuedLane(page, name, next), name).toHaveCount(0);
+    await expect(await openQueued(page, next)).toContainText("这一处改动检查通过，已提交到");
+    await expect(openedItem(page), "不在等他、在做、在等里").toHaveAttribute("data-state", "done");
   });
 
   test("改到一半出错断了，又做完他说的另一句，写明前一句没做完来问，只再查一遍也不提交，让它做完才一起提交", async ({ page, repo }) => {
@@ -383,8 +392,9 @@ test.describe("从域名", () => {
       await expect(page.getByText(both + "想接着做，在这里说一声。")).toHaveCount(1);
     });
     const thread = page.url();
-    await page.goto("/progress");
-    await expect(lane(page, "owner")).toContainText(both);
+    await open(page);
+    await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+    await expect(nextStep(page)).toContainText(both);
     expect(repo.head(), "做到一半的没有提交").toBe(before);
     await page.goto(thread);
     const passed = "检查通过了，前面「把计算结果改对」没做完，所以还没提交。";
@@ -425,25 +435,27 @@ test.describe("从域名", () => {
     await repo.plan({ says: "只改了一个文件，结果还不对" });
     await say(page, "现在改到哪了");
     await expect(page.getByText("只改了一个文件，结果还不对")).toBeVisible();
-    await page.goto("/progress");
-    await expect(lane(page, "owner")).toContainText("calc.go 改了还没有检查和提交");
-    await lane(page, "owner").getByText("没提交的文件 · 1").click();
-    await expect(lane(page, "owner").getByRole("listitem")).toHaveText(["calc.go"]);
+    await open(page);
+    await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+    await expect(nextStep(page)).toContainText("calc.go 改了还没有检查和提交");
+    await nextStep(page).getByText("没提交的文件 · 1").click();
+    await expect(nextStep(page).locator("[data-uncommitted]").getByRole("listitem")).toHaveText(["calc.go"]);
 
     await page.goto(thread);
     await repo.plan({ write: calc(42, 100), says: "改好了" });
     await say(page, "接着改");
-    await page.goto("/progress");
+    await open(page);
     const stop = page.getByRole("button", { name: "停止检查" });
     await bothWidths(page, "checking", stop, async () => {
-      await expect(lane(page, "doing")).toContainText("正在独立检查候选改动", { timeout: 20_000 });
+      await expect(nextStep(page)).toContainText("正在独立检查候选改动", { timeout: 20_000 });
       await expect(stop).toBeVisible();
     });
     await stop.click();
     await expect(page.getByText("已停下检查，calc.go 改了还没有提交。").first()).toBeVisible();
-    await bothWidths(page, "check-stopped", lane(page, "owner"), async () => {
-      await expect(lane(page, "owner")).toContainText("你停下了检查，calc.go 改了还没有提交。");
-      await expect(lane(page, "owner").getByRole("button", { name: "检查并提交" })).toBeVisible();
+    await bothWidths(page, "check-stopped", nextStep(page), async () => {
+      await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+      await expect(nextStep(page)).toContainText("你停下了检查，calc.go 改了还没有提交。");
+      await expect(nextStep(page).getByRole("button", { name: "检查并提交" })).toBeVisible();
     });
     expect(repo.head()).toBe(before);
 
@@ -460,9 +472,10 @@ test.describe("从域名", () => {
     await repo.plan({ confirm: true, says: "好" });
     await say(page, "这个目标做完了");
     await expect(page.getByText("已算做完")).toBeVisible();
-    await page.goto("/progress");
-    await expect(lane(page, "done")).toContainText("检查通过，已提交到");
-    await expect(lane(page, "owner")).toHaveCount(0);
+    await open(page);
+    await expect(openedItem(page)).toHaveAttribute("data-state", "done");
+    await expect(itemRow(page, "计算结果改对")).toHaveCount(1);
+    await expect(itemRow(page, "计算结果改对")).toContainText("检查通过，已提交到");
   });
 
   test("改到一半额度用完，等着的时候只写几点接着做，不等了才来问，到点接着做完再提交", async ({ page, repo }) => {
@@ -480,18 +493,16 @@ test.describe("从域名", () => {
       await expect(card).toHaveCount(0);
       await expect(half).toHaveCount(0);
     });
-    await page.goto("/progress");
-    await lane(page, "waiting").getByRole("button", { name: "详情", exact: true }).click();
-    await bothWidths(page, "limit-half-done-lane", lane(page, "waiting"), async () => {
-      await expect(lane(page, "waiting")).toHaveCount(1);
-      await expect(lane(page, "waiting")).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
-      await expect(lane(page, "waiting").getByText("没提交的文件 · 1")).toBeVisible();
-      await expect(lane(page, "owner")).toHaveCount(0);
+    await open(page);
+    await bothWidths(page, "limit-half-done-lane", nextStep(page), async () => {
+      await expect(openedItem(page)).toHaveAttribute("data-state", "wait");
+      await expect(nextStep(page)).toContainText(/额度用完了，约 .+ 恢复，到点自己接着做/);
+      await expect(nextStep(page).getByText("没提交的文件 · 1")).toBeVisible();
     });
-    await lane(page, "waiting").getByRole("button", { name: "不用了", exact: true }).click();
-    await expect(lane(page, "waiting")).toHaveCount(0);
-    await expect(lane(page, "owner")).toContainText("这一轮没做完，calc.go 改了还没有检查和提交。");
-    await expect(lane(page, "owner").getByRole("button", { name: "检查并提交" })).toBeVisible();
+    await nextStep(page).getByRole("button", { name: "不用了", exact: true }).click();
+    await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+    await expect(nextStep(page)).toContainText("这一轮没做完，calc.go 改了还没有检查和提交。");
+    await expect(nextStep(page).getByRole("button", { name: "检查并提交" })).toBeVisible();
     expect(repo.head()).toBe(before);
 
     await page.goto(thread);
@@ -603,12 +614,14 @@ test.describe("从域名", () => {
     await putsBack(page, repo, { goal: "计算结果改对" });
     const thread = page.url(), card = waiting(page);
     await expect(card).toContainText("副本里的改动放回来了，calc.go 还没有检查和提交。");
-    await page.goto("/progress");
-    await expect(lane(page, "owner")).toContainText("副本里的改动放回来了，calc.go 还没有检查和提交。");
+    await open(page);
+    await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+    await expect(nextStep(page)).toContainText("副本里的改动放回来了，calc.go 还没有检查和提交。");
     await page.goto(thread);
     await card.getByRole("link", { name: "事项详情" }).click();
-    const ask = page.getByRole("link", { name: "有一项需要你决定" }), done = page.getByRole("button", { name: "验收并完成" });
+    const ask = page.locator("[data-next] [data-progress-card]"), done = page.getByRole("button", { name: "验收并完成" });
     await expect(ask).toBeVisible();
+    await part(page, "验收");
     const goal = page.url();
     await done.click();
     await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动")).toBeVisible();
@@ -625,15 +638,15 @@ test.describe("从域名", () => {
       await expect(undone).toBeVisible();
       await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
     });
-    await page.goto("/progress");
-    await page.getByText("其他 · 1").click();
-    await expect(page.locator("[data-progress-state=idle] article")).toContainText("计算结果改对");
+    await open(page);
+    await expect(openedItem(page)).toHaveAttribute("data-state", "todo");
     await expect(page.getByText(/没有检查和提交|没提交/)).toHaveCount(0);
     await page.goto(goal);
     await expect(done).toBeEnabled();
     await expect(ask).toHaveCount(0);
     await done.click();
-    await expect(page.getByRole("button", { name: "重新打开事项" })).toBeVisible();
+    await expect(openedItem(page)).toHaveAttribute("data-state", "done");
+    await expect(done).toHaveCount(0);
   });
 
   test("说了先别提交就留着等他看，他说可以了或者点了才提交，提交是他的名字，写清改了什么", async ({ page, repo }) => {
@@ -726,8 +739,9 @@ test.describe("从域名", () => {
       await expect(card).not.toContainText("没做完：");
       await expect(page.getByText("没做完：")).toHaveText(["没做完：模型服务出错"]); // only what that turn itself came to
     });
-    await page.goto("/progress");
-    await expect(lane(page, "owner")).toContainText("检查通过，已提交到");
+    await open(page);
+    await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+    await expect(nextStep(page)).toContainText("检查通过，已提交到");
   });
 });
 
@@ -822,10 +836,12 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
     await expect(card).toContainText("还有 1 个文件改了没提交：calc.go。想接着做，在原对话里说一声。");
     await expect(card.getByRole("button", { name: "重新检查" })).toBeVisible();
   });
-  await page.goto("/progress");
-  await expect(lane(page, "owner")).toContainText("已自动暂停");
+  const talk = page.url();
+  await open(page);
+  await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
+  await expect(nextStep(page)).toContainText("已自动暂停");
 
-  await page.goBack();
+  await page.goto(talk);
   await repo.plan({ write: calc(4), says: "再改一次" }, { write: calc(5), says: "返修好了" });
   await say(page, "接着做");
   await expect(card).toContainText("返修没有产生新改动", { timeout: 90_000 });
@@ -833,6 +849,7 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   await card.getByRole("link", { name: "事项详情" }).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
   const done = page.getByRole("button", { name: "验收并完成" }), leave = page.getByRole("button", { name: "留下这些文件，算做完" });
+  await part(page, "验收");
   await bothWidths(page, "leftover", leave, async () => {
     await page.reload();
     await done.click(); // the button to confirm with is where he has just pressed
@@ -843,9 +860,10 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   await expect(leave).toHaveCount(0); // it was not done with one click
   await done.click();
   await leave.click();
-  await expect(page.getByRole("button", { name: "重新打开事项" })).toBeVisible();
-  await page.goto("/progress");
-  await expect(lane(page, "done")).toContainText("还有 1 个文件改了没提交：calc.go");
+  await expect(openedItem(page)).toHaveAttribute("data-state", "done");
+  await expect(leave).toHaveCount(0);
+  await page.goto("/missions?view=done");
+  await expect(its(page)).toContainText("还有 1 个文件改了没提交：calc.go");
   expect(repo.head()).toBe(before);
   expect(repo.git("status", "--porcelain")).toBe("M calc.go");
 });

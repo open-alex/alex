@@ -274,7 +274,7 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", "对话", "事项", "成果", "项目", "设备", "全部进度", "知识库", "自动化", "仓库", "运行", "设置"];
+  const names = ["总台", "对话", "事项", "项目", "设备", "知识库", "自动化", "运行", "设置"];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
@@ -289,7 +289,11 @@ export async function visit(page, name) {
     await page.getByRole("tab", exact).click();
   } else if (["渠道", "机器人档案", "模型"].includes(name)) {
     await visit(page, "设置");
-    await chooseSetting(page, name === "渠道" ? "飞书" : name);
+    await chooseSetting(page, name === "模型" ? "模型" : "飞书");
+    if (name === "机器人档案") await settingsSection(page, "bots", name);
+  } else if (name === "仓库") {
+    await visit(page, "设备");
+    await page.locator("main").getByRole("tab", { name: /^仓库/ }).click();
   } else if (!phone) await (await inMenu(page, name)).click();
   else {
     await bar(page).waitFor();
@@ -337,7 +341,8 @@ export async function wear(page, name) {
 
 // Which group of the settings each part is in.
 const GROUP = { profile: "你", scope: "你", appearance: "界面", language: "界面", menu: "界面", identity: "助理", instructions: "助理", desk: "助理", permission: "助理",
-  skills: "技能与工具", market: "技能与工具", mcp: "技能与工具", hooks: "技能与工具", login: "系统", backup: "系统", migration: "系统" };
+  skills: "技能与工具", market: "技能与工具", mcp: "技能与工具", hooks: "技能与工具", login: "系统", backup: "系统", migration: "系统",
+  tiers: "模型", executors: "模型", judge: "模型", feishu: "飞书", bots: "飞书", groups: "飞书", notice: "飞书", mine: "飞书" };
 /** One group of the settings. On the phone its list is one step back from what is open. */
 export async function chooseSetting(page, name) {
   const main = page.locator("main"), back = main.getByRole("button", { name: "设置", exact: true }), row = main.locator(".k-list").getByRole("button", { name, exact: true });
