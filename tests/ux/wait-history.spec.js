@@ -60,9 +60,9 @@ test("结束了的等待不再随进度下发，早先的回执、事项和历�
   await expect(page.locator("[data-wait-context=cancelled]").first()).toContainText(action);
   await capture(page, "mission");
 
-  await page.goto("/automations");
+  await page.goto("/automations?view=waits");
   const history = page.locator("[data-mission-waits]");
-  await history.locator("summary").filter({ hasText: `已结束的等待 · ${LATER + 1}` }).click();
+  await history.getByRole("radio", { name: `已结束 ${LATER + 1}` }).click();
   await expect(history.locator("[data-wait-context=cancelled]")).toHaveCount(50);
   await history.getByRole("button", { name: `更早的 ${LATER - 49} 条` }).click();
   await expect(history.locator("[data-wait-context=cancelled]")).toHaveCount(LATER + 1);

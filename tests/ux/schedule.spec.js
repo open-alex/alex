@@ -64,7 +64,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(it).toContainText("你说的：「提醒我 3 小时后喝水");
       await expect(it).toContainText(/下次 (今天|明天) \d\d:\d\d/);
       await expect(it).not.toContainText("档位");
-      await expect(button(it, "停用")).toBeVisible();
+      await expect(it.getByRole("switch", { name: "启用 喝水" })).toBeChecked();
       await fits(page);
       await capture(page, "row");
       await button(page, "编辑 喝水").click();
@@ -162,8 +162,8 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(receipt(page)).toContainText("已停用定时「看新提交」（每天 08:30），不会再自己开始。");
       await capture(page, "canceled");
       await page.goto("/automations");
-      await expect(it).toContainText("未启用");
-      await expect(button(it, "启用")).toBeVisible();
+      await expect(it.getByRole("switch", { name: "启用 看新提交" })).not.toBeChecked();
+      await expect(page.getByRole("heading", { name: "先停着" })).toBeVisible();
     });
   });
 

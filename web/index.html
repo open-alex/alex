@@ -12,7 +12,7 @@
         const dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
         const mode = dark ? "dark" : "light";
         const bg = JSON.parse(localStorage.getItem("alex-skin-" + mode))?.skin?.background;
-        document.documentElement.style.setProperty("--launch-bg", /^#[0-9a-f]{6}$/i.test(bg) ? bg : dark ? "#181818" : "#FFFFFF");
+        document.documentElement.style.setProperty("--launch-bg", /^#[0-9a-f]{6}$/i.test(bg) ? bg : dark ? "#1A1A1B" : "#FFFFFF");
       } catch {}
     </script>
     <!-- Which styles win over which. The components from affectUI bring their own styles and each names an order, without the look. The first one counts, and React puts them behind this. -->

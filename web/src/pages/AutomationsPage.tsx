@@ -1,456 +1,225 @@
-import "@/styles/graphite.css";
-import "@/pages/preferences.css";
-import { language } from "@/i18n";
 import { t } from "@lingui/core/macro";
-import { useWorkStatus } from "@/lib/workStatus";
-import { PageHead } from "@/components/shell/PageHead";
-import { isUnread, Unread } from "@/components/Unread";
-import { WaitHistory } from "@/components/WaitContext";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Pause, Pencil, Play, Plus, Trash2, X } from "lucide-react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
-import { Link } from "wouter";
-import { api, type TriggerInfo } from "@/api/client";
-import { Badge } from "@/components/affect/badge-clean";
-import { Button } from "@/components/affect/button-clean";
-import { Card, CardContent, CardHeader } from "@/components/affect/card-clean";
-import { AlertDialog } from "@/components/affect/dialog-clean";
-import { EmptyState } from "@/components/affect/empty-state-clean";
-import { IconButton } from "@/components/affect/icon-button-clean";
-import { SegmentedControl } from "@/components/affect/segmented-control-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { useLocation } from "wouter";
+import { api, type TriggerInfo, type WaitInfo } from "@/api/client";
+import { endedWaits, joinWaits } from "@/api/waits";
 import { BudgetNotice } from "@/components/BudgetNotice";
+import { Button, Go, Jump } from "@/components/kit/button";
+import { Confirm } from "@/components/kit/dialog";
+import { Chips, Switch } from "@/components/kit/form";
+import { Flex, Stack, Text } from "@/components/kit/layout";
+import { Column, Notice, Page, Sec, useView } from "@/components/kit/page";
+import { Empty, Mark, Row, Rows, type Tone } from "@/components/kit/parts";
 import { useUnavailableTiers } from "@/components/models/availability";
-import { TriggerDrawer, type TriggerEdit } from "@/components/TriggerDrawer";
-import { ChannelLogo } from "@/components/brand/ProductLogo";
 import { formatDayTime, formatRunTime } from "@/components/models/modelUtils";
+import { toast } from "@/components/shell/Toast";
+import { TriggerDrawer, type TriggerEdit } from "@/components/TriggerDrawer";
+import { isUnread, Reading, Unread } from "@/components/Unread";
+import { WaitContext } from "@/components/WaitContext";
+import { language } from "@/i18n";
+import { useWorkStatus } from "@/lib/workStatus";
 
 // 早先能建“事件”类型，但从来没有东西会触发它，只留下手动运行和删除。
 const byHand = (tr: TriggerInfo) => !["cron", "once", "interval"].includes(tr.kind);
-
 // 到点只说一句话，不起执行器。
 const reminds = (tr: TriggerInfo) => tr.action === "remind";
-
 const UNDER_WAY = ["running", "queued", "offline"];
-
+const broke = (tr: TriggerInfo) => !!tr.last_error || tr.last_run?.status === "failed" || tr.last_run?.status === "unknown";
 // 只一次的已经过去了，排到最后，免得挡住还会来的。
-const over = (tr: TriggerInfo) => tr.kind === "once" && !tr.enabled && !!tr.last_run && !UNDER_WAY.includes(tr.last_run.status);
+const over = (tr: TriggerInfo) => tr.kind === "once" && !tr.enabled && !!tr.last_run && !UNDER_WAY.includes(tr.last_run.status) && !tr.last_error;
+const partOf = (tr: TriggerInfo) => over(tr) ? "over" : broke(tr) ? "broke" : tr.enabled && !tr.paused_by_restore && !byHand(tr) ? "on" : "off";
 
-function LastRun({ tr, now }: { tr: TriggerInfo; now: number }) {
-  const last = tr.last_run;
-  if (!last) return null;
-  const tone = last.status === "failed" || last.status === "unknown" ? "text-[var(--danger-fg)]" : UNDER_WAY.includes(last.status) ? "text-[var(--working-fg)]" : "";
+export function AutomationsPage() {
+  const [view, setView] = useView("view", ["tasks", "waits"] as const);
+  const [edit, setEdit] = useState<TriggerEdit | null>(null);
+  const triggersQ = useTriggers(), triggers = triggersQ.data;
+  const progress = useWorkStatus();
+  const qc = useQueryClient();
+  // 总开关和每个任务自己的开关分开存，恢复后各回各的。
+  const allPaused = useQuery({ queryKey: ["triggers", "paused"], queryFn: api.triggersPaused }).data;
+  const pauseAll = useMutation({
+    mutationFn: api.pauseTriggers,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["triggers"] }),
+    onError: (e: Error, pause) => toast(pause ? t`没能全部暂停：${e.message}` : t`没能全部恢复：${e.message}`, { bad: true }),
+  });
+  const tiers = useTierOptions();
+  const close = useCallback(() => setEdit(null), []);
+  const pending = progress.data?.conditions?.filter((w) => w.state === "waiting" || w.state === "paused").length;
   return (
-    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-[var(--ink-3)]" data-last-run={last.status}>
-      <span className="tabular-nums">{t`上次 ${formatDayTime(last.at, now)}`}</span>
-      <span className={tone}>{last.status === "failed" ? t`没做成：${last.words}` : last.words}</span>
-      <span aria-hidden>·</span>
-      <Link href={`/c/${last.thread_id}`} className="text-[var(--ink-2)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--ink)]">
-        {last.status === "done" && !reminds(tr) ? t`看结果` : t`看对话`}
-      </Link>
-    </div>
+    <Page name={t`自动化`} view={view} onView={(v) => setView(v as typeof view)}
+      views={[{ id: "tasks", name: t`定时任务`, n: triggers?.length }, { id: "waits", name: t`等待条件`, n: pending }]}
+      act={view === "tasks" && <Button variant="ghost" icon={<Plus />} onClick={() => setEdit({})}>{t`新建定时任务`}</Button>}
+      menu={[view === "tasks" && allPaused === false && !!triggers?.length && { label: t`全部暂停`, disabled: pauseAll.isPending, onSelect: () => pauseAll.mutate(true) }]}>
+      <Column>
+        {view === "tasks" ? (
+          <>
+            <BudgetNotice reminds />
+            {allPaused && (
+              <Notice data-triggers-paused title={t`定时任务全部暂停着`} act={<Button variant="primary" loading={pauseAll.isPending} onClick={() => pauseAll.mutate(false)}>{t`全部恢复`}</Button>}>
+                {t`一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。`}
+              </Notice>
+            )}
+            <Tasks of={triggersQ} paused={!!allPaused} onEdit={setEdit} />
+          </>
+        ) : <Waits data={progress} />}
+      </Column>
+      {edit && <TriggerDrawer {...edit} tiers={tiers} onClose={close} onSaved={(words) => toast(words)} />}
+    </Page>
   );
 }
 
-export function AutomationsPage() {
+// Refetching also moves "today" and "tomorrow" on while the page stays open.
+const useTriggers = () => useQuery({
+  queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000,
+  select: useCallback((all: TriggerInfo[]) => all.filter((tr) => tr.kind !== "condition"), []),
+});
+
+function useTierOptions() {
+  const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [], gone = useUnavailableTiers(tiers);
+  const note = (id: string) => language === "en" ? id : undefined;
+  return tiers.length
+    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, note: note(tier.id), disabled: gone.has(tier.id) }))
+    : [["fast", t`便宜快速`], ["workhorse", t`日常主力`], ["review", t`独立把关`], ["frontier", t`最强推理`]].map(([value, label]) => ({ value, label, note: note(value) }));
+}
+
+function Tasks({ of: q, paused, onEdit }: { of: ReturnType<typeof useTriggers>; paused: boolean; onEdit: (edit: TriggerEdit) => void }) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"triggers" | "feishu">("triggers");
-  const [drawer, setDrawer] = useState<TriggerEdit | null>(null);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
-
-  const [deleting, setDeleting] = useState<TriggerInfo | null>(null);
-  const [asked, setAsked] = useState(false);
-
-  // Refetching also moves "today" and "tomorrow" on while the page stays open.
-  const triggersQ = useQuery({ queryKey: ["triggers"], queryFn: api.triggers, refetchInterval: 60_000 });
-  const tiersQ = useQuery({ queryKey: ["tiers"], queryFn: api.tiers });
-  const projectsQ = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const feishuStQ = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus });
-
-  // 总开关和每个任务自己的开关分开存，恢复后各回各的。
-  const allPaused = useQuery({ queryKey: ["triggers", "paused"], queryFn: api.triggersPaused }).data;
-
-  const closeDrawer = useCallback(() => setDrawer(null), []);
-
-  const flash = (msg: string) => {
-    setActionMsg(msg);
-    window.setTimeout(() => setActionMsg((prev) => (prev === msg ? null : prev)), 2500);
-  };
-
-  const fireMut = useMutation({
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects }).data;
+  const tierNames = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers;
+  const [deleting, setDeleting] = useState<TriggerInfo>(), [asked, setAsked] = useState(false);
+  const again = () => void qc.invalidateQueries({ queryKey: ["triggers"] });
+  const fire = useMutation({
     mutationFn: (id: string) => api.fireTrigger(id),
     onSuccess: (res) => {
-      void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(reminds(res.trigger) ? t`已提醒「${res.trigger.name}」` : !res.coalesced ? t`开始运行「${res.trigger.name}」` : res.again ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
+      again();
+      toast(reminds(res.trigger) ? t`已提醒「${res.trigger.name}」` : !res.coalesced ? t`开始运行「${res.trigger.name}」` : res.again ? t`上一轮还没跑完，等它做完再跑一次` : t`上一轮还没跑完，没有再开一轮`);
     },
-    onError: (e: Error) => setActionMsg(t`没跑成：${e.message}`),
+    onError: (e: Error) => toast(t`没跑成：${e.message}`, { bad: true }),
   });
-
-  const toggleMut = useMutation({
+  const turn = useMutation({
     mutationFn: (tr: TriggerInfo) => api.updateTrigger(tr.id, { enabled: !tr.enabled }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["triggers"] });
-    },
-    onError: (e: Error, tr) => {
-      if (tr.enabled) setActionMsg(e.message);
-      else setDrawer({ trigger: tr, then: "enable", problem: e.message });
-    },
+    onSuccess: again,
+    onError: (e: Error, tr) => tr.enabled ? toast(e.message, { bad: true }) : onEdit({ trigger: tr, then: "enable", problem: e.message }),
   });
-
-  const pauseAllMut = useMutation({
-    mutationFn: api.pauseTriggers,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["triggers"] }),
-    onError: (e: Error, pause) => setActionMsg(pause ? t`没能全部暂停：${e.message}` : t`没能全部恢复：${e.message}`),
-  });
-
-  const resumeMut = useMutation({
+  const resume = useMutation({
     mutationFn: (tr: TriggerInfo) => api.resumeTrigger(tr.id),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(t`已恢复`);
-    },
-    onError: (e: Error, tr) => setDrawer({ trigger: tr, then: "resume", problem: e.message }),
+    onSuccess: () => { again(); toast(t`已恢复`); },
+    onError: (e: Error, tr) => onEdit({ trigger: tr, then: "resume", problem: e.message }),
   });
-
-  const deleteMut = useMutation({
-    mutationFn: (tr: TriggerInfo) => api.deleteTrigger(tr.id),
-    onSuccess: (_, tr) => {
-      void qc.invalidateQueries({ queryKey: ["triggers"] });
-      flash(t`已删掉「${tr.name}」`);
-    },
-  });
-  const askToDelete = (tr: TriggerInfo) => {
-    deleteMut.reset();
-    setDeleting(tr);
-    setAsked(true);
+  if (isUnread(q)) return <Unread of={q} />;
+  if (!q.data) return <Reading of={q} />;
+  if (!q.data.length) {
+    return (
+      <Empty icon={<CalendarClock />} title={t`还没有定时任务`} note={t`在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。`}
+        action={<Button icon={<Plus />} onClick={() => onEdit({})}>{t`新建定时任务`}</Button>} />
+    );
+  }
+  const now = q.dataUpdatedAt, restored = q.data.filter((tr) => tr.paused_by_restore && !byHand(tr)).length;
+  const row = (tr: TriggerInfo) => {
+    const held = tr.paused_by_restore && !byHand(tr), next = tr.enabled && !paused && !held && tr.next_run_at && Date.parse(tr.next_run_at) > Date.now();
+    const tone: Tone = broke(tr) ? "bad" : partOf(tr) === "on" ? tr.last_run && UNDER_WAY.includes(tr.last_run.status) ? "live" : "good" : "calm";
+    return (
+      <Row key={tr.id} title={tr.name} hooks={{ "data-trigger-row": tr.name }} note={<About tr={tr} now={now} next={next ? formatRunTime(tr.next_run_at, now) : ""} project={projects?.find((p) => p.id === tr.project_id)?.name} tier={tierNames?.find((x) => x.id === (tr.tier || "fast"))?.name} />}
+        lead={<Mark tone={tone} dashed={partOf(tr) === "off"} value={partOf(tr) === "over" ? 1 : undefined} />}
+        value={byHand(tr) ? t`不会自动运行` : held ? t`先停着` : over(tr) ? reminds(tr) ? t`已提醒` : t`已跑完` : undefined}
+        control={[held
+          ? <Button loading={resume.isPending && resume.variables.id === tr.id} onClick={() => resume.mutate(tr)}>{t`恢复`}</Button>
+          : <Button disabled={fire.isPending || paused} onClick={() => fire.mutate(tr.id)}>{reminds(tr) ? t`现在提醒一次` : t`现在跑一次`}</Button>,
+          !held && !byHand(tr) && <Switch label={t`启用 ${tr.name}`} checked={tr.enabled} disabled={turn.isPending} onChange={() => turn.mutate(tr)} />]}
+        onOpen={byHand(tr) ? undefined : () => onEdit({ trigger: tr })} opens={t`编辑 ${tr.name}`}
+        menu={[!byHand(tr) && { label: t`编辑`, onSelect: () => onEdit({ trigger: tr }) }, { label: t`删掉`, danger: true, divider: !byHand(tr), onSelect: () => { setDeleting(tr); setAsked(true); } }]} />
+    );
   };
-
-  const toggleFeishuRunMut = useMutation({
-    mutationFn: (running: boolean) => (running ? api.stopFeishu() : api.startFeishu()),
-    onError: (e: Error) => setActionMsg(t`切换监听失败，${e.message}`),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["feishuStatus"] });
-    },
-  });
-
-  const triggers = (triggersQ.data ?? []).filter(trigger => trigger.kind !== "condition").sort((a, b) => Number(over(a)) - Number(over(b)));
-  const progress = useWorkStatus();
-  const tiers = tiersQ.data?.tiers ?? [];
-  const pausedRestoreCount = triggers.filter((tr) => tr.paused_by_restore && !byHand(tr)).length;
-  const feishuRunning = feishuStQ.data?.running ?? false;
-
-  const disabledTiers = useUnavailableTiers(tiers);
-  const tierOptions = tiers.length > 0
-    ? tiers.map((tier) => ({ value: tier.id, label: tier.is_default ? t`${tier.name} · 默认` : tier.name, description: language === "en" ? tier.id : undefined, disabled: disabledTiers.has(tier.id) }))
-    : [
-        { value: "fast", label: t`便宜快速`, description: language === "en" ? "fast" : undefined },
-        { value: "workhorse", label: t`日常主力`, description: language === "en" ? "workhorse" : undefined },
-        { value: "review", label: t`独立把关`, description: language === "en" ? "review" : undefined },
-        { value: "frontier", label: t`最强推理`, description: language === "en" ? "frontier" : undefined },
-      ];
-
+  const part = (id: ReturnType<typeof partOf>, name: string, note?: string) => {
+    const list = q.data.filter((tr) => partOf(tr) === id);
+    return !!list.length && <Sec name={name} note={note}>{list.map(row)}</Sec>;
+  };
   return (
-    <div className="graphite-page preferences-page automations-page flex min-h-0 min-w-0 flex-1 flex-col">
-      <PageHead path="/automations" name={t`自动化与渠道`} note={triggersQ.data && <Badge size="sm" className="hidden shrink-0 sm:inline-flex">{t`${triggers.length} 个定时任务`}</Badge>}>
-        <div className="hidden sm:block">
-          <SegmentedControl
-            size="sm"
-            kind="tabs"
-            variant="underline"
-            value={tab}
-            onChange={(v) => setTab(v as "triggers" | "feishu")}
-            options={[
-              { value: "triggers", label: t`定时任务` },
-              { value: "feishu", label: t`飞书` },
-            ]}
-          />
-        </div>
-        {tab === "triggers" && triggers.length > 0 && (
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-            onClick={() => setDrawer({})}
-          >
-            <span className="hidden sm:inline">{t`新建定时任务`}</span>
-            <span className="sm:hidden">{t`新建`}</span>
-          </Button>
-        )}
-      </PageHead>
+    <>
+      {restored > 0 && <Notice title={t`${restored} 个定时任务是从备份恢复的，先停着`}>{t`确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。`}</Notice>}
+      {part("broke", t`没跑成`)}
+      {part("on", paused ? t`恢复后会运行` : t`运行中`)}
+      {part("off", t`先停着`)}
+      {part("over", t`已经跑完`, t`只跑一次的，改个时间就会再来`)}
+      <Flex className="k-head"><FeishuState /></Flex>
+      <Confirm open={asked} onOpenChange={setAsked} danger title={t`删掉「${deleting?.name ?? ""}」？`} note={t`以后不再运行。它跑过的对话都还在。`} yes={t`删掉`}
+        onYes={async () => {
+          try { await api.deleteTrigger(deleting!.id); } catch (e) { throw new Error(t`没删掉：${(e as Error).message}`); }
+          again();
+          toast(t`已删掉「${deleting!.name}」`);
+        }} />
+    </>
+  );
+}
 
-      <div className="page-body">
-        <div className="preferences-body mx-auto flex max-w-[1020px] flex-col gap-5">
-          {/* Mobile tab switcher */}
-          <div className="sm:hidden">
-            <SegmentedControl
-              size="sm"
-              kind="tabs"
-              variant="underline"
-              fullWidth
-              value={tab}
-              onChange={(v) => setTab(v as "triggers" | "feishu")}
-              options={[
-                { value: "triggers", label: t`定时任务`, count: triggersQ.data && triggers.length },
-                { value: "feishu", label: t`飞书` },
-              ]}
-            />
-          </div>
+/** 什么时候跑、做什么、谁交代的、上次怎样。 */
+function About({ tr, now, next, project, tier }: { tr: TriggerInfo; now: number; next: string; project?: string; tier?: string }) {
+  const last = tr.last_run, facts = [
+    byHand(tr) ? tr.event_topic : tr.when,
+    next && t`下次 ${next}`,
+    !reminds(tr) && tr.project_id && (project ?? t`项目`),
+    !reminds(tr) && (tier ?? tr.tier),
+    reminds(tr) ? t`已提醒 ${tr.run_count} 次` : t`已运行 ${tr.run_count} 次`,
+    tr.report === "feishu" && t`做完发到飞书私聊`,
+    tr.report === "back" && !reminds(tr) && (tr.news_only ? t`有新情况才告诉你` : t`做完告诉你`),
+    tr.coalesced_count > 0 && t`上一轮没跑完，跳过 ${tr.coalesced_count} 次`,
+  ].filter(Boolean);
+  return (
+    <Stack className="gap-0.5 leading-5 tabular-nums">
+      <Text size="xs" tone="soft">{facts.join(" · ")}</Text>
+      {tr.prompt && <Text size="xs" tone="soft" clip title={tr.prompt}>{reminds(tr) ? t`到点提醒你：${tr.prompt}` : t`到点去做：${tr.prompt}`}</Text>}
+      {tr.said && <Text size="xs" tone="faint" clip data-said title={tr.said}><Jump to={`/c/${tr.thread_id}`}>{t`你说的：「${tr.said}」`}</Jump></Text>}
+      {last && (
+        <Text size="xs" tone="faint" data-last-run={last.status}>
+          {t`上次 ${formatDayTime(last.at, now)}`}{" · "}
+          <Text size="xs" tone={last.status === "failed" || last.status === "unknown" ? "bad" : UNDER_WAY.includes(last.status) ? "live" : "faint"}>{last.status === "failed" ? t`没做成：${last.words}` : last.words}</Text>{" · "}
+          <Jump to={`/c/${last.thread_id}`}>{last.status === "done" && !reminds(tr) ? t`看结果` : t`看对话`}</Jump>
+        </Text>
+      )}
+      {tr.waiting && <Text size="xs" tone="warn">{tr.waiting}</Text>}
+      {tr.last_error && <Text size="xs" tone="bad">{tr.last_error}</Text>}
+    </Stack>
+  );
+}
 
-          {actionMsg && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--sunken)] px-3.5 py-2 text-[12.5px] text-[var(--ink-2)]">
-              <span>{actionMsg}</span>
-              <IconButton label={t`关闭提示`} size="sm" onClick={() => setActionMsg(null)} icon={<X className="size-3.5" strokeWidth={1.75} />} />
-            </div>
-          )}
+/** 结果能不能到手机上，就看飞书连着没有。连接本身在飞书那一页管。 */
+function FeishuState() {
+  const q = useQuery({ queryKey: ["feishuStatus"], queryFn: api.feishuStatus }), at = q.data;
+  const words = at ? at.running ? t`飞书监听中，结果能发到私聊` : at.last_error ? t`飞书异常：${at.last_error}` : at.configured ? t`飞书已停止` : t`飞书未接入，结果只在网页看得到` : isUnread(q) ? t`没读到飞书状态` : "";
+  return !!words && <><Text size="xs" tone={at && !at.running && at.configured ? "warn" : "soft"}>{words}</Text><Go to="/channels" size="xs">{t`飞书设置`}</Go></>;
+}
 
-          {tab === "triggers" ? (
-            <>
-              <BudgetNotice reminds />
-              {allPaused && (
-                <div role="status" data-triggers-paused className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-                  <div className="min-w-[200px] flex-1">
-                    <div className="font-semibold text-[var(--attention-fg)]">{t`定时任务全部暂停着`}</div>
-                    <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{t`一个都不会开始。恢复后各自回到原来的开关，这期间过了的点不补；已经开始的那一轮照常做完。`}</div>
-                  </div>
-                  <Button variant="primary" size="sm" loading={pauseAllMut.isPending} onClick={() => pauseAllMut.mutate(false)}>{t`全部恢复`}</Button>
-                </div>
-              )}
-              {pausedRestoreCount > 0 && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-[var(--attention-fg)]">
-                      {t`${pausedRestoreCount} 个定时任务是从备份恢复的，先停着`}</div>
-                    <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">{t`确认原来那台电脑不再运行它们，再逐个点「恢复」，免得同一件事做两遍。`}</div>
-                  </div>
-                </div>
-              )}
-
-              <Card>
-                <CardHeader
-                  title={t`定时任务`}
-                  description={t`到点提醒你，或者自己去做。在对话里说一声就能定，也能取消。`}
-                  action={allPaused === false && triggers.length > 0 && (
-                    <Button variant="ghost" size="sm" className="whitespace-nowrap" icon={<Pause className="size-3" strokeWidth={1.75} />} loading={pauseAllMut.isPending} onClick={() => pauseAllMut.mutate(true)}>{t`全部暂停`}</Button>
-                  )}
-                />
-                <CardContent>
-                  {triggersQ.isLoading ? (
-                    <div className="flex items-center gap-2 py-4 text-[var(--ink-3)]"><Spinner size={14} />{" "}{t`正在加载…`}</div>
-                  ) : isUnread(triggersQ) ? (
-                    <Unread of={triggersQ} />
-                  ) : triggers.length === 0 ? (
-                    <EmptyState
-                      bare
-                      title={t`还没有定时任务`}
-                      text={t`在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。`}
-                      action={
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          icon={<Plus className="size-3.5" strokeWidth={1.75} />}
-                          onClick={() => setDrawer({})}
-                        >{t`新建定时任务`}</Button>
-                      }
-                    />
-                  ) : (
-                    <div className="divide-y divide-[var(--hairline)]">
-                      {triggers.map((tr: TriggerInfo) => (
-                        <div
-                          key={tr.id}
-                          className="flex flex-wrap items-center justify-between gap-4 py-4 max-md:gap-2"
-                          data-trigger-row={tr.name}
-                        >
-                          <div className="min-w-0 flex-1 max-md:basis-full">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[13.5px] font-semibold text-[var(--ink)]">{tr.name}</span>
-                              <span className={`text-[12px] text-[var(--ink-2)] ${byHand(tr) || tr.when === tr.schedule_expr ? "font-mono" : "tabular-nums"}`}>
-                                {byHand(tr) ? tr.event_topic : tr.when}
-                              </span>
-                              {byHand(tr) ? (
-                                <Badge size="sm" tone="neutral" dot>{t`不会自动运行`}</Badge>
-                              ) : tr.paused_by_restore ? (
-                                <Badge size="sm" tone="warning" dot>{t`已暂停`}</Badge>
-                              ) : tr.enabled ? (
-                                <Badge size="sm" tone="success" dot>{t`启用`}</Badge>
-                              ) : over(tr) ? (
-                                <Badge size="sm" tone="neutral" dot>{reminds(tr) ? t`已提醒` : t`已跑完`}</Badge>
-                              ) : (
-                                <Badge size="sm" tone="neutral" dot>{t`未启用`}</Badge>
-                              )}
-                            </div>
-                            {tr.prompt && (
-                              <p className="m-0 mt-1 truncate text-[12px] text-[var(--ink-2)]" title={tr.prompt}>
-                                {reminds(tr) ? t`到点提醒你：${tr.prompt}` : t`到点去做：${tr.prompt}`}
-                              </p>
-                            )}
-                            {tr.said && (
-                              <p className="m-0 mt-1 flex min-w-0 text-[12px] text-[var(--ink-3)]" title={tr.said} data-said>
-                                <Link href={`/c/${tr.thread_id}`} className="truncate text-inherit underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--ink)]">
-                                  {t`你说的：「${tr.said}」`}
-                                </Link>
-                              </p>
-                            )}
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--ink-3)]">
-                              {tr.project_id && !reminds(tr) && (
-                                <>
-                                  <span>{projectsQ.data?.find((p) => p.id === tr.project_id)?.name ?? t`项目`}</span>
-                                  <span>·</span>
-                                </>
-                              )}
-                              {!reminds(tr) && (
-                                <>
-                                  <span>{t`档位 ${tiers.find((x) => x.id === (tr.tier || "fast"))?.name ?? (tr.tier || "fast")}`}</span>
-                                  <span>·</span>
-                                </>
-                              )}
-                              <span className="tabular-nums">{reminds(tr) ? t`已提醒 ${tr.run_count} 次` : t`已运行 ${tr.run_count} 次`}</span>
-                              {tr.enabled && !allPaused && !tr.paused_by_restore && tr.next_run_at && new Date(tr.next_run_at).getTime() > Date.now() && (
-                                <>
-                                  <span>·</span>
-                                  <span>{t`下次 ${formatRunTime(tr.next_run_at, triggersQ.dataUpdatedAt)}`}</span>
-                                </>
-                              )}
-                              {tr.report === "feishu" && (
-                                <>
-                                  <span>·</span>
-                                  <span>{t`做完发到飞书私聊`}</span>
-                                </>
-                              )}
-                              {tr.report === "back" && !reminds(tr) && (
-                                <>
-                                  <span>·</span>
-                                  <span>{tr.news_only ? t`有新情况才告诉你` : t`做完告诉你`}</span>
-                                </>
-                              )}
-                              {tr.coalesced_count > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span className="tabular-nums">{t`上一轮没跑完，跳过 ${tr.coalesced_count} 次`}</span>
-                                </>
-                              )}
-                            </div>
-                            <LastRun tr={tr} now={triggersQ.dataUpdatedAt} />
-                            {tr.waiting && <p className="m-0 mt-1 break-words text-[12px] text-[var(--attention-fg)]">{tr.waiting}</p>}
-                            {tr.last_error && <p className="m-0 mt-1 break-words text-[12px] text-[var(--danger-fg)]">{tr.last_error}</p>}
-                          </div>
-
-                          <div className="trigger-actions flex flex-wrap items-center gap-1.5">
-                            {tr.paused_by_restore && !byHand(tr) ? (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                className="whitespace-nowrap"
-                                disabled={resumeMut.isPending}
-                                onClick={() => resumeMut.mutate(tr)}
-                              >{t`恢复`}</Button>
-                            ) : (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  className="whitespace-nowrap"
-                                  icon={<Play className="size-3" strokeWidth={1.75} />}
-                                  disabled={fireMut.isPending || allPaused}
-                                  onClick={() => fireMut.mutate(tr.id)}
-                                >{reminds(tr) ? t`现在提醒一次` : t`现在跑一次`}</Button>
-                                {!byHand(tr) && (
-                                  <Button variant="ghost" size="sm" className="whitespace-nowrap" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(tr)}>
-                                    {tr.enabled ? t({ message: "停用", context: "按钮" }) : t({ message: "启用", context: "按钮" })}
-                                  </Button>
-                                )}
-                              </>
-                            )}
-                            {!byHand(tr) && (
-                              <IconButton
-                                label={t`编辑 ${tr.name}`}
-                                size="sm"
-                                onClick={() => setDrawer({ trigger: tr })}
-                                icon={<Pencil className="size-3.5" strokeWidth={1.75} />}
-                              />
-                            )}
-                            <IconButton
-                              label={t`删除 ${tr.name}`}
-                              size="sm"
-                              onClick={() => askToDelete(tr)}
-                              icon={<Trash2 className="size-3.5" strokeWidth={1.75} />}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-              <WaitHistory data={progress.data} />
-              {progress.isError && <p role="alert">{t`事项等待暂时无法读取，请刷新重试。`}</p>}
-            </>
-          ) : (
-            <div className="preferences-body max-w-[560px]">
-              {/* Feishu: Feishu IM Connector summary -> single source of truth at /channels */}
-              <Card className="flex flex-col">
-                <CardHeader
-                  icon={<ChannelLogo channel="feishu" size="md" variant="tile" />}
-                  title={t`飞书 / Lark 渠道`}
-                  description={t`在「渠道」页连接和管理飞书。`}
-                  action={
-                    <Badge
-                      size="sm"
-                      tone={feishuRunning ? "success" : feishuStQ.data?.last_error ? "danger" : "neutral"}
-                      dot
-                    >
-                      {feishuRunning ? t`运行中` : feishuStQ.data?.last_error ? t`异常` : feishuStQ.data?.configured ? t`已停止` : feishuStQ.data ? t`未接入` : isUnread(feishuStQ) ? t`没读到` : t`加载中…`}
-                    </Badge>
-                  }
-                />
-                <CardContent className="flex flex-1 flex-col justify-between gap-4">
-                  <div className="flex flex-col gap-3 text-[12.5px] text-[var(--ink-2)]">
-                    {feishuStQ.data?.last_error && (
-                      <div className="rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-2 text-[12px] text-[var(--danger-fg)]">
-                        {feishuStQ.data.last_error}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="shrink-0 whitespace-nowrap"
-                      disabled={toggleFeishuRunMut.isPending || (!feishuRunning && !feishuStQ.data?.configured)}
-                      onClick={() => toggleFeishuRunMut.mutate(feishuRunning)}
-                    >
-                      {feishuRunning ? t`停止监听` : t`启动监听`}
-                    </Button>
-                    <a
-                      href="/channels"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 text-[12.5px] font-medium text-[var(--on-primary)] no-underline hover:bg-[var(--primary-hover)]"
-                    >{t`去「渠道」页`}</a>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <AlertDialog
-        open={asked}
-        onOpenChange={setAsked}
-        title={t`删掉「${deleting?.name ?? ""}」？`}
-        description={t`以后不再运行。它跑过的对话都还在。`}
-        cancelLabel={t`取消`}
-        confirmLabel={t`删掉`}
-        danger
-        onConfirm={async () => {
-          if (deleting) await deleteMut.mutateAsync(deleting);
-        }}
-      >
-        {deleteMut.isError && <p role="alert" className="m-0 text-[12.5px] text-[var(--danger-fg)]">{t`没删掉：${deleteMut.error.message}`}</p>}
-      </AlertDialog>
-
-      {drawer && <TriggerDrawer {...drawer} tiers={tierOptions} onClose={closeDrawer} onSaved={flash} />}
-    </div>
+const PENDING = ["waiting", "paused"];
+/** 事项在等的条件，和事项里写的是同一份记录。结束了的展开才往前读。 */
+function Waits({ data: progress }: { data: ReturnType<typeof useWorkStatus> }) {
+  const [, navigate] = useLocation(), data = progress.data;
+  const [show, setShow] = useView("state", ["waiting", "paused", "ended"] as const);
+  const earlier = useInfiniteQuery({
+    queryKey: ["waits", "all"],
+    queryFn: ({ pageParam }) => endedWaits(pageParam ? { before: pageParam } : {}),
+    enabled: show === "ended" && !!data?.older_waits,
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next || undefined,
+  });
+  if (isUnread(progress)) return <Unread of={progress} />;
+  if (!data) return <Reading of={progress} />;
+  const all = joinWaits(data.conditions, earlier.data?.pages.flatMap((page) => page.waits));
+  const ended = all.filter((w) => !PENDING.includes(w.state)), total = Math.max(ended.length, data.ended_waits ?? 0);
+  const list = show === "ended" ? ended : all.filter((w) => w.state === show);
+  const count = (state: string) => all.filter((w) => w.state === state).length;
+  const row = (w: WaitInfo) => <Row key={w.id} title={w.title} opens={t`打开事项 ${w.title}`} onOpen={() => navigate("/missions/" + w.mission_id)} note={<WaitContext wait={w} compact links />} />;
+  return (
+    <Stack className="gap-4" data-mission-waits>
+      <Flex wrap className="justify-between">
+        <Chips label={t`等待状态`} value={show} onChange={setShow} of={[{ value: "waiting", label: t`等待中 ${count("waiting")}` }, { value: "paused", label: t`已暂停 ${count("paused")}` }, { value: "ended", label: t`已结束 ${total}` }]} />
+        <Text size="xs" tone="faint">{t`条件满足后只唤醒一次`}</Text>
+      </Flex>
+      {list.length ? <Rows label={t`等待条件`}>{list.map(row)}</Rows>
+        : earlier.isFetching ? <Reading of={earlier} />
+        : <Empty title={show === "waiting" ? t`现在没有在等的条件` : show === "paused" ? t`没有暂停着的等待` : t`还没有结束的等待`} note={show === "waiting" ? t`在对话里说「等某件事做完再继续」，或在事项里登记，就会出现在这里。` : undefined} />}
+      {show === "ended" && earlier.hasNextPage && <Flex className="k-head"><Button variant="ghost" loading={earlier.isFetchingNextPage} onClick={() => void earlier.fetchNextPage()}>{t`更早的 ${Math.max(0, total - ended.length)} 条`}</Button></Flex>}
+    </Stack>
   );
 }

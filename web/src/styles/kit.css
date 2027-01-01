@@ -1,0 +1,141 @@
+/* The look of components/ui (shadcn/ui) and components/kit. Rules and reasons: docs/design/ui-kit.md.
+   Grounds differ in lightness, not in boxes: rail, pane, content, raised. Colors come from lib/skin.ts as --skin-*. */
+@custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --sc-background: var(--surface); --sc-foreground: var(--ink);
+  --sc-card: var(--skin-raise); --sc-card-foreground: var(--ink);
+  --sc-popover: var(--skin-pop); --sc-popover-foreground: var(--ink);
+  --sc-primary: var(--primary); --sc-primary-foreground: var(--on-primary);
+  --sc-secondary: var(--skin-panel); --sc-secondary-foreground: var(--ink);
+  --sc-muted: var(--skin-panel); --sc-muted-foreground: var(--ink-2);
+  --sc-accent: var(--skin-panel); --sc-accent-foreground: var(--ink);
+  --sc-destructive: var(--danger); --sc-border: var(--skin-rule); --sc-input: var(--skin-strong); --sc-ring: var(--ink-3);
+  --sc-chart-1: #4a7bd8; --sc-chart-2: #c9734f;
+}
+@theme inline {
+  --color-background: var(--sc-background); --color-foreground: var(--sc-foreground);
+  --color-card: var(--sc-card); --color-card-foreground: var(--sc-card-foreground);
+  --color-popover: var(--sc-popover); --color-popover-foreground: var(--sc-popover-foreground);
+  --color-primary: var(--sc-primary); --color-primary-foreground: var(--sc-primary-foreground);
+  --color-secondary: var(--sc-secondary); --color-secondary-foreground: var(--sc-secondary-foreground);
+  --color-muted: var(--sc-muted); --color-muted-foreground: var(--sc-muted-foreground);
+  --color-accent: var(--sc-accent); --color-accent-foreground: var(--sc-accent-foreground);
+  --color-destructive: var(--sc-destructive); --color-border: var(--sc-border); --color-input: var(--sc-input); --color-ring: var(--sc-ring);
+  --color-chart-1: var(--sc-chart-1); --color-chart-2: var(--sc-chart-2);
+  --color-ok: var(--success-fg); --color-warn: var(--attention-fg); --color-bad: var(--danger-fg); --color-live: var(--working-fg);
+  --color-dot-ok: var(--skin-dot-ok); --color-dot-warn: var(--skin-dot-warn); --color-dot-bad: var(--skin-dot-bad); --color-dot-live: var(--skin-dot-live);
+  --color-rail: var(--skin-rail); --color-pane: var(--skin-pane); --color-raise: var(--skin-raise);
+  --color-fill: var(--skin-fill); --color-fill-2: var(--skin-fill-2); --color-faint: var(--skin-quiet); --color-ctl: var(--skin-ctl); --color-line: var(--skin-line);
+}
+
+/* Measured in pixels: the page's 13.5px root would shrink everything that shadcn/ui gives in rem. */
+@layer base {
+  :where(.kit, [data-slot]) {
+    --spacing: 4px;
+    --text-xs: 13px; --text-sm: 14px; --text-base: 15px; --text-lg: 17px; --text-xl: 20px; --text-2xl: 24px;
+    --radius-sm: 6px; --radius-md: 8px; --radius-lg: 10px; --radius-xl: 14px;
+    --container-xs: 320px; --container-sm: 440px; --container-md: 480px; --container-lg: 560px; --container-2xl: 672px; --container-3xl: 800px; --container-5xl: 1040px;
+    border-color: var(--sc-border);
+    outline-color: color-mix(in srgb, var(--sc-ring) 50%, transparent);
+  }
+  :where(.kit, .kit *) { border-color: var(--sc-border); }
+}
+.kit { font-feature-settings: "cv11", "ss03"; }
+.kit .lucide, [data-slot] .lucide { stroke-width: 1.65; }
+/* Chinese strokes do not survive being thinned on white. */
+[data-theme="light"] :is(.kit, [data-slot]) { -webkit-font-smoothing: auto; }
+
+/* Controls: one corner (6px), one hairline. */
+:is([data-slot="button"], [data-slot="select-trigger"], [data-slot="input-group"], [data-slot="input"], [data-slot="textarea"]) { border-radius: 6px; }
+:is([data-slot="select-trigger"], [data-slot="input-group"], [data-slot="input"], [data-slot="textarea"]) { border: 1px solid var(--skin-line); background: var(--skin-ctl); }
+[data-slot="select-trigger"]:hover { background: var(--skin-fill-2); }
+:is([data-slot="button"], [data-slot="select-trigger"], [data-slot="input"], [data-slot="textarea"]):focus-visible, [data-slot="input-group"]:focus-within { border-color: var(--sc-ring); }
+[data-slot="input-group"] :is([data-slot="input-group-control"], [data-slot="button"]) { border: 0; background: none; }
+
+/* Three buttons and no more: filled (one to a block), a fine edge, and words only. */
+[data-slot="button"] { font-weight: 500; }
+[data-variant="outline"][data-size], [data-variant="secondary"][data-size] {
+  border: 1px solid color-mix(in srgb, var(--sc-foreground) 6%, transparent); background: var(--skin-fill);
+  color: color-mix(in srgb, var(--sc-foreground) 90%, transparent); font-weight: 400; box-shadow: none;
+}
+[data-theme="light"] :is([data-variant="outline"], [data-variant="secondary"])[data-size] { border-color: var(--skin-line); background: var(--skin-pop); }
+:is([data-variant="outline"], [data-variant="secondary"])[data-size]:hover { background: var(--skin-fill-2); }
+[data-theme="light"] :is([data-variant="outline"], [data-variant="secondary"])[data-size]:hover { background: var(--skin-panel); }
+[data-variant="ghost"][data-size] { border-width: 0; font-weight: 400; color: color-mix(in srgb, var(--sc-foreground) 82%, transparent); }
+[data-variant="ghost"][data-size]:not([data-size^="icon"]) { padding-inline: 8px; }
+[data-variant="ghost"][data-size^="icon"] { color: var(--sc-muted-foreground); }
+[data-variant="ghost"][data-size]:hover { color: var(--sc-foreground); background: var(--skin-fill); }
+
+/* Two kinds of switching look different: tabs that change the page have a line under them, filters within a page are filled. */
+[data-slot="toggle-group-item"] { border: 0; border-radius: 6px !important; font-weight: 400; }
+[data-slot="toggle-group-item"][data-state="on"] { background: var(--skin-fill-2); font-weight: 500; }
+[data-slot="toggle-group-item"][data-state="off"] { color: var(--sc-muted-foreground); }
+[data-slot="tabs-trigger"] { border: 0; border-radius: 0; background: none !important; padding-inline: 0; margin-inline-end: 18px; font-weight: 400; transition: color .12s; }
+[data-slot="tabs-trigger"][data-state="active"] { font-weight: 500; }
+[data-slot="tabs-trigger"]::after { bottom: -1px !important; height: 2px; border-radius: 1px; transform: scaleX(.5); transition: transform .18s cubic-bezier(.2, .8, .2, 1), opacity .12s; }
+[data-slot="tabs-trigger"][data-state="active"]::after { transform: none; }
+.k-tabline { box-shadow: inset 0 -1px var(--sc-border); }
+
+[data-slot="switch"][data-state="checked"] { background: #3b7bf0; }
+[data-slot="switch"][data-state="unchecked"] { background: var(--skin-fill-2); }
+[data-slot="switch"] [data-slot="switch-thumb"] { background: #fff; }
+[data-theme="light"] [data-slot="switch"] [data-slot="switch-thumb"] { box-shadow: 0 0 0 .5px rgb(0 0 0 / 12%), 0 1px 2px rgb(0 0 0 / 16%); }
+[data-slot="checkbox"]:not([data-state="checked"], [data-state="indeterminate"]) { border: 1.5px solid var(--skin-quiet); background: none; }
+[data-slot="code-block"] { border: 0; border-radius: 8px; background: var(--skin-fill); box-shadow: none; --tw-ring-shadow: none; }
+
+/* Rows: the line between two stands under the words and gives way to the row that is pointed at. */
+.k-rows > :is(.k-row, [data-slot="field"]) + :is(.k-row, [data-slot="field"])::before { content: ""; position: absolute; inset: -.5px 12px auto; height: 1px; background: var(--sc-border); transition: opacity .12s; }
+.k-rows > .k-row:hover::before, .k-rows > .k-row:hover + *::before { opacity: 0; }
+.k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) repeat(3, auto) 12px !important; }
+.k-rows [data-slot="field-label"] { font-weight: 400; }
+.k-row [data-slot="item-description"] { text-wrap: pretty; }
+/* What can be pressed within a row stands above the press of the whole row. */
+.k-row :is(details, a, input) { position: relative; z-index: 10; }
+.k-row + .k-group { margin-top: 16px; }
+.bg-pane .k-row > .k-acts > div:last-child > [data-variant="ghost"] { width: calc(100% + 8px); margin-right: -8px; }
+[data-theme="light"] .bg-pane .k-row[data-current="true"] { background: #ededf0; }
+
+/* The one block that waits for the owner is the only raised one on the page. */
+.k-next, .kit .ui-ap { border: 0 !important; border-radius: 10px !important; background: var(--skin-raise) !important; box-shadow: none !important; --tw-ring-shadow: none !important; }
+[data-theme="light"] :is(.k-next, .kit .ui-ap) { box-shadow: 0 0 0 1px rgb(0 0 0 / 11%), 0 1px 2px rgb(0 0 0 / 4%) !important; }
+.k-next [data-slot="card-footer"] { border: 0; background: none; padding-top: 0; }
+.k-next [data-slot="questionnaire-title"] { font-size: 15px; font-weight: 600; }
+.k-next [data-slot="questionnaire-choices"] { gap: 2px; margin-inline: -8px; }
+.k-next [data-slot="questionnaire-choice"] { border: 0; border-radius: 6px; background: none; padding: 9px 10px; }
+.k-next [data-slot="questionnaire-choice"]:is(:hover, [data-checked]) { background: var(--skin-fill); box-shadow: none; }
+.k-next [data-slot="questionnaire-choice-indicator"] { width: 14px; height: 14px; border: 1.5px solid var(--skin-quiet); background: none !important; }
+.k-next [data-checked] [data-slot="questionnaire-choice-indicator"] { border-color: var(--sc-foreground); }
+.k-next [data-slot="questionnaire-choice-indicator-dot"] { width: 6px; height: 6px; background: var(--sc-foreground); }
+.k-next [data-slot="questionnaire-choice-shortcut"] { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--skin-line); border-radius: 4px; background: none; color: var(--sc-muted-foreground); font-size: 11px; }
+.k-next [data-slot="questionnaire-input-wrapper"] { padding: 6px 8px 0; }
+.k-next [data-slot="questionnaire-input"] { border: 1px solid var(--skin-line); border-radius: 6px; background: var(--skin-ctl); }
+.k-next [data-slot="questionnaire-input"]:focus-visible { border-color: var(--sc-ring); }
+
+/* Two edges to a pane. A button without a ground is its words, so at an edge the words stand on it and the padding hangs over. */
+.k-tail > [data-variant="ghost"]:last-child { margin-right: -8px; }
+.k-head > [data-variant="ghost"]:first-child { margin-left: -8px; }
+/* A mark has 3px of air around it: move it out, so the dot itself stands on the edge. */
+.k-row > [data-slot="item-media"] > .k-mark, .k-group > * > .k-mark:first-child, .k-facts .k-mark:first-child, .k-next [data-slot="card-title"] > .k-mark { margin-left: -3px; }
+.k-row > [data-slot="item-media"]:has(> .k-mark) { margin-right: 3px; }
+.k-rows > .k-row > [data-slot="item-media"]:has(> .k-mark) { margin-right: 15px; }
+/* Room for the scrollbar on both sides, so the column stays in the middle whether it shows or not. */
+.k-scroll-pane { scrollbar-gutter: stable both-edges; }
+
+/* More to the side fades out; at the end of it nothing does. */
+@property --fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes k-slide { from { --fade: 36px; } to { --fade: 0px; } }
+@supports (animation-timeline: scroll(self x)) {
+  .k-slide { mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent); animation: k-slide linear; animation-timeline: scroll(self x); }
+}
+:is(.recharts-cartesian-axis-tick text, .recharts-cartesian-axis-tick-value, .recharts-cartesian-axis-tick-label text) { fill: var(--skin-quiet); font-size: 12px; }
+
+@media (max-width: 767.98px) {
+  .kit :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle-group-item"], [data-slot="input-group"]):not([data-size^="icon-x"], [data-size="xs"]) { min-height: 36px; }
+  .kit [data-slot="button"][data-size^="icon"]:not([data-size="icon-xs"]) { min-width: 36px; }
+  .kit [data-slot="tabs-list"] { height: 40px; }
+  .k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) auto !important; }
+  .k-next [data-slot="button"]:not([data-size^="icon"]) { min-height: 40px; padding-inline: 16px; }
+  .k-next .k-row { padding-block: 11px; }
+  .k-fade { mask-image: linear-gradient(to top, transparent, #000 32px); }
+}

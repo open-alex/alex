@@ -67,9 +67,9 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect.poll(async () => (await ended()).find((it) => it.id === record.id)?.state).toBe("cancelled");
     await expect(row).toHaveCount(0);
     await capture(page, "cancelled");
-    await page.goto("/automations");
+    await page.goto("/automations?view=waits");
     const history = page.locator("[data-mission-waits]");
-    await history.locator("summary").filter({ hasText: "已结束的等待" }).click();
+    await history.getByRole("radio", { name: /^已结束/ }).click();
     const previous = history.locator("[data-wait-context=cancelled]");
     await expect(previous.locator("[data-wait-original]")).toContainText(original);
     await expect(previous).toContainText(action);

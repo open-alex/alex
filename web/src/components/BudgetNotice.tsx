@@ -1,9 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
-import { Link } from "wouter";
 import { api } from "@/api/client";
-import { Button } from "@/components/affect/button-clean";
+import { Button, Go } from "@/components/kit/button";
+import { Flex, Text } from "@/components/kit/layout";
+import { Notice } from "@/components/kit/page";
 
 /** 今天还能不能花，停着的点一下接着跑。首页的那一条见 home/HomeNotices。 */
 export function useBudget() {
@@ -23,27 +23,18 @@ export function BudgetNotice({ reminds }: { reminds?: boolean }) {
   if (!b.paused) {
     if (!reminds || b.consecutive_usage_unknown < b.max_consecutive_usage_unknown) return null;
     return (
-      <p data-usage-missing className="m-0 text-[12.5px] text-[var(--ink-2)]">
+      <Text block tone="soft" size="xs" data-usage-missing>
         {b.daily_cost_limit_usd > 0
           ? t`最近连续 ${b.consecutive_usage_unknown} 轮没有报告用量，今天的花费少算了，每日上限可能拦不住。自动任务照常运行。`
           : t`最近连续 ${b.consecutive_usage_unknown} 轮没有报告用量，今天的花费少算了。自动任务照常运行。`}
-      </p>
+      </Text>
     );
   }
   return (
-    <div role="alert" data-budget-paused className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl border border-[var(--attention)]/35 bg-[var(--attention-soft)] px-4 py-3 text-[13px]">
-      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--attention-fg)]" strokeWidth={1.75} />
-      <div className="min-w-[200px] flex-1">
-        <div className="font-semibold text-[var(--attention-fg)]">{t`自动任务停着：${b.pause_reason ?? ""}`}</div>
-        <div className="mt-0.5 text-[12px] text-[var(--ink-2)]">
-          {t`定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。`}
-        </div>
-        {resume.isError && <div className="mt-1 text-[12px] text-[var(--danger-fg)]">{resume.error.message}</div>}
-      </div>
-      <div className="flex shrink-0 items-center gap-3">
-        <Link href="/telemetry" className="text-[12px] text-[var(--ink-2)] no-underline hover:underline">{t`调整上限`}</Link>
-        <Button variant="primary" size="sm" loading={resume.isPending} onClick={() => resume.mutate()}>{t`恢复自动任务`}</Button>
-      </div>
-    </div>
+    <Notice data-budget-paused tone="bad" title={t`自动任务停着：${b.pause_reason ?? ""}`}
+      act={<Flex wrap className="justify-end gap-1"><Go to="/telemetry">{t`调整上限`}</Go><Button variant="primary" loading={resume.isPending} onClick={() => resume.mutate()}>{t`恢复自动任务`}</Button></Flex>}>
+      {t`定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。`}
+      {resume.isError && <Text block size="xs" tone="bad">{resume.error.message}</Text>}
+    </Notice>
   );
 }

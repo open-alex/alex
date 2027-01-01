@@ -203,3 +203,8 @@ SOFTWARE.
 
 The remaining presets are named after the product whose look they follow. They are
 not made or endorsed by the owners of those names.
+
+shadcn/ui (https://ui.shadcn.com)
+The files in web/src/components/ui and web/src/styles/shadcn.css come from shadcn/ui
+and are MIT licensed, Copyright (c) 2023 shadcn. Full text:
+https://github.com/shadcn-ui/ui/blob/main/LICENSE.md
