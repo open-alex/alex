@@ -5,6 +5,9 @@ import { Icon } from "@/components/look/Icon";
 import { openPreview } from "@/components/preview/opened";
 import "./products.css";
 
+/** GitHub、Gitea 写 pull(s)，GitLab 写 merge_requests。 */
+const isPR = (url = "") => /\/(pulls?|merge_requests)\/\d+(?=$|[/?#])/.test(url);
+
 /** 到哪一步了，写成几个字。是 Alex 查到的还是执行器说的，差别写在 title 里。 */
 export function productState(p: Product): { text: string; tone: "good" | "busy" | "bad" | "plain" } {
   switch (p.state) {
@@ -13,7 +16,7 @@ export function productState(p: Product): { text: string; tone: "good" | "busy" 
     case "checking": return { text: t`正在检查`, tone: "busy" };
     case "failed": return { text: t`没有上成`, tone: "bad" };
     case "held": return { text: t`被扣住了`, tone: "bad" };
-    case "committed": return { text: p.known ? t`已提交` : t`说是已提交，没核对到`, tone: "plain" };
+    case "committed": return { text: !p.known ? t`说是已提交，没核对到` : isPR(p.url) ? t`已开 PR` : p.unpushed ? t`已提交，没有推送` : t`已提交`, tone: "plain" };
     case "draft": return { text: t`草稿`, tone: "plain" };
     case "in_effect": return { text: p.kind === "page" ? t`已发布` : p.kind === "change" ? t`已生效` : t`在用`, tone: "good" };
     case "dropped": return { text: t`不要了`, tone: "plain" };

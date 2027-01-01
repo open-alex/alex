@@ -45,6 +45,7 @@ func (d *Daemon) commitFacts(ctx context.Context) func(protocol.CommitAsk) (any,
 				out.Files = append(out.Files, f)
 			}
 		}
+		out.Unpushed = onlyHere(ctx, repo, commit)
 		if q.File != "" {
 			out.Diff, err = gitRun(ctx, repo, "show", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames", "--first-parent", "-m", "--format=", commit, "--", ":(top,literal)"+q.File)
 			if len(out.Diff) > maxCommitDiff {
@@ -53,4 +54,17 @@ func (d *Daemon) commitFacts(ctx context.Context) func(protocol.CommitAsk) (any,
 		}
 		return out, err
 	}
+}
+
+// onlyHere tells whether a repository that has a remote never saw the commit there. Git
+// notes what it pushed. When in doubt it is not said.
+func onlyHere(ctx context.Context, repo, commit string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	remotes, err := gitRun(ctx, repo, "remote")
+	if err != nil || strings.TrimSpace(remotes) == "" {
+		return false
+	}
+	there, err := gitRun(ctx, repo, "for-each-ref", "--count=1", "--contains="+commit, "--format=%(refname)", "refs/remotes/")
+	return err == nil && strings.TrimSpace(there) == ""
 }

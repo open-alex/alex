@@ -928,6 +928,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err := needsNote(ctx, h, req, priorSess, ownerData.Shared); err != nil {
 		return SendResult{}, err
 	}
+	ownerData.HandIn = handInHere(ctx, h, !external && h.verifiedOwner(ctx, knows), th.ID, node.ID, cwd)
 	if owner {
 		ownerData.Named, ownerData.Sends = namedRepositories(ctx, h, node.ID, cwd, req.Prompt), said == "feishu"
 	}
@@ -1589,7 +1590,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
 	healthRoutes(h, mux)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
-	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
+	projectRoutes(h, mux)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/availability", availabilityHandler(h))
 	mux.HandleFunc("/api/v1/settings/meet", h.meetHandler)

@@ -2999,5 +2999,10 @@
   "%s 在「%s」上的登录失效了": "%s is signed out on “%s”",
   "先在「%s」上登录好，再接着做": "Sign in on “%s” first, then go on",
   "「%s」上的登录失效了": "The sign-in on “%s” has expired",
-  "先在那台设备上重新登录，再%s说「继续」": "Sign in on that device again first, then %s and say “continue”"
+  "先在那台设备上重新登录，再%s说「继续」": "Sign in on that device again first, then %s and say “continue”",
+  "请写明怎么上线": "Say how it is released",
+  "怎么上线最多写 %d 个字": "How to release can have at most %d characters",
+  "请选择做完以后怎么交": "Choose what happens when work is done",
+  "请在本人网页选做完以后怎么交": "Choose what happens when work is done on your own page",
+  "这里像是写了凭据。只写它放在哪、怎么取": "This looks like a credential. Say only where it is kept and how to get it"
 }

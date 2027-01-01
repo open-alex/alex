@@ -28,6 +28,7 @@ type CommitFacts struct {
 	Added      int        `json:"added"`
 	Removed    int        `json:"removed"`
 	Diff       string     `json:"diff,omitempty"`
+	Unpushed   bool       `json:"unpushed,omitempty"` // the repository has a remote, and none is known to have the commit
 }
 
 // The kinds of things that can be made. A page shows each in its own way.

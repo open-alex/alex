@@ -1877,6 +1877,7 @@ msgstr "Move up"
 
 #: src/components/items/One.tsx
 #: src/components/items/Product.tsx
+#: src/pages/projects/Setup.tsx
 msgid "上线"
 msgstr "Live"
 
@@ -2126,6 +2127,10 @@ msgstr "Not supported"
 #: src/pages/settings/market.tsx
 msgid "不支持此启动配置，请检查地址、参数和环境变量引用"
 msgstr "Unsupported launch settings. Check the address, arguments and environment references."
+
+#: src/pages/projects/Setup.tsx
+msgid "不改了"
+msgstr "Leave as it was"
 
 #: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
@@ -2739,6 +2744,10 @@ msgstr "Tried from the top. When one is limited or offline, the next takes over"
 #: src/components/models/TierSheet.tsx
 msgid "从上往下试，限流或离线时换下一个。在命令行里写作 {0}。"
 msgstr "Tried from the top. When one is limited or offline, the next takes over. On the command line it is called {0}."
+
+#: src/pages/projects/Setup.tsx
+msgid "从下一句起照这个交"
+msgstr "Applies from your next message"
 
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
@@ -3450,6 +3459,10 @@ msgstr "For example: mbp, laptop"
 msgid "例如：发布前要核对版本号"
 msgstr "For example: check the version before a release"
 
+#: src/pages/projects/Setup.tsx
+msgid "例如：合进 main 以后运行 make deploy，再打开首页确认"
+msgstr "For example: merge into main, run make deploy, then open the home page to confirm"
+
 #: src/components/models/TierSheet.tsx
 msgid "例如：日常主力"
 msgstr "e.g. Everyday"
@@ -3475,6 +3488,7 @@ msgstr "Quick and cheap"
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/projects/Place.tsx
+#: src/pages/projects/Setup.tsx
 #: src/pages/settings/bot.tsx
 #: src/pages/settings/feishu.tsx
 #: src/pages/settings/judge.tsx
@@ -3711,6 +3725,10 @@ msgstr "Pages, pictures, code and findings show up here."
 msgid "做出来的都在，交付还差一步。"
 msgstr "Everything that was made is kept. Delivery is one step short."
 
+#: src/pages/projects/Setup.tsx
+msgid "做到"
+msgstr "Ends with"
+
 #: src/components/Products.tsx
 msgid "做好了"
 msgstr "Ready"
@@ -3748,6 +3766,10 @@ msgstr "Tells you when done"
 #: src/components/items/Next.tsx
 msgid "做完就自动开始"
 msgstr "Starts by itself once that is done"
+
+#: src/pages/projects/Setup.tsx
+msgid "做完怎么交"
+msgstr "When work is done"
 
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
@@ -4701,6 +4723,10 @@ msgstr "Everything it wrote is above. Continue picks it up from there."
 #: src/pages/settings/judge.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
+
+#: src/pages/projects/Setup.tsx
+msgid "写命令或步骤，也可以写「照仓库里某个文件做」。凭据只写放在哪，不写值。"
+msgstr "Write commands or steps, or name a file in the repository to follow. For credentials, say only where they are kept."
 
 #: src/components/TriggerDrawer.tsx
 msgid "写在你定它的那条对话里"
@@ -6055,6 +6081,10 @@ msgstr "Files only. To allow read-only text, revoke access and enable again."
 #: src/components/nodes/NodeRestart.tsx
 msgid "只换进程，通常几秒内重新连上。配对、设置和版本都不变。"
 msgstr "Only the process is replaced. It usually reconnects within seconds. Pairing, settings and version stay the same."
+
+#: src/pages/projects/Setup.tsx
+msgid "只提交"
+msgstr "Commit only"
 
 #: src/pages/projects/Setup.tsx
 msgid "只提交，不推送。"
@@ -8521,6 +8551,10 @@ msgstr "Postponed until {0}"
 msgid "已延长等待"
 msgstr "Waiting longer"
 
+#: src/components/Products.tsx
+msgid "已开 PR"
+msgstr "PR open"
+
 #: src/pages/settings/personal.tsx
 msgid "已开启归档"
 msgstr "Archiving is on"
@@ -8636,6 +8670,10 @@ msgstr "Taken over"
 #: src/components/Products.tsx
 msgid "已提交"
 msgstr "Committed"
+
+#: src/components/Products.tsx
+msgid "已提交，没有推送"
+msgstr "Committed, not pushed"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "已提交升级"
@@ -9740,6 +9778,10 @@ msgstr "Ignore"
 #: src/pages/projects/Suggest.tsx
 msgid "忽略建议"
 msgstr "Dismiss suggestion"
+
+#: src/pages/projects/Setup.tsx
+msgid "怎么上线"
+msgstr "How to release"
 
 #: src/pages/settings/connections.tsx
 msgid "怎么填"
@@ -11053,6 +11095,14 @@ msgstr "Go on with “{headerTitle}”"
 msgid "接管命令"
 msgstr "Takeover command"
 
+#: src/pages/projects/Setup.tsx
+msgid "推分支开 PR"
+msgstr "Push and open PR"
+
+#: src/pages/projects/Setup.tsx
+msgid "推对话自己的分支并开 PR，不推主分支，也不合并。那台设备要能推送这个仓库，推不上去会写明原因。"
+msgstr "Pushes the conversation's own branch and opens a PR. Never pushes the main branch and never merges. The device must be able to push to this repository. If it cannot, the answer says why."
+
 #: src/pages/settings/executors.tsx
 msgid "推理"
 msgstr "Reasoning"
@@ -11098,6 +11148,10 @@ msgid "提交仍保留在分支 {saved} 上。"
 msgstr "The commits will remain on branch {saved}."
 
 #: src/pages/projects/Setup.tsx
+msgid "提交以后照下面的办法上线，核实后告诉你在哪看。"
+msgstr "After the commit, releases it as described below, checks it and tells you where to look."
+
+#: src/pages/projects/Setup.tsx
 msgid "提交到 {branch}"
 msgstr "Commit to {branch}"
 
@@ -11108,6 +11162,10 @@ msgstr "Post reply"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "提交图"
 msgstr "Commit graph"
+
+#: src/pages/projects/Setup.tsx
+msgid "提交留在设备上的仓库里，不推送。做出的东西里写明「没有推送」。"
+msgstr "The commit stays in the repository on the device and is not pushed. The list of what was made says so."
 
 #: src/components/items/Dialogs.tsx
 msgid "提交编号"
@@ -11611,6 +11669,10 @@ msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login
 #: src/pages/knowledge/dialogs.tsx
 msgid "改好并采用"
 msgstr "Change and adopt"
+
+#: src/pages/projects/Setup.tsx
+msgid "改完、验证过、提交以后做到哪一步"
+msgstr "What happens after a change is made, checked and committed"
 
 #: src/pages/projects/Setup.tsx
 msgid "改完文件以后自动检查"
@@ -20509,6 +20571,10 @@ msgstr "The project description and its linked repositories and directories woul
 #: src/pages/projects/Setup.tsx
 msgid "项目里有 Git 目录以后才能打开。在「仓库与目录」里加一个。"
 msgstr "Automatic checks need a Git directory in the project. Add one under “Repositories and directories”."
+
+#: src/pages/projects/Setup.tsx
+msgid "项目里有 Git 目录以后才能选"
+msgstr "Available once the project has a Git directory"
 
 #: src/pages/settings/judge.tsx
 msgid "顺带做的"

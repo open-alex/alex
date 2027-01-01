@@ -176,7 +176,7 @@ func commitOf(ctx context.Context, h *Hub, sess domain.Session, said saidProduct
 		p.State = store.ProductCommitted
 	}
 	if err == nil && facts.Commit != "" {
-		p.Commit, p.Repo, p.Known = facts.Commit, facts.Repository, true
+		p.Commit, p.Repo, p.Known, p.Unpushed = facts.Commit, facts.Repository, true, facts.Unpushed
 		p.Files, p.Count, p.Added, p.Removed = facts.Files, facts.Count, facts.Added, facts.Removed
 	}
 	return nil
