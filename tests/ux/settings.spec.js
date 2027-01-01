@@ -324,6 +324,12 @@ test.describe("设置分类入口", () => {
         await expect(main.getByRole("tabpanel", { name: part, exact: true })).not.toBeEmpty();
         expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth), part).toBeLessThanOrEqual(1);
       }
+      if (group === "系统") {
+        await main.getByRole("tab", { name: "备份", exact: true }).click();
+        await main.getByRole("button", { name: "高级：备份哪些文件" }).or(main.getByText("高级：备份哪些文件")).first().click();
+        await expect(main.getByLabel("备份哪些文件", { exact: true })).toContainText(/包含：.*alex\.db/);
+        await expect(main).toContainText("litestream");
+      }
       await capture(page, "group-" + Object.keys(groups).indexOf(group) + "-" + width);
     }
     await settingsSection(page, "profile", "个人档案");
