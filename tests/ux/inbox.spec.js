@@ -133,7 +133,7 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
       await expect(button(here(page, "乙："), "批准")).toBeEnabled();
       expect(await pending(request), "没有误批").toHaveLength(1);
       await button(here(page, "乙："), "批准").click();
-      await expect(count(page, "needs")).toHaveCount(0);
+      await expect(here(page), "回执看完收走了，清单才算空").toHaveCount(0);
 
       await approval("丙", 1);
       await needs(page, 1);
