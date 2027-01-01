@@ -1,18 +1,24 @@
 import { t } from "@lingui/core/macro";
-import { Bot, Contact, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import { useState, type ComponentType } from "react";
-import { Redirect, useLocation, useSearch } from "wouter";
+import { Redirect, useLocation, useParams, useSearch } from "wouter";
 import { Find } from "@/components/kit/form";
 import { Text } from "@/components/kit/layout";
 import { Detail, Page, Split, Tabs, Tools } from "@/components/kit/page";
 import { Glyph, Row } from "@/components/kit/parts";
 import { Desk, Identity, Instructions, Permission } from "./settings/assistant";
+import { BotPage, BOTS } from "./settings/bot";
+import { Bots } from "./settings/bots";
 import { Connections } from "./settings/connections";
 import { Executors } from "./settings/executors";
 import { Extensions } from "./settings/extensions";
+import { Feishu } from "./settings/feishu";
+import { Groups } from "./settings/groups";
 import { Judge } from "./settings/judge";
 import { Appearance, LanguageTab, MenuOrder } from "./settings/look";
 import { Market } from "./settings/market";
+import { Notices } from "./settings/notice";
+import { Personal } from "./settings/personal";
 import { Profile, ProfileForm, Scope } from "./settings/profile";
 import { Skills } from "./settings/skills";
 import { Backup, Login, Migration } from "./settings/system";
@@ -20,7 +26,7 @@ import { Tiers } from "./settings/tiers";
 
 /** One subject. Its id is in the address, as /settings?section=…, and has been since before there were groups. */
 interface Section { id: string; name: string; body: ComponentType; /** What is set there, to be found by its name */ holds: string[] }
-interface Group { id: string; name: string; icon: LucideIcon; to?: string; of: Section[] }
+interface Group { id: string; name: string; icon: LucideIcon; of: Section[] }
 
 const GROUPS: Group[] = [
   { id: "me", name: t`你`, icon: UserRound, of: [
@@ -49,8 +55,13 @@ const GROUPS: Group[] = [
     { id: "executors", name: t`执行器与目录`, body: Executors, holds: [t`执行器`, t`完整模型目录`, t`全部设备刷新`, t`管理可用的执行器和模型`, t`执行器默认型号`, t`权限和推理强度对照`] },
     { id: "judge", name: t`分类器`, body: Judge, holds: [t`开启分类器`, t`按回复整理任务清单`, t`建议把同一件事的对话归到一起`, t`把握高时自动归类`, t`话题测试`, t`最近的判断`] },
   ] },
-  { id: "feishu", name: t`飞书`, icon: MessageCircle, to: "/channels", of: [] },
-  { id: "bots", name: t({ message: "机器人档案", context: "导航" }), icon: Contact, to: "/profiles", of: [] },
+  { id: "feishu", name: t`飞书`, icon: MessageCircle, of: [
+    { id: "feishu", name: t`连接`, body: Feishu, holds: [t`主机器人`, t`扫码接入`, t`发送测试消息`, t`你的飞书账号`, t`默认执行档位`, t`消息展示模式`, t`解绑`] },
+    { id: "bots", name: t({ message: "机器人档案", context: "导航" }), body: Bots, holds: [t`扫码建机器人`, t`可以讲代码细节`] },
+    { id: "groups", name: t`群聊`, body: Groups, holds: [t`在哪些群里回答`, t`本群发言身份`, t`没有 @ 也答`, t`你的网段`] },
+    { id: "notice", name: t`提醒`, body: Notices, holds: [t`需要我时发私聊`, t`到期再提醒一次`, t`免打扰时段`] },
+    { id: "mine", name: t`个人飞书`, body: Personal, holds: [t`个人飞书档案`, t`加一个来源`, t`查档案`, t`场景委托`] },
+  ] },
   { id: "sys", name: t`系统`, icon: Server, of: [
     { id: "login", name: t`登录与访问`, body: Login, holds: [t`退出登录`, t`用令牌登录`] },
     { id: "backup", name: t`备份`, body: Backup, holds: [t`持续备份`] },
@@ -67,19 +78,18 @@ export function NowInSettings({ section }: { section: string }) {
 }
 
 export function SettingsPage() {
-  const asked = new URLSearchParams(useSearch()).get("section"), [, go] = useLocation(), [words, setWords] = useState("");
+  const { profileId } = useParams<{ profileId?: string }>(), inAddress = new URLSearchParams(useSearch()).get("section"), asked = profileId ? "bots" : inAddress, [, go] = useLocation(), [words, setWords] = useState("");
   const group = GROUPS.find((g) => g.of.some((s) => s.id === asked)) ?? GROUPS[0]!, section = group.of.find((s) => s.id === asked) ?? group.of[0]!, Body = section.body;
   const all = GROUPS.flatMap((g) => g.of.map((s) => ({ g, s }))), hit = (name: string) => name.toLowerCase().includes(words.trim().toLowerCase());
   const found = words.trim() ? all.flatMap(({ g, s }) => [s.name, ...s.holds].filter(hit).map((name) => ({ g, s, name }))).slice(0, 20) : undefined;
-  const open = (g: Group) => go(g.to ?? at(g.of[0]!.id));
   return (
     <ProfileForm>
       <Page pane name={t`设置`}>
-        <Split slim open={!!asked} back={t`设置`} onBack={() => go("/settings")} tools={<Tools pane><Find grow hint={t`搜设置`} value={words} onChange={setWords} /></Tools>}
+        <Split slim open={!!asked} back={profileId ? t`回到列表` : t`设置`} onBack={() => go(profileId ? BOTS : "/settings")} tools={<Tools pane><Find grow hint={t`搜设置`} value={words} onChange={setWords} /></Tools>}
           list={found
             ? found.length ? found.map(({ g, s, name }) => <Row key={s.id + name} title={name} note={name === s.name ? g.name : `${g.name} › ${s.name}`} onOpen={() => go(at(s.id))} />) : <Row title={<Text tone="soft">{t`没有匹配的设置`}</Text>} />
-            : GROUPS.map((g) => <Row key={g.id} title={g.name} lead={<Glyph><g.icon className="size-4" /></Glyph>} current={g === group} onOpen={() => open(g)} />)}
-          detail={<Detail title={group.name}><Tabs name={t`${group.name}的设置`} value={section.id} onChange={(id) => go(at(id), { replace: true })} of={group.of.map(({ id, name }) => ({ id, name }))}><Body key={section.id} /></Tabs></Detail>} />
+            : GROUPS.map((g) => <Row key={g.id} title={g.name} lead={<Glyph><g.icon className="size-4" /></Glyph>} current={g === group} onOpen={() => go(at(g.of[0]!.id))} />)}
+          detail={profileId ? <BotPage key={profileId} id={profileId} /> : <Detail title={group.name}><Tabs name={t`${group.name}的设置`} value={section.id} onChange={(id) => go(at(id), { replace: true })} of={group.of.map(({ id, name }) => ({ id, name }))}><Body key={section.id} /></Tabs></Detail>} />
       </Page>
     </ProfileForm>
   );

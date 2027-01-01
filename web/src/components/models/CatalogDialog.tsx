@@ -28,7 +28,7 @@ export function CatalogDialog({ open, onOpenChange, nodes, initialHarness = "", 
           <Row key={h + m.id} title={<Text mono className="[overflow-wrap:anywhere]">{m.id}</Text>} note={[harnessDisplayName(h), m.label !== m.id && m.label, m.description, m.supported_efforts?.map(effortShort).join("、")].filter(Boolean).join(" · ")} value={m.is_default ? t`默认` : undefined}
             control={[<IconButton key="copy" label={t`复制模型 ID`} icon={copied === m.id ? <Check /> : <Copy />} onClick={() => void copy(m.id)} />]} />
         ))}</Rows> : <Text tone="soft" size="xs">{total ? t`没有匹配的模型。` : t`当前执行器暂未上报模型目录。`}</Text>}
-        {found.length > MOST && <Text block size="xs" tone="soft" className="pt-3">{t`还有 ${found.length - MOST} 个，写几个字缩小范围。`}</Text>}
+        {!!found.length && <Text block size="xs" tone="soft" className="pt-3">{t`共 ${found.length} 个模型`}{found.length > MOST && t`，这里列出前 ${MOST} 个，写几个字缩小范围`}</Text>}
       </Stack>
     </Dialog>
   );

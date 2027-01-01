@@ -95,7 +95,7 @@ function Now({ lost }: { lost: boolean }) {
       )}
       {feishu && (
         <div className="top-actions"><div className="companion-top-acts">
-          <button type="button" className="btn xs ghost companion-top-pill hm-warn" title={feishu} onClick={() => navigate("/channels")}><span className="hm-fs"><ChannelLogo channel="feishu" size="xs" variant="glyph" /></span><span className="companion-top-pill-lbl">{feishu}</span></button>
+          <button type="button" className="btn xs ghost companion-top-pill hm-warn" title={feishu} onClick={() => navigate("/settings?section=feishu")}><span className="hm-fs"><ChannelLogo channel="feishu" size="xs" variant="glyph" /></span><span className="companion-top-pill-lbl">{feishu}</span></button>
         </div></div>
       )}
     </>

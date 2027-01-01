@@ -87,7 +87,7 @@ export function AccessLine({ status, feishu }: { status?: HubStatus; feishu?: Fe
           <span>·</span>
           {t`命令行`}
         </span>
-        <Link className="dw-channel" href="/channels">
+        <Link className="dw-channel" href="/settings?section=feishu">
           {t`飞书`}
           <Badge className="dw-status" dot tone={listener ? "success" : feishu?.last_error || feishu?.needs_owner ? "warning" : "neutral"}>
             {channel}

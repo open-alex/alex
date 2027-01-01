@@ -43,7 +43,7 @@ test("接入摘要、在线筛选、刷新目录、进入执行器与技术细�
   await expect(page.getByRole("dialog").getByText("共 1 个模型")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("搜索完整模型目录")).toBeHidden();
-  await button(page, "关闭抽屉").click();
+  await button(page.getByRole("dialog"), "关闭").click();
   await page.getByRole("tab", { name: "技术细节" }).click();
   await expect(page.getByText(/脱敏诊断快照/)).toBeVisible();
   await capture(page, "node-details");

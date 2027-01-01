@@ -1,0 +1,42 @@
+import { reqJSON, webHeaders } from "./client";
+
+/** The owner's own messages, read from a source on one of their devices. Apart from what the bots may see. */
+export type Binding = {
+  Name: string; Provider: string; LiveOnly?: boolean; Tenant: string; Account: string; Pin: string;
+  HistoryDays: number; DocIDs?: string[]; Chats?: string[]; Exclude?: string[]; Calendar: boolean; Documents: boolean;
+};
+export type Device = { ID: string; Name: string };
+export type Source = {
+  ID: string; Binding: Binding; Node: string; Days: number; Updated: number; Enabled: boolean;
+  Agent: boolean; Online: boolean; Gap: boolean; Problem: string; Partial?: string; Resuming?: boolean;
+  Coverage?: {
+    Sequence: string; Head: string; HistoryPending: boolean; HistoryPages: number;
+    Checking: boolean; LastCheck: number; CheckedRecords: number; NeedsDirectory: boolean;
+    GapCount: number; GapFrom?: string; GapTo?: string;
+  };
+  Rules?: Delegation[]; Progress?: Record<string, Progress>;
+};
+export type Entry = {
+  Review?: string; NoteID?: string; Revision?: string;
+  Transfer: { ID: string; By: string; Room: string; Chat: string; Summary: string; Until: number; Receipt: string };
+  Thread?: string; Due?: number; RuleID?: string; Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
+  Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
+};
+export type Citation = {
+  Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;
+  Kind: string; Chat: string; Sender: string; Revision: string; At: number; Excerpt: string;
+};
+export type View = { Trial?: Trial; Profiles?: Device[]; Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+export type Input = { Action: string; [name: string]: unknown };
+export function request(data: Input) {
+  return reqJSON<View>("/api/v1/channels/feishu/personal", {
+    method: "POST", headers: webHeaders, cache: "no-store", body: JSON.stringify(data),
+  });
+}
+export type Delegation = {
+  ID: string; Label: string; ProfileName: string; Model: string; Executor: string; Harness: string;
+  Chat: string; Sender: string; Thread: string; Anchor: string; Instruction: string;
+  DelaySeconds: number; Hourly: number; Until: number; Once: boolean;
+};
+export type Progress = { Waiting: number; Running: number; Drafts: number; Review: number; Calls: number; Next: number; Last: number };
+export type Trial = { Pin: string; At: number; Matches: number; Sample: number; Rule: Delegation };
