@@ -17,6 +17,7 @@ import { locale } from "@/i18n";
 import { ProjectForm } from "@/pages/ProjectForm";
 import { withoutRepository } from "@/pages/ProjectPlaces";
 import { nodeAt } from "./NodeVersion";
+import { RepositoryTasks, type RepositoryTask } from "./RepositoryChange";
 import { RepositoryImport } from "./RepositoryImport";
 import { RepositoryScanDialog } from "./RepositoryScanDialog";
 import { repoAt, repositoryTree, selections, useRepositories, type Repository } from "./repositories";
@@ -126,7 +127,7 @@ export function RepositoryView({ nodes, panel, show }: { nodes: NodeInfo[]; pane
 }
 
 function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; nodes: NodeInfo[]; gone: () => void; edit: (p: Project) => void; add?: () => void }) {
-  const qc = useQueryClient(), refresh = useRefreshWork(), [, navigate] = useLocation(), [target, setTarget] = useState<Project>();
+  const qc = useQueryClient(), refresh = useRefreshWork(), [, navigate] = useLocation(), [target, setTarget] = useState<Project>(), [task, start] = useState<RepositoryTask>(), [pulling, setPulling] = useState("");
   const places = repo.Locations, tools = [...new Set(places.flatMap((l) => l.Tools ?? []))];
   const unlink = async (project: Project) => {
     const left = withoutRepository({ repos: project.repositories ?? [], folders: project.folders }, repo.ID);
@@ -134,12 +135,32 @@ function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; 
     if (!places.length && repo.projects.length === 1) gone();
     await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["projectPolicies"] })]);
   };
-  const copy = (l: Repository["Locations"][number]) => (
-    <Row key={l.Node + l.Path} hooks={{ "data-copy": l.Path }} title={nodes.find((n) => n.ID === l.Node)?.Name || l.Name} leaves onOpen={() => navigate(nodeAt(l.Node))}
-      note={<Text size="xs" tone="soft" className="wrap-anywhere">{[l.Path, l.Branch || t`无分支`, l.Sessions > 0 && t`${l.Sessions} 个会话`].filter(Boolean).join(" · ")}</Text>}
-      value={l.DiscoveryOnly ? t`仅发现，未授权执行` : t`已授权执行`} />
-  );
+  const again = () => qc.invalidateQueries({ queryKey: ["repositoryMap"] });
+  const pull = async (l: Repository["Locations"][number]) => {
+    setPulling(l.Node + l.Path);
+    try {
+      const { Standing } = await api.changeRepository({ Node: l.Node, Do: "pull", Path: l.Path });
+      toast(Standing.Ahead ? t`已拉到最新，本地还有 ${Standing.Ahead} 个提交没推` : t`已拉到最新`);
+      await again();
+    } catch (err) { toast(err instanceof Error ? err.message : String(err)); } finally { setPulling(""); }
+  };
+  const online = (l: Repository["Locations"][number]) => nodes.find((n) => n.ID === l.Node)?.Status === "online";
+  const copy = (l: Repository["Locations"][number]) => {
+    const device = nodes.find((n) => n.ID === l.Node)?.Name || l.Name, tree = !!l.Main && l.Path !== l.Main, why = l.DiscoveryOnly ? t`设备没有放开这个目录` : online(l) ? "" : t`设备离线`, off = { disabled: !!why };
+    return (
+      <Row key={l.Node + l.Path} hooks={{ "data-copy": l.Path }} title={tree ? l.Path.split("/").pop()! : device} opens={tree ? t`打开设备 ${device}` : undefined} onOpen={() => navigate(nodeAt(l.Node))}
+        note={<Text size="xs" tone="soft" className="wrap-anywhere">{[tree && device, l.Path, l.Branch || t`无分支`, l.Sessions > 0 && t`${l.Sessions} 个会话`].filter(Boolean).join(" · ")}</Text>}
+        value={pulling === l.Node + l.Path ? t`正在拉取…` : l.DiscoveryOnly ? t`仅发现，未授权执行` : t`已授权执行`}
+        menu={[
+          { label: t`切换分支`, ...off, note: why || undefined, onSelect: () => start({ do: "branch", place: l }) },
+          { label: t`拉取最新`, disabled: !!why || !!pulling, onSelect: () => void pull(l) },
+          { label: t`改名或移动`, ...off, onSelect: () => start({ do: "move", place: l }) },
+          { label: t`删除`, danger: true, divider: true, ...off, onSelect: () => start({ do: "delete", place: l }) },
+        ]} />
+    );
+  };
   const own = places.filter((l) => l.Path === l.Main || !l.Main), extra = places.filter((l) => l.Main && l.Path !== l.Main);
+  const tidy = extra.filter((l) => !l.DiscoveryOnly && online(l));
   return (
     <>
       <Detail title={repo.Name}
@@ -157,12 +178,18 @@ function RepositoryDetail({ repo, nodes, gone, edit, add }: { repo: Repository; 
           <Sec bare name={t`在哪些设备上`} note={places.length ? t`${new Set(places.map((l) => l.Node)).size} 台设备 · ${places.length} 个目录` : undefined}>
             {!places.length && <Text block tone="soft">{t`当前清单未扫描到该仓库，已保存的关联仍然保留。`}</Text>}
             {!!own.length && <Rows label={t`在哪些设备上`}>{own.map(copy)}</Rows>}
-            {!!extra.length && <Fold name={t`附加工作树`} note={extra.length} start={!own.length || extra.length < 3}><Rows label={t`附加工作树`}>{extra.map(copy)}</Rows></Fold>}
+            {!!extra.length && <Fold name={t`附加工作树`} note={extra.length} start={!own.length || extra.length < 3}>{extra.length > 1 && <Flex className="py-1"><Button disabled={!tidy.length} onClick={() => start({ do: "tidy", places: tidy })}>{t`清理工作树`}</Button></Flex>}<Rows label={t`附加工作树`}>{extra.map(copy)}</Rows></Fold>}
           </Sec>
         </Stack>
       </Detail>
       <Confirm open={!!target} onOpenChange={(to) => { if (!to) setTarget(undefined); }} danger title={t`从「${target?.name ?? ""}」解除「${repo.Name}」的关联？`} yes={t`确认解除`}
         note={t`将从该项目移除这个仓库在所有设备上的副本关联。保留本地文件和其他项目的关联。`} onYes={() => unlink(target!)} />
+      {task && <RepositoryTasks task={task} close={() => start(undefined)} changed={async (away) => {
+        // 没有远端的仓库按所在目录认，搬走就是另一行了。
+        const left = task.do === "move" && repo.Remote ? 1 : places.filter((l) => !away.includes(l)).length;
+        await again();
+        if (!left && !repo.projects.length) gone();
+      }} />}
     </>
   );
 }

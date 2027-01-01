@@ -25,6 +25,7 @@ msgstr "---\n"
 "先核对验收记录。"
 
 #: src/components/home/AwayLine.tsx
+#: src/components/nodes/RepositoryChange.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
 #: src/pages/settings/assistant.tsx
@@ -56,6 +57,8 @@ msgstr "，这里列出前 {MOST} 个，写几个字缩小范围"
 #: src/components/home/TaskPane.tsx
 #: src/components/items/Asks.tsx
 #: src/components/items/Tabs.tsx
+#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryScanDialog.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/ProjectPlaces.tsx
@@ -213,6 +216,22 @@ msgstr "{0} 个会话"
 msgid "{0} 个子任务未完成"
 msgstr "{0} 个子任务未完成"
 
+#. placeholder {0}: left.length
+#. placeholder {1}: clean.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 个工作树，{1} 个干净"
+msgstr "{0} 个工作树，{1} 个干净"
+
+#. placeholder {0}: s.Unpushed
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 个提交不在任何分支上"
+msgstr "{0} 个提交不在任何分支上"
+
+#. placeholder {0}: s.Unpushed
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 个提交只在这里，没推到远端"
+msgstr "{0} 个提交只在这里，没推到远端"
+
 #. placeholder {0}: data.Entries?.length ?? 0
 #: src/pages/settings/market.tsx
 msgid "{0} 个插件"
@@ -227,6 +246,16 @@ msgstr "{0} 个改动文件"
 #: src/components/items/Tabs.tsx
 msgid "{0} 个文件"
 msgstr "{0} 个文件"
+
+#. placeholder {0}: s.Changed
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 个文件没提交"
+msgstr "{0} 个文件没提交"
+
+#. placeholder {0}: now.Changed
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 个文件没提交，会带到新分支；和新分支冲突时 Git 会拒绝切换。"
+msgstr "{0} 个文件没提交，会带到新分支；和新分支冲突时 Git 会拒绝切换。"
 
 #. placeholder {0}: cat?.models?.length ?? 0
 #. placeholder {0}: h.Capabilities?.catalog?.models?.length ?? 0
@@ -261,6 +290,11 @@ msgstr "{0} 仍无进展就问你"
 #: src/pages/knowledge/Sources.tsx
 msgid "{0} 件"
 msgstr "{0} 件"
+
+#. placeholder {0}: s.Stashes
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 份暂存（stash）"
+msgstr "{0} 份暂存（stash）"
 
 #. placeholder {0}: new Date(left).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 #: src/components/models/ExecSheet.tsx
@@ -431,6 +465,16 @@ msgstr "{0} 条对话"
 #: src/pages/projects/Suggest.tsx
 msgid "{0} 条对话像是同一个项目"
 msgstr "{0} 条对话像是同一个项目"
+
+#. placeholder {0}: u.Talks
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 条对话在这里做过，删掉后它们接不下去"
+msgstr "{0} 条对话在这里做过，删掉后它们接不下去"
+
+#. placeholder {0}: use.Talks
+#: src/components/nodes/RepositoryChange.tsx
+msgid "{0} 条对话在这里做过，移走后它们接不下去"
+msgstr "{0} 条对话在这里做过，移走后它们接不下去"
 
 #. placeholder {0}: f.mute
 #: src/components/shell/filed.ts
@@ -3981,6 +4025,10 @@ msgstr "免打扰时区"
 msgid "免打扰时段"
 msgstr "免打扰时段"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "全不选"
+msgstr "全不选"
+
 #: src/pages/knowledge/records.ts
 msgid "全局偏好"
 msgstr "全局偏好"
@@ -4299,6 +4347,7 @@ msgstr "关键文件"
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
@@ -4360,6 +4409,10 @@ msgstr "关闭自动检查"
 #: src/components/preview/FilePreview.tsx
 msgid "关闭预览"
 msgstr "关闭预览"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "其中 {risky} 个不干净：没提交的改动随目录移进废纸篓，没有分支的提交留成 kept/ 开头的分支。其余直接删掉。"
+msgstr "其中 {risky} 个不干净：没提交的改动随目录移进废纸篓，没有分支的提交留成 kept/ 开头的分支。其余直接删掉。"
 
 #: src/components/nodes/NodeCapacity.tsx
 msgid "其中 1 个位置留给你刚说的话"
@@ -4529,6 +4582,11 @@ msgstr "再读一次"
 #: src/components/nodes/DeviceDetail.tsx
 msgid "最后在线"
 msgstr "最后在线"
+
+#. placeholder {0}: new Date(got.Standing.At * 1000).toLocaleDateString(locale)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "最后提交 {0}"
+msgstr "最后提交 {0}"
 
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
@@ -4798,6 +4856,10 @@ msgstr "分开做"
 msgid "分开做吗？{0}"
 msgstr "分开做吗？{0}"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "分支"
+msgstr "分支"
+
 #. placeholder {0}: i + 1
 #: src/components/chat/FlowDialog.tsx
 msgid "分支 {0}"
@@ -4853,6 +4915,11 @@ msgstr "切换为横向滚动"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "切换为自动换行"
 msgstr "切换为自动换行"
+
+#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryView.tsx
+msgid "切换分支"
+msgstr "切换分支"
 
 #: src/components/chat/chatUtils.ts
 msgid "列出项目"
@@ -4959,13 +5026,22 @@ msgid "删掉的只是这个归类，里面的东西都不删。"
 msgstr "删掉的只是这个归类，里面的东西都不删。"
 
 #: src/components/home/SaidRow.tsx
+#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryView.tsx
 #: src/pages/projects/Setup.tsx
 #: src/pages/settings/bot.tsx
 #: src/pages/settings/market.tsx
 msgid "删除"
 msgstr "删除"
 
+#. placeholder {0}: picked.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "删除 {0} 个"
+msgstr "删除 {0} 个"
+
+#. placeholder {0}: dirOf(place.Path)
 #. placeholder {0}: profile.name
+#: src/components/nodes/RepositoryChange.tsx
 #: src/pages/settings/bot.tsx
 msgid "删除「{0}」？"
 msgstr "删除「{0}」？"
@@ -4983,6 +5059,11 @@ msgstr "删除事项：{title}"
 msgid "删除候选"
 msgstr "删除候选"
 
+#. placeholder {0}: dirOf(place.Path)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "删除工作树「{0}」？"
+msgstr "删除工作树「{0}」？"
+
 #: src/pages/settings/market.tsx
 msgid "删除市场"
 msgstr "删除市场"
@@ -4990,6 +5071,11 @@ msgstr "删除市场"
 #: src/pages/settings/bot.tsx
 msgid "删除这份机器人档案"
 msgstr "删除这份机器人档案"
+
+#. placeholder {0}: picked.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "删除选中的 {0} 个工作树？"
+msgstr "删除选中的 {0} 个工作树？"
 
 #: src/pages/projects/Remove.tsx
 #: src/pages/projects/Setup.tsx
@@ -5760,6 +5846,7 @@ msgstr "取回了《{0}》"
 #: src/components/nodes/NodeCapacity.tsx
 #: src/components/nodes/NodeForms.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryScanDialog.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/components/TriggerDrawer.tsx
@@ -6164,10 +6251,6 @@ msgstr "只看在哪些目录里进行，不读内容"
 #: src/pages/health/Board.tsx
 msgid "只看异常"
 msgstr "只看异常"
-
-#: src/components/nodes/RepositoryScanDialog.tsx
-msgid "只看路径和仓库信息，不建项目，不改权限。"
-msgstr "只看路径和仓库信息，不建项目，不改权限。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "只看这一轮"
@@ -7066,6 +7149,11 @@ msgstr "在{0}里"
 msgid "在{app}里打开"
 msgstr "在{app}里打开"
 
+#. placeholder {0}: place.Name
+#: src/components/nodes/RepositoryChange.tsx
+msgid "在「{0}」上改。挂在它下面的工作树会一起接好。"
+msgstr "在「{0}」上改。挂在它下面的工作树会一起接好。"
+
 #. placeholder {0}: nodeName || session.NodeID
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
@@ -7398,6 +7486,10 @@ msgstr "填写复验指令"
 #: src/pages/settings/profile.tsx
 msgid "填写称呼"
 msgstr "填写称呼"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "填完整路径；只填名字就留在原来的目录里"
+msgstr "填完整路径；只填名字就留在原来的目录里"
 
 #: src/pages/SettingsPage.tsx
 msgid "备份"
@@ -8106,6 +8198,10 @@ msgstr "工作区是 {cwd} 的副本"
 msgid "工作日"
 msgstr "工作日"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "工作树直接删掉，不进废纸篓；没交给 Git 的依赖、构建产物和 .env 一起删。分支和提交保留。"
+msgstr "工作树直接删掉，不进废纸篓；没交给 Git 的依赖、构建产物和 .env 一起删。分支和提交保留。"
+
 #: src/pages/health/Board.tsx
 msgid "工作盘剩余"
 msgstr "工作盘剩余"
@@ -8304,6 +8400,11 @@ msgstr "已准备好"
 msgid "已分工"
 msgstr "已分工"
 
+#. placeholder {0}: Standing.Branch
+#: src/components/nodes/RepositoryChange.tsx
+msgid "已切到 {0}"
+msgstr "已切到 {0}"
+
 #: src/lib/workStatus.ts
 msgid "已创建"
 msgstr "已创建"
@@ -8320,6 +8421,10 @@ msgstr "已删掉「{0}」"
 #: src/components/DeleteMission.tsx
 msgid "已删除「{title}」"
 msgstr "已删除「{title}」"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "已删除工作树"
+msgstr "已删除工作树"
 
 #: src/pages/settings/personal.tsx
 msgid "已到期"
@@ -8576,6 +8681,15 @@ msgstr "已把 {0} 个文件改回这一轮之前：{names}"
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
 msgstr "已把 {0} 个文件改回这一轮之前：{names} 等"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "已拉到最新"
+msgstr "已拉到最新"
+
+#. placeholder {0}: Standing.Ahead
+#: src/components/nodes/RepositoryView.tsx
+msgid "已拉到最新，本地还有 {0} 个提交没推"
+msgstr "已拉到最新，本地还有 {0} 个提交没推"
 
 #: src/components/approvals/ApprovalRequest.tsx
 msgid "已拒绝"
@@ -8845,6 +8959,16 @@ msgstr "已移出画像，记忆还在"
 #: src/components/items/Dialogs.tsx
 msgid "已移出项目"
 msgstr "已移出项目"
+
+#. placeholder {0}: Standing.Path
+#: src/components/nodes/RepositoryChange.tsx
+msgid "已移到 {0}"
+msgstr "已移到 {0}"
+
+#. placeholder {0}: s.Trash
+#: src/components/nodes/RepositoryChange.tsx
+msgid "已移进废纸篓：{0}"
+msgstr "已移进废纸篓：{0}"
 
 #: src/pages/settings/executors.tsx
 #: src/pages/settings/judge.tsx
@@ -9181,6 +9305,14 @@ msgstr "带附件，跳过分类器"
 msgid "常用工具"
 msgstr "常用工具"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "干净"
+msgstr "干净"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "干净的直接删，分支和提交都保留；有没提交改动的移进废纸篓。干净不代表没人在用，请自己挑。"
+msgstr "干净的直接删，分支和提交都保留；有没提交改动的移进废纸篓。干净不代表没人在用，请自己挑。"
+
 #: src/pages/health/Use.tsx
 msgid "平均每天"
 msgstr "平均每天"
@@ -9492,6 +9624,7 @@ msgstr "归档正文的文档"
 msgid "归进来 {0} 条"
 msgstr "归进来 {0} 条"
 
+#: src/components/nodes/RepositoryChange.tsx
 #: src/pages/settings/assistant.tsx
 msgid "当前"
 msgstr "当前"
@@ -10230,6 +10363,10 @@ msgstr "打开自动化"
 msgid "打开自动检查"
 msgstr "打开自动检查"
 
+#: src/components/nodes/RepositoryView.tsx
+msgid "打开设备 {device}"
+msgstr "打开设备 {device}"
+
 #: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "打开这条对话"
@@ -10553,6 +10690,10 @@ msgstr "找不到设备 {picked}"
 msgid "找不到这个项目"
 msgstr "找不到这个项目"
 
+#: src/components/nodes/RepositoryScanDialog.tsx
+msgid "找出授权目录里的所有仓库；放开了全部目录的设备，找整个主目录。隐藏目录、依赖和构建产物不看。"
+msgstr "找出授权目录里的所有仓库；放开了全部目录的设备，找整个主目录。隐藏目录、依赖和构建产物不看。"
+
 #: src/components/chat/Talk.tsx
 msgid "找到的这条"
 msgstr "找到的这条"
@@ -10664,6 +10805,10 @@ msgstr "拆开"
 #: src/components/items/One.tsx
 msgid "拆开了，之前的说法各归各的"
 msgstr "拆开了，之前的说法各归各的"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "拉取最新"
+msgstr "拉取最新"
 
 #: src/pages/settings/market.tsx
 msgid "拉取失败，请检查地址、网络和设备的 Git 凭据"
@@ -11117,6 +11262,11 @@ msgstr "提交回复"
 msgid "提交图"
 msgstr "提交图"
 
+#. placeholder {0}: s.Kept
+#: src/components/nodes/RepositoryChange.tsx
+msgid "提交留在分支 {0}"
+msgstr "提交留在分支 {0}"
+
 #: src/components/items/Dialogs.tsx
 msgid "提交编号"
 msgstr "提交编号"
@@ -11189,6 +11339,10 @@ msgstr "搜仓库、项目、远端或设备"
 msgid "搜仓库或粘贴路径"
 msgstr "搜仓库或粘贴路径"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "搜分支"
+msgstr "搜分支"
+
 #: src/pages/ItemsPage.tsx
 msgid "搜标题、编号、成果或原话"
 msgstr "搜标题、编号、成果或原话"
@@ -11226,6 +11380,10 @@ msgstr "搜索仓库"
 #: src/components/chat/chatUtils.ts
 msgid "搜索代码"
 msgstr "搜索代码"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "搜索分支"
+msgstr "搜索分支"
 
 #: src/components/models/CatalogDialog.tsx
 msgid "搜索完整模型目录"
@@ -11584,6 +11742,10 @@ msgstr "改动记录"
 msgid "改动还没保存"
 msgstr "改动还没保存"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "改动都已提交，也都推到了远端。"
+msgstr "改动都已提交，也都推到了远端。"
+
 #: src/pages/projects/Place.tsx
 msgid "改叫法"
 msgstr "改叫法"
@@ -11601,6 +11763,15 @@ msgstr "改名、复制 ID"
 #: src/components/topics/TopicMenu.tsx
 msgid "改名…"
 msgstr "改名…"
+
+#: src/components/nodes/RepositoryView.tsx
+msgid "改名或移动"
+msgstr "改名或移动"
+
+#. placeholder {0}: dirOf(place.Path)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "改名或移动「{0}」"
+msgstr "改名或移动「{0}」"
 
 #: src/components/items/Product.tsx
 msgid "改后"
@@ -11787,6 +11958,10 @@ msgstr "整个「{0}」项目"
 #: src/pages/settings/executors.tsx
 msgid "整个执行器"
 msgstr "整个执行器"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "整个目录移进这台设备的废纸篓，清空之前都能找回。"
+msgstr "整个目录移进这台设备的废纸篓，清空之前都能找回。"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"
@@ -12004,6 +12179,10 @@ msgstr "新版本 · {0}"
 #: src/components/LoadLater.tsx
 msgid "新版本已上线，刷新后可以继续用这里"
 msgstr "新版本已上线，刷新后可以继续用这里"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "新的位置"
+msgstr "新的位置"
 
 #: src/components/items/Dialogs.tsx
 msgid "新目标"
@@ -12520,6 +12699,10 @@ msgstr "有冲突"
 #: src/lib/desk.ts
 msgid "有叫醒"
 msgstr "有叫醒"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "有对话正在这里做事，等它做完或先停下它"
+msgstr "有对话正在这里做事，等它做完或先停下它"
 
 #: src/pages/settings/bot.tsx
 msgid "有改动没保存"
@@ -13296,6 +13479,11 @@ msgstr "标题写成不看上下文也能懂的结论。只有你看得到，别
 msgid "校验并安装"
 msgstr "校验并安装"
 
+#. placeholder {0}: left.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "核对了 {seen} / {0}"
+msgstr "核对了 {seen} / {0}"
+
 #: src/pages/ProjectForm.tsx
 msgid "核对关联建议"
 msgstr "核对关联建议"
@@ -13574,6 +13762,15 @@ msgstr "正在写草稿。"
 msgid "正在准备代码…"
 msgstr "正在准备代码…"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在切换…"
+msgstr "正在切换…"
+
+#. placeholder {0}: picked.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在删除，还剩 {0} 个"
+msgstr "正在删除，还剩 {0} 个"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在加载改动…"
 msgstr "正在加载改动…"
@@ -13654,6 +13851,10 @@ msgstr "正在执行 {step}"
 msgid "正在找…"
 msgstr "正在找…"
 
+#: src/components/nodes/RepositoryView.tsx
+msgid "正在拉取…"
+msgstr "正在拉取…"
+
 #: src/pages/settings/personal.tsx
 msgid "正在拟稿"
 msgstr "正在拟稿"
@@ -13686,6 +13887,14 @@ msgstr "正在查找来源"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "正在校验并安装"
 msgstr "正在校验并安装"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在核对…"
+msgstr "正在核对…"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在核对有没有没保存的东西…"
+msgstr "正在核对有没有没保存的东西…"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "正在核对设备…"
@@ -13793,6 +14002,10 @@ msgstr "正在试 20 句"
 #: src/pages/settings/botPicks.tsx
 msgid "正在读取…"
 msgstr "正在读取…"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "正在读取分支…"
+msgstr "正在读取分支…"
 
 #: src/components/items/Product.tsx
 msgid "正在读取改动…"
@@ -14266,6 +14479,10 @@ msgstr "没有匹配的事项"
 msgid "没有匹配的仓库"
 msgstr "没有匹配的仓库"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "没有匹配的分支"
+msgstr "没有匹配的分支"
+
 #: src/components/models/ModelDefaults.tsx
 msgid "没有匹配的型号。要用清单里没有的，到档位里填它的 ID。"
 msgstr "没有匹配的型号。要用清单里没有的，到档位里填它的 ID。"
@@ -14498,6 +14715,10 @@ msgstr "没有标题"
 msgid "没有标题的对话"
 msgstr "没有标题的对话"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "没有没提交的改动，提交都在仓库里。"
+msgstr "没有没提交的改动，提交都在仓库里。"
+
 #: src/components/home/TaskOutcome.tsx
 msgid "没有独立检查记录"
 msgstr "没有独立检查记录"
@@ -14677,6 +14898,11 @@ msgstr "没能取消，设备已经开始换程序。"
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没能取消，请再试一次。"
 msgstr "没能取消，请再试一次。"
+
+#. placeholder {0}: info.Unread.join(t`、`)
+#: src/components/nodes/RepositoryScanDialog.tsx
+msgid "没能打开 {0}"
+msgstr "没能打开 {0}"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "没能重启，请再试一次。"
@@ -14993,6 +15219,11 @@ msgstr "清单来源"
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "清理命令"
 msgstr "清理命令"
+
+#: src/components/nodes/RepositoryChange.tsx
+#: src/components/nodes/RepositoryView.tsx
+msgid "清理工作树"
+msgstr "清理工作树"
 
 #: src/components/kit/form.tsx
 msgid "清空"
@@ -16008,6 +16239,10 @@ msgstr "确认停用"
 msgid "确认关联"
 msgstr "确认关联"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "确认删除"
+msgstr "确认删除"
+
 #: src/pages/knowledge/Library.tsx
 msgid "确认加入"
 msgstr "确认加入"
@@ -16227,6 +16462,10 @@ msgstr "移出"
 #: src/pages/knowledge/Library.tsx
 msgid "移出我的画像"
 msgstr "移出我的画像"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "移动"
+msgstr "移动"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/topics/TopicNotes.tsx
@@ -17768,6 +18007,10 @@ msgstr "设备没有接受新程序，没说原因。"
 msgid "设备没有接受新程序：{detail}"
 msgstr "设备没有接受新程序：{detail}"
 
+#: src/components/nodes/RepositoryView.tsx
+msgid "设备没有放开这个目录"
+msgstr "设备没有放开这个目录"
+
 #: src/pages/projects/Setup.tsx
 msgid "设备没有登记分支，所以不能自动提交。"
 msgstr "设备没有登记分支，所以不能自动提交。"
@@ -17802,6 +18045,7 @@ msgid "设备的磁盘满了。"
 msgstr "设备的磁盘满了。"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
+#: src/components/nodes/RepositoryView.tsx
 #: src/pages/health/model.ts
 #: src/pages/settings/capability.tsx
 msgid "设备离线"
@@ -18747,10 +18991,20 @@ msgstr "还是用{0}"
 msgid "还有 {0} 个"
 msgstr "还有 {0} 个"
 
+#. placeholder {0}: all.length - 100
+#: src/components/nodes/RepositoryChange.tsx
+msgid "还有 {0} 个，搜名字来找"
+msgstr "还有 {0} 个，搜名字来找"
+
 #. placeholder {0}: found.length - FIRST
 #: src/pages/ProjectPlaces.tsx
 msgid "还有 {0} 个，输入名字找"
 msgstr "还有 {0} 个，输入名字找"
+
+#. placeholder {0}: s.Worktrees.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "还有 {0} 个工作树挂在它下面，先删掉它们"
+msgstr "还有 {0} 个工作树挂在它下面，先删掉它们"
 
 #. placeholder {0}: count - files.length
 #: src/components/items/Product.tsx
@@ -19895,6 +20149,11 @@ msgstr "选一句你说过的话，记住当时为什么这样定。"
 msgid "选一台设备"
 msgstr "选一台设备"
 
+#. placeholder {0}: clean.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "选中干净的 {0} 个"
+msgstr "选中干净的 {0} 个"
+
 #: src/review/main.tsx
 msgid "选中文字标注，或直接留言"
 msgstr "选中文字标注，或直接留言"
@@ -19936,8 +20195,10 @@ msgstr "选已有的"
 msgid "选择"
 msgstr "选择"
 
+#. placeholder {0}: dirOf(l.Path)
 #. placeholder {0}: it.title
 #: src/components/items/ItemList.tsx
+#: src/components/nodes/RepositoryChange.tsx
 msgid "选择 {0}"
 msgstr "选择 {0}"
 
@@ -20048,6 +20309,10 @@ msgstr "逻辑核"
 msgid "遗忘知识文档"
 msgstr "遗忘知识文档"
 
+#: src/components/nodes/RepositoryChange.tsx
+msgid "那些提交会先留成一个 kept/ 开头的分支。"
+msgstr "那些提交会先留成一个 kept/ 开头的分支。"
+
 #: src/components/chat/ModelRefused.tsx
 msgid "那句话会放回输入框。也可以在输入框下面选别的模型。"
 msgstr "那句话会放回输入框。也可以在输入框下面选别的模型。"
@@ -20095,6 +20360,14 @@ msgstr "都处理完了"
 #: src/components/items/Tabs.tsx
 msgid "都已结束"
 msgstr "都已结束"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "都是干净的，直接删掉，不进废纸篓。没交给 Git 的依赖、构建产物和 .env 一起删。"
+msgstr "都是干净的，直接删掉，不进废纸篓。没交给 Git 的依赖、构建产物和 .env 一起删。"
+
+#: src/components/nodes/RepositoryChange.tsx
+msgid "都清理完了"
+msgstr "都清理完了"
 
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"
@@ -20154,6 +20427,11 @@ msgstr "里。主机器人默认不在群里说话，有人 @ 过它，那个群
 #: src/components/MergeProject.tsx
 msgid "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
 msgstr "里面的东西都放进你选的项目，「{0}」这个归类就没有了。"
+
+#. placeholder {0}: s.Inside!.length
+#: src/components/nodes/RepositoryChange.tsx
+msgid "里面还有 {0} 个别的仓库"
+msgstr "里面还有 {0} 个别的仓库"
 
 #: src/components/home/SaidRow.tsx
 msgid "重发"
@@ -20330,6 +20608,7 @@ msgstr "附件、引用和其他选项"
 msgid "附件传完就能发送。"
 msgstr "附件传完就能发送。"
 
+#: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryView.tsx
 msgid "附加工作树"
 msgstr "附加工作树"
@@ -20468,6 +20747,12 @@ msgstr "项目 {project}"
 #: src/pages/projects/Remove.tsx
 msgid "项目「{0}」删掉了，里面的对话和事项都还在"
 msgstr "项目「{0}」删掉了，里面的对话和事项都还在"
+
+#. placeholder {0}: u.Projects.join(t`、`)
+#. placeholder {0}: use.Projects.join(t`、`)
+#: src/components/nodes/RepositoryChange.tsx
+msgid "项目「{0}」在用，先从项目里解除关联"
+msgstr "项目「{0}」在用，先从项目里解除关联"
 
 #: src/components/shell/TabStrip.tsx
 msgid "项目「{name}」，{n} 个标签"

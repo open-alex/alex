@@ -1904,6 +1904,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/projects/merge", mergeProjects(h))
 	mux.HandleFunc("/api/v1/projects/spares", projectSpares(h))
 	mux.HandleFunc("/api/v1/projects/map", h.repositoryMapHandler)
+	mux.HandleFunc("/api/v1/projects/map/change", h.changeRepository)
 	mux.HandleFunc("/api/v1/projects/repositories", h.repositoryHandler)
 	mux.HandleFunc("/api/v1/projects/browse", h.browseProject)
 	missionHandlers(h, mux)
