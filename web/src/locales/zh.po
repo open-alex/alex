@@ -11041,7 +11041,7 @@ msgstr "按档位里排好的顺序"
 msgid "按状态"
 msgstr "按状态"
 
-#: src/components/shell/TreeTools.tsx
+#: src/components/shell/Tree.tsx
 #: src/pages/ItemsPage.tsx
 msgid "按状态筛选"
 msgstr "按状态筛选"

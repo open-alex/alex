@@ -135,7 +135,6 @@ test("按设备分组，归档再取回，置顶和筛选仍生效", async ({ pa
 test("英文侧栏可置顶和取消", async ({ page, request }) => {
   await useEnglish(request);
   await page.goto("/");
-  await page.getByRole("button", { name: "Filter and group", exact: true }).click();
   await page.getByRole("radiogroup", { name: "Filter by state" }).getByRole("radio", { name: /^All/ }).click();
   await row(page, 2).hover();
   await row(page, 2).getByRole("button", { name: /^Pin “/ }).click();

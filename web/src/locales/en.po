@@ -11041,7 +11041,7 @@ msgstr "In the order the tier sets"
 msgid "按状态"
 msgstr "By status"
 
-#: src/components/shell/TreeTools.tsx
+#: src/components/shell/Tree.tsx
 #: src/pages/ItemsPage.tsx
 msgid "按状态筛选"
 msgstr "Filter by state"

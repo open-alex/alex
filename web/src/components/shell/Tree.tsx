@@ -11,6 +11,8 @@ import { Icon, type IconName } from "@/components/look/Icon";
 import { Head, Item, Line, Menu } from "@/components/look/Menu";
 import { useProjectTalk } from "./useProjectTalk";
 import { Button } from "@/components/kit/button";
+import { Chips } from "@/components/kit/form";
+import { Text } from "@/components/kit/layout";
 import "./navigation.css";
 import { useOnly } from "@/components/topics/only";
 import { TopicMenu } from "@/components/topics/TopicMenu";
@@ -249,8 +251,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
       <div className="sbb hm-tree" data-tree="rails">
         <div className="sh sb-proj-head">
           <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total + outside.length}</span>}</span>
-          <TreeTools open={sorting} onOpenChange={setSorting} on={narrowed || !!quick || filter !== "recent"}
-            show={{ value: quick ? "" : filter, of: FILTERS.map(([value, name]) => ({ value, name, n: ready ? count(value) : undefined })), onPick: (value) => { setSorting(false); pick(value as Filter); } }}
+          <TreeTools open={sorting} onOpenChange={setSorting} on={narrowed || !!quick}
             only={{ name: t`只看`, value: quick, of: [{ value: "", label: t`不限` }, { value: "unread", label: t`未读`, note: String(unreadCount) }, { value: "failed", label: STATES.failed, note: String(failedCount) }, { value: "done", label: STATES.done }], onPick: (value) => { setSorting(false); setScope(undefined); setQuick(value as typeof quick); } }}
             ways={[
               { name: t`分组`, value: flat ? "flat" : by, of: recent ? [{ value: "project", label: t`按项目` }, { value: "flat", label: t`平铺` }] : WAYS.map(([value, label]) => ({ value, label })), onPick: (way) => save({ tree: recent ? { ...layout.tree, by: savedBy, shut: shut ?? {}, recent_flat: way === "flat" } : { ...layout.tree, by: way as By, shut: shut ?? {} } }) },
@@ -267,10 +268,16 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
         {finding && <Find words={narrow.words} onType={(words) => words.trim() ? setNarrow({ ...narrow, words }) : see({ words })} onClose={() => {
           setFinding(false);
         }} />}
-        {(narrow.node || narrow.place || scope || quick || (filter !== "recent" && !(narrowed && filter === "all"))) && (
+        {/* The four stay in sight: which of them is on decides what the list below is. */}
+        <div className="kit hm-tree-show">
+          <Chips wide label={t`按状态筛选`} value={quick ? "" : filter} onChange={(value) => pick(value as Filter)} of={FILTERS.map(([value, name]) => {
+            const n = ready ? count(value) : undefined;
+            return { value, label: n === undefined ? name : <>{name}<Text size="xs" tone="faint" className="tabular-nums" data-filter-count={value}>{n}</Text></> };
+          })} />
+        </div>
+        {(narrow.node || narrow.place || scope || quick) && (
           <div className="hm-narrow">
             {scope && <Only name={scope.name} icon="folder" onDrop={() => setScope(undefined)} />}
-            {!quick && filter !== "recent" && !(narrowed && filter === "all") && <Only name={FILTERS.find(([f]) => f === filter)![1]} n={count(filter)} onDrop={() => pick(narrowed ? "all" : "recent")} />}
             {quick && <Only name={quick === "unread" ? t`未读` : quick === "failed" ? STATES.failed : STATES.done} n={quick === "unread" ? unreadCount : quick === "failed" ? failedCount : undefined} onDrop={() => setQuick("")} />}
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
             {narrow.place && <Only name={narrow.place === "groups" ? t`群里的` : t`已归档`} icon="chat" onDrop={() => see({ place: "" })} />}
@@ -375,9 +382,9 @@ const Only = ({ name, icon, n, onDrop }: { name: string; icon?: IconName; n?: nu
 );
 
 const deep = (d: number) => ({ "data-d": d, style: { "--d": d } as CSSProperties });
-/** 左边那一格：要他看的是实心点，在跑的是转着的环，有新结果的是绿点。别的不画，名字就够了。 */
+/** 左边那一格：要他看的是实心点，在跑的是转着的环，等着条件或排着队的是沙漏，有新结果的是绿点。别的不画，名字就够了。 */
 const Standing = ({ flag, mark, fresh }: { flag: Talk["mark"]; mark: Talk["mark"]; fresh: boolean }) => (
-  <span className="idtw" data-s={flag === "failed" ? "failed" : flag ? "waiting" : mark || (fresh ? "fresh" : undefined)} aria-hidden="true">{flag ? <Mark tone={flag === "failed" ? "bad" : "warn"} /> : mark === "running" ? <span className="hm-turn"><Mark tone="live" /></span> : mark === "held" ? <Mark tone="calm" dashed /> : fresh ? <Mark tone="good" /> : null}</span>
+  <span className="idtw" data-s={flag === "failed" ? "failed" : flag ? "waiting" : mark || (fresh ? "fresh" : undefined)} aria-hidden="true">{flag ? <Mark tone={flag === "failed" ? "bad" : "warn"} /> : mark === "running" ? <Mark tone="live" /> : mark === "held" ? <Icon name="hourglass" className="xs" /> : fresh ? <Mark tone="good" /> : null}</span>
 );
 
 function Collapse({ open, children }: { open: boolean; children: ReactNode }) {

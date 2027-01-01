@@ -2,20 +2,19 @@ import { t } from "@lingui/core/macro";
 import { ListFilter, Search } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { Button, IconButton } from "@/components/kit/button";
-import { Chips, Pick, type Option } from "@/components/kit/form";
-import { Flex, Text } from "@/components/kit/layout";
+import { Pick, type Option } from "@/components/kit/form";
+import { Flex } from "@/components/kit/layout";
 import { Labeled } from "@/components/kit/page";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export interface Choice { name: string; of: Option[]; value: string; onPick: (value: string) => void }
 
-/** Which conversations the tree shows and how they are put together. The choices stand in one pane, so the list below keeps its room. */
-export function TreeTools({ open, onOpenChange, on, show, only, ways, onFind, fold }: {
+/** How the tree is put together and what it is narrowed to. What is chosen now and then stands in this pane; the four states stay above the list. */
+export function TreeTools({ open, onOpenChange, on, only, ways, onFind, fold }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Something other than usual is chosen */
   on: boolean;
-  show: { value: string; of: { value: string; name: string; n?: number }[]; onPick: (value: string) => void };
   only: Choice;
   ways: Choice[];
   onFind: () => void;
@@ -27,7 +26,6 @@ export function TreeTools({ open, onOpenChange, on, show, only, ways, onFind, fo
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild><IconButton label={t`筛选和分组`} icon={<ListFilter />} hooks={{ "data-on": on ? "" : undefined }} /></PopoverTrigger>
       <PopoverContent align="start" aria-label={t`筛选和分组`} onCloseAutoFocus={(e) => { if (toFind.current) e.preventDefault(); toFind.current = false; }} className="kit flex w-72 max-w-[calc(100vw-24px)] flex-col gap-3 p-3">
-        <Chips wide label={t`按状态筛选`} value={show.value} onChange={show.onPick} of={show.of.map(({ value, name, n }) => ({ value, label: n === undefined ? name : <>{name}<Text size="xs" tone="faint" className="tabular-nums" data-filter-count={value}>{n}</Text></> }))} />
         {choice(only)}
         {ways.map(choice)}
         <Flex className="justify-between border-t pt-2.5">

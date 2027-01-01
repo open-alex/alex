@@ -107,6 +107,7 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look .hm-tree > .sb-proj-head .ibtn { width: 28px; height: 28px; border-radius: 6px; color: var(--ink-2); }
 .look .hm-tree > .sb-proj-head .ibtn .i { width: 16px; height: 16px; }
 .look .hm-tree > .sb-proj-head .ibtn:hover { background: var(--skin-fill); color: var(--ink); }
+.look .hm-tree > .hm-tree-show { padding: 2px 0 8px; }
 .look .hm-tree .hm-narrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 2px 8px 6px; }
 .look .hm-tree > .hm-tree-list { margin: 0; padding: 0 0 20px; scrollbar-gutter: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to top, transparent, #000 24px); mask-image: linear-gradient(to top, transparent, #000 24px); }
 .look .hm-tree > .hm-seek { height: 28px; margin: 0 0 6px; border: 0; border-radius: 6px; background: var(--skin-fill); box-shadow: none; }
@@ -115,7 +116,12 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look .hm-tree[data-tree] .row { padding: 0; }
 .look .hm-tree[data-tree] .row > .row-pill.row-pill { --row-pill-gap: 8px; min-height: 30px; margin: 0; padding: 0 8px; gap: 8px; border-radius: 6px; box-shadow: none; transition: background-color .1s; }
 .look .hm-tree[data-tree] .row.ws > .row-pill.row-pill { min-height: 28px; }
-.look .hm-tree[data-tree] .row.agent.is-child > .row-pill.row-pill { padding-left: 24px; }
+/* One step in for each level, and a line down from the arrow above, so that what belongs to what is seen without reading. */
+.look .hm-tree[data-tree] { --step: 16px; }
+.look .hm-tree[data-tree] .row.agent > .row-pill.row-pill { padding-left: calc(8px + (var(--d, 1) - 1) * var(--step)); }
+.look .hm-tree[data-tree] .sb-collapse .sb-flip { position: relative; }
+.look .hm-tree[data-tree] .sb-collapse .sb-flip::before { content: ""; position: absolute; z-index: 1; top: 0; bottom: 6px; left: 15px; width: 1px; background: var(--skin-rule); pointer-events: none; }
+.look .hm-tree[data-tree] .sb-collapse .sb-collapse .sb-flip::before { left: calc(15px + var(--step)); }
 .look .hm-tree[data-tree] .row:hover > .row-pill { background: var(--skin-fill); }
 .look .hm-tree[data-tree] .row:is([aria-current=true], [aria-current=page]) > .row-pill { background: var(--skin-fill-2); }
 .look .hm-tree[data-tree] .row:active > .row-pill { transform: none; }
@@ -127,7 +133,7 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look .hm-tree[data-tree] .row.agent .lbl .s { color: var(--skin-quiet); font: 400 12px/1 var(--aui-font); }
 .look .hm-tree[data-tree] .row.agent .lbl .t.hm-hid { color: var(--skin-quiet); font-size: 12px; }
 .look .hm-tree[data-tree] .row.ws .l1 { gap: 8px; }
-.look .hm-tree[data-tree] .row.ws .l1 .n { color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 20px; }
+.look .hm-tree[data-tree] .row.ws .l1 .n { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 20px; }
 .look .hm-tree[data-tree] .row.ws:hover .l1 .n { color: var(--ink); }
 .look .hm-tree[data-tree] .row-chev { width: 14px; height: 14px; margin: 0; border-radius: 4px; color: var(--skin-quiet); }
 .look .hm-tree[data-tree] .row-chev:hover { background: none; }

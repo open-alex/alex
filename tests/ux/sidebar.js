@@ -82,7 +82,7 @@ export async function openTree(page) {
   await bar(page).getByRole("button", { name: /对话$/ }).click(); // 有没看过的，名字前面带着几条
   await still(page);
 }
-/** 看哪些、怎么分组、在哪儿找，都在「筛选和分组」这一张里。开着就不再点。 */
+/** 怎么分组、只看哪些、在哪儿找，都在「筛选和分组」这一张里。开着就不再点。 */
 export async function tools(page) {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
   await expect(page.locator("[data-slot=popover-content][data-state=closed], [data-slot=select-content]"), "上一次的收完了；选项开着的时候这一张读不到").toHaveCount(0);
@@ -93,26 +93,25 @@ export async function tools(page) {
 const shut = async (page) => {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
   await expect(page.locator("[data-slot=select-content]")).toHaveCount(0);
-  // 选了看哪一类它自己就关。正在收的时候再按 Esc，关掉的是外面那张抽屉。
+  // 正在收的时候再按 Esc，关掉的是外面那张抽屉。
   if (await pane.and(page.locator("[data-state=open]")).count()) await page.keyboard.press("Escape");
   await expect(pane).toHaveCount(0);
 };
-const shown = (pane, name) => pane.getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio", { name: new RegExp("^" + name) });
-/** 只看这一类：最近、进行中、等你、全部。 */
+/** 最近、进行中、等你、全部：一直在清单上面，不用先打开什么。 */
+export const states = (page) => page.getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio");
+const shown = (page, name) => states(page).and(page.getByRole("radio", { name: new RegExp("^" + name) }));
+/** 只看这一类。 */
 export async function only(page, name) {
-  const one = shown(await tools(page), name);
+  const one = shown(page, name);
   if ((await one.getAttribute("aria-checked")) !== "true") await one.click();
-  await shut(page);
 }
 /** 现在看的是这一类。 */
 export async function chosenIs(page, name) {
-  await expect(shown(await tools(page), name)).toHaveAttribute("aria-checked", "true");
-  await shut(page);
+  await expect(shown(page, name)).toHaveAttribute("aria-checked", "true");
 }
 /** 这一类后面写着几条。 */
 export async function counts(page, name, n, why) {
-  await expect(shown(await tools(page), name), why).toHaveText(name + n);
-  await shut(page);
+  await expect(shown(page, name), why).toHaveText(name + n);
 }
 /** 全部收起、全部展开。 */
 export async function foldAll(page, name) {
