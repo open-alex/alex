@@ -174,7 +174,7 @@ test("深色和字号在页面露面之前就用上，设置里的开关和侧�
     }).observe(document, { childList: true, subtree: true });
   });
   await page.reload();
-  await expect(page.getByRole("radio", { name: "深色", exact: true })).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true })).toBeChecked();
   expect(await page.evaluate(() => window.atFirst)).toEqual(["dark", "1.5"]);
   await wear(page, "浅色");
   await expect(page.getByRole("radio", { name: "浅色", exact: true })).toBeChecked();

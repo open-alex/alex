@@ -99,8 +99,7 @@ export function Market() {
           : data.MarketSHA ? <>
             {(data.Entries?.length ?? 0) > 8 && <Find grow hint={t`找插件`} value={words} onChange={setWords} />}
             <Sec name={t`清单`} note={t`${data.Entries?.length ?? 0} 个插件`}>
-              {entries.map((e, i) => <Row key={e.ID + i} hooks={{ "data-entry": e.Name }} title={<>{e.Name} <Text tone="faint" size="xs">{e.Version}</Text></>} note={e.Description || `${e.Kind} ${e.Source}`}
-                value={e.Reason ? e.Reason === "kind" ? t`暂不支持此来源类型` : t`来源地址或路径无效，或包含凭据` : undefined}
+              {entries.map((e, i) => <Row key={e.ID + i} hooks={{ "data-entry": e.Name }} title={<>{e.Name} <Text tone="faint" size="xs">{e.Version}</Text></>} note={[e.Description || `${e.Kind} ${e.Source}`, e.Reason && (e.Reason === "kind" ? t`暂不支持此来源类型` : t`来源地址或路径无效，或包含凭据`)].filter(Boolean).join(" · ")}
                 control={e.Reason ? undefined : [<Button key="see" disabled={!!busy} onClick={() => void run("preview", look.url, { Entry: e.ID, MarketSHA: data.MarketSHA })}>{t`查看插件`}</Button>]} />)}
               {!entries.length && <Row title={<Text tone="soft">{data.Entries?.length ? t`没有匹配的插件` : t`清单中没有插件`}</Text>} />}
             </Sec>

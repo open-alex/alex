@@ -74,6 +74,7 @@ for (const width of [390, 1440]) {
         const narrow = async (label, name) => {
           await area.getByRole("button", { name: /^筛选/ }).click();
           await pickFrom(page, label, name);
+          await expect(page.getByRole("listbox")).toHaveCount(0);
           await page.keyboard.press("Escape");
           await expect(page.getByLabel("筛选来源")).toHaveCount(0);
         };

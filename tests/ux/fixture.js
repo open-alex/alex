@@ -374,15 +374,17 @@ export async function stopLearning(request) {
 }
 
 /** Rows on the settings tabs for skills, plugins, services and hooks, found by their name. */
-export const kept = (page, name) => page.locator("main .k-row").filter({ has: page.getByRole("button", { name, exact: true }) });
+export const kept = (page, name) => page.locator("main .k-row").filter({ has: page.getByRole("button", { name, exact: true, includeHidden: true }) });
 /** Opens one from the side and gives back that pane. */
 export async function openKept(page, name) {
   await kept(page, name).getByRole("button", { name, exact: true }).click();
-  const pane = page.getByRole("dialog", { name });
+  const pane = page.getByRole("dialog", { name, exact: true });
   await expect(pane).toBeVisible();
   return pane;
 }
 export async function closeKept(page) {
+  // Whatever was asked on top of it has to be gone first.
+  await expect(page.getByRole("dialog")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }

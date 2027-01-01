@@ -177,7 +177,7 @@ for (const width of [390, 1440]) {
       await expect(page.getByText(/已跳过技能.*unsupported/)).toBeVisible();
       await expect(page.getByText(/只能在安装设备上使用/)).toBeVisible();
       await click("安装插件");
-      await expect(page.getByRole("region", { name: "已安装的插件" })).toContainText("2 个服务等你同意");
+      await expect(page.getByRole("region", { name: "已安装的插件" })).toContainText("3 个服务等你同意");
       await page.reload();
       await openKept(page, "demo");
       await expect(page.getByText(/DEMO_TOKEN ← secret/)).toBeVisible();

@@ -10,7 +10,7 @@ import { useDeskDetail } from "@/components/home/DeskControls";
 import { Button, Go, Jump } from "@/components/kit/button";
 import { Confirm, Dialog } from "@/components/kit/dialog";
 import { AreaField, Chips, Field, FilePick, SwitchField, TextField } from "@/components/kit/form";
-import { Flex, Stack, Text } from "@/components/kit/layout";
+import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
 import { Notice, SaveBar, Sec } from "@/components/kit/page";
 import { Facts, Fold, Glyph, Row, Rows, Tag } from "@/components/kit/parts";
 import { harnessDisplayName } from "@/components/models/modelUtils";
@@ -45,7 +45,7 @@ function Look({ name, change }: { name: string; change: (name: string) => void }
         <Flex wrap className="min-h-8">
           <Chips label={t`挑一个头像`} value={face.startsWith("data:") ? "picture" : face || "letter"} disabled={set.isPending} onChange={(id) => { if (id !== "picture") set.mutate(id === "letter" ? "" : id); }}
             of={[...["", ...Object.keys(DRAWN)].map((id, i) => ({ value: id || "letter", title: id ? t`图案 ${i}` : t`用名字的头一个字`, label: <AlexFace name={shown} face={id} size={18} round /> })), ...(face.startsWith("data:") ? [{ value: "picture", title: t`你传的图`, label: <AlexFace name={shown} face={face} size={18} round /> }] : [])]} />
-          <FilePick label={t`传一张图片当头像`} accept="image/*" disabled={set.isPending} onPick={([file]) => set.mutate(file!)}>{set.isPending ? t`正在换…` : t`传一张`}</FilePick>
+          <Grow /><FilePick label={t`传一张图片当头像`} accept="image/*" disabled={set.isPending} onPick={([file]) => set.mutate(file!)}>{set.isPending ? t`正在换…` : t`传一张`}</FilePick>
         </Flex>
       </Field>
       <Text size="xs" tone="soft" className="px-3 pt-1 leading-5"><Trans>飞书里机器人的头像是应用图标，要到 open.feishu.cn 的应用里换「应用图标」，再发布一个版本才会生效。</Trans></Text>

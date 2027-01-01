@@ -31,7 +31,7 @@ export function Extensions() {
       {!open && <Trouble of={save.error} />}
       <Capabilities kind="hooks" name={t`Hooks 与插件`} busy={save.isPending} pick={(Node, Pick) => save.mutate({ Action: "import", Node, Pick, Revision: data.Library.Revision })}
         note={t`扫描不执行原生命令。仅支持导入受限的 Starlark Hook，试运行通过后才能启用。`} acts={<Button onClick={() => begin()}>{t`导入扩展`}</Button>}
-        rows={Object.values(data.Library.Items).map((it) => ({ name: it.Spec.Name, kind: `v${(it.History?.length || 0) + 1} · ${EVENTS[it.Spec.Event]}`, source: it.Origin, id: it.ScanID, location: where(it.Spec.Event, it.Node), enabled: it.Enabled,
+        rows={Object.values(data.Library.Items).map((it) => ({ name: it.Spec.Name, kind: `v${(it.History?.length || 0) + 1} · ${EVENTS[it.Spec.Event]}`, source: it.Origin, id: it.ScanID, location: at.name(it.Node), enabled: it.Enabled,
           first: it.Verified ? undefined : t`请先试运行`, onSwitch: () => act(it.Enabled ? "disable" : "enable", it.Spec.Name), onOpen: () => { save.reset(); setSeen(it.Spec.Name); setOpen(true); } }))} />
       <Past name={t`扩展执行记录`} of={data.Log} />
 

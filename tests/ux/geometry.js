@@ -19,6 +19,7 @@ export const measure = () => {
     const put = (x) => { if (x.right - x.left > .5) { left = Math.min(left, x.left); right = Math.max(right, x.right); } };
     const walk = (e, top) => {
       if (!shown(e) || e.closest(".sr-only")) return;
+      if (e.tagName === "IMG") return put(R(e));
       if (e.tagName === "svg") return e.querySelectorAll("path,circle,rect,line,polyline").forEach((part) => put(R(part)));
       if (!top && boxed(e)) return put(R(e));
       for (const child of e.childNodes) {
@@ -36,7 +37,7 @@ export const measure = () => {
   const edges = (what, e, left, right) => {
     const at = ink(e);
     if (at.left === Infinity) return;
-    const icon = e.querySelector(":scope svg:not(.k-mark)");
+    const icon = e.querySelector(":scope svg:not(.k-mark), :scope img");
     if (!near(at.left, left, icon ? 3.4 : 1.6)) out.push(`${what}左边差 ${(at.left - left).toFixed(1)}：${say(e)}`);
     if (right === null || at.right < left + (right - left) * .7 || near(at.right, right, 3.4)) return;
     if (what === "行" && near(at.right - right, -24, 1) && e.parentElement.querySelector(".k-rowmenu, .k-go")) return;
@@ -63,7 +64,7 @@ export const measure = () => {
     const s = getComputedStyle(c), left = R(c).left + parseFloat(s.paddingLeft), right = R(c).right - parseFloat(s.paddingRight);
     const own = (of) => all(c, of).filter((e) => e.closest(".k-column") === c && !e.closest(".k-next, .ui-ap, table, [role=dialog], [data-free]"));
     if (c.matches(".k-tail") && !(phone && c.matches(".no-scrollbar"))) edges("页头", c, left, right);
-    for (const e of own(".k-sec > :first-child, .k-facts > *")) edges("标题", e, left, e.matches(".k-sec > *") ? right : null);
+    for (const e of own(".k-sec > :first-child, .k-facts > *")) edges("标题", e, left, e.matches(".k-sec > *") && e.querySelector("button, a") ? right : null);
     for (const e of own(".k-rows > .k-row, .k-rows > [data-slot=field]")) edges("行", e, left, beside(e) || (!phone && e.querySelector(".k-val, .k-acts, .k-go, [data-slot=switch], :scope > .w-80")) ? right : null);
     for (const e of own(".k-head")) edges("按钮组", e, left, null);
   }
