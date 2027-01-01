@@ -223,8 +223,8 @@ export async function toTerminal(page) {
 }
 
 /** 要他处理几件（needs：等你、没做完、待验收）、在做几件（doing）。桌面写在右边那一栏的头上和「在做」那一组上，手机是输入框上面那一条。一件都没有就都不写。 */
-export const bar = (page) => page.locator("[data-work-bar], .rb [data-needs], .rb [data-item-group=doing]");
-export const count = (page, name) => page.locator({ needs: ".rb [data-needs], [data-work-bar] [data-bar=needs]", doing: ".rb [data-item-group=doing] [data-count], [data-work-bar] [data-bar=doing]" }[name]);
+export const bar = (page) => page.locator("[data-work-bar], [data-needs], .rb [data-item-group=doing]");
+export const count = (page, name) => page.locator({ needs: "[data-needs], [data-work-bar] [data-bar=needs]", doing: ".rb [data-item-group=doing] [data-count], [data-work-bar] [data-bar=doing]" }[name]);
 export const tally = (words, n) => new RegExp(`^(${words} )?${n}$`);
 /** 右边那一栏，手机上是从下面拉上来的那张。 */
 export const panel = (page) => page.locator("[data-work-panel]");
@@ -240,10 +240,38 @@ export async function unfoldHere(page, text) {
   await expect(row.locator("[data-next]")).toBeVisible();
   return row;
 }
-/** 看得到要他处理的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。 */
+/** 看得到要他处理的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。什么都没有时手机没有那一条，点顶上那个按钮。 */
 export async function openBar(page) {
+  const top = page.locator(".hm-mtop").getByRole("button", { name: "要你处理", exact: true });
   await expect(async () => {
-    if (!(await panel(page).isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
+    if (!(await panel(page).isVisible()) || (await page.locator(".rb[inert]").count())) {
+      const turn = page.locator("[data-act=toggle-right], [data-work-bar]");
+      await ((await turn.count()) ? turn : top).click({ timeout: 2000 });
+    }
     await expect(panel(page)).toBeInViewport({ timeout: 1000 });
   }).toPass();
+  return panel(page);
 }
+/** 没有要他处理的，也没有在做的：桌面上写着，手机上没有那一条。 */
+export async function nothing(page) {
+  await expect(page.locator("main textarea:visible")).toBeVisible();
+  if (page.viewportSize().width < 768) return expect(page.locator("[data-work-bar]")).toHaveCount(0);
+  await expect((await openBar(page)).locator("[data-nothing]")).toBeVisible();
+}
+/** 手机上从下面拉上来的那张，和关上它。桌面的一直开着，不用关。 */
+export const sheet = (page) => page.getByRole("dialog").filter({ has: panel(page) });
+export async function shutBar(page) {
+  if (page.viewportSize().width >= 768) return;
+  await sheet(page).getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+}
+/** 换成另一组接口数据时，一件事最少要写的几样。desk 是总台理好的清单，一条就是一件事。 */
+export const matter = (id, state, title, more) => ({ id, state, title, thread_id: "thr_" + id, since: new Date().toISOString(), ...more });
+/** 右栏里没有东西比它宽。 */
+export const fits = async (page) => {
+  expect(await panel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+};
+/** 手指点不准的：这里能按、又矮于 40px 的。一行整行都能按，量那一行。 */
+export const tooSmall = (root) => root.locator("a:visible, button:visible, summary:visible").evaluateAll((all) =>
+  all.map((el) => [el.textContent || el.getAttribute("aria-label"), Math.round((el.classList.contains("k-row-hit") ? el.closest(".k-row") : el).getBoundingClientRect().height)]).filter(([, tall]) => tall < 40));

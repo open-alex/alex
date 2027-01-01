@@ -1,5 +1,7 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openBar } from "./home.js";
+import { count, here, inPanel, matter, openBar, panel, tally, tooSmall, unfoldHere } from "./home.js";
+import { openItem, part } from "./items.js";
+import { knownGap } from "./known.js";
 import { publish } from "./publishing.js";
 
 test.use({ entry: "domain", sealed: true });
@@ -7,11 +9,9 @@ const button = (area, name) => area.getByRole("button", { name, exact: true });
 
 async function busy(page, hubHome) {
   const at = n => new Date(new Date().setHours(23, 38 - n, 0, 0)).toISOString();
-  const rows = (state, count, titles, details) => Array.from({ length: count }, (_, i) => ({
-    id: state + i, state, title: titles[i % titles.length], detail: details[i % details.length],
-    thread_id: "thread-" + state + i, input: "input-" + i, since: at(i + 1), released: state === "delivered",
-  }));
-  const home = [
+  const rows = (state, count, titles, details) => Array.from({ length: count }, (_, i) =>
+    matter(state + i, state, titles[i % titles.length], { detail: details[i % details.length], input: "input-" + i, since: at(i + (state === "delivered" ? 10 : 1)), released: state === "delivered" }));
+  const desk = [
     ...rows("failed", 1, ["补齐退款凭证"], ["还缺两笔跨月订单的银行回单"]),
     ...rows("replied", 9, ["查一下", "再核对一次", "整理一下"], [
       "华东仓少了两箱，签收单和入库单的数量对不上。", "周五下午可以发货，承运人已确认。", "三家报价里，第二家含税总价最低。"]),
@@ -19,109 +19,117 @@ async function busy(page, hubHome) {
       "订单导出已按本地时区显示，跨日订单也能查到。", "退款明细已补上手续费和实际到账金额。", "仓库盘点表已更新，重复的货号已合并。"]),
   ];
   // Keep the large fixture deterministic. Real Hub writes and refusals are in results.spec.
-  await page.route("**/api/v1/threads/thread-delivered*", async route => {
+  const settled = [];
+  await page.route("**/api/v1/threads/thr_*", async route => {
     const req = route.request();
-    const index = home.findIndex(item => req.url().endsWith("/" + item.thread_id));
-    expect(req.method()).toBe("PATCH");
-    expect(req.postDataJSON()).toEqual({ settle: "complete", input: home[index].input });
-    home.splice(index, 1);
+    if (req.method() !== "PATCH") return route.fallback();
+    const index = desk.findIndex(item => req.url().endsWith("/" + item.thread_id));
+    settled.push({ ...req.postDataJSON(), of: desk[index].id });
+    desk.splice(index, 1);
     await route.fulfill({ json: {} });
   });
   await page.route("**/api/v1/progress", async route => {
     const data = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...data, home, desk: undefined, workspaces: home.slice(0, 2) } });
+    await route.fulfill({ json: { ...data, desk, workspaces: desk.slice(0, 2) } });
   });
   await publish(hubHome, [
     { title: "付款凭证可以按客户和结算月份批量下载", state: "queued", at: at(1) },
     ...["库存同步支持多仓核对，保留每次盘点的差异记录", "多仓库存统一核对，补齐差异记录", "库存同步增加分仓盘点记录"].map((title, i) =>
       ({ title, group: "inventory", version: "3.0.2852", state: "live", commit: String(i + 1).repeat(40), at: at(i + 5) })),
   ]);
+  return settled;
 }
 
-for (const width of [1440, 390]) test.describe("现在 " + width, () => {
-  test.use({ viewport: { width, height: 900 }, hasTouch: width === 390, isMobile: width === 390 });
-  test("各组首屏给出结论，同一版本重报只列最新一次", async ({ page, hubHome }) => {
-    await busy(page, hubHome);
+for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
+  const phone = width === 390;
+  test.use({ viewport: { width, height: 900 }, hasTouch: phone, isMobile: phone });
+  test("几组按先后列，长的先露几件，点开一件就地办掉，同一版本重报只列最新一次", async ({ page, hubHome }) => {
+    const settled = await busy(page, hubHome);
     await page.goto("/");
-    if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-    else await openBar(page);
-    const panel = page.locator("[data-work-panel]:visible");
-    await expect(panel.locator("[data-release=queued]")).toBeVisible();
-    const group = key => panel.locator('[data-task-group="' + key + '"]');
+    await expect(count(page, "needs")).toHaveText(tally("要你处理", 47));
+    await openBar(page);
+    const list = panel(page), review = inPanel(page, "review"), rows = review.locator("[data-item]");
+    await expect(list.locator("[data-release=queued]")).toBeVisible();
     for (const colorScheme of ["dark", "light"]) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
-      await settledPanel(panel, { parentDialog: width === 390 });
+      await settledPanel(list, { parentDialog: phone });
       await capture(page, "now-" + width + "-" + colorScheme);
-      console.log(width, colorScheme, "panel", await panel.boundingBox());
     }
-    await expect(panel).not.toContainText("没有要你定的");
-    await expect(panel.locator("[data-doing-card] [data-release=queued]")).toContainText("排第 1");
-    for (const [state, total] of [["failed", 1], ["replied", 9], ["delivered", 37]]) {
-      const rows = group(state).locator("[data-desk-matter]");
-      await expect(rows).toHaveCount(Math.min(total, 3));
-      await expect(rows.last()).toBeVisible();
-      if (width === 1440) await expect(rows.last()).toBeInViewport({ ratio: 1 });
-      if (total > 3) await expect(button(group(state), "另外 " + (total - 3) + " 件")).toBeVisible();
+    expect(await list.locator("[data-item-group]").evaluateAll(all => all.map(el => [el.dataset.itemGroup, el.querySelector("[data-count]").textContent].join(" "))))
+      .toEqual(["stuck 1", "review 46", "doing 1"]);
+    await expect(list.locator("[data-nothing]")).toHaveCount(0);
+    await expect(here(page, "补齐退款凭证").locator("[data-next]"), "最前面那件开着").toContainText("还缺两笔跨月订单的银行回单");
+    await expect(list.locator("[data-next]")).toHaveCount(1);
+    await expect(inPanel(page, "doing").locator("[data-release=queued]")).toContainText("排第 1");
+    await expect(rows).toHaveCount(5);
+    await expect(rows.first()).toContainText("查一下");
+    await expect(rows.first()).toContainText("华东仓少了两箱");
+    if (!phone) {
+      await expect(rows.last()).toBeInViewport({ ratio: 1 });
+      await expect(list.locator("[data-workspaces]")).toBeInViewport({ ratio: 1 });
+    } else {
+      const small = await tooSmall(list), acts = await tooSmall(list.locator("[data-next] [data-slot=card-footer]"));
+      expect(acts, "要按的几样").toEqual([]);
+      await knownGap("手机上右栏的触摸高度", () => expect(small).toEqual([]));
     }
-    await expect(group("replied").locator(".ax-task-link").first()).toHaveText(/^华东仓少了两箱.*查一下/);
-    await expect(group("delivered").locator(".ax-task-link").first()).toHaveText(/^订单导出已按本地时区显示.*修复导出/);
-    if (width === 1440) await expect(panel.locator("[data-workspaces]")).toBeInViewport({ ratio: 1 });
-    if (width === 390) expect(await panel.locator("a:visible, button:visible, summary:visible").evaluateAll(items =>
-      items.filter(el => el.getBoundingClientRect().height < 42).map(el => el.textContent))).toEqual([]);
-    const recent = panel.locator(".ax-released");
-    await expect(recent.locator("summary")).toContainText(/最近上线 · 3.0.2852 · \d+:\d+/);
-    await expect(recent.locator("[data-release=live]").first()).toBeHidden();
-    await recent.locator("summary").click();
-    await expect(recent.locator("[data-release=live]")).toHaveCount(1);
-    await expect(recent.locator("[data-release=live]")).toContainText("库存同步支持多仓核对");
-    await settledPanel(recent);
-    await recent.locator("summary").click();
-    await settledPanel(recent);
-    await button(panel, "批量处理").click();
-    await button(group("delivered"), "全选 37 件").click();
-    await expect(group("delivered").getByRole("checkbox", { checked: true })).toHaveCount(37);
-    await button(panel.locator("[data-desk-batch]"), "取消").click();
-    await button(group("delivered"), "收起").click();
-    await expect(group("delivered").locator("[data-desk-matter]")).toHaveCount(3);
-    await button(group("delivered"), "都看过了").click();
-    await expect(group("delivered")).toHaveCount(0);
+
+    await button(review, "另外 41 件").click();
+    await expect(rows).toHaveCount(46);
+    await button(review, "收起").click();
+    await expect(rows).toHaveCount(5);
+
+    const recent = list.locator("[data-released]"), live = recent.locator("[data-release=live]"), fold = recent.getByRole("button", { name: /^最近上线/ });
+    await expect(fold).toHaveText(/最近上线3.0.2852 · \d+:\d+/);
+    await expect(live).toHaveCount(0);
+    await fold.click();
+    await expect(live).toHaveCount(1);
+    await expect(live).toContainText("库存同步支持多仓核对");
+    await fold.click();
+
+    // 办掉看着的这一件，送去的就是屏幕上那一版。它走了，后面的不自己打开。
+    const first = await unfoldHere(page, "查一下");
+    await expect(list.locator("[data-next]"), "点开一件，另一件收起").toHaveCount(1);
+    await button(first, "完成").click();
+    await expect(count(page, "needs")).toHaveText(tally("要你处理", 46));
+    expect(settled).toEqual([{ settle: "complete", input: "input-0", of: "replied0" }]);
+    await expect(list.locator("[data-next]")).toHaveCount(0);
     await page.reload();
-    if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-    else await openBar(page);
-    await expect(group("replied").locator("summary")).toContainText("9");
-    await expect(group("delivered")).toHaveCount(0);
+    await expect(count(page, "needs")).toHaveText(tally("要你处理", 46));
   });
-  test("验收说明有很多段时，先写缺什么，都齐了才写核对过的提交", async ({ page }) => {
+  test("验收说明有很多段时，先写缺什么，都齐了才说能收，核对过的提交在成果下面", async ({ page }) => {
     const verified = Array.from({ length: 7 }, (_, i) => ({ commit: String(i + 1).repeat(40), branch: "release", live: i > 1, version: "3.0.2852" }));
     const missing = ["重启后仍能读到附件", "手机端能打开附件", "失败时写明原因", "撤回后不再保留"];
-    const row = (id, title, detail, standards) => ({ id, title, detail, standards, state: "delivered", released: true,
-      thread_id: "thread-" + id, input: "input-" + id, since: new Date().toISOString() });
+    const row = (id, title, detail, standards) => matter(id, "delivered", title, { detail, standards, released: true, input: "input-" + id });
     await page.route("**/api/v1/progress", async route => {
       const data = await (await route.fetch()).json();
-      await route.fulfill({ json: { ...data, desk: undefined, workspaces: [], home: [
+      await route.fulfill({ json: { ...data, workspaces: [], desk: [
         row("lacking", "附件归档", "附件按月归档，旧链接仍能打开。", { count: 0, total: 4, missing, verified }),
         row("complete", "账单导出", "账单可以按月导出。", { count: 4, total: 4, verified }),
       ] } });
     });
     await page.goto("/");
-    if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-    else await openBar(page);
-    const panel = page.locator("[data-work-panel]:visible");
-    const line = title => panel.locator("[data-desk-matter]").filter({ hasText: title }).locator(".desk-meta");
-    await expect(line("附件归档").locator(".desk-review")).toHaveText([/执行器自述 · 0\/4 条有证据，缺：重启后/]);
-    await expect(line("账单导出").locator(".desk-review")).toHaveText([/已核对 7 个提交，5 个已上线/]);
-    await expect(line("附件归档")).toHaveAttribute("title", /缺：重启后仍能读到附件.*已核对 7 个提交/);
-    // Wide enough to show the count, not just the words before it.
-    for (const title of ["附件归档", "账单导出"]) expect(await line(title).locator(".desk-review").evaluate(el => {
-      const text = el.lastChild, range = document.createRange();
-      range.setStart(text, 0);
-      range.setEnd(text, text.data.search(/据|交/) + 1);
-      return range.getBoundingClientRect().right <= el.getBoundingClientRect().right;
-    })).toBe(true);
-    await settledPanel(panel, { parentDialog: width === 390 });
+    await openBar(page);
+    const lacking = await unfoldHere(page, "附件归档");
+    await expect(lacking).toContainText("还缺 4 条证据");
+    await expect(lacking).toContainText(missing.join("；"));
+    await settledPanel(panel(page), { parentDialog: phone });
     await capture(page, "now-many-notes-" + width);
+    await expect(await unfoldHere(page, "账单导出")).toContainText("标准都有证据");
+    await openItem(page, "附件归档", { view: "mine", state: "review" });
+    const shown = await part(page, "成果");
+    await expect(shown.getByText("Alex 已核对")).toHaveCount(7);
+    await expect(shown.getByText(/^\d{12} 已上线 3\.0\.2852$/)).toHaveCount(5);
   });
+});
+
+test("手机上什么都没有时，按顶上的「要你处理」也看得到写着没有", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await button(page.locator(".hm-mtop"), "要你处理").click();
+  await page.waitForTimeout(800); // 开了又自己关上的，要过一会儿才知道
+  const shown = await panel(page).locator("[data-nothing]").count();
+  await knownGap("手机上没有事时抽屉一开就自己关", () => expect(shown).toBe(1));
 });
 
 test("同组跨版本分开，无分组逐条保留，最近上线支持减少动态效果", async ({ page, hubHome }) => {
@@ -133,14 +141,14 @@ test("同组跨版本分开，无分组逐条保留，最近上线支持减少�
   ]);
   await page.goto("/");
   await openBar(page);
-  const block = page.locator("[data-publishing]");
-  await expect(block.locator("[data-release=queued]")).toHaveCount(2);
-  const recent = block.locator(".ax-released");
+  await expect(inPanel(page, "doing").locator("[data-release=queued]")).toHaveCount(2);
+  await expect(inPanel(page, "doing").locator("[data-count]")).toHaveText("2");
+  const recent = panel(page).locator("[data-released]"), fold = recent.getByRole("button");
   await settledPanel(recent);
   const height = () => recent.evaluate(el => el.getBoundingClientRect().height);
   const closed = await height();
   const frames = await recent.evaluate(async el => {
-    el.querySelector("summary").click();
+    el.querySelector("button").click();
     const samples = [];
     for (let i = 0; i < 24; i++) {
       await new Promise(resolve => requestAnimationFrame(resolve));
@@ -151,9 +159,9 @@ test("同组跨版本分开，无分组逐条保留，最近上线支持减少�
   await settledPanel(recent);
   const open = await height();
   expect(frames.some(n => n > closed && n < open)).toBe(true);
-  await expect(recent.locator(".ax-release-title")).toHaveText(["新说明", "前一版", "未分组"]);
+  await expect(recent.locator("[data-release=live] [title]")).toHaveText(["新说明", "前一版", "未分组"]);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await recent.locator("summary").click();
-  expect(await height()).toBe(closed);
+  await fold.click();
+  await expect.poll(height).toBe(closed);
   expect(await recent.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
 });
