@@ -119,7 +119,7 @@ test.describe("域名入口", () => {
       await capture(page, "largest-conversation");
 
       await page.goto("/settings?section=appearance");
-      await expect(page.getByRole("slider", { name: "对话正文", exact: true })).toHaveValue("150");
+      await expect(page.getByRole("slider", { name: "对话正文", exact: true })).toHaveAttribute("aria-valuenow", "150");
       await slide(page, "代码和命令输出", "End");
       await page.goto(talk);
       const both = await sizes(page);

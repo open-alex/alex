@@ -43,7 +43,7 @@ for (const width of [390, 1440]) {
         })
       ).status(),
     ).toBe(403);
-    await page.goto(origin + "/settings");
+    await page.goto(origin + "/settings?section=profile");
     await page.getByLabel("我的称呼").fill("测试本人");
     await settingsSection(page,"scope","使用范围");
     await page.getByText("对我生效", { exact: true }).click();

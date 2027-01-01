@@ -19,7 +19,7 @@ for (const width of [390, 1440]) {
         await expect(receipts).toHaveText(/已照你的原话记进个人档案：称呼「老周」、「回答先给结论」。/);
         const talk = page.url();
 
-        await page.goto("/settings");
+        await page.goto("/settings?section=profile");
         await expect(page.getByLabel("我的称呼")).toHaveValue("老周");
         await expect(page.getByText("也可以在对话里直接说")).toBeVisible();
         await page.getByLabel("协作与节奏", { exact: true }).fill("回答先给结论\n用中文");
@@ -31,7 +31,7 @@ for (const width of [390, 1440]) {
         await expect(receipts.last()).toHaveText(/称呼「周工」、「说话可以稍微详细一点」。从个人档案里拿掉了「回答先给结论」。/);
         await capture(page, "profile-said");
 
-        await page.goto("/settings");
+        await page.goto("/settings?section=profile");
         await expect(page.getByLabel("我的称呼")).toHaveValue("周工");
         await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue("用中文\n说话可以稍微详细一点");
         await capture(page, "profile-page");

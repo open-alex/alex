@@ -152,3 +152,9 @@ export const Notice = ({ tone = "warn", title, children, act, ...hooks }: { tone
     <Stack className="flex-1 gap-0.5">{title && <Text strong>{title}</Text>}{children && <Text size="xs" tone="soft" className="leading-5">{children}</Text>}</Stack>{act}
   </Flex>
 );
+/** What was typed is not kept yet. It stays in view at the foot of the pane until it is, or is thrown away. */
+export const SaveBar = ({ children, note, tone }: { children?: ReactNode; note: ReactNode; tone?: "bad" }) => (
+  <Flex wrap className="k-save sticky bottom-4 z-20 rounded-[10px] bg-raise py-2 pr-2 pl-4 shadow-[0_0_0_1px_var(--sc-border),0_8px_24px_rgb(0_0_0/18%)] duration-150 animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none max-md:bottom-24">
+    <Text size="xs" tone={tone ?? "soft"} role={tone ? "alert" : "status"} className="min-w-0 flex-1 basis-52 leading-5">{note}</Text>{children}
+  </Flex>
+);

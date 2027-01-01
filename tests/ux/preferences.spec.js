@@ -65,14 +65,15 @@ for (const width of [390, 1440]) {
         await expect(button(page, "撤销画像引用")).toBeVisible();
         await capture(page, "confirmed-preference");
       } finally { service.close(); }
-      await page.goto("/settings");
+      await page.goto("/settings?section=profile");
       await settingsSection(page,"scope","使用范围");
       await expect(share(page)).not.toBeChecked();
       await settingsSection(page,"profile","个人档案");
       await expect(page.getByLabel("协作与节奏", { exact: true })).toHaveValue(
         "",
       );
-      await page.getByRole("link", { name: "管理知识库中的偏好候选" }).click();
+      await settingsSection(page, "scope", "使用范围");
+      await page.getByRole("link", { name: "去知识库" }).click();
       await open(page);
       await click(page, "撤销画像引用");
       await expect(button(page, "确认加入画像")).toBeVisible();

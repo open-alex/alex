@@ -8,9 +8,9 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       await visit(page, "设置");
     await settingsSection(page,"migration","迁移核对");
-      await page.getByText("查看配置差异", { exact: true }).click();
-      await expect(page.getByText("技能 · 无", { exact: true })).toBeVisible();
-      await expect(page.getByText(/已授权 0 个 MCP 工具/)).toBeVisible();
+      const row = (name) => page.getByRole("region", { name: "会带上什么" }).getByRole("listitem").filter({ hasText: name });
+      for (const name of ["技能", "已授权的 MCP 工具", "已启用的扩展"]) await expect(row(name)).toContainText("0");
+      await expect(page.getByRole("region", { name: "各设备" }).getByRole("listitem")).not.toHaveCount(0);
       await capture(page, "transition");
     },
   );

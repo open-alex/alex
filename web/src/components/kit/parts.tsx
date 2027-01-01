@@ -134,7 +134,7 @@ export interface RowProps {
 export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, opens, leaves, current, hooks }: RowProps) {
   const inRows = useContext(InRows), list = time !== undefined, Go = leaves ? ArrowUpRight : ChevronRight;
   const acts = control.filter(Boolean), more = menu?.some(Boolean), last = more || (!!onOpen && inRows && !list), plain = typeof note === "string";
-  const glyph = !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
+  const glyph = (plain || !note) && !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
   return (
     <Item {...hooks} role="listitem" size="xs" data-current={current || undefined} className={cn("k-row relative",
       inRows ? "grid! grid-cols-subgrid items-center gap-0 rounded-md border-0 px-3 py-2.5" : "mb-px flex-nowrap rounded-md border-0 px-2 py-2",

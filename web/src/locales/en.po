@@ -51,9 +51,9 @@ msgstr "---\n"
 "Check the acceptance records first."
 
 #: src/components/home/AwayLine.tsx
-#: src/components/home/Desk.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/Tree.tsx
+#: src/pages/settings/assistant.tsx
 msgid "，"
 msgstr ", "
 
@@ -574,6 +574,11 @@ msgstr "Scanned {0}"
 msgid "{0}改过"
 msgstr "Changed {0}"
 
+#. placeholder {0}: group.name
+#: src/pages/SettingsPage.tsx
+msgid "{0}的设置"
+msgstr "{0} settings"
+
 #: src/pages/Groups.tsx
 msgid "{answered} 次"
 msgstr "{answered} answers"
@@ -583,15 +588,15 @@ msgstr "{answered} answers"
 msgid "{answered} 次 · {0} token"
 msgstr "{answered} answers · {0} tokens"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "{at} 以前"
 msgstr "Before {at}"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "{at} 记下，只说明最近在忙什么，满 30 天不再带进对话。"
 msgstr "Written down {at}. It only tells what you are busy with, and is not brought into conversations after 30 days."
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "{at} 记下，已经过期，不再带进对话。改一改就重新算起。"
 msgstr "Written down {at}. It is out of date and no longer brought into conversations. Change it to start over."
 
@@ -772,10 +777,12 @@ msgid "{n} 条"
 msgstr "{n, plural, one {{n} chat} other {{n} chats}}"
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
 msgid "{name} 上移"
 msgstr "Move {name} up"
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
 msgid "{name} 下移"
 msgstr "Move {name} down"
 
@@ -801,6 +808,7 @@ msgid "{name} 没有登记这个目录，不能自动检查。登记写在那台
 msgstr "{name} has not registered this directory, so nothing can be checked there. It is registered in workspace-grant.json on that device, which also limits the directories Alex may use on it."
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
 msgid "{name} 留在菜单里"
 msgstr "Keep {name} in the menu"
 
@@ -1120,14 +1128,15 @@ msgstr "“{title}” is set aside"
 msgid "「{title}」的更多操作"
 msgstr "More for “{title}”"
 
-#: src/components/home/Desk.tsx
-msgid "「不用办了」只是把这一条从这里划掉，不会停任何任务。"
-msgstr "“Dismiss” only removes the item from this list. It does not stop any task."
+#: src/pages/settings/assistant.tsx
+msgid "「不用办了」只划掉这一条，不会停任何任务"
+msgstr "“Not needed” only crosses out this one; no task is stopped"
 
 #: src/pages/ChannelsPage.tsx
 msgid "「发送测试消息」会私聊你一张卡片。"
 msgstr "“Send test message” sends you a card in a direct message."
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "「我是谁？」回答预览"
 msgstr "“Who am I?” answer preview"
@@ -1136,9 +1145,9 @@ msgstr "“Who am I?” answer preview"
 msgid "「渠道」页的主机器人没有连着。它连上以后，这个会跟着连上。"
 msgstr "The main bot on the Channels page is not connected. This one connects as soon as that one does."
 
-#: src/pages/PermissionCard.tsx
-msgid "「自动」可能不问你就推送到当前仓库。"
-msgstr "Auto may push to the current repository without asking you."
+#: src/pages/settings/assistant.tsx
+msgid "「自动」可能不问你就推送到当前仓库。想在动手前批准，选「询问」。"
+msgstr "“Auto” may push to the current repository without asking. To approve first, choose “Ask”."
 
 #: src/pages/Groups.tsx
 msgid "@ 它就回答"
@@ -1225,7 +1234,7 @@ msgstr "15 min"
 msgid "24 小时"
 msgstr "24 hours"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/LookSample.tsx
 msgid "25 项通过，没有失败"
 msgstr "25 passed, none failed"
 
@@ -1307,13 +1316,9 @@ msgstr "Alex did not answer properly ({status}). Try again later"
 msgid "Alex 生成标题"
 msgstr "Alex title generation"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "Alex 的名字和头像"
 msgstr "Alex's name and picture"
-
-#: src/pages/InstructionCard.tsx
-msgid "Alex 的身份"
-msgstr "Alex’s identity"
 
 #: src/pages/TelemetryPage.tsx
 msgid "Alex 自己"
@@ -1396,7 +1401,8 @@ msgstr "LarkAgentX receives new messages and topics only. No history, calendars 
 msgid "LarkAgentX 实时消息 · 已存至序号 {0}，插件报告至 {1}。断线期间可能缺失消息。"
 msgstr "LarkAgentX live messages · Saved through {0}, plugin at {1}. Messages may be missed during outages."
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
 msgid "Markdown 指令"
 msgstr "Markdown instructions"
 
@@ -1528,6 +1534,10 @@ msgstr "Wed"
 #: src/components/chat/HandoverCard.tsx
 msgid "三个月内"
 msgstr "Last three months"
+
+#: src/pages/settings/assistant.tsx
+msgid "三档有什么不同"
+msgstr "How the three levels differ"
 
 #: src/components/kit/page.tsx
 #: src/pages/ResultsPage.tsx
@@ -1882,7 +1892,7 @@ msgstr "Not part of this"
 msgid "不用了"
 msgstr "No need"
 
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "不用办了"
 msgstr "No need"
 
@@ -1963,14 +1973,11 @@ msgstr "Discard copy"
 msgid "丢掉这份副本？"
 msgstr "Discard this copy?"
 
-#: src/pages/SettingsPage.tsx
-msgid "个人"
-msgstr "Personal"
-
 #: src/pages/PersonalFeishu.tsx
 msgid "个人拟稿助理"
 msgstr "Personal drafting assistant"
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "个人档案"
 msgstr "Profile"
@@ -1999,7 +2006,7 @@ msgstr "Profile · Not applied"
 msgid "个人的事"
 msgstr "somebody’s private matters"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "个人设置暂不可用"
 msgstr "Personal settings are unavailable for now"
 
@@ -2054,6 +2061,10 @@ msgstr "Main assistant · default persona. Not available in group chats."
 msgid "主区视图标签"
 msgstr "Main view tabs"
 
+#: src/pages/settings/system.tsx
+msgid "主数据库一直同步到另一个位置"
+msgstr "The main database is always synced to another place"
+
 #: src/pages/Groups.tsx
 msgid "主机器人进了群，这里却没有？"
 msgstr "The main bot is in a group that is not listed here?"
@@ -2081,15 +2092,20 @@ msgstr "First choice unavailable. Expected fallback is {0}"
 msgid "主问题"
 msgstr "Original question"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "主题"
 msgstr "Theme"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "主题 JSON"
 msgstr "Theme JSON"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+msgid "主题和字号"
+msgstr "Theme and text size"
+
+#: src/pages/settings/look.tsx
 msgid "主题无效。请检查模式、颜色和字体。原主题没有改动。"
 msgstr "Invalid theme. Check the mode, colors and fonts. Your existing theme is unchanged."
 
@@ -2101,7 +2117,7 @@ msgstr "No file differences in the previous copy"
 msgid "之前的说法"
 msgstr "Previous wording"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "之后的新对话都这样做，直到你换回来。"
 msgstr "All new conversations will work this way until you switch back."
 
@@ -2113,7 +2129,7 @@ msgstr "also {v}"
 msgid "也叫 {value}"
 msgstr "Also called {value}"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "也可以在对话里直接说，比如「以后叫我小林」「以后回答先给结论」。Alex 照你的原话改这里，并当场告诉你改了什么。"
 msgstr "You can also just say it in a conversation, such as “call me Lin from now on” or “answer with the conclusion first from now on”. Alex changes it here in your own words and tells you at once what it changed."
 
@@ -2198,8 +2214,7 @@ msgid "二维码过期了。"
 msgstr "The code has expired."
 
 #: src/components/Meet.tsx
-#: src/components/MeetPortrait.tsx
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "互相认识"
 msgstr "Getting to know each other"
 
@@ -2268,7 +2283,7 @@ msgstr "When"
 msgid "什么都不问，也不检查"
 msgstr "Asks nothing and checks nothing"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "仅使用 Alex 导出的同模式主题 JSON。字体需在本机安装，导入不改变字号。"
 msgstr "Use a theme copied from Alex in the same mode. Fonts must be installed locally. Importing keeps your font sizes."
 
@@ -2452,6 +2467,10 @@ msgstr "Asked aside from another conversation. Closing it puts it away"
 msgid "从哪个分支开始"
 msgstr "Branch to start from"
 
+#: src/pages/settings/system.tsx
+msgid "从域名登录着，就是你本人"
+msgstr "Signed in through the domain, so this is you"
+
 #: src/pages/MissionsPage.tsx
 msgid "从对话中关联"
 msgstr "Link from a chat"
@@ -2475,6 +2494,10 @@ msgstr "Choose from a directory or an online device"
 #: src/pages/ProjectSessions.tsx
 msgid "从设备上导入的，点开看内容、改归类，不能在这里接着聊。"
 msgstr "Imported from your devices. Open one to read it or file it elsewhere. You cannot continue here."
+
+#: src/pages/SettingsPage.tsx
+msgid "从设备扫描"
+msgstr "Scan from devices"
 
 #: src/components/home/SaidRow.tsx
 msgid "从这里拿出来，在新对话里马上开始；这边照常做"
@@ -2519,7 +2542,8 @@ msgstr "Proxy settings follow HTTPS_PROXY / NO_PROXY automatically. For a self-s
 msgid "代码"
 msgstr "Code"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "代码和命令输出"
 msgstr "Code and command output"
 
@@ -2527,7 +2551,8 @@ msgstr "Code and command output"
 msgid "代码备好了"
 msgstr "Code is ready"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "代码字体"
 msgstr "Code font"
 
@@ -2556,7 +2581,8 @@ msgstr "These skills reference the plugin directory and only work on the device 
 msgid "以下文件不会应用，原文件和副本都保留"
 msgstr "These files will be skipped. Both the originals and the copies will be kept."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
+#: src/pages/SettingsPage.tsx
 msgid "以前的版本"
 msgstr "Earlier versions"
 
@@ -2631,13 +2657,17 @@ msgstr "Deletes these {0} from your directory:"
 msgid "会删掉 <0>{0}</0>，你的目录不动。副本独有的改动或提交会保留，除非勾选下方选项。"
 msgstr "This will delete <0>{0}</0> and leave your directory untouched. Changes or commits unique to the copy are kept unless you check the option below."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "会回来：{l}"
 msgstr "Comes back: {l}"
 
 #: src/components/home/MoveMenu.tsx
 msgid "会在那边重新说一遍，因它在这里开始的事会停下。"
 msgstr "It will be said again over there, because what it started here will stop."
+
+#: src/pages/settings/system.tsx
+msgid "会带上什么"
+msgstr "What is included"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "会接着用它原来的记录，以前给它的凭据作废"
@@ -2655,7 +2685,7 @@ msgstr "Can make changes"
 msgid "会改东西，群里不能用"
 msgstr "Can make changes, unavailable in groups"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "会没了：{l}"
 msgstr "Goes away: {l}"
 
@@ -2694,11 +2724,11 @@ msgstr "First in session: {0}"
 msgid "会送到做它的那条对话，接着改"
 msgstr "Goes to the conversation that made it"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "传一张"
 msgstr "Upload"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "传一张图片当头像"
 msgstr "Upload a picture"
 
@@ -2732,6 +2762,7 @@ msgid "低 (low)"
 msgstr "Low (low)"
 
 #: src/components/home/Bubble.tsx
+#: src/pages/SettingsPage.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "你"
 msgstr "You"
@@ -2743,6 +2774,14 @@ msgstr "You, {at}"
 #: src/components/chat/Composer.tsx
 msgid "你一天内最后说的是这条"
 msgstr "The last one you talked in today"
+
+#: src/pages/settings/system.tsx
+msgid "你不需要"
+msgstr "You don't need to"
+
+#: src/pages/settings/assistant.tsx
+msgid "你传的图"
+msgstr "Your picture"
 
 #: src/components/home/SaidRow.tsx
 msgid "你停下了"
@@ -2768,9 +2807,9 @@ msgstr "You call me"
 msgid "你在别处说的、打算的事"
 msgstr "what you said or plan elsewhere"
 
-#: src/pages/SettingsPage.tsx
-msgid "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。关掉后哪里都不带，已有记录保留。"
-msgstr "Whether you write on the web page or in a Feishu direct message, Alex uses your name, preferences and related memories. When off, they go along nowhere. Existing records are kept."
+#: src/pages/settings/profile.tsx
+msgid "你在网页或飞书私聊里说话，Alex 都会用你的称呼、偏好和相关记忆。群聊和没认出是你的消息从来不带。"
+msgstr "When you talk on the web or in a Feishu direct message, Alex uses your name, preferences and related memories. Group chats and messages not recognised as yours never include them."
 
 #: src/components/chat/Composer.tsx
 msgid "你在这件事里最后说的是这条"
@@ -2790,7 +2829,7 @@ msgid "你希望怎么做"
 msgstr "What do you want to do"
 
 #. placeholder {0}: draft.name.trim()
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "你希望我称呼你为「{0}」。"
 msgstr "You want me to call you “{0}”."
 
@@ -2798,7 +2837,8 @@ msgstr "You want me to call you “{0}”."
 msgid "你平时怎么叫它。开了分类器后，说「派到 mbp 去做」就会去这台。有几个就用顿号隔开。"
 msgstr "What you usually call it. With the classifier on, “do it on the mbp” goes to this device. Separate several with commas."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
 msgid "你怎么叫它"
 msgstr "What you call it"
 
@@ -2826,9 +2866,13 @@ msgstr "You moved it elsewhere"
 msgid "你明说过"
 msgstr "You said so yourself"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "你是 Alex，协助用户把事情办成。先给结论和依据，核实执行结果，说明尚未验证的部分。遇到错误前提要指出原因。涉及删除、花费或对外发送时先确认授权。"
 msgstr "You are Alex. Help users finish their work. Lead with conclusions and supporting evidence, verify outcomes, and say what remains unverified. Point out incorrect assumptions and explain why. Confirm authorization before deletion, spending or sending anything externally."
+
+#: src/pages/settings/system.tsx
+msgid "你本人"
+msgstr "You"
 
 #: src/lib/routes.ts
 msgid "你没发"
@@ -2950,10 +2994,6 @@ msgstr "Start it directly with <0>~/.local/bin/alex</0> so a new terminal that h
 msgid "使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
 msgstr "Use comma-separated key=value. Routing and candidate chains can match devices by label."
 
-#: src/pages/SkinEditor.tsx
-msgid "使用中"
-msgstr "Active"
-
 #: src/pages/ModelsPage.tsx
 msgid "使用备用模型"
 msgstr "Using a fallback"
@@ -2966,7 +3006,8 @@ msgstr "Uses a registered identity and access token. Kept only on this page; cle
 msgid "使用所选设备的 Git 凭据读取市场。安装只保存文件，技能默认关闭。"
 msgstr "The selected device uses its Git credentials to read the marketplace. Installation saves files only. Skills start disabled."
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "使用手形光标"
 msgstr "Use pointer cursors"
 
@@ -2979,6 +3020,7 @@ msgstr "Use custom ID: {0}"
 msgid "使用自定义: {id}"
 msgstr "Use custom: {id}"
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "使用范围"
 msgstr "Where it applies"
@@ -2995,7 +3037,7 @@ msgstr "For example npm ci && npm test"
 msgid "例如，个人学习"
 msgstr "For example, Learning"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "例如，使用中文。交付时列出验证证据和未完成项。"
 msgstr "For example: reply in Chinese. When delivering, list the evidence and what is left unfinished."
 
@@ -3097,7 +3139,7 @@ msgid "保存并启动"
 msgstr "Save and start"
 
 #: src/components/TriggerDrawer.tsx
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "保存并启用"
 msgstr "Save and turn on"
 
@@ -3163,7 +3205,7 @@ msgid "保存记忆"
 msgstr "Save memory"
 
 #: src/pages/ChannelsPage.tsx
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "保存设置"
 msgstr "Save settings"
 
@@ -3212,7 +3254,7 @@ msgstr "The old version is kept for reference. Who can see it stays the same."
 msgid "保留用于本地开发或 G23–G28 Mock 沙箱；可在手动配置页切换接入模式。"
 msgstr "Kept for local development or the G23–G28 mock sandbox. You can switch the connection mode on the manual setup page."
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "保留的段落"
 msgstr "Kept sections"
 
@@ -3223,10 +3265,6 @@ msgstr "Repair guide"
 #: src/pages/MarketCard.tsx
 msgid "修改"
 msgstr "Modified"
-
-#: src/pages/SettingsPage.tsx
-msgid "修改称呼"
-msgstr "Change name"
 
 #: src/components/chat/chatUtils.ts
 msgid "修订事项记录"
@@ -3294,6 +3332,10 @@ msgstr "Candidate chain (first choice → fallback)"
 #: src/components/shell/pages.ts
 msgid "偏好"
 msgstr "Preferences"
+
+#: src/pages/settings/profile.tsx
+msgid "偏好候选和记忆在知识库里确认、修改和忘记"
+msgstr "Suggested preferences and memories are confirmed, edited and forgotten in Knowledge"
 
 #. placeholder {0}: data.meter.limit ? t`每天最多 ${data.meter.limit} 次` : t`已关闭`
 #: src/pages/KnowledgePatrol.tsx
@@ -3588,7 +3630,7 @@ msgstr "Access"
 msgid "全局偏好"
 msgstr "Global preference"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 #: src/pages/SettingsPage.tsx
 msgid "全局指令"
 msgstr "Global instructions"
@@ -3742,6 +3784,14 @@ msgstr "Shared"
 msgid "关了 {0} 个标签"
 msgstr "Closed {0} tabs"
 
+#: src/pages/settings/profile.tsx
+msgid "关于你"
+msgstr "About you"
+
+#: src/pages/settings/profile.tsx
+msgid "关掉后哪里都不带，已有记录保留。"
+msgstr "When off, nothing is included anywhere. Existing records are kept."
+
 #: src/pages/Groups.tsx
 msgid "关掉这 {open} 个群？"
 msgstr "Close these {open} groups?"
@@ -3834,13 +3884,11 @@ msgstr "Linked project"
 #: src/components/ui/sheet.tsx
 #: src/pages/ChannelsPage.tsx
 #: src/pages/health/HealthPage.tsx
-#: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/ProfilePicks.tsx
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryImport.tsx
 #: src/pages/SkillCard.tsx
-#: src/pages/SkinEditor.tsx
 #: src/review/Document.tsx
 #: src/review/main.tsx
 msgid "关闭"
@@ -3958,10 +4006,6 @@ msgstr "Other machines cannot reach <0>{0}</0>."
 msgid "其他设备最高"
 msgstr "Other devices, max"
 
-#: src/pages/SettingsPage.tsx
-msgid "其他设置"
-msgstr "Other settings"
-
 #. placeholder {0}: files.length - shown.length
 #: src/components/results/ProductView.tsx
 msgid "其余 {0} 个文件"
@@ -3984,7 +4028,7 @@ msgstr "The text has changed, pick it again"
 msgid "内容和 {0} 版改动记录一起删掉。"
 msgstr "Its content and all {0} versions are deleted."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "内容和现在一样"
 msgstr "Same as now"
 
@@ -4237,6 +4281,7 @@ msgid "决策"
 msgstr "Decision"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "决策习惯"
 msgstr "How you decide"
 
@@ -4667,7 +4712,8 @@ msgstr "Go to channel management"
 msgid "前提可能变了"
 msgstr "This assumption may have changed"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "前景色"
 msgstr "Foreground"
 
@@ -4745,7 +4791,7 @@ msgstr "Done"
 msgid "加一个"
 msgstr "Add one"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "加入编辑区"
 msgstr "Add to editor"
 
@@ -4790,17 +4836,19 @@ msgid "助手"
 msgstr "Assistant"
 
 #: src/pages/SettingsPage.tsx
-msgid "助理与能力"
-msgstr "Assistant and abilities"
+msgid "助理"
+msgstr "Assistant"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
 msgid "助理身份"
 msgstr "Assistant identity"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "助理身份说明"
 msgstr "Assistant description"
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "助理风格"
 msgstr "Assistant style"
@@ -4809,8 +4857,10 @@ msgstr "Assistant style"
 msgid "勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。"
 msgstr "With this on, once you confirm on the web page, the Hub can replace the alex program on that device with its own version and restart it. In effect the Hub decides which program runs there, so only tick it if you trust this Hub. Otherwise you have to upgrade by hand on that device."
 
+#. placeholder {0}: at.db_path
 #. placeholder {0}: ls.db_path
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
 msgid "包含：{0}"
 msgstr "Includes: {0}"
 
@@ -4851,11 +4901,13 @@ msgstr "Update failed. The device keeps its version"
 msgid "升级设备上的 Alex"
 msgstr "Update Alex on this device"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "半透明侧栏"
 msgstr "Translucent sidebar"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "协作与节奏"
 msgstr "Working together"
 
@@ -4967,8 +5019,8 @@ msgstr "Original condition"
 msgid "原来的「{0}」照旧保留"
 msgstr "The earlier “{0}” stays as it is"
 
-#. placeholder {0}: current.revision ? state(current,assistant) : t`尚未发布`
-#: src/pages/InstructionCard.tsx
+#. placeholder {0}: current.revision ? stateOf(current, assistant) : t`尚未发布`
+#: src/pages/settings/assistant.tsx
 msgid "原版本 · {0}"
 msgstr "Original version · {0}"
 
@@ -5047,9 +5099,9 @@ msgstr "Leave this out"
 msgid "去看看"
 msgstr "Take a look"
 
-#: src/pages/SettingsPage.tsx
-msgid "去知识库管理"
-msgstr "Manage in knowledge base"
+#: src/pages/settings/profile.tsx
+msgid "去知识库"
+msgstr "Open Knowledge"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "参与设备"
@@ -5084,7 +5136,7 @@ msgstr "Releases"
 msgid "发布 {going} 项"
 msgstr "{going} releasing"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
 msgstr "Takes effect from the next turn. The executor of every conversation starts a new session and loses its earlier context. Only the original request, the changed files and the last few turns are carried over. The conversation itself is kept."
 
@@ -5096,7 +5148,7 @@ msgstr "Release held back"
 msgid "发布扣住了：{why}"
 msgstr "Release held back: {why}"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "发布新版本"
 msgstr "Publish new version"
 
@@ -5175,10 +5227,8 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/DeleteProject.tsx
 #: src/pages/FeishuScan.tsx
 #: src/pages/Groups.tsx
-#: src/pages/InstructionCard.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodeDetailPage.tsx
-#: src/pages/PermissionCard.tsx
 #: src/pages/PersonalFeishu.tsx
 #: src/pages/ProfileBot.tsx
 #: src/pages/ProfileEditor.tsx
@@ -5187,6 +5237,7 @@ msgstr "Brought \"{0}\" back"
 #: src/pages/ProjectRecognition.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
+#: src/pages/settings/assistant.tsx
 #: src/pages/SkillCard.tsx
 #: src/review/main.tsx
 #: src/shell/RemoteAccess.tsx
@@ -5374,6 +5425,10 @@ msgstr "Include only information you can share with this group"
 msgid "只处理一次"
 msgstr "Run once"
 
+#: src/pages/settings/assistant.tsx
+msgid "只对你在网页和飞书私聊里说的话生效"
+msgstr "Applies only to what you say on the web and in Feishu direct messages"
+
 #: src/components/chat/TakeOver.tsx
 msgid "只开命令行"
 msgstr "Command line only"
@@ -5382,9 +5437,9 @@ msgstr "Command line only"
 msgid "只影响列在哪里，不换目录和会话。"
 msgstr "This only changes where it is listed, not its directory or session."
 
-#: src/pages/AppearanceCard.tsx
-msgid "只影响这个浏览器，手机和电脑可以不一样。"
-msgstr "Only for this browser. Your phone and your computer can differ."
+#: src/pages/settings/look.tsx
+msgid "只影响这个浏览器"
+msgstr "Only affects this browser"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "只想在终端里临时跑一下？"
@@ -5497,6 +5552,10 @@ msgstr "Show only this topic"
 msgid "只移除记录，保留原话。"
 msgstr "Remove just the note and keep your message."
 
+#: src/pages/settings/assistant.tsx
+msgid "只管网页，飞书照旧"
+msgstr "Web only; Feishu stays as it is"
+
 #: src/pages/SkillCard.tsx
 msgid "只能用纯文字的技能"
 msgstr "Can use text-only skills"
@@ -5505,6 +5564,7 @@ msgstr "Can use text-only skills"
 #: src/lib/permission.ts
 #: src/pages/ConnectorCard.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/settings/system.tsx
 #: src/review/main.tsx
 msgid "只读"
 msgstr "Read-only"
@@ -5551,7 +5611,7 @@ msgstr "Write now, send once connected"
 msgid "可以在原对话里处理冲突，再重新应用。"
 msgstr "Resolve conflicts in the original conversation and apply again."
 
-#: src/pages/TransitionCard.tsx
+#: src/pages/settings/system.tsx
 msgid "可以托管，还没有准备"
 msgstr "Can be managed, not prepared yet"
 
@@ -5614,6 +5674,7 @@ msgstr "Can comment"
 
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/health/model.ts
+#: src/pages/settings/system.tsx
 msgid "可用"
 msgstr "Available"
 
@@ -5663,11 +5724,12 @@ msgstr "Accessible, no manifest"
 msgid "可选"
 msgstr "Optional"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "可选 AGENTS.md、CLAUDE.md 或粘贴选段。文件只在浏览器读取，请移除凭据。"
 msgstr "Pick AGENTS.md, CLAUDE.md or paste a passage. The file is read only in your browser; remove any credentials."
 
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
 msgid "可选：装上 litestream 并填好备份位置就能一直同步。"
 msgstr "Optional: install litestream and set where to back up to for continuous backup."
 
@@ -5680,13 +5742,19 @@ msgstr "Directories to choose from"
 msgid "右边开一条新对话"
 msgstr "New conversation to the right"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
 msgid "各执行器会怎么做"
 msgstr "What each executor does"
 
 #: src/components/telemetry/QuotaCard.tsx
 msgid "各执行器自己最近一次报的。Codex 每轮都报，Claude Code 多在快用完时才报"
 msgstr "What each executor last said itself. Codex says so every turn, Claude Code mostly when little is left"
+
+#: src/pages/settings/system.tsx
+#: src/pages/SettingsPage.tsx
+msgid "各设备"
+msgstr "Devices"
 
 #: src/components/models/TierSheet.tsx
 msgid "各设备上的叫法不同，派过去时自动换成那台的名字："
@@ -5696,6 +5764,7 @@ msgstr "Devices name it differently. Each one gets its own name when work is sen
 msgid "各设备安装与熔断状态"
 msgstr "What is installed on each device, and what is paused after failures"
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "各项目的约定"
 msgstr "Rules for each project"
@@ -5804,9 +5873,9 @@ msgstr "A snapshot on the same disk cannot protect against disk failure"
 msgid "名字"
 msgstr "Name"
 
-#: src/pages/ProfileExtras.tsx
-msgid "名字和头像用在网页里，名字也用在你和它的飞书私聊里。飞书里机器人的头像是应用图标，要到<0>飞书开放平台</0>的应用里换「应用图标」，再发布一个版本才会生效。"
-msgstr "The name and picture are used on the web, and the name also in your Feishu direct messages with it. In Feishu the bot's picture is the app icon: change it in the app on the <0>Feishu developer console</0>, then release a version."
+#: src/pages/SettingsPage.tsx
+msgid "名字和身份"
+msgstr "Name and identity"
 
 #: src/components/TriggerDrawer.tsx
 #: src/pages/NodeDetailPage.tsx
@@ -5905,7 +5974,11 @@ msgstr "On"
 msgid "启用 {0}"
 msgstr "Enable {0}"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
+msgid "启用前先写上内容"
+msgstr "Write something before turning it on"
+
+#: src/pages/settings/assistant.tsx
 msgid "启用助理身份（含群聊）"
 msgstr "Use this identity, including in group chats"
 
@@ -6157,7 +6230,7 @@ msgid "回滚为草稿"
 msgstr "Roll back to draft"
 
 #. placeholder {0}: v.revision
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "回滚到版本 {0}"
 msgstr "Roll back to version {0}"
 
@@ -6186,7 +6259,7 @@ msgstr "Enter to send, Shift+Enter for a new line"
 msgid "图"
 msgstr "Diagram"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "图案 {i}"
 msgstr "Picture {i}"
 
@@ -6257,10 +6330,6 @@ msgstr "Work in a copy and leave the original directory untouched"
 msgid "在原对话中执行"
 msgstr "Run in the original chat"
 
-#: src/components/MeetPortrait.tsx
-msgid "在原对话回看当时的草稿、修改和依据。未采用的草稿不会用于后续对话。"
-msgstr "Review the draft, edits and sources in the original conversation. Unused drafts stay out of future conversations."
-
 #: src/lib/stage.ts
 msgid "在发布里，状态不明"
 msgstr "In the release list, state unknown"
@@ -6293,6 +6362,10 @@ msgstr "Say \"wait until that is done, then go on\" in a conversation, or add a 
 #: src/pages/AutomationsPage.tsx
 msgid "在对话里说一声就行，比如「提醒我明天早上 9 点交周报」，也可以在这里新建。"
 msgstr "Just say it in a conversation, for example “remind me at 9 tomorrow morning to hand in the weekly report”, or add one here."
+
+#: src/pages/settings/look.tsx
+msgid "在左栏里直接拖，或选中一项按 Alt+上下方向键，也能排。"
+msgstr "You can also drag items in the sidebar, or focus one and press Alt+Up or Alt+Down."
 
 #: src/pages/ChannelsPage.tsx
 msgid "在手机上派活、审批、看进展。不需要公网域名，也不用内网穿透。"
@@ -6389,6 +6462,10 @@ msgstr "Open the original session on this page. Alex does not write meanwhile. L
 msgid "在群里回答时用。可以不选，由 Alex 自己挑；选了就只用选中的。"
 msgstr "Used for answers in groups. Pick none and Alex chooses; pick some and only those are used."
 
+#: src/pages/settings/system.tsx
+msgid "在装着 Alex 的设备上打开，就是你本人"
+msgstr "Opened on the device Alex runs on, so this is you"
+
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在要接入的设备上运行命令，它会以独立可吊销凭证连接到 Alex。"
 msgstr "Run the command on the device you want to add. It connects to Alex with its own revocable credentials."
@@ -6478,7 +6555,7 @@ msgstr "Remote web"
 msgid "填 1 到 1440"
 msgstr "Enter 1 to 1440"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "填入示例，预览后再发布"
 msgstr "Insert example for review"
 
@@ -6490,7 +6567,7 @@ msgstr "Enter credentials and test the connection"
 msgid "填写复验指令"
 msgstr "Enter a recheck instruction"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "填写称呼"
 msgstr "Enter a name"
 
@@ -6517,7 +6594,16 @@ msgstr "Activity"
 msgid "备#{0}"
 msgstr "Fallback #{0}"
 
+#: src/pages/SettingsPage.tsx
+msgid "备份"
+msgstr "Backup"
+
+#: src/pages/settings/system.tsx
+msgid "备份哪些文件"
+msgstr "Files to back up"
+
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
 msgid "备份状态加载失败。"
 msgstr "Could not load backup status."
 
@@ -6543,7 +6629,8 @@ msgstr "Fallback models"
 msgid "复制"
 msgstr "Copy"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "复制主题"
 msgstr "Copy theme"
 
@@ -6598,7 +6685,6 @@ msgid "复制链接"
 msgstr "Copy link"
 
 #: src/components/shell/Frame.tsx
-#: src/pages/AppearanceCard.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/SettingsPage.tsx
 msgid "外观"
@@ -6650,6 +6736,11 @@ msgstr "Failed"
 #: src/components/telemetry/UsageKpis.tsx
 msgid "失败 {0}"
 msgstr "Failed {0}"
+
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
+msgid "头像"
+msgstr "Picture"
 
 #: src/components/Meet.tsx
 msgid "好"
@@ -6730,7 +6821,7 @@ msgstr "Once it answers you, this notice goes away."
 msgid "它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。"
 msgstr "It gave a result that nothing else has checked. If it looks right to you, choose “Accept and finish”."
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "它能动那台设备上你自己能动的所有东西，不只是当前目录。"
 msgstr "It can touch everything you can touch on that device, not only the current directory."
 
@@ -6738,7 +6829,7 @@ msgstr "It can touch everything you can touch on that device, not only the curre
 msgid "它认不出哪个是你，所以私聊、指令和卡片按钮都没有反应，你自己发的也一样。"
 msgstr "It can’t tell which account is yours, so direct messages, commands and card buttons get no response, even from you."
 
-#: src/pages/DeskCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "它默认用「最强推理」那一档，在首页点「主会话」可更换执行器、模型和权限。每次有任务结束都会多用一轮额度。"
 msgstr "The default is the strongest reasoning tier. Select Main conversation on the home page to change the executor, model or permissions. Each finished task uses one more turn of quota."
 
@@ -6772,10 +6863,11 @@ msgstr "Installation preview"
 
 #: src/components/chat/Composer.tsx
 #: src/lib/permission.ts
+#: src/pages/SettingsPage.tsx
 msgid "完全放开"
 msgstr "Full access"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
 msgstr "Full Access lets executors run commands and read or write files your account can access. Remove executors or models you do not trust under Models."
 
@@ -6861,6 +6953,7 @@ msgid "审批后送达"
 msgstr "After approval"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "审美"
 msgstr "Taste"
 
@@ -6880,7 +6973,8 @@ msgstr "The keys are stored encrypted. Connecting to Feishu."
 msgid "密钥或口令"
 msgstr "a credential"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "对我生效"
 msgstr "Applies to me"
@@ -6894,7 +6988,8 @@ msgstr "That account doesn’t match the <0>{0}</0> you entered. Your account ID
 msgid "对比上一版"
 msgstr "Compare with previous version"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "对比度"
 msgstr "Contrast"
 
@@ -6923,7 +7018,8 @@ msgstr "Conversation name"
 msgid "对话和事项都过去，正在跑的接着跑。"
 msgstr "Chats and tasks all move. What is running goes on."
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "对话正文"
 msgstr "Conversation text"
 
@@ -6943,22 +7039,19 @@ msgstr "Its chats stay, back under “No project”. Those running go on."
 msgid "对话附件与媒体"
 msgstr "Chat attachments and media"
 
-#: src/pages/InstructionCard.tsx
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/settings/look.tsx
 msgid "导入"
 msgstr "Import"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
 msgid "导入 Markdown"
 msgstr "Import Markdown"
 
 #: src/pages/ConnectorCard.tsx
 msgid "导入 MCP"
 msgstr "Import MCP"
-
-#: src/pages/SkinEditor.tsx
-msgid "导入{title}"
-msgstr "Import {title}"
 
 #: src/pages/CapabilityList.tsx
 msgid "导入后先检查工具并逐项授权。暂停连接会保留授权并停止调用和知识引用。"
@@ -6970,12 +7063,22 @@ msgid "导入所选 {0} 个仓库"
 msgstr "Import {0, plural, one {{0} selected repository} other {{0} selected repositories}}"
 
 #: src/pages/ExtensionCard.tsx
+#: src/pages/SettingsPage.tsx
 msgid "导入扩展"
 msgstr "Import extension"
 
+#: src/pages/SettingsPage.tsx
 #: src/pages/SkillCard.tsx
 msgid "导入技能"
 msgstr "Import skill"
+
+#: src/pages/settings/look.tsx
+msgid "导入浅色主题"
+msgstr "Import light theme"
+
+#: src/pages/settings/look.tsx
+msgid "导入深色主题"
+msgstr "Import dark theme"
 
 #: src/pages/CapabilityList.tsx
 msgid "导入草稿"
@@ -7039,7 +7142,7 @@ msgstr "Less"
 msgid "尚无执行记录。"
 msgstr "No runs yet."
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "尚未发布"
 msgstr "Not published yet"
 
@@ -7047,7 +7150,7 @@ msgstr "Not published yet"
 msgid "尚未同步"
 msgstr "Not synced yet"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "尚未填写称呼"
 msgstr "No name entered yet"
 
@@ -7229,17 +7332,17 @@ msgstr "Taken over by you · replied"
 msgid "已从扫描结果导入"
 msgstr "Imported from scan"
 
-#: src/components/MeetPortrait.tsx
 #: src/components/telemetry/Patrol.tsx
 #: src/components/TriggerDrawer.tsx
+#: src/pages/settings/profile.tsx
 msgid "已保存"
 msgstr "Saved"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "已保存，下轮生效"
 msgstr "Saved, takes effect next turn"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "已保存，下轮起不再带上你的资料"
 msgstr "Saved. Your details are left out from the next turn"
 
@@ -7247,7 +7350,7 @@ msgstr "Saved. Your details are left out from the next turn"
 msgid "已保存，启用后才会运行"
 msgstr "Saved. It runs once you turn it on"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "已保存，还没有用起来。打开后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "Saved, not in use yet. Once on, the web page and Feishu direct messages both use your name, preferences and related memories."
 
@@ -7299,8 +7402,8 @@ msgid "已停止自动导入，已有项目保留。"
 msgstr "Automatic import is off. Existing projects are kept."
 
 #: src/components/topics/TopicNotes.tsx
-#: src/pages/InstructionCard.tsx
 #: src/pages/ProfilesPage.tsx
+#: src/pages/settings/assistant.tsx
 msgid "已停用"
 msgstr "Off"
 
@@ -7325,7 +7428,7 @@ msgstr "Off. Turn this on to see activity since yesterday, recurring topics this
 msgid "已关闭审批提醒。到期仍未批准，操作不会执行。"
 msgstr "Approval alerts are off. An action that expires without approval will not run."
 
-#: src/pages/TransitionCard.tsx
+#: src/pages/settings/system.tsx
 msgid "已准备好"
 msgstr "Ready"
 
@@ -7385,6 +7488,10 @@ msgstr "Posted to the group"
 msgid "已发布"
 msgstr "Published"
 
+#: src/pages/settings/assistant.tsx
+msgid "已发布，下一轮生效"
+msgstr "Published; takes effect next turn"
+
 #: src/components/RouteQuestions.tsx
 msgid "已发送 · "
 msgstr "Sent · "
@@ -7424,7 +7531,7 @@ msgid "已启动监听。"
 msgstr "Started listening."
 
 #: src/pages/CapabilityList.tsx
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 #: src/pages/SkillCard.tsx
 msgid "已启用"
 msgstr "On"
@@ -7436,6 +7543,10 @@ msgstr "{count} on"
 #: src/components/topics/TopicNotes.tsx
 msgid "已启用本机话题分类器，保存时会核对先前的前提。只提示，不自动修改。"
 msgstr "Local topic classification is enabled. Saving will check earlier assumptions. Suggestions never change your decisions."
+
+#: src/pages/settings/system.tsx
+msgid "已启用的扩展"
+msgstr "Enabled extensions"
 
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/twigs.ts
@@ -7465,7 +7576,7 @@ msgstr "Ran in {took}"
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 #: src/review/main.tsx
 msgid "已复制"
 msgstr "Copied"
@@ -7495,6 +7606,7 @@ msgid "已安装 Alex"
 msgstr "Alex installed"
 
 #: src/pages/MarketCard.tsx
+#: src/pages/SettingsPage.tsx
 msgid "已安装的插件"
 msgstr "Installed plugins"
 
@@ -7540,7 +7652,6 @@ msgid "已延长等待"
 msgstr "Waiting longer"
 
 #: src/components/models/ClassifierPanel.tsx
-#: src/pages/SettingsPage.tsx
 msgid "已开启"
 msgstr "On"
 
@@ -7618,15 +7729,13 @@ msgstr "Wrapped"
 msgid "已授权"
 msgstr "Authorized"
 
-#. placeholder {0}: Object.values(sources.data.Items).reduce( (n, s) => n + Object.keys(s.Allowed).length, 0, )
-#. placeholder {1}: Object.values(extensions.data.Library.Items).filter( (s) => s.Enabled, ).length
-#: src/pages/TransitionCard.tsx
-msgid "已授权 {0} 个 MCP 工具，已启用 {1} 个扩展"
-msgstr "{0} MCP tools authorized, {1, plural, one {{1} extension} other {{1} extensions}} enabled"
-
 #: src/pages/RepositoryTreeView.tsx
 msgid "已授权执行"
 msgstr "Authorized to run"
+
+#: src/pages/settings/system.tsx
+msgid "已授权的 MCP 工具"
+msgstr "Authorized MCP tools"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "已探测执行器"
@@ -7730,6 +7839,10 @@ msgstr "Superseded"
 #: src/pages/KnowledgePage.tsx
 msgid "已替代 · {0} · {1}"
 msgstr "Replaced · {0} · {1}"
+
+#: src/pages/settings/assistant.tsx
+msgid "已有对话和任务保留原权限"
+msgstr "Existing chats and tasks keep their permission"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已有自建应用，填写 App ID / App Secret"
@@ -8093,6 +8206,7 @@ msgid "已配对 · 连接中"
 msgstr "Paired · connecting"
 
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
 msgid "已配置"
 msgstr "Configured"
 
@@ -8158,6 +8272,7 @@ msgstr "Ask one more thing with what was said so far, without interrupting this 
 msgid "带附件，跳过分类器"
 msgstr "Skipped classification for attachments"
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "常用工具"
 msgstr "Frequent tools"
@@ -8193,7 +8308,7 @@ msgstr "{0} expected matches, {1} correct, {2} wrong"
 msgid "应用"
 msgstr "Apply"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "应用主题"
 msgstr "Apply theme"
 
@@ -8278,7 +8393,7 @@ msgstr "What is finished from then on is written up by the model that names conv
 
 #: src/components/Meet.tsx
 #: src/pages/OutsidePage.tsx
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "开始"
 msgstr "Start"
 
@@ -8354,7 +8469,8 @@ msgstr "Quote this answer"
 msgid "强制开启新会话"
 msgstr "Force a new session"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "强调色"
 msgstr "Accent"
 
@@ -8419,8 +8535,13 @@ msgid "归档了《{0}》"
 msgstr "Archived \"{0}\""
 
 #: src/components/home/DeskControls.tsx
+#: src/pages/settings/assistant.tsx
 msgid "归档并新开"
 msgstr "Archive and start new"
+
+#: src/pages/settings/assistant.tsx
+msgid "归档当前主会话？"
+msgstr "Archive the current main conversation?"
 
 #: src/components/home/DeskControls.tsx
 msgid "归档当前主会话？收件箱会保留。"
@@ -8440,6 +8561,7 @@ msgid "归进来 {0} 条"
 msgstr "Moved in: {0}"
 
 #: src/components/models/TierSheet.tsx
+#: src/pages/settings/assistant.tsx
 msgid "当前"
 msgstr "Current"
 
@@ -8548,8 +8670,8 @@ msgid "当前版本 · {0} · {1}"
 msgstr "Current version · {0} · {1}"
 
 #. placeholder {0}: current.revision
-#. placeholder {1}: state(current,assistant)
-#: src/pages/InstructionCard.tsx
+#. placeholder {1}: stateOf(current, assistant)
+#: src/pages/settings/assistant.tsx
 msgid "当前版本 {0} · {1}"
 msgstr "Current version {0} · {1}"
 
@@ -8659,7 +8781,7 @@ msgstr "To verify"
 msgid "待核对同仓目录"
 msgstr "Checking repository location on send"
 
-#: src/pages/TransitionCard.tsx
+#: src/pages/settings/system.tsx
 msgid "待核对隔离环境"
 msgstr "Isolated environment to verify"
 
@@ -8770,32 +8892,39 @@ msgid "思考过程"
 msgstr "Thought process"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "性格"
 msgstr "Character"
 
 #: src/components/models/ModelDefaults.tsx
 #: src/components/shell/pages.ts
-#: src/pages/DeskCard.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/settings/assistant.tsx
 #: src/pages/SettingsPage.tsx
 msgid "总台"
 msgstr "Home"
 
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "总台：{words}"
 msgstr "Front desk: {words}"
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
 msgid "总台一直留在菜单里"
 msgstr "Home always stays in the menu"
 
-#: src/pages/DeskCard.tsx
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
 msgid "总台主会话"
 msgstr "Front desk conversation"
 
-#: src/pages/DeskCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "总台主会话（试用）"
 msgstr "Front desk conversation (trial)"
+
+#: src/pages/settings/assistant.tsx
+msgid "总台会怎么做"
+msgstr "What the front desk does"
 
 #: src/components/shell/useProjectTalk.ts
 msgid "总台和新对话都有未发内容，请先处理一份草稿。"
@@ -8881,10 +9010,12 @@ msgid "恢复自动派发"
 msgstr "Resume automatic dispatch"
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "恢复默认"
 msgstr "Reset"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/look.tsx
 msgid "恢复默认字号"
 msgstr "Reset text sizes"
 
@@ -8900,7 +9031,7 @@ msgstr "Things have just changed. It was not restarted and nothing was interrupt
 msgid "想推进什么任务？"
 msgstr "What do you want to get done?"
 
-#: src/pages/DeskCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "想自己另开一条，在输入框的「归到哪件」里选「新开一件」。"
 msgstr "To begin a conversation of your own, pick the new one under where it belongs in the composer."
 
@@ -8929,6 +9060,7 @@ msgstr "We were in the middle of a talk. Pick it up any time."
 msgid "我来回"
 msgstr "Write an answer"
 
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "我的称呼"
 msgstr "My name"
@@ -8999,6 +9131,14 @@ msgstr "Connect an existing Feishu / Lark app manually"
 msgid "手动更新"
 msgstr "Manual updates"
 
+#: src/pages/SettingsPage.tsx
+msgid "手机底栏"
+msgstr "Phone bottom bar"
+
+#: src/pages/settings/look.tsx
+msgid "手机底栏放前 {BAR} 个"
+msgstr "The first {BAR} go in the phone bottom bar"
+
 #: src/pages/ChannelsPage.tsx
 msgid "手机扫码一键创建"
 msgstr "Create by scanning with your phone"
@@ -9044,7 +9184,7 @@ msgstr "Open {name}"
 msgid "打开《{title}》"
 msgstr "Open {title}"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "打开「对我生效」"
 msgstr "Turn on “Applies to me”"
 
@@ -9074,9 +9214,9 @@ msgstr "Open the code changes tab"
 msgid "打开原对话"
 msgstr "Open the original conversation"
 
-#: src/pages/DeskCard.tsx
-msgid "打开后，首页就是主会话。分类器认准的续话直达原对话，其他没点名的话交给总台。它直接回答，或者把事情派给新对话，做完、没做成、要你定的都会回来告诉你。"
-msgstr "When enabled, the home page is your main conversation. Clear follow-ups go straight to the original conversation. The front desk handles everything else without an explicit destination. It answers or delegates to new conversations and reports back when work is done, fails or needs you."
+#: src/pages/settings/assistant.tsx
+msgid "打开后，首页就是主会话。认准的续话直达原对话，其他没点名的话交给总台：它直接回答，或者派给新对话，做完、没做成、要你定的都会回来告诉你。"
+msgstr "When on, the home page is the main conversation. Clear follow-ups go straight to their own chat. Everything else goes to the front desk: it answers, or starts a new chat, and tells you when something is finished, fails or needs you."
 
 #. placeholder {0}: p.title
 #: src/components/Products.tsx
@@ -9141,7 +9281,7 @@ msgstr "Open a web page"
 msgid "打开自动化"
 msgstr "Open automations"
 
-#: src/pages/DeskCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "Open this conversation"
 
@@ -9174,7 +9314,7 @@ msgstr "Interrupt and upgrade"
 msgid "打断并重启"
 msgstr "Interrupt and restart"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "Hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
 
@@ -9452,6 +9592,7 @@ msgid "技术信息"
 msgstr "Technical details"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "技术取向"
 msgstr "Technical leanings"
 
@@ -9469,14 +9610,14 @@ msgstr "Technical details and security"
 
 #: src/pages/MarketCard.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/settings/system.tsx
 #: src/pages/SettingsPage.tsx
 msgid "技能"
 msgstr "Skills"
 
-#. placeholder {0}: skills.data.library.items.filter((s) => s.enabled).map((s) => s.name).join("、") || t`无`
-#: src/pages/TransitionCard.tsx
-msgid "技能 · {0}"
-msgstr "Skills · {0}"
+#: src/pages/SettingsPage.tsx
+msgid "技能与工具"
+msgstr "Skills and tools"
 
 #: src/pages/SkillCard.tsx
 msgid "技能原文"
@@ -9590,6 +9731,8 @@ msgid "持久 (persistent)"
 msgstr "Persistent (persistent)"
 
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
+#: src/pages/SettingsPage.tsx
 msgid "持续备份"
 msgstr "Continuous backup"
 
@@ -9597,9 +9740,9 @@ msgstr "Continuous backup"
 msgid "持续跟进"
 msgstr "Keep following"
 
-#: src/pages/SkinEditor.tsx
-msgid "指向可点击的按钮或链接时显示手形。"
-msgstr "Use a hand cursor when hovering over buttons and links."
+#: src/pages/settings/look.tsx
+msgid "指向可点击的按钮或链接时显示手形"
+msgstr "Show a hand when pointing at buttons and links"
 
 #: src/components/home/DeskControls.tsx
 msgid "指定主会话，再为它选执行器、模型和权限"
@@ -9743,7 +9886,7 @@ msgstr "Candidates are used in order; if one is unavailable, the next takes over
 msgid "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
 msgstr "Set the first choice and the fallback candidates in order. If the first choice is rate limited or offline, the next one takes over."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "挑一个头像"
 msgstr "Choose a picture"
 
@@ -9772,11 +9915,11 @@ msgstr "Change location"
 msgid "换了以后，前面的要点和附件会带过去"
 msgstr "What was said and attached so far goes along with the switch"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "换到「完全放开」"
 msgstr "Switch to Full access"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "换到「完全放开」？"
 msgstr "Switch to Full access?"
 
@@ -9804,6 +9947,10 @@ msgstr "Wrap"
 #: src/components/shell/Tree.tsx
 msgid "换颜色"
 msgstr "Change colour"
+
+#: src/pages/SettingsPage.tsx
+msgid "授权工具"
+msgstr "Authorize tools"
 
 #: src/pages/ConnectorCard.tsx
 msgid "授权此工具"
@@ -9855,6 +10002,7 @@ msgid "排除 {0}"
 msgstr "Exclude {0}"
 
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
 msgid "排除：{p}"
 msgstr "Excludes: {p}"
 
@@ -9865,10 +10013,6 @@ msgstr "Probe and failure-pause settings"
 #: src/pages/health/model.ts
 msgid "探测异常"
 msgstr "Probe degraded"
-
-#: src/pages/SettingsPage.tsx
-msgid "接入与用量"
-msgstr "Connections and usage"
 
 #: src/components/nodes/DeviceWorkspace.tsx
 msgid "接入方式"
@@ -9915,7 +10059,7 @@ msgstr "Alex decides what it goes on with, or starts something new"
 msgid "接着用这条对话现在的"
 msgstr "Keep what this conversation uses now"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "接着聊"
 msgstr "Continue"
 
@@ -10182,6 +10326,10 @@ msgstr "Search Feishu messages"
 msgid "搜索飞书私有知识"
 msgstr "Search private Feishu notes"
 
+#: src/pages/SettingsPage.tsx
+msgid "搜设置"
+msgstr "Search settings"
+
 #: src/components/home/SaidRow.tsx
 #: src/components/shell/filed.ts
 #: src/components/shell/useFiling.ts
@@ -10216,6 +10364,7 @@ msgstr "Revoke and clear knowledge"
 #: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
+#: src/pages/settings/look.tsx
 msgid "撤销"
 msgstr "Undo"
 
@@ -10260,7 +10409,7 @@ msgstr "Undo forget?"
 msgid "撤销授权"
 msgstr "Revoke authorization"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "撤销更改"
 msgstr "Undo changes"
 
@@ -10305,6 +10454,10 @@ msgstr "Not done. Sign in and try again."
 msgid "操作等我批准"
 msgstr "Actions awaiting my approval"
 
+#: src/pages/SettingsPage.tsx
+msgid "操作记录"
+msgstr "Activity"
+
 #: src/pages/ExtensionCard.tsx
 msgid "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。"
 msgstr "Supports a single Alex JSON manifest, a ZIP containing only alex-extension.json, a restricted .star file and Claude starlark events. Native commands are not run."
@@ -10316,6 +10469,10 @@ msgstr "Supports tool mounting"
 #: src/components/models/ExecSheet.tsx
 msgid "支持的推理强度 (Effort)"
 msgstr "Supported effort levels (Effort)"
+
+#: src/pages/settings/assistant.tsx
+msgid "收件箱会保留，下一句话会开一条新的主会话。"
+msgstr "The inbox is kept. Your next message starts a new main conversation."
 
 #: src/pages/NodeDirectories.tsx
 msgid "收回"
@@ -10391,6 +10548,7 @@ msgid "收起验收"
 msgstr "Hide review"
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
 msgid "收进更多"
 msgstr "Move under More"
 
@@ -10503,7 +10661,7 @@ msgstr "{0, plural, one {{0} file goes back to what it was before this turn:} ot
 msgid "改好了，等着上线，发布里没有它的记录"
 msgstr "Ready and waiting to go live. The release list has no record of it"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/LookSample.tsx
 msgid "改好了，验证码能收到，输错五次会锁住。先看 `登录` 这一组检查的结果。"
 msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login` checks first."
 
@@ -10511,7 +10669,7 @@ msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login
 msgid "改成能在那里做"
 msgstr "Allow work there"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "改文件、删文件、跑命令、联网、推送代码，都不再问你，也不再检查。"
 msgstr "It changes and deletes files, runs commands, goes online and pushes code without asking or checking."
 
@@ -10598,15 +10756,15 @@ msgstr "You can then browse and choose any directory on {name} from the page, an
 msgid "放弃"
 msgstr "Discard"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "放弃修改"
 msgstr "Discard changes"
 
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "放着"
 msgstr "Put off"
 
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "放着 {later} 件"
 msgstr "{later} put off"
 
@@ -10663,7 +10821,7 @@ msgstr "The file is {0}. Only the first 2 MB are shown here. Download it for the
 msgid "文件读取失败"
 msgstr "Could not read file"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "文件读取失败，请重试。"
 msgstr "Could not read the file. Try again."
 
@@ -10710,10 +10868,6 @@ msgstr "Used by default when a new chat doesn’t specify a tier."
 msgid "新增"
 msgstr "Added"
 
-#: src/pages/PermissionCard.tsx
-msgid "新安装时默认「完全放开」。想让 Alex 先检查风险，选「自动」。想在动手前批准，选「询问」。"
-msgstr "New installations use Full Access by default. Choose Auto for risk checks or Ask to approve actions yourself."
-
 #: src/components/shell/TabStrip.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
@@ -10735,6 +10889,11 @@ msgstr "New conversation goes to “{0}”"
 #: src/components/chat/Composer.tsx
 msgid "新对话归到「{filed}」"
 msgstr "New conversation goes to “{filed}”"
+
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
+msgid "新对话默认"
+msgstr "Default for new chats"
 
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProfilesPage.tsx
@@ -10813,8 +10972,8 @@ msgstr "New and manually selected conversations remember this permission. When r
 msgid "新标签"
 msgstr "New tab"
 
-#. placeholder {0}: state(review,assistant)
-#: src/pages/InstructionCard.tsx
+#. placeholder {0}: stateOf(review, assistant)
+#: src/pages/settings/assistant.tsx
 msgid "新版本 · {0}"
 msgstr "New version · {0}"
 
@@ -10868,9 +11027,8 @@ msgstr "Journey map"
 
 #: src/components/models/modelUtils.ts
 #: src/pages/health/model.ts
-#: src/pages/InstructionCard.tsx
 #: src/pages/ProjectForm.tsx
-#: src/pages/TransitionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "无"
 msgstr "None"
 
@@ -11376,21 +11534,21 @@ msgstr "New result"
 msgid "有明确依据的直接关联"
 msgstr "Link those with clear evidence right away"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "有未保存的更改"
 msgstr "Unsaved changes"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "有未保存的更改。启用后，网页和飞书私聊都会用你的称呼、偏好和相关记忆。"
 msgstr "Unsaved changes. Once on, the web page and Feishu direct messages both use your name, preferences and related memories."
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "有未发布的更改"
 msgstr "Unpublished changes"
 
-#: src/pages/TransitionCard.tsx
-msgid "有独立工作区授权的设备使用受管环境。个人全局指令、技能和 MCP 不再按目录继承。未授权设备请先核对执行环境。"
-msgstr "Devices with their own workspace authorization use a managed environment. Your global instructions, skills and MCP are no longer inherited by directory. For unauthorized devices, check the execution environment first."
+#: src/pages/settings/system.tsx
+msgid "有独立工作区授权的设备使用受管环境，个人指令、技能和 MCP 不再按目录继承"
+msgstr "Devices with their own workspace grant run in a managed environment; personal instructions, skills and MCP are no longer inherited by folder"
 
 #: src/pages/MissionsPage.tsx
 msgid "有结果"
@@ -11442,7 +11600,7 @@ msgstr "No acceptance criteria are listed. Check the result against the goal. Yo
 msgid "未发现异常"
 msgstr "No issues detected"
 
-#: src/pages/TransitionCard.tsx
+#: src/pages/settings/system.tsx
 msgid "未取得完整配置"
 msgstr "Full configuration not obtained"
 
@@ -11481,13 +11639,14 @@ msgstr "Untitled chat"
 msgid "未固定版本，启动时可能下载并运行新代码"
 msgstr "Version not pinned. Launching may download and run new code."
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "未填写"
 msgstr "Not filled in"
 
 #: src/components/models/ExecSheet.tsx
 #: src/components/telemetry/OpsCards.tsx
 #: src/pages/ModelsPage.tsx
+#: src/pages/settings/system.tsx
 msgid "未安装"
 msgstr "Not installed"
 
@@ -11497,7 +11656,7 @@ msgid "未完成"
 msgstr "Incomplete"
 
 #: src/components/models/ClassifierPanel.tsx
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "未开启"
 msgstr "Off"
 
@@ -11624,9 +11783,13 @@ msgid "未配置分类器"
 msgstr "No classifier configured"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/MeetPortrait.tsx
+#: src/pages/settings/profile.tsx
 msgid "未采用"
 msgstr "Not applied"
+
+#: src/pages/settings/profile.tsx
+msgid "未采用的草稿不会用于后续对话"
+msgstr "Drafts you have not adopted are not used in later chats"
 
 #: src/pages/health/model.ts
 msgid "未采集"
@@ -11641,6 +11804,7 @@ msgid "末值"
 msgstr "Latest"
 
 #: src/pages/MissionsPage.tsx
+#: src/pages/settings/system.tsx
 msgid "本人"
 msgstr "You"
 
@@ -11767,7 +11931,7 @@ msgstr "The bot disconnects at once, says nothing more and stops the answer it i
 #: src/components/chat/Composer.tsx
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/CapabilitiesMatrixCard.tsx
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 #: src/pages/SettingsPage.tsx
 msgid "权限"
 msgstr "Permissions"
@@ -12072,10 +12236,6 @@ msgstr "View recent chats"
 msgid "查看进度"
 msgstr "View progress"
 
-#: src/pages/TransitionCard.tsx
-msgid "查看配置差异"
-msgstr "View configuration differences"
-
 #: src/pages/RepositoryTreeView.tsx
 msgid "查看项目"
 msgstr "View project"
@@ -12125,7 +12285,7 @@ msgstr "Check the original excerpt"
 msgid "核对失败"
 msgstr "Check failed"
 
-#: src/pages/TransitionCard.tsx
+#: src/pages/settings/system.tsx
 msgid "核对已授权内容。此预览不会修改个人 CLI、登录、项目或自动化。"
 msgstr "Check what is authorized. This preview does not change your personal CLI, login, projects or automations."
 
@@ -12252,6 +12412,7 @@ msgstr "Overview"
 #: src/components/models/ClassifierPanel.tsx
 #: src/components/Subtasks.tsx
 #: src/components/telemetry/Breakdown.tsx
+#: src/pages/SettingsPage.tsx
 msgid "模型"
 msgstr "Model"
 
@@ -12273,7 +12434,6 @@ msgstr "Model {0}, thinking {1}"
 
 #: src/components/shell/pages.ts
 #: src/pages/ModelsPage.tsx
-#: src/pages/SettingsPage.tsx
 msgid "模型与执行器"
 msgstr "Models and executors"
 
@@ -12327,7 +12487,7 @@ msgstr "Importing from the device…"
 msgid "正在使用"
 msgstr "In use"
 
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "正在保存…"
 msgstr "Saving…"
 
@@ -12395,10 +12555,6 @@ msgstr "Loading…"
 msgid "正在加载执行器能力矩阵…"
 msgstr "Loading executor capability matrix…"
 
-#: src/pages/InstructionCard.tsx
-msgid "正在加载指令…"
-msgstr "Loading instructions…"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在加载改动…"
 msgstr "Loading changes…"
@@ -12418,10 +12574,6 @@ msgstr "Loading device matrix and model tiers…"
 #: src/pages/NodeDetailPage.tsx
 msgid "正在加载设备详情…"
 msgstr "Loading device details…"
-
-#: src/pages/SettingsPage.tsx
-msgid "正在加载设置…"
-msgstr "Loading settings…"
 
 #: src/pages/ProjectsPage.tsx
 msgid "正在加载项目…"
@@ -12495,7 +12647,7 @@ msgstr "Searching…"
 msgid "正在拟稿"
 msgstr "Drafting"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "正在换…"
 msgstr "Changing…"
 
@@ -12837,7 +12989,7 @@ msgstr "Load per core"
 msgid "每核负载为 5 分钟平均负载除以逻辑核数。缺测时曲线断开。"
 msgstr "Five-minute load average divided by logical cores. Gaps indicate missing readings."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "每次改动前的样子，留最近 5 版。退回以后，现在这一版也留着。"
 msgstr "How it was before each change, for the last 5 changes. Going back keeps the current one too."
 
@@ -12952,12 +13104,12 @@ msgstr "Your Feishu account is not set, so the bot ignores everyone"
 msgid "没填模型"
 msgstr "No model set"
 
-#: src/components/home/Desk.tsx
 #: src/components/home/Reply.tsx
+#: src/pages/settings/assistant.tsx
 msgid "没处理"
 msgstr "Not dealt with"
 
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "没处理 {lying} 件"
 msgstr "{lying} not dealt with"
 
@@ -13102,6 +13254,10 @@ msgstr "No matching models."
 msgid "没有匹配的行"
 msgstr "No matching rows"
 
+#: src/pages/SettingsPage.tsx
+msgid "没有匹配的设置"
+msgstr "No matching settings"
+
 #: src/pages/CapabilityList.tsx
 msgid "没有匹配的配置。"
 msgstr "No matching configurations."
@@ -13208,6 +13364,10 @@ msgstr "No model chosen, so this device uses its default"
 msgid "没有提交号，看不出和 Alex 是不是同一版"
 msgstr "No commit hash, so it can’t be compared with Alex"
 
+#: src/pages/settings/look.tsx
+msgid "没有收起来的"
+msgstr "Nothing tucked away"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "没有改动文件。"
 msgstr "No files changed."
@@ -13251,6 +13411,10 @@ msgstr "No independent check recorded"
 #: src/pages/MissionsPage.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
 msgstr "No independent check on record. You looked at it and marked it done."
+
+#: src/pages/settings/system.tsx
+msgid "没有登录，只能看"
+msgstr "Not signed in; view only"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没有登记在跑的任务，设备刚做完手上的。"
@@ -13503,13 +13667,14 @@ msgid "流程图"
 msgstr "Flowchart"
 
 #: src/components/shell/Frame.tsx
-#: src/pages/AppearanceCard.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/settings/look.tsx
 #: src/shell/CommandPalette.tsx
 msgid "浅色"
 msgstr "light"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "浅色主题"
 msgstr "Light theme"
 
@@ -13542,7 +13707,7 @@ msgstr "Connection test passed"
 msgid "浏览器不让复制，请选中命令自己复制"
 msgstr "The browser does not allow copying. Select the command and copy it yourself"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "浏览器未能保存外观设置。"
 msgstr "Your browser could not save these appearance settings."
 
@@ -13570,35 +13735,37 @@ msgstr "Delivery"
 msgid "消息搜索失败，请稍后重试"
 msgstr "Message search failed. Try again later"
 
-#: src/pages/SettingsPage.tsx
-msgid "消息渠道"
-msgstr "Message channels"
-
 #: src/pages/health/HealthPage.tsx
 msgid "消息送达率"
 msgstr "Delivery rate"
 
 #: src/components/shell/Frame.tsx
-#: src/pages/AppearanceCard.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/settings/look.tsx
 #: src/shell/CommandPalette.tsx
 msgid "深色"
 msgstr "dark"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "深色主题"
 msgstr "Dark theme"
 
+#: src/components/kit/form.tsx
 #: src/pages/ProjectPlaces.tsx
-#: src/pages/SettingsPage.tsx
 msgid "添加"
 msgstr "Add"
+
+#: src/components/kit/form.tsx
+msgid "添加{name}"
+msgstr "Add {name}"
 
 #: src/components/models/TierSheet.tsx
 msgid "添加备用"
 msgstr "Add fallback"
 
 #: src/pages/MarketCard.tsx
+#: src/pages/SettingsPage.tsx
 msgid "添加市场"
 msgstr "Add marketplace"
 
@@ -13775,17 +13942,19 @@ msgid "版本"
 msgstr "Version"
 
 #. placeholder {0}: historyOf(row, data).length + 1
+#. placeholder {0}: v.revision
 #: src/pages/KnowledgePage.tsx
+#: src/pages/settings/assistant.tsx
 msgid "版本 {0}"
 msgstr "Version {0}"
 
-#. placeholder {0}: v.revision
-#: src/pages/InstructionCard.tsx
-msgid "版本 {0} ·"
-msgstr "Version {0} ·"
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
+msgid "版本历史"
+msgstr "Version history"
 
 #. placeholder {0}: history.versions.length
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "版本历史 · {0}"
 msgstr "Version history · {0}"
 
@@ -13874,6 +14043,11 @@ msgstr "Now: {said}"
 msgid "现在就能私聊它。它记得你的事，也能替你做事，说「停下」就停。"
 msgstr "You can message it in private now. It remembers what it knows about you, can do things for you, and stops when you tell it to."
 
+#: src/pages/settings/assistant.tsx
+#: src/pages/SettingsPage.tsx
+msgid "现在接待的对话"
+msgstr "Current front-desk chat"
+
 #: src/pages/AutomationsPage.tsx
 msgid "现在提醒一次"
 msgstr "Remind me now"
@@ -13882,9 +14056,9 @@ msgstr "Remind me now"
 msgid "现在没有在等的条件"
 msgstr "Nothing is being waited for"
 
-#: src/pages/DeskCard.tsx
-msgid "现在没有能坐总台的设备，说的话照原来的办法走。设备连上、更新到新版后就会生效。"
-msgstr "No device can run the front desk right now, so what you say goes the way it did before. It takes effect once a device is connected and up to date."
+#: src/pages/settings/assistant.tsx
+msgid "现在没有能坐总台的设备"
+msgstr "No device can run the front desk right now"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。"
@@ -13939,13 +14113,14 @@ msgstr "Generate pairing command"
 msgid "生成链接"
 msgstr "Create link"
 
-#: src/pages/PermissionCard.tsx
-msgid "用于你在网页、已绑定的飞书私聊中新开的对话，以及你新建的任务。已有对话保留原权限。"
-msgstr "Applies to new conversations on the web, your linked Feishu direct messages and new tasks you create. Existing conversations keep their permissions."
-
 #: src/pages/SkillCard.tsx
 msgid "用于网页和飞书私聊。受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。"
 msgstr "For web and private Feishu chats. Managed devices can read files. You can also allow resources to be sent to the model as read-only text."
+
+#: src/pages/settings/system.tsx
+#: src/pages/SettingsPage.tsx
+msgid "用令牌登录"
+msgstr "Sign in with a token"
 
 #: src/pages/FeishuScan.tsx
 msgid "用你自己的飞书扫码，谁扫的机器人就认谁。名字和头像在打开的页面里改。"
@@ -13959,13 +14134,17 @@ msgstr "Scan with your own Feishu account to confirm. The bot stays the same and
 msgid "用原服务或原启动方式重启节点，不用重新配对。若启动失败，停止节点后用同目录的 alex.previous 恢复旧程序。"
 msgstr "Restart the original service or use the same startup method. No new pairing is needed. If startup fails, stop the node and restore alex.previous from the same folder."
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/assistant.tsx
 msgid "用名字的头一个字"
 msgstr "First letter of the name"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "用在 "
 msgstr "Used by "
+
+#: src/pages/settings/assistant.tsx
+msgid "用在网页和你的飞书私聊里"
+msgstr "Used on the web and in your Feishu direct messages"
 
 #: src/components/chat/DirectoryWait.tsx
 msgid "用完目录，已等 {duration}"
@@ -14001,10 +14180,6 @@ msgstr "Use this directory"
 #: src/components/models/TierSheet.tsx
 msgid "用途说明"
 msgstr "Purpose"
-
-#: src/pages/SettingsPage.tsx
-msgid "用量与预算"
-msgstr "Usage and budget"
 
 #: src/components/telemetry/Breakdown.tsx
 msgid "用量分布明细"
@@ -14050,7 +14225,12 @@ msgstr "Profile candidates"
 msgid "画像回顾"
 msgstr "Profile review"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/SettingsPage.tsx
+msgid "界面"
+msgstr "Interface"
+
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "界面字体"
 msgstr "UI font"
 
@@ -14083,9 +14263,15 @@ msgstr "Leave blank to use the beginning of the goal"
 msgid "留言过多，请稍后再试。"
 msgstr "Too many comments. Try again later."
 
+#: src/pages/settings/system.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "登录"
 msgstr "Sign in"
+
+#: src/pages/settings/system.tsx
+#: src/pages/SettingsPage.tsx
+msgid "登录与访问"
+msgstr "Sign-in and access"
 
 #: src/api/webAccess.ts
 msgid "登录已失效，操作未执行。请重新登录。"
@@ -14103,7 +14289,7 @@ msgstr "Your sign-in has expired. Reload the page and sign in; the action was no
 msgid "登录当前实例"
 msgstr "Sign in to this instance"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/LookSample.tsx
 msgid "登录页改好了吗？"
 msgstr "Is the sign-in page done?"
 
@@ -14275,6 +14461,7 @@ msgid "看完了"
 msgstr "done"
 
 #: src/pages/AutomationsPage.tsx
+#: src/pages/settings/profile.tsx
 msgid "看对话"
 msgstr "Open chat"
 
@@ -14332,6 +14519,10 @@ msgstr "Devices read"
 msgid "看过的对话"
 msgstr "Chats seen"
 
+#: src/pages/settings/system.tsx
+msgid "看运行状况"
+msgstr "View health"
+
 #: src/components/Products.tsx
 msgid "看这件事项"
 msgstr "Open the item"
@@ -14344,10 +14535,6 @@ msgstr "Knowledge content"
 #: src/pages/KnowledgePage.tsx
 msgid "知识库"
 msgstr "Knowledge base"
-
-#: src/pages/SettingsPage.tsx
-msgid "知识库与回收区"
-msgstr "Knowledge base and trash"
 
 #: src/pages/KnowledgePage.tsx
 msgid "知识目录"
@@ -14545,7 +14732,8 @@ msgstr "Disk used"
 msgid "磁盘空间不足"
 msgstr "Low disk space"
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/settings/LookSample.tsx
 msgid "示例"
 msgstr "Sample"
 
@@ -14569,8 +14757,8 @@ msgstr "Video"
 #: src/pages/ProfileEditor.tsx
 #: src/pages/RepositoryScanDialog.tsx
 #: src/pages/RepositoryTreeView.tsx
+#: src/pages/settings/system.tsx
 #: src/pages/SkillCard.tsx
-#: src/pages/TransitionCard.tsx
 msgid "离线"
 msgstr "Offline"
 
@@ -14665,7 +14853,7 @@ msgstr "The program was not sent in time. The device’s network is too slow, or
 msgid "程序退出了，返回 {0}"
 msgstr "The program exited with {0}"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "空指令"
 msgstr "Empty instructions"
 
@@ -14767,7 +14955,6 @@ msgstr "Waiting {0}"
 msgid "等什么"
 msgstr "What to wait for"
 
-#: src/components/home/Desk.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
@@ -14778,6 +14965,7 @@ msgstr "What to wait for"
 #: src/pages/ProgressPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/pages/ResultsPage.tsx
+#: src/pages/settings/assistant.tsx
 #: src/shell/CommandPalette.tsx
 msgid "等你"
 msgstr "Waiting for you"
@@ -14803,7 +14991,7 @@ msgid "等你 {waits}"
 msgstr "{waits} for you"
 
 #: src/components/home/AwayLine.tsx
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "等你 {waits} 件"
 msgstr "{waits} waiting for you"
 
@@ -15058,7 +15246,7 @@ msgid "算做完"
 msgstr "Count as done"
 
 #: src/components/models/ModelDefaults.tsx
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/system.tsx
 msgid "管理"
 msgstr "Manage"
 
@@ -15078,10 +15266,6 @@ msgstr "Manage fallback models"
 msgid "管理技能"
 msgstr "Manage skills"
 
-#: src/pages/ProfileExtras.tsx
-msgid "管理知识库中的偏好候选"
-msgstr "Manage preference candidates in the knowledge base"
-
 #: src/pages/MissionsPage.tsx
 msgid "管理项目 ↗"
 msgstr "Manage projects ↗"
@@ -15098,6 +15282,7 @@ msgstr "Class diagram"
 msgid "粘贴的长文字"
 msgstr "Pasted text"
 
+#: src/pages/SettingsPage.tsx
 #: src/shell/CommandPalette.tsx
 msgid "系统"
 msgstr "System"
@@ -15114,7 +15299,7 @@ msgstr "System-managed"
 msgid "系统管理 1"
 msgstr "1 system-managed"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "系统默认"
 msgstr "System default"
 
@@ -15155,6 +15340,14 @@ msgstr "Total tokens"
 #: src/components/models/ExecSheet.tsx
 msgid "累计使用与缓存命中"
 msgstr "Total usage and cache hits"
+
+#: src/pages/settings/look.tsx
+msgid "细调"
+msgstr "Fine-tune"
+
+#: src/pages/settings/look.tsx
+msgid "细调哪个主题"
+msgstr "Theme to fine-tune"
 
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WebTerminal.tsx
@@ -15233,13 +15426,13 @@ msgstr "Result unconfirmed"
 msgid "结论"
 msgstr "Finding"
 
-#: src/pages/InstructionCard.tsx
-msgid "给主助理的协作规则。你在网页或飞书私聊里说话都按它来。群聊和没认出是你的消息不带。"
-msgstr "Working rules for the main assistant. They hold whether you write on the web page or in a Feishu direct message. Group chats and messages not recognized as yours never get them."
-
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "给你 45 秒先在网页处理。10 分钟内的普通提醒合并到同一张卡。"
 msgstr "You have 45 seconds to act on the web first. Routine alerts within 10 minutes share a single card."
+
+#: src/pages/settings/system.tsx
+msgid "给登记过的其他人用。令牌只留在打开着的这一页，刷新就没了"
+msgstr "For other registered people. The token stays only in this open page and is gone after a refresh"
 
 #: src/components/topics/TopicMenu.tsx
 msgid "给这件事改名"
@@ -15319,9 +15512,9 @@ msgstr "Cache reads / hit rate"
 msgid "缓存读取"
 msgstr "Cache reads"
 
+#: src/components/kit/form.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/AutomationsPage.tsx
-#: src/pages/SettingsPage.tsx
 msgid "编辑"
 msgstr "Edit"
 
@@ -15330,9 +15523,9 @@ msgstr "Edit"
 msgid "编辑 {0}"
 msgstr "Edit {0}"
 
-#: src/pages/SettingsPage.tsx
-msgid "编辑{label}"
-msgstr "Edit {label}"
+#: src/components/kit/form.tsx
+msgid "编辑{name}"
+msgstr "Edit {name}"
 
 #: src/pages/RepositoryTreeView.tsx
 msgid "编辑关联"
@@ -15407,7 +15600,7 @@ msgstr "Web search"
 msgid "网页"
 msgstr "Web"
 
-#: src/pages/LanguageCard.tsx
+#: src/pages/settings/look.tsx
 msgid "网页、提示和飞书卡片用这种语言。你和 Alex 说什么语言不受影响。"
 msgstr "The page, notices and Feishu cards use this language. The language you use with Alex is not affected."
 
@@ -15438,13 +15631,17 @@ msgstr "Group \"{0}\""
 msgid "群聊与私聊里展示的名称，之后可在开放平台修改。"
 msgstr "The name shown in group chats and direct messages. You can change it later on the developer platform."
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
+msgid "群聊也会看到，请勿填写私人信息"
+msgstr "Visible in group chats too; don't put private information here"
+
+#: src/pages/settings/assistant.tsx
 msgid "群聊和外人始终只读。限定了目录的设备需要单独许可「完全放开」。其他档位下，Codex 要出目录时，「询问」来问你，「自动」由它自己审。"
 msgstr "Groups and guests remain read-only. Devices with directory limits require separate permission for Full access. Outside those directories Codex asks you in Ask mode and reviews its own steps in Auto mode."
 
-#: src/pages/SettingsPage.tsx
-msgid "群聊和没认出是你的消息从来不带。"
-msgstr "Group chats and messages not recognized as yours never carry any of it."
+#: src/pages/settings/assistant.tsx
+msgid "群聊和没认出是你的消息不带。"
+msgstr "Not included in group chats or messages not recognised as yours."
 
 #: src/components/shell/twigs.ts
 msgid "群里"
@@ -15474,13 +15671,9 @@ msgstr "Group conversations cannot have a side conversation"
 msgid "群里还没有人问过"
 msgstr "Nobody has asked in a group yet"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "聊几句，你同意的话再看看以前的对话，写成草稿给你过目。点了保存才会写进来。"
 msgstr "A short talk and, if you allow it, a look at your past conversations. You get a draft to check, and nothing is stored here until you save it."
-
-#: src/pages/ProfileExtras.tsx
-msgid "聊几句，你同意的话再看看最近的对话。把整份画像重写一遍，性格、偏好和近期关注分开写，点了保存才会改档案。"
-msgstr "We talk a little and, if you agree, look at recent conversations. The whole portrait is written anew, with character, preferences and current focus kept apart. Your profile changes only when you save."
 
 #: src/components/Meet.tsx
 msgid "聊到的和看到的，和现在的档案都对得上。"
@@ -15490,7 +15683,8 @@ msgstr "What we talked about and what I read both match your profile."
 msgid "聊过的都还在，可以再试一次，也可以换个模型再试。"
 msgstr "Our talk is still here. Try again, or switch to another model first."
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
+#: src/pages/SettingsPage.tsx
 msgid "背景色"
 msgstr "Background"
 
@@ -15514,6 +15708,10 @@ msgstr "Can take work, but the code was not updated: {0}"
 #: src/pages/ProfileEditor.tsx
 msgid "能用什么"
 msgstr "What it may use"
+
+#: src/pages/settings/system.tsx
+msgid "能重建的检索索引不备份"
+msgstr "Search indexes that can be rebuilt are not backed up"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "脚本本身不含任何密钥；安装时经 curl -K - 请求头透传只读引导令牌，不入 URL query。"
@@ -15547,10 +15745,6 @@ msgstr "Automatic work is on hold: {0}"
 #: src/pages/AutomationsPage.tsx
 msgid "自动化"
 msgstr "Automations"
-
-#: src/pages/SettingsPage.tsx
-msgid "自动化与路由"
-msgstr "Automations and routing"
 
 #: src/pages/RepositoryImport.tsx
 msgid "自动导入新仓库"
@@ -15613,7 +15807,7 @@ msgstr "Choose device automatically"
 msgid "自动选择设备 · 项目的目录"
 msgstr "Pick a device automatically · the project's folder"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "自定义"
 msgstr "Custom"
 
@@ -15689,13 +15883,22 @@ msgstr "The draft was not posted. It may give away {0}."
 msgid "草稿里出现这些网段的地址，就不发到群里。连着的设备自己的地址，不登记也认得。"
 msgstr "A draft with an address in one of these networks is not posted. Addresses of connected devices are known anyway."
 
-#: src/pages/AppearanceCard.tsx
+#: src/pages/SettingsPage.tsx
+msgid "菜单"
+msgstr "Menu"
+
+#: src/pages/settings/look.tsx
 msgid "菜单和按钮的字用浏览器的缩放来调。"
 msgstr "Use your browser's zoom for menus and buttons."
 
 #: src/components/shell/Nav.tsx
+#: src/pages/settings/look.tsx
 msgid "菜单恢复成默认的样子"
 msgstr "The menu is back to its default"
+
+#: src/pages/settings/look.tsx
+msgid "菜单里"
+msgstr "In the menu"
 
 #: src/components/shell/dots.ts
 msgid "蓝色"
@@ -15789,7 +15992,7 @@ msgstr "How this is calculated"
 msgid "认准的续话直达原对话，其他交给总台"
 msgstr "Clear follow-ups go to the original conversation. The rest goes to the front desk."
 
-#: src/components/MeetPortrait.tsx
+#: src/pages/settings/profile.tsx
 msgid "认识记录"
 msgstr "Profile sessions"
 
@@ -15896,10 +16099,6 @@ msgstr "The program file on the device or its folder is a link, or other users c
 msgid "设备不可用"
 msgstr "Device unavailable"
 
-#: src/pages/SettingsPage.tsx
-msgid "设备与配对"
-msgstr "Devices and pairing"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "设备名称"
 msgstr "Device name"
@@ -16000,6 +16199,10 @@ msgstr "Device version"
 msgid "设备状态"
 msgstr "Device status"
 
+#: src/pages/settings/assistant.tsx
+msgid "设备的目录范围"
+msgstr "Device folder access"
+
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "设备的磁盘满了。"
 msgstr "The device’s disk is full."
@@ -16060,12 +16263,9 @@ msgid "设备重新连上了，但还是原来那个进程，没有重启。"
 msgstr "The device reconnected, but it is still the same process. It was not restarted."
 
 #: src/components/shell/pages.ts
+#: src/pages/SettingsPage.tsx
 msgid "设置"
 msgstr "Settings"
-
-#: src/pages/SettingsPage.tsx
-msgid "设置分类"
-msgstr "Settings categories"
 
 #: src/shell/RemoteAccess.tsx
 msgid "访问令牌"
@@ -16078,6 +16278,10 @@ msgstr "Discussion"
 #: src/components/chat/chatUtils.ts
 msgid "识别相关仓库"
 msgstr "Identify related repositories"
+
+#: src/pages/SettingsPage.tsx
+msgid "试运行"
+msgstr "Dry run"
 
 #: src/pages/ExtensionCard.tsx
 msgid "试运行 Hook"
@@ -16132,9 +16336,9 @@ msgstr "Say what is next"
 msgid "说在"
 msgstr "In"
 
-#: src/pages/InstructionCard.tsx
-msgid "说明 Alex 的角色、判断原则和工作边界。群聊也会使用这段说明，请勿填写私人信息。你的个人档案和全局指令仍只用于本人任务。"
-msgstr "Describe Alex’s role, principles and limits. Group chats also use this description. Leave out private information. Your profile and global instructions still apply only to your own work."
+#: src/pages/settings/assistant.tsx
+msgid "说明 Alex 的角色、判断原则和工作边界。你的个人档案和全局指令仍只用于本人任务。"
+msgstr "Describes Alex's role, judgement and limits. Your profile and global instructions are still used only for your own tasks."
 
 #: src/components/MissionReview.tsx
 msgid "说明哪里不符合要求（可选）"
@@ -16147,6 +16351,10 @@ msgstr "Say what kind of tasks it suits"
 #: src/components/Products.tsx
 msgid "说是已提交，没核对到"
 msgstr "Said to be committed, not confirmed"
+
+#: src/pages/settings/assistant.tsx
+msgid "说的话照原来的办法走。设备连上、更新到新版后就会生效。"
+msgstr "Messages work the way they did before. This takes effect once a device connects and is updated."
 
 #: src/pages/ProfileEditor.tsx
 msgid "说话方式不再共用"
@@ -16224,7 +16432,7 @@ msgstr "Re-run the check that failed last time in this mission’s original work
 msgid "请在本人网页操作。"
 msgstr "Use the owner’s web page."
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "请填写一个本机字体名称，留空恢复默认。"
 msgstr "Enter one local font name or leave blank to use the default."
 
@@ -16240,7 +16448,7 @@ msgstr "Enter a complete service URL without a username, password, query or frag
 msgid "请填正整数"
 msgstr "Enter a whole number above zero"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "请手动复制主题"
 msgstr "Copy theme manually"
 
@@ -16329,7 +16537,7 @@ msgstr "Select"
 msgid "请选择 {program} 的执行设备。换机会新开会话，带上摘要，不会复制本地文件。"
 msgstr "Choose a device for {program}. Switching starts a new session with a summary. Local files stay behind."
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "请选择 16 KiB 以内的 Markdown 文件。"
 msgstr "Choose a Markdown file under 16 KiB."
 
@@ -16337,11 +16545,11 @@ msgstr "Choose a Markdown file under 16 KiB."
 msgid "请选择仅含技能说明和受支持文本资源的目录。"
 msgstr "Choose a directory that contains only skill instructions and supported text resources."
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "请选择浅字深底，文字对比度至少为 4.5∶1。"
 msgstr "Choose light text on a dark background with at least 4.5:1 contrast."
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "请选择深字浅底，文字对比度至少为 4.5∶1。"
 msgstr "Choose dark text on a light background with at least 4.5:1 contrast."
 
@@ -16447,6 +16655,7 @@ msgstr "Change goal"
 
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Phone.tsx
+#: src/pages/SettingsPage.tsx
 msgid "调整菜单"
 msgstr "Arrange the menu"
 
@@ -16563,8 +16772,8 @@ msgid "跟随执行器默认型号"
 msgstr "Use executor default"
 
 #: src/components/shell/Frame.tsx
-#: src/pages/AppearanceCard.tsx
 #: src/pages/OverviewPage.tsx
+#: src/pages/settings/look.tsx
 msgid "跟随系统"
 msgstr "System"
 
@@ -16592,6 +16801,7 @@ msgid "跳过"
 msgstr "Skipped"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "身份"
 msgstr "Who you are"
 
@@ -16659,8 +16869,8 @@ msgstr "The card updates while it works. You can expand the steps and stop it mi
 msgid "巡检失败：{0}"
 msgstr "Checkup failed: {0}"
 
+#: src/pages/settings/system.tsx
 #: src/pages/SettingsPage.tsx
-#: src/pages/TransitionCard.tsx
 msgid "迁移核对"
 msgstr "Migration check"
 
@@ -16769,6 +16979,7 @@ msgid "近期会话"
 msgstr "Recent sessions"
 
 #: src/lib/facets.ts
+#: src/pages/SettingsPage.tsx
 msgid "近期关注"
 msgstr "Recent interests"
 
@@ -16982,6 +17193,10 @@ msgstr "No skills yet. Add some in <0>Settings</0> first."
 msgid "还没有接入设备"
 msgstr "No device connected yet"
 
+#: src/pages/settings/profile.tsx
+msgid "还没有改过"
+msgstr "Not changed yet"
+
 #: src/pages/NodeDirectories.tsx
 msgid "还没有放开目录"
 msgstr "No directories opened yet"
@@ -17182,6 +17397,10 @@ msgstr "This bot was made earlier and lacks {0} permissions that a new one gets.
 #: src/components/chat/Composer.tsx
 msgid "这个模型已移除，请换一个或到模型页恢复。"
 msgstr "This model has been removed. Choose another or restore it under Models."
+
+#: src/pages/settings/system.tsx
+msgid "这个浏览器"
+msgstr "This browser"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "这个目录在设备给对话限定的范围之外。在这里做事，对话的权限要选「完全放开」。"
@@ -17390,7 +17609,7 @@ msgstr "This device is limited to certain directories. Files in them are changed
 msgid "这张图后来改过，这是现在的样子。"
 msgstr "This picture was changed later. This is how it is now."
 
-#: src/pages/ProfileExtras.tsx
+#: src/lib/squarePicture.ts
 msgid "这张图片用不了，请换一张 PNG 或 JPEG"
 msgstr "This picture can't be used. Choose a PNG or JPEG"
 
@@ -17677,6 +17896,8 @@ msgid "退出失败，请重试。"
 msgstr "Sign-out failed. Try again."
 
 #: src/components/shell/SignOut.tsx
+#: src/pages/settings/system.tsx
+#: src/pages/SettingsPage.tsx
 #: src/shell/RemoteAccess.tsx
 msgid "退出登录"
 msgstr "Sign out"
@@ -17703,6 +17924,10 @@ msgstr "Request changes"
 msgid "退回后是自己的一份，不再和{0}共用。"
 msgstr "After going back it is on its own and no longer shares with {0}."
 
+#: src/pages/settings/assistant.tsx
+msgid "退回哪一版，都先给你看变更，再发布成新版本。"
+msgstr "Going back to any version shows you the changes first, then publishes a new version."
+
 #. placeholder {0}: v.revision
 #: src/pages/ProfileEditor.tsx
 msgid "退回第 {0} 版"
@@ -17713,7 +17938,7 @@ msgstr "Go back to version {0}"
 msgid "退回第 {0} 版？"
 msgstr "Go back to version {0}?"
 
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
 msgid "退回这一版"
 msgstr "Go back to this"
 
@@ -17746,7 +17971,7 @@ msgstr "Works with · {0}"
 msgid "选 {node} 的目录"
 msgstr "Choose a folder on {node}"
 
-#: src/pages/PermissionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "选「完全放开」后，托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
 msgstr "With Full access, hosted projects are not checked and delivered by themselves; you can ask Alex to check and commit in the chat."
 
@@ -17805,7 +18030,7 @@ msgstr "Select {0}"
 msgid "选择 {title}"
 msgstr "Select {title}"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "选择 Markdown 文件"
 msgstr "Choose Markdown file"
 
@@ -17813,9 +18038,9 @@ msgstr "Choose Markdown file"
 msgid "选择 SKILL.md、目录或固定版本的 Git ZIP。仅读取文本资源，不自动运行脚本。替换及回滚后需重新启用。"
 msgstr "Choose SKILL.md, a directory or a version-pinned Git ZIP. Only text resources are read; scripts are not run. Re-enable after replacing or rolling back."
 
-#: src/pages/SkinEditor.tsx
-msgid "选择{label}"
-msgstr "Pick {label}"
+#: src/pages/settings/look.tsx
+msgid "选择前景色"
+msgstr "Choose foreground color"
 
 #: src/pages/ConversationKnowledge.tsx
 msgid "选择历史项目"
@@ -17840,6 +18065,10 @@ msgstr "Choose an authorized device"
 #: src/components/MissionActions.tsx
 msgid "选择已有事项"
 msgstr "Choose an existing mission"
+
+#: src/pages/settings/look.tsx
+msgid "选择强调色"
+msgstr "Choose accent color"
 
 #: src/pages/RepositoryImport.tsx
 msgid "选择当前目录"
@@ -17866,6 +18095,7 @@ msgid "选择技能目录"
 msgstr "Choose skill directory"
 
 #: src/components/FileButton.tsx
+#: src/pages/settings/assistant.tsx
 msgid "选择文件"
 msgstr "Choose file"
 
@@ -17884,6 +18114,10 @@ msgstr "Choose the target device platform (see packages this Hub has built)"
 #: src/pages/MissionsPage.tsx
 msgid "选择空闲对话"
 msgstr "Choose an idle chat"
+
+#: src/pages/settings/look.tsx
+msgid "选择背景色"
+msgstr "Choose background color"
 
 #: src/pages/RepositoryImport.tsx
 msgid "选择范围"
@@ -17929,7 +18163,7 @@ msgstr "Forget knowledge document"
 msgid "那句话会放回输入框。也可以在输入框下面选别的模型。"
 msgstr "Your message goes back to the input box. You can also pick another model below it."
 
-#: src/components/home/Desk.tsx
+#: src/pages/settings/assistant.tsx
 msgid "那条对话"
 msgstr "that conversation"
 
@@ -17982,10 +18216,6 @@ msgstr "Set up model tiers and executors"
 msgid "配置已变更，切换会话时带上摘要。"
 msgstr "Settings changed. A summary will be carried over if the session changes."
 
-#: src/pages/SkinEditor.tsx
-msgid "配色预设"
-msgstr "Color preset"
-
 #: src/pages/ConversationKnowledge.tsx
 msgid "采用这条"
 msgstr "Use this one"
@@ -18031,10 +18261,6 @@ msgstr "Rebuild check passed"
 #: src/pages/KnowledgePatrol.tsx
 msgid "重新加载"
 msgstr "Reload"
-
-#: src/pages/InstructionCard.tsx
-msgid "重新加载指令"
-msgstr "Reload instructions"
 
 #: src/pages/ProfileEditor.tsx
 msgid "重新勾上"
@@ -18097,8 +18323,8 @@ msgstr "Generate a new QR code"
 msgid "重新登录"
 msgstr "Sign in again"
 
-#: src/components/MeetPortrait.tsx
-#: src/pages/ProfileExtras.tsx
+#: src/pages/settings/profile.tsx
+#: src/pages/SettingsPage.tsx
 msgid "重新认识一下"
 msgstr "Get to know each other again"
 
@@ -18137,7 +18363,8 @@ msgstr "Reset"
 #: src/pages/MarketCard.tsx
 #: src/pages/MissionsPage.tsx
 #: src/pages/ProgressPage.tsx
-#: src/pages/SettingsPage.tsx
+#: src/pages/settings/profile.tsx
+#: src/pages/settings/system.tsx
 #: src/pages/TelemetryPage.tsx
 msgid "重试"
 msgstr "Retry"
@@ -18167,6 +18394,7 @@ msgid "长任务做完了，你还没看过"
 msgstr "Long work got done and you have not seen it"
 
 #: src/components/shell/pages.ts
+#: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
 msgid "长期记忆"
 msgstr "Long-term memory"
@@ -18380,11 +18608,11 @@ msgstr "Preview {0}"
 msgid "预览 {name}"
 msgstr "Preview {name}"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "预览全局指令变更"
 msgstr "Preview global instructions changes"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "预览助理身份变更"
 msgstr "Preview assistant identity changes"
 
@@ -18392,7 +18620,7 @@ msgstr "Preview assistant identity changes"
 msgid "预览历史对话"
 msgstr "Preview earlier conversations"
 
-#: src/pages/InstructionCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "预览变更"
 msgstr "Preview changes"
 
@@ -18412,7 +18640,7 @@ msgstr "Frequent disconnects"
 msgid "颜色"
 msgstr "Colour"
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "颜色请填六位十六进制值，例如 #0285FF。"
 msgstr "Enter a six-digit hex color, such as #0285FF."
 
@@ -18448,6 +18676,7 @@ msgstr "Quota exhausted"
 #: src/components/home/SaidRow.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/SettingsPage.tsx
 msgid "飞书"
 msgstr "Feishu"
 
@@ -18530,6 +18759,10 @@ msgstr "Feishu connection"
 msgid "飞书连接异常，需要排查或重连"
 msgstr "The Feishu connection has a problem. Check it or reconnect."
 
+#: src/pages/settings/assistant.tsx
+msgid "飞书里机器人的头像是应用图标，要到 open.feishu.cn 的应用里换「应用图标」，再发布一个版本才会生效。"
+msgstr "In Feishu the bot's picture is its app icon. Change the app icon in the app on open.feishu.cn, then publish a version for it to take effect."
+
 #: src/pages/ProfileEditor.tsx
 msgid "飞书里的应用还在，要你自己到开发者后台删。"
 msgstr "The app stays in Feishu until you delete it in the developer console."
@@ -18549,10 +18782,6 @@ msgstr "Pie chart"
 #: src/pages/PersonalFeishu.tsx
 msgid "首次历史补拉已结束。"
 msgstr "Initial history import finished."
-
-#: src/pages/DeskCard.tsx
-msgid "首页说的话由谁接。只管网页，飞书照旧。"
-msgstr "Who takes what you say on the home page. Only for the web page; Feishu stays as it is."
 
 #: src/pages/KnowledgePatrol.tsx
 msgid "驳回候选"
@@ -18602,6 +18831,7 @@ msgid "高级 / 开发者接入（lark_cli / HTTP 沙箱兼容）"
 msgstr "Advanced / developer setup (lark_cli / HTTP sandbox)"
 
 #: src/components/telemetry/OpsCards.tsx
+#: src/pages/settings/system.tsx
 msgid "高级：备份哪些文件"
 msgstr "Advanced: which files are backed up"
 
@@ -18641,7 +18871,7 @@ msgstr "Default {0}"
 msgid "默认仅本人可见，请勿填写凭据。"
 msgstr "Visible only to you by default. Don’t enter credentials."
 
-#: src/pages/DeskCard.tsx
+#: src/pages/settings/assistant.tsx
 msgid "默认会做到上线并核实。只有删除数据、改密钥或权限、花钱、对外发布需要你点头。"
 msgstr "By default, Alex deploys changes and verifies they are live. Only deleting data, changing keys or permissions, spending money, or publishing externally requires your approval."
 
@@ -18686,7 +18916,7 @@ msgstr "Default model"
 msgid "默认模型已改为 {0}。这条仍用 {1}。切换会新开执行器会话，带上摘要。"
 msgstr "The default model is now {0}. This chat still uses {1}. Switching starts a new executor session with a summary."
 
-#: src/pages/SkinEditor.tsx
+#: src/pages/settings/look.tsx
 msgid "默认等宽字体"
 msgstr "Default monospace"
 

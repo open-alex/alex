@@ -34,7 +34,7 @@ async function say(page, text) {
 
 async function settle(page, mode) {
   await page.goto("/settings?section=permission");
-  await page.locator(`[data-tier="${mode}"]`).click();
+  await tier(page, { default: "询问", auto: "自动", bypass: "完全放开" }[mode]).click();
   if (mode === "bypass") await page.getByRole("alertdialog").getByRole("button", { name: "换到「完全放开」" }).click();
   await expect(page.locator(`[data-permission="${mode}"]`)).toBeVisible();
 }
@@ -55,9 +55,9 @@ for (const width of [390, 1440]) {
       await expect(page.locator(`[data-tier-notes="${program}"] dd`)).toHaveText([/\S/, /\S/, /\S/]);
     }
     await expect(page.locator('[data-tier-notes="agy"]')).toContainText("它动手之前不会问你，所以选「询问」时不交给它");
-    await expect(page.getByText("「自动」可能不问你就推送到当前仓库。")).toBeVisible();
+    await expect(page.getByText(/「自动」可能不问你就推送到当前仓库。/)).toBeVisible();
     await capture(page, "auto");
-    await page.locator('[data-tier="default"]').click();
+    await tier(page, "询问").click();
     await expect(page.locator('[data-permission="default"]')).toBeVisible();
     await page.reload();
     await expect(tier(page, "询问")).toBeChecked();
@@ -94,7 +94,7 @@ for (const width of [390, 1440]) {
     expect([program.status, await program.text()]).toEqual([403, expect.stringContaining("请在网页的设置里改")]);
 
     const dialog = page.getByRole("alertdialog");
-    await page.locator('[data-tier="bypass"]').click();
+    await tier(page, "完全放开").click();
     await expect(dialog).toContainText("推送代码，都不再问你");
     await expect(button(dialog, "取消")).toBeFocused();
     await still(page);

@@ -199,7 +199,7 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await expect(page.getByText("回归任务完成", { exact: true })).toBeVisible();
           thread = new URL(page.url()).pathname;
         }
-        await page.goto(url + "/settings");
+        await page.goto(url + "/settings?section=profile");
         if (!round) {
           await page.getByLabel("我的称呼").fill("林舟");
           await page.getByLabel("助理风格",{exact:true}).fill("独立判断");

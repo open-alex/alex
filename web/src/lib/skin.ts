@@ -60,11 +60,11 @@ export function parseSkin(mode: Mode, json: string | null): Skin | undefined {
 // content, raised), ink, lines and a few small vivid marks. Any other choice of colors is worked out below.
 const house: Record<Mode, Record<string, string>> = {
   light: {
-    button: "#232326", "button-ink": "#fafafa", action: "#2f6fe0", here: "#e7e7e9", "here-ink": "#18181a",
+    button: "#232326", "button-ink": "#fafafa", action: "#215ac0", here: "#e7e7e9", "here-ink": "#18181a",
     soft: "#fafafa", panel: "#efeff0", rail: "#f2f2f4", pane: "#fafafb", raise: "#f7f7f8", pop: "#ffffff",
     muted: "#525258", quiet: "#6a6a71", edge: "rgb(0 0 0 / 9%)", hair: "rgb(0 0 0 / 7%)", strong: "rgb(0 0 0 / 16%)",
     line: "rgb(0 0 0 / 13%)", rule: "rgb(0 0 0 / 11%)", ctl: "#ffffff", fill: "rgb(0 0 0 / 4.5%)", "fill-2": "rgb(0 0 0 / 8%)",
-    attention: "#a85b00", success: "#12805c", danger: "#cf3b3b",
+    attention: "#9a5200", success: "#0f7452", danger: "#bb3232",
     "dot-warn": "#e08c00", "dot-bad": "#e5484d", "dot-live": "#2f7bf0", "dot-ok": "#17a46b",
     "heat-0": "#ececee", "heat-1": "#d3ddef", "heat-2": "#a5bbdf", "heat-3": "#6f92cb", "heat-4": "#41689f",
   },

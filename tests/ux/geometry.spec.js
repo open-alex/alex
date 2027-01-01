@@ -2,11 +2,12 @@ import { test, expect, capture } from "./fixture.js";
 import { measure } from "./geometry.js";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
-const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended"];
+const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
 
 test.use({ entry: "domain", volume: true });
 test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   for (const data of [
     { name: "晨报", kind: "cron", schedule_expr: "0 9 * * 1-5", prompt: "看一遍昨晚的告警，写成三句话", tier: "workhorse", enabled: true },
     { name: "交周报", kind: "once", schedule_expr: "2037-01-02 20:00", prompt: "提醒我交周报", enabled: false },

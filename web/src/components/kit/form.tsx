@@ -1,15 +1,17 @@
 import { t } from "@lingui/core/macro";
 import { Search, X } from "lucide-react";
-import { createContext, useContext, useId, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "cn";
 import { Checkbox as Box } from "@/components/ui/checkbox";
 import { Field as Base, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input as Line } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { Switch as Flip } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Button } from "./button";
 
 /* A form is written once and laid out by where it stands: on a page the name is on the left edge and a control of one width
    on the right edge; in a dialog the name stands above a control that fills the line. */
@@ -39,6 +41,63 @@ export function AreaField({ name, note, error, tall = true, onChange, id, rows =
   return <Field {...{ name, note, error, tall }} id={at}><Textarea id={at} rows={rows} aria-invalid={!!error || undefined} className={cn("max-h-[50vh]", className)} onChange={(e) => onChange(e.target.value)} {...rest} /></Field>;
 }
 
+/** Applied when it is finished, not with every letter: Enter or leaving it keeps what was typed, Escape puts it back. onDone says whether it was taken. */
+export function SettledField({ name, note, error, value, onDone, suggest, mono, ...rest }: Own & Omit<ComponentProps<"input">, "name" | "onChange" | "value" | "size"> & { value: string; onDone: (value: string) => boolean | void; suggest?: string[]; mono?: boolean }) {
+  const id = useId(), [typing, setTyping] = useState<string>();
+  return (
+    <Field {...{ name, note, error }} id={id}>
+      <Line id={id} className={cn("h-8", mono && "font-mono text-xs")} spellCheck={false} autoComplete="off" list={suggest && id + "l"} value={typing ?? value} {...rest} onChange={(e) => setTyping(e.target.value)}
+        onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyping(undefined); }}
+        onBlur={() => { if (typing === undefined) return; onDone(typing.trim()); setTyping(undefined); }} />
+      {suggest && <datalist id={id + "l"}>{suggest.map((it) => <option key={it} value={it} />)}</datalist>}
+    </Field>
+  );
+}
+/** A color, typed as six digits or picked from the system's own palette. */
+export function ColorField({ name, note, error, value, onDone, pick }: Own & { value: string; onDone: (value: string) => boolean | void; /** What the swatch is called */ pick: string }) {
+  const id = useId(), [typing, setTyping] = useState<string>();
+  return (
+    <Field {...{ name, note, error }} id={id}>
+      <InputGroup className="h-8">
+        <InputGroupAddon><label className="relative size-4 cursor-pointer rounded-[4px] shadow-[inset_0_0_0_1px_rgb(128_128_128/35%)] has-focus-visible:ring-2 has-focus-visible:ring-ring" style={{ background: value }}><input type="color" aria-label={pick} className="absolute inset-0 size-full cursor-pointer opacity-0" value={value} onChange={(e) => onDone(e.target.value.toUpperCase())} /></label></InputGroupAddon>
+        <InputGroupInput id={id} className="font-mono text-xs" spellCheck={false} autoComplete="off" maxLength={7} value={typing ?? value} onChange={(e) => setTyping(e.target.value)}
+          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyping(undefined); }}
+          onBlur={() => { if (typing === undefined) return; onDone(typing.trim()); setTyping(undefined); }} />
+      </InputGroup>
+    </Field>
+  );
+}
+/** How much, where the exact number matters less than seeing it change. */
+export function SliderField({ name, note, label, value, min, max, step = 1, unit = "", onChange }: Own & { label?: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (value: number) => void }) {
+  return (
+    <Field {...{ name, note }}>
+      <div className="flex h-8 items-center gap-3"><Slider aria-label={label ?? (typeof name === "string" ? name : "")} aria-valuetext={value + unit} value={[value]} {...{ min, max, step }} onValueChange={([v]) => onChange(v!)} /><span className="w-11 shrink-0 text-right text-xs text-muted-foreground tabular-nums" aria-hidden>{value}{unit}</span></div>
+    </Field>
+  );
+}
+/** Something said in the owner's own words: it reads as text, and can be written in where it stands. */
+export function WriteField({ name, note, value, onChange, limit, placeholder }: Own & { name: string; value: string; onChange: (value: string) => void; limit?: number; placeholder?: string }) {
+  const id = useId(), at = useRef<HTMLTextAreaElement>(null);
+  return (
+    <Base className="group/write relative gap-0.5! px-3 py-2.5">
+      <div className="k-tail flex min-h-7 items-center"><FieldLabel htmlFor={id}>{name}</FieldLabel><span className="flex-1" /><Button variant="ghost" aria-label={value ? t`编辑${name}` : t`添加${name}`} onClick={() => { at.current?.focus(); at.current?.setSelectionRange(value.length, value.length); }}>{value ? t`编辑` : t`添加`}</Button></div>
+      <Textarea ref={at} id={id} rows={1} value={value} maxLength={limit} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
+        className="-mx-2 min-h-0! w-[calc(100%+16px)]! resize-none border-transparent! bg-transparent! px-2! py-1! text-sm/6! text-foreground/85 transition-colors focus:bg-fill!" />
+      {note && <FieldDescription className="text-xs">{note}</FieldDescription>}
+    </Base>
+  );
+}
+/** Chooses files. The browser's own control speaks the browser's language, so it stays out of sight. */
+export function FilePick({ label, children, onPick, icon, variant, ...input }: { label: string; children: ReactNode; onPick: (files: File[]) => void; icon?: ReactNode; variant?: ComponentProps<typeof Button>["variant"] } & Omit<ComponentProps<"input">, "type" | "onChange">) {
+  const at = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input {...input} ref={at} type="file" aria-label={label} className="hidden" onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onPick(files); }} />
+      <Button icon={icon} variant={variant} disabled={input.disabled} onClick={() => at.current?.click()}>{children}</Button>
+    </>
+  );
+}
+
 export interface Option { value: string; label: string; note?: string; disabled?: boolean; icon?: ReactNode }
 type Options = readonly (Option | string)[];
 const option = (it: Option | string): Option => typeof it === "string" ? { value: it, label: it } : it;
@@ -48,9 +107,10 @@ const NONE = "\u0000", given = (value: string) => value || NONE;
 export function Pick({ label, of, value, onChange, id, wide, disabled, placeholder, hooks }: {
   label: string; of: Options; value?: string; onChange: (value: string) => void; id?: string; wide?: boolean; disabled?: boolean; placeholder?: string; hooks?: { [data: `data-${string}`]: string | undefined };
 }) {
+  const now = value === undefined ? undefined : of.map(option).find((it) => it.value === value);
   return (
     <Select value={value === undefined ? "" : given(value)} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
-      <SelectTrigger id={id} size="sm" aria-label={label} className={cn("min-w-0", wide ? "h-8! w-full" : "w-auto max-w-60")} {...hooks}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectTrigger id={id} size="sm" aria-label={label} className={cn("min-w-0", wide ? "h-8! w-full" : "w-auto max-w-60")} {...hooks}><SelectValue placeholder={placeholder}>{now && <>{now.icon}{now.label}</>}</SelectValue></SelectTrigger>
       <SelectContent position="popper">
         {of.map(option).map((it) => <SelectItem key={it.value} value={given(it.value)} disabled={it.disabled} textValue={it.label}>{it.icon}{it.label}{it.note && <span className="text-xs text-faint">{it.note}</span>}</SelectItem>)}
       </SelectContent>

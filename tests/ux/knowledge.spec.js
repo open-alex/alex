@@ -63,8 +63,8 @@ for (const width of [390, 1440]) {
       await expect(
         page.getByText("每周一上午十点", { exact: true }),
       ).toBeVisible();
-      await page.goto("/settings");
-      await page.getByRole("link",{name:/长期记忆/}).click();
+      await page.goto("/settings?section=scope");
+      await page.getByRole("link",{name:"去知识库"}).click();
       await expect(page).toHaveURL("/knowledge");await open();
       await expect(
         page.getByText("每周一上午十点", { exact: true }),
@@ -215,7 +215,7 @@ test.describe("从域名进来", () => {
       await expect(notes).toContainText(yes);
       await expect(notes).not.toContainText(no);
     };
-    await page.goto("/settings");
+    await page.goto("/settings?section=profile");
     await page.getByLabel("我的称呼").fill("小舟");
     await settingsSection(page, "scope", "使用范围");
     await page.getByText("对我生效", { exact: true }).click();

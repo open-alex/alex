@@ -331,20 +331,35 @@ export async function wear(page, name) {
   await page.getByRole("menuitemradio", { name, exact: true }).click();
 }
 
+// Which group of the settings each part is in.
+const GROUP = { profile: "你", scope: "你", appearance: "界面", language: "界面", menu: "界面", identity: "助理", instructions: "助理", desk: "助理", permission: "助理",
+  skills: "技能与工具", market: "技能与工具", mcp: "技能与工具", hooks: "技能与工具", login: "系统", backup: "系统", migration: "系统" };
+/** One group of the settings. On the phone its list is one step back from what is open. */
 export async function chooseSetting(page, name) {
-  const item = { name, exact: true };
-  if (page.viewportSize().width < 768) {
-    await page.getByRole("combobox", { name: "设置分类" }).click();
-    const list = page.getByRole("listbox", { name: "设置分类" });
-    await list.getByRole("option", item).click();
-    await expect(list).toHaveCount(0);
-  } else await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", item).click();
+  const main = page.locator("main"), back = main.getByRole("button", { name: "设置", exact: true });
+  if (page.viewportSize().width < 768 && await back.count()) await back.click();
+  await main.locator(".k-list").getByRole("button", { name, exact: true }).click();
 }
 
 export async function settingsSection(page, key, label) {
-  await chooseSetting(page, label);
-  await expect(page).toHaveURL(new RegExp("/settings" + (key === "profile" ? "$" : "[?]section=" + key + "$")));
+  const tab = page.locator("main").getByRole("tab", { name: label, exact: true });
+  await expect(page.locator("main").getByRole("heading", { name: "设置", exact: true }).or(tab).first()).toBeVisible();
+  if (!await tab.count()) await chooseSetting(page, GROUP[key]);
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(new RegExp("/settings[?]section=" + key + "$"));
 }
+
+/** Opens a closed choice and takes one. */
+export async function choose(page, box, name) {
+  await box.click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+const SKINS = { graphite: "Graphite", codex: "Codex", alex: "Alex", "night-owl": "Night Owl", og: "OG", "rose-pine": "Rosé Pine", "tokyo-night": "Tokyo Night", "vscode-plus": "VS Code Plus", github: "GitHub", custom: "自定义" };
+export const skinName = (id) => SKINS[id] ?? id[0].toUpperCase() + id.slice(1);
+/** The closed choice of a theme on the appearance page. */
+export const skinOf = (page, mode) => page.locator(`[data-skin-preset="${mode}"]`);
+export const wearSkin = (page, mode, id) => choose(page, skinOf(page, mode), skinName(id));
 
 // What a stand-in was handed along with a [FAKE:NOTE], all of it: a list in the
 // middle breaks it into several blocks.

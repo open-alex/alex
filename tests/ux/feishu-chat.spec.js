@@ -234,7 +234,7 @@ test.describe("从域名进来", () => {
     const button = (name) => page.getByRole("button", { name, exact: true });
     try {
       const feishu = await ownerInFeishu(request, hubHome, town);
-      await page.goto("/settings");
+      await page.goto("/settings?section=profile");
       await page.getByLabel("我的称呼").fill("小舟");
       await settingsSection(page, "scope", "使用范围");
       await expect(page.getByRole("switch"), "网页和飞书不用各开一次").toHaveCount(1);

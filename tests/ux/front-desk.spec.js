@@ -179,7 +179,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       expect(await height(inbox.getByRole("heading", { name: /^总台/ }))).toBeLessThan(28);
       expect(await height(unhandled.getByRole("button", { name: "不用办了" }))).toBeLessThan(40);
       await expect(unhandled.getByRole("button", { name: "不用办了" })).toBeInViewport();
-      await expect(inbox.locator("svg")).toHaveCount(0);
+      expect(await height(inbox.locator("svg").first()), "记号不会撑成一大块").toBeLessThan(18);
       await capture(page, "desk-inbox");
       await unhandled.getByRole("button", { name: "不用办了" }).click();
       await expect(unhandled).toHaveCount(0);

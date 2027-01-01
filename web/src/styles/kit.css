@@ -93,6 +93,7 @@
 /* What can be pressed within a row stands above the press of the whole row. */
 .k-row :is(details, a, input) { position: relative; z-index: 10; }
 .k-row + .k-group { margin-top: 16px; }
+.k-rows .k-row > .k-acts > div:last-child > [data-variant="ghost"] { margin-right: -8px; justify-content: flex-end; }
 .bg-pane .k-row > .k-acts > div:last-child > [data-variant="ghost"] { width: calc(100% + 8px); margin-right: -8px; }
 [data-theme="light"] .bg-pane .k-row[data-current="true"] { background: #ededf0; }
 
@@ -134,6 +135,7 @@
   .kit :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle-group-item"], [data-slot="input-group"]):not([data-size^="icon-x"], [data-size="xs"]) { min-height: 36px; }
   .kit [data-slot="button"][data-size^="icon"]:not([data-size="icon-xs"]) { min-width: 36px; }
   .kit [data-slot="tabs-list"] { height: 40px; }
+  .k-list .k-row { min-height: 44px; }
   .k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) auto !important; }
   .k-next [data-slot="button"]:not([data-size^="icon"]) { min-height: 40px; padding-inline: 16px; }
   .k-next .k-row { padding-block: 11px; }

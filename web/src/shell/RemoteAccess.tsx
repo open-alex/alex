@@ -61,6 +61,10 @@ export async function leave() {
   }
 }
 
+/** 设置里的「登录」打开的是同一个框。 */
+let openLogin: (() => void) | undefined;
+export const askToSignIn = () => openLogin?.();
+
 export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?: HTMLElement | null }) {
   // Wide windows have room in the top bar. Narrow screens and non-owner
   // login forms have their own row.
@@ -72,6 +76,10 @@ export function RemoteAccess({ trouble, toolbar }: { trouble?: Trouble; toolbar?
   const [problem, setProblem] = useState("");
   const [pending, setPending] = useState(false);
   const verifying = useRef<AbortController | null>(null);
+  useEffect(() => {
+    openLogin = () => setOpen(true);
+    return () => { openLogin = undefined; };
+  }, []);
   const qc = useQueryClient();
 
   useEffect(
