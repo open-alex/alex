@@ -68,6 +68,10 @@ func (j *nodeJobs) settle(ctx context.Context) {
 const jobsSettle = 3 * time.Second
 
 var ErrProgramUpdated = errors.New("restart after updating this device")
+
+// errInPlace: the Hub and this device start the same file, and a release has replaced it
+// already. What is left to do is to restart.
+var errInPlace = errors.New("the program is in place")
 var errBusyUpdating = errors.New("node is not idle")
 var errJobsRunning = errors.New("node does something that cannot be cut off")
 
@@ -122,6 +126,10 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 			err = d.update.receive(exe, q, version.Current())
 		}
 	}
+	inPlace := errors.Is(err, errInPlace)
+	if inPlace {
+		err = nil
+	}
 	replaced := err == nil && !q.Cancel && len(q.Block) == 0
 	if replaced {
 		d.closed = true
@@ -135,6 +143,9 @@ func (d *Daemon) receiveProgram(ctx context.Context, c *websocket.Conn, msg prot
 		return d.report(ctx, c, msg.ID, rejectedUpdate(err))
 	}
 	reply := d.report(ctx, c, msg.ID, nil)
+	if inPlace { // alex.previous is not from this update, so it is no way back
+		return ErrRestart
+	}
 	if replaced {
 		return ErrProgramUpdated
 	}
@@ -201,7 +212,11 @@ func (p *programTransfer) receive(exe string, q protocol.DeviceUpdate, from vers
 		return err
 	}
 	valid := version.MatchesRelease(before, runtime.GOOS, runtime.GOARCH, from.Version, from.Commit)
+	inPlace := !valid && matchesDigest(before, target.SHA256)
 	_ = before.Close()
+	if inPlace {
+		return errInPlace
+	}
 	if !valid {
 		return errors.New("installed program changed")
 	}
