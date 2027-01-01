@@ -3659,6 +3659,10 @@ msgstr "候选 #{n} 模型名"
 msgid "候选 #{n} 用什么"
 msgstr "候选 #{n} 用什么"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "值，如 corp"
+msgstr "值，如 corp"
+
 #: src/components/shell/pages.ts
 msgid "偏好"
 msgstr "偏好"
@@ -4648,6 +4652,14 @@ msgstr "最高"
 msgid "最高 (max)"
 msgstr "最高 (max)"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "写上值"
+msgstr "写上值"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "写上名称"
+msgstr "写上名称"
+
 #: src/pages/NewDirectory.tsx
 msgid "写上项目名称，目录就跟着它叫"
 msgstr "写上项目名称，目录就跟着它叫"
@@ -4977,6 +4989,15 @@ msgstr "删除候选"
 #: src/pages/settings/market.tsx
 msgid "删除市场"
 msgstr "删除市场"
+
+#. placeholder {0}: r.name.trim()
+#: src/components/nodes/NodeForms.tsx
+msgid "删除标签 {0}"
+msgstr "删除标签 {0}"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "删除这一行"
+msgstr "删除这一行"
 
 #: src/pages/settings/bot.tsx
 msgid "删除这份机器人档案"
@@ -6588,6 +6609,10 @@ msgstr "名字和身份"
 msgid "名称"
 msgstr "名称"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "名称，如 net"
+msgstr "名称，如 net"
+
 #: src/components/MergeProject.tsx
 msgid "名称、说明和颜色不保留"
 msgstr "名称、说明和颜色不保留"
@@ -6604,6 +6629,10 @@ msgstr "名称和别名"
 #: src/pages/projects/Setup.tsx
 msgid "名称和说明"
 msgstr "名称和说明"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "名称里不能有等号和逗号"
+msgstr "名称里不能有等号和逗号"
 
 #: src/components/home/Steps.tsx
 msgid "后台运行"
@@ -13180,10 +13209,17 @@ msgid "标注选段"
 msgstr "标注选段"
 
 #: src/components/nodes/DeviceDetail.tsx
-#: src/components/nodes/NodeForms.tsx
 #: src/components/shell/TabStrip.tsx
 msgid "标签"
 msgstr "标签"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "标签名称"
+msgstr "标签名称"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "标签的值"
+msgstr "标签的值"
 
 #: src/pages/knowledge/dialogs.tsx
 msgid "标题"
@@ -14705,8 +14741,8 @@ msgid "派发档位"
 msgstr "派发档位"
 
 #: src/components/nodes/NodeForms.tsx
-msgid "派活时按标签挑设备。写成 名字=值，用逗号隔开。"
-msgstr "派活时按标签挑设备。写成 名字=值，用逗号隔开。"
+msgid "派活时会按标签挑设备，例如 net=corp。"
+msgstr "派活时会按标签挑设备，例如 net=corp。"
 
 #: src/components/models/ExecSheet.tsx
 msgid "派给它时"
@@ -14845,6 +14881,10 @@ msgstr "添加备用"
 #: src/pages/SettingsPage.tsx
 msgid "添加市场"
 msgstr "添加市场"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "添加标签"
+msgstr "添加标签"
 
 #: src/review/main.tsx
 msgid "添加评论"
@@ -16882,6 +16922,11 @@ msgstr "编辑{0}"
 msgid "编辑{name}"
 msgstr "编辑{name}"
 
+#. placeholder {0}: node.Name
+#: src/components/nodes/NodeForms.tsx
+msgid "编辑「{0}」的标签"
+msgstr "编辑「{0}」的标签"
+
 #: src/pages/ProjectsPage.tsx
 msgid "编辑名称和说明"
 msgstr "编辑名称和说明"
@@ -16889,6 +16934,14 @@ msgstr "编辑名称和说明"
 #: src/components/TriggerDrawer.tsx
 msgid "编辑定时任务"
 msgstr "编辑定时任务"
+
+#: src/components/nodes/DeviceDetail.tsx
+msgid "编辑标签"
+msgstr "编辑标签"
+
+#: src/components/nodes/DeviceDetail.tsx
+msgid "编辑标签…"
+msgstr "编辑标签…"
 
 #. placeholder {0}: tier.name
 #: src/components/models/TierSheet.tsx
@@ -17072,11 +17125,6 @@ msgstr "背景色"
 #: src/pages/knowledge/Wishes.tsx
 msgid "能不能改"
 msgstr "能不能改"
-
-#: src/components/nodes/DeviceDetail.tsx
-#: src/components/nodes/NodeForms.tsx
-msgid "能力标签"
-msgstr "能力标签"
 
 #: src/pages/projects/Place.tsx
 msgid "能接"
@@ -17377,10 +17425,6 @@ msgstr "要修改"
 #: src/pages/knowledge/Sources.tsx
 msgid "要先在设置的「分类器」里加一个本机地址。"
 msgstr "要先在设置的「分类器」里加一个本机地址。"
-
-#: src/components/nodes/NodeForms.tsx
-msgid "要写成 名字=值，用逗号隔开，名字不能重复"
-msgstr "要写成 名字=值，用逗号隔开，名字不能重复"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "要当成这个项目的要求吗？"
@@ -17705,6 +17749,10 @@ msgstr "设备离线，连上后再看"
 #: src/pages/settings/market.tsx
 msgid "设备离线、版本不兼容或连接超时"
 msgstr "设备离线、版本不兼容或连接超时"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "设备自己上报，不能改："
+msgstr "设备自己上报，不能改："
 
 #: src/components/nodes/DeviceDetail.tsx
 msgid "设备资料"
@@ -19063,9 +19111,17 @@ msgstr "这一轮进行时你自己改的文件也算在内，请核对。Git �
 msgid "这一问不回了"
 msgstr "这一问不回了"
 
+#: src/components/nodes/NodeForms.tsx
+msgid "这一项由设备上报，不能改"
+msgstr "这一项由设备上报，不能改"
+
 #: src/pages/settings/personal.tsx
 msgid "这个人在本会话的新消息"
 msgstr "这个人在本会话的新消息"
+
+#: src/components/nodes/NodeForms.tsx
+msgid "这个名称已经有了"
+msgstr "这个名称已经有了"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "这个安装包{hint}。在运行 Alex 的那台设备上执行 make build-releases 重新生成，再点「刷新令牌」就会换成新的。"

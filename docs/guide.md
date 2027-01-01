@@ -25,7 +25,7 @@ Find the page for what you want to do. For the first start see [Quickstart](../R
 
 ## Devices, channels and capabilities
 
-- **Devices** pair a computer with a single-use code. Configure its working directories and native executors locally.
+- **Devices** pair a computer with a single-use code. Configure its working directories and native executors locally. Choose **Edit labels** on a device to add, change or remove its labels. What you remove stays away when the device reconnects. The system, architecture and host name come from the device.
 - **Channels** configures Feishu.
 - **Settings** separates system-managed capabilities, manual imports and configurations discovered on selected devices. Scanning never enables a tool. Authorize MCP tools individually and test supported hooks before activation.
 

@@ -53,6 +53,11 @@ func TestLabelsADeviceFindsGiveWayToTheOwners(t *testing.T) {
 	}
 	is("named when it was started", registers(labels{"display": "wall"}, labels{"browser": "yes"}),
 		labels{"os": "linux", "browser": "no", "display": "wall"})
+	owner(labels{"os": "linux", "browser": "no"})
+	is("it repeats what he took away", registers(labels{"display": "wall"}, labels{"browser": "yes"}),
+		labels{"os": "linux", "browser": "no"})
+	is("started with another", registers(labels{"display": "desk"}, labels{"browser": "yes"}),
+		labels{"os": "linux", "browser": "no", "display": "desk"})
 
 	if err := h.store.DeleteNode(t.Context(), mac.id); err != nil {
 		t.Fatal(err)
