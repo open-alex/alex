@@ -65,7 +65,10 @@ for (const width of [1440, 390])
       const filter = async (name) => {
         await page.locator("main").getByRole("button", { name: /^筛选/ }).click();
         await pickFrom(page, "按上线情况筛选", name);
+        // 下拉框收完了，Esc 才轮到筛选；筛选收完了，再点才是打开。
+        await expect(page.getByRole("option")).toHaveCount(0);
         await page.keyboard.press("Escape");
+        await expect(page.getByRole("combobox", { name: "按上线情况筛选", exact: true })).toHaveCount(0);
       };
       for (const [name, title] of [["已上线", "上线了的首页"], ["排队上线", "改好了的登录页"]]) {
         await filter(name);
