@@ -34,7 +34,7 @@ for (const width of [1440, 390]) {
       await send("继续");
       await expect(page.getByText("ack: 继续").first()).toBeVisible();
       await open("done");
-      await expect(openedItem(page)).toContainText("已回复，结果在原对话里");
+      await expect(openedItem(page)).toContainText("已回复。");
       for (const state of ["you", "stuck", "review"]) await expect(inGroup(page, state).filter({ hasText: "核对文档" })).toHaveCount(0);
     });
   });

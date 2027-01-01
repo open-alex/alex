@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { asks } from "./tools.js";
 import { back, group, inGroup, itemRow, openedItem, openItem } from "./items.js";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -51,6 +52,29 @@ for (const width of [1440, 390])
       await expect(page.getByText("没找到这件事")).toBeVisible();
       await button(page, "看全部").click();
       await expect(page).toHaveURL("/missions?view=all");
+    });
+
+    test(width + "px 在对话里定下的目标做出了东西，做着和结束以后都只有一行，成果的旧地址也打开它", async ({ page, request }) => {
+      const title = "核对一月账单", material = { result: { title: "一月账单", summary: "金额一致" }, products: [{ kind: "finding", title: "对账结论", note: "金额一致" }] };
+      const { thread_id } = await post(request, "chat/send", { harness: "fake", prompt: asks(title, "goal", { goal: title }) + " [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]" });
+      const thread = async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).thread;
+      await expect.poll(async () => (await thread()).Status).toBe("completed");
+      const mid = (await thread()).MissionID, [made] = (await (await request.get("/api/v1/results")).json()).results;
+      expect([!!mid, made.mission_id], "成果写着是为哪个目标做的").toEqual([true, mid]);
+      const only = async (when) => {
+        await page.goto("/missions?view=all");
+        await expect(itemRow(page), when).toHaveCount(1);
+        await expect(itemRow(page), when).toHaveAttribute("data-item", mid);
+        await page.goto("/results/" + made.id);
+        await expect(openedItem(page), when).toHaveAttribute("data-item-page", mid);
+        await expect(openedItem(page), when).toContainText("对账结论");
+      };
+      await only("还没收");
+      const { mission } = await (await request.get("/api/v1/missions/" + mid)).json();
+      await post(request, `missions/${mid}/workspace`, { revision: mission.CurrentRevisionNo, action: "complete", checked: [] });
+      await only("收了以后");
+      await expect(openedItem(page)).toHaveAttribute("data-state", "done");
+      await capture(page, "one-row-" + width);
     });
 
     test(width + "px 批量收尾：勾上的一起完成，没成的写明为什么、还勾着，成的不再列", async ({ page, request }) => {

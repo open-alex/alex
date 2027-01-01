@@ -97,7 +97,7 @@ function Networks({ saved, ...shown }: Shown & { saved: string[] }) {
   });
   return (
     <Dialog size="sm" {...shown} title={t`你的网段`} note={t`草稿里出现这些网段的地址，就不发到群里。`} foot={<Button variant="primary" loading={save.isPending} disabled={words === saved.join("\n")} onClick={() => save.mutate()}>{t`保存网段`}</Button>}>
-      <AreaField name={t`一行一个`} rows={4} className="font-mono text-xs" value={words} onChange={setWords} placeholder="192.168.1.0/24" />
+      <AreaField name={t`一行一个`} rows={4} className="font-mono text-xs" value={words} onChange={setWords} placeholder="10.0.0.0/24" />
       <Trouble of={save.error} />
     </Dialog>
   );

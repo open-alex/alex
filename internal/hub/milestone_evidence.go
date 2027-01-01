@@ -106,6 +106,19 @@ func resultMission(r store.Result) domain.MissionID {
 	return mid
 }
 
+// resultGoal is the goal that a list shows a result under. What is on record from
+// before products named theirs, or from before its conversation was linked, goes by
+// that conversation, unless the goal is the younger of the two.
+func resultGoal(r store.Result) domain.MissionID {
+	if mid := resultMission(r); mid != "" {
+		return mid
+	}
+	if r.Mission != "" || slices.ContainsFunc(r.Products, func(p store.Product) bool { return p.Mission != "" }) {
+		return "" // it was made for several
+	}
+	return r.Under
+}
+
 type reviewNote struct {
 	Unchecked string         `json:"unchecked_note,omitempty"`
 	Standards *milestoneView `json:"standards,omitempty"`

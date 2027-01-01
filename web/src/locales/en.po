@@ -1761,6 +1761,10 @@ msgstr "Back"
 msgid "上一级"
 msgstr "Up one level"
 
+#: src/lib/useItems.ts
+msgid "上一轮没做完，还没有安排下一步。"
+msgstr "The last round was not finished, and nothing has been arranged next."
+
 #: src/components/chat/Talk.tsx
 msgid "上一轮没做完就断了"
 msgstr "The previous turn was cut off"
@@ -3105,6 +3109,10 @@ msgstr "Your picture"
 #: src/components/home/SaidRow.tsx
 msgid "你停下了"
 msgstr "You stopped it"
+
+#: src/lib/useItems.ts
+msgid "你停止了上一轮，还没有安排下一步。"
+msgstr "You stopped the last round, and nothing has been arranged next."
 
 #: src/components/OwnerAsk.tsx
 msgid "你写的时候这件事已经不在等你了。"
@@ -10933,9 +10941,14 @@ msgstr "Same chat each time"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/SaidRow.tsx
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "接着做"
 msgstr "Go on"
+
+#: src/components/items/Next.tsx
+msgid "接着做会从断开的地方继续。"
+msgstr "Going on picks it up from where it broke off."
 
 #: src/components/chat/Composer.tsx
 msgid "接着哪件，还是新开，由 Alex 判断"
@@ -13928,6 +13941,10 @@ msgstr "Could not save: {0}"
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
+
+#: src/components/items/Next.tsx
+msgid "没做完，先放着了"
+msgstr "Not finished, put aside for now"
 
 #. placeholder {0}: stop.why
 #: src/components/chat/Talk.tsx

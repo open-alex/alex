@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"slices"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
@@ -119,6 +120,28 @@ func (d deskRecords) outcome(it ProgressItem, state string) (ProgressItem, strin
 		state = resultFailed
 	}
 	return it, state
+}
+
+// shelved is what broke off and is in no other list: he put it aside, or the
+// pages without a desk have stopped asking him about it. It can still go on.
+func (d deskRecords) shelved(p *Progress, desk bool, taken func(domain.ThreadID) bool) (out []ProgressItem) {
+	going := map[domain.ThreadID]bool{}
+	for _, lane := range [][]ProgressItem{p.Owner, p.Doing, p.Waiting, p.Interrupted} {
+		for _, it := range lane {
+			going[it.Thread] = true
+		}
+	}
+	for _, t := range d.threads {
+		if t.Mission != "" || going[t.ID] || taken(t.ID) || !unfinished(t) || !t.Dropped && (desk || t.Settled) {
+			continue
+		}
+		it, _ := d.outcome(ProgressItem{Thread: t.ID, Title: feishu.CleanThreadTitle(t.Title), Since: t.At}, "replied")
+		out = append(out, it)
+	}
+	slices.SortFunc(out, func(a, b ProgressItem) int {
+		return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.Thread, b.Thread))
+	})
+	return out
 }
 
 // others has the answers nobody but a schedule, another agent or Alex itself

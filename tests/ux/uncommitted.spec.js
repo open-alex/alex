@@ -310,13 +310,14 @@ test.describe("从域名", () => {
     await repo.plan({ says: "核对过了，结果是对的" });
     await repo.releaseCheck();
     await expect(page.getByText("核对过了，结果是对的").first()).toBeVisible({ timeout: 60_000 });
-    await expect(await openQueued(page, next)).toContainText("核对过了，结果是对的");
+    await expect(await openQueued(page, next)).toContainText("已回复。");
+    await expect(await part(page, "成果"), "结论不用回原对话也看得到").toContainText("核对过了，结果是对的");
     await expect(openedItem(page), "不在等他、在做、在等里").toHaveAttribute("data-state", "done");
     await part(page, "验收");
     const state = page.getByRole("region", { name: "交付核验" });
     await bothWidths(page, "queued-answered", state, async () => {
       await expect(state).toContainText("已完成");
-      await expect(state).toContainText("已回复，结果在原对话里");
+      await expect(state).toContainText("已回复。");
       for (const not of ["未核实", "没有独立检查记录", "你看过以后点的完成"]) await expect(state).not.toContainText(not);
     });
   });

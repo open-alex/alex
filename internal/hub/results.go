@@ -198,6 +198,7 @@ func wholeResults(ctx context.Context, h *Hub, list []resultView) ([]resultView,
 	for i, r := range whole {
 		out[i] = known[r.ID]
 		out[i].Result, out[i].reviewNote = r, resultNote(r, views)
+		out[i].Mission = resultGoal(r)
 	}
 	return out, nil
 }
