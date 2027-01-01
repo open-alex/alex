@@ -42,6 +42,15 @@ for (const [entry, width] of [["local", 1440], ["domain", 1440], ["domain", 390]
       await expect(note).toHaveCount(0);
       await expect.poll(() => away(request, id)).toBe(false);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+      await put("归档");
+      await expect(page).not.toHaveURL(new RegExp(id));
+      await page.goto("/c/" + id);
+      await expect(note).toBeVisible();
+      await page.locator("main textarea:visible").fill("再核对一遍税号");
+      await page.getByRole("button", { name: "发送消息", exact: true }).click();
+      await expect(note, "接着说就回来了").toHaveCount(0);
+      expect(await away(request, id)).toBe(false);
     });
 
     test("顶上只有几样，更多里和左栏点开的先后一样", async ({ page, desk }) => {
