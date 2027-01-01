@@ -92,6 +92,9 @@ msgstr "，缺：{missing}"
 #: src/pages/NodeDirectories.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/ProjectWhere.tsx
+#: src/pages/settings/market.tsx
+#: src/pages/settings/skills.tsx
+#: src/pages/settings/system.tsx
 msgid "、"
 msgstr "、"
 
@@ -146,6 +149,13 @@ msgstr "{0} · {n} 项授权"
 #: src/pages/RepositoriesPage.tsx
 msgid "{0} · 上次扫描 {1}"
 msgstr "{0} · 上次扫描 {1}"
+
+#. placeholder {0}: own.what
+#. placeholder {1}: own.on
+#. placeholder {2}: own.more
+#: src/pages/settings/capability.tsx
+msgid "{0} · 内置 · {1}。{2}"
+msgstr "{0} · 内置 · {1}。{2}"
 
 #. placeholder {0}: labels[i]
 #. placeholder {1}: format(tops[i]!)
@@ -394,7 +404,7 @@ msgstr "{0} 报的累计用量变小过 {1} 次，已从能对上的那次接着
 
 #. placeholder {0}: new Date(n.receipt.at).toLocaleString(locale)
 #. placeholder {1}: n.receipt.harness
-#. placeholder {2}: n.receipt.names.join("、") || t`无自定义技能`
+#. placeholder {2}: n.receipt.names.join(t`、`) || t`无自定义技能`
 #: src/pages/settings/skills.tsx
 msgid "{0} 放好 · {1} · {2}"
 msgstr "{0} 放好 · {1} · {2}"
@@ -1439,6 +1449,10 @@ msgstr "CLI 默认"
 #: src/components/models/TierSheet.tsx
 msgid "CLI 默认: {0}"
 msgstr "CLI 默认: {0}"
+
+#: src/pages/settings/capability.tsx
+msgid "Codex、Claude Code"
+msgstr "Codex、Claude Code"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
