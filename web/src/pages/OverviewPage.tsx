@@ -210,7 +210,7 @@ export function OverviewPage() {
   const { recent, citable } = useMemo(() => recentOf(line.rows), [line.rows]);
 
   const { over, handlers } = useDrop(files.add);
-  const notices = useHomeNotices();
+  const notices = useHomeNotices(line.rows);
   /** 正问着他的那几句也算说过话。 */
   const asks = useQuery({ queryKey: ["routeQuestions"], queryFn: api.routeQuestions }).data?.length;
   const empty = !only && !!line.query.data && !line.rows.length && !here.length && !lost.others.length && !asks;

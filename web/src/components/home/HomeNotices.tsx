@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type NodeHarness } from "@/api/client";
+import { api, type NodeHarness, type TimelineRow } from "@/api/client";
 import { reconnectIfCut } from "@/api/useEvents";
 import { useBudget } from "@/components/BudgetNotice";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
@@ -13,11 +13,13 @@ import { clockTime } from "@/lib/workStatus";
 import { cutWords } from "@/shell/RemoteAccess";
 import { Button, Go } from "@/components/kit/button";
 
+const needsAuth = (h: NodeHarness) => h.Status === "needs_auth" || h.Health?.state === "needs_auth";
+
 /** 哪台设备上的哪个执行器怎么了，写成一句话。 */
 function wrong(name: string, node: string, h: NodeHarness) {
   const at = [h.Status, h.Health?.state];
   if (at.includes("stuck")) return t`${node} 上的 ${name} 启动后没有反应`;
-  if (at.includes("needs_auth")) return t`${node} 上的 ${name} 还没有登录`;
+  if (needsAuth(h)) return t`${node} 上的 ${name} 还没有登录`;
   // 自己报了几点恢复的才会停用这么久，没报的一分钟。
   const back = h.Health?.cooldown_at;
   if (at.includes("rate_limited") && back && Date.parse(back) - Date.now() > 90_000) return t`${node} 上的 ${name} 额度用完了，约 ${clockTime(back)} 恢复`;
@@ -49,8 +51,8 @@ export function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; t
   );
 }
 
-/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或飞书出了问题。 */
-export function useHomeNotices() {
+/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或飞书出了问题。下面的失败卡已经在请他去登录的，这里不再说一遍。 */
+export function useHomeNotices(rows: TimelineRow[]) {
   const [, navigate] = useLocation();
   const status = useQuery({ queryKey: ["status"], queryFn: api.status });
   const st = status.data;
@@ -63,10 +65,11 @@ export function useHomeNotices() {
   const back = useBack(lost);
   const backStays = useStays(back, 220);
 
+  const asked = new Set(rows.flatMap((row) => (row.open && row.stop?.sign_in_at) || []));
   const paused = triggers.filter((it) => it.kind !== "condition" && it.paused_by_restore).length;
   const troubles = [
     ...(feishu?.configured && !feishu.running && feishu.last_error ? [{ text: t`飞书没连上：${feishu.last_error}`, href: "/settings?section=feishu" }] : []),
-    ...nodes.filter((n) => n.Status === "online").flatMap((n) => (n.Harnesses ?? []).filter((h) => !harnessUsable(h) && h.Status !== "missing").map((h) => ({
+    ...nodes.filter((n) => n.Status === "online").flatMap((n) => (n.Harnesses ?? []).filter((h) => !harnessUsable(h) && h.Status !== "missing" && !(needsAuth(h) && asked.has(`${n.ID} ${h.Harness}`))).map((h) => ({
       text: wrong(HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness), n.Name, h),
       href: `/nodes/${encodeURIComponent(n.ID)}`,
     }))),
