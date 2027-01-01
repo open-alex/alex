@@ -50,7 +50,8 @@ test("域名交代两项工作，自动继续一轮后等本人验收，重启�
   expect(before.mission.Status).toBe("active");
   expect(before.mailbox).toHaveLength(1);
   expect(before.mailbox[0].bounded_round).toBe(2);
-  await openItem(page, goal, { view: "mine", state: "review" });
+  // 回复里漏掉的另列一条，名字里也有这几个字。
+  await openItem(page, new RegExp("^" + goal), { view: "mine", state: "review" });
   const review = nextStep(page);
   await expect(review).toContainText("等你确认");
   await capture(page, "review");

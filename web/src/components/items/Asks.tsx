@@ -130,14 +130,14 @@ export function Decision({ own, now, data, ask, onGoOn, more, toReview }: { own:
   const acts = progressActs(item, own, { canAnswer: data.can_answer, ask, onGoOn: goesOn(item) ? onGoOn : undefined });
   const line = stuck ? whyAsked(stuck) : stateLine(item, wait), phase = ownerPhase(item), n = item.checked?.length ?? 0, total = item.criteria?.length ?? 0;
   const tone: Tone = brokeOff(item) ? "bad" : item.phase === "confirm" ? "info" : "warn";
-  const path = item.trigger_id ? item.path || "/automations" : item.path && !item.path.startsWith("/c/") ? item.path : "";
+  const path = item.path && !item.path.startsWith("/c/") ? item.path : item.trigger_id ? "/automations" : "";
   const about = stuck || item.detail && item.detail !== line || item.phase === "confirm" && total > 0 && !n && data.can_answer || lost || item.unsent || item.holds?.length || item.files?.length;
   return (
     <Stack as="article" data-progress-card {...rowProps(own)} className="outline-none">
       <Panel tone={tone} title={line || phase} note={<>{[item.trigger_id && t`定时任务`, phase && !line.includes(phase) && phase].filter(Boolean).map((x) => <span key={x as string}>{x} · </span>)}<Waits item={item} now={now} />{total > 0 && item.phase === "confirm" && <> · {t`已核对 ${n} / ${total}`}</>}</>}
         foot={acts.length || more?.length || item.thread_id || path ? (
           <Buttons own={own} acts={acts} more={more}>
-            {toReview && total > 0 && <Button onClick={toReview}>{t`逐项验收`}</Button>}
+            {toReview && total > 0 && <Button data-goes onClick={toReview}>{t`逐项验收`}</Button>}
             {item.phase === "copy" && item.thread_id && <Go variant="secondary" to={"/c/" + item.thread_id}>{t`看执行副本并放回`}</Go>}
             {path && <Go to={path}>{t`打开自动化`}</Go>}
             {item.thread_id && item.phase !== "copy" && <Go to={"/c/" + item.thread_id}>{t`打开对话`}</Go>}

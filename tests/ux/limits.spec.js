@@ -69,9 +69,10 @@ for (const { from, width, entry } of [
       if (from === "进度页") await lane.getByRole("button", { name: /整理值班手册/ }).click();
       await noNeed(page).click();
       if (from === "进度页") {
-        await expect(page.getByRole("status").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
+        await expect(page.locator(".toast")).toContainText("好，到点不接着做了。");
+        await expect(openedItem(page), "没做完就写没做完").toHaveAttribute("data-state", "stuck");
         await see.进度页();
-        await expect(page.locator("[data-items]")).toBeVisible();
+        await expect(page.getByText("没有在做的")).toBeVisible();
         await expect(lane.locator("[data-item]")).toHaveCount(0);
       }
       for (const where of from === "对话" ? ["对话", "时间线"] : ["时间线", "对话"]) {

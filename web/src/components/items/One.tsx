@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, type MilestoneView, type MissionDetail, type Product, type ProgressItem, type ProgressSnapshot, type WaitInfo, type WorkResult } from "@/api/client";
 import { runDesk } from "@/components/home/DeskActions";
 import { Jump } from "@/components/kit/button";
@@ -50,7 +50,7 @@ export interface One {
   renew: () => Promise<unknown>;
 }
 
-function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { project?: string; projectID?: string }, renew: () => Promise<unknown>): One {
+export function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { project?: string; projectID?: string }, renew: () => Promise<unknown>): One {
   const goal = item.id.startsWith("mis_") ? item.id : item.ids.find((id) => id.startsWith("mis_"));
   const detail = useQuery({
     queryKey: ["mission", goal], queryFn: () => api.missionDetail(goal!), enabled: !!goal,
@@ -79,8 +79,12 @@ function useOne(item: Item, all: ProgressSnapshot | undefined, filed: { project?
   };
 }
 
+/** His words about it go to the conversation that does it. What is not under way any more is told what the words are about. */
+export const sayTo = (item: Item, goOn: ReturnType<typeof useGoOn>, renew: () => Promise<unknown>) => (words: string, p?: Product) =>
+  goOn(p?.thread_id || item.thread!, item.state === "doing" && !p ? words : p && p.title !== item.title ? t`「${item.title}」里的「${p.title}」要改：${words}` : t`「${item.title}」要改：${words}`).then(renew);
+
 /** What he has ticked off is asked about only when there is a goal. */
-function Reviewed({ of, disabled, children }: { of?: MissionDetail; disabled: boolean; children: (review?: Review) => ReactNode }) {
+export function Reviewed({ of, disabled, children }: { of?: MissionDetail; disabled: boolean; children: (review?: Review) => ReactNode }) {
   return of ? <WithReview key={of.mission.ID} of={of} disabled={disabled}>{children}</WithReview> : children();
 }
 function WithReview({ of, disabled, children }: { of: MissionDetail; disabled: boolean; children: (review: Review) => ReactNode }) {
@@ -90,19 +94,21 @@ function WithReview({ of, disabled, children }: { of: MissionDetail; disabled: b
 export const TABS = ["out", "check", "run", "talk"] as const;
 export type Tab = (typeof TABS)[number];
 
-export function One({ item, data, project, projectID, at, of, onPrev, onNext, tab, onTab, now, owner, approve, mineOf, acts, goOn }: {
+export function One({ item, data, project, projectID, at, of, onPrev, onNext, tab, onTab, now, owner, approve, whose, mineOf, acts, goOn, focus }: {
   item: Item; data?: ProgressSnapshot; project?: string; projectID?: string;
   at: number; of: number; onPrev?: () => void; onNext?: () => void;
   tab?: Tab; onTab: (tab: Tab) => void; now: number;
-  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>;
+  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>; /** It came in the place of one that was dealt with: the cursor goes on from here. */ focus?: boolean;
 }) {
   const it = useOne(item, data, { project, projectID }, acts.renew), settle = useSettle(item, acts), { mission, mine, results } = it, m = mission?.mission;
   const [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (focus && document.activeElement === document.body) root.current?.focus({ preventScroll: true }); }, [focus]);
   // Where it opens is settled once. It does not turn to another part under his eyes when more is known.
   const first = useRef<Tab>(undefined), has = item.results.some((r) => r.products.length) || it.products.length > 0 || !!mission?.latest_result;
   if (!first.current && (has || !it.reading)) first.current = has ? "out" : mission || item.state === "doing" || item.state === "wait" ? "run" : results.some((r) => r.summary) ? "out" : "talk";
   const part = tab ?? first.current, doing = item.state === "doing", thread = item.thread;
-  const say = (words: string, p?: Product) => goOn(p?.thread_id || thread!, doing && !p ? words : p && p.title !== item.title ? t`「${item.title}」里的「${p.title}」要改：${words}` : t`「${item.title}」要改：${words}`).then(acts.renew);
+  const say = sayTo(item, goOn, acts.renew);
   // Only what could go live says that it has not.
   const live = item.ops.map((op) => op.item).find((op) => op.live && (op.live !== "none" || it.products.some((p) => p.kind === "code")));
   // A release that only its product knows of counts as well.
@@ -124,7 +130,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   ];
   const part_ = { it, item, open, say, go: (to: string) => onTab(to as Tab) };
   return (
-    <Stack className="shrink-0" data-item-page={item.id} data-state={item.state}>
+    <Stack ref={root} tabIndex={-1} className="shrink-0 outline-none" data-item-page={item.id} data-state={item.state}>
       <Detail title={item.title} nav={<><Pager at={at} of={of} onPrev={onPrev} onNext={onNext} /><Menu items={menu} label={t`这件事，更多操作`} /></>}
         facts={<Flex wrap className="gap-x-3 gap-y-1 text-xs"><StateTag state={item.state} /><Facts of={[
           [t`项目`, it.project && (it.projectID ? <Jump to={"/projects/" + it.projectID}>{it.project}</Jump> : it.project)], [t`设备`, it.device?.name],
@@ -133,7 +139,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
         ]} /></Flex>}>
         <Reviewed of={mission} disabled={!!it.uncertain || it.busy}>{(review) => (
           <>
-            <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
+            <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} whose={whose} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
             {part ? (
               <Tabs name={t`事项内容`} value={part} onChange={(to) => onTab(to as Tab)} of={[
                 { id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length }, { id: "check", name: t`验收`, n: checks ? `${standards ? standards.count : review?.checked.length ?? 0}/${checks}` : undefined },

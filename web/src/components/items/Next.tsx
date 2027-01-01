@@ -1,13 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { useMutation } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { createContext, useContext, useRef, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { api, type ProgressItem } from "@/api/client";
 import { placeOf, RELEASES, useReleases } from "@/components/home/Publishing";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useNoNeed } from "@/components/home/NoNeed";
-import { Button, Go } from "@/components/kit/button";
-import { Stack, Text } from "@/components/kit/layout";
+import { Button, Go, type ButtonProps } from "@/components/kit/button";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Menu, Panel, type MenuEntry } from "@/components/kit/parts";
 import { OwnerReceipt, Rows, Uncommitted, type RowProps, type useToApprove } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
@@ -17,7 +17,7 @@ import { itemLine } from "@/lib/itemWords";
 import { useStage } from "@/lib/stage";
 import type { useGoOn } from "@/lib/useGoOn";
 import { can, type ItemAct, type Settle } from "@/components/items/useItemActs";
-import type { OwnerRows } from "@/lib/useOwnerRows";
+import { useStill, type OwnerRows } from "@/lib/useOwnerRows";
 import type { Review } from "@/components/items/useReview";
 import { elapsed, waitTime } from "@/lib/workStatus";
 import { Approval, Choice, Decision, GroupQuestion } from "./Asks";
@@ -25,7 +25,7 @@ import type { Dialogs, One } from "./One";
 
 interface Props {
   item: Item; it: One; now: number;
-  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; mineOf: (row: ProgressItem) => boolean;
+  owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean;
   settle: Settle; goOn: ReturnType<typeof useGoOn>; review?: Review;
   open: (dialog: Dialogs) => void; go: (tab: string) => void;
   /** What the Hub said when he set it to wait. It names what it waits for, and leads there. */
@@ -34,32 +34,48 @@ interface Props {
 
 /** What comes next, in one place: what waits for him when something does, and else what can be done with it as it stands. */
 export function NextBlock(p: Props) {
-  const { owner, item, it, now, settle } = p, { data } = it, shown = owner.rows.filter((row) => p.mineOf(row.item)), about = (key?: string) => !key || shown.some((row) => row.key === key);
-  const list = { ...owner, problem: about(owner.about.problem) ? owner.problem : undefined };
+  const { owner, item, it, now, settle } = p, { data } = it, shown = owner.rows.filter((row) => p.mineOf(row.item)), about = (key?: string) => [undefined, item.id].includes(p.whose(key));
+  const list = { ...owner, rows: shown, problem: about(owner.about.problem) ? owner.problem : undefined };
   /** What can also be done with it, unless one of its own buttons does that. */
   const more = ({ phase, message_id }: ProgressItem) => it.mine ? (["complete", "shelve"] as const).filter((act) => can(item, act) && (act === "complete" ? phase !== "confirm" : !message_id)).map((act): MenuEntry => ({ label: act === "complete" ? t`算做完` : t`放下`, onSelect: () => void settle.run(act) })) : [];
   return (
     <Stack data-next={item.state} className="gap-2 empty:hidden">
-      {shown.length > 0 && data
-        ? (
-          <Rows rows={list} className="flex flex-col gap-3">
+      {/* It stays when its last row goes, to know where the cursor was and lead it on. */}
+      {data && (
+          <Rows rows={list} className="flex flex-col gap-3 empty:hidden">
             {(own: RowProps<ProgressItem>) => {
               const { key, item: one } = own.row;
-              if (!p.mineOf(one)) return null;
               if (one.approval_id) return <Approval key={key} own={own} now={now} {...p.approve} info={p.approve.info(one)} gone={p.approve.gone(one)} />;
               if (one.group_ask) return <GroupQuestion key={key} own={own} now={now} ask={one.group_ask} onWrite={() => owner.ask(one, "reply")} />;
               if (one.choice) return <Choice key={key} own={own} now={now} choice={one.choice} goOn={p.goOn} />;
               return <Decision key={key} own={own} now={now} data={data} ask={owner.ask} onGoOn={(row) => p.goOn(row.thread_id!)} more={more(one)} toReview={one.phase === "confirm" ? () => p.go("check") : undefined} />;
             }}
           </Rows>
-        )
-        : <>{list.problem && <Text size="xs" tone="bad" role="alert" block>{list.problem}</Text>}<State {...p} /></>}
-      {it.uncertain && <Uncertain {...p} />}
+      )}
+      {(!shown.length || it.uncertain) && <Held id={item.id}>{!shown.length && <State {...p} />}{it.uncertain && <Uncertain {...p} />}</Held>}
       {p.receipt && item.state === "wait" && <Stack role="status" className="text-xs"><MarkdownMessage evidence content={p.receipt} /></Stack>}
       {about(owner.about.receipt) && <OwnerReceipt owner={owner} className="text-xs" />}
       {settle.problem && <Text size="xs" tone="bad" role="alert" block>{settle.problem}</Text>}
     </Stack>
   );
+}
+
+/* What takes effect with one press holds still first, like the rows that wait for him (useStill): the next item may have come under
+   a finger that was already on its way down, and a button that moved is not the one he meant. */
+const Still = createContext(true);
+function Held({ id, children }: { id: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), { still, early, guard } = useStill(box);
+  return (
+    <Still value={still(id)}>
+      <Stack ref={box} onClickCapture={guard} className="empty:hidden">
+        <Stack data-row={id} className="gap-2 empty:hidden">{children}{early === id && <Text size="xs" tone="soft" role="status" data-early>{t`刚换过，这一下没算，请再按一次`}</Text>}</Stack>
+      </Stack>
+    </Still>
+  );
+}
+function Once({ variant, loading, disabled, onClick, children }: Pick<ButtonProps, "variant" | "loading" | "disabled" | "onClick" | "children">) {
+  const still = useContext(Still);
+  return <Flex data-choices><Button variant={variant} loading={loading} disabled={disabled} aria-disabled={!still || undefined} className="aria-disabled:cursor-default aria-disabled:opacity-50" onClick={onClick}>{children}</Button></Flex>;
 }
 
 /** The connection broke after it was handed over. Nobody can tell from here whether it was done, so it is not sent again. */
@@ -68,7 +84,7 @@ function Uncertain({ it }: Props) {
   return (
     <Stack role="alert" data-uncertain>
       <Panel tone="bad" title={t`执行结果待核对`} note={t`连接中断或由备份恢复，请先检查原对话及实际产出。核对后不重发此指令，后续排队任务可继续执行。`}
-        foot={it.mine && <><Button variant="primary" loading={done.isPending} onClick={() => done.mutate()}>{t`已核对，不重发`}</Button>{mail.thread_id && <Go variant="secondary" to={"/c/" + mail.thread_id}>{t`检查原对话`}</Go>}</>}>
+        foot={it.mine && <><Once variant="primary" loading={done.isPending} onClick={() => done.mutate()}>{t`已核对，不重发`}</Once>{mail.thread_id && <Go variant="secondary" to={"/c/" + mail.thread_id}>{t`检查原对话`}</Go>}</>}>
         <Text size="xs" tone="soft" block className="whitespace-pre-wrap [overflow-wrap:anywhere]">{mail.instruction}</Text>
         {done.error && <Text size="xs" tone="bad" block>{done.error.message}</Text>}
       </Panel>
@@ -80,13 +96,13 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
   const { state } = item, { data } = it, op = item.ops[0]?.item, thread = item.thread, line = itemLine(item, data), tone = MARKS[state].tone;
   const [, navigate] = useLocation(), there = "/c/" + thread + (item.desk?.reply ? "?reply=" + encodeURIComponent(item.desk.reply) : "");
   const talk = (name: string, variant: "secondary" | "ghost" = "secondary") => thread && <Go variant={variant} to={there}>{name}</Go>;
-  const act = (act: ItemAct, name: string, variant: "primary" | "secondary" | "ghost" = "secondary") => it.mine && can(item, act) && <Button key={act} variant={variant} loading={settle.doing === act} disabled={!!settle.doing} onClick={() => void settle.run(act)}>{name}</Button>;
+  const act = (act: ItemAct, name: string, variant: "primary" | "secondary" | "ghost" = "secondary") => it.mine && can(item, act) && <Once key={act} variant={variant} loading={settle.doing === act} disabled={!!settle.doing} onClick={() => void settle.run(act)}>{name}</Once>;
   const say = it.mine && thread && <Button onClick={() => open("say")}>{t`退回修改`}</Button>;
   if (it.uncertain) return null;
   switch (state) {
     case "stuck": {
       const release = item.results.length > 0 && item.desk?.state !== "failed";
-      return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`做到一半的改动都在，可以接着做。`)}
+      return <Panel tone={tone} title={line || t`没有做完`} note={item.desk?.quote || (item.desk?.source && item.desk.source !== item.title ? t`出自「${item.desk.source}」` : undefined) || (release ? t`做出来的都在，交付还差一步。` : t`可以从断开的地方接着做。`)}
         foot={<>{act("continue", t`继续`, "primary")}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{talk(t`打开对话`, "ghost")}</>} />;
     }
     case "review": {
@@ -102,6 +118,8 @@ function State({ item, it, now, open, go, review, settle, owner }: Props) {
       foot={<>{it.mine && it.mission && <><Button variant="primary" onClick={() => open("run")}>{t`开始执行`}</Button><Button onClick={() => open("wait")}>{t`等条件再开始`}</Button></>}{act("shelve", t`放下`, "ghost")}{talk(it.mission ? t`打开对话` : t`去安排`, it.mission ? "ghost" : "secondary")}</>} />;
     case "off": return <Panel tone={tone} title={item.mission ? t`已归档，对话和文件都在` : t`你说过不要了`} note={t`恢复以后会回到原来的清单里。`} foot={act("reopen", t`恢复`, "primary")} />;
     case "done": {
+      // Nothing was handed in on its own: where it ended is in the conversation, and that is said here.
+      if (!item.unsaid && !item.quiet && it.mission && !it.reading && !it.products.length && !it.mission.latest_result && thread) return <Panel tone="calm" title={line || t`已完成`} foot={talk(t`打开对话`)} />;
       if (!item.unsaid || item.quiet) return null;
       const confirm = act("complete", t`确认完成`);
       return <Panel tone="calm" title={t`做完了，没有单独确认`} note={t`你没提过它，就当已经完成。看过可以确认一下，不对就退回去改。`} foot={confirm || say ? <>{confirm}{say}</> : talk(t`打开对话`)} />;
@@ -122,7 +140,7 @@ function Doing({ item, it, now, line, say, talk }: { item: Item; it: One; now: n
   const queue = release?.state === "queued" ? t`排队上线，${placeOf(release, going)}` : release?.state === "checking" ? t`正在检查，过了就上线` : "";
   return (
     <Panel tone="live" title={queue || line || t`正在做`} note={[queue && line !== queue && line, pace, op?.delay && op.detail !== line && op.detail].filter(Boolean).join(" · ") || undefined}
-      foot={<>{say && op?.phase !== "waiting" && <Button variant="primary" onClick={say}>{t`补一句话`}</Button>}{it.mine && op?.thread_id && <Button loading={stop.isPending} onClick={() => stop.mutate()}>{op.checking ? t`停止检查` : t`停下`}</Button>}{talk}{release && <Go to={RELEASES}>{t`看发布`}</Go>}</>}>
+      foot={<>{say && op?.phase !== "waiting" && <Button variant="primary" onClick={say}>{t`补一句话`}</Button>}{it.mine && op?.thread_id && <Once variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>{op.checking ? t`停止检查` : t`停下`}</Once>}{talk}{release && <Go to={RELEASES}>{t`看发布`}</Go>}</>}>
       {stop.error && <Text size="xs" tone="bad" role="alert" block>{stop.error.message}</Text>}
     </Panel>
   );
@@ -131,12 +149,14 @@ function Doing({ item, it, now, line, say, talk }: { item: Item; it: One; now: n
 function Waiting({ item, it, line, owner, talk, run }: { item: Item; it: One; line: string; owner: OwnerRows; talk: ReactNode; run: () => void }) {
   const op = item.ops.find((o) => o.lane === "waiting")?.item, { wait } = it, stage = useStage(wait?.broke ? null : wait), off = useNoNeed(op?.thread_id ?? "", op?.limit ?? "");
   const paused = it.mission?.mission.Status === "paused" && !wait;
+  // A time comes by itself. Anything else is looked at now and then.
+  const looks = op?.next_check && !op.limit && wait?.kind !== "time" && (Date.parse(op.next_check) > Date.now() ? t`下次检查 ${waitTime(op.next_check)}` : t`等待下一次检查`);
   const cancel = it.mine && !op?.limit && op?.mission_id && op.generation;
   return (
-    <Panel tone="calm" title={stage?.line ?? line ?? t`在等条件`} note={op?.ask_at ? t`${waitTime(op.ask_at)} 仍无进展就问你` : paused ? t`已经暂停，恢复后接着做。` : undefined}
+    <Panel tone="calm" title={stage?.line ?? line ?? t`在等条件`} note={[looks, op?.ask_at && t`${waitTime(op.ask_at)} 仍无进展就问你`].filter(Boolean).join(" · ") || (paused ? t`已经暂停，恢复后接着做。` : undefined)}
       foot={<>{paused && it.mine && <Button variant="primary" onClick={run}>{t`恢复并接着做`}</Button>}
         {cancel && <Button onClick={() => owner.ask(op, "cancel-wait")}>{t`取消等待`}</Button>}
-        {op?.limit && it.mine && <Button loading={off.isPending} onClick={() => off.mutate(undefined, { onSuccess: (res) => toast(res.text) })}>{t`不用了`}</Button>}
+        {op?.limit && it.mine && <Once variant="secondary" loading={off.isPending} onClick={() => void off.mutateAsync().then((res) => toast(res.text), () => {})}>{t`不用了`}</Once>}
         {stage?.there && <Go variant="secondary" to={RELEASES}>{t`看发布`}</Go>}{talk}</>}>
       {wait && <WaitContext wait={wait} compact full />}
       {!!op?.files?.length && <Stack className="text-xs"><Uncommitted files={op.files} /></Stack>}

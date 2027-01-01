@@ -241,7 +241,7 @@ for (const width of [1440, 390])
       const many = (n, more) => Array.from({ length: n }, (_, i) => ({ thread_id: "thr_" + i, title: "第 " + (i + 1) + " 件", since: ago(i + 1), unassigned: true, ...more }));
       await given(page, () => ({
         done: many(7, { phase: "completed", detail: "已回复" }),
-        owner: many(6, { phase: "failed", detail: "额度用完了，恢复后再说一次。" }).map((item) => ({ ...item, message_id: "msg_" + item.thread_id })),
+        owner: many(6, { phase: "failed", detail: "额度用完了，恢复后再说一次。" }).map((item) => ({ ...item, thread_id: item.thread_id + "_failed", message_id: "msg_" + item.thread_id })), // 另外六条对话
         recent: undefined,
       }));
       await page.goto("/");

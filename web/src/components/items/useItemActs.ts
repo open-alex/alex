@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type ProgressSnapshot } from "@/api/client";
 import { deskKey, eligible, runDesk } from "@/components/home/DeskActions";
 import { useRefreshWork } from "@/components/MissionActions";
@@ -29,9 +29,11 @@ export function can(it: Item, act: ItemAct): boolean {
 /** Ticked as it stood on the screen. Once it has changed, it is no longer ticked. */
 export const itemKey = (it: Item) => [it.id, it.state, it.desk ? deskKey(it.desk) : it.mission?.CurrentRevisionNo ?? "", it.ops.map((op) => op.item.generation ?? op.item.message_id).join()].join("|");
 
-export function useItemActs(data?: ProgressSnapshot) {
-  const qc = useQueryClient(), refresh = useRefreshWork(), onGoOn = useGoOn();
+export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useGoOn>) {
+  const qc = useQueryClient(), refresh = useRefreshWork(), own = useGoOn(), onGoOn = go ?? own;
   const [busy, setBusy] = useState(false);
+  /** What his word was given on here. */
+  const dealt = useRef(new Set<string>());
   async function one(it: Item, act: ItemAct) {
     const { mission, desk } = it;
     if (act === "archive") return void await api.changeMission(mission!.ID, mission!.CurrentRevisionNo, { action: "delete" });
@@ -48,7 +50,9 @@ export function useItemActs(data?: ProgressSnapshot) {
     }
     if (act === "shelve" && failed) return void await api.seen(failed.message_id!);
     // Never confirm criteria unseen: with any left the Hub refuses, and says so.
-    if (mission) return void await api.changeMission(mission.ID, mission.CurrentRevisionNo, { action: act, checked: act === "complete" ? [] : undefined });
+    if (mission) return void await api.changeMission(mission.ID, mission.CurrentRevisionNo, {
+      action: act, checked: act === "complete" ? [] : undefined, expected_wait: act === "shelve" ? it.ops.find((op) => op.item.wait_id)?.item.wait_id : undefined, // put away with the wake he saw
+    });
     for (const r of it.results) if (!r.closed) await api.changeResult(r.id, { closed: act === "complete" ? "done" : "dropped" });
   }
   const renew = () => Promise.all([refresh(), ...["results", "result", "item"].map((key) => qc.invalidateQueries({ queryKey: [key] }))]);
@@ -57,7 +61,7 @@ export function useItemActs(data?: ProgressSnapshot) {
     const failed: { it: Item; why: string }[] = [];
     setBusy(true);
     try {
-      for (const it of items) try { await one(it, act); } catch (e) { failed.push({ it, why: (e as Error).message }); }
+      for (const it of items) try { await one(it, act); dealt.current.add(it.id); } catch (e) { failed.push({ it, why: (e as Error).message }); }
       await renew();
     } finally { setBusy(false); }
     return failed;
@@ -70,7 +74,7 @@ export function useItemActs(data?: ProgressSnapshot) {
     const results = it.results.filter((r) => !r.closed);
     if (results.length && !(it.desk && !it.desk.result_id)) return () => Promise.all(results.map((r) => api.changeResult(r.id, { closed: "" }))).then(renew);
   }
-  return { busy, run, renew, undo };
+  return { busy, dealt, run, renew, undo };
 }
 export type ItemActs = ReturnType<typeof useItemActs>;
 export const didAct = (act: ItemAct, n: number, title: string) => n === 1

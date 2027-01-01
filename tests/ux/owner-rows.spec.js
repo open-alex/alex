@@ -825,8 +825,8 @@ for (const width of [1440, 390])
       const watched = page.evaluate(() => new Promise((done) => {
         const seen = {};
         const step = () => {
-          const box = document.querySelector("[role=dialog]");
-          const yes = [...box.querySelectorAll("button")].find((b) => b.textContent === "交给原事项");
+          // 手机上清单自己也在一个抽屉里。
+          const yes = [...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "交给原事项"), box = yes.closest("[role=dialog]");
           const news = box.innerText.includes("有了变化");
           if (news && !seen.pressed) {
             seen.pressed = performance.now();
@@ -1400,6 +1400,8 @@ test.describe("域名入口", () => {
     for (const title of ["乙整理接口文档", "丙整理发布说明"]) await ready(request, title);
     await visit(page, "/");
     const row = (name) => page.locator("[data-owner-card] [data-row]").filter({ hasText: name });
+    // 对话框开着，后面的清单读屏读不到，按名字找就得算上它们。
+    const behind = (name, act) => row(name).getByRole("button", { name: act, exact: true, includeHidden: true });
     await expect(page.locator("[data-owner-card] [data-row]")).toHaveCount(3);
     await expect(button(row("甲整理"), "先放着")).toBeEnabled();
     const targets = ["**/seen", "**/workspace", "**/answer"];
@@ -1412,8 +1414,8 @@ test.describe("域名入口", () => {
     await page.clock.pauseAt(new Date(started));
     const sent = Promise.all(targets.map(path => page.waitForRequest(path)));
     await button(dialog, "交给原事项").click();
-    await button(row("甲整理"), "先放着").dispatchEvent("click");
-    await button(row("乙整理"), "确认做完").dispatchEvent("click");
+    await behind("甲整理", "先放着").dispatchEvent("click");
+    await behind("乙整理", "确认做完").dispatchEvent("click");
     await sent;
     await page.clock.runFor(100);
     await expect(row("甲整理").locator("[aria-busy=true]")).toHaveCount(1);
@@ -1425,9 +1427,9 @@ test.describe("域名入口", () => {
     await page.clock.runFor(1);
     await page.clock.resume();
     await expect(dialog.getByRole("alert")).toContainText("没等到回音", { timeout: 32_000 });
-    await expect(button(row("甲整理"), "先放着")).toBeEnabled({ timeout: 5000 });
-    await expect(button(row("乙整理"), "确认做完")).toBeEnabled({ timeout: 5000 });
-    await expect(page.locator("[data-owner-card]").getByRole("alert")).toHaveText("没收到回音，以下面的清单为准");
+    await expect(behind("甲整理", "先放着")).toBeEnabled({ timeout: 5000 });
+    await expect(behind("乙整理", "确认做完")).toBeEnabled({ timeout: 5000 });
+    await expect(page.locator("[data-owner-card]").getByRole("alert", { includeHidden: true })).toHaveText("没收到回音，以下面的清单为准");
     expect(await page.evaluate(() => Date.now()) - started).toBeLessThanOrEqual(32_000);
     await button(dialog, "交给原事项").click();
     await expect(dialog).toHaveCount(0);
@@ -1505,7 +1507,9 @@ test.describe("域名入口", () => {
         const row = await at(i, "第 " + (i + 1) + " 个晨报");
         await expect(row).toContainText("定时任务");
         await expect(path === "/" ? row.getByTitle(name) : row.getByRole("link", { name })).toHaveAttribute("href", to);
-        await expect(row.getByRole("link")).toHaveCount(1);
+        // 事项页上，开了对话的那条两处都去得了，各去各的。
+        await expect(row.getByRole("link")).toHaveCount(path === "/" ? 1 : i + 1);
+        if (path !== "/") await expect(row.getByRole("link", { name: "打开自动化" })).toHaveAttribute("href", "/automations");
       }
       expect((await (await at(2, "同步账单")).innerText()).match(/没做完/g)).toHaveLength(1);
       await capture(page, "trigger" + path.replace("/", "-"));

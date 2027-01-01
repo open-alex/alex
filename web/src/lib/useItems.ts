@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, type ResultAsk } from "@/api/client";
 import { find, gather, type Item } from "./items";
 import { useMissionPages } from "./useMissionPages";
@@ -7,7 +7,12 @@ import { useSettled } from "./useSettled";
 import { missionDisplay, useWorkStatus } from "./workStatus";
 
 const STEP = 40;
-const useResults = (ask: ResultAsk, enabled = true) => useQuery({ queryKey: ["results", ask], queryFn: () => api.results(ask), enabled, placeholderData: keepPreviousData });
+/** What was there stays when more of the same cannot be read. */
+function useResults(ask: ResultAsk, enabled = true) {
+  const read = useQuery({ queryKey: ["results", ask], queryFn: () => api.results(ask), enabled, placeholderData: keepPreviousData }), had = useRef<{ q?: string; data: typeof read.data }>(undefined);
+  if (read.data && !read.isPlaceholderData) had.current = { q: ask.q, data: read.data };
+  return { ...read, data: read.data ?? (read.isError && had.current?.q === ask.q ? had.current?.data : undefined) };
+}
 
 /** Every item, read from the three places that know about them. Each answers for itself: what one of them cannot say is
  *  missing until it can, and the rest is shown. `id` is one that has to be there however old it is. */
@@ -25,7 +30,8 @@ export function useItems(words: string, id?: string) {
     const goals = new Map([...found.missions.rows, ...missions.rows].map((m) => [m.ID, m]));
     // What ended before the oldest result that was read may have made one that is still to come, and would stand here under another name until then.
     const since = !sought && total > (results.data?.results.length ?? 0) ? Math.min(...results.data!.results.map((r) => Date.parse(r.changed_at || r.at))) : 0;
-    const read = data && since ? { ...data, done: data.done.filter((it) => it.mission_id || it.matter || Date.parse(it.since) >= since) } : data;
+    const noted = new Set(data?.home?.map((m) => (m.remainder || m.classified) && m.id));
+    const read = data && !data.desk && since ? { ...data, done: data.done.filter((it) => it.mission_id || noted.has(it.matter) || Date.parse(it.since) >= since) } : data;
     return { progress: read, results: [...seen.values()], missions: [...goals.values()], missionTitle: (m: Parameters<typeof missionDisplay>[0]) => missionDisplay(m, data).title };
   }, [data, sought, total, now.data, results.data, found.results.data, missions.rows, found.missions.rows]);
   const listed = useMemo(() => gather(sources), [sources]);
@@ -37,9 +43,11 @@ export function useItems(words: string, id?: string) {
     queryFn: async () => id!.startsWith("mis_") ? { mission: (await api.missionDetail(id!)).mission } : id!.startsWith("thr_") ? { thread: (await api.threadDetail(id!)).thread } : { result: await api.result(id!) },
   });
   const items = useMemo((): Item[] => {
-    const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; UpdatedAt: string } } ?? {};
+    const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; Status: string; UpdatedAt: string } } ?? {};
     if (mission || result) return gather({ ...sources, missions: mission ? [...sources.missions, mission] : sources.missions, results: result ? [...sources.results, result] : sources.results });
-    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: "done", unsaid: true, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
+    // What broke off and was let go is not done because nobody waits for it.
+    const broke = !!thread && ["failed", "interrupted", "outcome_unknown"].includes(thread.Status);
+    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: broke ? "stuck" : "done", unsaid: !broke || undefined, apart: broke || undefined, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
   }, [alone.data, known, listed, sources]);
 
   const hit = useMemo(() => new Set([...sought === said && !found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);

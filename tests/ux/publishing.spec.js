@@ -126,7 +126,7 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     const went = async () => (await (await request.get("/api/v1/waits?thread=" + thread_id)).json()).waits.map((w) => w.state);
     await expect.poll(went, { message: "不等到下一分钟", timeout: 15_000 }).toEqual(["met"]);
     await page.goto("/progress?show=waiting");
-    await expect(page.locator("[data-items]")).toBeVisible();
+    await expect(page.getByText("没有在做的")).toBeVisible();
     await expect(inGroup(page, "wait")).toHaveCount(0);
     await page.goto("/c/" + thread_id);
     await capture(page, "went-on");
