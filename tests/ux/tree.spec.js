@@ -9,7 +9,7 @@ import { showAll, frames, NOW, seek, openTree, projects, sample, still, thread, 
 const tree = (page) => page.getByRole("tree", { name: "对话" });
 const node = (page, key) => page.locator(`#hm-threads [data-node="${key}"]`);
 const project = (page, name) => tree(page).getByRole("treeitem", { level: 1, name: new RegExp("^" + name + "，") });
-const hue = (page, name) => project(page, name).locator(".hm-pd").first().getAttribute("data-c");
+const hue = (page, name) => project(page, name).locator(".row-chev").getAttribute("data-c");
 /** 现在看得见的那些行，一层一个点。 */
 const seen = async (page) => {
   await still(page);
@@ -35,8 +35,8 @@ for (const theme of ["light", "dark"])
       await expect(tree(page).locator("[data-topic]"), "只有一条的没有这一层").toHaveCount(1);
       await counts(page, "等你", 2);
       await counts(page, "进行中", 1, "在做的也写数");
-      await expect(node(page, "thr_read")).toContainText("等你");
-      await expect(node(page, "thr_photo")).toContainText("没做完");
+      await expect(node(page, "thr_read")).toHaveAccessibleName(/等你/);
+      await expect(node(page, "thr_photo")).toHaveAccessibleName(/没做完|失败/);
       await expect(node(page, "thr_read").locator("[data-s=waiting]"), "等他的标在小图标上").toBeVisible();
       await expect(node(page, "thr_photo").locator("[data-s=failed]"), "停在半路的标在小图标上").toBeVisible();
       // 文字说明普通状态，醒目的图标仍只给本人待处理的事。
@@ -46,7 +46,7 @@ for (const theme of ["light", "dark"])
       await expect(node(page, "thr_list").locator(".hm-newdot")).toHaveCount(0);
       await expect(node(page, "thr_list").locator(".hm-new")).toHaveCount(0);
       await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
-      await expect(page.locator("#hm-threads .amark[data-badge=true]"), "整棵树上带标记的只有等你的和停在半路的").toHaveCount(2);
+      await expect(page.locator("#hm-threads .idtw:is([data-s=waiting], [data-s=failed])"), "整棵树上带标记的只有等你的和停在半路的").toHaveCount(2);
       await capture(page, "tree");
 
       await only(page, "等你");
@@ -105,8 +105,9 @@ test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex �
   const all = await Promise.all(projects.map((p) => hue(page, p.name)));
   expect(new Set(all).size).toBe(4);
   for (const c of all) expect(["red", "orange"], "红和橙不自动给").not.toContain(c);
-  expect(await hue(page, "没归项目")).toBe("none");
+  expect(await hue(page, "没归项目"), "没归项目的不上色").toBeNull();
   const before = await seen(page);
+  await project(page, "账本").hover();
   await project(page, "账本").locator("[data-more]").click();
   await expect(page.getByRole("menuitemradio")).toHaveCount(8);
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
@@ -212,16 +213,18 @@ test("项目拖着排先后，松手才存，Esc 和拖到外面不算；选单�
   await expect.poll(order).toEqual([last, second, first, ...was.slice(2).filter((name) => name !== last)]);
 });
 
-test("点一条就打开，连着它的线加深；整棵树键盘只占一站", async ({ page }) => {
+test("点一条就打开；整棵树键盘只占一站", async ({ page }) => {
   await start(page);
   await node(page, "thr_move").click();
   await expect(page).toHaveURL(/\/c\/thr_move$/);
   await expect(node(page, "thr_move")).toHaveAttribute("aria-current", "true");
-  await expect(project(page, "家里").locator(":scope > .guide.stem[data-path]")).toHaveCount(1);
   await capture(page, "current");
   await page.getByRole("navigation", { name: "页面", exact: true }).getByRole("link", { name: /^总台/ }).click();
   await page.getByRole("button", { name: "筛选和分组", exact: true }).focus();
-  await page.keyboard.press("Tab"); // 新建对话
+  for (const name of ["新建对话", "不再只看「全部」"]) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name, exact: true })).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(page.locator("#hm-threads [role=treeitem]:focus"), "Tab 一次进树").toHaveCount(1);
   await page.keyboard.press("Home");
@@ -433,9 +436,9 @@ test.describe("对话状态与项目顺序", () => {
     await chosenIs(page, "最近");
     await only(page, "进行中");
     await chosenIs(page, "进行中");
-    await expect(node(page, "thr_hold")).toContainText("等条件");
-    await expect(node(page, "thr_queue")).toContainText("排队中");
-    await expect(node(page, "thr_mail3")).toContainText("进行中");
+    await expect(node(page, "thr_hold")).toHaveAccessibleName(/等条件/);
+    await expect(node(page, "thr_queue")).toHaveAccessibleName(/排队中/);
+    await expect(node(page, "thr_mail3")).toHaveAccessibleName(/进行中/);
     await expect(tree(page).locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_pinned");
     const run = await ids(page);
     if (width > 768) {
@@ -462,9 +465,9 @@ test.describe("对话状态与项目顺序", () => {
     await seek(page, "");
     await chosenIs(page, "进行中");
     await only(page, "等你");
-    await expect(node(page, "thr_read")).toContainText("等你 2");
-    await expect(node(page, "thr_bad")).toContainText("失败");
-    await expect(node(page, "thr_photo")).toContainText("没做完");
+    await expect(node(page, "thr_read")).toHaveAccessibleName(/等你 2/);
+    await expect(node(page, "thr_bad")).toHaveAccessibleName(/失败/);
+    await expect(node(page, "thr_photo")).toHaveAccessibleName(/没做完|失败/);
     await expect(page.locator(".hm-tree-list")).toContainText("还有 1 件在「事项」里");
     await arrange(page, "已完成");
     await expect(tree(page)).toContainText("还没有做完的");

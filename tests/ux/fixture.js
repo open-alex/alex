@@ -270,7 +270,8 @@ export async function inMenu(page, to) {
 export async function go(page, path) {
   if (path === "/c" && page.viewportSize().width >= 768) {
     const open = page.getByRole("tablist", { name: "打开着的" }).getByRole("tab", { name: "新对话", exact: true });
-    await (await open.count() ? open : page.getByRole("button", { name: "新标签", exact: true })).click();
+    const more = page.getByRole("button", { name: "新标签", exact: true });
+    await (await open.count() ? open : await more.count() ? more : page.getByRole("button", { name: "新建对话", exact: true }).first()).click(); // 一格都没开时没有标签栏
   } else await (await inMenu(page, path)).click();
   await expect(page).toHaveURL(path);
 }

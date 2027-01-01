@@ -22,9 +22,10 @@ import { left } from "./left";
 import { hourOf } from "./SaidRow";
 import { useWhole } from "./useTimeline";
 import { Button } from "@/components/kit/button";
+import { Mark } from "@/components/kit/parts";
 import "./report-row.css";
 
-const icons = { done: "check", failed: "x", owner: "shield", asked: "branch" } as const;
+const TONES = { done: "good", failed: "bad", owner: "warn", asked: "calm" } as const;
 /** 他点开、收起过的那几张，点进对话再回来还是那样。 */
 const opened = new Map<string, boolean>();
 
@@ -60,7 +61,7 @@ export const ReportRow = memo(function ReportRow({ row, latest = false, onAsked,
     navigate(inThread);
   };
   return (
-    <div className="hm-report" data-report={report}>
+    <div className={report === "owner" ? "hm-report k-next" : "hm-report"} data-report={report}>
       <Reply
         at={hourOf(row.at)}
         alone={!full && !row.text}
@@ -70,7 +71,7 @@ export const ReportRow = memo(function ReportRow({ row, latest = false, onAsked,
         tools={<TopicTool thread={thread} />}
         over={
           <div className="hm-report-head">
-            <span className="hm-report-state" data-report-state><Icon name={icons[report]} className="xs" />{{ done: t`做完了`, failed: t`没做完`, owner: t`等你`, asked: t`问过你` }[report]}</span>
+            <span className="hm-report-state" data-report-state><Mark tone={TONES[report]} />{{ done: t`做完了`, failed: t`没做完`, owner: t`等你`, asked: t`问过你` }[report]}</span>
             <Link href={inThread} className="hm-report-title ell" title={t`打开《${thread.title}》`}>{thread.title}</Link>
             <TopicName of={thread} />
             <span className="hm-report-meta">

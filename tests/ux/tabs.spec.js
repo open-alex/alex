@@ -144,6 +144,7 @@ test("选中的标签填了底色，左栏收起后卡片到窗口左边", async
 });
 
 test("一样宽、叉一直在，加号挨着最后一个，开的新对话自己占一格", async ({ page }) => {
+  await page.clock.install({ time: new Date(NOW) });
   await sample(page);
   await page.goto("/");
   await showAll(page);
@@ -420,7 +421,7 @@ test.describe("手机", () => {
 test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
-  const pages = [["/progress", "事项", "事项", "事项", "/missions$"], ["/results", "事项", "事项", "事项", "/missions\\?view=all$"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化"], ["/repositories", "设备", "设备", "设备", "/nodes[?]view=repo$"],
+  const pages = [["/progress", "事项", "事项", "事项", "/missions$"], ["/results", "事项", "事项", "事项", "/missions\\?view=all$"], ["/missions", "事项", "事项", "事项"], ["/c", "", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化"], ["/repositories", "设备", "设备", "设备", "/nodes[?]view=repo$"],
     ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "设置", "设置", "/settings\\?section=feishu$"], ["/profiles", "设置", "设置", "设置", "/settings\\?section=bots$"], ["/models", "设置", "设置", "设置", "/settings\\?section=tiers$"], ["/health", "运行", "运行", "运行"], ["/telemetry", "运行", "运行", "运行", "/health\\?view=use$"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的对得上", async ({ page }) => {
@@ -430,7 +431,9 @@ test.describe("旧地址", () => {
         await page.goto(path);
         if (path === "/c") await expect(chosen(page), path).toHaveAttribute("title", name);
         else await expect(strip(page), path).toHaveCount(0);
-        await expect(page.getByRole("navigation", { name: "页面", exact: true }).locator("[aria-current=page]"), path).toHaveText(new RegExp("^" + lit));
+        const on = page.getByRole("navigation", { name: "页面", exact: true }).locator("[aria-current=page]");
+        if (lit) await expect(on, path).toHaveText(new RegExp("^" + lit));
+        else await expect(on, path + "：对话不在菜单里，亮的是标签").toHaveCount(0);
         await expect(page.locator("main h1"), path).toHaveText(title);
         await expect(page).toHaveURL(new RegExp(lands));
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path).toBeLessThanOrEqual(0);

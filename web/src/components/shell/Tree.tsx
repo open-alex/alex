@@ -358,8 +358,9 @@ function Find({ words, onType, onClose }: { words: string; onType: (words: strin
       if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
       e.stopPropagation();
       if (words) return onType("");
-      // The field goes, so the focus goes back to where it was asked for, and the next Esc still reaches the sheet.
-      e.currentTarget.parentElement?.querySelector<HTMLElement>("[aria-haspopup=dialog]")?.focus({ preventScroll: true });
+      // The field goes, so the focus goes back to where it was asked for. On a phone that is the sheet itself: the button would show its hint, and the next Esc would only shut that.
+      const at = e.currentTarget;
+      (at.closest<HTMLElement>("[role=dialog]") ?? at.parentElement?.querySelector<HTMLElement>("[aria-haspopup=dialog]"))?.focus({ preventScroll: true });
       onClose();
     }}>
       <Icon name="search" className="xs" />

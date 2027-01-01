@@ -448,7 +448,7 @@ export function ChatPage() {
   // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
   const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.some((w) => w.status !== "apart")) send(t`继续`); } });
 
-  const openTask = missionID ? () => navigate("/missions/" + missionID) : undefined;
+  const openTask = missionID ? () => navigate(`/missions/${missionID}?tab=check`) : undefined;
 
   // 「/side」后面跟着的那句，旁支一开出来就替他说。
   const aside = useAside(forkAt);

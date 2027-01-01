@@ -85,14 +85,14 @@ export async function openTree(page) {
 /** 看哪些、怎么分组、在哪儿找，都在「筛选和分组」这一张里。开着就不再点。 */
 export async function tools(page) {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
-  await expect(page.locator("[data-slot=popover-content][data-state=closed]"), "上一次的收完了").toHaveCount(0);
+  await expect(page.locator("[data-slot=popover-content][data-state=closed], [data-slot=select-content]"), "上一次的收完了；选项开着的时候这一张读不到").toHaveCount(0);
   if (!(await pane.isVisible())) await page.getByRole("button", { name: "筛选和分组", exact: true }).click();
   await expect(pane).toBeVisible();
   return pane;
 }
 const shut = async (page) => {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
-  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(page.locator("[data-slot=select-content]")).toHaveCount(0);
   if (await pane.isVisible()) await page.keyboard.press("Escape");
   await expect(pane).toHaveCount(0);
 };
@@ -122,13 +122,22 @@ export async function foldAll(page, name) {
 export async function seek(page, words) {
   const field = page.getByLabel("搜索对话");
   if (!(await field.isVisible())) await (await tools(page)).getByRole("button", { name: "在对话里找", exact: true }).click();
+  await expect(page.locator("[data-slot=popover-content]"), "那一张收完了，下一个 Esc 才轮到这里").toHaveCount(0);
   await field.fill(words);
 }
 /** 怎么分组、只看哪台设备、看群里的还是归档的、只看没看过的，各有一格。 */
 const whose = (name) => (/^按|^平铺$/.test(name) ? "分组" : /^(我的对话|群里的|已归档)$/.test(name) ? "来源" : /^(不限|未读|没做完|已完成)$/.test(name) ? "只看" : "设备");
 export async function arrange(page, name) {
-  await (await tools(page)).getByRole("combobox", { name: whose(name), exact: true }).click();
+  const field = (await tools(page)).getByRole("combobox", { name: whose(name), exact: true });
+  await field.click();
   await page.getByRole("option", { name: new RegExp("^" + name) }).click();
+  await shut(page);
+}
+/** 「只看」里没看过的那一项，后面写着 n 条。 */
+export async function unread(page, n) {
+  await (await tools(page)).getByRole("combobox", { name: "只看", exact: true }).click();
+  await expect(page.getByRole("option", { name: /^未读/ })).toHaveText(new RegExp("未读\\s*" + n));
+  await page.keyboard.press("Escape");
   await shut(page);
 }
 /** 这一条自己的选单：桌面指过去才有那个按钮，手机一直在。 */

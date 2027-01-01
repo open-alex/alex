@@ -104,13 +104,13 @@
 :root[data-skin]:not([data-skin=alex]) .ui-swc__input:checked + .ui-swc__track .ui-swc__thumb { background: var(--on-primary); }
 :root[data-skin]:not([data-skin=alex]) :is(input,textarea) { caret-color: var(--working); }
 /* The page he is on has a neutral fill. The accent is on its icon only. */
-:root[data-skin]:not([data-skin=alex]) :is(.settings-layout nav a, .look .hm-nav .act, .look .mob-btab)[aria-current] { background: var(--skin-here); color: var(--skin-here-ink); }
-:root[data-skin]:not([data-skin=alex]) :is(.settings-layout nav a, .look .hm-nav .act, .look .mob-btab)[aria-current] :is(svg, .act-ic) { color: var(--skin-action); }
+:root[data-skin]:not([data-skin=alex]) :is(.look .hm-nav .act, .look .mob-btab)[aria-current] { background: var(--skin-here); color: var(--skin-here-ink); }
+:root[data-skin]:not([data-skin=alex]) :is(.look .hm-nav .act, .look .mob-btab)[aria-current] :is(svg, .act-ic) { color: var(--skin-action); }
 :root[data-skin]:not([data-skin=alex]) .look .composer-editor { font-family: var(--skin-ui); }
 
 /* Keep preset and keyboard focus styles. On the phone, the outline replaces
    the glass shadow when a custom palette needs stronger separation. */
-:root[data-skin=custom] :is(.look .hm-nav .act, .settings-layout nav a)[aria-current=page] {
+:root[data-skin=custom] :is(.look .hm-nav .act)[aria-current=page] {
   box-shadow: var(--skin-nav-line, revert-layer);
 }
 :root[data-skin=custom] .look .mob-btab[aria-current=page] {

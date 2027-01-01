@@ -207,6 +207,7 @@ for (const width of [390, 1440])
     await page.goto("/");
     await openTree(page);
     await showAll(page);
+    await inGroup(page, "p:" + ids["风筝"]).locator(".row.ws").hover();
     await inGroup(page, "p:" + ids["风筝"]).locator("[data-more]").click();
     await page.getByRole("menuitem", { name: "合并到别的项目…" }).click();
     const ask = page.getByRole("alertdialog", { name: "合并项目「风筝」" });

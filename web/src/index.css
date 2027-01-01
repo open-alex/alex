@@ -36,7 +36,7 @@ body,
 }
 
 /* affectUI dark-mode field contrast alignment */
-:where(.dark, [data-theme="dark"]) :is(.ui-tfc, .ui-tac) {
+:where(.dark, [data-theme="dark"]) :is(.ui-tfc) {
   --ui-tfc-surface: var(--sunken);
   --ui-tac-surface: var(--sunken);
   --ui-tfc-shadow: 0 0 0 1px var(--border-strong);
@@ -48,80 +48,9 @@ body,
 }
 
 /* Markdown prose inside chat turns */
-.alex-prose p {
-  margin: 0 0 0.5rem;
-}
-.alex-prose p:last-child {
-  margin-bottom: 0;
-}
-.alex-prose code {
-  font-family: var(--aui-font-mono);
-  font-size: 12px;
-  background: var(--sunken);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-.alex-prose pre {
-  background: var(--sunken);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  overflow-x: auto;
-  font-family: var(--aui-font-mono);
-  font-size: 12px;
-  margin: 8px 0;
-}
-.alex-prose pre code {
-  background: transparent;
-  padding: 0;
-}
-.alex-prose ul,
-.alex-prose ol {
-  padding-left: 1.25rem;
-  margin: 4px 0 8px;
-}
-.alex-prose table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-  margin: 8px 0;
-}
-.alex-prose th,
-.alex-prose td {
-  text-align: left;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--hairline);
-}
-.alex-prose th {
-  color: var(--ink-3);
-  font-weight: 500;
-  font-size: 11.5px;
-}
 
 /* 新界面的图标用在还是旧样子的页面里，线条照旧图标的粗细。 */
-svg.alex-line-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-svg.alex-line-icon .ic-wash {
-  display: none;
-}
 /* Alex v2 matrix offline cell subtle 135deg hatch */
-.alex-matrix-offline {
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent,
-    transparent 5px,
-    var(--hairline) 5px,
-    var(--hairline) 10px
-  );
-}
 
 @keyframes alex-fade-in {
   from {
@@ -156,9 +85,6 @@ svg.alex-line-icon .ic-wash {
     transform: translateX(0);
     opacity: 1;
   }
-}
-.alex-sheet-panel {
-  animation: alex-sheet-in 160ms var(--aui-ease);
 }
 
 /* Flat unified diff viewer (matches approved v0.2.1 prototype) */
@@ -231,12 +157,6 @@ svg.alex-line-icon .ic-wash {
 }
 
 /* Codex-style quiet floating composer & prose tweaks */
-.alex-composer-card {
-  box-shadow: var(--elev-composer);
-}
-.alex-composer-card[data-bypass="true"] {
-  box-shadow: 0 0 0 1px rgba(224, 58, 62, 0.45), var(--elev-composer);
-}
 /* What is said in a conversation, by either side, follows --type-scale-text. Code
    blocks, command output and diffs follow --type-scale-code. The owner sets both
    under Settings, see lib/appearance.ts. */
@@ -249,17 +169,7 @@ svg.alex-line-icon .ic-wash {
 [data-trace-thinking] {
   font-size: calc(13px * var(--type-scale-text, 1));
 }
-:root .ui-tac {
-  --fs: calc(13px * var(--type-scale-text, 1));
-  --lh: calc(20px * var(--type-scale-text, 1));
-}
 /* Below 16px iOS zooms into the page when the field is tapped. */
-@media (pointer: coarse) {
-  :root .ui-tac {
-    --fs: max(16px, calc(16px * var(--type-scale-text, 1)));
-    --lh: max(24px, calc(24px * var(--type-scale-text, 1)));
-  }
-}
 .alex-codex-prose {
   font-size: calc(14.5px * var(--type-scale-text, 1));
   line-height: 1.65;
@@ -384,17 +294,6 @@ svg.alex-line-icon .ic-wash {
   overflow: hidden;
   font-family: var(--aui-font-mono);
 }
-.alex-shell-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 12px;
-  background: var(--shell-head-bg);
-  border-bottom: 1px solid var(--shell-border);
-  color: var(--shell-muted);
-  font-size: 11px;
-}
 .alex-shell-body {
   padding: 10px 12px;
   font-size: calc(11.5px * var(--type-scale-code, 1));
@@ -405,32 +304,7 @@ svg.alex-line-icon .ic-wash {
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-.alex-shell-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--shell-divider);
-  font-size: 11px;
-  font-family: var(--aui-font);
-}
 
 /* Floating scroll-to-bottom pill strictly above composer dock */
-.alex-float-down {
-  box-shadow: 0 0 0 1px var(--border-strong), 0 4px 14px rgb(0 0 0 / 0.08);
-}
 
 /* A plain range input in the neutral ink, the filled part is up to the browser. */
-.alex-slider {
-  width: 100%;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--ink);
-  cursor: pointer;
-}
-@media (pointer: coarse) {
-  .alex-slider {
-    height: 32px;
-  }
-}

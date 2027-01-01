@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { showAll, chosenIs } from "./sidebar.js";
+import { showAll, chosenIs, arrange, unread } from "./sidebar.js";
 
 test.use({ entry: "domain" });
 
@@ -27,7 +27,7 @@ for (const home of [false, true]) {
       await expect(fresh(page)).toBeVisible({ timeout: 18_000 });
       await expect(fresh(desk)).toBeVisible();
       await expect(row(page).locator(".hm-newdot, .hm-new")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /^未读/ })).toContainText("1");
+      await unread(page, 1);
       await expect(page).toHaveTitle("Alex");
       expect((await (await request.get("/api/v1/status")).json()).unread_threads ?? 0).toBe(0);
       await capture(page, "unread");
@@ -38,7 +38,7 @@ for (const home of [false, true]) {
         await page.goto("/");
         await expect(page.locator("[data-answer]").filter({ hasText: "ack: " + text })).toBeVisible();
       } else {
-        await page.getByRole("button", { name: /^未读/ }).click();
+        await arrange(page, "未读");
         await row(page).click();
         await expect(page).toHaveURL(new RegExp(path));
         await expect(page.getByText("ack: " + text)).toBeVisible();
@@ -111,8 +111,8 @@ test("未绑定飞书，定时任务完成后从域名首页看到结果才清�
   await expect(row).toContainText("定时");
   await expect(row).toContainText("ack: 检查设备更新");
   await expect.poll(mark).toBe("");
-  await expect(page.getByRole("button", { name: /^未读/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /定时任务「核对设备清单」/ })).toBeVisible();
+  await unread(page, 0);
+  await expect(row, "写着是哪个定时任务").toContainText("核对设备清单");
   await capture(page, "scheduled-result");
   await page.reload();
   await expect(row).toHaveCount(1);

@@ -166,10 +166,10 @@ for (const width of [390, 1440])
     // Mine first, then the assistant's in the conversation that is already open.
     const mine = await open("加载动画 支付", 120);
     await expect(page.getByText("正在看这条消息前后的对话")).toBeVisible();
-    await page.getByText(/^第 160 句/).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/^第 160 句/)).toBeInViewport();
-    await page.getByText(/^第 80 句/).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/^第 80 句/)).toBeInViewport();
+    await page.locator("main").getByText(/^第 160 句/).scrollIntoViewIfNeeded();
+    await expect(page.locator("main").getByText(/^第 160 句/)).toBeInViewport();
+    await page.locator("main").getByText(/^第 80 句/).scrollIntoViewIfNeeded();
+    await expect(page.locator("main").getByText(/^第 80 句/)).toBeInViewport();
     await expect(mine).not.toBeInViewport();
     // Choosing the same result again still goes there.
     await open("加载动画 支付", 120);
@@ -742,7 +742,7 @@ test.describe("域名入口的侧栏用量", () => {
       expect(json.totals.total_cost_usd).toBe(0);
       await page.goto("/");
       const usage = page.locator(".sb-dock .hm-usage");
-      await expect.soft(usage).toContainText("近 24 小时 322 token", { timeout: 3000 });
+      await expect.soft(usage).toContainText("24 小时 322", { timeout: 3000 });
       await usage.click();
       const popup = page.getByRole("dialog").filter({ hasText: "输入缓存命中率" });
       await expect.soft(popup).toHaveAccessibleName("近 24 小时用量", { timeout: 2000 });
@@ -752,7 +752,7 @@ test.describe("域名入口的侧栏用量", () => {
       await capture(page, "rolling-day-unreported");
       report("reported", 0, 10, 0.25);
       await page.reload();
-      await expect(usage).toContainText("333 token");
+      await expect(usage).toContainText("24 小时 333");
       await usage.click();
       await expect(popup).toContainText("$0.25");
       await expect(popup).not.toContainText("当前区间未上报费用");

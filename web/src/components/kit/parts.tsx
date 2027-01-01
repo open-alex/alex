@@ -5,7 +5,7 @@ import { Link } from "wouter";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button as Base } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardAction, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -178,10 +178,10 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
 }
 
 /** The one block that waits for the owner: what it is, why, and what they can do about it. */
-export function Panel({ title, note, children, foot, tone, label, hooks }: { title?: ReactNode; note?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone; /** What it is called when it is read out */ label?: string; hooks?: { [data: `data-${string}`]: string | undefined } }) {
+export function Panel({ title, note, act, children, foot, tone, label, hooks }: { title?: ReactNode; note?: ReactNode; /** One small button across from the title */ act?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone; /** What it is called when it is read out */ label?: string; hooks?: { [data: `data-${string}`]: string | undefined } }) {
   return (
     <Card size="sm" className="k-next" {...(label && { role: "region", "aria-label": label })} {...hooks}>
-      {title && <CardHeader><CardTitle className="flex items-start gap-2">{tone && <span className="flex h-[1lh] items-center"><Mark tone={tone} /></span>}<span className="min-w-0">{title}</span></CardTitle>{note && <CardDescription className="leading-5">{note}</CardDescription>}</CardHeader>}
+      {title && <CardHeader><CardTitle className="flex items-start gap-2">{tone && <span className="flex h-[1lh] items-center"><Mark tone={tone} /></span>}<span className="min-w-0 wrap-anywhere">{title}</span></CardTitle>{note && <CardDescription className="leading-5 wrap-anywhere">{note}</CardDescription>}{act && <CardAction className="-mt-1 -mr-2 flex">{act}</CardAction>}</CardHeader>}
       {children && <CardContent>{children}</CardContent>}
       {foot && <CardFooter className="flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2">{foot}</CardFooter>}
     </Card>

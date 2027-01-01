@@ -276,7 +276,7 @@ test.describe("飞书", () => {
       await page.goto("/");
       feishu.says("整理值班手册 " + twoHours);
       await expect(stopped(page)).toContainText(waitsLine, { timeout: 15_000 });
-      const line = (await stopped(page).locator("b").textContent()).trim();
+      const line = (await stopped(page).getByText(waitsLine).first().textContent()).trim();
       await expect.poll(() => town.told, { timeout: 15_000 }).toContain(line);
       const buttons = () => town.told.replaceAll("\\", "").match(/\{[^{}]*"action":"no_need"[^{}]*\}/g) ?? [];
       expect(buttons().length).toBeGreaterThan(0);

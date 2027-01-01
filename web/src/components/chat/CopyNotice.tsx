@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { api, type CopyInfo } from "@/api/client";
-import { Icon } from "@/components/look/Icon";
 import { awaitsReturn, copyStatus, onlyCommits } from "./chatUtils";
 import { Button } from "@/components/kit/button";
+import { Stack, Text } from "@/components/kit/layout";
+import { Panel } from "@/components/kit/parts";
 
 /** 运行中由目录入口标明副本。需要处理的改动和之前目录的副本保留操作入口。 */
 export function CopyNotice({ copy, now, busy, onLook }: {
@@ -29,7 +30,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   const attention = diff?.read_only || clash.length > 0 || unseen;
   const waiting = copy.waits && !attention && !saved ? t`另一条对话结束后自动应用到原目录` : "";
   if (!diff && !unseen && !waiting) return null;
-  if (now && waiting) return <p data-copy-notice="now" role="status" className="hm-note">{waiting}</p>;
+  if (now && waiting) return <Text data-copy-notice="now" role="status" size="xs" tone="soft" block>{waiting}</Text>;
   if (now && !attention && !saved && (busy || !pending)) return null;
 
   const commits = onlyCommits(diff) && diff!.ahead_count;
@@ -40,28 +41,22 @@ export function CopyNotice({ copy, now, busy, onLook }: {
     : nothing ? t`之前用的副本没有文件差异` : copyStatus(diff);
   const some = clash.slice(0, 2);
   return (
-    <div data-copy-notice={now ? "now" : "before"} className="companion-panel-card hm-card is-line">
-      <Icon name="branch" className={attention ? "hm-warn" : "hm-sub"} />
-      <div className="companion-orow-copy">
-        <b role="status">{title}</b>
-        <span className="hm-sub">
-          {!(now && busy) && pending && files > 0 && <>{t`${files} 个文件`} · </>}
-          {!now && <>{t`设备 ${copy.node_name}`} · </>}
-          {t`原目录`}{" "}<span className="hm-path">{diff?.repo_root || copy.cwd}</span>
-        </span>
-        {some.map((name) => <span key={name} className="hm-sub hm-warn">{diff?.why?.[name] ? t`${name} 无法应用 · ${diff.why[name]}` : t`${name} 无法应用`}</span>)}
-        {clash.length > some.length && <span className="hm-sub hm-warn">{t`一共有 ${clash.length} 个文件无法应用`}</span>}
-        {diff?.read_only && <span className="hm-sub hm-warn">{diff.undo_note}</span>}
-        {unseen && <span className="hm-sub hm-warn">{error.message}</span>}
-      </div>
-      {diff && (
-        <span className="hm-acts">
+    <Stack className="kit pb-2">
+      <Panel tone={attention ? "warn" : "calm"} hooks={{ "data-copy-notice": now ? "now" : "before" }} title={<span role="status">{title}</span>}
+        note={<>{!(now && busy) && pending && files > 0 && <>{t`${files} 个文件`} · </>}{!now && <>{t`设备 ${copy.node_name}`} · </>}{t`原目录`} <span className="font-mono text-[.92em]">{diff?.repo_root || copy.cwd}</span></>}
+        foot={diff && <>
           <Button variant="primary" onClick={() => onLook(null)}>{t`查看差异`}</Button>
           {!diff.read_only && !waiting && !unseen && (pending && !commits
             ? <Button disabled={busy || isFetching} onClick={() => onLook("merge")}>{t`应用到原目录`}</Button>
             : <Button disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</Button>)}
-        </span>
-      )}
-    </div>
+        </>}>
+        {attention && <Stack className="gap-1 wrap-anywhere">
+          {some.map((name) => <Text key={name} size="xs" tone="warn" block>{diff?.why?.[name] ? t`${name} 无法应用 · ${diff.why[name]}` : t`${name} 无法应用`}</Text>)}
+          {clash.length > some.length && <Text size="xs" tone="warn" block>{t`一共有 ${clash.length} 个文件无法应用`}</Text>}
+          {diff?.read_only && <Text size="xs" tone="warn" block>{diff.undo_note}</Text>}
+          {unseen && <Text size="xs" tone="warn" block>{error.message}</Text>}
+        </Stack>}
+      </Panel>
+    </Stack>
   );
 }

@@ -1,7 +1,3 @@
-.look .graphite-page .hm-meet { border-radius: 10px; box-shadow: none; }
-.look .graphite-page .hm-meet .btn { border-radius: 7px; }
-.look .graphite-page .hm-meet .btn.primary { background: var(--primary); color: var(--on-primary); }
-
 /* The desktop rail and the phone sheet are mounted outside the timeline. */
 
 /* Keep actions together, beside the title when it fits. A long title gets

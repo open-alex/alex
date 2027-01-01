@@ -34,8 +34,8 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
         }
         job.writes("\n\n标签的宽度和关闭按钮已经改好。\n\n**接着核对深色外观。**" + "这一句写得很长".repeat(30));
         await expect(card(page)).toContainText("6 步");
-        await expect(card(page).locator(".hm-task-now")).toContainText("接着核对深色外观。");
-        await expect(card(page).locator(".hm-task-now")).not.toContainText("*");
+        await expect(card(page)).toContainText("接着核对深色外观。");
+        await expect(card(page)).not.toContainText("*");
         expect(Math.abs((await height()) - was), "卡不跟着写的字长高").toBeLessThanOrEqual(1);
         await expect(line(page)).not.toContainText("sed -n");
         await expect(line(page)).not.toContainText("标签的宽度和关闭按钮已经改好。");

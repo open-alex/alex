@@ -153,7 +153,7 @@ for (const width of [390, 1440])
     await expect(page.getByText("还有别的对话在你的目录里没做完，也可能在等你批准。等它做完就自动放回去，不用再说一次；先不放了，说一声就行。")).toBeVisible();
     await expect(inCopy(page)).toHaveText("另一条对话结束后自动应用到原目录");
     await expect(inCopy(page).getByRole("button")).toHaveCount(0);
-    await expect(inCopy(page)).toHaveClass(/hm-note/);
+    await expect(inCopy(page).locator("[data-slot=card-title]"), "只是一行话，不是一块").toHaveCount(0);
     await noScroll(page);
     expect(await repo.read("package.json")).toBe(text("0.3.0"));
     await capture(page, "not-yet-" + width);
@@ -307,7 +307,7 @@ for (const width of [390, 1440])
     await expect(page.locator("[data-work-panel] [data-item]")).toHaveCount(0);
     await expect(count(page, "needs")).toHaveCount(0);
     await list.getByRole("button", { name: /^工作区改动/ }).click();
-    const row = list.locator(`a[href="/c/${thread_id}"]`);
+    const row = list.getByRole("listitem").filter({ has: page.locator(`a[href="/c/${thread_id}"]`) });
     await expect(row).toBeVisible();
     await expect(row).toContainText("说明.md");
     await expect(row).toContainText("package.json");
@@ -470,12 +470,13 @@ for (const width of [390, 1440])
     await repo.write("package.json", text("0.4.0"));
     await page.reload();
     await worksIn(page, "todo-cli 的副本"); // 还在副本里做，页脚写着
-    await changes(page);
-    await expect(panelOf(page)).toContainText("没有可应用的文件改动");
+    const aside = await info(page);
+    await expect(aside).toContainText("没有可应用的文件改动");
     await expect(inCopy(page)).toHaveCount(0);
     await noScroll(page);
     await capture(page, "nothing-left-" + width);
-    await button(panelOf(page), "丢掉副本").click();
+    await aside.getByRole("group", { name: "改动", exact: true }).getByRole("button", { name: /更多/ }).click();
+    await page.getByRole("menuitem", { name: "丢掉副本", exact: true }).click();
     await expect(button(panelOf(page), "应用到原目录")).toHaveCount(0);
     await capture(page, "nothing-left-discard-" + width);
     await button(panelOf(page), "确认丢掉").click();
@@ -795,7 +796,6 @@ test("它在副本里提交了，你也改过同一处：别的照放，你的�
   // He has settled that one himself. Only the commit is left, and it does not come along.
   await repo.write("package.json", text("0.4.0"));
   await page.reload();
-  await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
   await expect(inCopy(page)).toContainText("文件都在你的目录里了，副本里还有 1 个提交");
   await capture(page, "only-the-commit");
   await expect(button(inCopy(page), "应用到原目录")).toHaveCount(0);

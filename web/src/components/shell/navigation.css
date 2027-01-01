@@ -52,6 +52,9 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look.sh-frame .tabs .strip .tab .tab-content.tab-content { align-self: stretch; height: 32px; margin: 0; padding: 0 5px 0 10px; gap: 8px; border-radius: 6px; background: none; box-shadow: none; font-size: 13px; transition: background-color .1s; }
 .look.sh-frame .tabs .strip .tab:hover .tab-content.tab-content { background: var(--skin-fill); }
 .look.sh-frame .tabs .strip .tab[aria-selected=true] .tab-content.tab-content { background: var(--skin-fill-2); font-weight: 500; }
+/* At its narrowest a tab still has room for four characters beside its mark and its cross. */
+.look.sh-frame .tabs .strip > .tab { container-type: inline-size; }
+@container (max-width: 122px) { .look.sh-frame .tabs .strip .tab .tab-content.tab-content { padding: 0 2px 0 7px; gap: 4px; } }
 .look.sh-frame .tabs .strip .tab .x.x.x { width: 20px; height: 20px; border-radius: 5px; color: var(--ink-2); }
 .look.sh-frame .tabs .strip .tab .x.x.x:hover { background: var(--skin-fill-2); color: var(--ink); }
 .look.sh-frame .tabs .strip .tab .x.x .i { width: 14px; height: 14px; }
@@ -103,9 +106,6 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look .hm-tree > .sb-proj-head .ibtn .i { width: 16px; height: 16px; }
 .look .hm-tree > .sb-proj-head .ibtn:hover { background: var(--skin-fill); color: var(--ink); }
 .look .hm-tree .hm-narrow { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 2px 8px 6px; }
-.look .hm-tree .hm-narrow .btn { height: 24px; min-height: 24px; gap: 5px; padding: 0 6px 0 8px; border: 0; border-radius: 6px; background: var(--skin-fill); box-shadow: none; color: var(--ink-2); font-size: 12px; font-weight: 400; }
-.look .hm-tree .hm-narrow .btn:hover { background: var(--skin-fill-2); color: var(--ink); }
-.look .hm-tree .hm-narrow .btn .num { color: var(--skin-quiet); font-variant-numeric: tabular-nums; }
 .look .hm-tree > .hm-tree-list { margin: 0; padding: 0 0 20px; scrollbar-gutter: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to top, transparent, #000 24px); mask-image: linear-gradient(to top, transparent, #000 24px); }
 .look .hm-tree > .hm-seek { height: 28px; margin: 0 0 6px; border: 0; border-radius: 6px; background: var(--skin-fill); box-shadow: none; }
 
@@ -224,6 +224,8 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
   .look .hm-tree[data-tree] .row.agent .lbl .t.t { font-size: 15px; line-height: 22px; }
   .look .hm-tree[data-tree] .row.ws .l1 .n { font-size: 13px; }
   .look .hm-tree[data-tree] .row .hov .ibtn.ibtn { width: 36px; height: 36px; }
+  /* Without a pointer to hover with, renaming and merging a project would be nowhere. */
+  .look .hm-tree[data-tree] .row.row.ws > .row-pill > .hov > .hov-in > [data-more] { display: inline-grid; }
   .look .hm-tree > .sb-proj-head { height: 40px; }
   .look .hm-tree > .sb-proj-head .ibtn { width: 40px; height: 40px; }
   .look.sh-frame .sb .hm-nav .act { height: 40px; }

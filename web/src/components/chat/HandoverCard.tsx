@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Square } from "lucide-react";
 import { api, type Handover, type HandoverRow } from "@/api/client";
-import { Icon } from "@/components/look/Icon";
-import { Button } from "@/components/kit/button";
+import { Button, Jump } from "@/components/kit/button";
+import { Flex, Stack, Text, Title } from "@/components/kit/layout";
+import { Fold, Panel, Tag, type Tone } from "@/components/kit/parts";
 
 // Keep a date together even when it falls at the end of a line.
 function withDates(text: string) {
@@ -11,7 +12,7 @@ function withDates(text: string) {
     i % 2 ? <span className="whitespace-nowrap" key={i}>{part}</span> : part);
 }
 
-const dots: Record<string, string> = { doing: "run", confirm: "wait", answered: "wait", owner: "wait", ask: "wait", failed: "bad", unknown: "bad" };
+const TONES: Record<string, Tone> = { doing: "live", confirm: "info", answered: "info", owner: "warn", ask: "warn", failed: "bad", unknown: "bad" };
 
 /** Everything the owner handed over, how it stands by now, and the way to stop it. Once it is
  *  over the receipt says it all, and only what he is still asked about stays. */
@@ -47,52 +48,46 @@ export function HandoverCard({ id, list, repeated, stopping, onStop, onError }: 
     list: t`交接清单 · 最新进度`,
   }[list.state];
   return (
-    <section className="companion-panel-card hm-card" aria-label={title} data-handover={list.state}>
-      <div className="companion-panel-card-head">
-        <div className="companion-orow-copy">
-          <h3 className="companion-panel-card-title">{title}</h3>
-          {list.moved_to ? <Link href={"/c/" + list.moved_to.id} className="hm-to">{list.moved_to.title}</Link>
-            : list.note && !over && <p role="status" className="hm-sub num">{list.note}</p>}
-        </div>
-        {going && <Button variant="ghost" size="xs" className="hm-stop" disabled={stopping} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停止`}</span></Button>}
-      </div>
-      {groups.length > 0 && (
-        <details className="hm-hand" open={over || !repeated}>
-          <summary>
-            <Icon name="chev" className="xs chv" />
-            {groups.map(([first, ...more]) => (
-              <span key={first.state}><i className="companion-panel-dot" data-s={dots[first.state] ?? ""} />{first.label || t`共`} <b className="num">{more.length + 1}</b></span>
-            ))}
-          </summary>
-          {groups.map((rows) => (
-            <section key={rows[0].state} aria-label={rows[0].label} data-handover-group={rows[0].state}>
-              {groups.length > 1 && <h4 className="hm-sub">{rows[0].label}</h4>}
-              <ul>
-                {rows.map((row) => (
-                  <li key={row.mission_id || row.thread_id}>
-                    <span className="companion-orow-copy">
-                      <Link href={row.to} className="hm-to hm-soft">{withDates(row.title)}</Link>
-                      {row.note && <span className="hm-sub">{withDates(row.note)}</span>}
-                    </span>
-                    {going && ["doing", "queued"].includes(row.state) && (
-                      <Button variant="ghost" size="xs" disabled={change.isPending} aria-label={t`不做「${row.title}」`} title={row.state === "doing" ? t`停下这一件，其余照旧` : t`这一件不做了，其余照旧`}
-                        onClick={() => change.mutate({ action: "drop", mission_id: row.mission_id, thread_id: row.thread_id })}>{t`不做`}</Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {rows[0].state === "ask" && ["going", "ended"].includes(list.state) && (
-                <p className="hm-acts">
-                  <span className="hm-sub">{t`多久以内的还算？`}</span>
-                  {([[31, t`一个月内`], [92, t`三个月内`], [3650, t`全都算`]] as const).map(([days, label]) => (
-                    <Button key={days} size="xs" disabled={change.isPending} onClick={() => change.mutate({ action: "take", days })}>{label}</Button>
-                  ))}
-                </p>
-              )}
-            </section>
-          ))}
-        </details>
-      )}
-    </section>
+    <Stack className="kit">
+      <Panel label={title} hooks={{ "data-handover": list.state }} title={<Title level={3}>{title}</Title>}
+        note={list.moved_to ? <Jump to={"/c/" + list.moved_to.id}>{list.moved_to.title}</Jump> : list.note && !over && <span role="status" className="tabular-nums">{list.note}</span>}
+        act={going && <Button variant="ghost" icon={<Square className="size-3! fill-current" />} disabled={stopping} onClick={onStop}>{t`停止`}</Button>}>
+        {groups.length > 0 && (
+          <Fold start={over || !repeated} name={<Flex wrap className="gap-x-3 gap-y-1">{groups.map(([first, ...more]) => (
+            <Tag key={first.state} tone={TONES[first.state] ?? "faint"}>{first.label || t`共`} <span className="tabular-nums">{more.length + 1}</span></Tag>
+          ))}</Flex>}>
+            <Stack className="gap-3 pt-2">
+              {groups.map((rows) => (
+                <Stack as="section" key={rows[0].state} className="gap-1.5" aria-label={rows[0].label} data-handover-group={rows[0].state}>
+                  {groups.length > 1 && <Text size="xs" tone="soft" block>{rows[0].label}</Text>}
+                  <Stack as="ul" className="gap-1.5">
+                    {rows.map((row) => (
+                      <Flex as="li" key={row.mission_id || row.thread_id} className="items-start">
+                        <Stack className="flex-1 text-sm leading-6 wrap-anywhere">
+                          <Jump to={row.to} className="block no-underline hover:underline">{withDates(row.title)}</Jump>
+                          {row.note && <Text size="xs" tone="soft" block>{withDates(row.note)}</Text>}
+                        </Stack>
+                        {going && ["doing", "queued"].includes(row.state) && (
+                          <Button variant="ghost" size="xs" className="-mr-2" disabled={change.isPending} aria-label={t`不做「${row.title}」`} title={row.state === "doing" ? t`停下这一件，其余照旧` : t`这一件不做了，其余照旧`}
+                            onClick={() => change.mutate({ action: "drop", mission_id: row.mission_id, thread_id: row.thread_id })}>{t`不做`}</Button>
+                        )}
+                      </Flex>
+                    ))}
+                  </Stack>
+                  {rows[0].state === "ask" && ["going", "ended"].includes(list.state) && (
+                    <Flex wrap>
+                      <Text size="xs" tone="soft">{t`多久以内的还算？`}</Text>
+                      {([[31, t`一个月内`], [92, t`三个月内`], [3650, t`全都算`]] as const).map(([days, label]) => (
+                        <Button key={days} disabled={change.isPending} onClick={() => change.mutate({ action: "take", days })}>{label}</Button>
+                      ))}
+                    </Flex>
+                  )}
+                </Stack>
+              ))}
+            </Stack>
+          </Fold>
+        )}
+      </Panel>
+    </Stack>
   );
 }

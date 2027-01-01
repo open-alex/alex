@@ -102,10 +102,10 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       if (width === 1440) {
         const pane = page.locator("[data-work-panel]");
         const edges = await pane.evaluate((el) => {
-          const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
+          /* 记号四周有 3 的空，量的是点本身。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
           const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
           return { left: row.x - box.x, right: box.x + el.clientWidth - row.right,
-            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map(x), head: words(document.querySelector("[data-needs]").previousElementSibling) };
+            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => x(m) + 3), head: words(document.querySelector("[data-needs]").previousElementSibling) };
         });
         expect(edges.left, "左右一样宽").toBe(edges.right);
         expect(new Set([...edges.marks, edges.head]).size, "标题、分组和每一行从同一条线开始").toBe(1);
@@ -228,8 +228,9 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
       const at = async (where) => page.locator(where).first().boundingBox();
       const side = await at(".sb"), main = await at("main"), tabs = await at(".tabs"), top = await at(".topbar");
       expect([side.x, main.x, main.y, main.y + main.height, tabs.x, tabs.y, top.y]).toEqual([0, 256, 56, 892, 256, 8, 8]);
-      expect(main.x + main.width, "卡片右边也留 8").toBe(width - 8);
-      expect(Math.round(top.x + top.width)).toBe(main.x + main.width);
+      const pane = await at(".rb"), end = pane ? pane.x + pane.width : main.x + main.width;
+      expect(Math.round(end), "卡片右边也留 8").toBe(width - 8);
+      expect(Math.round(top.x + top.width), "右栏从卡片边上开始").toBe(Math.round(main.x + main.width));
       await capture(page, "column");
     });
   });

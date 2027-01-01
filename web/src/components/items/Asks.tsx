@@ -137,7 +137,7 @@ export function Decision({ own, now, data, ask, onGoOn, more, toReview }: { own:
       <Panel tone={tone} title={line || phase} note={<>{[item.trigger_id && t`定时任务`, phase && !line.includes(phase) && phase].filter(Boolean).map((x) => <span key={x as string}>{x} · </span>)}<Waits item={item} now={now} />{total > 0 && item.phase === "confirm" && <> · {t`已核对 ${n} / ${total}`}</>}</>}
         foot={acts.length || more?.length || item.thread_id || path ? (
           <Buttons own={own} acts={acts} more={more}>
-            {toReview && total > 0 && <Button onClick={toReview}>{t`逐项验收`}</Button>}
+            {toReview && total > 0 && <Button data-goes onClick={toReview}>{t`逐项验收`}</Button>}
             {item.phase === "copy" && item.thread_id && <Go variant="secondary" to={"/c/" + item.thread_id}>{t`看执行副本并放回`}</Go>}
             {path && <Go to={path}>{t`打开自动化`}</Go>}
             {item.thread_id && item.phase !== "copy" && <Go to={"/c/" + item.thread_id}>{t`打开对话`}</Go>}

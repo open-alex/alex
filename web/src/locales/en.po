@@ -5728,7 +5728,6 @@ msgstr "Brought \"{0}\" back"
 #: src/components/home/DeskControls.tsx
 #: src/components/items/Dialogs.tsx
 #: src/components/kit/dialog.tsx
-#: src/components/MeetPortrait.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx

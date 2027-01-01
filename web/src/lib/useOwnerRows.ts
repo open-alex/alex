@@ -252,8 +252,8 @@ export function useStill(box: RefObject<HTMLDivElement | null>) {
 
   const guard = (e: MouseEvent) => {
     look();
-    // 只管一按就生效的那几个按钮，打开详情、展开内容照常。
-    const button = (e.target as Element).closest("[data-choices] button");
+    // 只管一按就生效的那几个按钮，打开详情、展开内容、去别的页照常。
+    const button = (e.target as Element).closest("[data-choices] button:not([data-goes], [aria-haspopup=menu])");
     if (!button) return;
     const key = button.closest<HTMLElement>("[data-row]")!.dataset.row!;
     const locked = lock.current.keys.has(key) && performance.now() < lock.current.till;

@@ -155,7 +155,7 @@
   .look .cbar .l .chip > .lbl-opt { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 
   /* Links look like the buttons they stand for. The prototype has no addresses, so it has no links. */
-  .look a:is(.hm-to, .companion-orow-main, .hm-file a, .hm-rest) { text-decoration: none; }
+  .look a:is(.hm-to, .hm-file a, .hm-rest) { text-decoration: none; }
   .look .hm-file a { color: inherit; display: inline-grid; place-items: center; }
   .look .hm-file a.ell { display: block; }
   .look :is(.hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
@@ -228,7 +228,6 @@
   .look .hm-bad { color: var(--status-error); }
   .look .hm-warn { color: var(--status-attention); }
   .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
-  .look .hm-early { color: var(--status-attention); font-size: var(--text-micro); }
 
   /* Route questions are forms. Keep the quote, destinations and actions on the reading column. */
   .look [data-route-question] :is(.companion-msg-overline, .companion-msg-bubble[data-intent=question]) {
@@ -250,7 +249,6 @@
   .look .hm-to.hm-soft { padding-left: 0; color: var(--secondary); font-weight: inherit; }
   .look .hm-trig + .hm-soft::before { content: "·"; margin-right: 4px; }
   .look .hm-over .hm-trig:has(+ .hm-soft) { padding-right: 4px; }
-  .look .hm-draft { margin: 0; padding-left: 9px; max-height: 160px; overflow-y: auto; border-left: 2px solid var(--border); color: var(--secondary); white-space: pre-wrap; }
 
   /* The drawer keeps its height while a row is being pressed, see Capped. */
   .look .hm-capped { overflow-y: auto; overscroll-behavior: contain; }
@@ -280,11 +278,6 @@
   .look .hm-date[data-here] { transition: none; }
 
   /* Getting to know each other, at the end of the line. */
-  .look .hm-meet { flex-direction: row; align-items: center; gap: 12px; margin: 10px 0; padding: 12px 14px; }
-  .look .hm-meet > .hm-acts { display: flex; flex: none; gap: 6px; }
-  .look .app[data-tier=mobile] .hm-meet { flex-wrap: wrap; }
-  .look .app[data-tier=mobile] .hm-meet > .companion-orow-copy { flex-basis: 70%; }
-  .look .app[data-tier=mobile] .hm-meet > .hm-acts { margin-left: auto; }
 
   /* What a line is about when that took more than one conversation. The prototype has no such thing: it is written as the name beside it is, a shade softer. */
   .look .hm-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 12em; color: var(--secondary); font-weight: 400; }
@@ -300,7 +293,6 @@
   .look .toast-msg { text-wrap: pretty; }
 
   /* What waits for him has no coloured ground: the dot, the marks and the count say it. */
-  .look .companion-panel-card.is-attention { border-color: var(--border); background: var(--raised); }
 
   /* With a mouse the rows of a menu stand as close as those of the side column. */
   .look .pop.hm-menu .mi:not(:has(small)) { min-height: 31px; padding-block: 4px; }
@@ -386,56 +378,10 @@
   .look .composer:has(.hm-tall) .composer-editor { padding-right: 30px; }
   .look .composer.is-tall .composer-editor { min-height: 120px; max-height: min(480px, 48dvh); }
   /* Cards in a conversation that ask or tell something of their own. They stand where Alex speaks. */
-  .look .hm-card { width: 100%; max-width: 600px; padding: 12px 14px; }
   /* Waiting details use the same row layout as short status messages. */
-  .look [data-look=prose] .companion-stream-inner .hm-card:not(.is-line),
-  .look [data-look=prose] .companion-stream-inner .hm-card:has(> [data-wait-context]) { max-width: 100%; }
-  .look .companion-composer-dock .hm-card { max-width: none; margin-bottom: 8px; }
-  .look .hm-card.is-line { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px 8px 12px; }
-  .look .hm-card.is-line > .companion-orow-copy { flex: 1 1 240px; }
-  .look .hm-card.is-line > .i { align-self: flex-start; margin-top: 2px; }
-  .look .hm-card .hm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
-  .look .hm-card.is-line > .hm-acts { margin-left: auto; }
-  .look .hm-card .hm-sub { overflow-wrap: anywhere; line-height: 1.5; }
-  .look .hm-card .companion-orow-copy > b { font-size: var(--text-caption); font-weight: 600; white-space: normal; }
   .look .companion-panel-dot[data-s=bad] { background: var(--status-error); }
-  .look .hm-hand > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 4px; list-style: none; cursor: pointer; font-size: var(--text-caption); color: var(--secondary); }
-  .look .hm-hand > summary > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .look .hm-hand > summary b { color: var(--text); font-weight: 500; }
-  .look .hm-hand > summary > .chv { transition: rotate .2s var(--ease-standard); }
-  .look .hm-hand[open] > summary > .chv { rotate: 90deg; }
-  .look .hm-hand > section { margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--hairline); }
-  .look .hm-hand h4 { margin: 0 0 4px; font-weight: 500; }
-  .look .hm-hand ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .look .hm-hand li { display: flex; align-items: flex-start; gap: 8px; }
-  .look .hm-hand li > .companion-orow-copy { flex: 1; }
-  .look .hm-hand li .hm-to { max-width: none; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
-  .look .hm-hand section > .hm-acts { margin-top: 8px; }
 
   /* Getting to know each other goes on here: what to look at, what was noted down. */
-  .look .hm-met { gap: 10px; }
-  .look .hm-met > :is(h3, p), .look .hm-met h4 { margin: 0; }
-  .look .hm-met > h3 { font-size: var(--text-nav); font-weight: 600; }
-  .look .hm-met h4 { padding-bottom: 2px; font-weight: 500; }
-  .look .hm-met summary { cursor: pointer; }
-  .look .hm-picks { display: flex; flex-direction: column; gap: 8px; }
-  .look .hm-picks > label { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-caption); }
-  .look .hm-picks input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--text); }
-  .look .hm-picks .hm-sub { display: block; }
-  .look .hm-devs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--text-caption); }
-  .look .hm-devs > li { display: flex; align-items: baseline; gap: 8px; }
-  .look .hm-devs > li > b { flex: none; font-weight: 500; }
-  .look .hm-devs > li > .hm-sub { flex: 1; min-width: 0; }
-  .look .hm-line { margin: 0 -8px; padding: 3px 8px; border-radius: var(--radius-nav); }
-  .look .hm-line:is(:hover, :focus-within) { background: var(--hover); }
-  .look .hm-line > div { display: flex; align-items: flex-start; gap: 8px; }
-  .look .hm-line .approval-risk-badge { max-width: 40%; margin-top: 3px; }
-  .look .hm-line-text { flex: 1; min-width: 0; }
-  .look .hm-line :is(p, textarea) { display: block; width: 100%; margin: 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: var(--text-nav); line-height: 1.55; color: inherit; overflow-wrap: anywhere; }
-  .look .hm-line textarea { resize: none; overflow: hidden; outline: none; }
-  .look .hm-line p.hm-sub { padding: 0; font-size: var(--text-caption); }
-  .look .hm-line[data-out] p { color: var(--secondary); text-decoration: line-through; }
-  .look .hm-line > ul { margin: 4px 0; list-style: none; }
 
   /* What was changed, on a page of its own or beside the conversation. */
   .look .hm-diff-file { flex: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); }
