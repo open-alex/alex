@@ -31,7 +31,7 @@ for (const width of [1440, 390, 320]) {
         ["事项", "/missions"], ["成果", "/results"], ["全部进度", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
         ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
         ["设置", "/settings"], ["渠道", "/channels"], ["机器人档案", "/profiles"],
-        ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"], ["总台", "/"],
+        ["模型", "/models"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
       ]) {
         await visit(page, name);
         await expect(page, name).toHaveURL(path);
@@ -53,7 +53,7 @@ for (const width of [1440, 390, 320]) {
           if (width < 768) {
             const more = await openMore(page);
             await expect(more.getByRole("menuitem", { name: "仓库", exact: true })).toHaveAttribute("aria-current", "page");
-            await expect(more.getByRole("menuitem", { name: /^(运行状况|可观测)$/ })).toHaveCount(0);
+            await expect(more.getByRole("menuitem", { name: /^(用量与额度|每日反馈)$/ })).toHaveCount(0);
             await settledPanel(more, { parentDialog: true });
             await capture(page, "more-on-device");
             await page.keyboard.press("Escape");
@@ -72,22 +72,21 @@ for (const width of [1440, 390, 320]) {
         } else if (name === "设置") {
           const settings = width < 768 ? page.getByRole("combobox", { name: "设置分类" }) : page.getByRole("navigation", { name: "设置分类" });
           if (width < 768) await settings.click();
-          for (const [label, url] of [["运行状况", "/health"], ["可观测", "/telemetry"]]) {
-            if (width < 768) await expect(page.getByRole("listbox", { name: "设置分类" }).getByRole("option", { name: label, exact: true })).toHaveCount(1);
-            else await expect(settings.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", url);
-          }
+          // 运行自己是菜单上的一项，设置的分类里不再列它和用量。
+          const listed = width < 768 ? page.getByRole("listbox", { name: "设置分类" }).getByRole("option") : settings.getByRole("link");
+          await expect(listed.filter({ hasText: /^模型$/ })).toHaveCount(1);
+          await expect(listed.filter({ hasText: /^(运行|运行状况|可观测|用量与额度)$/ })).toHaveCount(0);
           if (width < 768) await page.keyboard.press("Escape");
           await capture(page, "settings-entries");
-        } else if (name === "运行状况" || name === "可观测") {
-          const title = name === "运行状况" ? name : "可观测与用量";
-          await expect(page.locator("main h1")).toHaveText(title);
-          await expect(bar(page).locator('a[href="/health"], a[href="/telemetry"]')).toHaveCount(0);
+        } else if (name === "运行" || name === "用量与额度") {
+          const views = page.getByRole("tablist", { name: "运行的视图" }), view = name === "运行" ? /^状况/ : name;
+          await expect(page.locator("main h1")).toHaveText("运行");
+          await expect(views.getByRole("tab", { name: view })).toHaveAttribute("aria-selected", "true");
+          await expect(bar(page).locator('a[href="/telemetry"], a[href*="view="]')).toHaveCount(0);
           await page.reload();
           await expect(page).toHaveURL(path);
-          await expect(page.locator("main h1")).toHaveText(title);
+          await expect(views.getByRole("tab", { name: view })).toHaveAttribute("aria-selected", "true");
           await fits(page.locator("main"));
-          await page.locator("main .page-head").getByRole("link", { name: "设置", exact: true }).click();
-          await expect(page).toHaveURL("/settings");
         } else if (name === "机器人档案") {
           await button(page.locator("main"), "新建").first().click();
           await detail("编辑档案", "/profiles/new", "main .page-head");

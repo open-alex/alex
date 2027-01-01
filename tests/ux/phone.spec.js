@@ -10,7 +10,7 @@ const drawer = (page) => page.getByRole("dialog", { name: "对话", exact: true 
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单", exact: true });
 const talks = (page) => drawer(page).locator("[data-thread]");
 const count = (page) => page.locator("[data-owner-count]:visible");
-const PAGES = ["/", "/progress", "/missions", "/results", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/telemetry"];
+const PAGES = ["/", "/progress", "/missions", "/results", "/c", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/health?view=use", "/health?view=day"];
 
 for (const theme of ["light", "dark"])
   test.describe("域名入口 " + theme, () => {
@@ -99,17 +99,32 @@ for (const theme of ["light", "dark"])
 
 test("收在设置里的页面，手机上进得去也回得来，旧地址照样打开", async ({ page }) => {
   await page.goto("/");
-  for (const [name, path] of [["渠道", "/channels"], ["机器人档案", "/profiles"], ["模型", "/models"], ["运行状况", "/health"], ["可观测", "/telemetry"]]) {
+  for (const [name, path] of [["渠道", "/channels"], ["机器人档案", "/profiles"], ["模型", "/models"]]) {
     await visit(page, name);
     await expect(page).toHaveURL(path);
     await expect(tab(page, "更多")).toHaveAttribute("aria-current", "page");
     await page.locator("main header").getByRole("link", { name: "设置", exact: true }).click();
     await expect(page).toHaveURL("/settings");
   }
+  await (await openSearch(page)).fill("机器人档案");
+  await expect(page.locator(".pal-list").getByRole("option", { name: /^机器人档案/ })).toContainText("在设置里");
+});
+
+test("运行从「更多」进，三个视图点得到，旧名字和旧地址也到得了", async ({ page }) => {
+  await page.goto("/");
+  await visit(page, "运行");
+  await expect(page).toHaveURL("/health");
+  await expect(tab(page, "更多")).toHaveAttribute("aria-current", "page");
+  for (const [name, path] of [["用量与额度", "/health?view=use"], ["每日反馈", "/health?view=day"], ["状况", "/health"]]) {
+    await page.getByRole("tab", { name: new RegExp("^" + name) }).click();
+    await expect(page).toHaveURL(path);
+  }
   await (await openSearch(page)).fill("可观测");
-  await expect(page.locator(".pal-list").getByRole("option", { name: /^可观测/ })).toContainText("在设置里");
+  await expect(page.locator(".pal-list").getByRole("option", { name: /^用量与额度/ })).toContainText("在运行里");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/telemetry");
+  await expect(page).toHaveURL("/health?view=use");
+  await page.goto("/telemetry?section=daily");
+  await expect(page).toHaveURL("/health?view=day");
 });
 
 test("在手机上调整菜单，底栏当场跟着变，电脑上也是这个顺序", async ({ page, request }) => {

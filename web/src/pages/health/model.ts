@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import type { UsageWork } from "@/api/client";
 
 export type Value = number | null | undefined;
 export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Latency: Value[] };
@@ -86,7 +87,7 @@ export const peak = (a: Value[]) => {
 export const limits = [500, 500, 100, 200];
 export const names = [t`请求 p95`, t`推送 p95`, t`写入等待 p95`, t`点按 p75`];
 export const spans = [15, 60, 360, 1440];
-export const spanNames = [t`15 分钟`, t`1 小时`, t`6 小时`, t`24 小时`];
+export const spanNames = [t`近 15 分钟`, t`近 1 小时`, t`近 6 小时`, t`近 24 小时`];
 export type Fact = [string, string | number];
 export type Check = {
   title: string;
@@ -97,6 +98,12 @@ export type Check = {
   device?: Device;
   metric?: number;
   trace?: number;
+  /** 量的是一条曲线，越线有个时刻 */
+  timed?: boolean;
+  /** 各项是一份名单，名字长短不一 */
+  list?: boolean;
+  /** 在哪里处理 */
+  at?: { to: string; name: string };
 };
 
 // A transition needs two consecutive observations. An already-high first
@@ -113,8 +120,8 @@ function crossed(history: Point[], read: (p: Point) => Value, limit: number) {
 }
 export function deviceChecks(r: Report, d: Device) {
   const list: Check[] = [];
-  function add(title: string, impact: string, level = 1, trace?: number) {
-    list.push({ title: d.Name + " · " + title, level, impact, trace, device: d, value: "", facts: [] });
+  function add(title: string, impact: string, level = 1, curve: Pick<Check, "trace" | "timed"> = {}) {
+    list.push({ title: d.Name + " · " + title, level, impact, ...curve, device: d, value: "", facts: [] });
   }
   const v = d.Resources;
   if (d.Incompatible) add(t`协议不兼容`, t`更新到兼容版本后才能连接`, 2);
@@ -128,14 +135,14 @@ export function deviceChecks(r: Report, d: Device) {
           : t`最后联系` + " " + stamp(d.Seen),
       d.Unfinished ? 2 : r.At - d.Seen >= 900 ? 1 : 0,
     );
-  if (d.Drops > 3) add(t`频繁断线`, t`近 24 小时断开` + " " + d.Drops);
+  if (d.Drops > 3) add(t`频繁断线`, t`近 24 小时断开 ${d.Drops} 次`);
   if (d.Lag != null && d.Lag > 86400) add(t`版本落后`, t`与 Hub 版本相差超过一天`);
   if (v?.load != null && v.load > 1.25)
     add(
       t`负载过高`,
       load(v.load) + " > 1.25× · " + t`任务可能变慢`,
       1,
-      crossed(r.History, (p) => p.Load?.[d.ID], 1.25),
+      { timed: true, trace: crossed(r.History, (p) => p.Load?.[d.ID], 1.25) },
     );
   if (v?.memory != null && v.memory > 90) add(t`内存紧张`, pct(v.memory) + " > 90% · " + t`任务可能变慢`);
   if ((v?.free != null && v.free < 5e9) || (v?.disk != null && v.disk > 90))
@@ -169,14 +176,14 @@ export function checks(r: Report) {
   const { Feishu: f, Messages: m, Schedules: jobs, Devices: devices } = r;
   const alerts: Check[] = [],
     services: Check[] = [];
-  function service(title: string, value: string, level: number, impact: string, facts: Fact[], notify = true) {
-    const c = { title, value, level, impact, facts };
+  function service(title: string, value: string, level: number, impact: string, facts: Fact[], { notify = true, ...also }: { notify?: boolean; list?: boolean; at?: Check["at"] } = {}) {
+    const c: Check = { title, value, level, impact, facts, ...also };
     services.push(c);
     if (level > 0 && notify) alerts.push(c);
   }
   const db = r.DB ? t`读写通过` : t`读写失败`;
   service(
-    "Alex Hub",
+    t`Hub 和数据库`,
     r.DB ? size(r.RSS) : db,
     !r.DB ? 2 : (r.RSS ?? 0) > 2e9 ? 1 : r.RSS == null || r.Size == null ? -1 : 0,
     !r.DB ? t`状态可能无法保存` : t`进程内存超过 2 GB 时预警`,
@@ -209,6 +216,7 @@ export function checks(r: Report) {
       [t`连接`, f?.Connected == null ? missing : f.Connected ? t`已连接` : t`未连接`],
       [t`缺少权限或事件`, !f?.Checked ? missing : lacks.join(" · ") || t`无`],
     ],
+    { at: { to: "/channels", name: t`去飞书设置` } },
   );
   const rate = m && m.Sent + m.Failed ? (m.Sent * 100) / (m.Sent + m.Failed) : null;
   service(
@@ -271,6 +279,7 @@ export function checks(r: Report) {
         .filter(Boolean)
         .join(" · "),
     ]),
+    { list: true, at: { to: "/automations", name: t`去自动化` } },
   );
   const all = devices?.flatMap((d) => d.Executors ?? []) ?? [],
     good = all.filter((x) => x.State === "healthy").length;
@@ -287,7 +296,7 @@ export function checks(r: Report) {
       d.Name,
       d.Executors?.map((a) => a.Name + " · " + stateText(a.State)).join(" / ") || missing,
     ]),
-    all.some((a) => a.State !== "healthy" && a.State !== "offline"),
+    { notify: all.some((a) => a.State !== "healthy" && a.State !== "offline"), list: true, at: { to: "/models", name: t`去模型与执行器` } },
   );
   service(
     t`数据备份`,
@@ -295,6 +304,7 @@ export function checks(r: Report) {
     !r.Backup ? -1 : r.At - r.Backup > 604800 ? 2 : r.At - r.Backup > 86400 ? 1 : 0,
     t`同盘快照无法防止整盘损坏`,
     [[t`最近上线前快照`, stamp(r.Backup)]],
+    { at: { to: "/settings?section=backup", name: t`去备份` } },
   );
   for (const d of devices ?? []) alerts.push(...deviceChecks(r, d).filter((x) => x.level > 0));
   const latest = r.History.at(-1)!;
@@ -307,9 +317,19 @@ export function checks(r: Report) {
         impact: ms(v) + " > " + ms(bound) + " · " + t`响应变慢`,
         level: 1,
         metric: i,
+        timed: true,
         trace: crossed(r.History, (p) => p.Latency[i], bound),
         facts: [],
       });
   });
-  return { alerts: alerts.sort((a, b) => b.level - a.level), services, exec, rate };
+  return { alerts: alerts.sort((a, b) => b.level - a.level), services, rate };
+}
+
+export function workName(row: UsageWork): string {
+  switch (row.kind) {
+    case "mission": return row.label || t`未命名事项`;
+    case "thread": return row.label || t`未命名对话`;
+    case "internal": return row.key === "classifier" ? t`Alex 判断与归类` : t`Alex 生成标题`;
+    default: return t`无法确定归属的记录`;
+  }
 }

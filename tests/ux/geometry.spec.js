@@ -2,7 +2,8 @@ import { test, expect, capture } from "./fixture.js";
 import { measure } from "./geometry.js";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
-const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended"];
+const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  "/health", "/health?view=use", "/health?view=day"];
 
 test.use({ entry: "domain", volume: true });
 test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request }) => {

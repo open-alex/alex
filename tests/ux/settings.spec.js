@@ -132,7 +132,7 @@ test("设置页各管理入口跳到对应页面，侧栏折叠后仍能回到�
     ["消息渠道", "/channels"],
     ["设备与配对", "/nodes"],
     ["自动化与路由", "/automations"],
-    ["用量与预算", "/telemetry"],
+    ["用量与预算", "/health?view=use"],
   ]) {
     await settingsSection(page,"more","其他设置");
     await page.locator("main").getByRole("link", { name, exact: true }).click();
@@ -311,7 +311,7 @@ test.describe("设置分类入口", () => {
   test.use({ entry: "domain" });
   const labels = ["个人档案", "使用范围", "外观", "权限", "总台", "全局指令", "技能", "插件市场",
     "MCP 服务", "Hooks 与插件", "迁移核对", "语言 / Language", "其他设置",
-    "渠道", "机器人档案", "模型", "运行状况", "可观测", "每日反馈"];
+    "渠道", "机器人档案", "模型", "每日反馈"];
   for (const width of [1440, 390]) test(width + "px 分类与独立入口都可达，切换分类不丢草稿", async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/settings");

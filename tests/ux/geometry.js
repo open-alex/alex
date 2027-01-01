@@ -20,6 +20,7 @@ export const measure = () => {
     const walk = (e, top) => {
       if (!shown(e) || e.closest(".sr-only")) return;
       if (e.tagName === "svg") return e.querySelectorAll("path,circle,rect,line,polyline").forEach((part) => put(R(part)));
+      if (e.tagName === "IMG") return put(R(e));
       if (!top && boxed(e)) return put(R(e));
       for (const child of e.childNodes) {
         if (child.nodeType === 1) walk(child);
@@ -63,9 +64,12 @@ export const measure = () => {
     const s = getComputedStyle(c), left = R(c).left + parseFloat(s.paddingLeft), right = R(c).right - parseFloat(s.paddingRight);
     const own = (of) => all(c, of).filter((e) => e.closest(".k-column") === c && !e.closest(".k-next, .ui-ap, table, [role=dialog], [data-free]"));
     if (c.matches(".k-tail") && !(phone && c.matches(".no-scrollbar"))) edges("页头", c, left, right);
-    for (const e of own(".k-sec > :first-child, .k-facts > *")) edges("标题", e, left, e.matches(".k-sec > *") ? right : null);
-    for (const e of own(".k-rows > .k-row, .k-rows > [data-slot=field]")) edges("行", e, left, beside(e) || (!phone && e.querySelector(".k-val, .k-acts, .k-go, [data-slot=switch], :scope > .w-80")) ? right : null);
-    for (const e of own(".k-head")) edges("按钮组", e, left, null);
+    // Side by side within a column, each part has two edges of its own.
+    const two = (e) => { const part = e.closest("[data-part]"); return part ? [R(part).left, R(part).right] : [left, right]; };
+    for (const part of own("[data-part]")) if (R(part).left < left - 1 || R(part).right > right + 1) out.push(`并排的一栏超出正文：${say(part)}`);
+    for (const e of own(".k-sec > :first-child, .k-facts > *")) { const [left, right] = two(e); edges("标题", e, left, e.querySelector(":scope > .flex-1 ~ *") ? right : null); } // only what has an action after its words reaches the right edge
+    for (const e of own(".k-rows > .k-row, .k-rows > [data-slot=field]")) { const [left, right] = two(e); edges("行", e, left, beside(e) || (!phone && e.querySelector(".k-val, .k-acts, .k-go, [data-slot=switch], :scope > .w-80")) ? right : null); }
+    for (const e of own(".k-head")) edges("按钮组", e, two(e)[0], null);
   }
   for (const p of all(document, ".bg-pane")) {
     const left = R(p).left, right = R(p).right;

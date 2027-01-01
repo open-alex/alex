@@ -134,7 +134,7 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   await button(page, "关闭右侧面板").click();
   await page.locator("[data-context-ring] button").first().click();
   await page.locator("[data-context-popover]").getByRole("button", { name: "查看可观测" }).click();
-  await expect(page).toHaveURL("/telemetry");
+  await expect(page).toHaveURL("/health?view=use");
 });
 
 // Translating a 44px button can report 43.99994 CSS pixels. Check layout
