@@ -1,5 +1,5 @@
 import { laptop } from "./device.js";
-import { test, expect, expectMenuChoices, capture, corner, openAccount, searchBox, signOut } from "./fixture.js";
+import { test, expect, expectMenuChoices, capture, corner, openAccount, openMore, searchBox, signOut } from "./fixture.js";
 import { frames, NOW, openTree, sample, showAll, still, threads, tools } from "./sidebar.js";
 
 // 左栏上面的菜单：拖着排、收进「更多」、调整面板。排好的存在 Alex 那里，换一个浏览器也是这样。
@@ -9,7 +9,7 @@ const line = (page, name) => nav(page).getByRole("link", { name, exact: true });
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单" });
 const names = (page, part) => nav(page).locator(`[data-l=${part}] .act[href] .act-t`).allTextContents();
 const top = async (page) => (await names(page, "top")).join(" "), rest = async (page) => (await names(page, "rest")).join(" ");
-const USUAL = "总台 事项 项目 知识库 设备", USUAL_REST = "自动化 运行 设置";
+const USUAL = "总台 事项 项目 知识库 设备", USUAL_REST = "自动化 运行";
 const middle = async (page, at) => {
   await still(page);
   const { x, y, width, height } = await at.boundingBox();
@@ -39,7 +39,7 @@ test.describe("域名入口", () => {
     await page.goto("/progress?show=owner");
     await expect(line(page, "事项")).toHaveAttribute("aria-current", "page");
     expect(await top(page)).toBe("项目 总台 事项 自动化");
-    expect(await rest(page)).toBe("设置 知识库 设备 运行");
+    expect(await rest(page)).toBe("知识库 设备 运行");
     await expect(page.locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_book");
     await page.getByRole("button", { name: "外观和退出登录" }).click();
     await page.getByRole("menuitemradio", { name: "深色", exact: true }).click();
@@ -258,10 +258,10 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await up.press("Enter");
   expect(await top(page)).toBe("总台 项目 事项 自动化 知识库 设备");
   const row = (name) => panel(page).locator(".hm-ns-row").filter({ hasText: name });
-  await drag(page, row("设置").locator(".hm-ns-grip"), await heightOf(page, row("事项")));
+  await drag(page, row("运行").locator(".hm-ns-grip"), await heightOf(page, row("事项")));
   await capture(page, "panel-drag");
   await page.mouse.up();
-  await expect.poll(() => top(page)).toContain("设置");
+  await expect.poll(() => top(page)).toContain("运行");
   const mine = await top(page);
   await still(page);
   await capture(page, "panel");
@@ -283,21 +283,21 @@ test("全都留在菜单里就没有更多；正看着的页在更多里它自�
   const all = ["/", "/progress", "/c", "/missions", "/results", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/health", "/settings", "/telemetry"];
   const { layout } = await sample(page, { layout: { menu: { order: all, more: [], open: false } } });
   await page.goto("/");
-  await expect(line(page, "设置")).toBeVisible();
+  await expect(line(page, "运行")).toBeVisible();
   await expect(more(page)).toBeHidden();
   await expect(line(page, "设备")).toBeVisible();
   await expect(line(page, "仓库"), "仓库归到设备里了，记着旧菜单的也不再单列").toHaveCount(0);
   await expect(nav(page).getByRole("button", { name: "调整菜单" })).toBeVisible();
   await expect(line(page, "运行"), "运行自己是一项").toBeVisible();
   await expect(nav(page).locator('a[href="/telemetry"], a[href*="view="]'), "它里面的视图不在菜单上").toHaveCount(0);
-  const [x, y] = await middle(page, line(page, "设置"));
+  const [x, y] = await middle(page, line(page, "运行"));
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 12, { steps: 3 });
   await expect(more(page), "一开始拖就出来接着").toBeVisible();
   await page.mouse.move(x, y + 70, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(() => rest(page)).toBe("设置");
+  await expect.poll(() => rest(page)).toBe("运行");
 
   layout.menu = { order: ["/", "/projects"], more: all.filter((p) => p !== "/" && p !== "/projects"), open: false };
   await page.reload();
@@ -307,18 +307,48 @@ test("全都留在菜单里就没有更多；正看着的页在更多里它自�
   await expect(line(page, "事项").locator("[data-owner-count]")).toHaveText("2");
   await expect(more(page).locator("[data-owner-count]")).toHaveCount(0);
   await more(page).click();
-  await page.goto("/settings");
+  await page.goto("/health");
   await expect(more(page), "正在看的页在更多里").toHaveAttribute("aria-expanded", "true");
-  await expect(line(page, "设置")).toHaveAttribute("aria-current", "page");
+  await expect(line(page, "运行")).toHaveAttribute("aria-current", "page");
   await line(page, "总台").click();
   await expect(more(page), "离开后收回去").toHaveAttribute("aria-expanded", "false");
 });
+
+test("设置在电脑上只有左下角一处，在手机的更多里；电脑上排菜单不动它在手机上的位置", async ({ page }) => {
+  const { saved } = await sample(page, { layout: { menu: { order: ["/", "/c", "/missions"], more: ["/settings", "/knowledge", "/nodes", "/projects", "/automations", "/health"], open: true } } });
+  await page.goto("/");
+  const gear = page.locator("aside, .sb").getByRole("link", { name: "设置", exact: true });
+  await expect(gear, "整条左栏只有一个设置").toHaveCount(1);
+  expect(await rest(page)).toBe("知识库 设备 项目 自动化 运行");
+  await gear.click();
+  await expect(page).toHaveURL("/settings");
+  await expect(gear).toHaveAttribute("aria-current", "page");
+  await line(page, "事项").focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(() => saved.at(-1)?.menu).toEqual({ order: ["/", "/c"], more: ["/settings", "/missions", "/knowledge", "/nodes", "/projects", "/automations", "/health"], open: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect((await openMore(page)).getByRole("menuitem", { name: "设置", exact: true })).toHaveCount(1);
+});
+
+for (const mode of ["dark", "light"])
+  test(`域名入口 半透明侧栏是一整块，从标题到菜单没有一条条的色带 ${mode}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    await sample(page);
+    await page.goto("/");
+    await expect(line(page, "总台")).toBeVisible();
+    await page.evaluate(() => { document.documentElement.dataset.translucent = "true"; });
+    await still(page);
+    const grounds = await page.evaluate(() => [".hd-left", ".sb"].map((at) => { const css = getComputedStyle(document.querySelector(".sh-frame " + at)); return [css.backgroundColor, css.backgroundImage, css.backdropFilter].join(" "); }));
+    expect(new Set(grounds), "底色由外面那一整块铺，里面两截都不另铺").toEqual(new Set(["rgba(0, 0, 0, 0) none none"]));
+    expect(await page.locator(".sh-frame").first().evaluate((el) => getComputedStyle(el).backgroundImage)).toContain("gradient");
+    await capture(page, "translucent-" + mode);
+  });
 
 test("矮窗口里更多开着，对话还有地方", async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 640 });
   await sample(page, { layout: { menu: { order: [], more: [], open: true } } });
   await page.goto("/");
-  await expect(line(page, "设置")).toBeVisible();
+  await expect(line(page, "运行")).toBeVisible();
   expect(await page.locator(".hm-tree-list").evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(120);
   await still(page);
   const room = () => page.locator(".hm-tree-list").evaluate(el => el.clientHeight);
@@ -326,8 +356,8 @@ test("矮窗口里更多开着，对话还有地方", async ({ page }) => {
   await capture(page, "short");
   await (await tools(page)).getByRole("button", { name: "在对话里找" }).click();
   expect(await room(), "查找对话时仍能读到列表").toBeGreaterThanOrEqual(96);
-  await line(page, "设置").focus();
-  await expect(line(page, "设置")).toBeInViewport({ratio:0.98});
+  await line(page, "运行").focus();
+  await expect(line(page, "运行")).toBeInViewport({ratio:0.98});
   expect(await room()).toBeGreaterThanOrEqual(96);
   await capture(page, "short-search");
 });

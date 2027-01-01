@@ -92,7 +92,7 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
   await expect(pointers).toBeChecked();
   await colour(page, "#FFFAF0");
   await expect(page.locator(".hm-nav a").first()).toHaveCSS("cursor", "pointer");
-  await expect(page.locator(".sb").first()).toHaveCSS("backdrop-filter", /blur/);
+  await expect(page.locator(".sh-frame").first(), "整条左栏是一块渐变").toHaveCSS("background-image", /gradient/);
   await page.goto("/projects");
   await expect(control(page, "heading", "项目")).toHaveCSS("color", "rgb(34, 25, 50)");
   await expect(control(page, "heading", "项目")).toHaveCSS("font-family", /Georgia/);

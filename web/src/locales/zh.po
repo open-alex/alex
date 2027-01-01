@@ -10442,10 +10442,6 @@ msgstr "打开自动检查"
 msgid "打开设备 {device}"
 msgstr "打开设备 {device}"
 
-#: src/components/shell/Frame.tsx
-msgid "打开设置"
-msgstr "打开设置"
-
 #: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "打开这条对话"

@@ -4,7 +4,7 @@ import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { api, type FeishuRuntimeStatus, type HarnessUsage } from "@/api/client";
 import { useAlex } from "@/api/meet";
 import { useSignedIn } from "@/api/webAccess";
@@ -111,7 +111,7 @@ function feishuTrouble(at?: FeishuRuntimeStatus) {
 
 /** 左栏最下面：头像里是外观和退出登录，旁边是这一天用了多少。 */
 function Dock({ lost }: { lost: boolean }) {
-  const [, navigate] = useLocation();
+  const [pathname, navigate] = useLocation();
   const theme = useTheme();
   const look = useSignedIn() ? t`外观和退出登录` : t`外观`;
   const me = useRef<HTMLButtonElement>(null), use = useRef<HTMLButtonElement>(null);
@@ -135,7 +135,7 @@ function Dock({ lost }: { lost: boolean }) {
         <Mark tone={lost ? "warn" : "good"} /><span className="ell">{used ? t`24 小时 ${many(input + sum("output_tokens"))}` : t`24 小时 —`}{kept !== undefined && t` · 缓存 ${kept}%`}</span>
       </button>
       <button ref={me} type="button" className="ibtn" aria-haspopup="menu" aria-expanded={open === "look"} aria-label={look} title={look} onClick={() => setOpen(open === "look" ? undefined : "look")}><Icon name="user" /></button>
-      <button type="button" className="ibtn" aria-label={t`打开设置`} title={t`设置`} onClick={() => navigate("/settings")}><Icon name="gear" /></button>
+      <Link href="/settings" className="ibtn" aria-label={t`设置`} title={t`设置`} aria-current={pageAt(pathname).path === "/settings" ? "page" : undefined}><Icon name="gear" /></Link>
       <Menu open={open === "look"} onClose={close} anchor={me} title={look}>
         {themes.map(([to, name, icon]) => <Item key={to} icon={icon} name={name} on={theme === to} onPick={() => {
           setTheme(to);

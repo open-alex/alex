@@ -102,6 +102,7 @@ export const states = (page) => page.getByRole("radiogroup", { name: "按状态�
 const shown = (page, name) => states(page).and(page.getByRole("radio", { name: new RegExp("^" + name) }));
 /** 只看这一类。 */
 export async function only(page, name) {
+  await shut(page); // 「筛选和分组」还开着就挡在这四类前面
   const one = shown(page, name);
   if ((await one.getAttribute("aria-checked")) !== "true") await one.click();
 }

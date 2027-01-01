@@ -78,11 +78,13 @@ export function arranged(menu?: { order: string[]; more: string[] }): string[] {
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
 }
 
-/** 桌面的菜单不列对话。挪完以后它还跟在原来那一项后面，手机上的顺序不变。 */
-export const listed = (list: string[]) => list.filter((path) => path !== TALKS);
+/** 桌面的菜单不列对话和设置：对话是下面那棵树，设置是左下角一直在的齿轮。挪完以后它们还跟在原来那一项后面，手机上的顺序不变。 */
+const ELSEWHERE = [TALKS, SETTINGS];
+export const listed = (list: string[]) => list.filter((path) => !ELSEWHERE.includes(path));
 export function relisted(next: string[], was: string[]) {
-  const after = was[was.indexOf(TALKS) - 1];
-  return next.flatMap((path) => (path === after ? [path, TALKS] : [path]));
+  const whole = [...next];
+  was.forEach((path, i) => ELSEWHERE.includes(path) && !whole.includes(path) && whole.splice(whole.indexOf(was[i - 1]!) + 1, 0, path));
+  return whole;
 }
 
 /** 总台一直留在菜单里。 */

@@ -274,6 +274,8 @@ export async function capture(page, name) {
 
 /** 桌面左栏菜单里的一项，写名字或者地址。收在「更多」里的先打开。 */
 export async function inMenu(page, to) {
+  // 设置是左下角的齿轮，菜单里不再列一遍。
+  if (["设置", "/settings"].includes(to)) return page.locator('.sb-dock a[href="/settings"]');
   const nav = page.locator(".hm-nav"), link = to.startsWith("/") ? nav.locator(`a[href="${to}"]`) : nav.locator("a").filter({ hasText: new RegExp(`^${to}\\d*$`) });
   if (await link.evaluate((el) => !!el.closest("[inert]"))) {
     await nav.locator(".hm-nav-more").click();
@@ -298,7 +300,7 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", ...(panel.page().viewportSize().width < 768 ? ["对话"] : []), "事项", "项目", "知识库", "设备", "自动化", "运行", "设置"];
+  const names = ["总台", ...(panel.page().viewportSize().width < 768 ? ["对话"] : []), "事项", "项目", "知识库", "设备", "自动化", "运行", ...(panel.page().viewportSize().width < 768 ? ["设置"] : [])];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
