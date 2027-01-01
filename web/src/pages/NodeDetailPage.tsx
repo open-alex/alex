@@ -342,7 +342,7 @@ export function NodeDetailPage() {
                 <CardHeader
                   title={t`AI 执行器`}
                   description={t`点击卡片查看熔断状态与完整模型目录。`}
-                  action={<Link href="/models" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`模型配置`}</Link>}
+                  action={<Link href="/settings?section=executors" className="text-[12px] text-[var(--working-fg)] no-underline hover:underline">{t`模型配置`}</Link>}
                 />
                 <CardContent>
                   {(node.Harnesses ?? []).length === 0 ? (

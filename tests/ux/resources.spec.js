@@ -226,8 +226,8 @@ test("配对命令、自定义 Hub、备选安装、刷新和重新打开", asyn
   await expect(dialog.locator('[data-pair-state="waiting"]')).toBeVisible();
 });
 
-test("模型矩阵按权限和推理切换、刷新、目录筛选与无结果", async ({ page }) => {
-  await page.goto("/models");
+test("执行器对照按权限和推理切换、刷新、目录筛选与无结果", async ({ page }) => {
+  await page.goto("/settings?section=executors");
   const refresh = page.waitForResponse(/refresh-catalog/);
   await button(page, "全部设备刷新").click();
   expect((await refresh).ok()).toBeTruthy();
@@ -248,45 +248,46 @@ test("模型矩阵按权限和推理切换、刷新、目录筛选与无结果",
 });
 
 test("缺少执行器时不会展示其他执行器的默认模型", async ({ page }) => {
-  await page.goto("/models");
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  const unavailable = page.getByRole("button", { name: /最强推理 frontier/ });
+  await page.goto("/settings?section=tiers");
+  const unavailable = page.locator("[data-tier-row=frontier]");
   await expect(unavailable).toContainText("暂无可用");
   await expect(unavailable).not.toContainText("fake-default");
-  await unavailable.click();
+  await button(unavailable, "编辑最强推理").click();
   await expect(page.locator("[data-tier-candidate]").first()).not.toContainText("fake-default");
 });
 
 test("档位自定义模型、备用增删排序、限定设备、持久化", async ({ page, request }) => {
-  await page.goto("/models");
-  await button(page, "管理备用模型").click();
+  await page.goto("/settings?section=tiers");
+  await button(page, "编辑日常主力").click();
   await page.getByPlaceholder("例如：日常主力").fill("回归专用");
   await page.getByPlaceholder("说明适合哪类任务").fill("测试优先级");
-  await page.getByLabel("搜索候选 #1 的模型").fill("qa-fake");
-  await page.getByRole("button", { name: /使用自定义 ID/ }).click();
+  await button(page, "展开候选 1").click();
+  await page.getByLabel("搜索模型").fill("qa-fake");
+  await page.getByRole("option", { name: "使用自定义: qa-fake" }).click();
   await page.getByText("自动选择设备", { exact: true }).click();
   await button(page, "添加备用").click();
   await page.locator('[data-tier-candidate="1"]').getByRole("button", { name: "上移" }).click();
-  await page.locator('[data-tier-candidate="0"]').getByRole("button", { name: "删除候选" }).click();
+  await page.locator('[data-tier-candidate="0"]').getByRole("button", { name: /更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "删除候选" }).click();
   await button(page, "保存档位").click();
   await expect(button(page, "保存档位")).toHaveCount(0);
   await page.reload();
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  await expect(page.getByRole("button", { name: /回归专用 workhorse/ })).toContainText("qa-fake");
+  await expect(page.locator("[data-tier-row=workhorse]")).toContainText("回归专用");
+  await expect(page.locator("[data-tier-row=workhorse]")).toContainText("qa-fake");
   const tiers = (await (await request.get("/api/v1/tiers")).json()).tiers;
   const tier = tiers.find((t) => t.id === "workhorse");
   expect(tier.candidates).toHaveLength(1);
   expect(tier.candidates[0].allowed_node_ids).toEqual([(await nodes(request))[0].ID]);
-  await button(page, "管理备用模型").click();
+  await button(page, "编辑回归专用").click();
   await button(page, "取消").click();
   await expect(button(page, "保存档位")).toHaveCount(0);
 });
 
 test("改变默认档位、切换执行器后总台跟随新选择", async ({ page, request }) => {
-  await page.goto("/models");
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  await page.locator('[data-tier-row="fast"]').click();
+  await page.goto("/settings?section=tiers");
+  await button(page, "编辑便宜快速").click();
   await page.getByText("设为默认档位", { exact: true }).click();
+  await button(page, "展开候选 1").click();
   await page.getByRole("combobox", { name: "候选 #1 执行器" }).click();
   await page.getByRole("option", { name: /Fake/ }).click();
   await button(page, "保存档位").click();

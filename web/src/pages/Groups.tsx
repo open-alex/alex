@@ -28,7 +28,7 @@ export function CannotAnswer({ groups: { problem, his_alone } }: { groups: Group
   return (
     <>
       {problem && (
-        <p role="alert" className={notice}>{t`现在哪个群都不回答：${problem}`} <Link href="/models" className={linkClass}>{t`去开分类器`}</Link></p>
+        <p role="alert" className={notice}>{t`现在哪个群都不回答：${problem}`} <Link href="/settings?section=judge" className={linkClass}>{t`去开分类器`}</Link></p>
       )}
       {where && (
         <p role="status" className={notice}>{t`${where} 上的 Claude 没有能用来回答别人的登录，存在系统钥匙串里的读不到。在那台设备上运行 claude setup-token，把得到的 token 设成设备程序的环境变量 CLAUDE_CODE_OAUTH_TOKEN。没设之前由 Codex 来答，选了仓库的机器人档案答不了。`}</p>

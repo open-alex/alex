@@ -29,10 +29,6 @@ msgstr " · the scan did not cover every directory"
 msgid " · 离线"
 msgstr " · offline"
 
-#: src/components/models/ExecSheet.tsx
-msgid " · 默认"
-msgstr " · default"
-
 #. placeholder {0}: commandSummary.failed
 #: src/components/chat/WorktreeDrawer.tsx
 msgid " / {0} 失败"
@@ -62,11 +58,15 @@ msgstr ", "
 msgid "，下次最早 {0}"
 msgstr ", next run no earlier than {0}"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/tiers.tsx
+msgid "，另有 {more} 个备用"
+msgstr ", and {more} more in reserve"
+
+#: src/pages/settings/judge.tsx
 msgid "，只给建议"
 msgstr ". Suggestions only"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "，已通过"
 msgstr ". Passed"
 
@@ -111,10 +111,13 @@ msgstr "(the read-only bootstrap download token was revoked too)"
 msgid "（有改动）"
 msgstr " (modified)"
 
-#: src/components/models/ModelDefaults.tsx
 #: src/pages/DeviceSelect.tsx
 msgid "（离线）"
 msgstr "(offline)"
+
+#: src/components/models/ExecSheet.tsx
+msgid "（默认）"
+msgstr " (default)"
 
 #. placeholder {0}: x.key
 #. placeholder {1}: many(x.tokens)
@@ -130,11 +133,6 @@ msgstr "{0} · {1} tokens ({2} cached) · {3} records{4}"
 #: src/components/shell/Frame.tsx
 msgid "{0} · {1} 条记录"
 msgstr "{0} · {1, plural, one {{1} record} other {{1} records}}"
-
-#. placeholder {0}: nh.Version || "ready"
-#: src/components/models/ExecSheet.tsx
-msgid "{0} · {catCount} 模型"
-msgstr "{0} · {catCount, plural, one {{catCount} model} other {{catCount} models}}"
 
 #. placeholder {0}: c.Ref.Kind
 #: src/pages/settings/connections.tsx
@@ -206,6 +204,11 @@ msgstr "{0} tokens"
 msgid "{0} 上线"
 msgstr "Went live {0}"
 
+#. placeholder {0}: list.length
+#: src/components/models/TierSheet.tsx
+msgid "{0} 个"
+msgstr "{0}"
+
 #. placeholder {0}: item.Tools.length
 #. placeholder {1}: granted(item)
 #: src/pages/settings/connections.tsx
@@ -250,6 +253,11 @@ msgstr "{0} plugins"
 msgid "{0} 个改动文件"
 msgstr "{0, plural, one {{0} changed file} other {{0} changed files}}"
 
+#. placeholder {0}: cat?.models?.length ?? 0
+#: src/components/models/ExecSheet.tsx
+msgid "{0} 个模型"
+msgstr "{0} models"
+
 #. placeholder {0}: locations.length
 #: src/pages/RepositoryTreeView.tsx
 msgid "{0} 个目录"
@@ -274,6 +282,11 @@ msgstr "Asks you if still no progress by {0}"
 #: src/pages/KnowledgePatrol.tsx
 msgid "{0} 件办完的事等着写"
 msgstr "{0} finished matters are waiting to be written up"
+
+#. placeholder {0}: new Date(left).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+#: src/components/models/ExecSheet.tsx
+msgid "{0} 再试"
+msgstr "tries again at {0}"
 
 #. placeholder {0}: Math.floor(seconds / 60)
 #. placeholder {1}: seconds % 60
@@ -301,7 +314,7 @@ msgstr "{0} sentences were not written by you and do not count"
 #. placeholder {1}: trial.right
 #. placeholder {2}: trial.wrong_stops
 #. placeholder {3}: trial.ms < 1000 ? t`${trial.ms} 毫秒` : t`${(trial.ms / 1000).toFixed(1)} 秒`
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{0} 句对 {1} 句 · 误停 {2} · 一般 {3}"
 msgstr "{1} of {0} correct · {2} wrong stops · typically {3}"
 
@@ -376,11 +389,6 @@ msgstr "back {0}"
 msgid "{0} 成 · {1} 败"
 msgstr "{0} done · {1} failed"
 
-#. placeholder {0}: harnessDisplayName(harness)
-#: src/components/models/ExecSheet.tsx
-msgid "{0} 执行器详情"
-msgstr "{0} executor details"
-
 #. placeholder {0}: issues.map((n) => n.Name).join("、")
 #: src/pages/RepositoriesPage.tsx
 msgid "{0} 扫描不完整，查看详情"
@@ -450,13 +458,7 @@ msgstr "{0} acceptance criteria not checked"
 msgid "{0} 查还是改"
 msgstr "Whether {0} reads or changes"
 
-#. placeholder {0}: cat?.supported_efforts?.length ?? 0
-#: src/pages/ModelsPage.tsx
-msgid "{0} 档强度"
-msgstr "{0, plural, one {{0} effort level} other {{0} effort levels}}"
-
 #. placeholder {0}: cat?.models?.length ?? 0
-#: src/pages/ModelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "{0} 模型"
 msgstr "{0, plural, one {{0} model} other {{0} models}}"
@@ -473,7 +475,7 @@ msgstr "{0} load per core"
 
 #. placeholder {0}: r.ms
 #. placeholder {0}: trial.ms
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{0} 毫秒"
 msgstr "{0} ms"
 
@@ -511,7 +513,7 @@ msgstr "{0} direct message to the bot, account <0>{1}</0>"
 #. placeholder {0}: (trial.ms / 1000).toFixed(1)
 #. placeholder {0}: Math.max(1, Math.round(ms / 1000))
 #: src/components/home/Ran.tsx
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{0} 秒"
 msgstr "{0} s"
 
@@ -539,6 +541,11 @@ msgstr "sampled {0}"
 #: src/components/home/DeskList.tsx
 msgid "{0} 项操作"
 msgstr "{0} actions"
+
+#. placeholder {0}: harnessDisplayName(harness)
+#: src/components/models/ExecSheet.tsx
+msgid "{0} 默认型号"
+msgstr "Default model of {0}"
 
 #. placeholder {0}: time(crossed.trace! * 60)
 #. placeholder {1}: crossed.title
@@ -657,6 +664,11 @@ msgstr "Changed {0}"
 msgid "{0}的设置"
 msgstr "{0} settings"
 
+#. placeholder {0}: formatRelativeTime(cat.updated_at)
+#: src/components/models/ExecSheet.tsx
+msgid "{0}读到"
+msgstr "read {0}"
+
 #: src/pages/health/RunPage.tsx
 msgid "{age} 秒前采样"
 msgstr "sampled {age} s ago"
@@ -729,14 +741,6 @@ msgstr "Models: {count}"
 #: src/pages/RepositoryTreeView.tsx
 msgid "{count} 台设备"
 msgstr "{count, plural, one {{count} device} other {{count} devices}}"
-
-#: src/pages/ModelsPage.tsx
-msgid "{count} 模型"
-msgstr "{count, plural, one {{count} model} other {{count} models}}"
-
-#: src/pages/ModelsPage.tsx
-msgid "{count} 模型（缓存）"
-msgstr "{count, plural, one {{count} model} other {{count} models}} (cached)"
 
 #: src/pages/health/Daily.tsx
 msgid "{count} 次"
@@ -857,6 +861,10 @@ msgstr "{ms} ms"
 #: src/pages/settings/market.tsx
 msgid "{n} 个服务等你同意"
 msgstr "{n} services need your OK"
+
+#: src/pages/settings/executors.tsx
+msgid "{n} 个模型"
+msgstr "{n} models"
 
 #: src/pages/settings/skills.tsx
 msgid "{n} 个资源文件"
@@ -989,20 +997,20 @@ msgstr "{name} on {node} is out of quota until about {0}"
 msgid "{nonzero} 条退出码非 0"
 msgstr "{nonzero} with a non-zero exit"
 
-#. placeholder {0}: nodes.length
-#. placeholder {1}: models.length
-#: src/components/models/ExecSheet.tsx
-msgid "{onlineInstalled}/{0} 台设备在线可用 · {1} 个模型"
-msgstr "{onlineInstalled}/{0} devices online and available · {1, plural, one {{1} model} other {{1} models}}"
-
 #: src/components/nodes/NodeCapacity.tsx
 msgid "{ram} 内存"
 msgstr "{ram} RAM"
 
-#. placeholder {0}: onlineNodes.length
-#: src/pages/ModelsPage.tsx
-msgid "{readyOnline}/{0} 就绪"
-msgstr "{readyOnline}/{0} ready"
+#. placeholder {0}: nodes.length
+#. placeholder {1}: models.length
+#: src/components/models/ExecSheet.tsx
+msgid "{ready}/{0} 台设备在线可用 · {1} 个模型"
+msgstr "Ready on {ready}/{0} devices · {1} models"
+
+#. placeholder {0}: online.length
+#: src/pages/settings/executors.tsx
+msgid "{ready}/{0} 就绪"
+msgstr "{ready}/{0} ready"
 
 #: src/components/chat/Process.tsx
 msgid "{refused} 次不允许"
@@ -1016,7 +1024,7 @@ msgstr "{restored} scheduled tasks came from a backup and stay paused"
 msgid "{review} 条待确认"
 msgstr "{review} to review"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{score}，停任务前先问你"
 msgstr "{score}; asks you before it stops a task"
 
@@ -1060,17 +1068,17 @@ msgstr "{title}: more actions"
 msgid "{until} 前有效，不点就不看"
 msgstr "Open until {until}. Nothing is read unless you allow it"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{what}，会发到你内网里的另一台机器。{chats}"
 msgstr "{what}, sent to another machine on your home network. {chats}"
 
 #. placeholder {0}: new URL(c.endpoint).hostname
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{what}，会发到外部服务 {0}。{chats}"
 msgstr "{what}, sent to the external service {0}. {chats}"
 
 #. placeholder {0}: harnessDisplayName(c.harness)
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "{what}，会发给 {0} 的模型服务，占用你的订阅额度。每句约 2 到 5 秒。{commits}"
 msgstr "{what}, sent to {0}’s model service and counted against your subscription quota. About 2 to 5 seconds per sentence. {commits}"
 
@@ -1377,7 +1385,7 @@ msgstr "Alex filed it under “{0}” by its content. This only changes where it
 msgid "Alex 放在这里"
 msgstr "Alex put it here"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "Alex 替项目提交前，你就那处改动说过的话、你说之前那段回答的末尾和改到的文件名也会发去，看你是不是要先别提交。"
 msgstr "Before Alex commits for a project, what you said about that change, the end of the answer you said it after and the names of the changed files go there too, to tell whether you want it held back."
 
@@ -1426,19 +1434,9 @@ msgstr "The App Secret is stored encrypted on the computer Alex runs on. It is n
 msgid "Claude Code 和 Codex 能按需查找已授权的工具，agy 和 Pi 暂不支持。群聊只能用你在对应机器人档案里另选的只读工具。"
 msgstr "Claude Code and Codex can find authorized tools on demand. agy and Pi do not support this yet. Group chats can only use read-only tools you also select in their profile."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "Claude 或 Codex"
 msgstr "Claude or Codex"
-
-#: src/components/models/modelUtils.ts
-#: src/pages/ModelsPage.tsx
-msgid "CLI 默认"
-msgstr "CLI default"
-
-#. placeholder {0}: cat.default_effort
-#: src/components/models/TierSheet.tsx
-msgid "CLI 默认: {0}"
-msgstr "CLI default: {0}"
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "Git 仓库"
@@ -1723,10 +1721,10 @@ msgstr "Didn't work last time"
 msgid "上次连上时，程序是 {at} 启动的"
 msgstr "Program running since {at} when last connected"
 
-#: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Tree.tsx
+#: src/pages/settings/judge.tsx
 msgid "上移"
 msgstr "Move up"
 
@@ -1819,10 +1817,10 @@ msgstr "Next check {0}"
 msgid "下次需要远程升级时，先在那台设备上运行 alex node install --allow-update，总台地址要是 HTTPS。"
 msgstr "To upgrade it from here next time, first run alex node install --allow-update on that device. The Hub address has to be HTTPS."
 
-#: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/Tree.tsx
+#: src/pages/settings/judge.tsx
 msgid "下移"
 msgstr "Move down"
 
@@ -1961,11 +1959,16 @@ msgstr "Send to {node} without the project"
 msgid "不归项目"
 msgstr "No project"
 
+#: src/pages/settings/executors.tsx
+msgid "不想用的从这里移除，所有设备都不再用它接新任务"
+msgstr "Remove what you do not want to use. No device will take new work with it"
+
 #: src/components/TriggerDrawer.tsx
 msgid "不指定"
 msgstr "None"
 
-#: src/components/models/ModelDefaults.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/settings/tiers.tsx
 msgid "不支持"
 msgstr "Not supported"
 
@@ -2121,7 +2124,6 @@ msgstr "Personal Feishu archive"
 msgid "中"
 msgstr "Medium"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "中 (medium)"
 msgstr "Medium (medium)"
@@ -2169,22 +2171,17 @@ msgstr "The main database is always synced to another place"
 msgid "主机器人进了群，这里却没有？"
 msgstr "The main bot is in a group that is not listed here?"
 
-#: src/components/models/ClassifierPanel.tsx
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/judge.tsx
 msgid "主选"
 msgstr "First choice"
 
-#: src/components/models/TierSheet.tsx
-msgid "主选 #1"
-msgstr "First choice #1"
-
 #: src/components/models/modelUtils.ts
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "主选可用"
 msgstr "First choice available"
 
-#. placeholder {0}: describe(preview.candidate)
-#: src/components/models/ModelDefaults.tsx
+#. placeholder {0}: describe(now.candidate)
+#: src/pages/settings/tiers.tsx
 msgid "主选暂不可用，预计使用备用模型 {0}"
 msgstr "First choice unavailable. Expected fallback is {0}"
 
@@ -2451,14 +2448,6 @@ msgstr "Looks only at metadata of repositories used by sessions within your home
 msgid "仅此机器人"
 msgstr "Only this bot"
 
-#: src/components/models/ClassifierPanel.tsx
-msgid "仅用本机分类器比较同一私人入口中最多 10 条对话的标题、首句和结论。归类只影响显示。"
-msgstr "Only a classifier on this computer compares titles, first messages and conclusions from up to 10 conversations in the same private channel. Grouping only affects the display."
-
-#: src/components/models/ClassifierPanel.tsx
-msgid "仅用本机分类器阅读本轮问题和回复，区分等你、没做完、待你看和问答。可能漏掉需要你决定的事，不会标记完成。"
-msgstr "A classifier on this computer reads the question and reply to group items by what needs your attention. It can miss decisions. It never marks work complete."
-
 #: src/pages/PersonalFeishu.tsx
 msgid "仅直接回复这条消息"
 msgstr "Direct replies to this message only"
@@ -2565,6 +2554,19 @@ msgstr "Branched from here in “{0}”"
 #: src/pages/RepositoryTreeView.tsx
 msgid "从「{0}」解除「{1}」的关联？"
 msgstr "Unlink “{1}” from “{0}”?"
+
+#: src/pages/settings/judge.tsx
+msgid "从上往下用，前一个用不了就换下一个"
+msgstr "Tried from the top. If one cannot be used, the next takes over"
+
+#: src/pages/settings/tiers.tsx
+msgid "从上往下试，限流或离线时换下一个"
+msgstr "Tried from the top. When one is limited or offline, the next takes over"
+
+#. placeholder {0}: tier.id
+#: src/components/models/TierSheet.tsx
+msgid "从上往下试，限流或离线时换下一个。在命令行里写作 {0}。"
+msgstr "Tried from the top. When one is limited or offline, the next takes over. On the command line it is called {0}."
 
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
@@ -2765,6 +2767,10 @@ msgstr "Task details"
 msgid "会从你的目录里删掉这 {0} 个："
 msgstr "Deletes these {0} from your directory:"
 
+#: src/pages/settings/judge.tsx
+msgid "会先问你"
+msgstr "Asks you first"
+
 #. placeholder {0}: diff?.worktree_path
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "会删掉 <0>{0}</0>，你的目录不动。副本独有的改动或提交会保留，除非勾选下方选项。"
@@ -2832,6 +2838,10 @@ msgstr "Session ID"
 msgid "会话首条命中"
 msgstr "Hits on the first"
 
+#: src/pages/settings/tiers.tsx
+msgid "会跳过已移除的"
+msgstr "skips what was removed"
+
 #: src/components/results/ResultDetail.tsx
 msgid "会送到做它的那条对话，接着改"
 msgstr "Goes to the conversation that made it"
@@ -2852,10 +2862,6 @@ msgstr "The device disconnected during the transfer."
 msgid "估 {amount}"
 msgstr "Est. {amount}"
 
-#: src/pages/ModelsPage.tsx
-msgid "估算"
-msgstr "Estimate"
-
 #: src/components/chat/ContextUsageRing.tsx
 msgid "估算消耗"
 msgstr "Estimated cost"
@@ -2868,7 +2874,6 @@ msgstr "Estimated cost"
 msgid "低"
 msgstr "Low"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "低 (low)"
 msgstr "Low (low)"
@@ -2970,7 +2975,7 @@ msgstr "You changed your mind"
 msgid "你改了主意，没有执行"
 msgstr "You changed your mind, so it was not run"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "你改到了别处"
 msgstr "You moved it elsewhere"
 
@@ -3085,7 +3090,7 @@ msgstr "You said: {0}"
 msgid "你说的：「{0}」"
 msgstr "You said: “{0}”"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "你说的这句，设备的名字和标签、项目的名字，加上最近 8 条对话的标题和最后一问一答（各取开头 160 字）"
 msgstr "What you say, the names and labels of your devices, the names of your projects, and the titles and last question and answer of the 8 latest chats (the first 160 characters of each)"
 
@@ -3094,7 +3099,7 @@ msgid "你还没有在这件事里说过话"
 msgstr "You have not said anything here yet"
 
 #. placeholder {0}: CHOICES[r.picked] ?? r.picked
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "你选了{0}"
 msgstr "You chose {0}"
 
@@ -3106,7 +3111,7 @@ msgstr "Start it directly with <0>~/.local/bin/alex</0> so a new terminal that h
 msgid "使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。"
 msgstr "Use comma-separated key=value. Routing and candidate chains can match devices by label."
 
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "使用备用模型"
 msgstr "Using a fallback"
 
@@ -3123,12 +3128,8 @@ msgstr "Reads the market with the Git credentials of the chosen device."
 msgid "使用手形光标"
 msgstr "Use pointer cursors"
 
-#. placeholder {0}: (modelSearch[idx] ?? "").trim()
-#: src/components/models/TierSheet.tsx
-msgid "使用自定义 ID: {0}"
-msgstr "Use custom ID: {0}"
-
 #: src/components/chat/Composer.tsx
+#: src/components/models/TierSheet.tsx
 msgid "使用自定义: {id}"
 msgstr "Use custom: {id}"
 
@@ -3202,7 +3203,6 @@ msgstr "What it is based on"
 msgid "便宜快速"
 msgstr "Quick and cheap"
 
-#: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ModelDefaults.tsx
 #: src/components/results/ResultDetail.tsx
 #: src/components/TriggerDrawer.tsx
@@ -3210,12 +3210,9 @@ msgstr "Quick and cheap"
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/ProjectSpares.tsx
+#: src/pages/settings/judge.tsx
 msgid "保存"
 msgstr "Save"
-
-#: src/components/models/TierSheet.tsx
-msgid "保存中…"
-msgstr "Saving…"
 
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后，在这里扫码建机器人。"
@@ -3226,10 +3223,6 @@ msgstr "Save first, then scan a code here to make the bot."
 #: src/pages/ProfileEditor.tsx
 msgid "保存以后和「{0}」用同一份，改哪边两边都变。"
 msgstr "Once saved, it shares this with “{0}”. A change on either side changes both."
-
-#: src/components/models/ModelDefaults.tsx
-msgid "保存例外"
-msgstr "Save exceptions"
 
 #: src/pages/ProjectForm.tsx
 msgid "保存关联"
@@ -3335,10 +3328,6 @@ msgstr "Retained for {0} days"
 msgid "保留原对话。保存后可从事项继续执行，不会自动发送消息。"
 msgstr "Keeps the original chat. After saving you can continue from the mission; no message is sent automatically."
 
-#: src/components/models/ModelDefaults.tsx
-msgid "保留原有选择和设备限制。分类器与独立审查使用各自的设置。"
-msgstr "Existing choices and device limits are kept. The classifier and independent review have their own settings."
-
 #: src/pages/MissionsPage.tsx
 msgid "保留原目标和约束。保存新版本后需要重新确认验收条件。"
 msgstr "The original goal and constraints are kept. After saving a new version, confirm the acceptance criteria again."
@@ -3388,51 +3377,43 @@ msgstr "Revised goal"
 msgid "倒过来排"
 msgstr "Reverse order"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/components/models/TierSheet.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选"
 msgstr "Candidate"
 
-#. placeholder {0}: idx + 1
+#. placeholder {0}: i + 1
 #: src/components/models/TierSheet.tsx
 msgid "候选 #{0} 执行器"
 msgstr "Candidate #{0} executor"
 
-#. placeholder {0}: idx + 1
-#: src/components/models/TierSheet.tsx
-msgid "候选 #{0} 推理强度"
-msgstr "Candidate #{0} effort"
-
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} Key"
 msgstr "Candidate #{n} key"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} 地址"
 msgstr "Candidate #{n} URL"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} 执行器"
 msgstr "Candidate #{n} executor"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} 推理强度"
 msgstr "Candidate #{n} effort"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} 模型"
 msgstr "Candidate #{n} model"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} 模型名"
 msgstr "Candidate #{n} model name"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "候选 #{n} 用什么"
 msgstr "Candidate #{n} uses"
-
-#: src/components/models/TierSheet.tsx
-msgid "候选链（主选 → 备用）"
-msgstr "Candidate chain (first choice → fallback)"
 
 #: src/components/shell/pages.ts
 msgid "偏好"
@@ -3446,6 +3427,10 @@ msgstr "Suggested preferences and memories are confirmed, edited and forgotten i
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别 · {0}"
 msgstr "Spotting preferences · {0}"
+
+#: src/pages/settings/executors.tsx
+msgid "做不到，按这个来"
+msgstr "Not possible, this is used instead"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/results/ResultDetail.tsx
@@ -3599,6 +3584,10 @@ msgstr "Disable marketplace"
 msgid "停用扩展"
 msgstr "Turn off extension"
 
+#: src/components/models/ExecSheet.tsx
+msgid "停用范围"
+msgstr "What gets paused"
+
 #: src/components/nodes/NodeRestart.tsx
 msgid "允不允许远程升级，沿用它原来的设置。"
 msgstr "Whether remote upgrades are allowed stays as it was."
@@ -3661,6 +3650,10 @@ msgstr "Held back and not sent yet"
 msgid "先停着"
 msgstr "On hold"
 
+#: src/pages/settings/judge.tsx
+msgid "先关掉分类器"
+msgstr "Turn the classifier off first"
+
 #: src/components/topics/TopicMenu.tsx
 msgid "先列最近的 {FIRST} 件，别的在上面搜"
 msgstr "The {FIRST} latest are listed. Search above for the rest."
@@ -3672,6 +3665,10 @@ msgstr "Scan a device on the Repositories page first"
 #: src/components/Meet.tsx
 msgid "先到这里"
 msgstr "Stop here"
+
+#: src/pages/settings/judge.tsx
+msgid "先加一个候选，再开启。"
+msgstr "Add a candidate first, then turn it on."
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "先在目标机器停止 Alex Node 进程，再执行以下命令清理本地目录："
@@ -3688,6 +3685,10 @@ msgstr "Install first, then pair"
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "先审查脚本再运行 / 代理与证书说明"
 msgstr "Review the script before running / proxy and certificate notes"
+
+#: src/pages/settings/judge.tsx
+msgid "先开启分类器"
+msgstr "Turn the classifier on first"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Ways.tsx
@@ -3757,12 +3758,12 @@ msgstr "Select all {0}"
 msgid "全选可导入仓库"
 msgstr "Select all importable repositories"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/KnowledgePage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProjectsPage.tsx
 #: src/pages/RepositoriesPage.tsx
+#: src/pages/settings/executors.tsx
 msgid "全部"
 msgstr "All"
 
@@ -3806,6 +3807,7 @@ msgstr "All alerts {0}"
 msgid "全部在线"
 msgstr "All online"
 
+#: src/components/models/ExecSheet.tsx
 #: src/components/shell/Tree.tsx
 msgid "全部展开"
 msgstr "Expand all"
@@ -3813,6 +3815,10 @@ msgstr "Expand all"
 #: src/pages/AutomationsPage.tsx
 msgid "全部恢复"
 msgstr "Resume all"
+
+#: src/components/models/CatalogDialog.tsx
+msgid "全部执行器"
+msgstr "All executors"
 
 #: src/components/shell/Tree.tsx
 msgid "全部收起"
@@ -3849,7 +3855,8 @@ msgid "全部设备"
 msgstr "All devices"
 
 #: src/components/models/ExecSheet.tsx
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/SettingsPage.tsx
 msgid "全部设备刷新"
 msgstr "Refresh all devices"
 
@@ -3878,11 +3885,6 @@ msgstr "In total"
 msgid "共 {0} 个"
 msgstr "Total: {0}"
 
-#. placeholder {0}: filtered.length
-#: src/components/models/CatalogDialog.tsx
-msgid "共 {0} 个模型"
-msgstr "Models: {0}"
-
 #: src/pages/NodeDetailPage.tsx
 msgid "共 {totalModels} 个模型"
 msgstr "{totalModels, plural, one {{totalModels} model} other {{totalModels} models}} in total"
@@ -3900,6 +3902,10 @@ msgstr "Closed {0} tabs"
 #: src/pages/settings/profile.tsx
 msgid "关于你"
 msgstr "About you"
+
+#: src/components/models/TierSheet.tsx
+msgid "关掉后，只在勾选的设备上用它"
+msgstr "When off, it is only used on the devices you tick"
 
 #: src/pages/settings/profile.tsx
 msgid "关掉后哪里都不带，已有记录保留。"
@@ -3924,6 +3930,10 @@ msgstr "Close this side conversation"
 #: src/pages/Groups.tsx
 msgid "关着"
 msgstr "Closed"
+
+#: src/pages/settings/judge.tsx
+msgid "关着的时候，你说的都接着一天内最后说过的那条，没有就新开。要停任务请点停止或发 /stop，要新开请点「新开一件」或发 /new。"
+msgstr "While it is off, what you say goes on with the conversation you last spoke in within a day, or starts a new one. To stop a task press Stop or send /stop. To start a new one press \"New matter\" or send /new."
 
 #: src/pages/ProfileEditor.tsx
 msgid "关着的时候只讲用的人自己会碰到的：页面、命令、结果和规则。源码、函数、表和内部地址不讲，问到了先来问你。"
@@ -3984,7 +3994,6 @@ msgstr "Linked project"
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/DeskControls.tsx
 #: src/components/look/Menu.tsx
-#: src/components/models/ExecSheet.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/components/nodes/NodeRestart.tsx
@@ -4004,10 +4013,6 @@ msgstr "Linked project"
 #: src/review/main.tsx
 msgid "关闭"
 msgstr "Close"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "关闭 (none)"
-msgstr "Off (none)"
 
 #. placeholder {0}: f.name
 #: src/components/preview/FilePreview.tsx
@@ -4042,23 +4047,9 @@ msgstr "Close the right column"
 msgid "关闭右侧面板"
 msgstr "Close right panel"
 
-#: src/components/models/TierSheet.tsx
-msgid "关闭后可限定此候选仅在勾选的设备上执行。"
-msgstr "When off, this candidate runs only on the devices you tick."
-
 #: src/components/shell/TabStrip.tsx
 msgid "关闭左侧全部"
 msgstr "Close all to the left"
-
-#: src/components/models/ClassifierPanel.tsx
-#: src/components/models/ExecSheet.tsx
-#: src/components/models/TierSheet.tsx
-msgid "关闭抽屉"
-msgstr "Close drawer"
-
-#: src/components/models/ClassifierPanel.tsx
-msgid "关闭时：在哪儿说都接着你一天内最后说过的那条，没有就新开；说了派到哪台也不会照着派；要停任务请点停止或发 /stop，要新开请在首页点「新开一件」，或发 /new。"
-msgstr "When it is off: whatever you say, wherever you say it, goes on with the conversation you last spoke in within a day, or starts a new one; naming a device does not send the work there; to stop a task press Stop or send /stop, and to start afresh press “Start something new” on the front page or send /new."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "关闭目录浏览"
@@ -4279,7 +4270,7 @@ msgstr "{1} of the last {0} records match. Previewing uses no model. History wil
 msgid "最近 {n} 天"
 msgstr "Last {n} days"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "最近 20 次自动归类里已纠正 3 次，自动归类暂停了。现在只给建议。"
 msgstr "Automatic grouping is paused after 3 corrections in the last 20 groups. You'll only see suggestions."
 
@@ -4318,7 +4309,8 @@ msgstr "Checked through {0}. Read {1} records."
 msgid "最近用过"
 msgstr "Recently used"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
 msgid "最近的判断"
 msgstr "Recent decisions"
 
@@ -4344,7 +4336,6 @@ msgstr "Latest turns in a row without usage numbers: {0}. Today’s cost is coun
 msgid "最高"
 msgstr "Max"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "最高 (max)"
 msgstr "Max (max)"
@@ -4381,7 +4372,7 @@ msgstr "Write wait p95"
 msgid "写出来的都在上面，按「继续」就接着做。"
 msgstr "Everything it wrote is above. Continue picks it up from there."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
 
@@ -4442,6 +4433,10 @@ msgstr "Time"
 #: src/pages/settings/skills.tsx
 msgid "出现不支持的目录"
 msgstr "Unsupported directory found"
+
+#: src/components/models/ExecSheet.tsx
+msgid "出错只停那台设备上的这一个执行器，别的照常"
+msgstr "An error only pauses this executor on that device. Everything else goes on"
 
 #: src/review/main.tsx
 msgid "分享"
@@ -4505,7 +4500,8 @@ msgstr "Branch into a new conversation"
 msgid "分类和免打扰只管主动提醒。原对话的回复、定时结果和你特意要求的提醒仍照常发送。"
 msgstr "These preferences only affect proactive alerts. Replies in the original chat, scheduled results and reminders you requested still arrive as usual."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
 msgid "分类器"
 msgstr "Classifier"
 
@@ -4665,12 +4661,9 @@ msgid "删除事项：{title}"
 msgstr "Delete mission: {title}"
 
 #: src/components/models/TierSheet.tsx
+#: src/pages/settings/judge.tsx
 msgid "删除候选"
 msgstr "Delete candidate"
-
-#: src/components/models/ClassifierPanel.tsx
-msgid "删除候选 #{n}"
-msgstr "Delete candidate #{n}"
 
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "删除失败：{errMsg}"
@@ -4748,10 +4741,6 @@ msgstr "expires"
 msgid "到期再提醒一次"
 msgstr "Send a final reminder"
 
-#: src/components/chat/ModelRefused.tsx
-msgid "到模型页改"
-msgstr "Change it on the Models page"
-
 #. placeholder {0}: tr.prompt
 #: src/pages/AutomationsPage.tsx
 msgid "到点去做：{0}"
@@ -4783,11 +4772,14 @@ msgstr "Continues automatically on schedule"
 msgid "到设备上找目录"
 msgstr "Browse a device"
 
+#: src/components/chat/ModelRefused.tsx
+msgid "到设置里改"
+msgstr "Change it in Settings"
+
 #: src/components/LoadLater.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/Daily.tsx
-#: src/pages/ModelsPage.tsx
 #: src/pages/NodeDetailPage.tsx
 msgid "刷新"
 msgstr "Refresh"
@@ -4928,7 +4920,7 @@ msgstr "Skip the rest"
 msgid "办好了"
 msgstr "Done"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "加一个"
 msgstr "Add one"
 
@@ -5061,6 +5053,15 @@ msgstr "Unit"
 #: src/components/kit/chart.tsx
 msgid "单位：{unit}"
 msgstr "Unit: {unit}"
+
+#: src/pages/settings/tiers.tsx
+#: src/pages/SettingsPage.tsx
+msgid "单独指定的地方"
+msgstr "Places with their own choice"
+
+#: src/pages/settings/judge.tsx
+msgid "占用订阅额度"
+msgstr "uses your subscription quota"
 
 #: src/components/nodes/PendingPairLine.tsx
 msgid "即将失效"
@@ -5283,6 +5284,11 @@ msgstr "Refer to native session working directories"
 msgid "又来了 {came} 件"
 msgstr "{came} more came in"
 
+#. placeholder {0}: new URL(c.endpoint).hostname
+#: src/pages/settings/judge.tsx
+msgid "发到 {0}"
+msgstr "sent to {0}"
+
 #: src/components/OwnerAsk.tsx
 msgid "发到群里"
 msgstr "Post to the group"
@@ -5374,7 +5380,6 @@ msgstr "Brought \"{0}\" back"
 #: src/components/MeetPortrait.tsx
 #: src/components/MergeProject.tsx
 #: src/components/MissionActions.tsx
-#: src/components/models/ClassifierPanel.tsx
 #: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
@@ -5575,13 +5580,17 @@ msgstr "Only the copy at <0>{0}</0> will be deleted. Your directory will stay as
 msgid "只在 {0} 前安排下一轮。停止后，已写入的文件会保留。"
 msgstr "New rounds can start only before {0}. Stopping keeps files already written."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "只在 Alex 所在的这台机器上判断，原话不出去。"
 msgstr "Decides only on the machine Alex runs on; your words don’t leave it."
 
 #: src/pages/settings/capability.tsx
 msgid "只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。"
 msgstr "Loaded on demand, and only for supported private-context requests. Personal hooks are never read."
+
+#: src/pages/settings/judge.tsx
+msgid "只在本机判断"
+msgstr "judged on this device only"
 
 #: src/components/TriggerDrawer.tsx
 msgid "只在网页看"
@@ -5671,7 +5680,7 @@ msgstr "Groups can only use tools marked read-only in MCP settings and set to lo
 msgid "只有本人能在网页里打开终端。"
 msgstr "Only the owner can open a terminal on this page."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "只有通过话题测试的本机模型才能自动归类。其他情况只给建议。"
 msgstr "Only a local model that passes the topic test can group automatically. Otherwise, you'll only get suggestions."
 
@@ -5862,14 +5871,10 @@ msgid "可标注"
 msgstr "Can comment"
 
 #: src/pages/health/model.ts
+#: src/pages/settings/judge.tsx
 #: src/pages/settings/system.tsx
 msgid "可用"
 msgstr "Available"
-
-#. placeholder {0}: models.length
-#: src/components/models/ExecSheet.tsx
-msgid "可用模型目录 ({0})"
-msgstr "Available models ({0})"
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "可直接在下方点选探测到的可达地址（命令将实时更新）："
@@ -5934,6 +5939,7 @@ msgstr "New conversation to the right"
 msgid "各执行器会怎么做"
 msgstr "What each executor does"
 
+#: src/components/models/ExecSheet.tsx
 #: src/pages/settings/system.tsx
 #: src/pages/SettingsPage.tsx
 msgid "各设备"
@@ -5943,9 +5949,15 @@ msgstr "Devices"
 msgid "各设备上的叫法不同，派过去时自动换成那台的名字："
 msgstr "Devices name it differently. Each one gets its own name when work is sent there:"
 
+#: src/components/models/CatalogDialog.tsx
+msgid "各设备上的执行器报来的模型和强度。点右边复制 ID。"
+msgstr "Models and efforts reported by the executors on each device. Copy the ID on the right."
+
 #: src/components/models/ExecSheet.tsx
-msgid "各设备安装与熔断状态"
-msgstr "What is installed on each device, and what is paused after failures"
+#: src/components/models/ModelDefaults.tsx
+#: src/components/models/TierSheet.tsx
+msgid "各设备报上来的模型"
+msgstr "Models the devices reported"
 
 #: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
@@ -5993,6 +6005,10 @@ msgstr "Chats of one mission count together"
 #: src/components/results/ResultDetail.tsx
 msgid "同一条对话还做了"
 msgstr "Also from the same conversation"
+
+#: src/pages/settings/executors.tsx
+msgid "同一档，各执行器实际怎么做"
+msgstr "What each executor really does at the same level"
 
 #: src/pages/health/Daily.tsx
 msgid "同一话题至少 2 次以失败结束"
@@ -6128,9 +6144,13 @@ msgstr "There are newer messages below. Back to the latest"
 msgid "含脚本或超过文本长度限制，只按文件读取。"
 msgstr "Files only because this skill contains scripts or exceeds the text limit."
 
-#: src/components/models/ClassifierPanel.tsx
-msgid "听出一句话是接着哪件事、要停哪件，还是一件新事，以及要派到哪台设备、哪个项目。它只做选择，不派活。"
-msgstr "Works out whether a message continues a mission, stops one, or is something new, and which device or project it is meant for. It only chooses; it doesn’t assign work."
+#: src/pages/settings/judge.tsx
+msgid "听不准、或者试的时候误停过，停任务前先问你。"
+msgstr "When it is not sure, or stopped something wrongly while being tried, it asks you before stopping a task."
+
+#: src/pages/settings/judge.tsx
+msgid "听出一句话是接着哪件事、要停哪件，还是一件新事，该派到哪里。它只做选择，不派活"
+msgstr "Hears which matter a sentence belongs to, which to stop, or whether it is new, and where it should go. It only chooses, it gives out no work"
 
 #: src/pages/settings/connections.tsx
 msgid "启动并检查工具"
@@ -6244,6 +6264,7 @@ msgstr "Unsuccessful commands {0}"
 #: src/components/chat/TalkTop.tsx
 #: src/components/chat/WebTerminal.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
+#: src/pages/settings/tiers.tsx
 msgid "命令行"
 msgstr "Command line"
 
@@ -6513,6 +6534,10 @@ msgstr "Run it in a terminal on {node}. Until then, everything here works as usu
 msgid "在「权限管理 → 批量导入/导出」粘贴下方 JSON；在「事件与回调」选择<0>使用长连接接收事件</0>（无需填 Webhook URL），订阅 <1>im.message.receive_v1</1> 与 <2>im.message.recalled_v1</2>，最后<3>创建版本并发布</3>。"
 msgstr "Under “Permission management → Bulk import/export”, paste the JSON below. Under “Events and callbacks”, choose <0>Receive events through a persistent connection</0> (no Webhook URL needed), subscribe to <1>im.message.receive_v1</1> and <2>im.message.recalled_v1</2>, then <3>create a version and publish</3>."
 
+#: src/pages/settings/judge.tsx
+msgid "在你内网的另一台机器上"
+msgstr "on another machine in your network"
+
 #: src/components/home/Side.tsx
 #: src/lib/desk.ts
 msgid "在做"
@@ -6608,7 +6633,7 @@ msgstr "Waiting for {0}"
 msgid "在等{target}"
 msgstr "Waiting for {target}"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "在等你选"
 msgstr "Waiting for you to choose"
 
@@ -6621,7 +6646,6 @@ msgid "在等模型接着写，{silence} 没有动静"
 msgstr "Waiting for the model to go on, nothing for {silence}"
 
 #: src/components/chat/MentionList.tsx
-#: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/NodesPage.tsx
@@ -6741,17 +6765,13 @@ msgstr "Open in Feishu"
 msgid "在飞书里私聊机器人随便说一句，几秒后那句话会出现在这里，点「这是我」就填好了。"
 msgstr "Send the bot any direct message in Feishu. A few seconds later it shows up here; select “This is me” to fill it in."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "地址"
 msgstr "URL"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "场景委托"
 msgstr "Delegations"
-
-#: src/components/models/ModelDefaults.tsx
-msgid "型号"
-msgstr "Model"
 
 #: src/components/home/SaidRow.tsx
 msgid "域名"
@@ -6764,6 +6784,10 @@ msgstr "Enter 1 to 1440"
 #: src/pages/settings/market.tsx
 msgid "填一个 Git 地址。添加后再浏览，不会自动安装。"
 msgstr "Enter a Git address. Browse it after adding; nothing is installed automatically."
+
+#: src/pages/settings/judge.tsx
+msgid "填一个模型地址，或者用 Claude、Codex 里的模型。"
+msgstr "Enter a model address, or use a model from Claude or Codex."
 
 #: src/pages/settings/assistant.tsx
 msgid "填入示例，预览后再发布"
@@ -6789,13 +6813,6 @@ msgstr "Incremental check"
 msgid "处理记录"
 msgstr "Activity"
 
-#. placeholder {0}: bi + 2
-#. placeholder {0}: i + 1
-#: src/components/models/ClassifierPanel.tsx
-#: src/pages/ModelsPage.tsx
-msgid "备#{0}"
-msgstr "Fallback #{0}"
-
 #: src/pages/SettingsPage.tsx
 msgid "备份"
 msgstr "Backup"
@@ -6808,16 +6825,16 @@ msgstr "Files to back up"
 msgid "备份状态加载失败。"
 msgstr "Could not load backup status."
 
-#. placeholder {0}: idx + 1
-#: src/components/models/TierSheet.tsx
+#. placeholder {0}: i + 1
+#: src/pages/settings/judge.tsx
 msgid "备用 #{0}"
 msgstr "Fallback #{0}"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "备用 #{n}"
 msgstr "Fallback #{n}"
 
-#: src/components/models/ModelDefaults.tsx
+#: src/pages/SettingsPage.tsx
 msgid "备用模型"
 msgstr "Fallback models"
 
@@ -6915,10 +6932,6 @@ msgstr "Step in when nobody answers for"
 msgid "多在快用完时才报"
 msgstr "Mostly reports when nearly used up"
 
-#: src/pages/ModelsPage.tsx
-msgid "多层模型档位"
-msgstr "Model tiers"
-
 #: src/components/OwnerAsk.tsx
 #: src/components/TriggerDrawer.tsx
 msgid "天"
@@ -6970,11 +6983,7 @@ msgstr "Subtask conversation"
 msgid "子会话详情"
 msgstr "Subtask session details"
 
-#: src/components/models/ClassifierPanel.tsx
-msgid "存下并测试话题"
-msgstr "Save and test topics"
-
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "存下并试一下"
 msgstr "Save and try"
 
@@ -7081,8 +7090,8 @@ msgid "完全放开"
 msgstr "Full access"
 
 #: src/pages/settings/assistant.tsx
-msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在模型页移除不信任的执行器或模型。"
-msgstr "Full Access lets executors run commands and read or write files your account can access. Remove executors or models you do not trust under Models."
+msgid "完全放开时，执行器可直接运行命令、读写账号能访问的文件。可在「执行器与目录」里移除不信任的执行器或模型。"
+msgstr "With full access an executor can run commands and read and write every file the account can reach. Remove executors or models you do not trust under \"Executors and catalog\"."
 
 #: src/components/home/DeskActions.tsx
 #: src/components/home/Steps.tsx
@@ -7106,7 +7115,8 @@ msgid "完成清单 · {passed}/{0}"
 msgstr "Checklist · {passed}/{0}"
 
 #: src/components/models/CatalogDialog.tsx
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/SettingsPage.tsx
 msgid "完整模型目录"
 msgstr "Full model catalog"
 
@@ -7384,7 +7394,7 @@ msgstr "No CLI executor detected yet."
 msgid "尚未配对设备"
 msgstr "No devices paired yet"
 
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/executors.tsx
 msgid "尚未配对设备，请先在「设备」页面配对设备。"
 msgstr "No device is paired yet. Pair one on the Devices page first."
 
@@ -7419,6 +7429,11 @@ msgstr "Open {title}"
 msgid "展开{name}"
 msgstr "Expand {name}"
 
+#. placeholder {0}: i + 1
+#: src/components/models/TierSheet.tsx
+msgid "展开候选 {0}"
+msgstr "Open candidate {0}"
+
 #: src/components/chat/FoldedText.tsx
 msgid "展开全文，共 {count} 字"
 msgstr "Show all {count} characters"
@@ -7427,11 +7442,6 @@ msgstr "Show all {count} characters"
 #: src/components/chat/MarkdownMessage.tsx
 msgid "展开全部 {0} 行"
 msgstr "Show all {0} lines"
-
-#. placeholder {0}: models.length - 12
-#: src/components/models/ExecSheet.tsx
-msgid "展开其余 {0} 个模型"
-msgstr "{0, plural, one {Show {0} more model} other {Show {0} more models}}"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "展开分支"
@@ -7491,6 +7501,10 @@ msgstr "No longer shares tools and material"
 #: src/pages/ProfileEditor.tsx
 msgid "工具和资料用谁的"
 msgstr "Whose tools and material"
+
+#: src/pages/settings/executors.tsx
+msgid "工具挂载"
+msgstr "Connecting tools"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "工程标识"
@@ -7558,6 +7572,10 @@ msgstr "Taken over by you · replied"
 #: src/pages/settings/profile.tsx
 msgid "已保存"
 msgstr "Saved"
+
+#: src/pages/settings/tiers.tsx
+msgid "已保存，下一件事起生效"
+msgstr "Saved. It counts from the next task on"
 
 #: src/pages/settings/profile.tsx
 msgid "已保存，下轮生效"
@@ -7679,9 +7697,10 @@ msgstr "Review date reached. Check your current preference"
 msgid "已到期"
 msgstr "Expired"
 
-#: src/pages/ModelsPage.tsx
-msgid "已刷新 {ok}/{total} 台在线设备目录"
-msgstr "Refreshed the catalogs of {ok}/{total} online devices"
+#. placeholder {0}: online.length
+#: src/pages/settings/executors.tsx
+msgid "已刷新 {ok}/{0} 台在线设备目录"
+msgstr "Catalog refreshed on {ok}/{0} online devices"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已加密保存，留空就不改"
@@ -7804,7 +7823,7 @@ msgstr "Path copied"
 msgid "已复制链接"
 msgstr "Link copied"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "已存，留空就用原来的"
 msgstr "Saved; leave blank to keep the current one"
 
@@ -7869,10 +7888,6 @@ msgstr "Postponed until {0}"
 #: src/components/OwnerAsk.tsx
 msgid "已延长等待"
 msgstr "Waiting longer"
-
-#: src/components/models/ClassifierPanel.tsx
-msgid "已开启"
-msgstr "On"
 
 #: src/pages/RepositoryImport.tsx
 msgid "已开启自动导入，只添加此后新发现的仓库。"
@@ -8198,13 +8213,14 @@ msgstr "Marked as done"
 msgid "已确认做完「{0}」"
 msgstr "Marked “{0}” as done"
 
-#: src/components/models/AvailabilityPanel.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/settings/judge.tsx
 msgid "已移除"
 msgstr "Removed"
 
-#: src/components/models/AvailabilityPanel.tsx
-msgid "已移除 {count} 项"
-msgstr "Removed ({count})"
+#: src/pages/settings/executors.tsx
+msgid "已移除 {off} 项"
+msgstr "{off} removed"
 
 #. placeholder {0}: elapsed(a.CreatedAt, Date.now())
 #: src/components/home/Need.tsx
@@ -8307,11 +8323,6 @@ msgstr "Gaps recorded: {0}. Latest range: {1} to {2}."
 #: src/pages/KnowledgePage.tsx
 msgid "已设为可对外，群里问到时 Alex 可以用它"
 msgstr "Public now; Alex may use it when a group asks"
-
-#. placeholder {0}: main.candidates.length - 1
-#: src/components/models/ModelDefaults.tsx
-msgid "已设置 {0} 个"
-msgstr "{0} configured"
 
 #: src/pages/ChannelsPage.tsx
 msgid "已识别 Bot："
@@ -8530,10 +8541,10 @@ msgstr "Slots"
 msgid "并行分支"
 msgstr "Parallel branches"
 
-#. placeholder {0}: c.topics.same
-#. placeholder {1}: c.topics.right
-#. placeholder {2}: c.topics.wrong
-#: src/components/models/ClassifierPanel.tsx
+#. placeholder {0}: it.same
+#. placeholder {1}: it.right
+#. placeholder {2}: it.wrong
+#: src/pages/settings/judge.tsx
 msgid "应归 {0} 组，归对 {1} 组，误归 {2} 组"
 msgstr "{0} expected matches, {1} correct, {2} wrong"
 
@@ -8599,7 +8610,8 @@ msgstr "Suggested: “{0}”. Click to confirm"
 msgid "建议所对应的项目已不存在。"
 msgstr "The project this suggestion was for no longer exists."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
 msgid "建议把同一件事的对话归到一起"
 msgstr "Suggest grouping conversations about the same task"
 
@@ -8612,7 +8624,8 @@ msgstr "Suggested new project"
 msgid "开一条旁支"
 msgstr "Start a side conversation"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
 msgid "开启分类器"
 msgstr "Turn on classifier"
 
@@ -8706,6 +8719,11 @@ msgstr "Quote this answer"
 msgid "强制开启新会话"
 msgstr "Force a new session"
 
+#. placeholder {0}: efforts.map((e) => effortShort(e) + (e === catalog?.default_effort ? t`（默认）` : "")).join("、")
+#: src/components/models/ExecSheet.tsx
+msgid "强度 {0}"
+msgstr "efforts {0}"
+
 #: src/pages/settings/look.tsx
 #: src/pages/SettingsPage.tsx
 msgid "强调色"
@@ -8797,7 +8815,6 @@ msgstr "Summarizing executor"
 msgid "归进来 {0} 条"
 msgstr "Moved in: {0}"
 
-#: src/components/models/TierSheet.tsx
 #: src/pages/settings/assistant.tsx
 msgid "当前"
 msgstr "Current"
@@ -8859,8 +8876,8 @@ msgid "当前工作目录: {0}"
 msgstr "Working directory: {0}"
 
 #: src/components/chat/Composer.tsx
-msgid "当前执行器或模型不可用，请换一个或到模型页恢复。"
-msgstr "This executor or model is unavailable. Choose another or restore it under Models."
+msgid "当前执行器或模型不可用，请换一个或到设置里恢复。"
+msgstr "This executor or model cannot be used. Pick another, or restore it in Settings."
 
 #: src/components/models/CatalogDialog.tsx
 msgid "当前执行器暂未上报模型目录。"
@@ -8991,9 +9008,8 @@ msgstr "Criteria for you to review"
 msgid "待本人确认"
 msgstr "Waiting for your confirmation"
 
-#: src/components/models/ModelDefaults.tsx
 #: src/pages/KnowledgePage.tsx
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "待核实"
 msgstr "To verify"
 
@@ -9062,6 +9078,12 @@ msgstr "Forget"
 msgid "忘记这条记录？"
 msgstr "Forget this record?"
 
+#. placeholder {0}: node.ActiveSlots
+#. placeholder {1}: node.SlotCap ?? 2
+#: src/pages/settings/executors.tsx
+msgid "忙 {0}/{1}"
+msgstr "busy {0}/{1}"
+
 #: src/components/shell/Tree.tsx
 msgid "快速筛选"
 msgstr "Quick filters"
@@ -9108,7 +9130,8 @@ msgid "思考中"
 msgstr "Thinking"
 
 #: src/components/affect/model-picker.tsx
-#: src/components/models/ModelDefaults.tsx
+#: src/components/models/TierSheet.tsx
+#: src/pages/settings/tiers.tsx
 msgid "思考强度"
 msgstr "Reasoning effort"
 
@@ -9127,10 +9150,10 @@ msgstr "Thought process"
 msgid "性格"
 msgstr "Character"
 
-#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/pages.ts
 #: src/pages/OverviewPage.tsx
 #: src/pages/settings/assistant.tsx
+#: src/pages/settings/tiers.tsx
 #: src/pages/SettingsPage.tsx
 msgid "总台"
 msgstr "Home"
@@ -9194,12 +9217,12 @@ msgstr "Hub version"
 msgid "总台还没有 {0} 的安装包。"
 msgstr "The Hub has no package for {0} yet."
 
-#: src/components/models/AvailabilityPanel.tsx
 #: src/pages/AutomationsPage.tsx
+#: src/pages/settings/executors.tsx
 msgid "恢复"
 msgstr "Resume"
 
-#: src/components/models/AvailabilityPanel.tsx
+#: src/pages/settings/executors.tsx
 msgid "恢复 {name}"
 msgstr "Restore {name}"
 
@@ -9573,23 +9596,27 @@ msgstr "Runs on"
 #: src/components/chat/Composer.tsx
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/ClassifierPanel.tsx
+#: src/components/models/CatalogDialog.tsx
+#: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/Subtasks.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/health/Use.tsx
 #: src/pages/PersonalFeishu.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
 msgid "执行器"
 msgstr "Executor"
-
-#: src/components/models/TierSheet.tsx
-msgid "执行器 (Harness)"
-msgstr "Executor (Harness)"
 
 #: src/pages/health/Use.tsx
 msgid "执行器上报的合计"
 msgstr "The total that executors reported"
+
+#: src/pages/SettingsPage.tsx
+msgid "执行器与目录"
+msgstr "Executors and catalog"
 
 #: src/pages/health/Use.tsx
 msgid "执行器最近一次报的"
@@ -9615,10 +9642,6 @@ msgstr "No further details from the executor"
 msgid "执行器未提供消息正文"
 msgstr "The executor did not provide the message text"
 
-#: src/pages/ModelsPage.tsx
-msgid "执行器概览"
-msgstr "Executors"
-
 #: src/components/MilestoneEvidence.tsx
 msgid "执行器自述 · {count}/{total} 条有证据"
 msgstr "Executor report · Evidence for {count}/{total} criteria"
@@ -9628,7 +9651,8 @@ msgstr "Executor report · Evidence for {count}/{total} criteria"
 msgid "执行器说的"
 msgstr "Said by the executor"
 
-#: src/components/models/ModelDefaults.tsx
+#: src/components/models/TierSheet.tsx
+#: src/pages/SettingsPage.tsx
 msgid "执行器默认型号"
 msgstr "Executor defaults"
 
@@ -9907,8 +9931,8 @@ msgstr "Turn a discussion into a mission you can follow"
 
 #. placeholder {0}: Math.round(c.sure * 100)
 #. placeholder {0}: Math.round(r.sure * 100)
-#: src/components/models/ClassifierPanel.tsx
 #: src/lib/routes.ts
+#: src/pages/settings/judge.tsx
 msgid "把握 {0}%"
 msgstr "Confidence {0}%"
 
@@ -9916,7 +9940,8 @@ msgstr "Confidence {0}%"
 msgid "把握不足"
 msgstr "Low confidence"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
 msgid "把握高时自动归类"
 msgstr "Group automatically when confident"
 
@@ -9928,7 +9953,7 @@ msgstr "Put related work in one project"
 msgid "折叠/展开侧栏"
 msgstr "Collapse / expand sidebar"
 
-#: src/components/models/ModelDefaults.tsx
+#: src/pages/settings/tiers.tsx
 msgid "报告支持"
 msgstr "Reports support"
 
@@ -10031,7 +10056,12 @@ msgstr "Find by name"
 msgid "按名称或来源找"
 msgstr "Find by name or source"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
+msgid "按回复整理任务清单"
+msgstr "Sort the task list by the replies"
+
+#: src/pages/settings/judge.tsx
 msgid "按回复整理任务清单（试用）"
 msgstr "Group tasks by reply (experimental)"
 
@@ -10112,14 +10142,6 @@ msgstr "On demand"
 msgid "按项目"
 msgstr "By project"
 
-#: src/components/models/ClassifierPanel.tsx
-msgid "按顺序用候选，前一个不可用就换下一个。"
-msgstr "Candidates are used in order; if one is unavailable, the next takes over."
-
-#: src/components/models/TierSheet.tsx
-msgid "按顺序配置主选与降级备用候选链，主选限流或离线时自动切换。"
-msgstr "Set the first choice and the fallback candidates in order. If the first choice is rate limited or offline, the next one takes over."
-
 #: src/pages/settings/assistant.tsx
 msgid "挑一个头像"
 msgstr "Choose a picture"
@@ -10194,6 +10216,10 @@ msgstr "Authorize this tool"
 msgid "排序"
 msgstr "Sort"
 
+#: src/components/models/ExecSheet.tsx
+msgid "排查问题时看"
+msgstr "For troubleshooting"
+
 #: src/components/chat/TakeOver.tsx
 msgid "排着的 {waiting} 句话：接管后先留着，交还给 Alex 后再发。"
 msgstr "Messages waiting: {waiting}. After a takeover they are kept, and sent once you hand the conversation back to Alex."
@@ -10244,10 +10270,6 @@ msgstr "Exclude {0}"
 #: src/pages/settings/system.tsx
 msgid "排除：{p}"
 msgstr "Excludes: {p}"
-
-#: src/components/models/ExecSheet.tsx
-msgid "探测与熔断技术参数"
-msgstr "Probe and failure-pause settings"
 
 #: src/pages/health/model.ts
 msgid "探测异常"
@@ -10326,23 +10348,14 @@ msgstr "Reply…"
 msgid "接着说《{headerTitle}》"
 msgstr "Go on with “{headerTitle}”"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
+#: src/pages/settings/executors.tsx
 msgid "推理"
 msgstr "Reasoning"
 
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "推理强度"
 msgstr "Effort"
-
-#: src/components/models/TierSheet.tsx
-msgid "推理强度 (Effort)"
-msgstr "Effort"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "推理强度 (ReasoningEffort)"
-msgstr "Effort (ReasoningEffort)"
 
 #: src/components/home/Need.tsx
 #: src/components/OwnerList.tsx
@@ -10507,11 +10520,6 @@ msgstr "Search repositories, projects, remotes or devices"
 msgid "搜索代码"
 msgstr "Search code"
 
-#. placeholder {0}: idx + 1
-#: src/components/models/TierSheet.tsx
-msgid "搜索候选 #{0} 的模型"
-msgstr "Search models for candidate #{0}"
-
 #: src/components/models/CatalogDialog.tsx
 msgid "搜索完整模型目录"
 msgstr "Search full model catalog"
@@ -10519,10 +10527,6 @@ msgstr "Search full model catalog"
 #: src/components/shell/Tree.tsx
 msgid "搜索对话"
 msgstr "Search chats"
-
-#: src/components/models/TierSheet.tsx
-msgid "搜索探测到的模型或输入自定义模型 ID…"
-msgstr "Search detected models or enter a custom model ID…"
 
 #: src/pages/ConversationKnowledge.tsx
 msgid "搜索提取记录"
@@ -10535,10 +10539,6 @@ msgstr "Search your messages"
 #: src/components/affect/model-picker.tsx
 msgid "搜索模型"
 msgstr "Search models"
-
-#: src/components/models/CatalogDialog.tsx
-msgid "搜索模型 ID、名称或说明…"
-msgstr "Search model ID, name or description…"
 
 #: src/components/affect/model-picker.tsx
 msgid "搜索模型或输入自定义 ID…"
@@ -10698,17 +10698,13 @@ msgstr "Actions awaiting my approval"
 msgid "操作记录"
 msgstr "Activity"
 
+#: src/pages/settings/executors.tsx
+msgid "支持"
+msgstr "Supported"
+
 #: src/pages/settings/extensions.tsx
 msgid "支持单一 Alex JSON 清单、只含 alex-extension.json 的 ZIP、受限 .star 和 Claude 的 starlark 事件。原生命令不会执行。"
 msgstr "Supports a single Alex JSON manifest, a ZIP containing only alex-extension.json, a restricted .star file and Claude starlark events. Native commands are not run."
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "支持工具挂载"
-msgstr "Supports tool mounting"
-
-#: src/components/models/ExecSheet.tsx
-msgid "支持的推理强度 (Effort)"
-msgstr "Supported effort levels (Effort)"
 
 #: src/pages/settings/assistant.tsx
 msgid "收件箱会保留，下一句话会开一条新的主会话。"
@@ -10727,6 +10723,7 @@ msgstr "Undo"
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
+#: src/components/models/ExecSheet.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/PairNodeDialog.tsx
 #: src/pages/health/Daily.tsx
@@ -10747,6 +10744,11 @@ msgstr "Hide for 30 days"
 msgid "收起{name}"
 msgstr "Collapse {name}"
 
+#. placeholder {0}: i + 1
+#: src/components/models/TierSheet.tsx
+msgid "收起候选 {0}"
+msgstr "Close candidate {0}"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "收起分支"
 msgstr "Collapse branches"
@@ -10758,10 +10760,6 @@ msgstr "Hide raw state JSON"
 #: src/components/home/TaskOutcome.tsx
 msgid "收起回复"
 msgstr "Hide reply"
-
-#: src/components/models/ExecSheet.tsx
-msgid "收起多余模型"
-msgstr "Show fewer models"
 
 #: src/review/main.tsx
 msgid "收起对比"
@@ -11037,6 +11035,10 @@ msgstr "Database size"
 msgid "数据库探测"
 msgstr "Database probe"
 
+#: src/pages/settings/executors.tsx
+msgid "整个执行器"
+msgstr "The whole executor"
+
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "整条对话"
 msgstr "Whole conversation"
@@ -11119,10 +11121,6 @@ msgstr "New branch"
 msgid "新原话"
 msgstr "New message"
 
-#: src/components/models/TierSheet.tsx
-msgid "新发起对话未指定档位时默认使用此配置。"
-msgstr "Used by default when a new chat doesn’t specify a tier."
-
 #: src/pages/settings/market.tsx
 msgid "新增"
 msgstr "Added"
@@ -11136,6 +11134,10 @@ msgstr "New chat"
 msgid "新对话 · 默认档位"
 msgstr "New chat · default tier"
 
+#: src/pages/settings/tiers.tsx
+msgid "新对话和新任务都用它"
+msgstr "New conversations and new tasks use it"
+
 #: src/components/models/ModelDefaults.tsx
 msgid "新对话和跟随默认的新任务会使用所选模型。已有对话和单独设置的用途保持不变。"
 msgstr "New chats and new tasks that follow the default will use this model. Existing chats and separate settings stay as they are."
@@ -11148,6 +11150,10 @@ msgstr "New conversation goes to “{0}”"
 #: src/components/chat/Composer.tsx
 msgid "新对话归到「{filed}」"
 msgstr "New conversation goes to “{filed}”"
+
+#: src/components/models/TierSheet.tsx
+msgid "新对话没选档位时用它"
+msgstr "Used when a new conversation has no tier chosen"
 
 #: src/pages/settings/assistant.tsx
 #: src/pages/SettingsPage.tsx
@@ -11315,18 +11321,9 @@ msgstr "Not the speaker"
 msgid "无标签"
 msgstr "No labels"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "无每会话工具挂载"
-msgstr "No per-session tool mounting"
-
 #: src/pages/PersonalFeishu.tsx
 msgid "无法列出来源，请检查设备连接和版本，或手填已登记的名称。"
 msgstr "Cannot list sources. Check the device connection and version, or enter a registered name."
-
-#. placeholder {0}: (capQ.error as Error)?.message || t`请求失败`
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "无法加载能力矩阵：{0}"
-msgstr "Can’t load the capability matrix: {0}"
 
 #: src/review/main.tsx
 msgid "无法定位，请核对引用原文。"
@@ -11489,11 +11486,11 @@ msgid "暂无可恢复的记录"
 msgstr "No records to restore"
 
 #: src/components/models/modelUtils.ts
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "暂无可用"
 msgstr "None available"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
+#: src/pages/settings/executors.tsx
 msgid "暂无可用执行器翻译数据。"
 msgstr "No executor translation data yet."
 
@@ -11545,13 +11542,13 @@ msgstr "No verified package is available for this platform."
 msgid "暂时没有支持默认模型的在线设备"
 msgstr "No online device supports the default model right now"
 
+#: src/pages/settings/tiers.tsx
+msgid "暂时用不了"
+msgstr "Cannot be used now"
+
 #: src/shell/Shell.tsx
 msgid "暂时读不到待处理对话"
 msgstr "Can’t load chats needing attention right now"
-
-#: src/components/models/ExecSheet.tsx
-msgid "暂未探测到模型目录，可点击下方按钮全部设备刷新。"
-msgstr "No model catalog detected yet. Use the button below to refresh all devices."
 
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "暂未检测到 CLI 执行器；在目标设备安装 Codex / Claude / agy 后，点击「刷新目录」即可生效。"
@@ -11569,16 +11566,23 @@ msgstr "More"
 msgid "更多操作"
 msgstr "More actions"
 
-#: src/components/models/ModelDefaults.tsx
+#: src/components/models/ExecSheet.tsx
+#: src/pages/settings/tiers.tsx
 msgid "更换"
 msgstr "Change"
 
-#: src/components/models/ModelDefaults.tsx
+#. placeholder {0}: harnessDisplayName(harness)
+#: src/components/models/ExecSheet.tsx
+msgid "更换 {0} 默认型号"
+msgstr "Change the default model of {0}"
+
+#: src/pages/settings/tiers.tsx
 msgid "更换轻量任务模型"
 msgstr "Change light task model"
 
 #: src/components/chat/Composer.tsx
 #: src/components/models/ModelDefaults.tsx
+#: src/pages/settings/tiers.tsx
 msgid "更换默认模型"
 msgstr "Change default model"
 
@@ -11631,6 +11635,10 @@ msgstr "{0} earlier"
 #: src/components/shell/Tree.tsx
 msgid "更早的 {rest} 条"
 msgstr "{rest} earlier"
+
+#: src/pages/settings/judge.tsx
+msgid "更早的判断"
+msgstr "Earlier decisions"
 
 #: src/components/chat/Branch.tsx
 msgid "更早的在原对话里看"
@@ -11696,7 +11704,7 @@ msgstr "Wasn’t sure about “{said}”"
 msgid "有一项需要你决定"
 msgstr "One item needs your decision"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "有两台以上设备，或者有项目时，你在对话里说的话也会发去，问派到哪里，不带别的对话。首页的一句和这 8 条都对不上时，还会带上最多 4 条有相同字词的旧对话再问一次。{commits}"
 msgstr "With two or more devices, or any project, what you say inside a chat goes there too, to find out where you want it done. No other chat goes along. When what you say on the home page fits none of those 8, up to 4 older chats that share words with it are sent along and asked about once more. {commits}"
 
@@ -11904,7 +11912,6 @@ msgid "未填写"
 msgstr "Not filled in"
 
 #: src/components/models/ExecSheet.tsx
-#: src/pages/ModelsPage.tsx
 #: src/pages/settings/system.tsx
 msgid "未安装"
 msgstr "Not installed"
@@ -11914,7 +11921,6 @@ msgstr "Not installed"
 msgid "未完成"
 msgstr "Incomplete"
 
-#: src/components/models/ClassifierPanel.tsx
 #: src/pages/settings/profile.tsx
 msgid "未开启"
 msgstr "Off"
@@ -11938,10 +11944,6 @@ msgstr "Not allowed"
 #: src/pages/PersonalFeishu.tsx
 msgid "未授权历史读取，仅接收变更。"
 msgstr "History access is off. Only changes are received."
-
-#: src/components/models/ExecSheet.tsx
-msgid "未探测到此 CLI"
-msgstr "This CLI wasn’t detected"
 
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/pages/ChannelsPage.tsx
@@ -11972,10 +11974,6 @@ msgstr "Not met"
 #: src/pages/health/model.ts
 msgid "未登录"
 msgstr "Signed out"
-
-#: src/pages/ModelsPage.tsx
-msgid "未知"
-msgstr "Unknown"
 
 #: src/lib/permission.ts
 msgid "未确认"
@@ -12088,10 +12086,6 @@ msgstr "Entered by you"
 msgid "本人确认"
 msgstr "Confirmed by you"
 
-#: src/components/models/ModelDefaults.tsx
-msgid "本人私聊"
-msgstr "Private messages"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "本会话产物汇总"
 msgstr "Artifacts from this session"
@@ -12121,7 +12115,7 @@ msgstr "Local time"
 msgid "本机模型 · {0} · {1}"
 msgstr "Local model · {0} · {1}"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "本机模型一般不用填"
 msgstr "Usually not needed for a local model"
 
@@ -12195,11 +12189,16 @@ msgstr "The bot disconnects at once, says nothing more and stops the answer it i
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/pages/settings/assistant.tsx
+#: src/pages/settings/executors.tsx
 #: src/pages/SettingsPage.tsx
 msgid "权限"
 msgstr "Permissions"
+
+#: src/pages/settings/executors.tsx
+#: src/pages/SettingsPage.tsx
+msgid "权限和推理强度对照"
+msgstr "Permissions and efforts compared"
 
 #: src/pages/health/model.ts
 msgid "权限未知"
@@ -12248,7 +12247,6 @@ msgstr "From"
 msgid "极高"
 msgstr "Extra high"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "极高 (xhigh)"
 msgstr "Extra high (xhigh)"
@@ -12261,11 +12259,7 @@ msgstr "Drop to attach, up to 32 MB each"
 msgid "查一件事"
 msgstr "Look something up"
 
-#: src/components/models/ModelDefaults.tsx
-msgid "查找型号或执行器"
-msgstr "Find a model or executor"
-
-#: src/components/models/AvailabilityPanel.tsx
+#: src/pages/settings/executors.tsx
 msgid "查找执行器或模型"
 msgstr "Find an executor or model"
 
@@ -12308,10 +12302,6 @@ msgstr "View repository list"
 #: src/components/home/TaskPane.tsx
 msgid "查看任务：{0}"
 msgstr "View task: {0}"
-
-#: src/components/models/ModelDefaults.tsx
-msgid "查看例外"
-msgstr "View exceptions"
 
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
@@ -12485,10 +12475,10 @@ msgstr "View draft"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/home/HomeNotices.tsx
-#: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Frame.tsx
 #: src/pages/OverviewPage.tsx
 #: src/pages/ProjectsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "查看设备"
 msgstr "View devices"
 
@@ -12594,6 +12584,10 @@ msgstr "Tier: {0}, model {1}, effort {2}"
 msgid "档位名称"
 msgstr "Tier name"
 
+#: src/components/models/ExecSheet.tsx
+msgid "档位里选「跟随执行器默认型号」时用它"
+msgstr "Used when a tier says to follow the executor's default model"
+
 #: src/components/results/ProductView.tsx
 msgid "检查"
 msgstr "Checks"
@@ -12674,9 +12668,11 @@ msgstr "Overview"
 #: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/ClassifierPanel.tsx
+#: src/components/models/CatalogDialog.tsx
+#: src/components/models/ExecSheet.tsx
 #: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
+#: src/pages/settings/judge.tsx
 #: src/pages/SettingsPage.tsx
 msgid "模型"
 msgstr "Model"
@@ -12687,10 +12683,6 @@ msgctxt "导航"
 msgid "模型"
 msgstr "Models"
 
-#: src/components/models/TierSheet.tsx
-msgid "模型 (Model)"
-msgstr "Model"
-
 #. placeholder {0}: effectiveModel || defaultModel
 #. placeholder {1}: effortShort(effectiveEffort)
 #: src/components/chat/Composer.tsx
@@ -12698,7 +12690,6 @@ msgid "模型 {0}，思考 {1}"
 msgstr "Model {0}, thinking {1}"
 
 #: src/components/shell/pages.ts
-#: src/pages/ModelsPage.tsx
 msgid "模型与执行器"
 msgstr "Models and executors"
 
@@ -12706,7 +12697,7 @@ msgstr "Models and executors"
 msgid "模型只选了 Codex，它在群里看不到仓库。要看仓库，再选上一个 Claude 的模型。"
 msgstr "Only Codex is picked, which cannot see repositories in groups. Pick a Claude model as well for that."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "模型名"
 msgstr "Model name"
 
@@ -12714,7 +12705,7 @@ msgstr "Model name"
 msgid "模型和思考强度"
 msgstr "Model and reasoning effort"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "模型地址"
 msgstr "Model URL"
 
@@ -12773,7 +12764,7 @@ msgstr "{0} in progress"
 
 #. placeholder {0}: node.ActiveSlots ?? 0
 #. placeholder {1}: node.SlotCap ?? 2
-#: src/pages/ModelsPage.tsx
+#: src/components/models/ExecSheet.tsx
 msgid "正在做 {0}/{1}"
 msgstr "In progress {0}/{1}"
 
@@ -12816,10 +12807,6 @@ msgstr "Getting the code ready…"
 msgid "正在加载…"
 msgstr "Loading…"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "正在加载执行器能力矩阵…"
-msgstr "Loading executor capability matrix…"
-
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "正在加载改动…"
 msgstr "Loading changes…"
@@ -12827,10 +12814,6 @@ msgstr "Loading changes…"
 #: src/pages/KnowledgePage.tsx
 msgid "正在加载知识库…"
 msgstr "Loading the knowledge base…"
-
-#: src/pages/ModelsPage.tsx
-msgid "正在加载设备矩阵与多层模型配置…"
-msgstr "Loading device matrix and model tiers…"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "正在加载设备详情…"
@@ -12955,7 +12938,7 @@ msgstr "Being checked"
 msgid "正在检查，过了就上线"
 msgstr "Being checked, goes live if it passes"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "正在用模拟对话测试话题归类"
 msgstr "Testing topic grouping on sample conversations"
 
@@ -13036,7 +13019,7 @@ msgstr "Importing history. Pages saved: {0}."
 msgid "正在让节点退出"
 msgstr "Asking the node to exit"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "正在试 20 句"
 msgstr "Trying 20 sentences"
 
@@ -13110,17 +13093,17 @@ msgstr "Text, chat or sender ID. Leave blank for recent records."
 msgid "正文已导入 {0} / {all}"
 msgstr "Text imported: {0} / {all}"
 
-#: src/components/models/ClassifierPanel.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/TriggerDrawer.tsx
-msgid "此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。"
-msgstr "This candidate has been removed or its default model is unavailable. Choose another or restore it under Models."
+#: src/pages/settings/judge.tsx
+msgid "此候选已移除或默认模型不可用。请换一个候选，或到「执行器与目录」恢复。"
+msgstr "This candidate was removed, or its default model cannot be used. Pick another, or restore it under \"Executors and catalog\"."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "此设备暂无历史会话。"
 msgstr "No past sessions on this device."
 
-#: src/pages/ModelsPage.tsx
+#: src/components/models/ExecSheet.tsx
 msgid "此设备未探测到"
 msgstr "Not detected on this device"
 
@@ -13131,10 +13114,6 @@ msgstr "One task per 2 cores or 4 GiB of RAM, whichever allows fewer tasks. Auto
 #: src/pages/ProgressPage.tsx
 msgid "每 60 秒检查一次。一小时仍未满足时询问你，条件先满足则自动继续。"
 msgstr "Checked every 60 seconds. If the condition is still unmet after an hour, it asks you; if it is met first, it continues automatically."
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "每一档权限和推理强度，各执行器实际用什么、会怎么做。做不到的标着降级。"
-msgstr "What each executor really uses and does for every permission and reasoning level. What it cannot do is marked as degraded."
 
 #: src/pages/health/Use.tsx
 msgid "每个会话只统计最后一次状态。命中率是缓存读取量除以总输入量，一轮可能上报多次。"
@@ -13271,6 +13250,10 @@ msgstr "Newer than Alex"
 msgid "比 Alex 旧，要更新"
 msgstr "Older than Alex; needs an update"
 
+#: src/pages/settings/judge.tsx
+msgid "比较同一入口里最多 10 条对话的标题、首句和结论。归类只影响显示。"
+msgstr "Compares the titles, first lines and results of up to 10 conversations from the same place. Grouping only changes how they are shown."
+
 #: src/pages/health/Board.tsx
 msgid "毫秒"
 msgstr "ms"
@@ -13336,6 +13319,10 @@ msgstr "Not closed: {0}"
 msgid "没删掉：{0}"
 msgstr "Not deleted: {0}"
 
+#: src/pages/settings/tiers.tsx
+msgid "没单独指定的都用默认模型"
+msgstr "Everything else uses the default model"
+
 #: src/pages/Groups.tsx
 msgid "没取到群名"
 msgstr "Could not get the group name"
@@ -13361,7 +13348,7 @@ msgstr "Your Feishu account is not set, so the bot ignores all direct messages"
 msgid "没填你的飞书账号，机器人现在谁都不理"
 msgstr "Your Feishu account is not set, so the bot ignores everyone"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "没填模型"
 msgstr "No model set"
 
@@ -13498,8 +13485,8 @@ msgid "没有匹配的仓库"
 msgstr "No matching repositories"
 
 #: src/components/models/ModelDefaults.tsx
-msgid "没有匹配的型号。可在高级设置中输入自定义 ID。"
-msgstr "No matches. Enter a custom ID in advanced settings."
+msgid "没有匹配的型号。要用清单里没有的，到档位里填它的 ID。"
+msgstr "No model matches. To use one that is not listed, enter its ID in a tier."
 
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "没有匹配的子目录"
@@ -13514,6 +13501,10 @@ msgstr "No matching chats"
 #: src/pages/PersonalFeishu.tsx
 msgid "没有匹配的已审核知识。可在渠道页核对原文后收录。"
 msgstr "No matching reviewed notes. Review the original on the Channels page to add one."
+
+#: src/pages/settings/executors.tsx
+msgid "没有匹配的执行器或模型。"
+msgstr "No executor or model matches."
 
 #: src/pages/settings/market.tsx
 msgid "没有匹配的插件"
@@ -13730,8 +13721,8 @@ msgid "没有置顶成：{0}"
 msgstr "Could not pin: {0}"
 
 #: src/pages/ConversationKnowledge.tsx
-msgid "没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。"
-msgstr "No model can write entries. On the models page, give “Quick and cheap” one that works."
+msgid "没有能写条目的模型。请在设置里给「便宜快速」配一个可用的。"
+msgstr "No model can write entries. Set a usable one for the cheap and fast tier in Settings."
 
 #: src/components/results/ProductView.tsx
 msgid "没有能按行看的改动"
@@ -13842,10 +13833,18 @@ msgstr "Could not restart it. Please try again."
 msgid "没认出引用的是哪件"
 msgstr "Couldn’t tell what was quoted"
 
+#: src/pages/settings/judge.tsx
+msgid "没试成"
+msgstr "Trial failed"
+
 #. placeholder {0}: trial.problem
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "没试成：{0}"
 msgstr "Trial failed: {0}"
+
+#: src/pages/settings/judge.tsx
+msgid "没试过"
+msgstr "Not tried"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "没说原因"
@@ -13945,9 +13944,14 @@ msgstr "Kept from your current profile"
 msgid "活是在设备上做的，先到设备页接入一台。"
 msgstr "Work is done on devices. Connect one on the Devices page first."
 
-#: src/pages/ModelsPage.tsx
-msgid "派发时跳过已移除的候选。"
-msgstr "Removed candidates are skipped when dispatching."
+#: src/pages/settings/tiers.tsx
+#: src/pages/SettingsPage.tsx
+msgid "派发档位"
+msgstr "Tiers"
+
+#: src/components/models/ExecSheet.tsx
+msgid "派给它时"
+msgstr "When it is given work"
 
 #: src/pages/ChannelsPage.tsx
 msgid "流式过程卡片"
@@ -13983,6 +13987,15 @@ msgstr "The test card was sent to you in Feishu."
 #: src/pages/ChannelsPage.tsx
 msgid "测试未通过{0}："
 msgstr "Test failed{0}:"
+
+#: src/pages/settings/judge.tsx
+msgid "测试话题"
+msgstr "Test topics"
+
+#. placeholder {0}: nameOf(c)
+#: src/pages/settings/judge.tsx
+msgid "测试话题 {0}"
+msgstr "Test topics {0}"
 
 #: src/pages/settings/extensions.tsx
 msgid "测试输入"
@@ -14098,6 +14111,10 @@ msgstr "The list just changed, so that press did not count. Press again."
 msgid "清单已更新，项目关联保持不变。"
 msgstr "List updated. Project links are unchanged."
 
+#: src/components/models/ExecSheet.tsx
+msgid "清单来源"
+msgstr "Where the list is from"
+
 #: src/components/nodes/DeleteNodeDialog.tsx
 msgid "清理该设备上的 Alex 数据（可选）"
 msgstr "Clean up Alex data on this device (optional)"
@@ -14203,13 +14220,9 @@ msgstr "Confirming completion accepts every item."
 msgid "点一下就不归"
 msgstr "Click to take it out"
 
-#: src/pages/ModelsPage.tsx
-msgid "点任意一格看设备状态和模型。需要在所有设备上移除或恢复，请展开上方的管理选项。"
-msgstr "Select a cell to see device status and models. Use the controls above to remove or restore options on all devices."
-
-#: src/pages/ModelsPage.tsx
-msgid "点击任意档位配置名称、是否设为默认、以及有序的主选 / 备用候选链。"
-msgstr "Click any tier to set its name, whether it is the default, and its ordered first-choice / fallback chain."
+#: src/components/models/ExecSheet.tsx
+msgid "点一个就保存，下一件事起生效。"
+msgstr "Press one to save it. It counts from the next task on."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "点击卡片查看熔断状态与完整模型目录。"
@@ -14231,6 +14244,10 @@ msgstr "Point at a conversation, project or device"
 #: src/pages/health/Board.tsx
 msgid "点图上一处，这一刻的各项一起看"
 msgstr "Press the chart to read everything at that minute"
+
+#: src/pages/settings/executors.tsx
+msgid "点开看每台设备的状态和模型"
+msgstr "Open one to see its state and models on each device"
 
 #: src/pages/health/model.ts
 msgid "点按 p75"
@@ -14460,6 +14477,11 @@ msgstr "First letter of the name"
 msgid "用在 "
 msgstr "Used by "
 
+#. placeholder {0}: users(h, id)
+#: src/pages/settings/executors.tsx
+msgid "用在 {0}"
+msgstr "used in {0}"
+
 #: src/pages/settings/assistant.tsx
 #: src/pages/settings/skills.tsx
 msgid "用在网页和你的飞书私聊里"
@@ -14523,7 +14545,6 @@ msgid "用量与额度"
 msgstr "Usage and limits"
 
 #: src/components/models/ExecSheet.tsx
-#: src/pages/ModelsPage.tsx
 msgid "用量记录"
 msgstr "Usage records"
 
@@ -14656,11 +14677,6 @@ msgctxt "文章"
 msgid "目录"
 msgstr "Contents"
 
-#: src/pages/ModelsPage.tsx
-msgctxt "模型"
-msgid "目录"
-msgstr "Catalog"
-
 #: src/pages/KnowledgePage.tsx
 msgid "目录中暂无页面"
 msgstr "No pages in this folder"
@@ -14781,6 +14797,10 @@ msgstr "See release"
 #: src/components/WaitContext.tsx
 msgid "看发布过程"
 msgstr "See how the release is going"
+
+#: src/pages/settings/executors.tsx
+msgid "看哪一种"
+msgstr "What to compare"
 
 #: src/components/chat/WorktreeDrawer.tsx
 msgid "看哪些改动"
@@ -15105,7 +15125,6 @@ msgstr "Video"
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/nodes/NodeVersion.tsx
 #: src/pages/health/model.ts
-#: src/pages/ModelsPage.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/ProfileEditor.tsx
 #: src/pages/RepositoryScanDialog.tsx
@@ -15116,6 +15135,7 @@ msgstr "Video"
 #: src/pages/settings/market.tsx
 #: src/pages/settings/skills.tsx
 #: src/pages/settings/system.tsx
+#: src/pages/settings/tiers.tsx
 msgid "离线"
 msgstr "Offline"
 
@@ -15153,9 +15173,9 @@ msgstr "I call you"
 msgid "移出我的画像"
 msgstr "Remove from my profile"
 
-#: src/components/models/AvailabilityPanel.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/settings/executors.tsx
 msgid "移除"
 msgstr "Remove"
 
@@ -15164,8 +15184,8 @@ msgstr "Remove"
 msgid "移除 {0}"
 msgstr "Remove {0}"
 
-#: src/components/models/AvailabilityPanel.tsx
 #: src/pages/ProjectPlaces.tsx
+#: src/pages/settings/executors.tsx
 msgid "移除 {name}"
 msgstr "Remove {name}"
 
@@ -15173,9 +15193,9 @@ msgstr "Remove {name}"
 msgid "移除 {seen}？"
 msgstr "Remove {seen}?"
 
-#: src/components/models/AvailabilityPanel.tsx
-msgid "移除后，所有设备都不再用它接新任务。历史记录和档位配置会保留，在这里点「恢复」就能再用。移除执行器时，单独移除过的模型也会保留原来的设置。"
-msgstr "Removed items will receive no new tasks on any device. History and tier settings stay intact. Choose Restore to use an item again. Restoring an executor keeps individually removed models turned off."
+#: src/pages/settings/executors.tsx
+msgid "移除后，所有设备都不再用它接新任务。历史记录和档位配置会保留，点「恢复」就能再用。移除整个执行器时，单独移除过的模型保留原来的设置。"
+msgstr "Once removed, no device takes new work with it. History and tiers are kept, and \"Restore\" brings it back. When a whole executor is removed, models removed one by one keep their own setting."
 
 #: src/pages/NodeDetailPage.tsx
 msgid "移除后将清除 Hub 上的设备记录与熔断状态。"
@@ -15604,7 +15624,6 @@ msgstr "Short result card"
 msgid "算做完"
 msgstr "Count as done"
 
-#: src/components/models/ModelDefaults.tsx
 #: src/pages/settings/system.tsx
 msgid "管理"
 msgstr "Manage"
@@ -15613,13 +15632,10 @@ msgstr "Manage"
 msgid "管理关联"
 msgstr "Manage links"
 
-#: src/components/models/AvailabilityPanel.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/SettingsPage.tsx
 msgid "管理可用的执行器和模型"
 msgstr "Manage available executors and models"
-
-#: src/components/models/ModelDefaults.tsx
-msgid "管理备用模型"
-msgstr "Manage fallback models"
 
 #: src/pages/MissionsPage.tsx
 msgid "管理项目 ↗"
@@ -15693,8 +15709,8 @@ msgid "累计 Token"
 msgstr "Total tokens"
 
 #: src/components/models/ExecSheet.tsx
-msgid "累计使用与缓存命中"
-msgstr "Total usage and cache hits"
+msgid "累计用量"
+msgstr "Usage so far"
 
 #: src/pages/settings/look.tsx
 msgid "细调"
@@ -15803,10 +15819,6 @@ msgstr "Rename this topic…"
 msgid "给这条对话改名"
 msgstr "Rename this chat"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "统一权限 × 推理强度翻译矩阵"
-msgstr "Permission × effort translation matrix"
-
 #: src/components/chat/BrokenOff.tsx
 #: src/components/home/DeskActions.tsx
 #: src/lib/useGoOn.ts
@@ -15866,7 +15878,6 @@ msgid "缓存和结果的明细"
 msgstr "Cache and result details"
 
 #: src/pages/health/Use.tsx
-#: src/pages/ModelsPage.tsx
 msgid "缓存读"
 msgstr "Cache reads"
 
@@ -15890,6 +15901,15 @@ msgstr "Edit"
 msgid "编辑 {0}"
 msgstr "Edit {0}"
 
+#: src/pages/settings/judge.tsx
+msgid "编辑 {name}"
+msgstr "Edit {name}"
+
+#. placeholder {0}: tier.name
+#: src/pages/settings/tiers.tsx
+msgid "编辑{0}"
+msgstr "Edit {0}"
+
 #: src/components/kit/form.tsx
 msgid "编辑{name}"
 msgstr "Edit {name}"
@@ -15905,11 +15925,6 @@ msgstr "Edit scheduled task"
 #: src/pages/NodeDetailPage.tsx
 msgid "编辑标签"
 msgstr "Edit labels"
-
-#. placeholder {0}: tier.name
-#: src/components/models/TierSheet.tsx
-msgid "编辑档位 {0}"
-msgstr "Edit tier {0}"
 
 #. placeholder {0}: tier.name
 #: src/components/models/TierSheet.tsx
@@ -16174,6 +16189,10 @@ msgstr "Choose device automatically"
 msgid "自动选择设备 · 项目的目录"
 msgstr "Pick a device automatically · the project's folder"
 
+#: src/components/models/TierSheet.tsx
+msgid "自动选设备"
+msgstr "picks the device itself"
+
 #: src/pages/settings/look.tsx
 msgid "自定义"
 msgstr "Custom"
@@ -16333,13 +16352,13 @@ msgstr "May I read your past conversations? Waiting for your answer."
 msgid "要不要让我看看你以前和编程工具的对话？"
 msgstr "May I read your past conversations with coding tools?"
 
+#: src/pages/settings/judge.tsx
+msgid "要有一个在本机判断的候选"
+msgstr "It needs a candidate that judges on this device"
+
 #: src/pages/ChannelsPage.tsx
 msgid "要让 Alex 收到私聊里的 OK，请开通 im:message.reactions:read 并订阅 im.message.reaction.created_v1。点 OK 不会批准操作，审批请用卡片上的按钮。"
 msgstr "To receive OK in private chats, grant im:message.reactions:read and subscribe to im.message.reaction.created_v1. An OK reaction never approves an operation. Use the buttons on the approval card."
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "规范选项"
-msgstr "Standard options"
 
 #: src/pages/ProfileEditor.tsx
 msgid "解决什么"
@@ -16406,7 +16425,6 @@ msgstr "Make default tier"
 #: src/components/nodes/DeviceWorkspace.tsx
 #: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
-#: src/pages/ModelsPage.tsx
 #: src/pages/NewDirectory.tsx
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/settings/skills.tsx
@@ -16430,10 +16448,6 @@ msgstr "Device {0}"
 #: src/components/home/HomeNotices.tsx
 msgid "设备 {0} 断开了，正在等它回来"
 msgstr "Device {0} is disconnected, waiting for it to come back"
-
-#: src/pages/ModelsPage.tsx
-msgid "设备 × 执行器可用矩阵"
-msgstr "Device × executor availability"
 
 #. placeholder {0}: harnessDisplayName(effectiveHarness)
 #: src/components/chat/Composer.tsx
@@ -16576,7 +16590,6 @@ msgstr "Device views"
 
 #: src/components/nodes/NodeBatchUpgrade.tsx
 #: src/pages/health/model.ts
-#: src/pages/ModelsPage.tsx
 #: src/pages/settings/capability.tsx
 msgid "设备离线"
 msgstr "Device offline"
@@ -16638,6 +16651,14 @@ msgstr "Discussion"
 msgid "识别相关仓库"
 msgstr "Identify related repositories"
 
+#: src/pages/settings/judge.tsx
+msgid "试一下"
+msgstr "Try it"
+
+#: src/pages/settings/judge.tsx
+msgid "试用中。读这一轮的问题和回复，分出等你、没做完、待你看和问答。可能漏掉要你决定的事，不会标记完成。"
+msgstr "On trial. Reads this round's question and reply and sorts them into waiting for you, unfinished, to be looked at, and questions. It can miss something you have to decide, and never marks anything done."
+
 #: src/pages/SettingsPage.tsx
 msgid "试运行"
 msgstr "Dry run"
@@ -16650,7 +16671,12 @@ msgstr "Trial run hook"
 msgid "话照样可以写。现在发的先留在这一页，有设备连上就交给它。"
 msgstr "You can write as usual. What you send now stays on this page and goes to a device as soon as one connects."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/SettingsPage.tsx
+msgid "话题测试"
+msgstr "Topic test"
+
+#: src/pages/settings/judge.tsx
 msgid "话题还没试过，只给建议"
 msgstr "Topics haven't been tested. Suggestions only"
 
@@ -16815,7 +16841,8 @@ msgstr "Enter a whole number above zero"
 msgid "请手动复制主题"
 msgstr "Copy theme manually"
 
-#: src/pages/ModelsPage.tsx
+#: src/components/models/ExecSheet.tsx
+#: src/pages/settings/executors.tsx
 msgid "请手选模型"
 msgstr "Select a model"
 
@@ -16858,10 +16885,6 @@ msgstr "Request p95"
 #: src/pages/health/Board.tsx
 msgid "请求与推送"
 msgstr "Requests & push"
-
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "请求失败"
-msgstr "Request failed"
 
 #: src/review/main.tsx
 msgid "请现在复制。刷新后无法再次查看完整链接。"
@@ -16928,10 +16951,6 @@ msgstr "Inspect the tools again and review their descriptions and parameters bef
 msgid "读不到内容。文件夹请先压缩成一个文件"
 msgstr "Cannot read it. Compress a folder into one file first"
 
-#: src/components/models/ClassifierPanel.tsx
-msgid "读不到分类器设置，请刷新重试。"
-msgstr "Can’t read the classifier settings. Reload and try again."
-
 #. placeholder {0}: data.meter.input
 #. placeholder {1}: data.meter.output
 #: src/pages/KnowledgePatrol.tsx
@@ -16945,6 +16964,10 @@ msgstr "Read/write failed"
 #: src/pages/health/model.ts
 msgid "读写通过"
 msgstr "Read/write passed"
+
+#: src/components/models/ExecSheet.tsx
+msgid "读到的时间"
+msgstr "Read at"
 
 #: src/pages/settings/skills.tsx
 msgid "读取 ZIP 失败"
@@ -17091,7 +17114,7 @@ msgstr "Titles and knowledge notes only use the Claude Code entries in this tier
 
 #. placeholder {0}: harnessDisplayName(namer.harness)
 #. placeholder {1}: resolveCandidateModelLabel(namer, nodes)
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "起标题时，你在新对话里说的头三句和回答的开头会发给 {0} · {1}。Alex 替项目提交前，你就那处改动说过的话、回答的开头、改到的文件名和仓库最近几条提交说明也会发给它，用来写提交说明；没开分类器时，还用来看你是不是要先别提交。"
 msgstr "To name a new conversation, the first three things you said in it and the start of the answer go to {0} · {1}. Before Alex commits for a project, what you said about that change, the start of the answer, the names of the changed files and the last few commit messages of the repository go there too, to write the commit message. With the classifier off, they are also used to tell whether you want it held back."
 
@@ -17108,7 +17131,6 @@ msgstr "Larger than {0} MB, so it cannot be uploaded"
 msgid "超高"
 msgstr "Ultra"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "超高 (ultra)"
 msgstr "Ultra (ultra)"
@@ -17126,21 +17148,6 @@ msgstr "Follow-up scope"
 msgid "跟进这个人在本会话的新消息"
 msgstr "Follow new messages from this person in this chat"
 
-#: src/components/models/ExecSheet.tsx
-#: src/components/models/TierSheet.tsx
-msgid "跟随 CLI 默认"
-msgstr "Follow CLI default"
-
-#. placeholder {0}: cat.default_model
-#: src/components/models/TierSheet.tsx
-msgid "跟随 CLI 默认 ({0})"
-msgstr "Follow CLI default ({0})"
-
-#. placeholder {0}: cat?.default_model ? ` (${cat.default_model})` : ""
-#: src/components/models/TierSheet.tsx
-msgid "跟随 CLI 默认{0}"
-msgstr "Follow CLI default{0}"
-
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "跟随总台电脑（{hubZone}）"
 msgstr "Use the Hub computer’s time zone ({hubZone})"
@@ -17155,24 +17162,20 @@ msgstr "Use executor default"
 msgid "跟随系统"
 msgstr "System"
 
-#: src/components/models/ClassifierPanel.tsx
-#: src/components/models/TierSheet.tsx
+#: src/pages/settings/judge.tsx
 msgid "跟随默认"
 msgstr "Follow default"
 
 #: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx
 #: src/pages/ChannelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "跟随默认模型"
 msgstr "Use default model"
 
 #: src/components/chat/chatUtils.ts
 msgid "跨会话发送"
 msgstr "Send across sessions"
-
-#: src/components/models/CatalogDialog.tsx
-msgid "跨执行器检索已探测到的原生 CLI 模型与支持的推理强度，点击 ID 可复制。"
-msgstr "Searches the native CLI models and supported effort levels found across executors. Click an ID to copy it."
 
 #: src/pages/health/model.ts
 msgid "跳过"
@@ -17200,6 +17203,8 @@ msgid "转到自己的终端"
 msgstr "Move to my own terminal"
 
 #: src/components/models/ModelDefaults.tsx
+#: src/pages/settings/tiers.tsx
+#: src/pages/SettingsPage.tsx
 msgid "轻量任务"
 msgstr "Light tasks"
 
@@ -17461,6 +17466,16 @@ msgstr "Still thinking, nothing new for {silence}"
 msgid "还是用{0}"
 msgstr "Keep {0}"
 
+#. placeholder {0}: models.length - SHOWN
+#: src/components/models/ExecSheet.tsx
+msgid "还有 {0} 个"
+msgstr "{0} more"
+
+#. placeholder {0}: found.length - MOST
+#: src/components/models/CatalogDialog.tsx
+msgid "还有 {0} 个，写几个字缩小范围。"
+msgstr "{0} more. Type a few letters to narrow it down."
+
 #. placeholder {0}: found.length - FIRST
 #: src/pages/ProjectPlaces.tsx
 msgid "还有 {0} 个，输入名字找"
@@ -17542,7 +17557,7 @@ msgstr "No repositories yet. Look for them on the <0>Repositories</0> page first
 msgid "还没有仓库清单。"
 msgstr "No repository list yet."
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "还没有候选。可以填自己的本地模型、Jev，或者用 Claude、Codex 里的模型。"
 msgstr "No candidates yet. Add your own local model, Jev, or a model from Claude or Codex."
 
@@ -17670,7 +17685,7 @@ msgstr "No notes yet"
 msgid "还没有设备。"
 msgstr "No devices yet."
 
-#: src/components/models/AvailabilityPanel.tsx
+#: src/pages/settings/executors.tsx
 msgid "还没有设备报来执行器。"
 msgstr "No device has reported an executor yet."
 
@@ -17702,9 +17717,13 @@ msgstr "The device disconnected before it could be restarted."
 msgid "还没检查过"
 msgstr "Not checked yet"
 
-#: src/components/models/ClassifierPanel.tsx
+#: src/pages/settings/judge.tsx
 msgid "还没试过，停任务前先问你"
 msgstr "Not tried yet; asks you before it stops a task"
+
+#: src/components/models/ExecSheet.tsx
+msgid "还没读到模型，点下面的「全部设备刷新」再试。"
+msgstr "No models read yet. Press \"Refresh all devices\" below to try again."
 
 #. placeholder {0}: note.unchecked_note
 #: src/components/MilestoneEvidence.tsx
@@ -17727,7 +17746,7 @@ msgstr "Leave this one out, the rest goes on"
 msgid "这一档的候选都已移除，请换一档或手选执行器和模型。"
 msgstr "All candidates in this tier were removed. Choose another tier or select an executor and model."
 
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/tiers.tsx
 msgid "这一档里现在没有适合起标题的执行器，新对话先用你说的第一句当标题"
 msgstr "No executor in this tier can name conversations right now, so new ones keep your first message as their title"
 
@@ -17820,8 +17839,8 @@ msgid "这个机器人建得早，比现在新建的少 {0} 项权限。群里�
 msgstr "This bot was made earlier and lacks {0} permissions that a new one gets. It may miss mentions added by editing, recalled messages, and being added to a group."
 
 #: src/components/chat/Composer.tsx
-msgid "这个模型已移除，请换一个或到模型页恢复。"
-msgstr "This model has been removed. Choose another or restore it under Models."
+msgid "这个模型已移除，请换一个或到设置里恢复。"
+msgstr "This model was removed. Pick another, or restore it in Settings."
 
 #: src/pages/settings/system.tsx
 msgid "这个浏览器"
@@ -18395,10 +18414,6 @@ msgstr "Rate includes only final successes and failures"
 msgid "适合需要多轮推进和验收的目标。保存不执行任务，修订历史将保留。"
 msgstr "For goals that need several rounds and acceptance. Saving doesn’t run anything, and revision history is kept."
 
-#: src/components/models/ModelDefaults.tsx
-msgid "适用于新对话和新任务"
-msgstr "Applies to new chats and tasks"
-
 #: src/components/topics/TopicNotes.tsx
 msgid "适用前提"
 msgstr "Assumption"
@@ -18619,6 +18634,18 @@ msgstr "Partially complete"
 #: src/components/Meet.tsx
 msgid "都停掉"
 msgstr "Stop all"
+
+#: src/pages/settings/judge.tsx
+msgid "都只在本机判断"
+msgstr "All judged on this device only"
+
+#: src/pages/settings/executors.tsx
+msgid "都在用"
+msgstr "All in use"
+
+#: src/components/models/ExecSheet.tsx
+msgid "都在这里了"
+msgstr "That is all of them"
 
 #: src/components/home/DeskActions.tsx
 msgid "都看过了"
@@ -18848,6 +18875,10 @@ msgstr "Long-term memory"
 msgid "问过你"
 msgstr "Asked you"
 
+#: src/pages/settings/executors.tsx
+msgid "闲"
+msgstr "idle"
+
 #: src/components/chat/Composer.tsx
 msgid "附件、引用和其他选项"
 msgstr "Attachments, quote and more"
@@ -18860,19 +18891,10 @@ msgstr "You can send once the attachments finish uploading."
 msgid "附加工作树"
 msgstr "Additional worktrees"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "降级"
-msgstr "Degraded"
-
 #. placeholder {0}: fallbackHit.idx + 1
 #: src/components/models/modelUtils.ts
 msgid "降级 · 仅备用 #{0} 可用"
 msgstr "Downgraded · only fallback #{0} available"
-
-#. placeholder {0}: tr.native
-#: src/components/models/CapabilitiesMatrixCard.tsx
-msgid "降级 → {0}"
-msgstr "Downgrade → {0}"
 
 #: src/components/models/modelUtils.ts
 msgid "限流冷却"
@@ -18890,9 +18912,17 @@ msgstr "Paused by rate limit"
 msgid "随总台更新"
 msgstr "Updates with the Hub"
 
+#: src/components/models/ExecSheet.tsx
 #: src/components/models/ModelDefaults.tsx
+#: src/components/models/modelUtils.ts
+#: src/components/models/TierSheet.tsx
 msgid "随设备默认"
 msgstr "Use device default"
+
+#. placeholder {0}: cat.default_model
+#: src/components/models/TierSheet.tsx
+msgid "随设备默认（{0}）"
+msgstr "The device's default ({0})"
 
 #: src/components/TriggerDrawer.tsx
 msgid "隔多久"
@@ -19012,6 +19042,10 @@ msgstr "Project description"
 #: src/pages/DeleteProject.tsx
 msgid "项目说明和关联了哪些仓库、目录不保留，要用得重新建。"
 msgstr "The description and the linked repositories and folders are not kept."
+
+#: src/pages/settings/judge.tsx
+msgid "顺带做的"
+msgstr "What it does on the side"
 
 #: src/pages/PersonalFeishu.tsx
 msgid "预演匹配"
@@ -19176,6 +19210,10 @@ msgstr "Feishu is listening; results can go to your direct messages"
 msgid "飞书私有知识"
 msgstr "Private Feishu notes"
 
+#: src/pages/settings/tiers.tsx
+msgid "飞书私聊"
+msgstr "Feishu private chat"
+
 #: src/components/TriggerDrawer.tsx
 msgid "飞书私聊还没接通，接通前只在网页看得到。到<0>「渠道」页</0>接上。"
 msgstr "Your Feishu chat is not connected. Until it is, results only show on this page. Connect it in <0>Channels</0>."
@@ -19254,7 +19292,6 @@ msgstr "Acceptance criteria"
 msgid "高"
 msgstr "High"
 
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/modelUtils.ts
 msgid "高 (high)"
 msgstr "High (high)"
@@ -19271,22 +19308,17 @@ msgstr "Advanced: which files are backed up"
 msgid "高级：接入模式"
 msgstr "Advanced: connection mode"
 
-#: src/pages/ModelsPage.tsx
-msgid "高级设置"
-msgstr "Advanced settings"
-
 #: src/components/shell/dots.ts
 msgid "黄色"
 msgstr "Yellow"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/CapabilitiesMatrixCard.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
-#: src/components/models/TierSheet.tsx
-#: src/pages/ModelsPage.tsx
+#: src/pages/settings/executors.tsx
+#: src/pages/settings/tiers.tsx
 msgid "默认"
 msgstr "Default"
 
@@ -19294,10 +19326,9 @@ msgstr "Default"
 msgid "默认 ({usual})"
 msgstr "Default ({usual})"
 
-#. placeholder {0}: defaultPairs[0]?.defModel || cat?.default_model || "CLI"
-#: src/pages/ModelsPage.tsx
-msgid "默认 {0}"
-msgstr "Default {0}"
+#: src/pages/SettingsPage.tsx
+msgid "默认与档位"
+msgstr "Default and tiers"
 
 #: src/pages/KnowledgePage.tsx
 msgid "默认仅本人可见，请勿填写凭据。"
@@ -19315,6 +19346,10 @@ msgstr "Work in {name} by default"
 #: src/pages/ProjectWhere.tsx
 msgid "默认在这里做"
 msgstr "Default"
+
+#: src/components/models/ExecSheet.tsx
+msgid "默认型号"
+msgstr "Default model"
 
 #: src/pages/NodeDetailPage.tsx
 msgid "默认工作区"
@@ -19335,10 +19370,11 @@ msgstr "Restore or replace the removed candidates in the default tier."
 #: src/components/chat/Composer.tsx
 #: src/components/chat/Talk.tsx
 #: src/components/chat/WorktreeDrawer.tsx
-#: src/components/models/ClassifierPanel.tsx
-#: src/components/models/ModelDefaults.tsx
 #: src/pages/NodeDetailPage.tsx
 #: src/pages/ProfileEditor.tsx
+#: src/pages/settings/judge.tsx
+#: src/pages/settings/tiers.tsx
+#: src/pages/SettingsPage.tsx
 msgid "默认模型"
 msgstr "Default model"
 

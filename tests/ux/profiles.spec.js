@@ -264,7 +264,7 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await capture(page, "his-alone");
     await page.unroute("**/api/v1/groups");
     await page.getByRole("link", { name: "去开分类器" }).click();
-    await expect(page).toHaveURL(/\/models$/);
+    await expect(page).toHaveURL(/\/settings\?section=judge$/);
     await page.goBack();
     expect(toGroup()).toHaveLength(0);
     expect(under(mute)).toBe("");

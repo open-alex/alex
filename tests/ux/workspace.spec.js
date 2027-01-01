@@ -284,7 +284,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     对话: "/c",
     自动化: "/automations",
     设备: "/nodes",
-    模型: "/models",
+    模型: "/settings?section=tiers",
     总台: "/",
     渠道: "/channels",
     事项: "/missions",

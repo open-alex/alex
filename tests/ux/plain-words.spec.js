@@ -7,7 +7,9 @@ const INSIDE = ["控制面", "数据面", "SQLite", "Web ADE", "SSE", "熔断", 
 
 for (const [path, ready] of [
   ["/nodes", "接入方式"],
-  ["/models", "设备 × 执行器可用矩阵"],
+  ["/settings?section=tiers", "派发档位"],
+  ["/settings?section=executors", "权限和推理强度对照"],
+  ["/settings?section=judge", "开启分类器"],
   ["/channels", "连接消息渠道"],
   ["/health", "服务检查"],
   ["/health?view=use", "每天用了多少"],

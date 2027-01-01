@@ -127,7 +127,7 @@ export function TriggerDrawer({ trigger, then, problem, tiers, onClose, onSaved 
           ]} />
         </Grid>
       )}
-      {removed && <Text block size="xs" tone="warn" role="alert">{t`此候选已移除或默认模型不可用。请换一个候选，或到模型页恢复。`}</Text>}
+      {removed && <Text block size="xs" tone="warn" role="alert">{t`此候选已移除或默认模型不可用。请换一个候选，或到「执行器与目录」恢复。`}</Text>}
       {unreachable && <Text block size="xs" tone="warn"><Trans>飞书私聊还没接通，接通前只在网页看得到。到<Jump to="/channels">「渠道」页</Jump>接上。</Trans></Text>}
       {wrong && <Text block size="xs" tone="bad" role="alert">{wrong}</Text>}
     </Dialog>

@@ -99,11 +99,11 @@ for (const theme of ["light", "dark"])
 
 test("收在设置里的页面，手机上进得去也回得来，旧地址照样打开", async ({ page }) => {
   await page.goto("/");
-  for (const [name, path] of [["渠道", "/channels"], ["机器人档案", "/profiles"], ["模型", "/models"]]) {
+  for (const [name, path] of [["渠道", "/channels"], ["机器人档案", "/profiles"], ["模型", "/settings?section=tiers"]]) {
     await visit(page, name);
     await expect(page).toHaveURL(path);
     await expect(tab(page, "更多")).toHaveAttribute("aria-current", "page");
-    await page.locator("main header").getByRole("link", { name: "设置", exact: true }).click();
+    await page.locator("main").getByRole(path.startsWith("/settings") ? "button" : "link", { name: "设置", exact: true }).click();
     await expect(page).toHaveURL("/settings");
   }
   await (await openSearch(page)).fill("机器人档案");

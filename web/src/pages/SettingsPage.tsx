@@ -1,19 +1,22 @@
 import { t } from "@lingui/core/macro";
 import { Bot, Contact, Cpu, MessageCircle, Palette, Server, UserRound, Wrench, type LucideIcon } from "lucide-react";
 import { useState, type ComponentType } from "react";
-import { useLocation, useSearch } from "wouter";
+import { Redirect, useLocation, useSearch } from "wouter";
 import { Find } from "@/components/kit/form";
 import { Text } from "@/components/kit/layout";
 import { Detail, Page, Split, Tabs, Tools } from "@/components/kit/page";
 import { Glyph, Row } from "@/components/kit/parts";
 import { Desk, Identity, Instructions, Permission } from "./settings/assistant";
 import { Connections } from "./settings/connections";
+import { Executors } from "./settings/executors";
 import { Extensions } from "./settings/extensions";
+import { Judge } from "./settings/judge";
 import { Appearance, LanguageTab, MenuOrder } from "./settings/look";
 import { Market } from "./settings/market";
 import { Profile, ProfileForm, Scope } from "./settings/profile";
 import { Skills } from "./settings/skills";
 import { Backup, Login, Migration } from "./settings/system";
+import { Tiers } from "./settings/tiers";
 
 /** One subject. Its id is in the address, as /settings?section=…, and has been since before there were groups. */
 interface Section { id: string; name: string; body: ComponentType; /** What is set there, to be found by its name */ holds: string[] }
@@ -41,7 +44,11 @@ const GROUPS: Group[] = [
     { id: "mcp", name: t`MCP 服务`, body: Connections, holds: [t`授权工具`, t`操作记录`] },
     { id: "hooks", name: t`Hooks 与插件`, body: Extensions, holds: [t`导入扩展`, t`试运行`] },
   ] },
-  { id: "model", name: t`模型`, icon: Cpu, to: "/models", of: [] },
+  { id: "model", name: t`模型`, icon: Cpu, of: [
+    { id: "tiers", name: t`默认与档位`, body: Tiers, holds: [t`默认模型`, t`轻量任务`, t`派发档位`, t`备用模型`, t`单独指定的地方`] },
+    { id: "executors", name: t`执行器与目录`, body: Executors, holds: [t`执行器`, t`完整模型目录`, t`全部设备刷新`, t`管理可用的执行器和模型`, t`执行器默认型号`, t`权限和推理强度对照`] },
+    { id: "judge", name: t`分类器`, body: Judge, holds: [t`开启分类器`, t`按回复整理任务清单`, t`建议把同一件事的对话归到一起`, t`把握高时自动归类`, t`话题测试`, t`最近的判断`] },
+  ] },
   { id: "feishu", name: t`飞书`, icon: MessageCircle, to: "/channels", of: [] },
   { id: "bots", name: t({ message: "机器人档案", context: "导航" }), icon: Contact, to: "/profiles", of: [] },
   { id: "sys", name: t`系统`, icon: Server, of: [
@@ -51,6 +58,13 @@ const GROUPS: Group[] = [
   ] },
 ];
 const at = (id: string) => "/settings?section=" + id;
+
+/** A page that became a section here. Its address still opens it, with what it was asked for. */
+export function NowInSettings({ section }: { section: string }) {
+  const q = new URLSearchParams(useSearch());
+  q.set("section", section);
+  return <Redirect to={"/settings?" + q} replace />;
+}
 
 export function SettingsPage() {
   const asked = new URLSearchParams(useSearch()).get("section"), [, go] = useLocation(), [words, setWords] = useState("");

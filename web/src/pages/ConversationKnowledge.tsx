@@ -170,7 +170,7 @@ export function ConversationKnowledge() {
         <div className="mt-4 grid min-w-0 gap-3">
           <p>{t`读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。`}</p>
           {!v.Model && (
-            <p>{t`没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。`}</p>
+            <p>{t`没有能写条目的模型。请在设置里给「便宜快速」配一个可用的。`}</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <input

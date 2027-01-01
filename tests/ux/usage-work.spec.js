@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, visit, settledPanel } from "./fixture.js";
+import { test, expect, visit, settledPanel, settingsSection } from "./fixture.js";
 import { captureProof } from "./demo-device.js";
 import { connect, pair } from "./device.js";
 
@@ -112,15 +112,15 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         await work.getByRole("link").click();
         await expect(page).toHaveURL("/missions/" + id);
 
-        // Six reports across four turns. The model card and its drawer both show reports.
+        // Six reports across four turns. The drawer of the executor shows reports.
         await visit(page, "模型");
-        const overview = page.locator("section").filter({ has: page.getByRole("heading", { name: "执行器概览" }) });
-        const card = overview.locator("[data-interactive]").filter({ hasText: "Codex" });
-        await expect(card).toContainText(model);
-        await expect.soft(card).toContainText(/用量记录\s*6/);
-        await card.click();
-        const sheet = page.getByRole("complementary", { name: "Codex 执行器详情" });
+        await settingsSection(page, "executors", "执行器与目录");
+        const card = page.locator("[data-executor=codex]");
+        await expect(card).toContainText("1 个模型");
+        await button(card, "Codex").click();
+        const sheet = page.getByRole("dialog", { name: "Codex" });
         await expect(sheet.getByText(computer, { exact: true })).toBeVisible();
+        await sheet.getByText(model, { exact: true }).first().scrollIntoViewIfNeeded();
         await expect(sheet.getByText(model, { exact: true })).toBeInViewport();
         await expect.soft(sheet).toContainText(/用量记录\s*6/);
         await expect(sheet).toContainText(paid ? /估算花费\s*\$0\.1250/ : /估算花费\s*—/);

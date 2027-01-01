@@ -9,7 +9,6 @@ import { ChatPage } from "@/pages/ChatPage";
 import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { MissionsPage } from "@/pages/MissionsPage";
-import { ModelsPage } from "@/pages/ModelsPage";
 import { NodeDetailPage } from "@/pages/NodeDetailPage";
 import { NodesPage } from "@/pages/NodesPage";
 import { ProgressPage } from "@/pages/ProgressPage";
@@ -18,7 +17,7 @@ import { OverviewPage } from "@/pages/OverviewPage";
 import { ProfileEditor } from "@/pages/ProfileEditor";
 import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
-import { SettingsPage } from "@/pages/SettingsPage";
+import { NowInSettings, SettingsPage } from "@/pages/SettingsPage";
 import { ResultsPage } from "@/pages/ResultsPage";
 import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
 
@@ -55,7 +54,7 @@ export function App() {
           <Route path="/nodes" component={NodesPage} />
           <Route path="/nodes/:nodeId" component={NodeDetailPage} />
           <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
-          <Route path="/models" component={ModelsPage} />
+          <Route path="/models"><NowInSettings section="tiers" /></Route>
           <Route path="/knowledge" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
           <Route path="/health" component={RunPage} />

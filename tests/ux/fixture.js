@@ -336,7 +336,8 @@ export async function wear(page, name) {
 
 // Which group of the settings each part is in.
 const GROUP = { profile: "你", scope: "你", appearance: "界面", language: "界面", menu: "界面", identity: "助理", instructions: "助理", desk: "助理", permission: "助理",
-  skills: "技能与工具", market: "技能与工具", mcp: "技能与工具", hooks: "技能与工具", login: "系统", backup: "系统", migration: "系统" };
+  skills: "技能与工具", market: "技能与工具", mcp: "技能与工具", hooks: "技能与工具", login: "系统", backup: "系统", migration: "系统",
+  tiers: "模型", executors: "模型", judge: "模型" };
 /** One group of the settings. On the phone its list is one step back from what is open. */
 export async function chooseSetting(page, name) {
   const main = page.locator("main"), back = main.getByRole("button", { name: "设置", exact: true }), row = main.locator(".k-list").getByRole("button", { name, exact: true });

@@ -31,7 +31,7 @@ for (const width of [1440, 390, 320]) {
         ["事项", "/missions"], ["成果", "/results"], ["全部进度", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
         ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
         ["设置", "/settings"], ["渠道", "/channels"], ["机器人档案", "/profiles"],
-        ["模型", "/models"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
+        ["模型", "/settings?section=tiers"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
       ]) {
         await visit(page, name);
         await expect(page, name).toHaveURL(path);
