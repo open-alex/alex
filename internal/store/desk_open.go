@@ -32,7 +32,12 @@ type DeskThread struct {
 	Verdict                     string
 	InputRow                    int64
 	At, Asked                   time.Time
+	Said                        time.Time        // when the owner himself last spoke there
+	Picked                      domain.MessageID // the last request is what he picked in the turn that began with this one
 	Answered, Settled, Recorded bool
+
+	Part  bool // one of the questions a conversation was split into, which reports to that one
+	Begun string
 }
 
 // movedAway tells of a sentence x that the owner moved to another conversation.
@@ -40,6 +45,16 @@ const movedAway = `x.external_msg_id<>'' AND EXISTS(SELECT 1 FROM routes r WHERE
 
 // passedOn tells of a sentence x that was handed to another conversation and is answered there.
 const passedOn = `EXISTS(SELECT 1 FROM system_state p WHERE p.key='` + repeatedKey + `'||x.id)`
+
+// hisWords are what the owner said in a conversation himself, the latest first. What an
+// agent, a schedule or the desk said there on his behalf is no sign that he has looked.
+const hisWords = `SELECT x.created_at FROM messages x JOIN system_state o ON o.key='owner-word:'||x.id AND o.value<>''
+ WHERE x.thread_id=t.id AND x.sender_type='user' AND x.recalled=0 AND x.replaced_by='' AND NOT (` + movedAway + `) ORDER BY x.rowid DESC LIMIT 1`
+
+// onlyPart tells of a conversation that answers one of several questions for another one,
+// unless the owner has gone on in it. Its answer is for that conversation.
+const onlyPart = `(EXISTS(SELECT 1 FROM messages x WHERE x.thread_id=t.id AND x.sender_type='system' AND x.sender_id='hub-control'
+ AND x.external_msg_id GLOB 'parallel:*:[0-3]') AND NOT EXISTS(` + hisWords + `))`
 
 const lastRequest = `SELECT x.rowid FROM messages x WHERE x.thread_id=t.id AND x.recalled=0 AND x.replaced_by='' AND NOT (` + movedAway + `)
  AND (x.sender_type='user' AND x.sender_id NOT IN ('handoff','trigger')
@@ -60,7 +75,7 @@ func (s *Store) DeskOthers(ctx context.Context, ids []domain.ThreadID) (map[doma
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,q.id,EXISTS(SELECT 1 FROM system_state WHERE key='desk-answer:'||q.id)
+	rows, err := s.reader.QueryContext(ctx, `SELECT t.id,q.id,EXISTS(SELECT 1 FROM system_state WHERE key='desk-answer:'||q.id),`+onlyPart+`,t.begun_by
  FROM threads t JOIN messages q ON q.rowid=`+lastAsked+` WHERE t.id IN (SELECT value FROM json_each(?)) AND `+hisOwn, string(list))
 	if err != nil {
 		return nil, err
@@ -69,7 +84,7 @@ func (s *Store) DeskOthers(ctx context.Context, ids []domain.ThreadID) (map[doma
 	out := map[domain.ThreadID]DeskThread{}
 	for rows.Next() {
 		var t DeskThread
-		if err := rows.Scan(&t.ID, &t.Input, &t.Settled); err != nil {
+		if err := rows.Scan(&t.ID, &t.Input, &t.Settled, &t.Part, &t.Begun); err != nil {
 			return nil, err
 		}
 		out[t.ID] = t
@@ -83,7 +98,9 @@ func (s *Store) DeskThreads(ctx context.Context) ([]DeskThread, error) {
  EXISTS(SELECT 1 FROM system_state WHERE key='desk-answer:'||q.id)
  OR EXISTS(SELECT 1 FROM results r WHERE r.thread_id=t.id AND r.closed<>''
  AND (r.message_id=q.id OR EXISTS(SELECT 1 FROM products p WHERE p.result_id=r.id AND p.message_id=q.id))),
- EXISTS(SELECT 1 FROM desk_remainders d WHERE d.input=q.id AND d.thread_id=t.id),coalesce(v.choice,''),coalesce(v.reply,'')
+ EXISTS(SELECT 1 FROM desk_remainders d WHERE d.input=q.id AND d.thread_id=t.id AND (d.kind<>'missing' OR d.closed<>'')),coalesce(v.choice,''),coalesce(v.reply,''),
+ coalesce((`+hisWords+`),''),
+ CASE WHEN q.external_msg_id LIKE 'pick\_%' ESCAPE '\' THEN coalesce((SELECT c.message_id FROM owner_choices c WHERE c.thread_id=t.id AND c.state='picked' ORDER BY c.ended_at DESC LIMIT 1),'') ELSE '' END
  FROM threads t LEFT JOIN messages q ON q.rowid=(`+lastRequest+`)
  LEFT JOIN desk_verdicts v ON v.input=q.id AND EXISTS(SELECT 1 FROM messages a WHERE a.id=v.reply AND a.thread_id=t.id AND a.recalled=0 AND a.replaced_by='')
  WHERE t.archived_at='' AND `+hisOwn+` AND (t.mission_id<>'' OR q.id IS NOT NULL AND
@@ -97,11 +114,11 @@ func (s *Store) DeskThreads(ctx context.Context) ([]DeskThread, error) {
 	var out []DeskThread
 	for rows.Next() {
 		var t DeskThread
-		var at, asked string
-		if err := rows.Scan(&t.ID, &t.Mission, &t.Title, &t.Status, &at, &t.Input, &t.InputRow, &asked, &t.Answered, &t.Settled, &t.Recorded, &t.Verdict, &t.Reply); err != nil {
+		var at, asked, said string
+		if err := rows.Scan(&t.ID, &t.Mission, &t.Title, &t.Status, &at, &t.Input, &t.InputRow, &asked, &t.Answered, &t.Settled, &t.Recorded, &t.Verdict, &t.Reply, &said, &t.Picked); err != nil {
 			return nil, err
 		}
-		t.At, t.Asked = parseTime(at), parseTime(asked)
+		t.At, t.Asked, t.Said = parseTime(at), parseTime(asked), parseTime(said)
 		out = append(out, t)
 	}
 	return out, rows.Err()

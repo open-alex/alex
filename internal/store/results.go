@@ -171,7 +171,7 @@ func (s *Store) Results(ctx context.Context, ids ...string) ([]Result, error) {
 // ResultOutlines are all of them, the latest first, to tell how far each is. The long texts
 // are left out, and so are the products and the conversations of those that he has closed.
 func (s *Store) ResultOutlines(ctx context.Context) ([]Result, error) {
-	return s.results(ctx, `''`, ``, `'',thread_id,'','','',kind,'','','','','','','','[]',0,0,0,'','',state,0,'','','','',created_at,'',result_id,''`, `SELECT id FROM results WHERE closed=''`, `[]`)
+	return s.results(ctx, `''`, ``, `'',thread_id,'','',message_id,kind,'','','','','','','','[]',0,0,0,'','',state,0,'','','','',created_at,changed_at,result_id,''`, `SELECT id FROM results WHERE closed=''`, `[]`)
 }
 
 // results reads his results where that holds, with these fields of the products and with

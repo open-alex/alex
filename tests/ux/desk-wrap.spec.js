@@ -41,13 +41,14 @@ for (const width of [1440, 390]) {
     const row = title => failed.locator("[data-remainder]").filter({ hasText: title });
     const owner = panel.locator("[data-owner-card] [data-remainder]");
     await expect(owner).toHaveText(/补充收货地址/);
-    await button(failed, "另外 1 件").click();
+    await expect(failed.locator("[data-remainder]")).toHaveCount(3);
     await expect(failed.locator("[data-remainder=pending]")).toHaveCount(3);
     await expect(row("核对报价单的税率")).toBeVisible();
     await expect(row("复核运费")).toHaveCount(1);
     await expect(row("核对币种")).toBeVisible();
-    await expect(failed.locator("[data-remainder=missing]")).toHaveCount(1);
-    await expect(row("没交代")).toContainText("整理清单");
+    // 答完了只是没写收尾登记，是等他看一眼，不是没做完。
+    const answered = panel.locator("[data-task-group=replied] [data-desk-matter]").filter({ hasText: "整理清单" });
+    await expect(answered).toHaveCount(1);
     const wait = panel.locator("[data-task-group=waiting]");
     await expect(wait).toContainText("有叫醒");
     const state = await (await request.get("/api/v1/progress")).json();
@@ -58,7 +59,7 @@ for (const width of [1440, 390]) {
     const sent = page.waitForRequest(r => r.url().endsWith("/chat/send") && r.method() === "POST");
     await button(row("核对报价单的税率"), "继续").click();
     expect((await sent).postDataJSON()).toMatchObject({ thread_id: first, prompt: "继续处理「核对报价单的税率」" });
-    for (const [item, action] of [[row("复核运费"), "完成"], [row("核对币种"), "放下"], [owner, "完成"], [row("没交代"), "放下"], [row("核对报价单的税率"), "完成"], [wait, "放下"]]) {
+    for (const [item, action] of [[row("复核运费"), "完成"], [row("核对币种"), "放下"], [owner, "完成"], [answered, "放下"], [row("核对报价单的税率"), "完成"], [wait, "放下"]]) {
       await button(item, action).click();
       await expect(item).toHaveCount(0);
     }

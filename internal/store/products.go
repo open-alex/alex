@@ -16,6 +16,7 @@ import (
 // Product is something that a conversation has made and the owner can look at.
 type Product struct {
 	Excluded  bool                `json:"-"` // the current live batch was checked and did not contain this commit
+	Untracked bool                `json:"-"` // no tool that releases has ever had anything of its repository
 	ID        string              `json:"id"`
 	Thread    domain.ThreadID     `json:"thread_id"`
 	Mission   domain.MissionID    `json:"mission_id,omitempty"`
