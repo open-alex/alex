@@ -164,6 +164,10 @@ func codexFailure(e map[string]any) (class domain.ErrorClass, message string) {
 		class = domain.ErrModel
 	case "serverOverloaded", "internalServerError", "policyCapacityUnavailable":
 		class = domain.ErrAPI5xx
+	case "httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts":
+		if http == "" { // there was no answer at all
+			class = domain.ErrUnreachable
+		}
 	case "cyberPolicy", "bioPolicy", "misalignmentPolicyViolation":
 		class = domain.ErrPolicyBlocked
 	}

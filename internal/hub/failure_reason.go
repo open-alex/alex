@@ -200,6 +200,8 @@ func whyStopped(status, message string, now time.Time) stopping {
 		s.Why, s.Next = say.T("这段会话太大，模型收不下了，多半是截图攒多了"), say.T("%s说「继续」，会换新会话，带上最近的进展接着做")
 	case domain.ErrAPI5xx:
 		s.Why, s.Next = say.T("模型服务出错"), say.T("过一会儿%s说「继续」")
+	case domain.ErrUnreachable:
+		s.Why, s.Next = say.T("一直连不上模型"), say.T("检查那台设备的网络，再%s说「继续」，或者换个模型")
 	case domain.ErrNotRun:
 		s.Why, s.Next = say.T("设备上没能启动执行器"), say.T("看看设备上装了没有，再%s说「继续」")
 	case domain.ErrNoWorkdir:

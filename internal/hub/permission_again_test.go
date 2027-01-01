@@ -484,7 +484,7 @@ func TestTryingAgainKeepsTheTierOfTheSentence(t *testing.T) {
 	w.d.says(decide.Say, title, 0.95)
 	w.home(lostWords, domain.PermDefault)
 	cmd := w.next()
-	w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrAPI5xx, "message": "503"}))
+	w.mac.event(cmd.SessionID, protocol.EventSessionError, ending(cmd, map[string]any{"error_class": domain.ErrProtocol, "message": "exit 1"}))
 	w.h.circuit.ResetNode(w.mac.id)
 	w.retry(id)
 	wantTurn(t, w.next(), lostWords, domain.PermDefault)

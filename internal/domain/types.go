@@ -159,6 +159,13 @@ func (c ErrorClass) Limited() bool {
 	return c == ErrRateLimit || c == ErrQuotaExhaust || c == ErrNoCredit
 }
 
+// Elsewhere tells whether another executor could do what this one failed at. That is
+// so for whatever is wrong with its account, its model or the way there, and not for
+// what is wrong with the work or the device.
+func (c ErrorClass) Elsewhere() bool {
+	return c.Limited() || c == ErrAuthInvalid || c == ErrAPI5xx || c == ErrModel || c == ErrUnreachable
+}
+
 const (
 	ErrNone          ErrorClass = "none"
 	ErrRateLimit     ErrorClass = "rate_limit"
@@ -166,6 +173,7 @@ const (
 	ErrNoCredit      ErrorClass = "no_credit" // paid by use, and nothing is left. Waiting does not help
 	ErrAuthInvalid   ErrorClass = "auth_invalid"
 	ErrAPI5xx        ErrorClass = "api_5xx"
+	ErrUnreachable   ErrorClass = "unreachable"       // the model did not answer, however often it was asked
 	ErrModel         ErrorClass = "model_unavailable" // this account cannot use the model
 	ErrImageTooLarge ErrorClass = "image_too_large"
 	ErrTooLarge      ErrorClass = "request_too_large" // what the conversation holds is more than the model is sent at once. Asking again does not help
