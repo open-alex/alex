@@ -194,7 +194,16 @@ func mappedDirectory(ctx context.Context, h *Hub, req *SendRequest, last domain.
 		return nil, err
 	}
 	if at.dir == "" {
-		return nil, chooseHost(ctx, h, *req, last, say.Errorf("%s 上没有找到与 %s 对应的仓库目录。", nameOfDevice(ctx, h, to), source), last.NodeID, to)
+		none := say.Errorf("%s 上没有找到与 %s 对应的仓库目录。", nameOfDevice(ctx, h, to), source)
+		if req.firing == nil {
+			return nil, chooseHost(ctx, h, *req, last, none, last.NodeID, to)
+		}
+		// The owner chose the device when he set the task, and nobody is there to
+		// be asked now. What has the same path there is what he meant, unless it
+		// is seen to be another repository.
+		if at, err = samePathOn(ctx, h, last, source, to); err != nil || at.dir == "" {
+			return nil, cmp.Or(err, none)
+		}
 	}
 	if different {
 		req.executorSwitchReason = say.T("换了设备，两边的分支、提交或本地改动不一致，未同步工作区")
@@ -230,6 +239,44 @@ func checkoutOn(ctx context.Context, h *Hub, last domain.Session, source string,
 		return spot{}, false, nil
 	}
 	return at, a.Dirty || b.Dirty || a.Branch != b.Branch || a.Head != b.Head || last.WorktreePath != "", nil
+}
+
+// samePathOn is that directory on another device, unless it is not there or both
+// are known to be checkouts of different repositories.
+func samePathOn(ctx context.Context, h *Hub, last domain.Session, dir string, to domain.NodeID) (spot, error) {
+	there, err := probeDirectory(ctx, h.nodes, to, dir, true)
+	if err != nil {
+		return spot{}, fmt.Errorf("inspect workdir: %w", err)
+	}
+	if there.Missing() {
+		return spot{}, nil
+	}
+	if there.Checkout != nil && h.nodes.IsOnline(last.NodeID) {
+		here, err := probeDirectory(ctx, h.nodes, last.NodeID, dir, true)
+		if err == nil && !here.Missing() && here.Checkout != nil && here.Checkout.Remote != there.Checkout.Remote {
+			return spot{}, nil
+		}
+	} else if there.Checkout != nil {
+		was := knownRemote(ctx, h, last.NodeID, dir)
+		if was != "" && was != there.Checkout.Remote {
+			return spot{}, nil
+		}
+	}
+	return spot{dir: dir, info: &there}, nil
+}
+
+// knownRemote is where the repository of a directory comes from, as the device that is
+// away by now last said.
+func knownRemote(ctx context.Context, h *Hub, node domain.NodeID, dir string) (remote string) {
+	known, _ := h.repoState(ctx)
+	for _, row := range known.Nodes {
+		for _, c := range row.Data.Copies {
+			if row.Node == node && strings.HasPrefix(dir+"/", c.Path+"/") {
+				remote = c.Remote
+			}
+		}
+	}
+	return remote
 }
 
 // sameRepository finds a directory of one device on another one, if a project

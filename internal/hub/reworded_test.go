@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,26 @@ func TestAChangeOfMindIsCommitted(t *testing.T) {
 		s.isOver(mid, false) // his word was on what it was before
 		s.wants(mid, "等你", "confirm", "检查通过，已提交")
 	})
+}
+
+// A turn after that has left a file half done. Whether the goal is done is not answered
+// with the checks of what was made before it.
+func TestWhatWasCommittedSaysNothingOfWhatIsHalfDone(t *testing.T) {
+	s := newSite(t)
+	tid, mid, turn := s.goal("登录页你盯到上线", "登录页上线")
+	s.edit("login.go", "2")
+	s.checks("passed")
+	s.ends(turn, "done")
+	s.wants(mid, "等你", "confirm", "检查通过，已提交")
+	turn = s.turn(tid, "标题也改短一点")
+	s.edit("title.go", "短")
+	s.ends(turn, "failed")
+	turn = s.turn(tid, "这件事做完了吗")
+	out, refused := calls(t, s.h, turn.cmd, "alex_mission_status", nil)
+	report := fmt.Sprint(out["report"])
+	if refused != "" || strings.Contains(report, "已满足") || strings.Contains(report, "检查通过") || !strings.Contains(report, "还有 1 个文件改了没提交：title.go") {
+		t.Fatalf("%s %s", refused, report)
+	}
 }
 
 // What was made before he changed his mind is committed, but that is not what he wants now.

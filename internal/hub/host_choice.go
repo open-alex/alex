@@ -12,10 +12,10 @@ import (
 	"github.com/open-alex/alex/internal/say"
 )
 
-// A hostChoice is a refusal before recording a turn. The draft and its original
+// A hostChoiceError is a refusal before recording a turn. The draft and its original
 // message ID remain with the caller. Choosing a host submits a normal request,
 // so permissions, inventory and availability are checked again under the lock.
-type hostChoice struct {
+type hostChoiceError struct {
 	Reason  string             `json:"reason"`
 	Current string             `json:"current"`
 	Harness domain.HarnessKind `json:"harness"`
@@ -29,7 +29,7 @@ type hostOption struct {
 	Dir string `json:"dir"`
 }
 
-func (c *hostChoice) Error() string {
+func (c *hostChoiceError) Error() string {
 	var names []string
 	for _, o := range c.Hosts {
 		dir := o.Dir
@@ -45,7 +45,7 @@ func (c *hostChoice) Error() string {
 }
 
 func sendFailure(w http.ResponseWriter, r *http.Request, h *Hub, err error) {
-	var c *hostChoice
+	var c *hostChoiceError
 	if errors.As(err, &c) && r.Header.Get("X-Alex-Web") == "1" && h.ownerWorkspace(r) {
 		writeJSON(w, http.StatusConflict, c)
 		return
@@ -76,7 +76,7 @@ func hostFits(ctx context.Context, h *Hub, req SendRequest, id domain.NodeID) er
 func chooseHost(ctx context.Context, h *Hub, req SendRequest, last domain.Session, cause error, only ...domain.NodeID) error {
 	current := nameOfDevice(ctx, h, last.NodeID)
 	req.Harness = cmp.Or(req.Harness, last.Harness)
-	choice := &hostChoice{Reason: failureReason(ctx, h, cause) + say.T(" 当前仍在 %s。", current), Current: current, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Hosts: []hostOption{}}
+	choice := &hostChoiceError{Reason: failureReason(ctx, h, cause) + say.T(" 当前仍在 %s。", current), Current: current, Harness: req.Harness, Model: req.Model, Effort: req.Effort, Hosts: []hostOption{}}
 	nodes, err := h.store.ListNodes(ctx)
 	if err != nil {
 		return err

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -101,7 +100,7 @@ func (d *Daemon) makeProjectDir(ctx context.Context, q protocol.ProjectDirReques
 		d.made.Store(path, q.Git)
 	}
 	if q.Git && (made || !q.Reuse) {
-		if err := exec.CommandContext(ctx, "git", SafeGitArgs("init", "-q", path)...).Run(); err != nil {
+		if err := gitCommand(ctx, SafeGitArgs("init", "-q", path)...).Run(); err != nil {
 			if made {
 				_ = d.unmakeProjectDir(path)
 			}

@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -146,9 +148,35 @@ func isDir(path string) bool {
 	return err == nil && st.IsDir()
 }
 
+// appleGit is the Git behind the one macOS puts on the path, which looks for the
+// developer tools anew each time and takes as long again as Git does.
+var appleGit = sync.OnceValue(func() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "/usr/bin/xcrun", "-f", "git").Output()
+	return strings.TrimSpace(string(out))
+})
+
+// gitCommand is how the device runs Git. The developer tools can be moved or taken away
+// while it runs, and it goes by the path again then.
+func gitCommand(ctx context.Context, args ...string) *exec.Cmd {
+	name := "git"
+	if runtime.GOOS == "darwin" {
+		if found, _ := exec.LookPath(name); found == "/usr/bin/git" && isProgram(appleGit()) {
+			name = appleGit()
+		}
+	}
+	return exec.CommandContext(ctx, name, args...) // #nosec G204 -- Git, by the path or as macOS names it
+}
+
+func isProgram(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0
+}
+
 func ProbeGitRoot(ctx context.Context, dir string) (string, bool) {
 	args := SafeGitArgs("-C", dir, "rev-parse", "--show-toplevel")
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitCommand(ctx, args...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
@@ -166,7 +194,7 @@ func CreateWorktree(ctx context.Context, gitRoot, destPath string) error {
 		return err
 	}
 	args := SafeGitArgs("-C", gitRoot, "worktree", "add", "--detach", destPath, "HEAD")
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitCommand(ctx, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -177,7 +205,7 @@ func CreateWorktree(ctx context.Context, gitRoot, destPath string) error {
 
 func RemoveWorktree(ctx context.Context, gitRoot, destPath string) error {
 	args := SafeGitArgs("-C", gitRoot, "worktree", "remove", "--force", destPath)
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitCommand(ctx, args...)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		if _, statErr := os.Stat(destPath); os.IsNotExist(statErr) {
 			return nil
@@ -542,7 +570,7 @@ func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
 
 func gitRunBytes(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	full := SafeGitArgs(append([]string{"-C", dir}, args...)...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd := gitCommand(ctx, full...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

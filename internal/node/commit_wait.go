@@ -297,7 +297,7 @@ func publishedPatch(ctx context.Context, repo, commit, tip string) (bool, error)
 		return false, nil
 	}
 	// Stream the diffs so a large binary change doesn't have to fit in memory.
-	diff := exec.CommandContext(ctx, "git", SafeGitArgs(append(local, "diff-tree", "--stdin", "--root", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--binary", "-p")...)...)
+	diff := gitCommand(ctx, SafeGitArgs(append(local, "diff-tree", "--stdin", "--root", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--binary", "-p")...)...)
 	diff.Dir = repo
 	diff.Stdin = strings.NewReader(commit + "\n" + strings.Join(candidates, "\n") + "\n")
 	pipe, err := diff.StdoutPipe()
@@ -307,7 +307,7 @@ func publishedPatch(ctx context.Context, repo, commit, tip string) (bool, error)
 	if err := diff.Start(); err != nil {
 		return false, err
 	}
-	ids := exec.CommandContext(ctx, "git", SafeGitArgs("patch-id", "--verbatim")...)
+	ids := gitCommand(ctx, SafeGitArgs("patch-id", "--verbatim")...)
 	ids.Dir, ids.Stdin = repo, pipe
 	raw, err := ids.Output()
 	_ = pipe.Close()
@@ -341,7 +341,7 @@ type remoteCopy struct {
 const remoteTip = "refs/alex/tip"
 
 func (r remoteCopy) command(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", SafeGitArgs(append([]string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "--git-dir=" + r.dir}, args...)...)...)
+	cmd := gitCommand(ctx, SafeGitArgs(append([]string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "--git-dir=" + r.dir}, args...)...)...)
 	adapter.StopWithTree(ctx, cmd)
 	cmd.Dir = r.repo // a remote can be a path as seen from there
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=never")

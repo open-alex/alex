@@ -260,6 +260,11 @@ msgstr "{0} 个项目共享"
 msgid "{0} 仍无进展就问你"
 msgstr "{0} 仍无进展就问你"
 
+#. placeholder {0}: data.waiting
+#: src/pages/KnowledgePatrol.tsx
+msgid "{0} 件办完的事等着写"
+msgstr "{0} 件办完的事等着写"
+
 #. placeholder {0}: Math.floor(seconds / 60)
 #. placeholder {1}: seconds % 60
 #: src/components/nodes/NodeUpgrade.tsx
@@ -2288,10 +2293,6 @@ msgstr "仅异常"
 msgid "仅归档，不调用模型或代发"
 msgstr "仅归档，不调用模型或代发"
 
-#: src/pages/KnowledgePatrol.tsx
-msgid "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
-msgstr "仅归档开启后完成的本人事项，私密保存目标、修订原因和可核验的最终回复摘录。关闭后保留已有归档。"
-
 #: src/pages/PersonalFeishu.tsx
 msgid "仅当前话题"
 msgstr "仅当前话题"
@@ -3035,6 +3036,10 @@ msgstr "例如：每日工程晨报"
 #: src/components/Meet.tsx
 msgid "依据"
 msgstr "依据"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "依据的原话"
+msgstr "依据的原话"
 
 #: src/pages/AutomationsPage.tsx
 msgid "便宜快速"
@@ -3780,10 +3785,6 @@ msgstr "关联事项"
 msgid "关联依据 · {0}"
 msgstr "关联依据 · {0}"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "关联原话"
-msgstr "关联原话"
-
 #. placeholder {0}: threads.length
 #: src/pages/MissionsPage.tsx
 msgid "关联对话 · {0}"
@@ -3796,6 +3797,10 @@ msgstr "关联已有事项"
 #: src/pages/MissionsPage.tsx
 msgid "关联已有对话"
 msgstr "关联已有对话"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "关联条目"
+msgstr "关联条目"
 
 #: src/components/MergeProject.tsx
 msgid "关联的仓库和目录也过去，文件不动。原来的事项还在原来的目录里做。"
@@ -4199,9 +4204,17 @@ msgstr "写出来的都在上面，按「继续」就接着做。"
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "写名字或症状，可以写几个词"
+msgstr "写名字或症状，可以写几个词"
+
 #: src/components/TriggerDrawer.tsx
 msgid "写在你定它的那条对话里"
 msgstr "写在你定它的那条对话里"
+
+#: src/pages/KnowledgePage.tsx
+msgid "写它的名字或症状，可以写几个词"
+msgstr "写它的名字或症状，可以写几个词"
 
 #: src/components/Meet.tsx
 msgid "写成草稿"
@@ -4964,10 +4977,6 @@ msgstr "原因（可选）"
 #: src/components/WaitContext.tsx
 msgid "原对话"
 msgstr "原对话"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "原文"
-msgstr "原文"
 
 #: src/components/WaitContext.tsx
 msgid "原条件"
@@ -8265,6 +8274,10 @@ msgstr "开启分类器"
 msgid "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 msgstr "开启后，由本机模型逐条看你录入的短记忆，像是长期偏好的列为候选，放不放进画像由你定。预算暂停、次数用完或模型没答上来时，剩下的下次再看。不开也行：打开一条记忆，自己点「放进我的画像」。"
 
+#: src/pages/KnowledgePatrol.tsx
+msgid "开启后办完的事，由给对话起名的模型写成一条能单独看懂的知识，私密保存。没有以后用得上的就不写。关闭后保留已有的。"
+msgstr "开启后办完的事，由给对话起名的模型写成一条能单独看懂的知识，私密保存。没有以后用得上的就不写。关闭后保留已有的。"
+
 #: src/components/Meet.tsx
 #: src/pages/OutsidePage.tsx
 #: src/pages/ProfileExtras.tsx
@@ -10150,13 +10163,10 @@ msgstr "搜索模型或输入自定义 ID…"
 msgid "搜索知识"
 msgstr "搜索知识"
 
+#. placeholder {0}: row.words.join("、")
 #: src/pages/KnowledgePage.tsx
-msgid "搜索知识库"
-msgstr "搜索知识库"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "搜索项目、话题或原话"
-msgstr "搜索项目、话题或原话"
+msgid "搜索词 · {0}"
+msgstr "搜索词 · {0}"
 
 #: src/components/chat/chatUtils.ts
 msgid "搜索飞书消息"
@@ -13269,6 +13279,10 @@ msgstr "没有等你的事，也没有在做的"
 msgid "没有置顶成：{0}"
 msgstr "没有置顶成：{0}"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。"
+msgstr "没有能写条目的模型。请在模型页给「便宜快速」配一个可用的。"
+
 #: src/components/results/ProductView.tsx
 msgid "没有能按行看的改动"
 msgstr "没有能按行看的改动"
@@ -13976,6 +13990,11 @@ msgstr "用量报表加载失败。"
 #: src/pages/ModelsPage.tsx
 msgid "用量记录"
 msgstr "用量记录"
+
+#. placeholder {0}: v.Model
+#: src/pages/ConversationKnowledge.tsx
+msgid "由 {0} 书写，和给对话起名的是同一个。"
+msgstr "由 {0} 书写，和给对话起名的是同一个。"
 
 #: src/components/chat/Composer.tsx
 msgid "由它答，或者派出去再跟到底"
@@ -14848,6 +14867,10 @@ msgstr "等待中"
 msgid "等待你在{0}中确认创建"
 msgstr "等待你在{0}中确认创建"
 
+#: src/pages/ConversationKnowledge.tsx
+msgid "等待可用模型"
+msgstr "等待可用模型"
+
 #: src/components/chat/FlowDialog.tsx
 msgid "等待回应"
 msgstr "等待回应"
@@ -14879,10 +14902,6 @@ msgstr "等待新消息"
 #: src/pages/ProgressPage.tsx
 msgid "等待时不调用模型。到点或条件满足后，继续推进原事项。"
 msgstr "等待时不调用模型。到点或条件满足后，继续推进原事项。"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "等待本机模型"
-msgstr "等待本机模型"
 
 #: src/pages/PrivateNoticesSwitch.tsx
 msgid "等待条件未满足"
@@ -15061,6 +15080,10 @@ msgstr "纠正"
 #: src/pages/ConversationKnowledge.tsx
 msgid "纠正内容"
 msgstr "纠正内容"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "纠正前"
+msgstr "纠正前"
 
 #: src/pages/KnowledgePage.tsx
 msgid "纠正知识"
@@ -15518,10 +15541,6 @@ msgstr "自动推进和等待的记录"
 #: src/pages/ConversationKnowledge.tsx
 msgid "自动提取新对话"
 msgstr "自动提取新对话"
-
-#: src/pages/ConversationKnowledge.tsx
-msgid "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。成果摘录和全局偏好须你确认。"
-msgstr "自动整理本人新消息和附有核验说明的成果。明确的要求在同项目相关讨论中沿用，归属不明时只留在原话题。成果摘录和全局偏好须你确认。"
 
 #: src/pages/ProjectCheck.tsx
 msgid "自动检查"
@@ -16120,10 +16139,6 @@ msgstr "请先在「模型」页的分类器里加一个本机地址并开启，
 msgid "请先在上方选择执行设备。"
 msgstr "请先在上方选择执行设备。"
 
-#: src/pages/ConversationKnowledge.tsx
-msgid "请先在模型页启用本机分类器。不会转发到其他模型。"
-msgstr "请先在模型页启用本机分类器。不会转发到其他模型。"
-
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "请先填写设备名称"
 msgstr "请先填写设备名称"
@@ -16340,6 +16355,10 @@ msgstr "读取知识文档"
 #: src/components/chat/chatUtils.ts
 msgid "读取飞书历史"
 msgstr "读取飞书历史"
+
+#: src/pages/ConversationKnowledge.tsx
+msgid "读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。"
+msgstr "读完你的新消息和成果登记，把以后还用得上的写成能单独看懂的条目，没有就不写。明确的要求在同项目的相关讨论里沿用，归属不明时只留在原话题。成果里的和全局偏好等你确认。"
 
 #: src/pages/TelemetryPage.tsx
 msgid "谁发起的"

@@ -145,6 +145,25 @@ func TestNoWorkGoesToARefusedModelAgain(t *testing.T) {
 	}
 }
 
+// Nobody can pick an executor in the private chat, so one that is gone from the device
+// leaves the conversation to the next of its tier.
+func TestPrivateChatGoesOnWithoutAnExecutorThatIsGone(t *testing.T) {
+	h, mac := ownerDesk(t)
+	tierHas(t, h, "workhorse", domain.ModelCandidate{Harness: domain.HarnessCC}, domain.ModelCandidate{Harness: domain.HarnessPi})
+	first := tellFeishu(t, h, "om_1", "列一份采购单")
+	if cmd := mac.rest(1); cmd.Harness != domain.HarnessCC {
+		t.Fatal(cmd.Harness)
+	}
+	settled(t, h, first.ThreadID)
+	mac.drop()
+	mac.runs = []domain.HarnessKind{domain.HarnessPi}
+	mac.connect()
+	tellFeishu(t, h, "om_2", "继续")
+	if cmd := mac.dispatched(2); cmd.Harness != domain.HarnessPi || cmd.ThreadID != first.ThreadID {
+		t.Fatalf("%s in %s", cmd.Harness, cmd.ThreadID)
+	}
+}
+
 // unlists has an executor there answer, but not say which models it has.
 func (d *stopDevice) unlists(runs domain.HarnessKind) {
 	d.t.Helper()

@@ -546,6 +546,7 @@ func TestAGoalIsNotDoneWhileOthersWrite(t *testing.T) {
 	t.Run("那台设备断了，他先往下做了", func(t *testing.T) {
 		h := newTestHub(t)
 		mac, mini := newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
+		project(t, h, "手册", sameRepoAt("/work/other", mac.id, mini.id)...)
 		mid := newGoal(t, h, "值班手册", viaLocal)
 		res := chat(t, h, "整理手册", map[string]string{"node": "mac", "harness": "cc", "mission_id": string(mid), "cwd": "/work/other"})
 		mac.ran(mac.dispatched(1), "好的")

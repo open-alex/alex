@@ -1,7 +1,7 @@
 import { useEnglish } from "./english.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, stopLearning } from "./fixture.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
@@ -49,6 +49,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       test.setTimeout(70_000);
       await page.setViewportSize({ width, height: 844 });
       await limit(request, 0.002);
+      await stopLearning(request);
       await page.goto("/");
       await expect(page.getByText("还没有说过话")).toBeVisible();
       const paused = page.locator("[data-budget-paused]");

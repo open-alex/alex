@@ -38,7 +38,7 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 	}
 	c, open, checks, verified := f.control, f.open, f.checks, f.verified
 	before := c // how far it had got, while a turn runs that has changed nothing yet
-	if c.Job != nil || !before.Return() || !before.VerifiedJob() {
+	if c.Job != nil || c.Leftover() != "" || !before.Return() || !before.VerifiedJob() {
 		before = store.MissionControl{}
 	} else {
 		checks = before.DeliveryChecklist()
@@ -136,6 +136,9 @@ func (h *Hub) auditAnswer(ctx context.Context, mid domain.MissionID) (string, er
 		b.WriteString("\n")
 	} else if len(checks) == 0 {
 		b.WriteString(say.T("没有独立检查记录。仅有对话回复无法确认交付。\n\n"))
+	}
+	if left := c.Leftover(); left != "" {
+		fmt.Fprintf(&b, "%s\n\n", left)
 	}
 	if open > 0 {
 		b.WriteString(say.T("还有 %d 个子任务未完成。\n\n", open))

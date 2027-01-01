@@ -345,3 +345,10 @@ export async function settingsSection(page, key, label) {
 // What a stand-in was handed along with a [FAKE:NOTE], all of it: a list in the
 // middle breaks it into several blocks.
 export const handedOver = (page) => page.getByText(/^带来的记录：/).locator("xpath=..");
+
+// What he says is read for the knowledge base by a model that costs money. A test that
+// counts what was spent leaves that out.
+export async function stopLearning(request) {
+  const res = await request.post("/api/v1/settings/knowledge/learning", { headers: { "X-Alex-Web": "1" }, data: { Action: "settings", Config: { Paused: true, Hide: false, Limit: 300 } } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+}

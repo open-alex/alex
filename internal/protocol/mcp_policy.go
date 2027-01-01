@@ -190,12 +190,12 @@ func declarations() []declaration {
 				Label: ToolLabel{DisplayName: say.Later("检索知识库"), Category: "knowledge", IsInternal: true},
 				Run:   BuiltinCall.KBSearch,
 			},
-			Description: "Search knowledge items filtered strictly by session max visibility_rank.",
+			Description: "Search what is kept in the knowledge base. Entries stand alone and are found by their title, text and search words.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"query"},
 				"properties": map[string]any{
-					"query":               map[string]any{"type": "string"},
+					"query":               map[string]any{"type": "string", "description": "Names of the thing you look for, several at once: product, page, device or file, other names for it, the symptom. Not words that only mean something in this conversation, such as go on or that plan."},
 					"limit":               map[string]any{"type": "integer"},
 					"max_visibility_rank": map[string]any{"type": "integer"},
 				},
@@ -245,7 +245,7 @@ func declarations() []declaration {
 				Label: ToolLabel{DisplayName: say.Later("写入知识库"), Category: "knowledge", IsInternal: true},
 				Run:   BuiltinCall.KBWrite,
 			},
-			Description: "Create or update a knowledge item (disabled in external ext:* chats). Not for work he wants done another time: that is later in alex_owner_request.",
+			Description: "Create or update a knowledge item (disabled in external ext:* chats). It is read alone, by somebody who saw nothing of this conversation: name every thing in full and refer to nothing said here. Not for work he wants done another time: that is later in alex_owner_request.",
 			InputSchema: map[string]any{
 				"type":     "object",
 				"required": []string{"title", "content"},
@@ -254,6 +254,7 @@ func declarations() []declaration {
 					"title":           map[string]any{"type": "string"},
 					"kind":            map[string]any{"type": "string", "enum": []string{"doc", "memory", "archive"}, "description": "Use memory for explicitly requested long-term facts or preferences."},
 					"content":         map[string]any{"type": "string"},
+					"keywords":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "3 to 10 words others would search it by: names, other and older names, the English one, symptoms."},
 					"visibility_rank": map[string]any{"type": "integer", "description": "2 private (default), 1 internal, 0 asks the owner to let others read it. It stays private until he agrees."},
 					"source_ref":      map[string]any{"type": "string"},
 				},

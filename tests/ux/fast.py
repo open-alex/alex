@@ -194,6 +194,10 @@ def own_tag(source):
 def plan(paths):
     files, packages = set(), {}
     names = runpy.run_path(str(HERE / "go-names.py"))
+
+    def tests_of(source):
+        return {name for name in names["TEST"].findall(names["ASIDE"].sub(" ", source.read_text())) if name != "TestMain"}
+
     for path in sorted(paths):
         source = ROOT / path
         if path.startswith("tests/ux/") and path.endswith(".spec.js"):
@@ -235,6 +239,12 @@ def plan(paths):
             packages.setdefault("./internal/store", set()).add("TestEmptyTestStoresAreIndependent")
         if path in ("internal/hub/intake.go", "internal/protocol/adapter.go", "internal/node/daemon.go"):
             packages.setdefault("./internal/hub", set()).add("TestUsageCostPresenceFromDevice")
+        # A release, a refused one and one with work going on, each on a station of its own.
+        if path in ("scripts/release.py", "scripts/ship.py", "scripts/snapshots.py"):
+            packages.setdefault("./scripts", set()).update({
+                "TestReleaseQuicklyOnFocusedChecks", "TestReleaseBadVersionStaysAndTheFixFollows", "TestReleaseKeepsTasksRunning",
+                "TestTheKeptDatabaseIsWholeAndItsOwn", "TestSnapshotsThatCanGoAreOnlyListed",
+            })
         if path in ("internal/adapter/claude_usage.go", "internal/adapter/pi.go"):
             packages.setdefault("./internal/adapter", set()).update({"TestNativeCostPresence", "TestClaudeZeroInputUsage"})
         if path.endswith(".go"):
@@ -245,21 +255,24 @@ def plan(paths):
             # a new helper without its own test or a removed call site.
             if pkg == "./internal/hub" and not path.endswith("_test.go"):
                 focus.update(("TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"))
-                packages.setdefault("./internal/archtest", set()).add("TestHubDoesNotGrow")
             if tests.is_file():
-                text = tests.read_text()
-                if tag := own_tag(text):
+                if tag := own_tag(tests.read_text()):
                     print(f"没有跑 {tests.relative_to(ROOT)}：它要编译标签 {tag}")
                 else:
-                    body = names["ASIDE"].sub(" ", text)
-                    focus.update(t for t in names["TEST"].findall(body) if t != "TestMain")
+                    focus.update(tests_of(tests))
         if path.startswith(("tests/checks/", ".github/workflows/")) or path.endswith((".py", ".sh", "required.js", "Makefile")):
             packages["./tests/checks"] = set()
         if path.startswith(("web/", "internal/")):
             for pattern, specs in AREAS.items():
                 if re.search(pattern, path, re.I):
                     files.update(specs)
-    return files or CI, packages
+    # What looks at all sources comes on top of this selection. It says nothing
+    # about the change itself, so it never stands in for the fallback.
+    if any(path.startswith(("web/src/", "internal/")) for path in paths):
+        for source in (ROOT / "internal/archtest").glob("*_test.go"):
+            packages.setdefault("./internal/archtest", set()).update(tests_of(source))
+    styles = {"style-cost"} if any(re.match(r"web/(?:src/.*[.]css$|scripts/look)", path) for path in paths) else set()
+    return (files or CI) | styles, packages
 
 
 MODULE = "github.com/open-alex/alex"
@@ -598,18 +611,28 @@ def copy_browser_sources(ux):
             shutil.copyfile(ROOT / path, fixture / Path(path).name)
 
 
+def platforms(root, out):
+    """The programs for the other devices. No page needs them, but no release goes without."""
+    if run(["bash", HERE / "build.sh", root, "--platforms"], out / "platforms.log"):
+        print("其他平台的程序没有编成，看", out / "platforms.log", flush=True)
+        return 1
+    if (root / "platform-releases").is_dir():
+        shutil.copytree(root / "platform-releases", out / "releases")
+    return 0
+
+
 def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
-    with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp:
-        root = Path(temp)
+    # Leaving the pool waits for the other platforms, before their sources are removed.
+    with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp, ThreadPoolExecutor(max_workers=1) as aside:
+        root, others = Path(temp), None
         if not binary:
-            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log"):
+            if run(["bash", HERE / "build.sh", root, "--quick-web"], out / "build.log", ALEX_KEEP_TEST_BUILD="0"):
                 return 1
             binary = root / "bin/alex"
             if os.environ.get("ALEX_KEEP_TEST_BUILD") == "1" and out.parent == ROOT / ".alex-test":
                 shutil.copyfile(binary, out / "alex")
                 (out / "alex").chmod(0o700)
-                if (root / "platform-releases").is_dir():
-                    shutil.copytree(root / "platform-releases", out / "releases")
+                others = aside.submit(platforms, root, out)
         ux = root / "ux"
         copy_browser_sources(ux)
         pw = "./node_modules/.bin/playwright"
@@ -653,10 +676,11 @@ def browser(specs, out, binary, expected=(), required_ids=(), exact=False):
             if missing or flow["missing"] or flow["scope"] != "selected":
                 print("UX_MISSING 复验清单不完整", report, sorted(missing))
                 return 1
+            print(f"页面选中 {len(rows)} 个用例，一次通过的 {sum(row['attempts'] == ['passed'] for row in rows)} 个", flush=True)
             if flow["failed"] or any(row["attempts"] != ["passed"] for row in rows):
                 print("UX_FAILED 并非全部一次通过", report)
                 return 1
-            return int(bool(status))
+            return int(bool(status or others and others.result()))
         except (OSError, ValueError, TypeError, KeyError) as err:
             print("UX_MISSING 浏览器回执无效", report, err)
             return 1
@@ -677,6 +701,8 @@ def main():
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
         os.environ.pop(key, None)
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        os.nice(10)  # his own Hub and the tasks on it run on this computer too
     source = args.failed_from.resolve() if args.failed_from else None
     check_ci = False
     pending = None
@@ -778,7 +804,7 @@ def main():
         return result
 
     start = time.monotonic()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         checks = []
         if check_ci:
             checks.append(pool.submit(timed, "ci_check", run, ["make", "ci-check"], out / "ci-check.log"))
@@ -801,29 +827,57 @@ def main():
     return status
 
 
+HUB = "./internal/hub"
+HUB_PROCESSES = 4  # its tests wait more than they compute
+
+
+def check_hub(tests, log, workers, *vet):
+    """As the full run does it: one program, its tests dealt out over a few processes. What
+    they set for a whole process, like the language, rules out running them side by side in one."""
+    names = runpy.run_path(str(HERE / "go-names.py"))
+    with tempfile.TemporaryDirectory(prefix="alex-hub-") as temp:
+        work = Path(temp)
+        if code := run(["go", "test", "-race", "-c", *vet, "-o", work / "hub.test", HUB], log):
+            return code
+        # Small ones: a process starts in a tenth of a second, and the last of them is what everyone waits for.
+        batches = names["balance"](tests, min(len(tests), 10 * workers), names["weights"]())
+        (work / "groups").write_text("\n".join(map("|".join, batches)) + "\n")
+        print(f"hub 的 {len(tests)} 个用例分成 {len(batches)} 份，同时跑 {workers} 份", flush=True)
+        code = names["run_batches"](work, MODULE + HUB[1:], workers, ROOT / HUB)
+        with log.open("ab") as output:
+            for part in sorted(work.glob("out.hub.*")):
+                output.write(part.read_bytes())
+        return code
+
+
 def check_go(packages, out, source, package_exits):
-    status = 0
-    for package, tests in packages.items():
+    def check_one(package):
+        tests = packages[package]
+        # Only top-level names enter -run. Subtest names stay literal.
+        roots = sorted({name.partition("/")[0] for name in tests})
+        if package == HUB and roots:
+            # What failed runs again one at a time. For an otherwise unpaired file, preserve the full vet.
+            unpaired = not source and tests == {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}
+            return check_hub(roots, out / "go.log", 1 if source else HUB_PROCESSES, *["-vet=all"] * unpaired)
         # If there is no paired test file, vet the complete package instead of
         # claiming that an empty test selection passed.
         if tests or package == "./tests/checks":
-            # Only top-level names enter -run. Subtest names stay literal.
-            roots = {name.partition("/")[0] for name in tests}
-            match = ["-json", "-run", "^(" + "|".join(sorted(roots)) + ")$"] if tests else []
-            if not source and package == "./internal/hub" and tests == {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}:
-                # Preserve the full package vet for an otherwise unpaired file.
-                match.insert(0, "-vet=all")
-            cmd = ["go", "test", "-count=1", "-race", "-timeout=30m", *match, package]
-        else:
-            cmd = ["go", "vet", package]
-        package_exits[package] = run(cmd, out / "go.log")
-        if package_exits[package]:
-            status = 1
+            match = ["-json", "-run", "^(" + "|".join(roots) + ")$"] if tests else []
+            return run(["go", "test", "-count=1", "-race", "-timeout=30m", *match, package], out / "go.log")
+        return run(["go", "vet", package], out / "go.log")
+
+    # The other packages together take less time than internal/hub.
+    with ThreadPoolExecutor(max_workers=1) as aside:
+        others = {package: aside.submit(check_one, package) for package in packages if package != HUB}
+        if HUB in packages:
+            package_exits[HUB] = check_one(HUB)
+        package_exits.update({package: other.result() for package, other in others.items()})
+    status = int(any(package_exits.values()))
     if any(packages.values()):
         # A deleted or renamed test makes go test -run exit successfully
         # without doing any work. A passing parent doesn't prove a failed
         # descendant still exists or actually ran.
-        pending, skipped = go_names(packages), set()
+        pending, skipped, again = go_names(packages), set(), {}
         with (out / "go.log").open() as log, (out / "go-events.jsonl").open("w") as events:
             for line in log:
                 try:
@@ -835,6 +889,8 @@ def check_go(packages, out, source, package_exits):
                     print(json.dumps(event, ensure_ascii=False, separators=(",", ":")), file=events)
                     if row["Action"] == "fail":
                         status = 1
+                        if "Test" in row:
+                            again.setdefault(row["Package"], set()).add(row["Test"].partition("/")[0])
                     key = row.get("Package"), row.get("Test")
                     if row["Action"] == "skip":
                         skipped.add(key)
@@ -845,6 +901,10 @@ def check_go(packages, out, source, package_exits):
             for pkg, name in sorted(pending):
                 # Keep a missing name in the next retry's input too.
                 print(json.dumps({"Action": "fail", "Package": pkg, "Test": name, "Reason": "not run"}, ensure_ascii=False), file=events)
+        for pkg, names in sorted(again.items()):
+            print(f"单独重跑：go test -race -count=1 -run '^({'|'.join(sorted(names))})$' .{pkg.removeprefix(MODULE)}", flush=True)
+        chosen = len(go_names(packages))
+        print(f"Go 选中 {chosen} 个用例，有结果的 {chosen - len(pending)} 个", flush=True)
         if pending:
             print("Go 未通过或没有运行", sorted(pending))
             status = 1

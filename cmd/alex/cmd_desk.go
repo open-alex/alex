@@ -27,7 +27,7 @@ type deskRow struct {
 // names, as its buttons do. There is no way to close everything at once: each
 // matter is named, and one that moved on meanwhile is refused by the Hub.
 func runDeskCmd(ctx context.Context, cfg appConfig, args []string) error {
-	usage := errors.New("usage: alex desk ls | alex desk complete|shelve <id>...")
+	usage := errors.New("usage: alex desk ls | alex desk complete|shelve <id> [<id>]")
 	if len(args) == 0 || args[0] != "ls" && (len(args) < 2 || args[0] != "complete" && args[0] != "shelve") {
 		return usage
 	}

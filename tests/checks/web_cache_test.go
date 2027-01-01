@@ -41,11 +41,12 @@ printf '#!/bin/bash\necho test-version\n' >"$5"
 chmod +x "$5"
 `)
 	init := `set -eu
-mkdir -p .alex-test cmd internal/webui/dist web/src scripts tests/{checks,e2e,fixtures,scenarios} evals .github
+mkdir -p .alex-test cmd internal/webui/dist web/{src,scripts} scripts tests/{checks,e2e,fixtures,scenarios} evals .github
 touch internal/webui/dist/stale scripts/ldflags.sh go.mod go.sum Makefile .golangci.yml tests/linux.sh tests/ux/{hub-costs.json,browser-costs.json,browser-inventory.js,offline-vars.txt}
 touch web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,lingui.config.ts,words.mjs,squeeze.mjs}
 echo demo > web/index.html
 echo first > web/src/demo.ts
+echo check > web/scripts/look.test.mjs
 `
 	if out, code := bash(t, repo, init); code != 0 {
 		t.Fatal(out)
@@ -65,6 +66,7 @@ unset CI GITHUB_ACTIONS ALEX_REBUILD_WEB ALEX_KEEP_TEST_BUILD
 	check(":", quick, true, 0)
 	check("touch tests/ux/new.spec.js; echo backend > internal/file.go", quick, false, 0)
 	check("echo edited > web/src/demo.ts", quick, true, 0)
+	check("echo stricter > web/scripts/look.test.mjs", quick, true, 0)
 	check("echo lock > web/package-lock.json", quick, true, 0)
 	check("echo title > web/index.html", quick, true, 0)
 	check("echo setting > web/vite.config.ts", quick, true, 0)
@@ -96,7 +98,17 @@ test -x "$scratch/bin/alex"
 for variant in darwin-amd64 linux-arm64 linux-amd64; do
   test -x "$scratch/platform-releases/alex-$variant"
 done
-`); code != 0 || !strings.Contains(out, "SQUEEZE web/squeeze.mjs\nGO-BUILD") {
+# The same programs, but once the pages have started on the one for this computer.
+later=$(mktemp -d "$PWD/run.XXXXXXXX")
+ALEX_KEEP_TEST_BUILD=0 bash tests/ux/build.sh "$later" --quick-web
+test ! -e "$later/platform-releases"
+bash tests/ux/build.sh "$later" --platforms
+diff <(ls "$scratch/platform-releases") <(ls "$later/platform-releases")
+`); code != 0 || strings.Count(out, "SQUEEZE web/squeeze.mjs\nGO-BUILD") != 1 {
 		t.Fatal(out)
+	}
+	// The build runs the checks of web/scripts, and an unchanged page has passed them. Nothing else runs them.
+	if !strings.Contains(read(t, "../../web/package.json"), `"build": "npm test && `) {
+		t.Error("the page is built without npm test")
 	}
 }

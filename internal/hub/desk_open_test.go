@@ -33,7 +33,7 @@ func TestDeskOpenWithoutExecutor(t *testing.T) {
 	ctx := t.Context()
 	old := time.Now().AddDate(-1, 0, 0).UTC()
 	message := func(id domain.ThreadID, kind string) domain.MessageID {
-		th := mustThread(t, h, id)
+		th := mustThread(t, h, id) //nolint:contextcheck // it reads with the context of the test
 		msg, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: id, ChatID: th.ChatID, SenderType: kind, SenderID: "web", Content: "已完成", CreatedAt: old})
 		if err != nil {
 			t.Fatal(err)
@@ -130,7 +130,7 @@ func TestDeskOpenChecksAllThreadsAndWakeBeforeSettling(t *testing.T) {
 		}
 	}
 	add := func(tid domain.ThreadID) domain.MessageID {
-		th := mustThread(t, h, tid)
+		th := mustThread(t, h, tid) //nolint:contextcheck // it reads with the context of the test
 		m, err := h.store.AppendMessage(ctx, domain.Message{ThreadID: tid, ChatID: th.ChatID, SenderType: "user", SenderID: "web", Content: "再查一次"})
 		if err != nil {
 			t.Fatal(err)

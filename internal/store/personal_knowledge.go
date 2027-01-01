@@ -35,7 +35,7 @@ func (r PersonalRecord) ReviewVersion() string {
 }
 
 func (s PersonalSource) Permits(r larkarchive.Record) bool {
-	return s.Binding.Allows(r) && !(r.Kind == "message" && s.DeniedChats[r.Chat])
+	return s.Binding.Allows(r) && (r.Kind != "message" || !s.DeniedChats[r.Chat])
 }
 func (s PersonalSource) CanUseNotes() bool {
 	return s.Agent && !s.Gap && s.Partial == "" && !s.Resuming

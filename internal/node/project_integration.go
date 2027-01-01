@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 
@@ -74,7 +73,7 @@ func (d *Daemon) integrate(ctx context.Context, q protocol.ProjectJob, r protoco
 			return reviewJob(say.T("未登记独立演练分支"))
 		}
 		ref := "refs/heads/" + c.Branch
-		cmd := exec.CommandContext(ctx, "git", SafeGitArgs("-C", c.Repository, "push", "--porcelain", "--", target, r.Commit+":"+ref)...)
+		cmd := gitCommand(ctx, SafeGitArgs("-C", c.Repository, "push", "--porcelain", "--", target, r.Commit+":"+ref)...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + d.grant.Scratch, "GIT_CONFIG_NOSYSTEM=1", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0"}
 		if err := cmd.Run(); err != nil {
 			return reviewJob(say.T("本地已提交，演练分支无法快进"))

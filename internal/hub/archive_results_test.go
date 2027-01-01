@@ -3,12 +3,15 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/sag2"
+	"github.com/open-alex/alex/internal/store"
 )
 
 func archiveDesk(t *testing.T) (*reviewDesk, domain.AgentID, *sag2.Index) {
@@ -19,6 +22,7 @@ func archiveDesk(t *testing.T) (*reviewDesk, domain.AgentID, *sag2.Index) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	newScribe(t, d.h, retells)
 	idx := d.h.gateway.sag2()
 	if idx == nil {
 		t.Fatal("index missing")
@@ -27,12 +31,42 @@ func archiveDesk(t *testing.T) (*reviewDesk, domain.AgentID, *sag2.Index) {
 	return d, ag.ID, idx
 }
 
+// written has every finished matter written up. It is filed by the caller.
+func written(ctx context.Context, t *testing.T, h *Hub, agent domain.AgentID, since time.Time) {
+	t.Helper()
+	rows, err := h.store.Reader().QueryContext(ctx, `SELECT m.id,m.title,r.id,r.goal,k.finished,k.reply`+archivePending+` AND k.note=''`, agent, since.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []finishedMatter
+	for rows.Next() {
+		var c finishedMatter
+		if err := rows.Scan(&c.mid, &c.title, &c.rid, &c.goal, &c.at, &c.reply); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+	}
+	if err := errors.Join(rows.Close(), rows.Err()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range all {
+		note, err := writeMatter(ctx, h, agent, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.store.Writer().ExecContext(ctx, "UPDATE knowledge_completions SET note=? WHERE revision=?", note, c.rid); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCompletedArchiveEvidenceAndAccess(t *testing.T) {
 	d, agent, idx := archiveDesk(t)
 	h, ctx := d.h, t.Context()
 	d.post("workspace", map[string]any{"action": "complete", "revision": 1, "checked": []int{0, 1, 2, 3}, "result_id": d.item.ReplyID}, 200)
 	archive := func(since time.Time, n int) {
 		t.Helper()
+		written(ctx, t, h, agent, since)
 		if got, err := h.archiveCompleted(ctx, agent, idx, since); err != nil || got != n {
 			t.Fatalf("got %d: %v", got, err)
 		}
@@ -135,11 +169,14 @@ func TestArchiveReplyRequiresCurrentEvidence(t *testing.T) {
 			if err := d.h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); err != nil {
 				t.Fatal(err)
 			}
-			if n, e := d.h.archiveCompleted(ctx, id, idx, time.Now().Add(-time.Hour)); e != nil || n != 1 {
-				t.Fatal(n, e)
+			// Without an answer that holds there is nothing to know, and it is not asked again.
+			for range 2 {
+				written(ctx, t, d.h, id, time.Now().Add(-time.Hour))
+				if n, e := d.h.archiveCompleted(ctx, id, idx, time.Now().Add(-time.Hour)); e != nil || n != 0 {
+					t.Fatal(n, e)
+				}
 			}
-			docs, e := idx.Inventory(ctx, string(id))
-			if e != nil || len(docs) != 1 || strings.Contains(docs[0].Content, "已整理值班说明") || !strings.Contains(docs[0].Content, "没有可核验") || strings.Contains(docs[0].Source, string(d.item.ReplyID)) {
+			if docs, e := idx.Inventory(ctx, string(id)); e != nil || len(docs) != 0 {
 				t.Fatalf("stale evidence: %+v, %v", docs, e)
 			}
 		})
@@ -152,6 +189,7 @@ func TestArchiveIsolationOnAccountChange(t *testing.T) {
 	if err := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); err != nil {
 		t.Fatal(err)
 	}
+	written(ctx, t, h, agent, time.Now().Add(-time.Hour))
 	if n, e := h.archiveCompleted(ctx, agent, idx, time.Now().Add(-time.Hour)); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
@@ -184,7 +222,7 @@ func TestCompletedArchiveCoversOnlyPermittedContent(t *testing.T) {
 	d, id, idx := archiveDesk(t)
 	h, ctx := d.h, t.Context()
 	secret := "Bearer " + strings.Repeat("q", 22)
-	result := "已完整核验，\r\n" + secret + "。" + strings.Repeat("测试", 400) + "最后这句不在摘录中"
+	result := "已完整核验，" + secret + "。" + strings.Repeat("测试", 2000) + "最后这句是结论"
 	if _, e := h.store.Writer().ExecContext(ctx, "UPDATE messages SET content=? WHERE id=?", result, d.item.ReplyID); e != nil {
 		t.Fatal(e)
 	}
@@ -192,6 +230,7 @@ func TestCompletedArchiveCoversOnlyPermittedContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	since := time.Now().Add(-time.Hour)
+	written(ctx, t, h, id, since)
 	if n, e := h.archiveCompleted(ctx, id, idx, since); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
@@ -200,8 +239,8 @@ func TestCompletedArchiveCoversOnlyPermittedContent(t *testing.T) {
 		t.Fatal(e, len(docs))
 	}
 	got := docs[0].Content
-	if !strings.Contains(got, "已完整核验") || strings.Contains(got, secret) || !strings.Contains(got, "[REDACTED]") || strings.Contains(got, "最后这句") || !strings.Contains(got, "[clipped]") {
-		t.Fatal("excerpt not masked or bounded")
+	if !strings.Contains(got, "已完整核验") || strings.Contains(got, secret) || !strings.Contains(got, "[REDACTED]") {
+		t.Fatal("not masked", got)
 	}
 	if err := idx.CheckRebuild(ctx, string(id)); err != nil {
 		t.Fatal(err)
@@ -236,6 +275,7 @@ func TestCompletedArchiveNotForGroups(t *testing.T) {
 	if err := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); err != nil {
 		t.Fatal(err)
 	}
+	written(ctx, t, h, agent, time.Now().Add(-time.Hour))
 	if n, e := h.archiveCompleted(ctx, agent, idx, time.Now().Add(-time.Hour)); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
@@ -291,6 +331,9 @@ func TestCompletedArchiveBatchResume(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	if _, err = h.store.Writer().ExecContext(ctx, `UPDATE knowledge_completions SET note='[{"title":"同名事项","text":"只保存本人已完成的目标"}]'`); err != nil {
+		t.Fatal(err)
+	}
 	h.store.Reader().SetMaxOpenConns(1)
 	until, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -320,11 +363,116 @@ func TestCompletedArchiveKeepsAcceptedVersion(t *testing.T) {
 	if _, _, e := h.store.ReviseMission(ctx, d.mid, "后来重新提的要求", nil, nil, "owner", "新增"); e != nil {
 		t.Fatal(e)
 	}
+	written(ctx, t, h, id, time.Now().Add(-time.Hour))
 	if n, e := h.archiveCompleted(ctx, id, idx, time.Now().Add(-time.Hour)); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
 	docs, e := idx.Inventory(ctx, string(id))
 	if e != nil || len(docs) != 1 || !strings.Contains(docs[0].Content, "已整理值班说明") || strings.Contains(docs[0].Content, "过程内容") || strings.Contains(docs[0].Content, "后来重新提的要求") {
 		t.Fatal("did not pin accepted turn", e, docs)
+	}
+}
+
+// What was filed as a copy of an order and an answer is written again, in its place. The
+// copy stays behind it. One that he has forgotten does not come back.
+func TestCopiedArchivesAreWrittenAgain(t *testing.T) {
+	for _, forgotten := range []bool{false, true} {
+		d, id, idx := archiveDesk(t)
+		h, ctx := d.h, t.Context()
+		if err := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); err != nil {
+			t.Fatal(err)
+		}
+		var rid string
+		if err := h.store.Reader().QueryRowContext(ctx, "SELECT revision FROM knowledge_completions").Scan(&rid); err != nil {
+			t.Fatal(err)
+		}
+		old := sag2.Document{AgentID: string(id), ID: "archive_" + domain.ComputeHash(string(id), string(d.mid), rid), Kind: "archive", Title: "好，施工吧", Body: "事项标记完成 · 第 1 版",
+			VisibilityRank: domain.VisibilityPrivate, TrustOrigin: domain.TrustDomainOwner, SourceRef: "mission:" + string(d.mid) + "#" + rid}
+		if _, err := idx.ArchiveOnce(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.SetSystemState(ctx, "knowledge-archived:"+rid, old.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.store.Writer().ExecContext(ctx, "ALTER TABLE knowledge_completions DROP COLUMN note; ALTER TABLE knowledge_completions DROP COLUMN retry; ALTER TABLE knowledge_completions DROP COLUMN copied"); err != nil {
+			t.Fatal(err)
+		}
+		db, err := store.Open(ctx, h.store.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		docs, _ := idx.Inventory(ctx, string(id))
+		if forgotten {
+			if err := idx.ForgetOwned(ctx, string(id), docs[0].ID, docs[0].Version); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.savePatrol(ctx, id, patrolState{knowledgePatrol: knowledgePatrol{Since: time.Now().Add(-time.Hour)}}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := writeArchives(ctx, h); err != nil {
+				t.Fatal(err)
+			}
+		}
+		docs, err = idx.Inventory(ctx, string(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if forgotten {
+			if len(docs) != 1 || docs[0].Status != "forgotten" {
+				t.Fatalf("came back: %+v", docs)
+			}
+			continue
+		}
+		if len(docs) != 2 || docs[0].ID != old.ID || docs[0].Title != "办公室值班表的写法" || docs[1].Status != "superseded" || docs[1].Title != old.Title || !slices.Equal(docs[0].Words, []string{"轮值"}) {
+			t.Fatalf("%+v", docs)
+		}
+		// A word that stands in neither the title nor the text finds it.
+		hits, err := idx.Search(ctx, sag2.SearchRequest{AgentID: string(id), Query: "轮值", MaxVisibilityRank: domain.VisibilityPrivate, IncludeArchive: true})
+		if err != nil || len(hits.Hits) != 1 || hits.Hits[0].DocID != old.ID {
+			t.Fatalf("%+v %v", hits, err)
+		}
+		if hits, _ = idx.Search(ctx, sag2.SearchRequest{AgentID: string(id), Query: "施工", MaxVisibilityRank: domain.VisibilityPrivate, IncludeArchive: true}); len(hits.Hits) != 0 {
+			t.Fatal("the copy is still found")
+		}
+	}
+}
+
+// A model that does not answer leaves the matter for later, and no copy in its place.
+func TestArchiveWaitsForAWriter(t *testing.T) {
+	d := reviewableMission(t)
+	h, ctx := d.h, t.Context()
+	h.cfg.HomeDir = t.TempDir()
+	ag, _, _ := h.EnsureDefaults(ctx)
+	now := time.Now()
+	h.SetClock(func() time.Time { return now })
+	if err := h.savePatrol(ctx, ag.ID, patrolState{knowledgePatrol: knowledgePatrol{Since: now.Add(-time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.UpdateMissionStatus(ctx, d.mid, domain.MissionCompleted); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func() int {
+		t.Helper()
+		var p knowledgePatrol
+		if w := webCall(t, h, "GET", "/api/v1/settings/knowledge/patrol", nil, viaDomain); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return p.Waiting
+	}
+	s := newScribe(t, h, retells)
+	s.breaks = true
+	if err := writeArchives(ctx, h); err == nil || waiting() != 1 {
+		t.Fatal("not waiting", err)
+	}
+	s.breaks = false
+	if err := writeArchives(ctx, h); err != nil || waiting() != 1 || len(s.asked()) != 1 {
+		t.Fatal("asked again at once", err)
+	}
+	now = now.Add(learnAgain + time.Second)
+	if err := writeArchives(ctx, h); err != nil || waiting() != 0 {
+		t.Fatal("not written", err)
 	}
 }
