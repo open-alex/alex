@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "wouter";
-import { ArrowUpRight, ChevronRight, ChevronDown, RefreshCw, Ellipsis, CircleAlert } from "lucide-react";
+import { ArrowUpRight, ChevronRight, ChevronDown, Pencil, RefreshCw, Ellipsis, CircleAlert } from "lucide-react";
 import { api, type FeishuRuntimeStatus, type HubStatus, type NodeInfo } from "@/api/client";
 import { Button } from "@/components/affect/button-clean";
 import { Badge } from "@/components/affect/badge-clean";
@@ -14,6 +14,7 @@ import { stateLine, useWorkStatus } from "@/lib/workStatus";
 import { buildLabel, cannotConnect, NodeVersion, startTime } from "./NodeVersion";
 import { NodeBatchUpgrade } from "./NodeBatchUpgrade";
 import { upgrading } from "./NodeUpgrade";
+import { LabelsDialog, labelText } from "./LabelsDialog";
 import { Reading } from "@/components/Unread";
 import "./device-workspace.css";
 
@@ -215,8 +216,8 @@ function DeviceJobs({ nodeId }: { nodeId: string }) {
   ));
 }
 
-type DetailsProps = Pick<Props, "onRefresh" | "onRemove" | "refreshingId" | "refreshError" | "status"> & { node: NodeInfo; compact: boolean };
-function DeviceDetails({ node: n, compact, status, onRemove, onRefresh, refreshingId, refreshError }: DetailsProps) {
+type DetailsProps = Pick<Props, "onRefresh" | "onRemove" | "refreshingId" | "refreshError" | "status"> & { node: NodeInfo; compact: boolean; onLabels: () => void };
+function DeviceDetails({ node: n, compact, status, onLabels, onRemove, onRefresh, refreshingId, refreshError }: DetailsProps) {
   const online = n.Status === "online";
   const [more, show] = useState(false);
   const moreId = useId();
@@ -276,21 +277,12 @@ function DeviceDetails({ node: n, compact, status, onRemove, onRefresh, refreshi
             aria-controls={moreId}
           />
         </div>
-        {labels.length > 0 && (
-          <div className="dw-tags">
-            {labels.map(([key, value]) => (
-              <span key={key} title={key + "=" + value}>
-                {key === "os"
-                  ? ({ darwin: "macOS", linux: "Linux", windows: "Windows" } as Record<string, string>)[value] || value
-                  : key === "arch"
-                    ? value
-                    : key === "alias"
-                      ? t`也叫 ${value}`
-                      : key + "=" + value}
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="dw-tags">
+          {labels.map(([key, value]) => (
+            <span key={key} title={key + "=" + value}>{labelText(key, value)}</span>
+          ))}
+          <Button variant="ghost" size="sm" className="dw-tags-edit" icon={<Pencil size={12} />} onClick={onLabels}>{t`编辑标签`}</Button>
+        </div>
         <NodeVersion node={n} alex={status?.version} className="dw-version" />
         <div className="dw-action-row">
           <Button
@@ -316,6 +308,7 @@ export function DeviceWorkspace({ nodes, filters, blank, ...rest }: Props) {
   const [compact, setCompact] = useState(true);
   const [picked, pick] = useState("");
   const [sheet, setSheet] = useState("");
+  const [labeling, setLabeling] = useState(false);
   useLayoutEffect(() => {
     const box = container.current;
     if (!box) return;
@@ -347,7 +340,7 @@ export function DeviceWorkspace({ nodes, filters, blank, ...rest }: Props) {
     if (!compact) pick(nodes[next].ID);
   };
   const panel = selected && (!compact || !sheet || sheet === selected.ID) && (
-    <DeviceDetails key={selected.ID} node={selected} compact={compact} {...rest} />
+    <DeviceDetails key={selected.ID} node={selected} compact={compact} onLabels={() => setLabeling(true)} {...rest} />
   );
   return (
     <div ref={container} className="dw-main" data-compact={compact}>
@@ -391,6 +384,7 @@ export function DeviceWorkspace({ nodes, filters, blank, ...rest }: Props) {
       ) : (
         panel
       )}
+      {selected && <LabelsDialog key={"labels " + selected.ID} node={selected} open={labeling} onOpenChange={setLabeling} />}
     </div>
   );
 }

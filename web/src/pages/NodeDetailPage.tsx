@@ -24,6 +24,7 @@ import { ExecSheet } from "@/components/models/ExecSheet";
 import { cannotAsk, formatRelativeTime, healthBadgeMeta, healthNote, unrestrictedHere } from "@/components/models/modelUtils";
 import { DeleteNodeDialog } from "@/components/nodes/DeleteNodeDialog";
 import { upgrading } from "@/components/nodes/NodeUpgrade";
+import { LabelsDialog, withAlias } from "@/components/nodes/LabelsDialog";
 import { DeviceSessions } from "@/components/nodes/DeviceSessions";
 import { NodeState, NodeVersion, startTime } from "@/components/nodes/NodeVersion";
 
@@ -31,25 +32,6 @@ function labelsToText(labels: Record<string, string> | null): string {
   return Object.entries(labels ?? {})
     .map(([k, v]) => `${k}=${v}`)
     .join(",");
-}
-
-function parseLabels(raw: string): Record<string, string> | null {
-  if (!raw.trim()) return {};
-  const out: Record<string, string> = Object.create(null);
-  for (const part of raw.split(",")) {
-    const idx = part.indexOf("=");
-    const key = part.slice(0, idx).trim();
-    if (idx < 1 || !key || key in out) return null;
-    out[key] = part.slice(idx + 1).trim();
-  }
-  return out;
-}
-
-/** 别名存在 alias 标签里，可以有几个。标签之间用逗号隔开，所以别名之间用顿号。 */
-function withAlias(labels: Record<string, string> | null, alias: string): Record<string, string> {
-  const { alias: _, ...rest } = labels ?? {};
-  const names = alias.split(/[、,，;；]/).map((name) => name.trim()).filter(Boolean);
-  return names.length ? { ...rest, alias: names.join("、") } : rest;
 }
 
 function sessionStatusMeta(status: string | undefined, online: boolean): {
@@ -87,8 +69,6 @@ export function NodeDetailPage() {
   const [labelDlgOpen, setLabelDlgOpen] = useState(false);
   const [renameDlgOpen, setRenameDlgOpen] = useState(false);
   const [deleteDlgOpen, setDeleteDlgOpen] = useState(false);
-  const [labelsInput, setLabelsInput] = useState("");
-  const parsedLabels = parseLabels(labelsInput);
   const [nameInput, setNameInput] = useState("");
   const [aliasInput, setAliasInput] = useState("");
   const [actionErr, setActionErr] = useState<string | null>(null);
@@ -134,7 +114,6 @@ export function NodeDetailPage() {
       api.updateNode(node!.ID, body),
     onSuccess: () => {
       setActionErr(null);
-      setLabelDlgOpen(false);
       setRenameDlgOpen(false);
       void qc.invalidateQueries({ queryKey: ["node", nodeId] });
       void qc.invalidateQueries({ queryKey: ["nodes"] });
@@ -225,10 +204,7 @@ export function NodeDetailPage() {
             variant="secondary"
             size="sm"
             icon={<Tag className="size-3.5" strokeWidth={1.75} />}
-            onClick={() => {
-              setLabelsInput(labelsToText(node.Labels));
-              setLabelDlgOpen(true);
-            }}
+            onClick={() => setLabelDlgOpen(true)}
           >
             <span className="hidden sm:inline">{t`编辑标签`}</span>
             <span className="sm:hidden">{t`标签`}</span>
@@ -470,10 +446,7 @@ export function NodeDetailPage() {
                       variant="secondary"
                       size="sm"
                       icon={<Tag className="size-3.5" strokeWidth={1.75} />}
-                      onClick={() => {
-                        setLabelsInput(labelsToText(node.Labels));
-                        setLabelDlgOpen(true);
-                      }}
+                      onClick={() => setLabelDlgOpen(true)}
                     >{t`编辑标签`}</Button>
                   </div>
 
@@ -505,33 +478,7 @@ export function NodeDetailPage() {
         </div>
       </div>
 
-      <Dialog
-        open={labelDlgOpen}
-        onOpenChange={setLabelDlgOpen}
-        title={t`编辑设备能力标签`}
-        description={t`使用 key=value 逗号分隔，路由与候选链可基于标签匹配设备。`}
-        footer={
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setLabelDlgOpen(false)}>{t`取消`}</Button>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={updateMetaMut.isPending || !parsedLabels}
-              onClick={() => parsedLabels && updateMetaMut.mutate({ labels: parsedLabels })}
-            >{t`保存标签`}</Button>
-          </div>
-        }
-      >
-        <div className="pt-1">
-          <TextField
-            value={labelsInput}
-            onChange={(e) => setLabelsInput(e.target.value)}
-            placeholder="os=darwin,arch=arm64,gpu=apple-m4"
-            aria-label={t`设备能力标签`}
-            error={!parsedLabels && t`请使用逗号分隔的 key=value 格式，键名不能重复`}
-          />
-        </div>
-      </Dialog>
+      <LabelsDialog node={node} open={labelDlgOpen} onOpenChange={setLabelDlgOpen} />
 
       <Dialog
         open={renameDlgOpen}
