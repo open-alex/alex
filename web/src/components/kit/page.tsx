@@ -73,8 +73,8 @@ export const Column = ({ children, wide }: { children: ReactNode; wide?: boolean
   <Stack className="k-scroll-pane flex-1 overflow-auto"><Stack className={cn(COLUMN, wide && WIDE, "gap-8 pt-6 pb-16 max-md:pb-28")}>{children}</Stack></Stack>
 );
 /** Search and filters. In a pane they stand above its list, else under the head of the page. */
-export const Tools = ({ children, pane, onFocusCapture }: { children: ReactNode; pane?: boolean; onFocusCapture?: () => void }) => (
-  <Flex onFocusCapture={onFocusCapture} className={cn("shrink-0 no-scrollbar", pane ? "flex-wrap gap-1.5 px-2 pt-1.5 pb-2 max-md:px-4" : cn(COLUMN, WIDE, "k-tail pt-3 pb-2 *:shrink-0 max-md:overflow-x-auto md:flex-wrap"))}>{children}</Flex>
+export const Tools = ({ children, pane }: { children: ReactNode; pane?: boolean }) => (
+  <Flex className={cn("shrink-0 no-scrollbar", pane ? "flex-wrap gap-1.5 px-2 pt-1.5 pb-2 max-md:px-4" : cn(COLUMN, WIDE, "k-tail pt-3 pb-2 *:shrink-0 max-md:overflow-x-auto md:flex-wrap"))}>{children}</Flex>
 );
 /** One button for all filters. When some are on it says how many. */
 export const Filter = ({ n, children, onClear }: { n?: number; children: ReactNode; onClear?: () => void }) => (
