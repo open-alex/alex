@@ -20,6 +20,8 @@ const shot = (page, width, height) => page.evaluate(async ([width, height]) => {
 for (const [path, send] of [["/", "发送"], ["/c", "发送消息"]])
   test(path + " 写着的 Markdown 当场画出来，存的和发出去的还是原样的字", async ({ page }) => {
     await page.goto(path);
+    // 读屏软件念得出这是写什么的框。
+    await expect(box(page)).toHaveAccessibleName(/\S/);
     await box(page).click();
     await page.keyboard.insertText(DRAFT);
     await expect(box(page)).toHaveValue(DRAFT);

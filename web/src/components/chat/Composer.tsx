@@ -320,7 +320,7 @@ export function Composer({ id, onSend, sendLabel = t`发送`, placeholder, permi
             <MarkdownBox editor={editor} box={id} value={text} disabled={shut} hint={hint}
               field={{
                 spellcheck: "false", autocorrect: "on", autocapitalize: "sentences", enterkeyhint: phone ? "enter" : "send",
-                "aria-placeholder": hint, ...(typeof placeholder !== "string" && { "aria-label": hint }), ...(shut && { "aria-disabled": "true" }),
+                "aria-placeholder": hint, "aria-label": hint, ...(shut && { "aria-disabled": "true" }),
                 ...(restore && { "aria-keyshortcuts": "ArrowUp" }),
                 "aria-autocomplete": "list", ...(mention.at && { "aria-controls": MENTION_LIST, ...(mention.found.length && { "aria-activedescendant": mentionRow(mention.now) }) }),
               }}
