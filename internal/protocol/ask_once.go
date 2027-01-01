@@ -25,4 +25,7 @@ type AskOnceResult struct {
 	// Failed is why there is no answer. The question was put all the same, so the
 	// tokens above are spent as far as the executor told.
 	Failed string `json:"failed,omitempty"`
+	// Class and ResetsAt sort that reason as for a turn, see AdapterEvent.
+	Class    domain.ErrorClass `json:"class,omitempty"`
+	ResetsAt int64             `json:"resets_at,omitempty"`
 }

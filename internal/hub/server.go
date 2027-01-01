@@ -65,6 +65,7 @@ type Hub struct {
 	gateway    *MCPGateway
 	nodes      *NodeHub
 	circuit    *CircuitBreaker
+	spent      spentModels
 	bus        *EventBus
 	cfg        Config
 

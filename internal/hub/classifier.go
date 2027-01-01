@@ -538,6 +538,7 @@ func askExecutor(ctx context.Context, h *Hub, node domain.NodeID, c ClassifierCa
 	if got.Failed != "" {
 		err = errors.New(got.Failed)
 	}
+	h.spent.hear(spentKey(node, c.ModelCandidate), got, err, h.now())
 	if err != nil && got.Input+got.Cached == 0 {
 		got.Input = int64(domain.EstimateTokens(prompt) + askOverhead[c.Harness])
 	}
@@ -571,6 +572,9 @@ func questionDevice(ctx context.Context, h *Hub, c domain.ModelCandidate, title 
 	}
 	nodes = slices.DeleteFunc(nodes, func(n domain.Node) bool {
 		if !allowed(c, n) || !available.allows(n, c) || h.circuit != nil && h.circuit.IsBlocked(n.ID, c.Harness) {
+			return true
+		}
+		if h.spent.rests(spentKey(n.ID, c), h.now()) {
 			return true
 		}
 		return title && (support[n.ID] == unsupported || notThere(n, c.Harness, domain.PermPlan) != nil || slices.Contains(refusedModels(ctx, h, n.ID, c.Harness), c.Model))

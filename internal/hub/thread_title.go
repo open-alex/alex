@@ -233,7 +233,7 @@ func giveTitle(ctx context.Context, h *Hub, id domain.ThreadID, project string, 
 		return
 	}
 	prompt := titlePrompt(strings.Join(said, "\n"), answer.Content, project)
-	got, err := askExecutor(ctx, h, node, c, titleKey, prompt, titlePatience)
+	got, err := askSmall(ctx, h, &node, &c, titleKey, prompt, titlePatience)
 	title := readTitle(got.Text)
 	if err != nil || title == "" || titleWidth(title) <= 3 || leadingPath.MatchString(title) {
 		save(fallback)
