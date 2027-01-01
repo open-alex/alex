@@ -14,7 +14,6 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 
 	"github.com/open-alex/alex/internal/domain"
-	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/say"
 )
@@ -362,7 +361,7 @@ func TestACardThatCouldNotChangeDoesSoLater(t *testing.T) {
 	r.wait(time.Minute)
 	r.want(1)
 	client := r.h.feishuClient
-	r.h.feishuClient = &feishu.LarkCLIClient{} // as if none was connected
+	r.h.feishuClient = &fakeFeishuSender{} // has no cards, as if none was connected
 	r.picked(id, 0)
 	r.wait(time.Minute)
 	if r.lastPatch() != "" {

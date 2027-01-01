@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/feishu"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/testprog"
 )
 
 // outageLine is the way to Feishu. It can be down, or break once something was sent,
@@ -314,5 +317,52 @@ func TestALiveCardOutlastsAnOutage(t *testing.T) {
 				t.Fatalf("%s: under his message came %q", got, r.got())
 			}
 		})
+	}
+}
+
+// lark-cli is signed in as somebody, and nobody asked Alex to speak as him.
+func TestWithoutFeishuNobodyElseIsUsed(t *testing.T) {
+	dir := t.TempDir()
+	used := filepath.Join(dir, "used")
+	if err := testprog.WriteFile(filepath.Join(dir, "lark-cli"), []byte("#!/bin/sh\necho \"$@\" >> '"+used+"'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for name, leave := range map[string]func(t *testing.T, h *Hub) error{
+		"没设过": func(*testing.T, *Hub) error { return nil },
+		"存了设置，没启用": func(t *testing.T, h *Hub) error {
+			_, err := h.UpdateFeishuConfig(t.Context(), domain.FeishuConfig{Mode: "lark_cli", OwnerOpenID: "ou_owner"})
+			return err
+		},
+		"解绑了": func(t *testing.T, h *Hub) error { return h.UnbindFeishu(t.Context()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTestHub(t)
+			if err := leave(t, h); err != nil {
+				t.Fatal(err)
+			}
+			if c := h.getFeishuClient(t.Context()); c != nil {
+				t.Errorf("there is a %T", c)
+			}
+			if c := h.gateway.feishu(); c != nil {
+				t.Errorf("the tools have a %T", c)
+			}
+			r := &outageRig{awayRig: &awayRig{T: t, h: h}}
+			r.owes("thr_a", "om_first", "改好了")
+			r.passes(time.Minute)
+			if err := tellPrivately(t.Context(), h, h.getFeishuClient(t.Context()), domain.FeishuConfig{OwnerOpenID: "ou_owner"}, "说一声", "/", "k"); err == nil {
+				t.Error("somebody was told")
+			}
+			if raw, err := os.ReadFile(used); err == nil {
+				t.Fatalf("lark-cli was run: %s", raw)
+			}
+		})
+	}
+	h := newTestHub(t)
+	if _, err := h.UpdateFeishuConfig(t.Context(), domain.FeishuConfig{Mode: "lark_cli", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.getFeishuClient(t.Context()).(*feishu.LarkCLIClient); !ok {
+		t.Error("and it is not used when he chose it")
 	}
 }
