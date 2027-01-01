@@ -138,7 +138,7 @@ func failuresSince(ctx context.Context, h *Hub) time.Time {
 // failedItem is what the owner reads about a turn that did not get done.
 func failedItem(c lastTurn, inARow int) ProgressItem {
 	why, next, _ := c.words()
-	return ProgressItem{Mission: c.mission, Thread: c.thread, Message: c.ask, Trigger: c.jobID, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
+	return ProgressItem{SignIn: whyStopped(c.status, c.failure, c.ended).SignIn, Mission: c.mission, Thread: c.thread, Message: c.ask, Trigger: c.jobID, Title: c.name(), Detail: didNotGetDone(why, next, inARow), Phase: "failed", Since: c.ended, Unassigned: c.mission == ""}
 }
 
 // again tells whether a turn that met a limit goes on by itself, see limitWait, or is a
@@ -161,6 +161,9 @@ func (c *lastTurn) again(ctx context.Context, h *Hub, limits map[domain.ThreadID
 
 func (c lastTurn) words() (why, next, detail string) {
 	why, next, detail = stopWords(c.status, c.failure)
+	if whyStopped(c.status, c.failure, c.ended).SignIn && c.node != "" {
+		why, next = say.T("「%s」上的登录失效了", c.node), say.T("先在那台设备上登录好，再接着做")
+	}
 	if c.limits > 0 {
 		why = tooOften(why, c.limits)
 	}

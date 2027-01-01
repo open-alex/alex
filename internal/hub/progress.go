@@ -20,6 +20,7 @@ import (
 type ProgressItem struct {
 	reviewNote
 	Recorded   bool                `json:"recorded,omitempty"`
+	SignIn     bool                `json:"sign_in,omitempty"` // it fails again until someone has signed in on its device
 	Delay      *turnDelay          `json:"delay,omitempty"`
 	Unsent     *unsentWords        `json:"unsent,omitempty"`
 	Matter     string              `json:"matter,omitempty"` // joins the actions on the owner's desk

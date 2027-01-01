@@ -50,7 +50,7 @@ for (const { from, width, entry } of [
       for (const where of ["时间线", "对话"]) {
         await see[where]();
         await expect(stopped(page)).toContainText(waitsLine);
-        await expect(stopped(page).getByRole("button")).toHaveText(["不用了", "看原因"]);
+        await expect(stopped(page).getByRole("button")).toHaveText(["看原因", "不用了"]);
         await fits(page);
         if (where === "时间线") await expect(page.getByText(/^local 上的 Fake 额度用完了，约 .+ 恢复$/)).toBeVisible(); // 不是「过一会儿再用」
         await capture(page, "waits-" + where);

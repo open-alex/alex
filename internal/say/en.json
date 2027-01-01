@@ -2994,5 +2994,9 @@
   "一个来源最多同时启用 32 条委托": "A source can have at most 32 active delegations",
   "预演已过期，请重新核对": "The preview has expired. Check it again",
   "请选择要接手的委托": "Choose the delegation to take over",
-  "部分历史、核对或资料同步失败，将自动重试": "Some history, checks or data failed to sync and will be retried automatically"
+  "部分历史、核对或资料同步失败，将自动重试": "Some history, checks or data failed to sync and will be retried automatically",
+  "%s 在「%s」上的登录失效了": "%s is signed out on “%s”",
+  "先在「%s」上登录好，再接着做": "Sign in on “%s” first, then go on",
+  "「%s」上的登录失效了": "The sign-in on “%s” has expired",
+  "先在那台设备上登录好，再接着做": "Sign in on that device first, then go on"
 }

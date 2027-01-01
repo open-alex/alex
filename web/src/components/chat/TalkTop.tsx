@@ -5,7 +5,7 @@ import { useLocation } from "wouter";
 import { Ellipsis, PanelRight, SquareTerminal, X } from "lucide-react";
 import type { ThreadInfo, Topic } from "@/api/client";
 import { ExecutorLogo } from "@/components/brand/ProductLogo";
-import type { TerminalView } from "@/components/chat/TakeOver";
+import type { TerminalView } from "@/lib/openHere";
 import { Button, IconButton } from "@/components/kit/button";
 import { Menu, type MenuEntry } from "@/components/kit/parts";
 import { Icon } from "@/components/look/Icon";

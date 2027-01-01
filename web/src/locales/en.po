@@ -5575,6 +5575,10 @@ msgstr "Leave this out"
 msgid "去模型与执行器"
 msgstr "Go to models and executors"
 
+#: src/components/home/Failed.tsx
+msgid "去登录"
+msgstr "Sign in"
+
 #: src/components/Meet.tsx
 msgid "去看看"
 msgstr "Take a look"
@@ -10135,6 +10139,10 @@ msgstr "Open settings"
 #: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "Open this conversation"
+
+#: src/components/home/Failed.tsx
+msgid "打开那台设备的命令行"
+msgstr "Open a shell on that device"
 
 #. placeholder {0}: p.Project
 #: src/pages/knowledge/Library.tsx
@@ -15461,6 +15469,11 @@ msgstr "Sign in"
 msgid "登录与访问"
 msgstr "Sign-in and access"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/OwnerList.tsx
+msgid "登录好了，接着做"
+msgstr "Signed in, go on"
+
 #: src/api/webAccess.ts
 msgid "登录已失效，操作未执行。请重新登录。"
 msgstr "Your sign-in has expired, so nothing was done. Sign in again."
@@ -19612,6 +19625,14 @@ msgstr "Connection lost, reconnecting. The program in the terminal keeps running
 #: src/pages/health/model.ts
 msgid "连接方式"
 msgstr "Mode"
+
+#: src/components/chat/Talk.tsx
+msgid "连着 {times} 次停在这里。"
+msgstr "Stopped here {times} times in a row. "
+
+#: src/components/home/AnswerRow.tsx
+msgid "连着 {times} 次停在这里。{next}"
+msgstr "Stopped here {times} times in a row. {next}"
 
 #. placeholder {0}: b.consecutive_usage_unknown
 #. placeholder {1}: b.max_consecutive_usage_unknown

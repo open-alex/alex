@@ -769,6 +769,11 @@ func stopsIn(ctx context.Context, h *Hub, tid domain.ThreadID, msgs []domain.Mes
 			break
 		}
 	}
+	for _, m := range msgs {
+		if s, stopped := stops[m.ID]; stopped && s.SignIn {
+			stops[m.ID] = s.signInAt(ctx, h, m.SessionID)
+		}
+	}
 	return stops
 }
 

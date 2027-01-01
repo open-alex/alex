@@ -31,7 +31,7 @@ import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
 import { Compacted } from "@/components/home/Compacted";
 import { Clock } from "@/components/home/Clock";
-import { Failed, Small } from "@/components/home/Failed";
+import { Failed, SignInThere, Small } from "@/components/home/Failed";
 import { Button } from "@/components/kit/button";
 import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
@@ -346,10 +346,13 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       }
       const stop = detail.stops?.[m.ID];
       if (stop?.wait) return <Failed data-stopped="" title={stop.why} raw={stop.detail} muted acts={<NoNeed thread={id} turn={stop.wait} />} />;
+      const stood = msgs.slice(0, msgs.indexOf(m) + 1).filter((x) => x.SenderType !== "user" && x.SenderType !== "pending");
+      const other = [...stood].reverse().findIndex((x) => detail.stops?.[x.ID]?.why !== stop?.why), times = other < 0 ? stood.length : other;
       if (stop)
         return (
-          <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
+          <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${times > 1 ? t`连着 ${times} 次停在这里。` : ""}${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
             acts={stop.next && <>
+              {stop.sign_in && <SignInThere thread={id} />}
               {stop.fresh_session && <Button variant="primary" disabled={!onGoOn} onClick={onGoOn}>{t`换新会话接着做`}</Button>}
               <Button onClick={() => onPutBack(m)}>{t`放回输入框`}</Button>
             </>}>

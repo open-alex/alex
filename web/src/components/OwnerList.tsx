@@ -239,7 +239,7 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
     allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
-    onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { await onGoOn(item); return ""; }) },
+    onGoOn && item.message_id && !copied && { label: item.sign_in ? t`登录好了，接着做` : t`接着做`, said: t`在接着做`, primary: !item.sign_in, run: () => own.run(own.row, t`在接着做`, async () => { await onGoOn(item); return ""; }) },
     (brokeOff(item) || copied) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
   ];
   return all.filter((a): a is OwnerAct => !!a);

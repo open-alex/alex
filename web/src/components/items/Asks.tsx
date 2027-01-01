@@ -10,6 +10,7 @@ import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
 import { Mark, Menu, Panel, type MenuEntry, type Tone } from "@/components/kit/parts";
 import { askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Uncommitted, Unsent, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps, type useToApprove } from "@/components/OwnerList";
 import { OwnerNotice } from "@/components/OwnerNotice";
+import { SignInThere } from "@/components/home/Failed";
 import { RELEASES } from "@/components/home/Publishing";
 import { Badge } from "@/components/ui/badge";
 import { Questionnaire, QuestionnaireChoice, QuestionnaireChoiceDescription, QuestionnaireChoices, QuestionnaireInput, QuestionnaireItem, QuestionnaireTitle } from "@/components/ui/questionnaire";
@@ -42,12 +43,12 @@ const press = ({ row, still }: Own, said = "") => ({
 });
 const MOST = 3;
 /** What he would press first is filled, the next two are buttons, and the rest is one press further away. */
-function Buttons({ own, acts, more = [], children }: { own: Own; acts: OwnerAct[]; more?: MenuEntry[]; children?: ReactNode }) {
+function Buttons({ own, acts, more = [], lead, children }: { own: Own; acts: OwnerAct[]; /** What has to be done before any of these */ lead?: ReactNode; more?: MenuEntry[]; children?: ReactNode }) {
   const main = Math.max(0, acts.findIndex((a) => a.primary)), list = [...acts.slice(main, main + 1), ...acts.filter((_, n) => n !== main)];
   const rest = [...list.slice(MOST).map((a) => ({ label: a.label, disabled: a.off || !!own.row.doing, onSelect: a.run })), ...more];
   return (
     <Foot own={own}>
-      {list.slice(0, MOST).map((a, n) => <Button key={a.label} {...press(own, a.said)} disabled={a.off} variant={n ? "secondary" : "primary"} onClick={a.run}>{a.label}</Button>)}
+      {lead}{list.slice(0, MOST).map((a, n) => <Button key={a.label} {...press(own, a.said)} disabled={a.off} variant={n || lead ? "secondary" : "primary"} onClick={a.run}>{a.label}</Button>)}
       {children}
       {rest.length > 0 && <Menu items={rest} label={t`其他处理`} />}
     </Foot>
@@ -136,7 +137,7 @@ export function Decision({ own, now, data, ask, onGoOn, more, toReview }: { own:
     <Stack as="article" data-progress-card {...rowProps(own)} className="outline-none">
       <Panel tone={tone} title={line || phase} note={<>{[item.trigger_id && t`定时任务`, phase && !line.includes(phase) && phase].filter(Boolean).map((x) => <span key={x as string}>{x} · </span>)}<Waits item={item} now={now} />{total > 0 && item.phase === "confirm" && <> · {t`已核对 ${n} / ${total}`}</>}</>}
         foot={acts.length || more?.length || item.thread_id || path ? (
-          <Buttons own={own} acts={acts} more={more}>
+          <Buttons own={own} acts={acts} more={more} lead={item.sign_in && item.thread_id && data.can_answer && <SignInThere thread={item.thread_id} />}>
             {toReview && total > 0 && <Button data-goes onClick={toReview}>{t`逐项验收`}</Button>}
             {item.phase === "copy" && item.thread_id && <Go variant="secondary" to={"/c/" + item.thread_id}>{t`看执行副本并放回`}</Go>}
             {path && <Go to={path}>{t`打开自动化`}</Go>}
