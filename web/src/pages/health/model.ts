@@ -183,6 +183,7 @@ const states: Record<string, string> = {
   in_flight: t`执行中`,
   interrupted: t`中断`,
   needs_review: t`待核对`,
+  silent: t`没动静`,
 };
 export const stateText = (key: string) => states[key] ?? missing;
 export function checks(r: Report) {
@@ -262,7 +263,7 @@ export function checks(r: Report) {
       (j) =>
         j.Failures ||
         j.Skipped ||
-        ["failed", "refused", "missed", "overdue", "interrupted", "needs_review", "stopped"].includes(j.State),
+        ["failed", "refused", "missed", "overdue", "interrupted", "needs_review", "stopped", "silent"].includes(j.State),
     ) ?? [];
   const job = (j: NonNullable<typeof jobs>[number]): Fact => [
     j.Name,
@@ -291,7 +292,7 @@ export function checks(r: Report) {
         : jobs?.length && jobs.every((j) => j.State === "done")
           ? 0
           : -1,
-    t`检查失败、错过或逾期的任务`,
+    t`检查失败、错过、逾期或没动静的任务`,
     (jobs ?? []).map(job),
     { list: true, bad: failed.map(job), at: { to: "/automations", name: t`去自动化` } },
   );

@@ -41,6 +41,7 @@ type healthMonitor struct {
 	mu      sync.Mutex
 	buckets map[int64]*healthBucket
 	latest  *healthReport
+	excused []excusedDrop // see cameBack
 	// Owned by watchHealth, never mutated after publication.
 	past       map[int64]healthPoint
 	gap        bool
@@ -209,6 +210,7 @@ func collectHealth(parent context.Context, h *Hub, now time.Time) {
 	r := &healthReport{At: now.Unix(), HistoryGap: m.gap}
 	p := healthPoint{Minute: minute}
 	sampleDevices(ctx, h, now, r, &p)
+	m.forgive(ctx, h.store, minute)
 	m.timings(&p)
 	if old, ok := m.past[minute]; ok {
 		// Preserve measurements made before a restart until this process

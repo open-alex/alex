@@ -1727,6 +1727,7 @@
   "每隔 %d 小时": "Every %d hours",
   "每项需要不同的问题和简短标题，标题最多 60 字，问题最多 2000 字": "Provide a short title and a distinct question for each check. Up to 60 characters per title and 2000 per question.",
   "没保存成：%s": "Not saved: %s",
+  "没动静": "No activity",
   "没做完": "Not done",
   "没做完就断了，执行结果未确认，不会自动重做。先核对做到了哪一步，要接着做就说「继续」。": "It was cut off before it finished. The result is not confirmed and it will not be redone automatically. Check how far it got; to go on, say “continue”.",
   "没做完：%s。%s。": "Not done: %s. %s.",

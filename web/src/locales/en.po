@@ -13153,8 +13153,8 @@ msgid "检查哪个目录"
 msgstr "Directory to check"
 
 #: src/pages/health/model.ts
-msgid "检查失败、错过或逾期的任务"
-msgstr "Check failed, missed or overdue tasks"
+msgid "检查失败、错过、逾期或没动静的任务"
+msgstr "Check failed, missed, overdue or silent tasks"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "检查完了"
@@ -13876,6 +13876,10 @@ msgstr "Not closed: {0}"
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
 msgstr "Not deleted: {0}"
+
+#: src/pages/health/model.ts
+msgid "没动静"
+msgstr "No activity"
 
 #: src/pages/Groups.tsx
 msgid "没取到群名"

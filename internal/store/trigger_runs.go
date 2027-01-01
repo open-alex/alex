@@ -465,6 +465,14 @@ func (s *Store) SaidSince(ctx context.Context, r TriggerRun) (said bool, err err
 	return said, err
 }
 
+// RunMended tells whether what was said in the conversation of a run after it broke off
+// came to a good end.
+func (s *Store) RunMended(ctx context.Context, r TriggerRun) (mended bool, err error) {
+	err = s.reader.QueryRowContext(ctx, `SELECT COALESCE((SELECT i.status='done' FROM sessions s JOIN instructions i ON i.session_id=s.id
+ JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') WHERE s.thread_id=? AND m.rowid>? ORDER BY i.rowid DESC LIMIT 1),0)`, r.Thread, r.Row).Scan(&mended)
+	return mended, err
+}
+
 // KeptRuns lists what a task has said that lies in one of its conversations and goes out
 // by itself.
 func (s *Store) KeptRuns(ctx context.Context, id domain.TriggerID) ([]Followup, error) {
