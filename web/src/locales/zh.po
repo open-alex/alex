@@ -4351,7 +4351,6 @@ msgstr "关键文件"
 #: src/components/nodes/NodeRestart.tsx
 #: src/components/nodes/NodeUpgrade.tsx
 #: src/components/nodes/PairNodeDialog.tsx
-#: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
@@ -7827,6 +7826,7 @@ msgstr "完全放开时，执行器可直接运行命令、读写账号能访问
 #: src/components/items/Batch.tsx
 #: src/components/items/Next.tsx
 #: src/components/nodes/PairNodeDialog.tsx
+#: src/components/nodes/RepositoryChange.tsx
 #: src/lib/items.ts
 #: src/pages/ItemsPage.tsx
 #: src/pages/settings/feishuSetup.tsx

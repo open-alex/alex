@@ -158,7 +158,7 @@ function Tidy({ places, close, changed }: { places: Place[]; close: () => void; 
   return (
     <>
       <Dialog open size="lg" hold onOpenChange={(open) => { if (!open && !busy) finish(); }} title={t`清理工作树`} note={t`干净的直接删，分支和提交都保留；有没提交改动的移进废纸篓。干净不代表没人在用，请自己挑。`}
-        foot={<><Text size="xs" tone="soft" role="status">{busy ? t`正在删除，还剩 ${picked.length} 个` : seen < left.length ? t`核对了 ${seen} / ${left.length}` : t`${left.length} 个工作树，${clean.length} 个干净`}</Text><Grow /><Button variant="ghost" disabled={!!busy} onClick={finish}>{t`关闭`}</Button><Button variant="destructive" loading={!!busy} disabled={!picked.length} onClick={() => ask(true)}>{picked.length ? t`删除 ${picked.length} 个` : t`删除`}</Button></>}>
+        foot={<><Text size="xs" tone="soft" role="status">{busy ? t`正在删除，还剩 ${picked.length} 个` : seen < left.length ? t`核对了 ${seen} / ${left.length}` : t`${left.length} 个工作树，${clean.length} 个干净`}</Text><Grow /><Button variant="ghost" disabled={!!busy} onClick={finish}>{t`完成`}</Button><Button variant="destructive" loading={!!busy} disabled={!picked.length} onClick={() => ask(true)}>{picked.length ? t`删除 ${picked.length} 个` : t`删除`}</Button></>}>
         <Flex><Button disabled={!clean.length || !!busy} onClick={() => choose(new Set(clean.map(key)))}>{t`选中干净的 ${clean.length} 个`}</Button>{!!picked.length && <Button variant="ghost" disabled={!!busy} onClick={() => choose(new Set())}>{t`全不选`}</Button>}</Flex>
         {left.length ? <Rows label={t`附加工作树`}>
           {left.map((l) => <Row key={key(l)} hooks={{ "data-tidy": l.Path }} title={dirOf(l.Path)} note={note(l)}

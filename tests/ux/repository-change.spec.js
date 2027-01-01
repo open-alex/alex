@@ -18,36 +18,42 @@ function checkout(home, path) {
   return dir;
 }
 
+/** 扫一遍，返回这条用例要点的东西。 */
+async function begin(page, hubHome, width) {
+  await page.setViewportSize({ width, height: 900 });
+  const app = checkout(hubHome, "code/app"), other = join(hubHome, "elsewhere");
+  checkout(hubHome, "a/b/c/d/e/f/g/deep");
+  checkout(hubHome, "code/app/repos/inner");
+  execFileSync("git", ["clone", "-q", join(hubHome, "far-code-app.git"), other]);
+  git(other, "commit", "-q", "--allow-empty", "-m", "second");
+  git(other, "push", "-q", "origin", "main", "main:feature/report");
+  await writeFile(join(app, ".git/info/exclude"), "repos\n");
+  for (const name of ["tidy-one", "tidy-two", "draft"]) git(app, "worktree", "add", "-q", "-b", name, join(hubHome, "trees", name));
+  await writeFile(join(hubHome, "trees/draft/notes"), "还没写完");
+
+  const click = (name) => page.getByRole("button", { name, exact: true }).click(), dialog = page.getByRole("dialog"), confirm = page.getByRole("alertdialog");
+  const row = (name) => page.locator("[data-repository-row]").filter({ has: page.getByText(name, { exact: true }) });
+  const act = async (path, name) => {
+    await page.locator(`[data-copy="${path}"]`).getByRole("button", { name: /更多操作$/ }).click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await page.goto("/");
+  await visit(page, "仓库");
+  await click("扫描仓库");
+  await expect(dialog).toContainText("隐藏目录、依赖和构建产物不看");
+  await click("扫描并更新清单");
+  await expect(page.getByText(/4 个仓库 · 7 个工作目录/)).toBeVisible();
+  await expect(row("deep")).toBeVisible();
+  await expect(row("inner"), "仓库里面的仓库").toBeVisible();
+
+  return { app, click, dialog, confirm, row, act };
+}
+
 test.describe("在网页上管各设备的仓库", () => {
   test.use({ entry: "domain" });
   for (const width of [390, 1440]) {
-    test(width + "px 藏得深的都扫到，能切分支、拉取、改名、清理和删除", async ({ page, hubHome, request }) => {
-      await page.setViewportSize({ width, height: 900 });
-      const app = checkout(hubHome, "code/app"), other = join(hubHome, "elsewhere");
-      checkout(hubHome, "a/b/c/d/e/f/g/deep");
-      checkout(hubHome, "code/app/repos/inner");
-      execFileSync("git", ["clone", "-q", join(hubHome, "far-code-app.git"), other]);
-      git(other, "commit", "-q", "--allow-empty", "-m", "second");
-      git(other, "push", "-q", "origin", "main", "main:feature/report");
-      await writeFile(join(app, ".git/info/exclude"), "repos\n");
-      for (const name of ["tidy-one", "tidy-two", "draft"]) git(app, "worktree", "add", "-q", "-b", name, join(hubHome, "trees", name));
-      await writeFile(join(hubHome, "trees/draft/notes"), "还没写完");
-
-      const click = (name) => page.getByRole("button", { name, exact: true }).click(), dialog = page.getByRole("dialog"), confirm = page.getByRole("alertdialog");
-      const row = (name) => page.locator("[data-repository-row]").filter({ has: page.getByText(name, { exact: true }) });
-      const act = async (path, name) => {
-        await page.locator(`[data-copy="${path}"]`).getByRole("button", { name: /更多操作$/ }).click();
-        await page.getByRole("menuitem", { name }).click();
-      };
-      await page.goto("/");
-      await visit(page, "仓库");
-      await click("扫描仓库");
-      await expect(dialog).toContainText("隐藏目录、依赖和构建产物不看");
-      await click("扫描并更新清单");
-      await expect(page.getByText(/4 个仓库 · 7 个工作目录/)).toBeVisible();
-      await expect(row("deep")).toBeVisible();
-      await expect(row("inner"), "仓库里面的仓库").toBeVisible();
-
+    test(width + "px 藏得深的都扫到，能拉取、切分支、改名，项目在用的不能移走", async ({ page, hubHome, request }) => {
+      const { app, click, dialog, confirm, row, act } = await begin(page, hubHome, width);
       await inspectRepository(page, row("app"));
       await act(app, "拉取最新");
       await expect(page.getByText("已拉到最新", { exact: true })).toBeVisible();
@@ -61,43 +67,6 @@ test.describe("在网页上管各设备的仓库", () => {
       await expect(dialog).toHaveCount(0);
       await expect(page.locator(`[data-copy="${app}"]`)).toContainText("feature/report");
       expect(git(app, "branch", "--show-current")).toBe("feature/report");
-
-      // 还有工作树挂着，先不让删。
-      await act(app, "删除");
-      await expect(confirm).toContainText("还有 3 个工作树挂在它下面");
-      await expect(confirm.getByRole("button", { name: "删除", exact: true })).toBeDisabled();
-      await click("取消");
-
-      const fold = page.getByRole("button", { name: /^附加工作树/ });
-      if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
-      await click("清理工作树");
-      await expect(dialog).toContainText("3 个工作树，2 个干净");
-      await expect(dialog.getByRole("checkbox", { checked: true }), "不替人选").toHaveCount(0);
-      await expect(dialog.locator('[data-tidy$="/draft"]')).toContainText("1 个文件没提交");
-      await click("选中干净的 2 个");
-      await settledPanel(dialog);
-      await capture(page, "tidy");
-      await dialog.getByRole("button", { name: "删除 2 个" }).click();
-      await expect(confirm).toContainText("都是干净的");
-      await click("确认删除");
-      await expect(dialog.locator("[data-tidy]")).toHaveCount(1);
-      await click("关闭");
-      for (const name of ["tidy-one", "tidy-two"]) {
-        expect(existsSync(join(hubHome, "trees", name))).toBe(false);
-        expect(git(app, "branch", "--list", name), "分支留下").toContain(name);
-      }
-
-      // 没提交的东西进废纸篓，找得回来。
-      const draft = join(hubHome, "trees/draft");
-      await act(draft, "删除");
-      await expect(confirm).toContainText("1 个文件没提交");
-      await expect(confirm).toContainText("清空之前都能找回");
-      await settledPanel(confirm);
-      await capture(page, "delete");
-      await confirm.getByRole("button", { name: "删除", exact: true }).click();
-      await expect(page.locator(`[data-copy="${draft}"]`)).toHaveCount(0);
-      const said = await page.getByText(/已移进废纸篓：/).textContent();
-      expect(await readFile(join(said.split("：")[1].split("，")[0].trim(), "notes"), "utf8")).toBe("还没写完");
 
       // 项目在用的不能动，解除以后可以。
       const headers = { "X-Alex-Web": "1" }, api = "/api/v1/projects";
@@ -131,12 +100,54 @@ test.describe("在网页上管各设备的仓库", () => {
       await act(moved, "删除");
       await expect(confirm).toContainText("整个目录移进这台设备的废纸篓");
       await confirm.getByRole("button", { name: "删除", exact: true }).click();
-      await expect(row("renamed")).toHaveCount(0);
+      await expect(confirm).toHaveCount(0);
       expect(existsSync(moved)).toBe(false);
-      await expect(page.getByText(/3 个仓库 · 3 个工作目录/)).toBeVisible();
+      await expect(row("renamed")).toHaveCount(0);
+      await expect(page.getByText(/3 个仓库 · 6 个工作目录/)).toBeVisible();
       await page.reload();
       await expect(row("renamed"), "不用重新扫描").toHaveCount(0);
       expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1);
+    });
+
+    test(width + "px 删除前先核对，工作树能一次清理，没提交的找得回来", async ({ page, hubHome }) => {
+      const { app, click, dialog, confirm, row, act } = await begin(page, hubHome, width);
+      await inspectRepository(page, row("app"));
+      // 还有工作树挂着，先不让删。
+      await act(app, "删除");
+      await expect(confirm).toContainText("还有 3 个工作树挂在它下面");
+      await expect(confirm.getByRole("button", { name: "删除", exact: true })).toBeDisabled();
+      await click("取消");
+
+      const fold = page.getByRole("button", { name: /^附加工作树/ });
+      if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+      await click("清理工作树");
+      await expect(dialog).toContainText("3 个工作树，2 个干净");
+      await expect(dialog.getByRole("checkbox", { checked: true }), "不替人选").toHaveCount(0);
+      await expect(dialog.locator('[data-tidy$="/draft"]')).toContainText("1 个文件没提交");
+      await click("选中干净的 2 个");
+      await settledPanel(dialog);
+      await capture(page, "tidy");
+      await dialog.getByRole("button", { name: "删除 2 个" }).click();
+      await expect(confirm).toContainText("都是干净的");
+      await click("确认删除");
+      await expect(dialog.locator("[data-tidy]")).toHaveCount(1);
+      await click("完成");
+      for (const name of ["tidy-one", "tidy-two"]) {
+        expect(existsSync(join(hubHome, "trees", name))).toBe(false);
+        expect(git(app, "branch", "--list", name), "分支留下").toContain(name);
+      }
+
+      // 没提交的东西进废纸篓，找得回来。
+      const draft = join(hubHome, "trees/draft");
+      await act(draft, "删除");
+      await expect(confirm).toContainText("1 个文件没提交");
+      await expect(confirm).toContainText("清空之前都能找回");
+      await settledPanel(confirm);
+      await capture(page, "delete");
+      await confirm.getByRole("button", { name: "删除", exact: true }).click();
+      await expect(page.locator(`[data-copy="${draft}"]`)).toHaveCount(0);
+      const said = await page.getByText(/已移进废纸篓：/).textContent();
+      expect(await readFile(join(said.split("：")[1].split("，")[0].trim(), "notes"), "utf8")).toBe("还没写完");
     });
   }
 });
