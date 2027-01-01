@@ -3,7 +3,7 @@ import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { count, mine, openBar, tally } from "./home.js";
+import { count, here, mine, openBar, tally } from "./home.js";
 import { talk } from "./sidebar.js";
 import { inGroup } from "./items.js";
 
@@ -46,7 +46,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await capture(page, "home");
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
-      await expect(page.locator("[data-doing-card] article")).toContainText(lost);
+      await expect(here(page, "生成压测报表")).toContainText(lost);
       await page.goto("/progress?show=doing");
       await expect(inGroup(page, "doing").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
