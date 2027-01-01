@@ -1,9 +1,8 @@
 import { test, expect, capture, inMenu } from "./fixture.js";
 import { bar as work, count as doing, openBar } from "./home.js";
-import { NOW, sample, still } from "./sidebar.js";
+import { NOW, sample, still, counts, only } from "./sidebar.js";
 
 // 等他的有几件，写着数的地方不止一处。样例里 1 件等批准、1 件没做完，每一处都该是 2。
-const filter = (page) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ });
 const badge = (page) => page.locator("[data-owner-count]:visible");
 /** 离开的两小时里来的就是这两件，时间线上另有一句老话，那一行才有地方放。 */
 const left = async (page) => {
@@ -23,7 +22,7 @@ test.describe("域名入口", () => {
     await page.goto("/");
     await expect(badge(page)).toHaveText("2");
     await expect(page).toHaveTitle("(2) Alex");
-    await expect(filter(page)).toHaveText("等你2");
+    await counts(page, "等你", 2);
     await capture(page, "home");
 
     await (await inMenu(page, "全部进度")).click();
@@ -67,7 +66,7 @@ test.describe("域名入口", () => {
       await expect(badge(page)).toHaveText("2");
       if (phone) await expect(doing(page, "owner")).toHaveText("等你 2 件");
       else {
-        await expect(filter(page)).toHaveText("等你2");
+        await counts(page, "等你", 2);
         // 右栏开着写在卡片上，收着写在开它的按钮上。
         const turn = page.getByRole("button", { name: "等你和正在做" });
         if ((await turn.getAttribute("aria-pressed")) === "true") {
@@ -108,8 +107,8 @@ test.describe("域名入口", () => {
     ] });
     await page.goto("/");
     await expect(badge(page)).toHaveText("4");
-    await expect(filter(page)).toHaveText("等你4");
-    await filter(page).click();
+    await counts(page, "等你", 4);
+    await only(page, "等你");
     await expect(page.locator('#hm-threads [data-node="thr_read"]'), "一条对话里有两件要批").toContainText("等你 2");
     await expect(page.locator("#hm-threads [data-thread]")).toHaveCount(2);
     const rest = page.locator(".sbb").getByRole("link", { name: "还有 1 件在「全部进度」里" });

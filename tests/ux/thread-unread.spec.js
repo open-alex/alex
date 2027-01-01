@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { showAll } from "./sidebar.js";
+import { showAll, chosenIs } from "./sidebar.js";
 
 test.use({ entry: "domain" });
 
@@ -18,7 +18,7 @@ for (const home of [false, true]) {
       const path = new URL(page.url()).pathname, id = path.split("/").pop();
       await page.goto("/projects");
       // 留在最近，回复前后和另一端的全部都能看到同一行。
-      await expect(page.locator(".sb-seg [data-v=recent]")).toHaveAttribute("aria-pressed", "true");
+      await chosenIs(page, "最近");
       const row = (surface) => surface.locator('[data-thread="' + id + '"]');
       // 有新结果用文字表示，不另加高亮圆点；「未读」筛选仍然可用。
       const fresh = (surface) => surface.locator('[data-thread="' + id + '"][aria-label*="有新结果"]');

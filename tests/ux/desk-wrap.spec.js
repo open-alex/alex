@@ -1,6 +1,7 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { openBar } from "./home.js";
 import { asks } from "./tools.js";
+import { counts, only } from "./sidebar.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -199,9 +200,8 @@ for (const width of [1440, 390]) {
     await capture(page, "home-" + width);
     await page.goto("/");
     if (width === 390) await button(page.locator(".mob-bnav"), "对话").click();
-    const wait = page.locator(".sb-seg [data-v=wait]");
-    await expect(wait.locator(".num")).toHaveText("1");
-    await wait.click();
+    await counts(page, "等你", 1);
+    await only(page, "等你");
     const left = await check(page.locator(".hm-tree-list"));
     await settledPanel(left, { parentDialog: width === 390 });
     for (const colorScheme of ["light", "dark"]) {

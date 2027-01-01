@@ -275,7 +275,7 @@ test.describe("主会话只有首页一个入口", () => {
       await page.evaluate((id) => localStorage.setItem("alex-tabs", JSON.stringify([{ key: id, path: "/c/" + id }])), id);
       await page.goto("/c/" + id + "?reply=older");
       await expect(page).toHaveURL(/\/$/);
-      await expect(page.locator('[data-tid="home"]')).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator(".hm-nav").getByRole("link", { name: /^总台/ })).toHaveAttribute("aria-current", "page");
       await expect(page.locator('[data-tid="' + id + '"]')).toHaveCount(0);
       const row = (id) => page.locator('#hm-threads [data-thread="' + id + '"]');
       await showAll(page);

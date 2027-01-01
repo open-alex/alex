@@ -1,6 +1,6 @@
 import { laptop } from "./device.js";
 import { test, expect, expectMenuChoices, capture, corner, openAccount, searchBox, signOut } from "./fixture.js";
-import { frames, NOW, openTree, sample, showAll, still, threads } from "./sidebar.js";
+import { frames, NOW, openTree, sample, showAll, still, threads, tools } from "./sidebar.js";
 
 // 左栏上面的菜单：拖着排、收进「更多」、调整面板。排好的存在 Alex 那里，换一个浏览器也是这样。
 const nav = (page) => page.getByRole("navigation", { name: "页面", exact: true });
@@ -325,7 +325,7 @@ test("矮窗口里更多开着，对话还有地方", async ({ page }) => {
   const room = () => page.locator(".hm-tree-list").evaluate(el => el.clientHeight);
   expect(await room()).toBeGreaterThanOrEqual(120);
   await capture(page, "short");
-  await page.getByRole("button", {name:"在对话里找"}).click();
+  await (await tools(page)).getByRole("button", { name: "在对话里找" }).click();
   expect(await room(), "查找对话时仍能读到列表").toBeGreaterThanOrEqual(96);
   await line(page, "设置").focus();
   await expect(line(page, "设置")).toBeInViewport({ratio:0.98});

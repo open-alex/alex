@@ -201,11 +201,11 @@ for (const width of [390, 1440])
     const names = async () => (await (await request.get("/api/v1/projects", { headers: web })).json()).map((p) => p.name).sort();
     const all = await names();
 
-    // 从左栏点开。手机上是点那个圆点。
+    // 从左栏点开。手机上是点「更多操作」。
     await page.goto("/");
     await openTree(page);
     await showAll(page);
-    await inGroup(page, "p:" + ids["风筝"]).getByRole("button", { name: /^换「风筝」的颜色/ }).click();
+    await inGroup(page, "p:" + ids["风筝"]).locator("[data-more]").click();
     await page.getByRole("menuitem", { name: "合并到别的项目…" }).click();
     const ask = page.getByRole("alertdialog", { name: "合并项目「风筝」" });
     await expect(ask).toContainText("不能一键拆开");

@@ -89,17 +89,53 @@ export async function openNow(page) {
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("aside.rb")).not.toHaveAttribute("inert", "");
 }
+/** 看哪些、怎么分组、在哪儿找，都在「筛选和分组」这一张里。开着就不再点。 */
+export async function tools(page) {
+  const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
+  if (!(await pane.isVisible())) await page.getByRole("button", { name: "筛选和分组", exact: true }).click();
+  await expect(pane).toBeVisible();
+  return pane;
+}
+const shut = async (page) => {
+  const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  if (await pane.isVisible()) await page.keyboard.press("Escape");
+  await expect(pane).toHaveCount(0);
+};
+const shown = (pane, name) => pane.getByRole("group", { name: "按状态筛选" }).getByRole("radio", { name: new RegExp("^" + name) });
+/** 只看这一类：最近、进行中、等你、全部。 */
+export async function only(page, name) {
+  const one = shown(await tools(page), name);
+  if ((await one.getAttribute("aria-checked")) !== "true") await one.click();
+  await shut(page);
+}
+/** 现在看的是这一类。 */
+export async function chosenIs(page, name) {
+  await expect(shown(await tools(page), name)).toHaveAttribute("aria-checked", "true");
+  await shut(page);
+}
+/** 这一类后面写着几条。 */
+export async function counts(page, name, n, why) {
+  await expect(shown(await tools(page), name), why).toHaveText(name + n);
+  await shut(page);
+}
+/** 全部收起、全部展开。 */
+export async function foldAll(page, name) {
+  await (await tools(page)).getByRole("button", { name, exact: true }).click();
+  await shut(page);
+}
 /** 在清单里找。 */
 export async function seek(page, words) {
   const field = page.getByLabel("搜索对话");
-  if (!(await field.isVisible())) await page.getByRole("button", { name: "在对话里找", exact: true }).click();
+  if (!(await field.isVisible())) await (await tools(page)).getByRole("button", { name: "在对话里找", exact: true }).click();
   await field.fill(words);
 }
-/** 怎么分组、只看哪台设备、看群里的还是归档的，都在这一张选单里。 */
+/** 怎么分组、只看哪台设备、看群里的还是归档的、只看没看过的，各有一格。 */
+const whose = (name) => (/^按|^平铺$/.test(name) ? "分组" : /^(我的对话|群里的|已归档)$/.test(name) ? "来源" : /^(不限|未读|没做完|已完成)$/.test(name) ? "只看" : "设备");
 export async function arrange(page, name) {
-  await page.getByRole("button", { name: /^分组 ·/ }).click();
-  await page.getByRole("menuitemradio", { name, exact: true }).click();
-  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await (await tools(page)).getByRole("combobox", { name: whose(name), exact: true }).click();
+  await page.getByRole("option", { name: new RegExp("^" + name) }).click();
+  await shut(page);
 }
 /** 这一条自己的选单：桌面指过去才有那个按钮，手机一直在。 */
 export async function act(page, row, name) {
@@ -108,7 +144,5 @@ export async function act(page, row, name) {
   await page.getByRole("menuitem", { name }).click();
 }
 
-/** 需要操作历史对话的用例，和本人一样先点「全部」。 */
-export async function showAll(page) {
-  await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
-}
+/** 需要操作历史对话的用例，和本人一样先看「全部」。 */
+export const showAll = (page) => only(page, "全部");

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, searchBox, settledPanel } from "./fixture.js";
 import { letGo, models, more, runBy } from "./home.js";
-import { showAll, act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
+import { showAll, act, arrange, openTree, seek, talk, tree, tools } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -37,7 +37,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await expect(second).toBeHidden();
   await button(page, "清除搜索").click();
   await expect(second).toBeVisible();
-  await button(page, "在对话里找").click();
+  await (await tools(page)).getByRole("button", { name: "在对话里找" }).click();
   await arrange(page, "按时间");
   await expect(tree(page).getByText("今天", { exact: true })).toBeVisible();
   await arrange(page, "按设备");

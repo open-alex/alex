@@ -1,5 +1,5 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { showAll, openNow, openTree, sample, thread, threads } from "./sidebar.js";
+import { showAll, openNow, openTree, sample, thread, threads, counts } from "./sidebar.js";
 
 // 四条界面意见：左栏只给待本人处理的状态加醒目标记，对话页的右栏平时收着；结论在前、做完的分工收成一行；
 // 三个分支以上用紧凑的列表，图放进详情；输入框固定在底部，只换作用。
@@ -65,8 +65,8 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
     const owner = width < 768 ? page.locator(".mob-bnav [data-owner-count]").first() : page.locator('.hm-nav a[href="/"] [data-owner-count]');
     await expect(owner).toHaveText("2");
     await expect(page.locator("[data-unread][role=img]")).toHaveCount(0);
-    await expect(page.locator(".sb-seg [data-v=run] .num"), "在做的、排队的、等条件的都在这一类里，数和点开看到的一样").toHaveText("4");
-    await expect(page.locator(".sb-seg [data-v=wait] .num")).toHaveText("2");
+    await counts(page, "进行中", 4, "在做的、排队的、等条件的都在这一类里，数和点开看到的一样");
+    await counts(page, "等你", 2);
     await capture(page, "marks-" + width);
   });
 });

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel, visit } from "./fixture.js";
-import { openTree, tree } from "./sidebar.js";
+import { openTree, tree, showAll } from "./sidebar.js";
 
 // 从一个项目里新开对话：没有代码目录的项目也行，和别的项目共用目录的也归得对。从域名进。
 test.use({ entry: "domain" });
@@ -44,7 +44,7 @@ for (const width of [1440, 390])
     await begun(oncall, "昨晚的告警");
     await page.goto("/progress");
     await openTree(page);
-    await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
+    await showAll(page);
     const row = tree(page).getByRole("treeitem", { name: /^值班，/ });
     await row.click({ button: "right" });
     await capture(page, "project-menu");
