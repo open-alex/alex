@@ -82,7 +82,7 @@
 :where(.look) h1,:where(.look) h2{text-rendering:optimizeLegibility}
 :where(.look) :is(.dlg) p{text-wrap:pretty}
 :where(.look) code{font-family:var(--font-mono);font-size:.88em}
-:where(.look) code{padding:1px 5px;border-radius:5px;background:color-mix(in oklab,var(--text) 6%,transparent)}
+:where(.look) code:not(:where(pre *)){padding:1px 5px;border-radius:5px;background:color-mix(in oklab,var(--text) 6%,transparent)}
 :where(.look) .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 :where(.look) .i{display:block;width:var(--icon-md);height:var(--icon-md);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 :where(.look) .i.sm{width:var(--icon-sm);height:var(--icon-sm)}

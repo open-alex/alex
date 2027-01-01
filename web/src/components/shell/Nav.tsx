@@ -1,6 +1,6 @@
 import { Button } from "@/components/affect/button-clean";
 import { Button as Act } from "@/components/kit/button";
-import { Switch } from "@/components/affect/switch-clean";
+import { Switch } from "@/components/kit/form";
 import { t } from "@lingui/core/macro";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Link } from "wouter";
@@ -226,7 +226,7 @@ function Rows({ list: kept, put, grip }: Pick<Setting, "list" | "put"> & { grip:
               <span className="act-ic"><Icon name={icon} className="" /></span><span className="act-t">{name}</span>
               <Button variant="ghost" size="sm" className="ibtn sm" aria-label={t`${name} 上移`} disabled={!up} onClick={() => press(path, 0, up)}><Icon name="up" className="xs" /></Button>
               <Button variant="ghost" size="sm" className="ibtn sm" aria-label={t`${name} 下移`} disabled={!down} onClick={() => press(path, 1, down)}><Icon name="down" className="xs" /></Button>
-              <Switch checked={i < shown} aria-label={t`${name} 留在菜单里`} disabled={path === HOME} title={path === HOME ? t`总台一直留在菜单里` : undefined} onChange={() => press(path, 2, flipped(list, path))} />
+              <Switch label={t`${name} 留在菜单里`} checked={i < shown} disabled={path === HOME} onChange={() => press(path, 2, flipped(list, path))} />
             </div>
           );
         })}

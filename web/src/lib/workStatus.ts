@@ -115,7 +115,7 @@ export function missionDisplay(m: MissionInfo, status?: ProgressSnapshot) {
 
 // The Hub hands a met condition to the assistant with these fixed words, whatever
 // language the page is in. Older versions also made titles from them.
-export const isWakePrompt = (text: string) => text.startsWith("登记的等待条件已满足。");
+export const isWakePrompt = (text = "") => text.startsWith("登记的等待条件已满足。");
 
 export function originalInstruction(raw: string) {
   return raw.replace(

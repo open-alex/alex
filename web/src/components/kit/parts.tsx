@@ -96,7 +96,8 @@ export function Fold({ name, note, children, open, onOpenChange, start }: { name
       <CollapsibleTrigger asChild>
         <Base variant="ghost" size="sm" className="-ml-2 gap-1.5 aria-expanded:bg-transparent">{name}{note && <span className="text-xs text-faint tabular-nums">{note}</span>}<ChevronRight className="text-faint transition-transform group-data-[state=open]/p:rotate-90" /></Base>
       </CollapsibleTrigger>
-      <CollapsibleContent className={UNFOLD}>{children}</CollapsibleContent>
+      {/* Rows stand 12px out on both sides, and what moves is cut at its edge. */}
+      <CollapsibleContent className={cn(UNFOLD, "-mx-3 px-3")}>{children}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -191,7 +192,7 @@ export function Panel({ title, note, act, children, foot, tone, label, hooks }: 
 }
 /** A command or a piece of raw text, with a button to copy it. */
 export const Code = ({ children, label }: { children: string; label?: string }) => (
-  <CodeBlock size="sm"><CodeBlockContent wrap aria-label={label}>{children}</CodeBlockContent><CodeBlockActions><CodeBlockCopyButton value={children} aria-label={t`复制`} /></CodeBlockActions></CodeBlock>
+  <CodeBlock size="sm"><CodeBlockContent wrap aria-label={label} className="data-wrap:wrap-anywhere">{children}</CodeBlockContent><CodeBlockActions><CodeBlockCopyButton value={children} aria-label={t`复制`} /></CodeBlockActions></CodeBlock>
 );
 /** Terms and their values: in a line, in two columns (wide), or in a narrow pane (col). */
 export function Facts({ of, wide, col }: { of: ([string, ReactNode] | false | undefined)[]; wide?: boolean; col?: boolean }) {

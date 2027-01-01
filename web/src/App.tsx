@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Route, Switch } from "wouter";
+import { Route, Switch, useLocation } from "wouter";
+import { Safe } from "@/components/Safe";
 import { Panes } from "@/components/shell/PaneStage";
 import { onOwnerPage } from "@/api/webAccess";
 import { Shell } from "@/shell/Shell";
@@ -29,29 +30,37 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Shell>
-        <Switch>
-          <Route path="/" component={OverviewPage} />
-          <Route path="/progress" component={OldProgress} />
-          <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
-          <Route path="/repositories" component={RepositoriesMoved} />
-          <Route path="/projects" component={ProjectsPage} />
-          <Route path="/projects/:projectId" component={ProjectsPage} />
-          <Route path="/results/:id?" component={OldResults} />
-          <Route path="/missions/:id?" component={ItemsPage} />
-          <Route path="/automations" component={AutomationsPage} />
-          <Route path="/channels"><NowInSettings section="feishu" /></Route>
-          <Route path="/profiles"><NowInSettings section="bots" /></Route>
-          <Route path="/profiles/:profileId" component={SettingsPage} />
-          <Route path="/nodes/:nodeId?" component={NodesPage} />
-          <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
-          <Route path="/models"><NowInSettings section="tiers" /></Route>
-          <Route path="/knowledge/:recordId?" component={KnowledgePage} />
-          <Route path="/settings" component={SettingsPage} />
-          <Route path="/health" component={RunPage} />
-          <Route path="/telemetry" component={OldTelemetry} />
-          <Route component={OverviewPage} />
-        </Switch>
+        <Pages />
       </Shell>
     </QueryClientProvider>
+  );
+}
+
+function Pages() {
+  return (
+    <Safe at={useLocation()[0]}>
+      <Switch>
+        <Route path="/" component={OverviewPage} />
+        <Route path="/progress" component={OldProgress} />
+        <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
+        <Route path="/repositories" component={RepositoriesMoved} />
+        <Route path="/projects" component={ProjectsPage} />
+        <Route path="/projects/:projectId" component={ProjectsPage} />
+        <Route path="/results/:id?" component={OldResults} />
+        <Route path="/missions/:id?" component={ItemsPage} />
+        <Route path="/automations" component={AutomationsPage} />
+        <Route path="/channels"><NowInSettings section="feishu" /></Route>
+        <Route path="/profiles"><NowInSettings section="bots" /></Route>
+        <Route path="/profiles/:profileId" component={SettingsPage} />
+        <Route path="/nodes/:nodeId?" component={NodesPage} />
+        <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
+        <Route path="/models"><NowInSettings section="tiers" /></Route>
+        <Route path="/knowledge/:recordId?" component={KnowledgePage} />
+        <Route path="/settings" component={SettingsPage} />
+        <Route path="/health" component={RunPage} />
+        <Route path="/telemetry" component={OldTelemetry} />
+        <Route component={OverviewPage} />
+      </Switch>
+    </Safe>
   );
 }

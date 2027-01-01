@@ -1120,6 +1120,10 @@ msgstr "{name}: {label}"
 msgid "{name}（{only}）"
 msgstr "{name} ({only})"
 
+#: src/components/Safe.tsx
+msgid "{name}出错了，没显示出来"
+msgstr "{name} could not be shown because of an error"
+
 #: src/pages/settings/notice.tsx
 msgid "{name}开始"
 msgstr "{name} start"
@@ -4407,13 +4411,7 @@ msgstr "Linked repositories and directories move as well"
 msgid "关键文件"
 msgstr "Key files"
 
-#: src/components/chat/DeviceFile.tsx
-#: src/components/chat/FlowDialog.tsx
-#: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/MediaAttachments.tsx
-#: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
-#: src/components/chat/TakeOver.tsx
 #: src/components/look/Menu.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/components/nodes/NodeDirectories.tsx
@@ -4424,7 +4422,6 @@ msgstr "Key files"
 #: src/components/nodes/RepositoryImport.tsx
 #: src/components/shell/Nav.tsx
 #: src/components/shell/TabStrip.tsx
-#: src/components/topics/TopicNotes.tsx
 #: src/components/ui/dialog.tsx
 #: src/components/ui/sheet.tsx
 #: src/pages/projects/Recognize.tsx
@@ -4558,6 +4555,10 @@ msgstr "Same as now"
 #: src/pages/settings/bot.tsx
 msgid "内容没变"
 msgstr "No change"
+
+#: src/components/Safe.tsx
+msgid "内容没有丢，其他地方照常能用。刷新以后还是这样，把出错详情发给 Alex。"
+msgstr "Nothing was lost, and the rest still works. If a refresh does not help, send the error details to Alex."
 
 #: src/pages/settings/capability.tsx
 msgid "内置"
@@ -4883,6 +4884,10 @@ msgstr "Error"
 #: src/components/models/ExecSheet.tsx
 msgid "出错只停那台设备上的这一个执行器，别的照常"
 msgstr "An error only pauses this executor on that device. Everything else goes on"
+
+#: src/components/Safe.tsx
+msgid "出错详情"
+msgstr "Error details"
 
 #: src/review/main.tsx
 msgid "分享"
@@ -5274,6 +5279,7 @@ msgid "到设置里改"
 msgstr "Change it in Settings"
 
 #: src/components/LoadLater.tsx
+#: src/components/Safe.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/Daily.tsx
@@ -8076,6 +8082,10 @@ msgstr "Conversations, work items and repositories all move. Merging cannot be u
 msgid "对话与来源"
 msgstr "Talk and source"
 
+#: src/components/shell/Frame.tsx
+msgid "对话列表"
+msgstr "Conversation list"
+
 #: src/pages/ChatPage.tsx
 msgid "对话加载失败，请检查链接或重试。"
 msgstr "Could not load the chat. Check the link or try again."
@@ -8341,6 +8351,7 @@ msgid "工程标识"
 msgstr "Technical IDs"
 
 #: src/components/shell/Frame.tsx
+#: src/shell/Shell.tsx
 msgid "左侧栏"
 msgstr "Sidebar"
 
@@ -9470,6 +9481,10 @@ msgstr "The copy will be deleted after applying."
 msgid "应用后保留副本"
 msgstr "Keep the copy after applying"
 
+#: src/shell/Shell.tsx
+msgid "底部导航"
+msgstr "Bottom navigation"
+
 #: src/pages/knowledge/Wishes.tsx
 msgid "延后七天"
 msgstr "Postpone 7 days"
@@ -10037,7 +10052,6 @@ msgstr "Home"
 msgid "总台：{words}"
 msgstr "Front desk: {words}"
 
-#: src/components/shell/Nav.tsx
 #: src/pages/settings/look.tsx
 msgid "总台一直留在菜单里"
 msgstr "Home always stays in the menu"
@@ -13884,6 +13898,7 @@ msgstr "Upgrading. Progress is at the top of this device’s page."
 
 #: src/components/chat/DeviceFile.tsx
 #: src/components/chat/StepPictures.tsx
+#: src/components/chat/TakeOver.tsx
 #: src/components/preview/FilePreview.tsx
 msgid "正在取…"
 msgstr "Fetching…"
@@ -17956,6 +17971,10 @@ msgstr "These records have changed. Close and reopen to review them."
 msgid "记忆"
 msgstr "Memory"
 
+#: src/components/topics/TopicNotes.tsx
+msgid "记成"
+msgstr "Save as"
+
 #: src/pages/knowledge/Library.tsx
 msgid "记第一条"
 msgstr "Add the first one"
@@ -19565,6 +19584,10 @@ msgstr "Files you changed yourself while this turn ran are included, so please c
 #: src/components/OwnerList.tsx
 msgid "这一问不回了"
 msgstr "This question stays unanswered"
+
+#: src/components/Safe.tsx
+msgid "这一页出错了，没显示出来"
+msgstr "This page could not be shown because of an error"
 
 #: src/components/nodes/NodeForms.tsx
 msgid "这一项由设备上报，不能改"
