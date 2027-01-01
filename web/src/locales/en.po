@@ -10820,6 +10820,10 @@ msgstr "Keeps the messages you receive, so you can find them later"
 msgid "把它上面的 Alex 也清干净"
 msgstr "Remove Alex from that device too"
 
+#: src/components/chat/chatUtils.ts
+msgid "把对话归到项目"
+msgstr "File conversations in projects"
+
 #. placeholder {0}: Math.round(c.sure * 100)
 #. placeholder {0}: Math.round(r.sure * 100)
 #: src/lib/routes.ts

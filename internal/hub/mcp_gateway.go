@@ -536,6 +536,10 @@ func (c *builtinCall) DeviceSessions(ctx context.Context) (any, error) {
 	return deviceSessionsFor(ctx, c.g.hub, c.sess, c.args)
 }
 
+func (c *builtinCall) FileThreads(ctx context.Context) (any, error) {
+	return fileThreadsFor(ctx, c.g.hub, c.sess, c.th, c.args)
+}
+
 func (c *builtinCall) ThreadSearch(ctx context.Context) (any, error) {
 	var args struct {
 		Query string `json:"query"`
