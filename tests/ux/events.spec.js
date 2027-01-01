@@ -164,6 +164,28 @@ test("断着的时候只多说了几个字，接上以后那几个字也在，�
   }
 });
 
+test("没有人在看的时候断开又接上，只读标题上那个数要用的；切回来，断开那会儿的也看得到", async ({ page, request }) => {
+  await listen(page);
+  const show = (state) => page.evaluate((state) => {
+    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  }, state);
+  await page.goto("/projects");
+  await page.waitForTimeout(2500);
+  await show("hidden");
+  const { reads } = reading(page);
+  await page.route("**/api/v1/web/access", async (route) => (await new Promise((done) => setTimeout(done, 2500)), route.continue()), { times: 1 });
+  const again = page.waitForResponse("**/api/v1/events");
+  await page.evaluate(() => window.testStream.onerror());
+  await ask(request, "断着时另开的一条");
+  await again;
+  await page.waitForTimeout(2500);
+  // waits 是进度的一部分：刚结束的那几条等待。
+  expect([...new Set(reads)].sort()).toEqual(["events", "progress", "status", "waits", "web/access"]);
+  await show("visible");
+  await expect(page.locator("#hm-threads [data-thread]").filter({ hasText: "断着时另开的一条" })).toBeVisible();
+});
+
 test("对话在做的时候断网三十秒，接上以后没有一处停在旧样子", async ({ page, context, request, browser, site }) => {
   test.setTimeout(90_000);
   const device = await laptop(request, site), desk = await browser.newPage();

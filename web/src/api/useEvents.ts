@@ -193,7 +193,7 @@ export function useHubEvents(): void {
       at = revision;
       if (heardAll) {
         // 断着的时候没读成的，和还挂在旧连接上的，再读一次。
-        void qc.refetchQueries({ type: "active", predicate: q => q.state.status === "error" || q.state.fetchStatus !== "idle" || q.state.isInvalidated });
+        if (document.visibilityState !== "hidden") void qc.refetchQueries({ type: "active", predicate: q => q.state.status === "error" || q.state.fetchStatus !== "idle" || q.state.isInvalidated });
         void catchPieces();
       } else if (first) {
         // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束，这时第一份进度里甚至没有它。
@@ -207,9 +207,10 @@ export function useHubEvents(): void {
         });
         void catchPieces();
       } else {
-        // 断线时漏过变化，或者连着却读得太慢，Hub 那边丢掉过。
+        // 断线时漏过变化，或者连着却读得太慢，Hub 那边丢掉过。没有人在看时只记成过期。
         forgetWaits();
-        void readAgain();
+        if (document.visibilityState !== "hidden") void readAgain();
+        else for (const key of new Set(qc.getQueryCache().getAll().map(({ queryKey: [name, id] }) => (name === "thread" && id ? `thread/${id}` : String(name))))) changed(key);
         tell("ready", {});
       }
     };
