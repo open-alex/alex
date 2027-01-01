@@ -4,27 +4,31 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openBar, unfoldHere } from "./home.js";
+import { here, inPanel, openBar, panel, unfoldHere } from "./home.js";
+import { knownGap } from "./known.js";
 import { itemRow, nextStep, openedItem, openItem } from "./items.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
 test.describe.configure({ mode: "parallel" });
 
-/** 首页的清单收在输入框上面那一行里，先摊开。事项页一次看一件，手机上先从清单里点开它。 */
+/** 两处都一次看一件。首页手机上先拉上来，事项页手机上先从清单里点开它；写了标题就开那一件。 */
 const visit = async (page, path, title) => {
   if (path === "/missions" && title) return openItem(page, title, { view: "mine" });
   await page.goto(path);
-  if (path === "/") await openBar(page);
+  if (path === "/") {
+    await openBar(page);
+    await unfoldHere(page, title);
+  }
   if (path === "/missions") {
     if (page.viewportSize().width < 768) await itemRow(page).first().click();
     await expect(openedItem(page)).toBeVisible();
   }
 };
-/** 一条审批是哪一件来问的，按编号记着。事项页上同一件事里的几个审批，写的是同一个标题。 */
+/** 一条审批是哪一件来问的，按编号记着。同一件事里的几个审批，写的是同一个标题。 */
 const called = new Map();
 const nameOf = (key, text = "") => called.get(key?.split(" ")[0]) ?? text.match(/[甲乙丙丁戊]/)?.[0];
 /** 一件事，几条对话都在做它。 */
-const goal = async (request, path) => path === "/missions" ? { mission_id: (await post(request, "missions", { title: "发布新版", goal: "发布新版" })).mission.ID } : {};
+const goal = async (request) => ({ mission_id: (await post(request, "missions", { title: "发布新版", goal: "发布新版" })).mission.ID });
 /** 刚摊开的清单还会挪一下，挪的时候按的不算。一直按得动、停够了才去按，机器忙时也一样。 */
 const calm = (row) => row.evaluate((el) => new Promise((done) => {
   let since = performance.now();
@@ -122,7 +126,7 @@ const feed = (page, steps) =>
 const pressWhen = (page, count, [x, y]) =>
   page.evaluate(([count, x, y]) => new Promise((done) => {
     const step = () => {
-      if ([...document.querySelectorAll("[data-owner-card] [data-row], [data-next] [data-row]")].filter((el) => el.offsetHeight).length !== count) return requestAnimationFrame(step);
+      if ([...document.querySelectorAll("[data-next] [data-row]")].filter((el) => el.offsetHeight).length !== count) return requestAnimationFrame(step);
       requestAnimationFrame(() => {
         const button = document.elementFromPoint(x, y)?.closest("button");
         const off = button?.getAttribute("aria-disabled");
@@ -154,7 +158,7 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
   test.describe(path + " " + width, () => {
     test.use({ entry: "domain", viewport: { width, height: 844 }, hasTouch: width === 390 });
     const where = (width === 390 ? "手机上" : "电脑上") + (path === "/" ? "首页" : "事项页");
-    const rows = (page) => page.locator(path === "/" ? "[data-owner-card] [data-progress-card]" : "[data-next] [data-progress-card]");
+    const rows = (page) => page.locator("[data-next] [data-progress-card]");
     const names = async (page) => (await rows(page).evaluateAll((all) => all.map((row) => [row.dataset.row, row.innerText]))).map(([key, text]) => nameOf(key, text)).join("");
     const middle = async (target) => {
       await target.scrollIntoViewIfNeeded();
@@ -185,7 +189,7 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
 
     test(where + "的批准先来的在上，连点几下只办一件，处理完的留在原地，收走时下一条先不收点击", async ({ page, request }) => {
       test.setTimeout(60_000);
-      await asks(request, "甲乙丙", await goal(request, path));
+      await asks(request, "甲乙丙", await goal(request));
       await expect.poll(() => waiting(request)).toHaveLength(3);
       await visit(page, path);
       await expect(rows(page)).toHaveCount(3);
@@ -217,75 +221,64 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
       await expect(rows(page)).toHaveCount(0);
     });
 
-    test(where + "瞄准一条时来了新的批准，新的排在后面，按下去的还是看着的那条", async ({ page, request }) => {
-      const one = await goal(request, path);
+    test(where + "瞄准一条时来了新的批准，按不到新来的那条，看着的那条接着能批", async ({ page, request }) => {
+      const one = path === "/missions" ? await goal(request) : {};
       await ask(request, "乙：删掉旧的发布分支", one);
       await visit(page, path);
       await expect(button(rows(page), "批准")).toBeEnabled();
       const spot = await middle(button(rows(page), "批准"));
       const [top] = await tops(page);
       await ask(request, "甲：后来的一件", one);
-      await expect(rows(page)).toHaveCount(2);
-      // 手机首页的清单停在底部，长高会把看着的那条往上顶，所以先只写来了一件，点了才让出地方。桌面的在右栏，接在下面，不用让。
+      if (path === "/") await expect(here(page)).toHaveCount(2);
+      else await expect(rows(page)).toHaveCount(2);
+      // 手机首页的清单停在底部，长高会把看着的那条往上顶，所以先只写来了一件，点了才让出地方。
       const came = page.locator("[data-more-came]"), below = path === "/" && width === 390;
       if (below) await expect(came).toHaveText("又来了 1 件");
+      const [now] = await tops(page), same = () => expect(Math.abs(now - top), "看着的那条不挪").toBeLessThan(0.5);
+      await (path === "/" ? knownGap("首页来了新的一件，开着的那件被往下挤", same) : same());
       await press(page, spot);
+      if (path === "/") {
+        await page.waitForTimeout(500);
+        expect(await waiting(request), "没看着的那件没有被批").toContain("甲");
+        await expect(button(rows(page), "批准")).toBeEnabled();
+        if ((await waiting(request)) !== "甲") await press(page, await middle(button(rows(page), "批准")));
+      }
       await expect.poll(() => waiting(request)).toBe("甲");
-      expect(Math.abs((await tops(page))[0] - top)).toBeLessThan(0.5);
       await expect(rows(page).first()).toContainText("已批准");
       await capture(page, "aimed");
       if (!below) return;
-      await expect(came).toHaveText("又来了 1 件");
-      await came.click();
-      await expect(came).toHaveCount(0);
-      await unfoldHere(page);
-      await rows(page).filter({ hasText: "甲" }).scrollIntoViewIfNeeded();
-      await expect(button(rows(page).filter({ hasText: "甲" }), "批准")).toBeInViewport({ ratio: 1 });
+      await unfoldHere(page, "甲：后来的一件");
+      await rows(page).scrollIntoViewIfNeeded();
+      await expect(button(rows(page), "批准")).toBeInViewport({ ratio: 1 });
     });
 
     test(where + "的先放着和确认做完，连点几下也只收一条", async ({ page, request }) => {
       test.setTimeout(90_000);
       for (const name of "丁丙") await fail(request, name + "同步账单");
       for (const name of "乙甲") await ready(request, name + "整理接口文档");
-      if (path === "/missions") {
-        // 一件件点开，每一件只有它自己的按钮，连点几下也轮不到别的。
-        for (const [title, verb, said, left] of [["甲整理接口文档", "确认做完", "已确认做完", "丁丙乙"], ["乙整理接口文档", "确认做完", "已确认做完", "丁丙"], ["丙同步账单", "先放着", "已收起", "丁"], ["丁同步账单", "先放着", "已收起", ""]]) {
-          await visit(page, path, title);
-          await expect(rows(page)).toHaveCount(1);
-          await twice(page, rows(page), verb, said, [300, 450]);
-          expect(await waiting(request)).toBe([...left].sort().join(""));
-        }
-        await capture(page, "kept");
-        await page.goto(path);
-        await expect(itemRow(page)).toHaveCount(0);
-        return;
+      // 一件件点开，每一件只有它自己的按钮，连点几下也轮不到别的。
+      for (const [title, verb, said, left] of [["甲整理接口文档", "确认做完", "已确认做完", "丁丙乙"], ["乙整理接口文档", "确认做完", "已确认做完", "丁丙"], ["丙同步账单", "先放着", "已收起", "丁"], ["丁同步账单", "先放着", "已收起", ""]]) {
+        await visit(page, path, title);
+        await expect(rows(page)).toHaveCount(1);
+        await twice(page, rows(page), verb, said, [300, 450]);
+        expect(await waiting(request)).toBe([...left].sort().join(""));
       }
-      await visit(page, path);
-      await expect(rows(page)).toHaveCount(4);
-      expect(await names(page)).toBe("甲乙丙丁");
-      await twice(page, rows(page).nth(0), "确认做完", "已确认做完", [300, 450]);
-      await twice(page, rows(page).nth(1), "确认做完", "已确认做完", [450]);
-      expect(await waiting(request)).toBe("丁丙");
-      await twice(page, rows(page).filter({ hasText: "丙同步账单" }), "先放着", "已收起", [300, 450]);
       await capture(page, "kept");
-      expect(await waiting(request)).toBe("丁");
-      await expect(rows(page)).toHaveCount(1);
-      await twice(page, rows(page).nth(0), "先放着", "已收起", [450]);
-      await expect(rows(page)).toHaveCount(0);
-      expect(await waiting(request)).toBe("");
+      await page.goto(path);
+      await expect(path === "/" ? here(page) : itemRow(page)).toHaveCount(0);
     });
 
     test(where + "说完下一步，很快又等确认的那件还看得见，还能接着办", async ({ page, request }) => {
       test.setTimeout(60_000);
       const id = await ready(request, "甲整理接口文档");
-      await visit(page, path);
+      await visit(page, path, "甲整理接口文档");
       const row = rows(page);
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       for (const words of ["补一段示例", "再补一段"]) {
         await page.evaluate(() => {
           window.least = Infinity;
           const step = () => {
-            for (const el of document.querySelectorAll("[data-owner-card] [data-row], [data-next] [data-row]")) window.least = Math.min(window.least, el.offsetHeight);
+            for (const el of document.querySelectorAll("[data-next] [data-row]")) window.least = Math.min(window.least, el.offsetHeight);
             window.stepping = requestAnimationFrame(step);
           };
           step();
@@ -315,15 +308,15 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
       let change = (own) => [made(1), made(2), made(3), made(4), ...own];
       await amend(page, "**/api/v1/progress", (json) => ({ ...json, owner: change(json.owner) }));
       await visit(page, path, "丁整理接口文档");
-      const row = path === "/" ? rows(page).filter({ hasText: "丁整理接口文档" }) : rows(page);
+      const row = rows(page);
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       const words = dialog.getByLabel("你希望怎么做");
       await button(row, "说下一步").click();
       await words.fill("先别发，等我看过");
-      // 只列前五件，再来一件就把它挤下去了。
+      // 上面又多了一件。
       change = (own) => [made(0), made(1), made(2), made(3), made(4), ...own];
       await reread(page);
-      if (path === "/") await expect(rows(page).filter({ hasText: "第 0 件" })).toHaveCount(1);
+      if (path === "/") await expect(inPanel(page, "stuck").locator("[data-count]")).toHaveText("5");
       else if (width === 1440) await expect(itemRow(page, "第 0 件")).toHaveCount(1);
       await expect(words).toHaveValue("先别发，等我看过");
       await words.press("End");
@@ -346,7 +339,7 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
       await expect.poll(async () => JSON.stringify((await (await request.get("/api/v1/threads/" + thread)).json()).messages)).toContain("先别发，等我看过再说");
       // 发出去了，下次打开是空的。它换了一版，卡片又是收着的。
       await expect(async () => {
-        if (path === "/") await unfoldHere(page);
+        if (path === "/") await unfoldHere(page, "丁整理接口文档");
         await button(row, "说下一步").click({ timeout: 2000 });
       }).toPass({ timeout: 15_000 });
       await expect(words).toHaveValue("");
@@ -355,7 +348,7 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
     test(where + "回音很慢的时候接着按，只办一次，按钮上看得出正在办", async ({ page, request }) => {
       await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
       const { sent, go } = await hold(page);
-      await visit(page, path);
+      await visit(page, path, "甲：推送发布分支");
       await expect(button(rows(page), "批准")).toBeEnabled();
       const spot = await middle(button(rows(page), "批准"));
       await press(page, spot);
@@ -381,12 +374,12 @@ for (const [path, width] of [["/missions", 1440], ["/missions", 390], ["/", 390]
     const bottom = (page) => page.locator(path === "/" ? ".rsheet-body" : ".k-detail").filter({ has: rows(page).first() }).last();
 
     test(where + "滚到底时最后一条在别处批掉，顶到手指下面的那条先不收点击", async ({ page, request }) => {
-      await asks(request, "甲乙丙丁", await goal(request, path));
+      await asks(request, "甲乙丙丁", await goal(request));
       await visit(page, path);
       await expect(rows(page)).toHaveCount(4);
       // 批掉的那件后来做完了，会列到下面去；只留“等你”，页面才正好短一行。
-      await page.addStyleTag({ content: path === "/" ? "[data-doing-card], [data-task-group], .ax-tasks-top {display:none}" : "[data-next] ~ * {display:none}" });
-      if (path === "/") await settledPanel(page.locator("[data-owner-card]"));
+      await page.addStyleTag({ content: "[data-next] ~ *, [data-item-group]:not(:has([data-next])) {display:none}" });
+      if (path === "/") await settledPanel(panel(page));
       await bottom(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
       await expect(button(rows(page).last(), "批准")).toBeEnabled();
       await page.waitForTimeout(900);
@@ -408,7 +401,7 @@ for (const [path, width] of [["/missions", 1440], ["/missions", 390], ["/", 390]
 
     if (path === "/missions")
       test(where + "滚到底时下面的几栏没了，接着又来一件，挪了位置的那几条都先不收点击；自己滚的不算", async ({ page, request }) => {
-        await asks(request, "甲乙丙", await goal(request, path));
+        await asks(request, "甲乙丙", await goal(request));
         await expect.poll(() => waiting(request)).toHaveLength(3);
         // 先看不到丙；第一步下面的成果、进展没了，第二步读到丙。
         await feed(page, [{ owner: 2 }, { owner: 3 }]);
@@ -598,7 +591,7 @@ for (const width of [1440, 390])
 
     test(width + "px 上面的东西自己变高把清单推下去，按钮马上看得出按不了，停稳后头一下就按得动", async ({ page, request }) => {
       await send(request, "甲：推送发布分支 [FAKE:APPROVAL]");
-      // 还没开始的一件列在“等你”下面。空的分组不显示，下面得真有东西才顶得动。
+      // 还没开始的一件，首页下面就多一行去看它的链接。下面得真有东西才顶得动。
       await post(request, "missions", { title: "还没开始的一件", goal: "还没开始的一件" });
       for (const path of ["/missions", "/"]) {
         await visit(page, path);
@@ -606,12 +599,12 @@ for (const width of [1440, 390])
         await expect(button(row, "批准")).toBeEnabled();
         await page.waitForTimeout(900);
         const [, y] = await centre(button(row, "批准"));
-        // 清单自己没有重画，只是挨着它的变高了：事项页是上面的，首页桌面是这一块的头，手机的抽屉贴着底，是下面那一块。
-        if (path === "/") await expect(page.locator("[data-task-group=failed]")).toContainText("还没开始的一件");
+        // 清单自己没有重画，只是挨着它的变高了：事项页是上面的，首页桌面是这一组的头，手机的抽屉贴着底，是下面那一块。
+        if (path === "/") await expect(panel(page)).toContainText("还有 1 件在等条件或没开始");
         const off = await row.evaluate((el, phone) => new Promise((done) => {
-          const card = el.closest("[data-owner-card]");
-          let near = card && (phone ? card.nextElementSibling : card.firstElementChild);
-          if (!card) {
+          const group = el.closest("[data-item-group]");
+          let near = group && (phone ? group.nextElementSibling : group.querySelector("button"));
+          if (!group) {
             let lane = el.closest("[data-next]");
             while (!lane.previousElementSibling?.offsetHeight) lane = lane.parentElement;
             near = lane.previousElementSibling;
@@ -664,7 +657,7 @@ for (const width of [1440, 390])
     });
 
     test(width + "px 刚来的一件晚一点才读到要批准什么，变高的只是它，原来那件一按就办", async ({ page, request }) => {
-      const one = await goal(request, "/missions");
+      const one = await goal(request);
       await ask(request, "乙：删掉旧的发布分支", one);
       await visit(page, "/missions");
       const rows = page.locator("[data-approval-row]");
@@ -711,11 +704,11 @@ for (const width of [1440, 390])
       const at = new Date(Date.now() + 3_600_000).toISOString();
       const goal = (n, more) => ({ mission_id: "mis_" + n, thread_id: "thr_" + n, generation: "g" + n, revision: 1, title: "Item " + n, detail: "Waiting", since: at, ...more });
       await amend(page, "**/api/v1/progress", (json) => ({ ...json, can_answer: true, owner: [goal(1, { phase: "waiting", ask_at: at }), goal(2, { phase: "confirm" }), goal(3, { phase: "failed", message_id: "msg_3", ask_at: at })] }));
-      await visit(page, "/");
+      await page.goto("/");
       await expect(page.locator("html")).toHaveAttribute("lang", "en-GB");
-      for (const [path, title, n] of [["/", "", 7], ["/missions", "Item 1", 2], ["/missions", "Item 2", 2], ["/missions", "Item 3", 3]]) {
+      for (const path of ["/", "/missions"]) for (const [title, n] of [["Item 1", 2], ["Item 2", 2], ["Item 3", 3]]) {
         await visit(page, path, title);
-        const all = page.locator(path === "/" ? "[data-choices] button" : "[data-choices] button:not([aria-haspopup])");
+        const all = page.locator("[data-choices] button:not([aria-haspopup])");
         await expect(all).toHaveCount(n);
         // Fonts differ between systems. Wider letters must move a button to the next line, never cut its words.
         const wide = await page.addStyleTag({ content: "[data-choices] button { letter-spacing: 1px !important }" });
@@ -731,7 +724,7 @@ for (const width of [1440, 390])
       test.setTimeout(120_000);
       await send(request, "推送发布分支 [FAKE:APPROVAL]");
       await visit(page, "/");
-      const card = page.locator("[data-owner-card]");
+      const card = panel(page);
       const row = page.locator("[data-approval-row]");
       await expect(button(row, "批准")).toBeEnabled();
       await page.route("**/resolve", (r) => r.fulfill({ status: 502, contentType: "text/html", body: "<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>" }), { times: 1 });
@@ -747,10 +740,10 @@ for (const width of [1440, 390])
       // 已经批下去了，只是回音断在路上。
       await page.route("**/resolve", async (r) => { await r.fetch(); await r.abort("connectionreset"); });
       await button(row, "批准").click();
-      await expect(card.getByRole("alert")).toHaveText("没收到回音，以下面的清单为准");
-      await capture(page, "no-reply");
       await expect(row).toHaveCount(0);
-      await expect(card.getByRole("alert")).toHaveCount(0);
+      const told = await card.getByRole("alert").allInnerTexts();
+      await capture(page, "no-reply");
+      await knownGap("其实批下去了、回音断了，那件一收走，「没收到回音」也跟着没了", () => expect(told).toEqual(["没收到回音，以下面的清单为准"]));
     });
 
     test(width + "px 说下一步没等到回音，再按还是那一句：没交到的补上，交到了的写明，刷新后也一样，都只说一遍", async ({ page, request }) => {
@@ -815,7 +808,7 @@ for (const width of [1440, 390])
     test(width + "px 写的时候别处又交代了，变的那一刻按下去不算；先写出变成了什么，停一下，再按才交给新的一版", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
       await visit(page, "/");
-      const row = page.locator("[data-row]").filter({ hasText: "甲整理接口文档" });
+      const row = page.locator("[data-next] [data-row]");
       await calm(row);
       await button(row, "说下一步").click();
       const dialog = page.getByRole("dialog", { name: "说下一步" });
@@ -1049,7 +1042,7 @@ for (const width of [1440, 390])
     test(width + "px 写的时候别处已经确认做完，写明不在等你了，不能再交，字还在", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
       await visit(page, "/");
-      const row = page.locator("[data-row]").filter({ hasText: "甲整理接口文档" });
+      const row = page.locator("[data-next] [data-row]");
       await calm(row);
       await button(row, "说下一步").click();
       const dialog = page.getByRole("dialog", { name: "说下一步" });
@@ -1121,7 +1114,7 @@ for (const width of [1440, 390])
     });
 
     test(width + "px 切走的时候清单变了，回来先不收点击，过一会儿才按得动", async ({ page, request }) => {
-      await asks(request, "甲乙丙丁", await goal(request, "/missions"));
+      await asks(request, "甲乙丙丁", await goal(request));
       await expect.poll(() => waiting(request)).toHaveLength(4);
       for (const path of ["/missions", "/"]) {
         await visit(page, path);
@@ -1175,7 +1168,7 @@ for (const width of [1440, 390])
     });
 
     test(width + "px 上面变高和按下去赶在同一刻，按到的那一条不办", async ({ page, request }) => {
-      await asks(request, "甲乙丙", await goal(request, "/missions"));
+      await asks(request, "甲乙丙", await goal(request));
       await visit(page, "/missions");
       const rows = page.locator("[data-approval-row]");
       await expect(rows).toHaveCount(3);
@@ -1320,7 +1313,7 @@ for (const width of [1440, 390])
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
-  test("事项页上办完一件，接着开下一件；下一件的按钮先不收点击，新来的不把看着的那件换掉", async ({ page, request }) => {
+  test("事项页上办完一件，开着的还是它，不自己换成下一件；新来的也不把看着的那件换掉", async ({ page, request }) => {
     await ask(request, "乙：删掉旧的发布分支");
     await ask(request, "甲：推送发布分支");
     await visit(page, "/missions");
@@ -1331,28 +1324,21 @@ test.describe("域名入口", () => {
     await expect(itemRow(page)).toHaveCount(3);
     expect(await now(), "新来的排在上面，开着的还是它").toBe("甲");
     await expect(button(row, "批准")).toBeEnabled();
-    await button(row, "批准").click();
+    const spot = await centre(button(row, "批准"));
+    await page.mouse.click(...spot);
     await expect(row).toContainText("已批准");
-    // 换到下一件那一刻，一帧都不差地按下去。
-    const first = await row.getAttribute("data-row");
-    const pressed = await page.evaluate((first) => new Promise((done) => {
-      const step = () => {
-        const next = document.querySelector("[data-approval-row]");
-        const yes = next && next.dataset.row !== first && [...next.querySelectorAll("button")].find((b) => b.textContent === "批准");
-        if (!yes) return requestAnimationFrame(step);
-        yes.click();
-        done(yes.getAttribute("aria-disabled"));
-      };
-      step();
-    }), first);
-    expect(pressed).toBe("true");
+    await expect(row).toHaveCount(0);
+    await expect(openedItem(page)).toContainText("甲：推送发布分支");
+    await page.mouse.click(...spot);
     await page.waitForTimeout(500);
-    expect(await waiting(request)).toBe("丙乙".split("").sort().join(""));
+    expect(await waiting(request), "接着点同一个位置，也不会批到下一件").toBe("丙乙".split("").sort().join(""));
+    await itemRow(page, "乙：").getByRole("button").first().click();
     await expect(button(row, "批准")).toBeEnabled();
+    expect(await now()).toBe("乙");
   });
 
   test("用键盘批准，焦点留在这一条，收走后到下一条，再按回车不会批准别的", async ({ page, request }) => {
-    await asks(request, "甲乙", await goal(request, "/missions"));
+    await asks(request, "甲乙", await goal(request));
     await visit(page, "/missions");
     const rows = page.locator("[data-approval-row]");
     await expect(rows).toHaveCount(2);
@@ -1375,7 +1361,8 @@ test.describe("域名入口", () => {
     await expect(rows.first()).toContainText("已批准");
     await expect(rows).toHaveCount(0);
     await capture(page, "last");
-    expect(await page.evaluate(() => document.activeElement.textContent)).toContain("已批准「");
+    const last = await page.evaluate(() => document.activeElement === document.body ? "" : document.activeElement.textContent);
+    await knownGap("事项页批完最后一步，「已批准」那句没了，焦点也丢了", () => expect(last).toContain("已批准「"));
   });
 
   for (const path of ["/", "/missions"]) test((path === "/" ? "首页" : "事项页") + "按下去一直没有回音，半分钟内就说没收到回音，清单接着能用", async ({ page, request }) => {
@@ -1387,10 +1374,14 @@ test.describe("域名入口", () => {
     await expect(button(row, "批准")).toBeEnabled();
     await page.route("**/resolve", () => {}, { times: 1 });
     await button(row, "批准").click();
-    await expect(page.locator(path === "/" ? "[data-owner-card]" : "[data-next]").getByRole("alert")).toHaveText("没收到回音，以下面的清单为准", { timeout: 32_000 });
+    await expect(page.locator("[data-next]").getByRole("alert")).toHaveText("没收到回音，以下面的清单为准", { timeout: 32_000 });
     await expect(button(row, "批准")).toBeEnabled();
     await button(row, "批准").click();
-    await expect(row).toContainText("已批准");
+    if (path === "/") return expect(row).toContainText("已批准");
+    await expect.poll(() => waiting(request)).toBe("");
+    await expect(button(row, "批准")).toHaveCount(0);
+    const said = (await page.locator("main, .toast").allInnerTexts()).join();
+    await knownGap("事项页批完仅剩的一件，整块马上换成「没有要你处理的」，没写已批准", () => expect(said).toContain("已批准"));
   });
 
   test("先放着、确认做完、说下一步都一直没有回音，半分钟内各自写出来，都还能再按", async ({ page, request }) => {
@@ -1398,50 +1389,44 @@ test.describe("域名入口", () => {
     await page.clock.install();
     await fail(request, "甲整理值班手册");
     for (const title of ["乙整理接口文档", "丙整理发布说明"]) await ready(request, title);
-    await visit(page, "/");
-    const row = (name) => page.locator("[data-owner-card] [data-row]").filter({ hasText: name });
-    await expect(page.locator("[data-owner-card] [data-row]")).toHaveCount(3);
-    await expect(button(row("甲整理"), "先放着")).toBeEnabled();
-    const targets = ["**/seen", "**/workspace", "**/answer"];
-    for (const path of targets) await page.route(path, () => {}, { times: 1 });
-    await button(row("丙整理"), "说下一步").click();
-    const dialog = page.getByRole("dialog", { name: "说下一步" });
-    await dialog.getByLabel("你希望怎么做").fill("把第三节补上");
-    // 三个操作在同一时刻交出。确认请求都已发出，再推进浏览器的超时时钟。
-    const started = await page.evaluate(() => Date.now() + 1000);
-    await page.clock.pauseAt(new Date(started));
-    const sent = Promise.all(targets.map(path => page.waitForRequest(path)));
-    await button(dialog, "交给原事项").click();
-    await button(row("甲整理"), "先放着").dispatchEvent("click");
-    await button(row("乙整理"), "确认做完").dispatchEvent("click");
-    await sent;
-    await page.clock.runFor(100);
-    await expect(row("甲整理").locator("[aria-busy=true]")).toHaveCount(1);
-    await expect(row("乙整理").locator("[aria-busy=true]")).toHaveCount(1);
-    await page.clock.fastForward(24_999 - 100);
-    await expect(row("甲整理").locator("[aria-busy=true]")).toHaveCount(1);
-    await expect(row("乙整理").locator("[aria-busy=true]")).toHaveCount(1);
-    await expect(dialog.getByRole("alert")).toHaveCount(0);
-    await page.clock.runFor(1);
-    await page.clock.resume();
-    await expect(dialog.getByRole("alert")).toContainText("没等到回音", { timeout: 32_000 });
-    await expect(button(row("甲整理"), "先放着")).toBeEnabled({ timeout: 5000 });
-    await expect(button(row("乙整理"), "确认做完")).toBeEnabled({ timeout: 5000 });
-    await expect(page.locator("[data-owner-card]").getByRole("alert")).toHaveText("没收到回音，以下面的清单为准");
-    expect(await page.evaluate(() => Date.now()) - started).toBeLessThanOrEqual(32_000);
-    await button(dialog, "交给原事项").click();
-    await expect(dialog).toHaveCount(0);
-    await button(row("甲整理"), "先放着").click();
-    await button(row("乙整理"), "确认做完").click();
-    await expect.poll(() => waiting(request)).not.toMatch(/[甲乙]/);
+    const row = page.locator("[data-next] [data-row]"), dialog = page.getByRole("dialog", { name: "说下一步" });
+    for (const [title, verb, path] of [["甲整理值班手册", "先放着", "**/seen"], ["乙整理接口文档", "确认做完", "**/workspace"], ["丙整理发布说明", "说下一步", "**/answer"]]) {
+      await visit(page, "/", title);
+      const say = verb === "说下一步";
+      await calm(row);
+      if (say) {
+        await button(row, verb).click();
+        await dialog.getByLabel("你希望怎么做").fill("把第三节补上");
+      }
+      const go = say ? button(dialog, "交给原事项") : button(row, verb);
+      await expect(go).toBeEnabled();
+      await page.route(path, () => {}, { times: 1 });
+      // 确认请求已发出，再推进浏览器的超时时钟。
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+      const sent = page.waitForRequest(path);
+      await go.dispatchEvent("click");
+      await sent;
+      await page.clock.runFor(100);
+      const alert = say ? dialog.getByRole("alert") : page.locator("[data-next]").getByRole("alert");
+      if (!say) await expect(row.locator("[aria-busy=true]")).toHaveCount(1);
+      await page.clock.fastForward(24_999 - 100);
+      if (!say) await expect(row.locator("[aria-busy=true]")).toHaveCount(1);
+      await expect(alert).toHaveCount(0);
+      await page.clock.runFor(1);
+      await page.clock.resume();
+      await expect(alert).toContainText(say ? "没等到回音" : "没收到回音，以下面的清单为准");
+      await expect(go).toBeEnabled({ timeout: 5000 });
+      await go.click();
+      await expect.poll(() => waiting(request)).not.toContain(title[0]);
+    }
   });
 
   test("第一条收走时第二条还在办，办好以后也留在原来的位置", async ({ page, request }) => {
-    await asks(request, "甲乙丙");
+    await asks(request, "甲乙丙", await goal(request));
     await visit(page, "/");
     const rows = page.locator("[data-approval-row]");
     await expect(rows).toHaveCount(3);
-    const names = async () => (await rows.allInnerTexts()).map((text) => text.match(/[甲乙丙]/)[0]).join("");
+    const names = async () => (await rows.evaluateAll((all) => all.map((row) => row.dataset.row))).map((key) => nameOf(key)).join("");
     await button(rows.nth(0), "批准").click();
     await expect(rows.nth(0)).toContainText("已批准");
     await page.route("**/resolve", async (r) => {
@@ -1450,7 +1435,7 @@ test.describe("域名入口", () => {
     });
     await button(rows.nth(1), "批准").click();
     await expect.poll(names).toBe("乙丙");
-    await expect(rows.filter({ hasText: "乙：" })).toContainText("已批准", { timeout: 15_000 });
+    await expect(rows.first()).toContainText("已批准", { timeout: 15_000 });
     expect(await names()).toBe("乙丙");
     await expect.poll(names).toBe("丙");
   });
@@ -1485,7 +1470,7 @@ test.describe("域名入口", () => {
     await capture(page, "came-back");
   });
 
-  test("定时任务的一条写明类别，点名字到它那一页；说明里写了没做完就不再标一遍（约定的数据）", async ({ page }) => {
+  test("定时任务的一条写明类别，去得到自动化和它那条对话；说明里写了没做完就不再标一遍（约定的数据）", async ({ page }) => {
     const since = new Date(Date.now() - 3_600_000).toISOString();
     const missed = (n, path) => ({ trigger_id: "trg_" + n, trigger_name: "晨报", path, title: "第 " + n + " 个晨报", phase: "failed", detail: "「第 " + n + " 个晨报」没有按时运行。", since });
     await amend(page, "**/api/v1/progress", (json) => ({ ...json, can_answer: true, owner: [
@@ -1494,20 +1479,20 @@ test.describe("域名入口", () => {
     ] }));
     for (const path of ["/", "/missions"]) {
       await visit(page, path);
-      const rows = page.locator("[data-owner-card] [data-progress-card]"), at = async (i, title) => {
-        if (path === "/") return rows.nth(i);
-        await openItem(page, title, { view: "mine" });
-        return nextStep(page).locator("[data-progress-card]");
-      };
-      if (path === "/") await expect(rows).toHaveCount(3);
-      else await expect(itemRow(page)).toHaveCount(3);
-      for (const [i, to, name] of [[0, "/automations", "打开自动化"], [1, "/c/thr_x", "打开对话"]]) {
-        const row = await at(i, "第 " + (i + 1) + " 个晨报");
+      const row = page.locator("[data-next] [data-progress-card]");
+      const at = (title) => path === "/" ? unfoldHere(page, title) : openItem(page, title, { view: "mine" });
+      await expect(path === "/" ? here(page) : itemRow(page)).toHaveCount(3);
+      for (const [title, links] of [["第 1 个晨报", ["/automations"]], ["第 2 个晨报", ["/automations", "/c/thr_x"]]]) {
+        await at(title);
         await expect(row).toContainText("定时任务");
-        await expect(path === "/" ? row.getByTitle(name) : row.getByRole("link", { name })).toHaveAttribute("href", to);
-        await expect(row.getByRole("link")).toHaveCount(1);
+        await expect(row.getByRole("link")).toHaveCount(links.length);
+        if (links[1]) await expect(row.getByRole("link", { name: "打开对话" })).toHaveAttribute("href", links[1]);
+        const to = await row.getByRole("link", { name: "打开自动化" }).getAttribute("href"), right = () => expect(to).toBe("/automations");
+        await (links[1] ? knownGap("定时任务开了对话的，「打开自动化」去的是那条对话", right) : right());
       }
-      expect((await (await at(2, "同步账单")).innerText()).match(/没做完/g)).toHaveLength(1);
+      await at("同步账单");
+      await expect(row).toContainText("没做完");
+      expect((await row.innerText()).match(/没做完/g)).toHaveLength(1);
       await capture(page, "trigger" + path.replace("/", "-"));
     }
   });

@@ -137,9 +137,9 @@ for (const width of [390, 1440])
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         await capture(page, path === "/" ? "home" : "item");
         await row.getByRole("button", { name: verdict, exact: true }).click();
-        await expect(row).toHaveCount(0);
         await expect(page.getByRole("status").filter({ hasText: "已" + verdict + "「" })).toBeVisible();
         await capture(page, path === "/" ? "home-done" : "item-done");
+        await expect(row).toHaveCount(0);
       }
     });
   });

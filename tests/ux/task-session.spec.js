@@ -1,5 +1,6 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { more } from "./home.js";
+import { info } from "./home.js";
+import { openedItem, part } from "./items.js";
 
 // The Hub creates and settles both actual tasks. Only the CLI is synthetic.
 const claude = `#!${process.execPath}
@@ -24,7 +25,7 @@ emit({type:"result",is_error:false,result:JSON.stringify(reply),usage:{input_tok
 `;
 
 test.use({ entry: "domain", claude, sealed: true });
-test("从对话和任务详情回看两次真实执行，原会话、工具和草稿不串", async ({ page, request, hubHome, site }) => {
+test("从对话和事项页回看两次真实执行，原会话、工具和草稿不串", async ({ page, request, hubHome, site }) => {
   test.setTimeout(65000);
   const post = async (route, data) => {
     const response = await request.post("/api/v1/" + route, { data });
@@ -51,15 +52,17 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
       thread_id: work.thread_id, session_id: work.session_id, reply_id: work.reply_message_id, harness: "cc",
     });
     const to = "/c/" + work.thread_id + "?reply=" + work.reply_message_id;
-    const open = async row => {
+    const open = async () => {
+      const run = await part(page, "进展");
+      await expect(run.locator("[data-subtask]")).toHaveCount(2);
+      const row = run.locator("[data-subtask]").nth(i);
       await expect(row).toContainText(task.Title);
       await expect(row).toContainText(i ? "已完成" : "没做完");
-      const details = row.locator("[data-task-session]");
-      await details.locator("summary").click();
-      await expect(details.locator("code")).toHaveText(work.session_id);
-      await expect(details).toContainText("Claude Code");
-      await expect(details).not.toContainText("native-qa-");
-      await expect.poll(() => details.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const session = row.locator("[data-task-session]");
+      await expect(session).toContainText(work.session_id);
+      await expect(session).toContainText("Claude Code");
+      await expect(session).not.toContainText("native-qa-");
+      expect(await openedItem(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       const link = row.getByRole("link", { name: "查看原回复", exact: true });
       await expect(link).toHaveAttribute("href", to);
       return link;
@@ -68,18 +71,15 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     await page.goto(from);
     await compose.fill(draft);
     await compose.blur();
-    await more(page, "任务详情");
-    const panel = page.locator("[data-work-panel]");
-    await expect(panel.locator("[data-subtask]")).toHaveCount(2);
-    await expect(panel.locator("[data-task-outcome]")).toContainText("版本复验完成");
-    await expect(panel.getByText("版本复验完成", { exact: true })).toHaveCount(1);
-    const link = await open(panel.locator("[data-subtask]").nth(i));
+    await (await info(page)).locator(`a[href="/${route}"]`).first().click();
+    await expect(page).toHaveURL(new RegExp("/" + route));
+    await expect(openedItem(page)).toContainText("版本复验完成");
+    const link = await open();
     await link.scrollIntoViewIfNeeded();
-    await settledPanel(panel, { parentDialog: true });
-    await capture(page, "task-detail-" + width);
+    await settledPanel(openedItem(page));
+    await capture(page, "item-" + width);
     await link.click();
     await expect(page).toHaveURL(to);
-    await expect(page.locator('.rsheet[aria-label="现在"]')).toHaveCount(0);
     const target = page.locator("#reply-" + work.reply_message_id + ".is-highlighted");
     const details = target.locator("[data-task-session]");
     await expect(details).toHaveAttribute("data-task-session", task.ID);
@@ -104,12 +104,8 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     await capture(page, "in-chat-" + width);
     await raw.locator("summary").click();
     await expect(raw.locator("pre")).toHaveText(work.result);
-    await page.goBack();
-    await expect(page).toHaveURL(from);
+    await page.goto(from);
     await expect(compose).toHaveValue(draft);
-    await page.goto("/" + route);
-    await page.getByRole("button", { name: "相关对话", exact: true }).click();
-    await open(page.locator("[data-subtask]").nth(i));
   }
   await page.route("**/api/v1/" + route, async route => {
     const resp = await route.fetch();
@@ -117,8 +113,7 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     delete data.task_sessions;
     await route.fulfill({ response: resp, json: data });
   });
-  await page.reload();
-  await page.getByRole("button", { name: "相关对话", exact: true }).click();
-  await expect(page.locator("[data-subtask]")).toHaveCount(2);
-  await expect(page.locator("[data-subtask] a,[data-subtask] details")).toHaveCount(0);
+  await page.goto("/" + route);
+  await expect((await part(page, "进展")).locator("[data-subtask]")).toHaveCount(2);
+  await expect(page.locator("[data-subtask] a, [data-task-session]")).toHaveCount(0);
 });

@@ -216,7 +216,7 @@ test("旧的带话被目录限制拦下，本人按自动发只改这一轮", as
     await expect(row.getByRole("button", { name: "按自动发", exact: true })).toBeVisible();
     await page.goto("/");
     await openBar(page);
-    const decision = page.locator("[data-owner-card] [data-unsent]");
+    const decision = page.locator("[data-next] [data-unsent]");
     await expect(decision).toContainText(model_prompt);
     await expect(decision).toContainText("别的对话");
     await expect(decision.getByRole("button", { name: "重发", exact: true })).toHaveCount(0);

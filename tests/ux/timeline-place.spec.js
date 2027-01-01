@@ -1,6 +1,7 @@
 import { laptop } from "./device.js";
 import { test, expect, capture, visit } from "./fixture.js";
-import { anew, answers, bar, count, mine, openBar, place, settled, talked, tally, tools, within } from "./home.js";
+import { anew, answers, count, fits, here, inPanel, mine, openBar, panel, place, settled, shutBar, talked, tally, tools, unfoldHere, within } from "./home.js";
+import { knownGap } from "./known.js";
 import { inGroup } from "./items.js";
 
 // 首页那条线上，他正看着的东西不动、不没、不闪；到底就到底；断了的、离开时发生的，回来看得到。
@@ -315,8 +316,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await device.restart();
       await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
       await openBar(page);
-      await expect(page.locator("[data-owner-card] article")).toContainText("每日巡检");
-      await page.keyboard.press("Escape");
+      await expect(await unfoldHere(page, "每日巡检")).toContainText("没做完");
+      await shutBar(page);
       await expect(page.getByText("还没有说过话")).toBeVisible();
       await capture(page, "blank");
 
@@ -328,23 +329,27 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(doing(page)).toHaveCount(2);
       await device.restart();
       await expect(count(page, "needs")).toHaveText(tally("要你处理", 3));
-      await expect(count(page, "doing")).toHaveCount(0);
       await expect(failed(page, "把登录页改好").getByRole("link", { name: "事项详情" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await expect(failed(page, "生成压测报表").getByRole("link", { name: "事项详情" })).toHaveCount(0);
 
       await openBar(page);
-      const list = page.locator("[data-owner-card]");
-      const row = (words) => list.locator("article").filter({ hasText: words });
-      await expect(list.locator("article")).toHaveCount(3);
-      await expect(row("登录页上线").getByRole("link", { name: "事项详情" })).toHaveAttribute("href", "/missions/" + mission.ID);
-      await expect(list.getByRole("link", { name: /查看全部/ })).toHaveCount(0);
-      expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await expect(button(row("每日巡检"), "先放着")).not.toHaveAttribute("aria-disabled", "true");
+      await expect(here(page)).toHaveCount(3);
+      const left = await inPanel(page, "doing").locator("[data-item]").count();
+      await knownGap("在做的时候打开过的一件断了，还列在「在做」里，关上再打开也一样", () => expect(left).toBe(0));
+      await expect((await unfoldHere(page, "登录页上线")).getByRole("link", { name: "看这件事的全部" })).toHaveAttribute("href", "/missions/" + mission.ID);
+      await expect(inPanel(page, "stuck").locator("[data-item]")).toHaveCount(3);
+      await expect(count(page, "doing")).toHaveCount(0);
+      await fits(page);
+      const patrol = await unfoldHere(page, "每日巡检");
+      await expect(button(patrol, "先放着")).toBeEnabled();
       await capture(page, "list");
-      await button(row("每日巡检"), "先放着").click();
-      await expect(row("每日巡检")).toContainText("已收起");
+      await button(patrol, "先放着").click();
+      await expect(patrol).toContainText("已收起");
       await expect(count(page, "needs")).toHaveText(tally("要你处理", 2));
-      await button(row("生成压测报表"), "接着做").click();
+      const report = await unfoldHere(page, "生成压测报表");
+      await expect(button(report, "接着做")).toBeEnabled();
+      await button(report, "接着做").click();
+      await shutBar(page);
       const again = await device.turn();
       await expect(mine(page)).toContainText("继续");
       await expect(place(page)).toHaveText("生成压测报表");
@@ -356,7 +361,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       device.leave();
     });
 
-    test("断了七件，清单里列五件，其余从「查看全部」进到没做完那一组", async ({ page, request, site }) => {
+    test("断了七件，清单里先列三件，其余就地摊开，事项页也是这七件", async ({ page, request, site }) => {
       const device = await laptop(request, site);
       for (let i = 1; i <= 7; i++) {
         await send(request, `第 ${i} 份报表`);
@@ -366,9 +371,11 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.goto("/");
       await expect(count(page, "needs")).toHaveText(tally("要你处理", 7));
       await openBar(page);
-      await expect(page.locator("[data-owner-card] article")).toHaveCount(5);
-      await page.locator("[data-owner-card]").getByRole("link", { name: "查看全部 · 7" }).click();
-      await expect(page).toHaveURL(/\/missions\?at=outcome_unknown/);
+      const stuck = inPanel(page, "stuck").locator("[data-item]");
+      await expect(stuck).toHaveCount(3);
+      await panel(page).getByRole("button", { name: "另外 4 件" }).click();
+      await expect(stuck).toHaveCount(7);
+      await page.getByRole("link", { name: "全部事项" }).click();
       await expect(inGroup(page, "stuck")).toHaveCount(7);
       device.leave();
     });

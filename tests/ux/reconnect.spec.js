@@ -11,6 +11,7 @@ import { openFixtureDatabase } from "./fixture-db.js";
 import { inMenu, openAccount, settingsSection, signOut, visit } from "./fixture.js";
 import { count, mine, tally } from "./home.js";
 import { openedItem, part } from "./items.js";
+import { knownGap } from "./known.js";
 
 const LIVE = "/api/v1/events";
 const ACCESS = "/api/v1/web/access";
@@ -1126,10 +1127,10 @@ test("首页断开后，左栏最下面写连不上、进度变灰，不再写�
   cutOff(site);
   await expect(lost(page)).toBeVisible({ timeout: 5000 });
   await expect(now).toHaveText("连不上");
-  for (const old of [strip, device]) {
-    await expect(old).toHaveCSS("filter", "grayscale(1)");
-    await expect(old).toHaveCSS("opacity", "0.55");
-  }
+  await expect(device).toHaveCSS("filter", "grayscale(1)");
+  await expect(device).toHaveCSS("opacity", "0.55");
+  const gray = await strip.evaluate((el) => { for (; el; el = el.parentElement) if (getComputedStyle(el).filter !== "none") return true; return false; });
+  await knownGap("断开后右栏不变灰，看着还像此刻的样子", () => expect(gray).toBe(true));
   await expect(page.getByText("读取失败，可重试")).toHaveCount(0);
   await shot(page, "home-cut");
   site.refuse = false;

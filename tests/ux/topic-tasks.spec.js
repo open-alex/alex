@@ -1,11 +1,10 @@
 import { expect, settledPanel } from "./fixture.js";
 import { test, captureTopicPage } from "./topic-device.js";
-import { mine, openBar } from "./home.js";
+import { fits, here, mine, openBar, panel, shutBar, unfoldHere } from "./home.js";
 
 test.use({ entry: "domain", here: false });
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
-const pane = (page) => page.locator("[data-work-panel]");
 // Check the rendered conversation, including the sidebar and the task pane.
 async function captureTopic(page, name) {
   await settledPanel(page.locator("[data-timeline]").last());
@@ -34,134 +33,121 @@ async function goal(request, thread_id, project) {
   return (await saved.json()).mission.ID;
 }
 
+const scope = (page, name) => panel(page).getByRole("radiogroup", { name: "事项范围" }).getByRole("radio", { name, exact: true });
+const later = (page, n) => panel(page).getByRole("link", { name: `还有 ${n} 件在等条件或没开始` });
+
 for (const width of [390, 1440]) {
   const phone = width === 390;
-  async function list(page) {
-    if (!phone) await openBar(page);
-    await button(phone ? page.locator(".hm-mtop") : pane(page), "任务清单").click();
-    await expect(pane(page).locator('[data-task-view="list"]')).toBeVisible();
-  }
-  /** 还没开始的平时收着。 */
-  const unfold = async (page) => {
-    const other = pane(page).locator("[data-task-group=other]");
-    await expect(other).toBeVisible();
-    if (!(await other.evaluate((el) => el.open))) await other.locator("summary").click();
-  };
-  const close = async page => {
-    if (phone) await button(page.getByRole("dialog", { name: "现在" }), "关闭").click();
-  };
 
-  test(width + "px 话题任务按编号关联，跨项目同名不混，切换范围不丢草稿和其他审批", async ({ page, request, desk }) => {
+  test(width + "px 话题里的事项按编号关联，跨项目同名不混，切换范围不丢草稿和其他审批", async ({ page, request, desk }) => {
     const { send } = desk;
     test.setTimeout(45000);
     await page.setViewportSize({ width, height: 900 });
     const { a, b } = await topic(request, send);
     const id = await goal(request, b, "外贸项目");
+    await send("把核对好的报价发回去。", { id: "apr_quote", command: "git push origin quote-reviewed" }, b);
     const other = await send("查一下内销合同的交货日期。", "内销合同约定 5 月 15 日交货。");
     await goal(request, other, "内销项目");
     const approval = await send("把修订后的合同模板推送到共享仓库。", { id: "apr_contract", command: "git push origin contract-template" });
-    const progress = async () => (await (await request.get("/api/v1/progress")).json());
-    await expect.poll(async () => (await progress()).owner.some(row => row.thread_id === approval && row.approval_id === "apr_contract")).toBe(true);
+    const asked = async (thread) => (await (await request.get("/api/v1/progress")).json()).owner.some((row) => row.thread_id === thread && row.approval_id);
+    for (const thread of [b, approval]) await expect.poll(() => asked(thread)).toBe(true);
     await page.goto("/");
     const draft = page.locator("main textarea:visible").first();
     await draft.fill("下一轮还要核对单价");
     await draft.blur();
-    // The desktop list can stay open when selecting or leaving a topic.
-    if (!phone) await list(page);
+    await openBar(page);
+    await expect(here(page)).toHaveCount(2);
+    await expect(later(page, 1), "内销的那件还没开始").toBeVisible();
+    await expect(scope(page, "当前话题"), "没在看一个话题，就没有范围可选").toHaveCount(0);
+    await shutBar(page);
+
+    // 进一个话题，先还是全部的，由他自己缩小。
     await mine(page, "核对报价").locator("[data-topic-name]").click();
     await expect(page.locator("[data-only]")).toContainText("2 条对话");
-    if (phone) await list(page);
-    const panel = pane(page);
-    const tasks = button(panel, "查看任务：复核合同");
-    await unfold(page);
-    await expect(tasks).toHaveCount(1, { timeout: 3500 });
-    await expect(button(panel, "当前话题")).toHaveAttribute("aria-pressed", "true");
-    await expect(panel.locator('[data-task-group="owner"]')).toHaveCount(0);
-    await expect(panel.getByRole("button", { name: /全部任务中有 .* 件等你/ })).toBeVisible();
-    await settledPanel(panel, { parentDialog: phone });
+    await openBar(page);
+    await expect(scope(page, "全部")).toBeChecked();
+    await expect(here(page)).toHaveCount(2);
+    await scope(page, "当前话题").click();
+    await expect(here(page), "同名的另一件不算进来").toHaveCount(1);
+    await expect(panel(page)).toContainText("别的话题里还有 1 件要你处理");
+    await expect(panel(page).getByRole("link", { name: /件在等条件或没开始/ })).toHaveCount(0);
+    const quote = await unfoldHere(page, "复核合同");
+    await expect(quote.locator("[data-item]")).toHaveAttribute("data-item", id);
+    await expect(quote).toContainText("git push origin quote-reviewed");
+    await expect(panel(page)).not.toContainText("contract-template");
+    await settledPanel(panel(page), { parentDialog: phone });
     await captureTopic(page, "topic-list");
-    await tasks.click();
-    await expect(panel.locator('[data-task-id="' + id + '"]')).toContainText("外贸项目的报价是否含税");
-    await button(panel, "返回清单").click();
-    await expect(tasks).toHaveCount(1);
-    // A change made in a second window must reach the open pane, including
-    // when there is only one thread left in the topic.
+
+    // 另一个窗口里改了归属，这里跟着变。
     const moved = await request.delete("/api/v1/threads/" + b + "/topic");
     expect(moved.ok(), await moved.text()).toBe(true);
-    await expect(tasks).toHaveCount(0);
+    await expect(here(page)).toHaveCount(0);
     const restored = await request.put("/api/v1/threads/" + b + "/topic", { data: { with: a } });
     expect(restored.ok(), await restored.text()).toBe(true);
-    await expect(tasks).toHaveCount(1);
-    await button(panel, "全部任务").click();
-    await expect(tasks).toHaveCount(2);
-    await tasks.first().click();
-    await expect(panel.locator("[data-task-id]")).toBeVisible();
-    await button(panel, "返回清单").click();
-    await expect(button(panel, "全部任务")).toHaveAttribute("aria-pressed", "true");
-    await expect(tasks).toHaveCount(2);
-    await expect(panel.locator('[data-task-group="owner"]')).toBeVisible();
-    await button(panel, "当前话题").click();
-    await panel.getByRole("button", { name: /全部任务中有 .* 件等你/ }).click();
-    await expect(panel.locator("[data-approval-row]")).toBeVisible();
-    await expect(panel.locator("[data-approval-row]")).toContainText("git push origin contract-template");
-    await close(page);
+    await expect(here(page)).toHaveCount(1);
+
+    await scope(page, "全部").click();
+    await expect(here(page)).toHaveCount(2);
+    await expect(await unfoldHere(page, "合同模板")).toContainText("git push origin contract-template");
+    await shutBar(page);
     await expect(draft).toHaveValue("下一轮还要核对单价");
     await page.reload();
     await expect(page.locator("[data-only]")).toContainText("2 条对话");
-    await list(page);
-    await unfold(page);
-    await expect(tasks).toHaveCount(1);
-    await close(page);
+    await openBar(page);
+    await scope(page, "当前话题").click();
+    await expect(here(page)).toHaveCount(1);
+    await shutBar(page);
     await button(page.locator("[data-only]"), "看全部").click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator("[data-only]")).toHaveCount(0);
-    if (phone) await list(page);
-    await unfold(page);
-    await expect(tasks).toHaveCount(2);
-    await expect(button(panel, "当前话题")).toHaveCount(0);
-    await close(page);
+    await openBar(page);
+    await expect(here(page)).toHaveCount(2);
+    await expect(scope(page, "当前话题")).toHaveCount(0);
+    await shutBar(page);
     await expect(draft).toHaveValue("下一轮还要核对单价");
-    expect((await progress()).owner.some(row => row.thread_id === approval)).toBe(true);
+    for (const thread of [b, approval]) expect(await asked(thread)).toBe(true);
   });
 
-  test(width + "px 话题没有相关任务，仍能看到全部任务且不混入同名会话", async ({ page, request, desk }) => {
+  test(width + "px 话题没有相关的事，写明没有，仍能看到全部，也不混入同名会话", async ({ page, request, desk }) => {
     const { send } = desk;
     await page.setViewportSize({ width, height: 900 });
     const { b } = await topic(request, send);
     const mid = await goal(request, b, "采购项目");
-    // Without a conversation, use the mission. With one, its own ID wins.
-    const elsewhere = { title: subject, thread_id: "thr_elsewhere", mission_id: mid, phase: "idle", detail: "其他项目" };
-    const idle = [elsewhere, { title: subject, phase: "idle", detail: "没有归属" }];
+    // 没写对话的按事项认，只写了对话的按对话认。
+    const since = "2026-12-01T08:00:00Z", elsewhere = { title: subject, thread_id: "thr_elsewhere", phase: "running", step: "其他项目", since };
+    const doing = [elsewhere, { title: subject, phase: "running", step: "没有归属", since }];
     await page.route("**/api/v1/progress", route => route.fulfill({ json: {
-      owner: [], doing: [], waiting: [], done: [], can_answer: true,
-      idle,
+      owner: [], waiting: [], done: [], can_answer: true, doing,
       workspaces: [b, b, elsewhere.thread_id].map((thread_id, i) => ({
-        thread_id, title: subject, since: "2026-12-01T08:00:00Z", detail: "file-" + i, phase: "copy", copy: "session-" + i,
+        thread_id, title: subject, since, detail: "file-" + i, phase: "copy", copy: "session-" + i,
       })),
     } }));
     await page.goto("/");
     await mine(page, "核对报价").locator("[data-topic-name]").click();
     await expect(page.locator("[data-only]")).toContainText("2 条对话");
-    await list(page);
-    const panel = pane(page);
-    await expect(panel).toContainText("当前话题暂无任务", { timeout: 3500 });
-    await expect(panel).not.toContainText("其他项目");
-    await expect(panel).not.toContainText("没有归属");
-    const workspaces = panel.locator("[data-workspaces]");
-    await workspaces.locator("summary").click();
+    await openBar(page);
+    await expect(here(page)).toHaveCount(2);
+    await expect(later(page, 1)).toBeVisible();
+    await scope(page, "当前话题").click();
+    await expect(panel(page).locator("[data-nothing]")).toHaveText("这个话题没有要你处理的，也没有在做的");
+    await expect(here(page)).toHaveCount(0);
+    await expect(later(page, 1), "话题里的那件还没开始").toBeVisible();
+    const workspaces = panel(page).locator("[data-workspaces]");
+    await workspaces.getByRole("button", { name: /^工作区改动/ }).click();
     await expect(workspaces.locator(`a[href="/c/${b}"]`)).toHaveCount(2);
     await expect(workspaces).not.toContainText("file-2");
-    await settledPanel(panel, { parentDialog: phone });
+    await settledPanel(panel(page), { parentDialog: phone });
     await captureTopic(page, "topic-empty");
-    await button(panel, "全部任务").click();
-    await expect(panel).toContainText("其他项目");
+    await scope(page, "全部").click();
+    await expect(panel(page)).toContainText("其他项目");
     await expect(workspaces.locator("a")).toHaveCount(3);
-    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-    idle.push({ mission_id: mid, phase: "idle", title: "复核合同", detail: "还没指定对话" });
+    await fits(page);
+    doing.push({ mission_id: mid, phase: "running", title: "复核合同", step: "还没指定对话", since });
     await page.reload();
-    await expect(page.locator("[data-only]")).toContainText("2 条对话");
-    await list(page);
-    await expect(panel).toContainText("还没指定对话");
-    await expect(panel).not.toContainText("其他项目");
+    await openBar(page);
+    await scope(page, "当前话题").click();
+    await expect(here(page)).toHaveCount(1);
+    await expect(panel(page)).toContainText("还没指定对话");
+    await expect(panel(page)).not.toContainText("其他项目");
   });
 }

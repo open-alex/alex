@@ -1,7 +1,7 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
-import { count, enter, mine, openBar, settled } from "./home.js";
-import { choose, inGroup, nextStep, openedItem } from "./items.js";
+import { count, enter, mine, openBar, panel, settled, shutBar, unfoldHere } from "./home.js";
+import { choose, inGroup, nextStep, openedItem, openItem } from "./items.js";
 
 // 拿不准的时候问他选哪个做法。「等你」、首页的线上、对话页三处都能选，选了一处，另外两处都收起，那条对话接着做。
 const QUESTION = "导出功能差一半，先发哪一版？";
@@ -11,7 +11,7 @@ const WAYS = [
   { name: "不发了", result: "撤掉已经写好的入口" },
 ];
 const asksHim = (text, question = QUESTION, options = WAYS) => `${text} [FAKE:TOOL:alex_ask_owner:${JSON.stringify({ question, options, recommended: options[1].name })}]`;
-const row = (page) => page.locator("[data-owner-card] [data-choice]");
+const row = (page) => page.locator("[data-next] [data-choice]");
 const card = (page) => page.locator("section[data-choice]");
 const over = (page) => page.locator("p[data-choice]");
 const way = (box, name) => box.getByRole("button", { name: new RegExp("^" + name) });
@@ -88,14 +88,17 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await focusShows(page);
 
       await openBar(page);
+      await unfoldHere(page);
       await expect(row(page)).toContainText(QUESTION);
+      for (const { name, result } of WAYS) await expect(row(page).getByRole("radio", { name: new RegExp("^" + name) })).toHaveAccessibleName(new RegExp(result));
+      await expect(row(page).getByText("推荐", { exact: true }), "只标他推荐的那个").toHaveCount(1);
       await expect(row(page), "不是要他批准").not.toContainText("批准");
       await capture(page, "waits");
-      await way(row(page), "先发一版").click();
-      await expect(row(page).or(page.locator("[data-owner-card] [role=status]")).first()).toContainText(/选了「先发一版」|照「先发一版」/);
+      await choose(row(page), "先发一版");
+      await expect(row(page).or(panel(page).getByRole("status")).first()).toContainText(/选了「先发一版」|照「先发一版」/);
       await capture(page, "picked");
       await expect(count(page, "needs")).toHaveCount(0);
-      if (width < 768) await page.keyboard.press("Escape");
+      await shutBar(page);
 
       await expect(card(page)).toHaveCount(0);
       await expect(over(page)).toContainText("已选择");
@@ -253,13 +256,15 @@ test.describe("本机入口", () => {
     await ask(page);
     await site.restart();
     await page.goto("/progress?show=owner");
+    await expect(inGroup(page, "you")).toHaveCount(1);
+    await openItem(page, "把导出功能发出去", { view: "mine", state: "you" });
     const it = page.locator("[data-progress-card][data-choice]");
     await expect(it).toContainText(QUESTION);
     await expect(it).toContainText("今天能用，大文件要等下周");
     await capture(page, "progress");
     await choose(it, "不发了");
-    await expect(page.getByRole("status").filter({ hasText: "照「不发了」接着做" })).toBeVisible();
-    await expect(it).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByText("照「不发了」接着做").first()).toBeVisible();
+    await expect(it.getByRole("radio")).toHaveCount(0, { timeout: 10_000 });
     await page.goto("/");
     await expect(mine(page, "选了「不发了」")).toBeVisible();
     expect(await heard(request)).toContain("他点的是「不发了」，后果是：撤掉已经写好的入口");
