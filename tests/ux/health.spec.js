@@ -59,6 +59,7 @@ for (const width of [1440, 390]) {
       last.Latency = [null, null, null, null];
       json.Schedules = calm ? [] : [
         { Name: "每日清单", State: "interrupted", Failures: 0, Skipped: 0, Last: json.At },
+        { Name: "卡住的那条", State: "silent", Failures: 0, Skipped: 0, Last: json.At },
         { Name: "做完的那条", State: "done", Failures: 0, Skipped: 0, Last: json.At },
       ];
       device = json.Devices[0];
@@ -89,7 +90,7 @@ for (const width of [1440, 390]) {
     expect(body).toMatchObject({ auto_route: false, force_new_session: true, node: device.Name });
     expect(body.permission_mode, "权限照本人的默认").toBeUndefined();
     const at = new Date(minute * 60000).toTimeString().slice(0, 5);
-    for (const words of ["2 条告警", device.Name + " · 频繁断线", "近 24 小时断开 5 次", "断开的时刻", at, "每日清单：中断", "等我同意"]) expect(body.prompt).toContain(words);
+    for (const words of ["2 条告警", device.Name + " · 频繁断线", "近 24 小时断开 5 次", "断开的时刻", at, "每日清单：中断", "卡住的那条：没动静", "等我同意"]) expect(body.prompt).toContain(words);
     expect(body.prompt, "没出问题的任务不带").not.toContain("做完的那条");
     await expect(page).toHaveURL(/\/c\/thr_/);
     await expect(page.locator("main")).toContainText("2 条告警");

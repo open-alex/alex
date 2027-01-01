@@ -183,6 +183,13 @@ func (n *ownerNotices) tick(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	silent, err := silentNotices(ctx, h, since)
+	if err != nil {
+		return
+	}
+	if missed, err = oncePerHang(ctx, h, missed, silent); err != nil {
+		return
+	}
 	answers, err := taskAnswers(ctx, h, since)
 	if err != nil {
 		return

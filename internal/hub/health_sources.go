@@ -216,10 +216,17 @@ func sampleServices(ctx context.Context, h *Hub, now time.Time, r *healthReport)
 		r.Feishu = f
 	}
 	r.Messages = sampleMessages(ctx, h.store, now)
-	sampleSchedules(ctx, h.store, now, r)
+	sampleSchedules(ctx, h, now, r)
 }
 
-func sampleSchedules(ctx context.Context, st *store.Store, now time.Time, r *healthReport) {
+func sampleSchedules(ctx context.Context, h *Hub, now time.Time, r *healthReport) {
+	st := h.store
+	silent := map[domain.TriggerID]bool{}
+	if runs, e := silentRuns(ctx, h); e == nil {
+		for _, run := range runs {
+			silent[run.task.ID] = true
+		}
+	}
 	if list, e := st.ListTriggers(ctx); e == nil {
 		r.Schedules = []scheduleHealth{}
 		for _, tr := range list {
@@ -232,7 +239,14 @@ func sampleSchedules(ctx context.Context, st *store.Store, now time.Time, r *hea
 			}
 			if runs, e := st.TriggerRuns(ctx, tr.ID); e == nil {
 				for _, run := range runs {
-					if run.Trial {
+					// He tried it again, by the button or in the conversation of the run,
+					// and that went well: there is nothing left to see to.
+					if run.Status != "done" && run.Status != "in_flight" {
+						if mended, e := st.RunMended(ctx, run); e == nil && mended {
+							run.Status = "done"
+						}
+					}
+					if run.Trial && run.Status != "done" {
 						continue
 					}
 					if s.Failures == 0 {
@@ -258,6 +272,9 @@ func sampleSchedules(ctx context.Context, st *store.Store, now time.Time, r *hea
 				s.Last = f.At.Unix()
 			} else if tr.Enabled && !tr.NextRunAt.IsZero() && now.Sub(tr.NextRunAt) > time.Minute {
 				s.State = "overdue"
+			}
+			if silent[tr.ID] {
+				s.State = "silent"
 			}
 			r.Schedules = append(r.Schedules, s)
 		}

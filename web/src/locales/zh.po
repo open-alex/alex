@@ -13656,8 +13656,8 @@ msgid "检查哪个目录"
 msgstr "检查哪个目录"
 
 #: src/pages/health/model.ts
-msgid "检查失败、错过或逾期的任务"
-msgstr "检查失败、错过或逾期的任务"
+msgid "检查失败、错过、逾期或没动静的任务"
+msgstr "检查失败、错过、逾期或没动静的任务"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "检查完了"
@@ -14366,6 +14366,10 @@ msgstr "没做成：{0}"
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
 msgstr "没删掉：{0}"
+
+#: src/pages/health/model.ts
+msgid "没动静"
+msgstr "没动静"
 
 #: src/pages/settings/tiers.tsx
 msgid "没单独指定的都用默认模型"

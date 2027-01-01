@@ -155,17 +155,15 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
 		}
-		// Do not let the snapshot taken before local registration stand for
-		// the first ten seconds. Never block reconciliation on sampling.
-		select {
-		case h.health.changed <- struct{}{}:
-		default:
-		}
+		h.health.wake()
 		h.bus.Publish("node.updated", map[string]any{
 			"node_id": nodeID,
 			"online":  online,
 		})
 	})
+	h.nodes.onBack = func(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) {
+		excuseRestart(h, was, before, p)
+	}
 	h.nodes.onStranger = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id, "online": false}) }
 	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
 		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)
