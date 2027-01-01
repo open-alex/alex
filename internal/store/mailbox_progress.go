@@ -37,9 +37,6 @@ func (s *Store) MissionMailboxProgress(ctx context.Context, m domain.Mission) (M
 // An ordinary manual command runs against the goal at dispatch, even when
 // queued before a revision. Older records may only have an enqueue time.
 func (it *MissionMailboxItem) currentFor(revision int, start time.Time) bool {
-	if it.Advance != nil {
-		return it.Advance.Revision == revision
-	}
 	if it.ControlRevision > 0 {
 		return it.ControlRevision == revision
 	}
@@ -63,29 +60,25 @@ func SummarizeMailbox(items []MissionMailboxItem, revision int, start time.Time)
 		if it.Others {
 			continue
 		}
-		a := it.Advance
 		current := it.currentFor(revision, start)
-		if it.Status == "needs_review" || (a != nil && a.State == "needs_review") {
+		if it.Status == "needs_review" {
 			p.Review, p.PreviousReview = it, !current
 			return p
 		}
-		running := it.Status == "in_flight" || (a != nil && a.State == "running")
+		running := it.Status == "in_flight"
 		if !current {
 			if running {
 				p.PreviousRunning = it
 			}
 			continue
 		}
-		if a != nil || it.Status == "done" || it.Status == "failed" || it.Status == "interrupted" || it.Status == "reviewed" {
+		if it.Status == "done" || it.Status == "failed" || it.Status == "interrupted" || it.Status == "reviewed" {
 			p.Latest = it
-		}
-		if a != nil && a.State == "paused" {
-			continue
 		}
 		switch {
 		case running:
 			p.Running = it
-		case p.Queued == nil && (it.Status == "pending" || (a != nil && a.State == "queued")):
+		case p.Queued == nil && it.Status == "pending":
 			p.Queued = it
 		}
 	}

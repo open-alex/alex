@@ -8,6 +8,7 @@ import (
 	"github.com/open-alex/alex/internal/decide"
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
+	"github.com/open-alex/alex/internal/store"
 )
 
 // change edits what is stored, as an older version left it.
@@ -191,16 +192,13 @@ func TestAGoalKeepsTheTierItWasSetIn(t *testing.T) {
 			id, title := w.conversation(domain.PermBypass)
 			tc.run(w, id, title)
 			mid := mustThread(t, w.h, id).MissionID
-			m, _, err := w.h.store.GetMission(t.Context(), mid)
-			if err != nil {
+			// Alex gives it a step by itself, as it does when a check fails.
+			_, c := w.control(id)
+			step := store.MissionMailboxItem{AuthorID: alexAuthor, NodeName: "mac", Harness: "cc", CWD: hostedRepo, Instruction: words, Permission: c.Permission, Proved: true}
+			if _, err := w.h.store.ChangeControl(t.Context(), mid, store.ControlChange{State: c, Now: w.h.now(), Enqueue: &step}); err != nil {
 				t.Fatal(err)
 			}
-			if got := webCall(t, w.h, "POST", "/api/v1/missions/"+string(mid)+"/advance", AdvanceRequest{Revision: m.CurrentRevisionNo, RequestID: "x", Node: "mac", Harness: domain.HarnessCC, CWD: hostedRepo, Steps: 2}, nil); got.Code != 202 {
-				t.Fatalf("%d %s", got.Code, got.Body)
-			}
-			plans := w.next()
-			wantTurnFor(t, plans, "核对目标", domain.PermPlan)
-			w.mac.answers(plans, `{"action":"work","task":"`+words+`","check":"旧的都不在了"}`)
+			w.h.drainPendingMissions(t.Context())
 			wantTurnFor(t, w.next(), words, tc.want)
 		})
 	}
@@ -278,16 +276,6 @@ func TestWhatAlexGoesOnWithHasWhatTheOwnerPicksThere(t *testing.T) {
 			w.putOff(first, words)
 			more()
 			return w.wakes()
-		},
-		"the next step": func(w *tierDesk, id domain.ThreadID, first protocol.DispatchCommandParams, more func()) protocol.DispatchCommandParams {
-			mid := w.goalIn(id, first)
-			if got := webCall(w.T, w.h, "POST", "/api/v1/missions/"+string(mid)+"/advance", AdvanceRequest{Revision: 1, RequestID: "x", Node: "mac", Harness: domain.HarnessCC, CWD: hostedRepo, Steps: 2}, nil); got.Code != 202 {
-				w.Fatalf("%d %s", got.Code, got.Body)
-			}
-			plans := w.next()
-			more()
-			w.mac.answers(plans, `{"action":"work","task":"`+words+`","check":"旧的都不在了"}`)
-			return w.next()
 		},
 		"a repair": func(w *tierDesk, id domain.ThreadID, first protocol.DispatchCommandParams, more func()) protocol.DispatchCommandParams {
 			asks(w.T, w.h, first, map[string]any{"action": "goal", "goal": "整理日志"})

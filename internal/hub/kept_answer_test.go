@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"github.com/open-alex/alex/internal/domain"
 	"github.com/open-alex/alex/internal/protocol"
 	"github.com/open-alex/alex/internal/store"
-	"github.com/open-alex/alex/internal/testprog"
 )
 
 // Claude had answered before its account ran out. The page and Feishu keep the
@@ -284,62 +282,6 @@ func TestTheAnswerOutlivesTheDeviceProgram(t *testing.T) {
 			}
 			if said := s.ends(first.ThreadID, want).said(); strings.Count(said, answer) != 1 || !strings.Contains(said, told) {
 				t.Errorf("the page says\n%s", said)
-			}
-		})
-	}
-}
-
-// The real device program and adapter tell the Hub which words are the last answer
-// of a step. Its decision moves the goal on, one that it only quotes does not.
-func TestAStepEndsWithItsOwnDecision(t *testing.T) {
-	const words, passed = "测试在后台跑，跑完告诉你结果。", `{"action":"passed","summary":"已核对","evidence":"go test PASS"}`
-	for name, tc := range map[string]struct {
-		answers []string
-		status  domain.TaskStatus
-		state   string // of the whole
-	}{
-		"it had spoken before":  {[]string{words, passed}, domain.TaskDone, "ready"},
-		"it quotes another one": {[]string{words, "没有通过。上一次的记录里写的是：\n\n" + passed}, domain.TaskBlocked, "blocked"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newResumeSite(t, "网页", domain.HarnessCC)
-			for i, answers := range [][]string{{`{"action":"work","task":"核对输出","check":"预期值相同"}`}, tc.answers, {`{"action":"ready","summary":"都核对过了"}`}} {
-				lines := `{"type":"system","subtype":"init","session_id":"native"}` + "\n"
-				for _, text := range answers {
-					line, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text})
-					lines += string(line) + "\n"
-				}
-				if err := os.WriteFile(filepath.Join(s.dir, "says-"+string(rune('1'+i))), []byte(lines), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := testprog.WriteFile(filepath.Join(s.dir, "claude"), []byte("#!/bin/sh\ncd '"+s.dir+"' && echo >>begun && cat \"says-$(wc -l <begun | tr -d ' ')\"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			h := s.hub.Load()
-			ag, _, err := h.EnsureDefaults(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: "值班手册", AgentID: ag.ID}, "测试全部通过", nil, []string{"测试全部通过"}, "owner")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(m.ID)+"/advance", map[string]any{"revision": 1, "node": "mac", "cwd": s.dir, "steps": 1, "harness": "cc", "request_id": "x"}, nil); w.Code != 202 {
-				t.Fatalf("%d %s", w.Code, w.Body)
-			}
-			var state string
-			waitForCondition(t, 15*time.Second, func() bool {
-				items, err := h.store.ListMissionMailbox(t.Context(), m.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				state = items[len(items)-1].Advance.State
-				return state == tc.state
-			}, "the goal to come to rest")
-			tasks, err := h.store.ListTasksByMission(t.Context(), m.ID)
-			if err != nil || len(tasks) != 1 || tasks[0].Status != tc.status {
-				t.Fatalf("%+v %v", tasks, err)
 			}
 		})
 	}

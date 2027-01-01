@@ -265,7 +265,7 @@ func (s *Store) AllowMore(ctx context.Context, mid domain.MissionID, tid domain.
 		`UPDATE mission_workspace SET control_json=json_set(control_json,'$.uncommitted.permission',?1) WHERE mission_id=?2 AND control_json<>''
 			AND json_extract(control_json,'$.uncommitted.permission') IN (SELECT value FROM json_each(?3))`,
 		`UPDATE instructions SET item=json_set(item,'$.permission',?1) WHERE mission_id=?2 AND source='mission' AND status IN ('pending','in_flight')
-			AND (json_extract(item,'$.author_id')='coordinator' OR json_extract(item,'$.advance') IS NOT NULL)
+			AND json_extract(item,'$.author_id')='coordinator'
 			AND coalesce(json_extract(item,'$.permission'),'') IN (SELECT value FROM json_each(?3))`,
 		`UPDATE triggers SET schedule_expr=json_set(schedule_expr,'$.permission',?1) WHERE mission_id=?2 AND kind='condition' AND enabled=1
 			AND coalesce(json_extract(schedule_expr,'$.thread_id'),?4)=?4
@@ -433,9 +433,6 @@ func (s *Store) ChangeControl(ctx context.Context, mid domain.MissionID, op Cont
 			if it.InDoubt() {
 				return c, ErrMissionReview
 			}
-		}
-		if _, e = pauseAdvance(ctx, tx, items, say.T("收到新的执行指令")); e != nil {
-			return c, e
 		}
 		next := *item
 		if next.ResultID != "" {

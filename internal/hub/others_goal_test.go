@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,97 +146,6 @@ func TestOthersDoNotCountForTheOwnersGoal(t *testing.T) {
 			}
 		})
 	}
-}
-
-// chain begins to work for a goal step by step, as the owner does on his page.
-func chain(t *testing.T, h *Hub, mid domain.MissionID) {
-	t.Helper()
-	if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/advance", map[string]any{"revision": 1, "node": "nod_test", "harness": "codex", "cwd": "/work/other", "steps": 3, "request_id": "r1"}, viaLocal); w.Code/100 != 2 {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
-}
-
-// endsStep answers a step as a device does, which names the instruction.
-func endsStep(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, text string) {
-	t.Helper()
-	which := `"command_id":"` + cmd.CommandID + `","mission_item_id":"` + cmd.CommandID + `"`
-	for _, ev := range []protocol.NodeEventParams{
-		{EventType: protocol.EventSessionStarted, Payload: json.RawMessage(`{"cli_session_ref":"native-` + string(cmd.SessionID) + `"}`)},
-		{EventType: protocol.EventAssistantMessage, Payload: json.RawMessage(`{"text":"` + text + `",` + which + `}`)},
-		{EventType: protocol.EventSessionCompleted, Payload: json.RawMessage(`{` + which + `}`)},
-	} {
-		ev.SessionID = cmd.SessionID
-		h.handleNodeEvent(t.Context(), ev)
-	}
-}
-
-// The owner lets a goal go on by itself. Others may ask something at any step,
-// and it still gets to its end.
-func TestAChainGoesOnWhileOthersAsk(t *testing.T) {
-	for name, via := range programs {
-		t.Run(name, func(t *testing.T) {
-			h, cmds := ownerSite(t)
-			addTestCollaborator(t, h)
-			mid := newGoal(t, h, "登录页上线", viaLocal)
-			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "先看看现状"}, via); code != http.StatusOK {
-				t.Fatalf("%d %s", code, body)
-			}
-			first := nextDispatch(t, cmds)
-			chain(t, h, mid) // it waits for that one
-			nothingMore(t, cmds)
-			finishReply(t, h, first)
-			for i, says := range []string{
-				`{\"action\":\"work\",\"task\":\"改标题\",\"check\":\"标题变短\"}`,
-				`{\"action\":\"passed\",\"summary\":\"改好了\",\"evidence\":\"标题四个字\"}`,
-				`{\"action\":\"ready\",\"summary\":\"都做完了\"}`,
-			} {
-				step := nextDispatch(t, cmds)
-				if step.CWD != "/work/other" || step.PermissionMode != map[bool]domain.PermissionMode{true: domain.PermAuto, false: domain.PermPlan}[i == 1] {
-					t.Fatalf("step %d: mode=%s in %s: %s", i, step.PermissionMode, step.CWD, step.UserPrompt)
-				}
-				if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "看看做到哪了"}, via); code != http.StatusOK {
-					t.Fatalf("%d %s", code, body)
-				}
-				endsStep(t, h, step, says)
-				if theirs := nextDispatch(t, cmds); !strings.HasSuffix(theirs.UserPrompt, "看看做到哪了") {
-					t.Fatalf("%q", theirs.UserPrompt)
-				} else {
-					finishReply(t, h, theirs)
-				}
-			}
-			items, err := h.store.ListMissionMailbox(t.Context(), mid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.ContainsFunc(items, func(it store.MissionMailboxItem) bool {
-				return it.Advance != nil && it.Advance.State == "ready" && it.Advance.Evidence == "标题四个字"
-			}) {
-				t.Fatalf("%s", asJSON(t, items))
-			}
-			// The owner's own word stops it, as before.
-			if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "先停一下，换个做法"}, viaLocal); code != http.StatusOK {
-				t.Fatalf("%d %s", code, body)
-			}
-			finishReply(t, h, nextDispatch(t, cmds))
-			nothingMore(t, cmds)
-		})
-	}
-	t.Run("本人说了话就停", func(t *testing.T) {
-		h, cmds := ownerSite(t)
-		mid := newGoal(t, h, "登录页上线", viaLocal)
-		chain(t, h, mid)
-		step := nextDispatch(t, cmds)
-		if code, body := tellGoal(t, h, mid, map[string]any{"instruction": "换个做法"}, viaLocal); code != http.StatusOK {
-			t.Fatalf("%d %s", code, body)
-		}
-		endsStep(t, h, step, `{\"action\":\"work\",\"task\":\"改标题\",\"check\":\"标题变短\"}`)
-		if cmd := nextDispatch(t, cmds); !strings.HasSuffix(cmd.UserPrompt, "换个做法") {
-			t.Fatalf("%q", cmd.UserPrompt)
-		} else {
-			finishReply(t, h, cmd)
-		}
-		nothingMore(t, cmds)
-	})
 }
 
 // Nobody knows what became of something others asked. The owner's goal goes on

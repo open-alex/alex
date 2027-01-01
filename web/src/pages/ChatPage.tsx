@@ -13,7 +13,6 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { GoalBar } from "@/components/items/GoalBar";
 import { underWay } from "@/components/items/usePursuit";
 import { useDrop } from "@/components/chat/DropFiles";
-import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
 import { copyCommand } from "@/components/chat/TakeOver";
 import { openHere, useOpenHere } from "@/lib/openHere";
@@ -328,25 +327,17 @@ export function ChatPage() {
   // Search, paging and missing messages keep their own navigation.
   const landing = replyID && reading && !jump?.words?.length && !jump?.older;
   const missionID = detailQ.data?.thread.MissionID;
-  const hasWork = owner && !branch && !!missionID && (!!landing || msgs.some(m => m.SenderID === "mission"));
-  const workDetail = useQuery({
-    queryKey: ["mission", missionID], queryFn: () => api.missionDetail(missionID!), enabled: hasWork,
-  });
-  const runsByMessage = useMemo(() => taskRuns(hasWork ? workDetail.data : undefined, activeId), [hasWork, workDetail.data, activeId]);
-  const originalTask = landing ? runFor(runsByMessage, msgs.find(m => m.ID === replyID)) : undefined;
   const flowTarget = landing && detailQ.data?.flows?.find(f => f.kind === "parallel" && f.root === activeId &&
     (f.reply_id === replyID || f.source_id === replyID));
   let flowLabel: string | undefined;
   if (flowTarget) flowLabel = flowTarget.reply_id === replyID ? t`汇总回复` : t`原问题`;
-  else if (originalTask) flowLabel = originalTask.session.reply_id === replyID ? t`子任务回复` : t`子任务`;
   else if (landing && part) {
     if (part.reply_id === replyID) flowLabel = t`子任务回复`;
     else if (part.source_id === replyID) flowLabel = t`子任务`;
   }
   // Never pair a prior executor's reply with the current session's
   // terminal action, changes or usage in the header.
-  const original = originalTask?.session;
-  const historicalBranch = original ? original.session_id !== sess?.ID : !!(part && flowLabel && branchSession?.ID !== sess?.ID);
+  const historicalBranch = !!(part && flowLabel && branchSession?.ID !== sess?.ID);
   const allTraceRuns = useMemo(() => {
     const runs = new Map((detailQ.data?.tool_runs ?? []).map((r) => [r.id, r]));
     for (const [id, run] of Object.entries(live.liveTools)) if (!runs.get(id)?.message_id) runs.set(id, run);
@@ -508,8 +499,8 @@ export function ChatPage() {
               project={detailQ.data?.project}
               canFile={!!detailQ.data && !detailQ.data.read_only && !detailQ.data.thread.group}
               noMatter={detailQ.data?.no_matter}
-              harness={historicalBranch ? original?.harness ?? branchSession?.Harness : sess?.Harness}
-              node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}
+              harness={historicalBranch ? branchSession?.Harness : sess?.Harness}
+              node={historicalBranch ? branchNode : sessNodeName}
               archived={detailQ.data?.archived}
               pinned={!!detailQ.data?.pinned_at}
               diff={!historicalBranch && sess && diffTabOpen ? { onClose: closeDiff } : undefined}
@@ -559,7 +550,6 @@ export function ChatPage() {
                     readAt={detailQ.dataUpdatedAt}
                     reply={replyID}
                     flowLabel={flowLabel}
-                    taskRuns={runsByMessage}
                     older={jump?.older}
                     words={jump?.words ?? NO_WORDS}
                     live={live}

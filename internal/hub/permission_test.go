@@ -452,7 +452,7 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = h.store.StartAdvance(t.Context(), m.ID, store.MissionMailboxItem{RequestID: "x", Advance: &store.MissionAdvance{Revision: 1, Phase: "review", Remaining: 2, State: "queued"}}); err != nil {
+		if _, _, err = h.store.EnqueueMissionMailbox(t.Context(), m.ID, store.MissionMailboxItem{AuthorID: alexAuthor, ControlRevision: 1, Instruction: "核对输出"}); err != nil {
 			t.Fatal(err)
 		}
 		var got SendRequest
@@ -460,25 +460,11 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 			got = req
 			return SendResult{ThreadID: "th", SessionID: "ses"}, h.store.BindMissionRun(ctx, m.ID, req.missionItemID, "th", "ses", "node", "in")
 		}
-		// It plans first, reading only, and then does the work.
-		for _, want := range []domain.PermissionMode{domain.PermPlan, domain.PermBypass} {
-			item, _, err := h.DispatchNextMissionItem(t.Context(), m.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.PermissionMode != want {
-				t.Errorf("runs in %q, want %q", got.PermissionMode, want)
-			}
-			msg, err := h.store.AppendMessage(t.Context(), domain.Message{ThreadID: "th", SessionID: "ses", SenderType: "assistant", Content: `{"action":"work","task":"核对输出","check":"预期值相同"}`})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = h.store.LinkMissionReply(t.Context(), m.ID, item.ID, "ses", msg.ID, msg.Content); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err = h.store.SettleMissionRun(t.Context(), m.ID, item.ID, "done", "", 3); err != nil {
-				t.Fatal(err)
-			}
+		if _, _, err := h.DispatchNextMissionItem(t.Context(), m.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got.PermissionMode != domain.PermBypass {
+			t.Errorf("runs in %q", got.PermissionMode)
 		}
 	})
 	t.Run("a mission's own conversation", func(t *testing.T) {
@@ -493,27 +479,17 @@ func TestFullAccessStopsWhereReadingIsAllThereIs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = h.store.StartAdvance(t.Context(), m.ID, store.MissionMailboxItem{RequestID: "x", Harness: "cc", Advance: &store.MissionAdvance{Revision: 1, Phase: "review", Remaining: 2, State: "queued"}}); err != nil {
+		if _, _, err = h.store.EnqueueMissionMailbox(t.Context(), m.ID, store.MissionMailboxItem{AuthorID: alexAuthor, ControlRevision: 1, Harness: "cc", Instruction: "核对输出"}); err != nil {
 			t.Fatal(err)
 		}
-		// What it only read for is over. The work goes by the settings, and that is
-		// what the conversation shows.
-		for n, want := range []domain.PermissionMode{domain.PermPlan, domain.PermBypass} {
-			h.drainPendingMissions(t.Context())
-			cmd := mac.dispatched(n + 1)
-			if cmd.PermissionMode != want {
-				t.Fatalf("turn %d runs in %q, want %q", n+1, cmd.PermissionMode, want)
-			}
-			if tier, _ := shownTier(t, h, cmd.ThreadID); tier != string(want) {
-				t.Errorf("turn %d is shown as %s", n+1, tier)
-			}
-			mac.event(cmd.SessionID, protocol.EventSessionStarted, ending(cmd, map[string]any{"cli_session_ref": "native", "permission_mode": string(want)}))
-			mac.event(cmd.SessionID, protocol.EventAssistantMessage, ending(cmd, map[string]any{"text": `{"action":"work","task":"核对输出","check":"预期值相同"}`}))
-			mac.event(cmd.SessionID, protocol.EventSessionCompleted, ending(cmd, map[string]any{}))
-			waitForCondition(t, 5*time.Second, func() bool {
-				box, err := h.store.ListMissionMailbox(t.Context(), m.ID)
-				return err == nil && box[n].Status == "done"
-			}, "the turn to be settled")
+		// The work goes by the settings, and that is what the conversation shows.
+		h.drainPendingMissions(t.Context())
+		cmd := mac.dispatched(1)
+		if cmd.PermissionMode != domain.PermBypass {
+			t.Fatalf("runs in %q", cmd.PermissionMode)
+		}
+		if tier, _ := shownTier(t, h, cmd.ThreadID); tier != string(domain.PermBypass) {
+			t.Errorf("is shown as %s", tier)
 		}
 	})
 	for name, kept := range map[string]string{"waits that only answer": "bypass", "waits that only answer, begun before tiers were kept": ""} {

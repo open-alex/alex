@@ -884,42 +884,6 @@ func TestWhatIsHandedOverStopsToAsk(t *testing.T) {
 	s.passes(mid)
 }
 
-// A step that asked has stopped for that, whether or not it says so in the form the
-// steps of a goal are written in. Stopping the steps takes the question back.
-func TestAStepThatAsksWaitsForHim(t *testing.T) {
-	for name, words := range map[string]string{"in words": "等你选。", "it wants to go on": `{"action":"work","task":"核对输出","check":"预期值相同"}`} {
-		t.Run(name, func(t *testing.T) {
-			h := newTestHub(t)
-			mac := newStopDevice(t, h, "mac", func(d *stopDevice, _ *domain.Node) { d.dirs = []string{"/work"} })
-			m, _, err := h.store.CreateMission(t.Context(), domain.Mission{Title: "核对", AgentID: "a"}, "修复", nil, nil, "owner")
-			if err != nil {
-				t.Fatal(err)
-			}
-			goal := "/api/v1/missions/" + string(m.ID)
-			if w := webCall(t, h, http.MethodPost, goal+"/advance", map[string]any{"revision": 1, "node": "mac", "cwd": "/work", "steps": 2, "harness": "cc", "request_id": "x"}, nil); w.Code >= 300 {
-				t.Fatalf("%d %s", w.Code, w.Body)
-			}
-			run := mac.dispatched(1)
-			putsQuestion(t, h, run, mac.id, threeWays)
-			mac.event(run.SessionID, protocol.EventAssistantMessage, ending(run, map[string]any{"text": words}))
-			mac.event(run.SessionID, protocol.EventSessionCompleted, ending(run, map[string]any{}))
-			waitForCondition(t, 10*time.Second, func() bool {
-				steps, err := h.store.ListMissionMailbox(t.Context(), m.ID)
-				return err == nil && len(steps) == 1 && steps[0].Status == "done" && steps[0].Advance.State == "blocked" && steps[0].Advance.Summary == threeWays["question"]
-			}, "the step to wait for him")
-			if _, it := placed(t, h, ofMission(m.ID)); it.Phase != "choice" || it.Choice == nil {
-				t.Fatalf("%+v", it)
-			}
-			if w := webCall(t, h, http.MethodPost, goal+"/pause", map[string]any{}, nil); w.Code != http.StatusOK {
-				t.Fatalf("%d %s", w.Code, w.Body)
-			}
-			if open, err := h.store.OpenChoices(t.Context(), ""); err != nil || len(open) != 0 {
-				t.Fatalf("%+v %v", open, err)
-			}
-		})
-	}
-}
-
 func TestQuestionsInEnglish(t *testing.T) {
 	r := newChoiceRig(t)
 	res := r.begins("ship the export")

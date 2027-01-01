@@ -148,7 +148,7 @@ Commands:
   trigger ls|create|fire|pause|resume|rm
                                    Manage scheduled/event Triggers with coalesce dedup
   mission create|show|revise       Manage append-only Missions & Revisions
-  mission advance|progress|pause  Run, inspect or pause bounded work
+  mission progress <mission>       Say how far it is and what comes next
   desk ls|complete|shelve          List what is still open on your page, and close what you name
   approval ls|approve|deny         Review and resolve pending approvals
   search <query>                   Find past messages containing these words

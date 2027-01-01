@@ -238,7 +238,7 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 	if len(acts) > 0 {
 		near = spots{sess.NodeID: {dir: sess.CWD}}
 	}
-	by := vouched(whoSays(ctx, h, SendRequest{by: input.by, ownerBinding: input.ownerBinding}), false)
+	by := vouched(whoSays(ctx, h, SendRequest{by: input.by, ownerBinding: input.ownerBinding}))
 	unfit := func(c domain.ModelCandidate, n domain.Node) string {
 		mode := sess.PermissionMode
 		if mode == domain.PermBypass && input.by.mayNarrowFull(input.picked, input.placed) && !h.acceptsFull(n, c.Harness, by) {
@@ -311,7 +311,7 @@ func mayRelayMission(ctx context.Context, h *Hub, th domain.Thread, sess domain.
 	}
 	last, _, err := h.store.LastTurn(ctx, th.ID)
 	it := last.Item
-	if err != nil || last.Source != "mission" || last.State != "sent" || it.ID != id || it.SessionID != sess.ID || it.OwnerEntry != input.ownerEntry || it.Others || it.Advance != nil || it.ControlRevision != 0 || it.GoalRound != 0 || it.ResultID != "" || it.WaitID != "" || it.Restored || it.StopAt != nil {
+	if err != nil || last.Source != "mission" || last.State != "sent" || it.ID != id || it.SessionID != sess.ID || it.OwnerEntry != input.ownerEntry || it.Others || it.ControlRevision != 0 || it.GoalRound != 0 || it.ResultID != "" || it.WaitID != "" || it.Restored || it.StopAt != nil {
 		return false
 	}
 	var plain bool

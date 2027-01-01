@@ -11,7 +11,6 @@ import { Asks, plain } from "@/components/chat/Asks";
 import { BrokenOff } from "@/components/chat/BrokenOff";
 import { extractDeltaBlock, harnessShortFromSender, sanitizeDisplayText } from "@/components/chat/chatUtils";
 import { TurnOf, WrittenAt } from "@/components/chat/DeviceFile";
-import { SessionDetails, runFor, taskReport, type TaskRun } from "@/components/Subtasks";
 import { BeforeBranch } from "@/components/chat/Branch";
 import { InlineFlow, branchOf, flowActive, flowCalm } from "@/components/chat/FlowDialog";
 import { DeskTask, deskNotice } from "./DeskTask";
@@ -70,7 +69,6 @@ interface Props {
   /** 从搜索或首页点过来，要找的那一句，和它里面搜的字。 */
   reply: string;
   flowLabel?: string;
-  taskRuns: Map<string, TaskRun>;
   /** 不是找到的，是往前翻到的。 */
   older?: boolean;
   words: string[];
@@ -109,7 +107,7 @@ const tellsOfBreak = (m: MessageInfo) => m.SenderType === "system" &&
   (m.SenderID === "hub-interrupted" || (m.SenderID === "hub" && /会话因.*中断|outcome_unknown|槽位已释放/.test(m.Content)));
 
 /** 点开的一条对话，从早到晚。说过的话、回答、步骤和卡片，和首页是同一套。 */
-export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onAnew, onPutBack, onTake, onQuote, onBranch, onOpenDiff, onGraph, onError, children }: Props) {
+export function Talk({ detail, readAt, reply, flowLabel, older: turned, words, live, runs, stopNote, canStop, notices, handle, onStop, onAgain, onGoOn, onReview, onNew, onFill, onAnew, onPutBack, onTake, onQuote, onBranch, onOpenDiff, onGraph, onError, children }: Props) {
   const [, navigate] = useLocation();
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes }).data ?? [];
   const available = useAvailability(nodes);
@@ -274,7 +272,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   };
   let who = "", turn = "";
   const [editing, setEditing] = useState("");
-  const row = (m: MessageInfo, i: number, report?: ReturnType<typeof taskReport>) => {
+  const row = (m: MessageInfo, i: number) => {
     const at = hourOf(m.CreatedAt), hit = m.ID === found;
     if (m.Recalled) return <Line icon="undo"><span>{t`该飞书消息已撤回 · 正文已隐藏`}</span></Line>;
 
@@ -376,7 +374,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       <WrittenAt value={m.CreatedAt}>
         {interrupted && (steps.length > 0 || bodies.get(m.ID) !== "") && <InReplyTo text={reference(question)} />}
         <Answer id={m.ID} turn={upon || undefined} at={at} ended={m.CreatedAt} reading={place.reading}
-        fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={bodies.get(m.ID) ?? m.Content} report={report} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
+        fresh={watched.has(upon || "doing " + id) && !next} going={atWork && !next && !past && (going(steps) || watched.has(upon))} text={bodies.get(m.ID) ?? m.Content} steps={steps} active={going(steps)} files={m.Attachments} half={m.Unfinished} truncated={m.Truncated} last={!next || next.SenderType === "user"} session={m.SessionID}
         executor={changed ? named(harness, m.SenderID || m.SenderType) : undefined}
         onQuote={m.Content ? () => onQuote({ id: m.ID, who: thread.Title, text: m.Content.replace(/\s+/g, " ").slice(0, 80), thread: { id, title: thread.Title } }) : undefined}
         onBranch={onBranch && m.SessionID && !m.Unfinished && endsTurn(i) ? () => onBranch(m.ID) : undefined}
@@ -413,8 +411,6 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
       {msgs.map((m, i) => {
         // Whoever took a turn over was asked the same once more.
         if (m.SenderID === "handoff") return null;
-        const task = runFor(taskRuns, m);
-        const report = task && !words.length ? taskReport(task, m) : undefined;
         const before = loose.before.get(m.ID) ?? [];
         const part = detail.cuts?.[m.ID]?.part;
         const replyId = before[0]?.message_id ?? (part && (runs.find((s) => s.id === part)?.message_id ?? part));
@@ -433,13 +429,8 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
             <RunPart turn={owner} boundary={m.ID} steps={before} session={before[0]?.session_id ?? sess?.ID ?? ""} text={cut.before.get(m.ID)} live={draft.above === m.ID ? live.stream : undefined}
               source={quoted ? reference(quoted) : undefined} onOpenDiff={onOpenDiff} />
             <div id={"reply-" + m.ID} data-line={m.ID} data-part={(m.SenderType === "assistant" && (detail.reply_inputs?.[m.ID] || turn)) || undefined} className={"companion-vrow" + (m.ID === found ? " is-highlighted" : "")} data-alex-news={m.SenderID === "hub-news" ? "" : undefined} data-owner-receipt={m.SenderID === "hub-receipt" ? "" : undefined}>
-              {task && <SessionDetails run={task} inline />}
-              {!task && m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
-              {row(m, i, report)}
-              {report && <details className="ax-run-raw">
-                <summary>{t`查看原回复`}</summary>
-                <pre dir="auto">{m.Content}</pre>
-              </details>}
+              {m.ID === found && <span className="hm-found" data-flow-label={flowLabel ? "" : undefined}>{flowLabel ?? t`找到的这条`}</span>}
+              {row(m, i)}
             </div>
             {diagrams}
           </Fragment>

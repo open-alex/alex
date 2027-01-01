@@ -100,7 +100,7 @@ func TestRemotePeerReadsButCannotWriteWithoutToken(t *testing.T) {
 		{"DELETE", "/api/v1/followups/flw_x"},
 		{"POST", "/api/v1/threads/thr_x/interrupt"},
 		{"POST", "/api/v1/missions"},
-		{"POST", "/api/v1/missions/mis_x/advance"},
+		{"POST", "/api/v1/missions/mis_x/pursuit"},
 		{"POST", "/api/v1/missions/mis_x/instruct"},
 		{"POST", "/api/v1/approvals/apr_x/approve"},
 		{"POST", "/api/v1/assets"},

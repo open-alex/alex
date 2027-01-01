@@ -109,9 +109,6 @@ func programCalls() []programCall {
 		{missions, "instruct, in a conversation of its own", false, true, mission("instruct", func(_ domain.ThreadID, words string) any {
 			return map[string]any{"instruction": words}
 		})},
-		{missions, "advance", true, false, mission("advance", func(domain.ThreadID, string) any {
-			return AdvanceRequest{Revision: 1, RequestID: "x", Node: "mac", Harness: domain.HarnessCC, CWD: hostedRepo, Steps: 2}
-		})},
 		{missions, "wait", true, false, mission("wait", func(id domain.ThreadID, words string) any {
 			return map[string]any{"kind": "time", "at": "2020-01-01T00:00:00Z", "thread_id": id, "instruction": words}
 		})},

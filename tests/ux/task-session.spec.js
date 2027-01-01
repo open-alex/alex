@@ -2,30 +2,23 @@ import { test, expect, capture, settledPanel } from "./fixture.js";
 import { info } from "./home.js";
 import { openedItem, part } from "./items.js";
 
-// The Hub creates and settles both actual tasks. Only the CLI is synthetic.
+// The Hub dispatches and settles both instructions. Only the CLI is synthetic.
 const claude = `#!${process.execPath}
 const prompt = process.argv.at(-1);
 if (!process.argv.includes("-p")) { console.log("qa"); process.exit(0); }
-const plan = process.argv.includes("plan");
-const retry = prompt.includes("修正版本再复验");
-const reply = plan ? prompt.includes("新版通过")
-  ? { action: "ready", summary: "版本复验完成" }
-  : { action: "work", task: prompt.includes("版本落后") ? "修正版本再复验" : "检查版本", check: "版本与发布记录一致" }
-  : retry ? { action: "passed", summary: "已修正版本", evidence: "新版通过" }
-          : { action: "failed", summary: "版本和记录不一致", evidence: "版本落后 [旧版](./log.md)" };
+const again = prompt.includes("修正版本再复验");
+const text = again ? "新版通过，已修正版本" : "版本和记录不一致，旧版落后";
 const emit = value => console.log(JSON.stringify(value));
 emit({type:"system",subtype:"init",session_id:"native-qa-"+process.pid});
-if (!plan) {
-  const tool = retry ? "read-new" : "read-old";
-  emit({type:"assistant",message:{id:"inspect-" + tool,content:[{type:"tool_use",id:tool,name:"Read",input:{file_path:retry?"新版.md":"旧版.md"}}]}});
-  emit({type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:tool,content:"版本已读"}]}});
-}
-emit({type:"assistant",message:{content:[{type:"text",text:JSON.stringify(reply)}]}});
-emit({type:"result",is_error:false,result:JSON.stringify(reply),usage:{input_tokens:10,output_tokens:2}});
+const tool = again ? "read-new" : "read-old";
+emit({type:"assistant",message:{id:"inspect-" + tool,content:[{type:"tool_use",id:tool,name:"Read",input:{file_path:again?"新版.md":"旧版.md"}}]}});
+emit({type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:tool,content:"版本已读"}]}});
+emit({type:"assistant",message:{content:[{type:"text",text}]}});
+emit({type:"result",is_error:false,result:text,usage:{input_tokens:10,output_tokens:2}});
 `;
 
 test.use({ entry: "domain", claude, sealed: true });
-test("从对话和事项页回看两次真实执行，原会话、工具和草稿不串", async ({ page, request, hubHome, site }) => {
+test("从对话和事项页回看两次真实执行，回复、工具和草稿不串", async ({ page, request, hubHome, site }) => {
   test.setTimeout(65000);
   const post = async (route, data) => {
     const response = await request.post("/api/v1/" + route, { data });
@@ -34,86 +27,49 @@ test("从对话和事项页回看两次真实执行，原会话、工具和草�
   };
   const { mission } = await post("missions", { title: "版本核对", goal: "核实要发布的版本" });
   const route = "missions/" + mission.ID;
-  await post(route + "/advance", { revision: 1, request_id: "test-run", harness: "cc", node: "local", cwd: hubHome, steps: 2 });
   const read = async () => (await request.get("/api/v1/" + route)).json();
-  await expect.poll(async () => (await read()).mailbox.at(-1)?.advance?.state, { timeout: 30000 }).toBe("ready");
+  const asked = ["检查版本", "修正版本再复验"];
+  for (const [i, instruction] of asked.entries()) {
+    await post(route + "/instruct", { instruction, harness: "cc", node: "local", cwd: hubHome });
+    await expect.poll(async () => (await read()).mailbox[i]?.status, { timeout: 30000 }).toBe("done");
+  }
   await site.restart();
-  const { tasks, mailbox, task_sessions: sessions } = await read();
-  expect(tasks.map(t => t.Status)).toEqual(["failed", "done"]);
-  const works = mailbox.filter(it => it.advance?.phase === "work");
-  expect(works).toHaveLength(2);
-  const from = "/c/" + mailbox.at(-1).thread_id;
+  const { mailbox: works } = await read();
+  expect(works.map((it) => it.instruction)).toEqual(asked);
+  const from = "/c/" + works.at(-1).thread_id;
   const draft = "先跟交付同学确认版本";
   const compose = page.locator("main .composer-editor [role=textbox]:visible").first();
   for (const [i, width] of [1440, 390].entries()) {
-    const work = works[i], task = tasks[i];
-    expect(work.advance.task_id).toBe(task.ID);
-    expect(sessions[task.ID]).toMatchObject({
-      thread_id: work.thread_id, session_id: work.session_id, reply_id: work.reply_message_id, harness: "cc",
-    });
+    const work = works[i];
     const to = "/c/" + work.thread_id + "?reply=" + work.reply_message_id;
-    const open = async () => {
-      const run = await part(page, "进展");
-      await expect(run.locator("[data-subtask]")).toHaveCount(2);
-      const row = run.locator("[data-subtask]").nth(i);
-      await expect(row).toContainText(task.Title);
-      await expect(row).toContainText(i ? "已完成" : "没做完");
-      const session = row.locator("[data-task-session]");
-      await expect(session).toContainText(work.session_id);
-      await expect(session).toContainText("Claude Code");
-      await expect(session).not.toContainText("native-qa-");
-      expect(await openedItem(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      const link = row.getByRole("link", { name: "查看原回复", exact: true });
-      await expect(link).toHaveAttribute("href", to);
-      return link;
-    };
     await page.setViewportSize({ width, height: 900 });
     await page.goto(from);
     await compose.fill(draft);
     await compose.blur();
     await (await info(page)).locator(`a[href="/${route}"]`).first().click();
     await expect(page).toHaveURL(new RegExp("/" + route));
-    await expect(openedItem(page)).toContainText("版本复验完成");
-    const link = await open();
+    const row = (await part(page, "进展")).locator(`[data-mail="${work.id}"]`);
+    await expect(row).toContainText(asked[i]);
+    await row.getByRole("button", { name: "执行详情" }).click();
+    await expect(row.locator("[data-execution-result]")).toHaveText(work.result);
+    expect(await openedItem(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const link = row.getByRole("link", { name: "定位回复", exact: true });
+    await expect(link).toHaveAttribute("href", to);
     await link.scrollIntoViewIfNeeded();
     await settledPanel(openedItem(page));
     await capture(page, "item-" + width);
     await link.click();
     await expect(page).toHaveURL(to);
     const target = page.locator("#reply-" + work.reply_message_id + ".is-highlighted");
-    const details = target.locator("[data-task-session]");
-    await expect(details).toHaveAttribute("data-task-session", task.ID);
-    await details.locator("summary").click();
-    await expect(details.locator("code")).toHaveText(work.session_id);
     const steps = target.locator("[data-trace-disclosure]");
     const button = steps.locator("button[aria-expanded]").first();
     if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
     await expect(steps.locator("[data-trace-status]").filter({hasText: i ? "新版.md" : "旧版.md"})).toBeVisible();
     await settledPanel(steps);
     await expect(steps).not.toContainText(i ? "旧版.md" : "新版.md");
-    await expect(target.locator("[data-turn-answer]")).toContainText(i ? "新版通过" : "版本落后");
-    await expect(target.locator("[data-turn-answer]")).not.toContainText('"action"');
-    if (i === 0) {
-      await expect(target.locator("[data-turn-answer]")).toContainText("[旧版](./log.md)");
-      await expect(target.locator("[data-turn-answer] a")).toHaveCount(0);
-    }
-    await expect(details).toContainText("local");
-    const raw = target.locator(".ax-run-raw");
-    await expect(raw.locator("pre")).toBeHidden();
-    await expect(details).toBeInViewport();
+    await expect(target.locator("[data-turn-answer]")).toHaveText(work.result);
     await capture(page, "in-chat-" + width);
-    await raw.locator("summary").click();
-    await expect(raw.locator("pre")).toHaveText(work.result);
     await page.goto(from);
     await expect(compose).toHaveValue(draft);
   }
-  await page.route("**/api/v1/" + route, async route => {
-    const resp = await route.fetch();
-    const data = await resp.json();
-    delete data.task_sessions;
-    await route.fulfill({ response: resp, json: data });
-  });
-  await page.goto("/" + route);
-  await expect((await part(page, "进展")).locator("[data-subtask]")).toHaveCount(2);
-  await expect(page.locator("[data-subtask] a, [data-task-session]")).toHaveCount(0);
 });

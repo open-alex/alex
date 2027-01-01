@@ -69,9 +69,6 @@ func currentMissionProgress(m domain.Mission, items []store.MissionMailboxItem, 
 		return progress("blocked", "事项受阻，待决策", "请本人核对阻塞原因并作出决定。", "")
 	}
 	if running := box.Running; running != nil {
-		if a := running.Advance; a != nil && a.Phase == "review" {
-			return progress("running", "协调回合执行中", "系统正在核对目标和已有结果，请等待下一步安排。", running.Instruction)
-		}
 		return progress("running", "执行中", "系统正在处理指令，请等待执行结果。", running.Instruction)
 	}
 	if queued := box.Queued; queued != nil {
@@ -84,27 +81,16 @@ func currentMissionProgress(m domain.Mission, items []store.MissionMailboxItem, 
 		return progress("idle", "当前版本尚未启动，旧版本指令仍在执行", "请本人等待旧版本指令执行结束，再核对结果并决定是否推进。", "")
 	}
 	if latest := box.Latest; latest != nil {
-		a := latest.Advance
-		if a == nil {
-			phase := "手动指令已执行"
-			switch latest.Status {
-			case "failed":
-				phase = "手动指令执行失败"
-			case "reviewed":
-				phase = "手动指令的执行结果已核对"
-			}
-			return progress("idle", phase, "请本人查看最新结果，再决定是否继续推进。", latest.Instruction)
+		phase := "手动指令已执行"
+		switch latest.Status {
+		case "failed":
+			phase = "手动指令执行失败"
+		case "reviewed":
+			phase = "手动指令的执行结果已核对"
 		}
-		switch a.State {
-		case "blocked":
-			return progress("blocked", "推进受阻，待决策", "请本人查看问题，用 mission advance --note 补充决定后继续。", a.Summary)
-		case "paused":
-			return progress("paused", "自动推进已暂停", "请本人核对已派发的工作和结果，决定是否继续。", a.Summary)
-		case "ready":
-			return progress("ready", "交付待验收", "请本人核对交付摘要和证据，按当前目标验收。", a.Summary)
-		}
+		return progress("idle", phase, "请本人查看最新结果，再决定是否继续推进。", latest.Instruction)
 	}
-	return progress("idle", "尚未启动，当前没有待执行的工作", "请本人确认目标和工作目录后，用 mission advance 启动推进。", "")
+	return progress("idle", "尚未启动，当前没有待执行的工作", "请本人交代下一步，或在对话里用 /goal 让 Alex 一轮轮推到做完。", "")
 }
 
 // Say what is missing instead of only that something is.

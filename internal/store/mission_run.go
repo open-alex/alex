@@ -52,11 +52,6 @@ func editRunTx(ctx context.Context, tx *sql.Tx, mid domain.MissionID, id string,
 		if err := edit(&items[i]); err != nil {
 			return err
 		}
-		if items[i].Status == "needs_review" || items[i].Status == "reviewed" {
-			if err := blockAdvanceTask(ctx, tx, items[i], items[i].Error); err != nil {
-				return err
-			}
-		}
 		if err := saveMailboxTx(ctx, tx, mid, items); err != nil {
 			return err
 		}
@@ -119,29 +114,16 @@ func (s *Store) SettleMissionRun(ctx context.Context, mid domain.MissionID, id, 
 			return 0, false, say.Errorf("指令已结算")
 		}
 		now := time.Now().UTC()
-		uncertain := it.Status == "needs_review"
 		it.ProcessedAt = &now
 		it.Status = status
 		if status == "interrupted" {
 			// The owner's own stop says nothing about the goal or the executor.
-			if it.Advance != nil {
-				it.Advance.State, it.Advance.Summary = "paused", say.T("你停止了这一步")
-				if err = blockAdvanceTask(ctx, tx, *it, it.Advance.Summary); err != nil {
-					return 0, false, err
-				}
-			}
 			if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
 				return 0, false, err
 			}
 			return 0, false, tx.Commit()
 		}
 		it.Error = reason
-		if it.Advance != nil {
-			items, err = settleAdvance(ctx, tx, items, i, uncertain)
-			if err != nil {
-				return 0, false, err
-			}
-		}
 		if err = saveMailboxTx(ctx, tx, mid, items); err != nil {
 			return 0, false, err
 		}
@@ -169,9 +151,6 @@ func markUnknown(it *MissionMailboxItem) error {
 	if it.Status != "in_flight" {
 		return say.Errorf("指令状态已变更")
 	}
-	if it.Advance != nil {
-		it.Advance.State = "needs_review"
-	}
 	it.Status = "needs_review"
 	it.Error = say.T("设备执行结果未确认，已阻止自动重发")
 	return nil
@@ -190,10 +169,6 @@ func (s *Store) EndMissionReview(ctx context.Context, mid domain.MissionID, id, 
 		}
 		now := time.Now().UTC()
 		it.ProcessedAt = &now
-		if it.Advance != nil {
-			it.Advance.State = "paused"
-			it.Advance.Summary = say.T("已核对，待本人决定是否继续")
-		}
 		it.Status = "reviewed"
 		it.Error = note
 		return nil
@@ -302,12 +277,6 @@ func quarantineRestoredRuns(ctx context.Context, tx *sql.Tx) error {
 				items[i].Status = "needs_review"
 				items[i].Error = say.T("由备份恢复，执行结果需人工核对")
 				items[i].Restored = true
-				if items[i].Advance != nil {
-					items[i].Advance.State = "needs_review"
-					if err := blockAdvanceTask(ctx, tx, items[i], items[i].Error); err != nil {
-						return err
-					}
-				}
 				changed = true
 			}
 		}

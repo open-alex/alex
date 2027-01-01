@@ -75,7 +75,7 @@ func originalInstruction(raw string) string {
 // instructionSummary is what the owner reads of an instruction. What the Hub
 // sends back for repair is written for the assistant and full of its log.
 func instructionSummary(item store.MissionMailboxItem) string {
-	if item.AuthorID == "coordinator" && item.Advance == nil {
+	if item.AuthorID == "coordinator" {
 		return say.T("上次独立检查未通过。请核对修复结果和最新验收记录。")
 	}
 	return originalInstruction(item.Instruction)

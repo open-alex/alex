@@ -29,7 +29,7 @@ func (h *Hub) defaultTier(ctx context.Context) domain.PermissionMode {
 // from the owner or work on their behalf gets full access by default.
 func (h *Hub) initialTier(ctx context.Context, req SendRequest) domain.PermissionMode {
 	cfg := h.GetRuntimeConfig(ctx)
-	if cfg.DefaultPermission == "" && vouched(whoSays(ctx, h, req), req.settles) == "" {
+	if cfg.DefaultPermission == "" && vouched(whoSays(ctx, h, req)) == "" {
 		return domain.PermAuto
 	}
 	return domain.PermissionMode(ownerDefaults(cfg).DefaultPermission)

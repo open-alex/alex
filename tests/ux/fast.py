@@ -29,7 +29,7 @@ SHARED = {"tests/ux/" + name for name in (
 # These are first checks for changed paths, not a substitute for the full run.
 FEATURE_FLOWS = {
     r"/(?:hub/(?:desk(?:_tools)?|reception)|store/desk|protocol/desk)(?:_test)?[.]go|/home/desk[.]tsx|/deskcard[.]tsx": {"front-desk"},
-    r"/subtasks[.]|/hub/(?:missions_http|task_sessions_test|mission_advance)[.]go|/(?:taskpane|itemspage|talk|chatpage)[.]tsx": {"mission-autonomy", "task-pane", "task-session"},
+    r"/hub/missions_http[.]go|/(?:taskpane|itemspage|talk|chatpage)[.]tsx": {"mission-autonomy", "task-pane", "task-session"},
     r"/useprofilefield[.]ts$": {"settings", "meet", "restart"},
     r"/home/useplace[.]ts$": {"timeline", "chat-smooth", "reading"},
     r"/(?:decide/(?:route[.]go|cases[.]json)|hub/(?:assessment_route|router|classifier)[_.])": {"classifier"},
