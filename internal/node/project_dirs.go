@@ -277,7 +277,7 @@ func (d *Daemon) projectDir(ctx context.Context, q protocol.ProjectDirRequest) (
 	res, err := inTime(ctx, min(folderPatience, 4*time.Second), func() (protocol.ProjectDirResult, error) {
 		return browseProjectDir(ctx, d.cfg.NodeDir, q)
 	})
-	if errors.Is(err, os.ErrDeadlineExceeded) {
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		err = directoryError(err)
 	}
 	res.Made = made

@@ -219,6 +219,10 @@ func scanRepositories(ctx context.Context, nodeDir, chosen string) (protocol.Rep
 		out.Unread, out.Silent = []string{chosen}, []string{chosen}
 		return out, directoryError(e)
 	}
+	if ctx.Err() != nil {
+		out.Limited = true
+		return out, directoryError(ctx.Err())
+	}
 	if e != nil || resolved != chosen || withinProjectRoot(roots, resolved) == "" {
 		return out, say.Errorf("目录不可用或不在授权范围内")
 	}
