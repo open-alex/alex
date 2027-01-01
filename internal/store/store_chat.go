@@ -197,7 +197,7 @@ func (s *Store) InterruptOrphan(ctx context.Context, stop Interruption) (bool, e
 			if m.ThreadID != th.ID || m.SessionID != sess.ID || !m.Unfinished {
 				return false, errors.New("draft does not match interrupted turn")
 			}
-			if _, err = appendMessage(ctx, tx, m); err != nil {
+			if _, err = appendDraft(ctx, tx, m, stop.Draft); err != nil {
 				return false, err
 			}
 			if err = attachToolRuns(ctx, tx, sess.ID, m.ID); err != nil {
