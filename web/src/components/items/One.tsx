@@ -131,6 +131,8 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
     !!mission && { label: t`原始状态 JSON`, divider: true, onSelect: () => open("raw") },
   ];
   const part_ = { it, item, open, say, go: (to: string) => onTab(to as Tab), picked, pick };
+  const made = { id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length };
+  const criteria = (ticked = 0) => ({ id: "check", name: m ? t`目标与验收` : t`验收`, n: checks ? `${standards?.count ?? ticked}/${checks}` : undefined });
   return (
     <Stack ref={root} tabIndex={-1} className="shrink-0 outline-none" data-item-page={item.id} data-state={item.state}>
       <Detail title={item.title} nav={<><Pager at={at} of={of} onPrev={onPrev} onNext={onNext} /><Menu items={menu} label={t`这件事，更多操作`} /></>}
@@ -144,7 +146,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
             <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} whose={whose} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
             {part ? (
               <Tabs name={t`事项内容`} value={part} onChange={(to) => onTab(to as Tab)} of={[
-                ...[{ id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length }, { id: "check", name: m ? t`目标与验收` : t`验收`, n: checks ? `${standards ? standards.count : review?.checked.length ?? 0}/${checks}` : undefined }].sort(() => aimed ? 1 : 0),
+                ...(aimed ? [criteria(review?.checked.length), made] : [made, criteria(review?.checked.length)]),
                 { id: "run", name: t`进展` }, { id: "talk", name: t`对话与来源` },
               ]}>
                 {part === "out" ? <Out {...part_} /> : part === "check" ? <Verify {...part_} review={review} /> : part === "run" ? <Progress {...part_} /> : <Talk {...part_} split={split} />}
