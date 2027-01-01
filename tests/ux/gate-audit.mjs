@@ -139,6 +139,42 @@ test("selected UI gate requires exactly one pass and a complete runner", () => {
   }
 });
 
+test("a short list stops a focused run before its first case, and nothing else stops early", () => {
+  const results = mkdtempSync(join(tmpdir(), "alex-short-"));
+  const original = console.error, said = [];
+  const rows = (name, n) => Array.from({ length: n }, (_, i) => ({ ...record(name + i, "passed"), location: { file: name, line: i + 1 } }));
+  const pane = "task-pane.spec.js";
+  try {
+    console.error = (line) => said.push(line);
+    for (const [options, tests, stops] of [
+      [{ selected: [pane], early: true }, rows(pane, 4), true],
+      [{ selected: [pane], early: true }, rows(pane, 5), false],
+      [{ selected: [pane, file], early: true }, rows(pane, 5), true], // a file without one case
+      [{ selected: [pane], early: true, retryIds: [pane + 0] }, rows(pane, 1), false],
+      [{ selected: [pane] }, rows(pane, 4), false],
+      [{ early: true }, rows(pane, 4), false], // the full run, which says so at its end
+    ]) {
+      let stopped = 0;
+      said.length = 0;
+      rmSync(join(results, "flows.json"), { force: true });
+      const gate = new RequiredFlows({ results, strict: true, ...options, stop: () => stopped++ });
+      gate.onBegin({}, { allTests: () => tests });
+      assert.equal(stopped, 0);
+      for (const one of tests.slice(0, 2)) gate.onTestBegin(one);
+      assert.equal(stopped, Number(stops));
+      assert.equal(existsSync(join(results, "flows.json")), stops);
+      if (!stops) continue;
+      assert.match(said.join("\n"), /UX_MISSING \S+：现有 \d+ 条，至少要 \d+ 条/);
+      assert.equal(gate.onEnd({ status: "interrupted" }).status, "failed");
+      const receipt = JSON.parse(readFileSync(join(results, "flows.json"), "utf8"));
+      assert.deepEqual([receipt.scope, receipt.tests, receipt.failed, receipt.missing.length, receipt.not_started], ["selected", [], [], 1, true]);
+    }
+  } finally {
+    console.error = original;
+    rmSync(results, { recursive: true, force: true });
+  }
+});
+
 test("private caches are independent, and an explicitly chosen Git keeps precedence", async () => {
   const root = mkdtempSync(join(tmpdir(), "alex-ux-seed-"));
   const original = process.env;
