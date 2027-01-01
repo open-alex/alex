@@ -2,10 +2,11 @@ import { t } from "@lingui/core/macro";
 import { ChevronRight, Download, Eye } from "lucide-react";
 import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { fetchFile, whyNot } from "@/api/deviceFile";
 import { hubRequest } from "@/api/webAccess";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { cleanPath, openPreview } from "@/components/preview/opened";
-import { inPlace } from "./useDiagram";
+import { useDevicePicture } from "./devicePictures";
 
 /** 正在画的是哪一轮的回答。文件在那一轮的设备上，只有知道是哪一轮才取得到。 */
 export const TurnOf = createContext("");
@@ -100,53 +101,12 @@ function Look({ path }: { path: string }) {
   );
 }
 
-export async function fetchFile(turn: string, path: string, signal?: AbortSignal) {
-  const res = await hubRequest(`/api/v1/sessions/${turn}/file?path=${encodeURIComponent(path)}`, { headers: { "X-Alex-Web": "1" }, signal });
-  if (!res.ok) throw new Error((await res.text()).trim());
-  return res;
-}
-
-/** 浏览器自己的报错是英文的：没连上，或者取到一半断了。 */
-export const whyNot = (e: unknown) => (e instanceof TypeError ? t`没有取完，请再试一次。` : (e as Error).message);
-
 /** 回答里给他看的一张图，从那一轮的设备上取来。不是图、浏览器画不出来，就照文件的样子写（children，参数是取不取得到）。取不到也这样写，再说原因。 */
 export function DevicePicture({ path, alt, children }: { path: string; alt: string; children: (there: boolean) => ReactNode }) {
   const turn = use(TurnOf), written = use(WrittenAt);
   const box = useRef<HTMLSpanElement>(null);
-  const [image, setImage] = useState<{ src: string; width: number; height: number }>();
-  const [at, setAt] = useState("");
-  const [why, setWhy] = useState<string>();
+  const { picture, why } = useDevicePicture(turn, path, box);
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!turn) return;
-    let gone = false;
-    let src = "";
-    void (async () => {
-      try {
-        const res = await fetchFile(turn, path);
-        const picture = new Image();
-        let drawn = false;
-        if (res.headers.get("Content-Type")?.startsWith("image/")) {
-          const file = await res.blob();
-          if (gone) return;
-          picture.src = src = URL.createObjectURL(file);
-          drawn = await picture.decode().then(() => true, () => false);
-        } else void res.body?.cancel(); // 可能很大，他点了下载再取
-        if (gone) return;
-        inPlace(box.current!, () => {
-          if (!drawn) return setWhy("");
-          setImage({ src, width: picture.naturalWidth, height: picture.naturalHeight });
-          setAt(res.headers.get("Last-Modified") ?? "");
-        });
-      } catch (e) {
-        if (!gone) inPlace(box.current!, () => setWhy(whyNot(e)));
-      }
-    })();
-    return () => {
-      gone = true;
-      URL.revokeObjectURL(src);
-    };
-  }, [turn, path]);
   if (!turn || why !== undefined)
     return (
       <span ref={box}>
@@ -154,8 +114,8 @@ export function DevicePicture({ path, alt, children }: { path: string; alt: stri
         {why && <span role="alert" className="text-[12px] text-[var(--danger-fg)]"> {why}</span>}
       </span>
     );
-  if (!image) return <span ref={box} className="text-[var(--ink-3)]">{alt} {t`正在取…`}</span>;
-  const name = alt || path.split("/").at(-1)!;
+  if (!picture) return <span ref={box} className="text-[var(--ink-3)]">{alt} {t`正在取…`}</span>;
+  const name = alt || path.split("/").at(-1)!, { src, width, height, at } = picture, image = { src, width, height };
   return (
     <span ref={box} data-device-picture className="alex-fade-in my-1.5 block">
       <button type="button" onClick={() => setOpen(true)} aria-label={t`放大 ${name}`} className="inline-block max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-[var(--border)] align-top transition-colors hover:border-[var(--border-strong)]">

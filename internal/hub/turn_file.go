@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -20,7 +21,8 @@ import (
 
 // fileHandlers lets the owner have a file that an answer mentions. It comes from
 // the device of that turn, which decides whether to hand it out, and nothing of
-// it stays here.
+// it stays here. A page that still has it from before asks with If-None-Match, and
+// gets it again only if it was changed since. The device is asked every time.
 func fileHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/sessions/{id}/files", func(w http.ResponseWriter, r *http.Request) { whichFiles(h, w, r) })
 	mux.HandleFunc("GET /api/v1/sessions/{id}/file", func(w http.ResponseWriter, r *http.Request) {
@@ -35,26 +37,38 @@ func fileHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		begun, asked := false, h.now()
-		err = passFile(ctx, h, sess.NodeID, protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path"), OnPage: true}, w, func(f protocol.TurnFileResult) error {
+		ask := protocol.TurnFileParams{SessionID: sess.ID, Path: r.URL.Query().Get("path"), Have: strings.Trim(r.Header.Get("If-None-Match"), `W/"`), OnPage: true}
+		err = passFile(ctx, h, sess.NodeID, ask, w, func(f protocol.TurnFileResult) error {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("ETag", `"`+f.Version()+`"`)
+			if f.Version() == ask.Have {
+				return errUnchanged
+			}
 			begun = true
 			w.Header().Set("Content-Type", cmp.Or(feishu.PictureKind(f.Data), mime.TypeByExtension(filepath.Ext(f.Name)), "application/octet-stream"))
 			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
 			w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("Cache-Control", "no-store")
 			if f.Age > 0 { // by the clock here, like what the page says of an answer
 				w.Header().Set("Last-Modified", asked.Add(-f.Age).UTC().Format(http.TimeFormat))
 			}
 			return nil
 		})
-		if err != nil && begun { // short of its announced length, the reader sees that it broke off
+		switch {
+		case err == nil:
+		case errors.Is(err, errUnchanged):
+			w.WriteHeader(http.StatusNotModified)
+		case begun: // short of its announced length, the reader sees that it broke off
 			panic(http.ErrAbortHandler)
-		}
-		if err != nil {
+		case errors.Is(err, errNodeOffline), errors.Is(err, errNoReply): // it did not say no: what the page has may still be shown
+			http.Error(w, whyNoFile(ctx, h, sess.NodeID, err), http.StatusServiceUnavailable)
+		default:
 			http.Error(w, whyNoFile(ctx, h, sess.NodeID, err), http.StatusConflict)
 		}
 	})
 }
+
+var errUnchanged = errors.New("the reader has it")
 
 var errChanging = feishu.RefusalError(say.Later("这个文件正在变，请过一会儿再取"))
 

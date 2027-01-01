@@ -25,11 +25,13 @@ function updateAccess(mode?: Access) {
   access = mode;
   for (const changed of pageListeners) changed();
 }
-function watchPage(changed: () => void) {
+/** 谁在用这一页变了就叫一声：登录、退出、过期。 */
+export function watchPage(changed: () => void) {
   pageListeners.add(changed);
   return () => { pageListeners.delete(changed); };
 }
-const onOwnerPage = () => !!access && !credential && !access.expired &&
+/** 这一页是本人在用。 */
+export const onOwnerPage = () => !!access && !credential && !access.expired &&
   (access.remote ? access.owner_session === true : ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname));
 export const useOwnerPage = () => useSyncExternalStore(watchPage, onOwnerPage);
 const signedIn = () => !!access?.remote && !!access.owner_session && !access.expired;

@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Download, Maximize2, Minimize2, RotateCw, WrapText, X } from "lucide-react";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { api } from "@/api/client";
+import { fetchFile, whyNot } from "@/api/deviceFile";
 import { hubRequest } from "@/api/webAccess";
-import { fetchFile, fileName, whyNot } from "@/components/chat/DeviceFile";
+import { fileName } from "@/components/chat/DeviceFile";
 import { FileTypeIcon } from "@/components/chat/FileTypeIcon";
 import { formatBytes } from "@/components/chat/MediaAttachments";
 import { Spinner } from "@/components/affect/spinner-clean";
@@ -16,7 +17,7 @@ import "./preview.css";
 const Shown = lazy(() => import("./Shown"));
 
 async function get(it: Previewed, signal: AbortSignal, onPart: (part: string) => void): Promise<Got> {
-  const res = it.asset ? await hubRequest(api.assetDownloadUrl(it.asset), { signal }) : await fetchFile(it.turn!, it.path!, signal);
+  const res = it.asset ? await hubRequest(api.assetDownloadUrl(it.asset), { signal }) : await fetchFile(it.turn!, it.path!, { signal });
   if (!res.ok) throw new Error((await res.text()).trim());
   const all = Number(res.headers.get("Content-Length")), parts: Uint8Array<ArrayBuffer>[] = [];
   let have = 0;
