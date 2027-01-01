@@ -2,12 +2,12 @@ import { decider, useDecider } from "./decider.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
-import { anew, answers, bar, count, goesTo, halted, mine, openBar, place, reach, settled, talked, tally, within } from "./home.js";
+import { anew, answers, count, goesTo, halted, here, inPanel, mine, nothing, openBar, panel, place, reach, settled, shutBar, talked, tally, unfoldHere, within } from "./home.js";
 import { asks } from "./tools.js";
 
 // 首页就是一条对话：在哪儿说的都在这条线上，回答也在，回来先看到离开时发生了什么。
 const headers = { "X-Alex-Web": "1" };
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const rows = (page) => page.locator("[data-mine], [data-answer], [data-alex-news], [data-owner-receipt]");
 const pane = (page) => page.locator("[data-timeline]");
@@ -223,8 +223,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(doing.locator("[data-trace-cmd]")).toHaveCount(0);
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
-      await expect(page.locator("[data-doing-card] article")).toContainText("整理值班手册");
-      await page.keyboard.press("Escape");
+      await expect(inPanel(page, "doing")).toContainText("整理值班手册");
+      await shutBar(page);
       job.used("t1", "ls 手册", "第一节.md\n第二节.md");
       for (let i = 1; i <= 40; i++) job.writes(`第 ${i} 条已经理好。\n\n`);
       await expect(doing).toContainText("第 40 条已经理好。");
@@ -236,13 +236,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(doing).toHaveCount(0);
       await expect(answers(page)).toContainText("第 1 条已经理好。");
       await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);
-      await expect(bar(page)).toHaveCount(0);
+      await nothing(page);
       await capture(page, "answered");
-      if (width === 390) {
-        await button(page.locator(".hm-mtop"), "任务清单").click();
-        await expect(page.locator("[data-task-group=replied]")).toContainText("整理值班手册");
-        await page.keyboard.press("Escape");
-      }
       await page.reload();
       await expect(answers(page)).toContainText("第 1 条已经理好。");
       await expect(answers(page)).not.toContainText(/ls 手册|第 40 条/);
@@ -534,10 +529,10 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       earlier(hubHome, 2 * HOUR + 5 * MINUTE);
       lastLooked(hubHome, 2 * HOUR);
       await page.goto("/");
-      const line = page.locator("[data-away]"), listed = page.locator("[data-owner-card] [data-progress-card]");
+      const line = page.locator("[data-away]"), listed = here(page);
       const both = async (words, n) => {
         await expect(line).toHaveText("你离开的 2 小时：做完 2 件，" + words);
-        await expect(count(page, "owner")).toHaveText(n ? tally("等你", n) : []);
+        await expect(count(page, "needs")).toHaveText(n ? tally("要你处理", n) : []);
       };
       await both("等你 2 件，其中 1 件没做完", 2);
       // 看到最下面，这一段就记下了；没看到以前，离开的时间还在往后算。
@@ -553,13 +548,16 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await expect.poll(async () => Date.now() - Date.parse((await read(request, "timeline?limit=1")).seen.at)).toBeLessThan(MINUTE);
       await openBar(page);
       await expect(listed).toHaveCount(2);
-      const broken = listed.filter({ hasText: "同步账单" });
-      await expect(broken).toContainText("没做完");
-      await expect(broken.locator("[data-choices] button")).toHaveText(["接着做", "先放着"]);
+      const broken = await unfoldHere(page, "同步账单");
+      await expect(inPanel(page, "stuck")).toContainText("同步账单");
+      for (const verb of ["接着做", "先放着"]) await expect(button(broken, verb)).toBeEnabled();
       await capture(page, "one-card");
       await button(broken, "先放着").click();
       await both("等你 1 件", 1);
-      await button(listed.filter({ hasText: "git push origin main" }), "批准").click();
+      const ask = await unfoldHere(page, "推送发布分支");
+      await expect(ask).toContainText("git push origin main");
+      await expect(button(ask, "批准")).toBeEnabled();
+      await button(ask, "批准").click();
       await both("等你的都处理了", 0);
       await page.reload();
       await both("等你的都处理了", 0);
@@ -581,16 +579,17 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await say(page, "推送发布分支 [FAKE:APPROVAL]");
       await expect(page.locator("[data-doing] [data-approval-card]")).toContainText("git push origin main");
       await expect(button(page.locator("[data-doing]"), "批准")).toBeEnabled();
-      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
       await openBar(page);
-      const row = page.locator("[data-owner-card] [data-approval-row]");
+      const row = here(page).locator("[data-approval-row]");
       await expect(row).toContainText("git push origin main");
       await capture(page, "asking");
       await expect(button(row, "批准")).toBeEnabled();
       await button(row, "批准").click();
       await expect(answers(page)).toContainText("ack: 推送发布分支");
-      await expect(page.locator("[data-owner-card]").getByRole("status")).toContainText("已批准「推送发布分支");
-      await expect(bar(page), "都办完了，那一行自己收起来").toHaveCount(0, { timeout: 10_000 });
+      await expect(panel(page).getByRole("status").filter({ hasText: "已批准「推送发布分支" })).toBeVisible();
+      await expect(page.locator("[data-work-bar]"), "都办完了，那一行自己收起来").toHaveCount(0, { timeout: 10_000 });
+      await nothing(page);
     });
 
     test("放错了地方的一句，在首页点「换」就挪过去，人不离开首页，新的那条里重新答", async ({ page, request }) => {

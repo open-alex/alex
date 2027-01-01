@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, Reply } from "lucide-react";
+import { Mark } from "@/components/kit/parts";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { ownerNotes, useWorkStatus } from "@/lib/workStatus";
@@ -10,17 +10,17 @@ import { Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Head, Item, Line, Menu } from "@/components/look/Menu";
 import { useProjectTalk } from "./useProjectTalk";
+import { Button } from "@/components/kit/button";
 import "./navigation.css";
 import { useOnly } from "@/components/topics/only";
 import { TopicMenu } from "@/components/topics/TopicMenu";
-import { reducedMotion } from "@/lib/motion";
 import { COLORS, useDots } from "./dots";
 import { MergeProject } from "@/components/MergeProject";
-import { Mark } from "./Mark";
 import { play, Slides } from "./motion";
 import { keep } from "./tabs";
-import { active, grouped, justFiled, owed, owedTogether, passes, recentGroups, stateOf, STATES, together, twigs, waiting, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
+import { active, grouped, justFiled, owed, owedTogether, passes, recentGroups, stateOf, STATES, together, twigs, waiting, ago, when, type By, type Filter, type Group, type Talk, type Twig } from "./twigs";
 import { useArrivals, useFilingNow } from "./filed";
+import { TreeTools } from "./TreeTools";
 import { useFiling } from "./useFiling";
 import { useLayout } from "./useLayout";
 import { useNewTalk } from "./useNewTalk";
@@ -33,7 +33,6 @@ import { useTalks, WHOLE, type Talks } from "./useTalks";
 const FILTERS: [Filter, string][] = [["recent", t`最近`], ["run", t({ message: "进行中", context: "筛选" })], ["wait", t({ message: "等你", context: "筛选" })], ["all", t`全部`]];
 const EMPTY: Record<Filter, string> = { all: t`还没有对话`, wait: t`没有等你的`, run: t`暂无进行中的对话`, recent: t`还没有最近的对话` };
 const WAYS: [By, string, IconName][] = [["project", t`按项目`, "folder"], ["device", t`按设备`, "monitor"], ["state", t`按状态`, "checks"], ["time", t`按时间`, "clock"], ["folder", t`按目录`, "code"]];
-const GROUP_ICON: Partial<Record<By, IconName>> = { device: "monitor", time: "clock", folder: "code" };
 /** 左栏里一组先放这么多条，其余的点了再放。要他看的、在跑的、正看着的、刚归好的不算在里面。 */
 const FIRST = 8;
 /** 两天没有动静的项目先收着。 */
@@ -61,7 +60,6 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const [pathname] = useLocation(), current = thread ?? pathname;
   const [narrow, setNarrow] = useState(WHOLE);
   const [finding, setFinding] = useState(false);
-  const finder = useRef<HTMLButtonElement>(null);
   const words = narrow.words.trim(), narrowed = !!(words || narrow.node || narrow.place);
   const found = useTalks(narrow, narrowed);
   // 新的结果到之前，眼前还是原来那些，不空一下。
@@ -86,7 +84,6 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
   const recent = filter === "recent" && !quick;
   const flat = recent && !!layout.tree?.recent_flat;
   const by = recent ? "project" : savedBy;
-  const groupName = flat ? t`平铺` : WAYS.find(([w]) => w === by)![1];
   // 在「进行中」打开的那条刚结束时，留到切走为止。计数仍然只数在跑的。
   const kept = useRef("");
   const tracking = !quick && filter === "run" && !narrowed;
@@ -197,7 +194,6 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
     pinIt({ id, on });
   };
   const [sorting, setSorting] = useState(false);
-  const sort = useRef<HTMLButtonElement>(null);
   const begin = useProjectTalk();
   const only = useOnly();
 
@@ -220,7 +216,7 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
       to?.focus();
       to?.scrollIntoView({ block: "nearest" });
     };
-    const menu = row.querySelector<HTMLElement>(".hm-pd-b, [data-ask]");
+    const menu = row.querySelector<HTMLElement>("[data-more], [data-ask]");
     if (((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") && menu) menu.click();
     else if (e.key === "Enter" || e.key === " ") (row.querySelector<HTMLElement>("a") ?? row).click();
     else if (e.key === "ArrowDown") go(all[at + 1]);
@@ -253,42 +249,29 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
       <div className="sbb hm-tree" data-tree="rails">
         <div className="sh sb-proj-head">
           <span className="t">{t`对话`}{list.total !== undefined && <span className="hm-total num" data-thread-total>{list.total + outside.length}</span>}</span>
-          {(!!quick || unreadCount > 0 || failedCount > 0) && (
-            <div className="ax-quick-filter" role="group" aria-label={t`快速筛选`}>
-              {(unreadCount > 0 || quick === "unread") && (
-                <button type="button" aria-pressed={quick === "unread"} onClick={() => {
-                  setScope(undefined);
-                  setQuick(quick === "unread" ? "" : "unread");
-                }}>{t`未读`} <span>{unreadCount}</span></button>
-              )}
-              {(failedCount > 0 || quick === "failed") && (
-                <button type="button" aria-pressed={quick === "failed"} onClick={() => {
-                  setScope(undefined);
-                  setQuick(quick === "failed" ? "" : "failed");
-                }}>{STATES.failed} <span>{failedCount}</span></button>
-              )}
-            </div>
-          )}
+          <TreeTools open={sorting} onOpenChange={setSorting} on={narrowed || !!quick || filter !== "recent"}
+            show={{ value: quick ? "" : filter, of: FILTERS.map(([value, name]) => ({ value, name, n: ready ? count(value) : undefined })), onPick: (value) => { setSorting(false); pick(value as Filter); } }}
+            only={{ name: t`只看`, value: quick, of: [{ value: "", label: t`不限` }, { value: "unread", label: t`未读`, note: String(unreadCount) }, { value: "failed", label: STATES.failed, note: String(failedCount) }, { value: "done", label: STATES.done }], onPick: (value) => { setSorting(false); setScope(undefined); setQuick(value as typeof quick); } }}
+            ways={[
+              { name: t`分组`, value: flat ? "flat" : by, of: recent ? [{ value: "project", label: t`按项目` }, { value: "flat", label: t`平铺` }] : WAYS.map(([value, label]) => ({ value, label })), onPick: (way) => save({ tree: recent ? { ...layout.tree, by: savedBy, shut: shut ?? {}, recent_flat: way === "flat" } : { ...layout.tree, by: way as By, shut: shut ?? {} } }) },
+              ...(nodes.length > 1 ? [{ name: t({ message: "设备", context: "导航" }), value: narrow.node, of: [{ value: "", label: t`全部设备` }, ...nodes.map((n) => ({ value: n.ID, label: n.Name || n.ID }))], onPick: (node: string) => see({ node }) }] : []),
+              { name: t`来源`, value: narrow.place, of: [{ value: "", label: t`我的对话` }, { value: "groups", label: t`群里的` }, { value: "archived", label: t`已归档` }], onPick: (place) => see({ place: place as typeof narrow.place }) },
+            ]}
+            onFind={() => { setSorting(false); setFinding(true); if (finding) see({ words: "" }); }}
+            fold={!flat && !spread && shown.length > 0 ? { shut: allShut, onTurn: () => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut]))) } : undefined} />
           <button type="button" className="ibtn" aria-label={t`新建对话`} title={t`新建对话`} onClick={() => {
             onNew?.();
             newTalk();
           }}><Icon name="plus" /></button>
-          <button ref={finder} type="button" className="ibtn" aria-expanded={finding} aria-label={t`在对话里找`} title={t`在对话里找`} onClick={() => {
-            setFinding(!finding);
-            see({ words: "" });
-          }}><Icon name="search" /></button>
-          <button type="button" className="ibtn sb-fold-tree" data-folded={allShut} disabled={flat || spread || !shown.length} aria-label={allShut ? t`全部展开` : t`全部收起`} title={allShut ? t`全部展开` : t`全部收起`} onClick={() => store(Object.fromEntries(shown.map(({ g }) => [g.key, !allShut])))}><Icon name="collapseAll" /></button>
-          <button ref={sort} type="button" className="ibtn sb-sort-btn" aria-haspopup="menu" aria-expanded={sorting} aria-label={t`分组 · ${groupName}`} title={t`分组 · ${groupName}`} onClick={() => setSorting(!sorting)}><Icon name="sort" /></button>
         </div>
         {finding && <Find words={narrow.words} onType={(words) => words.trim() ? setNarrow({ ...narrow, words }) : see({ words })} onClose={() => {
           setFinding(false);
-          finder.current!.focus();
         }} />}
-        <div className="sb-group-mode"><Filters filter={quick ? undefined : filter} count={ready ? count : undefined} onPick={pick} /></div>
-        {(narrow.node || narrow.place || scope || quick === "done") && (
+        {(narrow.node || narrow.place || scope || quick || (filter !== "recent" && !(narrowed && filter === "all"))) && (
           <div className="hm-narrow">
             {scope && <Only name={scope.name} icon="folder" onDrop={() => setScope(undefined)} />}
-            {quick === "done" && <Only name={STATES.done} icon="checks" onDrop={() => setQuick("")} />}
+            {!quick && filter !== "recent" && !(narrowed && filter === "all") && <Only name={FILTERS.find(([f]) => f === filter)![1]} n={count(filter)} onDrop={() => pick(narrowed ? "all" : "recent")} />}
+            {quick && <Only name={quick === "unread" ? t`未读` : quick === "failed" ? STATES.failed : STATES.done} n={quick === "unread" ? unreadCount : quick === "failed" ? failedCount : undefined} onDrop={() => setQuick("")} />}
             {narrow.node && <Only name={nodes.find((n) => n.ID === narrow.node)?.Name || narrow.node} icon="monitor" onDrop={() => see({ node: "" })} />}
             {narrow.place && <Only name={narrow.place === "groups" ? t`群里的` : t`已归档`} icon="chat" onDrop={() => see({ place: "" })} />}
           </div>
@@ -333,35 +316,8 @@ export function Tree({ list: whole, owner, current: thread, onNew, first = FIRST
           {ready && rest > 0 && <button type="button" className="hm-rest hm-earlier" disabled={busy} data-thread-more onClick={list.onMore}>{t`更早的 ${rest} 条`}</button>}
         </div>
       </div>
-      <Menu open={sorting} onClose={() => setSorting(false)} anchor={sort} title={t`分组`}>
-        {recent ? [false, true].map((value) => <Item key={String(value)} icon={value ? "clock" : "folder"} name={value ? t`平铺` : t`按项目`} on={flat === value} onPick={() => {
-          setSorting(false);
-          save({ tree: { ...layout.tree, by: savedBy, shut: shut ?? {}, recent_flat: value } });
-        }} />) : WAYS.map(([way, name, icon]) => <Item key={way} icon={icon} name={name} on={by === way} onPick={() => {
-          setSorting(false);
-          save({ tree: { ...layout.tree, by: way, shut: shut ?? {} } });
-        }} />)}
-        <Line />
-        <Item icon="checks" name={STATES.done} on={quick === "done"} onPick={() => {
-          setSorting(false);
-          setScope(undefined);
-          setQuick(quick === "done" ? "" : "done");
-        }} />
-        {nodes.length > 1 && (
-          <>
-            <Line />
-            <Head>{t`只看一台设备`}</Head>
-            <Item icon="suites" name={t`全部设备`} on={!narrow.node} onPick={() => see({ node: "" })} />
-            {nodes.map((n) => <Item key={n.ID} icon="monitor" name={n.Name || n.ID} on={narrow.node === n.ID} onPick={() => see({ node: n.ID })} />)}
-          </>
-        )}
-        <Line />
-        <Head>{t`平常不在这里的`}</Head>
-        <Item icon="chat" name={t`群里的`} on={narrow.place === "groups"} onPick={() => see({ place: narrow.place === "groups" ? "" : "groups" })} />
-        <Item icon={<Archive className="i sm" aria-hidden="true" />} name={t`已归档`} on={narrow.place === "archived"} onPick={() => see({ place: narrow.place === "archived" ? "" : "archived" })} />
-      </Menu>
       {/* 刚归到一起的摊开给他看，不然归完就缩进一行里去了。 */}
-      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} own={asked.thread && { archived: narrow.place === "archived", handover: asked.thread.handover, pinned: asked.thread.pinned, onPin: canPin ? () => onPin(asked.thread!.id, !asked.thread!.pinned) : undefined, filing: canPin && !asked.thread.group ? { now: asked.thread.project } : undefined }} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
+      <TopicMenu open={asked.open} thread={asked.thread} topic={asked.topic} own={asked.thread && { archived: narrow.place === "archived", split: `/c/${asked.thread.id}`, handover: asked.thread.handover, pinned: asked.thread.pinned, onPin: canPin ? () => onPin(asked.thread!.id, !asked.thread!.pinned) : undefined, filing: canPin && !asked.thread.group ? { now: asked.thread.project } : undefined }} anchor={dots} onDone={(topic) => topic && store({ ["t:" + topic.id]: false })} onClose={() => {
         ask({ ...asked, open: false });
         // 那个按钮跟着就收走了，停不住焦点。
         dots.current?.closest<HTMLElement>("[data-node]")?.focus({ preventScroll: true });
@@ -401,8 +357,11 @@ function Find({ words, onType, onClose }: { words: string; onType: (words: strin
     <div className="input-wrap hm-seek" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
       e.stopPropagation();
-      if (words) onType("");
-      else onClose();
+      if (words) return onType("");
+      // The field goes, so the focus goes back to where it was asked for. On a phone that is the sheet itself: the button would show its hint, and the next Esc would only shut that.
+      const at = e.currentTarget;
+      (at.closest<HTMLElement>("[role=dialog]") ?? at.parentElement?.querySelector<HTMLElement>("[aria-haspopup=dialog]"))?.focus({ preventScroll: true });
+      onClose();
     }}>
       <Icon name="search" className="xs" />
       <input autoFocus aria-label={t`搜索对话`} placeholder={t`按标题或说过的话找`} value={words} onChange={(e) => onType(e.target.value)} />
@@ -411,67 +370,22 @@ function Find({ words, onType, onClose }: { words: string; onType: (words: strin
   );
 }
 /** 现在只看着哪些，点一下就不只看它了。 */
-const Only = ({ name, icon, onDrop }: { name: string; icon: IconName; onDrop: () => void }) => (
-  <button type="button" className="btn xs" aria-label={t`不再只看「${name}」`} title={t`不再只看「${name}」`} onClick={onDrop}><Icon name={icon} className="xs" /><span className="ell">{name}</span><Icon name="x" className="xs" /></button>
+const Only = ({ name, icon, n, onDrop }: { name: string; icon?: IconName; n?: number; onDrop: () => void }) => (
+  <Button size="xs" aria-label={t`不再只看「${name}」`} title={t`不再只看「${name}」`} onClick={onDrop}>{icon && <Icon name={icon} className="xs" />}<span className="ell">{name}</span>{n !== undefined && <span className="num">{n}</span>}<Icon name="x" className="xs" /></Button>
 );
 
-/** 上面那一排：按眼下怎么样筛。底下那块跟着选中的滑过去。等你和进行中写着有几件，没有也写 0；清单还没读到时先不写。 */
-function Filters({ filter, count, onPick }: { filter?: Filter; count?: (f: Filter) => number | undefined; onPick: (f: Filter) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<CSSProperties>();
-  const [moves, setMoves] = useState(false);
-  useLayoutEffect(() => {
-    const place = () => {
-      const on = box.current!.querySelector<HTMLElement>("[aria-pressed=true]");
-      if (!on) return setAt(undefined);
-      if (on.offsetWidth) setAt({ "--tw": `${on.offsetWidth}px`, "--th": `${on.offsetHeight}px`, "--tx": `${on.offsetLeft}px`, "--ty": `${on.offsetTop}px` } as CSSProperties);
-    };
-    place();
-    const room = new ResizeObserver(place);
-    for (const el of box.current!.querySelectorAll("button")) room.observe(el);
-    const id = requestAnimationFrame(() => setMoves(!reducedMotion()));
-    return () => {
-      room.disconnect();
-      cancelAnimationFrame(id);
-    };
-  }, [filter]);
-  return (
-    <div ref={box} className="seg lite sb-seg" role="group" aria-label={t`按状态筛选`} data-thumb-ready={!!at} data-animated={moves}>
-      <span className="sb-seg-thumb" aria-hidden="true" data-ready={!!at} style={at} />
-      {FILTERS.map(([f, name]) => {
-        const n = count?.(f);
-        return (
-          <button key={f} type="button" data-v={f} aria-pressed={f === filter} onClick={() => onPick(f)}>
-            <span className="sb-seg-lbl">{name}</span>
-            {n !== undefined && <span className="num" data-none={n === 0 || undefined}>{n}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 const deep = (d: number) => ({ "data-d": d, style: { "--d": d } as CSSProperties });
-/** 从上一层连下来的线。path 是正看着的那条在下面还是就是它，线加深。 */
-const guide = (kind: string, g: number, path?: boolean) => <i className={`guide ${kind}`} data-g={g} aria-hidden="true" style={{ "--g": g } as CSSProperties} data-path={path ? "" : undefined} />;
-function Elbow({ g, last, path }: { g: number; last: boolean; path: Path }) {
-  return (
-    <>
-      <svg className={`elbow ${last ? "end" : "mid"}`} viewBox="0 0 9 12" fill="none" data-g={g} aria-hidden="true" style={{ "--g": g } as CSSProperties} data-path={path === "to" ? "" : undefined}><path d={last ? "M 0.5 0 V 2.5 C 0.5 6.5 2.8 9 6.5 9 H 8" : "M 0.5 2 C 0.5 6.5 2.8 9 6.5 9 H 8"} /></svg>
-      {guide(last ? "up end" : "up", g, path !== "off")}
-      {!last && guide("tail", g, path === "by")}
-    </>
-  );
-}
-/** 正看着的在它下面，线从旁边过；就是它；不经过它。 */
-type Path = "by" | "to" | "off";
-const pathOf = (n: number, at: number): Path => (at < 0 || n > at ? "off" : n < at ? "by" : "to");
+/** 左边那一格：要他看的是实心点，在跑的是转着的环，有新结果的是绿点。别的不画，名字就够了。 */
+const Standing = ({ flag, mark, fresh }: { flag: Talk["mark"]; mark: Talk["mark"]; fresh: boolean }) => (
+  <span className="idtw" data-s={flag === "failed" ? "failed" : flag ? "waiting" : mark || (fresh ? "fresh" : undefined)} aria-hidden="true">{flag ? <Mark tone={flag === "failed" ? "bad" : "warn"} /> : mark === "running" ? <span className="hm-turn"><Mark tone="live" /></span> : mark === "held" ? <Mark tone="calm" dashed /> : fresh ? <Mark tone="good" /> : null}</span>
+);
 
 function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
   const stays = useStays(open, FOLDING);
   return <div className="sb-collapse" data-open={open} inert={!open}><div className="sb-collapse-inner"><div className="sb-flip">{stays && children}</div></div></div>;
 }
-const Chevron = ({ open, name }: { open: boolean; name: string }) => <button type="button" className="row-chev" data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
+/** 项目的箭头用它自己的颜色。 */
+const Chevron = ({ open, name, color }: { open: boolean; name: string; color?: string }) => <button type="button" className="row-chev" data-c={color} data-open={open} aria-label={open ? t`收起${name}` : t`展开${name}`} tabIndex={-1}><Icon name="chev" /></button>;
 
 /** 一组：项目、设备，或者一种状态。holds 是正看着的那条在里面。 */
 function Bunch({ g, runs, onRuns, place, talks, by, open, holds, drop, filing, color, onTurn, onRecolor, onBegin, children }: { g: Group; runs?: number; onRuns: () => void; /** 能拖着排的：正拖着的是不是它，要落在它的哪一边 */ place?: { id: string; held: boolean; line?: "before" | "after" }; talks: Talk[]; by: By; open: boolean; holds: boolean; /** 正拖着一条：能放这儿，就在它上面 */ drop?: "may" | "over"; /** 正把最近的对话往里归：看过几条，一共几条 */ filing?: { seen: number; of: number }; color: string; onTurn: () => void; onRecolor: (id: string, name: string, from: HTMLElement) => void; onBegin?: () => void; children: ReactNode }) {
@@ -481,17 +395,14 @@ function Bunch({ g, runs, onRuns, place, talks, by, open, holds, drop, filing, c
     e.stopPropagation();
     e.preventDefault();
     const from = e.currentTarget as HTMLElement;
-    onRecolor(g.id, g.name, from.matches("button") ? from : row.current!.querySelector(".hm-pd-b")!);
+    onRecolor(g.id, g.name, from.matches("button") ? from : row.current!.querySelector("[data-more]")!);
   };
-  const colorName = COLORS.find(([c]) => c === color)?.[1] ?? "";
   return (
     <div className="sb-ws-group" data-drop={drop && g.id} data-over={drop === "over" || undefined} data-place={place?.id} data-dragging={place?.held || undefined} data-line-at={place?.line}>
       <div ref={row} className="row ws" role="treeitem" {...deep(1)} data-node={g.key} title={by === "folder" ? g.id || undefined : undefined} aria-expanded={open} aria-level={1} aria-label={filing ? t`${g.name}，${talks.length} 条对话，正在归最近的对话` : waits && !open ? t`${g.name}，${talks.length} 条对话，${waits} 件等你` : t`${g.name}，${talks.length} 条对话`} onClick={(e) => (e.target as Element).closest("[data-begin], [data-more]") || onTurn()} onContextMenu={dotted ? hue : undefined}>
-        {open && guide("stem", 2, holds)}
         <span className="row-pill">
           <span className="ws-two"><span className="l1">
-            {dotted ? <button type="button" className="wim hm-pd-b" aria-haspopup="menu" aria-label={t`换「${g.name}」的颜色，现在是${colorName}`} title={t`换颜色`} tabIndex={-1} onClick={hue}><span className="hm-pd" data-c={color} aria-hidden="true" /></button>
-              : <span className="wim" aria-hidden="true">{by === "project" ? <span className="hm-pd" data-c="none" /> : by === "state" ? <span className="hm-stdot" data-s={g.id} /> : <Icon name={GROUP_ICON[by]!} />}</span>}
+            <Chevron open={open} name={g.name} color={dotted ? color : undefined} />
             <span className="n">{g.name}</span>
           </span></span>
           {waits > 0 && !open && by !== "state" && <span className="hm-gw">{t`等你 ${waits}`}</span>}
@@ -502,7 +413,6 @@ function Bunch({ g, runs, onRuns, place, talks, by, open, holds, drop, filing, c
             </button>
           ) : !(filing && !talks.length) && <span className="row-meta-slot"><span className="row-meta-in"><span className="meta ws-count h">{talks.length}</span></span></span>}
           {(dotted || onBegin) && <span className="hov"><span className="hov-in">{dotted && <button type="button" className="ibtn" data-more aria-haspopup="menu" aria-label={t`「${g.name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={hue}><Icon name="more" /></button>}{onBegin && <button type="button" className="ibtn" data-begin aria-label={t`在「${g.name}」里新建对话`} title={t`在「${g.name}」里新建对话`} tabIndex={-1} onClick={onBegin}><Icon name="plus" /></button>}</span></span>}
-          <Chevron open={open} name={g.name} />
         </span>
       </div>
       {/* 收起项目时，最近里正在读的那一条仍是续聊入口。 */}
@@ -539,17 +449,10 @@ interface Branches {
 const Ask = ({ name, open, onClick, children }: { name: string; open: boolean; onClick: (e: MouseEvent<HTMLElement>) => void; children?: ReactNode }) => (
   <span className="hov"><span className="hov-in">{children}<button type="button" className="ibtn" data-ask aria-haspopup="menu" aria-expanded={open} aria-label={t`「${name}」的更多操作`} title={t`更多`} tabIndex={-1} onClick={onClick}><Icon name="more" /></button></span></span>
 );
-/** 已读回复只露时间，完整状态仍在悬停说明和读屏名称里。 */
-function When({ children, at, status, replied }: { children: string; at?: number; status?: Talk["mark"]; replied?: boolean }) {
-  const time = at === undefined ? undefined : when(at);
-  return (
-    <span className="row-meta-slot"><span className="row-meta-in">
-      <span className="hm-when num" data-thread-state={status} title={time && `${children} · ${time}`}>
-        {replied ? <span className="hm-replied"><Reply size={12} aria-hidden="true" />{time}</span> : children}
-      </span>
-    </span></span>
-  );
-}
+/** 右边只写过了多久。怎么样了在左边的记号、悬停说明和读屏名称里。 */
+const When = ({ at, status, kind, children }: { at: number; status?: Talk["mark"]; /** What can be done with it is less than with the others */ kind?: string; children?: string }) => (
+  <span className="row-meta-slot"><span className="row-meta-in"><span className="hm-when num" data-thread-state={status} title={[children, when(at)].filter(Boolean).join(" · ")}>{kind && `${kind} · `}{ago(at)}</span></span></span>
+);
 /** 一条对话在清单里要写的那些。by 是按什么分的，按项目分时上面已经写着项目了。 */
 const rowOf = (talk: Talk, { by, current, colorOf, asking, onAsk, onPin }: Pick<Branches, "current" | "colorOf" | "asking" | "onAsk" | "onPin"> & { by?: By }) => ({
   talk, current: talk.id === current, where: talk.group ?? (by === "project" ? undefined : talk.project?.name), color: talk.group || !talk.project ? undefined : colorOf(talk.project.id), asking: talk.id === asking,
@@ -562,33 +465,29 @@ function Twigs({ recent, group, talks, first, by, current, only, colorOf, isOpen
   const all: Twig[] = recent ? talks.map((talk) => ({ key: talk.id, talks: [talk] })) : twigs(talks);
   const has = (twig: Twig) => twig.talks.some((x) => x.id === current);
   const list = more || (!recent && all.length <= first + 1) ? all : all.filter((twig, i) => i < first || has(twig) || (!recent && twig.talks.some((x) => active(x) || justFiled(x))));
-  const hidden = all.length - list.length, at = list.findIndex(has);
+  const hidden = all.length - list.length;
   const row = (talk: Talk) => rowOf(talk, { by, current, colorOf, asking, onAsk, onPin });
   return (
     <>
-      {list.map((twig, i) => {
-        const last = i === list.length - 1 && !hidden, path = pathOf(i, at);
-        if (!twig.topic) return <Leaf key={twig.key} depth={2} last={last} path={path} {...row(twig.talks[0])} />;
+      {list.map((twig) => {
+        if (!twig.topic) return <Leaf key={twig.key} depth={2} {...row(twig.talks[0])} />;
         const open = isOpen(twig), { topic } = twig, n = whole ? topic.n : twig.talks.length, state = together(twig.talks), flag = owedTogether(twig.talks), unread = twig.talks.some((x) => x.unread), latest = Math.max(...twig.talks.map((x) => x.at));
         const summary = flag === "wait" ? STATES.wait : flag === "failed" ? STATES.failed : state === "running" ? STATES.run
           : state === "held" ? twig.talks.find((talk) => talk.mark === state)?.status ?? ""
           : unread ? STATES.fresh : t`本轮已结束`;
-        const inner = twig.talks.findIndex((x) => x.id === current), about = (e: MouseEvent<HTMLElement>) => onAsk({ topic }, e);
+        const about = (e: MouseEvent<HTMLElement>) => onAsk({ topic }, e);
         return (
           <div key={twig.key} className="sb-agent-node" data-depth="2">
             <div className={"row agent has-kids" + (state === "running" ? " is-running" : "")} role="treeitem" {...deep(2)} data-node={twig.key} data-topic={topic.id} aria-expanded={open} aria-level={2} aria-current={(!!only && (topic.id === only || twig.talks.some((x) => x.id === only))) || undefined} aria-label={label(topic.title, summary, unread, t`${n} 条`)} title={topic.title} {...liftOf(twig.talks[0]!, topic.title)} onClick={() => onTurn(twig)} onContextMenu={about}>
-              <Elbow g={2} last={last} path={path} />
-              {open && guide("stem", 3, inner >= 0)}
               <span className="row-pill">
-                <span className="idtw" aria-hidden="true"><Mark icon="suites" state={open ? "" : flag} /></span>
+                {!open && (flag || unread || state === "running") ? <Standing flag={flag} mark={state} fresh={unread} /> : <span className="idtw"><Chevron open={open} name={topic.title} /></span>}
                 <span className="lbl"><span className="t">{topic.title}</span><span className="s">{t`${n} 条`}</span></span>
-                {open ? <When>{when(latest)}</When> : <When at={latest} status={flag || state}>{summary}</When>}
+                <When at={latest} status={open ? undefined : flag || state}>{open ? undefined : summary}</When>
                 <Ask name={topic.title} open={twig.key === asking} onClick={about} />
-                <Chevron open={open} name={topic.title} />
               </span>
             </div>
             <Collapse open={open}>
-              {twig.talks.map((talk, k) => <Leaf key={talk.id} depth={3} last={k === twig.talks.length - 1} path={pathOf(k, inner)} beside={last ? undefined : path === "by"} {...row(talk)} />)}
+              {twig.talks.map((talk) => <Leaf key={talk.id} depth={3} {...row(talk)} />)}
             </Collapse>
           </div>
         );
@@ -596,8 +495,7 @@ function Twigs({ recent, group, talks, first, by, current, only, colorOf, isOpen
       {hidden > 0 && (
         <div className="sb-agent-node" data-depth="2">
           <div className="row agent" role="treeitem" {...deep(2)} data-node={group + "+"} aria-level={2} aria-label={t`还有 ${hidden} 条`} onClick={onMore}>
-            <Elbow g={2} last path="off" />
-            <span className="row-pill"><span className="idtw" aria-hidden="true"><Icon name="more" /></span><span className="lbl"><span className="t hm-hid">{t`还有 ${hidden} 条`}</span></span></span>
+            <span className="row-pill"><span className="idtw" aria-hidden="true" /><span className="lbl"><span className="t hm-hid">{t`还有 ${hidden} 条`}</span></span></span>
           </div>
         </div>
       )}
@@ -607,19 +505,17 @@ function Twigs({ recent, group, talks, first, by, current, only, colorOf, isOpen
 
 const label = (name: string, status: string, unread: boolean, more = "") => [name, more, status, unread && status !== STATES.fresh && STATES.fresh].filter(Boolean).join(t`，`);
 
-/** 一条对话。整行是一个链接，中键能另开一页。置顶的在第一层，上面没有东西连下来，也就没有 path。 */
-function Leaf({ talk, depth, last = false, path, beside, current, where, color, asking, onAsk, onPin }: { talk: Talk; depth: 1 | 2 | 3; last?: boolean; path?: Path; beside?: boolean; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void; onPin?: () => void }) {
+/** 一条对话。整行是一个链接，中键能另开一页。 */
+function Leaf({ talk, depth, current, where, color, asking, onAsk, onPin }: { talk: Talk; depth: 1 | 2 | 3; current: boolean; where?: string; color?: string; asking: boolean; onAsk: (e: MouseEvent<HTMLElement>) => void; onPin?: () => void }) {
   const { id, title, mark, unread, outside } = talk, flag = owed(talk), pin = talk.pinned ? t`取消置顶` : t`置顶`;
   const status = flag === "failed" && talk.failed ? t`失败` : talk.status;
   return (
     <div className="sb-agent-node" data-depth={depth}>
       <div className={"row agent" + (depth === 3 ? " is-child" : "") + (mark === "running" ? " is-running" : "")} role="treeitem" {...deep(depth)} data-node={id} {...(outside ? { "data-outside": outside } : { "data-thread": id })} aria-level={depth} aria-current={current || undefined} aria-label={label(title, status, unread)} title={`${title}\n${[talk.note, talk.device, when(talk.at)].filter(Boolean).join(" · ")}`} {...liftOf(talk, title)} onContextMenu={outside ? undefined : onAsk}>
-        {beside !== undefined && guide("", 2, beside)}
-        {path && <Elbow g={depth} last={last} path={path} />}
         <span className="row-pill">
-          <span className="idtw" aria-hidden="true"><Mark harness={talk.harness} state={flag} /></span>
+          <Standing flag={flag} mark={mark} fresh={unread} />
           <span className="lbl"><span className="t">{title}</span>{where && <span className="s">{color && <span className="hm-pd is-xs" data-c={color} aria-hidden="true" />}<span className="ell">{where}</span></span>}</span>
-          <When at={talk.at} status={flag || mark} replied={talk.replied}>{status}</When>
+          <When at={talk.at} status={flag || mark} kind={outside && STATES.outside}>{status}</When>
           {!outside && <Ask name={title} open={asking} onClick={onAsk}>
             {onPin && <button type="button" className="ibtn" data-pin aria-label={talk.pinned ? t`取消置顶「${title}」` : t`置顶「${title}」`} title={pin} tabIndex={-1} onClick={onPin}><Icon name="pin" /></button>}
           </Ask>}

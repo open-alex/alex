@@ -10,7 +10,7 @@ import { fillLocalSlots, runBy, waits } from "./home.js";
 // Pressing stop in the conversation: what is stopped, what the page says
 // meanwhile, and what becomes of the words around it.
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const notice = (page) => page.locator("[data-system-notice]");
 const web = { "X-Alex-Web": "1" };
 const read = async (request, path) => (await request.get("/api/v1/" + path, { headers: web })).json();

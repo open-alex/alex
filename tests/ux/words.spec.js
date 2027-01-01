@@ -8,7 +8,7 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const answers = (page) => page.locator("[data-turn-answer]");
 const half = "手册分三章，第二";
 const say = async (page, text) => {
-  await page.locator("main textarea:visible").fill(text);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
   await button(page, "发送消息").click();
 };
 const begin = async (page, text) => {

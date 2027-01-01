@@ -123,7 +123,7 @@ export function WaitContext({
         <div className="text-[var(--ink-2)]">{w.early ? w.note : t`上次检查　${w.note}`}</div>
       )}
       {active && w.way && <div className="text-[var(--ink-2)]">{w.way}</div>}
-      {active && w.next_at && !compact && (
+      {active && w.next_at && (!compact || full) && (
         <div className="text-[12px] text-[var(--ink-3)]">
           {w.kind === "time"
             ? t`到点自动继续`

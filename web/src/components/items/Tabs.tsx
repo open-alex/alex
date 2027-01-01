@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { PackageOpen, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, type MissionDetail, type Product, type WorkResult } from "@/api/client";
+import { api, type MilestoneItem, type MissionDetail, type Product, type WorkResult } from "@/api/client";
 import { endedWaits, joinWaits } from "@/api/waits";
 import { MissionReply } from "@/components/MissionReply";
 import { Button, Go, Jump } from "@/components/kit/button";
@@ -22,12 +22,12 @@ import type { Item } from "@/lib/items";
 import { itemLine } from "@/lib/itemWords";
 import type { Review } from "@/components/items/useReview";
 import { clockTime, instructionSummary, isRepair, isWakePrompt, originalInstruction, stateName, waitTime, workCode } from "@/lib/workStatus";
-import { past } from "./kinds";
+import { kindOf, past } from "./kinds";
 import { Picker, ProductView } from "./Product";
 import { Rounds } from "./Rounds";
 import type { Dialogs, One } from "./One";
 
-export interface Part { it: One; open: (dialog: Dialogs) => void; item: Item; say: (words: string, product?: Product) => Promise<unknown>; go: (tab: string) => void }
+export interface Part { it: One; open: (dialog: Dialogs) => void; item: Item; say: (words: string, product?: Product) => Promise<unknown>; go: (tab: string) => void; /** Which of what was made is open */ picked?: string; pick: (id: string) => void }
 
 /** What is still missing, said by what was made itself. */
 function left(results: WorkResult[]) {
@@ -43,8 +43,8 @@ function left(results: WorkResult[]) {
   return out;
 }
 
-export function Out({ it, item, say, go }: Part) {
-  const { results, mission } = it, made = it.products, [picked, pick] = useState<string>(), at = made.find((p) => p.id === picked) ?? made[0];
+export function Out({ it, item, say, go, picked, pick }: Part) {
+  const { results, mission } = it, made = it.products, at = made.find((p) => p.id === picked) ?? made[0];
   const answer = mission?.latest_result, last = mission?.mailbox?.at(-1);
   if (it.reading) return <Reading of={it.reading} />;
   const now = made.filter((p) => !past(p)), checked = [...new Set(now.flatMap((p) => p.checked || []))], unchecked = [...new Set([...now.flatMap((p) => p.unchecked || []), ...[item.desk?.unchecked_note].filter((x): x is string => !!x)])], rest = left(results);
@@ -58,10 +58,15 @@ export function Out({ it, item, say, go }: Part) {
       {at ? (
         <Stack className="gap-5" data-result-page={results[0]?.id}>
           {made.length > 1 && <Picker of={made} at={at} onPick={(p) => pick(p.id)} />}
-          <ProductView key={at.id} product={at} named={made.length > 1} />
+          <ProductView key={at.id} product={at} named={made.length > 1} proves={standards?.items?.filter((x) => x.made?.some((p) => p.id === at.id)).map((x) => x.number)} onProves={() => go("check")} />
         </Stack>
       ) : answer ? null : <Empty icon={<PackageOpen />} title={t`还没有做出东西`} note={t`有了网页、代码、图片或结论，会先放在这里。`} action={item.thread ? <Go variant="secondary" to={"/c/" + item.thread}>{t`看做到哪了`}</Go> : undefined} />}
-      {summary.length > 0 && <Sec name={t`说明`} note={early && t`上线前写的，${waitTime(early)}`} bare>{summary.map((words, i) => <Text key={i} block data-summary className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{words}</Text>)}</Sec>}
+      {results.length > 1 && (
+        <Sec name={t`各项成果`} note={t`${results.length} 项`}>
+          {results.map((r) => { const first = r.products.find((p) => !past(p)) ?? r.products[0]; return <Row key={r.id} title={r.title} note={r.summary || undefined} lead={<Mark tone={first && first.id === at?.id ? "info" : "calm"} />} value={r.products.length > 1 && t`${r.products.length} 样`} onOpen={first && (() => pick(first.id))} opens={t`看「${r.title}」`} />; })}
+        </Sec>
+      )}
+      {summary.length > 0 && results.length < 2 && <Sec name={t`说明`} note={early && t`上线前写的，${waitTime(early)}`} bare>{summary.map((words, i) => <Text key={i} block data-summary className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{words}</Text>)}</Sec>}
       {answer && <Answer last={last} text={answer} name={at ? t`最近的回复` : t`结果`} />}
       {(at || checked.length > 0 || unchecked.length > 0 || standards) && (
         <Sec name={t`靠得住吗`}>
@@ -109,24 +114,33 @@ const facts = (data: MissionDetail) => {
   const note = !delivery ? t`Hub 未返回交付记录。` : delivery.steps ? "" : completed ? delivery.ended || t`没有独立检查记录，是你看过以后点的完成。` : answered ? t`它给了结果，没有另外检查过。你看过没问题，就点「验收并完成」。` : "";
   return { title, note, good: completed && !!delivery?.verified };
 };
-export function Verify({ it, open, item, review: r }: Part & { review?: Review }) {
+/** What a criterion rests on. Each opens where it is shown in full. */
+const Made = ({ of, onOpen }: { of?: MilestoneItem["made"]; onOpen: (id: string) => void }) => !of?.length ? null : (
+  <Flex wrap data-made className="gap-1.5 pt-1.5">
+    {of.map((p) => <Button key={p.id} className="h-auto min-h-7 max-w-full min-w-0 py-1 font-normal" title={p.title} onClick={() => onOpen(p.id)}><Text size="xs" tone="soft" className="shrink-0">{kindOf(p).name}</Text><Text size="xs" clip>{p.title}</Text><Text size="xs" tone="faint" className="shrink-0">{productState(p).text}</Text></Button>)}
+  </Flex>
+);
+export function Verify({ it, open, item, go, pick, review: r }: Part & { review?: Review }) {
   const { mission } = it, standards = it.standards, made = mission && facts(mission), checks = mission?.delivery?.checklist ?? item.ops.find((op) => op.item.evidence?.length)?.item.evidence ?? [];
   const last = mission?.mailbox?.at(-1), repair = isRepair(last) && !r?.closed, tasks = mission?.tasks ?? [], ended = tasks.filter((x) => x.Status === "done" || x.Status === "failed").length;
   if (it.reading) return <Reading of={it.reading} />;
+  const show = (id: string) => { pick(id); go("out"); };
+  const goal = mission?.revisions?.at(-1)?.Goal;
   return (
     <>
+      {goal && <Sec name={t`目标`} bare><Text block data-goal className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{goal}</Text></Sec>}
       <Stack data-mission-review={mission && r ? mission.mission.ID : undefined} data-milestone-evidence={standards ? "" : undefined}>
         <Sec name={t`完成标准`} note={[standards && t`${standards.count}/${standards.total} 条有证据`, r && r.criteria.length > 0 && t`你已核对 ${r.checked.length} / ${r.criteria.length}`].filter(Boolean).join(" · ") || undefined}
           acts={r && !r.closed && <Button onClick={() => open("revise")}>{t`改标准`}</Button>}>
           {r ? r.criteria.map((text, i) => {
             const proof = standards?.items?.[i], on = r.checked.includes(i), bad = r.failed.includes(i);
             return (
-              <Row key={i} title={text} note={<Proof item={proof} bare={!standards} />}
+              <Row key={i} title={text} note={<><Proof item={proof} bare={!standards} /><Made of={proof?.made} onOpen={show} /></>}
                 lead={it.mine ? <Checkbox label={text} checked={on} disabled={r.closed || r.locked} onChange={(to) => r.pass(i, to)} /> : <Mark tone={on ? "good" : "calm"} value={on ? 1 : undefined} dashed={!on} />}
                 value={on ? t`你核对过` : bad ? <Text size="xs" tone="bad">{t`要修改`}</Text> : undefined}
                 control={[it.mine && r.canReturn && !on && <Button aria-label={bad ? t`取消标记：${text}` : t`标为需修改：${text}`} aria-pressed={bad} disabled={r.blocked} onClick={() => r.select(i)}>{bad ? t`取消标记` : t`标为需修改`}</Button>]} />
             );
-          }) : standards?.items?.map((x) => <Row key={x.number} title={x.text} note={<Proof item={x} />} lead={<Mark {...x.evidence ? { tone: "good" as const, value: 1 } : { tone: "warn" as const }} />} value={x.evidence ? t`有证据` : t`缺证据`} />)}
+          }) : standards?.items?.map((x) => <Row key={x.number} title={x.text} note={<><Proof item={x} /><Made of={x.made} onOpen={show} /></>} lead={<Mark {...x.evidence ? { tone: "good" as const, value: 1 } : { tone: "warn" as const }} />} value={x.evidence ? t`有证据` : t`缺证据`} />)}
           {!(r ? r.criteria.length : standards?.items?.length) && <Row title={t`没有单列标准`} note={r ? t`未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。` : standards ? t`执行器自述 ${standards.count}/${standards.total} 条有证据` : t`按你说的那句话核对就行。`} lead={<Mark tone="calm" dashed />} />}
         </Sec>
         {r && it.mine && (
@@ -158,7 +172,7 @@ export function Verify({ it, open, item, review: r }: Part & { review?: Review }
     </>
   );
 }
-const Proof = ({ item, bare }: { item?: { evidence?: string; reason?: string }; bare?: boolean }) => bare || !item ? null : <Text size="xs" tone={item.evidence ? "soft" : "warn"} block className="[overflow-wrap:anywhere]">{item.evidence || item.reason || t`未提供证据`}</Text>;
+const Proof = ({ item, bare }: { item?: MilestoneItem; bare?: boolean }) => bare || !item ? null : <Text size="xs" tone={item.evidence ? "soft" : "warn"} block className="[overflow-wrap:anywhere]">{item.evidence || item.reason || (item.lost ? t`登记过的成果已经换掉、作废或没上线，要重新交证据` : t`未提供证据`)}</Text>;
 
 const tone = (status: string) => ["done"].includes(status) ? { tone: "good" as const, value: 1 } : ["failed"].includes(status) ? { tone: "bad" as const } : ["needs_review", "blocked", "waiting_approval"].includes(status) ? { tone: "warn" as const } : ["in_flight", "running"].includes(status) ? { tone: "live" as const } : { tone: "calm" as const, dashed: true };
 const mailState = (m: Mail) => m.reply_message_id && m.status === "done" ? t`有结果` : stateName(m.status);

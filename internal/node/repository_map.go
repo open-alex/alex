@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/url"
 	"os"
@@ -169,7 +170,11 @@ const mapPatience = 75 * time.Second
 
 func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDirs) protocol.RepositoryInventory {
 	var out protocol.RepositoryInventory
-	roots, e := projectRoots(dir)
+	roots, e := inTime(ctx, folderPatience, func() ([]string, error) { return projectRoots(dir) })
+	if errors.Is(e, os.ErrDeadlineExceeded) {
+		out.Problem = directoryError(e).Error()
+		return out
+	}
 	if e != nil {
 		out.Problem = say.T("本机未授权项目目录")
 		return out
@@ -183,6 +188,7 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 	extras := map[string]protocol.RepositoryIdentity{}
 	// A device with years of conversations takes long to go through them. The
 	// repositories are found without.
+	begun := time.Now()
 	talked := make(chan map[string]int, len(queries))
 	for _, q := range queries {
 		go func() {
@@ -191,7 +197,10 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 			talked <- history.Dirs(ctx, time.Now().AddDate(0, 0, -q.Days))
 		}()
 	}
-	scans := make([]protocol.RepoScan, len(roots))
+	scans, closed := make([]protocol.RepoScan, len(roots)), make([]bool, len(roots))
+	// Directories that give no answer. Nothing below them is asked for, or each of the
+	// conversations held there would wait again.
+	var silent []string
 	walking, stop := context.WithTimeout(ctx, mapPatience*2/3)
 	defer stop()
 	for i, base := range roots {
@@ -203,15 +212,34 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 		}
 		var e error
 		if scans[i], e = scanRepositories(walking, dir, from); e != nil && walking.Err() == nil {
-			out.Skipped++
+			scans[i].Skipped = 1
+			closed[i] = base != everything
 		}
+		silent = append(silent, scans[i].Silent...)
 	}
+	late := time.After(max(folderPatience, time.Until(begun.Add(mapPatience/2+folderPatience))))
 	for _, q := range queries {
-		for cwd, n := range <-talked {
+		var said map[string]int
+		select {
+		case said = <-talked:
+		case <-late:
+			out.Limited = true
+		}
+		for cwd, n := range said {
 			if withinProjectRoot(roots, cwd) == "" {
 				out.Outside += n
-				if q.DiscoveryOnce && len(extras) < 500 && ctx.Err() == nil {
-					if info, ok := sessionRepoMetadata(cwd); ok {
+				if q.DiscoveryOnce && len(extras) < 500 && ctx.Err() == nil && withinProjectRoot(silent, cwd) == "" {
+					info, err := inTime(ctx, folderPatience, func() (protocol.RepositoryIdentity, error) {
+						info, ok := sessionRepoMetadata(cwd)
+						if !ok {
+							return info, os.ErrNotExist
+						}
+						return info, nil
+					})
+					if errors.Is(err, os.ErrDeadlineExceeded) {
+						silent = append(silent, cwd)
+					}
+					if err == nil {
 						info.Sessions = extras[info.Path].Sessions + n
 						extras[info.Path] = info
 					}
@@ -224,12 +252,6 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 	visited := map[string]bool{}
 	at := map[string]int{} // in out.Copies
 	for i, base := range roots {
-		root, e := os.OpenRoot(base)
-		if e != nil {
-			out.Skipped++
-			continue
-		}
-		out.Roots++
 		scan := scans[i]
 		out.Limited = out.Limited || scan.Limited
 		out.Skipped += scan.Skipped
@@ -238,41 +260,53 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 				out.Unread = append(out.Unread, dir)
 			}
 		}
+		if closed[i] {
+			continue
+		}
+		open := openRoot
+		root, e := inTime(ctx, folderPatience, func() (*os.Root, error) { return open(base) })
+		if e != nil {
+			out.Skipped++
+			continue
+		}
+		out.Roots++
 		candidates := append(scan.Paths, scan.Worktrees...)
 		for p := range refs {
-			if withinProjectRoot([]string{base}, p) == "" || base == everything && passing(p) {
+			if withinProjectRoot([]string{base}, p) == "" || base == everything && passing(p) || withinProjectRoot(silent, p) != "" || ctx.Err() != nil {
 				continue
 			}
-			for cwd := filepath.Clean(p); ; cwd = filepath.Dir(cwd) {
-				rel, err := filepath.Rel(base, cwd)
-				if err != nil || !filepath.IsLocal(rel) {
-					break
-				}
-				if _, err = root.Lstat(filepath.Join(rel, ".git")); err == nil {
-					candidates = append(candidates, cwd)
-					break
-				}
-				if cwd == base || cwd == filepath.Dir(cwd) {
-					break
-				}
+			at, err := inTime(ctx, folderPatience, func() (string, error) { return repositoryAbove(root, base, p), nil })
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				silent = append(silent, p)
+			}
+			if at != "" {
+				candidates = append(candidates, at)
 			}
 		}
 		for _, path := range candidates {
-			if visited[path] {
+			if visited[path] || withinProjectRoot(silent, path) != "" {
 				continue
 			}
 			if len(out.Copies) >= mostRepositories || ctx.Err() != nil {
 				out.Limited = true
 				break
 			}
-			info, ok := repoInfo(root, base, path)
-			if !ok {
+			info, err := inTime(ctx, folderPatience, func() (protocol.RepositoryIdentity, error) {
+				info, ok := repoInfo(root, base, path)
+				if !ok {
+					return info, os.ErrInvalid
+				}
+				if rel, err := filepath.Rel(base, path); err == nil && filepath.IsLocal(rel) {
+					collectManifestFacts(root, rel, &info)
+				}
+				return info, nil
+			})
+			if err != nil {
+				if errors.Is(err, os.ErrDeadlineExceeded) {
+					silent = append(silent, path)
+				}
 				out.Skipped++
 				continue
-			}
-			rel, err := filepath.Rel(base, path)
-			if err == nil && filepath.IsLocal(rel) {
-				collectManifestFacts(root, rel, &info)
 			}
 			visited[path] = true
 			at[path] = len(out.Copies)
@@ -301,11 +335,28 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 		}
 		out.Copies = append(out.Copies, c)
 	}
+	out.Limited = out.Limited || len(silent) > 0
 	sort.Slice(out.Copies, func(i, j int) bool { return out.Copies[i].Path < out.Copies[j].Path })
 	if ctx.Err() != nil {
 		out.Problem = say.T("扫描超时")
 	}
 	return out
+}
+
+// repositoryAbove is the working directory that one belongs to, or nothing.
+func repositoryAbove(root *os.Root, base, dir string) string {
+	for cwd := filepath.Clean(dir); ; cwd = filepath.Dir(cwd) {
+		rel, err := filepath.Rel(base, cwd)
+		if err != nil || !filepath.IsLocal(rel) {
+			return ""
+		}
+		if _, err = root.Lstat(filepath.Join(rel, ".git")); err == nil {
+			return cwd
+		}
+		if cwd == base || cwd == filepath.Dir(cwd) {
+			return ""
+		}
+	}
 }
 
 // temporary is where programs put what they do not keep.

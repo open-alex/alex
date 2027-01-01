@@ -88,7 +88,7 @@ func TestTheWholeAnswerBeginsBeforeHeCutIn(t *testing.T) {
 	third := air.dispatched(3)
 	air.cutIn(third, "一月的开过了，", tells("也看二月"))
 	air.says(third, "last", "二月的还")
-	air.fails(third, domain.ErrAPI5xx, "503")
+	air.fails(third, domain.ErrNotRun, "exit 1")
 	waitForCondition(t, 5*time.Second, func() bool { rows := timelineOf(t, h, "").Rows; return rows[len(rows)-1].Kind == "failed" }, "it to break off")
 	wantWhole(t, h, "也看二月", "二月的还", "一月的开过了，")
 	wantWhole(t, h, "核对账单", "都对得上")

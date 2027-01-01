@@ -1,4 +1,4 @@
-import { showAll } from "./sidebar.js";
+import { showAll, counts } from "./sidebar.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
@@ -76,7 +76,7 @@ for (const width of [1440, 390]) {
     try {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill("逐组核对清单，整理成表格");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("逐组核对清单，整理成表格");
       await page.getByRole("button", { name: "发送消息" }).click();
       const turn = await device.turn();
       const pane = page.locator("[data-talk]");
@@ -126,7 +126,7 @@ for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       if (width === 1440) await showAll(page);
-      await page.locator("main textarea:visible").fill("逐组核对清单");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("逐组核对清单");
       await page.getByRole("button", { name: "发送", exact: true }).click();
       const turn = await device.turn();
       checkGroups(turn);
@@ -136,11 +136,10 @@ for (const width of [1440, 390]) {
       turn.writes(result);
       await expect(card).toContainText(result);
       const task = page.locator("#hm-threads [data-thread]").filter({ hasText: "逐组核对清单" });
-      const running = page.locator('.sb-seg [data-v="run"] .num');
-      const panel = page.locator("[data-work-panel] [data-doing-card]");
+      const panel = page.locator("[data-work-panel] [data-item-group=doing]");
       if (width === 1440) {
         await expect(task).toHaveClass(/is-running/);
-        await expect(running, "左栏写着有几件在做").toHaveText("1");
+        await counts(page, "进行中", 1, "左栏写着有几件在做");
         await expect(panel).toContainText("逐组核对清单");
       }
       await page.evaluate((words) => {
@@ -160,10 +159,10 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => { cancelAnimationFrame(window.filming); return window.lost; }), "换过去时结论一帧都不没").toBe(0);
       await capture(page, "compact");
       if (width === 1440) {
-        await expect(panel).toContainText("没有在做的");
+        await expect(panel, "没有在做的，这一组就收走").toHaveCount(0);
         await expect(task, "总台答完后左栏不应再等整页刷新").toHaveAttribute("title", /已回复/, { timeout: 450 });
         await expect(task).not.toHaveClass(/is-running/);
-        await expect(running, "做完了写 0").toHaveText("0");
+        await counts(page, "进行中", 0, "做完了写 0");
       }
     } finally {
       device.leave();

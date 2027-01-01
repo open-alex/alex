@@ -2,7 +2,11 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api, type RouteQuestion, type SendChatResult } from "@/api/client";
-import { Spin } from "@/components/look/Fold";
+import { Small } from "@/components/home/Failed";
+import { Button, Spinner } from "@/components/kit/button";
+import { Pick } from "@/components/kit/form";
+import { Flex, Stack, Text } from "@/components/kit/layout";
+import { Panel, Row, Rows } from "@/components/kit/parts";
 import { Icon } from "@/components/look/Icon";
 
 /** Alex 没听准的话都留在这里，刷新、换设备都还在，选了才办。只有最近一句摊开，早先的收成一行；本人接着说了别的，最近这句也收起。 */
@@ -48,50 +52,34 @@ function Question({ q, onPicked }: { q: RouteQuestion; onPicked: (res: SendChatR
       for (const key of ["routeQuestions", "threads", "status", "timeline"]) void qc.invalidateQueries({ queryKey: [key] });
     },
   });
-  const busy = pick.isPending;
-  const split = q.parts?.length;
-  const pending = q.parts?.some((part) => part.sent);
+  const busy = pick.isPending, pending = q.parts?.some((part) => part.sent);
+  const choose = (choice: string) => !busy && pick.mutate(choice);
   return (
-    <div ref={box} role="region" aria-label={split ? t`分开做吗？${q.said}` : t`没听准：${q.said}`} data-route-question className="companion-vrow">
-      <article className="companion-msg is-companion">
-        <div className="companion-msg-companion-col">
-          <div className="companion-msg-companion-lead">
-            <div className="companion-msg-overline hm-over"><span className="hm-ansof"><Icon name="reply" className="xs" /><span className="ell">「{q.said}」</span></span></div>
-            <div className="companion-msg-row is-companion"><div className="companion-msg-bubble" data-intent="question"><div className="companion-msg-body prose-a"><div className="md"><p>{q.text}</p>
-              {split && <ol>
-                {q.parts!.map((part, i) => {
-                  const other = q.parts![1 - i].choice.replace(/^stop_/, "say_");
-                  const options = q.destinations?.filter((o) => o.choice === "say_new" || o.choice !== other) ?? [];
-                  const current = options.some((o) => o.choice === part.choice);
-                  const canChange = !part.sent && !part.choice.startsWith("stop_") && options.some((o) => o.choice !== part.choice);
-                  const number = i + 1;
-                  return <li key={i}>
-                    <span data-split-part className="whitespace-pre-wrap break-words">{part.text}</span>
-                    {canChange ? (
-                      <select aria-label={t`第 ${number} 件的去向`} value={part.choice} disabled={busy}
-                        title={part.label}
-                        className="my-1 block min-h-9 max-sm:min-h-[40px] max-sm:text-[16px] w-full min-w-0 max-w-full truncate rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px] text-[var(--ink)]"
-                        onChange={(e) => pick.mutate({ part: number, to: e.target.value })}>
-                        {!current && <option value={part.choice} disabled>{part.label}</option>}
-                        {options.map((o) => <option key={o.choice} value={o.choice}>{o.label}</option>)}
-                      </select>
-                    ) : <div className="hm-sub">{part.sent && t`已发送 · `}{part.label}</div>}
-                  </li>;
-                })}
-              </ol>}
-            </div></div></div></div>
-          </div>
-          <div className="companion-choice-row" role="group" aria-label={t`选一件`}>
-            {q.options.map((o) => (
-              <button key={o.choice} type="button" className="companion-choice-pill" disabled={busy} aria-pressed={busy && pick.variables === o.choice} onClick={() => pick.mutate(o.choice)}>
-                {busy && pick.variables === o.choice && <Spin />}<span>{o.label}</span>
-              </button>
-            ))}
-            <button type="button" className="companion-choice-pill is-alt" disabled={busy} onClick={() => pick.mutate("")}><span>{pending ? t`剩下的不发了` : t`不发了`}</span></button>
-          </div>
-          {pick.isError && <p role="alert" className="hm-note hm-bad">{pick.error.message}</p>}
-        </div>
-      </article>
-    </div>
+    <Stack ref={box} className="kit w-full scroll-mb-4">
+      <Panel title={q.text} note={t`你说的：「${q.said}」`} label={q.parts?.length ? t`分开做吗？${q.said}` : t`没听准：${q.said}`} hooks={{ "data-route-question": "" }}
+        foot={<Flex wrap role="group" aria-label={t`选一件`} className="gap-1.5">
+          {q.parts && q.options.map((o, n) => <Button key={o.choice} variant={n ? "secondary" : "primary"} disabled={busy} loading={busy && pick.variables === o.choice} onClick={() => choose(o.choice)}>{o.label}</Button>)}
+          <Button variant="ghost" disabled={busy} loading={busy && pick.variables === ""} onClick={() => choose("")}>{pending ? t`剩下的不发了` : t`不发了`}</Button>
+        </Flex>}>
+        {q.parts ? <Rows label={t`这句话里的几件事`}>{q.parts.map((_, i) => <PartRow key={i} q={q} i={i} busy={busy} onTurn={(to) => pick.mutate({ part: i + 1, to })} />)}</Rows>
+          : <Rows label={t`选一件`}>{q.options.map((o) => <Row key={o.choice} title={o.label} value={busy && pick.variables === o.choice && <Spinner />} onOpen={() => choose(o.choice)} />)}</Rows>}
+        {pick.isError && <Small bad>{pick.error.message}</Small>}
+      </Panel>
+    </Stack>
+  );
+}
+
+/** 拆开的一件：原话的这一段，交给哪条对话。还没发出去的能改。 */
+function PartRow({ q, i, busy, onTurn }: { q: RouteQuestion; i: number; busy: boolean; onTurn: (to: string) => void }) {
+  const part = q.parts![i], number = i + 1;
+  const other = q.parts![1 - i].choice.replace(/^stop_/, "say_");
+  const options = q.destinations?.filter((o) => o.choice === "say_new" || o.choice !== other) ?? [];
+  const canChange = !part.sent && !part.choice.startsWith("stop_") && options.some((o) => o.choice !== part.choice);
+  const of = options.map((o) => ({ value: o.choice, label: o.label }));
+  return (
+    <Row title={<Text data-split-part="" className="whitespace-pre-wrap break-words">{part.text}</Text>}
+      note={canChange ? undefined : <Text size="xs" tone="soft" data-split-to="">{part.sent && t`已发送 · `}{part.label}</Text>}
+      control={[canChange && <Pick label={t`第 ${number} 件的去向`} value={part.choice} disabled={busy} onChange={onTurn}
+        of={of.some((o) => o.value === part.choice) ? of : [{ value: part.choice, label: part.label, disabled: true }, ...of]} />]} />
   );
 }

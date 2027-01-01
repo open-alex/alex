@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 
@@ -19,6 +21,8 @@ type begun struct {
 	assets []string
 	mark   int64 // the last step its session took before
 	goesOn bool  // it was taken over with something done already, which only that note tells
+	// unanswered is why Alex breaks it off itself, see leaveUnanswered.
+	unanswered string
 }
 
 // A family shares its account across machines. Remember the whole chain for
@@ -196,6 +200,13 @@ func successor(ctx context.Context, h *Hub, th domain.Thread, sess domain.Sessio
 			err = ErrNoCapable // that history is on the other device
 		}
 		return node, cand, "", "", err
+	}
+	if sess.Tier == "" { // he named it, and the others are those of the default tier
+		if held, err := h.store.GetSystemState(ctx, historyThread(th.ID)); held != "" {
+			return node, cand, "", "", ErrNoCapable // not everyone can be held to reading the history, see readersLimit
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return node, cand, "", "", err
+		}
 	}
 	acts, err := input.actions(ctx, h)
 	if err != nil {

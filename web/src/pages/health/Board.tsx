@@ -18,7 +18,7 @@ const toneOf = (level: number): Tone => level === 2 ? "bad" : level === 1 ? "war
 const MOST = 4;
 
 /** 每台设备一条线的那张最宽，其余四张一样大：宽屏两排，窄一点三排，手机一列。 */
-const CHARTS = "grid-cols-3 gap-x-8 gap-y-6 max-xl:grid-cols-2 max-md:grid-cols-1";
+const CHARTS = "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_336px] gap-x-12 gap-y-6 max-xl:grid-cols-2 max-xl:gap-x-8 max-md:grid-cols-1";
 const HUES = 5;
 
 type Metric = "ask" | "write" | "load" | "work" | "mail";

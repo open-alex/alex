@@ -7,10 +7,9 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
-#. placeholder {0}: commandSummary.failed
-#: src/components/chat/WorktreeDrawer.tsx
-msgid " / {0} 失败"
-msgstr " / {0} failed"
+#: src/components/shell/Frame.tsx
+msgid " · 缓存 {kept}%"
+msgstr " · {kept}% cached"
 
 #: src/pages/settings/skills.tsx
 msgid "---\n"
@@ -52,10 +51,9 @@ msgstr ". Missing evidence for {missing}"
 msgid "，这里列出前 {MOST} 个，写几个字缩小范围"
 msgstr ". The first {MOST} are listed, type to narrow it down"
 
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
+#: src/components/chat/ChangesView.tsx
 #: src/components/items/Asks.tsx
+#: src/components/items/Product.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryChange.tsx
 #: src/components/nodes/RepositoryScanDialog.tsx
@@ -75,7 +73,7 @@ msgstr ", "
 msgid "；"
 msgstr ", "
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "。"
 msgstr ". "
 
@@ -152,7 +150,6 @@ msgstr "{0} · taken over with new instructions; the original condition never fi
 
 #. placeholder {0}: ask.by
 #. placeholder {1}: ask.group
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "{0} · 群「{1}」"
 msgstr "{0} · group “{1}”"
@@ -181,9 +178,10 @@ msgstr "{0} of {1} standards have evidence"
 msgid "{0} token"
 msgstr "{0} tokens"
 
+#. placeholder {0}: given.length
 #. placeholder {0}: list.length
 #. placeholder {0}: mission.tasks.length
-#. placeholder {0}: networks.length
+#: src/components/chat/TalkInfo.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/models/TierSheet.tsx
 #: src/pages/settings/botPicks.tsx
@@ -238,11 +236,6 @@ msgstr "{0} commits are only here and not pushed"
 msgid "{0} 个插件"
 msgstr "{0} plugins"
 
-#. placeholder {0}: files.length
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "{0} 个改动文件"
-msgstr "{0, plural, one {{0} changed file} other {{0} changed files}}"
-
 #. placeholder {0}: op.files.length
 #: src/components/items/Tabs.tsx
 msgid "{0} 个文件"
@@ -269,11 +262,6 @@ msgstr "{0} models"
 #: src/components/nodes/RepositoryView.tsx
 msgid "{0} 个目录"
 msgstr "{0, plural, one {{0} directory} other {{0} directories}}"
-
-#. placeholder {0}: allAttachments.length
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "{0} 个附件"
-msgstr "{0, plural, one {{0} attachment} other {{0} attachments}}"
 
 #. placeholder {0}: r.projects.length
 #. placeholder {0}: repo.projects.length
@@ -371,6 +359,11 @@ msgstr "Resumes after {0}"
 msgid "{0} 启用状态"
 msgstr "{0} on/off"
 
+#. placeholder {0}: flows.length
+#: src/components/chat/TalkInfo.tsx
+msgid "{0} 处，都做完了"
+msgstr "{0} parts, all done"
+
 #. placeholder {0}: Math.floor(hours / 24)
 #: src/lib/workStatus.ts
 msgid "{0} 天"
@@ -448,15 +441,18 @@ msgstr "Running totals from {0} dropped {1} time(s), and counting went on from t
 msgid "{0} 放好 · {1} · {2}"
 msgstr "Placed {0} · {1} · {2}"
 
+#. placeholder {0}: Math.floor(minutes / 60)
+#: src/components/shell/twigs.ts
+msgid "{0} 时"
+msgstr "{0} h"
+
 #. placeholder {0}: topic.n
 #: src/components/topics/TopicName.tsx
 msgid "{0} 条"
 msgstr "{0, plural, one {{0} chat} other {{0} chats}}"
 
 #. placeholder {0}: th.topic.n
-#. placeholder {0}: topic.n
 #. placeholder {0}: topic?.n ?? 1
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicBar.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0} 条对话"
@@ -508,10 +504,20 @@ msgstr "{0} acceptance criteria not checked"
 msgid "{0} 查还是改"
 msgstr "Whether {0} reads or changes"
 
+#. placeholder {0}: r.products.length
+#: src/components/items/Tabs.tsx
+msgid "{0} 样"
+msgstr "{0} items"
+
 #. placeholder {0}: history.length
 #: src/components/items/Tabs.tsx
 msgid "{0} 次"
 msgstr "{0} times"
+
+#. placeholder {0}: toolRuns.length
+#: src/components/chat/TalkInfo.tsx
+msgid "{0} 步"
+msgstr "{0} steps"
 
 #. placeholder {0}: s.unread
 #: src/components/MeetPortrait.tsx
@@ -604,15 +610,15 @@ msgstr "sampled {0}"
 msgid "{0} 采样，Alex 版本 {1}，最近启动 {2}："
 msgstr "Sampled {0}, Alex version {1}, last started {2}:"
 
+#. placeholder {0}: results.length
+#: src/components/items/Tabs.tsx
+msgid "{0} 项"
+msgstr "{0} results"
+
 #. placeholder {0}: s.Rules.length
 #: src/pages/settings/personal.tsx
 msgid "{0} 项委托"
 msgstr "{0} delegations"
-
-#. placeholder {0}: buttons.length
-#: src/components/home/DeskList.tsx
-msgid "{0} 项操作"
-msgstr "{0} actions"
 
 #. placeholder {0}: harnessDisplayName(harness)
 #: src/components/models/ExecSheet.tsx
@@ -656,8 +662,6 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}, {1} chats, sorting recent chats"
 
 #. placeholder {0}: own.filing.now.name
-#. placeholder {0}: project.name
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}, filed by Alex"
@@ -914,6 +918,10 @@ msgstr "{fresh} new"
 msgid "{from} 00:00 至 {through}，按 Hub 当地时间"
 msgstr "From {from} 00:00 to {through}, Hub local time"
 
+#: src/components/chat/TalkInfo.tsx
+msgid "{going} 处在做"
+msgstr "{going} in progress"
+
 #: src/components/nodes/RepositoryView.tsx
 msgid "{granted} 个已授权"
 msgstr "{granted} allowed"
@@ -959,6 +967,10 @@ msgstr "{min} min"
 #: src/components/chat/Composer.tsx
 msgid "{min} 分钟前"
 msgstr "{min}m ago"
+
+#: src/components/shell/twigs.ts
+msgid "{minutes} 分"
+msgstr "{minutes} min"
 
 #: src/lib/workStatus.ts
 #: src/pages/health/Daily.tsx
@@ -1016,6 +1028,10 @@ msgstr "{n, plural, one {# day} other {# days}}"
 #: src/components/shell/Tree.tsx
 msgid "{n} 条"
 msgstr "{n, plural, one {{n} chat} other {{n} chats}}"
+
+#: src/components/home/Now.tsx
+msgid "{n} 样"
+msgstr "{n} to decide"
 
 #: src/lib/itemWords.ts
 msgid "{n} 样要你定"
@@ -1089,14 +1105,10 @@ msgstr "{name}: more actions"
 msgid "{name}，第 {0} 个"
 msgstr "{name}, number {0}"
 
-#: src/pages/OverviewPage.tsx
-msgid "{name}："
-msgstr "{name}: "
-
 #. placeholder {0}: diff.why[name]
 #. placeholder {0}: image.words
+#: src/components/chat/ChangesView.tsx
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/WorktreeDrawer.tsx
 msgid "{name}：{0}"
 msgstr "{name}: {0}"
 
@@ -1204,7 +1216,7 @@ msgstr "{0} of {span} minutes"
 msgid "{steps} 步"
 msgstr "{steps} steps"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/pages/ChatPage.tsx
 msgid "{stopping}停下以后，这里给出终端命令。"
 msgstr "{stopping} The terminal command appears here once it has stopped."
@@ -1220,6 +1232,10 @@ msgstr "Expires in {time}, works once"
 #: src/components/kit/parts.tsx
 msgid "{title}，更多操作"
 msgstr "{title}: more actions"
+
+#: src/pages/OverviewPage.tsx
+msgid "{title}："
+msgstr "{title}: "
 
 #: src/components/Meet.tsx
 msgid "{until} 前有效，不点就不看"
@@ -1262,6 +1278,12 @@ msgstr "{yes} devices report support, {unknown} unverified"
 msgid "《{0}》 · {1} 条"
 msgstr "“{0}” · {1, plural, one {{1} chat} other {{1} chats}}"
 
+#. placeholder {0}: topic.title
+#. placeholder {1}: topic.n
+#: src/components/topics/TopicMenu.tsx
+msgid "《{0}》，{1} 条"
+msgstr "“{0}”, {1} conversations"
+
 #. placeholder {0}: thread.title
 #: src/components/shell/useFiling.ts
 msgid "《{0}》不归项目了"
@@ -1288,6 +1310,14 @@ msgstr "Moved “{0}” to “{1}”, with all {many} about the same thing"
 #: src/components/topics/TopicMenu.tsx
 msgid "《{0}》整件并过去，以后用选中那件的名字。"
 msgstr "All of “{0}” goes there and takes that name."
+
+#: src/components/items/ItemList.tsx
+msgid "《{title}》同名 {n} 条"
+msgstr "“{title}”, {n} with this name"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "《{title}》里你问过的"
+msgstr "What you asked in “{title}”"
 
 #. placeholder {0}: hue.name
 #. placeholder {0}: p.name
@@ -1496,6 +1526,15 @@ msgstr "Nothing new for 14 days, including what you asked Alex to note"
 msgid "2. 在「权限管理」里批量导入这一段"
 msgstr "2. Import this under Permissions"
 
+#: src/components/shell/Frame.tsx
+msgid "24 小时 —"
+msgstr "24 h —"
+
+#. placeholder {0}: many(input + sum("output_tokens"))
+#: src/components/shell/Frame.tsx
+msgid "24 小时 {0}"
+msgstr "24 h {0}"
+
 #: src/pages/knowledge/Library.tsx
 msgid "24 小时内能恢复，之后自动清掉"
 msgstr "Can be restored for 24 hours, then removed for good"
@@ -1610,7 +1649,7 @@ msgstr "Codex, Claude Code"
 msgid "Git 仓库"
 msgstr "Git repository"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "Git 忽略的这些不在改动里，会跟着副本一起删掉："
 msgstr "Git ignores these, so they are not among the changes. They go with the copy:"
 
@@ -1787,6 +1826,10 @@ msgstr "Back"
 msgid "上一级"
 msgstr "Up one level"
 
+#: src/lib/useItems.ts
+msgid "上一轮没做完，还没有安排下一步。"
+msgstr "The last round was not finished, and nothing has been arranged next."
+
 #: src/components/chat/Talk.tsx
 msgid "上一轮没做完就断了"
 msgstr "The previous turn was cut off"
@@ -1809,20 +1852,11 @@ msgstr "The last run is still going. Another one starts when it ends"
 msgid "上一页"
 msgstr "Previous page"
 
-#: src/components/chat/ContextUsageRing.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "上下文"
 msgstr "Context"
 
-#. placeholder {0}: Math.round(usage.context_ratio * 100)
-#: src/components/chat/TalkTop.tsx
-msgid "上下文 {0}%"
-msgstr "Context {0}%"
-
-#: src/components/chat/ContextUsageRing.tsx
-msgid "上下文：{filled}"
-msgstr "Context: {filled}"
-
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "上传中…"
 msgstr "Uploading…"
 
@@ -1906,6 +1940,7 @@ msgstr "Move up"
 
 #: src/components/items/One.tsx
 #: src/components/items/Product.tsx
+#: src/pages/projects/Setup.tsx
 msgid "上线"
 msgstr "Live"
 
@@ -1918,6 +1953,10 @@ msgstr "Written before it went live, {0}"
 #: src/lib/desk.ts
 msgid "上线前的回复 · {0}"
 msgstr "Reply before release · {0}"
+
+#: src/pages/ItemsPage.tsx
+msgid "上线情况"
+msgstr "Release"
 
 #: src/components/home/Publishing.tsx
 msgid "上线检查中"
@@ -1938,6 +1977,11 @@ msgstr "Next"
 #: src/components/home/DeskControls.tsx
 msgid "下一句只发给主会话，可在下方换执行器、模型和权限"
 msgstr "The next message goes only to the main conversation. Choose its executor, model and permissions below."
+
+#: src/components/chat/TalkTop.tsx
+#: src/components/shell/Frame.tsx
+msgid "下一条待处理"
+msgstr "Next up"
 
 #: src/components/items/Tabs.tsx
 msgid "下一步"
@@ -2026,7 +2070,6 @@ msgstr "Download original"
 msgid "下载未通过校验，请重试。"
 msgstr "Download verification failed. Try again."
 
-#: src/components/shell/PaneTools.tsx
 #: src/components/shell/SplitItems.tsx
 msgid "下边开一条新对话"
 msgstr "New conversation below"
@@ -2148,6 +2191,10 @@ msgstr "Not supported"
 msgid "不支持此启动配置，请检查地址、参数和环境变量引用"
 msgstr "Unsupported launch settings. Check the address, arguments and environment references."
 
+#: src/pages/projects/Setup.tsx
+msgid "不改了"
+msgstr "Leave as it was"
+
 #: src/components/topics/TopicAdvice.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "不是一件事"
@@ -2195,7 +2242,6 @@ msgid "不管什么"
 msgstr "What it leaves alone"
 
 #: src/components/home/Sending.tsx
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "不管它了"
 msgstr "Dismiss"
@@ -2250,16 +2296,22 @@ msgstr "no model is called"
 msgid "不足 1 毫秒"
 msgstr "Under 1 ms"
 
+#: src/components/shell/Tree.tsx
+#: src/pages/ItemsPage.tsx
+msgid "不限"
+msgstr "Any"
+
 #: src/pages/health/model.ts
 msgid "与 Hub 版本相差超过一天"
 msgstr "More than one day behind the Hub"
 
+#: src/components/chat/ChangesView.tsx
 #: src/components/chat/CopyNotice.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "丢掉副本"
 msgstr "Discard copy"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "丢掉这份副本？"
 msgstr "Discard this copy?"
 
@@ -2347,6 +2399,10 @@ msgstr "Main"
 #: src/components/home/DeskControls.tsx
 msgid "主会话"
 msgstr "Main conversation"
+
+#: src/components/home/DeskControls.tsx
+msgid "主会话在哪做、查了什么、跑了什么"
+msgstr "Where the main session ran, what it looked up and what it ran"
 
 #: src/pages/settings/skills.tsx
 msgid "主助理 · 默认人格。群聊不可用。下一轮生效，不会修改个人 CLI 配置。"
@@ -2481,9 +2537,11 @@ msgstr "Mission title"
 msgid "事项等我确认完成"
 msgstr "Goals awaiting my confirmation"
 
+#: src/components/home/Now.tsx
+msgid "事项范围"
+msgstr "Which items"
+
 #: src/components/home/AnswerRow.tsx
-#: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 msgid "事项详情"
 msgstr "Mission details"
 
@@ -2517,7 +2575,7 @@ msgstr "Deliverables"
 msgid "交代下一步"
 msgstr "Say what comes next"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "交接来源"
 msgstr "Handoff source"
 
@@ -2750,6 +2808,10 @@ msgstr "Tried from the top. When one is limited or offline, the next takes over"
 msgid "从上往下试，限流或离线时换下一个。在命令行里写作 {0}。"
 msgstr "Tried from the top. When one is limited or offline, the next takes over. On the command line it is called {0}."
 
+#: src/pages/projects/Setup.tsx
+msgid "从下一句起照这个交"
+msgstr "Applies from your next message"
+
 #: src/components/MeetPortrait.tsx
 msgid "从你说过的话里归纳的"
 msgstr "Gathered from what you said"
@@ -2800,6 +2862,10 @@ msgstr "What was found in conversations, what others want to see and what does n
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "从已有主机拷贝"
 msgstr "Copy from an existing host"
+
+#: src/components/chat/TalkTop.tsx
+msgid "从归档里取回"
+msgstr "Take it out of the archive"
 
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/records.ts
@@ -2885,8 +2951,8 @@ msgstr "Code is ready"
 msgid "代码字体"
 msgstr "Code font"
 
+#: src/components/chat/ChangesView.tsx
 #: src/components/chat/TalkTop.tsx
-#: src/components/chat/WorktreeDrawer.tsx
 msgid "代码改动"
 msgstr "Code changes"
 
@@ -2898,7 +2964,7 @@ msgstr "The code is already here"
 msgid "代码细节"
 msgstr "Code details"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "以下文件不会应用，原文件和副本都保留"
 msgstr "These files will be skipped. Both the originals and the copies will be kept."
 
@@ -2944,17 +3010,6 @@ msgstr "Task name"
 msgid "任务失败或暂停"
 msgstr "Failed or paused tasks"
 
-#: src/components/home/DeskList.tsx
-#: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
-#: src/pages/OverviewPage.tsx
-msgid "任务清单"
-msgstr "Task list"
-
-#: src/components/home/Side.tsx
-msgid "任务清单 · {count}"
-msgstr "Tasks · {count}"
-
 #: src/pages/health/model.ts
 msgid "任务状态未知"
 msgstr "Task status unknown"
@@ -2963,18 +3018,8 @@ msgstr "Task status unknown"
 msgid "任务结束 · 记录"
 msgstr "Task end · logged"
 
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
-msgid "任务范围"
-msgstr "Task scope"
-
-#: src/components/chat/TalkTop.tsx
-#: src/components/home/TaskPane.tsx
-msgid "任务详情"
-msgstr "Task details"
-
 #. placeholder {0}: less.length
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "会从你的目录里删掉这 {0} 个："
 msgstr "Deletes these {0} from your directory:"
 
@@ -2982,10 +3027,10 @@ msgstr "Deletes these {0} from your directory:"
 msgid "会先问你"
 msgstr "Asks you first"
 
-#. placeholder {0}: diff?.worktree_path
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "会删掉 <0>{0}</0>，你的目录不动。副本独有的改动或提交会保留，除非勾选下方选项。"
-msgstr "This will delete <0>{0}</0> and leave your directory untouched. Changes or commits unique to the copy are kept unless you check the option below."
+#. placeholder {0}: diff?.worktree_path ?? ""
+#: src/components/chat/ChangesView.tsx
+msgid "会删掉 {0}，你的目录不动。副本独有的改动或提交会保留，除非勾选下方选项。"
+msgstr "Deletes {0} and leaves your folder alone. Changes or commits only the copy has are kept unless you tick the option below."
 
 #: src/pages/settings/profile.tsx
 msgid "会回来：{l}"
@@ -3079,10 +3124,12 @@ msgstr "skips what was removed"
 msgid "会送到做它的那条对话，接着改"
 msgstr "Goes to the conversation that made it"
 
+#: src/components/items/Here.tsx
 #: src/components/items/One.tsx
 msgid "会送到做它的那条对话，接着改。"
 msgstr "This goes to the conversation that made it, which carries on from there."
 
+#: src/components/items/Here.tsx
 #: src/components/items/One.tsx
 msgid "会送到正在做它的那条对话，它接着照新的做。"
 msgstr "This goes to the conversation that is working on it, which takes it into account."
@@ -3103,7 +3150,7 @@ msgstr "The device disconnected during the transfer."
 msgid "估 {amount}"
 msgstr "Est. {amount}"
 
-#: src/components/chat/ContextUsageRing.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "估算消耗"
 msgstr "Estimated cost"
 
@@ -3145,9 +3192,9 @@ msgstr "Your picture"
 msgid "你停下了"
 msgstr "You stopped it"
 
-#: src/components/home/TaskPane.tsx
-msgid "你写的完成标准"
-msgstr "What you said counts as done"
+#: src/lib/useItems.ts
+msgid "你停止了上一轮，还没有安排下一步。"
+msgstr "You stopped the last round, and nothing has been arranged next."
 
 #: src/components/OwnerAsk.tsx
 msgid "你写的时候这件事已经不在等你了。"
@@ -3274,15 +3321,15 @@ msgstr "the address you sign in with"
 msgid "你的所有 Agent 都查得到"
 msgstr "All your agents can find it"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "你的目录里也改了同一处，会换成这条对话处理好的版本："
 msgstr "The same place has changed in your directory too. The version this conversation settled on takes its place:"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "你的目录里也改过，改的不是同一处，会合到一起："
 msgstr "These have changed in your directory too, but in other places. Both changes are kept:"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "你的目录里已经删掉了，会重新放一个："
 msgstr "No longer in your directory; these are put there again:"
 
@@ -3302,6 +3349,10 @@ msgstr "Your {name} account can't use the model \"{model}\". This turn did nothi
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 msgstr "Your {name} account can't use the chosen model. This turn did nothing."
+
+#: src/components/chat/ModelRefused.tsx
+msgid "你的账号在 {name} 里用不了选的模型。"
+msgstr "Your account cannot use the chosen model in {name}."
 
 #: src/components/chat/ModelRefused.tsx
 msgid "你的账号用不了 {name} 的默认模型，这一轮没有做。"
@@ -3329,6 +3380,10 @@ msgstr "Confirmed by you, or not mentioned again"
 #: src/components/home/AwayLine.tsx
 msgid "你离开的 {0}：{counts}"
 msgstr "While you were away for {0}: {counts}"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "你给的文件"
+msgstr "Files from you"
 
 #: src/pages/settings/bots.tsx
 msgid "你自己的 Alex 不在这里：称呼和沟通偏好在<0>个人档案</0>里写，它的飞书机器人在<1>连接</1>里连。"
@@ -3372,7 +3427,9 @@ msgstr "you said"
 msgid "你说的：{0}"
 msgstr "You said: {0}"
 
+#. placeholder {0}: q.said
 #. placeholder {0}: tr.said
+#: src/components/RouteQuestions.tsx
 #: src/pages/AutomationsPage.tsx
 msgid "你说的：「{0}」"
 msgstr "You said: “{0}”"
@@ -3393,6 +3450,10 @@ msgstr "You have not said anything here yet"
 #: src/pages/settings/judge.tsx
 msgid "你选了{0}"
 msgstr "You chose {0}"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "你问过的"
+msgstr "What you asked"
 
 #: src/pages/settings/tiers.tsx
 msgid "使用备用模型"
@@ -3465,6 +3526,10 @@ msgstr "For example: mbp, laptop"
 msgid "例如：发布前要核对版本号"
 msgstr "For example: check the version before a release"
 
+#: src/pages/projects/Setup.tsx
+msgid "例如：合进 main 以后运行 make deploy，再打开首页确认"
+msgstr "For example: merge into main, run make deploy, then open the home page to confirm"
+
 #: src/components/models/TierSheet.tsx
 msgid "例如：日常主力"
 msgstr "e.g. Everyday"
@@ -3490,6 +3555,7 @@ msgstr "Quick and cheap"
 #: src/pages/health/Use.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/projects/Place.tsx
+#: src/pages/projects/Setup.tsx
 #: src/pages/settings/bot.tsx
 #: src/pages/settings/feishu.tsx
 #: src/pages/settings/judge.tsx
@@ -3708,7 +3774,7 @@ msgstr "Not possible, this is used instead"
 msgid "做了 {0}"
 msgstr "Running for {0}"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/components/items/Product.tsx
 msgid "做出了什么"
 msgstr "What was made"
@@ -3729,6 +3795,10 @@ msgstr "Pages, pictures, code and findings show up here."
 #: src/components/items/Next.tsx
 msgid "做出来的都在，交付还差一步。"
 msgstr "Everything that was made is kept. Delivery is one step short."
+
+#: src/pages/projects/Setup.tsx
+msgid "做到"
+msgstr "Ends with"
 
 #: src/components/Products.tsx
 msgid "做好了"
@@ -3768,6 +3838,10 @@ msgstr "Tells you when done"
 msgid "做完就自动开始"
 msgstr "Starts by itself once that is done"
 
+#: src/pages/projects/Setup.tsx
+msgid "做完怎么交"
+msgstr "When work is done"
+
 #: src/pages/knowledge/records.ts
 #: src/pages/knowledge/Sources.tsx
 msgid "做完的事"
@@ -3786,16 +3860,10 @@ msgid "做的时候用表情示意，做完发一张卡片。"
 msgstr "Reacts with an emoji while it works and sends one card when done."
 
 #: src/components/chat/Talk.tsx
-#: src/components/home/Side.tsx
 #: src/components/home/TaskCard.tsx
 #: src/components/items/Next.tsx
 msgid "停下"
 msgstr "Stop"
-
-#. placeholder {0}: item.title
-#: src/components/home/Side.tsx
-msgid "停下：{0}"
-msgstr "Stop: {0}"
 
 #: src/components/home/SaidRow.tsx
 msgid "停下当前这轮，接着做这句"
@@ -3843,7 +3911,6 @@ msgid "停止执行"
 msgstr "Stop run"
 
 #: src/components/chat/Matter.tsx
-#: src/components/home/Side.tsx
 #: src/components/items/Next.tsx
 msgid "停止检查"
 msgstr "Stop the check"
@@ -4083,6 +4150,7 @@ msgstr "Select all importable repositories"
 msgid "全选这里的"
 msgstr "Select all of these"
 
+#: src/components/home/Now.tsx
 #: src/components/nodes/RepositoryView.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/ItemsPage.tsx
@@ -4096,6 +4164,7 @@ msgstr "All"
 msgid "全部 {all}"
 msgstr "All {all}"
 
+#: src/components/home/Now.tsx
 #: src/components/shell/pages.ts
 msgid "全部事项"
 msgstr "All missions"
@@ -4103,15 +4172,6 @@ msgstr "All missions"
 #: src/components/nodes/DeviceDetail.tsx
 msgid "全部仓库"
 msgstr "All repositories"
-
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
-msgid "全部任务"
-msgstr "All tasks"
-
-#: src/components/home/TaskPane.tsx
-msgid "全部任务中有 {waiting} 件等你"
-msgstr "{waiting, plural, one {# task needs your attention} other {# tasks need your attention}}"
 
 #: src/lib/routes.ts
 msgid "全部停下"
@@ -4135,7 +4195,7 @@ msgid "全部在线"
 msgstr "All online"
 
 #: src/components/models/ExecSheet.tsx
-#: src/components/shell/Tree.tsx
+#: src/components/shell/TreeTools.tsx
 msgid "全部展开"
 msgstr "Expand all"
 
@@ -4155,7 +4215,7 @@ msgstr "All executors"
 msgid "全部提取记录"
 msgstr "Everything found"
 
-#: src/components/shell/Tree.tsx
+#: src/components/shell/TreeTools.tsx
 msgid "全部收起"
 msgstr "Collapse all"
 
@@ -4315,7 +4375,7 @@ msgstr "While this is off, it only talks about what users deal with themselves: 
 msgid "关系图"
 msgstr "Entity relationship diagram"
 
-#: src/components/chat/TalkTop.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/components/MissionActions.tsx
 msgid "关联事项"
 msgstr "Link to mission"
@@ -4354,8 +4414,6 @@ msgstr "Key files"
 #: src/components/chat/StepPictures.tsx
 #: src/components/chat/TableReader.tsx
 #: src/components/chat/TakeOver.tsx
-#: src/components/chat/WorktreeDrawer.tsx
-#: src/components/home/DeskControls.tsx
 #: src/components/look/Menu.tsx
 #: src/components/nodes/HubDialog.tsx
 #: src/components/nodes/NodeDirectories.tsx
@@ -4386,8 +4444,8 @@ msgid "关闭 {name}"
 msgstr "Close {name}"
 
 #: src/components/chat/TalkTop.tsx
-msgid "关闭代码改动标签"
-msgstr "Close the code changes tab"
+msgid "关闭代码改动"
+msgstr "Close code changes"
 
 #: src/components/shell/TabStrip.tsx
 msgid "关闭做完且看过的"
@@ -4400,14 +4458,6 @@ msgstr "Close others"
 #: src/components/shell/TabStrip.tsx
 msgid "关闭右侧全部"
 msgstr "Close all to the right"
-
-#: src/components/look/Look.tsx
-msgid "关闭右侧栏"
-msgstr "Close the right column"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "关闭右侧面板"
-msgstr "Close right panel"
 
 #: src/components/shell/TabStrip.tsx
 msgid "关闭左侧全部"
@@ -4433,7 +4483,6 @@ msgstr "{risky} of them are not clean: uncommitted changes go to the trash with 
 msgid "其中 1 个位置留给你刚说的话"
 msgstr "One place is kept for what you say yourself"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/MeetPortrait.tsx
 #: src/pages/health/Use.tsx
 msgid "其他"
@@ -4585,6 +4634,7 @@ msgstr "Extend wait"
 msgid "再试一次"
 msgstr "Try again"
 
+#: src/components/chat/CopyNotice.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/projects/Work.tsx
 msgid "再读一次"
@@ -4660,7 +4710,7 @@ msgstr "No usage recorded in the last 24 hours."
 msgid "最近 7 天"
 msgstr "Last 7 days"
 
-#: src/components/home/Publishing.tsx
+#: src/components/home/Now.tsx
 msgid "最近上线"
 msgstr "Recently live"
 
@@ -4758,6 +4808,10 @@ msgstr "Everything it wrote is above. Continue picks it up from there."
 msgid "写到接口为止，以 /v1/systemone 或 /v1/chat/completions 结尾。Jev 是 {JEV}"
 msgstr "Enter the address up to the endpoint, ending in /v1/systemone or /v1/chat/completions. Jev is {JEV}"
 
+#: src/pages/projects/Setup.tsx
+msgid "写命令或步骤，也可以写「照仓库里某个文件做」。凭据只写放在哪，不写值。"
+msgstr "Write commands or steps, or name a file in the repository to follow. For credentials, say only where they are kept."
+
 #: src/components/TriggerDrawer.tsx
 msgid "写在你定它的那条对话里"
 msgstr "In the conversation where you asked for it"
@@ -4854,9 +4908,9 @@ msgstr "Split below"
 msgid "分到右边"
 msgstr "Split to the right"
 
-#: src/components/shell/PaneTools.tsx
-msgid "分屏"
-msgstr "Split"
+#: src/components/chat/TalkInfo.tsx
+msgid "分工"
+msgstr "Delegation"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "分工与汇总"
@@ -4926,10 +4980,6 @@ msgstr "Classifier timed out"
 msgid "分组"
 msgstr "Group"
 
-#: src/components/shell/Tree.tsx
-msgid "分组 · {groupName}"
-msgstr "Group · {groupName}"
-
 #: src/components/OwnerAsk.tsx
 #: src/components/TriggerDrawer.tsx
 msgid "分钟"
@@ -4960,6 +5010,7 @@ msgstr "List projects"
 #: src/components/chat/Composer.tsx
 #: src/components/models/modelUtils.ts
 #: src/components/OwnerList.tsx
+#: src/components/shell/twigs.ts
 msgid "刚刚"
 msgstr "Just now"
 
@@ -4967,7 +5018,6 @@ msgstr "Just now"
 msgid "刚失败"
 msgstr "Recently failed"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
 msgid "刚完成"
 msgstr "Just finished"
@@ -5036,12 +5086,12 @@ msgid "删掉以后"
 msgstr "What deleting does"
 
 #. placeholder {0}: plan.aside_files
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "删掉和改掉的 {0} 个文件不会真的删除，现在的样子会留在设备上的 {aside} 里，按原来的路径放着。"
 msgstr "Nothing is really deleted: {0, plural, one {the # file that is removed or changed stays as it is now} other {the # files that are removed or changed stay as they are now}} in {aside} on the device, under the same paths."
 
 #. placeholder {0}: formatBytes(aside_bytes)
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "删掉和改掉的 {aside_files} 个文件没有真的删除，撤销前的样子留在设备上的 {aside}（{0}），按原来的路径放着，要拿回来就从那里复制"
 msgstr "Nothing was really deleted: {aside_files, plural, one {the # file that was removed or changed is} other {the # files that were removed or changed are}} kept as before the undo in {aside} on the device ({0}), under the same paths. Copy from there to get them back"
 
@@ -5077,14 +5127,6 @@ msgstr "Delete {0}"
 #: src/pages/settings/bot.tsx
 msgid "删除「{0}」？"
 msgstr "Delete “{0}”?"
-
-#: src/components/DeleteMission.tsx
-msgid "删除事项"
-msgstr "Delete mission"
-
-#: src/components/DeleteMission.tsx
-msgid "删除事项：{title}"
-msgstr "Delete mission: {title}"
 
 #: src/components/models/TierSheet.tsx
 #: src/pages/settings/judge.tsx
@@ -5149,6 +5191,11 @@ msgstr "No other device can take work yet. Choose some under “Adjust” and th
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "别的设备连不上现在这个地址"
 msgstr "Other devices cannot reach this address"
+
+#. placeholder {0}: now.needs - now.here
+#: src/components/home/Now.tsx
+msgid "别的话题里还有 {0} 件要你处理"
+msgstr "{0} more need you in other topics"
 
 #. placeholder {0}: wait.target
 #: src/lib/workStatus.ts
@@ -5301,7 +5348,8 @@ msgstr "Prerequisite mission"
 msgid "前面还有 {before} 步"
 msgstr "{before, plural, one {{before} step before these} other {{before} steps before these}}"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "副本"
 msgstr "Copy"
 
@@ -5321,7 +5369,7 @@ msgstr "Committed in the copy · {commit}"
 msgid "副本已提交 {commit}，另有未提交的改动"
 msgstr "Committed in the copy · {commit}. Additional changes are uncommitted."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "副本已经丢掉。你的目录没有动。"
 msgstr "The copy is gone. Your directory was not touched."
 
@@ -5342,7 +5390,7 @@ msgid "副本里只有仓库里的文件，要装依赖就写进命令。命令�
 msgstr "The copy holds only what is in the repository, so let the command install what it needs. It can go online, but cannot change your directory or push. Private sources that need a login do not work."
 
 #. placeholder {0}: diff.ahead_count
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "副本里有 {0} 个提交，只带回内容，不带提交记录。"
 msgstr "The copy has {0} commits. Their content is put back, the commits are not."
 
@@ -5357,6 +5405,11 @@ msgstr "Skip the rest"
 #: src/pages/projects/Place.tsx
 msgid "剩下的第一个会变成默认。"
 msgstr "The first of the rest becomes the default."
+
+#. placeholder {0}: size(v.free)
+#: src/pages/health/model.ts
+msgid "剩余 {0}"
+msgstr "{0} left"
 
 #: src/components/home/Reply.tsx
 msgid "办好了"
@@ -5389,8 +5442,7 @@ msgid "加到「{0}」。同一个仓库在几台设备上只算一次。"
 msgstr "Added to “{0}”. A repository on several devices counts once."
 
 #: src/components/chat/Composer.tsx
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
+#: src/components/home/Now.tsx
 #: src/components/MissionReply.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/topics/TopicNotes.tsx
@@ -5632,7 +5684,7 @@ msgstr "Original version · {0}"
 msgid "原目录"
 msgstr "Original directory"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "原目录 {theirs}"
 msgstr "Original directory {theirs}"
 
@@ -5729,6 +5781,10 @@ msgstr "Leave this out"
 msgid "去模型与执行器"
 msgstr "Go to models and executors"
 
+#: src/components/home/Failed.tsx
+msgid "去登录"
+msgstr "Sign in"
+
 #: src/components/Meet.tsx
 msgid "去看看"
 msgstr "Take a look"
@@ -5773,7 +5829,7 @@ msgstr "Participating devices"
 msgid "参考各工具会话的工作目录"
 msgstr "Use the folders your coding tools worked in"
 
-#: src/components/home/Side.tsx
+#: src/components/home/Now.tsx
 msgid "又来了 {came} 件"
 msgstr "{came} more came in"
 
@@ -5794,15 +5850,14 @@ msgstr "What to post"
 msgid "发到飞书私聊"
 msgstr "My Feishu chat"
 
-#: src/components/home/Publishing.tsx
 #: src/pages/projects/Ship.tsx
 #: src/pages/ProjectsPage.tsx
 msgid "发布"
 msgstr "Releases"
 
-#: src/components/home/Side.tsx
-msgid "发布 {going} 项"
-msgstr "{going} releasing"
+#: src/components/home/Now.tsx
+msgid "发布 {going}"
+msgstr "Releases {going}"
 
 #: src/pages/settings/assistant.tsx
 msgid "发布后从下一轮生效。每条对话的执行器都会换新会话，之前的上下文会丢掉，只带上最初的要求、改过的文件和最近几轮。对话记录保留。"
@@ -5863,7 +5918,9 @@ msgstr "Send message"
 msgid "发送结果未知，请核对原群，不要重复发送。"
 msgstr "Delivery unknown. Check the original group before taking any further action."
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
+#: src/pages/ChatPage.tsx
 msgid "取回"
 msgstr "Bring back"
 
@@ -5872,14 +5929,13 @@ msgstr "Bring back"
 msgid "取回了《{0}》"
 msgstr "Brought \"{0}\" back"
 
+#: src/components/chat/ChangesView.tsx
 #: src/components/chat/Composer.tsx
 #: src/components/chat/EditSaid.tsx
-#: src/components/chat/WorktreeDrawer.tsx
 #: src/components/home/DeskActions.tsx
 #: src/components/home/DeskControls.tsx
 #: src/components/items/Dialogs.tsx
 #: src/components/kit/dialog.tsx
-#: src/components/MeetPortrait.tsx
 #: src/components/MissionActions.tsx
 #: src/components/models/ModelDefaults.tsx
 #: src/components/models/TierSheet.tsx
@@ -5937,13 +5993,8 @@ msgid "取消收录，保留原文"
 msgstr "Remove note, keep original"
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "取消标记"
 msgstr "Unmark"
-
-#: src/components/MissionReview.tsx
-msgid "取消标记：{label}"
-msgstr "Unmark — {label}"
 
 #: src/components/items/Tabs.tsx
 msgid "取消标记：{text}"
@@ -6000,13 +6051,14 @@ msgstr "Changes will be applied to the original directory when the other convers
 msgid "另写一份给群里的摘要"
 msgstr "Write a separate group summary"
 
+#. placeholder {0}: items.length - cut.length
+#: src/components/home/Now.tsx
+msgid "另外 {0} 件"
+msgstr "{0} more"
+
 #: src/pages/settings/feishu.tsx
 msgid "另外 {others} 个档案的机器人也会一起断开。"
 msgstr "The bots of {others} other profiles disconnect as well."
-
-#: src/components/home/DeskList.tsx
-msgid "另外 {rest} 件"
-msgstr "{rest} more"
 
 #: src/pages/ChatPage.tsx
 msgid "另外问一句，不打断原来那条…"
@@ -6073,9 +6125,9 @@ msgid "只列没归类的事项，关联时不会自动执行。"
 msgstr "Only work items without a project are listed. Linking runs nothing."
 
 #. placeholder {0}: diff.worktree_path
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "只删掉副本 <0>{0}</0>，你的目录不动。"
-msgstr "Only the copy at <0>{0}</0> will be deleted. Your directory will stay as it is."
+#: src/components/chat/ChangesView.tsx
+msgid "只删掉副本 {0}，你的目录不动。"
+msgstr "Deletes only the copy {0}. Your folder stays as it is."
 
 #: src/pages/projects/Setup.tsx
 msgid "只去掉归类，文件和在跑的任务都保留"
@@ -6162,6 +6214,10 @@ msgid "只换进程，通常几秒内重新连上。配对、设置和版本都�
 msgstr "Only the process is replaced. It usually reconnects within seconds. Pairing, settings and version stay the same."
 
 #: src/pages/projects/Setup.tsx
+msgid "只提交"
+msgstr "Commit only"
+
+#: src/pages/projects/Setup.tsx
 msgid "只提交，不推送。"
 msgstr "Commits only, never pushes."
 
@@ -6169,7 +6225,7 @@ msgstr "Commits only, never pushes."
 msgid "只提醒，不暂停"
 msgstr "Only a reminder, nothing is paused"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "只撤最后一轮。副本里更早几轮的改动不动。"
 msgstr "Only the last turn is undone. Changes from earlier turns stay in the copy."
 
@@ -6198,7 +6254,6 @@ msgid "只是不放进画像，记忆还在"
 msgstr "It only stays out of your profile, the memory is kept"
 
 #: src/components/items/ItemList.tsx
-#: src/lib/desk.ts
 msgid "只是问答"
 msgstr "Questions and answers"
 
@@ -6210,7 +6265,7 @@ msgstr "Only verified results are shown."
 msgid "只更改轻量任务。备用顺序和设备范围保持不变。"
 msgstr "Only changes light tasks. Fallback order and device limits stay the same."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "只更新原目录里的文件，不合并分支，也不会提交、推送或上线。你原有的文件要是被换掉或删掉，会先在设备上留一份。"
 msgstr "Only files in the original directory will change. No merge, commit, push or deployment. Files will be backed up on the device before replacement or deletion."
 
@@ -6266,6 +6321,10 @@ msgstr "Listed for reference only, not a place to work yet"
 msgid "只登记资料，不会让对话进那些目录做事。拿不准的留给你确认。"
 msgstr "Listed for reference only. Conversations will not work in those directories. Anything uncertain is left for you."
 
+#: src/components/shell/Tree.tsx
+msgid "只看"
+msgstr "Only"
+
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
 #: src/components/topics/TopicName.tsx
@@ -6275,10 +6334,6 @@ msgstr "Show only “{0}”, {1, plural, one {{1} chat} other {{1} chats}}"
 #: src/components/topics/TopicBar.tsx
 msgid "只看《{title}》"
 msgstr "Only “{title}”"
-
-#: src/components/shell/Tree.tsx
-msgid "只看一台设备"
-msgstr "One device only"
 
 #: src/components/shell/TabStrip.tsx
 msgid "只看一眼，双击留下来"
@@ -6297,7 +6352,7 @@ msgstr "Only looks at which folders they ran in, not at what was said"
 msgid "只看异常"
 msgstr "Only problems"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "只看这一轮"
 msgstr "This turn only"
 
@@ -6395,9 +6450,13 @@ msgstr "It can be picked up from where it broke off."
 msgid "可以先写，连上再发"
 msgstr "Write now, send once connected"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "可以在原对话里处理冲突，再重新应用。"
 msgstr "Resolve conflicts in the original conversation and apply again."
+
+#: src/components/chat/TalkInfo.tsx
+msgid "可以复制"
+msgstr "Ready to copy"
 
 #: src/pages/settings/system.tsx
 msgid "可以托管，还没有准备"
@@ -6531,7 +6590,6 @@ msgstr "Directories to choose from"
 msgid "台、项"
 msgstr "devices, runs"
 
-#: src/components/shell/PaneTools.tsx
 #: src/components/shell/SplitItems.tsx
 msgid "右边开一条新对话"
 msgstr "New conversation to the right"
@@ -6560,6 +6618,10 @@ msgstr "Models and efforts reported by the executors on each device. Copy the ID
 #: src/components/models/TierSheet.tsx
 msgid "各设备报上来的模型"
 msgstr "Models the devices reported"
+
+#: src/components/items/Tabs.tsx
+msgid "各项成果"
+msgstr "Each result"
 
 #: src/pages/settings/profile.tsx
 #: src/pages/SettingsPage.tsx
@@ -6638,7 +6700,7 @@ msgstr "One topic, at least 3 times"
 msgid "同事拉进去的"
 msgstr "added by a colleague"
 
-#: src/components/home/TaskPane.tsx
+#: src/components/items/ItemList.tsx
 msgid "同名 {n} 条"
 msgstr "{n} with this name"
 
@@ -6675,7 +6737,7 @@ msgstr "Let people in groups see it?"
 msgid "同意连接"
 msgstr "Allow connection"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "同时丢弃副本独有的改动和提交"
 msgstr "Also discard changes and commits unique to this copy"
 
@@ -6768,7 +6830,6 @@ msgstr "Said since then"
 msgid "后续命中"
 msgstr "Hits after that"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 msgid "后续在等这件事"
 msgstr "Waiting for this task"
@@ -6900,11 +6961,6 @@ msgstr "Use separate weekend hours"
 msgid "命令"
 msgstr "command"
 
-#. placeholder {0}: commandSummary.passed
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "命令 {0} 通过{failedToo}"
-msgstr "Commands: {0} passed{failedToo}"
-
 #: src/components/chat/TakeOver.tsx
 msgid "命令复制好了"
 msgstr "Command copied"
@@ -6986,7 +7042,7 @@ msgstr "Merge with which topic"
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
-#: src/components/chat/TalkTop.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "和它是一件事的：《{0}》，{1} 条"
 msgstr "Part of the topic \"{0}\", {1} chats"
 
@@ -7002,15 +7058,15 @@ msgstr "The same as now."
 msgid "和记过的不一样，换成这条吗？"
 msgstr "This differs from what is kept. Use this instead?"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "和这一轮之前比"
 msgstr "compared with before this turn"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "和这条对话动手之前比"
 msgstr "compared with before this conversation"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "和这次动手之前比"
 msgstr "compared with before this work"
 
@@ -7038,6 +7094,7 @@ msgstr "Projects using it"
 msgid "哪里不对"
 msgstr "What is wrong"
 
+#: src/components/items/Here.tsx
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 msgid "哪里要改"
@@ -7093,6 +7150,10 @@ msgstr "Answer in the group"
 #: src/pages/OutsidePage.tsx
 msgid "回到设备页"
 msgstr "Back to device"
+
+#: src/components/home/DeskControls.tsx
+msgid "回到过程"
+msgstr "Back to the steps"
 
 #: src/components/home/Bubble.tsx
 #: src/components/home/Reply.tsx
@@ -7209,7 +7270,7 @@ msgid "在「{0}」上改。挂在它下面的工作树会一起接好。"
 msgstr "This happens on “{0}”. Worktrees that hang on it are connected again."
 
 #. placeholder {0}: nodeName || session.NodeID
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "在「{0}」那台设备的终端里运行，会回到原来的目录接上这段对话，网页、飞书和定时任务从那时起不再往里写，直到你在这里点「交还给 Alex」。终端里不受 Alex 的目录授权限制。"
 msgstr "Run it in a terminal on “{0}”. It returns to the original directory and picks this conversation up. From then on the page, Feishu and automations no longer write to it until you choose “Hand back to Alex” here. Alex's directory grants do not apply in the terminal."
 
@@ -7239,13 +7300,15 @@ msgstr "Scan a directory under Repositories and make one project for each reposi
 msgid "在你内网的另一台机器上"
 msgstr "on another machine in your network"
 
-#: src/components/home/Side.tsx
-#: src/lib/desk.ts
 #: src/lib/items.ts
 #: src/pages/projects/states.ts
 #: src/pages/projects/Work.tsx
 msgid "在做"
 msgstr "In progress"
+
+#: src/components/home/Now.tsx
+msgid "在做 {doing}"
+msgstr "Doing {doing}"
 
 #: src/pages/ItemsPage.tsx
 msgid "在全部里找"
@@ -7262,6 +7325,10 @@ msgstr "Work in a copy"
 #: src/components/chat/Composer.tsx
 msgid "在副本里改，原目录保持不变"
 msgstr "Work in a copy and leave the original directory untouched"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "在副本里改，没有可应用的文件改动"
+msgstr "Working in a copy, with no file changes to apply yet"
 
 #: src/components/items/Dialogs.tsx
 msgid "在原对话中执行"
@@ -7288,6 +7355,10 @@ msgstr "Groups it answers in"
 msgid "在哪些设备上"
 msgstr "Devices it is on"
 
+#: src/components/chat/TalkInfo.tsx
+msgid "在哪做"
+msgstr "Where it runs"
+
 #: src/components/chat/Composer.tsx
 msgid "在哪台设备上"
 msgstr "On which device"
@@ -7301,7 +7372,7 @@ msgstr "Where to work"
 msgid "在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。"
 msgstr "Ask for something in a conversation. Its progress and results show up here. Or write down a goal first."
 
-#: src/components/shell/Tree.tsx
+#: src/components/shell/TreeTools.tsx
 msgid "在对话里找"
 msgstr "Find in chats"
 
@@ -7466,11 +7537,6 @@ msgstr "Run this in a terminal on that device. It switches to the Hub's version,
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "在那台设备的终端里运行："
 msgstr "Run this in a terminal on that device:"
-
-#. placeholder {0}: project.name
-#: src/components/chat/TalkTop.tsx
-msgid "在项目「{0}」里，改归别的"
-msgstr "In project “{0}”, move elsewhere"
 
 #: src/pages/projects/Know.tsx
 msgid "在项目的对话里说过的约定、决策和做法，Alex 会提取出来，拿不准的先等你确认。"
@@ -7675,7 +7741,6 @@ msgstr "days"
 #: src/components/home/Steps.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/shell/Tree.tsx
-#: src/lib/desk.ts
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/health/Use.tsx
@@ -7702,7 +7767,6 @@ msgstr "Picture"
 msgid "好"
 msgstr "OK"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/Subtasks.tsx
 #: src/pages/ChatPage.tsx
@@ -7876,11 +7940,6 @@ msgstr "Standards"
 msgid "完成清单 · {0}/{1}"
 msgstr "Checklist · {0}/{1}"
 
-#. placeholder {0}: checks.length
-#: src/components/DeliveryChecklist.tsx
-msgid "完成清单 · {passed}/{0}"
-msgstr "Checklist · {passed}/{0}"
-
 #: src/components/models/CatalogDialog.tsx
 #: src/pages/settings/executors.tsx
 #: src/pages/SettingsPage.tsx
@@ -7920,7 +7979,6 @@ msgstr "Show when the line was crossed"
 msgid "定时"
 msgstr "Scheduled"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 #: src/pages/AutomationsPage.tsx
 #: src/pages/health/model.ts
@@ -7947,7 +8005,6 @@ msgid "定时任务没能开始"
 msgstr "Scheduled tasks that could not start"
 
 #: src/components/approvals/ApprovalRequest.tsx
-#: src/components/home/Side.tsx
 msgid "审批"
 msgstr "Approval"
 
@@ -8052,10 +8109,6 @@ msgstr "Conversation"
 msgid "对话里已经不再用它。内容要恢复以后才看得到。"
 msgstr "Conversations no longer use it. Restore it to see what it says."
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "对话附件与媒体"
-msgstr "Chat attachments and media"
-
 #: src/pages/settings/assistant.tsx
 #: src/pages/settings/look.tsx
 msgid "导入"
@@ -8123,7 +8176,7 @@ msgstr "It is handed to this mission as it is, replacing the wait that did not t
 msgid "将对话转为事项"
 msgstr "Turn chat into a mission"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "将文件改动应用到 {theirs}？"
 msgstr "Apply file changes to {theirs}?"
 
@@ -8220,10 +8273,6 @@ msgstr "Show all {0} lines"
 msgid "展开分支"
 msgstr "Expand branches"
 
-#: src/components/home/TaskOutcome.tsx
-msgid "展开回复"
-msgstr "Show reply"
-
 #: src/components/items/Tabs.tsx
 msgid "展开完整结果"
 msgstr "Show the full result"
@@ -8242,7 +8291,7 @@ msgstr "Make the input taller"
 msgid "峰值 {0}"
 msgstr "peak {0}"
 
-#: src/components/home/Side.tsx
+#: src/components/home/Now.tsx
 msgid "工作区改动"
 msgstr "Workspace changes"
 
@@ -8287,7 +8336,7 @@ msgstr "Whose tools and material"
 msgid "工具挂载"
 msgstr "Connecting tools"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "工程标识"
 msgstr "Technical IDs"
 
@@ -8306,6 +8355,7 @@ msgstr "Swipe sideways to see more"
 #: src/components/home/Publishing.tsx
 #: src/components/items/One.tsx
 #: src/components/Products.tsx
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
 #: src/pages/projects/Ship.tsx
 msgid "已上线"
@@ -8331,7 +8381,7 @@ msgstr "Live, still waiting for it to get into {branch}"
 msgid "已中断"
 msgstr "Interrupted"
 
-#: src/lib/desk.ts
+#: src/lib/items.ts
 msgid "已交付"
 msgstr "Delivered"
 
@@ -8401,7 +8451,6 @@ msgstr "Kept the latest"
 msgid "已做的改动会保留，停下后先发这句"
 msgstr "Keep changes already made and send this message first once the turn stops"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Next.tsx
 msgid "已停下"
 msgstr "Stopped"
@@ -8473,10 +8522,6 @@ msgstr "Scheduled task created"
 #: src/pages/AutomationsPage.tsx
 msgid "已删掉「{0}」"
 msgstr "Deleted “{0}”"
-
-#: src/components/DeleteMission.tsx
-msgid "已删除「{title}」"
-msgstr "Deleted “{title}”"
 
 #: src/components/nodes/RepositoryChange.tsx
 msgid "已删除工作树"
@@ -8569,17 +8614,12 @@ msgstr "Enabled extensions"
 
 #: src/components/chat/threadActivity.ts
 #: src/components/shell/twigs.ts
-#: src/lib/desk.ts
 msgid "已回复"
 msgstr "Replied"
 
 #: src/lib/workStatus.ts
 msgid "已回复，没有独立核对过"
 msgstr "Answered, not checked independently"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "已回复「{request}」"
-msgstr "Replied to “{request}”"
 
 #: src/components/home/Steps.tsx
 msgid "已在 {took} 内运行"
@@ -8667,6 +8707,10 @@ msgstr "Postponed until {0}"
 msgid "已延长等待"
 msgstr "Waiting longer"
 
+#: src/components/Products.tsx
+msgid "已开 PR"
+msgstr "PR open"
+
 #: src/pages/settings/personal.tsx
 msgid "已开启归档"
 msgstr "Archiving is on"
@@ -8729,12 +8773,12 @@ msgid "已批准「{name}」"
 msgstr "Approved “{name}”"
 
 #. placeholder {0}: files.length
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "已把 {0} 个文件改回这一轮之前：{names}"
 msgstr "Put {0} files back to how they were before this turn: {names}"
 
 #. placeholder {0}: files.length
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "已把 {0} 个文件改回这一轮之前：{names} 等"
 msgstr "Put {0} files back to how they were before this turn: {names} and more"
 
@@ -8792,6 +8836,10 @@ msgstr "Taken over"
 msgid "已提交"
 msgstr "Committed"
 
+#: src/components/Products.tsx
+msgid "已提交，没有推送"
+msgstr "Committed, not pushed"
+
 #: src/components/nodes/NodeBatchUpgrade.tsx
 msgid "已提交升级"
 msgstr "Update requested"
@@ -8809,10 +8857,6 @@ msgstr "Reminded {0} times"
 #: src/pages/AutomationsPage.tsx
 msgid "已提醒「{0}」"
 msgstr "Reminded you: “{0}”"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "已收到回复，具体内容可展开查看。"
-msgstr "A reply is available. Expand it to see the details."
 
 #: src/components/OwnerList.tsx
 #: src/lib/items.ts
@@ -8917,7 +8961,6 @@ msgstr "Verified · {commit} is live"
 msgid "已核对 · {commit} 已进入 {branch}"
 msgstr "Verified · {commit} is in {branch}"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/items/Asks.tsx
 msgid "已核对 {n} / {total}"
 msgstr "Reviewed {n} / {total}"
@@ -8947,7 +8990,6 @@ msgstr "Checked {0}"
 msgid "已清除清单，现有项目保持不变。"
 msgstr "Cleared the list. Existing projects are unchanged."
 
-#: src/components/DeliveryChecklist.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/WaitContext.tsx
 msgid "已满足"
@@ -8964,9 +9006,9 @@ msgstr "{0} so far"
 
 #. placeholder {0}: formatTokens(usage.latest_input_tokens)
 #. placeholder {1}: formatTokens(usage.context_window)
-#: src/components/chat/ContextUsageRing.tsx
-msgid "已用 {0}，上限 {1}（{pct}%）"
-msgstr "{0} used of {1} ({pct}%)"
+#: src/components/chat/TalkInfo.tsx
+msgid "已用 {0}，上限 {1}"
+msgstr "{0} used of {1}"
 
 #: src/components/chat/FlowDialog.tsx
 msgid "已由新安排接替"
@@ -9227,6 +9269,12 @@ msgstr "Ran a command"
 msgid "已连接"
 msgstr "Connected"
 
+#. placeholder {0}: busy.run.length
+#. placeholder {0}: found.run.length
+#: src/pages/health/model.ts
+msgid "已连续 {0} 分钟"
+msgstr "for {0} minutes in a row"
+
 #: src/pages/knowledge/dialogs.tsx
 msgid "已退回，原来那版也留着"
 msgstr "Went back, the other version is kept too"
@@ -9342,11 +9390,7 @@ msgstr "What do you want done?"
 
 #: src/components/chat/TalkTop.tsx
 msgid "带着前面的内容另外问，不打断这条"
-msgstr "Ask something else with what was said so far, without interrupting this one"
-
-#: src/components/shell/PaneTools.tsx
-msgid "带着前面的内容另外问，不打断这条。也可以打 /side"
-msgstr "Ask something else with what was said so far, without interrupting this one. Or type /side"
+msgstr "Ask on the side with what was said so far, without cutting in here"
 
 #: src/components/chat/Composer.tsx
 msgid "带着前面的内容另外问一句，不打断这条"
@@ -9372,10 +9416,6 @@ msgstr "Clean ones are deleted for good, and their branches and commits stay. Th
 #: src/pages/health/Use.tsx
 msgid "平均每天"
 msgstr "Average a day"
-
-#: src/components/shell/Tree.tsx
-msgid "平常不在这里的"
-msgstr "Not listed here by default"
 
 #: src/pages/settings/notice.tsx
 msgid "平日"
@@ -9416,16 +9456,17 @@ msgstr "{0} expected matches, {1} correct, {2} wrong"
 msgid "应用主题"
 msgstr "Apply theme"
 
+#: src/components/chat/ChangesView.tsx
 #: src/components/chat/CopyNotice.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "应用到原目录"
 msgstr "Apply to original directory"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "应用后会删除副本。"
 msgstr "The copy will be deleted after applying."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "应用后保留副本"
 msgstr "Keep the copy after applying"
 
@@ -9485,7 +9526,6 @@ msgid "建议新建项目"
 msgstr "Suggested new project"
 
 #: src/components/chat/TalkTop.tsx
-#: src/components/shell/PaneTools.tsx
 msgid "开一条旁支"
 msgstr "Start a side conversation"
 
@@ -9548,7 +9588,7 @@ msgstr "Quoting {0}"
 msgid "引用一条回答"
 msgstr "Quote an answer"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "引用与执行记录"
 msgstr "References and run records"
 
@@ -9620,17 +9660,14 @@ msgstr "Where it goes"
 msgid "归到哪件事"
 msgstr "Which topic is it about"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到哪件事…"
 msgstr "Move to a topic…"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目"
 msgstr "Move to project"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "Move to project…"
@@ -9639,6 +9676,7 @@ msgstr "Move to project…"
 msgid "归属"
 msgstr "Belongs to"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/One.tsx
 #: src/components/shell/pages.ts
@@ -9674,6 +9712,10 @@ msgstr "Archive newly finished missions"
 #: src/pages/settings/personal.tsx
 msgid "归档正文的文档"
 msgstr "Documents kept in full"
+
+#: src/components/chat/TalkTop.tsx
+msgid "归档这条对话"
+msgstr "Archive this conversation"
 
 #. placeholder {0}: here.length
 #: src/components/shell/filed.ts
@@ -9752,15 +9794,9 @@ msgstr "not in the current list"
 msgid "当前版本 {0} · {1}"
 msgstr "Current version {0} · {1}"
 
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
+#: src/components/home/Now.tsx
 msgid "当前话题"
 msgstr "Current topic"
-
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
-msgid "当前话题暂无任务"
-msgstr "No tasks in this topic yet"
 
 #: src/pages/settings/capability.tsx
 msgid "影响主助理在你自己对话里的后续执行。仅使用已试运行的版本。"
@@ -9783,10 +9819,6 @@ msgstr "Remove “{0}” for good?"
 #: src/components/nodes/RepositoryImport.tsx
 msgid "往授权目录里找五层，找到的每个仓库建一个项目。不下载代码。"
 msgstr "Looks five levels down in the allowed folders and creates a project for each repository found. Downloads no code."
-
-#: src/components/home/DeskList.tsx
-msgid "待你看"
-msgstr "For review"
 
 #: src/pages/knowledge/Wishes.tsx
 #: src/pages/KnowledgePage.tsx
@@ -9818,8 +9850,6 @@ msgstr "Awaiting approval"
 msgid "待导入"
 msgstr "To import"
 
-#: src/components/home/Side.tsx
-#: src/lib/desk.ts
 #: src/lib/items.ts
 #: src/lib/workStatus.ts
 #: src/pages/projects/states.ts
@@ -9856,7 +9886,6 @@ msgstr "Checking repository location on send"
 msgid "待核对隔离环境"
 msgstr "Isolated environment to verify"
 
-#: src/components/DeliveryChecklist.tsx
 #: src/components/items/Tabs.tsx
 msgid "待核验"
 msgstr "To verify"
@@ -9932,10 +9961,6 @@ msgstr "busy {0}/{1}"
 msgid "快到期"
 msgstr "Expires soon"
 
-#: src/components/shell/Tree.tsx
-msgid "快速筛选"
-msgstr "Quick filters"
-
 #: src/pages/knowledge/Wishes.tsx
 msgid "忽略"
 msgstr "Ignore"
@@ -9943,6 +9968,10 @@ msgstr "Ignore"
 #: src/pages/projects/Suggest.tsx
 msgid "忽略建议"
 msgstr "Dismiss suggestion"
+
+#: src/pages/projects/Setup.tsx
+msgid "怎么上线"
+msgstr "How to release"
 
 #: src/pages/settings/connections.tsx
 msgid "怎么填"
@@ -9994,6 +10023,8 @@ msgstr "Thought process"
 msgid "性格"
 msgstr "Character"
 
+#: src/components/home/DeskControls.tsx
+#: src/components/shell/Frame.tsx
 #: src/components/shell/pages.ts
 #: src/pages/OverviewPage.tsx
 #: src/pages/settings/assistant.tsx
@@ -10180,6 +10211,10 @@ msgstr "We were in the middle of a talk. Pick it up any time."
 msgid "我来回"
 msgstr "Write an answer"
 
+#: src/components/shell/Tree.tsx
+msgid "我的对话"
+msgstr "My conversations"
+
 #: src/pages/knowledge/Library.tsx
 msgid "我的画像"
 msgstr "My profile"
@@ -10211,9 +10246,7 @@ msgstr "Screenshot {0}"
 msgid "截至 {0}"
 msgstr "until {0}"
 
-#. placeholder {0}: item.title
 #. placeholder {0}: item.unsent.title
-#: src/components/home/Side.tsx
 #: src/components/OwnerList.tsx
 msgid "所属对话：{0}"
 msgstr "Conversation: {0}"
@@ -10261,7 +10294,6 @@ msgstr "The first {BAR} go in the phone bottom bar"
 msgid "打不开"
 msgstr "Unreachable"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Product.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/Meet.tsx
@@ -10283,14 +10315,13 @@ msgid "打开 Lark 控制台"
 msgstr "Open the Lark console"
 
 #. placeholder {0}: also.thread.title
-#. placeholder {0}: item.title
 #. placeholder {0}: row.thread.title
+#. placeholder {0}: thread.title
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/Reply.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/home/ResultRow.tsx
 #: src/components/home/SaidRow.tsx
-#: src/components/home/Side.tsx
 msgid "打开《{0}》"
 msgstr "Open {0}"
 
@@ -10315,22 +10346,9 @@ msgstr "New conversations are read once “Applies to me” is on."
 msgid "打开事项 {0}"
 msgstr "Open task {0}"
 
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
-msgid "打开事项页"
-msgstr "Open progress"
-
 #: src/pages/projects/Place.tsx
 msgid "打开仓库"
 msgstr "Open repository"
-
-#: src/components/chat/TalkTop.tsx
-msgid "打开代码改动标签"
-msgstr "Open the code changes tab"
-
-#: src/components/chat/TalkTop.tsx
-msgid "打开代码改动标签页"
-msgstr "Open the code changes tab"
 
 #: src/pages/projects/Setup.tsx
 msgid "打开以后，Alex 在项目目录里改完文件就在一份干净的副本里跑一遍检查，没通过接着修。"
@@ -10354,7 +10372,6 @@ msgstr "Lists what was done since yesterday, topics that kept coming up this wee
 msgid "打开图片：{0}"
 msgstr "Open picture: {0}"
 
-#: src/components/home/Publishing.tsx
 #: src/pages/projects/Ship.tsx
 msgid "打开在等它的对话"
 msgstr "Open the chat waiting for this"
@@ -10364,27 +10381,30 @@ msgid "打开完整搜索目录"
 msgstr "Open full catalog search"
 
 #: src/components/home/ReportRow.tsx
-#: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/OwnerAsk.tsx
-#: src/components/OwnerList.tsx
 msgid "打开对话"
 msgstr "Open chat"
 
-#: src/components/shell/TabStrip.tsx
+#: src/components/shell/Frame.tsx
+#: src/shell/Shell.tsx
 msgid "打开左侧栏"
 msgstr "Open the sidebar"
 
-#: src/components/shell/TabStrip.tsx
+#: src/components/shell/Frame.tsx
+#: src/shell/Shell.tsx
 msgid "打开左侧栏 (⌘B)"
 msgstr "Open the sidebar (⌘B)"
 
-#: src/components/shell/TabStrip.tsx
+#: src/components/shell/Frame.tsx
 msgid "打开左侧栏，等你 {owner} 件"
 msgstr "Open the left sidebar, {owner} waiting for you"
+
+#: src/shell/Shell.tsx
+msgid "打开左侧栏，等你 {ownerCount} 件"
+msgstr "Open the sidebar, {ownerCount} waiting for you"
 
 #: src/components/MeetPortrait.tsx
 msgid "打开当时的对话"
@@ -10410,7 +10430,6 @@ msgstr "Open terminal"
 msgid "打开网页"
 msgstr "Open a web page"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "打开自动化"
 msgstr "Open automations"
@@ -10423,9 +10442,17 @@ msgstr "Turn on automatic checks"
 msgid "打开设备 {device}"
 msgstr "Open device {device}"
 
+#: src/components/shell/Frame.tsx
+msgid "打开设置"
+msgstr "Open settings"
+
 #: src/pages/settings/assistant.tsx
 msgid "打开这条对话"
 msgstr "Open this conversation"
+
+#: src/components/home/Failed.tsx
+msgid "打开那台设备的命令行"
+msgstr "Open a shell on that device"
 
 #. placeholder {0}: p.Project
 #: src/pages/knowledge/Library.tsx
@@ -10489,7 +10516,7 @@ msgstr "Runs on"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/FlowDialog.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeviceDetail.tsx
@@ -10532,6 +10559,10 @@ msgstr "Executor and device"
 #: src/components/home/Compacted.tsx
 msgid "执行器带回的摘要"
 msgstr "Summary carried over by the executor"
+
+#: src/components/home/Failed.tsx
+msgid "执行器报的原话"
+msgstr "What the executor said"
 
 #: src/components/home/Steps.tsx
 msgid "执行器未提供更多详情"
@@ -10894,7 +10925,6 @@ msgstr "Drag to resize, double-click for equal halves"
 msgid "拟稿要求"
 msgstr "Drafting instructions"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "拿不准"
 msgstr "Not sure"
@@ -10931,6 +10961,10 @@ msgstr "Select the main conversation to change its executor, model and permissio
 #: src/components/chat/BrokenOff.tsx
 msgid "按「继续」就接着做。"
 msgstr "Continue picks it up from there."
+
+#: src/pages/ItemsPage.tsx
+msgid "按上线情况筛选"
+msgstr "Filter by release"
 
 #: src/pages/health/Use.tsx
 msgid "按什么分"
@@ -11007,7 +11041,7 @@ msgstr "In the order the tier sets"
 msgid "按状态"
 msgstr "By status"
 
-#: src/components/shell/Tree.tsx
+#: src/components/shell/TreeTools.tsx
 #: src/pages/ItemsPage.tsx
 msgid "按状态筛选"
 msgstr "Filter by state"
@@ -11053,11 +11087,6 @@ msgstr "Choose a picture"
 #: src/components/home/MoveMenu.tsx
 msgid "换"
 msgstr "Move"
-
-#. placeholder {0}: g.name
-#: src/components/shell/Tree.tsx
-msgid "换「{0}」的颜色，现在是{colorName}"
-msgstr "Change the colour of “{0}”, now {colorName}"
 
 #: src/pages/settings/bot.tsx
 msgid "换一个机器人"
@@ -11113,10 +11142,6 @@ msgstr "Wrap"
 msgid "换项目"
 msgstr "Change project"
 
-#: src/components/shell/Tree.tsx
-msgid "换颜色"
-msgstr "Change colour"
-
 #: src/pages/SettingsPage.tsx
 msgid "授权工具"
 msgstr "Authorize tools"
@@ -11165,6 +11190,7 @@ msgid "排队 {0}，等批准 {1}"
 msgstr "{0} queued, {1} waiting for approval"
 
 #: src/components/Products.tsx
+#: src/lib/items.ts
 #: src/lib/workStatus.ts
 msgid "排队上线"
 msgstr "Going live soon"
@@ -11226,9 +11252,14 @@ msgstr "Same chat each time"
 
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/SaidRow.tsx
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "接着做"
 msgstr "Go on"
+
+#: src/components/items/Next.tsx
+msgid "接着做会从断开的地方继续。"
+msgstr "Going on picks it up from where it broke off."
 
 #: src/components/chat/Composer.tsx
 msgid "接着哪件，还是新开，由 Alex 判断"
@@ -11266,16 +11297,28 @@ msgstr "Reply…"
 msgid "接着说《{headerTitle}》"
 msgstr "Go on with “{headerTitle}”"
 
+#: src/pages/ChatPage.tsx
+msgid "接管命令"
+msgstr "Takeover command"
+
+#: src/pages/projects/Setup.tsx
+msgid "推分支开 PR"
+msgstr "Push and open PR"
+
+#: src/pages/projects/Setup.tsx
+msgid "推对话自己的分支并开 PR，不推主分支，也不合并。那台设备要能推送这个仓库，推不上去会写明原因。"
+msgstr "Pushes the conversation's own branch and opens a PR. Never pushes the main branch and never merges. The device must be able to push to this repository. If it cannot, the answer says why."
+
 #: src/pages/settings/executors.tsx
 msgid "推理"
 msgstr "Reasoning"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/pages/settings/judge.tsx
 msgid "推理强度"
 msgstr "Effort"
 
-#: src/components/home/Need.tsx
+#: src/components/home/Ways.tsx
 #: src/components/items/Asks.tsx
 msgid "推荐"
 msgstr "Recommended"
@@ -11306,9 +11349,13 @@ msgstr "Commit"
 msgid "提交 {0} ·"
 msgstr "Commit {0} ·"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "提交仍保留在分支 {saved} 上。"
 msgstr "The commits will remain on branch {saved}."
+
+#: src/pages/projects/Setup.tsx
+msgid "提交以后照下面的办法上线，核实后告诉你在哪看。"
+msgstr "After the commit, releases it as described below, checks it and tells you where to look."
 
 #: src/pages/projects/Setup.tsx
 msgid "提交到 {branch}"
@@ -11326,6 +11373,10 @@ msgstr "Commit graph"
 #: src/components/nodes/RepositoryChange.tsx
 msgid "提交留在分支 {0}"
 msgstr "its commits are on the branch {0}"
+
+#: src/pages/projects/Setup.tsx
+msgid "提交留在设备上的仓库里，不推送。做出的东西里写明「没有推送」。"
+msgstr "The commit stays in the repository on the device and is not pushed. The list of what was made says so."
 
 #: src/components/items/Dialogs.tsx
 msgid "提交编号"
@@ -11527,7 +11578,6 @@ msgstr "Undo automatic grouping"
 msgid "撤权并清除知识"
 msgstr "Revoke and clear knowledge"
 
-#: src/components/DeleteMission.tsx
 #: src/components/items/useItemActs.ts
 #: src/components/models/ModelDefaults.tsx
 #: src/components/shell/Nav.tsx
@@ -11541,11 +11591,12 @@ msgstr "Undo"
 msgid "撤销 {0} 的授权？"
 msgstr "Withdraw {0}?"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "撤销上轮"
 msgstr "Undo last turn"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "撤销中…"
 msgstr "Undoing…"
 
@@ -11553,12 +11604,12 @@ msgstr "Undoing…"
 msgid "撤销关闭"
 msgstr "Undo close"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "撤销最后一轮的改动？"
 msgstr "Undo the changes of the last turn?"
 
 #. placeholder {0}: e.message
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "撤销失败：{0}"
 msgstr "Undo failed: {0}"
 
@@ -11639,8 +11690,8 @@ msgstr "Receive new messages"
 #: src/components/chat/FoldedText.tsx
 #: src/components/chat/MarkdownMessage.tsx
 #: src/components/home/AnswerRow.tsx
-#: src/components/home/DeskList.tsx
 #: src/components/home/Failed.tsx
+#: src/components/home/Now.tsx
 #: src/components/home/Publishing.tsx
 #: src/components/home/ReportRow.tsx
 #: src/components/Meet.tsx
@@ -11672,10 +11723,6 @@ msgstr "Close candidate {0}"
 msgid "收起分支"
 msgstr "Collapse branches"
 
-#: src/components/home/TaskOutcome.tsx
-msgid "收起回复"
-msgstr "Hide reply"
-
 #: src/review/main.tsx
 msgid "收起对比"
 msgstr "Hide comparison"
@@ -11704,10 +11751,6 @@ msgstr "Hide details"
 #: src/components/chat/Composer.tsx
 msgid "收起输入框高度"
 msgstr "Make the input shorter"
-
-#: src/components/home/TaskPane.tsx
-msgid "收起验收"
-msgstr "Hide review"
 
 #: src/components/shell/Nav.tsx
 #: src/pages/settings/look.tsx
@@ -11744,6 +11787,10 @@ msgstr "Over 300 files changed"
 msgid "改了再发"
 msgstr "Edit and post"
 
+#: src/components/chat/TalkInfo.tsx
+msgid "改了的文件"
+msgstr "Changed files"
+
 #: src/components/chat/EditSaid.tsx
 #: src/components/chat/Talk.tsx
 #: src/components/home/SaidRow.tsx
@@ -11767,6 +11814,7 @@ msgstr "Move to another chat"
 msgid "改前"
 msgstr "Before"
 
+#: src/components/chat/TalkInfo.tsx
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
 msgid "改动"
@@ -11781,18 +11829,18 @@ msgstr "Files changed {0}"
 msgid "改动名称（可选）"
 msgstr "Change name (optional)"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "改动和命令"
-msgstr "Changes and commands"
-
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "改动太多，这里只列出一部分。"
 msgstr "Too many changes. Only some are listed here."
 
+#: src/components/chat/ChangesView.tsx
 #: src/components/chat/CopyNotice.tsx
-#: src/components/chat/WorktreeDrawer.tsx
 msgid "改动已提交到分支 {saved}"
 msgstr "Changes committed to branch {saved}"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "改动的更多操作"
+msgstr "More for the changes"
 
 #: src/pages/settings/bot.tsx
 msgid "改动记录"
@@ -11816,10 +11864,6 @@ msgstr "Change name here"
 msgid "改名"
 msgstr "Rename"
 
-#: src/components/chat/TalkTop.tsx
-msgid "改名、复制 ID"
-msgstr "Rename or copy the ID"
-
 #: src/components/topics/TopicMenu.tsx
 msgid "改名…"
 msgstr "Rename…"
@@ -11842,7 +11886,7 @@ msgid "改回私密"
 msgstr "Make private again"
 
 #. placeholder {0}: plan.back.length
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "改回这一轮之前的 {0} 个文件："
 msgstr "{0, plural, one {{0} file goes back to what it was before this turn:} other {{0} files go back to what they were before this turn:}}"
 
@@ -11857,6 +11901,10 @@ msgstr "Done. The code arrives, and five wrong tries lock it. Look at the `login
 #: src/pages/knowledge/dialogs.tsx
 msgid "改好并采用"
 msgstr "Change and adopt"
+
+#: src/pages/projects/Setup.tsx
+msgid "改完、验证过、提交以后做到哪一步"
+msgstr "What happens after a change is made, checked and committed"
 
 #: src/pages/projects/Setup.tsx
 msgid "改完文件以后自动检查"
@@ -12028,7 +12076,8 @@ msgstr "The whole executor"
 msgid "整个目录移进这台设备的废纸篓，清空之前都能找回。"
 msgstr "The whole directory goes to the trash of this device and can be taken back until that is emptied."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "整条对话"
 msgstr "Whole conversation"
 
@@ -12039,6 +12088,14 @@ msgstr "Tidy up"
 #: src/pages/OverviewPage.tsx
 msgid "整理一份文档"
 msgstr "Tidy up a document"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "整理这件事"
+msgstr "Sort this matter"
+
+#: src/components/topics/TopicMenu.tsx
+msgid "整理这件事…"
+msgstr "Arrange this matter…"
 
 #: src/components/items/kinds.ts
 #: src/pages/ItemsPage.tsx
@@ -12136,6 +12193,7 @@ msgid "新增"
 msgstr "Added"
 
 #: src/components/shell/TabStrip.tsx
+#: src/components/topics/TopicMenu.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "New chat"
@@ -12344,10 +12402,6 @@ msgstr "Could not check your daily feedback settings."
 msgid "无法访问剪贴板，请导出 CSV"
 msgstr "Clipboard unavailable. Export CSV instead."
 
-#: src/components/home/TaskPane.tsx
-msgid "无法读取话题，请切换到全部任务"
-msgstr "This topic could not be loaded. Switch to All tasks."
-
 #: src/pages/health/model.ts
 msgid "无积压"
 msgstr "No backlog"
@@ -12490,7 +12544,7 @@ msgstr "This source type is not supported"
 msgid "暂停处理"
 msgstr "Processing paused"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "暂无关联会话。"
 msgstr "No linked sessions yet."
 
@@ -12510,10 +12564,6 @@ msgstr "No devices available"
 #: src/components/models/ExecSheet.tsx
 msgid "暂无已配对设备。"
 msgstr "No paired devices yet."
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "暂无生成的补丁或附件输出。"
-msgstr "No patches or attachments generated yet."
 
 #: src/components/items/Dialogs.tsx
 msgid "暂无空闲且未关联的对话"
@@ -12591,13 +12641,9 @@ msgstr "Change light task model"
 msgid "更换默认模型"
 msgstr "Change default model"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "更改"
 msgstr "Changes"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "更改、来源与输出内容"
-msgstr "Changes, sources and outputs"
 
 #: src/components/items/One.tsx
 #: src/pages/knowledge/dialogs.tsx
@@ -12765,10 +12811,6 @@ msgstr "Slots are in use. No matching conversation yet."
 msgid "有冲突"
 msgstr "Conflicting"
 
-#: src/lib/desk.ts
-msgid "有叫醒"
-msgstr "Scheduled to resume"
-
 #: src/components/nodes/RepositoryChange.tsx
 msgid "有对话正在这里做事，等它做完或先停下它"
 msgstr "A conversation is at work here. Wait until it is done, or stop it first"
@@ -12830,6 +12872,10 @@ msgstr "Unsaved changes. Once on, the web page and Feishu direct messages both u
 #: src/pages/settings/assistant.tsx
 msgid "有未发布的更改"
 msgstr "Unpublished changes"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "有没做完的"
+msgstr "Some did not finish"
 
 #: src/pages/settings/system.tsx
 msgid "有独立工作区授权的设备使用受管环境，个人指令、技能和 MCP 不再按目录继承"
@@ -12896,7 +12942,7 @@ msgstr "The service says it may write"
 msgid "未上报"
 msgstr "Not reported"
 
-#: src/lib/desk.ts
+#: src/lib/items.ts
 msgid "未交付"
 msgstr "Not delivered"
 
@@ -12913,7 +12959,6 @@ msgid "未加载"
 msgstr "Skipped"
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "未单列验收条件，请根据目标核对结果。可在「调整目标」中补充。"
 msgstr "No acceptance criteria are listed. Check the result against the goal. You can add some under “Adjust goal”."
 
@@ -12998,11 +13043,10 @@ msgid "未校验"
 msgstr "Not checked"
 
 #: src/components/home/DeskSummary.tsx
-#: src/lib/desk.ts
+#: src/lib/items.ts
 msgid "未核实上线"
 msgstr "Release unverified"
 
-#: src/components/DeliveryChecklist.tsx
 #: src/components/items/Tabs.tsx
 msgid "未满足"
 msgstr "Not met"
@@ -13015,7 +13059,7 @@ msgstr "Signed out"
 msgid "未确认"
 msgstr "Unconfirmed"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "未绑定"
 msgstr "Not set"
 
@@ -13030,7 +13074,7 @@ msgid "未能完成升级。请重新核对版本和设备状态，或使用下�
 msgstr "Could not complete the update. Check the version and device status again, or update manually below."
 
 #. placeholder {0}: e.message
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "未能应用到原目录。{0}"
 msgstr "Could not apply to the original directory. {0}"
 
@@ -13109,10 +13153,6 @@ msgstr "Entered by you"
 msgid "本人确认"
 msgstr "Confirmed by you"
 
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "本会话产物汇总"
-msgstr "Artifacts from this session"
-
 #: src/pages/ProjectPlaces.tsx
 #: src/pages/projects/Place.tsx
 msgid "本地仓库"
@@ -13138,10 +13178,6 @@ msgstr "Usually not needed for a local model"
 #: src/review/main.tsx
 msgid "本条回复对同一链接的访客可见"
 msgstr "Visitors with the same link can read this reply"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "本次结果"
-msgstr "This result"
 
 #: src/pages/settings/groups.tsx
 #: src/pages/SettingsPage.tsx
@@ -13207,7 +13243,7 @@ msgid "机器人马上断开，不再回话，正在答的也停掉，它的密�
 msgstr "The bot disconnects at once, says nothing more and stops the answer it is working on. Its key is deleted too."
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/pages/settings/assistant.tsx
 #: src/pages/settings/executors.tsx
 #: src/pages/settings/feishuSetup.tsx
@@ -13232,7 +13268,7 @@ msgstr "messages"
 msgid "条件满足后只唤醒一次"
 msgstr "Each one wakes its task once"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/shell/Tree.tsx
 #: src/pages/settings/capability.tsx
 #: src/pages/settings/personal.tsx
 msgid "来源"
@@ -13284,6 +13320,11 @@ msgstr "Drop to attach, up to 32 MB each"
 msgid "查一件事"
 msgstr "Look something up"
 
+#. placeholder {0}: toolRuns.length
+#: src/components/chat/TalkInfo.tsx
+msgid "查了 {found} 处，共 {0} 步"
+msgstr "{found} lookups, {0} steps in all"
+
 #: src/pages/settings/executors.tsx
 msgid "查找执行器或模型"
 msgstr "Find an executor or model"
@@ -13323,23 +13364,6 @@ msgstr "View mission status"
 msgid "查看仓库清单"
 msgstr "View repository list"
 
-#. placeholder {0}: it.title
-#: src/components/home/DeskList.tsx
-#: src/components/home/TaskPane.tsx
-msgid "查看任务：{0}"
-msgstr "View task: {0}"
-
-#. placeholder {0}: idle.length
-#. placeholder {0}: rows.length
-#: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
-msgid "查看全部 · {0}"
-msgstr "Show all · {0}"
-
-#: src/components/home/Side.tsx
-msgid "查看全部 · {count}"
-msgstr "See all · {count}"
-
 #: src/pages/projects/Work.tsx
 msgid "查看全部 · {n}"
 msgstr "Show all · {n}"
@@ -13348,9 +13372,10 @@ msgstr "Show all · {n}"
 msgid "查看全部对话"
 msgstr "View all conversations"
 
-#: src/components/chat/TalkTop.tsx
-msgid "查看关联事项"
-msgstr "View linked mission"
+#. placeholder {0}: mission.title ?? ""
+#: src/components/chat/TalkInfo.tsx
+msgid "查看关联事项：{0}"
+msgstr "View the linked item: {0}"
 
 #: src/components/chat/chatUtils.ts
 msgid "查看凭据清单"
@@ -13361,7 +13386,6 @@ msgid "查看历史版本"
 msgstr "Earlier versions"
 
 #: src/components/chat/Talk.tsx
-#: src/components/home/TaskOutcome.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/Subtasks.tsx
 msgid "查看原回复"
@@ -13384,12 +13408,6 @@ msgstr "View original"
 #: src/components/Subtasks.tsx
 msgid "查看原问题"
 msgstr "View original request"
-
-#: src/components/chat/ContextUsageRing.tsx
-#: src/components/chat/TalkTop.tsx
-#: src/components/shell/Frame.tsx
-msgid "查看可观测"
-msgstr "View usage & health"
 
 #: src/components/nodes/PendingPairLine.tsx
 msgid "查看命令"
@@ -13452,9 +13470,14 @@ msgid "查看汇总回复"
 msgstr "View final reply"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/chat/TalkTop.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "查看流程图"
 msgstr "View flowchart"
+
+#: src/components/chat/TalkInfo.tsx
+#: src/components/shell/Frame.tsx
+msgid "查看用量"
+msgstr "View usage"
 
 #: src/components/WaitContext.tsx
 msgid "查看登记的完整动作"
@@ -13497,18 +13520,17 @@ msgstr "View progress"
 msgid "查看项目仓库关系"
 msgstr "View the project’s repositories"
 
+#: src/components/shell/Frame.tsx
+msgid "查看飞书连接"
+msgstr "View the Feishu connection"
+
 #: src/review/main.tsx
 msgid "标为解决"
 msgstr "Resolve"
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "标为需修改"
 msgstr "Mark for revision"
-
-#: src/components/MissionReview.tsx
-msgid "标为需修改：{label}"
-msgstr "Mark for revision — {label}"
 
 #: src/components/items/Tabs.tsx
 msgid "标为需修改：{text}"
@@ -13649,8 +13671,8 @@ msgid "检查哪个目录"
 msgstr "Directory to check"
 
 #: src/pages/health/model.ts
-msgid "检查失败、错过或逾期的任务"
-msgstr "Check failed, missed or overdue tasks"
+msgid "检查失败、错过、逾期或没动静的任务"
+msgstr "Check failed, missed, overdue or silent tasks"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "检查完了"
@@ -13698,7 +13720,7 @@ msgstr "Concept"
 
 #: src/components/affect/model-picker.tsx
 #: src/components/chat/FlowDialog.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/Subtasks.tsx
@@ -13760,7 +13782,7 @@ msgstr "Orange"
 msgid "正在下载"
 msgstr "Downloading"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "正在丢…"
 msgstr "Discarding…"
 
@@ -13789,11 +13811,6 @@ msgstr "Saving…"
 #: src/shell/CommandPalette.tsx
 msgid "正在做"
 msgstr "In progress"
-
-#. placeholder {0}: doing.length
-#: src/components/home/Side.tsx
-msgid "正在做 {0} 件"
-msgstr "{0} in progress"
 
 #. placeholder {0}: node.ActiveSlots ?? 0
 #. placeholder {1}: node.SlotCap ?? 2
@@ -13847,7 +13864,8 @@ msgstr "Switching…"
 msgid "正在删除，还剩 {0} 个"
 msgstr "Deleting, {0} left"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "正在加载改动…"
 msgstr "Loading changes…"
 
@@ -13886,7 +13904,7 @@ msgstr "Working…"
 msgid "正在工作"
 msgstr "Working"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "正在应用…"
 msgstr "Applying…"
 
@@ -14316,7 +14334,11 @@ msgstr "Summarizing"
 msgid "汇总回复"
 msgstr "Combined reply"
 
-#: src/components/chat/Composer.tsx
+#: src/components/home/Now.tsx
+msgid "没上线的"
+msgstr "Not released"
+
+#: src/components/chat/DraftFiles.tsx
 msgid "没传上的附件不会悄悄丢掉，移除它才能发送。"
 msgstr "An attachment that failed to upload is never dropped silently. Remove it to send."
 
@@ -14329,9 +14351,7 @@ msgstr "Could not save: {0}"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/threadActivity.ts
-#: src/components/home/DeskList.tsx
 #: src/components/home/ReportRow.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/OwnerList.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/items.ts
@@ -14340,6 +14360,10 @@ msgstr "Could not save: {0}"
 #: src/shell/CommandPalette.tsx
 msgid "没做完"
 msgstr "Not done"
+
+#: src/components/items/Next.tsx
+msgid "没做完，先放着了"
+msgstr "Not finished, put aside for now"
 
 #. placeholder {0}: stop.why
 #: src/components/chat/Talk.tsx
@@ -14359,6 +14383,10 @@ msgstr "Failed: {0}"
 #: src/pages/AutomationsPage.tsx
 msgid "没删掉：{0}"
 msgstr "Not deleted: {0}"
+
+#: src/pages/health/model.ts
+msgid "没动静"
+msgstr "No activity"
 
 #: src/pages/settings/tiers.tsx
 msgid "没单独指定的都用默认模型"
@@ -14503,7 +14531,7 @@ msgid "没有上线记录"
 msgstr "No release on record"
 
 #. placeholder {0}: e.message
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "没有丢掉：{0}"
 msgstr "Not discarded: {0}"
 
@@ -14630,7 +14658,7 @@ msgstr "Could not unpin: {0}"
 msgid "没有可关联的独立事项"
 msgstr "No standalone missions to link"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "没有可应用的文件改动"
 msgstr "No file changes to apply"
 
@@ -14759,7 +14787,8 @@ msgstr "Nothing tucked away"
 msgid "没有改动。"
 msgstr "Nothing changed."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "没有改动文件。"
 msgstr "No files changed."
 
@@ -14799,10 +14828,6 @@ msgstr "Untitled conversation"
 #: src/components/nodes/RepositoryChange.tsx
 msgid "没有没提交的改动，提交都在仓库里。"
 msgstr "Nothing is uncommitted, and the repository has all commits."
-
-#: src/components/home/TaskOutcome.tsx
-msgid "没有独立检查记录"
-msgstr "No independent check recorded"
 
 #: src/components/items/Tabs.tsx
 msgid "没有独立检查记录，是你看过以后点的完成。"
@@ -14844,14 +14869,6 @@ msgstr "No matching missions."
 msgid "没有等你的"
 msgstr "Nothing is waiting for you"
 
-#: src/components/home/TaskPane.tsx
-msgid "没有等你的事"
-msgstr "Nothing is waiting for you"
-
-#: src/components/home/TaskPane.tsx
-msgid "没有等你的事，也没有在做的"
-msgstr "Nothing is waiting for you, and nothing is in progress"
-
 #. placeholder {0}: e.message
 #: src/components/shell/usePin.ts
 msgid "没有置顶成：{0}"
@@ -14877,9 +14894,9 @@ msgstr "Up to date"
 msgid "没有要你处理的"
 msgstr "Nothing needs you"
 
-#: src/components/home/DeskSummary.tsx
-msgid "没有要你定的，也没有在做的"
-msgstr "Nothing needs your decision or is in progress"
+#: src/components/home/Now.tsx
+msgid "没有要你处理的，也没有在做的"
+msgstr "Nothing needs you, and nothing is running"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "没有要你确认的"
@@ -14947,7 +14964,6 @@ msgstr "could not be read"
 msgid "没移除：{0}"
 msgstr "Not removed: {0}"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 #: src/components/Unheard.tsx
 msgid "没等到回音，不知道送到没有"
@@ -14957,7 +14973,6 @@ msgstr "No reply yet, so it may not have arrived"
 msgid "没等到回音，还不知道交到没有。再按一次还是这一句，不会说两遍。"
 msgstr "No reply yet, so it may not have arrived. Pressing again sends the same message, never a second one."
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "没答上"
 msgstr "Not answered"
@@ -15047,6 +15062,10 @@ msgstr "Could not read the status"
 msgid "没读到这个目录"
 msgstr "Could not read this directory"
 
+#: src/components/home/Now.tsx
+msgid "没读到这个话题有哪些事，先看全部的"
+msgstr "Could not read what belongs to this topic. See all items for now"
+
 #: src/pages/AutomationsPage.tsx
 msgid "没读到飞书状态"
 msgstr "Could not read the Feishu status"
@@ -15127,7 +15146,6 @@ msgstr "When it is given work"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/TalkTop.tsx
 msgid "流程图"
 msgstr "Flowchart"
 
@@ -15286,7 +15304,6 @@ msgid "清单中没有插件"
 msgstr "No plugins in the manifest"
 
 #: src/components/approvals/ApprovalRequest.tsx
-#: src/components/home/Need.tsx
 #: src/components/home/Ways.tsx
 #: src/components/items/Asks.tsx
 #: src/components/OwnerList.tsx
@@ -15400,7 +15417,6 @@ msgstr "Scroll to the latest message"
 msgid "灰色"
 msgstr "Grey"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/items/Asks.tsx
 msgid "点「确认做完」会通过全部条件"
 msgstr "Confirming completion accepts every item."
@@ -15502,7 +15518,7 @@ msgid "状况"
 msgstr "Status"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/pages/ItemsPage.tsx
 #: src/pages/knowledge/dialogs.tsx
 #: src/pages/settings/capability.tsx
@@ -15552,15 +15568,8 @@ msgstr "Independent check failed"
 msgid "独立检查通过"
 msgstr "Independent check passed"
 
-#. placeholder {0}: delivery.passed
-#. placeholder {1}: delivery.steps
-#: src/components/home/TaskOutcome.tsx
-msgid "独立检查通过 {0} / {1} 项"
-msgstr "Independent checks passed: {0} / {1}"
-
-#: src/components/home/Side.tsx
+#: src/components/home/Now.tsx
 #: src/components/items/Tabs.tsx
-#: src/components/look/Look.tsx
 #: src/components/OwnerAsk.tsx
 msgid "现在"
 msgstr "Now"
@@ -15636,7 +15645,8 @@ msgstr "{0} more lines of your current profile stay as they are"
 msgid "现在的问题"
 msgstr "Problems now"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "现在看不到改动"
 msgstr "The changes cannot be shown now"
 
@@ -15695,6 +15705,10 @@ msgstr "Uses a Feishu or Lark app you have already made."
 #: src/pages/projects/Setup.tsx
 msgid "用专门的检查"
 msgstr "Uses its own check"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "用了 {pct}%"
+msgstr "{pct}% used"
 
 #: src/pages/knowledge/Sources.tsx
 msgid "用了多少"
@@ -15872,7 +15886,6 @@ msgid "留下"
 msgstr "Stay"
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "留下这些文件，算做完"
 msgstr "Leave these files, call it done"
 
@@ -15931,6 +15944,11 @@ msgstr "Sign in"
 msgid "登录与访问"
 msgstr "Sign-in and access"
 
+#: src/components/home/AnswerRow.tsx
+#: src/components/OwnerList.tsx
+msgid "登录好了，接着做"
+msgstr "Signed in, go on"
+
 #: src/api/webAccess.ts
 msgid "登录已失效，操作未执行。请重新登录。"
 msgstr "Your sign-in has expired, so nothing was done. Sign in again."
@@ -15959,11 +15977,15 @@ msgstr "Register wait"
 msgid "登记设备上的会话"
 msgstr "Register sessions of a device"
 
+#: src/components/items/Tabs.tsx
+msgid "登记过的成果已经换掉、作废或没上线，要重新交证据"
+msgstr "What was on record for it was replaced, dropped or did not go live. New evidence is needed."
+
 #: src/components/nodes/HubDialog.tsx
 msgid "监听中"
 msgstr "Listening"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "目前没有可应用的文件"
 msgstr "No files can be applied right now"
 
@@ -15971,7 +15993,7 @@ msgstr "No files can be applied right now"
 msgid "目前没有可用设备。等设备上线后再发，或更换执行器。"
 msgstr "No device is available. Wait for one to come online or choose another executor."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/pages/settings/skills.tsx
 msgid "目录"
 msgstr "Directory"
@@ -16012,6 +16034,10 @@ msgstr "Goal"
 msgid "目标、经过和验收都在那里"
 msgstr "Goal, steps and review are there"
 
+#: src/components/items/One.tsx
+msgid "目标与验收"
+msgstr "Goal & review"
+
 #: src/components/items/Dialogs.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/MilestoneEvidence.tsx
@@ -16038,11 +16064,7 @@ msgstr "Step in"
 msgid "直接打 @ 也行，打 # 只找会话"
 msgstr "Typing @ works too, and # finds conversations only"
 
-#: src/pages/ChatPage.tsx
-msgid "直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。"
-msgstr "Ask a question, paste a screenshot or drop in a file to start. Pick a directory or another permission level below only when code has to change or commands have to run."
-
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "直接改在你的目录里"
 msgstr "Changed right in your directory"
 
@@ -16076,6 +16098,11 @@ msgstr "{0} allowed folders"
 msgid "看 {0} 的详情"
 msgstr "Details of {0}"
 
+#. placeholder {0}: r.title
+#: src/components/items/Tabs.tsx
+msgid "看「{0}」"
+msgstr "Look at “{0}”"
+
 #. placeholder {0}: r.Label || r.Sender
 #: src/pages/settings/personal.tsx
 msgid "看「{0}」的处理记录"
@@ -16105,6 +16132,7 @@ msgstr "See how far it is"
 msgid "看全文"
 msgstr "Read all"
 
+#: src/components/chat/TalkInfo.tsx
 #: src/components/topics/TopicBar.tsx
 #: src/pages/ItemsPage.tsx
 msgid "看全部"
@@ -16157,7 +16185,8 @@ msgstr "See how the release is going"
 msgid "看哪一种"
 msgstr "What to compare"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "看哪些改动"
 msgstr "Which changes to look at"
 
@@ -16258,6 +16287,10 @@ msgstr "View work"
 msgid "看运行状况"
 msgstr "View health"
 
+#: src/components/items/Here.tsx
+msgid "看这件事的全部"
+msgstr "See all of this item"
+
 #: src/components/Products.tsx
 msgid "看这件事项"
 msgstr "Open the item"
@@ -16282,7 +16315,7 @@ msgstr "Got it"
 msgid "硬件"
 msgstr "Hardware"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "确认丢掉"
 msgstr "Discard"
 
@@ -16326,7 +16359,7 @@ msgstr "Confirm link"
 
 #: src/components/nodes/RepositoryChange.tsx
 msgid "确认删除"
-msgstr "Delete"
+msgstr "Confirm delete"
 
 #: src/pages/knowledge/Library.tsx
 msgid "确认加入"
@@ -16377,7 +16410,7 @@ msgstr "Import this batch"
 msgid "确认并开启归档"
 msgstr "Confirm and start archiving"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "确认应用"
 msgstr "Confirm changes"
 
@@ -16385,7 +16418,7 @@ msgstr "Confirm changes"
 msgid "确认延长"
 msgstr "Confirm extending"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 #: src/pages/settings/skills.tsx
 msgid "确认撤销"
 msgstr "Confirm revoking"
@@ -16552,6 +16585,7 @@ msgstr "Remove from my profile"
 msgid "移动"
 msgstr "Move"
 
+#: src/components/chat/DraftFiles.tsx
 #: src/components/nodes/DeleteNodeDialog.tsx
 #: src/components/topics/TopicNotes.tsx
 #: src/pages/projects/Place.tsx
@@ -16560,7 +16594,7 @@ msgid "移除"
 msgstr "Remove"
 
 #. placeholder {0}: it.file.name
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "移除 {0}"
 msgstr "Remove {0}"
 
@@ -16727,10 +16761,7 @@ msgid "等什么"
 msgstr "What to wait for"
 
 #: src/components/home/ReportRow.tsx
-#: src/components/home/Side.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/shell/pages.ts
-#: src/lib/desk.ts
 #: src/lib/items.ts
 #: src/lib/workStatus.ts
 #: src/pages/projects/states.ts
@@ -16746,11 +16777,6 @@ msgstr "Waiting for you"
 msgctxt "筛选"
 msgid "等你"
 msgstr "For you"
-
-#. placeholder {0}: waits.length
-#: src/components/home/Side.tsx
-msgid "等你 {0} 件"
-msgstr "{0} waiting for you"
 
 #: src/components/shell/Phone.tsx
 msgid "等你 {owner} 件"
@@ -16774,16 +16800,10 @@ msgstr "{waits} waiting for you, {broken} of them not finished"
 msgid "等你 1 件，没做完"
 msgstr "1 waiting for you, not finished"
 
-#: src/pages/ChatPage.tsx
-#: src/pages/OverviewPage.tsx
-msgid "等你和正在做"
-msgstr "Waiting for you and in progress"
-
 #: src/components/chat/Process.tsx
 #: src/components/chat/Talk.tsx
 #: src/components/chat/TalkTop.tsx
 #: src/components/home/DoingRow.tsx
-#: src/components/home/Side.tsx
 #: src/components/home/Steps.tsx
 msgid "等你批准"
 msgstr "Waiting for you"
@@ -16814,10 +16834,6 @@ msgstr "All dealt with"
 msgid "等你确认"
 msgstr "Waiting for your OK"
 
-#: src/components/home/Side.tsx
-msgid "等你选"
-msgstr "Your choice"
-
 #. placeholder {0}: c.question
 #: src/components/home/Ways.tsx
 msgid "等你选：{0}"
@@ -16834,6 +16850,10 @@ msgstr "Goes out once the message before it has arrived"
 #: src/pages/settings/bot.tsx
 msgid "等多久没人回答"
 msgstr "Waits before stepping in"
+
+#: src/components/chat/TalkInfo.tsx
+msgid "等它停下"
+msgstr "Waiting for it to stop"
 
 #. placeholder {0}: r.DelaySeconds
 #: src/pages/settings/personal.tsx
@@ -16982,6 +17002,10 @@ msgstr "To these {0}: {words}"
 msgid "筛选"
 msgstr "Filter"
 
+#: src/components/shell/TreeTools.tsx
+msgid "筛选和分组"
+msgstr "Filter and group"
+
 #: src/components/ProjectDirectoryBrowser.tsx
 msgid "筛选子目录"
 msgstr "Filter subdirectories"
@@ -17104,7 +17128,7 @@ msgstr "Purple"
 msgid "累计 {0} token。"
 msgstr "{0} tokens in all."
 
-#: src/components/chat/ContextUsageRing.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "累计 Token"
 msgstr "Total tokens"
 
@@ -17138,7 +17162,6 @@ msgid "终端按键"
 msgstr "Terminal keys"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/TalkTop.tsx
 #: src/lib/workStatus.ts
 msgid "终端接管"
 msgstr "Terminal takeover"
@@ -17147,7 +17170,7 @@ msgstr "Terminal takeover"
 msgid "终端接管…"
 msgstr "Terminal takeover…"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "终端接管命令"
 msgstr "Command to take over in a terminal"
 
@@ -17257,14 +17280,7 @@ msgstr "Look further back"
 msgid "绿色"
 msgstr "Green"
 
-#. placeholder {0}: Math.round(usage.cache_hit_rate * 100)
-#: src/components/chat/TalkTop.tsx
-msgid "缓存 {0}%"
-msgstr "Cache {0}%"
-
-#: src/components/chat/ContextUsageRing.tsx
 #: src/components/home/Ran.tsx
-#: src/components/shell/Frame.tsx
 msgid "缓存 {kept}%"
 msgstr "{kept}% cached"
 
@@ -17278,7 +17294,7 @@ msgstr "Cache write"
 msgid "缓存命中 {0}"
 msgstr "{0} cache hits"
 
-#: src/components/chat/ContextUsageRing.tsx
+#: src/components/chat/TalkInfo.tsx
 msgid "缓存命中率"
 msgstr "Cache hit rate"
 
@@ -17682,7 +17698,6 @@ msgstr "What it went into"
 msgid "范围"
 msgstr "Range"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 #: src/components/Products.tsx
 msgid "草稿"
@@ -17705,7 +17720,6 @@ msgid "草稿没写出来，去看看。"
 msgstr "The draft was not written. Take a look."
 
 #. placeholder {0}: about.join(t`、`)
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "草稿没有发出去，里面可能带出{0}。"
 msgstr "The draft was not posted. It may give away {0}."
@@ -17739,6 +17753,7 @@ msgstr "In the menu"
 msgid "蓝色"
 msgstr "Blue"
 
+#: src/components/items/Here.tsx
 #: src/components/items/Next.tsx
 #: src/components/items/One.tsx
 msgid "补一句话"
@@ -17749,7 +17764,6 @@ msgid "补充本轮上下文"
 msgstr "Adds context to this turn"
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "补充说明"
 msgstr "Additional feedback"
 
@@ -17813,9 +17827,15 @@ msgstr "May I read your past conversations with coding tools?"
 msgid "要不要记下来"
 msgstr "Keep it?"
 
+#: src/components/home/Now.tsx
 #: src/pages/ItemsPage.tsx
+#: src/pages/OverviewPage.tsx
 msgid "要你处理"
 msgstr "Needs you"
+
+#: src/components/home/Now.tsx
+msgid "要你处理 {needs}"
+msgstr "Needs you {needs}"
 
 #: src/lib/items.ts
 msgid "要你批准、选择或拿主意"
@@ -17849,6 +17869,7 @@ msgstr "Instructions"
 msgid "要看一下"
 msgstr "Needs a look"
 
+#: src/components/items/Here.tsx
 #: src/components/items/One.tsx
 msgid "要补的话"
 msgstr "What to add"
@@ -17946,7 +17967,7 @@ msgstr "Make default tier"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MentionList.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryImport.tsx
@@ -17958,6 +17979,7 @@ msgid "设备"
 msgstr "Device"
 
 #: src/components/shell/pages.ts
+#: src/components/shell/Tree.tsx
 #: src/pages/NodesPage.tsx
 #: src/pages/settings/bot.tsx
 msgctxt "导航"
@@ -18180,6 +18202,7 @@ msgstr "The device reconnected, but not with the new version. The new program ma
 msgid "设备重新连上了，但还是原来那个进程，没有重启。"
 msgstr "The device reconnected, but it is still the same process. It was not restarted."
 
+#: src/components/shell/Frame.tsx
 #: src/components/shell/pages.ts
 #: src/pages/SettingsPage.tsx
 msgid "设置"
@@ -18192,6 +18215,11 @@ msgstr "Settings of “{name}”"
 #: src/shell/RemoteAccess.tsx
 msgid "访问令牌"
 msgstr "Access token"
+
+#. placeholder {0}: proves.join(t`、`)
+#: src/components/items/Product.tsx
+msgid "证明第 {0} 条标准"
+msgstr "Proof of criterion {0}"
 
 #: src/review/main.tsx
 msgid "评论"
@@ -18267,6 +18295,10 @@ msgstr "Say what you want done, or ask something. What you say in Feishu shows u
 msgid "说下一步"
 msgstr "Say what is next"
 
+#: src/components/chat/TalkInfo.tsx
+msgid "说了第一句，这里就有它的资料。"
+msgstr "Its details appear here after your first message."
+
 #: src/pages/knowledge/Library.tsx
 msgid "说到相关的事时会带上"
 msgstr "Used when the subject comes up"
@@ -18293,7 +18325,6 @@ msgid "说明和关联不保留"
 msgstr "The description and links are not kept"
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "说明哪里不符合要求（可选）"
 msgstr "Describe what needs to change (optional)"
 
@@ -18304,6 +18335,10 @@ msgstr "Say what kind of tasks it suits"
 #: src/components/Products.tsx
 msgid "说是已提交，没核对到"
 msgstr "Said to be committed, not confirmed"
+
+#: src/pages/ChatPage.tsx
+msgid "说清想要的结果就行，也可以粘贴截图、拖入文件。要改代码或运行命令，在下面绑定目录、换一档权限。"
+msgstr "Say what you want to end up with. You can also paste screenshots or drop files. To change code or run commands, pick a folder and a permission below."
 
 #: src/pages/settings/assistant.tsx
 msgid "说的话照原来的办法走。设备连上、更新到新版后就会生效。"
@@ -18350,10 +18385,6 @@ msgstr "Run a trial first"
 #: src/components/chat/Composer.tsx
 msgid "请先选择支持默认模型的设备"
 msgstr "Choose a device that supports the default model first"
-
-#: src/components/MissionReview.tsx
-msgid "请到事项页核对当前结果"
-msgstr "Review the current result on the work item page"
 
 #: src/components/nodes/NodeUpgrade.tsx
 msgid "请到那台设备上看 Alex 服务是否在运行，启动不了就用同目录的 alex.previous 恢复。它一连上，这里会自动核对版本。"
@@ -18455,10 +18486,6 @@ msgstr "Enter a positive integer"
 msgid "请输入非负金额，明确填 0 表示不限额"
 msgstr "Enter a non-negative amount; enter 0 explicitly for no limit"
 
-#: src/components/affect/select-clean.tsx
-msgid "请选择"
-msgstr "Select"
-
 #: src/components/chat/HostChoices.tsx
 msgid "请选择 {program} 的执行设备。换机会新开会话，带上摘要，不会复制本地文件。"
 msgstr "Choose a device for {program}. Switching starts a new session with a summary. Local files stay behind."
@@ -18559,6 +18586,10 @@ msgstr "Anyone can add it to a group. It answers when mentioned, only from what 
 msgid "谁把机器人拉进群都行，@ 它才回答，只用这份机器人档案里选好的资料，只查不改。没有把握的留给你。"
 msgstr "Anybody may add the bot to a group. It answers only when mentioned, uses only what this profile lists and changes nothing. What it is not sure of is left to you."
 
+#: src/components/chat/TalkInfo.tsx
+msgid "谁接手了哪一部分、做到哪了，都画在流程图里。"
+msgstr "The flow chart shows who took on which part and how far each one is."
+
 #: src/components/chat/Composer.tsx
 msgid "谁来做"
 msgstr "Who does it"
@@ -18649,6 +18680,8 @@ msgstr "Cost"
 msgid "费用已报 {n}/{total} 条"
 msgstr "Cost reported for {n}/{total} records"
 
+#: src/components/chat/TalkTop.tsx
+#: src/pages/ChatPage.tsx
 #: src/pages/settings/bot.tsx
 msgid "资料"
 msgstr "Material"
@@ -18718,6 +18751,16 @@ msgstr "Runs “{0}”. Nothing is committed when it passes."
 #: src/pages/projects/Setup.tsx
 msgid "跑「{0}」，通过后提交到 {1}。"
 msgstr "Runs “{0}”, then commits to {1} when it passes."
+
+#. placeholder {0}: commands.length
+#: src/components/chat/TalkInfo.tsx
+msgid "跑了 {0} 条命令，{broken} 条没通过"
+msgstr "Ran {0} commands, {broken} failed"
+
+#. placeholder {0}: commands.length
+#: src/components/chat/TalkInfo.tsx
+msgid "跑了 {0} 条命令，都通过了"
+msgstr "Ran {0} commands, all passed"
 
 #. placeholder {0}: alex.name
 #: src/pages/OverviewPage.tsx
@@ -18806,10 +18849,6 @@ msgstr "Move to my own terminal"
 msgid "轻量任务"
 msgstr "Light tasks"
 
-#: src/components/chat/TalkTop.tsx
-msgid "辅助信息与工程详情"
-msgstr "Extra info and technical details"
-
 #: src/pages/health/Use.tsx
 msgid "输入"
 msgstr "Input"
@@ -18836,10 +18875,6 @@ msgstr "Input cache hit rate"
 
 #: src/pages/health/Use.tsx
 msgid "输出"
-msgstr "Output"
-
-#: src/components/chat/WorktreeDrawer.tsx
-msgid "输出内容"
 msgstr "Output"
 
 #: src/pages/settings/feishu.tsx
@@ -18946,15 +18981,6 @@ msgstr "Last 15 minutes"
 msgid "近 24 小时"
 msgstr "Last 24 hours"
 
-#: src/components/shell/Frame.tsx
-msgid "近 24 小时 —"
-msgstr "Last 24h —"
-
-#. placeholder {0}: many(input + sum("output_tokens"))
-#: src/components/shell/Frame.tsx
-msgid "近 24 小时 {0} token"
-msgstr "Last 24h {0} tokens"
-
 #. placeholder {0}: d.Drops
 #: src/pages/health/Board.tsx
 msgid "近 24 小时 {0} 次"
@@ -19028,14 +19054,9 @@ msgstr "Back to the latest chat"
 msgid "返回正文"
 msgstr "Back to the text"
 
-#: src/components/home/TaskPane.tsx
 #: src/components/nodes/RepositoryView.tsx
 msgid "返回清单"
 msgstr "Back to list"
-
-#: src/components/home/TaskPane.tsx
-msgid "返回现在"
-msgstr "Back to Now"
 
 #: src/pages/NodesPage.tsx
 msgid "返回设备列表"
@@ -19103,10 +19124,20 @@ msgstr "{0} more. Type a name to find them"
 msgid "还有 {0} 个工作树挂在它下面，先删掉它们"
 msgstr "{0} worktrees still hang on it. Delete them first"
 
+#. placeholder {0}: files.length - FILES
+#: src/components/chat/TalkInfo.tsx
+msgid "还有 {0} 个文件"
+msgstr "{0} more files"
+
 #. placeholder {0}: count - files.length
 #: src/components/items/Product.tsx
 msgid "还有 {0} 个文件没有列出"
 msgstr "{0} more files are not listed"
+
+#. placeholder {0}: now.later
+#: src/components/home/Now.tsx
+msgid "还有 {0} 件在等条件或没开始"
+msgstr "{0} more are waiting or not started"
 
 #. placeholder {0}: troubles.length - 1
 #: src/components/home/HomeNotices.tsx
@@ -19138,10 +19169,6 @@ msgstr "{hidden} more"
 #: src/components/approvals/ApprovalContent.tsx
 msgid "还有 {left} 行没显示"
 msgstr "{left} more lines not shown"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "还有 {left} 项待核对"
-msgstr "{left} items to review"
 
 #: src/components/nodes/DeviceSessions.tsx
 msgid "还有 {rest} 条，再看一些"
@@ -19228,6 +19255,10 @@ msgstr "Nothing completed yet"
 #: src/pages/settings/bot.tsx
 msgid "还没有允许过的工具，先到<0>MCP 服务</0>里接上。"
 msgstr "No tools allowed yet. Connect a service under <0>MCP services</0> first."
+
+#: src/components/chat/TalkInfo.tsx
+msgid "还没有关联事项。要验收、要跟着进度的，关联一件。"
+msgstr "No item is linked yet. Link one when you want to check the result or follow progress."
 
 #: src/components/items/Tabs.tsx
 msgid "还没有关联对话"
@@ -19449,10 +19480,6 @@ msgstr "Still useful?"
 msgid "还缺 {0} 条证据"
 msgstr "{0} standards lack evidence"
 
-#: src/components/home/TaskOutcome.tsx
-msgid "还需核对「{first}」"
-msgstr "Still to review: “{first}”"
-
 #: src/components/chat/HandoverCard.tsx
 msgid "这一件不做了，其余照旧"
 msgstr "Leave this one out, the rest goes on"
@@ -19478,7 +19505,6 @@ msgid "这一档里现在没有适合起标题的执行器，新对话先用你�
 msgstr "No executor in this tier can name conversations right now, so new ones keep your first message as their title"
 
 #: src/components/approvals/ApprovalRequest.tsx
-#: src/components/home/Side.tsx
 msgid "这一步已经处理过了"
 msgstr "This step has already been dealt with"
 
@@ -19488,13 +19514,17 @@ msgstr "This step has already been dealt with"
 msgid "这一版 {0} 换上，这次 {1} 启动。"
 msgstr " This version has been in use since {0}, last started {1}."
 
+#: src/components/chat/TalkInfo.tsx
+msgid "这一轮"
+msgstr "This turn"
+
 #. placeholder {0}: plan.kept.length
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这一轮之前 Git 就忽略的 {0} 个文件，不删："
 msgstr "{0, plural, one {{0} file Git already ignored before this turn is not deleted:} other {{0} files Git already ignored before this turn are not deleted:}}"
 
 #. placeholder {0}: plan.removed.length
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这一轮新加、会删掉的 {0} 个文件："
 msgstr "{0, plural, one {{0} file this turn added will be deleted:} other {{0} files this turn added will be deleted:}}"
 
@@ -19508,15 +19538,19 @@ msgstr "This turn is in {0}. The chat is in {1}"
 msgid "这一轮没做完就断了"
 msgstr "This turn was cut off"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这一轮的改动已经提交过，那次提交还在，改回来的内容还没有提交"
 msgstr "The changes of this turn had been committed. That commit is still there, and what was put back is not committed yet"
+
+#: src/components/home/DeskControls.tsx
+msgid "这一轮的过程"
+msgstr "Steps of this turn"
 
 #: src/components/chat/TakeOver.tsx
 msgid "这一轮还在跑。选之前什么都不会停。"
 msgstr "This turn is still running. Nothing stops until you choose."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这一轮进行时你自己改的文件也算在内，请核对。Git 忽略的文件没有记录，不会改回。"
 msgstr "Files you changed yourself while this turn ran are included, so please check. Files Git ignores are not recorded and will not be put back."
 
@@ -19540,7 +19574,7 @@ msgstr "This name is already used"
 msgid "这个安装包{hint}。在运行 Alex 的那台设备上执行 make build-releases 重新生成，再点「刷新令牌」就会换成新的。"
 msgstr "This package: {hint}. Run make build-releases on the device running Alex, then choose “Refresh token” to use the new one."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这个对话没有绑定目录。"
 msgstr "This conversation has no folder."
 
@@ -19552,7 +19586,7 @@ msgstr "Conversations of this executor cannot continue in a web terminal yet."
 msgid "这个技能带着资源文件，{cannot} 上用不了。派到那里的对话照常进行，只是不带它。"
 msgstr "This skill comes with resource files and cannot be used on {cannot}. Conversations there go on as usual, just without it."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这个文件改了什么没有列出来。"
 msgstr "What changed in this file is not listed."
 
@@ -19589,9 +19623,9 @@ msgstr "This terminal is open elsewhere"
 msgid "这个群现在关着，打开以后下面的才起作用。"
 msgstr "This group is off. What is below counts once it is on."
 
-#: src/components/home/TaskPane.tsx
-msgid "这个话题没有等你的事"
-msgstr "Nothing in this topic is waiting for you"
+#: src/components/home/Now.tsx
+msgid "这个话题没有要你处理的，也没有在做的"
+msgstr "Nothing in this topic needs you, and nothing is running"
 
 #: src/api/webAccess.ts
 msgid "这个身份只有查看权限。请使用可操作的身份登录。"
@@ -19621,14 +19655,17 @@ msgstr "Knowledge in this project"
 msgid "这些事项还没有成果"
 msgstr "These items have no output yet"
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这些只在副本里，会一起丢掉："
 msgstr "These are only in the copy and go with it:"
 
-#: src/components/home/Side.tsx
 #: src/components/items/Asks.tsx
 msgid "这些要是可以说，到<0>它的机器人档案</0>里打开「可以讲代码细节」，以后就直接答。"
 msgstr " If that may be said, turn on “May explain code details” in <0>its profile</0> and it will answer right away from then on."
+
+#: src/components/chat/TalkInfo.tsx
+msgid "这件事"
+msgstr "This matter"
 
 #: src/components/items/One.tsx
 msgid "这件事，更多操作"
@@ -19681,6 +19718,10 @@ msgstr "There is nothing left to pass this on to. Go to the conversation to say 
 #: src/components/home/MoveMenu.tsx
 msgid "这句话该去哪儿"
 msgstr "Where should this go?"
+
+#: src/components/RouteQuestions.tsx
+msgid "这句话里的几件事"
+msgstr "The parts of what you said"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "这句说得对吗？"
@@ -19858,7 +19899,7 @@ msgstr "This record is for goal version {0}. It may no longer reflect current pr
 msgid "这是草稿。每条都能直接改，不像你的就去掉，点「依据」看原话。"
 msgstr "This is a draft. Change any line right here, take out what is not like you, and open “Why” for your own words."
 
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/ChangesView.tsx
 msgid "这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。"
 msgstr "Other conversations worked in this directory meanwhile. Some of the files below may be theirs."
 
@@ -19882,10 +19923,13 @@ msgstr "This conversation goes on in a terminal"
 msgid "这条对话完全放开"
 msgstr "Allow everything in this conversation"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "这条对话归到哪件事"
 msgstr "Which topic this chat is about"
+
+#: src/pages/ChatPage.tsx
+msgid "这条对话归档了，接着说就会回到清单里"
+msgstr "This conversation is archived. Say something and it is back in the list"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
@@ -19902,6 +19946,10 @@ msgstr "This conversation is read-only and changes no files. Pick a level to let
 #: src/components/chat/Composer.tsx
 msgid "这条对话的文件放在："
 msgstr "Files of this conversation are kept in:"
+
+#: src/components/chat/TalkTop.tsx
+msgid "这条对话的更多操作"
+msgstr "More for this conversation"
 
 #: src/pages/ChatPage.tsx
 msgid "这条对话还没有完整的回答，等它答完再开旁支"
@@ -20018,7 +20066,6 @@ msgstr "Process returned · {0}"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/home/Steps.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/shell/twigs.ts
 #: src/lib/workStatus.ts
 #: src/pages/ItemsPage.tsx
@@ -20112,6 +20159,14 @@ msgstr "Connection lost, reconnecting. The program in the terminal keeps running
 msgid "连接方式"
 msgstr "Mode"
 
+#: src/components/chat/Talk.tsx
+msgid "连着 {times} 次停在这里。"
+msgstr "Stopped here {times} times in a row. "
+
+#: src/components/home/AnswerRow.tsx
+msgid "连着 {times} 次停在这里。{next}"
+msgstr "Stopped here {times} times in a row. {next}"
+
 #. placeholder {0}: b.consecutive_usage_unknown
 #. placeholder {1}: b.max_consecutive_usage_unknown
 #: src/pages/health/Use.tsx
@@ -20158,10 +20213,8 @@ msgstr "Non-zero exit code"
 msgid "退回"
 msgstr "Go back"
 
-#. placeholder {0}: failed.length
 #. placeholder {0}: r.failed.length
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "退回 {0} 项，保留已通过项"
 msgstr "Items to revise: {0}. Passed items stay checked."
 
@@ -20169,10 +20222,10 @@ msgstr "Items to revise: {0}. Passed items stay checked."
 msgid "退回会生成新的一版，不会丢掉现在的。"
 msgstr "Going back makes a new version. The current one is kept."
 
+#: src/components/items/Here.tsx
 #: src/components/items/Next.tsx
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "退回修改"
 msgstr "Request changes"
 
@@ -20288,6 +20341,7 @@ msgstr "Pick a conversation and a directory to start."
 msgid "选它在哪个目录里做"
 msgstr "Choose the directory it works in"
 
+#: src/components/home/Ways.tsx
 #: src/components/items/Asks.tsx
 msgid "选完就开始"
 msgstr "Starts once you choose"
@@ -20397,7 +20451,6 @@ msgstr "If it is the wrong one, it changes by itself after scanning."
 msgid "逐条用线上记录和日志找原因，分清是真故障还是告警算得不准，同一个原因的合在一起说。"
 msgstr "Find the cause of each from live records and logs. Tell real faults from alerts that count wrongly, and group those with the same cause."
 
-#: src/components/home/TaskPane.tsx
 #: src/components/items/Asks.tsx
 msgid "逐项验收"
 msgstr "Review items"
@@ -20632,12 +20685,10 @@ msgstr "Reset"
 #: src/components/chat/WebTerminal.tsx
 #: src/components/home/AnswerRow.tsx
 #: src/components/home/ReportRow.tsx
-#: src/components/home/TaskPane.tsx
 #: src/components/items/ItemList.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/kit/button.tsx
 #: src/components/MissionReply.tsx
-#: src/components/MissionReview.tsx
 #: src/components/shell/Tree.tsx
 #: src/components/Unread.tsx
 #: src/pages/ChatPage.tsx
@@ -20709,7 +20760,7 @@ msgstr "idle"
 msgid "附件、引用和其他选项"
 msgstr "Attachments, quote and more"
 
-#: src/components/chat/Composer.tsx
+#: src/components/chat/DraftFiles.tsx
 msgid "附件传完就能发送。"
 msgstr "You can send once the attachments finish uploading."
 
@@ -20823,6 +20874,11 @@ msgstr "Pages"
 msgid "页面刷新时还没传完，请重新添加"
 msgstr "The page was reloaded before the upload finished. Please add it again"
 
+#. placeholder {0}: from.join(t`、`)
+#: src/pages/health/model.ts
+msgid "页面开在 {0}"
+msgstr "page open on {0}"
+
 #: src/components/chat/Composer.tsx
 #: src/components/chat/MentionList.tsx
 #: src/components/items/One.tsx
@@ -20912,6 +20968,10 @@ msgstr "The project description and its linked repositories and directories woul
 msgid "项目里有 Git 目录以后才能打开。在「仓库与目录」里加一个。"
 msgstr "Automatic checks need a Git directory in the project. Add one under “Repositories and directories”."
 
+#: src/pages/projects/Setup.tsx
+msgid "项目里有 Git 目录以后才能选"
+msgstr "Available once the project has a Git directory"
+
 #: src/pages/settings/judge.tsx
 msgid "顺带做的"
 msgstr "What it does on the side"
@@ -20935,6 +20995,7 @@ msgstr "Preview"
 #. placeholder {0}: att.name
 #. placeholder {0}: f.name
 #. placeholder {0}: img.name
+#: src/components/chat/DraftFiles.tsx
 #: src/components/chat/MediaAttachments.tsx
 #: src/components/home/Bubble.tsx
 msgid "预览 {0}"
@@ -21148,11 +21209,9 @@ msgid "验收以后写成一条能单独看懂的结论，只有你看得到。�
 msgstr "After review, one conclusion that stands on its own is written, for you only. Nothing is written when nothing will be useful. What is kept stays when this is off."
 
 #: src/components/items/Tabs.tsx
-#: src/components/MissionReview.tsx
 msgid "验收并完成"
 msgstr "Accept and finish"
 
-#: src/components/MissionReview.tsx
 #: src/pages/health/Patrol.tsx
 msgid "验收条件"
 msgstr "Acceptance criteria"
@@ -21164,10 +21223,6 @@ msgstr "Acceptance criteria (one per line, optional)"
 #: src/components/items/Dialogs.tsx
 msgid "验收条件（每行一条）"
 msgstr "Acceptance criteria (one per line)"
-
-#: src/components/home/TaskOutcome.tsx
-msgid "验收条件已全部勾选"
-msgstr "All acceptance criteria checked"
 
 #: src/components/chat/DeskTask.tsx
 msgid "验收要求"
@@ -21198,7 +21253,6 @@ msgid "黄色"
 msgstr "Yellow"
 
 #: src/components/chat/Composer.tsx
-#: src/components/chat/WorktreeDrawer.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/ExecSheet.tsx
 #: src/components/models/modelUtils.ts
@@ -21249,7 +21303,7 @@ msgstr "Queue by default"
 
 #: src/components/chat/Composer.tsx
 #: src/components/chat/Talk.tsx
-#: src/components/chat/WorktreeDrawer.tsx
+#: src/components/chat/TalkInfo.tsx
 #: src/pages/settings/botPicks.tsx
 #: src/pages/settings/judge.tsx
 #: src/pages/settings/tiers.tsx

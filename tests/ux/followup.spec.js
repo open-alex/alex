@@ -27,7 +27,7 @@ fs.appendFileSync(process.env.HOME + "/turns", JSON.stringify({ words, mode, res
 test.use({ initialPermission: "auto", claude, entry: "domain" });
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 /** 已经在对话里的那句。还在交出去、没送到的不算。 */
 const said = (page, text) => page.locator("[data-user-message]:not([data-sending] *, [data-unheard] *)").filter({ hasText: text });
 const waiting = (page) => waits(page);

@@ -21,7 +21,7 @@ test("同一对话两轮都下发完全放开，Antigravity 未回报实际权�
   });
   const trigger = page.locator("[data-perm-trigger]:visible");
   const send = async (words) => {
-    await page.locator("main textarea:visible").fill(words);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(words);
     const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v1/chat/send"));
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     expect((await posted).postDataJSON().permission_mode).toBeUndefined();
@@ -137,7 +137,7 @@ test.describe("Claude 权限回执", () => {
       [390, "最后核对交接地点", "完全放开", "bolt", "bypass", ""],
     ]) {
       await page.setViewportSize({ width, height: 880 });
-      await page.locator("main textarea:visible").fill(prompt);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(prompt);
       const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/api/v1/chat/send"));
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       const response = await sent;
@@ -216,7 +216,7 @@ test("旧的带话被目录限制拦下，本人按自动发只改这一轮", as
     await expect(row.getByRole("button", { name: "按自动发", exact: true })).toBeVisible();
     await page.goto("/");
     await openBar(page);
-    const decision = page.locator("[data-owner-card] [data-unsent]");
+    const decision = page.locator("[data-next] [data-unsent]");
     await expect(decision).toContainText(model_prompt);
     await expect(decision).toContainText("别的对话");
     await expect(decision.getByRole("button", { name: "重发", exact: true })).toHaveCount(0);

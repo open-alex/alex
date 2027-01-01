@@ -1,19 +1,17 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import { api } from "@/api/client";
-import { useAlex } from "@/api/meet";
-import { AlexFace } from "@/components/AlexFace";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Icon } from "@/components/look/Icon";
 import { Item, Line, Menu, Note, Seek } from "@/components/look/Menu";
 import { useDots } from "./dots";
-import { SplitItems } from "./SplitItems";
+import { SplitItems, useCanSplit } from "./SplitItems";
 import { aimAt, dropAim, matesAt, usePanes } from "./panes";
 import { Badge, Mark, type Sign } from "./Mark";
 import { Slides } from "./motion";
-import { HOME, pageAt, pageOf } from "./pages";
+import { HOME } from "./pages";
 import { blocks, FRESH, keep, PAGE, useTabs, type Tab } from "./tabs";
 import { toast } from "./Toast";
 import { owed, stateOf, type Talk } from "./twigs";
@@ -27,13 +25,14 @@ const signOf = (talk: Talk): Exclude<Sign, "held"> => {
 };
 const FOLDING = 260;
 
-/** 顶上开着的那些，用起来和 Chrome 的标签一样：一样宽，拖着排，右键一次关几个，最后面的加号开新对话，最前面的箭头里找。同一个项目开着两个以上就成一组，点组名收起。总台固定在最前；放不下先变窄，再横着滚，选中的总看得见。 */
-export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]; listed: boolean; /** 有几件在等他，左栏收着的时候写在打开它的按钮上 */ owner: number; left: RefObject<HTMLButtonElement | null>; onLeft: () => void }) {
-  const { tabs, current, folded, fold, close, undo, learn, move } = useTabs(talks);
+/** 顶上开着的那些，用起来和 Chrome 的标签一样：一样宽，拖着排，右键一次关几个，最后面的加号开新对话，最前面的箭头里找。同一个项目开着两个以上就成一组，点组名收起。放不下先变窄，再横着滚，选中的总看得见。 */
+export function TabStrip({ talks, listed, opener }: { talks: Talk[]; listed: boolean; /** 左栏收着时打开它的按钮 */ opener: ReactNode }) {
+  const { tabs: kept, current, folded, fold, close, undo, learn, move } = useTabs(talks);
+  // 菜单里的页不占标签，以前记下来的那一格不画。
+  const tabs = kept.filter((tab) => tab.key !== PAGE);
   const { colorOf } = useDots();
   const [pathname, navigate] = useLocation(), search = useSearch();
   const mates = matesAt(usePanes().groups, pathname + (search && "?" + search)).map((key) => (key.startsWith(FRESH) ? FRESH : key));
-  const alex = useAlex();
   const newTalk = useNewTalk();
   const strip = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
 
@@ -44,13 +43,10 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   const see = () => {
     // 正在收起、摊开一组：他看的是那一组，不往别处滚。
     if (strip.current!.dataset.folding !== undefined) return edge();
-    const el = strip.current!, on = el.querySelector<HTMLElement>("[aria-selected=true]")!;
-    // 总台粘在左边，别的滚到它底下就看不见了。
-    const home = Math.ceil(el.querySelector<HTMLElement>("[data-tid=home]")!.getBoundingClientRect().width);
-    el.style.setProperty("--pinned-tab-width", home + "px");
-    if (on.dataset.tid !== "home") {
+    const el = strip.current!, on = el.querySelector<HTMLElement>("[aria-selected=true]");
+    if (on) {
       const from = on.offsetLeft, to = from + on.offsetWidth;
-      if (from < el.scrollLeft + home) el.scrollLeft = from - home;
+      if (from < el.scrollLeft) el.scrollLeft = from;
       else if (to > el.scrollLeft + el.clientWidth) el.scrollLeft = to - el.clientWidth;
     }
     edge();
@@ -63,8 +59,8 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   useLayoutEffect(() => latest.current(), [current, names]);
   // 新开的那一格是慢慢变宽的，一路跟着。
   useEffect(() => {
-    const wide = new ResizeObserver(() => latest.current());
-    wide.observe(strip.current!.querySelector("[aria-selected=true]")!);
+    const wide = new ResizeObserver(() => latest.current()), on = strip.current!.querySelector("[aria-selected=true]");
+    if (on) wide.observe(on);
     return () => wide.disconnect();
   }, [current]);
   // 多出来的才从窄变宽。刚打开页面时的那些、用了别人那一格的，直接就在原位。
@@ -73,7 +69,6 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   useEffect(() => {
     const el = strip.current!, room = new ResizeObserver(() => latest.current());
     room.observe(el);
-    room.observe(el.querySelector("[data-tid=home]")!);
     // 鼠标滚轮是竖着的，这一条只能横着走。
     const wheel = (e: WheelEvent) => {
       if (el.scrollWidth <= el.clientWidth || e.deltaX) return;
@@ -87,7 +82,6 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
     };
   }, []);
 
-  const all: Tab[] = [{ key: HOME, path: HOME }, ...tabs];
   const talkOf = new Map(talks.map((talk) => [talk.id, talk]));
   const groups = blocks(tabs).filter((block) => block.length > 1);
   const groupOf = (tab: Tab) => groups.find((block) => block.includes(tab))?.[0]!.project;
@@ -104,7 +98,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
     // 能分着看的只有对话。
     name: (key) => {
       const tab = tabs.find((it) => it.key === key);
-      return !tab || key === PAGE ? undefined : named(tab);
+      return !tab ? undefined : named(tab);
     },
     // 按下的那一刻就换过去了；要和原来看着的那条放在一起，先换回去。
     out: (key) => before.current.key !== key && navigate(before.current.path, { replace: true }),
@@ -125,13 +119,16 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   // 用鼠标连着关几个时先不变宽，下一个叉就在手底下；指针离开标签栏再放开。关的是最后一个，就不用等。
   const loose = () => {
     strip.current!.style.removeProperty("--tab-w");
+    strip.current!.style.removeProperty("--gone");
     delete strip.current!.dataset.held;
   };
   const shut = (key: string) => {
     const el = strip.current!;
     if (key === tabs.at(-1)?.key) loose();
     else {
-      el.style.setProperty("--tab-w", Math.min(...[...el.querySelectorAll<HTMLElement>(".tab:not([data-tid=home], [data-folded])")].map((it) => it.offsetWidth)) + "px");
+      el.style.setProperty("--tab-w", Math.min(...[...el.querySelectorAll<HTMLElement>(".tab:not([data-folded])")].map((it) => it.offsetWidth)) + "px");
+      // 放不下而滚过的，少了一个就会滚回去：关掉的那一格先空在末尾。
+      if (el.scrollLeft > 0) el.style.setProperty("--gone", (parseFloat(el.style.getPropertyValue("--gone")) || 0) + (el.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.offsetWidth ?? 0) + "px");
       el.dataset.held = "";
     }
     close([key]);
@@ -155,7 +152,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
     from.current = el;
     ask({ key: tab.key, open: true });
   };
-  const nth = tabs.findIndex((tab) => tab.key === asked.key);
+  const nth = tabs.findIndex((tab) => tab.key === asked.key), beside = nth < 0 ? undefined : asked.key === current ? "/c" : tabs[nth]!.path, canSplit = useCanSplit(asked.key, beside);
   const seen = (tab: Tab) => {
     const talk = talkOf.get(tab.key);
     return !!talk && tab.key !== current && ["done", "replied"].includes(stateOf(talk)) && !talk.unread;
@@ -178,8 +175,8 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   const go = (tab: Tab) => tab.key !== current && navigate(tab.path);
   const onKeyDown = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement, group = el.dataset.group;
-    const shown = all.filter((tab) => !hidden(tab)), at = shown.findIndex((tab) => tab.key === el.dataset.key);
-    const name = el.matches(".tab-group") ? group : at > 0 ? shown[at]!.key : undefined;
+    const shown = tabs.filter((tab) => !hidden(tab)), at = shown.findIndex((tab) => tab.key === el.dataset.key);
+    const name = el.matches(".tab-group") ? group : shown[at]?.key;
     if (e.altKey) {
       if (!name || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
       move(name, e.key === "ArrowLeft" ? -1 : 1);
@@ -191,7 +188,7 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
     if (to) {
       navigate(to.path);
       strip.current!.querySelector<HTMLElement>(`[data-key="${CSS.escape(to.key)}"]`)?.focus();
-    } else if (e.key === "Delete" && at > 0) close([shown[at]!.key]);
+    } else if (e.key === "Delete") close([shown[at]!.key]);
     else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) about(shown[at]!, el);
     else return;
     e.preventDefault();
@@ -200,8 +197,8 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
     const sign = signs(tab), group = groupOf(tab), away = hidden(tab);
     const more = [sign && talkOf.get(tab.key)!.status, tab.glance && t`只看一眼，双击留下来`].filter(Boolean).join(" · ");
     return (
-      <div key={tab.key} className="tab" role="tab" data-tid={tab.key === HOME ? "home" : tab.key} data-key={tab.key} aria-selected={tab.key === current} tabIndex={tab.key === current ? 0 : -1} title={more ? `${name}\n${more}` : name} aria-label={name} aria-description={more || undefined}
-        aria-keyshortcuts={tab.key === HOME ? undefined : "Alt+ArrowLeft Alt+ArrowRight Delete"} aria-haspopup="menu"
+      <div key={tab.key} className="tab" role="tab" data-tid={tab.key} data-key={tab.key} aria-selected={tab.key === current} tabIndex={tab.key === current ? 0 : -1} title={more ? `${name}\n${more}` : name} aria-label={name} aria-description={more || undefined}
+        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete" aria-haspopup="menu"
         data-glance={tab.glance ? "" : undefined} data-sign={sign || undefined} data-group={group?.id} data-folded={away ? "" : undefined} aria-hidden={away || undefined} style={group && tint(colorOf(group.id))}
         data-mate={(mates.includes(tab.key) && tab.key !== current) || undefined}
         onPointerDown={(e) => {
@@ -210,29 +207,24 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
           if (e.button || e.ctrlKey || e.pointerType === "touch" || (e.target as Element).closest(".x")) return;
           go(tab);
           before.current = { key: current, path: pathname + (search && "?" + search) };
-          if (tab.key !== HOME) drag(e, tab.key);
+          drag(e, tab.key);
         }}
-        onClick={() => go(tab)} onDoubleClick={(e) => !(e.target as Element).closest(".x") && keep(tab.key)} onMouseDown={(e) => e.button === 1 && e.preventDefault()} onAuxClick={(e) => e.button === 1 && tab.key !== HOME && shut(tab.key)}
+        onClick={() => go(tab)} onDoubleClick={(e) => !(e.target as Element).closest(".x") && keep(tab.key)} onMouseDown={(e) => e.button === 1 && e.preventDefault()} onAuxClick={(e) => e.button === 1 && shut(tab.key)}
         onContextMenu={(e) => {
           e.preventDefault();
           about(tab, e.currentTarget);
         }}>
         <div className="tab-content">
           {icon}<span className="tt">{name}</span>
-          {tab.key !== HOME && <button type="button" className="x" aria-label={t`关闭 ${name}`} tabIndex={-1} onClick={(e) => {
+          <button type="button" className="x" aria-label={t`关闭 ${name}`} tabIndex={-1} onClick={(e) => {
             e.stopPropagation();
             shut(tab.key);
-          }}><Icon name="x" className="xs" /></button>}
+          }}><Icon name="x" className="xs" /></button>
         </div>
       </div>
     );
   };
   const draw = (tab: Tab) => {
-    if (tab.key === HOME) return frame(tab, pageOf(HOME).name, <span className="companion-tab-av"><AlexFace {...alex} size={16} tile /></span>);
-    if (tab.key === PAGE) {
-      const { name, icon } = pageAt(tab.path.split("?")[0]!);
-      return frame(tab, name, <Icon name={icon} className="" />);
-    }
     if (tab.key === FRESH) return frame(tab, t`新对话`, <Icon name="chat" className="" />);
     return <ThreadTab key={tab.key} tab={tab} listed={listed} sign={signs(tab)} known={talkOf.has(tab.key)} learn={learn} frame={frame} />;
   };
@@ -251,21 +243,21 @@ export function TabStrip({ talks, listed, owner, left, onLeft }: { talks: Talk[]
   };
   return (
     <div ref={bar} className="tabs" onPointerLeave={loose}>
-      <button ref={left} type="button" className="ibtn hm-lt" data-act="toggle-left" aria-pressed="false" aria-label={owner > 0 ? t`打开左侧栏，等你 ${owner} 件` : t`打开左侧栏`} title={t`打开左侧栏 (⌘B)`} onClick={onLeft}><Icon name="panelL" />{owner > 0 && <span className="hm-count" data-owner-count aria-hidden="true">{owner}</span>}</button>
-      <Finder all={all} current={current} signs={signs} onPick={go} />
-      <Slides across of={all.map((tab) => tab.key + (groupOf(tab)?.id ?? "")).join()} ms={220} skip={() => strip.current!.dataset.held !== undefined || strip.current!.dataset.dropped !== undefined}
+      {opener}
+      <Finder all={tabs} current={current} signs={signs} onPick={go} />
+      <Slides across of={tabs.map((tab) => tab.key + (groupOf(tab)?.id ?? "")).join()} ms={220} skip={() => strip.current!.dataset.held !== undefined || strip.current!.dataset.dropped !== undefined}
         find={() => [...strip.current!.querySelectorAll<HTMLElement>(".tab:not([data-folded]), .tab-group")].map((el) => [el.dataset.key ?? "g:" + el.dataset.group, el] as const)}>
         <div ref={strip} className="strip" role="tablist" aria-label={t`打开着的`} data-rows="1" data-grows={grows ? "" : undefined} onScroll={edge} onKeyDown={onKeyDown}>
-          {draw(all[0]!)}
           {blocks(tabs).flatMap((block) => (block.length > 1 ? [label(block), ...block.map(draw)] : block.map(draw)))}
         </div>
       </Slides>
       <button type="button" className="ibtn hm-tab-btn" data-act="new-tab" aria-label={t`新标签`} title={t`新标签`} onClick={newTalk}><Icon name="plus" /></button>
       <Menu key={asked.key} open={asked.open} onClose={() => ask({ ...asked, open: false })} anchor={from} title={t`标签`}>
-        {asked.key !== HOME && asked.key !== PAGE && nth >= 0 && <SplitItems id={asked.key} path={asked.key === current ? "/c" : tabs[nth]!.path} onPick={() => {
+        {canSplit && <SplitItems id={asked.key} path={beside!} onPick={() => {
           if (asked.key !== current) keepBoth(asked.key);
           done();
         }} />}
+        {canSplit && <Line />}
         {choice(t`关闭`, tabs.slice(nth, nth + 1), "x")}
         {choice(t`关闭其他`, tabs.filter((tab) => tab.key !== asked.key))}
         {choice(t`关闭左侧全部`, tabs.slice(0, Math.max(0, nth)))}
@@ -295,7 +287,7 @@ function ThreadTab({ tab, known, listed, sign, learn, frame }: { tab: Tab; /** �
   return frame(tab, title || t`对话`, <Mark harness={harness} state={sign} />);
 }
 
-const named = (tab: Tab) => (tab.key === HOME || tab.key === PAGE ? pageAt(tab.path.split("?")[0]!).name : tab.key === FRESH ? t`新对话` : tab.title || t`对话`);
+const named = (tab: Tab) => (tab.key === FRESH ? t`新对话` : tab.title || t`对话`);
 
 /** 开着的多了，标签上的名字写不全，在这里看全名、按名字找。 */
 function Finder({ all, current, signs, onPick }: { all: Tab[]; current: string; signs: (tab: Tab) => Sign; onPick: (tab: Tab) => void }) {
@@ -319,7 +311,7 @@ function Finder({ all, current, signs, onPick }: { all: Tab[]; current: string; 
           pick(shown[0]);
         }}><Seek value={query} onChange={setQuery} placeholder={t`按名字找`} first /></div>
         {shown.map((tab) => {
-          const icon = tab.key === HOME ? "home" : tab.key === PAGE ? pageAt(tab.path.split("?")[0]!).icon : tab.key === FRESH ? "chat" : <Mark harness={tab.harness} state={signs(tab)} />;
+          const icon = tab.key === FRESH ? "chat" : <Mark harness={tab.harness} state={signs(tab)} />;
           return <Item key={tab.key} icon={icon} name={named(tab)} on={tab.key === current} onPick={() => pick(tab)} />;
         })}
         {!shown.length && <Note>{t`没有这个名字的标签`}</Note>}

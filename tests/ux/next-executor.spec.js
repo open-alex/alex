@@ -86,7 +86,7 @@ function asksFirst(entry, width) {
     await (await mode(page)).click();
     await page.locator('[data-perm-option="default"]').click();
     const say = async (text) => {
-      await page.locator("main textarea:visible").fill(text);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
     };
     await say("在 note.md 里加上日期");
@@ -132,7 +132,7 @@ function goesOnInAuto(entry, width) {
     const tier = await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }, { harness: "codex" }], is_default: true } });
     expect(tier.ok()).toBeTruthy();
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("在 note.md 里加上日期");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("在 note.md 里加上日期");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.getByText("日期加好了")).toBeVisible();
     await expect(page.getByText(/Claude.*被限流或额度用完了，改由 Codex.*接着做/).first()).toBeVisible();

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { api, type ResultAsk } from "@/api/client";
@@ -47,9 +48,9 @@ export function useItems(words: string, id?: string) {
   const items = useMemo((): Item[] => {
     const { mission, result, thread } = known ? {} : alone.data as { mission?: Item["mission"]; result?: Item["results"][number]; thread?: { ID: string; Title: string; Status: string; UpdatedAt: string } } ?? {};
     if (mission || result) return gather({ ...sources, missions: mission ? [...sources.missions, mission] : sources.missions, results: result ? [...sources.results, result] : sources.results });
-    // What broke off and was let go is not done because nobody waits for it.
+    // What broke off is not done because nobody waits for it.
     const broke = !!thread && ["failed", "paused_quota", "interrupted", "outcome_unknown"].includes(thread.Status);
-    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: broke ? "stuck" : "done", unsaid: !broke || undefined, apart: broke || undefined, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
+    return thread ? [...listed, { id: thread.ID, ids: [thread.ID], title: thread.Title, state: broke ? "off" : "done", unsaid: !broke || undefined, apart: broke || undefined, broke: broke ? { thread_id: thread.ID, title: thread.Title, detail: thread.Status === "interrupted" ? t`你停止了上一轮，还没有安排下一步。` : t`上一轮没做完，还没有安排下一步。`, phase: "failed", since: thread.UpdatedAt } : undefined, at: thread.UpdatedAt, thread: thread.ID, results: [], ops: [] }] : listed;
   }, [alone.data, known, listed, sources]);
 
   const hit = useMemo(() => new Set([...sought === said && !found.results.isPlaceholderData ? found.results.data?.results.map((r) => r.id) ?? [] : [], ...found.missions.rows.map((m) => m.ID)]), [said, sought, found.results.data, found.results.isPlaceholderData, found.missions.rows]);

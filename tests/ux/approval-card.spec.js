@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { openBar } from "./home.js";
+import { here, openBar } from "./home.js";
 import { inGroup, openItem } from "./items.js";
 
 // 审批卡在总台右栏、总台正在做的那一行、事项页和会话里是同一张。只有本人点了才算数。
@@ -70,20 +70,25 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
   test.describe(`两件 ${width} ${theme}`, () => {
     test.use({ entry: "domain", viewport: { width, height: 844 }, colorScheme: theme, hasTouch: width === 390 });
 
-    test("框只有一层：清单里的卡不画框，两件之间一条线；中间和会话里的卡一层框", async ({ page, request }) => {
+    test("框只有一层：清单和事项页里的卡里面不再画框；中间和会话里的卡一层框", async ({ page, request }) => {
       const thread = await ask(request);
       await ask(request, 2);
       const look = (it) => it.evaluate((el) => {
         const drawn = (n) => { const css = getComputedStyle(n); return css.boxShadow !== "none" || parseFloat(css.borderLeftWidth) > 0; };
-        return { own: drawn(el), inside: [...el.querySelectorAll("*")].filter(drawn).map((n) => n.className), line: getComputedStyle(el).borderTopWidth };
+        return { own: drawn(el), inside: [...el.querySelectorAll("*")].filter(drawn).map((n) => n.className) };
       });
       await page.goto("/");
       if (width === 1440) expect(await look(card(page).first())).toMatchObject({ own: true, inside: [] });
       await openBar(page);
-      await expect(row(page)).toHaveCount(2);
-      await ready(row(page).first());
-      expect(await look(row(page).first())).toEqual({ own: false, inside: [], line: "0px" });
-      expect(await look(row(page).last())).toEqual({ own: false, inside: [], line: "1px" });
+      await expect(here(page)).toHaveCount(2);
+      for (const i of [1, 0]) {
+        const turn = here(page).nth(i).locator("[data-item] button");
+        if (await turn.getAttribute("aria-expanded") !== "true") await turn.click();
+        await expect(here(page).nth(i).locator("[data-approval-row]")).toBeVisible();
+        await expect(row(page), "一次只开一件").toHaveCount(1);
+        await ready(row(page));
+        expect((await look(row(page))).inside).toEqual([]);
+      }
       await capture(page, "two-home");
       // 事项页上各是一件，打开哪件就是哪件的那张卡。
       await page.goto("/missions");

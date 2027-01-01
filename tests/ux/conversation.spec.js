@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, searchBox, settledPanel } from "./fixture.js";
-import { letGo, models, more, runBy } from "./home.js";
-import { showAll, act, arrange, openTree, seek, talk, tree } from "./sidebar.js";
+import { letGo, models, more, runBy, changes, info } from "./home.js";
+import { showAll, act, arrange, openTree, seek, talk, tree, tools, still } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const draft = (p) => p.locator("main textarea:visible");
+const draft = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 const file = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("release 42") };
 const picture = {
   name: "photo.png",
@@ -37,7 +37,7 @@ test("会话搜索、清空、分组、按设备过滤与手机侧栏", async ({
   await expect(second).toBeHidden();
   await button(page, "清除搜索").click();
   await expect(second).toBeVisible();
-  await button(page, "在对话里找").click();
+  await (await tools(page)).getByRole("button", { name: "在对话里找" }).click();
   await arrange(page, "按时间");
   await expect(tree(page).getByText("今天", { exact: true })).toBeVisible();
   await arrange(page, "按设备");
@@ -87,7 +87,7 @@ test("图片与文档移除、上传、无正文发送、预览和原文件下�
   await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth", 1);
   await button(dialog, "关闭").click();
   const dl = page.waitForEvent("download");
-  await page.getByLabel("下载 notes.txt").click();
+  await page.locator("[data-message-attachments]").getByLabel("下载 notes.txt").click();
   expect(await readFile(await (await dl).path(), "utf8")).toBe("release 42");
 });
 
@@ -125,15 +125,11 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   const id = page.url().split("/").pop();
   const res = await (await request.get("/api/v1/threads/" + id)).json();
   expect(res.session.Model).toBe("fake-fast");
-  await more(page, "辅助信息与工程详情");
-  for (const name of ["来源", "更改", "输出内容"]) {
-    const tab = page.getByRole("tab", { name });
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-selected", "true");
-  }
-  await button(page, "关闭右侧面板").click();
-  await page.locator("[data-context-ring] button").first().click();
-  await page.locator("[data-context-popover]").getByRole("button", { name: "查看可观测" }).click();
+  const side = await info(page);
+  await expect(side.getByRole("group", { name: "在哪做" })).toContainText("fake-fast");
+  await side.getByRole("button", { name: /^上下文/ }).click();
+  await still(page); // 还在展开时，里面的链接跟着往下走，点不准
+  await side.getByRole("link", { name: "查看用量" }).click();
   await expect(page).toHaveURL("/health?view=use");
 });
 
@@ -289,7 +285,7 @@ example("一整段没有换行的长话，折起来也露出开头和结尾", as
   const answer = page.locator("[data-turn-answer]");
   await expect(answer).toContainText("昨天部署后，");
   await expect(answer).toContainText("线上缓存保持原样。"); // 收到完整回答，页面会跟到它的末尾
-  await expect(draft(page)).toHaveAttribute("placeholder", `接着说《${title}》`);
+  await expect(draft(page)).toHaveAttribute("aria-placeholder", `接着说《${title}》`);
   // Hovering the off-screen question scrolls it into view before the wheel
   // event can arrive. Start inside the visible pane, as a reader would.
   const latest = button(page, "滚动到最新消息");
@@ -339,16 +335,16 @@ test("终端接管后禁止继续发消息，强制新会话后恢复", async ({
   const id = page.url().split("/").pop();
   const session = async () => (await (await request.get("/api/v1/threads/" + id)).json()).session.ID;
   const before = await session();
-  await button(page, "终端接管").click();
+  await more(page, "终端接管");
   const ask = page.getByRole("dialog", { name: "在终端里继续" });
   await ask.getByRole("button", { name: "关闭" }).click();
   await expect(ask).toBeHidden();
   await expect(draft(page)).toBeEnabled();
-  await button(page, "终端接管").click();
+  await more(page, "终端接管");
   await ask.getByRole("button", { name: "转到自己的终端" }).click();
   await expect(draft(page)).toBeDisabled();
   await expect(page.getByText("这条对话转到终端里继续了")).toBeVisible();
-  await expect(draft(page)).toHaveAttribute("placeholder", "先点「交还给 Alex」，再在这里说");
+  await expect(draft(page)).toHaveAttribute("aria-placeholder", "先点「交还给 Alex」，再在这里说");
   await button(page, "强制开启新会话").click();
   await chat(page, "恢复网页操作");
   expect(await session()).not.toBe(before);
@@ -454,7 +450,7 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await expect(page).toHaveURL("/c/" + parallel.thread_id);
       await expect(page.getByText("ack: 并行任务")).toBeVisible();
       await expect(page.locator("[data-turn-answer]")).toHaveCount(1);
-      await expect(page.locator("[data-tab-diff]")).toBeVisible();
+      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("在副本里改", { timeout: 20_000 });
       const worktree = git("worktree", "list", "--porcelain")
         .split("\n")
         .filter((line) => line.startsWith("worktree "))[1]
@@ -463,7 +459,7 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await writeFile(join(worktree, "task.txt"), "after-review\n");
       if (action === "应用到原目录") git("-C", worktree, "commit", "-qam", "reviewed");
       await page.reload();
-      await page.locator("[data-tab-diff]").click();
+      await changes(page);
       await expect(page.locator("[data-diff-tab-panel]")).toContainText("after-review");
       await capture(page, "review-changes");
       // A search result in this very conversation brings the talk back to the front.
@@ -471,11 +467,12 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await searchBox(page).fill("并行任务");
       await page.getByRole("option").filter({ hasNotText: "助手" }).click();
       await expect(page.locator('[id^="reply-"]').filter({ hasText: "找到的这条" })).toBeInViewport();
-      await page.locator("[data-tab-diff]").click();
-      await button(page, "关闭代码改动标签").click();
-      await button(page, "打开代码改动标签").click();
+      await changes(page);
+      await button(page, "关闭代码改动").click();
+      await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
+      await changes(page);
       if (action === "应用到原目录") {
-        await button(page, "应用到原目录").click();
+        await button(page.locator("[data-diff-tab-panel]"), "应用到原目录").click();
         await button(page, "确认应用").click();
         await expect(page.getByText("还有别的对话在你的目录里没做完").last()).toBeVisible();
         expect(await readFile(join(repo, "task.txt"), "utf8")).toBe("original\n");
@@ -574,9 +571,8 @@ test("这一轮什么都没改时没有撤销可点，本人之后自己提交�
     const seen = await request.get(`/api/v1/sessions/${session_id}/worktree/diff`);
     expect(await seen.json()).toMatchObject({ files: [], can_undo: false });
     await page.reload();
-    await more(page, "辅助信息与工程详情");
-    await page.getByRole("tab", { name: /输出内容/ }).click();
-    await expect(page.getByText("直接改在你的目录里")).toBeVisible();
+    const side = await info(page);
+    await expect(side.getByText("直接改在你的目录里")).toBeVisible();
     await expect(button(page, "撤销上轮")).toHaveCount(0);
     expect(await readFile(file, "utf8")).toBe("after");
   } finally {

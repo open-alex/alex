@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { api, type NodeHarness } from "@/api/client";
+import { api, type NodeHarness, type TimelineRow } from "@/api/client";
 import { reconnectIfCut } from "@/api/useEvents";
 import { useBudget } from "@/components/BudgetNotice";
 import { HARNESS_DISPLAY } from "@/components/brand/ProductLogo";
@@ -11,12 +11,15 @@ import { Icon } from "@/components/look/Icon";
 import { harnessDisplayName, harnessUsable } from "@/components/models/modelUtils";
 import { clockTime } from "@/lib/workStatus";
 import { cutWords } from "@/shell/RemoteAccess";
+import { Button, Go } from "@/components/kit/button";
+
+const needsAuth = (h: NodeHarness) => h.Status === "needs_auth" || h.Health?.state === "needs_auth";
 
 /** 哪台设备上的哪个执行器怎么了，写成一句话。 */
 function wrong(name: string, node: string, h: NodeHarness) {
   const at = [h.Status, h.Health?.state];
   if (at.includes("stuck")) return t`${node} 上的 ${name} 启动后没有反应`;
-  if (at.includes("needs_auth")) return t`${node} 上的 ${name} 还没有登录`;
+  if (needsAuth(h)) return t`${node} 上的 ${name} 还没有登录`;
   // 自己报了几点恢复的才会停用这么久，没报的一分钟。
   const back = h.Health?.cooldown_at;
   if (at.includes("rate_limited") && back && Date.parse(back) - Date.now() > 90_000) return t`${node} 上的 ${name} 额度用完了，约 ${clockTime(back)} 恢复`;
@@ -48,8 +51,8 @@ export function Banner({ icon, title, sub, acts, ...rest }: { icon: ReactNode; t
   );
 }
 
-/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或飞书出了问题。 */
-export function useHomeNotices() {
+/** 线上面的几条，没有事就什么都没有：连不上、没有设备、自动任务停着、设备或飞书出了问题。下面的失败卡已经在请他去登录的，这里不再说一遍。 */
+export function useHomeNotices(rows: TimelineRow[]) {
   const [, navigate] = useLocation();
   const status = useQuery({ queryKey: ["status"], queryFn: api.status });
   const st = status.data;
@@ -62,10 +65,11 @@ export function useHomeNotices() {
   const back = useBack(lost);
   const backStays = useStays(back, 220);
 
+  const asked = new Set(rows.flatMap((row) => (row.open && row.stop?.sign_in_at) || []));
   const paused = triggers.filter((it) => it.kind !== "condition" && it.paused_by_restore).length;
   const troubles = [
     ...(feishu?.configured && !feishu.running && feishu.last_error ? [{ text: t`飞书没连上：${feishu.last_error}`, href: "/settings?section=feishu" }] : []),
-    ...nodes.filter((n) => n.Status === "online").flatMap((n) => (n.Harnesses ?? []).filter((h) => !harnessUsable(h) && h.Status !== "missing").map((h) => ({
+    ...nodes.filter((n) => n.Status === "online").flatMap((n) => (n.Harnesses ?? []).filter((h) => !harnessUsable(h) && h.Status !== "missing" && !(needsAuth(h) && asked.has(`${n.ID} ${h.Harness}`))).map((h) => ({
       text: wrong(HARNESS_DISPLAY[h.Harness]?.label ?? harnessDisplayName(h.Harness), n.Name, h),
       href: `/nodes/${encodeURIComponent(n.ID)}`,
     }))),
@@ -78,10 +82,10 @@ export function useHomeNotices() {
   const all = [
     lost && (
       <Banner key="lost" icon={<Spin />} title={<b data-connection-lost role="status">{cutWords(status.dataUpdatedAt)}</b>} sub={t`正在做的不会停。话可以先写，连上再发。`}
-        acts={<button type="button" className="btn xs" onClick={() => {
+        acts={<Button size="xs" onClick={() => {
           reconnectIfCut();
           void status.refetch();
-        }}>{t`现在重连`}</button>} />
+        }}>{t`现在重连`}</Button>} />
     ),
     backStays && !lost && <div key="back" className="hm-gone" data-over={!back}><div className="companion-reconnect-banner" data-ok role="status"><span className="companion-reconnect-banner-left"><Icon name="check" /><b>{t`连上了`}</b></span></div></div>,
     st?.nodes_online === 0 && !lost && (
@@ -89,7 +93,7 @@ export function useHomeNotices() {
         <Banner icon={<Icon name="monitor" />}
           title={<b>{!st.nodes_total ? t`还没有接入设备` : st.nodes_total === 1 ? t`设备 ${nodes[0]?.Name ?? ""} 断开了，正在等它回来` : t`设备都断开了，正在等它们回来`}</b>}
           sub={st.nodes_total ? t`话照样可以写。现在发的先留在这一页，有设备连上就交给它。` : t`活是在设备上做的，先到设备页接入一台。`}
-          acts={<Link href="/nodes" className="btn xs">{t`查看设备`}</Link>} />
+          acts={<Go variant="secondary" to="/nodes" size="xs">{t`查看设备`}</Go>} />
       </div>
     ),
     b?.paused && (
@@ -97,8 +101,8 @@ export function useHomeNotices() {
         <Banner role="alert" icon={alarm} title={<b>{t`自动任务停着：${b.pause_reason ?? ""}`}</b>}
           sub={resume.isError ? resume.error.message : t`定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。`}
           acts={<>
-            <button type="button" className="btn xs primary" disabled={resume.isPending} onClick={() => resume.mutate()}>{resume.isPending && <Spin />}{t`恢复自动任务`}</button>
-            <button type="button" className="btn xs ghost" onClick={() => navigate("/telemetry")}>{t`调整上限`}</button>
+            <Button variant="primary" size="xs" disabled={resume.isPending} onClick={() => resume.mutate()}>{resume.isPending && <Spin />}{t`恢复自动任务`}</Button>
+            <Button variant="ghost" size="xs" onClick={() => navigate("/telemetry")}>{t`调整上限`}</Button>
           </>} />
       </div>
     ),

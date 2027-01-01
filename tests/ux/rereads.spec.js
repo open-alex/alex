@@ -1,4 +1,4 @@
-import { showAll } from "./sidebar.js";
+import { showAll, counts } from "./sidebar.js";
 import { test, expect } from "./fixture.js";
 import { laptop } from "./device.js";
 
@@ -120,7 +120,7 @@ test.describe("域名入口", () => {
       await expect(page.locator(`[data-doing-thread="${id}"]`)).toContainText("正在核对第二份。");
       const row = page.locator(`#hm-threads [data-thread="${id}"]`);
       await expect(row).toHaveClass(/is-running/);
-      await expect(page.locator('.sb-seg [data-v="run"] .num'), "进度落后一轮也算在做").toHaveText("1");
+      await counts(page, "进行中", 1, "进度落后一轮也算在做");
       await page.unroute("**/api/v1/progress");
       next.ends("第二份也已完成。");
       await expect(page.locator("[data-answer]").filter({ hasText: "第二份也已完成。" })).toHaveCount(1);
@@ -147,7 +147,7 @@ test.describe("离开与恢复", () => {
     await page.goto("/c");
     const opened = () => page.evaluate(() => window.testStream?.readyState === EventSource.OPEN);
     await expect.poll(opened).toBe(true);
-    const box = page.locator("main textarea:visible");
+    const box = page.locator("main .composer-editor [role=textbox]:visible");
     await box.fill("留在原对话的内容");
     const [closed, stream, refreshed] = await Promise.all([
       page.evaluate(() => {

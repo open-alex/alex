@@ -34,6 +34,7 @@ type Project struct {
 	Description  string             `json:"description"`
 	Folders      []ProjectFolder    `json:"folders"`
 	MissionIDs   []domain.MissionID `json:"mission_ids"`
+	HandIn       *HandIn            `json:"hand_in,omitempty"` // read only, see SetHandIn
 }
 
 func (s *Store) SaveProject(ctx context.Context, p Project) (string, error) {
@@ -229,7 +230,7 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,COALESCE(w.mission_id,'')
+	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.name,p.description,p.folders_json,p.handin_json,COALESCE(w.mission_id,'')
  FROM projects p LEFT JOIN mission_workspace w ON w.project_id=p.id AND NOT EXISTS(SELECT 1 FROM missions m WHERE m.id=w.mission_id AND `+missionState+`='archived') ORDER BY p.name COLLATE NOCASE,p.id,w.mission_id`)
 	if err != nil {
 		return nil, err
@@ -238,14 +239,19 @@ func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
 	out := []Project{}
 	for rows.Next() {
 		var p Project
-		var raw string
+		var raw, handIn string
 		var mid domain.MissionID
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &raw, &mid); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &raw, &handIn, &mid); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != p.ID {
 			if err := json.Unmarshal([]byte(raw), &p.Folders); err != nil {
 				return nil, err
+			}
+			if handIn != "" {
+				if err := json.Unmarshal([]byte(handIn), &p.HandIn); err != nil {
+					return nil, err
+				}
 			}
 			p.MissionIDs = []domain.MissionID{}
 			out = append(out, p)

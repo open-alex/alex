@@ -87,7 +87,7 @@ Give your devices labels such as `display=yes`, `gpu=a100` or `net=corp`. A job 
 
 ### It picks up where it broke off
 
-Each kind of work has its own tier. You decide which executors and models are in a tier and in what order. When one is rate limited or out of quota, the next one takes over.
+Each kind of work has its own tier. You decide which executors and models are in a tier and in what order. When one is rate limited, out of quota, signed out or cannot reach its model, the next one takes over.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/readme/models-phone.en.svg">

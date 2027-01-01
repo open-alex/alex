@@ -3,17 +3,13 @@ package hub
 import (
 	"cmp"
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
-	"net"
 	"net/http"
-	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,7 +77,7 @@ type Hub struct {
 	alerts               []string
 	ending               endings // turns being settled right now, see underWay
 	turnPrompt           map[domain.SessionID]turnInput
-	askedAgain           map[domain.SessionID]string
+	askedAgain           map[domain.SessionID]waitsForModel
 	feishuClient         feishu.Client
 	feishuMgr            feishuManager
 	feishuLive           *feishuLiveManager
@@ -128,7 +124,7 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 		cfg:                 cfg,
 		activeWorkdirs:      make(map[string]map[domain.SessionID]struct{}),
 		turnPrompt:          make(map[domain.SessionID]turnInput),
-		askedAgain:          make(map[domain.SessionID]string),
+		askedAgain:          make(map[domain.SessionID]waitsForModel),
 		ending:              endings{now: map[domain.ThreadID]int{}},
 		pairExchangeLimiter: newRateLimiter(),
 		pairBootLimiter:     newRateLimiter(),
@@ -155,17 +151,15 @@ func New(st *store.Store, vault *store.Vault, cfg Config) *Hub {
 			h.rememberDisconnect(ctx, nodeID)
 			resendDecisions(ctx, h, nodeID, nil)
 		}
-		// Do not let the snapshot taken before local registration stand for
-		// the first ten seconds. Never block reconciliation on sampling.
-		select {
-		case h.health.changed <- struct{}{}:
-		default:
-		}
+		h.health.wake()
 		h.bus.Publish("node.updated", map[string]any{
 			"node_id": nodeID,
 			"online":  online,
 		})
 	})
+	h.nodes.onBack = func(was domain.Node, before store.NodeSince, p protocol.NodeRegisterParams) {
+		excuseRestart(h, was, before, p)
+	}
 	h.nodes.onStranger = func(id domain.NodeID) { h.bus.Publish("node.updated", map[string]any{"node_id": id, "online": false}) }
 	h.nodes.onAnswer = func(ctx context.Context, conn *nodeConn, id string, refused *protocol.WireError) {
 		answerHeard(ctx, h, conn, domain.ApprovalID(id), refused)
@@ -928,6 +922,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	if err := needsNote(ctx, h, req, priorSess, ownerData.Shared); err != nil {
 		return SendResult{}, err
 	}
+	ownerData.HandIn = handInHere(ctx, h, !external && h.verifiedOwner(ctx, knows), th.ID, node.ID, cwd)
 	if owner {
 		ownerData.Named, ownerData.Sends = namedRepositories(ctx, h, node.ID, cwd, req.Prompt), said == "feishu"
 	}
@@ -1589,7 +1584,7 @@ func routes(h *Hub) *http.ServeMux {
 	mux.HandleFunc("/api/v1/web/access", h.webAccess)
 	healthRoutes(h, mux)
 	mux.HandleFunc("/api/v1/progress", h.progressHTTP)
-	mux.HandleFunc("/api/v1/projects/policy", h.projectPolicy)
+	projectRoutes(h, mux)
 	mux.HandleFunc("/api/v1/settings", h.settingsHandler)
 	mux.HandleFunc("/api/v1/settings/availability", availabilityHandler(h))
 	mux.HandleFunc("/api/v1/settings/meet", h.meetHandler)
@@ -2032,7 +2027,7 @@ func routes(h *Hub) *http.ServeMux {
 	if h.assets != nil {
 		mux.HandleFunc("/api/v1/assets", h.assets.HandleUpload)
 		mux.HandleFunc("/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
-			if strings.TrimSpace(r.Header.Get("Authorization")) != "" && !h.isValidNodeBearer(r) {
+			if strings.TrimSpace(r.Header.Get("Authorization")) != "" && !isValidNodeBearer(h, r) {
 				http.Error(w, "invalid node credentials", http.StatusUnauthorized)
 				return
 			}
@@ -2150,132 +2145,10 @@ func routes(h *Hub) *http.ServeMux {
 	return mux
 }
 
-func (h *Hub) isValidNodeBearer(r *http.Request) bool {
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	tok := strings.TrimPrefix(auth, "Bearer ")
-	nodeIDHdr := strings.TrimSpace(r.Header.Get("X-Alex-Node-ID"))
-	nodeName := strings.TrimSpace(r.Header.Get("X-Alex-Node-Name"))
-	if tok == "" || auth == tok || (nodeIDHdr == "" && nodeName == "") {
-		return false
-	}
-	var (
-		n   domain.Node
-		err error
-	)
-	if nodeIDHdr != "" {
-		n, err = h.store.GetNode(r.Context(), domain.NodeID(nodeIDHdr))
-	}
-	if (err != nil || nodeIDHdr == "") && nodeName != "" {
-		n, err = h.store.GetNodeByName(r.Context(), nodeName)
-	}
-	if err != nil || n.AuthTokenHash == "" {
-		return false
-	}
-	got := store.HashToken(tok)
-	return subtle.ConstantTimeCompare([]byte(got), []byte(n.AuthTokenHash)) == 1
-}
-
 type nodeSessionItem struct {
 	domain.Session
 	ThreadTitle string `json:"thread_title,omitempty"`
 	Title       string `json:"title,omitempty"`
-}
-
-func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && h.isValidNodeBearer(r) || h.fromItsDevice(r, detaches(r)) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		host := r.Host
-		if hOnly, _, err := net.SplitHostPort(host); err == nil {
-			host = hOnly
-		}
-		if !h.isAllowedHost(host) {
-			http.Error(w, fmt.Sprintf("host %q rejected (anti-DNS-rebinding)", r.Host), http.StatusForbidden)
-			return
-		}
-		if orig := r.Header.Get("Origin"); orig != "" {
-			if !h.isAllowedOrigin(orig, host) {
-				http.Error(w, fmt.Sprintf("origin %q rejected", orig), http.StatusForbidden)
-				return
-			}
-		}
-		if servePlanVisitor(h, w, r, next) {
-			return
-		}
-		if g := h.cfg.PrivateWeb; g != nil {
-			checked, ok := g.check(w, r)
-			if !ok {
-				return
-			}
-			r = checked
-		}
-		if err := h.authorizeRemoteRequest(r); err != nil {
-			w.Header().Set("X-Alex-Access", "login-required")
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		if r = r.WithContext(context.WithValue(r.Context(), asked{}, whoSends(h, r))); atTheDoor(h, w, r) {
-			if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.URL.Path != "/api/v1/events" && !strings.HasPrefix(r.URL.Path, "/api/v1/health") {
-				start := time.Now()
-				defer func() { h.health.observe(requestTime, time.Since(start)) }()
-			}
-			next.ServeHTTP(w, r)
-		}
-	})
-}
-
-func (h *Hub) isAllowedOrigin(orig, reqHost string) bool {
-	u, err := url.Parse(orig)
-	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return false
-	}
-	origHost := u.Hostname()
-	if isLoopbackBindHost(origHost) {
-		return true
-	}
-	if pub := h.getPublicHubURL(); pub != "" {
-		if pu, pErr := url.Parse(pub); pErr == nil && pu.Host != "" {
-			if strings.EqualFold(u.Scheme, pu.Scheme) && strings.EqualFold(origHost, pu.Hostname()) {
-				return true
-			}
-		}
-	}
-	if reqHost != "" && strings.EqualFold(origHost, reqHost) && h.isAllowedHost(origHost) {
-		return true
-	}
-	return false
-}
-
-func (h *Hub) isAllowedHost(host string) bool {
-	if gate := h.cfg.PrivateWeb; gate != nil && strings.EqualFold(host, (&url.URL{Host: gate.host}).Hostname()) {
-		return true
-	}
-	if host == "" {
-		return true
-	}
-	for _, allowed := range h.cfg.AllowedHosts {
-		if strings.EqualFold(host, allowed) {
-			return true
-		}
-	}
-	if pub := h.getPublicHubURL(); pub != "" {
-		if pu, err := url.Parse(pub); err == nil && strings.EqualFold(host, pu.Hostname()) {
-			return true
-		}
-	}
-	if h.isNonLoopbackListener() {
-		if parsed, err := netip.ParseAddr(host); err == nil {
-			parsed = parsed.Unmap()
-			for _, localIP := range LocalInterfaceIPs() {
-				if localIP == parsed {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

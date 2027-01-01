@@ -158,10 +158,20 @@ func resultOutlines(ctx context.Context, h *Hub) ([]resultView, Progress, error)
 			}
 		}
 	}
+	// The desk goes by the same rule: what was made for an earlier request is as far as it got,
+	// whatever its conversation has been asked since.
+	threads, err := h.store.DeskThreads(ctx)
+	if err != nil {
+		return nil, p, err
+	}
+	records := deskRecords{threads: map[domain.ThreadID]store.DeskThread{}}
+	for _, t := range threads {
+		records.threads[t.ID] = t
+	}
 	at := map[domain.ThreadID]string{} // the latest first
 	for _, r := range list {
 		for _, t := range r.Threads {
-			if at[t.ID] == "" && r.Closed == "" {
+			if at[t.ID] == "" && r.Closed == "" && records.isAt(r, t.ID) {
 				at[t.ID] = r.ID
 			}
 		}
@@ -186,8 +196,8 @@ func wholeResults(ctx context.Context, h *Hub, list []resultView) ([]resultView,
 	}
 	var goals []domain.MissionID
 	for _, r := range whole {
-		if mid := resultMission(r); mid != "" {
-			goals = append(goals, mid)
+		if r.Mission != "" {
+			goals = append(goals, r.Mission)
 		}
 	}
 	views, err := milestoneViews(ctx, h, goals)

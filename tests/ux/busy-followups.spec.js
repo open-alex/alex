@@ -34,7 +34,7 @@ async function begin(page, request, site, desk, width, { home = desk, work = tru
     // 总台忙着时首页的话默认交给新接待；要排进正在做的这条，就指定「主会话」。
     const atHome = new URL(page.url()).pathname === "/";
     if (pinDesk && atHome) await button(page, "主会话").click();
-    const box = page.locator("main textarea:visible");
+    const box = page.locator("main .composer-editor [role=textbox]:visible");
     await box.fill(text);
     await button(page, atHome ? "发送" : "发送消息").click();
     await expect(box).toHaveValue("");
@@ -240,7 +240,7 @@ for (const desk of [true, false]) {
       expect(steers[0]).not.toContain(extra);
       await button(queue, "撤回").click();
       await expect(queue).toHaveCount(0);
-      await expect(page.locator("main textarea:visible")).toHaveValue(extra);
+      await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveValue(extra);
       if (desk) {
         report("tool.started", edit);
         report("tool.completed", { ...edit, status: "ok" });
@@ -368,7 +368,7 @@ test.describe("独立仓库查询", () => {
         await page.goto(desk ? "/" : "/c");
         const send = async (text, path) => {
           if (desk && active.length) await button(page, "主会话").click();
-          const input = page.locator("main textarea:visible");
+          const input = page.locator("main .composer-editor [role=textbox]:visible");
           await input.fill(text);
           await option(page, "项目");
           const field = page.getByLabel("自定义 Workdir 路径");

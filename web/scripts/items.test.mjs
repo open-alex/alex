@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 // The words are made when the page is built. Here they only have to be something.
 registerHooks({ resolve: (name, at, next) => name === "@lingui/core/macro" ? { url: "data:text/javascript,export const t=(s,...v)=>String.raw({raw:s},...v)", shortCircuit: true } : next(name, at) });
-const { asks, find, gather, oldState, STATES, VIEWS, viewOf } = await import("../src/lib/items.ts");
+const { asks, bare, find, gather, oldState, shipOf, STATES, VIEWS, viewOf } = await import("../src/lib/items.ts");
 
 const at = (n) => `2026-12-${String(n).padStart(2, "0")}T08:00:00Z`;
 const progress = (more = {}) => ({ doing: [], owner: [], waiting: [], done: [], summary: "", can_answer: true, ...more });
@@ -40,15 +40,28 @@ test("a goal with two results is one row, and both of their links find it", () =
   assert.equal(items[0].results.length, 2);
   assert.equal(find(items, "res_2").id, "mis_1");
 });
-test("made for a goal that still waits, it stands with the goal and not as under way", () => {
+test("made for a goal, it stands with the goal while that waits and after it has ended", () => {
   const waits = op({ mission_id: "mis_1", thread_id: "thr_1", phase: "waiting", detail: "waits for its release" });
-  const made = (more) => result("res_1", { thread_id: "thr_1", state: "doing", detail: waits.detail, ...more });
-  const one = gather({ progress: progress({ waiting: [waits] }), results: [made()], missions: [mission("mis_1")] });
+  const made = (more) => result("res_1", { thread_id: "thr_1", mission_id: "mis_1", ...more });
+  const one = gather({ progress: progress({ waiting: [waits] }), results: [made({ state: "doing", detail: waits.detail })], missions: [mission("mis_1")] });
   assert.deepEqual(states(one), { mis_1: "wait" });
   assert.equal(find(one, "res_1"), one[0]);
-  // Something else the same conversation is at, or that was done before, is a thing of its own.
-  assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ detail: "writes the notes" })] }).length, 2);
-  assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ state: "done", detail: "" })] }).length, 2);
+  assert.deepEqual(states(gather({ results: [made()], missions: [mission("mis_1", "completed")] })), { mis_1: "done" });
+  // The desk knows the result alone, or both of them.
+  const desk = (...of) => gather({ progress: progress({ desk: of }), results: [made()], missions: [mission("mis_1", "completed")] });
+  assert.deepEqual(states(desk(matter("thr_1", "delivered", { result_id: "res_1" }))), { mis_1: "done" });
+  assert.deepEqual(states(desk(matter("thr_1", "delivered", { result_id: "res_1" }), matter("mis_1", "doing", { mission_id: "mis_1" }))), { mis_1: "doing", res_1: "review" });
+  // What does not name the goal is not taken for it, whatever its conversation is at.
+  assert.equal(gather({ progress: progress({ waiting: [waits] }), results: [made({ mission_id: undefined, state: "doing", detail: waits.detail })] }).length, 2);
+});
+test("what broke off and was put aside is off, and nobody has to do anything about it", () => {
+  const shelved = [op({ thread_id: "thr_1", title: "the handbook", phase: "failed", detail: "ran out of quota" })];
+  for (const more of [{}, { desk: [] }, { done: [op({ thread_id: "thr_1", phase: "replied" })] }]) {
+    const items = gather({ progress: progress({ shelved, ...more }) });
+    assert.deepEqual(states(items), { thr_1: "off" });
+    assert.equal(items[0].broke.detail, "ran out of quota");
+    assert.ok(!VIEWS.mine.includes(items[0].state));
+  }
 });
 test("the desk says what state its matters are in", () => {
   const desk = ["owner", "failed", "undelivered", "delivered", "replied", "unverified", "doing", "waiting", "idle", "answer_only"].map((state) => matter(state, state));
@@ -100,4 +113,25 @@ test("every state has one view of its own, and old words still lead somewhere", 
   assert.deepEqual(named, STATES.filter((state) => state !== "off"));
   assert.deepEqual(["owner", "failed", "outcome_unknown", "replied", "doing", "waiting", "idle", "done", "archived"].map((word) => viewOf(oldState(word))), ["mine", "mine", "mine", "mine", "going", "going", "going", "done", "all"]);
   assert.equal(oldState("nonsense"), undefined);
+});
+test("how far it is on its way out, whatever state it is in", () => {
+  const product = (state) => ({ kind: "code", title: "", state });
+  const of = (more) => shipOf(gather(more)[0]);
+  const desk = (state, more) => of({ progress: progress({ desk: [matter("res_1", state, { result_id: "res_1", ...more })] }), results: [result("res_1")] });
+  assert.deepEqual(["undelivered", "unverified", "delivered", "replied"].map((state) => desk(state)), ["undelivered", "unverified", "delivered", undefined]);
+  assert.equal(desk("delivered", { released: true, live_at: at(5) }), "live");
+  const made = (...states) => of({ results: [result("res_1", { products: states.map(product) })] });
+  assert.equal(made("live"), "live");
+  assert.equal(made("live", "queued"), "queued", "the newest change is not out yet");
+  assert.equal(made("replaced", "dropped"), undefined);
+  assert.equal(of({ progress: progress({ done: [op({ thread_id: "thr_1", live: "live" })] }) }), "live");
+});
+test("a name that came out of a reply keeps its words and loses its marks", () => {
+  for (const [was, is] of [
+    ["! 走势看板已上线，**已核对**", "走势看板已上线，已核对"], ["2. 两台设备**先不用重新登录**", "两台设备先不用重新登录"], ["- [ ] 看 `go.mod`", "看 go.mod"],
+    ["见 [方案](https://example.com/a)", "见 方案"], ["3.0.3083 已上线", "3.0.3083 已上线"], ["#193 的回执", "#193 的回执"], ["__init__ 里的 a * b", "__init__ 里的 a * b"], ["!", "!"],
+  ]) assert.equal(bare(was), is);
+  assert.equal(bare(undefined), "");
+  const [it] = gather({ progress: progress({ desk: [matter("m1", "owner", { title: "! 看板 **好了**" })] }) });
+  assert.equal(it.title, "看板 好了");
 });

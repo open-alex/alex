@@ -70,7 +70,12 @@ func (cb *CircuitBreaker) RecordFailure(nodeID domain.NodeID, harness domain.Har
 	case domain.ErrRateLimit, domain.ErrQuotaExhaust, domain.ErrNoCredit:
 		state = "rate_limited"
 		cooldown = 60 * time.Second
-	case domain.ErrAPI5xx, domain.ErrAuthInvalid, domain.ErrProtocol:
+	case domain.ErrAuthInvalid, domain.ErrUnreachable:
+		// It does not get better by itself in a moment. Meanwhile the others go first. It
+		// still runs for whoever names it, and one success ends this.
+		state = "unavailable"
+		cooldown = 10 * time.Minute
+	case domain.ErrAPI5xx, domain.ErrProtocol:
 		state = "unavailable"
 		cooldown = 30 * time.Second
 	default:

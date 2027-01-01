@@ -628,7 +628,7 @@ func (s *site) stops(turn *aTurn, how string) {
 	case "killed":
 		end["error_class"], end["message"], end["stopped"] = domain.ErrProtocol, "signal: killed", true
 	default:
-		end["error_class"], end["message"] = domain.ErrAPI5xx, "503"
+		end["error_class"], end["message"] = domain.ErrProtocol, "exit 1"
 	}
 	s.tells(turn.cmd, kind, end)
 }

@@ -2,7 +2,7 @@ import { test, expect, capture } from "./fixture.js";
 import { openBar } from "./home.js";
 
 async function send(page, prompt) {
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   await input.fill(prompt);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
@@ -11,7 +11,7 @@ async function send(page, prompt) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/c");
-  await expect(page.getByPlaceholder(/描述任务/)).toBeEnabled();
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeEnabled();
 });
 
 test("发送、追问、刷新后同一对话两轮回复各保留一次", async ({ page }) => {
@@ -159,16 +159,16 @@ test("中断长任务后停止运行提示，并能继续对话", async ({ page 
 for (const { name, how, says, raw } of [
   { name: "限流", how: "[FAKE:429]", says: ["没做完：模型限流，或额度用完了", "等额度恢复后说「继续」，或者换个模型。"], raw: "429 upstream rate limit reached" },
   { name: "模型服务出错", how: "[FAKE:503]", says: ["没做完：模型服务出错", "过一会儿说「继续」。"], raw: "503 upstream unavailable" },
-  { name: "登录失效", how: "[FAKE:FAIL:auth_invalid:0:Not logged in]", says: ["没做完：模型账号的登录失效了", "到执行它的设备上重新登录，再说「继续」。"], raw: "Not logged in" },
+  { name: "登录失效", how: "[FAKE:FAIL:auth_invalid:0:Not logged in]", says: [/^没做完：Fake 在「.+」上的登录失效了$/, /^先在「.+」上登录好，再接着做。$/], raw: "Not logged in" },
   { name: "没装执行器", how: "[FAKE:FAIL:not_run:0:codex: not found]", says: ["没做完：设备上没能启动执行器", "看看设备上装了没有，再说「继续」。"], raw: "codex: not found" },
 ]) {
   test("没做完时写明原因和下一步，刷新后还在：" + name, async ({ page }) => {
     await send(page, "查询状态 " + how);
     const notice = page.locator("[data-stopped]");
-    await expect(notice.locator("b, p")).toHaveText(says);
+    await expect(notice.locator("[data-slot=card-title], [data-slot=card-description]")).toHaveText(says);
     await expect(page.getByRole("button", { name: "停止执行" })).toBeHidden();
     await page.reload();
-    await expect(notice.locator("b, p")).toHaveText(says);
+    await expect(notice.locator("[data-slot=card-title], [data-slot=card-description]")).toHaveText(says);
     await expect(page.locator("main")).not.toContainText("[error");
     const report = notice.getByText(raw);
     await expect(report).toBeHidden();
@@ -177,6 +177,51 @@ for (const { name, how, says, raw } of [
     await expect(report).toBeVisible();
   });
 }
+
+for (const [entry, width] of [["local", 1440], ["domain", 390]]) test.describe(entry, () => {
+  test.use({ entry });
+  test("登录失效连着停了几次，写明第几次，先给去登录的按钮，点了就到那台设备的命令行 " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const words of ["整理手册", "继续", "继续一下"]) {
+      await send(page, words + " [FAKE:FAIL:auth_invalid:0:Not logged in]");
+      await expect(page.locator("[data-stopped]").last()).toContainText("再接着做");
+      await expect(page.getByRole("button", { name: "停止执行" })).toBeHidden();
+    }
+    const cards = page.locator("[data-stopped]");
+    await expect(cards).toHaveCount(3);
+    await expect(cards.last()).toContainText("连着 3 次停在这里。");
+    // 前两次只剩一行，没有按钮可按。
+    await expect(page.getByRole("button", { name: "去登录" })).toHaveCount(1);
+    await page.goto("/");
+    const home = page.locator("[data-timeline] [data-stopped]").last();
+    await expect(home).toContainText("连着 3 次停在这里。");
+    const [go, on, later] = ["去登录", "登录好了，接着做", "先放着"].map((name) => home.getByRole("button", { name }));
+    await expect(on).toBeVisible();
+    // 三个按钮在一行里，手机上也是。
+    expect((await later.boundingBox()).y).toBe((await go.boundingBox()).y);
+    await capture(page, "sign-in-" + width);
+    await go.click();
+    await expect(page.locator("[data-web-terminal=live]")).toBeVisible({ timeout: 20_000 });
+  });
+});
+
+test("总台上失败卡已经在请他去登录的，顶上不再说一遍；先放着以后照样提醒", async ({ page }) => {
+  await send(page, "整理手册 [FAKE:FAIL:auth_invalid:0:Not logged in]");
+  await expect(page.locator("[data-stopped]")).toContainText("再接着做");
+  // 那台设备也报了同一个程序没登录。
+  await page.route(/\/api\/v1\/nodes$/, async (route) => {
+    const res = await route.fetch(), body = await res.json();
+    for (const n of body.nodes) for (const h of n.Harnesses ?? []) if (h.Harness === "fake") h.Status = "needs_auth";
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto("/");
+  const card = page.locator("[data-timeline] [data-stopped]").last(), notice = page.locator("[data-trouble]");
+  await expect(card.getByRole("button", { name: "去登录" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await capture(page, "asked-once");
+  await card.getByRole("button", { name: "先放着" }).click();
+  await expect(notice).toContainText("还没有登录");
+});
 
 test("没见过的报错原样写出来，不用点开", async ({ page }) => {
   await send(page, "查询状态 [FAKE:FAIL:protocol_error:0:unexpected frame (code 77)]");
@@ -194,7 +239,7 @@ for (const width of [1440, 1066, 390]) {
     const notice = page.locator("[data-stopped]");
     await expect(notice).toContainText(/没做完：额度用完了\s*等额度恢复后说「继续」，或者换个模型。/);
     await capture(page, "quota-" + width);
-    const input = page.locator("textarea:visible");
+    const input = page.locator(".composer-editor [role=textbox]:visible");
     await input.fill("再短一点");
     await notice.getByRole("button", { name: "放回输入框" }).click();
     await expect(input).toHaveValue("再短一点\n" + words);

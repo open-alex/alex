@@ -48,7 +48,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     test(`中文里的加粗、换行、列表、表格、链接都照写的样子显示 ${entry} ${width}`, async ({ page, context }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill("照着说：\n\n" + said);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("照着说：\n\n" + said);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       const answer = page.locator("[data-turn-answer]").last();
       await expect(answer).toContainText("记录在");
@@ -124,7 +124,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 test("手机附件换行时逗号和句号紧跟最后一个操作", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill("请查收[文件](sandbox:/tmp/weekly-handover-report.pdf)，核对[附件](sandbox:/tmp/monthly-handover-report.pdf)。");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("请查收[文件](sandbox:/tmp/weekly-handover-report.pdf)，核对[附件](sandbox:/tmp/monthly-handover-report.pdf)。");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   const answer = page.locator("[data-turn-answer]").last();
   const files = answer.locator("[data-checkout-file]");
@@ -171,7 +171,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     test(`长代码先露出开头，写明还有多少，一按就看全；改动按增删标颜色 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill("照着说：\n\n" + code);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("照着说：\n\n" + code);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       const answer = page.locator("[data-turn-answer]").last();
       const colour = (text) => answer.getByText(text, { exact: true }).evaluate((e) => getComputedStyle(e).color);
@@ -219,7 +219,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
     test(`写成 <br> 的换行就是换行，别的 HTML 还是字；乘号不当成斜体 ${entry} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill("照着说：\n\n" + cells);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("照着说：\n\n" + cells);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       const answer = page.locator("[data-turn-answer]").last();
       await expect(answer).toContainText("1048576");
@@ -272,7 +272,7 @@ test.describe(() => {
       };
       look();
     });
-    await page.locator("main textarea:visible").fill("写一段");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("写一段");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(copies(page)).toHaveCount(1, { timeout: 15000 });
     const seen = await page.evaluate(() => window.seen);

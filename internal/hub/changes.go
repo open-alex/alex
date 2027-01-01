@@ -48,6 +48,8 @@ func readChanges(ctx context.Context, h *Hub, sess domain.Session, of string) (o
 		err = say.Errorf("设备 %s 不在线，等它连上再看", nameOfDevice(ctx, h, sess.NodeID))
 	case errors.Is(err, errOldDevice):
 		err = say.Errorf("这台设备的程序旧，升级后可看")
+	case errors.Is(err, errNoReply):
+		err = say.Errorf("设备 %s 忙不过来，没有答上来。文件没有动", nameOfDevice(ctx, h, sess.NodeID))
 	case err != nil && !forOwner(err):
 		err = say.Errorf("设备没能列出改动（%w），可以再试一次", err)
 	}

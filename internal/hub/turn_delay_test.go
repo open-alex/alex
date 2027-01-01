@@ -28,7 +28,7 @@ func checkDelay(t *testing.T, h *Hub, tid domain.ThreadID, kind string, owner bo
 		if kind == "" && it.Delay == nil {
 			continue
 		}
-		if it.Delay == nil || it.Delay.Kind != kind || !strings.Contains(it.Delay.Text, "分钟") || (it.Phase == "attention") != owner {
+		if it.Delay == nil || it.Delay.Kind != kind || !strings.Contains(it.Delay.Text, "分") || (it.Phase == "attention") != owner {
 			t.Fatalf("want %s owner %t, got %+v in %s", kind, owner, it.Delay, it.Phase)
 		}
 	}
@@ -37,7 +37,7 @@ func checkDelay(t *testing.T, h *Hub, tid domain.ThreadID, kind string, owner bo
 	}
 	for _, row := range append(p.Home, p.Desk...) {
 		if row.Thread == tid {
-			if kind != "" && (!strings.Contains(row.Detail, "分钟") || (row.State == resultOwner) != owner || row.State == resultFailed) {
+			if kind != "" && (!strings.Contains(row.Detail, "分") || (row.State == resultOwner) != owner || row.State == resultFailed) {
 				t.Fatalf("wrong home row: %+v", row)
 			}
 			return

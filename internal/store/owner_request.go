@@ -305,6 +305,11 @@ func linkRunningTurn(ctx context.Context, tx *sql.Tx, mid domain.MissionID, tid 
 	if err := joinGoal(ctx, tx, was, mid, tid); err != nil {
 		return err
 	}
+	// What this turn has made already was made for it as well.
+	if _, err := tx.ExecContext(ctx, `UPDATE results SET mission_id=?1 WHERE thread_id=?2 AND mission_id='' AND closed=''
+ AND EXISTS(SELECT 1 FROM products p WHERE p.result_id=results.id AND p.thread_id=?2 AND p.message_id<>'' AND p.message_id=(SELECT id FROM messages WHERE thread_id=?2 AND sender_type='user' AND recalled=0 ORDER BY rowid DESC LIMIT 1))`, string(mid), string(tid)); err != nil {
+		return err
+	}
 	if command == "" {
 		return nil
 	}

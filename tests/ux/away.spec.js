@@ -3,7 +3,7 @@ import { test, expect, capture, visit } from "./fixture.js";
 import { connect, pair } from "./device.js";
 import { join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { count, mine, openBar, tally } from "./home.js";
+import { count, here, mine, openBar, tally } from "./home.js";
 import { talk } from "./sidebar.js";
 import { inGroup } from "./items.js";
 
@@ -34,7 +34,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect(live).not.toContainText("已中断");
       if (width === 1440) {
         const row = talk(page, /生成压测报表/);
-        await expect(row.locator("[data-thread-state]")).toHaveText("没连上");
+        await expect(row.locator("[data-thread-state]")).toHaveAttribute("title", /没连上/);
         await expect(row).toHaveAccessibleName(/没连上/);
         await expect(row).toHaveAttribute("title", new RegExp(lost));
       }
@@ -46,7 +46,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await capture(page, "home");
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await openBar(page);
-      await expect(page.locator("[data-doing-card] article")).toContainText(lost);
+      await expect(here(page, "生成压测报表")).toContainText(lost);
       await page.goto("/progress?show=doing");
       await expect(inGroup(page, "doing").filter({ hasText: "生成压测报表" })).toContainText(lost);
       await capture(page, "progress");
@@ -185,7 +185,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).nodes_online).toBe(1);
 
       const text = "把日志采样率调低";
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await page.goto("/");
       await box.fill(text);
       await box.press("Enter");

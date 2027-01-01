@@ -49,6 +49,7 @@ func failureReceipt(ev protocol.NodeEventParams, sess domain.Session, meta, wire
 
 // finishTurn settles everything a terminal event touches.
 func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th domain.Thread, sess domain.Session, meta turnMeta) error {
+	ev = endedUnanswered(ctx, h, ev, sess, commandID(meta.ID, meta.Command))
 	stopNotice, stopped, settled, err := settleStop(ctx, h, sess, meta, ev)
 	if err != nil {
 		return err
@@ -197,7 +198,8 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	delete(h.turnPrompt, sess.ID)
 	h.mu.Unlock()
 	// If somebody else may go on with it, the conversation has not come to an end yet.
-	open := st == domain.SessionPausedQuota && !limitedTrial && !broke.copyPending && sess.Tier != "" && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
+	elsewhere := broke.class.Elsewhere() && !broke.copyPending && !trialTurn(ctx, h, th.MissionID, commandID(meta.ID, meta.Command))
+	open := elsewhere && mayReplace(ctx, h, sess, savedPrompt, broke.class) && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
 	if !open {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 	}
@@ -224,7 +226,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	}
 	var alone string
 	if open {
-		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt, commandID(meta.ID, meta.Command)); !takenOver {
+		if takenOver, alone = h.attemptQuotaHandoff(ctx, th, sess, savedPrompt, commandID(meta.ID, meta.Command), broke.class); !takenOver {
 			_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
 		}
 	}
@@ -306,18 +308,24 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	return nil
 }
 
+// mayHandOn tells whether a turn can be given to somebody else at all.
+func mayHandOn(ctx context.Context, h *Hub, th domain.Thread, from domain.Session, input turnInput, command string) bool {
+	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != from.ID {
+		return false // the owner went past it, and one more turn would run beside his
+	}
+	if input.text == "" || len(input.words) == 0 || stoppedBefore(ctx, h, from.ID) != nil {
+		return false // the Hub restarted since, and nobody can say what to ask the other one
+	}
+	choices, err := h.store.ChoicesIn(ctx, th.ID)
+	return err == nil && !slices.ContainsFunc(choices, func(c store.Choice) bool {
+		return c.State == store.ChoiceOpen || c.State == store.ChoiceDismissed && c.Turn == command
+	})
+}
+
 // attemptQuotaHandoff reports whether another executor goes on with the turn,
 // or else what it told the owner about that.
-func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput, command string) (taken bool, alone string) {
-	if last, err := h.store.GetLatestSessionByThread(ctx, th.ID); err != nil || last.ID != oldSess.ID {
-		return false, "" // the owner went past it, and one more turn would run beside his
-	}
-	if input.text == "" || len(input.words) == 0 || stoppedBefore(ctx, h, oldSess.ID) != nil {
-		return false, "" // the Hub restarted since, and nobody can say what to ask the other one
-	}
-	if choices, err := h.store.ChoicesIn(ctx, th.ID); err != nil || slices.ContainsFunc(choices, func(c store.Choice) bool {
-		return c.State == store.ChoiceOpen || c.State == store.ChoiceDismissed && c.Turn == command
-	}) {
+func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess domain.Session, input turnInput, command string, class domain.ErrorClass) (taken bool, alone string) {
+	if !mayHandOn(ctx, h, th, oldSess, input, command) {
 		return false, ""
 	}
 	oldSess = asNarrowed(ctx, h, oldSess, input)
@@ -328,7 +336,8 @@ func (h *Hub) attemptQuotaHandoff(ctx context.Context, th domain.Thread, oldSess
 	if err != nil {
 		return false, ""
 	}
-	to := going{Node: node.Name, Dir: cmp.Or(dir, oldSess.CWD), ModelCandidate: cand, Why: limitReason(ctx, h, oldSess, node, cand.Harness)}
+	to := going{Node: node.Name, Dir: cmp.Or(dir, oldSess.CWD), ModelCandidate: cand, Why: limitReason(ctx, h, oldSess, node, cand.Harness, class)}
+	oldSess.Tier = cmp.Or(oldSess.Tier, "default") // he did not name this one
 	err = handOn(ctx, h, th, oldSess, input, to, true)
 	if input.missionItemID != "" && (errors.Is(err, errMissionSendUncertain) || errors.Is(err, store.ErrStopped)) {
 		// If the new attempt already owns the item, only it may settle it.

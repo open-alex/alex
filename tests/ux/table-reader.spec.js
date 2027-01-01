@@ -23,7 +23,7 @@ for (const [url, width] of [["/c", 1440], ["/", 390]]) {
         await page.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true }).click();
       }
       await page.goto(url);
-      const draft = page.locator("main textarea:visible");
+      const draft = page.locator("main .composer-editor [role=textbox]:visible");
       await draft.fill("列出各组的统计表格");
       await button(page, url === "/" ? "发送" : "发送消息").click();
       const turn = await device.turn();
@@ -112,7 +112,7 @@ test("域名窄屏横向查看宽表，首行、末列可读，导出的特殊�
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("看一下各指标");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("看一下各指标");
     await button(page, "发送消息").click();
     (await device.turn()).ends([
       "| =表头 | 乙 | 丙 | 丁 | 戊 | 己 | 庚 | 辛 | 壬 | 癸 |",

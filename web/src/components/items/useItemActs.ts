@@ -17,6 +17,7 @@ const ended = (it: Item) => !!it.mission && ["completed", "archived"].includes(i
 export function can(it: Item, act: ItemAct): boolean {
   if (act === "archive") return !!it.mission && it.mission.Status !== "archived" && it.state !== "doing";
   if (act === "reopen") return ended(it) || !it.mission && !it.desk && it.results.length > 0 && it.results.every((r) => r.closed);
+  if (it.broke) return act === "continue";
   if (it.state === "off" || ended(it)) return false;
   // What was sorted out of a reply for him to settle can also go on as it is.
   if (act === "continue" && it.state === "you") return !!it.desk?.remainder && !it.ops.length && eligible(it.desk);
@@ -45,7 +46,7 @@ export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useG
     const failed = seen(it);
     if (desk && (act === "continue" || eligible(desk))) return runDesk({ data, onGoOn }, desk, act);
     if (act === "continue") {
-      if (!mission) return onGoOn(failed!.thread_id!);
+      if (!mission) return onGoOn((failed ?? it.broke)!.thread_id!);
       return void await api.instructMission(mission.ID, { instruction: t`继续`, request_id: crypto.randomUUID(), resume: true });
     }
     if (act === "shelve" && failed) return void await api.seen(failed.message_id!);

@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { UsageWork } from "@/api/client";
 
 export type Value = number | null | undefined;
-export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Drops?: Record<string, number>; Latency: Value[] };
+export type Point = { Minute: number; Online: Value; Active: Value; Load?: Record<string, number>; Drops?: Record<string, number>; Latency: Value[]; Slow?: string };
 export type Device = {
   ID: string;
   Name: string;
@@ -85,6 +85,8 @@ export const peak = (a: Value[]) => {
   return v.length ? Math.max(...v) : null;
 };
 export const limits = [500, 500, 100, 200];
+/** 要连着超线几分钟才算。推送和负载一会儿高一会儿低是常事，不用惊动人。 */
+const LASTING = [1, 5, 1, 1], LOAD_LASTING = 10;
 export const names = [t`请求 p95`, t`推送 p95`, t`写入等待 p95`, t`点按 p75`];
 export const spans = [15, 60, 360, 1440];
 export const spanNames = [t`近 15 分钟`, t`近 1 小时`, t`近 6 小时`, t`近 24 小时`];
@@ -108,17 +110,21 @@ export type Check = {
   at?: { to: string; name: string };
 };
 
-// A transition needs two consecutive observations. An already-high first
-// reading, or a return from offline, cannot establish the crossing time.
-function crossed(history: Point[], read: (p: Point) => Value, limit: number) {
-  for (let i = history.length - 1; i > 0; i--) {
-    const a = history[i - 1],
-      b = history[i],
-      x = read(a),
-      y = read(b);
-    if (a.Minute + 1 !== b.Minute || x == null || y == null || y <= limit) return;
-    if (x <= limit) return b.Minute;
+// How long the latest readings in a row have been over the limit, when that is long enough to
+// tell. This minute may have no reading yet. A transition needs two consecutive observations:
+// an already-high first reading, or a return from offline, cannot establish the crossing time.
+function over(history: Point[], read: (p: Point) => Value, limit: number, lasting = 1) {
+  let last = history.length - 1;
+  if (lasting > 1 && last > 0 && read(history[last]!) == null) last--;
+  let i = last;
+  const joined = () => i === last || history[i]!.Minute + 1 === history[i + 1]!.Minute;
+  for (; i >= 0 && joined(); i--) {
+    const x = read(history[i]!);
+    if (x == null || x <= limit) break;
   }
+  const run = history.slice(i + 1, last + 1);
+  if (!run.length || run.length < lasting) return;
+  return { run, trace: i >= 0 && joined() && read(history[i]!) != null ? run[0]!.Minute : undefined };
 }
 export function deviceChecks(r: Report, d: Device) {
   const list: Check[] = [];
@@ -139,16 +145,17 @@ export function deviceChecks(r: Report, d: Device) {
     );
   if (d.Drops > 3) add(t`频繁断线`, t`近 24 小时断开 ${d.Drops} 次`);
   if (d.Lag != null && d.Lag > 86400) add(t`版本落后`, t`与 Hub 版本相差超过一天`);
-  if (v?.load != null && v.load > 1.25)
+  const busy = v?.load != null && v.load > 1.25 && over(r.History, (p) => p.Load?.[d.ID], 1.25, LOAD_LASTING);
+  if (busy)
     add(
       t`负载过高`,
-      load(v.load) + " > 1.25× · " + t`任务可能变慢`,
+      load(v!.load) + " > 1.25× · " + t`已连续 ${busy.run.length} 分钟` + " · " + t`任务可能变慢`,
       1,
-      { timed: true, trace: crossed(r.History, (p) => p.Load?.[d.ID], 1.25) },
+      { timed: true, trace: busy.trace },
     );
   if (v?.memory != null && v.memory > 90) add(t`内存紧张`, pct(v.memory) + " > 90% · " + t`任务可能变慢`);
-  if ((v?.free != null && v.free < 5e9) || (v?.disk != null && v.disk > 90))
-    add(t`磁盘空间不足`, size(v?.free) + " · " + t`可能无法写入工作目录`, v?.free != null && v.free < 5e9 ? 2 : 1);
+  // 看还剩多少，不看用掉几成：大盘用掉九成也还剩很多。
+  if (v?.free != null && v.free < 20e9) add(t`磁盘空间不足`, t`剩余 ${size(v.free)}` + " · " + t`可能无法写入工作目录`, v.free < 5e9 ? 2 : 1);
   if (d.Online && [v?.load, v?.memory, v?.disk, v?.free].some((x) => x == null))
     add(t`缺少资源读数`, t`等待设备上报`, -1);
   if (d.Online && d.Executors?.some((a) => a.State !== "healthy")) add(t`执行器受限`, t`请查看执行器状态`, 0);
@@ -183,6 +190,7 @@ const states: Record<string, string> = {
   in_flight: t`执行中`,
   interrupted: t`中断`,
   needs_review: t`待核对`,
+  silent: t`没动静`,
 };
 export const stateText = (key: string) => states[key] ?? missing;
 export function checks(r: Report) {
@@ -262,7 +270,7 @@ export function checks(r: Report) {
       (j) =>
         j.Failures ||
         j.Skipped ||
-        ["failed", "refused", "missed", "overdue", "interrupted", "needs_review", "stopped"].includes(j.State),
+        ["failed", "refused", "missed", "overdue", "interrupted", "needs_review", "stopped", "silent"].includes(j.State),
     ) ?? [];
   const job = (j: NonNullable<typeof jobs>[number]): Fact => [
     j.Name,
@@ -291,7 +299,7 @@ export function checks(r: Report) {
         : jobs?.length && jobs.every((j) => j.State === "done")
           ? 0
           : -1,
-    t`检查失败、错过或逾期的任务`,
+    t`检查失败、错过、逾期或没动静的任务`,
     (jobs ?? []).map(job),
     { list: true, bad: failed.map(job), at: { to: "/automations", name: t`去自动化` } },
   );
@@ -321,20 +329,25 @@ export function checks(r: Report) {
     { at: { to: "/settings?section=backup", name: t`去备份` } },
   );
   for (const d of devices ?? []) alerts.push(...deviceChecks(r, d).filter((x) => x.level > 0));
-  const latest = r.History.at(-1)!;
   limits.forEach((bound, i) => {
-    const v = latest.Latency[i];
-    if (v != null && v > bound)
-      alerts.push({
-        title: names[i],
-        value: ms(v),
-        impact: ms(v) + " > " + ms(bound) + " · " + t`响应变慢`,
-        level: 1,
-        metric: i,
-        timed: true,
-        trace: crossed(r.History, (p) => p.Latency[i], bound),
-        facts: [],
-      });
+    const found = over(r.History, (p) => p.Latency[i], bound, LASTING[i]);
+    if (!found) return;
+    const v = found.run.at(-1)!.Latency[i], from = i === 1 ? [...new Set(found.run.flatMap((p) => p.Slow || []))] : [];
+    alerts.push({
+      title: names[i]!,
+      value: ms(v),
+      impact: [
+        ms(v) + " > " + ms(bound),
+        LASTING[i]! > 1 && t`已连续 ${found.run.length} 分钟`,
+        from.length > 0 && t`页面开在 ${from.join(t`、`)}`,
+        t`响应变慢`,
+      ].filter(Boolean).join(" · "),
+      level: 1,
+      metric: i,
+      timed: true,
+      trace: found.trace,
+      facts: [],
+    });
   });
   return { alerts: alerts.sort((a, b) => b.level - a.level), services, rate };
 }

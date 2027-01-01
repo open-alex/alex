@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel } from "./fixture.js";
+import { flow } from "./home.js";
 
 const question = "分别核对交付时间和费用，再给我一个建议。";
 const original = question + "时间方面，请确认仓库说的到货日期是否包括卸货和签收；费用方面，请核对运费、税费有没有遗漏。两份结论不一致时说明原因，别把暂时没有确认的事写成确定的承诺。最后请列出周三收货前还需要我确认的事项。";
@@ -211,12 +212,7 @@ const calls = async (home) => {
 };
 
 async function openFlow(page) {
-  if (page.viewportSize().width < 768) {
-    await button(page.locator("header.hm-mtop"), "更多").click();
-    await page.getByRole("menuitem", { name: "流程图", exact: true }).click();
-  } else {
-    await button(page, "查看流程图").click();
-  }
+  await flow(page);
   const dialog = diagram(page);
   await settledPanel(dialog);
   await expect(dialog.locator("[data-work-flow]")).toHaveCount(1);
@@ -249,7 +245,7 @@ async function begin(page, request, hubHome, source = question) {
   expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
   await page.goto("/c");
   await expect(button(page, "查看流程图")).toHaveCount(0);
-  await page.locator("main textarea:visible").fill(source);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(source);
   await button(page, "发送消息").click();
   await expect(page).toHaveURL(/\/c\/thr_/);
   const root = new URL(page.url()).pathname.split("/").at(-1);
@@ -385,7 +381,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await expect(page.locator("main [data-system-notice]").filter({ hasText: "正在汇总" })).toHaveCount(0);
     await capture(page, "inline-branches");
     // Keep the original draft and follow each real thread, not a local copy of the preview.
-    const composer = page.locator("main textarea:visible");
+    const composer = page.locator("main .composer-editor [role=textbox]:visible");
     await composer.fill("待核对发票抬头");
     for (const [i, branch] of finished.parts.entries()) {
       const link = part(inline, i + 1);
@@ -502,7 +498,10 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
       await expect.poll(() => historical.locator("code").evaluate(el => el.getClientRects().length)).toBe(1);
       await expect.poll(() => origin.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     } else {
-      await expect(page.locator(".hm-bar").getByRole("button", { name: "终端接管" })).toHaveCount(0);
+      await page.getByTitle("这条对话的更多操作").click();
+      await expect(page.getByRole("menuitem", { name: /^改名/ })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /^终端接管/ })).toHaveCount(0);
+      await page.keyboard.press("Escape");
     }
     await capture(page, "historical-branch");
     await jump(page, origin.locator("[data-return-summary]"), result);
@@ -561,7 +560,7 @@ for (const width of [1440, 390]) test.describe("定向停止", () => {
     }
     await button(dialog, "关闭").click();
     await expect(dialog).toHaveCount(0);
-    const composer = page.locator("main textarea:visible");
+    const composer = page.locator("main .composer-editor [role=textbox]:visible");
     const draft = "等拿到凭据再核实";
     await composer.fill(draft);
     await composer.blur();
@@ -616,7 +615,7 @@ test("重新认识只在同意后读取历史，流程图能返回访谈主对�
     origin: { kind: "human" }, message: { role: "user", content: "改数据库之前先问我" } };
   await writeFile(join(home, "sample.jsonl"), JSON.stringify(past) + "\n");
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill("整理资料");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("整理资料");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 整理资料")).toBeVisible();
   await page.goto("/settings?section=profile");
@@ -670,7 +669,7 @@ test("回看多次分工，四个分支和不完整的回复在窄屏也能区�
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/c");
-  await page.locator("main textarea:visible").fill("梳理周三的交付事项");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("梳理周三的交付事项");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 梳理周三的交付事项")).toBeVisible();
   const root = new URL(page.url()).pathname.split("/").at(-1);

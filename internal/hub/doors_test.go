@@ -379,7 +379,7 @@ func throughTheDoor(h *Hub, method, path string, via func(*http.Request)) bool {
 	asOwner(r)
 	via(r)
 	in := false
-	h.securityMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { in = true })).ServeHTTP(httptest.NewRecorder(), r)
+	securityMiddleware(h, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { in = true })).ServeHTTP(httptest.NewRecorder(), r)
 	return in
 }
 

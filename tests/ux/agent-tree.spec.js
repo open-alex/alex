@@ -13,7 +13,7 @@ test("三个助手并行，重连、从首页进过程和刷新后仍能看清�
   let device = await connect(site.hub, "desk", token, { active_session_ids });
   try {
     await page.goto("/");
-    await page.locator("main textarea:visible").fill("三人核对手册");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("三人核对手册");
     await page.getByRole("button", { name: "发送", exact: true }).click();
     const turn = await device.turn();
     active_session_ids.push(turn.session_id);
@@ -92,7 +92,7 @@ test("停止整轮后刷新，未完成的助手与命令留在原组", async ({
   } });
   try {
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("校对附录");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("校对附录");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     turn = await device.turn();
     active_session_ids.push(turn.session_id);
@@ -137,7 +137,7 @@ test.describe(() => {
     const res = await request.put("/api/v1/tiers/workhorse", { headers: { "X-Alex-Web": "1" }, data: { candidates: [{ harness: "cc" }], is_default: true } });
     expect(res.ok()).toBeTruthy();
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("检查配色");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("检查配色");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await expect(page.locator("[data-turn-answer]")).toHaveText("配色检查结束");
     await page.reload();

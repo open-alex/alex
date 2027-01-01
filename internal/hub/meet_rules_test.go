@@ -79,7 +79,7 @@ func TestTheStepsOfAMeetingReadAndNobodyJudgesThem(t *testing.T) {
 func TestTheMeetingIsNoUnfinishedWork(t *testing.T) {
 	f := newMeeting(t)
 	real := f.say("", "整理值班手册", map[string]any{"node": "laptop", "harness": "cc"})
-	f.breaks(f.laptop, f.laptop.dispatched(1))
+	f.laptop.failed(f.laptop.dispatched(1), domain.ErrNotRun)
 	m := f.talked()
 	f.press(200, map[string]any{"action": "allow", "days": 30, "devices": []string{"nod_desk", "nod_laptop"}})
 	f.desk.answers(f.desk.dispatched(2), "- 先说结论。原话「先说结论」")

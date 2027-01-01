@@ -3,17 +3,20 @@ import { locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
+import { Undo2, X } from "lucide-react";
 import { api } from "@/api/client";
 import { useOwnerPage } from "@/api/webAccess";
 import { Basis, Facets, PortraitReview, readingNote, swapped } from "./MeetPortrait";
 import { FACETS, linesIn } from "@/lib/facets";
 import { meetApi, useAlex, useMeeting, useMeetingHistory, type DraftLine, type Meeting, type MeetDevice } from "@/api/meet";
+import { Flex, Stack, Text, Title } from "@/components/kit/layout";
 import { AlexFace } from "@/components/AlexFace";
-import { Spin } from "@/components/look/Fold";
-import { Icon } from "@/components/look/Icon";
-import { Seg } from "@/components/look/Seg";
 import { useTextDraft } from "@/lib/composer";
+import { Button, Go, IconButton, Jump, Spinner } from "@/components/kit/button";
+import { Checkbox, Chips } from "@/components/kit/form";
+import { Fold, Panel } from "@/components/kit/parts";
+import { Textarea } from "@/components/ui/textarea";
 
 function useDecide(done?: (m: Meeting) => void) {
   const qc = useQueryClient();
@@ -36,7 +39,7 @@ export function useBeginMeeting() {
 }
 
 function Problem({ error }: { error: Error | null }) {
-  return error && <p role="alert" className="hm-sub hm-bad">{error.message}</p>;
+  return error && <Text size="xs" tone="bad" role="alert" block>{error.message}</Text>;
 }
 
 /** 首页：第一次来时打招呼，聊到一半时留个入口。交代了事就当场让开：等服务器说了再收，
@@ -59,42 +62,38 @@ export function MeetGreeting({ working }: { working: boolean }) {
   if ((m.state === "offered" ? working : !now) || m.tucked === m.state) return null;
   const problem = begin.error ?? skip.error;
   return (
-    <section aria-label={t`互相认识`} data-meet={m.state} className="companion-panel-card hm-meet">
+    <Flex as="section" wrap aria-label={t`互相认识`} data-meet={m.state} className="kit k-next w-full gap-3 p-3.5">
       <AlexFace {...alex} size={36} round tile />
-      <div className="companion-orow-copy">
-        <b>{now ? t`互相认识` : t`你好，我是 ${alex.name}。`}</b>
-        <span className="hm-sub">{now ?? t`先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。`}</span>
-        {problem && <span role="alert" className="hm-sub hm-bad">{problem.message}</span>}
-      </div>
-      <div className="hm-acts">
+      <Stack className="flex-1 basis-60 gap-0.5">
+        <Text strong>{now ? t`互相认识` : t`你好，我是 ${alex.name}。`}</Text>
+        <Text size="xs" tone="soft">{now ?? t`先花几分钟认识一下：怎么称呼你，你喜欢怎么合作。聊的时候想先办别的事，直接说。`}</Text>
+        {problem && <Text size="xs" tone="bad" role="alert">{problem.message}</Text>}
+      </Stack>
+      <Flex>
         {now ? (
           <>
-            <Link href={`/c/${m.thread_id}`} className="btn sm primary">{t`去看看`}</Link>
-            <button type="button" className="btn sm ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</button>
+            <Button variant="ghost" disabled={skip.isPending} onClick={() => skip.mutate({ action: "tuck" })}>{t`收起`}</Button>
+            <Go variant="primary" to={`/c/${m.thread_id}`}>{t`去看看`}</Go>
           </>
         ) : (
           <>
-            <button type="button" className="btn sm primary" disabled={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{begin.isPending && <Spin />}{t`开始`}</button>
-            <button type="button" className="btn sm ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</button>
+            <Button variant="ghost" disabled={begin.isPending} onClick={() => skip.mutate({ action: "skip" })}>{t`先不用`}</Button>
+            <Button variant="primary" loading={begin.isPending} onClick={() => begin.mutate({ action: "begin" })}>{t`开始`}</Button>
           </>
         )}
-      </div>
-    </section>
+      </Flex>
+    </Flex>
   );
 }
 
-function Panel({ state, title, children }: { state: string; title?: ReactNode; children: ReactNode }) {
-  return (
-    <section data-meet={state} aria-label={t`互相认识`} className="companion-panel-card hm-card hm-met">
-      {title && <h3>{title}</h3>}
-      {children}
-    </section>
-  );
+/** One step of it. The heading says what this is, and what can be done about it stands below. */
+function Step({ state, title, note, error, acts, children }: { state: string; title?: ReactNode; note?: ReactNode; error?: Error | null; acts?: ReactNode; children?: ReactNode }) {
+  return <Panel label={t`互相认识`} hooks={{ "data-meet": state }} title={title && <Title level={3}>{title}</Title>} note={note} foot={acts}>{(children || error) && <Stack className="gap-3">{children}<Problem error={error ?? null} /></Stack>}</Panel>;
 }
 
 /** 一排按钮里的一个。正在办的转着，别的先不能按。 */
 function Act({ primary, ghost, spins, off, onClick, children }: { primary?: boolean; ghost?: boolean; spins?: boolean; off?: boolean; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className={"btn sm" + (primary ? " primary" : ghost ? " ghost" : "")} disabled={off || spins} onClick={onClick}>{spins && <Spin />}{children}</button>;
+  return <Button variant={primary ? "primary" : ghost ? "ghost" : "secondary"} loading={spins} disabled={off} onClick={onClick}>{children}</Button>;
 }
 
 /** 那条对话里的下一步。同意、保存、不要，只认这里的按钮。 */
@@ -114,44 +113,37 @@ export function MeetPanel({ thread, onDraft }: { thread?: string; /** 草稿写�
   if (review) return <div data-line="meet" className="companion-vrow"><PortraitReview item={review} key={thread} /></div>;
   if (m.thread_id !== thread) return null;
   if (!m.reviewed && (step === "skipped" || step === "done"))
-    return <div className="companion-vrow hm-sub">{t`旧版没有保留这次草稿，仍可回看对话原文。`}</div>;
+    return <Text size="xs" tone="soft" block className="companion-vrow">{t`旧版没有保留这次草稿，仍可回看对话原文。`}</Text>;
   const view: Partial<Record<Meeting["state"], ReactNode>> = {
     talking: <Talking />,
     asking: <Consent m={m} key={m.until} />,
     reading: <Reading m={m} />,
-    writing: <Panel state="writing"><p className="hm-sub"><Spin /> {t`正在写草稿，写好放在这里。`}</p></Panel>,
+    writing: <Step state="writing" title={<Flex><Spinner />{t`正在写草稿，写好放在这里。`}</Flex>} />,
     stuck: <Stuck />,
     draft: <Draft m={m} key={JSON.stringify(m.draft)} />,
   };
-  return view[m.state] ? <div ref={box} data-line="meet" className="companion-vrow">{view[m.state]}</div> : null;
+  return view[m.state] ? <div ref={box} data-line="meet" className="companion-vrow kit">{view[m.state]}</div> : null;
 }
 
 function Talking() {
   const decide = useDecide();
   const act = (action: string) => () => decide.mutate({ action });
   return (
-    <Panel state="talking">
-      <div className="hm-acts">
-        <Act off={decide.isPending} onClick={act("ask")}>{t`看看以前的对话`}</Act>
-        <Act off={decide.isPending} onClick={act("write")}>{t`写成草稿`}</Act>
-        <Act ghost off={decide.isPending} onClick={act("skip")}>{t`先到这里`}</Act>
-      </div>
-      <Problem error={decide.error} />
-    </Panel>
+    <Step state="talking" error={decide.error} acts={<>
+      <Act off={decide.isPending} onClick={act("ask")}>{t`看看以前的对话`}</Act>
+      <Act off={decide.isPending} onClick={act("write")}>{t`写成草稿`}</Act>
+      <Act ghost off={decide.isPending} onClick={act("skip")}>{t`先到这里`}</Act>
+    </>} />
   );
 }
 
 function Stuck() {
   const decide = useDecide();
   return (
-    <Panel state="stuck" title={t`草稿没写出来`}>
-      <p className="hm-sub">{t`聊过的都还在，可以再试一次，也可以换个模型再试。`}</p>
-      <div className="hm-acts">
-        <Act primary spins={decide.isPending} onClick={() => decide.mutate({ action: "write" })}>{t`再试一次`}</Act>
-        <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "skip" })}>{t`先到这里`}</Act>
-      </div>
-      <Problem error={decide.error} />
-    </Panel>
+    <Step state="stuck" error={decide.error} title={t`草稿没写出来`} note={t`聊过的都还在，可以再试一次，也可以换个模型再试。`} acts={<>
+      <Act primary spins={decide.isPending} onClick={() => decide.mutate({ action: "write" })}>{t`再试一次`}</Act>
+      <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "skip" })}>{t`先到这里`}</Act>
+    </>} />
   );
 }
 
@@ -164,56 +156,47 @@ function Consent({ m }: { m: Meeting }) {
   const picked = open.filter((d) => !left.includes(d.id));
   const until = m.until && new Date(m.until).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
-    <Panel state="asking" title={t`要不要让我看看你以前和编程工具的对话？`}>
-      <p className="hm-sub">{t`每台设备上你用过的各个编程工具里的对话都会看，还有你在这里跟 Alex 说过的话，由 Alex 当时选中的模型来读。先分清哪些是你说的，别的 Agent 和程序发的不算。密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。`}</p>
-      <div role="group" aria-label={t`看哪些设备`} className="hm-picks">
-        {devices.map((d) => (
-          <label key={d.id}>
-            <input type="checkbox" disabled={d.state !== "waiting"} checked={picked.includes(d)} onChange={(e) => setLeft(e.target.checked ? left.filter((id) => id !== d.id) : [...left, d.id])} />
-            <span>{d.name}{d.why && <span className="hm-sub">{d.why}</span>}</span>
-          </label>
-        ))}
-      </div>
-      <div className="hm-acts">
-        <span className="hm-sub">{t`看多久以来的`}</span>
-        <Seg label={t`看多久以来的`} value={days} onPick={setDays} options={[7, 30, 90].map((n) => [String(n), t`最近 ${n} 天`])} />
-      </div>
-      <div className="hm-acts">
+    <Step state="asking" error={decide.error} title={t`要不要让我看看你以前和编程工具的对话？`}
+      note={t`每台设备上你用过的各个编程工具里的对话都会看，还有你在这里跟 Alex 说过的话，由 Alex 当时选中的模型来读。先分清哪些是你说的，别的 Agent 和程序发的不算。密码、密钥和联系方式先遮住。不改任何文件，也不联网。每台写一份小结，合成草稿给你过目。`}
+      acts={<>
         <Act primary spins={decide.isPending && decide.variables.action === "allow"} off={!picked.length || decide.isPending} onClick={() => decide.mutate({ action: "allow", days: +days, devices: picked.map((d) => d.id) })}>{t`可以看`}</Act>
         <Act off={decide.isPending} onClick={() => decide.mutate({ action: "decline" })}>{t`不用看`}</Act>
-        {until && <span className="hm-sub">{t`${until} 前有效，不点就不看`}</span>}
-      </div>
-      <Problem error={decide.error} />
-    </Panel>
+        {until && <Text size="xs" tone="faint">{t`${until} 前有效，不点就不看`}</Text>}
+      </>}>
+      <Stack role="group" aria-label={t`看哪些设备`} className="gap-2">
+        {devices.map((d) => (
+          <Flex as="label" key={d.id} className="items-start text-sm">
+            <span className="flex h-[1lh] items-center"><Checkbox label={[d.name, d.why].filter(Boolean).join(" · ")} disabled={d.state !== "waiting"} checked={picked.includes(d)} onChange={(on) => setLeft(on ? left.filter((id) => id !== d.id) : [...left, d.id])} /></span>
+            <span>{d.name}{d.why && <Text size="xs" tone="soft" block>{d.why}</Text>}</span>
+          </Flex>
+        ))}
+      </Stack>
+      <Flex wrap><Text size="xs" tone="soft">{t`看多久以来的`}</Text><Chips label={t`看多久以来的`} value={days} onChange={setDays} of={[7, 30, 90].map((n) => ({ value: String(n), label: t`最近 ${n} 天` }))} /></Flex>
+    </Step>
   );
 }
 
-function Devices({ list }: { list: MeetDevice[] }) {
-  return (
-    <ul className="hm-devs">
-      {list.map((d) => (
-        <li key={d.id} data-meet-device={d.state}>
-          <b>{d.name}</b>
-          <span className="hm-sub">{readingNote(d)}</span>
-          {d.thread_id && <Link href={`/c/${d.thread_id}`} className="hm-to">{t`打开`}</Link>}
-        </li>
-      ))}
-    </ul>
-  );
-}
+const Devices = ({ list }: { list: MeetDevice[] }) => (
+  <Stack as="ul" className="gap-1.5">
+    {list.map((d) => (
+      <Flex as="li" key={d.id} data-meet-device={d.state} className="items-baseline text-sm">
+        <Text strong className="shrink-0">{d.name}</Text>
+        <Text size="xs" tone="soft" className="flex-1">{readingNote(d)}</Text>
+        {d.thread_id && <Jump to={`/c/${d.thread_id}`} className="shrink-0 text-xs">{t`打开`}</Jump>}
+      </Flex>
+    ))}
+  </Stack>
+);
 
 function Reading({ m }: { m: Meeting }) {
   const decide = useDecide();
   return (
-    <Panel state="reading" title={<><Spin /> {t`正在看你以前的对话`}</>}>
+    <Step state="reading" error={decide.error} title={<Flex><Spinner />{t`正在看你以前的对话`}</Flex>} note={t`可以接着聊别的，看完我把草稿放在这里。想停哪一台，打开它点停止。`} acts={<>
+      <Act off={decide.isPending} onClick={() => decide.mutate({ action: "enough" })}>{t`不等了，先写草稿`}</Act>
+      <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "skip" })}>{t`都停掉`}</Act>
+    </>}>
       <Devices list={m.devices ?? []} />
-      <p className="hm-sub">{t`可以接着聊别的，看完我把草稿放在这里。想停哪一台，打开它点停止。`}</p>
-      <div className="hm-acts">
-        <Act off={decide.isPending} onClick={() => decide.mutate({ action: "enough" })}>{t`不等了，先写草稿`}</Act>
-        <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "skip" })}>{t`都停掉`}</Act>
-      </div>
-      <Problem error={decide.error} />
-    </Panel>
+    </Step>
   );
 }
 
@@ -234,39 +217,23 @@ function Draft({ m }: { m: Meeting }) {
   // 草稿没提到、保存后照旧留着的。
   const mentioned = kept.flatMap((l) => [l.text, ...(l.replaces ?? [])]);
   const left = profile.data ? [...FACETS.map(([, field]) => field), "style" as const].flatMap((field) => linesIn(profile.data[field])).filter((line) => !mentioned.includes(line)) : [];
-  if (!lines.length) {
-    return (
-      <Panel state="draft" title={t`没有要改的`}>
-        <p className="hm-sub">{m.again ? t`聊到的和看到的，和现在的档案都对得上。` : t`这次没有听到可以记下的。`}</p>
-        <div className="hm-acts"><Act spins={decide.isPending} onClick={() => decide.mutate({ action: "skip", ...review })}>{t`好`}</Act></div>
-        <Problem error={decide.error} />
-      </Panel>
-    );
-  }
+  if (!lines.length)
+    return <Step state="draft" error={decide.error} title={t`没有要改的`} note={m.again ? t`聊到的和看到的，和现在的档案都对得上。` : t`这次没有听到可以记下的。`}
+      acts={<Act spins={decide.isPending} onClick={() => decide.mutate({ action: "skip", ...review })}>{t`好`}</Act>} />;
   return (
-    <Panel state="draft" title={m.again ? t`更新后的个人画像` : t`我记下的，你看对不对`}>
-      <p className="hm-sub">{t`这是草稿。每条都能直接改，不像你的就去掉，点「依据」看原话。`}</p>
+    <Step state="draft" error={decide.error} title={m.again ? t`更新后的个人画像` : t`我记下的，你看对不对`} note={t`这是草稿。每条都能直接改，不像你的就去掉，点「依据」看原话。`} acts={<>
+      <Act primary spins={decide.isPending && decide.variables.action === "save"} off={!kept.length || pending} onClick={() => decide.mutate({ action: "save", ...review, out })}>{t`保存画像`}</Act>
+      <Act off={decide.isPending} onClick={() => decide.mutate({ action: "skip", ...review })}>{t`不保存`}</Act>
+      {!m.devices?.length && <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "ask" })}>{t`看看以前的对话`}</Act>}
+    </>}>
       {profile.error && m.again && <Problem error={profile.error} />}
-      <Facets lines={lines} row={(l, i) => <Line key={i} line={l} locked={pending} change={(to) => change(m.draft![i]!, to)} />} />
-      {!!left.length && <details className="hm-sub">
-        <summary>{t`现在的档案里还有 ${left.length} 条，保存后照旧保留`}</summary>
-        {left.map((line, i) => <p key={i}>{line}</p>)}
-      </details>}
-      {!!m.devices?.length && (
-        <details className="hm-sub">
-          <summary>{t`看过哪些设备`}</summary>
-          <Devices list={m.devices} />
-        </details>
-      )}
-      <div className="hm-acts">
-        <Act primary spins={decide.isPending && decide.variables.action === "save"} off={!kept.length || pending} onClick={() => decide.mutate({ action: "save", ...review, out })}>{t`保存画像`}</Act>
-        <Act off={decide.isPending} onClick={() => decide.mutate({ action: "skip", ...review })}>{t`不保存`}</Act>
-        {!m.devices?.length && <Act ghost off={decide.isPending} onClick={() => decide.mutate({ action: "ask" })}>{t`看看以前的对话`}</Act>}
-      </div>
-      <p className="hm-sub">{t`近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。`}</p>
-      <p className="hm-sub">{t`不保存不会改动档案。草稿仅本人可在这条对话里回看或清除。`}</p>
-      <Problem error={decide.error} />
-    </Panel>
+      <Stack className="gap-4"><Facets lines={lines} row={(l, i) => <Line key={i} line={l} locked={pending} change={(to) => change(m.draft![i]!, to)} />} /></Stack>
+      <Stack className="items-start">
+        {!!left.length && <Fold name={t`现在的档案里还有 ${left.length} 条，保存后照旧保留`}><Stack className="gap-1 pb-2">{left.map((line, i) => <Text size="xs" tone="soft" block key={i}>{line}</Text>)}</Stack></Fold>}
+        {!!m.devices?.length && <Fold name={t`看过哪些设备`}><Devices list={m.devices} /></Fold>}
+      </Stack>
+      <Text size="xs" tone="soft" block>{t`近期关注只说明最近在忙什么，满 30 天不再带进对话。其他各项长期有效，随时可以在个人档案里改。`}{t`不保存不会改动档案。草稿仅本人可在这条对话里回看或清除。`}</Text>
+    </Step>
   );
 }
 
@@ -274,21 +241,21 @@ function Line({ line: l, change, locked }: { locked: boolean; line: DraftLine & 
   const [shown, setShown] = useState(false);
   const old = swapped(l);
   const gone = !l.text && !!l.replaces;
-  const field = useProfileField(l.text, 0, l.out || gone);
+  const field = useProfileField(l.text, 2, l.out || gone);
   const lead = { name: t`称呼你`, alex: t`你叫我` }[l.section as string];
   return (
-    <div data-draft-line={l.section} data-out={l.out || undefined} className="hm-line">
-      <div>
-        {lead && <span className="approval-risk-badge ell">{lead}</span>}
-        <div className="hm-line-text">
-          {l.out || gone ? <p>{gone ? t`去掉「${old.join("」「")}」` : l.text}</p>
-            : <textarea disabled={locked} ref={field} aria-label={t`改这一条：${l.text}`} rows={1} maxLength={l.section === "name" || l.section === "alex" ? 24 : 160} value={l.text} onChange={(e) => change({ text: e.target.value.replace(/\n/g, "") })} />}
-          {!!old.length && !gone && <p className="hm-sub">{l.out ? t`原来的「${old.join("」「")}」照旧保留` : t`换掉「${old.join("」「")}」`}</p>}
-        </div>
-        {l.section !== "name" && l.section !== "alex" && !gone && <button type="button" aria-expanded={shown} className="btn xs ghost" onClick={() => setShown(!shown)}>{t`依据`}</button>}
-        <button type="button" disabled={locked} className="ibtn sm" aria-label={l.out ? t`放回来` : t`去掉这一条`} title={l.out ? t`放回来` : t`去掉这一条`} onClick={() => change({ out: !l.out })}><Icon name={l.out ? "undo" : "x"} className="xs" /></button>
-      </div>
+    <Stack data-draft-line={l.section} data-out={l.out || undefined} className="gap-1.5">
+      <Flex className="items-start gap-1.5">
+        {lead && <Text size="xs" tone="soft" className="w-12 shrink-0 leading-8">{lead}</Text>}
+        <Stack className="flex-1 gap-0.5">
+          {l.out || gone ? <Text block tone="faint" className={"py-1.5 leading-5 wrap-anywhere" + (l.out ? " line-through" : "")}>{gone ? t`去掉「${old.join("」「")}」` : l.text}</Text>
+            : <Textarea disabled={locked} ref={field} aria-label={t`改这一条：${l.text}`} rows={1} maxLength={l.section === "name" || l.section === "alex" ? 24 : 160} value={l.text} onChange={(e) => change({ text: e.target.value.replace(/\n/g, "") })} className="min-h-0 resize-none px-2 py-1.5 leading-5" />}
+          {!!old.length && !gone && <Text size="xs" tone="soft" block>{l.out ? t`原来的「${old.join("」「")}」照旧保留` : t`换掉「${old.join("」「")}」`}</Text>}
+        </Stack>
+        {l.section !== "name" && l.section !== "alex" && !gone && <Button aria-expanded={shown} variant="ghost" onClick={() => setShown(!shown)}>{t`依据`}</Button>}
+        <IconButton disabled={locked} label={l.out ? t`放回来` : t`去掉这一条`} icon={l.out ? <Undo2 /> : <X />} onClick={() => change({ out: !l.out })} />
+      </Flex>
       {shown && <Basis line={l} />}
-    </div>
+    </Stack>
   );
 }

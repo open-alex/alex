@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { HostChoice } from "@/api/webAccess";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import type { Choice } from "@/lib/choice";
+import { Button } from "@/components/kit/button";
 
 /** A refused turn is still editable. Only a button labelled 发送 resubmits it. */
 export function HostChoices({ conflict, cancel, pick, disabled }: {
@@ -20,14 +21,14 @@ export function HostChoices({ conflict, cancel, pick, disabled }: {
       const label = node === current ? t`留在 ${node} 并发送` : t`交给 ${node} 并发送`;
       return <div key={node} className="host-option">
         {dir ? <>
-          <button type="button" className="btn xs" disabled={disabled} onClick={() => pick(next, false)}>{label}</button>
+          <Button size="xs" disabled={disabled} onClick={() => pick(next, false)}>{label}</Button>
           <span>{dir === "." ? t`未绑定目录` : dir}</span>
         </> : <>
-          <button type="button" className="btn xs" onClick={() => pick({ ...next, cwd: undefined, cwdNode: undefined }, true)}>{t`选 ${node} 的目录`}</button>
-          <button type="button" className="btn xs" disabled={disabled} onClick={() => pick({ ...next, cwd: "", cwdNode: undefined, inCopy: false }, false)}>{t`不带项目去 ${node} 并发送`}</button>
+          <Button size="xs" onClick={() => pick({ ...next, cwd: undefined, cwdNode: undefined }, true)}>{t`选 ${node} 的目录`}</Button>
+          <Button size="xs" disabled={disabled} onClick={() => pick({ ...next, cwd: "", cwdNode: undefined, inCopy: false }, false)}>{t`不带项目去 ${node} 并发送`}</Button>
         </>}
       </div>;
     })}
-    <button type="button" className="btn xs" onClick={cancel}>{t`取消切换，保留草稿`}</button>
+    <Button size="xs" onClick={cancel}>{t`取消切换，保留草稿`}</Button>
   </section>;
 }

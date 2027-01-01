@@ -34,12 +34,20 @@ export async function openItem(page, text, { view = "all", state, site = "", pat
 }
 /** 手机上从那一件回到清单。 */
 export const back = (page) => page.getByRole("button", { name: "事项", exact: true }).click();
-/** 换到「成果」「验收」「进展」「对话与来源」。 */
+/** 换到「成果」「验收」「进展」「对话与来源」。立了目标的，验收那一页叫「目标与验收」。 */
 export async function part(page, name) {
-  const tab = openedItem(page).getByRole("tablist", { name: "事项内容" }).getByRole("tab", { name: new RegExp("^" + name) });
+  const tab = openedItem(page).getByRole("tablist", { name: "事项内容" }).getByRole("tab", { name: new RegExp("^(目标与)?" + name) });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
   return openedItem(page).getByRole("tabpanel");
+}
+/** 批量处理：勾上这几件，返回下面那一条按钮。不写名字就先一件不勾。 */
+export async function batch(page, ...names) {
+  await expect(itemRow(page).first()).toBeVisible(); // 清单还没读到时，没有可以勾的
+  await page.getByRole("button", { name: "事项，更多操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "批量处理" }).click();
+  for (const name of names) await page.getByRole("checkbox", { name: "选择 " + name }).check();
+  return page.locator("[data-batch]");
 }
 /** 「更多操作」里的一项。 */
 export async function more(page, name) {

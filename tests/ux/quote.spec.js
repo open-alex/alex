@@ -4,7 +4,7 @@ import { anew, answers, goes, goesTo, mine, option, place, reach, talked, thread
 
 // 引用一句，再说自己的：Alex 看得到引用的是哪句，也接到那句所在的对话里。
 const button = (root, name) => root.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const quoting = (page) => page.locator("[data-quoting]");
 async function say(page, text) {
   await box(page).fill(text);

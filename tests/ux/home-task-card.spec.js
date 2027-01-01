@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 import { answers } from "./home.js";
 
 // 交出去的事在总台只占一张卡，写了什么、跑了什么到它的对话里看；没动手的问答还是当场答他。
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const card = (page) => page.locator("[data-doing] [data-task-card]");
 const line = (page) => page.locator("[data-timeline]");
 async function say(page, text) {
@@ -34,8 +34,8 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
         }
         job.writes("\n\n标签的宽度和关闭按钮已经改好。\n\n**接着核对深色外观。**" + "这一句写得很长".repeat(30));
         await expect(card(page)).toContainText("6 步");
-        await expect(card(page).locator(".hm-task-now")).toContainText("接着核对深色外观。");
-        await expect(card(page).locator(".hm-task-now")).not.toContainText("*");
+        await expect(card(page)).toContainText("接着核对深色外观。");
+        await expect(card(page)).not.toContainText("*");
         expect(Math.abs((await height()) - was), "卡不跟着写的字长高").toBeLessThanOrEqual(1);
         await expect(line(page)).not.toContainText("sed -n");
         await expect(line(page)).not.toContainText("标签的宽度和关闭按钮已经改好。");

@@ -6,14 +6,12 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link } from "wouter";
 import { api, type ApprovalInfo, type GroupAsk, type OwnerChoice, type ProgressItem, type WaitInfo } from "@/api/client";
 import { Kept } from "@/components/home/SaidRow";
-import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
 import { small } from "@/components/MissionActions";
-import { OwnerNotice } from "@/components/OwnerNotice";
 import { isUnread, Unread } from "@/components/Unread";
 import { useInstruct } from "@/lib/instruct";
 import { useSince } from "@/lib/useSince";
 import { useStill, type Ask, type KeptRow, type KeptRows, type OwnerRows } from "@/lib/useOwnerRows";
-import { brokeOff, elapsed, waitTime } from "@/lib/workStatus";
+import { brokeOff, elapsed } from "@/lib/workStatus";
 
 export const linkClass =
   "inline-flex items-center gap-1 text-[12px] font-medium text-[var(--working-fg)] no-underline hover:underline";
@@ -173,32 +171,6 @@ export function choiceActs(c: OwnerChoice, title: string, own: RowProps<Progress
   ];
 }
 
-/** 等他批准的一步，首页右栏和事项页共用。右栏里它摊开在收件卡里，行的标记和标题都在那张卡上。 */
-export function ApprovalRow({ own, now, info, gone, unread, nodeName, bare }: { own: RowProps<ProgressItem>; now: number; bare?: boolean } & Omit<ReturnType<typeof useToApprove>, "info" | "gone"> & { info?: ApprovalInfo; gone: boolean }) {
-  const { item } = own.row;
-  return (
-    <ApprovalRequest
-      {...(bare ? { bare } : { ...rowProps(own), "data-progress-card": true, "data-approval-row": true, plain: true })}
-      own={own}
-      id={item.approval_id!}
-      info={info}
-      gone={gone}
-      readAt={now}
-      fallback={item.detail}
-      title={(words) => (item.thread_id ? <Link href={`/c/${item.thread_id}`} title={t`打开对话`}>{words}</Link> : words)}
-      from={item.thread_id && t`所属对话：${item.title}`}
-      meta={<>{info?.NodeID && `${nodeName(info.NodeID)} · `}<span data-waited title={waitTime(item.since)}>{waited(item, now)}</span></>}
-      name={item.title}
-      fold={76}
-      unread={unread}
-    >
-      {!bare && <Unsent item={item} />}
-      {item.notice && <div className={small}><OwnerNotice notice={item.notice} /></div>}
-      <Holds item={item} />
-    </ApprovalRequest>
-  );
-}
-
 export const askedWhat = (ask: GroupAsk) => (ask.question ? t`有人问：「${ask.question}」` : t`有人只 @ 了它，没写别的`);
 export const postedTo = (ask: GroupAsk) => (ask.group ? t`已发到「${ask.group}」` : t`已发到群里`);
 
@@ -267,7 +239,7 @@ export function progressActs(item: ProgressItem, own: RowProps<ProgressItem>, { 
     allow && item.recheck && { label: item.recheck, said: t`已安排检查`, primary: true, run: () => own.run(own.row, t`已安排检查`, recheck) },
     allow && { label: askTitle("instruction", item), primary: !confirm && !item.recheck, run: () => ask(item, "instruction") },
     allow && !confirm && item.ask_at && { label: askTitle("extend", item), run: () => ask(item, "extend") },
-    onGoOn && item.message_id && !copied && { label: t`接着做`, said: t`在接着做`, primary: true, run: () => own.run(own.row, t`在接着做`, async () => { await onGoOn(item); return ""; }) },
+    onGoOn && item.message_id && !copied && { label: item.sign_in ? t`登录好了，接着做` : t`接着做`, said: t`在接着做`, primary: !item.sign_in, run: () => own.run(own.row, t`在接着做`, async () => { await onGoOn(item); return ""; }) },
     (brokeOff(item) || copied) && item.message_id && { label: t`先放着`, said: t`已收起`, run: () => own.run(own.row, t`已收起`, seen) },
   ];
   return all.filter((a): a is OwnerAct => !!a);

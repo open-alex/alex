@@ -5,7 +5,7 @@ import { Link } from "wouter";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button as Base } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardAction, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -63,8 +63,8 @@ export function Menu({ items, label, trigger, open, onOpenChange }: { items: (Me
           <Fragment key={it.label}>
             {it.divider && <DropdownMenuSeparator />}
             {it.checked === undefined
-              ? <DropdownMenuItem variant={it.danger ? "destructive" : "default"} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuItem>
-              : <DropdownMenuCheckboxItem checked={it.checked} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuCheckboxItem>}
+              ? <DropdownMenuItem className="max-md:min-h-10" variant={it.danger ? "destructive" : "default"} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuItem>
+              : <DropdownMenuCheckboxItem className="max-md:min-h-10" checked={it.checked} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuCheckboxItem>}
           </Fragment>
         ))}
       </DropdownMenuContent>
@@ -81,7 +81,7 @@ export function Group({ name, count, hint, lead, children, shut, open, onOpenCha
     <Collapsible defaultOpen={!shut} open={open} onOpenChange={onOpenChange} className="k-group group/g mb-4">
       <CollapsibleTrigger asChild>
         <Base variant="ghost" size="xs" title={hint} className="h-7 w-full justify-start gap-1.5 px-2! aria-expanded:bg-transparent">
-          {lead}{name}{count !== undefined && <span className="font-normal tabular-nums text-faint">{count}</span>}
+          {lead}{name}{count !== undefined && <span className="font-normal tabular-nums text-faint" data-count>{count}</span>}
           <ChevronDown className="ml-auto -rotate-90 opacity-0 transition group-hover/g:opacity-100 group-focus-within/g:opacity-100 group-data-[state=closed]/g:opacity-100 group-data-[state=open]/g:rotate-0" />
         </Base>
       </CollapsibleTrigger>
@@ -130,17 +130,21 @@ export interface RowProps {
   /** It leads to another page. */
   leaves?: boolean;
   current?: boolean;
+  /** What it opens stands right under it, and is open or shut. */
+  expanded?: boolean;
+  /** It stands in something that is the list item already. */
+  bare?: boolean;
   /** data-* and id for the row itself */
   hooks?: { id?: string; [data: `data-${string}`]: string | boolean | number | undefined };
 }
 /** One row. When it opens something the whole of it can be pressed, and its buttons stand above that. */
-export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, hooks }: RowProps) {
+export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, expanded, bare, hooks }: RowProps) {
   const inRows = useContext(InRows), list = time !== undefined, Go = leaves ? ArrowUpRight : ChevronRight;
   const acts = control.filter(Boolean), more = menu?.some(Boolean), open = !!onOpen || !!to, last = more || (open && inRows && !list), plain = typeof note === "string";
-  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && "truncate");
+  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && !expanded && "truncate");
   const glyph = (plain || !note) && !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
   return (
-    <Item {...hooks} role="listitem" size="xs" data-current={current || undefined} className={cn("k-row relative",
+    <Item {...hooks} role={bare ? undefined : "listitem"} size="xs" data-current={current || undefined} className={cn("k-row relative",
       inRows ? "grid! grid-cols-subgrid items-center gap-0 rounded-md border-0 px-3 py-2.5" : "mb-px flex-nowrap rounded-md border-0 px-2 py-2",
       open && "hover:bg-fill", current && "bg-fill-2 hover:bg-fill-2", current && !inRows && "max-md:bg-transparent")}>
       {/* An icon stands in the middle of two lines; a small mark beside the first. */}
@@ -148,8 +152,8 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
       <ItemContent className={cn("min-w-0 gap-0.5!", inRows && (lead ? "col-start-2" : "col-start-1"), inRows && (!value && !acts.length && !last ? "col-end-[-1]" : "col-end-3"))}>
         <ItemTitle className={cn("line-clamp-none flex w-full max-w-full", inRows ? "font-normal" : "font-medium")}>
           {to ? <Link href={to} aria-label={opens} aria-current={current || undefined} className={cn(hit, "text-inherit no-underline")}>{title}</Link>
-            : onOpen ? <button type="button" aria-label={opens} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
-            : <span className={cn("min-w-0", list && "truncate")}>{title}</span>}
+            : onOpen ? <button type="button" aria-label={opens} aria-expanded={expanded} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
+            : <span className={cn("min-w-0", list && !expanded && "truncate")}>{title}</span>}
           {time && <span className="ml-auto shrink-0 text-xs font-normal text-faint tabular-nums">{time}</span>}
         </ItemTitle>
         {(note || end) && (plain || !note
@@ -176,12 +180,12 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
 }
 
 /** The one block that waits for the owner: what it is, why, and what they can do about it. */
-export function Panel({ title, note, children, foot, tone }: { title?: ReactNode; note?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone }) {
+export function Panel({ title, note, act, children, foot, tone, label, hooks }: { title?: ReactNode; note?: ReactNode; /** One small button across from the title */ act?: ReactNode; children?: ReactNode; foot?: ReactNode; tone?: Tone; /** What it is called when it is read out */ label?: string; hooks?: { [data: `data-${string}`]: string | undefined } }) {
   return (
-    <Card size="sm" className="k-next">
-      {title && <CardHeader><CardTitle className="flex items-center gap-2">{tone && <Mark tone={tone} />}{title}</CardTitle>{note && <CardDescription className="leading-5">{note}</CardDescription>}</CardHeader>}
-      {children && <CardContent>{children}</CardContent>}
-      {foot && <CardFooter className="flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2">{foot}</CardFooter>}
+    <Card size="sm" className="k-next" {...(label && { role: "region", "aria-label": label })} {...hooks}>
+      {title && <CardHeader><CardTitle className="flex items-start gap-2">{tone && <span className="flex h-[1lh] items-center"><Mark tone={tone} /></span>}<span className="min-w-0 wrap-anywhere">{title}</span></CardTitle>{note && <CardDescription className={cn("leading-5 wrap-anywhere", tone && "ml-5.5")}>{note}</CardDescription>}{act && <CardAction className="-mt-1 -mr-2 flex">{act}</CardAction>}</CardHeader>}
+      {children && <CardContent className={tone && "ml-5.5"}>{children}</CardContent>}
+      {foot && <CardFooter className={cn("flex-wrap gap-2 [&>[data-variant=ghost]:first-child]:-ml-2", tone && "ml-5.5")}>{foot}</CardFooter>}
     </Card>
   );
 }

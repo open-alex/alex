@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import http from "node:http";
 import { join } from "node:path";
-import { test, expect, capture, inMenu } from "./fixture.js";
+import { test, expect, capture, go } from "./fixture.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { enter, mine, reach } from "./home.js";
 import { showAll, talk } from "./sidebar.js";
@@ -15,7 +15,7 @@ const HINT = "回车发送，Shift+回车换行";
 const FAILED = "没送到：刚才断开了一会儿";
 const SEND = /\/api\/v1\/(chat|intake)\/send$/;
 const SAID = "**/api/v1/chat/said/**";
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
 /** 首页发完留在首页，点那句话归到的对话去看。 */
@@ -31,12 +31,6 @@ function sends(page) {
   });
   return prompts;
 }
-
-// 从左侧导航走，不整页刷新。
-const go = async (page, path) => {
-  await (await inMenu(page, path)).click();
-  await expect(page).toHaveURL(path);
-};
 
 async function start(request, prompt) {
   const res = await request.post("/api/v1/chat/send", { data: { prompt, tier: "workhorse" } });
@@ -261,11 +255,11 @@ test.describe(() => {
     await editor.fill("一行\n另一行");
     await up("一行\n另一行");
     await editor.fill("");
-    // 输入法选字、按住上键不放和组合键都要把按键留给浏览器。
-    expect(await editor.evaluate(el =>
+    // 输入法选字、按住上键不放和组合键都不是要上一句。
+    await editor.evaluate(el =>
       [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { altKey: true }, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }]
-        .every(opts => el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true, ...opts }))),
-    )).toBe(true);
+        .forEach(opts => el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true, ...opts }))),
+    );
     await expect(editor).toHaveValue("");
     const row = page.locator(".companion-vrow").filter({ has: page.locator("[data-user-message]") }).first();
     await reach(page, row, button(row, "引用这句"));

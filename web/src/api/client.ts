@@ -836,6 +836,8 @@ export interface ThreadInfo {
   pinned_at?: string;
   /** 上次本人发言。空串表示只有自动活动。 */
   last_owner_at?: string;
+  /** 谁开的：他自己、Alex、定时任务，或 other（命令行和别的 Agent）。 */
+  begun_by?: string;
 }
 
 /** 改归属之前在哪个项目、谁归的。 */
@@ -953,6 +955,10 @@ export interface Stopping {
   /** Retrying the same request would fail again. */
   change_input?: boolean;
   fresh_session?: boolean;
+  /** Going on fails again until someone has signed in on the device. */
+  sign_in?: boolean;
+  /** Which device and executor that is, with a space between. */
+  sign_in_at?: string;
   /** Only the report tells what happened, so it is not folded. */
   open?: boolean;
   /** The turn that goes on by itself when its quota is back, to call that off. */
@@ -1032,6 +1038,7 @@ export interface DirectoryListing {
 
 export type RepoSelection={reason?:string;metadata_only?:boolean;id:string;alias:string;primary:boolean;name?:string;remote?:string}
 export type ProjectDraft={project_id:string;name:string;description:string;repository_ids:string[];revision:number;primary_id:string;reasons:Record<string,string>}
+export interface HandIn { to: "" | "pr" | "release"; how?: string }
 export interface Project {
   repositories?:RepoSelection[];
   revision?:string;
@@ -1040,6 +1047,8 @@ export interface Project {
   description: string;
   folders: { node_id: string; path: string; repository_id?:string;remote?:string;workdir_id?:string; git_root?:string; vcs?:string }[];
   mission_ids: string[];
+  /** 做完以后怎么交。没有就是只提交。 */
+  hand_in?: HandIn;
 }
 
 /** Go names the project in capitals, the rest as it is sent back. */
@@ -1100,6 +1109,8 @@ export interface Product {
   state: string;
   /** Alex found the state out. Otherwise the executor said so. */
   known: boolean;
+  /** The repository has a remote, and the commit was not there when the device was asked. */
+  unpushed?: boolean;
   version?: string;
   reason?: string;
   checked?: string;
@@ -1108,11 +1119,22 @@ export interface Product {
   changed_at: string;
 }
 
+export interface MilestoneItem {
+  number: number;
+  text: string;
+  evidence?: string;
+  reason?: string;
+  /** What it rests on, to be opened from here. */
+  made?: (Pick<Product, "id" | "result_id" | "kind" | "title" | "state" | "version"> & { known?: boolean })[];
+  /** All of that was replaced, dropped or did not go live, so there is no evidence any more. */
+  lost?: boolean;
+}
+
 export interface MilestoneView {
   count: number;
   total: number;
   missing?: string[];
-  items?: { number: number; text: string; evidence?: string; reason?: string }[];
+  items?: MilestoneItem[];
   verified?: { commit: string; branch?: string; live?: boolean; version?: string }[];
 }
 
@@ -1132,7 +1154,7 @@ export interface WorkResult<P = Product> extends ReviewNote {
   /** His own words that it began with. */
   said?: string;
   thread_id: string;
-  /** That he set up for it himself. */
+  /** The goal that it was made for. It belongs to one at most. */
   mission_id?: string;
   /** His word on it: done, or dropped. */
   closed?: string;
@@ -1204,6 +1226,8 @@ export interface DeskMatter extends ReviewNote {
 
 export interface ProgressItem extends ReviewNote {
   recorded?: boolean;
+  /** It fails again until someone has signed in on its device. */
+  sign_in?: boolean;
   delay?: { kind: "silent" | "repeating" | "queued" | "offline"; text: string };
   /** Unsent messages for this thread, even if the desk names the whole topic. */
   unsent?: { title: string; words: WaitingWords[] };
@@ -1350,6 +1374,8 @@ export interface ProgressSnapshot {
   replied?: ProgressItem[];
   idle?: ProgressItem[];
   interrupted?: ProgressItem[];
+  /** Broke off, and nobody waits for it any more. It can still go on. */
+  shelved?: ProgressItem[];
   doing: ProgressItem[];
   owner: ProgressItem[];
   waiting: ProgressItem[];
@@ -2020,6 +2046,9 @@ export const api = {
       topic?: Topic;
       project?: ThreadInfo["project"];
       no_matter?: boolean;
+      /** 归档了的还能打开看，再说一句就回来 */
+      archived?: boolean;
+      pinned_at?: string;
       /** 没归成项目时最像的几个，最像的在前。归了或说了不归，就没有。 */
       project_guesses?: { id: string; name: string }[];
       messages: MessageInfo[] | null;
@@ -2237,6 +2266,8 @@ export const api = {
   projectPolicies: () => reqJSON<ProjectPolicy[]|null>("/api/v1/projects/policy", { headers: webHeaders }).then((r) => r ?? []),
   saveProjectPolicy: (project_id: string, policy: Omit<ProjectPolicy, "ID"> | null) =>
     reqJSON<unknown>("/api/v1/projects/policy", { method: "PUT", headers: webHeaders, body: JSON.stringify(policy ? { project_id, policy } : { project_id, disable: true }) }),
+  saveHandIn: (project_id: string, { to, how }: HandIn) =>
+    reqJSON<unknown>("/api/v1/projects/hand-in", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, to, how }) }),
   projectSpares: (id: string) => reqJSON<ProjectSpares>("/api/v1/projects/spares?project=" + encodeURIComponent(id), { headers: webHeaders, cache: "no-store" }),
   saveProjectSpares: (project_id: string, nodes: string[], branch: string) =>
     reqJSON<ProjectSpares>("/api/v1/projects/spares", { method: "PUT", headers: webHeaders, body: JSON.stringify({ project_id, nodes, branch }) }),

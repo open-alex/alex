@@ -176,8 +176,13 @@ it("改名后刷新仍在，搜索用新名字能找到；归档后数字减一�
   await expect(total(page)).toHaveText("300");
   await act(page, row(page, name), "归档");
   await expect(total(page)).toHaveText("299");
-  await page.locator("main textarea:visible").fill("接着做");
+  await expect(page, "归档了正开着的，就离开它").not.toHaveURL(/thr_volume_5/);
+  await page.goto("/c/thr_volume_5");
+  await expect(page.locator("[data-archived]")).toBeVisible();
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("接着做");
   await button(page, "发送消息").click();
+  await expect(page.locator("[data-archived]"), "接着说就回来了").toHaveCount(0);
+  await showAll(page);
   await expect(total(page)).toHaveText("300");
 });
 

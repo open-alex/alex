@@ -100,6 +100,9 @@ function arrange(opened: Tab[], at: Tab | undefined, last: string | undefined, g
 let shutting: ((key: string) => void) | undefined;
 /** 不经标签栏关掉一个，比如收起来的旁支。不记进「撤销关闭」。 */
 export const shutTab = (key: string) => shutting?.(key);
+let closing: ((key: string) => void) | undefined;
+/** 关掉一个标签，和点它的叉一样：正看着它就去旁边那个，也能「撤销关闭」。没有标签栏的时候回 false。 */
+export const closeTab = (key: string) => !!closing && (closing(key), true);
 let keeping: ((key: string) => void) | undefined;
 /** 看一眼的那一格留下来，不再让给下一条：在里面说了话，双击了它，或者拖过它。 */
 export const keep = (key: string) => keeping?.(key);
@@ -163,9 +166,15 @@ export function useTabs(talks: Talk[]) {
     const i = tabs.findIndex((tab) => tab.key === at?.key), here = !!at && gone.includes(at.key);
     remember([...undoable, { before: tabs, gone, at: here ? tabs[i]!.path : undefined }].slice(-UNDO));
     setOpened(left);
+    // The strip stands only over conversations. When this leads to the desk it is gone before it would have kept this.
+    localStorage.setItem(KEPT, JSON.stringify(left));
     const stays = dropPanes(gone);
     if (here) navigate(stays ?? (tabs.slice(i).find((tab) => left.includes(tab)) ?? tabs.slice(0, i).reverse().find((tab) => left.includes(tab)))?.path ?? HOME);
   };
+  useEffect(() => {
+    closing = (key) => close([key]);
+    return () => void (closing = undefined);
+  });
   /** 最近一次关掉的放回原来的位置；当时正看着的也在里面，就回到它。 */
   const undo = () => {
     const it = undoable.at(-1);

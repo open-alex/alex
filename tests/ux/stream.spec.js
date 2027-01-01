@@ -1,7 +1,7 @@
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { openNow, showAll, talk } from "./sidebar.js";
+import { showAll, talk } from "./sidebar.js";
 
 const group = (page) => page.locator("[data-trace-disclosure]");
 /** 对话里写着的。右栏「正在做的」也写执行器最近说的一句，不算在里面。 */
@@ -11,7 +11,7 @@ const said = (page, text) => talked(page).getByText(text, { exact: true });
 const begun = (page) => talked(page).getByText(/^我先检查(项目目录。)?$/);
 const start = async (page, script = "STREAM") => {
   await page.goto("/c");
-  await page.locator("textarea:visible").fill(`请检查项目 [FAKE:${script}]`);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(`请检查项目 [FAKE:${script}]`);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
 };
@@ -66,7 +66,6 @@ for (const mobile of [false, true]) {
         const row = page.locator('[role=treeitem][data-thread][aria-current=true]');
         await expect(row).toBeVisible();
         await expect(row).not.toHaveClass(/is-running/);
-        await expect(page.locator("[data-work-panel] [data-doing-card]")).toContainText("没有在做的");
       }
       await capture(page, "completed");
       await page.reload();
@@ -178,7 +177,7 @@ test("中断的一轮留在原位，之后的继续按时间往下排", async ({
   await expect(notice).toHaveCount(1);
   await expect(page.locator("[data-live-activity]")).toHaveCount(0);
   for (const prompt of ["继续", "再继续"]) {
-    await page.locator("textarea:visible").fill(prompt);
+    await page.locator(".composer-editor [role=textbox]:visible").fill(prompt);
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator("[data-turn-answer]").last()).toContainText(
       "ack: " + prompt,
@@ -367,7 +366,6 @@ test.describe(() => {
     const stale = Promise.withResolvers(), release = Promise.withResolvers();
     const stop = page.getByRole("button", { name: "停止执行" });
     const row = page.locator('[role=treeitem][data-thread][aria-current=true]');
-    const panel = page.locator("[data-work-panel] [data-doing-card]");
     const list = /\/api\/v1\/threads\?.*limit=200/;
     try {
       await page.addInitScript(() => {
@@ -382,15 +380,13 @@ test.describe(() => {
         };
       });
       const send = async (text) => {
-        await page.locator("main textarea:visible").fill(text);
+        await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
         await page.getByRole("button", { name: "发送消息", exact: true }).click();
         const turn = await device.turn();
         active.push(turn.session_id);
         device.report(turn, "session.started", { cli_session_ref: "same-session" });
         await expect(stop).toBeVisible();
         await expect(row).toHaveClass(/is-running/);
-        await openNow(page);
-        await expect(panel.locator('[data-bar="doing"]')).toBeVisible();
         return turn;
       };
       await page.goto("/c");
@@ -415,7 +411,6 @@ test.describe(() => {
       active.length = 0;
       await page.evaluate(() => { window.repeatEnd(); window.repeatEnd(); });
       await expect(stop).toHaveCount(0);
-      await expect(panel).toContainText("没有在做的");
       expect(reads, "不能取消在途的清单读取").toHaveLength(0);
       const released = Date.now();
       release.resolve();
@@ -436,14 +431,12 @@ test.describe(() => {
       expect((await snapshot.json()).thread.Status).toBe("running");
       await expect(stop).toBeVisible();
       await expect(row).toHaveClass(/is-running/);
-      await expect(panel.locator('[data-bar="doing"]')).toBeVisible();
       await expect(said(page, "正在核对运输记录。")).toBeVisible();
       device.report(next, "session.error", { error_class: "protocol_error", message: "interrupted" });
       await expect(stop).toHaveCount(0);
       await expect(row).not.toHaveClass(/is-running/);
-      // 没做完的这件转到“等你”里，空了的“在做”整块不显示。
-      await expect(page.locator("[data-work-panel] [data-owner-card] [data-row]")).toContainText("没做完");
-      await expect(panel).toHaveCount(0);
+      // 没做完的这件算进「等你」。
+      await expect(page.locator(".hm-nav [data-owner-count]")).toHaveText("1");
     } finally {
       release.resolve();
       device.leave();
@@ -493,8 +486,8 @@ test.describe(() => {
         service = await decider();
         await useDecider(request, service);
         await page.goto("/");
-        await page.locator("main textarea:visible").fill("给楼下邻居写封信");
-        await page.locator("main textarea:visible").press("Enter");
+        await page.locator("main .composer-editor [role=textbox]:visible").fill("给楼下邻居写封信");
+        await page.locator("main .composer-editor [role=textbox]:visible").press("Enter");
         const turn = await laptop.turn();
         await page.goto("/c/" + turn.thread_id);
         laptop.report(turn, "session.started", {});

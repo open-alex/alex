@@ -1,5 +1,4 @@
 import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type FeishuConfig, type FeishuRegisterPollResponse, type FeishuTestResponse } from "@/api/client";

@@ -5,7 +5,7 @@ import { connect, pair } from "./device.js";
 test.use({ here: false });
 test.setTimeout(60000);
 
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const going = (page) => page.locator("[data-sending]");
 // What happens before a page listens is only seen the next time it looks by itself.
@@ -31,7 +31,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       laptop.leave();
       await expect(notice).toContainText("设备 laptop 断开了，正在等它回来");
       await expect(page.locator("main")).not.toContainText(/alex hub serve|配对命令/);
-      await expect(box(page)).toHaveAttribute("placeholder", "设备没连上，话照样写，连上就发…");
+      await expect(box(page)).toHaveAttribute("aria-placeholder", "设备没连上，话照样写，连上就发…");
       await box(page).fill("整理值班手册");
       await capture(page, "home-can-write");
       await button(page, "发送").click();
@@ -67,7 +67,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
 
       // 在对话里也一样，没有哪一轮在做的时候。
       laptop.leave();
-      await expect(box(page)).toHaveAttribute("placeholder", "设备没连上，话照样写，连上就发…");
+      await expect(box(page)).toHaveAttribute("aria-placeholder", "设备没连上，话照样写，连上就发…");
       await box(page).fill("再补一页目录");
       await button(page, "发送消息").click();
       await expect(going(page)).toContainText(waits);
