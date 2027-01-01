@@ -68,6 +68,7 @@ AREAS = {
     r"mission|reached|queue.status|ownerlist|task-?pane|taskoutcome": {"mission-review", "task-pane", "queue-status"},
     r"task-?pane|/(?:hub|store)/topic[._]|/timeline\.go|/overviewpage\.tsx": {"topic-tasks"},
     r"topic[-_]?notes|topicmenu": {"topic-notes", "daily"},
+    r"/(?:topicmenu|talktop|usepin|toast)[.]tsx?": {"session-acts", "topics", "pins"},
     r"topicmenu|thread_(?:project|title)|decide/project|/hub/layout[.]go|/shell/(?:tree|twigs|usefiling)[.]": {"filing", "names"},
     r"thread_project|/hub/(?:filing|projects)[.]go|/store/projects[.]go|/shell/(?:tree|filed)[.]|/pages/(?:projectfiling|deleteproject)[.]": {"project-filing"},
     r"/shell/useprojecttalk[.]ts": {"project-talk", "tree"},

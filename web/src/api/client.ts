@@ -2018,6 +2018,9 @@ export const api = {
       topic?: Topic;
       project?: ThreadInfo["project"];
       no_matter?: boolean;
+      /** 归档了的还能打开看，再说一句就回来 */
+      archived?: boolean;
+      pinned_at?: string;
       /** 没归成项目时最像的几个，最像的在前。归了或说了不归，就没有。 */
       project_guesses?: { id: string; name: string }[];
       messages: MessageInfo[] | null;

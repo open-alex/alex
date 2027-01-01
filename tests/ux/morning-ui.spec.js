@@ -1,5 +1,5 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { more } from "./home.js";
+import { flow } from "./home.js";
 import { showAll, openTree, sample, thread, threads, counts } from "./sidebar.js";
 
 // 四条界面意见：左栏只给待本人处理的状态加醒目标记，总台和对话的右栏各记各的；结论在前、做完的分工收成一行；
@@ -188,7 +188,7 @@ test.describe("三个分支以上用列表，图放进详情", () => {
     }
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), "不横向撑出去").toBeLessThanOrEqual(1);
     await capture(page, "list-" + width);
-    await more(page, "流程图");
+    await flow(page);
     const dialog = page.getByRole("dialog", { name: "流程图", exact: true });
     await settledPanel(dialog);
     await expect(dialog.locator('[data-flow-part]')).toHaveCount(3);

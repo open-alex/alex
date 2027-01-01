@@ -599,8 +599,6 @@ msgid "{0}，{1} 条对话，正在归最近的对话"
 msgstr "{0}，{1} 条对话，正在归最近的对话"
 
 #. placeholder {0}: own.filing.now.name
-#. placeholder {0}: project.name
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "{0}，Alex 归的"
 msgstr "{0}，Alex 归的"
@@ -1219,7 +1217,7 @@ msgstr "《{0}》 · {1} 条"
 
 #. placeholder {0}: topic.title
 #. placeholder {1}: topic.n
-#: src/components/chat/TalkTop.tsx
+#: src/components/topics/TopicMenu.tsx
 msgid "《{0}》，{1} 条"
 msgstr "《{0}》，{1} 条"
 
@@ -2000,7 +1998,6 @@ msgstr "下载原图"
 msgid "下载未通过校验，请重试。"
 msgstr "下载未通过校验，请重试。"
 
-#: src/components/shell/PaneTools.tsx
 #: src/components/shell/SplitItems.tsx
 msgid "下边开一条新对话"
 msgstr "下边开一条新对话"
@@ -2784,6 +2781,10 @@ msgstr "从对话里提取的、要给别人看的、说法对不上的，都会
 #: src/components/nodes/PairNodeDialog.tsx
 msgid "从已有主机拷贝"
 msgstr "从已有主机拷贝"
+
+#: src/components/chat/TalkTop.tsx
+msgid "从归档里取回"
+msgstr "从归档里取回"
 
 #: src/pages/knowledge/Library.tsx
 #: src/pages/knowledge/records.ts
@@ -4265,7 +4266,6 @@ msgid "关系图"
 msgstr "关系图"
 
 #: src/components/chat/TalkInfo.tsx
-#: src/components/chat/TalkTop.tsx
 #: src/components/MissionActions.tsx
 msgid "关联事项"
 msgstr "关联事项"
@@ -5728,7 +5728,9 @@ msgstr "发送消息"
 msgid "发送结果未知，请核对原群，不要重复发送。"
 msgstr "发送结果未知，请核对原群，不要重复发送。"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
+#: src/pages/ChatPage.tsx
 msgid "取回"
 msgstr "取回"
 
@@ -6393,7 +6395,6 @@ msgstr "可选目录"
 msgid "台、项"
 msgstr "台、项"
 
-#: src/components/shell/PaneTools.tsx
 #: src/components/shell/SplitItems.tsx
 msgid "右边开一条新对话"
 msgstr "右边开一条新对话"
@@ -7448,7 +7449,6 @@ msgstr "复制和导出包含筛选后的所有行"
 msgid "复制回复内容"
 msgstr "复制回复内容"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "复制对话 ID"
 msgstr "复制对话 ID"
@@ -8392,7 +8392,6 @@ msgstr "已在 {took} 内运行"
 msgid "已复制"
 msgstr "已复制"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "已复制 ID"
 msgstr "已复制 ID"
@@ -9115,9 +9114,9 @@ msgstr "市场清单无效"
 msgid "希望完成什么？"
 msgstr "希望完成什么？"
 
-#: src/components/shell/PaneTools.tsx
-msgid "带着前面的内容另外问，不打断这条。也可以打 /side"
-msgstr "带着前面的内容另外问，不打断这条。也可以打 /side"
+#: src/components/chat/TalkTop.tsx
+msgid "带着前面的内容另外问，不打断这条"
+msgstr "带着前面的内容另外问，不打断这条"
 
 #: src/components/chat/Composer.tsx
 msgid "带着前面的内容另外问一句，不打断这条"
@@ -9244,7 +9243,7 @@ msgstr "建议把同一件事的对话归到一起"
 msgid "建议新建项目"
 msgstr "建议新建项目"
 
-#: src/components/shell/PaneTools.tsx
+#: src/components/chat/TalkTop.tsx
 msgid "开一条旁支"
 msgstr "开一条旁支"
 
@@ -9379,7 +9378,6 @@ msgstr "归到哪件"
 msgid "归到哪件事"
 msgstr "归到哪件事"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到哪件事…"
 msgstr "归到哪件事…"
@@ -9388,7 +9386,6 @@ msgstr "归到哪件事…"
 msgid "归到项目"
 msgstr "归到项目"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "归到项目…"
 msgstr "归到项目…"
@@ -9397,6 +9394,7 @@ msgstr "归到项目…"
 msgid "归属"
 msgstr "归属"
 
+#: src/components/chat/TalkTop.tsx
 #: src/components/items/Batch.tsx
 #: src/components/items/One.tsx
 #: src/components/shell/pages.ts
@@ -9432,6 +9430,10 @@ msgstr "归档新完成事项"
 #: src/pages/settings/personal.tsx
 msgid "归档正文的文档"
 msgstr "归档正文的文档"
+
+#: src/components/chat/TalkTop.tsx
+msgid "归档这条对话"
+msgstr "归档这条对话"
 
 #. placeholder {0}: here.length
 #: src/components/shell/filed.ts
@@ -11520,7 +11522,6 @@ msgstr "改叫法"
 msgid "改名"
 msgstr "改名"
 
-#: src/components/chat/TalkTop.tsx
 #: src/components/topics/TopicMenu.tsx
 msgid "改名…"
 msgstr "改名…"
@@ -11724,7 +11725,11 @@ msgstr "整理"
 msgid "整理一份文档"
 msgstr "整理一份文档"
 
-#: src/components/chat/TalkTop.tsx
+#: src/components/topics/TopicMenu.tsx
+msgid "整理这件事"
+msgstr "整理这件事"
+
+#: src/components/topics/TopicMenu.tsx
 msgid "整理这件事…"
 msgstr "整理这件事…"
 
@@ -11820,6 +11825,7 @@ msgid "新增"
 msgstr "新增"
 
 #: src/components/shell/TabStrip.tsx
+#: src/components/topics/TopicMenu.tsx
 #: src/pages/ChatPage.tsx
 msgid "新对话"
 msgstr "新对话"
@@ -12984,10 +12990,6 @@ msgstr "查看全部 · {n}"
 #: src/components/shell/Tree.tsx
 msgid "查看全部对话"
 msgstr "查看全部对话"
-
-#: src/components/chat/TalkTop.tsx
-msgid "查看关联事项"
-msgstr "查看关联事项"
 
 #. placeholder {0}: mission.title ?? ""
 #: src/components/chat/TalkInfo.tsx
@@ -14705,7 +14707,6 @@ msgstr "派给它时"
 
 #: src/components/chat/FlowDialog.tsx
 #: src/components/chat/MarkdownMessage.tsx
-#: src/components/chat/TalkTop.tsx
 msgid "流程图"
 msgstr "流程图"
 
@@ -16691,7 +16692,6 @@ msgid "终端按键"
 msgstr "终端按键"
 
 #: src/components/chat/chatUtils.ts
-#: src/components/chat/TalkTop.tsx
 #: src/lib/workStatus.ts
 msgid "终端接管"
 msgstr "终端接管"
@@ -18351,10 +18351,6 @@ msgstr "转为事项"
 msgid "转为新事项"
 msgstr "转为新事项"
 
-#: src/components/chat/TalkTop.tsx
-msgid "转到终端，或者只开命令行"
-msgstr "转到终端，或者只开命令行"
-
 #: src/components/chat/TakeOver.tsx
 msgid "转到自己的终端"
 msgstr "转到自己的终端"
@@ -19405,10 +19401,6 @@ msgstr "这期间别的对话也在这个目录里做事，下面可能混着它
 msgid "这条也切换"
 msgstr "这条也切换"
 
-#: src/components/chat/TalkTop.tsx
-msgid "这条对话…"
-msgstr "这条对话…"
-
 #: src/components/chat/TakeOver.tsx
 msgid "这条对话在「{node}」上。选之前什么都不会变。"
 msgstr "这条对话在「{node}」上。选之前什么都不会变。"
@@ -19428,6 +19420,10 @@ msgstr "这条对话完全放开"
 #: src/components/topics/TopicMenu.tsx
 msgid "这条对话归到哪件事"
 msgstr "这条对话归到哪件事"
+
+#: src/pages/ChatPage.tsx
+msgid "这条对话归档了，接着说就会回到清单里"
+msgstr "这条对话归档了，接着说就会回到清单里"
 
 #: src/components/chat/Composer.tsx
 msgid "这条对话改文件、跑命令、联网都不再问你，也不再检查，直到你换回来。它能动整台设备，不只是当前目录。托管项目不会自动检查和交付，可以在对话里让它检查并提交。"
