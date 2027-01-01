@@ -1749,8 +1749,15 @@ async function refused(res: Response) {
 }
 
 export interface RepositoryMapData {
- State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean}}[]|null}
+ State:{Revision:number;At:string;Automatic:boolean;UseSessions:boolean;Nodes:{Node:string;Name:string;Data:{Problem:string;Roots:number;Skipped:number;Outside:number;Limited:boolean;Unread?:string[]}}[]|null}
  Groups:{ID:string;Name:string;Remote:string;Sessions:number;Locations:{DiscoveryOnly:boolean;Node:string;Name:string;Path:string;Main:string;Remote:string;Branch:string;Tools:string[]|null;Sessions:number}[]}[]|null
+}
+/** 一个工作目录现在的样子，动它之前和之后各看一次。 */
+export interface RepositoryStanding {
+  Path: string; Main: string; Branch: string; Branches: string[] | null; At: number; Upstream: string; Ahead: number; Behind: number;
+  Changed: number; Unpushed: number; Stashes: number; Worktrees: string[] | null; Inside: string[] | null; Seen: string;
+  /** 删掉以后在哪，空的表示没有东西要找回 */
+  Trash: string; Kept: string;
 }
 export interface RepositoryScan {
  scan:{root:string;paths:string[]|null;skipped:number;limited:boolean}
@@ -1904,6 +1911,7 @@ export const api = {
   projectDraft:(id:string)=>reqJSON<ProjectDraft>("/api/v1/projects/draft?id="+encodeURIComponent(id),{headers:webHeaders,cache:"no-store"}),
   suggestRepositories:(input:Record<string,unknown>)=>reqJSON<{Candidates:{ID:string;Alias:string;Reasons:string[];Primary:boolean}[]|null}>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositoryMap: () => reqJSON<RepositoryMapData>("/api/v1/projects/map",{headers:webHeaders,cache:"no-store"}),
+  changeRepository: (input: { Node: string; Do: "look" | "branches" | "branch" | "pull" | "move" | "delete"; Path: string; To?: string; Seen?: string }) => reqJSON<{ Standing: RepositoryStanding; Use: { Projects: string[] | null; Talks: number; Busy: boolean } }>("/api/v1/projects/map/change", { method: "POST", headers: webHeaders, body: JSON.stringify(input) }),
   changeRepositoryMap: (input:Record<string,unknown>) => reqJSON<RepositoryMapData>("/api/v1/projects/map",{method:"POST",headers:webHeaders,body:JSON.stringify(input)}),
   repositories: () => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,cache:"no-store"}),
   scanRepositories: (input:{action:string;node:string;root:string;paths?:string[]}) => reqJSON<RepositoryScan>("/api/v1/projects/repositories",{headers:webHeaders,method:"POST",body:JSON.stringify(input)}),

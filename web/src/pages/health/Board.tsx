@@ -4,10 +4,11 @@ import { Chart, type Series, type Value } from "@/components/kit/chart";
 import { Button, Go } from "@/components/kit/button";
 import { Dialog, Drawer } from "@/components/kit/dialog";
 import { Pick } from "@/components/kit/form";
-import { Flex, Grid, Grow, Stack, Text } from "@/components/kit/layout";
+import { Flex, Grid, Grow, Stack, Text, Title } from "@/components/kit/layout";
 import { Column, Notice, Sec, Tools, useView } from "@/components/kit/page";
 import { Facts, Mark, Menu, Row, Rows, Stats, type Tone } from "@/components/kit/parts";
 import { checks, deviceChecks, limits, load, missing, ms, names, pct, peak, size, spanNames, spans, stamp, stateText, time, type Check, type Device, type Report } from "./model";
+import { Analyze } from "./Analyze";
 import { Patrol } from "./Patrol";
 
 /** 正文宽，旁边一栏窄。三个视图同一套。 */
@@ -16,61 +17,58 @@ export const SPANS = ["60", "15", "360", "1440"] as const;
 const toneOf = (level: number): Tone => level === 2 ? "bad" : level === 1 ? "warn" : level === 0 ? "good" : "faint";
 const MOST = 4;
 
+/** 每台设备一条线的那张最宽，其余四张一样大：宽屏两排，窄一点三排，手机一列。 */
+const CHARTS = "grid-cols-3 gap-x-8 gap-y-6 max-xl:grid-cols-2 max-md:grid-cols-1";
+const HUES = 5;
+
 type Metric = "ask" | "write" | "load" | "work" | "mail";
 type Open = Check | "alerts" | "chart";
 
 export function Board({ report: r, summary, stale, sampled, reading, again }: { report: Report; summary: ReturnType<typeof checks>; stale: boolean; sampled: string; reading: boolean; again: () => void }) {
   const { alerts, services, rate } = summary;
   const [picked, setSpan] = useView("span", SPANS), span = Number(picked);
-  const [metric, setMetric] = useState<Metric>("ask"), [host, setHost] = useState(""), [pin, setPin] = useState<number>(), [open, setOpen] = useState<Open>();
+  const [metric, setMetric] = useState<Metric>("load"), [pin, setPin] = useState<number>(), [open, setOpen] = useState<Open>();
   const trend = useRef<HTMLElement>(null);
 
   const now = r.History.at(-1)!, start = now.Minute - span + 1, minutes = new Map(r.History.map((p) => [p.Minute, p]));
   const rows = Array.from({ length: span }, (_, i) => minutes.get(start + i)), devices = r.Devices ?? [], m = r.Messages;
-  const device = devices.find((x) => x.ID === host) ?? devices.find((x) => x.Hub) ?? devices.find((x) => x.Online) ?? devices[0];
   const held = pin !== undefined && pin >= start && pin <= now.Minute ? pin : undefined, at = held === undefined ? undefined : minutes.get(held);
 
   const latency = (i: number): Series => ({ label: names[i]!, slot: i % 2 ? 2 : 1, values: rows.map((p) => p?.Latency[i]), limit: limits[i] });
-  const loads = (d: Device): Series => ({ label: d.Name, slot: 1, values: rows.map((p) => p?.Load?.[d.ID]), limit: 1.25 });
+  // 颜色跟着设备走，不随名字、状态和排序变。超过五台，再用一遍颜色，画成虚线。
+  const ids = devices.map((d) => d.ID).sort();
+  const loads = (d: Device): Series => ({ label: d.Name, slot: (ids.indexOf(d.ID) % HUES + 1) as Series["slot"], dash: ids.indexOf(d.ID) >= HUES, values: rows.map((p) => p?.Load?.[d.ID]), limit: 1.25 });
   const plain = (n: number) => String(n);
   const shown: Record<Metric, { name: string; unit: string; series: Series[]; format: (n: number) => string; bar?: boolean }> = {
+    load: { name: t`每核负载`, unit: t`倍`, format: load, series: devices.map(loads) },
     ask: { name: t`请求与推送`, unit: t`毫秒`, series: [latency(0), latency(1)], format: ms },
     write: { name: t`写入与交互`, unit: t`毫秒`, series: [latency(2), latency(3)], format: ms },
-    load: {
-      name: t`每核负载`, unit: t`每核负载`, format: load,
-      series: device ? [loads(device), ...(devices.length > 1 ? [{ label: t`其他设备最高`, slot: 2 as const, values: rows.map((p) => peak(devices.filter((x) => x.ID !== device.ID).map((x) => p?.Load?.[x.ID]))) }] : [])] : [],
-    },
     work: { name: t`在线与执行`, unit: t`台、项`, format: plain, series: [{ label: t`在线设备`, slot: 1, values: rows.map((p) => p?.Online) }, { label: t`执行中`, slot: 2, values: rows.map((p) => p?.Active) }] },
     mail: { name: t`消息送达`, unit: t`条`, format: plain, bar: true, series: m ? [{ label: t`已送达`, slot: 1, values: rows.map((_, i) => m.ByMinute[start + i]) }, { label: t`失败`, slot: 2, values: rows.map((_, i) => m.Failures?.[start + i]) }] : [] },
   };
-  const chart = (which: Metric, { tall, only, choose }: { tall?: boolean; only?: Device; choose?: boolean } = {}) => {
+  const metrics = Object.keys(shown) as Metric[];
+  const chart = (which: Metric, { tall, only, lead, acts }: { tall?: boolean; only?: Device; lead?: React.ReactNode; acts?: React.ReactNode } = {}) => {
     const of = shown[which], step = of.bar ? Math.max(1, Math.ceil(span / 60)) : 1; // 柱子太多就并成几分钟一根
     const series = (only ? [loads(only)] : of.series).map((s) => step === 1 ? s : { ...s, values: Array.from({ length: Math.ceil(span / step) }, (_, i) => total(s.values.slice(i * step, (i + 1) * step))) });
     return (
       <Chart label={only ? t`${only.Name} 的每核负载` : of.name} unit={of.unit} bar={of.bar} format={of.format} tall={tall} series={series}
         labels={Array.from({ length: Math.ceil(span / step) }, (_, i) => time((start + i * step) * 60))}
         at={held === undefined ? undefined : Math.floor((held - start) / step)} onPick={(i) => setPin(start + i * step === held ? undefined : start + i * step)}
-        lead={choose && (
-          <>
-            <Pick label={t`看什么`} value={which} onChange={(v) => setMetric(v as Metric)} of={(Object.keys(shown) as Metric[]).map((value) => ({ value, label: shown[value].name }))} />
-            {which === "load" && device && <Pick label={t`选择设备`} value={device.ID} onChange={setHost} of={devices.map((x) => ({ value: x.ID, label: x.Name }))} />}
-          </>
-        )} />
+        lead={lead} acts={acts} />
     );
   };
   const inDay = (c: Check) => c.trace !== undefined && c.trace > now.Minute - 1440;
   /** 回到图上，停在它越线的那一分钟。 */
   const locate = (c: Check) => {
     if (c.trace! < start) setSpan("1440");
-    if (c.device) setHost(c.device.ID);
-    setMetric(c.metric === undefined ? "load" : c.metric < 2 ? "ask" : "write");
+    const which: Metric = c.metric === undefined ? "load" : c.metric < 2 ? "ask" : "write";
     setPin(c.trace);
     setOpen(undefined);
-    requestAnimationFrame(() => trend.current?.scrollIntoView({ block: "center" }));
+    requestAnimationFrame(() => trend.current?.querySelector(`[data-trend=${which}]`)?.scrollIntoView({ block: "center" }));
   };
   const crossed = alerts.filter(inDay).sort((a, b) => b.trace! - a.trace!)[0];
-  const highest = () => {
-    const tops = rows.map((_, i) => peak(shown[metric].series.map((s) => s.values[i])) ?? -1), most = Math.max(...tops);
+  const highest = (which: Metric) => {
+    const tops = rows.map((_, i) => peak(shown[which].series.map((s) => s.values[i])) ?? -1), most = Math.max(...tops);
     return most < 0 ? undefined : start + tops.lastIndexOf(most);
   };
 
@@ -98,43 +96,54 @@ export function Board({ report: r, summary, stale, sampled, reading, again }: { 
         </Stack>
         <Grid className={SIDES}>
           <Stack className="gap-8" data-part>
-            <Sec name={stale ? t`上次告警` : t`当前告警`} acts={alerts.length > MOST && <Button variant="ghost" onClick={() => setOpen("alerts")}>{t`全部告警 ${alerts.length}`}</Button>}>
+            <Sec name={stale ? t`上次告警` : t`当前告警`} acts={<>
+              {alerts.length > MOST && <Button variant="ghost" onClick={() => setOpen("alerts")}>{t`全部告警 ${alerts.length}`}</Button>}
+              <Analyze alerts={alerts} report={r} stale={stale} />
+            </>}>
               {alerts.length ? alerts.slice(0, MOST).map(alertRow) : nothing}
             </Sec>
             <Devices r={r} onOpen={setOpen} />
-            <Stack ref={trend} data-trend={metric}>
-              <Sec bare name={t`走势`} note={t`点图上一处，这一刻的各项一起看`} acts={<>
-                <Button variant="ghost" onClick={() => setOpen("chart")}>{t`放大`}</Button>
-                <Menu label={t`走势，更多操作`} items={[
-                  { label: t`定位越线时刻`, disabled: !crossed, note: crossed ? t`${time(crossed.trace! * 60)}，${crossed.title}` : t`没有可确认的越线时刻`, onSelect: () => locate(crossed!) },
-                  { label: t`固定最高的时间点`, disabled: highest() === undefined, onSelect: () => setPin(highest()) },
-                  held !== undefined && { label: t`解除固定`, divider: true, onSelect: () => setPin(undefined) },
-                ]} />
-              </>}>
-                <Stack className="gap-2 pt-1">
-                  {chart(metric, { choose: true })}
-                  {held !== undefined && (
-                    <Stack className="gap-1" data-held={held}>
-                      <Flex className="k-tail"><Text size="xs" strong className="tabular-nums">{t`固定在 ${time(held * 60)}`}</Text><Grow /><Button variant="ghost" size="xs" onClick={() => setPin(undefined)}>{t`解除固定`}</Button></Flex>
-                      <Facts of={[...names.map((name, i) => [name, ms(at?.Latency[i])] as [string, string]), ...(device ? [[t`${device.Name} 每核负载`, load(at?.Load?.[device.ID])] as [string, string]] : []), [t`在线设备`, at?.Online ?? "—"], [t`执行中`, at?.Active ?? "—"]]} />
-                    </Stack>
-                  )}
-                  <Text block size="xs" tone="faint" data-samples>{r.HistoryGap ? t`历史读取不完整` : t`每分钟采样`} · {t`${span} 分钟里有 ${rows.filter(Boolean).length} 次`} · {t`断开处没有读数`} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</Text>
-                </Stack>
-              </Sec>
-            </Stack>
           </Stack>
           <Stack className="gap-8" data-part>
             <Stack data-services><Sec name={t`服务检查`}>{services.map((c) => <Row key={c.title} title={c.title} onOpen={() => setOpen(c)} value={<Text size="xs" tone={c.level === 2 ? "bad" : c.level === 1 ? "warn" : c.level === 0 ? "soft" : "faint"}>{c.level === 0 ? t`正常` : c.value}</Text>} />)}</Sec></Stack>
             <Patrol />
           </Stack>
         </Grid>
+        <Stack ref={trend} data-trends>
+          <Sec bare name={t`走势`} note={t`点图上一处，这一刻的各项一起看`} acts={
+            <Menu label={t`走势，更多操作`} items={[
+              { label: t`定位越线时刻`, disabled: !crossed, note: crossed ? t`${time(crossed.trace! * 60)}，${crossed.title}` : t`没有可确认的越线时刻`, onSelect: () => locate(crossed!) },
+              ...metrics.map((which, i) => ({ label: t`固定${shown[which].name}最高的时间点`, divider: !i, disabled: highest(which) === undefined, onSelect: () => setPin(highest(which)) })),
+              held !== undefined && { label: t`解除固定`, divider: true, onSelect: () => setPin(undefined) },
+            ]} />
+          }>
+            <Stack className="gap-4 pt-1">
+              <Grid className={CHARTS}>
+                {metrics.map((which) => (
+                  <Stack key={which} data-trend={which} className={which === "load" ? "col-span-2 max-md:col-span-1" : undefined}>
+                    {chart(which, {
+                      lead: <Title level={4}>{shown[which].name}</Title>,
+                      acts: <Button size="xs" variant="ghost" aria-label={t`放大${shown[which].name}`} onClick={() => { setMetric(which); setOpen("chart"); }}>{t`放大`}</Button>,
+                    })}
+                  </Stack>
+                ))}
+              </Grid>
+              {held !== undefined && (
+                <Stack className="gap-1" data-held={held}>
+                  <Flex className="k-tail"><Text size="xs" strong className="tabular-nums">{t`固定在 ${time(held * 60)}`}</Text><Grow /><Button variant="ghost" size="xs" onClick={() => setPin(undefined)}>{t`解除固定`}</Button></Flex>
+                  <Facts of={[...devices.map((d) => [t`${d.Name} 每核负载`, load(at?.Load?.[d.ID])] as [string, string]), ...names.map((name, i) => [name, ms(at?.Latency[i])] as [string, string]), [t`在线设备`, at?.Online ?? "—"], [t`执行中`, at?.Active ?? "—"]]} />
+                </Stack>
+              )}
+              <Text block size="xs" tone="faint" data-samples>{r.HistoryGap ? t`历史读取不完整` : t`每分钟采样`} · {t`${span} 分钟里有 ${rows.filter(Boolean).length} 次`} · {t`断开处没有读数`} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</Text>
+            </Stack>
+          </Sec>
+        </Stack>
       </Column>
       {open === "alerts" ? (
         <Dialog open onOpenChange={() => setOpen(undefined)} title={t`全部告警`} note={stale ? t`下面是 ${stamp(r.At)} 的情况。` : undefined}><Rows>{alerts.length ? alerts.map(alertRow) : nothing}</Rows></Dialog>
       ) : open === "chart" ? (
         <Dialog open size="xl" onOpenChange={() => setOpen(undefined)} title={shown[metric].name} note={t`每分钟采样，缺测时曲线断开。`}>
-          {chart(metric, { tall: true, choose: true })}
+          {chart(metric, { tall: true, lead: <Pick label={t`看什么`} value={metric} onChange={(v) => setMetric(v as Metric)} of={metrics.map((value) => ({ value, label: shown[value].name }))} /> })}
           <Facts wide of={shown[metric].series.map((s) => [s.label, [
             t`末值 ${say(s.values.at(-1), shown[metric].format)}`, t`峰值 ${say(peak(s.values), shown[metric].format)}`, s.limit !== undefined && t`预警线 ${shown[metric].format(s.limit)}`,
           ].filter(Boolean).join(" · ")])} />

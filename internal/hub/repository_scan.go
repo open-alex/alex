@@ -54,7 +54,7 @@ func (h *Hub) saveWatches(ctx context.Context, list map[domain.NodeID]repository
 }
 func (h *Hub) scanRepos(ctx context.Context, node domain.NodeID, root string) (protocol.RepoScan, error) {
 	var out protocol.RepoScan
-	raw, e := h.nodes.callRPC(ctx, node, protocol.MethodRepoScan, protocol.RepoScanRequest{Root: root}, 14*time.Second)
+	raw, e := h.nodes.callRPC(ctx, node, protocol.MethodRepoScan, protocol.RepoScanRequest{Root: root}, 45*time.Second)
 	if e != nil {
 		if _, reason, ok := strings.Cut(e.Error(), "): "); ok {
 			return out, errors.New(reason)
@@ -62,7 +62,7 @@ func (h *Hub) scanRepos(ctx context.Context, node domain.NodeID, root string) (p
 		return out, errors.New(reasonOr(e, say.T("设备离线或不支持扫描，请检查连接和 project-roots.json")))
 	}
 	invalid := say.Errorf("仓库扫描结果无效，请重新选择目录")
-	if json.Unmarshal(raw, &out) != nil || !filepath.IsAbs(out.Root) || root != "" && root != out.Root || len(out.Paths) > 250 {
+	if json.Unmarshal(raw, &out) != nil || !filepath.IsAbs(out.Root) || root != "" && root != out.Root || len(out.Paths) > 5000 {
 		return out, invalid
 	}
 	for _, p := range out.Paths {

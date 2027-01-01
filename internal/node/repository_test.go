@@ -26,7 +26,7 @@ func TestRepositoryScanScope(t *testing.T) {
 	}
 	b, _ := json.Marshal([]string{root})
 	writeBytes(t, filepath.Join(node, "project-roots.json"), b)
-	for _, path := range []string{outside, filepath.Join(root, ".hidden"), filepath.Join(root, "src", "repo"), filepath.Join(root, "vendor", "third")} {
+	for _, path := range []string{outside, filepath.Join(root, ".hidden"), filepath.Join(root, "src", "repo"), filepath.Join(root, "src", "repo", "vendor", "third")} {
 		if err := exec.CommandContext(ctx, "git", "init", "-q", path).Run(); err != nil {
 			t.Fatal(err)
 		}

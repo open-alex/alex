@@ -117,9 +117,13 @@ func (h *Hub) loadRepositoryNode(ctx context.Context, id domain.NodeID, dirs []p
 		row.Data.Problem = say.T("设备离线")
 		return row
 	}
-	raw, e := h.nodes.callRPC(ctx, id, protocol.MethodRepositoryMap, dirs, 45*time.Second)
-	if e != nil || json.Unmarshal(raw, &row.Data) != nil || len(row.Data.Copies) > 500 {
-		row.Data = protocol.RepositoryInventory{Problem: reasonOr(e, say.T("未获得设备回执"))}
+	raw, e := h.nodes.callRPC(ctx, id, protocol.MethodRepositoryMap, dirs, 85*time.Second)
+	if e != nil || json.Unmarshal(raw, &row.Data) != nil || len(row.Data.Copies) > 5000 {
+		why := say.T("未获得设备回执")
+		if errors.Is(e, errNoReply) {
+			why = say.T("设备没来得及答复，请稍后再扫一次")
+		}
+		row.Data = protocol.RepositoryInventory{Problem: reasonOr(e, why)}
 		return row
 	}
 	for _, v := range row.Data.Copies {
@@ -156,7 +160,7 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 			defer func() { <-pool }()
 			list[i] = h.loadRepositoryNode(ctx, id, s.sessionDirs(once))
 			// Nothing was read, so the last list still stands.
-			if k := slices.IndexFunc(s.Nodes, func(r repositoryNode) bool { return r.Node == id }); k >= 0 && strings.HasSuffix(list[i].Data.Problem, errOldDevice.Error()) {
+			if k := slices.IndexFunc(s.Nodes, func(r repositoryNode) bool { return r.Node == id }); k >= 0 && list[i].Name != "" && list[i].Data.Problem != "" && len(list[i].Data.Copies) == 0 {
 				list[i].Data.Copies = s.Nodes[k].Data.Copies
 			}
 		})
