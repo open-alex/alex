@@ -1,7 +1,7 @@
-import { test, expect, capture } from "./fixture.js";
+import { test, expect, capture, go } from "./fixture.js";
 import { info } from "./home.js";
 import { deviceMenu } from "./node-list.js";
-import { act, detail, part, pick, place, talkHere, talkRow, inProjects } from "./project.js";
+import { detail, part, pick, place, talkHere, talkRow, inProjects } from "./project.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -34,7 +34,7 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
 }) => {
   await page.goto("/");
   await createProject(page);
-  await link(page, "对话").click();
+  await go(page, "/c");
   await page.getByPlaceholder(/描述任务/).fill("讨论上线时间");
   await button(page, "发送消息").click();
   await expect(page.getByText("ack: 讨论上线时间")).toBeVisible();
@@ -45,7 +45,7 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
         await request.get("/api/v1/threads/" + chat.split("/").pop())
       ).json()
     ).messages;
-  await button(page, "关联事项").click();
+  await button(await info(page), "关联事项").click();
   await button(page, "转为新事项").click();
   await field(page, "事项标题").fill("发布核对");
   await field(page, "初始目标描述").fill("完成发布回归");
@@ -76,7 +76,7 @@ test("已有对话转为项目事项，执行、验收、刷新与回到原对�
   await expect(field(page, "构建通过")).toBeChecked();
   await link(await tab(page, "对话与来源"), "打开对话").click();
   await expect(page).toHaveURL(chat);
-  await link(page, "查看关联事项").click();
+  await link(await info(page), /^查看关联事项/).click();
   await expect(page).toHaveURL(mission);
   await settle(page, "重新打开");
   await expect(openedItem(page)).not.toHaveAttribute("data-state", "done");
@@ -169,7 +169,7 @@ test("项目关联旧事项，事项绑定旧对话只归类不派发", async ({
     await request.get("/api/v1/threads/" + chatURL.split("/").pop())
   ).json();
   expect(data.messages).toHaveLength(2);
-  await link(page, "查看关联事项").click();
+  await link(await info(page), /^查看关联事项/).click();
   await button(await tab(page, "对话与来源"), "换项目").click();
   await pick(page, "所属项目", "独立事项");
   await button(page, "保存归属").click();

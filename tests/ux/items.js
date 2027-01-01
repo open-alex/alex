@@ -43,6 +43,7 @@ export async function part(page, name) {
 }
 /** 批量处理：勾上这几件，返回下面那一条按钮。不写名字就先一件不勾。 */
 export async function batch(page, ...names) {
+  await expect(itemRow(page).first()).toBeVisible(); // 清单还没读到时，没有可以勾的
   await page.getByRole("button", { name: "事项，更多操作", exact: true }).click();
   await page.getByRole("menuitem", { name: "批量处理" }).click();
   for (const name of names) await page.getByRole("checkbox", { name: "选择 " + name }).check();

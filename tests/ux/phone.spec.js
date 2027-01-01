@@ -226,7 +226,8 @@ test("用键盘往下走，停下的地方不会压在底栏底下", async ({ pa
       await page.keyboard.press("Tab");
       const at = await page.evaluate(() => {
         const el = document.activeElement;
-        return el?.closest("main") ? [(el.getAttribute("aria-label") || el.textContent).trim().slice(0, 20), el.getBoundingClientRect().bottom] : null;
+        // 整块能滚的内容自己也停得住，它本来就铺到屏幕底，不算。
+        return el?.closest("main") && !el.querySelector("a[href], button, input") ? [(el.getAttribute("aria-label") || el.textContent).trim().slice(0, 20), el.getBoundingClientRect().bottom] : null;
       });
       if (!at) continue;
       walked++;

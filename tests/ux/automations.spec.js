@@ -395,7 +395,7 @@ test.describe("从页面交代一件定时的事", () => {
     await page.goto("/c/" + last_run.thread_id);
     await page.locator("textarea:visible").fill("算了，不用再提醒了 [FAKE:429]");
     await button(page, "发送消息").click();
-    await expect(page.getByText("算了，不用再提醒了 [FAKE:429]")).toBeVisible();
+    await expect(page.locator("[data-user-message]").filter({ hasText: "算了，不用再提醒了 [FAKE:429]" })).toBeVisible();
     await page.goto("/automations");
     await expect(row(page, "交周报")).toContainText("已跑完");
     await page.waitForTimeout(75_000); // it would be tried again within a minute or so

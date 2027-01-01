@@ -48,6 +48,9 @@ test("最后一条对话归档才收起事项，原对话发话后重开", async
   await archive(b);
   await expect.poll(() => status(request, id), { timeout: 2000 }).toBe("archived");
   expect((await (await request.get("/api/v1/missions")).json()).total).toBe(0);
+  // 归档了就离开它，回到那条对话再说一句。
+  await expect(page).not.toHaveURL(new RegExp(b));
+  await page.goto("/c/" + b);
   await page.locator("main textarea:visible").fill("再核对一次");
   await button(page, "发送消息").click();
   await expect.poll(() => status(request, id)).toBe("active");

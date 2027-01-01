@@ -2,7 +2,7 @@ import { useEnglish } from "./english.js";
 import { test, captureTopicPage as capture } from "./topic-device.js";
 import { expect, visit } from "./fixture.js";
 import { decider } from "./decider.js";
-import { act, detail, pick } from "./project.js";
+import { act, detail } from "./project.js";
 import { showAll, inGroup, openTree, still, talk } from "./sidebar.js";
 
 // 建了项目，最近的对话正往里归：看得出在归、看到第几条，归完说一句，能撤回。项目删得掉，里面的都还在。从域名进。

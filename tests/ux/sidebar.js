@@ -44,8 +44,8 @@ export async function sample(page, { layout = {}, rows = threads, total, owner =
   return kept;
 }
 
-/** 动画走完再量，不然量到的是半路上。等你的那个小圆自己要闪好几秒，不等它。 */
-export const still = (page) => page.waitForFunction(() => !document.querySelector(".look").getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < 2000));
+/** 动画走完再量，不然量到的是半路上。等你的那个小圆自己要闪好几秒，不等它。刚刷新、页面还没画出来时也接着等。 */
+export const still = (page) => page.waitForFunction(() => document.querySelector(".look")?.getAnimations({ subtree: true }).some((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < 2000) === false);
 /** 做这个动作的时候，这个元素每一帧在哪儿（或者多高），到它停下来为止。连着一样的只记一次。只把动画放慢，页面自己的计时不动，机器忙的时候也看得到中间那几帧。 */
 export async function frames(page, selector, what, act, rate = 0.2) {
   const clock = await page.context().newCDPSession(page);
@@ -93,7 +93,8 @@ export async function tools(page) {
 const shut = async (page) => {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
   await expect(page.locator("[data-slot=select-content]")).toHaveCount(0);
-  if (await pane.isVisible()) await page.keyboard.press("Escape");
+  // 选了看哪一类它自己就关。正在收的时候再按 Esc，关掉的是外面那张抽屉。
+  if (await pane.and(page.locator("[data-state=open]")).count()) await page.keyboard.press("Escape");
   await expect(pane).toHaveCount(0);
 };
 const shown = (pane, name) => pane.getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio", { name: new RegExp("^" + name) });
