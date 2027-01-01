@@ -25,7 +25,7 @@ import { TelemetryPage } from "@/pages/TelemetryPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    // 网络回来时，本人的页面由 useHubEvents 看漏没漏过变化再决定读什么。
+    // 网络回来时，本人的页面由 useHubEvents 重新接上，接上以后整份重读，不用各读各的。
     queries: { staleTime: 2000, retry: 1, refetchOnReconnect: () => !onOwnerPage() },
     // 断网时马上报错。默认会先攒着，等网络恢复再执行，那时页面上已经是别的对话。
     mutations: { networkMode: "always" },

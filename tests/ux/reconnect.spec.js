@@ -366,7 +366,7 @@ test("反复断网、切走又回来，始终只留一条连接，一句话只�
   expect(await page.evaluate(() => window.untouched)).toBe(true);
 });
 
-// 断开一次，断着时别处有变化，接上以后这个接口再失败几次，和代理还没恢复好时一样。
+// 断开一次，接上以后这个接口再失败几次，和代理还没恢复好时一样。
 async function cutAndFail(page, site, path, times) {
   let failed = 0;
   await page.route(site.origin + path, (r) => {
@@ -375,7 +375,6 @@ async function cutAndFail(page, site, path, times) {
   }, { times });
   await waitLive(site);
   site.cut();
-  await site.post("/api/v1/projects", { name: "断开时建的 " + randomUUID() });
   await expect.poll(() => failed, { timeout: 15000 }).toBe(times);
   await page.waitForTimeout(500); // 页面若会因此换掉内容，这时已经换了
 }

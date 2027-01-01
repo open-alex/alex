@@ -28,6 +28,14 @@ const reading = (page) => {
   return { reads, of: (path) => reads.filter((one) => one === path).length };
 };
 
+/** 实时更新断一次，等它接上。 */
+const cutOnce = (page) => Promise.all([page.waitForResponse("**/api/v1/events"), page.evaluate(() => window.testStream.onerror())]);
+/** 切走，切回来。 */
+const show = (page, state) => page.evaluate((state) => {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+}, state);
+
 test("连着的时候漏听了一件变化，Hub 说漏过，页面就整体补读一次", async ({ page, request }) => {
   await listen(page);
   await page.goto("/projects");
@@ -124,25 +132,25 @@ test("接上之前有变化，而变化之前读的那几份接上以后才到�
   await expect(page.locator("#hm-threads [data-thread]").filter({ hasText: "接上之前开的一条" })).toBeVisible();
 });
 
-test("断开又接上，中间没有变化就不重读，中间有变化照常补读", async ({ page, request }) => {
+test("断开又接上，没听到变化也补读一次", async ({ page, request }) => {
   await listen(page);
   const id = await ask(request, "核对联系人");
   await page.goto("/c/" + id);
   await expect(page.locator("main").getByText("ack: 核对联系人").first()).toBeVisible();
   await page.waitForTimeout(2500);
-  const { reads, of } = reading(page);
-  const cut = () => Promise.all([page.waitForResponse("**/api/v1/events"), page.evaluate(() => window.testStream.onerror())]);
-  await cut();
-  await page.waitForTimeout(1500);
-  expect(reads.filter((one) => one !== "web/access" && one !== "events"), "什么都没变").toEqual([]);
+  const { of } = reading(page);
+  await Promise.all([page.waitForResponse("**/api/v1/events"), page.evaluate(() => window.dispatchEvent(new Event("online")))]);
+  await page.waitForTimeout(2000);
+  for (const one of ["status", "progress", "nodes"]) expect.soft(of(one), one).toBe(1);
+  expect(of("threads/" + id)).toBeGreaterThan(0);
 
   // 断着的时候别处开了一条：左栏要看得到。
   await page.route("**/api/v1/web/access", async (route) => (await new Promise((done) => setTimeout(done, 2500)), route.continue()), { times: 1 });
-  await Promise.all([cut(), ask(request, "断着时另开的一条")]);
+  await Promise.all([cutOnce(page), ask(request, "断着时另开的一条")]);
   await expect(page.locator("#hm-threads [data-thread]").filter({ hasText: "断着时另开的一条" })).toBeVisible();
 });
 
-test("断着的时候只多说了几个字，接上以后那几个字也在，别的不重读", async ({ page, request, site }) => {
+test("断着的时候只多说了几个字，接上以后那几个字也在", async ({ page, request, site }) => {
   await listen(page);
   const device = await laptop(request, site);
   try {
@@ -152,38 +160,77 @@ test("断着的时候只多说了几个字，接上以后那几个字也在，�
     run.writes("先看了两项，");
     await expect(page.locator("main")).toContainText("先看了两项，");
     await page.waitForTimeout(2500);
-    const { reads } = reading(page);
     await page.route("**/api/v1/web/access", async (route) => (await new Promise((done) => setTimeout(done, 1000)), route.continue()), { times: 1 });
     await page.evaluate(() => window.testStream.onerror());
     run.writes("又看了三项。");
     await expect(page.locator("main")).toContainText("先看了两项，又看了三项。");
-    await page.waitForTimeout(1000);
-    expect([...new Set(reads)].sort()).toEqual(["events", "threads/" + id, "web/access"]);
   } finally {
     device.leave();
   }
 });
 
-test("没有人在看的时候断开又接上，只读标题上那个数要用的；切回来，断开那会儿的也看得到", async ({ page, request }) => {
+for (const where of ["项目页", "对话页"])
+  test(`没有人在看${where}的时候断开又接上，只读标题要用的和开着的那条；切回来，断开那会儿的也看得到`, async ({ page, request }) => {
+    await listen(page);
+    const id = where === "对话页" ? await ask(request, "核对联系人") : "";
+    await page.goto(id ? "/c/" + id : "/projects");
+    await page.waitForTimeout(2500);
+    await show(page, "hidden");
+    const { reads } = reading(page);
+    await page.route("**/api/v1/web/access", async (route) => (await new Promise((done) => setTimeout(done, 2500)), route.continue()), { times: 1 });
+    await Promise.all([cutOnce(page), ask(request, "断着时另开的一条")]);
+    await page.waitForTimeout(2500);
+    // waits 是进度的一部分：刚结束的那几条等待。开着的这条要读，未读标记看它。
+    expect([...new Set(reads)].sort()).toEqual(["events", "progress", "status", ...(id ? ["threads/" + id] : []), "waits", "web/access"]);
+    await show(page, "visible");
+    await expect(page.locator("#hm-threads [data-thread]").filter({ hasText: "断着时另开的一条" })).toBeVisible();
+  });
+
+/** 先让页面听到一件平常的变化，它才知道自己听到哪里。 */
+const hears = async (page, request) => {
+  await page.waitForTimeout(1500);
+  expect((await request.post("/api/v1/projects", { data: { name: "平常建的" } })).ok()).toBeTruthy();
+  await page.waitForTimeout(1000);
+};
+
+// 有些东西存了，Hub 不说。断过线就照读，没听到变化不等于没有变。
+test("别处加了一条记忆，知识库断开又接上就看得到", async ({ page, request }) => {
   await listen(page);
-  const show = (state) => page.evaluate((state) => {
-    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-  }, state);
-  await page.goto("/projects");
-  await page.waitForTimeout(2500);
-  await show("hidden");
-  const { reads } = reading(page);
-  await page.route("**/api/v1/web/access", async (route) => (await new Promise((done) => setTimeout(done, 2500)), route.continue()), { times: 1 });
-  const again = page.waitForResponse("**/api/v1/events");
-  await page.evaluate(() => window.testStream.onerror());
-  await ask(request, "断着时另开的一条");
-  await again;
-  await page.waitForTimeout(2500);
-  // waits 是进度的一部分：刚结束的那几条等待。
-  expect([...new Set(reads)].sort()).toEqual(["events", "progress", "status", "waits", "web/access"]);
-  await show("visible");
-  await expect(page.locator("#hm-threads [data-thread]").filter({ hasText: "断着时另开的一条" })).toBeVisible();
+  await page.goto("/knowledge");
+  await hears(page, request);
+  const added = await request.post("/api/v1/settings/memories", { data: { title: "手机上加的记忆", content: "每周五整理版本更新。" } });
+  expect(added.ok(), await added.text()).toBeTruthy();
+  await cutOnce(page);
+  await expect(page.locator("main").getByText("手机上加的记忆").first()).toBeVisible();
+});
+
+test("别处改了称呼，个人档案断开又接上就跟上，接着改也存得下", async ({ page, request }) => {
+  await listen(page);
+  await page.goto("/settings");
+  const name = page.getByLabel("我的称呼");
+  await expect(name).toBeVisible();
+  await hears(page, request);
+  const now = await (await request.get("/api/v1/settings")).json();
+  const put = await request.put("/api/v1/settings", { data: { ...now, name: "手机上改的" } });
+  expect(put.ok(), await put.text()).toBeTruthy();
+  await cutOnce(page);
+  await expect(name).toHaveValue("手机上改的");
+  await name.fill("电脑上改的");
+  await page.getByRole("button", { name: "保存设置", exact: true }).click();
+  await expect.poll(async () => (await (await request.get("/api/v1/settings")).json()).name).toBe("电脑上改的");
+});
+
+test("断开又接上都在后台，切回来时别处加的记忆也在", async ({ page, request }) => {
+  await listen(page);
+  await page.goto("/knowledge");
+  await hears(page, request);
+  await show(page, "hidden");
+  const added = await request.post("/api/v1/settings/memories", { data: { title: "手机上加的记忆", content: "每周五整理版本更新。" } });
+  expect(added.ok(), await added.text()).toBeTruthy();
+  await cutOnce(page);
+  await page.waitForTimeout(1000);
+  await show(page, "visible");
+  await expect(page.locator("main").getByText("手机上加的记忆").first()).toBeVisible();
 });
 
 test("对话在做的时候断网三十秒，接上以后没有一处停在旧样子", async ({ page, context, request, browser, site }) => {

@@ -34,8 +34,9 @@ const (
 
 // EventBus broadcasts Hub state transitions to connected Web ADE SSE subscribers.
 type EventBus struct {
-	// The time of the last change, later for each. What was read before a page subscribed and
-	// bears the same revision is what there is. Pieces of an answer do not count.
+	// The time of the last change that pages are told of, later for each. Pieces of an answer do
+	// not count. Settings, knowledge and more are saved without a word, so the same revision does
+	// not mean that nothing changed: after a cut a page reads everything again.
 	revision atomic.Uint64
 	mu       sync.Mutex
 	subs     map[chan SSEEvent]*atomic.Bool // whether it missed a change
@@ -113,10 +114,13 @@ func (b *EventBus) Publish(evType string, payload any) {
 }
 
 // stamped has every answer say how recent it is at least: the revision is taken before anything
-// is read for it, so a change during the read counts as missed.
+// is read for it, so a change during the read counts as missed. It tells when Alex was last at
+// work, which is for the owner's page only.
 func (b *EventBus) stamped(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Alex-Revision", strconv.FormatUint(b.revision.Load(), 10))
+		if directWeb(r) || isWebOwner(r) {
+			w.Header().Set("X-Alex-Revision", strconv.FormatUint(b.revision.Load(), 10))
+		}
 		next.ServeHTTP(w, r)
 	})
 }

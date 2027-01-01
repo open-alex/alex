@@ -82,8 +82,7 @@ const made = (n, more) => ({ thread_id: "thr_" + n, message_id: "msg_" + n, titl
 /** 清单照接口的来，再按 change 改。改完点一下刷新，等它读到。 */
 const reread = async (page) => {
   const read = page.waitForResponse("**/api/v1/progress");
-  // 离开这一页又退回来：什么都没变，只是断开过，页面不会重读。
-  await page.evaluate(() => ["pagehide", "pageshow"].forEach((name) => window.dispatchEvent(new PageTransitionEvent(name, { persisted: true }))));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await read;
 };
 /** 进度由页面自己回答，不等网络，好让两次读取挨得很近。owner 写几就只给接口的前几件；window.at 是第几步。 */

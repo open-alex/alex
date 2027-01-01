@@ -113,7 +113,7 @@ export function useHubEvents(): void {
     let delay = RETRY_MIN_MS;
     let hiddenAt = 0;
     let missed = false;
-    let at: number | undefined; // 到这一刻为止的变化都听到了
+    let fresh = true; // 打开以来还没接上过
     // 两张表都按要读的东西记：一类清单是它的名字，一条对话是 thread/编号，互不顶替。
     const refreshes = new Map<string, { timer: number; due: number }>();
     const reading = new Map<string, "clean" | "changed" | "urgent">();
@@ -178,24 +178,18 @@ export function useHubEvents(): void {
 
     const tell: StreamHandler = (type, payload) => { for (const fn of subscribers) fn(type, payload); };
 
-    /** 没有漏过变化，正在说的那几个字还是可能漏了：在做的那条补读一次。 */
+    /** 刚打开时读的都没漏，正在说的那几个字还是可能漏了：在做的那条补读一次。 */
     const catchPieces = async () => {
       const open = qc.getQueryCache().findAll({ queryKey: ["thread"], type: "active" });
       await Promise.all(open.filter(q => !q.state.data).map(q => qc.refetchQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false })));
       if (!suspended && open.some(q => atWork(q.state.data as Detail | undefined))) tell("ready", {});
     };
 
-    /** 接上了，Hub 变到了 revision。中间没有变化的，读过的就还是对的。 */
+    /** 接上了，Hub 变到了 revision。 */
     const ready = (revision: number) => {
-      const heardAll = at !== undefined && at >= revision;
-      const first = !missed && at === undefined;
-      missed = false;
-      at = revision;
-      if (heardAll) {
-        // 断着的时候没读成的，和还挂在旧连接上的，再读一次。
-        if (document.visibilityState !== "hidden") void qc.refetchQueries({ type: "active", predicate: q => q.state.status === "error" || q.state.fetchStatus !== "idle" || q.state.isInvalidated });
-        void catchPieces();
-      } else if (first) {
+      const first = fresh && !missed;
+      fresh = missed = false;
+      if (first) {
         // 首次读取和订阅之间，另一入口可能已经把一件事从下发做到结束，这时第一份进度里甚至没有它。
         // 与接上后同时来的事件合并补读一次。群列表首读会在后台补齐群名，更新可能早于订阅，也在内。
         ifOlder(revision, () => {
@@ -206,13 +200,14 @@ export function useHubEvents(): void {
           }
         });
         void catchPieces();
-      } else {
-        // 断线时漏过变化，或者连着却读得太慢，Hub 那边丢掉过。没有人在看时只记成过期。
-        forgetWaits();
-        if (document.visibilityState !== "hidden") void readAgain();
-        else for (const key of new Set(qc.getQueryCache().getAll().map(({ queryKey: [name, id] }) => (name === "thread" && id ? `thread/${id}` : String(name))))) changed(key);
-        tell("ready", {});
+        return;
       }
+      // 断过线，或者连着却读得太慢，Hub 那边丢掉过。编号没变也照读：设置、知识这些存了，Hub 并不说。
+      // 没有人在看时只记成过期。
+      forgetWaits();
+      if (document.visibilityState !== "hidden") void readAgain();
+      else for (const key of new Set(qc.getQueryCache().getAll().map(({ queryKey: [name, id] }) => (name === "thread" && id ? `thread/${id}` : String(name))))) changed(key);
+      tell("ready", {});
     };
 
     const onEvent = (event: Event) => {
@@ -224,8 +219,6 @@ export function useHubEvents(): void {
       try { payload = JSON.parse((event as MessageEvent<string>).data); }
       catch { /* Still refresh the usual queries for an older stream. */ }
       if (name === "ready") return ready(Number(payload?.revision));
-      // 正在说的那几个字漏了，下一段接不上时会自己补读，不算变化。ping 带的是前一件的编号，可能就是那几个字的。
-      if (name !== "ping" && name !== "assistant.delta" && name !== "session.activity") at = Math.max(at ?? 0, Number((event as MessageEvent).lastEventId));
       // 刚接上就断的不算恢复，撑到第一次 ping 才把间隔调回最短，不然会一直每秒重读一遍。
       if (name === "ping") delay = RETRY_MIN_MS;
       if (name === "message.recalled") forgetWaits();
@@ -301,13 +294,14 @@ export function useHubEvents(): void {
     const onVisibility = () => {
       if (document.visibilityState === "hidden") hiddenAt = Date.now();
       else if (es?.readyState !== EventSource.OPEN || Date.now() - hiddenAt > QUIET_MS) reconnect();
+      // 在后台记成过期的，react-query 这时自己会补读，写明切回来不重读的那几份不会。
+      else void qc.refetchQueries({ type: "active", predicate: q => q.state.isInvalidated }, { cancelRefetch: false });
     };
     // 整页跳转不会先卸载 React。WebKit 销毁旧文档时，延迟回读可能正好发出请求。
     // 进入往返缓存也先停订阅，返回时重新核验登录并补读错过的变化。
     const suspend = () => {
       window.clearTimeout(resumeTimer);
       suspended = true;
-      at = undefined; // 记着要读的都扔了，回来得整份再读
       close();
       for (const { timer } of refreshes.values()) window.clearTimeout(timer);
       refreshes.clear();
@@ -339,10 +333,7 @@ export function useHubEvents(): void {
     window.addEventListener("online", reconnect);
     window.addEventListener("offline", offline);
     reconnectIfCut = () => { if (es?.readyState !== EventSource.OPEN) reconnect(); };
-    const forget = onLoggedIn(() => {
-      at = undefined;
-      reconnect();
-    });
+    const forget = onLoggedIn(reconnect);
     return () => {
       suspend();
       forget();

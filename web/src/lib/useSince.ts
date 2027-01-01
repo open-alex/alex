@@ -9,7 +9,7 @@ const bornAt = (id: string) => [...id.split("_").at(-1)!.slice(0, 10)].reduce((m
 export function useSince(item: ProgressItem, from: string, on: boolean) {
   const thread = item.thread_id;
   const news = useQuery({
-    queryKey: ["thread", thread, "since", from, item.generation],
+    queryKey: ["thread", thread ?? item.mission_id, "since", from, item.generation],
     queryFn: ({ signal }) => Promise.all([api.missionDetail(item.mission_id!), thread ? api.threadDetail(thread, "", signal) : undefined]),
     enabled: on,
     placeholderData: (old) => old,
