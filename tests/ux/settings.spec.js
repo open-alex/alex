@@ -1,3 +1,4 @@
+import { body, forget, more, note } from "./knowledge.js";
 import { test, expect, capture, inMenu, visit, settingsSection, searchBox, settledPanel } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
@@ -81,21 +82,16 @@ test("在设置添加长期记忆，刷新可查，取消忘记不会移除", as
   await page.goto("/settings");
   await page.getByRole("link",{name:/长期记忆/}).click()
   await expect(page).toHaveURL("/knowledge")
-  await button(page,"新建页面").click()
-  await page.getByRole("textbox",{name:"标题"}).fill("周报偏好")
-  await page.getByLabel("知识内容").fill("每周五整理版本更新。")
-  await button(page,"保存记忆").click()
+  await note(page, "周报偏好", "每周五整理版本更新。")
   await expect(page.getByRole("heading",{name:"周报偏好"})).toBeVisible()
   await page.reload()
-  await expect(page.getByText("每周五整理版本更新。")).toBeVisible()
-  await button(page,"忘记").click()
+  await expect(body(page)).toHaveText("每周五整理版本更新。")
+  await more(page, "忘记")
   await button(page,"取消").click()
   await expect(page.getByRole("heading",{name:"周报偏好"})).toBeVisible()
-  await button(page,"忘记").click()
-  await button(page,"确认忘记").click()
-  await expect(button(page,"撤销忘记")).toBeVisible()
-  await page.reload()
-  await expect(page.getByText("目录中暂无页面")).toBeVisible()
+  await forget(page)
+  await page.goto("/knowledge?view=all")
+  await expect(page.getByText("还没有知识")).toBeVisible()
 });
 
 test("远程访问受限时不出现可编辑档案或伪成功", async ({ page }) => {

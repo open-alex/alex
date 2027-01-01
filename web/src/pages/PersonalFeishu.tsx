@@ -26,11 +26,7 @@ type Entry = {
   Thread?: string; Due?: number; RuleID?: string; Key: string; Kind: string; ID: string; Chat: string; Sender: string; At: number;
   Text: string; Draft: string; Task: string; Metadata: boolean; Incoming: boolean;
 };
-type Citation = {
-  Source: string; Name: string; NoteID: string; Key: string; Content: string; Object: string;
-  Kind: string; Chat: string; Sender: string; Revision: string; At: number; Excerpt: string;
-};
-type View = { Trial?: Trial; Profiles?: Device[]; Notes?: Citation[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
+type View = { Trial?: Trial; Profiles?: Device[]; Live?: Entry[]; Incomplete?: boolean; Names?: string[]; Sources: Source[]; Devices: Device[] | null; Preview?: Binding; Records?: Entry[] };
 type Input = { Action: string; [name: string]: unknown };
 function request(data: Input) {
   return reqJSON<View>("/api/v1/channels/feishu/personal", {
@@ -134,39 +130,6 @@ function OnlineSearch({ source: s, change, busy }: { source: Source; change: (ac
         {s.Online ? t`撤销 Agent 在线查询` : t`另行允许本人网页 Agent 按会话在线查询`}
       </Button></div>}
     </div>
-  </details>;
-}
-
-export function PersonalKnowledge() {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [query, setQuery] = useState("");
-  const notes = useQuery({
-    queryKey: ["personal-feishu-library", query],
-    queryFn: () => request({ Action: "library", Query: query }),
-    enabled: open, gcTime: 0, retry: false, refetchInterval: open ? 15000 : false,
-  });
-  const remove = useMutation({
-    mutationFn: (n: Citation) => request({ Action: "remove-note", ID: n.Source, Key: n.Key, NoteID: n.NoteID }),
-    onSettled: () => void notes.refetch(),
-  });
-  return <details className="mb-3 rounded-xl border border-[var(--hairline)] p-3" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer text-sm font-medium">{t`飞书私有知识`}</summary>
-    {open && <div className="mt-2 grid gap-2">
-      <p className={small}>{t`仅本人和获授权的网页 Agent 可读。来源撤回、修改或过期后，同步到的变更会让关联知识失效。`}</p>
-      <form className={line} onSubmit={e => { e.preventDefault(); setQuery(text.trim()); }}>
-        <input className={field} aria-label={t`搜索飞书私有知识`} placeholder={t`搜索飞书私有知识`} value={text} onChange={e => setText(e.target.value)} />
-        <Button size="sm" type="submit">{t`搜索`}</Button>
-      </form>
-      {(notes.error || remove.error) && <p role="alert" className={small}>{(notes.error || remove.error)?.message}</p>}
-      {!notes.error && notes.data?.Notes?.length === 0 && <p className={small}>{t`没有匹配的已审核知识。可在渠道页核对原文后收录。`}</p>}
-      {!notes.error && notes.data?.Notes?.map(n => <article key={n.NoteID} className="grid min-w-0 gap-1.5 border-t border-[var(--hairline)] py-2 [overflow-wrap:anywhere]">
-        <p className="whitespace-pre-wrap text-sm">{n.Content}</p>
-        <div className={small}>{n.Name} · {date(n.At)} · {n.Chat || n.Kind} · {n.Sender} · {n.Object} {n.Revision}</div>
-        <details className={small}><summary className="cursor-pointer">{t`核对原文片段`}</summary><p className="whitespace-pre-wrap">{n.Excerpt}</p></details>
-        <div><Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(n)}>{t`取消收录，保留原文`}</Button></div>
-      </article>)}
-    </div>}
   </details>;
 }
 

@@ -55,7 +55,7 @@ export function App() {
           <Route path="/nodes/:nodeId" component={NodeDetailPage} />
           <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
           <Route path="/models" component={ModelsPage} />
-          <Route path="/knowledge" component={KnowledgePage} />
+          <Route path="/knowledge/:recordId?" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
           <Route path="/health" component={HealthPage} />
           <Route path="/telemetry" component={TelemetryPage} />
