@@ -6,7 +6,7 @@ test.use({ entry: "domain" });
 const INSIDE = ["控制面", "数据面", "SQLite", "Web ADE", "SSE", "熔断", "Vault", "WebSocket", "lark-cli", "Schema 2.0", "OpenID", "binary not found", "alex.db"];
 
 for (const [path, ready] of [
-  ["/nodes", "接入方式"],
+  ["/nodes", "配对设备"],
   ["/models", "设备 × 执行器可用矩阵"],
   ["/channels", "连接消息渠道"],
   ["/telemetry", "持续备份"],

@@ -5,12 +5,10 @@ import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
 import { ChannelsPage } from "@/pages/ChannelsPage";
 import { ChatPage } from "@/pages/ChatPage";
-import { RepositoriesPage } from "@/pages/RepositoriesPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { MissionsPage } from "@/pages/MissionsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
-import { NodeDetailPage } from "@/pages/NodeDetailPage";
-import { NodesPage } from "@/pages/NodesPage";
+import { NodesPage, RepositoriesMoved } from "@/pages/NodesPage";
 import { ProgressPage } from "@/pages/ProgressPage";
 import { OutsidePage } from "@/pages/OutsidePage";
 import { OverviewPage } from "@/pages/OverviewPage";
@@ -40,7 +38,7 @@ export function App() {
           <Route path="/" component={OverviewPage} />
           <Route path="/progress" component={ProgressPage} />
           <Route path="/c/*?"><Panes><ChatPage /></Panes></Route>
-          <Route path="/repositories" component={RepositoriesPage} />
+          <Route path="/repositories" component={RepositoriesMoved} />
           <Route path="/projects" component={ProjectsPage} />
           <Route path="/projects/:projectId" component={ProjectsPage} />
           <Route path="/results" component={ResultsPage} />
@@ -51,8 +49,7 @@ export function App() {
           <Route path="/channels" component={ChannelsPage} />
           <Route path="/profiles" component={ProfilesPage} />
           <Route path="/profiles/:profileId" component={ProfileEditor} />
-          <Route path="/nodes" component={NodesPage} />
-          <Route path="/nodes/:nodeId" component={NodeDetailPage} />
+          <Route path="/nodes/:nodeId?" component={NodesPage} />
           <Route path="/nodes/:nodeId/sessions/:source/:sessionId" component={OutsidePage} />
           <Route path="/models" component={ModelsPage} />
           <Route path="/knowledge" component={KnowledgePage} />

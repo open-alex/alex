@@ -119,8 +119,8 @@ for (const width of [390, 1440]) {
     expect((await page.request.get(origin + "/api/v1/projects/map")).status()).toBe(401);
     await page.getByLabel("访问令牌").fill(token);
     await click("登录");
-    await expect(page).toHaveURL(origin + "/repositories");
+    await expect(page).toHaveURL(origin + "/nodes?view=repo");
     await expect(page.getByLabel("搜索仓库")).toBeVisible();
-    await expect(page.getByRole("button", {name:"扫描设备",exact:true})).toBeEnabled();
+    await expect(page.getByRole("button", {name:"扫描仓库",exact:true})).toBeEnabled();
   });
 }

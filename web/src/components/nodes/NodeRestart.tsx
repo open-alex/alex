@@ -1,34 +1,26 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Power, TerminalSquare } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { NodeInfo } from "@/api/client";
-import { hubRequest, useOwnerPage } from "@/api/webAccess";
-import { Button } from "@/components/affect/button-clean";
-import { Checkbox } from "@/components/affect/checkbox-clean";
-import { CodeBlock } from "@/components/affect/code-block-clean";
-import { Dialog } from "@/components/affect/dialog-clean";
-import { InterruptDialog, TurnRow, reread, upgrading, type Interrupt } from "./NodeUpgrade";
+import { hubRequest } from "@/api/webAccess";
+import { Button, Spinner } from "@/components/kit/button";
+import { Dialog } from "@/components/kit/dialog";
+import { CheckField } from "@/components/kit/form";
+import { Stack, Text } from "@/components/kit/layout";
+import { Code } from "@/components/kit/parts";
+import { Blocked, InterruptDialog, reread, type Interrupt } from "./NodeUpgrade";
 import { serviceCommand } from "./pairing";
 
 type Plan = { state: "ready" | "busy" | "offline" | "local" | "old" | "running"; interrupt?: Interrupt };
 
 /** 远程升级给了总台什么，勾之前要看得见。 */
 export function AllowUpdate({ checked, onChange, plainHttp = false }: { checked: boolean; onChange: (on: boolean) => void; plainHttp?: boolean }) {
-  return <Checkbox variant="card" checked={checked} onChange={(e) => onChange(e.target.checked)}
-    label={t`允许从总台远程升级`}
-    description={<>
+  return <CheckField name={t`允许从总台远程升级`} checked={checked} onChange={onChange}
+    note={<>
       {t`勾上后，你在网页上点确认，总台就能把那台设备上的 alex 程序换成它自己的那一版并重启。等于让总台决定那台设备上跑什么程序，只在你信任这个总台时勾。不勾就只能到那台设备上手动换。`}
-      {plainHttp && <span className="mt-1 block text-[var(--attention-fg)]">{t`现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。`}</span>}
+      {plainHttp && <Text block size="xs" tone="warn" className="mt-1">{t`现在的总台地址是明文 HTTP，勾了也不起作用，要换成 HTTPS 地址。`}</Text>}
     </>} />;
-}
-
-function ServiceCommand({ node }: { node: NodeInfo }) {
-  const [allowUpdate, setAllowUpdate] = useState(true);
-  return <>
-    <CodeBlock code={serviceCommand(node.ID, allowUpdate)} language="bash" wrap labels={{ copy: t`复制命令`, copied: t`已复制` }} />
-    <AllowUpdate checked={allowUpdate} onChange={setAllowUpdate} />
-  </>;
 }
 
 async function ask(id: string, action: "plan" | "restart", interrupt?: Record<string, boolean>): Promise<Plan> {
@@ -46,18 +38,18 @@ async function ask(id: string, action: "plan" | "restart", interrupt?: Record<st
 
 function explain({ state, interrupt }: Plan) {
   switch (state) {
-    case "ready": return t`节点会干净退出，再自己换一个新进程起来，通常几秒内重新连上。配对、设置和版本都不变。`;
+    case "ready": return t`只换进程，通常几秒内重新连上。配对、设置和版本都不变。`;
     case "busy": return interrupt?.offer
       ? t`这台设备还在干活。可以等它空闲，也可以现在就重启：打断在跑的，重启后在原会话里自动接着做。`
       : t`这台设备还有任务、排队或审批，等它空闲后再重启。`;
     case "local": return t`这台设备和总台是同一个进程，要重启就重启总台。`;
     case "old": return t`这台设备上的 Alex 太旧，不认重启指令。要先升级它，升级本身也会重启。`;
-    case "running": return t`这台设备正在升级或重启，进度写在它的版本下面。`;
+    case "running": return t`这台设备正在升级或重启，进度写在它的最上面。`;
     case "offline": return t`设备离线，总台够不着它，没法从这里重启。请到那台设备上运行下面的命令：在跑就核对连接，没在跑就让它起来，还会装成后台服务，不用重新配对。`;
   }
 }
 
-function RestartDialog({ node, close }: { node: NodeInfo; close: () => void }) {
+export function RestartDialog({ node, close }: { node: NodeInfo; close: () => void }) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState<Interrupt>(); // 他正看着的那份情况，确认的就是这一份
   const plan = useQuery({ queryKey: ["node-restart", node.ID], queryFn: () => ask(node.ID, "plan"), retry: false, gcTime: 0 });
@@ -78,53 +70,35 @@ function RestartDialog({ node, close }: { node: NodeInfo; close: () => void }) {
     if (now?.interrupt?.offer) setAsking(now.interrupt);
   };
   return <>
-    <Dialog open onOpenChange={(open) => { if (!open && !restart.isPending) close(); }} title={t`重启节点`} description={node.Name} width={510}
-      footer={<div className="flex flex-wrap items-center justify-end gap-2">
-        <Button variant="ghost" size="sm" disabled={restart.isPending} onClick={close}>{t`关闭`}</Button>
-        <Button variant="secondary" size="sm" icon={<RefreshCw />} disabled={restart.isPending} loading={plan.isFetching} onClick={() => { restart.reset(); void plan.refetch(); }}>{t`重新核对`}</Button>
-        {data?.state === "ready" && <Button size="sm" loading={restart.isPending} disabled={!idle} onClick={() => restart.mutate(undefined)}>{t`确认重启`}</Button>}
-        {cut?.offer && <Button size="sm" loading={restart.isPending} disabled={!idle} onClick={() => void look()}>{t`现在重启（打断后自动接着做）`}</Button>}
-      </div>}>
-      <div className="flex min-w-0 flex-col gap-3 text-[13px] leading-relaxed text-[var(--ink-2)]" data-restart-state={data?.state}>
-        {plan.isLoading && <span role="status">{t`正在核对设备…`}</span>}
-        {data && <div role="status">{explain(data)}</div>}
-        {blocks.length > 0 && <section className="flex flex-col gap-1.5" data-interrupt="blocked">
-          <p>{t`这几件要先处理，现在不能打断：`}</p>
-          <ul className="flex flex-col gap-1.5">{blocks.map((turn) => <TurnRow key={turn.id} turn={turn} />)}</ul>
-        </section>}
-        {data?.state === "offline" && <><CodeBlock code={serviceCommand(node.ID)} language="bash" wrap labels={{ copy: t`复制命令`, copied: t`已复制` }} />
-          <p className="text-[12px]">{t`允不允许远程升级，沿用它原来的设置。`}</p></>}
-        {error && <p role="alert" className="text-[var(--danger-fg)]">{error.message}</p>}
-      </div>
+    <Dialog open onOpenChange={(open) => { if (!open && !restart.isPending) close(); }} title={t`重启服务`} note={node.Name}
+      foot={<>
+        <Button variant="ghost" disabled={restart.isPending} onClick={close}>{t`关闭`}</Button>
+        <Button icon={<RefreshCw />} disabled={restart.isPending} loading={plan.isFetching} onClick={() => { restart.reset(); void plan.refetch(); }}>{t`重新核对`}</Button>
+        {data?.state === "ready" && <Button variant="primary" loading={restart.isPending} disabled={!idle} onClick={() => restart.mutate(undefined)}>{t`确认重启`}</Button>}
+        {cut?.offer && <Button variant="primary" loading={restart.isPending} disabled={!idle} onClick={() => void look()}>{t`现在重启（打断后自动接着做）`}</Button>}
+      </>}>
+      <Stack className="gap-3 empty:hidden" data-restart-state={data?.state}>
+        {plan.isLoading && <Spinner label={t`正在核对设备…`} />}
+        {data && <Text block role="status" className="leading-6">{explain(data)}</Text>}
+        <Blocked of={blocks} />
+        {data?.state === "offline" && <><Code label={t`启动命令`}>{serviceCommand(node.ID)}</Code><Text block size="xs" tone="soft">{t`允不允许远程升级，沿用它原来的设置。`}</Text></>}
+        {error && <Text block role="alert" tone="bad">{error.message}</Text>}
+      </Stack>
     </Dialog>
     {asking && <InterruptDialog restart cut={asking} name={node.Name} close={() => setAsking(undefined)} confirm={() => restart.mutate(asking)} />}
   </>;
 }
 
-function ServiceDialog({ node, close }: { node: NodeInfo; close: () => void }) {
-  return <Dialog open onOpenChange={(open) => { if (!open) close(); }} title={t`装成后台服务`} description={node.Name} width={510}
-    footer={<Button variant="ghost" size="sm" onClick={close}>{t`关闭`}</Button>}>
-    <div className="flex min-w-0 flex-col gap-3 text-[13px] leading-relaxed text-[var(--ink-2)]">
-      <p>{t`这台设备上的 Alex 是在终端里前台跑的，关掉终端就断开，重启电脑也不会自己起来。在那台设备上另开一个终端运行：`}</p>
-      <ServiceCommand node={node} />
-      <p className="text-[12px]">{t`它会停下前台那个进程，用同一份凭据接管，不用重新配对。有任务在跑时不会打断，会先告诉你。`}</p>
-    </div>
+/** 在那台设备上运行一次，就由系统守着它，也在这里决定让不让总台升级它。 */
+export function ServiceDialog({ node, close }: { node: NodeInfo; close: () => void }) {
+  const [allowUpdate, setAllowUpdate] = useState(true), terminal = node.Service === "none";
+  return <Dialog open onOpenChange={(open) => { if (!open) close(); }} title={t`后台运行和远程升级`} note={node.Name}
+    foot={<Button variant="ghost" onClick={close}>{t`关闭`}</Button>}>
+    <Text block className="leading-6">{terminal
+      ? t`这台设备上的 Alex 是在终端里前台跑的，关掉终端就断开，重启设备也不会自己起来。在那台设备上另开一个终端运行：`
+      : t`在那台设备的终端运行一次：装成后台服务，关掉终端、重启设备都照常连着。可以重复运行，用来改远程升级。`}</Text>
+    <Code label={t`装成后台服务`}>{serviceCommand(node.ID, allowUpdate)}</Code>
+    <AllowUpdate checked={allowUpdate} onChange={setAllowUpdate} />
+    <Text block size="xs" tone="soft">{t`它用同一份凭据接管原来的进程，不用重新配对。有任务在跑时不会打断，会先告诉你。`}</Text>
   </Dialog>;
-}
-
-export function NodeRestart({ node }: { node: NodeInfo }) {
-  const [open, setOpen] = useState<"restart" | "service">();
-  const owner = useOwnerPage();
-  if (!owner || node.InHub) return null;
-  const online = node.Status === "online";
-  const terminal = online && node.Service === "none";
-  return <div className="dw-restart flex flex-col items-start" onClick={(e) => e.stopPropagation()}>
-    {terminal && <div className="whitespace-normal text-[11.5px] text-[var(--attention-fg)]" data-node-service={node.Name}>{t`在终端里前台运行，关掉终端就断开。`}</div>}
-    <div className="flex flex-wrap items-center gap-x-3">
-      {terminal && <Button size="sm" variant="ghost" className="dw-secondary" aria-label={t`把 ${node.Name} 装成后台服务`} onClick={() => setOpen("service")} icon={<TerminalSquare size={14} />}>{t`装成后台服务`}</Button>}
-      {!upgrading(node) && <Button size="sm" variant="ghost" className="dw-secondary" aria-label={t`重启 ${node.Name} 的节点`} onClick={() => setOpen("restart")} icon={<Power size={14} />}>{t`重启节点`}</Button>}
-    </div>
-    {open === "restart" && <RestartDialog node={node} close={() => setOpen(undefined)} />}
-    {open === "service" && <ServiceDialog node={node} close={() => setOpen(undefined)} />}
-  </div>;
 }

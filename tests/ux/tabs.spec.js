@@ -424,18 +424,18 @@ test.describe("手机", () => {
 test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
-  const pages = [["/progress", "全部进度", "全部进度", "全部进度"], ["/results", "成果", "成果", "成果"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化"], ["/repositories", "仓库", "仓库", "仓库"],
+  const pages = [["/progress", "全部进度", "全部进度", "全部进度"], ["/results", "成果", "成果", "成果"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化"], ["/repositories", "设备", "设备", "设备", "/nodes[?]view=repo$"],
     ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "机器人档案", "机器人档案"], ["/models", "设置", "模型", "模型与执行器"], ["/health", "设置", "运行状况", "运行状况"], ["/telemetry", "设置", "可观测", "可观测与用量"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的、标签上写的对得上", async ({ page }) => {
       test.setTimeout(60_000);
       await page.setViewportSize({ width, height: 900 });
-      for (const [path, lit, name, title] of pages) {
+      for (const [path, lit, name, title, lands = path] of pages) {
         await page.goto(path);
         await expect(chosen(page), path).toHaveAttribute("title", name);
         await expect(page.getByRole("navigation", { name: "页面", exact: true }).locator("[aria-current=page]"), path).toHaveText(new RegExp("^" + lit));
         await expect(page.locator("main h1"), path).toHaveText(title);
-        await expect(page).toHaveURL(new RegExp(path));
+        await expect(page).toHaveURL(new RegExp(lands));
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path).toBeLessThanOrEqual(0);
       }
     });

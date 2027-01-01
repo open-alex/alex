@@ -18,7 +18,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       const used = join(hubHome, "scratch");
       mkdirSync(used);
       await page.goto("/repositories");
-      await page.getByRole("button", { name: "扫描设备", exact: true }).click();
+      await page.getByRole("button", { name: "扫描仓库", exact: true }).click();
       await page.getByRole("button", { name: "扫描并更新清单", exact: true }).click();
       await expect(page.getByText(/^2 个仓库 · /)).toBeVisible();
       const sent = await request.post("/api/v1/chat/send", { headers, data: { prompt: "先记一句", tier: "workhorse", cwd: used } });

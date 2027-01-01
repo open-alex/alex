@@ -44,7 +44,7 @@ export function Confirm({ open, onOpenChange, title, note, children, yes, no, da
   };
   return (
     <AlertDialog open={open} onOpenChange={turn}>
-      <AlertDialogContent {...(note ? {} : { "aria-describedby": undefined })} className="kit max-h-[calc(100dvh-48px)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[440px]!" onOpenAutoFocus={(e) => { e.preventDefault(); cancel.current?.focus(); }}>
+      <AlertDialogContent {...(note ? {} : { "aria-describedby": undefined })} className="kit flex max-h-[calc(100dvh-48px)] flex-col sm:max-w-[440px]!" onOpenAutoFocus={(e) => { e.preventDefault(); cancel.current?.focus(); }}>
         <AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle>{note && <AlertDialogDescription>{note}</AlertDialogDescription>}</AlertDialogHeader>
         <InDialog value={true}><div className="-mx-4 flex min-h-0 flex-col gap-3 overflow-y-auto px-4 text-sm empty:hidden">{children}{failed && <p role="alert" className="text-xs text-bad">{failed}</p>}</div></InDialog>
         <AlertDialogFooter>

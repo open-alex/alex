@@ -20,6 +20,7 @@ export const measure = () => {
     const walk = (e, top) => {
       if (!shown(e) || e.closest(".sr-only")) return;
       if (e.tagName === "svg") return e.querySelectorAll("path,circle,rect,line,polyline").forEach((part) => put(R(part)));
+      if (e.tagName === "IMG") return put(R(e));
       if (!top && boxed(e)) return put(R(e));
       for (const child of e.childNodes) {
         if (child.nodeType === 1) walk(child);

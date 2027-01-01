@@ -1,4 +1,4 @@
-import { openDevice } from "./node-list.js";
+import { deviceMenu, inspectDevice } from "./node-list.js";
 import { test, expect, settledPanel, capture, visit } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { execFileSync } from "node:child_process";
@@ -33,9 +33,9 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
       await useDecider(request, service);
       await page.goto("/");
       await visit(page, "设备");
-      await openDevice(page, "构建机");
-      await button(page, "名称和别名").click();
-      const dialog = page.getByRole("dialog");
+      await inspectDevice(page, "构建机");
+      await deviceMenu(page, "构建机", "名称和别名");
+      const dialog = page.getByRole("dialog", { name: "名称和别名" });
       await dialog.getByLabel("别名").fill(" 小黑, 编译那台 ");
       await settledPanel(dialog);
       await capture(page, "alias-" + entry);
@@ -62,7 +62,7 @@ for (const [entry, width] of [["local", 390], ["domain", 1440]])
 
       // 清掉别名，这个叫法就不再认得。
       await page.goto("/nodes/nod_build");
-      await button(page, "名称和别名").click();
+      await deviceMenu(page, "构建机", "名称和别名");
       await expect(dialog.getByLabel("别名")).toHaveValue("小黑、编译那台");
       await dialog.getByLabel("别名").fill("");
       await dialog.getByRole("button", { name: "保存", exact: true }).click();
