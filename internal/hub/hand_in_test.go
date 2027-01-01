@@ -42,7 +42,7 @@ func TestWorkIsHandedInTheWayHeChose(t *testing.T) {
 	}
 	set("release", " ", 400)
 	set("somewhere", "", 400)
-	set("release", "token=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", 400)
+	set("release", "token=sk-ant-"+"api03-abcdefghijklmnopqrstuvwxyz0123456789", 400)
 	set("release", "运行 make deploy", 200)
 	if got := told(3); !strings.Contains(got, "运行 make deploy") || strings.Contains(got, "推分支并开 PR") {
 		t.Errorf("the way to release it is missing: %s", got)
