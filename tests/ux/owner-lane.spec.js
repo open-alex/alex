@@ -1,7 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { count, fits as level, here, inPanel, mine, openBar, panel, place, tally, unfoldHere } from "./home.js";
 import { openTree, counts, only } from "./sidebar.js";
-import { knownGap } from "./known.js";
 import { inGroup, itemRow, nextStep, noteOf, openedItem, openItem, view } from "./items.js";
 
 // 首页、导航、事项页和对话列表说的是同一份“等你”。
@@ -229,8 +228,7 @@ for (const width of [1440, 390])
       }
       await openItem(page, "顶部标签改成浏览器那样", { view: "going", state: "wait" });
       for (const text of ["核对线上版本", "本地尚未看到指定提交"]) await expect(nextStep(page).getByText(text).first()).toBeVisible();
-      const told = await nextStep(page).innerText();
-      await knownGap("等着的事写下次什么时候查", () => expect(told).toContain("下次检查"));
+      await expect(nextStep(page), "写下次什么时候查").toContainText("下次检查");
       await fits(page);
       await capture(page, "details");
       await openItem(page, "提交之后等检查跑完接着做", { view: "done", state: "done" });

@@ -1,7 +1,6 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { count, fits, here, inPanel, openBar, panel, tally, unfoldHere } from "./home.js";
 import { choose } from "./items.js";
-import { knownGap } from "./known.js";
 import { publish } from "./publishing.js";
 
 // 总台右栏：最该先看的那件开着，别的点开才有内容和按钮，一次开一件。
@@ -140,7 +139,6 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
       await needs(page, 1);
       await openBar(page);
       await expect(turn(page, "丙：")).toBeVisible();
-      const shown = await turn(page, "丙：").getAttribute("aria-expanded");
-      await knownGap("他自己点开过一件以后，空清单再来一件不自己打开", () => expect(shown).toBe("true"));
+      await expect(turn(page, "丙："), "自己点开过别的，清单空了再来一件也打开").toHaveAttribute("aria-expanded", "true");
     });
   });

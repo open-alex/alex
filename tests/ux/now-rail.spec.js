@@ -69,9 +69,7 @@ for (const width of [1440, 390]) test.describe("要你处理 " + width, () => {
       await expect(rows.last()).toBeInViewport({ ratio: 1 });
       await expect(list.locator("[data-workspaces]")).toBeInViewport({ ratio: 1 });
     } else {
-      const small = await tooSmall(list), acts = await tooSmall(list.locator("[data-next] [data-slot=card-footer]"));
-      expect(acts, "要按的几样").toEqual([]);
-      await knownGap("手机上右栏的触摸高度", () => expect(small).toEqual([]));
+      expect(await tooSmall(list), "手指点得准").toEqual([]);
     }
 
     await button(review, "另外 41 件").click();

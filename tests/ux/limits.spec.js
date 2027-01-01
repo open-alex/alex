@@ -1,7 +1,7 @@
 import { connect, pair } from "./device.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture, visit } from "./fixture.js";
-import { answers, count, mine, openBar, place, runBy, settled } from "./home.js";
+import { answers, count, here, inPanel, mine, openBar, place, runBy, settled } from "./home.js";
 import { asks } from "./tools.js";
 import { group, inGroup, nextStep, openedItem } from "./items.js";
 
@@ -69,9 +69,9 @@ for (const { from, width, entry } of [
       if (from === "进度页") await lane.getByRole("button", { name: /整理值班手册/ }).click();
       await noNeed(page).click();
       if (from === "进度页") {
-        await expect(page.getByRole("status").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
+        await expect(page.locator(".toast").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
         await see.进度页();
-        await expect(page.locator("[data-items]")).toBeVisible();
+        await expect(page.getByText("还没有事项")).toBeVisible();
         await expect(lane.locator("[data-item]")).toHaveCount(0);
       }
       for (const where of from === "对话" ? ["对话", "时间线"] : ["时间线", "对话"]) {
@@ -145,7 +145,8 @@ test("再撞上按新的时刻再等，自己等过三回还不够用，就到�
   await expect(noNeed(page)).toHaveCount(0);
   await openBar(page);
   await expect(count(page, "needs")).toHaveCount(1);
-  await expect(page.locator("[data-owner-card] [data-progress-card]")).toContainText("已经自己等过 3 回，还是不够用");
+  await expect(inPanel(page, "stuck").locator("[data-item]")).toHaveCount(1);
+  await expect(here(page, "整理值班手册")).toContainText("已经自己等过 3 回，还是不够用");
   await expect(page.locator("main"), "执行器的原话收着").not.toContainText("[error");
   await capture(page, "three-times");
   await place(page, "整理值班手册").click();
