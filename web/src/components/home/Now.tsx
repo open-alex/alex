@@ -125,7 +125,7 @@ export function Now({ now, releases, onFollow, sheet }: { now: NowWork; releases
   }, [sought, has]);
   const total = groups.reduce((sum, g) => sum + g.items.length, 0), shown = groups.some((g) => g.items.some((it) => it.id === now.open));
   // Said where the one it is about is open, and here when that is gone.
-  const loose = (key?: string) => !shown || !!key && waiting.whose(key) !== now.open;
+  const loose = (key?: string) => !shown || ![undefined, now.open].includes(waiting.whose(key));
   const release = (r: (typeof going)[number], i: number) => <Release key={r.board + (r.commit ?? r.title) + i} it={r} of={releases} />;
   return (
     <Stack ref={box} className={sheet ? "-mx-1 pb-2" : "k-scroll-pane h-full overflow-y-auto overscroll-contain px-2 pt-2 pb-4"} data-work-panel data-now onClick={(e) => (e.target as Element).closest("a[href]") && onFollow?.()}>

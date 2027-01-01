@@ -886,6 +886,11 @@ msgstr "{hours} 小时 {0} 分钟"
 msgid "{hours} 小时额度"
 msgstr "{hours} 小时额度"
 
+#. placeholder {0}: wait.action
+#: src/lib/itemWords.ts
+msgid "{line}，然后：{0}"
+msgstr "{line}，然后：{0}"
+
 #: src/components/home/Ran.tsx
 msgid "{many} token"
 msgstr "{many} token"
@@ -1943,7 +1948,9 @@ msgstr "下次 {next}"
 msgid "下次最早 {0}"
 msgstr "下次最早 {0}"
 
+#. placeholder {0}: waitTime(op.next_check)
 #. placeholder {0}: waitTime(w.next_at)
+#: src/components/items/Next.tsx
 #: src/components/WaitContext.tsx
 msgid "下次检查 {0}"
 msgstr "下次检查 {0}"
@@ -4869,6 +4876,10 @@ msgstr "刚才的命令已经作废，不用留着。"
 #: src/components/chat/Composer.tsx
 msgid "刚才那句没有换执行器。是想让 {name} 来做吗？"
 msgstr "刚才那句没有换执行器。是想让 {name} 来做吗？"
+
+#: src/components/items/Next.tsx
+msgid "刚换过，这一下没算，请再按一次"
+msgstr "刚换过，这一下没算，请再按一次"
 
 #: src/components/TriggerDrawer.tsx
 msgid "创建"
@@ -8416,6 +8427,7 @@ msgstr "已安装的插件"
 
 #: src/components/chat/chatUtils.ts
 #: src/components/chat/FlowDialog.tsx
+#: src/components/items/Next.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/shell/twigs.ts
@@ -16368,6 +16380,7 @@ msgstr "等待 {0} 秒"
 msgid "等待 {0} 连接"
 msgstr "等待 {0} 连接"
 
+#: src/components/items/Next.tsx
 #: src/components/WaitContext.tsx
 msgid "等待下一次检查"
 msgstr "等待下一次检查"

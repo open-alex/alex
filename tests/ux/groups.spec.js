@@ -119,6 +119,7 @@ test("没答上的在“等你”里写着原因，再试一次就答到群里",
     await expect(card).toContainText("本机没有登录");
     await expect(card.getByRole("button", { name: "照这个发" })).toHaveCount(0);
     await capture(page, "failed");
+    const before = await card.getAttribute("data-row");
     await card.getByRole("button", { name: "再试一次" }).click();
     await expect.poll(() => g.said.filter((raw) => raw.includes("现在答不了")).length, { timeout: 20_000 }).toBe(2);
     const again = card.and(page.locator("[data-row]:not([data-said])")); // 又没答上，重新列出来
