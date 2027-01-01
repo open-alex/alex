@@ -1153,7 +1153,7 @@
   "已叫停": "You stopped the task",
   "已回复": "Replied",
   "已回复，没人确认做完": "Answered, not confirmed as done",
-  "已回复，结果在原对话里。": "Answered. The result is in the conversation.",
+  "已回复。": "Answered.",
   "已失效": "Expired",
   "已存在同名项目，请在该项目内识别": "A project with this name exists already. Identify from within that project",
   "已存进个人档案，共 %d 条。随时可以在[个人档案](/settings)里改，也能退回上一版。": "Saved in your profile, %d lines in all. You can change them in [your profile](/settings) at any time, or go back to the version before.",
