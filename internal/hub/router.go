@@ -246,6 +246,12 @@ func pointed(req SendRequest, places []place) (choice, why string) {
 	if id := req.quoted.ThreadID(); at(id) {
 		return decide.Say + "_" + string(id), say.T("你引用的消息在这条对话里")
 	}
+	if _, sets := goalSet(req.Prompt); sets {
+		if r := req.feishuRoute; r != nil && r.FeishuThreadID != "" && len(places) > 0 {
+			return decide.Say + "_" + string(places[0].ID), say.T("你在这条对话里定下目标")
+		}
+		return decide.New, say.T("你用 /goal 立了一个新目标")
+	}
 	// A single upload without a caption can be the screenshot that an
 	// earlier answer requested. Let the classifier see the attachment
 	// count. Never route a failed batch or several new files this way.

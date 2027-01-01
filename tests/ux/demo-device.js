@@ -23,17 +23,7 @@ if (args.includes("--no-session-persistence")) {
 }
 if (!args.at(-1).includes(plan.prompt)) throw Error("the complete request did not reach the executor");
 emit({ type: "system", subtype: "init", session_id: "example", permissionMode: "auto" });
-if (plan.goal) {
-  const peer = JSON.parse(fs.readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8")).mcpServers.alex;
-  const params = { name: "alex_owner_request", arguments: { action: "goal", goal: plan.goal, milestones: plan.milestones } };
-  const input = [["initialize", {}], ["tools/call", params]]
-    .map(([method, params], i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method, params }) + "\\n").join("");
-  require("node:child_process").execFileSync(peer.command, peer.args, { input, env: { ...process.env, ...peer.env } });
-  // Keep the real process alive until the owner stops it.
-  setTimeout(() => process.exit(1), 75000);
-} else {
-  emit({ type: "result", result: plan.reply });
-}
+emit({ type: "result", result: plan.reply });
 `;
 
 export const example = test.extend({

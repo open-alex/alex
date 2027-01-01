@@ -213,15 +213,14 @@ type NodeRegisterParams struct {
 	MakesDirs        bool                 `json:"makes_dirs,omitempty"`
 	CommittedCopies  bool                 `json:"committed_copies,omitempty"`
 	WorkdirProbe     bool                 `json:"workdir_probe,omitempty"`
-	Outsiders        bool                 `json:"outsiders,omitempty"`    // knows MethodAnswerOutsider
-	TurnRights       bool                 `json:"turn_rights,omitempty"`  // a turn may do less, or more again, than the one before it in its session
-	Forks            bool                 `json:"forks,omitempty"`        // knows DispatchCommandParams.Fork
-	BoundedWork      bool                 `json:"bounded_work,omitempty"` // enforces the restricted workspace for autonomous rounds
-	Terminal         string               `json:"terminal,omitempty"`     // TerminalsOpen or TerminalsClosed
-	Terminals        []TerminalInfo       `json:"terminals,omitempty"`    // those that are there now
-	OneTool          bool                 `json:"one_tool,omitempty"`     // keeps to DispatchCommandParams.OnlyTool
-	Desk             bool                 `json:"desk,omitempty"`         // knows DispatchCommandParams.Desk
-	Wraps            bool                 `json:"wraps,omitempty"`        // its program offers the wrap action of OwnerRequestTool
+	Outsiders        bool                 `json:"outsiders,omitempty"`   // knows MethodAnswerOutsider
+	TurnRights       bool                 `json:"turn_rights,omitempty"` // a turn may do less, or more again, than the one before it in its session
+	Forks            bool                 `json:"forks,omitempty"`       // knows DispatchCommandParams.Fork
+	Terminal         string               `json:"terminal,omitempty"`    // TerminalsOpen or TerminalsClosed
+	Terminals        []TerminalInfo       `json:"terminals,omitempty"`   // those that are there now
+	OneTool          bool                 `json:"one_tool,omitempty"`    // keeps to DispatchCommandParams.OnlyTool
+	Desk             bool                 `json:"desk,omitempty"`        // knows DispatchCommandParams.Desk
+	Wraps            bool                 `json:"wraps,omitempty"`       // its program offers the wrap action of OwnerRequestTool
 	ProtocolVersion  int                  `json:"protocol_version"`
 	NodeName         string               `json:"node_name"`
 	Labels           map[string]string    `json:"labels"`
@@ -284,7 +283,6 @@ type StagedAttachment struct {
 }
 
 type DispatchCommandParams struct {
-	BoundedWork    bool                  `json:"bounded_work,omitempty"`
 	By             string                `json:"by,omitempty"` // ByOwner or ByTask, and nothing where the Hub does not vouch for that
 	Skills         []Skill               `json:"skills,omitempty"`
 	SkillDigest    string                `json:"skill_digest,omitempty"`

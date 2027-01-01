@@ -72,7 +72,7 @@ func everyRequest(h *Hub, t *testing.T) []map[string]any {
 		t.Fatal(err)
 	}
 	return []map[string]any{
-		{"action": "goal", "goal": "把登录页交付上线"},
+		{"action": "goal", "hold": true, "goal": "把登录页交付上线"},
 		{"action": "later", "goal": "month 加 --json"},
 		{"action": "confirm_done", "generation": "gen_1"},
 		{"action": "check"},
@@ -148,7 +148,7 @@ func TestOwnerWritesWorkDownForAnotherTime(t *testing.T) {
 				id := chat(t, d.h, "给 "+cwd+" 写文档", withCC(map[string]string{"cwd": cwd})).ThreadID
 				cmd = d.next()
 				d.mac.works(cmd, "b")
-				own, _ := asks(t, d.h, cmd, map[string]any{"action": "goal", "goal": "文档写完"})["mission_id"].(string)
+				own, _ := asks(t, d.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "文档写完"})["mission_id"].(string)
 				other := notes("以后给 " + cwd + " 补测试")
 				if th := mustThread(t, d.h, id); string(th.MissionID) != own || string(other) == own {
 					t.Fatalf("%s works for %s, not %s", id, th.MissionID, own)

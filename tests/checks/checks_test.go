@@ -787,7 +787,7 @@ for helper, affected in {
     "route-width.js": {"split", "split-routes"},
     "card-width.js": {"choices", "handover", "task-pane", "wait-origin"},
     "topic-device.js": {"topic-tasks", "topic-notes", "topic-advice"},
-    "demo-device.js": {"conversation", "continue-trial", "skin"},
+    "demo-device.js": {"conversation", "skin"},
 }.items():
     picked, _ = plan(["tests/ux/" + helper])
     if picked != affected:

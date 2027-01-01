@@ -505,7 +505,7 @@ func TestAReminderCanBecomeWork(t *testing.T) {
 	for name, wants := range map[string]func(*timer, domain.MissionID){
 		"在对话里交代": func(k *timer, _ domain.MissionID) {
 			cmd := k.send("猫的事你负责到底", nil, nil)
-			k.does(cmd, "好", func() { asks(k.T, k.h, cmd, map[string]any{"action": "goal", "goal": "照顾好猫"}) })
+			k.does(cmd, "好", func() { asks(k.T, k.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "照顾好猫"}) })
 			k.does(k.due(), "该喂药了", nil)
 		},
 		"在事项页改目标": func(k *timer, mid domain.MissionID) {

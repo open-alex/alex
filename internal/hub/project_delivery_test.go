@@ -375,7 +375,7 @@ func TestOwnersGoalIsDoneWhenTheySaySo(t *testing.T) {
 			h, cmds := ownerSite(t)
 			id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "先修接口，再补文档，最后部署，你盯到底"}, viaLocal).ThreadID
 			cmd := nextDispatch(t, cmds)
-			told := asks(t, h, cmd, map[string]any{"action": "goal", "goal": "接口和文档一致", "milestones": given})["receipt"].(string)
+			told := asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "接口和文档一致", "milestones": given})["receipt"].(string)
 			mid := mustThread(t, h, id).MissionID
 			if _, revs, err := h.store.GetMission(t.Context(), mid); err != nil || !slices.Equal(revs[0].Milestones, given) {
 				t.Errorf("Alex made up what counts as done: %q %v", revs[0].Milestones, err)
@@ -504,7 +504,7 @@ func TestAfterTheGoalIsDoneByTheButton(t *testing.T) {
 	h, cmds := ownerSite(t)
 	id := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
 	cmd := nextDispatch(t, cmds)
-	mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+	mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})["mission_id"].(string))
 	changed(t, h, cmd)
 	passes(t, h, mid)
 	if code, body := confirms(t, h, mid, 1); code != http.StatusOK {

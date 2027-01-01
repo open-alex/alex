@@ -23,11 +23,10 @@ func (h *Hub) archiveReply(ctx context.Context, agent domain.AgentID, mid domain
 	if err != nil || formerly(ctx, h, binding) || !h.localProfileAllowed(ctx, th) {
 		return store.MissionMailboxItem{}, err
 	}
-	visible, _ := displayRounds([]store.MissionMailboxItem{it}, true)
-	if len(visible) == 0 || strings.TrimSpace(visible[0].Result) == "" {
+	if strings.TrimSpace(it.Result) == "" {
 		return store.MissionMailboxItem{}, nil
 	}
-	return visible[0], nil
+	return it, nil
 }
 
 // Old archives only reference a goal revision; new ones may additionally

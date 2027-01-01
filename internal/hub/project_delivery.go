@@ -210,12 +210,6 @@ func jobDue(ctx context.Context, h *Hub, mid domain.MissionID, c store.MissionCo
 	if err != nil {
 		return r, false
 	}
-	if u.Trial {
-		if c.Job.Step != "check" {
-			return protocol.ProjectResult{Status: "review", Summary: say.T("试用期间只检查改动，未提交或部署。")}, true
-		}
-		p.Finish = "verify"
-	}
 	if !ok || p.Check != c.Job.Check || p.Finish != c.Job.Finish || p.Finish != "verify" && p.Branch != c.Job.Change.Branch {
 		return protocol.ProjectResult{Status: "review", Summary: say.T("项目策略已变化，请核对收尾范围。")}, true
 	}
@@ -330,7 +324,7 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		if len(u.Half) > 0 { // he wanted to know, and has not said that it may be committed
 			u.Only, u.Hold, u.Why = false, store.HoldHalf, halfPassed(ctx, h, u)
 			c.Rest(now, now)
-			op.Tell = heldText(c, m)
+			op.Tell = heldText(ctx, h, c, m)
 			break
 		}
 		g, last, ok := mayCommit(ctx, h, mid, u)
@@ -375,7 +369,7 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		c.Evidence, u.Look = nil, true
 		q.Step = "check"
 		c.Rest(now, fresh)
-	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !u.Trial && !c.Apart && u.Revision == m.CurrentRevisionNo && mends(ctx, h, mid): // otherwise the conversation belongs to something else
+	case r.Status == "failed" && q.Step == "check" && c.Attempt < 2 && !c.Apart && u.Revision == m.CurrentRevisionNo && mends(ctx, h, mid): // otherwise the conversation belongs to something else
 		c.Attempt++
 		u.Hold, u.Why = store.HoldFailed, notYet
 		c.Phase = "repairing"
@@ -403,7 +397,7 @@ func (h *Hub) recordProjectResult(ctx context.Context, mid domain.MissionID, c s
 		}
 		q.Step = "check"
 		c.Rest(now, fresh)
-		op.Tell = heldText(c, m)
+		op.Tell = heldText(ctx, h, c, m)
 	}
 	op.State, op.Enqueue = c, next
 	if tellResult(ctx, h, mid, op) != nil {
@@ -447,11 +441,11 @@ func (h *Hub) settlePassed(ctx context.Context, c *store.MissionControl, m domai
 	case made != 0 && made != m.CurrentRevisionNo: // that says nothing about what he wants now
 		*c = store.MissionControl{Generation: c.Generation, Revision: m.CurrentRevisionNo, Uncommitted: c.Uncommitted, Thread: c.Thread, Node: c.Node, CWD: c.CWD, Harness: c.Harness}
 		return say.T("调整目标之前的改动%s。新的目标还没有开始做。", result), nil
-	case c.Uncommitted != nil && c.Uncommitted.Trial:
-		c.Detail = say.T("试用期间只检查改动，未提交或部署。")
-		return c.Detail, nil
 	case now.AuthorID != alexAuthor: // the goal is theirs, and so is the word that it is done
 		c.Detail = say.T("%s。", result)
+		if goal := pursuitOf(ctx, h, m.ID); goal.active() {
+			return say.T("%s。接着看目标还差什么。", result), nil
+		}
 		return say.T("%s。目标「%s」是否做完由你确认，在这里说做完了，或者到%s确认。", result, plainLabel(m.Title, 48), missionLink(m.ID)), nil
 	case c.LeftHalf(): // this was something else that he asked for since
 		c.Asked, c.Job, c.Evidence, c.Detail = false, nil, nil, leftInLine(ctx, h, *c)

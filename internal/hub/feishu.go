@@ -738,7 +738,7 @@ func (h *Hub) tryHandleFeishuSlashCommand(ctx context.Context, ev FeishuInboundE
 		replyMD = say.T("**Alex 飞书状态**\n- 连接状态：%s\n- 过程显示：%s\n- 在线设备：%d/%d\n- 默认档位：`%s`", wsText, procText, online, len(nodes), cfg.DefaultTier)
 
 	case "/help":
-		replyMD = say.T("**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、设备与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/new`：新开一条对话，后面可以直接写要做的事\n- `/help`：显示本帮助信息")
+		replyMD = say.T("**可用指令**\n- `/process [on|off]`：查看或切换过程卡片显示\n- `/status`：查看连接、设备与默认档位状态\n- `/stop`：停止当前正在执行的任务\n- `/new`：新开一条对话，后面可以直接写要做的事\n- `/goal 要做到什么`：立一个目标，一轮轮推到做完。`/goal` 看进度，`/goal 暂停`、`/goal 继续`\n- `/help`：显示本帮助信息")
 	}
 	return replyMD, failure
 }
@@ -951,7 +951,7 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 	if stranger || cfg.Mode == "ws" && binding == "" {
 		chatKey = domain.PrivateTrustDomain(bot.key(ev.ChatID))
 	}
-	return h.IntakeSend(ctx, SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),
+	in := SendRequest{PersonaName: persona, AssetIDs: assets, wordless: ev.wordless(),
 		by:             fromFeishu(binding),
 		ownerBinding:   binding,
 		feishuRoute:    &reply.route,
@@ -965,7 +965,13 @@ func (h *Hub) startFromFeishu(ctx context.Context, cfg domain.FeishuConfig, ev F
 		Prompt:         userText,
 		modelPrompt:    prompt,
 		ExternalMsgID:  bot.key(ev.MessageID),
-	})
+	}
+	if ev.ChatType == "p2p" && ev.MsgType == "text" {
+		if res, handled, err := goalCommand(ctx, h, in); handled {
+			return res, err
+		}
+	}
+	return h.IntakeSend(ctx, in)
 }
 
 // HandleFeishuRecall masks recalled message text in SQLite & FTS5 and broadcasts "message.recalled".

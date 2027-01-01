@@ -219,10 +219,15 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			}
 			h.labelPriorControlMessages(r.Context(), th, msgs)
 			asked, _ := h.store.ThreadApprovals(r.Context(), tid)
+			var goal *threadGoal
+			if h.ownerWorkspace(r) {
+				goal = goalOfThread(r.Context(), h, th)
+			}
 			draft := window.Draft
 			followups := followupsIn(r.Context(), h, tid)
 			payload := map[string]any{
 				"thread":              th,
+				"goal":                goal,
 				"messages":            msgs,
 				"stops":               stopsIn(r.Context(), h, tid, msgs, newer || atWork(th)),
 				"older_messages":      older,

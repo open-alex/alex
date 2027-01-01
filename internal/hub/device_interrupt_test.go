@@ -218,12 +218,6 @@ func TestWhatAnUpgradeWouldCutOff(t *testing.T) {
 			mac.ignores = true
 			pressStop(t, h, cmd.ThreadID)
 		}, why: "你已经叫停", offer: true},
-		{name: "a bounded round", tier: "bypass", then: func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
-			mac.opens(cmd)
-			if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE instructions SET item=json_set(item,'$.bounded_round',1) WHERE id=?`, cmd.CommandID); err != nil {
-				t.Fatal(err)
-			}
-		}, why: "限定轮次", offer: true},
 		{name: "the budget is used up", tier: "bypass", then: func(t *testing.T, h *Hub, mac *stopDevice, cmd protocol.DispatchCommandParams) {
 			mac.opens(cmd)
 			spendAll(t, h)

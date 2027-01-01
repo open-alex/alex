@@ -118,10 +118,11 @@ func online(ctx context.Context, h *Hub, id domain.SessionID) (bool, error) {
 }
 
 // onlyChat tells whether a turn is part of an ordinary conversation, which may use
-// the network. That the owner has something put off there does not change it. A goal
-// or a project does.
+// the network. That the owner has something put off there does not change it, nor that
+// it is pursuing a goal: that goes on with what the conversation has. Any other goal or
+// a project does.
 func onlyChat(ctx context.Context, h *Hub, th domain.Thread) bool {
-	if th.MissionID == "" {
+	if th.MissionID == "" || pursuitIn(ctx, h, th.ID) != nil {
 		return true
 	}
 	c, err := h.store.Control(ctx, th.MissionID)

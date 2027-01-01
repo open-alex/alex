@@ -355,7 +355,7 @@ func TestWhatHasAGoalOfHisWaitsForHisWord(t *testing.T) {
 			_, mid, turn := s.lined("给登录页加验证码", tc.more, func(tid domain.ThreadID) {
 				if tc.meanwhile != "" {
 					turn := s.turn(tid, tc.meanwhile)
-					asks(t, s.h, turn.cmd, map[string]any{"action": "goal", "goal": "登录改版上线"})
+					asks(t, s.h, turn.cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录改版上线"})
 					s.ends(turn, "done")
 				}
 			})

@@ -745,7 +745,7 @@ func (w *tierDesk) wakes() protocol.DispatchCommandParams {
 // goalIn has the model of this turn take on a goal.
 func (w *tierDesk) goalIn(id domain.ThreadID, cmd protocol.DispatchCommandParams) domain.MissionID {
 	w.Helper()
-	asks(w.T, w.h, cmd, map[string]any{"action": "goal", "goal": "整理日志"})
+	asks(w.T, w.h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "整理日志"})
 	w.leaves(cmd, "b")
 	return mustThread(w.T, w.h, id).MissionID
 }
@@ -990,6 +990,7 @@ func TestEveryStartOfATurnHasARow(t *testing.T) {
 		"deskPass":            "TestPassingWordsOnKeepsToTheTiers",
 		"dispatch":            "TestAgentPlansParallelWork: only read-only child and synthesis commands",
 		"startReading":        "TestTheStepsOfAMeetingReadAndNobodyJudgesThem",
+		"sendCheck":           "TestWhatLooksDoneIsCheckedBySomebodyElse: whoever checks a goal only reads",
 		"start":               "every row whose words go to a device, through Send, sendInto or sendWaitingWord",
 	}
 	rows := map[string]bool{}

@@ -148,14 +148,14 @@ func TestAssistantIdentityBackground(t *testing.T) {
 		mac.done(next)
 	})
 	t.Run("automatic continuation", func(t *testing.T) {
-		d := trialSite(t)
+		d := goalSite(t)
 		publishDescription(t, d.h, 0, true)
-		_, first := d.assign()
+		_, first := d.assign("")
 		checkDescription(t, first.PrefixBlock)
 		d.finish(first, "第一份报告核对完成，第二份还没检查。")
 		next := d.next()
-		if !next.BoundedWork || next.ThreadID != first.ThreadID {
-			t.Fatal("expected a bounded continuation")
+		if next.ThreadID != first.ThreadID {
+			t.Fatal("expected the next round")
 		}
 		checkDescription(t, next.PrefixBlock)
 		d.mac.done(next)

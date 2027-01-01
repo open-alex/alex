@@ -224,7 +224,7 @@ func awaitWord(ctx context.Context, h *Hub, mid domain.MissionID, c store.Missio
 	h.placing.Delete(heardUpTo{mid, last})
 	now := h.now()
 	c.Rest(now, now)
-	_ = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: heldText(c, m), Also: u.Threads, Now: now})
+	_ = tellResult(ctx, h, mid, store.ControlChange{State: c, Tell: heldText(ctx, h, c, m), Also: u.Threads, Now: now})
 }
 
 // saidMore reads what he says about a change that is kept back. It is committed once he

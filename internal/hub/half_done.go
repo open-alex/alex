@@ -58,7 +58,7 @@ func noteHalf(ctx context.Context, h *Hub, u *store.HalfDone, sess domain.Sessio
 			return slices.Contains(did, id) || there && slices.Contains(said, text)
 		})
 		// The button in Feishu says all that a turn was made of once more, in one sentence.
-		if d.Item.AuthorID == handoverAuthor || slices.ContainsFunc(said, ordersOn) || slices.Contains(said, strings.Join(whatHeAsked(ctx, h, u.Half), "\n\n")) {
+		if d.Item.AuthorID == handoverAuthor || d.Item.AuthorID == goalAuthor || slices.ContainsFunc(said, ordersOn) || slices.Contains(said, strings.Join(whatHeAsked(ctx, h, u.Half), "\n\n")) {
 			u.Half = nil
 		}
 		if len(u.Half) == 0 {
@@ -302,7 +302,7 @@ func nothingHalf(ctx context.Context, h *Hub, mid domain.MissionID, c store.Miss
 	}
 	u.Heard, c.Uncommitted = "", &u
 	if c.Rest(op.Now, op.Now.Add(stallInterval)); !heard {
-		op.Tell = heldText(c, m)
+		op.Tell = heldText(ctx, h, c, m)
 	}
 	op.State = c
 	_ = tellResult(ctx, h, mid, op)

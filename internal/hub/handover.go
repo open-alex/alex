@@ -20,9 +20,8 @@ import (
 	"github.com/open-alex/alex/internal/store"
 )
 
-// Alex goes through what the owner handed over, normally once per item.
-// Only an explicitly enabled local trial may extend a turn. A turn never
-// starts another piece. Record each step before it goes out.
+// Alex goes through what the owner handed over, once per item. A goal that it is to see
+// through goes on round after round, see pursue.go. A turn never starts another piece. Record each step before it goes out.
 
 const (
 	handoverAuthor = "handover" // whose instruction a step is, in the mailbox of its goal
@@ -75,9 +74,7 @@ func carryOn(ctx context.Context, h *Hub) {
 		return
 	}
 	defer h.placing.Delete(handoverLine{})
-	if h.cfg.ContinueTrial != "" {
-		advanceContinuations(ctx, h)
-	}
+	pursue(ctx, h)
 	for ctx.Err() == nil {
 		tid, c, on := goingOn(ctx, h)
 		if !on || !carryOnce(ctx, h, tid, *c.Run) {
@@ -116,9 +113,6 @@ func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun
 	}
 	var waits map[string]string
 	stuck := true
-	if h.cfg.ContinueTrial != "" && run.Why == "" && doing+otherContinuations(ctx, h, run.ID) >= handoverTurns && slices.ContainsFunc(rows, func(row HandoverRow) bool { return row.State == pieceQueued }) {
-		return false
-	}
 	if run.Why == "" && doing < handoverTurns {
 		var i int
 		if i, waits, stuck = nextPiece(ctx, h, run, rows); i >= 0 {
@@ -152,7 +146,7 @@ func carryOnce(ctx context.Context, h *Hub, tid domain.ThreadID, run coverageRun
 			return false
 		}
 	}
-	if doing == 0 && !waitingForTrial(ctx, h, run) {
+	if doing == 0 {
 		endHandover(ctx, h, tid, run.ID)
 	}
 	return false
@@ -197,9 +191,6 @@ func heardThere(ctx context.Context, h *Hub, tid domain.ThreadID) bool {
 
 // whyEnough is what ends a handover before all of it was looked at.
 func whyEnough(ctx context.Context, h *Hub, run coverageRun) string {
-	if run.Trial != "" && (!run.Proved || run.TrialJudge != trialJudge(h) || !trialAvailable(ctx, h) || !trialGrant(ctx, h, run.Trial)) {
-		return say.T("任务或授权有变化，已停止接着做。")
-	}
 	if paused, reason := h.IsBudgetPaused(ctx); paused {
 		return say.T("%s，先停在这里", reason)
 	}
@@ -375,34 +366,20 @@ func begin(ctx context.Context, h *Hub, run string, it coverageItem) bool {
 	}
 	it.Copy = lookInCopies(ctx, h, []domain.Thread{{ID: it.Thread}})[it.Thread]
 	it.Step, it.Wait, it.Halted = domain.NewID("hnd"), "", false
-	var grant domain.MessageID
-	var until time.Time
 	proved, own := false, ownDoing(ctx, h, revs[len(revs)-1], it.Thread)
 	ok, err := editPiece(ctx, h, run, key, func(r *coverageRun, now *coverageItem) bool {
 		if r.Why != "" || now.Step != was || now.Left != "" {
 			return false
 		}
 		*now, r.Idle, proved = it, time.Time{}, r.Proved && own
-		grant, until = r.Trial, r.Until
 		return true
 	})
 	if !ok || err != nil {
 		return false
 	}
 	key = it.key()
-	round := 0
-	if grant != "" {
-		if !proved || !trialAvailable(ctx, h) || trialOf(ctx, h, m.ID).active() {
-			return left(say.T("任务或授权有变化，已停止接着做。"))
-		}
-		round = 1
-	}
-	var res MissionInstructResult
-	if res, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{boundedRound: round, RequestID: it.Step, AuthorID: handoverAuthor, proved: proved, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], round > 0, it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}, it.Copy))}); err != nil {
+	if _, err = h.InstructMission(ctx, m.ID, MissionInstructRequest{RequestID: it.Step, AuthorID: handoverAuthor, proved: proved, ThreadID: it.Thread, afterCut: it.Todo == workCut, Instruction: oneRound(revs[len(revs)-1], it.Todo, leftBehind(ctx, h, HandoverRow{Mission: it.Mission, Thread: it.Thread}, it.Copy))}); err != nil {
 		return leave(err)
-	}
-	if round > 0 && res.Item.ID != "" {
-		startBatchTrial(ctx, h, m, it, grant, until, run, res.Item)
 	}
 	return true
 }
@@ -497,13 +474,9 @@ func asGoal(ctx context.Context, h *Hub, it coverageItem) (domain.MissionID, err
 // oneRound is what the model is told. It does not ask whether the goal is
 // reached: that question is the owner's. By what he tells it, and what he does not
 // want, goes along with every turn, see WorkingStateLedger.
-func oneRound(rev domain.MissionRevision, trial bool, todo, left string) string {
+func oneRound(rev domain.MissionRevision, todo, left string) string {
 	var b strings.Builder
-	limit := "只做这一轮，做完由本人看。"
-	if trial {
-		limit = "这是第一轮，由 Alex 判断是否还有下一轮。只用获准的本地文件工具，禁止自行提交。"
-	}
-	b.WriteString("本人把没完成的事交给 Alex 接着做，这是其中一件。" + limit + "\n\n目标：" + rev.Goal + "\n")
+	b.WriteString("本人把没完成的事交给 Alex 接着做，这是其中一件。只做这一轮，做完由本人看。\n\n目标：" + rev.Goal + "\n")
 	b.WriteString("现状：" + map[string]string{
 		workBroke:    "上一轮中途断了，没有做完。",
 		workCut:      "上一轮做到一半，设备断开或者重启了，不知道做到哪。先看清文件改了什么，有没有已经推送、发布、部署或者发出去的，已经做过的不要再做一遍。",
@@ -531,14 +504,11 @@ func dropStep(ctx context.Context, h *Hub, mid domain.MissionID) error {
 		return err
 	}
 	i := slices.IndexFunc(items, func(it store.MissionMailboxItem) bool { return it.Status == "pending" })
+	if i >= 0 && items[i].AuthorID == goalAuthor && !pursuitOf(ctx, h, mid).due(items[i].RequestID) {
+		return h.store.CancelStep(ctx, mid, items[i].RequestID, say.T("不再接着推"))
+	}
 	if i < 0 || items[i].AuthorID != handoverAuthor {
 		return nil
-	}
-	if step := items[i]; step.BoundedRound > 0 {
-		if i == len(items)-1 && currentStep(ctx, h, step) {
-			return nil
-		}
-		return h.store.CancelStep(ctx, mid, step.RequestID, say.T("不再接着做"))
 	}
 	_, c, on := goingOn(ctx, h)
 	why := ""
@@ -578,10 +548,6 @@ func brokeOff(c store.MissionControl, cut bool) bool {
 // mends tells whether what failed a check may still be mended for the handover it
 // was made in. What is over is over, also for a check that began before.
 func mends(ctx context.Context, h *Hub, mid domain.MissionID) bool {
-	// An unattended round cannot spawn a less restricted repair.
-	if h.cfg.ContinueTrial != "" && trialOf(ctx, h, mid).active() {
-		return false
-	}
 	_, c, on := goingOn(ctx, h)
 	if !on {
 		return true
@@ -922,12 +888,7 @@ func (v HandoverView) receipt() string {
 		}
 	}
 	head := say.T("交给我的 %d 件过了一遍，接着做了 %d 件，每件一轮。", len(v.Items), n)
-	if v.trial {
-		head = say.T("交给我的 %d 件里，接着做了 %d 件。请查看各项结果。", len(v.Items), n)
-		if v.Note != "" {
-			head = v.Note + "。" + head
-		}
-	} else if v.Note != "" {
+	if v.Note != "" {
 		head = say.T("%s。交给我的 %d 件里接着做了 %d 件，每件一轮。", v.Note, len(v.Items), n)
 	}
 	return head + "\n" + strings.TrimRight(v.sorted(nil), "\n")

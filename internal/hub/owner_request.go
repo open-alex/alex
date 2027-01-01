@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -67,7 +67,6 @@ func noteOwnerWord(ctx context.Context, h *Hub, req SendRequest, th domain.Threa
 	if req.PermissionMode == domain.PermPlan {
 		return heard, ""
 	}
-	stopContinuation(ctx, h, th.ID)
 	if err := unpause(ctx, h, th.MissionID); err != nil {
 		return heard, ""
 	}
@@ -237,6 +236,7 @@ type ownerRequestArgs struct {
 	InCopy      *bool              `json:"in_copy"`
 	Times       int                `json:"times"`
 	Everything  bool               `json:"everything"`
+	Hold        bool               `json:"hold"`
 
 	What       string           `json:"what"`
 	Cron       string           `json:"cron"`
@@ -256,6 +256,7 @@ type ownerCall struct {
 	nth  int                   // which time this is of something repeated
 	tier domain.PermissionMode // what a turn may do that is put off again, if not as much as this one
 	goOn string                // nothing had to be registered, and what the model does instead
+	own  bool                  // Alex has begun the turn by itself, see forGoal
 
 	waitNote string // renewal rules for the registered wait
 }
@@ -273,7 +274,7 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, say.Errorf("参数不对：%w", err)
 	}
 	act := map[string]func(context.Context) (store.OwnerRequest, error){
-		"parallel": c.parallel, "goal": c.goal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "work_in_copy": c.workInCopy, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
+		"parallel": c.parallel, "goal": c.goal, "pause_goal": c.pauseGoal, "later": c.later, "check": c.check, "recheck": c.recheck, "put_back": c.putBack, "work_in_copy": c.workInCopy, "confirm_done": c.confirmDone, "wait": c.wait, "extend_wait": c.extendWait, "cancel_wait": c.cancelWait, "drop": c.dropWork,
 		"take_over": c.takeOver, "create_project": c.createProject, updateProfile: c.updateProfile, "refresh_profile": c.refreshProfile,
 		"schedule": c.schedule, "cancel_schedule": c.cancelSchedule, tellWhenDone: c.tellDone,
 	}[c.q.Action]
@@ -289,6 +290,11 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 		return nil, err
 	}
 	claim := c.claim()
+	if c.turn.Entry == "" && slices.Contains(duringGoal, c.q.Action) {
+		if turn, yes := forGoal(ctx, h, th.ID, c.turn); yes {
+			c.turn, c.own, claim = turn, true, claim+"."+turn.Command
+		}
+	}
 	again := c.turn.Entry == ""
 	if again {
 		turn, due, ok := ownWake(ctx, h, c.turn)
@@ -344,11 +350,6 @@ func ownerRequest(ctx context.Context, h *Hub, sess domain.Session, th domain.Th
 			return nil, errors.Join(err, e)
 		}
 		return nil, err
-	}
-	if c.q.Action == "goal" && done.Mission != "" && c.turn.Proved && trialAvailable(ctx, h) {
-		if startGoalTrial(ctx, &c, done.Mission) {
-			done.Receipt += say.T("最多接着做 8 轮，12 小时内有效。你随时可以停下。")
-		}
 	}
 	if c.goOn != "" { // so the same sentence can still have something registered
 		if err = h.store.ReleaseOwnerRequest(ctx, c.turn.Message, claim); err == nil {
@@ -504,8 +505,8 @@ func (c *ownerCall) nobodySaid(ctx context.Context) (bool, error) {
 	return !slices.ContainsFunc(append([]string{c.sess.CWD}, c.sess.ScopeRoots...), filepath.IsAbs), nil
 }
 
-// milestones are what the owner named as proof that it is done. Alex adds none:
-// they would be read as his.
+// milestones are what shows that it is done: what the owner has named, or else what the
+// model makes of his words. He is shown them either way, and can say that they are wrong.
 func (c *ownerCall) milestones() []string {
 	var out []string
 	for _, m := range c.q.Milestones {
@@ -558,7 +559,7 @@ func (c *ownerCall) stampIsCurrent(ctx context.Context) bool {
 func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 	var none store.OwnerRequest
 	h, goal, current := c.h, strings.TrimSpace(c.q.Goal), c.stampIsCurrent(ctx)
-	if goal == "" || len(goal) > 6000 {
+	if goal == "" && c.th.MissionID == "" || len(goal) > longestGoal {
 		return none, say.Errorf("请用 goal 写明要做到什么")
 	}
 	project, _, err := c.project(ctx, false)
@@ -585,6 +586,8 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 		// What is only there for a project or for something put off has no goal yet.
 		title, made := m.Title, revs[len(revs)-1]
 		switch putOff := onlyPutOff(ctx, h, control, m.ID, made.Goal); {
+		case goal == "" && (putOff || say.Is(m.Ledger.Objective, projectSetupGoal) || made.AuthorID == alexAuthor):
+			return none, say.Errorf("请用 goal 写明要做到什么")
 		case putOff:
 			title = shorten(goal, 48)
 		case say.Is(m.Ledger.Objective, projectSetupGoal):
@@ -600,7 +603,17 @@ func (c *ownerCall) goal(ctx context.Context) (store.OwnerRequest, error) {
 			if err := moreThanAReminder(ctx, h, m.ID); err != nil {
 				return none, err
 			}
-			return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已经在推进事项「%s」，继续按它的目标做。查看或调整在%s。", plainLabel(m.Title, 48), missionLink(m.ID))}, nil
+			// Only he changes what it is measured by. A round by itself just fills in what is missing.
+			if len(milestones) > 0 && !slices.Equal(milestones, made.Milestones) && (len(made.Milestones) == 0 || !c.own) {
+				if err = h.store.SetGoal(ctx, m.ID, "", made.Goal, milestones, say.T("列出完成标准"), waits != ""); err != nil {
+					return none, err
+				}
+				if err = c.standsAnew(ctx, m.ID, current); err != nil {
+					return none, err
+				}
+				return store.OwnerRequest{Mission: m.ID, Receipt: say.T("「%s」的完成标准：%s。%s不对就直接说，或者到%s改。", plainLabel(m.Title, 48), numbered(milestones), c.resumeGoal(ctx, m.ID), missionLink(m.ID))}, nil
+			}
+			return store.OwnerRequest{Mission: m.ID, Receipt: say.T("这条对话已经在推进事项「%s」，继续按它的目标做。%s查看或调整在%s。", plainLabel(m.Title, 48), c.resumeGoal(ctx, m.ID), missionLink(m.ID))}, nil
 		}
 		if err = h.store.SetGoal(ctx, m.ID, title, goal, milestones, say.T("本人定下目标"), waits != ""); err != nil {
 			return none, err
@@ -680,11 +693,55 @@ func (c *ownerCall) taken(ctx context.Context, goal string, milestones []string,
 	if err := c.setIn(ctx, mid); err != nil {
 		return store.OwnerRequest{}, err
 	}
-	receipt := say.T("已接手目标「%s」。是否做完由你确认。进度记在%s，可以在那里修改或归档。", inFull(goal), missionLink(mid))
+	goesOn := c.resumeGoal(ctx, mid)
+	receipt := say.T("已接手目标「%s」。%s是否做完由你确认。进度记在%s，可以在那里修改或归档。", inFull(goal), goesOn, missionLink(mid))
 	if len(milestones) > 0 {
-		receipt = say.T("已接手目标「%s」。完成标准是：%s。进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), missionLink(mid))
+		receipt = say.T("已接手目标「%s」。完成标准是：%s。%s进度记在%s，可以在那里修改或归档。", inFull(goal), inFull(strings.Join(milestones, say.T("；"))), goesOn, missionLink(mid))
 	}
 	return store.OwnerRequest{Mission: mid, Receipt: andThen(receipt, still)}, nil
+}
+
+// resumeGoal has the goal seen through from this turn on, unless he only wants it set, and says so.
+func (c *ownerCall) resumeGoal(ctx context.Context, mid domain.MissionID) string {
+	if c.q.Hold {
+		pausePursuit(ctx, c.h, mid, say.T("你说先不开工。"))
+		return say.T("先不开工，要开始时说一声。")
+	}
+	if !c.own && !beginPursuit(ctx, c.h, aim{Mission: mid, Thread: c.th.ID, Word: c.turn.Message, Tier: c.sess.PermissionMode, Proved: c.turn.Proved}) {
+		return ""
+	}
+	return say.T("Alex 会一轮轮推到做完，或者要你定的时候。中途可以随时补话，说「停下」才停。")
+}
+
+// pauseGoal keeps it from being gone on with by itself. It stays as it is.
+func (c *ownerCall) pauseGoal(ctx context.Context) (store.OwnerRequest, error) {
+	if !pausePursuit(ctx, c.h, c.th.MissionID, say.T("你说先不推了。")) {
+		return store.OwnerRequest{}, say.Errorf("这条对话没有正在自动推进的目标。是别的在等的事，用 cancel_wait")
+	}
+	return store.OwnerRequest{Mission: c.th.MissionID, Receipt: say.T("目标先不推了，做过的都留着。要接着推，说一声，或者点「继续」。")}, nil
+}
+
+// standsAnew has the running turn work for the goal as it reads now.
+func (c *ownerCall) standsAnew(ctx context.Context, mid domain.MissionID, current bool) error {
+	if current && c.turn.Scope != "" {
+		stamp, err := c.stamp(ctx, mid)
+		if err == nil && stamp != "" {
+			err = c.h.store.StampTurn(ctx, c.turn, stamp)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	c.h.trackMissionTurn(ctx, c.th, c.sess)
+	return c.setIn(ctx, mid)
+}
+
+func numbered(names []string) string {
+	var out []string
+	for i, name := range names {
+		out = append(out, fmt.Sprintf("%d. %s", i+1, strings.TrimRight(inOneLine(name), "。；;")))
+	}
+	return inFull(strings.Join(out, say.T("；")))
 }
 
 // setIn keeps the least tier a goal was set in, or told once more to go on with.

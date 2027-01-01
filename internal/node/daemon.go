@@ -448,7 +448,6 @@ func (d *Daemon) connectOnce(ctx context.Context) error {
 		Resources:        resources(),
 		ManagedVersion:   protocol.ManagedTextResources, ManagedCodex: d.grant != nil,
 		Forks:            true,
-		BoundedWork:      d.grant != nil || d.cfg.Adapters[domain.HarnessFake] != nil,
 		OneTool:          true,
 		Terminal:         d.terminalAccess(),
 		Terminals:        d.liveTerminals(),
@@ -899,10 +898,6 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 		unsent(domain.ErrNotRun, protocol.ScrubReport(fmt.Sprintf("unsupported harness %q on node %s", p.Harness, d.cfg.NodeName)))
 		return
 	}
-	if p.BoundedWork && !d.mayContinue(p) {
-		unsent(domain.ErrNotRun, "This device cannot enforce bounded work.")
-		return
-	}
 	box := d // whose limits hold for this turn
 	if p.OnlyTool == protocol.HistoryTool {
 		var err error
@@ -1147,9 +1142,6 @@ func (d *Daemon) execDispatch(ctx, fetching context.Context, p protocol.Dispatch
 	socket, err := StartUDSServer(ctx, path, func(ctx context.Context, r protocol.MCPProxyRequest) protocol.MCPProxyResponse {
 		if r.SessionID != sid {
 			return protocol.MCPProxyResponse{Reason: "socket session mismatch"}
-		}
-		if p.BoundedWork {
-			return protocol.MCPProxyResponse{Reason: "External tools are unavailable for bounded work."}
 		}
 		if p.OnlyTool != "" && r.ToolName != p.OnlyTool {
 			return protocol.MCPProxyResponse{Reason: "this turn may only use " + p.OnlyTool}

@@ -860,7 +860,7 @@ func (h *Hub) settleIdleTurn(ctx context.Context, mid domain.MissionID, c store.
 			if e != nil {
 				return false
 			}
-			op.Tell, op.Also = heldText(c, m), u.Threads
+			op.Tell, op.Also = heldText(ctx, h, c, m), u.Threads
 		}
 		op.State = c
 		return tellResult(ctx, h, mid, op) == nil

@@ -314,7 +314,7 @@ func eachOfHisWords(t *testing.T, goal bool) {
 	first := mac.dispatched(1)
 	asks(t, h, first, await)
 	if goal {
-		asks(t, h, first, map[string]any{"action": "goal", "goal": "能发版"})
+		asks(t, h, first, map[string]any{"action": "goal", "hold": true, "goal": "能发版"})
 	}
 	if !say("再把手册理一遍，也告诉我", tid).Held {
 		t.Fatal("it does not wait")
@@ -473,13 +473,13 @@ func TestDoneComesWhileTheGoalIsOpen(t *testing.T) {
 		}},
 		{"with a goal", func(r *awayRig, feishu bool) SendResult {
 			res := r.speaks(feishu, "", "把登录页的测试修好，做完告诉我")
-			r.asks(res, map[string]any{"action": "goal", "goal": "登录页的测试全部通过"})
+			r.asks(res, map[string]any{"action": "goal", "hold": true, "goal": "登录页的测试全部通过"})
 			r.asks(res, tell)
 			return res
 		}},
 		{"where there is a goal", func(r *awayRig, feishu bool) SendResult {
 			res := r.speaks(feishu, "", "把登录页负责到底")
-			r.asks(res, map[string]any{"action": "goal", "goal": "登录页上线"})
+			r.asks(res, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})
 			r.answers(res, "先做到这里。")
 			r.later(2, time.Minute)
 			res = r.speaks(feishu, res.ThreadID, "把测试跑一遍，跑完告诉我")
@@ -554,7 +554,7 @@ func TestDoneIsAboutThoseWords(t *testing.T) {
 				r.private(!feishu)
 				res := r.speaks(feishu, "", "把登录页负责到底")
 				if goal {
-					r.asks(res, map[string]any{"action": "goal", "goal": "登录页上线"})
+					r.asks(res, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})
 				}
 				r.answers(res, "先做到这里。")
 				r.later(2, time.Minute)
@@ -613,7 +613,7 @@ func TestDoneWaitsForTheCheck(t *testing.T) {
 				} else {
 					res = speak(t, r.h, "/api/v1/intake/send", map[string]string{"prompt": "把登录页的测试修好，做完告诉我"}, viaLocal)
 				}
-				r.asks(res, map[string]any{"action": "goal", "goal": "登录页的测试全部通过"})
+				r.asks(res, map[string]any{"action": "goal", "hold": true, "goal": "登录页的测试全部通过"})
 				r.asks(res, map[string]any{"action": "tell_when_done"})
 				mid := mustThread(t, r.h, res.ThreadID).MissionID
 				changed := func(res SendResult, before, after, text string) {

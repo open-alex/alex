@@ -160,12 +160,6 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 			h.bus.Publish("node.updated", map[string]any{"node_id": sess.NodeID})
 		}
 	}
-	limitedTrial := st == domain.SessionPausedQuota && trialTurn(ctx, h, th.MissionID, commandID(meta.ID, meta.Command))
-	if h.cfg.ContinueTrial != "" && (limitedTrial || broke.class == domain.ErrNotRun || broke.class == domain.ErrPolicyBlocked) {
-		if r := trialOf(ctx, h, th.MissionID); r.active() && r.Thread == th.ID {
-			r.finish(ctx, h, trialStopped, say.T("这台设备不能继续执行，请核对执行记录。"))
-		}
-	}
 	// Checkpoint only successful deliveries, before a subsequent Send
 	// can see this session as reusable. Never persist the prompt body here.
 	h.mu.Lock()
@@ -198,7 +192,7 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 	delete(h.turnPrompt, sess.ID)
 	h.mu.Unlock()
 	// If somebody else may go on with it, the conversation has not come to an end yet.
-	elsewhere := broke.class.Elsewhere() && !broke.copyPending && !trialTurn(ctx, h, th.MissionID, commandID(meta.ID, meta.Command))
+	elsewhere := broke.class.Elsewhere() && !broke.copyPending
 	open := elsewhere && mayReplace(ctx, h, sess, savedPrompt, broke.class) && meta.ID == savedPrompt.missionItemID && (meta.ID == "" || mayRelayMission(ctx, h, th, sess, meta.ID, savedPrompt))
 	if !open {
 		_ = h.store.UpdateThreadState(ctx, sess.ID, domain.SlotReleased, thStatus)
@@ -237,10 +231,13 @@ func (h *Hub) finishTurn(ctx context.Context, ev protocol.NodeEventParams, th do
 		}
 		if stopNotice != "" {
 			outcome, missionErrMsg, cardState = "interrupted", "", feishu.TurnStateCanceled
-		} else if limitedTrial || broke.copyPending {
+		} else if broke.copyPending {
 			waits = false
 		} else if ended, waits, err = waitForQuota(ctx, h, th, sess, commandID(meta.ID, meta.Command), broke, savedPrompt, alone); err != nil {
 			return err
+		}
+		if stopNotice == "" && !waits {
+			outOfQuota(ctx, h, th.ID, commandID(meta.ID, meta.Command), broke.resets)
 		}
 	}
 	if err := h.noteTurnEnded(ctx, sess.ID, ev.EventType == protocol.EventSessionCompleted); err != nil {

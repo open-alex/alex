@@ -51,7 +51,7 @@ func canBeginApart(ctx context.Context, h *Hub, f store.Followup, th domain.Thre
 func ordinary(f store.Followup, req SendRequest) bool {
 	return !f.AutoApart && f.Again == "" && !f.Narrower && !f.Instead && !f.Now && req.firing == nil && req.controlNotice == "" &&
 		req.onlyTool == "" && !req.chose && req.asked == "" && req.missionItemID == "" && !req.coordinator && !req.settles &&
-		!req.boundedWork && req.by.Name != itself && !req.by.Helps && req.Recognition == nil && req.Replaces == ""
+		req.by.Name != itself && !req.by.Helps && req.Recognition == nil && req.Replaces == ""
 }
 
 // sayNow only attempts a steer. Never convert refusal into interruption.

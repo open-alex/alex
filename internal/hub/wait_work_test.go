@@ -47,7 +47,7 @@ func (r *afterRig) after(first domain.ThreadID, prompt, then string) SendResult 
 func (r *afterRig) goal(prompt, goal string) (SendResult, domain.MissionID) {
 	r.Helper()
 	at := r.begins(prompt)
-	return at, domain.MissionID(r.mustRequest(at, map[string]any{"action": "goal", "goal": goal})["mission_id"].(string))
+	return at, domain.MissionID(r.mustRequest(at, map[string]any{"action": "goal", "hold": true, "goal": goal})["mission_id"].(string))
 }
 
 // polls lets some time go by with Alex looking after what waits.
@@ -356,7 +356,7 @@ func TestWorkBeginsBeforeTheOwnerConfirms(t *testing.T) {
 		h, cmds := ownerSite(t)
 		newOnWeb(viaDomain)(t, h, "", "登录页你盯到上线")
 		one := nextDispatch(t, cmds)
-		mid := domain.MissionID(asks(t, h, one, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+		mid := domain.MissionID(asks(t, h, one, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})["mission_id"].(string))
 		edited(t, h, one, "b", "c")
 		_, cmd, _ := waits(t, h, cmds, "登录页做完再发新版", map[string]any{"until": "mission", "mission_id": mid, "then": "发新版"})
 		finishReply(t, h, cmd)

@@ -1,55 +1,51 @@
 import { t } from "@lingui/core/macro";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type MissionDetail, type RoundReceipt } from "@/api/client";
+import { Pause, Play } from "lucide-react";
+import type { MissionDetail, RoundReceipt } from "@/api/client";
 import { Button, Go } from "@/components/kit/button";
 import { Stack, Text } from "@/components/kit/layout";
 import { Sec } from "@/components/kit/page";
-import { Mark, Row } from "@/components/kit/parts";
+import { Mark, Menu, Row } from "@/components/kit/parts";
 import { locale } from "@/i18n";
+import { ROUNDS, standing, underWay, useSteer } from "./usePursuit";
 
-function decision(value: string) {
-  switch (value) {
-    case "done": return t`已给出结果`;
-    case "go_on": return t`还有内容要核对，继续下一轮`;
-    case "ask_owner": return t`需要你答复`;
-    case "stuck": return t`暂时无法继续`;
-    default: return t`未能确认进展`;
+function decision(r: RoundReceipt) {
+  if (r.failed_turn) return t`这一轮没做完`;
+  switch (r.decision) {
+    case "ask_owner": return t`停下来问你`;
+    case "stuck": return t`说做不下去了`;
+    case "done": return t`说做完了`;
+    default: return "";
   }
 }
-const roundFacts = (r: RoundReceipt) => [
-  r.failed_turn && t`本轮未成功`, r.files_changed > 0 && t`改动 ${r.files_changed} 个文件`, r.commands_ok > 0 && t`命令成功 ${r.commands_ok} 次`, r.commands_failed > 0 && t`命令未成功 ${r.commands_failed} 次`,
-  r.check === "passed" && t`独立检查通过`, r.check === "failed" && t`独立检查未通过`, !r.progress && t`没有新增执行证据`,
+const facts = (r: RoundReceipt) => [
+  decision(r), !!r.missing?.length && t`还差第 ${r.missing.join(t`、`)} 条`, r.files_changed > 0 && t`改动 ${r.files_changed} 个文件`, r.commands_ok > 0 && t`命令成功 ${r.commands_ok} 次`, r.commands_failed > 0 && t`命令未成功 ${r.commands_failed} 次`,
+  r.check === "passed" && t`独立检查通过`, r.check === "failed" && t`独立检查未通过`, r.own && !r.progress && !r.failed_turn && t`没有新进展`,
 ].filter(Boolean).join(" · ");
 
-/** It goes on by itself for a few rounds. What each of them decided, and on what grounds. Only what he ticks off himself counts as accepted. */
-export function Rounds({ data }: { data: MissionDetail }) {
-  const qc = useQueryClient(), { mission, continuation: record } = data;
-  const stop = useMutation({
-    mutationFn: ({ thread_id, id }: NonNullable<MissionDetail["continuation"]>) => api.stopContinuation(thread_id, id),
-    onSettled: () => Promise.all([["mission", mission.ID], ["progress"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
-  });
-  if (!record) return null;
-  const { round, limit, until, evidence, thread_id: thread, reason, state } = record, historical = record.historical || record.revision !== mission.CurrentRevisionNo || mission.Status !== "active";
-  const active = state === "working" || state === "ready", waiting = !historical && !active && state === "done", outstanding = evidence.at(-1)?.round !== round;
-  const pending = data.revisions?.find((r) => r.RevisionNo === record.revision)?.Milestones?.filter((_, i) => !data.workspace.checked?.includes(i)) ?? [];
-  const status = historical ? t`历史记录` : waiting ? t`待你验收` : state === "ready" ? t`等待下一轮` : active ? t`正在推进` : state === "stopped" ? t`已停止续轮` : decision(state);
-  const context = historical ? t`这是第 ${record.revision} 版目标的记录，不代表当前进展。` : reason || (state === "ready" ? t`上轮还有内容要核对，正在等执行位置。` : t`本轮结束后会核对结果，再决定是否继续。`);
+/** It goes on by itself, round after round. What came of each, as Alex has it on record. Only what he ticks off himself counts as accepted. */
+export function Rounds({ data, mine }: { data: MissionDetail; mine: boolean }) {
+  const p = data.pursuit, steer = useSteer(data.mission.ID, p?.thread_id ?? "");
+  if (!p) return null;
+  const { round, limit, until, thread_id: thread } = p, going = underWay(p), at = standing(p), rounds = p.rounds ?? [], open = going && rounds.at(-1)?.round !== round;
+  const why = p.historical ? undefined : p.reason || (p.state === "pursuing" ? t`这一轮做完就核对还差什么，差就接着做下一轮。` : p.state === "holding" ? t`好了自动接上。` : undefined);
   return (
-    <Stack data-rounds>
-      <Sec name={t`自动推进`} note={t`第 ${round} 轮，最多 ${limit} 轮`} acts={record.can_stop && active && !historical && <Button disabled={stop.isPending} loading={stop.isPending} onClick={() => stop.mutate(record)}>{t`停止自动推进`}</Button>}>
-        <Row title={status} lead={<Mark {...active && !historical ? { tone: "live" as const } : waiting || state === "ask_owner" && !historical ? { tone: "warn" as const } : { tone: "calm" as const, dashed: true }} />}
-          note={<Stack className="gap-0.5"><Text size="xs" tone="soft" role="status">{context}</Text>{active && !historical && <Text size="xs" tone="faint">{t`只在 ${new Date(until).toLocaleString(locale)} 前安排下一轮。停止后，已写入的文件会保留。`}</Text>}{stop.error && <Text size="xs" tone="bad" role="alert">{stop.error.message}</Text>}</Stack>}
-          control={[<Go key="o" variant="secondary" to={"/c/" + thread}>{state === "ask_owner" && !historical ? t`到原对话答复` : t`打开原对话`}</Go>]} />
-        {evidence.map((r) => {
-          const facts = roundFacts(r);
+    <Stack data-rounds={p.state}>
+      <Sec name={t`自动推进`} note={t`第 ${round} 轮`} acts={mine && !p.historical && p.state !== "reached" && <>
+        <Menu label={t`多少轮问我一次`} trigger={<Button variant="ghost">{t`满 ${limit} 轮问我`}</Button>} items={ROUNDS.map((n) => ({ label: t`每 ${n} 轮问我一次`, checked: p.every === n, onSelect: () => steer.mutate({ action: "every", every: n }) }))} />
+        <Button icon={going ? <Pause /> : <Play />} loading={steer.isPending} onClick={() => steer.mutate({ action: going ? "pause" : "resume" })}>{going ? t`暂停` : t`继续`}</Button>
+      </>}>
+        <Row title={at.word} lead={<Mark {...at} />}
+          note={<Stack className="gap-0.5">{why && <Text size="xs" tone="soft" role="status">{why}</Text>}{going && <Text size="xs" tone="faint">{t`做到 ${new Date(until).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 还没完，也会先问你。`}</Text>}{steer.error && <Text size="xs" tone="bad" role="alert">{steer.error.message}</Text>}</Stack>}
+          control={[<Go key="o" variant="secondary" to={"/c/" + thread}>{p.state === "asking" ? t`到对话里说` : t`打开对话`}</Go>]} />
+        {open && <Row title={t`第 ${round} 轮`} hooks={{ "data-round": round }} lead={<Mark tone="live" />} note={p.state === "holding" ? t`还没开始` : t`正在做`} />}
+        {[...rounds].reverse().map((r, n) => {
+          const line = facts(r), word = !r.own && n < rounds.length - 1; // what he said in between is no round
           return (
-            <Row key={r.round} title={t`第 ${r.round} 轮`} hooks={{ "data-round": r.round }} lead={<Mark tone="calm" />}
-              note={<Stack className="gap-0.5"><Text size="xs" tone="soft">{r.decision === "go_on" && r.round === round && !active ? t`仍有内容待核对` : decision(r.decision)}</Text>{r.summary && <Text size="xs" tone="soft" className="whitespace-pre-wrap">{r.summary}</Text>}{facts && <Text size="xs" tone="faint">{facts}</Text>}</Stack>}
-              control={[r.reply_id && <Go variant="secondary" to={`/c/${thread}?reply=${encodeURIComponent(r.reply_id)}`}>{t`查看本轮答复`}</Go>]} />
+            <Row key={`${r.round}-${n}`} title={word ? t`你补的一句` : t`第 ${r.round} 轮`} hooks={word ? { "data-word": r.round } : { "data-round": r.round }} lead={<Mark {...word && !r.failed_turn ? { tone: "calm", dashed: true } : r.failed_turn ? { tone: "bad" } : r.progress ? { tone: "good", value: 1 } : { tone: "calm" }} />}
+              note={<Stack className="gap-0.5">{r.summary && <Text size="xs" tone="soft" className="whitespace-pre-wrap">{r.summary}</Text>}{line && <Text size="xs" tone="faint">{line}</Text>}</Stack>}
+              control={[r.reply_id && <Go variant="secondary" to={`/c/${thread}?reply=${encodeURIComponent(r.reply_id)}`}>{t`看回答`}</Go>]} />
           );
         })}
-        {outstanding && <Row title={t`第 ${round} 轮`} hooks={{ "data-round": round }} lead={<Mark {...active && !historical ? { tone: "live" as const } : { tone: "calm" as const, dashed: true }} />} note={active && !historical ? t`等本轮执行结果` : t`本轮没有核验记录`} />}
-        {!historical && pending.length > 0 && <Row title={t`待本人核对的验收条件`} note={<Text size="xs" tone="soft" className="whitespace-pre-wrap">{pending.join("\n")}</Text>} lead={<Mark tone="warn" />} />}
       </Sec>
     </Stack>
   );

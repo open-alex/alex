@@ -37,6 +37,7 @@ type Report struct {
 	Goal   string   `json:"goal"`
 	Limits []string `json:"limits,omitempty"`
 	Wanted []string `json:"done_when,omitempty"`
+	Proof  []string `json:"evidence_on_record,omitempty"` // by the number in done_when
 	Reply  string   `json:"latest_reply"`
 	Facts  Facts    `json:"recorded_facts"`
 }

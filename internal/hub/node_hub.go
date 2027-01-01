@@ -47,7 +47,6 @@ type nodeConn struct {
 	turnRights      bool
 	outsiders       bool
 	forks           bool
-	boundedWork     bool
 	oneTool         bool
 	terminal        string // see protocol.TerminalsOpen
 	desk            bool
@@ -300,7 +299,6 @@ func (nh *NodeHub) finishRegistration(ctx context.Context, nc *nodeConn, p proto
 	nc.makesDirs = p.MakesDirs
 	nc.outsiders = p.Outsiders
 	nc.forks = p.Forks
-	nc.boundedWork = p.BoundedWork
 	nc.oneTool = p.OneTool
 	nc.terminal = p.Terminal
 	nh.terminals.registered(nodeID, p.Terminals)
@@ -951,7 +949,6 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	managed := ok && nc.managedCodex
 	extended := managed && nc.managedVersion >= 2
 	committed := ok && nc.committedCopies
-	bounded := ok && nc.boundedWork
 	full := managed && nc.fullAccess[p.Harness]
 	canRead := nc.canReadApart(p.Harness, p.SkillDigest != "")
 	textResources := managed && nc.managedVersion >= protocol.ManagedTextResources
@@ -961,7 +958,7 @@ func (nh *NodeHub) sendMethod(ctx context.Context, nodeID domain.NodeID, id, met
 	}
 	// A native resume into a newly created copy also needs the device
 	// that can change the executor's working directory.
-	if isDispatch && (p.BoundedWork && !bounded || (p.FromCommit || p.WorktreeMode == "auto" && p.ResumeRef != "") && !committed) {
+	if isDispatch && ((p.FromCommit || p.WorktreeMode == "auto" && p.ResumeRef != "") && !committed) {
 		return errOldDevice
 	}
 	// Use the precise connection about to receive the command. It can

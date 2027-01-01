@@ -51,6 +51,7 @@ type ProgressItem struct {
 
 	// What it takes to close a goal that waits for the owner's word: the version
 	// of it he saw, and what he named as proof that it is done.
+	Goal     *goalBrief       `json:"goal,omitempty"` // it is being pursued, see pursue.go
 	Revision int              `json:"revision,omitempty"`
 	Criteria []string         `json:"criteria,omitempty"`
 	Checked  []int            `json:"checked,omitempty"`
@@ -361,8 +362,14 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		if it := box.Latest; !stuck && it != nil && it.Status == "failed" && it.SessionID == "" && !c.Since.After(settledAt(*it)) {
 			last, stuck = neverSent(ctx, h, *it), true
 		}
-		trial := recentTrial(ctx, h, m)
+		goal, criteria := pursuitNow(ctx, h, m), []store.MilestoneItem(nil)
+		if goal != nil {
+			criteria = criteriaOf(ctx, h, m.ID)
+			r.Goal = &goalBrief{State: goal.State, Round: goal.Round, Limit: goal.Limit, Met: len(criteria) - len(missingOf(criteria)), Total: len(criteria)}
+		}
 		active := running[m.ID].ID != ""
+		_, changeHis := changeIsHis(c)
+		rests := goal != nil && !goal.active() && !active && !c.Uncommitted.Open() && c.WaitID == "" && box.Queued == nil && box.Running == nil
 		calledOff := c.Asked && c.Phase == "review" && c.Job == nil && c.WaitID == "" && box.Queued == nil && !c.Uncommitted.Open()
 		if calledOff && active {
 			r.Detail = ""
@@ -420,12 +427,17 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			}
 			r.Detail += say.T("想接着做，在原对话里说一声。")
 			p.Owner = append(p.Owner, r)
-		case trial.active():
-			r.Thread = trial.Thread
-			if !r.Checking && r.Phase != "offline" {
-				r.Phase, r.Detail = "working", say.T("按你的交代接着做，第 %d 轮，最多 8 轮。", trial.Round)
+		case goal.active() && !goal.His && !changeHis && !changeGoesOn(c) && c.WaitID == "":
+			r.Thread = goal.Thread
+			if detail := r.Detail; !r.Checking && r.Phase != "offline" {
+				if r.Phase, r.Detail = "working", goal.words(criteria); c.Uncommitted.Open() {
+					r.Detail += " · " + detail
+				}
 			}
 			p.Doing = append(p.Doing, r)
+		case rests && goal.State == goalAsks && !awaitsWord(ctx, h, m, c):
+			r.Thread, r.Phase, r.Generation, r.Detail = goal.Thread, "review", "", goal.Reason
+			p.Owner = append(p.Owner, r)
 		case stuck && last.waits && !active:
 			if !rung || last.limit {
 				r.Detail = last.Detail
@@ -436,15 +448,13 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case rung && !stuck:
 			r.Phase, r.Generation = "review", ""
 			p.Owner = append(p.Owner, r)
-		case trial != nil && !active && !c.Uncommitted.Open() && c.WaitID == "" && box.Queued == nil && box.Running == nil:
-			if trial.complete() {
-				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, say.T("已给出结果")))
-			} else {
-				r.Phase, r.Detail = "review", trial.Reason
-				p.Owner = append(p.Owner, r)
-			}
 		case awaitsWord(ctx, h, m, c):
 			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, reached(ctx, h, c)))
+		case rests && goal.State == goalMet:
+			p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, say.T("推到第 %d 轮，看起来做完了", goal.Round)))
+		case rests:
+			r.Phase, r.Generation, r.Detail = "idle", "", say.T("目标已暂停 · %s", goal.words(criteria))
+			p.Idle = append(p.Idle, r)
 		case calledOff && !active && c.LeftHalf():
 			p.Owner = append(p.Owner, r)
 		case calledOff && !active: // there was a wait, and the owner no longer wants it
@@ -491,6 +501,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 		case stoppedByOwner(ctx, h, r.Thread, current):
 			r.Phase, r.Detail = "idle", say.T("你停止了上一轮，还没有安排下一步。")
 			p.Idle = append(p.Idle, r)
+		case goal.active() && goal.His && !active:
+			r.Thread, r.Phase, r.Generation, r.Detail = goal.Thread, "review", "", goal.Reason
+			p.Owner = append(p.Owner, r)
 		case !c.LeftHalf() && c.Job == nil && len(c.Evidence) == 0 && (c.AskAt.IsZero() || c.Phase == "working") && onlyReplied(ctx, h, r.Thread, current):
 			if awaited[m.ID] { // the next one starts from it, and nobody but the owner can tell whether it may
 				p.Owner = append(p.Owner, askWhetherDone(ctx, h, m, r, current, say.T("已收到回复，没有独立检查过")))

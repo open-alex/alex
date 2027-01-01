@@ -169,7 +169,7 @@ const REQUIRED = {
   "assistant-identity.spec.js": 2,
   "split.spec.js": 2,
   "topic-advice.spec.js": 3,
-  "continue-trial.spec.js": 4,
+  "continue-trial.spec.js": 3,
   "portable-settings.spec.js": 4,
   "csv-attachments.spec.js": 2,
   "thread-unread.spec.js": 3,

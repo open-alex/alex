@@ -55,8 +55,8 @@ func interrupt(ctx context.Context, h *Hub, tid domain.ThreadID, reason string) 
 		} else if stopped {
 			off += say.T("已请求停止分工，不再汇总")
 		}
-		if stopContinuation(ctx, h, tid) {
-			off += say.T("不再接着做了。")
+		if stopPursuitIn(ctx, h, tid) {
+			off += say.T("目标也暂停了，要接着推就点「继续」，或者说一声。")
 		}
 		if asked, err := endChoice(ctx, h, tid, store.ChoiceStopped); err != nil {
 			return "", "", err
@@ -647,10 +647,6 @@ func hearsMidTurn(kind domain.HarnessKind) bool {
 func interruptThread(h *Hub, w http.ResponseWriter, r *http.Request, tid domain.ThreadID) {
 	if r.URL.Query().Has("flow") {
 		interruptFlow(h, w, r, tid, r.URL.Query().Get("flow"))
-		return
-	}
-	if r.URL.Query().Has("continuation") {
-		interruptContinuation(h, w, r, tid, r.URL.Query().Get("continuation"))
 		return
 	}
 	var body struct {

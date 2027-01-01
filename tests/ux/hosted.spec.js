@@ -49,7 +49,7 @@ const say=text=>{
 };
 if(prompt.startsWith("这个事项是完结了吗")) {say(tool("alex_mission_status",{}).report);process.exit(0);}
 if(prompt.includes("${enough}")) {const [,generation]=context.match(/confirm_done，generation 填 (gen_\\w+)/);tool("alex_owner_request",{action:"confirm_done",generation});say("好");process.exit(0);}
-if(${steps}) tool("alex_owner_request",{action:"goal",goal:"交付计算库"${given ? ",milestones:" + JSON.stringify(given) : ""}});
+if(${steps}) tool("alex_owner_request",{action:"goal",hold:true,goal:"交付计算库"${given ? ",milestones:" + JSON.stringify(given) : ""}});
 const repair=prompt.includes("独立检查 go-test 未通过");
 const attempt=fs.existsSync(file)?fs.readFileSync(file,"utf8").trim().split("\\n").length:0;
 const fixed=${steps} || (${needOwner} ? prompt.includes("按上次失败的结果继续修复") : repair);

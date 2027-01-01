@@ -145,7 +145,7 @@ func TestReleaseWakeNeedsTheOriginalOwnerAndWriteAccess(t *testing.T) {
 			cmd := nextDispatch(t, cmds)
 			writeBoard(t, h, "site", "", map[string]any{"commit": "abc1234", "state": releaseLive}, map[string]any{"commit": "def1234", "state": "queued"})
 			if name == "非本人登记" {
-				asks(t, h, cmd, map[string]any{"action": "goal", "goal": "跟进上线"})
+				asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "跟进上线"})
 				finishReply(t, h, cmd)
 				if _, err := h.registerWait(ctx, mustThread(t, h, id).MissionID, waitRequest{Kind: waitRelease, Commit: "abc1234", Instruction: "核对上线", Thread: id, Entry: "web", Proved: true}); err != nil {
 					t.Fatal(err)

@@ -29,7 +29,6 @@ func TestOpenRootsLiftTheGrantShortOfFullAccess(t *testing.T) {
 		"elsewhere":   func(p *protocol.DispatchCommandParams) { p.CWD = elsewhere },
 		"a link out":  func(p *protocol.DispatchCommandParams) { p.CWD = filepath.Join(open, "out") },
 		"a wide root": func(p *protocol.DispatchCommandParams) { p.ScopeRoots = []string{open, elsewhere} },
-		"bounded":     func(p *protocol.DispatchCommandParams) { p.BoundedWork = true },
 		"one tool":    func(p *protocol.DispatchCommandParams) { p.OnlyTool = protocol.HistoryTool },
 		"hosted":      func(p *protocol.DispatchCommandParams) { p.ObserveRepo = open },
 		"skills":      func(p *protocol.DispatchCommandParams) { p.SkillDigest = protocol.SkillDigest(nil) },

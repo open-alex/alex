@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -73,11 +74,30 @@ func goalState(ctx context.Context, h *Hub, mid domain.MissionID) string {
 		return ""
 	}
 	rev := revs[len(revs)-1]
-	state := goalControlState(ctx, h, m, rev)
+	state := strings.TrimSpace(pursuitState(ctx, h, m) + "\n" + goalControlState(ctx, h, m, rev))
 	if rev.AuthorID != alexAuthor && len(rev.Milestones) > 0 {
 		return strings.TrimSpace(state + "\n" + milestoneInstruction(rev.Milestones))
 	}
 	return state
+}
+
+// pursuitState tells the model what becomes of the goal after this turn, and which of his
+// words change that.
+func pursuitState(ctx context.Context, h *Hub, m domain.Mission) string {
+	r := pursuitOf(ctx, h, m.ID)
+	if r == nil {
+		return ""
+	}
+	head := fmt.Sprintf("[目标推进] 第 %d 轮。", r.Round)
+	switch r.State {
+	case goalPaused:
+		return head + "已暂停，这一轮做完不会自己接着推。本人要接着推这个目标，就用 " + ownerRequestTool + " 的 goal（goal 不用填）；他说的是别的事就照办，不要替他恢复。"
+	case goalMet:
+		return head + "在等本人确认是否做完。他还要接着推或者加了要求，用 " + ownerRequestTool + " 的 goal（goal 不用填）恢复。"
+	case goalAsks:
+		return head + "停下来等本人：" + plainLabel(r.Reason, 200) + "他这句话就是答复，照着做，之后 Alex 会接着推。他说先不推了，用 " + ownerRequestTool + " 的 pause_goal。"
+	}
+	return head + "本人中途说的话照办，目标不变，这一轮完了 Alex 会自己接着推，不用在这一轮里全做完。他要先停一停、先别推了，用 " + ownerRequestTool + " 的 pause_goal。"
 }
 
 func goalControlState(ctx context.Context, h *Hub, m domain.Mission, rev domain.MissionRevision) string {

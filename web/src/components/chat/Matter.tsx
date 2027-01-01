@@ -29,7 +29,8 @@ export function Matter({ id, thread, onReview }: { id?: string; thread: string; 
   if (!data || !id) return null;
   const asks = owner.rows.length > 0 || !!owner.problem || (!!owner.receipt && !active);
   // 等额度恢复的，停下的那一行已经写了几点接着做。
-  const here = active && !active.limit && (!active.thread_id || active.thread_id === thread) ? active : undefined;
+  // 目标推到哪了，输入框上面那条已经写着。
+  const here = active && !active.limit && !(active.goal && active.phase === "working" && !active.checking) && (!active.thread_id || active.thread_id === thread) ? active : undefined;
   return (
     <>
       {asks ? (

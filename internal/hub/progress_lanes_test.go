@@ -24,7 +24,7 @@ func fails(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams, class domai
 
 func goalBreaksOff(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) domain.MissionID {
 	t.Helper()
-	mid := asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string)
+	mid := asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})["mission_id"].(string)
 	fails(t, h, cmd, domain.ErrAPI5xx, "503")
 	h.tickControls(t.Context())
 	return domain.MissionID(mid)
@@ -62,7 +62,7 @@ func TestEveryFactHasItsLane(t *testing.T) {
 		return speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": prompt}, viaLocal).ThreadID
 	}
 	goal := func(t *testing.T, h *Hub, cmd protocol.DispatchCommandParams) domain.MissionID {
-		return domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+		return domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})["mission_id"].(string))
 	}
 	for _, tc := range []struct {
 		name  string
@@ -275,7 +275,7 @@ func TestAnAnswerElsewhereDoesNotHideAFailure(t *testing.T) {
 			h, cmds := ownerSite(t)
 			tid := speak(t, h, "/api/v1/chat/send", map[string]string{"prompt": "登录页你盯到上线"}, viaLocal).ThreadID
 			cmd := nextDispatch(t, cmds)
-			mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "goal": "登录页上线"})["mission_id"].(string))
+			mid := domain.MissionID(asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"})["mission_id"].(string))
 			finishReply(t, h, cmd)
 			h.tickControls(t.Context())
 			other := mustSend(t, h, map[string]any{"prompt": "另外看一下日志", "mission_id": mid, "external_chat_id": "second"}).ThreadID
@@ -650,7 +650,7 @@ func TestWaitSaysWhoHoldsItUp(t *testing.T) {
 				cmd := nextDispatch(t, cmds)
 				return cmd, domain.MissionID(asks(t, h, cmd, ask)["mission_id"].(string))
 			}
-			cmd, first := say("接口你来做完", map[string]any{"action": "goal", "goal": "做完接口", "milestones": []string{"接口改完"}})
+			cmd, first := say("接口你来做完", map[string]any{"action": "goal", "hold": true, "goal": "做完接口", "milestones": []string{"接口改完"}})
 			tc.ends(t, h, cmd, first)
 			h.tickControls(t.Context())
 			cmd, second := say("接口做完后部署", map[string]any{"action": "wait", "until": "mission", "mission_id": string(first), "confirmed": true, "then": "部署到演练站"})

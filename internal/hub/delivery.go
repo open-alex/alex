@@ -106,7 +106,7 @@ func (h *Hub) sendQueued(ctx context.Context, node domain.NodeID, p protocol.Dis
 		}
 	}
 	if len(p.Skills) > 0 {
-		if now, e := h.selectSkills(ctx, node, p.Harness, p.PermissionMode, p.By, true, turnDirs(p.BoundedWork || p.OnlyTool != "", p.CWD, p.ScopeRoots)...); e != nil || now.digest != p.SkillDigest {
+		if now, e := h.selectSkills(ctx, node, p.Harness, p.PermissionMode, p.By, true, turnDirs(p.OnlyTool != "", p.CWD, p.ScopeRoots)...); e != nil || now.digest != p.SkillDigest {
 			_ = h.store.SettleDelivery(context.WithoutCancel(ctx), p.CommandID, p.SessionID, "needs_review")
 			return say.Errorf("排队期间技能授权已更改，请核对后再发送")
 		}
@@ -200,31 +200,15 @@ func calledOff(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) (b
 		return false, err
 	}
 	title, closed := closedGoal(ctx, h, th.MissionID)
-	if !closed && !p.BoundedWork {
+	if !closed {
 		return false, nil
 	}
 	turns, err := h.store.LiveTurns(ctx, p.ThreadID)
 	i := slices.IndexFunc(turns, func(d store.Delivery) bool { return d.Item.ID == p.CommandID })
 	if err != nil || i < 0 {
-		return p.BoundedWork, err
+		return false, err
 	}
 	d, talk := turns[i], false
-	if p.BoundedWork {
-		if !closed && d.Source == "mission" && d.Item.MissionID == th.MissionID && currentStep(ctx, h, d.Item) {
-			if d.Item.BoundedRound == 1 {
-				return false, nil
-			}
-			r := trialOf(ctx, h, th.MissionID)
-			s, err := h.store.GetSession(ctx, p.SessionID)
-			if err == nil && r.active() && r.Thread == p.ThreadID && r.Location == trialLocation(s) {
-				return false, nil
-			}
-		}
-		if unsent, e := h.store.RequestStop(ctx, d.Item.ID, h.now()); e != nil || !unsent {
-			return true, e
-		}
-		return true, endHere(ctx, h, d, map[string]any{"stopped": true, "unsent": true})
-	}
 	if d.Source == "chat" {
 		if err := h.store.Reader().QueryRowContext(ctx, `SELECT sender_id<>'trigger' FROM messages WHERE id=?`, d.Item.InputID).Scan(&talk); err != nil || talk {
 			return false, err
@@ -414,7 +398,7 @@ func afterRestart(ctx context.Context, h *Hub, d store.Delivery, th domain.Threa
 		return p, again, orphanCopy
 	}
 	free := d.Item.Free // the device says so of the turn itself, not of what it may do now
-	if d.Item.BoundedRound != 0 || trialTurn(ctx, h, th.MissionID, d.Item.ID) || !d.Reversible || d.Item.ReplyID != "" || sess.CLISessionRef == "" ||
+	if !d.Reversible || d.Item.ReplyID != "" || sess.CLISessionRef == "" ||
 		sess.Status != domain.SessionRunning && (!free || sess.Status != domain.SessionWaitingApproval) {
 		return p, again, orphanOnReturn
 	}

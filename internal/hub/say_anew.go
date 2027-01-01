@@ -126,7 +126,6 @@ func clearAfter(ctx context.Context, h *Hub, req SendRequest, old domain.Message
 	if h.AtRest(ctx, tid) {
 		_, e1 := callOffHandover(ctx, h, tid)
 		_, e2 := stopParallel(ctx, h, tid, "")
-		stopContinuation(ctx, h, tid)
 		_, e3 := endChoice(ctx, h, tid, store.ChoiceStopped)
 		_, e4 := callOffLimitWait(ctx, h, tid, "")
 		return cmp.Or(e1, e2, e3, e4)

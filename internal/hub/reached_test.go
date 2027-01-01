@@ -71,7 +71,7 @@ func goalReached(t *testing.T, h *Hub, cmds <-chan protocol.DispatchCommandParam
 	t.Helper()
 	tid := tell(t, h, "", "登录页你盯到上线").ThreadID
 	cmd := nextDispatch(t, cmds)
-	args := map[string]any{"action": "goal", "goal": "登录页上线"}
+	args := map[string]any{"action": "goal", "hold": true, "goal": "登录页上线"}
 	for k, v := range more {
 		args[k] = v
 	}
@@ -123,7 +123,7 @@ func TestAGoalSetAfterASmallChangeIsTheOwners(t *testing.T) {
 	set := func(t *testing.T, h *Hub, tell sayFunc, cmds <-chan protocol.DispatchCommandParams, tid domain.ThreadID) protocol.DispatchCommandParams {
 		tell(t, h, tid, "接下来把登录页整个做上线，你盯着：接口、文档、部署")
 		cmd := nextDispatch(t, cmds)
-		out := asks(t, h, cmd, map[string]any{"action": "goal", "goal": goal, "milestones": []string{"文档写好"}})
+		out := asks(t, h, cmd, map[string]any{"action": "goal", "hold": true, "goal": goal, "milestones": []string{"文档写好"}})
 		if !strings.Contains(out["receipt"].(string), "已接手目标「"+goal+"」") {
 			t.Fatalf("not taken on: %v", out["receipt"])
 		}
