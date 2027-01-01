@@ -48,7 +48,7 @@ export function AwayLine({ away }: { away: TimelineAway }) {
         : <Text size="xs" tone="soft">{words}</Text>}
       <Fold open={open && items.length > 0} part="list" className="w-full">
         <Stack role="list" className="k-next w-full p-1">
-          {items.map(({ thread, state, note }, i) => <Row key={thread.id + i} title={thread.title} lead={<Mark tone={TONE[state]} value={state === "done" ? 1 : undefined} />} time={note} to={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`} hooks={{ "data-away-item": state }} />)}
+          {items.map(({ thread, state, note }, i) => <Row key={thread.id + i} title={thread.title} lead={<Mark tone={TONE[state]} value={state === "done" ? 1 : undefined} />} note={note} time="" to={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`} hooks={{ "data-away-item": state }} />)}
         </Stack>
       </Fold>
     </Stack>
