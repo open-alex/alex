@@ -1,5 +1,6 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { more } from "./home.js";
+import { part } from "./items.js";
 
 // The Hub creates and settles both actual tasks. Only the CLI is synthetic.
 const claude = `#!${process.execPath}
@@ -108,8 +109,11 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     await expect(page).toHaveURL(from);
     await expect(compose).toHaveValue(draft);
     await page.goto("/" + route);
-    await page.getByRole("button", { name: "相关对话", exact: true }).click();
-    await open(page.locator("[data-subtask]").nth(i));
+    const run = await part(page, "进展");
+    await expect(run.locator("[data-subtask]")).toHaveCount(2);
+    const session = run.locator("[data-subtask]").nth(i).locator("[data-task-session]");
+    await expect(session).toContainText(work.session_id);
+    await expect(session).toContainText("Claude Code");
   }
   await page.route("**/api/v1/" + route, async route => {
     const resp = await route.fetch();
@@ -118,7 +122,6 @@ test("从对话和任务详情回看两次真实执行，原会话、工具和�
     await route.fulfill({ response: resp, json: data });
   });
   await page.reload();
-  await page.getByRole("button", { name: "相关对话", exact: true }).click();
-  await expect(page.locator("[data-subtask]")).toHaveCount(2);
-  await expect(page.locator("[data-subtask] a,[data-subtask] details")).toHaveCount(0);
+  await expect((await part(page, "进展")).locator("[data-subtask]")).toHaveCount(2);
+  await expect(page.locator("[data-subtask] a, [data-task-session]")).toHaveCount(0);
 });

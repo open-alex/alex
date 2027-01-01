@@ -52,7 +52,9 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await page.getByRole("link", { name: "查看进度", exact: true }).click();
     const listed = inGroup(page, "wait");
     await expect(listed).toHaveCount(1);
-    await expect(noteOf(listed), "登记的动作收在详情里").not.toContainText(action);
+    await expect(noteOf(listed)).toHaveText("在等《依赖升级》那条做完，然后：" + action);
+    expect(await noteOf(listed).evaluate((el) => el.getClientRects().length), "清单里只占一行，原话在详情里").toBe(1);
+    await expect(listed).not.toContainText(original);
     await listed.getByRole("button").click();
     const row = nextStep(page);
     await expect(row).toContainText(original);
