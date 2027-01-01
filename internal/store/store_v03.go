@@ -83,13 +83,41 @@ CREATE INDEX IF NOT EXISTS idx_assets_session ON assets(session_id, created_at);
 
 // GetChat loads a chat including v0.3 trust_domain and persona_tools ceiling.
 func (s *Store) GetChat(ctx context.Context, chatID domain.ChatID) (domain.Chat, error) {
+	return scanChat(s.reader.QueryRowContext(ctx, `SELECT `+chatColumns+` FROM chats WHERE id=?`, string(chatID)))
+}
+
+// ChatsOf reads where a list of conversations takes place, all in one go.
+func (s *Store) ChatsOf(ctx context.Context, list []domain.Thread) (map[domain.ChatID]domain.Chat, error) {
+	ids := make([]domain.ChatID, len(list))
+	for i, th := range list {
+		ids[i] = th.ChatID
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+chatColumns+` FROM chats WHERE id IN (SELECT value FROM json_each(?))`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[domain.ChatID]domain.Chat, len(ids))
+	for rows.Next() {
+		c, err := scanChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[c.ID] = c
+	}
+	return out, rows.Err()
+}
+
+const chatColumns = `id, channel, external_chat_id, agent_id, persona_id, active_thread_id, trust_domain, persona_tools_json, created_at`
+
+func scanChat(row rowScanner) (domain.Chat, error) {
 	var c domain.Chat
 	var id, aid, pid, act, td, toolsJSON, ts string
-	err := s.reader.QueryRowContext(ctx,
-		`SELECT id, channel, external_chat_id, agent_id, persona_id, active_thread_id, trust_domain, persona_tools_json, created_at
-		 FROM chats WHERE id=?`,
-		string(chatID),
-	).Scan(&id, &c.Channel, &c.ExternalChatID, &aid, &pid, &act, &td, &toolsJSON, &ts)
+	err := row.Scan(&id, &c.Channel, &c.ExternalChatID, &aid, &pid, &act, &td, &toolsJSON, &ts)
 	if err != nil {
 		return c, err
 	}

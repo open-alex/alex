@@ -128,7 +128,7 @@ msgstr "（离线）"
 msgid "{0} · {1} Token（缓存 {2}）· {3} 条记录{4}"
 msgstr "{0} · {1} Token（缓存 {2}）· {3} 条记录{4}"
 
-#. placeholder {0}: many(row.total_tokens)
+#. placeholder {0}: many(total(row))
 #. placeholder {1}: row.runs
 #: src/components/shell/Frame.tsx
 msgid "{0} · {1} 条记录"
@@ -15212,15 +15212,14 @@ msgstr "维护记录"
 msgid "绿色"
 msgstr "绿色"
 
-#. placeholder {0}: Math.round((all.cache_hit_rate ?? 0) * 100)
 #. placeholder {0}: Math.round(usage.cache_hit_rate * 100)
 #: src/components/chat/TalkTop.tsx
-#: src/components/shell/Frame.tsx
 msgid "缓存 {0}%"
 msgstr "缓存 {0}%"
 
 #: src/components/chat/ContextUsageRing.tsx
 #: src/components/home/Ran.tsx
+#: src/components/shell/Frame.tsx
 msgid "缓存 {kept}%"
 msgstr "缓存 {kept}%"
 
@@ -16646,7 +16645,7 @@ msgstr "近 14 天的失败"
 msgid "近 24 小时 —"
 msgstr "近 24 小时 —"
 
-#. placeholder {0}: many(tokens)
+#. placeholder {0}: many(input + sum("output_tokens"))
 #: src/components/shell/Frame.tsx
 msgid "近 24 小时 {0} token"
 msgstr "近 24 小时 {0} token"

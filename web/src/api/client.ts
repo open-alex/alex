@@ -2251,6 +2251,7 @@ export const api = {
   telemetry: () => reqJSON<TelemetrySummary>("/api/v1/telemetry"),
   telemetryUsage: (range: "24h" | "7d" | "30d" | "90d" = "7d", origin = "") =>
     reqJSON<TelemetryUsageReport>(`/api/v1/telemetry/usage?range=${encodeURIComponent(range)}${origin ? "&begun_by=" + encodeURIComponent(origin) : ""}`, { headers: webHeaders }),
+  usageOfDay: () => reqJSON<{ by_harness: HarnessUsage[] }>("/api/v1/telemetry/day"),
   quotas: () => reqJSON<{ harness: string; told: QuotaTold[] }[]>("/api/v1/telemetry/quotas"),
   capabilities: () =>
     reqJSON<{ capabilities: HarnessCapabilityMatrix[] }>("/api/v1/capabilities").then(

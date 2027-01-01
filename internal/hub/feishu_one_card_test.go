@@ -295,6 +295,10 @@ func TestAnAnswerThatOvertakesTheBookkeepingIsToldOnce(t *testing.T) {
 	overtaken := func(d *refusedDesk) (over *atomic.Bool) {
 		row := d.row("om_b")
 		over = new(atomic.Bool)
+		// Once the turn is sent, the limit of the day is what looks at the clock.
+		if _, err := d.h.UpdateBudgetConfig(d.Context(), BudgetConfig{DailyCostLimitUSD: 100}); err != nil {
+			d.Fatal(err)
+		}
 		d.h.SetClock(func() time.Time {
 			// A card looks at the clock while it is locked, and could not take the answer.
 			turns, _ := d.h.store.LiveTurns(d.Context(), d.thread)

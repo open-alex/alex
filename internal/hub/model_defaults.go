@@ -108,16 +108,15 @@ func catalogSupport(nodes []domain.Node, candidates []domain.ModelCandidate) []m
 
 // A preview has no project or directory. All remaining checks, including
 // cooldown, refusal, device restrictions and load, run in the real selector.
-func previewModels(ctx context.Context, h *Hub, tiers []domain.ModelTier) map[string]any {
-	out := map[string]any{}
+func previewModels(h *Hub, from choices) map[string]any {
+	out, tiers, mode := map[string]any{}, from.tiers, domain.PermissionMode(ownerDefaults(from.config).DefaultPermission)
 	if primaryTier(tiers).Daily != nil {
 		tiers = append(slices.Clone(tiers), domain.ModelTier{ID: "default"})
 	}
 	for _, tier := range tiers {
-		mode := h.defaultTier(ctx)
-		n, c, fell, err := h.resolveTierCandidate(ctx, tier.ID, "", "", nil, domain.Session{PermissionMode: mode}, nil)
+		n, c, fell, err := pickFor(h, from, tier.ID, "", "", modelPick{}, nil, domain.Session{PermissionMode: mode}, nil)
 		if err != nil && mode == domain.PermBypass {
-			n, c, fell, err = h.resolveTierCandidate(ctx, tier.ID, "", "", nil, domain.Session{PermissionMode: domain.PermAuto}, nil)
+			n, c, fell, err = pickFor(h, from, tier.ID, "", "", modelPick{}, nil, domain.Session{PermissionMode: domain.PermAuto}, nil)
 		}
 		if err != nil {
 			out[tier.ID] = map[string]any{"reason": err.Error()}

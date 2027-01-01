@@ -140,6 +140,29 @@ test("预算按真花掉的停，恢复后再花满一份才停；用量页先�
   expect(titles).toHaveLength(1);
 });
 
+// 左栏的用量每一页都挂着，报表读一次要把记录全加一遍。一轮里会报很多次用量，
+// 不能报一次就读一次。
+test("一轮里连着报用量，左栏不跟着重读；它的数在下次读的时候对上", async ({ page }) => {
+  await page.goto("/c");
+  await runBy(page, { on: "office", by: "Claude Code" });
+  const turn = await startTurn(page, "看一下用量");
+  await expect(page.locator(".sb-dock .hm-usage")).toBeVisible();
+  await page.waitForTimeout(2500); // 开头的几次变化先读完
+
+  const reads = [];
+  page.on("request", (r) => r.method() === "GET" && /^\/api\/v1\/(telemetry|status)/.test(new URL(r.url()).pathname) && reads.push(new URL(r.url()).pathname));
+  for (let n = 1; n <= 6; n++) {
+    office.report(turn, "usage.reported", { model: "claude-opus-4-6", input_tokens: 10 * n, output_tokens: n });
+    await page.waitForTimeout(500);
+  }
+  expect(reads.length, "最多碰上一次定时读：" + reads).toBeLessThan(2);
+
+  await finishTurn(page, turn, "看一下用量");
+  await page.reload();
+  await page.locator(".sb-dock .hm-usage").click();
+  await expect(page.getByRole("dialog", { name: "近 24 小时用量" })).toContainText("231 · 6 条记录");
+});
+
 // What Claude 2.1.354 said about three turns on 2026-12-23, the second of them
 // stopped: like the real one, this program closes that turn only when it is told to.
 const claude = `#!${process.execPath}

@@ -1914,7 +1914,7 @@ func routes(h *Hub) *http.ServeMux {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"approvals": approvalViews(h, list, "")})
+		writeJSON(w, http.StatusOK, map[string]any{"approvals": approvalViews(h, list)})
 	})
 
 	mux.HandleFunc("/api/v1/approvals/", func(w http.ResponseWriter, r *http.Request) {
@@ -1969,6 +1969,7 @@ func routes(h *Hub) *http.ServeMux {
 
 	mux.HandleFunc("GET /api/v1/settings/daily", h.dailyFeedback)
 	mux.HandleFunc("PUT /api/v1/settings/daily", h.dailyFeedback)
+	mux.HandleFunc("GET /api/v1/telemetry/day", usageOfDay(h))
 	mux.HandleFunc("/api/v1/telemetry/usage", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

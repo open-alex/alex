@@ -417,6 +417,7 @@ type NodeHarness struct {
 	Harness      HarnessKind
 	Version      string
 	Capabilities map[string]any
+	Catalog      *HarnessCatalog `json:"-"` // the models in Capabilities, of a device read from the database; shared, so read only
 	Status       string
 	Health       *HarnessHealth
 }

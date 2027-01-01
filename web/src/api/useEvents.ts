@@ -29,7 +29,7 @@ const EVENT_QUERY_KEYS: Record<string, string[]> = {
   "message.recalled": ["mission", "topic-notes", "timeline", "threads", "thread", "status"],
   "approval.requested": ["timeline", "approvals", "thread", "threads", "status"],
   "approval.resolved": ["timeline", "approvals", "thread", "threads", "status"],
-  "usage.reported": ["telemetry", "telemetryUsage", "budget", "status"],
+  "usage.reported": ["telemetryUsage", "budget"],
   "budget.updated": ["budget"],
   "budget.paused": ["budget"],
   "budget.resumed": ["budget", "triggers"],
