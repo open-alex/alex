@@ -358,27 +358,29 @@ func TestNothingIsHandedOverWithoutTheRightToSeeIt(t *testing.T) {
 		back func(*talk)
 		// whether the owner's next new session may know the beginning again
 		later bool
+		// He removed something, and that is not what was said here: the words go along.
+		kept bool
 	}{
 		{name: "不是本人", via: stranger, why: noProfile, later: true},
 		{name: "关掉了档案共用", why: noProfile, later: true,
 			cut:  func(k *talk) { settings(k, func(s map[string]any) { s["on"] = false }) },
 			back: func(k *talk) { settings(k, func(s map[string]any) { s["on"] = true }) }},
 		{name: "点了重新开始", more: map[string]any{"force_new_session": true}, why: "你选了重新开始"},
-		{name: "忘掉一条记忆", why: forgot, cut: func(k *talk) {
+		{name: "忘掉一条记忆", why: forgot, later: true, kept: true, cut: func(k *talk) {
 			var saved []struct{ ID string }
 			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/memories", nil), &saved); err != nil || len(saved) != 1 {
 				k.Fatal(saved, err)
 			}
 			k.call("DELETE", "/api/v1/settings/memories?id="+saved[0].ID, nil)
 		}},
-		{name: "忘掉记忆的同时换了执行器", why: forgot, more: map[string]any{"harness": "cc"}, cut: func(k *talk) {
+		{name: "忘掉记忆的同时换了执行器", why: forgot, later: true, kept: true, more: map[string]any{"harness": "cc"}, cut: func(k *talk) {
 			var saved []struct{ ID string }
 			if err := json.Unmarshal(k.call("GET", "/api/v1/settings/memories", nil), &saved); err != nil || len(saved) != 1 {
 				k.Fatal(saved, err)
 			}
 			k.call("DELETE", "/api/v1/settings/memories?id="+saved[0].ID, nil)
 		}},
-		{name: "删掉档案里的一行", why: forgot, cut: func(k *talk) {
+		{name: "删掉档案里的一行", why: forgot, later: true, kept: true, cut: func(k *talk) {
 			settings(k, func(s map[string]any) { s["style"] = "先给结论" })
 		}},
 	} {
@@ -393,8 +395,14 @@ func TestNothingIsHandedOverWithoutTheRightToSeeIt(t *testing.T) {
 			if cmd.ResumeRef != "" {
 				t.Fatal("went on in the old session")
 			}
-			k.wantOut(cmd.LedgerBlock+cmd.UserPrompt+cmd.PrefixBlock, "8080")
-			k.wantTold("已换新会话，原因是" + tc.why + notCarried)
+			if told := cmd.LedgerBlock + cmd.UserPrompt + cmd.PrefixBlock; tc.kept {
+				k.wantIn(cmd.LedgerBlock, "端口 8080 记下了", "本人后来删掉过记忆或个人档案里的内容")
+				k.wantOut(told, "蓝鸟")
+				k.wantTold("已换新会话，原因是" + tc.why + "。最初的要求、改过的文件和最近几轮对话已经带过去。")
+			} else {
+				k.wantOut(told, "8080")
+				k.wantTold("已换新会话，原因是" + tc.why + notCarried)
+			}
 			k.answers(cmd, "好的，从头来")
 			if tc.back != nil {
 				tc.back(k)
