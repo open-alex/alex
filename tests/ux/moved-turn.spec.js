@@ -23,7 +23,7 @@ for (const [entry, width, desk] of [["domain", 1440, true], ["local", 390, false
 
       await page.goto("/");
       const words = "todo-cli 补归项目";
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible").first();
       await box.fill(words + ' [FAKE:TOOL:alex_go_to_repository:{"name":"todo-cli"}] [FAKE:SLOW]');
       await box.press("Enter");
 
