@@ -109,7 +109,7 @@ for (const width of [1440, 390]) {
     await composer(page).blur();
     await expect(button(inline, "确认做完")).toBeEnabled();
     await button(inline, "逐项验收").click();
-    await expect(page).toHaveURL(/\/missions\/mis_/);
+    await expect(page).toHaveURL(/\/missions\/mis_\w+\?tab=check$/);
     const result = (await part(page, "成果")).locator("[data-execution-result]");
     await expect(result.getByRole("listitem")).toHaveText(["版本号与构建记录一致。", "还需补上缓存迁移的负责人。"]);
     await expect(result).toContainText("git log -1");
