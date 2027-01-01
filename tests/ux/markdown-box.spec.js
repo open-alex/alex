@@ -100,3 +100,26 @@ for (const width of [1440, 390])
     await expect(page.locator("[data-message-attachments]").getByAltText("截图2.png")).toBeVisible();
     await expect(composer.locator("[data-pending-attachments]")).toHaveCount(0);
   });
+
+test("空框里、列表项和加粗里用输入法打字，字母不残留，选完照样画出来", async ({ page }) => {
+  await page.goto("/c");
+  const ime = await page.context().newCDPSession(page);
+  const spell = async (letters, word) => {
+    for (let i = 1; i <= letters.length; i++) await ime.send("Input.imeSetComposition", { text: letters.slice(0, i), selectionStart: i, selectionEnd: i });
+    await ime.send("Input.insertText", { text: word });
+  };
+  await box(page).focus();
+  // 提示不在能打字的那一块里面：打第一个字母时拿走它，选字会断。
+  await expect(box(page)).toHaveText("");
+  await spell("zhengli", "整理");
+  await expect(box(page)).toHaveValue("整理");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("- ");
+  await spell("beifen", "备份");
+  await page.keyboard.type(" **");
+  await spell("zhongdian", "重点");
+  await page.keyboard.type("**");
+  await expect(box(page)).toHaveValue("整理\n- 备份 **重点**");
+  await expect(part(page, "dot")).toHaveCount(1);
+  await expect(part(page, "strong")).toContainText("重点");
+});

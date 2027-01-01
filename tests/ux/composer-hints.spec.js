@@ -53,7 +53,7 @@ async function sizes(page, settings, id, compact, full) {
   await expect(input).toHaveAccessibleName(full);
   await expect(hint).toHaveText(compact);
   await expect(hint).toHaveAttribute("aria-hidden", "true");
-  expect(await input.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("0");
+  expect(await input.evaluate(el => getComputedStyle(el.closest(".composer-box").querySelector(".composer-hint")).opacity)).toBe("0");
   for (const scale of [100, 150]) {
     const slider = settings.getByRole("slider", { name: "对话正文", exact: true });
     if (scale === 150) await slider.press("End");
@@ -76,7 +76,7 @@ async function sizes(page, settings, id, compact, full) {
   await expect(hint).toHaveCount(0);
   await expect(input).toHaveAttribute("aria-placeholder", full);
   await expect(input).toHaveAccessibleName(full);
-  expect(await input.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("1");
+  expect(await input.evaluate(el => getComputedStyle(el.closest(".composer-box").querySelector(".composer-hint")).opacity)).toBe("1");
 }
 
 test.describe("默认权限", () => {

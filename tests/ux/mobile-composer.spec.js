@@ -108,11 +108,11 @@ for (const width of [390, 320]) {
       const rest = page.locator("[data-rest-hint]");
       await expect(rest).toHaveText("接着说…");
       await expect(rest).toBeVisible();
-      expect(await box.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("0");
+      expect(await box.evaluate(el => getComputedStyle(el.closest(".composer-box").querySelector(".composer-hint")).opacity)).toBe("0");
       await box.tap();
       await expect(rest).toHaveCount(0);
       await expect(box).toHaveAttribute("aria-placeholder", fullHint);
-      expect(await box.evaluate(el => getComputedStyle(el.querySelector(".cm-placeholder")).opacity)).toBe("1");
+      expect(await box.evaluate(el => getComputedStyle(el.closest(".composer-box").querySelector(".composer-hint")).opacity)).toBe("1");
       await box.fill("再记下");
       await keyboard(page, [96, 192, 336]);
       await expect(nav).toBeHidden();
@@ -157,7 +157,7 @@ for (const width of [390, 320]) {
           const input = el.parentElement.querySelector(".composer-editor [role=textbox]");
           return el.scrollWidth <= el.clientWidth + 1 &&
             getComputedStyle(el).fontFamily === getComputedStyle(input).fontFamily &&
-            getComputedStyle(el).color === getComputedStyle(input.querySelector(".cm-placeholder")).color;
+            getComputedStyle(el).color === getComputedStyle(input.closest(".composer-box").querySelector(".composer-hint")).color;
         }), "换肤后沿用输入框字体与占位色，文字仍然完整").toBe(true);
         await capture(page, "rest-skin");
       }

@@ -105,7 +105,8 @@ function looksOf(view: EditorView): DecorationSet {
           line(from, "md-item", `--md-in:${(lead * 0.63 + (dotted ? 1.2 : (to - from + 1) * 0.5)).toFixed(2)}em`);
         }
         if (!dotted) put(cls("md-num"), from, to);
-        else if (near(from, to)) put(mark, from, to);
+        // 光标紧挨着就不换成圆点：接着用输入法打字，会动到它旁边，选字就断了。
+        else if (near(from, past(to))) put(mark, from, to);
         else put(dot, from, past(to));
         return;
       }

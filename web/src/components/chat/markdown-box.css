@@ -1,5 +1,8 @@
 /* The box that is written into. The look gives .composer-editor its size and letters, here it is told how
    CodeMirror fills it, and how Markdown is drawn while it is written. */
+.composer-box { display: grid; }
+.composer-box > * { grid-area: 1 / 1; min-width: 0; }
+.composer-box > .composer-hint { pointer-events: none; user-select: none; }
 .composer-editor.cm-editor { overflow: hidden; outline: none; }
 .composer-editor.cm-editor .cm-scroller {
   flex: 1; align-items: stretch !important; min-height: 0; overflow: hidden auto; overscroll-behavior: contain;
@@ -7,7 +10,6 @@
 }
 .composer-editor.cm-editor .cm-content { min-width: 0; padding: 0; caret-color: var(--text); }
 .composer-editor.cm-editor .cm-line { padding: 0; }
-.composer-editor.cm-editor .cm-placeholder { color: var(--draft-label, var(--secondary)); overflow-wrap: anywhere; }
 :root[data-skin]:not([data-skin=alex]) .composer-editor.cm-editor .cm-content { caret-color: var(--working); }
 
 .composer-editor .md-mark { color: var(--secondary); font-weight: 400; }

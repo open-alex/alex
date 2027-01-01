@@ -1,6 +1,6 @@
 import { history, historyKeymap, insertNewline, standardKeymap } from "@codemirror/commands";
 import { Compartment, EditorState } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { useLayoutEffect, useRef, type HTMLAttributes, type RefObject } from "react";
 import { markdownLook } from "./markdownLook";
 import "./markdown-box.css";
@@ -58,17 +58,21 @@ export function MarkdownBox({ editor, box, value, onEdit, onMove, hint, disabled
   const view = useRef<EditorView>(undefined);
   const live = useRef({ onEdit, onMove, field });
   live.current = { onEdit, onMove, field };
-  const [hints, lock] = useRef([new Compartment(), new Compartment()] as const).current;
+  const lock = useRef(new Compartment()).current;
   const state = (doc: string) => EditorState.create({
     doc,
     selection: { anchor: doc.replace(/\r\n?/g, "\n").length },
     extensions: [
       history(), keys(), EditorView.lineWrapping, markdownLook,
-      hints.of(placeholder(hint)), lock.of(EditorView.editable.of(!disabled)),
+      lock.of(EditorView.editable.of(!disabled)),
       EditorView.editorAttributes.of({ class: "composer-editor" }),
       EditorView.contentAttributes.of(() => live.current.field),
-      // 文件由整页去接，不把里面的字倒进来。
-      EditorView.domEventHandlers({ drop: (e) => !!e.dataTransfer?.files.length }),
+      EditorView.domEventHandlers({
+        // 文件由整页去接，不把里面的字倒进来。
+        drop: (e) => !!e.dataTransfer?.files.length,
+        // 没聚焦时清空过，光标会落在行的外面。等打出第一个拼音字母再挪回去，选字就断了。
+        focus: (_, view) => { if (getSelection()?.focusNode === view.contentDOM) view.focus(); },
+      }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) live.current.onEdit({
           value: u.state.doc.toString(),
@@ -109,9 +113,14 @@ export function MarkdownBox({ editor, box, value, onEdit, onMove, hint, disabled
     if (was.box === box && (was.value === value || now.state.doc.eq(now.state.toText(value)))) return;
     now.setState(state(value));
   });
-  useLayoutEffect(() => view.current!.dispatch({ effects: [hints.reconfigure(placeholder(hint)), lock.reconfigure(EditorView.editable.of(!disabled))] }), [hint, disabled, hints, lock]);
+  useLayoutEffect(() => view.current!.dispatch({ effects: lock.reconfigure(EditorView.editable.of(!disabled)) }), [disabled, lock]);
   const written = JSON.stringify(field);
   useLayoutEffect(() => view.current!.dispatch({}), [written]);
 
-  return <div ref={host} className="composer-box" {...rest} />;
+  // 提示不能放进编辑器里：输入法打出第一个字母时要把它拿走，浏览器会就此断掉选字，那个字母就留下了。
+  return (
+    <div ref={host} className="composer-box" {...rest}>
+      {!value && <span className="composer-hint" aria-hidden="true">{hint}</span>}
+    </div>
+  );
 }
