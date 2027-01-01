@@ -2094,6 +2094,7 @@
   "设备没有权限读取该目录": "The device has no permission to read this directory",
   "设备没有确认收到，请先核对": "The device did not confirm. Check first",
   "设备没有说改回来了，请先核对": "The device did not say the files were put back. Please check first",
+  "设备 %s 忙不过来，没有答上来。文件没有动": "The device %s is too busy and did not answer. No file was touched",
   "设备没能列出改动（%w），可以再试一次": "The device could not list the changes (%w). You can try again",
   "设备没能算出要改回哪些文件（%w），可以再试一次": "The device could not work out which files to put back (%w). You can try again",
   "设备版本不支持浏览目录，请更新该设备": "This version of Alex on the device cannot browse directories. Update it",

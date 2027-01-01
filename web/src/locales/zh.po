@@ -4528,6 +4528,7 @@ msgstr "再等多久"
 msgid "再试一次"
 msgstr "再试一次"
 
+#: src/components/chat/CopyNotice.tsx
 #: src/components/shell/Tree.tsx
 #: src/pages/projects/Work.tsx
 msgid "再读一次"

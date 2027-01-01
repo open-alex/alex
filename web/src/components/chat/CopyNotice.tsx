@@ -6,6 +6,8 @@ import { Button } from "@/components/kit/button";
 import { Stack, Text } from "@/components/kit/layout";
 import { Panel } from "@/components/kit/parts";
 
+/** 没读到的自己隔一阵再读，多半是设备那会儿忙。 */
+const AGAIN = 30_000;
 /** 运行中由目录入口标明副本。需要处理的改动和之前目录的副本保留操作入口。 */
 export function CopyNotice({ copy, now, busy, onLook }: {
   copy: CopyInfo;
@@ -16,7 +18,7 @@ export function CopyNotice({ copy, now, busy, onLook }: {
   onLook: (confirm: "merge" | "clean" | null) => void;
 }) {
   const queryKey = ["worktree-diff", copy.session_id];
-  const { data: diff, error, isFetching } = useQuery({ queryKey, queryFn: () => api.worktreeDiff(copy.session_id), retry: false });
+  const { data: diff, error, isFetching, refetch } = useQuery({ queryKey, queryFn: () => api.worktreeDiff(copy.session_id), retry: false, refetchInterval: (q) => q.state.status === "error" && AGAIN });
   const clash = diff?.clash ?? [];
   const files = diff?.clipped ? diff.goes! + clash.length : diff?.files.length ?? 0; // 太多时只列得出一部分
   const pending = awaitsReturn(diff);
@@ -44,9 +46,10 @@ export function CopyNotice({ copy, now, busy, onLook }: {
     <Stack className="kit pb-2">
       <Panel tone={attention ? "warn" : "calm"} hooks={{ "data-copy-notice": now ? "now" : "before" }} title={<span role="status">{title}</span>}
         note={<>{!(now && busy) && pending && files > 0 && <>{t`${files} 个文件`} · </>}{!now && <>{t`设备 ${copy.node_name}`} · </>}{t`原目录`} <span className="font-mono text-[.92em]">{diff?.repo_root || copy.cwd}</span></>}
-        foot={diff && <>
-          <Button variant="primary" onClick={() => onLook(null)}>{t`查看差异`}</Button>
-          {!diff.read_only && !waiting && !unseen && (pending && !commits
+        foot={(diff || unseen) && <>
+          {unseen && <Button loading={isFetching} onClick={() => void refetch()}>{t`再读一次`}</Button>}
+          {diff && <Button variant={unseen ? "secondary" : "primary"} onClick={() => onLook(null)}>{t`查看差异`}</Button>}
+          {diff && !diff.read_only && !waiting && !unseen && (pending && !commits
             ? <Button disabled={busy || isFetching} onClick={() => onLook("merge")}>{t`应用到原目录`}</Button>
             : <Button disabled={busy || isFetching} onClick={() => onLook("clean")}>{t`丢掉副本`}</Button>)}
         </>}>

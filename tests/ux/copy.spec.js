@@ -811,6 +811,27 @@ test("它在副本里提交了，你也改过同一处：别的照放，你的�
 });
 
 for (const width of [390, 1440])
+  test(width + "px 设备那会儿忙，没读到副本的改动：说清文件没动，点一下就再读，读到了就照常", async ({ page, api, repo }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await guard(api, repo.path);
+    const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
+    await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
+    let busy = true;
+    await page.route("**/worktree/diff?of=all", (r) => (busy ? r.fulfill({ status: 502, contentType: "text/plain", body: "设备 local 忙不过来，没有答上来。文件没有动" }) : r.fallback()));
+    await open(page, thread_id);
+    await expect(inCopy(page)).toContainText("暂时无法核对副本");
+    await expect(inCopy(page)).toContainText("文件没有动");
+    await expect(button(inCopy(page), "应用到原目录"), "没看清的不能放").toHaveCount(0);
+    await noScroll(page);
+    await capture(page, "copy-not-read-" + width);
+    busy = false;
+    await button(inCopy(page), "再读一次").click();
+    await expect(inCopy(page)).toContainText("副本有未提交的改动");
+    await expect(button(inCopy(page), "应用到原目录")).toBeEnabled();
+    await expect(button(inCopy(page), "再读一次")).toHaveCount(0);
+  });
+
+for (const width of [390, 1440])
   test(width + "px 代码改动默认列整条对话的，也能只看这一轮；全撤回来就没有改动", async ({ page, api, repo }) => {
     await page.setViewportSize({ width, height: 900 });
     const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
