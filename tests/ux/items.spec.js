@@ -106,6 +106,26 @@ for (const width of [1440, 390])
       await page.keyboard.type("手册");
       await expect(search).toHaveValue("值班手册");
       await expect(itemRow(page)).toContainText("整理值班手册");
+
+      // 找不到时页面也不换样子：还在同一个框里接着打，筛选开着就一直开着。
+      await page.keyboard.type("第九版");
+      await expect(page.getByText("没有匹配的事项")).toBeVisible();
+      await expect(search).toBeFocused();
+      await page.keyboard.type("附录");
+      await expect(search).toHaveValue("值班手册第九版附录");
+      await capture(page, "none-found-" + width);
+    });
+
+    test(width + "px 数据还没到就点开筛选，到了以后还开着，哪怕一件都没有", async ({ page }) => {
+      const held = new Promise((go) => (page.held = go));
+      await page.route(/\/api\/v1\/(progress|results|missions)(\?|$)/, async (route) => { await held; await route.fallback(); });
+      await page.goto("/missions");
+      await page.locator("main").getByRole("button", { name: /^筛选/ }).click();
+      const ship = page.getByRole("combobox", { name: "按上线情况筛选", exact: true });
+      await expect(ship).toBeVisible();
+      page.held();
+      await expect(page.getByText("还没有事项")).toBeVisible();
+      await expect(ship).toBeVisible();
     });
 
     test(width + "px 在对话里定下的目标做出了东西，做着和结束以后都只有一行，成果的旧地址也打开它", async ({ page, request }) => {
