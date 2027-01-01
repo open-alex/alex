@@ -326,8 +326,7 @@ type turnInput struct {
 	controlNotice  string
 	onlyTool       string
 	asked          time.Time
-	unanswered     string // Alex breaks it off for this, see leaveUnanswered
-	unopened       bool   // handed a native conversation that has not opened yet
+	unopened       bool // handed a native conversation that has not opened yet
 	begun
 }
 
@@ -1430,8 +1429,8 @@ func (h *Hub) processNodeEvent(ctx context.Context, ev protocol.NodeEventParams)
 		h.mu.Lock()
 		input := h.turnPrompt[sess.ID]
 		structured := sess.Harness == domain.HarnessCC && input.recognition != nil
-		if n := len(input.words); n > 0 {
-			busPayload["input_message_id"] = input.words[n-1].ID
+		if input.said != "" {
+			busPayload["input_message_id"] = input.said
 		}
 		h.mu.Unlock()
 		if structured {

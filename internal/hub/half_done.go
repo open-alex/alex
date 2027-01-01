@@ -243,7 +243,7 @@ func leftInLine(ctx context.Context, h *Hub, c store.MissionControl) string {
 func toDo(ctx context.Context, h *Hub, sess domain.Session, command string) (ids []domain.MessageID) {
 	turn, _ := h.store.BegunWith(ctx, command, sess.ID)
 	was, on := wentOnWith(ctx, h, sess.ThreadID, turn)
-	first := ledTo(ctx, h, turn)
+	first := h.store.CameOf(ctx, turn)
 	if on || was.Turn != "" && was.Turn == command {
 		ids, first = slices.Clone(was.Asked), ""
 	}

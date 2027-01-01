@@ -1,6 +1,7 @@
 """Focused offline checks. Results are deliberately separate from a release receipt."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 import hashlib
 import json
 import os
@@ -80,6 +81,8 @@ AREAS = {
     r"styles/look/ours\.css": {"choices", "handover", "task-pane", "wait-origin"},
     r"waitcontext|wait_origin|progress_waits|owner_request|/(?:wake|delivery)\.go": {"wait-origin"},
     r"quota_relay|limit_wait|/(?:takeover|handoff|turn_end|mission_run)\.go": {"limits"},
+    # Who goes on when an executor or its model cannot be used, and what the owner reads about it.
+    r"/hub/(?:takeover|handoff|circuit|failure_reason|refused_model|model_(?:silent|defaults|choice)|tiers)(?:_test)?[.]go|/adapter/failure(?:_test)?[.]go|/modelrefused[.]tsx": {"executors", "next-executor"},
     r"project_delivery|uncommitted|check_wakeup|commit_word": {"uncommitted"},
     r"useevents|usechatstream": {"rereads", "stream", "reading", "conversation"},
     r"/home/(?:answerrow|doingrow|left)[.]": {"chat-smooth", "timeline-summary"},
@@ -171,7 +174,7 @@ def changed(since=None):
 CI_FILES = {
     ".github/workflows/ci.yml", "Makefile", "tests/linux.sh", "scripts/ci_result.py",
     *("tests/ux/" + file for file in (
-        "watch.js", "fast.py", "evidence.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "go-tests.sh", "go-names.py", "hub-costs.json",
+        "watch.js", "fast.py", "evidence.py", "web_cache.py", "linux-retry.py", "browser_batches.py", "browser-costs.json", "browser-inventory.js", "listed.js", "go-tests.sh", "go-names.py", "hub-costs.json",
         "gates.py", "gate-audit.mjs", "run.sh", "mbp.sh", "mbp_retry.py", "offline-vars.txt",
     )),
 }
@@ -203,13 +206,43 @@ def own_tag(source):
     return found[1] if found and found[1] not in ("unix", "linux", "darwin", "windows", "race") else ""
 
 
+@cache
+def go_source():
+    return runpy.run_path(str(HERE / "go-names.py"))
+
+
+def tests_of(source):
+    names = go_source()
+    return {name for name in names["TEST"].findall(names["ASIDE"].sub(" ", source.read_text())) if name != "TestMain"}
+
+
+def check_also(wanted, files, packages):
+    """What the release queue saw fail in a batch before, whichever change was behind it: x.spec.js or
+    ./internal/node:TestName. Adds to the selection and never narrows it. What is gone is only named.
+    Returns the packages that were to be vetted as a whole, which naming a test would end."""
+    whole = set()
+    for item in wanted.split():
+        package, _, name = item.partition(":")
+        folder = ROOT / package
+        if re.fullmatch(r"[a-zA-Z0-9_-]+[.]spec[.]js", item):
+            found = (HERE / item).is_file() and not (HERE / item).is_symlink()
+            if found:
+                files.add(item.removesuffix(".spec.js"))
+        else:
+            found = bool(re.fullmatch(r"[.](?:/[a-zA-Z0-9_-]+)+", package)) and any(
+                name in tests_of(source) for source in folder.glob("*_test.go") if not own_tag(source.read_text()))
+            if found and package != "./tests/checks":  # that one always runs as a whole
+                if packages.get(package) in (set(), HUB_UNPAIRED if package == HUB else set()):
+                    whole.add(package)
+                packages.setdefault(package, set()).add(name)
+            elif found:
+                packages.setdefault(package, set())
+        print(("另外加查：" if found else "ALEX_CHECK_ALSO 里的这项不存在，没有加：") + item, flush=True)
+    return whole
+
+
 def plan(paths):
     files, packages = set(), {}
-    names = runpy.run_path(str(HERE / "go-names.py"))
-
-    def tests_of(source):
-        return {name for name in names["TEST"].findall(names["ASIDE"].sub(" ", source.read_text())) if name != "TestMain"}
-
     for path in sorted(paths):
         source = ROOT / path
         if path.startswith("tests/ux/") and path.endswith(".spec.js"):
@@ -271,7 +304,7 @@ def plan(paths):
             # The source audit covers entry points across files, including
             # a new helper without its own test or a removed call site.
             if pkg == "./internal/hub" and not path.endswith("_test.go"):
-                focus.update(("TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"))
+                focus.update(HUB_UNPAIRED)
             if tests.is_file():
                 if tag := own_tag(tests.read_text()):
                     print(f"没有跑 {tests.relative_to(ROOT)}：它要编译标签 {tag}")
@@ -386,6 +419,8 @@ def failed_from(source):
             continue
         data = json.loads(path.read_text())
         scope = "selected" if folder == "selected" else "full"
+        if data.get("not_started"):
+            raise ValueError(f"{path} 上轮清单不对，没有开跑：{'、'.join(data['missing'])}。再跑还是这样，改好用例或 required.js 后从头跑")
         if data.get("scope") != scope or not all(isinstance(data[key], list) for key in ("failed", "missing", "tests")):
             raise ValueError(f"{path} 范围或格式不符")
         if not data["tests"] and not data["failed"] and not data["missing"]:
@@ -642,7 +677,29 @@ def platforms(root, out):
     return 0
 
 
-def browser(specs, out, binary, expected, required_ids, exact, timed):
+# Each of these three can be taken back on its own. GitHub keeps two workers, one file at a time and its recordings.
+PAGE_WORKERS = 8  # a page test mostly waits: measured on ten cores, where ten workers were hardly faster
+BUSY_LOAD = 12  # with more than this going on before we start, pages time out for no fault of their own
+WITHIN_A_FILE = True  # every case has a Hub, a home and a browser page of its own
+RECORD_FIRST_RUN = False  # video and trace cost a quarter of the time. What fails is recorded when it runs again
+
+
+def page_run(load, again):
+    """How the pages run: options for Playwright and its environment. load is from before our own build and Go tests."""
+    if os.environ.get("ALEX_UX_PATIENT"):
+        return ["--workers=1"], {}
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return ["--workers=2"], {}
+    cores = os.cpu_count() or 2
+    workers = PAGE_WORKERS if cores >= 10 else max(2, cores // 4)
+    if load > BUSY_LOAD:
+        workers = min(4, workers)
+    print(f"页面同时跑 {workers} 个，开跑前 1 分钟负载 {load:.1f}", flush=True)
+    quiet = not (RECORD_FIRST_RUN or again or "ALEX_UX_RECORD" in os.environ)
+    return [f"--workers={workers}", *["--fully-parallel"] * WITHIN_A_FILE], {"ALEX_UX_RECORD": "0"} if quiet else {}
+
+
+def browser(specs, out, binary, expected, required_ids, exact, timed, how, later=()):
     # Leaving the pool waits for the other platforms, before their sources are removed.
     with tempfile.TemporaryDirectory(prefix="alex-quick-") as temp, ThreadPoolExecutor(max_workers=1) as aside:
         root = Path(temp)
@@ -666,9 +723,13 @@ def browser(specs, out, binary, expected, required_ids, exact, timed):
         if run([pw, "install", *deps, "--only-shell", "chromium"], log, ux, PLAYWRIGHT_SKIP_BROWSER_GC="1"):
             return 1
         match = "/(" + "|".join(re.escape(name) for name in specs) + ")$"
-        workers = 1 if os.environ.get("ALEX_UX_PATIENT") else 2 if os.environ.get("GITHUB_ACTIONS") == "true" else min(4, max(2, (os.cpu_count() or 2) // 4))
-        args = [pw, "test", f"--workers={workers}", "--shuffle=alex-v1", match]
-        env = {}
+        if later:  # put off, not unknown: a file that lost cases is found now
+            print(f"推迟的 {len(later)} 个页面文件先核对条数", flush=True)
+            if run([pw, "test", "--list", "--reporter=./listed.js", "/(" + "|".join(map(re.escape, later)) + ")$"], log, ux,
+                   ALEX_UX_STRICT="selected", ALEX_UX_FILES=" ".join(later), UX_RESULTS=str(out / "selected")) or (out / "selected/flows.json").exists():
+                return 1
+        options, env = how
+        args = [pw, "test", *options, "--shuffle=alex-v1", match]
         if exact:
             # Playwright rewrites its last-run file. Never point at the source
             # receipt. The reporter and the parent independently check the IDs.
@@ -685,6 +746,8 @@ def browser(specs, out, binary, expected, required_ids, exact, timed):
             return 1
         try:
             flow = json.loads(report.read_text())
+            if flow.get("not_started"):
+                return 1  # the reporter has said which file is short
             rows = flow["tests"]
             seen = {row["id"]: row["file"] for row in rows}
             lost = set(required_ids) - seen.keys()
@@ -720,19 +783,24 @@ def main():
     parser.add_argument("--retry-files", action="store_true", help="按完整文件复验失败的页面场景")
     parser.add_argument("--reuse-from", type=Path, help="先核验本工作树上次保留的相同提交构建，不匹配时自动重建")
     parser.add_argument("--since", metavar="COMMIT", help="按这个提交以来的全部改动选用例，快速上线时填正式站现在的提交")
+    parser.add_argument("--pages-later", action="store_true", help="只随 --since：页面只跑核心的几组，其余写进 plan.json 的 pages_later。什么时候能用见 docs/release.md")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     for key in (HERE / "offline-vars.txt").read_text().split():
         os.environ.pop(key, None)
+    load = os.getloadavg()[0]
     if os.environ.get("GITHUB_ACTIONS") != "true":
         os.nice(10)  # his own Hub and the tasks on it run on this computer too
     source = args.failed_from.resolve() if args.failed_from else None
     check_ci = False
+    whole = set()
     pending = None
     expected, required_ids, exact = set(), {}, False
     if args.reuse_from and args.ci_binary:
         parser.error("GitHub 浏览器检查必须使用本轮指定程序")
-    batch = None
+    if args.pages_later and (not args.since or source or args.ci_binary or args.watch or os.environ.get("UX_SPECS")):
+        parser.error("--pages-later 只能和 --since 一起用，也不能另外用 UX_SPECS 指定页面")
+    batch, later = None, []
     if args.ci_batch is not None and (not args.ci_binary or args.ci_base is not None):
         parser.error("--ci-batch requires --ci-binary and a sealed plan, without --ci-base")
     if args.ci_base is not None and not args.ci_binary:
@@ -763,10 +831,18 @@ def main():
         except ValueError as error:
             parser.error(str(error))
         check_ci = any(map(check_script, paths))
-        if check_ci and all(map(check_script, paths)):
+        also = os.environ.pop("ALEX_CHECK_ALSO", "") if args.since else ""  # the checks we start do not read it again
+        if check_ci and all(map(check_script, paths)) and not also.strip():
             print("仅 CI 编排变化，运行 make ci-check", flush=True)
             return subprocess.call(["make", "ci-check"], cwd=ROOT)
         files, packages = plan(paths)
+        named = set()
+        whole = check_also(also, named, packages)
+        if args.pages_later and files - CI - named:
+            later = sorted(f + ".spec.js" for f in files - CI - named)
+            files = set(CI)
+            print(f"页面只跑核心的几组和点名加查的，推迟 {len(later)} 个文件", flush=True)
+        files |= named
         if check_ci:
             packages.pop("./tests/checks", None)  # ci-check includes the same race suite
     specs = sorted(f + ".spec.js" for f in files)
@@ -776,7 +852,7 @@ def main():
     if not specs and not (source and (packages or check_ci)):
         parser.error("没有选中页面文件")
     if not all(re.fullmatch(r"[a-zA-Z0-9_-]+\.spec\.js", f) and (HERE / f).is_file()
-               and not (HERE / f).is_symlink() for f in specs):
+               and not (HERE / f).is_symlink() for f in [*specs, *later]):
         raise SystemExit("找不到指定的页面用例 " + str(specs))
     destination = args.out or ROOT / ".alex-test"
     if source and destination.resolve().is_relative_to(source):
@@ -788,6 +864,8 @@ def main():
         subprocess.run([sys.executable, HERE / "evidence.py", out, *keep], check=True)
     print("定向检查，不作发布证据", out, flush=True)
     selection = {"specs": specs, "go": {p: sorted(t) for p, t in packages.items()}}
+    if later:
+        selection["pages_later"] = later
     if check_ci:
         selection["ci_check"] = True
     if batch is not None:
@@ -833,9 +911,9 @@ def main():
         if check_ci:
             checks.append(pool.submit(timed, "ci_check", run, ["make", "ci-check"], out / "ci-check.log"))
         if packages:
-            checks.append(pool.submit(timed, "go", check_go, packages, out, source, package_exits))
+            checks.append(pool.submit(timed, "go", check_go, packages, out, source, package_exits, whole))
         if specs:
-            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact, timed))
+            checks.append(pool.submit(timed, "browser", browser, specs, out, binary, expected, required_ids, exact, timed, page_run(load, bool(source)), later))
         for check in checks:
             check.result()
     outcomes = [timing["exit"] for timing in timings.values()]
@@ -854,6 +932,7 @@ def main():
 
 
 HUB = "./internal/hub"
+HUB_UNPAIRED = {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}
 HUB_PROCESSES = 4  # its tests wait more than they compute
 
 
@@ -877,20 +956,20 @@ def check_hub(tests, log, workers, *vet):
         return code
 
 
-def check_go(packages, out, source, package_exits):
+def check_go(packages, out, source, package_exits, whole=()):
     def check_one(package):
         tests = packages[package]
         # Only top-level names enter -run. Subtest names stay literal.
         roots = sorted({name.partition("/")[0] for name in tests})
         if package == HUB and roots:
             # What failed runs again one at a time. For an otherwise unpaired file, preserve the full vet.
-            unpaired = not source and tests == {"TestEveryStartOfATurnHasARow", "TestEveryAddressThatBeginsTurnsIsTried"}
+            unpaired = not source and (tests == HUB_UNPAIRED or HUB in whole)
             return check_hub(roots, out / "go.log", 1 if source else HUB_PROCESSES, *["-vet=all"] * unpaired)
         # If there is no paired test file, vet the complete package instead of
         # claiming that an empty test selection passed.
         if tests or package == "./tests/checks":
             match = ["-json", "-run", "^(" + "|".join(roots) + ")$"] if tests else []
-            return run(["go", "test", "-count=1", "-race", "-timeout=30m", *match, package], out / "go.log")
+            return run(["go", "test", "-count=1", "-race", "-timeout=30m", *["-vet=all"] * (package in whole), *match, package], out / "go.log")
         return run(["go", "vet", package], out / "go.log")
 
     # The other packages together take less time than internal/hub.

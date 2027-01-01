@@ -400,6 +400,9 @@ func deskTurn(ctx context.Context, h *Hub, node domain.NodeID, p *protocol.Dispa
 	}
 	defer meetTurn(h, "desk-turn")()
 	p.Desk = h.nodes.hasDesk(node)
+	if err := h.store.KeepDeskEvents(ctx, p.CommandID); err != nil {
+		deviceLog.Printf("front desk: %v", err)
+	}
 	deskTurnsOver(ctx, h, p.ThreadID)
 	with := deskWords(ctx, h, *p)
 	if len(with) != 0 {
@@ -444,7 +447,7 @@ func deskWords(ctx context.Context, h *Hub, p protocol.DispatchCommandParams) (w
 	if err != nil || i < 0 {
 		return nil
 	}
-	with = append(with, turns[i].Item.InputID)
+	with = append(with, h.store.CameOf(ctx, turns[i].Item.InputID)) // which is in the inbox already, wherever it goes on
 	said, _ := h.store.FollowupsOf(ctx, p.CommandID)
 	for _, f := range said {
 		with = append(with, f.Message)

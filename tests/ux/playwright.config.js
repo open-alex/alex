@@ -9,6 +9,8 @@ const results = resolve(process.env.UX_RESULTS || "../../.alex-test/ux");
 const [part, parts] = (process.env.UX_SHARD || "").split("/").map(Number);
 // 快速上线复跑没过的用例时用：机器忙时多等一会儿，分清是忙还是坏了。
 const patient = process.env.ALEX_UX_PATIENT ? 3 : 1;
+// A focused first run keeps only the picture of a failure. What failed is recorded when it runs again.
+const record = process.env.ALEX_UX_RECORD !== "0";
 export default defineConfig({
   outputDir: results + "/artifacts",
   globalSetup: process.env.ALEX_UX_STRICT === "1" || selected ? ["./browser-health.js", "./go-seed.js"] : undefined,
@@ -17,7 +19,7 @@ export default defineConfig({
   reporter: parts ? [["list"], ["blob", { outputDir: results + "/blob" }]] : [
     ["list"],
     ["html", { outputFolder: results + "/report", open: "never" }],
-    ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT, selected, retryIds }],
+    ["./required.js", { results, strict: !!process.env.ALEX_UX_STRICT, selected, retryIds, early: true }],
   ],
   timeout: 25000 * patient,
   expect: { timeout: 7000 * patient },
@@ -33,8 +35,8 @@ export default defineConfig({
   use: {
     viewport: { width: 1440, height: 900 },
     locale: "zh-CN",
-    video: "on",
-    trace: "retain-on-failure",
+    video: record ? "on" : "off",
+    trace: record ? "retain-on-failure" : "off",
     screenshot: "only-on-failure",
     // The domain in the tests has signed for itself. ignoreHTTPSErrors has only pages accept that: a
     // download that finds no connection open makes its own, and was then "canceled".
