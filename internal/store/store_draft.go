@@ -174,14 +174,12 @@ func appendDraft(ctx context.Context, tx *sql.Tx, m domain.Message, d Draft) (_ 
 		return appendMessage(ctx, tx, m)
 	}
 	if !m.CreatedAt.IsZero() {
-		var last string
-		if err = tx.QueryRowContext(ctx, `SELECT coalesce(max(rtrim(json_extract(i.item,'$.enqueued_at'),'Z')),'') FROM draft_cuts c
- JOIN instructions i ON i.source='followup' AND json_extract(i.item,'$.message')=c.message WHERE c.part=? AND c.letters<?`,
-			d.ID, utf8.RuneCountInString(strings.TrimRight(d.Text, " \n"))).Scan(&last); err != nil {
+		_, last, err := cutAround(ctx, tx, d.ID, strings.TrimRight(d.Text, " \n"))
+		if err != nil {
 			return m, err
 		}
-		if at := parseTime(last + "Z"); at.After(m.CreatedAt) {
-			m.CreatedAt = at.Add(time.Microsecond)
+		if last.After(m.CreatedAt) {
+			m.CreatedAt = last.Add(time.Microsecond)
 		}
 	}
 	if m, err = appendMessage(ctx, tx, m); err != nil {
@@ -191,6 +189,16 @@ func appendDraft(ctx context.Context, tx *sql.Tx, m domain.Message, d Draft) (_ 
 		_, err = tx.ExecContext(ctx, `UPDATE draft_cuts SET part=? WHERE part=?`, m.ID, d.ID)
 	}
 	return m, err
+}
+
+// cutAround is when the owner first spoke while a text was written, and when he last did
+// with some of it still to come. Without that there is none.
+func cutAround(ctx context.Context, tx *sql.Tx, part, text string) (first, last time.Time, err error) {
+	var a, b string
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(min(at),''),coalesce(max(CASE WHEN letters<?2 THEN at END),'') FROM (
+ SELECT c.letters,rtrim(json_extract(i.item,'$.enqueued_at'),'Z') AS at FROM draft_cuts c
+ JOIN instructions i ON i.source='followup' AND json_extract(i.item,'$.message')=c.message WHERE c.part=?1)`, part, utf8.RuneCountInString(text)).Scan(&a, &b)
+	return parseTime(a + "Z"), parseTime(b + "Z"), err
 }
 
 // SettleDraft puts a message in the place of what a session was saying. rest is
