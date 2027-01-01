@@ -6,7 +6,7 @@ import { openPreview } from "@/components/preview/opened";
 import "./products.css";
 
 /** 到哪一步了，写成几个字。是 Alex 查到的还是执行器说的，差别写在 title 里。 */
-export function productState(p: Product): { text: string; tone: "good" | "busy" | "bad" | "plain" } {
+export function productState(p: Pick<Product, "state" | "kind" | "version"> & { known?: boolean }): { text: string; tone: "good" | "busy" | "bad" | "plain" } {
   switch (p.state) {
     case "live": return { text: p.version ? t`已上线 ${p.version}` : t`已上线`, tone: "good" };
     case "queued": return { text: t`排队上线`, tone: "busy" };

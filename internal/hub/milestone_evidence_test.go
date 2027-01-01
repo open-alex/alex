@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -136,5 +137,139 @@ func TestMilestoneFactsAreSeparate(t *testing.T) {
 	}
 	if after := read(); after.Count != 0 || !slices.Contains(after.Verified, deliveryFact{Commit: id, Version: "2.1", Live: true}) {
 		t.Fatalf("live: %+v", after)
+	}
+}
+
+// What proves a criterion can be opened from it. When that is replaced, or does not go live,
+// the criterion is open again, whatever the old words say.
+func TestACriterionRestsOnWhatWasMade(t *testing.T) {
+	h, cmds := ownerSite(t)
+	ctx := t.Context()
+	res := sayOnWeb(viaDomain)(t, h, "", "做两张地图")
+	cmd := nextDispatch(t, cmds)
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "做两张地图", "milestones": []string{"认领", "做洱海", "写说明", "上线"}})
+	mid := mustThread(t, h, res.ThreadID).MissionID
+	record := func(args map[string]any) map[string]any {
+		t.Helper()
+		out, why := calls(t, h, cmd, protocol.ProductTool, args)
+		if why != "" || out["milestone_error"] != nil {
+			t.Fatalf("%v %s", out, why)
+		}
+		return out
+	}
+	page := func(title, url string, more map[string]any) map[string]any {
+		p := map[string]any{"kind": "page", "title": title, "note": title + "看得到", "url": url, "state": "in_effect"}
+		maps.Copy(p, more)
+		return p
+	}
+	out := record(map[string]any{"result": map[string]any{"title": "地图", "summary": "x"}, "products": []map[string]any{
+		page("任务认领", "https://example.org/issues/31", nil),
+		page("洱海地图", "https://example.org/maps/", map[string]any{"for": []int{2}}),
+		{"kind": "finding", "title": "制作说明", "note": "坡度按实测", "for": []int{3, 9}},
+	}, "milestones": []map[string]any{
+		{"number": 1, "evidence": "已认领 https://example.org/issues/31#comment-7，有回执"},
+		{"number": 4, "evidence": "见 https://example.org/issues/312", "products": []string{"prd_made_up"}},
+	}})
+	read := func() []store.MilestoneItem {
+		t.Helper()
+		views, err := milestoneViews(ctx, h, []domain.MissionID{mid})
+		if err != nil || views[mid] == nil {
+			t.Fatalf("%+v %v", views, err)
+		}
+		return views[mid].Items
+	}
+	proof := func(item store.MilestoneItem) string {
+		var names []string
+		for _, p := range item.Made {
+			if p.Result != out["result_id"] {
+				t.Errorf("%s is not in the result: %+v", p.Title, p)
+			}
+			names = append(names, p.Title)
+		}
+		return strings.Join(names, ",")
+	}
+	items := read()
+	for i, want := range []string{"任务认领", "洱海地图", "制作说明", ""} {
+		if got := proof(items[i]); got != want || items[i].Evidence == "" || items[i].Lost {
+			t.Errorf("criterion %d rests on %q: %+v", i+1, got, items[i])
+		}
+	}
+	if items[2].Evidence != "坡度按实测" {
+		t.Errorf("what was made says itself what it proves: %+v", items[2])
+	}
+	// The result is of the goal, and so the page of the goal finds it.
+	if one, err := oneResult(ctx, h, out["result_id"].(string)); err != nil || one.Mission != mid || one.Standards == nil {
+		t.Fatalf("%+v %v", one, err)
+	}
+
+	// Another map takes its place. Nobody has said that it proves anything.
+	record(map[string]any{"result": map[string]any{"title": "地图", "summary": "x"}, "products": []map[string]any{
+		page("洱海新地图", "https://example.org/maps-2/", map[string]any{"replaces": "洱海地图"}),
+	}})
+	if items = read(); items[1].Evidence != "" || !items[1].Lost || proof(items[1]) != "洱海地图" || items[0].Evidence == "" {
+		t.Fatalf("a replaced product proves nothing: %+v", items[1])
+	}
+	record(map[string]any{"result": map[string]any{"title": "地图", "summary": "x"}, "products": []map[string]any{
+		page("洱海新地图", "https://example.org/maps-2/", map[string]any{"for": []int{2}}),
+	}})
+	if items = read(); items[1].Lost || items[1].Evidence == "" || proof(items[1]) != "洱海新地图" {
+		t.Fatalf("the new one does: %+v", items[1])
+	}
+}
+
+// What was made for a goal is one matter on the desk. Under the next goal the same name is
+// another result, and the old one stays where it was.
+func TestResultsBelongToOneGoal(t *testing.T) {
+	h, cmds := ownerSite(t)
+	ctx := t.Context()
+	res := sayOnWeb(viaDomain)(t, h, "", "整理两份清单")
+	cmd := nextDispatch(t, cmds)
+	record := func(title string) string {
+		t.Helper()
+		out, why := calls(t, h, cmd, protocol.ProductTool, map[string]any{"result": map[string]any{"title": title, "summary": title}, "products": []map[string]any{{"kind": "finding", "title": title + "的结论", "note": "x"}}})
+		if why != "" {
+			t.Fatal(why)
+		}
+		return out["result_id"].(string)
+	}
+	before := record("动手之前")
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "整理两份清单"})
+	first := mustThread(t, h, res.ThreadID).MissionID
+	one, two := record("甲清单"), record("乙清单")
+	of := func(id string) domain.MissionID {
+		t.Helper()
+		list, err := h.store.Results(ctx, id)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%+v %v", list, err)
+		}
+		return list[0].Mission
+	}
+	if of(before) != "" || of(one) != first || of(two) != first || one == two {
+		t.Fatalf("%q %q %q", of(before), of(one), of(two))
+	}
+	list, err := h.store.DeskResults(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folded := ofOneGoal(list, map[domain.MissionID]string{first: "整理两份清单"})
+	if len(list) != 3 || len(folded) != 2 || folded[0].ID != two || folded[0].Title != "整理两份清单" || len(folded[0].Products) != 2 || folded[1].ID != before {
+		t.Fatalf("%d records, %+v", len(list), folded)
+	}
+	if err := h.store.UpdateMissionStatus(ctx, first, domain.MissionCompleted); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := h.store.CreateMission(ctx, domain.Mission{AgentID: mustThread(t, h, res.ThreadID).AgentID, Title: "清单排成一页"}, "清单排成一页", nil, nil, theOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := m.ID
+	if err := h.store.LinkRunningTurn(ctx, second, res.ThreadID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if next := record("甲清单"); next == one || of(next) != second || of(one) != first {
+		t.Fatalf("%s is of %q, %s of %q", next, of(next), one, of(one))
+	}
+	if again := record("动手之前"); again != before || of(before) != second {
+		t.Fatalf("one without a goal goes on: %s %q", again, of(before))
 	}
 }

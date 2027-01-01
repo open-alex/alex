@@ -1108,11 +1108,22 @@ export interface Product {
   changed_at: string;
 }
 
+export interface MilestoneItem {
+  number: number;
+  text: string;
+  evidence?: string;
+  reason?: string;
+  /** What it rests on, to be opened from here. */
+  made?: (Pick<Product, "id" | "result_id" | "kind" | "title" | "state" | "version"> & { known?: boolean })[];
+  /** All of that was replaced, dropped or did not go live, so there is no evidence any more. */
+  lost?: boolean;
+}
+
 export interface MilestoneView {
   count: number;
   total: number;
   missing?: string[];
-  items?: { number: number; text: string; evidence?: string; reason?: string }[];
+  items?: MilestoneItem[];
   verified?: { commit: string; branch?: string; live?: boolean; version?: string }[];
 }
 
@@ -1132,7 +1143,7 @@ export interface WorkResult<P = Product> extends ReviewNote {
   /** His own words that it began with. */
   said?: string;
   thread_id: string;
-  /** That he set up for it himself. */
+  /** The goal that it was made for. It belongs to one at most. */
   mission_id?: string;
   /** His word on it: done, or dropped. */
   closed?: string;

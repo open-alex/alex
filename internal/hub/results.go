@@ -186,8 +186,8 @@ func wholeResults(ctx context.Context, h *Hub, list []resultView) ([]resultView,
 	}
 	var goals []domain.MissionID
 	for _, r := range whole {
-		if mid := resultMission(r); mid != "" {
-			goals = append(goals, mid)
+		if r.Mission != "" {
+			goals = append(goals, r.Mission)
 		}
 	}
 	views, err := milestoneViews(ctx, h, goals)

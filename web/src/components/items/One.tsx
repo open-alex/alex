@@ -101,12 +101,14 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   owner: OwnerRows; approve: ReturnType<typeof useToApprove>; whose: (key?: string) => string | undefined; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>; /** It came in the place of one that was dealt with: the cursor goes on from here. */ focus?: boolean;
 }) {
   const it = useOne(item, data, { project, projectID }, acts.renew), settle = useSettle(item, acts), { mission, mine, results } = it, m = mission?.mission;
-  const [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
+  const [picked, pick] = useState<string>(), [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (focus && document.activeElement === document.body) root.current?.focus({ preventScroll: true }); }, [focus]);
   // Where it opens is settled once. It does not turn to another part under his eyes when more is known.
   const first = useRef<Tab>(undefined), has = item.results.some((r) => r.products.length) || it.products.length > 0 || !!mission?.latest_result;
-  if (!first.current && (has || !it.reading)) first.current = has ? "out" : mission || item.state === "doing" || item.state === "wait" ? "run" : results.some((r) => r.summary) ? "out" : "talk";
+  // A goal with criteria opens on them: that is what tells how far it is, and everything made for it is one step away.
+  const aimed = (mission?.revisions?.at(-1)?.Milestones?.length ?? 0) > 0, aims = item.id.startsWith("mis_") && !mission && !!it.reading;
+  if (!first.current && !aims && (has || !it.reading)) first.current = aimed ? "check" : has ? "out" : mission || item.state === "doing" || item.state === "wait" ? "run" : results.some((r) => r.summary) ? "out" : "talk";
   const part = tab ?? first.current, doing = item.state === "doing", thread = item.thread;
   const say = sayTo(item, goOn, acts.renew);
   // Only what could go live says that it has not.
@@ -128,7 +130,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
     item.state !== "off" && settling("reopen", t`重新打开`, { divider: true }), item.state === "off" && settling("reopen", t`恢复`), settling("archive", t`归档`, { note: t`从清单里拿走，可以恢复` }),
     !!mission && { label: t`原始状态 JSON`, divider: true, onSelect: () => open("raw") },
   ];
-  const part_ = { it, item, open, say, go: (to: string) => onTab(to as Tab) };
+  const part_ = { it, item, open, say, go: (to: string) => onTab(to as Tab), picked, pick };
   return (
     <Stack ref={root} tabIndex={-1} className="shrink-0 outline-none" data-item-page={item.id} data-state={item.state}>
       <Detail title={item.title} nav={<><Pager at={at} of={of} onPrev={onPrev} onNext={onNext} /><Menu items={menu} label={t`这件事，更多操作`} /></>}
@@ -142,7 +144,7 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
             <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} whose={whose} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
             {part ? (
               <Tabs name={t`事项内容`} value={part} onChange={(to) => onTab(to as Tab)} of={[
-                { id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length }, { id: "check", name: t`验收`, n: checks ? `${standards ? standards.count : review?.checked.length ?? 0}/${checks}` : undefined },
+                ...[{ id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length }, { id: "check", name: m ? t`目标与验收` : t`验收`, n: checks ? `${standards ? standards.count : review?.checked.length ?? 0}/${checks}` : undefined }].sort(() => aimed ? 1 : 0),
                 { id: "run", name: t`进展` }, { id: "talk", name: t`对话与来源` },
               ]}>
                 {part === "out" ? <Out {...part_} /> : part === "check" ? <Verify {...part_} review={review} /> : part === "run" ? <Progress {...part_} /> : <Talk {...part_} split={split} />}

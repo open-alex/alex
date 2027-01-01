@@ -2993,5 +2993,6 @@
   "一个来源最多同时启用 32 条委托": "A source can have at most 32 active delegations",
   "预演已过期，请重新核对": "The preview has expired. Check it again",
   "请选择要接手的委托": "Choose the delegation to take over",
-  "部分历史、核对或资料同步失败，将自动重试": "Some history, checks or data failed to sync and will be retried automatically"
+  "部分历史、核对或资料同步失败，将自动重试": "Some history, checks or data failed to sync and will be retried automatically",
+  "（登记过的「%s」已换掉、作废或没上线）": " (what was on record for it, \"%s\", was replaced, dropped or did not go live)"
 }

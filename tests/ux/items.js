@@ -34,9 +34,9 @@ export async function openItem(page, text, { view = "all", state, site = "", pat
 }
 /** 手机上从那一件回到清单。 */
 export const back = (page) => page.getByRole("button", { name: "事项", exact: true }).click();
-/** 换到「成果」「验收」「进展」「对话与来源」。 */
+/** 换到「成果」「验收」「进展」「对话与来源」。立了目标的，验收那一页叫「目标与验收」。 */
 export async function part(page, name) {
-  const tab = openedItem(page).getByRole("tablist", { name: "事项内容" }).getByRole("tab", { name: new RegExp("^" + name) });
+  const tab = openedItem(page).getByRole("tablist", { name: "事项内容" }).getByRole("tab", { name: new RegExp("^(目标与)?" + name) });
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
   return openedItem(page).getByRole("tabpanel");

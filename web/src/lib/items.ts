@@ -134,7 +134,8 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     it.mission = m;
     it.title = missionTitle(m) || it.title;
   }
-  // Of a result whose conversation is at it the Hub repeats what it is at. When that is the word of a goal, the result was made for it.
+  // What was made for a goal names it. One that was made just before its conversation got one does not: of a result whose
+  // conversation is at it the Hub repeats what it is at, and when that is the word of a goal, it goes with that.
   const goals = new Map([...progress?.owner ?? [], ...progress?.doing ?? [], ...progress?.waiting ?? []].filter((op) => op.mission_id && op.detail).map((op) => [op.thread_id + "\n" + op.detail, op.mission_id!]));
   for (const r of results) {
     if (by.get(r.id)?.results.some((x) => x.id === r.id)) continue;
