@@ -17,7 +17,10 @@ test.describe(() => {
     const got = await files(page);
     expect(got.length).toBeGreaterThanOrEqual(2);
     for (const f of got) expect(f.small * 2, JSON.stringify(f)).toBeLessThan(f.whole);
-    expect((await script).headers()["cache-control"]).toContain("immutable");
+    const headers = (await script).headers();
+    expect(headers["cache-control"]).toContain("immutable");
+    // 留着上线的程序里带着压到最小的那份，别的由 Hub 现场压。
+    expect(headers["content-encoding"]).toBe(process.env.ALEX_KEEP_TEST_BUILD === "1" ? "br" : "gzip");
   });
 
   test("文字只取用得到的那一种语言，程序和样式在页面里写着名字，不用等文字取完", async ({ page, request }) => {

@@ -16,6 +16,7 @@ func TestQuickWebCache(t *testing.T) {
 	write(t, filepath.Join(repo, "helpers/npm"), `#!/bin/bash
 set -eu
 if [[ $1 == --version ]];then echo "npm-1"; exit; fi
+[[ $1 == --prefix ]] || exit 1 # a focused run stops before its pages
 if [[ $3 == ci ]];then echo "INSTALL";exit;fi
 [[ $3 == run && $4 == build ]]
 echo "VITE"
@@ -25,7 +26,7 @@ mkdir -p internal/webui/dist/assets
 cp web/index.html internal/webui/dist/index.html
 cat web/src/demo.ts web/package-lock.json >internal/webui/dist/assets/app.js
 `)
-	write(t, filepath.Join(repo, "helpers/node"), "#!/bin/bash\nif [[ $1 == --version ]];then echo node-1;else echo \"SQUEEZE $1\";fi\n")
+	write(t, filepath.Join(repo, "helpers/node"), "#!/bin/bash\nif [[ $1 == --version ]];then echo node-1;else echo \"SQUEEZE $1\";touch internal/webui/dist/assets/app.js.br;fi\n")
 	write(t, filepath.Join(repo, "helpers/go"), `#!/bin/bash
 set -eu
 case "$*" in
@@ -37,7 +38,7 @@ echo "GO-BUILD"
 test ! -f internal/webui/dist/stale
 cmp web/index.html internal/webui/dist/index.html
 cat web/src/demo.ts web/package-lock.json | cmp - internal/webui/dist/assets/app.js
-printf '#!/bin/bash\necho test-version\n' >"$5"
+printf '#!/bin/bash\necho test-version %s\n' "$(ls internal/webui/dist/assets | xargs)" >"$5"
 chmod +x "$5"
 `)
 	init := `set -eu
@@ -106,6 +107,18 @@ bash tests/ux/build.sh "$later" --platforms
 diff <(ls "$scratch/platform-releases") <(ls "$later/platform-releases")
 `); code != 0 || strings.Count(out, "SQUEEZE web/squeeze.mjs\nGO-BUILD") != 1 {
 		t.Fatal(out)
+	}
+	// The focused run a release goes by builds the program in its own way. What it keeps is what goes live.
+	for _, file := range []string{"fast.py", "evidence.py"} {
+		write(t, filepath.Join(repo, "tests/ux", file), read(t, "../ux", file))
+	}
+	write(t, filepath.Join(repo, "tests/ux/a.spec.js"), "")
+	write(t, filepath.Join(repo, "docs/design/prototypes/managed.html"), "")
+	write(t, filepath.Join(repo, "internal/decide/cases.json"), "")
+	if out, code := bash(t, repo, `export PATH="$PWD/helpers:$PATH" ALEX_KEEP_TEST_BUILD=1 UX_SPECS=a GITHUB_ACTIONS=
+python3 -B tests/ux/fast.py
+.alex-test/fast-*/alex`); code != 0 || !strings.HasSuffix(out, "test-version app.js app.js.br\n") {
+		t.Errorf("the program a focused run keeps lacks the compressed first load: %d\n%s", code, out)
 	}
 	// The build runs the checks of web/scripts, and an unchanged page has passed them. Nothing else runs them.
 	if !strings.Contains(read(t, "../../web/package.json"), `"build": "npm test && `) {

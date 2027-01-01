@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Work in a private snapshot. Vite normally empties the tracked Go embed directory.
 #   build.sh DIR [--quick-web]   the program for this computer. With ALEX_KEEP_TEST_BUILD=1 also the others
+#                                with ALEX_SQUEEZE_WEB=1 only its first load is compressed as for a release
 #   build.sh DIR --platforms     only the programs for the other platforms, from the snapshot already in DIR
 set -euo pipefail
 dest=${1:?pass an empty scratch directory}
@@ -46,7 +47,7 @@ else
   npm --prefix web run build
 fi
 # What is kept can be released. The files of the first load then travel as small as they get.
-if [[ ${ALEX_KEEP_TEST_BUILD:-0} == 1 ]]; then node web/squeeze.mjs; fi
+if [[ ${ALEX_KEEP_TEST_BUILD:-0} == 1 || ${ALEX_SQUEEZE_WEB:-0} == 1 ]]; then node web/squeeze.mjs; fi
 go build -ldflags "$flags" -o bin/alex ./cmd/alex
 bin/alex version
 shasum -a 256 bin/alex
