@@ -246,7 +246,7 @@ func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdi
 	from := h.now()
 	var skipped []string
 	var attempted bool
-	for _, cand := range c.Candidates {
+	for i, cand := range c.Candidates {
 		if h.classifier.rests(cand.id(), h.now()) {
 			skipped = append(skipped, say.T("%s：刚才太慢，先跳过", cand.label()))
 			continue
@@ -257,12 +257,19 @@ func choose(ctx context.Context, h *Hub, c Classifier, q decide.Question) (verdi
 		if err == nil {
 			return verdict{a, true, cand, h.now().Sub(from), strings.Join(skipped, say.T("；"))}, nil
 		}
-		if ctx.Err() != nil {
-			return verdict{attempted: attempted, took: h.now().Sub(from)}, ctx.Err()
+		had := time.Since(began)
+		if over := ctx.Err(); over != nil {
+			// It used up the time of those behind it, so the next question goes to them.
+			// One that got what others had left is not slow. Nor is the last one put to
+			// rest for a single late answer: see tooLate.
+			if errors.Is(over, context.DeadlineExceeded) && had > time.Second && i+1 < len(c.Candidates) {
+				h.classifier.rest(cand.id(), h.now())
+			}
+			return verdict{attempted: attempted, took: h.now().Sub(from)}, over
 		}
 		skipped = append(skipped, say.T("%s：%s", cand.label(), err.Error()))
 		// One that is down says so at once.
-		if time.Since(began) > 2*time.Second {
+		if had > 2*time.Second {
 			h.classifier.rest(cand.id(), h.now())
 		}
 	}

@@ -141,7 +141,8 @@ func TestOwnerNamesTheProject(t *testing.T) {
 }
 
 // In a conversation it is certain where a sentence goes. It does not wait for a
-// classifier that hangs, nor for the next one after that, and is sent once.
+// classifier that hangs, nor for the next one after that, and is sent once. The sentence
+// after it is for that next one.
 func TestConversationDoesNotWaitForThePlace(t *testing.T) {
 	h, mac, far := twoDevices(t)
 	now := time.Now()
@@ -155,7 +156,12 @@ func TestConversationDoesNotWaitForThePlace(t *testing.T) {
 	first := chat(t, h, "整理值班手册", map[string]string{"node": "mac"})
 	mac.rest(1)
 	turns := 1
-	tell := func(asked int, atMost time.Duration) {
+	asked := func(d *decider) int {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return len(d.wards)
+	}
+	tell := func(one, other int, atMost time.Duration) {
 		t.Helper()
 		turns++
 		from := time.Now()
@@ -169,21 +175,14 @@ func TestConversationDoesNotWaitForThePlace(t *testing.T) {
 		if n := mac.count(protocol.MethodDispatchCommand); n != turns {
 			t.Fatalf("sent %d times, want %d", n, turns)
 		}
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if len(d.wards) != asked {
-			t.Fatalf("asked %d times, want %d", len(d.wards), asked)
+		if a, b := asked(d), asked(next); a != one || b != other {
+			t.Fatalf("asked %d and %d times, want %d and %d", a, b, one, other)
 		}
 	}
 	const soon = placePatience * 2 / 3
-	tell(1, placePatience+soon)
-	tell(2, placePatience+soon)
-	tell(2, soon) // it is left alone by now
-	next.mu.Lock()
-	if len(next.wards) != 0 {
-		t.Error("went on to the next one after the time was up")
-	}
-	next.mu.Unlock()
+	tell(1, 0, placePatience+soon)
+	tell(1, 1, placePatience+soon)
+	tell(1, 1, soon) // both are left alone by now
 	far.none(t)
 	// Once it answers again, the device they name counts again.
 	now = now.Add(2 * time.Minute)
