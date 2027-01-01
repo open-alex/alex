@@ -301,7 +301,7 @@ for (const width of [390, 1440])
     await expect.poll(async () => (await api("progress")).owner).toHaveLength(0);
 
     await page.goto("/");
-    await openBar(page, { cards: false });
+    await openBar(page);
     const list = page.locator("[data-workspaces]");
     await expect(list.locator("summary")).toContainText("工作区改动");
     await expect(page.locator("[data-owner-card] [data-progress-card]")).toHaveCount(0);
@@ -345,7 +345,7 @@ test("首页只链接原对话，打开后核对最新冲突，不能覆盖原�
   await leaves(api, other);
   await repo.write("package.json", text("1.0.0"));
   await page.goto("/");
-  await openBar(page, { cards: false });
+  await openBar(page);
   const list = page.locator("[data-workspaces]");
   await list.locator("summary").click();
   await list.locator(`a[href="/c/${thread_id}"]`).click();

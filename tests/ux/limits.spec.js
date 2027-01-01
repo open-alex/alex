@@ -144,7 +144,7 @@ test("再撞上按新的时刻再等，自己等过三回还不够用，就到�
   await expect(stopped(page).getByRole("button", { name: "接着做" })).toBeVisible();
   await expect(noNeed(page)).toHaveCount(0);
   await openBar(page);
-  await expect(count(page, "owner")).toHaveCount(1);
+  await expect(count(page, "needs")).toHaveCount(1);
   await expect(page.locator("[data-owner-card] [data-progress-card]")).toContainText("已经自己等过 3 回，还是不够用");
   await expect(page.locator("main"), "执行器的原话收着").not.toContainText("[error");
   await capture(page, "three-times");

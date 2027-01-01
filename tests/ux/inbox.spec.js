@@ -27,7 +27,7 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
       await request.post("/api/v1/chat/send", { headers, data: { prompt: "丁：同步账单 [FAKE:503]", harness: "fake" } });
 
       await page.goto("/");
-      await openBar(page, { cards: false });
+      await openBar(page);
       const list = page.locator("[data-owner-card]"), cards = list.locator("[data-progress-card]");
       const card = (name) => cards.filter({ hasText: name });
       const main = (name) => card(name).locator(".ui-ai__card-main");
@@ -108,7 +108,7 @@ for (const [width, scheme, calm] of [[1440, "light", false], [1440, "dark", true
       };
       await say("甲", 1);
       await page.goto("/");
-      await openBar(page, { cards: false });
+      await openBar(page);
       const list = page.locator("[data-owner-card]"), card = (name) => list.locator("[data-progress-card]").filter({ hasText: name + "：" });
       const main = (name) => card(name).locator(".ui-ai__card-main");
       await expect(main("甲")).toHaveAttribute("aria-expanded", "true");

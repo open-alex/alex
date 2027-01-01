@@ -85,7 +85,7 @@ for (const mobile of [false, true]) {
       expect((await current(request)).waiting[0].mission_id).toBe(b);
       await page.goto("/");
       await expect(page.locator("[data-timeline]")).toBeVisible();
-      for (const name of ["owner", "doing"]) await expect(count(page, name), "在等条件的不用他管，也没有在做").toHaveCount(0);
+      for (const name of ["needs", "doing"]) await expect(count(page, name), "在等条件的不用他管，也没有在做").toHaveCount(0);
       await visit(page, "事项");
       await expect(page).toHaveURL("/missions");
       await view(page, "进行中");
@@ -447,7 +447,7 @@ for (const width of [1440, 390]) {
       const service = await decider({ "现在在做什么，哪些做了，哪些还没做": ["overall"] });
       await useDecider(request, service);
       await page.goto("/");
-      await expect(count(page, "owner")).toHaveText(tally("等你", 5));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 5));
       const input = page.locator("main textarea:visible");
       await input.fill("现在在做什么，哪些做了，哪些还没做");
       await button(page, "发送").click();
@@ -882,7 +882,7 @@ for (const width of [1440, 390])
       before.leave();
       const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
       await expect(broken).toHaveText([/生成压测报表[^]*没做完/, /整理发布说明[^]*没做完/]);
-      await expect(count(page, "owner"), "没做完的算在等他的里面").toHaveText(tally("等你", 2));
+      await expect(count(page, "needs"), "没做完的算在等他的里面").toHaveText(tally("要你处理", 2));
       await expect(count(page, "doing"), "没有在做的").toHaveCount(0);
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
@@ -928,7 +928,7 @@ for (const width of [1440, 390])
       for (const words of ["登录页改好", "整理发布说明"]) await expect(broken.filter({ hasText: words })).toContainText("没做完");
       await expect(button(broken.filter({ hasText: "整理发布说明" }), "先放着")).toBeVisible();
       await expect(button(broken.filter({ hasText: "查慢查询" }), "先放着"), "看过的失败不再提").toHaveCount(0);
-      await expect(count(page, "owner"), "目标断的和对话断的都数进去，看过的失败不算").toHaveText(tally("等你", 2));
+      await expect(count(page, "needs"), "目标断的和对话断的都数进去，看过的失败不算").toHaveText(tally("要你处理", 2));
       await page.goto("/progress?show=outcome_unknown");
       await expect(listed(page, "stuck")).toHaveCount(2);
       await expect(group(page, "stuck")).toContainText("登录页上线");

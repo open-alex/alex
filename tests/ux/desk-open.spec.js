@@ -157,7 +157,7 @@ test.describe("总台按记录列出五类事", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       if (width === 390) await button(page.locator(".hm-mtop"), "任务清单").click();
-      else await openBar(page, { cards: false });
+      else await openBar(page);
       const panel = page.locator("[data-work-panel]");
       await expect(panel.locator("[data-desk-matter]")).toHaveCount(5);
       for (const [state, label] of Object.entries({ owner: "等你", doing: "在做", waiting: "有叫醒", failed: "没做完", replied: "待你看" })) {

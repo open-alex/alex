@@ -138,7 +138,7 @@ test("设备只允许查看副本时，对话和首页都不提供放回操作",
     await expect(writes).toHaveCount(0);
     await capture(page, "read-only-copy");
     await page.goto("/");
-    await openBar(page, { cards: false });
+    await openBar(page);
     const list = page.locator("[data-workspaces]");
     await list.locator("summary").click();
     const row = list.locator(`a[href="/c/${thread_id}"]`);

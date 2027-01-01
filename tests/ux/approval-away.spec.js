@@ -74,7 +74,7 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
       await expect(row).toHaveCount(0);
       if (lid === "gone") {
         await expect(page.getByRole("status").filter({ hasText: "已记下，设备回来后执行" })).toBeVisible();
-        await expect(count(page, "owner")).toHaveCount(0);
+        await expect(count(page, "needs")).toHaveCount(0);
         await capture(page, "saved-overview");
         await page.goto("/c/" + thread_id);
         await expect(page.locator("[data-system-notice]")).toHaveText("已记下，设备回来后执行「git push origin main」。");

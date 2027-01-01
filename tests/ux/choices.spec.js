@@ -81,7 +81,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       for (const { name, result } of WAYS) await expect(way(card(page), name)).toContainText(result);
       await expect(card(page).locator(".hm-tag"), "只标他推荐的那个").toHaveCount(1);
       await expect(way(card(page), "先发一版").locator(".hm-tag")).toHaveText("推荐");
-      await expect(count(page, "owner")).toContainText("1");
+      await expect(count(page, "needs")).toContainText("1");
       await checkCardWidth(card(page), "line");
       await oneFrame(page);
       await capture(page, "line");
@@ -94,7 +94,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await way(row(page), "先发一版").click();
       await expect(row(page).or(page.locator("[data-owner-card] [role=status]")).first()).toContainText(/选了「先发一版」|照「先发一版」/);
       await capture(page, "picked");
-      await expect(count(page, "owner")).toHaveCount(0);
+      await expect(count(page, "needs")).toHaveCount(0);
       if (width < 768) await page.keyboard.press("Escape");
 
       await expect(card(page)).toHaveCount(0);
@@ -144,7 +144,7 @@ test.describe("本机入口", () => {
       await way(box(page), "先放着").click();
       await expect(over(page)).toContainText("你先放着了");
       await expect(row(page)).toHaveCount(0);
-      await expect(count(page, "owner")).toHaveCount(0);
+      await expect(count(page, "needs")).toHaveCount(0);
       const { rows } = await (await request.get("/api/v1/timeline?limit=20")).json();
       expect(rows.filter((r) => r.kind === "said")).toHaveLength(1);
     });

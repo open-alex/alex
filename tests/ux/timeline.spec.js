@@ -537,7 +537,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       const line = page.locator("[data-away]"), listed = page.locator("[data-owner-card] [data-progress-card]");
       const both = async (words, n) => {
         await expect(line).toHaveText("你离开的 2 小时：做完 2 件，" + words);
-        await expect(count(page, "owner")).toHaveText(n ? tally("等你", n) : []);
+        await expect(count(page, "needs")).toHaveText(n ? tally("要你处理", n) : []);
       };
       await both("等你 2 件，其中 1 件没做完", 2);
       // 看到最下面，这一段就记下了；没看到以前，离开的时间还在往后算。
@@ -581,7 +581,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390], ["domain", 1440]
       await say(page, "推送发布分支 [FAKE:APPROVAL]");
       await expect(page.locator("[data-doing] [data-approval-card]")).toContainText("git push origin main");
       await expect(button(page.locator("[data-doing]"), "批准")).toBeEnabled();
-      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
       await openBar(page);
       const row = page.locator("[data-owner-card] [data-approval-row]");
       await expect(row).toContainText("git push origin main");

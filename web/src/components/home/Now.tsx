@@ -79,7 +79,13 @@ function NowRow({ it, now }: { it: Item; now: NowWork }) {
   const { data, open, choose, projects, waiting, readAt } = now, here = open === it.id, wait = it.state === "wait" ? waitOf(it, data) : undefined, stage = useStage(wait?.broke ? null : wait);
   const line = stage?.line ?? itemLine(it, data), run = it.state === "doing" ? it.ops.find((op) => op.lane === "doing" && op.item.phase === "running")?.item : undefined, n = asks(it);
   return (
-    <Stack role="listitem" className={here ? "mb-2" : undefined}>
+    <Stack role="listitem" className={here ? "mb-2" : undefined} onKeyDown={(e) => {
+      // Esc shuts what is open here, and not the sheet around it. A menu or dialog over it has taken its own Esc.
+      if (e.key !== "Escape" || !here || e.defaultPrevented || !e.currentTarget.contains(e.target as Element)) return;
+      e.preventDefault(); e.stopPropagation();
+      e.currentTarget.querySelector<HTMLElement>("[data-item] button[aria-expanded]")?.focus();
+      choose(it.id);
+    }}>
       <Row title={it.title} note={here || !line || line === it.title ? undefined : line} lead={<StateMark state={it.state} />} expanded={here} onOpen={() => choose(it.id)}
         time={run?.since ? <Clock since={run.since} className="tabular-nums" /> : it.at ? <span title={waitTime(it.at)}>{clockTime(it.at)}</span> : ""} end={!here && it.state === "you" && n > 1 ? t`${n} 样` : undefined} hooks={{ "data-item": it.id, "data-state": it.state }} />
       {here && <Stack className="px-2 pt-0.5"><ItemHere item={it} data={data} now={readAt} filed={{ project: projects.name(it), projectID: projects.id(it) }} waiting={waiting} /></Stack>}

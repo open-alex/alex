@@ -58,7 +58,7 @@ async function agree(page, width, names) {
     for (const name of names) await expect(list.filter({ hasText: name })).toHaveCount(1);
   };
   await page.goto("/");
-  await expect(count(page, "owner")).toHaveText(tally("等你", n));
+  await expect(count(page, "needs")).toHaveText(tally("要你处理", n));
   await openBar(page);
   await same(homeCards(page));
   await expect(page.locator("[data-owner-count]:visible")).toHaveText(n);
@@ -134,7 +134,7 @@ for (const width of [1440, 390])
       }).toPass();
       await expect(place(page)).toContainText("同步账单");
       await settled(request, broke, "completed");
-      await expect(count(page, "owner").filter({ hasText: /\d/ })).toHaveCount(0);
+      await expect(count(page, "needs").filter({ hasText: /\d/ })).toHaveCount(0);
     });
 
     test(width + "px 在事项页看到命令直接批准，设备照做", async ({ page, request }) => {
@@ -307,9 +307,9 @@ for (const width of [1440, 390])
       await expect(page).toHaveTitle("Alex");
       await page.reload();
       await expect(place(page, "同步账单")).toBeVisible();
-      await expect(count(page, "owner")).toHaveCount(0);
+      await expect(count(page, "needs")).toHaveCount(0);
       await send(request, "再同步一次 [FAKE:503]", { thread_id: thread });
-      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
       await openBar(page);
       await expect(mine).toContainText("没做完");
       await expect(await openItem(page, "同步账单", { view: "mine", state: "stuck" })).toContainText("没做完");

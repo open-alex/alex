@@ -313,8 +313,8 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.goto("/");
       await expect(count(page, "doing")).toHaveText(tally("在做", 1));
       await device.restart();
-      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
-      await openBar(page, { cards: false });
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
+      await openBar(page);
       await expect(page.locator("[data-owner-card] article")).toContainText("每日巡检");
       await page.keyboard.press("Escape");
       await expect(page.getByText("还没有说过话")).toBeVisible();
@@ -327,7 +327,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await device.turn();
       await expect(doing(page)).toHaveCount(2);
       await device.restart();
-      await expect(count(page, "owner")).toHaveText(tally("等你", 3));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 3));
       await expect(count(page, "doing")).toHaveCount(0);
       await expect(failed(page, "把登录页改好").getByRole("link", { name: "事项详情" })).toHaveAttribute("href", "/missions/" + mission.ID);
       await expect(failed(page, "生成压测报表").getByRole("link", { name: "事项详情" })).toHaveCount(0);
@@ -343,16 +343,16 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await capture(page, "list");
       await button(row("每日巡检"), "先放着").click();
       await expect(row("每日巡检")).toContainText("已收起");
-      await expect(count(page, "owner")).toHaveText(tally("等你", 2));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 2));
       await button(row("生成压测报表"), "接着做").click();
       const again = await device.turn();
       await expect(mine(page)).toContainText("继续");
       await expect(place(page)).toHaveText("生成压测报表");
-      await expect(count(page, "owner")).toHaveText(tally("等你", 1));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 1));
       again.ends("报表做好了。");
       await expect(answers(page)).toContainText("报表做好了。");
       await page.reload();
-      await expect(count(page, "owner"), "先放着的不再提").toHaveText(tally("等你", 1));
+      await expect(count(page, "needs"), "先放着的不再提").toHaveText(tally("要你处理", 1));
       device.leave();
     });
 
@@ -364,7 +364,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
         if (i === 4 || i === 7) await device.restart(); // 一台设备同时最多做四件
       }
       await page.goto("/");
-      await expect(count(page, "owner")).toHaveText(tally("等你", 7));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 7));
       await openBar(page);
       await expect(page.locator("[data-owner-card] article")).toHaveCount(5);
       await page.locator("[data-owner-card]").getByRole("link", { name: "查看全部 · 7" }).click();

@@ -81,7 +81,7 @@ export function Group({ name, count, hint, lead, children, shut, open, onOpenCha
     <Collapsible defaultOpen={!shut} open={open} onOpenChange={onOpenChange} className="k-group group/g mb-4">
       <CollapsibleTrigger asChild>
         <Base variant="ghost" size="xs" title={hint} className="h-7 w-full justify-start gap-1.5 px-2! aria-expanded:bg-transparent">
-          {lead}{name}{count !== undefined && <span className="font-normal tabular-nums text-faint">{count}</span>}
+          {lead}{name}{count !== undefined && <span className="font-normal tabular-nums text-faint" data-count>{count}</span>}
           <ChevronDown className="ml-auto -rotate-90 opacity-0 transition group-hover/g:opacity-100 group-focus-within/g:opacity-100 group-data-[state=closed]/g:opacity-100 group-data-[state=open]/g:rotate-0" />
         </Base>
       </CollapsibleTrigger>

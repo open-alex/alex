@@ -222,23 +222,28 @@ export async function toTerminal(page) {
   await expect(page.locator("[data-in-terminal]")).toBeVisible();
 }
 
-/** 等他几件（没做完的也算）、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
-export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
-export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
-// The rail heads what is being done with 在做, the narrow bar with 正在做.
-export const tally = (words, n) => new RegExp(`^${words === "在做" ? "正?在做" : words} ${n}( 件)?$`);
-/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。等他的几张卡也摊开，cards 写 false 就不摊。 */
-export async function openBar(page, { cards = true } = {}) {
-  await expect(async () => {
-    const panel = page.locator("[data-work-panel]");
-    if (!(await panel.isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
-    await expect(panel).toBeInViewport({ timeout: 1000 });
-  }).toPass();
-  if (cards) await unfoldCards(page);
+/** 要他处理几件（needs：等你、没做完、待验收）、在做几件（doing）。桌面写在右边那一栏的头上和「在做」那一组上，手机是输入框上面那一条。一件都没有就都不写。 */
+export const bar = (page) => page.locator("[data-work-bar], .rb [data-needs], .rb [data-item-group=doing]");
+export const count = (page, name) => page.locator({ needs: ".rb [data-needs], [data-work-bar] [data-bar=needs]", doing: ".rb [data-item-group=doing] [data-count], [data-work-bar] [data-bar=doing]" }[name]);
+export const tally = (words, n) => new RegExp(`^(${words} )?${n}$`);
+/** 右边那一栏，手机上是从下面拉上来的那张。 */
+export const panel = (page) => page.locator("[data-work-panel]");
+/** 里面的一行，写着它是哪种状态（data-state）。 */
+export const here = (page, text) => panel(page).locator("[role=listitem]").filter({ has: page.locator("[data-item]") }).filter(text ? { hasText: text } : {});
+/** 里面的一组：you 等你、stuck 没做完、review 待验收、doing 在做、held 没上线的。 */
+export const inPanel = (page, state) => panel(page).locator(`[data-item-group=${state}]`);
+/** 点开一行，就地看要他做什么。已经开着就不动。 */
+export async function unfoldHere(page, text) {
+  const row = here(page, text).first(), turn = row.locator("[data-item] button[aria-expanded]").first();
+  await expect(turn).toBeVisible();
+  if (await turn.getAttribute("aria-expanded") !== "true") await turn.click();
+  await expect(row.locator("[data-next]")).toBeVisible();
+  return row;
 }
-/** 等他的每一件收成一张卡，点一下摊开，里面才有内容和按钮。后来的一件也是收着的。 */
-export async function unfoldCards(page) {
-  const shut = page.locator("[data-owner-card] .ui-ai__card-main[aria-expanded=false]");
-  while (await shut.count()) await shut.first().click();
-  await expect.poll(() => page.locator("[data-owner-card]").evaluateAll((all) => all.some((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === "running"))), { message: "都摊开了，不再动" }).toBe(false);
+/** 看得到要他处理的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。 */
+export async function openBar(page) {
+  await expect(async () => {
+    if (!(await panel(page).isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
+    await expect(panel(page)).toBeInViewport({ timeout: 1000 });
+  }).toPass();
 }
