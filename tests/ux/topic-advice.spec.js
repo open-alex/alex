@@ -59,27 +59,22 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("模型页能单独试话题，没通过时只给建议，保存后重开能看到结果", async ({ page, request }) => {
+test("分类器能单独试话题，没通过时只给建议，刷新后能看到结果", async ({ page, request }) => {
   const classifier = await decider();
   try {
     const set = await request.put("/api/v1/classifier", {
       headers: { "X-Alex-Web": "1" }, data: { on: true, candidates: [{ endpoint: classifier.url, model: "local-topics" }] },
     });
     expect(set.ok()).toBe(true);
-    await page.goto("/models");
-    const panel = page.getByRole("complementary", { name: "分类器" });
-    const open = () => page.locator('[data-tier-row="classifier"]').click();
-    await open();
+    await page.goto("/settings?section=judge");
+    const panel = page.locator("main");
     const suggest = panel.getByRole("switch", { name: /建议把同一件事/ });
     await expect(suggest).not.toBeChecked();
     await suggest.click();
     await panel.getByRole("switch", { name: "把握高时自动归类" }).click();
-    await panel.getByRole("button", { name: "存下并测试话题" }).click();
+    await panel.getByRole("button", { name: "测试话题 local-topics" }).click();
     await expect(panel.getByText(/归对 0 组，误归 0 组，只给建议/)).toBeVisible();
-    await panel.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(panel).toHaveCount(0);
     await page.reload();
-    await open();
     await expect(suggest).toBeChecked();
     await expect(panel.getByText(/归对 0 组，误归 0 组，只给建议/)).toBeVisible();
     await capture(page, "topic-trial");

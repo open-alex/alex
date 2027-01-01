@@ -46,12 +46,13 @@ for (const [width, colorScheme] of [[1440, "light"], [390, "dark"], [1440, "dark
         page.on("request", r => { if (r.url().includes("/api/v1/tiers/") && r.method() !== "GET") writes.push(r); });
         await expect(button(page, "更换默认模型")).toBeInViewport();
         await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
-        await expect(page.locator("[data-tier-row=workhorse]")).toBeHidden();
+        // The default comes first. The tiers are on the same page, below it.
+        expect((await button(page, "更换默认模型").boundingBox()).y).toBeLessThan((await page.locator("[data-tier-row=workhorse]").boundingBox()).y);
         await expect(page.getByText("跟随默认模型", { exact: true }).filter({ visible: true }).first()).toBeVisible();
         await capture(page, "models-" + width + "-" + colorScheme);
         await button(page, "更换默认模型").click();
         const panel = page.getByRole("dialog", { name: "更换默认模型" });
-        await panel.getByRole("radio", { name: /^amber/ }).click();
+        await panel.getByRole("option", { name: /^amber/ }).click();
         await capture(page, "change-" + width + "-" + colorScheme);
         await button(panel, "保存").click();
         await expect(page.getByText("已更新默认模型")).toBeVisible();
@@ -102,8 +103,8 @@ for (const reverse of [true, false]) test("设备上报顺序 " + reverse + "，
     await send(page, devices.study, "仅在书房", "silver");
     await (await models(page)).getByRole("button", { name: /^更换默认模型/ }).click();
     const panel = page.getByRole("dialog", { name: "更换默认模型" });
-    await expect(panel.getByRole("radio")).toHaveText([/^amber.*1 台报告支持，0 台待核实/, /^silver.*1 台报告支持，0 台待核实/]);
-    await panel.getByRole("radio").first().click();
+    await expect(panel.getByRole("option")).toHaveText([/^amber.*1 台报告支持，0 台待核实/, /^silver.*1 台报告支持，0 台待核实/]);
+    await panel.getByRole("option").first().click();
     await button(panel, "保存").click();
     await button(page, "这条也切换").click();
     await expect(page.getByText("请先选择支持默认模型的设备")).toBeVisible();
@@ -119,11 +120,11 @@ test("轻量任务独立选择、撤销和恢复跟随，编辑主选不覆盖�
   const study = await connect(site.hub, "study", await pair(request, "study"), { harnesses: catalog("silver", "amber") });
   const saved = async id => (await (await request.get("/api/v1/tiers")).json()).tiers.find(t => t.id === id).candidates;
   try {
-    await page.goto("/models");
+    await page.goto("/settings?section=tiers");
     const light = button(page, "更换轻量任务模型");
     const panel = page.getByRole("dialog");
     await light.click();
-    await panel.getByRole("radio", { name: /^amber/ }).click();
+    await panel.getByRole("option", { name: /^amber/ }).click();
     await button(panel, "保存").click();
     await expect(panel).toBeHidden();
     expect((await saved("fast"))[0]).toMatchObject({ model: "amber" });
@@ -131,7 +132,7 @@ test("轻量任务独立选择、撤销和恢复跟随，编辑主选不覆盖�
     await button(page, "撤销").click();
     await expect.poll(async () => (await saved("fast"))[0].follow).toBe("default");
     await button(page, "更换默认模型").click();
-    await panel.getByRole("radio", { name: /^amber/ }).click();
+    await panel.getByRole("option", { name: /^amber/ }).click();
     const candidates = [...await saved("workhorse"), { harness: "cc", model: "backup" }];
     expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates } })).ok()).toBeTruthy();
     await button(panel, "保存").click();

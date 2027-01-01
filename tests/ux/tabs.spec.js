@@ -410,6 +410,7 @@ for (const colorScheme of ["light", "dark"])
 test.describe("手机", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("390px 没有标签栏，各页都没有横向滚动", async ({ page }) => {
+    test.setTimeout(60_000);
     await sample(page);
     for (const path of ["/", "/progress", "/c", "/c/thr_move", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/settings", "/channels", "/profiles", "/models", "/health", "/health?view=use", "/health?view=day"]) {
       await page.goto(path);
@@ -425,7 +426,7 @@ test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
   const pages = [["/progress", "全部进度", "全部进度", "全部进度"], ["/results", "成果", "成果", "成果"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化"], ["/repositories", "设备", "设备", "设备", "/nodes[?]view=repo$"],
-    ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "机器人档案", "机器人档案"], ["/models", "设置", "模型", "模型与执行器"], ["/health", "运行", "运行", "运行"], ["/telemetry", "运行", "运行", "运行", "/health\\?view=use$"]];
+    ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "设置", "设置", "/settings\\?section=feishu$"], ["/profiles", "设置", "设置", "设置", "/settings\\?section=bots$"], ["/models", "设置", "设置", "设置", "/settings\\?section=tiers$"], ["/health", "运行", "运行", "运行"], ["/telemetry", "运行", "运行", "运行", "/health\\?view=use$"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的、标签上写的对得上", async ({ page }) => {
       test.setTimeout(60_000);
@@ -439,6 +440,18 @@ test.describe("旧地址", () => {
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), path).toBeLessThanOrEqual(0);
       }
     });
+});
+
+test.describe("并进设置的旧地址", () => {
+  test.use({ entry: "domain" });
+  test("模型、渠道和机器人档案的旧地址打开对应的那一项，带着的参数还在", async ({ page }) => {
+    for (const [path, section, tab] of [["/models", "tiers", "默认与档位"], ["/channels", "feishu", "连接"], ["/profiles", "bots", "机器人档案"]]) {
+      await page.goto(path + "?from=card");
+      await expect(page.locator("main").getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
+      const at = new URL(page.url());
+      expect([at.pathname, at.searchParams.get("section"), at.searchParams.get("from")]).toEqual(["/settings", section, "card"]);
+    }
+  });
 });
 
 test.describe("键盘整理标签", () => {

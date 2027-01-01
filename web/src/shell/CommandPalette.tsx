@@ -217,7 +217,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onNextConver
                 <span className="grow ell">{t`下一个等你处理的对话`}</span>
                 <span aria-hidden className="r hidden sm:inline">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘⌥A" : "Ctrl+Alt+A"}</span>
               </Command.Item>
-              <Command.Item className="mi" onSelect={() => go("/models")}><Slot><Icon name="sparkles" /></Slot><span className="grow ell">{t`配置多层模型与执行器`}</span></Command.Item>
+              <Command.Item className="mi" onSelect={() => go("/settings?section=tiers")}><Slot><Icon name="sparkles" /></Slot><span className="grow ell">{t`配置多层模型与执行器`}</span></Command.Item>
               <Command.Item className="mi" onSelect={() => {
                 onToggleTheme();
                 onOpenChange(false);

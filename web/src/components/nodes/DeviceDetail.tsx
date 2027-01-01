@@ -127,7 +127,7 @@ function Runners({ of: n, nodes, again }: { of: NodeInfo; nodes: NodeInfo[]; aga
   return (
     <>
       <Sec bare name={online ? t`执行器` : t`上次上报的执行器`}
-        acts={<><Button variant="ghost" disabled={!online} loading={refresh.isPending} onClick={() => refresh.mutate()}>{t`刷新目录`}</Button><Go to="/models">{t`模型配置`}</Go></>}>
+        acts={<><Button variant="ghost" disabled={!online} loading={refresh.isPending} onClick={() => refresh.mutate()}>{t`刷新目录`}</Button><Go to="/settings?section=executors">{t`模型配置`}</Go></>}>
         <Rows label={t`执行器`}>{n.Harnesses?.length ? n.Harnesses.map((h) => {
           const meta = healthBadgeMeta(h.Health, online, h.Status), cat = h.Capabilities?.catalog, count = cat?.models?.length;
           const about = [h.Version, count !== undefined && t`${count} 个模型`, cat?.default_model && t`默认 ${cat.default_model}`].filter(Boolean).join(" · ");

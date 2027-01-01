@@ -9,7 +9,7 @@ import { join } from "node:path";
 const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
   "/nodes", "/nodes/:local", "/nodes/:local/sessions/codex/one", "/nodes?view=repo", "/nodes?view=repo&by=device", "/nodes?view=repo&by=project",
   "/health", "/health?view=use", "/health?view=day",
-  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part),
+  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration", "tiers", "executors", "judge", "feishu", "bots", "groups", "notice", "mine"].map((part) => "/settings?section=" + part), "/profiles/new",
   "/knowledge?view=ask", "/knowledge?view=all", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/projects"];
 
 test.use({ entry: "domain", volume: true });

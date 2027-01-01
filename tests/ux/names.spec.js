@@ -85,19 +85,21 @@ test("只打一个字，侧栏里已经看不到的旧对话也找得到", async
   await capture(page, "one-letter");
 });
 
-test("模型页写明起标题时话会发给谁，没有合适的也说清", async ({ page, request }) => {
+test("档位里写明起标题时话会发给谁，没有合适的也说清", async ({ page, request }) => {
   const cheap = async (...candidates) => expect((await request.put("/api/v1/tiers/fast", { data: { candidates } })).ok()).toBeTruthy();
-  const row = page.locator('[data-tier-row="fast"]');
-  await page.goto("/models");
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  await expect(row).toContainText("新对话会用它起标题");
+  const row = page.getByRole("dialog", { name: "编辑档位：便宜快速" });
+  const open = () => page.locator('[data-tier-row="fast"]').getByRole("button").click();
+  await page.goto("/settings?section=tiers");
+  await open();
+  await expect(row.getByLabel("用途说明")).toHaveValue(/新对话会用它起标题/);
   await cheap({ harness: "codex", model: "gpt-big" }, { harness: "fake", model: "small-one" });
   await page.reload();
-  await page.locator("summary").filter({ hasText: "高级设置" }).click();
-  await expect(row.getByText(/^起标题时，你在新对话里说的头三句和回答的开头会发给 .+ · small-one。Alex 替项目提交前，你就那处改动说过的话、回答的开头.+也会发给它/)).toBeVisible();
+  await open();
+  await expect(row.getByText(/起标题时，你在新对话里说的头三句和回答的开头会发给 .+ · small-one。Alex 替项目提交前，你就那处改动说过的话、回答的开头.+也会发给它/)).toBeVisible();
   await capture(page, "who-names");
   await cheap({ harness: "codex", model: "gpt-big" });
   await page.reload();
+  await open();
   await expect(row).toContainText("现在没有适合起标题的执行器，新对话先用你说的第一句当标题");
 });
 

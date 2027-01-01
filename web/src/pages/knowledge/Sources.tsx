@@ -43,7 +43,7 @@ function Talk({ data }: { data: Knowledge }) {
   return (
     <>
       {!v.Shared && <Notice title={t`个人档案关着，没在提取`} act={<Go variant="secondary" to="/settings?section=scope">{t`去打开`}</Go>}>{t`打开「对我生效」以后才会读新对话。`}</Notice>}
-      {v.Shared && !v.Model && <Notice title={t`没有能写条目的模型`} act={<Go variant="secondary" to="/models">{t`去配一个`}</Go>}>{t`给「便宜快速」配一个能用的模型就行。`}</Notice>}
+      {v.Shared && !v.Model && <Notice title={t`没有能写条目的模型`} act={<Go variant="secondary" to="/settings?section=tiers">{t`去配一个`}</Go>}>{t`给「便宜快速」配一个能用的模型就行。`}</Notice>}
       <Rows label={t`从对话提取`}>
         <SwitchField name={t`自动提取新对话`} note={t`把以后还用得上的写成条目，没有就不写。暂停期间的先留着，恢复后接着读。`} checked={!v.Paused} disabled={busy} onChange={(on) => set({ Paused: !on })} />
         <SwitchField name={t`在相关对话中引用`} note={t`关掉以后条目还在，只是不带进对话。`} checked={!v.Hide} disabled={busy} onChange={(on) => set({ Hide: !on })} />
@@ -87,7 +87,7 @@ function Feishu() {
     <>
       <Text block size="xs" tone="soft">{t`你核对过原文、收录下来的飞书内容。原文撤回、修改或过期以后，这里的也会失效。`}</Text>
       <Flex as="form" className="k-tail" onSubmit={(e: React.FormEvent) => { e.preventDefault(); setWord(text.trim()); }}>
-        <Find grow hint={t`搜索飞书私有知识`} value={text} onChange={(to) => { setText(to); if (!to) setWord(""); }} /><Button type="submit">{t`搜索`}</Button><Go to="/channels">{t`飞书设置`}</Go>
+        <Find grow hint={t`搜索飞书私有知识`} value={text} onChange={(to) => { setText(to); if (!to) setWord(""); }} /><Button type="submit">{t`搜索`}</Button><Go to="/settings?section=mine">{t`飞书设置`}</Go>
       </Flex>
       {!list ? <Reading of={notes} /> : !list.length ? <Empty title={word ? t`没有找到` : t`还没有收录`} note={t`在飞书设置里核对原文后收录，就会出现在这里。`} /> : (
         <Rows label={t`飞书私有知识`}>
@@ -114,9 +114,9 @@ function Daily({ data, groups }: { data: Knowledge; groups: number }) {
         {groups > 0 && <Row title={t`同名但内容不同`} value={t`${groups} 组待核实`} onOpen={() => at.go("", { view: "ask", ask: data.wishes.find((w) => w.kind === "same")!.id })} />}
         <PickField name={t`识别长期偏好`} value={stale ? undefined : String(meter.limit)} placeholder={t`模型换过了，重新选`} disabled={busy || (!v.classifier && !meter.limit)} onChange={(n) => run(() => keep.budget(Number(n), Number(n) ? pin : ""))}
           of={[{ value: "0", label: t`不识别` }, ...[...new Set([1, 3, 5, meter.limit])].filter((n) => n > 0).sort((a, b) => a - b).map((n) => ({ value: String(n), label: t`每天最多 ${n} 次`, disabled: !v.classifier }))]}
-          note={v.classifier ? t`用本机模型看你记下的短记忆，像长期偏好的先问你。` : t`要先在模型页的分类器里加一个本机地址。`} />
+          note={v.classifier ? t`用本机模型看你记下的短记忆，像长期偏好的先问你。` : t`要先在设置的「分类器」里加一个本机地址。`} />
       </Rows>
-      {!v.classifier && <Flex className="k-head"><Go to="/models">{t`去模型页`}</Go></Flex>}
+      {!v.classifier && <Flex className="k-head"><Go to="/settings?section=judge">{t`去「分类器」`}</Go></Flex>}
       {v.classifier && (
         <Fold name={t`用了多少`}>
           <Stack className="gap-1 pb-2">

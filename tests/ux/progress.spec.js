@@ -1172,7 +1172,7 @@ test("手机底栏有事项，模型从更多里的设置进", async ({ page }) 
   await capture(page, "more");
   await page.keyboard.press("Escape");
   await visit(page, "模型");
-  await expect(page).toHaveURL("/models");
+  await expect(page).toHaveURL("/settings?section=tiers");
 });
 
 for (const width of [390, 1440])

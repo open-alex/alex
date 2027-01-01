@@ -284,13 +284,13 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     对话: "/c",
     自动化: "/automations",
     设备: "/nodes",
-    模型: "/models",
+    模型: "/settings?section=tiers",
     总台: "/",
-    渠道: "/channels",
+    渠道: "/settings?section=feishu",
     事项: "/missions",
     成果: "/results",
     全部进度: "/progress",
-    机器人档案: "/profiles",
+    机器人档案: "/settings?section=bots",
     项目: "/projects",
     仓库: "/nodes?view=repo",
     运行: "/health",
@@ -301,14 +301,14 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
   for (const [label, path] of Object.entries(routes)) {
     await visit(page, label);
     await expect(page).toHaveURL(path);
-    await expect(page.locator("main h1")).toBeVisible();
+    await expect(page.locator("main").locator("h1, .k-detail h2").first()).toBeVisible();
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
   await openSearch(page);
   await capture(page, "mobile-search");
   await searchBox(page).fill("渠道");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/channels");
+  await expect(page).toHaveURL("/settings?section=feishu");
   await (await openSearch(page)).fill("深色");
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -469,12 +469,12 @@ test.describe("浏览器在纽约", () => {
     });
 });
 
-test("结果要发到飞书而飞书没接通时，新建里能跳到渠道管理", async ({ page }) => {
+test("结果要发到飞书而飞书没接通时，新建里能跳到飞书连接", async ({ page }) => {
   await page.goto("/automations");
   await button(page, "新建定时任务").click();
   await select(page, "做完后", "发到飞书私聊");
-  await page.getByRole("link", { name: "「渠道」页" }).click();
-  await expect(page).toHaveURL("/channels");
+  await page.getByRole("link", { name: "设置的「飞书」" }).click();
+  await expect(page).toHaveURL("/settings?section=feishu");
 });
 
 test("用量切换全部时段、维度、下载有数据的 CSV，状况里巡检", async ({ page }) => {
@@ -655,13 +655,13 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
 
 test("建完一个再建，时间从默认的每天九点开始", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建定时任务").click();
+  await button(page, "新建定时任务").first().click();
   await select(page, "什么时候跑", "每隔多久");
   await page.getByRole("textbox", { name: "隔多久", exact: true }).fill("15");
   await page.getByPlaceholder(/到点后交给 Alex/).fill("间隔检查");
   await button(page, "创建").click();
   await expect(page.locator("[data-trigger-row]")).toContainText("每隔 15 分钟");
-  await button(page, "新建定时任务").click();
+  await button(page, "新建定时任务").first().click();
   await expect(page.getByRole("combobox", { name: "什么时候跑" })).toHaveText("每天");
   await expect(page.getByLabel("几点")).toHaveValue("09:00");
 });

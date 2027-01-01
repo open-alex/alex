@@ -30,12 +30,14 @@ export const PAGES: Page[] = [
   { path: "/repositories", name: t`仓库`, icon: "branch", words: [t`工作目录`], under: "/nodes" },
   { path: RUN, name: t({ message: "运行", context: "导航" }), icon: "bolt", words: [t`运行状况`, t`告警`, t`延迟`, t`巡检`] },
   { path: SETTINGS, name: t`设置`, icon: "gear", words: [t`偏好`, t`人格`, t`记忆`, t`称呼`] },
-  { path: "/channels", name: t`渠道`, icon: "globe", under: SETTINGS },
-  { path: "/profiles", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
-  { path: "/models", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
+  { path: "/settings?section=feishu", name: t({ message: "飞书", context: "导航" }), icon: "globe", full: t`飞书连接`, words: [t`渠道`, "Lark"], under: SETTINGS },
+  { path: "/settings?section=bots", name: t({ message: "机器人档案", context: "导航" }), icon: "user", words: [t`飞书机器人`], under: SETTINGS },
+  { path: "/settings?section=tiers", name: t({ message: "模型", context: "导航" }), icon: "sparkles", full: t`模型与执行器`, under: SETTINGS },
   { path: "/telemetry", name: t`用量与额度`, icon: "target", words: [t`可观测`, t`用量`, t`预算`, "token"], under: RUN },
 ];
 
+/** 这几页搬进了设置，旧地址照旧打开。 */
+const IN_SETTINGS = ["/models", "/channels", "/profiles"];
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
 export const BAR = 4;
@@ -47,7 +49,7 @@ export const pageOf = (path: string) => PAGES.find((p) => p.path === path)!;
 /** 这个地址是哪一页。没有这一页的都打开总台，和路由一致。 */
 export function pageAt(pathname: string): Page {
   const root = "/" + (pathname.split("/")[1] ?? "");
-  return PAGES.find((p) => p.path === root) ?? pageOf(HOME);
+  return PAGES.find((p) => p.path === root) ?? pageOf(IN_SETTINGS.includes(root) ? SETTINGS : HOME);
 }
 
 /** 对话的地址里写着是哪一条。 */

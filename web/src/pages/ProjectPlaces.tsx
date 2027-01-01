@@ -143,7 +143,7 @@ export function PickPlaces({ name, description, project, places, update }: {
           {found.length > FIRST && <Text size="xs" tone="faint">{t`还有 ${found.length - FIRST} 个，输入名字找`}</Text>}
         </Stack>
       ) : inventory.data && (
-        <Text block size="xs" tone="soft">{groups.length ? t`没有别的仓库了。` : t`还没有仓库清单。`}{" "}<Jump to="/repositories">{t`到「仓库」页扫描设备`}</Jump></Text>
+        <Text block size="xs" tone="soft">{groups.length ? t`没有别的仓库了。` : t`还没有仓库清单。`}{" "}<Jump to="/nodes?view=repo">{t`到「仓库」页扫描设备`}</Jump></Text>
       )}
       {open === undefined ? (
         <Flex className="k-head"><Button variant="ghost" icon={<FolderOpen />} onClick={() => setOpen("")}>{t`到设备上找目录`}</Button></Flex>

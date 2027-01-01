@@ -8,7 +8,7 @@ import { asks } from "./tools.js";
 import { bar, openBar } from "./home.js";
 
 const pages = ["/", "/progress", "/c", "/repositories", "/projects", "/missions", "/automations", "/channels", "/profiles", "/profiles/new", "/nodes", "/nodes/local",
-  "/models", "/knowledge", "/knowledge?view=ask", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/health", "/health?view=use", "/health?view=day", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "menu", "identity", "desk", "login", "backup"].map((s) => "/settings?section=" + s)];
+  "/models", "/knowledge", "/knowledge?view=ask", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/health", "/health?view=use", "/health?view=day", ...["profile", "scope", "permission", "instructions", "skills", "mcp", "hooks", "migration", "appearance", "language", "menu", "identity", "desk", "login", "backup", "tiers", "executors", "judge", "feishu", "bots", "groups", "notice", "mine"].map((s) => "/settings?section=" + s)];
 
 // Every word on screen, and the ones only a screen reader or a hover says.
 const chinese = (page) => page.evaluate(() => {
@@ -55,7 +55,7 @@ for (const entry of ["local", "domain"]) {
 
 for (const width of [390, 1440]) {
   test(width + "px 换成英文后，每一页都没有剩下的中文，也不横向溢出", async ({ page, request }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120000);
     await page.setViewportSize({ width, height: 860 });
     const config = await (await request.get("/api/v1/config")).json();
     expect((await request.patch("/api/v1/config", { data: { ...config, language: "en" } })).ok()).toBeTruthy();

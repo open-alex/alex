@@ -31,8 +31,8 @@ for (const width of [1440, 390, 320]) {
       for (const [name, path] of [
         ["事项", "/missions"], ["成果", "/results"], ["全部进度", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
         ["仓库", "/nodes?view=repo"], ["设备", "/nodes"], ["知识库", "/knowledge"],
-        ["设置", "/settings"], ["渠道", "/channels"], ["机器人档案", "/profiles"],
-        ["模型", "/models"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
+        ["设置", "/settings"], ["渠道", "/settings?section=feishu"], ["机器人档案", "/settings?section=bots"],
+        ["模型", "/settings?section=tiers"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
       ]) {
         await visit(page, name);
         await expect(page, name).toHaveURL(path);
@@ -73,7 +73,7 @@ for (const width of [1440, 390, 320]) {
         } else if (name === "设置") {
           // 运行自己是菜单上的一项，设置的分类里不再列它和用量。
           const listed = page.locator("main .k-list").getByRole("button");
-          await expect(listed.filter({ hasText: /^(模型|飞书|机器人档案)$/ })).toHaveCount(3);
+          await expect(listed.filter({ hasText: /^(模型|飞书)$/ })).toHaveCount(2);
           await expect(listed.filter({ hasText: /^(运行|运行状况|可观测|用量与额度)$/ })).toHaveCount(0);
           await capture(page, "settings-entries");
         } else if (name === "运行" || name === "用量与额度") {
@@ -87,7 +87,7 @@ for (const width of [1440, 390, 320]) {
           await fits(page.locator("main"));
         } else if (name === "机器人档案") {
           await button(page.locator("main"), "新建").first().click();
-          await reach("编辑档案", "/profiles/new", "main .page-head");
+          await reach("编辑档案", "/profiles/new", "main .k-detail h2");
         }
         await fits(bar(page));
       }

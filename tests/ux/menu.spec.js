@@ -110,7 +110,7 @@ test.describe("域名入口", () => {
     } finally { await other.close(); }
 
     const search = searchBox(page);
-    for (const [word, to, name = word] of [["仓库", "/nodes?view=repo"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["运行状况", "/health", "运行"], ["可观测", "/health?view=use", "用量与额度"], ["每日反馈", "/health?view=day"], ["渠道", "/channels"]]) {
+    for (const [word, to, name = word] of [["仓库", "/nodes?view=repo"], ["自动化", "/automations"], ["知识库", "/knowledge"], ["运行状况", "/health", "运行"], ["可观测", "/health?view=use", "用量与额度"], ["每日反馈", "/health?view=day"], ["渠道", "/settings?section=feishu", "飞书连接"]]) {
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill(word);
       await page.locator("[cmdk-group]").filter({ has: page.getByText("页面", { exact: true }) }).getByRole("option", { name }).click();
@@ -160,7 +160,7 @@ test.describe("域名入口", () => {
     }
     await capture(page, "corner-feishu");
     await pill.click();
-    await expect(page).toHaveURL(site.url + "/channels");
+    await expect(page).toHaveURL(site.url + "/settings?section=feishu");
     feishu = { mode: "ws", configured: false, running: false };
     await expect(pill, "没接入的不提").toHaveCount(0, { timeout: 15_000 });
   });

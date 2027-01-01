@@ -23,7 +23,7 @@ export function HubDialog({ status, feishu, close }: { status?: HubStatus; feish
       <Rows label={t`接入方式`}>
         <Row title={t`网页`} note={t`本机和你的域名`} />
         <Row title={t`命令行`} note={t`设备上的 alex 命令`} />
-        <Row title={t`飞书`} note={t`私聊和群里的机器人`} value={<Tag tone={tone}>{name}</Tag>} leaves onOpen={() => navigate("/channels")} />
+        <Row title={t`飞书`} note={t`私聊和群里的机器人`} value={<Tag tone={tone}>{name}</Tag>} leaves onOpen={() => navigate("/settings?section=feishu")} />
         <Row title="Alex Hub" leaves onOpen={() => navigate("/health")} note={status && <Text size="xs" tone="soft" data-alex-started>{hubStarted(status)}</Text>} value={status?.version && <Text size="xs" tone="soft" data-alex-version>{buildLabel(status.version.version, status.version.commit)}</Text>} />
         <Row title={t`执行设备`} value={status ? t`${status.nodes_online} / ${status.nodes_total} 在线` : "—"} note={slots && t`一共能同时做 ${slots.slot_cap} 件，正在做 ${slots.active} 件`} onOpen={close} />
       </Rows>
