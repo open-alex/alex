@@ -288,11 +288,19 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if state == "" {
 			continue
 		}
+		current := records.currentResult(r, r.Thread)
+		if records.seen(r, state) {
+			goal, working := records.working[r.Thread]
+			if !working || goal != r.Mission || !records.pickedFrom(r, r.Thread) {
+				continue
+			}
+			current = true
+		}
 		id := key(r.Thread, r.Mission)
 		if _, exists := rows[id]; exists {
 			id = r.ID
 		}
-		if !records.currentResult(r, r.Thread) {
+		if !current {
 			// The receipt still belongs to the previous request.
 			id = r.ID
 		}
@@ -307,7 +315,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			})
 		}
 		rows[id] = row
-		if r.Thread != "" && records.currentResult(r, r.Thread) {
+		if r.Thread != "" && current {
 			latest[r.Thread] = cmp.Or(latest[r.Thread], id)
 		}
 		for _, product := range r.Products {
@@ -454,6 +462,9 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	sortOn := config.On && config.DeskSort
 	list := make([]deskMatter, 0, len(rows)+len(remaining))
 	for _, item := range remaining {
+		if records.putDown(item) {
+			continue
+		}
 		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind, Source: item.Source, Reply: item.Reply, Version: item.Version, History: item.History}
 		switch item.Kind {
 		case "need_owner":
@@ -481,11 +492,13 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			continue
 		}
 		records.actions(&r, p)
-		if o, ok := others[r.Thread]; ok && r.Mission == "" && r.Result == "" && r.State == "replied" {
-			if o.Settled {
-				continue
+		if o, ok := others[r.Thread]; ok && r.Mission == "" && r.Result == "" {
+			if o.Part || r.State == "replied" && (o.Settled || o.Begun == "other") {
+				continue // whoever asked has the answer
 			}
-			r.Input = o.Input
+			if r.State == "replied" {
+				r.Input = o.Input
+			}
 		}
 		if t := records.threads[r.Thread]; sortOn && r.State == "replied" && r.Mission == "" && r.Result == "" && t.Verdict != "" {
 			groupReply(&r, t.Verdict)

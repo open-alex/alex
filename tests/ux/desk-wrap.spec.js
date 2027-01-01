@@ -37,10 +37,10 @@ for (const width of [1440, 390]) {
     await openBar(page);
     const row = (title) => here(page, title), stuck = inPanel(page, "stuck");
     await expect(inPanel(page, "you").locator("[data-item]")).toHaveText([/补充收货地址/]);
-    await button(stuck, "另外 1 件").click();
-    await expect(stuck.locator("[data-item]")).toHaveCount(4);
+    await expect(stuck.locator("[data-item]")).toHaveCount(3);
     for (const title of ["核对报价单的税率", "复核运费", "核对币种"]) await expect(row(title), "说了两遍的只列一件").toHaveCount(1);
-    await expect(row("整理清单")).toContainText("回复里没有交代");
+    // 答完了只是没写收尾登记，是等他看一眼，不是没做完。
+    await expect(inPanel(page, "review").locator("[data-item]")).toHaveText([/整理清单/]);
     await expect(panel(page)).not.toContainText("纯问答");
     await expect(panel(page).getByRole("link", { name: "还有 1 件在等条件或没开始" })).toBeVisible();
     const state = await (await request.get("/api/v1/progress")).json();

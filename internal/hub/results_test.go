@@ -319,6 +319,9 @@ func TestNoResultGetsLostAmongMany(t *testing.T) {
 		}
 	}
 	waits := chat(t, h, "最早的那件，断在半路", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE messages SET created_at=? WHERE thread_id=?`, now.Add(-time.Hour).UTC().Format(time.RFC3339Nano), waits.ThreadID); err != nil { // before anything came of it
+		t.Fatal(err)
+	}
 	oldest := produce(waits.ThreadID, "最早的一件", each)
 	if err := h.store.UpdateThreadState(t.Context(), mac.dispatched(1).SessionID, domain.SlotReleased, "outcome_unknown"); err != nil {
 		t.Fatal(err)
