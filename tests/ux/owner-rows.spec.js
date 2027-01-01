@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
 import { here, inPanel, openBar, panel, unfoldHere } from "./home.js";
-import { knownGap } from "./known.js";
 import { itemRow, nextStep, openedItem, openItem } from "./items.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
@@ -234,15 +233,9 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
       // 手机首页的清单停在底部，长高会把看着的那条往上顶，所以先只写来了一件，点了才让出地方。
       const came = page.locator("[data-more-came]"), below = path === "/" && width === 390;
       if (below) await expect(came).toHaveText("又来了 1 件");
-      const [now] = await tops(page), same = () => expect(Math.abs(now - top), "看着的那条不挪").toBeLessThan(0.5);
-      await (path === "/" ? knownGap("首页来了新的一件，开着的那件被往下挤", same) : same());
+      const [now] = await tops(page);
+      expect(Math.abs(now - top), "看着的那条不挪").toBeLessThan(0.5);
       await press(page, spot);
-      if (path === "/") {
-        await page.waitForTimeout(500);
-        expect(await waiting(request), "没看着的那件没有被批").toContain("甲");
-        await expect(button(rows(page), "批准")).toBeEnabled();
-        if ((await waiting(request)) !== "甲") await press(page, await middle(button(rows(page), "批准")));
-      }
       await expect.poll(() => waiting(request)).toBe("甲");
       await expect(rows(page).first()).toContainText("已批准");
       await capture(page, "aimed");
@@ -741,9 +734,8 @@ for (const width of [1440, 390])
       await page.route("**/resolve", async (r) => { await r.fetch(); await r.abort("connectionreset"); });
       await button(row, "批准").click();
       await expect(row).toHaveCount(0);
-      const told = await card.getByRole("alert").allInnerTexts();
+      await expect(card.getByRole("alert"), "那件收走了，这一句还在").toHaveText("没收到回音，以下面的清单为准");
       await capture(page, "no-reply");
-      await knownGap("其实批下去了、回音断了，那件一收走，「没收到回音」也跟着没了", () => expect(told).toEqual(["没收到回音，以下面的清单为准"]));
     });
 
     test(width + "px 说下一步没等到回音，再按还是那一句：没交到的补上，交到了的写明，刷新后也一样，都只说一遍", async ({ page, request }) => {
@@ -1361,8 +1353,7 @@ test.describe("域名入口", () => {
     await expect(rows.first()).toContainText("已批准");
     await expect(rows).toHaveCount(0);
     await capture(page, "last");
-    const last = await page.evaluate(() => document.activeElement === document.body ? "" : document.activeElement.textContent);
-    await knownGap("事项页批完最后一步，「已批准」那句没了，焦点也丢了", () => expect(last).toContain("已批准「"));
+    await expect(page.locator(":focus"), "收走以后焦点在写着已批准的那一句上").toContainText("已批准「");
   });
 
   for (const path of ["/", "/missions"]) test((path === "/" ? "首页" : "事项页") + "按下去一直没有回音，半分钟内就说没收到回音，清单接着能用", async ({ page, request }) => {
@@ -1380,8 +1371,7 @@ test.describe("域名入口", () => {
     if (path === "/") return expect(row).toContainText("已批准");
     await expect.poll(() => waiting(request)).toBe("");
     await expect(button(row, "批准")).toHaveCount(0);
-    const said = (await page.locator("main, .toast").allInnerTexts()).join();
-    await knownGap("事项页批完仅剩的一件，整块马上换成「没有要你处理的」，没写已批准", () => expect(said).toContain("已批准"));
+    await expect(page.locator("main")).toContainText("已批准");
   });
 
   test("先放着、确认做完、说下一步都一直没有回音，半分钟内各自写出来，都还能再按", async ({ page, request }) => {
@@ -1487,8 +1477,7 @@ test.describe("域名入口", () => {
         await expect(row).toContainText("定时任务");
         await expect(row.getByRole("link")).toHaveCount(links.length);
         if (links[1]) await expect(row.getByRole("link", { name: "打开对话" })).toHaveAttribute("href", links[1]);
-        const to = await row.getByRole("link", { name: "打开自动化" }).getAttribute("href"), right = () => expect(to).toBe("/automations");
-        await (links[1] ? knownGap("定时任务开了对话的，「打开自动化」去的是那条对话", right) : right());
+        await expect(row.getByRole("link", { name: "打开自动化" })).toHaveAttribute("href", "/automations");
       }
       await at("同步账单");
       await expect(row).toContainText("没做完");

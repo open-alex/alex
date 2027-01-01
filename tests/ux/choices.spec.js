@@ -1,7 +1,7 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
 import { count, enter, mine, openBar, panel, settled, shutBar, unfoldHere } from "./home.js";
-import { choose, inGroup, nextStep, openedItem, openItem } from "./items.js";
+import { choose, inGroup, nextStep, openedItem } from "./items.js";
 
 // 拿不准的时候问他选哪个做法。「等你」、首页的线上、对话页三处都能选，选了一处，另外两处都收起，那条对话接着做。
 const QUESTION = "导出功能差一半，先发哪一版？";
@@ -256,8 +256,6 @@ test.describe("本机入口", () => {
     await ask(page);
     await site.restart();
     await page.goto("/progress?show=owner");
-    await expect(inGroup(page, "you")).toHaveCount(1);
-    await openItem(page, "把导出功能发出去", { view: "mine", state: "you" });
     const it = page.locator("[data-progress-card][data-choice]");
     await expect(it).toContainText(QUESTION);
     await expect(it).toContainText("今天能用，大文件要等下周");

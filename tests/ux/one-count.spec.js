@@ -41,10 +41,11 @@ test.describe("域名入口", () => {
     await capture(page, "search");
     await page.keyboard.press("Escape");
 
-    // 左栏收着的时候，数在打开它的按钮上，别的页也念得到。
+    // 左栏收着的时候，数在打开它的按钮上，别的页也一样。
     const opener = page.getByRole("button", { name: "打开左侧栏，等你 2 件" });
     await page.keyboard.press("Control+b");
     await expect(opener).toBeVisible();
+    expect(await opener.evaluate((el) => getComputedStyle(el, "::after").content)).toBe('"2"');
     await page.goto("/");
     await expect(opener.locator("[data-owner-count]")).toHaveText("2");
     await still(page);
