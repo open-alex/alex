@@ -3016,5 +3016,12 @@
   "无法读取项目和对话": "Projects and conversations could not be read",
   "有对话正在这里做事，等它做完或先停下它": "A conversation is at work here. Wait until it is done, or stop it first",
   "项目「%s」在用这个目录，先从项目里移除它": "The project “%s” uses this directory. Remove it from the project first",
-  "设备上已经做完，但清单没能更新，请重新扫描": "It is done on the device, but the list could not be updated. Scan again"
+  "设备上已经做完，但清单没能更新，请重新扫描": "It is done on the device, but the list could not be updated. Scan again",
+  "一次最多归 %d 条": "At most %d can be filed at once",
+  "没有这条对话": "There is no such conversation",
+  "这是总台，不归项目": "This is the front desk and belongs to no project",
+  "本人已经定过，没有改": "The owner has decided this one, it was not changed",
+  "它的目标或目录已经属于「%s」": "Its goal or directory already belongs to \"%s\"",
+  "没有这个项目": "There is no such project",
+  "把对话归到项目": "File conversations in projects"
 }

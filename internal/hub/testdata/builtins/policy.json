@@ -168,6 +168,19 @@
     "read": "allow",
     "write": "deny"
   },
+  "alex_file_threads": {
+    "admin": "deny",
+    "all": "allow",
+    "baseline": "deny",
+    "ceiling": "deny",
+    "extension-read": "deny",
+    "named": "allow",
+    "outside": "deny",
+    "outside-root": "allow",
+    "plan": "deny",
+    "read": "deny",
+    "write": "allow"
+  },
   "alex_get_project_meta": {
     "admin": "deny",
     "all": "allow",

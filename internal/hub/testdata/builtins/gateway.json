@@ -129,6 +129,16 @@
     "plan": "allow",
     "plan-unbound": "deny"
   },
+  "alex_file_threads": {
+    "auto": "allow",
+    "auto-unbound": "allow",
+    "bypass": "allow",
+    "bypass-unbound": "allow",
+    "default": "allow",
+    "default-unbound": "allow",
+    "plan": "deny",
+    "plan-unbound": "deny"
+  },
   "alex_get_project_meta": {
     "auto": "allow",
     "auto-unbound": "deny",
