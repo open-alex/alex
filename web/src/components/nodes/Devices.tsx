@@ -74,7 +74,7 @@ export function Devices({ of: q, picked, alex, top, foot, onRemoved }: { of: Use
       {choices.length > 0 && <Pick label={t`按标签筛选`} value={by} onChange={setLabel} of={[{ value: "", label: t`全部标签` }, ...choices.map(([value, { word, n }]) => ({ value, label: word, note: String(n) }))]} />}
       <Grow />
       {nodes.length > 1 && !tidying && <Button variant="ghost" title={t`勾选几台一起改标签或升级，拖着排先后`} onClick={() => tick([])}>{t`整理`}</Button>}
-      {tidying && <Stack data-batch className="w-full pt-1 pl-2">
+      {tidying && <Stack data-batch className="w-full pt-1 md:pl-2">
         <Flex>
           <Checkbox label={t`全选这里的`} checked={rows.length > 0 && chosen.length === rows.length} some={chosen.length > 0} disabled={!rows.length} onChange={(on) => turn(rows, on)} />
           <Text size="xs" tone={chosen.length ? "ink" : "soft"} role="status">{chosen.length ? t`已选 ${chosen.length} 台` : t`勾选要一起改的`}</Text><Grow />

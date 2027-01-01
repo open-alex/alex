@@ -160,6 +160,6 @@
 .k-row[data-current] { box-shadow: var(--skin-row-ring, none); }
 
 /* A row held by the pointer floats above the others, which make way for it. */
-.k-row[data-drag] { z-index: 6; cursor: grabbing; background: var(--background) !important; box-shadow: 0 0 0 1px var(--border), 0 10px 26px -10px rgb(0 0 0 / .34); transition: none; }
+.k-row[data-drag] { z-index: 6; cursor: grabbing; background: var(--sc-popover) !important; box-shadow: 0 0 0 1px var(--sc-border), 0 10px 26px -10px rgb(0 0 0 / .34); transition: none; }
 [role=list][data-sorting], [role=list][data-sorting] * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 [role=list][data-sorting] .k-row:not([data-drag]):hover { background: none; }

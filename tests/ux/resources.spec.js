@@ -300,7 +300,7 @@ test("执行器对照按权限和推理切换、刷新、目录筛选与无结�
   await button(page, "全部设备刷新").click();
   expect((await refresh).ok()).toBeTruthy();
   for (const name of ["权限", "推理", "全部"]) {
-    const radio = page.getByRole("radio", { name, exact: true });
+    const radio = page.locator("main").getByRole("radio", { name, exact: true });
     await radio.click();
     await expect(radio).toBeChecked();
   }
