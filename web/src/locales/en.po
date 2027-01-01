@@ -15347,6 +15347,10 @@ msgstr "Missing settings"
 msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 msgstr "Some events are filtered. The difference between sequence numbers is not a count of missing messages."
 
+#: src/components/LoadLater.tsx
+msgid "网络断了，连上以后刷新，就可以继续用这里"
+msgstr "You are offline. Refresh once you are back to keep using this."
+
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "Web search"

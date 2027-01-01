@@ -169,7 +169,7 @@ export default class RequiredFlows {
       "home-options.spec.js": 4,
       "home-task-card.spec.js": 6,
       "light.spec.js": 3,
-      "old-tab.spec.js": 2,
+      "old-tab.spec.js": 3,
       "look.spec.js": 10,
       "menu.spec.js": 11,
       "one-count.spec.js": 7,

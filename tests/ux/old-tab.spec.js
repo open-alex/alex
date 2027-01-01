@@ -58,6 +58,18 @@ test("上线后旧页面打开命令行：别处都在，原地说明，刷新�
   await expect(page.locator("[data-web-terminal=live]")).toBeVisible();
 });
 
+test("断网时打开命令行，说的是网络，不说成有新版本", async ({ page, request, context }) => {
+  await answered(page, request, "好了");
+  await more(page, "终端接管");
+  const open = page.getByRole("dialog", { name: "在终端里继续" }).getByRole("button", { name: "只开命令行", exact: true });
+  await expect(open).toBeVisible();
+  await context.setOffline(true);
+  await open.click();
+  await expect(page.getByRole("alert").filter({ hasText: "网络断了，连上以后刷新，就可以继续用这里" })).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  await capture(page, "old-tab-offline");
+});
+
 test("上线后旧页面预览文件：不说成文件坏了，已经打开的照样能看", async ({ page, request, made }) => {
   const answer = await answered(page, request, ["说明.md", "容量.xlsx"].map((name) => `- [${name}](${join(made, name)})`).join("\n"));
   const panel = page.getByRole("region", { name: "文件预览", exact: true });

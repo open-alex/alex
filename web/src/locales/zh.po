@@ -15347,6 +15347,10 @@ msgstr "缺少配置"
 msgid "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 msgstr "网关会过滤未订阅的事件，序号差不能换算成缺失消息数。"
 
+#: src/components/LoadLater.tsx
+msgid "网络断了，连上以后刷新，就可以继续用这里"
+msgstr "网络断了，连上以后刷新，就可以继续用这里"
+
 #: src/components/chat/chatUtils.ts
 msgid "网络检索"
 msgstr "网络检索"

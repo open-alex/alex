@@ -103,6 +103,8 @@ AREAS = {
     r"project": {"projects"},
     r"access|login|auth": {"owner-https"},
     r"/webui/embed[.]go|/loadlater[.]tsx|web/(?:vite[.]config[.]ts|index[.]html)": {"old-tab", "light"},
+    # Who loads a part on demand: the command line, the picture of who did what, a file.
+    r"/(?:chatpage|flowdialog|preview/(?:filepreview|shown|pdf))[.]tsx": {"old-tab"},
 }
 
 

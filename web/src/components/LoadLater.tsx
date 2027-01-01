@@ -15,7 +15,7 @@ export class Apart extends Component<{ children: ReactNode; broken?: ReactNode }
     if (!error) return this.props.children;
     if (missing.has(error)) return (
       <div role="alert" className="m-auto flex flex-wrap items-center justify-center gap-3 px-6 py-8 text-center text-[13px] text-[var(--ink-2)]">
-        {t`新版本已上线，刷新后可以继续用这里`}
+        {navigator.onLine ? t`新版本已上线，刷新后可以继续用这里` : t`网络断了，连上以后刷新，就可以继续用这里`}
         <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>{t`刷新`}</Button>
       </div>
     );
