@@ -7,7 +7,7 @@ import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { Button, Go, IconButton, Jump } from "@/components/kit/button";
 import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
-import { Menu, Panel, type MenuEntry, type Tone } from "@/components/kit/parts";
+import { Mark, Menu, Panel, type MenuEntry, type Tone } from "@/components/kit/parts";
 import { askedWhat, choiceActs, groupAskActs, groupAskFound, Holds, marked, ownerPhase, progressActs, rowProps, Uncommitted, Unsent, useUnheardWord, waited, whyAsked, type OwnerAct, type RowProps, type useToApprove } from "@/components/OwnerList";
 import { OwnerNotice } from "@/components/OwnerNotice";
 import { RELEASES } from "@/components/home/Publishing";
@@ -135,18 +135,19 @@ export function Decision({ own, now, data, ask, onGoOn, more, toReview }: { own:
   return (
     <Stack as="article" data-progress-card {...rowProps(own)} className="outline-none">
       <Panel tone={tone} title={line || phase} note={<>{[item.trigger_id && t`定时任务`, phase && !line.includes(phase) && phase].filter(Boolean).map((x) => <span key={x as string}>{x} · </span>)}<Waits item={item} now={now} />{total > 0 && item.phase === "confirm" && <> · {t`已核对 ${n} / ${total}`}</>}</>}
-        foot={acts.length || more?.length ? (
+        foot={acts.length || more?.length || item.thread_id || path ? (
           <Buttons own={own} acts={acts} more={more}>
             {toReview && total > 0 && <Button onClick={toReview}>{t`逐项验收`}</Button>}
             {item.phase === "copy" && item.thread_id && <Go variant="secondary" to={"/c/" + item.thread_id}>{t`看执行副本并放回`}</Go>}
             {path && <Go to={path}>{t`打开自动化`}</Go>}
+            {item.thread_id && item.phase !== "copy" && <Go to={"/c/" + item.thread_id}>{t`打开对话`}</Go>}
             {stage?.there && <Go to={RELEASES}>{t`看发布`}</Go>}
           </Buttons>
         ) : undefined}>
         {about && <Stack className="gap-2 text-xs [overflow-wrap:anywhere]">
           {stuck && <WaitContext wait={stuck} compact full />}
           {item.detail && item.detail !== line && !stuck && <Text size="xs" tone="soft" block className="whitespace-pre-wrap">{item.detail}</Text>}
-          {item.phase === "confirm" && total > 0 && !n && data.can_answer && <Text size="xs" tone="soft" block>{t`点「确认做完」会通过全部条件`}</Text>}
+          {item.phase === "confirm" && total > 0 && !n && data.can_answer && <><Text size="xs" tone="soft" block>{t`点「确认做完」会通过全部条件`}</Text><Stack as="ul" className="gap-1">{item.criteria!.map((x, i) => <Flex key={i} as="li" className="items-start text-sm"><Mark tone="calm" dashed /><Text>{x}</Text></Flex>)}</Stack></>}
           {lost && (
             <Flex role="status" data-unheard><Text size="xs" tone="warn">{t`没等到回音，不知道送到没有`}</Text><Text size="xs" tone="soft" clip>「{lost.text}」</Text>
               <IconButton size="xs" label={t`不管它了`} icon={<X />} onClick={() => settle(lost)} /></Flex>

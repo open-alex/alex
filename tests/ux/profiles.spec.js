@@ -9,6 +9,7 @@ import { decider } from "./decider.js";
 import { feishuTown } from "./feishu-town.js";
 import { capture, ownerHTTPS, visit } from "./fixture.js";
 import { showAll, talk } from "./sidebar.js";
+import { inGroup, openItem } from "./items.js";
 
 // The owner's own Alex behind his domain, signed in, with something to pick on
 // every list. It can be stopped and started again at the same address.
@@ -355,9 +356,12 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     const kept = town.asks(app, inside);
     await expect.poll(() => under(kept), { timeout: 20000 }).toContain("请本人看一下");
     await page.goto(site.url + "/progress?show=owner");
-    const held = page.locator("[data-progress-lane=owner] [data-group-ask]");
-    await expect(held).toHaveCount(2);
-    await expect(held.filter({ hasText: "网关在哪" })).not.toContainText("可以讲代码细节");
+    await expect(inGroup(page, "you")).toHaveCount(2);
+    const held = page.locator("[data-next] [data-group-ask]");
+    await openItem(page, "网关在哪", { view: "mine", site: site.url });
+    await expect(held).toContainText("网关在哪");
+    await expect(held).not.toContainText("可以讲代码细节");
+    await openItem(page, "怎么算的", { view: "mine", site: site.url });
     const why = held.filter({ hasText: "怎么算的" });
     await expect(why).toContainText("里面可能带出程序内部的细节。这些要是可以说，到它的机器人档案里打开「可以讲代码细节」，以后就直接答。");
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);

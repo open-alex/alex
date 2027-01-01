@@ -401,11 +401,6 @@ msgstr "{0} is in {1}"
 msgid "{0} 已连接上线"
 msgstr "{0} is connected and online"
 
-#. placeholder {0}: waitTime(op.since)
-#: src/components/items/Next.tsx
-msgid "{0} 开始"
-msgstr "Started {0}"
-
 #. placeholder {0}: clockTime(q.resets_at)
 #: src/pages/health/Use.tsx
 msgid "{0} 恢复"
@@ -839,7 +834,7 @@ msgstr "{disp, plural, one {{disp} session} other {{disp} sessions}}"
 
 #: src/components/shell/Tree.tsx
 msgid "{elsewhere} 件在「事项」里"
-msgstr "{elsewhere} in Items"
+msgstr "{elsewhere} in Missions"
 
 #: src/pages/health/Patrol.tsx
 msgid "{events} 次 · {threads} 条对话"
@@ -1841,9 +1836,15 @@ msgstr "Program running since {at} when last connected"
 msgid "上移"
 msgstr "Move up"
 
+#: src/components/items/One.tsx
 #: src/components/items/Product.tsx
 msgid "上线"
 msgstr "Live"
+
+#. placeholder {0}: waitTime(early)
+#: src/components/items/Tabs.tsx
+msgid "上线前写的，{0}"
+msgstr "Written before it went live, {0}"
 
 #. placeholder {0}: waitTime(reply)
 #: src/lib/desk.ts
@@ -3569,6 +3570,11 @@ msgstr "Suggested preferences and memories are confirmed, edited and forgotten i
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别 · {0}"
 msgstr "Spotting preferences · {0}"
+
+#. placeholder {0}: elapsed(op.since, now)
+#: src/components/items/Next.tsx
+msgid "做了 {0}"
+msgstr "Running for {0}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/items/Product.tsx
@@ -9758,6 +9764,7 @@ msgstr "Open full catalog search"
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/OwnerAsk.tsx
@@ -15757,6 +15764,8 @@ msgid "等主机器人连上"
 msgstr "Waiting for the main bot"
 
 #. placeholder {0}: elapsed(item.since, now)
+#. placeholder {0}: elapsed(since, now)
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "等了 {0}"
 msgstr "Waiting {0}"
@@ -18018,7 +18027,7 @@ msgstr "{0} more"
 
 #: src/components/shell/Tree.tsx
 msgid "还有 {elsewhere} 件在「事项」里"
-msgstr "{elsewhere} more in Items"
+msgstr "{elsewhere} more in Missions"
 
 #: src/components/RouteQuestions.tsx
 msgid "还有 {folded} 句没听准"

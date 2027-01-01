@@ -7,6 +7,7 @@ import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
+import { openedItem, part } from "./items.js";
 
 const peer = `#!${process.execPath}
 const fs = require('node:fs');
@@ -146,7 +147,8 @@ test("G08 事项执行中断开 Hub，离线结果补传且下一条只执行一
     expect(second.dispatched).toBe(false);
     const url = base + "/" + route;
     await page.goto(url);
-    await expect(page.getByText("正在推进", { exact: true })).toBeVisible();
+    await expect(openedItem(page)).toHaveAttribute("data-state", "doing");
+    await expect(await part(page, "进展")).toContainText("正在推进");
     await page.goto("about:blank");
     await stop(hub, "SIGKILL");
     await writeFile(join(home, "release"), "go");
@@ -211,16 +213,16 @@ test("G08 事项执行中断开 Hub，离线结果补传且下一条只执行一
       });
       expect(conflict.status).toBe(409);
       await page.goto(url);
-      await page.getByRole("button",{name:"执行记录",exact:true}).click();
+      const mails = (await part(page, "进展")).locator("[data-mail]");
+      await expect(mails).toHaveCount(2);
+      for (const one of await mails.all()) await one.getByRole("button", { name: "执行详情" }).click();
       await expect(
         page.getByText("output-alpha", { exact: true }),
       ).toBeVisible();
       await expect(
         page.getByText("output-beta", { exact: true }).first(),
       ).toBeVisible();
-      await page.getByRole("button",{name:"概览",exact:true}).click();
-      await expect(page.getByText("最近执行 · 有结果")).toBeVisible();
-      await page.getByRole("button",{name:"执行记录",exact:true}).click();
+      await expect(mails.first()).toContainText("有结果");
       await info.attach("receipts.json", {
         body: JSON.stringify({
           invocations: await calls(),
@@ -266,17 +268,19 @@ const goesOn = {
     await expect(
       page.getByText("执行结果待核对", { exact: true }),
     ).toBeVisible();
+    await part(page, "验收");
     await expect(
       page.getByRole("button", { name: "验收并完成" }),
     ).toBeDisabled();
+    await part(page, "进展");
     const no = await fetch(base + route + "/review/" + item.id, {
       method: "POST",
     });
     expect(no.status).toBe(403);
     await page.getByRole("button", { name: "已核对，不重发" }).click();
-    await expect(page.getByText("最近执行 · 已核对")).toBeVisible();
+    await expect(page.locator("[data-mail]").first()).toContainText("已核对");
     await page.reload();
-    await expect(page.getByText("最近执行 · 已核对")).toBeVisible();
+    await expect(page.locator("[data-mail]").first()).toContainText("已核对");
     expect(count()).toBe(1);
   },
   // The conversation says that it broke off. Whoever goes on there has seen that.

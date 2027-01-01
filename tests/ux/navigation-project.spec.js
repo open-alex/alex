@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture, settledPanel, visit, openSearch, bar, openMore } from "./fixture.js";
 import { openTree, sample, showAll, tree, thread, threads } from "./sidebar.js";
+import { itemRow, view } from "./items.js";
 
 test.use({ entry: "domain" });
 const button = (where, name) => where.getByRole("button", { name, exact: true });
@@ -12,7 +13,7 @@ for (const width of [1440, 390, 320]) {
   test.describe(width + "px", () => {
     test.use({ viewport: { width, height: 844 } });
 
-    test("桌面菜单与手机底栏能到达 22 条路由，包含更多和设置下的入口", async ({ page, request }) => {
+    test("桌面菜单与手机底栏能到达 19 条路由，包含更多和设置下的入口", async ({ page, request }) => {
       test.setTimeout(70_000);
       const status = page.waitForResponse("**/api/v1/status");
       await page.goto("/");
@@ -20,7 +21,7 @@ for (const width of [1440, 390, 320]) {
       expect(response.ok()).toBe(true);
       const { version } = await response.json();
       expect(new URL(page.url()).protocol).toBe("https:");
-      // 从界面点击，不能用直接 goto 代替。16 个页面和 6 个详情分别记录真实落点。
+      // 从界面点击，不能用直接 goto 代替。14 个页面和 5 个详情分别记录真实落点。
       const routes = [];
       const detail = async (name, pattern, selector) => {
         await expect(page).toHaveURL(pattern);
@@ -28,7 +29,7 @@ for (const width of [1440, 390, 320]) {
         routes.push({ name, url: page.url() });
       };
       for (const [name, path] of [
-        ["事项", "/missions"], ["成果", "/results"], ["全部进度", "/progress"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
+        ["事项", "/missions"], ["对话", "/c"], ["项目", "/projects"], ["自动化", "/automations"],
         ["仓库", "/repositories"], ["设备", "/nodes"], ["知识库", "/knowledge"],
         ["设置", "/settings"], ["渠道", "/channels"], ["机器人档案", "/profiles"],
         ["模型", "/models"], ["运行", "/health"], ["用量与额度", "/health?view=use"], ["总台", "/"],
@@ -40,9 +41,9 @@ for (const width of [1440, 390, 320]) {
           await expect(button(page, "创建第一个项目")).toBeVisible();
           await fits(page.locator("main"));
           await capture(page, "projects-empty");
-        } else if (name === "全部进度") {
-          await page.getByRole("navigation", { name: "事项视图" }).getByRole("link", { name: /全部事项/ }).click();
-          await expect(page).toHaveURL("/results");
+        } else if (name === "事项") {
+          await view(page, "全部");
+          await expect(page).toHaveURL("/missions?view=all");
           await expect(button(page, "新建事项")).toBeVisible();
           await fits(page.locator("main"));
         } else if (name === "仓库") {
@@ -106,16 +107,14 @@ for (const width of [1440, 390, 320]) {
       await page.locator(`main a[href="/projects/${id}"]`).click();
       await detail("项目详情", "/projects/" + id, "main h1");
       await visit(page, "事项");
-      await page.locator("[data-mission-row]").filter({ hasText: "复核账单" }).click();
-      await detail("事项目标", "/missions/" + mission.ID, "main .res-bar");
-      await visit(page, "成果");
-      await page.locator("[data-result]").filter({ hasText: "复核账单" }).click();
-      await detail("成果详情", /\/results\/[^/]+$/, "main .res-bar");
+      await view(page, "进行中");
+      await itemRow(page, "复核账单").getByRole("button").click();
+      await detail("事项详情", new RegExp("/missions/" + mission.ID), "main [data-item-page]");
       await openTree(page);
       await showAll(page);
       await tree(page).getByRole("treeitem", { name: /^导入的账单/ }).click();
       await detail("设备会话", "/nodes/nod_1/sessions/codex/ext", '[data-outside-talk="ext"]');
-      expect(new Set(routes.map(r => r.url)).size).toBe(22);
+      expect(new Set(routes.map(r => r.url)).size).toBe(19);
       await test.info().attach("navigation-" + width + ".json", {
         body: JSON.stringify({ width, version, routes }, null, 2), contentType: "application/json",
       });

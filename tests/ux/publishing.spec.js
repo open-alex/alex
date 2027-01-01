@@ -6,6 +6,7 @@ import { test, expect, capture } from "./fixture.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { publish } from "./publishing.js";
 import { asks } from "./tools.js";
+import { inGroup, nextStep, noteOf, openItem } from "./items.js";
 
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const reason = ["定向检查没过", ...Array.from({ length: 12 }, (_, i) => `home.spec.js:${i + 1} 等不到右栏`), "最后一行"].join("\n");
@@ -108,11 +109,13 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     const { commit, thread_id } = await waitsFor(request, hubHome, "右栏加一块，上线后核对");
     const other = { commit: "b".repeat(40), title: "正在检查的", state: "checking", at: at(5) };
     const mine = (more) => publish(hubHome, [{ commit, title: "右栏加一块", at: at(3), ...more }, other]);
-    const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
-    const now = card.locator("> .ws-item-now p");
+    // 清单里那一行和打开以后「下一步」的第一句，写的是同一句。
+    const card = nextStep(page), now = card.locator("[data-slot=card-title]");
 
     await publish(hubHome, [other]);
-    await page.goto("/progress");
+    await page.goto("/progress?show=waiting");
+    await expect(noteOf(inGroup(page, "wait").first())).toHaveText("改好了，等着上线，发布里没有它的记录");
+    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
     await expect(now, "发布里没有它就不说它在排队").toHaveText("改好了，等着上线，发布里没有它的记录");
     await expect(card.getByRole("link", { name: "看发布", exact: true })).toHaveCount(0);
     await page.waitForTimeout(5000); // 比看一次发布的间隔长
@@ -122,7 +125,9 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await mine({ state: "failed", reason });
     const went = async () => (await (await request.get("/api/v1/waits?thread=" + thread_id)).json()).waits.map((w) => w.state);
     await expect.poll(went, { message: "不等到下一分钟", timeout: 15_000 }).toEqual(["met"]);
-    await expect(card).toHaveCount(0);
+    await page.goto("/progress?show=waiting");
+    await expect(page.locator("[data-items]")).toBeVisible();
+    await expect(inGroup(page, "wait")).toHaveCount(0);
     await page.goto("/c/" + thread_id);
     await capture(page, "went-on");
   });
@@ -138,12 +143,11 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
       ...Array.from({ length: 3 }, (_, i) => ({ commit: String(i + 1).repeat(40), title: "上线过的 " + i, state: "live", at: at(60 + i), version: "v1." + i })),
     ];
     const mine = (more) => publish(hubHome, [{ commit, title: "右栏加一块", at: at(3), ...more }, ...others]);
-    const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
-    const now = card.locator("> .ws-item-now p"), see = card.locator("> .ws-item-now").getByRole("link", { name: "看发布", exact: true });
+    const card = nextStep(page), now = card.locator("[data-slot=card-title]"), see = card.getByRole("link", { name: "看发布", exact: true });
     const block = page.locator("[data-publishing]:visible");
 
     await publish(hubHome, others);
-    await page.goto("/progress");
+    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
     await expect(now, "发布里没有它就不说它在排队").toHaveText("改好了，等着上线，发布里没有它的记录");
     await expect(see).toHaveCount(0);
     await mine({ state: "queued" });
@@ -163,7 +167,6 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await expect(now).toHaveText("在发布里，状态不明");
     await mine({ state: "failed", reason });
     await expect(now).toHaveText("没过检查：定向检查没过");
-    await card.getByRole("button", { name: "详情" }).click();
     await expect(card.locator("[data-stage-why]")).toContainText("home.spec.js:1 等不到右栏");
     await capture(page, "stage-failed");
 
@@ -185,15 +188,19 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await expect(block.locator("[data-release=failed]"), "从任务详情也到得了").toBeInViewport();
 
     await mine({ state: "live", version: "v2" });
-    await page.goto("/progress");
+    await page.goto("/progress?show=waiting");
+    await expect(noteOf(inGroup(page, "wait").first())).toHaveText("已上线，Alex 查到后接着做");
+    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
     await expect(now).toHaveText("已上线，Alex 查到后接着做");
   });
 
   test("事项页：不走发布的写明等哪个分支、谁来合", async ({ page, request, hubHome }) => {
     await waitsFor(request, hubHome, "右栏加一块，合进去后核对", "main");
-    await page.goto("/progress");
-    const card = page.locator("[data-progress-lane=waiting] [data-progress-card]").first();
-    await expect(card.locator("> .ws-item-now p")).toHaveText("改好了，等它进 main，由你或别的任务合入");
+    await page.goto("/progress?show=waiting");
+    await expect(noteOf(inGroup(page, "wait").first())).toHaveText("改好了，等它进 main，由你或别的任务合入");
+    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
+    const card = nextStep(page);
+    await expect(card.locator("[data-slot=card-title]")).toHaveText("改好了，等它进 main，由你或别的任务合入");
     await expect(card.getByRole("link", { name: "看发布" })).toHaveCount(0);
     await capture(page, "stage-branch");
   });

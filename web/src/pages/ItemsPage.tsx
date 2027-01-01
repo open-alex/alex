@@ -13,7 +13,6 @@ import { Chips, Find, Pick } from "@/components/kit/form";
 import { Flex, Grow, Stack, Text } from "@/components/kit/layout";
 import { Column, Filter, Labeled, Notice, Page, Split, Tools } from "@/components/kit/page";
 import { Empty } from "@/components/kit/parts";
-import { usePhone } from "@/components/look/Look";
 import { NewMission } from "@/components/MissionActions";
 import { OwnerAsk } from "@/components/OwnerAsk";
 import { useToApprove } from "@/components/OwnerList";
@@ -50,7 +49,7 @@ function useProjects() {
     const byGoal = new Map(projects?.flatMap((p) => p.mission_ids?.map((id) => [id, p.id] as const) ?? [])), byThread = new Map(threads?.map((th) => [th.ID, th.project]));
     const id = (it: Item) => it.results[0]?.project_id || (it.mission && byGoal.get(it.mission.ID)) || (it.thread && byThread.get(it.thread)?.id) || "";
     const names = new Map([...[...byThread.values()].flatMap((p) => p ? [[p.id, p.name] as const] : []), ...projects?.map((p) => [p.id, p.name] as const) ?? []]);
-    return { all: projects ?? [], id, name: (it: Item) => names.get(id(it)) };
+    return { all: projects ?? [], id, name: (it: Item) => names.get(id(it)) ?? it.ops.find((op) => op.item.project)?.item.project };
   }, [projects, threads]);
 }
 
@@ -66,7 +65,7 @@ function useWaiting(items: Item[], data: ProgressSnapshot | undefined, readAt: n
 
 /** What he asked for, one row each: what waits for him first, then what runs, then what is done. */
 export function ItemsPage() {
-  const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch()), phone = usePhone();
+  const { id } = useParams<{ id?: string }>(), [, navigate] = useLocation(), params = new URLSearchParams(useSearch());
   const [words, setWords] = useState(params.get("q") ?? ""), [making, setMaking] = useState(false);
   const state = named(params.get("state") ?? params.get("status")), kind = params.get("kind") ?? "", project = params.get("project") ?? "", at = oldState(params.get("at")), gallery = params.get("as") === "out";
   const all = useItems(words, id), { items, data } = all, projects = useProjects();
@@ -82,7 +81,7 @@ export function ItemsPage() {
     return "/missions" + (to ? "/" + encodeURIComponent(to) : "") + (next.size ? "?" + next : "");
   };
   const set = (change: Record<string, string | undefined>) => navigate(url(undefined, { tab: undefined, at: undefined, status: undefined, ...change }), { replace: true });
-  const go = (it: Item) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab: undefined, as: undefined }), { replace: !phone && !!id });
+  const go = (it: Item) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab: undefined, as: undefined }), { replace: !!id });
 
   const q = words.trim().toLowerCase().replace(/^#/, "");
   const shown = items.filter((it) => (VIEWS[view] as readonly ItemState[]).includes(it.state) && (!state || it.state === state) && (!project || projects.id(it) === project)
@@ -147,7 +146,7 @@ export function ItemsPage() {
   return (
     <Page name={t`事项`} wide pane={pane} view={view} onView={(v) => navigate(url(undefined, { view: v === "mine" ? undefined : v, at: undefined, tab: undefined, state: undefined, status: undefined }), { replace: true })}
       views={(Object.keys(VIEWS) as ItemView[]).map((v) => ({ id: v, name: names[v], n: v === "mine" || v === "going" ? count(v) : undefined }))}
-      act={<Button variant="ghost" icon={<Plus />} onClick={() => setMaking(true)}>{t`新建事项`}</Button>}
+      act={(items.length > 0 || !all.ready) && <Button variant="ghost" icon={<Plus />} onClick={() => setMaking(true)}>{t`新建事项`}</Button>}
       menu={[!gallery && { label: batch ? t`退出批量` : t`批量处理`, disabled: !batch && !order.some(may), onSelect: () => tick(batch ? null : []) }, { label: t`刷新进度`, disabled: all.refreshing, onSelect: () => void all.refetch() }]}>
       {!pane && tools}
       {!all.ready && !items.length ? <Column wide>{all.lost.length ? notes : <Reading of={all.progress} />}</Column>

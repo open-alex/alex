@@ -2,6 +2,7 @@ import { test, expect, capture, handedOver, searchBox } from "./fixture.js";
 import { decider, useDecider } from "./decider.js";
 import { asks, looks } from "./tools.js";
 import { anew, answers, enter, mode } from "./home.js";
+import { group, instruct, openedItem } from "./items.js";
 
 test.use({ initialPermission: "auto" });
 
@@ -154,7 +155,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/\d\d:\d\d 接着做：继续整理日志/)).toBeVisible();
     await capture(page, "wait");
     await page.goto("/progress?show=waiting");
-    await expect(page.locator("[data-progress-lane=waiting]")).toContainText("整理日志");
+    await expect(group(page, "wait")).toContainText("整理日志");
     await capture(page, "waiting");
   });
 }
@@ -200,7 +201,7 @@ test("提醒还没到点：停掉这一轮、又说一件要负责到底的事�
   const { waiting } = await read(request, "progress");
   expect(waiting).toHaveLength(1);
   await page.goto("/progress?show=waiting");
-  await expect(page.locator("[data-progress-lane=waiting]")).toContainText("写完灰度报告");
+  await expect(group(page, "wait")).toContainText("写完灰度报告");
 });
 
 for (const [what, second] of [
@@ -334,17 +335,18 @@ test("别人在本人的事项里说话，不算进成败，也不能让停着�
   now = await at(id);
   expect([now.mission.Status, now.consecutive_failures]).toEqual(["paused", 3]);
   await page.goto("/missions/" + id);
-  await expect(page.getByText("已暂停，继续时将恢复派发")).toBeVisible();
+  await expect(openedItem(page)).toContainText("已经暂停，恢复后接着做。");
   for (const [resume, status] of [[true, 403], [undefined, 409]]) {
     const no = await instruct(outsider, { instruction: "看看进度", resume });
     expect(no.status()).toBe(status);
     expect(await no.text()).toContain("这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」");
   }
   await page.reload();
-  await expect(page.getByText("已暂停，继续时将恢复派发")).toBeVisible();
+  await expect(openedItem(page)).toContainText("已经暂停，恢复后接着做。");
   await capture(page, "still-paused");
-  await page.getByLabel("下一步指令").fill("把按钮改成蓝色");
-  await button(page, "恢复并执行").click();
+  const dialog = await instruct(page, "把按钮改成蓝色", { send: false });
+  await expect(dialog).toContainText("已暂停，继续时将恢复派发");
+  await button(dialog, "恢复并执行").click();
   await expect.poll(async () => (await at(id)).mission.Status).toBe("active");
   await expect.poll(async () => (await at(id)).mailbox.at(-1)).toMatchObject({ instruction: "把按钮改成蓝色", status: "done" });
 });

@@ -1,6 +1,7 @@
 import { test, expect, capture, inMenu } from "./fixture.js";
 import { bar as work, count as doing, openBar } from "./home.js";
 import { NOW, sample, still } from "./sidebar.js";
+import { group } from "./items.js";
 
 // 等他的有几件，写着数的地方不止一处。样例里 1 件等批准、1 件没做完，每一处都该是 2。
 const filter = (page) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ });
@@ -26,13 +27,13 @@ test.describe("域名入口", () => {
     await expect(filter(page)).toHaveText("等你2");
     await capture(page, "home");
 
-    await (await inMenu(page, "全部进度")).click();
-    const lane = page.locator("[data-progress-lane=owner]"), stopped = page.locator("[data-progress-state=outcome_unknown]");
-    await expect(lane.getByRole("heading", { level: 2 })).toHaveText("等你2");
-    await expect(lane.locator("article"), "要他定的那件").toHaveCount(1);
-    await expect(stopped.locator("article"), "没做完的接着列，算在上面那个数里").toHaveCount(1);
+    await (await inMenu(page, "事项")).click();
+    const lane = group(page, "you"), stopped = group(page, "stuck");
+    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2");
+    await expect(lane.locator("[data-item]"), "要他定的那件").toHaveCount(1);
+    await expect(stopped.locator("[data-item]"), "没做完的接着列，算在上面那个数里").toHaveCount(1);
     await expect(stopped).toContainText("没做完");
-    expect(await lane.evaluate((el) => el.nextElementSibling?.getAttribute("data-progress-state")), "紧跟在等你下面").toBe("outcome_unknown");
+    expect(await lane.evaluate((el) => el.nextElementSibling?.getAttribute("data-item-group")), "紧跟在等你下面").toBe("stuck");
     await expect(badge(page)).toHaveText("2");
     await capture(page, "progress");
 
@@ -49,7 +50,7 @@ test.describe("域名入口", () => {
     await page.keyboard.press("Control+b");
     await expect(badge(page)).toHaveText("2");
 
-    layout.menu = { order: ["/", "/projects"], more: ["/progress", "/c"], open: false };
+    layout.menu = { order: ["/", "/projects"], more: ["/missions", "/c"], open: false };
     await page.goto("/");
     await expect(page.locator(".look .hm-nav").getByRole("link", { name: "总台", exact: true }).locator("[data-owner-count]")).toHaveText("2");
   });
@@ -100,7 +101,7 @@ test.describe("域名入口", () => {
       }
     });
 
-  test("等你的不都有对话：左栏的数照全部的写，列不出来的说在全部进度里", async ({ page }) => {
+  test("等你的不都有对话：左栏的数照全部的写，列不出来的说在事项里", async ({ page }) => {
     await page.clock.install({ time: new Date(NOW) });
     await sample(page, { owner: [
       { approval_id: "apr_2", thread_id: "thr_read", title: "阅读小站", detail: "等你批准", phase: "approval", since: NOW },
@@ -112,10 +113,10 @@ test.describe("域名入口", () => {
     await filter(page).click();
     await expect(page.locator('#hm-threads [data-node="thr_read"]'), "一条对话里有两件要批").toContainText("等你 2");
     await expect(page.locator("#hm-threads [data-thread]")).toHaveCount(2);
-    const rest = page.locator(".sbb").getByRole("link", { name: "还有 1 件在「全部进度」里" });
+    const rest = page.locator(".sbb").getByRole("link", { name: "还有 1 件在「事项」里" });
     await capture(page, "elsewhere");
     await rest.click();
-    await expect(page).toHaveURL(/\/progress\?show=owner$/);
-    await expect(page.locator("[data-progress-lane=owner]")).toContainText("搬家清单要不要包厨房");
+    await expect(page).toHaveURL(/\/missions\?at=owner$/);
+    await expect(group(page, "you")).toContainText("搬家清单要不要包厨房");
   });
 });

@@ -6,7 +6,8 @@ import { Checkbox } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Group, Mark, Row, Tag } from "@/components/kit/parts";
 import { MARKS, stateMeans, stateName, STATES, type Item, type ItemState } from "@/lib/items";
-import { itemLine } from "@/lib/itemWords";
+import { itemLine, waitOf } from "@/lib/itemWords";
+import { useStage } from "@/lib/stage";
 import type { Items } from "@/lib/useItems";
 import { clockTime } from "@/lib/workStatus";
 
@@ -38,19 +39,22 @@ export function ItemGroups({ of, data, now, current, project, onOpen, pick, at }
         <Group name={name} count={!quiet && (state === "done" || state === "off") ? undefined : items.length} hint={quiet ? t`问一句答一句的，没有要做的` : stateMeans(state)} lead={<StateMark state={state} />} open={open} onOpenChange={(to) => setShut({ ...shut, [id]: !to })}>
           {pick.on && may.length > 1 && <Flex className="px-2 pb-1"><Checkbox label={t`全选${name}`} checked={all} some={may.some(pick.has)} onChange={(on) => pick.turn(may, on)} /><Text size="xs" tone="soft">{t`全选 ${may.length} 件`}</Text></Flex>}
           <Stack role="list" aria-label={name}>
-            {items.map((it) => {
-              const line = itemLine(it, data), may = pick.may(it);
-              return (
-                <Row key={it.id} title={it.title} note={line && line !== it.title ? line : it.unsaid ? t`没有单独确认` : undefined} time={it.at ? clockTime(it.at) : ""} end={project(it)} current={current === it.id}
-                  lead={pick.on ? <Checkbox label={t`选择 ${it.title}`} checked={pick.has(it)} disabled={!may} onChange={(on) => pick.turn([it], on)} /> : undefined}
-                  onOpen={() => pick.on && may ? pick.turn([it], !pick.has(it)) : onOpen(it)} hooks={{ "data-item": it.id, "data-state": it.state }} />
-              );
-            })}
+            {items.map((it) => <ItemRow key={it.id} it={it} data={data} project={project(it)} current={current === it.id} onOpen={onOpen} pick={pick} />)}
           </Stack>
         </Group>
       </Stack>
     );
   })}</Stack>;
+}
+
+function ItemRow({ it, data, project, current, onOpen, pick }: { it: Item; data?: ProgressSnapshot; project?: string; current: boolean; onOpen: (it: Item) => void; pick: Picking }) {
+  // What waits for its release says how far that is.
+  const wait = it.state === "wait" ? waitOf(it, data) : undefined, stage = useStage(wait?.broke ? null : wait), line = stage?.line ?? itemLine(it, data), may = pick.may(it);
+  return (
+    <Row title={it.title} note={line && line !== it.title ? line : it.unsaid ? t`没有单独确认` : undefined} time={it.at ? clockTime(it.at) : ""} end={project} current={current}
+      lead={pick.on ? <Checkbox label={t`选择 ${it.title}`} checked={pick.has(it)} disabled={!may} onChange={(on) => pick.turn([it], on)} /> : undefined}
+      onOpen={() => pick.on && may ? pick.turn([it], !pick.has(it)) : onOpen(it)} hooks={{ "data-item": it.id, "data-state": it.state }} />
+  );
 }
 
 const DRY = 3;

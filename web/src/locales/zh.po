@@ -401,11 +401,6 @@ msgstr "{0} 已进入 {1}"
 msgid "{0} 已连接上线"
 msgstr "{0} 已连接上线"
 
-#. placeholder {0}: waitTime(op.since)
-#: src/components/items/Next.tsx
-msgid "{0} 开始"
-msgstr "{0} 开始"
-
 #. placeholder {0}: clockTime(q.resets_at)
 #: src/pages/health/Use.tsx
 msgid "{0} 恢复"
@@ -1841,9 +1836,15 @@ msgstr "上次连上时，程序是 {at} 启动的"
 msgid "上移"
 msgstr "上移"
 
+#: src/components/items/One.tsx
 #: src/components/items/Product.tsx
 msgid "上线"
 msgstr "上线"
+
+#. placeholder {0}: waitTime(early)
+#: src/components/items/Tabs.tsx
+msgid "上线前写的，{0}"
+msgstr "上线前写的，{0}"
 
 #. placeholder {0}: waitTime(reply)
 #: src/lib/desk.ts
@@ -3569,6 +3570,11 @@ msgstr "偏好候选和记忆在知识库里确认、修改和忘记"
 #: src/pages/KnowledgePatrol.tsx
 msgid "偏好识别 · {0}"
 msgstr "偏好识别 · {0}"
+
+#. placeholder {0}: elapsed(op.since, now)
+#: src/components/items/Next.tsx
+msgid "做了 {0}"
+msgstr "做了 {0}"
 
 #: src/components/chat/WorktreeDrawer.tsx
 #: src/components/items/Product.tsx
@@ -9758,6 +9764,7 @@ msgstr "打开完整搜索目录"
 #: src/components/home/ReportRow.tsx
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
+#: src/components/items/Asks.tsx
 #: src/components/items/Next.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/OwnerAsk.tsx
@@ -15757,6 +15764,8 @@ msgid "等主机器人连上"
 msgstr "等主机器人连上"
 
 #. placeholder {0}: elapsed(item.since, now)
+#. placeholder {0}: elapsed(since, now)
+#: src/components/items/Next.tsx
 #: src/components/OwnerList.tsx
 msgid "等了 {0}"
 msgstr "等了 {0}"

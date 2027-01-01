@@ -4,11 +4,12 @@ import type { ReactNode } from "react";
 import { useLocation } from "wouter";
 import { api, type ProgressItem } from "@/api/client";
 import { placeOf, RELEASES, useReleases } from "@/components/home/Publishing";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { useNoNeed } from "@/components/home/NoNeed";
 import { Button, Go } from "@/components/kit/button";
 import { Stack, Text } from "@/components/kit/layout";
 import { Menu, Panel, type MenuEntry } from "@/components/kit/parts";
-import { OwnerReceipt, Rows, type RowProps, type useToApprove } from "@/components/OwnerList";
+import { OwnerReceipt, Rows, Uncommitted, type RowProps, type useToApprove } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
 import { WaitContext } from "@/components/WaitContext";
 import { MARKS, type Item } from "@/lib/items";
@@ -18,7 +19,7 @@ import type { useGoOn } from "@/lib/useGoOn";
 import { can, type ItemAct, type Settle } from "@/lib/useItemActs";
 import type { OwnerRows } from "@/lib/useOwnerRows";
 import type { Review } from "@/lib/useReview";
-import { waitTime } from "@/lib/workStatus";
+import { elapsed, waitTime } from "@/lib/workStatus";
 import { Approval, Choice, Decision, GroupQuestion } from "./Asks";
 import type { Dialogs, One } from "./One";
 
@@ -27,6 +28,8 @@ interface Props {
   owner: OwnerRows; approve: ReturnType<typeof useToApprove>; mineOf: (row: ProgressItem) => boolean;
   settle: Settle; goOn: ReturnType<typeof useGoOn>; review?: Review;
   open: (dialog: Dialogs) => void; go: (tab: string) => void;
+  /** What the Hub said when he set it to wait. It names what it waits for, and leads there. */
+  receipt?: string;
 }
 
 /** What comes next, in one place: what waits for him when something does, and else what can be done with it as it stands. */
@@ -52,6 +55,7 @@ export function NextBlock(p: Props) {
         )
         : <>{list.problem && <Text size="xs" tone="bad" role="alert" block>{list.problem}</Text>}<State {...p} /></>}
       {it.uncertain && <Uncertain {...p} />}
+      {p.receipt && item.state === "wait" && <Stack role="status" className="text-xs"><MarkdownMessage evidence content={p.receipt} /></Stack>}
       {about(owner.about.receipt) && <OwnerReceipt owner={owner} className="text-xs" />}
       {settle.problem && <Text size="xs" tone="bad" role="alert" block>{settle.problem}</Text>}
     </Stack>
@@ -72,7 +76,7 @@ function Uncertain({ it }: Props) {
   );
 }
 
-function State({ item, it, open, go, review, settle, owner }: Props) {
+function State({ item, it, now, open, go, review, settle, owner }: Props) {
   const { state } = item, { data } = it, op = item.ops[0]?.item, thread = item.thread, line = itemLine(item, data), tone = MARKS[state].tone;
   const [, navigate] = useLocation(), there = "/c/" + thread + (item.desk?.reply ? "?reply=" + encodeURIComponent(item.desk.reply) : "");
   const talk = (name: string, variant: "secondary" | "ghost" = "secondary") => thread && <Go variant={variant} to={there}>{name}</Go>;
@@ -92,7 +96,7 @@ function State({ item, it, open, go, review, settle, owner }: Props) {
       return <Panel tone={tone} title={title} note={why}
         foot={<>{open_ ? <Button variant="primary" onClick={() => go("check")}>{t`去逐条核对`}</Button> : act("complete", t`完成`, "primary")}{say}{act("shelve", t`放下`, "ghost")}<Menu label={t`其他处理`} items={[it.mine && can(item, "continue") && { label: t`继续`, onSelect: () => void settle.run("continue") }, !!thread && { label: t`看回复`, onSelect: () => navigate(there) }]} /></>} />;
     }
-    case "doing": return <Doing item={item} it={it} line={line} say={it.mine && thread ? () => open("say") : undefined} talk={talk(t`看过程`)} />;
+    case "doing": return <Doing item={item} it={it} now={now} line={line} say={it.mine && thread ? () => open("say") : undefined} talk={talk(t`看过程`)} />;
     case "wait": return <Waiting item={item} it={it} line={line} owner={owner} talk={talk(t`打开对话`, "ghost")} run={() => open("run")} />;
     case "todo": return <Panel tone={tone} title={t`还没派出去`} note={line && line !== item.title ? line : t`选好对话和目录就能开始。`}
       foot={<>{it.mine && it.mission && <><Button variant="primary" onClick={() => open("run")}>{t`开始执行`}</Button><Button onClick={() => open("wait")}>{t`等条件再开始`}</Button></>}{act("shelve", t`放下`, "ghost")}{talk(it.mission ? t`打开对话` : t`去安排`, it.mission ? "ghost" : "secondary")}</>} />;
@@ -102,17 +106,22 @@ function State({ item, it, open, go, review, settle, owner }: Props) {
       const confirm = act("complete", t`确认完成`);
       return <Panel tone="calm" title={t`做完了，没有单独确认`} note={t`你没提过它，就当已经完成。看过可以确认一下，不对就退回去改。`} foot={confirm || say ? <>{confirm}{say}</> : talk(t`打开对话`)} />;
     }
-    default: return op ? <Panel tone={tone} title={line || item.title} note={item.desk?.quote} foot={talk(t`去对话里答复`)} /> : <Panel tone={tone} title={line || t`等你拿主意`} note={item.desk?.quote ?? (item.desk?.source ? t`出自「${item.desk.source}」` : undefined)} foot={<>{talk(t`去对话里答复`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}</>} />;
+    default: {
+      const since = item.desk?.since, why = item.desk?.quote ?? (item.desk?.source ? t`出自「${item.desk.source}」` : undefined);
+      return op ? <Panel tone={tone} title={line || item.title} note={item.desk?.quote} foot={talk(t`去对话里答复`)} /> : <Panel tone={tone} title={line || t`等你拿主意`} note={<>{why !== line && why && <>{why} · </>}{since && <time data-waited dateTime={since} title={waitTime(since)}>{t`等了 ${elapsed(since, now)}`}</time>}</>}
+        foot={<>{talk(t`去对话里答复`)}{act("complete", t`完成`)}{act("shelve", t`放下`, "ghost")}{it.mine && can(item, "continue") && <Menu label={t`其他处理`} items={[{ label: t`继续`, onSelect: () => void settle.run("continue") }]} />}</>} />;
+    }
   }
 }
 
-function Doing({ item, it, line, say, talk }: { item: Item; it: One; line: string; say?: () => void; talk: ReactNode }) {
+function Doing({ item, it, now, line, say, talk }: { item: Item; it: One; now: number; line: string; say?: () => void; talk: ReactNode }) {
   const op = item.ops.find((o) => o.lane === "doing")?.item, { items, going } = useReleases(it.mine), commits = item.results.flatMap((r) => r.products.map((p) => p.commit?.toLowerCase())).filter(Boolean) as string[];
   const release = items.find((r) => r.commit && commits.some((c) => c.startsWith(r.commit!.toLowerCase()) || r.commit!.toLowerCase().startsWith(c)));
+  const pace = op?.since && op.phase === "running" && t`做了 ${elapsed(op.since, now)}`;
   const stop = useMutation({ mutationFn: () => api.interruptThread(op!.thread_id!), onSuccess: (res) => toast(res.message || t`已停下`), onSettled: () => it.renew() });
   const queue = release?.state === "queued" ? t`排队上线，${placeOf(release, going)}` : release?.state === "checking" ? t`正在检查，过了就上线` : "";
   return (
-    <Panel tone="live" title={queue || line || t`正在做`} note={[queue && line !== queue && line, op?.since && t`${waitTime(op.since)} 开始`, op?.delay && op.detail !== line && op.detail].filter(Boolean).join(" · ") || undefined}
+    <Panel tone="live" title={queue || line || t`正在做`} note={[queue && line !== queue && line, pace, op?.delay && op.detail !== line && op.detail].filter(Boolean).join(" · ") || undefined}
       foot={<>{say && op?.phase !== "waiting" && <Button variant="primary" onClick={say}>{t`补一句话`}</Button>}{it.mine && op?.thread_id && <Button loading={stop.isPending} onClick={() => stop.mutate()}>{op.checking ? t`停止检查` : t`停下`}</Button>}{talk}{release && <Go to={RELEASES}>{t`看发布`}</Go>}</>}>
       {stop.error && <Text size="xs" tone="bad" role="alert" block>{stop.error.message}</Text>}
     </Panel>
@@ -130,6 +139,7 @@ function Waiting({ item, it, line, owner, talk, run }: { item: Item; it: One; li
         {op?.limit && it.mine && <Button loading={off.isPending} onClick={() => off.mutate(undefined, { onSuccess: (res) => toast(res.text) })}>{t`不用了`}</Button>}
         {stage?.there && <Go variant="secondary" to={RELEASES}>{t`看发布`}</Go>}{talk}</>}>
       {wait && <WaitContext wait={wait} compact full />}
+      {!!op?.files?.length && <Stack className="text-xs"><Uncommitted files={op.files} /></Stack>}
       {cancel && <Text size="xs" tone="faint" block className="mt-2">{t`想现在就做，先取消等待，再交代下一步。`}</Text>}
       {off.error && <Text size="xs" tone="bad" role="alert" block>{off.error.message}</Text>}
     </Panel>

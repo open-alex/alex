@@ -19,6 +19,7 @@ import { WaitContext } from "@/components/WaitContext";
 import { locale } from "@/i18n";
 import { useTextDraft } from "@/lib/composer";
 import type { Item } from "@/lib/items";
+import { itemLine } from "@/lib/itemWords";
 import type { Review } from "@/lib/useReview";
 import { clockTime, instructionSummary, isRepair, isWakePrompt, originalInstruction, stateName, waitTime, workCode } from "@/lib/workStatus";
 import { past } from "./kinds";
@@ -47,7 +48,11 @@ export function Out({ it, item, say, go }: Part) {
   const answer = mission?.latest_result, last = mission?.mailbox?.at(-1);
   if (it.reading) return <Reading of={it.reading} />;
   const now = made.filter((p) => !past(p)), checked = [...new Set(now.flatMap((p) => p.checked || []))], unchecked = [...new Set([...now.flatMap((p) => p.unchecked || []), ...[item.desk?.unchecked_note].filter((x): x is string => !!x)])], rest = left(results);
-  const standards = it.standards, missing = standards?.missing ?? [], summary = results.map((r) => r.summary).filter(Boolean);
+  const standards = it.standards, missing = standards?.missing ?? [], told = results.map((r) => r.summary).filter(Boolean);
+  // Words from before it went live may still say that it has not.
+  const { reply_at: wrote, live_at: went } = item.desk ?? {}, early = wrote && went && Date.parse(wrote) < Date.parse(went) ? wrote : undefined;
+  // What it came to, when nobody wrote it down with what was made.
+  const end = item.state === "done" && !item.quiet ? itemLine(item, it.data) : "", plain = (words = "") => words.replace(/\s+/g, " "), summary = told.length || !end || end === item.title || plain(answer).includes(end.slice(0, 40)) ? told : [end];
   return (
     <>
       {at ? (
@@ -56,7 +61,7 @@ export function Out({ it, item, say, go }: Part) {
           <ProductView key={at.id} product={at} named={made.length > 1} />
         </Stack>
       ) : answer ? null : <Empty icon={<PackageOpen />} title={t`还没有做出东西`} note={t`有了网页、代码、图片或结论，会先放在这里。`} action={item.thread ? <Go variant="secondary" to={"/c/" + item.thread}>{t`看做到哪了`}</Go> : undefined} />}
-      {summary.length > 0 && <Sec name={t`说明`} bare>{summary.map((words, i) => <Text key={i} block data-summary className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{words}</Text>)}</Sec>}
+      {summary.length > 0 && <Sec name={t`说明`} note={early && t`上线前写的，${waitTime(early)}`} bare>{summary.map((words, i) => <Text key={i} block data-summary className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{words}</Text>)}</Sec>}
       {answer && <Answer last={last} text={answer} name={at ? t`最近的回复` : t`结果`} />}
       {(at || checked.length > 0 || unchecked.length > 0 || standards) && (
         <Sec name={t`靠得住吗`}>
@@ -140,11 +145,10 @@ export function Verify({ it, open, item, review: r }: Part & { review?: Review }
       </Stack>
       {(made || checks.length > 0 || repair) && (
         <Stack as="section" aria-label={t`交付核验`}>
-          <Sec name={t`独立检查`} note={t`和你的核对分开记`} acts={repair && it.mine && <Button onClick={() => open("repair")}>{t`填写复验指令`}</Button>}>
+          <Sec name={t`独立检查`} note={[mission?.delivery?.steps ? t`完成清单 · ${mission.delivery.passed}/${mission.delivery.steps}` : "", t`和你的核对分开记`].filter(Boolean).join(" · ")} acts={repair && it.mine && <Button onClick={() => open("repair")}>{t`填写复验指令`}</Button>}>
             {repair && last && <Row title={t`上次检查没有通过`} note={instructionSummary(last)} lead={<Mark tone="bad" />} />}
             {made && <Row title={made.title} note={made.note || undefined} lead={<Mark {...made.good ? { tone: "good" as const, value: 1 } : { tone: "calm" as const, dashed: true }} />} />}
             {checks.map((c, i) => <Row key={i} title={c.step} note={c.detail} lead={<Mark {...c.missing ? { tone: "warn" as const } : c.passed ? { tone: "good" as const, value: 1 } : { tone: "bad" as const }} />} value={c.missing ? t`待核验` : c.passed ? t`已满足` : t`未满足`} />)}
-            {!!mission?.delivery?.steps && !checks.length && <Row title={t`完成清单 · ${mission.delivery.passed}/${mission.delivery.steps}`} />}
             {!!mission?.delivery?.unchecked && <Row title={t`${mission.delivery.unchecked} 条验收条件未勾选`} lead={<Mark tone="calm" dashed />} />}
             {mission?.delivery?.leftover && <Row title={mission.delivery.leftover} lead={<Mark tone="warn" />} />}
             {tasks.length > 0 && <Row title={t`子任务`} note={mission?.delivery?.open_tasks ? t`${mission.delivery.open_tasks} 个子任务未完成` : t`都已结束`} value={`${ended} / ${tasks.length}`} />}

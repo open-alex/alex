@@ -2,6 +2,7 @@ import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
 import { test, expect, capture, visit } from "./fixture.js";
 import { openBar } from "./home.js";
+import { openItem } from "./items.js";
 
 const config = "/api/v1/channels/feishu/config";
 
@@ -48,15 +49,16 @@ for (const width of [390, 1440]) {
     test.setTimeout(45_000);
     await page.setViewportSize({ width, height: 844 });
     const thread = await askForApproval(request);
-    const card = page.locator("[data-progress-lane=owner] article");
+    const card = page.locator("[data-next] [data-approval-row]");
+    const open = () => openItem(page, "推送发布分支", { view: "mine", state: "you" });
     const row = page.locator("[data-approval-row]");
     const notice = page.locator("[data-owner-notice]");
 
-    await page.goto("/progress");
-    await expect(card).toContainText("推送发布分支");
+    await open();
+    await expect(card).toContainText("git push");
     letItWait(hubHome);
     await page.reload();
-    await expect(card).toContainText("推送发布分支");
+    await expect(card).toContainText("git push");
     await expect(notice).toHaveCount(0);
     await page.goto("/");
     await openBar(page);
@@ -71,7 +73,7 @@ for (const width of [390, 1440]) {
 
     await setUpFeishu(request);
     await heldBack(request);
-    await page.goto("/progress");
+    await open();
     await expect(card.locator("[data-owner-notice]")).toHaveText(offline);
     await capture(page, "not-sent-progress");
     await fits(page);
@@ -87,7 +89,7 @@ for (const width of [390, 1440]) {
 
     // What the Hub records once the card has arrived. The sending itself is covered with the Feishu simulator.
     change(hubHome, "UPDATE outbox SET status='sent', updated_at=? WHERE idempotency_key LIKE 'notice-%'", new Date().toISOString());
-    await page.goto("/progress");
+    await open();
     await expect(card.locator("[data-owner-notice]")).toHaveText(/^已发到飞书 \d{2}:\d{2}$/);
     await capture(page, "sent-progress");
     await page.goto("/");
@@ -125,16 +127,17 @@ for (const width of [390, 1440]) {
 
     await askForApproval(request);
     letItWait(hubHome);
-    await page.goto("/progress");
-    const card = page.locator("[data-progress-lane=owner] article");
-    await expect(card).toContainText("推送发布分支");
+    const open = () => openItem(page, "推送发布分支", { view: "mine", state: "you" });
+    await open();
+    const card = page.locator("[data-next] [data-approval-row]");
+    await expect(card).toContainText("git push");
     await expect(card.locator("[data-owner-notice]")).toHaveCount(0);
 
     await page.goto("/channels");
     await notify.click();
     await expect.poll(async () => (await saved()).private_notices).toBe(true);
     await heldBack(request);
-    await page.goto("/progress");
+    await open();
     await expect(card.locator("[data-owner-notice]")).toHaveText(offline);
   });
 }

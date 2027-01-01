@@ -4,6 +4,7 @@ import { connect, pair } from "./device.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { test, expect, capture } from "./fixture.js";
 import { more } from "./home.js";
+import { part } from "./items.js";
 
 test.use({ entry: "domain", here: false, sealed: true });
 
@@ -84,10 +85,13 @@ test("短表被截断或只写了一半，任务、历史、对话和总台保�
       await incomplete(outcome, team);
       await capture(page, "task-" + flag);
       await page.goto("/missions/" + mission.ID);
+      await part(page, "成果");
       await incomplete(page.locator("[data-execution-result]").first(), team);
     }
 
-    await page.getByText("执行记录", { exact: true }).first().click();
+    const mails = (await part(page, "进展")).locator("[data-mail]");
+    await expect(mails).toHaveCount(3);
+    for (const one of await mails.all()) await button(one, "执行详情").click();
     const records = page.locator("[data-execution-result]");
     await expect(records).toHaveCount(3);
     for (const team of partial.values()) await incomplete(records.filter({ hasText: team }), team);

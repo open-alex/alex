@@ -9,7 +9,7 @@ const line = (page, name) => nav(page).getByRole("link", { name, exact: true });
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单" });
 const names = (page, part) => nav(page).locator(`[data-l=${part}] .act[href] .act-t`).allTextContents();
 const top = async (page) => (await names(page, "top")).join(" "), rest = async (page) => (await names(page, "rest")).join(" ");
-const USUAL = "总台 对话 事项 成果 项目 设备", USUAL_REST = "全部进度 知识库 自动化 仓库 运行 设置";
+const USUAL = "总台 对话 事项 项目 设备 知识库", USUAL_REST = "自动化 仓库 运行 设置";
 const middle = async (page, at) => {
   await still(page);
   const { x, y, width, height } = await at.boundingBox();
@@ -30,23 +30,23 @@ const kept = (request, site) => async () => (await (await request.get(site.hub +
 test.describe("域名入口", () => {
   test.use({ entry: "domain" });
 
-  test("旧菜单按路径保留，新增入口接在更多里，跨项目切换仍能找到置顶对话", async ({ page }) => {
+  test("旧菜单按路径保留，并进事项的那一项就是事项，新增入口接在更多里，跨项目切换仍能找到置顶对话", async ({ page }) => {
     await page.clock.install({ time: new Date(NOW) });
     const order = ["/projects", "/", "/progress", "/c", "/automations"];
     const menu = { order, more: ["/settings", "/knowledge", "/nodes"], open: false };
     const rows = threads.map(row => row.ID === "thr_book" ? { ...row, pinned_at: NOW } : row);
     const kept = await sample(page, { layout: { menu }, rows });
     await page.goto("/progress?show=owner");
-    await expect(line(page, "全部进度")).toHaveAttribute("aria-current", "page");
-    expect(await top(page)).toBe("项目 总台 全部进度 对话 自动化");
-    expect(await rest(page)).toBe("设置 知识库 设备 事项 成果 仓库 运行");
+    await expect(line(page, "事项")).toHaveAttribute("aria-current", "page");
+    expect(await top(page)).toBe("项目 总台 事项 对话 自动化");
+    expect(await rest(page)).toBe("设置 知识库 设备 仓库 运行");
     await expect(page.locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_book");
     await page.getByRole("button", { name: "外观和退出登录" }).click();
     await page.getByRole("menuitemradio", { name: "深色", exact: true }).click();
     await page.reload();
-    await expect(page).toHaveURL("/progress?show=owner");
+    await expect(page).toHaveURL("/missions?at=owner");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    expect(await top(page)).toBe("项目 总台 全部进度 对话 自动化");
+    expect(await top(page)).toBe("项目 总台 事项 对话 自动化");
     await showAll(page);
     for (const [width, id] of [[1440, "thr_photo"], [390, "thr_list"]]) {
       await page.setViewportSize({ width, height: 844 });
@@ -55,7 +55,7 @@ test.describe("域名入口", () => {
       await page.locator(`#hm-threads [data-thread="${id}"] a`).click();
       await expect(page).toHaveURL("/c/" + id);
     }
-    await expect(nav(page).locator("a, button")).toHaveText(["项目", "2总台", "全部进度", "对话", "更多"]);
+    await expect(nav(page).locator("a, button")).toHaveText(["项目", "2总台", "事项", "对话", "更多"]);
     expect(kept.saved, "读取旧偏好不写回默认值").toEqual([]);
   });
 
@@ -88,7 +88,7 @@ test.describe("域名入口", () => {
     expect(down, "从上到下：搜索、菜单、对话、用量").toEqual([...down].sort((a, b) => a - b));
 
     await drag(page, line(page, "项目"), await heightOf(page, line(page, "事项")) - 4);
-    await expect.poll(() => top(page), "别的当场让开").toBe("总台 对话 项目 事项 成果 设备");
+    await expect.poll(() => top(page), "别的当场让开").toBe("总台 对话 项目 事项 设备 知识库");
     await capture(page, "dragging");
     await page.mouse.up();
     await page.waitForTimeout(300);
@@ -99,13 +99,13 @@ test.describe("域名入口", () => {
       await expect(async () => {
         await second.goto("/");
         await expect(line(second, "总台")).toBeVisible();
-        expect(await top(second)).toBe("总台 对话 项目 事项 成果 设备");
+        expect(await top(second)).toBe("总台 对话 项目 事项 设备 知识库");
       }).toPass();
       // 那边收起一页，这边不用刷新就跟着。
       await line(second, "设备").click({ button: "right" });
       await second.getByRole("menuitem", { name: "收进更多" }).click();
       await expect.poll(() => rest(second)).toBe("设备 " + USUAL_REST);
-      await expect.poll(() => top(page), "开着的另一个浏览器跟着变").toBe("总台 对话 项目 事项 成果");
+      await expect.poll(() => top(page), "开着的另一个浏览器跟着变").toBe("总台 对话 项目 事项 知识库");
       await capture(second, "other-browser");
     } finally { await other.close(); }
 
@@ -213,20 +213,20 @@ test("拖过更多它自己打开，放进去随后收起；Esc 放回去；总�
   await page.mouse.up();
   await expect(more(page)).toHaveAttribute("aria-expanded", "false");
   expect(await rest(page)).toBe("设备 " + USUAL_REST);
-  await expect.poll(saved).toBe("/ /c /missions /results /projects");
+  await expect.poll(saved).toBe("/ /c /missions /projects /knowledge");
 
   await more(page).click();
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
   await expect.poll(() => top(page)).toContain("设备");
   await page.keyboard.press("Escape");
-  await expect.poll(() => top(page), "拖到一半按 Esc 放回去").toBe("总台 对话 事项 成果 项目");
+  await expect.poll(() => top(page), "拖到一半按 Esc 放回去").toBe("总台 对话 事项 项目 知识库");
   await page.mouse.up();
   expect(await rest(page)).toBe("设备 " + USUAL_REST);
 
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
   await page.mouse.up();
   await expect.poll(saved).toContain("/nodes");
-  await drag(page, line(page, "总台"), await heightOf(page, line(page, "知识库")));
+  await drag(page, line(page, "总台"), await heightOf(page, line(page, "仓库")));
   await page.mouse.up();
   await expect.poll(() => top(page), "总台能挪，不会进更多").toMatch(/总台$/);
   await expect(more(page), "他自己打开的更多不会合上").toHaveAttribute("aria-expanded", "true");
@@ -240,7 +240,7 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await line(page, "项目").focus();
   await page.keyboard.press("Alt+ArrowUp");
   await expect(line(page, "项目"), "焦点跟着走").toBeFocused();
-  expect(await top(page)).toBe("总台 对话 事项 项目 成果 设备");
+  expect(await top(page)).toBe("总台 对话 项目 事项 设备 知识库");
   await line(page, "对话").click({ button: "right" });
   await capture(page, "row-menu");
   await page.getByRole("menuitem", { name: "调整菜单" }).click();
@@ -255,14 +255,14 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await panel(page).getByRole("button", { name: "总台 下移" }).focus();
   await page.keyboard.press("Tab");
   await expect(panel(page).getByRole("button", { name: "对话 上移" }), "跳过不能关闭的总台开关").toBeFocused({ timeout: 1500 });
-  await panel(page).getByRole("switch", { name: "知识库 留在菜单里" }).click();
-  await expect(panel(page).getByRole("switch", { name: "知识库 留在菜单里" })).toBeChecked();
-  expect(await top(page), "旁边当场变").toBe("总台 对话 事项 项目 成果 设备 知识库");
-  const up = panel(page).getByRole("button", { name: "知识库 上移" });
+  await panel(page).getByRole("switch", { name: "自动化 留在菜单里" }).click();
+  await expect(panel(page).getByRole("switch", { name: "自动化 留在菜单里" })).toBeChecked();
+  expect(await top(page), "旁边当场变").toBe("总台 对话 项目 事项 设备 知识库 自动化");
+  const up = panel(page).getByRole("button", { name: "自动化 上移" });
   await up.click();
   await expect(up, "一直按下去，焦点还在这个按钮上").toBeFocused();
   await up.press("Enter");
-  expect(await top(page)).toBe("总台 对话 事项 项目 知识库 成果 设备");
+  expect(await top(page)).toBe("总台 对话 项目 事项 自动化 设备 知识库");
   const row = (name) => panel(page).locator(".hm-ns-row").filter({ hasText: name });
   await drag(page, row("设置").locator(".hm-ns-grip"), await heightOf(page, row("事项")));
   await capture(page, "panel-drag");
@@ -285,6 +285,7 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
 });
 
 test("全都留在菜单里就没有更多；正看着的页在更多里它自己打开；待处理数留在总台", async ({ page }) => {
+  // 存过的名单里还有并掉的那两页，一样排得出来。
   const all = ["/", "/progress", "/c", "/missions", "/results", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/health", "/settings", "/telemetry"];
   const { layout } = await sample(page, { layout: { menu: { order: all, more: [], open: false } } });
   await page.goto("/");
@@ -340,7 +341,7 @@ for (const calm of [false, true])
     await expect(line(page, "对话")).toBeVisible();
     await still(page);
     await line(page, "项目").focus();
-    const slid = await frames(page, ".hm-nav [data-p='/results']", "y", () => page.keyboard.press("Alt+ArrowUp"));
+    const slid = await frames(page, ".hm-nav [data-p='/missions']", "y", () => page.keyboard.press("Alt+ArrowUp"));
     expect(slid.at(-1) - slid[0], "往下让了一行").toBeGreaterThan(24);
     if (calm) expect(slid, "一步到位").toHaveLength(2);
     else expect(slid.length, "中间有好几帧").toBeGreaterThan(3);

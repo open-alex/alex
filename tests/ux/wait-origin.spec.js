@@ -2,6 +2,7 @@ import { checkCardWidth } from "./card-width.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { inGroup, nextStep, noteOf, openedItem } from "./items.js";
 
 // The actual user message and the executor's tool arguments are deliberately different.
 const original = "等依赖升级那条做完，再核对更新说明。只给我草稿，先别发。";
@@ -49,9 +50,11 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await page.reload();
     await expect(receipt.locator("[data-wait-original]")).toContainText(original);
     await page.getByRole("link", { name: "查看进度", exact: true }).click();
-    const row = page.locator("[data-progress-lane=waiting] article").filter({ hasText: action });
-    await expect(row.getByText(action).first(), "登记的动作收在详情里").toBeHidden();
-    await row.getByRole("button", { name: "详情", exact: true }).click();
+    const listed = inGroup(page, "wait");
+    await expect(listed).toHaveCount(1);
+    await expect(noteOf(listed), "登记的动作收在详情里").not.toContainText(action);
+    await listed.getByRole("button").click();
+    const row = nextStep(page);
     await expect(row).toContainText(original);
     await expect(row.getByText(action).first()).toBeVisible();
     await expect(row).toContainText("在等《依赖升级》那条做完");
@@ -65,7 +68,7 @@ for (const width of [390, 1440]) test.describe(width + "px", () => {
     await page.getByRole("button", { name: "确认取消等待" }).click();
     const ended = async () => (await (await request.get("/api/v1/waits", { headers })).json()).waits;
     await expect.poll(async () => (await ended()).find((it) => it.id === record.id)?.state).toBe("cancelled");
-    await expect(row).toHaveCount(0);
+    await expect(openedItem(page)).not.toHaveAttribute("data-state", "wait");
     await capture(page, "cancelled");
     await page.goto("/automations?view=waits");
     const history = page.locator("[data-mission-waits]");

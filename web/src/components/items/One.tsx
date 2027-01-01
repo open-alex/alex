@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { api, type MilestoneView, type MissionDetail, type Product, type ProgressItem, type ProgressSnapshot, type WaitInfo, type WorkResult } from "@/api/client";
 import { runDesk } from "@/components/home/DeskActions";
 import { Jump } from "@/components/kit/button";
-import { Flex, Text } from "@/components/kit/layout";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Detail, Pager, Tabs } from "@/components/kit/page";
 import { Facts, Menu } from "@/components/kit/parts";
 import { NewMission } from "@/components/MissionActions";
@@ -17,7 +17,7 @@ import type { useGoOn } from "@/lib/useGoOn";
 import { can, useSettle, type ItemActs } from "@/lib/useItemActs";
 import type { OwnerRows } from "@/lib/useOwnerRows";
 import { useReview, type Review } from "@/lib/useReview";
-import { clockTime, useWorkStatusOf, waitTime } from "@/lib/workStatus";
+import { clockTime, liveWord, useWorkStatusOf, waitTime } from "@/lib/workStatus";
 import { Belong, Link, Raw, Rename, Revise, Run, Say, Versions, Wait } from "./Dialogs";
 import { StateTag } from "./ItemList";
 import { past } from "./kinds";
@@ -97,12 +97,14 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   owner: OwnerRows; approve: ReturnType<typeof useToApprove>; mineOf: (row: ProgressItem) => boolean; acts: ItemActs; goOn: ReturnType<typeof useGoOn>;
 }) {
   const it = useOne(item, data, { project, projectID }, acts.renew), settle = useSettle(item, acts), { mission, mine, results } = it, m = mission?.mission;
-  const [dialog, open] = useState<Dialogs>(), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
+  const [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), shut = () => open(undefined), threads = useQuery({ queryKey: ["threads"], queryFn: api.threads }).data;
   // Where it opens is settled once. It does not turn to another part under his eyes when more is known.
   const first = useRef<Tab>(undefined), has = item.results.some((r) => r.products.length) || it.products.length > 0 || !!mission?.latest_result;
   if (!first.current && (has || !it.reading)) first.current = has ? "out" : mission || item.state === "doing" || item.state === "wait" ? "run" : results.some((r) => r.summary) ? "out" : "talk";
   const part = tab ?? first.current, doing = item.state === "doing", thread = item.thread;
   const say = (words: string, p?: Product) => goOn(p?.thread_id || thread!, doing && !p ? words : p && p.title !== item.title ? t`「${item.title}」里的「${p.title}」要改：${words}` : t`「${item.title}」要改：${words}`).then(acts.renew);
+  // Only what could go live says that it has not.
+  const live = item.ops.map((op) => op.item).find((op) => op.live && (op.live !== "none" || it.products.some((p) => p.kind === "code")));
   const closed = !!m && ["completed", "archived"].includes(m.Status), standards = it.standards, checks = mission?.revisions?.at(-1)?.Milestones?.length ?? standards?.total ?? 0;
   const split = item.desk?.history?.length && mine ? () => void runDesk({ data: it.data, onGoOn: goOn }, item.desk!, "split").then(acts.renew).then(() => toast(t`拆开了，之前的说法各归各的`), (e: Error) => toast(e.message, { bad: true })) : undefined;
   const settling = (act: "complete" | "shelve" | "reopen" | "archive", label: string, more = {}) => mine && can(item, act) && { label, disabled: !!settle.doing, onSelect: () => void settle.run(act), ...more };
@@ -120,15 +122,16 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
   ];
   const part_ = { it, item, open, say, go: (to: string) => onTab(to as Tab) };
   return (
-    <>
+    <Stack className="shrink-0" data-item-page={item.id} data-state={item.state}>
       <Detail title={item.title} nav={<><Pager at={at} of={of} onPrev={onPrev} onNext={onNext} /><Menu items={menu} label={t`这件事，更多操作`} /></>}
-        facts={<Flex wrap className="gap-x-3 gap-y-1 text-xs" data-item-page={item.id} data-state={item.state}><StateTag state={item.state} /><Facts of={[
+        facts={<Flex wrap className="gap-x-3 gap-y-1 text-xs"><StateTag state={item.state} /><Facts of={[
           [t`项目`, it.project && (it.projectID ? <Jump to={"/projects/" + it.projectID}>{it.project}</Jump> : it.project)], [t`设备`, it.device?.name],
           [t`更新`, item.at && <Text size="xs" title={waitTime(item.at)}>{clockTime(item.at)}</Text>], [t`标准`, standards && standards.total > 0 && t`${standards.count}/${standards.total}`],
+          [t`上线`, live && liveWord(live)],
         ]} /></Flex>}>
         <Reviewed of={mission} disabled={!!it.uncertain || it.busy}>{(review) => (
           <>
-            <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} />
+            <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} mineOf={mineOf} settle={settle} goOn={goOn} review={review} open={open} go={part_.go} receipt={receipt} />
             {part ? (
               <Tabs name={t`事项内容`} value={part} onChange={(to) => onTab(to as Tab)} of={[
                 { id: "out", name: t`成果`, n: it.products.filter((p) => !past(p)).length }, { id: "check", name: t`验收`, n: checks ? `${standards ? standards.count : review?.checked.length ?? 0}/${checks}` : undefined },
@@ -145,14 +148,14 @@ export function One({ item, data, project, projectID, at, of, onPrev, onNext, ta
       {dialog === "new" && <NewMission source={threads?.find((th) => th.ID === thread)} onClose={shut} />}
       {mission && <>
         {(dialog === "run" || dialog === "repair") && <Run data={mission} disabled={it.busy || !!it.uncertain} repair={dialog === "repair"} onClose={shut} />}
-        {dialog === "wait" && <Wait id={mission.mission.ID} thread={mission.threads[0]?.ID} onClose={shut} onDone={(receipt) => toast(receipt)} />}
+        {dialog === "wait" && <Wait id={mission.mission.ID} thread={mission.threads[0]?.ID} onClose={shut} onDone={registered} />}
         {dialog === "revise" && <Revise data={mission} onClose={shut} />}
         {dialog === "versions" && <Versions data={mission} first={it.wait?.commit && mission.revisions?.[0]?.Goal.includes(it.wait.commit) ? it.wait.title : undefined} onClose={shut} />}
         {dialog === "belong" && <Belong data={mission} onClose={shut} />}
         {dialog === "link" && <Link data={mission} onClose={shut} />}
         {dialog === "raw" && <Raw data={mission} onClose={shut} />}
       </>}
-    </>
+    </Stack>
   );
 }
 const projectName = (it: One) => it.projectID ? t`换项目` : t`放进项目`;
