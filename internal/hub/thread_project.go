@@ -118,7 +118,7 @@ func lookForProject(ctx context.Context, h *Hub, id domain.ThreadID) (found proj
 		for _, one := range was {
 			found.moved = append(found.moved, store.MovedIn{WasFiled: one, To: p.ID})
 		}
-		h.bus.Publish("thread.filed", map[string]any{"thread_id": id})
+		tellFiled(h, was)
 		found.name = p.Name
 		return found
 	}
@@ -304,6 +304,13 @@ func likeliest(projects []store.Project, a decide.Answer) []string {
 	return ids
 }
 
+// tellFiled names each of them: a whole matter is filed together.
+func tellFiled(h *Hub, moved []store.WasFiled) {
+	for _, one := range moved {
+		h.bus.Publish("thread.filed", map[string]any{"thread_id": one.ID})
+	}
+}
+
 func keepGuesses(ctx context.Context, h *Hub, id domain.ThreadID, projects []string) {
 	raw, err := json.Marshal(projects)
 	if err == nil && h.store.SetSystemState(ctx, guessKey+string(id), string(raw)) == nil {
@@ -370,7 +377,7 @@ func fileInProject(h *Hub) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		h.bus.Publish("thread.filed", map[string]any{"thread_id": id})
+		tellFiled(h, append(to.Back, was...))
 		writeJSON(w, http.StatusOK, map[string]any{"was": was})
 	}
 }

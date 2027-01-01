@@ -233,7 +233,7 @@ func (h *Hub) receipt(ctx context.Context, req SendRequest, mid domain.MissionID
 		if e != nil {
 			return out, e
 		}
-		th, err = h.store.CreateThread(ctx, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: titleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
+		th, err = beginThread(ctx, h, domain.Thread{ChatID: ch.ID, AgentID: ag.ID, PersonaID: per.ID, MissionID: mid, Title: titleFrom(req.Prompt), Status: "completed", SlotState: domain.SlotReleased}, originOf(ctx, h, req))
 		if err == nil {
 			err = fileBegun(ctx, h, req, th.ID)
 		}
