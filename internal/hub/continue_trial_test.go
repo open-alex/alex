@@ -459,6 +459,11 @@ func TestContinueTrialUnknownResult(t *testing.T) {
 	d.mac.works(next, "second")
 	d.h = rebootHub(t, d.h, d.mac)
 	d.managed()
+	// The device is asked what became of the turn after it is back, not before.
+	waitForCondition(t, 10*time.Second, func() bool {
+		last, _, err := d.h.store.LastTurn(t.Context(), cmd.ThreadID)
+		return err == nil && last.Item.Status == "needs_review"
+	}, "the lost turn to need review")
 	d.rests()
 	r := trialOf(t.Context(), d.h, mid)
 	if r == nil || r.active() || r.Round != 2 {

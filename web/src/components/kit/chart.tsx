@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { lazy, Suspense, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "cn";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "./button";
@@ -76,7 +76,7 @@ const HEAT = ["bg-(--skin-heat-0)", "bg-(--skin-heat-1)", "bg-(--skin-heat-2)", 
 export function Heat({ label, of, from, week, idle, children }: {
   label: string; of: HeatDay[]; /** The place of the first day in its week, from 0 */ from: number; /** The names of the seven days */ week: string[]; /** Below, while no day is pointed at */ idle: ReactNode; /** Beside it */ children?: ReactNode;
 }) {
-  const [at, setAt] = useState<number>(), [stop, setStop] = useState(of.length - 1);
+  const [at, setAt] = useState<number>(), [stop, setStop] = useState(of.length - 1), said = useRef<HTMLParagraphElement>(null);
   const go = (e: KeyboardEvent<HTMLElement>, i: number) => {
     const by = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key];
     if (!by || !of[i + by]) return;
@@ -92,8 +92,8 @@ export function Heat({ label, of, from, week, idle, children }: {
             {Array.from({ length: from }, (_, i) => <i key={i} className="size-3.5" />)}
             {of.map((day, i) => (
               <button key={day.key} type="button" aria-label={day.words} tabIndex={i === stop ? 0 : -1} onKeyDown={(e) => go(e, i)}
-                onMouseEnter={() => setAt(i)} onMouseLeave={() => setAt(undefined)} onFocus={() => { setAt(i); setStop(i); }} onBlur={() => setAt(undefined)}
-                className={cn("size-3.5 scroll-mb-52 rounded-[3px] outline-none hover:ring-1 hover:ring-foreground/60 focus-visible:ring-2 focus-visible:ring-ring", HEAT[day.level])} />
+                onMouseEnter={() => setAt(i)} onMouseLeave={() => setAt(undefined)} onFocus={(e) => { setAt(i); setStop(i); if (e.currentTarget.matches(":focus-visible")) said.current?.scrollIntoView({ block: "nearest" }); }} onBlur={() => setAt(undefined)}
+                className={cn("size-3.5 rounded-[3px] outline-none hover:ring-1 hover:ring-foreground/60 focus-visible:ring-2 focus-visible:ring-ring", HEAT[day.level])} />
             ))}
           </div>
         </div>
@@ -101,7 +101,7 @@ export function Heat({ label, of, from, week, idle, children }: {
       </div>
       <div aria-hidden="true" className="flex items-center gap-1.5 text-xs text-muted-foreground">{t`少`}{HEAT.map((ground) => <i key={ground} className={cn("size-3 rounded-[3px]", ground)} />)}{t`多`}</div>
       {/* Two lines are kept free, so nothing below moves under the pointer. */}
-      <p aria-live="polite" className="min-h-10 text-xs leading-5 text-muted-foreground tabular-nums">{at === undefined ? idle : of[at]?.words}</p>
+      <p ref={said} aria-live="polite" className="scroll-mb-24 min-h-10 text-xs leading-5 text-muted-foreground tabular-nums">{at === undefined ? idle : of[at]?.words}</p>
     </div>
   );
 }

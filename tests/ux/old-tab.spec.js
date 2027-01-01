@@ -39,7 +39,7 @@ async function answered(page, request, text) {
 
 test("上线后旧页面打开命令行：别处都在，原地说明，刷新后能用，写到一半的话还在", async ({ page, request }) => {
   await answered(page, request, "好了");
-  await page.locator("main textarea:visible").fill("写到一半的话");
+  await page.locator("main .composer-editor [role=textbox]:visible").fill("写到一半的话");
   const parts = await page.locator("#root *").count();
   await released(page);
   const open = async () => {
@@ -52,7 +52,7 @@ test("上线后旧页面打开命令行：别处都在，原地说明，刷新�
   await capture(page, "old-tab-terminal");
   await page.unrouteAll();
   await notice(page).getByRole("button", { name: "刷新", exact: true }).click();
-  await expect(page.locator("main textarea:visible")).toHaveValue("写到一半的话");
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveValue("写到一半的话");
   await expect(notice(page)).toHaveCount(0);
   await open();
   await expect(page.locator("[data-web-terminal=live]")).toBeVisible();

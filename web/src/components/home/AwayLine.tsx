@@ -1,12 +1,14 @@
 import { t } from "@lingui/core/macro";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { Link } from "wouter";
 import type { TimelineAway } from "@/api/client";
+import { Button } from "@/components/kit/button";
+import { Stack, Text } from "@/components/kit/layout";
+import { Mark, Row } from "@/components/kit/parts";
 import { Fold } from "@/components/look/Fold";
-import { Icon } from "@/components/look/Icon";
 import { brokeOff, elapsed, forOwner, useWorkStatus } from "@/lib/workStatus";
 
-const icons = { owner: ["shield", "attention"], failed: ["x", "error"], done: ["check", "ok"] } as const;
+const TONE = { owner: "warn", failed: "bad", done: "good" } as const;
 
 /**
  * 离开的那一段里做完几件、等他几件。等他的只数现在还等着的，和右边「等你」是同一份，办完一件这里也少一件。
@@ -41,26 +43,14 @@ export function AwayLine({ away }: { away: TimelineAway }) {
   const [open, setOpen] = useState(false);
   const { words, items } = useAwayWords(away);
   return (
-    <>
-      <div className="companion-stream-pager">
-        <div className="companion-stream-pager-rail">
-          {items.length ? <button type="button" className="companion-stream-pager-pill" aria-expanded={open} onClick={() => setOpen(!open)}><span>{words}</span><Icon name="down" className="xs" /></button>
-            : <span className="companion-stream-pager-pill">{words}</span>}
-        </div>
-      </div>
-      <Fold open={open && items.length > 0} part="list">
-        <div className="hm-awaylist companion-panel-card">
-          {items.map(({ thread, state, note }, i) => (
-            <div key={thread.id + i} className="companion-orow" data-away-item={state}>
-              <Link className="companion-orow-main" href={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`}>
-                <span className="companion-orow-ic" data-tone={icons[state][1]}><Icon name={icons[state][0]} /></span>
-                <span className="companion-orow-copy"><span className="companion-orow-title ell">{thread.title}</span></span>
-                <span className="companion-orow-meta">{note}</span>
-              </Link>
-            </div>
-          ))}
-        </div>
+    <Stack className="kit w-full items-center gap-1">
+      {items.length ? <Button variant="ghost" size="xs" className="text-muted-foreground" aria-expanded={open} onClick={() => setOpen(!open)}>{words}<ChevronDown className={"transition-transform" + (open ? " rotate-180" : "")} /></Button>
+        : <Text size="xs" tone="soft">{words}</Text>}
+      <Fold open={open && items.length > 0} part="list" className="w-full">
+        <Stack role="list" className="k-next w-full p-1">
+          {items.map(({ thread, state, note }, i) => <Row key={thread.id + i} title={thread.title} lead={<Mark tone={TONE[state]} value={state === "done" ? 1 : undefined} />} note={note} time="" to={thread.mission_id ? `/missions/${thread.mission_id}` : `/c/${thread.id}`} hooks={{ "data-away-item": state }} />)}
+        </Stack>
       </Fold>
-    </>
+    </Stack>
   );
 }

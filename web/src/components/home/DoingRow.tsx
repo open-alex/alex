@@ -19,6 +19,7 @@ import { useDeskTrace } from "./DeskControls";
 import { left } from "./left";
 import { lastSaid, longWork } from "./longWork";
 import { useLiveTurn } from "./useLiveTurn";
+import { Button } from "@/components/kit/button";
 
 /** 动手前的一两句开场白不算回答。写成了几段还没用过工具，才是在当场答他。 */
 const OPENING = 120;
@@ -98,7 +99,7 @@ export function DoingTurn({ row, onOwner, live, rest = live }: {
         )}
       </>}
       <Needs approvals={pending} readAt={readAt} nodeName={(id) => nodes?.find((n) => n.ID === id)?.Name ?? ""} />
-      {waits && !pending.length && detail && <button type="button" data-asks className="btn sm" onClick={onOwner}>{t`等你批准，点开看`}</button>}
+      {waits && !pending.length && detail && <Button data-asks onClick={onOwner}>{t`等你批准，点开看`}</Button>}
       {stop.isError && <p role="alert" className="hm-note hm-bad">{stop.error.message}</p>}
     </>
   );

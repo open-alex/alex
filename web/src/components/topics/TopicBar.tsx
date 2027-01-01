@@ -1,13 +1,16 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type RefObject } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
 import { api, type TimelineRow } from "@/api/client";
+import { MessageSquare } from "lucide-react";
+import { Blank } from "@/components/chat/Blank";
 import { stripTitleMarkdown } from "@/components/chat/chatUtils";
 import { Banner } from "@/components/home/HomeNotices";
 import { Icon } from "@/components/look/Icon";
 import { HOME } from "@/components/shell/pages";
 import { TopicMenu } from "./TopicMenu";
+import { Button } from "@/components/kit/button";
 
 /** 只看着的那件事：叫什么、一共几条、有哪几条。以线上写的为准，线上还没有的看对话的清单。 */
 export function useMatter(only: string, line: TimelineRow[], /** 线上已经只剩这一件了 */ alone: boolean) {
@@ -38,7 +41,7 @@ export function TopicBar({ of: { topic, title }, wrong }: { of: Matter; /** 读�
         acts={
           <>
             {topic && <button ref={more} type="button" className="ibtn sm" aria-haspopup="menu" aria-expanded={open} aria-label={name} title={name} onClick={() => setOpen(!open)}><Icon name="more" /></button>}
-            <button type="button" className="btn xs" onClick={() => navigate(HOME)}>{t`看全部`}</button>
+            <Button size="xs" onClick={() => navigate(HOME)}>{t`看全部`}</Button>
           </>
         } />
       {topic && <TopicMenu open={open} onClose={() => setOpen(false)} anchor={more as RefObject<HTMLElement | null>} topic={topic} />}
@@ -48,17 +51,6 @@ export function TopicBar({ of: { topic, title }, wrong }: { of: Matter; /** 读�
 
 /** 这件事在线上一行都没有：定时任务每次做的，他没在里面说过话。从这里去看每一次。 */
 export function NoLines({ of: { listed } }: { of: Matter }) {
-  return (
-    <div className="hm-blank" data-blank>
-      <div className="companion-empty-chat">
-        <div className="companion-empty-copy">
-          <h2 className="companion-empty-name">{t`你还没有在这件事里说过话`}</h2>
-          <p className="companion-empty-greeting">{t`它做了什么，写在下面这几条对话里。`}</p>
-        </div>
-        <div className="companion-choice-row hm-starters">
-          {listed.slice(0, 6).map(({ id, title }) => <Link key={id} href={`/c/${id}`} className="companion-choice-pill"><Icon name="chat" /><span className="ell">{title}</span></Link>)}
-        </div>
-      </div>
-    </div>
-  );
+  return <Blank title={t`你还没有在这件事里说过话`} note={t`它做了什么，写在下面这几条对话里。`}
+    starts={listed.slice(0, 6).map(({ id, title }) => ({ title, to: `/c/${id}`, icon: <MessageSquare /> }))} />;
 }

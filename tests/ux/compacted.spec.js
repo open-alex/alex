@@ -27,7 +27,7 @@ for (const width of [1440, 390]) {
     expect((await request.put("/api/v1/tiers/workhorse", { data: { candidates: [{ harness: "cc" }], is_default: true } })).ok()).toBeTruthy();
     await page.goto("/c");
     const say = async (text) => {
-      await page.locator("main textarea:visible").fill(text);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
     };
     const line = page.locator("[data-summed-up]");
@@ -96,6 +96,19 @@ for (const width of [1440, 390]) {
     await line.getByRole("link", { name: title }).click();
     await expect(page).toHaveURL(new RegExp("/c/" + thread + "\\?reply=" + id));
     await expect(line).toBeInViewport();
+
+    // 总台开着时，别的对话压缩了不在首页说；那条对话里照样有，也照样能展开。
+    const desk = async (on) => expect((await request.put("/api/v1/desk", { data: { on } })).ok()).toBeTruthy();
+    await desk(true);
+    const listed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/timeline" && r.ok());
+    await page.goto("/");
+    expect((await (await listed).json()).rows.filter(row => row.kind === "compacted")).toEqual([]);
+    await expect(page.locator("main .composer-editor [role=textbox]:visible")).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await capture(page, "desk");
+    await page.goto("/c/" + thread);
+    await details("desk-on");
+    await desk(false);
 
     await say("标题改短一点");
     await expect(answer("标题改好了")).toBeVisible();

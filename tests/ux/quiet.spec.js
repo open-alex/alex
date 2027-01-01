@@ -33,7 +33,7 @@ else if (asked.includes("[BEHIND]")) {
 `;
 test.use({ claude });
 
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const say = async (page, text) => {
   await box(page).fill(text);

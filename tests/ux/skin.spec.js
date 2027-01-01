@@ -98,7 +98,7 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
   await expect(control(page, "heading", "项目")).toHaveCSS("font-family", /Georgia/);
   await capture(page, "projects");
   await page.goto("/");
-  await expect(page.locator("main textarea:visible")).toHaveCSS("font-family", /Georgia/);
+  await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveCSS("font-family", /Georgia/);
   await expect(page.locator(".hm-nav a").first()).toHaveCSS("font-family", /Georgia/);
   await expect(page.locator(".app-name")).toHaveCSS("color", "rgb(34, 25, 50)");
   await page.goto("/c");
@@ -118,7 +118,7 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
     "```",
   ].join("\n");
   await prepare({ prompt, reply, title: "订单发货条件" });
-  await page.locator("main textarea:visible").fill(prompt);
+  await page.locator("main .composer-editor [role=textbox]:visible").fill(prompt);
   await control(page, "button", "发送消息").click();
   const answer = page.locator("[data-turn-answer]").last();
   await expect(answer).toContainText("已付款、有库存");
@@ -141,11 +141,14 @@ example("改字体、三色和对比度后，总台、菜单、项目、输入�
     return { text: has(34, 25, 50), background: has(255, 250, 240) };
   });
   expect(painted).toEqual({ text: true, background: true });
-  await expect(page.locator("[data-work-panel] [data-doing-card]")).toContainText("没有在做的");
+  await expect(control(page, "button", "停止执行")).toHaveCount(0);
   await showAll(page);
   const current = page.locator('[role="treeitem"][data-thread][aria-current="true"]');
   await expect(current).toBeVisible();
   await expect(current).not.toHaveClass(/is-running/);
+  // 资料里写着这台机器的目录，收起来再留图。
+  await page.locator("[data-act=toggle-right]").click();
+  await expect(page.locator('.rb[aria-label="资料"]')).not.toBeInViewport();
   await captureProof(page, "reply");
 });
 
@@ -353,9 +356,11 @@ async function paintedNavigation(nav, label, marked) {
       return { current: el.getAttribute("aria-current") === "page", text: el.textContent.trim(), contrast: Math.min(...band) };
     });
   }, png.toString("base64"));
-  expect(rows, label).toHaveLength(await nav.evaluate(el => el.matches(".mob-bnav")) ? 5 : 6);
+  // 桌面的菜单里没有「对话」，对话在它下面那棵树里，所以桌面看「事项」那一页。
+  const here = await nav.evaluate(el => el.matches(".mob-bnav")) ? "对话" : "事项";
+  expect(rows, label).toHaveLength(5);
   expect(rows.filter(r => r.current), label).toHaveLength(1);
-  expect(rows.find(r => r.current).text, label).toContain("对话");
+  expect(rows.find(r => r.current).text, label).toContain(here);
   for (const r of rows) {
     if (r.current && marked) expect.soft(r.contrast, label + " · " + r.text).toBeGreaterThanOrEqual(3);
     else expect.soft(r.contrast, label + " · " + r.text).toBeLessThan(3);
@@ -364,6 +369,7 @@ async function paintedNavigation(nav, label, marked) {
 }
 
 test("高对比度和临界前景色下，当前页名称和本人消息仍然可读", async ({ page }) => {
+  test.setTimeout(60_000); // 五套配色，各开三页
   const readings = {};
   const markers = {}, desktop = page.locator('.hm-nav-list[data-l="top"]'), phone = page.locator(".mob-bnav");
   const measure = async (label, element) => {
@@ -377,7 +383,7 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
   await colour(page, "#EFF1F5");
   await measure("catppuccin", page.locator(".hm-nav a[aria-current=page]"));
   await measure("catppuccin-settings", page.locator("main .k-list .k-row[data-current]"));
-  await page.goto("/c");
+  await page.goto("/missions");
   markers.catppuccin = await paintedNavigation(desktop, "catppuccin", false);
   for (const [mode, background, foreground, accent] of [
     ["light", "#FFFFFF", "#767676", "#000000"], ["dark", "#000000", "#757575", "#FFFFFF"],
@@ -393,15 +399,13 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
     await expect(dialog).toBeHidden();
     await measure(mode + "-" + background.slice(1) + "-settings", page.locator("main .k-list .k-row[data-current]"));
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("对照资料确定日期");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("对照资料确定日期");
     await control(page, "button", "发送消息").click();
     await expect(page.locator("[data-turn-answer]").last()).toContainText("ack: 对照资料确定日期");
     const name = mode + "-" + background.slice(1);
     await measure(name + "-message", page.locator("[data-user-message]").last());
     await capture(page, name + "-contrast");
     const marked = background === "#767676" || background === "#757575";
-    await measure(name + "-nav", desktop.locator("[aria-current=page]"));
-    markers[name] = await paintedNavigation(desktop, name, marked);
     if (marked) {
       await page.setViewportSize({ width: 390, height: 844 });
       await measure(name + "-phone", phone.locator("[aria-current=page]"));
@@ -409,6 +413,9 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
       await capture(page, name + "-phone-contrast");
       await page.setViewportSize({ width: 1440, height: 900 });
     }
+    await page.goto("/missions");
+    await measure(name + "-nav", desktop.locator("[aria-current=page]"));
+    markers[name] = await paintedNavigation(desktop, name, marked);
   }
   await test.info().attach("navigation-contrast.json", { contentType: "application/json", body: JSON.stringify(markers) });
   console.log("Measured theme contrast", JSON.stringify(readings));
@@ -431,10 +438,10 @@ test("Codex 的每个主题都能选，正文、次要文字、强调色和按�
   const phone = await page.context().newPage();
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.goto("/c");
-  await phone.locator("main textarea:visible").fill("对照资料确定日期");
+  await phone.locator("main .composer-editor [role=textbox]:visible").fill("对照资料确定日期");
   await control(phone, "button", "发送消息").click();
   await expect(phone.locator("[data-turn-answer]")).toContainText("ack: 对照资料确定日期");
-  await phone.locator("main textarea:visible").blur();
+  await phone.locator("main .composer-editor [role=textbox]:visible").blur();
   const said = phone.locator("[data-user-message]");
   const tab = phone.locator(".mob-bnav [aria-current=page]");
   await expect(tab).toBeVisible();

@@ -3,7 +3,7 @@ import { decider, useDecider } from "./decider.js";
 import { enter } from "./home.js";
 
 // The home page says at once what became of the words, and what it did not get.
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const answer = (page, text) => page.locator("[data-turn-answer]").filter({ hasText: "ack: " + text });
 const going = (page) => page.locator("[data-sending]");

@@ -27,7 +27,8 @@ for (const width of [390, 1440]) {
     await page.route("**/api/v1/health", async route => {
       const response = await route.fetch();
       const json = await response.json();
-      json.History.at(-1).Latency = [900, 900, 900, 900];
+      const now = json.History.at(-1);
+      json.History = Array.from({ length: 5 }, (_, i) => ({ ...now, Minute: now.Minute - 4 + i, Latency: [900, 900, 900, 900] }));
       await route.fulfill({ response, json });
     });
     await page.goto("/health");
@@ -58,6 +59,7 @@ for (const width of [1440, 390]) {
       last.Latency = [null, null, null, null];
       json.Schedules = calm ? [] : [
         { Name: "每日清单", State: "interrupted", Failures: 0, Skipped: 0, Last: json.At },
+        { Name: "卡住的那条", State: "silent", Failures: 0, Skipped: 0, Last: json.At },
         { Name: "做完的那条", State: "done", Failures: 0, Skipped: 0, Last: json.At },
       ];
       device = json.Devices[0];
@@ -88,7 +90,7 @@ for (const width of [1440, 390]) {
     expect(body).toMatchObject({ auto_route: false, force_new_session: true, node: device.Name });
     expect(body.permission_mode, "权限照本人的默认").toBeUndefined();
     const at = new Date(minute * 60000).toTimeString().slice(0, 5);
-    for (const words of ["2 条告警", device.Name + " · 频繁断线", "近 24 小时断开 5 次", "断开的时刻", at, "每日清单：中断", "等我同意"]) expect(body.prompt).toContain(words);
+    for (const words of ["2 条告警", device.Name + " · 频繁断线", "近 24 小时断开 5 次", "断开的时刻", at, "每日清单：中断", "卡住的那条：没动静", "等我同意"]) expect(body.prompt).toContain(words);
     expect(body.prompt, "没出问题的任务不带").not.toContain("做完的那条");
     await expect(page).toHaveURL(/\/c\/thr_/);
     await expect(page.locator("main")).toContainText("2 条告警");
@@ -189,6 +191,58 @@ for (const width of [1280, 390]) {
   });
 }
 
+// 只报值得去看的：持续多久、还剩多少，够了才算。
+test("负载连续十分钟、推送连续五分钟才报，磁盘看剩多少，写明慢的页面开在哪台", async ({ page }) => {
+  let busy = 9, late = 4, free = 48.5e9, ended = true;
+  await page.route("**/api/v1/health", async (route) => {
+    const response = await route.fetch(), json = await response.json(), device = json.Devices[0], now = json.History.at(-1).Minute;
+    json.Schedules = [];
+    Object.assign(device, { Name: "办公室", Online: true, Drops: 0, Executors: [], Resources: { load: 1.6, memory: 40, disk: 95, free, capacity: 494e9, cores: 12 } });
+    // 近处连续超线，再往前都正常。这一分钟还没有人报上推送的读数，也算接着。
+    json.History = Array.from({ length: 30 }, (_, i) => {
+      const ago = 29 - i, slow = ended ? ago < late : ago > 0 && ago <= late;
+      return { Minute: now - ago, Online: 1, Active: 0, Load: { [device.ID]: ago < busy ? 1.6 : 0.4 }, Latency: [20, slow ? 1077 : ago || ended ? 60 : null, 1, 40], ...(slow && { Slow: "Office MacBook Pro" }) };
+    });
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/health");
+  const part = page.getByRole("region", { name: "当前告警" }), alerts = part.locator("[data-alert]"), again = async () => {
+    const read = page.waitForResponse("**/api/v1/health");
+    await button(page.locator(".k-page"), "刷新").click();
+    await read;
+  };
+  await expect(part, "差一分钟、还剩 48.5 GB 都不报").toContainText(/未发现异常|部分检查缺少数据/);
+  await expect(alerts).toHaveCount(0);
+  [busy, late, free] = [10, 5, 19e9];
+  await again();
+  await expect(alerts).toHaveCount(3);
+  await expect(alerts.filter({ hasText: "负载过高" })).toContainText("已连续 10 分钟");
+  await expect(alerts.filter({ hasText: "磁盘空间不足" })).toContainText("剩余 19.0 GB");
+  await expect(alerts.filter({ hasText: "推送 p95" })).toContainText("1077 ms > 500 ms · 已连续 5 分钟 · 页面开在 Office MacBook Pro");
+  await capture(page, "lasting");
+  ended = false;
+  await again();
+  await expect(alerts.filter({ hasText: "推送 p95" }), "新的一分钟还没读数时不闪掉").toContainText("已连续 5 分钟");
+  [busy, late, ended] = [0, 0, true];
+  free = 20e9;
+  await again();
+  await expect(alerts, "都恢复了").toHaveCount(0);
+});
+
+test("页面把多久没人动过一起报上去", async ({ page }) => {
+  const told = () => page.waitForRequest((r) => r.url().endsWith("/api/v1/health/timing") && r.method() === "POST", { timeout: 30000 }).then((r) => r.postDataJSON());
+  await page.clock.install();
+  await page.goto("/health");
+  await expect(page.getByRole("region", { name: "当前告警" })).toBeVisible();
+  let next = told();
+  await page.clock.runFor(70000);
+  expect((await next).idle).toBeGreaterThanOrEqual(9000);
+  await page.locator("main h1").click();
+  next = told();
+  await page.clock.runFor(10000);
+  expect((await next).idle, "动过就从头算").toBeLessThanOrEqual(10000);
+});
+
 // Only seed the disposable Hub's minute history. The page still reads the
 // authenticated API after a real restart, including the gap in push samples.
 for (const width of [1280, 390]) {
@@ -200,7 +254,8 @@ for (const width of [1280, 390]) {
       const db = new DatabaseSync(join(hubHome, "alex.db"));
       try {
         const put = db.prepare("INSERT OR REPLACE INTO system_state(key, value) VALUES (?, ?)");
-        for (const [ago, push, click] of [[2, 65, 90], [1, null, 420], [0, 740, 350]]) {
+        // 推送要连着五分钟超线才算，最早那次前面缺一分钟
+        for (const [ago, push, click] of [[6, 65, 90], [5, null, 90], [4, 740, 90], [3, 740, 90], [2, 740, 90], [1, 740, 420], [0, 740, 350]]) {
           const Minute = minute - ago;
           put.run("health-minute:" + String(Minute % 1440).padStart(4, "0"),
             JSON.stringify({ Minute, Latency: [null, push, null, click] }));
@@ -236,7 +291,7 @@ for (const width of [1280, 390]) {
     await expect(slider).toHaveAttribute("aria-valuenow", "58"); // 一小时里的倒数第二分钟
     await expect(slider).toHaveAttribute("aria-valuetext", await held.evaluate((_, at) => new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), (minute - 1) * 60000));
     await expect(held).toContainText("点按 p75420 ms");
-    await expect(held).toContainText("推送 p95—");
+    await expect(held).toContainText("推送 p95740 ms");
     await expect(trend.locator(".k-held")).toHaveCount(1);
     await capture(page, "trace-" + width);
     if (width < 768) {

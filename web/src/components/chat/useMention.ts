@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { api, type NodeInfo, type Project, type ThreadInfo } from "@/api/client";
 import type { Choice } from "@/lib/choice";
+import type { Edit, Editor } from "@/components/chat/MarkdownBox";
 import { endingAt, nameIn, named, seeking, without, type Mention, type Seeking } from "@/lib/mention";
 
 export type Found = { kind: "thread"; id: string; label: string; of: ThreadInfo } | { kind: "project"; id: string; label: string; of: Project } | { kind: "device"; id: string; label: string; of: NodeInfo };
@@ -10,7 +11,7 @@ const inIt = (label: string, words: string) => label.toLowerCase().includes(word
 
 /** 输入框里打 @ 找会话、项目和设备，打 # 只找会话。选中的写进字里，编号另外记着。 */
 export function useMention({ editor, text, setText, choice, choose, nodes, here }: {
-  editor: RefObject<HTMLTextAreaElement | null>;
+  editor: RefObject<Editor | null>;
   text: string;
   setText: (text: string) => void;
   choice: Choice;
@@ -63,16 +64,7 @@ export function useMention({ editor, text, setText, choice, choose, nodes, here 
   };
   const close = () => setAt(undefined);
 
-  /** 像他自己打的一样写进去，撤销也照常。 */
-  const type = (from: number, to: number, words: string) => {
-    const el = editor.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    el.setSelectionRange(from, to);
-    if (document.execCommand(words ? "insertText" : "delete", false, words)) return;
-    el.setRangeText(words, from, to, "end");
-    setText(el.value);
-  };
+  const type = (from: number, to: number, words: string) => editor.current?.type(from, to, words);
 
   const pick = (it: Found) => {
     const el = editor.current;
@@ -100,19 +92,18 @@ export function useMention({ editor, text, setText, choice, choose, nodes, here 
       type(from, to, (/[\w.+\-/#＃@＠&=:$%]$/.test(value.slice(0, from)) ? " " : "") + "@");
       look();
     },
-    onChange: (e: ChangeEvent<HTMLTextAreaElement>) => {
-      const how = e.nativeEvent as InputEvent;
+    onEdit: ({ value, typed, composing }: Edit) => {
       // 都删光了，下一句是新的。
-      if (!e.target.value && all.length) choose({ mentions: undefined });
-      if (how.isComposing) return; // 拼音还没选成字，等选好
-      if (!how.inputType || /^(insertText|insertCompositionText|insertFromComposition|deleteContent)/.test(how.inputType)) look();
+      if (!value && all.length) choose({ mentions: undefined });
+      if (composing) return; // 拼音还没选成字，等选好
+      if (typed) look();
       else close(); // 贴进来的不算
     },
     onCompositionEnd: () => look(),
     /** 光标挪开了就关上，挪回来不自己弹。 */
     onSelect: () => { if (at) look(); },
     /** 用掉了这个键就回 true。 */
-    onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.nativeEvent.isComposing || e.keyCode === 229) return false;
       const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
       if (at && plain && !e.shiftKey) {
@@ -126,7 +117,7 @@ export function useMention({ editor, text, setText, choice, choose, nodes, here 
         e.stopPropagation();
         return true;
       }
-      const el = e.currentTarget, { selectionStart: caret } = el;
+      const el = editor.current!, { selectionStart: caret } = el;
       if (e.key === "Backspace" && plain && caret === el.selectionEnd) {
         const m = endingAt(el.value, caret, there);
         if (m) {

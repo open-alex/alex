@@ -574,7 +574,7 @@ func answeredInTurn(ctx context.Context, h *Hub, mid domain.MissionID, c store.M
 	if !c.Dropped && !w.done { // use the same evidence as downstream waits
 		return false, false
 	}
-	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复，结果在原对话里。"), false, time.Time{}
+	c.Phase, c.Detail, c.Asked, c.AskAt = "over", say.T("已回复。"), false, time.Time{}
 	ends := domain.MissionCompleted
 	if c.Dropped {
 		ends, c.Detail = domain.MissionArchived, say.T("你说不做了。")

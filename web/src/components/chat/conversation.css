@@ -1,22 +1,9 @@
-.conversation-view .hm-bar > :is(.btn.ghost, .ibtn, .ui-icbc) {
-  border-radius: 6px;
-  color: var(--secondary);
-}
-.conversation-view .hm-bar > :is(.btn.ghost, .ibtn):is(:hover, [aria-expanded=true]) {
-  background: var(--fill-strong);
-  color: var(--text);
-}
-.conversation-view .hm-tabs {
-  border-radius: 7px;
-  background: var(--fill);
-  box-shadow: none;
-}
-.conversation-view .hm-tabs > button { border-radius: 5px; }
-.conversation-view .hm-tabs > button[aria-selected=true] {
-  background: var(--working-soft);
-  color: var(--working-fg);
-  box-shadow: none;
-}
+/* The views of a conversation, underlined like the tabs of a page. */
+.conversation-view .hm-tabs { align-self: stretch; gap: 20px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.conversation-view .hm-tabs > button { height: auto; padding: 0; border-radius: 0; border-block: 2px solid transparent; font-size: 13px; color: var(--ink-2); }
+.conversation-view .hm-tabs > button:hover { color: var(--ink); }
+.conversation-view .hm-tabs > button[aria-selected=true] { border-bottom-color: var(--ink); background: none; box-shadow: none; color: var(--ink); }
+.conversation-view .hm-bar.is-phone { justify-content: flex-start; padding-inline: 16px; gap: 12px; }
 
 .conversation-view .hm-talk .ax-process > .ax-worked {
   border-bottom-color: transparent;

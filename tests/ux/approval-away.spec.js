@@ -74,7 +74,7 @@ for (const [width, lid] of [[390, "gone"], [1440, "gone"], [1440, "asleep"]]) {
       await expect(row).toHaveCount(0);
       if (lid === "gone") {
         await expect(page.getByRole("status").filter({ hasText: "已记下，设备回来后执行" })).toBeVisible();
-        await expect(count(page, "owner")).toHaveCount(0);
+        await expect(count(page, "needs")).toHaveCount(0);
         await capture(page, "saved-overview");
         await page.goto("/c/" + thread_id);
         await expect(page.locator("[data-system-notice]")).toHaveText("已记下，设备回来后执行「git push origin main」。");
@@ -137,9 +137,9 @@ for (const width of [390, 1440])
         expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         await capture(page, path === "/" ? "home" : "item");
         await row.getByRole("button", { name: verdict, exact: true }).click();
-        await expect(row).toHaveCount(0);
         await expect(page.getByRole("status").filter({ hasText: "已" + verdict + "「" })).toBeVisible();
         await capture(page, path === "/" ? "home-done" : "item-done");
+        await expect(row).toHaveCount(0);
       }
     });
   });

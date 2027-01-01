@@ -9,7 +9,7 @@ const NEAR = 28;
 function units(root: HTMLElement, held: HTMLElement): HTMLElement[][] {
   const { group } = held.dataset, inside = !!group && held.matches(".tab");
   if (inside) return [...root.querySelectorAll<HTMLElement>(`.tab[data-group="${CSS.escape(group)}"]:not([data-folded])`)].map((el) => [el]);
-  return [...root.querySelectorAll<HTMLElement>(".tab:not([data-tid=home]), .tab-group")].reduce<HTMLElement[][]>((all, el) => {
+  return [...root.querySelectorAll<HTMLElement>(".tab, .tab-group")].reduce<HTMLElement[][]>((all, el) => {
     if (el.dataset.group && el.dataset.group === all.at(-1)?.[0]!.dataset.group) all.at(-1)!.push(el);
     else all.push([el]);
     return all;
@@ -27,7 +27,7 @@ interface Away {
   end: (key: string, keep: boolean) => boolean;
 }
 
-/** 标签横着拖着排，和 Chrome 一样：跟着指针走，别的当场让开，松手才存，Esc 放回去。往下拖出标签栏，就是要放到正文里去，见 away。总台不动，也没有谁能排到它前面。手指按着是滚动，不拖。onDrop 收到的是往右挪了几格。 */
+/** 标签横着拖着排，和 Chrome 一样：跟着指针走，别的当场让开，松手才存，Esc 放回去。往下拖出标签栏，就是要放到正文里去，见 away。手指按着是滚动，不拖。onDrop 收到的是往右挪了几格。 */
 export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: string, by: number) => void, away: Away) {
   const latest = useRef(onDrop), out = useRef(away);
   latest.current = onDrop;
@@ -56,7 +56,7 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
       return out.current.end(key, keep);
     };
     const step = () => {
-      const { all, at, lefts, wides, scroll } = begun!, wide = wides[at]!, seen = root.getBoundingClientRect(), home = root.querySelector<HTMLElement>("[data-tid=home]")!.offsetWidth;
+      const { all, at, lefts, wides, scroll } = begun!, wide = wides[at]!, seen = root.getBoundingClientRect();
       if (name !== undefined && y > seen.bottom + OUT) {
         if (!ghost) {
           ghost = document.createElement("div");
@@ -76,7 +76,7 @@ export function useTabDrag(strip: RefObject<HTMLElement | null>, onDrop: (key: s
         return;
       }
       if (ghost) back();
-      if (x < seen.left + home + NEAR) root.scrollLeft -= 8;
+      if (x < seen.left + NEAR) root.scrollLeft -= 8;
       else if (x > seen.right - NEAR) root.scrollLeft += 8;
       const by = Math.max(lefts[0]! - lefts[at]!, Math.min(x - from + root.scrollLeft - scroll, lefts.at(-1)! + wides.at(-1)! - lefts[at]! - wide));
       // 边上过了别人的中线就换过去。

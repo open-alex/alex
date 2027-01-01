@@ -113,7 +113,7 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
       await page.setViewportSize({ width, height: 860 });
       const writes = async (title, content) => {
         await page.goto("/c");
-        await page.locator("main textarea:visible").fill(notes(title + "记下来，同事也会问", { title, content, visibility_rank: 0 }));
+        await page.locator("main .composer-editor [role=textbox]:visible").fill(notes(title + "记下来，同事也会问", { title, content, visibility_rank: 0 }));
         await button(page, "发送消息").click();
         await expect(page).toHaveURL(/\/c\/thr_/);
         await expect.poll(async () => (await (await page.request.get("/api/v1/settings/knowledge", { headers: { "X-Alex-Web": "1" } })).json()).map((d) => d.title)).toContain(title);
@@ -175,7 +175,7 @@ test.describe("从域名进来", () => {
     const texts = ["机房在三号楼", "机房在五号楼", "机房在七号楼"];
     for (const content of texts) {
       await page.goto("/c");
-      await page.locator("main textarea:visible").fill(notes("把机房位置记下来", { id: "doc_room", title: "机房位置", content }));
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(notes("把机房位置记下来", { id: "doc_room", title: "机房位置", content }));
       await button(page, "发送消息").click();
       await expect.poll(async () => (await all()).find((d) => d.id === "doc_room")?.content).toBe(content);
     }
@@ -197,7 +197,7 @@ test.describe("从域名进来", () => {
   test("同名记了两条，对话里用最新的一条；忘记它以后用回上一条", async ({ page }) => {
     const brought = async (yes, no) => {
       await page.goto("/c");
-      await page.locator("main textarea").fill("团队例会是什么时候？[FAKE:NOTE]");
+      await page.locator("main .composer-editor [role=textbox]").fill("团队例会是什么时候？[FAKE:NOTE]");
       await button(page, "发送消息").click();
       const notes = handedOver(page);
       await expect(notes).toContainText(yes);
@@ -257,7 +257,7 @@ test.describe("从本人新对话提取", () => {
     expect((await byFake(request)).ok()).toBeTruthy();
     const title = "报销页导出格式", text = "报销页导出的发票默认是图片。";
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill("就按图片来吧 " + knows("requirement", title, text, "invoice 发票"));
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("就按图片来吧 " + knows("requirement", title, text, "invoice 发票"));
     await button(page, "发送消息").click();
     await expect(page).toHaveURL(/\/c\/thr_/);
     await expect.poll(async () => (await learned(page.request)).map((p) => [p.Subject, p.Text]), { timeout: 30000 }).toEqual([[title, text]]);
@@ -334,7 +334,7 @@ test.describe("从本人新对话提取", () => {
     const source = await filed(first, "准备配置 [FAKE:SAY:纸张默认怎么摆放？]");
     const say = async (id, text) => {
       await page.goto("/c/" + id);
-      await page.locator("main textarea:visible").fill(text);
+      await page.locator("main .composer-editor [role=textbox]:visible").fill(text);
       await button(page, "发送消息").click();
     };
     const active = async (said, text, over) => {

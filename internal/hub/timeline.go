@@ -380,8 +380,7 @@ func (b *timeline) learn(ctx context.Context, spots []store.Spot) error {
 		if b.desk.On && !main {
 			// Filter before pagination, and before pairing answers. One turn
 			// may have heard sentences from several different entry points.
-			// Compactions identify their own conversation even when its inputs
-			// are kept off the main desk.
+			// Compactions stay for whoever opens one; elsewhere keeps them off the page.
 			aside = slices.DeleteFunc(aside, func(l store.TalkLine) bool { return l.By != store.CompactedSender && !l.Scheduled })
 			for _, p := range parts {
 				p.said = slices.DeleteFunc(p.said, func(l store.TalkLine) bool { return !l.AtDesk && (talk.ChatPage[l.ID] || l.By == "cli") })
@@ -550,6 +549,13 @@ func howItStands(b *timeline, step *talkStep) (state, note string) {
 	return "failed", ""
 }
 
+// elsewhere is whether another conversation than the main desk summed itself up. The
+// owner sees that where it happened; on the desk it reads as if the desk had done it.
+// The row is known all the same: its own conversation opens the details by it.
+func (b *timeline) elsewhere(r *timelineRow, in domain.ThreadID) bool {
+	return r.Kind == "compacted" && b.desk.On && in != b.desk.Thread
+}
+
 // timelineRows returns one page, of some conversations only if that is asked for,
 // and where the one before it ends.
 func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []domain.ThreadID) (rows []*timelineRow, next int64, err error) {
@@ -580,6 +586,9 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []d
 		for i, s := range spots {
 			here := b.rows[s.ThreadID][s.ID]
 			for k := len(here) - 1; k >= 0; k-- {
+				if b.elsewhere(here[k], s.ThreadID) {
+					continue
+				}
 				if here[k].Kind == "said" {
 					here[k].At = s.At // time received, independent of when the turn began
 				}
@@ -588,7 +597,9 @@ func timelineRows(ctx context.Context, h *Hub, before int64, limit int, only []d
 			if from, since = s.Row, s.At; len(rows) < limit {
 				continue
 			}
-			if len(spots) == batch || slices.ContainsFunc(spots[i+1:], func(s store.Spot) bool { return len(b.rows[s.ThreadID][s.ID]) > 0 }) {
+			if len(spots) == batch || slices.ContainsFunc(spots[i+1:], func(s store.Spot) bool {
+				return slices.ContainsFunc(b.rows[s.ThreadID][s.ID], func(r *timelineRow) bool { return !b.elsewhere(r, s.ThreadID) })
+			}) {
 				next = s.Row
 			}
 			break
@@ -694,6 +705,7 @@ func (b *timeline) fill(ctx context.Context, rows []*timelineRow) error {
 			if stop.Next = here(stop.Next); r.Open == "" {
 				stop.Next = ""
 			}
+			stop = stop.signInAt(ctx, b.h, text.SessionID)
 			r.Stop, r.Text = &stop, conclusion(texts[r.Wrote].Content)
 			r.More = r.Wrote != "" && r.Text != strings.TrimSpace(texts[r.Wrote].Content)
 		default:

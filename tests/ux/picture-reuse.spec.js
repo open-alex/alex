@@ -255,7 +255,7 @@ test("点一问跳过去，它的回答里图才取到，那一问还在原处",
 
 test("图占满了地方要腾，正在问变没变的那张不丢", async ({ page, request, site }) => {
   test.setTimeout(60_000);
-  await page.goto("/");
+  await page.goto("/settings"); // 首页也会把答完的图读一遍，不在那里等它们答完
   const on = shelf(), got = [], shot = (width) => page.screenshot({ clip: { x: 0, y: 0, width, height: 200 } });
   const small = await shot(300), big = Buffer.concat([small, Buffer.alloc(33 << 20)]); // 图后面多出来的，浏览器不看
   on.put("甲.png", small);

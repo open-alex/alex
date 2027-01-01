@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
-import { answers, within } from "./home.js";
+import { answers, within, info } from "./home.js";
 
 // 首页那一行答完以后：改了哪些文件、用了多久、是谁用哪一档在哪台设备上做的、用了多少。都来自真做过的一轮，没记下的就不写。
 const claude = `#!/bin/sh
@@ -58,7 +58,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await page.goto("/");
       await changed.click();
       await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
-      await expect(page.locator("[data-tab-diff]")).toContainText("+2");
+      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("+2");
 
       await send("拆成两份");
       await page.goto("/");

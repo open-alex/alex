@@ -197,6 +197,26 @@ func releaseProblem(state, reason string) string {
 	return ""
 }
 
+// ofOneGoal makes one matter of all that was made for a goal: it is one thing that he wants,
+// however many things come of it. Each stays on its own on the page of the goal.
+func ofOneGoal(results []store.Result, titles map[domain.MissionID]string) []store.Result {
+	at := map[domain.MissionID]int{}
+	var out []store.Result
+	for _, r := range results { // the latest first
+		i, more := at[r.Mission]
+		if !more || r.Mission == "" {
+			at[r.Mission] = len(out)
+			out = append(out, r)
+			continue
+		}
+		one := &out[i]
+		one.Title = cmp.Or(titles[r.Mission], one.Title)
+		one.Products = slices.Concat(one.Products, r.Products)
+		one.Guessed = false
+	}
+	return out
+}
+
 func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	tips := map[string]string{}
 	releases := map[string]time.Time{}
@@ -221,6 +241,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	if err != nil {
 		return err
 	}
+	results = ofOneGoal(results, p.goalTitles)
 	parents, words, err := h.store.DeskOrigins(ctx, append(seats(ctx, h), d.Thread))
 	if err != nil {
 		return err
@@ -288,11 +309,19 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if state == "" {
 			continue
 		}
+		current := records.currentResult(r, r.Thread)
+		if records.seen(r, state) {
+			goal, working := records.working[r.Thread]
+			if !working || goal != r.Mission || !records.pickedFrom(r, r.Thread) {
+				continue
+			}
+			current = true
+		}
 		id := key(r.Thread, r.Mission)
 		if _, exists := rows[id]; exists {
 			id = r.ID
 		}
-		if !records.currentResult(r, r.Thread) {
+		if !current {
 			// The receipt still belongs to the previous request.
 			id = r.ID
 		}
@@ -307,7 +336,7 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			})
 		}
 		rows[id] = row
-		if r.Thread != "" && records.currentResult(r, r.Thread) {
+		if r.Thread != "" && current {
 			latest[r.Thread] = cmp.Or(latest[r.Thread], id)
 		}
 		for _, product := range r.Products {
@@ -436,6 +465,8 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			rows[id] = row
 		}
 	}
+	// What a retry stands for, or a result that is listed, is there already.
+	p.Shelved = records.shelved(p, d.On, func(tid domain.ThreadID) bool { return retried[tid] || latest[tid] != "" })
 	remaining, err := h.store.DeskRemainders(ctx, "")
 	if err != nil {
 		return err
@@ -452,6 +483,9 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 	sortOn := config.On && config.DeskSort
 	list := make([]deskMatter, 0, len(rows)+len(remaining))
 	for _, item := range remaining {
+		if records.putDown(item) {
+			continue
+		}
 		row := deskMatter{ID: item.ID, Thread: item.Thread, Title: item.Title, Since: item.At, State: resultFailed, Remainder: item.Kind, Source: item.Source, Reply: item.Reply, Version: item.Version, History: item.History}
 		switch item.Kind {
 		case "need_owner":
@@ -479,11 +513,13 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 			continue
 		}
 		records.actions(&r, p)
-		if o, ok := others[r.Thread]; ok && r.Mission == "" && r.Result == "" && r.State == "replied" {
-			if o.Settled {
-				continue
+		if o, ok := others[r.Thread]; ok && r.Mission == "" && r.Result == "" {
+			if o.Part || r.State == "replied" && (o.Settled || o.Begun == "other") {
+				continue // whoever asked has the answer
 			}
-			r.Input = o.Input
+			if r.State == "replied" {
+				r.Input = o.Input
+			}
 		}
 		if t := records.threads[r.Thread]; sortOn && r.State == "replied" && r.Mission == "" && r.Result == "" && t.Verdict != "" {
 			groupReply(&r, t.Verdict)

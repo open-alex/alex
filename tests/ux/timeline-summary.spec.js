@@ -14,7 +14,7 @@ for (const [kind, width] of [["仅有公开摘要", 390], ["只有空标记", 14
     const empty = kind === "只有空标记";
     try {
       await page.goto("/");
-      await page.locator("main textarea:visible").fill("核对发布模板");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("核对发布模板");
       await page.getByRole("button", { name: "发送", exact: true }).click();
       const run = await device.turn();
       if (mixed) {

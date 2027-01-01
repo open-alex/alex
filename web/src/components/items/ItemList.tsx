@@ -1,5 +1,7 @@
 import { t } from "@lingui/core/macro";
-import { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "cn";
 import type { ProgressSnapshot } from "@/api/client";
 import { Button, Spinner } from "@/components/kit/button";
 import { Checkbox } from "@/components/kit/form";
@@ -21,6 +23,14 @@ export const panes = (items: Item[]): Pane[] => STATES.flatMap((state) => {
   return [{ id: state, state, quiet: false, items: rest }, { id: "quiet", state, quiet: true, items: quiet }].filter((g) => g.items.length);
 });
 
+/** The same thing done over and over, a daily check for one, takes one line: the latest, and a way to the others. Two are still told apart at a glance, and what waits for him is never put away. */
+const MANY = 3;
+function alike(items: Item[], project: (it: Item) => string | undefined): Item[][] {
+  const by = new Map<string, Item[]>();
+  for (const it of items) { const key = it.title.trim() + "\n" + (project(it) ?? ""); by.set(key, [...by.get(key) ?? [], it]); }
+  return [...by.values()].flatMap((same) => same.length < MANY || same[0]!.state === "you" || same[0]!.state === "stuck" ? same.map((it) => [it]) : [same]);
+}
+
 export interface Picking { on: boolean; has: (it: Item) => boolean; may: (it: Item) => boolean; turn: (items: Item[], on: boolean) => void }
 
 export function ItemGroups({ of, data, now, current, project, onOpen, pick, at }: {
@@ -39,12 +49,26 @@ export function ItemGroups({ of, data, now, current, project, onOpen, pick, at }
         <Group name={name} count={!quiet && (state === "done" || state === "off") ? undefined : items.length} hint={quiet ? t`问一句答一句的，没有要做的` : stateMeans(state)} lead={<StateMark state={state} />} open={open} onOpenChange={(to) => setShut({ ...shut, [id]: !to })}>
           {pick.on && may.length > 1 && <Flex className="px-2 pb-1"><Checkbox label={t`全选${name}`} checked={all} some={may.some(pick.has)} onChange={(on) => pick.turn(may, on)} /><Text size="xs" tone="soft">{t`全选 ${may.length} 件`}</Text></Flex>}
           <Stack role="list" aria-label={name}>
-            {items.map((it) => <ItemRow key={it.id} it={it} data={data} project={project(it)} current={current === it.id} onOpen={onOpen} pick={pick} />)}
+            {(pick.on ? items.map((it) => [it]) : alike(items, project)).sort((a, b) => items.indexOf(a[0]!) - items.indexOf(b[0]!)).map(([it, ...rest]) => {
+              const row = (it: Item) => <ItemRow key={it.id} it={it} data={data} project={project(it)} current={current === it.id} onOpen={onOpen} pick={pick} />;
+              return rest.length ? <Same key={it!.id} n={rest.length + 1} title={it!.title} first={row(it!)} held={rest.some((x) => x.id === current)}>{rest.map(row)}</Same> : row(it!);
+            })}
           </Stack>
         </Group>
       </Stack>
     );
   })}</Stack>;
+}
+
+function Same({ n, title, first, held, children }: { n: number; title: string; first: ReactNode; /** The open one is among them */ held: boolean; children: ReactNode }) {
+  const [on, turn] = useState(false), open = on || held;
+  return (
+    <>
+      {first}
+      <Flex className="-mt-1 mb-1 px-2"><Button variant="ghost" size="xs" className="-ml-2 text-muted-foreground" data-same aria-expanded={open} aria-label={t`《${title}》同名 ${n} 条`} disabled={held} icon={<ChevronRight className={cn("transition-transform", open && "rotate-90")} />} onClick={() => turn(!on)}>{t`同名 ${n} 条`}</Button></Flex>
+      {open && children}
+    </>
+  );
 }
 
 function ItemRow({ it, data, project, current, onOpen, pick }: { it: Item; data?: ProgressSnapshot; project?: string; current: boolean; onOpen: (it: Item) => void; pick: Picking }) {

@@ -9,6 +9,7 @@ import { HubError } from "@/api/webAccess";
 import { useKeyboard } from "@/components/chat/useKeyboard";
 import { Spin } from "@/components/look/Fold";
 import { usePhone } from "@/components/look/Look";
+import { Button } from "@/components/kit/button";
 
 /** 画完这么多就说一声，设备才接着发。 */
 const DRAWN = 32 << 10;
@@ -182,9 +183,9 @@ export function WebTerminal({ thread, shell, id, onOpened, onEnded, onLeave }: {
       {now.at !== "live" && (
         <div className="hm-term-note" role={now.at === "failed" ? "alert" : "status"}>
           {words && <><Spin /><span>{words}</span></>}
-          {now.at === "taken" && <><span>{t`这个终端已在别处打开`}</span><button type="button" className="btn sm primary" onClick={() => again.current()}>{t`拿回来`}</button></>}
-          {now.at === "failed" && <><span>{now.why}</span><button type="button" className="btn sm" onClick={() => again.current()}>{t`重试`}</button><button type="button" className="btn sm ghost" onClick={onLeave}>{t`回到对话`}</button></>}
-          {now.at === "ended" && <><span>{now.cut ? t`终端已断开，不知道里面做到了哪一步` : t`程序退出了，返回 ${now.code}`}</span><button type="button" className="btn sm" onClick={onLeave}>{t`回到对话`}</button></>}
+          {now.at === "taken" && <><span>{t`这个终端已在别处打开`}</span><Button variant="primary" onClick={() => again.current()}>{t`拿回来`}</Button></>}
+          {now.at === "failed" && <><span>{now.why}</span><Button onClick={() => again.current()}>{t`重试`}</Button><Button variant="ghost" onClick={onLeave}>{t`回到对话`}</Button></>}
+          {now.at === "ended" && <><span>{now.cut ? t`终端已断开，不知道里面做到了哪一步` : t`程序退出了，返回 ${now.code}`}</span><Button onClick={onLeave}>{t`回到对话`}</Button></>}
         </div>
       )}
       {phone && now.at === "live" && (

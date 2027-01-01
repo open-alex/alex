@@ -191,6 +191,67 @@ func TestWhatHeSetsUpIsAResult(t *testing.T) {
 	}
 }
 
+// The list names the goal of what was made for one, also once that goal has ended.
+// Products on record from before they named it go by their conversation.
+func TestResultsNameTheirGoal(t *testing.T) {
+	h := newTestHub(t)
+	ctx, now := t.Context(), time.Now()
+	produce := func(tid domain.ThreadID, title string, mid domain.MissionID, at time.Time) string {
+		t.Helper()
+		id, err := h.store.ResultFor(ctx, store.NamedResult{Title: title}, tid, "", "", at)
+		if err == nil {
+			err = h.store.SaveProduct(ctx, store.Product{ID: domain.NewID("prd"), Thread: tid, Mission: mid, Result: id, Kind: "finding", Title: title, Path: title, State: "in_effect", At: at}, "")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	linked := func(title string, before func(domain.ThreadID)) (domain.ThreadID, domain.MissionID) {
+		t.Helper()
+		id := newConversation(t, h, title, "completed")
+		before(id)
+		th := mustThread(t, h, id) //nolint:contextcheck // it reads with the context of the test
+		m, _, err := h.store.CreateLinkedMission(ctx, domain.Mission{AgentID: th.AgentID, Title: title}, title, nil, nil, "owner", "", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, m.ID
+	}
+	want := map[string]domain.MissionID{}
+	var first string
+	tid, mid := linked("发布新版", func(id domain.ThreadID) { first = produce(id, "早先的", "", now.Add(-time.Hour)) })
+	want[first] = ""
+	want[produce(tid, "写明目标的", mid, now.Add(time.Minute))] = mid
+	want[produce(tid, "没写目标的", "", now.Add(2*time.Minute))] = mid
+	alone := newConversation(t, h, "没有目标", "completed")
+	want[produce(alone, "单独的", "", now)] = ""
+	elsewhere, other := linked("另一个目标", func(domain.ThreadID) {})
+	want[produce(elsewhere, "写明目标的", other, now.Add(3*time.Minute))] = other // the same title, and another goal
+
+	check := func(when string) {
+		t.Helper()
+		w := webCall(t, h, "GET", "/api/v1/results", nil, viaLocal)
+		var list resultList
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Results) != len(want) {
+			t.Fatalf("%s: %d %.400s", when, w.Code, w.Body)
+		}
+		for _, r := range list.Results {
+			if r.Mission != want[r.ID] {
+				t.Errorf("%s: %q is under %q, not %q", when, r.Title, r.Mission, want[r.ID])
+			}
+			if one, err := oneResult(ctx, h, r.ID); err != nil || one.Mission != want[r.ID] {
+				t.Errorf("%s: the page of %q says %q: %v", when, r.Title, one.Mission, err)
+			}
+		}
+	}
+	check("under way")
+	if err := h.store.ChangeMission(ctx, mid, store.MissionChange{Revision: 1, Action: "complete", Checked: &[]int{}}); err != nil {
+		t.Fatal(err)
+	}
+	check("ended")
+}
+
 // What did not go live is tried again with another commit. The second try is what counts.
 func TestALaterTryCounts(t *testing.T) {
 	const one, two = "32f450b17006bc467928f0f24762baffcd38b4b2", "51c0538b3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -258,6 +319,9 @@ func TestNoResultGetsLostAmongMany(t *testing.T) {
 		}
 	}
 	waits := chat(t, h, "最早的那件，断在半路", map[string]string{"harness": "cc", "cwd": "/work/site"})
+	if _, err := h.store.Writer().ExecContext(t.Context(), `UPDATE messages SET created_at=? WHERE thread_id=?`, now.Add(-time.Hour).UTC().Format(time.RFC3339Nano), waits.ThreadID); err != nil { // before anything came of it
+		t.Fatal(err)
+	}
 	oldest := produce(waits.ThreadID, "最早的一件", each)
 	if err := h.store.UpdateThreadState(t.Context(), mac.dispatched(1).SessionID, domain.SlotReleased, "outcome_unknown"); err != nil {
 		t.Fatal(err)

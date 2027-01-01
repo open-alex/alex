@@ -29,15 +29,6 @@ export function reviewNotes(note: ReviewNote) {
   ];
 }
 
-export function ReviewLines({ note }: { note: ReviewNote }) {
-  const report = note.standards && summary(note.standards);
-  return <>
-    {report && <small className="block truncate text-xs" title={report}>{report}</small>}
-    {commits(note.standards).map((line) => <small key={line} className="block truncate text-xs" title={note.standards?.verified?.map(verified).join("\n")}>{line}</small>)}
-    {note.unchecked_note && <small className="block truncate text-xs" title={note.unchecked_note}>{t`还没验证：${note.unchecked_note}`}</small>}
-  </>;
-}
-
 export function ReportLine({ item }: { item?: NonNullable<MilestoneView["items"]>[number] }) {
   if (!item) return null;
   return <span className={item.evidence ? "block text-[var(--ink-2)]" : "block text-[var(--attention-fg)]"}>

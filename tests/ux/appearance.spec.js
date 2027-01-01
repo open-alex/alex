@@ -7,7 +7,7 @@ const px = (locator, prop = "fontSize") => locator.evaluate((el, prop) => parseF
 /** 一条对话，四样都有：本人的话、正文、代码块、命令输出。 */
 async function conversation(page, hubHome) {
   await page.goto("/c");
-  await page.locator("main textarea").fill("执行两组命令 [FAKE:STREAM]");
+  await page.locator("main .composer-editor [role=textbox]").fill("执行两组命令 [FAKE:STREAM]");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   // 最后一段在草稿里也能看到。等正式回答落到消息行，才插入用来量字号的下一条。
   await expect(page.locator('[id^="reply-"]').getByText("检查完成，可以继续。", { exact: true })).toBeVisible({ timeout: 20000 });
@@ -32,7 +32,7 @@ async function sizes(page) {
     prose: await px(prose.locator("p").first()),
     inline: await px(prose.locator("p code")),
     mine: await px(page.locator("[data-user-message]").getByText("执行两组命令")),
-    input: await px(page.locator("main textarea")),
+    input: await px(page.locator("main .composer-editor [role=textbox]")),
     block: await px(prose.locator("pre")),
     shell: await px(page.locator("[data-shell-card]").first().locator("pre")),
   };
@@ -44,7 +44,7 @@ async function tabInView(page) {
   await expect(page.getByRole("button", { name: "外观和退出登录", exact: true })).toBeVisible();
   await expect.poll(() => selected.evaluate(tab => {
     const rect = el => el.getBoundingClientRect();
-    const left = rect(tab.parentElement.querySelector("[data-tid=home]")).right;
+    const left = rect(tab.parentElement).left;
     const right = rect(document.querySelector(".topbar")).left;
     const title = tab.querySelector(".tt");
     const visible = [tab, tab.querySelector(".amark"), title, tab.querySelector(".x")].every(el => {
@@ -52,7 +52,7 @@ async function tabInView(page) {
       return r.left >= left - 1 && r.right <= right + 1 && r.width > 0;
     });
     return visible && rect(title).width >= 2 * parseFloat(getComputedStyle(title).fontSize);
-  }), { message: "总台和右上角之间看得见选中会话、执行器、标题开头及关闭按钮" }).toBe(true);
+  }), { message: "左边和右上角之间看得见选中会话、执行器、标题开头及关闭按钮" }).toBe(true);
 }
 
 const slide = async (page, name, key) => {
@@ -71,9 +71,9 @@ test.describe("域名入口", () => {
     const prose = article.locator("p").first(), code = article.locator("pre").first();
     await expect(code).toBeVisible();
     const before = { text: await px(prose), code: await px(code) };
-    const composer = page.locator("main textarea:visible");
+    const composer = page.locator("main .composer-editor [role=textbox]:visible");
     await composer.fill("还需要核对一份记录");
-    await page.evaluate(() => { window.originalEditor = document.querySelector("main textarea"); });
+    await page.evaluate(() => { window.originalEditor = document.querySelector("main .composer-editor [role=textbox]"); });
     const settings = await context.newPage();
     try {
       await settings.goto("/settings?section=appearance");
@@ -130,7 +130,7 @@ test.describe("域名入口", () => {
       if (width === 390) {
         const hint = page.locator("[data-rest-hint]");
         await expect(hint).toBeVisible();
-        await expect(page.locator("main textarea:visible")).toHaveAccessibleName(/^接着说《执行两组命令.*》$/);
+        await expect(page.locator("main .composer-editor [role=textbox]:visible")).toHaveAccessibleName(/^接着说《执行两组命令.*》$/);
         expect(await px(hint)).toBeCloseTo(both.input, 1);
         expect(await hint.evaluate(el => el.scrollWidth - el.clientWidth), "放大字号的提示也能读全").toBeLessThanOrEqual(1);
       }
@@ -155,7 +155,7 @@ test.describe("手机", () => {
     await expect(text).toHaveAttribute("aria-valuetext", "85%");
     for (const path of ["/c", "/"]) {
       await page.goto(path);
-      expect(await px(page.locator("main textarea").first()), path).toBe(16);
+      expect(await px(page.locator("main .composer-editor [role=textbox]").first()), path).toBe(16);
     }
   });
 });

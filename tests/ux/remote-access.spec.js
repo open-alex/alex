@@ -69,7 +69,7 @@ for (const mobile of [false, true]) {
       await expect(page.locator("[data-remote-access]")).toContainText(
         "远端只读",
       );
-      const text = page.locator("textarea:visible");
+      const text = page.locator(".composer-editor [role=textbox]:visible");
       await text.fill("保留这条草稿");
       await button(page, "发送消息").click();
       const dialog = page.getByRole("dialog", { name: "登录当前实例" });
@@ -133,7 +133,7 @@ test("远端登录可上传附件和处理审批，令牌撤销时保留输入�
       mimeType: "text/plain",
       buffer: Buffer.from("test"),
     });
-  const input = page.locator("textarea:visible");
+  const input = page.locator(".composer-editor [role=textbox]:visible");
   await input.fill("演练审批 [FAKE:APPROVAL]");
   await button(page, "发送消息").click();
   await button(page.locator("[data-approval-card]"), "批准").click();

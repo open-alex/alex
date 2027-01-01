@@ -257,8 +257,14 @@ func threadHandlers(h *Hub, mux *http.ServeMux) {
 			if none, err := h.store.OfNoMatter(r.Context(), []domain.ThreadID{tid}); err == nil && none[tid] && h.ownerWorkspace(r) {
 				payload["no_matter"] = true
 			}
+			if away, err := h.store.Archived(r.Context(), tid); err == nil && away {
+				payload["archived"] = true
+			}
 			if h.ownerWorkspace(r) && h.localProfileAllowed(r.Context(), th) {
 				if onHisPage(h, r) {
+					if pinned, err := h.store.PinnedThreads(r.Context(), []domain.ThreadID{tid}); err == nil && pinned[tid] != "" {
+						payload["pinned_at"] = pinned[tid]
+					}
 					if wait, _ := directoryQueue(r.Context(), h, th); wait != nil {
 						payload["directory_wait"] = wait
 					}

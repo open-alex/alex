@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
-import { useLocation } from "wouter";
 import { Failed } from "@/components/home/Failed";
+import { Button, Go } from "@/components/kit/button";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { sanitizeDisplayText } from "./chatUtils";
 
@@ -22,7 +22,6 @@ export function ModelRefused({ harness, model, content, others, taken, onTake }:
   onTake?: (harness?: string) => void;
 }) {
   const name = harnessDisplayName(harness);
-  const [, navigate] = useLocation();
   return (
     <Failed data-model-refused="" muted={!onTake} raw={sanitizeDisplayText(content.slice(REFUSED.length))}
       title={taken
@@ -35,12 +34,12 @@ export function ModelRefused({ harness, model, content, others, taken, onTake }:
       next={onTake && t`那句话会放回输入框。也可以在输入框下面选别的模型。`}
       acts={onTake && (
         <>
-          {model && <button type="button" className="btn sm primary" onClick={() => onTake()}>{t`换回默认模型`}</button>}
+          {model && <Button variant="primary" onClick={() => onTake()}>{t`换回默认模型`}</Button>}
           {!model && others.map((h) => {
             const other = harnessDisplayName(h);
-            return <button key={h} type="button" className="btn sm" onClick={() => onTake(h)}>{t`改用 ${other}`}</button>;
+            return <Button key={h} onClick={() => onTake(h)}>{t`改用 ${other}`}</Button>;
           })}
-          {!model && <button type="button" className="btn sm ghost" onClick={() => navigate("/settings?section=executors")}>{t`到设置里改`}</button>}
+          {!model && <Go to="/settings?section=executors">{t`到设置里改`}</Go>}
         </>
       )} />
   );

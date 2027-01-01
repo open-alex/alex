@@ -5,7 +5,7 @@ import { still } from "./sidebar.js";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const panes = (page) => page.locator("[data-pane-id]");
 const main = (page, id) => page.locator(`[data-pane-key="${id}"]`);
-const editor = (root) => root.locator(".composer-editor");
+const editor = (root) => root.locator(".composer-editor [role=textbox]");
 async function say(root, text, answer = "ack: " + text) {
   await editor(root).fill(text);
   await button(root, "发送消息").click();

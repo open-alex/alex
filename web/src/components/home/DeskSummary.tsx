@@ -26,6 +26,3 @@ export function DeskSummary({ item }: { item: DeskMatter }) {
   </>;
 }
 
-export function EmptyWork() {
-  return <p className="companion-quiet-note ax-task-none" data-doing-card>{t`没有要你定的，也没有在做的`}</p>;
-}

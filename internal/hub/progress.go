@@ -20,6 +20,7 @@ import (
 type ProgressItem struct {
 	reviewNote
 	Recorded   bool                `json:"recorded,omitempty"`
+	SignIn     bool                `json:"sign_in,omitempty"` // it fails again until someone has signed in on its device
 	Delay      *turnDelay          `json:"delay,omitempty"`
 	Unsent     *unsentWords        `json:"unsent,omitempty"`
 	Matter     string              `json:"matter,omitempty"` // joins the actions on the owner's desk
@@ -85,8 +86,9 @@ func (it ProgressItem) choiceID() string {
 }
 
 type Progress struct {
-	openGoals map[domain.MissionID]int
-	projects  map[domain.MissionID]string // that they belong to
+	openGoals  map[domain.MissionID]int
+	goalTitles map[domain.MissionID]string
+	projects   map[domain.MissionID]string // that they belong to
 
 	Workspaces  []ProgressItem `json:"workspaces,omitempty"`
 	Home        []deskMatter   `json:"home,omitzero"` // same list without enabling the front desk agent or its other views
@@ -96,6 +98,7 @@ type Progress struct {
 	Replied     []ProgressItem `json:"replied"`
 	Idle        []ProgressItem `json:"idle"`
 	Interrupted []ProgressItem `json:"interrupted"`
+	Shelved     []ProgressItem `json:"shelved,omitempty"` // did not get done, and nobody waits for them any more
 	Summary     string         `json:"summary"`
 	CanAnswer   bool           `json:"can_answer"`
 	Doing       []ProgressItem `json:"doing"`
@@ -184,8 +187,9 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 	failed = slices.DeleteFunc(failed, func(f failedTurn) bool { // the row of the task says it all, also when it was put away
 		return f.Trigger != "" && slices.ContainsFunc(missed, func(it ProgressItem) bool { return it.Trigger == f.Trigger })
 	})
-	p.openGoals = make(map[domain.MissionID]int, len(missions))
+	p.openGoals, p.goalTitles = make(map[domain.MissionID]int, len(missions)), make(map[domain.MissionID]string, len(missions))
 	for _, m := range missions {
+		p.goalTitles[m.ID] = m.Title
 		if m.Status != domain.MissionCompleted && m.Status != domain.MissionArchived {
 			p.openGoals[m.ID] = m.CurrentRevisionNo
 		}

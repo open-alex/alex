@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect as plain } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile, realpath } from "node:fs/promises";
@@ -10,7 +10,20 @@ import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { devices, seed, tokenOf } from "./seed.js";
 
-export { expect };
+/** The box to write in draws Markdown, so it is no form control. Its value is the text as it was written and will be sent. */
+export const expect = plain.extend({
+  async toHaveValue(locator, want, { timeout = this.timeout } = {}) {
+    const own = String(locator).includes("[role=textbox]");
+    const is = own ? plain.poll(() => locator.evaluate((el) => el.value), { timeout }) : plain(locator);
+    const how = own ? (want instanceof RegExp ? "toMatch" : "toBe") : "toHaveValue";
+    try {
+      await (this.isNot ? is.not : is)[how](want, ...(own ? [] : [{ timeout }]));
+      return { pass: !this.isNot, message: () => `${locator} has this value` };
+    } catch (e) {
+      return { pass: this.isNot, message: () => `${locator}\n${e.message}` };
+    }
+  },
+});
 
 async function stop(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
@@ -266,6 +279,15 @@ export async function inMenu(page, to) {
   }
   return link;
 }
+/** 不整页刷新地换一页。新对话不在桌面的菜单里：已经开着就切过去，没开就按加号。 */
+export async function go(page, path) {
+  if (path === "/c" && page.viewportSize().width >= 768) {
+    const open = page.getByRole("tablist", { name: "打开着的" }).getByRole("tab", { name: "新对话", exact: true });
+    const more = page.getByRole("button", { name: "新标签", exact: true });
+    await (await open.count() ? open : await more.count() ? more : page.getByRole("button", { name: "新建对话", exact: true }).first()).click(); // 一格都没开时没有标签栏
+  } else await (await inMenu(page, path)).click();
+  await expect(page).toHaveURL(path);
+}
 /** 手机的底栏，和从它上面拉出来的「更多」。 */
 export const bar = (page) => page.getByRole("navigation", { name: "页面", exact: true });
 export async function openMore(page) {
@@ -274,7 +296,7 @@ export async function openMore(page) {
 }
 /** 调整菜单只列一级入口。用明确的名单，免得漏一项又多一项时数量碰巧相同。 */
 export async function expectMenuChoices(panel) {
-  const names = ["总台", "对话", "事项", "项目", "设备", "知识库", "自动化", "运行", "设置"];
+  const names = ["总台", ...(panel.page().viewportSize().width < 768 ? ["对话"] : []), "事项", "项目", "知识库", "设备", "自动化", "运行", "设置"];
   await expect(panel.getByRole("switch")).toHaveCount(names.length);
   for (const name of names) {
     await expect(panel.getByRole("switch", { name: name + " 留在菜单里", exact: true })).toHaveCount(1);
@@ -287,6 +309,8 @@ export async function visit(page, name) {
   if (name === "用量与额度") {
     await visit(page, "运行");
     await page.getByRole("tab", exact).click();
+  } else if (name === "对话" && !phone) {
+    await go(page, "/c");
   } else if (["渠道", "机器人档案", "模型"].includes(name)) {
     await visit(page, "设置");
     await chooseSetting(page, name === "模型" ? "模型" : "飞书");
@@ -301,7 +325,7 @@ export async function visit(page, name) {
     if (name === "对话") {
       await bar(page).getByRole("button", exact).click();
       await page.getByRole("dialog", exact).getByRole("button", { name: "新建对话", exact: true }).click();
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await expect(box).toBeFocused();
       await box.evaluate((el) => el.blur()); // 收起键盘，底栏才回来
       // 键盘收放时底栏会短暂隐藏，链接仍在页面里。按归属判断，别把隐藏误认成收进了「更多」。
@@ -331,8 +355,8 @@ export async function openAccount(page) {
   return page.getByRole("menu", { name: "外观和退出登录", exact: true });
 }
 export const signOut = async (page) => (await openAccount(page)).getByRole("menuitem", { name: "退出登录", exact: true }).click();
-/** 右上角平时什么都没有：设备、飞书、登录那一条，出了事才写。 */
-export const corner = (page) => page.locator(":is(.topbar, .mob-top) :is(.host-chip, .companion-top-pill), [data-remote-access]");
+/** 设备、飞书、登录出了事才写：桌面在左栏最下面，手机在右上角。平时都没有。 */
+export const corner = (page) => page.locator(".sb .hm-now, .mob-top :is(.host-chip, .companion-top-pill), [data-remote-access]");
 /** 桌面左栏最下面换深浅色。 */
 export async function wear(page, name) {
   await page.getByRole("button", { name: /^外观(和退出登录)?$/ }).click();

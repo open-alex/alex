@@ -89,7 +89,7 @@ for (const width of [390, 1440]) {
     // A refused call is a normal step too. Its argument preview survives a reload.
     await page.goto("/c");
     const call = { Service: "express", Tool: "track", Digest: "stale", RequestID: "once", Arguments: { number: "AX2207" } };
-    await page.locator("main textarea:visible").fill(`查快递 [FAKE:TOOL:alex_extension_call:${JSON.stringify(call)}]`);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(`查快递 [FAKE:TOOL:alex_extension_call:${JSON.stringify(call)}]`);
     await click("发送消息");
     const process = page.locator("[data-trace-disclosure]");
     await expect(process).toContainText("不允许");

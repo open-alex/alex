@@ -7,7 +7,13 @@ import { showAll, frames, NOW, openTree, sample, still, thread, threads, tree } 
 const node = (page, id) => page.locator(`#hm-threads [data-node="${id}"]`);
 const topics = (page) => tree(page).locator("[data-topic]");
 const named = (page, text) => mine(page, text).locator("[data-topic-name]");
-const pick = (page, name) => page.getByRole("menuitem", { name }).click();
+/** 合成一件、拆开的那几样在「整理这件事…」里面那一层。 */
+const pick = async (page, name) => {
+  const it = page.getByRole("menuitem", { name }), deeper = page.getByRole("menuitem", { name: /^整理这件事…/ });
+  await expect(it.or(deeper).first()).toBeVisible();
+  if (!(await it.count())) await deeper.click();
+  await it.click();
+};
 const small = (page) => page.viewportSize().width < 768;
 /** 树上看得见的那些行，一层一个点。 */
 const seen = (page) => page.evaluate(() => [...document.querySelectorAll("#hm-threads [role=treeitem]")].filter((el) => !el.closest("[inert]")).slice(1).map((el) => "·".repeat(el.ariaLevel - 2) + el.querySelector(".t").textContent + (el.querySelector(".has-kids .s")?.textContent ?? el.dataset.topic ? " " + el.querySelector(".s").textContent : "")).join(" / "));
@@ -103,7 +109,7 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await page.reload();
       await expect.poll(() => lines(page), "写在地址里，刷新还在").toEqual(["整理值班手册", "核对联系人", "补上缺的电话"]);
 
-      const box = page.locator("main textarea:visible");
+      const box = page.locator("main .composer-editor [role=textbox]:visible");
       await box.fill("电话补好了再看一遍");
       await expect(small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]"), "写着这句接着哪条").toContainText("接着《补上缺的电话》");
       await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
@@ -142,26 +148,27 @@ for (const width of [1440, 390])
     test("看得出它和哪几条是一件事，能拿出来、撤回，也能给这条改名", async ({ page, request, hubHome, site }) => {
       const id = await family(request, hubHome, site);
       await page.goto("/c/" + id.b);
-      const main = page.locator("main"), top = () => page.getByRole(small(page) ? "menuitem" : "button", { name: /和它是一件事的|这条对话归到哪件事/ });
+      const main = page.locator("main"), top = () => page.getByRole("menuitem", { name: /^整理这件事…/ });
       const about = async () => {
-        if (small(page)) await main.getByRole("button", { name: "更多", exact: true }).click();
+        await page.getByTitle("这条对话的更多操作").click();
         return top();
       };
-      await expect(await about()).toHaveAccessibleName("和它是一件事的：《整理值班手册》，3 条");
-      await expect(top()).toContainText("整理值班手册");
+      await expect(await about()).toContainText("《整理值班手册》，3 条");
       await top().click();
       await expect(page.getByRole("menu").last()).toContainText("《整理值班手册》 · 3 条");
       await still(page);
       await capture(page, "top");
       await pick(page, /^不是一件事/);
       await expect(page.locator(".toast")).toContainText("从《整理值班手册》里拿出来了，连同从它开出来的 1 条");
-      await expect(await about(), "现在它是另一件，连同从它开出来的那条").toHaveAccessibleName("和它是一件事的：《核对联系人》，2 条");
-      if (small(page)) await page.keyboard.press("Escape");
+      await expect(await about(), "现在它是另一件，连同从它开出来的那条").toContainText("《核对联系人》，2 条");
+      await page.keyboard.press("Escape");
       await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
-      await expect(await about()).toHaveAccessibleName("和它是一件事的：《整理值班手册》，3 条");
+      await expect(await about()).toContainText("《整理值班手册》，3 条");
 
       await top().click();
-      await pick(page, /^改名/);
+      await page.keyboard.press("Escape");
+      await about();
+      await page.getByRole("menuitem", { name: /^改名/ }).click();
       await page.getByRole("textbox", { name: "对话名字" }).fill("核对大家的电话");
       await page.getByRole("button", { name: "改名", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -179,7 +186,7 @@ test("只看一件的时候另起一件，或者说到别的事里，就回到�
   const dest = page.locator("[data-auto-route-toggle]");
   await dest.click();
   await page.getByRole("menuitemradio", { name: "新开一件" }).click();
-  const box = page.locator("main textarea:visible");
+  const box = page.locator("main .composer-editor [role=textbox]:visible");
   await box.fill("订周五的会议室");
   await box.press("Enter");
   await expect(page).toHaveURL(/\/$/);
@@ -193,7 +200,7 @@ test("只看一件的时候刚说完就刷新：说的是这件，还留在这�
   const id = await family(request, hubHome, site);
   await page.goto("/?topic=" + id.a);
   await expect.poll(() => lines(page)).toHaveLength(3);
-  const box = page.locator("main textarea:visible"), dest = page.locator("[data-auto-route-toggle]");
+  const box = page.locator("main .composer-editor [role=textbox]:visible"), dest = page.locator("[data-auto-route-toggle]");
   /** Alex 收到了，页面还没等到回音就刷新。 */
   const cutOff = async (words) => {
     const heard = new Promise((done) => page.route(/\/api\/v1\/(chat|intake)\/send$/, async (route) => done((await route.fetch()).ok()), { times: 1 }));
@@ -285,7 +292,7 @@ for (const width of [1440, 390])
       await useDecider(request, service);
       await page.goto("/?topic=" + id.a);
       await expect.poll(() => lines(page)).toHaveLength(3);
-      const box = page.locator("main textarea:visible"), where = small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]");
+      const box = page.locator("main .composer-editor [role=textbox]:visible"), where = small(page) ? page.locator("[data-chosen=dest]") : page.locator("[data-auto-route-toggle]");
       const says = async (words) => {
         await box.fill(words);
         await box.press(small(page) ? "ControlOrMeta+Enter" : "Enter");
@@ -346,7 +353,7 @@ for (const width of [1440, 390])
       await useDecider(request, service);
       await page.goto("/");
       await settled(page);
-      await page.locator("main textarea:visible").fill("现在在做什么");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("现在在做什么");
       await page.getByRole("button", { name: "发送", exact: true }).click();
       await expect(mine(page, "现在在做什么")).toHaveCount(1);
       service.close();
@@ -413,7 +420,7 @@ test("键盘也能归：Shift+F10 打开这一行的选单，关上以后上下�
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("menu", { name: "写这周的周报" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "改名…", exact: true })).toBeFocused();
-  for (const next of [/^置顶/, /^归档/, /^复制对话 ID/, /^终端接管/, /^归到项目/, /^归到哪件事/]) {
+  for (const next of [/^置顶/, /^归到项目/, /^归到哪件事/, /^决定与经验/, /^终端接管/, /^复制对话 ID/, /^归档/]) {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: next })).toBeFocused();
   }

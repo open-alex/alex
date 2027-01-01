@@ -1,6 +1,6 @@
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
-import { more, openBar } from "./home.js";
+import { changes, info, openBar } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -33,11 +33,11 @@ for (const width of [390, 1440]) {
     const { thread_id } = await send("把账单对账");
     await page.goto("/c/" + thread_id);
     await expect(page.getByText("做完了").first()).toBeVisible();
-    const tab = page.locator("[data-tab-diff]"), panel = page.locator("[data-diff-tab-panel]");
-    await expect(tab).toContainText("+2");
+    const panel = page.locator("[data-diff-tab-panel]");
+    await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("+2");
     await writeFile(join(repo, "later.txt"), "by hand\n");
     await page.reload();
-    await tab.click();
+    await changes(page);
     await expect(panel.getByRole("button", { name: /账单\.md/ })).toBeVisible();
     await expect(panel).toContainText("和这条对话动手之前比");
     await expect(panel).not.toContainText("later.txt");
@@ -70,7 +70,7 @@ for (const width of [390, 1440]) {
 
     const asked = [];
     const far = await work("studio", { "hub.turn_changes": (p) => (asked.push(p), changed) });
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     const panel = page.locator("[data-diff-tab-panel]");
     await expect(panel.locator(".alex-diff-table")).toContainText("口径二");
     await expect(panel).toContainText("改动太多，这里只列出一部分。");
@@ -79,10 +79,7 @@ for (const width of [390, 1440]) {
     expect(asked.every((p) => JSON.stringify(p) === JSON.stringify({ session_id: far.asked, of: "all" }))).toBe(true);
 
     const old = await work("laptop", {});
-    await expect(page.locator("[data-tab-diff]")).toHaveCount(0);
-    await more(page, "辅助信息与工程详情");
-    const pane = page.locator("[data-worktree-drawer]");
-    await pane.getByRole("tab", { name: "更改" }).click();
+    const pane = (await info(page)).getByRole("group", { name: "改动" });
     await expect(pane).toContainText("现在看不到改动");
     await expect(pane).toContainText("这台设备的程序旧，升级后可看");
     await capture(page, "changes-old");
@@ -141,13 +138,13 @@ test("设备只允许查看副本时，对话和首页都不提供放回操作",
     await expect(writes).toHaveCount(0);
     await capture(page, "read-only-copy");
     await page.goto("/");
-    await openBar(page, { cards: false });
+    await openBar(page);
     const list = page.locator("[data-workspaces]");
-    await list.locator("summary").click();
-    const row = list.locator(`a[href="/c/${thread_id}"]`);
+    await list.getByRole("button", { name: /^工作区改动/ }).click();
+    const row = list.getByRole("listitem").filter({ has: page.locator(`a[href="/c/${thread_id}"]`) });
     await expect(row).toContainText("bill.txt");
     await expect(row).toContainText("只读");
-    await expect(page.locator("[data-owner-card] [data-progress-card]").filter({ hasText: "bill.txt" })).toHaveCount(0);
+    await expect(page.locator("[data-work-panel] [data-item]").filter({ hasText: "bill.txt" })).toHaveCount(0);
     await expect(writes).toHaveCount(0);
   } finally {
     device.leave();

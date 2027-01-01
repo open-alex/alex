@@ -1,9 +1,9 @@
 import { t } from "@lingui/core/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Project, type ProjectPolicy } from "@/api/client";
+import { api, type HandIn, type Project, type ProjectPolicy } from "@/api/client";
 import { Button } from "@/components/kit/button";
-import { ChipsField, PickField, TextField } from "@/components/kit/form";
+import { AreaField, ChipsField, PickField, TextField } from "@/components/kit/form";
 import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Sec } from "@/components/kit/page";
 import { Row, Tag } from "@/components/kit/parts";
@@ -16,12 +16,42 @@ export function Setup({ project: p, onEdit, onMerge, onDelete }: { project: Proj
       <Sec name={t`名称和说明`} note={t`Alex 靠说明把相关的对话归进来`} acts={<Button onClick={onEdit}>{t`编辑`}</Button>}>
         <Row title={p.name} note={p.description || t`还没有说明`} />
       </Sec>
+      <Deliver key={JSON.stringify(p.hand_in)} project={p} />
       <Check project={p} />
       <Sec name={t`整理`}>
         {onMerge && <Row title={t`合并到别的项目`} note={t`对话、事项和仓库都转过去，合并以后不能一键拆开`} control={[<Button key="merge" onClick={onMerge}>{t`合并`}</Button>]} />}
         <Row title={t`删除项目`} note={t`只去掉归类，文件和在跑的任务都保留`} control={[<Button key="delete" onClick={onDelete}>{t`删除`}</Button>]} />
       </Sec>
     </>
+  );
+}
+
+/** 做完、提交以后去哪。推送和上线只有本人能在这里放行，每一轮开工时告诉执行器。 */
+function Deliver({ project: p }: { project: Project }) {
+  const qc = useQueryClient(), { busy, run } = useDoing(), was: HandIn = p.hand_in ?? { to: "" };
+  const [to, setTo] = useState(was.to), [how, setHow] = useState(was.how ?? "");
+  const git = p.folders.some((f) => f.vcs === "git"), next: HandIn = to === "release" ? { to, how: how.trim() } : { to };
+  const same = next.to === was.to && (next.how ?? "") === (was.how ?? "");
+  const note = {
+    "": t`提交留在设备上的仓库里，不推送。做出的东西里写明「没有推送」。`,
+    pr: t`推对话自己的分支并开 PR，不推主分支，也不合并。那台设备要能推送这个仓库，推不上去会写明原因。`,
+    release: t`提交以后照下面的办法上线，核实后告诉你在哪看。`,
+  }[to];
+  return (
+    <Sec name={t`做完怎么交`} note={t`改完、验证过、提交以后做到哪一步`}>
+      <ChipsField name={t`做到`} label={t`做完怎么交`} value={to || "commit"} onChange={(v) => setTo(v === "commit" ? "" : v)} note={note}
+        of={[{ value: "commit", label: t`只提交` }, { value: "pr", label: t`推分支开 PR`, disabled: !git, title: git ? undefined : t`项目里有 Git 目录以后才能选` }, { value: "release", label: t`上线` }]} />
+      {to === "release" && <AreaField name={t`怎么上线`} value={how} onChange={setHow} maxLength={2000} placeholder={t`例如：合进 main 以后运行 make deploy，再打开首页确认`} note={t`写命令或步骤，也可以写「照仓库里某个文件做」。凭据只写放在哪，不写值。`} />}
+      {!same && (
+        <Flex className="justify-end px-3 pt-1">
+          <Button variant="ghost" disabled={busy} onClick={() => { setTo(was.to); setHow(was.how ?? ""); }}>{t`不改了`}</Button>
+          <Button variant="primary" loading={busy} disabled={to === "release" && !next.how} onClick={() => run(async () => {
+            await api.saveHandIn(p.id, next);
+            await qc.invalidateQueries({ queryKey: ["projects"] });
+          }, t`从下一句起照这个交`)}>{t`保存`}</Button>
+        </Flex>
+      )}
+    </Sec>
   );
 }
 

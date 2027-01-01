@@ -215,7 +215,7 @@ func TestWave6IsValidNodeBearerRejectsEmptyHash(t *testing.T) {
 	reqEmpty := httptest.NewRequest(http.MethodGet, "/api/v1/assets/ast_1", nil)
 	reqEmpty.Header.Set("Authorization", "Bearer some-token")
 	reqEmpty.Header.Set("X-Alex-Node-ID", "nod_nohash")
-	if h.isValidNodeBearer(reqEmpty) {
+	if isValidNodeBearer(h, reqEmpty) {
 		t.Fatal("expected node with empty AuthTokenHash to be rejected")
 	}
 
@@ -231,13 +231,13 @@ func TestWave6IsValidNodeBearerRejectsEmptyHash(t *testing.T) {
 	reqOK := httptest.NewRequest(http.MethodGet, "/api/v1/assets/ast_1", nil)
 	reqOK.Header.Set("Authorization", "Bearer "+rawTok)
 	reqOK.Header.Set("X-Alex-Node-ID", "nod_valid")
-	if !h.isValidNodeBearer(reqOK) {
+	if !isValidNodeBearer(h, reqOK) {
 		t.Fatal("expected valid bearer token to pass")
 	}
 	reqBad := httptest.NewRequest(http.MethodGet, "/api/v1/assets/ast_1", nil)
 	reqBad.Header.Set("Authorization", "Bearer wrong")
 	reqBad.Header.Set("X-Alex-Node-ID", "nod_valid")
-	if h.isValidNodeBearer(reqBad) {
+	if isValidNodeBearer(h, reqBad) {
 		t.Fatal("expected wrong bearer token to be rejected")
 	}
 }

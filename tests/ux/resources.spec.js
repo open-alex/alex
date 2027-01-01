@@ -366,8 +366,8 @@ test("改变默认档位、切换执行器后总台跟随新选择", async ({ pa
   await expect(page.locator("[data-tier-trigger]")).toContainText("便宜快速");
   await expect((await openTiers(page)).getByRole("menuitemradio", { checked: true })).toContainText("便宜快速");
   await page.keyboard.press("Escape");
-  await page.locator("main textarea").fill("回归出站检查");
-  await page.locator("main textarea").press("Control+Enter");
+  await page.locator("main .composer-editor [role=textbox]").fill("回归出站检查");
+  await page.locator("main .composer-editor [role=textbox]").press("Control+Enter");
   await enter(page, "回归出站检查");
   await expect(page.getByText(/ack: 回归出站检查/)).toBeVisible();
 });

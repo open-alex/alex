@@ -7,7 +7,7 @@ for (const width of [1440, 390]) test(`通知没送到只标在原话上，发�
   const device = await connect(site.hub, "desk", await pair(request, "desk"));
   const send = async (prompt) => {
     await page.goto("/c");
-    await page.locator("main textarea:visible").fill(prompt);
+    await page.locator("main .composer-editor [role=textbox]:visible").fill(prompt);
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const turn = await device.turn();
     device.report(turn, "session.started", { cli_session_ref: "native-" + turn.session_id });

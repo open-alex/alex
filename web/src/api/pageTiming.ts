@@ -8,7 +8,11 @@ export function monitorPage() {
   let offset: number | undefined,
     calibrated = 0,
     busy = false,
-    stopped = false;
+    stopped = false,
+    used = Date.now();
+  // 开着没人动的页面也在收更新，它慢不慢没有人在等。多久没人动了一起报上去，由 Hub 决定算不算。
+  const touched = () => void (used = Date.now());
+  const touches = ["pointerdown", "keydown", "wheel"] as const;
   const flush = async () => {
     if (busy || document.hidden || (!click.length && !push.length && Date.now() - calibrated < 60000)) return;
     busy = true;
@@ -17,7 +21,7 @@ export function monitorPage() {
       const r = await hubRequest("/api/v1/health/timing", {
         method: "POST",
         headers: { "X-Alex-Web": "1", "Content-Type": "application/json" },
-        body: JSON.stringify({ push: push.splice(0), click: click.splice(0) }),
+        body: JSON.stringify({ push: push.splice(0), click: click.splice(0), idle: Math.max(0, start - used) }),
         signal: AbortSignal.timeout(5000),
       });
       if (!r.ok) return;
@@ -45,6 +49,7 @@ export function monitorPage() {
     );
   };
   const visibility = () => {
+    if (!document.hidden) touched();
     offset = undefined;
     calibrated = 0;
     push.length = click.length = 0;
@@ -52,6 +57,7 @@ export function monitorPage() {
   };
   const timer = window.setInterval(flush, 10000);
   document.addEventListener("click", tapped, true);
+  for (const name of touches) document.addEventListener(name, touched, { capture: true, passive: true });
   document.addEventListener("visibilitychange", visibility);
   void flush();
   return {
@@ -64,6 +70,7 @@ export function monitorPage() {
       stopped = true;
       clearInterval(timer);
       document.removeEventListener("click", tapped, true);
+      for (const name of touches) document.removeEventListener(name, touched, true);
       document.removeEventListener("visibilitychange", visibility);
     },
   };

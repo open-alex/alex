@@ -1,6 +1,6 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
-import { arrange, inGroup, showAll } from "./sidebar.js";
+import { arrange, inGroup, showAll, tools, chosenIs } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ test.use({ initialPermission: "auto" });
 test.use({ entry: "domain" });
 
 async function says(page, text) {
-  await page.locator("textarea:visible").fill(text);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/thr_/);
 }
@@ -67,7 +67,7 @@ for (const width of [1440, 390]) {
     const list = page.locator("[data-handover]");
     const group = (state) => list.locator(`[data-handover-group=${state}]`);
     await expect(list).toContainText("正在接着做没完成的");
-    await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/); // nothing runs here itself
+    await expect(page.locator(".composer-editor [role=textbox]:visible")).toHaveAttribute("aria-placeholder", /不用等这些做完/); // nothing runs here itself
     await expect(group("queued")).toContainText("清理旧分支");
     await checkCardWidth(list, "list");
     await capture(page, "list");
@@ -123,13 +123,11 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   await page.goto("/c");
   const desktop = page.viewportSize().width > 1000;
   if (desktop) {
-    await expect(page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "最近" })).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: /^分组 ·/ }).click();
-    const menu = page.getByRole("menu", { name: "分组" });
-    await expect(menu.getByRole("menuitemradio", { name: "平铺" })).toBeVisible();
-    await expect(menu.getByRole("menuitemradio", { name: "按状态" })).toHaveCount(0);
+    await chosenIs(page, "最近");
+    await (await tools(page)).getByRole("combobox", { name: "分组", exact: true }).click();
+    await expect(page.getByRole("option")).toHaveText(["按项目", "平铺"]);
     await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
+    await expect(page.getByRole("option")).toHaveCount(0);
     await showAll(page);
     await arrange(page, "按状态");
   }
@@ -208,7 +206,7 @@ for (const width of [1440, 390]) {
     await says(page, asks("改首页文案那件接着做", "take_over", { mission_id: slow }));
     const doing = page.locator("[data-handover] [data-handover-group=doing]");
     await expect(doing).toContainText("改首页文案", { timeout: 20_000 });
-    await expect(page.locator("textarea:visible")).toHaveAttribute("placeholder", /不用等这些做完/);
+    await expect(page.locator(".composer-editor [role=textbox]:visible")).toHaveAttribute("aria-placeholder", /不用等这些做完/);
     await says(page, "现在到哪了 [FAKE:TIER]");
     await expect(page.locator("main")).toContainText("收到的档位：plan", { timeout: 5_000 });
     await expect(page.locator("main")).toContainText("这一轮不等它，只看不改");

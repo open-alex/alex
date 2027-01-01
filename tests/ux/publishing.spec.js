@@ -3,12 +3,15 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
+import { fits, inPanel, openBar, panel, shutBar } from "./home.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { publish } from "./publishing.js";
 import { asks } from "./tools.js";
 import { inGroup, nextStep, noteOf, openItem } from "./items.js";
 
 const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** 右栏里的一条发布。 */
+const release = (page, text) => panel(page).locator("[data-release]").filter(text ? { hasText: text } : {});
 const reason = ["定向检查没过", ...Array.from({ length: 12 }, (_, i) => `home.spec.js:${i + 1} 等不到右栏`), "最后一行"].join("\n");
 
 /** 真的登记一个等待：等一处提交的发布结果，给了分支就等它进分支。 */
@@ -37,10 +40,9 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     const { commit, thread_id } = await waitsFor(request, hubHome, "上线以后再核对");
     await rm(join(hubHome, "publishing"), { recursive: true });
 
-    const block = page.locator("[data-publishing]:visible");
     await page.goto("/");
-    await expect(page.locator(".composer-editor")).toBeVisible();
-    await expect(block, "没有文件就不显示").toHaveCount(0);
+    await openBar(page);
+    await expect(release(page), "没有文件就不显示").toHaveCount(0);
 
     const live = (n) => ({ commit: String(n).repeat(40), title: "上线过的 " + n, state: "live", at: at(60 + n), version: "v1." + n });
     const items = [
@@ -51,58 +53,60 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
       { commit: "e".repeat(40), title: "写了别的状态" + "很长".repeat(300), state: "exploded", at: "?" },
       live(1), live(2), live(3), live(4),
     ];
+    await shutBar(page);
     await write(items);
     if (phone) {
-      await expect(page.getByRole("button", { name: /发布 5 项/ })).toBeVisible();
+      await expect(page.locator("[data-releases-going]")).toHaveText("发布 5");
       await capture(page, "strip");
-      await page.getByRole("button", { name: /发布 5 项/ }).click();
     }
-    await expect(block).toBeVisible();
-    const row = (text) => block.locator("[data-release]").filter({ hasText: text });
-    await expect(row("后申请的").locator("[data-release-step]")).toHaveText("排第 2");
-    await expect(row("右栏加一块").locator("[data-release-step]")).toHaveText("排第 1");
+    await openBar(page);
+    const row = (text) => release(page, text), lately = panel(page).locator("[data-released]");
+    // 轮着来的算在做，没上线的另列一组。
+    await expect(inPanel(page, "doing").locator("[data-release]")).toHaveCount(3);
+    await expect(inPanel(page, "held").locator("[data-release]")).toHaveCount(2);
+    await expect(row("后申请的")).toContainText("排第 2");
+    await expect(row("右栏加一块")).toContainText("排第 1");
     await expect(row("正在检查的")).toContainText("上线检查中");
-    await expect(row("正在检查的").locator(".ax-release-title")).toHaveAttribute("title", /^site · 正在检查的/);
+    await expect(row("正在检查的").getByTitle(/^正在检查的 · bbbbbbbbb/)).toBeVisible();
     await expect(row("写了别的状态")).toContainText("状态不明");
-    const why = row("检查没过的").locator("p");
+    const failed = inPanel(page, "held").locator("[role=listitem]:has([data-release-why])"), why = failed.locator("[data-release-why]");
     await expect(why).toHaveText(reason);
     const cut = () => why.evaluate((el) => el.scrollHeight - el.clientHeight);
     expect(await cut(), "长的先露几行").toBeGreaterThan(20);
-    await row("检查没过的").getByRole("button", { name: "看全文" }).click();
+    await failed.getByRole("button", { name: "看全文" }).click();
     expect(await cut(), "全文都露出来").toBeLessThanOrEqual(1);
     await capture(page, "why");
-    await row("检查没过的").getByRole("button", { name: "收起" }).click();
-    await expect(row("上线过的 1")).toBeHidden();
-    await block.locator("summary").click();
-    await expect(block.locator("[data-release=live]:visible")).toHaveCount(3);
+    await failed.getByRole("button", { name: "收起" }).click();
+    const fold = lately.getByRole("button", { name: /^最近上线/ });
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(row("上线过的 1")).toHaveCount(0);
+    await fold.click();
+    await expect(lately.locator("[data-release=live]"), "只列最近三条").toHaveCount(3);
     await expect(row("后申请的").getByRole("link"), "没有对话在等就不给链接").toHaveCount(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await fits(page);
     await row("后申请的").scrollIntoViewIfNeeded();
     await capture(page, "releases");
-    await block.locator("summary").click();
-    await expect(row("上线过的 1")).toBeHidden();
-    await block.locator("summary").scrollIntoViewIfNeeded();
-    await capture(page, "shut");
+    await fold.click();
+    await expect(row("上线过的 1")).toHaveCount(0);
 
     items[2] = { ...items[2], state: "live", version: "v2" };
     items[1] = { ...items[1], state: "held", reason: "提交里有不该公开的内容" };
     await write(items);
     await expect(row("右栏加一块")).toContainText("扣住了");
-    await expect(row("右栏加一块")).toContainText("提交里有不该公开的内容");
+    await expect(inPanel(page, "held")).toContainText("提交里有不该公开的内容");
     await expect(row("后申请的")).toContainText("排第 1");
-    await expect(row("正在检查的"), "上线了就收进最近上线").toBeHidden();
+    await expect(row("正在检查的"), "上线了就收进最近上线").toHaveCount(0);
     await page.reload();
-    if (phone) {
-      // 总是在的入口：右上角的任务清单。
-      await page.getByRole("button", { name: "任务清单", exact: true }).click();
-    }
-    await expect(block.locator("details"), "收起来的刷新后还收着").not.toHaveAttribute("open", "");
+    await openBar(page);
+    await expect(fold, "平时收着").toHaveAttribute("aria-expanded", "false");
     await row("右栏加一块").getByRole("link").click();
     await expect(page).toHaveURL(new RegExp("/c/" + thread_id));
 
     await page.goto("/");
+    await openBar(page);
+    await expect(release(page)).toHaveCount(4);
     await rm(join(hubHome, "publishing", "site.json"));
-    await expect(block).toHaveCount(0);
+    await expect(release(page)).toHaveCount(0);
   });
 
   test("事项页：发布一有结果，等上线的几秒内就接着做；发布里一时没有它不算结果", async ({ page, request, hubHome }) => {
@@ -115,7 +119,7 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await publish(hubHome, [other]);
     await page.goto("/progress?show=waiting");
     await expect(noteOf(inGroup(page, "wait").first())).toHaveText("改好了，等着上线，发布里没有它的记录");
-    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
+    await openItem(page, "右栏加一块，上线后核对", { view: "going", state: "wait" });
     await expect(now, "发布里没有它就不说它在排队").toHaveText("改好了，等着上线，发布里没有它的记录");
     await expect(card.getByRole("link", { name: "看发布", exact: true })).toHaveCount(0);
     await page.waitForTimeout(5000); // 比看一次发布的间隔长
@@ -126,7 +130,7 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     const went = async () => (await (await request.get("/api/v1/waits?thread=" + thread_id)).json()).waits.map((w) => w.state);
     await expect.poll(went, { message: "不等到下一分钟", timeout: 15_000 }).toEqual(["met"]);
     await page.goto("/progress?show=waiting");
-    await expect(page.getByText("没有在做的")).toBeVisible();
+    await expect(page.getByText("没有在做的", { exact: true })).toBeVisible();
     await expect(inGroup(page, "wait")).toHaveCount(0);
     await page.goto("/c/" + thread_id);
     await capture(page, "went-on");
@@ -144,10 +148,9 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     ];
     const mine = (more) => publish(hubHome, [{ commit, title: "右栏加一块", at: at(3), ...more }, ...others]);
     const card = nextStep(page), now = card.locator("[data-slot=card-title]"), see = card.getByRole("link", { name: "看发布", exact: true });
-    const block = page.locator("[data-publishing]:visible");
 
     await publish(hubHome, others);
-    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
+    await openItem(page, "右栏加一块，上线后核对", { view: "going", state: "wait" });
     await expect(now, "发布里没有它就不说它在排队").toHaveText("改好了，等着上线，发布里没有它的记录");
     await expect(see).toHaveCount(0);
     await mine({ state: "queued" });
@@ -172,25 +175,18 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
 
     await see.click();
     await expect(page).toHaveURL("/");
-    await expect(block.locator("[data-release=failed]")).toBeInViewport();
-    await expect(block.locator("[data-release=failed]")).toContainText("右栏加一块");
+    const failed = release(page).and(page.locator("[data-release=failed]"));
+    await expect(failed).toBeInViewport();
+    await expect(failed).toContainText("右栏加一块");
+    await expect(panel(page).getByRole("list", { name: "没上线的" })).toContainText("home.spec.js:1 等不到右栏");
+    await expect(inPanel(page, "doing").locator("[data-release]").filter({ hasText: "右栏加一块" }), "已经没过的不再列成在做或排队").toHaveCount(0);
     await capture(page, "stage-release");
-    if (width === 390) await page.keyboard.press("Escape");
-
-    // 总台的任务清单用同一份。
-    await page.getByRole("button", { name: "任务清单", exact: true }).first().click();
-    // 发布已失败，即使下一次叫醒检查还没到，也不能再列成在做或排队。
-    const line = page.locator("[data-task-group=failed] .ax-task-row").filter({ hasText: "右栏加一块，上线后核对" });
-    await expect(line).toContainText("没过检查：定向检查没过");
-    await expect(page.locator("[data-task-group=doing], [data-task-group=waiting]").filter({ hasText: "右栏加一块" })).toHaveCount(0);
-    await line.getByRole("button", { name: "查看任务：右栏加一块，上线后核对" }).click();
-    await page.locator("[data-task-view=detail]").getByRole("link", { name: "看发布过程" }).click();
-    await expect(block.locator("[data-release=failed]"), "从任务详情也到得了").toBeInViewport();
+    await shutBar(page);
 
     await mine({ state: "live", version: "v2" });
     await page.goto("/progress?show=waiting");
     await expect(noteOf(inGroup(page, "wait").first())).toHaveText("已上线，Alex 查到后接着做");
-    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
+    await openItem(page, "右栏加一块，上线后核对", { view: "going", state: "wait" });
     await expect(now).toHaveText("已上线，Alex 查到后接着做");
   });
 
@@ -198,7 +194,7 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     await waitsFor(request, hubHome, "右栏加一块，合进去后核对", "main");
     await page.goto("/progress?show=waiting");
     await expect(noteOf(inGroup(page, "wait").first())).toHaveText("改好了，等它进 main，由你或别的任务合入");
-    await openItem(page, "右栏加一块", { view: "going", state: "wait" });
+    await openItem(page, "右栏加一块，合进去后核对", { view: "going", state: "wait" });
     const card = nextStep(page);
     await expect(card.locator("[data-slot=card-title]")).toHaveText("改好了，等它进 main，由你或别的任务合入");
     await expect(card.getByRole("link", { name: "看发布" })).toHaveCount(0);
@@ -224,14 +220,12 @@ for (const width of [1440, 390]) test.describe(width + "px", () => {
     ], "rota");
 
     await page.goto("/");
-    if (width < 768) await page.getByRole("button", { name: /发布 4 项/ }).click();
-    const block = page.locator("[data-publishing]:visible");
-    const row = (text) => block.locator("[data-release]").filter({ hasText: text });
-    await expect(row("修结算页").locator(".ax-release-title")).toHaveText("小店 · 修结算页");
-    await expect(row("修结算页")).toContainText("排第 1");
+    if (width < 768) await expect(page.locator("[data-releases-going]")).toHaveText("发布 4");
+    await openBar(page);
+    const row = (text) => release(page, text);
+    await expect(row("修结算页")).toContainText("小店 · 排第 1");
     await expect(row("修结算页"), "别的项目在检查，不耽误它").not.toContainText("等前面");
-    await expect(row("加夜班表").locator(".ax-release-title")).toHaveText("rota · 加夜班表");
-    await expect(row("加夜班表").locator("[data-release-step]")).toHaveText("排第 1");
+    await expect(row("加夜班表")).toContainText("rota · 排第 1");
     await row("修结算页").scrollIntoViewIfNeeded();
     await capture(page, "two-boards");
 
@@ -257,15 +251,11 @@ test.describe("紧凑桌面", () => {
       commit: String(i + 1).repeat(40), title: "Build " + i, state, at: at(10 - i),
     })));
     await page.goto("/");
-    const block = page.locator("[data-publishing]:visible");
-    const toggle = page.getByRole("button", { name: "Waiting for you and in progress", exact: true });
-    await expect(toggle).toBeVisible();
-    if (await toggle.getAttribute("aria-pressed") !== "true") await toggle.click();
-    await expect(block).toBeVisible();
+    await openBar(page);
     for (const [i, label] of ["Checking", "No. 1 in line", "On hold", "Status unknown"].entries()) {
-      await expect(block.locator("[data-release]").filter({ hasText: "Build " + i })).toContainText(label);
+      await expect(release(page, "Build " + i)).toContainText(label);
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await fits(page);
     await capture(page, "queue-en-dark");
   });
 });

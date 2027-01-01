@@ -154,6 +154,7 @@ type ownerContext struct {
 	Revised  string   `json:"-"` // what he put right since the conversation went on elsewhere
 	Lately   string   `json:"-"` // what he said in other conversations before he began this one
 	Asked    string   `json:"-"` // what he said in this one, if it may have been lost
+	HandIn   *string  `json:"-"` // where finished work of this project goes, if the turn works for him
 	Sends    bool     `json:"-"` // he reads the answer in his private chat, see brought
 }
 

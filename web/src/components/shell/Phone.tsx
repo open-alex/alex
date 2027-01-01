@@ -47,7 +47,7 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
   // 对话不在底栏上时，抽屉是从「更多」里打开的。
   const talks = bar.includes(TALKS) ? from : last;
   return (<>
-    <LookRoot className="sh-phone" left={false} right={false}>
+    <LookRoot className="sh-phone" left={false} right="">
       <div className="mob-bnav-wrap">
         <div className="mob-bnav-dock">
           <nav className="mob-bnav" aria-label={t`页面`}>
@@ -78,7 +78,7 @@ export function Phone({ owner }: { /** 有几件在等他 */ owner: number }) {
       <NavSheet open={open === "set"} onClose={close} anchor={last} list={kept} put={put} />
     </LookRoot>
     {/* 单独一层：页面自己的抽屉比底栏高，说一声的和它带的「撤销」不能被抽屉盖住。 */}
-    <LookRoot className="sh-toasts" left={false} right={false}><LookPortal><Toasts /></LookPortal></LookRoot>
+    <LookRoot className="sh-toasts" left={false} right=""><LookPortal><Toasts /></LookPortal></LookRoot>
   </>);
 }
 

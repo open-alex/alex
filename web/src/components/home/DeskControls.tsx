@@ -2,7 +2,12 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useState } from "react";
 import { api } from "@/api/client";
-import { WorktreeDrawer } from "@/components/chat/WorktreeDrawer";
+import { ChevronLeft } from "lucide-react";
+import { ChangesView, type Ask } from "@/components/chat/ChangesView";
+import { TalkInfo } from "@/components/chat/TalkInfo";
+import { Button } from "@/components/kit/button";
+import { Drawer } from "@/components/kit/dialog";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { tierName } from "@/lib/permission";
 import { useWhole } from "./useTimeline";
@@ -37,12 +42,12 @@ export function DeskControls({ id, selected, select }: { id: string; selected: b
       <div className="flex min-w-0 items-center gap-2">
         {confirm ? <>
           <span className="hm-note">{t`归档当前主会话？收件箱会保留。`}</span>
-          <button type="button" className="btn xs" disabled={fresh.isPending} onClick={() => fresh.mutate()}>{t`归档并新开`}</button>
-          <button type="button" className="btn xs ghost" disabled={fresh.isPending} onClick={() => { setConfirm(false); fresh.reset(); }}>{t`取消`}</button>
+          <Button size="xs" disabled={fresh.isPending} onClick={() => fresh.mutate()}>{t`归档并新开`}</Button>
+          <Button variant="ghost" size="xs" disabled={fresh.isPending} onClick={() => { setConfirm(false); fresh.reset(); }}>{t`取消`}</Button>
         </> : <>
-          <button type="button" className="btn xs ghost" aria-pressed={selected} title={t`指定主会话，再为它选执行器、模型和权限`} onClick={() => select(!selected)}>{selected ? t`恢复自动分配` : t`主会话`}</button>
+          <Button variant="ghost" size="xs" className="-ml-2" aria-pressed={selected} title={t`指定主会话，再为它选执行器、模型和权限`} onClick={() => select(!selected)}>{selected ? t`恢复自动分配` : t`主会话`}</Button>
           <span className="hm-note ell min-w-0 flex-1" title={summary || undefined}>{selected ? t`下一句只发给主会话，可在下方换执行器、模型和权限` : summary}</span>
-          <button type="button" className="btn xs ghost shrink-0" onClick={() => setConfirm(true)}>{t`新开主会话`}</button>
+          <Button variant="ghost" size="xs" className="-mr-2 shrink-0" onClick={() => setConfirm(true)}>{t`新开主会话`}</Button>
         </>}
       </div>
       {fresh.isError && <p role="alert" className="hm-note hm-bad">{fresh.error.message}</p>}
@@ -54,16 +59,15 @@ export function DeskControls({ id, selected, select }: { id: string; selected: b
 export function DeskProcess({ id, reply, first, close }: { id: string; reply: string; first: string; close: () => void }) {
   const whole = useWhole(reply, !!reply);
   const [start] = useState(first);
+  const [looking, setLooking] = useState<{ path?: string; ask?: Ask }>();
   const { detail, wrote, tail, atWork } = useLiveTurn(id, start);
   const steps = reply ? whole.data?.tool_runs : [...wrote.flatMap((w) => w.steps), ...tail];
+  const session = detail?.session ?? null;
   return (
-    <div className="absolute inset-y-0 right-0 z-40 flex w-full max-w-[420px] bg-[var(--surface)] shadow-xl">
-      {reply && !whole.data ? <div className="p-4" role="status">
-        {whole.error?.message ?? t`正在读取过程…`}
-        <button type="button" className="btn xs" onClick={close}>{t`关闭`}</button>
-      </div> : <WorktreeDrawer open onClose={close} session={detail?.session ?? null} threadId={id} busy={atWork}
-        permissionActual={detail?.permission_actual} workDir={detail?.work_dir} toolRuns={steps ?? []}
-        messages={detail?.messages ?? []} products={detail?.products} initialTab="sources" />}
-    </div>
+    <Drawer open onOpenChange={(open) => !open && close()} title={t`这一轮的过程`} note={t`主会话在哪做、查了什么、跑了什么`}>
+      {reply && !whole.data ? <Flex role="status"><Text tone="soft">{whole.error?.message ?? t`正在读取过程…`}</Text></Flex>
+        : looking ? <><Flex><Button variant="ghost" className="-ml-2" icon={<ChevronLeft />} onClick={() => setLooking(undefined)}>{t`回到过程`}</Button></Flex><ChangesView session={session} threadId={id} busy={atWork} {...looking} /></>
+        : <Stack className="-mx-4"><TalkInfo title={t`总台`} session={session} busy={atWork} permissionActual={detail?.permission_actual} workDir={detail?.work_dir} toolRuns={steps ?? []} messages={detail?.messages ?? []} products={detail?.products} usage={detail?.session_usage} shown onChanges={(path, ask) => setLooking({ path, ask })} /></Stack>}
+    </Drawer>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { more } from "./home.js";
 import { instruct, nextStep, openedItem, part } from "./items.js";
 
 // A native CLI-shaped peer deliberately lies about its first result. The
@@ -267,7 +268,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     } else {
       if (browser && !steps) await viaDomain();
       await page.goto(site + "/c");
-      await page.locator("textarea:visible").fill(steps ? goal : "修复计算结果");
+      await page.locator(".composer-editor [role=textbox]:visible").fill(steps ? goal : "修复计算结果");
       await page.getByRole("button", { name: "发送消息" }).click();
     }
     await expect(page.getByText(steps ? firstStep : "声称全部通过", { exact: true })).toBeVisible(turn);
@@ -311,7 +312,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect(told).toContainText(reached);
       await expect(told.getByRole("link", { name: "事项页" })).toHaveAttribute("href", "/missions/" + mid);
       if (given) return;
-      await page.locator("textarea:visible").fill(enough);
+      await page.locator(".composer-editor [role=textbox]:visible").fill(enough);
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect(page.getByText("已算做完")).toContainText(enough);
       await info.attach("said-done.png", { body: await page.screenshot(), contentType: "image/png" });
@@ -338,7 +339,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       });
       await expose("go");
       await page.goto(site + "/c/" + id);
-      await page.locator("textarea:visible").fill("重新检查");
+      await page.locator(".composer-editor [role=textbox]:visible").fill("重新检查");
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect.poll(async () => (await progress()).owner).toHaveLength(0);
       await look("check");
@@ -370,7 +371,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       await expect.poll(async () => (await api("status")).nodes_online).toBe(1);
       expect((await progress()).owner[0].mission_id).toBe(mid);
       await page.goto(base + "/c/" + id);
-      await page.locator("textarea:visible").fill("按上次失败的结果继续修复");
+      await page.locator(".composer-editor [role=textbox]:visible").fill("按上次失败的结果继续修复");
       await page.getByRole("button", { name: "发送消息" }).click();
       await expect.poll(async () => (await progress()).owner).toHaveLength(0);
     }
@@ -460,7 +461,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await expect(delivery).toContainText(git("rev-parse", "HEAD").slice(0, 9));
     await page.goto(site + "/c/" + id);
     await expect(page.getByText("没有推送").last()).toContainText(needOwner ? "是否做完由你确认" : "这一处改动" + reached);
-    await page.locator("textarea:visible").fill("这个事项是完结了吗");
+    await page.locator(".composer-editor [role=textbox]:visible").fill("这个事项是完结了吗");
     await page.getByRole("button", { name: "发送消息" }).click();
     const reply = page.locator("[data-turn-answer]").last();
     await expect(reply).toContainText(reached, turn);
@@ -488,7 +489,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     const notice = page.locator("[data-system-notice]").filter({ hasText: "这一句不能确认是你本人说的，在 Alex 托管的项目目录里只能看，不能改" });
     await expect(notice).toBeVisible();
     await expect.poll(mode).toBe("plan");
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(5);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(5, turn);
     expect(await session()).not.toBe(hisSession);
     expect(await last("resumed")).toBe("none");
     const moved = page.locator("[data-system-notice]").filter({ hasText: "已换新会话" });
@@ -497,10 +498,10 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     // The conversation is still the owner's, with the permission he left it with,
     // and he goes on in his own session as if nobody had been there.
     await page.reload();
-    await page.locator("textarea:visible").fill("这个事项是完结了吗，我自己问一遍");
+    await page.locator(".composer-editor [role=textbox]:visible").fill("这个事项是完结了吗，我自己问一遍");
     await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(6, turn);
     await expect(page.locator("[data-turn-answer]").last()).toContainText(reached);
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(6);
     await expect.poll(mode).toBe(his);
     expect(await session()).toBe(hisSession);
     expect(await last("resumed")).toBe("native-qa");
@@ -515,24 +516,24 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       body: JSON.stringify({ thread_id: id, prompt, ...more }),
     });
     expect((await outside("这个事项是完结了吗，再确认一下")).ok).toBeTruthy();
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(7);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(7, turn);
     expect(await session()).not.toBe(hisSession);
-    await page.getByRole("button", { name: "终端接管" }).click();
+    await more(page, "终端接管");
     await expect(page.getByRole("dialog", { name: "在终端里继续" })).toContainText(hisSession);
     await page.getByRole("dialog", { name: "在终端里继续" }).getByRole("button", { name: "关闭" }).click();
     await api("sessions/" + hisSession + "/detach", {});
     await expect(page.locator("[data-in-terminal]")).toBeVisible();
     expect(await session()).toBe(hisSession);
-    await expect(page.locator("textarea:visible")).toBeDisabled();
+    await expect(page.locator(".composer-editor [role=textbox]:visible")).toBeDisabled();
     const refused = await outside("这个事项是完结了吗", { force_new_session: true });
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("本人正在终端里接着做这条对话");
     expect(await session()).toBe(hisSession);
     await info.attach("in-a-terminal.png", { body: await page.screenshot(), contentType: "image/png" });
     await page.getByRole("button", { name: "强制开启新会话" }).click();
-    await page.locator("textarea:visible").fill("这个事项是完结了吗，换个会话说");
+    await page.locator(".composer-editor [role=textbox]:visible").fill("这个事项是完结了吗，换个会话说");
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(8);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(8, turn);
     expect(await session()).not.toBe(hisSession);
     expect(await last("resumed")).toBe("none");
   } finally {

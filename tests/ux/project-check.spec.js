@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders } from "./home.js";
-import { openNow } from "./sidebar.js";
 import { inProjects, part } from "./project.js";
 
 const linux = process.platform === "linux";
@@ -77,7 +76,7 @@ async function project(page, folder) {
 
 const command = (page) => page.getByLabel("检查命令");
 const say = async (page, text) => {
-  await page.locator("textarea:visible").fill(text);
+  await page.locator(".composer-editor [role=textbox]:visible").fill(text);
   await page.getByRole("button", { name: "发送消息" }).click();
 };
 
@@ -111,7 +110,6 @@ test.describe("从域名", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto("/c");
-    await openNow(page);
     await folders(page);
     const dir = page.getByLabel("自定义 Workdir 路径");
     await dir.fill(repo.path);

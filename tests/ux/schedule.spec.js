@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { asks } from "./tools.js";
 import { answers, enter } from "./home.js";
-import { showAll, openTree, talk } from "./sidebar.js";
+import { showAll, openTree, talk, unread as unseen } from "./sidebar.js";
 
 // The owner says when he wants something, and hears of it when it is time.
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const row = (page, name) => page.locator(`[data-trigger-row="${name}"]`);
 const receipt = (page) => page.locator("[data-owner-receipt]").last();
 const news = (page) => page.locator("[data-alex-news]");
@@ -90,7 +90,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       const fresh = talk(page, /有新结果$/);
       await expect(fresh).toHaveCount(1);
       await expect(fresh.locator(".hm-newdot"), "有新结果的不标，只在筛选里数").toHaveCount(0);
-      await expect(page.getByRole("button", { name: /^未读/ })).toContainText("1");
+      await unseen(page, 1);
       await capture(page, "list");
       await page.goto("/automations");
       await it.getByRole("link", { name: "看对话" }).click();

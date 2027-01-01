@@ -6,7 +6,7 @@ import { showAll, seek, talk } from "./sidebar.js";
 test.use({ entry: "domain" });
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
-const draft = (p) => p.locator("main textarea:visible");
+const draft = (p) => p.locator("main .composer-editor [role=textbox]:visible");
 
 test("第一轮答完，对话列表里写的是哪件事，不是照抄第一句", async ({ page, request }) => {
   const cheap = await request.put("/api/v1/tiers/fast", { data: { candidates: [{ harness: "fake" }] } });
@@ -75,6 +75,8 @@ test("说过同一句话的对话再多也都找得到；打字时上次的结�
 test("只打一个字，侧栏里已经看不到的旧对话也找得到", async ({ page, request }) => {
   const say = async (prompt) => (await (await request.post("/api/v1/chat/send", { data: { prompt } })).json()).thread_id;
   const old = await say("税单怎么退回来了");
+  // 答完了才算旧的：列表按最后有动静的时间排。
+  await expect.poll(async () => (await (await request.get("/api/v1/threads")).json()).threads.find((th) => th.ID === old)?.Status).toBe("completed");
   for (let i = 1; i <= 51; i++) expect(await say(`第 ${i} 件小事`)).toBeTruthy();
   const near = (await (await request.get("/api/v1/threads")).json()).threads.map((th) => th.ID);
   expect(near).not.toContain(old);

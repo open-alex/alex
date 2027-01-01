@@ -54,7 +54,7 @@ for (const width of [390, 1440]) {
       page.getByRole("button", { name: "导入技能", exact: true }),
     ).toBeEnabled();
     await page.goto(origin + "/c");
-    await page.locator("main textarea").fill("我是谁？[FAKE:NOTE]");
+    await page.locator("main .composer-editor [role=textbox]").fill("我是谁？[FAKE:NOTE]");
     await click("发送消息");
     await expect(
       page.getByText(/^带来的记录：[^]*称呼：测试本人/),
@@ -62,7 +62,7 @@ for (const width of [390, 1440]) {
     // The card in Feishu links to one conversation, not to a list page.
     const chat = page.url();
     expect(chat).toMatch(/\/c\/thr_\w+$/);
-    await page.locator("main textarea").fill("写到一半的话");
+    await page.locator("main .composer-editor [role=textbox]").fill("写到一半的话");
     await page.context().clearCookies();
     await page.goto(chat);
     await page.getByLabel("访问令牌").fill("mistyped");
@@ -74,16 +74,16 @@ for (const width of [390, 1440]) {
     await expect(
       page.getByText(/^带来的记录：[^]*称呼：测试本人/),
     ).toBeVisible();
-    await expect(page.locator("main textarea")).toHaveValue("写到一半的话");
+    await expect(page.locator("main .composer-editor [role=textbox]")).toHaveValue("写到一半的话");
     await signOut(page);
     await expect(page.getByLabel("访问令牌")).toBeVisible();
     await page.goto(chat);
     await page.getByLabel("访问令牌").fill(token);
     await click("登录");
     await expect(page).toHaveURL(chat);
-    await expect(page.locator("main textarea")).toBeEnabled();
-    await expect(page.locator("main textarea")).toHaveValue("");
-    await page.locator("main textarea").fill("请先回滚再部署");
+    await expect(page.locator("main .composer-editor [role=textbox]")).toBeEnabled();
+    await expect(page.locator("main .composer-editor [role=textbox]")).toHaveValue("");
+    await page.locator("main .composer-editor [role=textbox]").fill("请先回滚再部署");
     await click("发送消息");
     await expect(page.getByText(/ack: /)).toBeVisible();
     await page.goto(origin + "/settings");

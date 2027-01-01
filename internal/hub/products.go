@@ -33,6 +33,7 @@ type saidProduct struct {
 	Kind, Title, Note, Commit, Directory, URL, Path, State, Checked, Unchecked, Replaces string
 
 	Before string `json:"before_path"`
+	For    []int  `json:"for"` // the criteria that it proves
 }
 
 type productReceipt struct {
@@ -65,6 +66,7 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 	q.Result.ID, q.Result.Title, q.Result.Summary = strings.TrimSpace(q.Result.ID), shorten(inOneLine(q.Result.Title), longestProduct), shorten(inOneLine(q.Result.Summary), longestProductNote)
 	result := ""
 	var done, refused []productReceipt
+	proves, words := map[int][]string{}, map[int]string{}
 	for _, said := range q.Products {
 		p, err := readProduct(ctx, h, sess, said)
 		if err == nil {
@@ -83,11 +85,20 @@ func recordProducts(ctx context.Context, h *Hub, sess domain.Session, th domain.
 			continue
 		}
 		done = append(done, productReceipt{Title: p.Title, State: p.State})
+		if len(said.For) > 0 && th.MissionID != "" {
+			id, err := h.store.ProductAt(ctx, p)
+			if err != nil {
+				return nil, err
+			}
+			for _, number := range said.For {
+				proves[number], words[number] = append(proves[number], id), cmp.Or(p.Checked, p.Note)
+			}
+		}
 	}
 	receipt := map[string]any{"result_id": result, "recorded": done, "not_recorded": refused}
 	if len(done) > 0 {
 		if th.MissionID != "" {
-			recordMilestones(ctx, h, th.MissionID, cmp.Or(turn.Command, string(sess.ID)), q.Milestones, receipt)
+			recordMilestones(ctx, h, th.MissionID, cmp.Or(turn.Command, string(sess.ID)), q.Milestones, proves, words, receipt)
 		}
 		followReleases(ctx, h)
 		h.bus.Publish("thread.updated", map[string]any{"thread_id": th.ID})
@@ -176,7 +187,7 @@ func commitOf(ctx context.Context, h *Hub, sess domain.Session, said saidProduct
 		p.State = store.ProductCommitted
 	}
 	if err == nil && facts.Commit != "" {
-		p.Commit, p.Repo, p.Known = facts.Commit, facts.Repository, true
+		p.Commit, p.Repo, p.Known, p.Unpushed = facts.Commit, facts.Repository, true, facts.Unpushed
 		p.Files, p.Count, p.Added, p.Removed = facts.Files, facts.Count, facts.Added, facts.Removed
 	}
 	return nil

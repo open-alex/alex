@@ -1,6 +1,6 @@
 import { test, expect, capture, openAccount, settledPanel } from "./fixture.js";
 import { laptop } from "./device.js";
-import { openNow, showAll } from "./sidebar.js";
+import { showAll } from "./sidebar.js";
 
 test.use({ entry: "domain", here: false });
 const brief = "已找到漏项，先比对两份明细。";
@@ -82,7 +82,7 @@ for (const width of [390, 1440]) {
       await expect((await openAccount(page)).getByRole("menuitem", {name:"退出登录",exact:true})).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(identity).toHaveCount(0);
-      await page.locator("main textarea:visible").fill("核对这次发布的三个变更，列出还在等谁。");
+      await page.locator("main .composer-editor [role=textbox]:visible").fill("核对这次发布的三个变更，列出还在等谁。");
       await page.getByRole("button", { name:"发送消息", exact:true }).click();
       const run = await device.turn();
       run.writes(brief);
@@ -93,12 +93,8 @@ for (const width of [390, 1440]) {
       run.writes(response);
       const result = page.locator("[data-turn-answer]").last();
       await expect(result.locator("table tbody tr")).toHaveCount(3);
-      const activity = page.locator("[data-work-panel] [data-doing-card]");
       const current = page.locator('[role=treeitem][data-thread][aria-current=true]');
       if (width === 1440) {
-        await expect(page.getByRole("button", { name: "等你和正在做", exact: true }), "对话页的右栏平时收着").toHaveAttribute("aria-pressed", "false");
-        await openNow(page);
-        await expect(activity.locator('[data-bar="doing"]')).toBeVisible();
         await expect(current).toHaveClass(/is-running/);
       }
       await tableEdges(page,"stream");
@@ -140,7 +136,6 @@ for (const width of [390, 1440]) {
       expect.soft(Math.abs(reading.labelY - reading.actionY), "执行器和过程共用一行").toBeLessThan(5);
       expect.soft(reading.openEnd, "全表入口不能脱离表格").toBeLessThanOrEqual(Math.min(reading.tableEnd,reading.columnEnd)+3);
       if (width === 1440) {
-        await expect(activity).toContainText("没有在做的");
         await expect(current).toBeVisible();
         await expect(current).not.toHaveClass(/is-running/);
       }
@@ -180,7 +175,7 @@ for (const width of [390, 1440]) {
       await expect(page.getByText(brief,{exact:true})).toHaveCount(1);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
       if (width===1440) {
-        const editor=page.locator("main textarea:visible").first();
+        const editor=page.locator("main .composer-editor [role=textbox]:visible").first();
         await editor.fill("稍后继续核对");
         await page.setViewportSize({width:1090,height:900});
         await expect(identity).toHaveCount(0);

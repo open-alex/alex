@@ -1,4 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
+import { here, inPanel, openBar } from "./home.js";
 
 test.use({ entry: "domain" });
 
@@ -17,7 +18,7 @@ test("长时间没有新动静的回合在首页和原对话显示相同提示�
     await route.fulfill({ response, json });
   });
   await page.goto("/c");
-  await page.locator("textarea:visible").fill("整理这周的会议记录 [FAKE:SLOW]");
+  await page.locator(".composer-editor [role=textbox]:visible").fill("整理这周的会议记录 [FAKE:SLOW]");
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
   const url = page.url();
@@ -27,8 +28,9 @@ test("长时间没有新动静的回合在首页和原对话显示相同提示�
   await page.goto("/");
   const card = page.locator("[data-task-card]");
   await expect(card.locator("[data-now]")).toHaveText(text);
-  await expect(page.locator("[data-doing-card] [data-pace]")).toHaveText(text);
-  await expect(page.locator("[data-owner-card]").filter({ hasText: text })).toHaveCount(0);
+  await openBar(page);
+  await expect(inPanel(page, "doing")).toContainText(text);
+  await expect(here(page, text), "只在「在做」里，不算等他").toHaveCount(1);
   await capture(page, "turn-delay-home");
   await card.getByRole("link").click();
   await expect(page).toHaveURL(url);

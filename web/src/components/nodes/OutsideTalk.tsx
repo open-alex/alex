@@ -47,7 +47,7 @@ export function OutsideTalk({ s, device }: { s: RegisteredSession; device: strin
   const problem = data?.pages[0]?.problem || s.note;
   const empty = !!data && !words.error && !lines.length && !data.pages[0]?.problem;
   return (
-    <Look shut>
+    <Look>
       <div className="hm-cols">
         <section className="companion-talk-stage hm-talk max-md:[&_.companion-stream-scroll]:px-4!" data-look="prose" data-view="thread" data-backdrop="none" aria-label={t`对话`} style={MEASURE} data-outside-talk={s.id}>
           <Stream place={place}>

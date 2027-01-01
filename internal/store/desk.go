@@ -125,7 +125,8 @@ func (s *Store) migrateDesk(ctx context.Context) error {
    event_id TEXT NOT NULL, part INTEGER NOT NULL, thread_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, goal TEXT NOT NULL,
    seen TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY(event_id,part)
  );
- CREATE INDEX IF NOT EXISTS idx_desk_tasks_thread ON desk_tasks(thread_id);`); err != nil {
+ CREATE INDEX IF NOT EXISTS idx_desk_tasks_thread ON desk_tasks(thread_id);
+ UPDATE desk_remainders SET kind='review', title=trim(substr(title,3)) WHERE closed='' AND kind='pending' AND title LIKE '! _%';`); err != nil {
 		return fmt.Errorf("create the inbox of the desk: %w", err)
 	}
 	return nil
@@ -497,7 +498,9 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
  AND EXISTS(SELECT 1 FROM products WHERE result_id=r.id AND state NOT IN ('dropped','replaced'))
  ORDER BY r.changed_at DESC,r.rowid DESC)
  SELECT r.id,r.title,r.summary,r.thread_id,r.mission_id,r.created_at,r.changed_at,r.guessed,
- p.created_at,p.changed_at,p.thread_id,p.mission_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,p.unchecked,
+ p.created_at,p.changed_at,p.thread_id,p.mission_id,p.message_id,p.kind,p.commit_id,p.state,p.known,p.reason,p.asset_id,p.unchecked,
+ p.commit_id<>'' AND p.repository<>'' AND NOT EXISTS(SELECT 1 FROM product_release_misses WHERE repository=p.repository)
+ AND NOT EXISTS(SELECT 1 FROM products x WHERE x.repository=p.repository AND x.known=1 AND x.state IN ('queued','checking','staging','held','failed','live')),
  p.state='committed' AND EXISTS(SELECT 1 FROM product_release_misses m JOIN json_each(?) t ON t.key=m.board AND t.value=m.tip
  WHERE m.patch_checked=1 AND m.product_id=p.id AND m.commit_id=p.commit_id AND m.node_id=p.node_id AND m.repository=p.repository)
  FROM recent r JOIN products p ON p.result_id=r.id WHERE p.state NOT IN ('replaced','dropped')
@@ -511,7 +514,7 @@ func (s *Store) DeskResults(ctx context.Context, tips map[string]string) ([]Resu
 		var r Result
 		var p Product
 		var created, changed, made, updated string
-		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &created, &changed, &r.Guessed, &made, &updated, &p.Thread, &p.Mission, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Unchecked, &p.Excluded); err != nil {
+		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Thread, &r.Mission, &created, &changed, &r.Guessed, &made, &updated, &p.Thread, &p.Mission, &p.Message, &p.Kind, &p.Commit, &p.State, &p.Known, &p.Reason, &p.Asset, &p.Unchecked, &p.Untracked, &p.Excluded); err != nil {
 			return nil, err
 		}
 		if len(list) == 0 || list[len(list)-1].ID != r.ID {

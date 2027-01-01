@@ -17,7 +17,7 @@ test("历史图片超限后带摘要换新会话，不重发附件", async ({ pa
     device.report(first, "session.completed", {});
     await page.goto("/c/" + first.thread_id);
     await expect(page.locator("[data-talk]")).toContainText("已经核对页眉");
-    await page.locator("main textarea:visible").fill("再看页脚");
+    await page.locator("main .composer-editor [role=textbox]:visible").fill("再看页脚");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     const next = await device.turn();
     device.report(next, "session.started", { cli_session_ref: "original" });

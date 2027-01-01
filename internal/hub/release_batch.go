@@ -27,12 +27,17 @@ func latestLive(b publishingBoard) publishingItem {
 func watchBatches(ctx context.Context, h *Hub) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
+	var looked time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		case <-h.releaseChecks:
+		}
+		if now := h.now(); now.Sub(looked) >= pushedEvery {
+			looked = now
+			lookForPushed(ctx, h)
 		}
 		boards := readBoards(h.cfg.HomeDir)
 		if len(boards) == 0 {

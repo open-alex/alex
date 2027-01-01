@@ -3,7 +3,7 @@ import { test, expect, capture } from "./fixture.js";
 import { answers, within } from "./home.js";
 
 // 交出去的一件事做完了，总台上来一张汇报卡。没改文件、一会儿就答完的，还是平常的样子。
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 async function say(page, text) {
   await box(page).fill(text);
   await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -71,7 +71,7 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
         began(hubHome, 3);
         await page.reload();
         await expect(now).toHaveText("现在在做：先核对第一节。");
-        await expect(page.locator("[data-doing] .hm-task-meta [data-now]")).toHaveText(/^3:\d\d$/);
+        await expect(page.locator("[data-doing] [data-task-card] span.num[data-now]")).toHaveText(/^3:\d\d$/);
         const many = await lines.count();
         job.used("s1", "sed -n 1p 手册", "ok");
         job.writes("第一节对上了，**接着看第二节**。");

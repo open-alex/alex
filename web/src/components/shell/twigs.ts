@@ -102,7 +102,8 @@ export function talkOf(th: ThreadInfo, act: Activity, work?: ProgressSnapshot): 
     : result === "replied" && th.Unread ? STATES.fresh : result === "ended" ? act.note : STATES[result];
   return {
     id: th.ID, title: act.title, mark, note: act.note, waits, status, passive: !!desk && !waits && mark === "failed",
-    failed: result === "failed" && (!mark || mark === "failed"), result, replied,
+    // Agent 为别的对话开的、他没进去说过话的，由开它的那条交代，不算他没做完的。
+    failed: result === "failed" && (!mark || mark === "failed") && (th.begun_by !== "other" || !!th.last_owner_at), result, replied,
     spoken: updated(th.last_owner_at ?? th.CreatedAt),
     unread: !!th.Unread, ...updated(th.UpdatedAt), harness: th.latest_session?.harness, project: th.project, mission: th.MissionID, topic: th.topic, no_matter: th.no_matter,
     device: deviceOf(th), folder: folderOf(th), group: groupOf(th), handover: !!th.latest_session?.session_id && ![th.latest_session.status, th.Status].includes("detached_external"),
@@ -227,4 +228,10 @@ export function when(at: number) {
   const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime()) / 864e5);
   if (days <= 0) return day.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   return days === 1 ? t`昨天` : day.toLocaleDateString(locale, { month: "short", day: "numeric" });
+}
+
+/** 一天以内写过了多久，再早写日子。 */
+export function ago(at: number) {
+  const minutes = Math.floor((Date.now() - at) / 6e4);
+  return minutes < 1 ? t`刚刚` : minutes < 60 ? t`${minutes} 分` : minutes < 1440 ? t`${Math.floor(minutes / 60)} 时` : when(at);
 }

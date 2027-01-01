@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
-import { test, expect, capture, inMenu } from "./fixture.js";
+import { test, expect, capture, go as inApp } from "./fixture.js";
 import { efforts, letGo, models, option, runBy, unfold } from "./home.js";
 
 test.use({ initialPermission: "auto" });
@@ -51,7 +51,7 @@ const asked = args.at(-1);
 
 const headers = { "X-Alex-Web": "1" };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const box = (page) => page.locator("main textarea:visible");
+const box = (page) => page.locator("main .composer-editor [role=textbox]:visible");
 const picker = (page) => page.locator("[data-model-node-trigger]");
 /** 这一句交给谁做。桌面写在输入框边上，手机点开加号看。 */
 async function runsBy(page, by, on = "") {
@@ -118,39 +118,45 @@ function flows(entry, width) {
       await expect(card).toContainText("在 Claude Code 里用不了选的模型");
     });
 
-    test(name("默认模型用不了：没有候补时卡片给走得通的路，有候补就自动换，点名的也换"), async ({ page, request }) => {
+    test(name("默认模型用不了：有候补就自己换它接着做，没有才停下，卡片给走得通的路"), async ({ page, request }) => {
+      const tier = (...candidates) => request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: candidates.map((harness) => ({ harness })), is_default: true } });
+      await tier("cc", "fake");
       await page.goto("/c");
       await say(page, "列一份采购单，用默认的");
       const card = page.locator("[data-model-refused]");
-      await expect(card).toContainText("你的账号用不了 Claude Code 的默认模型，这一轮没有做。");
-      await expect(button(card, "换回默认模型")).toHaveCount(0);
-      await expect(button(card, "到设置里改")).toBeVisible();
-      await capture(page, "default-refused");
-      await button(card, "改用 Fake").click();
-      await expect(box(page)).toHaveValue("列一份采购单，用默认的");
-      expect((await say(page, "列一份采购单，用默认的")).harness).toBe("fake");
       await expect(page.getByText("ack: 列一份采购单，用默认的")).toBeVisible();
+      await expect(card).toContainText("你的账号在 Claude Code 里用不了选的模型。");
+      await expect(card, "已经有人接着做了").not.toContainText("这一轮没有做");
+      await expect(card.getByRole("button", { name: /改用|换回/ }), "已经有人接着做了").toHaveCount(0);
+      await expect(page.getByText(/改由 Fake（local）接着做/)).toBeVisible();
+      await capture(page, "taken-over");
 
-      await request.put("/api/v1/tiers/workhorse", { headers, data: { candidates: [{ harness: "cc" }, { harness: "fake" }], is_default: true } });
+      await tier("cc");
       await page.goto("/c");
       await say(page, "再列一份，用默认的");
-      await expect(page.getByText("ack: 再列一份，用默认的")).toBeVisible();
-      await expect(card).toHaveCount(0);
-
+      await expect(card).toContainText("你的账号用不了 Claude Code 的默认模型，这一轮没有做。");
+      await expect(button(card, "换回默认模型")).toHaveCount(0);
+      await capture(page, "default-refused");
+      const first = page.url();
       await page.goto("/c");
       await runBy(page, { by: "Claude Code" });
       await expect((await models(page)).getByRole("option").first()).toContainText("上次用不了");
       await page.keyboard.press("Escape");
+      // He names it all the same. That one cannot, so the other goes on here as well.
+      await tier("cc", "fake");
       await say(page, "点名再试一次，用默认的");
-      for (const again of [false, true]) {
-        if (again) await page.reload();
-        await expect(page.getByText("ack: 点名再试一次，用默认的")).toBeVisible();
-        await expect(card).toContainText("你的账号在 Claude Code 里用不了选的模型。");
-        await expect(card).not.toContainText("这一轮没有做");
-        await expect(button(card, "到设置里改")).toHaveCount(0);
-        await expect(page.locator("[data-system-notice]").filter({ hasText: /用不了所选的模型，改由 Fake（.+）接着做，想用回 Claude Code 随时可以再选它/ })).toHaveCount(1);
-      }
+      await expect(page.getByText("ack: 点名再试一次，用默认的")).toBeVisible();
+      await expect(page.getByText(/改由 Fake（local）接着做/)).toBeVisible();
+      await expect(card).not.toContainText("这一轮没有做");
       await capture(page, "named-replaced");
+
+      await tier("cc");
+      await page.goto(first);
+      await expect(card.getByRole("link", { name: "到设置里改", exact: true })).toHaveAttribute("href", "/settings?section=executors");
+      await button(card, "改用 Fake").click();
+      await expect(box(page)).toHaveValue("再列一份，用默认的");
+      expect((await say(page, "再列一份，用默认的")).harness).toBe("fake");
+      await expect(page.getByText("ack: 再列一份，用默认的")).toBeVisible();
     });
 
     test(name("只动一项，别的沿用这条对话的"), async ({ page, request }) => {
@@ -207,11 +213,8 @@ function flows(entry, width) {
       }
     });
 
-    const go = async (page, path) => {
-      if (width > 1024) await (await inMenu(page, path)).click();
-      else await page.goto(path); // the phone hides this page's link behind a menu
-      await expect(page).toHaveURL(path);
-    };
+    // the phone hides this page's link behind a menu
+    const go = (page, path) => width > 1024 ? inApp(page, path) : page.goto(path);
 
     test(name("选好执行器去别的页看一眼再回来，还是选好的"), async ({ page }) => {
       await page.goto("/c");
