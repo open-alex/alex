@@ -1,3 +1,4 @@
+import { more, note } from "./knowledge.js";
 import { test, expect, capture } from "./fixture.js";
 
 const config = "/api/v1/channels/feishu/config";
@@ -288,15 +289,14 @@ test.describe("域名入口", () => {
       await page.goto("/settings?section=" + section);
       await reads(page, section);
     }
-    await page.goto("/knowledge");
-    await page.getByText("维护记录", { exact: true }).click();
-    await page.getByText(/^偏好识别/).click();
-    await reads(page, "维护记录");
-    await page.getByRole("button", { name: "新建页面" }).click();
-    await page.getByRole("textbox", { name: "标题" }).fill("临时地址");
-    await page.getByRole("textbox", { name: "知识内容" }).fill("仅在周五有效");
-    await page.getByRole("button", { name: "保存记忆" }).click();
-    await page.getByRole("button", { name: "忘记" }).click();
-    expect.soft((await page.getByRole("dialog").innerText()).split("\n").filter((line) => inside.test(line)), "忘记").toEqual([]);
+    for (const sec of ["talk", "done", "feishu", "daily"]) {
+      await page.goto("/knowledge?view=from&sec=" + sec);
+      await expect(page.getByText("加载中…")).toHaveCount(0);
+      await reads(page, "来源与维护 " + sec);
+    }
+    await note(page, "临时地址", "仅在周五有效");
+    await reads(page, "知识正文");
+    await more(page, "忘记");
+    expect.soft((await page.getByRole("alertdialog").innerText()).split("\n").filter((line) => inside.test(line)), "忘记").toEqual([]);
   });
 });

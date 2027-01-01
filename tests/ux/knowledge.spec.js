@@ -1,5 +1,6 @@
 import { test, expect, capture, settingsSection, handedOver, visit } from "./fixture.js";
 import { notes } from "./tools.js";
+import { body, forget, inList, list, more, note, open, purge, record, source } from "./knowledge.js";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 for (const width of [390, 1440]) {
   test(
@@ -9,110 +10,98 @@ for (const width of [390, 1440]) {
       await page.goto("/");
       await visit(page, "知识库");
       await expect(page).toHaveURL("/knowledge");
-      await button(page, "新建页面").click();
-      await page.getByRole("textbox", { name: "标题" }).fill("团队例会");
-      await page
-        .getByRole("textbox", { name: "知识内容" })
-        .fill("每周五上午十点");
-      await button(page, "保存记忆").click();
-      const open = async () => {
-        if(width===390){
-   const directory=button(page,"目录");
-   const item=page.getByRole("button",{name:/团队例会/});
-   await expect(directory.or(item)).toBeVisible()
-   if(await directory.isVisible()) await directory.click()
-  }
-        await page.getByRole("button", { name: /团队例会/ }).click();
-      };
-      await open();
+      await note(page, "团队例会", "每周五上午十点");
+      await expect(page).toHaveURL(/\/knowledge\/[\w-]+$/);
+      await open(page, /团队例会/);
       await button(page, "纠正").click();
-      await page
-        .getByRole("textbox", { name: "知识内容" })
-        .fill("每周一上午十点");
+      await page.getByRole("textbox", { name: "内容" }).fill("每周一上午十点");
       await button(page, "保存纠正").click();
-      await expect(page.getByRole("status")).toContainText("已纠正");
+      await expect(page.locator(".toast")).toContainText("已纠正");
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(
-        page.getByText("每周一上午十点", { exact: true }),
-      ).toBeVisible();
+      await expect(body(page)).toHaveText("每周一上午十点");
+      // 选中的那条写在地址里，刷新还是它。
       await page.reload();
-      await open();
-      await expect(
-        page.getByText("每周五上午十点", { exact: true }),
-      ).not.toBeVisible();
-      await page.getByText("查看来源与变更历史").click();
-      await expect(
-        page.getByText("每周五上午十点", { exact: true }),
-      ).toBeVisible();
-      await expect(page.getByText(/已替代 · 本人录入/)).toBeVisible();
+      await expect(body(page)).toHaveText("每周一上午十点");
+      await expect(page.getByText("每周五上午十点", { exact: true })).toHaveCount(0);
+      await expect(record(page)).toContainText("本人录入");
+      await button(page, "历史版本").click();
+      const dialog = page.getByRole("dialog", { name: "历史版本" });
+      await expect(dialog.locator("[data-version=old]")).toHaveText("每周五上午十点");
+      await expect(dialog.getByText(/已被替换 · .*本人录入/)).toBeVisible();
+      await dialog.getByRole("button", { name: "关闭" }).or(dialog.getByRole("button", { name: "Close" })).first().click();
       expect(
         await page
           .locator("main")
           .evaluate((e) => e.scrollWidth - e.clientWidth),
       ).toBeLessThanOrEqual(1);
-      await capture(page, "correction");
-      await button(page, "忘记").click();
-      await button(page, "确认忘记").click();
-      await expect(button(page, "撤销忘记")).toBeVisible();
+      await forget(page);
       await page.reload();
       await expect(page.getByText(/每周一上午十点/)).toHaveCount(0);
-      await button(page, "回收区").click();
-      await open();
+      await open(page, /团队例会/, "回收区");
       await button(page, "撤销忘记").click();
-      await button(page, "确认恢复").click();
-      await expect(
-        page.getByText("每周一上午十点", { exact: true }),
-      ).toBeVisible();
+      await expect(body(page)).toHaveText("每周一上午十点");
       await page.goto("/settings?section=scope");
       await page.getByRole("link",{name:"去知识库"}).click();
-      await expect(page).toHaveURL("/knowledge");await open();
-      await expect(
-        page.getByText("每周一上午十点", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByText("每周五上午十点", { exact: true }),
-      ).not.toBeVisible();
+      await expect(page).toHaveURL("/knowledge");
+      await open(page, /团队例会/);
+      await expect(body(page)).toHaveText("每周一上午十点");
+      await expect(page.getByText("每周五上午十点", { exact: true })).toHaveCount(0);
     },
   );
 }
 
-test("维护记录支持增量复查与事项归档开关，刷新回读", async ({ page }) => {
+test("退回旧版本会成为新的一版，中间那版还在", async ({ page }) => {
   await page.goto("/knowledge");
-  await page.getByText("维护记录", { exact: true }).click();
+  await note(page, "值班电话", "先打一号机");
+  await button(page, "纠正").click();
+  await page.getByRole("textbox", { name: "内容" }).fill("先打二号机");
+  await button(page, "保存纠正").click();
+  await expect(body(page)).toHaveText("先打二号机");
+  await more(page, "查看历史版本");
+  await button(page, "退回这一版").click();
+  await expect(body(page)).toHaveText("先打一号机");
+  await expect(record(page)).toContainText("版本3");
+  await button(page, "历史版本").click();
+  await expect(page.locator("[data-version=old]")).toHaveText(["先打二号机", "先打一号机"]);
+});
+
+test("维护记录支持增量复查与事项归档开关，刷新回读", async ({ page }) => {
+  await page.goto("/knowledge?view=from&sec=done");
   const toggle = page.getByRole("switch", { name: "归档新完成事项" });
   await expect(toggle).not.toBeChecked();
   await page.getByText("归档新完成事项", { exact: true }).click();
   await expect(toggle).toBeChecked();
+  await source(page, "日常检查");
+  await expect(page.locator("[data-report=full]")).toHaveCount(1); // 打开归档时先全部核对了一遍
   await button(page, "立即检查").click();
-  await expect(page.getByText(/增量检查/).first()).toBeVisible();
-  await page.reload();
-  await page.getByText("维护记录", { exact: true }).click();
+  await expect(page.locator("[data-report=daily]")).toHaveCount(1);
+  await page.goto("/knowledge?view=from&sec=done");
   await expect(toggle).toBeChecked();
-  await expect(page.getByText("模型用量 0 token")).toBeVisible();
-  await expect(page.getByText(/重建核对通过/)).toBeVisible();
+  await source(page, "日常检查");
+  await expect(page.locator("[data-report=full]")).toContainText("全部核对通过");
+  await expect(page.locator("[data-report=daily]")).toContainText("日常");
+  await expect(record(page)).not.toContainText(/读了 [1-9]/); // 没有用模型
   await capture(page, "patrol");
 });
 
 test("知识到期隔离，清理需要明确确认且撤销入口消失", async ({ page }) => {
   await page.goto("/knowledge");
-  await button(page, "新建页面").click();
-  await page.getByRole("textbox", { name: "标题" }).fill("临时地址");
-  await page.getByRole("textbox", { name: "知识内容" }).fill("仅在周五有效");
-  await button(page, "保存记忆").click();
-  await button(page, "纠正").click();
+  await note(page, "临时地址", "仅在周五有效");
+  await more(page, "更新有效期");
   await page.getByLabel("有效至", { exact: true }).fill("2020-12-21");
-  await button(page, "保存纠正").click();
-  await expect(page.getByText(/有效期已过，不再使用/)).toBeVisible();
-  await button(page, "待核实").click();
-  await button(page, "忘记").click();
-  await button(page, "确认忘记").click();
-  await button(page, "彻底清理").click();
-  await expect(button(page, "确认彻底清理")).toBeDisabled();
-  await page.getByLabel("输入「彻底清理」确认").fill("彻底清理");
-  await button(page, "确认彻底清理").click();
-  await expect(page.getByRole("status")).toContainText("已清理回收区");
-  await button(page, "回收区").click();
-  await expect(page.getByText("暂无可恢复的记录")).toBeVisible();
+  await button(page, "更新").click();
+  await expect(record(page)).toContainText("已过期");
+  await expect(record(page)).toContainText("有效期已过，不再带进对话");
+  await list(page, "待你确认");
+  await expect(record(page)).toContainText("还用得上吗？");
+  await expect(button(page, "更新有效期").first()).toBeVisible();
+  await capture(page, "expired");
+  await button(record(page), "忘记").click();
+  await button(page.getByRole("alertdialog"), "忘记").click();
+  await expect(button(page, "撤销忘记")).toBeVisible();
+  await purge(page);
+  await expect(page.getByText("回收区是空的")).toBeVisible();
+  await expect(button(page, "撤销忘记")).toHaveCount(0);
 });
 
 // A model may write things down for others, but only the owner lets them out.
@@ -129,41 +118,51 @@ for (const [entry, width] of [["local", 1440], ["domain", 390]]) {
         await expect(page).toHaveURL(/\/c\/thr_/);
         await expect.poll(async () => (await (await page.request.get("/api/v1/settings/knowledge", { headers: { "X-Alex-Web": "1" } })).json()).map((d) => d.title)).toContain(title);
       };
-      const article = page.locator("[data-wiki-article]");
-      const question = page.getByRole("group", { name: "能不能对外" });
+      const question = page.locator("[data-slot=card]").filter({ hasText: "同意给群里的人看吗？" });
+      const answer = (name) => button(record(page), name).click();
+      // 手机上先看到清单，点开才是正文。
+      const look = async () => { if (width < 768) await page.locator("main .k-list [data-wish=public]").getByRole("button").first().click(); };
 
       await writes("退款规则", "原路退回，三个工作日到账");
       await page.goto("/");
       await visit(page, "知识库");
-      await expect(article).toContainText("退款规则");
-      await expect(article.getByText("私密", { exact: true })).toBeVisible();
+      await look();
+      await expect(record(page)).toContainText("退款规则");
+      await expect(body(page)).toHaveText("原路退回，三个工作日到账");
       await expect(question).toContainText("现在只有你查得到");
       expect(await page.locator("main").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
       await capture(page, "asks-public");
-      await button(page, "同意对外").click();
-      await expect(page.getByRole("status")).toContainText("已设为可对外");
+      await answer("同意对外");
+      // 放出去之前再看一眼放的是什么。
+      const sure = page.getByRole("alertdialog");
+      await expect(sure).toContainText("原路退回，三个工作日到账");
+      await button(sure, "同意对外").click();
+      await expect(page.locator(".toast")).toContainText("已设为可对外");
       await expect(question).toHaveCount(0);
       await page.reload();
-      await expect(article.getByText("可对外", { exact: true })).toBeVisible();
+      await open(page, "退款规则");
+      await expect(record(page).getByText("可对外", { exact: true })).toBeVisible();
 
       // 同意过的也能收回。
       await capture(page, "public");
-      await button(page, "改回私密").click();
-      await expect(page.getByRole("status")).toContainText("已改回私密");
+      await more(page, "改回私密");
+      await expect(page.locator(".toast")).toContainText("已改回私密");
       await page.reload();
-      await expect(article).toContainText("退款规则");
-      await expect(article.getByText("私密", { exact: true })).toBeVisible();
-      await expect(button(page, "改回私密")).toHaveCount(0);
+      await expect(record(page)).toContainText("退款规则");
+      await expect(record(page).getByText("私密", { exact: true })).toBeVisible();
+      await button(page, "更多操作").click();
+      await expect(page.getByRole("menuitem", { name: "忘记" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "改回私密" })).toHaveCount(0);
 
       await writes("值班表", "周三换班");
       await page.goto("/knowledge");
-      if (await button(page, "去看看").isVisible()) await button(page, "去看看").click();
-      await expect(article).toContainText("值班表");
-      await button(page, "保持私密").click();
+      await look();
+      await expect(record(page)).toContainText("值班表");
+      await answer("保持私密");
       await expect(question).toHaveCount(0);
       await page.reload();
-      await expect(article).toContainText("值班表");
-      await expect(article.getByText("私密", { exact: true })).toBeVisible();
+      await open(page, "值班表");
+      await expect(record(page).getByText("私密", { exact: true })).toBeVisible();
       await expect(button(page, "同意对外")).toHaveCount(0);
     });
   });
@@ -182,31 +181,20 @@ test.describe("从域名进来", () => {
     }
     await page.goto("/");
     await visit(page, "知识库");
-    const article = page.locator("[data-wiki-article]");
-    await expect(article.locator(".wiki-body")).toHaveText(texts[2]);
-    await expect(article).toContainText("版本 3");
-    await article.getByText("查看来源与变更历史").click();
-    await expect(article.locator("details p.whitespace-pre-wrap")).toHaveText([texts[1], texts[0]]);
+    await expect(body(page)).toHaveText(texts[2]);
+    await expect(record(page)).toContainText("版本3");
+    await button(page, "历史版本").click();
+    await expect(page.locator("[data-version=old]")).toHaveText([texts[1], texts[0]]);
     await capture(page, "written-over");
-    await button(page, "忘记").click();
-    await button(page, "确认忘记").click();
-    await expect(button(page, "撤销忘记")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await forget(page);
     expect((await all()).map((d) => d.status)).toEqual(["forgotten"]);
-    await button(page, "彻底清理").click();
-    await page.getByLabel("输入「彻底清理」确认").fill("彻底清理");
-    await button(page, "确认彻底清理").click();
-    await expect(page.getByRole("status")).toContainText("旧版本");
+    await purge(page);
+    await expect(page.locator(".toast")).toContainText("旧版本");
     expect(await all()).toEqual([]);
   });
 
   test("同名记了两条，对话里用最新的一条；忘记它以后用回上一条", async ({ page }) => {
-    const write = async (text) => {
-      await button(page, "新建页面").click();
-      await page.getByRole("textbox", { name: "标题" }).fill("团队例会");
-      await page.getByRole("textbox", { name: "知识内容" }).fill(text);
-      await button(page, "保存记忆").click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-    };
     const brought = async (yes, no) => {
       await page.goto("/c");
       await page.locator("main textarea").fill("团队例会是什么时候？[FAKE:NOTE]");
@@ -223,20 +211,36 @@ test.describe("从域名进来", () => {
     await expect(page.getByRole("status")).toContainText("已保存");
 
     await page.goto("/knowledge");
-    await write("每周五上午十点");
-    await write("每周一上午十点");
+    await note(page, "团队例会", "每周五上午十点");
+    await note(page, "团队例会", "每周一上午十点");
     await brought("每周一上午十点", "每周五上午十点");
 
     await page.goto("/knowledge");
-    await page.getByText("维护记录", { exact: true }).click();
-    await button(page, "立即检查").click();
-    await expect(page.getByText("下列同名记忆内容不同，现在以最新的一条为准。")).toBeVisible();
+    await expect(record(page)).toContainText("没定之前，用最新的一条");
     await capture(page, "same-title");
-    await expect(page.getByText("每周一上午十点", { exact: true })).toBeVisible(); // the latest is the one that is open
-    await button(page, "忘记").click();
-    await button(page, "确认忘记").click();
+    await expect(body(page), "最新的排第一").toHaveText(["每周一上午十点", "每周五上午十点"]);
+    await source(page, "日常检查");
+    await button(page, "立即检查").click();
+    await expect(page.locator("[data-report]").first()).toContainText("冲突 1 组");
+    await page.getByRole("button", { name: "同名但内容不同" }).click();
+    await record(page).locator(".k-sec").filter({ hasText: "每周一上午十点" }).getByRole("button", { name: "忘记" }).click();
+    await button(page.getByRole("alertdialog"), "忘记").click();
     await expect(button(page, "撤销忘记")).toBeVisible();
     await brought("每周五上午十点", "每周一上午十点");
+  });
+
+  test("同名的一次只留最新一条，旧的进回收区", async ({ page }) => {
+    await page.goto("/knowledge");
+    await note(page, "发布时间", "周三下午");
+    await note(page, "发布时间", "周四下午");
+    await list(page, "待你确认");
+    await button(record(page), "保留新的").click();
+    await button(page.getByRole("alertdialog"), "保留新的").click();
+    await expect(page.getByText("没有要你确认的")).toBeVisible();
+    await open(page, "发布时间");
+    await expect(body(page)).toHaveText("周四下午");
+    await expect(inList(page, "发布时间")).toHaveCount(1);
+    await open(page, "发布时间", "回收区");
   });
 });
 
@@ -260,39 +264,52 @@ test.describe("从本人新对话提取", () => {
     await site.restart();
     await page.goto("/");
     await visit(page, "知识库");
-    const open = () => page.getByText("从对话提取", { exact: true }).click();
-    await open();
-    const card = page.locator("main article");
     // 标题和正文里不再有随口的那句，它收在依据里。
-    await expect(card.locator("[data-learning-subject]")).toHaveText(title);
-    await expect(card.getByText(text, { exact: true })).toBeVisible();
-    await expect(card.getByText(/就按图片来吧/)).not.toBeVisible();
-    await card.getByText("依据的原话").click();
-    await expect(card.getByText(/就按图片来吧/)).toBeVisible();
-    await expect(page.getByRole("link", { name: "查看原话" })).toHaveAttribute("href", /reply=msg_/);
-    const search = page.getByLabel("搜索提取记录");
+    await open(page, title);
+    await expect(body(page)).toHaveText(text);
+    await expect(body(page)).not.toContainText("就按图片来吧");
+    await expect(record(page).locator("[data-said]")).toContainText("就按图片来吧");
+    await expect(record(page).getByRole("link", { name: "看原话" })).toHaveAttribute("href", /reply=msg_/);
+    const search = page.getByRole("searchbox", { name: "搜知识、项目或原话" }), card = inList(page, title);
     await search.fill("INVOICE 导出");
     await expect(card).toHaveCount(1);
     await search.fill("invoice 报税");
     await expect(card).toHaveCount(0);
     await search.fill("");
+    // 提取记录里也找得到，能按类型和状态筛。
+    await source(page, "从对话提取");
+    await button(page, "搜索提取记录").click();
+    const dialog = page.getByRole("dialog", { name: "提取记录" }), rows = dialog.locator("[data-extract]");
+    await dialog.getByRole("searchbox").fill("invoice 报税");
+    await expect(dialog).toContainText("没有匹配的提取记录");
+    await dialog.getByRole("searchbox").fill("INVOICE 导出");
+    await expect(rows).toHaveCount(1);
+    await dialog.getByRole("combobox", { name: "状态" }).click();
+    await page.getByRole("option", { name: "已忽略" }).click();
+    await expect(rows).toHaveCount(0);
+    await dialog.getByRole("combobox", { name: "状态" }).click();
+    await page.getByRole("option", { name: "已采用" }).click();
+    await rows.getByRole("button", { name: title, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 860 });
     await button(page, "纠正").click();
-    await page.getByLabel("纠正内容").fill("发票默认导出为 PDF");
+    await page.getByRole("textbox", { name: "内容" }).fill("发票默认导出为 PDF");
     await button(page, "保存纠正").click();
-    await expect(card.getByText("发票默认导出为 PDF", { exact: true })).toBeVisible();
-    await page.getByText("提取设置与用量").click();
+    await expect(body(page)).toHaveText("发票默认导出为 PDF");
+    await expect(record(page), "纠正以前那句还能对照").toContainText(text);
+    await source(page, "从对话提取");
     const on = page.getByRole("switch", { name: "自动提取新对话" });
     await on.click();
-    await expect(page.getByText("已暂停", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-source-state]")).toHaveText("已暂停");
     await capture(page, "learning-mobile");
     await page.reload();
-    await open();
-    await page.getByText("提取设置与用量").click();
     await expect(on).not.toBeChecked();
-    await button(page, "忘记").click();
-    await button(page, "确认忘记关联版本").click();
-    await expect(page.getByText("当前没有匹配的提取记录")).toBeVisible();
+    await open(page, title);
+    await more(page, "忘记");
+    await expect(page.getByRole("alertdialog")).toContainText("原对话保留");
+    await button(page.getByRole("alertdialog"), "忘记").click();
+    await expect(page.getByText("还没有知识")).toBeVisible();
+    expect(await learned(page.request)).toEqual([]);
     expect(await page.locator("main").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
   });
 
@@ -327,10 +344,9 @@ test.describe("从本人新对话提取", () => {
     await active("横向", line);
     await page.goto("/");
     await visit(page, "知识库");
-    await page.getByText("从对话提取", { exact: true }).click();
-    const card = page.locator("main article").filter({ has: page.locator("[data-learning-subject]") });
-    await expect(card.locator("[data-learning-subject]")).toHaveText(title);
-    await expect(card.getByRole("link", { name: "查看原话" })).toHaveAttribute("href", new RegExp("/c/" + source + "\\?reply=msg_"));
+    await open(page, title);
+    await expect(record(page)).toContainText("「库房」里的对话");
+    await expect(record(page).getByRole("link", { name: "看原话" })).toHaveAttribute("href", new RegExp("/c/" + source + "\\?reply=msg_"));
     await capture(page, "learned-subject");
     const delivered = async (project, yes, no) => {
       const target = await filed(project, "开始核对 [FAKE:SAY:就绪]");
