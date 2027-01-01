@@ -1,12 +1,16 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/open-alex/alex/internal/domain"
@@ -26,6 +30,8 @@ const (
 	resultFailed = "failed" // it did not go live, and nobody is at it
 	resultIdle   = "idle"   // he set it up, and nothing has come of it
 	resultDone   = "done"
+
+	latestMade = 6 // so many of what was made are on the progress page
 )
 
 type resultView struct {
@@ -34,6 +40,55 @@ type resultView struct {
 	State  string               `json:"state"`
 	Detail string               `json:"detail,omitempty"` // what it waits for, or what its conversation is at
 	Beside []store.ResultThread `json:"beside,omitempty"` // other results of the same conversations
+	Before *store.ResultThread  `json:"before,omitempty"` // the ones next to it in the list
+	After  *store.ResultThread  `json:"after,omitempty"`
+}
+
+// listedProduct is what a list shows of a product. The rest is for the page of its result.
+type listedProduct struct {
+	Kind    string `json:"kind"`
+	Title   string `json:"title"`
+	Note    string `json:"note,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	Added   int    `json:"added,omitempty"`
+	Removed int    `json:"removed,omitempty"`
+	Asset   string `json:"asset_id,omitempty"`
+	Before  string `json:"before_asset_id,omitempty"`
+	Media   string `json:"content_type,omitempty"`
+	State   string `json:"state"`
+}
+
+type listedResult struct {
+	resultView
+	Products []listedProduct `json:"products"`
+}
+
+type resultGroup struct {
+	State string `json:"state"`
+	Count int    `json:"count"`
+}
+
+type resultList struct {
+	Results []listedResult `json:"results"` // the latest first
+	Groups  []resultGroup  `json:"groups"`  // how many fit, in the order he reads them
+	Made    int            `json:"made"`    // how many have come to an end with something to look at
+}
+
+// resultAsk says which ones a page needs. Without anything it is all of them.
+type resultAsk struct {
+	words    string
+	limit    int              // so many from the top, as he reads them
+	mission  domain.MissionID // what its conversations made
+	progress bool             // what the progress page has rows for
+}
+
+// readsFirst is the order of the groups: what needs him is on top, what is done at the end.
+var readsFirst = []string{resultOwner, resultDoing, resultFailed, resultIdle, resultDone}
+
+func asHeReads(list []resultView) []resultView {
+	return slices.SortedStableFunc(slices.Values(list), func(a, b resultView) int {
+		return cmp.Compare(slices.Index(readsFirst, a.State), slices.Index(readsFirst, b.State))
+	})
 }
 
 // resultStanding is how far a result is. lane tells what a conversation is doing, and only the
@@ -74,20 +129,22 @@ func resultStanding(r store.Result, lane map[domain.ThreadID]ProgressItem, at ma
 	case failed:
 		return resultFailed, ""
 	}
-	if len(r.Products) == 0 && !r.Reached {
+	if !r.Made && !r.Reached {
 		return resultIdle, ""
 	}
 	return resultDone, ""
 }
 
-func resultViews(ctx context.Context, h *Hub, id string) ([]resultView, error) {
-	list, err := h.store.Results(ctx, "")
+// resultOutlines tells how far each of them is, the latest first. That takes all of them:
+// which one a conversation is at depends on the others, and so does what is on top.
+func resultOutlines(ctx context.Context, h *Hub) ([]resultView, Progress, error) {
+	list, err := h.store.ResultOutlines(ctx)
 	if err != nil {
-		return nil, err
+		return nil, Progress{}, err
 	}
 	p, err := h.progress(ctx)
 	if err != nil {
-		return nil, err
+		return nil, p, err
 	}
 	lane := map[domain.ThreadID]ProgressItem{}
 	for _, one := range []struct {
@@ -109,36 +166,153 @@ func resultViews(ctx context.Context, h *Hub, id string) ([]resultView, error) {
 			}
 		}
 	}
-	var ids []domain.MissionID
-	for _, r := range list {
-		if mid := resultMission(r); mid != "" && (id == "" || r.ID == id) {
-			ids = append(ids, mid)
-		}
+	out := make([]resultView, len(list))
+	for i, r := range list {
+		out[i].Result = r
+		out[i].State, out[i].Detail = resultStanding(r, lane, at)
 	}
-	views, err := milestoneViews(ctx, h, ids)
+	return out, p, nil
+}
+
+// wholeResults reads what the outlines leave out.
+func wholeResults(ctx context.Context, h *Hub, list []resultView) ([]resultView, error) {
+	known := map[string]resultView{}
+	for _, v := range list {
+		known[v.ID] = v
+	}
+	whole, err := h.store.Results(ctx, slices.Collect(maps.Keys(known))...)
 	if err != nil {
 		return nil, err
 	}
-	if id == "" {
-		for _, v := range views {
-			v.Items = nil
+	var goals []domain.MissionID
+	for _, r := range whole {
+		if mid := resultMission(r); mid != "" {
+			goals = append(goals, mid)
 		}
 	}
-	out := []resultView{}
-	for _, r := range list {
-		if id != "" && r.ID != id || id == "" && r.Closed == store.ResultDropped {
-			continue
-		}
-		v := resultView{Result: r, reviewNote: resultNote(r, views)}
-		v.State, v.Detail = resultStanding(r, lane, at)
-		if id == "" { // the names of all files are for its own page
-			for i := range v.Products {
-				v.Products[i].Files = nil
+	views, err := milestoneViews(ctx, h, goals)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]resultView, len(whole))
+	for i, r := range whole {
+		out[i] = known[r.ID]
+		out[i].Result, out[i].reviewNote = r, resultNote(r, views)
+	}
+	return out, nil
+}
+
+// listResults finds the ones that a page needs by their outlines, and reads only those whole.
+func listResults(ctx context.Context, h *Hub, ask resultAsk) (resultList, error) {
+	out := resultList{Results: []listedResult{}, Groups: []resultGroup{}}
+	list, p, err := resultOutlines(ctx, h)
+	if err != nil {
+		return out, err
+	}
+	fits := func(resultView) bool { return true }
+	switch {
+	case ask.words != "":
+		var with map[string]bool
+		with, err = h.store.ResultsWith(ctx, ask.words)
+		fits = func(r resultView) bool { return with[r.ID] }
+	case ask.mission != "":
+		var of map[string][]domain.ThreadID
+		var in []domain.Thread
+		if in, err = h.store.ListMissionThreads(ctx, ask.mission); err == nil {
+			var threads []domain.ThreadID
+			for _, t := range in {
+				threads = append(threads, t.ID)
 			}
-		} else if v.Beside, err = h.store.ResultsBeside(ctx, id); err != nil {
-			return nil, err
+			of, err = h.store.ResultsIn(ctx, threads)
 		}
-		out = append(out, v)
+		fits = func(r resultView) bool { return r.Made && of[r.ID] != nil }
+	case ask.progress && readDesk(ctx, h).On: // the desk has a row for each of these
+		var on []store.Result
+		on, err = h.store.DeskResults(ctx, nil)
+		fits = func(r resultView) bool {
+			return slices.ContainsFunc(on, func(o store.Result) bool { return o.ID == r.ID })
+		}
+	case ask.progress: // the latest that came to an end, and one for each conversation that needs no row of its own then
+		var threads []domain.ThreadID
+		for _, it := range slices.Concat(p.Done, p.Replied, p.Idle) {
+			threads = append(threads, it.Thread)
+		}
+		var of map[string][]domain.ThreadID
+		of, err = h.store.ResultsIn(ctx, threads)
+		stands := map[domain.ThreadID]bool{}
+		fits = func(r resultView) bool {
+			if !r.Made || r.State != resultDone && r.State != resultFailed {
+				return false
+			}
+			out.Made++
+			fit := out.Made <= latestMade
+			for _, t := range of[r.ID] {
+				fit = fit || !stands[t]
+				stands[t] = true
+			}
+			return fit
+		}
+	}
+	if err != nil {
+		return out, err
+	}
+	list = slices.DeleteFunc(list, func(r resultView) bool { return r.Closed == store.ResultDropped || !fits(r) })
+	count := map[string]int{}
+	for _, r := range list {
+		count[r.State]++
+	}
+	for _, state := range readsFirst {
+		if count[state] > 0 {
+			out.Groups = append(out.Groups, resultGroup{state, count[state]})
+		}
+	}
+	if ask.limit > 0 && len(list) > ask.limit {
+		list = asHeReads(list)[:ask.limit]
+	}
+	whole, err := wholeResults(ctx, h, list)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range whole {
+		if r.Standards != nil {
+			r.Standards.Items = nil
+		}
+		row := listedResult{r, []listedProduct{}}
+		for _, p := range r.Products {
+			row.Products = append(row.Products, listedProduct{p.Kind, p.Title, p.Note, p.Commit, p.Added, p.Removed, p.Asset, p.Before, p.Media, p.State})
+		}
+		out.Results = append(out.Results, row)
+	}
+	return out, nil
+}
+
+// oneResult is what its own page shows.
+func oneResult(ctx context.Context, h *Hub, id string) (out resultView, err error) {
+	list, _, err := resultOutlines(ctx, h)
+	if err != nil {
+		return out, err
+	}
+	i := slices.IndexFunc(list, func(r resultView) bool { return r.ID == id })
+	if i < 0 {
+		return out, store.ErrNoResult
+	}
+	one, err := wholeResults(ctx, h, list[i:i+1])
+	if err != nil || len(one) == 0 {
+		return out, cmp.Or(err, store.ErrNoResult)
+	}
+	out = one[0]
+	if out.Beside, err = h.store.ResultsBeside(ctx, id); err != nil {
+		return out, err
+	}
+	list = asHeReads(slices.DeleteFunc(list, func(r resultView) bool { return r.Closed == store.ResultDropped }))
+	next := func(i int) *store.ResultThread {
+		if i < 0 || i >= len(list) {
+			return nil
+		}
+		return &store.ResultThread{ID: domain.ThreadID(list[i].ID), Title: list[i].Title}
+	}
+	if i = slices.IndexFunc(list, func(r resultView) bool { return r.ID == id }); i >= 0 {
+		out.Before, out.After = next(i-1), next(i+1)
 	}
 	return out, nil
 }
@@ -165,18 +339,16 @@ func resultRoutes(h *Hub, mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("GET /api/v1/results", his(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		list, err := resultViews(r.Context(), h, "")
-		return map[string]any{"results": list}, err
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		return listResults(r.Context(), h, resultAsk{strings.TrimSpace(q.Get("q")), limit, domain.MissionID(q.Get("mission")), q.Get("for") == "progress"})
+	}))
+	mux.HandleFunc("GET /api/v1/results/count", his(func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		n, err := h.store.CountResults(r.Context())
+		return map[string]int{"count": n}, err
 	}))
 	mux.HandleFunc("GET /api/v1/results/{id}", his(func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		list, err := resultViews(r.Context(), h, r.PathValue("id"))
-		if err == nil && len(list) == 0 {
-			err = store.ErrNoResult
-		}
-		if err != nil {
-			return nil, err
-		}
-		return list[0], nil
+		return oneResult(r.Context(), h, r.PathValue("id"))
 	}))
 	mux.HandleFunc("POST /api/v1/results/{result}", his(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var q struct {

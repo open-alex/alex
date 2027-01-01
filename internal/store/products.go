@@ -177,12 +177,12 @@ func (s *Store) WaitedCommit(ctx context.Context, p Product) error {
 
 // ProductsIn lists what a conversation has made, the latest first.
 func (s *Store) ProductsIn(ctx context.Context, tid domain.ThreadID) ([]Product, error) {
-	return s.products(ctx, `WHERE thread_id=?`, tid)
+	return s.products(ctx, productFields, `WHERE thread_id=?`, tid)
 }
 
 // GetProduct reads one that belongs to him.
 func (s *Store) GetProduct(ctx context.Context, id string) (Product, error) {
-	list, err := s.products(ctx, `WHERE id=? AND thread_id IN (SELECT id FROM threads t WHERE `+hisOwn+`)`, id)
+	list, err := s.products(ctx, productFields, `WHERE id=? AND thread_id IN (SELECT id FROM threads t WHERE `+hisOwn+`)`, id)
 	if err == nil && len(list) == 0 {
 		err = sql.ErrNoRows
 	}
@@ -192,8 +192,8 @@ func (s *Store) GetProduct(ctx context.Context, id string) (Product, error) {
 	return list[0], nil
 }
 
-func (s *Store) products(ctx context.Context, where string, args ...any) ([]Product, error) {
-	rows, err := s.reader.QueryContext(ctx, `SELECT `+productFields+` FROM products `+where+` ORDER BY state IN ('replaced','dropped'),changed_at DESC,rowid DESC LIMIT 2000`, args...)
+func (s *Store) products(ctx context.Context, fields, where string, args ...any) ([]Product, error) {
+	rows, err := s.reader.QueryContext(ctx, `SELECT `+fields+` FROM products `+where+` ORDER BY state IN ('replaced','dropped'),changed_at DESC,rowid DESC`, args...)
 	if err != nil {
 		return nil, err
 	}

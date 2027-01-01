@@ -11865,7 +11865,7 @@ msgstr "查看例外"
 
 #. placeholder {0}: all.length
 #. placeholder {0}: idle.length
-#. placeholder {0}: made.length
+#. placeholder {0}: list.made
 #: src/components/home/Side.tsx
 #: src/components/home/TaskPane.tsx
 #: src/pages/DeskProgress.tsx
@@ -12480,6 +12480,7 @@ msgid "正在执行 {step}"
 msgstr "正在执行 {step}"
 
 #: src/components/chat/MentionList.tsx
+#: src/pages/ResultsPage.tsx
 msgid "正在找…"
 msgstr "正在找…"
 

@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useRoute } from "wouter";
 import { api, type ThreadFilter, type ThreadInfo, type ThreadPage } from "@/api/client";
+import { useSettled } from "@/lib/useSettled";
 import { useWorkStatus } from "@/lib/workStatus";
 import { threadActivity } from "./threadActivity";
 
@@ -82,14 +83,4 @@ export function useThreadList(query: string, { node = "", archived = false, grou
   }, [list.rows, list.total, found.rows, found.total, found.more, progress, words, asked, home]);
   const source = asked ? found : list;
   return { ...source, ...read, words, asked, current: source.current && asked === words };
-}
-
-/** 停下来不打字了才算数，免得每个字都去问一遍。 */
-function useSettled(words: string): string {
-  const [settled, setSettled] = useState(words);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(words), words ? 160 : 0);
-    return () => window.clearTimeout(timer);
-  }, [words]);
-  return words && settled;
 }
