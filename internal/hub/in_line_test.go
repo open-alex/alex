@@ -185,7 +185,7 @@ func TestThePageOfWhatWasOnlyAnsweredSaysSo(t *testing.T) {
 	for _, tc := range []struct {
 		words, edit, ended string
 		verified           bool
-	}{{words: question, ended: "已回复，结果在原对话里。"}, {words: "给登录页加验证码", edit: "码", verified: true}} {
+	}{{words: question, ended: "已回复。"}, {words: "给登录页加验证码", edit: "码", verified: true}} {
 		s := newSite(t)
 		_, mid, turn := s.lined(tc.words, nil, nil)
 		if tc.edit != "" {

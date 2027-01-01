@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
-import { fillLocalSlots, more, toTerminal, waits } from "./home.js";
+import { fillLocalSlots, more, toTerminal, waits, info } from "./home.js";
 
 const id = "0b7a51c6-6f0e-4d7b-9d0c-1f2e3d4c5b6a";
 
@@ -69,10 +69,11 @@ async function written(page, request, hubHome) {
 }
 
 async function commandOnPage(page) {
-  await more(page, "辅助信息与工程详情");
-  const title = page.getByText("终端接管命令", { exact: true });
-  await title.scrollIntoViewIfNeeded();
-  return (await title.locator("..").locator("pre").first().innerText()).trim();
+  const side = await info(page), part = side.getByRole("button", { name: /^终端接管命令/ });
+  if ((await part.getAttribute("aria-expanded")) !== "true") await part.click();
+  const command = side.locator("pre").first();
+  await command.scrollIntoViewIfNeeded();
+  return (await command.innerText()).trim();
 }
 
 // A terminal of its own: another directory, and nothing the service was started with.
@@ -176,7 +177,8 @@ for (const width of [390, 1440]) {
     await expect(card.getByRole("status")).toHaveText("正在停止。停下以后，这里给出终端命令。");
     await expect(card).not.toContainText("node resume");
     await capture(page, "stopping");
-    await more(page, "辅助信息与工程详情");
+    const side = await info(page);
+    await side.getByRole("button", { name: /^终端接管命令/ }).click();
     await expect(page.getByText("停下以后，这里给出终端命令。")).toHaveCount(2);
     await expect(page.locator("pre").filter({ hasText: "node resume" })).toHaveCount(0);
     await writeFile(join(hubHome, "work", "let-go"), "");

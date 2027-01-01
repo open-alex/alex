@@ -25,10 +25,8 @@ html[data-carrying] { user-select: none; -webkit-user-select: none; cursor: grab
 @media (prefers-reduced-motion: reduce) { .sh-pane > .sh-aim { transition: none; } }
 /* 窄的一格里，顶上那条先让出说明文字，图标都还在。 */
 @container pane (max-width: 720px) {
-  .look .hm-bar > :is(.hm-on, .hm-toks) { display: none; }
-  .look .hm-bar .hm-lbl { display: none; }
+  .look .hm-bar > :is(.hm-on) { display: none; }
 }
 /* 旁边那一栏平时在宽窗口里和对话并排，一格里没有这么宽，照窄窗口盖住这一格。 */
-.sh-panes:not([data-panes="1"]) .look .hm-drawer { position: absolute; flex: none; border-left: 0; }
 .look .hm-aside { flex: none; padding: 1px 7px; border-radius: 6px; background: var(--hover-strong); color: var(--secondary); font-size: var(--text-caption); }
 .look .tab[data-mate] .tab-content { box-shadow: inset 0 0 0 1px var(--hairline); }

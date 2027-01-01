@@ -163,6 +163,8 @@ export function useTabs(talks: Talk[]) {
     const i = tabs.findIndex((tab) => tab.key === at?.key), here = !!at && gone.includes(at.key);
     remember([...undoable, { before: tabs, gone, at: here ? tabs[i]!.path : undefined }].slice(-UNDO));
     setOpened(left);
+    // The strip stands only over conversations. When this leads to the desk it is gone before it would have kept this.
+    localStorage.setItem(KEPT, JSON.stringify(left));
     const stays = dropPanes(gone);
     if (here) navigate(stays ?? (tabs.slice(i).find((tab) => left.includes(tab)) ?? tabs.slice(0, i).reverse().find((tab) => left.includes(tab)))?.path ?? HOME);
   };

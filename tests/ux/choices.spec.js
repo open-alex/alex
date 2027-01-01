@@ -1,6 +1,6 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
-import { count, enter, mine, openBar, settled } from "./home.js";
+import { count, enter, mine, openBar, panel, settled, shutBar, unfoldHere } from "./home.js";
 import { choose, inGroup, nextStep, openedItem } from "./items.js";
 
 // 拿不准的时候问他选哪个做法。「等你」、首页的线上、对话页三处都能选，选了一处，另外两处都收起，那条对话接着做。
@@ -11,19 +11,22 @@ const WAYS = [
   { name: "不发了", result: "撤掉已经写好的入口" },
 ];
 const asksHim = (text, question = QUESTION, options = WAYS) => `${text} [FAKE:TOOL:alex_ask_owner:${JSON.stringify({ question, options, recommended: options[1].name })}]`;
-const row = (page) => page.locator("[data-owner-card] [data-choice]");
+const row = (page) => page.locator("[data-next] [data-choice]");
 const card = (page) => page.locator("section[data-choice]");
 const over = (page) => page.locator("p[data-choice]");
 const way = (box, name) => box.getByRole("button", { name: new RegExp("^" + name) });
 const narrow = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-/** 只有卡片外面一层框，选项靠底色和卡片分开。 */
+/** 框只有卡片外面那一层，暗色靠底色和页面分开；选项靠底色和卡片分开。 */
 async function oneFrame(page) {
-  const look = await card(page).evaluate((el) => {
-    const css = (n) => getComputedStyle(n), clear = "rgba(0, 0, 0, 0)";
+  const look = await card(page).locator("[data-slot=card]").evaluate((el) => {
+    const css = (n) => getComputedStyle(n), clear = "rgba(0, 0, 0, 0)", own = css(el).backgroundColor;
+    const framed = (n) => css(n).boxShadow !== "none" || (parseFloat(css(n).borderLeftWidth) > 0 && css(n).borderLeftColor !== clear);
+    let ground = el.parentElement;
+    while (ground.parentElement && css(ground).backgroundColor === clear) ground = ground.parentElement;
     return {
-      own: parseFloat(css(el).borderLeftWidth) > 0,
-      inside: [...el.querySelectorAll("*")].filter((n) => css(n).boxShadow !== "none" || (parseFloat(css(n).borderLeftWidth) > 0 && css(n).borderLeftColor !== clear)).map((n) => n.className),
-      flat: [...el.querySelectorAll(".hm-way")].filter((n) => [clear, css(el).backgroundColor].includes(css(n).backgroundColor)).length,
+      own: framed(el) || ![clear, css(ground).backgroundColor].includes(own),
+      inside: [...el.querySelectorAll("*")].filter(framed).map((n) => n.className),
+      flat: [...el.querySelectorAll(".hm-way")].filter((n) => [clear, own].includes(css(n).backgroundColor)).length,
     };
   });
   expect(look).toEqual({ own: true, inside: [], flat: 0 });
@@ -37,8 +40,8 @@ async function focusShows(page) {
     if (i) await page.keyboard.press("Tab");
     else { await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab"); }
     await expect(all.nth(i)).toBeFocused();
-    const ring = await all.nth(i).evaluate((el) => { const css = getComputedStyle(el); return [css.outlineStyle, parseFloat(css.outlineWidth)]; });
-    expect(ring).toEqual(["solid", 2]);
+    // 圈画成外面 3px 的一圈影，不是全透明的。
+    await expect.poll(() => all.nth(i).evaluate((el) => getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).some((s) => /0px 0px 0px 3px/.test(s) && !/rgba\([^)]*, 0\)/.test(s)))).toBe(true);
     if (i === 1) await capture(page, "focus");
   }
   await page.evaluate(() => document.activeElement.blur());
@@ -79,23 +82,26 @@ for (const [width, theme] of [[1440, "light"], [1066, "dark"], [390, "light"], [
       await ask(page);
       await expect(card(page)).toContainText(QUESTION);
       for (const { name, result } of WAYS) await expect(way(card(page), name)).toContainText(result);
-      await expect(card(page).locator(".hm-tag"), "只标他推荐的那个").toHaveCount(1);
-      await expect(way(card(page), "先发一版").locator(".hm-tag")).toHaveText("推荐");
-      await expect(count(page, "owner")).toContainText("1");
+      await expect(card(page).getByText("推荐", { exact: true }), "只标他推荐的那个").toHaveCount(1);
+      await expect(way(card(page), "先发一版").getByText("推荐", { exact: true })).toBeVisible();
+      await expect(count(page, "needs")).toContainText("1");
       await checkCardWidth(card(page), "line");
       await oneFrame(page);
       await capture(page, "line");
       await focusShows(page);
 
       await openBar(page);
+      await unfoldHere(page);
       await expect(row(page)).toContainText(QUESTION);
+      for (const { name, result } of WAYS) await expect(row(page).getByRole("radio", { name: new RegExp("^" + name) })).toHaveAccessibleName(new RegExp(result));
+      await expect(row(page).getByText("推荐", { exact: true }), "只标他推荐的那个").toHaveCount(1);
       await expect(row(page), "不是要他批准").not.toContainText("批准");
       await capture(page, "waits");
-      await way(row(page), "先发一版").click();
-      await expect(row(page).or(page.locator("[data-owner-card] [role=status]")).first()).toContainText(/选了「先发一版」|照「先发一版」/);
+      await choose(row(page), "先发一版");
+      await expect(row(page).or(panel(page).getByRole("status")).first()).toContainText(/选了「先发一版」|照「先发一版」/);
       await capture(page, "picked");
-      await expect(count(page, "owner")).toHaveCount(0);
-      if (width < 768) await page.keyboard.press("Escape");
+      await expect(count(page, "needs")).toHaveCount(0);
+      await shutBar(page);
 
       await expect(card(page)).toHaveCount(0);
       await expect(over(page)).toContainText("已选择");
@@ -144,7 +150,7 @@ test.describe("本机入口", () => {
       await way(box(page), "先放着").click();
       await expect(over(page)).toContainText("你先放着了");
       await expect(row(page)).toHaveCount(0);
-      await expect(count(page, "owner")).toHaveCount(0);
+      await expect(count(page, "needs")).toHaveCount(0);
       const { rows } = await (await request.get("/api/v1/timeline?limit=20")).json();
       expect(rows.filter((r) => r.kind === "said")).toHaveLength(1);
     });
@@ -209,7 +215,8 @@ test.describe("本机入口", () => {
     // 提示自己不能把卡再推一下，不然读完提示正要按，又不算了。
     const spots = () => card(page).evaluate((el) => [el, ...el.querySelectorAll("button")].map((x) => x.getBoundingClientRect()).map((at) => [at.x, at.width, at.height].map(Math.round)));
     const told = await spots();
-    expect(told.at(-1)[0], "「先放着」和上面几个左边对齐").toBe(told[1][0]);
+    const words = await card(page).getByRole("button", { name: "先放着" }).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return Math.round(r.getBoundingClientRect().x); });
+    expect(words, "「先放着」的字和上面几个左边对齐").toBe(told[1][0]);
     await expect(early).toHaveCount(0);
     expect(await spots(), "提示不占地方").toEqual(told);
     await expect(it).not.toHaveAttribute("aria-disabled");
@@ -258,8 +265,8 @@ test.describe("本机入口", () => {
     await expect(it).toContainText("今天能用，大文件要等下周");
     await capture(page, "progress");
     await choose(it, "不发了");
-    await expect(page.getByRole("status").filter({ hasText: "照「不发了」接着做" })).toBeVisible();
-    await expect(it).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByText("照「不发了」接着做").first()).toBeVisible();
+    await expect(it.getByRole("radio")).toHaveCount(0, { timeout: 10_000 });
     await page.goto("/");
     await expect(mine(page, "选了「不发了」")).toBeVisible();
     expect(await heard(request)).toContain("他点的是「不发了」，后果是：撤掉已经写好的入口");

@@ -1110,13 +1110,13 @@ test("只有进度没读到，顶上写明停在几点；还没读到过的，�
   await expect(stale).toHaveCount(0, { timeout: 30000 });
 });
 
-test("首页断开后，右上角写连不上、进度变灰，不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
+test("首页断开后，左栏最下面写连不上、进度变灰，不再写成此刻的样子；没读到过的写没读到、给重试；接上自己读回来", async ({ page, site }) => {
   test.setTimeout(60000);
   await page.goto(site.origin + "/");
   await login(page, site);
   await waitLive(site);
   await site.say("", "整理值班手册 [FAKE:SLOW]");
-  const now = page.locator(".sh-frame .topbar .host-chip");
+  const now = page.locator(".sb .hm-now");
   const strip = page.locator("[data-work-panel]");
   const device = page.locator("[data-doing] [data-live-activity-header]");
   await expect(count(page, "doing")).toHaveText(tally("在做", 1));
@@ -1126,10 +1126,9 @@ test("首页断开后，右上角写连不上、进度变灰，不再写成此�
   cutOff(site);
   await expect(lost(page)).toBeVisible({ timeout: 5000 });
   await expect(now).toHaveText("连不上");
-  for (const old of [strip, device]) {
-    await expect(old).toHaveCSS("filter", "grayscale(1)");
-    await expect(old).toHaveCSS("opacity", "0.55");
-  }
+  await expect(device).toHaveCSS("filter", "grayscale(1)");
+  await expect(device).toHaveCSS("opacity", "0.55");
+  await expect(strip).toHaveCSS("filter", "grayscale(1)");
   await expect(page.getByText("读取失败，可重试")).toHaveCount(0);
   await shot(page, "home-cut");
   site.refuse = false;

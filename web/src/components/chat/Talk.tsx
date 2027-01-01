@@ -31,7 +31,8 @@ import { useWorkOpen } from "@/components/chat/useWorkOpen";
 import { Copy, SaidBubble, Tool } from "@/components/home/Bubble";
 import { Compacted } from "@/components/home/Compacted";
 import { Clock } from "@/components/home/Clock";
-import { Failed } from "@/components/home/Failed";
+import { Failed, SignInThere, Small } from "@/components/home/Failed";
+import { Button } from "@/components/kit/button";
 import { Line } from "@/components/home/Line";
 import { MoveMenu } from "@/components/home/MoveMenu";
 import { Needs } from "@/components/home/Need";
@@ -57,6 +58,8 @@ import { routedBy } from "@/lib/routes";
 export interface TalkHandle {
   /** 他刚说了一句，不管正翻到哪儿，都回到最下面。 */
   toEnd: () => void;
+  /** To one line of it. */
+  to: (message: string) => void;
 }
 
 type ThreadDetail = Awaited<ReturnType<typeof api.threadDetail>>;
@@ -150,7 +153,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const found = turned ? "" : reply;
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
   const { pane, toEnd, toLine, look } = place;
-  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
+  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true), to: (id) => toLine(id, 16, true) }));
 
   const markers = useMemo(() => msgs.map((m) => ({ id: m.ID, at: m.CreatedAt })), [msgs]);
   const draft = useDraftPlace(live.stream, detail.cuts, markers), writing = useLive(live.stream, (now) => !!now.liveDraft);
@@ -342,15 +345,18 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
         );
       }
       const stop = detail.stops?.[m.ID];
-      if (stop?.wait) return <Failed data-stopped="" title={stop.why} raw={stop.detail} icon="clock" muted acts={<NoNeed thread={id} turn={stop.wait} />} />;
+      if (stop?.wait) return <Failed data-stopped="" title={stop.why} raw={stop.detail} muted acts={<NoNeed thread={id} turn={stop.wait} />} />;
+      const stood = msgs.slice(0, msgs.indexOf(m) + 1).filter((x) => x.SenderType !== "user" && x.SenderType !== "pending");
+      const other = [...stood].reverse().findIndex((x) => detail.stops?.[x.ID]?.why !== stop?.why), times = other < 0 ? stood.length : other;
       if (stop)
         return (
-          <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
+          <Failed data-stopped="" title={t`没做完：${stop.why}`} next={stop.next && `${times > 1 ? t`连着 ${times} 次停在这里。` : ""}${stop.next}。`} raw={stop.open ? undefined : stop.detail} muted={!stop.next}
             acts={stop.next && <>
-              {stop.fresh_session && <button type="button" className="btn sm primary" disabled={!onGoOn} onClick={onGoOn}>{t`换新会话接着做`}</button>}
-              <button type="button" className="btn sm" onClick={() => onPutBack(m)}>{t`放回输入框`}</button>
+              {stop.sign_in && <SignInThere thread={id} />}
+              {stop.fresh_session && <Button variant="primary" disabled={!onGoOn} onClick={onGoOn}>{t`换新会话接着做`}</Button>}
+              <Button onClick={() => onPutBack(m)}>{t`放回输入框`}</Button>
             </>}>
-            {stop.open && <p>{stop.detail}</p>}
+            {stop.open && <Small>{stop.detail}</Small>}
           </Failed>
         );
       // What came of a change links to its goal. Other notices may quote raw output.
@@ -532,8 +538,8 @@ export function Doing({ turn, watched, session, source, since, steps, live, from
           {!held && took && <Clock since={since} className="hm-clock num" />}
           {!worked && source}
           <span className="ax-now-acts">
-            {still && onAgain && <button type="button" className="btn xs ghost" onClick={onAgain}>{t`停下重试`}</button>}
-            {onStop && <button type="button" className="btn xs ghost hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></button>}
+            {still && onAgain && <Button variant="ghost" size="xs" onClick={onAgain}>{t`停下重试`}</Button>}
+            {onStop && <Button variant="ghost" size="xs" className="hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></Button>}
           </span>
         </div>
       )}

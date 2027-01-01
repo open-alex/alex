@@ -1,4 +1,5 @@
 import { test as base, expect, capture } from "./fixture.js";
+import { changes } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -62,7 +63,7 @@ const button = (p, name) => p.getByRole("button", { name, exact: true });
 async function changesTab(page, thread) {
   await page.goto("/c/" + thread);
   await expect(page.getByText("改好了").first()).toBeVisible();
-  await page.locator("[data-tab-diff]").click();
+  await changes(page);
   const panel = page.locator("[data-diff-tab-panel]");
   await expect(panel.getByRole("button", { name: /calc\.go/ })).toBeVisible();
   return panel;

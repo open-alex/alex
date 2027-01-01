@@ -1,7 +1,7 @@
 import { connect, pair } from "./device.js";
 import { feishuTown, ownerInFeishu } from "./feishu-town.js";
 import { test, expect, capture, visit } from "./fixture.js";
-import { answers, count, mine, openBar, place, runBy, settled } from "./home.js";
+import { answers, count, here, inPanel, mine, openBar, place, runBy, settled } from "./home.js";
 import { asks } from "./tools.js";
 import { group, inGroup, nextStep, openedItem } from "./items.js";
 
@@ -50,7 +50,7 @@ for (const { from, width, entry } of [
       for (const where of ["时间线", "对话"]) {
         await see[where]();
         await expect(stopped(page)).toContainText(waitsLine);
-        await expect(stopped(page).getByRole("button")).toHaveText(["不用了", "看原因"]);
+        await expect(stopped(page).getByRole("button")).toHaveText(["看原因", "不用了"]);
         await fits(page);
         if (where === "时间线") await expect(page.getByText(/^local 上的 Fake 额度用完了，约 .+ 恢复$/)).toBeVisible(); // 不是「过一会儿再用」
         await capture(page, "waits-" + where);
@@ -69,7 +69,7 @@ for (const { from, width, entry } of [
       if (from === "进度页") await lane.getByRole("button", { name: /整理值班手册/ }).click();
       await noNeed(page).click();
       if (from === "进度页") {
-        await expect(page.locator(".toast")).toContainText("好，到点不接着做了。");
+        await expect(page.locator(".toast").filter({ hasText: "好，到点不接着做了。" })).toBeVisible();
         await expect(openedItem(page), "没做完就写没做完").toHaveAttribute("data-state", "stuck");
         await see.进度页();
         await expect(page.getByText("还没有事项")).toBeVisible();
@@ -145,8 +145,9 @@ test("再撞上按新的时刻再等，自己等过三回还不够用，就到�
   await expect(stopped(page).getByRole("button", { name: "接着做" })).toBeVisible();
   await expect(noNeed(page)).toHaveCount(0);
   await openBar(page);
-  await expect(count(page, "owner")).toHaveCount(1);
-  await expect(page.locator("[data-owner-card] [data-progress-card]")).toContainText("已经自己等过 3 回，还是不够用");
+  await expect(count(page, "needs")).toHaveCount(1);
+  await expect(inPanel(page, "stuck").locator("[data-item]")).toHaveCount(1);
+  await expect(here(page, "整理值班手册")).toContainText("已经自己等过 3 回，还是不够用");
   await expect(page.locator("main"), "执行器的原话收着").not.toContainText("[error");
   await capture(page, "three-times");
   await place(page, "整理值班手册").click();
@@ -277,7 +278,7 @@ test.describe("飞书", () => {
       await page.goto("/");
       feishu.says("整理值班手册 " + twoHours);
       await expect(stopped(page)).toContainText(waitsLine, { timeout: 15_000 });
-      const line = (await stopped(page).locator("b").textContent()).trim();
+      const line = (await stopped(page).getByText(waitsLine).first().textContent()).trim();
       await expect.poll(() => town.told, { timeout: 15_000 }).toContain(line);
       const buttons = () => town.told.replaceAll("\\", "").match(/\{[^{}]*"action":"no_need"[^{}]*\}/g) ?? [];
       expect(buttons().length).toBeGreaterThan(0);

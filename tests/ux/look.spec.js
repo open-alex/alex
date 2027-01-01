@@ -1,6 +1,6 @@
 import { laptop } from "./device.js";
 import { test, expect, capture, wearSkin } from "./fixture.js";
-import { showAll, NOW, sample } from "./sidebar.js";
+import { showAll, NOW, sample, still } from "./sidebar.js";
 
 // 首页的样子以定稿的原型为准。这里守着几处量得出来的：换了样式文件、升了 Tailwind、哪个组件又写回自己的字号，这里先红。
 // 正文和输入区跟随对话页，保留具名主题的配色。
@@ -72,19 +72,19 @@ const both = {
   ".companion-talk-capsule": { "border-radius": "999px", "font-size": "12px" },
   ".hm-needs .ui-ap": { "border-radius": "16px" },
   ".ui-ap__title": { "font-size": "14px", "font-weight": "550" },
-  ".companion-failure-card": { "border-radius": "22px" },
+  "[data-stopped]": { "border-radius": "10px", "border-top-width": "0px" },
 };
 const size = {
-  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "44px" }, ".tab": { height: "44px" }, ".composer": { "border-radius": "16px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
-    ".composer-editor": { "font-size": "15px" }, "[data-owner-card]": { "border-radius": "0px" }, "[data-owner-card] .ui-ai__title": { "font-size": "13.5px" } },
+  1440: { ".companion-msg-bubble": { padding: "2px 0px" }, ".topbar": { height: "48px" }, ".composer": { "border-radius": "12px", height: "108px" }, ".composer .send": { width: "30px", height: "30px" },
+    ".composer-editor": { "font-size": "15px" } },
   390: { ".companion-msg-bubble": { padding: "2px 0px" }, ".mob-scope-pill": { height: "40px" }, ".hm-strip": { height: "32px", "border-radius": "999px", "font-size": "12px" }, ".composer": { height: "52px" }, ".composer .send": { width: "44px", height: "44px" } },
 };
 // 气泡的底是中性的，不是原型的浅蓝。
 const colour = {
   light: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.94902 0.94902 0.952941)", color: "rgb(24, 25, 29)" }, ".companion-msg-body p": { color: "rgb(24, 25, 29)" }, ".hm-go": { color: "rgb(94, 98, 108)" },
-    ".hm-needs .ui-ap": { "background-color": "rgb(255, 255, 255)" }, ".companion-failure-card": { "border-top-color": "oklab(0.788619 0.0492024 0.0154341)" } },
+    ".hm-needs .ui-ap": { "background-color": "rgb(255, 255, 255)" } },
   dark: { ".companion-msg-user-bubble": { "background-color": "color(srgb 0.145098 0.14902 0.168627)", color: "rgb(237, 239, 244)" }, ".companion-msg-body p": { color: "rgb(237, 239, 244)" }, ".hm-go": { color: "rgb(159, 165, 178)" },
-    ".hm-needs .ui-ap": { "background-color": "rgb(32, 34, 41)" }, ".companion-failure-card": { "border-top-color": "oklab(0.448806 0.0407883 0.00214981)" } },
+    ".hm-needs .ui-ap": { "background-color": "rgb(32, 34, 41)" } },
 };
 
 for (const width of [1440, 390]) for (const theme of ["light", "dark"])
@@ -100,14 +100,15 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
       await measures(page, both);
       await measures(page, size[width]);
       if (width === 1440) {
-        const card = page.locator("[data-owner-card]");
-        const widths = await card.evaluate((el) => {
-          const scroller = el.closest(".companion-activity"), outer = el.closest(".rbody");
-          return { card: el.getBoundingClientRect().width, scrollbar: scroller.offsetWidth - scroller.clientWidth,
-            extraGutter: outer.offsetWidth - outer.clientWidth };
+        const pane = page.locator("[data-work-panel]");
+        const edges = await pane.evaluate((el) => {
+          /* 记号四周有 3 的空，量的是点本身。 */ const box = el.getBoundingClientRect(), x = (at) => Math.round(at.getBoundingClientRect().x);
+          const row = el.querySelector("[data-item]").getBoundingClientRect(), words = (at) => { const range = document.createRange(); range.selectNodeContents(at); return Math.round(range.getBoundingClientRect().x); };
+          return { left: row.x - box.x, right: box.x + el.clientWidth - row.right,
+            marks: [...el.querySelectorAll("[data-item-group] .k-mark")].filter((m) => !m.closest("[data-next]")).map((m) => x(m) + 3), head: words(document.querySelector("[data-needs]").previousElementSibling) };
         });
-        expect(widths.extraGutter, "外层不重复留滚动条位置").toBe(0);
-        expect(widths.card, "待办卡占满可用内容区").toBeCloseTo(284 - widths.scrollbar, 0);
+        expect(edges.left, "左右一样宽").toBe(edges.right);
+        expect(new Set([...edges.marks, edges.head]).size, "标题、分组和每一行从同一条线开始").toBe(1);
       }
       await measures(page, { ...colour[theme], ".companion-msg-bubble": { "background-color": "rgba(0, 0, 0, 0)" } });
       expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -183,91 +184,32 @@ for (const width of [1440, 390]) for (const theme of ["light", "dark"])
     });
   });
 
-// 左栏和顶上的标签，也是从原型上量的，用的是和原型一样的那批对话。
+// 左栏、卡片和对话顶上的标签，按第六版的尺寸：一行 30，小标题 28，图标 16，圆角 6，左栏里的东西左边对齐在 16。
 const column = {
-  ".sb": { width: "304px", "background-color": "rgba(0, 0, 0, 0)", "border-right-width": "0px" },
-  ".app-name": { "font-size": "13.5px", "font-weight": "600" },
-  ".app-name [data-alex-face] svg": { width: "12.75px", height: "12.75px" }, // the letter in the mark, as large as the prototype's
-  ".strip [data-tid=home] [data-alex-face] svg": { width: "10.5px", height: "10.5px" },
-  ".sb .hm-find": { height: "32px", "font-size": "14px", "border-radius": "999px", padding: "0px 6px 0px 11px" },
-  ".hm-find .kbd-k": { height: "20px", "min-width": "20px", "border-radius": "5.5px", "font-size": "12px" },
-  ".hm-nav .act[aria-current=page]": { height: "32px", "font-size": "13.5px", "border-radius": "12px", padding: "0px 8px 0px 6px" },
-  ".hm-nav .act:not([aria-current]) .act-t": { "font-size": "13.5px" },
-  ".hm-nav .act .i": { width: "15.5px", height: "15.5px" },
-  ".hm-nav .hm-count": { height: "17px", "min-width": "17px", "font-size": "10.5px", "font-weight": "650", "border-radius": "99px" },
-  ".sb-proj-head .t": { "font-size": "12px", "font-weight": "600" },
-  ".sb-proj-head .sb-sort-btn": { width: "24px", height: "24px", "border-radius": "50%" },
-  ".sb-seg": { height: "28px", "border-radius": "999px", padding: "2px" },
-  ".sb-seg button": { "font-size": "12px", height: "24px" },
-  ".sb-seg-thumb": { "border-radius": "999px", height: "24px" },
-  "#hm-threads .row.ws": { height: "34px" },
-  "#hm-threads .row.ws .n": { "font-size": "13.5px", "font-weight": "500" },
-  "#hm-threads .row.ws .hm-pd": { width: "11px", height: "11px", "border-radius": "50%" },
-  "#hm-threads .ws-count": { "font-size": "11px", "border-radius": "999px" },
-  "#hm-threads .row.agent .row-pill": { height: "32px", "border-radius": "12px", padding: "0px 6px 0px 3px" },
-  "#hm-threads .row.agent .t": { "font-size": "13.5px" },
-  "#hm-threads .row.agent .hm-when": { "font-size": "11px" },
-  "#hm-threads .amark": { width: "16.5px", height: "16.5px" },
-  ".sb-dock .avatar": { width: "32px", height: "32px", "border-radius": "50%" },
-  ".hm-usage": { height: "30px", "font-size": "12px", "border-radius": "999px", padding: "0px 12px" },
-  ".tabs": { height: "44px" },
-  ".tab[aria-selected=true]": { height: "44px", "font-size": "13px", "font-weight": "500" },
-  ".tab[data-tid=home]": { "min-width": "84px" },
-  ".tab[aria-selected=true] .tab-content": { height: "32px", "border-radius": "10px" }, // a pill as in Chrome, not the square cell of the prototype
-  ".topbar": { height: "44px" },
-  ".host-chip": { height: "28px", "font-size": "12px" },
-  ".companion-top-pill": { height: "25px", "font-size": "12px" },
-  ".hm-rt": { width: "30px", height: "30px" },
-};
-const columnColour = {
-  light: {
-    ".app-name": { color: "rgb(24, 25, 29)" },
-    ".sb .hm-find": { "border-top-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.1075)", "background-color": "color(srgb 1 1 1 / 0.2975)", color: "rgb(24, 25, 29)" },
-    ".hm-nav .act[aria-current=page]": { "background-color": "rgb(235, 237, 242)", color: "rgb(24, 25, 29)" },
-    ".hm-nav .act:not([aria-current]) .act-t": { color: "oklab(0.247928 0.000510248 -0.00899948)" },
-    ".hm-nav .hm-count": { "background-color": "rgb(154, 85, 20)", color: "rgb(255, 255, 255)" },
-    ".sb-proj-head .t": { color: "oklab(0.496151 -0.000461519 -0.0166514 / 0.86)" },
-    ".sb-seg": { "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.06875)" },
-    ".sb-seg-thumb": { "background-color": "color(srgb 1 1 1 / 0.45125)" },
-    "#hm-threads .row.ws .n": { color: "rgb(24, 25, 29)" },
-    "#hm-threads .row.ws .hm-pd": { "background-color": "rgb(192, 99, 242)" },
-    "#hm-threads .ws-count": { color: "rgb(94, 98, 108)", "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.045)" },
-    "#hm-threads .row.agent .t": { color: "rgb(24, 25, 29)" },
-    "#hm-threads .row.agent .hm-when": { color: "rgb(94, 98, 108)" },
-    ".hm-usage": { "background-color": "oklab(0.214079 0.000642762 -0.00795604 / 0.05)", color: "rgb(24, 25, 29)" },
-    ".tabs": { "background-color": "rgb(244, 245, 247)" },
-    ".tab[aria-selected=true]": { color: "rgb(24, 25, 29)" },
-    ".tab[aria-selected=true] .tab-content": { "background-color": "rgb(255, 255, 255)" },
-  },
-  dark: {
-    ".app-name": { color: "rgb(237, 239, 244)" },
-    ".sb .hm-find": { "border-top-color": "oklab(0.999994 0.0000455678 0.0000200868 / 0.0784375)", "background-color": "oklab(0.999994 0.0000455678 0.0000200868 / 0.05)", color: "rgb(237, 239, 244)" },
-    ".hm-nav .act[aria-current=page]": { "background-color": "rgb(40, 44, 54)", color: "rgb(237, 239, 244)" },
-    ".hm-nav .act:not([aria-current]) .act-t": { color: "oklab(0.924331 -0.000285346 -0.00856527)" },
-    ".hm-nav .hm-count": { "background-color": "rgb(235, 179, 106)", color: "rgb(32, 34, 41)" },
-    ".sb-proj-head .t": { color: "oklab(0.721231 -0.00138676 -0.0199506 / 0.86)" },
-    ".sb-seg": { "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.06875)" },
-    ".sb-seg-thumb": { "background-color": "oklab(0.455314 0.000503587 -0.00984375 / 0.399099)" },
-    "#hm-threads .row.ws .n": { color: "rgb(237, 239, 244)" },
-    "#hm-threads .row.ws .hm-pd": { "background-color": "rgb(224, 125, 255)" },
-    "#hm-threads .ws-count": { color: "rgb(159, 165, 178)", "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.045)" },
-    "#hm-threads .row.agent .t": { color: "rgb(237, 239, 244)" },
-    "#hm-threads .row.agent .hm-when": { color: "rgb(159, 165, 178)" },
-    ".hm-usage": { "background-color": "oklab(0.952027 -0.000135154 -0.00701272 / 0.05)", color: "rgb(237, 239, 244)" },
-    ".tabs": { "background-color": "rgb(19, 20, 24)" },
-    ".tab[aria-selected=true]": { color: "rgb(237, 239, 244)" },
-    ".tab[aria-selected=true] .tab-content": { "background-color": "color-mix(in oklab, rgb(237, 239, 244) 14%, rgb(19, 20, 24))" },
-  },
+  ".sb": { width: "256px", "background-color": "rgba(0, 0, 0, 0)", "border-right-width": "0px" },
+  ".app-name": { "font-size": "14px", "font-weight": "600" },
+  ".sb .hm-find": { height: "28px", "font-size": "13px", "border-radius": "6px" },
+  ".hm-nav .act": { height: "30px", "font-size": "13px", "border-radius": "6px" },
+  ".hm-nav .act .i": { width: "16px", height: "16px" },
+  ".sb-proj-head": { height: "28px" },
+  ".sb-proj-head .t": { "font-size": "12px", "font-weight": "500" },
+  "#hm-threads .row.ws": { height: "28px" },
+  "#hm-threads .row.ws .n": { "font-size": "12px", "font-weight": "500" },
+  "#hm-threads .row.agent .row-pill": { height: "30px", "border-radius": "6px" },
+  "#hm-threads .row.agent .t": { "font-size": "13px" },
+  "#hm-threads .row.agent .hm-when": { "font-size": "12px" },
+  ".hm-usage": { height: "28px", "font-size": "12px" },
+  ".tabs": { height: "48px" },
+  ".tab[aria-selected=true] .tab-content": { height: "32px", "font-size": "13px", "font-weight": "500", "border-radius": "6px" },
 };
 for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const theme of ["light", "dark"])
   test.describe("左栏 " + width + " " + theme, () => {
     test.use({ entry, viewport: { width, height: 900 }, colorScheme: theme });
 
-    test("左栏、标签和右上角的字号、圆角、边距、颜色和定稿的原型一样", async ({ page }) => {
-      await useAlexPalette(page, theme);
+    test("左栏、标签和卡片的尺寸、左边线和定稿一样，掉线和飞书停着写在左栏最下面", async ({ page }) => {
       await page.clock.install({ time: new Date(NOW) });
       await sample(page);
-      // 右上角平时是空的。掉线一台、飞书停着，才量得到那两格。
+      // 平时什么都不写。掉线一台、飞书停着，才有那两行。
       await page.route("**/api/v1/status", async (r) => {
         const now = await (await r.fetch()).json();
         await r.fulfill({ json: { ...now, nodes_total: now.nodes_online + 1 } });
@@ -275,16 +217,20 @@ for (const [width, entry] of [[1440, "domain"], [1066, "local"]]) for (const the
       await page.route("**/api/v1/channels/feishu/status", (r) => r.fulfill({ json: { configured: true, running: false, mode: "ws" } }));
       await page.goto("/");
       await showAll(page);
-      await expect(page.locator("#hm-threads .row.agent").first()).toBeVisible();
-      await page.waitForTimeout(600); // 等进场的动效走完
+      await page.locator("#hm-threads .row.agent").first().dblclick();
+      await expect(page.locator(".tab[aria-selected=true]")).toBeVisible();
+      await expect(page.locator(".hm-now")).toHaveCount(2);
+      await still(page);
       await measures(page, column);
-      await measures(page, columnColour[theme]);
-      // 三栏贴着，标签和右上角在同一排。
+      const left = (where) => page.locator(where).first().evaluate((el) => Math.round(el.getBoundingClientRect().x * 10) / 10);
+      expect(await Promise.all([".app-name", ".hm-nav .act .i", ".sb-proj-head .t", "#hm-threads .row.ws .row-chev .i", ".hm-now > *:first-child"].map(left)), "名字、图标、小标题在一条左边线上").toEqual([16, 16, 16, 16, 16]);
+      // 左栏贴着窗口，卡片四周留 8，标签在卡片最上面。
       const at = async (where) => page.locator(where).first().boundingBox();
-      const side = await at(".sb"), main = await at("main"), tabs = await at(".tabs"), top = await at(".topbar"), right = await at(".rb");
-      expect([side.x, main.x, main.y, main.y + main.height, tabs.x, tabs.y, top.y]).toEqual([0, 304, 44, 900, 304, 0, 0]);
-      expect(main.x + main.width, "右栏开着就贴着右栏，收着就到窗口边").toBe(width === 1440 ? right.x : width);
-      expect(Math.round(top.x + top.width)).toBe(main.x + main.width);
+      const side = await at(".sb"), main = await at("main"), tabs = await at(".tabs"), top = await at(".topbar");
+      expect([side.x, main.x, main.y, main.y + main.height, tabs.x, tabs.y, top.y]).toEqual([0, 256, 56, 892, 256, 8, 8]);
+      const pane = await at(".rb"), end = pane ? pane.x + pane.width : main.x + main.width;
+      expect(Math.round(end), "卡片右边也留 8").toBe(width - 8);
+      expect(Math.round(top.x + top.width), "右栏从卡片边上开始").toBe(Math.round(main.x + main.width));
       await capture(page, "column");
     });
   });

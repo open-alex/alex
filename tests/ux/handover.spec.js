@@ -1,6 +1,6 @@
 import { checkCardWidth } from "./card-width.js";
 import { test, expect, capture } from "./fixture.js";
-import { arrange, inGroup, showAll } from "./sidebar.js";
+import { arrange, inGroup, showAll, tools, chosenIs } from "./sidebar.js";
 import { asks } from "./tools.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -123,13 +123,11 @@ test("说完就离开，回来时已经做完，要批准的那件还等着，�
   await page.goto("/c");
   const desktop = page.viewportSize().width > 1000;
   if (desktop) {
-    await expect(page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "最近" })).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: /^分组 ·/ }).click();
-    const menu = page.getByRole("menu", { name: "分组" });
-    await expect(menu.getByRole("menuitemradio", { name: "平铺" })).toBeVisible();
-    await expect(menu.getByRole("menuitemradio", { name: "按状态" })).toHaveCount(0);
+    await chosenIs(page, "最近");
+    await (await tools(page)).getByRole("combobox", { name: "分组", exact: true }).click();
+    await expect(page.getByRole("option")).toHaveText(["按项目", "平铺"]);
     await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
+    await expect(page.getByRole("option")).toHaveCount(0);
     await showAll(page);
     await arrange(page, "按状态");
   }

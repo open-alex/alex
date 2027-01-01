@@ -1,4 +1,4 @@
-import { showAll } from "./sidebar.js";
+import { showAll, counts } from "./sidebar.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
 
@@ -136,11 +136,10 @@ for (const width of [1440, 390]) {
       turn.writes(result);
       await expect(card).toContainText(result);
       const task = page.locator("#hm-threads [data-thread]").filter({ hasText: "逐组核对清单" });
-      const running = page.locator('.sb-seg [data-v="run"] .num');
-      const panel = page.locator("[data-work-panel] [data-doing-card]");
+      const panel = page.locator("[data-work-panel] [data-item-group=doing]");
       if (width === 1440) {
         await expect(task).toHaveClass(/is-running/);
-        await expect(running, "左栏写着有几件在做").toHaveText("1");
+        await counts(page, "进行中", 1, "左栏写着有几件在做");
         await expect(panel).toContainText("逐组核对清单");
       }
       await page.evaluate((words) => {
@@ -163,7 +162,7 @@ for (const width of [1440, 390]) {
         await expect(panel).toContainText("没有在做的");
         await expect(task, "总台答完后左栏不应再等整页刷新").toHaveAttribute("title", /已回复/, { timeout: 450 });
         await expect(task).not.toHaveClass(/is-running/);
-        await expect(running, "做完了写 0").toHaveText("0");
+        await counts(page, "进行中", 0, "做完了写 0");
       }
     } finally {
       device.leave();

@@ -182,7 +182,7 @@ export function CommandPalette({ open, onOpenChange, onToggleTheme, onNextConver
   );
 
   return (
-    <LookRoot className="sh-pal" left={false} right={false}>
+    <LookRoot className="sh-pal" left={false} right="">
       <div ref={veil} className="veil pal centered" onClick={(e) => e.target === e.currentTarget && onOpenChange(false)}>
         <Command role="dialog" aria-modal="true" aria-label={t`搜索`} label={t`搜索`} className="dlg" value={row} onValueChange={setRow}
           filter={(value, search, keywords) => /^(msg|task|talk|project)-/.test(value) ? 1 : defaultFilter(value, search.trim(), keywords)}>

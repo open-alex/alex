@@ -21,7 +21,7 @@ for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       await openBar(page);
-      const row = page.locator("[data-owner-card] [data-group-ask]");
+      const row = page.locator("[data-next] [data-group-ask]");
       await expect(row).toContainText("发布值班");
       await expect(row).toContainText("这个找谁");
       await expect(row).toContainText("个人的事");
@@ -95,7 +95,7 @@ test("回答里带着他登录用的邮箱就不进群，草稿里也没有；�
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       await openBar(page);
-      const row = page.locator("[data-owner-card] [data-group-ask]");
+      const row = page.locator("[data-next] [data-group-ask]");
       await expect(row).toContainText("里面可能带出你登录用的邮箱");
       await expect(row.locator("[data-draft]")).toHaveText("写给 〔邮箱〕 就行");
       await capture(page, "login-" + width);
@@ -122,9 +122,9 @@ test("没答上的在“等你”里写着原因，再试一次就答到群里",
     const before = await card.getAttribute("data-row");
     await card.getByRole("button", { name: "再试一次" }).click();
     await expect.poll(() => g.said.filter((raw) => raw.includes("现在答不了")).length, { timeout: 20_000 }).toBe(2);
-    await expect(page.locator(`[data-next] [data-group-ask]:not([data-row="${before}"])`), "又没答上，重新列出来").toBeVisible({ timeout: 15_000 });
-    await expect(card, "刚办的那条写完就收走").toHaveCount(1);
-    await card.getByRole("button", { name: "我来回" }).click();
+    const again = card.and(page.locator("[data-row]:not([data-said])")); // 又没答上，重新列出来
+    await expect(again).toHaveCount(1);
+    await again.getByRole("button", { name: "我来回" }).click();
     await page.getByLabel("发到群里的话").fill("发到第二批了");
     await page.getByRole("button", { name: "发到群里" }).click();
     await expect(card).toHaveCount(0);

@@ -3,14 +3,13 @@ import { join } from "node:path";
 import { laptop } from "./device.js";
 import { decider, useDecider } from "./decider.js";
 import { test, expect, capture } from "./fixture.js";
-import { showAll, frames, NOW, seek, openTree, projects, sample, still, thread, threads } from "./sidebar.js";
+import { showAll, frames, NOW, seek, openTree, projects, sample, still, thread, threads, tools, only, chosenIs, counts, foldAll, arrange } from "./sidebar.js";
 
 // 左栏下面那棵树：项目，一件事，再是对话。数据是约定好的一批，归在哪个项目、哪件事由服务端定，这里只看怎么摆、怎么点。
 const tree = (page) => page.getByRole("tree", { name: "对话" });
 const node = (page, key) => page.locator(`#hm-threads [data-node="${key}"]`);
 const project = (page, name) => tree(page).getByRole("treeitem", { level: 1, name: new RegExp("^" + name + "，") });
-const filter = (page, name) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: new RegExp("^" + name) });
-const hue = (page, name) => project(page, name).locator(".hm-pd").first().getAttribute("data-c");
+const hue = (page, name) => project(page, name).locator(".row-chev").getAttribute("data-c");
 /** 现在看得见的那些行，一层一个点。 */
 const seen = async (page) => {
   await still(page);
@@ -25,10 +24,6 @@ async function start(page, how) {
   await expect(project(page, "家里")).toBeVisible();
   return kept;
 }
-const group = async (page, way) => {
-  await page.getByRole("button", { name: /^分组/ }).click();
-  await page.getByRole("menuitemradio", { name: way }).click();
-};
 
 for (const theme of ["light", "dark"])
   test.describe("域名入口 " + theme, () => {
@@ -38,44 +33,44 @@ for (const theme of ["light", "dark"])
       const kept = await start(page);
       expect((await seen(page)).split(" ").sort(), "放久了的项目收着，在做的那件自己展开").toEqual(OPEN.split(" ").sort());
       await expect(tree(page).locator("[data-topic]"), "只有一条的没有这一层").toHaveCount(1);
-      await expect(filter(page, "等你")).toHaveText("等你2");
-      await expect(filter(page, "进行中"), "在做的也写数").toHaveText("进行中1");
-      await expect(node(page, "thr_read")).toContainText("等你");
-      await expect(node(page, "thr_photo")).toContainText("没做完");
+      await counts(page, "等你", 2);
+      await counts(page, "进行中", 1, "在做的也写数");
+      await expect(node(page, "thr_read")).toHaveAccessibleName(/等你/);
+      await expect(node(page, "thr_photo")).toHaveAccessibleName(/没做完|失败/);
       await expect(node(page, "thr_read").locator("[data-s=waiting]"), "等他的标在小图标上").toBeVisible();
       await expect(node(page, "thr_photo").locator("[data-s=failed]"), "停在半路的标在小图标上").toBeVisible();
       // 文字说明普通状态，醒目的图标仍只给本人待处理的事。
       await expect(node(page, "thr_mail3")).toHaveClass(/is-running/);
-      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toHaveCount(0);
-      await expect(node(page, "thr_mail3").locator("[data-thread-state]")).toHaveText("进行中");
+      await expect(node(page, "thr_mail3").locator("[data-s=running]")).toBeVisible();
+      await expect(node(page, "thr_mail3").locator("[data-thread-state]")).toHaveAttribute("title", /进行中/);
       await expect(node(page, "thr_list").locator(".hm-newdot")).toHaveCount(0);
       await expect(node(page, "thr_list").locator(".hm-new")).toHaveCount(0);
       await expect(node(page, "thr_list")).toHaveAccessibleName(/有新结果/);
-      await expect(page.locator("#hm-threads .amark[data-badge=true]"), "整棵树上带标记的只有等你的和停在半路的").toHaveCount(2);
+      await expect(page.locator("#hm-threads .idtw:is([data-s=waiting], [data-s=failed])"), "整棵树上带标记的只有等你的和停在半路的").toHaveCount(2);
       await capture(page, "tree");
 
-      await filter(page, "等你").click();
+      await only(page, "等你");
       await expect.poll(() => seen(page)).toBe("阅读小站 ·阅读小站 家里 ·照片备份");
       await capture(page, "waiting");
-      await filter(page, "进行中").click();
+      await only(page, "进行中");
       await expect.poll(() => seen(page), "一件事里只有一条合得上，就不多一层").toBe("没归项目 ·写三封回信草稿");
-      await filter(page, "最近").click();
+      await only(page, "最近");
       await expect(project(page, "账本")).toHaveAttribute("aria-expanded", "false");
       await project(page, "账本").click();
       await expect.poll(() => seen(page)).toContain("旧账本导入");
       expect(await seen(page)).toContain("照片备份");
-      await filter(page, "全部").click();
+      await only(page, "全部");
       await expect(node(page, "thr_photo")).toBeVisible();
       const usual = await seen(page);
 
-      await group(page, "按状态");
+      await arrange(page, "按状态");
       await expect.poll(() => seen(page)).toMatch(/^等你 ·阅读小站 没做完 ·照片备份 进行中 ·写三封回信草稿 有新结果 ·每周书单 已回复 /);
       await capture(page, "by-state");
-      await group(page, "按设备");
+      await arrange(page, "按设备");
       await expect.poll(() => seen(page)).toMatch(/^书房主机 .* 客厅小主机 ·每周书单 ·阅读小站 ·照片备份$/);
       await expect(node(page, "thr_photo"), "不按项目分的时候写着是哪个项目的").toContainText("家里");
       await capture(page, "by-device");
-      await group(page, "按项目");
+      await arrange(page, "按项目");
       await expect.poll(() => seen(page), "换回来和原来一样").toBe(usual);
       expect(kept.saved.slice(-3).map((one) => one.tree.by)).toEqual(["state", "device", "project"]);
       expect(await page.locator(".hm-tree-list").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -90,8 +85,8 @@ test("收起来的项目写着有几件等你，收放换一次打开还记得",
   await node(page, "t:thr_mail").click();
   await expect.poll(() => seen(page), "一件事也能收起来").not.toContain("写三封回信草稿");
   await expect(page, "收放不会打开对话").toHaveURL(/\/$/);
-  await expect(node(page, "t:thr_mail").locator("[data-thread-state]"), "收起来也看得到里面有人在做").toHaveText("进行中");
-  await expect(node(page, "t:thr_mail").locator("[data-s=running]")).toHaveCount(0);
+  await expect(node(page, "t:thr_mail").locator("[data-thread-state]"), "收起来也看得到里面有人在做").toHaveAttribute("title", /进行中/);
+  await expect(node(page, "t:thr_mail").locator("[data-s=running]")).toBeVisible();
   await capture(page, "fold");
   await page.reload();
   await showAll(page);
@@ -99,9 +94,9 @@ test("收起来的项目写着有几件等你，收放换一次打开还记得",
   const again = await seen(page);
   expect(again).not.toMatch(/搬家清单|写三封回信草稿/);
   expect(kept.saved.at(-1).tree.shut).toEqual({ "p:prj_02": true, "t:thr_mail": true });
-  await page.getByRole("button", { name: "全部收起" }).click();
+  await foldAll(page, "全部收起");
   await expect.poll(() => seen(page)).not.toContain("·");
-  await page.getByRole("button", { name: "全部展开" }).click();
+  await foldAll(page, "全部展开");
   await expect.poll(() => seen(page)).toMatch(/搬家清单.*旧账本导入/);
 });
 
@@ -110,15 +105,16 @@ test("项目的小圆点各不相同，能换，键盘也能换，存在 Alex �
   const all = await Promise.all(projects.map((p) => hue(page, p.name)));
   expect(new Set(all).size).toBe(4);
   for (const c of all) expect(["red", "orange"], "红和橙不自动给").not.toContain(c);
-  expect(await hue(page, "没归项目")).toBe("none");
+  expect(await hue(page, "没归项目"), "没归项目的不上色").toBeNull();
   const before = await seen(page);
-  await project(page, "账本").getByRole("button", { name: /^换「账本」的颜色/ }).click();
+  await project(page, "账本").hover();
+  await project(page, "账本").locator("[data-more]").click();
   await expect(page.getByRole("menuitemradio")).toHaveCount(8);
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
   await capture(page, "hues");
   await page.getByRole("menuitemradio", { name: "红色" }).click();
   await expect.poll(() => hue(page, "账本")).toBe("red");
-  expect(await seen(page), "点圆点不会把项目展开").toBe(before);
+  expect(await seen(page), "换颜色不会把项目展开").toBe(before);
   await project(page, "工作").click({ button: "right" });
   await page.getByRole("menuitemradio", { name: "无颜色" }).click();
   await expect.poll(() => hue(page, "工作")).toBe("none");
@@ -217,15 +213,18 @@ test("项目拖着排先后，松手才存，Esc 和拖到外面不算；选单�
   await expect.poll(order).toEqual([last, second, first, ...was.slice(2).filter((name) => name !== last)]);
 });
 
-test("点一条就打开，连着它的线加深；整棵树键盘只占一站", async ({ page }) => {
+test("点一条就打开；整棵树键盘只占一站", async ({ page }) => {
   await start(page);
   await node(page, "thr_move").click();
   await expect(page).toHaveURL(/\/c\/thr_move$/);
   await expect(node(page, "thr_move")).toHaveAttribute("aria-current", "true");
-  await expect(project(page, "家里").locator(":scope > .guide.stem[data-path]")).toHaveCount(1);
   await capture(page, "current");
-  await page.getByRole("tab", { name: "总台" }).click();
-  await filter(page, "全部").focus();
+  await page.getByRole("navigation", { name: "页面", exact: true }).getByRole("link", { name: /^总台/ }).click();
+  await page.getByRole("button", { name: "筛选和分组", exact: true }).focus();
+  for (const name of ["新建对话", "不再只看「全部」"]) {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name, exact: true })).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(page.locator("#hm-threads [role=treeitem]:focus"), "Tab 一次进树").toHaveCount(1);
   await page.keyboard.press("Home");
@@ -335,14 +334,14 @@ test("按设备分组时，行尾的项目名放不下就写省略号，不会�
 const LAYOUT = /\/api\/v1\/settings\/layout$/;
 test("左栏的摆法没存成，回到原来的样子，并且说一声", async ({ page }) => {
   await start(page);
-  await group(page, "按设备");
+  await arrange(page, "按设备");
   await expect.poll(() => seen(page)).toMatch(/^书房主机/);
   await page.route(LAYOUT, (r) => (r.request().method() === "PUT" ? r.fulfill({ status: 500, contentType: "text/plain", body: "磁盘满了" }) : r.abort()));
-  await group(page, "按状态");
+  await arrange(page, "按状态");
   await expect(page.locator(".toast")).toContainText("刚才摆的没有存下来，先放回原样：磁盘满了");
   await capture(page, "not-kept");
   await expect.poll(() => seen(page), "是上次存下来的，不是默认的").toMatch(/^书房主机/);
-  await expect(page.getByRole("button", { name: /^分组/ })).toHaveAccessibleName("分组 · 按设备");
+  await expect((await tools(page)).getByRole("combobox", { name: "分组", exact: true })).toHaveText("按设备");
 });
 
 for (const down of ["没有回音", "代理回 502"])
@@ -352,7 +351,7 @@ for (const down of ["没有回音", "代理回 502"])
     await page.route(LAYOUT, (r) => (!off ? r.fallback() : down === "没有回音" ? r.abort() : r.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>" })));
     const more = page.locator(".hm-nav-more"), was = await more.getAttribute("aria-expanded"), now = String(was !== "true");
     await more.click();
-    await group(page, "按设备");
+    await arrange(page, "按设备");
     await expect.poll(() => seen(page)).toMatch(/^书房主机/);
     await page.waitForTimeout(1500);
     await expect(more, "没有自己弹回去").toHaveAttribute("aria-expanded", now);
@@ -381,13 +380,13 @@ test("一个项目里很多条时先露最近几条，要紧的不藏；更早�
 
 test("批准以后等你跟着少一件，做完的跟着换位置", async ({ page }) => {
   const kept = await start(page);
-  await expect(filter(page, "等你")).toHaveText("等你2");
+  await counts(page, "等你", 2);
   const top = (id) => node(page, id).evaluate((el) => el.getBoundingClientRect().top);
   expect(await top("thr_move")).toBeGreaterThan(await top("thr_photo"));
   kept.rows = [{ ...threads.find((t) => t.ID === "thr_move"), UpdatedAt: new Date(NOW).toISOString(), Unread: true }, ...threads.filter((t) => t.ID !== "thr_move")];
   await page.route(/\/api\/v1\/progress$/, (r) => r.fulfill({ json: { summary: "", can_answer: true, waiting: [], done: [], idle: [], replied: [], conditions: [], owner: [], interrupted: [], doing: [] } }));
   await page.clock.fastForward(30_000);
-  await expect(filter(page, "等你")).toHaveText("等你0");
+  await counts(page, "等你", 0);
   await expect.poll(async () => (await top("thr_move")) < (await top("thr_photo"))).toBe(true);
 });
 
@@ -416,7 +415,6 @@ for (const calm of [false, true])
 test.describe("对话状态与项目顺序", () => {
   test.use({ entry: "domain" });
   const ids = (page) => tree(page).locator("[data-thread]").evaluateAll(rows => rows.map(row => row.dataset.thread));
-  const selected = (page, name) => expect(filter(page, name)).toHaveAttribute("aria-pressed", "true");
 
   for (const width of [1440, 390]) test(width + "px 默认最近，进行中可折叠，等你数事项，搜索能找到历史", async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -434,13 +432,13 @@ test.describe("对话状态与项目顺序", () => {
     ] });
     await page.goto("/");
     await openTree(page);
-    await expect(page.locator(".sb-seg button")).toHaveText(["最近", "进行中4", "等你5", "全部"]);
-    await selected(page, "最近");
-    await filter(page, "进行中").click();
-    await selected(page, "进行中");
-    await expect(node(page, "thr_hold")).toContainText("等条件");
-    await expect(node(page, "thr_queue")).toContainText("排队中");
-    await expect(node(page, "thr_mail3")).toContainText("进行中");
+    await expect((await tools(page)).getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio")).toHaveText(["最近", "进行中4", "等你5", "全部"]);
+    await chosenIs(page, "最近");
+    await only(page, "进行中");
+    await chosenIs(page, "进行中");
+    await expect(node(page, "thr_hold")).toHaveAccessibleName(/等条件/);
+    await expect(node(page, "thr_queue")).toHaveAccessibleName(/排队中/);
+    await expect(node(page, "thr_mail3")).toHaveAccessibleName(/进行中/);
     await expect(tree(page).locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_pinned");
     const run = await ids(page);
     if (width > 768) {
@@ -458,20 +456,20 @@ test.describe("对话状态与项目顺序", () => {
     await expect(node(page, "thr_hold")).toHaveCount(0);
     await project(page, "工作").click();
     await expect(node(page, "thr_hold")).toBeVisible();
-    await page.getByRole("button", { name: "全部收起", exact: true }).click();
+    await foldAll(page, "全部收起");
     await expect.poll(() => ids(page)).toEqual(["thr_pinned"]);
-    await page.getByRole("button", { name: "全部展开", exact: true }).click();
+    await foldAll(page, "全部展开");
     await expect.poll(() => ids(page)).toEqual(run);
     await seek(page, "周报模板");
     await expect(node(page, "thr_week")).toBeVisible();
     await seek(page, "");
-    await selected(page, "进行中");
-    await filter(page, "等你").click();
-    await expect(node(page, "thr_read")).toContainText("等你 2");
-    await expect(node(page, "thr_bad")).toContainText("失败");
-    await expect(node(page, "thr_photo")).toContainText("没做完");
+    await chosenIs(page, "进行中");
+    await only(page, "等你");
+    await expect(node(page, "thr_read")).toHaveAccessibleName(/等你 2/);
+    await expect(node(page, "thr_bad")).toHaveAccessibleName(/失败/);
+    await expect(node(page, "thr_photo")).toHaveAccessibleName(/没做完|失败/);
     await expect(page.locator(".hm-tree-list")).toContainText("还有 1 件在「事项」里");
-    await group(page, "已完成");
+    await arrange(page, "已完成");
     await expect(tree(page)).toContainText("还没有做完的");
     await expect(node(page, "thr_bad")).toHaveCount(0);
     await showAll(page);
@@ -481,11 +479,11 @@ test.describe("对话状态与项目顺序", () => {
       await page.keyboard.press("Escape");
       await expect(tree(page)).toHaveCount(0);
       await openTree(page);
-      await selected(page, "全部");
+      await chosenIs(page, "全部");
     }
     await page.reload();
     await openTree(page);
-    await selected(page, "最近");
+    await chosenIs(page, "最近");
     await expect(node(page, "thr_pinned")).toBeVisible();
   });
 
@@ -504,7 +502,7 @@ test.describe("对话状态与项目顺序", () => {
     await page.goto("/");
     await openTree(page);
     const order = [...rows.slice(0, 5), rows[7]].map(x => x.ID);
-    await selected(page, "最近");
+    await chosenIs(page, "最近");
     await expect.poll(() => ids(page)).toEqual(order);
     await expect(node(page, "recent:prj_01+")).toContainText("还有 2 条");
     const runs = page.getByRole("button", { name: "查看「工作」进行中的 2 条对话" });
@@ -513,13 +511,13 @@ test.describe("对话状态与项目顺序", () => {
     await capture(page, "recent-projects-" + width);
     await runs.click();
     await expect.poll(() => ids(page)).toEqual(["thr_recent1", "thr_recent6"]);
-    await filter(page, "最近").click();
+    await only(page, "最近");
     await node(page, "recent:prj_01+").click();
     await expect(node(page, "thr_recent6")).toBeVisible();
-    await page.locator(".ax-quick-filter").getByRole("button", { name: /没做完/ }).click();
+    await arrange(page, "没做完");
     await expect.poll(() => ids(page)).toEqual(["thr_recent3"]);
-    await filter(page, "最近").click();
-    await group(page, "平铺");
+    await only(page, "最近");
+    await arrange(page, "平铺");
     await expect.poll(() => kept.layout.tree.recent_flat).toBe(true);
     expect(kept.layout.tree.shut["p:prj_01"]).toBe(true);
     rows[6].UpdatedAt = new Date(Date.parse(NOW) + 50000).toISOString();
@@ -534,8 +532,8 @@ test.describe("对话状态与项目顺序", () => {
     await expect(page).toHaveURL(/\/c\/thr_auto$/);
     if (width < 768) await expect(page.locator("#hm-threads")).toHaveCount(0);
     await openTree(page);
-    await filter(page, "最近").click();
-    await expect(node(page, "thr_auto").locator("[data-thread-state]")).toHaveText("09:11");
+    await only(page, "最近");
+    await expect(node(page, "thr_auto").locator("[data-thread-state]")).toHaveAttribute("title", /09:11/);
     await expect.poll(async () => (await ids(page)).at(-1)).toBe("thr_auto");
   });
 
@@ -585,12 +583,12 @@ test.describe("对话状态与项目顺序", () => {
         };
         const old = await reply("核对项目"), recent = await reply("准备周报");
         await page.goto("/");
-        await selected(page, "最近");
+        await chosenIs(page, "最近");
         await expect.poll(() => ids(page)).toEqual([recent, old]);
         const spoken = async () => (await (await request.get("/api/v1/threads?pinned=1")).json()).threads.find(x => x.ID === old).last_owner_at;
         const first = await spoken();
         expect(first).toBeTruthy();
-        await filter(page, "进行中").click();
+        await only(page, "进行中");
         const show = page.getByRole("button", { name: "查看全部对话" });
         await expect(tree(page)).toContainText("暂无进行中的对话");
         await capture(page, "no-active");
@@ -601,20 +599,20 @@ test.describe("对话状态与项目顺序", () => {
         const turn = await device.turn();
         await expect(node(page, old)).toHaveClass(/is-running/);
         await expect.poll(() => ids(page)).toEqual([old, recent]);
-        await selected(page, "全部");
+        await chosenIs(page, "全部");
         const second = await spoken();
         expect(second > first).toBe(true);
-        await filter(page, "进行中").click();
+        await only(page, "进行中");
         await node(page, old).click();
         await expect(page).toHaveURL("/c/" + old);
         turn.ends("第二次核对完毕");
         await expect(page.locator("main")).toContainText("第二次核对完毕");
-        await expect(filter(page, "进行中")).toHaveText("进行中0");
+        await counts(page, "进行中", 0);
         await expect(node(page, old)).toBeVisible();
-        await selected(page, "进行中");
+        await chosenIs(page, "进行中");
         await expect(page).toHaveURL("/c/" + old);
         expect(await spoken()).toBe(second);
-        await filter(page, "最近").click();
+        await only(page, "最近");
         await expect(node(page, old)).toHaveAttribute("aria-current", "true");
         await expect.poll(() => ids(page)).toEqual([old, recent]);
         await project(page, "工作").click();

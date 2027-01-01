@@ -12,26 +12,30 @@ import { CopyNotice } from "@/components/chat/CopyNotice";
 import { useDrop } from "@/components/chat/DropFiles";
 import { taskRuns, runFor } from "@/components/Subtasks";
 import { Talk, type TalkHandle } from "@/components/chat/Talk";
-import { copyCommand, openHere, TakeOver, useOpenHere } from "@/components/chat/TakeOver";
+import { copyCommand, TakeOver } from "@/components/chat/TakeOver";
+import { openHere, useOpenHere } from "@/lib/openHere";
 import { ProjectGuess } from "@/components/chat/ProjectGuess";
 import { TalkTop, type View } from "@/components/chat/TalkTop";
 import { FlowDialog, FlowOrigin, branchOf, flowActive } from "@/components/chat/FlowDialog";
 import { threadActivity } from "@/components/chat/threadActivity";
 import { useChatStream } from "@/components/chat/useChatStream";
 import { useSeen } from "@/components/chat/useSeen";
-import { WorktreeDrawer, type PaneTab } from "@/components/chat/WorktreeDrawer";
+import { ChangesView, type Ask } from "@/components/chat/ChangesView";
+import { TalkInfo } from "@/components/chat/TalkInfo";
 import { useDesk } from "@/components/home/Desk";
-import { Failed } from "@/components/home/Failed";
+import { Blank } from "@/components/chat/Blank";
+import { Failed, Small } from "@/components/home/Failed";
+import { Button } from "@/components/kit/button";
+import { Code } from "@/components/kit/parts";
 import { Banner } from "@/components/home/HomeNotices";
 import { Landed, Sending } from "@/components/home/Sending";
-import { Side, Strip, useWork } from "@/components/home/Side";
 import { Stream, tint } from "@/components/home/Stream";
 import { usePlace } from "@/components/home/usePlace";
 import { Spin } from "@/components/look/Fold";
 import { Icon } from "@/components/look/Icon";
 import { Look, usePhone } from "@/components/look/Look";
+import { Sheet } from "@/components/look/Menu";
 import { later } from "@/components/LoadLater";
-import { OwnerAsk } from "@/components/OwnerAsk";
 import { useHere, useStillAt } from "@/components/shell/PaneStage";
 import { hasRoom, keyOf, openAlone, splitHere } from "@/components/shell/panes";
 import { keep } from "@/components/shell/tabs";
@@ -45,7 +49,6 @@ import { branchBox, branchOfBox, contents, isGoing, NEW, unopened, noDevice, rea
 import { useAvailability } from "@/components/models/availability";
 import { initialPermission, tierName } from "@/lib/permission";
 import { useFailure } from "@/lib/useFailure";
-import { useGoOn } from "@/lib/useGoOn";
 import { useWorkStatus } from "@/lib/workStatus";
 
 import "@/styles/graphite.css";
@@ -61,15 +64,12 @@ export function ChatPage() {
   const qc = useQueryClient();
   const here = useHere(), still = useStillAt();
 
-  const [paneOpen, setPaneOpen] = useState(false);
-  const [paneTab, setPaneTab] = useState<PaneTab>("diff");
   const [paneFilePath, setPaneFilePath] = useState<string | undefined>(undefined);
-  const [paneConfirm, setPaneConfirm] = useState<"merge" | "clean" | null>(null);
+  const [paneConfirm, setPaneConfirm] = useState<Ask | null>(null);
   /** 代码改动里看的是之前那份副本，不是现在这一份。 */
   const [paneCopy, setPaneCopy] = useState<CopyInfo | null>(null);
   const [mainTab, setMainTab] = useState<View>("chat");
   const [diffTabOpen, setDiffTabOpen] = useState(false);
-  const [diffTabDismissed, setDiffTabDismissed] = useState(false);
   /** 要从哪条回答分出新对话。说了第一句，对话才开出来。 */
   const search = new URLSearchParams(useSearch()), forkAt = (!threadId && search.get("from")) || "";
   const draftId = threadId ?? (forkAt ? branchBox(forkAt) : NEW);
@@ -168,7 +168,6 @@ export function ChatPage() {
     setPaneFilePath(undefined);
     setMainTab("chat");
     setDiffTabOpen(false);
-    setDiffTabDismissed(false);
     setFlowOpen(false);
     setTakingOver(false);
     setFlowPick(undefined);
@@ -181,13 +180,6 @@ export function ChatPage() {
   const permissionActual = pickedPerm ? null : detailQ.data?.permission_actual;
   // One sentence can have a tier of its own, and so can what Alex does by itself.
   const turnPerm = sess && ["starting", "running", "waiting_approval"].includes(sess.Status) && sess.PermissionMode !== currentPerm ? sess.PermissionMode : null;
-
-  // Auto-surface on-demand diff tab when there is something to see (unless user closed it)
-  useEffect(() => {
-    if (showsChanges && !diffTabDismissed) {
-      setDiffTabOpen(true);
-    }
-  }, [showsChanges, diffTabDismissed]);
 
   /** Words said before go back to where they were typed, below what is there now. */
   const fillIn = ({ Content: text, Attachments: attachments }: Pick<MessageInfo, "Content" | "Attachments">) => {
@@ -439,13 +431,13 @@ export function ChatPage() {
     else requestAnimationFrame(() => talk.current?.toEnd());
   };
 
-  const handleOpenDiff = useCallback((path?: string) => {
+  const handleOpenDiff = useCallback((path?: string, ask?: Ask) => {
     setPaneFilePath(path);
-    setPaneConfirm(null);
+    setPaneConfirm(ask ?? null);
     setPaneCopy(null);
-    setDiffTabDismissed(false);
     setDiffTabOpen(true);
     setMainTab("diff");
+    setPanel(false);
   }, []);
 
   const handleNewChat = useCallback(() => {
@@ -457,12 +449,7 @@ export function ChatPage() {
   // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
   const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.some((w) => w.status !== "apart")) send(t`继续`); } });
 
-  /** 右栏是同一份「现在」。别的事说「继续」，就在它那条里说，人不离开这儿。 */
-  const work = useWork(useGoOn(), activeId);
-  const openTask = missionID && !paneOpen ? () => {
-    work.pick({ id: missionID, thread: activeId });
-    setPanel(true);
-  } : undefined;
+  const openTask = missionID ? () => navigate(`/missions/${missionID}?tab=check`) : undefined;
 
   // 「/side」后面跟着的那句，旁支一开出来就替他说。
   const aside = useAside(forkAt);
@@ -501,15 +488,24 @@ export function ChatPage() {
       <Sending lost={lost.others.filter((it) => !isGoing(it) || !heard.has(it.number))} doing={t`正在交出去`} again={composerBlockedByDetach ? undefined : send} />
     </>
   );
+  const openFlow = detailQ.data?.flows?.length ? () => { setPanel(false); setFlowOpen(true); void detailQ.refetch(); } : undefined;
+  const sheetFrom = useRef<HTMLElement>(null);
   const closeDiff = () => {
     setDiffTabOpen(false);
-    setDiffTabDismissed(true);
     setMainTab("chat");
   };
+  const info = (
+    <TalkInfo title={headerTitle} thread={detailQ.data?.thread} topic={detailQ.data?.topic} session={historicalBranch ? null : sess} nodeName={sessNodeName} permissionActual={detailQ.data?.permission_actual}
+      workDir={detailQ.data?.work_dir} stopping={stopping} busy={canStop} usage={historicalBranch ? undefined : sessionUsage} messages={msgs} toolRuns={allTraceRuns} products={detailQ.data?.products} flows={detailQ.data?.flows}
+      onChanges={handleOpenDiff} onFlow={openFlow} onGo={(id) => {
+        setMainTab("chat");
+        setPanel(false);
+        requestAnimationFrame(() => talk.current?.to(id));
+      }} />
+  );
   return (
     <div className="relative flex min-h-0 flex-1">
-      {work.data && <OwnerAsk owner={work.owner} data={work.data} />}
-      <Look className="conversation-view" shut side={!paneOpen && <Side work={work} />} sideName={t`等你和正在做`} waiting={work.waits.length} open={panel} onOpened={() => setPanel(false)}>
+      <Look className="conversation-view" seat="info" side={info} sideName={t`资料`}>
         <div className="hm-cols" {...handlers}>
           <section className="companion-talk-stage hm-talk graphite-page" data-look="prose" data-phone-talk={phone || undefined} data-view="thread" data-backdrop="none" aria-label={t`对话`} style={tint} data-empty={(!activeId && !forkAt && !lost.others.length) || undefined}
             data-has-banner={!!replyID || !!branch || hasViews} data-has-views={hasViews}>
@@ -523,7 +519,6 @@ export function ChatPage() {
               noMatter={detailQ.data?.no_matter}
               harness={historicalBranch ? original?.harness ?? branchSession?.Harness : sess?.Harness}
               node={historicalBranch ? original?.node_id ?? branchNode : sessNodeName}
-              usage={historicalBranch ? undefined : sessionUsage}
               diff={!historicalBranch && sess && (diffTabOpen || showsChanges) ? { shown: diffTabOpen, totals: diffTotals, onOpen: () => handleOpenDiff(), onClose: closeDiff } : undefined}
               view={viewed ?? (mainTab === "diff" && diffTabOpen ? "diff" : "chat")}
               terms={terms}
@@ -538,14 +533,8 @@ export function ChatPage() {
               }}
               waits={asked.length > 0}
               onNew={phone ? handleNewChat : undefined}
-              onTask={openTask}
-              onFlow={detailQ.data?.flows?.length ? () => { setFlowOpen(true); void detailQ.refetch(); } : undefined}
-              onSources={() => {
-                setPaneFilePath(undefined);
-                setPaneTab("sources");
-                setPaneConfirm(null);
-                setPaneOpen((v) => !v);
-              }}
+              onFlow={openFlow}
+              onInfo={() => setPanel(true)}
               onSide={canSide && answeredLast(msgs, turnOn) ? () => void startSide(false) : undefined}
               onTerminal={!historicalBranch && sess && !isDetached ? () => setTakingOver(true) : undefined}
             />
@@ -561,21 +550,12 @@ export function ChatPage() {
                   if (viewed === "term") toast(t`终端里的程序退出了，对话交还给 Alex 了`);
                 }} />
             ) : mainTab === "diff" && diffTabOpen ? (
-              <WorktreeDrawer
-                open
-                mode="tab"
-                onClose={closeDiff}
+              <ChangesView
                 session={sess && paneCopy ? { ...sess, ID: paneCopy.session_id, NodeID: paneCopy.node_id, CWD: paneCopy.cwd, WorktreePath: paneCopy.worktree_path } : sess}
-                workDir={detailQ.data?.work_dir}
-                nodeName={paneCopy?.node_name ?? sessNodeName}
                 threadId={activeId}
                 busy={canStop}
-                toolRuns={allTraceRuns}
-                messages={msgs}
-            products={detailQ.data?.products}
-                initialTab="diff"
-                initialFilePath={paneFilePath}
-                initialConfirm={paneConfirm}
+                path={paneFilePath}
+                ask={paneConfirm}
               />
             ) : (
               <>
@@ -598,7 +578,7 @@ export function ChatPage() {
                       {branch && <FlowOrigin branch={branch} session={branchSession} node={branchNode} />}
                       {replyID && (!flowLabel || past) && <div className="hm-banner"><Banner icon={<Icon name="search" />}
                         title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`}
-                        acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
+                        acts={<Button size="xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</Button>} /></div>}
                     </>}
                     onStop={() => interruptMut.mutate(activeId)}
                     onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined}
@@ -617,18 +597,18 @@ export function ChatPage() {
                   >
                     {isDetached && (
                       <div className="companion-vrow">
-                        <Failed muted icon="term" data-in-terminal="" title={t`这条对话在终端里继续`} next={terminalOf("term") ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
+                        <Failed muted data-in-terminal="" title={t`这条对话在终端里继续`} next={terminalOf("term") ? t`终端里说的不会显示在这里。退出里面的程序，或者点「交还给 Alex」，它从同一份记录往下接，终端里说过的它也知道。` : t`终端里说的不会显示在这里。要回来说，先退出终端里的程序，再交还给 Alex：它从同一份记录往下接，终端里说过的它也知道。`}
                           acts={
                             <>
-                              {!stopping && !terminalOf("term") && sess?.CLIResumeCmd && <button type="button" className="btn sm" onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</button>}
+                              {!stopping && !terminalOf("term") && sess?.CLIResumeCmd && <Button onClick={() => copyCommand(sess.CLIResumeCmd).catch(setErrMsg)}><Icon name="copy" className="xs" />{t`复制命令`}</Button>}
                               {!stopping && activeId && (terminalOf("term")
-                                ? <button type="button" className="btn sm primary" onClick={() => setMainTab("term")}><Icon name="term" className="xs" />{t`打开终端`}</button>
-                                : detailQ.data?.terminal?.access === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <button type="button" className="btn sm" title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</button>)}
-                              <button type="button" className="btn sm primary" disabled={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{handBackMut.isPending && <Spin />}{t`交还给 Alex`}</button>
-                              <button type="button" className="btn sm" onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</button>
+                                ? <Button variant="primary" onClick={() => setMainTab("term")}><Icon name="term" className="xs" />{t`打开终端`}</Button>
+                                : detailQ.data?.terminal?.access === "open" && sess?.CLIResumeCmd?.includes(" node resume ") && <Button title={t`先退出别处终端里的程序，两边同时写会乱`} onClick={() => openHere(activeId, "term")}><Icon name="term" className="xs" />{t`在这里打开`}</Button>)}
+                              <Button variant="primary" loading={handBackMut.isPending} onClick={() => sess && handBackMut.mutate(sess.ID)}>{t`交还给 Alex`}</Button>
+                              <Button onClick={() => setForceNewOnDetached(true)}>{forceNewOnDetached ? t`已解锁新会话` : t`强制开启新会话`}</Button>
                             </>
                           }>
-                          {stopping ? <p role="status">{t`${stopping}停下以后，这里给出终端命令。`}</p> : !terminalOf("term") && sess?.CLIResumeCmd && <pre className="companion-failure-raw">{sess.CLIResumeCmd}</pre>}
+                          {stopping ? <Small><span role="status">{t`${stopping}停下以后，这里给出终端命令。`}</span></Small> : !terminalOf("term") && sess?.CLIResumeCmd && <Code label={t`接管命令`}>{sess.CLIResumeCmd}</Code>}
                         </Failed>
                       </div>
                     )}
@@ -639,16 +619,9 @@ export function ChatPage() {
                     {forkAt ? begins ? <BeforeBranch of={begins.branch} /> : (
                       <div className="hm-blank">{branchQ.isError ? <p role="alert" className="hm-note hm-bad">{branchQ.error.message}</p> : <p className="hm-note"><Spin /> {t`加载对话…`}</p>}</div>
                     ) : !activeId ? !lost.others.length && (
-                      <div className="hm-blank" data-blank>
-                        <div className="companion-empty-chat">
-                          <div className="companion-empty-copy">
-                            <h2 className="companion-empty-name">{t`想推进什么任务？`}</h2>
-                            <p className="companion-empty-greeting">{t`直接提问、粘贴截图或拖入文件即可开始；仅在需要改代码或运行命令时，按需在下方绑定目录或换一档权限。`}</p>
-                          </div>
-                        </div>
-                      </div>
+                      <Blank title={t`想推进什么任务？`} note={t`说清想要的结果就行，也可以粘贴截图、拖入文件。要改代码或运行命令，在下面绑定目录、换一档权限。`} />
                     ) : detailQ.isError ? (
-                      <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <button type="button" className="btn xs" onClick={() => void detailQ.refetch()}>{t`重试`}</button></p></div>
+                      <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <Button size="xs" onClick={() => void detailQ.refetch()}>{t`重试`}</Button></p></div>
                     ) : !waiting.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
                     {saying}
                   </Bare>
@@ -699,7 +672,6 @@ export function ChatPage() {
                     above={
                       <>
                         {detailQ.data?.thread && !!detailQ.data.project_guesses?.length && <ProjectGuess key={activeId} thread={{ id: detailQ.data.thread.ID, title: headerTitle }} guesses={detailQ.data.project_guesses} />}
-                        {phone && <Strip work={work} open={panel} onOpen={setPanel} />}
                         {turnPerm && currentPerm && <p role="status" data-turn-perm className="hm-note">{t`这一轮是「${tierName(turnPerm)}」，这条对话是「${tierName(currentPerm)}」`}</p>}
                         {permissionActual && <p role="status" data-perm-note className="hm-note hm-warn">{permissionActual.note}</p>}
                         {detailQ.data?.directory_wait && <DirectoryWait key={detailQ.data.directory_wait.command ?? activeId} thread={detailQ.data.thread.ID} wait={detailQ.data.directory_wait} />}
@@ -710,8 +682,7 @@ export function ChatPage() {
                             now={copy.session_id === sess.ID}
                             busy={canStop}
                             onLook={(confirm) => {
-                              handleOpenDiff();
-                              setPaneConfirm(confirm);
+                              handleOpenDiff(undefined, confirm ?? undefined);
                               setPaneCopy(copy.session_id === sess.ID ? null : copy);
                             }}
                           />
@@ -728,28 +699,7 @@ export function ChatPage() {
             <FlowDialog key={activeId + replyID} anchor={replyID} thread={activeId} flows={detailQ.data.flows} pick={flowPick} open={flowOpen} onOpenChange={(next) => { setFlowOpen(next); if (!next) setFlowPick(undefined); }} />
           )}
           {activeId && <TakeOver thread={{ id: activeId }} open={takingOver} onClose={() => setTakingOver(false)} />}
-          {/* 挨在右边的一栏，窄的时候盖住整页。 */}
-          <WorktreeDrawer
-            open={paneOpen}
-            onClose={() => {
-              setPaneOpen(false);
-              setPaneConfirm(null);
-              setPaneFilePath(undefined);
-            }}
-            session={sess}
-            stopping={stopping}
-            permissionActual={detailQ.data?.permission_actual}
-            workDir={detailQ.data?.work_dir}
-            nodeName={sessNodeName}
-            threadId={activeId}
-            busy={canStop}
-            toolRuns={allTraceRuns}
-            messages={msgs}
-            products={detailQ.data?.products}
-            initialTab={paneTab}
-            initialFilePath={paneFilePath}
-            initialConfirm={paneConfirm}
-          />
+          {phone && <Sheet open={panel} onClose={() => setPanel(false)} anchor={sheetFrom} title={t`资料`} role="dialog"><div className="kit -mx-4">{info}</div></Sheet>}
         </div>
       </Look>
     </div>
@@ -765,6 +715,6 @@ function answeredLast(msgs: MessageInfo[], going: boolean) {
 /** 还没有内容的一条：新开的、没读到的、正在读的。刚说的那句也排在这里。 */
 function Bare({ none, handle, children }: { none: boolean; handle: Ref<TalkHandle>; children: ReactNode }) {
   const place = usePlace(() => {}, useRef({ follow: true, places: [] }).current);
-  useImperativeHandle(handle, () => ({ toEnd: () => place.toEnd(true) }));
+  useImperativeHandle(handle, () => ({ toEnd: () => place.toEnd(true), to: () => {} }));
   return <Stream place={place} none={none}>{children}</Stream>;
 }

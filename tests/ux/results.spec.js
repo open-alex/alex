@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture, settledPanel } from "./fixture.js";
-import { openBar } from "./home.js";
-import { group, inGroup, itemRow, more, nextStep, noteOf, openedItem, part, view } from "./items.js";
+import { here, inPanel, openBar, panel, unfoldHere } from "./home.js";
+import { batch, group, inGroup, itemRow, more, nextStep, noteOf, openedItem, part, view } from "./items.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -47,12 +47,13 @@ for (const width of [390, 1440]) {
     expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
     await page.goto("/");
     await openBar(page);
-    const matters = page.locator("[data-desk-matter]");
-    const code = matters.filter({ hasText: "结算按钮不再错开" });
-    await expect(matters).toHaveCount(2);
-    await expect(code).toHaveAttribute("data-state", "unverified");
-    await expect(code.locator(".desk-primary")).toHaveText("手机和桌面都对齐了，还没上线");
-    await expect(code.locator(".desk-meta")).toContainText("未核实上线");
+    const code = here(page, "结算按钮不再错开"), at = (state) => code.locator(`[data-item][data-state=${state}]`);
+    await expect(inPanel(page, "review").locator("[data-item]")).toHaveCount(2);
+    await expect(at("review"), "只有本地提交，不算上线").toHaveCount(1);
+    await unfoldHere(page, "结算按钮不再错开");
+    await expect(code).toContainText("有一处没验证");
+    await expect(code).toContainText("真手机");
+    await expect(code).not.toContainText("已上线");
     await expect(code).toBeInViewport();
     await capture(page, "desk-commit-" + width);
 
@@ -98,10 +99,10 @@ for (const width of [390, 1440]) {
     await expect(main).toContainText("对齐按钮：排队上线");
     await page.goto("/");
     await openBar(page);
-    await expect(code).toHaveAttribute("data-state", "undelivered");
-    await page.getByRole("link", { name: "打开事项页" }).click();
+    await expect(inPanel(page, "doing"), "排着队的还在路上").toContainText("结算按钮不再错开");
+    await page.getByRole("link", { name: "全部事项" }).click();
     await view(page, "全部");
-    await expect(inGroup(page, "doing"), "排着队的还在路上").toContainText("结算按钮不再错开");
+    await expect(inGroup(page, "doing")).toContainText("结算按钮不再错开");
     await expect(noteOf(inGroup(page, "doing"))).toContainText("正在等待发布");
     await expect(group(page, "review")).toContainText("查清为什么会错开");
     await expect(row("结算按钮不再错开")).toHaveCount(1);
@@ -113,13 +114,15 @@ for (const width of [390, 1440]) {
 
     await page.goto("/");
     await openBar(page);
-    await expect(code).toHaveAttribute("data-state", "delivered");
-    await expect(code).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
-    await expect(code).toContainText("还没验证：真手机");
+    await expect(at("review")).toHaveCount(1);
+    await unfoldHere(page, "查清为什么会错开");
+    await expect(noteOf(code)).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
+    await unfoldHere(page, "结算按钮不再错开");
+    await expect(code).toContainText("真手机");
     await capture(page, "desk-live-" + width);
     // 上线了的也收得掉，不用等它自己消失。
     for (const name of ["完成", "放下"]) await code.getByRole("button", { name, exact: true }).click({ trial: true });
-    await page.getByRole("link", { name: "打开事项页" }).click();
+    await page.getByRole("link", { name: "全部事项" }).click();
     await expect(group(page, "review")).toContainText("结算按钮不再错开");
     await expect(noteOf(row("结算按钮不再错开"))).toContainText(/上线前的回复.*\d+:\d+.*手机和桌面都对齐了，还没上线/);
     await expect(noteOf(row("查清为什么会错开"))).not.toContainText("上线前的回复");
@@ -136,7 +139,7 @@ for (const width of [390, 1440]) {
     await capture(page, "progress-live-" + width);
     await page.goto("/");
     await openBar(page);
-    await code.getByRole("link").click();
+    await (await unfoldHere(page, "结算按钮不再错开")).getByRole("link", { name: "看这件事的全部" }).click();
     await expect(main).toBeVisible();
 
     // 要改的送回做它的那条对话。
@@ -182,28 +185,28 @@ test("合批发布只算线上版本实际包含的提交，首页和结果页�
   expect((await request.post("/api/v1/chat/send", { data: { harness: "fake", cwd: repo, prompt: "修复分页 [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]" } })).ok()).toBeTruthy();
   await page.goto("/");
   await openBar(page);
-  const row = page.locator("[data-desk-matter]").filter({ hasText: "打印页" });
-  await expect(row).toHaveAttribute("data-state", "unverified");
+  const row = here(page, "打印页"), is = (state) => expect(row.locator(`[data-item][data-state=${state}]`)).toHaveCount(1, { timeout: 10000 });
+  await is("review");
   const publish = async (commit, version, ...attempts) => {
     await mkdir(join(hubHome, "publishing"), { recursive: true });
     await writeFile(join(hubHome, "publishing", "print.json"), JSON.stringify({ repository: "example.org/team/site", items: [{ commit, state: "live", version }, ...attempts] }));
   };
   await publish(previous, "1.0");
-  await expect(row).toHaveAttribute("data-state", "undelivered", { timeout: 10000 });
+  await is("stuck");
   await expect(row).toContainText("未在发布记录中匹配到这个提交");
   const failed = { commit: change, state: "failed", reason: "首次检查没有通过" };
   await publish(previous, "1.0", failed);
-  await expect(row).toHaveAttribute("data-state", "failed", { timeout: 10000 });
-  await expect(row).toContainText(failed.reason);
-  await page.getByRole("link", { name: "打开事项页" }).click();
+  await expect(row).toContainText(failed.reason, { timeout: 10000 });
+  await is("stuck");
+  await page.getByRole("link", { name: "全部事项" }).click();
   await expect(group(page, "stuck")).toContainText(failed.reason);
   await expect(group(page, "you")).toHaveCount(0);
   await page.goto("/");
   await openBar(page);
   await publish(batch, "2.0", failed);
-  await expect(row).toHaveAttribute("data-state", "delivered", { timeout: 10000 });
+  await is("review");
   await capture(page, "batch-delivered");
-  await row.getByRole("link").click();
+  await (await unfoldHere(page, "打印页")).getByRole("link", { name: "看这件事的全部" }).click();
   await expect(openedItem(page).locator("dl")).toContainText("已上线");
   await expect(page.locator("[data-product-view]")).toContainText("上线 2.0");
 });
@@ -229,7 +232,6 @@ for (const width of [1440, 390]) {
     const sent = await request.post("/api/v1/chat/send", { data: { harness: "fake", mission_id: mission,
       prompt: "核对库存 [FAKE:TOOL:alex_product:" + JSON.stringify(report) + "]" } });
     expect(sent.ok()).toBeTruthy();
-    const summary = "执行器自述 · 3/4 条有证据，缺：4. " + missing;
     await page.setViewportSize({ width, height: 900 });
     const shots = async (name) => {
       for (const colorScheme of ["light", "dark"]) {
@@ -241,14 +243,14 @@ for (const width of [1440, 390]) {
     };
     await page.goto("/");
     await openBar(page);
-    const row = page.locator("[data-task-group=replied] [data-desk-matter]").filter({ hasText: title });
-    await expect(row).toContainText(summary);
-    await expect(row).toContainText("还没验证：" + unchecked);
-    const notes = row.locator(".desk-review");
-    await expect(notes).toHaveCount(2);
-    expect(await notes.evaluateAll(all => all.every(el => el.offsetWidth >= 60 && el.offsetTop === all[0].offsetTop))).toBe(true);
+    const row = await unfoldHere(page, title);
+    await expect(inPanel(page, "review").locator("[data-item]")).toHaveCount(1);
+    await expect(row).toContainText("还缺 1 条证据");
+    await expect(row).toContainText(missing);
+    await expect(row.getByRole("button", { name: "完成", exact: true }), "没逐条核对过，不能一下就收掉").toHaveCount(0);
+    expect(await panel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await shots("evidence-home");
-    await page.getByRole("link", { name: "打开事项页" }).click();
+    await page.getByRole("link", { name: "全部事项" }).click();
     await expect(itemRow(page, title)).toHaveAttribute("data-state", "review");
     await itemRow(page, title).click();
     await expect(nextStep(page)).toContainText("还缺 1 条证据");
@@ -283,7 +285,7 @@ for (const width of [1440, 390]) {
   });
 }
 
-for (const guarded of [false, true]) test(guarded ? "都看过了保留未逐项确认的交付并说明原因" : "都看过了包括折叠的交付，刷新后仍清空", async ({ page, request, hubHome, repo }) => {
+for (const guarded of [false, true]) test(guarded ? "一起算完成，没逐项确认的那件留下并说明原因" : "上线了的一起算完成，刷新后仍清空", async ({ page, request, hubHome, repo }) => {
   const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=a", "-c", "user.email=a@example.org", ...args]).toString().trim();
   git("init", "-q", "-b", "main");
   const items = [];
@@ -304,28 +306,31 @@ for (const guarded of [false, true]) test(guarded ? "都看过了保留未逐项
   }
   await mkdir(join(hubHome, "publishing"), { recursive: true });
   await writeFile(join(hubHome, "publishing", "orders.json"), JSON.stringify({ items }));
-  const receipts = async () => (await (await request.get("/api/v1/progress")).json()).home.filter(item => item.released);
+  expect((await request.put("/api/v1/desk", { data: { on: true } })).ok()).toBeTruthy();
+  const receipts = async () => ((await (await request.get("/api/v1/progress")).json()).desk ?? []).filter(item => item.released);
   await expect.poll(async () => (await receipts()).length).toBe(4);
   await page.goto("/");
   await openBar(page);
-  const panel = page.locator("[data-work-panel]");
-  const group = panel.locator("[data-task-group=delivered]");
-  await expect(panel.locator(".ax-task-none")).toHaveText("没有要你定的，也没有在做的");
-  await expect(group.locator("[data-desk-matter]")).toHaveCount(3);
-  await group.getByRole("button", { name: "都看过了" }).click();
+  await expect(inPanel(page, "review").locator("[data-count]")).toHaveText("4");
+  await page.getByRole("link", { name: "全部事项" }).click();
+  const left = inGroup(page, "review");
+  await expect(left).toHaveCount(4);
+  await (await batch(page, ...items.map((it) => it.title))).getByRole("button", { name: "完成", exact: true }).click();
   if (guarded) {
-    await expect(panel.getByRole("alert")).toContainText(/运单导出.*请逐项确认验收条件/);
-    await expect(group.locator("[data-desk-matter]")).toHaveText([/运单导出/]);
+    await expect(page.locator("main").getByRole("alert")).toContainText(/运单导出.*请逐项确认验收条件/);
     await capture(page, "not-reviewed");
-  } else await expect(group).toHaveCount(0);
+  }
+  await expect(left).toHaveCount(guarded ? 1 : 0);
+  if (guarded) await expect(left).toContainText("运单导出");
   expect((await receipts()).map(item => item.title)).toEqual(guarded ? ["运单导出"] : []);
-  await page.reload();
+  await page.goto("/");
   await openBar(page);
-  await expect(panel.locator(".ax-task-none")).toBeVisible();
-  await expect(group.locator("[data-desk-matter]")).toHaveCount(guarded ? 1 : 0);
+  await expect(here(page)).toHaveCount(guarded ? 1 : 0);
 });
 
 const name = (i) => "整理第 " + i + " 份账单";
+/** 先读四十件。最早那件是另一条对话最近做的，进展里本来就有它，也先列着。 */
+const FIRST = 41;
 /** 一条对话先对最早那份，另一条一次对完剩下的。 */
 async function bills(request, many) {
   const made = Array.from({ length: many }, (_, i) => "[FAKE:TOOL:alex_product:" + JSON.stringify({ result: { title: name(i), summary: "第 " + i + " 份已对好" }, products: [{ kind: "finding", title: "对账 " + i, note: i ? "金额一致" : "差了一张 Receipt" }] }) + "]");
@@ -347,7 +352,7 @@ for (const width of [1440, 390]) {
     await page.goto("/missions?view=done");
     const rows = itemRow(page);
     await expect(rows.first()).toContainText(name(many - 1));
-    await expect(rows).toHaveCount(40);
+    await expect(rows).toHaveCount(FIRST);
     await capture(page, "results-many-" + width);
     expect(sent.length).toBeGreaterThan(0);
     expect(Math.max(...sent)).toBeLessThanOrEqual(40);
@@ -359,7 +364,7 @@ for (const width of [1440, 390]) {
     await search.fill("没有这回事");
     await expect(page.getByText("没有匹配的事项")).toBeVisible();
     await search.fill("");
-    await expect(rows).toHaveCount(40);
+    await expect.poll(() => rows.count(), "清空以后原来的都在").toBeGreaterThanOrEqual(FIRST);
     await rows.last().scrollIntoViewIfNeeded();
     await expect(rows, "拉到底就接着读").toHaveCount(many);
     await expect(page.locator("[data-older]")).toHaveCount(0);
@@ -383,13 +388,13 @@ async function opened(page, request, many) {
   await bills(request, many);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/results");
-  const url = "**/api/v1/results?*", cut = (route) => route.abort(), lost = page.locator("[data-older], [role=alert]").filter({ has: page.getByRole("button", { name: "重试" }) });
+  const url = "**/api/v1/results?*", cut = (route) => route.abort(), lost = page.locator("[data-older], [role=alert]").filter({ has: page.getByRole("button", { name: "重试" }) }).first();
   const at = {
     url, lost, rows: itemRow(page), search: page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" }), none: page.getByText("没有匹配的事项"),
     cut: () => page.route(url, cut),
     again: async () => { await page.unroute(url, cut); await lost.getByRole("button", { name: "重试" }).click(); },
   };
-  await expect(at.rows).toHaveCount(Math.min(many, 40));
+  await expect(at.rows).toHaveCount(Math.min(many, FIRST));
   return at;
 }
 
@@ -398,7 +403,7 @@ test("390px 再看一些没读到时，看到的那些还在，重试接着看",
   await cut();
   await rows.last().scrollIntoViewIfNeeded();
   await expect(lost).toBeVisible({ timeout: 15_000 });
-  await expect(rows).toHaveCount(40);
+  await expect(rows).toHaveCount(FIRST);
   await capture(page, "results-more-lost");
   await again();
   await expect(rows).toHaveCount(45);

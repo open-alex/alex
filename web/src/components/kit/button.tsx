@@ -30,9 +30,9 @@ export function Button({ variant = "secondary", size = "sm", loading, icon, chil
 }
 
 /** Only an icon. What it does is its label, read out and shown on hover. */
-export function IconButton({ label, icon, size = "sm", variant = "ghost", pressed, loading, title = label, ...rest }: Omit<ButtonProps, "children"> & { label: string; pressed?: boolean }) {
+export function IconButton({ label, icon, size = "sm", variant = "ghost", pressed, loading, title = label, hooks, ...rest }: Omit<ButtonProps, "children"> & { label: string; pressed?: boolean; hooks?: { [data: `data-${string}`]: string | undefined } }) {
   return (
-    <Base type="button" variant={VARIANT[variant]} size={size === "xs" ? "icon-xs" : size === "sm" ? "icon-sm" : "icon"} aria-label={label} title={title} aria-pressed={pressed} aria-busy={loading || undefined} {...rest}>
+    <Base type="button" variant={VARIANT[variant]} size={size === "xs" ? "icon-xs" : size === "sm" ? "icon-sm" : "icon"} aria-label={label} title={title} aria-pressed={pressed} aria-busy={loading || undefined} {...hooks} {...rest}>
       {loading ? <Spinner /> : icon}
     </Base>
   );

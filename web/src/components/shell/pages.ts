@@ -13,17 +13,19 @@ export interface Page {
 }
 
 export const HOME = "/";
+/** 对话就是左栏下半截那份清单，所以桌面的菜单里不另列；手机底栏有它。 */
+export const TALKS = "/c";
 const SETTINGS = "/settings", RUN = "/health";
 export const dailyPage: Page = { path: "/health?view=day", name: t`每日反馈`, icon: "calendarClock", under: RUN };
 
 /** 能打开的页面就这一份名单。左栏的菜单、标签、搜索都照它写。 */
 export const PAGES: Page[] = [
   { path: HOME, name: t`总台`, icon: "home" },
-  { path: "/c", name: t`对话`, icon: "chat" },
+  { path: TALKS, name: t`对话`, icon: "chat" },
   { path: "/missions", name: t`事项`, icon: "spec", words: [t`全部事项`, t`全部进度`, t`目标`, t`推进记录`, t`成果`, t`交付物`, t`正在做`, t`等你`, t`等条件`, t`需要我`, t`刚完成`] },
   { path: "/projects", name: t`项目`, icon: "folder" },
-  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor", words: [t`配对`, t`执行器`, t`并发`] },
   { path: "/knowledge", name: t`知识库`, icon: "context", words: [t`长期记忆`, t`文档`, t`归档`, t`回收区`] },
+  { path: "/nodes", name: t({ message: "设备", context: "导航" }), icon: "monitor", words: [t`配对`, t`执行器`, t`并发`] },
   { path: "/automations", name: t`自动化`, icon: "calendarClock" },
   { path: "/repositories", name: t`仓库`, icon: "branch", words: [t`工作目录`], under: "/nodes" },
   { path: RUN, name: t({ message: "运行", context: "导航" }), icon: "bolt", words: [t`运行状况`, t`告警`, t`延迟`, t`巡检`] },
@@ -36,8 +38,8 @@ export const PAGES: Page[] = [
 
 /** 这几页搬进了设置，旧地址照旧打开。 */
 const IN_SETTINGS = ["/models", "/channels", "/profiles"];
-/** 全部进度和成果并进了事项。存过的菜单、开着的标签和旧链接里还有它们。 */
-const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions" };
+/** 并进别的页的那些：旧链接打开的是并成的那一页，他在菜单里排过的位置也留给它。 */
+const JOINED: Record<string, string> = { "/progress": "/missions", "/results": "/missions", "/repositories": "/nodes" };
 
 const IN_MENU = PAGES.filter((p) => !p.under).map((p) => p.path);
 /** 手机的底栏放菜单的前这么几项，第五格是「更多」。 */
@@ -56,6 +58,9 @@ export function pageAt(pathname: string): Page {
 /** 对话的地址里写着是哪一条。 */
 export const threadAt = (pathname: string) => /^\/c\/([^/]+)/.exec(pathname)?.[1];
 
+/** 外壳顶上放什么：总台、对话，还是自己有页头的页。 */
+export const placeOf = (pathname: string) => pageAt(pathname).path === HOME ? "home" : pageAt(pathname).path === TALKS ? "talk" : "page";
+
 /** 菜单就是一份排好的名单，这一格后面的都收在「更多」里。 */
 export const CUT = "|";
 export const usual = [...IN_MENU.slice(0, SHOWN), CUT, ...IN_MENU.slice(SHOWN)];
@@ -71,6 +76,13 @@ export function arranged(menu?: { order: string[]; more: string[] }): string[] {
   const known = (list: string[]) => list.map((path) => JOINED[path] ?? path).filter((path) => IN_MENU.includes(path));
   const list = [...new Set([...known(menu.order), CUT, ...known(menu.more ?? []), ...IN_MENU])];
   return allowed(list) ? list : [HOME, ...list.filter((path) => path !== HOME)];
+}
+
+/** 桌面的菜单不列对话。挪完以后它还跟在原来那一项后面，手机上的顺序不变。 */
+export const listed = (list: string[]) => list.filter((path) => path !== TALKS);
+export function relisted(next: string[], was: string[]) {
+  const after = was[was.indexOf(TALKS) - 1];
+  return next.flatMap((path) => (path === after ? [path, TALKS] : [path]));
 }
 
 /** 总台一直留在菜单里。 */

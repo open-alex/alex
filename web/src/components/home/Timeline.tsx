@@ -141,6 +141,14 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
   const none = !!blank && !!query.data && !rows.length;
   // 主会话最新的那条回复直接摊开全文：总台页就是他看它的地方。
   const answered = [...rows].reverse().find((r) => r.thread.desk && r.kind === "answer")?.id;
+  // 同一条对话连着几次停在同一个原因上，最后那张卡写明第几次。
+  const times = new Map<string, number>(), stood = new Map<string, { why: string; n: number }>();
+  for (const r of rows) {
+    if (r.kind !== "answer" && r.kind !== "failed") continue;
+    const why = r.stop?.why ?? "", n = why && stood.get(r.thread.id)?.why === why ? stood.get(r.thread.id)!.n + 1 : 1;
+    stood.set(r.thread.id, { why, n });
+    times.set(r.id, n);
+  }
   return (
     <Stream
       place={place}
@@ -182,7 +190,7 @@ export function Timeline({ line, keep, onPutBack, onGoOn, onOwner, onQuote, noti
               : kind === "compacted" ? <Compacted id={id} title={thread.title} thread={thread.id} at={row.at} text={row.text} details={row.has_compaction} />
               : kind === "result" ? <ResultRow row={row} />
               : row.report ? <ReportRow row={row} latest={id === answered} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote} />
-              : <AnswerRow row={row} separated={desk.split.get(row.id)} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
+              : <AnswerRow row={row} times={times.get(id)} separated={desk.split.get(row.id)} watched={watched} onAsked={toAsked} onGoOn={onGoOn} onQuote={onQuote}
                   follows={follows && (row.to?.length ?? 0) <= 1} />}
           </div>,
           said && row.state === "stopped" && (!!row.note || !settled.has(turn)) && <div key={"stopped " + id} className="companion-vrow" data-follows=""><Stopped row={row} onGoOn={onGoOn} /></div>,

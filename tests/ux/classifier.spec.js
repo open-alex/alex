@@ -153,7 +153,7 @@ for (const entry of ["local", "domain"]) {
       await expect(told).toContainText("已停止。");
       await expect(mine(page)).toContainText("停一下");
       await expect(told).not.toContainText(/test-model|%/);
-      await expect(count(page, "owner")).toHaveCount(0); // 没有事在等他，也没有在做的
+      await expect(count(page, "needs")).toHaveCount(0); // 没有事在等他，也没有在做的
       await expect(count(page, "doing")).toHaveCount(0);
       await expect(page.locator("main")).not.toContainText(/test-model|缓存|工具审批|Trigger/);
       await expect(page.locator("[data-auto-route-toggle]")).toHaveText("自动归类");

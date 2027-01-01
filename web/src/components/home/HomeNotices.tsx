@@ -11,6 +11,7 @@ import { Icon } from "@/components/look/Icon";
 import { harnessDisplayName, harnessUsable } from "@/components/models/modelUtils";
 import { clockTime } from "@/lib/workStatus";
 import { cutWords } from "@/shell/RemoteAccess";
+import { Button, Go } from "@/components/kit/button";
 
 /** 哪台设备上的哪个执行器怎么了，写成一句话。 */
 function wrong(name: string, node: string, h: NodeHarness) {
@@ -78,10 +79,10 @@ export function useHomeNotices() {
   const all = [
     lost && (
       <Banner key="lost" icon={<Spin />} title={<b data-connection-lost role="status">{cutWords(status.dataUpdatedAt)}</b>} sub={t`正在做的不会停。话可以先写，连上再发。`}
-        acts={<button type="button" className="btn xs" onClick={() => {
+        acts={<Button size="xs" onClick={() => {
           reconnectIfCut();
           void status.refetch();
-        }}>{t`现在重连`}</button>} />
+        }}>{t`现在重连`}</Button>} />
     ),
     backStays && !lost && <div key="back" className="hm-gone" data-over={!back}><div className="companion-reconnect-banner" data-ok role="status"><span className="companion-reconnect-banner-left"><Icon name="check" /><b>{t`连上了`}</b></span></div></div>,
     st?.nodes_online === 0 && !lost && (
@@ -89,7 +90,7 @@ export function useHomeNotices() {
         <Banner icon={<Icon name="monitor" />}
           title={<b>{!st.nodes_total ? t`还没有接入设备` : st.nodes_total === 1 ? t`设备 ${nodes[0]?.Name ?? ""} 断开了，正在等它回来` : t`设备都断开了，正在等它们回来`}</b>}
           sub={st.nodes_total ? t`话照样可以写。现在发的先留在这一页，有设备连上就交给它。` : t`活是在设备上做的，先到设备页接入一台。`}
-          acts={<Link href="/nodes" className="btn xs">{t`查看设备`}</Link>} />
+          acts={<Go variant="secondary" to="/nodes" size="xs">{t`查看设备`}</Go>} />
       </div>
     ),
     b?.paused && (
@@ -97,8 +98,8 @@ export function useHomeNotices() {
         <Banner role="alert" icon={alarm} title={<b>{t`自动任务停着：${b.pause_reason ?? ""}`}</b>}
           sub={resume.isError ? resume.error.message : t`定时任务和事项的自动推进都在等，你自己发的照常处理。明天自动恢复；现在恢复的话，再花满一个上限会再停。`}
           acts={<>
-            <button type="button" className="btn xs primary" disabled={resume.isPending} onClick={() => resume.mutate()}>{resume.isPending && <Spin />}{t`恢复自动任务`}</button>
-            <button type="button" className="btn xs ghost" onClick={() => navigate("/telemetry")}>{t`调整上限`}</button>
+            <Button variant="primary" size="xs" disabled={resume.isPending} onClick={() => resume.mutate()}>{resume.isPending && <Spin />}{t`恢复自动任务`}</Button>
+            <Button variant="ghost" size="xs" onClick={() => navigate("/telemetry")}>{t`调整上限`}</Button>
           </>} />
       </div>
     ),

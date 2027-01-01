@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { openFixtureDatabase } from "./fixture-db.js";
-import { showAll } from "./sidebar.js";
+import { showAll, tools, only } from "./sidebar.js";
 import { capture, expect, test } from "./fixture.js";
 
 // 走域名入口，由真的设备程序去读一个临时用户目录里的记录。
@@ -107,22 +107,21 @@ for (const width of [390, 1440]) {
     };
     let tree = await list();
     const row = (title) => tree.getByRole("treeitem", { name: new RegExp("^" + title) });
-    const only = (name) => page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: new RegExp("^" + name) });
     await expect(page.locator("[data-thread-total]")).toHaveText("3");
-    await only("全部").click();
+    await only(page, "全部").click();
     await expect(row("小店")).toBeVisible();
     await expect(row("没归项目")).toBeVisible();
-    await only("进行中").click();
+    await only(page, "进行中").click();
     await expect(tree.locator("[data-outside]")).toHaveCount(0);
-    await only("最近").click();
+    await only(page, "最近").click();
     await expect(tree.locator("[data-outside]")).toHaveCount(0);
-    await only("全部").click();
+    await only(page, "全部").click();
     await expect(row("修结算页")).toContainText("只读");
     await expect(tree.locator("[data-outside]")).toHaveCount(3);
     await expect(row("修结算页").locator("img")).toBeVisible();
     await expect(row("修结算页").locator("[data-ask], [data-pin]"), "不是 Alex 的对话，没有置顶和归到一件事").toHaveCount(0);
     await capture(page, "list-" + width);
-    await page.getByRole("button", { name: "在对话里找" }).click();
+    await (await tools(page)).getByRole("button", { name: "在对话里找" }).click();
     await page.keyboard.type("报警");
     await expect(tree.locator("[data-outside]")).toHaveCount(1);
     await row("看一下报警").click();

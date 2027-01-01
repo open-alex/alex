@@ -14,16 +14,11 @@
   .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
   .look #hm-threads .row-pill > :is(.row-chev, .hov) { z-index: 1; }
   /* The prototype knows a state by its Chinese name, which here changes with the language. */
-  .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
-  .look .hm-stdot[data-s=failed] { background: var(--status-error); }
-  .look .hm-stdot[data-s=run] { background: var(--link); }
-  .look .hm-stdot[data-s=fresh] { background: var(--status-accepted); }
-  .look #hm-threads .row.agent .lbl .t.hm-new { font-weight: 500; }
   /* Codex's mark is drawn to the edge of its box, the others have air around them. */
   .look .amark .logo[data-brand=codex] > img { padding: 13%; }
   /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
   .look .app-name > span[data-alex-face] { border: 0 !important; background: var(--button) !important; color: var(--button-text) !important; }
-  .look :is(.app-name, .strip .companion-tab-av) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
+  .look :is(.app-name) > span[data-alex-face=letter] > svg { width: 75%; height: 75%; transform: translateY(-3%); }
   .look .hm-hid { color: var(--secondary); }
   .look #hm-threads .hm-when[data-thread-state] {
     max-inline-size: 8em;
@@ -62,17 +57,15 @@
   /* With the side column away, how many wait for him is on the button that brings it back. */
   .look .hm-lt > .hm-count { position: absolute; top: -3px; right: -5px; }
 
-  /* The tabs work like the ones in Chrome. The prototype draws square cells as wide as their names. Here each is a pill of the same width, the one he looks at is filled, and the cross is always there while there is room. The tab itself keeps the whole height, so the pointer finds it at the very top of the window. */
+  /* The tabs work like the ones in Chrome: all as wide as each other, the cross there while there is room. What they look like is in shell/navigation.css. */
   .look .app:not([data-tier=mobile]) .tabs { gap: 2px; padding-left: 8px; }
   .look .app:not([data-tier=mobile]) .tabs .strip { flex: 0 1 auto; box-shadow: none; }
   .look .app[data-left=off]:not([data-tier=mobile]) .hm-lt { margin: 0 2px 0 0; }
   .look .hm-tab-btn { flex: none; align-self: center; width: 28px; height: 28px; border-radius: 9px; }
   .look .hm-tab-btn[data-act=find-tab] .i { rotate: 90deg; }
   .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { flex: 0 1 auto; width: var(--tab-w, 220px); min-width: 106px; max-width: none; border-radius: 11px; background: none; box-shadow: none; transform: none; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not([data-tid=home]) { container: tab / inline-size; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-tid=home] { width: auto; min-width: 84px; border-radius: 0; background: var(--sidebar, var(--bg)); box-shadow: inset 0 -1px var(--line); }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { container: tab / inline-size; }
   .look .app:not([data-tier=mobile]) .tabs .strip .tab .tab-content { flex: 1; max-width: none; margin: 6px 2px; padding: 0 6px 0 10px; border-radius: 10px; transition: background var(--motion-feedback) var(--ease-standard); }
-  .look .app:not([data-tier=mobile]) .tabs .strip .tab[data-tid=home] .tab-content { padding-right: 12px; }
   .look .app:not([data-tier=mobile]) .tabs .strip .tab[aria-selected=true] .tab-content { background: light-dark(var(--raised), color-mix(in oklab, var(--text) 14%, var(--sidebar, var(--bg)))); box-shadow: 0 0 0 1px light-dark(var(--line), transparent); }
   @media (hover: hover) { .look .app:not([data-tier=mobile]) .tabs .strip .tab:not([aria-selected=true]):hover .tab-content { background: color-mix(in oklab, var(--text) 6%, var(--sidebar, var(--bg))); } }
   /* Names that are too long fade out, they do not end in dots. */
@@ -83,17 +76,14 @@
   @container tab (max-width: 139px) {
     .look .app:not([data-tier=mobile]) .tabs .strip .tab:not([aria-selected=true], :hover, :focus-within) .x.x { display: none; }
   }
-  /* A line between two that are not filled. */
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not(:last-child)::after { content: ""; display: block; visibility: visible; position: absolute; top: 14px; right: 0; bottom: 14px; width: 1px; background: var(--line); }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:is([aria-selected=true], :hover, :has(+ .tab:is([aria-selected=true], :hover)))::after, .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab::after { visibility: hidden; }
   /* One he only glances at leans until he keeps it. */
   .look .tabs .strip .tab[data-glance] .tt { font-style: italic; }
   .look .st[data-s=fresh] { --st-c: var(--status-accepted); }
   .look .tabs .strip .tab .amark { --b: 9px; }
   /* Tabs of one project stand behind its name, on a line of its colour. What is put away goes to no width and stays, so it comes back the way it went. */
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab:not([data-tid=home]) { overflow: clip; transition: width .2s cubic-bezier(.22, 1, .36, 1), min-width .2s cubic-bezier(.22, 1, .36, 1), opacity .16s ease-out, visibility .2s; }
+  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab { overflow: clip; transition: width .2s cubic-bezier(.22, 1, .36, 1), min-width .2s cubic-bezier(.22, 1, .36, 1), opacity .16s ease-out, visibility .2s; }
   .look.sh-frame .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-folded][data-group] { width: 0; min-width: 0; opacity: 0; visibility: hidden; }
-  .look .app:not([data-tier=mobile]) .tabs .strip[data-grows] > .tab.tab:not([data-tid=home]) {
+  .look .app:not([data-tier=mobile]) .tabs .strip[data-grows] > .tab.tab {
     @starting-style { width: 0; min-width: 0; opacity: 0; }
   }
   .look .tabs .strip > .tab-group { position: relative; flex: none; align-self: stretch; display: flex; align-items: center; gap: 6px; max-width: 148px; padding: 0 8px 0 10px; border: 0; background: none; color: var(--secondary); font: inherit; font-size: var(--text-caption); cursor: default; transition: color var(--motion-feedback) var(--ease-standard); }
@@ -102,9 +92,6 @@
   .look .tabs .strip > .tab-group > .st { width: 10px; height: 10px; }
   @media (hover: hover) { .look .tabs .strip > .tab-group:hover { color: var(--text); } }
   .look .tabs .strip > .tab-group:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; border-radius: 10px; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > :is(.tab-group, .tab[data-group])::before { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: color-mix(in oklab, var(--group) 70%, transparent); pointer-events: none; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab-group::before { left: 8px; }
-  .look .app:not([data-tier=mobile]) .tabs .strip > .tab.tab[data-group] { border-radius: 11px 11px 0 0; }
   /* While he closes one after another the widths hold still at once. They only glide when he is done. */
   .look .app:not([data-tier=mobile]) .tabs .strip[data-held] > .tab.tab.tab { transition: none; }
   .look .app:not([data-tier=mobile]) .tabs .strip[data-sorting] > .tab.tab.tab, .look .tabs .strip[data-sorting] > .tab-group { transition: transform .18s ease-out; }
@@ -129,7 +116,7 @@
   /* While he looks for one the drawer keeps its height, or the field would move with what is found. */
   .look .hm-chats:has(.hm-tree > .hm-seek) { height: 100%; }
   .look .hm-narrow { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 6px 2px; }
-  .look .hm-narrow > .btn { max-width: 100%; border-radius: 999px; }
+  .look .hm-narrow > [data-slot=button] { max-width: 100%; }
 
   /* What the day has used, by who used it. */
   .look .hm-used { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; font-size: var(--text-nav); }
@@ -163,15 +150,15 @@
   .look .hm-to[data-moved-to] { max-width: 100%; align-items: center; gap: 2px; font-size: var(--text-caption); }
   .look .hm-to[data-moved-to] > .i { flex: none; }
   .look .cbar .l .chip { min-width: 0; }
+  /* Nothing was chosen, so beside the rest its sign is enough. The name is read out and shown on hover. */
+  @container composer (max-width: 740px) { .look .cbar .chip.prof[data-plain] > .lbl-opt { display: none; } }
   .look .cbar .l .chip > .lbl-opt { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 
   /* Links look like the buttons they stand for. The prototype has no addresses, so it has no links. */
-  .look a:is(.btn, .hm-to, .hm-sw-main, .companion-orow-main, .hm-file a, .hm-all, .hm-rest) { text-decoration: none; }
-  .look a:is(.btn, .hm-sw-main) { color: inherit; }
-  .look a.btn.primary { color: var(--button-text); }
+  .look a:is(.hm-to, .hm-file a, .hm-rest) { text-decoration: none; }
   .look .hm-file a { color: inherit; display: inline-grid; place-items: center; }
   .look .hm-file a.ell { display: block; }
-  .look :is(.hm-all, .hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
+  .look :is(.hm-rest) { display: inline-block; padding: 4px 8px; font-size: var(--text-caption); color: var(--link); }
 
   /* A box that grows by itself. The prototype writes into a div, which cannot hold a long text safely. */
   .look .composer textarea.composer-editor { field-sizing: fixed; }
@@ -240,51 +227,15 @@
   /* Why something cannot be done, and what went wrong. */
   .look .hm-bad { color: var(--status-error); }
   .look .hm-warn { color: var(--status-attention); }
-  .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-failure-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
-  .look .hm-early { color: var(--status-attention); font-size: var(--text-micro); }
-
-  /* What takes effect at one press stands apart, so that the other one is not pressed by mistake. Decided for the old rows, kept. */
-  .look [data-choices].hm-acts { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  .look [data-choices].hm-acts > .btn { min-height: 32px; min-width: 60px; }
-  .look [data-choices] > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
-  .look [data-said].hm-acts > .btn { visibility: hidden; }
-  .look .hm-said { position: absolute; inset: 0 auto 0 34px; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-caption); color: var(--secondary); outline: none; }
-  @media (pointer: coarse), (max-width: 767px) {
-    .look [data-choices].hm-acts > .btn { min-height: 40px; flex: 1; }
-    /* Let the action label take its space before fitting the detail link beside it. */
-    .look [data-choices].hm-sw-acts:not(.hm-ways) > .btn {
-      flex-basis: auto; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-    }
-    .look [data-choices].hm-acts > .btn:only-of-type { flex: none; min-width: 96px; }
-  }
+  .look :is(.hm-note, .companion-outbox-recovery-copy, .companion-reconnect-banner) { overflow-wrap: anywhere; }
 
   /* Route questions are forms. Keep the quote, destinations and actions on the reading column. */
-  .look [data-route-question] :is(.companion-msg-overline, .companion-msg-bubble[data-intent=question], .companion-choice-row) {
+  .look [data-route-question] :is(.companion-msg-overline, .companion-msg-bubble[data-intent=question]) {
     width: 100%; max-width: 100%; min-width: 0; text-align: start;
   }
   .look [data-route-question] .hm-ansof { padding-inline-start: 0; }
-  .look [data-route-question] .companion-choice-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 
-  /* Ways to go on, one below the other, each with what comes of it. */
-  .look .hm-acts.hm-ways { flex-direction: column; align-items: stretch; gap: 6px; }
-  .look .hm-ways > .btn { flex: none; align-self: flex-start; }
-  .look .hm-ways-end { display: flex; align-self: stretch; align-items: center; gap: 12px; height: 32px; }
-  .look .hm-ways-end > .btn { flex: none; min-width: 60px; height: 100%; }
-  .look .hm-ways-end > .btn[aria-disabled=true]:not([aria-busy=true]) { opacity: .45; cursor: default; }
-  .look .hm-ways-end > .hm-early { min-width: 0; line-height: 1.3; }
-  @media (pointer: coarse), (max-width: 767px) { .look .hm-ways-end { height: 40px; } }
-  .look .hm-ways > .btn.hm-way { display: grid; align-self: stretch; justify-content: start; justify-items: start; gap: 1px; height: auto; min-height: 40px; padding: 6px 12px; border-radius: var(--radius-nav, 10px); text-align: left; white-space: normal; overflow-wrap: anywhere; }
-  /* The card has the only frame, so a way to go on stands on a tone, as in the side column. */
-  .look .hm-ask .hm-ways > .btn.hm-way { border: 0; border-radius: var(--aui-radius-sm); box-shadow: none; background: var(--aui-subtle); }
-  .look .hm-ask :is(.hm-way, .hm-ways-end > .btn):focus-visible { outline: 2px solid var(--aui-focus); outline-offset: 2px; }
-  @media (hover: hover) { .look .hm-ask .hm-ways > .btn.hm-way:hover:not([aria-disabled=true]) { background: color-mix(in srgb, var(--aui-ink) 14%, transparent); } }
-  .look .hm-way > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .look .hm-way b { font-weight: 500; }
-  .look .hm-way small { font-size: var(--text-caption); font-weight: 400; line-height: 1.45; color: var(--secondary); }
-  .look .hm-way .hm-tag { flex: none; padding: 0 5px; border-radius: var(--radius-pill); font-size: var(--text-micro); color: var(--link); background: color-mix(in oklab, var(--link) 12%, transparent); }
-  .look .hm-ask-at { width: 100%; }
-  .look .hm-ask .hm-ways { margin-top: 8px; }
-  .look .hm-way-q { font-weight: 500; }
+  /* A question that was answered leaves one line. */
   .look .hm-way-over { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: min(600px, 100%); margin: 2px 0; outline: none; }
   .look .hm-way-over > .ell { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 24px); }
   .look .hm-way-over > b { font-weight: 500; color: var(--text); }
@@ -295,16 +246,9 @@
   .look .hm-needs > div { display: flex; flex-direction: column; gap: 10px; width: 100%; }
 
   /* Rows of the side column that say more than the prototype's: the command, a draft, what a goal was checked by. */
-  .look .hm-sw-more { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0 8px 4px 34px; font-size: var(--text-caption); line-height: 1.5; overflow-wrap: anywhere; }
-  .look .hm-sw-more > * { max-width: 100%; }
-  .look .hm-sw-more > p { margin: 0; white-space: pre-wrap; }
   .look .hm-to.hm-soft { padding-left: 0; color: var(--secondary); font-weight: inherit; }
   .look .hm-trig + .hm-soft::before { content: "·"; margin-right: 4px; }
   .look .hm-over .hm-trig:has(+ .hm-soft) { padding-right: 4px; }
-  .look .hm-draft { margin: 0; padding-left: 9px; max-height: 160px; overflow-y: auto; border-left: 2px solid var(--border); color: var(--secondary); white-space: pre-wrap; }
-  .look :is(.hm-sw, .hm-sr):focus { outline: none; }
-  .look .hm-sw-main { font: inherit; }
-  .look .hm-sr-stop[aria-disabled=true] { opacity: .45; cursor: default; }
 
   /* The drawer keeps its height while a row is being pressed, see Capped. */
   .look .hm-capped { overflow-y: auto; overscroll-behavior: contain; }
@@ -334,11 +278,6 @@
   .look .hm-date[data-here] { transition: none; }
 
   /* Getting to know each other, at the end of the line. */
-  .look .hm-meet { flex-direction: row; align-items: center; gap: 12px; margin: 10px 0; padding: 12px 14px; }
-  .look .hm-meet > .hm-acts { display: flex; flex: none; gap: 6px; }
-  .look .app[data-tier=mobile] .hm-meet { flex-wrap: wrap; }
-  .look .app[data-tier=mobile] .hm-meet > .companion-orow-copy { flex-basis: 70%; }
-  .look .app[data-tier=mobile] .hm-meet > .hm-acts { margin-left: auto; }
 
   /* What a line is about when that took more than one conversation. The prototype has no such thing: it is written as the name beside it is, a shade softer. */
   .look .hm-topic { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 12em; color: var(--secondary); font-weight: 400; }
@@ -354,7 +293,6 @@
   .look .toast-msg { text-wrap: pretty; }
 
   /* What waits for him has no coloured ground: the dot, the marks and the count say it. */
-  .look .companion-panel-card.is-attention { border-color: var(--border); background: var(--raised); }
 
   /* With a mouse the rows of a menu stand as close as those of the side column. */
   .look .pop.hm-menu .mi:not(:has(small)) { min-height: 31px; padding-block: 4px; }
@@ -387,19 +325,16 @@
   .look .hm-bar { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--hairline); }
   .look .hm-bar > * { flex: none; }
   .look .hm-bar > .hm-sp { flex: 1 1 0; }
-  .look .hm-bar > :is(.hm-on, .hm-mission, .hm-toks) { flex: 0 1 auto; min-width: 0; }
+  .look .hm-bar > :is(.hm-on) { flex: 0 1 auto; min-width: 0; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
-  .look .hm-bar > .hm-mission { max-width: 200px; min-width: 84px; }
-  .look .hm-guess { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; font-size: var(--text-caption); }
-  .look .hm-guess .btn { max-width: 180px; min-width: 0; }
+  .look .hm-guess { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; font-size: var(--text-caption); }
+  /* What stands over the box starts on its left edge and ends on its right one. */
+  .look .dock-in > .hm-note { padding-inline: 0; }
+  .look .hm-guess [data-slot=button] { max-width: 180px; min-width: 0; }
   /* What the conversation is called comes first and takes the room that is left. When that is not enough it is the one to give way: all of it is there to point at, and two letters of a device say nothing. The others only do so when the name is down to a few letters. */
   .look .hm-bar > .hm-name { flex: 0 1000 auto; min-width: 5em; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
   .look .hm-bar > .hm-on { min-width: 84px; max-width: max(132px, 22%); }
   /* The filing action and the usage figures need complete words. Longer names can still shrink. */
-  .look .hm-bar > .hm-filed:not([data-filed]) { flex-shrink: 0; }
-  @container pane (min-width: 1000px) {
-    .look .hm-bar > .hm-toks { flex-shrink: 0; }
-  }
   /* A phone cannot point at a name to read all of it: it gets the width between the buttons, and a second line. */
   .look .mob-top.hm-mtop .mob-conv-nav + .mob-title-btn { width: auto; }
   .look .mob-top.hm-mtop .mob-title-copy > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
@@ -410,8 +345,6 @@
   .look .hm-did { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
 
   /* A phone names who is at work in the bar at the top, so in a conversation the row has all its room for what is going on. Why nothing moves is never cut off. */
-  .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-dur, .look .companion-talk-stage[data-phone-talk][data-view=thread] .hm-runhead .work-digest::before { display: none; }
-  .look .companion-talk-stage[data-phone-talk] .work-digest[role=status] { flex-basis: 60%; white-space: normal; }
 
   /* The same measures as the row that filters the conversations on the left. Its colours come with that row, until then they are written here. */
   .look .hm-tabs { display: flex; flex: none; gap: 1px; margin: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--chrome-track, color-mix(in oklab, var(--text) 5%, transparent)); box-shadow: inset 0 1px 2px color-mix(in oklab, var(--text) 4%, transparent); }
@@ -420,14 +353,6 @@
   .look .hm-tabs > button:is([aria-selected=true], [aria-checked=true]) { background: var(--chrome-pill, var(--raised)); box-shadow: var(--chrome-pill-shadow, var(--elevation-raised)); color: var(--text); }
   .look .hm-tabs .num { font-size: var(--text-micro); opacity: .72; }
   @media (pointer: coarse), (max-width: 767px) { .look .hm-tabs > button { height: 32px; } }
-  .look .hm-ring { width: 14px; height: 14px; rotate: -90deg; fill: none; stroke-width: 2; }
-  .look .hm-ring circle:first-child { stroke: var(--border); }
-  .look .hm-ring circle:last-child { stroke: currentColor; }
-  .look [data-context-ring] > .btn[data-s=wait] { color: var(--status-attention); }
-  .look [data-context-ring] > .btn[data-s=bad] { color: var(--status-error); }
-  .look .hm-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; padding: 4px 12px 8px; font-size: var(--text-caption); }
-  .look .hm-facts > dt { color: var(--secondary); }
-  .look .hm-facts > dd { margin: 0; }
 
   /* The thread title can take two lines. Keep it above the scrollport at its natural height,
      including when tabs or a banner follow it. The home timeline still has a floating bar. */
@@ -453,115 +378,16 @@
   .look .composer:has(.hm-tall) .composer-editor { padding-right: 30px; }
   .look .composer.is-tall .composer-editor { min-height: 120px; max-height: min(480px, 48dvh); }
   /* Cards in a conversation that ask or tell something of their own. They stand where Alex speaks. */
-  .look .hm-card { width: 100%; max-width: 600px; padding: 12px 14px; }
   /* Waiting details use the same row layout as short status messages. */
-  .look [data-look=prose] .companion-stream-inner .hm-card:not(.is-line),
-  .look [data-look=prose] .companion-stream-inner .hm-card:has(> [data-wait-context]) { max-width: 100%; }
-  .look .companion-composer-dock .hm-card { max-width: none; margin-bottom: 8px; }
-  .look .hm-card.is-line { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px 8px 12px; }
-  .look .hm-card.is-line > .companion-orow-copy { flex: 1 1 240px; }
-  .look .hm-card.is-line > .i { align-self: flex-start; margin-top: 2px; }
-  .look .hm-card .hm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
-  .look .hm-card.is-line > .hm-acts { margin-left: auto; }
-  .look .hm-card .hm-sub { overflow-wrap: anywhere; line-height: 1.5; }
-  .look .hm-card .companion-orow-copy > b { font-size: var(--text-caption); font-weight: 600; white-space: normal; }
   .look .companion-panel-dot[data-s=bad] { background: var(--status-error); }
-  .look .hm-hand > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 4px; list-style: none; cursor: pointer; font-size: var(--text-caption); color: var(--secondary); }
-  .look .hm-hand > summary > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .look .hm-hand > summary b { color: var(--text); font-weight: 500; }
-  .look .hm-hand > summary > .chv { transition: rotate .2s var(--ease-standard); }
-  .look .hm-hand[open] > summary > .chv { rotate: 90deg; }
-  .look .hm-hand > section { margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--hairline); }
-  .look .hm-hand h4 { margin: 0 0 4px; font-weight: 500; }
-  .look .hm-hand ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .look .hm-hand li { display: flex; align-items: flex-start; gap: 8px; }
-  .look .hm-hand li > .companion-orow-copy { flex: 1; }
-  .look .hm-hand li .hm-to { max-width: none; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
-  .look .hm-hand section > .hm-acts { margin-top: 8px; }
 
   /* Getting to know each other goes on here: what to look at, what was noted down. */
-  .look .hm-met { gap: 10px; }
-  .look .hm-met > :is(h3, p), .look .hm-met h4 { margin: 0; }
-  .look .hm-met > h3 { font-size: var(--text-nav); font-weight: 600; }
-  .look .hm-met h4 { padding-bottom: 2px; font-weight: 500; }
-  .look .hm-met summary { cursor: pointer; }
-  .look .hm-picks { display: flex; flex-direction: column; gap: 8px; }
-  .look .hm-picks > label { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-caption); }
-  .look .hm-picks input, .look .hm-confirm input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--text); }
-  .look .hm-picks .hm-sub { display: block; }
-  .look .hm-devs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--text-caption); }
-  .look .hm-devs > li { display: flex; align-items: baseline; gap: 8px; }
-  .look .hm-devs > li > b { flex: none; font-weight: 500; }
-  .look .hm-devs > li > .hm-sub { flex: 1; min-width: 0; }
-  .look .hm-line { margin: 0 -8px; padding: 3px 8px; border-radius: var(--radius-nav); }
-  .look .hm-line:is(:hover, :focus-within) { background: var(--hover); }
-  .look .hm-line > div { display: flex; align-items: flex-start; gap: 8px; }
-  .look .hm-line .approval-risk-badge { max-width: 40%; margin-top: 3px; }
-  .look .hm-line-text { flex: 1; min-width: 0; }
-  .look .hm-line :is(p, textarea) { display: block; width: 100%; margin: 0; padding: 2px 0; border: 0; background: none; font: inherit; font-size: var(--text-nav); line-height: 1.55; color: inherit; overflow-wrap: anywhere; }
-  .look .hm-line textarea { resize: none; overflow: hidden; outline: none; }
-  .look .hm-line p.hm-sub { padding: 0; font-size: var(--text-caption); }
-  .look .hm-line[data-out] p { color: var(--secondary); text-decoration: line-through; }
-  .look .hm-line > ul { margin: 4px 0; list-style: none; }
 
   /* What was changed, on a page of its own or beside the conversation. */
-  .look .hm-diff { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-  .look .hm-diff-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--hairline); }
-  .look .hm-diff-top > .hm-sp { flex: 1; }
-  .look .hm-diff-at { display: flex; flex: 1 1 280px; align-items: center; gap: 4px 8px; min-width: 0; margin: 0; font-size: var(--text-caption); }
-  .look .hm-diff-at > b { flex: none; max-width: 50%; font: 500 var(--text-caption) var(--font-mono); }
-  .look :is(.hm-diff-top, .hm-diff-at) > .hm-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
-  .look .hm-diff-say { display: flex; flex: none; flex-direction: column; gap: 8px; max-height: 60%; overflow-y: auto; padding: 10px 16px; border-bottom: 1px solid var(--hairline); }
-  .look .hm-diff-note { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--hairline); }
-  .look .hm-diff-note > p { margin: 0; }
-  .look .hm-pad { padding: 20px; }
-  .look .hm-tell { flex: none; padding: 8px 12px; border: 1px solid color-mix(in oklab, var(--tone) 34%, var(--border)); border-radius: var(--radius-nav); background: color-mix(in oklab, var(--tone) 6%, transparent); font-size: var(--text-caption); overflow-wrap: anywhere; }
-  .look .hm-tell { --tone: var(--status-accepted); }
-  .look .hm-tell[data-tone=danger] { --tone: var(--status-error); color: var(--status-error); }
-  .look .hm-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid color-mix(in oklab, var(--tone) 34%, var(--border)); border-radius: var(--radius-control); background: color-mix(in oklab, var(--tone) 5%, var(--raised)); font-size: var(--text-caption); color: var(--secondary); overflow-wrap: anywhere; }
-  .look .hm-confirm { --tone: var(--status-running); }
-  .look .hm-confirm[data-tone=danger] { --tone: var(--status-error); }
-  .look .hm-confirm > b { color: var(--text); font-weight: 600; }
-  .look .hm-confirm label { display: flex; align-items: flex-start; gap: 7px; }
-  .look .btn.danger.solid { background: var(--status-error); border-color: transparent; color: #fff; }
-  .look .hm-names { max-height: 132px; margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; font-family: var(--font-mono); color: var(--text); word-break: break-all; }
-  .look .hm-diff-body { display: flex; flex: 1; min-height: 0; }
-  .look .hm-flist { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .look .hm-flist > p { margin: 4px 8px; }
-  .look .hm-diff-body > .hm-flist { flex: 0 0 250px; overflow-y: auto; padding: 10px; border-right: 1px solid var(--hairline); }
-  .look .hm-frow { display: flex; flex: none; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: var(--radius-nav); font: var(--text-caption) var(--font-mono); color: var(--secondary); text-align: left; }
-  .look .hm-frow > .ell { flex: 1; }
-  .look .hm-frow[aria-current] { background: var(--hover); color: var(--text); }
-  @media (hover: hover) { .look .hm-frow:hover { background: var(--hover); color: var(--text); } }
-  .look .hm-diff-text { flex: 1; min-width: 0; overflow: auto; padding: 12px 14px; }
   .look .hm-diff-file { flex: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); }
   .look .hm-diff-file > h3 { margin: 0; padding: 7px 12px; border-bottom: 1px solid var(--hairline); background: var(--code-fill); font: var(--text-caption) var(--font-mono); color: var(--secondary); }
-  .look .hm-diff .alex-diff-ln { border-color: var(--hairline); background: none; color: var(--secondary); }
-  .look .hm-drawer { position: absolute; inset: 0; z-index: 40; background: var(--surface); }
-  .look .hm-drawer-body { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 14px; min-height: 0; overflow: hidden auto; padding: 14px 16px; }
-  .look .hm-drawer-body > :is(p, .hm-tabs) { margin: 0; }
-  .look .hm-drawer-body > .hm-diff-at { flex: none; justify-content: space-between; }
-  .look :is(.hm-drawer-foot, .hm-confirm) .hm-diff-at { flex: none; flex-wrap: wrap; }
-  .look .hm-drawer-body > .hm-tabs { align-self: flex-start; }
-  .look .hm-drawer-foot { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--hairline); }
-  .look .hm-drawer-foot > .hm-diff-note { padding: 0; border: 0; }
-  .look .hm-sect { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
-  .look .hm-sect > p { margin: 0; }
-  .look .hm-sect :is(h3, summary) { display: flex; justify-content: space-between; margin: 0; font-size: var(--text-caption); font-weight: 600; color: var(--text); }
-  .look .hm-sect summary { cursor: pointer; font-weight: 500; color: var(--secondary); }
-  .look .hm-kv { flex: none; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: var(--text-caption); }
-  .look .hm-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; }
-  .look .hm-kv > div + div { border-top: 1px solid var(--hairline); }
-  .look .hm-kv dt { flex: none; color: var(--secondary); }
-  .look .hm-kv dd { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0; user-select: text; }
-  @media (min-width: 1280px) { .look .hm-drawer { position: static; flex: 0 0 420px; border-left: 1px solid var(--hairline); } }
-  @media (max-width: 1023px) {
-    .look .hm-diff-body { flex-direction: column; }
-    .look .hm-diff-body > .hm-flist { flex: none; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--hairline); }
-  }
 
   /* On a narrow page the list stands where the lines are. What did not arrive yet waits above the box. */
-  .look .hm-pend { max-height: 40dvh; overflow-y: auto; }
   .look .hm-readonly { flex: none; padding: 12px 20px 16px; text-align: center; }
 }
 
@@ -583,13 +409,12 @@
 
 /* Where the frame leaves room for the page. Over the frame, under its menus. */
 .sh-main { position: absolute; z-index: 2; top: 44px; right: var(--sh-r); bottom: 0; left: var(--sh-l); }
-@media (pointer: coarse) { .sh-main { top: 52px; } }
 
 /* A terminal on the page. It is dark in every look, as the programs in it expect. */
 .look .hm-term { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: #17181c; color: #d8dae0; }
 .look .hm-term-screen { flex: 1; min-height: 0; margin: 10px 4px 8px 12px; overflow: hidden; }
 .look .hm-term-note { position: absolute; z-index: 5; top: 14px; left: 50%; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 8px 14px; transform: translateX(-50%); border: 1px solid var(--hairline); border-radius: var(--radius-pill); background: var(--surface, var(--bg)); color: var(--text); font-size: var(--text-control); box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
-.look .hm-term-note > .btn { flex: none; }
+.look .hm-term-note > [data-slot=button] { flex: none; }
 .look .hm-term-keys { display: flex; flex: none; gap: 6px; padding: 6px 10px; overflow-x: auto; }
 .look .hm-term-keys > button { flex: 1 0 auto; min-width: 40px; height: 36px; padding: 0 8px; border-radius: 8px; background: #2a2c33; color: inherit; font: 500 13px/1 var(--aui-font-mono); }
 .look .hm-term-keys > button[aria-pressed=true] { background: #7aa7f0; color: #17181c; }

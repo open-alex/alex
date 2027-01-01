@@ -44,7 +44,7 @@ async function tabInView(page) {
   await expect(page.getByRole("button", { name: "外观和退出登录", exact: true })).toBeVisible();
   await expect.poll(() => selected.evaluate(tab => {
     const rect = el => el.getBoundingClientRect();
-    const left = rect(tab.parentElement.querySelector("[data-tid=home]")).right;
+    const left = rect(tab.parentElement).left;
     const right = rect(document.querySelector(".topbar")).left;
     const title = tab.querySelector(".tt");
     const visible = [tab, tab.querySelector(".amark"), title, tab.querySelector(".x")].every(el => {
@@ -52,7 +52,7 @@ async function tabInView(page) {
       return r.left >= left - 1 && r.right <= right + 1 && r.width > 0;
     });
     return visible && rect(title).width >= 2 * parseFloat(getComputedStyle(title).fontSize);
-  }), { message: "总台和右上角之间看得见选中会话、执行器、标题开头及关闭按钮" }).toBe(true);
+  }), { message: "左边和右上角之间看得见选中会话、执行器、标题开头及关闭按钮" }).toBe(true);
 }
 
 const slide = async (page, name, key) => {

@@ -1,7 +1,0 @@
-.meet-facet { display: flex; flex-direction: column; gap: 2px; }
-.meet-evidence { padding-block: 5px; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
-.meet-evidence > summary { cursor: pointer; }
-.meet-review-top { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
-.meet-review-top > button, .meet-evidence > a { margin-inline-start: auto; }
-.meet-review-top > strong { font-weight: 550; }
-.meet-evidence > a { display: block; width: fit-content; }

@@ -144,10 +144,10 @@ export async function mode(page) {
 export const goes = (page) => page.locator("[data-auto-route-toggle], [data-chosen=dest] > span");
 /** 这一句现在会归到哪件。桌面写在按钮上，手机点开加号看。 */
 export async function goesTo(page, words) {
-  const chip = page.locator("[data-auto-route-toggle]");
-  await expect(chip.or(page.getByRole("button", { name: "附件、引用和其他选项" })).first()).toBeVisible();
+  const chip = page.locator("[data-auto-route-toggle]"), plus = page.getByRole("button", { name: "附件、引用和其他选项" });
+  await expect(chip.or(plus).first()).toBeVisible();
   if (await chip.count()) return expect(chip).toHaveText(words);
-  await page.getByRole("button", { name: "附件、引用和其他选项" }).click();
+  await plus.click();
   await expect(page.getByRole("menuitem", { name: /^归到哪件/ })).toContainText(words);
   await page.keyboard.press("Escape");
 }
@@ -188,12 +188,32 @@ export const talked = (home, many, { after = false } = {}) => within(home, (db) 
   db.exec("COMMIT");
 });
 
-/** 对话上面那一行里的。桌面的按钮摆在外面，手机上收在「更多」里。 */
+/** 对这条对话能做的，收在「更多」里；桌面上终端单独摆着。 */
 export async function more(page, name) {
-  if (page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
-  // 底栏上也有一个「更多」，那是去别的页的。
-  await page.locator("main").getByRole("button", { name: "更多", exact: true }).click();
+  if (name === "终端接管" && page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
+  await page.getByTitle("这条对话的更多操作").first().click();
   await page.getByRole("menuitem", { name }).click();
+}
+/** 对话旁边的资料：桌面是右栏，没开就打开；手机从下面拉上来。 */
+export async function info(page) {
+  if (page.viewportSize().width < 768) {
+    const sheet = page.getByRole("dialog", { name: "资料", exact: true });
+    if (!(await sheet.isVisible())) await page.locator("main").getByRole("button", { name: "资料", exact: true }).click();
+    await expect(sheet).toBeVisible();
+    return sheet;
+  }
+  const side = page.locator('.rb[aria-label="资料"]'), turn = page.locator("[data-act=toggle-right]");
+  await expect(turn).toBeVisible();
+  if ((await turn.getAttribute("aria-pressed")) !== "true") await turn.click();
+  await expect(side.getByRole("group").first()).toBeVisible();
+  return side;
+}
+/** 看这条对话改了什么：已经开着就切过去，没开就从资料里点「看全部」。 */
+export async function changes(page) {
+  const tab = page.locator("[data-tab-diff]");
+  if (await tab.count()) await tab.click();
+  else await (await info(page)).getByRole("button", { name: "看全部", exact: true }).click();
+  await expect(page.locator("[data-diff-tab-panel]")).toBeVisible();
 }
 
 /** 转到终端要先答一句。空闲、命令自己会告诉 Hub 的那种不停对话，只给命令，不走这里。 */
@@ -203,23 +223,56 @@ export async function toTerminal(page) {
   await expect(page.locator("[data-in-terminal]")).toBeVisible();
 }
 
-/** 等他几件（没做完的也算）、在做几件。桌面写在右边那一栏每一块的头上，手机是输入框上面那一条。一件都没有就都不写。 */
-export const bar = (page) => page.locator(".rb [data-bar], [data-work-bar]");
-export const count = (page, name) => page.locator(`.rb [data-bar="${name}"], [data-work-bar] [data-bar="${name}"]`);
-// The rail heads what is being done with 在做, the narrow bar with 正在做.
-export const tally = (words, n) => new RegExp(`^${words === "在做" ? "正?在做" : words} ${n}( 件)?$`);
-/** 看得到等他的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。等他的几张卡也摊开，cards 写 false 就不摊。 */
-export async function openBar(page, { cards = true } = {}) {
+/** 要他处理几件（needs：等你、没做完、待验收）、在做几件（doing）。桌面写在右边那一栏的头上和「在做」那一组上，手机是输入框上面那一条。一件都没有就都不写。 */
+export const bar = (page) => page.locator("[data-work-bar], [data-needs], .rb [data-item-group=doing]");
+export const count = (page, name) => page.locator({ needs: "[data-needs], [data-work-bar] [data-bar=needs]", doing: ".rb [data-item-group=doing] [data-count], [data-work-bar] [data-bar=doing]" }[name]);
+export const tally = (words, n) => new RegExp(`^(${words} )?${n}$`);
+/** 右边那一栏，手机上是从下面拉上来的那张。 */
+export const panel = (page) => page.locator("[data-work-panel]");
+/** 里面的一行，写着它是哪种状态（data-state）。 */
+export const here = (page, text) => panel(page).locator("[role=listitem]").filter({ has: page.locator("[data-item]") }).filter(text ? { hasText: text } : {});
+/** 里面的一组：you 等你、stuck 没做完、review 待验收、doing 在做、held 没上线的。 */
+export const inPanel = (page, state) => panel(page).locator(`[data-item-group=${state}]`);
+/** 点开一行，就地看要他做什么。已经开着就不动。 */
+export async function unfoldHere(page, text) {
+  const row = here(page, text).first(), turn = row.locator("[data-item] button[aria-expanded]").first();
+  await expect(turn).toBeVisible();
+  if (await turn.getAttribute("aria-expanded") !== "true") await turn.click();
+  await expect(row.locator("[data-next]")).toBeVisible();
+  return row;
+}
+/** 看得到要他处理的和在做的：桌面是右边那一栏，手机点那一条，从下面拉上来。什么都没有时手机没有那一条，点顶上那个按钮。 */
+export async function openBar(page) {
+  const top = page.locator(".hm-mtop").getByRole("button", { name: "要你处理", exact: true });
   await expect(async () => {
-    const panel = page.locator("[data-work-panel]");
-    if (!(await panel.isVisible()) || (await page.locator(".rb[inert]").count())) await page.locator("[data-act=toggle-right], [data-work-bar]").click({ timeout: 2000 });
-    await expect(panel).toBeInViewport({ timeout: 1000 });
+    if (!(await panel(page).isVisible()) || (await page.locator(".rb[inert]").count())) {
+      const turn = page.locator("[data-act=toggle-right], [data-work-bar]");
+      await ((await turn.count()) ? turn : top).click({ timeout: 2000 });
+    }
+    await expect(panel(page)).toBeInViewport({ timeout: 1000 });
   }).toPass();
-  if (cards) await unfoldCards(page);
+  return panel(page);
 }
-/** 等他的每一件收成一张卡，点一下摊开，里面才有内容和按钮。后来的一件也是收着的。 */
-export async function unfoldCards(page) {
-  const shut = page.locator("[data-owner-card] .ui-ai__card-main[aria-expanded=false]");
-  while (await shut.count()) await shut.first().click();
-  await expect.poll(() => page.locator("[data-owner-card]").evaluateAll((all) => all.some((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === "running"))), { message: "都摊开了，不再动" }).toBe(false);
+/** 没有要他处理的，也没有在做的：桌面上写着，手机上没有那一条。 */
+export async function nothing(page) {
+  await expect(page.locator("main textarea:visible")).toBeVisible();
+  if (page.viewportSize().width < 768) return expect(page.locator("[data-work-bar]")).toHaveCount(0);
+  await expect((await openBar(page)).locator("[data-nothing]")).toBeVisible();
 }
+/** 手机上从下面拉上来的那张，和关上它。桌面的一直开着，不用关。 */
+export const sheet = (page) => page.getByRole("dialog").filter({ has: panel(page) });
+export async function shutBar(page) {
+  if (page.viewportSize().width >= 768) return;
+  await sheet(page).getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+}
+/** 换成另一组接口数据时，一件事最少要写的几样。desk 是总台理好的清单，一条就是一件事。 */
+export const matter = (id, state, title, more) => ({ id, state, title, thread_id: "thr_" + id, since: new Date().toISOString(), ...more });
+/** 右栏里没有东西比它宽。 */
+export const fits = async (page) => {
+  expect(await panel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+};
+/** 手指点不准的：这里能按、又矮于 40px 的。一行整行都能按，量那一行。 */
+export const tooSmall = (root) => root.locator("a:visible, button:visible, summary:visible").evaluateAll((all) =>
+  all.map((el) => [el.textContent || el.getAttribute("aria-label"), Math.round((el.classList.contains("k-row-hit") ? el.closest(".k-row") : el).getBoundingClientRect().height)]).filter(([, tall]) => tall < 40));

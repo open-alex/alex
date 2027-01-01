@@ -14,6 +14,7 @@ import { TopicName } from "@/components/topics/TopicName";
 import { locale } from "@/i18n";
 import type { Quoted } from "@/lib/choice";
 import { routeExplanation, routedBy } from "@/lib/routes";
+import { Button } from "@/components/kit/button";
 
 /** 日子写在分隔的那一行上，每一行只写钟点。 */
 export const hourOf = (at: string) => new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
@@ -144,11 +145,11 @@ export function Kept({ id, thread, at, note, why, now, stopNext, apart, auto, on
       <div data-waiting={at} className="companion-outbox-recovery" data-state={unsent ? "rejected" : "queued"}>
         <span className="companion-outbox-recovery-copy"><Icon name={unsent ? "x" : "clock"} className="xs" /><span role="status" title={why}>{note}</span></span>
         <span className="companion-outbox-recovery-acts">
-          {unsent && <button type="button" className="btn xs" disabled={change.isPending} onClick={() => change.mutate((words) => api.resendWords(words, auto))}>{auto ? t`按自动发` : t`重发`}</button>}
-          {stopNext && <button type="button" className="btn xs" disabled={change.isPending} title={t`已做的改动会保留，停下后先发这句`} onClick={() => change.mutate((words) => api.stopNext(words, stopNext))}>{t`停下当前这轮，接着做这句`}</button>}
-          {now && <button type="button" className="btn xs" disabled={change.isPending} title={t`尝试把这句送入当前轮，不支持时继续排队`} onClick={() => change.mutate(api.sayNow)}>{t`插话`}</button>}
-          {apart && <button type="button" className="btn xs" disabled={change.isPending} title={t`从这里拿出来，在新对话里马上开始；这边照常做`} onClick={() => change.mutate((words) => api.sayApart(words).then((res) => onApart(res.thread_id)))}>{t`另开对话`}</button>}
-          {at !== "sending" && <button type="button" className="btn xs ghost" disabled={change.isPending} onClick={() => change.mutate(drop)}>{unsent ? t`删除` : t`撤回`}</button>}
+          {unsent && <Button size="xs" disabled={change.isPending} onClick={() => change.mutate((words) => api.resendWords(words, auto))}>{auto ? t`按自动发` : t`重发`}</Button>}
+          {stopNext && <Button size="xs" disabled={change.isPending} title={t`已做的改动会保留，停下后先发这句`} onClick={() => change.mutate((words) => api.stopNext(words, stopNext))}>{t`停下当前这轮，接着做这句`}</Button>}
+          {now && <Button size="xs" disabled={change.isPending} title={t`尝试把这句送入当前轮，不支持时继续排队`} onClick={() => change.mutate(api.sayNow)}>{t`插话`}</Button>}
+          {apart && <Button size="xs" disabled={change.isPending} title={t`从这里拿出来，在新对话里马上开始；这边照常做`} onClick={() => change.mutate((words) => api.sayApart(words).then((res) => onApart(res.thread_id)))}>{t`另开对话`}</Button>}
+          {at !== "sending" && <Button variant="ghost" size="xs" disabled={change.isPending} onClick={() => change.mutate(drop)}>{unsent ? t`删除` : t`撤回`}</Button>}
         </span>
       </div>
       {change.isError && <p role="alert" className="hm-note hm-bad">{change.error.message}</p>}

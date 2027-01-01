@@ -4,7 +4,7 @@ import { connect, pair } from "./device.js";
 import { asks } from "./tools.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
-import { anew, answers, count, openBar, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
+import { anew, answers, count, here, openBar, panel, enter, goesTo, halted, lineShut, mine, place, tally, threadOf } from "./home.js";
 import { arrange, inGroup, openTree, showAll } from "./sidebar.js";
 import { group, inGroup as listed, itemRow, more as act, nextStep, noteOf, openedItem, openItem, view } from "./items.js";
 async function settle(dialog) {
@@ -85,7 +85,7 @@ for (const mobile of [false, true]) {
       expect((await current(request)).waiting[0].mission_id).toBe(b);
       await page.goto("/");
       await expect(page.locator("[data-timeline]")).toBeVisible();
-      for (const name of ["owner", "doing"]) await expect(count(page, name), "在等条件的不用他管，也没有在做").toHaveCount(0);
+      for (const name of ["needs", "doing"]) await expect(count(page, name), "在等条件的不用他管，也没有在做").toHaveCount(0);
       await visit(page, "事项");
       await expect(page).toHaveURL("/missions");
       await view(page, "进行中");
@@ -447,7 +447,7 @@ for (const width of [1440, 390]) {
       const service = await decider({ "现在在做什么，哪些做了，哪些还没做": ["overall"] });
       await useDecider(request, service);
       await page.goto("/");
-      await expect(count(page, "owner")).toHaveText(tally("等你", 5));
+      await expect(count(page, "needs")).toHaveText(tally("要你处理", 5));
       const input = page.locator("main textarea:visible");
       await input.fill("现在在做什么，哪些做了，哪些还没做");
       await button(page, "发送").click();
@@ -882,7 +882,7 @@ for (const width of [1440, 390])
       before.leave();
       const laptop = await connect(site.hub, "laptop", token, { seq: before.seq() });
       await expect(broken).toHaveText([/生成压测报表[^]*没做完/, /整理发布说明[^]*没做完/]);
-      await expect(count(page, "owner"), "没做完的算在等他的里面").toHaveText(tally("等你", 2));
+      await expect(count(page, "needs"), "没做完的算在等他的里面").toHaveText(tally("要你处理", 2));
       await expect(count(page, "doing"), "没有在做的").toHaveCount(0);
       await expect(page.locator("[data-doing]")).toHaveCount(0);
       await fits(page);
@@ -928,7 +928,7 @@ for (const width of [1440, 390])
       for (const words of ["登录页改好", "整理发布说明"]) await expect(broken.filter({ hasText: words })).toContainText("没做完");
       await expect(button(broken.filter({ hasText: "整理发布说明" }), "先放着")).toBeVisible();
       await expect(button(broken.filter({ hasText: "查慢查询" }), "先放着"), "看过的失败不再提").toHaveCount(0);
-      await expect(count(page, "owner"), "目标断的和对话断的都数进去，看过的失败不算").toHaveText(tally("等你", 2));
+      await expect(count(page, "needs"), "目标断的和对话断的都数进去，看过的失败不算").toHaveText(tally("要你处理", 2));
       await page.goto("/progress?show=outcome_unknown");
       await expect(listed(page, "stuck")).toHaveCount(2);
       await expect(group(page, "stuck")).toContainText("登录页上线");
@@ -1048,7 +1048,8 @@ for (const width of [1440, 390])
 
     test(width + "px 停在设置页时来了一个批准，标题和导航上的数字跟着变，从总台查看等你", async ({ page, request }) => {
       await page.goto("/settings");
-      const work = bar(page).getByRole("link", { name: "总台", exact: true });
+      // 桌面数在「事项」上，手机底栏数在「总台」上。
+      const work = bar(page).getByRole("link", { name: "总台", exact: true }), counted = bar(page).getByRole("link", { name: width === 390 ? "总台" : "事项", exact: true });
       await expect(work).toHaveCount(1);
       const count = page.locator("[data-owner-count]:visible");
       await expect(page).toHaveTitle("Alex");
@@ -1057,11 +1058,11 @@ for (const width of [1440, 390])
       await expect(page).toHaveTitle("(1) Alex");
       await expect(count).toHaveText("1");
       await capture(page, "counted");
-      await expect(work.locator("[data-owner-count]")).toHaveText("1");
+      await expect(counted.locator("[data-owner-count]")).toHaveText("1");
       await work.click();
       await expect(page).toHaveURL("/");
       await openBar(page);
-      const card = page.locator("[data-owner-card] [data-progress-card]");
+      const card = here(page);
       await expect(card).toContainText("推送发布分支");
       await expect(card).toBeInViewport();
       await page.goBack();
@@ -1155,7 +1156,7 @@ test("手机底栏有事项，模型从更多里的设置进", async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(bar(page).locator("a, button")).toHaveText(["总台", "对话", "事项", "项目", "更多"]);
-  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["设备", "知识库", "自动化", "运行", "设置", "搜索", "调整菜单"]);
+  await expect((await openMore(page)).getByRole("menuitem")).toHaveText(["知识库", "设备", "自动化", "运行", "设置", "搜索", "调整菜单"]);
   await capture(page, "more");
   await page.keyboard.press("Escape");
   await visit(page, "模型");
@@ -1165,26 +1166,22 @@ test("手机底栏有事项，模型从更多里的设置进", async ({ page }) 
 for (const width of [390, 1440])
   test.describe(width + "px", () => {
   test.use({ entry: width === 1440 ? "domain" : "local" });
-  test(width + "px 事项能收走：首页和事项页点一下就没了，按错能撤，收走的在已收起里能恢复", async ({ page, request }) => {
+  test(width + "px 没开始的事项能收走：首页数着有几件，点过去一下就没了，按错能撤，收走的在已收起里能恢复", async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 });
     const [slip, junk, open] = [await create(request, "按错的一件"), await create(request, "测试残留"), await create(request, "点开再删")];
     const status = async (id) => (await (await request.get("/api/v1/missions/" + id, { headers })).json()).mission.Status;
-    const row = (name) => page.locator("[data-progress-card]").filter({ hasText: name });
-    const drop = (name) => row(name).getByRole("button", { name: "删除事项：" + name }).click();
+    // 首页只写还有几件没开始，点过去就是它们。
     await page.goto("/");
-    // 桌面在右栏，手机从顶上打开抽屉，是同一份清单。
-    if (width < 1000) await page.locator(".hm-mtop").getByRole("button", { name: "任务清单", exact: true }).click();
-    // 待开始的目标在首页归入「没做完」，默认展开。
-    const idle = page.locator("[data-task-group=failed]");
-    await expect(idle.locator("summary")).toContainText("没做完");
-    await expect(idle.getByRole("button", { name: "删除事项：按错的一件" })).toBeVisible();
-    await capture(page, "side");
-    await drop("按错的一件");
-    await expect(row("按错的一件")).toHaveCount(0);
+    await openBar(page);
+    await panel(page).getByRole("link", { name: "还有 3 件在等条件或没开始" }).click();
+    await expect(listed(page, "todo")).toHaveCount(3);
+    await openItem(page, "按错的一件", { view: "going", state: "todo" });
+    await nextStep(page).getByRole("button", { name: "放下" }).click();
+    await expect(openedItem(page)).toHaveAttribute("data-state", "off");
     expect(await status(slip)).toBe("archived");
     await capture(page, "undo");
     await page.locator(".toast").getByRole("button", { name: "撤销" }).click();
-    await expect(row("按错的一件")).toHaveCount(1);
+    await expect(openedItem(page)).toHaveAttribute("data-state", "todo");
     expect(await status(slip)).toBe("active");
     await page.goto("/progress?show=idle");
     await capture(page, "idle");

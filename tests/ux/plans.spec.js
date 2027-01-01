@@ -1,5 +1,5 @@
 import { test, expect, capture } from "./fixture.js";
-import { more } from "./home.js";
+import { more, info } from "./home.js";
 
 test.use({ entry: "domain", sealed: true });
 
@@ -30,8 +30,7 @@ for (const width of [1440, 390]) {
     const { thread_id } = await send.json();
     await expect.poll(async () => (await (await request.get("/api/v1/threads/" + thread_id)).json()).products?.length).toBe(1);
     await page.goto("/c/" + thread_id);
-    await more(page, "辅助信息与工程详情");
-    await page.getByRole("tab", { name: /输出内容/ }).click();
+    await expect((await info(page)).getByRole("group", { name: "做出了什么" })).toBeVisible();
     const link = page.locator("[data-product]").filter({ hasText: "缓存迁移方案" }).getByRole("link", { name: "打开", exact: true });
     const [plan] = await Promise.all([page.waitForEvent("popup"), link.click()]);
     await plan.setViewportSize({ width, height: 880 });

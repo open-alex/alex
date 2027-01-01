@@ -41,6 +41,13 @@ export async function part(page, name) {
   await expect(tab).toHaveAttribute("aria-selected", "true");
   return openedItem(page).getByRole("tabpanel");
 }
+/** 批量处理：勾上这几件，返回下面那一条按钮。不写名字就先一件不勾。 */
+export async function batch(page, ...names) {
+  await page.getByRole("button", { name: "事项，更多操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "批量处理" }).click();
+  for (const name of names) await page.getByRole("checkbox", { name: "选择 " + name }).check();
+  return page.locator("[data-batch]");
+}
 /** 「更多操作」里的一项。 */
 export async function more(page, name) {
   // 手机上它在顶上那一条里。

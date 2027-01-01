@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
 import { gitToolPath } from "./git-tool.js";
-import { folders, mode, openBar, worksIn } from "./home.js";
+import { folders, mode, openBar, worksIn, changes, count, info } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -153,7 +153,7 @@ for (const width of [390, 1440])
     await expect(page.getByText("还有别的对话在你的目录里没做完，也可能在等你批准。等它做完就自动放回去，不用再说一次；先不放了，说一声就行。")).toBeVisible();
     await expect(inCopy(page)).toHaveText("另一条对话结束后自动应用到原目录");
     await expect(inCopy(page).getByRole("button")).toHaveCount(0);
-    await expect(inCopy(page)).toHaveClass(/hm-note/);
+    await expect(inCopy(page).locator("[data-slot=card-title]"), "只是一行话，不是一块").toHaveCount(0);
     await noScroll(page);
     expect(await repo.read("package.json")).toBe(text("0.3.0"));
     await capture(page, "not-yet-" + width);
@@ -178,7 +178,7 @@ for (const width of [390, 1440])
     expect((await told()).places).toEqual([cwd, repo.path]);
     expect((await told()).all).toContain("副本里的改动已经放回用户的目录");
     await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     for (const name of [/package\.json/, /说明\.md/]) await expect(panelOf(page).getByRole("button", { name })).toBeVisible();
   });
 
@@ -301,17 +301,17 @@ for (const width of [390, 1440])
     await expect.poll(async () => (await api("progress")).owner).toHaveLength(0);
 
     await page.goto("/");
-    await openBar(page, { cards: false });
+    await openBar(page);
     const list = page.locator("[data-workspaces]");
-    await expect(list.locator("summary")).toContainText("工作区改动");
-    await expect(page.locator("[data-owner-card] [data-progress-card]")).toHaveCount(0);
-    await expect(page.locator('[data-bar="owner"]')).toHaveCount(0);
-    await list.locator("summary").click();
-    const row = list.locator(`a[href="/c/${thread_id}"]`);
+    await expect(list.getByRole("button", { name: /^工作区改动/ })).toContainText("工作区改动");
+    await expect(page.locator("[data-work-panel] [data-item]")).toHaveCount(0);
+    await expect(count(page, "needs")).toHaveCount(0);
+    await list.getByRole("button", { name: /^工作区改动/ }).click();
+    const row = list.getByRole("listitem").filter({ has: page.locator(`a[href="/c/${thread_id}"]`) });
     await expect(row).toBeVisible();
     await expect(row).toContainText("说明.md");
     await expect(row).toContainText("package.json");
-    await expect(list.locator("button")).toHaveCount(0);
+    await expect(list.getByRole("button"), "只有展开那一个，没有替他决定的按钮").toHaveCount(1);
     await noScroll(page);
     await capture(page, "workspace-index-" + width);
     await row.click();
@@ -345,9 +345,9 @@ test("首页只链接原对话，打开后核对最新冲突，不能覆盖原�
   await leaves(api, other);
   await repo.write("package.json", text("1.0.0"));
   await page.goto("/");
-  await openBar(page, { cards: false });
+  await openBar(page);
   const list = page.locator("[data-workspaces]");
-  await list.locator("summary").click();
+  await list.getByRole("button", { name: /^工作区改动/ }).click();
   await list.locator(`a[href="/c/${thread_id}"]`).click();
   await expect(inCopy(page)).toContainText("package.json 无法应用");
   await button(inCopy(page), "应用到原目录").click();
@@ -443,7 +443,8 @@ for (const width of [390, 1440])
     await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
     await open(page, thread_id);
     await worksIn(page, "todo-cli 的副本");
-    await expect(page.getByText("代码改动", { exact: true })).toBeVisible();
+    await expect((await info(page)).getByRole("group", { name: "改动" })).toBeVisible();
+    if (width < 768) await page.keyboard.press("Escape");
     await page.waitForTimeout(1000);
     expect(await page.evaluate(() => window.noticed), "一帧都没出现过").toBe(0);
     await noScroll(page);
@@ -469,12 +470,13 @@ for (const width of [390, 1440])
     await repo.write("package.json", text("0.4.0"));
     await page.reload();
     await worksIn(page, "todo-cli 的副本"); // 还在副本里做，页脚写着
-    await page.getByText("代码改动", { exact: true }).click();
-    await expect(panelOf(page)).toContainText("没有可应用的文件改动");
+    const aside = await info(page);
+    await expect(aside).toContainText("没有可应用的文件改动");
     await expect(inCopy(page)).toHaveCount(0);
     await noScroll(page);
     await capture(page, "nothing-left-" + width);
-    await button(panelOf(page), "丢掉副本").click();
+    await aside.getByRole("group", { name: "改动", exact: true }).getByRole("button", { name: /更多/ }).click();
+    await page.getByRole("menuitem", { name: "丢掉副本", exact: true }).click();
     await expect(button(panelOf(page), "应用到原目录")).toHaveCount(0);
     await capture(page, "nothing-left-discard-" + width);
     await button(panelOf(page), "确认丢掉").click();
@@ -794,7 +796,6 @@ test("它在副本里提交了，你也改过同一处：别的照放，你的�
   // He has settled that one himself. Only the commit is left, and it does not come along.
   await repo.write("package.json", text("0.4.0"));
   await page.reload();
-  await page.locator("main").getByRole("tab", { name: "对话", exact: true }).click();
   await expect(inCopy(page)).toContainText("文件都在你的目录里了，副本里还有 1 个提交");
   await capture(page, "only-the-commit");
   await expect(button(inCopy(page), "应用到原目录")).toHaveCount(0);
@@ -819,7 +820,7 @@ for (const width of [390, 1440])
     await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
     await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
     await page.reload();
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     const panel = panelOf(page);
     const file = (name) => panel.getByRole("button", { name });
     await expect(file(/package\.json/)).toBeVisible();
@@ -845,7 +846,7 @@ for (const width of [390, 1440])
 test("一轮改完又撤干净，代码改动里什么都没有", async ({ page, api, repo }) => {
   const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
   await open(page, thread_id);
-  await page.locator("[data-tab-diff]").click();
+  await changes(page);
   await button(panelOf(page), "撤销上轮").click();
   await button(panelOf(page), "确认撤销").click();
   await expect.poll(() => repo.read("package.json")).toBe(text("0.3.0"));
@@ -879,7 +880,7 @@ test("别的对话同时在这个目录里做事，代码改动里写明可能�
   });
   const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
   await open(page, thread_id);
-  await page.locator("[data-tab-diff]").click();
+  await changes(page);
   await expect(panelOf(page)).toContainText("这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。");
   await capture(page, "shared");
   // 打开面板会再读一次改动，等正在改写的响应交回页面再关闭上下文。

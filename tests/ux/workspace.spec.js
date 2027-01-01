@@ -166,10 +166,10 @@ for (const width of [390, 1440])
     // Mine first, then the assistant's in the conversation that is already open.
     const mine = await open("加载动画 支付", 120);
     await expect(page.getByText("正在看这条消息前后的对话")).toBeVisible();
-    await page.getByText(/^第 160 句/).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/^第 160 句/)).toBeInViewport();
-    await page.getByText(/^第 80 句/).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/^第 80 句/)).toBeInViewport();
+    await page.locator("main").getByText(/^第 160 句/).scrollIntoViewIfNeeded();
+    await expect(page.locator("main").getByText(/^第 160 句/)).toBeInViewport();
+    await page.locator("main").getByText(/^第 80 句/).scrollIntoViewIfNeeded();
+    await expect(page.locator("main").getByText(/^第 80 句/)).toBeInViewport();
     await expect(mine).not.toBeInViewport();
     // Choosing the same result again still goes there.
     await open("加载动画 支付", 120);
@@ -375,7 +375,7 @@ test("失效的事项链接需要显示错误，仍能切回有效事项", async
   await createMission(page, "现有事项");
   await page.goto("/missions/unknown");
   await expect(page.getByText("没找到这件事")).toBeVisible();
-  await button(page, "看全部").click();
+  await button(page.locator(".k-detail"), "看全部").click();
   await itemRow(page, "现有事项").getByRole("button").click();
   await expect(page.getByRole("heading", { name: "现有事项" })).toBeVisible();
 });
@@ -644,7 +644,7 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await input(page).press("Control+Enter");
   await expect(page.getByText(/ack: 预算测试/)).toBeVisible();
   await page.getByRole("button", { name: /近 24 小时用量/ }).click();
-  await button(page, "查看可观测").click();
+  await button(page, "查看用量").click();
   await expect(page.locator("[data-budget-stopped]")).toContainText("已自动暂停");
   await page.getByRole("tab", { name: /^状况/ }).click();
   await button(page, "立即巡检").click();
@@ -742,7 +742,7 @@ test.describe("域名入口的侧栏用量", () => {
       expect(json.totals.total_cost_usd).toBe(0);
       await page.goto("/");
       const usage = page.locator(".sb-dock .hm-usage");
-      await expect.soft(usage).toContainText("近 24 小时 322 token", { timeout: 3000 });
+      await expect.soft(usage).toContainText("24 小时 322", { timeout: 3000 });
       await usage.click();
       const popup = page.getByRole("dialog").filter({ hasText: "输入缓存命中率" });
       await expect.soft(popup).toHaveAccessibleName("近 24 小时用量", { timeout: 2000 });
@@ -752,12 +752,12 @@ test.describe("域名入口的侧栏用量", () => {
       await capture(page, "rolling-day-unreported");
       report("reported", 0, 10, 0.25);
       await page.reload();
-      await expect(usage).toContainText("333 token");
+      await expect(usage).toContainText("24 小时 333");
       await usage.click();
       await expect(popup).toContainText("$0.25");
       await expect(popup).not.toContainText("当前区间未上报费用");
       await capture(page, "rolling-day-reported");
-      await button(page, "查看可观测").click();
+      await button(page, "查看用量").click();
       for (const width of [1440, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await hoverLastDay(page);

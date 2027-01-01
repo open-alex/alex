@@ -1,5 +1,6 @@
 import { connect, pair } from "./device.js";
 import { test, expect, capture, openSearch, searchBox, visit } from "./fixture.js";
+import { tools, counts } from "./sidebar.js";
 
 const box = searchBox, open = openSearch;
 const firstRow = (page) => page.locator("[cmdk-item]").first();
@@ -230,7 +231,7 @@ test.describe("域名入口 · 下一个等你处理的对话", () => {
     const before = await progress(request);
     const writes = mutations(page);
     await page.goto("/projects");
-    await expect(page.locator('.sb-seg [data-v="wait"] .num')).toHaveText("1");
+    await counts(page, "等你", 1);
     const ignored = async (options = {}) => {
       const consumed = await page.evaluate(({ altGraph, ...options }) => {
         const key = new KeyboardEvent("keydown", {
@@ -252,7 +253,7 @@ test.describe("域名入口 · 下一个等你处理的对话", () => {
     await expect(name).toHaveValue("项目草稿");
     await page.getByRole("dialog").getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: "在对话里找", exact: true }).click();
+    await (await tools(page)).getByRole("button", { name: "在对话里找", exact: true }).click();
     const search = page.getByLabel("搜索对话");
     await search.fill("核对");
     await ignored();

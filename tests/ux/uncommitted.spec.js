@@ -4,8 +4,8 @@ import { commitLine, small } from "./small.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { folders } from "./home.js";
-import { showAll, openNow, talk } from "./sidebar.js";
+import { folders, changes, info } from "./home.js";
+import { showAll, talk } from "./sidebar.js";
 import { itemRow, nextStep, openedItem, openItem, part } from "./items.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
@@ -146,7 +146,6 @@ test.describe.configure({ mode: "parallel" });
 // host opens the page and does there what its forms do.
 async function host(page, repo) {
   await page.goto("/c");
-  await openNow(page); // These flows read the live check status in the right sidebar.
   const call = (method, path, data) => page.evaluate(async ([method, path, body]) => {
     const res = await fetch("/api/v1/" + path, { method, body, headers: { "Content-Type": "application/json", "X-Alex-Web": "1" } });
     if (!res.ok) throw Error(path + " " + res.status + " " + (await res.text()));
@@ -233,6 +232,8 @@ async function openQueued(page, thread) {
   return page.locator(`[data-item="${id || thread}"]`);
 }
 const waiting = (page) => page.getByRole("region", { name: "这件事等你决定" });
+/** 资料里这条对话归的那件事。 */
+const itsItem = (side) => side.locator('a[href^="/missions/mis_"]').first();
 
 // Both widths have to show the same words and buttons, inside the window.
 async function bothWidths(page, name, shown, look) {
@@ -309,13 +310,14 @@ test.describe("从域名", () => {
     await repo.plan({ says: "核对过了，结果是对的" });
     await repo.releaseCheck();
     await expect(page.getByText("核对过了，结果是对的").first()).toBeVisible({ timeout: 60_000 });
-    await expect(await openQueued(page, next)).toContainText("已回复，结果在原对话里");
+    await expect(await openQueued(page, next)).toContainText("已回复。");
+    await expect(await part(page, "成果"), "结论不用回原对话也看得到").toContainText("核对过了，结果是对的");
     await expect(openedItem(page), "不在等他、在做、在等里").toHaveAttribute("data-state", "done");
     await part(page, "验收");
     const state = page.getByRole("region", { name: "交付核验" });
     await bothWidths(page, "queued-answered", state, async () => {
       await expect(state).toContainText("已完成");
-      await expect(state).toContainText("已回复，结果在原对话里");
+      await expect(state).toContainText("已回复。");
       for (const not of ["未核实", "没有独立检查记录", "你看过以后点的完成"]) await expect(state).not.toContainText(not);
     });
   });
@@ -569,7 +571,6 @@ test.describe("从域名", () => {
     const told = page.getByText("看不清项目目录里有哪些改动");
     await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(2); // on the card, and once in the conversation
     await expect(page.locator('#hm-threads [data-thread][title*="看不清项目目录里有哪些改动"]')).toHaveCount(1); // the list tells it when he points at the row
-    await expect(told.and(page.locator(".rb *"))).toHaveCount(1); // and in the column of what waits for him
     expect(repo.head()).toBe(before);
 
     await writeFile(join(repo.path, "notes.md"), "本人写到一半\n"); // nobody can tell afterwards whose it is
@@ -618,7 +619,7 @@ test.describe("从域名", () => {
     await expect(openedItem(page)).toHaveAttribute("data-state", HIS);
     await expect(nextStep(page)).toContainText("副本里的改动放回来了，calc.go 还没有检查和提交。");
     await page.goto(thread);
-    await card.getByRole("link", { name: "事项详情" }).click();
+    await itsItem(await info(page)).click();
     const ask = page.locator("[data-next] [data-progress-card]"), done = page.getByRole("button", { name: "验收并完成" });
     await expect(ask).toBeVisible();
     await part(page, "验收");
@@ -627,7 +628,7 @@ test.describe("从域名", () => {
     await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动")).toBeVisible();
 
     await page.goto(thread);
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     const panel = page.locator("[data-diff-tab-panel]");
     await panel.getByRole("button", { name: "撤销上轮", exact: true }).click();
     await panel.getByRole("button", { name: "确认撤销", exact: true }).click();
@@ -638,10 +639,9 @@ test.describe("从域名", () => {
       await expect(undone).toBeVisible();
       await expect(page.getByText("没提交的文件 ·")).toHaveCount(0);
     });
-    await open(page);
+    await page.goto(goal);
     await expect(openedItem(page)).toHaveAttribute("data-state", "todo");
     await expect(page.getByText(/没有检查和提交|没提交/)).toHaveCount(0);
-    await page.goto(goal);
     await expect(done).toBeEnabled();
     await expect(ask).toHaveCount(0);
     await done.click();
@@ -663,7 +663,7 @@ test.describe("从域名", () => {
       await expect(card.getByRole("button", { name: "检查并提交" })).toBeVisible();
     });
     // What Alex opened for it goes by the name of the conversation.
-    await expect(card.locator(".companion-orow-title")).toHaveText("得数不对");
+    await expect(itsItem(await info(page))).toContainText("得数不对");
     await showAll(page);
     await expect(talk(page, /^得数不对/).first()).toBeVisible();
     await page.waitForTimeout(12_000); // a round of looking at everything passes, and it still waits
@@ -688,7 +688,7 @@ test.describe("从域名", () => {
     await say(page, again);
     await expect(card).toContainText("检查通过了，你说过先别提交，等你看。", { timeout: 90_000 });
     expect(repo.head()).toBe(once);
-    await expect(card.locator(".companion-orow-title")).toHaveText(commitLine); // and what comes later by its commit
+    await expect(itsItem(await info(page))).toContainText(commitLine); // and what comes later by its commit
     await card.getByRole("button", { name: "检查并提交" }).click();
     await expect(page.getByText("检查已经通过，这就提交。").first()).toBeVisible();
     await expect.poll(repo.head, { timeout: 60_000 }).not.toBe(once);
@@ -846,7 +846,7 @@ test("返修一直出错就写已自动暂停，没通过时确认做完先说�
   await say(page, "接着做");
   await expect(card).toContainText("返修没有产生新改动", { timeout: 90_000 });
   await expect(card.getByRole("button", { name: "重新检查" })).toBeVisible();
-  await card.getByRole("link", { name: "事项详情" }).click();
+  await itsItem(await info(page)).click();
   await expect(page).toHaveURL(/\/missions\/mis_/);
   const done = page.getByRole("button", { name: "验收并完成" }), leave = page.getByRole("button", { name: "留下这些文件，算做完" });
   await part(page, "验收");

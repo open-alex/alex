@@ -1,5 +1,5 @@
 import { test, expect, expectMenuChoices, capture, settledPanel, bar, openMore, openSearch, searchBox, visit } from "./fixture.js";
-import { frames, NOW, sample, still } from "./sidebar.js";
+import { frames, NOW, sample, still, showAll, counts } from "./sidebar.js";
 
 // 手机的外壳：底栏、从它拉出来的「对话」和「更多」。放哪几页、树长什么样，和电脑上的左栏是同一份。
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -27,7 +27,7 @@ for (const theme of ["light", "dark"])
       await capture(page, "home");
 
       await tab(page, "对话").click();
-      await page.getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: "全部", exact: true }).click();
+      await showAll(page);
       await still(page);
       const fill = await drawer(page).evaluate((el) => {
         const swatch = document.createElement("span");
@@ -39,7 +39,7 @@ for (const theme of ["light", "dark"])
       });
       expect(fill.expected).not.toBe("rgba(0, 0, 0, 0)");
       expect(fill.actual).toBe(fill.expected);
-      await expect(drawer(page).getByRole("group", { name: "按状态筛选" }).getByRole("button", { name: /^等你/ })).toHaveText("等你2");
+      await counts(page, "等你", 2);
       await expect(drawer(page).getByRole("treeitem", { level: 1 }).locator(".n")).toHaveText(["阅读小站", "家里", "工作", "账本", "没归项目"]);
       // 等抽屉和列表排好，不等「等你」标记的多次脉冲。
       await settledPanel(drawer(page), { parentDialog: true });

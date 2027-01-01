@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { decider, useDecider } from "./decider.js";
 import { connect, pair } from "./device.js";
-import { test, expect, capture, inMenu } from "./fixture.js";
+import { test, expect, capture, go as inApp } from "./fixture.js";
 import { efforts, letGo, models, option, runBy, unfold } from "./home.js";
 
 test.use({ initialPermission: "auto" });
@@ -142,7 +142,7 @@ function flows(entry, width) {
       await expect((await models(page)).getByRole("option").first()).toContainText("上次用不了");
       await page.keyboard.press("Escape");
       await say(page, "点名再试一次，用默认的");
-      await button(card, "到设置里改").click();
+      await card.getByRole("link", { name: "到设置里改", exact: true }).click();
       await expect(page).toHaveURL("/settings?section=executors");
     });
 
@@ -200,11 +200,8 @@ function flows(entry, width) {
       }
     });
 
-    const go = async (page, path) => {
-      if (width > 1024) await (await inMenu(page, path)).click();
-      else await page.goto(path); // the phone hides this page's link behind a menu
-      await expect(page).toHaveURL(path);
-    };
+    // the phone hides this page's link behind a menu
+    const go = (page, path) => width > 1024 ? inApp(page, path) : page.goto(path);
 
     test(name("选好执行器去别的页看一眼再回来，还是选好的"), async ({ page }) => {
       await page.goto("/c");

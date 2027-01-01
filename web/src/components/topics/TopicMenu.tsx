@@ -18,6 +18,7 @@ import { useWorkStatus } from "@/lib/workStatus";
 import { TopicNotes } from "./TopicNotes";
 import { onlyPath, useOnly } from "./only";
 import { lastOf, takeBack, useRegroup } from "./useRegroup";
+import { Button } from "@/components/kit/button";
 
 /** 不搜的时候先列这么多件。 */
 const FIRST = 8;
@@ -34,12 +35,14 @@ async function putAway(qc: QueryClient, thread: { id: string; title: string }, a
 }
 
 /** 一条对话能怎么办，归到哪件事，和这件事自己能怎么办。从哪一行点开的，都是这一张。 */
-export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
+export function TopicMenu({ thread, topic, own, start = "", onDone, ...frame }: Frame & {
   /** 是哪条对话。只说一件事的时候没有。 */
   thread?: { id: string; title: string; no_matter?: boolean };
   topic?: Topic;
   /** 说的是这条对话自己，也能改名、复制编号。知道它归档了没有，才能归档、取回。时间线上一句话的旁边没有。 */
   own?: { archived?: boolean; handover?: boolean; pinned?: boolean; /** 左栏里才能置顶 */ onPin?: () => void; /** 左栏里才能改归在哪个项目，now 是现在的 */ filing?: { now?: ThreadInfo["project"] } };
+  /** 直接从哪一步开始，不先列出能做的。 */
+  start?: "" | "title";
   /** 改成了，现在在哪件里。 */
   onDone?: (topic?: Topic) => void;
 }) {
@@ -58,10 +61,10 @@ export function TopicMenu({ thread, topic, own, onDone, ...frame }: Frame & {
   const { reset } = regroup, { reset: again } = change;
   useLayoutEffect(() => {
     if (!open) return;
-    setStep("");
+    setStep(start);
     reset();
     again();
-  }, [open, reset, again]);
+  }, [open, start, reset, again]);
   const busy = regroup.isPending || change.isPending, error = regroup.error ?? change.error;
   const wrong = error && <p role="alert" className="hm-note hm-bad">{error.message}</p>;
 
@@ -179,7 +182,7 @@ function Rename({ title, label, id, was, ...frame }: Frame & { title: string; la
       }}>
         <div className="input-wrap hm-seek">
           <input data-first aria-label={label} value={name} maxLength={200} onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="btn xs primary" disabled={!can}>{t`改名`}</button>
+          <Button type="submit" variant="primary" size="xs" disabled={!can}>{t`改名`}</Button>
         </div>
       </form>
       {rename.isError && <p role="alert" className="hm-note hm-bad">{rename.error.message}</p>}

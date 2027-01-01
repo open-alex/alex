@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import http from "node:http";
 import { join } from "node:path";
-import { test, expect, capture, inMenu } from "./fixture.js";
+import { test, expect, capture, go } from "./fixture.js";
 import { openFixtureDatabase } from "./fixture-db.js";
 import { enter, mine, reach } from "./home.js";
 import { showAll, talk } from "./sidebar.js";
@@ -31,12 +31,6 @@ function sends(page) {
   });
   return prompts;
 }
-
-// 从左侧导航走，不整页刷新。
-const go = async (page, path) => {
-  await (await inMenu(page, path)).click();
-  await expect(page).toHaveURL(path);
-};
 
 async function start(request, prompt) {
   const res = await request.post("/api/v1/chat/send", { data: { prompt, tier: "workhorse" } });
