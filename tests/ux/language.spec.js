@@ -130,7 +130,8 @@ test("英文下定时任务的每一种时间、上次结果、表单和删除�
       await drawer.getByRole("button", { name: "Cancel" }).click();
       await expect(drawer).toHaveCount(0);
     }
-    await button("Delete Digest").click();
+    await button("Digest: more actions").click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByRole("alertdialog")).toContainText("Digest");
     expect.soft(await chinese(page), "delete " + width).toEqual([]);
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();

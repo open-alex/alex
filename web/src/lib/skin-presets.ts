@@ -11,7 +11,7 @@ const light = theme(45), dark = theme(60);
 const solid = { translucent: false };
 
 export const presetNames: Record<string, string> = {
-  codex: "Codex", alex: "Alex",
+  graphite: "Graphite", codex: "Codex", alex: "Alex",
   absolutely: "Absolutely", ayu: "Ayu", catppuccin: "Catppuccin", dracula: "Dracula", everforest: "Everforest",
   github: "GitHub", gruvbox: "Gruvbox", linear: "Linear", lobster: "Lobster", material: "Material", matrix: "Matrix",
   monokai: "Monokai", "night-owl": "Night Owl", nord: "Nord", notion: "Notion", og: "OG", one: "One",
@@ -22,6 +22,7 @@ export const presetNames: Record<string, string> = {
 
 export const presets: Record<Mode, Record<string, Skin>> = {
   light: {
+    graphite: light("#2F6FE0", "#FFFFFF", "#18181A", solid),
     codex: light("#0285FF", "#FFFFFF", "#0D0D0D"),
     alex: light("#2E5F94", "#FFFFFF", "#18191D", solid),
     absolutely: light("#CC7D5E", "#F9F9F7", "#2D2D2B", { contrast: 28, uiFont: "Styrene A", ...solid }),
@@ -42,6 +43,7 @@ export const presets: Record<Mode, Record<string, Skin>> = {
     xcode: light("#0E0EFF", "#FFFFFF", "#000000", { codeFont: "SF Mono" }),
   },
   dark: {
+    graphite: dark("#6EA0FF", "#1A1A1B", "#EDEDEE", solid),
     codex: dark("#339CFF", "#181818", "#FFFFFF"),
     alex: dark("#82B7F2", "#18191E", "#EDEFF4", solid),
     absolutely: dark("#CC7D5E", "#2D2D2B", "#F9F9F7"),

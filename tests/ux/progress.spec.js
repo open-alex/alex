@@ -144,9 +144,9 @@ for (const mobile of [false, true]) {
       );
       expect(condition).toMatchObject({ state: "intervened", count: 0 });
       expect(condition.next_at).toBeUndefined();
-      await page.goto("/automations");
+      await page.goto("/automations?view=waits");
       const history = page.locator("[data-mission-waits]");
-      await history.locator("summary").first().click();
+      await history.getByRole("radio", { name: /^已结束/ }).click();
       await expect(history).toContainText("已人工接管");
       await expect(history).toContainText("原条件没有触发");
       await expect(history).not.toContainText(/已唤醒|下次检查/);

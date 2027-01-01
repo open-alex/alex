@@ -25,16 +25,16 @@ async function edit(page, label, value) {
 test("浅深预设各自保存，系统和侧栏共用同一套选择，首帧已经着色", async ({ page }) => {
   await page.goto(settings);
   const light = preset(page, "light"), dark = preset(page, "dark");
-  await expect(light).toHaveValue("codex");
-  await expect(dark).toHaveValue("codex");
+  await expect(light).toHaveValue("graphite");
+  await expect(dark).toHaveValue("graphite");
   await colour(page, "#FFFFFF");
-  expect(await ink(page, "--ink")).toBe("#0D0D0D");
-  expect(await ink(page, "--skin-accent")).toBe("#0285FF");
+  expect(await ink(page, "--ink")).toBe("#18181A");
+  expect(await ink(page, "--skin-accent")).toBe("#2F6FE0");
   await expect(control(editor(page, "light"), "slider", "对比度")).toHaveValue("45");
   await expect(control(editor(page, "dark"), "slider", "对比度")).toHaveValue("60");
   await page.emulateMedia({ colorScheme: "dark" });
-  await colour(page, "#181818");
-  expect(await ink(page, "--skin-accent")).toBe("#339CFF");
+  await colour(page, "#1A1A1B");
+  expect(await ink(page, "--skin-accent")).toBe("#6EA0FF");
   await dark.selectOption("dracula");
   await light.selectOption("catppuccin");
   await colour(page, "#282A36");
@@ -174,12 +174,28 @@ test("320px 导入自有主题，非法内容不改原值，浅深及字号互�
   await expect(dialog).toBeHidden();
   await page.reload();
   await colour(page, "#EFF1F5");
-  await expect(preset(page, "dark")).toHaveValue("codex");
+  await expect(preset(page, "dark")).toHaveValue("graphite");
   await expect(control(page, "slider", "对话正文")).toHaveValue("150");
   await fits(page.locator("main"));
   await fits(target);
   await target.scrollIntoViewIfNeeded();
   await capture(page,"phone");
+});
+
+test("以前存着默认主题的浏览器换到现在的默认主题，只换一次，改过的和再选的都不动", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("alex-skin-light")) return;
+    const own = (mode, skin) => localStorage.setItem("alex-skin-" + mode, JSON.stringify({ format: "alex-theme", version: 1, mode, skin: { uiFont: "", codeFont: "", translucent: true, ...skin } }));
+    if (localStorage.getItem("alex-skin-house")) return;
+    own("light", { accent: "#0285FF", background: "#FFFFFF", foreground: "#0D0D0D", contrast: 45 });
+    own("dark", { accent: "#339CFF", background: "#181818", foreground: "#FFFFFF", contrast: 70 });
+  });
+  await page.goto(settings);
+  await expect(preset(page, "light")).toHaveValue("graphite");
+  await expect(preset(page, "dark"), "改过对比度的是他自己的").toHaveValue("custom");
+  await preset(page, "light").selectOption("codex");
+  await page.reload();
+  await expect(preset(page, "light"), "再选回来的留着").toHaveValue("codex");
 });
 
 // Public examples are per-mode presets, not a theme file interchange format.
@@ -401,9 +417,9 @@ test("高对比度和临界前景色下，当前页名称和本人消息仍然�
 
 // Every theme the Codex app offers, in the modes it offers it for.
 const offered = {
-  light: ["absolutely", "catppuccin", "codex", "everforest", "github", "gruvbox", "linear", "notion", "one", "proof", "raycast",
+  light: ["absolutely", "catppuccin", "codex", "everforest", "github", "graphite", "gruvbox", "linear", "notion", "one", "proof", "raycast",
     "rose-pine", "solarized", "vercel", "vscode-plus", "xcode"],
-  dark: ["absolutely", "ayu", "catppuccin", "codex", "dracula", "everforest", "github", "gruvbox", "linear", "lobster", "material",
+  dark: ["absolutely", "ayu", "catppuccin", "codex", "dracula", "everforest", "github", "graphite", "gruvbox", "linear", "lobster", "material",
     "matrix", "monokai", "night-owl", "nord", "notion", "og", "one", "oscurange", "raycast", "rose-pine", "sentry", "solarized",
     "temple", "tokyo-night", "vercel", "vscode-plus", "xcode"],
 };

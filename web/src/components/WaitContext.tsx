@@ -1,10 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "wouter";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import type { ProgressSnapshot, WaitInfo } from "@/api/client";
-import { endedWaits, joinWaits } from "@/api/waits";
 import { RELEASES } from "@/components/home/Publishing";
 import { useStage } from "@/lib/stage";
 import { useWorkStatus, useWorkStatusOf, waitTime } from "@/lib/workStatus";
@@ -17,7 +14,7 @@ const names = {
   intervened: t`已人工接管`,
   inactive: t`已停止`,
 };
-const linkClass = "text-[var(--working-fg)] underline underline-offset-2";
+const linkClass = "text-inherit underline decoration-foreground/25 underline-offset-[3px] hover:text-foreground hover:decoration-foreground/60";
 
 // The progress snapshot contains a reference to the receipt. Always read the
 // original as plain text from that snapshot, including after a recall.
@@ -31,7 +28,7 @@ function Original({ wait, collapsed = false }: { wait: WaitInfo; collapsed?: boo
     <div data-wait-original className="text-[13px] leading-relaxed text-[var(--ink-2)]">
       {collapsed || source.text.length > 140 || source.text.split("\n").length > 4 ? (
         <details>
-          <summary className="cursor-pointer text-[var(--working-fg)]">{t`查看本人原话`}</summary>
+          <summary className="cursor-pointer hover:text-foreground">{t`查看本人原话`}</summary>
           {words}
         </details>
       ) : <>{t`你说的`}　{words}</>}
@@ -115,7 +112,7 @@ export function WaitContext({
       )}
       {w.origin && w.origin.action !== w.action && (
         <details>
-          <summary className="cursor-pointer text-[var(--working-fg)]">{t`查看登记的完整动作`}</summary>
+          <summary className="cursor-pointer hover:text-foreground">{t`查看登记的完整动作`}</summary>
           <div className="whitespace-pre-wrap">{w.origin.action}</div>
         </details>
       )}
@@ -153,60 +150,5 @@ export function WaitContext({
         </details>
       )}
     </div>
-  );
-}
-
-/** 结束了的收着，展开才往前读。 */
-export function WaitHistory({ data }: { data?: ProgressSnapshot }) {
-  const [open, setOpen] = useState(false);
-  const earlier = useInfiniteQuery({
-    queryKey: ["waits", "all"],
-    queryFn: ({ pageParam }) => endedWaits(pageParam ? { before: pageParam } : {}),
-    enabled: open && !!data?.older_waits,
-    initialPageParam: "",
-    getNextPageParam: (page) => page.next || undefined,
-  });
-  const conditions = joinWaits(data?.conditions, earlier.data?.pages.flatMap((page) => page.waits));
-  const pending = conditions.filter(
-    (c) => c.state === "waiting" || c.state === "paused",
-  );
-  const ended = conditions.filter(
-    (c) => c.state !== "waiting" && c.state !== "paused",
-  );
-  const group = (list: WaitInfo[]) =>
-    list.map((w) => (
-      <div
-        key={w.id}
-        className="min-w-0 border-t border-[var(--hairline)] py-3 [&>[data-wait-context]]:border-0 [&>[data-wait-context]]:p-0"
-      >
-        <h3 className="mb-1 text-[14px] font-medium [overflow-wrap:anywhere]">
-          {w.title}
-        </h3>
-        <WaitContext wait={w} links />
-      </div>
-    ));
-  const rest = Math.max(0, (data?.ended_waits ?? 0) - ended.length);
-  if (!conditions.length) return null;
-  return (
-    <section
-      data-mission-waits
-      className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4"
-    >
-      <h2 className="font-semibold">{t`事项等待`}</h2>
-      <p className="my-2 text-[12.5px] text-[var(--ink-2)]">{t`条件满足后只唤醒一次。需要调整时，请打开对应事项。`}</p>
-      {group(pending)}
-      {!!ended.length && (
-        <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-          <summary className="cursor-pointer py-1 text-[13px] font-medium">{t`已结束的等待 · ${ended.length + rest}`}
-          </summary>
-          {group(ended)}
-          {earlier.hasNextPage && (
-            <button type="button" className={"min-h-11 cursor-pointer text-[13px] " + linkClass} disabled={earlier.isFetchingNextPage} onClick={() => void earlier.fetchNextPage()}>
-              {t`更早的 ${rest} 条`}
-            </button>
-          )}
-        </details>
-      )}
-    </section>
   );
 }

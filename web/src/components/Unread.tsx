@@ -1,7 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { Button } from "@/components/affect/button-clean";
-import { Spinner } from "@/components/affect/spinner-clean";
+import { Button, Spinner } from "@/components/kit/button";
 
 type Read = Pick<UseQueryResult, "data" | "isLoading" | "isFetching">;
 
@@ -13,7 +12,7 @@ export function Unread({ of, className = "" }: { of: Read | Read[]; className?: 
   const qc = useQueryClient();
   const again = () => qc.invalidateQueries({ predicate: (q) => q.state.data === undefined });
   return (
-    <div role="alert" data-unread className={"flex items-center gap-2 py-1 text-[13px] text-[var(--ink-2)] " + className}>
+    <div role="alert" data-unread className={"flex items-center gap-2 py-1 text-[13px] text-muted-foreground " + className}>
       {t`没读到`}
       <Button variant="secondary" size="sm" loading={[of].flat().some((q) => isUnread(q) && q.isFetching)} onClick={() => void again()}>{t`重试`}</Button>
     </div>
@@ -24,8 +23,8 @@ export function Unread({ of, className = "" }: { of: Read | Read[]; className?: 
 export function Reading({ of }: { of: Read }) {
   if (isUnread(of)) return <Unread of={of} />;
   return (
-    <div className="flex items-center gap-2 py-1 text-[13px] text-[var(--ink-3)]">
-      <Spinner size={14} /> {t`加载中…`}
+    <div className="flex items-center gap-2 py-1 text-[13px] text-faint">
+      <Spinner /> {t`加载中…`}
     </div>
   );
 }

@@ -1005,7 +1005,7 @@ test("请求发得出去、回音永远不来，二十秒内写明；那时打�
   await page.route(/\/api\/v1\/(status|triggers)$/, (r) => (silent ? undefined : r.continue()));
   await expect(lost(page)).toContainText("连不上 Alex", { timeout: 20000 });
   await visit(page, "自动化");
-  await expect(page.locator("main").getByText("正在加载…")).toBeVisible();
+  await expect(page.locator("main").getByText("加载中…")).toBeVisible();
   silent = false;
   await expect(lost(page)).toHaveCount(0, { timeout: 15000 });
   await expect(page.getByText("还没有定时任务")).toBeVisible({ timeout: 5000 });
@@ -1039,7 +1039,7 @@ test("只有一样读不到回音，一分钟后自己重读，不会一直转�
   await automations.click();
   const request = await pending;
   const started = await page.evaluate(() => Date.now());
-  const loading = page.locator("main").getByText("正在加载…");
+  const loading = page.locator("main").getByText("加载中…");
   await page.clock.runFor(100);
   await expect(loading).toBeVisible();
   await expect.poll(() => requests().length).toBe(1);

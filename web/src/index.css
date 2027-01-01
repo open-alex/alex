@@ -2,11 +2,14 @@
    element still wins. The same order stands in index.html, where it comes first. */
 @layer properties, theme, base, look, components, utilities;
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "./styles/shadcn.css";
 @import "./styles/tokens.css";
 @import "./styles/look/responsive.css";
 @import "./styles/look/ours.css";
 @import "./styles/pages.css";
 @import "./styles/skin.css";
+@import "./styles/kit.css";
 
 * {
   box-sizing: border-box;

@@ -64,7 +64,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(it).toContainText("你说的：「提醒我 3 小时后喝水");
       await expect(it).toContainText(/下次 (今天|明天) \d\d:\d\d/);
       await expect(it).not.toContainText("档位");
-      await expect(button(it, "停用")).toBeVisible();
+      await expect(it.getByRole("switch", { name: "启用 喝水" })).toBeChecked();
       await fits(page);
       await capture(page, "row");
       await button(page, "编辑 喝水").click();
@@ -82,7 +82,7 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       expect((await request.post("/api/v1/triggers", { data: { name: "看账单", kind: "cron", schedule_expr: "0 8 * * *", prompt: "看账单", enabled: true } })).ok()).toBeTruthy();
       await page.reload();
       await expect.poll(() => page.locator("[data-trigger-row]").evaluateAll((all) => all.map((e) => e.dataset.triggerRow))).toEqual(["看账单", "喝水"]);
-      await expect(it).toContainText(/上次 今天 \d\d:\d\d提醒过了/);
+      await expect(it).toContainText(/上次 今天 \d\d:\d\d · 提醒过了/);
       await capture(page, "unread");
       await page.goto("/c");
       await openTree(page);
@@ -162,8 +162,8 @@ for (const [width, entry] of [[1440, "domain"], [390, "local"]])
       await expect(receipt(page)).toContainText("已停用定时「看新提交」（每天 08:30），不会再自己开始。");
       await capture(page, "canceled");
       await page.goto("/automations");
-      await expect(it).toContainText("未启用");
-      await expect(button(it, "启用")).toBeVisible();
+      await expect(it.getByRole("switch", { name: "启用 看新提交" })).not.toBeChecked();
+      await expect(page.getByRole("heading", { name: "先停着" })).toBeVisible();
     });
   });
 

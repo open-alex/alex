@@ -344,12 +344,10 @@ test("分类器连不上时，首页照常新开一条，设置里看得到原�
 test("自动化页不再有路由器卡片，定时任务说得清是新开还是接着上次", async ({ page }) => {
   await page.goto("/automations");
   await expect(page.getByRole("tab", { name: "定时任务" })).toBeVisible();
-  await page.getByRole("tab", { name: "飞书", exact: true }).click();
-  await expect(page.getByText("飞书 / Lark 渠道")).toBeVisible();
   await expect(page.getByText(/路由/)).toHaveCount(0);
-  await capture(page, "feishu-tab");
-  await page.getByRole("tab", { name: "定时任务" }).click();
-  await button(page, "新建定时任务").click();
+  await expect(page.getByRole("link", { name: "飞书设置" })).toHaveAttribute("href", "/channels");
+  await capture(page, "automations");
+  await button(page, "新建定时任务").first().click();
   await page.getByRole("combobox", { name: "每次运行" }).click();
   await expect(page.getByRole("option", { name: "接着上次的对话" })).toBeVisible();
 });

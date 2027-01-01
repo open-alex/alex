@@ -79,7 +79,7 @@ for (const width of [1440, 390])
       await page.goto("/progress");
       const row = page.locator("[data-progress-lane=waiting]");
       await expect(row).toContainText("在等你确认《修复移动端目录选择》做完");
-      await page.goto("/automations");
+      await page.goto("/automations?view=waits");
       const list = page.locator("[data-mission-waits]");
       await expect(list).toContainText("修复移动端目录选择");
       await expect(list).toContainText("复查手机翻页");
@@ -149,9 +149,9 @@ test("等待结束后恢复原话，事项最新和历史结果按 Markdown 显�
     "已满足",
   );
   await capture(page, "markdown");
-  await page.goto("/automations");
+  await page.goto("/automations?view=waits");
   const events = page.locator("[data-mission-waits]");
-  await events.locator("summary").first().click();
+  await events.getByRole("radio", { name: /^已结束/ }).click();
   await expect(events).toContainText("已满足");
   await expect(events).toContainText("已唤醒 1 次");
   await expect(events).not.toContainText(

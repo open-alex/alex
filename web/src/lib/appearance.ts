@@ -19,7 +19,15 @@ let theme: Theme = chosen === "dark" || chosen === "light" ? chosen : "system";
 const isDark = () => theme === "dark" || (theme === "system" && night.matches);
 
 const key = (mode: Mode) => "alex-skin-" + mode;
-const readSkin = (mode: Mode) => parseSkin(mode, localStorage.getItem(key(mode))) ?? presets[mode].codex;
+// The house theme used to be Codex. A browser that still has it saved as it came moves along, once; choosing it again stays.
+if (!localStorage.getItem("alex-skin-house")) {
+  for (const mode of ["light", "dark"] as const) {
+    const saved = parseSkin(mode, localStorage.getItem(key(mode)));
+    if (saved && presetOf(mode, saved) === "codex") localStorage.removeItem(key(mode));
+  }
+  localStorage.setItem("alex-skin-house", "graphite");
+}
+const readSkin = (mode: Mode) => parseSkin(mode, localStorage.getItem(key(mode))) ?? presets[mode].graphite;
 const skins = { light: readSkin("light"), dark: readSkin("dark") };
 let pointer = localStorage.getItem("alex-pointer") !== "off";
 
