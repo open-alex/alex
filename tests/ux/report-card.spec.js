@@ -71,7 +71,7 @@ for (const [entry, width, colorScheme] of [["domain", 1440, "dark"], ["domain", 
         began(hubHome, 3);
         await page.reload();
         await expect(now).toHaveText("现在在做：先核对第一节。");
-        await expect(page.locator("[data-doing] .hm-task-meta [data-now]")).toHaveText(/^3:\d\d$/);
+        await expect(page.locator("[data-doing] [data-task-card] span.num[data-now]")).toHaveText(/^3:\d\d$/);
         const many = await lines.count();
         job.used("s1", "sed -n 1p 手册", "ok");
         job.writes("第一节对上了，**接着看第二节**。");
