@@ -83,9 +83,10 @@ for (const width of [1440, 390]) test(`做完的步骤点开才取输出，取�
   await expect(card(page).getByRole("button", { name: /复制/ }), "没读全的不给复制").toHaveCount(0);
   await expect(card(page).getByRole("alert")).toContainText("没读到");
   await capture(page, "unread-" + width);
-  if (width === 1440) await page.unroute("**/api/v1/steps/*");
-  else await page.context().setOffline(false);
-  await card(page).getByRole("button", { name: "再试一次" }).click();
+  if (width === 1440) {
+    await page.unroute("**/api/v1/steps/*");
+    await card(page).getByRole("button", { name: "再试一次" }).click();
+  } else await page.context().setOffline(false); // 网络回来自己会再读
   await expect(card(page)).toContainText("一共 64 条，没有缺的");
   await expect(card(page).getByRole("alert")).toHaveCount(0);
   await capture(page, "read-" + width);
