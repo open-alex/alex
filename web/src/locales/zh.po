@@ -3351,6 +3351,10 @@ msgid "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 msgstr "你的账号在 {name} 里用不了选的模型，这一轮没有做。"
 
 #: src/components/chat/ModelRefused.tsx
+msgid "你的账号在 {name} 里用不了选的模型。"
+msgstr "你的账号在 {name} 里用不了选的模型。"
+
+#: src/components/chat/ModelRefused.tsx
 msgid "你的账号用不了 {name} 的默认模型，这一轮没有做。"
 msgstr "你的账号用不了 {name} 的默认模型，这一轮没有做。"
 

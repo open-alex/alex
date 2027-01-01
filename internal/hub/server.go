@@ -326,8 +326,7 @@ type turnInput struct {
 	controlNotice  string
 	onlyTool       string
 	asked          time.Time
-	unanswered     string // Alex breaks it off for this, see leaveUnanswered
-	unopened       bool   // handed a native conversation that has not opened yet
+	unopened       bool // handed a native conversation that has not opened yet
 	begun
 }
 

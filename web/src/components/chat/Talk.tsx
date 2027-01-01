@@ -335,9 +335,9 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
           </Reply>
         );
       if (isModelRefused(m.Content)) {
-        const mine = sess?.ID === m.SessionID;
+        const mine = sess?.ID === m.SessionID, next = msgs[i + 1];
         return (
-          <ModelRefused harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
+          <ModelRefused taken={!!next && next.SenderType !== "user" && next.SessionID !== m.SessionID} harness={harnessShortFromSender(m.SenderID, sess?.Harness)} model={mine ? (sess?.Model ?? "") : undefined} content={m.Content}
             others={workingHarnesses(available.nodes).filter((h) => h !== sess?.Harness)}
             onTake={mine && m === msgs.at(-1) ? (harness) => {
               onTake(harness);

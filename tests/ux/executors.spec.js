@@ -125,7 +125,8 @@ function flows(entry, width) {
       await say(page, "列一份采购单，用默认的");
       const card = page.locator("[data-model-refused]");
       await expect(page.getByText("ack: 列一份采购单，用默认的")).toBeVisible();
-      await expect(card).toContainText("这一轮没有做。");
+      await expect(card).toContainText("你的账号在 Claude Code 里用不了选的模型。");
+      await expect(card, "已经有人接着做了").not.toContainText("这一轮没有做");
       await expect(card.getByRole("button", { name: /改用|换回/ }), "已经有人接着做了").toHaveCount(0);
       await expect(page.getByText(/改由 Fake（local）接着做/)).toBeVisible();
       await capture(page, "taken-over");
@@ -141,7 +142,15 @@ function flows(entry, width) {
       await runBy(page, { by: "Claude Code" });
       await expect((await models(page)).getByRole("option").first()).toContainText("上次用不了");
       await page.keyboard.press("Escape");
+      // He names it all the same. That one cannot, so the other goes on here as well.
+      await tier("cc", "fake");
+      await say(page, "点名再试一次，用默认的");
+      await expect(page.getByText("ack: 点名再试一次，用默认的")).toBeVisible();
+      await expect(page.getByText(/改由 Fake（local）接着做/)).toBeVisible();
+      await expect(card).not.toContainText("这一轮没有做");
+      await capture(page, "named-replaced");
 
+      await tier("cc");
       await page.goto(first);
       await expect(card.getByRole("link", { name: "到设置里改", exact: true })).toHaveAttribute("href", "/settings?section=executors");
       await button(card, "改用 Fake").click();
