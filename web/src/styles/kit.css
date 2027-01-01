@@ -143,7 +143,7 @@
   .kit [data-slot="tabs-list"] { height: 40px; }
   .k-list .k-row, .rsheet .k-row { min-height: 44px; }
   .rsheet .k-row { align-items: center; }
-  .rsheet .k-group > button, .rsheet [data-work-panel] [data-slot="button"][data-size="xs"], .rsheet [data-work-panel] [data-slot="button"][data-size="sm"] { min-height: 42px; }
+  .rsheet .k-group > button, .rsheet [data-work-panel] [data-slot="button"][data-size="xs"], .rsheet [data-work-panel] [data-slot="button"][data-size="sm"], .rsheet [data-work-panel] [data-slot="collapsible-trigger"] { min-height: 42px; }
   .k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) auto !important; }
   .k-next [data-slot="button"]:not([data-size^="icon"]) { min-height: 40px; padding-inline: 16px; }
   .k-next .k-row { padding-block: 11px; }

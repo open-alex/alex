@@ -74,6 +74,10 @@ body,
   opacity: 0.55;
   filter: grayscale(1);
 }
+[data-lost] [data-now] [data-now] {
+  opacity: 1;
+  filter: none;
+}
 
 /* Subtle right slide-over sheet */
 @keyframes alex-sheet-in {

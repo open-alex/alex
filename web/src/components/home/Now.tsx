@@ -41,17 +41,26 @@ export function useNow(goOn: ReturnType<typeof useGoOn>, topic?: Topic) {
   if (all.ready && !top && !waiting.busy(first.current ?? "")) {
     first.current = undefined;
     // What he once opened by hand is over as well, so the next one opens by itself again.
-    if (chosen !== undefined && !scoped.some((it) => it.id === chosen)) choose(undefined);
+    if (chosen !== undefined && !scoped.some((it) => it.id === chosen && it.state !== "done" && it.state !== "off")) choose(undefined);
   }
   const open = chosen === undefined ? first.current : chosen ?? undefined;
 
-  // What he has open, or has just answered, stays where it is until he leaves it.
-  const placed = useRef(new Map<string, { state: NowState; at: number; item: Item }>()), over = (it: Item) => it.state === "done" || it.state === "off";
+  // What he has open, or has just answered, stays where it is until he leaves it. What begins to wait for him goes to where he looks for it,
+  // and what comes while one is open stands below it, so that its buttons stay under his finger.
+  const placed = useRef(new Map<string, { state: NowState; at: number; item: Item }>()), look = open + (narrow ? " here" : ""), late = useRef({ look, ids: new Set<string>() }), turned = late.current.look !== look;
+  if (turned) late.current = { look, ids: new Set() };
+  const over = (it: Item) => it.state === "done" || it.state === "off";
   const groups = NOW.map((state) => {
     const items = scoped.filter((it) => {
       const was = placed.current.get(it.id)?.state;
-      return (was && (waiting.busy(it.id) || it.id === open && !over(it)) ? was : it.state) === state;
+      return (was && (waiting.busy(it.id) || it.id === open && mine(was) && !over(it)) ? was : it.state) === state;
     });
+    const held = items.findIndex((it) => it.id === open), { ids } = late.current;
+    if (held > 0) {
+      if (!turned && placed.current.size) for (const it of items.slice(0, held)) if (!placed.current.has(it.id)) ids.add(it.id);
+      const above = items.slice(0, held);
+      items.splice(0, held + 1, ...above.filter((it) => !ids.has(it.id)), items[held]!, ...above.filter((it) => ids.has(it.id)));
+    }
     for (const { state: was, at, item } of [...placed.current.values()].sort((a, b) => a.at - b.at)) if (was === state && waiting.busy(item.id) && !items.some((it) => it.id === item.id)) items.splice(at, 0, item);
     return { state, items };
   });
@@ -91,7 +100,7 @@ function NowRow({ it, now }: { it: Item; now: NowWork }) {
       choose(it.id);
     }}>
       <Row title={it.title} note={here || !line || line === it.title ? undefined : line} lead={<StateMark state={it.state} />} expanded={here} onOpen={() => choose(it.id)}
-        time={run?.since ? <Clock since={run.since} className="tabular-nums" /> : it.at ? <span title={waitTime(it.at)}>{clockTime(it.at)}</span> : ""} end={!here && it.state === "you" && n > 1 ? t`${n} 样` : undefined} hooks={{ "data-item": it.id, "data-state": it.state }} />
+        time={run?.since ? <Clock since={run.since} className="tabular-nums" /> : it.at ? <span title={waitTime(it.at)}>{clockTime(it.at)}</span> : ""} end={!here && it.state === "you" && n > 1 ? t`${n} 样` : undefined} hooks={{ "data-item": it.id, "data-state": it.state }} bare />
       {here && <Stack className="px-2 pt-0.5"><ItemHere item={it} data={data} now={readAt} filed={{ project: projects.name(it), projectID: projects.id(it) }} waiting={waiting} /></Stack>}
     </Stack>
   );
@@ -112,10 +121,12 @@ export function Now({ now, releases, onFollow, sheet }: { now: NowWork; releases
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sought, has]);
-  const total = groups.reduce((sum, g) => sum + g.items.length, 0), told = owner.receipt && !now.open;
+  const total = groups.reduce((sum, g) => sum + g.items.length, 0), shown = groups.some((g) => g.items.some((it) => it.id === now.open));
+  // Said where the one it is about is open, and here when that is gone.
+  const loose = (key?: string) => !shown || !!key && waiting.whose(key) !== now.open;
   const release = (r: (typeof going)[number], i: number) => <Release key={r.board + (r.commit ?? r.title) + i} it={r} of={releases} />;
   return (
-    <Stack ref={box} className={sheet ? "-mx-1 pb-2" : "k-scroll-pane h-full overflow-y-auto overscroll-contain px-2 pt-2 pb-4"} data-work-panel onClick={(e) => (e.target as Element).closest("a[href]") && onFollow?.()}>
+    <Stack ref={box} className={sheet ? "-mx-1 pb-2" : "k-scroll-pane h-full overflow-y-auto overscroll-contain px-2 pt-2 pb-4"} data-work-panel data-now onClick={(e) => (e.target as Element).closest("a[href]") && onFollow?.()}>
       {topic && <Stack className="gap-1 px-2 pb-3">
         <Chips label={t`事项范围`} value={only ? "topic" : "all"} onChange={(to) => now.setOnly(to === "topic")} of={[{ value: "all", label: t`全部` }, { value: "topic", label: t`当前话题` }]} />
         {only && now.needs > now.here && <Text size="xs" tone="soft" block>{t`别的话题里还有 ${now.needs - now.here} 件要你处理`}</Text>}
@@ -135,7 +146,8 @@ export function Now({ now, releases, onFollow, sheet }: { now: NowWork; releases
           </Stack>
         );
       })}
-      {told && <OwnerReceipt owner={owner} className="px-2 pb-3 text-xs" />}
+      {owner.problem && loose(owner.about.problem) && <Text size="xs" tone="bad" role="alert" block className="px-2 pb-3">{owner.problem}</Text>}
+      {owner.receipt && loose(owner.about.receipt) && <OwnerReceipt owner={owner} className="px-2 pb-3 text-xs" />}
       {held.length > 0 && <Stack as="section" aria-label={t`没上线的`} data-item-group="held"><Group name={t`没上线的`} count={held.length} lead={<Mark tone="warn" />}><Stack role="list" aria-label={t`没上线的`}>{held.map(release)}</Stack></Group></Stack>}
       <Stack className="items-start gap-0.5 px-2">
         {sheet && <Go to="/missions" className="-ml-2">{t`全部事项`}</Go>}
@@ -151,8 +163,10 @@ const Workspace = ({ of: w }: { of: ProgressItem }) => <Row title={w.title} note
 /** A phone has no pane beside it: one line over the composer says how much there is, and opens the same list. */
 export function NowStrip({ now, releases, open, onOpen }: { now: NowWork; releases: Releases; open: boolean; onOpen: (open: boolean) => void }) {
   const button = useRef<HTMLButtonElement>(null), { needs, doing, workspaces, waiting: { owner } } = now, going = releases.going.length, any = needs + doing + going + workspaces.length > 0;
-  // When all is done, what was said about the last one can still be read, and then the sheet goes by itself.
-  const over = open && !!now.data && !any && !releases.items.length && !owner.rows.length && !owner.problem, told = !!owner.receipt, close = useRef(onOpen);
+  // When all is done, what was said about the last one can still be read, and then the sheet goes by itself. Opened with nothing in it, it stays and says so.
+  const [had, setHad] = useState(false);
+  if (had !== (open && (had || any))) setHad(open && (had || any));
+  const over = had && open && !!now.data && !any && !now.later && !releases.items.length && !owner.rows.length && !owner.problem, told = !!owner.receipt, close = useRef(onOpen);
   close.current = onOpen;
   useEffect(() => {
     if (!over) return;

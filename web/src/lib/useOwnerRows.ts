@@ -98,10 +98,13 @@ export function useKeptRows<T>(items: T[], keyOf: (item: T) => string, readAt: n
       const gone = over.filter((k) => !listed.current.has(k.key));
       const folded = [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].filter((el) => gone.some((k) => k.key === el.dataset.row)).map(fold);
       void Promise.all(folded.map((f) => f.done)).then(() => {
+        const at = document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row, held = gone.some((k) => k.key === at);
         // 上面少了几行，还留着的就往上数几行。
         flushSync(() =>
           setKept((all) => all.filter((k) => !over.includes(k)).map((k) => ({ ...k, index: k.index - gone.filter((o) => o.index < k.index).length }))),
         );
+        // 整份清单都收走了，焦点到写着刚办好什么的那一句，不掉回页面开头。
+        if (held && document.activeElement === document.body) note.current?.focus({ preventScroll: true });
         // 正收着又回到清单里的，还是原来那一行，不能一直收着。
         for (const f of folded) f.undo();
       });

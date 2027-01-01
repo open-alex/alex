@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, type ResultAsk } from "@/api/client";
 import { find, gather, type Item } from "./items";
 import { useMissionPages } from "./useMissionPages";
@@ -7,7 +7,12 @@ import { useSettled } from "./useSettled";
 import { missionDisplay, useWorkStatus } from "./workStatus";
 
 const STEP = 40;
-const useResults = (ask: ResultAsk, enabled = true) => useQuery({ queryKey: ["results", ask], queryFn: () => api.results(ask), enabled, placeholderData: keepPreviousData });
+/** What was there stays when more of the same cannot be read. */
+function useResults(ask: ResultAsk, enabled = true) {
+  const read = useQuery({ queryKey: ["results", ask], queryFn: () => api.results(ask), enabled, placeholderData: keepPreviousData }), had = useRef<{ q?: string; data: typeof read.data }>(undefined);
+  if (read.data && !read.isPlaceholderData) had.current = { q: ask.q, data: read.data };
+  return { ...read, data: read.data ?? (read.isError && had.current?.q === ask.q ? had.current?.data : undefined) };
+}
 
 /** Every item, read from the three places that know about them. Each answers for itself: what one of them cannot say is
  *  missing until it can, and the rest is shown. `id` is one that has to be there however old it is. */

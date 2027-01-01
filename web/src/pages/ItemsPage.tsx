@@ -14,6 +14,7 @@ import { Empty } from "@/components/kit/parts";
 import { usePhone } from "@/components/look/Look";
 import { NewMission } from "@/components/MissionActions";
 import { OwnerAsk } from "@/components/OwnerAsk";
+import { OwnerReceipt } from "@/components/OwnerList";
 import { toast } from "@/components/shell/Toast";
 import { Reading, Unread } from "@/components/Unread";
 import { find, OLD_WORDS, oldState, stateName, STATES, VIEWS, viewOf, type Item, type ItemState, type ItemView } from "@/lib/items";
@@ -78,7 +79,7 @@ export function ItemsPage() {
     const key = owner.receipt ? owner.about.receipt : "", whose = waiting.whose(key), line = key + owner.receipt;
     if (!key || told.current === line) return;
     told.current = line;
-    if (whose && whose !== show?.id) toast(owner.receipt);
+    if (whose && show && whose !== show.id) toast(owner.receipt);
   });
   const there = show ? order.findIndex((it) => it.id === show.id) : -1, place = useRef(0);
   if (there >= 0) place.current = there;
@@ -91,7 +92,7 @@ export function ItemsPage() {
   useEffect(() => { if (gallery) tick(null); }, [gallery]);
 
   const clear = () => { setWords(""); navigate(url(id, { q: undefined, state: undefined, status: undefined, kind: undefined, project: undefined }), { replace: true }); };
-  const names = viewNames(), deep = view === "done" || view === "all", pane = !gallery && (!!order.length || !!id);
+  const names = viewNames(), deep = view === "done" || view === "all", pane = !gallery && (!!order.length || !!id || !!show);
   const tools = (
     <Tools pane={pane}>
       <Find grow={pane} hint={t`搜标题、编号、成果或原话`} value={words} onChange={setWords} />
@@ -112,6 +113,7 @@ export function ItemsPage() {
     </>
   );
   const older = deep && <Older of={all.older} shown={order.length} view={look} />;
+  const receipt = !show && <OwnerReceipt owner={owner} className="px-2 py-3 text-xs" />;
   const nothing = all.searching ? <Text size="xs" tone="soft" role="status" className="px-2 py-3">{t`正在找…`}</Text>
     : all.lost.length || all.unsought.length ? null
     : q || on ? <Empty icon={<SearchX />} title={t`没有匹配的事项`} note={view === "all" ? undefined : t`只找了「${names[view]}」里的。`} action={<>{view !== "all" && <Button onClick={() => set({ view: "all" })}>{t`在全部里找`}</Button>}<Button onClick={clear}>{t`清空筛选`}</Button></>} />
@@ -128,11 +130,11 @@ export function ItemsPage() {
       {!all.ready && !items.length ? <Column wide>{all.lost.length ? notes : <Reading of={all.progress} />}</Column>
         : pane ? (
           <Split open={!!id} onBack={() => navigate(url(undefined, { tab: undefined, at: undefined }), { replace: true })} back={t`事项`} tools={tools} list={<Stack data-items={view}>{list}</Stack>}
-            detail={show ? <One key={show.id} item={show} data={data} now={all.readAt} owner={owner} approve={waiting.approve} acts={waiting.acts} goOn={waiting.goOn} mineOf={(row) => waiting.of(row) === show.id}
+            detail={show ? <One key={show.id} item={show} data={data} now={all.readAt} owner={owner} approve={waiting.approve} acts={waiting.acts} goOn={waiting.goOn} whose={waiting.whose} mineOf={(row) => waiting.of(row) === show.id}
               tab={TABS.find((x) => x === params.get("tab"))} onTab={(tab: Tab) => navigate(url(show.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab }), { replace: true })}
               project={projects.name(show)} projectID={projects.id(show)} at={there + 1} of={order.length} onPrev={near(-1) && (() => go(near(-1)!))} onNext={near(1) && (() => go(near(1)!))} />
-              : <Column>{over ? <Empty icon={<CircleCheck />} title={t`这件事处理好了`} action={<Button onClick={() => navigate(url(undefined), { replace: true })}>{t`看其余的`}</Button>} /> : all.one.loading ? <Reading of={all.progress} /> : <Empty icon={<SearchX />} title={t`没找到这件事`} note={t`它可能已经收尾，或者不归你看。`} action={<><Retry onClick={all.one.again} /><Button onClick={() => navigate("/missions?view=all")}>{t`看全部`}</Button></>} />}</Column>} />
-        ) : <Column wide>{gallery && order.length ? <><Stack>{notes}<Gallery items={order} kind={kind} onOpen={(it) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), as: undefined, tab: "out" }))} /></Stack>{older}</> : <>{notes}{nothing}{older}</>}</Column>}
+              : <Column>{receipt}{over ? <Empty icon={<CircleCheck />} title={t`这件事处理好了`} action={<Button onClick={() => navigate(url(undefined), { replace: true })}>{t`看其余的`}</Button>} /> : all.one.loading ? <Reading of={all.progress} /> : <Empty icon={<SearchX />} title={t`没找到这件事`} note={t`它可能已经收尾，或者不归你看。`} action={<><Retry onClick={all.one.again} /><Button onClick={() => navigate("/missions?view=all")}>{t`看全部`}</Button></>} />}</Column>} />
+        ) : <Column wide>{gallery && order.length ? <><Stack>{notes}<Gallery items={order} kind={kind} onOpen={(it) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), as: undefined, tab: "out" }))} /></Stack>{older}</> : <>{notes}{receipt}{nothing}{older}</>}</Column>}
       {data && data.can_answer === false && view === "mine" && !id && !order.length && <Notice tone="calm">{t`这里只看得到进展。要你处理的，本人登录后才能办。`}</Notice>}
       {data && <OwnerAsk owner={owner} data={data} />}
       {making && <NewMission onClose={() => setMaking(false)} />}

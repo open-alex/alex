@@ -153,7 +153,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className={"flex min-w-0 flex-col overflow-hidden bg-[var(--surface)] " + (phone ? "sh-page flex-1" : "sh-main")} data-place={phone ? undefined : placeOf(pathname)}>
         <RemoteAccess trouble={lost ? { lost, readAt: statusQ.dataUpdatedAt, told: pathname === "/" } : stale ? { lost, readAt: progress.dataUpdatedAt } : undefined} />
         <div className="fp-room"><div className="fp-beside">{!atDesk && children}</div><FilePreview /></div>
-        {!phone && !left && placeOf(pathname) === "page" && <IconButton variant="secondary" className="sh-open" hooks={{ "data-act": "toggle-left" }} pressed={false} title={t`打开左侧栏 (⌘B)`} label={ownerCount > 0 ? t`打开左侧栏，等你 ${ownerCount} 件` : t`打开左侧栏`} icon={<PanelLeft />} onClick={() => handOver(turnLeft)} />}
+        {!phone && !left && placeOf(pathname) === "page" && <IconButton variant="secondary" className="sh-open" hooks={{ "data-act": "toggle-left", "data-n": ownerCount ? String(ownerCount) : undefined }} pressed={false} title={t`打开左侧栏 (⌘B)`} label={ownerCount > 0 ? t`打开左侧栏，等你 ${ownerCount} 件` : t`打开左侧栏`} icon={<PanelLeft />} onClick={() => handOver(turnLeft)} />}
       </main>
 
       {phone && <Phone owner={ownerCount} />}

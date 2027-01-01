@@ -130,7 +130,7 @@ export function Decision({ own, now, data, ask, onGoOn, more, toReview }: { own:
   const acts = progressActs(item, own, { canAnswer: data.can_answer, ask, onGoOn: goesOn(item) ? onGoOn : undefined });
   const line = stuck ? whyAsked(stuck) : stateLine(item, wait), phase = ownerPhase(item), n = item.checked?.length ?? 0, total = item.criteria?.length ?? 0;
   const tone: Tone = brokeOff(item) ? "bad" : item.phase === "confirm" ? "info" : "warn";
-  const path = item.trigger_id ? item.path || "/automations" : item.path && !item.path.startsWith("/c/") ? item.path : "";
+  const path = item.path && !item.path.startsWith("/c/") ? item.path : item.trigger_id ? "/automations" : "";
   const about = stuck || item.detail && item.detail !== line || item.phase === "confirm" && total > 0 && !n && data.can_answer || lost || item.unsent || item.holds?.length || item.files?.length;
   return (
     <Stack as="article" data-progress-card {...rowProps(own)} className="outline-none">

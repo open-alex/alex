@@ -13,13 +13,13 @@ import type { Waiting } from "./useWaiting";
 
 /** An item opened where it is listed: what comes next, and the way to the rest of it. */
 export function ItemHere({ item, data, now, filed, waiting, onLeave }: { item: Item; data?: ProgressSnapshot; now: number; filed: { project?: string; projectID?: string }; waiting: Waiting; onLeave?: () => void }) {
-  const { acts, goOn, owner, approve, of } = waiting, it = useOne(item, data, filed, acts.renew), settle = useSettle(item, acts), { mission } = it;
+  const { acts, goOn, owner, approve, of, whose } = waiting, it = useOne(item, data, filed, acts.renew), settle = useSettle(item, acts), { mission } = it;
   const [dialog, open] = useState<Dialogs>(), [receipt, registered] = useState(""), [, navigate] = useLocation(), shut = () => open(undefined);
   const page = (tab?: string) => "/missions/" + encodeURIComponent(item.id) + (tab ? "?tab=" + tab : ""), say = sayTo(item, goOn, acts.renew), going = item.state === "doing";
   return (
     <Stack className="gap-1">
       <Reviewed of={mission} disabled={!!it.uncertain || it.busy}>{(review) => (
-        <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} mineOf={(row) => of(row) === item.id} settle={settle} goOn={goOn} review={review} open={open} receipt={receipt} go={(tab) => { onLeave?.(); navigate(page(tab)); }} />
+        <NextBlock item={item} it={it} now={now} owner={owner} approve={approve} whose={whose} mineOf={(row) => of(row) === item.id} settle={settle} goOn={goOn} review={review} open={open} receipt={receipt} go={(tab) => { onLeave?.(); navigate(page(tab)); }} />
       )}</Reviewed>
       <Flex><Go to={page()} className="-ml-2">{t`看这件事的全部`}</Go></Flex>
       {dialog === "say" && item.thread && <Say id={item.id} title={going ? t`补一句话` : t`退回修改`} name={going ? t`要补的话` : t`哪里要改`} note={going ? t`会送到正在做它的那条对话，它接着照新的做。` : t`会送到做它的那条对话，接着改。`} send={(words) => say(words)} onClose={shut} />}

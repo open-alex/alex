@@ -132,17 +132,19 @@ export interface RowProps {
   current?: boolean;
   /** What it opens stands right under it, and is open or shut. */
   expanded?: boolean;
+  /** It stands in something that is the list item already. */
+  bare?: boolean;
   /** data-* and id for the row itself */
   hooks?: { id?: string; [data: `data-${string}`]: string | boolean | number | undefined };
 }
 /** One row. When it opens something the whole of it can be pressed, and its buttons stand above that. */
-export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, expanded, hooks }: RowProps) {
+export function Row({ title, note, lead, time, end, value, control = [], menu, onOpen, to, opens, leaves, current, expanded, bare, hooks }: RowProps) {
   const inRows = useContext(InRows), list = time !== undefined, Go = leaves ? ArrowUpRight : ChevronRight;
   const acts = control.filter(Boolean), more = menu?.some(Boolean), open = !!onOpen || !!to, last = more || (open && inRows && !list), plain = typeof note === "string";
-  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && "truncate");
+  const hit = cn("k-row-hit min-w-0 cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset", list && !expanded && "truncate");
   const glyph = (plain || !note) && !!lead && typeof lead === "object" && "type" in lead && lead.type === Glyph;
   return (
-    <Item {...hooks} role="listitem" size="xs" data-current={current || undefined} className={cn("k-row relative",
+    <Item {...hooks} role={bare ? undefined : "listitem"} size="xs" data-current={current || undefined} className={cn("k-row relative",
       inRows ? "grid! grid-cols-subgrid items-center gap-0 rounded-md border-0 px-3 py-2.5" : "mb-px flex-nowrap rounded-md border-0 px-2 py-2",
       open && "hover:bg-fill", current && "bg-fill-2 hover:bg-fill-2", current && !inRows && "max-md:bg-transparent")}>
       {/* An icon stands in the middle of two lines; a small mark beside the first. */}
@@ -151,7 +153,7 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
         <ItemTitle className={cn("line-clamp-none flex w-full max-w-full", inRows ? "font-normal" : "font-medium")}>
           {to ? <Link href={to} aria-label={opens} aria-current={current || undefined} className={cn(hit, "text-inherit no-underline")}>{title}</Link>
             : onOpen ? <button type="button" aria-label={opens} aria-expanded={expanded} aria-current={current || undefined} onClick={onOpen} className={hit}>{title}</button>
-            : <span className={cn("min-w-0", list && "truncate")}>{title}</span>}
+            : <span className={cn("min-w-0", list && !expanded && "truncate")}>{title}</span>}
           {time && <span className="ml-auto shrink-0 text-xs font-normal text-faint tabular-nums">{time}</span>}
         </ItemTitle>
         {(note || end) && (plain || !note
