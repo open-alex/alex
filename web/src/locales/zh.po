@@ -518,7 +518,7 @@ msgstr "{0} 次"
 msgid "{0} 段没读出来"
 msgstr "{0} 段没读出来"
 
-#. placeholder {0}: device.Name
+#. placeholder {0}: d.Name
 #: src/pages/health/Board.tsx
 msgid "{0} 每核负载"
 msgstr "{0} 每核负载"
@@ -3642,6 +3642,10 @@ msgid "修订后的目标描述"
 msgstr "修订后的目标描述"
 
 #: src/pages/health/Board.tsx
+msgid "倍"
+msgstr "倍"
+
+#: src/pages/health/Board.tsx
 msgid "倒过来排"
 msgstr "倒过来排"
 
@@ -4461,10 +4465,6 @@ msgstr "其他已保存的排查"
 #: src/pages/health/Use.tsx
 msgid "其他来源"
 msgstr "其他来源"
-
-#: src/pages/health/Board.tsx
-msgid "其他设备最高"
-msgstr "其他设备最高"
 
 #. placeholder {0}: files.length - shown.length
 #: src/components/items/Product.tsx
@@ -7161,9 +7161,10 @@ msgstr "回答的时候"
 msgid "回车发送，Shift+回车换行"
 msgstr "回车发送，Shift+回车换行"
 
+#. placeholder {0}: shown[which].name
 #: src/pages/health/Board.tsx
-msgid "固定最高的时间点"
-msgstr "固定最高的时间点"
+msgid "固定{0}最高的时间点"
+msgstr "固定{0}最高的时间点"
 
 #. placeholder {0}: time(held * 60)
 #: src/pages/health/Board.tsx
@@ -11944,6 +11945,11 @@ msgstr "放大"
 #: src/components/chat/StepPictures.tsx
 msgid "放大 {name}"
 msgstr "放大 {name}"
+
+#. placeholder {0}: shown[which].name
+#: src/pages/health/Board.tsx
+msgid "放大{0}"
+msgstr "放大{0}"
 
 #: src/review/Document.tsx
 msgid "放大图表"
@@ -20374,10 +20380,6 @@ msgstr "选择背景色"
 #: src/components/nodes/RepositoryImport.tsx
 msgid "选择范围"
 msgstr "选择范围"
-
-#: src/pages/health/Board.tsx
-msgid "选择设备"
-msgstr "选择设备"
 
 #: src/pages/settings/skills.tsx
 msgid "选用"
