@@ -30,7 +30,9 @@ export async function readProgress(): Promise<ProgressSnapshot> {
   const before = recalls;
   const [p, first] = await Promise.all([api.progress(), recent ? undefined : endedWaits().catch(() => undefined)]);
   const as = `${p.ended_waits ?? 0} ${p.can_answer}`;
-  const page = first ?? (recent?.as === as ? recent : await endedWaits().catch(() => recent));
-  if (page && before === recalls) recent = { ...page, as };
+  const fresh = first ?? (recent && recent.as === as ? undefined : await endedWaits().catch(() => undefined));
+  // 没读到的不记成读过，下次进度来时再读一次。
+  const page = fresh ?? recent;
+  if (fresh && before === recalls) recent = { ...fresh, as };
   return { ...p, conditions: joinWaits(p.conditions, page?.waits), older_waits: !!page?.next };
 }
