@@ -119,6 +119,7 @@ export function TabStrip({ talks, listed, opener }: { talks: Talk[]; listed: boo
   // 用鼠标连着关几个时先不变宽，下一个叉就在手底下；指针离开标签栏再放开。关的是最后一个，就不用等。
   const loose = () => {
     strip.current!.style.removeProperty("--tab-w");
+    strip.current!.style.removeProperty("--gone");
     delete strip.current!.dataset.held;
   };
   const shut = (key: string) => {
@@ -126,6 +127,8 @@ export function TabStrip({ talks, listed, opener }: { talks: Talk[]; listed: boo
     if (key === tabs.at(-1)?.key) loose();
     else {
       el.style.setProperty("--tab-w", Math.min(...[...el.querySelectorAll<HTMLElement>(".tab:not([data-folded])")].map((it) => it.offsetWidth)) + "px");
+      // 放不下而滚过的，少了一个就会滚回去：关掉的那一格先空在末尾。
+      if (el.scrollLeft > 0) el.style.setProperty("--gone", (parseFloat(el.style.getPropertyValue("--gone")) || 0) + (el.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.offsetWidth ?? 0) + "px");
       el.dataset.held = "";
     }
     close([key]);

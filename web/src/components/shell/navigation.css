@@ -48,6 +48,7 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look.sh-frame .hm-home-name { width: min(720px, 100% - 48px); margin: 0 auto; font-size: 15px; font-weight: 600; color: var(--ink); }
 
 .look.sh-frame .tabs .strip.strip { align-items: center; gap: 2px; height: 32px; }
+.look.sh-frame .tabs .strip[data-held]::after { content: ""; flex: none; width: var(--gone, 0px); }
 .look.sh-frame .tabs .strip > .tab.tab.tab { height: 32px; max-width: 240px; border-radius: 6px; background: none; box-shadow: none; color: var(--ink-2); }
 .look.sh-frame .tabs .strip > .tab.tab.tab[aria-selected=true] { background: none; box-shadow: none; color: var(--ink); }
 .look.sh-frame .tabs .strip .tab .tab-content.tab-content { align-self: stretch; height: 32px; margin: 0; padding: 0 5px 0 10px; gap: 8px; border-radius: 6px; background: none; box-shadow: none; font-size: 13px; transition: background-color .1s; }
@@ -60,7 +61,7 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look.sh-frame .tabs .strip .tab .x.x.x:hover { background: var(--skin-fill-2); color: var(--ink); }
 .look.sh-frame .tabs .strip .tab .x.x .i { width: 14px; height: 14px; }
 .look.sh-frame .tabs .strip > .tab.tab:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -2px; }
-.look.sh-frame .tabs .strip > .tab-group.tab-group { height: 28px; margin-left: 4px; padding: 0 6px; gap: 6px; border-radius: 6px; color: var(--ink-2); font-size: 12px; }
+.look.sh-frame .tabs .strip > .tab-group.tab-group { align-self: center; height: 28px; margin-left: 4px; padding: 0 6px; gap: 6px; border-radius: 6px; color: var(--ink-2); font-size: 12px; }
 .look.sh-frame .tabs .strip > .tab-group:hover { background: var(--skin-fill); color: var(--ink); }
 
 /* The rail */
