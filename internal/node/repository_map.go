@@ -175,6 +175,10 @@ func repositoryMap(ctx context.Context, dir string, queries []protocol.SessionDi
 		out.Problem = directoryError(e).Error()
 		return out
 	}
+	if ctx.Err() != nil {
+		out.Limited, out.Problem = true, say.T("扫描超时")
+		return out
+	}
 	if e != nil {
 		out.Problem = say.T("本机未授权项目目录")
 		return out
