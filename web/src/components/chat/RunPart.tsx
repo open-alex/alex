@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { ToolRunSummary } from "@/api/client";
 import { Answer } from "./Answer";
 import { isRunningStatus } from "./LiveExecutionTimeline";
+import { useLive, type LiveTail } from "./liveTail";
 import { hasProcess } from "./Process";
 
 export function InReplyTo({ text }: { text: string }) {
@@ -11,9 +12,10 @@ export function InReplyTo({ text }: { text: string }) {
 
 /** A piece of work on either side of another message. The disclosure is
  * keyed by the first tool, independently of which message now follows it. */
-export function RunPart({ turn, boundary, steps, text = "", session, source, onOpenDiff }: {
-  turn: string; boundary?: string; steps: ToolRunSummary[]; text?: string; session: string; source?: string; onOpenDiff: (path?: string) => void;
+export function RunPart({ turn, boundary, steps, text: done = "", live, session, source, onOpenDiff }: {
+  turn: string; boundary?: string; steps: ToolRunSummary[]; text?: string; /** When all of what is being written stands here. */ live?: LiveTail; session: string; source?: string; onOpenDiff: (path?: string) => void;
 }) {
+  const written = useLive(live, (now) => now.liveDraft), text = [done, written].filter(Boolean).join("\n\n");
   if (!hasProcess(steps) && !text) return null;
   const id = "part " + turn + " " + (steps[0]?.id ?? boundary ?? "tail");
   return (

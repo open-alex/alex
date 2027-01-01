@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { left } from "@/components/home/left";
 
 /**
@@ -19,9 +19,9 @@ export function useWorkOpen(turn: string, { going, fresh = false, bare = false, 
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [going, held]);
-  const pick = (to: boolean) => {
+  const pick = useCallback((to: boolean) => {
     left.steps.set(turn, to ? "all" : "");
     setPicked(to ? "all" : "");
-  };
+  }, [turn]);
   return { open: picked === undefined ? held || bare : !!picked, picked, pick };
 }
