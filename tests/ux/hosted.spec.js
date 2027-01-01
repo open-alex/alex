@@ -489,7 +489,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     const notice = page.locator("[data-system-notice]").filter({ hasText: "这一句不能确认是你本人说的，在 Alex 托管的项目目录里只能看，不能改" });
     await expect(notice).toBeVisible();
     await expect.poll(mode).toBe("plan");
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(5);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(5, turn);
     expect(await session()).not.toBe(hisSession);
     expect(await last("resumed")).toBe("none");
     const moved = page.locator("[data-system-notice]").filter({ hasText: "已换新会话" });
@@ -500,8 +500,8 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await page.reload();
     await page.locator("textarea:visible").fill("这个事项是完结了吗，我自己问一遍");
     await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(6, turn);
     await expect(page.locator("[data-turn-answer]").last()).toContainText(reached);
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(6);
     await expect.poll(mode).toBe(his);
     expect(await session()).toBe(hisSession);
     expect(await last("resumed")).toBe("native-qa");
@@ -516,7 +516,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
       body: JSON.stringify({ thread_id: id, prompt, ...more }),
     });
     expect((await outside("这个事项是完结了吗，再确认一下")).ok).toBeTruthy();
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(7);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(7, turn);
     expect(await session()).not.toBe(hisSession);
     await more(page, "终端接管");
     await expect(page.getByRole("dialog", { name: "在终端里继续" })).toContainText(hisSession);
@@ -533,7 +533,7 @@ async function exercise(page, info, { needOwner = false, missingTool = false, st
     await page.getByRole("button", { name: "强制开启新会话" }).click();
     await page.locator("textarea:visible").fill("这个事项是完结了吗，换个会话说");
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page.locator("[data-turn-answer]")).toHaveCount(8);
+    await expect(page.locator("[data-turn-answer]")).toHaveCount(8, turn);
     expect(await session()).not.toBe(hisSession);
     expect(await last("resumed")).toBe("none");
   } finally {

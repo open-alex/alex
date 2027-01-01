@@ -6,7 +6,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { folders, changes, info } from "./home.js";
 import { showAll, talk } from "./sidebar.js";
-import { itemRow, nextStep, openedItem, openItem, part } from "./items.js";
+import { itemRow, nextStep, openedItem, openItem, part, view } from "./items.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -310,9 +310,13 @@ test.describe("从域名", () => {
     await repo.plan({ says: "核对过了，结果是对的" });
     await repo.releaseCheck();
     await expect(page.getByText("核对过了，结果是对的").first()).toBeVisible({ timeout: 60_000 });
-    await expect(await openQueued(page, next)).toContainText("已回复。");
-    await expect(await part(page, "成果"), "结论不用回原对话也看得到").toContainText("核对过了，结果是对的");
+    const listed = await openQueued(page, next);
     await expect(openedItem(page), "不在等他、在做、在等里").toHaveAttribute("data-state", "done");
+    // 答完到收尾还有一小会儿。打开时它要是还在「要你处理」里，做完了就不列在那个视图里了，换到「完成」去看。
+    await view(page, "完成");
+    await expect(listed).toContainText("已回复。");
+    await listed.getByRole("button").first().click();
+    await expect(await part(page, "成果"), "结论不用回原对话也看得到").toContainText("核对过了，结果是对的");
     await part(page, "验收");
     const state = page.getByRole("region", { name: "交付核验" });
     await bothWidths(page, "queued-answered", state, async () => {
