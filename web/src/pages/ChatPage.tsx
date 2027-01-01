@@ -448,7 +448,7 @@ export function ChatPage() {
   // Ends the turn that hears nothing and goes on from there. What was said meanwhile goes on by itself.
   const askAgain = () => activeId && interruptMut.mutate(activeId, { onSuccess: () => { if (past || !detailQ.data?.followups?.some((w) => w.status !== "apart")) send(t`继续`); } });
 
-  const openTask = missionID ? () => navigate("/missions/" + missionID) : undefined;
+  const openTask = missionID ? () => navigate(`/missions/${missionID}?tab=check`) : undefined;
 
   // 「/side」后面跟着的那句，旁支一开出来就替他说。
   const aside = useAside(forkAt);
@@ -577,7 +577,7 @@ export function ChatPage() {
                       {branch && <FlowOrigin branch={branch} session={branchSession} node={branchNode} />}
                       {replyID && (!flowLabel || past) && <div className="hm-banner"><Banner icon={<Icon name="search" />}
                         title={reading ? jump?.older ? t`正在看以前说的` : t`正在看这条消息前后的对话` : t`没有找到这条消息`}
-                        acts={<button type="button" className="btn xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</button>} /></div>}
+                        acts={<Button size="xs" onClick={() => navigate("/c/" + activeId)}>{t`返回最新对话`}</Button>} /></div>}
                     </>}
                     onStop={() => interruptMut.mutate(activeId)}
                     onAgain={canStop && !stopNote && !sending && !composerBlockedByDetach ? askAgain : undefined}
@@ -620,7 +620,7 @@ export function ChatPage() {
                     ) : !activeId ? !lost.others.length && (
                       <Blank title={t`想推进什么任务？`} note={t`说清想要的结果就行，也可以粘贴截图、拖入文件。要改代码或运行命令，在下面绑定目录、换一档权限。`} />
                     ) : detailQ.isError ? (
-                      <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <button type="button" className="btn xs" onClick={() => void detailQ.refetch()}>{t`重试`}</button></p></div>
+                      <div role="alert" className="hm-blank"><p className="hm-note hm-bad">{t`对话加载失败，请检查链接或重试。`} <Button size="xs" onClick={() => void detailQ.refetch()}>{t`重试`}</Button></p></div>
                     ) : !waiting.length && <div className="hm-blank"><p className="hm-note"><Spin /> {t`加载对话…`}</p></div>}
                     {saying}
                   </Bare>

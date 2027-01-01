@@ -136,7 +136,7 @@ for (const width of [1440, 390]) {
       turn.writes(result);
       await expect(card).toContainText(result);
       const task = page.locator("#hm-threads [data-thread]").filter({ hasText: "逐组核对清单" });
-      const panel = page.locator("[data-work-panel] [data-doing-card]");
+      const panel = page.locator("[data-work-panel] [data-item-group=doing]");
       if (width === 1440) {
         await expect(task).toHaveClass(/is-running/);
         await counts(page, "进行中", 1, "左栏写着有几件在做");

@@ -212,7 +212,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await page.goto("/c");
       const blank = page.getByRole("heading", { name: "想推进什么任务？" });
       await expect(blank).toBeInViewport({ ratio: 1 });
-      await expect(page.getByText("直接提问、粘贴截图或拖入文件即可开始")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText("说清想要的结果就行，也可以粘贴截图、拖入文件。")).toBeInViewport({ ratio: 1 });
       await expect(box(page), "写的框就在下面").toBeInViewport({ ratio: 1 });
       await capture(page, "blank");
       await say(page, "整理值班手册");

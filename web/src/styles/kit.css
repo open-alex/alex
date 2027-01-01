@@ -42,9 +42,10 @@
     border-color: var(--sc-border);
     outline-color: color-mix(in srgb, var(--sc-ring) 50%, transparent);
   }
-  :where(.kit, .kit *) { border-color: var(--sc-border); }
+  :where(.kit, .kit *, [data-slot]) { border-color: var(--sc-border); }
 }
-.kit { font-feature-settings: "cv11", "ss03"; }
+/* A path or an address has no spaces: it breaks where it must rather than push its block wider. */
+.kit { font-feature-settings: "cv11", "ss03"; overflow-wrap: break-word; }
 .kit .lucide, [data-slot] .lucide { stroke-width: 1.65; }
 /* Chinese strokes do not survive being thinned on white. */
 [data-theme="light"] :is(.kit, [data-slot]) { -webkit-font-smoothing: auto; }
@@ -93,8 +94,8 @@
 .k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) repeat(3, auto) 12px !important; }
 .k-rows [data-slot="field-label"] { font-weight: 400; }
 .k-row [data-slot="item-description"] { text-wrap: pretty; }
-/* What can be pressed within a row stands above the press of the whole row. */
-.k-row :is(details, a, input), .k-row > [data-slot="item-media"]:has([role="checkbox"]) { position: relative; z-index: 10; }
+/* What can be pressed within a row stands above the press of the whole row. That press itself is measured from the row, not from its words. */
+.k-row :is(details, a:not(.k-row-hit), input), .k-row > [data-slot="item-media"]:has([role="checkbox"]) { position: relative; z-index: 10; }
 .k-row + .k-group { margin-top: 16px; }
 .k-rows .k-row > .k-acts > div:last-child > [data-variant="ghost"] { margin-right: -8px; justify-content: flex-end; }
 .bg-pane .k-row > .k-acts > div:last-child > [data-variant="ghost"] { width: calc(100% + 8px); margin-right: -8px; }
@@ -122,6 +123,8 @@
 /* A mark has 3px of air around it: move it out, so the dot itself stands on the edge. */
 .k-row > [data-slot="item-media"] > .k-mark, .k-group > * > .k-mark:first-child, .k-facts .k-mark:first-child, .k-next [data-slot="card-title"] > .k-mark { margin-left: -3px; }
 .k-row > [data-slot="item-media"]:has(> .k-mark) { margin-right: 3px; }
+/* So the name of a group starts where the words of its rows do. */
+.k-group > * > .k-mark:first-child { margin-right: 5px; }
 .k-rows > .k-row > [data-slot="item-media"]:has(> .k-mark) { margin-right: 15px; }
 /* Room for the scrollbar on both sides, so the column stays in the middle whether it shows or not. */
 .k-scroll-pane { scrollbar-gutter: stable both-edges; }
@@ -135,10 +138,12 @@
 :is(.recharts-cartesian-axis-tick text, .recharts-cartesian-axis-tick-value, .recharts-cartesian-axis-tick-label text) { fill: var(--skin-quiet); font-size: 12px; }
 
 @media (max-width: 767.98px) {
-  .kit :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle-group-item"], [data-slot="input-group"]):not([data-size^="icon-x"], [data-size="xs"]) { min-height: 36px; }
-  .kit [data-slot="button"][data-size^="icon"]:not([data-size="icon-xs"]) { min-width: 36px; }
+  :is(.kit, .look) :is([data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle-group-item"], [data-slot="input-group"]):not([data-size^="icon-x"], [data-size="xs"]) { min-height: 36px; }
+  :is(.kit, .look) [data-slot="button"][data-size^="icon"]:not([data-size="icon-xs"]) { min-width: 36px; }
   .kit [data-slot="tabs-list"] { height: 40px; }
-  .k-list .k-row { min-height: 44px; }
+  .k-list .k-row, .rsheet .k-row { min-height: 44px; }
+  .rsheet .k-row { align-items: center; }
+  .rsheet .k-group > button, .rsheet [data-work-panel] [data-slot="button"][data-size="xs"], .rsheet [data-work-panel] [data-slot="button"][data-size="sm"] { min-height: 42px; }
   .k-rows:not(:has(.k-rowmenu, .k-go)) { grid-template-columns: auto minmax(0, 1fr) auto !important; }
   .k-next [data-slot="button"]:not([data-size^="icon"]) { min-height: 40px; padding-inline: 16px; }
   .k-next .k-row { padding-block: 11px; }

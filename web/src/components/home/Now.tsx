@@ -38,7 +38,11 @@ export function useNow(goOn: ReturnType<typeof useGoOn>, topic?: Topic) {
   // The first one is open when he comes, and when something comes to an empty list. What follows after he dealt with it is not: it would stand under his finger.
   const [chosen, choose] = useState<string | null>(), first = useRef<string>(undefined), top = scoped.find((it) => it.state === "you") ?? scoped.find((it) => it.state === "stuck") ?? scoped.find((it) => it.state === "review");
   if (all.ready && data && !first.current) first.current = top?.id;
-  if (all.ready && !top && !waiting.busy(first.current ?? "")) first.current = undefined;
+  if (all.ready && !top && !waiting.busy(first.current ?? "")) {
+    first.current = undefined;
+    // What he once opened by hand is over as well, so the next one opens by itself again.
+    if (chosen !== undefined && !scoped.some((it) => it.id === chosen)) choose(undefined);
+  }
   const open = chosen === undefined ? first.current : chosen ?? undefined;
 
   // What he has open, or has just answered, stays where it is until he leaves it.

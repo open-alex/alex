@@ -31,16 +31,20 @@ func delayKey(turn string, since time.Time) string { return "delay:" + turn + ":
 
 func delay(kind string, since, now time.Time, turn string) *turnDelay {
 	minutes := int(now.Sub(since) / time.Minute)
+	took := say.T("%d 分钟", minutes)
+	if minutes >= 60 {
+		took = say.T("%d 小时 %d 分", minutes/60, minutes%60)
+	}
 	d := &turnDelay{Kind: kind, key: delayKey(turn, since)}
 	switch kind {
 	case "silent":
-		d.Text = say.T("%d 分钟没有新动静", minutes)
+		d.Text = say.T("%s没有新动静", took)
 	case "repeating":
-		d.Text = say.T("%d 分钟反复调用同一工具，结果没变", minutes)
+		d.Text = say.T("%s反复调用同一工具，结果没变", took)
 	case "offline":
-		d.Text = say.T("设备已离线 %d 分钟，任务还没结束", minutes)
+		d.Text = say.T("设备已离线 %s，任务还没结束", took)
 	case "queued":
-		d.Text = say.T("已排队 %d 分钟，还没人接手", minutes)
+		d.Text = say.T("已排队 %s，还没人接手", took)
 	}
 	return d
 }

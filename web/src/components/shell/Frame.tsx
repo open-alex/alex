@@ -1,4 +1,5 @@
 import { Button } from "@/components/affect/button-clean";
+import { Button as Act } from "@/components/kit/button";
 import { estimate } from "@/lib/usageCost";
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
@@ -64,7 +65,7 @@ export function Frame({ left, right, onLeft, owner, lost, onSlots, onNext }: {
         </div>
       </div>
       <header ref={top} className="topbar">
-        {at === "home" && <Button variant="ghost" type="button" className="btn xs ghost" onClick={onNext} disabled={!owner}>{t`下一条待处理`}</Button>}
+        {at === "home" && <Act variant="ghost" size="xs" onClick={onNext} disabled={!owner}>{t`下一条待处理`}</Act>}
         <div ref={onSlots.bar} style={{ display: "contents" }} />
       </header>
       <aside className="sb" id="sidebar" aria-label={t`左侧栏`} inert={!left}>

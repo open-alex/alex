@@ -10,6 +10,7 @@ import { Banner } from "@/components/home/HomeNotices";
 import { Icon } from "@/components/look/Icon";
 import { HOME } from "@/components/shell/pages";
 import { TopicMenu } from "./TopicMenu";
+import { Button } from "@/components/kit/button";
 
 /** 只看着的那件事：叫什么、一共几条、有哪几条。以线上写的为准，线上还没有的看对话的清单。 */
 export function useMatter(only: string, line: TimelineRow[], /** 线上已经只剩这一件了 */ alone: boolean) {
@@ -40,7 +41,7 @@ export function TopicBar({ of: { topic, title }, wrong }: { of: Matter; /** 读�
         acts={
           <>
             {topic && <button ref={more} type="button" className="ibtn sm" aria-haspopup="menu" aria-expanded={open} aria-label={name} title={name} onClick={() => setOpen(!open)}><Icon name="more" /></button>}
-            <button type="button" className="btn xs" onClick={() => navigate(HOME)}>{t`看全部`}</button>
+            <Button size="xs" onClick={() => navigate(HOME)}>{t`看全部`}</Button>
           </>
         } />
       {topic && <TopicMenu open={open} onClose={() => setOpen(false)} anchor={more as RefObject<HTMLElement | null>} topic={topic} />}

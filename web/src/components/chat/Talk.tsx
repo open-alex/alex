@@ -532,8 +532,8 @@ export function Doing({ turn, watched, session, source, since, steps, live, atWo
           {!held && took && <Clock since={since} className="hm-clock num" />}
           {!worked && source}
           <span className="ax-now-acts">
-            {still && onAgain && <button type="button" className="btn xs ghost" onClick={onAgain}>{t`停下重试`}</button>}
-            {onStop && <button type="button" className="btn xs ghost hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></button>}
+            {still && onAgain && <Button variant="ghost" size="xs" onClick={onAgain}>{t`停下重试`}</Button>}
+            {onStop && <Button variant="ghost" size="xs" className="hm-stop" disabled={!!stopNote} onClick={onStop}><Icon name="stop" className="xs" /><span>{t`停下`}</span></Button>}
           </span>
         </div>
       )}

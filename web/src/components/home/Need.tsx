@@ -1,20 +1,9 @@
 import { t } from "@lingui/core/macro";
 import type { ApprovalInfo } from "@/api/client";
 import { ApprovalRequest } from "@/components/approvals/ApprovalRequest";
-import { rowProps, Rows, type OwnerAct, type RowProps } from "@/components/OwnerList";
-import { Spin } from "@/components/look/Fold";
+import { rowProps, Rows, type RowProps } from "@/components/OwnerList";
 import { useKeptRows } from "@/lib/useOwnerRows";
 import { elapsed } from "@/lib/workStatus";
-
-/** 几样做法里的一样：叫什么，选了会怎样。 */
-export function Way({ label, result, recommended, busy, off, run }: OwnerAct & { busy: boolean }) {
-  return (
-    <button type="button" className="btn hm-way" aria-disabled={off || undefined} aria-busy={busy} onClick={() => !off && run()}>
-      <span>{busy && <Spin />}<b>{label}</b>{recommended && <span className="hm-tag">{t`推荐`}</span>}</span>
-      <small>{result}</small>
-    </button>
-  );
-}
 
 /** 这一轮里等他批的几步，就排在对话里。 */
 export function Needs({ approvals, readAt, nodeName, raw }: { approvals: ApprovalInfo[]; readAt: number; nodeName: (id: string) => string; /** 能看执行器发来的原样。 */ raw?: boolean }) {

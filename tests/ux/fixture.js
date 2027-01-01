@@ -266,6 +266,15 @@ export async function inMenu(page, to) {
   }
   return link;
 }
+/** 不整页刷新地换一页。新对话不在桌面的菜单里：已经开着就切过去，没开就按加号。 */
+export async function go(page, path) {
+  if (path === "/c" && page.viewportSize().width >= 768) {
+    const open = page.getByRole("tablist", { name: "打开着的" }).getByRole("tab", { name: "新对话", exact: true });
+    const more = page.getByRole("button", { name: "新标签", exact: true });
+    await (await open.count() ? open : await more.count() ? more : page.getByRole("button", { name: "新建对话", exact: true }).first()).click(); // 一格都没开时没有标签栏
+  } else await (await inMenu(page, path)).click();
+  await expect(page).toHaveURL(path);
+}
 /** 手机的底栏，和从它上面拉出来的「更多」。 */
 export const bar = (page) => page.getByRole("navigation", { name: "页面", exact: true });
 export async function openMore(page) {
@@ -287,6 +296,8 @@ export async function visit(page, name) {
   if (name === "用量与额度") {
     await visit(page, "运行");
     await page.getByRole("tab", exact).click();
+  } else if (name === "对话" && !phone) {
+    await go(page, "/c");
   } else if (["渠道", "机器人档案", "模型"].includes(name)) {
     await visit(page, "设置");
     await chooseSetting(page, name === "模型" ? "模型" : "飞书");

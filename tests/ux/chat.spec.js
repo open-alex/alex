@@ -165,10 +165,10 @@ for (const { name, how, says, raw } of [
   test("没做完时写明原因和下一步，刷新后还在：" + name, async ({ page }) => {
     await send(page, "查询状态 " + how);
     const notice = page.locator("[data-stopped]");
-    await expect(notice.locator("b, p")).toHaveText(says);
+    await expect(notice.locator("[data-slot=card-title], [data-slot=card-description]")).toHaveText(says);
     await expect(page.getByRole("button", { name: "停止执行" })).toBeHidden();
     await page.reload();
-    await expect(notice.locator("b, p")).toHaveText(says);
+    await expect(notice.locator("[data-slot=card-title], [data-slot=card-description]")).toHaveText(says);
     await expect(page.locator("main")).not.toContainText("[error");
     const report = notice.getByText(raw);
     await expect(report).toBeHidden();

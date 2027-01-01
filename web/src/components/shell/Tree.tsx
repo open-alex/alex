@@ -10,6 +10,7 @@ import { Spin, useStays } from "@/components/look/Fold";
 import { Icon, type IconName } from "@/components/look/Icon";
 import { Head, Item, Line, Menu } from "@/components/look/Menu";
 import { useProjectTalk } from "./useProjectTalk";
+import { Button } from "@/components/kit/button";
 import "./navigation.css";
 import { useOnly } from "@/components/topics/only";
 import { TopicMenu } from "@/components/topics/TopicMenu";
@@ -356,8 +357,11 @@ function Find({ words, onType, onClose }: { words: string; onType: (words: strin
     <div className="input-wrap hm-seek" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
       e.stopPropagation();
-      if (words) onType("");
-      else onClose();
+      if (words) return onType("");
+      // The field goes, so the focus goes back to where it was asked for. On a phone that is the sheet itself: the button would show its hint, and the next Esc would only shut that.
+      const at = e.currentTarget;
+      (at.closest<HTMLElement>("[role=dialog]") ?? at.parentElement?.querySelector<HTMLElement>("[aria-haspopup=dialog]"))?.focus({ preventScroll: true });
+      onClose();
     }}>
       <Icon name="search" className="xs" />
       <input autoFocus aria-label={t`搜索对话`} placeholder={t`按标题或说过的话找`} value={words} onChange={(e) => onType(e.target.value)} />
@@ -367,7 +371,7 @@ function Find({ words, onType, onClose }: { words: string; onType: (words: strin
 }
 /** 现在只看着哪些，点一下就不只看它了。 */
 const Only = ({ name, icon, n, onDrop }: { name: string; icon?: IconName; n?: number; onDrop: () => void }) => (
-  <button type="button" className="btn xs" aria-label={t`不再只看「${name}」`} title={t`不再只看「${name}」`} onClick={onDrop}>{icon && <Icon name={icon} className="xs" />}<span className="ell">{name}</span>{n !== undefined && <span className="num">{n}</span>}<Icon name="x" className="xs" /></button>
+  <Button size="xs" aria-label={t`不再只看「${name}」`} title={t`不再只看「${name}」`} onClick={onDrop}>{icon && <Icon name={icon} className="xs" />}<span className="ell">{name}</span>{n !== undefined && <span className="num">{n}</span>}<Icon name="x" className="xs" /></Button>
 );
 
 const deep = (d: number) => ({ "data-d": d, style: { "--d": d } as CSSProperties });

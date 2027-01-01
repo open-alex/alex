@@ -166,10 +166,10 @@ for (const width of [390, 1440])
     // Mine first, then the assistant's in the conversation that is already open.
     const mine = await open("加载动画 支付", 120);
     await expect(page.getByText("正在看这条消息前后的对话")).toBeVisible();
-    await page.getByText(/^第 160 句/).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/^第 160 句/)).toBeInViewport();
-    await page.getByText(/^第 80 句/).scrollIntoViewIfNeeded();
-    await expect(page.getByText(/^第 80 句/)).toBeInViewport();
+    await page.locator("main").getByText(/^第 160 句/).scrollIntoViewIfNeeded();
+    await expect(page.locator("main").getByText(/^第 160 句/)).toBeInViewport();
+    await page.locator("main").getByText(/^第 80 句/).scrollIntoViewIfNeeded();
+    await expect(page.locator("main").getByText(/^第 80 句/)).toBeInViewport();
     await expect(mine).not.toBeInViewport();
     // Choosing the same result again still goes there.
     await open("加载动画 支付", 120);
@@ -414,7 +414,7 @@ test("定时任务几种时间、选档、运行、启停、删除及刷新", as
 
 test("输入非法定时表达式时提示，修正后可创建", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建定时任务").click();
+  await button(page, "新建定时任务").first().click();
   await page.getByLabel("任务名称").fill("定时复查");
   await select(page, "什么时候跑", "自己写表达式");
   await page.getByLabel("调度表达式").fill("bad");
@@ -425,14 +425,14 @@ test("输入非法定时表达式时提示，修正后可创建", async ({ page 
   await page.getByLabel("调度表达式").fill("*/30 9 * * *");
   await button(page, "创建").click();
   await expect(page.locator("[data-trigger-row]")).toContainText("每天 09:00、09:30");
-  await button(page, "新建定时任务").click();
+  await button(page, "新建定时任务").first().click();
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("任务名称")).toBeHidden();
 });
 
 test("单次提醒选日期和钟点，过去的时间当场说明", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建定时任务").click();
+  await button(page, "新建定时任务").first().click();
   await page.getByLabel("任务名称").fill("交周报");
   await select(page, "什么时候跑", "只跑一次");
   await page.getByPlaceholder(/到点后交给 Alex/).fill("提醒我交周报");
@@ -479,7 +479,7 @@ test.describe("浏览器在纽约", () => {
 
 test("结果要发到飞书而飞书没接通时，新建里能跳到飞书连接", async ({ page }) => {
   await page.goto("/automations");
-  await button(page, "新建定时任务").click();
+  await button(page, "新建定时任务").first().click();
   await select(page, "做完后", "发到飞书私聊");
   await page.getByRole("link", { name: "设置的「飞书」" }).click();
   await expect(page).toHaveURL("/settings?section=feishu");
@@ -742,7 +742,7 @@ test.describe("域名入口的侧栏用量", () => {
       expect(json.totals.total_cost_usd).toBe(0);
       await page.goto("/");
       const usage = page.locator(".sb-dock .hm-usage");
-      await expect.soft(usage).toContainText("近 24 小时 322 token", { timeout: 3000 });
+      await expect.soft(usage).toContainText("24 小时 322", { timeout: 3000 });
       await usage.click();
       const popup = page.getByRole("dialog").filter({ hasText: "输入缓存命中率" });
       await expect.soft(popup).toHaveAccessibleName("近 24 小时用量", { timeout: 2000 });
@@ -752,7 +752,7 @@ test.describe("域名入口的侧栏用量", () => {
       await capture(page, "rolling-day-unreported");
       report("reported", 0, 10, 0.25);
       await page.reload();
-      await expect(usage).toContainText("333 token");
+      await expect(usage).toContainText("24 小时 333");
       await usage.click();
       await expect(popup).toContainText("$0.25");
       await expect(popup).not.toContainText("当前区间未上报费用");
