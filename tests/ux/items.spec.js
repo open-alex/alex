@@ -90,6 +90,23 @@ for (const width of [1440, 390])
       await expect(openedItem(page)).toHaveAttribute("data-item-page", "thr_day3");
     });
 
+    test(width + "px 数据还没到就能打字，到了以后字还在、光标也没跑", async ({ page, request }) => {
+      await goal(request, "整理值班手册");
+      await goal(request, "对好一月账单");
+      const held = new Promise((go) => (page.held = go));
+      await page.route(/\/api\/v1\/(progress|results|missions)(\?|$)/, async (route) => { await held; await route.fallback(); });
+      await page.goto("/missions?view=all");
+      const search = page.getByRole("searchbox", { name: "搜标题、编号、成果或原话" });
+      await search.click();
+      await page.keyboard.type("值班");
+      page.held();
+      await expect(itemRow(page)).toHaveCount(1);
+      await expect(search).toBeFocused();
+      await page.keyboard.type("手册");
+      await expect(search).toHaveValue("值班手册");
+      await expect(itemRow(page)).toContainText("整理值班手册");
+    });
+
     test(width + "px 在对话里定下的目标做出了东西，做着和结束以后都只有一行，成果的旧地址也打开它", async ({ page, request }) => {
       const title = "核对一月账单", material = { result: { title: "一月账单", summary: "金额一致" }, products: [{ kind: "finding", title: "对账结论", note: "金额一致" }] };
       const { thread_id } = await post(request, "chat/send", { harness: "fake", prompt: asks(title, "goal", { goal: title }) + " [FAKE:TOOL:alex_product:" + JSON.stringify(material) + "]" });
