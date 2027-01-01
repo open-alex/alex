@@ -12,7 +12,7 @@ import { Empty, Mark, Row, Rows } from "@/components/kit/parts";
 import { toast } from "@/components/shell/Toast";
 import { clockTime } from "@/lib/workStatus";
 import { matches } from "@/lib/matches";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 import { Gist } from "./Wishes";
 import { dayOf, endOf, pointKinds, pointStates, reach, saidAt, sourceOf, undecided, useAt, useKeep, versionsOf, type Knowledge, type LearnPreview, type Point } from "./records";
 

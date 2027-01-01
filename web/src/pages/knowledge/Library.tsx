@@ -12,7 +12,7 @@ import { Detail, Filter, Labeled, Sec, Split, Tools } from "@/components/kit/pag
 import { Empty, Facts, Menu, Row, Tag, type Tone } from "@/components/kit/parts";
 import { usePhone } from "@/components/look/Look";
 import { clockTime } from "@/lib/workStatus";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 import { fromTemplate, useAsk } from "./dialogs";
 import { archivedFrom, canJoinProfile, finds, pointKinds, pointStates, projectOf, reach, reviewOf, saidAt, seenBy, sourceOf, undecided, useAt, useKeep, versionsOf, type Item, type Knowledge, type Point } from "./records";
 import { Gist, Missing, plain, Question, Said } from "./Wishes";

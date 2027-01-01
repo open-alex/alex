@@ -8,7 +8,7 @@ import { Dialog } from "@/components/kit/dialog";
 import { TextField } from "@/components/kit/form";
 import { Group, Row, Rows } from "@/components/kit/parts";
 import { useFilingNow } from "@/components/shell/filed";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 
 /** 有几条对话像是同一个项目。要本人点了才建。 */
 export function Suggested() {

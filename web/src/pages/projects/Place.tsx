@@ -13,7 +13,7 @@ import { Empty, Glyph, Row, Tag, type Tone } from "@/components/kit/parts";
 import { useRefreshWork } from "@/components/MissionActions";
 import { directoryKind } from "@/components/ProjectDirectoryBrowser";
 import { Reading } from "@/components/Unread";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 import { leading, same, short, withoutFolder, withoutRepository, type Places } from "../ProjectPlaces";
 import { ProjectForm } from "../ProjectForm";
 import { Recognize } from "./Recognize";

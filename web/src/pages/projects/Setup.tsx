@@ -8,7 +8,7 @@ import { Flex, Stack, Text } from "@/components/kit/layout";
 import { Sec } from "@/components/kit/page";
 import { Row, Tag } from "@/components/kit/parts";
 import { Reading } from "@/components/Unread";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 
 export function Setup({ project: p, onEdit, onMerge, onDelete }: { project: Project; onEdit: () => void; onMerge?: () => void; onDelete: () => void }) {
   return (

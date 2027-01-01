@@ -10,7 +10,7 @@ import { Empty, Fold, Row, Rows } from "@/components/kit/parts";
 import { toast } from "@/components/shell/Toast";
 import { Reading } from "@/components/Unread";
 import { clockTime } from "@/lib/workStatus";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 import { useAsk } from "./dialogs";
 import { pointStates, useAt, useKeep, type Knowledge, type Learning } from "./records";
 

@@ -11,7 +11,7 @@ import { usePhone } from "@/components/look/Look";
 import { when } from "@/components/shell/twigs";
 import { isUnread, Unread } from "@/components/Unread";
 import { clockTime } from "@/lib/workStatus";
-import { useDoing } from "@/lib/useDoing";
+import { useDoing } from "@/components/kit/useDoing";
 import { useAsk } from "./dialogs";
 import { reach, saidAt, toCorrect, undecided, useAt, useKeep, type Item, type Knowledge, type Point, type Wish } from "./records";
 
