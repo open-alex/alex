@@ -129,6 +129,7 @@ test("另一标签页已保存时提示冲突，保留未提交内容，刷新�
 
 test("模型和飞书从设置进得去，左栏收着也能回到设置", async ({ page }) => {
   await page.goto("/settings?section=profile");
+  await expect(page.getByLabel("我的称呼")).toBeVisible();
   await page.keyboard.press("Control+b");
   for (const [name, path] of [["模型", "/models"], ["飞书", "/channels"]]) {
     await chooseSetting(page, name);
@@ -322,6 +323,12 @@ test.describe("设置分类入口", () => {
         await main.getByRole("tab", { name: part, exact: true }).click();
         await expect(main.getByRole("tabpanel", { name: part, exact: true })).not.toBeEmpty();
         expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth), part).toBeLessThanOrEqual(1);
+      }
+      if (group === "系统") {
+        await main.getByRole("tab", { name: "备份", exact: true }).click();
+        await main.getByRole("button", { name: "高级：备份哪些文件" }).or(main.getByText("高级：备份哪些文件")).first().click();
+        await expect(main.getByLabel("备份哪些文件", { exact: true })).toContainText(/包含：.*alex\.db/);
+        await expect(main).toContainText("litestream");
       }
       await capture(page, "group-" + Object.keys(groups).indexOf(group) + "-" + width);
     }

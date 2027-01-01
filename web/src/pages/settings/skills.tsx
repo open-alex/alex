@@ -40,7 +40,7 @@ export function Skills() {
         )) : <Row title={<Text tone="soft">{t`尚未导入技能。导入后需单独启用。`}</Text>} /> : at.isError ? <Trouble of={at.error} /> : <Reading of={at} />}
       </Sec>
       {lib && <Sec name={t`设备`} note={t`${lib.nodes.filter((n) => n.files || n.text).length}/${lib.nodes.length} 能用带资源文件的技能`}>
-        {lib.nodes.map((n) => <Row key={n.id} title={n.name} note={n.receipt && t`${new Date(n.receipt.at).toLocaleString(locale)} 放好 · ${n.receipt.harness} · ${n.receipt.names.join("、") || t`无自定义技能`}`}
+        {lib.nodes.map((n) => <Row key={n.id} title={n.name} note={n.receipt && t`${new Date(n.receipt.at).toLocaleString(locale)} 放好 · ${n.receipt.harness} · ${n.receipt.names.join(t`、`) || t`无自定义技能`}`}
           value={!n.online ? t`离线` : n.files && n.text ? t`可按文件或只读文本读取` : n.files ? t`可按文件读取` : n.text ? t`可按只读文本读取` : t`只能用纯文字的技能`} />)}
       </Sec>}
       {lib && <Text block size="xs" tone="soft" className="-mt-4 leading-5">{t`受管设备可按文件读取，也可单独允许将资源以只读文本交给模型。时间是技能放好的时间，不代表模型用过。技能库版本 ${lib.digest.slice(0, 12)}。`}</Text>}
@@ -127,7 +127,7 @@ function Import({ open, onOpenChange, revision, nodes, item, way: start }: Shown
 /** Turns one on, takes it back, or goes back to an earlier version. Each shows what it is about before it happens. */
 function Change({ open, onOpenChange, revision, nodes, item, act }: Shown & { act: Act }) {
   const [reads, setReads] = useState(false), [version, setVersion] = useState("1"), save = useChange();
-  const files = item?.files ?? {}, cannot = act === "enable" && Object.keys(files).length ? nodes.filter((n) => !n.files && !(n.text && reads)).map((n) => n.name).join("、") : "";
+  const files = item?.files ?? {}, cannot = act === "enable" && Object.keys(files).length ? nodes.filter((n) => !n.files && !(n.text && reads)).map((n) => n.name).join(t`、`) : "";
   const words = { enable: [t`启用 ${item?.name ?? ""}？`, t`主助理 · 默认人格。群聊不可用。下一轮生效，不会修改个人 CLI 配置。`, t`确认启用`], disable: [t`撤销 ${item?.name ?? ""} 的授权？`, t`下一轮起不再带它，已有对话记录保留。`, t`确认撤销`], rollback: [t`回滚 ${item?.name ?? ""}`, t`退回的版本先存成草稿，要重新启用。`, t`回滚为草稿`] }[act];
   return (
     <Dialog open={open} onOpenChange={(to) => !save.isPending && onOpenChange(to)} title={words[0]} note={words[1]}

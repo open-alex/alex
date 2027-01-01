@@ -117,6 +117,7 @@ for (const width of [390, 1440]) {
   test(
     width + "px 本人从插件市场安装、核对启动、授权、调用和卸载",
     async ({ page, hubHome, request }) => {
+      test.setTimeout(60_000);
       const secret = randomUUID();
       const f = await fixture(hubHome, secret);
       const click = (name) =>

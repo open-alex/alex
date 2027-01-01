@@ -76,6 +76,79 @@ func TestLayerImportBoundaries(t *testing.T) {
 	}
 }
 
+// A device runs without the database of the Hub. Through a helper package it was linked in
+// all the same, and every change of the store rebuilt the program of the devices.
+func TestLayersDoNotReachFurtherThroughOthers(t *testing.T) {
+	const module = "github.com/open-alex/alex/"
+	root := repoRoot(t)
+	for pkg, forbidden := range map[string][]string{
+		"internal/node":     {"internal/store", "internal/hub"},
+		"internal/adapter":  {"internal/store", "internal/hub", "internal/node"},
+		"internal/feishu":   {"internal/hub", "internal/node"},
+		"internal/store":    {"internal/hub", "internal/node", "internal/adapter"},
+		"internal/protocol": {"internal/store", "internal/hub", "internal/node", "internal/adapter"},
+	} {
+		from, open := map[string]string{pkg: ""}, []string{pkg}
+		for len(open) > 0 {
+			at := open[0]
+			open = open[1:]
+			for _, imps := range collectImports(t, filepath.Join(root, at)) {
+				for _, imp := range imps {
+					next, ours := strings.CutPrefix(imp, module)
+					if _, seen := from[next]; !ours || seen {
+						continue
+					}
+					from[next] = at
+					open = append(open, next)
+				}
+			}
+		}
+		for _, bad := range forbidden {
+			if _, reached := from[bad]; reached {
+				way := bad
+				for at := from[bad]; at != ""; at = from[at] {
+					way = at + " → " + way
+				}
+				t.Errorf("%s must not depend on %s: %s", pkg, bad, way)
+			}
+		}
+	}
+}
+
+// What these count is to go down. SQL belongs in internal/store, where whoever writes also
+// sees to what was read before. On the pages the conversation and the home page lean on each
+// other, and what both need is to move out of them. Lower a limit once it is no longer reached.
+func TestShortcutsDoNotSpread(t *testing.T) {
+	root := repoRoot(t)
+	for _, c := range []struct {
+		what, dir, files, calls string
+		most                    int
+	}{
+		{"Hub code that writes to the database itself", "internal/hub", `\.go$`, `\.Writer\(\)`, 18},
+		{"Hub code that reads the database itself", "internal/hub", `\.go$`, `\.Reader\(\)`, 117},
+		{"imports of components/home in components/chat", "web/src/components/chat", `\.tsx?$`, `from "@/components/home`, 40},
+		{"imports of components/chat in components/home", "web/src/components/home", `\.tsx?$`, `from "@/components/chat`, 39},
+		{"imports of components or pages in lib", "web/src/lib", `\.tsx?$`, `from "@/(components|pages)`, 6},
+		{"imports of components or pages in api", "web/src/api", `\.tsx?$`, `from "@/(components|pages)`, 0},
+	} {
+		files, calls, n := regexp.MustCompile(c.files), regexp.MustCompile(c.calls), 0
+		err := filepath.WalkDir(filepath.Join(root, c.dir), func(path string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() || !files.MatchString(path) || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			raw, err := os.ReadFile(path)
+			n += len(calls.FindAll(raw, -1))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n > c.most {
+			t.Errorf("%d %s, at most %d", n, c.what, c.most)
+		}
+	}
+}
+
 // Only Linux shows the difference, and only once in a while.
 func TestProgramsOfTestsCanBeStartedAtOnce(t *testing.T) {
 	root := repoRoot(t)

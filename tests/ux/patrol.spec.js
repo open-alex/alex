@@ -32,15 +32,15 @@ async function failures(request) {
 const history = page => page.locator("[data-patrol-failures]");
 const row = page => history(page).locator("[data-patrol-error]").filter({ hasText: "模型服务出错" });
 async function baseline(page) {
-  await expect(history(page)).toContainText("近 14 天的失败");
+  await expect(history(page)).toContainText("近 14 天失败");
   await expect(row(page)).toHaveCount(1);
   for (const text of ["3 次", "3 条对话"]) await expect(row(page)).toContainText(text);
 }
 
 async function openPatrol(page) {
   await page.goto("/");
-  await visit(page, "可观测");
-  await expect(page).toHaveURL("/telemetry");
+  await visit(page, "运行");
+  await expect(page).toHaveURL("/health");
   await baseline(page);
 }
 
@@ -50,7 +50,11 @@ async function proof(page, name, subject) {
   await capture(page, name);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(1);
   for (const el of [page.locator("main"), subject]) {
-    expect(await el.evaluate(node => node.scrollWidth - node.clientWidth), name).toBeLessThanOrEqual(1);
+    // Rows stand 12px outside their list on purpose, for the ground under the pointer. What must not be cut is in each row.
+    expect(await el.evaluate((node) => {
+      const rows = node.matches("main") ? [] : [...node.querySelectorAll(".k-row")];
+      return Math.max(...(rows.length ? rows : [node]).map((part) => part.scrollWidth - part.clientWidth));
+    }), name).toBeLessThanOrEqual(1);
   }
 }
 
@@ -104,7 +108,7 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
   expect(groups[0]).toMatchObject({ events: 3, threads: 3, thread_id: last.thread, message_id: last.message });
   expect(groups[0].baseline).toBeFalsy();
   const where = "/c/" + last.thread + "?reply=" + last.message;
-  const link = row(page).getByRole("link", { name: "查看最近一次" });
+  const link = row(page).getByRole("link", { name: "看最近一次" });
   await expect(link).toHaveAttribute("href", where);
   await link.click();
   await expect(page).toHaveURL(where);
@@ -116,20 +120,20 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
   await baseline(page);
 
   const other = await page.context().newPage();
-  const dialog = tab => tab.getByRole("dialog", { name: "保存为事项" });
+  const dialog = tab => tab.getByRole("dialog", { name: "存成事项" });
   const release = Promise.withResolvers();
   let id;
   try {
     await other.setViewportSize({ width: 390, height: 844 });
-    await other.goto("/telemetry");
+    await other.goto("/health");
     await baseline(other);
     await proof(other, "failures-phone", history(other));
     for (const tab of [page, other]) {
-      await button(row(tab), "整理为事项").click();
+      await button(row(tab), "存成事项").click();
       for (const text of ["当前基线", "3 次", "3 条对话", "验收条件"]) await expect(dialog(tab)).toContainText(text);
       for (const text of groups[0].checks) await expect(dialog(tab)).toContainText(text);
       await settledPanel(dialog(tab));
-      await expect(button(dialog(tab), "保存事项")).toBeInViewport({ ratio: 1 });
+      await expect(button(dialog(tab), "存成事项")).toBeInViewport({ ratio: 1 });
       await proof(tab, tab === page ? "save-wide" : "save-phone", dialog(tab));
     }
     expect((await read(request, "missions")).missions ?? []).toEqual([]);
@@ -145,7 +149,7 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
         await route.continue();
       });
     }
-    const results = await Promise.all([page, other].map(tab => postFrom(tab, "record", button(dialog(tab), "保存事项"))));
+    const results = await Promise.all([page, other].map(tab => postFrom(tab, "record", button(dialog(tab), "存成事项"))));
     expect(writes).toHaveLength(2);
     expect(writes[0]).toEqual(writes[1]);
     id = results[0].mission_id;
@@ -153,8 +157,8 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
     expect(results[1].mission_id).toBe(id);
     for (const tab of [page, other]) {
       await expect(dialog(tab)).toHaveCount(0);
-      await expect(tab).toHaveURL("/telemetry");
-      await expect(row(tab).getByRole("link", { name: "查看事项" })).toHaveAttribute("href", "/missions/" + id);
+      await expect(tab).toHaveURL("/health");
+      await expect(row(tab).getByRole("link", { name: "看事项" })).toHaveAttribute("href", "/missions/" + id);
     }
   } finally {
     release.resolve();
@@ -163,7 +167,7 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
   await verifyMission(request, id, original);
   await page.reload();
   await baseline(page);
-  await row(page).getByRole("link", { name: "查看事项" }).click();
+  await row(page).getByRole("link", { name: "看事项" }).click();
   await expect(page).toHaveURL("/missions/" + id);
   await expect(page.locator("main")).toContainText("模型服务出错");
   await proof(page, "diagnosis-mission", page.locator("main"));
@@ -171,9 +175,9 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
   await page.reload();
   await expect(page.locator("main")).toContainText("模型服务出错");
   await verifyMission(request, id, original);
-  await page.goto("/telemetry");
+  await page.goto("/health");
   await baseline(page);
-  await expect(row(page).getByRole("link", { name: "查看事项" })).toHaveAttribute("href", "/missions/" + id);
+  await expect(row(page).getByRole("link", { name: "看事项" })).toHaveAttribute("href", "/missions/" + id);
   // A changing population should never turn the original count into a
   // claim of improvement or make the saved investigation unreachable.
   for (const item of original) {
@@ -181,15 +185,15 @@ test("失败记录定位原回执，两页同时保存只有一个事项，不�
     expect(result.ok()).toBeTruthy();
   }
   await page.reload();
-  const tracked = page.locator("details[data-patrol-tracked]");
-  await tracked.locator("summary").click();
+  const tracked = page.locator("[data-patrol-tracked]");
+  await tracked.getByRole("button", { name: /^其他已保存的排查/ }).click();
   await expect(history(page)).toHaveCount(0);
   await expect(tracked).toContainText("近 14 天可见记录 · 0 次 · 0 条对话");
   await expect(tracked).toContainText("保存时 · 3 次 · 3 条对话");
   await expect(tracked.getByRole("link")).toHaveAttribute("href", "/missions/" + id);
   await expect(tracked).not.toContainText("已改善");
   await expect(tracked).not.toContainText(/进行中|正在做/);
-  await expect(tracked.locator(".patrol-line .patrol-sub")).toHaveText(/已保存|待开始/);
+  await expect(tracked.locator(".k-val")).toHaveText(/已保存|待开始/);
   await proof(page, "investigation", tracked);
 });
 
@@ -212,12 +216,15 @@ test("收起巡检提醒后复查、刷新和重启都不再提示，可恢复�
   const before = await work(request);
   expect(before.state.owner).toHaveLength(3);
   const finding = page.locator('[data-finding="error_spike"]');
-  const quiet = page.locator("details[data-patrol-quiet]");
+  const quiet = page.locator("[data-patrol-quiet]");
   const kept = quiet.locator('[data-quiet-finding="error_spike"]');
+  const fold = quiet.getByRole("button", { name: /^已收起/ });
+  const unfold = async () => { if (await fold.getAttribute("aria-expanded") !== "true") await fold.click(); };
   const patrol = () => postFrom(page, "patrol", button(page, "立即巡检"));
   const stillQuiet = async () => {
     await baseline(page);
-    await expect(quiet.locator("summary")).toContainText("已收起");
+    await expect(fold).toContainText("已收起");
+    await unfold();
     await expect(kept).toHaveCount(1);
     await expect(finding).toHaveCount(0);
     expect(await work(request)).toEqual(before);
@@ -235,7 +242,6 @@ test("收起巡检提醒后复查、刷新和重启都不再提示，可恢复�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await stillQuiet();
-  if (!(await quiet.evaluate(el => el.open))) await quiet.locator("summary").click();
   await expect(kept).toContainText("有任务没做完");
   await proof(page, "quiet-phone", kept);
   await postFrom(page, "restore", button(kept, "恢复提醒"));

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch } from "wouter";
 import { Panes } from "@/components/shell/PaneStage";
+import { onOwnerPage } from "@/api/webAccess";
 import { Shell } from "@/shell/Shell";
 import { AutomationsPage } from "@/pages/AutomationsPage";
 import { ChannelsPage } from "@/pages/ChannelsPage";
@@ -19,12 +20,12 @@ import { ProfilesPage } from "@/pages/ProfilesPage";
 import { KnowledgePage } from "@/pages/KnowledgePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { ResultsPage } from "@/pages/ResultsPage";
-import { HealthPage } from "@/pages/health/HealthPage";
-import { TelemetryPage } from "@/pages/TelemetryPage";
+import { OldTelemetry, RunPage } from "@/pages/health/RunPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 2000, retry: 1 },
+    // 网络回来时，本人的页面由 useHubEvents 重新接上，接上以后整份重读，不用各读各的。
+    queries: { staleTime: 2000, retry: 1, refetchOnReconnect: () => !onOwnerPage() },
     // 断网时马上报错。默认会先攒着，等网络恢复再执行，那时页面上已经是别的对话。
     mutations: { networkMode: "always" },
   },
@@ -56,8 +57,8 @@ export function App() {
           <Route path="/models" component={ModelsPage} />
           <Route path="/knowledge" component={KnowledgePage} />
           <Route path="/settings" component={SettingsPage} />
-          <Route path="/health" component={HealthPage} />
-          <Route path="/telemetry" component={TelemetryPage} />
+          <Route path="/health" component={RunPage} />
+          <Route path="/telemetry" component={OldTelemetry} />
           <Route component={OverviewPage} />
         </Switch>
       </Shell>

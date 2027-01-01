@@ -3,6 +3,7 @@ import { measure } from "./geometry.js";
 
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
 const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
+  "/health", "/health?view=use", "/health?view=day",
   ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part)];
 
 test.use({ entry: "domain", volume: true });
@@ -26,6 +27,8 @@ test("每一页正文居中，标题、行、按钮落在左右两条线上，�
   }
   expect(off).toEqual([]);
   // And it does see one: pushed 6px aside, the page is off.
+  await page.goto("/automations");
+  await expect(page.locator(".k-column").first()).toBeVisible();
   await page.addStyleTag({ content: ".k-column { translate: 6px 0 }" });
   expect(await page.evaluate(measure)).not.toEqual([]);
 });

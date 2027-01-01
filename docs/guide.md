@@ -13,8 +13,8 @@ Find the page for what you want to do. For the first start see [Quickstart](../R
 
 ## Usage and errors
 
-- **Usage & health** shows usage by mission, conversation, executor and device. A reported zero is distinct from an unknown price. Totals and budgets include only reported amounts. The CSV keeps `cost_usd` blank for unknown amounts and adds `cost_reports` for the number of priced records.
-- **Self-checks** in Usage & health show the three most common issues over 14 days, grouped by device, executor and error. Open the latest occurrence or review the goal and checks before saving an investigation as a mission. You decide when to dispatch it. Hide reminders for 30 days or restore them at any time.
+- **Health → Usage and limits** shows usage by mission, conversation, executor and device. A reported zero is distinct from an unknown price. Totals and budgets include only reported amounts. The CSV keeps `cost_usd` blank for unknown amounts and adds `cost_reports` for the number of priced records.
+- **Health → Status** shows the three most common issues over 14 days, grouped by device, executor and error. Open the latest occurrence or review the goal and checks before saving an investigation as a mission. You decide when to dispatch it. Hide reminders for 30 days or restore them at any time.
 
 ## Projects and repositories
 

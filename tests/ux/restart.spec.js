@@ -205,7 +205,8 @@ test("从设置启用本机档案，重启后切换到 Claude Code 追问，关�
           await page.getByLabel("助理风格",{exact:true}).fill("独立判断");
           await button("保存并启用").click()
           await expect(page.getByRole("status")).toContainText("已保存，下轮生效")
-          await page.getByRole("link",{name:/长期记忆/}).click()
+          await settingsSection(page,"scope","使用范围")
+          await page.getByRole("link",{name:"去知识库"}).click()
           await button("新建页面").click()
           await page.getByRole("textbox",{name:"标题"}).fill("蓝鸟项目")
           await page.getByLabel("知识内容").fill("蓝鸟项目下周二交付")
@@ -438,7 +439,7 @@ test("在设置里选的权限重启后还在，网页和飞书私聊新开的�
 
         if (next) {
           await page.goto(url + "/settings?section=permission");
-          await page.locator("label", { hasText: next }).click();
+          await page.getByRole("radio", { name: new RegExp("^" + next) }).click();
           if (next === "完全放开") await page.getByRole("alertdialog").getByRole("button", { name: "换到「完全放开」" }).click();
           // The dot moves before Alex has answered; this is the level that it has saved.
           await expect(page.locator(`[data-permission="${{ 询问: "default", 自动: "auto", 完全放开: "bypass" }[next]}"]`)).toBeVisible();

@@ -1,4 +1,4 @@
-import { test, expect, capture, openKept, closeKept, pickFrom } from "./fixture.js";
+import { test, expect, capture, closeKept, pickFrom } from "./fixture.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 for (const width of [390, 1440]) {
@@ -110,7 +110,7 @@ for (const width of [390, 1440]) {
         await expect(row.getByRole("switch")).toBeDisabled();
         await capture(page, key + "-installed");
         if (key === "hooks") {
-          await openKept(page, name);
+          await row.getByRole("button").first().click();
           await page.getByRole("button", { name: "试运行 Hook" }).click();
           await expect(page.getByText(/^进程返回/)).toBeVisible();
           await closeKept(page);

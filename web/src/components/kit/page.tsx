@@ -141,7 +141,7 @@ export const Tabs = ({ name, value, onChange, of, end, children }: { name: strin
 /** A subject within the page: its name, a word about it, what can be done with all of it, and its rows (bare: anything else). */
 export const Sec = ({ name, note, acts, children, bare, id }: { name: ReactNode; note?: ReactNode; acts?: ReactNode; children?: ReactNode; bare?: boolean; id?: string }) => (
   <Stack as="section" className="k-sec shrink-0 gap-1" {...(id ? { id } : {})} {...(typeof name === "string" ? { "aria-label": name } : {})}>
-    <Flex wrap className="k-tail min-h-7 gap-x-2.5"><Title level={3}>{name}</Title>{note && <Text size="xs" tone="faint">{note}</Text>}<Grow />{acts}</Flex>
+    <Flex wrap className="k-tail min-h-7 gap-x-2.5"><Title level={3}>{name}</Title>{note && <Text size="xs" tone="faint">{note}</Text>}{acts && <Flex className="k-tail ml-auto">{acts}</Flex>}</Flex>
     {children && (bare ? children : <Rows label={typeof name === "string" ? name : undefined}>{children}</Rows>)}
   </Stack>
 );

@@ -65,7 +65,7 @@ export function Capabilities({ kind, rows, busy, pick, name, note, acts }: { kin
   const unknown = (scan.data?.items ?? []).filter((x) => !rows.some((r) => r.id === x.ID && r.location === x.location));
   const match = (where: From, mode: string, value: string) => (!origin || origin === where) && (!status || status === mode) && value.toLowerCase().includes(words.toLowerCase().trim());
   const own = mcp
-    ? { name: "Alex MCP", what: t`会话工具桥接`, on: "Codex、Claude Code", more: t`在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。` }
+    ? { name: "Alex MCP", what: t`会话工具桥接`, on: t`Codex、Claude Code`, more: t`在支持并接入 Alex 工具的会话中按需加载。权限由当前会话和工具审批决定。` }
     : { name: "UserPromptSubmit", what: t`补充本轮上下文`, on: "Claude Code", more: t`只在支持的私有上下文请求中按需加载，不会读取个人 Hooks。` };
   const showOwn = match("builtin", "system", Object.values(own).join(" "));
   const kept = rows.filter((r) => match(from(r), r.enabled ? "on" : r.first ? "draft" : "off", [r.name, r.location, r.source].join(" ")));
@@ -86,7 +86,7 @@ export function Capabilities({ kind, rows, busy, pick, name, note, acts }: { kin
           return <Row key={r.name} hooks={{ "data-installed": r.name }} lead={<Glyph>{mcp ? <Plug /> : <Webhook />}</Glyph>} title={r.name} note={[r.kind, fromName(r), r.location, r.first].filter(Boolean).join(" · ")} value={<Tag tone={tone} value={r.partial ? .5 : 1}>{word}</Tag>} onOpen={r.onOpen}
             control={[<Switch key="on" label={t`${r.name} 启用状态`} checked={r.enabled} disabled={busy || !!r.first} onChange={() => { setTurning(r); setAsking(true); }} />]} />;
         })}
-        {showOwn && <Row hooks={{ "data-builtin": true }} lead={<Glyph><Blocks /></Glyph>} title={own.name} note={`${own.what} · ${t`内置`} · ${own.on}。${own.more}`} value={t`按需启用`} />}
+        {showOwn && <Row hooks={{ "data-builtin": true }} lead={<Glyph><Blocks /></Glyph>} title={own.name} note={t`${own.what} · 内置 · ${own.on}。${own.more}`} value={t`按需启用`} />}
         {!showOwn && !kept.length && <Row title={<Text tone="soft">{t`没有匹配的配置。`}</Text>} control={[<Button key="all" variant="ghost" onClick={clear}>{t`清空筛选`}</Button>]} />}
       </Sec>
       <Text block size="xs" tone="soft" className="-mt-4 leading-5">{note}</Text>

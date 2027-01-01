@@ -33,10 +33,14 @@ test("另一件活不断更新时，慢连接仍能读完当前任务的结果�
       await route.continue().catch(() => {});
     });
 
+    // 这条自己变了两次，第二次来的时候第一次还没读完。别的对话变了不读它，见 events.spec.js。
+    const rename = async title => expect((await request.patch("/api/v1/threads/" + id, { data: { title } })).ok()).toBeTruthy();
+    await rename("检查结果");
+    await reading.promise;
+    await rename("这次检查的结果");
     const other = await request.post("/api/v1/chat/send", {data:{prompt:"单独整理上周的报告", harness:"fake"}});
     expect(other.ok()).toBeTruthy();
     const background = await device.turn();
-    await reading.promise;
     const changed = page.waitForResponse("**/api/v1/progress");
     background.ends("周报已整理");
     await changed;

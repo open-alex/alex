@@ -336,7 +336,7 @@ func thingIn(pattern, path string) thing {
 }
 
 // Handler takes every request to the Hub.
-func (h *Hub) Handler() http.Handler { return squeezed(h.securityMiddleware(routes(h))) }
+func (h *Hub) Handler() http.Handler { return squeezed(h.securityMiddleware(h.bus.stamped(routes(h)))) }
 
 // atTheDoor refuses a request that whoever sends it may not make.
 func atTheDoor(h *Hub, w http.ResponseWriter, r *http.Request) bool {
