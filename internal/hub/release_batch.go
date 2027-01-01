@@ -148,7 +148,19 @@ func followBoards(ctx context.Context, h *Hub, boards []publishingBoard) (moved 
 			return moved, err
 		}
 	}
-	return moved, nil
+	if len(boards) < len(boardFiles(h.cfg.HomeDir)) {
+		return moved, nil // one cannot be read now, and nobody knows what it lists
+	}
+	var listed []string
+	for _, board := range boards {
+		for _, it := range board.items {
+			if it.Commit != "" {
+				listed = append(listed, it.Commit)
+			}
+		}
+	}
+	updated, err := h.store.LeaveQueue(ctx, listed)
+	return append(moved, updated...), err
 }
 
 func checkBatch(ctx context.Context, h *Hub, board publishingBoard, origins map[batchRepo]string) error {

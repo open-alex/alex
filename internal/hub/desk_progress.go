@@ -309,7 +309,8 @@ func showDesk(ctx context.Context, h *Hub, d frontDesk, p *Progress) error {
 		if state == "" {
 			continue
 		}
-		current := records.currentResult(r, r.Thread)
+		// All that was made for a goal stands in the row of the goal, whichever turn made it.
+		current := r.Mission != "" || records.currentResult(r, r.Thread)
 		if records.seen(r, state) {
 			goal, working := records.working[r.Thread]
 			if !working || goal != r.Mission || !records.pickedFrom(r, r.Thread) {

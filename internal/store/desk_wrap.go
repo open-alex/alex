@@ -83,7 +83,7 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
  LEFT JOIN desk_groups g ON g.item=d.id WHERE r.thread_id=? AND r.turn=? AND r.ref=? AND d.thread_id=r.thread_id AND d.closed='' AND `+rootOf+`=d.id`, tid, turn.Command, ref).Scan(&root)
 			if err == nil {
 				item.Title = title
-				if done && item.Kind == "pending" {
+				if done {
 					item.Kind = "review"
 				}
 			} else if !errors.Is(err, sql.ErrNoRows) {
@@ -97,8 +97,9 @@ func (s *Store) RecordWrap(ctx context.Context, tid domain.ThreadID, turn Spoken
 				return err
 			}
 		}
-		// The mark for done also counts where a space got before it, or on a note that had no number yet.
-		if said, done := strings.CutPrefix(item.Title, doneMark); done && item.Kind == "pending" && strings.TrimSpace(said) != "" {
+		// The mark for done also counts where a space got before it, on a note that had no number
+		// yet, and in the list of what he has to do: there is nothing left of it for him.
+		if said, done := strings.CutPrefix(item.Title, doneMark); done && strings.TrimSpace(said) != "" {
 			item.Kind, item.Title = "review", strings.TrimSpace(said)
 		}
 		id := "rem_" + domain.ComputeHash(turn.Command, item.Title)[:26]
