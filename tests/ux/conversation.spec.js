@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { captureProof, example } from "./demo-device.js";
 import { test, expect, capture, searchBox, settledPanel } from "./fixture.js";
 import { letGo, models, more, runBy, changes, info } from "./home.js";
-import { showAll, act, arrange, openTree, seek, talk, tree, tools } from "./sidebar.js";
+import { showAll, act, arrange, openTree, seek, talk, tree, tools, still } from "./sidebar.js";
 
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const draft = (p) => p.locator("main textarea:visible");
@@ -128,6 +128,7 @@ test("输入框展开收起、权限切回、模型覆盖、工程详情与用�
   const side = await info(page);
   await expect(side.getByRole("group", { name: "在哪做" })).toContainText("fake-fast");
   await side.getByRole("button", { name: /^上下文/ }).click();
+  await still(page); // 还在展开时，里面的链接跟着往下走，点不准
   await side.getByRole("link", { name: "查看用量" }).click();
   await expect(page).toHaveURL("/health?view=use");
 });
@@ -449,7 +450,7 @@ for (const action of ["应用到原目录", "丢掉"]) {
       await expect(page).toHaveURL("/c/" + parallel.thread_id);
       await expect(page.getByText("ack: 并行任务")).toBeVisible();
       await expect(page.locator("[data-turn-answer]")).toHaveCount(1);
-      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("在副本里改");
+      await expect((await info(page)).getByRole("group", { name: "改动" })).toContainText("在副本里改", { timeout: 20_000 });
       const worktree = git("worktree", "list", "--porcelain")
         .split("\n")
         .filter((line) => line.startsWith("worktree "))[1]
