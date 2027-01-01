@@ -842,6 +842,10 @@ for path in ("web/src/styles/look/unknown.css", "web/scripts/look.mjs"):
         raise SystemExit("the cost of styles is not checked, or replaces the usual pages, for " + path)
 if "TestReleaseKeepsTasksRunning" not in plan(["scripts/ship.py"])[1].get("./scripts", set()):
     raise SystemExit("a change of the release script is not tried out before it releases")
+# Another executor going on, or not, was decided here while no page about it was picked.
+for src in ("internal/hub/takeover.go", "internal/hub/circuit.go", "internal/hub/model_silent.go", "internal/adapter/failure.go", "web/src/components/chat/ModelRefused.tsx"):
+    if not {"executors", "next-executor"} <= plan([src])[0]:
+        raise SystemExit("the pages about changing executors are not picked for " + src)
 # A plain go test leaves out a file that asks for a tag of our own.
 for src in ("internal/node/outsider_native_test.go", "internal/adapter/workspace_native_test.go"):
     if found := plan([src])[1].get("./" + src.rsplit("/", 1)[0]):
