@@ -2028,7 +2028,7 @@ func routes(h *Hub) *http.ServeMux {
 	if h.assets != nil {
 		mux.HandleFunc("/api/v1/assets", h.assets.HandleUpload)
 		mux.HandleFunc("/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
-			if strings.TrimSpace(r.Header.Get("Authorization")) != "" && !h.isValidNodeBearer(r) {
+			if strings.TrimSpace(r.Header.Get("Authorization")) != "" && !isValidNodeBearer(h, r) {
 				http.Error(w, "invalid node credentials", http.StatusUnauthorized)
 				return
 			}

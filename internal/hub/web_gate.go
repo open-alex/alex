@@ -17,7 +17,7 @@ import (
 
 // Who may call the web address at all: which hosts, which origins, which devices.
 
-func (h *Hub) isValidNodeBearer(r *http.Request) bool {
+func isValidNodeBearer(h *Hub, r *http.Request) bool {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	tok := strings.TrimPrefix(auth, "Bearer ")
 	nodeIDHdr := strings.TrimSpace(r.Header.Get("X-Alex-Node-ID"))
@@ -42,9 +42,9 @@ func (h *Hub) isValidNodeBearer(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(n.AuthTokenHash)) == 1
 }
 
-func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
+func securityMiddleware(h *Hub, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && h.isValidNodeBearer(r) || h.fromItsDevice(r, detaches(r)) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/assets/") && isValidNodeBearer(h, r) || h.fromItsDevice(r, detaches(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -52,12 +52,12 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 		if hOnly, _, err := net.SplitHostPort(host); err == nil {
 			host = hOnly
 		}
-		if !h.isAllowedHost(host) {
+		if !isAllowedHost(h, host) {
 			http.Error(w, fmt.Sprintf("host %q rejected (anti-DNS-rebinding)", r.Host), http.StatusForbidden)
 			return
 		}
 		if orig := r.Header.Get("Origin"); orig != "" {
-			if !h.isAllowedOrigin(orig, host) {
+			if !isAllowedOrigin(h, orig, host) {
 				http.Error(w, fmt.Sprintf("origin %q rejected", orig), http.StatusForbidden)
 				return
 			}
@@ -87,7 +87,7 @@ func (h *Hub) securityMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (h *Hub) isAllowedOrigin(orig, reqHost string) bool {
+func isAllowedOrigin(h *Hub, orig, reqHost string) bool {
 	u, err := url.Parse(orig)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
@@ -103,13 +103,13 @@ func (h *Hub) isAllowedOrigin(orig, reqHost string) bool {
 			}
 		}
 	}
-	if reqHost != "" && strings.EqualFold(origHost, reqHost) && h.isAllowedHost(origHost) {
+	if reqHost != "" && strings.EqualFold(origHost, reqHost) && isAllowedHost(h, origHost) {
 		return true
 	}
 	return false
 }
 
-func (h *Hub) isAllowedHost(host string) bool {
+func isAllowedHost(h *Hub, host string) bool {
 	if gate := h.cfg.PrivateWeb; gate != nil && strings.EqualFold(host, (&url.URL{Host: gate.host}).Hostname()) {
 		return true
 	}
