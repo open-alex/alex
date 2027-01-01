@@ -52,7 +52,7 @@ function ItemRow({ it, data, project, current, onOpen, pick }: { it: Item; data?
   const wait = it.state === "wait" ? waitOf(it, data) : undefined, stage = useStage(wait?.broke ? null : wait), line = stage?.line ?? itemLine(it, data), may = pick.may(it);
   return (
     <Row title={it.title} note={line && line !== it.title ? line : it.unsaid ? t`没有单独确认` : undefined} time={it.at ? clockTime(it.at) : ""} end={project} current={current}
-      lead={pick.on ? <Flex className="relative z-10"><Checkbox label={t`选择 ${it.title}`} checked={pick.has(it)} disabled={!may} onChange={(on) => pick.turn([it], on)} /></Flex> : undefined}
+      lead={pick.on ? <Checkbox label={t`选择 ${it.title}`} checked={pick.has(it)} disabled={!may} onChange={(on) => pick.turn([it], on)} /> : undefined}
       onOpen={() => pick.on && may ? pick.turn([it], !pick.has(it)) : onOpen(it)} hooks={{ "data-item": it.id, "data-state": it.state }} />
   );
 }

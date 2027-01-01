@@ -337,14 +337,14 @@ test("别人在本人的事项里说话，不算进成败，也不能让停着�
   now = await at(id);
   expect([now.mission.Status, now.consecutive_failures]).toEqual(["paused", 3]);
   await page.goto("/missions/" + id);
-  await expect(openedItem(page)).toContainText("已经暂停，恢复后接着做。");
+  await expect(openedItem(page)).toContainText("连续 3 次没做完，已自动暂停");
   for (const [resume, status] of [[true, 403], [undefined, 409]]) {
     const no = await instruct(outsider, { instruction: "看看进度", resume });
     expect(no.status()).toBe(status);
     expect(await no.text()).toContain("这件事停着，只有本人能让它重新开始，请在网页的事项页上点「恢复并执行」");
   }
   await page.reload();
-  await expect(openedItem(page)).toContainText("已经暂停，恢复后接着做。");
+  await expect(openedItem(page)).toContainText("连续 3 次没做完，已自动暂停");
   await capture(page, "still-paused");
   const dialog = await instruct(page, "把按钮改成蓝色", { send: false });
   await expect(dialog).toContainText("已暂停，继续时将恢复派发");

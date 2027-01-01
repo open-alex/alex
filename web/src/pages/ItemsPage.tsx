@@ -61,14 +61,19 @@ export function ItemsPage() {
   const go = (it: Item) => navigate(url(it.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab: undefined, as: undefined }), { replace: !!id });
 
   const q = words.trim().toLowerCase().replace(/^#/, "");
-  const shown = items.filter((it) => (VIEWS[view] as readonly ItemState[]).includes(it.state) && (!state || it.state === state) && (!project || projects.id(it) === project)
+  const shown = items.filter((it) => !it.apart && (VIEWS[view] as readonly ItemState[]).includes(it.state) && (!state || it.state === state) && (!project || projects.id(it) === project)
     && (!kind || it.results.some((r) => r.products.some((p) => p.kind === kind))) && (!q || itemText(it, itemLine(it, data)).includes(q) || all.hit(it)));
   const groups = panes(shown), order = groups.flatMap((g) => g.items), on = [state, kind, project].filter(Boolean).length;
   // What was open first stays open when the list moves. Another view or another search starts with its own first one.
   const waiting = useWaiting(items, data, all.readAt), { owner } = waiting, stay = useRef<Item>(undefined);
   const look = [view, state, kind, project, q, at].join("\n"), first = useRef<{ look: string; id: string; n: number }>(null);
   const top = at ? order.find((it) => it.state === at) ?? order[0] : order[0];
-  if (!id && (first.current?.look !== look || !find(items, first.current.id) && !waiting.busy(first.current.id)) && all.ready) first.current = top ? { look, id: top.id, n: order.indexOf(top) } : null;
+  // Once he has dealt with it here, and it says so no more, the next one takes its place. What only moved by itself stays under his eyes.
+  const was = first.current, after = !!was && !!top && waiting.acts.dealt.current.has(was.id) && !order.some((it) => it.id === was.id), next = useRef<string>(undefined);
+  if (!id && all.ready && (was?.look !== look || !waiting.busy(was.id) && (after || !find(items, was.id)))) {
+    first.current = top ? { look, id: top.id, n: order.indexOf(top) } : null;
+    next.current = was?.look === look ? top?.id : undefined;
+  }
   let show = id ? open : find(items, first.current?.id);
   if (show) stay.current = show;
   else if (stay.current && (id ? stay.current.ids.includes(id) : first.current?.id === stay.current.id) && waiting.busy(stay.current.id)) show = stay.current;
@@ -117,10 +122,10 @@ export function ItemsPage() {
   const nothing = all.searching ? <Text size="xs" tone="soft" role="status" className="px-2 py-3">{t`正在找…`}</Text>
     : all.lost.length || all.unsought.length ? null
     : q || on ? <Empty icon={<SearchX />} title={t`没有匹配的事项`} note={view === "all" ? undefined : t`只找了「${names[view]}」里的。`} action={<>{view !== "all" && <Button onClick={() => set({ view: "all" })}>{t`在全部里找`}</Button>}<Button onClick={clear}>{t`清空筛选`}</Button></>} />
-    : items.length ? <Empty icon={<CircleCheck />} title={view === "mine" ? t`没有要你处理的` : view === "going" ? t`没有在做的` : t`还没有完成的`} note={view === "mine" ? t`有了结果或需要你定的，会先出现在这里。` : undefined} action={view === "mine" && <Button onClick={() => set({ view: "all" })}>{t`看全部`}</Button>} />
+    : items.length ? <Empty icon={<CircleCheck />} title={view === "mine" ? t`没有要你处理的` : view === "going" ? t`没有在做的` : t`还没有完成的`} note={view === "mine" ? t`有了结果或需要你定的，会先出现在这里。` : undefined} action={view === "mine" && !id && <Button onClick={() => set({ view: "all" })}>{t`看全部`}</Button>} />
     : <Empty icon={<Target />} title={t`还没有事项`} note={t`在对话里交代一件事，做的过程和结果都会列在这里。也可以先写下目标。`} action={<><Go to="/c" variant="primary">{t`去交代一件事`}</Go><Button icon={<Plus />} onClick={() => setMaking(true)}>{t`新建事项`}</Button></>} />;
   const list = <>{notes}{order.length ? <ItemGroups of={groups} data={data} current={show?.id} now={id} project={projects.name} onOpen={go} pick={pick} at={at} /> : nothing}{older}</>;
-  const count = (v: ItemView) => items.filter((it) => (VIEWS[v] as readonly ItemState[]).includes(it.state)).length;
+  const count = (v: ItemView) => items.filter((it) => !it.apart && (VIEWS[v] as readonly ItemState[]).includes(it.state)).length;
   return (
     <Page name={t`事项`} wide pane={pane} view={view} onView={(v) => navigate(url(undefined, { view: v === "mine" ? undefined : v, at: undefined, tab: undefined, state: undefined, status: undefined }), { replace: true })}
       views={(Object.keys(VIEWS) as ItemView[]).map((v) => ({ id: v, name: names[v], n: v === "mine" || v === "going" ? count(v) : undefined }))}
@@ -130,7 +135,7 @@ export function ItemsPage() {
       {!all.ready && !items.length ? <Column wide>{all.lost.length ? notes : <Reading of={all.progress} />}</Column>
         : pane ? (
           <Split open={!!id} onBack={() => navigate(url(undefined, { tab: undefined, at: undefined }), { replace: true })} back={t`事项`} tools={tools} list={<Stack data-items={view}>{list}</Stack>}
-            detail={show ? <One key={show.id} item={show} data={data} now={all.readAt} owner={owner} approve={waiting.approve} acts={waiting.acts} goOn={waiting.goOn} whose={waiting.whose} mineOf={(row) => waiting.of(row) === show.id}
+            detail={show ? <One key={show.id} item={show} data={data} now={all.readAt} owner={owner} approve={waiting.approve} acts={waiting.acts} goOn={waiting.goOn} whose={waiting.whose} mineOf={(row) => waiting.of(row) === show.id} focus={next.current === show.id}
               tab={TABS.find((x) => x === params.get("tab"))} onTab={(tab: Tab) => navigate(url(show.id, { view: asked ?? (view === "mine" ? undefined : view), at: undefined, tab }), { replace: true })}
               project={projects.name(show)} projectID={projects.id(show)} at={there + 1} of={order.length} onPrev={near(-1) && (() => go(near(-1)!))} onNext={near(1) && (() => go(near(1)!))} />
               : <Column>{receipt}{over ? <Empty icon={<CircleCheck />} title={t`这件事处理好了`} action={<Button onClick={() => navigate(url(undefined), { replace: true })}>{t`看其余的`}</Button>} /> : all.one.loading ? <Reading of={all.progress} /> : <Empty icon={<SearchX />} title={t`没找到这件事`} note={t`它可能已经收尾，或者不归你看。`} action={<><Retry onClick={all.one.again} /><Button onClick={() => navigate("/missions?view=all")}>{t`看全部`}</Button></>} />}</Column>} />

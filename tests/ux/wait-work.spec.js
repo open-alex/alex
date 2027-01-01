@@ -39,7 +39,7 @@ for (const [width, theme] of [[1440, "light"], [390, "dark"]])
       expect(await narrow(page)).toBe(0);
       await capture(page, "waits");
 
-      await openItem(page, "再发新版", { view: "going", state: "wait" });
+      await openItem(page, "发新版", { view: "going", state: "wait" });
       const row = nextStep(page);
       await expect(row).toContainText("在等《依赖升级》那条做完");
       await expect(row).toContainText("做完就自动开始");
@@ -59,7 +59,7 @@ for (const [width, theme] of [[1440, "light"], [390, "dark"]])
       const { first, next } = await begin(page, request);
       await post(request, `threads/${first}/interrupt`, {});
       await expect.poll(async () => (await progress(request)).owner.some((i) => i.thread_id === next), { timeout: 30_000 }).toBe(true);
-      await openItem(page, "再发新版", { view: "mine" });
+      await openItem(page, "发新版", { view: "mine" });
       const row = nextStep(page);
       await expect(row).toContainText("前一件没做完，这一件还没开始");
       await expect(row).toContainText("《依赖升级》被停下了，没做完");

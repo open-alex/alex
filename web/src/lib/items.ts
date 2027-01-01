@@ -42,6 +42,8 @@ export interface Item {
   quiet?: boolean;
   /** It came to an end, and he has not said that it is done. */
   unsaid?: boolean;
+  /** Only here because its address was opened. No list has it, so it is not counted in one. */
+  apart?: boolean;
   thread?: string;
   desk?: DeskMatter;
   results: ListedResult[];
@@ -132,9 +134,12 @@ export function gather({ progress, results = [], missions = [], missionTitle = (
     it.mission = m;
     it.title = missionTitle(m) || it.title;
   }
+  // Of a result whose conversation is at it the Hub repeats what it is at. When that is the word of a goal, the result was made for it.
+  const goals = new Map([...progress?.owner ?? [], ...progress?.doing ?? [], ...progress?.waiting ?? []].filter((op) => op.mission_id && op.detail).map((op) => [op.thread_id + "\n" + op.detail, op.mission_id!]));
   for (const r of results) {
     if (by.get(r.id)?.results.some((x) => x.id === r.id)) continue;
-    const it = by.get(r.id) ?? (r.mission_id ? by.get(r.mission_id) ?? put(r.title, r.mission_id) : put(r.title));
+    const goal = r.mission_id ?? (!r.closed && (r.state === "doing" || r.state === "owner") ? goals.get(r.thread_id + "\n" + r.detail) : undefined);
+    const it = by.get(r.id) ?? (goal ? by.get(goal) ?? put(r.title, goal) : put(r.title));
     name(it, r.id);
     it.results.push(r);
     it.thread ??= r.thread_id;

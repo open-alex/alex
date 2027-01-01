@@ -139,8 +139,11 @@ test("事项只交代一次目标，失败后自行纠偏并将两次结果交�
     });
     await page.goto(base + "/missions/" + mission.ID);
     const run = await part(page, "进展");
-    await run.getByRole("button", { name: /^更早的/ }).click().catch(() => {});
-    for (const one of await run.locator("[data-mail]").getByRole("button", { name: "执行详情" }).all()) await one.click();
+    const older = run.getByRole("button", { name: /^更早的/ });
+    if (await older.count()) await older.click();
+    const shut = run.locator("[data-mail]").getByRole("button", { name: "执行详情" });
+    await expect(shut.first()).toBeVisible();
+    for (let left = await shut.count(); left > 0; left--) await shut.first().click(); // 打开了的改叫「收起详情」
     await expect(
       page.getByText("version-test-passed", { exact: false }).filter({visible:true}).first(),
     ).toBeVisible();

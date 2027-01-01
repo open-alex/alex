@@ -213,7 +213,9 @@ for (const width of [1440, 390]) {
     await page.goto("/progress?show=owner");
     const listed = inGroup(page, "you");
     await expect(listed).toHaveCount(1);
-    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2"); // 等你的一件，没办的一件
+    // 改口的三轮是一件，没订的音响是另一件，在「没做完」里。页签上的数是列着的行数。
+    await expect(inGroup(page, "stuck")).toHaveText(/预订展厅音响/);
+    await expect(page.getByRole("tab", { name: /^要你处理/ })).toHaveText("要你处理2");
     await openItem(page, "先核实开放日", { view: "all", state: "you" });
     await expect(inGroup(page, "done").filter({ hasText: "开放日" })).toHaveCount(0);
     const row = nextStep(page);

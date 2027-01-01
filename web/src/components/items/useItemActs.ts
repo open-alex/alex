@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type ProgressSnapshot } from "@/api/client";
 import { deskKey, eligible, runDesk } from "@/components/home/DeskActions";
 import { useRefreshWork } from "@/components/MissionActions";
@@ -32,6 +32,8 @@ export const itemKey = (it: Item) => [it.id, it.state, it.desk ? deskKey(it.desk
 export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useGoOn>) {
   const qc = useQueryClient(), refresh = useRefreshWork(), own = useGoOn(), onGoOn = go ?? own;
   const [busy, setBusy] = useState(false);
+  /** What his word was given on here. */
+  const dealt = useRef(new Set<string>());
   async function one(it: Item, act: ItemAct) {
     const { mission, desk } = it;
     if (act === "archive") return void await api.changeMission(mission!.ID, mission!.CurrentRevisionNo, { action: "delete" });
@@ -59,7 +61,7 @@ export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useG
     const failed: { it: Item; why: string }[] = [];
     setBusy(true);
     try {
-      for (const it of items) try { await one(it, act); } catch (e) { failed.push({ it, why: (e as Error).message }); }
+      for (const it of items) try { await one(it, act); dealt.current.add(it.id); } catch (e) { failed.push({ it, why: (e as Error).message }); }
       await renew();
     } finally { setBusy(false); }
     return failed;
@@ -72,7 +74,7 @@ export function useItemActs(data?: ProgressSnapshot, go?: ReturnType<typeof useG
     const results = it.results.filter((r) => !r.closed);
     if (results.length && !(it.desk && !it.desk.result_id)) return () => Promise.all(results.map((r) => api.changeResult(r.id, { closed: "" }))).then(renew);
   }
-  return { busy, run, renew, undo };
+  return { busy, dealt, run, renew, undo };
 }
 export type ItemActs = ReturnType<typeof useItemActs>;
 export const didAct = (act: ItemAct, n: number, title: string) => n === 1
