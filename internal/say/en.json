@@ -2998,5 +2998,5 @@
   "%s 在「%s」上的登录失效了": "%s is signed out on “%s”",
   "先在「%s」上登录好，再接着做": "Sign in on “%s” first, then go on",
   "「%s」上的登录失效了": "The sign-in on “%s” has expired",
-  "先在那台设备上登录好，再接着做": "Sign in on that device first, then go on"
+  "先在那台设备上重新登录，再%s说「继续」": "Sign in on that device again first, then %s and say “continue”"
 }

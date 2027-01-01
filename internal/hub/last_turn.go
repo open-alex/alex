@@ -162,7 +162,7 @@ func (c *lastTurn) again(ctx context.Context, h *Hub, limits map[domain.ThreadID
 func (c lastTurn) words() (why, next, detail string) {
 	why, next, detail = stopWords(c.status, c.failure)
 	if whyStopped(c.status, c.failure, c.ended).SignIn && c.node != "" {
-		why, next = say.T("「%s」上的登录失效了", c.node), say.T("先在那台设备上登录好，再接着做")
+		why, next = say.T("「%s」上的登录失效了", c.node), say.T("先在那台设备上重新登录，再%s说「继续」")
 	}
 	if c.limits > 0 {
 		why = tooOften(why, c.limits)
