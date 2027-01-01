@@ -1,5 +1,5 @@
 import { body, forget, more, note } from "./knowledge.js";
-import { test, expect, capture, inMenu, visit, settingsSection, chooseSetting, searchBox } from "./fixture.js";
+import { test, expect, capture, inMenu, visit, settingsSection, chooseSetting, openSearch } from "./fixture.js";
 
 const settingsURL = "/api/v1/settings";
 const button = (p, name) => p.getByRole("button", { name, exact: true });
@@ -65,8 +65,7 @@ test.describe("域名入口", () => {
 
 test("手机更多、命令面板和深链接均可打开设置", async ({ page }) => {
   await page.goto("/");
-  await page.keyboard.press("Control+k");
-  await searchBox(page).fill("设置");
+  await (await openSearch(page)).fill("设置");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/settings");
   await page.setViewportSize({ width: 390, height: 844 });
