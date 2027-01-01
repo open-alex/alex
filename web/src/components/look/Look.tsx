@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/look/Icon";
@@ -28,11 +27,11 @@ export function LookPortal({ children }: { children: ReactNode }) {
   return layer && createPortal(children, layer);
 }
 
-/** 左右两栏开着还是收着，各记在这个浏览器里。没动过就看窗口够不够宽；usual 是 false 的页面，没动过就收着。 */
-export function useSeat(side: "left" | "side", room: string, usual = true) {
+/** 左右两栏开着还是收着，各记在这个浏览器里。没动过就看窗口够不够宽。 */
+export function useSeat(side: "left" | keyof typeof WIDTHS, room: string) {
   const roomy = useMedia(`(min-width: ${room})`), key = "alex-" + side;
   const [chosen, setChosen] = useState(() => localStorage.getItem(key));
-  const open = chosen ? chosen === "on" : usual && roomy;
+  const open = chosen ? chosen === "on" : roomy;
   const turn = useCallback(() => {
     const to = open ? "off" : "on";
     localStorage.setItem(key, to);
@@ -41,13 +40,14 @@ export function useSeat(side: "left" | "side", room: string, usual = true) {
   return [open, turn] as const;
 }
 export const LEFT_WIDTH = "var(--nav-width, 256px)";
-export const RIGHT_WIDTH = "352px";
+/** 总台旁边列着事情，比对话旁边的资料宽一点。 */
+const WIDTHS = { side: "352px", info: "320px" } as const;
 
-/** 页面往外壳里送的东西放在哪儿：右栏，和顶上开关它的按钮。sit 是告诉外壳右栏开没开。giveWay 有的时候，右边的地方正让给打开的文件，按它就收起来。 */
-export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement | null; sit: (open: boolean) => void; giveWay?: () => void }>({ right: null, bar: null, sit: () => {} });
+/** 页面往外壳里送的东西放在哪儿：右栏，和顶上的几个按钮。sit 是告诉外壳右栏开着有多宽，收着是空的。next 去下一条等他的对话。giveWay 有的时候，右边的地方正让给打开的文件，按它就收起来。 */
+export const Seats = createContext<{ right: HTMLElement | null; bar: HTMLElement | null; sit: (width: string) => void; giveWay?: () => void; next?: () => void }>({ right: null, bar: null, sit: () => {} });
 
 /** 新界面的根。样式全从原型裁来（scripts/look.mjs），只在这里面生效；类名、层次照原型写。 */
-export function LookRoot({ className = "", place, left, right, children }: { className?: string; /** 桌面的外壳顶上放着什么 */ place?: string; left: boolean; right: boolean; children: ReactNode }) {
+export function LookRoot({ className = "", place, left, right, children }: { className?: string; /** 桌面的外壳顶上放着什么 */ place?: string; left: boolean; /** 右栏多宽，收着是空的 */ right: string; children: ReactNode }) {
   const phone = usePhone(), dark = useDark();
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   const kind = phone ? phoneWindow : wideWindow, on = (open: boolean, width: string) => open ? width : "0px";
@@ -56,7 +56,7 @@ export function LookRoot({ className = "", place, left, right, children }: { cla
       <Layer value={layer}>
         <div className="app" data-place={place} {...seats} {...kind} data-vh-band="tall" data-runtime="electron" data-os="macos" data-left={left ? "on" : "off"} data-right={right ? "on" : "off"}
           data-compact={phone ? "true" : "false"} data-left-seat={phone ? "sheet" : "dock"} data-right-seat={phone ? "bottom-sheet" : "dock"} data-companion-talk={phone ? "true" : undefined}
-          style={{ "--sbw-v": on(left, LEFT_WIDTH), "--sbw-target": LEFT_WIDTH, "--rbw-v": on(right, RIGHT_WIDTH), "--rbw-target": RIGHT_WIDTH } as CSSProperties}>
+          style={{ "--sbw-v": on(left, LEFT_WIDTH), "--sbw-target": LEFT_WIDTH, "--rbw-v": right || "0px", "--rbw-target": right || WIDTHS.side } as CSSProperties}>
           {children}
         </div>
         <div ref={setLayer} />
@@ -82,12 +82,12 @@ export function Stage({ bar, children }: { bar?: ReactNode; children?: ReactNode
 }
 
 /** 用新样子画的一页。外面那一圈（左栏、标签、顶栏）在外壳里，这里是正文，和要送进右栏的那些。 */
-export function Look({ side, sideName, shut, waiting = 0, open: wanted, onOpened, children, className }: {
+export function Look({ side, sideName, seat = "side", waiting = 0, open: wanted, onOpened, children, className }: {
   /** 桌面的右栏。手机没有右栏，同样的内容由页面自己放进抽屉 */
   side?: ReactNode;
   sideName?: string;
-  /** 他没动过右栏时，这一页让它收着。他自己开过的照旧开着。 */
-  shut?: boolean;
+  /** 是总台的那一栏，还是对话的资料。开着还是收着各记各的。 */
+  seat?: keyof typeof WIDTHS;
   /** 右栏收着的时候，按钮上写还有几件等他 */
   waiting?: number;
   /** 页面里的按钮要打开右栏时给 true，打开了就告诉它 */
@@ -97,7 +97,7 @@ export function Look({ side, sideName, shut, waiting = 0, open: wanted, onOpened
   className?: string;
 }) {
   const phone = usePhone(), { right, bar, sit, giveWay } = useContext(Seats);
-  const [seated, turnSeat] = useSeat("side", "1180px", !shut);
+  const [seated, turnSeat] = useSeat(seat, "1180px");
   const open = !phone && !!side && seated && !giveWay;
   const turn = () => {
     giveWay?.();
@@ -109,11 +109,11 @@ export function Look({ side, sideName, shut, waiting = 0, open: wanted, onOpened
     onOpened?.();
   });
   useLayoutEffect(() => {
-    sit(open);
-    return () => sit(false);
-  }, [open, sit]);
+    sit(open ? WIDTHS[seat] : "");
+    return () => sit("");
+  }, [open, sit, seat]);
   return (
-    <LookRoot className={className} left={false} right={false}>
+    <LookRoot className={className} left={false} right="">
       {!phone && side && bar && createPortal(
         <div className="tb-cluster tb-util">
           <button type="button" className={`ibtn hm-rt ${open ? "" : "is-closed"}`} data-act="toggle-right" aria-pressed={open} aria-label={sideName} title={sideName} onClick={turn}>
@@ -125,12 +125,11 @@ export function Look({ side, sideName, shut, waiting = 0, open: wanted, onOpened
         <>
           <div className="hd-right" inert={!open}>
             <div className="hd-right-in">
-              <span className="rtitle hm-rtitle">{t`现在`}</span>
-              <button type="button" className="ibtn sm rclose" aria-label={t`关闭右侧栏`} onClick={turn}><Icon name="x" /></button>
+              <span className="rtitle hm-rtitle">{sideName}</span>
             </div>
           </div>
           <aside className="rb" aria-label={sideName} inert={!open}>
-            <div className="rb-in"><div className="rbody" data-rb-dest="companion" data-rb-active="true"><div className="rb-wb companion-panel"><div className="companion-activity"><div className="companion-activity-body">{side}</div></div></div></div></div>
+            <div className="rb-in"><div className="rbody" data-rb-dest="companion" data-rb-active="true">{seat === "info" ? <div className="kit">{side}</div> : <div className="rb-wb companion-panel"><div className="companion-activity"><div className="companion-activity-body">{side}</div></div></div>}</div></div>
           </aside>
         </>, right)}
       <Stage>{children}</Stage>

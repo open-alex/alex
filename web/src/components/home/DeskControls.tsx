@@ -2,7 +2,12 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useState } from "react";
 import { api } from "@/api/client";
-import { WorktreeDrawer } from "@/components/chat/WorktreeDrawer";
+import { ChevronLeft } from "lucide-react";
+import { ChangesView, type Ask } from "@/components/chat/ChangesView";
+import { TalkInfo } from "@/components/chat/TalkInfo";
+import { Button } from "@/components/kit/button";
+import { Drawer } from "@/components/kit/dialog";
+import { Flex, Stack, Text } from "@/components/kit/layout";
 import { harnessDisplayName } from "@/components/models/modelUtils";
 import { tierName } from "@/lib/permission";
 import { useWhole } from "./useTimeline";
@@ -54,16 +59,15 @@ export function DeskControls({ id, selected, select }: { id: string; selected: b
 export function DeskProcess({ id, reply, first, close }: { id: string; reply: string; first: string; close: () => void }) {
   const whole = useWhole(reply, !!reply);
   const [start] = useState(first);
+  const [looking, setLooking] = useState<{ path?: string; ask?: Ask }>();
   const { detail, wrote, tail, atWork } = useLiveTurn(id, start);
   const steps = reply ? whole.data?.tool_runs : [...wrote.flatMap((w) => w.steps), ...tail];
+  const session = detail?.session ?? null;
   return (
-    <div className="absolute inset-y-0 right-0 z-40 flex w-full max-w-[420px] bg-[var(--surface)] shadow-xl">
-      {reply && !whole.data ? <div className="p-4" role="status">
-        {whole.error?.message ?? t`正在读取过程…`}
-        <button type="button" className="btn xs" onClick={close}>{t`关闭`}</button>
-      </div> : <WorktreeDrawer open onClose={close} session={detail?.session ?? null} threadId={id} busy={atWork}
-        permissionActual={detail?.permission_actual} workDir={detail?.work_dir} toolRuns={steps ?? []}
-        messages={detail?.messages ?? []} products={detail?.products} initialTab="sources" />}
-    </div>
+    <Drawer open onOpenChange={(open) => !open && close()} title={t`这一轮的过程`} note={t`主会话在哪做、查了什么、跑了什么`}>
+      {reply && !whole.data ? <Flex role="status"><Text tone="soft">{whole.error?.message ?? t`正在读取过程…`}</Text></Flex>
+        : looking ? <><Flex><Button variant="ghost" className="-ml-2" icon={<ChevronLeft />} onClick={() => setLooking(undefined)}>{t`回到过程`}</Button></Flex><ChangesView session={session} threadId={id} busy={atWork} {...looking} /></>
+        : <Stack className="-mx-4"><TalkInfo title={t`总台`} session={session} busy={atWork} permissionActual={detail?.permission_actual} workDir={detail?.work_dir} toolRuns={steps ?? []} messages={detail?.messages ?? []} products={detail?.products} usage={detail?.session_usage} shown onChanges={(path, ask) => setLooking({ path, ask })} /></Stack>}
+    </Drawer>
   );
 }

@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { asks } from "./tools.js";
 import { gitToolPath } from "./git-tool.js";
-import { folders, mode, openBar, worksIn } from "./home.js";
+import { folders, mode, openBar, worksIn, changes } from "./home.js";
 
 // Edits files where it was started, the way Claude does, and writes down what it was told.
 const claude = `#!/bin/sh
@@ -178,7 +178,7 @@ for (const width of [390, 1440])
     expect((await told()).places).toEqual([cwd, repo.path]);
     expect((await told()).all).toContain("副本里的改动已经放回用户的目录");
     await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     for (const name of [/package\.json/, /说明\.md/]) await expect(panelOf(page).getByRole("button", { name })).toBeVisible();
   });
 
@@ -819,7 +819,7 @@ for (const width of [390, 1440])
     await expect(page.locator("[data-turn-answer]")).toHaveCount(2);
     await expect.poll(async () => (await api("threads/" + thread_id)).session.Status).toBe("completed");
     await page.reload();
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     const panel = panelOf(page);
     const file = (name) => panel.getByRole("button", { name });
     await expect(file(/package\.json/)).toBeVisible();
@@ -845,7 +845,7 @@ for (const width of [390, 1440])
 test("一轮改完又撤干净，代码改动里什么都没有", async ({ page, api, repo }) => {
   const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
   await open(page, thread_id);
-  await page.locator("[data-tab-diff]").click();
+  await changes(page);
   await button(panelOf(page), "撤销上轮").click();
   await button(panelOf(page), "确认撤销").click();
   await expect.poll(() => repo.read("package.json")).toBe(text("0.3.0"));
@@ -879,7 +879,7 @@ test("别的对话同时在这个目录里做事，代码改动里写明可能�
   });
   const { thread_id } = await api("chat/send", { prompt: "版本号改到 0.4.0", harness: "cc", cwd: repo.path });
   await open(page, thread_id);
-  await page.locator("[data-tab-diff]").click();
+  await changes(page);
   await expect(panelOf(page)).toContainText("这期间别的对话也在这个目录里做事，下面可能混着它们改的文件。");
   await capture(page, "shared");
   // 打开面板会再读一次改动，等正在改写的响应交回页面再关闭上下文。

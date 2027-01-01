@@ -4,8 +4,8 @@ import { commitLine, small } from "./small.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { folders } from "./home.js";
-import { showAll, openNow, talk } from "./sidebar.js";
+import { folders, changes } from "./home.js";
+import { showAll, talk } from "./sidebar.js";
 
 // A real device with a real checkout, and a stand-in for the claude program: it
 // does what the test wrote down for the next turn. What was changed, whether it
@@ -145,7 +145,6 @@ test.describe.configure({ mode: "parallel" });
 // host opens the page and does there what its forms do.
 async function host(page, repo) {
   await page.goto("/c");
-  await openNow(page); // These flows read the live check status in the right sidebar.
   const call = (method, path, data) => page.evaluate(async ([method, path, body]) => {
     const res = await fetch("/api/v1/" + path, { method, body, headers: { "Content-Type": "application/json", "X-Alex-Web": "1" } });
     if (!res.ok) throw Error(path + " " + res.status + " " + (await res.text()));
@@ -558,7 +557,6 @@ test.describe("从域名", () => {
     const told = page.getByText("看不清项目目录里有哪些改动");
     await expect(told.and(page.locator(":not(.rb *)"))).toHaveCount(2); // on the card, and once in the conversation
     await expect(page.locator('#hm-threads [data-thread][title*="看不清项目目录里有哪些改动"]')).toHaveCount(1); // the list tells it when he points at the row
-    await expect(told.and(page.locator(".rb *"))).toHaveCount(1); // and in the column of what waits for him
     expect(repo.head()).toBe(before);
 
     await writeFile(join(repo.path, "notes.md"), "本人写到一半\n"); // nobody can tell afterwards whose it is
@@ -614,7 +612,7 @@ test.describe("从域名", () => {
     await expect(page.getByText("还有 1 个文件改了没提交：calc.go。算做完以后它们留在设备上不动")).toBeVisible();
 
     await page.goto(thread);
-    await page.locator("[data-tab-diff]").click();
+    await changes(page);
     const panel = page.locator("[data-diff-tab-panel]");
     await panel.getByRole("button", { name: "撤销上轮", exact: true }).click();
     await panel.getByRole("button", { name: "确认撤销", exact: true }).click();

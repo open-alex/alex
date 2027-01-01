@@ -76,7 +76,6 @@
 .fp-code .hljs-emphasis { font-style: italic; }
 
 /* The panel of a conversation gives way: it lies over the talk instead of leaving it a strip. */
-.fp-room:has(> .fp) .look .hm-drawer { position: absolute; border-left: 0; }
 .fp[data-whole] { flex-basis: 100%; }
 .fp-room:has(> .fp[data-whole]) > .fp-beside { display: none; }
 @media (max-width: 1099.98px) {

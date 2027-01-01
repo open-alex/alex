@@ -63,8 +63,8 @@ export function Menu({ items, label, trigger, open, onOpenChange }: { items: (Me
           <Fragment key={it.label}>
             {it.divider && <DropdownMenuSeparator />}
             {it.checked === undefined
-              ? <DropdownMenuItem variant={it.danger ? "destructive" : "default"} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuItem>
-              : <DropdownMenuCheckboxItem checked={it.checked} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuCheckboxItem>}
+              ? <DropdownMenuItem className="max-md:min-h-10" variant={it.danger ? "destructive" : "default"} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuItem>
+              : <DropdownMenuCheckboxItem className="max-md:min-h-10" checked={it.checked} disabled={it.disabled} onSelect={it.onSelect}>{words(it)}</DropdownMenuCheckboxItem>}
           </Fragment>
         ))}
       </DropdownMenuContent>

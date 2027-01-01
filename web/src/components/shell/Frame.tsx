@@ -28,7 +28,8 @@ import { useTalks } from "./useTalks";
 /** 桌面的外壳：左栏、顶上的标签、右上角。页面在它上面，不在它里面，所以旧页面不会沾上这里的样式。 */
 export function Frame({ left, right, onLeft, owner, lost, onSlots, onNext }: {
   left: boolean;
-  right: boolean;
+  /** How wide, empty when it is shut */
+  right: string;
   onLeft: () => void;
   /** 有几件在等他。左栏里写「等你」几件都是这个数；没看过的不另写一个数。 */
   owner: number;

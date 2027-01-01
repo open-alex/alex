@@ -56,6 +56,8 @@ import { routedBy } from "@/lib/routes";
 export interface TalkHandle {
   /** 他刚说了一句，不管正翻到哪儿，都回到最下面。 */
   toEnd: () => void;
+  /** To one line of it. */
+  to: (message: string) => void;
 }
 
 type ThreadDetail = Awaited<ReturnType<typeof api.threadDetail>>;
@@ -149,7 +151,7 @@ export function Talk({ detail, readAt, reply, flowLabel, taskRuns, older: turned
   const found = turned ? "" : reply;
   const place = usePlace(() => {}, useRef({ follow: !reply, places: [] }).current);
   const { pane, toEnd, toLine, look } = place;
-  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true) }));
+  useImperativeHandle(handle, () => ({ toEnd: () => toEnd(true), to: (id) => toLine(id, 16, true) }));
 
   const { byMessage, loose, cut, bodies, draft } = useMemo(() => {
     const cut = cutWords(detail.cuts, msgs.map((m) => m.ID));

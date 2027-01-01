@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, capture } from "./fixture.js";
-import { more } from "./home.js";
+import { more, info } from "./home.js";
 
 const test = base.extend({
   // 不放在 Alex 自己的数据目录里，那里的文件设备不交出来。
@@ -45,8 +45,7 @@ for (const width of [390, 1440]) {
 
     await page.goto("/c/" + thread_id);
     await expect(page.getByText(/对齐结算按钮/).first()).toBeVisible();
-    await more(page, "辅助信息与工程详情");
-    await page.getByRole("tab", { name: /输出内容/ }).click();
+    await expect((await info(page)).getByRole("group", { name: "做出了什么" })).toBeVisible();
     const row = (title) => page.locator("[data-product]").filter({ hasText: title });
     await expect(row("结算按钮对齐")).toContainText("已提交");
     await expect(row("结算按钮对齐")).toContainText("+3");

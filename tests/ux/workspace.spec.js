@@ -636,7 +636,7 @@ test("预算暂停后巡检说得出原因，并恢复自动派发", async ({ pa
   await input(page).press("Control+Enter");
   await expect(page.getByText(/ack: 预算测试/)).toBeVisible();
   await page.getByRole("button", { name: /近 24 小时用量/ }).click();
-  await button(page, "查看可观测").click();
+  await button(page, "查看用量").click();
   await expect(page.locator("[data-budget-stopped]")).toContainText("已自动暂停");
   await page.getByRole("tab", { name: /^状况/ }).click();
   await button(page, "立即巡检").click();
@@ -749,7 +749,7 @@ test.describe("域名入口的侧栏用量", () => {
       await expect(popup).toContainText("$0.25");
       await expect(popup).not.toContainText("当前区间未上报费用");
       await capture(page, "rolling-day-reported");
-      await button(page, "查看可观测").click();
+      await button(page, "查看用量").click();
       for (const width of [1440, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await hoverLastDay(page);

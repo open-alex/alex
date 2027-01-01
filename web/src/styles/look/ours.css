@@ -14,11 +14,6 @@
   .look .hm-open { position: absolute; inset: 0; border-radius: inherit; -webkit-user-drag: none; }
   .look #hm-threads .row-pill > :is(.row-chev, .hov) { z-index: 1; }
   /* The prototype knows a state by its Chinese name, which here changes with the language. */
-  .look .hm-stdot[data-s=wait] { background: var(--status-attention); }
-  .look .hm-stdot[data-s=failed] { background: var(--status-error); }
-  .look .hm-stdot[data-s=run] { background: var(--link); }
-  .look .hm-stdot[data-s=fresh] { background: var(--status-accepted); }
-  .look #hm-threads .row.agent .lbl .t.hm-new { font-weight: 500; }
   /* Codex's mark is drawn to the edge of its box, the others have air around them. */
   .look .amark .logo[data-brand=codex] > img { padding: 13%; }
   /* At the head of the side column his Alex stands as the prototype's mark does: dark on light, light on dark. */
@@ -379,19 +374,14 @@
   .look .hm-bar { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--hairline); }
   .look .hm-bar > * { flex: none; }
   .look .hm-bar > .hm-sp { flex: 1 1 0; }
-  .look .hm-bar > :is(.hm-on, .hm-mission, .hm-toks) { flex: 0 1 auto; min-width: 0; }
+  .look .hm-bar > :is(.hm-on) { flex: 0 1 auto; min-width: 0; }
   .look .hm-on { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: var(--text-caption); color: var(--secondary); }
-  .look .hm-bar > .hm-mission { max-width: 200px; min-width: 84px; }
   .look .hm-guess { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; font-size: var(--text-caption); }
   .look .hm-guess .btn { max-width: 180px; min-width: 0; }
   /* What the conversation is called comes first and takes the room that is left. When that is not enough it is the one to give way: all of it is there to point at, and two letters of a device say nothing. The others only do so when the name is down to a few letters. */
   .look .hm-bar > .hm-name { flex: 0 1000 auto; min-width: 5em; margin: 0; padding: 0 6px; font-size: var(--text-control); font-weight: var(--weight-semibold); color: var(--text); }
   .look .hm-bar > .hm-on { min-width: 84px; max-width: max(132px, 22%); }
   /* The filing action and the usage figures need complete words. Longer names can still shrink. */
-  .look .hm-bar > .hm-filed:not([data-filed]) { flex-shrink: 0; }
-  @container pane (min-width: 1000px) {
-    .look .hm-bar > .hm-toks { flex-shrink: 0; }
-  }
   /* A phone cannot point at a name to read all of it: it gets the width between the buttons, and a second line. */
   .look .mob-top.hm-mtop .mob-conv-nav + .mob-title-btn { width: auto; }
   .look .mob-top.hm-mtop .mob-title-copy > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
@@ -412,14 +402,8 @@
   .look .hm-tabs > button:is([aria-selected=true], [aria-checked=true]) { background: var(--chrome-pill, var(--raised)); box-shadow: var(--chrome-pill-shadow, var(--elevation-raised)); color: var(--text); }
   .look .hm-tabs .num { font-size: var(--text-micro); opacity: .72; }
   @media (pointer: coarse), (max-width: 767px) { .look .hm-tabs > button { height: 32px; } }
-  .look .hm-ring { width: 14px; height: 14px; rotate: -90deg; fill: none; stroke-width: 2; }
-  .look .hm-ring circle:first-child { stroke: var(--border); }
-  .look .hm-ring circle:last-child { stroke: currentColor; }
   .look [data-context-ring] > .btn[data-s=wait] { color: var(--status-attention); }
   .look [data-context-ring] > .btn[data-s=bad] { color: var(--status-error); }
-  .look .hm-facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; padding: 4px 12px 8px; font-size: var(--text-caption); }
-  .look .hm-facts > dt { color: var(--secondary); }
-  .look .hm-facts > dd { margin: 0; }
 
   /* The thread title can take two lines. Keep it above the scrollport at its natural height,
      including when tabs or a banner follow it. The home timeline still has a floating bar. */
@@ -479,7 +463,7 @@
   .look .hm-met summary { cursor: pointer; }
   .look .hm-picks { display: flex; flex-direction: column; gap: 8px; }
   .look .hm-picks > label { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-caption); }
-  .look .hm-picks input, .look .hm-confirm input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--text); }
+  .look .hm-picks input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--text); }
   .look .hm-picks .hm-sub { display: block; }
   .look .hm-devs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--text-caption); }
   .look .hm-devs > li { display: flex; align-items: baseline; gap: 8px; }
@@ -497,63 +481,11 @@
   .look .hm-line > ul { margin: 4px 0; list-style: none; }
 
   /* What was changed, on a page of its own or beside the conversation. */
-  .look .hm-diff { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-  .look .hm-diff-top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--hairline); }
-  .look .hm-diff-top > .hm-sp { flex: 1; }
-  .look .hm-diff-at { display: flex; flex: 1 1 280px; align-items: center; gap: 4px 8px; min-width: 0; margin: 0; font-size: var(--text-caption); }
-  .look .hm-diff-at > b { flex: none; max-width: 50%; font: 500 var(--text-caption) var(--font-mono); }
-  .look :is(.hm-diff-top, .hm-diff-at) > .hm-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
-  .look .hm-diff-say { display: flex; flex: none; flex-direction: column; gap: 8px; max-height: 60%; overflow-y: auto; padding: 10px 16px; border-bottom: 1px solid var(--hairline); }
-  .look .hm-diff-note { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--hairline); }
-  .look .hm-diff-note > p { margin: 0; }
-  .look .hm-pad { padding: 20px; }
-  .look .hm-tell { flex: none; padding: 8px 12px; border: 1px solid color-mix(in oklab, var(--tone) 34%, var(--border)); border-radius: var(--radius-nav); background: color-mix(in oklab, var(--tone) 6%, transparent); font-size: var(--text-caption); overflow-wrap: anywhere; }
-  .look .hm-tell { --tone: var(--status-accepted); }
-  .look .hm-tell[data-tone=danger] { --tone: var(--status-error); color: var(--status-error); }
-  .look .hm-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid color-mix(in oklab, var(--tone) 34%, var(--border)); border-radius: var(--radius-control); background: color-mix(in oklab, var(--tone) 5%, var(--raised)); font-size: var(--text-caption); color: var(--secondary); overflow-wrap: anywhere; }
-  .look .hm-confirm { --tone: var(--status-running); }
-  .look .hm-confirm[data-tone=danger] { --tone: var(--status-error); }
-  .look .hm-confirm > b { color: var(--text); font-weight: 600; }
-  .look .hm-confirm label { display: flex; align-items: flex-start; gap: 7px; }
   .look .btn.danger.solid { background: var(--status-error); border-color: transparent; color: #fff; }
-  .look .hm-names { max-height: 132px; margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; font-family: var(--font-mono); color: var(--text); word-break: break-all; }
-  .look .hm-diff-body { display: flex; flex: 1; min-height: 0; }
-  .look .hm-flist { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .look .hm-flist > p { margin: 4px 8px; }
-  .look .hm-diff-body > .hm-flist { flex: 0 0 250px; overflow-y: auto; padding: 10px; border-right: 1px solid var(--hairline); }
-  .look .hm-frow { display: flex; flex: none; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: var(--radius-nav); font: var(--text-caption) var(--font-mono); color: var(--secondary); text-align: left; }
-  .look .hm-frow > .ell { flex: 1; }
-  .look .hm-frow[aria-current] { background: var(--hover); color: var(--text); }
-  @media (hover: hover) { .look .hm-frow:hover { background: var(--hover); color: var(--text); } }
-  .look .hm-diff-text { flex: 1; min-width: 0; overflow: auto; padding: 12px 14px; }
   .look .hm-diff-file { flex: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); }
   .look .hm-diff-file > h3 { margin: 0; padding: 7px 12px; border-bottom: 1px solid var(--hairline); background: var(--code-fill); font: var(--text-caption) var(--font-mono); color: var(--secondary); }
-  .look .hm-diff .alex-diff-ln { border-color: var(--hairline); background: none; color: var(--secondary); }
-  .look .hm-drawer { position: absolute; inset: 0; z-index: 40; background: var(--surface); }
-  .look .hm-drawer-body { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 14px; min-height: 0; overflow: hidden auto; padding: 14px 16px; }
-  .look .hm-drawer-body > :is(p, .hm-tabs) { margin: 0; }
-  .look .hm-drawer-body > .hm-diff-at { flex: none; justify-content: space-between; }
-  .look :is(.hm-drawer-foot, .hm-confirm) .hm-diff-at { flex: none; flex-wrap: wrap; }
-  .look .hm-drawer-body > .hm-tabs { align-self: flex-start; }
-  .look .hm-drawer-foot { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--hairline); }
-  .look .hm-drawer-foot > .hm-diff-note { padding: 0; border: 0; }
-  .look .hm-sect { display: flex; flex: none; flex-direction: column; gap: 6px; min-width: 0; }
-  .look .hm-sect > p { margin: 0; }
-  .look .hm-sect :is(h3, summary) { display: flex; justify-content: space-between; margin: 0; font-size: var(--text-caption); font-weight: 600; color: var(--text); }
-  .look .hm-sect summary { cursor: pointer; font-weight: 500; color: var(--secondary); }
-  .look .hm-kv { flex: none; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: var(--text-caption); }
-  .look .hm-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; }
-  .look .hm-kv > div + div { border-top: 1px solid var(--hairline); }
-  .look .hm-kv dt { flex: none; color: var(--secondary); }
-  .look .hm-kv dd { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0; user-select: text; }
-  @media (min-width: 1280px) { .look .hm-drawer { position: static; flex: 0 0 420px; border-left: 1px solid var(--hairline); } }
-  @media (max-width: 1023px) {
-    .look .hm-diff-body { flex-direction: column; }
-    .look .hm-diff-body > .hm-flist { flex: none; max-height: 180px; border-right: 0; border-bottom: 1px solid var(--hairline); }
-  }
 
   /* On a narrow page the list stands where the lines are. What did not arrive yet waits above the box. */
-  .look .hm-pend { max-height: 40dvh; overflow-y: auto; }
   .look .hm-readonly { flex: none; padding: 12px 20px 16px; text-align: center; }
 }
 

@@ -22,8 +22,19 @@
   & .rb { z-index: 1; margin: 0 var(--card-edge) var(--card-edge) 0; border-left: 1px solid var(--skin-rule); background: var(--skin-pane); border-radius: 0 0 10px 0; }
   & .app[data-right=off] .rb { display: none; }
   & :is(.hd-right-in, .rb-in) { width: 100%; }
+  & .app.app :is(.hd-right, .rb) { box-shadow: none; }
+  & .hd-right-in { padding: 0; }
+  & .hm-rtitle { margin: 0; color: var(--ink); font-size: 14px; }
+  & .rbody:has(> .kit) { padding: 0; }
+  /* What is done to the conversation, then the panel beside it: the one that opens it stays in the corner. */
+  & .topbar .tb-util { order: 2; }
+  & .topbar .hm-talk-tools { display: flex; order: 1; align-items: center; gap: 2px; }
 }
-main.sh-main { top: 56px; right: calc(var(--sh-r) + 8px); bottom: 8px; left: max(var(--sh-l), 8px); background: none; border-radius: 0 0 10px 10px; }
+/* Above a conversation: its views, and with several side by side also its name and its tools. */
+.look .hm-bar:not(.is-phone) { height: 44px; padding: 0 12px 0 16px; gap: 6px; border-color: var(--skin-rule); }
+.look .hm-bar > .hm-name { padding: 0; font-size: 13px; color: var(--ink); }
+.look .hm-bar > .hm-on { padding: 0; color: var(--ink-3); }
+main.sh-main { top: 56px; right: max(var(--sh-r), 8px); bottom: 8px; left: max(var(--sh-l), 8px); background: none; border-radius: 0 0 10px 10px; }
 main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .sh-open { position: absolute; z-index: 30; left: 12px; bottom: 12px; }
 
@@ -140,7 +151,6 @@ main.sh-main[data-place=page] { top: 8px; border-radius: 10px; }
 .look .hm-tree .hm-runs:hover { background: var(--skin-fill-2); color: var(--ink); }
 .look .hm-tree .hm-runs > span { width: 6px; height: 6px; border-radius: 50%; background: var(--working-fg); }
 /* 已读的普通回复让出文字给更新时间，待本人处理的仍有图标和短说明。 */
-.look .hm-replied { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 
 /* The foot of the rail: what is wrong, if anything is, then the day's use and the settings. */
 .look.sh-frame .hm-nows { display: flex; flex-direction: column; gap: 1px; padding: 6px 0; }

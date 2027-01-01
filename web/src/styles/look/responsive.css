@@ -1964,7 +1964,6 @@
 :where(.look) .ProseMirror pre {white-space: pre-wrap;}
 :where(.look){height:100%;margin:0}
 :where(.look){position:fixed;inset:0;overflow:clip}
-:where(.look) .hm-sronly{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [hidden]:where(.look, .look *){display:none!important}
 :where(.look) .hm-sub{color:var(--secondary);font-size:var(--text-micro);font-weight:400}
 :where(.look) .hm-fs{display:inline-grid;width:13px;height:13px;flex:none}
@@ -1979,34 +1978,21 @@
 :where(.look) .hm-dot{display:inline-flex;align-items:center;gap:3px}
 :where(.look) .hm-dot:before{content:"·";margin-right:5px;opacity:.6}
 :where(.look) .hm-to{max-width:15em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500;border-radius:var(--radius-nav);padding:1px 4px;margin:0 -2px;font-size:inherit}
-:where(.look) .hm-mv,:where(.look) .hm-join{font-size:inherit;color:var(--secondary);padding:1px 6px;margin:0 -2px;border-radius:var(--radius-pill)}
+:where(.look) .hm-mv{font-size:inherit;color:var(--secondary);padding:1px 6px;margin:0 -2px;border-radius:var(--radius-pill)}
 :where(.look) .hm-st{display:inline-flex;align-items:center;gap:5px;font-size:inherit;color:var(--secondary);white-space:nowrap}
 :where(.look) .hm-st.is-link{gap:2px;padding:1px 6px;margin:0 -2px;border-radius:var(--radius-pill)}
 :where(.look) .hm-think{display:inline-flex;align-items:center;gap:6px}
-:where(.look) .hm-go .companion-orow-spin,:where(.look) .hm-split .companion-orow-spin{width:9px;height:9px;border-width:1.5px}
-@media (hover:hover) and (pointer:fine){:where(.look) .hm-to:hover,:where(.look) .hm-mv:hover,:where(.look) .hm-join:hover,:where(.look) .hm-st.is-link:hover{background:var(--hover);color:var(--text)} :where(.look) .hm-go.is-quiet .hm-mv{opacity:0;transition:opacity var(--motion-feedback)}:where(.look) .companion-vrow:hover .hm-mv,:where(.look) .companion-vrow:focus-within .hm-mv{opacity:1}}
-:where(.look) :is(.hm-to,.hm-mv,.hm-join,.hm-st,.hm-ansof,.hm-usage,.hm-file button,.hm-sw-main,.hm-strip,.tab):focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+:where(.look) .hm-go .companion-orow-spin{width:9px;height:9px;border-width:1.5px}
+@media (hover:hover) and (pointer:fine){:where(.look) .hm-to:hover,:where(.look) .hm-mv:hover,:where(.look) .hm-st.is-link:hover{background:var(--hover);color:var(--text)} :where(.look) .hm-go.is-quiet .hm-mv{opacity:0;transition:opacity var(--motion-feedback)}:where(.look) .companion-vrow:hover .hm-mv,:where(.look) .companion-vrow:focus-within .hm-mv{opacity:1}}
+:where(.look) :is(.hm-to, .hm-mv, .hm-st, .hm-ansof, .hm-usage, .hm-file button, .hm-sw-main, .hm-strip, .tab):focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 :where(.look) .companion-stream-scroll:focus-visible{outline:none;box-shadow:inset 0 0 0 2px color-mix(in oklab,var(--focus) 55%,transparent);border-radius:var(--radius-card)}
 :where(.look) .companion-vrow:focus{outline:none}
-:where(.look) .hm-split{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:min(68%,470px);margin-top:2px;padding:5px;border-radius:var(--radius-control);border:1px solid color-mix(in srgb,var(--border) 60%,transparent);background:var(--stage-card)}
-:where(.look) .hm-part{display:flex;align-items:center;gap:7px;min-width:0;min-height:30px;padding:0 4px 0 8px;font-size:var(--text-caption);color:var(--secondary)}
-:where(.look) .hm-part>.i{flex:none;opacity:.5}
-:where(.look) .hm-part .hm-seg{flex:1 1 auto;min-width:0;color:var(--text)}
-:where(.look) .hm-part .hm-to{flex:none;max-width:9em}
-:where(.look) .hm-part .hm-mv,:where(.look) .hm-part .hm-st{flex:none}
-:where(.look) .hm-join{align-self:flex-end;display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:0 9px;margin:0;font-size:var(--text-micro)}
 :where(.look) .hm-files{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;max-width:100%}
 :where(.look) .hm-files.is-draft{justify-content:flex-start;margin-bottom:6px}
 :where(.look) .hm-file{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:240px;height:26px;padding:0 10px;border-radius:var(--radius-pill);border:1px solid var(--hairline);background:var(--stage-card);font-size:var(--text-micro);color:var(--text)}
 :where(.look) .hm-file button{display:grid;place-items:center;width:20px;height:20px;margin-right:-6px;border-radius:50%;color:var(--secondary);position:relative}
 :where(.look) .hm-file button:after{content:"";position:absolute;inset:-10px}
 :where(.look) .hm-c p{margin:0}
-:where(.look) .hm-full{padding-top:9px;margin-top:9px;border-top:1px solid color-mix(in srgb,var(--text) 9%,transparent)}
-:where(.look) .hm-full>:first-child{margin-top:0}
-:where(.look) .hm-full>:last-child{margin-bottom:0}
-:where(.look) .hm-full table{width:100%;border-collapse:collapse;margin:8px 0;font-size:var(--text-nav);font-variant-numeric:tabular-nums}
-:where(.look) .hm-full :is(th,td){text-align:left;padding:5px 12px 5px 0;border-bottom:1px solid color-mix(in srgb,var(--text) 9%,transparent);font-weight:400}
-:where(.look) .hm-full th{color:var(--secondary);font-size:var(--text-caption)}
 :where(.look) .hm-foot{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:-3px 0 0 -2px;min-height:24px}
 :where(.look) .hm-foot:empty{display:none}
 :where(.look) .hm-foot .companion-msg-foot-btn>.i{transition:transform var(--motion-sheet) var(--ease-standard)}
@@ -2068,8 +2054,6 @@
 :where(.look) .hm-find>span:first-of-type{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--secondary)}
 :where(.look) .app-name{cursor:pointer}
 :where(.look) .hm-when{margin-left:auto;padding-left:8px;flex:none;font-size:var(--text-micro);color:var(--secondary)}
-:where(.look) .hm-new{font-weight:650;color:var(--text)}
-:where(.look) .hm-newdot{width:6px;height:6px;border-radius:50%;background:var(--link);flex:none;margin-left:6px}
 :where(.look) .sb .sb-top.hm-nav{position:relative;gap:1px;max-height:46vh;overflow-y:auto;scrollbar-width:none;padding-top:2px;padding-bottom:9px;border-bottom:1px solid var(--hairline)}
 :where(.look) .hm-nav-list{display:flex;flex-direction:column;gap:1px}
 :where(.look) .hm-nav [data-p]:not([data-p="|"]){touch-action:pan-y}
@@ -2114,10 +2098,6 @@
 :where(.look) .hm-nochev{flex:none;width:20px;margin:0 -4px 0 -6px}
 :where(.look) #hm-threads .is-child .hm-when{margin-right:10px}
 :where(.look) #hm-threads .is-child .idtw .i{width:14px;height:14px;stroke-width:1.7;color:var(--secondary)}
-:where(.look) .hm-stdot{width:8px;height:8px;border-radius:50%;background:color-mix(in oklab,var(--text) 26%,transparent)}
-:where(.look) .hm-stdot[data-s=等你]{background:var(--status-attention)}
-:where(.look) .hm-stdot[data-s=进行中]{background:var(--link)}
-:where(.look) .hm-stdot[data-s=有新结果]{background:var(--status-accepted)}
 :where(.look) .hm-sb-sheet .num:empty{display:none}
 :where(.look) .hm-sb-sheet [data-v=wait] .num:not([data-none]){color:var(--status-attention);font-weight:650}
 :where(.look) .hm-sb-sheet .row{--row-sidebar:44px}
@@ -2177,7 +2157,6 @@
 :where(.look) .app[data-tier=mobile] .jump-dock{padding-inline:12px}
 :where(.look) .app[data-tier=mobile] .companion-stream-scroll{padding-bottom:8px!important}
 :where(.look) .app[data-tier=mobile] :is(.card.ask.approval-card,.hm-proc){max-width:100%}
-:where(.look) .app[data-tier=mobile] .hm-split{width:min(100%,360px)}
 :where(.look) .app[data-tier=mobile] .companion-stream-pager-pill{text-wrap:balance}
 :where(.look) .app[data-tier=mobile] .hm-extra:not(:empty){padding:0 8px}
 }
@@ -2192,7 +2171,7 @@
 .look[data-kb-open=true] .hm-strip{display:none}
 :where(.look) .mob-btab-ic{position:relative;display:grid}
 :where(.look) .hm-count.is-tab{position:absolute;top:-6px;left:calc(50% + 5px);box-shadow:0 0 0 2px var(--raised)}
-@media (pointer:coarse){:where(.look) .host-chip,:where(.look) .act-line.work-head{position:relative}:where(.look) .host-chip:after{content:"";position:absolute;inset:-7px 0}:where(.look) .mob-gcluster{overflow:visible}:where(.look) .act-line.work-head{min-height:42px}:where(.look) .companion-orow-main{min-height:46px}:where(.look) .hm-awaylist .companion-orow{min-height:46px} :where(.look) .hm-go{min-height:26px;gap:2px 10px}:where(.look) .hm-to,:where(.look) .hm-mv,:where(.look) .hm-join,:where(.look) .hm-st.is-link,:where(.look) .hm-ansof,:where(.look) .companion-msg-foot-btn,:where(.look) .companion-msg-system-link{position:relative} :where(.look) .hm-to:after,:where(.look) .hm-mv:after,:where(.look) .hm-st.is-link:after,:where(.look) .hm-ansof:after,:where(.look) .companion-msg-foot-btn:after,:where(.look) .companion-msg-system-link:after{content:"";position:absolute;inset:-11px -3px}:where(.look) .hm-to{overflow:visible}:where(.look) .hm-foot{min-height:32px}:where(.look) .hm-foot .companion-msg-foot-btn{min-height:28px} :where(.look) .hm-join,:where(.look) .hm-part{min-height:40px}:where(.look) .btn.xs{min-height:32px;position:relative}:where(.look) .btn.xs:after{content:"";position:absolute;inset:-6px 0}:where(.look) .hm-sw-main{min-height:44px}:where(.look) .companion-choice-pill{min-height:44px} :where(.look) .approval-acts .btn,:where(.look) .companion-failure-acts .btn{min-height:40px;padding-inline:18px}}
+@media (pointer:coarse){:where(.look) .host-chip,:where(.look) .act-line.work-head{position:relative}:where(.look) .host-chip:after{content:"";position:absolute;inset:-7px 0}:where(.look) .mob-gcluster{overflow:visible}:where(.look) .act-line.work-head{min-height:42px}:where(.look) .companion-orow-main{min-height:46px}:where(.look) .hm-awaylist .companion-orow{min-height:46px} :where(.look) .hm-go{min-height:26px;gap:2px 10px}:where(.look) .hm-to,:where(.look) .hm-mv,:where(.look) .hm-st.is-link,:where(.look) .hm-ansof,:where(.look) .companion-msg-foot-btn,:where(.look) .companion-msg-system-link{position:relative} :where(.look) .hm-to:after,:where(.look) .hm-mv:after,:where(.look) .hm-st.is-link:after,:where(.look) .hm-ansof:after,:where(.look) .companion-msg-foot-btn:after,:where(.look) .companion-msg-system-link:after{content:"";position:absolute;inset:-11px -3px}:where(.look) .hm-to{overflow:visible}:where(.look) .hm-foot{min-height:32px}:where(.look) .hm-foot .companion-msg-foot-btn{min-height:28px}:where(.look) .btn.xs{min-height:32px;position:relative}:where(.look) .btn.xs:after{content:"";position:absolute;inset:-6px 0}:where(.look) .hm-sw-main{min-height:44px}:where(.look) .companion-choice-pill{min-height:44px} :where(.look) .approval-acts .btn,:where(.look) .companion-failure-acts .btn{min-height:40px;padding-inline:18px}}
 :where(.look) .companion-vrow[data-shown=true] :is(.companion-msg-side-tools,.companion-msg-side-meta){display:flex!important;opacity:1!important;transform:none!important;pointer-events:auto!important}
 :where(.look) .pop.hm-menu{z-index:450}
 :where(.look) .toast-host{z-index:460}
@@ -2215,18 +2194,13 @@
 [data-look=prose]:where(.look, .look *) .hm-proc,[data-look=prose]:where(.look, .look *) .card.ask.approval-card,[data-look=prose]:where(.look, .look *) .companion-failure-card{max-width:100%}
 [data-look=prose]:where(.look, .look *) .companion-msg-overline{padding-left:0}
 [data-look=prose]:where(.look, .look *) .hm-c{font-weight:500}
-[data-look=prose]:where(.look, .look *) .hm-full{border-top:0;padding-top:0}
-:where(.look) .hm-veil{position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:var(--surface);color:var(--secondary);font-size:var(--text-body)}
-:where(.look) .hm-p-bar{display:flex;align-items:center;gap:14px;color:#fff;font:13px var(--font-ui)}
-:where(.look) .hm-p-bar button{all:unset;cursor:pointer;padding:6px 14px;border-radius:99px;background:#ffffff26}
-:where(.look) .hm-p-bar button:focus-visible{outline:2px solid #8ab4ff}
 @media (prefers-reduced-motion:reduce){:where(.look) .hm-fold,:where(.look) .hm-date,:where(.look) .hm-foot .i,:where(.look) .hm-away .i,:where(.look) .work-head .chv{transition:none!important}}
 :where(.look) .hm-proc[data-open=false]{margin-top:-8px}
 :where(.look) .companion-msg-companion-col .hm-proc{transition:grid-template-rows var(--motion-sheet,.3s) var(--ease-standard,ease),opacity var(--motion-surface,.2s) var(--ease-standard,ease),margin-top var(--motion-sheet,.3s) var(--ease-standard,ease)}
 :where(.look) .hm-menu .mi-icon-slot .ef{display:grid;place-items:center}
 :where(.look) .hm-menu .mi-icon-slot .ef-dot{width:7px;height:7px;border-radius:50%;background:var(--eff-c,var(--secondary))}
 :where(.look) .user-msg-clip{white-space:pre-wrap;overflow-wrap:anywhere}
-:where(.look) #hm-threads .has-kids .lbl .t:not(.hm-new){font-weight:400}
+:where(.look) #hm-threads .has-kids .lbl .t{font-weight:400}
 .look{--pd-red:#ff4d4a;--pd-orange:#ff9518;--pd-yellow:#f8c70a;--pd-green:#2cc558;--pd-blue:#1b8fff;--pd-purple:#c063f2;--pd-gray:#9b9da3}
 [data-appearance=dark]:where(.look, .look *){--pd-red:#ff5f57;--pd-orange:#ffa31c;--pd-yellow:#ffe11f;--pd-green:#2fe06c;--pd-blue:#22a3ff;--pd-purple:#e07dff;--pd-gray:#b6b4b1}
 :where(.look) .hm-pd{display:block;box-sizing:border-box;flex:none;width:11px;height:11px;border-radius:50%;border:1.5px solid transparent;background:var(--pd);background-clip:border-box;box-shadow:inset 0 0 0 .5px rgb(0 0 0/.12);transition:background-color .2s var(--ease-standard,ease),border-color .2s var(--ease-standard,ease)}

@@ -82,13 +82,6 @@ export async function openTree(page) {
   await bar(page).getByRole("button", { name: /对话$/ }).click(); // 有没看过的，名字前面带着几条
   await still(page);
 }
-/** 对话页的右栏平时收着；要看「等你和正在做」，按右上角那个键打开，开着就不动它。 */
-export async function openNow(page) {
-  const toggle = page.getByRole("button", { name: "等你和正在做", exact: true });
-  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("aside.rb")).not.toHaveAttribute("inert", "");
-}
 /** 看哪些、怎么分组、在哪儿找，都在「筛选和分组」这一张里。开着就不再点。 */
 export async function tools(page) {
   const pane = page.getByRole("dialog", { name: "筛选和分组", exact: true });
@@ -102,7 +95,7 @@ const shut = async (page) => {
   if (await pane.isVisible()) await page.keyboard.press("Escape");
   await expect(pane).toHaveCount(0);
 };
-const shown = (pane, name) => pane.getByRole("group", { name: "按状态筛选" }).getByRole("radio", { name: new RegExp("^" + name) });
+const shown = (pane, name) => pane.getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio", { name: new RegExp("^" + name) });
 /** 只看这一类：最近、进行中、等你、全部。 */
 export async function only(page, name) {
   const one = shown(await tools(page), name);

@@ -9,7 +9,7 @@ import { readProgress } from "@/api/waits";
 import { reconnectIfCut, useHubEvents } from "@/api/useEvents";
 import { FilePreview } from "@/components/preview/FilePreview";
 import { usePreviews, closePreview } from "@/components/preview/opened";
-import { LEFT_WIDTH, RIGHT_WIDTH, Seats, usePhone, useSeat } from "@/components/look/Look";
+import { LEFT_WIDTH, Seats, usePhone, useSeat } from "@/components/look/Look";
 import { Frame, handOver } from "@/components/shell/Frame";
 import { TreeFilter } from "@/components/shell/Tree";
 import type { Filter } from "@/components/shell/twigs";
@@ -43,13 +43,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const phone = usePhone();
   const treeFilter = useState<Filter>("recent");
   const [left, turnLeft] = useSeat("left", "900px");
-  const [seated, sit] = useState(false);
+  const [seated, sit] = useState("");
   // 右边开着文件时，「现在」那一栏先让开。
   const { page, open: previewing } = usePreviews();
-  const right = seated && !previewing;
+  const right = previewing ? "" : seated;
+  const nextRef = useRef<() => unknown>(() => {});
   const [slots, setSlots] = useState<{ right: HTMLElement | null; bar: HTMLElement | null }>({ right: null, bar: null });
   const onSlots = useMemo(() => ({ right: (right: HTMLElement | null) => setSlots((was) => ({ ...was, right })), bar: (bar: HTMLElement | null) => setSlots((was) => ({ ...was, bar })) }), []);
-  const seats = useMemo(() => ({ ...slots, sit, giveWay: previewing ? () => closePreview(page) : undefined }), [slots, previewing, page]);
+  const seats = useMemo(() => ({ ...slots, sit, giveWay: previewing ? () => closePreview(page) : undefined, next: ownerCount ? () => void nextRef.current() : undefined }), [slots, previewing, page, ownerCount]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useEffect(() => paletteOpens(() => setPaletteOpen(true)), []);
   const dark = useDark();
@@ -87,6 +88,8 @@ export function Shell({ children }: { children: ReactNode }) {
       if (pending.current === request) pending.current = null;
     }
   }, [navigate, pathname, refetch, desk]);
+
+  useEffect(() => { nextRef.current = nextConversation; });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -140,7 +143,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const due = ownerCount || unread;
   useEffect(() => { document.title = due ? `(${due}) Alex` : "Alex"; }, [due]);
 
-  const room = { "--sh-l": left ? LEFT_WIDTH : "0px", "--sh-r": right ? RIGHT_WIDTH : "0px" } as CSSProperties;
+  const room = { "--sh-l": left ? LEFT_WIDTH : "0px", "--sh-r": right || "0px" } as CSSProperties;
   return (
     <Seats value={seats}>
     <TreeFilter value={treeFilter}>

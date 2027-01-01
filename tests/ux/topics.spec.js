@@ -142,23 +142,22 @@ for (const width of [1440, 390])
     test("看得出它和哪几条是一件事，能拿出来、撤回，也能给这条改名", async ({ page, request, hubHome, site }) => {
       const id = await family(request, hubHome, site);
       await page.goto("/c/" + id.b);
-      const main = page.locator("main"), top = () => page.getByRole(small(page) ? "menuitem" : "button", { name: /和它是一件事的|这条对话归到哪件事/ });
+      const main = page.locator("main"), top = () => page.getByRole("menuitem", { name: /^整理这件事…/ });
       const about = async () => {
-        if (small(page)) await main.getByRole("button", { name: "更多", exact: true }).click();
+        await page.getByTitle("这条对话的更多操作").click();
         return top();
       };
-      await expect(await about()).toHaveAccessibleName("和它是一件事的：《整理值班手册》，3 条");
-      await expect(top()).toContainText("整理值班手册");
+      await expect(await about()).toContainText("《整理值班手册》，3 条");
       await top().click();
       await expect(page.getByRole("menu").last()).toContainText("《整理值班手册》 · 3 条");
       await still(page);
       await capture(page, "top");
       await pick(page, /^不是一件事/);
       await expect(page.locator(".toast")).toContainText("从《整理值班手册》里拿出来了，连同从它开出来的 1 条");
-      await expect(await about(), "现在它是另一件，连同从它开出来的那条").toHaveAccessibleName("和它是一件事的：《核对联系人》，2 条");
-      if (small(page)) await page.keyboard.press("Escape");
+      await expect(await about(), "现在它是另一件，连同从它开出来的那条").toContainText("《核对联系人》，2 条");
+      await page.keyboard.press("Escape");
       await page.locator(".toast").getByRole("button", { name: "撤回" }).click();
-      await expect(await about()).toHaveAccessibleName("和它是一件事的：《整理值班手册》，3 条");
+      await expect(await about()).toContainText("《整理值班手册》，3 条");
 
       await top().click();
       await pick(page, /^改名/);

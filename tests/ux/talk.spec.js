@@ -1,7 +1,7 @@
 import { asking } from "./asking.js";
 import { laptop } from "./device.js";
 import { test, expect, capture } from "./fixture.js";
-import { more, reach, talked, unfold, within } from "./home.js";
+import { more, reach, talked, unfold, within, info, changes } from "./home.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -286,18 +286,11 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       await post(request, "missions", { title, goal: title, thread_id });
       await page.goto("/c/" + thread_id);
       const phone = width === 390;
-      const name = page.locator(phone ? ".hm-mtop .mob-title-copy > b" : ".hm-bar > .hm-name");
+      // 桌面上名字在标签上，写不下就省略，指着看得到全部。
+      const name = phone ? page.locator(".hm-mtop .mob-title-copy > b") : page.locator(".tab[aria-selected=true]");
       const cut = () => name.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
       await expect(name).toHaveText(title);
-      expect(await cut(), "写全了").toBe(false);
-      if (!phone) {
-        const matter = page.getByRole("link", { name: "查看关联事项" });
-        await expect(matter).toHaveAttribute("title", title);
-        await expect(matter, "同名的不再写一遍").toHaveText("");
-        const x = async (el) => (await el.boundingBox()).x;
-        expect(await x(name)).toBeLessThan(await x(page.locator(".hm-on")));
-        expect(await x(page.locator(".hm-on"))).toBeLessThan(await x(matter));
-      }
+      if (phone) expect(await cut(), "写全了").toBe(false);
       for (const colorScheme of ["dark", "light"]) {
         await page.emulateMedia({ colorScheme });
         await page.reload();
@@ -316,7 +309,7 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
       });
       await page.reload();
       await expect(name).toContainText(title);
-      expect(await cut()).toBe(true);
+      if (phone) expect(await cut()).toBe(true);
       await expect(page.locator("[data-turn-answer]")).toContainText("第 40 条已经理好。");
       await capture(page, "title-long");
       if (phone) {
@@ -324,16 +317,12 @@ for (const [entry, width] of [["domain", 1440], ["local", 1440], ["domain", 390]
         const subtitle = await page.locator(".hm-mtop .mob-title-subrow").boundingBox();
         expect((await pane(page).boundingBox()).y, "滚动的正文从副标题下方开始").toBeGreaterThanOrEqual(subtitle.y + subtitle.height);
       } else {
-        await expect(name).toHaveAttribute("title", (await name.textContent()));
-        await expect(page.getByRole("link", { name: "查看关联事项" }), "名字不同就写出来").toContainText("提交之后");
-        await expect(page.locator(".hm-bar .hm-toks")).toContainText("缓存 96%");
-        expect(await page.locator(".hm-bar").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-        for (const label of [".hm-filed .ell", ".hm-toks .ell"]) {
-          const text = page.locator(".hm-bar " + label);
-          await expect(text).toBeVisible();
-          expect.soft(await text.evaluate(el => el.scrollWidth - el.clientWidth), label + " 写全").toBeLessThanOrEqual(1);
-        }
-        expect(await page.locator(".hm-on > .ell").evaluate((el) => el.scrollWidth - el.clientWidth), "让的是标题，设备名写全").toBeLessThanOrEqual(0);
+        const side = await info(page);
+        await expect(side.getByRole("link", { name: /^查看关联事项/ })).toContainText("提交之后");
+        await expect(side.getByRole("group", { name: "在哪做" })).toContainText("laptop");
+        await side.getByRole("button", { name: /^上下文/ }).click();
+        await expect(side).toContainText("96%");
+        expect(await side.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       device.leave();
@@ -427,15 +416,14 @@ for (const [entry, width] of [["domain", 1440], ["local", 390]])
       await expect(page.locator("[data-turn-answer]").last()).toContainText("标记打好了");
       if (width === 390) await expect(page.locator(".mob-title-btn")).toContainText(/账单换成口径二.*Claude Code · local/);
       else {
-        await expect(page.locator(".hm-on")).toHaveText("local");
+        await expect((await info(page)).getByRole("group", { name: "在哪做" })).toContainText("local");
         await expect(page.locator("[data-turn-executor]").last()).toHaveText(/Claude/);
       }
       const talk = page.getByRole("tab", { name: "对话" }), diff = page.locator("[data-tab-diff]");
-      await expect(diff).toHaveText(/代码改动\+\d+/);
-      await more(page, "关闭代码改动标签");
+      await changes(page);
+      await more(page, "关闭代码改动");
       await expect(diff).toHaveCount(0);
-      if (width === 1440) await expect(button(page, "打开代码改动标签")).toHaveText(/代码改动\+\d+/);
-      await more(page, width === 390 ? "代码改动" : "打开代码改动标签");
+      await more(page, /^代码改动\+\d+/);
       await expect(page.locator("[data-diff-tab-panel]")).toBeVisible();
       await expect(talk).not.toContainText("等你批准");
 

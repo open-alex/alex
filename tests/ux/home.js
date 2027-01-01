@@ -187,12 +187,32 @@ export const talked = (home, many, { after = false } = {}) => within(home, (db) 
   db.exec("COMMIT");
 });
 
-/** 对话上面那一行里的。桌面的按钮摆在外面，手机上收在「更多」里。 */
+/** 对这条对话能做的，收在「更多」里；桌面上终端单独摆着。 */
 export async function more(page, name) {
-  if (page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
-  // 底栏上也有一个「更多」，那是去别的页的。
-  await page.locator("main").getByRole("button", { name: "更多", exact: true }).click();
+  if (name === "终端接管" && page.viewportSize().width >= 768) return page.getByRole("button", { name, exact: true }).click();
+  await page.getByTitle("这条对话的更多操作").first().click();
   await page.getByRole("menuitem", { name }).click();
+}
+/** 对话旁边的资料：桌面是右栏，没开就打开；手机从下面拉上来。 */
+export async function info(page) {
+  if (page.viewportSize().width < 768) {
+    const sheet = page.getByRole("dialog", { name: "资料", exact: true });
+    if (!(await sheet.isVisible())) await page.locator("main").getByRole("button", { name: "资料", exact: true }).click();
+    await expect(sheet).toBeVisible();
+    return sheet;
+  }
+  const side = page.locator('.rb[aria-label="资料"]'), turn = page.locator("[data-act=toggle-right]");
+  await expect(turn).toBeVisible();
+  if ((await turn.getAttribute("aria-pressed")) !== "true") await turn.click();
+  await expect(side.getByRole("group").first()).toBeVisible();
+  return side;
+}
+/** 看这条对话改了什么：已经开着就切过去，没开就从资料里点「看全部」。 */
+export async function changes(page) {
+  const tab = page.locator("[data-tab-diff]");
+  if (await tab.count()) await tab.click();
+  else await (await info(page)).getByRole("button", { name: "看全部", exact: true }).click();
+  await expect(page.locator("[data-diff-tab-panel]")).toBeVisible();
 }
 
 /** 转到终端要先答一句。空闲、命令自己会告诉 Hub 的那种不停对话，只给命令，不走这里。 */

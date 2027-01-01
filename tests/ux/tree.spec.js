@@ -429,7 +429,7 @@ test.describe("对话状态与项目顺序", () => {
     ] });
     await page.goto("/");
     await openTree(page);
-    await expect((await tools(page)).getByRole("group", { name: "按状态筛选" }).getByRole("radio")).toHaveText(["最近", "进行中4", "等你5", "全部"]);
+    await expect((await tools(page)).getByRole("radiogroup", { name: "按状态筛选" }).getByRole("radio")).toHaveText(["最近", "进行中4", "等你5", "全部"]);
     await chosenIs(page, "最近");
     await only(page, "进行中");
     await chosenIs(page, "进行中");

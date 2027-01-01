@@ -1,6 +1,6 @@
 import { test, expect, capture, stopLearning } from "./fixture.js";
 import { connect, pair } from "./device.js";
-import { runBy } from "./home.js";
+import { runBy, info } from "./home.js";
 
 // What the owner reads about usage. The device below says what Claude Code and
 // Antigravity say: totals of the whole conversation, again after every turn.
@@ -14,7 +14,12 @@ async function runs(page) {
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const box = (page) => page.locator("main textarea:visible");
-const foot = (page) => page.getByTitle("查看可观测", { exact: true });
+/** 资料里的「上下文」，摊开来看。 */
+const usedBy = async (page) => {
+  const side = await info(page), part = side.getByRole("button", { name: /^上下文/ });
+  if ((await part.getAttribute("aria-expanded")) !== "true") await part.click();
+  return part.locator("..");
+};
 
 let office, answers;
 test.beforeEach(async ({ site, request }) => {
@@ -59,10 +64,8 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
   const claude = { model: "claude-opus-5-6", prefix_reused: true, context_window: 1_000_000 };
   await turn(page, "看一下 README", { ...claude, input_tokens: 2, cached_tokens: 27_139, cache_write: 1081, output_tokens: 4, cost_usd: 0.09555, context_tokens: 28_222 });
   await turn(page, "再看一遍", { ...claude, input_tokens: 8, cached_tokens: 85_526, cache_write: 547, output_tokens: 114, cost_usd: 0.1177022, context_tokens: 28_769 });
-  await expect(foot(page)).toHaveText("114.4K tok · 缓存 99% · 估 $0.12");
-  await page.locator("[data-context-ring] button").first().click();
-  const context = page.locator("[data-context-popover]");
-  await expect(context).toContainText("已用 28.8K，上限 1.00M（3%）");
+  let context = await usedBy(page);
+  for (const words of ["用了 3%", "已用 28.8K，上限 1.00M", "114.4K", "99%", "$0.12"]) await expect(context).toContainText(words);
   await expect(context).not.toContainText("压缩");
   await widths(page, "context");
   await page.keyboard.press("Escape");
@@ -70,8 +73,9 @@ test("对话底部每一轮只算一次，换了执行器两家都在；上下�
   await runBy(page, { on: "office", by: "Antigravity" });
   await turn(page, "换个执行器看", { input_tokens: 2000, output_tokens: 100 });
   await turn(page, "再看最后一段", { input_tokens: 2500, cached_tokens: 1500, output_tokens: 200 });
-  await expect(foot(page)).toHaveText("118.6K tok · 缓存 97% · 估 $0.12 · 费用已报 2/4 条");
-  await expect(page.locator("[data-context-ring]")).toHaveCount(0);
+  context = await usedBy(page);
+  for (const words of ["118.6K", "97%", "$0.12", "费用已报 2/4 条"]) await expect(context).toContainText(words);
+  await expect(context, "没报上限的不写用了几成").not.toContainText("上限");
   await widths(page, "both");
 });
 

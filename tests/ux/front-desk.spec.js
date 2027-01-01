@@ -329,7 +329,7 @@ test.describe("主会话只有首页一个入口", () => {
     await expect(doing.locator("[data-steps]")).toContainText("git status");
     await expect(doing.locator("[data-task-card]")).toHaveCount(0);
     await capture(page, "desk-doing");
-    const trace = page.locator("[data-worktree-drawer]");
+    const trace = page.getByRole("dialog", { name: "这一轮的过程" });
     await answers(page, "检查完成").locator("[data-f=proc]").click({ timeout: 14000 });
     expect((await deskOf(page)).thread_id).toBe(thread);
     await expect(page.locator("[data-timeline] [data-task-card], [data-timeline] [data-report]")).toHaveCount(0);
@@ -338,7 +338,7 @@ test.describe("主会话只有首页一个入口", () => {
     await expect(trace.locator("[data-steps]")).toContainText("git status");
     await expect(trace.locator("[data-steps]")).toContainText("go test ./...");
     await capture(page, "desk-process");
-    await button(trace, "关闭右侧面板").click();
+    await button(trace, "关闭").click();
     await button(page, "主会话").click();
     await page.locator("[data-perm-trigger]:visible").click();
     await page.locator('[data-perm-option="default"]').click();

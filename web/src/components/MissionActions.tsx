@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { Plus } from "lucide-react";
 import { api, type ThreadInfo } from "@/api/client";
+import type { Tone } from "@/components/kit/parts";
 import { Button } from "@/components/affect/button-clean";
 import { Dialog } from "@/components/affect/dialog-clean";
 import { TextArea } from "@/components/affect/text-area-clean";
@@ -145,6 +146,7 @@ export function NewMission({
     </Dialog>
   );
 }
+const TONES: Record<string, Tone> = { owner: "warn", interrupted: "bad", failed: "bad", blocked: "bad", doing: "live", completed: "good", replied: "good" };
 /** 一条对话归在哪件事里：归了就是去那件事的地址，没归就能打开挑一件的窗口。 */
 export function useThreadMission(thread?: ThreadInfo) {
   const [mode, setMode] = useState<"link" | "new" | null>(null);
@@ -212,9 +214,13 @@ export function useThreadMission(thread?: ThreadInfo) {
       </Dialog>
     </>
   );
+  const shown = current && missionDisplay(current, progress);
   return {
     href: thread?.MissionID && "/missions/" + thread.MissionID,
-    title: current ? missionDisplay(current, progress).title : t`查看事项`,
+    title: shown?.title ?? t`查看事项`,
+    label: shown?.label,
+    /** How it is drawn, see Mark in components/kit/parts. */
+    tone: TONES[shown?.state ?? ""] ?? "calm",
     open: () => {
       link.reset();
       setMode("link");

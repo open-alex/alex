@@ -1,11 +1,13 @@
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { showAll, openNow, openTree, sample, thread, threads, counts } from "./sidebar.js";
+import { more } from "./home.js";
+import { showAll, openTree, sample, thread, threads, counts } from "./sidebar.js";
 
-// 四条界面意见：左栏只给待本人处理的状态加醒目标记，对话页的右栏平时收着；结论在前、做完的分工收成一行；
+// 四条界面意见：左栏只给待本人处理的状态加醒目标记，总台和对话的右栏各记各的；结论在前、做完的分工收成一行；
 // 三个分支以上用紧凑的列表，图放进详情；输入框固定在底部，只换作用。
 test.use({ entry: "domain" });
 
 const toggle = (page) => page.getByRole("button", { name: "等你和正在做", exact: true });
+const about = (page) => page.locator("[data-act=toggle-right]").and(page.getByRole("button", { name: "资料", exact: true }));
 const tree = (page) => page.getByRole("tree", { name: "对话", exact: true });
 const node = (page, key) => page.locator(`#hm-threads [data-node="${key}"]`);
 
@@ -71,33 +73,29 @@ test.describe("左栏状态可扫读，只有要本人处理的才醒目", () =>
   });
 });
 
-test.describe("对话页的右栏平时收着", () => {
-  test("没动过时对话页收着，别的页照旧；开过的记在这个浏览器里", async ({ page }) => {
+test.describe("总台和对话各有各的右栏", () => {
+  test("窗口够宽就开着，总台列等你的，对话列它的资料；各自收着还是开着，记在这个浏览器里", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await expect(toggle(page), "总台的右栏照旧开着").toHaveAttribute("aria-pressed", "true");
+    await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
     await page.goto("/c");
-    await expect(toggle(page), "对话页的右栏平时收着").toHaveAttribute("aria-pressed", "false");
+    await expect(about(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("aside.rb")).toContainText("说了第一句，这里就有它的资料。");
+    await capture(page, "opened");
+    await about(page).click();
     await expect(page.locator("aside.rb")).toHaveAttribute("inert", "");
     await capture(page, "shut");
-    await openNow(page);
-    await capture(page, "opened");
     await page.reload();
-    await expect(toggle(page), "自己开过的，刷新后还开着").toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "关闭右侧栏" }).click();
-    await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
-    await page.reload();
-    await expect(toggle(page), "自己收起的，刷新后还收着").toHaveAttribute("aria-pressed", "false");
+    await expect(about(page), "自己收起的，刷新后还收着").toHaveAttribute("aria-pressed", "false");
     await page.goto("/");
-    await expect(toggle(page), "收起是对所有页的选择").toHaveAttribute("aria-pressed", "false");
+    await expect(toggle(page), "总台那一栏不受影响").toHaveAttribute("aria-pressed", "true");
   });
 
-  test("收着的时候，等本人处理的件数写在按钮上", async ({ page, request }) => {
+  test("在对话里，等本人处理的件数写在菜单上", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await say0(page, "检查提交 [FAKE:APPROVAL]");
     await expect(page.locator("[data-approval-card]")).toBeVisible();
-    await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
-    await expect(toggle(page).locator(".hm-count")).toHaveText("1");
+    await expect(page.locator(".hm-nav [data-owner-count]")).toHaveText("1");
     await expect.poll(async () => (await (await request.get("/api/v1/status")).json()).pending_approvals).toBe(1);
   });
 });
@@ -191,7 +189,7 @@ test.describe("三个分支以上用列表，图放进详情", () => {
     }
     expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth), "不横向撑出去").toBeLessThanOrEqual(1);
     await capture(page, "list-" + width);
-    await list.getByRole("button", { name: "查看流程图", exact: true }).click();
+    await more(page, "流程图");
     const dialog = page.getByRole("dialog", { name: "流程图", exact: true });
     await settledPanel(dialog);
     await expect(dialog.locator('[data-flow-part]')).toHaveCount(3);

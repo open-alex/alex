@@ -226,15 +226,12 @@
 }
 .look .companion-talk-stage.graphite-page .composer {
   --composer-halo: none;
-  --glass-composer: var(--card);
-  --stage-border: var(--border-strong);
-  border-radius: 16px;
+  --glass-composer: var(--skin-raise);
+  --stage-border: var(--skin-rule);
+  border-radius: 12px;
 }
-.look .companion-talk-stage.graphite-page .composer:focus-within:not([data-bypass]) {
+.look .companion-talk-stage.graphite-page .composer:focus-within {
   --composer-border: color-mix(in srgb, var(--focus) 62%, var(--border));
-}
-.look .companion-talk-stage.graphite-page .composer[data-bypass] {
-  --composer-border: color-mix(in srgb, var(--status-error) 60%, var(--border));
 }
 .look .companion-talk-stage.graphite-page .composer .chip { border-radius: 7px; }
 .look .companion-talk-stage.graphite-page .composer .send {
