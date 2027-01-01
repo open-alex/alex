@@ -502,24 +502,6 @@ func TestAGoalGoesPastADeviceThatIsAway(t *testing.T) {
 			})
 		}
 	}
-	t.Run("自动接力", func(t *testing.T) {
-		h := newTestHub(t)
-		addTestCollaborator(t, h)
-		mac, mini := newStopDevice(t, h, "mac"), newStopDevice(t, h, "mini")
-		mid := newGoal(t, h, "登录页上线", viaLocal)
-		if w := webCall(t, h, "POST", "/api/v1/missions/"+string(mid)+"/advance", map[string]any{"revision": 1, "node": "nod_mac", "harness": "cc", "cwd": "/work/other", "steps": 3, "request_id": "r1"}, viaLocal); w.Code/100 != 2 {
-			t.Fatalf("%d %s", w.Code, w.Body)
-		}
-		step := mac.dispatched(1)
-		tellGoal(t, h, mid, map[string]any{"instruction": "看看进度", "node": "mini", "harness": "cc"}, programs["协作者"])
-		mac.ran(step, `{"action":"work","task":"改标题","check":"标题变短"}`)
-		mini.dispatched(1)
-		mini.drop()
-		h.drainPendingMissions(t.Context())
-		if next := mac.dispatched(2); !strings.Contains(next.UserPrompt, "改标题") {
-			t.Fatalf("%q", next.UserPrompt)
-		}
-	})
 	for who, via := range map[string]func(*http.Request){"别人": programs["协作者"], "本人": viaLocal} {
 		t.Run(who+"排着的话在等那台设备", func(t *testing.T) {
 			h := newTestHub(t)

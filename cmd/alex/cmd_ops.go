@@ -223,51 +223,9 @@ func runThreadCmd(ctx context.Context, cfg appConfig, args []string) error {
 
 func runMissionCmd(ctx context.Context, cfg appConfig, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: alex mission <create|show|revise|advance|progress|pause>")
+		return fmt.Errorf("usage: alex mission <create|show|revise|progress>")
 	}
 	switch args[0] {
-	case "advance", "pause":
-		fs := flag.NewFlagSet("mission "+args[0], flag.ContinueOnError)
-		var req hub.AdvanceRequest
-		var harness string
-		if args[0] == "advance" {
-			fs.StringVar(&req.Node, "node", "local", "target node")
-			fs.StringVar(&harness, "harness", "codex", "codex or cc")
-			fs.StringVar(&req.CWD, "cwd", "", "absolute path on the selected node")
-			fs.IntVar(&req.Steps, "steps", 2, "maximum work steps (1-10), each followed by a read-only review")
-			fs.StringVar(&req.Note, "note", "", "owner decision or correction")
-			fs.IntVar(&req.Revision, "revision", 0, "expected goal revision (default: current)")
-			fs.StringVar(&req.RequestID, "request-id", "", "stable id for retries")
-		}
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		if fs.NArg() != 1 || strings.ContainsAny(fs.Arg(0), "/?#") {
-			return fmt.Errorf("expected one mission id")
-		}
-		base := cfg.HubURL + "/api/v1/missions/" + url.PathEscape(fs.Arg(0))
-		if args[0] == "advance" {
-			req.Harness = domain.HarnessKind(harness)
-			if req.CWD == "" {
-				return fmt.Errorf("请用 --cwd 指定节点上的绝对目录")
-			}
-			if req.RequestID == "" {
-				req.RequestID = domain.NewID("advance")
-			}
-			if req.Revision == 0 {
-				var current struct{ Mission domain.Mission }
-				if err := httpDoJSON(ctx, http.MethodGet, base, nil, &current); err != nil {
-					return err
-				}
-				req.Revision = current.Mission.CurrentRevisionNo
-			}
-		}
-		var result map[string]any
-		if err := requestJSON(ctx, http.MethodPost, base+"/"+args[0], req, &result, true); err != nil {
-			return fmt.Errorf("%w (request_id=%s)", err, req.RequestID)
-		}
-		printJSON(result)
-		return nil
 	case "create":
 		fs := flag.NewFlagSet("mission create", flag.ContinueOnError)
 		title := fs.String("title", "", "mission title")
@@ -330,14 +288,8 @@ func runMissionCmd(ctx context.Context, cfg appConfig, args []string) error {
 			fmt.Println("执行历史")
 		}
 		for _, item := range result.Mailbox {
-			details := []string{item.Result, item.Error}
-			if a := item.Advance; a != nil {
-				fmt.Printf("rev.%d  %s  %s", a.Revision, a.State, item.Instruction)
-				details = []string{a.Summary, a.Evidence, item.Error}
-			} else {
-				fmt.Printf("手动  %s  %s", item.Status, item.Instruction)
-			}
-			for _, v := range details {
+			fmt.Printf("手动  %s  %s", item.Status, item.Instruction)
+			for _, v := range []string{item.Result, item.Error} {
 				if v != "" {
 					fmt.Printf("  %s", v)
 				}

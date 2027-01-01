@@ -154,7 +154,7 @@ type MailboxItem = NonNullable<MissionDetail["mailbox"]>[number];
 
 /** Sent back by the Hub because the independent check did not pass. */
 export const isRepair = (item?: MailboxItem) =>
-  item?.author_id === "coordinator" && !item.advance;
+  item?.author_id === "coordinator";
 
 export const instructionSummary = (item: MailboxItem) =>
   isRepair(item)

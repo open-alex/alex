@@ -442,27 +442,10 @@ func (h *Hub) dispatchNextMissionItemLocked(ctx context.Context, missionID domai
 	case webItem == claimed.ID:
 		sendReq.ownerBinding, sendReq.saidAt = webOwner, "web"
 	case claimed.AuthorID == "condition": // see inHisName
-	case claimed.OwnerEntry != "" || sendReq.by.Name == itself && claimed.Advance == nil:
+	case claimed.OwnerEntry != "" || sendReq.by.Name == itself:
 		sendReq.ownerBinding, sendReq.saidAt = whoseConversation(ctx, h, claimed.ThreadID)
 	}
-	var sendRes SendResult
-	var sendErr error
-	if a := claimed.Advance; a != nil {
-		if a.Phase != "work" {
-			sendReq.PermissionMode, sendReq.settles = domain.PermPlan, true
-		}
-		items, e := h.store.ListMissionMailbox(ctx, missionID)
-		if e != nil {
-			sendErr = e
-		} else if len(revs) == 0 || revs[len(revs)-1].RevisionNo != a.Revision {
-			sendErr = say.Errorf("目标已变化，请核对")
-		} else {
-			sendReq.modelPrompt = advancePrompt(revs[len(revs)-1], *claimed, items)
-		}
-	}
-	if sendErr == nil {
-		sendRes, sendErr = dispatch(ctx, sendReq)
-	}
+	sendRes, sendErr := dispatch(ctx, sendReq)
 	if sendErr != nil {
 		h.mu.Lock()
 		delete(h.missionDispatching, missionID)
@@ -674,11 +657,9 @@ func canTake(ctx context.Context, h *Hub, it store.MissionMailboxItem) error {
 			}
 		}
 	}
-	mode := domain.PermPlan
+	mode := stepTier(ctx, h, it)
 	if it.OwnerEntry != "" {
 		mode = tierOf(ctx, h, req)
-	} else if it.Advance == nil || it.Advance.Phase == "work" {
-		mode = stepTier(ctx, h, it)
 	}
 	return firstFit(ctx, h, &req, func() error {
 		among, err := placeTurn(ctx, h, &req)

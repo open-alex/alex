@@ -45,91 +45,6 @@ func (h *Hub) canReview(ctx context.Context, m domain.Mission, it store.MissionM
 	return err == nil && h.localProfileAllowed(ctx, th) && h.store.CanReview(ctx, m.ID, m.CurrentRevisionNo, it)
 }
 
-type taskSession struct {
-	ThreadID  domain.ThreadID    `json:"thread_id"`
-	SessionID domain.SessionID   `json:"session_id"`
-	Harness   domain.HarnessKind `json:"harness,omitempty"`
-	NodeID    domain.NodeID      `json:"node_id,omitempty"`
-	Model     string             `json:"model,omitempty"`
-	ReplyID   domain.MessageID   `json:"reply_id,omitempty"`
-	SourceID  domain.MessageID   `json:"source_id,omitempty"`
-}
-
-// An advance creates the task before dispatch and fills in its report only
-// after settlement. Use the exact work receipt, never the thread's latest
-// session or an arbitrary transcript reference. A withdrawn reply invalidates
-// the link, unlike a stopped turn which never had a reply.
-func (h *Hub) taskSessions(ctx context.Context, mid domain.MissionID, tasks []domain.Task, mailbox []store.MissionMailboxItem) map[domain.TaskID]taskSession {
-	rows, err := h.store.Reader().QueryContext(ctx, `
-SELECT t.id, th.id, s.id, s.harness, s.node_id, s.model, coalesce(r.id,''), m.id, c.trust_domain,
- i.id, m.recalled OR coalesce(r.recalled,0)
-FROM instructions i
-JOIN instructions a ON a.id=json_extract(i.item,'$.advance.run') AND a.mission_id=i.mission_id
- AND a.source='mission' AND json_extract(a.item,'$.advance.phase')='review'
- AND json_extract(a.item,'$.author_id')='owner' AND coalesce(json_extract(a.item,'$.others'),0)=0
- AND json_extract(a.item,'$.advance.revision')=json_extract(i.item,'$.advance.revision')
-JOIN tasks t ON t.mission_id=i.mission_id AND t.id=json_extract(i.item,'$.advance.task_id')
- AND t.title=json_extract(i.item,'$.instruction') AND t.acceptance_criteria=json_extract(i.item,'$.advance.check')
-JOIN threads th ON th.mission_id=t.mission_id AND th.id=json_extract(i.item,'$.thread_id')
- AND th.archived_at='' AND (t.thread_id='' OR t.thread_id=th.id)
-JOIN chats c ON c.id=th.chat_id AND c.channel='mission' AND c.external_chat_id='mission-'||t.mission_id
-JOIN sessions s ON s.thread_id=th.id AND s.id=i.session_id AND s.node_id=i.node_id
- AND (t.owner_node_id='' OR t.owner_node_id=s.node_id)
-JOIN messages m ON m.id=json_extract(i.item,'$.input_message_id') AND m.thread_id=th.id AND m.chat_id=c.id
- AND m.sender_type='user' AND m.sender_id='mission' AND (m.content=t.title OR (m.recalled=1 AND m.content=''))
- AND (m.session_id='' OR m.session_id=s.id)
-LEFT JOIN messages r ON r.id=json_extract(i.item,'$.reply_message_id') AND r.thread_id=th.id
- AND r.session_id=s.id AND r.sender_type='assistant' AND (r.recalled=1 OR (r.unfinished=0 AND r.truncated=0))
-WHERE i.source='mission' AND i.mission_id=? AND i.mission_id=json_extract(i.item,'$.mission_id')
- AND i.id=json_extract(i.item,'$.id') AND i.id=json_extract(i.item,'$.command_id') AND i.delivery<>''
- AND json_extract(i.item,'$.advance.phase')='work' AND json_extract(i.item,'$.author_id')='coordinator'
- AND coalesce(json_extract(i.item,'$.others'),0)=0
- AND ((r.id=t.transcript_ref AND i.status IN ('done','failed')) OR
-      (json_extract(i.item,'$.reply_message_id') IS NULL AND t.transcript_ref='' AND i.status<>'done'))
- AND NOT EXISTS (SELECT 1 FROM system_state WHERE key='history-thread:'||th.id)
-GROUP BY t.id HAVING count(*)=1`, mid)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-	out := make(map[domain.TaskID]taskSession)
-	withdrawn := make(map[domain.TaskID]string)
-	for rows.Next() {
-		var id domain.TaskID
-		var s taskSession
-		var trust, instruction string
-		var recalled bool
-		if rows.Scan(&id, &s.ThreadID, &s.SessionID, &s.Harness, &s.NodeID, &s.Model, &s.ReplyID, &s.SourceID, &trust, &instruction, &recalled) != nil {
-			return nil
-		}
-		if recalled {
-			withdrawn[id] = instruction
-		} else if !domain.IsExternalTrustDomain(trust) {
-			out[id] = s
-		}
-	}
-	if rows.Err() != nil {
-		return nil
-	}
-	// Suppress only the copies made by the withdrawn work receipt in this
-	// response. A missing link alone says nothing about an older report.
-	if len(withdrawn) > 0 {
-		for i := range tasks {
-			if _, ok := withdrawn[tasks[i].ID]; ok {
-				tasks[i].ReportSummary = ""
-			}
-		}
-		for i := range mailbox {
-			it := &mailbox[i]
-			if a := it.Advance; a != nil && it.ID != "" && withdrawn[a.TaskID] == it.ID {
-				a.Summary, a.Evidence = "", ""
-				it.Result, it.ResultIncomplete = "", false
-			}
-		}
-	}
-	return out
-}
-
 func missionHandlers(h *Hub, mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/missions", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -229,10 +144,6 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			h.controlMission(w, r, mid, parts[1])
 			return
 		}
-		if len(parts) == 2 && (parts[1] == "advance" || parts[1] == "pause") && r.Method == http.MethodPost {
-			h.advanceMission(w, r, mid, parts[1])
-			return
-		}
 		if len(parts) == 2 && parts[1] == "pursuit" && r.Method == http.MethodPost {
 			steerPursuit(h, w, r, mid)
 			return
@@ -267,15 +178,11 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				return
 			}
 			var latest string
-			var sessions map[domain.TaskID]taskSession
 			if h.ownerWorkspace(r) && len(mailbox) > 0 {
 				for i, it := range mailbox {
 					if it.ReplyID != "" {
 						mailbox[i].Result, mailbox[i].ResultIncomplete = h.store.MissionReplyPreview(r.Context(), it)
 					}
-				}
-				if len(tasks) > 0 {
-					sessions = h.taskSessions(r.Context(), mid, tasks, mailbox)
 				}
 				it := mailbox[len(mailbox)-1]
 				latest = it.Result
@@ -286,9 +193,6 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 				}
 			}
 			mailbox = displayRounds(mailbox, h.ownerWorkspace(r))
-			if !h.ownerWorkspace(r) {
-				redactAdvance(mailbox, tasks)
-			}
 			failures, _ := h.store.GetMissionFailureCount(r.Context(), mid)
 			// Fail closed: an unreadable receipt leaves the mission unverified
 			// rather than hiding the rest of its detail.
@@ -315,9 +219,6 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 					deviceLog.Printf("mission reports: %v", e)
 				} else if views[mid] != nil {
 					out["standards"] = views[mid]
-				}
-				if len(sessions) > 0 {
-					out["task_sessions"] = sessions
 				}
 				if seen := pursuitForOwner(r.Context(), h, m); seen != nil {
 					out["pursuit"] = seen

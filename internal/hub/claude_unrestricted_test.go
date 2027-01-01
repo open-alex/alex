@@ -176,8 +176,7 @@ func goesOnAfter(t *testing.T, lets bool, want ...string) {
 	s.wantStarts(want...)
 }
 
-// The word is for him and for what Alex does for him. Nobody else gets more by it,
-// and neither does the step that only settles what a goal does next.
+// The word is for him and for what Alex does for him. Nobody else gets more by it.
 func TestForWhomClaudeIsNotRestricted(t *testing.T) {
 	s := newLimitedSite(t)
 	s.lets(true)
@@ -227,7 +226,6 @@ func TestForWhomClaudeIsNotRestricted(t *testing.T) {
 		{"a model that carries out what may not be his", "held-default", turn(SendRequest{by: speaker{Name: "model", Helps: true}, PermissionMode: domain.PermAuto})},
 		{"any other model", "held-default", turn(SendRequest{by: speaker{Name: "model", Proved: true}, PermissionMode: domain.PermAuto})},
 		{"nobody known", "held-default", turn(SendRequest{PermissionMode: domain.PermAuto})},
-		{"the next step of a goal", "held-plan", turn(SendRequest{by: speaker{Name: itself, Proved: true}, settles: true, PermissionMode: domain.PermPlan})},
 	})
 	w := webCall(t, h, "POST", "/api/v1/chat/send", map[string]any{"prompt": "看看", "harness": "cc", "node": "mac", "cwd": ".", "permission_mode": "bypass", "confirmed": true}, viaLocal)
 	if w.Code < 400 || !strings.Contains(w.Body.String(), "限定了目录，不能用「完全放开」") {
@@ -260,22 +258,8 @@ func viaCommand(r *http.Request) {
 	r.Header.Set(fromTheCommandLine, "1")
 }
 
-// decides has the stand-in answer as a goal wants it: whoever only looks says what is
-// to be done, and whoever does it says that it is.
-func (s *limitedSite) decides() {
-	s.Helper()
-	program := strings.Replace(claudeAtHome, `echo '{"type":"result","is_error":false,"result":"记下了"}'`, `case $mode in
-plan) echo '{"type":"result","is_error":false,"result":"{\"action\":\"work\",\"task\":\"改标题\",\"check\":\"标题变了\"}"}' ;;
-*) echo '{"type":"result","is_error":false,"result":"{\"action\":\"passed\",\"summary\":\"改好了\",\"evidence\":\"cat title\"}"}' ;;
-esac`, 1)
-	if err := testprog.WriteFile(filepath.Join(s.dir, "claude"), []byte(strings.ReplaceAll(program, "DIR", s.dir)), 0o700); err != nil {
-		s.Fatal(err)
-	}
-}
-
 // A goal goes on in the owner's name, whoever pushes it. That is not enough for Claude
-// to work as it likes: the push has to come from his page. What only settles the next
-// step is held in any case.
+// to work as it likes: the push has to come from his page.
 func TestAGoalFreesClaudeOnlyWhenPushedOnThePage(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -289,7 +273,6 @@ func TestAGoalFreesClaudeOnlyWhenPushedOnThePage(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := newLimitedSite(t)
 			s.lets(true)
-			s.decides()
 			h := s.hub.Load()
 			starts := func(want ...string) {
 				t.Helper()
@@ -300,11 +283,6 @@ func TestAGoalFreesClaudeOnlyWhenPushedOnThePage(t *testing.T) {
 				t.Fatalf("%d %s", code, body)
 			}
 			starts(c.work)
-			body := AdvanceRequest{Revision: 1, RequestID: "r1", Node: "mac", Harness: domain.HarnessCC, CWD: s.grant.Work, Steps: 2}
-			if w := webCall(t, h, "POST", "/api/v1/missions/"+string(newGoal(t, h, "标题改好", c.via))+"/advance", body, c.via); w.Code != http.StatusAccepted {
-				t.Fatalf("%d %s", w.Code, w.Body)
-			}
-			starts(c.work, "held-plan", c.work, "held-plan", c.work, "held-plan") // two steps, each settled before, and a last look
 		})
 	}
 }

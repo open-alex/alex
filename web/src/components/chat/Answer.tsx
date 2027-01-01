@@ -22,7 +22,7 @@ export const Who = ({ harness, label }: Executor) => (
 );
 
 /** Alex 在这条对话里写的一段，正文占满阅读栏，过程在结论前面。首页那一行的结论也是这段话。 */
-export function Answer({ id, turn = id, at, ended, text, report, steps, active, going = false, fresh, reading, files, half, truncated, last, session, executor, onQuote, onBranch, onOpenDiff }: {
+export function Answer({ id, turn = id, at, ended, text, steps, active, going = false, fresh, reading, files, half, truncated, last, session, executor, onQuote, onBranch, onOpenDiff }: {
   id: string;
   /** 正在做的时候他把过程收起或者摊开了，写完换成这一条还是那样。 */
   turn?: string;
@@ -30,7 +30,6 @@ export function Answer({ id, turn = id, at, ended, text, report, steps, active, 
   /** 这段话是什么时候写完的，算用时。 */
   ended?: string;
   text: string;
-  report?: { summary: string; evidence: string };
   steps: ToolRunSummary[];
   /** 后面还在做，这几步里有还没做完的。 */
   active: boolean;
@@ -55,7 +54,7 @@ export function Answer({ id, turn = id, at, ended, text, report, steps, active, 
   const worked = hasProcess(steps), incomplete = half || truncated;
   const { groups, final } = turnParts(steps, text, false);
   const whole = worked ? { text: final, session_id: session, incomplete } : { text, tool_runs: steps, session_id: session, incomplete };
-  const alone = !report && !hasWords(whole);
+  const alone = !hasWords(whole);
   const { open, picked, pick } = useWorkOpen(turn, { going, fresh, bare: alone && groups.some((g) => g.text), reading });
   // The history can arrive well after the fold opens. Keep it in the
   // heading only when it describes this same executor, not a handoff.
@@ -70,10 +69,7 @@ export function Answer({ id, turn = id, at, ended, text, report, steps, active, 
           source={who && <div className="ax-trace-source">{who}{same && open && <Ran {...ran} inline />}</div>} after={ran && !same && <Ran {...ran} />} />
       )}
       below={<><Files files={files} />{!worked && unfinished && <div className="hm-foot">{unfinished}</div>}</>}>
-      {report ? <div data-turn-answer className="ax-run-report">
-        <p dir="auto">{report.summary}</p>
-        <p dir="auto"><span>{t`依据`}</span>{report.evidence}</p>
-      </div> : <Words whole={whole} />}
+      <Words whole={whole} />
     </Reply>
   );
 }

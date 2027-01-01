@@ -247,8 +247,3 @@ func (s *Store) ChoiceShown(ctx context.Context, id string) error {
 	_, err := s.writer.ExecContext(ctx, `UPDATE owner_choices SET shown=1 WHERE id=? AND state<>'open'`, id)
 	return err
 }
-
-// EndGoalChoices does the same as EndChoice for all conversations of a goal.
-func (s *Store) EndGoalChoices(ctx context.Context, mid domain.MissionID, state ChoiceState, at time.Time) (bool, error) {
-	return changed(s.writer.ExecContext(ctx, `UPDATE owner_choices SET state=?, ended_at=? WHERE state='open' AND thread_id IN (SELECT id FROM threads WHERE mission_id=?)`, state, timeText(at), mid))
-}

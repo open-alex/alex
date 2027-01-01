@@ -445,7 +445,7 @@ func afterRestart(ctx context.Context, h *Hub, d store.Delivery, th domain.Threa
 	}
 	by := "" // and in the home that was set up for it, if there was one
 	if !managed(ctx, h, sess.ID) {
-		by = vouched(worksFor(ctx, h, sess), false)
+		by = vouched(worksFor(ctx, h, sess))
 	}
 	if sess.PermissionMode == domain.PermBypass { // the device may have taken that back since
 		if n, err := h.store.GetNode(ctx, sess.NodeID); err != nil || !h.acceptsFull(n, sess.Harness, by) {

@@ -3156,7 +3156,6 @@ msgid "会话清单"
 msgstr "会话清单"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/settings/personal.tsx
 msgid "会话编号"
 msgstr "会话编号"
@@ -3595,7 +3594,6 @@ msgstr "例如：日常主力"
 msgid "例如：每日工程晨报"
 msgstr "例如：每日工程晨报"
 
-#: src/components/chat/Answer.tsx
 #: src/components/Meet.tsx
 msgid "依据"
 msgstr "依据"
@@ -7868,7 +7866,6 @@ msgid "好了自动接上。"
 msgstr "好了自动接上。"
 
 #: src/components/items/Tabs.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/ChatPage.tsx
 msgid "子任务"
 msgstr "子任务"
@@ -7882,7 +7879,6 @@ msgid "子会话"
 msgstr "子会话"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/Subtasks.tsx
 msgid "子会话详情"
 msgstr "子会话详情"
 
@@ -10617,7 +10613,6 @@ msgstr "执行位置"
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/shell/pages.ts
-#: src/components/Subtasks.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/health/Use.tsx
@@ -13506,12 +13501,6 @@ msgstr "查看凭据清单"
 msgid "查看历史版本"
 msgstr "查看历史版本"
 
-#: src/components/chat/Talk.tsx
-#: src/components/items/Tabs.tsx
-#: src/components/Subtasks.tsx
-msgid "查看原回复"
-msgstr "查看原回复"
-
 #: src/pages/settings/feishu.tsx
 msgid "查看原始诊断"
 msgstr "查看原始诊断"
@@ -13525,8 +13514,6 @@ msgid "查看原话"
 msgstr "查看原话"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/items/Tabs.tsx
-#: src/components/Subtasks.tsx
 msgid "查看原问题"
 msgstr "查看原问题"
 
@@ -13840,7 +13827,6 @@ msgstr "概念"
 #: src/components/chat/TalkInfo.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/ExecSheet.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/settings/judge.tsx
 #: src/pages/SettingsPage.tsx
@@ -18180,7 +18166,6 @@ msgstr "设为默认档位"
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryImport.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/NewDirectory.tsx
 #: src/pages/settings/skills.tsx

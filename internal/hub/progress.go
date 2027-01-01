@@ -473,10 +473,6 @@ func progressSince(ctx context.Context, h *Hub, since time.Time) (Progress, erro
 			p.Owner = append(p.Owner, r)
 		case c.WaitID != "":
 			p.Waiting = append(p.Waiting, r)
-		case current != nil && current.Advance != nil && (current.Advance.State == "blocked" || current.Advance.State == "ready" || current.Advance.State == "paused"):
-			r.Detail = current.Advance.Summary
-			r.Phase = "review"
-			p.Owner = append(p.Owner, r)
 		case active || box.Queued != nil || box.Running != nil || tracked && (c.Phase == "checking" || c.Phase == "repairing" || c.Phase == "closing" || c.Phase == "queued" || c.Phase == "working" && c.Uncommitted.Open()):
 			if !active && box.Running == nil && box.Queued != nil && c.Job == nil {
 				r.queuedAt = box.Queued.EnqueuedAt
@@ -666,7 +662,7 @@ func stoppedByOwner(ctx context.Context, h *Hub, tid domain.ThreadID, step *stor
 // conversation has no step of its own on record.
 func onlyReplied(ctx context.Context, h *Hub, tid domain.ThreadID, step *store.MissionMailboxItem) bool {
 	if step != nil && step.Status == "done" {
-		return step.Advance == nil && step.ReplyID != ""
+		return step.ReplyID != ""
 	}
 	return lastStatus(ctx, h, tid) == "completed"
 }

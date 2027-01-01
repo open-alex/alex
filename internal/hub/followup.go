@@ -204,7 +204,7 @@ func sendInto(ctx context.Context, h *Hub, req SendRequest) (SendResult, error) 
 		if err != nil {
 			return SendResult{}, err
 		}
-		if !h.acceptsFull(node, own.Harness, vouched(whoSays(ctx, h, req), req.settles)) {
+		if !h.acceptsFull(node, own.Harness, vouched(whoSays(ctx, h, req))) {
 			if err := notThere(node, own.Harness, domain.PermAuto); err != nil {
 				return SendResult{}, err
 			}

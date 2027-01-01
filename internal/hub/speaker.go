@@ -62,15 +62,14 @@ func whoSays(ctx context.Context, h *Hub, req SendRequest) speaker {
 }
 
 // vouched is what a device hears of whose turn it is, and nothing where it is not
-// proved to be the owner's or done for him. The step that only settles what a goal
-// does next has no use for more than to read.
-func vouched(by speaker, settles bool) string {
+// proved to be the owner's or done for him.
+func vouched(by speaker) string {
 	switch {
 	case !by.Proved:
 		return ""
 	case by.Name == theOwner:
 		return protocol.ByOwner
-	case (by.Name == itself || by.Helps) && !settles:
+	case by.Name == itself || by.Helps:
 		return protocol.ByTask
 	}
 	return ""
@@ -166,7 +165,7 @@ func ofStep(it store.MissionMailboxItem) speaker {
 	switch {
 	case it.OwnerEntry != "":
 		return speaker{Name: theOwner, Proved: it.Proved}
-	case it.Advance != nil || it.ControlRevision != 0 || it.AuthorID == handoverAuthor || it.AuthorID == goalAuthor:
+	case it.ControlRevision != 0 || it.AuthorID == handoverAuthor || it.AuthorID == goalAuthor:
 		return speaker{Name: itself, Proved: it.Proved}
 	}
 	author := it.AuthorID

@@ -74,66 +74,35 @@ func progressOutputWith(t *testing.T, status domain.MissionStatus, items []store
 
 func TestMissionProgress(t *testing.T) {
 	type item = store.MissionMailboxItem
-	advance := func(rev int, status, state string) item {
-		return item{Status: status, Instruction: "核实交付", Advance: &store.MissionAdvance{Revision: rev, State: state}}
-	}
-	ready := advance(2, "done", "ready")
-	ready.Advance.Summary = "修复了导出文件名"
-	ready.Advance.Evidence = "go test ./export"
-	old := advance(1, "done", "ready")
-	old.Advance.Summary = "旧版交付"
-	paused := advance(2, "cancelled", "paused")
-	review := advance(2, "needs_review", "paused")
-	coordinating := advance(2, "in_flight", "running")
-	coordinating.Advance.Phase = "review"
 	queued := item{Status: "pending", Instruction: "手动检查"}
 	running := item{Status: "in_flight", Instruction: "手动导出"}
 	manual := item{Status: "done", Instruction: "追加检查", Result: "检查结束"}
 	before, after := time.Unix(150, 0), time.Unix(210, 0)
 	earlierManual := item{Status: "done", Instruction: "旧版手动指令", EnqueuedAt: before, StartedAt: &before}
 	laterManual := item{Status: "done", Instruction: "新版手动指令", EnqueuedAt: before, StartedAt: &after}
-	previous := advance(2, "done", "ready")
-	previous.Advance.Summary = "上轮交付"
 	for _, tc := range []struct {
 		name                string
 		status              domain.MissionStatus
 		items               []item
 		state, phase, actor string
 	}{
-		{"new", "active", nil, "idle", "未启动", "本人"},
-		{"queued", "active", []item{advance(2, "pending", "queued")}, "queued", "待派发", "系统"},
-		{"running", "active", []item{advance(2, "in_flight", "running")}, "running", "执行中", "系统"},
-		{"coordinating", "active", []item{coordinating}, "running", "协调回合执行中", "系统正在核对"},
-		{"uncertain", "active", []item{review, ready, queued}, "needs_review", "待核对", "本人核对"},
+		{"new", "active", nil, "idle", "未启动", "/goal"},
 		{"uncertainManual", "paused", []item{{Status: "needs_review"}, running}, "needs_review", "待核对", "本人核对"},
-		{"uncertainAdvance", "blocked", []item{advance(2, "done", "needs_review")}, "needs_review", "待核对", "本人核对"},
-		{"unresolvedOldRun", "active", []item{advance(1, "needs_review", "paused"), queued}, "needs_review", "旧版本执行结果待核对", "本人核对"},
-		{"reviewed", "active", []item{advance(2, "reviewed", "paused")}, "paused", "已暂停", "本人"},
-		{"blocked", "active", []item{ready, advance(2, "done", "blocked")}, "blocked", "待决策", "本人"},
 		{"blockedStatus", "blocked", nil, "blocked", "待决策", "本人"},
-		{"paused", "active", []item{ready, paused}, "paused", "已暂停", "本人"},
 		{"pausedStatus", "paused", []item{queued}, "paused", "已暂停", "本人"},
-		{"stopping", "active", []item{advance(2, "in_flight", "paused")}, "paused", "已暂停", "本人"},
-		{"ready", "active", []item{paused, ready}, "ready", "待验收", "本人"},
-		{"accepted", "completed", []item{ready}, "completed", "未核实独立交付", "本人核对交付证据"},
-		{"archived", "archived", []item{ready}, "archived", "已归档", "无需"},
-		{"revised", "active", []item{old}, "idle", "未启动", "本人"},
-		{"oldRunning", "active", []item{advance(1, "in_flight", "running")}, "idle", "未启动，旧版本指令仍在执行", "本人等待"},
-		{"oldStopping", "active", []item{advance(1, "in_flight", "paused")}, "idle", "未启动，旧版本指令仍在执行", "本人等待"},
-		{"oldRunWithQueue", "active", []item{advance(1, "in_flight", "paused"), queued}, "queued", "待派发", "系统需等待旧版本"},
-		{"oldManual", "active", []item{old, earlierManual}, "idle", "未启动", "本人"},
+		{"accepted", "completed", []item{manual}, "completed", "未核实独立交付", "本人核对交付证据"},
+		{"archived", "archived", []item{manual}, "archived", "已归档", "无需"},
+		{"oldManual", "active", []item{earlierManual}, "idle", "未启动", "本人"},
 		{"oldManualRunning", "active", []item{{Status: "in_flight", StartedAt: &before}}, "idle", "旧版本指令仍在执行", "本人等待"},
+		{"oldRunWithQueue", "active", []item{{Status: "in_flight", StartedAt: &before}, queued}, "queued", "待派发", "系统需等待旧版本"},
 		{"oldManualUnknown", "active", []item{{Status: "needs_review", StartedAt: &before}, queued}, "needs_review", "旧版本执行结果待核对", "本人核对"},
 		{"manualQueuedBeforeRevision", "active", []item{{Status: "pending", EnqueuedAt: before}}, "queued", "待派发", "系统"},
 		{"oldControlWithLaterClock", "active", []item{{Status: "done", ControlRevision: 1, StartedAt: &after}}, "idle", "未启动", "本人"},
 		{"currentControlWithEarlierClock", "active", []item{{Status: "done", ControlRevision: 2, StartedAt: &before}}, "idle", "手动指令已执行", "本人查看最新结果"},
-		{"manualStartedAfterRevision", "active", []item{old, laterManual}, "idle", "手动指令已执行", "本人查看最新结果"},
-		{"manualQueued", "active", []item{paused, queued}, "queued", "待派发", "系统"},
-		{"manualRunning", "active", []item{ready, running, queued}, "running", "执行中", "系统"},
-		{"manualAfterUncertain", "active", []item{review, manual}, "needs_review", "待核对", "本人核对"},
-		{"resumeQueued", "active", []item{previous, manual, advance(2, "pending", "queued")}, "queued", "待派发", "系统"},
-		{"resumeRunning", "active", []item{previous, manual, coordinating}, "running", "协调回合执行中", "系统正在核对"},
-		{"resumeReady", "active", []item{previous, manual, ready}, "ready", "待验收", "本人"},
+		{"manualStartedAfterRevision", "active", []item{earlierManual, laterManual}, "idle", "手动指令已执行", "本人查看最新结果"},
+		{"manualQueued", "active", []item{manual, queued}, "queued", "待派发", "系统"},
+		{"manualRunning", "active", []item{manual, running, queued}, "running", "执行中", "系统"},
+		{"manualAfterUncertain", "active", []item{{Status: "needs_review"}, manual}, "needs_review", "待核对", "本人核对"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := progressOutput(t, tc.status, tc.items, "--json")
@@ -152,33 +121,27 @@ func TestMissionProgress(t *testing.T) {
 				!strings.Contains(got.Summary, tc.phase) || !strings.Contains(got.Next, tc.actor) {
 				t.Errorf("want %s/%s/%s, got %s", tc.state, tc.phase, tc.actor, raw)
 			}
-			if tc.state == "ready" && (!strings.Contains(got.Summary, ready.Advance.Summary) || !strings.Contains(got.Next, "验收")) {
-				t.Errorf("missing delivery or acceptance step: %s", raw)
-			}
 			out := progressOutput(t, tc.status, tc.items)
 			head, _, _ := strings.Cut(out, "执行历史")
 			lines := strings.SplitN(head, "\n", 3)
 			if len(lines) < 3 || !strings.Contains(lines[0], tc.phase) || lines[1] != "下一步："+got.Next {
 				t.Fatalf("missing phase or next action on first screen: %q", out)
 			}
-			if strings.Contains(raw+out, "自动验收") || (tc.state != "ready" && strings.Contains(raw+head, "待验收")) {
+			if strings.Contains(raw+out, "自动验收") || strings.Contains(raw+head, "待验收") {
 				t.Errorf("misleading acceptance: %s / %s", raw, out)
 			}
-			if strings.Contains(raw+head, old.Advance.Summary) || strings.Contains(raw+head, previous.Advance.Summary) {
-				t.Errorf("stale delivery leaked into current summary: %s / %s", raw, head)
+			if tc.phase == "未启动" && strings.Contains(raw+head, earlierManual.Instruction) {
+				t.Errorf("an instruction for the former goal is shown as current: %s / %s", raw, head)
 			}
-			if strings.Contains(tc.actor, "等待") && strings.Contains(raw+head, "mission advance") {
+			if strings.Contains(tc.actor, "等待") && strings.Contains(raw+head, "/goal") {
 				t.Errorf("expected wait for previous revision: %s / %s", raw, head)
 			}
 		})
 	}
 }
 
-func TestMissionProgressManualAfterReady(t *testing.T) {
-	ready := store.MissionMailboxItem{
-		Instruction: "检查导出", Status: "done",
-		Advance: &store.MissionAdvance{Revision: 2, State: "ready", Summary: "旧交付摘要", Evidence: "export.log"},
-	}
+func TestMissionProgressShowsTheLatest(t *testing.T) {
+	ready := store.MissionMailboxItem{Instruction: "检查导出", Status: "done", Result: "旧交付摘要"}
 	for _, tc := range []struct {
 		status, result, message, phase string
 	}{
@@ -207,7 +170,7 @@ func TestMissionProgressManualAfterReady(t *testing.T) {
 					t.Errorf("misleading current progress: %q", stale)
 				}
 			}
-			want := "rev.2  ready  检查导出  旧交付摘要  export.log\n手动  " + tc.status + "  追加检查  " + tc.result + tc.message + "\n"
+			want := "手动  done  检查导出  旧交付摘要\n手动  " + tc.status + "  追加检查  " + tc.result + tc.message + "\n"
 			if history != want {
 				t.Errorf("history = %q, want %q", history, want)
 			}
@@ -218,7 +181,7 @@ func TestMissionProgressManualAfterReady(t *testing.T) {
 // A reply, a ready summary or the completed status is not a delivery. Only
 // the Hub's receipt-derived verdict may say so.
 func TestMissionProgressCompletionNeedsDeliveryReceipts(t *testing.T) {
-	reply := store.MissionMailboxItem{Instruction: "修复导出", Status: "done", Advance: &store.MissionAdvance{Revision: 2, State: "ready", Summary: "已回复：修好了"}}
+	reply := store.MissionMailboxItem{Instruction: "修复导出", Status: "done", Result: "已回复：修好了"}
 	partial := &hub.MissionDelivery{Passed: 2, Steps: 5, OpenTasks: 1, Unchecked: 1, Checklist: []store.CheckResult{
 		{Step: "独立检查", Passed: true, Detail: "校验通过"},
 		{Step: "构建", Passed: true, Detail: "aaaa · bbbb"},
@@ -282,10 +245,10 @@ func TestMissionProgressCompletionNeedsDeliveryReceipts(t *testing.T) {
 func TestMissionProgressHistory(t *testing.T) {
 	out := progressOutput(t, "active", []store.MissionMailboxItem{
 		{Instruction: "手动检查", Status: "done", Result: "原始回执"},
-		{Instruction: "旧指令", Advance: &store.MissionAdvance{Revision: 1, State: "failed", Summary: "旧结果", Evidence: "old.log"}, Error: "原始错误"},
-		{Instruction: "交付检查", Advance: &store.MissionAdvance{Revision: 2, State: "ready", Summary: "完整交付摘要\n第二行", Evidence: "evidence.log"}},
+		{Instruction: "旧指令", Status: "failed", Error: "原始错误"},
+		{Instruction: "交付检查", Status: "done", Result: "完整交付摘要\n第二行"},
 	})
-	if !strings.Contains(out, "手动  done  手动检查  原始回执\nrev.1  failed  旧指令  旧结果  old.log  原始错误\nrev.2  ready  交付检查  完整交付摘要\n第二行  evidence.log\n") {
+	if !strings.Contains(out, "手动  done  手动检查  原始回执\n手动  failed  旧指令  原始错误\n手动  done  交付检查  完整交付摘要\n第二行\n") {
 		t.Fatalf("missing original history: %q", out)
 	}
 }

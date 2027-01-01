@@ -135,13 +135,10 @@ func TestProgressSummaryKeepsDuplicateChatsDistinct(t *testing.T) {
 
 func TestProgressAfterGoalRevision(t *testing.T) {
 	for _, tc := range []struct {
-		name, status, state string
+		name, status string
 	}{
-		{"ready", "done", "ready"},
-		{"blocked", "done", "blocked"},
-		{"paused", "cancelled", "paused"},
-		{"manual", "done", ""},
-		{"manual failure", "failed", ""},
+		{"done", "done"},
+		{"failed", "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -150,10 +147,6 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 			want := item.Instruction
 			if tc.status == "failed" {
 				want = "没能交给设备执行"
-			}
-			if tc.state != "" {
-				want = "旧站点验收结论"
-				item.Advance = &store.MissionAdvance{Revision: 1, State: tc.state, Summary: want}
 			}
 			if _, _, err := h.store.EnqueueMissionMailbox(ctx, mid, item); err != nil {
 				t.Fatal(err)
@@ -204,10 +197,7 @@ func TestProgressAfterGoalRevision(t *testing.T) {
 func TestProgressAcrossInFlightRevision(t *testing.T) {
 	ctx := t.Context()
 	h, _, mid, _ := controlPair(t)
-	item, err := h.store.StartAdvance(ctx, mid, store.MissionMailboxItem{
-		RequestID: "start", ThreadID: "old", Instruction: "旧检查",
-		Advance: &store.MissionAdvance{Revision: 1, Phase: "review", State: "queued"},
-	})
+	item, _, err := h.store.EnqueueMissionMailbox(ctx, mid, store.MissionMailboxItem{RequestID: "start", ThreadID: "old", Instruction: "旧检查", ControlRevision: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

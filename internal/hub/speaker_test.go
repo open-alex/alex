@@ -55,7 +55,6 @@ func TestWhoSaysIt(t *testing.T) {
 		{store.MissionMailboxItem{AuthorID: "alex"}, "cli"},
 		{store.MissionMailboxItem{AuthorID: "principal:ops"}, "principal:ops"},
 		{store.MissionMailboxItem{AuthorID: "condition", ControlRevision: 3}, itself},
-		{store.MissionMailboxItem{AuthorID: "coordinator", Advance: &store.MissionAdvance{}}, itself},
 	} {
 		if by := ofStep(c.step); by.Name != c.want {
 			t.Errorf("%+v: %q", c, by.Name)

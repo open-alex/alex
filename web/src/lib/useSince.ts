@@ -21,7 +21,7 @@ export function useSince(item: ProgressItem, from: string, on: boolean) {
   const since = [
     ...messages.filter((m) => m.SenderType === "user").map((m) => ({ at: m.CreatedAt, text: extractDeltaBlock(m.Content).clean })),
     ...(chat?.followups ?? []).filter((w) => w.status !== "apart"),
-    ...(mission?.mailbox ?? []).filter((m) => !m.advance).map((m) => ({ at: m.enqueued_at, text: m.instruction })),
+    ...(mission?.mailbox ?? []).map((m) => ({ at: m.enqueued_at, text: m.instruction })),
   ].filter((w) => after(w.at));
   const told = [...new Set(since.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((w) => w.text))];
   const reply = messages.filter((m) => m.SenderType === "assistant").at(-1)?.Content;

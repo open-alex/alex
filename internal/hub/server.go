@@ -346,7 +346,6 @@ type SendRequest struct {
 	controlNotice        string
 	onlyTool             string // the turn has this tool and no other
 	coordinator          bool
-	settles              bool // it only settles what a goal does next, and does none of it
 	by                   speaker
 	reading              *reading
 	begun                store.Origin // of a conversation this begins, when the request itself does not tell
@@ -739,7 +738,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 			fresh = cmp.Or(fresh, say.T("认不出是不是本人，只能用只读权限"))
 		}
 	}
-	if req.PermissionMode == domain.PermBypass && !h.acceptsFull(node, harness, vouched(whoSays(ctx, h, req), req.settles)) {
+	if req.PermissionMode == domain.PermBypass && !h.acceptsFull(node, harness, vouched(whoSays(ctx, h, req))) {
 		if !implicitFull {
 			return SendResult{}, fullAccessRefusal(node)
 		}
@@ -844,7 +843,7 @@ func (h *Hub) startTurn(ctx context.Context, req SendRequest) (_ SendResult, fai
 	fresh = cmp.Or(fresh, why)
 	mainAssistant := ag.Name == h.cfg.DefaultAgent && (per.ID == ag.DefaultPersonaID || store.ProfileVoice(per))
 	extensionOwner := mainAssistant && speaks
-	by := vouched(whoSays(ctx, h, req), req.settles)
+	by := vouched(whoSays(ctx, h, req))
 	begins, err := beginningOf(ctx, h, ag, per, node.ID, harness, req.PermissionMode, by, his, turnDirs(req.onlyTool != "", cwd, req.ScopeRoots)...)
 	if err != nil {
 		return SendResult{}, err

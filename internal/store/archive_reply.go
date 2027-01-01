@@ -39,7 +39,7 @@ func (s *Store) ArchiveReply(ctx context.Context, agent domain.AgentID, mid doma
 	if err = json.Unmarshal([]byte(raw), &item); err != nil {
 		return MissionMailboxItem{}, err
 	}
-	if item.Others || !item.Proved || item.MissionID != mid || item.Advance != nil && item.Advance.Phase != "work" {
+	if item.Others || !item.Proved || item.MissionID != mid {
 		return MissionMailboxItem{}, nil
 	}
 	if !item.currentFor(rev, parseTime(created)) {

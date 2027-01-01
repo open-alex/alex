@@ -202,7 +202,6 @@ const (
 	toOld    = "moved to a conversation"     // like put, and a tier he picked is no wider than the conversation
 	toNew    = "moved to a new one"          // like anew, and a tier he picked is no wider than the settings
 	others   = "somebody else says it there" // he sees what it has, and they only read, see startOfRead
-	onItsOwn = "a step in one of its own"    // like put for the sentence that led to it, and no wider than the settings
 	later    = "said there, done elsewhere"  // like there for the sentence that led to it, and no wider than the settings
 	alone    = "done while nobody looks"     // he handed it over: that of the conversation, but never full access
 	noChoice = ""
@@ -536,21 +535,6 @@ func startsOfTurns() []startOfTurn {
 					w.mac.done(w.next())
 				}
 				return w.wakes()
-			}},
-		{"a goal goes on by itself", onItsOwn, nil, anyTier,
-			func(w *tierDesk, id domain.ThreadID, title, words string, picked domain.PermissionMode) protocol.DispatchCommandParams {
-				w.d.says(decide.Say, title, 0.9)
-				w.home("一直做到日志都理好", picked)
-				mid := w.goalIn(id, w.begun())
-				if got := webCall(w.T, w.h, "POST", "/api/v1/missions/"+string(mid)+"/advance", AdvanceRequest{Revision: 1, RequestID: "x", Node: "mac", Harness: domain.HarnessCC, CWD: hostedRepo, Steps: 2}, nil); got.Code != 202 {
-					w.Fatalf("%d %s", got.Code, got.Body)
-				}
-				plans := w.next()
-				if plans.PermissionMode != domain.PermPlan {
-					w.Fatalf("it makes its plan in %s", plans.PermissionMode)
-				}
-				w.mac.answers(plans, fmt.Sprintf(`{"action":"work","task":%q,"check":"旧的都不在了"}`, words))
-				return w.next()
 			}},
 		{"a piece of what he handed over", alone, nil, nil,
 			func(w *tierDesk, id domain.ThreadID, _, words string, _ domain.PermissionMode) protocol.DispatchCommandParams {
@@ -914,9 +898,6 @@ func TestNoTurnBeginsWithMoreThanTheOwnerSees(t *testing.T) {
 					case later:
 						sees = cmp.Or(picked, has)
 						want = lesser(sees, settings)
-					case onItsOwn:
-						sees = cmp.Or(picked, settings)
-						want = lesser(lesser(sees, settings), cmp.Or(picked, has))
 					}
 					cmd := way.run(w, id, title, words, picked)
 					if t.Failed() {

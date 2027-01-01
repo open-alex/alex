@@ -203,17 +203,10 @@ export function Progress({ it, open, item }: Part) {
           {mission && !closed && it.mine && <Rows><Row title={m!.Status === "paused" ? t`恢复并接着做` : t`交代下一步`} note={it.busy ? t`正在推进，做完这一步再交代` : it.uncertain ? t`先核对上一步的结果` : t`写清要做什么，会送到做它的那条对话`} onOpen={() => open("run")} /></Rows>}
         </Sec>
       )}
-      {!!mission?.tasks?.length && <Sec name={t`子任务`} note={t`${mission.tasks.length} 个`}>{mission.tasks.map((task) => {
-        const s = mission.task_sessions?.[task.ID], message = s?.reply_id || s?.source_id, there = s?.session_id && s.thread_id && message && task.MissionID === m!.ID;
-        return (
-          <Row key={task.ID} title={task.Title} hooks={{ "data-subtask": task.ID }} lead={<Mark {...tone(task.Status)} />} value={stateName(task.Status)} note={(
-            <Stack className="gap-0.5">
-              {task.ReportSummary && <Text size="xs" tone="soft" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{task.ReportSummary}</Text>}
-              {s?.session_id && <Text size="xs" tone="faint" className="[overflow-wrap:anywhere]" data-task-session={task.ID}>{[device(s.node_id), s.harness && harnessDisplayName(s.harness), s.model, s.session_id].filter(Boolean).join(" · ")}</Text>}
-            </Stack>
-          )} control={[there && <Go variant="secondary" to={`/c/${encodeURIComponent(s.thread_id)}?reply=${encodeURIComponent(message)}`}>{s.reply_id ? t`查看原回复` : t`查看原问题`}</Go>]} />
-        );
-      })}</Sec>}
+      {!!mission?.tasks?.length && <Sec name={t`子任务`} note={t`${mission.tasks.length} 个`}>{mission.tasks.map((task) => (
+        <Row key={task.ID} title={task.Title} hooks={{ "data-subtask": task.ID }} lead={<Mark {...tone(task.Status)} />} value={stateName(task.Status)}
+          note={task.ReportSummary && <Text size="xs" tone="soft" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{task.ReportSummary}</Text>} />
+      ))}</Sec>}
       {(waits.length > 0 || mission && !closed) && (
         <Sec name={t`等待条件`} note={now.length ? t`现在 ${now.length} 条` : t`现在没有在等的`} bare acts={mission && !closed && it.mine && item.state !== "todo" && !now.length && !it.busy && !it.uncertain && <Button onClick={() => open("wait")}>{t`等条件再开始`}</Button>}>
           {now.length > 0 && <Rows>{now.map((w) => <Row key={w.id} title={w.plain || w.target || w.title} lead={<Mark tone="calm" dashed />} note={<WaitContext wait={w} compact full />} />)}</Rows>}

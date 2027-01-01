@@ -567,11 +567,10 @@ func goalStands(ctx context.Context, db rowReader, it MissionMailboxItem) error 
 		return nil
 	}
 	var status string
-	var rev int
-	if err := db.QueryRowContext(ctx, "SELECT status,current_revision_no FROM missions WHERE id=?", it.MissionID).Scan(&status, &rev); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT status FROM missions WHERE id=?", it.MissionID).Scan(&status); err != nil {
 		return err
 	}
-	if status != string(domain.MissionActive) || it.Advance != nil && (it.Advance.State == "paused" || it.Advance.Revision != rev) {
+	if status != string(domain.MissionActive) {
 		return fmt.Errorf("mission has changed")
 	}
 	return nil

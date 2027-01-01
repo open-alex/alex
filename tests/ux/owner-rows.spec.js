@@ -999,11 +999,9 @@ for (const width of [1440, 390])
       expect(await heard(request, id, "再加一段说明")).toBe(0);
     });
 
-    test(width + "px 上一回说过一样的话，这一回没交到，不说成已经交到，再按能补上；别处交代的只列一遍，自动推进的步骤不算", async ({ page, request }) => {
+    test(width + "px 上一回说过一样的话，这一回没交到，不说成已经交到，再按能补上；别处交代的只列一遍", async ({ page, request }) => {
       const id = await ready(request, "甲整理接口文档");
       const asks = () => expect.poll(async () => (await progress(request)).owner.some((i) => i.mission_id === id)).toBe(true);
-      // 自动推进派的一步，约定的数据。
-      await amend(page, /\/api\/v1\/missions\/mis_\w+$/, (json) => ({ ...json, mailbox: [...(json.mailbox ?? []), { id: "adv", advance: {}, instruction: "核对目标并决定下一步", status: "done", enqueued_at: new Date(Date.now() + 1000).toISOString() }] }));
       await visit(page, "/missions");
       const dialog = page.getByRole("dialog", { name: "说下一步" });
       const go = button(dialog, "交给原事项");
@@ -1027,7 +1025,6 @@ for (const width of [1440, 390])
       await asks();
       await expect(news).toContainText("看过以后再按一次");
       expect((await news.innerText()).split("后来又交代了").length - 1).toBe(1);
-      await expect(news).not.toContainText("核对目标并决定下一步");
       await expect(dialog).not.toContainText("刚才已经交到了");
       await expect(dialog.getByLabel("你希望怎么做")).toHaveValue("继续");
       await expect(go).toBeEnabled();

@@ -164,9 +164,6 @@ func (s *Store) revise(ctx context.Context, missionID domain.MissionID, goal str
 	if err == nil {
 		err = wait(ctx, tx, missionID, m.CurrentRevisionNo)
 	}
-	if err == nil {
-		err = stopChainTx(ctx, tx, missionID, say.T("目标版本发生变化，请重新确认下一步"))
-	}
 	if err != nil {
 		return domain.Mission{}, rev, err
 	}
@@ -250,9 +247,6 @@ func (s *Store) SetGoal(ctx context.Context, id domain.MissionID, title, goal st
 		err = keepWait(ctx, tx, id, m.CurrentRevisionNo)
 	} else {
 		err = dropWait(ctx, tx, id, m.CurrentRevisionNo)
-	}
-	if err == nil {
-		err = stopChainTx(ctx, tx, id, say.T("目标版本发生变化，请重新确认下一步"))
 	}
 	if err != nil {
 		return err
@@ -514,7 +508,6 @@ type MissionMailboxItem struct {
 	WaitID           domain.TriggerID `json:"wait_id,omitempty"`
 	ProjectScope     string           `json:"project_scope,omitempty"`
 	ControlRevision  int              `json:"control_revision,omitempty"`
-	Advance          *MissionAdvance  `json:"advance,omitempty"`
 	Restored         bool             `json:"restored,omitempty"`
 	Firing           *Firing          `json:"firing,omitempty"` // the run of a scheduled task it belongs to
 	RequestID        string           `json:"request_id,omitempty"`
@@ -604,11 +597,6 @@ func (s *Store) EnqueueMissionMailbox(ctx context.Context, missionID domain.Miss
 	if err != nil {
 		return item, 0, err
 	}
-	if !item.Others {
-		if _, err := pauseAdvance(ctx, tx, items, say.T("收到人工指令，停止原计划")); err != nil {
-			return item, 0, err
-		}
-	}
 	items = append(items, item)
 	if err := saveMailboxTx(ctx, tx, missionID, items); err != nil {
 		return item, 0, err
@@ -685,14 +673,6 @@ func (s *Store) ClaimNextMissionMailboxItem(ctx context.Context, missionID domai
 				return nil, err
 			}
 			return &items[idx], ErrStaleControl
-		}
-	}
-	if a := items[idx].Advance; a != nil {
-		a.State = "running"
-		if a.TaskID != "" {
-			if _, err := tx.ExecContext(ctx, "UPDATE tasks SET status='in_progress',updated_at=? WHERE id=? AND mission_id=?", nowRFC3339(), a.TaskID, missionID); err != nil {
-				return nil, err
-			}
 		}
 	}
 	items[idx].Status = "in_flight"

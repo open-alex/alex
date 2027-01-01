@@ -3156,7 +3156,6 @@ msgid "会话清单"
 msgstr "Session list"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/settings/personal.tsx
 msgid "会话编号"
 msgstr "Session ID"
@@ -3595,7 +3594,6 @@ msgstr "e.g. Everyday"
 msgid "例如：每日工程晨报"
 msgstr "For example: Daily engineering report"
 
-#: src/components/chat/Answer.tsx
 #: src/components/Meet.tsx
 msgid "依据"
 msgstr "Why"
@@ -7868,7 +7866,6 @@ msgid "好了自动接上。"
 msgstr "It goes on by itself."
 
 #: src/components/items/Tabs.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/ChatPage.tsx
 msgid "子任务"
 msgstr "Subtasks"
@@ -7882,7 +7879,6 @@ msgid "子会话"
 msgstr "Subtask conversation"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/Subtasks.tsx
 msgid "子会话详情"
 msgstr "Subtask session details"
 
@@ -10617,7 +10613,6 @@ msgstr "Runs on"
 #: src/components/models/TierSheet.tsx
 #: src/components/nodes/DeviceDetail.tsx
 #: src/components/shell/pages.ts
-#: src/components/Subtasks.tsx
 #: src/pages/health/Board.tsx
 #: src/pages/health/model.ts
 #: src/pages/health/Use.tsx
@@ -13506,12 +13501,6 @@ msgstr "View credentials list"
 msgid "查看历史版本"
 msgstr "Earlier versions"
 
-#: src/components/chat/Talk.tsx
-#: src/components/items/Tabs.tsx
-#: src/components/Subtasks.tsx
-msgid "查看原回复"
-msgstr "View original reply"
-
 #: src/pages/settings/feishu.tsx
 msgid "查看原始诊断"
 msgstr "View raw diagnostics"
@@ -13525,8 +13514,6 @@ msgid "查看原话"
 msgstr "View original"
 
 #: src/components/chat/FlowDialog.tsx
-#: src/components/items/Tabs.tsx
-#: src/components/Subtasks.tsx
 msgid "查看原问题"
 msgstr "View original request"
 
@@ -13840,7 +13827,6 @@ msgstr "Concept"
 #: src/components/chat/TalkInfo.tsx
 #: src/components/models/CatalogDialog.tsx
 #: src/components/models/ExecSheet.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/settings/judge.tsx
 #: src/pages/SettingsPage.tsx
@@ -18180,7 +18166,6 @@ msgstr "Make default tier"
 #: src/components/items/One.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/nodes/RepositoryImport.tsx
-#: src/components/Subtasks.tsx
 #: src/pages/health/Use.tsx
 #: src/pages/NewDirectory.tsx
 #: src/pages/settings/skills.tsx
