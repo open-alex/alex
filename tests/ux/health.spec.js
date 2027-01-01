@@ -248,8 +248,8 @@ test("页面把多久没人动过一起报上去", async ({ page }) => {
 for (const width of [1280, 390]) {
   test("域名入口从告警定位到那一分钟，缺测不推断越线 · " + width, async ({ page, request, site, hubHome }) => {
     await page.setViewportSize({ width, height: 844 });
-    let minute;
-    do {
+    let minute, report;
+    const seed = () => {
       minute = Math.floor(Date.now() / 60000);
       const db = new DatabaseSync(join(hubHome, "alex.db"));
       try {
@@ -261,16 +261,21 @@ for (const width of [1280, 390]) {
             JSON.stringify({ Minute, Latency: [null, push, null, click] }));
         }
       } finally { db.close(); }
-      await site.restart();
+    };
+    do {
+      // 停着的时候写：还开着的那个每次采样都把这一分钟整行重写，写进去的就没了。
+      await site.restart(seed);
       // The snapshot taken before registration must not last until the next 10s tick.
       await expect.poll(async () => {
         const response = await request.get("/api/v1/health");
         return response.ok() && (await response.json()).Devices?.[0]?.Resources?.load != null;
       }, { timeout: 5000 }).toBe(true);
-    } while (Math.floor(Date.now() / 60000) !== minute);
-    const next = page.waitForResponse("**/api/v1/health");
-    await page.goto("/health");
-    const report = await snapshot(await next, width, "history");
+      const next = page.waitForResponse("**/api/v1/health");
+      await page.goto("/health");
+      report = await snapshot(await next, width, "history");
+    } while (report.History.at(-1).Minute !== minute); // 中间跨过了整分钟，从头再来
+    // 读到的就是要看的，后面再读还是这一份，走到下一分钟也不变。
+    await page.route("**/api/v1/health", (route) => route.fulfill({ json: report }));
     expect(report.History.slice(-3).map(p => p.Latency[3])).toEqual([90, 420, 350]);
     const board = page.locator(".k-page"), dialog = page.getByRole("dialog");
     await board.locator("[data-alert]").filter({ hasText: "推送 p95" }).getByRole("button").click();

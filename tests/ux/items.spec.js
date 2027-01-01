@@ -54,10 +54,12 @@ for (const width of [1440, 390])
       await expect(page).toHaveURL("/missions?view=all");
     });
 
-    test(width + "px 按上线情况筛得出来；每天都做的同名几条收成一行，点开一条不少（约定的数据）", async ({ page }) => {
+    test(width + "px 按上线情况筛得出来；每天都做的同名几条收成一行，点开一条不少（约定的数据）", async ({ page, request }) => {
       const since = (n) => new Date(Date.now() - n * 3600e3).toISOString();
       const talk = (id, title, more) => ({ thread_id: "thr_" + id, title, phase: "done", detail: "已回复", since: since(1), unassigned: true, ...more });
-      await page.route("**/api/v1/progress", async (route) => route.fulfill({ json: { ...await (await route.fetch()).json(),
+      // 先读好：在替身里现取，取到一半页面刷新了，这一条就断在半路。
+      const real = await (await request.get("/api/v1/progress")).json();
+      await page.route("**/api/v1/progress", (route) => route.fulfill({ json: { ...real,
         doing: [talk("queued", "改好了的登录页", { phase: "running", live: "queued" })],
         done: [talk("live", "! 上线了的**首页**", { live: "live", live_at: since(2) }), talk("talk", "只是回复过的"), ...[1, 2, 3].map((n) => talk("day" + n, "每日巡检", { since: since(24 * n) })), ...[1, 2].map((n) => talk("two" + n, "对账", { since: since(24 * n) }))],
       } }));
@@ -117,6 +119,15 @@ for (const width of [1440, 390])
       await page.keyboard.type("附录");
       await expect(search).toHaveValue("值班手册第九版附录");
       await capture(page, "none-found-" + width);
+
+      // 刚打完、还没去总台搜的那一下，清单就已经按打的字筛了。时钟停住，就一直是那一下。
+      await search.fill("");
+      await expect(itemRow(page)).toHaveCount(2);
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 1000);
+      await search.fill("值班");
+      await expect(itemRow(page)).toHaveCount(1);
+      await expect(itemRow(page)).toContainText("整理值班手册");
     });
 
     test(width + "px 数据还没到就点开筛选，到了以后还开着，哪怕一件都没有", async ({ page }) => {
