@@ -9,7 +9,7 @@ const line = (page, name) => nav(page).getByRole("link", { name, exact: true });
 const panel = (page) => page.getByRole("dialog", { name: "调整菜单" });
 const names = (page, part) => nav(page).locator(`[data-l=${part}] .act[href] .act-t`).allTextContents();
 const top = async (page) => (await names(page, "top")).join(" "), rest = async (page) => (await names(page, "rest")).join(" ");
-const USUAL = "总台 对话 事项 项目 设备 知识库", USUAL_REST = "自动化 运行 设置";
+const USUAL = "总台 事项 项目 知识库 设备", USUAL_REST = "自动化 运行 设置";
 const middle = async (page, at) => {
   await still(page);
   const { x, y, width, height } = await at.boundingBox();
@@ -38,7 +38,7 @@ test.describe("域名入口", () => {
     const kept = await sample(page, { layout: { menu }, rows });
     await page.goto("/progress?show=owner");
     await expect(line(page, "事项")).toHaveAttribute("aria-current", "page");
-    expect(await top(page)).toBe("项目 总台 事项 对话 自动化");
+    expect(await top(page)).toBe("项目 总台 事项 自动化");
     expect(await rest(page)).toBe("设置 知识库 设备 运行");
     await expect(page.locator(".hm-pins [data-thread]")).toHaveAttribute("data-thread", "thr_book");
     await page.getByRole("button", { name: "外观和退出登录" }).click();
@@ -46,7 +46,7 @@ test.describe("域名入口", () => {
     await page.reload();
     await expect(page).toHaveURL("/missions?at=owner");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    expect(await top(page)).toBe("项目 总台 事项 对话 自动化");
+    expect(await top(page)).toBe("项目 总台 事项 自动化");
     await showAll(page);
     for (const [width, id] of [[1440, "thr_photo"], [390, "thr_list"]]) {
       await page.setViewportSize({ width, height: 844 });
@@ -88,7 +88,7 @@ test.describe("域名入口", () => {
     expect(down, "从上到下：搜索、菜单、对话、用量").toEqual([...down].sort((a, b) => a - b));
 
     await drag(page, line(page, "项目"), await heightOf(page, line(page, "事项")) - 4);
-    await expect.poll(() => top(page), "别的当场让开").toBe("总台 对话 项目 事项 设备 知识库");
+    await expect.poll(() => top(page), "别的当场让开").toBe("总台 项目 事项 知识库 设备");
     await capture(page, "dragging");
     await page.mouse.up();
     await page.waitForTimeout(300);
@@ -99,13 +99,13 @@ test.describe("域名入口", () => {
       await expect(async () => {
         await second.goto("/");
         await expect(line(second, "总台")).toBeVisible();
-        expect(await top(second)).toBe("总台 对话 项目 事项 设备 知识库");
+        expect(await top(second)).toBe("总台 项目 事项 知识库 设备");
       }).toPass();
       // 那边收起一页，这边不用刷新就跟着。
       await line(second, "设备").click({ button: "right" });
       await second.getByRole("menuitem", { name: "收进更多" }).click();
       await expect.poll(() => rest(second)).toBe("设备 " + USUAL_REST);
-      await expect.poll(() => top(page), "开着的另一个浏览器跟着变").toBe("总台 对话 项目 事项 知识库");
+      await expect.poll(() => top(page), "开着的另一个浏览器跟着变").toBe("总台 项目 事项 知识库");
       await capture(second, "other-browser");
     } finally { await other.close(); }
 
@@ -119,13 +119,13 @@ test.describe("域名入口", () => {
     }
   });
 
-  test("右上角平时是空的，打开时也不闪；设备掉线、飞书不通才用提醒色写出来，好了自己收起", async ({ page, request, site }) => {
+  test("平时不写设备和飞书的情况，打开时也不闪；设备掉线、飞书不通才用提醒色写出来，好了自己收起", async ({ page, request, site }) => {
     test.setTimeout(60_000);
     let feishu = { configured: true, running: true, mode: "ws" };
     await page.route("**/api/v1/channels/feishu/status", (r) => r.fulfill({ json: feishu }));
     await page.addInitScript(() => {
       window.shown = [];
-      new MutationObserver(() => document.querySelectorAll(".host-chip, .companion-top-pill, [data-remote-access]").forEach((el) => window.shown.push(el.textContent))).observe(document, { childList: true, subtree: true });
+      new MutationObserver(() => document.querySelectorAll(".hm-now, [data-remote-access]").forEach((el) => window.shown.push(el.textContent))).observe(document, { childList: true, subtree: true });
     });
     const device = await laptop(request, site);
     const read = Promise.all(["/api/v1/status", "/api/v1/channels/feishu/status"].map((path) => page.waitForResponse((r) => new URL(r.url()).pathname === path)));
@@ -137,17 +137,11 @@ test.describe("域名入口", () => {
     expect(await page.evaluate(() => window.shown), "从打开到读完一次都没出现过").toEqual([]);
     await capture(page, "corner-empty");
 
-    const warns = (at) => at.evaluate((el) => {
-      const probe = el.parentElement.appendChild(document.createElement("i"));
-      probe.style.color = "var(--status-attention)";
-      const same = getComputedStyle(probe).color === getComputedStyle(el).color;
-      probe.remove();
-      return same;
-    });
-    const devices = page.locator(".topbar .host-chip"), pill = page.locator(".topbar .companion-top-pill");
+    const warns = (at) => at.locator(".text-dot-warn").count().then((n) => n === 1);
+    const devices = page.locator(".sb .hm-now", { hasText: "台设备在线" }), pill = page.locator(".sb .hm-now", { hasText: "飞书" });
     device.leave();
     await expect(devices).toHaveText("1/2 台设备在线", { timeout: 15_000 });
-    expect(await warns(devices.locator(".host-chip-name"))).toBe(true);
+    expect(await warns(devices)).toBe(true);
     await capture(page, "corner-device");
     await device.restart();
     await expect(devices).toHaveCount(0, { timeout: 15_000 });
@@ -219,14 +213,14 @@ test("拖过更多它自己打开，放进去随后收起；Esc 放回去；总�
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
   await expect.poll(() => top(page)).toContain("设备");
   await page.keyboard.press("Escape");
-  await expect.poll(() => top(page), "拖到一半按 Esc 放回去").toBe("总台 对话 事项 项目 知识库");
+  await expect.poll(() => top(page), "拖到一半按 Esc 放回去").toBe("总台 事项 项目 知识库");
   await page.mouse.up();
   expect(await rest(page)).toBe("设备 " + USUAL_REST);
 
   await drag(page, line(page, "设备"), await heightOf(page, line(page, "事项")) - 6);
   await page.mouse.up();
   await expect.poll(saved).toContain("/nodes");
-  await drag(page, line(page, "总台"), await heightOf(page, line(page, "仓库")));
+  await drag(page, line(page, "总台"), await heightOf(page, more(page)) + 40);
   await page.mouse.up();
   await expect.poll(() => top(page), "总台能挪，不会进更多").toMatch(/总台$/);
   await expect(more(page), "他自己打开的更多不会合上").toHaveAttribute("aria-expanded", "true");
@@ -240,8 +234,8 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await line(page, "项目").focus();
   await page.keyboard.press("Alt+ArrowUp");
   await expect(line(page, "项目"), "焦点跟着走").toBeFocused();
-  expect(await top(page)).toBe("总台 对话 项目 事项 设备 知识库");
-  await line(page, "对话").click({ button: "right" });
+  expect(await top(page)).toBe("总台 项目 事项 知识库 设备");
+  await line(page, "事项").click({ button: "right" });
   await capture(page, "row-menu");
   await page.getByRole("menuitem", { name: "调整菜单" }).click();
   await expect(panel(page)).toBeVisible();
@@ -254,15 +248,15 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await expect.poll(() => shows("事项 上移"), "指到那一行才出来").toBe(1);
   await panel(page).getByRole("button", { name: "总台 下移" }).focus();
   await page.keyboard.press("Tab");
-  await expect(panel(page).getByRole("button", { name: "对话 上移" }), "跳过不能关闭的总台开关").toBeFocused({ timeout: 1500 });
+  await expect(panel(page).getByRole("button", { name: "项目 上移" }), "跳过不能关闭的总台开关").toBeFocused({ timeout: 1500 });
   await panel(page).getByRole("switch", { name: "自动化 留在菜单里" }).click();
   await expect(panel(page).getByRole("switch", { name: "自动化 留在菜单里" })).toBeChecked();
-  expect(await top(page), "旁边当场变").toBe("总台 对话 项目 事项 设备 知识库 自动化");
+  expect(await top(page), "旁边当场变").toBe("总台 项目 事项 知识库 设备 自动化");
   const up = panel(page).getByRole("button", { name: "自动化 上移" });
   await up.click();
   await expect(up, "一直按下去，焦点还在这个按钮上").toBeFocused();
   await up.press("Enter");
-  expect(await top(page)).toBe("总台 对话 项目 事项 自动化 设备 知识库");
+  expect(await top(page)).toBe("总台 项目 事项 自动化 知识库 设备");
   const row = (name) => panel(page).locator(".hm-ns-row").filter({ hasText: name });
   await drag(page, row("设置").locator(".hm-ns-grip"), await heightOf(page, row("事项")));
   await capture(page, "panel-drag");
@@ -284,7 +278,7 @@ test("键盘、右键和调整面板都能排，恢复默认能撤销", async ({
   await expect(panel(page)).toHaveCount(0);
 });
 
-test("全都留在菜单里就没有更多；正看着的页在更多里它自己打开；待处理数留在总台", async ({ page }) => {
+test("全都留在菜单里就没有更多；正看着的页在更多里它自己打开；待处理数跟着事项", async ({ page }) => {
   // 存过的名单里还有并掉的那两页，一样排得出来。
   const all = ["/", "/progress", "/c", "/missions", "/results", "/projects", "/automations", "/repositories", "/nodes", "/knowledge", "/health", "/settings", "/telemetry"];
   const { layout } = await sample(page, { layout: { menu: { order: all, more: [], open: false } } });
@@ -307,11 +301,15 @@ test("全都留在菜单里就没有更多；正看着的页在更多里它自�
 
   layout.menu = { order: ["/", "/projects"], more: all.filter((p) => p !== "/" && p !== "/projects"), open: false };
   await page.reload();
-  await expect(line(page, "总台").locator("[data-owner-count]")).toHaveText("2");
+  await expect(more(page).locator("[data-owner-count]"), "事项收在更多里，数露在更多上").toHaveText("2");
   await capture(page, "count");
-  await page.goto("/c");
+  await more(page).click();
+  await expect(line(page, "事项").locator("[data-owner-count]")).toHaveText("2");
+  await expect(more(page).locator("[data-owner-count]")).toHaveCount(0);
+  await more(page).click();
+  await page.goto("/settings");
   await expect(more(page), "正在看的页在更多里").toHaveAttribute("aria-expanded", "true");
-  await expect(line(page, "对话")).toHaveAttribute("aria-current", "page");
+  await expect(line(page, "设置")).toHaveAttribute("aria-current", "page");
   await line(page, "总台").click();
   await expect(more(page), "离开后收回去").toHaveAttribute("aria-expanded", "false");
 });
@@ -323,7 +321,6 @@ test("矮窗口里更多开着，对话还有地方", async ({ page }) => {
   await expect(line(page, "设置")).toBeVisible();
   expect(await page.locator(".hm-tree-list").evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(120);
   await still(page);
-  await expect(page.locator(".hm-tree").getByRole("button", {name: /未读/})).toBeVisible();
   const room = () => page.locator(".hm-tree-list").evaluate(el => el.clientHeight);
   expect(await room()).toBeGreaterThanOrEqual(120);
   await capture(page, "short");
@@ -339,7 +336,7 @@ for (const calm of [false, true])
   test(calm ? "减弱动效时直接到终态" : "让开的那几行是滑过去的，更多是慢慢撑开的", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: calm ? "reduce" : "no-preference" });
     await page.goto("/");
-    await expect(line(page, "对话")).toBeVisible();
+    await expect(line(page, "事项")).toBeVisible();
     await still(page);
     await line(page, "项目").focus();
     const slid = await frames(page, ".hm-nav [data-p='/missions']", "y", () => page.keyboard.press("Alt+ArrowUp"));

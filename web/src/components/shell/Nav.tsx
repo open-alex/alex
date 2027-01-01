@@ -88,7 +88,7 @@ export function Nav({ at, owner }: { at: Page; owner: number }) {
       <nav ref={box} className="sb-top hm-nav" data-sorting={dragging ? "" : undefined} aria-label={t`页面`} onPointerDown={onPointerDown}>
         <div className="hm-nav-list" data-l="top">{order.map(line)}</div>
         <Button variant="ghost" size="sm" className="act hm-nav-more" data-p={CUT} hidden={!more.length && !dragging} aria-expanded={open} aria-controls="hm-nav-rest" aria-current={!open && more.includes(here) ? "page" : undefined} onClick={turn}>
-          <span className="act-ic"><Icon name="chev" /></span><span className="act-t">{t`更多`}</span>
+          <span className="act-ic"><Icon name="chev" /></span><span className="act-t">{t`更多`}</span>{!open && more.includes("/missions") && <OwnerCount n={owner} />}
         </Button>
         <div className="hm-fold" id="hm-nav-rest" data-open={open} inert={!open}>
           <div className="hm-nav-list" data-l="rest">
