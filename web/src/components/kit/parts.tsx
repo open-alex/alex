@@ -140,7 +140,7 @@ export function Row({ title, note, lead, time, end, value, control = [], menu, o
       inRows ? "grid! grid-cols-subgrid items-center gap-0 rounded-md border-0 px-3 py-2.5" : "mb-px flex-nowrap rounded-md border-0 px-2 py-2",
       onOpen && "hover:bg-fill", current && "bg-fill-2 hover:bg-fill-2", current && !inRows && "max-md:bg-transparent")}>
       {/* An icon stands in the middle of two lines; a small mark beside the first. */}
-      {lead && <ItemMedia className={cn("translate-y-0!", note && !glyph ? "mt-0.5 self-start!" : "self-center!", inRows && "col-start-1 mr-3")}>{lead}</ItemMedia>}
+      {lead && <ItemMedia className={cn("translate-y-0!", (note || end) && !glyph ? "mt-0.5 self-start!" : "self-center!", inRows && "col-start-1 mr-3")}>{lead}</ItemMedia>}
       <ItemContent className={cn("min-w-0 gap-0.5!", inRows && (lead ? "col-start-2" : "col-start-1"), inRows && (!value && !acts.length && !last ? "col-end-[-1]" : "col-end-3"))}>
         <ItemTitle className={cn("line-clamp-none flex w-full max-w-full", inRows ? "font-normal" : "font-medium")}>
           {onOpen

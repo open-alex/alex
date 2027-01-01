@@ -1,20 +1,22 @@
 import { t } from "@lingui/core/macro";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Folder, FolderOpen, GitBranch, X } from "lucide-react";
+import { Folder, FolderOpen, GitBranch, X } from "lucide-react";
 import { api, type Project, type RepoSelection, type RepositoryMapData } from "@/api/client";
+import { Button, IconButton, Jump } from "@/components/kit/button";
+import { Find } from "@/components/kit/form";
+import { Flex, Stack, Text } from "@/components/kit/layout";
+import { Glyph, Row, Rows } from "@/components/kit/parts";
 import { ProjectDirectoryBrowser } from "@/components/ProjectDirectoryBrowser";
-import { Issue, field, small } from "@/components/MissionActions";
-import { DeviceSelect, usualDevice } from "./DeviceSelect";
+import { PickDevice, usualDevice } from "./NewDirectory";
 
 type Repo = NonNullable<RepositoryMapData["Groups"]>[number];
 type Dir = Project["folders"][number];
 /** 一个项目做事的地方：仓库，和不属于哪个仓库的目录。 */
 export type Places = { repos: RepoSelection[]; folders: Dir[] };
 
-const same = (a: Dir, b: Dir) => a.node_id === b.node_id && a.path === b.path;
-const short = (path: string) => path.split("/").filter(Boolean).pop() || path;
-const link = "shrink-0 text-[12px] text-[var(--working-fg)] hover:underline";
+export const same = (a: Dir, b: Dir) => a.node_id === b.node_id && a.path === b.path;
+export const short = (path: string) => path.split("/").filter(Boolean).pop() || path;
 
 /** 没说在哪做时在第一个：有主仓就是它，没有就是排在最前的目录。去掉了默认的，下一个顶上。 */
 export function settled({ repos, folders }: Places): Places {
@@ -30,69 +32,46 @@ export function withoutRepository({ repos, folders }: Places, id: string) {
   });
 }
 
-/** 选好的那几个。编辑时能改项目里的叫法，也能单独去掉一个目录。 */
-export function ChosenPlaces({ places, update, saved }: { places: Places; update: (next: Places) => void; saved?: Project }) {
+export const withoutFolder = ({ repos, folders }: Places, f: Dir) => settled({ repos, folders: folders.filter((o) => !same(o, f)) });
+/** 没说在哪做时就在这里：一个仓库，或者一个目录。同一个仓库有几个目录时，它排在前面。 */
+export const leading = ({ repos, folders }: Places, to: string | Dir): Places => typeof to === "string"
+  ? { folders, repos: repos.map((r) => ({ ...r, primary: r.id === to })) }
+  : { repos: repos.map((r) => ({ ...r, primary: !!to.repository_id && r.id === to.repository_id })), folders: [to, ...folders.filter((o) => !same(o, to))] };
+
+/** 选好的那几个。fresh 是只列这次新加的。 */
+export function ChosenPlaces({ places, update, fresh }: { places: Places; update: (next: Places) => void; fresh?: Project }) {
   const inventory = useQuery({ queryKey: ["repositoryMap"], queryFn: api.repositoryMap, retry: false, gcTime: 0 });
   const nodes = useQuery({ queryKey: ["nodes"], queryFn: api.nodes });
   const { repos, folders } = places;
   const loose = folders.filter((f) => !f.repository_id);
-  if (!repos.length && !loose.length) return null;
+  const shown = { repos: repos.filter((r) => !fresh?.repositories?.some((o) => o.id === r.id)), loose: loose.filter((f) => !fresh?.folders.some((o) => same(o, f))) };
+  if (!shown.repos.length && !shown.loose.length) return null;
   const device = (id: string) => nodes.data?.find((n) => n.ID === id)?.Name ?? t`设备不可用`;
   const leads = repos.find((r) => r.primary)?.id;
   const several = repos.length + loose.length > 1;
-  const patch = (id: string, changes: Partial<RepoSelection>) => update({ folders, repos: repos.map((r) => (r.id === id ? { ...r, ...changes } : r)) });
-  const row = (key: string, name: string, icon: React.ReactNode, sub: React.ReactNode, isDefault: boolean, lead: (() => void) | undefined, drop: () => void, more?: React.ReactNode) => (
-    <li key={key} data-place={name} className="border-t border-[var(--hairline)] px-3 py-2 text-[13px] first:border-t-0">
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="mt-0.5 shrink-0 text-[var(--ink-3)]">{icon}</span>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <strong className="min-w-0 break-all font-medium">{name}</strong>
-            {several && (isDefault
-              ? <span className="text-[12px] text-[var(--ink-2)]">{t`默认在这里做`}</span>
-              : lead && <button type="button" className={link} aria-label={t`默认在 ${name} 里做`} onClick={lead}>{t`设为默认`}</button>)}
-          </div>
-          <div className={small + " break-all"}>{sub}</div>
-          {more}
-        </div>
-        <button type="button" className="shrink-0 rounded-md p-1 text-[var(--ink-3)] hover:bg-[var(--fill)]" aria-label={t`移除 ${name}`} onClick={drop}><X size={14} /></button>
-      </div>
-    </li>
+  const row = (key: string, name: string, icon: React.ReactNode, note: React.ReactNode, isDefault: boolean, lead: (() => void) | undefined, drop: () => void) => (
+    <Row key={key} hooks={{ "data-place": name }} lead={<Glyph>{icon}</Glyph>} title={name} note={note} control={[
+      several && (isDefault
+        ? <Text key="is" size="xs" tone="faint" className="px-2">{t`默认`}</Text>
+        : lead && <Button key="lead" variant="ghost" aria-label={t`默认在 ${name} 里做`} onClick={lead}>{t`设为默认`}</Button>),
+      <IconButton key="drop" label={t`移除 ${name}`} icon={<X />} onClick={drop} />,
+    ]} />
   );
   return (
-    <ul className="overflow-hidden rounded-xl border border-[var(--border)]" aria-label={t`已选的地方`}>
-      {repos.map((r) => {
+    <Rows label={t`已选的地方`}>
+      {shown.repos.map((r) => {
         const g = inventory.data?.Groups?.find((g) => g.ID === r.id);
         const open = g?.Locations.filter((l) => !l.DiscoveryOnly) ?? [];
         const dirs = folders.filter((f) => f.repository_id === r.id);
         const devices = [...new Set(dirs.length ? dirs.map((f) => device(f.node_id)) : open.map((l) => l.Name))].join(t`、`);
         const onlyRead = r.metadata_only || (!!g && !open.length);
-        const name = r.alias || g?.Name || r.name || r.id;
-        return row(r.id, name, <GitBranch size={15} />, <>
-          {g?.Remote || r.remote || t`本地仓库`}{devices && " · " + devices}
-          {onlyRead && " · " + t`仅资料关联，还不能在那里做`}
-          {!g && inventory.data && !dirs.length && " · " + t`当前清单里没有`}
-        </>, r.id === leads, onlyRead ? undefined : () => update({ folders, repos: repos.map((x) => ({ ...x, primary: x.id === r.id })) }), () => update(withoutRepository(places, r.id)), <>
-          {r.reason && <p className={small}>{t`关联依据 · ${r.reason}`}</p>}
-          {r.metadata_only && open.length > 0 && <button type="button" className={link} onClick={() => patch(r.id, { metadata_only: false })}>{t`改成能在那里做`}</button>}
-          {saved && (
-            <details className="mt-1">
-              <summary className={small + " cursor-pointer"}>{t`叫法和目录`}</summary>
-              <input className={field + " my-1.5"} aria-label={t`仓库别名 ${g?.Name ?? r.name ?? name}`} value={r.alias} onChange={(e) => patch(r.id, { alias: e.target.value })} />
-              {dirs.map((f) => (
-                <div key={f.node_id + f.path} className="flex items-start gap-2 py-0.5 text-[12px]">
-                  <span className="min-w-0 flex-1 break-all text-[var(--ink-2)]">{device(f.node_id)} · {f.path}</span>
-                  {dirs.length > 1 && <button type="button" className={link} aria-label={t`移除目录 ${f.path}`} onClick={() => update({ repos, folders: folders.filter((o) => !same(o, f)) })}>{t`移除`}</button>}
-                </div>
-              ))}
-            </details>
-          )}
-        </>);
+        const words = [g?.Remote || r.remote || t`本地仓库`, devices, onlyRead && t`仅资料关联，还不能在那里做`, !g && inventory.data && !dirs.length && t`当前清单里没有`].filter(Boolean).join(" · ");
+        return row(r.id, r.alias || g?.Name || r.name || r.id, <GitBranch />, <Stack className="break-all">{words}{r.reason && <Text size="xs" tone="soft">{t`关联依据 · ${r.reason}`}</Text>}</Stack>,
+          r.id === leads, onlyRead ? undefined : () => update(leading(places, r.id)), () => update(withoutRepository(places, r.id)));
       })}
-      {loose.map((f) => row(f.node_id + f.path, short(f.path), <Folder size={15} />, <>{device(f.node_id)} · {f.path}</>, !leads && same(folders[0]!, f),
-        () => update({ repos: repos.map((r) => ({ ...r, primary: false })), folders: [f, ...folders.filter((o) => !same(o, f))] }),
-        () => update(settled({ repos, folders: folders.filter((o) => !same(o, f)) }))))}
-    </ul>
+      {shown.loose.map((f) => row(f.node_id + f.path, short(f.path), <Folder />, <Stack className="break-all">{device(f.node_id)} · {f.path}</Stack>, !leads && same(folders[0]!, f),
+        () => update(leading(places, f)), () => update(withoutFolder(places, f))))}
+    </Rows>
   );
 }
 
@@ -142,55 +121,35 @@ export function PickPlaces({ name, description, project, places, update }: {
     update(settled({ folders, repos: [...repos, { id: g.ID, alias: taken ? g.Name + "-" + g.ID.slice(0, 6) : g.Name, primary: false, reason: why.get(g.ID) }] }));
     setQ("");
   };
-  const line = "flex w-full min-w-0 items-center gap-2 border-t border-[var(--hairline)] px-3 py-2 text-left text-[13px] first:border-t-0 hover:bg-[var(--fill)]";
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <input
-        type="search"
-        aria-label={t`搜仓库或粘贴路径`}
-        placeholder={t`搜仓库，或粘贴目录路径`}
-        className={field}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && path) {
-            e.preventDefault();
-            setOpen(path);
-          }
-        }}
-      />
+    <Stack className="gap-3">
+      <Flex><Find grow hint={t`搜仓库或粘贴路径`} value={q} onChange={setQ} onKeyDown={(e) => {
+        if (e.key === "Enter" && path) {
+          e.preventDefault();
+          setOpen(path);
+        }
+      }} /></Flex>
       {path ? (
-        <button type="button" className={line + " rounded-xl border"} onClick={() => setOpen(path)}>
-          <FolderOpen size={15} className="shrink-0 text-[var(--ink-3)]" />
-          <span className="min-w-0 flex-1 break-all">{t`打开 ${path}`}</span>
-          <ChevronRight size={14} className="shrink-0 text-[var(--ink-3)]" />
-        </button>
+        <Rows><Row lead={<Glyph><FolderOpen /></Glyph>} title={t`打开 ${path}`} onOpen={() => setOpen(path)} /></Rows>
       ) : found.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border border-[var(--border)]">
-          {found.slice(0, FIRST).map((g) => (
-            <button key={g.ID} type="button" className={line} data-repository={g.Name} onClick={() => add(g)}>
-              <GitBranch size={15} className="shrink-0 text-[var(--ink-3)]" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{g.Name}</span>
-                <span className={small + " block break-all"}>{g.Remote || t`本地仓库 · ${g.Locations[0]?.Name}`}</span>
-                {why.has(g.ID) && <span className="block break-all text-[12px] text-[var(--working-fg)]">{why.get(g.ID)}</span>}
-              </span>
-              <span className="shrink-0 text-[12px] text-[var(--working-fg)]">{t`添加`}</span>
-            </button>
-          ))}
-          {found.length > FIRST && <p className={small + " border-t border-[var(--hairline)] px-3 py-1.5"}>{t`还有 ${found.length - FIRST} 个，输入名字找`}</p>}
-        </div>
+        <Stack className="gap-1">
+          <Rows label={t`可以添加的仓库`}>
+            {found.slice(0, FIRST).map((g) => (
+              <Row key={g.ID} hooks={{ "data-repository": g.Name }} lead={<Glyph><GitBranch /></Glyph>} title={g.Name}
+                note={<Stack className="break-all">{g.Remote || t`本地仓库 · ${g.Locations[0]?.Name}`}{why.has(g.ID) && <Text size="xs">{why.get(g.ID)}</Text>}</Stack>}
+                control={[<Button key="add" aria-label={t`添加 ${g.Name}`} onClick={() => add(g)}>{t`添加`}</Button>]} />
+            ))}
+          </Rows>
+          {found.length > FIRST && <Text size="xs" tone="faint">{t`还有 ${found.length - FIRST} 个，输入名字找`}</Text>}
+        </Stack>
       ) : inventory.data && (
-        <p className={small}>
-          {groups.length ? t`没有别的仓库了。` : t`还没有仓库清单。`}{" "}
-          <a className="text-[var(--working-fg)] hover:underline" href="/repositories" target="_blank" rel="noreferrer">{t`到「仓库」页扫描设备 ↗`}</a>
-        </p>
+        <Text block size="xs" tone="soft">{groups.length ? t`没有别的仓库了。` : t`还没有仓库清单。`}{" "}<Jump to="/repositories">{t`到「仓库」页扫描设备`}</Jump></Text>
       )}
       {open === undefined ? (
-        <button type="button" className={link + " self-start"} onClick={() => setOpen("")}>{t`到设备上找目录`}</button>
+        <Flex className="k-head"><Button variant="ghost" icon={<FolderOpen />} onClick={() => setOpen("")}>{t`到设备上找目录`}</Button></Flex>
       ) : node && (
         <>
-          <DeviceSelect label={t`设备`} nodes={nodes.data ?? []} value={node.ID} onChange={(id) => {
+          <PickDevice nodes={nodes.data ?? []} value={node.ID} onChange={(id) => {
             setOn(id);
             setOpen("");
           }} />
@@ -211,7 +170,7 @@ export function PickPlaces({ name, description, project, places, update }: {
           />
         </>
       )}
-      <Issue error={inventory.error || nodes.error} />
-    </div>
+      {(inventory.error || nodes.error) && <Text block role="alert" size="xs" tone="bad">{(inventory.error || nodes.error)!.message}</Text>}
+    </Stack>
   );
 }

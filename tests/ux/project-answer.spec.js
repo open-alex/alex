@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test, expect, capture } from "./fixture.js";
 import { connect, pair } from "./device.js";
+import { part, pick } from "./project.js";
 
 test.use({ entry: "domain" });
 
@@ -11,7 +12,9 @@ test("识别仓库区分没找到、回答读不了和设备没有回应", async
   const { nodes: [{ ID: node }] } = await (await request.get("/api/v1/nodes")).json();
   const map = await (await request.get("/api/v1/projects/map")).json();
   expect((await request.post("/api/v1/projects/map", { data: { Action: "scan", Revision: map.State.Revision, Nodes: [node] } })).ok()).toBeTruthy();
-  expect((await request.post("/api/v1/projects", { data: { name: "Atlas", folders: [{ node_id: node, path }] } })).ok()).toBeTruthy();
+  const made = await request.post("/api/v1/projects", { data: { name: "Atlas", folders: [{ node_id: node, path }] } });
+  expect(made.ok()).toBeTruthy();
+  const { id } = await made.json();
   const device = await connect(site.hub, "study", await pair(request, "study"), { harnesses: [{ Harness: "cc", Status: "ready" }] });
   try {
     for (const [text, why] of [
@@ -19,9 +22,10 @@ test("识别仓库区分没找到、回答读不了和设备没有回应", async
       ["{", "读不懂这次的仓库识别结果"],
       [null, "设备没有返回识别结果"],
     ]) {
-      await page.goto("/projects");
+      await page.goto("/projects/" + id);
+      await part(page, "仓库与目录");
       await page.getByRole("button", { name: "让 Agent 找相关仓库" }).click();
-      await page.getByLabel("归纳执行器").selectOption("cc");
+      await pick(page, "用哪个执行器", "Claude Code");
       await page.getByRole("button", { name: "开始找" }).click();
       const turn = await device.turn();
       device.report(turn, "session.started", {});
