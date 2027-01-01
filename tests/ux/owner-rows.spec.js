@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect, pair } from "./device.js";
 import { test, expect, capture, settledPanel } from "./fixture.js";
-import { openBar, unfoldCards } from "./home.js";
+import { openBar, unfoldHere } from "./home.js";
 import { itemRow, nextStep, openedItem, openItem } from "./items.js";
 
 // “等你”里一按就生效，所以按下去的必须是看着的那一条。
@@ -238,7 +238,7 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
       await expect(came).toHaveText("又来了 1 件");
       await came.click();
       await expect(came).toHaveCount(0);
-      await unfoldCards(page);
+      await unfoldHere(page);
       await rows(page).filter({ hasText: "甲" }).scrollIntoViewIfNeeded();
       await expect(button(rows(page).filter({ hasText: "甲" }), "批准")).toBeInViewport({ ratio: 1 });
     });
@@ -346,7 +346,7 @@ for (const [path, width] of [["/", 1440], ["/missions", 1440], ["/", 390], ["/mi
       await expect.poll(async () => JSON.stringify((await (await request.get("/api/v1/threads/" + thread)).json()).messages)).toContain("先别发，等我看过再说");
       // 发出去了，下次打开是空的。它换了一版，卡片又是收着的。
       await expect(async () => {
-        if (path === "/") await unfoldCards(page);
+        if (path === "/") await unfoldHere(page);
         await button(row, "说下一步").click({ timeout: 2000 });
       }).toPass({ timeout: 15_000 });
       await expect(words).toHaveValue("");
