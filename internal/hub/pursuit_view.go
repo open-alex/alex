@@ -41,6 +41,19 @@ type pursuitView struct {
 	Tokens     int64            `json:"tokens,omitempty"`     // that it has used so far
 	Historical bool             `json:"historical,omitempty"` // of a goal that is closed
 	Rounds     []roundView      `json:"rounds"`
+	Checks     []checkView      `json:"checks,omitempty"`
+}
+
+// checkView is a check by another model, and what it has found.
+type checkView struct {
+	Round   int                `json:"round"`
+	Thread  domain.ThreadID    `json:"thread_id,omitempty"`
+	Reply   domain.MessageID   `json:"reply_id,omitempty"`
+	Harness domain.HarnessKind `json:"harness,omitempty"`
+	State   string             `json:"state,omitempty"`
+	Found   []checkFinding     `json:"found,omitempty"`
+	LeftOut []string           `json:"left_out,omitempty"`
+	Why     string             `json:"why,omitempty"`
 }
 
 type roundView struct {
@@ -81,6 +94,9 @@ func pursuitForOwner(ctx context.Context, h *Hub, m domain.Mission) *pursuitView
 	}
 	view := &pursuitView{ID: r.ID, Mission: m.ID, Thread: r.Thread, Revision: r.Revision, State: r.State, Reason: store.RedactAndBoundPreview(r.Reason, 320), ForOwner: r.active() && r.His,
 		Round: r.Round, Limit: r.Limit, Every: r.Every, Since: r.Since, Until: r.Until, Historical: m.Status == domain.MissionCompleted || m.Status == domain.MissionArchived, Rounds: []roundView{}}
+	for _, c := range r.Checks {
+		view.Checks = append(view.Checks, checkView{Round: c.Round, Thread: c.Thread, Reply: c.Reply, Harness: c.Harness, State: c.State, Found: c.Found, LeftOut: c.LeftOut, Why: c.Why})
+	}
 	view.Tokens, _ = h.store.TokensFor(ctx, m.ID, r.Since)
 	var ids []domain.MessageID
 	for _, ev := range r.Rounds {
@@ -137,7 +153,7 @@ func goalOfThread(ctx context.Context, h *Hub, th domain.Thread) *threadGoal {
 var roundsToChoose = []int{10, 20, 40}
 
 // steerPursuit is for the buttons: pause, go on, and how many rounds until he is asked.
-func (h *Hub) steerPursuit(w http.ResponseWriter, req *http.Request, mid domain.MissionID) {
+func steerPursuit(h *Hub, w http.ResponseWriter, req *http.Request, mid domain.MissionID) {
 	if !h.ownerWorkspace(req) || !byHisHand(h, req) {
 		http.Error(w, say.T("只有本人能选"), http.StatusForbidden)
 		return

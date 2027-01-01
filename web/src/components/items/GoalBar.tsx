@@ -9,7 +9,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { formatTokens } from "@/components/models/modelUtils";
 import { elapsed } from "@/lib/workStatus";
 import { kindOf } from "./kinds";
-import { ROUNDS, standing, underWay, useSteer } from "./usePursuit";
+import { beingChecked, ROUNDS, standing, underWay, useSteer } from "./usePursuit";
 
 const KEPT = "alex-goal-open";
 const wasOpen = () => { try { return localStorage.getItem(KEPT) === "1"; } catch { return false; } };
@@ -25,7 +25,7 @@ export function GoalBar({ of, thread }: { of: ThreadGoal; thread: string }) {
   const [open, setOpen] = useState(wasOpen), fold = (to: boolean) => { setOpen(to); try { localStorage.setItem(KEPT, to ? "1" : "0"); } catch { /* it is open here all the same */ } };
   const count = standards?.count ?? 0, total = standards?.total ?? 0, going = underWay(p), at = p && standing(p, total ? count / total : 0), done = p?.state === "reached";
   // That it looks done is said, and asked about, in the conversation right above.
-  const line = steer.error?.message ?? (p && !done && p.state !== "pursuing" ? p.reason || (p.state === "holding" ? t`好了自动接上。` : at!.word) : undefined);
+  const line = steer.error?.message ?? (beingChecked(p) ? p!.reason : p && !done && p.state !== "pursuing" ? p.reason || (p.state === "holding" ? t`好了自动接上。` : at!.word) : undefined);
   const page = `/missions/${of.mission_id}?tab=check`;
   return (
     <Collapsible open={open} onOpenChange={fold} asChild>

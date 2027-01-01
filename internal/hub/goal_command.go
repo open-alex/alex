@@ -139,7 +139,7 @@ func resumePursuit(ctx context.Context, h *Hub, mid domain.MissionID, tid domain
 	if !beginPursuit(ctx, h, aim{Mission: mid, Thread: tid, Tier: tier, Proved: proved}) {
 		return gone
 	}
-	h.wakePursuits(ctx)
+	wakePursuits(ctx, h)
 	return nil
 }
 
@@ -190,7 +190,7 @@ func goalPrompt(goal string) string {
 }
 
 // wakePursuits has the goals looked at without waiting for the next tick.
-func (h *Hub) wakePursuits(ctx context.Context) {
+func wakePursuits(ctx context.Context, h *Hub) {
 	ctx = context.WithoutCancel(ctx)
 	go func() {
 		within, cancel := context.WithTimeout(ctx, time.Minute)

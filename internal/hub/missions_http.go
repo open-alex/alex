@@ -234,7 +234,7 @@ func missionHandlers(h *Hub, mux *http.ServeMux) {
 			return
 		}
 		if len(parts) == 2 && parts[1] == "pursuit" && r.Method == http.MethodPost {
-			h.steerPursuit(w, r, mid)
+			steerPursuit(h, w, r, mid)
 			return
 		}
 		if len(parts) == 2 && parts[1] == "workspace" && r.Method == http.MethodPost {

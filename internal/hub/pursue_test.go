@@ -197,8 +197,9 @@ func TestAGoalIsPursuedUntilEveryCriterionIsProved(t *testing.T) {
 				d.isRound(third, res.ThreadID, "第 3 轮", "1. 甲的结果（已有证据）", "2. 乙的结果（还没有证据）")
 				d.proves(third, 2)
 				d.finish(third, "乙也核对过了。")
+				d.passes(first, 2)
 				d.rests()
-				if r := d.is(mid, goalMet, 3); !strings.Contains(r.Reason, "2 条") || len(r.Rounds) != 3 {
+				if r := d.is(mid, goalMet, 3); !strings.Contains(r.Reason, "核对过了") || len(r.Rounds) != 3 {
 					t.Fatalf("%+v", r)
 				}
 				p, err := d.h.progress(ctx)
@@ -558,6 +559,7 @@ func TestAGoalWithoutCriteria(t *testing.T) {
 				asks(t, d.h, second, map[string]any{"action": "wrap", "pending": []string{}, "need_owner": []string{}})
 			}
 			d.finish(second, "两份都核对过了。")
+			d.passes(second, 1)
 			d.rests()
 			d.is(mid, goalMet, 2)
 		})

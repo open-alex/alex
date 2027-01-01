@@ -56,31 +56,33 @@ type pursuitRound struct {
 }
 
 type pursuit struct {
-	ID       string                `json:"id"`
-	Mission  domain.MissionID      `json:"mission_id"`
-	Thread   domain.ThreadID       `json:"thread_id"`
-	Revision int                   `json:"revision"`
-	Word     domain.MessageID      `json:"word"` // of his, that had it begun
-	Proved   bool                  `json:"proved,omitempty"`
-	Tier     domain.PermissionMode `json:"tier"` // of the conversation when he said so
-	Since    time.Time             `json:"since"`
-	Until    time.Time             `json:"until"`
-	Held     time.Time             `json:"held,omitzero"` // which does not count
-	Round    int                   `json:"round"`
-	Limit    int                   `json:"limit"`
-	Every    int                   `json:"every,omitempty"` // rounds between two questions whether to go on
-	State    string                `json:"state"`
-	Reason   string                `json:"reason,omitempty"`
-	His      bool                  `json:"his,omitempty"`    // what comes first is up to him
-	Step     string                `json:"step,omitempty"`   // the round that Alex began last
-	Comes    domain.MessageID      `json:"comes,omitempty"`  // the turn of this sentence is about to begin
-	Looked   string                `json:"looked,omitempty"` // the turn that was looked at last
-	Told     string                `json:"told,omitempty"`
-	Spent    string                `json:"spent,omitempty"` // the turn that ran out of quota
-	Back     time.Time             `json:"back,omitzero"`   // when there is some again
-	Fresh    int                   `json:"fresh,omitempty"` // the rounds from here on count against it
-	Rounds   []pursuitRound        `json:"rounds,omitempty"`
-	raw      string
+	ID          string                `json:"id"`
+	Mission     domain.MissionID      `json:"mission_id"`
+	Thread      domain.ThreadID       `json:"thread_id"`
+	Revision    int                   `json:"revision"`
+	Word        domain.MessageID      `json:"word"` // of his, that had it begun
+	Proved      bool                  `json:"proved,omitempty"`
+	Tier        domain.PermissionMode `json:"tier"` // of the conversation when he said so
+	Since       time.Time             `json:"since"`
+	Until       time.Time             `json:"until"`
+	Held        time.Time             `json:"held,omitzero"` // which does not count
+	Round       int                   `json:"round"`
+	Limit       int                   `json:"limit"`
+	Every       int                   `json:"every,omitempty"` // rounds between two questions whether to go on
+	State       string                `json:"state"`
+	Reason      string                `json:"reason,omitempty"`
+	His         bool                  `json:"his,omitempty"`    // what comes first is up to him
+	Step        string                `json:"step,omitempty"`   // the round that Alex began last
+	Comes       domain.MessageID      `json:"comes,omitempty"`  // the turn of this sentence is about to begin
+	Looked      string                `json:"looked,omitempty"` // the turn that was looked at last
+	Told        string                `json:"told,omitempty"`
+	Spent       string                `json:"spent,omitempty"` // the turn that ran out of quota
+	Back        time.Time             `json:"back,omitzero"`   // when there is some again
+	Fresh       int                   `json:"fresh,omitempty"` // the rounds from here on count against it
+	Rounds      []pursuitRound        `json:"rounds,omitempty"`
+	Checks      []goalCheck           `json:"checks,omitempty"` // by another model, see pursue_check.go
+	FreshChecks int                   `json:"fresh_checks,omitempty"`
+	raw         string
 }
 
 func (r *pursuit) active() bool { return r != nil && (r.State == goalUnderWay || r.State == goalHeld) }
@@ -176,7 +178,7 @@ func beginPursuit(ctx context.Context, h *Hub, a aim) bool {
 
 // goOn gives it a full run again after he was asked, or after he had paused it.
 func (r *pursuit) goOn(now time.Time) {
-	r.State, r.Reason, r.Held, r.Told, r.Fresh = goalUnderWay, "", time.Time{}, "", len(r.Rounds)
+	r.State, r.Reason, r.Held, r.Told, r.Fresh, r.FreshChecks = goalUnderWay, "", time.Time{}, "", len(r.Rounds), len(r.Checks)
 	if r.Every = max(r.Every, 1); r.Limit-r.Round < 1 {
 		r.Limit = r.Round + r.Every
 	}
@@ -374,10 +376,16 @@ func (r *pursuit) advance(ctx context.Context, h *Hub) {
 	if r.State == goalHeld {
 		r.release(h.now())
 	}
+	if going := r.checking(); going != nil && (going.Turn != it.ID || revised) {
+		r.dropCheck(ctx, h)
+	}
 	if r.Looked != it.ID || revised {
 		if !r.look(ctx, h, last, c, revs[len(revs)-1], th) {
 			return
 		}
+	}
+	if r.checking() != nil && !r.check(ctx, h, it, revs[len(revs)-1]) {
+		return
 	}
 	r.nextRound(ctx, h, revs[len(revs)-1], it, c)
 }
@@ -538,11 +546,8 @@ func (r *pursuit) look(ctx context.Context, h *Hub, last store.Delivery, c store
 	n, short := len(counted), missingWords(items, ev.Missing)
 	switch {
 	case done:
-		text := say.T("看起来做完了，等你确认。")
-		if whole {
-			text = say.T("%d 条完成标准都有证据了，等你确认。", len(items))
-		}
-		r.rest(ctx, h, it, goalMet, text)
+		r.haveChecked(h, it.ID)
+		return r.save(ctx, h)
 	case ev.Decision == decide.Asks:
 		r.rest(ctx, h, it, goalAsks, say.T("它有事问你，答在这条对话里就接着推。"))
 	case ev.Decision == decide.Stuck:
@@ -551,15 +556,24 @@ func (r *pursuit) look(ctx context.Context, h *Hub, last store.Delivery, c store
 		r.rest(ctx, h, it, goalAsks, say.T("连续 %d 次没做完，先停下了。说一声怎么办，就接着推。", MissionMaxConsecutiveFailures))
 	case n >= 2 && !counted[n-1].Progress && !counted[n-2].Progress:
 		r.rest(ctx, h, it, goalAsks, say.T("连续两轮没有新进展%s。说一声怎么办，就接着推。", short))
-	case r.Round >= r.Limit:
-		r.rest(ctx, h, it, goalAsks, say.T("已经推了 %d 轮%s。要再推 %d 轮，说一声就行。", r.Round, short, r.Every))
-	case !h.now().Before(r.Until):
-		r.rest(ctx, h, it, goalAsks, say.T("已经推了很久，第 %d 轮%s。要接着推，说一声就行。", r.Round, short))
+	case r.overdue(h, short) != "":
+		r.rest(ctx, h, it, goalAsks, r.overdue(h, short))
 	default:
 		r.State, r.Reason = goalUnderWay, ""
 		return r.save(ctx, h)
 	}
 	return false
+}
+
+// overdue says why he has to be asked before another round begins, if he has.
+func (r *pursuit) overdue(h *Hub, short string) string {
+	switch {
+	case r.Round >= r.Limit:
+		return say.T("已经推了 %d 轮%s。要再推 %d 轮，说一声就行。", r.Round, short, r.Every)
+	case !h.now().Before(r.Until):
+		return say.T("已经推了很久，第 %d 轮%s。要接着推，说一声就行。", r.Round, short)
+	}
+	return ""
 }
 
 // passed is the round that another turn went out right behind, with something he said or
@@ -722,8 +736,8 @@ func (r *pursuit) words(items []store.MilestoneItem) string {
 	if n := len(items); n > 0 {
 		text += say.T("，完成标准 %d/%d", n-len(missingOf(items)), n)
 	}
-	if r.Reason != "" {
-		text += " · " + r.Reason
+	if why, _, _ := strings.Cut(r.Reason, "\n"); why != "" {
+		text += " · " + why
 	}
 	return text
 }
@@ -783,6 +797,7 @@ func roundWords(r *pursuit, rev domain.MissionRevision, items []store.MilestoneI
 	default:
 		b.WriteString("上一轮没做完，出错了。先看清原因，不要原样再来一遍。\n")
 	}
+	b.WriteString(r.refusal(prior.ID, items))
 	if u := c.Uncommitted; u.Open() && u.Hold == store.HoldFailed && u.Why != "" {
 		b.WriteString("上一轮的改动没通过检查：" + inOneLine(u.Why) + "\n")
 	}

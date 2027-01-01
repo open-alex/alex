@@ -69,6 +69,7 @@ msgid "、"
 msgstr "、"
 
 #: src/components/items/Next.tsx
+#: src/components/items/Rounds.tsx
 #: src/components/items/Tabs.tsx
 #: src/components/MilestoneEvidence.tsx
 msgid "；"
@@ -1273,6 +1274,19 @@ msgstr "{where} 上的 Claude 没有能用来回答别人的登录"
 #: src/components/nodes/DeviceDetail.tsx
 msgid "{who} 会话"
 msgstr "{who} 会话"
+
+#: src/components/items/Rounds.tsx
+msgid "{who} 在逐条核对"
+msgstr "{who} 在逐条核对"
+
+#. placeholder {0}: back.length
+#: src/components/items/Rounds.tsx
+msgid "{who} 核对，退回 {0} 条"
+msgstr "{who} 核对，退回 {0} 条"
+
+#: src/components/items/Rounds.tsx
+msgid "{who} 核对过了"
+msgstr "{who} 核对过了"
 
 #. placeholder {0}: moved.length - 1
 #: src/components/topics/TopicMenu.tsx
@@ -3249,6 +3263,10 @@ msgstr "你好，我是 {0}。"
 #: src/components/items/Tabs.tsx
 msgid "你已核对 {0} / {1}"
 msgstr "你已核对 {0} / {1}"
+
+#: src/components/items/Asks.tsx
+msgid "你已核对 {n} / {total}"
+msgstr "你已核对 {n} / {total}"
 
 #: src/components/OwnerAsk.tsx
 msgid "你希望怎么做"
@@ -5734,6 +5752,11 @@ msgstr "原话已撤回"
 #: src/components/topics/TopicNotes.tsx
 msgid "原话或记录已变，请取消后重新选择。"
 msgstr "原话或记录已变，请取消后重新选择。"
+
+#. placeholder {0}: c.left_out.join(t`；`)
+#: src/components/items/Rounds.tsx
+msgid "原话里还有没写进标准的：{0}"
+msgstr "原话里还有没写进标准的：{0}"
 
 #. placeholder {0}: value.description || t`无`
 #: src/pages/ProjectForm.tsx
@@ -9006,10 +9029,6 @@ msgstr "已核对 · {commit} 已上线"
 #: src/components/MilestoneEvidence.tsx
 msgid "已核对 · {commit} 已进入 {branch}"
 msgstr "已核对 · {commit} 已进入 {branch}"
-
-#: src/components/items/Asks.tsx
-msgid "已核对 {n} / {total}"
-msgstr "已核对 {n} / {total}"
 
 #: src/components/MilestoneEvidence.tsx
 msgid "已核对 {total} 个提交"
@@ -14015,6 +14034,10 @@ msgstr "正在查找来源"
 msgid "正在校验并安装"
 msgstr "正在校验并安装"
 
+#: src/components/items/usePursuit.ts
+msgid "正在核对"
+msgstr "正在核对"
+
 #: src/components/nodes/RepositoryChange.tsx
 msgid "正在核对…"
 msgstr "正在核对…"
@@ -15041,6 +15064,10 @@ msgstr "没能取消，请再试一次。"
 #: src/components/nodes/RepositoryScanDialog.tsx
 msgid "没能打开 {0}"
 msgstr "没能打开 {0}"
+
+#: src/components/items/Rounds.tsx
+msgid "没能核对"
+msgstr "没能核对"
 
 #: src/components/nodes/NodeRestart.tsx
 msgid "没能重启，请再试一次。"
@@ -16308,6 +16335,10 @@ msgstr "看整张"
 msgid "看断之前写的"
 msgstr "看断之前写的"
 
+#: src/components/items/Rounds.tsx
+msgid "看核对过程"
+msgstr "看核对过程"
+
 #: src/components/chat/MarkdownMessage.tsx
 msgid "看源码"
 msgstr "看源码"
@@ -16764,6 +16795,18 @@ msgstr "立即重连"
 #: src/components/chat/TableReader.tsx
 msgid "第 {0} 列"
 msgstr "第 {0} 列"
+
+#. placeholder {0}: f.number
+#. placeholder {1}: f.why ?? ""
+#: src/components/items/Rounds.tsx
+msgid "第 {0} 条：{1}"
+msgstr "第 {0} 条：{1}"
+
+#. placeholder {0}: f.number
+#. placeholder {1}: f.why ?? ""
+#: src/components/items/Rounds.tsx
+msgid "第 {0} 条看不到：{1}"
+msgstr "第 {0} 条看不到：{1}"
 
 #. placeholder {0}: i + 1
 #: src/components/preview/Notebook.tsx

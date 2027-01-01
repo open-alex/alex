@@ -1403,6 +1403,19 @@ export interface RoundReceipt {
   summary?: string;
 }
 
+/** Another model has opened what was made and gone through the criteria. No state as long as it is at it. */
+export interface GoalCheck {
+  round: number;
+  thread_id?: string;
+  reply_id?: string;
+  harness?: string;
+  state?: "passed" | "refused" | "unsure";
+  found?: { number: number; verdict: "pass" | "fail" | "unseen"; why?: string }[];
+  /** He had said it, and no criterion covers it. */
+  left_out?: string[];
+  why?: string;
+}
+
 /** Alex goes on with a goal by itself, round after round. */
 export interface Pursuit {
   id: string;
@@ -1424,6 +1437,7 @@ export interface Pursuit {
   tokens?: number;
   historical?: boolean;
   rounds: RoundReceipt[] | null;
+  checks?: GoalCheck[];
 }
 
 /** What the conversation is to come to, above the box he writes in. */
