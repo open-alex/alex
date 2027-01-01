@@ -1,6 +1,6 @@
 import { openFixtureDatabase } from "./fixture-db.js";
 import { join } from "node:path";
-import { test, expect, capture, visit } from "./fixture.js";
+import { test, expect, capture, visit, settingsSection, pickFrom } from "./fixture.js";
 import { openBar } from "./home.js";
 
 const config = "/api/v1/channels/feishu/config";
@@ -82,7 +82,7 @@ for (const width of [390, 1440]) {
     await capture(page, "not-sent-overview");
     await fits(page);
     await row.getByRole("link", { name: offline }).click();
-    await expect(page).toHaveURL(/\/channels$/);
+    await expect(page).toHaveURL(/\/settings\?section=feishu$/);
     await expect(page.getByRole("button", { name: "启动监听" })).toBeVisible();
 
     // What the Hub records once the card has arrived. The sending itself is covered with the Feishu simulator.
@@ -101,7 +101,7 @@ for (const width of [390, 1440]) {
     test.setTimeout(45_000);
     await page.setViewportSize({ width, height: 844 });
     const saved = async () => (await request.get(config)).json();
-    await page.goto("/channels");
+    await page.goto("/settings?section=notice");
     await expect(page.getByRole("switch", { name: "需要我时发私聊" })).toHaveCount(0);
     await setUpFeishu(request);
     await page.reload();
@@ -118,8 +118,9 @@ for (const width of [390, 1440]) {
     await notify.scrollIntoViewIfNeeded();
     await capture(page, "switch-off");
     await fits(page);
-    await page.getByLabel("群里 @ 它时带上最近几条消息").fill("12");
-    await page.getByRole("button", { name: "保存设置" }).click();
+    await settingsSection(page, "feishu", "连接");
+    await page.getByLabel("群里带上最近几条").fill("12");
+    await page.getByLabel("群里带上最近几条").press("Enter");
     await expect.poll(async () => (await saved()).context_window).toBe(12);
     expect((await saved()).private_notices).toBe(false);
 
@@ -130,7 +131,7 @@ for (const width of [390, 1440]) {
     await expect(card).toContainText("推送发布分支");
     await expect(card.locator("[data-owner-notice]")).toHaveCount(0);
 
-    await page.goto("/channels");
+    await page.goto("/settings?section=notice");
     await notify.click();
     await expect.poll(async () => (await saved()).private_notices).toBe(true);
     await heldBack(request);
@@ -142,13 +143,14 @@ for (const width of [390, 1440]) {
 test.describe("域名里的私聊提醒", () => {
   test.use({ entry: "domain", sealed: true, hubZone: "Asia/Shanghai" });
   for (const width of [390, 1440]) {
-    test(width + "px 从设置进入渠道，分类与跨夜免打扰重启后仍在，关闭不代表批准", async ({ page, request, site }) => {
+    test(width + "px 从设置进入提醒，分类与跨夜免打扰重启后仍在，关闭不代表批准", async ({ page, request, site }) => {
       test.setTimeout(45_000);
       await page.setViewportSize({ width, height: 844 });
       await setUpFeishu(request);
       const saved = async () => (await (await request.get(config)).json()).notice_preferences;
       await page.goto("/");
       await visit(page, "渠道");
+      await settingsSection(page, "notice", "提醒");
       const approval = page.getByRole("switch", { name: "操作等我批准", exact: true });
       await expect(approval).toBeChecked();
       await approval.click();
@@ -174,12 +176,14 @@ test.describe("域名里的私聊提醒", () => {
       await begin.fill("22:15");
       await page.getByRole("switch", { name: "周末另设" }).click();
       await page.getByLabel("周末结束", { exact: true }).fill("10:15");
-      await page.getByLabel("免打扰时区").selectOption("Asia/Tokyo");
+      await pickFrom(page, "免打扰时区", "Asia/Tokyo");
       await save.click();
       await expect.poll(async () => (await saved())?.quiet?.weekend?.end).toBe("10:15");
-      await page.getByLabel("群里 @ 它时带上最近几条消息").fill("12");
-      await page.getByRole("button", { name: "保存设置" }).click();
+      await settingsSection(page, "feishu", "连接");
+      await page.getByLabel("群里带上最近几条").fill("12");
+      await page.getByLabel("群里带上最近几条").press("Enter");
       await expect.poll(async () => (await (await request.get(config)).json()).context_window).toBe(12);
+      await settingsSection(page, "notice", "提醒");
       await site.restart();
       await page.reload();
       await expect(approval).not.toBeChecked();
@@ -187,8 +191,9 @@ test.describe("域名里的私聊提醒", () => {
       await expect(again).toBeChecked();
       await expect(page.getByLabel("平日开始", { exact: true })).toHaveValue("22:15");
       await expect(page.getByLabel("周末结束", { exact: true })).toHaveValue("10:15");
-      await expect(page.getByLabel("免打扰时区")).toHaveValue("Asia/Tokyo");
-      await save.scrollIntoViewIfNeeded();
+      await expect(page.getByRole("combobox", { name: "免打扰时区" })).toHaveText("Asia/Tokyo");
+      await expect(save).toHaveCount(0);
+      await dnd.scrollIntoViewIfNeeded();
       await fits(page);
       await capture(page, "quiet-hours");
       await dnd.click();

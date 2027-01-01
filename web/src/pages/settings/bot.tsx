@@ -74,13 +74,13 @@ function Editor({ profile, others }: { profile?: ProfileInfo; others: ProfileInf
   const [leaving, setLeaving] = useState(false), [removing, setRemoving] = useState(false), onward = useRef(() => {});
   useAskBeforeLeaving(!!edit && !save.isPending, (next) => { onward.current = next; setLeaving(true); });
   const styleFrom = others.find((p) => p.id === v.style_of), sourcesFrom = others.find((p) => p.id === v.sources_of), style = styleFrom ?? v, sources = sourcesFrom ?? v;
-  const fine = Number.isInteger(v.wait_minutes) && v.wait_minutes >= 1 && v.wait_minutes <= 1440;
+  const name = profile?.name ?? t`新建机器人档案`, fine = Number.isInteger(v.wait_minutes) && v.wait_minutes >= 1 && v.wait_minutes <= 1440;
   // While the answer to saving is on its way the list may have the new version already. Nobody else made that one.
   const stale = !save.isPending && !!edit && !!profile && edit.base !== profile.revision, wrong = save.error?.message ?? (stale ? t`这份机器人档案刚刚在别处改过。点「放弃」看最新的，再改一次。` : "");
   return (
-    <Detail title={profile?.name ?? t`新建机器人档案`} acts={<>{!phone && <Button variant="ghost" icon={<ArrowLeft />} onClick={() => navigate(BOTS)}>{t`回到列表`}</Button>}{profile && <Menu items={[{ label: t`删除这份机器人档案`, danger: true, onSelect: () => setRemoving(true) }]} />}</>}>
+    <Detail title={name} acts={<>{!phone && <Button variant="ghost" icon={<ArrowLeft />} onClick={() => navigate(BOTS)}>{t`回到列表`}</Button>}{profile && <Menu label={t`${name}，更多操作`} items={[{ label: t`删除这份机器人档案`, danger: true, onSelect: () => setRemoving(true) }]} />}</>}>
       <Stack inert={save.isPending} className="gap-8">
-        {groups && <CannotAnswer of={groups} />}
+        {profile && groups && <CannotAnswer of={groups} />}
         {profile && <TheBot profile={profile} />}
         <Sec name={t`它是谁`}>
           <TextField name={t`名字`} note={t`机器人在飞书里的名字和头像，扫码时再定，以后在飞书里改。`} maxLength={32} value={v.name} onChange={(name) => set({ name })} />

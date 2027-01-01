@@ -87,8 +87,22 @@ async function alex(page) {
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-async function pick(page, list, names) {
-  await page.getByRole("region", { name: list, exact: true }).getByRole("button", { name: "选择", exact: true }).click();
+// One line for each kind of thing it may use. All there is to choose from is behind it.
+const kind = (page, name) => page.locator(`[data-picks="${name}"]`);
+const bots = (page) => page.getByRole("region", { name: "机器人档案", exact: true }).getByRole("listitem");
+const remove = async (page) => {
+  await page.locator("main").getByRole("button", { name: /答疑，更多操作$/ }).click();
+  await page.getByRole("menuitem", { name: "删除这份机器人档案" }).click();
+};
+const none = (page) => expect(button(page, "保存"), "没有要保存的").toHaveCount(0);
+async function scanned(page, card) {
+  await button(card, "扫码建机器人").click();
+  const code = page.getByRole("dialog", { name: "扫码建机器人", exact: true });
+  await expect(code.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
+  return code;
+}
+async function pick(page, list, names, then) {
+  await kind(page, list).getByRole("button", { name: "选" + list, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: list, exact: true });
   for (const name of names) await dialog.getByRole("checkbox", { name }).check();
   await expect(dialog).toBeVisible();
@@ -97,6 +111,7 @@ async function pick(page, list, names) {
     await expect(dialog).toContainText("新选的先算「会改」，群里用不上");
     await capture(page, "pick-tools");
   }
+  await then?.(dialog);
   await button(dialog, "选好了").click();
   await expect(dialog).toHaveCount(0);
 }
@@ -112,10 +127,10 @@ for (const width of [390, 1440]) {
     try {
       await page.goto(site.url);
       await visit(page, "机器人档案");
-      await expect(page).toHaveURL(site.url + "/profiles");
+      await expect(page).toHaveURL(site.url + "/settings?section=bots");
       await expect(page.getByText("还没有机器人档案")).toBeVisible();
       await expect(page.getByText("谁把机器人拉进群都行，@ 它才回答")).toBeVisible();
-      await expect(page.getByText("你自己的 Alex 不在这里")).toContainText("它的飞书机器人在渠道里连");
+      await expect(page.getByText("你自己的 Alex 不在这里")).toContainText("它的飞书机器人在连接里连");
       await capture(page, "empty");
       await button(page, "新建").click();
       await expect(button(page, "保存")).toBeDisabled();
@@ -127,8 +142,7 @@ for (const width of [390, 1440]) {
       await page.getByLabel("不管什么").fill("不改数据，不谈价格");
       await page.getByLabel("说话方式和规矩").fill("先说结论，再给一个例子");
       await pick(page, "技能", ["refund-check"]);
-      await pick(page, "工具", ["search", "tail"]);
-      await page.getByRole("radiogroup", { name: "search 查还是改" }).getByRole("radio", { name: "只查" }).click();
+      await pick(page, "工具", ["search", "tail"], (all) => all.getByRole("radiogroup", { name: "search 查还是改" }).getByRole("radio", { name: "只查" }).click());
       await pick(page, "仓库", [/pay/]);
       await pick(page, "资料", ["退款说明"]);
       await page.getByRole("switch", { name: "可以讲代码细节" }).check();
@@ -139,29 +153,27 @@ for (const width of [390, 1440]) {
       await expect(page).toHaveURL(/profiles\/(?!new)/);
 
       const whole = async () => {
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText("支付答疑");
+        await expect(page.locator("main .k-detail h2")).toHaveText("支付答疑");
         await expect(page.getByLabel("解决什么")).toHaveValue("退款多久到账、怎么查订单");
         await expect(page.getByLabel("不管什么")).toHaveValue("不改数据，不谈价格");
         await expect(page.getByLabel("说话方式和规矩")).toHaveValue("先说结论，再给一个例子");
-        await expect(page.getByRole("region", { name: "技能", exact: true })).toContainText("refund-check");
-        await expect(page.getByRole("radiogroup", { name: "search 查还是改" }).getByRole("radio", { name: "只查" })).toBeChecked();
-        await expect(page.getByRole("radiogroup", { name: "tail 查还是改" }).getByRole("radio", { name: "会改" })).toBeChecked();
-        await expect(page.getByRole("region", { name: "仓库", exact: true })).toContainText("pay");
-        await expect(page.getByRole("region", { name: "资料", exact: true })).toContainText("退款说明");
-        await expect(page.getByRole("region", { name: "设备", exact: true })).toContainText("local");
+        await expect(kind(page, "技能")).toContainText("refund-check");
+        await expect(kind(page, "工具")).toContainText("search（只查）");
+        await expect(kind(page, "工具")).toContainText("tail（会改）");
+        await expect(kind(page, "仓库")).toContainText("pay");
+        await expect(kind(page, "资料")).toContainText("退款说明");
+        await expect(kind(page, "设备")).toContainText("local");
         await expect(page.getByRole("switch", { name: "可以讲代码细节" })).toBeChecked();
         await expect(page.getByLabel("多久没人回答就接")).toHaveValue("5");
-        await expect(button(page, "保存")).toBeDisabled();
+        await none(page);
       };
       await page.reload();
       await whole();
 
       const card = page.getByRole("region", { name: "飞书机器人", exact: true });
-      await button(card, "扫码建机器人").click();
-      await expect(card.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
-      const link = await card.getByRole("link", { name: "在飞书里打开" }).getAttribute("href");
+      const code = await scanned(page, card);
+      const link = await code.getByRole("link", { name: "在飞书里打开" }).getAttribute("href");
       expect(new URL(link).searchParams.get("name")).toBe("支付答疑");
-      await card.scrollIntoViewIfNeeded();
       await capture(page, "scan");
       town.scan();
       await expect(card).toContainText("机器人已连上", { timeout: 15000 });
@@ -178,15 +190,14 @@ for (const width of [390, 1440]) {
       await page.reload();
       await whole();
       await expect(card).toContainText("机器人已连上", { timeout: 15000 });
-      const tools = page.getByRole("region", { name: "工具", exact: true }).getByRole("listitem");
-      await expect(tools.filter({ hasText: "tail" })).toContainText("服务改过它，去掉再选一次");
-      await expect(tools.filter({ hasText: "search" })).not.toContainText("服务改过它");
+      await expect(kind(page, "工具")).toContainText("logs · tail：服务改过它，去掉再选一次");
+      await expect(kind(page, "工具")).not.toContainText("search：");
       // What he picked was the old text. The new one is for the group once he has said so.
-      const docs = page.getByRole("region", { name: "资料", exact: true });
+      const docs = kind(page, "资料");
       await expect(docs).toContainText("内容变了，重新勾一次");
       await docs.scrollIntoViewIfNeeded();
       await capture(page, "changed-document");
-      await button(docs, "重新勾上 退款说明").click();
+      await pick(page, "资料", [], (all) => button(all, "重新勾上 退款说明").click());
       await expect(docs).not.toContainText("内容变了");
       await expect(docs).toContainText("退款说明");
 
@@ -216,10 +227,10 @@ for (const width of [390, 1440]) {
 
       expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
       await capture(page, "saved");
-      await page.getByRole("region", { name: "工具", exact: true }).scrollIntoViewIfNeeded();
+      await kind(page, "工具").scrollIntoViewIfNeeded();
       await capture(page, "saved-tools");
       await button(page, "回到列表").click();
-      await expect(page.getByRole("listitem").filter({ hasText: "支付答疑" })).toContainText("机器人已连上");
+      await expect(bots(page).filter({ hasText: "支付答疑" })).toContainText("机器人已连上");
       await capture(page, "list");
     } finally {
       await page.goto("about:blank").catch(() => {}); // a page that is gone must not leave the Hub running
@@ -229,7 +240,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到用了多少，关掉以后重启也不回，移出就没了", async ({ page }) => {
+test("390px 拉机器人进群：打一次招呼，@ 才回，群聊页看得到用了多少，关掉以后重启也不回，移出就没了", async ({ page }) => {
   test.setTimeout(150000);
   await page.setViewportSize({ width: 390, height: 844 });
   const site = await alex(page);
@@ -241,8 +252,7 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     const { id } = await site.call("POST", "profiles", { name: "支付答疑", solves: "退款多久到账、怎么查订单", not_for: "", style: "先说结论", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] });
     await page.goto(site.url + "/profiles/" + id);
     const card = page.getByRole("region", { name: "飞书机器人", exact: true });
-    await button(card, "扫码建机器人").click();
-    await expect(card.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
+    await scanned(page, card);
     town.scan();
     await expect(card).toContainText("机器人已连上", { timeout: 15000 });
     const app = "cli_dev10000000000";
@@ -291,7 +301,7 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     const row = page.locator("[data-group=oc_ops]");
     await expect(row).toContainText("支付值班");
     await expect(row).toContainText("支付答疑 · 同事拉进去的");
-    await expect(row).toContainText(/今天2 次/);
+    await expect(row).toContainText(/今天 2 次/);
     await row.scrollIntoViewIfNeeded();
     expect(await wide(page), "横向溢出").toBeLessThanOrEqual(0);
     await capture(page, "groups");
@@ -303,7 +313,9 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     const next = town.asks(app, "退款能撤吗");
     await expect.poll(() => under(next), { timeout: 20000 }).toContain("退款能撤吗");
     expect(town.posts.filter((p) => p.path.endsWith(`/messages/${late}/reply`))).toHaveLength(1);
-    await page.getByText("你的网段 · 没有登记").click();
+    const networks = page.getByRole("listitem").filter({ hasText: "你的网段" });
+    await expect(networks).toContainText("没有登记");
+    await button(networks, "你的网段").click();
     // 保存前发出的那次定时刷新后到，带的是旧清单，不能把刚存的盖回去。
     {
       let caught, letGo;
@@ -322,15 +334,15 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
       await holding;
       await page.getByLabel("一行一个").fill("10.77.0.0/16");
       await button(page, "保存网段").click();
-      await expect(page.getByText("你的网段 · 1 个")).toBeVisible();
+      await expect(networks).toContainText("1 个");
       letGo();
       await expect.poll(() => passed).toBe(true);
       await page.waitForTimeout(500);
-      await expect(page.getByText("你的网段 · 1 个")).toBeVisible({ timeout: 1 });
+      await expect(networks).toContainText("1 个", { timeout: 1 });
       await page.unroute(list);
     }
 
-    await button(row, "关掉这个群").click();
+    await row.getByRole("switch", { name: "在「支付值班」里回答" }).click();
     await expect(row).toContainText("关着");
     const closed = town.asks(app, "还在吗");
     await site.stop();
@@ -338,11 +350,11 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await expect.poll(() => town.lines.has(app), { timeout: 20000 }).toBe(true);
     await page.reload();
     await expect(row).toContainText("关着", { timeout: 15000 });
-    await expect(page.getByText("你的网段 · 1 个")).toBeVisible();
+    await expect(networks).toContainText("1 个");
     const later = town.asks(app, "现在呢");
     await page.waitForTimeout(500);
     expect(under(closed) + under(later)).toBe("");
-    await button(row, "打开").click();
+    await row.getByRole("switch", { name: "在「支付值班」里回答" }).click();
     await expect(row).toContainText("@ 它就回答");
     // 网段登记过，带着这个网段的地址就不往外说。
     const where = town.asks(app, "网关在哪 [FAKE:SAY:在 10.77.3.9 上]");
@@ -366,10 +378,10 @@ test("390px 拉机器人进群：打一次招呼，@ 才回，渠道页看得到
     await expect(page).toHaveURL(site.url + "/profiles/" + id);
     await page.getByRole("switch", { name: "可以讲代码细节" }).check();
     await button(page, "保存").click();
-    await expect(button(page, "保存")).toBeDisabled();
+    await none(page);
     const told = town.asks(app, inside);
     await expect.poll(() => under(told), { timeout: 20000 }).toContain("在 refund.go 里按天算");
-    await page.goto(site.url + "/channels");
+    await page.goto(site.url + "/settings?section=groups");
     await expect(row).toContainText("支付值班", { timeout: 15000 });
 
     town.happens(app, "im.chat.member.bot.deleted_v1", { chat_id: "oc_ops", name: "支付值班", operator_id: { open_id: "ou_colleague" } });
@@ -411,7 +423,7 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
     expect(await page.getByText("刚刚在别处改过").count()).toBe(0);
     await expect(page.locator("[inert]")).toHaveCount(0);
     await page.unroute("**/api/v1/profiles/*");
-    await expect(button(page, "保存")).toBeDisabled();
+    await none(page);
     await capture(page, "shared");
 
     // Going back gives it a copy of its own, and says so before.
@@ -442,15 +454,15 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
     await expect(page.getByLabel("不管什么")).toHaveValue("不谈价格");
     await button(page, "回到列表").click();
     await button(ask, "不保存，离开").click();
-    await expect(page).toHaveURL(site.url + "/profiles");
-    await expect(page.getByRole("listitem").filter({ hasText: "和「支付答疑」共用说话方式" })).toContainText("退款答疑");
-    await expect(page.getByRole("listitem").filter({ hasText: "和「退款答疑」共用说话方式" })).toContainText("支付答疑");
+    await expect(page).toHaveURL(site.url + "/settings?section=bots");
+    await expect(bots(page).filter({ hasText: "和「支付答疑」共用说话方式" })).toContainText("退款答疑");
+    await expect(bots(page).filter({ hasText: "和「退款答疑」共用说话方式" })).toContainText("支付答疑");
     await capture(page, "sharing-in-the-list");
-    await page.getByRole("listitem").filter({ hasText: "和「支付答疑」共用说话方式" }).getByRole("link").click();
+    await bots(page).filter({ hasText: "和「支付答疑」共用说话方式" }).getByRole("link").click();
     await expect(page.getByLabel("不管什么")).toHaveValue("");
     await page.getByLabel("不管什么").fill("不谈价格");
     await page.goBack();
-    await expect(page).toHaveURL(site.url + "/profiles");
+    await expect(page).toHaveURL(site.url + "/settings?section=bots");
     await page.goForward();
     await expect(page.getByLabel("不管什么")).toHaveValue("不谈价格");
     await button(page, "放弃").click();
@@ -460,8 +472,7 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
     await expect(page.getByLabel("说话方式和规矩")).toHaveValue("先说结论，不超过三句");
 
     const card = page.getByRole("region", { name: "飞书机器人", exact: true });
-    await button(card, "扫码建机器人").click();
-    await expect(card.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
+    await scanned(page, card);
     town.scan();
     await expect(card).toContainText("机器人已连上", { timeout: 15000 });
     // One application answers on one side only.
@@ -484,21 +495,21 @@ test("两份 profile 共用说话方式，停用再启用，删除前说清影�
     await button(card, "重新连接").click();
     await expect(card).toContainText("机器人已连上", { timeout: 15000 });
 
-    await button(page, "删除这份机器人档案").click();
+    await remove(page);
     for (const effect of ["改动记录一起删掉", "机器人马上断开", "正在答的也停掉", "飞书里的应用还在", "和「退款答疑」共用的部分留给对方", "已经有的对话还在"]) await expect(ask).toContainText(effect);
     await capture(page, "delete");
     await button(ask, "取消").click();
     await expect(page.getByLabel("名字")).toHaveValue("支付答疑");
-    await button(page, "删除这份机器人档案").click();
+    await remove(page);
     await button(ask, "删除").click();
-    await expect(page).toHaveURL(site.url + "/profiles");
-    await expect(page.getByRole("listitem")).toHaveCount(1);
+    await expect(page).toHaveURL(site.url + "/settings?section=bots");
+    await expect(bots(page)).toHaveCount(1);
     await expect.poll(() => town.lines.size).toBe(0);
     await site.stop();
     await site.start();
     await page.reload();
-    await expect(page.getByRole("listitem")).toHaveCount(1);
-    await expect(page.getByRole("listitem")).toContainText("退款答疑");
+    await expect(bots(page)).toHaveCount(1);
+    await expect(bots(page)).toContainText("退款答疑");
     await page.goto(site.url + "/profiles/" + second.id);
     await expect(page.getByLabel("说话方式和规矩")).toHaveValue("先说结论，不超过三句");
     expect(town.lines.size).toBe(0);
@@ -515,13 +526,12 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
   const { town } = site;
   try {
     const { id } = await site.call("POST", "profiles", { name: "支付答疑", solves: "支付", not_for: "", style: "先说结论", skills: [], tools: [], repos: [], docs: [], code_details: false, wait_minutes: 3, devices: [], models: [] });
-    await page.goto(site.url + "/channels");
+    await page.goto(site.url + "/settings?section=feishu");
     await expect(button(page, "停止监听")).toBeVisible();
     await expect(page.getByText("其他档案绑定的机器人也一起断开")).toHaveCount(0);
     await page.goto(site.url + "/profiles/" + id);
     const card = page.getByRole("region", { name: "飞书机器人", exact: true });
-    await button(card, "扫码建机器人").click();
-    await expect(card.getByRole("img", { name: "建机器人的二维码" })).toBeVisible();
+    await scanned(page, card);
     town.scan();
     // The main bot of this test talks to a stand-in, so nobody tells the second one who the owner is.
     await expect(card).toContainText("它认不出你：不带你的记忆", { timeout: 15000 });
@@ -548,7 +558,7 @@ test("和第二个机器人说的话，换到网页接着说、再回飞书，�
     expect(await page.locator("main").innerText()).not.toContain("已换新会话");
     await capture(page, "goes-on");
 
-    await page.goto(site.url + "/channels");
+    await page.goto(site.url + "/settings?section=feishu");
     await expect(page.getByText("停止监听或解绑以后，其他档案绑定的机器人也一起断开。")).toBeVisible();
     await capture(page, "main-bot");
     await button(page, "停止监听").click();

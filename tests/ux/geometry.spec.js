@@ -8,12 +8,8 @@ import { join } from "node:path";
 // Every page made from components/kit, with what its addresses open. A page joins the list with the change that moves it to the kit.
 const PAGES = ["/automations", "/automations?view=waits", "/automations?view=waits&state=ended",
   "/health", "/health?view=use", "/health?view=day",
-<<<<<<< HEAD
-  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration", "tiers", "executors", "judge"].map((part) => "/settings?section=" + part)];
-=======
-  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration"].map((part) => "/settings?section=" + part),
+  ...["profile", "scope", "appearance", "language", "menu", "identity", "instructions", "desk", "permission", "skills", "market", "mcp", "hooks", "login", "backup", "migration", "tiers", "executors", "judge", "feishu", "bots", "groups", "notice", "mine"].map((part) => "/settings?section=" + part), "/profiles/new",
   "/knowledge?view=ask", "/knowledge?view=all", "/knowledge?view=bin", ...["talk", "done", "feishu", "daily"].map((s) => "/knowledge?view=from&sec=" + s), "/projects"];
->>>>>>> feat/ui-v6
 
 test.use({ entry: "domain", volume: true });
 test("每一页正文居中，标题、行、按钮落在左右两条线上，窄到手机宽到 2560 都一样", async ({ page, request, hubHome }) => {

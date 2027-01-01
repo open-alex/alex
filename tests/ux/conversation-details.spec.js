@@ -4,13 +4,13 @@ import { within } from "./home.js";
 test.use({ entry: "domain", viewport: { width: 390, height: 844 } });
 
 test("中文机器人档案和渠道只显示档位名称", async ({ page, request }) => {
-  await page.goto("/profiles");
+  await page.goto("/settings?section=bots");
   await expect(page.getByText("还没有机器人档案")).toBeVisible();
   expect.soft(await page.locator("main").innerText()).not.toMatch(/profile/i);
   expect((await request.put("/api/v1/channels/feishu/config", {
     data: { mode: "http", base_url: "http://127.0.0.1:1", display_name: "回归机器人", default_tier: "workhorse" },
   })).ok()).toBeTruthy();
-  await page.goto("/channels");
+  await page.goto("/settings?section=feishu");
   await expect(page.getByText(/日常主力/).first()).toBeVisible();
   expect(await page.locator("main").innerText()).not.toContain("workhorse");
 });

@@ -974,6 +974,7 @@ msgid "{name}，恢复原样"
 msgstr "{name}，恢复原样"
 
 #: src/components/kit/page.tsx
+#: src/pages/settings/bot.tsx
 msgid "{name}，更多操作"
 msgstr "{name}，更多操作"
 
@@ -3669,6 +3670,10 @@ msgstr "停止检查"
 msgid "停止监听"
 msgstr "停止监听"
 
+#: src/pages/settings/feishu.tsx
+msgid "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
+msgstr "停止监听或解绑以后，其他档案绑定的机器人也一起断开。"
+
 #: src/components/Continuation.tsx
 msgid "停止自动推进"
 msgstr "停止自动推进"
@@ -5380,6 +5385,10 @@ msgstr "原说明 · {0}"
 msgid "原问题"
 msgstr "原问题"
 
+#: src/pages/knowledge/Sources.tsx
+msgid "去「分类器」"
+msgstr "去「分类器」"
+
 #: src/pages/settings/market.tsx
 msgid "去启用"
 msgstr "去启用"
@@ -5434,10 +5443,6 @@ msgstr "去掉这一条"
 #: src/pages/health/model.ts
 msgid "去模型与执行器"
 msgstr "去模型与执行器"
-
-#: src/pages/knowledge/Sources.tsx
-msgid "去模型页"
-msgstr "去模型页"
 
 #: src/components/Meet.tsx
 msgid "去看看"
@@ -7570,10 +7575,6 @@ msgstr "审批后送达"
 #: src/pages/SettingsPage.tsx
 msgid "审美"
 msgstr "审美"
-
-#: src/pages/settings/feishu.tsx
-msgid "密钥加密保存在 Alex 所在的设备上"
-msgstr "密钥加密保存在 Alex 所在的设备上"
 
 #: src/pages/settings/feishu.tsx
 #: src/pages/settings/feishuSetup.tsx
@@ -12224,6 +12225,10 @@ msgstr "有两台以上设备，或者有项目时，你在对话里说的话也
 msgid "有了新的一版"
 msgstr "有了新的一版"
 
+#: src/pages/settings/feishu.tsx
+msgid "有人 @ 它时，一起给它看的上文。"
+msgstr "有人 @ 它时，一起给它看的上文。"
+
 #: src/components/OwnerList.tsx
 msgid "有人只 @ 了它，没写别的"
 msgstr "有人只 @ 了它，没写别的"
@@ -16726,8 +16731,8 @@ msgid "群里"
 msgstr "群里"
 
 #: src/pages/settings/feishu.tsx
-msgid "群里 @ 它时带上最近几条消息"
-msgstr "群里 @ 它时带上最近几条消息"
+msgid "群里带上最近几条"
+msgstr "群里带上最近几条"
 
 #: src/pages/settings/bot.tsx
 msgid "群里照这些技能写的做法回答，附带的文件用不上。"
@@ -17087,8 +17092,8 @@ msgid "要不要记下来"
 msgstr "要不要记下来"
 
 #: src/pages/knowledge/Sources.tsx
-msgid "要先在模型页的分类器里加一个本机地址。"
-msgstr "要先在模型页的分类器里加一个本机地址。"
+msgid "要先在设置的「分类器」里加一个本机地址。"
+msgstr "要先在设置的「分类器」里加一个本机地址。"
 
 #: src/pages/knowledge/Wishes.tsx
 msgid "要当成这个项目的要求吗？"

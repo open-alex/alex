@@ -10,7 +10,11 @@ for (const [path, ready] of [
   ["/settings?section=tiers", "派发档位"],
   ["/settings?section=executors", "权限和推理强度对照"],
   ["/settings?section=judge", "开启分类器"],
-  ["/channels", "连接消息渠道"],
+  ["/settings?section=feishu", "主连接"],
+  ["/settings?section=groups", "在哪些群里回答"],
+  ["/settings?section=notice", "私聊提醒"],
+  ["/settings?section=mine", "个人飞书档案"],
+  ["/profiles/new", "它是谁"],
   ["/health", "服务检查"],
   ["/health?view=use", "每天用了多少"],
 ])

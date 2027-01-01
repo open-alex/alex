@@ -93,55 +93,41 @@ for (const [name, mobile, reduced] of [["桌面", false, false], ["窄屏", true
       }
     });
 
-    test("切换飞书流式和简洁模式，滑块对齐，取消后不保存", async ({ page }) => {
-      await page.goto("/channels");
-      const manual = page.getByRole("button", { name: "手动填写凭证" });
+    test("飞书的展示模式点了就存，接入表单里改了又关掉的不存", async ({ page, request }) => {
+      const config = "/api/v1/channels/feishu/config";
+      await page.goto("/settings?section=feishu");
+      const manual = page.getByRole("button", { name: "手动接入" }), lark = page.getByRole("radio", { name: "Lark 国际版" }), home = page.getByRole("radio", { name: "飞书国内版" });
       await fits(manual);
-      await fits(page.getByRole("button", { name: "一键扫码接入" }));
+      await fits(page.getByRole("button", { name: "扫码接入" }));
       await capture(page, "channels");
       await manual.click();
-      const live = page.getByRole("radio", { name: "流式过程卡片" });
-      const quiet = page.getByRole("radio", { name: "简洁结果卡片" });
-      const pill = page.getByRole("radiogroup").filter({ has: live }).locator(".ui-segc__pill");
-      await expect(quiet).toBeChecked();
-      await live.scrollIntoViewIfNeeded();
-      await fits(live);
-      await fits(quiet);
-      await settle(pill);
-      const from = (await pill.boundingBox()).x;
-      // Video capture can leave only one rAF between the ends of the 160ms
-      // left transition. Slow Chromium's animation clock for this click only.
-      // Keep the real CSS, pointer events and reduced-motion path untouched.
-      const clock = reduced ? null : await page.context().newCDPSession(page);
-      await clock?.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
-      await record(page, null, await pill.elementHandle());
-      await live.click();
-      await expect(live).toBeChecked();
-      await expect(page.getByText(/边做边更新卡片/)).toBeVisible();
-      await settle(pill);
-      const to = (await pill.boundingBox()).x;
-      expect(from - to).toBeGreaterThan(50);
-      expect(Math.abs(to - (await live.boundingBox()).x)).toBeLessThan(3);
-      const frames = await readFrames(page);
-      await clock?.send("Animation.setPlaybackRate", { playbackRate: 1 });
-      await clock?.detach();
-      const intermediate = frames.filter(f => f.x > to + 3 && f.x < from - 3);
-      if (reduced) expect(intermediate).toHaveLength(0);
-      else {
-        expect(intermediate.length).toBeGreaterThan(1);
-        expect(intermediate[0].x).toBeGreaterThan(intermediate.at(-1).x);
-        // The rate override must not hide a regression in shipped timing.
-        const seconds = parseFloat(intermediate[0].duration);
-        expect(seconds).toBeGreaterThanOrEqual(0.1);
-        expect(seconds).toBeLessThanOrEqual(0.3);
-      }
-      await capture(page, "streaming");
-      await page.getByRole("button", { name: "取消" }).click();
+      await expect(home).toBeChecked();
+      await lark.scrollIntoViewIfNeeded();
+      await fits(lark);
+      await fits(home);
+      await lark.click();
+      await expect(lark).toBeChecked();
+      await page.keyboard.press("Escape");
       await expect(manual).toBeVisible();
       await page.reload();
       await manual.click();
+      await expect(home).toBeChecked();
+      expect((await (await request.get(config)).json()).brand || "feishu").toBe("feishu");
+
+      expect((await request.put(config, { data: { mode: "http", base_url: "http://127.0.0.1:1", show_process: false } })).ok()).toBeTruthy();
+      await page.reload();
+      const live = page.getByRole("radio", { name: "过程卡片" }), quiet = page.getByRole("radio", { name: "结果卡片" });
       await expect(quiet).toBeChecked();
       await expect(page.getByText(/用表情示意/)).toBeVisible();
+      await fits(live);
+      await fits(quiet);
+      await live.click();
+      await expect(live).toBeChecked();
+      await expect(page.getByText(/边做边更新卡片/)).toBeVisible();
+      await capture(page, "streaming");
+      await expect.poll(async () => (await (await request.get(config)).json()).show_process).toBe(true);
+      await page.reload();
+      await expect(live).toBeChecked();
     });
   });
 }

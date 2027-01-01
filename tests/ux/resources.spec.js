@@ -20,7 +20,7 @@ test("接入摘要、在线筛选、刷新目录、进入执行器与技术细�
   }
   const main = page.locator("main"), access = button(main, "接入方式");
   await expect(access).toHaveAttribute("aria-expanded", "false");
-  await expect(main.getByRole("link", { name: /飞书/ })).toHaveAttribute("href", "/channels");
+  await expect(main.getByRole("link", { name: /飞书/ })).toHaveAttribute("href", "/settings?section=feishu");
   await expect(main.getByRole("link", { name: /Alex Hub/ })).toHaveAttribute("href", "/health");
   await access.click();
   await expect(access).toHaveAttribute("aria-expanded", "true");

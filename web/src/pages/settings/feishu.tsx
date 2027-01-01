@@ -2,6 +2,7 @@ import { language, locale } from "@/i18n";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ShieldPlus, UserRound } from "lucide-react";
 import { useState } from "react";
 import { api, type FeishuConfig, type FeishuRuntimeStatus } from "@/api/client";
 import { ChannelLogo } from "@/components/brand/ProductLogo";
@@ -56,7 +57,7 @@ export function Feishu() {
 }
 
 function Connected({ now, config, show }: { now: FeishuRuntimeStatus; config: FeishuConfig; show: (what: "scan" | "manual" | "mend" | "off" | "me") => void }) {
-  const qc = useQueryClient(), tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [], gone = useUnavailableTiers(tiers), save = useFeishuChange(), test = useMutation(sendTest), [short, setShort] = useState(false);
+  const qc = useQueryClient(), tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers }).data?.tiers ?? [], gone = useUnavailableTiers(tiers), save = useFeishuChange(), test = useMutation(sendTest), [short, setShort] = useState(false), others = useProfiles().data?.some((p) => p.enabled && p.bot);
   const turn = useMutation({ mutationFn: (on: boolean) => on ? api.startFeishu() : api.stopFeishu(), onSuccess: (next, on) => { void qc.invalidateQueries({ queryKey: ["feishu"] }); if (!next.last_error) toast(on ? t`已启动监听。` : t`已停止监听。`); } });
   const change = (to: Partial<FeishuConfig>) => save.mutate(to, { onSuccess: () => toast(t`已保存`) });
   const [tone, word]: [Tone, string] = now.last_error ? ["bad", t`连接异常`] : now.needs_owner ? ["warn", t`没填你的账号`] : now.running ? ["good", t`运行中`] : ["faint", t`已停止`], lacks = now.lacks ?? [], tier = config.default_tier || "default";
@@ -70,13 +71,14 @@ function Connected({ now, config, show }: { now: FeishuRuntimeStatus; config: Fe
       )}
       <Stack className="gap-1">
         <Sec name={t`主连接`}>
-          <Row lead={<Glyph big><ChannelLogo channel="feishu" size="md" variant="glyph" /></Glyph>} title={now.display_name || t`Alex 飞书机器人`} note={<Text size="xs" tone="soft">{now.brand === "lark" ? t`Lark 国际版` : t`飞书国内版`}{now.app_id && <>{" · "}<Text mono tone="soft">{masked(now.app_id)}</Text></>}{" · "}{t`密钥加密保存在 Alex 所在的设备上`}</Text>} value={<Tag tone={tone}>{word}</Tag>}
+          <Row lead={<Glyph big><ChannelLogo channel="feishu" size="md" variant="glyph" /></Glyph>} title={now.display_name || t`Alex 飞书机器人`} note={<Text size="xs" tone="soft">{now.brand === "lark" ? t`Lark 国际版` : t`飞书国内版`}{now.app_id && <>{" · "}<Text mono tone="soft">{masked(now.app_id)}</Text></>}</Text>} value={<Tag tone={tone}>{word}</Tag>}
             control={[<Button key="test" loading={test.isPending} title={t`私聊你一张卡片`} onClick={() => test.mutate()}>{t`发送测试消息`}</Button>, <Button key="turn" loading={turn.isPending} onClick={() => turn.mutate(!now.running)}>{now.running ? t`停止监听` : t`启动监听`}</Button>]}
             menu={[{ label: t`编辑配置`, onSelect: () => show("manual") }, { label: t`重新扫码接入`, note: t`建一个新的机器人，换掉现在这个`, onSelect: () => show("scan") }, { label: t`解绑`, danger: true, divider: true, note: t`断开，并删掉存着的密钥`, onSelect: () => show("off") }]} />
-          {!!lacks.length && <Row title={t`补权限`} control={[<Button key="mend" onClick={() => show("mend")}>{t`补权限`}</Button>]}
+          {!!lacks.length && <Row lead={<Glyph big><ShieldPlus /></Glyph>} title={t`补权限`} control={[<Button key="mend" onClick={() => show("mend")}>{t`补权限`}</Button>]}
             note={[t`这个机器人建得早，比现在新建的少 ${lacks.length} 项权限。群里后来才补上的 @、有人撤回消息、它被拉进群，这些它可能收不到。`, lacks.some((it) => it === "im:message.reactions:read" || it === "im.message.reaction.created_v1") && t`私聊里的 OK 还收不到。点 OK 不会批准操作。`].filter(Boolean).join("")} />}
-          <Row title={t`你的飞书账号`} note={t`私聊、指令和卡片按钮只听这个账号的`} value={now.owner_open_id ? <Text mono tone="soft">{masked(now.owner_open_id)}</Text> : t`没填`} control={[<Button key="me" aria-label={t`更换你的飞书账号`} onClick={() => show("me")}>{now.owner_open_id ? t`更换` : t`填写`}</Button>]} />
+          <Row lead={<Glyph big><UserRound /></Glyph>} title={t`你的飞书账号`} note={t`私聊、指令和卡片按钮只听这个账号的`} value={now.owner_open_id ? <Text mono tone="soft">{masked(now.owner_open_id)}</Text> : t`没填`} control={[<Button key="me" aria-label={t`更换你的飞书账号`} onClick={() => show("me")}>{now.owner_open_id ? t`更换` : t`填写`}</Button>]} />
         </Sec>
+        {others && <Text block size="xs" tone="soft">{t`停止监听或解绑以后，其他档案绑定的机器人也一起断开。`}</Text>}
         <Trouble of={turn.error} />
       </Stack>
       <Stack className="gap-1">
@@ -85,7 +87,7 @@ function Connected({ now, config, show }: { now: FeishuRuntimeStatus; config: Fe
             of={[{ value: "default", label: t`跟随默认模型` }, ...tiers.map((it) => ({ value: it.id, label: it.name, note: language === "en" ? it.id : undefined, disabled: gone.has(it.id) }))]} />
           <ChipsField name={t`消息展示模式`} value={config.show_process ? "live" : "quiet"} disabled={save.isPending} onChange={(to) => change({ show_process: to === "live" })} of={[{ value: "live", label: t`过程卡片` }, { value: "quiet", label: t`结果卡片` }]}
             note={config.show_process ? t`边做边更新卡片，步骤可以展开，也能中途停下。` : t`做的时候用表情示意，做完发一张卡片。`} />
-          <SettledField name={t`群里 @ 它时带上最近几条消息`} inputMode="numeric" value={String(config.context_window ?? 10)} error={short && t`请填正整数`} onDone={(to) => {
+          <SettledField name={t`群里带上最近几条`} note={t`有人 @ 它时，一起给它看的上文。`} inputMode="numeric" value={String(config.context_window ?? 10)} error={short && t`请填正整数`} onDone={(to) => {
             const n = Number(to), fine = Number.isSafeInteger(n) && n > 0;
             setShort(!fine);
             if (fine && n !== (config.context_window ?? 10)) change({ context_window: n });

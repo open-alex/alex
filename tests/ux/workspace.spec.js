@@ -286,11 +286,11 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
     设备: "/nodes",
     模型: "/settings?section=tiers",
     总台: "/",
-    渠道: "/channels",
+    渠道: "/settings?section=feishu",
     事项: "/missions",
     成果: "/results",
     全部进度: "/progress",
-    机器人档案: "/profiles",
+    机器人档案: "/settings?section=bots",
     项目: "/projects",
     仓库: "/repositories",
     运行: "/health",
@@ -308,7 +308,7 @@ test("390px 底栏与更多菜单可达全部页面，主题切换生效", async
   await capture(page, "mobile-search");
   await searchBox(page).fill("渠道");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/channels");
+  await expect(page).toHaveURL("/settings?section=feishu");
   await (await openSearch(page)).fill("深色");
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -469,12 +469,12 @@ test.describe("浏览器在纽约", () => {
     });
 });
 
-test("结果要发到飞书而飞书没接通时，新建里能跳到渠道管理", async ({ page }) => {
+test("结果要发到飞书而飞书没接通时，新建里能跳到飞书连接", async ({ page }) => {
   await page.goto("/automations");
   await button(page, "新建定时任务").click();
   await select(page, "做完后", "发到飞书私聊");
-  await page.getByRole("link", { name: "「渠道」页" }).click();
-  await expect(page).toHaveURL("/channels");
+  await page.getByRole("link", { name: "设置的「飞书」" }).click();
+  await expect(page).toHaveURL("/settings?section=feishu");
 });
 
 test("用量切换全部时段、维度、下载有数据的 CSV，状况里巡检", async ({ page }) => {

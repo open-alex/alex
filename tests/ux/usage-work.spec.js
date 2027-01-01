@@ -117,7 +117,7 @@ for (const [entry, width] of [["domain", 390], ["local", 1440]]) {
         await settingsSection(page, "executors", "执行器与目录");
         const card = page.locator("[data-executor=codex]");
         await expect(card).toContainText(/[1-9]\d* 个模型/);
-        await button(card, "Codex").click();
+        await card.getByRole("button", { name: "Codex", exact: true }).click();
         const sheet = page.getByRole("dialog", { name: "Codex" });
         await expect(sheet.getByText(computer, { exact: true })).toBeVisible();
         await sheet.getByText(model, { exact: true }).first().scrollIntoViewIfNeeded();

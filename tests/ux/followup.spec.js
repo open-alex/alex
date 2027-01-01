@@ -210,7 +210,7 @@ test("换权限后回执丢失，刷新时紧接着发的两句按同一档排�
   // Widening leaves the first turn running. This gives us a deterministic
   // queue while the owner reloads and continues before the receipt arrives.
   await page.goto("/settings?section=permission");
-  await page.locator('[data-tier="default"]').click();
+  await page.getByRole("radiogroup", { name: "权限" }).getByRole("radio", { name: "询问", exact: true }).click();
   await expect(page.locator('[data-permission="default"]')).toBeVisible();
   await busy(page, hubHome);
   expect(turns(hubHome)[0].mode).toBe("default");

@@ -425,7 +425,7 @@ test.describe("旧地址", () => {
   test.use({ entry: "domain" });
   // 地址，菜单上亮的那一项，标签上写的，页面自己的标题
   const pages = [["/progress", "全部进度", "全部进度", "全部进度"], ["/results", "成果", "成果", "成果"], ["/missions", "事项", "事项", "事项"], ["/c", "对话", "新对话", "新对话"], ["/projects", "项目", "项目", "项目"], ["/automations", "自动化", "自动化", "自动化"], ["/repositories", "仓库", "仓库", "仓库"],
-    ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "渠道", "渠道"], ["/profiles", "设置", "机器人档案", "机器人档案"], ["/models", "设置", "设置", "模型", "/settings\\?section=tiers$"], ["/health", "运行", "运行", "运行"], ["/telemetry", "运行", "运行", "运行", "/health\\?view=use$"]];
+    ["/nodes", "设备", "设备", "设备"], ["/knowledge", "知识库", "知识库", "知识库"], ["/settings", "设置", "设置", "设置"], ["/channels", "设置", "设置", "飞书", "/settings\\?section=feishu$"], ["/profiles", "设置", "设置", "飞书", "/settings\\?section=bots$"], ["/models", "设置", "设置", "模型", "/settings\\?section=tiers$"], ["/health", "运行", "运行", "运行"], ["/telemetry", "运行", "运行", "运行", "/health\\?view=use$"]];
   for (const width of [1440, 1066])
     test(width + "px 都落在自己那一页，菜单上亮的、标签上写的对得上", async ({ page }) => {
       test.setTimeout(60_000);

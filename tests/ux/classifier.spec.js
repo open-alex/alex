@@ -344,7 +344,7 @@ test("自动化页不再有路由器卡片，定时任务说得清是新开还�
   await page.goto("/automations");
   await expect(page.getByRole("tab", { name: "定时任务" })).toBeVisible();
   await expect(page.getByText(/路由/)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "飞书设置" })).toHaveAttribute("href", "/channels");
+  await expect(page.getByRole("link", { name: "飞书设置" })).toHaveAttribute("href", "/settings?section=feishu");
   await capture(page, "automations");
   await button(page, "新建定时任务").first().click();
   await page.getByRole("combobox", { name: "每次运行" }).click();
