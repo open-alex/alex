@@ -268,5 +268,10 @@ for (const width of [1440, 390]) {
     await expect(listed).toHaveCount(1);
     await expect(listed).toContainText("确认展览预算");
     await capture(page, "owner-progress-" + width);
+    const budget = (await read()).find(it => it.title === "确认展览预算");
+    await send(wrap("预算三万", "已按三万排好。", { need_owner: ["#" + budget.id.slice(4, 12) + " ! 预算已按三万排好，不用你操作"] }), tid);
+    await page.reload();
+    await expect(inGroup(page, "review").filter({ hasText: "预算已按三万排好，不用你操作" }), "写明办完了的等他看过").toHaveCount(1);
+    await expect(listed, "不再等他").toHaveCount(0);
   });
 }

@@ -271,6 +271,33 @@ func (s *Store) FollowReleases(ctx context.Context, list []Release, now time.Tim
 	return moved, err
 }
 
+// LeaveQueue corrects what still waits for a release although no board lists it any longer: it
+// was taken out. Where nobody can look the commit up, as it is only known from a wait, a later
+// one of that conversation has taken its place. None of it is news, so neither time moves.
+func (s *Store) LeaveQueue(ctx context.Context, listed []string) (moved []domain.ThreadID, err error) {
+	raw, err := json.Marshal(listed)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.writer.QueryContext(ctx, `UPDATE products SET known=1,version='',reason='',
+ state=CASE WHEN repository='' AND EXISTS(SELECT 1 FROM products x WHERE x.thread_id=products.thread_id AND x.commit_id<>''
+  AND x.rowid>products.rowid AND x.state NOT IN ('replaced','dropped')) THEN 'replaced' ELSE 'committed' END
+ WHERE state IN ('queued','checking') AND known=1 AND commit_id<>''
+ AND NOT EXISTS(SELECT 1 FROM json_each(?) b WHERE b.value LIKE commit_id||'%' OR commit_id LIKE b.value||'%') RETURNING thread_id`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var tid domain.ThreadID
+		if err = rows.Scan(&tid); err != nil {
+			return moved, err
+		}
+		moved = append(moved, tid)
+	}
+	return moved, rows.Err()
+}
+
 // ReleaseCheckout identifies a checkout known to belong to another repository.
 type ReleaseCheckout struct {
 	Node domain.NodeID

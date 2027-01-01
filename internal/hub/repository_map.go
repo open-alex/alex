@@ -166,8 +166,24 @@ func (h *Hub) discover(ctx context.Context, s repositoryState, nodes []domain.No
 		})
 	}
 	wg.Wait()
+	// A device he did not pick this time keeps what was found on it before.
+	kept := make([]repositoryNode, 0, len(s.Nodes)+len(list))
+	for _, row := range s.Nodes {
+		if i := slices.IndexFunc(list, func(r repositoryNode) bool { return r.Node == row.Node }); i >= 0 {
+			kept = append(kept, list[i])
+			list = slices.Delete(list, i, i+1)
+			continue
+		}
+		_, err := h.store.GetNode(ctx, row.Node)
+		switch {
+		case err == nil:
+			kept = append(kept, row)
+		case !errors.Is(err, sql.ErrNoRows):
+			return s, err
+		}
+	}
 	s.At = h.now()
-	s.Nodes = list
+	s.Nodes = append(kept, list...)
 	return s, nil
 }
 func (h *Hub) linkRepositories(ctx context.Context, s repositoryState, in mapRequest) (string, error) {

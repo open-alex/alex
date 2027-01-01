@@ -236,3 +236,40 @@ func TestDeskSeen(t *testing.T) {
 		}
 	}
 }
+
+// A goal is one matter, also once another turn has begun there: it stood under 没做完 for what
+// it had made, and under 在做 for the turn, at the same time.
+func TestDeskKeepsAGoalInOneRow(t *testing.T) {
+	const commit = "32f450b17006bc467928f0f24762baffcd38b4b2"
+	h, mac := ownerDesk(t)
+	h.cfg.HomeDir = t.TempDir()
+	mac.answer = func(msg protocol.WireMessage) any {
+		if msg.Method == protocol.MethodCommitFacts {
+			return protocol.CommitFacts{Repository: "/work/site", Commit: commit, Count: 1}
+		}
+		return nil
+	}
+	tid := chat(t, h, "分三批做目标模式，负责到底", map[string]string{"harness": "cc", "cwd": "/work/site"}).ThreadID
+	cmd := mac.dispatched(1)
+	mac.works(cmd, "first")
+	asks(t, h, cmd, map[string]any{"action": "goal", "goal": "三批都上线"})
+	makes(t, h, cmd, "第一批", "提交了", map[string]any{"kind": "code", "title": "第一批", "note": "x", "commit": commit})
+	writeBoard(t, h, "site", "", map[string]any{"commit": commit, "title": "第一批", "state": "queued"})
+	followReleases(t.Context(), h)
+	mac.answers(cmd, "第一批在排队。")
+	goal := string(mustThread(t, h, tid).MissionID)
+	one := func(when, state string) {
+		t.Helper()
+		rows := homeRows(t, h)
+		if len(rows) != 1 || rows[goal].State != state || rows[goal].Result == "" {
+			t.Fatalf("%s, want one row that is %s: %+v", when, state, rows)
+		}
+	}
+	one("made", undelivered)
+	tell(t, h, tid, "接着做第二批", nil)
+	next := mac.dispatched(2)
+	mac.works(next, "second")
+	one("at the next", resultDoing)
+	mac.answers(next, "第二批做到一半。")
+	one("after that", undelivered)
+}
