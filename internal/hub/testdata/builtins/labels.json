@@ -64,6 +64,11 @@
     "category": "tool",
     "is_internal": true
   },
+  "alex_file_threads": {
+    "display_name": "把对话归到项目",
+    "category": "history",
+    "is_internal": true
+  },
   "alex_get_project_meta": {
     "display_name": "查看项目仓库关系",
     "category": "file",

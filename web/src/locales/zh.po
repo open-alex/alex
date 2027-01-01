@@ -10847,6 +10847,10 @@ msgstr "把你自己收到的消息存下来，以后好找"
 msgid "把它上面的 Alex 也清干净"
 msgstr "把它上面的 Alex 也清干净"
 
+#: src/components/chat/chatUtils.ts
+msgid "把对话归到项目"
+msgstr "把对话归到项目"
+
 #. placeholder {0}: Math.round(c.sure * 100)
 #. placeholder {0}: Math.round(r.sure * 100)
 #: src/lib/routes.ts
